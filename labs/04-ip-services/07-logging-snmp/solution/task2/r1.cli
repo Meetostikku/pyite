@@ -1,0 +1,3 @@
+set / system snmp access-group lab-ro security-level no-auth-no-priv
+set / system snmp access-group lab-ro community-entry ro community lab-ro
+set / system snmp network-instance default admin-state enable

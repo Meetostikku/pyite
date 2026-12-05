@@ -1,0 +1,11 @@
+type: reading
+title: "VRFs, tunnels and policy-based routing"
+level: intermediate
+duration: 25
+tags: [vrf, vrf-lite, gre, ip-in-ip, mtu, recursive-routing, pbr, overlay]
+summary: How VRFs isolate overlapping private networks in one router, how GRE and IP-in-IP tunnels encapsulate packets across an unaware transit core—at the cost of MTU and recursive-routing traps—and how Policy-Based Routing overrides destination-only forwarding.
+objectives:
+  - Explain why a single routing table cannot hold overlapping prefixes and how VRF-lite extends isolation across links with 802.1Q VLANs
+  - Describe route leaking between VRFs and why overlapping tenant prefixes cannot share one leaked table without NAT
+  - Trace GRE and IP-in-IP headers, calculate tunnel MTU overhead, and explain recursive routing failure
+  - Walk through Policy-Based Routing evaluation order, tromboning, next-hop tracking and why PBR hides paths from the main routing table

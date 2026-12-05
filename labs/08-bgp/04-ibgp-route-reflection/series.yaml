@@ -1,0 +1,126 @@
+title: iBGP, next-hop-self and route reflection
+level: intermediate
+tags: [bgp, ibgp, route-reflector, isis, frr]
+summary: Scale iBGP in AS65000 with a route reflector, fix unreachable eBGP next hops with next-hop-self, and keep the RR out of the forwarding path.
+
+topology:
+  nodes:
+    rr1: {kind: frr, config: rr1.conf, label: RR, pos: [400, 60]}
+    pe1: {kind: frr, config: pe1.conf, label: AS65000, pos: [180, 240]}
+    pe2: {kind: frr, config: pe2.conf, label: AS65000, pos: [400, 300]}
+    pe3: {kind: frr, config: pe3.conf, label: AS65000, pos: [620, 240]}
+    ce1: {kind: frr, config: ce1.conf, label: AS65101, pos: [60, 400]}
+    ce3: {kind: frr, config: ce3.conf, label: AS65103, pos: [740, 400]}
+  links:
+    - pe1:eth1 -- rr1:eth1
+    - pe2:eth1 -- rr1:eth2
+    - pe3:eth1 -- rr1:eth3
+    - pe1:eth2 -- pe2:eth2
+    - pe2:eth3 -- pe3:eth2
+    - pe1:eth3 -- ce1:eth1
+    - pe3:eth3 -- ce3:eth1
+
+ipam:
+  - prefix: 10.1.1.0/31
+    use: p2p
+    description: pe1 ↔ rr1 (IS-IS metric 100)
+    hosts:
+      - {ip: 10.1.1.0, node: pe1, iface: eth1}
+      - {ip: 10.1.1.1, node: rr1, iface: eth1}
+  - prefix: 10.1.2.0/31
+    use: p2p
+    description: pe2 ↔ rr1 (IS-IS metric 100)
+    hosts:
+      - {ip: 10.1.2.0, node: pe2, iface: eth1}
+      - {ip: 10.1.2.1, node: rr1, iface: eth2}
+  - prefix: 10.1.3.0/31
+    use: p2p
+    description: pe3 ↔ rr1 (IS-IS metric 100)
+    hosts:
+      - {ip: 10.1.3.0, node: pe3, iface: eth1}
+      - {ip: 10.1.3.1, node: rr1, iface: eth3}
+  - prefix: 10.1.12.0/31
+    use: p2p
+    description: pe1 ↔ pe2 transit link (IS-IS metric 10)
+    hosts:
+      - {ip: 10.1.12.0, node: pe1, iface: eth2}
+      - {ip: 10.1.12.1, node: pe2, iface: eth2}
+  - prefix: 10.1.23.0/31
+    use: p2p
+    description: pe2 ↔ pe3 transit link (IS-IS metric 10)
+    hosts:
+      - {ip: 10.1.23.0, node: pe2, iface: eth3}
+      - {ip: 10.1.23.1, node: pe3, iface: eth2}
+  - prefix: 172.31.1.0/31
+    use: p2p
+    description: pe1 ↔ ce1 eBGP link (AS65000 ↔ AS65101)
+    hosts:
+      - {ip: 172.31.1.0, node: pe1, iface: eth3}
+      - {ip: 172.31.1.1, node: ce1, iface: eth1}
+  - prefix: 172.31.3.0/31
+    use: p2p
+    description: pe3 ↔ ce3 eBGP link (AS65000 ↔ AS65103)
+    hosts:
+      - {ip: 172.31.3.0, node: pe3, iface: eth3}
+      - {ip: 172.31.3.1, node: ce3, iface: eth1}
+  - prefix: 10.255.0.10/32
+    use: loopback
+    description: rr1 loopback (AS65000 route reflector, cluster-id 10.255.0.10)
+    hosts:
+      - {ip: 10.255.0.10, node: rr1, iface: lo}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: pe1 loopback (AS65000)
+    hosts:
+      - {ip: 10.255.0.1, node: pe1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: pe2 loopback (AS65000 transit PE)
+    hosts:
+      - {ip: 10.255.0.2, node: pe2, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: pe3 loopback (AS65000)
+    hosts:
+      - {ip: 10.255.0.3, node: pe3, iface: lo}
+  - prefix: 172.16.1.1/32
+    use: loopback
+    description: ce1 loopback (AS65101)
+    hosts:
+      - {ip: 172.16.1.1, node: ce1, iface: lo}
+  - prefix: 172.16.3.1/32
+    use: loopback
+    description: ce3 loopback (AS65103)
+    hosts:
+      - {ip: 172.16.3.1, node: ce3, iface: lo}
+  - prefix: 172.16.101.0/24
+    use: lan
+    description: ce1 customer prefix (originated into AS65101)
+    hosts:
+      - {ip: 172.16.101.0, node: ce1, iface: lo}
+  - prefix: 172.16.103.0/24
+    use: lan
+    description: ce3 customer prefix (originated into AS65103)
+    hosts:
+      - {ip: 172.16.103.0, node: ce3, iface: lo}
+
+tests:
+  - name: "Traceroute ce1 → ce3 (loopback)"
+    node: ce1
+    cmd: traceroute -n -q1 -w1 -s 172.16.1.1 172.16.3.1
+    trace: true
+    description: Verify end-to-end customer traffic crosses pe1 → pe2 → pe3 and never touches rr1.
+  - name: "Traceroute ce3 → ce1 (loopback)"
+    node: ce3
+    cmd: traceroute -n -q1 -w1 -s 172.16.3.1 172.16.1.1
+    trace: true
+    description: Verify the return path from ce3 to ce1 also stays on pe3 → pe2 → pe1.
+  - name: "Traceroute pe1 → pe3 (underlay)"
+    node: pe1
+    cmd: traceroute -n -q1 -w1 -s 10.255.0.1 10.255.0.3
+    trace: true
+    description: Confirm the IS-IS underlay routes between PE loopbacks via pe2 rather than rr1.
+  - name: "Steady ping ce1 → ce3 (60 s)"
+    node: ce1
+    cmd: ping -i0.5 -c120 -I 172.16.1.1 172.16.3.1 | tail -3
+    description: Send steady ICMP traffic across AS65000 to watch the data path in the Flows panel.

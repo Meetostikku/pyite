@@ -1,0 +1,118 @@
+title: "Two upstreams: multihoming and traffic engineering"
+aliases: [inet-06-multihoming-te]   # ids before ADR-0013; saved progress and links still work
+level: advanced
+duration: 60
+tags: [bgp, multihoming, traffic-engineering, local-preference, as-path-prepend, communities, frr]
+summary: Buy from two upstreams, then make traffic leave and arrive over the one you want, and fail over when it breaks.
+objectives:
+  - Explain why a multihomed network controls outbound traffic but can only ask for inbound traffic
+  - Steer outbound traffic with local preference, and explain why it beats a shorter AS path
+  - Steer inbound traffic with AS-path prepending, and say what it costs
+  - Use an upstream's action community instead of prepending, and explain why upstreams prefer it
+  - Show that a preference is not a cut-off: traffic fails over when the primary breaks
+
+topology:
+  nodes:
+    client: {kind: host, config: client.sh, label: "client · your network", pos: [60, 200]}
+    edge: {kind: frr, config: edge.conf, label: "edge · AS65001 (you)", pos: [230, 200]}
+    up1: {kind: frr, config: up1.conf, label: "up1 · AS65002 (cheap, primary)", pos: [420, 90]}
+    t1: {kind: frr, config: t1.conf, label: "t1 · AS65020", pos: [610, 90]}
+    up2: {kind: frr, config: up2.conf, label: "up2 · AS65003 (expensive, backup)", pos: [420, 310]}
+    inet: {kind: frr, config: inet.conf, label: "inet · AS65010 (the Internet)", pos: [790, 200]}
+    far: {kind: host, config: far.sh, label: "far · a server out there", pos: [960, 200]}
+  links:
+    - edge:eth1 -- up1:eth1
+    - edge:eth2 -- up2:eth1
+    - up1:eth2 -- t1:eth1
+    - t1:eth2 -- inet:eth1
+    - up2:eth2 -- inet:eth2
+    - inet:eth3 -- far:eth1
+    - edge:eth3 -- client:eth1
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: edge ↔ up1 (AS65001 ↔ AS65002)
+    hosts:
+      - {ip: 10.0.1.0, node: edge, iface: eth1}
+      - {ip: 10.0.1.1, node: up1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: edge ↔ up2 (AS65001 ↔ AS65003)
+    hosts:
+      - {ip: 10.0.2.0, node: edge, iface: eth2}
+      - {ip: 10.0.2.1, node: up2, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: up1 ↔ t1 (AS65002 ↔ AS65020)
+    hosts:
+      - {ip: 10.0.3.0, node: up1, iface: eth2}
+      - {ip: 10.0.3.1, node: t1, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: up2 ↔ inet (AS65003 ↔ AS65010)
+    hosts:
+      - {ip: 10.0.4.0, node: up2, iface: eth2}
+      - {ip: 10.0.4.1, node: inet, iface: eth2}
+  - prefix: 10.0.5.0/31
+    use: p2p
+    description: t1 ↔ inet (AS65020 ↔ AS65010)
+    hosts:
+      - {ip: 10.0.5.0, node: t1, iface: eth2}
+      - {ip: 10.0.5.1, node: inet, iface: eth1}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: router loopbacks (edge .1, up1 .2, up2 .3, t1 .20, inet .10)
+    hosts:
+      - {ip: 10.255.0.1, node: edge, iface: lo}
+      - {ip: 10.255.0.2, node: up1, iface: lo}
+      - {ip: 10.255.0.3, node: up2, iface: lo}
+      - {ip: 10.255.0.20, node: t1, iface: lo}
+      - {ip: 10.255.0.10, node: inet, iface: lo}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: your public prefix, announced to both upstreams
+    hosts:
+      - {ip: 203.0.113.1, node: edge, iface: eth3}
+      - {ip: 203.0.113.10, node: client, iface: eth1}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: a destination on the Internet
+    hosts:
+      - {ip: 198.51.100.1, node: inet, iface: eth3}
+      - {ip: 198.51.100.10, node: far, iface: eth1}
+
+checks:
+  - name: "Task 1: edge sends traffic for the Internet via up1"
+    node: edge
+    cmd: show ip route 198.51.100.10 json
+    jq: '[.[][] | select(.selected) | .nexthops[].ip] | index("10.0.1.1") != null'
+    equals: "true"
+    hint: Both upstreams offer 198.51.100.0/24. Which attribute does edge compare before AS-path length?
+  - name: "Task 2: the Internet sends traffic for your prefix via up1 (through t1)"
+    node: inet
+    cmd: show ip route 203.0.113.10 json
+    jq: '[.[][] | select(.selected) | .nexthops[].ip] | index("10.0.5.0") != null'
+    equals: "true"
+    hint: inet picks the shorter AS path. Make the path through up2 look longer.
+  - name: "Task 3: the Internet sees up2's own prepends, not yours (65003 65003 65003 65001)"
+    node: inet
+    cmd: show bgp ipv4 unicast 203.0.113.0/24 json
+    jq: '[.paths[] | select(.peer.peerId == "10.0.4.0") | .aspath.string] | index("65003 65003 65003 65001") != null'
+    equals: "true"
+    hint: Remove your prepend toward up2 and let up2 add its own, triggered by the community.
+  - name: "Task 3: up2 receives your prefix tagged with its prepend community 65003:2"
+    node: up2
+    cmd: show bgp ipv4 unicast 203.0.113.0/24
+    contains: "65003:2"
+    hint: Set the community on the route-map toward up2.
+
+tests:
+  - name: "Path out (client → far)"
+    node: client
+    cmd: traceroute -n -q1 -w1 198.51.100.10
+    description: Which upstream does traffic leave by?
+  - name: "Path in (far → client)"
+    node: far
+    cmd: traceroute -n -q1 -w1 203.0.113.10
+    description: Which upstream does traffic come back by?

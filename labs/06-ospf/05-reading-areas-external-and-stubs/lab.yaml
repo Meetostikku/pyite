@@ -1,0 +1,12 @@
+type: reading
+title: "Areas, external routes, stub areas and NSSA"
+level: intermediate
+duration: 25
+tags: [ospf, multi-area, abr, summarization, virtual-link, asbr, external, stub, nssa]
+summary: Why OSPF splits large networks into areas around Area 0, how ABRs and ASBRs use Type 3, 4, 5 and 7 LSAs, E1 vs E2 metrics and Forwarding Addresses, and how Stub, Totally Stubby and NSSA areas shrink branch databases.
+objectives:
+  - Explain why OSPF enforces the Backbone Rule (Area 0) and why inter-area routing behaves like a distance-vector protocol
+  - Trace how ABRs originate and re-originate Type 3 Summary-LSAs, summarize address ranges, and prevent loops with blackhole discard routes
+  - Explain how Virtual Links extend Area 0 across a transit area and why they are a temporary repair
+  - Distinguish Type 4 ASBR-Summary, Type 5 AS-External, and Type 7 NSSA-External LSAs, E1 vs E2 metrics, and Forwarding Address resolution
+  - Choose between Normal, Stub, Totally Stubby, and NSSA area types and explain Type 7-to-Type 5 translation

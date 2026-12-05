@@ -1,0 +1,61 @@
+title: eBGP fundamentals
+level: foundation
+tags: [bgp, ebgp, frr, policy, rfc8212]
+summary: Peer two autonomous systems on FRR, trace the BGP finite-state machine and timers, and apply RFC 8212 export and import policies.
+
+topology:
+  nodes:
+    r1: {kind: frr, config: r1.conf, label: AS65001, pos: [150, 120]}
+    r2: {kind: frr, config: r2.conf, label: AS65002, pos: [450, 120]}
+    h1: {kind: host, config: h1.sh, pos: [150, 300]}
+    h2: {kind: host, config: h2.sh, pos: [450, 300]}
+  links:
+    - r1:eth1 -- r2:eth1
+    - r1:eth2 -- h1:eth1
+    - r2:eth2 -- h2:eth1
+
+ipam:
+  - prefix: 10.0.12.0/31
+    use: p2p
+    description: r1 ↔ r2 eBGP peering link (AS65001 ↔ AS65002)
+    hosts:
+      - {ip: 10.0.12.0, node: r1, iface: eth1}
+      - {ip: 10.0.12.1, node: r2, iface: eth1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback (AS65001 router-id)
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback (AS65002 router-id)
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: AS65001 customer LAN (r1 ↔ h1)
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth2}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: AS65002 customer LAN (r2 ↔ h2)
+    hosts:
+      - {ip: 192.168.2.1, node: r2, iface: eth2}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+
+tests:
+  - name: "Traceroute h1 → h2"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+    description: Trace the data-plane path from h1 (AS65001) across eBGP to h2 (AS65002).
+  - name: "Traceroute h2 → h1"
+    node: h2
+    cmd: traceroute -n -q1 -w1 192.168.1.10
+    trace: true
+    description: Trace the return path from h2 (AS65002) back to h1 (AS65001).
+  - name: "Steady ping h1 → h2 (60 s)"
+    node: h1
+    cmd: ping -i0.5 -c120 192.168.2.10 | tail -3
+    description: Send continuous ICMP traffic from h1 to h2 to watch live forwarding in the Flows panel.

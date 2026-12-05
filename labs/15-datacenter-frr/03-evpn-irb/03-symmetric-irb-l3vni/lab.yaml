@@ -1,0 +1,21 @@
+title: Symmetric IRB, L3 VNI, and the Router's MAC
+duration: 15
+summary: Build L3 VNI 50000 (a VXLAN device in its own bridge inside VRF tenant-a) on both leaves and map it to the VRF in FRR, ready for symmetric IRB.
+objectives:
+  - Compare asymmetric IRB (route-bridge) and symmetric IRB (route-route) and explain the role of the Router's MAC
+  - Build vxlan50000 and br50000 in VRF tenant-a on leaf1 and leaf2, map VNI 50000 to the VRF in FRR, and read the Router's MAC
+
+checks:
+  - name: "Task 1: leaf1 has L3 VNI 50000 up and mapped to VRF tenant-a"
+    node: leaf1
+    cmd: show evpn vni 50000 json
+    jq: '(.type // "") + "|" + (.tenantVrf // "") + "|" + (.state // "")'
+    equals: "L3|tenant-a|Up"
+    hint: Check `show evpn vni` on leaf1, and that vxlan50000 sits in a bridge that is enslaved to tenant-a (`ip -d link show vxlan50000`).
+
+  - name: "Task 1: leaf2 has L3 VNI 50000 up and mapped to VRF tenant-a"
+    node: leaf2
+    cmd: show evpn vni 50000 json
+    jq: '(.type // "") + "|" + (.tenantVrf // "") + "|" + (.state // "")'
+    equals: "L3|tenant-a|Up"
+    hint: Check `show evpn vni` on leaf2.

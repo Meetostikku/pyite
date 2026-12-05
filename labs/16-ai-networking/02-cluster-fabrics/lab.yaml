@@ -1,0 +1,184 @@
+title: "AI cluster fabric design"
+level: intermediate
+duration: 60
+tags: [ai, gpu, clos, rail-optimized, non-blocking, all-reduce, ebgp, ecmp, frr]
+summary: Separate front-end storage traffic from a rail-optimized GPU back end, bring up the eBGP Clos fabric, and unlock non-blocking capacity across both spines.
+objectives:
+  - Separate front-end storage traffic from back-end GPU traffic using rail-aligned host routing
+  - Explain why a rail-optimized topology keeps same-rank GPU collectives one hop apart
+  - Configure eBGP across a leaf-spine back-end fabric for cross-rail reachability
+  - Enable Equal-Cost Multi-Path (ECMP) on both leaves to achieve 1:1 non-blocking uplink capacity
+
+topology:
+  nodes:
+    storage: {kind: host, config: storage.sh, label: "storage · datasets", pos: [80, 70]}
+    fe1: {kind: frr, config: fe1.conf, label: "AS65200 · front-end", pos: [80, 210]}
+    spine1: {kind: frr, config: spine1.conf, label: "AS65100 · spine", pos: [280, 70]}
+    spine2: {kind: frr, config: spine2.conf, label: "AS65100 · spine", pos: [500, 70]}
+    leaf1: {kind: frr, config: leaf1.conf, label: "AS65001 · Rail 0", pos: [280, 210]}
+    leaf2: {kind: frr, config: leaf2.conf, label: "AS65002 · Rail 1", pos: [500, 210]}
+    srv1: {kind: host, config: srv1.sh, label: "srv1 · GPU 0 & 1", pos: [280, 360]}
+    srv2: {kind: host, config: srv2.sh, label: "srv2 · GPU 0 & 1", pos: [500, 360]}
+  links:
+    - fe1:eth1 -- storage:eth1
+    - fe1:eth2 -- srv1:eth1
+    - fe1:eth3 -- srv2:eth1
+    - leaf1:eth1 -- spine1:eth1
+    - leaf1:eth2 -- spine2:eth1
+    - leaf2:eth1 -- spine1:eth2
+    - leaf2:eth2 -- spine2:eth2
+    - leaf1:eth3 -- srv1:eth2
+    - leaf1:eth4 -- srv2:eth2
+    - leaf2:eth3 -- srv1:eth3
+    - leaf2:eth4 -- srv2:eth3
+
+ipam:
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: leaf1 (Rail 0) loopback
+    hosts: [{ip: 10.255.0.1, node: leaf1, iface: lo}]
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: leaf2 (Rail 1) loopback
+    hosts: [{ip: 10.255.0.2, node: leaf2, iface: lo}]
+  - prefix: 10.255.0.101/32
+    use: loopback
+    description: spine1 loopback
+    hosts: [{ip: 10.255.0.101, node: spine1, iface: lo}]
+  - prefix: 10.255.0.102/32
+    use: loopback
+    description: spine2 loopback
+    hosts: [{ip: 10.255.0.102, node: spine2, iface: lo}]
+  - prefix: 10.255.0.200/32
+    use: loopback
+    description: fe1 (front-end) loopback
+    hosts: [{ip: 10.255.0.200, node: fe1, iface: lo}]
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: leaf1 ↔ spine1
+    hosts:
+      - {ip: 10.0.1.0, node: leaf1, iface: eth1}
+      - {ip: 10.0.1.1, node: spine1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: leaf1 ↔ spine2
+    hosts:
+      - {ip: 10.0.2.0, node: leaf1, iface: eth2}
+      - {ip: 10.0.2.1, node: spine2, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: leaf2 ↔ spine1
+    hosts:
+      - {ip: 10.0.3.0, node: leaf2, iface: eth1}
+      - {ip: 10.0.3.1, node: spine1, iface: eth2}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: leaf2 ↔ spine2
+    hosts:
+      - {ip: 10.0.4.0, node: leaf2, iface: eth2}
+      - {ip: 10.0.4.1, node: spine2, iface: eth2}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Rail 0 — srv1 GPU 0
+    hosts:
+      - {ip: 192.168.1.1, node: leaf1, iface: eth3}
+      - {ip: 192.168.1.10, node: srv1, iface: eth2}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Rail 0 — srv2 GPU 0
+    hosts:
+      - {ip: 192.168.2.1, node: leaf1, iface: eth4}
+      - {ip: 192.168.2.10, node: srv2, iface: eth2}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: Rail 1 — srv1 GPU 1
+    hosts:
+      - {ip: 192.168.3.1, node: leaf2, iface: eth3}
+      - {ip: 192.168.3.10, node: srv1, iface: eth3}
+  - prefix: 192.168.4.0/24
+    use: lan
+    description: Rail 1 — srv2 GPU 1
+    hosts:
+      - {ip: 192.168.4.1, node: leaf2, iface: eth4}
+      - {ip: 192.168.4.10, node: srv2, iface: eth3}
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: Front-end — storage server
+    hosts:
+      - {ip: 192.168.10.1, node: fe1, iface: eth1}
+      - {ip: 192.168.10.10, node: storage, iface: eth1}
+  - prefix: 192.168.11.0/24
+    use: lan
+    description: Front-end — srv1 management and datasets
+    hosts:
+      - {ip: 192.168.11.1, node: fe1, iface: eth2}
+      - {ip: 192.168.11.10, node: srv1, iface: eth1}
+  - prefix: 192.168.12.0/24
+    use: lan
+    description: Front-end — srv2 management and datasets
+    hosts:
+      - {ip: 192.168.12.1, node: fe1, iface: eth3}
+      - {ip: 192.168.12.10, node: srv2, iface: eth1}
+
+checks:
+  - name: "Task 1: srv1 GPU 0 reaches srv2 GPU 0 on Rail 0 via leaf1"
+    node: srv1
+    via: sh
+    cmd: ping -c3 -W1 -I 192.168.1.10 192.168.2.10
+    contains: " 0% packet loss"
+    hint: "Run ip rule show and ip route show table 100 on srv1 and srv2. Does 192.168.1.10 route out eth2 to leaf1?"
+  - name: "Task 1: srv1 GPU 1 reaches srv2 GPU 1 on Rail 1 via leaf2"
+    node: srv1
+    via: sh
+    cmd: ping -c3 -W1 -I 192.168.3.10 192.168.4.10
+    contains: " 0% packet loss"
+    hint: "Run ip rule show and ip route show table 101 on srv1 and srv2. Does 192.168.3.10 route out eth3 to leaf2?"
+  - name: "Task 2: leaf1 has established eBGP sessions to both spine1 and spine2"
+    node: leaf1
+    cmd: show bgp ipv4 unicast summary json
+    jq: '[.peers[] | select(.state == "Established")] | length == 2'
+    equals: "true"
+    hint: "Run show bgp ipv4 unicast summary on leaf1. Which spine neighbor is missing?"
+  - name: "Task 2: srv1 GPU 0 reaches srv2 GPU 1 across the spines"
+    node: srv1
+    via: sh
+    cmd: ping -c3 -W1 -I 192.168.1.10 192.168.4.10
+    contains: " 0% packet loss"
+    hint: "Run show bgp ipv4 unicast on leaf1 and leaf2. Are Rail 0 prefixes (192.168.1.0/24 and 192.168.2.0/24) advertised?"
+  - name: "Task 3: leaf1 installs both spines as equal-cost paths to Rail 1"
+    node: leaf1
+    cmd: show ip route 192.168.4.0/24 json
+    jq: '.[][0].nexthops | map(select(.active)) | length == 2'
+    equals: "true"
+    hint: "Run show ip route 192.168.4.0/24 on leaf1. Check maximum-paths under address-family ipv4 unicast."
+  - name: "Task 3: leaf2 installs both spines as equal-cost paths to Rail 0"
+    node: leaf2
+    cmd: show ip route 192.168.1.0/24 json
+    jq: '.[][0].nexthops | map(select(.active)) | length == 2'
+    equals: "true"
+    hint: "Run show ip route 192.168.1.0/24 on leaf2. Check maximum-paths under address-family ipv4 unicast."
+
+tests:
+  - name: "Front-end trace: srv1 → storage"
+    node: srv1
+    cmd: traceroute -n -q1 -w1 192.168.10.10
+    trace: true
+    description: "Front-end traffic goes via fe1 and never touches the GPU fabric."
+  - name: "Rail 0 trace: srv1 GPU 0 → srv2 GPU 0"
+    node: srv1
+    cmd: traceroute -n -q1 -w1 -s 192.168.1.10 192.168.2.10
+    trace: true
+    description: "Same-rail GPU traffic crosses only leaf1 (one switch hop)."
+  - name: "Cross-rail trace: srv1 GPU 0 → srv2 GPU 1"
+    node: srv1
+    cmd: traceroute -n -q1 -w1 -s 192.168.1.10 192.168.4.10
+    trace: true
+    description: "Cross-rail GPU traffic climbs to a spine and descends to leaf2."
+  - name: "Dataset copy on front end (6 s)"
+    node: srv1
+    cmd: iperf3 -c 192.168.10.10 -b 10M -t 6 | grep -E 'sender|receiver'
+    description: "Front-end dataset transfer to storage at 10 Mbit/s."
+  - name: "Synchronised all-reduce burst (6 s)"
+    node: srv1
+    cmd: 'iperf3 -c 192.168.2.10 -B 192.168.1.10 -b 10M -t 6 >/tmp/r0.txt 2>&1 & iperf3 -c 192.168.4.10 -p 5202 -B 192.168.3.10 -b 10M -t 6 >/tmp/r1.txt 2>&1 & wait; echo "=== Rail 0 ==="; grep receiver /tmp/r0.txt; echo "=== Rail 1 ==="; grep receiver /tmp/r1.txt'
+    description: "Both GPUs on srv1 send simultaneously on their own rails (10 Mbit/s each)."

@@ -1,0 +1,123 @@
+title: Route leaks and BGP roles
+level: advanced
+duration: 60
+tags: [bgp, route-leak, rfc9234, roles, otc, max-prefix, security, frr]
+summary: A multihomed customer leaks one provider's routes to another; stop it with BGP roles and OTC, and add max-prefix as a seatbelt.
+objectives:
+  - Explain what a route leak is, how it differs from a hijack, and why it attracts traffic
+  - Explain how BGP roles and the Only to Customer (OTC) attribute detect leaks automatically
+  - Explain why providers can stop a leak even when the leaking customer runs no special software
+  - Use max-prefix as a last line of defence and explain the cost of tripping it
+
+topology:
+  nodes:
+    client: {kind: host, config: client.sh, label: "client · your users", pos: [60, 160]}
+    isp1: {kind: frr, config: isp1.conf, label: "isp1 · AS65001 (you)", pos: [230, 160]}
+    cdn: {kind: frr, config: cdn.conf, label: "cdn · AS65003", pos: [450, 50]}
+    web: {kind: host, config: web.sh, label: "web · CDN server", pos: [650, 50]}
+    cust: {kind: frr, config: cust.conf, label: "cust · AS65010", pos: [450, 290]}
+    isp2: {kind: frr, config: isp2.conf, label: "isp2 · AS65002", pos: [650, 200]}
+    office: {kind: host, config: office.sh, label: "office · customer LAN", pos: [450, 410]}
+  links:
+    - isp1:eth1 -- cust:eth1
+    - cust:eth2 -- isp2:eth1
+    - isp1:eth2 -- cdn:eth1
+    - isp2:eth2 -- cdn:eth2
+    - isp1:eth3 -- client:eth1
+    - cdn:eth3 -- web:eth1
+    - cust:eth3 -- office:eth1
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: isp1 ↔ cust (provider ↔ customer)
+    hosts:
+      - {ip: 10.0.1.0, node: isp1, iface: eth1}
+      - {ip: 10.0.1.1, node: cust, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: isp2 ↔ cust (provider ↔ customer)
+    hosts:
+      - {ip: 10.0.2.0, node: isp2, iface: eth1}
+      - {ip: 10.0.2.1, node: cust, iface: eth2}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: isp1 ↔ cdn (peers)
+    hosts:
+      - {ip: 10.0.3.0, node: isp1, iface: eth2}
+      - {ip: 10.0.3.1, node: cdn, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: isp2 ↔ cdn (peers)
+    hosts:
+      - {ip: 10.0.4.0, node: isp2, iface: eth2}
+      - {ip: 10.0.4.1, node: cdn, iface: eth2}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: loopbacks (isp1 .1, isp2 .2, cdn .3, cust .10)
+    hosts:
+      - {ip: 10.255.0.1, node: isp1, iface: lo}
+      - {ip: 10.255.0.2, node: isp2, iface: lo}
+      - {ip: 10.255.0.3, node: cdn, iface: lo}
+      - {ip: 10.255.0.10, node: cust, iface: lo}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: isp1's client LAN
+    hosts:
+      - {ip: 192.168.1.1, node: isp1, iface: eth3}
+      - {ip: 192.168.1.10, node: client, iface: eth1}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: the CDN's prefix
+    hosts:
+      - {ip: 198.51.100.1, node: cdn, iface: eth3}
+      - {ip: 198.51.100.10, node: web, iface: eth1}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: the customer's own prefix
+    hosts:
+      - {ip: 203.0.113.1, node: cust, iface: eth3}
+      - {ip: 203.0.113.10, node: office, iface: eth1}
+  - prefix: 100.64.0.0/16
+    use: lan
+    description: cust's internal routes (100.64.1-30.0/24, static), never meant for BGP
+
+checks:
+  - name: "Baseline: isp1's session to the customer is established"
+    node: isp1
+    cmd: show bgp neighbors 10.0.1.1
+    contains: "BGP state = Established"
+    hint: The leak only shows once cust's session is up; give the lab a few seconds after it starts.
+
+  - name: "Task 1: isp1 forwards to the CDN directly, not through the customer"
+    node: isp1
+    cmd: show ip route 198.51.100.10 json
+    jq: '[.[][] | select(.selected) | .nexthops[].ip] | index("10.0.3.1") != null'
+    equals: "true"
+    hint: The leaked path is attractive because it comes from a customer. What can isp1 learn about where that route came from?
+  - name: "Task 1: client's path to the CDN no longer crosses cust"
+    node: client
+    via: sh
+    cmd: traceroute -n -q1 -w1 198.51.100.10
+    not_contains: 10.0.1.1
+    hint: Check the route isp1 installs for 198.51.100.0/24.
+  - name: "Task 1: isp1 and cdn agreed their roles (peer ↔ peer)"
+    node: isp1
+    cmd: show bgp neighbors 10.0.3.1
+    regex: 'Local Role: peer\s+Remote Role: peer'
+    hint: Both sides of a session must declare a role for it to be negotiated.
+  - name: "Task 2: isp1 caps cust at 10 prefixes and restarts the session after 1 minute"
+    node: isp1
+    cmd: show bgp neighbors 10.0.1.1
+    regex: 'Maximum prefixes allowed 10[\s\S]*restart interval 1 min'
+    hint: Configure maximum-prefix on isp1 toward cust with a restart interval.
+
+tests:
+  - name: "Path from client to the CDN"
+    node: client
+    cmd: traceroute -n -q1 -w1 198.51.100.10
+    description: Which networks do your users cross to reach the CDN?
+  - name: "Fetch from the CDN"
+    node: client
+    cmd: curl -s -m 3 http://198.51.100.10/
+    description: The page loads either way. Leaks often go unnoticed by users until the leaker's links congest.

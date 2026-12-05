@@ -1,0 +1,5 @@
+set / network-instance default protocols bgp autonomous-system 65002
+set / network-instance default protocols bgp router-id 10.255.0.2
+set / network-instance default protocols bgp afi-safi ipv4-unicast admin-state enable
+set / network-instance default protocols bgp group ebgp peer-as 65001
+set / network-instance default protocols bgp neighbor 10.0.12.0 peer-group ebgp

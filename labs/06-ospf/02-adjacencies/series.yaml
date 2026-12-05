@@ -1,0 +1,82 @@
+title: "OSPF neighbors and adjacencies"
+level: foundation
+tags: [ospf, ospfv2, adjacencies, dr-bdr, fsm, mtu, srlinux, frr]
+summary: Bring up OSPFv2 adjacencies across SR Linux and FRR, trace the neighbor FSM and DR/BDR election, configure point-to-point links, and diagnose an ExStart MTU mismatch.
+
+topology:
+  nodes:
+    r1: {kind: srl, config: r1.cli, label: "SR Linux · Area 0", pos: [160, 120]}
+    r2:
+      kind: frr
+      config: r2.conf
+      label: "FRR · Area 0"
+      pos: [520, 120]
+      exec:
+        - ip link set eth1 mtu 1500
+        - ip link set eth2 mtu 1500
+    sw1: {kind: host, config: sw1.sh, label: "L2 Switch · LAN", pos: [340, 220]}
+    r3: {kind: srl, config: r3.cli, label: "SR Linux · Area 0", pos: [160, 320]}
+    r4:
+      kind: frr
+      config: r4.conf
+      label: "FRR · Area 0"
+      pos: [520, 320]
+      exec:
+        - ip link set eth1 mtu 1500
+  links:
+    - r1:e1-1 -- sw1:eth1
+    - r2:eth1 -- sw1:eth2
+    - r3:e1-1 -- sw1:eth3
+    - r4:eth1 -- sw1:eth4
+    - r1:e1-2 -- r2:eth2
+
+ipam:
+  - prefix: 10.0.10.0/24
+    use: lan
+    description: Shared Area 0 broadcast LAN via sw1
+    hosts:
+      - {ip: 10.0.10.1, node: r1, iface: e1-1}
+      - {ip: 10.0.10.2, node: r2, iface: eth1}
+      - {ip: 10.0.10.3, node: r3, iface: e1-1}
+      - {ip: 10.0.10.4, node: r4, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 direct point-to-point link
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: e1-2}
+      - {ip: 10.0.1.1, node: r2, iface: eth2}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 Router ID / loopback
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: system0}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 Router ID / loopback
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 Router ID / loopback
+    hosts:
+      - {ip: 10.255.0.3, node: r3, iface: system0}
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: r4 Router ID / loopback
+    hosts:
+      - {ip: 10.255.0.4, node: r4, iface: lo}
+
+tests:
+  - name: "Ping all loopbacks from r1"
+    node: r1
+    cmd: ip netns exec srbase-default sh -c 'for ip in 10.255.0.2 10.255.0.3 10.255.0.4; do echo "--- $ip ---"; ping -c2 -W1 -I 10.255.0.1 $ip | tail -2; done'
+    description: Verify OSPF loopback reachability from r1 (SR Linux) to r2, r3, and r4.
+  - name: "Ping r1 ↔ r2 across direct /31"
+    node: r1
+    cmd: ip netns exec srbase-default ping -c3 -W1 10.0.1.1
+    description: Verify Layer 3 reachability across the direct r1–r2 point-to-point link.
+  - name: "Traceroute r1 → r4 loopback"
+    node: r1
+    cmd: ip netns exec srbase-default traceroute -n -q1 -w1 -s 10.255.0.1 10.255.0.4
+    trace: true
+    description: Trace the active path from r1's loopback to r4's loopback across the Area 0 LAN.

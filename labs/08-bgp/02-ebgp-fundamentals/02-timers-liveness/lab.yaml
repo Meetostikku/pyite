@@ -1,0 +1,15 @@
+title: Keepalives, hold-time negotiation, and liveness
+aliases: [bgp-ebgp-fundamentals-02-timers-liveness]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Lower BGP timers on one peer and verify hold-time negotiation and keepalive behavior across mismatched timers.
+objectives:
+  - Explain how BGP Hold Time and Keepalive timers detect silent peer failures
+  - Verify that mismatched BGP peers negotiate the smaller Hold Time and scale keepalives accordingly
+
+checks:
+  - name: "Task 1: r2 negotiates the lower hold time (9 s) and keepalive (3 s) from r1"
+    node: r2
+    cmd: info from state network-instance default protocols bgp neighbor 10.0.12.0 timers | as json
+    jq: '((.["negotiated-hold-time"] // 0) | tostring) + "|" + ((.["negotiated-keepalive-interval"] // 0) | tostring)'
+    equals: "9|3"
+    hint: Check `info from state network-instance default protocols bgp neighbor 10.0.12.0 timers` on r2 after setting keepalive-interval 3 and hold-time 9 on r1.

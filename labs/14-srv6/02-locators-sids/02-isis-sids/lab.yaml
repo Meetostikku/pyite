@@ -1,0 +1,34 @@
+title: "Advertising locators, End, and End.X SIDs in IS-IS"
+aliases: [srv6-01-locators-sids-02-isis-sids]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Bind IS-IS to each router's SRv6 locator so it floods TLV 27 and End.X sub-TLV 43 and programs local seg6local instructions in Linux.
+objectives:
+  - Advertise SRv6 locators, End SIDs, and End.X SIDs through IS-IS (RFC 9352) and read TLV 27 and sub-TLV 43 in the LSDB
+  - Distinguish node End SIDs from adjacency End.X SIDs and inspect dynamically programmed seg6local entries in the Linux IPv6 FIB
+
+checks:
+  - name: "Task 1: r1 sees all four routers as Level 2 SRv6 nodes in IS-IS"
+    node: r1
+    cmd: show isis segment-routing srv6 node
+    regex: "(?s)0000\\.0000\\.0001.*0000\\.0000\\.0002.*0000\\.0000\\.0003.*0000\\.0000\\.0004"
+    hint: Run `show isis segment-routing srv6 node` on r1; every router needs `segment-routing srv6` and `locator MAIN` under `router isis core`.
+
+  - name: "Task 1: r1 installs remote SRv6 locators fc00:0:2::/48, fc00:0:3::/48, and fc00:0:4::/48"
+    node: r1
+    cmd: show ipv6 route isis
+    regex: "(?s)fc00:0:2::/48.*fc00:0:3::/48.*fc00:0:4::/48"
+    hint: Check `show ipv6 route isis` on r1 and `show isis database detail` for SRv6 Locator TLV 27.
+
+  - name: "Task 1: r3 programs its local End SID fc00:0:3:: in the Linux IPv6 FIB"
+    node: r3
+    via: sh
+    cmd: "ip -6 route show fc00:0:3::"
+    contains: "encap seg6local action End"
+    hint: "Check `ip -6 route show fc00:0:3::` on r3; FRR IS-IS needs `interface lo` under `segment-routing srv6` to program the kernel End route."
+
+  - name: "Task 1: r2 allocates dynamic End.X SIDs for all three IS-IS adjacencies"
+    node: r2
+    cmd: show segment-routing srv6 sid json
+    jq: '[.[] | select(.behavior=="End.X")] | length'
+    equals: 3
+    hint: "Run `show segment-routing srv6 sid` on r2; IS-IS allocates one End.X SID per up adjacency (eth1, eth2, eth3)."

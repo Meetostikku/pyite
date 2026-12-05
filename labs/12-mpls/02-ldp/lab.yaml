@@ -1,0 +1,179 @@
+title: Label switching with LDP
+aliases: [mpls-01-ldp]   # ids before ADR-0013; saved progress and links still work
+level: intermediate
+duration: 60
+tags: [mpls, ldp, lfib, php, explicit-null, ordered-control, frr]
+summary: Deploy LDP over an IS-IS core, inspect LIB and LFIB label push/swap/pop forwarding, and compare PHP against Explicit Null.
+objectives:
+  - Establish LDP sessions over an IS-IS backbone and verify active/passive TCP role selection
+  - Distinguish the RIB, LIB, and LFIB across ingress push, transit swap, and penultimate hop pop
+  - Replace Penultimate Hop Popping (Implicit Null) with Explicit Null and verify Label 0 on the wire
+  - Enable Ordered Label Distribution Control across the LDP domain
+
+topology:
+  nodes:
+    h1:  {kind: host, config: h1.sh,    label: "192.168.1.10",      pos: [80, 200]}
+    pe1: {kind: frr,  config: pe1.conf, label: "LER · 10.255.0.1",  pos: [220, 200]}
+    p1:  {kind: frr,  config: p1.conf,  label: "LSR · 10.255.0.2",  pos: [370, 200]}
+    p2:  {kind: frr,  config: p2.conf,  label: "LSR · 10.255.0.3",  pos: [520, 200]}
+    pe2: {kind: frr,  config: pe2.conf, label: "LER · 10.255.0.4",  pos: [670, 200]}
+    h2:  {kind: host, config: h2.sh,    label: "192.168.2.10",      pos: [810, 200]}
+  links:
+    - h1:eth1 -- pe1:eth2
+    - pe1:eth1 -- p1:eth1
+    - p1:eth2 -- p2:eth1
+    - p2:eth2 -- pe2:eth1
+    - pe2:eth2 -- h2:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: West access LAN (h1 ↔ pe1)
+    hosts:
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+      - {ip: 192.168.1.1, node: pe1, iface: eth2}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: pe1 ↔ p1 core link
+    hosts:
+      - {ip: 10.0.1.0, node: pe1, iface: eth1}
+      - {ip: 10.0.1.1, node: p1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: p1 ↔ p2 core link
+    hosts:
+      - {ip: 10.0.2.0, node: p1, iface: eth2}
+      - {ip: 10.0.2.1, node: p2, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: p2 ↔ pe2 core link
+    hosts:
+      - {ip: 10.0.3.0, node: p2, iface: eth2}
+      - {ip: 10.0.3.1, node: pe2, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: East access LAN (pe2 ↔ h2)
+    hosts:
+      - {ip: 192.168.2.1, node: pe2, iface: eth2}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: pe1 loopback / LDP LSR ID
+    hosts:
+      - {ip: 10.255.0.1, node: pe1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: p1 loopback / LDP LSR ID
+    hosts:
+      - {ip: 10.255.0.2, node: p1, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: p2 loopback / LDP LSR ID
+    hosts:
+      - {ip: 10.255.0.3, node: p2, iface: lo}
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: pe2 loopback / LDP LSR ID
+    hosts:
+      - {ip: 10.255.0.4, node: pe2, iface: lo}
+
+checks:
+  - name: "Task 1: pe1 has an OPERATIONAL LDP session to p1 (10.255.0.2)"
+    node: pe1
+    cmd: show mpls ldp neighbor json
+    jq: '[.neighbors[] | select(.neighborId=="10.255.0.2" and .state=="OPERATIONAL")] | length'
+    equals: 1
+    hint: Check `show mpls ldp discovery` and `show mpls ldp neighbor` on pe1 and p1.
+
+  - name: "Task 2: p1 has OPERATIONAL LDP sessions to both pe1 and p2"
+    node: p1
+    cmd: show mpls ldp neighbor json
+    jq: '[.neighbors[] | select(.state=="OPERATIONAL") | .neighborId] | sort | join(",")'
+    equals: "10.255.0.1,10.255.0.3"
+    hint: Check `show mpls ldp neighbor` on p1 and verify eth2 is enabled under `mpls ldp` address-family ipv4.
+
+  - name: "Task 2: pe2 has an OPERATIONAL LDP session to p2 (10.255.0.3)"
+    node: pe2
+    cmd: show mpls ldp neighbor json
+    jq: '[.neighbors[] | select(.neighborId=="10.255.0.3" and .state=="OPERATIONAL")] | length'
+    equals: 1
+    hint: Check `show mpls ldp discovery` and `show mpls ldp neighbor` on p2 and pe2.
+
+  - name: "Task 2: pe1 pushes an MPLS label for 192.168.2.0/24 in the kernel FIB"
+    node: pe1
+    via: sh
+    cmd: ip route show 192.168.2.0/24
+    contains: "encap mpls"
+    hint: Check `show mpls ldp ipv4 binding` on pe1 and `ip route show 192.168.2.0/24` in pe1's shell.
+
+  - name: "Task 2: p1 programs an active LFIB swap for 192.168.2.0/24 via p2"
+    node: p1
+    cmd: show mpls ldp ipv4 binding json
+    jq: '[.bindings[] | select(.prefix=="192.168.2.0/24" and .inUse==1 and .neighborId=="10.255.0.3" and (.remoteLabel | test("^[0-9]+$")))] | length'
+    equals: 1
+    hint: Check `show mpls ldp ipv4 binding` and `show mpls table` on p1.
+
+  - name: "Task 2: p1 programs PHP (imp-null) for 192.168.1.0/24 toward pe1"
+    node: p1
+    cmd: show mpls ldp ipv4 binding json
+    jq: '[.bindings[] | select(.prefix=="192.168.1.0/24" and .inUse==1 and .remoteLabel=="imp-null")] | length'
+    equals: 1
+    hint: Check `show mpls ldp ipv4 binding` on p1 for prefix 192.168.1.0/24.
+
+  - name: "Task 3: p2 receives exp-null (Label 0) from pe2 for 192.168.2.0/24"
+    node: p2
+    cmd: show mpls ldp ipv4 binding json
+    jq: '[.bindings[] | select(.prefix=="192.168.2.0/24" and .inUse==1 and .remoteLabel=="exp-null")] | length'
+    equals: 1
+    hint: Check `show mpls ldp ipv4 binding` on p2; pe2 needs `label local advertise explicit-null` under address-family ipv4.
+
+  - name: "Task 3: p2 LFIB swaps 192.168.2.0/24 traffic to Explicit Null (outLabel 0) toward pe2"
+    node: p2
+    cmd: show mpls table json
+    jq: '[.[] | select(.nexthops[0].nexthop=="10.0.3.1" and .nexthops[0].outLabel==0)] | length >= 2'
+    equals: "true"
+    hint: Check `show mpls table` on p2; both 10.255.0.4/32 and 192.168.2.0/24 should have Outbound Label `IPv4 Explicit Null`.
+
+  - name: "Task 4: pe1 runs LDP with ordered-control enabled"
+    node: pe1
+    cmd: show running-config ldpd
+    contains: "ordered-control"
+    hint: Check `show running-config ldpd` on pe1.
+
+  - name: "Task 4: p1 runs LDP with ordered-control enabled"
+    node: p1
+    cmd: show running-config ldpd
+    contains: "ordered-control"
+    hint: Check `show running-config ldpd` on p1.
+
+  - name: "Task 4: p2 runs LDP with ordered-control enabled"
+    node: p2
+    cmd: show running-config ldpd
+    contains: "ordered-control"
+    hint: Check `show running-config ldpd` on p2.
+
+  - name: "Task 4: pe2 runs LDP with ordered-control enabled"
+    node: pe2
+    cmd: show running-config ldpd
+    contains: "ordered-control"
+    hint: Check `show running-config ldpd` on pe2.
+
+tests:
+  - name: "Ping h1 → h2"
+    node: h1
+    cmd: ping -c4 -W1 192.168.2.10
+    description: Verify end-to-end reachability between h1 and h2 across the MPLS LSP.
+  - name: "Traceroute h1 → h2 (Explicit Null)"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+    description: Trace h1 to h2 and compare hop count against the PHP reverse direction.
+  - name: "Traceroute h2 → h1 (PHP)"
+    node: h2
+    cmd: traceroute -n -q1 -w1 192.168.1.10
+    trace: true
+    description: Trace h2 to h1 across PHP at p1.
+  - name: "Steady ping h1 → h2 (30 s)"
+    node: h1
+    cmd: ping -i0.2 -c150 192.168.2.10 | tail -3
+    description: Generate steady ICMP traffic while inspecting MPLS headers in Capture and Flows.

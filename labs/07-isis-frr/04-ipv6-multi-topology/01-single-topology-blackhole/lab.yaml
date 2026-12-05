@@ -1,0 +1,13 @@
+title: "Single-topology IPv6 IS-IS (RFC 5308) and the broken return path"
+duration: 20
+summary: Enable single-topology IPv6 IS-IS (RFC 5308) on r1, r3 and r4, inspect TLVs 129, 232 and 236, and watch IPv6 fail because the shared shortest-path tree crosses r2's IPv4-only links.
+objectives:
+  - Enable single-topology IPv6 IS-IS (RFC 5308) on FRR and inspect TLVs 129, 232 and 236
+  - Explain why a router that speaks IPv6 but has IPv4-only links breaks IPv6 under single-topology SPF, and why FRR routes around a router that doesn't speak IPv6 at all
+
+checks:
+  - name: "Task 1: r1, r3, and r4 advertise IPv6 reachability in Level 2 IS-IS"
+    node: r4
+    cmd: show isis database detail
+    contains: "2001:db8:1::/64"
+    hint: Check `show isis database detail` on r4; enable IPv6 IS-IS on r1, r3, and r4 interfaces.

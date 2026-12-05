@@ -1,0 +1,55 @@
+title: "Link aggregation and LLDP"
+level: foundation
+tags: [switching, lag, lacp, 802.3ad, bonding, hashing, lldp, frr]
+summary: Use both cables between two switches at once with LACP, see how traffic is shared out, and let LLDP tell you what is really plugged into what.
+
+topology:
+  nodes:
+    pc1: {kind: host, config: pc1.sh, label: "PC", pos: [60, 180]}
+    sw1:
+      kind: frr
+      config: sw1.conf
+      label: "Linux switch (FRR node)"
+      pos: [230, 180]
+      # A plain Linux bridge (FRR doesn't bridge). eth2, the second cable to sw2, stays down: two
+      # bridged cables between the same switches would make a loop. lldpd runs on FRR nodes.
+      exec:
+        - ip link add br0 type bridge stp_state 0
+        - ip link set br0 address 02:00:00:00:0a:01
+        - ip link set eth1 master br0
+        - ip link set eth3 master br0
+        - ip link set eth2 down
+        - ip link set br0 up
+    sw2: {kind: host, config: sw2.sh, label: "Linux switch", pos: [460, 180]}
+    pc2: {kind: host, config: pc2.sh, label: "PC", pos: [630, 180]}
+  links:
+    - sw1:eth1 -- sw2:eth2
+    - sw1:eth2 -- sw2:eth1
+    - pc1:eth1 -- sw1:eth3
+    - sw2:eth3 -- pc2:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: one LAN across both switches
+    hosts:
+      - {ip: 192.168.1.11, node: pc1, iface: eth1}
+      - {ip: 192.168.1.12, node: pc2, iface: eth1}
+
+tests:
+  - name: "pc2 pings pc1"
+    node: pc2
+    cmd: ping -c 3 -W 1 192.168.1.11
+    description: Three pings across the link between the switches.
+  - name: "sw2: the bond and its partner"
+    node: sw2
+    cmd: cat /proc/net/bonding/bond0
+    description: The bond's mode and hash policy, and for each member the LACP partner it sees.
+  - name: "sw2: packets sent on each cable"
+    node: sw2
+    cmd: "for i in eth1 eth2; do printf '%s tx packets: ' $i; cat /sys/class/net/$i/statistics/tx_packets; done"
+    description: How many packets sw2 has sent on each member so far. Run it before and after sending traffic.
+  - name: "pc2 sends 8 small UDP flows to pc1"
+    node: pc2
+    cmd: "for p in 6001 6002 6003 6004 6005 6006 6007 6008; do for n in 1 2 3 4 5; do echo hi | socat -u - UDP:192.168.1.11:5000,sourceport=$p,reuseaddr; done; done; echo sent 40 packets"
+    description: Five tiny UDP packets from each of eight source ports, so a hash on ports can spread them.

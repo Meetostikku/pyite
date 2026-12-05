@@ -1,0 +1,61 @@
+# Check-in for 03-routing (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: 03-routing
+ask: 6
+pass: 5
+questions:
+  - q: A router knows several routes to the same prefix. Which table holds the one it actually forwards with?
+    options:
+      - The FIB (forwarding table), which holds only the best route the RIB chose
+      - The RIB, which forwards on every route it knows at once
+      - The ARP table
+    lab: routing-static
+    why: The RIB collects every candidate route; only the winner is installed in the FIB that forwards packets.
+  - q: A router has routes for 10.0.0.0/8 and 10.1.0.0/16. Which one carries a packet to 10.1.2.3?
+    options:
+      - 10.1.0.0/16, because the longest matching prefix wins
+      - 10.0.0.0/8, because it was learned first
+      - Both, alternating packet by packet
+    lab: routing-static
+    why: Longest-prefix match picks the most specific route that contains the destination.
+  - q: A router forwards an IPv4 packet to next hop 10.0.0.1 on an Ethernet link. How does it learn the MAC address to send to?
+    options:
+      - ARP; for IPv6 it would use Neighbor Discovery instead
+      - From the routing table, which stores MAC addresses
+      - It sends the frame to the broadcast address every time
+    lab: routing-static
+    why: The routing table gives the next-hop IP; ARP (IPv4) or ND (IPv6) turns it into a MAC address.
+  - q: Why add BFD to a link that already runs a routing protocol with hellos?
+    options:
+      - Protocol hellos take seconds to notice a dead neighbor; BFD notices in milliseconds and tells the protocol
+      - BFD replaces the routing protocol on that link
+      - BFD makes the link faster
+    lab: routing-bfd
+    why: BFD is a light, fast liveness check that routing protocols and static routes can follow.
+  - q: Which states does a BFD session pass through to come up?
+    options:
+      - Down, Init, Up
+      - Idle, Connect, Established
+      - Down, 2-Way, Full
+    lab: routing-bfd
+    why: BFD uses a three-way handshake, so both ends know the other can hear them.
+  - q: r1 wants to send BFD packets every 100 ms, but r4 says it can only receive one every 300 ms. How often does r1 send?
+    options:
+      - Every 300 ms, the slower of what r1 wants and what r4 can take
+      - Every 100 ms, because the sender decides
+      - Every 200 ms, the average of the two
+    lab: routing-bfd
+    why: Each side sends at the larger of its own desired interval and the peer's required receive interval.
+  - q: A BFD session runs at 300 ms with a detect multiplier of 3. How long until a dead neighbor is declared down?
+    options:
+      - About 900 ms, three missed intervals
+      - 300 ms, one missed packet
+      - 3 seconds, the multiplier in seconds
+    lab: routing-bfd
+    why: Detection time is the negotiated interval times the multiplier.
+  - q: A route has a backup next hop already installed. What does BFD add when the primary path fails?
+    options:
+      - A failure detected in milliseconds, so traffic moves to the backup almost at once
+      - A new route calculated from scratch
+      - Nothing; backup next hops only work without BFD
+    lab: routing-bfd
+    why: Fast detection plus a pre-installed backup is what makes failover nearly instant.

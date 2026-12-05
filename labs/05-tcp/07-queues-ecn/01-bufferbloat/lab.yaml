@@ -1,0 +1,14 @@
+title: "Bufferbloat: where delay under load comes from"
+duration: 20
+summary: Watch the round trip grow from 20 ms to hundreds of milliseconds when an upload fills a big router queue, then see what a short queue trades away.
+objectives:
+  - Explain how a full queue in front of a slow link turns into delay for every packet behind it
+  - Explain why a loss-based sender keeps a big queue full, and what a short queue costs instead
+
+checks:
+  - name: "Task 1: r1's queue towards r2 holds fewer than 100 packets"
+    node: r1
+    via: sh
+    cmd: tc qdisc show dev eth2 parent 1:10
+    regex: "pfifo 10: parent 1:10 limit [1-9][0-9]?p"
+    hint: Run tc qdisc show dev eth2 on r1. What is the pfifo's limit?

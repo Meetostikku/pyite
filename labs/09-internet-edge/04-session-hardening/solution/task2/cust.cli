@@ -1,0 +1,5 @@
+set / system authentication keychain bgp-edge admin-state enable
+set / system authentication keychain bgp-edge type tcp-md5
+set / system authentication keychain bgp-edge key 1 algorithm md5
+set / system authentication keychain bgp-edge key 1 authentication-key nf-lab-md5-key
+set / network-instance default protocols bgp neighbor 10.0.1.0 authentication keychain bgp-edge

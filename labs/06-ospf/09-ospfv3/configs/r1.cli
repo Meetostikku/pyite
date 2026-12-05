@@ -1,0 +1,20 @@
+set / system name host-name r1
+set / interface ethernet-1/1 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv6 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv6 address 2001:db8:1::1/64
+set / interface ethernet-1/2 admin-state enable
+set / interface ethernet-1/2 subinterface 0 ipv6 admin-state enable
+set / interface ethernet-1/2 subinterface 0 ipv6 address 2001:db8:0:1::0/127
+set / interface system0 subinterface 0 ipv6 admin-state enable
+set / interface system0 subinterface 0 ipv6 address 2001:db8:ffff::1/128
+set / network-instance default interface ethernet-1/1.0
+set / network-instance default interface ethernet-1/2.0
+set / network-instance default interface system0.0
+set / network-instance default protocols ospf instance v3 admin-state enable
+set / network-instance default protocols ospf instance v3 version ospf-v3
+set / network-instance default protocols ospf instance v3 address-family ipv6-unicast
+set / network-instance default protocols ospf instance v3 router-id 10.255.0.1
+set / network-instance default protocols ospf instance v3 area 0.0.0.1 interface system0.0 passive true
+set / network-instance default protocols ospf instance v3 area 0.0.0.1 interface ethernet-1/1.0 passive true
+set / network-instance default protocols ospf instance v3 area 0.0.0.1 interface ethernet-1/2.0 interface-type point-to-point
+set / network-instance default protocols ospf instance v3 area 0.0.0.1 interface ethernet-1/2.0 metric 10

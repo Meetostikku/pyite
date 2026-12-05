@@ -1,0 +1,133 @@
+title: "Policy-based routing"
+level: intermediate
+duration: 45
+tags: [pbr, policy-routing, frr]
+summary: Send each customer, or each kind of traffic, out of a different exit with policy-based routing, and see why the route table stops telling the whole story.
+objectives:
+  - Explain how policy-based routing chooses a next hop from the source or protocol instead of the destination, and where that's useful
+  - Send one customer's traffic out of its own exit, and show that `show ip route` no longer describes the path
+  - Find and fix a policy that catches traffic it shouldn't, by exempting local destinations
+  - Route one protocol differently and see why traceroute and ping can disagree about the path
+topology:
+  nodes:
+    h1: {kind: host, config: h1.sh, label: "h1 · customer A", pos: [60, 110]}
+    h3: {kind: host, config: h3.sh, label: "h3 · customer B", pos: [60, 290]}
+    r1: {kind: frr, config: r1.conf, label: "FRR · customer edge", pos: [220, 200]}
+    r2: {kind: frr, config: r2.conf, label: "FRR · ISP A (default)", pos: [400, 90]}
+    r3: {kind: frr, config: r3.conf, label: "FRR · ISP B (premium)", pos: [400, 310]}
+    r4: {kind: frr, config: r4.conf, label: "FRR · internet", pos: [580, 200]}
+    h2: {kind: host, config: h2.sh, label: "h2 · server", pos: [740, 200]}
+  links:
+    - h1:eth1 -- r1:eth1
+    - h3:eth1 -- r1:eth2
+    - r1:eth3 -- r2:eth1
+    - r1:eth4 -- r3:eth1
+    - r2:eth2 -- r4:eth1
+    - r3:eth2 -- r4:eth2
+    - r4:eth3 -- h2:eth1
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: customer A (h1)
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: customer B (h3), announced to the internet by ISP B
+    hosts:
+      - {ip: 192.168.3.1, node: r1, iface: eth2}
+      - {ip: 192.168.3.10, node: h3, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: the server LAN on the internet side (h2)
+    hosts:
+      - {ip: 192.168.2.1, node: r4, iface: eth3}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 (ISP A, the default exit)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth3}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r1 ↔ r3 (ISP B, the premium exit)
+    hosts:
+      - {ip: 10.0.2.0, node: r1, iface: eth4}
+      - {ip: 10.0.2.1, node: r3, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: r2 ↔ r4
+    hosts:
+      - {ip: 10.0.3.0, node: r2, iface: eth2}
+      - {ip: 10.0.3.1, node: r4, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: r3 ↔ r4
+    hosts:
+      - {ip: 10.0.4.0, node: r3, iface: eth2}
+      - {ip: 10.0.4.1, node: r4, iface: eth2}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: router loopbacks (r1 .1, r2 .2, r3 .3, r4 .4)
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+      - {ip: 10.255.0.3, node: r3, iface: lo}
+      - {ip: 10.255.0.4, node: r4, iface: lo}
+
+checks:
+  - name: "Baseline: customer B (h3) reaches the server h2"
+    node: h3
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Check the static routes on r1, r2, r3 and r4.
+
+  - name: "Task 1: customer B (h3) reaches the server through ISP B (r3)"
+    node: h3
+    via: sh
+    cmd: ping -c2 -W1 192.168.2.10 >/dev/null && traceroute -I -n -q1 -w1 -m2 192.168.2.10
+    regex: '(?m)^ 2  10\.0\.2\.1 '
+    hint: Run `show pbr map` and `show pbr interface` on r1. Is a policy attached to the interface h3's traffic arrives on?
+
+  - name: "Task 2: customer B still goes out through ISP B, but reaches customer A directly"
+    node: h3
+    via: sh
+    cmd: traceroute -I -n -q1 -w1 -m2 192.168.2.10 | grep -q ' 2  10.0.2.1 ' && traceroute -I -n -q1 -w1 -m3 192.168.1.10
+    regex: '(?m)^ 2  192\.168\.1\.10 '
+    hint: Traceroute from h3 to h1. Does the policy on r1 send traffic for the office's own networks to ISP B too?
+
+  - name: "Task 3: customer A's UDP goes through ISP B, its ping still through ISP A"
+    node: h1
+    via: sh
+    cmd: traceroute -I -n -q1 -w1 -m2 192.168.2.10 | grep -q ' 2  10.0.1.1 ' && traceroute -n -q1 -w1 -m2 192.168.2.10
+    regex: '(?m)^ 2  10\.0\.2\.1 '
+    hint: Compare `traceroute -I` (ICMP) and plain `traceroute` (UDP) from h1, and `show pbr map customer-a` on r1.
+
+tests:
+  - name: "Traceroute h3 → h2 (ICMP)"
+    node: h3
+    cmd: traceroute -I -n -q1 -w1 192.168.2.10
+    trace: true
+    description: Hop 2 is 10.0.1.1 (ISP A) or 10.0.2.1 (ISP B).
+  - name: "Traceroute h3 → h1 (ICMP)"
+    node: h3
+    cmd: traceroute -I -n -q1 -w1 192.168.1.10
+    trace: true
+    description: Two hops if r1 routes it locally; more if it goes out to ISP B and back.
+  - name: "Traceroute h1 → h2 (UDP, the default)"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+  - name: "Traceroute h1 → h2 (ICMP)"
+    node: h1
+    cmd: traceroute -I -n -q1 -w1 192.168.2.10
+    trace: true
+  - name: "r1: the policies"
+    node: r1
+    cmd: vtysh -c 'show pbr map'
+  - name: "r1: the Linux rules behind them"
+    node: r1
+    cmd: ip rule

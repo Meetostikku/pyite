@@ -1,0 +1,143 @@
+title: "Redistribution without loops"
+level: advanced
+duration: 60
+tags: [redistribution, ospf, isis, route-tag, administrative-distance, srlinux, frr]
+summary: Join an OSPF network and an IS-IS network at two border routers, watch mutual redistribution build a routing loop, and stop it with route tags and distances.
+objectives:
+  - Explain what redistribution copies between protocols and what it loses on the way (metric, origin, path)
+  - Read external routes, their metric type and their originating router in OSPF
+  - Add a second redistribution point and predict the suboptimal path it creates
+  - Cause a redistribution loop and stop it by tagging routes at the border and refusing tagged routes on the way back
+  - Fix the border's route choice with distance, and say why tags are the more robust fix
+
+topology:
+  nodes:
+    h1: {kind: host, config: h1.sh, label: "h1 · west office", pos: [60, 200]}
+    r1: {kind: srl, config: r1.cli, label: "SR Linux · west · OSPF", pos: [220, 200]}
+    r2:
+      kind: frr
+      config: r2.conf
+      label: "FRR · border north"
+      pos: [400, 90]
+      exec: [ip link set eth1 mtu 1500]      # match SR Linux's IP MTU, or OSPF sticks in ExStart
+    r3:
+      kind: frr
+      config: r3.conf
+      label: "FRR · border south"
+      pos: [400, 310]
+      exec: [ip link set eth1 mtu 1500]
+    r4: {kind: frr, config: r4.conf, label: "FRR · east · IS-IS", pos: [580, 200]}
+    h2: {kind: host, config: h2.sh, label: "h2 · east office", pos: [740, 200]}
+  links:
+    - h1:eth1 -- r1:e1-3
+    - r1:e1-1 -- r2:eth1
+    - r1:e1-2 -- r3:eth1
+    - r2:eth2 -- r4:eth1
+    - r3:eth2 -- r4:eth2
+    - r4:eth3 -- h2:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: west office LAN (h1), inside OSPF
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: e1-3}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: east office LAN (h2), inside IS-IS
+    hosts:
+      - {ip: 192.168.2.1, node: r4, iface: eth3}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 (OSPF)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: e1-1}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r1 ↔ r3 (OSPF)
+    hosts:
+      - {ip: 10.0.2.0, node: r1, iface: e1-2}
+      - {ip: 10.0.2.1, node: r3, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: r2 ↔ r4 (IS-IS)
+    hosts:
+      - {ip: 10.0.3.0, node: r2, iface: eth2}
+      - {ip: 10.0.3.1, node: r4, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: r3 ↔ r4 (IS-IS)
+    hosts:
+      - {ip: 10.0.4.0, node: r3, iface: eth2}
+      - {ip: 10.0.4.1, node: r4, iface: eth2}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: router loopbacks (r1 .1, r2 .2, r3 .3 in OSPF; r4 .4 in IS-IS)
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: system0}
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+      - {ip: 10.255.0.3, node: r3, iface: lo}
+      - {ip: 10.255.0.4, node: r4, iface: lo}
+
+checks:
+  - name: "Baseline: h1 reaches h2 across both domains"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Check 192.168.2.0/24 in r1's route table, and 192.168.1.0/24 in r4's.
+
+  - name: "Task 1: r4 reaches the west office through both borders (two IS-IS next hops)"
+    node: r4
+    cmd: show ip route 192.168.1.0/24 json
+    jq: '[.["192.168.1.0/24"][] | select(.protocol == "isis" and .selected) | .nexthops | length] == [2]'
+    hint: Run `show ip route 192.168.1.0/24` on r4. Which borders put the west office into IS-IS?
+
+  - name: "Task 2: OSPF's copies of IS-IS routes carry tag 100"
+    node: r3
+    cmd: show ip ospf database external 192.168.2.0 json
+    jq: '[.asExternalLinkStates[] | select(.lsaAge < 3600) | .externalRouteTag] | (length > 0 and all(. == 100))'
+    hint: Run `show ip ospf database external 192.168.2.0` on r2 or r3 and look for the Tag line.
+
+  - name: "Task 2: r2 refuses tagged routes on the way back into IS-IS"
+    node: r2
+    cmd: show running-config
+    regex: '(?s)route-map ospf-to-isis deny 10\n match tag 100.*redistribute ipv4 ospf level-2 route-map ospf-to-isis'
+    hint: Run `show running-config` on r2. What does its redistribution into IS-IS let through?
+
+  - name: "Task 2: r3 refuses tagged routes on the way back into IS-IS"
+    node: r3
+    cmd: show running-config
+    regex: '(?s)route-map ospf-to-isis deny 10\n match tag 100.*redistribute ipv4 ospf level-2 route-map ospf-to-isis'
+    hint: Run `show running-config` on r3. What does its redistribution into IS-IS let through?
+
+  - name: "Task 3: r3 sends traffic for the east office straight to r4 (IS-IS)"
+    node: r3
+    cmd: show ip route 192.168.2.0/24 json
+    jq: '[.["192.168.2.0/24"][] | select(.selected) | .protocol] == ["isis"]'
+    hint: Run `show ip route 192.168.2.0/24` on r3 and compare the distance of each entry.
+
+  - name: "Task 3: r2 ranks OSPF external routes below IS-IS (distance 200)"
+    node: r2
+    cmd: show running-config
+    contains: "distance ospf external 200"
+    hint: Compare the distances in `show ip route 192.168.2.0/24` on r2.
+
+tests:
+  - name: "Traceroute h1 → h2"
+    node: h1
+    cmd: traceroute -n -q1 -w1 -m12 192.168.2.10
+    trace: true
+    description: A loop shows as the same addresses repeating.
+  - name: "r2: route to 192.168.2.0/24"
+    node: r2
+    cmd: show ip route 192.168.2.0/24
+  - name: "r3: route to 192.168.2.0/24"
+    node: r3
+    cmd: show ip route 192.168.2.0/24
+  - name: "r1: external routes in OSPF"
+    node: r1
+    cmd: show network-instance default protocols ospf database scope as

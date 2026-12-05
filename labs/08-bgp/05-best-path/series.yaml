@@ -1,0 +1,129 @@
+title: BGP best-path selection
+level: intermediate
+tags: [bgp, best-path, local-pref, as-path, med, multipath, srlinux, frr]
+summary: Predict and steer BGP best-path selection across SR Linux and FRR using local preference, AS-path prepending, MED, and eBGP multipath.
+
+topology:
+  nodes:
+    h1: {kind: host, config: h1.sh, pos: [60, 140]}
+    edge1: {kind: srl, config: edge1.cli, label: "AS65001 · SRL", pos: [220, 140]}
+    edge2: {kind: frr, config: edge2.conf, label: "AS65001 · FRR", pos: [220, 320]}
+    isp1: {kind: frr, config: isp1.conf, label: AS65100, pos: [440, 100]}
+    isp2: {kind: frr, config: isp2.conf, label: AS65200, pos: [440, 280]}
+    dst: {kind: frr, config: dst.conf, label: AS65300, pos: [640, 190]}
+    h2: {kind: host, config: h2.sh, pos: [790, 190]}
+  links:
+    - edge1:e1-1 -- isp1:eth1
+    - edge1:e1-2 -- isp2:eth1
+    - edge1:e1-3 -- edge2:eth1
+    - edge1:e1-4 -- h1:eth1
+    - edge2:eth2 -- isp2:eth2
+    - isp1:eth2 -- dst:eth1
+    - isp2:eth3 -- dst:eth2
+    - dst:eth3 -- h2:eth1
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: edge1 ↔ isp1 (AS65001 ↔ AS65100)
+    hosts:
+      - {ip: 10.0.1.0, node: edge1, iface: e1-1}
+      - {ip: 10.0.1.1, node: isp1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: edge1 ↔ isp2 (AS65001 ↔ AS65200)
+    hosts:
+      - {ip: 10.0.2.0, node: edge1, iface: e1-2}
+      - {ip: 10.0.2.1, node: isp2, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: edge1 ↔ edge2 (AS65001 IS-IS + iBGP)
+    hosts:
+      - {ip: 10.0.3.0, node: edge1, iface: e1-3}
+      - {ip: 10.0.3.1, node: edge2, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: edge2 ↔ isp2 (AS65001 ↔ AS65200)
+    hosts:
+      - {ip: 10.0.4.0, node: edge2, iface: eth2}
+      - {ip: 10.0.4.1, node: isp2, iface: eth2}
+  - prefix: 10.0.5.0/31
+    use: p2p
+    description: isp1 ↔ dst (AS65100 ↔ AS65300)
+    hosts:
+      - {ip: 10.0.5.0, node: isp1, iface: eth2}
+      - {ip: 10.0.5.1, node: dst, iface: eth1}
+  - prefix: 10.0.6.0/31
+    use: p2p
+    description: isp2 ↔ dst (AS65200 ↔ AS65300)
+    hosts:
+      - {ip: 10.0.6.0, node: isp2, iface: eth3}
+      - {ip: 10.0.6.1, node: dst, iface: eth2}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: edge1 loopback (AS65001)
+    hosts:
+      - {ip: 10.255.0.1, node: edge1, iface: system0}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: edge2 loopback (AS65001)
+    hosts:
+      - {ip: 10.255.0.2, node: edge2, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: isp1 loopback (AS65100)
+    hosts:
+      - {ip: 10.255.0.3, node: isp1, iface: lo}
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: isp2 loopback (AS65200)
+    hosts:
+      - {ip: 10.255.0.4, node: isp2, iface: lo}
+  - prefix: 10.255.0.5/32
+    use: loopback
+    description: dst loopback (AS65300)
+    hosts:
+      - {ip: 10.255.0.5, node: dst, iface: lo}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: AS65001 LAN (edge1 ↔ h1)
+    hosts:
+      - {ip: 192.168.1.1, node: edge1, iface: e1-4}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: AS65300 destination LAN (dst ↔ h2)
+    hosts:
+      - {ip: 192.168.2.1, node: dst, iface: eth3}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: Test prefix A (LOCAL_PREF steering)
+    hosts:
+      - {ip: 198.51.100.0, node: dst, iface: lo}
+  - prefix: 198.51.101.0/24
+    use: lan
+    description: Test prefix B (AS_PATH prepending)
+    hosts:
+      - {ip: 198.51.101.0, node: dst, iface: lo}
+  - prefix: 198.51.102.0/24
+    use: lan
+    description: Test prefix C (MED and always-compare-med)
+    hosts:
+      - {ip: 198.51.102.0, node: dst, iface: lo}
+  - prefix: 198.51.103.0/24
+    use: lan
+    description: Test prefix D (ORIGIN tie-breaker)
+    hosts:
+      - {ip: 198.51.103.0, node: dst, iface: lo}
+
+tests:
+  - name: "Traceroute h1 → h2"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+    description: Trace the active path from h1 (AS65001) to h2 (AS65300) across isp1 or isp2.
+  - name: "Steady ping h1 → h2 (60 s)"
+    node: h1
+    cmd: ping -i0.5 -c120 192.168.2.10 | tail -3
+    description: Send steady ICMP traffic from h1 to h2 while observing path selection in Flows.

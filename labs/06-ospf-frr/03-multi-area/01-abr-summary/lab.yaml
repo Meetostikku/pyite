@@ -1,0 +1,20 @@
+title: "Why areas exist, ABRs, and Type 3 Summary-LSAs"
+duration: 20
+summary: Enable Area 0 on r2 to promote it into an Area Border Router, and trace Type 3 Summary-LSA origination and re-origination across Area 0.
+objectives:
+  - Explain why OSPF partitions routing domains into areas around Area 0 and why inter-area routing behaves like distance vector
+  - Observe Area Border Router (ABR) promotion and Type 3 Summary-LSA origination across Area 0
+
+checks:
+  - name: "Task 1: r2 forms a Full Area 0 adjacency with r3 on eth2"
+    node: r2
+    cmd: show ip ospf neighbor json
+    jq: '[.neighbors["10.255.0.3"][]? | select(.ifaceName | startswith("eth2")) | .converged][0] // ""'
+    equals: "Full"
+    hint: Check `show ip ospf neighbor` on r2 and verify eth2 is in area 0.0.0.0 as point-to-point (`show ip ospf interface eth2`).
+  - name: "Task 1: r2 originates Type 3 Summary-LSAs into Area 0 (r3 receives 192.168.1.0/24 from 10.255.0.2)"
+    node: r3
+    cmd: show ip ospf database summary 192.168.1.0 json
+    jq: '(.summaryLinkStates.areas["0.0.0.0"][0].advertisingRouter // "") + "|" + ((.summaryLinkStates.areas["0.0.0.0"][0].networkMask // 0) | tostring)'
+    equals: "10.255.0.2|24"
+    hint: Check `show ip ospf database summary` on r3; r2 must have active interfaces in both Area 1 and Area 0 to become an ABR.

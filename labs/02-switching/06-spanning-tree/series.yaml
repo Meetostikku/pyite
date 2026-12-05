@@ -1,0 +1,44 @@
+title: "Loops and spanning tree"
+level: intermediate
+tags: [switching, stp, spanning-tree, 802.1d, rstp, root-bridge, bpdu-guard, root-guard, portfast]
+summary: Wire three switches in a triangle without melting the LAN, put the root where it belongs, steer the blocked link, and stop a stray switch from taking over the tree.
+
+topology:
+  nodes:
+    sw1: {kind: host, config: sw1.sh, label: "core", pos: [300, 70]}
+    sw2: {kind: host, config: sw2.sh, label: "floor 2", pos: [160, 240]}
+    sw3: {kind: host, config: sw3.sh, label: "floor 3 (oldest)", pos: [440, 240]}
+    pc2: {kind: host, config: pc2.sh, label: "Engineering lab switch", pos: [60, 390]}
+    pc1: {kind: host, config: pc1.sh, label: "PC", pos: [540, 390]}
+  links:
+    - sw1:eth1 -- sw2:eth1
+    - sw1:eth2 -- sw3:eth1
+    - sw2:eth2 -- sw3:eth2
+    - sw2:eth3 -- pc2:eth1
+    - sw3:eth3 -- pc1:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: one LAN across all three switches
+    hosts:
+      - {ip: 192.168.1.11, node: pc1, iface: eth1}
+      - {ip: 192.168.1.12, node: pc2, iface: br0}
+
+tests:
+  - name: "sw1: spanning tree"
+    node: sw1
+    cmd: brctl showstp br0
+    description: This switch's bridge ID, the root it believes in, its root port and path cost, and each port's state.
+  - name: "sw2: spanning tree"
+    node: sw2
+    cmd: brctl showstp br0
+    description: The same, on sw2.
+  - name: "sw3: spanning tree"
+    node: sw3
+    cmd: brctl showstp br0
+    description: The same, on sw3.
+  - name: "pc2 pings pc1 for 50 seconds"
+    node: pc2
+    cmd: ping -c 50 -i 1 -W 1 192.168.1.11 | tail -3
+    description: One ping a second for 50 seconds. Pull a link while it runs and count the losses.

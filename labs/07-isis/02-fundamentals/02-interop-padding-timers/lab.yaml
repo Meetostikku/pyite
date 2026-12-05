@@ -1,0 +1,15 @@
+title: "SR Linux ↔ FRR interoperability: padding, MTU, and timers"
+aliases: [isis-fundamentals-02-interop-padding-timers]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Resolve the hello padding and port MTU trap between SR Linux and FRR, and verify that asymmetric hello timers still form a clean adjacency.
+objectives:
+  - Explain why IS-IS pads Hellos to the interface MTU and why SR Linux drops FRR's default 9500-byte padded Hellos
+  - Bring up a Level 2 adjacency between FRR r2 and SR Linux r1 with asymmetric hello and hold timers
+
+checks:
+  - name: "Task 1: r2 has an up Level 2 adjacency with SR Linux r1 on eth1"
+    node: r2
+    cmd: show isis neighbor json
+    jq: '[.areas[].circuits[] | select(.interface=="eth1" and .level==2 and .state=="Up")] | length'
+    equals: 1
+    hint: Check `show isis neighbor` on r2. Stuck in Initializing? Inspect `show isis interface eth1` for hello padding and circuit type.

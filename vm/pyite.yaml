@@ -1,0 +1,38 @@
+# Lima VM template for the PYITE lab host.
+# Start it with ./vm/up.sh (it mounts this repo at /pyite and runs the installer).
+minimumLimaVersion: "1.0.0"
+# macOS. On Linux, vm/up.sh overrides vmType to qemu and mountType to 9p (Lima's virtiofs is experimental there).
+vmType: vz
+cpus: 8
+memory: 16GiB
+disk: 60GiB
+
+images:
+  - location: "https://cloud-images.ubuntu.com/releases/noble/release/ubuntu-24.04-server-cloudimg-arm64.img"
+    arch: aarch64
+  - location: "https://cloud-images.ubuntu.com/releases/noble/release/ubuntu-24.04-server-cloudimg-amd64.img"
+    arch: x86_64
+
+mountType: virtiofs
+# The repo mount is injected by vm/up.sh so the template works from any checkout path.
+mounts: []
+
+# Lab UI (8080) and Edgeshark (5001) are forwarded to localhost on the host automatically.
+portForwards:
+  # only the PYITE UI and Edgeshark reach the Mac; nothing else in the VM can claim a Mac localhost port
+  - guestPort: 8080
+    hostIP: "127.0.0.1"
+  - guestPort: 5001
+    hostIP: "127.0.0.1"
+  - guestPortRange: [1, 65535]
+    ignore: true
+
+# Lima's DNS (192.168.5.2) answers SERVFAIL to every AAAA query unless ipv6 is on. glibc in the VM
+# shrugs that off, but musl (Alpine images, docker build of images/host) treats it as a failed
+# lookup, so `apk add` can't find dl-cdn.alpinelinux.org (Gitea #14).
+hostResolver:
+  ipv6: true
+
+containerd:
+  system: false
+  user: false

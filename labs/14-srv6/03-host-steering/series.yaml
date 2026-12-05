@@ -1,0 +1,129 @@
+title: "Steering traffic from hosts"
+aliases: [srv6-02-host-steering]   # ids before ADR-0013; saved progress and links still work
+level: advanced
+tags: [srv6, host, h-encaps, h-insert, end-dx4, end-dt6, nf-srv6, srh, linux]
+summary: Steer IPv6 and IPv4 traffic directly from Linux hosts using H.Insert, H.Encaps, End.DT6, and End.DX4 across an IPv6-only SRv6 core.
+
+topology:
+  defaults: {kind: frr}
+  nodes:
+    app1: {kind: host, config: app1.sh, label: "App 1 · 192.168.1.10", pos: [50, 200]}
+    h1:   {kind: host, config: h1.sh,   label: "Host 1 · fc00:0:10::/48", pos: [185, 200]}
+    r1:   {config: r1.conf,             label: "R1 · fc00:0:1::/48", pos: [325, 200]}
+    r2:   {config: r2.conf,             label: "R2 · north (m10)", pos: [470, 100]}
+    r3:   {config: r3.conf,             label: "R3 · south (m20)", pos: [470, 300]}
+    r4:   {config: r4.conf,             label: "R4 · fc00:0:4::/48", pos: [615, 200]}
+    h2:   {kind: host, config: h2.sh,   label: "Host 2 · fc00:0:20::/48", pos: [755, 200]}
+    app2: {kind: host, config: app2.sh, label: "App 2 · 192.168.2.10", pos: [890, 200]}
+  links:
+    - app1:eth1 -- h1:eth2
+    - h1:eth1 -- r1:eth3
+    - r1:eth1 -- r2:eth1
+    - r1:eth2 -- r3:eth1
+    - r2:eth2 -- r4:eth1
+    - r3:eth2 -- r4:eth2
+    - r4:eth3 -- h2:eth1
+    - h2:eth2 -- app2:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Site A IPv4 app subnet (app1 ↔ h1, unrouted in core)
+    hosts:
+      - {ip: "192.168.1.10", node: app1, iface: eth1}
+      - {ip: "192.168.1.1", node: h1, iface: eth2}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Site B IPv4 app subnet (h2 ↔ app2, unrouted in core)
+    hosts:
+      - {ip: "192.168.2.1", node: h2, iface: eth2}
+      - {ip: "192.168.2.10", node: app2, iface: eth1}
+  - prefix: 2001:db8:10::/64
+    use: lan
+    description: Site A IPv6 app subnet (app1 ↔ h1, unrouted in core)
+    hosts:
+      - {ip: "2001:db8:10::10", node: app1, iface: eth1}
+      - {ip: "2001:db8:10::1", node: h1, iface: eth2}
+  - prefix: 2001:db8:20::/64
+    use: lan
+    description: Site B IPv6 app subnet (h2 ↔ app2, unrouted in core)
+    hosts:
+      - {ip: "2001:db8:20::1", node: h2, iface: eth2}
+      - {ip: "2001:db8:20::10", node: app2, iface: eth1}
+  - prefix: 2001:db8:1::/64
+    use: lan
+    description: Host 1 underlay LAN (h1 ↔ r1)
+    hosts:
+      - {ip: "2001:db8:1::10", node: h1, iface: eth1}
+      - {ip: "2001:db8:1::1", node: r1, iface: eth3}
+  - prefix: 2001:db8:2::/64
+    use: lan
+    description: Host 2 underlay LAN (r4 ↔ h2)
+    hosts:
+      - {ip: "2001:db8:2::1", node: r4, iface: eth3}
+      - {ip: "2001:db8:2::10", node: h2, iface: eth1}
+  - prefix: 2001:db8:0:1::/127
+    use: p2p
+    description: r1 ↔ r2 (north-west, metric 10)
+    hosts:
+      - {ip: "2001:db8:0:1::", node: r1, iface: eth1}
+      - {ip: "2001:db8:0:1::1", node: r2, iface: eth1}
+  - prefix: 2001:db8:0:2::/127
+    use: p2p
+    description: r1 ↔ r3 (south-west, metric 20)
+    hosts:
+      - {ip: "2001:db8:0:2::", node: r1, iface: eth2}
+      - {ip: "2001:db8:0:2::1", node: r3, iface: eth1}
+  - prefix: 2001:db8:0:3::/127
+    use: p2p
+    description: r2 ↔ r4 (north-east, metric 10)
+    hosts:
+      - {ip: "2001:db8:0:3::", node: r2, iface: eth2}
+      - {ip: "2001:db8:0:3::1", node: r4, iface: eth1}
+  - prefix: 2001:db8:0:4::/127
+    use: p2p
+    description: r3 ↔ r4 (south-east, metric 20)
+    hosts:
+      - {ip: "2001:db8:0:4::", node: r3, iface: eth2}
+      - {ip: "2001:db8:0:4::1", node: r4, iface: eth2}
+  - prefix: 2001:db8:ffff::1/128
+    use: loopback
+    description: r1 loopback
+    hosts: [{ip: "2001:db8:ffff::1", node: r1, iface: lo}]
+  - prefix: 2001:db8:ffff::2/128
+    use: loopback
+    description: r2 loopback
+    hosts: [{ip: "2001:db8:ffff::2", node: r2, iface: lo}]
+  - prefix: 2001:db8:ffff::3/128
+    use: loopback
+    description: r3 loopback
+    hosts: [{ip: "2001:db8:ffff::3", node: r3, iface: lo}]
+  - prefix: 2001:db8:ffff::4/128
+    use: loopback
+    description: r4 loopback
+    hosts: [{ip: "2001:db8:ffff::4", node: r4, iface: lo}]
+  - prefix: fc00:0:1::/48
+    use: srv6-locator
+    description: r1 SRv6 locator
+  - prefix: fc00:0:2::/48
+    use: srv6-locator
+    description: r2 SRv6 locator
+  - prefix: fc00:0:3::/48
+    use: srv6-locator
+    description: r3 SRv6 locator
+  - prefix: fc00:0:4::/48
+    use: srv6-locator
+    description: r4 SRv6 locator
+  - prefix: fc00:0:10::/48
+    use: srv6-locator
+    description: h1 host SRv6 locator (statically routed on r1)
+  - prefix: fc00:0:20::/48
+    use: srv6-locator
+    description: h2 host SRv6 locator (statically routed on r4)
+
+tests:
+  - name: "Traceroute h1 → h2 (underlay IPv6)"
+    node: h1
+    cmd: traceroute -6 -n -I -m 6 -q1 -w1 2001:db8:2::10
+    trace: true
+    description: Compare the north shortest path against the south H.Insert path via r3.

@@ -1,0 +1,136 @@
+title: "AI fabric troubleshooting"
+level: expert
+duration: 75
+tags: [ai, troubleshooting, bgp-unnumbered, bfd, ecmp, hashing, mtu, ecn, frr]
+summary: Diagnose and fix four hidden faults on a production AI leaf-spine fabric using systematic routing, forwarding, path-size, and queue diagnostics.
+objectives:
+  - Isolate and restore degraded fabric redundancy and failover protection
+  - Diagnose uneven multi-stream load distribution across equal-cost spines
+  - Identify and clear an intermittent large-frame forwarding failure
+  - Restore lossless congestion signalling on a busy GPU egress port
+
+topology:
+  nodes:
+    spine1: {kind: frr, config: spine1.conf, label: "AS65100 · spine 1", pos: [240, 70]}
+    spine2: {kind: frr, config: spine2.conf, label: "AS65100 · spine 2", pos: [460, 70]}
+    leaf1:
+      kind: frr
+      config: leaf1.conf
+      label: "AS65001 · Rail 0"
+      pos: [240, 210]
+      exec:
+        - "sysctl -w net.ipv4.fib_multipath_hash_policy=0"
+    leaf2:
+      kind: frr
+      config: leaf2.conf
+      label: "AS65002 · Rail 1"
+      pos: [460, 210]
+      exec:
+        - "sysctl -w net.ipv4.fib_multipath_hash_policy=1"
+        - "ip link set eth3 mtu 1400"
+        - "tc qdisc replace dev eth3 root handle 1: htb default 10"
+        - "tc class add dev eth3 parent 1: classid 1:10 htb rate 8mbit ceil 8mbit"
+        - "tc qdisc add dev eth3 parent 1:10 handle 13: red limit 60000 min 6000 max 18000 avpkt 1500 burst 7 bandwidth 8mbit probability 0.1"
+    gpu1:
+      kind: host
+      config: gpu1.sh
+      label: "gpu1 · Rail 0"
+      pos: [240, 350]
+      exec: ["sysctl -w net.ipv4.tcp_ecn=1"]
+    gpu2:
+      kind: host
+      config: gpu2.sh
+      label: "gpu2 · Rail 1"
+      pos: [460, 350]
+      exec: ["sysctl -w net.ipv4.tcp_ecn=1"]
+  links:
+    - leaf1:eth1 -- spine1:eth1
+    - leaf1:eth2 -- spine2:eth1
+    - leaf2:eth1 -- spine1:eth2
+    - leaf2:eth2 -- spine2:eth2
+    - leaf1:eth3 -- gpu1:eth1
+    - leaf2:eth3 -- gpu2:eth1
+
+ipam:
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: leaf1 loopback
+    hosts: [{ip: 10.255.0.1, node: leaf1, iface: lo}]
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: leaf2 loopback
+    hosts: [{ip: 10.255.0.2, node: leaf2, iface: lo}]
+  - prefix: 10.255.0.101/32
+    use: loopback
+    description: spine1 loopback
+    hosts: [{ip: 10.255.0.101, node: spine1, iface: lo}]
+  - prefix: 10.255.0.102/32
+    use: loopback
+    description: spine2 loopback
+    hosts: [{ip: 10.255.0.102, node: spine2, iface: lo}]
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Rail 0 — gpu1
+    hosts:
+      - {ip: 192.168.1.1, node: leaf1, iface: eth3}
+      - {ip: 192.168.1.10, node: gpu1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Rail 1 — gpu2
+    hosts:
+      - {ip: 192.168.2.1, node: leaf2, iface: eth3}
+      - {ip: 192.168.2.10, node: gpu2, iface: eth1}
+
+checks:
+  - name: "Task 1: leaf1 has both fabric BGP sessions Established"
+    node: leaf1
+    cmd: show bgp ipv4 unicast summary json
+    jq: '[.peers[] | select(.state == "Established")] | length == 2'
+    equals: "true"
+    hint: "Inspect show bgp ipv4 unicast summary and interface state on both ends of each fabric link."
+  - name: "Task 1: leaf1 has both fabric BFD sessions Up"
+    node: leaf1
+    cmd: show bfd peers json
+    jq: '[.[] | select(.status == "up")] | length == 2'
+    equals: "true"
+    hint: "Check show bfd peers brief on the leaves and spines."
+  - name: "Task 2: Parallel flows from gpu1 to gpu2 spread across both spines on leaf1"
+    node: leaf1
+    via: sh
+    cmd: 'for p in 41001 41002 41003 41004 41005 41006 41007 41008 41009 41010; do ip route get 192.168.2.10 from 192.168.1.10 iif eth3 ipproto tcp sport $p dport 5201; done | awk "{for(i=1;i<=NF;i++) if(\$i==\"dev\") print \$(i+1)}" | sort -u | wc -l'
+    regex: '^2$'
+    hint: "Test ip route get with varying source ports on leaf1 and inspect its multipath hashing settings."
+  - name: "Task 3: Full-size 1500-byte unfragmented frames reach gpu2 from gpu1"
+    node: gpu1
+    via: sh
+    cmd: ip route flush cache; ping -c3 -W1 -M do -s 1472 192.168.2.10
+    contains: " 0% packet loss"
+    hint: "Compare interface parameters along every hop between gpu1 and gpu2."
+  - name: "Task 4: Egress queue toward gpu2 signals congestion without early drops"
+    node: leaf2
+    via: sh
+    cmd: tc qdisc show dev eth3 parent 1:10
+    regex: 'qdisc (red|fq_codel|codel) .* ecn'
+    hint: "Inspect tc -s qdisc show on the congested egress port toward gpu2."
+
+tests:
+  - name: "Ticket 1 check: leaf1 BGP & BFD state"
+    node: leaf1
+    cmd: 'vtysh -c "show bgp ipv4 unicast summary"; echo "---"; vtysh -c "show bfd peers brief"'
+    description: "Control-plane neighbor and BFD status on leaf1."
+  - name: "Ticket 2 test: four parallel flows gpu1 → gpu2 (6 s)"
+    node: gpu1
+    cmd: iperf3 -c 192.168.2.10 -P 4 -b 4M -t 6 | grep -E 'SUM.*(sender|receiver)'
+    description: "Four parallel TCP flows from gpu1 to gpu2."
+  - name: "Ticket 3 test: full-size DF ping gpu1 → gpu2"
+    node: gpu1
+    cmd: ip route flush cache; ping -c 4 -W 1 -M do -s 1472 192.168.2.10
+    description: "Sends 1,500-byte IP packets with the Don't Fragment bit set."
+  - name: "Ticket 4 test: congestion load toward gpu2 (6 s)"
+    node: gpu1
+    cmd: iperf3 -c 192.168.2.10 -b 12M -t 6 | grep -E 'sender|receiver'
+    description: "Saturates the 8 Mbit/s egress queue toward gpu2."
+  - name: "Ticket 4 check: leaf2 egress queue counters"
+    node: leaf2
+    cmd: tc -s qdisc show dev eth3 parent 1:10
+    description: "Packet, drop, and mark counters on leaf2 eth3."

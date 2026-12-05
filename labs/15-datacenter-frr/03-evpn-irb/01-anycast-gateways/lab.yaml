@@ -1,0 +1,23 @@
+title: Distributed anycast gateways
+duration: 15
+summary: Give the Linux bridges on leaf1 and leaf2 a shared anycast gateway MAC and gateway address, so each MAC-VRF has a distributed first-hop router.
+objectives:
+  - Explain why EVPN fabrics replace centralized first-hop routers with distributed anycast gateways
+  - Give br10 on leaf1 and br20 on leaf2 the anycast gateway MAC 00:00:5e:00:01:01 and gateway address, and see where Linux puts the route
+
+checks:
+  - name: "Task 1: leaf1 has anycast gateway br10 (00:00:5e:00:01:01, 192.168.10.1/24) on MAC-VRF vlan10"
+    node: leaf1
+    via: sh
+    cmd: ip -j addr show dev br10
+    jq: '.[0].address + "|" + ([.[0].addr_info[] | select(.family == "inet") | "\(.local)/\(.prefixlen)"] | join(","))'
+    equals: "00:00:5e:00:01:01|192.168.10.1/24"
+    hint: Check `ip addr show dev br10` on leaf1; the bridge needs both the shared MAC and the gateway address.
+
+  - name: "Task 1: leaf2 has anycast gateway br20 (00:00:5e:00:01:01, 192.168.20.1/24) on MAC-VRF vlan20"
+    node: leaf2
+    via: sh
+    cmd: ip -j addr show dev br20
+    jq: '.[0].address + "|" + ([.[0].addr_info[] | select(.family == "inet") | "\(.local)/\(.prefixlen)"] | join(","))'
+    equals: "00:00:5e:00:01:01|192.168.20.1/24"
+    hint: Check `ip addr show dev br20` on leaf2.

@@ -1,0 +1,16 @@
+# Subject areas. The home page and the lab drawer group modules under these, in this order.
+# A module picks one with `area:` in its module.yaml; without one it's in the first area.
+# Opening a new subject (Linux, automation with Ansible or Terraform, ...) is a new entry here,
+# with no code change. Fields: id, title, and optionally color (a UI colour token, e.g. attack
+# for --attack, which tints the group) and note (shown next to the title).
+areas:
+  - id: networking
+    title: Networking
+  - id: cybersecurity
+    title: Cybersecurity
+    color: attack
+    note: "⚠ the attacks run inside your lab only"
+  - id: infrastructure
+    title: Infrastructure        # Linux and the systems under the network (no modules yet)
+  - id: automation
+    title: Automation            # Ansible, Terraform and friends (no modules yet)

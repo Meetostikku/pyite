@@ -1,0 +1,89 @@
+title: "Switching troubleshooting"
+level: intermediate
+duration: 60
+tags: [troubleshooting, switching, vlan, trunk, lag, lacp, irb, srlinux]
+summary: Work four tickets on a two-switch floor, from "my PC can't reach anyone" to "the uplink feels slow", using VLAN, MAC, LACP and IRB state as evidence.
+objectives:
+  - Work from a user's symptom to the switch setting behind it, one hop at a time
+  - Read access port VLANs, trunk VLAN lists and MAC tables to find where a frame stops
+  - Use LACP state on both ends to find a link that is up but not carrying traffic
+  - Check a gateway's IRB against the subnet its hosts use
+  - Confirm each fix from the user's point of view
+
+topology:
+  nodes:
+    pc3: {kind: host, config: pc3.sh, label: "pc3 · Sales", pos: [60, 120]}
+    sw1: {kind: srl, config: sw1.cli, label: "sw1 · core, gateways", pos: [250, 200]}
+    sw2: {kind: host, config: sw2.sh, label: "sw2 · floor 2", pos: [480, 200]}
+    pc1: {kind: host, config: pc1.sh, label: "pc1 · Sales", pos: [660, 120]}
+    pc2: {kind: host, config: pc2.sh, label: "pc2 · Engineering", pos: [660, 290]}
+  links:
+    - sw1:e1-1 -- sw2:eth1
+    - sw1:e1-2 -- sw2:eth2
+    - pc3:eth1 -- sw1:e1-3
+    - sw2:eth3 -- pc1:eth1
+    - sw2:eth4 -- pc2:eth1
+
+ipam:
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: VLAN 10, Sales; gateway .1 on sw1
+    hosts:
+      - {ip: 192.168.10.1, node: sw1, iface: irb0}
+      - {ip: 192.168.10.11, node: pc1, iface: eth1}
+      - {ip: 192.168.10.13, node: pc3, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: VLAN 20, Engineering; gateway .1 on sw1
+    hosts:
+      - {ip: 192.168.20.1, node: sw1, iface: irb0}
+      - {ip: 192.168.20.12, node: pc2, iface: eth1}
+
+checks:
+  - name: "Ticket 1: pc1 reaches pc3"
+    node: pc1
+    via: sh
+    cmd: ping -c 2 -W 1 192.168.10.13
+    contains: " 0% packet loss"
+    hint: Follow pc1's frames from its own switch port. Which VLAN does that port put them in?
+  - name: "Ticket 2: pc2 reaches its gateway"
+    node: pc2
+    via: sh
+    cmd: ping -c 2 -W 1 192.168.20.1
+    contains: " 0% packet loss"
+    hint: pc2's frames have to cross the link between the switches. Look at what that link carries on each end.
+  - name: "Ticket 3: both cables between sw1 and sw2 carry traffic"
+    node: sw1
+    cmd: info from state interface lag1 lag | as json
+    jq: '[.member[]? | select(.lacp.synchronization == "IN_SYNC" and .lacp.distributing == true) | .name] | sort == ["ethernet-1/1", "ethernet-1/2"]'
+    hint: Compare show lag lag1 lacp-state on sw1 with cat /proc/net/bonding/bond0 on sw2.
+  - name: "Ticket 4: pc3 reaches its gateway"
+    node: pc3
+    via: sh
+    cmd: ping -c 2 -W 1 192.168.10.1
+    contains: " 0% packet loss"
+    hint: Look at the gateway itself. What does sw1 believe about the Sales subnet?
+
+tests:
+  - name: "pc1 pings pc3 (Sales, across both switches)"
+    node: pc1
+    cmd: ping -c 3 -W 1 192.168.10.13
+  - name: "pc2 pings its gateway"
+    node: pc2
+    cmd: ping -c 3 -W 1 192.168.20.1
+  - name: "pc3 pings its gateway"
+    node: pc3
+    cmd: ping -c 3 -W 1 192.168.10.1
+  - name: "pc1 pings pc2 (Sales to Engineering)"
+    node: pc1
+    cmd: ping -c 3 -W 1 192.168.20.12
+    description: Routed through sw1. Works only when everything else does.
+  - name: "sw2: VLANs on every port"
+    node: sw2
+    cmd: bridge vlan show
+  - name: "sw2: MAC table"
+    node: sw2
+    cmd: bridge fdb show br br0 | grep -v permanent
+  - name: "sw2: the bond"
+    node: sw2
+    cmd: cat /proc/net/bonding/bond0

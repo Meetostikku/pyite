@@ -1,0 +1,416 @@
+# Internet edge troubleshooting 2
+
+## Scenario
+
+You're on call for `edge`, the border router of a small Internet Service Provider (ISP),
+Autonomous System (AS) 65001. It buys transit from two upstreams, sells transit to one customer,
+and runs IPv4 and IPv6. Four tickets are waiting, and nobody wrote down what changed.
+
+1. **Ticket 1, your finance team:** "The backup link to up2 is billed by the gigabyte, and this
+   month's bill is huge. We prepend three times toward up2, so why is it carrying traffic?"
+2. **Ticket 2, customer cust (AS 65020):** "We opened a new site, `198.18.1.0/24`, last week. Its
+   users can't reach your web server `203.0.113.10`. Our main site, `198.18.0.0/24`, works fine."
+3. **Ticket 3, your security team:** "`203.0.113.66` has been under a Distributed Denial of
+   Service (DDoS) attack since this morning. We triggered blackholing at up1 an hour ago, and the
+   attack still fills our link."
+4. **Ticket 4, your server team:** "Our servers can't reach `far` over IPv6
+   (`2001:db8:f:1::10`). IPv4 works."
+
+The tickets are independent: work them in any order.
+
+| Node | Role | AS | Addresses |
+|---|---|---|---|
+| `edge` | you (FRR) | 65001 | lo `10.255.0.1`, `2001:db8:ffff::1`; eth1 `10.0.1.0/31` → up1; eth2 `10.0.2.0/31`, `2001:db8:0:2::/127` → up2; eth3 `10.0.3.0/31` → cust; eth4 `203.0.113.1/24`, `2001:db8:a:1::1/64` → web |
+| `up1` | primary upstream (FRR) | 65002 | lo `10.255.0.2`; eth1 `10.0.1.1/31`; eth2 `10.0.4.0/31` → up2; eth3 `10.0.5.0/31` → cust; eth4 `192.0.2.1/24` → bot |
+| `up2` | backup upstream, IPv4 and IPv6 (FRR) | 65003 | lo `10.255.0.3`, `3fff:3::1`; eth1 `10.0.2.1/31`, `2001:db8:0:2::1/127`; eth2 `10.0.4.1/31` → up1; eth3 `198.51.100.1/24`, `2001:db8:f:1::1/64` → far |
+| `cust` | your customer, also a customer of up1 (FRR) | 65020 | lo `10.255.0.20`; eth1 `10.0.3.1/31`; eth2 `10.0.5.1/31`; eth3 `198.18.0.1/24` and `198.18.1.1/24` → office |
+| `web` | your servers | | `203.0.113.10`, `2001:db8:a:1::10` |
+| `office` | cust's users, both sites on one Local Area Network (LAN) here | | `198.18.0.10` (main site), `198.18.1.10` (new site) |
+| `far` | a site in up2's network | | `198.51.100.10`, `2001:db8:f:1::10` |
+| `bot` | the attacker, behind up1 | | `192.0.2.66` |
+
+`up1` and `up2` peer with each other. Your prefixes are `203.0.113.0/24` and `2001:db8:a::/48`.
+`203.0.113.66` has no host behind it any more: `edge` drops its traffic while the attack lasts.
+
+Your edge design, from the earlier labs in this module:
+
+| Protection or policy | Where you met it |
+|---|---|
+| up1 is primary, up2 is backup, in both directions | `inet-multihoming-te` |
+| Strict unicast Reverse Path Forwarding (uRPF) on customer links | `inet-anti-spoofing` |
+| Remotely Triggered Blackhole (RTBH) at up1 with the BLACKHOLE community | `inet-ddos-rtbh` |
+| IPv6 from upstreams: global unicast only, no bogons | `inet-ipv6-edge` |
+
+The upstreams' community guides are in comments at the top of their configs: on a real network
+they're published on the provider's website. You can change any device, since here you play both
+sides of every phone call. You may **not** close a ticket by switching off a protection.
+
+## Concepts for this lab
+
+Unlike single-router faults, Internet edge incidents often cross administrative boundaries. Because
+Border Gateway Protocol (BGP) is a chain of independent policy engines, a route can be altered,
+stripped, rejected, or outranked at four different points—your outbound policy, the wire, the
+neighbour's inbound policy, or the neighbour's best-path selection—and even when both control
+planes agree, a data-plane check can still drop packets silently. For full protocol deep dives, see
+`inet-reading-multihoming-and-peering`, `inet-reading-spoofing-and-ddos`, `inet-multihoming-te`,
+`inet-anti-spoofing`, `inet-ddos-rtbh`, and `inet-ipv6-edge`.
+
+### Cross-AS troubleshooting method
+
+When a symptom spans two Autonomous Systems (ASes), isolate the boundary in four checkpoints:
+
+```mermaid
+flowchart LR
+  A["1. Reproduce on host"] --> B["2. Sender table & outbound"]
+  B --> C["3. Peer received & best path"]
+  C --> D["4. Data plane (FIB, uRPF, capture)"]
+```
+
+1. **Reproduce from the host** (`traceroute`, `curl`, `ping -6`) to establish the exact source
+   address, destination address, and direction of failure.
+2. **Inspect your own table and announcements** (`show bgp ... <prefix>` and `advertised-routes`)
+   to verify what your router holds locally and what it actually puts on the wire.
+3. **Inspect the neighbour's received routes and decision** (`received-routes` and `show bgp ...
+   <prefix>` on the peer) to confirm which prefixes and attributes—including communities—arrived
+   intact and which step of best-path selection picked the winner (`best (<reason>)`).
+4. **Verify the data plane** (`tcpdump` on ingress and egress interfaces, plus kernel counters
+   such as `nstat`) whenever routing tables look healthy yet user traffic disappears.
+
+### Edge protocols in play
+
+- **Multihoming best-path selection and communities (Request for Comments (RFC) 4271 §9.1, RFC
+  1997, RFC 1998):** every BGP router evaluates attributes in a fixed order—Weight, then **Local
+  Preference** (`LOCAL_PREF`), then locally originated, then **`AS_PATH` length**, then Origin,
+  then Multi-Exit Discriminator (MED). Because `LOCAL_PREF` is compared *before* `AS_PATH` length,
+  AS-path prepending only works when the remote router ties on `LOCAL_PREF`. When a provider gives
+  direct customer routes a higher `LOCAL_PREF` than peer routes, only an upstream **action
+  community** (RFC 1998, 32-bit `ASN:value` tags defined in RFC 1997) can ask that provider to
+  adjust its own preference while keeping the backup route in its Routing Information Base (RIB).
+- **Unicast Reverse Path Forwarding (uRPF, RFC 3704):** **strict uRPF** (Linux `rp_filter=1`)
+  performs a reverse lookup on every incoming packet's *source* Internet Protocol (IP) address in
+  the Forwarding Information Base (FIB) and accepts the packet only if the **best** route back to
+  that source exits the exact interface where the packet arrived. On a multihomed customer link,
+  any prefix whose best return path points out a different interface is silently dropped on
+  ingress, incrementing `TcpExtIPReversePathFilter` even though forward routing looks normal.
+- **Remotely Triggered Blackhole (RTBH, RFC 5635, RFC 7999):** destination RTBH is a two-sided
+  contract. The customer originates a `/32` host route tagged with the well-known **BLACKHOLE**
+  community (`65535:666`), and that prefix and community must survive outbound export and arrive
+  intact at the upstream. On receipt, the upstream matches the community, rewrites `NEXT_HOP` to a
+  discard route, and scopes the `/32` locally with `NO_EXPORT` or `NO_ADVERTISE` so Longest-Prefix
+  Match (LPM) drops the flood at the provider's border without leaking the `/32` to the Internet.
+- **IPv6 edge prefix filtering (RFC 4291, RFC 7454 §6.1.3):** the public IPv6 Internet occupies
+  global unicast space `2000::/3`. Edge prefix-lists evaluate rules in sequence order with an
+  implicit deny at the end: they deny retired or special-purpose blocks (`3ffe::/16`, `2002::/16`,
+  `fc00::/7` Unique Local Addresses (ULAs)) and permit global unicast prefixes using `ge`/`le`
+  length bounds down to `/48`, discarding longer `/64` LAN prefixes.
+
+### Reading the diagnostic commands
+
+- `show bgp ipv4 unicast <prefix>` / `show bgp ipv6 unicast <prefix>`: compare every path's
+  `localpref`, `AS_PATH`, `Community:` list, and the `best (<reason>)` tag showing which decision
+  step settled the tie. Check this on both the sender and the receiver, because `advertised-routes`
+  lists prefixes without printing every attached community or attribute.
+- `show bgp <afi> unicast neighbors <ip> received-routes` vs `show bgp <afi> unicast`: compares
+  raw pre-policy routes received from a peer against post-policy routes accepted into your table.
+- `sysctl net.ipv4.conf.<iface>.rp_filter` and `nstat -az TcpExtIPReversePathFilter`: confirms
+  whether Linux reverse-path filtering (`1` strict, `2` loose) is active and counting drops.
+
+## Before you start
+
+Do `inet-troubleshooting` first: it teaches the ticket loop used here. Each ticket builds on one
+lab from the table above.
+
+## Part 1 — When the cause is in someone else's router
+
+### The idea
+
+In `inet-troubleshooting` every cause sat on a session you could see. At the Internet edge, many
+don't. Border Gateway Protocol (BGP) lets you *ask* other networks to treat your routes a certain
+way, but each network applies its own policy and makes its own decision. A request that's ignored
+looks exactly like one that was never sent, until you look from the other side.
+
+It's like posting a letter. You know what you wrote and that you sent it. Whether it arrived, and
+what the reader did with it, you learn only by asking them. The analogy stops at one point: here
+you can log in to the other side.
+
+### Look from both ends
+
+```mermaid
+flowchart TD
+  A["Reproduce from the user's host"] --> B["What did I decide? (edge)"]
+  B --> C["What did I send? (edge, advertised)"]
+  C --> D["What did they get? (their side)"]
+  D --> E["What did they decide? (their table)"]
+  E --> F["Change one thing, retest"]
+  F --> A
+```
+
+The commands from the first troubleshooting lab still apply. These four add the other side and
+the data plane:
+
+| Question | Where | Command |
+|---|---|---|
+| Which path won, and why? | any FRR router | `show bgp ipv4 unicast <prefix>`: the `best (…)` reason |
+| What did I send this neighbor? | `edge` | `show bgp ipv4 unicast neighbors <ip> advertised-routes` |
+| What did my side send, attribute by attribute? | `edge` | `show bgp ipv4 unicast <prefix>`, then the same command on the neighbor |
+| Does the packet arrive at all? | any router or host | `tcpdump -lni <iface> -c 5 <filter>` in its Linux shell |
+
+Note that `advertised-routes` lists prefixes, not every attribute. To compare attributes, look at
+the route on both routers.
+
+**Predict:** you prepend on edge and nothing changes. List three places, on any router, where the
+reason could be.
+
+## Part 2 — Ticket 1: the expensive link is busy
+
+Traffic you send leaves by up1: edge prefers up1's routes. Traffic *to* you is up to everyone
+else, so edge prepends its own AS three times toward up2 to make that path look longer.
+
+```show
+title: How traffic from far should reach you
+text: "Simulated. Your announcements, then the path traffic from up2's network should take with up1 as primary."
+simulate:
+  - {from: edge, to: up1, label: "UPDATE 203.0.113.0/24 · 65001", color: "#1c7ed6", at: 0}
+  - {from: edge, to: up2, label: "UPDATE · 65001 65001 65001 65001", color: "#1c7ed6", at: 0}
+  - {path: [far, up2, up1, edge, web], label: "Expected: in through up1", color: "#2b8a3e", at: 2}
+```
+
+Reproduce it from up2's side of the world. The **Path in (far → web)** test in **Tests** does the
+same.
+
+```bash on:far
+traceroute -n -q1 -w1 203.0.113.10
+```
+
+**Predict:** up2 hears your prefix from you and from up1. Which attributes does up2 compare, and in
+what order?
+
+```on:up2
+show bgp ipv4 unicast 203.0.113.0/24
+```
+
+```vendors
+ios-xe:
+  cmd: show ip bgp 203.0.113.0/24
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/irg-cr-chap05-show_ip.html
+junos:
+  cmd: show route protocol bgp 203.0.113.0/24
+  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+```
+
+Read the `best (…)` reason at the end of the winning path: FRR tells you which step of the
+decision process (Request for Comments (RFC) 4271 §9.1) settled it. Then read up2's config comments for what up2 offers
+its customers.
+
+```bash on:up2
+grep "^! " /etc/frr/frr.conf
+```
+
+**Task 1.** Make traffic from up2's network reach you through up1, while up2 keeps your route as a
+backup if up1 fails. Change only what you send: up2's policy is theirs.
+
+Check with the traceroute from `far` again. If you want proof that the backup still works, pull
+the edge–up1 cable (`labctl link inet-troubleshooting-2 edge:eth1 down`), run the traceroute,
+and put it back (`… up`).
+
+**Close the ticket:** one sentence for finance, and one for your team: what does a prepend
+actually change, and for whom?
+
+## Part 3 — Ticket 2: the new site can't reach you
+
+cust is multihomed: it buys from you and from up1. It sends all its outbound traffic through you,
+and spreads inbound traffic by announcing each site to a different provider.
+
+```show
+title: A request from cust's new site
+text: "Simulated. What should happen when a user at 198.18.1.10 opens your web page."
+simulate:
+  - {path: [office, cust, edge, web], label: "GET from 198.18.1.10", color: "#e8590c", at: 0}
+  - {path: [web, edge, cust, office], label: "200 OK", color: "#c2255c", at: 3}
+```
+
+Reproduce both sites from `office`:
+
+```bash on:office
+curl -s -m 3 --interface 198.18.0.10 http://203.0.113.10/
+curl -s -m 3 --interface 198.18.1.10 http://203.0.113.10/
+```
+
+**Predict:** both requests leave cust by the same link to edge. What can differ between them on the
+way, if not the path?
+
+Find where the request stops. Start a capture on each hop toward `web`, then repeat the `curl`
+from the new site in another terminal.
+
+```bash on:edge
+tcpdump -lni eth3 -c 6 tcp port 80
+```
+
+```bash on:web
+tcpdump -lni eth1 -c 6 tcp port 80
+```
+
+```on:edge
+show ip route 198.18.0.0/24
+show ip route 198.18.1.0/24
+```
+
+**Task 2.** Get users at cust's new site (`198.18.1.10`) to `http://203.0.113.10/`, with every
+protection on edge still in place. Keep cust's inbound traffic engineering as it is: the rest of
+the Internet should still send the new site's traffic through up1.
+
+**Close the ticket:** one sentence for cust, and one for your team. Then answer: what should
+every multihomed customer tell you when they add a prefix?
+
+## Part 4 — Ticket 3: the blackhole that drops nothing
+
+RTBH lets a victim ask its upstream to drop traffic for one address before it crosses the victim's
+link (RFC 7999). The request is an ordinary BGP route with a well-known community attached.
+
+```show
+title: Remotely triggered blackholing at up1
+text: "Simulated. How the request should work when both sides are set up."
+tables:
+  "up1: route to 203.0.113.66":
+    columns: [prefix, next hop]
+    rows:
+      - [203.0.113.0/24, edge]
+simulate:
+  - caption: "edge announces 203.0.113.66/32 to up1, tagged with the BLACKHOLE community 65535:666."
+    send:
+      - {from: edge, to: up1, label: "UPDATE /32 · BLACKHOLE", color: "#1c7ed6"}
+  - caption: "up1's import policy sees the community and points the /32 at its discard address."
+    tables: {"up1: route to 203.0.113.66": {set: [[203.0.113.66/32, "192.0.0.66 (discard)"]]}}
+  - caption: "bot's packets now die at up1. Your link to up1 stays clear for everything else."
+    send:
+      - {path: [bot, up1, edge], label: "ping 203.0.113.66", color: "#e8590c", drop: "blackhole"}
+```
+
+Run **Attack: bot pings 203.0.113.66** from **Tests** and watch whether it still crosses your link:
+
+```bash on:edge
+tcpdump -lni eth1 -c 5 icmp
+```
+
+**Predict:** edge's route for the /32 carries the community. Name two things between edge's table
+and up1's table that could still lose it.
+
+Look at both ends:
+
+```on:edge
+show bgp ipv4 unicast 203.0.113.66/32
+show bgp ipv4 unicast neighbors 10.0.1.1 advertised-routes
+show bgp neighbors 10.0.1.1
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    show ip bgp neighbors 10.0.1.1 advertised-routes
+    show ip bgp neighbors 10.0.1.1
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/irg-cr-chap05-show_ip.html
+junos:
+  cmd: show bgp neighbor 10.0.1.1
+  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+```
+
+```on:up1
+show bgp ipv4 unicast neighbors 10.0.1.0 received-routes
+show bgp ipv4 unicast 203.0.113.66/32
+show ip route 203.0.113.66
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    show ip bgp neighbors 10.0.1.0 received-routes
+    show ip bgp 203.0.113.66/32
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/irg-cr-chap05-show_ip.html
+junos:
+  cmd: show route receive-protocol bgp 10.0.1.0
+  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+```
+
+**Task 3.** Make up1 drop all traffic to `203.0.113.66` at its border, and only that address.
+
+**Close the ticket:** one sentence for security, and one for your team. Then answer: how would
+you test RTBH with an upstream *before* the next attack?
+
+## Part 5 — Ticket 4: IPv6 to far fails
+
+IPv6 runs on edge's session to up2 only: up1 doesn't offer IPv6 yet. Everything IPv6 from outside
+reaches you through up2.
+
+```show
+title: IPv6 from web to far
+text: "Simulated. The path a ping from web to far should take."
+simulate:
+  - {path: [web, edge, up2, far], label: "echo request", color: "#e8590c", at: 0}
+  - {path: [far, up2, edge, web], label: "echo reply", color: "#c2255c", at: 3}
+```
+
+```bash on:web
+ping -6 -c3 -W1 2001:db8:f:1::10
+ping -6 -c3 -W1 3fff:3::1
+```
+
+**Predict:** one of these answers and one doesn't, over the same session. What does that rule out?
+
+```on:edge
+show bgp ipv6 unicast summary
+show bgp ipv6 unicast neighbors 2001:db8:0:2::1 received-routes
+show bgp ipv6 unicast
+```
+
+Compare the two lists: everything up2 sent, and what edge kept. For each prefix up2 sent, decide
+whether a sensible edge *should* keep it, then compare that with what edge actually kept.
+
+**Task 4.** Get `web` reaching `2001:db8:f:1::10` over IPv6, while edge still keeps bogons and
+over-long prefixes out of its table.
+
+**Close the ticket:** one sentence for the server team, and one for your team. Then answer: which
+rule told you where the line should be, and where is it written down?
+
+## Implementation notes
+
+- Every router here is FRR 10.4. FRR prints the reason a path won after `best` on its line, which
+  saves walking the decision process by hand.
+- FRR adds `inform peer to blackhole prefix` to a route that carries BLACKHOLE, and on receipt it
+  adds NO_ADVERTISE itself (FRR BGP documentation, RFC 7999 support).
+- uRPF on FRR is the Linux kernel's `rp_filter` (1 strict, 2 loose), per interface, read with
+  `sysctl` in the router's shell. The kernel uses the larger of `all` and the interface value.
+- `received-routes` works on `up1`'s session from edge and on edge's sessions to cust and up2's
+  IPv6 side, because `soft-reconfiguration inbound` is set there.
+- Traffic stays tiny: `curl`, `traceroute`, and a 10-second ping at five packets a second.
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check inet-troubleshooting-2
+```
+
+## Further consideration
+
+1. Which of your inbound traffic engineering depends on decisions made in other networks, and how
+   would your monitoring tell you it had stopped working?
+2. A customer that buys from you and from another provider changes how it announces its routes.
+   What should its change checklist contain, and who should run it?
+3. RTBH completes the attack for the address it protects. What would you want from an upstream
+   instead, and how would you agree it with them?
+4. Your edge filters are lists someone wrote once. What would keep it correct as the registries
+   and best practice change?
+
+## Reference
+
+- [RFC 4271 §9.1](https://www.rfc-editor.org/rfc/rfc4271#section-9.1): the BGP decision process
+- [RFC 1998 §3.2](https://www.rfc-editor.org/rfc/rfc1998#section-3.2): community-based configuration between customers and providers
+- [RFC 3704](https://www.rfc-editor.org/rfc/rfc3704): ingress filtering and the uRPF modes
+- [RFC 8704](https://www.rfc-editor.org/rfc/rfc8704): enhanced feasible-path uRPF
+- [RFC 1997](https://www.rfc-editor.org/rfc/rfc1997): communities and NO_EXPORT
+- [RFC 7999 §3](https://www.rfc-editor.org/rfc/rfc7999#section-3): the BLACKHOLE community, agreement between networks, keeping it local
+- [RFC 7454 §6.1.3](https://www.rfc-editor.org/rfc/rfc7454#section-6.1.3): prefix filtering at the edge
+- [RFC 9637](https://www.rfc-editor.org/rfc/rfc9637): the `3fff::/20` IPv6 documentation prefix used for up2's block
+- [FRR BGP documentation](https://docs.frrouting.org/en/latest/bgp.html): `show bgp`, neighbor options, communities, RFC 7999 support
+- [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `rp_filter`

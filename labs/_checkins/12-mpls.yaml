@@ -1,0 +1,82 @@
+# Check-in for 12-mpls (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: 12-mpls
+ask: 8
+pass: 6
+questions:
+  - q: How do two LDP routers find each other and start a session?
+    options:
+      - Hellos over UDP 646 discover the neighbor, then a TCP session on port 646 runs between their transport addresses
+      - They share a BGP session and exchange labels in it
+      - An administrator lists every label by hand on both ends
+    lab: mpls-ldp
+    why: Discovery and the session are two phases; the session uses the transport address, usually a loopback.
+  - q: What do the ingress LER and a transit LSR each do to a labelled packet?
+    options:
+      - The ingress pushes a label; a transit router swaps it for the next hop's label
+      - The ingress swaps the label; a transit router pushes a new one
+      - Both read the IP header and pick the next hop by route lookup
+    lab: mpls-ldp
+    why: "Push, swap, pop: only the edges deal with IP, the core forwards on labels."
+  - q: The egress router advertises implicit-null for its loopback. What happens to packets heading there?
+    options:
+      - The router before it pops the label (PHP), so the egress does only one lookup
+      - The egress router pops two labels
+      - Packets are dropped because no label was assigned
+    lab: mpls-ldp
+    why: Penultimate Hop Popping saves the egress a label lookup before it routes the packet.
+  - q: An LSR has label bindings for a prefix from three neighbors. Which one goes into its forwarding table (LFIB)?
+    options:
+      - The one from the neighbor that is the IGP next hop for that prefix
+      - All three, used in turn
+      - The lowest label number
+    lab: mpls-ldp
+    why: The LIB keeps every binding; the LFIB uses only the one that matches the routing next hop.
+  - q: Why can the P routers in an L3VPN core run without any customer routes?
+    options:
+      - Traffic is label-switched to the egress PE's loopback, so P routers only need routes to PE loopbacks
+      - P routers download customer routes from the PEs on demand
+      - Customer traffic goes around the P routers
+    lab: mpls-l3vpn
+    why: "That's the BGP-free core: only the PEs carry customer routes, in MP-BGP."
+  - q: Two customers both use 10.1.1.0/24. What keeps their routes apart on the PE and in MP-BGP?
+    options:
+      - A VRF per customer on the PE, and a Route Distinguisher that makes each VPNv4 prefix unique
+      - Each customer gets its own BGP AS on the PE
+      - The PE renumbers one customer's prefix
+    lab: mpls-l3vpn
+    why: VRFs separate the tables; the RD makes overlapping prefixes distinct in VPNv4.
+  - q: What decides which VRFs import a VPNv4 route?
+    options:
+      - Its Route Targets, matched against each VRF's import RTs
+      - Its Route Distinguisher
+      - The VRF name
+    lab: mpls-l3vpn
+    why: RDs only make prefixes unique; RTs are the import and export policy.
+  - q: An L3VPN packet crosses the core with two labels. What does each one do?
+    options:
+      - The outer (LDP) label gets it to the egress PE; the inner VPN label tells that PE which VRF it belongs to
+      - The outer label names the customer; the inner label names the P router
+      - Both labels hold the destination IP address
+    lab: mpls-l3vpn
+    why: The transport label is removed near the egress; the VPN label selects the VRF there.
+  - q: In a hub-and-spoke L3VPN, how is spoke-to-spoke traffic forced through the hub?
+    options:
+      - Spokes export one RT that only the hub imports, and import only the RT the hub exports
+      - Spokes are given no default route
+      - The hub uses a longer AS path
+    lab: mpls-l3vpn-topologies
+    why: Asymmetric RTs mean spokes never learn each other's routes directly, only the hub's.
+  - q: A shared-services VRF must reach two customers that must not reach each other. How are the RTs set?
+    options:
+      - The services VRF imports both customers' RTs; each customer imports the services RT but not the other customer's
+      - All three VRFs import and export the same RT
+      - Each customer imports the other's RT through the services VRF
+    lab: mpls-l3vpn-topologies
+    why: Extranets are built from one-way RT imports, so the shared VRF sees both and they don't see each other.
+  - q: An L3VPN customer can't reach its other site. What should you check before the VPN routes?
+    options:
+      - That the core has a working labelled path between the two PE loopbacks
+      - The customer's DNS settings
+      - The Route Distinguisher on the P routers
+    lab: mpls-troubleshooting
+    why: The VPN rides on the transport LSP; if PE-to-PE labels are broken, everything above them fails.

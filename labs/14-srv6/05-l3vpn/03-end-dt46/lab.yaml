@@ -1,0 +1,47 @@
+title: "Consolidating with End.DT46: one SID per dual-stack VRF"
+aliases: [srv6-03-l3vpn-03-end-dt46]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Replace separate End.DT4 and End.DT6 SIDs with a single per-VRF End.DT46 service SID and verify dual-stack forwarding across p1.
+objectives:
+  - Explain how End.DT46 halves service SID state by inspecting the inner IP version after decapsulation
+  - Migrate VRF cust-a to per-VRF End.DT46 allocation and verify single-header IPv4 and IPv6 forwarding on p1
+
+checks:
+  - name: "Task 1: pe1 programs an End.DT46 service SID for VRF cust-a"
+    node: pe1
+    cmd: show segment-routing srv6 sid json
+    jq: '[.[] | select(.behavior=="End.DT46")] | length'
+    equals: 1
+    hint: Run `show segment-routing srv6 sid` on pe1; configure `sid vpn per-vrf export auto` under `router bgp 65000 vrf cust-a`.
+
+  - name: "Task 1: pe2 programs an End.DT46 service SID for VRF cust-a"
+    node: pe2
+    cmd: show segment-routing srv6 sid json
+    jq: '[.[] | select(.behavior=="End.DT46")] | length'
+    equals: 1
+    hint: Run `show segment-routing srv6 sid` on pe2; configure `sid vpn per-vrf export auto` under `router bgp 65000 vrf cust-a`.
+
+  - name: "Task 1: h1 reaches h2 over IPv4 (192.168.2.10) across the SRv6 L3VPN"
+
+    baseline: true   # a guard: passes from the start, must still pass after the task
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Check `show ip route vrf cust-a` on pe1/pe2 and `ip -6 route show | grep seg6local` for End.DT46.
+
+  - name: "Task 1: h1 reaches h2 over IPv6 (2001:db8:2::10) across the SRv6 L3VPN"
+
+    baseline: true   # a guard: passes from the start, must still pass after the task
+    node: h1
+    via: sh
+    cmd: ping -6 -c3 -W1 2001:db8:2::10
+    contains: " 0% packet loss"
+    hint: Check `show ipv6 route vrf cust-a` on pe1/pe2 and `show ipv6 route` on ce1/ce2.
+
+tests:
+  - name: "Steady ping h1 → h2 IPv6 (15 s, capture)"
+    node: h1
+    cmd: ping -6 -i0.2 -c75 2001:db8:2::10 | tail -3
+    record: 1m
+    description: Generate steady IPv6-in-IPv6 SRv6 L3VPN traffic to inspect on pe1–p1 and p1–pe2.

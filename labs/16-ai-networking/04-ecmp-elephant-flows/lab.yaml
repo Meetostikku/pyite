@@ -1,0 +1,188 @@
+title: "ECMP and elephant flows"
+level: advanced
+duration: 60
+tags: [ai, ecmp, hashing, 5-tuple, entropy, polarization, elephant-flows, flowlet, dlb, frr]
+summary: Watch Layer 3 hashing collapse parallel GPU flows onto one spine, enable 5-tuple hashing, widen ECMP across four spines, and compare static hashing with flowlets and DLB.
+objectives:
+  - Explain why Layer 3 ECMP hashing fails for parallel elephant flows between two GPU endpoints
+  - Enable Layer 4 (5-tuple) multipath hashing on Linux/FRR leaves and verify per-port path selection
+  - Widen BGP ECMP across four spines with multipath-relax to reduce hash collisions
+  - Explain hash polarization, source-port entropy, flowlet switching, and Dynamic Load Balancing (DLB)
+
+topology:
+  nodes:
+    spine1: {kind: frr, config: spine1.conf, label: "AS65100 · spine 1", pos: [160, 70]}
+    spine2: {kind: frr, config: spine2.conf, label: "AS65100 · spine 2", pos: [300, 70]}
+    spine3: {kind: frr, config: spine3.conf, label: "AS65101 · spine 3", pos: [440, 70]}
+    spine4: {kind: frr, config: spine4.conf, label: "AS65101 · spine 4", pos: [580, 70]}
+    leaf1:
+      kind: frr
+      config: leaf1.conf
+      label: "AS65001 · Rail 0"
+      pos: [240, 220]
+      exec:
+        - "sysctl -w net.ipv4.fib_multipath_hash_policy=0"
+        - "tc qdisc replace dev eth1 root tbf rate 10mbit burst 32kbit latency 50ms"
+        - "tc qdisc replace dev eth2 root tbf rate 10mbit burst 32kbit latency 50ms"
+        - "tc qdisc replace dev eth3 root tbf rate 10mbit burst 32kbit latency 50ms"
+        - "tc qdisc replace dev eth4 root tbf rate 10mbit burst 32kbit latency 50ms"
+    leaf2:
+      kind: frr
+      config: leaf2.conf
+      label: "AS65002 · Rail 1"
+      pos: [500, 220]
+      exec:
+        - "sysctl -w net.ipv4.fib_multipath_hash_policy=0"
+        - "tc qdisc replace dev eth1 root tbf rate 10mbit burst 32kbit latency 50ms"
+        - "tc qdisc replace dev eth2 root tbf rate 10mbit burst 32kbit latency 50ms"
+        - "tc qdisc replace dev eth3 root tbf rate 10mbit burst 32kbit latency 50ms"
+        - "tc qdisc replace dev eth4 root tbf rate 10mbit burst 32kbit latency 50ms"
+    gpu1: {kind: host, config: gpu1.sh, label: "gpu1 · sender", pos: [240, 360]}
+    gpu2: {kind: host, config: gpu2.sh, label: "gpu2 · receiver", pos: [500, 360]}
+  links:
+    - leaf1:eth1 -- spine1:eth1
+    - leaf1:eth2 -- spine2:eth1
+    - leaf1:eth3 -- spine3:eth1
+    - leaf1:eth4 -- spine4:eth1
+    - leaf2:eth1 -- spine1:eth2
+    - leaf2:eth2 -- spine2:eth2
+    - leaf2:eth3 -- spine3:eth2
+    - leaf2:eth4 -- spine4:eth2
+    - leaf1:eth5 -- gpu1:eth1
+    - leaf2:eth5 -- gpu2:eth1
+
+ipam:
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: leaf1 loopback
+    hosts: [{ip: 10.255.0.1, node: leaf1, iface: lo}]
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: leaf2 loopback
+    hosts: [{ip: 10.255.0.2, node: leaf2, iface: lo}]
+  - prefix: 10.255.0.101/32
+    use: loopback
+    description: spine1 loopback
+    hosts: [{ip: 10.255.0.101, node: spine1, iface: lo}]
+  - prefix: 10.255.0.102/32
+    use: loopback
+    description: spine2 loopback
+    hosts: [{ip: 10.255.0.102, node: spine2, iface: lo}]
+  - prefix: 10.255.0.103/32
+    use: loopback
+    description: spine3 loopback
+    hosts: [{ip: 10.255.0.103, node: spine3, iface: lo}]
+  - prefix: 10.255.0.104/32
+    use: loopback
+    description: spine4 loopback
+    hosts: [{ip: 10.255.0.104, node: spine4, iface: lo}]
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: leaf1 ↔ spine1 (shaped 10 Mbit/s)
+    hosts:
+      - {ip: 10.0.1.0, node: leaf1, iface: eth1}
+      - {ip: 10.0.1.1, node: spine1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: leaf1 ↔ spine2 (shaped 10 Mbit/s)
+    hosts:
+      - {ip: 10.0.2.0, node: leaf1, iface: eth2}
+      - {ip: 10.0.2.1, node: spine2, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: leaf1 ↔ spine3 (shaped 10 Mbit/s)
+    hosts:
+      - {ip: 10.0.3.0, node: leaf1, iface: eth3}
+      - {ip: 10.0.3.1, node: spine3, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: leaf1 ↔ spine4 (shaped 10 Mbit/s)
+    hosts:
+      - {ip: 10.0.4.0, node: leaf1, iface: eth4}
+      - {ip: 10.0.4.1, node: spine4, iface: eth1}
+  - prefix: 10.0.5.0/31
+    use: p2p
+    description: leaf2 ↔ spine1 (shaped 10 Mbit/s)
+    hosts:
+      - {ip: 10.0.5.0, node: leaf2, iface: eth1}
+      - {ip: 10.0.5.1, node: spine1, iface: eth2}
+  - prefix: 10.0.6.0/31
+    use: p2p
+    description: leaf2 ↔ spine2 (shaped 10 Mbit/s)
+    hosts:
+      - {ip: 10.0.6.0, node: leaf2, iface: eth2}
+      - {ip: 10.0.6.1, node: spine2, iface: eth2}
+  - prefix: 10.0.7.0/31
+    use: p2p
+    description: leaf2 ↔ spine3 (shaped 10 Mbit/s)
+    hosts:
+      - {ip: 10.0.7.0, node: leaf2, iface: eth3}
+      - {ip: 10.0.7.1, node: spine3, iface: eth2}
+  - prefix: 10.0.8.0/31
+    use: p2p
+    description: leaf2 ↔ spine4 (shaped 10 Mbit/s)
+    hosts:
+      - {ip: 10.0.8.0, node: leaf2, iface: eth4}
+      - {ip: 10.0.8.1, node: spine4, iface: eth2}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Rail 0 — gpu1
+    hosts:
+      - {ip: 192.168.1.1, node: leaf1, iface: eth5}
+      - {ip: 192.168.1.10, node: gpu1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Rail 1 — gpu2
+    hosts:
+      - {ip: 192.168.2.1, node: leaf2, iface: eth5}
+      - {ip: 192.168.2.10, node: gpu2, iface: eth1}
+
+checks:
+  - name: "Task 1: leaf1 uses Layer 4 (5-tuple) ECMP hashing"
+    node: leaf1
+    via: sh
+    cmd: sysctl -n net.ipv4.fib_multipath_hash_policy
+    regex: '^1$'
+    hint: "Run sysctl net.ipv4.fib_multipath_hash_policy on leaf1. Policy 0 hashes only L3 addresses; policy 1 hashes the 5-tuple."
+  - name: "Task 1: leaf2 uses Layer 4 (5-tuple) ECMP hashing"
+    node: leaf2
+    via: sh
+    cmd: sysctl -n net.ipv4.fib_multipath_hash_policy
+    regex: '^1$'
+    hint: "Run sysctl net.ipv4.fib_multipath_hash_policy on leaf2. Both leaves must hash on the 5-tuple."
+  - name: "Task 2: leaf1 installs all four spines as equal-cost nexthops to gpu2"
+    node: leaf1
+    cmd: show ip route 192.168.2.0/24 json
+    jq: '.[][0].nexthops | map(select(.active)) | length == 4'
+    equals: "true"
+    hint: "Run show ip route 192.168.2.0/24 and show bgp ipv4 unicast 192.168.2.0/24 on leaf1. Check maximum-paths and multipath-relax."
+  - name: "Task 2: leaf2 installs all four spines as equal-cost nexthops to gpu1"
+    node: leaf2
+    cmd: show ip route 192.168.1.0/24 json
+    jq: '.[][0].nexthops | map(select(.active)) | length == 4'
+    equals: "true"
+    hint: "Run show ip route 192.168.1.0/24 and show bgp ipv4 unicast 192.168.1.0/24 on leaf2. Check maximum-paths and multipath-relax."
+  - name: "Task 2: 5-tuple lookups on leaf1 spread across more than two spines"
+    node: leaf1
+    via: sh
+    cmd: 'for p in 41001 41002 41003 41004 41005 41006 41007 41008 41009 41010 41011 41012; do ip route get 192.168.2.10 from 192.168.1.10 iif eth5 ipproto tcp sport $p dport 5201; done | awk "{for(i=1;i<=NF;i++) if(\$i==\"via\") print \$(i+1)}" | sort -u | wc -l'
+    regex: '^[34]$'
+    hint: "Test ip route get with varying source ports on leaf1. Both L4 hashing (Task 1) and 4-way ECMP (Task 2) must be active."
+
+tests:
+  - name: "Two elephant flows, 8 Mbit/s each (6 s)"
+    node: gpu1
+    cmd: iperf3 -c 192.168.2.10 -P 2 -b 8M -t 6 | grep -E 'SUM.*(sender|receiver)|\[  [0-9]\].*receiver'
+    description: "Two parallel 8 Mbit/s TCP elephant flows from gpu1 to gpu2. Each spine uplink is 10 Mbit/s."
+  - name: "Four elephant flows, 8 Mbit/s each (6 s)"
+    node: gpu1
+    cmd: iperf3 -c 192.168.2.10 -P 4 -b 8M -t 6 | grep -E 'SUM.*(sender|receiver)|\[  [0-9]\].*receiver'
+    description: "Four parallel 8 Mbit/s elephant flows (32 Mbit/s total offered across four 10 Mbit/s spines)."
+  - name: "Single elephant flow, 12 Mbit/s (6 s)"
+    node: gpu1
+    cmd: iperf3 -c 192.168.2.10 -b 12M -t 6 | grep -E 'sender|receiver'
+    description: "One flow cannot exceed a single 10 Mbit/s spine uplink under static ECMP."
+  - name: "leaf1 spine uplink byte counters"
+    node: leaf1
+    cmd: 'for i in eth1 eth2 eth3 eth4; do printf "%s: " "$i"; ip -s link show "$i" | awk "/TX:/{getline; print \$1 \" bytes\"}"; done'
+    description: "TX bytes on each of leaf1's four spine uplinks."

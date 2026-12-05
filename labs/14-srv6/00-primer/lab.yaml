@@ -1,0 +1,12 @@
+type: reading
+title: "SRv6 basics"
+level: intermediate
+duration: 15
+tags: [srv6, ipv6, segment-routing, locator, sid, srh, h-encaps, end-dt4, l3vpn, usid]
+summary: How segment routing over IPv6 writes instructions as IPv6 addresses, how a packet carries a list of them in the Segment Routing Header, and how the same idea runs VPNs and shrinks with micro-SIDs.
+objectives:
+  - Split an SRv6 SID into locator, function and argument, and say what each part is for
+  - Name the common behaviours (End, End.X, End.DT4, End.DT6, End.DX4) and what each does
+  - Follow a packet through the Segment Routing Header as Segments Left counts down
+  - Tell H.Encaps from H.Insert
+  - Explain how an SRv6 L3VPN replaces the VPN label, and why micro-SIDs save bytes

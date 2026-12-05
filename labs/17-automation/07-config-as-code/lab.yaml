@@ -1,0 +1,81 @@
+title: "Configuration as code"
+level: advanced
+duration: 60
+tags: [automation, config-as-code, gitops, drift, diff, checkpoint, commit-confirmed, rollback, gnmi, srl]
+summary: Detect and reconcile manual configuration drift against declarative intent files, protect changes with checkpoints and commit confirmed, and validate deployments automatically.
+objectives:
+  - Detect configuration drift by diffing live running configuration against a declarative intent file
+  - Reconcile drift idempotently using gNMI Set with replace
+  - Protect risky changes using named checkpoints and automatic rollback via commit confirmed
+  - Run a closed-loop deployment that pushes intent and validates live operational state
+
+topology:
+  nodes:
+    ci: {kind: host, config: ci.sh, label: "ci · automation runner", pos: [120, 180]}
+    r1: {kind: srl, config: r1.cli, label: "r1 · managed router", pos: [380, 180]}
+    r2: {kind: srl, config: r2.cli, label: "r2 · peer", pos: [620, 180]}
+  links:
+    - ci:eth1 -- r1:e1-1
+    - r1:e1-2 -- r2:e1-1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: automation LAN (ci ↔ r1)
+    hosts:
+      - {ip: 192.168.1.10, node: ci, iface: eth1}
+      - {ip: 192.168.1.1, node: r1, iface: e1-1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 transit link
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: e1-2}
+      - {ip: 10.0.1.1, node: r2, iface: e1-1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 system0 loopback
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: system0}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 system0 loopback
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: system0}
+  - prefix: 10.255.10.1/32
+    use: loopback
+    description: r1 lo0 managed loopback (reconciled from intent in Tasks 1 and 3)
+    hosts:
+      - {ip: 10.255.10.1, node: r1, iface: lo0}
+
+checks:
+  - name: "Task 1: r1 lo0 matches declarative intent with zero drift"
+    node: ci
+    via: sh
+    cmd: /opt/netops/diff.sh
+    contains: "NO_DRIFT"
+    hint: "Run /opt/netops/diff.sh on ci to see the drift on r1 lo0, then push /opt/netops/intent/r1-lo0.json with gnmic set --replace-path /interface[name=lo0]."
+  - name: "Task 2: r1 has a saved golden rollback checkpoint"
+    node: r1
+    cmd: info from state system configuration checkpoint *
+    contains: "golden"
+    hint: "Save a named checkpoint called golden on r1 (tools system configuration generate-checkpoint name golden) and verify with info from state system configuration checkpoint *."
+  - name: "Task 3: r1 lo0 is deployed at v2 (prod-loopback-v2) and passed validation"
+    node: ci
+    via: sh
+    cmd: test -s /tmp/deploy-report.txt && grep -q "DEPLOY_VALIDATED" /tmp/deploy-report.txt && gnmic -a 192.168.1.1:57400 -u admin -p NokiaSrl1! --skip-verify get --encoding json_ietf --type config --path /interface[name=lo0]/description | grep -q "prod-loopback-v2" && echo "V2_OK"
+    contains: "V2_OK"
+    hint: "Update /opt/netops/intent/r1-lo0.json description to prod-loopback-v2 and run /opt/netops/deploy.sh."
+
+tests:
+  - name: "Check configuration drift on r1 lo0"
+    node: ci
+    cmd: /opt/netops/diff.sh || true
+    description: "Compare /opt/netops/intent/r1-lo0.json against r1's live running configuration."
+  - name: "Run post-change operational validation"
+    node: ci
+    cmd: /opt/netops/validate.sh || true
+    description: "Verify r1 lo0.0 and ethernet-1/2 are operationally up and zero drift remains."
+  - name: "List saved checkpoints on r1"
+    node: r1
+    cmd: sr_cli "info from state system configuration checkpoint *"
+    description: "Show named and automatic rollback checkpoints stored on r1."

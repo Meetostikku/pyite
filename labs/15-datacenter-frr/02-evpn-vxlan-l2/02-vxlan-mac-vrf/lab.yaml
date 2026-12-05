@@ -1,0 +1,24 @@
+title: VXLAN tunnels, VNIs, and the MAC-VRF
+duration: 15
+summary: Build a VXLAN device (VNI 10010) and a Linux bridge for the tenant-a bridge domain (the MAC-VRF) on both leaves.
+objectives:
+  - Explain how VXLAN encapsulates Layer 2 frames inside UDP port 4789 with a 24-bit VNI and entropy source port
+  - Build the tenant-a bridge domain on leaf1 and leaf2: Linux bridge br10 with access port eth3 and VXLAN device vxlan10010
+
+checks:
+  - name: "Task 1: leaf1 has vxlan10010 (VNI 10010) and access port eth3 in bridge br10"
+    node: leaf1
+    via: sh
+    cmd: ip -d -j link show
+    jq: '(map(select(.ifname=="vxlan10010"))[0] // {}) as $v | (map(select(.ifname=="eth3"))[0] // {}) as $e | ($v.linkinfo.info_data.id // 0 | tostring) + "|" + ($v.master // "") + "|" + ($e.master // "") + "|" + (($v.flags // []) | index("UP") != null | tostring)'
+    equals: "10010|br10|br10|true"
+    hint: Run `ip -d link show vxlan10010` and `bridge link` on leaf1; vxlan10010 (id 10010, local = the loopback) and eth3 must both have master br10, and both must be up.
+
+  - name: "Task 1: leaf2 has vxlan10010 (VNI 10010) and access port eth3 in bridge br10"
+    node: leaf2
+    via: sh
+    cmd: ip -d -j link show
+    jq: '(map(select(.ifname=="vxlan10010"))[0] // {}) as $v | (map(select(.ifname=="eth3"))[0] // {}) as $e | ($v.linkinfo.info_data.id // 0 | tostring) + "|" + ($v.master // "") + "|" + ($e.master // "") + "|" + (($v.flags // []) | index("UP") != null | tostring)'
+    equals: "10010|br10|br10|true"
+    hint: Run `ip -d link show vxlan10010` and `bridge link` on leaf2; vxlan10010 (id 10010, local = the loopback) and eth3 must both have master br10, and both must be up.
+

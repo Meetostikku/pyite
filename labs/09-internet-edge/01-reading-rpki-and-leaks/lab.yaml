@@ -1,0 +1,12 @@
+type: reading
+title: "Routing security: RPKI, route leaks and BGP roles"
+level: advanced
+duration: 25
+tags: [bgp, rpki, roa, rov, rtr, route-leaks, rfc9234, otc, aspa, security]
+summary: How RPKI proves who may originate a prefix, how the RTR protocol delivers validated data to routers, why route leaks bypass origin validation, and how BGP roles and the OTC attribute stop leaks automatically.
+objectives:
+  - Trace the RPKI trust chain from a Regional Internet Registry to a Validated ROA Payload on a router
+  - Walk through the RTR start-up and incremental synchronisation exchanges and explain refresh, retry and expire timers
+  - Apply the RFC 6811 Route Origin Validation rules to classify any route as Valid, Invalid or NotFound
+  - Distinguish the six RFC 7908 route leak types and explain why valley-free routing forbids them
+  - Apply the RFC 9234 BGP role negotiation and Only to Customer (OTC) ingress and egress rules

@@ -1,0 +1,30 @@
+title: "Constraints: keep an algorithm off a link with affinity"
+duration: 20
+summary: Colour the slow r2–r3 long-haul link with an affinity, make Flex-Algo 128 exclude it, and watch algorithm 128 move south while the default algorithm stays north.
+objectives:
+  - Explain how administrative groups (affinities) mark links, and how routers advertise them for Flex-Algo use
+  - Explain how a definition's exclude rule prunes links before the shortest-path computation, so one network carries two different path sets
+  - Explain why every router must use the same elected definition, and what a higher-priority definition does
+
+checks:
+  - name: "Task 1: r2 advertises admin group bit 0 on its link to r3"
+    node: r1
+    cmd: show isis database detail r2.00-00
+    contains: "Ext Admin Group: 0x00000001"
+    hint: Run `show isis database detail r2.00-00` on r1 and read r2's link to r3.
+  - name: "Task 1: r3 advertises admin group bit 0 on its link to r2"
+    node: r1
+    cmd: show isis database detail r3.00-00
+    contains: "Ext Admin Group: 0x00000001"
+    hint: Run `show isis database detail r3.00-00` on r1 and read r3's link to r2.
+  - name: "Task 2: r6 runs the definition that excludes admin group bit 0"
+    node: r6
+    cmd: show isis flex-algo 128
+    regex: "Local state: enabled[\\s\\S]*Exclude-any admin-group: 0x00000001"
+    hint: Run `show isis flex-algo 128` on r6 and read the elected definition's exclude rule.
+  - name: "Task 2: on r1, algorithm 128 reaches r5 south (16105 via eth2) while algorithm 0 stays north (16005 via eth1)"
+    node: r1
+    cmd: show mpls table json
+    jq: '(.["16105"].nexthops[0].interface == "eth2") and (.["16005"].nexthops[0].interface == "eth1")'
+    equals: "true"
+    hint: Run `show mpls table` on r1 and compare the next hops of 16005 and 16105.

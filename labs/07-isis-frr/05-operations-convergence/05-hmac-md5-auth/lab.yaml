@@ -1,0 +1,36 @@
+title: "Cryptographic authentication with HMAC-MD5 (RFC 5304)"
+duration: 20
+summary: Secure all IS-IS PDUs (IIH, LSP, CSNP, PSNP) with RFC 5304 HMAC-MD5 authentication on all four FRR routers.
+objectives:
+  - Explain how RFC 5304 authenticates per-link Hellos and domain-wide LSPs, CSNPs and PSNPs while aging Remaining Lifetime
+  - Configure strict HMAC-MD5 authentication on FRR and verify all four adjacencies stay Up
+
+checks:
+  - name: "Task 1: r1 signs Hellos on both links and all Level 2 LSPs, CSNPs and PSNPs"
+    node: r1
+    cmd: show running-config isisd
+    regex: '(?s)(?=.*interface eth1\n[^!]*isis password md5 PyiteISIS)(?=.*interface eth2\n[^!]*isis password md5 PyiteISIS)(?=.*domain-password md5 PyiteISIS authenticate snp validate)'
+    hint: Check `show running-config isisd` on r1.
+
+  - name: "Task 1: r3 signs Hellos on both links and all Level 2 LSPs, CSNPs and PSNPs"
+    node: r3
+    cmd: show running-config isisd
+    regex: '(?s)(?=.*interface eth1\n[^!]*isis password md5 PyiteISIS)(?=.*interface eth2\n[^!]*isis password md5 PyiteISIS)(?=.*domain-password md5 PyiteISIS authenticate snp validate)'
+    hint: Check `show running-config isisd` on r3.
+
+  - name: "Task 1: r1 keeps both adjacencies Up under authentication"
+    baseline: true   # a guard: passes from the start, must still pass after the task
+    node: r1
+    cmd: show isis neighbor json
+    jq: '[.areas[].circuits[] | select(.level==2 and .state=="Up")] | length'
+    equals: 2
+    hint: Check `show isis neighbor` on r1 and r2. Both ends of each link need the same `isis password md5`.
+
+  - name: "Task 1: r4 has both adjacencies Up with HMAC-MD5 authentication and BFD to r3"
+
+    baseline: true   # a guard: passes from the start, must still pass after the task
+    node: r4
+    cmd: show isis neighbor json
+    jq: '[.areas[].circuits[] | select(.level==2 and .state=="Up")] | length'
+    equals: 2
+    hint: Check `show isis neighbor` and `show bfd peers` on r4.

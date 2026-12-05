@@ -1,0 +1,12 @@
+type: reading
+title: "TCP basics"
+level: intermediate
+duration: 15
+tags: [tcp, ports, sequence-numbers, ack, receive-window, congestion-window, header]
+summary: What TCP promises on top of a network that loses, reorders and duplicates packets, and the handful of ideas every lab in this module shows live.
+objectives:
+  - Say what TCP promises an application, and what the network underneath does to packets
+  - Explain how ports and the four numbers keep conversations apart
+  - Explain how sequence numbers and acknowledgements turn lost and reordered packets back into an ordered stream
+  - Tell the receive window from the congestion window, and say whom each one protects
+  - Read a TCP header field by field

@@ -1,0 +1,29 @@
+title: "Edge ports, BPDU guard and root guard"
+duration: 25
+summary: See why a PC's port shouldn't wait 30 seconds, shut a port that hears a BPDU where only PCs belong, and stop a lab switch from taking the root.
+objectives:
+  - Explain what an edge port (PortFast) saves and what it risks
+  - Turn on BPDU guard on a PC port and watch it shut the port when a switch appears
+  - Turn on root guard on the port to a switch you don't control, and show the root stays put when that switch claims priority 0
+  - Explain the failure loop guard protects against
+
+checks:
+  - name: "Task 1: BPDU guard is on for sw3's PC port, and the port forwards"
+    node: sw3
+    via: sh
+    cmd: bridge -d -j link show dev eth3
+    jq: '.[0].guard == true and .[0].state == "forwarding"'
+    hint: Run bridge -d link show dev eth3 on sw3. Is guard on? If the state is disabled, the guard did its job; see how to bring the port back.
+  - name: "Task 2: root guard is on for sw2's port to the lab switch"
+    node: sw2
+    via: sh
+    cmd: bridge -d -j link show dev eth3
+    jq: '.[0].root_block == true'
+    hint: Run bridge -d link show dev eth3 on sw2 and look for root_block.
+  - name: "Baseline: sw2 still sees sw1 as the root"
+    node: sw2
+    via: sh
+    cmd: ip -d -j link show br0
+    jq: '.[0].linkinfo.info_data.root_id'
+    equals: "1000.02:00:00:00:0B:03"
+    hint: If you set pc2's priority to 0, put it back to 32768.

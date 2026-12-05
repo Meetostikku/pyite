@@ -1,0 +1,21 @@
+title: "Exponential SPF and LSA throttling"
+aliases: [ospf-convergence-02-throttling]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Replace 1–5 second default OSPF origination and SPF delays with three-stage exponential throttling (50/200/5000 ms) and 100 ms LSA arrival across SR Linux and FRR.
+objectives:
+  - Explain how three-stage exponential backoff balances sub-second convergence against flap-storm CPU protection
+  - Tune SPF and LSA throttle timers across SR Linux and FRR
+
+checks:
+  - name: "Task 1: SR Linux (r1, r3) tunes SPF and LSA throttle timers to 50/200/5000 ms and LSA arrival 100 ms"
+    node: r1
+    cmd: info from state network-instance default protocols ospf instance main timers | as json
+    jq: '"\(.["spf-wait"]["spf-initial-wait"])/\(.["spf-wait"]["spf-second-wait"])/\(.["spf-wait"]["spf-max-wait"])|\(.["lsa-generate"]["lsa-initial-wait"])/\(.["lsa-generate"]["lsa-second-wait"])/\(.["lsa-generate"]["max-lsa-wait"])|\(.["lsa-arrival"])"'
+    equals: "50/200/5000|50/200/5000|100"
+    hint: Check `info from state network-instance default protocols ospf instance main timers` on r1.
+  - name: "Task 1: FRR (r2, r4) tunes SPF (50/200/5000 ms), LSA throttle (50 ms), and LSA arrival (100 ms)"
+    node: r4
+    cmd: show ip ospf json
+    jq: '"\(.spfScheduleDelayMsecs)/\(.holdtimeMaxMsecs)|\(.lsaMinIntervalMsecs)|\(.lsaMinArrivalMsecs)"'
+    equals: "50/5000|50|100"
+    hint: Check `show ip ospf` on r2 and r4 for SPF scheduling delay and LSA minimum interval/arrival.

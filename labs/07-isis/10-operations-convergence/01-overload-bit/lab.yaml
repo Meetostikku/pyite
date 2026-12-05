@@ -1,0 +1,29 @@
+title: "Maintenance and reload safety: the Overload Bit (OL)"
+aliases: [isis-operations-convergence-01-overload-bit]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Drain transit traffic cleanly off r2 using the IS-IS overload bit while keeping r2's loopback reachable, and configure on-boot overload protection on r1.
+objectives:
+  - Drain transit traffic symmetrically off a router using the IS-IS overload bit while preserving management reachability
+  - Configure on-boot overload protection to prevent transient BGP blackholes after reload
+
+checks:
+  - name: "Task 1: r2 advertises the IS-IS overload bit (OL=1), draining h1→h2 onto the south path (r3)"
+    node: r1
+    cmd: show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24
+    contains: "10.0.2.1"
+    not_contains: "10.0.1.1"
+    hint: Check `show isis database` on r2 for ATT/P/OL 0/0/1 and `show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24` on r1.
+
+  - name: "Task 1: r1 has on-boot overload protection enabled (timeout 180 s)"
+    node: r1
+    cmd: info from state network-instance default protocols isis instance core overload on-boot | as json
+    jq: '(.["set-bit"] | tostring) + "|" + (.timeout | tostring)'
+    equals: "true|180"
+    hint: Check `info from state network-instance default protocols isis instance core overload` on r1.
+
+  - name: "Baseline: h1 reaches both h2 (192.168.2.10) and overloaded r2's loopback (10.255.0.2)"
+    node: h1
+    via: sh
+    cmd: ping -c2 -W1 192.168.2.10 && ping -c2 -W1 10.255.0.2
+    contains: " 0% packet loss"
+    hint: Check `traceroute -n -q1 -w1 192.168.2.10` and `ping 10.255.0.2` from h1; an overloaded router still accepts traffic destined to its own loopback.

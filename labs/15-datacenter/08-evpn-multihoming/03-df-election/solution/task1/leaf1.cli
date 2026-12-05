@@ -1,0 +1,2 @@
+set / system network-instance protocols evpn ethernet-segments bgp-instance 1 ethernet-segment es-h1 df-election algorithm type preference
+set / system network-instance protocols evpn ethernet-segments bgp-instance 1 ethernet-segment es-h1 df-election algorithm preference-alg preference-value 200

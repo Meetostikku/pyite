@@ -1,0 +1,106 @@
+title: "PIM sparse mode"
+level: advanced
+duration: 75
+tags: [multicast, pim, pim-sm, rendezvous-point, rpf, shortest-path-tree, frr]
+summary: Point three routers at a rendezvous point, watch registers and joins build a shared tree, then see the receiver's router switch to the shortest path, and fail it when the RPF check points at a link without PIM.
+objectives:
+  - Explain how a rendezvous point lets receivers find sources they don't know, and configure one
+  - Trace register, join and register-stop messages and read the (*,G) and (S,G) state they leave
+  - Explain the RPF check, and why a link that unicast prefers but that doesn't run PIM breaks the shortest-path tree
+  - Explain the switch from the shared tree to the shortest-path tree, and keep one group on the shared tree
+
+topology:
+  nodes:
+    src: {kind: host, config: src.sh, label: "src · sends 2 channels", pos: [60, 260]}
+    r1: {kind: frr, config: r1.conf, label: "r1 · source's router", pos: [230, 260]}
+    r2: {kind: frr, config: r2.conf, label: "r2 · rendezvous point", pos: [400, 90]}
+    r3: {kind: frr, config: r3.conf, label: "r3 · receiver's router", pos: [570, 260]}
+    h1: {kind: host, config: h1.sh, label: "h1 · receiver", pos: [740, 260]}
+  links:
+    - src:eth1 -- r1:eth1
+    - r1:eth2 -- r2:eth1
+    - r2:eth2 -- r3:eth1
+    - r1:eth3 -- r3:eth2
+    - r3:eth3 -- h1:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: the source's LAN
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: src, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r2 ↔ r3
+    hosts:
+      - {ip: 10.0.2.0, node: r2, iface: eth2}
+      - {ip: 10.0.2.1, node: r3, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: r1 ↔ r3, the direct link (no PIM until Task 2)
+    hosts:
+      - {ip: 10.0.3.0, node: r1, iface: eth3}
+      - {ip: 10.0.3.1, node: r3, iface: eth2}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: the receiver's LAN
+    hosts:
+      - {ip: 192.168.3.1, node: r3, iface: eth3}
+      - {ip: 192.168.3.10, node: h1, iface: eth1}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: router loopbacks (r2's 10.255.0.2 is the rendezvous point)
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+      - {ip: 10.255.0.3, node: r3, iface: lo}
+  - prefix: 239.0.0.0/8
+    use: multicast
+    description: "the groups r2 serves; src sends 239.1.1.1 and 239.2.2.2"
+
+checks:
+  - name: "Task 1: r1 knows r2 is the rendezvous point for 239.0.0.0/8"
+    node: r1
+    cmd: show ip pim rp-info json
+    jq: '[.["10.255.0.2"][]? | .group] | index("239.0.0.0/8") != null'
+    equals: "true"
+    hint: "show ip pim rp-info on r1, r2 and r3: does every router agree where the RP is?"
+  - name: "Task 1: channel 1 reaches h1"
+    node: h1
+    via: sh
+    cmd: timeout 5 tcpdump -ni eth1 -c 5 dst 239.1.1.1 2>&1 | grep -o "5 packets captured"
+    contains: "5 packets captured"
+    hint: "show ip mroute on r3, r2 and r1: which router has no state for 239.1.1.1?"
+  - name: "Task 2: r3 receives channel 1 on the shortest-path tree, straight from r1"
+    node: r3
+    cmd: show ip mroute 239.1.1.1 json
+    jq: '.["239.1.1.1"]["192.168.1.10"].iif // "none"'
+    equals: "eth2"
+    hint: "show ip rpf 192.168.1.10 on r3, then show ip pim neighbor: does the RPF interface have a PIM neighbor?"
+  - name: "Task 3: channel 2 stays on the shared tree through r2, though the direct path runs PIM"
+    node: r3
+    via: sh
+    cmd: 'vtysh -c "show ip pim neighbor json" | jq -e ".eth2 | length > 0" >/dev/null && vtysh -c "show ip mroute 239.2.2.2 json" | jq -e "(.[\"239.2.2.2\"][\"*\"].iif == \"eth1\") and ((.[\"239.2.2.2\"][\"192.168.1.10\"].iif // \"eth1\") == \"eth1\")" >/dev/null && echo SHARED'
+    contains: SHARED
+    hint: "show ip mroute 239.2.2.2 on r3: which interface does channel 2 come in on?"
+
+tests:
+  - name: "Watch channel 1 on h1 (5 s)"
+    node: h1
+    cmd: timeout 5 tcpdump -ni eth1 dst 239.1.1.1
+    description: Channel 1's packets as they reach h1, if they do.
+  - name: "Which link carries channel 1? (5 s each)"
+    node: r1
+    cmd: for i in eth2 eth3; do echo "== r1 $i"; timeout 5 tcpdump -ni $i -c 3 dst 239.1.1.1 2>&1 | grep -E "UDP|captured"; done
+    description: Channel 1 leaving r1 towards r2 (eth2) and on the direct link to r3 (eth3).
+  - name: "Watch PIM messages on r1 (60 s)"
+    node: r1
+    cmd: timeout 60 tcpdump -lni any pim
+    description: Registers, register-stops, joins and hellos at the source's router.

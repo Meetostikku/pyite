@@ -1,0 +1,32 @@
+title: Route Type 2 (MAC/IP) and VXLAN forwarding
+duration: 20
+summary: Bring up BGP EVPN on leaf2, observe Route Type 2 MAC advertisements, and verify VXLAN-encapsulated Layer 2 forwarding between h1 and h2.
+objectives:
+  - Trace how EVPN Route Type 2 replaces data-plane flood-and-learn for remote MAC addresses
+  - Turn on EVPN for VNI 10010 on leaf2 and verify VXLAN flood lists, EVPN-learned MAC tables, and end-to-end reachability between h1 and h2
+
+checks:
+  - name: "Task 1: leaf1 learns leaf2 (10.255.0.12) in VNI 10010's flood list via Route Type 3"
+    node: leaf1
+    cmd: show evpn vni 10010 json
+    jq: '[.remoteVteps[]? | .ip] | index("10.255.0.12") != null'
+    hint: Check `show evpn vni 10010` on leaf1 and `show bgp l2vpn evpn vni` on leaf2; leaf2 needs advertise-all-vni and route-target 65500:10010 for VNI 10010.
+
+  - name: "Task 1: h1 reaches h2 across the stretched Layer 2 VXLAN segment (192.168.10.0/24)"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.10.20
+    contains: " 0% packet loss"
+    hint: Verify both leaves have eth3 and vxlan10010 in br10 and the same route targets 65500:10010 (`show bgp l2vpn evpn vni`).
+
+  - name: "Task 1: leaf1 learns h2's MAC address remotely via EVPN Route Type 2"
+    node: leaf1
+    cmd: show evpn mac vni 10010 json
+    jq: '[.macs // {} | .[] | select(.type=="remote" and .remoteVtep=="10.255.0.12")] | length > 0'
+    hint: Send a ping from h1 to h2, then check `show evpn mac vni 10010` on leaf1 for a remote MAC behind VTEP 10.255.0.12.
+
+  - name: "Task 1: leaf2 learns h1's MAC address remotely via EVPN Route Type 2"
+    node: leaf2
+    cmd: show evpn mac vni 10010 json
+    jq: '[.macs // {} | .[] | select(.type=="remote" and .remoteVtep=="10.255.0.11")] | length > 0'
+    hint: Send a ping from h1 to h2, then check `show evpn mac vni 10010` on leaf2 for a remote MAC behind VTEP 10.255.0.11.

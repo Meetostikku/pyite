@@ -1,0 +1,112 @@
+title: Routing policy and communities
+level: intermediate
+tags: [bgp, policy, communities, large-communities, as-path, valley-free, srlinux, frr]
+summary: Enforce Gao-Rexford customer/peer/transit routing policy with prefix sets, AS-path filters, standard communities, and RFC 8092 large communities.
+
+topology:
+  nodes:
+    h1: {kind: host, config: h1.sh, pos: [60, 220]}
+    cust: {kind: frr, config: cust.conf, label: "Customer · AS65100", pos: [210, 220]}
+    isp: {kind: srl, config: isp.cli, label: "ISP · AS65001", pos: [410, 220]}
+    transit: {kind: frr, config: transit.conf, label: "Transit · AS65300", pos: [410, 60]}
+    peer: {kind: frr, config: peer.conf, label: "Peer · AS65200", pos: [610, 220]}
+    h2: {kind: host, config: h2.sh, pos: [760, 220]}
+  links:
+    - h1:eth1 -- cust:eth2
+    - cust:eth1 -- isp:e1-1
+    - isp:e1-2 -- peer:eth1
+    - isp:e1-3 -- transit:eth1
+    - peer:eth2 -- h2:eth1
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: isp ↔ cust (AS65001 ↔ AS65100)
+    hosts:
+      - {ip: 10.0.1.0, node: isp, iface: e1-1}
+      - {ip: 10.0.1.1, node: cust, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: isp ↔ peer (AS65001 ↔ AS65200)
+    hosts:
+      - {ip: 10.0.2.0, node: isp, iface: e1-2}
+      - {ip: 10.0.2.1, node: peer, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: isp ↔ transit (AS65001 ↔ AS65300)
+    hosts:
+      - {ip: 10.0.3.0, node: isp, iface: e1-3}
+      - {ip: 10.0.3.1, node: transit, iface: eth1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: isp loopback (AS65001)
+    hosts:
+      - {ip: 10.255.0.1, node: isp, iface: system0}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: cust loopback (AS65100)
+    hosts:
+      - {ip: 10.255.0.2, node: cust, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: peer loopback (AS65200)
+    hosts:
+      - {ip: 10.255.0.3, node: peer, iface: lo}
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: transit loopback (AS65300)
+    hosts:
+      - {ip: 10.255.0.4, node: transit, iface: lo}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Customer LAN (cust ↔ h1)
+    hosts:
+      - {ip: 192.168.1.1, node: cust, iface: eth2}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Peer LAN (peer ↔ h2)
+    hosts:
+      - {ip: 192.168.2.1, node: peer, iface: eth2}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: Customer service prefix (Large Community signaling)
+    hosts:
+      - {ip: 198.51.100.0, node: cust, iface: lo}
+  - prefix: 198.51.101.0/24
+    use: lan
+    description: Customer local-only prefix (NO_EXPORT)
+    hosts:
+      - {ip: 198.51.101.0, node: cust, iface: lo}
+  - prefix: 198.18.99.0/24
+    use: lan
+    description: Unauthorized customer prefix (must be filtered)
+    hosts:
+      - {ip: 198.18.99.0, node: cust, iface: lo}
+  - prefix: 198.51.200.0/24
+    use: lan
+    description: Peer prefix (also reachable via transit)
+    hosts:
+      - {ip: 198.51.200.0, node: peer, iface: lo}
+  - prefix: 198.51.201.0/24
+    use: lan
+    description: Peer leaked third-party prefix (AS_PATH 65200 65999)
+    hosts:
+      - {ip: 198.51.201.0, node: peer, iface: lo}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: Transit Internet prefix (AS65300)
+    hosts:
+      - {ip: 203.0.113.0, node: transit, iface: lo}
+
+tests:
+  - name: "Traceroute h1 → h2"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+    description: Trace customer-to-peer traffic across AS65001 (cust → isp → peer).
+  - name: "Steady ping h1 → h2 (60 s)"
+    node: h1
+    cmd: ping -i0.5 -c120 192.168.2.10 | tail -3
+    description: Confirm customer-to-peer data plane stays up while valley-free policy blocks peer-to-transit leaks.

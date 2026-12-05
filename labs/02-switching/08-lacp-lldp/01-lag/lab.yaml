@@ -1,0 +1,26 @@
+title: "Two cables, one link: LACP"
+duration: 25
+summary: Bundle both cables between the switches into one logical link with LACP, so both carry traffic and neither makes a loop.
+objectives:
+  - Explain why a second cable between two switches is either blocked by spanning tree or a loop, unless the switches bundle it
+  - Build an 802.3ad bond on a Linux switch and a LACP LAG on SR Linux
+  - Read the LACP partner information on both sides and explain what each side checks before it uses a cable
+
+checks:
+  - name: "Task 1: sw2 bundles eth1 and eth2 into an 802.3ad bond"
+    node: sw2
+    via: sh
+    cmd: "cat /sys/class/net/bond0/bonding/mode /sys/class/net/bond0/bonding/slaves; cat /sys/class/net/bond0/master/uevent"
+    regex: '802\.3ad 4\n(eth1 eth2|eth2 eth1)\s*\n(.|\n)*INTERFACE=br0'
+    hint: Run cat /proc/net/bonding/bond0 on sw2. Is bond0 itself a port of br0?
+  - name: "Task 2: both of sw1's cables are in lag1 and in sync with sw2"
+    node: sw1
+    cmd: info from state interface lag1 lag | as json
+    jq: '[.member[]? | select(.lacp.synchronization == "IN_SYNC" and .lacp.distributing == true) | .name] | sort == ["ethernet-1/1", "ethernet-1/2"]'
+    hint: Run show lag lag1 lacp-state on sw1. Are both members up, and is ethernet-1/2 enabled?
+  - name: "Task 2: sw2's bond has two ports in its aggregator"
+    node: sw2
+    via: sh
+    cmd: cat /proc/net/bonding/bond0
+    regex: 'Active Aggregator Info:(.|\n)*Number of ports: 2(.|\n)*Partner Mac Address: (?!00:00:00:00:00:00)'
+    hint: Run cat /proc/net/bonding/bond0 on sw2 and look at the Partner Mac Address of each member.

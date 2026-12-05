@@ -1,0 +1,12 @@
+type: reading
+title: Bits, binary and hex
+level: foundation
+duration: 15
+tags: [bits, bytes, binary, hexadecimal, mac, ipv4, mask]
+summary: Count in binary and hexadecimal by hand, and see why MAC addresses, IPv4 addresses and subnet masks look the way they do.
+objectives:
+  - Explain what bits and bytes are and how many values a number of bits can hold
+  - Convert a number between decimal and binary by hand
+  - Convert a byte between binary and hexadecimal by hand
+  - Explain why a MAC address is 12 hex digits and an IPv4 address is four numbers up to 255
+  - Write a prefix length as a mask, and use it to find a network address

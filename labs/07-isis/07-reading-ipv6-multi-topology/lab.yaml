@@ -1,0 +1,11 @@
+type: reading
+title: "IPv6 and Multi-Topology IS-IS"
+level: advanced
+duration: 15
+tags: [isis, ipv6, single-topology, multi-topology, mt-isis, rfc5308, rfc5120]
+summary: Why single-topology IPv6 IS-IS (RFC 5308) blackholes traffic whenever IPv4 and IPv6 topologies differ, and how Multi-Topology IS-IS (RFC 5120) builds separate graphs and independent metrics inside one IS-IS instance.
+objectives:
+  - List the TLVs RFC 5308 adds for single-topology IPv6 IS-IS (129, 232, 236) and explain why link-local addresses serve as next hops
+  - Explain why single-topology IS-IS requires congruent IPv4 and IPv6 topologies and trace the resulting IPv6 blackhole
+  - Map RFC 5120 Multi-Topology IDs (MT-ID 0 vs MT-ID 2) to their TLVs (229, 222, 237) and independent SPF runs
+  - Explain how per-topology metrics steer IPv6 independently of IPv4 and how RFC 5120 transition mode avoids a migration flag day

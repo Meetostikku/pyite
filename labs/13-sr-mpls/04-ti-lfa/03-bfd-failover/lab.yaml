@@ -1,0 +1,22 @@
+title: "Fast failure detection with BFD and live failover"
+aliases: [srmpls-ti-lfa-03-bfd-failover]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Pair 100 ms BFD timers with IS-IS TI-LFA on the north path (r1–r2–r3), bounce r1–r2, and watch live failover along the post-convergence path.
+objectives:
+  - Configure a 100 ms / multiplier 3 BFD profile and bind it to IS-IS on r1–r2 and r2–r3
+  - Trigger a live link cut on r1–r2 and verify sub-second failover onto the post-convergence path r1–r6–r5–r4–r3
+
+checks:
+  - name: "Task 1: BFD session on r1–r2 is Up with 100 ms timers and detect-multiplier 3"
+    node: r1
+    cmd: show bfd peers json
+    jq: '[.[] | select(.peer == "10.0.1.1" and .status == "up" and .["transmit-interval"] == 100 and .["receive-interval"] == 100 and .["detect-multiplier"] == 3)] | length'
+    equals: 1
+    hint: Run `show bfd peers` on r1 and r2; both sides need `isis bfd` and the `fast` BFD profile on eth1.
+
+  - name: "Task 1: BFD session on r2–r3 is Up with 100 ms timers and detect-multiplier 3"
+    node: r3
+    cmd: show bfd peers json
+    jq: '[.[] | select(.peer == "10.0.2.0" and .status == "up" and .["transmit-interval"] == 100 and .["receive-interval"] == 100 and .["detect-multiplier"] == 3)] | length'
+    equals: 1
+    hint: Run `show bfd peers` on r2 and r3; both sides need `isis bfd` and the `fast` BFD profile on the r2–r3 link.

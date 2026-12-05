@@ -1,0 +1,6 @@
+set / network-instance default protocols isis instance core timers spf initial-wait 50
+set / network-instance default protocols isis instance core timers spf second-wait 200
+set / network-instance default protocols isis instance core timers spf max-wait 5000
+set / network-instance default protocols isis instance core timers lsp-generation initial-wait 10
+set / network-instance default protocols isis instance core timers lsp-generation second-wait 100
+set / network-instance default protocols isis instance core timers lsp-generation max-wait 5000

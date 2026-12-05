@@ -1,0 +1,81 @@
+title: "Getting an address: DHCP"
+aliases: [basics-03-dhcp]   # ids before ADR-0013; saved progress and links still work
+level: foundation
+duration: 50
+tags: [dhcp, dora, relay, giaddr, lease, reservation, srlinux]
+summary: Watch a host get its address with DHCP, carry DHCP across a router with a relay, and reserve an address for one machine.
+objectives:
+  - Explain the four DHCP messages (DORA) and why the first ones are broadcasts
+  - Read a lease and the options that come with it (mask, gateway, lease time)
+  - Explain why DHCP needs a relay to cross a router, and what giaddr tells the server
+  - Reserve an address for a host by its MAC address
+
+topology:
+  nodes:
+    pc1: {kind: host, config: pc1.sh, label: "pc1", pos: [60, 90]}
+    pc2: {kind: host, config: pc2.sh, label: "pc2", pos: [60, 250]}
+    sw1: {kind: host, config: sw1.sh, label: "sw1 · LAN A", pos: [230, 170]}
+    r1: {kind: srl, config: r1.cli, label: "r1 · router", pos: [420, 170]}
+    sw2: {kind: host, config: sw2.sh, label: "sw2 · LAN B", pos: [610, 170]}
+    dhcp: {kind: host, config: dhcp.sh, label: "dhcp · server", pos: [780, 90]}
+    pc3: {kind: host, config: pc3.sh, label: "pc3", pos: [780, 250]}
+  links:
+    - pc1:eth1 -- sw1:eth1
+    - pc2:eth1 -- sw1:eth2
+    - sw1:eth3 -- r1:e1-1
+    - r1:e1-2 -- sw2:eth3
+    - dhcp:eth1 -- sw2:eth1
+    - pc3:eth1 -- sw2:eth2
+
+ipam:
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: LAN A (no DHCP server here); pool .100–.150
+    hosts:
+      - {ip: 192.168.10.1, node: r1, iface: e1-1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: LAN B, with the DHCP server; pool .100–.150
+    hosts:
+      - {ip: 192.168.20.1, node: r1, iface: e1-2}
+      - {ip: 192.168.20.5, node: dhcp, iface: eth1}
+
+checks:
+  - name: "Task 1: pc3 leased an address and gateway on LAN B"
+    node: pc3
+    via: sh
+    cmd: ip -4 -o addr show dev eth1; ip route
+    regex: '(?s)(?=.*inet 192\.168\.20\.(1[0-4][0-9]|150)/24)(?=.*default via 192\.168\.20\.1 )'
+    hint: On pc3, ask for an address with udhcpc -i eth1.
+  - name: "Task 2: pc1 leased an address and gateway on LAN A"
+    node: pc1
+    via: sh
+    cmd: ip -4 -o addr show dev eth1; ip route
+    regex: '(?s)(?=.*inet 192\.168\.10\.(1[0-4][0-9]|150)/24)(?=.*default via 192\.168\.10\.1 )'
+    hint: Capture on the r1–sw2 link while pc1 asks. Does pc1's request ever reach LAN B?
+  - name: "Task 2: pc1 reaches the DHCP server"
+    node: pc1
+    via: sh
+    cmd: ping -c2 -W1 192.168.20.5
+    contains: " 0% packet loss"
+    hint: pc1 needs a lease with a gateway first.
+  - name: "Task 3: pc2 always gets 192.168.10.50"
+    node: pc2
+    via: sh
+    cmd: ip -4 -o addr show dev eth1
+    contains: 192.168.10.50/24
+    hint: The server needs to know pc2 by something that never changes. Then pc2 asks again.
+
+tests:
+  - name: "pc3 asks for an address"
+    node: pc3
+    cmd: udhcpc -i eth1 -n -q -t 3 -T 2
+    description: One DHCP exchange on LAN B. Capture on the dhcp–sw2 link to see all four messages.
+  - name: "pc1 asks for an address"
+    node: pc1
+    cmd: udhcpc -i eth1 -n -q -t 3 -T 2
+    description: One DHCP attempt on LAN A, where there is no server.
+  - name: "The server's log"
+    node: dhcp
+    cmd: tail -n 30 /var/log/dnsmasq.log
+    description: What the DHCP server saw and answered.

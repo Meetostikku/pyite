@@ -1,0 +1,19 @@
+set / routing-policy prefix-set local-v6 prefix 2001:db8:1::/64 mask-length-range exact
+set / routing-policy prefix-set local-v6 prefix 2001:db8:ffff::1/128 mask-length-range exact
+set / routing-policy prefix-set remote-v6 prefix 2001:db8:2::/64 mask-length-range exact
+set / routing-policy prefix-set remote-v6 prefix 2001:db8:ffff::2/128 mask-length-range exact
+set / routing-policy prefix-set remote-v6 prefix 2001:db8:ffff::3/128 mask-length-range exact
+set / routing-policy policy export-ebgp statement 10 match prefix prefix-set local-v6
+set / routing-policy policy export-ebgp statement 10 action policy-result accept
+set / routing-policy policy export-ebgp default-action policy-result reject
+set / routing-policy policy import-ebgp statement 10 match prefix prefix-set remote-v6
+set / routing-policy policy import-ebgp statement 10 action policy-result accept
+set / routing-policy policy import-ebgp default-action policy-result reject
+set / network-instance default protocols bgp autonomous-system 65001
+set / network-instance default protocols bgp router-id 10.255.0.1
+set / network-instance default protocols bgp afi-safi ipv6-unicast admin-state enable
+set / network-instance default protocols bgp group ebgp-v6 peer-as 65002
+set / network-instance default protocols bgp group ebgp-v6 afi-safi ipv6-unicast admin-state enable
+set / network-instance default protocols bgp group ebgp-v6 export-policy [ export-ebgp ]
+set / network-instance default protocols bgp group ebgp-v6 import-policy [ import-ebgp ]
+set / network-instance default protocols bgp neighbor 2001:db8:0:1::1 peer-group ebgp-v6

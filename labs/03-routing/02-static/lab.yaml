@@ -1,0 +1,181 @@
+title: IP forwarding, ARP/ND and static routes
+aliases: [routing-01-static]   # ids before ADR-0013; saved progress and links still work
+level: foundation
+duration: 60
+tags: [routing, static, rib, fib, arp, nd, ecmp, srlinux, frr]
+summary: Trace IP forwarding, ARP/ND resolution, RIB vs FIB programming, longest-prefix match, recursive next hops, floating statics, and ECMP across SR Linux and FRR.
+objectives:
+  - Trace hop-by-hop L3 forwarding, ARP/ND address resolution, and the split between RIB and FIB
+  - Predict and verify longest-prefix match overriding administrative preference
+  - Resolve a recursive static route across SR Linux and FRR and explain how the FIB flattens it
+  - Configure floating static failover on FRR and backup next-hop groups on SR Linux
+  - Install Equal-Cost Multi-Path (ECMP) static routes on both platforms
+
+topology:
+  nodes:
+    h1: {kind: host, config: h1.sh, label: "Client · 192.168.1.10", pos: [60, 200]}
+    r1: {kind: srl, config: r1.cli, label: "SR Linux · West edge", pos: [220, 200]}
+    r2: {kind: frr, config: r2.conf, label: "FRR · North transit", pos: [390, 90]}
+    r3: {kind: frr, config: r3.conf, label: "FRR · South transit", pos: [390, 310]}
+    r4: {kind: frr, config: r4.conf, label: "FRR · East edge", pos: [560, 200]}
+    h2: {kind: host, config: h2.sh, label: "Server · 192.168.2.10", pos: [720, 200]}
+  links:
+    - h1:eth1 -- r1:e1-3
+    - r1:e1-1 -- r2:eth1
+    - r1:e1-2 -- r3:eth1
+    - r2:eth2 -- r4:eth1
+    - r3:eth2 -- r4:eth2
+    - r4:eth3 -- h2:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: h1 ↔ r1 west LAN (IPv4)
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: e1-3}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 2001:db8:1::/64
+    use: lan
+    description: h1 ↔ r1 west LAN (IPv6 for ARP vs ND comparison)
+    hosts:
+      - {ip: "2001:db8:1::1", node: r1, iface: e1-3}
+      - {ip: "2001:db8:1::10", node: h1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: r4 ↔ h2 east LAN
+    hosts:
+      - {ip: 192.168.2.1, node: r4, iface: eth3}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 (north-west)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: e1-1}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r1 ↔ r3 (south-west)
+    hosts:
+      - {ip: 10.0.2.0, node: r1, iface: e1-2}
+      - {ip: 10.0.2.1, node: r3, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: r2 ↔ r4 (north-east)
+    hosts:
+      - {ip: 10.0.3.0, node: r2, iface: eth2}
+      - {ip: 10.0.3.1, node: r4, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: r3 ↔ r4 (south-east)
+    hosts:
+      - {ip: 10.0.4.0, node: r3, iface: eth2}
+      - {ip: 10.0.4.1, node: r4, iface: eth2}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: system0}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 loopback
+    hosts:
+      - {ip: 10.255.0.3, node: r3, iface: lo}
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: r4 loopback
+    hosts:
+      - {ip: 10.255.0.4, node: r4, iface: lo}
+  - prefix: 10.44.0.0/24
+    use: loopback
+    description: r4 service prefix (10.44.0.1 on lo)
+    hosts:
+      - {ip: 10.44.0.1, node: r4, iface: lo}
+
+checks:
+  - name: "Task 1: r1 has an active FIB-programmed static route for 192.168.2.0/24 via ethernet-1/1.0"
+    node: r1
+    cmd: show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24
+    contains: "ethernet-1/1.0"
+    hint: Check `show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24` on r1.
+
+  - name: "Task 1: h1 reaches h2 (192.168.2.10) end-to-end"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Verify static routes on both r1 (to 192.168.2.0/24) and r4 (to 192.168.1.0/24).
+
+  - name: "Task 2: r1 installs 192.168.2.10/32 via 10.0.2.1 with preference 20"
+    node: r1
+    cmd: info from state network-instance default route-table ipv4-unicast route 192.168.2.10/32 id 0 route-type static route-owner static_route_mgr origin-network-instance default | as json
+    jq: '(.active | tostring) + "|" + (.preference | tostring)'
+    equals: "true|20"
+    hint: Check `show network-instance default route-table ipv4-unicast prefix 192.168.2.10/32` on r1.
+
+  - name: "Task 3: r1 resolves recursive static route 10.44.0.0/24 via 10.255.0.4 into the FIB"
+    node: r1
+    cmd: info from state network-instance default route-table ipv4-unicast route 10.44.0.0/24 id 0 route-type static route-owner static_route_mgr origin-network-instance default | as json
+    jq: '(.active == true) and ((.["fib-programming"]["last-successful-operation-type"] // "") | test("^(add|modify)$"))'
+    equals: "true"
+    hint: Check `show network-instance default route-table ipv4-unicast prefix 10.44.0.0/24` and verify `10.255.0.4/32` is active on r1.
+
+  - name: "Task 3: h1 reaches r4's service address 10.44.0.1"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 10.44.0.1
+    contains: " 0% packet loss"
+    hint: Check `show network-instance default route-table ipv4-unicast prefix 10.44.0.0/24` and `10.255.0.4/32` on r1.
+
+  - name: "Task 4: r4 holds both primary (AD 1) and floating backup (AD 50) routes for 192.168.1.0/24"
+    node: r4
+    cmd: show ip route 192.168.1.0/24 json
+    jq: '[.["192.168.1.0/24"][] | (.distance | tostring) + ":" + .nexthops[0].ip + ":" + ((.selected // false) | tostring)] | sort | join(",")'
+    equals: "1:10.0.3.0:true,50:10.0.4.0:false"
+    hint: Check `show ip route 192.168.1.0/24` on r4; both 10.0.3.0 (distance 1) and 10.0.4.0 (distance 50) should appear in the RIB.
+
+  - name: "Task 4: r1 attaches backup-next-hop-group to-r3 on next-hop-group to-r2"
+    node: r1
+    cmd: info from state network-instance default next-hop-groups group to-r2 | as json
+    jq: '.["backup-next-hop-group"] // ""'
+    equals: "to-r3"
+    hint: Check `info from state network-instance default next-hop-groups group to-r2` on r1.
+
+  - name: "Task 5: r1 installs ECMP next hops (10.0.1.1 and 10.0.2.1) for 10.255.0.4/32"
+    node: r1
+    cmd: info from state network-instance default next-hop-groups group to-r2-r3 | as json
+    jq: '.nexthop | map(.["ip-address"]) | sort | join(",")'
+    equals: "10.0.1.1,10.0.2.1"
+    hint: Check `info from state network-instance default next-hop-groups group to-r2-r3` on r1; it needs both 10.0.1.1 and 10.0.2.1.
+
+  - name: "Task 5: r4 installs ECMP next hops (10.0.3.0 and 10.0.4.0) for 10.255.0.1/32"
+    node: r4
+    cmd: show ip route 10.255.0.1/32 json
+    jq: '.["10.255.0.1/32"][0].nexthops | map(.ip) | sort | join(",")'
+    equals: "10.0.3.0,10.0.4.0"
+    hint: Check `show ip route 10.255.0.1/32` on r4; add equal-distance static routes via 10.0.3.0 and 10.0.4.0.
+
+tests:
+  - name: "Traceroute h1 → r4 LAN (192.168.2.1, /24 match)"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.1
+    trace: true
+    description: Matches r1's 192.168.2.0/24 route and takes the north path (r2).
+  - name: "Traceroute h1 → h2 (192.168.2.10, /32 LPM)"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+    description: Matches r1's more-specific 192.168.2.10/32 route and takes the south path (r3).
+  - name: "Traceroute h1 → r4 service (10.44.0.1, recursive)"
+    node: h1
+    cmd: traceroute -n -q1 -w1 10.44.0.1
+    trace: true
+    description: Uses r1's recursive static route 10.44.0.0/24 resolved via 10.255.0.4/32.
+  - name: "Steady ping h1 → h2 (30 s)"
+    node: h1
+    cmd: ping -i0.2 -c150 192.168.2.10 | tail -3
+    description: Continuous ICMP echo traffic between h1 and h2 while testing failover.

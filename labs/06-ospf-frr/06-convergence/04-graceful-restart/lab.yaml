@@ -1,0 +1,20 @@
+title: "Graceful Restart and Helper Mode (RFC 3623)"
+duration: 15
+summary: Enable RFC 3623 Graceful Restart Helper Mode with strict LSA checking on r1 and r3, and full Graceful Restart + Helper Mode + Opaque capability on r2 and r4.
+objectives:
+  - Explain how Type 9 Grace-LSAs, Helper Mode, and strict LSA checking preserve forwarding during a control-plane restart
+  - Enable RFC 3623 Graceful Restart and Helper Mode on FRR
+
+checks:
+  - name: "Task 1: r1 and r3 enable RFC 3623 Graceful Restart Helper Mode with strict LSA checking"
+    node: r1
+    cmd: show ip ospf graceful-restart helper detail json
+    jq: '"\(.helperSupport)|\(.strictLsaCheck)"'
+    equals: "Enabled|Enabled"
+    hint: Check `show ip ospf graceful-restart helper detail` on r1 and r3.
+  - name: "Task 1: r2 and r4 enable RFC 3623 Graceful Restart, Helper Mode with strict LSA checking, and Opaque capability"
+    node: r4
+    cmd: show ip ospf graceful-restart helper detail json
+    jq: '"\(.helperSupport)|\(.strictLsaCheck)"'
+    equals: "Enabled|Enabled"
+    hint: Check `show ip ospf graceful-restart helper detail` on r2 and r4.

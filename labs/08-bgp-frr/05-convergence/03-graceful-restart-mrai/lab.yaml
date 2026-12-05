@@ -1,0 +1,27 @@
+title: Graceful Restart (RFC 4724) and MRAI tuning
+duration: 15
+summary: Negotiate BGP Graceful Restart in restart mode between pe1 and route reflector rr1 on FRR, and set a 1-second Minimum Route Advertisement Interval (MRAI) toward the customer.
+objectives:
+  - Negotiate BGP Graceful Restart (Capability 64) in restart mode on both ends of an iBGP session
+  - Compare FRR's MRAI defaults with RFC 4271's and set a 1-second MRAI toward an eBGP customer
+
+checks:
+  - name: "Task 1: pe1 and rr1 negotiate BGP Graceful Restart in restart mode (restart-time 120)"
+    node: pe1
+    cmd: show bgp neighbors 10.255.0.10 graceful-restart json
+    jq: '.["10.255.0.10"] | (.localGrMode + "|" + .remoteGrMode + "|" + (.timers.receivedRestartTimer | tostring))'
+    equals: "Restart*|Restart|120"
+    hint: Check `show bgp neighbors 10.255.0.10 graceful-restart` on pe1; enable `bgp graceful-restart` on both pe1 and rr1.
+
+  - name: "Task 1: pe1 keeps stale paths for 180 s during a restart"
+    node: pe1
+    cmd: show bgp neighbors 10.255.0.10 graceful-restart json
+    jq: '.["10.255.0.10"].ipv4Unicast.timers.stalePathTimer'
+    equals: 180
+    hint: Configure `bgp graceful-restart stalepath-time 180` under `router bgp 65000` on pe1.
+
+  - name: "Task 1: pe2 configures advertisement-interval 1 s toward ce"
+    node: pe2
+    cmd: show running-config bgpd
+    contains: "neighbor 10.0.6.1 advertisement-interval 1"
+    hint: Configure `neighbor 10.0.6.1 advertisement-interval 1` under `router bgp 65000` on pe2.

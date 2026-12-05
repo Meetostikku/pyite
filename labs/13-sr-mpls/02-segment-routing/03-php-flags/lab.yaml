@@ -1,0 +1,29 @@
+title: "Controlling Penultimate-Hop Popping: P and E flags"
+aliases: [srmpls-segment-routing-03-php-flags]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Override default penultimate-hop popping with Explicit-Null (label 0) on r5 and No-PHP (ultimate-hop popping) on r1, then verify both in LFIB and Capture.
+objectives:
+  - Configure IPv4 Explicit-Null (P=1, E=1) on r5 and verify label 0 on the final hop
+  - Configure No-PHP (P=1, E=0) on r1 and verify ultimate-hop popping via r1's local LFIB entry
+
+checks:
+  - name: "Task 1: r3 swaps Node-SID 16005 to IPv4 Explicit-Null (label 0) toward r5"
+    node: r3
+    cmd: show mpls table json
+    jq: '.["16005"].nexthops[0] | (.nexthop + "|" + (.outLabel|tostring))'
+    equals: "10.0.4.1|0"
+    hint: Check `show isis database detail r5.00-00` for `EXPLICIT-NULL` and `show mpls table` on r3 for `IPv4 Explicit Null`.
+
+  - name: "Task 2: r2 preserves Node-SID 16001 toward r1 instead of popping (No-PHP)"
+    node: r2
+    cmd: show mpls table json
+    jq: '.["16001"].nexthops[0] | (.nexthop + "|" + (.outLabel|tostring))'
+    equals: "10.0.1.0|16001"
+    hint: Check `show isis database detail r1.00-00` for `NO-PHP` and `show mpls table` on r2.
+
+  - name: "Task 2: r1 installs a local pop entry for Node-SID 16001 on lo"
+    node: r1
+    cmd: show mpls table json
+    jq: '.["16001"].nexthops[0].interface'
+    equals: "lo"
+    hint: Check `show mpls table` on r1; with `no-php-flag`, r1 must pop its own Node-SID 16001 on `lo`.

@@ -1,0 +1,138 @@
+title: Path validation with ASPA
+aliases: [inet-11-aspa]   # ids before ADR-0013; saved progress and links still work
+level: expert
+duration: 75
+tags: [bgp, rpki, aspa, route-leak, forged-origin, as-path, security, frr]
+summary: A leak and a forged path both pass origin validation; check them hop by hop against ASPA records and enforce the verdict with AS-path filters.
+objectives:
+  - Explain why route origin validation passes forged-origin paths and route leaks as Valid
+  - Explain what an ASPA record asserts and why AS0 means "I have no providers"
+  - Verify an AS path upstream and downstream, and tell Valid, Invalid and Unknown apart
+  - Enforce the upstream verdict with AS-path filters generated from ASPA records, and explain what that simulation can't do
+
+topology:
+  nodes:
+    client: {kind: host, config: client.sh, label: "client · your users", pos: [60, 230]}
+    edge: {kind: frr, config: edge.conf, label: "edge · AS65001 (you)", pos: [230, 230]}
+    rpki: {kind: host, config: rpki.sh, label: "rpki · RTR cache", pos: [230, 400]}
+    transit: {kind: frr, config: transit.conf, label: "transit · AS65002 (provider)", pos: [460, 80]}
+    bank: {kind: frr, config: bank.conf, label: "bank · AS65003", pos: [660, 80]}
+    web: {kind: host, config: web.sh, label: "web · bank server", pos: [820, 80]}
+    cust: {kind: frr, config: cust.conf, label: "cust · AS65010 (customer)", pos: [520, 250]}
+    rogue: {kind: frr, config: rogue.conf, label: "rogue · AS65004 (peer)", pos: [460, 400]}
+  links:
+    - edge:eth1 -- transit:eth1
+    - transit:eth2 -- bank:eth1
+    - edge:eth2 -- rogue:eth1
+    - edge:eth3 -- cust:eth1
+    - cust:eth2 -- transit:eth3
+    - edge:eth4 -- client:eth1
+    - edge:eth5 -- rpki:eth1
+    - bank:eth2 -- web:eth1
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: edge ↔ transit (customer ↔ provider)
+    hosts:
+      - {ip: 10.0.1.0, node: edge, iface: eth1}
+      - {ip: 10.0.1.1, node: transit, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: transit ↔ bank (provider ↔ customer)
+    hosts:
+      - {ip: 10.0.2.0, node: transit, iface: eth2}
+      - {ip: 10.0.2.1, node: bank, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: edge ↔ rogue (peers)
+    hosts:
+      - {ip: 10.0.3.0, node: edge, iface: eth2}
+      - {ip: 10.0.3.1, node: rogue, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: edge ↔ cust (provider ↔ customer)
+    hosts:
+      - {ip: 10.0.4.0, node: edge, iface: eth3}
+      - {ip: 10.0.4.1, node: cust, iface: eth1}
+  - prefix: 10.0.5.0/31
+    use: p2p
+    description: transit ↔ cust (provider ↔ customer)
+    hosts:
+      - {ip: 10.0.5.0, node: transit, iface: eth3}
+      - {ip: 10.0.5.1, node: cust, iface: eth2}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: router loopbacks (edge .1, transit .2, bank .3, rogue .4, cust .10)
+    hosts:
+      - {ip: 10.255.0.1, node: edge, iface: lo}
+      - {ip: 10.255.0.2, node: transit, iface: lo}
+      - {ip: 10.255.0.3, node: bank, iface: lo}
+      - {ip: 10.255.0.4, node: rogue, iface: lo}
+      - {ip: 10.255.0.10, node: cust, iface: lo}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: client LAN behind edge (edge's own prefix)
+    hosts:
+      - {ip: 192.168.1.1, node: edge, iface: eth4}
+      - {ip: 192.168.1.10, node: client, iface: eth1}
+  - prefix: 192.168.9.0/24
+    use: lan
+    description: RPKI cache LAN (RTR on tcp/323)
+    hosts:
+      - {ip: 192.168.9.1, node: edge, iface: eth5}
+      - {ip: 192.168.9.10, node: rpki, iface: eth1}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: the bank's prefix (ROA AS65003, maxLength 24); rogue announces it too, with a forged path
+    hosts:
+      - {ip: 203.0.113.1, node: bank, iface: eth2}
+      - {ip: 203.0.113.10, node: web, iface: eth1}
+  - prefix: 192.0.2.0/24
+    use: lan
+    description: cust's own prefix (a blackhole route on cust)
+
+checks:
+  - name: "Baseline: transit hears edge's 192.168.1.0/24 through cust (65010 65001)"
+    node: transit
+    cmd: show bgp ipv4 unicast 192.168.1.0/24 json
+    jq: '[.paths[] | .aspath.string] | index("65010 65001") != null'
+    hint: cust sends every route to both providers. Give the sessions a few seconds after the lab starts.
+  - name: "Task 1: the cache holds edge's ASPA record (AS65001, provider AS65002)"
+    node: rpki
+    via: sh
+    cmd: cat /rpki/vrps.json
+    jq: '[.aspas[] | select(.customer_asid == 65001) | .providers] | unique == [[65002]]'
+    hint: Add an entry to the "aspas" list in /rpki/vrps.json on rpki. Is the file still valid JSON (jq . /rpki/vrps.json)?
+  - name: "Task 1: the path cust leaks to transit (65010 65001) is now upstream-Invalid"
+    node: rpki
+    via: sh
+    cmd: aspa-verify up 65010 65001
+    contains: "upstream verification: Invalid"
+    hint: Run aspa-verify up 65010 65001 on rpki. Which hop has no attestation?
+  - name: "Task 2: edge rejects the leaked path from cust (65010 65002 65003)"
+    node: edge
+    cmd: show bgp ipv4 unicast 203.0.113.0/24 json
+    jq: '[.paths[]? | .nexthops[].ip] | index("10.0.4.1") == null'
+    hint: Which hop in 65010 65002 65003 does transit's record forbid? Check the route-map on cust's session, then clear bgp ipv4 unicast 10.0.4.1 soft in.
+  - name: "Task 3: edge rejects the forged path from rogue (65004 65003)"
+    node: edge
+    cmd: show bgp ipv4 unicast 203.0.113.0/24 json
+    jq: '[.paths[]? | .nexthops[].ip] | index("10.0.3.1") == null'
+    hint: Is the generated filter set attached to rogue's session too? Re-run inbound policy with clear bgp ipv4 unicast 10.0.3.1 soft in.
+  - name: "Task 3: edge forwards 203.0.113.10 via transit"
+    node: edge
+    cmd: show ip route 203.0.113.10 json
+    jq: '[.[][] | select(.selected) | .nexthops[].ip] | index("10.0.1.1") != null'
+    hint: Look at show bgp ipv4 unicast 203.0.113.0/24. Which paths are left?
+
+tests:
+  - name: "Who answers for the bank? (client → 203.0.113.10)"
+    node: client
+    cmd: curl -s -m 3 http://203.0.113.10/
+    description: Fetch the bank's web page. A timeout means the traffic went somewhere that drops it.
+  - name: "Trace the path to the bank"
+    node: client
+    cmd: traceroute -n -q1 -w1 -m6 203.0.113.10
+    trace: true
+    description: Which networks do your users cross on their way to 203.0.113.10?

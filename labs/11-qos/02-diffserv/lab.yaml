@@ -1,0 +1,97 @@
+title: "DiffServ classification and marking"
+level: intermediate
+duration: 60
+tags: [qos, diffserv, dscp, phb, ef, trust-boundary, remarking, tc, frr]
+summary: Watch a call suffer behind an upload, mark it Expedited Forwarding at the edge, give the mark a meaning at the busy link, and stop a laptop from marking itself to the front.
+objectives:
+  - Explain why first-come, first-served fails a call when a link is congested
+  - Classify traffic at the edge and write the class into the DSCP field
+  - Explain why a mark does nothing until a router gives it a per-hop behaviour
+  - Place a trust boundary and remark traffic that marks itself
+
+topology:
+  nodes:
+    phone: {kind: host, config: phone.sh, label: "phone · voice LAN", pos: [80, 110]}
+    pc: {kind: host, config: pc.sh, label: "pc · data LAN", pos: [80, 290]}
+    r1: {kind: frr, config: r1.conf, label: "r1 · office router", pos: [260, 200],
+         exec: ["ip link set eth1 mtu 1500", "ip link set eth2 mtu 1500", "ip link set eth3 mtu 1500",
+                "tc qdisc replace dev eth2 root handle 1: htb default 10",
+                "tc class add dev eth2 parent 1: classid 1:10 htb rate 4mbit ceil 4mbit",
+                "tc qdisc add dev eth2 parent 1:10 handle 10: prio bands 2 priomap 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1",
+                "tc qdisc add dev eth2 parent 10:1 handle 101: pfifo limit 100",
+                "tc qdisc add dev eth2 parent 10:2 handle 102: pfifo limit 100"]}
+    r2: {kind: frr, config: r2.conf, label: "r2 · provider", pos: [450, 200],
+         exec: ["ip link set eth1 mtu 1500", "ip link set eth2 mtu 1500",
+                "tc qdisc replace dev eth1 root netem delay 10ms limit 1000",
+                "tc qdisc replace dev eth2 root netem delay 10ms limit 1000"]}
+    server: {kind: host, config: server.sh, label: "server · head office", pos: [630, 200]}
+  links:
+    - phone:eth1 -- r1:eth1
+    - r1:eth2 -- r2:eth1
+    - r2:eth2 -- server:eth1
+    - pc:eth1 -- r1:eth3
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: voice LAN (the desk phones)
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: phone, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: data LAN (laptops and desktops)
+    hosts:
+      - {ip: 192.168.3.1, node: r1, iface: eth3}
+      - {ip: 192.168.3.10, node: pc, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2, the WAN line (r1 shapes it to 4 Mbit/s; r2 adds 10 ms each way)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: head office LAN (the call server)
+    hosts:
+      - {ip: 192.168.2.1, node: r2, iface: eth2}
+      - {ip: 192.168.2.10, node: server, iface: eth1}
+
+checks:
+  - name: "Task 1: phone's packets reach server marked EF (DSCP 46)"
+    node: server
+    via: sh
+    cmd: 'timeout 4 tcpdump -lni eth1 -c1 -v "icmp[icmptype] = icmp-echoreply and src host 192.168.1.10" 2>/dev/null & sleep 0.5; ping -c2 -i0.3 -W1 192.168.1.10 >/dev/null; wait'
+    contains: "tos 0xb8"
+    hint: "On server, capture what arrives from phone (tcpdump -v shows tos). Which r1 interface do phone's packets come in on?"
+  - name: "Task 2: r1 sends EF packets through its priority band 10:1"
+    node: r1
+    via: sh
+    cmd: 'ping -c2 -i0.2 -Q 0xb8 -W1 192.168.2.10 >/dev/null; tc -s -j class show dev eth2'
+    jq: '[.[] | select(.handle == "10:1") | .stats.packets] | (.[0] // 0) > 0'
+    equals: "true"
+    hint: "tc -s class show dev eth2 on r1: which band do EF packets land in? tc filter show dev eth2 parent 10: lists the rules that pick a band."
+  - name: "Task 3: EF marks from the data LAN leave r1 as best effort (DSCP 0)"
+    node: server
+    via: sh
+    cmd: 'timeout 4 tcpdump -lni eth1 -c1 -v "icmp[icmptype] = icmp-echoreply and src host 192.168.3.10" 2>/dev/null & sleep 0.5; ping -c2 -i0.3 -Q 0xb8 -W1 192.168.3.10 >/dev/null; wait'
+    contains: "tos 0x0,"
+    hint: "pc answers with the mark it was sent. Capture on server: what mark do pc's replies carry, and where could r1 rewrite it?"
+
+tests:
+  - name: "Phone pings server"
+    node: phone
+    cmd: ping -c 10 -i 0.3 192.168.2.10 | tail -2
+    description: "Ten pings, a stand-in for a call's packets. Run it alone, then while pc uploads."
+  - name: "Upload from pc (10 s)"
+    node: pc
+    cmd: iperf3 -c 192.168.2.10 -t 10 -b 10M | grep -E 'sender|receiver'
+    description: "A best-effort upload at more than the 4 Mbit/s line can carry. Start it, then run Phone pings server."
+  - name: "Upload from pc, marked EF (10 s)"
+    node: pc
+    cmd: iperf3 -c 192.168.2.10 -t 10 -b 10M --dscp EF | grep -E 'sender|receiver'
+    description: "The same upload, but the backup software marks every packet EF itself (Part 3)."
+  - name: "r1's WAN queue (tc -s class)"
+    node: r1
+    cmd: tc -s class show dev eth2
+    description: "Packets and drops per band of r1's queue towards r2."

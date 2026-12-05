@@ -1,0 +1,29 @@
+title: Valley routes and ASN design
+aliases: [dc-leaf-spine-underlay-03-valley-routes]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Observe valley routes caused by unrestricted leaf re-advertisement and eliminate them with scoped leaf export policies.
+objectives:
+  - Identify a 3-hop valley route on a spine and explain why leaf transit causes BGP path hunting
+  - Replace accept-all with a scoped export-local policy on leaf1 and leaf2 so each leaf advertises only its own loopback and server subnet
+
+checks:
+  - name: "Task 1: leaf1 exports only its own loopback and server subnet (2 routes per spine)"
+    node: leaf1
+    cmd: info from state network-instance default protocols bgp | as json
+    jq: '[.neighbor[] | .["afi-safi"][] | select(.["afi-safi-name"]=="ipv4-unicast") | .["sent-routes"]] | sort | join(",")'
+    equals: "2,2"
+    hint: Check `show network-instance default protocols bgp neighbor 10.0.1.1 advertised-routes ipv4` on leaf1; export-local should advertise only 10.255.0.11/32 and 192.168.1.0/24.
+
+  - name: "Task 1: leaf2 exports only its own loopback and server subnet (2 routes per spine)"
+    node: leaf2
+    cmd: info from state network-instance default protocols bgp | as json
+    jq: '[.neighbor[] | .["afi-safi"][] | select(.["afi-safi-name"]=="ipv4-unicast") | .["sent-routes"]] | sort | join(",")'
+    equals: "2,2"
+    hint: Check `show network-instance default protocols bgp neighbor 10.0.3.1 advertised-routes ipv4` on leaf2; export-local should advertise only 10.255.0.12/32 and 192.168.2.0/24.
+
+  - name: "Task 1: spine2 holds only the direct 1-hop route to 192.168.2.0/24 (no valley route via leaf1)"
+    node: spine2
+    cmd: info from state network-instance default protocols bgp neighbor 10.0.2.0 afi-safi ipv4-unicast | as json
+    jq: '.["received-routes"]'
+    equals: 2
+    hint: Check `show network-instance default protocols bgp routes ipv4 prefix 192.168.2.0/24` on spine2; if leaf1 is still exporting spine-learned routes, spine2 receives more than 2 routes from leaf1.

@@ -1,0 +1,21 @@
+title: "One switch, many LANs: access ports"
+aliases: [switching-vlans-01-access]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Put each department's PCs in their own VLAN with access ports, and see a broadcast stop at the VLAN's edge.
+objectives:
+  - Explain what a VLAN is and why it is a separate broadcast domain
+  - Put a switch port in a VLAN as an access port
+
+checks:
+  - name: "Task 1: sw2 eth1 (pc3) is an access port in VLAN 10"
+    node: sw2
+    via: sh
+    cmd: "bridge -j vlan show dev eth1 | jq -r '.[0].vlans[] | ([.vlan|tostring] + (.flags // [])) | join(\" \")'"
+    regex: '\A10 PVID Egress Untagged\s*\Z'
+    hint: Run bridge vlan show dev eth1 on sw2 and compare it with the same command on sw1. An access port is in exactly one VLAN.
+  - name: "Task 1: sw2 eth2 (pc4) is an access port in VLAN 20"
+    node: sw2
+    via: sh
+    cmd: "bridge -j vlan show dev eth2 | jq -r '.[0].vlans[] | ([.vlan|tostring] + (.flags // [])) | join(\" \")'"
+    regex: '\A20 PVID Egress Untagged\s*\Z'
+    hint: Run bridge vlan show dev eth2 on sw2. Is VLAN 1 still there too?

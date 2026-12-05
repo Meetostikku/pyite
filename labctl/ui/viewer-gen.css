@@ -1,0 +1,9 @@
+/* The viewer on any lab: flows from the capture (viewer-gen.js, docs/BIG_LABS.md) */
+.gen-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.gen-row select { flex: 1; min-width: 0; }
+.pill.gen { border: 1px dashed var(--accent); color: var(--accent); background: transparent; }
+.gen-note { margin: 8px 0; font-size: .92em; line-height: 1.45; }
+.gen-note .row { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.gen-yaml { max-height: 240px; overflow: auto; font-size: .8em; white-space: pre; background: var(--panel2, rgba(127,127,127,.08)); padding: 6px 8px; border-radius: 6px; }
+.gen-yaml[hidden] { display: none; }
+.hopsay.gen { font-style: italic; opacity: .85; }

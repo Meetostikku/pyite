@@ -1,0 +1,20 @@
+title: "Fast retransmit and duplicate ACKs"
+duration: 20
+summary: Make the WAN lose 2% of packets and watch duplicate ACKs trigger fast retransmits, labelled in the capture.
+objectives:
+  - Explain why three duplicate ACKs mean a segment was lost, and why TCP resends without waiting for the timer
+  - Read the TCP analysis flags a decoder prints over a lossy link, and say why they depend on where you capture
+
+checks:
+  - name: "Task 1: r1 drops about 2% of the packets it sends to r2"
+    node: r1
+    via: sh
+    cmd: tc qdisc show dev eth2
+    contains: "loss 2%"
+    hint: Run tc qdisc show dev eth2 on r1. Is there a loss figure on the netem line?
+  - name: "Task 2: client made fast retransmits on the lossy link"
+    node: client
+    via: sh
+    cmd: nstat -az TcpExtTCPFastRetrans | awk '/TcpExt/ {print ($2>0)?"retransmitted":"none"}'
+    contains: "retransmitted"
+    hint: Run the upload through the lossy link, then nstat -az TcpExtTCPFastRetrans on client.

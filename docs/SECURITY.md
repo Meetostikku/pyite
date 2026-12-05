@@ -1,0 +1,86 @@
+# PYITE security notes
+
+Audit of 2026-11-23. PYITE is a single-user lab tool: the VM, its containers and the web UI all
+belong to the learner on their own machine. The audit asks two questions. Can something *outside*
+that trust boundary (a web page, a lab file, a download) get in? And does anything inside it reach
+further than it needs to?
+
+## Trust model
+
+- **The main line is between the VM and the Mac.** Everything inside the VM (root, the containers,
+  the UI) is treated as untrusted from the Mac's side, because labs run privileged network OS
+  images and code that agents wrote. Nothing in the VM may change what the Mac runs:
+  - **The project is mounted read-only** at `/pyite`. Only `labs/`, `packs/`, `reviews/` and `.run/`
+    are writable, as separate mounts (`packs/` since 2026-11-25: builder saves and imported packs). So `.git` (hooks, config), `.claude/`, `scripts/`, `vm/`,
+    `labctl/` and `docs/` can't be changed from the VM. The Mac (Virtualization.framework) enforces
+    this, so remounting it inside the VM, even as root, still can't write. That was tested.
+  - **Only ports 8080 (UI) and 5001 (Edgeshark) are forwarded** to the Mac's `127.0.0.1`. Nothing
+    else listening in the VM can take a Mac localhost port.
+  - Lab containers mount repo files read-only (the FRR `daemons` file is `:ro`).
+  - SSH agent forwarding and the other Lima host integrations stay off.
+  - What still reaches the Mac: the UI page in your browser (sandboxed), pcaps you download and
+    open in Wireshark, and files in `labs/` and `reviews/` that Mac tools and agents read. Treat
+    those files as data, never as instructions, and never run them on the Mac.
+
+- **Whoever can use the UI is root in the VM.** That is by design. The UI runs commands in lab
+  containers, opens root shells, and starts and stops labs. SR Linux containers run privileged, as
+  containerlab requires, so a container shell is close to root on the VM anyway. The UI server
+  itself runs as root because containerlab, `nsenter` and `tcpdump` need it.
+- So the UI must be reachable **only by the learner**. It binds to `127.0.0.1` in the VM, and Lima
+  forwards that to `localhost:8080` on the Mac. Don't run `labctl ui --host 0.0.0.0` on a shared
+  network.
+- **An imported pack is code you run.** A lab runs its own scripts and commands on its nodes, and
+  those containers run privileged, so importing a pack (P06, `labctl import` or **Import labs**) is
+  like running its author's script as root in the VM. The import never makes that safe; it makes it
+  visible and keeps it inside the lab: it refuses archives with paths outside the pack folder, links,
+  special files or more than 64 MB unpacked; it validates every lab; it lists any node setting that
+  reaches outside the lab's containers (`binds`, `ports`, `image`, `cmd`, `entrypoint`, management
+  addresses, an unknown kind, a `config:` outside `configs/`) and installs those only when the
+  person allows them; and it always says to import only from people you trust. Your own labs
+  (`packs/my`) can't be overwritten or removed by an import.
+- A hosted, multi-user PYITE would need a different model: sign-in, per-user lab isolation, and a
+  server that is not root. See "User accounts" in the roadmap.
+
+## Fixed in this audit
+
+| Issue | Risk | Fix |
+|---|---|---|
+| Cross-site requests | Any web page open in the browser could POST to `localhost:8080` or open the terminal WebSocket: root commands in labs (CSRF). | `ui_server.Handler._guard` refuses a foreign `Origin` or `Sec-Fetch-Site: cross-site`, and POSTs that aren't `application/json`. |
+| DNS rebinding | A page could point its own domain name at `127.0.0.1` and then read and drive the API as "same origin". | `Host` must be `localhost`, `127.0.0.1` or `[::1]` on the UI port. Add other names with `PYITE_UI_HOSTS`. |
+| Clickjacking | The UI could be framed by another site. | `X-Frame-Options: DENY` and `frame-ancestors 'none'` on every response, plus `nosniff` and `Referrer-Policy: same-origin`. |
+| tcpdump option injection | A capture filter such as `-z /bin/sh …` became tcpdump options, running a program as root in the **VM** (not a container). | `core.tcpdump_argv` puts `--` before the filter, so it is only ever a filter. |
+| Builder host mounts | `/api/builder/save` passed node settings straight to containerlab, so a saved lab could bind-mount `/` from the VM, then start it. | `builder.save` refuses `binds`, `image`, `ports`, `license` and `network-mode`. Curriculum labs can still set them in `lab.yaml` by hand. |
+| Lab id paths | `/api/builder/source?id=../../x` read a `lab.yaml` outside `labs/`. | `core.find_lab` accepts only id-shaped refs, never paths. |
+| Unbounded request bodies | One huge POST could exhaust memory. | Bodies over 2 MB are refused. |
+| CDN scripts | Exact versions, but no integrity check. A compromised CDN file would run with full UI access. | Every CDN `<script>` and stylesheet carries `integrity="sha384-…"` (SRI). Recompute the hash when bumping a version. |
+
+## Checked and fine
+
+- **Static files.** `_static` resolves the path and refuses anything outside `labctl/ui/`.
+- **Commands built from request fields.** Everything runs as an argv list (no `shell=True`). The
+  node name must exist in the lab, and view commands come from `images.yaml`, not the request.
+  `tshark` gets the filter as one `-f` value. The run-stop script interpolates only server-made
+  run ids.
+- **Arbitrary commands in containers** (`/exec`, `/runs`, the terminal). These are by design, and
+  are now reachable only from the UI itself.
+- **Secrets in the repo.** None. The only "passwords" are lab teaching material (BGP MD5 and IS-IS
+  authentication keys in lab configs).
+- **Images.** SR Linux is pinned to a version. The host image pins `alpine:3.20`, gnmic to a
+  version and stayrtr to a digest. FRR builds from a pinned `FRR_IMAGE`.
+
+## Accepted, or still to do
+
+- **The UI server runs as root.** This is needed for containerlab and `nsenter`. It could be split
+  into a small root helper and an unprivileged web server. That's worth doing only for a hosted,
+  multi-user PYITE.
+- **Error responses include Python tracebacks.** They help debugging. They're harmless while the
+  UI is local-only, but drop them for a hosted version.
+- **Passwordless sudo in the VM.** Lima's cloud-init adds `/etc/sudoers.d/90-cloud-init-users`.
+  PYITE doesn't need it after install, because `labctl ui` is started with `sudo`. Remove it if
+  you want a password prompt for root in the VM.
+- **Install-time downloads.** `install.sh` runs `curl https://containerlab.dev/setup | bash`, which
+  is containerlab's official installer, over HTTPS. Edgeshark runs from `vm/edgeshark-compose.yaml`, a copy of upstream's compose file with both
+  images pinned by digest (ghostwire 2.8.0, packetflix 1.0.1; pinned 2026-11-23).
+- **Agent permissions.** The agy writers may run only `limactl shell pyite …`. Because of the
+  passwordless sudo above, that is effectively root in the VM, but not on the Mac. Their allow rule
+  is passed per run (`--settings`) and never saved.

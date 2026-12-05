@@ -1,0 +1,21 @@
+title: "Deterministic DIS election and pre-emption"
+duration: 15
+summary: Pre-empt the Designated IS on the shared LAN using Level 2 priority and observe pseudonode LSP handover and purge.
+objectives:
+  - Explain why IS-IS DIS election is pre-emptive and why purged LSP headers remain for ZeroAgeLifetime
+  - Raise r2's Level 2 priority to 100 and verify r2 originates the active pseudonode LSP
+
+checks:
+  - name: "Task 1: r2 is elected Level 2 DIS on eth1 with priority 100"
+    node: r2
+    cmd: show isis interface eth1 json
+    jq: '.areas[0].circuits[] | select(.interface.name=="eth1") | .interface.levels[0].lan | ((.priority|tostring) + "|" + .["is-dis"])'
+    equals: "100|yes"
+    hint: Check `show isis interface eth1` on r2; set `isis priority 100 level-2` on eth1.
+
+  - name: "Task 1: r1 holds r2's active pseudonode LSP in its Level 2 LSDB"
+    node: r1
+    cmd: show isis database json
+    jq: '[.areas[].levels[] | select(.id==2) | .lsps[] | select(.pduLen > 27 and (.lsp.id | test("^r2\\.[0-9a-f]{2}-00$")) and (.lsp.id | test("\\.00-00$") | not))] | length'
+    equals: 1
+    hint: Check `show isis database` on r1 for a pseudonode LSP (not .00-00) originated by r2 that is not purged (PduLen above 27, no countdown in parentheses).

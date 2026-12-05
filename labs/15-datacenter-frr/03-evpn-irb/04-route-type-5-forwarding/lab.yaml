@@ -1,0 +1,28 @@
+title: EVPN Route Type 5 and inter-subnet forwarding
+duration: 20
+summary: Start BGP in VRF tenant-a on both leaves, export its subnets as EVPN Route Type 5 with route target 65500:50000, and route h1 to h2 over L3 VNI 50000.
+objectives:
+  - Explain how EVPN Route Type 5 (RFC 9136) advertises IP prefixes with L3 VNI and Router's MAC
+  - Configure BGP for VRF tenant-a with advertise ipv4 unicast and route target 65500:50000 on both leaves, and verify routing and VXLAN L3 VNI 50000 encapsulation
+
+checks:
+  - name: "Task 1: leaf1 learns 192.168.20.0/24 in VRF tenant-a from EVPN, over L3 VNI 50000"
+    node: leaf1
+    cmd: show ip route vrf tenant-a 192.168.20.0/24 json
+    jq: '((.["192.168.20.0/24"][0].protocol) // "") + "|" + ((.["192.168.20.0/24"][0].nexthops[0].interfaceName) // "")'
+    equals: "bgp|br50000"
+    hint: Check `show bgp l2vpn evpn route type prefix` on leaf1 and compare the route targets on both leaves.
+
+  - name: "Task 1: leaf2 learns 192.168.10.0/24 in VRF tenant-a from EVPN, over L3 VNI 50000"
+    node: leaf2
+    cmd: show ip route vrf tenant-a 192.168.10.0/24 json
+    jq: '((.["192.168.10.0/24"][0].protocol) // "") + "|" + ((.["192.168.10.0/24"][0].nexthops[0].interfaceName) // "")'
+    equals: "bgp|br50000"
+    hint: Check `show bgp l2vpn evpn route type prefix` on leaf2.
+
+  - name: "Task 1: h1 (192.168.10.10) routes to h2 (192.168.20.20) across L3 VNI 50000"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.20.20
+    contains: " 0% packet loss"
+    hint: Check `show ip route vrf tenant-a` on both leaves.

@@ -1,0 +1,28 @@
+title: The Clos fabric and eBGP underlay
+duration: 20
+summary: Bring up a full bipartite eBGP underlay across two spines and two leaves so servers can reach each other across the Clos fabric.
+objectives:
+  - Explain why two-stage Clos fabrics use Layer 3 eBGP on every leaf-spine link instead of a Layer 2 spanning tree
+  - Configure eBGP peering and explicit RFC 8212 route-maps on leaf1 and leaf2 and verify end-to-end reachability
+
+checks:
+  - name: "Task 1: leaf1 has established eBGP sessions to both spine1 and spine2"
+    node: leaf1
+    cmd: show bgp neighbors json
+    jq: '[to_entries[] | select(.value.bgpState=="Established") | .key] | sort | join(",")'
+    equals: "10.0.1.1,10.0.2.1"
+    hint: Check `show bgp summary` on leaf1 for `router bgp 65101` with neighbors 10.0.1.1 (remote-as 65001) and 10.0.2.1 (remote-as 65002).
+
+  - name: "Task 2: leaf2 has established eBGP sessions to both spine1 and spine2"
+    node: leaf2
+    cmd: show bgp neighbors json
+    jq: '[to_entries[] | select(.value.bgpState=="Established") | .key] | sort | join(",")'
+    equals: "10.0.3.1,10.0.4.1"
+    hint: Check `show bgp summary` on leaf2 for `router bgp 65102` with neighbors 10.0.3.1 (remote-as 65001) and 10.0.4.1 (remote-as 65002).
+
+  - name: "Task 2: h1 can reach h2 across the Clos fabric"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Check `show ip route 192.168.2.0/24` on leaf1 and `show ip route 192.168.1.0/24` on leaf2. If `show bgp summary` shows `(Policy)`, the peer group still needs the `accept-all` route-map in and out.

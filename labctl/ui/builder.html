@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PYITE Lab Builder</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js" integrity="sha384-IWROdLKRsN1UuJywMlWl7/blXQ8GEooN2n7dzTxfEPd7ybYIKCUJ2Ol/1Gpf3YV4" crossorigin="anonymous"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/js-yaml/4.1.0/js-yaml.min.js" integrity="sha384-+pxiN6T7yvpryuJmE1gM9PX7yQit15auDb+ZwwvJOd/4be2Cie5/IuVXgQb/S9du" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/dockview-core@8.8.3/dist/dockview-core.min.js" integrity="sha384-9yO/iRbQ/2jadvRhHd0ZvZkYnmtwRHce1Xto9WOUKemkNcKX6WhKsXo+17FNiVOM" crossorigin="anonymous"></script>
+<link rel="stylesheet" href="style.css?v=41">
+<script src="prefs.js?v=43"></script>
+<script src="hints.js?v=40"></script>
+<style>
+header input.lid { width: 190px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+header input.ltitle { width: 220px; }
+header label { font-size: calc(12.5px * var(--ui-scale, 1)); color: var(--muted); display: flex; gap: 4px; align-items: center; }
+.palette { top: 8px; left: 8px; display: flex; gap: 4px; padding: 4px; align-items: center; flex-wrap: wrap; max-width: calc(100% - 16px); }
+.palette .tool { display: inline-flex; gap: 5px; align-items: center; padding: 3px 9px; user-select: none; }
+.palette .tool i { width: 10px; height: 8px; border-radius: 2px; display: inline-block; }
+.palette .tool i.host { width: 9px; height: 9px; border-radius: 50%; }
+.palette .tool.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.palette .sep { width: 1px; height: 20px; background: var(--line); margin: 0 2px; }
+.cvhint { bottom: 8px; left: 8px; padding: 3px 9px; color: var(--muted); }
+.yaml { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.yaml textarea { flex: 1; width: 100%; resize: none; border: 0; outline: 0; padding: 10px 12px; background: var(--code); color: var(--ink);
+  font: calc(12.5px * var(--ui-scale, 1))/1.5 ui-monospace, "SF Mono", Menlo, monospace; tab-size: 2; }
+.yaml .bar { padding: 4px 10px; font-size: calc(12px * var(--ui-scale, 1)); border-top: 1px solid var(--line); color: var(--muted); background: var(--panel); }
+.yaml .bar.err { color: var(--bad); }
+.props label { display: block; margin: 10px 0 3px; font-size: calc(12px * var(--ui-scale, 1)); color: var(--muted); }
+.props input, .props select, .props textarea { width: 100%; }
+.props textarea { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; min-height: 60px; }
+.props .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.props h3 { margin: 4px 0 2px; font-size: calc(14px * var(--ui-scale, 1)); }
+.banner { padding: 6px 12px; font-size: calc(12.5px * var(--ui-scale, 1)); background: var(--code); border-bottom: 1px solid var(--line); display: none; }
+.banner.on { display: block; }
+table.ipam input { width: 100%; border-color: transparent; background: none; padding: 2px 4px; }
+table.ipam input:hover, table.ipam input:focus { border-color: var(--line); background: var(--bg); }
+.files { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 6px; }
+.files button { font-size: calc(12px * var(--ui-scale, 1)); padding: 2px 8px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <button class="icon" id="back" title="Back to the lab workspace">← Labs</button>
+    <h1>Lab builder</h1>
+    <span class="sep"></span>
+    <label>id <input class="lid" id="labId" placeholder="my-first-lab" spellcheck="false"></label>
+    <label>title <input class="ltitle" id="labTitle" placeholder="My first lab"></label>
+    <span class="spacer"></span>
+    <label title="What the generated configs contain">starter
+      <select id="starter"></select></label>
+    <label id="regenWrap" title="Rewrite configs/, checks and tests from the starter. Leave off to keep your edits."><input type="checkbox" id="regen"> regenerate configs</label>
+    <div class="group">
+      <button id="btnSave">Save</button>
+      <button id="btnSaveStart" class="primary">Save &amp; Start</button>
+    </div>
+    <span class="sep"></span>
+    <button class="icon" id="btnLayout" title="Reset the builder layout">Layout ↺</button>
+    <button class="icon" id="btnDisplay" title="Display: theme, size and live refresh">Aa</button>
+  </header>
+  <div class="banner" id="banner"></div>
+  <div id="dv"></div>
+</div>
+<script src="builder.js?v=41"></script>
+</body>
+</html>

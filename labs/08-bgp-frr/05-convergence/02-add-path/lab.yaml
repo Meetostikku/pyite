@@ -1,0 +1,21 @@
+title: Eliminating Route-Reflector path hiding with ADD-PATH
+duration: 15
+summary: Enable BGP ADD-PATH (RFC 7911) from route reflector rr1 to pe1 so pe1 receives both exit paths and installs 2-way iBGP ECMP.
+objectives:
+  - Explain why route reflectors hide redundant paths in standard BGP
+  - Enable ADD-PATH transmit on rr1 and install both pe2 and pe3 as active iBGP multipaths on pe1
+
+checks:
+  - name: "Task 1: pe1 receives both pe2 and pe3 paths for 192.168.2.0/24 via ADD-PATH"
+    node: pe1
+    cmd: show bgp ipv4 unicast 192.168.2.0/24 json
+    jq: '[.paths[].originatorId] | sort | join(",")'
+    equals: "10.255.0.2,10.255.0.3"
+    hint: Check `show bgp ipv4 unicast 192.168.2.0/24` on pe1; rr1 needs `neighbor 10.255.0.1 addpath-tx-all-paths` under ipv4 unicast.
+
+  - name: "Task 1: pe1 installs both pe2 (eth2) and pe3 (eth3) as active iBGP multipaths for 192.168.2.0/24"
+    node: pe1
+    cmd: show ip route 192.168.2.0/24 json
+    jq: '[.["192.168.2.0/24"][]? | select(.selected == true) | .nexthops[] | select(.fib == true) | .interfaceName] | sort | join(",")'
+    equals: "eth2,eth3"
+    hint: Check `show ip route 192.168.2.0/24` on pe1; both paths must arrive and `maximum-paths ibgp` must allow two.

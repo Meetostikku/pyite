@@ -1,0 +1,96 @@
+# Check-in for 13-sr-mpls (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: 13-sr-mpls
+ask: 8
+pass: 6
+questions:
+  - q: How does Segment Routing over MPLS (SR-MPLS) hand out labels, compared with the Label Distribution Protocol (LDP)?
+    options:
+      - The IGP (here IS-IS) carries them in its own updates; no separate label protocol is needed
+      - Each router runs LDP sessions only to its SR neighbours
+      - BGP distributes every label to every router
+    lab: srmpls-segment-routing-srgb-adj-sids
+    why: SR adds sub-TLVs to IS-IS, so labels travel with the topology instead of in a second control plane.
+  - q: Every router has Segment Routing Global Block (SRGB) 16000–23999. A router advertises Node-SID index 5. What label do the other routers use to reach it?
+    options:
+      - 16005, the SRGB base plus the index
+      - 5, the index itself
+      - Whatever label each router picks for it locally
+    lab: srmpls-segment-routing-prefix-node-sids
+    why: A global SID is an index into the SRGB, so with the same SRGB everywhere, the label is the same everywhere.
+  - q: You've just turned SR on, with an SRGB but no Prefix-SIDs yet. Can h1 reach h2 across the label-switched core?
+    options:
+      - No. Without a Prefix-SID for the BGP next hop, there's no label to push
+      - Yes. Adjacency SIDs are enough to cross the core
+      - Yes. Turning on SR also turns on LDP
+    lab: srmpls-segment-routing-srgb-adj-sids
+    why: Adjacency SIDs only steer over one link. Reaching a far router needs its Node-SID.
+  - q: What does an Adjacency SID tell the router that owns it to do?
+    options:
+      - Pop the label and send the packet out of one specific link
+      - Swap the label for the next router's label
+      - Forward the packet along the shortest path to a node
+    lab: srmpls-segment-routing-srgb-adj-sids
+    why: An Adj-SID is local to one router and means "out of this link", so its action is always a pop.
+  - q: With default settings, which router removes the Node-SID label for r5 before the packet reaches r5?
+    options:
+      - The router one hop before r5 (penultimate hop popping)
+      - r1, as soon as it has pushed it
+      - r5 itself
+    lab: srmpls-segment-routing-prefix-node-sids
+    why: By default the penultimate router pops the label, so r5 receives a plain IP packet.
+  - q: Why might you set explicit-null on r5 instead of leaving penultimate hop popping on?
+    options:
+      - To keep an MPLS header, and its traffic class bits, all the way to r5
+      - To make r5's label table smaller
+      - To stop r5 from being used as a transit router
+    lab: srmpls-segment-routing-php-flags
+    why: Explicit-null swaps to label 0 on the last hop, so the label stack still carries quality-of-service markings to the egress.
+  - q: Classic Loop-Free Alternate (LFA) finds no backup on an asymmetric ring. What does Topology-Independent LFA (TI-LFA) do differently?
+    options:
+      - It pushes a stack of SIDs that steers traffic along the post-convergence path
+      - It changes the IGP metrics until an LFA exists
+      - It builds an LDP tunnel to a remote router
+    lab: srmpls-ti-lfa-ti-lfa-basics
+    why: With source routing, any repair path can be expressed as a label stack, so coverage reaches 100%.
+  - q: TI-LFA protects r1's traffic over link r1–r2. Which router switches the traffic onto the backup when the link fails?
+    options:
+      - r1, the point of local repair, using a path it computed in advance
+      - Every router, once IS-IS has converged
+      - The destination router, by asking r1 for a new path
+    lab: srmpls-ti-lfa-ti-lfa-basics
+    why: Fast reroute is local. The router next to the failure already has the repair stack installed.
+  - q: Why can r2's own loopback never be node-protected against r2 failing?
+    options:
+      - If r2 is down, there's nothing left to deliver its loopback to
+      - Loopbacks have no Node-SID
+      - TI-LFA only protects BGP prefixes
+    lab: srmpls-ti-lfa-node-protection
+    why: Node protection avoids r2 entirely. That's impossible when r2 is the destination, hence link-fallback.
+  - q: The far side of a link fails, but a switch in between keeps r1's interface up. Without BFD, how long does IS-IS take to notice?
+    options:
+      - Up to its full holdtime (30 seconds here)
+      - Instantly, because the link loses signal
+      - Until the next SPF run, about 1 second
+    lab: srmpls-ti-lfa-bfd-failover
+    why: With no loss of signal, only missed hellos reveal the failure. BFD cuts that to a few hundred milliseconds.
+  - q: In an SR traffic-engineering policy, which routers know the policy exists?
+    options:
+      - Only the headend; transit routers just follow the labels
+      - Every router along the path
+      - The headend and the tailend
+    lab: srmpls-traffic-engineering-sr-policies
+    why: The headend encodes the path as a label stack, so the core holds no tunnel state.
+  - q: An SR policy has two valid candidate paths, with preference 100 and 200. Which is used?
+    options:
+      - Only the preference 200 path
+      - Both, sharing the traffic
+      - The one with the lowest IGP cost
+    lab: srmpls-traffic-engineering-candidate-paths
+    why: The headend installs only the valid candidate path with the highest preference. The others wait as backups.
+  - q: How does r1 know that the prefix 192.168.3.0/24 should go into the color 100 policy?
+    options:
+      - r5 attaches a Color extended community to the BGP route
+      - r1 matches the destination against an access list
+      - The prefix's IGP metric is 100
+    lab: srmpls-traffic-engineering-color-steering
+    why: The route's color plus its next hop selects the policy <color, endpoint>, so steering follows the route automatically.

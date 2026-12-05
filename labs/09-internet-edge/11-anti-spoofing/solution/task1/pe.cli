@@ -1,0 +1,9 @@
+set / acl acl-filter home-in type ipv4 description "BCP 38: only home's own addresses may enter"
+set / acl acl-filter home-in type ipv4 entry 10 description "home's prefix"
+set / acl acl-filter home-in type ipv4 entry 10 match ipv4 source-ip prefix 198.51.100.0/24
+set / acl acl-filter home-in type ipv4 entry 10 action accept
+set / acl acl-filter home-in type ipv4 entry 20 description "anything else is spoofed"
+set / acl acl-filter home-in type ipv4 entry 20 action drop
+set / acl interface ethernet-1/1.0 interface-ref interface ethernet-1/1
+set / acl interface ethernet-1/1.0 interface-ref subinterface 0
+set / acl interface ethernet-1/1.0 input acl-filter home-in type ipv4

@@ -1,0 +1,92 @@
+title: Client connectivity troubleshooting
+aliases: [basics-05-troubleshooting]   # ids before ADR-0013; saved progress and links still work
+level: foundation
+duration: 60
+tags: [troubleshooting, ipv4, dhcp, dns, gateway, mask, srlinux]
+summary: Work four helpdesk tickets on a small office network, from "no network" to "the intranet won't open".
+objectives:
+  - Work from a user's symptom to its cause, one layer at a time
+  - Tell an addressing fault from a gateway fault from a DNS fault by their symptoms
+  - Use captures, server logs and the router's own counters as evidence
+  - Confirm each fix from the user's point of view
+
+topology:
+  nodes:
+    pc1: {kind: host, config: pc1.sh, label: "pc1 · new laptop", pos: [60, 60]}
+    pc2: {kind: host, config: pc2.sh, label: "pc2", pos: [60, 180]}
+    pc3: {kind: host, config: pc3.sh, label: "pc3", pos: [60, 300]}
+    sw1: {kind: host, config: sw1.sh, label: "sw1 · LAN A", pos: [240, 180]}
+    r1: {kind: srl, config: r1.cli, label: "r1 · router", pos: [420, 180]}
+    sw2: {kind: host, config: sw2.sh, label: "sw2 · server room", pos: [600, 180]}
+    srv: {kind: host, config: srv.sh, label: "srv · DHCP + DNS", env: {NF_LISTEN: "tcp:22"}, pos: [780, 100]}
+    web: {kind: host, config: web.sh, label: "web · intranet", pos: [780, 260]}
+  links:
+    - pc1:eth1 -- sw1:eth1
+    - pc2:eth1 -- sw1:eth2
+    - pc3:eth1 -- sw1:eth3
+    - sw1:eth4 -- r1:e1-1
+    - r1:e1-2 -- sw2:eth3
+    - srv:eth1 -- sw2:eth1
+    - web:eth1 -- sw2:eth2
+
+ipam:
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: LAN A, the office; DHCP pool .100–.150, static PCs .12 and .13
+    hosts:
+      - {ip: 192.168.10.1, node: r1, iface: e1-1}
+      - {ip: 192.168.10.12, node: pc2, iface: eth1}
+      - {ip: 192.168.10.13, node: pc3, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: the server room
+    hosts:
+      - {ip: 192.168.20.1, node: r1, iface: e1-2}
+      - {ip: 192.168.20.5, node: srv, iface: eth1}
+      - {ip: 192.168.20.80, node: web, iface: eth1}
+
+checks:
+  - name: "Ticket 1: pc1 gets an address on LAN A"
+    node: pc1
+    via: sh
+    cmd: ip -4 -o addr show dev eth1; ip route
+    regex: '(?s)(?=.*inet 192\.168\.10\.(1[0-4][0-9]|150)/24)(?=.*default via 192\.168\.10\.1 )'
+    hint: Follow pc1's request. How far does it get? The router keeps counters.
+  - name: "Ticket 2: pc2 reaches the server room"
+    node: pc2
+    via: sh
+    cmd: ping -c2 -W1 192.168.20.80
+    contains: " 0% packet loss"
+    hint: pc2 reaches its LAN A neighbours. What does it need to reach anything else?
+  - name: "Ticket 3: pc3 reaches the server room"
+    node: pc3
+    via: sh
+    cmd: ping -c2 -W1 192.168.20.80
+    contains: " 0% packet loss"
+    hint: Capture ARP on pc3's link while it pings. Who is pc3 asking for?
+  - name: "Ticket 4: the intranet opens by name from pc2"
+    node: pc2
+    via: sh
+    cmd: curl -s -m 4 http://intranet.pyite.lab/
+    contains: hello from web
+    hint: Does the name lead to the address the web team gave you?
+  - name: "Ticket 4: the intranet opens by name from pc1"
+    node: pc1
+    via: sh
+    cmd: curl -s -m 4 http://intranet.pyite.lab/
+    contains: hello from web
+    hint: pc1 needs a working lease first.
+
+tests:
+  - name: "pc1 asks for an address"
+    node: pc1
+    cmd: udhcpc -i eth1 -n -q -t 3 -T 2
+    description: One DHCP attempt from the new laptop.
+  - name: "The DHCP and DNS server's log"
+    node: srv
+    cmd: tail -n 30 /var/log/dnsmasq.log
+    description: What the server has seen and answered.
+  - name: "pc2 opens the intranet"
+    node: pc2
+    cmd: curl -sv -m 4 http://intranet.pyite.lab/
+    description: The same request the users make, with every step shown.

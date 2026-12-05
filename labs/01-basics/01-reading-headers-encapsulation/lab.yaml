@@ -1,0 +1,12 @@
+type: reading
+title: "Headers, encapsulation, ports and MTU"
+level: foundation
+duration: 20
+tags: [ethernet, ipv4, tcp, udp, icmp, encapsulation, ports, ttl, mtu, pmtud]
+summary: How a network wraps data in nested headers, what every field in Ethernet, IPv4, TCP and UDP does on the wire, and how routers forward packets and enforce link size limits.
+objectives:
+  - Trace how data is encapsulated in transport, network and link headers and unwrapped at the receiver
+  - Explain the key fields of the Ethernet II, IPv4, TCP and UDP headers
+  - Describe what a router changes and what it preserves when forwarding an IPv4 packet
+  - Explain how port numbers separate services and conversations on one IP address
+  - Explain why links have a Maximum Transmission Unit and how Path MTU Discovery avoids fragmentation

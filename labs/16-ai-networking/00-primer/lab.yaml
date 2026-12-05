@@ -1,0 +1,12 @@
+type: reading
+title: "AI cluster network basics"
+level: intermediate
+duration: 15
+tags: [ai, gpu, all-reduce, back-end-network, rail-optimized, non-blocking, ecmp, elephant-flows, rdma, roce, ecn, pfc, failover]
+summary: Why training a model across thousands of GPUs needs a network unlike an ordinary data center's, and the ideas (all-reduce, rails, hashing, lossless transport, ECN, fast failover) every lab in this module builds on.
+objectives:
+  - Explain why a training job's speed is set by its slowest network path
+  - Tell the front-end network from the back-end network, and say what a rail-optimized, non-blocking fabric is
+  - Describe all-reduce traffic and why a few large flows defeat ordinary ECMP hashing
+  - Say why RDMA over Ethernet hates packet loss, and how PFC and ECN each respond to congestion
+  - Explain why fast failure detection matters more in a GPU cluster than almost anywhere else

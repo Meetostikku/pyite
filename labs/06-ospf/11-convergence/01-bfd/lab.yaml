@@ -1,0 +1,21 @@
+title: "Fast failure detection with BFD"
+aliases: [ospf-convergence-01-bfd]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Enable BFD for OSPF on the primary north path across SR Linux and FRR, compare negotiated software timers, and measure fast failover during a link failure drill.
+objectives:
+  - Explain why BFD separates fast liveness detection from the OSPF control plane
+  - Enable BFD for OSPF across SR Linux and FRR and verify session timers
+
+checks:
+  - name: "Task 1: BFD sessions on r2 are Up toward both r1 (10.0.1.0) and r4 (10.0.3.1)"
+    node: r2
+    cmd: show bfd peers json
+    jq: '[.[] | select(.status=="up") | .peer] | sort | join(",")'
+    equals: "10.0.1.0,10.0.3.1"
+    hint: Check `show bfd peers` on r2 and verify BFD is enabled on r1 ethernet-1/2.0, r2 eth1/eth2, and r4 eth1.
+  - name: "Task 1: r1 enables OSPF BFD on ethernet-1/2.0"
+    node: r1
+    cmd: info from state network-instance default protocols ospf instance main area 0.0.0.0 interface ethernet-1/2.0 failure-detection | as json
+    jq: '.["enable-bfd"]'
+    equals: "true"
+    hint: Check `info from state network-instance default protocols ospf instance main area 0.0.0.0 interface ethernet-1/2.0 failure-detection` on r1.

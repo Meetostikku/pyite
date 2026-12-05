@@ -1,0 +1,42 @@
+title: "Layer 2 security"
+level: intermediate
+tags: [switching, security, port-security, mac-flooding, dhcp-snooping, arp-spoofing, dynamic-arp-inspection, storm-control]
+summary: Play the attacker on a visitor's desk, flood the MAC table, hand out a fake gateway, poison ARP, and close each hole on the switch.
+
+topology:
+  nodes:
+    gw: {kind: host, config: gw.sh, label: "router + DHCP", pos: [300, 60]}
+    sw1: {kind: host, config: sw1.sh, label: "access switch", pos: [300, 200]}
+    pc1: {kind: host, config: pc1.sh, label: "office PC", pos: [140, 340]}
+    rogue: {kind: host, config: rogue.sh, label: "visitor's desk", pos: [460, 340]}
+  links:
+    - sw1:eth1 -- gw:eth1
+    - sw1:eth2 -- pc1:eth1
+    - sw1:eth3 -- rogue:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: the office LAN; DHCP pool .100–.150 from gw
+    hosts:
+      - {ip: 192.168.1.1, node: gw, iface: eth1}
+      - {ip: 192.168.1.11, node: pc1, iface: eth1}
+      - {ip: 192.168.1.66, node: rogue, iface: eth1}
+
+tests:
+  - name: "gw pings pc1"
+    node: gw
+    cmd: ping -c 3 -W 1 192.168.1.11
+    description: Three pings from the router to the office PC.
+  - name: "sw1: MAC table"
+    node: sw1
+    cmd: "bridge fdb show br br0 | grep -v permanent; echo; echo learned: $(bridge fdb show br br0 | grep -vc permanent)"
+    description: Every MAC address sw1 has learned, and on which port.
+  - name: "pc1: who is the gateway?"
+    node: pc1
+    cmd: ip route show default; ip neigh show 192.168.1.1
+    description: pc1's gateway, and the MAC address it uses to reach it.
+  - name: "sw1: what the port filters dropped"
+    node: sw1
+    cmd: "for i in eth2 eth3; do echo \"== $i\"; tc -s filter show dev $i ingress 2>/dev/null | grep -E 'pref|src_port|arp_sip|dst_mac|action|Sent'; done"
+    description: The filters on the PC ports and how many packets each one has dropped.

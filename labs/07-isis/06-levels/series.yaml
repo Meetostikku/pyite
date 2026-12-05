@@ -1,0 +1,94 @@
+title: "Levels, areas and route leaking"
+level: advanced
+tags: [isis, levels, areas, att-bit, route-leaking, up-down-bit, summarization, srlinux, frr]
+summary: Build a two-area L1/L2 IS-IS hierarchy across SR Linux and FRR, diagnose suboptimal exits caused by the ATT-bit default route, fix them with RFC 5302 L2-to-L1 route leaking, and summarize L1 into L2.
+
+topology:
+  nodes:
+    h1: {kind: host, config: h1.sh, label: "192.168.1.10", pos: [80, 200]}
+    r1: {kind: srl, config: r1.cli, label: "SR Linux · L1 (49.0001)", pos: [230, 200]}
+    r2: {kind: srl, config: r2.cli, label: "SR Linux · L1/L2", pos: [410, 100]}
+    r3: {kind: srl, config: r3.cli, label: "SR Linux · L1/L2", pos: [410, 300]}
+    r4: {kind: frr, config: r4.conf, label: "FRR · L2 (49.0002)", pos: [590, 200]}
+    h2: {kind: host, config: h2.sh, label: "192.168.2.10", pos: [740, 200]}
+  links:
+    - h1:eth1 -- r1:e1-3
+    - r1:e1-1 -- r2:e1-1
+    - r1:e1-2 -- r3:e1-1
+    - r2:e1-2 -- r4:eth1
+    - r3:e1-2 -- r4:eth2
+    - r4:eth3 -- h2:eth1
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 (L1, metric 10 — closer exit)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: e1-1}
+      - {ip: 10.0.1.1, node: r2, iface: e1-1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r1 ↔ r3 (L1, metric 20 — farther exit)
+    hosts:
+      - {ip: 10.0.2.0, node: r1, iface: e1-2}
+      - {ip: 10.0.2.1, node: r3, iface: e1-1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: r2 ↔ r4 (L2, metric 100 — expensive WAN)
+    hosts:
+      - {ip: 10.0.3.0, node: r2, iface: e1-2}
+      - {ip: 10.0.3.1, node: r4, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: r3 ↔ r4 (L2, metric 10 — fast fiber)
+    hosts:
+      - {ip: 10.0.4.0, node: r3, iface: e1-2}
+      - {ip: 10.0.4.1, node: r4, iface: eth2}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Area 49.0001 access LAN behind r1 (h1)
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: e1-3}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Area 49.0002 backbone LAN behind r4 (h2)
+    hosts:
+      - {ip: 192.168.2.1, node: r4, iface: eth3}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback (L1, NET 49.0001.0000.0000.0001.00)
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: system0}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback (L1/L2, NET 49.0001.0000.0000.0002.00)
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: system0}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 loopback (L1/L2, NET 49.0001.0000.0000.0003.00)
+    hosts:
+      - {ip: 10.255.0.3, node: r3, iface: system0}
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: r4 loopback (L2, NET 49.0002.0000.0000.0004.00)
+    hosts:
+      - {ip: 10.255.0.4, node: r4, iface: lo}
+
+tests:
+  - name: "Traceroute h1 → h2"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+    description: "Trace h1 → h2: takes suboptimal r1–r2–r4 via ATT-bit default before route leaking, then flips to optimal r1–r3–r4."
+  - name: "Traceroute h2 → h1"
+    node: h2
+    cmd: traceroute -n -q1 -w1 192.168.1.10
+    trace: true
+    description: "Trace h2 → h1 to compare return path symmetry before and after route leaking."
+  - name: "Steady ping h1 → h2 (30 s)"
+    node: h1
+    cmd: ping -i0.2 -c150 192.168.2.10 | tail -3
+    description: "Send continuous ICMP traffic from h1 to h2 while applying L2→L1 route leaking or summarization."

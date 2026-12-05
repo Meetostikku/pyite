@@ -1,0 +1,100 @@
+title: "OSPFv3 for IPv6"
+level: intermediate
+tags: [ospf, ospfv3, ipv6, rfc5340, link-lsa, intra-area-prefix, instance-id, srlinux, frr]
+summary: Deploy multi-area OSPFv3 for IPv6 across SR Linux and FRR, dissect Link and Intra-Area-Prefix LSAs, prove topology-prefix decoupling, and resolve an Instance ID mismatch.
+
+topology:
+  nodes:
+    h1: {kind: host, config: h1.sh, label: "IPv6 Area 1 host", pos: [80, 200]}
+    r1: {kind: srl, config: r1.cli, label: "SR Linux · Area 1", pos: [220, 200]}
+    r2: {kind: srl, config: r2.cli, label: "SR Linux · ABR 1–0", pos: [380, 200]}
+    r3:
+      kind: frr
+      config: r3.conf
+      label: "FRR · Area 0"
+      pos: [540, 200]
+      exec:
+        - ip link set eth1 mtu 1500
+        - ip link set eth2 mtu 1500
+    r4:
+      kind: frr
+      config: r4.conf
+      label: "FRR · Area 0"
+      pos: [700, 200]
+      exec:
+        - ip link set eth1 mtu 1500
+        - ip link set eth2 mtu 1500
+    h2: {kind: host, config: h2.sh, label: "IPv6 Area 0 host", pos: [840, 200]}
+  links:
+    - h1:eth1 -- r1:e1-1
+    - r1:e1-2 -- r2:e1-1
+    - r2:e1-2 -- r3:eth1
+    - r3:eth2 -- r4:eth1
+    - r4:eth2 -- h2:eth1
+
+ipam:
+  - prefix: 2001:db8:1::/64
+    use: lan
+    description: Area 1 IPv6 host LAN (h1 ↔ r1)
+    hosts:
+      - {ip: "2001:db8:1::1", node: r1, iface: e1-1}
+      - {ip: "2001:db8:1::10", node: h1, iface: eth1}
+  - prefix: 2001:db8:0:1::/127
+    use: p2p
+    description: r1 ↔ r2 (Area 1 P2P)
+    hosts:
+      - {ip: "2001:db8:0:1::0", node: r1, iface: e1-2}
+      - {ip: "2001:db8:0:1::1", node: r2, iface: e1-1}
+  - prefix: 2001:db8:0:2::/127
+    use: p2p
+    description: r2 ↔ r3 (Area 0 P2P)
+    hosts:
+      - {ip: "2001:db8:0:2::0", node: r2, iface: e1-2}
+      - {ip: "2001:db8:0:2::1", node: r3, iface: eth1}
+  - prefix: 2001:db8:0:3::/64
+    use: lan
+    description: r3 ↔ r4 (Area 0 broadcast, Instance ID 10)
+    hosts:
+      - {ip: "2001:db8:0:3::3", node: r3, iface: eth2}
+      - {ip: "2001:db8:0:3::4", node: r4, iface: eth1}
+  - prefix: 2001:db8:2::/64
+    use: lan
+    description: Area 0 IPv6 host LAN (r4 ↔ h2)
+    hosts:
+      - {ip: "2001:db8:2::1", node: r4, iface: eth2}
+      - {ip: "2001:db8:2::10", node: h2, iface: eth1}
+  - prefix: 2001:db8:100::/64
+    use: loopback
+    description: r1 Lab 2 stub prefix (updates Intra-Area-Prefix-LSA only)
+    hosts: [{ip: "2001:db8:100::1", node: r1, iface: lo0}]
+  - prefix: 2001:db8:ffff::1/128
+    use: loopback
+    description: r1 IPv6 loopback (RID 10.255.0.1)
+    hosts: [{ip: "2001:db8:ffff::1", node: r1, iface: system0}]
+  - prefix: 2001:db8:ffff::2/128
+    use: loopback
+    description: r2 IPv6 loopback (RID 10.255.0.2)
+    hosts: [{ip: "2001:db8:ffff::2", node: r2, iface: system0}]
+  - prefix: 2001:db8:ffff::3/128
+    use: loopback
+    description: r3 IPv6 loopback (RID 10.255.0.3)
+    hosts: [{ip: "2001:db8:ffff::3", node: r3, iface: lo}]
+  - prefix: 2001:db8:ffff::4/128
+    use: loopback
+    description: r4 IPv6 loopback (RID 10.255.0.4)
+    hosts: [{ip: "2001:db8:ffff::4", node: r4, iface: lo}]
+
+tests:
+  - name: "Ping6 h1 → h2 (Area 1 → Area 0)"
+    node: h1
+    cmd: ping -6 -c4 -W1 2001:db8:2::10
+    description: Verify end-to-end IPv6 connectivity from h1 to h2 across OSPFv3 Area 1 and Area 0.
+  - name: "Traceroute6 h1 → h2"
+    node: h1
+    cmd: traceroute -6 -n -q1 -w1 2001:db8:2::10
+    trace: true
+    description: Trace the IPv6 path across SR Linux and FRR OSPFv3 routers.
+  - name: "Ping6 h2 → r1 Lab 2 prefix (2001:db8:100::1)"
+    node: h2
+    cmd: ping -6 -c3 -W1 2001:db8:100::1
+    description: Confirm h2 reaches the 2001:db8:100::/64 prefix originated via Intra-Area-Prefix-LSA in Lab 2.

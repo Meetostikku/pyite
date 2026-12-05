@@ -1,0 +1,22 @@
+title: The tenant IP-VRF
+aliases: [dc-evpn-irb-02-tenant-ip-vrf]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Create an isolated ip-vrf network instance (tenant-a) on leaf1 and leaf2 and bind each leaf's anycast gateway so hosts reach their default gateways.
+objectives:
+  - Explain why tenant Layer 3 routing belongs in a dedicated IP-VRF rather than the default underlay table
+  - Create ip-vrf tenant-a on both leaves, bind irb0.10 and irb0.20, and verify gateway reachability
+
+checks:
+  - name: "Task 1: h1 can reach its local anycast gateway (192.168.10.1) inside ip-vrf tenant-a"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.10.1
+    contains: " 0% packet loss"
+    hint: Ensure irb0.10 is bound to both mac-vrf vlan10 and ip-vrf tenant-a on leaf1.
+
+  - name: "Task 1: h2 can reach its local anycast gateway (192.168.20.1) inside ip-vrf tenant-a"
+    node: h2
+    via: sh
+    cmd: ping -c3 -W1 192.168.20.1
+    contains: " 0% packet loss"
+    hint: Ensure irb0.20 is bound to both mac-vrf vlan20 and ip-vrf tenant-a on leaf2.

@@ -1,0 +1,12 @@
+type: reading
+title: "Routing basics"
+level: foundation
+duration: 20
+tags: [routing-table, longest-match, static-route, administrative-distance, bfd, ipv6, neighbor-discovery, vrrp, vrf, tunnel, pbr]
+summary: How a router picks the next hop for every packet, where its routes come from and which one wins, what IPv6 changes, and the tools this module adds on top - fast failure detection, a backup gateway, several routing tables, tunnels and routing by policy.
+objectives:
+  - Read a routing table row and pick the route a packet uses by longest match
+  - Explain where routes come from and how a router chooses between two sources for one prefix
+  - Say what changes in IPv6: link-local addresses, neighbor discovery and no fragmenting routers
+  - Explain why hosts need a redundant gateway and how VRRP gives them one
+  - Say what a VRF, a tunnel and policy-based routing each add to plain destination routing

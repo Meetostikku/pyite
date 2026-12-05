@@ -1,0 +1,18 @@
+title: "Who is on the other end? LLDP"
+duration: 20
+summary: Turn on LLDP on the Linux switch, find out that the cabling sheet is wrong, and label sw1's ports with what is really plugged in.
+objectives:
+  - Explain what LLDP announces, how often, and why it never forwards a neighbour's messages
+  - Turn on LLDP on sw2 and read sw2's name and port names on sw1
+  - Correct the port descriptions on sw1 from what LLDP reports
+checks:
+  - name: "Task 1: sw1 hears sw2's LLDP on ethernet-1/1, from port eth2"
+    node: sw1
+    cmd: info from state system lldp interface ethernet-1/1 neighbor * | as json
+    jq: '[.neighbor[]? | select(.["system-name"] == "sw2" and .["port-id"] == "eth2")] | length > 0'
+    hint: Run show system lldp neighbor on sw1. Does sw2 send its port name as its port ID?
+  - name: "Task 2: sw1's ports are labelled with the real far end"
+    node: sw1
+    cmd: info from state interface ethernet-1/* description | as json
+    jq: '[.interface[]? | {(.name): .description}] | add | .["ethernet-1/1"] == "sw2 eth2" and .["ethernet-1/2"] == "sw2 eth1"'
+    hint: Run show system lldp neighbor on sw1 and compare it with info interface ethernet-1/* description.

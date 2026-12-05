@@ -1,0 +1,9 @@
+set / network-instance default protocols bgp afi-safi evpn admin-state enable
+set / network-instance default protocols bgp group spines afi-safi evpn admin-state disable
+set / network-instance default protocols bgp group evpn-overlay peer-as 65500
+set / network-instance default protocols bgp group evpn-overlay local-as as-number 65500
+set / network-instance default protocols bgp group evpn-overlay afi-safi ipv4-unicast admin-state disable
+set / network-instance default protocols bgp group evpn-overlay afi-safi evpn admin-state enable
+set / network-instance default protocols bgp group evpn-overlay transport local-address 10.255.0.11
+set / network-instance default protocols bgp neighbor 10.255.0.1 peer-group evpn-overlay
+set / network-instance default protocols bgp neighbor 10.255.0.2 peer-group evpn-overlay

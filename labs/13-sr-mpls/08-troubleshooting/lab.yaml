@@ -1,0 +1,176 @@
+title: SR-MPLS troubleshooting
+aliases: [srmpls-05-troubleshooting]   # ids before ADR-0013; saved progress and links still work
+level: expert
+duration: 60
+tags: [sr-mpls, troubleshooting, isis, sr-te, pathd, bgp, frr]
+summary: Diagnose and repair three hidden control-plane and forwarding faults in a dual-plane SR-MPLS and SR-TE service-provider core.
+objectives:
+  - Follow a structured bottom-up methodology across IS-IS SR-Capabilities, Prefix-SIDs, MPLS LFIBs, BGP routes, and SR-TE policies
+  - Restore Bulk (h1 to h2) forwarding across the north plane of the BGP-free SR-MPLS core
+  - Restore complete Node-SID LFIB programming across both planes of the core
+  - Restore Gold (h1 to h3) engineered forwarding across the south plane via color 100 without disrupting Bulk traffic
+
+topology:
+  defaults: {kind: frr}
+  nodes:
+    h1: {kind: host, config: h1.sh, label: "Client host", pos: [60, 200]}
+    r1: {config: r1.conf, label: "PE1 · Headend", pos: [200, 200]}
+    r2: {config: r2.conf, label: "P2 · North", pos: [360, 100]}
+    r3: {config: r3.conf, label: "P3 · North", pos: [520, 100]}
+    r4: {config: r4.conf, label: "P4 · South", pos: [360, 300]}
+    r6: {config: r6.conf, label: "P6 · South", pos: [520, 300]}
+    r5: {config: r5.conf, label: "PE5 · Tailend", pos: [680, 200]}
+    h2: {kind: host, config: h2.sh, label: "Bulk service", pos: [840, 120]}
+    h3: {kind: host, config: h3.sh, label: "Gold service", pos: [840, 280]}
+  links:
+    - h1:eth1 -- r1:eth3
+    - r1:eth1 -- r2:eth1
+    - r1:eth2 -- r4:eth1
+    - r2:eth2 -- r3:eth1
+    - r3:eth2 -- r5:eth1
+    - r4:eth2 -- r6:eth1
+    - r6:eth2 -- r5:eth2
+    - r5:eth3 -- h2:eth1
+    - r5:eth4 -- h3:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Client LAN (h1 ↔ r1)
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth3}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Bulk service LAN (r5 ↔ h2)
+    hosts:
+      - {ip: 192.168.2.1, node: r5, iface: eth3}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: Gold service LAN (r5 ↔ h3, color 100)
+    hosts:
+      - {ip: 192.168.3.1, node: r5, iface: eth4}
+      - {ip: 192.168.3.10, node: h3, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 (north, metric 10)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth1}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r1 ↔ r4 (south, metric 20)
+    hosts:
+      - {ip: 10.0.2.0, node: r1, iface: eth2}
+      - {ip: 10.0.2.1, node: r4, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: r2 ↔ r3 (north, metric 10)
+    hosts:
+      - {ip: 10.0.3.0, node: r2, iface: eth2}
+      - {ip: 10.0.3.1, node: r3, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: r3 ↔ r5 (north, metric 10)
+    hosts:
+      - {ip: 10.0.4.0, node: r3, iface: eth2}
+      - {ip: 10.0.4.1, node: r5, iface: eth1}
+  - prefix: 10.0.5.0/31
+    use: p2p
+    description: r4 ↔ r6 (south, metric 20)
+    hosts:
+      - {ip: 10.0.5.0, node: r4, iface: eth2}
+      - {ip: 10.0.5.1, node: r6, iface: eth1}
+  - prefix: 10.0.6.0/31
+    use: p2p
+    description: r6 ↔ r5 (south, metric 20)
+    hosts:
+      - {ip: 10.0.6.0, node: r6, iface: eth2}
+      - {ip: 10.0.6.1, node: r5, iface: eth2}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback (intended Node-SID 1 → 16001)
+    hosts: [{ip: 10.255.0.1, node: r1, iface: lo}]
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback (intended Node-SID 2 → 16002)
+    hosts: [{ip: 10.255.0.2, node: r2, iface: lo}]
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 loopback (intended Node-SID 3 → 16003)
+    hosts: [{ip: 10.255.0.3, node: r3, iface: lo}]
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: r4 loopback (intended Node-SID 4 → 16004)
+    hosts: [{ip: 10.255.0.4, node: r4, iface: lo}]
+  - prefix: 10.255.0.5/32
+    use: loopback
+    description: r5 loopback (intended Node-SID 5 → 16005)
+    hosts: [{ip: 10.255.0.5, node: r5, iface: lo}]
+  - prefix: 10.255.0.6/32
+    use: loopback
+    description: r6 loopback (intended Node-SID 6 → 16006)
+    hosts: [{ip: 10.255.0.6, node: r6, iface: lo}]
+
+checks:
+  - name: "Task 1: All six routers advertise the domain SRGB 16000–23999 in IS-IS"
+    node: r1
+    cmd: show isis segment-routing node
+    regex: "(?s)0000\\.0000\\.0001\\s+16000 - 23999.*0000\\.0000\\.0002\\s+16000 - 23999.*0000\\.0000\\.0003\\s+16000 - 23999.*0000\\.0000\\.0004\\s+16000 - 23999.*0000\\.0000\\.0005\\s+16000 - 23999.*0000\\.0000\\.0006\\s+16000 - 23999"
+    hint: Compare every router's SR-Capabilities row in `show isis segment-routing node` on r1 against the design table.
+
+  - name: "Task 1: h1 reaches Bulk service h2 (192.168.2.10) across the north plane"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Inspect `show isis route prefix-sid` and `show mpls table` along the north path (r1, r2, r3, r5).
+
+  - name: "Task 2: r1 programs all five remote Node-SIDs (16002–16006) in its MPLS LFIB"
+    node: r1
+    cmd: show mpls table json
+    jq: 'has("16002") and has("16003") and has("16004") and has("16005") and has("16006")'
+    equals: "true"
+    hint: Compare `show isis route prefix-sid` on r1 with the Prefix-SID sub-TLVs in `show isis database detail`.
+
+  - name: "Task 2: South transit r4 programs Node-SID 16006 toward r6 in its MPLS LFIB"
+    node: r4
+    cmd: show mpls table json
+    jq: '.["16006"].nexthops[0] | (.interface == "eth2" and .outLabel == 3)'
+    equals: "true"
+    hint: Check `show mpls table` on r4 and inspect the south-plane LSPs in `show isis database detail`.
+
+  - name: "Task 3: r1 has an active SR-TE policy for color 100 endpoint 10.255.0.5 with BSID 24001"
+    node: r1
+    cmd: show sr-te policy
+    regex: "10\\.255\\.0\\.5\\s+100\\s+.*24001\\s+Active"
+    hint: Inspect `show sr-te policy detail` and `show running-config` on r1.
+
+  - name: "Task 3: r1 steers Gold (192.168.3.0/24) south via eth2 [16006, 16005] while Bulk (192.168.2.0/24) stays north via eth1 [16005]"
+    node: r1
+    cmd: show ip route bgp json
+    jq: '(.["192.168.3.0/24"][0].nexthops | any(.srteColor == 100) and any(.fib == true and .interfaceName == "eth2" and .labels == [16006, 16005])) and (.["192.168.2.0/24"][0].nexthops | any(.fib == true and .interfaceName == "eth1" and .labels == [16005]))'
+    equals: "true"
+    hint: Check `show bgp ipv4 unicast 192.168.3.0/24`, `show ip route 192.168.3.0/24`, and `show sr-te policy` on r1.
+
+  - name: "Task 3: h1 reaches Gold service h3 (192.168.3.10) across the south plane"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.3.10
+    contains: " 0% packet loss"
+    hint: Capture MPLS frames on r1–r4 and r4–r6 while pinging 192.168.3.10 from h1 and check `show mpls table` at each hop.
+
+tests:
+  - name: "Ping Bulk (h1 → h2)"
+    node: h1
+    cmd: ping -c 5 -W 1 192.168.2.10
+    description: Test end-to-end reachability to the Bulk service across the north plane.
+  - name: "Ping Gold (h1 → h3)"
+    node: h1
+    cmd: ping -c 5 -W 1 192.168.3.10
+    description: Test end-to-end reachability to the Gold service across the south plane.
+  - name: "Steady dual-path ping (h1 → h2 & h3, 30 s)"
+    node: h1
+    cmd: "ping -i 0.2 -c 150 192.168.2.10 >/dev/null & ping -i 0.2 -c 150 192.168.3.10 | tail -3; wait"
+    description: Run simultaneous Bulk and Gold traffic to verify path separation in Flows and Capture.

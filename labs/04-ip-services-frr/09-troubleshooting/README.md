@@ -1,0 +1,379 @@
+# IP services troubleshooting
+
+## Scenario
+
+You're on call for a small trading office. Everything here was built in the earlier labs of this
+module: the Network Address Translation (NAT) edge, the guest filter, the router logins and the
+clocks. Four tickets are waiting, and the change log is empty.
+
+1. **Ticket 1, the trading desk:** "Since last week the partner's market-data service,
+   `http://203.0.113.10:8443/`, refuses `tick`. The partner says our agreed address is
+   `203.0.113.20`, and they've changed nothing."
+2. **Ticket 2, the security audit:** "From the guest Wi-Fi, the auditor opened noc's web page at
+   `192.168.2.10`. Guests must reach the Internet and nothing internal. Ping to noc is blocked, so
+   the filter looks right to us."
+3. **Ticket 3, security operations:** "Someone logged in to r1 as `emergency` this afternoon.
+   Remote Authentication Dial-In User Service (RADIUS) was up all day, and that account is only
+   for RADIUS outages."
+4. **Ticket 4, compliance:** "tick's clock reads about 3 ms ahead of the grandmaster. Our trading
+   rules allow 100 µs."
+
+The tickets are independent: work them in any order.
+
+| Node | Role | Addresses |
+|---|---|---|
+| `pc1` | staff laptop, with `try-login` for password logins to r1 | `192.168.1.10/24` |
+| `guest` | a visitor on the guest Wi-Fi | `192.168.3.10/24` |
+| `r1` | site router (FRR on Linux): routing, the guest filter (nftables), logins (OpenSSH with Pluggable Authentication Modules, PAM) | eth1 `192.168.1.1/24`; eth2 `10.0.1.0/31` → edge; eth3 `192.168.3.1/24`; eth4 `192.168.2.1/24` → sw1 |
+| `edge` | NAT to the Internet (FRR, nftables) | eth1 `10.0.1.1/31`; eth2 `203.0.113.2/24` and `203.0.113.20/32` |
+| `web` | the partner, on the Internet | `203.0.113.10/24`: port 8000 "what is my address?", port 8443 market data |
+| `sw1` | operations switch (Linux bridge) | — |
+| `noc` | RADIUS server and Precision Time Protocol (PTP) grandmaster | `192.168.2.10/24` |
+| `tick` | trading server, a PTP slave | `192.168.2.20/24` |
+
+The test accounts: `bob` / `bob-lab-pass` on RADIUS (on r1 his login shell gives him the `viewer`
+role), and the local `emergency` / `emergency-lab-pass` on r1.
+
+Your design, from the earlier labs:
+
+| Policy | Where you met it |
+|---|---|
+| The office shares `203.0.113.2`; tick alone has `203.0.113.20`, both ways | `services-nat` |
+| Guests reach the Internet only (chain `guest-in` on r1, for traffic in on eth3) | `services-acls-frr` |
+| Logins go to RADIUS on noc; the local `emergency` account works only when RADIUS is down | `services-device-management-frr` |
+| tick follows noc, the grandmaster, by PTP | `services-ptp` |
+
+You may change any device, but you may **not** close a ticket by switching a policy off: the
+filter stays, the emergency account stays, and so does the shared address.
+
+## Concepts for this lab
+
+This lab teaches no new protocol: it uses the four from the module's earlier labs. What it adds is a
+way to work. `services-reading-netfilter-conntrack`, `services-reading-management-plane` and
+`services-reading-network-time` hold the protocol detail if you need a refresher.
+
+### What a failure looks like from outside
+
+The first clue is the exact way something fails. Three outcomes mean three different things:
+
+| What the user sees | What happened on the wire | Where to look |
+|---|---|---|
+| **refused** at once (`curl` exit 7, "Connection refused") | something answered with a Transmission Control Protocol (TCP) reset, or an Internet Control Message Protocol (ICMP) "unreachable" | a device that received the packet and actively said no: a server, a filter set to reject, or the far end |
+| **timeout** (`curl` exit 28, nothing comes back) | the packet, or its answer, was dropped silently | any device on the path in either direction: routes, filters that drop, a missing translation for the reply |
+| **wrong answer** (it works, but not as designed) | every device did what it was told | a rule that matched when you didn't expect it to |
+
+A wrong answer is the hardest kind, because nothing logs an error. Every device believes it did
+the right thing.
+
+### Every service here decides by reading a list
+
+| Service | The list | How it's read | When it's read |
+|---|---|---|---|
+| NAT (nftables) | rules in a chain | top to bottom, first match decides | once, for a connection's first packet; later packets follow the connection's row |
+| filter (an Access Control List, ACL, as an nftables chain) | rules in a chain | top to bottom, first match decides; no match means the chain's policy | for every packet |
+| logins (Authentication, Authorisation and Accounting, AAA, through PAM) | the lines of a PAM file | top to bottom, each line's control word saying what its answer means | for every login |
+| PTP (Best Master Clock Algorithm, BMCA) | the fields of each Announce heard | field by field, first difference decides | at every Announce |
+
+So for a "wrong answer", don't ask "is the right line there?". Ask "which line decided?", and read
+the list exactly as the device does, from the top, including what it does when nothing matches.
+
+### Measurements you can trust
+
+Each service leaves evidence of what it decided:
+
+- **NAT:** the conntrack row is the translation that was really applied. Its reply tuple shows the
+  address the outside world sees. Because rules run once per connection, a fix only changes *new*
+  connections; old rows keep the old translation until they expire or are deleted.
+- **Filters:** a test from the right source, to the right destination and port. "Ping is blocked"
+  says nothing about TCP port 80: test the traffic the policy is
+  about.
+- **Logins:** the RADIUS server's log says whether it answered, and with what; r1's own
+  log, `/var/log/messages`, says whom `sshd` let in and how.
+- **Time:** an offset number is a measurement, and measurements have causes besides a wrong clock.
+  A PTP offset can come from following an unexpected grandmaster, from timestamping noise, from a
+  clock that isn't being steered, or from a path that isn't the same length both ways. Read who
+  the parent and grandmaster are, and how the offset and delay behave over time.
+
+### One change at a time
+
+Change one thing, then repeat the user's test. If it didn't help, undo it before you try the next
+idea, or you'll end with three changes and no idea which one mattered. And close a ticket only when
+the user's own test passes **and** the design still holds: a fix that switches a policy off has
+moved the problem, not solved it.
+
+## Before you start
+
+Do the module's earlier labs first: each ticket builds on one of them (the table above). The
+troubleshooting loop is the one from `inet-troubleshooting`, if you've done it.
+
+## Part 1 — Rules, order and evidence
+
+### The idea
+
+Every service in this module decides by reading a list in order: NAT rules, filter entries,
+login methods, the best master clock algorithm's comparison. So reproduce the symptom first,
+from the user's side. Then read the list the way the device reads it, top to bottom, including
+what it does when no line says anything, and find the line that actually decided.
+
+It's like checking a train timetable: the question isn't whether your train is listed, it's which
+train you'd actually catch from where you stand.
+
+```mermaid
+flowchart TD
+  A["Reproduce from the user's side"] --> B["What did the device decide?"]
+  B --> C["Read its list top to bottom"]
+  C --> D["Which line matched first?"]
+  D --> E["Change one thing, retest"]
+  E --> A
+```
+
+| Question | Where | Command |
+|---|---|---|
+| Which address does the far end see? | any host | `curl -s http://203.0.113.10:8000/` |
+| What did edge translate, and how? | `edge` | `nft -a list table ip edge`, `conntrack -L` |
+| What does the guest filter say? | `r1` | `nft -a list table inet acl` |
+| What did RADIUS answer? | `noc` | `tail /var/log/radius/radius.log` |
+| How are logins set up? | `r1` | `cat /etc/pam.d/sshd`, `cat /etc/pam_radius_auth.conf` |
+| Whom did r1 let in? | `r1` | `grep sshd /var/log/messages` |
+| What does PTP measure? | `tick` | `pmc -u -b 0 'GET CURRENT_DATA_SET'`, `/var/log/ptp4l.log` |
+| Does the packet arrive at all? | any node | `tcpdump -lni <iface> -c 5 <filter>` |
+
+**Predict:** for each ticket, before you look: is the cause more likely on the device the user
+complains about, or somewhere between?
+
+## Part 2 — Ticket 1: the partner refuses tick
+
+```show
+title: How tick should reach the partner
+text: "Simulated. tick's request should leave edge as 203.0.113.20, the address the partner allows."
+simulate:
+  - {path: [tick, sw1, r1, edge, web], label: "GET from 203.0.113.20", color: "#e8590c", at: 0}
+  - {path: [web, edge, r1, sw1, tick], label: "welcome: market data", color: "#c2255c", at: 4}
+```
+
+Reproduce it, or press **tick asks the partner for market data** in **Tests**:
+
+```bash on:tick
+curl -s -m 3 http://203.0.113.10:8443/
+curl -s -m 3 http://203.0.113.10:8000/
+```
+
+```show
+title: tick's request, leaving edge
+text: "Live on edge eth2. Run the curl again and look at the source address."
+live:
+  link: edge:eth2
+  filter: tcp port 8443
+```
+
+**Predict:** edge has a rule for tick's address. Name two reasons a rule that exists might never
+be used.
+
+```bash on:edge
+nft -a list table ip edge
+conntrack -L -p tcp 2>/dev/null | grep 8443
+```
+
+```vendors
+junos:
+  cmd: show security nat source rule all
+  doc: https://juniper.net/documentation/software/junos-es/junos-es93/junos-es-swcmdref/show-security-nat-source-rule.html
+```
+
+**Task 1.** Get `tick` its market data, without changing how the rest of the office reaches the
+Internet.
+
+**Close the ticket:** one sentence for the trading desk, and one for your team. Then answer: what
+would have caught this before the partner did?
+
+## Part 3 — Ticket 2: guests on the inside
+
+```show
+title: What the guest filter should do
+text: "Simulated. The policy: the Internet yes, the inside no."
+simulate:
+  - caption: A guest opens a page on the Internet. r1's filter lets it through to edge and on to web.
+    send:
+      - {path: [guest, r1, edge, web], label: "TCP to 203.0.113.10", color: "#e8590c"}
+  - caption: A guest tries noc's web page. r1 drops it at the guest port, before it's routed.
+    send:
+      - {path: [guest, r1], label: "TCP to 192.168.2.10", color: "#e8590c", drop: "guest-in"}
+```
+
+Reproduce what the auditor did, with every kind of traffic, not just one (also **guest tries the
+Internet and the internal networks** in **Tests**):
+
+```bash on:guest
+ping -c1 -W1 192.168.2.10
+curl -s -m 3 http://192.168.2.10/ ; echo "curl exit $?"
+curl -s -m 3 http://203.0.113.10:8000/
+```
+
+```show
+title: Guest traffic at r1
+text: "Live on r1 eth3. Everything guest sends, before the filter decides."
+live:
+  link: r1:eth3
+  filter: tcp or icmp
+```
+
+**Predict:** ping is blocked but the Transmission Control Protocol (TCP) gets through. What does that tell you about *which* entry
+each one matched?
+
+```bash on:r1
+nft -a list table inet acl
+```
+
+**Task 2.** Make the guest Wi-Fi reach the Internet and nothing on the internal networks, with
+`guest-in` still checking everything that arrives on r1's eth3.
+
+**Close the ticket:** one sentence for the auditor, and one for your team. Then answer: why was
+"ping is blocked" a misleading test?
+
+## Part 4 — Ticket 3: the emergency account works every day
+
+```show
+title: A login while RADIUS is up
+text: "Simulated. r1 asks noc first; the local accounts are only for when noc is silent."
+simulate:
+  - {from: pc1, to: r1, label: "SSH login: emergency", color: "#e8590c", at: 0}
+  - {from: r1, to: sw1, label: "Access-Request", color: "#1c7ed6", at: 1.2}
+  - {from: sw1, to: noc, label: "Access-Request", color: "#1c7ed6", at: 1.9}
+  - {from: noc, to: sw1, label: "Access-Reject", color: "#c92a2a", at: 3.1}
+  - {from: sw1, to: r1, label: "Access-Reject", color: "#c92a2a", at: 3.8}
+```
+
+Reproduce it: press **emergency logs in to r1** and **bob logs in to r1** in **Tests**, then
+**noc's RADIUS log**. Or:
+
+```bash on:pc1
+try-login emergency emergency-lab-pass
+try-login bob bob-lab-pass "show version"
+```
+
+```bash on:noc
+tail -n 4 /var/log/radius/radius.log
+```
+
+```show
+title: RADIUS on the wire
+text: "Live on r1 eth4. Access-Request and the answer for each login, on udp 1812."
+live:
+  link: r1:eth4
+  filter: udp port 1812 or udp port 1813
+```
+
+**Predict:** noc's log says it rejected emergency, and pc1 says emergency got in. Which device
+decided to let emergency in, and when?
+
+```bash on:r1
+cat /etc/pam.d/sshd
+grep sshd /var/log/messages | tail -n 6
+```
+
+**Task 3.** Make r1 refuse the local accounts while RADIUS answers, and still accept them when it
+doesn't. bob must keep logging in through RADIUS.
+
+**Close the ticket:** one sentence for security operations, and one for your team. Then answer:
+how would you test the fallback without waiting for a real outage?
+
+## Part 5 — Ticket 4: tick's clock is off
+
+```show
+title: PTP between noc and tick
+text: "Simulated. Sync from the grandmaster, Delay_Req back: the four timestamps."
+simulate:
+  - {path: [noc, sw1, tick], label: "Sync · t1", color: "#1c7ed6", at: 0}
+  - {path: [noc, sw1, tick], label: "Follow_Up (t1)", color: "#1c7ed6", at: 1.2}
+  - {path: [tick, sw1, noc], label: "Delay_Req · t3", color: "#e8590c", at: 2.6}
+  - {path: [noc, sw1, tick], label: "Delay_Resp (t4)", color: "#c2255c", at: 3.8}
+```
+
+Reproduce it with **tick's PTP state** in **Tests**, or:
+
+```bash on:tick
+tail -n 4 /var/log/ptp4l.log
+pmc -u -b 0 'GET PARENT_DATA_SET' 'GET CURRENT_DATA_SET'
+```
+
+```vendors
+junos:
+  cmd: show ptp clock
+  doc: https://juniper.net/documentation/en_US/junos13.1/topics/reference/command-summary/show-ptp-clock.html
+```
+
+```show
+title: PTP on tick's cable
+text: "Live on tick eth1. Sync and Follow_Up from noc, Delay_Req from tick."
+live:
+  link: tick:eth1
+  filter: udp port 319 or udp port 320
+```
+
+**Predict:** in this lab every node shares one Linux clock, so tick's real offset is zero. What
+must be true of the path for PTP to report +3 ms anyway?
+
+Compare PTP's path delay with what ping measures (**tick pings noc** in **Tests**), then look at
+every device between noc and tick, including the ones that don't run PTP.
+
+```bash on:tick
+ping -c 5 -i 0.2 192.168.2.10
+```
+
+```vendors
+junos:
+  cmd: show ptp port
+  doc: https://juniper.net/documentation/en_US/junos12.3/topics/reference/command-summary/show-ptp-port.html
+```
+
+**Task 4.** Bring tick's PTP offset back under 100 µs, without changing tick's or noc's PTP
+settings.
+
+**Close the ticket:** one sentence for compliance, and one for your team. Then answer: why can't
+PTP correct this by itself, however long it runs?
+
+## Implementation notes
+
+- **One shared clock.** All the nodes run on one Linux kernel. `ptp4l` is a wrapper that measures
+  and never steers the clock (`services-ptp` explains it). On a healthy path, tick's offset is a
+  few tens of microseconds of software timestamp noise.
+- **Logins.** `try-login` on pc1 makes one non-interactive password login. In a terminal, just
+  type `ssh emergency@192.168.1.1`.
+- **r1's services.** OpenSSH's `sshd` (the PAM build), the `pam_radius` module from the
+  FreeRADIUS project, nftables and BusyBox `syslogd`, set up as in `services-device-management-frr`
+  and `services-acls-frr`. bob's `viewer` role is his login shell on r1
+  (`/usr/local/bin/vtysh-viewer`, made for these labs); RADIUS only checks his password.
+- **Filter counters.** r1's rules have none; add the word `counter` to a rule if you want to see
+  how many packets it matched. Judge the filter first by what gets through.
+- **Traffic** is a few `curl` requests, logins, pings and PTP's few messages a second.
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check services-troubleshooting-frr
+```
+
+## Further consideration
+
+1. Each ticket here passed a quick test that someone ran at the time. What tests, run before a
+   change goes live, would show the result from the user's side instead?
+2. A partner allowlists one address of yours. What else in your network depends on addresses other
+   people have written down, and how would you find out before you change them?
+3. Break-glass accounts must work on the worst day of the year. How do you prove they work, and
+   prove nobody uses them on an ordinary day?
+4. Your clocks must stay within 100 µs. What would you monitor, and where, to know that before an
+   auditor tells you?
+
+## Reference
+
+- [RFC 3022 §2 and §4](https://www.rfc-editor.org/rfc/rfc3022#section-2): NAT and NAPT operation (Ticket 1)
+- [nftables wiki: Performing Network Address Translation](https://wiki.nftables.org/wiki-nftables/index.php/Performing_Network_Address_Translation_(NAT)): snat, dnat and rule order (Ticket 1)
+- [nftables wiki: Simple rule management](https://wiki.nftables.org/wiki-nftables/index.php/Simple_rule_management): listing rules with handles, inserting and deleting them (Ticket 2)
+- [RFC 2865 §2](https://www.rfc-editor.org/rfc/rfc2865#section-2): RADIUS Access-Request, Accept and Reject (Ticket 3)
+- [pam.conf(5)](https://man7.org/linux/man-pages/man5/pam.conf.5.html): the format of PAM files (Ticket 3)
+- [pam_radius](https://github.com/FreeRADIUS/pam_radius): the RADIUS module for PAM and its configuration file (Ticket 3)
+- [IEEE 1588-2008](https://standards.ieee.org/ieee/1588/4355/): the delay request-response mechanism and the offset calculation (Ticket 4)
+- [Commission Delegated Regulation (EU) 2017/574](https://eur-lex.europa.eu/eli/reg_del/2017/574/oj): clock accuracy for trading venues and members, 100 µs for high-frequency trading (Ticket 4)
+- [linuxptp ptp4l documentation](https://linuxptp.nwtime.org/documentation/ptp4l/): `ptp4l` and `pmc` (Ticket 4)

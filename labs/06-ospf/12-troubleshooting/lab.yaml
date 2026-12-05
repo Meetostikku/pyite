@@ -1,0 +1,215 @@
+title: OSPF troubleshooting
+aliases: [ospf-07-troubleshooting]   # ids before ADR-0013; saved progress and links still work
+level: expert
+duration: 75
+tags: [ospf, troubleshooting, multi-area, srlinux, frr]
+summary: Diagnose and resolve six hidden multi-area OSPFv2 faults across SR Linux and FRR using show commands, LSDB inspection, traceroutes, and packet captures.
+objectives:
+  - Isolate OSPF adjacency failures systematically using interface state, neighbor counters, and captures
+  - Diagnose routes missing despite Full OSPF adjacencies by dissecting Router-LSAs and Network-LSAs
+  - Identify and repair inter-area forwarding black holes using traceroutes and Type 3 Summary-LSAs
+  - Restore full end-to-end reachability across all three host subnets and branch prefixes
+
+topology:
+  nodes:
+    h1: {kind: host, config: h1.sh, label: "Area 1 host", pos: [60, 200]}
+    r1: {kind: srl, config: r1.cli, label: "SR Linux · Area 1", pos: [190, 200]}
+    r2: {kind: srl, config: r2.cli, label: "SR Linux · ABR 1–0", pos: [330, 200]}
+    r3:
+      kind: frr
+      config: r3.conf
+      label: "FRR · Area 0"
+      pos: [480, 200]
+      exec:
+        - ip link set eth1 mtu 1500
+        - ip link set eth2 mtu 1500
+        - ip link set eth3 mtu 1500
+    r4:
+      kind: frr
+      config: r4.conf
+      label: "FRR · ABR 0–2"
+      pos: [640, 200]
+      exec:
+        - ip link set eth1 mtu 1500
+        - ip link set eth2 mtu 1500
+    r5:
+      kind: frr
+      config: r5.conf
+      label: "FRR · Area 2"
+      pos: [790, 200]
+      exec:
+        - ip link set eth1 mtu 1500
+    h2: {kind: host, config: h2.sh, label: "Area 2 host", pos: [920, 200]}
+    r6:
+      kind: frr
+      config: r6.conf
+      label: "FRR · Area 0 Branch"
+      pos: [480, 340]
+      exec:
+        - ip link set eth1 mtu 1500
+    h3: {kind: host, config: h3.sh, label: "Area 0 host", pos: [640, 340]}
+  links:
+    - h1:eth1 -- r1:e1-1
+    - r1:e1-2 -- r2:e1-1
+    - r2:e1-2 -- r3:eth1
+    - r3:eth2 -- r4:eth1
+    - r4:eth2 -- r5:eth1
+    - r5:eth2 -- h2:eth1
+    - r3:eth3 -- r6:eth1
+    - r6:eth2 -- h3:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Area 1 host LAN (h1 ↔ r1)
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: e1-1}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 (Area 1)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: e1-2}
+      - {ip: 10.0.1.1, node: r2, iface: e1-1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r2 ↔ r3 (Area 0)
+    hosts:
+      - {ip: 10.0.2.0, node: r2, iface: e1-2}
+      - {ip: 10.0.2.1, node: r3, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: r3 ↔ r4 (Area 0)
+    hosts:
+      - {ip: 10.0.3.0, node: r3, iface: eth2}
+      - {ip: 10.0.3.1, node: r4, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: r4 ↔ r5 (Area 2)
+    hosts:
+      - {ip: 10.0.4.0, node: r4, iface: eth2}
+      - {ip: 10.0.4.1, node: r5, iface: eth1}
+  - prefix: 10.0.5.0/31
+    use: p2p
+    description: r3 ↔ r6 (Area 0 branch)
+    hosts:
+      - {ip: 10.0.5.0, node: r3, iface: eth3}
+      - {ip: 10.0.5.1, node: r6, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Area 2 host LAN (r5 ↔ h2)
+    hosts:
+      - {ip: 192.168.2.1, node: r5, iface: eth2}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: Area 0 host LAN (r6 ↔ h3)
+    hosts:
+      - {ip: 192.168.3.1, node: r6, iface: eth2}
+      - {ip: 192.168.3.10, node: h3, iface: eth1}
+  - prefix: 172.16.1.0/24
+    use: loopback
+    description: Area 2 service prefix on r5
+    hosts: [{ip: 172.16.1.1, node: r5, iface: lo}]
+  - prefix: 172.16.2.0/24
+    use: loopback
+    description: Area 1 service prefix 2 on r1
+    hosts: [{ip: 172.16.2.1, node: r1, iface: lo0}]
+  - prefix: 172.16.3.0/24
+    use: loopback
+    description: Area 1 service prefix 3 on r1
+    hosts: [{ip: 172.16.3.1, node: r1, iface: lo0}]
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback
+    hosts: [{ip: 10.255.0.1, node: r1, iface: system0}]
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback
+    hosts: [{ip: 10.255.0.2, node: r2, iface: system0}]
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 loopback
+    hosts: [{ip: 10.255.0.3, node: r3, iface: lo}]
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: r4 loopback
+    hosts: [{ip: 10.255.0.4, node: r4, iface: lo}]
+  - prefix: 10.255.0.5/32
+    use: loopback
+    description: r5 loopback
+    hosts: [{ip: 10.255.0.5, node: r5, iface: lo}]
+  - prefix: 10.255.0.6/32
+    use: loopback
+    description: r6 loopback
+    hosts: [{ip: 10.255.0.6, node: r6, iface: lo}]
+
+checks:
+  - name: "Task 1: r1 and r2 establish a Full OSPF adjacency across Area 1"
+    node: r1
+    cmd: info from state network-instance default protocols ospf instance main area 0.0.0.1 interface ethernet-1/2.0 | as json
+    jq: '(.neighbor[0]["router-id"] // "") + "|" + (.neighbor[0]["adjacency-state"] // "")'
+    equals: "10.255.0.2|full"
+    hint: Compare what r1 and r2 each say about OSPF on that link, then capture the packets they exchange.
+
+  - name: "Task 2: r2 and r3 reach Full OSPF adjacency across Area 0"
+    node: r2
+    cmd: info from state network-instance default protocols ospf instance main area 0.0.0.0 interface ethernet-1/2.0 | as json
+    jq: '(.neighbor[0]["router-id"] // "") + "|" + (.neighbor[0]["adjacency-state"] // "")'
+    equals: "10.255.0.3|full"
+    hint: Check neighbor detail statistics on r2 and inspect the OSPF packets repeating on r2–r3.
+
+  - name: "Task 3: r3 and r4 establish a Full OSPF adjacency across Area 0"
+    node: r3
+    cmd: show ip ospf neighbor json
+    jq: '.neighbors["10.255.0.4"][0].converged // ""'
+    equals: "Full"
+    hint: Compare OSPF interface parameters and captured OSPF packets on both ends of r3–r4.
+
+  - name: "Task 4: r4 installs OSPF routes for Area 2 (192.168.2.0/24 and 10.255.0.5/32)"
+    node: r4
+    cmd: show ip route 192.168.2.0/24 json
+    jq: '.["192.168.2.0/24"][0].protocol // ""'
+    equals: "ospf"
+    hint: Inspect `show ip ospf neighbor`, `show ip ospf interface`, and the Area 2 LSDB on r4 and r5.
+
+  - name: "Task 5: r3 and r6 reach Full OSPF adjacency and r3 learns 192.168.3.0/24"
+    node: r3
+    cmd: show ip route 192.168.3.0/24 json
+    jq: '.["192.168.3.0/24"][0].protocol // ""'
+    equals: "ospf"
+    hint: Compare the OSPF neighbor and interface state on r3 and r6, and capture the packets on r3–r6.
+
+  - name: "Task 6: h3 reaches both Area 1 (172.16.2.1) and Area 2 (172.16.1.1) service prefixes"
+    node: h3
+    via: sh
+    cmd: sh -c 'ping -c2 -W1 172.16.2.1 && ping -c2 -W1 172.16.1.1 && echo ALL_OK'
+    contains: "ALL_OK"
+    hint: Trace 172.16.2.1 from h3 and compare Area 0 Type 3 Summary-LSAs with ABR routing tables on r2 and r4.
+
+  - name: "Task 6: All three hosts (h1, h2, h3) have full end-to-end reachability"
+    node: h1
+    via: sh
+    cmd: sh -c 'ping -c2 -W1 192.168.2.10 && ping -c2 -W1 192.168.3.10 && echo ALL_OK'
+    contains: "ALL_OK"
+    hint: Run traceroute from h1 to 192.168.2.10 and 192.168.3.10 to isolate any remaining hop failure.
+
+tests:
+  - name: "Ping h1 → h2 (Area 1 → Area 2)"
+    node: h1
+    cmd: ping -c3 -W1 192.168.2.10
+    description: Test end-to-end reachability between h1 and h2.
+  - name: "Ping h1 → h3 (Area 1 → Area 0)"
+    node: h1
+    cmd: ping -c3 -W1 192.168.3.10
+    description: Test end-to-end reachability between h1 and h3.
+  - name: "Traceroute h3 → 172.16.2.1 (Area 1 service)"
+    node: h3
+    cmd: traceroute -n -q1 -w1 172.16.2.1
+    trace: true
+    description: Trace the path from h3 to Area 1 service prefix 172.16.2.1.
+  - name: "Traceroute h3 → 172.16.1.1 (Area 2 service)"
+    node: h3
+    cmd: traceroute -n -q1 -w1 172.16.1.1
+    trace: true
+    description: Trace the path from h3 to Area 2 service prefix 172.16.1.1.

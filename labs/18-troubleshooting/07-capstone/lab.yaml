@@ -1,0 +1,221 @@
+title: "Capstone: a multi-protocol incident"
+level: expert
+duration: 90
+tags: [troubleshooting, capstone, ospf, bgp, gre, overlay, mtu, ecmp, frr]
+summary: Resolve a multi-protocol outage spanning an OSPF underlay, iBGP/eBGP edge routing, a GRE overlay tunnel, and data-plane MTU—working from symptoms to root cause with nothing given away.
+objectives:
+  - Triage a multi-layer outage by isolating underlay IGP, BGP control plane, overlay encapsulation, and data-plane MTU in order
+  - Diagnose OSPF adjacency failures that prevent underlay loopback reachability and ECMP convergence
+  - Resolve BGP next-hop reachability across an iBGP/eBGP border
+  - Verify overlay tunnel endpoints and restore Path MTU Discovery across a constrained core
+
+topology:
+  nodes:
+    site1:
+      kind: host
+      config: site1.sh
+      label: "site1 · HQ"
+      pos: [80, 190]
+    pe1:
+      kind: frr
+      config: pe1.conf
+      label: "pe1 · AS65001"
+      pos: [240, 190]
+      exec:
+        - "ip route del default dev eth0 2>/dev/null || true"
+        - "ip link set eth1 mtu 1500"
+        - "ip link set eth2 mtu 1500"
+        - "ip link set eth3 mtu 1500"
+        - "ip tunnel add gre1 mode gre local 10.255.0.1 remote 10.255.0.4 ttl 64"
+        - "ip addr add 10.0.10.0/31 dev gre1"
+        - "ip link set gre1 mtu 1476 up"
+        - "nft add table ip filter"
+        - "nft add chain ip filter forward '{ type filter hook forward priority 0; policy accept; }'"
+        - "nft add rule ip filter forward icmp type destination-unreachable icmp code frag-needed counter drop"
+        - "nft add chain ip filter output '{ type filter hook output priority 0; policy accept; }'"
+        - "nft add rule ip filter output icmp type destination-unreachable icmp code frag-needed counter drop"
+    p1:
+      kind: frr
+      config: p1.conf
+      label: "p1 · core"
+      pos: [420, 90]
+      exec:
+        - "ip route del default dev eth0 2>/dev/null || true"
+        - "ip link set eth1 mtu 1500"
+        - "ip link set eth2 mtu 1420"
+    p2:
+      kind: frr
+      config: p2.conf
+      label: "p2 · core"
+      pos: [420, 290]
+      exec:
+        - "ip route del default dev eth0 2>/dev/null || true"
+        - "ip link set eth1 mtu 1500"
+        - "ip link set eth2 mtu 1420"
+    pe2:
+      kind: frr
+      config: pe2.conf
+      label: "pe2 · AS65001 border"
+      pos: [600, 190]
+      exec:
+        - "ip route del default dev eth0 2>/dev/null || true"
+        - "ip link set eth1 mtu 1420"
+        - "ip link set eth2 mtu 1420"
+        - "ip link set eth3 mtu 1500"
+        - "ip link set eth4 mtu 1500"
+        - "ip tunnel add gre1 mode gre local 10.255.0.4 remote 10.255.0.2 ttl 64"
+        - "ip addr add 10.0.10.1/31 dev gre1"
+        - "ip link set gre1 mtu 1476 up"
+    isp:
+      kind: frr
+      config: isp.conf
+      label: "isp · AS65002"
+      pos: [760, 290]
+      exec:
+        - "ip route del default dev eth0 2>/dev/null || true"
+    site2:
+      kind: host
+      config: site2.sh
+      label: "site2 · DC"
+      pos: [760, 90]
+    ext:
+      kind: host
+      config: ext.sh
+      label: "ext · partner"
+      pos: [920, 290]
+  links:
+    - site1:eth1 -- pe1:eth1
+    - pe1:eth2 -- p1:eth1
+    - pe1:eth3 -- p2:eth1
+    - p1:eth2 -- pe2:eth1
+    - p2:eth2 -- pe2:eth2
+    - pe2:eth3 -- site2:eth1
+    - pe2:eth4 -- isp:eth1
+    - isp:eth2 -- ext:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: HQ LAN (site1)
+    hosts:
+      - {ip: 192.168.1.1, node: pe1, iface: eth1}
+      - {ip: 192.168.1.10, node: site1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: DC LAN (site2, reached over gre1 overlay)
+    hosts:
+      - {ip: 192.168.2.1, node: pe2, iface: eth3}
+      - {ip: 192.168.2.10, node: site2, iface: eth1}
+  - prefix: 192.168.4.0/24
+    use: lan
+    description: External partner LAN (ext, AS 65002)
+    hosts:
+      - {ip: 192.168.4.1, node: isp, iface: eth2}
+      - {ip: 192.168.4.10, node: ext, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: pe1 ↔ p1
+    hosts:
+      - {ip: 10.0.1.0, node: pe1, iface: eth2}
+      - {ip: 10.0.1.1, node: p1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: pe1 ↔ p2
+    hosts:
+      - {ip: 10.0.2.0, node: pe1, iface: eth3}
+      - {ip: 10.0.2.1, node: p2, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: p1 ↔ pe2 (core MTU 1420)
+    hosts:
+      - {ip: 10.0.3.0, node: p1, iface: eth2}
+      - {ip: 10.0.3.1, node: pe2, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: p2 ↔ pe2 (core MTU 1420)
+    hosts:
+      - {ip: 10.0.4.0, node: p2, iface: eth2}
+      - {ip: 10.0.4.1, node: pe2, iface: eth2}
+  - prefix: 10.0.5.0/31
+    use: p2p
+    description: pe2 ↔ isp (eBGP AS65001 ↔ AS65002)
+    hosts:
+      - {ip: 10.0.5.0, node: pe2, iface: eth4}
+      - {ip: 10.0.5.1, node: isp, iface: eth1}
+  - prefix: 10.0.10.0/31
+    use: p2p
+    description: gre1 overlay tunnel pe1 ↔ pe2
+    hosts:
+      - {ip: 10.0.10.0, node: pe1, iface: gre1}
+      - {ip: 10.0.10.1, node: pe2, iface: gre1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: pe1 loopback
+    hosts: [{ip: 10.255.0.1, node: pe1, iface: lo}]
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: p1 loopback
+    hosts: [{ip: 10.255.0.2, node: p1, iface: lo}]
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: p2 loopback
+    hosts: [{ip: 10.255.0.3, node: p2, iface: lo}]
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: pe2 loopback
+    hosts: [{ip: 10.255.0.4, node: pe2, iface: lo}]
+  - prefix: 10.255.0.5/32
+    use: loopback
+    description: isp loopback
+    hosts: [{ip: 10.255.0.5, node: isp, iface: lo}]
+
+checks:
+  - name: "Task 1: OSPF underlay is converged and pe1 has two ECMP paths to pe2 loopback"
+    node: pe1
+    cmd: 'show ip route 10.255.0.4/32 json'
+    jq: '.["10.255.0.4/32"][0].nexthops | length == 2'
+    equals: "true"
+    hint: "Check OSPF neighbor states on p1, p2, and pe2. Compare interface areas and passive settings on every core link."
+  - name: "Task 2: site1 can reach ext over the BGP edge (ICMP and HTTP)"
+    node: site1
+    via: sh
+    cmd: 'ping -c3 -W1 192.168.4.10 >/dev/null && curl -s -o /dev/null -w "%{http_code}\n" -m 3 http://192.168.4.10/'
+    contains: "200"
+    hint: "Inspect show bgp ipv4 unicast 192.168.4.0/24 on pe1. Is the BGP next hop reachable in pe1's routing table?"
+  - name: "Task 3: site1 can ping site2 across the gre1 overlay"
+    node: site1
+    via: sh
+    cmd: 'ping -c3 -W1 192.168.2.10'
+    contains: " 0% packet loss"
+    hint: "Compare ip tunnel show on pe1 and pe2, and capture GRE packets on pe2 eth1/eth2."
+  - name: "Task 4: bulk TCP transfer from site1 to site2 completes over gre1"
+    node: site1
+    via: sh
+    cmd: 'ip route flush cache && timeout 8 iperf3 -c 192.168.2.10 -t 3 -b 5M -J | jq ".end.sum_received.bytes > 100000"'
+    contains: "true"
+    hint: "Send a 1450-byte DF ping from site1 to 192.168.2.10 and capture ICMP on pe1 eth2/eth3 and pe1 eth1."
+  - name: "Baseline: core links p1–pe2 and p2–pe2 keep their 1420-byte MTU"
+    node: p1
+    via: sh
+    cmd: 'ip -j link show dev eth2'
+    jq: '.[0].mtu == 1420'
+    equals: "true"
+    hint: "Do not raise the core link MTU on p1–pe2 or p2–pe2; it is fixed at 1420 bytes."
+
+tests:
+  - name: "Symptom 1: site1 → ext (ICMP + HTTP)"
+    node: site1
+    cmd: 'ping -c2 -W1 192.168.4.10 && curl -s -o /dev/null -w "HTTP %{http_code}\n" -m 3 http://192.168.4.10/'
+    description: "Test HQ access to the external partner service across the BGP border."
+  - name: "Symptom 2: site1 → site2 (ping + bulk transfer)"
+    node: site1
+    cmd: 'ip route flush cache && ping -c2 -W1 192.168.2.10 && timeout 8 iperf3 -c 192.168.2.10 -t 3 -b 5M | grep -E "sender|receiver" || echo "transfer failed or stalled"'
+    description: "Test HQ-to-DC connectivity and a 5 Mbit/s TCP transfer across the GRE overlay."
+  - name: "Underlay check: pe1 OSPF route to pe2 loopback"
+    node: pe1
+    cmd: 'vtysh -c "show ip ospf neighbor" && vtysh -c "show ip route 10.255.0.4/32"'
+    description: "Check OSPF adjacencies and ECMP underlay reachability to pe2."
+  - name: "BGP check: pe1 BGP table"
+    node: pe1
+    cmd: 'vtysh -c "show bgp ipv4 unicast summary" && vtysh -c "show bgp ipv4 unicast"'
+    description: "Check iBGP session state and received prefixes on pe1."

@@ -1,0 +1,95 @@
+title: BGP monitoring with BMP
+aliases: [inet-04-bmp-monitoring]   # ids before ADR-0013; saved progress and links still work
+level: advanced
+duration: 60
+tags: [bgp, bmp, monitoring, adj-rib-in, telemetry, frr]
+summary: Stream every route your peers send, before and after policy, to a collector with BMP, and read session events and statistics off the wire.
+objectives:
+  - Explain why show commands and soft-reconfiguration don't scale as a monitoring method
+  - Explain the BMP message types and what each one tells a collector
+  - Compare the pre-policy and post-policy Adj-RIB-In views of the same peer
+  - Use BMP peer-down reasons and statistics to explain events after the fact
+
+topology:
+  nodes:
+    edge: {kind: frr, config: edge.conf, label: "edge · AS65001 (you)", pos: [300, 200]}
+    up1: {kind: frr, config: up1.conf, label: "up1 · AS65002", pos: [540, 90]}
+    up2: {kind: frr, config: up2.conf, label: "up2 · AS65003", pos: [540, 310]}
+    mon: {kind: host, config: mon.sh, label: "mon · BMP collector", pos: [80, 200]}
+  links:
+    - edge:eth1 -- up1:eth1
+    - edge:eth2 -- up2:eth1
+    - edge:eth3 -- mon:eth1
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: edge ↔ up1
+    hosts:
+      - {ip: 10.0.1.0, node: edge, iface: eth1}
+      - {ip: 10.0.1.1, node: up1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: edge ↔ up2
+    hosts:
+      - {ip: 10.0.2.0, node: edge, iface: eth2}
+      - {ip: 10.0.2.1, node: up2, iface: eth1}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: loopbacks (edge .1, up1 .2, up2 .3)
+    hosts:
+      - {ip: 10.255.0.1, node: edge, iface: lo}
+      - {ip: 10.255.0.2, node: up1, iface: lo}
+      - {ip: 10.255.0.3, node: up2, iface: lo}
+  - prefix: 192.168.9.0/24
+    use: lan
+    description: monitoring LAN (BMP on tcp/11019)
+    hosts:
+      - {ip: 192.168.9.1, node: edge, iface: eth3}
+      - {ip: 192.168.9.10, node: mon, iface: eth1}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: announced by up1 and up2 (up1 also sends 198.51.100.128/25 and 10.99.0.0/16)
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: announced by up2
+
+checks:
+  - name: "Task 1: the collector knows edge's two peers are up"
+    node: mon
+    via: sh
+    cmd: cat /run/bmp-state.json
+    jq: '[.peers | to_entries[] | select(.value == "up") | .key | select(startswith("10.0.1.1 ") or startswith("10.0.2.1 "))] | length == 2'
+    equals: "true"
+    hint: Configure a BMP target on edge that connects to 192.168.9.10 port 11019.
+  - name: "Task 1: edge streams its post-policy routes"
+    node: mon
+    via: sh
+    cmd: cat /run/bmp-state.json
+    jq: '[.post[] | keys[]] | index("203.0.113.0/24") != null'
+    equals: "true"
+    hint: Monitor ipv4 unicast post-policy on the BMP target.
+  - name: "Task 1: edge sends statistics reports"
+    node: mon
+    via: sh
+    cmd: cat /run/bmp-state.json
+    jq: '.stats | length >= 2'
+    equals: "true"
+    hint: Ask the BMP target for statistics every 10 seconds.
+  - name: "Task 2: the pre-policy view shows what up1 sent, the post-policy view what edge kept"
+    node: mon
+    via: sh
+    cmd: cat /run/bmp-state.json
+    jq: '([.pre | to_entries[] | select(.key | startswith("10.0.1.1 ")) | .value | has("198.51.100.128/25")] | any) and ([.post | to_entries[] | select(.key | startswith("10.0.1.1 ")) | .value | has("198.51.100.128/25")] | any | not)'
+    equals: "true"
+    hint: FRR can only report pre-policy routes it has kept. What does it need to keep them?
+
+tests:
+  - name: "Collector log"
+    node: mon
+    cmd: nf-bmp log 25
+    description: The last 25 BMP messages, one line each.
+  - name: "Collector RIB views"
+    node: mon
+    cmd: nf-bmp rib
+    description: Routes per peer before and after edge's inbound policy.

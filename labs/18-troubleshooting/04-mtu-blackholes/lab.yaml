@@ -1,0 +1,205 @@
+title: MTU black holes
+level: advanced
+duration: 60
+tags: [troubleshooting, mtu, pmtud, mss-clamping, gre, ipv6, icmp, frr]
+summary: Diagnose and fix three MTU black holes across a constrained WAN link—covering IPv4 PMTUD, IPv6 Packet Too Big, and TCP MSS clamping over a GRE overlay.
+objectives:
+  - Recognise the signature of an MTU black hole where small packets and TCP handshakes succeed while bulk transfers stall
+  - Measure the true Path MTU along a path with Don't Fragment pings and packet captures
+  - Diagnose broken IPv4 and IPv6 Path MTU Discovery when ICMP error messages are filtered
+  - Calculate overlay encapsulation overhead and apply TCP MSS clamping where PMTUD cannot be restored
+
+topology:
+  nodes:
+    client:
+      kind: host
+      config: client.sh
+      label: "client · branch"
+      pos: [80, 190]
+    r1:
+      kind: frr
+      config: r1.conf
+      label: "r1 · branch edge"
+      pos: [260, 190]
+      exec:
+        - "ip route del default dev eth0 2>/dev/null || true"
+        - "ip link set eth1 mtu 1500"
+        - "ip link set eth2 mtu 1500"
+        - "ip tunnel add gre1 mode gre local 10.255.0.1 remote 10.255.0.3 ttl 64"
+        - "ip addr add 10.0.10.0/31 dev gre1"
+        - "ip link set gre1 mtu 1476 up"
+        - "nft add table ip filter"
+        - "nft add chain ip filter forward '{ type filter hook forward priority 0; policy accept; }'"
+        - "nft add rule ip filter forward icmp type destination-unreachable icmp code frag-needed counter drop"
+    r2:
+      kind: frr
+      config: r2.conf
+      label: "r2 · WAN core"
+      pos: [440, 190]
+      exec:
+        - "ip route del default dev eth0 2>/dev/null || true"
+        - "ip link set eth1 mtu 1500"
+        - "ip link set eth2 mtu 1400"
+        - "nft add table ip6 filter"
+        - "nft add chain ip6 filter output '{ type filter hook output priority 0; policy accept; }'"
+        - "nft add rule ip6 filter output icmpv6 type packet-too-big counter drop"
+    r3:
+      kind: frr
+      config: r3.conf
+      label: "r3 · DC edge"
+      pos: [620, 190]
+      exec:
+        - "ip route del default dev eth0 2>/dev/null || true"
+        - "ip link set eth1 mtu 1400"
+        - "ip link set eth2 mtu 1500"
+        - "ip link set eth3 mtu 1500"
+        - "ip tunnel add gre1 mode gre local 10.255.0.3 remote 10.255.0.1 ttl 64"
+        - "ip addr add 10.0.10.1/31 dev gre1"
+        - "ip link set gre1 mtu 1476 up"
+    web:
+      kind: host
+      config: web.sh
+      label: "web · dual-stack app"
+      pos: [800, 100]
+    files:
+      kind: host
+      config: files.sh
+      label: "files · legacy server"
+      pos: [800, 280]
+  links:
+    - client:eth1 -- r1:eth1
+    - r1:eth2 -- r2:eth1
+    - r2:eth2 -- r3:eth1
+    - r3:eth2 -- web:eth1
+    - r3:eth3 -- files:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Branch LAN (IPv4)
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: client, iface: eth1}
+  - prefix: 2001:db8:1::/64
+    use: lan
+    description: Branch LAN (IPv6)
+    hosts:
+      - {ip: "2001:db8:1::1", node: r1, iface: eth1}
+      - {ip: "2001:db8:1::10", node: client, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Dual-stack web LAN (IPv4)
+    hosts:
+      - {ip: 192.168.2.1, node: r3, iface: eth2}
+      - {ip: 192.168.2.10, node: web, iface: eth1}
+  - prefix: 2001:db8:2::/64
+    use: lan
+    description: Dual-stack web LAN (IPv6)
+    hosts:
+      - {ip: "2001:db8:2::1", node: r3, iface: eth2}
+      - {ip: "2001:db8:2::10", node: web, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: Legacy file server LAN (reached over gre1)
+    hosts:
+      - {ip: 192.168.3.1, node: r3, iface: eth3}
+      - {ip: 192.168.3.10, node: files, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 (IPv4, MTU 1500)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 2001:db8:0:1::/127
+    use: p2p
+    description: r1 ↔ r2 (IPv6, MTU 1500)
+    hosts:
+      - {ip: "2001:db8:0:1::0", node: r1, iface: eth2}
+      - {ip: "2001:db8:0:1::1", node: r2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r2 ↔ r3 (IPv4, WAN MTU 1400)
+    hosts:
+      - {ip: 10.0.2.0, node: r2, iface: eth2}
+      - {ip: 10.0.2.1, node: r3, iface: eth1}
+  - prefix: 2001:db8:0:2::/127
+    use: p2p
+    description: r2 ↔ r3 (IPv6, WAN MTU 1400)
+    hosts:
+      - {ip: "2001:db8:0:2::0", node: r2, iface: eth2}
+      - {ip: "2001:db8:0:2::1", node: r3, iface: eth1}
+  - prefix: 10.0.10.0/31
+    use: p2p
+    description: gre1 overlay tunnel r1 ↔ r3
+    hosts:
+      - {ip: 10.0.10.0, node: r1, iface: gre1}
+      - {ip: 10.0.10.1, node: r3, iface: gre1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback
+    hosts: [{ip: 10.255.0.1, node: r1, iface: lo}]
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback
+    hosts: [{ip: 10.255.0.2, node: r2, iface: lo}]
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 loopback
+    hosts: [{ip: 10.255.0.3, node: r3, iface: lo}]
+
+checks:
+  - name: "Task 1: IPv4 bulk transfer from client to web completes over the 1400-byte WAN"
+    node: client
+    via: sh
+    cmd: 'ip route flush cache && timeout 8 iperf3 -c 192.168.2.10 -t 3 -b 5M -J | jq ".end.sum_received.bytes > 100000"'
+    contains: "true"
+    hint: "Send a 1450-byte DF ping from client to 192.168.2.10 and capture ICMP on r2 eth1 and r1 eth1. Does the error reach client?"
+  - name: "Task 2: IPv6 bulk transfer from client to web completes over the 1400-byte WAN"
+    node: client
+    via: sh
+    cmd: 'ip -6 route flush cache && timeout 8 iperf3 -6 -c 2001:db8:2::10 -t 3 -b 5M -J | jq ".end.sum_received.bytes > 100000"'
+    contains: "true"
+    hint: "Send a 1420-byte IPv6 ping from client to 2001:db8:2::10 and capture ICMPv6 on r2 eth1. Is Packet Too Big leaving r2?"
+  - name: "Task 3: IPv4 bulk download from files to client completes over gre1"
+    node: client
+    via: sh
+    cmd: 'ip route flush cache && timeout 8 iperf3 -c 192.168.3.10 -R -t 3 -b 5M -J | jq ".end.sum_received.bytes > 100000"'
+    contains: "true"
+    hint: "Calculate the inner MTU of gre1 over the 1400-byte WAN, and check what MSS is negotiated in the TCP SYN/SYN-ACK across r3."
+  - name: "Baseline: WAN link r2–r3 still has MTU 1400"
+    node: r2
+    via: sh
+    cmd: 'ip -j link show dev eth2'
+    jq: '.[0].mtu == 1400'
+    equals: "true"
+    hint: "Do not raise the carrier WAN link MTU on r2–r3; it is fixed at 1400 bytes."
+  - name: "Baseline: files keeps its locked-down firewall"
+    node: files
+    via: sh
+    cmd: 'nft list ruleset'
+    contains: "frag-needed"
+    hint: "Do not modify the firewall on files; solve Ticket 3 in the network."
+  - name: "Baseline: small pings work across all three paths"
+    node: client
+    via: sh
+    cmd: 'ping -c2 -W1 192.168.2.10 >/dev/null && ping -6 -c2 -W1 2001:db8:2::10 >/dev/null && ping -c2 -W1 192.168.3.10 >/dev/null && echo ok'
+    contains: "ok"
+    hint: "Basic L3 reachability must stay up on all three paths."
+
+tests:
+  - name: "Ticket 1: IPv4 transfer client → web (3 s)"
+    node: client
+    cmd: 'ip route flush cache && ping -c2 -W1 192.168.2.10 && timeout 8 iperf3 -c 192.168.2.10 -t 3 -b 5M | grep -E "sender|receiver" || echo "transfer stalled"'
+    description: "Small ping succeeds, then test a 5 Mbit/s IPv4 TCP transfer to web."
+  - name: "Ticket 1: DF ping probe (1450 B) client → web"
+    node: client
+    cmd: 'ip route flush cache && ping -M do -s 1450 -c3 -W1 192.168.2.10'
+    description: "Send 1478-byte IPv4 packets with Don't Fragment set to test Path MTU Discovery."
+  - name: "Ticket 2: IPv6 transfer client → web (3 s)"
+    node: client
+    cmd: 'ip -6 route flush cache && ping -6 -c2 -W1 2001:db8:2::10 && timeout 8 iperf3 -6 -c 2001:db8:2::10 -t 3 -b 5M | grep -E "sender|receiver" || echo "transfer stalled"'
+    description: "Small IPv6 ping succeeds, then test a 5 Mbit/s IPv6 TCP transfer to web."
+  - name: "Ticket 3: Download from files → client over gre1 (3 s)"
+    node: client
+    cmd: 'ip route flush cache && ping -c2 -W1 192.168.3.10 && timeout 8 iperf3 -c 192.168.3.10 -R -t 3 -b 5M | grep -E "sender|receiver" || echo "transfer stalled"'
+    description: "Small ping succeeds, then test a 5 Mbit/s TCP download from files over the GRE tunnel."

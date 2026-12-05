@@ -1,0 +1,181 @@
+title: IS-IS troubleshooting
+level: expert
+duration: 75
+tags: [isis, troubleshooting, frr, multi-area, operations]
+summary: Diagnose and repair six independent IS-IS faults across a multi-area FRR network using live state tables, counters, and packet captures.
+objectives:
+  - Isolate and repair IS-IS adjacency failures across Level 1 and Level 2 boundaries
+  - Diagnose control-plane drops using interface counters, PDU statistics, and packet captures
+  - Restore intended primary-path forwarding across a redundant Level 2 backbone
+  - Identify and resolve Link State Database instability across a multi-router domain
+
+topology:
+  nodes:
+    h1: {kind: host, config: h1.sh, label: "192.168.1.10", pos: [60, 220]}
+    r1:
+      {kind: frr, config: r1.conf, label: "FRR · L1", pos: [190, 220],
+       exec: [ip link set eth1 mtu 1500, ip link set eth2 mtu 1500, ip route del default dev eth0]}
+    r2:
+      {kind: frr, config: r2.conf, label: "FRR · L1/L2", pos: [330, 220],
+       exec: [ip link set eth1 mtu 1500, ip link set eth2 mtu 1500, ip link set eth3 mtu 1500]}
+    r3: {kind: frr, config: r3.conf, label: "FRR · North L2", pos: [490, 110]}
+    r4: {kind: frr, config: r4.conf, label: "FRR · South L2", pos: [490, 330]}
+    r5: {kind: frr, config: r5.conf, label: "FRR · East L2", pos: [650, 220]}
+    r6: {kind: frr, config: r6.conf, label: "FRR · Branch L2", pos: [650, 360]}
+    h2: {kind: host, config: h2.sh, label: "192.168.2.10", pos: [780, 220]}
+  links:
+    - h1:eth1 -- r1:eth2
+    - r1:eth1 -- r2:eth1
+    - r2:eth2 -- r3:eth1
+    - r2:eth3 -- r4:eth1
+    - r3:eth2 -- r5:eth1
+    - r4:eth2 -- r5:eth2
+    - r4:eth3 -- r6:eth1
+    - r5:eth3 -- h2:eth1
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 (west access link, L1)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth1}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r2 ↔ r3 (north-west backbone, L2 primary, metric 10)
+    hosts:
+      - {ip: 10.0.2.0, node: r2, iface: eth2}
+      - {ip: 10.0.2.1, node: r3, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: r2 ↔ r4 (south-west backbone, L2 backup, metric 40)
+    hosts:
+      - {ip: 10.0.3.0, node: r2, iface: eth3}
+      - {ip: 10.0.3.1, node: r4, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: r3 ↔ r5 (north-east backbone, L2 primary, metric 10)
+    hosts:
+      - {ip: 10.0.4.0, node: r3, iface: eth2}
+      - {ip: 10.0.4.1, node: r5, iface: eth1}
+  - prefix: 10.0.5.0/31
+    use: p2p
+    description: r4 ↔ r5 (south-east backbone, L2 backup, metric 10)
+    hosts:
+      - {ip: 10.0.5.0, node: r4, iface: eth2}
+      - {ip: 10.0.5.1, node: r5, iface: eth2}
+  - prefix: 10.0.6.0/31
+    use: p2p
+    description: r4 ↔ r6 (branch backbone link, L2, metric 10)
+    hosts:
+      - {ip: 10.0.6.0, node: r4, iface: eth3}
+      - {ip: 10.0.6.1, node: r6, iface: eth1}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: h1 access LAN behind r1
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth2}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: h2 server LAN behind r5
+    hosts:
+      - {ip: 192.168.2.1, node: r5, iface: eth3}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback (Area 49.0001, L1)
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback (Area 49.0001, L1/L2)
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 loopback (Area 49.0002, L2)
+    hosts:
+      - {ip: 10.255.0.3, node: r3, iface: lo}
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: r4 loopback (Area 49.0002, L2)
+    hosts:
+      - {ip: 10.255.0.4, node: r4, iface: lo}
+  - prefix: 10.255.0.5/32
+    use: loopback
+    description: r5 loopback (Area 49.0002, L2)
+    hosts:
+      - {ip: 10.255.0.5, node: r5, iface: lo}
+  - prefix: 10.255.0.6/32
+    use: loopback
+    description: r6 loopback (Area 49.0002, L2)
+    hosts:
+      - {ip: 10.255.0.6, node: r6, iface: lo}
+
+checks:
+  - name: "Task 1: r1 and r2 have an Up Level 1 adjacency on the west access link"
+    node: r1
+    cmd: show isis neighbor json
+    jq: '[.areas[].circuits[] | select(.interface=="eth1" and .level==1 and .state=="Up") | .adj] | join(",")'
+    equals: "r2"
+    hint: Compare `show isis summary` and `show isis neighbor` on r1 and r2.
+
+  - name: "Task 2: r2 and r3 have an Up Level 2 adjacency on the north-west backbone link"
+    node: r2
+    cmd: show isis neighbor json
+    jq: '[.areas[].circuits[] | select(.interface=="eth2" and .level==2 and .state=="Up") | .adj] | join(",")'
+    equals: "r3"
+    hint: Compare `show isis summary` and `show isis interface` on both ends of r2–r3.
+
+  - name: "Task 3: r3 and r5 have an Up Level 2 adjacency on the north-east backbone link"
+    node: r5
+    cmd: show isis neighbor json
+    jq: '[.areas[].circuits[] | select(.interface=="eth1" and .level==2 and .state=="Up")] | length'
+    equals: 1
+    hint: Compare `show isis summary` counters and `show running-config isisd` on both ends of r3–r5.
+
+  - name: "Task 4: r2 and r4 have an Up Level 2 adjacency on the south-west backbone link"
+    node: r2
+    cmd: show isis neighbor json
+    jq: '[.areas[].circuits[] | select(.interface=="eth3" and .level==2 and .state=="Up") | .adj] | join(",")'
+    equals: "r4"
+    hint: Compare `show isis neighbor` on both ends of r2–r4, then capture on the link and compare what each side sends.
+
+  - name: "Task 5: r2 routes 192.168.2.0/24 over the intended primary north path (r3)"
+    node: r2
+    cmd: show ip route 192.168.2.0/24 json
+    jq: '[.["192.168.2.0/24"][]? | select(.protocol=="isis") | .nexthops[].ip] | sort | join(",")'
+    equals: "10.0.2.1"
+    hint: Read the Level 2 LSP headers in `show isis database` on r2, router by router.
+
+  - name: "Task 6: r2's Level 2 LSDB is complete and stable (r2–r6)"
+    node: r2
+    cmd: show isis database json
+    jq: '[.areas[].levels[] | select(.id==2) | .lsps[] | select(.pduLen > 27 and (.lsp.id | test("\\.00-00$"))) | .lsp.id] | sort | join(",")'
+    equals: "r2.00-00,r3.00-00,r4.00-00,r5.00-00,r6.00-00"
+    hint: Run `show isis database` on r2 several times and compare the output, then compare `show isis summary` across the routers.
+
+  - name: "Task 6: h1 reaches both h2 (192.168.2.10) and r6 (10.255.0.6) end to end"
+    node: h1
+    via: sh
+    cmd: ping -c2 -W1 192.168.2.10 && ping -c2 -W1 10.255.0.6
+    contains: " 0% packet loss"
+    hint: Run `traceroute -n -q1 -w1 192.168.2.10` and `traceroute -n -q1 -w1 10.255.0.6` from h1 to isolate where packets stop.
+
+tests:
+  - name: "Traceroute h1 → h2"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+    description: "Trace h1 → h2; when all tickets are resolved, traffic crosses the primary north path r1–r2–r3–r5."
+  - name: "Traceroute h1 → r6 loopback"
+    node: h1
+    cmd: traceroute -n -q1 -w1 10.255.0.6
+    trace: true
+    description: "Verify end-to-end reachability from h1 to branch router r6 (10.255.0.6)."
+  - name: "Traceroute h2 → h1"
+    node: h2
+    cmd: traceroute -n -q1 -w1 192.168.1.10
+    trace: true
+    description: "Verify symmetric return path from h2 back to h1 across the primary north path."

@@ -1,0 +1,2698 @@
+title: The Internet, from CDN to you
+level: expert
+duration: 180
+tags: [internet, bgp, ixp, route-server, rpki, rov, cdn, anycast, dns, cgnat, ipv6, mpls, ldp, sr-mpls, srv6, l3vpn, isis, ospf, multicast, pim, igmp, ssm, msdp, mbgp, anycast-rp, frr, big-lab]
+summary: Fourteen networks, built the way real ones are, carry a web page from an anycast CDN to home users behind CGNAT. Tier-1s with LDP, SR-MPLS and SRv6 cores, regionals, IXPs with route servers, RPKI, DNS, two VPN customers, IPTV over SSM and inter-domain multicast with MSDP.
+objectives:
+  - Follow a web page from a home user's browser to a CDN cache and back, through DNS, CGNAT, an IXP and anycast
+  - Explain how BGP policy (customers, peers, providers) decides who carries whose traffic, and what a route leak would do
+  - See how RPKI route origin validation drops a hijacked more-specific of the CDN's prefix
+  - Compare three ways a tier-1 carries traffic across its core (LDP, SR-MPLS, SRv6), and follow an MPLS VPN through each
+  - Follow multicast from a join to a tree, with SSM for IPTV and ASM with an anycast RP, MSDP and MBGP between two networks
+
+# The network, its addressing and the map are generated from spec.yaml (scripts/labgen); see the
+# GENERATED marker at the end. Checks, tests and flows below are hand-written.
+#
+# Checks: `stage` and `box` feed the viewer's start-up checklist (docs/BIG_LABS.md):
+# stage is routers | igp | bgp | evpn | services, box is a group id from `groups:`.
+
+checks:
+  # ---- the baseline: true from the start, once the network has converged
+  - name: "Baseline: T1-B's core gives every router a segment routing label"
+    node: t1b-pe4
+    cmd: show ip route 198.18.32.6/32 json
+    jq: '[.["198.18.32.6/32"][0].nexthops[] | select(.fib) | .labels // [] | length > 0] | all'
+    equals: "true"
+    baseline: true
+    stage: igp
+    box: t1b
+  - name: "Baseline: every BGP session of T1-A's first route reflector is up"
+    node: t1a-p1
+    cmd: show bgp summary json
+    jq: '[.[] | .peers? // {} | .[] | .state] | (length > 0) and all(. == "Established")'
+    equals: "true"
+    baseline: true
+    stage: bgp
+    box: t1a
+  - name: "Baseline: every BGP session of T1-B's first route reflector is up"
+    node: t1b-p1
+    cmd: show bgp summary json
+    jq: '[.[] | .peers? // {} | .[] | .state] | (length > 0) and all(. == "Established")'
+    equals: "true"
+    baseline: true
+    stage: bgp
+    box: t1b
+  - name: "Baseline: every BGP session of T1-C's first route reflector is up"
+    node: t1c-p1
+    cmd: show bgp summary json
+    jq: '[.[] | .peers? // {} | .[] | .state] | (length > 0) and all(. == "Established")'
+    equals: "true"
+    baseline: true
+    stage: bgp
+    box: t1c
+  - name: "Baseline: IXP-2's route server has a session with every member"
+    node: ixp2-rs1
+    cmd: show bgp summary json
+    jq: '[.[] | .peers? // {} | .[] | .state] | (length > 0) and all(. == "Established")'
+    equals: "true"
+    baseline: true
+    stage: bgp
+    box: ixp2
+  - name: "Baseline: T1-A's edge has the validator's ROAs"
+    node: t1a-pe1
+    cmd: show rpki prefix-table
+    contains: "64505"
+    baseline: true
+    stage: bgp
+    box: t1a
+  - name: "Baseline: a home user in ISP 1 resolves www.shop.example"
+    node: isp1-user1
+    via: sh
+    cmd: dig +short +time=2 www.shop.example A
+    contains: 192.0.2.80
+    baseline: true
+    stage: services
+    box: isp1
+  - name: "Baseline: a home user in ISP 1 loads the shop's page from a CDN cache"
+    node: isp1-user1
+    via: sh
+    cmd: curl -sk -m 8 -D - -o /dev/null https://www.shop.example/
+    contains: "X-Served-By: cdn-cache"
+    baseline: true
+    stage: services
+    box: isp1
+  - name: "Baseline: the CDN's first cache reaches the origin"
+    node: cdn-cache1
+    via: sh
+    cmd: curl -s -m 5 http://203.0.113.10/
+    contains: shop.example
+    baseline: true
+    stage: services
+    box: cdn
+  - name: "Baseline: globex's two sites reach each other over T1-C's SRv6 VPN"
+    node: globex-pc1
+    via: sh
+    cmd: ping -c 3 -W 1 10.20.2.10
+    contains: " 0% packet loss"
+    baseline: true
+    stage: services
+    box: globex
+
+  - name: "Baseline: Regional 1's two rendezvous points are MSDP peers"
+    node: reg1-r1
+    cmd: show ip msdp peer 198.18.64.3
+    contains: established
+    baseline: true
+    stage: services
+    box: reg1
+  - name: "Baseline: ISP 1's rendezvous point has an MSDP session with Regional 1"
+    node: isp1-border1
+    cmd: show ip msdp peer 198.19.0.25
+    contains: established
+    baseline: true
+    stage: services
+    box: isp1
+  - name: "Baseline: Regional 1's office viewer gets the studio's channel"
+    node: reg1-viewer
+    via: sh
+    cmd: timeout 6 tcpdump -ni eth1 -c 5 dst 233.251.243.1 2>&1 | grep -o "5 packets captured"
+    contains: 5 packets captured
+    baseline: true
+    stage: services
+    box: reg1
+  - name: "Baseline: IPTV channel 1 reaches a home behind ISP 2's first BNG"
+    node: isp2-user1
+    via: sh
+    cmd: timeout 6 tcpdump -ni eth1 -c 5 src 198.18.132.10 and dst 232.2.2.1 2>&1 | grep -o "5 packets captured"
+    contains: 5 packets captured
+    baseline: true
+    stage: services
+    box: isp2
+
+tests:
+  - name: A home user's page loads (timings)
+    node: isp1-user1
+    cmd: tail -5 /var/log/browse.log
+    description: "Every 10 s: time to resolve, to connect, to finish TLS, and in total, with the address that answered."
+  - name: Which cache answered, and was it a hit?
+    node: isp2-user1
+    cmd: curl -sk -D - -o /dev/null https://www.shop.example/
+    description: The X-Served-By header names the cache; X-Cache says whether it had the page (HIT) or fetched it from the origin (MISS).
+  - name: The CDN's anycast prefix as ISP 1 sees it
+    node: isp1-border1
+    cmd: vtysh -c "show bgp ipv4 unicast 192.0.2.0/24"
+    description: Every path ISP 1's border has to the CDN, with its AS path, local preference and communities.
+  - name: CGNAT sessions on a BNG
+    node: isp1-bng1
+    cmd: conntrack -L -n 2>/dev/null | head -20
+    description: Each subscriber connection, with its private address and the public address and port it was given.
+  - name: An IXP route server's view
+    node: ixp1-rs1
+    cmd: vtysh -c "show bgp ipv4 unicast summary"
+    description: The members' sessions and how many routes each sends.
+  - name: RPKI validity of the CDN's routes
+    node: t1a-pe3
+    cmd: vtysh -c "show bgp ipv4 unicast 192.0.2.0/24"
+    description: Each path with its RPKI state (valid, invalid, not found).
+  - name: What a set-top box is watching
+    node: isp2-user1
+    cmd: tv
+    description: "The channel it joined and iperf's last reports: packets received and lost. Change channel with `tv on 232.2.2.2 198.18.132.10`, stop with `tv off`."
+  - name: IPTV state at the headend's router
+    node: isp2-core2
+    cmd: vtysh -c "show ip mroute"
+    description: "One (S,G) entry per channel someone watches: the source, the group, the interface it arrives on and the interfaces it is copied to."
+  - name: Sources Regional 1's RP has heard of
+    node: reg1-r3
+    cmd: vtysh -c "show ip msdp sa"
+    description: "The SA cache: each (source, group) with the RP that registered it. The studio registers at reg1-r1; reg1-r3 hears of it over MSDP."
+  - name: Where ISP 1 looks for the studio
+    node: isp1-border1
+    cmd: vtysh -c "show ip rpf 198.18.66.10"
+    description: "The RPF check: the route multicast from the studio must arrive on. MBGP's route (the MRIB) wins over the unicast one."
+  - name: MBGP, the routes for multicast
+    node: isp1-border1
+    cmd: vtysh -c "show bgp ipv4 multicast"
+    description: "BGP's ipv4 multicast family: the same kind of routes as unicast, used only for multicast's RPF check."
+
+# ---- Flows: the stories the viewer plays (docs/BIG_LABS.md, "Flow data"). Data only; nothing runs them yet.
+flows:
+  - id: page-load
+    title: "A home user loads the shop's page (IPv4, CGNAT, IXP, anycast)"
+    summary: From a laptop in ISP 1 to the nearest CDN cache. The BNG rewrites the source address (CGNAT), ISP 1 hands the packet to the CDN across IXP-1's peering LAN, and anycast picks the cache.
+    about:
+      watching: "isp1-user1 opening https://www.shop.example/ every 10 s: one TCP connection to 192.0.2.80, port 443, then TLS and the page."
+      why: "This is most of what the Internet does all day: a user in an access network fetching content from a CDN that has placed a cache close to them. Everything on the way is a business relationship expressed in BGP."
+      watch_for: "The source address changes once, at the BNG, from 100.64.11.x to 198.18.115.x. The destination never changes, yet which cache answers depends on where the user is."
+    from: {node: isp1-user1, ip: 100.64.11.100}
+    to: {node: cdn-cache1, ip: 192.0.2.80}
+    traffic: {proto: tcp, port: 443, app: "curl, every 10 s (a browser's page load)", running: true}
+    capture: "tcp port 443"
+    hops:
+      - {at: isp1-user1, say: "The laptop got 100.64.11.x by DHCP: shared address space (RFC 6598) that only works inside ISP 1. It sends the TLS connection to its gateway, the BNG.",
+         out: eth1, packet: {left: ["eth → BNG", "ipv4 100.64.11.x → 192.0.2.80", "tcp → 443"]},
+         why: [{cmd: "ip route get 192.0.2.80", via: sh, shows: "the route to the shop: via the BNG's address from DHCP, from a 100.64.11.x source"}]}
+      - {at: isp1-bng1, say: "The BNG is the subscriber's first router. Its CGNAT rule rewrites the source to one of 14 public addresses and a free port, and remembers the mapping so the answer can be sent back.",
+         in: eth3, out: [eth1, eth2], packet: {rewrite: ["ipv4 src 100.64.11.x → 198.18.115.x (CGNAT)", "tcp sport → a free port", "ipv4 ttl −1"]},
+         why: [{cmd: "conntrack -L -n -d 192.0.2.80", via: sh, shows: "the user's connection, with the original and the translated address and port"},
+               {cmd: "nft list table ip cgnat", via: sh, shows: "the snat rule: 100.64.11.0/24 to 198.18.115.1-14, except for ISP 1's own network"}]}
+      - {at: isp1-core1, say: "The core routes by OSPF towards the border that has the best BGP route to the CDN.",
+         in: eth3, out: eth1, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: isp1-border1, say: "The border has the CDN's prefix three ways: from both IXP-1 route servers (a peer, local preference 150) and from Regional 1 (a provider, 100). Peering is free, so it wins, and the packet goes out on the peering LAN.",
+         in: eth2, out: eth4, packet: {rewrite: ["eth → cdn-pop1's MAC on the peering LAN", "ipv4 ttl −1"]},
+         why: [{cmd: "show bgp ipv4 unicast 192.0.2.0/24", shows: "paths via the route servers (next hop cdn-pop1, 198.19.10.14) and via Regional 1, local preference 150 vs 100"}]}
+      - {at: ixp1-switch, say: "The IXP is a switch: it forwards the frame from ISP 1's port to the CDN's port. The route server is not in the path; it only told each member about the others.",
+         in: eth5, out: eth7}
+      - {at: cdn-pop1, say: "The PoP routes the anycast address to its cache. Every PoP does the same with the same address.",
+         in: eth2, out: eth3, packet: {rewrite: ["ipv4 ttl −1"]},
+         why: [{cmd: "show ip route 192.0.2.80", shows: "a static route to the cache's address on the PoP's LAN"}]}
+      - {at: cdn-cache1, say: "The cache holds 192.0.2.80 on its loopback, finishes TLS and serves the page, from its cache or after asking the origin.",
+         in: eth1}
+    story:
+      - {hop: 2, say: "CGNAT: the BNG swaps the private source for a shared public address and port"}
+      - {hop: 4, say: "Peering beats transit: the IXP route servers' path wins on local preference"}
+      - {hop: 5, say: "The IXP is just a switch; the route server is not in the path"}
+      - {hop: 6, say: "Anycast: the same address in six places, and BGP brought this user to PoP 1"}
+
+  - id: dns-lookup
+    title: "Finding www.shop.example (DNS)"
+    summary: Before any page loads, the laptop asks ISP 1's resolver for the address. The resolver asks the shop's authoritative servers and remembers the answer for a minute.
+    about:
+      watching: "isp1-user1's DNS question for www.shop.example to ISP 1's resolver, UDP port 53."
+      why: "Every page load starts here. The address the user gets back is the CDN's anycast address, the same for everyone."
+      watch_for: "The question never leaves ISP 1 on its way to the resolver and isn't translated by CGNAT: the resolver is inside ISP 1."
+    from: {node: isp1-user1, ip: 100.64.11.100}
+    to: {node: isp1-dns, ip: 198.18.114.53}
+    traffic: {proto: udp, port: 53, app: "dig / the browser's resolver", cmd: "dig www.shop.example"}
+    capture: "udp port 53"
+    hops:
+      - {at: isp1-user1, say: "DHCP told the laptop which resolver to use; it asks it for www.shop.example's address.",
+         out: eth1, packet: {left: ["eth → BNG", "ipv4 100.64.11.x → 198.18.114.53", "udp → 53", "dns query www.shop.example A"]},
+         why: [{cmd: "cat /etc/resolv.conf", via: sh, shows: "nameserver 198.18.114.53, from DHCP"}]}
+      - {at: isp1-bng1, say: "The destination is inside ISP 1, so the CGNAT rule leaves it alone.",
+         in: eth3, out: [eth1, eth2], packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: isp1-core1, say: "The resolver sits on the core's services LAN.",
+         in: eth3, out: eth5, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: isp1-dns, say: "unbound answers from its cache, or asks ns1 or ns2, the shop's authoritative servers, and keeps the answer for 60 s.",
+         in: eth1,
+         why: [{cmd: "tail /var/log/unbound.log", via: sh, shows: "the resolver's queries to the authoritative servers"}]}
+
+  - id: cache-miss
+    title: "A cache asks the origin (MPLS LDP and SR-MPLS across two tier-1s)"
+    summary: When the cache doesn't have the page, it fetches it from the origin behind T1-B. The request crosses T1-A on LDP labels and T1-B on segment routing labels, meeting at a peering link.
+    about:
+      watching: "cdn-cache1 fetching the page from the origin web server, 203.0.113.10, at most every 30 s (when its copy expires)."
+      why: "Two tier-1s, two ways to carry a packet across a core with labels. LDP hands out a label per destination on every link; segment routing derives labels from one number per router, sent in IS-IS."
+      watch_for: "Inside T1-A the label changes at every hop (LDP's labels are local). Inside T1-B it stays 16006 (pe2's index 6 plus the block's base 16000) until the last P router pops it."
+    from: {node: cdn-cache1, ip: 198.18.161.10}
+    to: {node: origin-web, ip: 203.0.113.10}
+    traffic: {proto: tcp, port: 80, app: "nginx proxy_pass, on a cache miss", running: true}
+    capture: "tcp port 80 or mpls"
+    hops:
+      - {at: cdn-cache1, say: "The cache sends the request from its own address, not the anycast one, so the answer comes back to this cache.",
+         out: eth1, packet: {left: ["eth → PoP", "ipv4 198.18.161.10 → 203.0.113.10", "tcp → 80"]}}
+      - {at: cdn-pop1, say: "PoP 1 buys transit from T1-A only. Its route to the origin comes from T1-A.",
+         in: eth3, out: eth1, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: t1a-pe1, say: "T1-A's edge looks the origin up in BGP: the next hop is t1a-pe4, the edge that peers with T1-B. It pushes pe4's LDP label and sends the packet into the core.",
+         in: eth4, out: eth1, packet: {push: ["mpls (LDP label for t1a-pe4)"], rewrite: ["ipv4 ttl −1"]},
+         why: [{cmd: "show bgp ipv4 unicast 203.0.113.0/24", shows: "learned from T1-B at pe4 (and pe3), next hop pe4 wins on IGP distance"},
+               {cmd: "show mpls ldp binding 198.18.16.8/32", shows: "the label p1 advertised for pe4's loopback"}]}
+      - {at: t1a-p1, say: "The P router swaps nothing it doesn't need to: pe4 is its neighbour, so it pops the label (penultimate hop popping) and forwards plain IP.",
+         in: eth4, out: eth5, packet: {pop: ["mpls"]},
+         why: [{cmd: "show mpls ldp binding 198.18.16.8/32", shows: "the labels for pe4's loopback from each neighbour: imp-null from pe4 itself, so p1 pops"}]}
+      - {at: t1a-pe4, say: "pe4 hands the packet to T1-B on the peering link.",
+         in: eth1, out: eth3, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: t1b-pe4, say: "T1-B's edge: the origin is behind pe2, whose segment routing index is 6, so the label is 16006 everywhere in T1-B. Four equal paths lead there.",
+         in: eth3, out: [eth1, eth2], packet: {push: ["mpls 16006 (prefix SID of t1b-pe2)"], rewrite: ["ipv4 ttl −1"]},
+         why: [{cmd: "show isis segment-routing node", shows: "each router's index and the label block, 16000-23999"},
+               {cmd: "show mpls table 16006", shows: "16006 for pe2's loopback, out to two P routers"}]}
+      - {at: t1b-p4, say: "The P router swaps 16006 for 16006: the same label, because every router computed it from the same index.",
+         in: eth5, out: [eth2, eth3]}
+      - {at: t1b-p2, say: "The last P router before pe2 pops the label.",
+         in: eth3, out: eth5, packet: {pop: ["mpls 16006"]}}
+      - {at: t1b-pe2, say: "pe2 routes the plain packet to its customer, the origin's router.",
+         in: eth1, out: eth5, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: origin-router, say: "The origin's own router: the web server is on its LAN.",
+         in: eth1, out: eth2, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: origin-web, say: "The origin answers the cache. The cache keeps the page for 30 s; until then, users near PoP 1 never reach this server.",
+         in: eth1}
+    story:
+      - {hop: 3, say: "T1-A: an LDP label for the exit router"}
+      - {hop: 4, say: "Penultimate hop popping: the last P router removes the label"}
+      - {hop: 6, say: "T1-B: segment routing, one label per destination router, the same on every hop"}
+
+  - id: page-load-v6
+    title: "The same page over IPv6: no NAT"
+    summary: A home user in ISP 2 loads the page over IPv6. The address the laptop configured for itself is the one the cache sees.
+    about:
+      watching: "isp2-user1 fetching https://www.shop.example/ over IPv6 (curl -6). Send it from the flow panel."
+      why: "IPv6 has enough addresses for every device, so access ISPs don't need CGNAT for it. Browsers try IPv6 first (happy eyeballs) and fall back to IPv4 if it doesn't answer quickly."
+      watch_for: "The source address is the same at the first hop and the last: 2001:db8:8:21::… from ISP 2's /64 for this BNG."
+    from: {node: isp2-user1, ip: "2001:db8:8:21::"}
+    to: {node: cdn-cache1, ip: "2001:db8:10::80"}
+    traffic: {proto: tcp, port: 443, app: "curl -6", cmd: "curl -6 -sk -o /dev/null -w '%{remote_ip}\\n' https://www.shop.example/"}
+    capture: "ip6 and tcp port 443"
+    hops:
+      - {at: isp2-user1, say: "The laptop built its address from the BNG's router advertisement (SLAAC) and uses the BNG's link-local address as its gateway.",
+         out: eth1, packet: {left: ["eth → BNG", "ipv6 2001:db8:8:21::… → 2001:db8:10::80", "tcp → 443"]},
+         why: [{cmd: "ip -6 route get 2001:db8:10::80", via: sh, shows: "the route to the shop over IPv6: via the BNG's link-local address, from the home's own global address"}]}
+      - {at: isp2-bng1, say: "No NAT for IPv6: the BNG only routes.",
+         in: eth3, out: [eth1, eth2], packet: {rewrite: ["ipv6 hop limit −1"]}}
+      - {at: isp2-core1, say: "OSPFv3 carries ISP 2's IPv6 routes, as OSPFv2 carries its IPv4 ones.",
+         in: eth3, out: eth1, packet: {rewrite: ["ipv6 hop limit −1"]}}
+      - {at: isp2-border1, say: "The border learned the CDN's IPv6 prefix from IXP-1's route servers on an IPv6 session of its own.",
+         in: eth2, out: eth4, packet: {rewrite: ["ipv6 hop limit −1"]},
+         why: [{cmd: "show bgp ipv6 unicast 2001:db8:10::/48", shows: "paths via the route servers' IPv6 addresses"}]}
+      - {at: ixp1-switch, say: "The same peering LAN carries both address families.",
+         in: eth6, out: eth7}
+      - {at: cdn-pop1, say: "The PoP routes the anycast IPv6 address to its cache.",
+         in: eth2, out: eth3, packet: {rewrite: ["ipv6 hop limit −1"]}}
+      - {at: cdn-cache1, say: "nginx sees the laptop's own address.",
+         in: eth1}
+
+  - id: vpn-mpls
+    title: "acme's branch to HQ: an MPLS L3VPN"
+    summary: acme's two sites are joined by T1-A's VPN. The PE pushes two labels, one to reach the other PE and one that says which customer the packet belongs to.
+    about:
+      watching: "A ping from acme's branch PC to its HQ PC. Send it from the flow panel."
+      why: "The oldest product a tier-1 sells to businesses: private routing between sites over a shared core. Customers' addresses can overlap; the VPN label keeps them apart."
+      watch_for: "Two labels in T1-A's core: the outer one (LDP) changes or disappears, the inner one (the VPN's) arrives untouched at the far PE."
+    from: {node: acme-pc2, ip: 10.10.2.10}
+    to: {node: acme-pc1, ip: 10.10.1.10}
+    traffic: {proto: icmp, app: ping, cmd: "ping -c 5 10.10.1.10"}
+    capture: "icmp or mpls"
+    hops:
+      - {at: acme-pc2, say: "The branch PC sends to HQ's address through its site router.",
+         out: eth1, packet: {left: ["eth → CE", "ipv4 10.10.2.10 → 10.10.1.10", "icmp echo"]}}
+      - {at: acme-ce2, say: "The CE learned HQ's subnet by eBGP from the provider. It knows nothing about labels.",
+         in: eth2, out: eth1, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: t1a-pe2, say: "The PE looks the destination up in VRF acme: the route came from pe1 with VPN label L. It pushes L, then pe1's LDP label on top.",
+         in: eth5, out: eth1, packet: {push: ["mpls (VPN label from pe1)", "mpls (LDP label for pe1)"], rewrite: ["ipv4 ttl −1"]},
+         why: [{cmd: "show bgp ipv4 vpn 10.10.1.0/24", shows: "the route from pe1 with its label and route target 64496:100"},
+               {cmd: "show ip route vrf acme 10.10.1.0/24", shows: "label stack: the LDP label and the VPN label"}]}
+      - {at: t1a-p2, say: "p2 is pe1's neighbour, so it pops the outer label. The VPN label is left for pe1.",
+         in: eth5, out: eth4, packet: {pop: ["mpls (LDP)"]},
+         why: [{cmd: "show mpls ldp binding 198.18.16.5/32", shows: "pe1's loopback: pe1 itself advertises imp-null, so p2 pops the outer label"}]}
+      - {at: t1a-pe1, say: "pe1 reads the VPN label, finds VRF acme and the route to HQ's subnet, and sends a plain packet to HQ's CE.",
+         in: eth2, out: eth5, packet: {pop: ["mpls (VPN)"], rewrite: ["ipv4 ttl −1"]}}
+      - {at: acme-ce1, say: "HQ's site router delivers it.",
+         in: eth1, out: eth2, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: acme-pc1, say: "HQ answers the same way back.",
+         in: eth1}
+
+  - id: vpn-srv6
+    title: "globex's sites: an SRv6 L3VPN"
+    summary: The same product as acme's, on T1-C's IPv6 core. Instead of labels, the PE wraps the packet in IPv6 to an address that means "pe2, VRF globex".
+    about:
+      watching: "A ping from globex's site 1 PC to its site 2 PC, every time you send it."
+      why: "SRv6 carries the VPN in plain IPv6: the outer destination is a SID, an address in pe2's locator (fc00:0:6::/48) whose function is 'decapsulate into VRF globex'. P routers only route IPv6."
+      watch_for: "The outer packet is IPv6 even though both PCs are IPv4. No MPLS anywhere."
+    from: {node: globex-pc1, ip: 10.20.1.10}
+    to: {node: globex-pc2, ip: 10.20.2.10}
+    traffic: {proto: icmp, app: ping, cmd: "ping -c 5 10.20.2.10"}
+    capture: "icmp or ip6"
+    hops:
+      - {at: globex-pc1, say: "Site 1's PC pings site 2 through its CE.",
+         out: eth1, packet: {left: ["eth → CE", "ipv4 10.20.1.10 → 10.20.2.10", "icmp echo"]}}
+      - {at: globex-ce1, say: "The CE routes to its provider, as acme's does.",
+         in: eth2, out: eth1, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: t1c-pe1, say: "pe1 finds the route in VRF globex with pe2's SID and encapsulates the whole IPv4 packet in IPv6 to that SID.",
+         in: eth5, out: eth2, packet: {push: ["ipv6 (pe1's loopback) → pe2's VPN SID in fc00:0:6::/48"], rewrite: ["ipv4 ttl −1"]},
+         why: [{cmd: "show bgp ipv4 vpn 10.20.2.0/24", shows: "the route from pe2 with its SRv6 SID"},
+               {cmd: "show segment-routing srv6 locator", shows: "this PE's own locator, fc00:0:5::/48"}]}
+      - {at: t1c-p2, say: "The P router routes the outer IPv6 packet by its locator prefix, learned in IS-IS, like any other route.",
+         in: eth4, out: eth5, packet: {rewrite: ["outer ipv6 hop limit −1"]},
+         why: [{cmd: "show ipv6 route fc00:0:6::/48", shows: "pe2's locator, an IS-IS route"}]}
+      - {at: t1c-pe2, say: "The SID's function: remove the IPv6 header and look the inner packet up in VRF globex (End.DT4).",
+         in: eth1, out: eth5, packet: {pop: ["ipv6 outer"], rewrite: ["ipv4 ttl −1"]},
+         why: [{cmd: "ip -6 route show table local | grep seg6local", via: sh, shows: "the kernel's seg6local route: action End.DT4 into the VRF's table"}]}
+      - {at: globex-ce2, say: "Site 2's router delivers it.",
+         in: eth1, out: eth2, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: globex-pc2, say: "Site 2's PC answers.",
+         in: eth1}
+
+  - id: iptv-join
+    title: "Tuning in: an IPTV channel join (IGMPv3, PIM-SSM)"
+    summary: A set-top box in ISP 2 asks for channel 1 from the headend. IGMPv3 tells its BNG; the BNG sends a PIM join for (headend, channel) hop by hop towards the headend, building one branch of the channel's tree.
+    about:
+      watching: "isp2-user1 joining 232.2.2.1 from 198.18.132.10 (`tv on 232.2.2.1 198.18.132.10`): one IGMPv3 report, then PIM joins every 60 s to keep the branch alive."
+      why: "This is how IPTV works in most access networks: source-specific multicast (SSM). The receiver names the source as well as the group, so no rendezvous point is needed and nobody else can inject a stream into the channel."
+      watch_for: "The join goes up towards the source, the opposite way to the video. Each router decides where to send it with the RPF check: the interface its own route to the source uses."
+    from: {node: isp2-user1, ip: 100.64.21.100}
+    to: {node: isp2-core2, ip: 224.0.0.13}
+    traffic: {proto: igmp, app: "tv (iperf joining the group)", cmd: "tv on 232.2.2.1 198.18.132.10"}
+    capture: "igmp or pim"
+    hops:
+      - {at: isp2-user1, say: "Joining the channel makes the kernel send an IGMPv3 membership report to 224.0.0.22: include 232.2.2.1, from 198.18.132.10 only.",
+         out: eth1, packet: {left: ["eth → 01:00:5e:00:00:16", "ipv4 100.64.21.x → 224.0.0.22 (ttl 1, router alert)", "igmp v3 report: INCLUDE 232.2.2.1 {198.18.132.10}"]},
+         why: [{cmd: "ip maddr show dev eth1", via: sh, shows: "232.2.2.1 among the groups the interface listens to"}]}
+      - {at: isp2-bng1, say: "The BNG is the LAN's IGMP querier. It records the membership, then looks up the source: its route to 198.18.132.10 points at core2, so it sends a PIM (S,G) join to core2.",
+         in: eth3, out: eth2, packet: {left: ["eth → 01:00:5e:00:00:0d", "ipv4 → 224.0.0.13 (all PIM routers, ttl 1)", "pim v2 join/prune: join (198.18.132.10, 232.2.2.1), upstream neighbour core2"]},
+         why: [{cmd: "show ip igmp sources | include Interface|232.2.2.1", shows: "232.2.2.1 from 198.18.132.10 on lan"},
+               {cmd: "show ip rpf 198.18.132.10", shows: "the RPF interface eth2 and neighbour core2"},
+               {cmd: "show ip mroute 232.2.2.1", shows: "(198.18.132.10, 232.2.2.1): in eth2, out lan"}]}
+      - {at: isp2-core2, say: "core2 is the headend's own router: the source is on its LAN, so the join stops here. It adds eth3 to the channel's outgoing interfaces and starts copying the video down it.",
+         in: eth3,
+         why: [{cmd: "show ip mroute 232.2.2.1", shows: "(198.18.132.10, 232.2.2.1): in lan, out eth3 (and eth4 if the other neighbourhood watches)"},
+               {cmd: "show ip pim join | include Interface|232.2.2.1", shows: "the join from bng1 on eth3, with its expiry timer"}]}
+    story:
+      - {hop: 1, say: "IGMPv3 names the source: this is what makes SSM possible"}
+      - {hop: 2, say: "The RPF check: the join goes out where the route to the source points"}
+      - {hop: 3, say: "The first router with the source attached ends the join; the branch is built"}
+
+  - id: iptv-stream
+    title: "Channel 1 on its way to the homes (SSM tree)"
+    summary: The headend sends each channel once. core2 copies it onto every branch that joined, and each BNG puts it on its subscribers' LAN.
+    about:
+      watching: "232.2.2.1 from the headend: 10 packets a second of 200 bytes, always on."
+      why: "Multicast sends one copy per link, however many people watch. A unicast stream would cost one copy per viewer on every link."
+      watch_for: "The destination is the group, never a viewer's address. At core2 one packet becomes one per branch."
+    from: {node: isp2-headend, ip: 198.18.132.10}
+    to: {node: isp2-user1, ip: 232.2.2.1}
+    traffic: {proto: udp, port: 5001, app: "iperf, the headend's channel 1", running: true}
+    capture: "dst 232.2.2.1"
+    hops:
+      - {at: isp2-headend, say: "The headend sends the channel to the group address with TTL 16. It doesn't know or care who watches.",
+         out: eth1, packet: {left: ["eth → 01:00:5e:02:02:01", "ipv4 198.18.132.10 → 232.2.2.1 (ttl 16)", "udp → 5001"]}}
+      - {at: isp2-core2, say: "The packet passes the RPF check (it arrived on the interface towards its source), so core2 copies it to every outgoing interface in the (S,G) entry: one per neighbourhood that watches.",
+         in: eth5, out: [eth3, eth4], packet: {rewrite: ["ipv4 ttl −1", "copied once per outgoing interface"]},
+         why: [{cmd: "show ip mroute 232.2.2.1", shows: "in lan, out the BNGs that joined"},
+               {cmd: "ip mroute show to 232.2.2.1", via: sh, shows: "the kernel's multicast forwarding cache: Iif and Oifs, as pimd installed them"}]}
+      - {at: isp2-bng1, say: "The BNG forwards it onto the subscribers' LAN because a set-top box there asked for it.",
+         in: eth2, out: eth3, packet: {rewrite: ["ipv4 ttl −1"]},
+         why: [{cmd: "show ip multicast count | include Source|232.2.2.1", shows: "packets forwarded for each (S,G)"}]}
+      - {at: isp2-user1, say: "The set-top box (iperf) receives the stream; `tv` shows the packets arriving and any lost.",
+         in: eth1,
+         why: [{cmd: "tv", via: sh, shows: "the channel and iperf's last reports"}]}
+
+  - id: iptv-graft
+    title: "A second home tunes in: grafting a branch"
+    summary: When a home behind ISP 2's other BNG asks for the same channel, its BNG sends a join to core2, which only has to add one more outgoing interface to a tree that already exists.
+    about:
+      watching: "isp2-user2 joining channel 1 (`tv on 232.2.2.1 198.18.132.10`), while isp2-user1 already watches it."
+      why: "A tree grows from where it already is: the join travels only until it meets a router that already has the channel."
+      watch_for: "core2 does not ask the headend for anything: the source still sends one copy, and core2 makes one more."
+    from: {node: isp2-user2, ip: 100.64.22.100}
+    to: {node: isp2-core2, ip: 224.0.0.13}
+    traffic: {proto: igmp, app: "tv (iperf joining the group)", cmd: "tv on 232.2.2.1 198.18.132.10"}
+    capture: "igmp or pim"
+    hops:
+      - {at: isp2-user2, say: "Same IGMPv3 report as the first home's, on a different BNG's LAN.",
+         out: eth1, packet: {left: ["ipv4 100.64.22.x → 224.0.0.22", "igmp v3 report: INCLUDE 232.2.2.1 {198.18.132.10}"]}}
+      - {at: isp2-bng2, say: "bng2 has no state for the channel yet. Its route to the headend points at core2, so it sends its own (S,G) join there.",
+         in: eth3, out: eth2, packet: {left: ["ipv4 → 224.0.0.13", "pim v2 join (198.18.132.10, 232.2.2.1), upstream neighbour core2"]},
+         why: [{cmd: "show ip rpf 198.18.132.10", shows: "RPF interface eth2, neighbour core2"},
+               {cmd: "show ip pim neighbor", shows: "the PIM neighbours a join can be sent to"}]}
+      - {at: isp2-core2, say: "core2 already forwards the channel to bng1. It adds eth4 to the same (S,G) entry: the graft.",
+         in: eth4,
+         why: [{cmd: "show ip mroute 232.2.2.1", shows: "the same entry, now with two outgoing interfaces"}]}
+
+  - id: channel-change
+    title: "Changing channel: leave, prune, join"
+    summary: Switching from channel 1 to channel 2 leaves one group and joins another. The BNG checks nobody else on its LAN still watches, then prunes channel 1 and joins channel 2 towards the headend.
+    about:
+      watching: "isp2-user1 changing channel: `tv on 232.2.2.2 198.18.132.10` (send it from the flow panel); `tv on 232.2.2.1 198.18.132.10` goes back."
+      why: "Pruning is what keeps multicast cheap: a branch that no one watches is cut, so links carry only the channels someone is watching right now."
+      watch_for: "The leave isn't instant: the BNG first asks the LAN whether anyone else still wants channel 1 (a group-and-source-specific query), and prunes only when no one answers."
+    from: {node: isp2-user1, ip: 100.64.21.100}
+    to: {node: isp2-core2, ip: 224.0.0.13}
+    traffic: {proto: igmp, app: "tv (zap: back to channel 1 after a minute)", cmd: "tv zap 232.2.2.2 198.18.132.10"}
+    capture: "igmp or pim"
+    hops:
+      - {at: isp2-user1, say: "Closing channel 1's socket sends an IGMPv3 report that blocks the old source; opening channel 2's sends one that allows the new one.",
+         out: eth1, packet: {left: ["ipv4 → 224.0.0.22", "igmp v3 report: BLOCK 232.2.2.1 {198.18.132.10}", "then: ALLOW 232.2.2.2 {198.18.132.10}"]}}
+      - {at: isp2-bng1, say: "The BNG queries the LAN for channel 1 from that source; when nobody answers, it sends core2 one PIM join/prune message: prune channel 1, join channel 2.",
+         in: eth3, out: eth2, packet: {left: ["ipv4 → 224.0.0.13", "pim v2 join/prune: prune (198.18.132.10, 232.2.2.1), join (198.18.132.10, 232.2.2.2)"]},
+         why: [{cmd: "show ip igmp sources | include Interface|232.2.2", shows: "channel 2 now, channel 1 gone"},
+               {cmd: "show ip mroute | include Source|232.2.2", shows: "the (S,G) for channel 2; channel 1's entry ages out"}]}
+      - {at: isp2-core2, say: "core2 removes eth3 from channel 1's outgoing interfaces (if bng2 still watches, channel 1 keeps flowing there) and adds it to channel 2's.",
+         in: eth3,
+         why: [{cmd: "show ip mroute | include Source|232.2.2", shows: "each channel with only the branches that still watch it"}]}
+
+  - id: studio-shared-tree
+    title: "Regional 1's viewer joins the studio channel (ASM, the shared tree)"
+    summary: In any-source multicast the viewer names only the group. Its router joins towards the rendezvous point, the one place that knows the sources; the anycast RP address means the nearest of two RPs answers.
+    about:
+      watching: "reg1-viewer joining 233.251.243.1 (any source), at boot and whenever you send `tv on 233.251.243.1`."
+      why: "ASM is the older model: receivers don't know who sends. Routers meet at the rendezvous point (RP): sources register there and receivers join there. Regional 1 runs two RPs with one address (anycast RP), so losing one isn't losing the RP."
+      watch_for: "The join is (*,G): any source, towards the RP address 198.18.64.100, not towards a source."
+    from: {node: reg1-viewer, ip: 198.18.67.10}
+    to: {node: reg1-r3, ip: 198.18.64.100}
+    traffic: {proto: igmp, app: "tv", cmd: "tv on 233.251.243.1"}
+    capture: "igmp or pim"
+    hops:
+      - {at: reg1-viewer, say: "An IGMPv3 report that excludes nothing: any source for 233.251.243.1 (a GLOP group: 233.x.y.z where x.y is the AS number, 64499 = 251.243).",
+         out: eth1, packet: {left: ["ipv4 198.18.67.10 → 224.0.0.22", "igmp v3 report: EXCLUDE 233.251.243.1 {} (any source)"]}}
+      - {at: reg1-r4, say: "r4 knows the RP's address, 198.18.64.100. Two routers hold it; OSPF says r3 is closer (cost 10 against 20 to r1), so the (*,G) join goes to r3.",
+         in: eth4, out: eth2, packet: {left: ["ipv4 → 224.0.0.13", "pim v2 join (*, 233.251.243.1), RP 198.18.64.100, upstream neighbour r3"]},
+         why: [{cmd: "show ip pim rp-info", shows: "RP 198.18.64.100 for 224.0.0.0/4"},
+               {cmd: "show ip rpf 198.18.64.100", shows: "RPF interface eth2, towards r3"}]}
+      - {at: reg1-r3, say: "r3 holds the RP address on its rp interface: it is the RP for this join. It records (*,G) with r4 downstream. It knows the studio only through MSDP, because the studio registered at r1.",
+         in: eth3,
+         why: [{cmd: "show ip mroute 233.251.243.1", shows: "(*, 233.251.243.1) with eth3 (towards r4) outgoing, and an (S,G) for the studio"},
+               {cmd: "show ip msdp sa 233.251.243.1", shows: "the studio's (S,G), learned from r1"}]}
+
+  - id: studio-msdp-sa
+    title: "The studio registers, and MSDP tells the other RPs"
+    summary: The studio's router registers its new source with the nearest RP, r1. r1 tells r3 in an MSDP Source-Active message, and r3 passes it to ISP 1's RP, filtering out the admin-scoped internal feed.
+    about:
+      watching: "The studio's first packets to 233.251.243.1 and 239.64.1.1, and the SA messages that repeat every 60 s while it sends."
+      why: "With anycast RP, a source registers at one RP and receivers may join at another. MSDP (a TCP session, port 639, between RPs) shares the sources each RP has. Between ASes, MSDP is how one domain learns another's sources."
+      watch_for: "The register is unicast, a multicast packet inside a PIM message to the RP address. The SA carries the source, the group and the originating RP (r1's loopback, not the shared address)."
+    from: {node: reg1-studio, ip: 198.18.66.10}
+    to: {node: isp1-border1, ip: 198.19.0.24}
+    traffic: {proto: tcp, port: 639, app: "MSDP (pimd)", running: true}
+    capture: "pim or tcp port 639"
+    hops:
+      - {at: reg1-studio, say: "The studio sends to 233.251.243.1 (public) and 239.64.1.1 (an internal feed): plain UDP to the group, TTL 16.",
+         out: eth1, packet: {left: ["ipv4 198.18.66.10 → 233.251.243.1", "udp → 5001"]}}
+      - {at: reg1-r2, say: "r2 is the source's designated router. It wraps the packet in a PIM register and sends it, unicast, to the RP address; OSPF's nearest holder is r1 (cost 10 against 30 to r3).",
+         in: eth4, out: eth1, packet: {push: ["ipv4 198.18.66.1 → 198.18.64.100", "pim v2 register"]},
+         why: [{cmd: "show ip pim upstream | include Iif|233.251.243.1", shows: "(198.18.66.10, 233.251.243.1) in the register state (RegJoin, then RegPrune)"}]}
+      - {at: reg1-r1, say: "r1 decapsulates the register and creates the SA. It has no receivers of its own, so it sends a register-stop; the source keeps sending null registers every minute to stay known. The SA goes to the other anycast RP, r3, over MSDP.",
+         in: eth1, out: eth2, packet: {pop: ["pim register"], left: ["ipv4 198.18.64.1 → 198.18.64.3", "tcp → 639", "msdp SA: (198.18.66.10, 233.251.243.1), (198.18.66.10, 239.64.1.1), RP 198.18.64.1"]},
+         why: [{cmd: "show ip msdp sa", shows: "the two (S,G)s, local, originated by this RP"},
+               {cmd: "show ip msdp peer", shows: "r3 (198.18.64.3) established, and the SAs sent to it"}]}
+      - {at: reg1-r3, say: "r3 accepts the SA (it came straight from the RP that created it) and has receivers, so it joins (S,G) towards the studio. It forwards the SA to its other MSDP peer, ISP 1's RP; the out filter drops 239.64.1.1, which is meant to stay inside Regional 1.",
+         in: eth1, out: eth4, packet: {left: ["ipv4 198.19.0.25 → 198.19.0.24", "tcp → 639", "msdp SA: (198.18.66.10, 233.251.243.1), RP 198.18.64.1"]},
+         why: [{cmd: "show ip msdp sa", shows: "both (S,G)s, from peer r1"},
+               {cmd: "show running-config | include sa-filter", shows: "the NO-ADMIN-SCOPE filter towards ISP 1"}]}
+      - {at: isp1-border1, say: "ISP 1's RP runs the peer-RPF check: its route towards the SA's RP, 198.18.64.1, must point at the peer that sent it. The unicast route goes via the IXP; the MBGP route points here, so the SA is kept. With a receiver of its own it joins towards the source now.",
+         in: eth3,
+         why: [{cmd: "show ip msdp sa", shows: "233.251.243.1 from 198.18.66.10, RP 198.18.64.1; no 239.64.1.1"},
+               {cmd: "show ip rpf 198.18.64.1", shows: "via 198.19.0.25 on eth3: the MBGP route"}]}
+    story:
+      - {hop: 2, say: "Register: the first packets travel to the RP inside unicast PIM messages"}
+      - {hop: 3, say: "MSDP: one RP tells the other about its source"}
+      - {hop: 4, say: "Across the AS boundary only what policy allows: 239/8 stays home"}
+
+  - id: studio-spt
+    title: "The studio channel to the viewer: shortest-path tree"
+    summary: The first packets reach the viewer down the shared tree through r3. Then r4 switches to the shortest path from the source, through r1, and prunes the source off the shared tree.
+    about:
+      watching: "233.251.243.1 from the studio to reg1-viewer, 10 packets a second."
+      why: "The RP is a meeting point, not necessarily on the best path. Once the receiver's router has seen the source's address, it joins the source directly (the SPT switchover), and FRR does that on the first packet."
+      watch_for: "r4's incoming interface for (S,G) is eth1 (towards r1), while its (*,G) still points at r3. r4 sends r3 an (S,G,rpt) prune: 'don't send me this source down the shared tree'."
+    from: {node: reg1-studio, ip: 198.18.66.10}
+    to: {node: reg1-viewer, ip: 233.251.243.1}
+    traffic: {proto: udp, port: 5001, app: "iperf, the studio channel", running: true}
+    capture: "dst 233.251.243.1"
+    hops:
+      - {at: reg1-studio, say: "The studio sends the channel to the group.",
+         out: eth1, packet: {left: ["ipv4 198.18.66.10 → 233.251.243.1 (ttl 16)", "udp → 5001"]}}
+      - {at: reg1-r2, say: "r2 has two joins for this source: from r1 (the viewer's shortest path) and from r3 (ISP 1's branch). It copies the packet to both.",
+         in: eth4, out: [eth1, eth2], packet: {rewrite: ["ipv4 ttl −1", "copied once per outgoing interface"]},
+         why: [{cmd: "show ip mroute 233.251.243.1", shows: "(198.18.66.10, 233.251.243.1): in lan, out eth1 and eth2"}]}
+      - {at: reg1-r1, say: "r1 is on the viewer's shortest path to the source (costs 20 + 10, against 10 + 30 through r3), so r4's (S,G) join came here.",
+         in: eth1, out: eth3, packet: {rewrite: ["ipv4 ttl −1"]},
+         why: [{cmd: "show ip pim join | include Interface|233.251.243.1", shows: "the (S,G) join from r4 on eth3"}]}
+      - {at: reg1-r4, say: "r4 receives the source on the shortest-path tree and has pruned it off the shared tree at r3.",
+         in: eth1, out: eth4, packet: {rewrite: ["ipv4 ttl −1"]},
+         why: [{cmd: "show ip mroute 233.251.243.1", shows: "(*,G) in eth2 (towards the RP), (S,G) in eth1 (towards the source), flag SPT"},
+               {cmd: "show ip pim upstream | include Iif|233.251.243.1", shows: "the (S,G) in state Joined and the (S,G,rpt) prune towards r3"}]}
+      - {at: reg1-viewer, say: "The viewer receives the channel; `tv` shows it.",
+         in: eth1}
+    story:
+      - {hop: 3, say: "The shortest path from the source, not through the RP"}
+      - {hop: 4, say: "SPT switchover: an (S,G) join to r1, an RP-bit prune to r3"}
+
+  - id: inter-as-join
+    title: "A home in ISP 1 joins Regional 1's channel (MSDP, MBGP)"
+    summary: ISP 1 has its own RP. A home user's join reaches it; the RP knows the studio from Regional 1's SA, and joins towards the source across the AS boundary, on the direct link that MBGP chose, not the IXP that unicast uses.
+    about:
+      watching: "isp1-user1 watching 233.251.243.1 from boot (IGMPv2: no source lists in ISP 1)."
+      why: "Two ASes, two RPs, two PIM domains. MSDP carries the sources between them; MBGP carries routes that only multicast's RPF check uses, so multicast can take a different path from unicast. Here unicast prefers the IXP (a peer) but the IXP's LAN runs no PIM."
+      watch_for: "At isp1-border1 the join goes out eth3 to reg1-r3, although the unicast route to the studio goes out eth4 to the IXP."
+    from: {node: isp1-user1, ip: 100.64.11.100}
+    to: {node: reg1-r3, ip: 198.19.0.25}
+    traffic: {proto: igmp, app: "tv", cmd: "tv on 233.251.243.1"}
+    capture: "igmp or pim"
+    hops:
+      - {at: isp1-user1, say: "ISP 1's routers speak IGMPv2, so the report only names the group.",
+         out: eth1, packet: {left: ["ipv4 100.64.11.x → 233.251.243.1 (ttl 1)", "igmp v2 membership report 233.251.243.1"]}}
+      - {at: isp1-bng1, say: "The BNG sends a (*,G) join towards ISP 1's RP, isp1-border1's loopback 198.18.112.1.",
+         in: eth3, out: eth1, packet: {left: ["ipv4 → 224.0.0.13", "pim v2 join (*, 233.251.243.1), RP 198.18.112.1"]},
+         why: [{cmd: "show ip igmp groups | include Interface|233.251.243.1", shows: "233.251.243.1, version 2, on lan"},
+               {cmd: "show ip pim rp-info", shows: "RP 198.18.112.1"}]}
+      - {at: isp1-core1, say: "The core passes the (*,G) join on towards the RP.",
+         in: eth3, out: eth1, packet: {left: ["pim v2 join (*, 233.251.243.1)"]}}
+      - {at: isp1-border1, say: "The RP has the studio in its SA cache, so it joins (S,G) towards it. The RPF check looks in the MRIB first: MBGP's route for 198.18.64.0/20 points at reg1-r3 over the direct link (eth3). The unicast route, via the IXP (eth4), is never used for multicast.",
+         in: eth2, out: eth3, packet: {left: ["ipv4 198.19.0.24 → 224.0.0.13", "pim v2 join (198.18.66.10, 233.251.243.1)"]},
+         why: [{cmd: "show ip rpf 198.18.66.10", shows: "via 198.19.0.25, eth3, from the MRIB"},
+               {cmd: "show bgp ipv4 multicast 198.18.66.10", shows: "198.18.64.0/20 from reg1-r3"},
+               {cmd: "show ip route 198.18.66.10", shows: "the unicast route: via the IXP, 198.19.10.10"}]}
+      - {at: reg1-r3, say: "reg1-r3 already has (S,G) for the studio; it adds eth4, ISP 1's link, to the outgoing interfaces.",
+         in: eth4,
+         why: [{cmd: "show ip mroute 233.251.243.1", shows: "the (S,G) with eth4 outgoing"}]}
+    story:
+      - {hop: 2, say: "ISP 1's own RP: each AS keeps its own PIM domain"}
+      - {hop: 4, say: "MBGP: multicast's RPF takes the direct link, not the IXP"}
+
+  # ---- Three friends in three cities play one online game (user, 2026-12-02): long paths across the
+  # Internet that meet at one server, one player per access ISP, and faults that make them reroute.
+  - id: game-isp3
+    title: "Online game 1: a player in ISP 3 (a public address, no NAT)"
+    summary: One of three friends playing together. ISP 3 gives each home a public address of its own, so this player's packets keep their source all the way to the game server, eleven routers and four networks later.
+    about:
+      watching: "isp3-user2's game sending 20 small UDP updates a second to the game server (203.0.113.20, port 27015); the server answers each one."
+      why: "Games feel every millisecond and every lost packet. The path crosses ISP 3, Regional 1 and T1-B before reaching the hosting network, and no one in the middle knows it's a game."
+      watch_for: "The source address never changes (no CGNAT in ISP 3). In T1-B's core the packet briefly wears an MPLS label: segment routing's label for the exit router, popped one hop before it."
+    from: {node: isp3-user2, ip: 198.18.149.100}
+    to: {node: game-server, ip: 203.0.113.20}
+    traffic: {proto: udp, port: 27015, app: "the game: 20 updates a second, each answered by the server", running: true}
+    hops:
+      - {at: isp3-user2, say: "The game sends its moves from the home's own public address, given by DHCP.",
+         out: eth1, packet: {left: ["eth → BNG", "ipv4 198.18.149.x → 203.0.113.20", "udp → 27015", "the player's moves"]},
+         why: [{cmd: "ip route get 203.0.113.20", via: sh, shows: "the default route: everything goes to the BNG"}]}
+      - {at: isp3-bng2, say: "ISP 3's BNG routes it on unchanged: no translation here, only a lower TTL.",
+         in: eth3, out: eth2, packet: {rewrite: ["ipv4 ttl −1"]},
+         why: [{cmd: "show ip route 203.0.113.20", shows: "a BGP route learned from the ISP's route reflectors"}]}
+      - {at: isp3-core2, say: "The core carries it towards the border that has the best way out.",
+         in: eth4, out: eth1, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: isp3-border2, say: "ISP 3 buys transit from two regionals; border 2's provider, Regional 1, has the best route to the hosting network.",
+         in: eth2, out: eth3, packet: {rewrite: ["ipv4 ttl −1"]},
+         why: [{cmd: "show bgp ipv4 unicast 203.0.113.20", shows: "every path to 203.0.113.0/24 and the one chosen (the shortest AS path)"}]}
+      - {at: reg1-r4, say: "Into Regional 1, a customer's packet for the rest of the Internet.",
+         in: eth3, out: eth1, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: reg1-r1, in: eth3, out: eth1, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: reg1-r2, say: "Regional 1 hands it to T1-B, the hosting network's provider.",
+         in: eth1, out: eth3, packet: {rewrite: ["ipv4 ttl −1"]},
+         why: [{cmd: "show bgp ipv4 unicast 203.0.113.20", shows: "the path through T1-B (AS64497) to AS64506"}]}
+      - {at: t1b-pe1, say: "T1-B's edge pushes the segment-routing label of pe2, the router where this packet leaves T1-B.",
+         in: eth3, out: eth2, packet: {push: ["mpls label 16006 (pe2's prefix SID)"], rewrite: ["ipv4 ttl −1"]},
+         why: [{cmd: "show ip route 203.0.113.20", shows: "the BGP next hop pe2, reached with label 16006"}]}
+      - {at: t1b-p2, say: "p2 is pe2's neighbour, so it pops the label: pe2 gets a plain IP packet.",
+         in: eth4, out: eth5, packet: {pop: ["mpls label 16006"]},
+         why: [{cmd: "show mpls table 16006", shows: "label 16006, outgoing implicit-null towards pe2"}]}
+      - {at: t1b-pe2, say: "pe2 sends it to its customer, the hosting network.",
+         in: eth1, out: eth5, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: origin-router, say: "The hosting network's router delivers it to the game server's LAN.",
+         in: eth1, out: eth4, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: game-server, say: "The server reads the move and answers straight back to 198.18.149.x.",
+         in: eth1}
+    try:
+      - {kind: link, target: "t1b-p2:eth4--t1b-pe1:eth2", say: "Inside T1-B: its IGP finds another way through the core in about a second, and the label is the same."}
+      - {kind: link, target: "isp3-border2:eth3--reg1-r4:eth3", say: "ISP 3's link to Regional 1: BGP moves the game to border 1 and Regional 3, then T1-C's SRv6 core, then T1-B. Two more routers, a whole other route."}
+
+  - id: game-isp1
+    title: "Online game 2: a player in ISP 1 (behind CGNAT)"
+    summary: The second friend, in ISP 1, shares a public address with other homes. The BNG rewrites the source address and port, and remembers the mapping so the server's answers find their way back.
+    about:
+      watching: "isp1-user2's game, 20 UDP updates a second to the same server as the other two players."
+      why: "Most games work through CGNAT because the player always speaks first: the BNG's mapping lets the answers in. Hosting a game from home is another story."
+      watch_for: "The source address changes once, at the BNG, from 100.64.12.x to one of ISP 1's shared public addresses. The answers come back by a shorter path than the moves went out: BGP picks each direction on its own."
+    from: {node: isp1-user2, ip: 100.64.12.100}
+    to: {node: game-server, ip: 203.0.113.20}
+    traffic: {proto: udp, port: 27015, app: "the game: 20 updates a second, each answered by the server", running: true}
+    hops:
+      - {at: isp1-user2, say: "The game sends from the home's 100.64.12.x address, shared address space that only works inside ISP 1.",
+         out: eth1, packet: {left: ["eth → BNG", "ipv4 100.64.12.x → 203.0.113.20", "udp → 27015", "the player's moves"]}}
+      - {at: isp1-bng2, say: "CGNAT: the BNG swaps the private source for a shared public address and port, and keeps the mapping for the answers.",
+         in: eth3, out: eth1, packet: {rewrite: ["ipv4 src 100.64.12.x → 198.18.115.16-31 (CGNAT)", "udp source port may change", "ipv4 ttl −1"]},
+         why: [{cmd: "conntrack -L -p udp --dport 27015 -n", via: sh, shows: "the mapping: the home's address and port, and the public ones it got"}]}
+      - {at: isp1-core1, in: eth4, out: eth1, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: isp1-border1, say: "ISP 1's border 1 buys from Regional 1.",
+         in: eth2, out: eth3, packet: {rewrite: ["ipv4 ttl −1"]},
+         why: [{cmd: "show bgp ipv4 unicast 203.0.113.20", shows: "the paths to the hosting network and the one chosen"}]}
+      - {at: reg1-r3, in: eth4, out: eth2, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: reg1-r2, say: "Regional 1 hands it to T1-B, the same way the ISP 3 player's packets went.",
+         in: eth2, out: eth3, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: t1b-pe1, say: "Into T1-B's segment-routing core with pe2's label.",
+         in: eth3, out: eth2, packet: {push: ["mpls label 16006 (pe2's prefix SID)"], rewrite: ["ipv4 ttl −1"]}}
+      - {at: t1b-p2, in: eth4, out: eth5, packet: {pop: ["mpls label 16006"]}}
+      - {at: t1b-pe2, in: eth1, out: eth5, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: origin-router, in: eth1, out: eth4, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: game-server, say: "The server sees a player at ISP 1's public address, not 100.64.12.x, and answers there.",
+         in: eth1}
+    try:
+      - {kind: link, target: "isp1-border1:eth3--reg1-r3:eth4", say: "ISP 1's link to Regional 1: border 2 takes over through Regional 2 straight into T1-B, and the game keeps its public address."}
+      - {kind: link, target: "t1b-p2:eth4--t1b-pe1:eth2", say: "Inside T1-B: both the ISP 1 and ISP 3 players cross this link, so both reroute at once."}
+
+  - id: game-isp2
+    title: "Online game 3: a player in ISP 2 (behind CGNAT, another way in)"
+    summary: The third friend, in ISP 2, reaches the same server through Regional 2, which hands traffic to T1-B right at the edge where the hosting network connects. The shortest of the three paths.
+    about:
+      watching: "isp2-user2's game, 20 UDP updates a second to the shared server."
+      why: "Three players, three ISPs, three paths: the server doesn't care how each one arrives, but each player's lag does."
+      watch_for: "No MPLS on this path: Regional 2's provider edge is pe2 itself, so the packet never crosses T1-B's core. Compare the hop count with the other two players."
+    from: {node: isp2-user2, ip: 100.64.22.100}
+    to: {node: game-server, ip: 203.0.113.20}
+    traffic: {proto: udp, port: 27015, app: "the game: 20 updates a second, each answered by the server", running: true}
+    hops:
+      - {at: isp2-user2, say: "The game sends from 100.64.22.x behind ISP 2's CGNAT.",
+         out: eth1, packet: {left: ["eth → BNG", "ipv4 100.64.22.x → 203.0.113.20", "udp → 27015", "the player's moves"]}}
+      - {at: isp2-bng2, say: "CGNAT, as in ISP 1: a shared public address from 198.18.131.16/28.",
+         in: eth3, out: eth1, packet: {rewrite: ["ipv4 src 100.64.22.x → 198.18.131.16-31 (CGNAT)", "udp source port may change", "ipv4 ttl −1"]},
+         why: [{cmd: "conntrack -L -p udp --dport 27015 -n", via: sh, shows: "the CGNAT mapping for the game"}]}
+      - {at: isp2-core1, in: eth4, out: eth1, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: isp2-border1, in: eth2, out: eth3, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: reg2-r4, say: "Into Regional 2.",
+         in: eth3, out: eth1, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: reg2-r1, say: "Regional 2 buys from T1-B at pe2, the same edge router the hosting network uses.",
+         in: eth3, out: eth4, packet: {rewrite: ["ipv4 ttl −1"]},
+         why: [{cmd: "show bgp ipv4 unicast 203.0.113.20", shows: "the path through T1-B, one AS hop from the hosting network"}]}
+      - {at: t1b-pe2, say: "In and out of T1-B on one router: no core, no label.",
+         in: eth3, out: eth5, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: origin-router, in: eth1, out: eth4, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: game-server, in: eth1}
+    try:
+      - {kind: link, target: "reg2-r1:eth4--t1b-pe2:eth3", say: "Regional 2's link to T1-B: it falls back to its other provider, T1-C, and the game crosses T1-C's SRv6 core and T1-B's core. Six more routers."}
+
+# ---- GENERATED by scripts/labgen from spec.yaml: edit spec.yaml, then re-run labgen (everything below is rewritten) ----
+topology:
+  nodes:
+    acme-ce1:
+      kind: frr
+      config: acme-ce1.conf
+      init: acme-ce1-init.sh
+      label: acme HQ · CE
+      pos: [110, 125]
+    acme-ce2:
+      kind: frr
+      config: acme-ce2.conf
+      init: acme-ce2-init.sh
+      label: acme branch · CE
+      pos: [290, 125]
+    origin-router:
+      kind: frr
+      config: origin-router.conf
+      init: origin-router-init.sh
+      label: Origin router
+      pos: [764, 125]
+    globex-ce1:
+      kind: frr
+      config: globex-ce1.conf
+      init: globex-ce1-init.sh
+      label: globex site 1 · CE
+      pos: [2530, 125]
+    globex-ce2:
+      kind: frr
+      config: globex-ce2.conf
+      init: globex-ce2-init.sh
+      label: globex site 2 · CE
+      pos: [2710, 125]
+    t1a-p1:
+      kind: frr
+      config: t1a-p1.conf
+      init: t1a-p1-init.sh
+      label: P router · route reflector
+      pos: [132, 332]
+    t1a-p2:
+      kind: frr
+      config: t1a-p2.conf
+      init: t1a-p2-init.sh
+      label: P router · route reflector
+      pos: [358, 332]
+    t1a-p3:
+      kind: frr
+      config: t1a-p3.conf
+      init: t1a-p3-init.sh
+      label: P router
+      pos: [582, 332]
+    t1a-p4:
+      kind: frr
+      config: t1a-p4.conf
+      init: t1a-p4-init.sh
+      label: P router
+      pos: [808, 332]
+    t1a-pe1:
+      kind: frr
+      config: t1a-pe1.conf
+      init: t1a-pe1-init.sh
+      label: Provider edge
+      pos: [132, 458]
+    t1a-pe2:
+      kind: frr
+      config: t1a-pe2.conf
+      init: t1a-pe2-init.sh
+      label: Provider edge
+      pos: [358, 458]
+    t1a-pe3:
+      kind: frr
+      config: t1a-pe3.conf
+      init: t1a-pe3-init.sh
+      label: Provider edge
+      pos: [582, 458]
+    t1a-pe4:
+      kind: frr
+      config: t1a-pe4.conf
+      init: t1a-pe4-init.sh
+      label: Provider edge
+      pos: [808, 458]
+    t1b-p1:
+      kind: frr
+      config: t1b-p1.conf
+      init: t1b-p1-init.sh
+      label: P router · route reflector
+      pos: [1072, 332]
+    t1b-p2:
+      kind: frr
+      config: t1b-p2.conf
+      init: t1b-p2-init.sh
+      label: P router · route reflector
+      pos: [1298, 332]
+    t1b-p3:
+      kind: frr
+      config: t1b-p3.conf
+      init: t1b-p3-init.sh
+      label: P router
+      pos: [1522, 332]
+    t1b-p4:
+      kind: frr
+      config: t1b-p4.conf
+      init: t1b-p4-init.sh
+      label: P router
+      pos: [1748, 332]
+    t1b-pe1:
+      kind: frr
+      config: t1b-pe1.conf
+      init: t1b-pe1-init.sh
+      label: Provider edge
+      pos: [1072, 458]
+    t1b-pe2:
+      kind: frr
+      config: t1b-pe2.conf
+      init: t1b-pe2-init.sh
+      label: Provider edge
+      pos: [1298, 458]
+    t1b-pe3:
+      kind: frr
+      config: t1b-pe3.conf
+      init: t1b-pe3-init.sh
+      label: Provider edge
+      pos: [1522, 458]
+    t1b-pe4:
+      kind: frr
+      config: t1b-pe4.conf
+      init: t1b-pe4-init.sh
+      label: Provider edge
+      pos: [1748, 458]
+    t1c-p1:
+      kind: frr
+      config: t1c-p1.conf
+      init: t1c-p1-init.sh
+      label: P router · route reflector
+      pos: [2012, 332]
+    t1c-p2:
+      kind: frr
+      config: t1c-p2.conf
+      init: t1c-p2-init.sh
+      label: P router · route reflector
+      pos: [2238, 332]
+    t1c-p3:
+      kind: frr
+      config: t1c-p3.conf
+      init: t1c-p3-init.sh
+      label: P router
+      pos: [2462, 332]
+    t1c-p4:
+      kind: frr
+      config: t1c-p4.conf
+      init: t1c-p4-init.sh
+      label: P router
+      pos: [2688, 332]
+    t1c-pe1:
+      kind: frr
+      config: t1c-pe1.conf
+      init: t1c-pe1-init.sh
+      label: Provider edge
+      pos: [2012, 458]
+    t1c-pe2:
+      kind: frr
+      config: t1c-pe2.conf
+      init: t1c-pe2-init.sh
+      label: Provider edge
+      pos: [2238, 458]
+    t1c-pe3:
+      kind: frr
+      config: t1c-pe3.conf
+      init: t1c-pe3-init.sh
+      label: Provider edge
+      pos: [2462, 458]
+    t1c-pe4:
+      kind: frr
+      config: t1c-pe4.conf
+      init: t1c-pe4-init.sh
+      label: Provider edge
+      pos: [2688, 458]
+    cdn-pop1:
+      kind: frr
+      config: cdn-pop1.conf
+      init: cdn-pop1-init.sh
+      label: PoP router
+      pos: [252, 630]
+    cdn-pop2:
+      kind: frr
+      config: cdn-pop2.conf
+      init: cdn-pop2-init.sh
+      label: PoP router
+      pos: [715, 630]
+    cdn-pop3:
+      kind: frr
+      config: cdn-pop3.conf
+      init: cdn-pop3-init.sh
+      label: PoP router
+      pos: [1178, 630]
+    cdn-pop4:
+      kind: frr
+      config: cdn-pop4.conf
+      init: cdn-pop4-init.sh
+      label: PoP router
+      pos: [1642, 630]
+    cdn-pop5:
+      kind: frr
+      config: cdn-pop5.conf
+      init: cdn-pop5-init.sh
+      label: PoP router
+      pos: [2105, 630]
+    cdn-pop6:
+      kind: frr
+      config: cdn-pop6.conf
+      init: cdn-pop6-init.sh
+      label: PoP router
+      pos: [2568, 630]
+    ixp1-switch:
+      kind: host
+      config: ixp1-switch.sh
+      label: Peering LAN switch
+      pos: [885, 895]
+      env: &id001 {NF_LISTEN: 'tcp:22'}
+    ixp1-rs1:
+      kind: frr
+      config: ixp1-rs1.conf
+      init: ixp1-rs1-init.sh
+      label: Route server
+      pos: [812, 1005]
+    ixp1-rs2:
+      kind: frr
+      config: ixp1-rs2.conf
+      init: ixp1-rs2-init.sh
+      label: Route server
+      pos: [958, 1005]
+    ixp2-switch:
+      kind: host
+      config: ixp2-switch.sh
+      label: Peering LAN switch
+      pos: [1915, 895]
+      env: *id001
+    ixp2-rs1:
+      kind: frr
+      config: ixp2-rs1.conf
+      init: ixp2-rs1-init.sh
+      label: Route server
+      pos: [1842, 1005]
+    ixp2-rs2:
+      kind: frr
+      config: ixp2-rs2.conf
+      init: ixp2-rs2-init.sh
+      label: Route server
+      pos: [1988, 1005]
+    reg1-r1:
+      kind: frr
+      config: reg1-r1.conf
+      init: reg1-r1-init.sh
+      label: Transit edge
+      pos: [108, 950]
+    reg1-r2:
+      kind: frr
+      config: reg1-r2.conf
+      init: reg1-r2-init.sh
+      label: Transit edge
+      pos: [282, 950]
+    reg1-r3:
+      kind: frr
+      config: reg1-r3.conf
+      init: reg1-r3-init.sh
+      label: Customer edge · IXP
+      pos: [458, 950]
+    reg1-r4:
+      kind: frr
+      config: reg1-r4.conf
+      init: reg1-r4-init.sh
+      label: Customer edge
+      pos: [632, 950]
+    reg2-r1:
+      kind: frr
+      config: reg2-r1.conf
+      init: reg2-r1-init.sh
+      label: Transit edge
+      pos: [1138, 950]
+    reg2-r2:
+      kind: frr
+      config: reg2-r2.conf
+      init: reg2-r2-init.sh
+      label: Transit edge
+      pos: [1312, 950]
+    reg2-r3:
+      kind: frr
+      config: reg2-r3.conf
+      init: reg2-r3-init.sh
+      label: Customer edge · IXP
+      pos: [1488, 950]
+    reg2-r4:
+      kind: frr
+      config: reg2-r4.conf
+      init: reg2-r4-init.sh
+      label: Customer edge
+      pos: [1662, 950]
+    reg3-r1:
+      kind: frr
+      config: reg3-r1.conf
+      init: reg3-r1-init.sh
+      label: Transit edge
+      pos: [2168, 950]
+    reg3-r2:
+      kind: frr
+      config: reg3-r2.conf
+      init: reg3-r2-init.sh
+      label: Transit edge
+      pos: [2342, 950]
+    reg3-r3:
+      kind: frr
+      config: reg3-r3.conf
+      init: reg3-r3-init.sh
+      label: Customer edge · IXP
+      pos: [2518, 950]
+    reg3-r4:
+      kind: frr
+      config: reg3-r4.conf
+      init: reg3-r4-init.sh
+      label: Customer edge
+      pos: [2692, 950]
+    as64507:
+      kind: frr
+      config: as64507.conf
+      init: as64507-init.sh
+      label: AS64507 · a customer of Regional 3
+      pos: [2920, 950]
+    isp1-border1:
+      kind: frr
+      config: isp1-border1.conf
+      init: isp1-border1-init.sh
+      label: Border
+      pos: [245, 1173]
+    isp1-border2:
+      kind: frr
+      config: isp1-border2.conf
+      init: isp1-border2-init.sh
+      label: Border
+      pos: [695, 1173]
+    isp1-core1:
+      kind: frr
+      config: isp1-core1.conf
+      init: isp1-core1-init.sh
+      label: Core · route reflector
+      pos: [245, 1240]
+    isp1-core2:
+      kind: frr
+      config: isp1-core2.conf
+      init: isp1-core2-init.sh
+      label: Core · route reflector
+      pos: [695, 1240]
+    isp1-bng1:
+      kind: frr
+      config: isp1-bng1.conf
+      init: isp1-bng1-init.sh
+      label: BNG · DHCP, CGNAT, IPv6 RA
+      pos: [245, 1307]
+    isp1-bng2:
+      kind: frr
+      config: isp1-bng2.conf
+      init: isp1-bng2-init.sh
+      label: BNG · DHCP, CGNAT, IPv6 RA
+      pos: [695, 1307]
+    isp2-border1:
+      kind: frr
+      config: isp2-border1.conf
+      init: isp2-border1-init.sh
+      label: Border
+      pos: [1185, 1173]
+    isp2-border2:
+      kind: frr
+      config: isp2-border2.conf
+      init: isp2-border2-init.sh
+      label: Border
+      pos: [1635, 1173]
+    isp2-core1:
+      kind: frr
+      config: isp2-core1.conf
+      init: isp2-core1-init.sh
+      label: Core · route reflector
+      pos: [1185, 1240]
+    isp2-core2:
+      kind: frr
+      config: isp2-core2.conf
+      init: isp2-core2-init.sh
+      label: Core · route reflector
+      pos: [1635, 1240]
+    isp2-bng1:
+      kind: frr
+      config: isp2-bng1.conf
+      init: isp2-bng1-init.sh
+      label: BNG · DHCP, CGNAT, IPv6 RA
+      pos: [1185, 1307]
+    isp2-bng2:
+      kind: frr
+      config: isp2-bng2.conf
+      init: isp2-bng2-init.sh
+      label: BNG · DHCP, CGNAT, IPv6 RA
+      pos: [1635, 1307]
+    isp3-border1:
+      kind: frr
+      config: isp3-border1.conf
+      init: isp3-border1-init.sh
+      label: Border
+      pos: [2125, 1173]
+    isp3-border2:
+      kind: frr
+      config: isp3-border2.conf
+      init: isp3-border2-init.sh
+      label: Border
+      pos: [2575, 1173]
+    isp3-core1:
+      kind: frr
+      config: isp3-core1.conf
+      init: isp3-core1-init.sh
+      label: Core · route reflector
+      pos: [2125, 1240]
+    isp3-core2:
+      kind: frr
+      config: isp3-core2.conf
+      init: isp3-core2-init.sh
+      label: Core · route reflector
+      pos: [2575, 1240]
+    isp3-bng1:
+      kind: frr
+      config: isp3-bng1.conf
+      init: isp3-bng1-init.sh
+      label: BNG · DHCP, public IPv4, IPv6 RA
+      pos: [2125, 1307]
+    isp3-bng2:
+      kind: frr
+      config: isp3-bng2.conf
+      init: isp3-bng2-init.sh
+      label: BNG · DHCP, public IPv4, IPv6 RA
+      pos: [2575, 1307]
+    origin-web:
+      kind: host
+      config: origin-web.sh
+      label: Origin web server
+      pos: [930, 95]
+    ns1:
+      kind: host
+      config: ns1.sh
+      label: ns1 · shop.example (nsd)
+      pos: [1060, 150]
+      env: *id001
+    game-server:
+      kind: host
+      config: game-server.sh
+      label: Game server · UDP 27015
+      pos: [1120, 75]
+    ns2:
+      kind: host
+      config: ns2.sh
+      label: ns2 · shop.example (nsd)
+      pos: [860, 705]
+      env: *id001
+    reg1-studio:
+      kind: host
+      config: reg1-studio.sh
+      label: Studio · 233.251.243.1 (+ 239.64.1.1 internal)
+      pos: [300, 1000]
+    reg1-viewer:
+      kind: host
+      config: reg1-viewer.sh
+      label: Office viewer
+      pos: [660, 1000]
+    isp2-headend:
+      kind: host
+      config: isp2-headend.sh
+      label: IPTV headend · 232.2.2.1-3 (SSM)
+      pos: [1780, 1170]
+    rpki:
+      kind: host
+      config: rpki.sh
+      label: RPKI validator · stayrtr
+      pos: [1370, 110]
+      env: *id001
+    cdn-cache1:
+      kind: host
+      config: cdn-cache1.sh
+      label: Cache · nginx, TLS
+      pos: [252, 715]
+      env: *id001
+    cdn-cache2:
+      kind: host
+      config: cdn-cache2.sh
+      label: Cache · nginx, TLS
+      pos: [715, 715]
+      env: *id001
+    cdn-cache3:
+      kind: host
+      config: cdn-cache3.sh
+      label: Cache · nginx, TLS
+      pos: [1178, 715]
+      env: *id001
+    cdn-cache4:
+      kind: host
+      config: cdn-cache4.sh
+      label: Cache · nginx, TLS
+      pos: [1642, 715]
+      env: *id001
+    cdn-cache5:
+      kind: host
+      config: cdn-cache5.sh
+      label: Cache · nginx, TLS
+      pos: [2105, 715]
+      env: *id001
+    cdn-cache6:
+      kind: host
+      config: cdn-cache6.sh
+      label: Cache · nginx, TLS
+      pos: [2568, 715]
+      env: *id001
+    isp1-user1:
+      kind: host
+      config: isp1-user1.sh
+      label: Home user · DHCP, dual-stack
+      pos: [245, 1392]
+      env: *id001
+    isp1-user2:
+      kind: host
+      config: isp1-user2.sh
+      label: Home user · DHCP, dual-stack
+      pos: [695, 1392]
+      env: *id001
+    isp2-user1:
+      kind: host
+      config: isp2-user1.sh
+      label: Home user · DHCP, dual-stack
+      pos: [1185, 1392]
+      env: *id001
+    isp2-user2:
+      kind: host
+      config: isp2-user2.sh
+      label: Home user · DHCP, dual-stack
+      pos: [1635, 1392]
+      env: *id001
+    isp3-user1:
+      kind: host
+      config: isp3-user1.sh
+      label: Home user · DHCP, dual-stack
+      pos: [2125, 1392]
+      env: *id001
+    isp3-user2:
+      kind: host
+      config: isp3-user2.sh
+      label: Home user · DHCP, dual-stack
+      pos: [2575, 1392]
+      env: *id001
+    isp1-dns:
+      kind: host
+      config: isp1-dns.sh
+      label: Recursive resolver · unbound
+      pos: [840, 1240]
+      env: *id001
+    isp2-dns:
+      kind: host
+      config: isp2-dns.sh
+      label: Recursive resolver · unbound
+      pos: [1780, 1240]
+      env: *id001
+    isp3-dns:
+      kind: host
+      config: isp3-dns.sh
+      label: Recursive resolver · unbound
+      pos: [2720, 1240]
+      env: *id001
+    acme-pc1:
+      kind: host
+      config: acme-pc1.sh
+      label: acme HQ
+      pos: [110, 210]
+    acme-pc2:
+      kind: host
+      config: acme-pc2.sh
+      label: acme branch
+      pos: [345, 230]
+    globex-pc1:
+      kind: host
+      config: globex-pc1.sh
+      label: globex site 1
+      pos: [2530, 210]
+    globex-pc2:
+      kind: host
+      config: globex-pc2.sh
+      label: globex site 2
+      pos: [2765, 230]
+  links:
+  - t1a-p1:eth1 -- t1a-p2:eth1
+  - t1a-p1:eth2 -- t1a-p3:eth1
+  - t1a-p1:eth3 -- t1a-p4:eth1
+  - t1a-p2:eth2 -- t1a-p3:eth2
+  - t1a-p2:eth3 -- t1a-p4:eth2
+  - t1a-p3:eth3 -- t1a-p4:eth3
+  - t1a-p1:eth4 -- t1a-pe1:eth1
+  - t1a-p1:eth5 -- t1a-pe4:eth1
+  - t1a-p2:eth4 -- t1a-pe1:eth2
+  - t1a-p2:eth5 -- t1a-pe2:eth1
+  - t1a-p3:eth4 -- t1a-pe2:eth2
+  - t1a-p3:eth5 -- t1a-pe3:eth1
+  - t1a-p4:eth4 -- t1a-pe3:eth2
+  - t1a-p4:eth5 -- t1a-pe4:eth2
+  - t1b-p1:eth1 -- t1b-p2:eth1
+  - t1b-p1:eth2 -- t1b-p3:eth1
+  - t1b-p1:eth3 -- t1b-p4:eth1
+  - t1b-p2:eth2 -- t1b-p3:eth2
+  - t1b-p2:eth3 -- t1b-p4:eth2
+  - t1b-p3:eth3 -- t1b-p4:eth3
+  - t1b-p1:eth4 -- t1b-pe1:eth1
+  - t1b-p1:eth5 -- t1b-pe4:eth1
+  - t1b-p2:eth4 -- t1b-pe1:eth2
+  - t1b-p2:eth5 -- t1b-pe2:eth1
+  - t1b-p3:eth4 -- t1b-pe2:eth2
+  - t1b-p3:eth5 -- t1b-pe3:eth1
+  - t1b-p4:eth4 -- t1b-pe3:eth2
+  - t1b-p4:eth5 -- t1b-pe4:eth2
+  - t1c-p1:eth1 -- t1c-p2:eth1
+  - t1c-p1:eth2 -- t1c-p3:eth1
+  - t1c-p1:eth3 -- t1c-p4:eth1
+  - t1c-p2:eth2 -- t1c-p3:eth2
+  - t1c-p2:eth3 -- t1c-p4:eth2
+  - t1c-p3:eth3 -- t1c-p4:eth3
+  - t1c-p1:eth4 -- t1c-pe1:eth1
+  - t1c-p1:eth5 -- t1c-pe4:eth1
+  - t1c-p2:eth4 -- t1c-pe1:eth2
+  - t1c-p2:eth5 -- t1c-pe2:eth1
+  - t1c-p3:eth4 -- t1c-pe2:eth2
+  - t1c-p3:eth5 -- t1c-pe3:eth1
+  - t1c-p4:eth4 -- t1c-pe3:eth2
+  - t1c-p4:eth5 -- t1c-pe4:eth2
+  - reg1-r1:eth1 -- reg1-r2:eth1
+  - reg1-r1:eth2 -- reg1-r3:eth1
+  - reg1-r1:eth3 -- reg1-r4:eth1
+  - reg1-r2:eth2 -- reg1-r3:eth2
+  - reg1-r3:eth3 -- reg1-r4:eth2
+  - reg2-r1:eth1 -- reg2-r2:eth1
+  - reg2-r1:eth2 -- reg2-r3:eth1
+  - reg2-r1:eth3 -- reg2-r4:eth1
+  - reg2-r2:eth2 -- reg2-r3:eth2
+  - reg2-r3:eth3 -- reg2-r4:eth2
+  - reg3-r1:eth1 -- reg3-r2:eth1
+  - reg3-r1:eth2 -- reg3-r3:eth1
+  - reg3-r1:eth3 -- reg3-r4:eth1
+  - reg3-r2:eth2 -- reg3-r3:eth2
+  - reg3-r3:eth3 -- reg3-r4:eth2
+  - isp1-border1:eth1 -- isp1-border2:eth1
+  - isp1-border1:eth2 -- isp1-core1:eth1
+  - isp1-border2:eth2 -- isp1-core2:eth1
+  - isp1-core1:eth2 -- isp1-core2:eth2
+  - isp1-core1:eth3 -- isp1-bng1:eth1
+  - isp1-core1:eth4 -- isp1-bng2:eth1
+  - isp1-core2:eth3 -- isp1-bng1:eth2
+  - isp1-core2:eth4 -- isp1-bng2:eth2
+  - isp2-border1:eth1 -- isp2-border2:eth1
+  - isp2-border1:eth2 -- isp2-core1:eth1
+  - isp2-border2:eth2 -- isp2-core2:eth1
+  - isp2-core1:eth2 -- isp2-core2:eth2
+  - isp2-core1:eth3 -- isp2-bng1:eth1
+  - isp2-core1:eth4 -- isp2-bng2:eth1
+  - isp2-core2:eth3 -- isp2-bng1:eth2
+  - isp2-core2:eth4 -- isp2-bng2:eth2
+  - isp3-border1:eth1 -- isp3-border2:eth1
+  - isp3-border1:eth2 -- isp3-core1:eth1
+  - isp3-border2:eth2 -- isp3-core2:eth1
+  - isp3-core1:eth2 -- isp3-core2:eth2
+  - isp3-core1:eth3 -- isp3-bng1:eth1
+  - isp3-core1:eth4 -- isp3-bng2:eth1
+  - isp3-core2:eth3 -- isp3-bng1:eth2
+  - isp3-core2:eth4 -- isp3-bng2:eth2
+  - t1a-pe3:eth3 -- t1b-pe3:eth3
+  - t1a-pe4:eth3 -- t1b-pe4:eth3
+  - t1a-pe3:eth4 -- t1c-pe4:eth3
+  - t1a-pe4:eth4 -- t1c-pe3:eth3
+  - t1b-pe3:eth4 -- t1c-pe3:eth4
+  - t1b-pe4:eth4 -- t1c-pe4:eth4
+  - reg1-r1:eth4 -- t1a-pe1:eth3
+  - reg1-r2:eth3 -- t1b-pe1:eth3
+  - reg2-r1:eth4 -- t1b-pe2:eth3
+  - reg2-r2:eth3 -- t1c-pe1:eth3
+  - reg3-r1:eth4 -- t1c-pe2:eth3
+  - reg3-r2:eth3 -- t1a-pe2:eth3
+  - isp1-border1:eth3 -- reg1-r3:eth4
+  - isp1-border2:eth3 -- reg2-r3:eth4
+  - isp2-border1:eth3 -- reg2-r4:eth3
+  - isp2-border2:eth3 -- reg3-r3:eth4
+  - isp3-border1:eth3 -- reg3-r4:eth3
+  - isp3-border2:eth3 -- reg1-r4:eth3
+  - cdn-pop1:eth1 -- t1a-pe1:eth4
+  - cdn-pop2:eth1 -- t1b-pe1:eth4
+  - cdn-pop3:eth1 -- t1c-pe1:eth4
+  - cdn-pop4:eth1 -- t1a-pe2:eth4
+  - cdn-pop5:eth1 -- t1b-pe2:eth4
+  - cdn-pop6:eth1 -- t1c-pe2:eth4
+  - origin-router:eth1 -- t1b-pe2:eth5
+  - as64507:eth1 -- reg3-r4:eth4
+  - acme-ce1:eth1 -- t1a-pe1:eth5
+  - acme-ce2:eth1 -- t1a-pe2:eth5
+  - globex-ce1:eth1 -- t1c-pe1:eth5
+  - globex-ce2:eth1 -- t1c-pe2:eth5
+  - ixp1-rs1:eth1 -- ixp1-switch:eth1
+  - ixp1-rs2:eth1 -- ixp1-switch:eth2
+  - reg1-r3:eth5 -- ixp1-switch:eth3
+  - reg2-r3:eth5 -- ixp1-switch:eth4
+  - isp1-border1:eth4 -- ixp1-switch:eth5
+  - isp2-border1:eth4 -- ixp1-switch:eth6
+  - cdn-pop1:eth2 -- ixp1-switch:eth7
+  - cdn-pop2:eth2 -- ixp1-switch:eth8
+  - ixp2-rs1:eth1 -- ixp2-switch:eth1
+  - ixp2-rs2:eth1 -- ixp2-switch:eth2
+  - reg3-r3:eth5 -- ixp2-switch:eth3
+  - isp2-border2:eth4 -- ixp2-switch:eth4
+  - isp3-border1:eth4 -- ixp2-switch:eth5
+  - cdn-pop3:eth2 -- ixp2-switch:eth6
+  - cdn-pop4:eth2 -- ixp2-switch:eth7
+  - origin-router:eth2 -- origin-web:eth1
+  - origin-router:eth3 -- ns1:eth1
+  - origin-router:eth4 -- game-server:eth1
+  - cdn-pop2:eth3 -- ns2:eth1
+  - reg1-r2:eth4 -- reg1-studio:eth1
+  - reg1-r4:eth4 -- reg1-viewer:eth1
+  - isp2-core2:eth5 -- isp2-headend:eth1
+  - t1b-pe1:eth5 -- rpki:eth1
+  - ixp1-switch:eth9 -- rpki:eth2
+  - ixp2-switch:eth8 -- rpki:eth3
+  - cdn-pop1:eth3 -- cdn-cache1:eth1
+  - cdn-pop2:eth4 -- cdn-cache2:eth1
+  - cdn-pop3:eth3 -- cdn-cache3:eth1
+  - cdn-pop4:eth3 -- cdn-cache4:eth1
+  - cdn-pop5:eth2 -- cdn-cache5:eth1
+  - cdn-pop6:eth2 -- cdn-cache6:eth1
+  - isp1-bng1:eth3 -- isp1-user1:eth1
+  - isp1-bng2:eth3 -- isp1-user2:eth1
+  - isp2-bng1:eth3 -- isp2-user1:eth1
+  - isp2-bng2:eth3 -- isp2-user2:eth1
+  - isp3-bng1:eth3 -- isp3-user1:eth1
+  - isp3-bng2:eth3 -- isp3-user2:eth1
+  - isp1-core1:eth5 -- isp1-dns:eth1
+  - isp2-core1:eth5 -- isp2-dns:eth1
+  - isp3-core1:eth5 -- isp3-dns:eth1
+  - acme-ce1:eth2 -- acme-pc1:eth1
+  - acme-ce2:eth2 -- acme-pc2:eth1
+  - globex-ce1:eth2 -- globex-pc1:eth1
+  - globex-ce2:eth2 -- globex-pc2:eth1
+ipam:
+- prefix: 198.18.176.1/32
+  use: loopback
+  description: origin-router loopback
+  hosts:
+  - {ip: 198.18.176.1, node: origin-router, iface: lo}
+- prefix: 198.18.16.1/32
+  use: loopback
+  description: t1a-p1 loopback
+  hosts:
+  - {ip: 198.18.16.1, node: t1a-p1, iface: lo}
+- prefix: 198.18.16.2/32
+  use: loopback
+  description: t1a-p2 loopback
+  hosts:
+  - {ip: 198.18.16.2, node: t1a-p2, iface: lo}
+- prefix: 198.18.16.3/32
+  use: loopback
+  description: t1a-p3 loopback
+  hosts:
+  - {ip: 198.18.16.3, node: t1a-p3, iface: lo}
+- prefix: 198.18.16.4/32
+  use: loopback
+  description: t1a-p4 loopback
+  hosts:
+  - {ip: 198.18.16.4, node: t1a-p4, iface: lo}
+- prefix: 198.18.16.5/32
+  use: loopback
+  description: t1a-pe1 loopback
+  hosts:
+  - {ip: 198.18.16.5, node: t1a-pe1, iface: lo}
+- prefix: 198.18.16.6/32
+  use: loopback
+  description: t1a-pe2 loopback
+  hosts:
+  - {ip: 198.18.16.6, node: t1a-pe2, iface: lo}
+- prefix: 198.18.16.7/32
+  use: loopback
+  description: t1a-pe3 loopback
+  hosts:
+  - {ip: 198.18.16.7, node: t1a-pe3, iface: lo}
+- prefix: 198.18.16.8/32
+  use: loopback
+  description: t1a-pe4 loopback
+  hosts:
+  - {ip: 198.18.16.8, node: t1a-pe4, iface: lo}
+- prefix: 198.18.17.0/31
+  use: p2p
+  description: t1a-p1 ↔ t1a-p2
+  hosts:
+  - {ip: 198.18.17.0, node: t1a-p1, iface: eth1}
+  - {ip: 198.18.17.1, node: t1a-p2, iface: eth1}
+- prefix: 198.18.17.2/31
+  use: p2p
+  description: t1a-p1 ↔ t1a-p3
+  hosts:
+  - {ip: 198.18.17.2, node: t1a-p1, iface: eth2}
+  - {ip: 198.18.17.3, node: t1a-p3, iface: eth1}
+- prefix: 198.18.17.4/31
+  use: p2p
+  description: t1a-p1 ↔ t1a-p4
+  hosts:
+  - {ip: 198.18.17.4, node: t1a-p1, iface: eth3}
+  - {ip: 198.18.17.5, node: t1a-p4, iface: eth1}
+- prefix: 198.18.17.6/31
+  use: p2p
+  description: t1a-p2 ↔ t1a-p3
+  hosts:
+  - {ip: 198.18.17.6, node: t1a-p2, iface: eth2}
+  - {ip: 198.18.17.7, node: t1a-p3, iface: eth2}
+- prefix: 198.18.17.8/31
+  use: p2p
+  description: t1a-p2 ↔ t1a-p4
+  hosts:
+  - {ip: 198.18.17.8, node: t1a-p2, iface: eth3}
+  - {ip: 198.18.17.9, node: t1a-p4, iface: eth2}
+- prefix: 198.18.17.10/31
+  use: p2p
+  description: t1a-p3 ↔ t1a-p4
+  hosts:
+  - {ip: 198.18.17.10, node: t1a-p3, iface: eth3}
+  - {ip: 198.18.17.11, node: t1a-p4, iface: eth3}
+- prefix: 198.18.17.12/31
+  use: p2p
+  description: t1a-p1 ↔ t1a-pe1
+  hosts:
+  - {ip: 198.18.17.12, node: t1a-p1, iface: eth4}
+  - {ip: 198.18.17.13, node: t1a-pe1, iface: eth1}
+- prefix: 198.18.17.14/31
+  use: p2p
+  description: t1a-p1 ↔ t1a-pe4
+  hosts:
+  - {ip: 198.18.17.14, node: t1a-p1, iface: eth5}
+  - {ip: 198.18.17.15, node: t1a-pe4, iface: eth1}
+- prefix: 198.18.17.16/31
+  use: p2p
+  description: t1a-p2 ↔ t1a-pe1
+  hosts:
+  - {ip: 198.18.17.16, node: t1a-p2, iface: eth4}
+  - {ip: 198.18.17.17, node: t1a-pe1, iface: eth2}
+- prefix: 198.18.17.18/31
+  use: p2p
+  description: t1a-p2 ↔ t1a-pe2
+  hosts:
+  - {ip: 198.18.17.18, node: t1a-p2, iface: eth5}
+  - {ip: 198.18.17.19, node: t1a-pe2, iface: eth1}
+- prefix: 198.18.17.20/31
+  use: p2p
+  description: t1a-p3 ↔ t1a-pe2
+  hosts:
+  - {ip: 198.18.17.20, node: t1a-p3, iface: eth4}
+  - {ip: 198.18.17.21, node: t1a-pe2, iface: eth2}
+- prefix: 198.18.17.22/31
+  use: p2p
+  description: t1a-p3 ↔ t1a-pe3
+  hosts:
+  - {ip: 198.18.17.22, node: t1a-p3, iface: eth5}
+  - {ip: 198.18.17.23, node: t1a-pe3, iface: eth1}
+- prefix: 198.18.17.24/31
+  use: p2p
+  description: t1a-p4 ↔ t1a-pe3
+  hosts:
+  - {ip: 198.18.17.24, node: t1a-p4, iface: eth4}
+  - {ip: 198.18.17.25, node: t1a-pe3, iface: eth2}
+- prefix: 198.18.17.26/31
+  use: p2p
+  description: t1a-p4 ↔ t1a-pe4
+  hosts:
+  - {ip: 198.18.17.26, node: t1a-p4, iface: eth5}
+  - {ip: 198.18.17.27, node: t1a-pe4, iface: eth2}
+- prefix: 198.18.32.1/32
+  use: loopback
+  description: t1b-p1 loopback
+  hosts:
+  - {ip: 198.18.32.1, node: t1b-p1, iface: lo}
+- prefix: 198.18.32.2/32
+  use: loopback
+  description: t1b-p2 loopback
+  hosts:
+  - {ip: 198.18.32.2, node: t1b-p2, iface: lo}
+- prefix: 198.18.32.3/32
+  use: loopback
+  description: t1b-p3 loopback
+  hosts:
+  - {ip: 198.18.32.3, node: t1b-p3, iface: lo}
+- prefix: 198.18.32.4/32
+  use: loopback
+  description: t1b-p4 loopback
+  hosts:
+  - {ip: 198.18.32.4, node: t1b-p4, iface: lo}
+- prefix: 198.18.32.5/32
+  use: loopback
+  description: t1b-pe1 loopback
+  hosts:
+  - {ip: 198.18.32.5, node: t1b-pe1, iface: lo}
+- prefix: 198.18.32.6/32
+  use: loopback
+  description: t1b-pe2 loopback
+  hosts:
+  - {ip: 198.18.32.6, node: t1b-pe2, iface: lo}
+- prefix: 198.18.32.7/32
+  use: loopback
+  description: t1b-pe3 loopback
+  hosts:
+  - {ip: 198.18.32.7, node: t1b-pe3, iface: lo}
+- prefix: 198.18.32.8/32
+  use: loopback
+  description: t1b-pe4 loopback
+  hosts:
+  - {ip: 198.18.32.8, node: t1b-pe4, iface: lo}
+- prefix: 198.18.33.0/31
+  use: p2p
+  description: t1b-p1 ↔ t1b-p2
+  hosts:
+  - {ip: 198.18.33.0, node: t1b-p1, iface: eth1}
+  - {ip: 198.18.33.1, node: t1b-p2, iface: eth1}
+- prefix: 198.18.33.2/31
+  use: p2p
+  description: t1b-p1 ↔ t1b-p3
+  hosts:
+  - {ip: 198.18.33.2, node: t1b-p1, iface: eth2}
+  - {ip: 198.18.33.3, node: t1b-p3, iface: eth1}
+- prefix: 198.18.33.4/31
+  use: p2p
+  description: t1b-p1 ↔ t1b-p4
+  hosts:
+  - {ip: 198.18.33.4, node: t1b-p1, iface: eth3}
+  - {ip: 198.18.33.5, node: t1b-p4, iface: eth1}
+- prefix: 198.18.33.6/31
+  use: p2p
+  description: t1b-p2 ↔ t1b-p3
+  hosts:
+  - {ip: 198.18.33.6, node: t1b-p2, iface: eth2}
+  - {ip: 198.18.33.7, node: t1b-p3, iface: eth2}
+- prefix: 198.18.33.8/31
+  use: p2p
+  description: t1b-p2 ↔ t1b-p4
+  hosts:
+  - {ip: 198.18.33.8, node: t1b-p2, iface: eth3}
+  - {ip: 198.18.33.9, node: t1b-p4, iface: eth2}
+- prefix: 198.18.33.10/31
+  use: p2p
+  description: t1b-p3 ↔ t1b-p4
+  hosts:
+  - {ip: 198.18.33.10, node: t1b-p3, iface: eth3}
+  - {ip: 198.18.33.11, node: t1b-p4, iface: eth3}
+- prefix: 198.18.33.12/31
+  use: p2p
+  description: t1b-p1 ↔ t1b-pe1
+  hosts:
+  - {ip: 198.18.33.12, node: t1b-p1, iface: eth4}
+  - {ip: 198.18.33.13, node: t1b-pe1, iface: eth1}
+- prefix: 198.18.33.14/31
+  use: p2p
+  description: t1b-p1 ↔ t1b-pe4
+  hosts:
+  - {ip: 198.18.33.14, node: t1b-p1, iface: eth5}
+  - {ip: 198.18.33.15, node: t1b-pe4, iface: eth1}
+- prefix: 198.18.33.16/31
+  use: p2p
+  description: t1b-p2 ↔ t1b-pe1
+  hosts:
+  - {ip: 198.18.33.16, node: t1b-p2, iface: eth4}
+  - {ip: 198.18.33.17, node: t1b-pe1, iface: eth2}
+- prefix: 198.18.33.18/31
+  use: p2p
+  description: t1b-p2 ↔ t1b-pe2
+  hosts:
+  - {ip: 198.18.33.18, node: t1b-p2, iface: eth5}
+  - {ip: 198.18.33.19, node: t1b-pe2, iface: eth1}
+- prefix: 198.18.33.20/31
+  use: p2p
+  description: t1b-p3 ↔ t1b-pe2
+  hosts:
+  - {ip: 198.18.33.20, node: t1b-p3, iface: eth4}
+  - {ip: 198.18.33.21, node: t1b-pe2, iface: eth2}
+- prefix: 198.18.33.22/31
+  use: p2p
+  description: t1b-p3 ↔ t1b-pe3
+  hosts:
+  - {ip: 198.18.33.22, node: t1b-p3, iface: eth5}
+  - {ip: 198.18.33.23, node: t1b-pe3, iface: eth1}
+- prefix: 198.18.33.24/31
+  use: p2p
+  description: t1b-p4 ↔ t1b-pe3
+  hosts:
+  - {ip: 198.18.33.24, node: t1b-p4, iface: eth4}
+  - {ip: 198.18.33.25, node: t1b-pe3, iface: eth2}
+- prefix: 198.18.33.26/31
+  use: p2p
+  description: t1b-p4 ↔ t1b-pe4
+  hosts:
+  - {ip: 198.18.33.26, node: t1b-p4, iface: eth5}
+  - {ip: 198.18.33.27, node: t1b-pe4, iface: eth2}
+- prefix: 198.18.48.1/32
+  use: loopback
+  description: t1c-p1 loopback
+  hosts:
+  - {ip: 198.18.48.1, node: t1c-p1, iface: lo}
+- prefix: 198.18.48.2/32
+  use: loopback
+  description: t1c-p2 loopback
+  hosts:
+  - {ip: 198.18.48.2, node: t1c-p2, iface: lo}
+- prefix: 198.18.48.3/32
+  use: loopback
+  description: t1c-p3 loopback
+  hosts:
+  - {ip: 198.18.48.3, node: t1c-p3, iface: lo}
+- prefix: 198.18.48.4/32
+  use: loopback
+  description: t1c-p4 loopback
+  hosts:
+  - {ip: 198.18.48.4, node: t1c-p4, iface: lo}
+- prefix: 198.18.48.5/32
+  use: loopback
+  description: t1c-pe1 loopback
+  hosts:
+  - {ip: 198.18.48.5, node: t1c-pe1, iface: lo}
+- prefix: 198.18.48.6/32
+  use: loopback
+  description: t1c-pe2 loopback
+  hosts:
+  - {ip: 198.18.48.6, node: t1c-pe2, iface: lo}
+- prefix: 198.18.48.7/32
+  use: loopback
+  description: t1c-pe3 loopback
+  hosts:
+  - {ip: 198.18.48.7, node: t1c-pe3, iface: lo}
+- prefix: 198.18.48.8/32
+  use: loopback
+  description: t1c-pe4 loopback
+  hosts:
+  - {ip: 198.18.48.8, node: t1c-pe4, iface: lo}
+- prefix: 198.18.49.0/31
+  use: p2p
+  description: t1c-p1 ↔ t1c-p2
+  hosts:
+  - {ip: 198.18.49.0, node: t1c-p1, iface: eth1}
+  - {ip: 198.18.49.1, node: t1c-p2, iface: eth1}
+- prefix: 198.18.49.2/31
+  use: p2p
+  description: t1c-p1 ↔ t1c-p3
+  hosts:
+  - {ip: 198.18.49.2, node: t1c-p1, iface: eth2}
+  - {ip: 198.18.49.3, node: t1c-p3, iface: eth1}
+- prefix: 198.18.49.4/31
+  use: p2p
+  description: t1c-p1 ↔ t1c-p4
+  hosts:
+  - {ip: 198.18.49.4, node: t1c-p1, iface: eth3}
+  - {ip: 198.18.49.5, node: t1c-p4, iface: eth1}
+- prefix: 198.18.49.6/31
+  use: p2p
+  description: t1c-p2 ↔ t1c-p3
+  hosts:
+  - {ip: 198.18.49.6, node: t1c-p2, iface: eth2}
+  - {ip: 198.18.49.7, node: t1c-p3, iface: eth2}
+- prefix: 198.18.49.8/31
+  use: p2p
+  description: t1c-p2 ↔ t1c-p4
+  hosts:
+  - {ip: 198.18.49.8, node: t1c-p2, iface: eth3}
+  - {ip: 198.18.49.9, node: t1c-p4, iface: eth2}
+- prefix: 198.18.49.10/31
+  use: p2p
+  description: t1c-p3 ↔ t1c-p4
+  hosts:
+  - {ip: 198.18.49.10, node: t1c-p3, iface: eth3}
+  - {ip: 198.18.49.11, node: t1c-p4, iface: eth3}
+- prefix: 198.18.49.12/31
+  use: p2p
+  description: t1c-p1 ↔ t1c-pe1
+  hosts:
+  - {ip: 198.18.49.12, node: t1c-p1, iface: eth4}
+  - {ip: 198.18.49.13, node: t1c-pe1, iface: eth1}
+- prefix: 198.18.49.14/31
+  use: p2p
+  description: t1c-p1 ↔ t1c-pe4
+  hosts:
+  - {ip: 198.18.49.14, node: t1c-p1, iface: eth5}
+  - {ip: 198.18.49.15, node: t1c-pe4, iface: eth1}
+- prefix: 198.18.49.16/31
+  use: p2p
+  description: t1c-p2 ↔ t1c-pe1
+  hosts:
+  - {ip: 198.18.49.16, node: t1c-p2, iface: eth4}
+  - {ip: 198.18.49.17, node: t1c-pe1, iface: eth2}
+- prefix: 198.18.49.18/31
+  use: p2p
+  description: t1c-p2 ↔ t1c-pe2
+  hosts:
+  - {ip: 198.18.49.18, node: t1c-p2, iface: eth5}
+  - {ip: 198.18.49.19, node: t1c-pe2, iface: eth1}
+- prefix: 198.18.49.20/31
+  use: p2p
+  description: t1c-p3 ↔ t1c-pe2
+  hosts:
+  - {ip: 198.18.49.20, node: t1c-p3, iface: eth4}
+  - {ip: 198.18.49.21, node: t1c-pe2, iface: eth2}
+- prefix: 198.18.49.22/31
+  use: p2p
+  description: t1c-p3 ↔ t1c-pe3
+  hosts:
+  - {ip: 198.18.49.22, node: t1c-p3, iface: eth5}
+  - {ip: 198.18.49.23, node: t1c-pe3, iface: eth1}
+- prefix: 198.18.49.24/31
+  use: p2p
+  description: t1c-p4 ↔ t1c-pe3
+  hosts:
+  - {ip: 198.18.49.24, node: t1c-p4, iface: eth4}
+  - {ip: 198.18.49.25, node: t1c-pe3, iface: eth2}
+- prefix: 198.18.49.26/31
+  use: p2p
+  description: t1c-p4 ↔ t1c-pe4
+  hosts:
+  - {ip: 198.18.49.26, node: t1c-p4, iface: eth5}
+  - {ip: 198.18.49.27, node: t1c-pe4, iface: eth2}
+- prefix: 198.18.160.1/32
+  use: loopback
+  description: cdn-pop1 loopback
+  hosts:
+  - {ip: 198.18.160.1, node: cdn-pop1, iface: lo}
+- prefix: 198.18.160.2/32
+  use: loopback
+  description: cdn-pop2 loopback
+  hosts:
+  - {ip: 198.18.160.2, node: cdn-pop2, iface: lo}
+- prefix: 198.18.160.3/32
+  use: loopback
+  description: cdn-pop3 loopback
+  hosts:
+  - {ip: 198.18.160.3, node: cdn-pop3, iface: lo}
+- prefix: 198.18.160.4/32
+  use: loopback
+  description: cdn-pop4 loopback
+  hosts:
+  - {ip: 198.18.160.4, node: cdn-pop4, iface: lo}
+- prefix: 198.18.160.5/32
+  use: loopback
+  description: cdn-pop5 loopback
+  hosts:
+  - {ip: 198.18.160.5, node: cdn-pop5, iface: lo}
+- prefix: 198.18.160.6/32
+  use: loopback
+  description: cdn-pop6 loopback
+  hosts:
+  - {ip: 198.18.160.6, node: cdn-pop6, iface: lo}
+- prefix: 198.18.208.1/32
+  use: loopback
+  description: ixp1-switch loopback
+  hosts:
+  - {ip: 198.18.208.1, node: ixp1-switch, iface: lo}
+- prefix: 198.18.208.2/32
+  use: loopback
+  description: ixp1-rs1 loopback
+  hosts:
+  - {ip: 198.18.208.2, node: ixp1-rs1, iface: lo}
+- prefix: 198.18.208.3/32
+  use: loopback
+  description: ixp1-rs2 loopback
+  hosts:
+  - {ip: 198.18.208.3, node: ixp1-rs2, iface: lo}
+- prefix: 198.18.224.1/32
+  use: loopback
+  description: ixp2-switch loopback
+  hosts:
+  - {ip: 198.18.224.1, node: ixp2-switch, iface: lo}
+- prefix: 198.18.224.2/32
+  use: loopback
+  description: ixp2-rs1 loopback
+  hosts:
+  - {ip: 198.18.224.2, node: ixp2-rs1, iface: lo}
+- prefix: 198.18.224.3/32
+  use: loopback
+  description: ixp2-rs2 loopback
+  hosts:
+  - {ip: 198.18.224.3, node: ixp2-rs2, iface: lo}
+- prefix: 198.18.64.1/32
+  use: loopback
+  description: reg1-r1 loopback
+  hosts:
+  - {ip: 198.18.64.1, node: reg1-r1, iface: lo}
+- prefix: 198.18.64.2/32
+  use: loopback
+  description: reg1-r2 loopback
+  hosts:
+  - {ip: 198.18.64.2, node: reg1-r2, iface: lo}
+- prefix: 198.18.64.3/32
+  use: loopback
+  description: reg1-r3 loopback
+  hosts:
+  - {ip: 198.18.64.3, node: reg1-r3, iface: lo}
+- prefix: 198.18.64.4/32
+  use: loopback
+  description: reg1-r4 loopback
+  hosts:
+  - {ip: 198.18.64.4, node: reg1-r4, iface: lo}
+- prefix: 198.18.65.0/31
+  use: p2p
+  description: reg1-r1 ↔ reg1-r2
+  hosts:
+  - {ip: 198.18.65.0, node: reg1-r1, iface: eth1}
+  - {ip: 198.18.65.1, node: reg1-r2, iface: eth1}
+- prefix: 198.18.65.2/31
+  use: p2p
+  description: reg1-r1 ↔ reg1-r3
+  hosts:
+  - {ip: 198.18.65.2, node: reg1-r1, iface: eth2}
+  - {ip: 198.18.65.3, node: reg1-r3, iface: eth1}
+- prefix: 198.18.65.4/31
+  use: p2p
+  description: reg1-r1 ↔ reg1-r4
+  hosts:
+  - {ip: 198.18.65.4, node: reg1-r1, iface: eth3}
+  - {ip: 198.18.65.5, node: reg1-r4, iface: eth1}
+- prefix: 198.18.65.6/31
+  use: p2p
+  description: reg1-r2 ↔ reg1-r3
+  hosts:
+  - {ip: 198.18.65.6, node: reg1-r2, iface: eth2}
+  - {ip: 198.18.65.7, node: reg1-r3, iface: eth2}
+- prefix: 198.18.65.8/31
+  use: p2p
+  description: reg1-r3 ↔ reg1-r4
+  hosts:
+  - {ip: 198.18.65.8, node: reg1-r3, iface: eth3}
+  - {ip: 198.18.65.9, node: reg1-r4, iface: eth2}
+- prefix: 198.18.80.1/32
+  use: loopback
+  description: reg2-r1 loopback
+  hosts:
+  - {ip: 198.18.80.1, node: reg2-r1, iface: lo}
+- prefix: 198.18.80.2/32
+  use: loopback
+  description: reg2-r2 loopback
+  hosts:
+  - {ip: 198.18.80.2, node: reg2-r2, iface: lo}
+- prefix: 198.18.80.3/32
+  use: loopback
+  description: reg2-r3 loopback
+  hosts:
+  - {ip: 198.18.80.3, node: reg2-r3, iface: lo}
+- prefix: 198.18.80.4/32
+  use: loopback
+  description: reg2-r4 loopback
+  hosts:
+  - {ip: 198.18.80.4, node: reg2-r4, iface: lo}
+- prefix: 198.18.81.0/31
+  use: p2p
+  description: reg2-r1 ↔ reg2-r2
+  hosts:
+  - {ip: 198.18.81.0, node: reg2-r1, iface: eth1}
+  - {ip: 198.18.81.1, node: reg2-r2, iface: eth1}
+- prefix: 198.18.81.2/31
+  use: p2p
+  description: reg2-r1 ↔ reg2-r3
+  hosts:
+  - {ip: 198.18.81.2, node: reg2-r1, iface: eth2}
+  - {ip: 198.18.81.3, node: reg2-r3, iface: eth1}
+- prefix: 198.18.81.4/31
+  use: p2p
+  description: reg2-r1 ↔ reg2-r4
+  hosts:
+  - {ip: 198.18.81.4, node: reg2-r1, iface: eth3}
+  - {ip: 198.18.81.5, node: reg2-r4, iface: eth1}
+- prefix: 198.18.81.6/31
+  use: p2p
+  description: reg2-r2 ↔ reg2-r3
+  hosts:
+  - {ip: 198.18.81.6, node: reg2-r2, iface: eth2}
+  - {ip: 198.18.81.7, node: reg2-r3, iface: eth2}
+- prefix: 198.18.81.8/31
+  use: p2p
+  description: reg2-r3 ↔ reg2-r4
+  hosts:
+  - {ip: 198.18.81.8, node: reg2-r3, iface: eth3}
+  - {ip: 198.18.81.9, node: reg2-r4, iface: eth2}
+- prefix: 198.18.96.1/32
+  use: loopback
+  description: reg3-r1 loopback
+  hosts:
+  - {ip: 198.18.96.1, node: reg3-r1, iface: lo}
+- prefix: 198.18.96.2/32
+  use: loopback
+  description: reg3-r2 loopback
+  hosts:
+  - {ip: 198.18.96.2, node: reg3-r2, iface: lo}
+- prefix: 198.18.96.3/32
+  use: loopback
+  description: reg3-r3 loopback
+  hosts:
+  - {ip: 198.18.96.3, node: reg3-r3, iface: lo}
+- prefix: 198.18.96.4/32
+  use: loopback
+  description: reg3-r4 loopback
+  hosts:
+  - {ip: 198.18.96.4, node: reg3-r4, iface: lo}
+- prefix: 198.18.97.0/31
+  use: p2p
+  description: reg3-r1 ↔ reg3-r2
+  hosts:
+  - {ip: 198.18.97.0, node: reg3-r1, iface: eth1}
+  - {ip: 198.18.97.1, node: reg3-r2, iface: eth1}
+- prefix: 198.18.97.2/31
+  use: p2p
+  description: reg3-r1 ↔ reg3-r3
+  hosts:
+  - {ip: 198.18.97.2, node: reg3-r1, iface: eth2}
+  - {ip: 198.18.97.3, node: reg3-r3, iface: eth1}
+- prefix: 198.18.97.4/31
+  use: p2p
+  description: reg3-r1 ↔ reg3-r4
+  hosts:
+  - {ip: 198.18.97.4, node: reg3-r1, iface: eth3}
+  - {ip: 198.18.97.5, node: reg3-r4, iface: eth1}
+- prefix: 198.18.97.6/31
+  use: p2p
+  description: reg3-r2 ↔ reg3-r3
+  hosts:
+  - {ip: 198.18.97.6, node: reg3-r2, iface: eth2}
+  - {ip: 198.18.97.7, node: reg3-r3, iface: eth2}
+- prefix: 198.18.97.8/31
+  use: p2p
+  description: reg3-r3 ↔ reg3-r4
+  hosts:
+  - {ip: 198.18.97.8, node: reg3-r3, iface: eth3}
+  - {ip: 198.18.97.9, node: reg3-r4, iface: eth2}
+- prefix: 198.18.192.1/32
+  use: loopback
+  description: as64507 loopback
+  hosts:
+  - {ip: 198.18.192.1, node: as64507, iface: lo}
+- prefix: 198.18.112.1/32
+  use: loopback
+  description: isp1-border1 loopback
+  hosts:
+  - {ip: 198.18.112.1, node: isp1-border1, iface: lo}
+- prefix: 198.18.112.2/32
+  use: loopback
+  description: isp1-border2 loopback
+  hosts:
+  - {ip: 198.18.112.2, node: isp1-border2, iface: lo}
+- prefix: 198.18.112.3/32
+  use: loopback
+  description: isp1-core1 loopback
+  hosts:
+  - {ip: 198.18.112.3, node: isp1-core1, iface: lo}
+- prefix: 198.18.112.4/32
+  use: loopback
+  description: isp1-core2 loopback
+  hosts:
+  - {ip: 198.18.112.4, node: isp1-core2, iface: lo}
+- prefix: 198.18.112.5/32
+  use: loopback
+  description: isp1-bng1 loopback
+  hosts:
+  - {ip: 198.18.112.5, node: isp1-bng1, iface: lo}
+- prefix: 198.18.112.6/32
+  use: loopback
+  description: isp1-bng2 loopback
+  hosts:
+  - {ip: 198.18.112.6, node: isp1-bng2, iface: lo}
+- prefix: 198.18.113.0/31
+  use: p2p
+  description: isp1-border1 ↔ isp1-border2
+  hosts:
+  - {ip: 198.18.113.0, node: isp1-border1, iface: eth1}
+  - {ip: 198.18.113.1, node: isp1-border2, iface: eth1}
+- prefix: 198.18.113.2/31
+  use: p2p
+  description: isp1-border1 ↔ isp1-core1
+  hosts:
+  - {ip: 198.18.113.2, node: isp1-border1, iface: eth2}
+  - {ip: 198.18.113.3, node: isp1-core1, iface: eth1}
+- prefix: 198.18.113.4/31
+  use: p2p
+  description: isp1-border2 ↔ isp1-core2
+  hosts:
+  - {ip: 198.18.113.4, node: isp1-border2, iface: eth2}
+  - {ip: 198.18.113.5, node: isp1-core2, iface: eth1}
+- prefix: 198.18.113.6/31
+  use: p2p
+  description: isp1-core1 ↔ isp1-core2
+  hosts:
+  - {ip: 198.18.113.6, node: isp1-core1, iface: eth2}
+  - {ip: 198.18.113.7, node: isp1-core2, iface: eth2}
+- prefix: 198.18.113.8/31
+  use: p2p
+  description: isp1-core1 ↔ isp1-bng1
+  hosts:
+  - {ip: 198.18.113.8, node: isp1-core1, iface: eth3}
+  - {ip: 198.18.113.9, node: isp1-bng1, iface: eth1}
+- prefix: 198.18.113.10/31
+  use: p2p
+  description: isp1-core1 ↔ isp1-bng2
+  hosts:
+  - {ip: 198.18.113.10, node: isp1-core1, iface: eth4}
+  - {ip: 198.18.113.11, node: isp1-bng2, iface: eth1}
+- prefix: 198.18.113.12/31
+  use: p2p
+  description: isp1-core2 ↔ isp1-bng1
+  hosts:
+  - {ip: 198.18.113.12, node: isp1-core2, iface: eth3}
+  - {ip: 198.18.113.13, node: isp1-bng1, iface: eth2}
+- prefix: 198.18.113.14/31
+  use: p2p
+  description: isp1-core2 ↔ isp1-bng2
+  hosts:
+  - {ip: 198.18.113.14, node: isp1-core2, iface: eth4}
+  - {ip: 198.18.113.15, node: isp1-bng2, iface: eth2}
+- prefix: 198.18.128.1/32
+  use: loopback
+  description: isp2-border1 loopback
+  hosts:
+  - {ip: 198.18.128.1, node: isp2-border1, iface: lo}
+- prefix: 198.18.128.2/32
+  use: loopback
+  description: isp2-border2 loopback
+  hosts:
+  - {ip: 198.18.128.2, node: isp2-border2, iface: lo}
+- prefix: 198.18.128.3/32
+  use: loopback
+  description: isp2-core1 loopback
+  hosts:
+  - {ip: 198.18.128.3, node: isp2-core1, iface: lo}
+- prefix: 198.18.128.4/32
+  use: loopback
+  description: isp2-core2 loopback
+  hosts:
+  - {ip: 198.18.128.4, node: isp2-core2, iface: lo}
+- prefix: 198.18.128.5/32
+  use: loopback
+  description: isp2-bng1 loopback
+  hosts:
+  - {ip: 198.18.128.5, node: isp2-bng1, iface: lo}
+- prefix: 198.18.128.6/32
+  use: loopback
+  description: isp2-bng2 loopback
+  hosts:
+  - {ip: 198.18.128.6, node: isp2-bng2, iface: lo}
+- prefix: 198.18.129.0/31
+  use: p2p
+  description: isp2-border1 ↔ isp2-border2
+  hosts:
+  - {ip: 198.18.129.0, node: isp2-border1, iface: eth1}
+  - {ip: 198.18.129.1, node: isp2-border2, iface: eth1}
+- prefix: 198.18.129.2/31
+  use: p2p
+  description: isp2-border1 ↔ isp2-core1
+  hosts:
+  - {ip: 198.18.129.2, node: isp2-border1, iface: eth2}
+  - {ip: 198.18.129.3, node: isp2-core1, iface: eth1}
+- prefix: 198.18.129.4/31
+  use: p2p
+  description: isp2-border2 ↔ isp2-core2
+  hosts:
+  - {ip: 198.18.129.4, node: isp2-border2, iface: eth2}
+  - {ip: 198.18.129.5, node: isp2-core2, iface: eth1}
+- prefix: 198.18.129.6/31
+  use: p2p
+  description: isp2-core1 ↔ isp2-core2
+  hosts:
+  - {ip: 198.18.129.6, node: isp2-core1, iface: eth2}
+  - {ip: 198.18.129.7, node: isp2-core2, iface: eth2}
+- prefix: 198.18.129.8/31
+  use: p2p
+  description: isp2-core1 ↔ isp2-bng1
+  hosts:
+  - {ip: 198.18.129.8, node: isp2-core1, iface: eth3}
+  - {ip: 198.18.129.9, node: isp2-bng1, iface: eth1}
+- prefix: 198.18.129.10/31
+  use: p2p
+  description: isp2-core1 ↔ isp2-bng2
+  hosts:
+  - {ip: 198.18.129.10, node: isp2-core1, iface: eth4}
+  - {ip: 198.18.129.11, node: isp2-bng2, iface: eth1}
+- prefix: 198.18.129.12/31
+  use: p2p
+  description: isp2-core2 ↔ isp2-bng1
+  hosts:
+  - {ip: 198.18.129.12, node: isp2-core2, iface: eth3}
+  - {ip: 198.18.129.13, node: isp2-bng1, iface: eth2}
+- prefix: 198.18.129.14/31
+  use: p2p
+  description: isp2-core2 ↔ isp2-bng2
+  hosts:
+  - {ip: 198.18.129.14, node: isp2-core2, iface: eth4}
+  - {ip: 198.18.129.15, node: isp2-bng2, iface: eth2}
+- prefix: 198.18.144.1/32
+  use: loopback
+  description: isp3-border1 loopback
+  hosts:
+  - {ip: 198.18.144.1, node: isp3-border1, iface: lo}
+- prefix: 198.18.144.2/32
+  use: loopback
+  description: isp3-border2 loopback
+  hosts:
+  - {ip: 198.18.144.2, node: isp3-border2, iface: lo}
+- prefix: 198.18.144.3/32
+  use: loopback
+  description: isp3-core1 loopback
+  hosts:
+  - {ip: 198.18.144.3, node: isp3-core1, iface: lo}
+- prefix: 198.18.144.4/32
+  use: loopback
+  description: isp3-core2 loopback
+  hosts:
+  - {ip: 198.18.144.4, node: isp3-core2, iface: lo}
+- prefix: 198.18.144.5/32
+  use: loopback
+  description: isp3-bng1 loopback
+  hosts:
+  - {ip: 198.18.144.5, node: isp3-bng1, iface: lo}
+- prefix: 198.18.144.6/32
+  use: loopback
+  description: isp3-bng2 loopback
+  hosts:
+  - {ip: 198.18.144.6, node: isp3-bng2, iface: lo}
+- prefix: 198.18.145.0/31
+  use: p2p
+  description: isp3-border1 ↔ isp3-border2
+  hosts:
+  - {ip: 198.18.145.0, node: isp3-border1, iface: eth1}
+  - {ip: 198.18.145.1, node: isp3-border2, iface: eth1}
+- prefix: 198.18.145.2/31
+  use: p2p
+  description: isp3-border1 ↔ isp3-core1
+  hosts:
+  - {ip: 198.18.145.2, node: isp3-border1, iface: eth2}
+  - {ip: 198.18.145.3, node: isp3-core1, iface: eth1}
+- prefix: 198.18.145.4/31
+  use: p2p
+  description: isp3-border2 ↔ isp3-core2
+  hosts:
+  - {ip: 198.18.145.4, node: isp3-border2, iface: eth2}
+  - {ip: 198.18.145.5, node: isp3-core2, iface: eth1}
+- prefix: 198.18.145.6/31
+  use: p2p
+  description: isp3-core1 ↔ isp3-core2
+  hosts:
+  - {ip: 198.18.145.6, node: isp3-core1, iface: eth2}
+  - {ip: 198.18.145.7, node: isp3-core2, iface: eth2}
+- prefix: 198.18.145.8/31
+  use: p2p
+  description: isp3-core1 ↔ isp3-bng1
+  hosts:
+  - {ip: 198.18.145.8, node: isp3-core1, iface: eth3}
+  - {ip: 198.18.145.9, node: isp3-bng1, iface: eth1}
+- prefix: 198.18.145.10/31
+  use: p2p
+  description: isp3-core1 ↔ isp3-bng2
+  hosts:
+  - {ip: 198.18.145.10, node: isp3-core1, iface: eth4}
+  - {ip: 198.18.145.11, node: isp3-bng2, iface: eth1}
+- prefix: 198.18.145.12/31
+  use: p2p
+  description: isp3-core2 ↔ isp3-bng1
+  hosts:
+  - {ip: 198.18.145.12, node: isp3-core2, iface: eth3}
+  - {ip: 198.18.145.13, node: isp3-bng1, iface: eth2}
+- prefix: 198.18.145.14/31
+  use: p2p
+  description: isp3-core2 ↔ isp3-bng2
+  hosts:
+  - {ip: 198.18.145.14, node: isp3-core2, iface: eth4}
+  - {ip: 198.18.145.15, node: isp3-bng2, iface: eth2}
+- prefix: 198.19.0.0/31
+  use: p2p
+  description: t1a-pe3 ↔ t1b-pe3
+  hosts:
+  - {ip: 198.19.0.0, node: t1a-pe3, iface: eth3}
+  - {ip: 198.19.0.1, node: t1b-pe3, iface: eth3}
+- prefix: 198.19.0.2/31
+  use: p2p
+  description: t1a-pe4 ↔ t1b-pe4
+  hosts:
+  - {ip: 198.19.0.2, node: t1a-pe4, iface: eth3}
+  - {ip: 198.19.0.3, node: t1b-pe4, iface: eth3}
+- prefix: 198.19.0.4/31
+  use: p2p
+  description: t1a-pe3 ↔ t1c-pe4
+  hosts:
+  - {ip: 198.19.0.4, node: t1a-pe3, iface: eth4}
+  - {ip: 198.19.0.5, node: t1c-pe4, iface: eth3}
+- prefix: 198.19.0.6/31
+  use: p2p
+  description: t1a-pe4 ↔ t1c-pe3
+  hosts:
+  - {ip: 198.19.0.6, node: t1a-pe4, iface: eth4}
+  - {ip: 198.19.0.7, node: t1c-pe3, iface: eth3}
+- prefix: 198.19.0.8/31
+  use: p2p
+  description: t1b-pe3 ↔ t1c-pe3
+  hosts:
+  - {ip: 198.19.0.8, node: t1b-pe3, iface: eth4}
+  - {ip: 198.19.0.9, node: t1c-pe3, iface: eth4}
+- prefix: 198.19.0.10/31
+  use: p2p
+  description: t1b-pe4 ↔ t1c-pe4
+  hosts:
+  - {ip: 198.19.0.10, node: t1b-pe4, iface: eth4}
+  - {ip: 198.19.0.11, node: t1c-pe4, iface: eth4}
+- prefix: 198.19.0.12/31
+  use: p2p
+  description: reg1-r1 ↔ t1a-pe1
+  hosts:
+  - {ip: 198.19.0.12, node: reg1-r1, iface: eth4}
+  - {ip: 198.19.0.13, node: t1a-pe1, iface: eth3}
+- prefix: 198.19.0.14/31
+  use: p2p
+  description: reg1-r2 ↔ t1b-pe1
+  hosts:
+  - {ip: 198.19.0.14, node: reg1-r2, iface: eth3}
+  - {ip: 198.19.0.15, node: t1b-pe1, iface: eth3}
+- prefix: 198.19.0.16/31
+  use: p2p
+  description: reg2-r1 ↔ t1b-pe2
+  hosts:
+  - {ip: 198.19.0.16, node: reg2-r1, iface: eth4}
+  - {ip: 198.19.0.17, node: t1b-pe2, iface: eth3}
+- prefix: 198.19.0.18/31
+  use: p2p
+  description: reg2-r2 ↔ t1c-pe1
+  hosts:
+  - {ip: 198.19.0.18, node: reg2-r2, iface: eth3}
+  - {ip: 198.19.0.19, node: t1c-pe1, iface: eth3}
+- prefix: 198.19.0.20/31
+  use: p2p
+  description: reg3-r1 ↔ t1c-pe2
+  hosts:
+  - {ip: 198.19.0.20, node: reg3-r1, iface: eth4}
+  - {ip: 198.19.0.21, node: t1c-pe2, iface: eth3}
+- prefix: 198.19.0.22/31
+  use: p2p
+  description: reg3-r2 ↔ t1a-pe2
+  hosts:
+  - {ip: 198.19.0.22, node: reg3-r2, iface: eth3}
+  - {ip: 198.19.0.23, node: t1a-pe2, iface: eth3}
+- prefix: 198.19.0.24/31
+  use: p2p
+  description: isp1-border1 ↔ reg1-r3
+  hosts:
+  - {ip: 198.19.0.24, node: isp1-border1, iface: eth3}
+  - {ip: 198.19.0.25, node: reg1-r3, iface: eth4}
+- prefix: 198.19.0.26/31
+  use: p2p
+  description: isp1-border2 ↔ reg2-r3
+  hosts:
+  - {ip: 198.19.0.26, node: isp1-border2, iface: eth3}
+  - {ip: 198.19.0.27, node: reg2-r3, iface: eth4}
+- prefix: 198.19.0.28/31
+  use: p2p
+  description: isp2-border1 ↔ reg2-r4
+  hosts:
+  - {ip: 198.19.0.28, node: isp2-border1, iface: eth3}
+  - {ip: 198.19.0.29, node: reg2-r4, iface: eth3}
+- prefix: 198.19.0.30/31
+  use: p2p
+  description: isp2-border2 ↔ reg3-r3
+  hosts:
+  - {ip: 198.19.0.30, node: isp2-border2, iface: eth3}
+  - {ip: 198.19.0.31, node: reg3-r3, iface: eth4}
+- prefix: 198.19.0.32/31
+  use: p2p
+  description: isp3-border1 ↔ reg3-r4
+  hosts:
+  - {ip: 198.19.0.32, node: isp3-border1, iface: eth3}
+  - {ip: 198.19.0.33, node: reg3-r4, iface: eth3}
+- prefix: 198.19.0.34/31
+  use: p2p
+  description: isp3-border2 ↔ reg1-r4
+  hosts:
+  - {ip: 198.19.0.34, node: isp3-border2, iface: eth3}
+  - {ip: 198.19.0.35, node: reg1-r4, iface: eth3}
+- prefix: 198.19.0.36/31
+  use: p2p
+  description: cdn-pop1 ↔ t1a-pe1
+  hosts:
+  - {ip: 198.19.0.36, node: cdn-pop1, iface: eth1}
+  - {ip: 198.19.0.37, node: t1a-pe1, iface: eth4}
+- prefix: 198.19.0.38/31
+  use: p2p
+  description: cdn-pop2 ↔ t1b-pe1
+  hosts:
+  - {ip: 198.19.0.38, node: cdn-pop2, iface: eth1}
+  - {ip: 198.19.0.39, node: t1b-pe1, iface: eth4}
+- prefix: 198.19.0.40/31
+  use: p2p
+  description: cdn-pop3 ↔ t1c-pe1
+  hosts:
+  - {ip: 198.19.0.40, node: cdn-pop3, iface: eth1}
+  - {ip: 198.19.0.41, node: t1c-pe1, iface: eth4}
+- prefix: 198.19.0.42/31
+  use: p2p
+  description: cdn-pop4 ↔ t1a-pe2
+  hosts:
+  - {ip: 198.19.0.42, node: cdn-pop4, iface: eth1}
+  - {ip: 198.19.0.43, node: t1a-pe2, iface: eth4}
+- prefix: 198.19.0.44/31
+  use: p2p
+  description: cdn-pop5 ↔ t1b-pe2
+  hosts:
+  - {ip: 198.19.0.44, node: cdn-pop5, iface: eth1}
+  - {ip: 198.19.0.45, node: t1b-pe2, iface: eth4}
+- prefix: 198.19.0.46/31
+  use: p2p
+  description: cdn-pop6 ↔ t1c-pe2
+  hosts:
+  - {ip: 198.19.0.46, node: cdn-pop6, iface: eth1}
+  - {ip: 198.19.0.47, node: t1c-pe2, iface: eth4}
+- prefix: 198.19.0.48/31
+  use: p2p
+  description: origin-router ↔ t1b-pe2
+  hosts:
+  - {ip: 198.19.0.48, node: origin-router, iface: eth1}
+  - {ip: 198.19.0.49, node: t1b-pe2, iface: eth5}
+- prefix: 198.19.0.50/31
+  use: p2p
+  description: as64507 ↔ reg3-r4
+  hosts:
+  - {ip: 198.19.0.50, node: as64507, iface: eth1}
+  - {ip: 198.19.0.51, node: reg3-r4, iface: eth4}
+- prefix: 198.18.18.0/31
+  use: p2p
+  description: acme-ce1 ↔ t1a-pe1
+  hosts:
+  - {ip: 198.18.18.0, node: acme-ce1, iface: eth1}
+  - {ip: 198.18.18.1, node: t1a-pe1, iface: eth5}
+- prefix: 198.18.18.2/31
+  use: p2p
+  description: acme-ce2 ↔ t1a-pe2
+  hosts:
+  - {ip: 198.18.18.2, node: acme-ce2, iface: eth1}
+  - {ip: 198.18.18.3, node: t1a-pe2, iface: eth5}
+- prefix: 198.18.50.0/31
+  use: p2p
+  description: globex-ce1 ↔ t1c-pe1
+  hosts:
+  - {ip: 198.18.50.0, node: globex-ce1, iface: eth1}
+  - {ip: 198.18.50.1, node: t1c-pe1, iface: eth5}
+- prefix: 198.18.50.2/31
+  use: p2p
+  description: globex-ce2 ↔ t1c-pe2
+  hosts:
+  - {ip: 198.18.50.2, node: globex-ce2, iface: eth1}
+  - {ip: 198.18.50.3, node: t1c-pe2, iface: eth5}
+- prefix: 10.10.1.0/24
+  use: lan
+  description: acme site 1
+  hosts:
+  - {ip: 10.10.1.1, node: acme-ce1, iface: lan}
+  - {ip: 10.10.1.10, node: acme-pc1, iface: eth1}
+- prefix: 10.10.2.0/24
+  use: lan
+  description: acme site 2
+  hosts:
+  - {ip: 10.10.2.1, node: acme-ce2, iface: lan}
+  - {ip: 10.10.2.10, node: acme-pc2, iface: eth1}
+- prefix: 203.0.113.0/24
+  use: lan
+  description: The origin web server, ns1 and the game server
+  hosts:
+  - {ip: 203.0.113.1, node: origin-router, iface: lan}
+  - {ip: 203.0.113.10, node: origin-web, iface: eth1}
+  - {ip: 203.0.113.53, node: ns1, iface: eth1}
+  - {ip: 203.0.113.20, node: game-server, iface: eth1}
+- prefix: 10.20.1.0/24
+  use: lan
+  description: globex site 1
+  hosts:
+  - {ip: 10.20.1.1, node: globex-ce1, iface: lan}
+  - {ip: 10.20.1.10, node: globex-pc1, iface: eth1}
+- prefix: 10.20.2.0/24
+  use: lan
+  description: globex site 2
+  hosts:
+  - {ip: 10.20.2.1, node: globex-ce2, iface: lan}
+  - {ip: 10.20.2.10, node: globex-pc2, iface: eth1}
+- prefix: 198.18.34.0/24
+  use: lan
+  description: 'T1-B services: the RPKI validator'
+  hosts:
+  - {ip: 198.18.34.1, node: t1b-pe1, iface: lan}
+  - {ip: 198.18.34.10, node: rpki, iface: eth1}
+- prefix: 198.18.161.0/24
+  use: lan
+  description: 'PoP 1: the cache, gateway 198.18.161.1'
+  hosts:
+  - {ip: 198.18.161.1, node: cdn-pop1, iface: lan}
+  - {ip: 198.18.161.10, node: cdn-cache1, iface: eth1}
+- prefix: 198.18.162.0/24
+  use: lan
+  description: 'PoP 2: the cache, gateway 198.18.162.1'
+  hosts:
+  - {ip: 198.18.162.1, node: cdn-pop2, iface: lan}
+  - {ip: 198.18.162.53, node: ns2, iface: eth1}
+  - {ip: 198.18.162.10, node: cdn-cache2, iface: eth1}
+- prefix: 198.18.163.0/24
+  use: lan
+  description: 'PoP 3: the cache, gateway 198.18.163.1'
+  hosts:
+  - {ip: 198.18.163.1, node: cdn-pop3, iface: lan}
+  - {ip: 198.18.163.10, node: cdn-cache3, iface: eth1}
+- prefix: 198.18.164.0/24
+  use: lan
+  description: 'PoP 4: the cache, gateway 198.18.164.1'
+  hosts:
+  - {ip: 198.18.164.1, node: cdn-pop4, iface: lan}
+  - {ip: 198.18.164.10, node: cdn-cache4, iface: eth1}
+- prefix: 198.18.165.0/24
+  use: lan
+  description: 'PoP 5: the cache, gateway 198.18.165.1'
+  hosts:
+  - {ip: 198.18.165.1, node: cdn-pop5, iface: lan}
+  - {ip: 198.18.165.10, node: cdn-cache5, iface: eth1}
+- prefix: 198.18.166.0/24
+  use: lan
+  description: 'PoP 6: the cache, gateway 198.18.166.1'
+  hosts:
+  - {ip: 198.18.166.1, node: cdn-pop6, iface: lan}
+  - {ip: 198.18.166.10, node: cdn-cache6, iface: eth1}
+- prefix: 198.19.10.0/24
+  use: lan
+  description: 'IXP-1 peering LAN: route servers .1 and .2, members from .10'
+  hosts:
+  - {ip: 198.19.10.1, node: ixp1-rs1, iface: eth1}
+  - {ip: 198.19.10.2, node: ixp1-rs2, iface: eth1}
+  - {ip: 198.19.10.10, node: reg1-r3, iface: eth5}
+  - {ip: 198.19.10.11, node: reg2-r3, iface: eth5}
+  - {ip: 198.19.10.12, node: isp1-border1, iface: eth4}
+  - {ip: 198.19.10.13, node: isp2-border1, iface: eth4}
+  - {ip: 198.19.10.14, node: cdn-pop1, iface: eth2}
+  - {ip: 198.19.10.15, node: cdn-pop2, iface: eth2}
+  - {ip: 198.19.10.5, node: rpki, iface: eth2}
+- prefix: 198.19.20.0/24
+  use: lan
+  description: 'IXP-2 peering LAN: route servers .1 and .2, members from .10'
+  hosts:
+  - {ip: 198.19.20.1, node: ixp2-rs1, iface: eth1}
+  - {ip: 198.19.20.2, node: ixp2-rs2, iface: eth1}
+  - {ip: 198.19.20.10, node: reg3-r3, iface: eth5}
+  - {ip: 198.19.20.11, node: isp2-border2, iface: eth4}
+  - {ip: 198.19.20.12, node: isp3-border1, iface: eth4}
+  - {ip: 198.19.20.13, node: cdn-pop3, iface: eth2}
+  - {ip: 198.19.20.14, node: cdn-pop4, iface: eth2}
+  - {ip: 198.19.20.5, node: rpki, iface: eth3}
+- prefix: 198.18.66.0/24
+  use: lan
+  description: 'Regional 1''s studio: the source of its multicast channels'
+  hosts:
+  - {ip: 198.18.66.1, node: reg1-r2, iface: lan}
+  - {ip: 198.18.66.10, node: reg1-studio, iface: eth1}
+- prefix: 198.18.67.0/24
+  use: lan
+  description: Regional 1's office viewers
+  hosts:
+  - {ip: 198.18.67.1, node: reg1-r4, iface: lan}
+  - {ip: 198.18.67.10, node: reg1-viewer, iface: eth1}
+- prefix: 198.18.114.0/24
+  use: lan
+  description: 'ISP 1 services: the recursive resolver'
+  hosts:
+  - {ip: 198.18.114.1, node: isp1-core1, iface: lan}
+  - {ip: 198.18.114.53, node: isp1-dns, iface: eth1}
+- prefix: 100.64.11.0/24
+  use: lan
+  description: 'ISP 1, BNG 1 subscribers: DHCP from the BNG, CGNAT to 198.18.115.0/28'
+  hosts:
+  - {ip: 100.64.11.1, node: isp1-bng1, iface: lan}
+- prefix: 100.64.12.0/24
+  use: lan
+  description: 'ISP 1, BNG 2 subscribers: DHCP from the BNG, CGNAT to 198.18.115.16/28'
+  hosts:
+  - {ip: 100.64.12.1, node: isp1-bng2, iface: lan}
+- prefix: 198.18.130.0/24
+  use: lan
+  description: 'ISP 2 services: the recursive resolver'
+  hosts:
+  - {ip: 198.18.130.1, node: isp2-core1, iface: lan}
+  - {ip: 198.18.130.53, node: isp2-dns, iface: eth1}
+- prefix: 198.18.132.0/24
+  use: lan
+  description: 'ISP 2''s IPTV headend: three SSM channels, 232.2.2.1-3'
+  hosts:
+  - {ip: 198.18.132.1, node: isp2-core2, iface: lan}
+  - {ip: 198.18.132.10, node: isp2-headend, iface: eth1}
+- prefix: 100.64.21.0/24
+  use: lan
+  description: 'ISP 2, BNG 1 subscribers: DHCP from the BNG, CGNAT to 198.18.131.0/28'
+  hosts:
+  - {ip: 100.64.21.1, node: isp2-bng1, iface: lan}
+- prefix: 100.64.22.0/24
+  use: lan
+  description: 'ISP 2, BNG 2 subscribers: DHCP from the BNG, CGNAT to 198.18.131.16/28'
+  hosts:
+  - {ip: 100.64.22.1, node: isp2-bng2, iface: lan}
+- prefix: 198.18.146.0/24
+  use: lan
+  description: 'ISP 3 services: the recursive resolver'
+  hosts:
+  - {ip: 198.18.146.1, node: isp3-core1, iface: lan}
+  - {ip: 198.18.146.53, node: isp3-dns, iface: eth1}
+- prefix: 198.18.148.0/24
+  use: lan
+  description: 'ISP 3, BNG 1 subscribers: a public address each by DHCP, no NAT'
+  hosts:
+  - {ip: 198.18.148.1, node: isp3-bng1, iface: lan}
+- prefix: 198.18.149.0/24
+  use: lan
+  description: 'ISP 3, BNG 2 subscribers: a public address each by DHCP, no NAT'
+  hosts:
+  - {ip: 198.18.149.1, node: isp3-bng2, iface: lan}
+groups:
+- id: acme
+  title: acme · MPLS VPN customer of T1-A
+  kind: customer
+  box: [20, 20, 600, 170]
+  members: [acme-ce1, acme-ce2, acme-pc1, acme-pc2]
+- id: origin
+  title: 'Hosting · AS64506: the shop''s origin, a game server'
+  kind: site
+  box: [660, 20, 520, 170]
+  members: [origin-router, origin-web, ns1, game-server]
+- id: globex
+  title: globex · SRv6 VPN customer of T1-C
+  kind: customer
+  box: [2200, 20, 600, 170]
+  members: [globex-ce1, globex-ce2, globex-pc1, globex-pc2]
+- id: t1a
+  title: T1-A · AS64496 · MPLS (LDP)
+  kind: provider
+  box: [20, 230, 900, 290]
+  members: [t1a-p1, t1a-p2, t1a-p3, t1a-p4, t1a-pe1, t1a-pe2, t1a-pe3, t1a-pe4]
+- id: t1b
+  title: T1-B · AS64497 · SR-MPLS
+  kind: provider
+  box: [960, 230, 900, 290]
+  members: [t1b-p1, t1b-p2, t1b-p3, t1b-p4, t1b-pe1, t1b-pe2, t1b-pe3, t1b-pe4, rpki]
+- id: t1c
+  title: T1-C · AS64498 · IPv6 core, SRv6
+  kind: provider
+  box: [1900, 230, 900, 290]
+  members: [t1c-p1, t1c-p2, t1c-p3, t1c-p4, t1c-pe1, t1c-pe2, t1c-pe3, t1c-pe4]
+- id: cdn
+  title: CDN · AS64505 · anycast 192.0.2.0/24, six PoPs
+  kind: cdn
+  box: [20, 560, 2780, 200]
+  members: [cdn-pop1, cdn-pop2, cdn-pop3, cdn-pop4, cdn-pop5, cdn-pop6, ns2, cdn-cache1, cdn-cache2, cdn-cache3, cdn-cache4, cdn-cache5, cdn-cache6]
+- id: ixp1
+  title: IXP-1 · peering LAN 198.19.10.0/24
+  kind: ixp
+  box: [740, 800, 290, 260]
+  members: [ixp1-switch, ixp1-rs1, ixp1-rs2]
+- id: ixp2
+  title: IXP-2 · peering LAN 198.19.20.0/24
+  kind: ixp
+  box: [1770, 800, 290, 260]
+  members: [ixp2-switch, ixp2-rs1, ixp2-rs2]
+- id: reg1
+  title: Regional 1 · AS64499 · OSPF
+  kind: provider
+  box: [20, 800, 700, 260]
+  members: [reg1-r1, reg1-r2, reg1-r3, reg1-r4, reg1-studio, reg1-viewer]
+- id: reg2
+  title: Regional 2 · AS64500 · OSPF
+  kind: provider
+  box: [1050, 800, 700, 260]
+  members: [reg2-r1, reg2-r2, reg2-r3, reg2-r4]
+- id: reg3
+  title: Regional 3 · AS64501 · OSPF
+  kind: provider
+  box: [2080, 800, 700, 260]
+  members: [reg3-r1, reg3-r2, reg3-r3, reg3-r4]
+- id: as64507-net
+  title: AS64507
+  kind: provider
+  box: [2820, 800, 200, 260]
+  members: [as64507]
+- id: isp1
+  title: Access ISP 1 · AS64502
+  kind: isp
+  box: [20, 1100, 900, 340]
+  members: [isp1-border1, isp1-border2, isp1-core1, isp1-core2, isp1-bng1, isp1-bng2, isp1-user1, isp1-user2, isp1-dns]
+- id: isp2
+  title: Access ISP 2 · AS64503
+  kind: isp
+  box: [960, 1100, 900, 340]
+  members: [isp2-border1, isp2-border2, isp2-core1, isp2-core2, isp2-bng1, isp2-bng2, isp2-headend, isp2-user1, isp2-user2, isp2-dns]
+- id: isp3
+  title: Access ISP 3 · AS64504
+  kind: isp
+  box: [1900, 1100, 900, 340]
+  members: [isp3-border1, isp3-border2, isp3-core1, isp3-core2, isp3-bng1, isp3-bng2, isp3-user1, isp3-user2, isp3-dns]

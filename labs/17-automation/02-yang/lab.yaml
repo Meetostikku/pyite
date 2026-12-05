@@ -1,0 +1,94 @@
+title: "YANG: the model behind the CLI"
+level: intermediate
+duration: 45
+tags: [automation, yang, datastore, candidate, running, state, transactions, srl]
+summary: Inspect SR Linux's YANG tree, compare configuration against live operational state, and apply all-or-nothing transactions through the candidate datastore.
+objectives:
+  - Navigate a YANG tree of containers, lists, keys and leaves from the CLI and read it as JSON
+  - Distinguish configuration (running) from operational state (state) on a live link
+  - Validate and apply a multi-path change as an atomic transaction in the candidate datastore
+  - Observe schema validation reject a broken reference without altering running configuration
+
+topology:
+  defaults: {kind: srl}
+  nodes:
+    r1: {config: r1.cli, label: "r1 · AS65001", pos: [160, 180]}
+    r2: {config: r2.cli, label: "r2 · AS65002", pos: [460, 180]}
+  links:
+    - r1:e1-1 -- r2:e1-1
+    - r1:e1-2 -- r2:e1-2
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 primary link (e1-1, active at start)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: e1-1}
+      - {ip: 10.0.1.1, node: r2, iface: e1-1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r1 ↔ r2 backup link (e1-2, enabled on r1 in Task 2)
+    hosts:
+      - {ip: 10.0.2.0, node: r1, iface: e1-2}
+      - {ip: 10.0.2.1, node: r2, iface: e1-2}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 system0 loopback
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: system0}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 system0 loopback
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: system0}
+  - prefix: 10.255.10.1/32
+    use: loopback
+    description: r1 lo0 loopback (created atomically in Task 3)
+    hosts:
+      - {ip: 10.255.10.1, node: r1, iface: lo0}
+
+checks:
+  - name: "Task 1: r1 ethernet-1/1 has description primary-to-r2 in running config"
+    node: r1
+    cmd: info from running interface ethernet-1/1 | as json
+    jq: '.description'
+    equals: "primary-to-r2"
+    hint: "Check info from running interface ethernet-1/1 on r1. Did you commit the candidate?"
+  - name: "Task 2: r1 ethernet-1/2 is operationally up in state"
+    node: r1
+    cmd: info from state interface ethernet-1/2 | as json
+    jq: '.["oper-state"]'
+    equals: "up"
+    hint: "Run info from state interface ethernet-1/2 on r1 and compare admin-state with oper-state."
+  - name: "Task 2: r1 reaches r2 over the backup link 10.0.2.0/31"
+    node: r1
+    via: sh
+    cmd: ip netns exec srbase-default ping -c2 -W1 10.0.2.1
+    contains: " 0% packet loss"
+    hint: "Verify ethernet-1/2.0 has 10.0.2.0/31 enabled and is bound to network-instance default."
+  - name: "Task 3: r1 lo0.0 has 10.255.10.1/32 bound to network-instance default"
+    node: r1
+    cmd: info from state network-instance default interface lo0.0 | as json
+    jq: '.["oper-state"]'
+    equals: "up"
+    hint: "Check info from state interface lo0 and info from state network-instance default interface lo0.0."
+  - name: "Task 3: r1 lo0.0 carries IPv4 address 10.255.10.1/32"
+    node: r1
+    cmd: info from state interface lo0 subinterface 0 ipv4 address 10.255.10.1/32 | as json
+    jq: '.["ip-prefix"]'
+    equals: "10.255.10.1/32"
+    hint: "Check info from state interface lo0 subinterface 0 on r1."
+
+tests:
+  - name: "Ping r2 primary link (10.0.1.1)"
+    node: r1
+    cmd: ip netns exec srbase-default ping -c3 -W1 10.0.1.1
+    description: "Verify the primary r1–r2 link works from the start."
+  - name: "Ping r2 backup link (10.0.2.1)"
+    node: r1
+    cmd: ip netns exec srbase-default ping -c3 -W1 10.0.2.1
+    description: "Fails before Task 2; succeeds once r1 enables ethernet-1/2.0 in network-instance default."
+  - name: "Show r1 running configuration as JSON"
+    node: r1
+    cmd: sr_cli "info from running interface ethernet-1/1 | as json"
+    description: "Inspect r1 ethernet-1/1 directly from the running datastore as structured JSON."

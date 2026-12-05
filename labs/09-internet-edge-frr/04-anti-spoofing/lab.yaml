@@ -1,0 +1,117 @@
+title: "Source address validation: BCP 38 and uRPF"
+level: advanced
+duration: 60
+tags: [security, spoofing, bcp38, urpf, acl, tc, ddos, frr]
+summary: Watch a spoofed packet turn an innocent server into an attack tool, then stop spoofing at your edge without breaking a multihomed customer.
+objectives:
+  - Explain how a spoofed source address lets an attacker aim a reflector's replies at a victim
+  - Apply ingress filtering (BCP 38) on a customer-facing interface and show spoofed packets dropped
+  - Show that strict uRPF drops a multihomed customer's legitimate traffic, and explain why
+  - Filter a multihomed customer by the prefixes it announces, as feasible-path uRPF does
+  - Use loose uRPF to drop packets from unrouted sources, and say what it cannot catch
+
+topology:
+  nodes:
+    attacker: {kind: host, config: attacker.sh, label: "attacker · a broadband user", pos: [60, 100]}
+    pe: {kind: frr, config: pe.conf, label: "pe · AS65001 (you, the ISP)", pos: [260, 200]}
+    cust: {kind: frr, config: cust.conf, label: "cust · AS65010 (multihomed)", pos: [260, 380]}
+    server: {kind: host, config: server.sh, label: "server · cust's web server", pos: [60, 380]}
+    up: {kind: frr, config: up.conf, label: "up · AS65002 (the Internet)", pos: [480, 290]}
+    reflector: {kind: host, config: reflector.sh, label: "reflector · any public server", pos: [680, 290]}
+  links:
+    - pe:eth1 -- attacker:eth1
+    - pe:eth2 -- cust:eth1
+    - pe:eth3 -- up:eth1
+    - up:eth2 -- cust:eth2
+    - up:eth3 -- reflector:eth1
+    - cust:eth3 -- server:eth1
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: pe ↔ cust (AS65001 ↔ AS65010)
+    hosts:
+      - {ip: 10.0.1.0, node: pe, iface: eth2}
+      - {ip: 10.0.1.1, node: cust, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: pe ↔ up (AS65001 ↔ AS65002)
+    hosts:
+      - {ip: 10.0.2.0, node: pe, iface: eth3}
+      - {ip: 10.0.2.1, node: up, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: up ↔ cust (AS65002 ↔ AS65010)
+    hosts:
+      - {ip: 10.0.3.0, node: up, iface: eth2}
+      - {ip: 10.0.3.1, node: cust, iface: eth2}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: router loopbacks (pe .1, up .2, cust .10)
+    hosts:
+      - {ip: 10.255.0.1, node: pe, iface: lo}
+      - {ip: 10.255.0.2, node: up, iface: lo}
+      - {ip: 10.255.0.10, node: cust, iface: lo}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: your broadband customers (AS65001)
+    hosts:
+      - {ip: 198.51.100.1, node: pe, iface: eth1}
+      - {ip: 198.51.100.10, node: attacker, iface: eth1}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: cust's prefix (AS65010), announced to pe and up
+    hosts:
+      - {ip: 203.0.113.1, node: cust, iface: eth3}
+      - {ip: 203.0.113.10, node: server, iface: eth1}
+  - prefix: 192.0.2.0/24
+    use: lan
+    description: a public server on the Internet
+    hosts:
+      - {ip: 192.0.2.1, node: up, iface: eth3}
+      - {ip: 192.0.2.10, node: reflector, iface: eth1}
+
+checks:
+  - name: "Task 1: pe filters home's traffic in, allowing only 198.51.100.0/24 as a source"
+    node: pe
+    via: sh
+    cmd: tc -j filter show dev eth1 ingress
+    jq: '[.[] | select(.options) | {pref, src: .options.keys.src_ip, act: .options.actions[0].control_action.type}] as $e | ($e | map(select(.src == "198.51.100.0/24" and .act == "pass")) | map(.pref)) as $ok | ($e | map(select(.act == "drop")) | map(.pref)) as $no | ($ok | length > 0) and ($no | length > 0) and (($ok | min) < ($no | min))'
+    equals: "true"
+    hint: Run "tc filter show dev eth1 ingress" on pe's Shell. Is there a filter list on eth1 inbound, and does it pass 198.51.100.0/24 at a lower pref than it drops?
+  - name: "Task 2: pe filters cust's traffic in, allowing the prefix cust announces (203.0.113.0/24)"
+    node: pe
+    via: sh
+    cmd: tc -j filter show dev eth2 ingress
+    jq: '[.[] | select(.options) | {pref, src: .options.keys.src_ip, act: .options.actions[0].control_action.type}] as $e | ($e | map(select(.src == "203.0.113.0/24" and .act == "pass")) | map(.pref)) as $ok | ($e | map(select(.act == "drop")) | map(.pref)) as $no | ($ok | length > 0) and ($no | length > 0) and (($ok | min) < ($no | min))'
+    equals: "true"
+    hint: Run "tc filter show dev eth2 ingress" on pe's Shell, and "show bgp ipv4 unicast neighbors 10.0.1.1 received-routes" to see what cust announces.
+  - name: "Baseline: pe's BGP session to cust is up"
+    node: pe
+    cmd: show bgp neighbors 10.0.1.1
+    contains: "BGP state = Established"
+    hint: If you filtered cust's link, did you still allow the link addresses that BGP runs on?
+  - name: "Baseline: server reaches a host in your network through pe"
+    node: server
+    via: sh
+    cmd: ping -c3 -W1 198.51.100.10
+    contains: " 0% packet loss"
+    hint: Check the filter on pe's eth2.
+
+tests:
+  - name: "Spoof: attacker pings reflector as server"
+    node: attacker
+    cmd: python3 -c "from scapy.all import *; send(IP(src='203.0.113.10', dst='192.0.2.10')/ICMP(), count=5, inter=0.2, verbose=0)"
+    description: Five pings with a forged source. Watch for the replies on server.
+  - name: "Watch for reflected replies on server (8 s)"
+    node: server
+    cmd: timeout 8 tcpdump -lni eth1 icmp
+    description: Start this first, then run the spoof.
+  - name: "server → reflector (via up)"
+    node: server
+    cmd: ping -c3 -W1 192.0.2.10
+    description: Legitimate traffic from the multihomed customer.
+  - name: "server → attacker's LAN (via pe)"
+    node: server
+    cmd: ping -c3 -W1 198.51.100.10
+    description: Legitimate traffic from cust into your network.

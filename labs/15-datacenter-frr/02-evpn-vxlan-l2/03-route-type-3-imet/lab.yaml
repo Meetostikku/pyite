@@ -1,0 +1,13 @@
+title: Route Type 3 (IMET) and ingress replication
+duration: 15
+summary: Turn on EVPN for VNI 10010 with explicit Route Targets on leaf1 and observe EVPN Route Type 3 (IMET) auto-discovery on spine1.
+objectives:
+  - Explain how EVPN Route Type 3 (IMET) discovers remote VTEPs to build the VXLAN ingress-replication flood list
+  - Configure advertise-all-vni and the VNI 10010 Route Targets on leaf1 and inspect the originated Type 3 route on spine1
+
+checks:
+  - name: "Task 1: leaf1 advertises EVPN Route Type 3 (IMET) for VNI 10010 to spine1"
+    node: spine1
+    cmd: show bgp l2vpn evpn route type multicast json
+    jq: '[.[] | objects | .[] | objects | .paths[]?[]? | select(.routeType==3 and .ip=="10.255.0.11") | .extendedCommunity.string] | map(select(test("RT:65500:10010"))) | length > 0'
+    hint: Check `show bgp l2vpn evpn vni` on leaf1 (advertise-all-vni, VNI 10010 with route-target 65500:10010) and `show bgp l2vpn evpn route type multicast` on spine1.

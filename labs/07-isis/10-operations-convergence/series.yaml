@@ -1,0 +1,93 @@
+title: "IS-IS operations and convergence"
+level: advanced
+tags: [isis, overload, timers, spf, bfd, authentication, hmac-md5, rfc5304, srlinux, frr]
+summary: Operate and harden a Level 2 IS-IS backbone across SR Linux and FRR with the overload bit, LSP lifetime/POI tuning, RFC 8405 SPF backoff, BFD fast failure detection, and RFC 5304 HMAC-MD5 authentication.
+
+topology:
+  nodes:
+    h1: {kind: host, config: h1.sh, label: "192.168.1.10", pos: [80, 200]}
+    r1: {kind: srl, config: r1.cli, label: "SR Linux · L2", pos: [230, 200]}
+    r2: {kind: frr, config: r2.conf, label: "FRR · North (primary)", pos: [410, 100]}
+    r3: {kind: srl, config: r3.cli, label: "SR Linux · South", pos: [410, 300]}
+    r4: {kind: frr, config: r4.conf, label: "FRR · L2", pos: [590, 200]}
+    h2: {kind: host, config: h2.sh, label: "192.168.2.10", pos: [740, 200]}
+  links:
+    - h1:eth1 -- r1:e1-3
+    - r1:e1-1 -- r2:eth1
+    - r1:e1-2 -- r3:e1-1
+    - r2:eth2 -- r4:eth1
+    - r3:e1-2 -- r4:eth2
+    - r4:eth3 -- h2:eth1
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 (north-west, metric 10)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: e1-1}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r1 ↔ r3 (south-west, metric 30)
+    hosts:
+      - {ip: 10.0.2.0, node: r1, iface: e1-2}
+      - {ip: 10.0.2.1, node: r3, iface: e1-1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: r2 ↔ r4 (north-east, metric 10)
+    hosts:
+      - {ip: 10.0.3.0, node: r2, iface: eth2}
+      - {ip: 10.0.3.1, node: r4, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: r3 ↔ r4 (south-east, metric 10)
+    hosts:
+      - {ip: 10.0.4.0, node: r3, iface: e1-2}
+      - {ip: 10.0.4.1, node: r4, iface: eth2}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: h1 LAN behind r1
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: e1-3}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: h2 LAN behind r4
+    hosts:
+      - {ip: 192.168.2.1, node: r4, iface: eth3}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback (NET 49.0001.0000.0000.0001.00)
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: system0}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback (NET 49.0001.0000.0000.0002.00)
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 loopback (NET 49.0001.0000.0000.0003.00)
+    hosts:
+      - {ip: 10.255.0.3, node: r3, iface: system0}
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: r4 loopback (NET 49.0001.0000.0000.0004.00)
+    hosts:
+      - {ip: 10.255.0.4, node: r4, iface: lo}
+
+tests:
+  - name: "Traceroute h1 → h2"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+    description: "Trace h1 → h2: crosses north r2 initially, then drains cleanly onto south r3 once r2 sets the overload bit."
+  - name: "Ping overloaded r2 loopback from h1"
+    node: h1
+    cmd: ping -c3 -W1 10.255.0.2
+    description: "Confirm r2's own loopback stays reachable for management even while its overload bit drains transit traffic away."
+  - name: "Steady ping h1 → h2 (30 s)"
+    node: h1
+    cmd: ping -i0.2 -c150 192.168.2.10 | tail -3
+    description: "Send continuous ICMP traffic while toggling the overload bit or testing BFD failover on r3–r4."

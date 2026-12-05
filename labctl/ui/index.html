@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PYITE Labs</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js" integrity="sha384-IWROdLKRsN1UuJywMlWl7/blXQ8GEooN2n7dzTxfEPd7ybYIKCUJ2Ol/1Gpf3YV4" crossorigin="anonymous"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js" integrity="sha384-/TQbtLCAerC3jgaim+N78RZSDYV7ryeoBCVqTuzRrFec2akfBkHS7ACQ3PQhvMVi" crossorigin="anonymous"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/js-yaml/4.1.0/js-yaml.min.js" integrity="sha384-+pxiN6T7yvpryuJmE1gM9PX7yQit15auDb+ZwwvJOd/4be2Cie5/IuVXgQb/S9du" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/dockview-core@8.8.3/dist/dockview-core.min.js" integrity="sha384-9yO/iRbQ/2jadvRhHd0ZvZkYnmtwRHce1Xto9WOUKemkNcKX6WhKsXo+17FNiVOM" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js" integrity="sha384-rbtjAdnIQE/aQJGEgXrVUlMibdfTSa4PQju4HDhN3sR2PmaKFzhEafuePsl9H/9I" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js" integrity="sha384-f/1U6Z9wM4D71a5eRXEZnyOTMOvjqxr2XLwh+Go1OvIl3L3tOcvUrzudnhbECwl4" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js" integrity="sha384-txoiwu4RR2GD3qySbaj+BbzibkLbSJRcfqGYMu6z1EqHil4A2dyBiBW5dlacG6OR" crossorigin="anonymous"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css" integrity="sha384-n2n7twoohnW+d3myBKaUgl7DSiwidw6MkQy9oesGzkPpMjejKRR3XlnD+5yCdtBD" crossorigin="anonymous">
+<link rel="stylesheet" href="style.css?v=85">
+<script src="prefs.js?v=43"></script>
+<script src="hints.js?v=40"></script>
+</head>
+<body>
+<div class="app">
+  <header>
+    <button class="icon" id="btnLabs" title="Labs">☰ Labs</button>
+    <h1 title="Protocols You Investigate Through Emulation">PYITE</h1>
+    <span class="lab-title" id="labTitle">Pick a lab</span>
+    <span class="pill" id="state">—</span>
+    <span class="pill size" id="labSize" hidden></span>
+    <button id="btnViewer" class="primary" hidden title="The viewer, in its own window: flows played hop by hop on the whole map (the lab's own, or what the capture sees), and the start-up checklist">⛶ Open the viewer</button>
+    <span class="sep"></span>
+    <span class="spacer"></span>
+    <div class="group">
+      <button id="btnStart" class="primary" disabled>Start</button>
+      <button id="btnPlay" disabled>▶ Play lab</button>
+      <button id="btnStartSolved" disabled title="Deploy and apply the reference solution">Start solved</button>
+      <button id="btnSolve" disabled>Apply solution</button>
+      <button id="btnReset" disabled title="Redeploy this lab and bring it back to where it starts: every change you made is lost">Reset</button>
+      <button id="btnStop" disabled>Stop</button>
+    </div>
+    <span class="sep"></span>
+    <button class="respill" id="resPill" title="VM resources">CPU …</button>
+    <button class="icon" id="btnLayout" title="Layout presets">Layout ▾</button>
+    <button class="icon" id="btnPanels" title="Open a panel">Panels ▾</button>
+    <button class="icon" id="btnDisplay" title="Display: theme, size and live refresh">Aa</button>
+    <button class="icon" id="btnProfile" title="Who's learning: switch, add, rename or delete a learner">👤</button>
+  </header>
+  <nav id="drawer"></nav>
+  <div id="dv"></div>
+  <main id="home" hidden></main>
+</div>
+<script src="figure.js?v=1"></script>
+<script src="app.js?v=114"></script>
+<script src="sim.js?v=3"></script>
+<script src="play.js?v=8"></script>
+</body>
+</html>

@@ -1,0 +1,106 @@
+// A lab page: workbook, topology, its legend and hover notes, the Layers menu, layouts and panels.
+import { test, expect, STP, openLab } from "./fixtures.mjs";
+
+test("a stopped lab: state, buttons and the default Learn layout", async ({ page }) => {
+  await openLab(page, STP);
+  await expect(page.locator("#state")).toHaveText("stopped");
+  await expect(page.locator("#btnStart")).toBeEnabled();
+  await expect(page.locator("#btnStop")).toBeDisabled();
+  await expect(page).toHaveTitle("Electing the root bridge · PYITE");
+  for (const tab of ["Workbook", "Topology", "Tests", "Checks", "Flows"])
+    await expect(page.locator(".dv-tab", { hasText: tab }).first()).toBeVisible();
+});
+
+test("the workbook renders, with paste buttons and glossary notes", async ({ page }) => {
+  await openLab(page, STP);
+  const wb = page.locator(".panel.md").first();
+  await expect(wb.locator("h1")).toHaveText("Electing the root bridge");
+  await expect(wb.locator("table").first()).toBeVisible();
+  await expect(wb.getByRole("button", { name: /paste/ }).first()).toBeVisible();
+  const term = wb.locator("abbr.gl").first();
+  await term.hover();
+  await expect(page.locator(".gl-tip")).toBeVisible();
+  await expect(page.locator(".gl-tip .gl-head")).toContainText(await term.textContent());
+});
+
+test("the topology draws every node of the lab", async ({ page, request }) => {
+  const lab = await (await request.get(`/api/labs/${STP}`)).json();
+  await openLab(page, STP);
+  const ids = await page.evaluate(() => cy.nodes(":not(.pkt):not(.peerchip)").map(n => n.id()).sort());
+  expect(ids).toEqual(lab.nodes.map(n => n.id).sort());
+});
+
+test("node labels sit on the side away from their links", async ({ page }) => {
+  await openLab(page, STP);
+  // sw1 tops the triangle (links go down-left and down-right), so its label goes above it;
+  // the PCs hang below their switches, so theirs stay below
+  const side = await page.evaluate(() => Object.fromEntries(cy.nodes(":not(.pkt):not(.peerchip)").map(n =>
+    [n.id(), ["top", "right", "left"].find(s => n.hasClass("lbl-" + s)) || "bottom"])));
+  expect(side.sw1).toBe("top");
+  expect(side.pc1).toBe("bottom");
+  expect(side.pc2).toBe("bottom");
+  expect(["left", "right"]).toContain(side.sw2);
+  expect(["left", "right"]).toContain(side.sw3);
+});
+
+test("the legend starts folded, opens within a third of the diagram, and folds back from ✕ or the Layers menu", async ({ page }) => {
+  await openLab(page, STP);
+  const legend = page.locator(".float.legend");
+  await expect(legend.locator(".lopen")).toBeVisible();   // folded by default (Gitea #24)
+  await legend.locator(".lopen").click();
+  await expect(legend.locator(".lx")).toBeVisible();
+  const [lb, tb] = [await legend.boundingBox(), await page.locator(".topo").first().boundingBox()];
+  expect(lb.height, "the open legend leaves most of the diagram free").toBeLessThanOrEqual(tb.height * 0.36);
+  await legend.locator(".lx").click();
+  await expect(legend.locator(".lopen")).toBeVisible();
+  await legend.locator(".lopen").click();
+  await expect(legend.locator(".lx")).toBeVisible();
+  await page.locator(".layersBtn").click();
+  const box = page.locator('.menu.layers input[data-k="legend"]');
+  await expect(box).toBeChecked();
+  await box.uncheck();
+  await expect(legend).toHaveClass(/folded/);          // off leaves a small "ⓘ Legend" button
+  await expect(legend.locator(".lx")).toHaveCount(0);
+  await box.check();
+  await expect(legend.locator(".lx")).toBeVisible();
+});
+
+test("hovering a node explains it without covering it", async ({ page }) => {
+  await openLab(page, STP);
+  const pos = await page.evaluate(() => { const n = cy.getElementById("sw2"), p = n.renderedPosition(),
+    r = cy.container().getBoundingClientRect(); return { x: r.left + p.x, y: r.top + p.y }; });
+  await page.mouse.move(pos.x, pos.y);
+  const tip = page.locator(".cytip");
+  await expect(tip).toBeVisible();
+  await expect(tip).toContainText("sw2");
+  const b = await tip.boundingBox();
+  const inside = pos.x >= b.x && pos.x <= b.x + b.width && pos.y >= b.y && pos.y <= b.y + b.height;
+  expect(inside, "the hover note sits on top of the node it describes").toBe(false);
+});
+
+test("Layout presets and the Panels menu", async ({ page }) => {
+  await openLab(page, STP);
+  await page.locator("#btnLayout").click();
+  await page.locator("#ctxmenu .item", { hasText: "Focus" }).click();
+  await expect(page.locator(".dv-tab", { hasText: "Tests" })).toHaveCount(0);
+  await expect(page.locator(".dv-tab", { hasText: "Topology" })).toHaveCount(1);
+  await page.locator("#btnPanels").click();
+  await page.locator("#ctxmenu .item", { hasText: "IPAM" }).click();
+  await expect(page.locator(".dv-tab", { hasText: "IPAM" })).toBeVisible();
+  // the layout is remembered per lab
+  await page.reload();
+  await expect(page.locator(".dv-tab", { hasText: "IPAM" })).toBeVisible();
+  await page.locator("#btnLayout").click();
+  await page.locator("#ctxmenu .item", { hasText: "Reset to default" }).click();
+  await expect(page.locator(".dv-tab", { hasText: "Tests" })).toBeVisible();
+  await expect(page.locator(".dv-tab", { hasText: "IPAM" })).toHaveCount(0);
+});
+
+test("Tests and Checks panels list the lab's scenarios and checks", async ({ page, request }) => {
+  const lab = await (await request.get(`/api/labs/${STP}`)).json();
+  await openLab(page, STP);
+  await page.locator(".dv-tab", { hasText: "Tests" }).first().click();
+  await expect(page.getByText(lab.tests[0].name, { exact: false }).first()).toBeVisible();
+  await page.locator(".dv-tab", { hasText: "Checks" }).first().click();
+  await expect(page.getByText(lab.checks[0].name, { exact: false }).first()).toBeVisible();
+});

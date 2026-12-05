@@ -1,0 +1,134 @@
+title: "QoS troubleshooting"
+level: expert
+duration: 75
+tags: [qos, troubleshooting, trust-boundary, policing, strict-priority, ets, dscp, tc, frr]
+summary: Work three tickets on a branch office's quality of service, where every queue and mark looks configured and something still quietly does the wrong thing.
+objectives:
+  - Work from a user's symptom to a cause with captures, tc counters and controlled tests
+  - Find where marks are trusted and rewritten, and whether that happens before the busy queue
+  - Tell a policer that is doing its job from one sized for the wrong traffic
+  - Recognise starvation in a scheduler's counters and fix it without taking away a class's protection
+
+topology:
+  nodes:
+    phone: {kind: host, config: phone.sh, label: "phone · voice LAN", pos: [80, 70]}
+    cam: {kind: host, config: cam.sh, label: "cam · video room", pos: [80, 200]}
+    pc: {kind: host, config: pc.sh, label: "pc · data LAN", pos: [80, 330]}
+    r1: {kind: frr, config: r1.conf, label: "r1 · office router", pos: [260, 200],
+         exec: ["ip link set eth1 mtu 1500", "ip link set eth2 mtu 1500", "ip link set eth3 mtu 1500", "ip link set eth4 mtu 1500",
+                "tc qdisc add dev eth1 clsact",
+                "tc filter add dev eth1 ingress pref 10 handle 1 protocol ip flower action pedit ex munge ip dsfield set 0xb8 retain 0xfc pipe action csum ip",
+                "tc qdisc replace dev eth2 root handle 1: htb default 10",
+                "tc class add dev eth2 parent 1: classid 1:10 htb rate 4mbit ceil 4mbit",
+                "tc qdisc add dev eth2 parent 1:10 handle 10: ets bands 3 strict 2 quanta 2000 priomap 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2",
+                "tc filter add dev eth2 parent 10: pref 10 handle 1 protocol ip flower ip_tos 0xb8/0xfc classid 10:1 action police rate 64kbit burst 10k drop",
+                "tc filter add dev eth2 parent 10: pref 20 handle 1 protocol ip flower ip_tos 0x88/0xfc classid 10:2",
+                "tc qdisc add dev eth2 parent 10:1 handle 101: pfifo limit 100",
+                "tc qdisc add dev eth2 parent 10:2 handle 102: pfifo limit 100",
+                "tc qdisc add dev eth2 parent 10:3 handle 13: red limit 60000 min 6000 max 18000 avpkt 1500 burst 7 bandwidth 4mbit probability 0.1 ecn"]}
+    r2: {kind: frr, config: r2.conf, label: "r2 · provider", pos: [450, 200],
+         exec: ["ip link set eth1 mtu 1500", "ip link set eth2 mtu 1500",
+                "tc qdisc replace dev eth1 root netem delay 10ms limit 1000",
+                "tc qdisc replace dev eth2 root netem delay 10ms limit 1000",
+                "tc qdisc add dev eth1 clsact",
+                "tc filter add dev eth1 ingress pref 10 handle 1 protocol ip flower src_ip 192.168.3.0/24 action pedit ex munge ip dsfield set 0 retain 0xfc pipe action csum ip"]}
+    server: {kind: host, config: server.sh, label: "server · head office", pos: [630, 200]}
+  links:
+    - phone:eth1 -- r1:eth1
+    - r1:eth2 -- r2:eth1
+    - r2:eth2 -- server:eth1
+    - pc:eth1 -- r1:eth3
+    - cam:eth1 -- r1:eth4
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: voice LAN
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: phone, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: data LAN
+    hosts:
+      - {ip: 192.168.3.1, node: r1, iface: eth3}
+      - {ip: 192.168.3.10, node: pc, iface: eth1}
+  - prefix: 192.168.4.0/24
+    use: lan
+    description: video room LAN
+    hosts:
+      - {ip: 192.168.4.1, node: r1, iface: eth4}
+      - {ip: 192.168.4.10, node: cam, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2, the WAN line (r1 shapes it to 4 Mbit/s; r2 adds 10 ms each way)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: head office LAN
+    hosts:
+      - {ip: 192.168.2.1, node: r2, iface: eth2}
+      - {ip: 192.168.2.10, node: server, iface: eth1}
+
+checks:
+  - name: "Task 1: r1 handles the data LAN's traffic as the design says"
+    node: r1
+    via: sh
+    cmd: '{ tc -j filter show dev eth3 ingress | jq -r ".[].options.actions[]?.kind"; nft list ruleset 2>/dev/null | grep -o "dscp set"; } 2>/dev/null'
+    regex: 'pedit|dscp set'
+    hint: "Follow one backup packet from pc to server. What mark does it carry at each hop, and which queue does it meet before that changes?"
+  - name: "Task 2: a call from phone loses under 2% of its packets"
+    node: phone
+    via: sh
+    cmd: 'iperf3 -u -c 192.168.2.10 -p 5203 -b 100k -l 200 -t 4 -J | jq ".end.sum.lost_percent < 2"'
+    contains: "true"
+    hint: "Run A call from phone with nothing else running, then compare the call's rate with r1's counters for the class it travels in."
+  - name: "Task 3: a best-effort transfer still moves while 5 Mbit/s of video runs"
+    node: cam
+    via: sh
+    cmd: 'iperf3 -u -c 192.168.2.10 -p 5202 -b 5M -t 8 --dscp AF41 >/dev/null 2>&1 & sleep 1; timeout 6 iperf3 -c 192.168.2.10 -t 4 -b 10M -J | jq ".end.sum_received.bytes"; wait'
+    regex: '^[1-9][0-9]{5,}'
+    hint: "Read tc -s class show dev eth2 on r1 before and after a video meeting. Which bands sent anything while the video ran?"
+
+  - name: "Baseline: voice still has its own lane, and it is still policed"
+    node: r1
+    via: sh
+    cmd: 'tc -j filter show dev eth2 parent 10:'
+    jq: '[.[] | select(.options.keys.ip_tos == 184 and .options.classid == "10:1") | .options.actions[]? | select(.kind == "police")] | length > 0'
+    equals: "true"
+    hint: "Don't remove a protection to close a ticket: EF must still go to band 10:1 through a policer."
+  - name: "Baseline: video still has its own class, 10:2"
+    node: r1
+    via: sh
+    cmd: 'tc -j filter show dev eth2 parent 10:'
+    jq: '[.[] | select(.options.keys.ip_tos == 136 and .options.classid == "10:2")] | length > 0'
+    equals: "true"
+    hint: "Don't close a ticket by taking video's class away: AF41 must still go to band 10:2."
+
+tests:
+  - name: "A call from phone (5 s)"
+    node: phone
+    cmd: iperf3 -u -c 192.168.2.10 -p 5203 -b 100k -l 200 -t 5 | grep receiver
+    description: "A stand-in for one call: 100 kbit/s of small packets. Read the loss and jitter."
+  - name: "Nightly backup from pc (10 s)"
+    node: pc
+    cmd: iperf3 -c 192.168.2.10 -t 10 -b 10M | grep -E 'sender|receiver'
+    description: "The backup the first ticket is about."
+  - name: "All-hands video from cam (10 s)"
+    node: cam
+    cmd: iperf3 -u -c 192.168.2.10 -p 5202 -b 5M -t 10 --dscp AF41 | grep receiver
+    description: "The video room during the weekly all-hands meeting."
+  - name: "Upload from cam during the video"
+    node: cam
+    cmd: 'iperf3 -u -c 192.168.2.10 -p 5202 -b 5M -t 9 --dscp AF41 >/dev/null & sleep 1; timeout 7 iperf3 -c 192.168.2.10 -t 5 -b 10M | grep -E "sender|receiver" || echo "no transfer completed"; wait'
+    description: "The third ticket's complaint, reproduced from one host: a file transfer while the video runs."
+  - name: "r1's WAN queue (tc -s class)"
+    node: r1
+    cmd: tc -s class show dev eth2
+    description: "Packets and drops per band of r1's queue towards r2."
+  - name: "r1's WAN filters (tc -s filter)"
+    node: r1
+    cmd: 'tc -s filter show dev eth2 parent 10:'
+    description: "The rules that pick each packet's band, with their counters."

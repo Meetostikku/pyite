@@ -1,0 +1,121 @@
+title: "SR traffic engineering"
+level: advanced
+tags: [sr-mpls, sr-te, pathd, segment-list, color, bsid, bgp, frr]
+summary: Build explicit SR-TE policies with FRR pathd, verify Binding SIDs and candidate-path preference, and steer BGP prefixes onto engineered paths with Color Extended Communities.
+
+topology:
+  defaults: {kind: frr}
+  nodes:
+    h1: {kind: host, config: h1.sh, label: "Client host", pos: [60, 200]}
+    r1: {config: r1.conf, label: "PE1 · Headend", pos: [200, 200]}
+    r2: {config: r2.conf, label: "P2 · North", pos: [360, 100]}
+    r3: {config: r3.conf, label: "P3 · North", pos: [520, 100]}
+    r4: {config: r4.conf, label: "P4 · South", pos: [360, 300]}
+    r6: {config: r6.conf, label: "P6 · South", pos: [520, 300]}
+    r5: {config: r5.conf, label: "PE5 · Tailend", pos: [680, 200]}
+    h2: {kind: host, config: h2.sh, label: "Bulk (uncolored)", pos: [840, 120]}
+    h3: {kind: host, config: h3.sh, label: "Gold (color 100)", pos: [840, 280]}
+  links:
+    - h1:eth1 -- r1:eth3
+    - r1:eth1 -- r2:eth1
+    - r1:eth2 -- r4:eth1
+    - r2:eth2 -- r3:eth1
+    - r3:eth2 -- r5:eth1
+    - r4:eth2 -- r6:eth1
+    - r6:eth2 -- r5:eth2
+    - r5:eth3 -- h2:eth1
+    - r5:eth4 -- h3:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Client LAN (h1 ↔ r1)
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth3}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Bulk service LAN (r5 ↔ h2, uncolored)
+    hosts:
+      - {ip: 192.168.2.1, node: r5, iface: eth3}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: Gold service LAN (r5 ↔ h3, color 100)
+    hosts:
+      - {ip: 192.168.3.1, node: r5, iface: eth4}
+      - {ip: 192.168.3.10, node: h3, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 (north, metric 10)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth1}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r1 ↔ r4 (south, metric 20)
+    hosts:
+      - {ip: 10.0.2.0, node: r1, iface: eth2}
+      - {ip: 10.0.2.1, node: r4, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: r2 ↔ r3 (north, metric 10)
+    hosts:
+      - {ip: 10.0.3.0, node: r2, iface: eth2}
+      - {ip: 10.0.3.1, node: r3, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: r3 ↔ r5 (north, metric 10)
+    hosts:
+      - {ip: 10.0.4.0, node: r3, iface: eth2}
+      - {ip: 10.0.4.1, node: r5, iface: eth1}
+  - prefix: 10.0.5.0/31
+    use: p2p
+    description: r4 ↔ r6 (south, metric 20)
+    hosts:
+      - {ip: 10.0.5.0, node: r4, iface: eth2}
+      - {ip: 10.0.5.1, node: r6, iface: eth1}
+  - prefix: 10.0.6.0/31
+    use: p2p
+    description: r6 ↔ r5 (south, metric 20)
+    hosts:
+      - {ip: 10.0.6.0, node: r6, iface: eth2}
+      - {ip: 10.0.6.1, node: r5, iface: eth2}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback (Node-SID 1 → 16001)
+    hosts: [{ip: 10.255.0.1, node: r1, iface: lo}]
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback (Node-SID 2 → 16002)
+    hosts: [{ip: 10.255.0.2, node: r2, iface: lo}]
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 loopback (Node-SID 3 → 16003)
+    hosts: [{ip: 10.255.0.3, node: r3, iface: lo}]
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: r4 loopback (Node-SID 4 → 16004)
+    hosts: [{ip: 10.255.0.4, node: r4, iface: lo}]
+  - prefix: 10.255.0.5/32
+    use: loopback
+    description: r5 loopback (Node-SID 5 → 16005)
+    hosts: [{ip: 10.255.0.5, node: r5, iface: lo}]
+  - prefix: 10.255.0.6/32
+    use: loopback
+    description: r6 loopback (Node-SID 6 → 16006)
+    hosts: [{ip: 10.255.0.6, node: r6, iface: lo}]
+
+tests:
+  - name: "Ping Bulk (h1 → h2, north path)"
+    node: h1
+    cmd: ping -c 5 -W 1 192.168.2.10
+    description: Send ICMP traffic to the uncolored Bulk service (expected on north path r1–r2–r3–r5 with label 16005).
+  - name: "Ping Gold (h1 → h3, south SR-TE path)"
+    node: h1
+    cmd: ping -c 5 -W 1 192.168.3.10
+    description: Send ICMP traffic to the color-100 Gold service (expected on south path r1–r4–r6–r5 with stack 16006/16005).
+  - name: "Steady dual-path ping (h1 → h2 & h3, 30 s)"
+    node: h1
+    cmd: "ping -i 0.2 -c 150 192.168.2.10 >/dev/null & ping -i 0.2 -c 150 192.168.3.10 | tail -3; wait"
+    description: Generate simultaneous Bulk (north) and Gold (south) flows for the Flows panel and live Capture.

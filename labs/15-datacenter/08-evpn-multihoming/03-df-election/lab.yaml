@@ -1,0 +1,22 @@
+title: Designated Forwarder (DF) election
+aliases: [dc-evpn-multihoming-03-df-election]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Configure preference-based Designated Forwarder (DF) election on es-h1 so leaf1 deterministically forwards BUM traffic to h1.
+objectives:
+  - Explain why EVPN multihoming elects a single Designated Forwarder per Ethernet Segment and EVI for BUM traffic
+  - Configure preference-based DF election (200 on leaf1, 100 on leaf2) and verify the election state
+
+checks:
+  - name: "Task 1: leaf1 wins preference-based DF election (preference 200 vs leaf2 preference 100)"
+    node: leaf1
+    cmd: info from state system network-instance protocols evpn ethernet-segments bgp-instance 1 ethernet-segment es-h1 | as json
+    jq: '(.["df-election"].algorithm.type // "") + "|" + ((.["df-election"].algorithm["preference-alg"]["preference-value"] // 0) | tostring)'
+    equals: "preference|200"
+    hint: Check `info from state system network-instance protocols evpn ethernet-segments bgp-instance 1 ethernet-segment es-h1` on leaf1.
+
+  - name: "Task 1: leaf2 is configured as non-DF backup with preference 100"
+    node: leaf2
+    cmd: info from state system network-instance protocols evpn ethernet-segments bgp-instance 1 ethernet-segment es-h1 | as json
+    jq: '(.["df-election"].algorithm.type // "") + "|" + ((.["df-election"].algorithm["preference-alg"]["preference-value"] // 0) | tostring)'
+    equals: "preference|100"
+    hint: Check `info from state system network-instance protocols evpn ethernet-segments bgp-instance 1 ethernet-segment es-h1` on leaf2.

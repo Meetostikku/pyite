@@ -1,0 +1,11 @@
+type: reading
+title: "MTU, fragmentation, PMTUD, and encapsulation"
+level: advanced
+duration: 20
+tags: [troubleshooting, mtu, fragmentation, pmtud, icmp, icmpv6, gre, mss-clamping]
+summary: How link MTU, IPv4 and IPv6 fragmentation, Path MTU Discovery, overlay encapsulation overhead, and TCP MSS clamping work—and how silent MTU black holes form.
+objectives:
+  - Distinguish link MTU, IP packet size, ICMP probe payload, and TCP Maximum Segment Size (MSS)
+  - Trace IPv4 Path MTU Discovery (RFC 1191) and IPv6 Path MTU Discovery (RFC 8201) message by message
+  - Explain why filtering ICMP errors creates an MTU black hole and how PLPMTUD works around it
+  - Calculate inner MTU and safe TCP MSS for encapsulated overlays such as GRE and VXLAN

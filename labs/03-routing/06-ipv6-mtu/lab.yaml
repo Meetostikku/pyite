@@ -1,0 +1,95 @@
+title: IPv6 extension headers, fragmentation and PMTUD
+level: intermediate
+duration: 50
+tags: [routing, ipv6, mtu, fragmentation, pmtud, icmpv6, extension-headers, frr]
+summary: Read the IPv6 header chain, watch a router refuse to fragment and send Packet Too Big instead, then find and fix the black hole a server's ICMPv6 filter causes.
+objectives:
+  - Explain the IPv6 header chain and find the Fragment extension header in a capture
+  - Explain why IPv6 routers never fragment, and how Packet Too Big drives Path MTU Discovery
+  - Diagnose a PMTUD black hole caused by filtering ICMPv6, and fix the filter
+  - Say which ICMPv6 errors must never be filtered, and why IPv6 needs at least 1280 bytes on every link
+topology:
+  nodes:
+    h1: {kind: host, config: h1.sh, label: "h1 · client", pos: [60, 200]}
+    r1:
+      kind: frr
+      config: r1.conf
+      label: "FRR · west"
+      pos: [240, 200]
+      exec: [ip link set eth1 mtu 1500, ip link set eth2 mtu 1400, sysctl -qw net.ipv6.icmp.ratelimit=0]
+    r2:
+      kind: frr
+      config: r2.conf
+      label: "FRR · east"
+      pos: [440, 200]
+      exec: [ip link set eth1 mtu 1400, ip link set eth2 mtu 1500, sysctl -qw net.ipv6.icmp.ratelimit=0]
+    h2: {kind: host, config: h2.sh, label: "h2 · web server", pos: [620, 200]}
+  links:
+    - h1:eth1 -- r1:eth1
+    - r1:eth2 -- r2:eth1
+    - r2:eth2 -- h2:eth1
+
+ipam:
+  - prefix: 2001:db8:1::/64
+    use: lan
+    description: west LAN (client h1), MTU 1500
+    hosts:
+      - {ip: "2001:db8:1::1", node: r1, iface: eth1}
+      - {ip: "2001:db8:1::10", node: h1, iface: eth1}
+  - prefix: 2001:db8:0:1::/127
+    use: p2p
+    description: r1 ↔ r2, the narrow link, MTU 1400
+    hosts:
+      - {ip: "2001:db8:0:1::", node: r1, iface: eth2}
+      - {ip: "2001:db8:0:1::1", node: r2, iface: eth1}
+  - prefix: 2001:db8:2::/64
+    use: lan
+    description: east LAN (web server h2), MTU 1500
+    hosts:
+      - {ip: "2001:db8:2::1", node: r2, iface: eth2}
+      - {ip: "2001:db8:2::10", node: h2, iface: eth1}
+
+checks:
+  - name: "Baseline: h1 fetches h2's small home page"
+    node: h1
+    via: sh
+    cmd: curl -6 -s -m 3 http://[2001:db8:2::10]:8080/
+    contains: hello from h2
+    hint: Ping h2 from h1 with `ping -6 -c3 2001:db8:2::10`.
+
+  - name: "Task 1: h1 downloads the whole 200 kB file from h2"
+    node: h1
+    via: sh
+    cmd: "curl -6 -s -m 5 -o /dev/null -w '%{size_download}' http://[2001:db8:2::10]:8080/big.bin"
+    regex: '^200000$'
+    hint: "Look at the drop counters in `tc -s filter show dev eth1 ingress` on h2 while the download runs."
+
+  - name: "Task 2: a traceroute from h2 reaches h1, every hop answering"
+    node: h2
+    via: sh
+    cmd: traceroute -6 -n -q1 -w1 -m4 2001:db8:1::10
+    regex: '^ 1  2001:db8:2::1 [\s\S]*^ 3  2001:db8:1::10 '
+    hint: "Traceroute needs ICMPv6 Time Exceeded and Destination Unreachable; check `tc -s filter show dev eth1 ingress` on h2."
+
+  - name: "Task 2: h2's filter drops none of the ICMPv6 errors RFC 4890 says must pass"
+    node: h2
+    via: sh
+    cmd: tc filter show dev eth1 ingress
+    not_contains: "action drop"
+    hint: "List the filter with `tc filter show dev eth1 ingress` on h2."
+
+tests:
+  - name: "Download 200 kB from h2"
+    node: h1
+    cmd: "curl -6 -s -m 5 -o /dev/null -w 'got %{size_download} bytes in %{time_total} s\\n' http://[2001:db8:2::10]:8080/big.bin"
+    description: Hangs for 5 s and gets 0 bytes while Packet Too Big is filtered.
+  - name: "Ping h1 → h2 with 1500-byte packets"
+    node: h1
+    cmd: ping -6 -c3 -W1 -s 1452 2001:db8:2::10
+  - name: "Traceroute h2 → h1"
+    node: h2
+    cmd: traceroute -6 -n -q1 -w1 -m4 2001:db8:1::10
+    trace: true
+  - name: "Forget the path MTUs h1 has learned"
+    node: h1
+    cmd: ip -6 route flush cache && echo flushed on h1

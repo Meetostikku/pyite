@@ -1,0 +1,93 @@
+title: "gNMI get and set"
+level: intermediate
+duration: 50
+tags: [automation, gnmi, grpc, yang, json_ietf, idempotence, gnmic, srl]
+summary: Query a router's YANG tree over gNMI with Capabilities and Get, see why replace removes stale state that update leaves behind, and push idempotent multi-path transactions.
+objectives:
+  - Expose SR Linux's gNMI server over gRPC and discover its YANG models and encodings with Capabilities
+  - Read configuration and operational state over gNMI using JSON_IETF encoding
+  - Contrast gNMI update and replace by removing a stale IPv4 address from an interface
+  - Apply a multi-path configuration atomically with gNMI Set and verify idempotence
+
+topology:
+  nodes:
+    ctrl: {kind: host, config: ctrl.sh, label: "ctrl · gnmic client", pos: [120, 180]}
+    r1: {kind: srl, config: r1.cli, label: "r1 · gNMI target", pos: [380, 180]}
+    r2: {kind: srl, config: r2.cli, label: "r2 · peer", pos: [620, 180]}
+  links:
+    - ctrl:eth1 -- r1:e1-1
+    - r1:e1-2 -- r2:e1-1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: automation management LAN (ctrl ↔ r1)
+    hosts:
+      - {ip: 192.168.1.10, node: ctrl, iface: eth1}
+      - {ip: 192.168.1.1, node: r1, iface: e1-1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 transit link
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: e1-2}
+      - {ip: 10.0.1.1, node: r2, iface: e1-1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 system0 loopback
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: system0}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 system0 loopback
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: system0}
+  - prefix: 10.255.10.1/32
+    use: loopback
+    description: r1 lo0 desired loopback address (cleaned with replace in Task 2)
+    hosts:
+      - {ip: 10.255.10.1, node: r1, iface: lo0}
+  - prefix: 10.255.20.1/32
+    use: loopback
+    description: r1 lo1 loopback (created atomically via gNMI Set in Task 3)
+    hosts:
+      - {ip: 10.255.20.1, node: r1, iface: lo1}
+
+checks:
+  - name: "Task 1: ctrl queries r1 gNMI capabilities on 192.168.1.1:57400"
+    node: ctrl
+    via: sh
+    cmd: gnmic -a 192.168.1.1:57400 -u admin -p NokiaSrl1! --skip-verify capabilities --format json
+    contains: '"PROTO"'
+    hint: "Enable a gRPC server for network-instance default on r1 with port 57400, services [ gnmi ], and tls-profile clab-profile."
+  - name: "Task 2: r1 lo0.0 has only 10.255.10.1/32 after gNMI replace"
+    node: r1
+    cmd: info from running interface lo0 subinterface 0 ipv4 | as json
+    jq: '[.address[]["ip-prefix"]] == ["10.255.10.1/32"]'
+    equals: "true"
+    hint: "Use gnmic set --replace-path on /interface[name=lo0]/subinterface[index=0]/ipv4 so the stale 10.255.99.1/32 is removed."
+  - name: "Task 3: r1 lo1.0 is operationally up in network-instance default"
+    node: r1
+    cmd: info from state network-instance default interface lo1.0 | as json
+    jq: '.["oper-state"]'
+    equals: "up"
+    hint: "Send one gnmic set updating both /interface[name=lo1] and /network-instance[name=default]/interface[name=lo1.0]."
+  - name: "Task 3: r1 lo1.0 carries 10.255.20.1/32 with description gnmi-managed"
+    node: r1
+    cmd: info from state interface lo1 | as json
+    jq: '(.description == "gnmi-managed") and (.subinterface[0].ipv4.address[0]["ip-prefix"] == "10.255.20.1/32")'
+    equals: "true"
+    hint: "Check info from state interface lo1 on r1."
+
+tests:
+  - name: "gNMI Capabilities on r1"
+    node: ctrl
+    cmd: gnmic -a 192.168.1.1:57400 -u admin -p NokiaSrl1! --skip-verify capabilities | head -25
+    description: "Discover r1's gNMI version, supported encodings, and loaded YANG modules."
+  - name: "gNMI Get r1 ethernet-1/2 state"
+    node: ctrl
+    cmd: gnmic -a 192.168.1.1:57400 -u admin -p NokiaSrl1! --skip-verify get --encoding json_ietf --type state --path /interface[name=ethernet-1/2]/oper-state
+    description: "Read r1 ethernet-1/2 operational state over gNMI."
+  - name: "gNMI Get r1 lo0 addresses"
+    node: ctrl
+    cmd: gnmic -a 192.168.1.1:57400 -u admin -p NokiaSrl1! --skip-verify get --encoding json_ietf --type config --path /interface[name=lo0]/subinterface[index=0]/ipv4/address
+    description: "Inspect configured IPv4 addresses on r1 lo0.0 before and after Task 2."

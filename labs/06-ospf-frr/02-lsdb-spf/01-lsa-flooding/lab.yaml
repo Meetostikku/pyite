@@ -1,0 +1,20 @@
+title: "LSA headers, Router/Network LSAs, and reliable flooding"
+duration: 20
+summary: Dissect Type 1 Router and Type 2 Network LSAs, then originate a new prefix on r4 and watch reliable flooding and delayed LS Acks around the diamond.
+objectives:
+  - Decode OSPF LSA headers (LS Age, Sequence Number, Checksum) and compare Type 1 Router and Type 2 Network LSAs
+  - Trace reliable LSA flooding, re-origination, and delayed LS Acknowledgment behavior across a diamond topology
+
+checks:
+  - name: "Task 1: r4 originates 10.255.104.4/32 in its Type 1 Router-LSA and floods it to r1's LSDB"
+    node: r1
+    cmd: show ip ospf database router 10.255.0.4 json
+    jq: '[.. | objects | select(.networkAddress? == "10.255.104.4")] | length'
+    equals: 1
+    hint: Check `show ip ospf database router 10.255.0.4` on r4 and confirm 10.255.104.4/32 is configured on interface lo.
+  - name: "Task 1: r1 installs an OSPF route to 10.255.104.4/32"
+    node: r1
+    cmd: show ip route 10.255.104.4/32 json
+    jq: '.["10.255.104.4/32"][0].protocol'
+    equals: "ospf"
+    hint: Check `show ip route ospf` on r1.

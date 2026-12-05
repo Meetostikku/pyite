@@ -1,0 +1,28 @@
+title: "Electing the root bridge"
+duration: 25
+summary: See why a loop of switches needs spanning tree, find out which switch won the root election and why, then put the root on the core switch.
+objectives:
+  - Explain why a loop of switches without spanning tree melts the LAN
+  - Read a bridge ID and predict which switch wins the root election
+  - Make the core switch the root, and a second switch the backup root, with bridge priority
+
+checks:
+  - name: "Task 1: sw1 is the root bridge"
+    node: sw1
+    via: sh
+    cmd: ip -d -j link show br0
+    jq: '.[0].linkinfo.info_data | .root_id == .bridge_id and .priority == 4096'
+    hint: Run brctl showstp br0 on sw1. Is the designated root sw1's own bridge ID?
+  - name: "Task 1: sw3 agrees that sw1 is the root"
+    node: sw3
+    via: sh
+    cmd: ip -d -j link show br0
+    jq: '.[0].linkinfo.info_data.root_id'
+    equals: "1000.02:00:00:00:0B:03"
+    hint: Run brctl showstp br0 on sw3 and look at designated root. Spanning tree needs a few seconds to agree.
+  - name: "Task 2: sw2 is the backup root (priority 8192)"
+    node: sw2
+    via: sh
+    cmd: ip -d -j link show br0
+    jq: '.[0].linkinfo.info_data.priority == 8192'
+    hint: Run ip -d link show br0 on sw2 and look for priority.

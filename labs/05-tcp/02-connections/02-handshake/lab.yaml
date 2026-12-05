@@ -1,0 +1,14 @@
+title: "The handshake and what it agrees"
+duration: 20
+summary: Capture a three-way handshake, read the options each side offers, and switch one off to see that both sides must agree.
+objectives:
+  - Explain why each side picks a random initial sequence number and how the ACKs prove both can hear
+  - Read the MSS, SACK, window scale and timestamp options in a SYN, and explain that a feature needs both sides
+
+checks:
+  - name: "Task 1: client no longer offers TCP timestamps"
+    node: client
+    via: sh
+    cmd: sysctl -n net.ipv4.tcp_timestamps
+    regex: "^0$"
+    hint: sysctl net.ipv4.tcp_timestamps on client.

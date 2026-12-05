@@ -1,0 +1,108 @@
+title: "Sharing addresses: NAT and PAT"
+level: foundation
+duration: 60
+tags: [nat, pat, nftables, conntrack, port-forwarding, frr]
+summary: Share one public address among an office with PAT, read the translation table, and open the door for inbound traffic with static NAT and a port forward.
+objectives:
+  - Explain why a private address can't cross the Internet, and translate it with PAT on the edge router
+  - Read the connection-tracking table and explain how PAT keeps two hosts with the same source port apart
+  - Give a server a permanent one-to-one mapping with static NAT
+  - Explain why inbound connections fail behind PAT, and forward one port to an inside host
+
+topology:
+  nodes:
+    pc1: {kind: host, config: pc1.sh, label: "pc1 · office", pos: [60, 80]}
+    pc2: {kind: host, config: pc2.sh, label: "pc2 · office", pos: [60, 200]}
+    srv: {kind: host, config: srv.sh, label: "srv · office server", pos: [60, 320]}
+    sw1: {kind: host, config: sw1.sh, label: "office switch", pos: [220, 200]}
+    edge: {kind: frr, config: edge.conf, label: "edge · NAT", pos: [390, 200], exec: ["ip route del default dev eth0"]}
+    isp: {kind: frr, config: isp.conf, label: "isp · the Internet", pos: [560, 200], exec: ["ip route del default dev eth0"]}
+    web: {kind: host, config: web.sh, label: "web · a server out there", pos: [730, 200]}
+  links:
+    - sw1:eth1 -- edge:eth1
+    - sw1:eth2 -- pc1:eth1
+    - sw1:eth3 -- pc2:eth1
+    - sw1:eth4 -- srv:eth1
+    - edge:eth2 -- isp:eth1
+    - isp:eth2 -- web:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: the office LAN, private addresses (RFC 1918), the inside
+    hosts:
+      - {ip: 192.168.1.1, node: edge, iface: eth1}
+      - {ip: 192.168.1.10, node: pc1, iface: eth1}
+      - {ip: 192.168.1.11, node: pc2, iface: eth1}
+      - {ip: 192.168.1.20, node: srv, iface: eth1}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: the ISP's link to the office, public addresses, the outside
+    hosts:
+      - {ip: 203.0.113.1, node: isp, iface: eth1}
+      - {ip: 203.0.113.2, node: edge, iface: eth2}
+      - {ip: 203.0.113.20, node: edge, iface: eth2}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: a network on the Internet
+    hosts:
+      - {ip: 198.51.100.1, node: isp, iface: eth2}
+      - {ip: 198.51.100.10, node: web, iface: eth1}
+
+checks:
+  - name: "Task 1: pc1 reaches web, and web sees edge's public address"
+    node: pc1
+    via: sh
+    cmd: curl -s -m 3 http://198.51.100.10:8000/
+    contains: "you are 203.0.113.2 "
+    hint: "Run the same curl and capture on edge eth2: which source address leaves the office, and does isp know the way back to it?"
+  - name: "Task 1: pc2 reaches web through the same public address"
+    node: pc2
+    via: sh
+    cmd: curl -s -m 3 http://198.51.100.10:8000/
+    contains: "you are 203.0.113.2 "
+    hint: "nft list table ip edge on edge: which inside addresses does your rule translate?"
+  - name: "Task 2: srv's own connections leave as 203.0.113.20"
+    node: srv
+    via: sh
+    cmd: curl -s -m 3 http://198.51.100.10:8000/
+    contains: "you are 203.0.113.20 "
+    hint: "nft -a list chain ip edge postrouting on edge: which rule does srv's first packet meet first?"
+  - name: "Task 2: web reaches srv's web page at 203.0.113.20"
+    node: web
+    via: sh
+    cmd: curl -s -m 3 http://203.0.113.20/
+    contains: hello from srv
+    hint: "conntrack -L on edge after the curl: did the connection get a row, and with which inside address?"
+  - name: "Task 3: web reaches pc1's web page at 203.0.113.2 port 8080"
+    node: web
+    via: sh
+    cmd: curl -s -m 3 http://203.0.113.2:8080/
+    contains: hello from pc1
+    hint: "Capture on edge eth1 while web connects: does anything reach the office LAN?"
+
+tests:
+  - name: "pc1 asks web: what is my address?"
+    node: pc1
+    cmd: curl -s -m 3 http://198.51.100.10:8000/
+    description: web answers with the source address and port it sees.
+  - name: "pc2 asks web: what is my address?"
+    node: pc2
+    cmd: curl -s -m 3 http://198.51.100.10:8000/
+    description: The same question from pc2.
+  - name: "pc1 and pc2 both use source port 40000"
+    node: pc1
+    cmd: "curl -s -m 3 --local-port 40000 http://198.51.100.10:8000/"
+    description: Part 2's what-if. Run it, then the pc2 test below, within two minutes.
+  - name: "pc2 also uses source port 40000"
+    node: pc2
+    cmd: curl -s -m 3 --local-port 40000 http://198.51.100.10:8000/
+    description: Same inside port, same server, same public address. What does web see?
+  - name: "web connects in to 203.0.113.2"
+    node: web
+    cmd: curl -s -m 3 http://203.0.113.2/; echo "curl exit code $?"
+    description: An inbound connection to edge's PAT address, with no row in the table.
+  - name: "edge's translation table"
+    node: edge
+    cmd: conntrack -L -p tcp 2>/dev/null
+    description: One row per connection, inside and outside view.

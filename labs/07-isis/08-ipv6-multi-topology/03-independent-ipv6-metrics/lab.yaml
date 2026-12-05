@@ -1,0 +1,21 @@
+title: "Independent per-topology metrics (MT-ID 0 vs MT-ID 2)"
+aliases: [isis-ipv6-multi-topology-03-independent-ipv6-metrics]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Lower the MT-ID 2 IPv6 metric on r1–r3 to 10 while keeping the MT-ID 0 IPv4 metric at 50, verifying independent TLV 22 vs TLV 222 path costs.
+objectives:
+  - Configure an independent IPv6 unicast metric on SR Linux without changing the IPv4 metric
+  - Verify TLV 22 keeps metric 50 while TLV 222 updates to metric 10, lowering r1's IPv6 cost to 30
+
+checks:
+  - name: "Task 1: r1–r3 carries independent IPv6 metric 10 while keeping IPv4 metric 50"
+    node: r1
+    cmd: info from state network-instance default protocols isis instance core interface ethernet-1/2.0 level 2 | as json
+    jq: '(.metric | tostring) + "|" + (.["ipv6-unicast-metric"] | tostring)'
+    equals: "50|10"
+    hint: Check `info from state network-instance default protocols isis instance core interface ethernet-1/2.0 level 2` on r1; set `ipv6-unicast-metric 10` on both r1 and r3.
+
+  - name: "Task 1: r1 reaches 2001:db8:2::/64 over the south path at total IPv6 metric 30"
+    node: r1
+    cmd: show network-instance default route-table ipv6-unicast prefix 2001:db8:2::/64
+    regex: '2001:db8:2::/64 .*\|\s+30\s+\|'
+    hint: Check `show network-instance default route-table ipv6-unicast prefix 2001:db8:2::/64` on r1; metric 10 (r1-r3) + 10 (r3-r4) + 10 (r4 eth3) = 30.

@@ -1,0 +1,103 @@
+# Lab 2, an AI data center: the network, as data (docs/BIG_LABS.md). scripts/labgen writes configs/, the
+# topology, the IPAM table and the map from this file:
+#
+#   .venv/bin/python scripts/labgen/labgen.py labs/19-big-labs/02-ai-data-center   (or python3 in the VM)
+#
+# Format: scripts/labgen/README.md. Roles: scripts/labgen/ai_roles.py.
+#
+# A rail-optimized GPU cluster: 5 pods (scalable units) of 4 GPU servers. Each server has 8 back-end NICs,
+# one per rail, and NIC r goes to its pod's rail-r leaf. A pod's 8 rail leaves share 4 pod spines; spine k
+# of every pod meets plane k's two super-spines. A separate front-end fabric carries scheduling, storage
+# (checkpoints) and the company's users.
+#
+# Addressing:
+#   10.R.P.0/24      rail R in pod P (gateway .1 on the rail leaf); GPU server S is .1S
+#   172.16.P.0/24    front-end, pod P;   172.17.1.0/24, 172.17.2.0/24 storage;   192.168.100.0/24 company users
+#   10.255.0.0/24    back-end loopbacks; 10.254.0.0/24 front-end loopbacks; 10.250.0.0/24 border links
+# AS numbers (one per leaf, RFC 7938): super-spines 65000, pod P's spines 6510P, rail leaves 65201-65240,
+# front-end spines 65300, front-end leaves 65301-65305, storage leaves 65311-65312, borders 65401-65402,
+# the company 64600. Back-end and front-end links are unnumbered (BGP over IPv6 link-local, RFC 5549).
+
+renderer: ai_roles
+
+blocks:
+  frontend:
+    title: "Front-end and storage fabric · AS653xx"
+    kind: dc
+    prefix: ""
+    box: [20, 20, 1500, 330]
+    loopbacks: 10.254.0.0/24
+    segment_sets:
+      - {for: {pod: 5}, name: "pod{pod}", prefix: "172.16.{pod}.0/24", description: "=f'Front-end of pod {pod}: GPU servers, gateway 172.16.{pod}.1'"}
+    segments:
+      storage1: {prefix: 172.17.1.0/24, description: "Storage, leaf 1: storage1 and storage2, gateway 172.17.1.1"}
+      storage2: {prefix: 172.17.2.0/24, description: "Storage, leaf 2: storage3, storage4 and the scheduler, gateway 172.17.2.1"}
+    tiers:
+      - {tier: fe-spine, name: "fe-spine{i}", count: 2, role: ai-fabric, asn: 65300, label: "Front-end spine", span: [0, 0.7]}
+      - {tier: fe-leaf, name: "fe-leaf{i}", count: 5, role: ai-leaf, asn: "=65300 + i", label: "Front-end leaf · pod {i}", row: 1, span: [0, 0.7]}
+      - {tier: st-leaf, name: "storage-leaf{i}", count: 2, role: ai-leaf, asn: "=65310 + i", label: "Storage leaf", row: 1, span: [0.72, 1],
+         vars: {port_rate: 50mbit, ecn: true}}
+    links:
+      - {a: fe-spine, b: fe-leaf, numbered: false}
+      - {a: fe-spine, b: st-leaf, numbered: false}
+
+  edge:
+    title: "Border and company network"
+    kind: site
+    prefix: ""
+    box: [1560, 20, 640, 330]
+    hosts_below: false
+    loopbacks: 10.253.0.0/24
+    segments:
+      users: {prefix: 192.168.100.0/24, gw_iface: lan, description: "Company users behind the corporate router (gateway .1)"}
+    tiers:
+      - {tier: border, name: "border{i}", count: 2, role: ai-border, asn: "=65400 + i", label: "Border"}
+      - {tier: corp, name: "corp", count: 1, role: ai-corp, asn: 64600, label: "Company network", row: 0}
+
+  backend:
+    title: "Back-end GPU fabric · rail-optimized, 5 pods · AS65xxx"
+    kind: dc
+    prefix: ""
+    box: [20, 400, 3300, 800]
+    loopbacks: 10.255.0.0/24
+    segment_sets:
+      - {for: {rail: 8, pod: 5}, name: "r{rail}p{pod}", prefix: "10.{rail}.{pod}.0/24", rail: "=rail", pod: "=pod",
+         description: "=f'Rail {rail}, pod {pod}: NIC {rail} of each GPU server, gateway 10.{rail}.{pod}.1'"}
+    tiers:
+      - {tier: ss, name: "ss{plane}{i}", planes: 4, count: 2, role: ai-fabric, asn: 65000, label: "Super-spine · plane {plane}"}
+      - {tier: spine, name: "p{pod}-spine{i}", pods: 5, count: 4, role: ai-fabric, asn: "=65100 + pod",
+         attrs: {plane: "=i"}, label: "Spine · pod {pod}, plane {i}"}
+      - {tier: leaf, name: "p{pod}-rail{i}", pods: 5, count: 8, role: ai-leaf, asn: "=65200 + n",
+         attrs: {rail: "=i"}, label: "Rail {i} leaf · pod {pod}", vars: {port_rate: 100mbit, ecn: true}}
+    links:
+      - {a: spine, b: leaf, same: [pod], numbered: false}
+      - {a: ss, b: spine, same: [plane], numbered: false}
+
+links:   # between blocks
+  - {a: border1, b: fe-spine1, kind: fabric}
+  - {a: border1, b: fe-spine2, kind: fabric}
+  - {a: border2, b: fe-spine1, kind: fabric}
+  - {a: border2, b: fe-spine2, kind: fabric}
+  - {a: corp, b: border1, kind: corp, pool: 10.250.0.0/24}
+  - {a: corp, b: border2, kind: corp, pool: 10.250.0.0/24}
+
+host_sets:   # the GPU servers: NIC 1 front-end, NICs 2-9 rails 1-8
+  - for: {pod: 5, slot: 4}
+    name: "p{pod}-gpu{slot}"
+    app: gpu
+    pod: "=pod"
+    slot: "=slot"
+    storage: "=['172.17.1.10', '172.17.1.11', '172.17.2.10', '172.17.2.11'][((pod - 1) * 4 + slot - 1) % 4]"
+    label: "=f'GPU server · pod {pod}'"
+    nics: "=[{'at': f'fe-leaf{pod}', 'segment': f'frontend/pod{pod}', 'ip': 10 + slot}] + [{'at': f'p{pod}-rail{r}', 'segment': f'backend/r{r}p{pod}', 'ip': 10 + slot} for r in range(1, 9)]"
+
+hosts:
+  storage1:  {at: storage-leaf1, segment: frontend/storage1, ip: 10, app: storage, pos: [1150, 290], label: "Storage · checkpoints"}
+  storage2:  {at: storage-leaf1, segment: frontend/storage1, ip: 11, app: storage, pos: [1260, 300], label: "Storage · checkpoints"}
+  storage3:  {at: storage-leaf2, segment: frontend/storage2, ip: 10, app: storage, pos: [1345, 290], label: "Storage · checkpoints"}
+  storage4:  {at: storage-leaf2, segment: frontend/storage2, ip: 11, app: storage, pos: [1425, 300], label: "Storage · checkpoints"}
+  scheduler: {at: storage-leaf2, segment: frontend/storage2, ip: 100, app: scheduler, pos: [1490, 285], label: "Job scheduler · web"}
+  researcher: {at: corp, segment: edge/users, ip: 10, app: user, url: 172.17.2.100, label: "Researcher · browser"}
+
+nodes:
+  p1-gpu1: {vars: {elephant: {rail: 1, src: 10.1.1.11, dst: 10.1.3.11, to: p3-gpu1}}}

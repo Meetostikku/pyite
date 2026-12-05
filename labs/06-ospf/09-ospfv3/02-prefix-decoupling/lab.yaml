@@ -1,0 +1,15 @@
+title: "Proving topology-prefix decoupling"
+aliases: [ospf-ospfv3-02-prefix-decoupling]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Add a new IPv6 stub prefix on r1 and prove that OSPFv3 bumps only the Intra-Area-Prefix-LSA sequence number while leaving the Router-LSA completely untouched.
+objectives:
+  - Explain why OSPFv3 separates Router-LSAs (0x2001) from Intra-Area-Prefix-LSAs (0x2009)
+  - Demonstrate that adding an IPv6 stub prefix updates only the Intra-Area-Prefix-LSA without triggering full SPF
+
+checks:
+  - name: "Task 1: r1 originates 2001:db8:100::/64 in its Intra-Area-Prefix-LSA and r3 installs it"
+    node: r3
+    cmd: show ipv6 route 2001:db8:100::/64 json
+    jq: '.["2001:db8:100::/64"][0].protocol // ""'
+    equals: "ospf6"
+    hint: Check `show network-instance default protocols ospf database` on r1 and confirm lo0.1 is passive in Area 1.

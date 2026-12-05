@@ -1,0 +1,97 @@
+title: "The link-state database and SPF"
+level: intermediate
+tags: [ospf, lsdb, lsa, spf, dijkstra, flooding, ecmp, srlinux, frr]
+summary: Dissect Type 1 Router and Type 2 Network LSAs across SR Linux and FRR, capture reliable LSA flooding, compute Dijkstra's SPF by hand, and enable ECMP.
+
+topology:
+  nodes:
+    r1: {kind: srl, config: r1.cli, label: "SR Linux · West", pos: [120, 200]}
+    r2:
+      kind: frr
+      config: r2.conf
+      label: "FRR · North"
+      pos: [320, 100]
+      exec:
+        - ip link set eth1 mtu 1500
+        - ip link set eth2 mtu 1500
+    r3: {kind: srl, config: r3.cli, label: "SR Linux · South", pos: [320, 300]}
+    r4:
+      kind: frr
+      config: r4.conf
+      label: "FRR · East"
+      pos: [520, 200]
+      exec:
+        - ip link set eth1 mtu 1500
+        - ip link set eth2 mtu 1500
+  links:
+    - r1:e1-1 -- r2:eth1
+    - r1:e1-2 -- r3:e1-1
+    - r2:eth2 -- r4:eth1
+    - r3:e1-2 -- r4:eth2
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 (P2P north-west)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: e1-1}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r1 ↔ r3 (P2P south-west)
+    hosts:
+      - {ip: 10.0.2.0, node: r1, iface: e1-2}
+      - {ip: 10.0.2.1, node: r3, iface: e1-1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: r2 ↔ r4 (P2P north-east)
+    hosts:
+      - {ip: 10.0.3.0, node: r2, iface: eth2}
+      - {ip: 10.0.3.1, node: r4, iface: eth1}
+  - prefix: 10.0.4.0/30
+    use: lan
+    description: r3 ↔ r4 (broadcast segment for Type 2 Network LSA)
+    hosts:
+      - {ip: 10.0.4.1, node: r3, iface: e1-2}
+      - {ip: 10.0.4.2, node: r4, iface: eth2}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 Router ID / loopback
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: system0}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 Router ID / loopback
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 Router ID / loopback
+    hosts:
+      - {ip: 10.255.0.3, node: r3, iface: system0}
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: r4 Router ID / loopback
+    hosts:
+      - {ip: 10.255.0.4, node: r4, iface: lo}
+  - prefix: 10.255.104.4/32
+    use: loopback
+    description: r4 secondary stub prefix (Lab 1 flooding test)
+    hosts:
+      - {ip: 10.255.104.4, node: r4, iface: lo}
+
+tests:
+  - name: "Ping r1 → r4 secondary loopback (10.255.104.4)"
+    node: r1
+    cmd: ip netns exec srbase-default ping -c3 -W1 -I 10.255.0.1 10.255.104.4
+    description: Verify reachability from r1 to the stub prefix originated in Lab 1.
+  - name: "Traceroute r1 → r4 loopback"
+    node: r1
+    cmd: ip netns exec srbase-default traceroute -n -q1 -w1 -s 10.255.0.1 10.255.0.4
+    trace: true
+    description: Trace the active path from r1 to r4 across the Area 0 diamond.
+  - name: "Traceroute r4 → r1 loopback"
+    node: r4
+    cmd: traceroute -n -q1 -w1 -s 10.255.0.4 10.255.0.1
+    trace: true
+    description: Trace the return path from r4 to r1.

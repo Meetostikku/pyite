@@ -1,0 +1,21 @@
+title: AS_PATH length, prepending, and ORIGIN
+aliases: [bgp-best-path-02-as-path-prepending]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Influence inbound traffic selection with AS_PATH prepending on FRR and verify AS_PATH and ORIGIN tie-breaking on SR Linux.
+objectives:
+  - Influence BGP path selection by prepending an autonomous system number outbound
+  - Read SR Linux Tie Break Reason output for AS_PATH length and ORIGIN
+
+checks:
+  - name: "Task 1: isp1 prepends AS65100 twice on 198.51.101.0/24"
+    node: edge1
+    cmd: show network-instance default protocols bgp routes ipv4 prefix 198.51.101.0/24 detail
+    contains: "[65100, 65100, 65100, 65300]"
+    hint: Check `show network-instance default protocols bgp routes ipv4 prefix 198.51.101.0/24 detail` on edge1 and route-map TO-EDGE1 on isp1.
+
+  - name: "Task 1: edge1 switches best path for 198.51.101.0/24 to isp2 (shorter AS_PATH)"
+    node: edge1
+    cmd: show network-instance default route-table ipv4-unicast prefix 198.51.101.0/24
+    contains: "ethernet-1/2.0"
+    not_contains: "ethernet-1/1.0"
+    hint: Check `show network-instance default route-table ipv4-unicast prefix 198.51.101.0/24` on edge1.

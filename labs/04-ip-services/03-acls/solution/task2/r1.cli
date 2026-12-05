@@ -1,0 +1,14 @@
+set / acl acl-filter from-servers type ipv4 description "the server room may answer, not start"
+set / acl acl-filter from-servers type ipv4 entry 10 description "TCP that looks like a reply: ACK or RST set"
+set / acl acl-filter from-servers type ipv4 entry 10 match ipv4 protocol tcp
+set / acl acl-filter from-servers type ipv4 entry 10 match transport tcp-flags "ack|rst"
+set / acl acl-filter from-servers type ipv4 entry 10 action accept
+set / acl acl-filter from-servers type ipv4 entry 20 description "ping replies"
+set / acl acl-filter from-servers type ipv4 entry 20 match ipv4 protocol icmp
+set / acl acl-filter from-servers type ipv4 entry 20 match ipv4 icmp type echo-reply
+set / acl acl-filter from-servers type ipv4 entry 20 action accept
+set / acl acl-filter from-servers type ipv4 entry 1000 description "everything else"
+set / acl acl-filter from-servers type ipv4 entry 1000 action drop
+set / acl interface ethernet-1/2.0 interface-ref interface ethernet-1/2
+set / acl interface ethernet-1/2.0 interface-ref subinterface 0
+set / acl interface ethernet-1/2.0 input acl-filter from-servers type ipv4

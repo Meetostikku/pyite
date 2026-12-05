@@ -1,0 +1,20 @@
+title: "Running below IP, router names, and the three-way handshake"
+duration: 20
+summary: Enable Level 2 IS-IS on two FRR routers, inspect the NET format, and watch the RFC 5303 three-way handshake on a point-to-point link.
+objectives:
+  - Explain why IS-IS runs directly over Layer 2 and how a Network Entity Title (NET) identifies a router
+  - Bring up a Level 2 point-to-point adjacency between two FRR routers and verify the RFC 5303 three-way handshake
+
+checks:
+  - name: "Task 1: r1 runs IS-IS Level 2 with NET 49.0001.0000.0000.0001.00"
+    node: r1
+    cmd: show running-config isisd
+    regex: 'router isis core\n is-type level-2-only\n net 49\.0001\.0000\.0000\.0001\.00'
+    hint: Check `show running-config isisd` and `show isis summary` on r1.
+
+  - name: "Task 2: r1 has an up Level 2 adjacency with r3 on eth2"
+    node: r1
+    cmd: show isis neighbor json
+    jq: '[.areas[].circuits[] | select(.interface=="eth2" and .level==2 and .state=="Up") | .adj] | join(",")'
+    equals: "r3"
+    hint: Check `show isis neighbor` on r1 and r3; both need `isis network point-to-point` and `is-type level-2-only`.

@@ -1,0 +1,85 @@
+title: "Managing devices safely"
+level: foundation
+duration: 75
+tags: [ssh, scp, sftp, aaa, radius, pam, tacacs, ntp, chrony, frr]
+summary: Log in to a router with SSH keys, copy its config off with SCP, move logins to a central RADIUS server with a local fallback, and set the clock with NTP.
+objectives:
+  - Explain what SSH protects, how a host key and a user key each prove an identity, and log in with a key
+  - Copy a file from the router with SCP over the same secure channel
+  - Explain authentication, authorisation and accounting, compare RADIUS with TACACS+, and send logins to RADIUS with a local fallback through PAM
+  - Explain why device clocks must agree, and synchronise a router with NTP
+
+topology:
+  nodes:
+    admin: {kind: host, config: admin.sh, label: "admin · engineer's laptop", pos: [60, 190]}
+    r1: {kind: frr, config: r1.conf, init: r1-init.sh, label: "r1 · the router you manage", pos: [270, 190]}
+    noc: {kind: host, config: noc.sh, label: "noc · RADIUS and NTP server", pos: [480, 190]}
+  links:
+    - admin:eth1 -- r1:eth1
+    - r1:eth2 -- noc:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: engineers' LAN; you manage r1 at 192.168.1.1
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: admin, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: operations servers (RADIUS on udp 1812/1813, NTP on udp 123)
+    hosts:
+      - {ip: 192.168.2.1, node: r1, iface: eth2}
+      - {ip: 192.168.2.10, node: noc, iface: eth1}
+
+checks:
+  - name: "Task 1: alex logs in to r1 over SSH with a key, no password"
+    node: admin
+    via: sh
+    cmd: ssh -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout=5 alex@192.168.1.1 "show version"
+    contains: FRRouting
+    hint: "ssh -v alex@192.168.1.1 on admin: does the connection open at all (which addresses does r1's sshd listen on?), and which key does r1 accept?"
+  - name: "Task 2: admin has a copy of r1's configuration"
+    node: admin
+    via: sh
+    cmd: 'test -s /root/r1-frr.conf && grep -q "^hostname r1" /root/r1-frr.conf && echo COPIED'
+    contains: COPIED
+    hint: "ls -l /root on admin. Where does FRR keep its saved configuration?"
+  - name: "Task 3: bob logs in through RADIUS as a viewer, and the local account is refused while RADIUS answers"
+    node: admin
+    via: sh
+    cmd: 'try-login bob bob-lab-pass "configure terminal" | grep -q "viewer role" && ! try-login emergency emergency-lab-pass | grep -q FRRouting && echo CENTRAL'
+    contains: CENTRAL
+    hint: "tail /var/log/radius/radius.log on noc while bob tries: does a request arrive, and what's the answer? Then cat /etc/pam.d/sshd on r1."
+  - name: "Task 4: r1's clock is synchronised to noc by NTP"
+    node: r1
+    via: sh
+    cmd: chronyc -n tracking
+    regex: 'Reference ID\s*:\s*C0A8020A \(192\.168\.2\.10\)(.|\n)*Leap status\s*:\s*Normal'
+    hint: "Is chronyd running on r1 at all (chronyc -n sources)? And chronyc clients on noc: is r1 asking?"
+
+tests:
+  - name: "bob logs in with his RADIUS password"
+    node: admin
+    cmd: try-login bob bob-lab-pass "show version"; try-login bob bob-lab-pass "configure terminal"
+    description: Two password logins as bob, one per command. What may he do?
+  - name: "bob tries a wrong password"
+    node: admin
+    cmd: try-login bob not-his-password
+    description: What does r1 say, and what does noc's log say?
+  - name: "emergency logs in with the local password"
+    node: admin
+    cmd: try-login emergency emergency-lab-pass
+    description: The local fallback account. When does r1 let it in?
+  - name: "noc's RADIUS log"
+    node: noc
+    cmd: tail -n 8 /var/log/radius/radius.log
+    description: One line per login attempt, OK or incorrect.
+  - name: "noc's accounting records"
+    node: noc
+    cmd: "tail -n 40 /var/log/radius/radacct/*/detail-* 2>/dev/null || echo 'no accounting records yet'"
+    description: Who logged in, when, and which commands they ran.
+  - name: "noc's NTP clients"
+    node: noc
+    cmd: chronyc -n clients
+    description: Who has asked noc for the time.

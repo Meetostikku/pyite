@@ -1,0 +1,77 @@
+title: "Streaming telemetry"
+level: advanced
+duration: 60
+tags: [automation, telemetry, gnmi, subscribe, sample, on-change, target-defined, gnmic, srl]
+summary: Replace five-minute polling with gNMI streaming telemetry using sample, on-change, and target-defined subscriptions, and build a declarative collector pipeline.
+objectives:
+  - Explain why periodic polling misses brief faults and averages away traffic bursts
+  - Stream interface counters on a fixed cadence using gNMI sample mode
+  - Catch a transient link flap within moments using an on-change subscription
+  - Combine sample and target-defined subscriptions in a declarative gnmic collector configuration
+
+topology:
+  nodes:
+    collector: {kind: host, config: collector.sh, label: "collector · gnmic", pos: [120, 180]}
+    r1: {kind: srl, config: r1.cli, label: "r1 · gNMI target", pos: [380, 180]}
+    r2: {kind: srl, config: r2.cli, label: "r2 · peer", pos: [620, 180]}
+  links:
+    - collector:eth1 -- r1:e1-1
+    - r1:e1-2 -- r2:e1-1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: telemetry collector LAN (collector ↔ r1)
+    hosts:
+      - {ip: 192.168.1.10, node: collector, iface: eth1}
+      - {ip: 192.168.1.1, node: r1, iface: e1-1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 monitored transit link
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: e1-2}
+      - {ip: 10.0.1.1, node: r2, iface: e1-1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 system0 loopback
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: system0}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 system0 loopback
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: system0}
+
+checks:
+  - name: "Task 1: collector captured sampled interface counter events from r1"
+    node: collector
+    via: sh
+    cmd: test -s /tmp/sample-counters.json && grep -c "in-packets" /tmp/sample-counters.json
+    regex: '^[2-9]|[1-9][0-9]'
+    hint: "Run gnmic subscribe in sample mode (--sample-interval 2s --format event) on /interface[name=ethernet-1/2]/statistics for 6 s and save to /tmp/sample-counters.json."
+  - name: "Task 2: collector recorded down and up oper-state transitions on-change and link is back up"
+    node: collector
+    via: sh
+    cmd: test -s /tmp/onchange-events.json && grep -q '"down"' /tmp/onchange-events.json && grep -q '"up"' /tmp/onchange-events.json && gnmic -a 192.168.1.1:57400 -u admin -p NokiaSrl1! --skip-verify get --encoding json_ietf --type state --path /interface[name=ethernet-1/2]/oper-state | grep -q '"up"' && echo "BOTH_SEEN"
+    contains: "BOTH_SEEN"
+    hint: "Subscribe on-change to /interface[name=ethernet-1/2]/oper-state saving to /tmp/onchange-events.json, flap ethernet-1/2 down and back up, and verify both states appear."
+  - name: "Task 3: collector gnmic config streams both counter and state events"
+    node: collector
+    via: sh
+    cmd: test -s /etc/gnmic/telemetry.yaml && test -s /tmp/telemetry-stream.json && grep -q "if-counters" /tmp/telemetry-stream.json && grep -q "if-state" /tmp/telemetry-stream.json && echo "STREAM_OK"
+    contains: "STREAM_OK"
+    hint: "Create /etc/gnmic/telemetry.yaml with if-counters (sample) and if-state (target-defined) subscriptions writing to /tmp/telemetry-stream.json, then run gnmic --config /etc/gnmic/telemetry.yaml subscribe."
+
+tests:
+  - name: "Send 5 pings across r1–r2"
+    node: r1
+    cmd: ip netns exec srbase-default ping -c5 -i0.5 -W1 10.0.1.1
+    description: "Generate live packets on ethernet-1/2 so counter samples increment."
+  - name: "Preview sampled counter stream (6 s)"
+    node: collector
+    cmd: timeout 6 gnmic -a 192.168.1.1:57400 -u admin -p NokiaSrl1! --skip-verify subscribe --path /interface[name=ethernet-1/2]/statistics/in-packets --stream-mode sample --sample-interval 2s --format event || true
+    description: "Watch r1 push in-packets every 2 seconds in event JSON format."
+  - name: "Inspect saved telemetry stream"
+    node: collector
+    cmd: tail -n 10 /tmp/telemetry-stream.json
+    description: "Show the latest events written by the declarative collector in Task 3."

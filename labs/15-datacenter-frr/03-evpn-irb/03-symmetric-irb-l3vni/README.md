@@ -1,0 +1,229 @@
+# Symmetric IRB, L3 VNI, and the Router's MAC
+
+## Scenario
+
+Both `h1` and `h2` can ping their gateways inside Virtual Routing and Forwarding (VRF) instance `tenant-a`, yet `leaf1` has no `vlan20` and `leaf2` has no `vlan10`. To route between the two subnets across Virtual Extensible LAN (VXLAN) without stretching every Virtual LAN (VLAN) to every leaf, both leaves need a shared Layer 3 (L3) transit tunnel. In this lab you build the routed Layer 3 VXLAN Network Identifier (L3 VNI) `50000` for VRF `tenant-a` and see why symmetric Integrated Routing and Bridging (IRB) relies on each leaf's own Media Access Control (MAC) address.
+
+| Node | Local L2 VNI | Shared L3 VNI (Linux devices) | VRF |
+|------|--------------|---------------|--------|
+| `leaf1` | `10010` (`vxlan10010` in `br10`) | `50000` (`vxlan50000` in `br50000`) | `tenant-a` |
+| `leaf2` | `10020` (`vxlan10020` in `br20`) | `50000` (`vxlan50000` in `br50000`) | `tenant-a` |
+
+## Concepts for this lab
+
+Both hosts can reach their local gateways inside VRF `tenant-a` (`dc-reading-evpn-irb-border` covers the full symmetric IRB architecture). Here you build the **routed L3 VNI** that connects `tenant-a` across leaves.
+
+### Asymmetric vs symmetric IRB
+
+Request for Comments (RFC) 9135 §5 defines two ways of routing between `vlan10` (on `leaf1`) and `vlan20` (on `leaf2`) over VXLAN. In **asymmetric IRB** ("route-bridge"), the ingress leaf (`leaf1`) does the only Layer 3 lookup: it routes `h1`'s packet from `vlan10` into `vlan20` locally, rewrites the inner destination MAC to `h2`'s MAC, and bridges the frame across Layer 2 (L2) VNI `10020` to `leaf2`, which simply bridges it out to `h2`. The catch is scale: every leaf must carry *every* tenant VLAN and hold every host MAC and Address Resolution Protocol (ARP) entry in the fabric, even leaves with no hosts in that VLAN.
+
+**Symmetric IRB** ("route-route") removes that waste with one shared **L3 VNI (`50000`)** per tenant VRF. `leaf1` routes `h1`'s packet inside VRF `tenant-a` into L3 VNI `50000` toward `leaf2`; `leaf2` decapsulates it and routes the packet a second time inside its own `tenant-a` out to `h2` on `vlan20`. `leaf1` never needs `vlan20` or `h2`'s MAC, and `leaf2` never needs `vlan10` or `h1`'s MAC, which cuts MAC and ARP state across large fabrics dramatically.
+
+### Why the L3 VNI needs the Router's MAC (RMAC)
+
+VXLAN always carries an inner Ethernet frame (RFC 7348 §5), even for routed traffic. When `leaf1` routes a packet from `h1` (`192.168.10.10`) to `h2` (`192.168.20.20`) into **L3 VNI `50000`**, it does not know `h2`'s MAC (there is no `vlan20` on `leaf1`), and it cannot use the shared anycast MAC, which every leaf owns. Instead each leaf has a unique **Router's MAC (RMAC)** and advertises it in Border Gateway Protocol (BGP) with the **Ethernet Virtual Private Network (EVPN) Router's MAC Extended Community** (RFC 9135 §8.1).
+
+On the wire, `leaf1` wraps the packet with outer Internet Protocol (IP) `10.255.0.11 → 10.255.0.12`, outer User Datagram Protocol (UDP) destination port `4789`, VXLAN `VNI 50000`, and an inner Ethernet header from `leaf1`'s RMAC to `leaf2`'s RMAC. When `leaf2` decapsulates VNI `50000` and sees its own RMAC as the inner destination, it routes the packet in VRF `tenant-a`, rewrites the Ethernet header to `h2`'s MAC, and delivers it.
+
+Each VXLAN packet carries a single 24-bit VNI, and the egress leaf uses it to decide what to do with the inner frame: bridge it in a MAC-VRF (`10010`/`10020`) or route it in an IP-VRF (`50000`). Keeping L3 VNIs in their own number range (such as `50000+`) guarantees an L3 VNI never collides with a tenant's L2 VNI.
+
+```figure
+type: header
+title: Inner Ethernet header (IEEE 802.3) in a symmetric IRB packet, leaf1 to leaf2
+fields:
+  - {name: Destination MAC, bytes: 6, value: "leaf2 RMAC", highlight: true, about: "Router's MAC (RMAC) of the egress leaf: tells it to route, not bridge"}
+  - {name: Source MAC, bytes: 6, value: "leaf1 RMAC", about: "Router's MAC (RMAC) of the ingress leaf"}
+  - {name: EtherType, bytes: 2, value: "0x0800", about: "Which protocol follows: 0x0800 is IPv4"}
+```
+
+### How Linux and FRR build an L3 VNI
+
+A Linux VXLAN device always belongs to a bridge, and a "routed" VNI is no exception. The L3 VNI is built from the same pieces as an L2 VNI, put together differently:
+
+| Piece | L2 VNI 10010 | L3 VNI 50000 |
+|---|---|---|
+| VXLAN device | `vxlan10010` | `vxlan50000` |
+| Bridge | `br10`, with the server port `eth3` | `br50000`, with nothing but the VXLAN device |
+| Bridge's place | in VRF `tenant-a`, carrying the gateway address | in VRF `tenant-a`, no address at all |
+| FRR's view | Type `L2`, found by `advertise-all-vni` | Type `L3`, once FRR is told `vrf tenant-a` / `vni 50000` |
+
+`br50000` is the L3 VNI's **Switched Virtual Interface (SVI)**: it gives routed packets an interface to leave through, and **its MAC becomes this leaf's RMAC**. A packet routed from `br10` into `br50000` gets that MAC as its inner source; a packet arriving on `vxlan50000` whose inner destination is that MAC is handed up to VRF `tenant-a` for routing.
+
+The one line in FRR tells zebra which VRF the VNI belongs to:
+
+```text
+vrf tenant-a
+ vni 50000
+exit-vrf
+```
+
+From then on zebra lists VNI `50000` as type `L3`, names its VRF, its SVI and its Router MAC, and links every L2 VNI whose bridge is in the same VRF to it (`L2 VNIs: 10010`).
+
+### Reading the output in this lab
+
+`show evpn vni` on `leaf1`, after the task:
+
+| Column | `10010` | `50000` |
+|---|---|---|
+| `Type` | `L2`: bridged, MAC lookup after decapsulation | `L3`: routed, IP lookup in the VRF after decapsulation |
+| `VxLAN IF` | `vxlan10010` | `vxlan50000` |
+| `# MACs`, `# ARPs`, `# Remote VTEPs` | Counts for the stretched segment | Not used (`n/a` for VXLAN Tunnel Endpoints (VTEPs)) |
+| `Tenant VRF` | `tenant-a`: its bridge `br10` is in the VRF | `tenant-a`: set by `vrf tenant-a / vni 50000` |
+
+`show evpn vni 50000` adds `State: Up` (the VXLAN device, its bridge and the VRF are all present and up), `SVI-If: br50000`, and `Router MAC`.
+
+## Before you start
+
+- `dc-evpn-irb-tenant-ip-vrf-frr`: VRF `tenant-a` with the local gateways in it.
+
+## Asymmetric vs symmetric IRB and the Router's MAC
+
+With symmetric IRB, one routed L3 VNI (`50000`) carries all inter-subnet traffic for `tenant-a` between leaves:
+
+```mermaid
+flowchart LR
+  H1["h1<br/>.10.10"] --> L1["leaf1<br/>route in tenant-a"]
+  L1 -->|"VXLAN L3 VNI 50000<br/>inner dst = leaf2 RMAC"| L2["leaf2<br/>route in tenant-a"]
+  L2 --> H2["h2<br/>.20.20"]
+```
+
+**Predict.** `vxlan50000` sits in a bridge with no server port and no address. Which MAC will FRR report as `leaf1`'s Router MAC, and will it be the same on `leaf2`?
+
+**Task 1.** On both `leaf1` and `leaf2`, build L3 VNI `50000`: a VXLAN device `vxlan50000` (local VTEP address = the leaf's loopback) in a new bridge `br50000`, with `br50000` enslaved to VRF `tenant-a`. Then map VNI `50000` to VRF `tenant-a` in FRR.
+
+The devices, in `leaf1`'s Linux shell:
+
+```bash on:leaf1
+ip link add br50000 type bridge
+ip link set br50000 address 02:00:0a:ff:00:0b
+ip link set br50000 addrgenmode none
+ip link add vxlan50000 type vxlan id 50000 local 10.255.0.11 dstport 4789 nolearning
+ip link set vxlan50000 master br50000 addrgenmode none
+bridge link set dev vxlan50000 learning off
+ip link set br50000 master tenant-a
+ip link set vxlan50000 up
+ip link set br50000 up
+```
+
+The second line gives `br50000` a fixed MAC, and that MAC becomes `leaf1`'s RMAC. Without it, a Linux bridge
+starts with a random MAC and takes a new one when its first port (here `vxlan50000`) joins. If FRR has
+already advertised the old MAC by then, the other leaf sends routed traffic to a MAC that no longer exists,
+and symmetric IRB fails without any error. Hardware VTEPs use their system MAC the same way. `02:00:0a:ff:00:0b`
+is the loopback `10.255.0.11` in hex, behind `02:00`, which marks a locally administered address.
+
+The mapping, in `leaf1`'s FRR:
+
+```on:leaf1
+configure terminal
+vrf tenant-a
+ vni 50000
+exit-vrf
+end
+```
+
+```vendors
+eos:
+  cmd: |
+    interface Vxlan1
+     vxlan vrf tenant-a vni 50000
+  doc: https://www.arista.com/en/um-eos/eos-virtual-extensible-lans-vxlans
+```
+
+Do the same on `leaf2`; only the VTEP address differs:
+
+```bash on:leaf2
+ip link add br50000 type bridge
+ip link set br50000 address 02:00:0a:ff:00:0c
+ip link set br50000 addrgenmode none
+ip link add vxlan50000 type vxlan id 50000 local 10.255.0.12 dstport 4789 nolearning
+ip link set vxlan50000 master br50000 addrgenmode none
+bridge link set dev vxlan50000 learning off
+ip link set br50000 master tenant-a
+ip link set vxlan50000 up
+ip link set br50000 up
+```
+
+```on:leaf2
+configure terminal
+vrf tenant-a
+ vni 50000
+exit-vrf
+end
+```
+
+Compare the two kinds of VNI on `leaf1`:
+
+```on:leaf1
+show evpn vni
+show evpn vni 50000
+```
+
+```text
+VNI        Type VxLAN IF              # MACs   # ARPs   # Remote VTEPs  Tenant VRF
+10010      L2   vxlan10010            1        2        0               tenant-a
+50000      L3   vxlan50000            0        0        n/a             tenant-a
+
+VNI: 50000
+  Type: L3
+  Tenant VRF: tenant-a
+  Vlan: 1
+  Bridge: br50000
+  Local Vtep Ip: 10.255.0.11
+  Vxlan-Intf: vxlan50000
+  SVI-If: br50000
+  State: Up
+  VNI Filter: none
+  System MAC: c2:44:43:92:d6:89
+  Router MAC: c2:44:43:92:d6:89
+  L2 VNIs: 10010
+```
+
+And see the VRF's members in the kernel:
+
+```bash on:leaf1
+ip -br link show master tenant-a
+```
+
+```text
+br10             UP             00:00:5e:00:01:01 <BROADCAST,MULTICAST,UP,LOWER_UP>
+br50000          UP             c2:44:43:92:d6:89 <BROADCAST,MULTICAST,UP,LOWER_UP>
+```
+
+(You will also see `pimreg1001` and `pim6reg1001`: FRR's multicast daemons add a register device to every VRF. They play no part here.)
+
+Run `show evpn vni 50000` on `leaf2` too: its `Router MAC` is different (`1e:b5:d9:f7:d3:8d` in our run; yours will differ).
+
+### What happened
+
+Each leaf now has a routed VXLAN endpoint for VRF `tenant-a`. `br50000` has no address and no server port: its only jobs are to give routed packets an exit and to supply the Router MAC, which is simply `br50000`'s own MAC, different on every leaf. FRR linked L2 VNI `10010` to L3 VNI `50000` because both bridges sit in the same VRF. Nothing crosses the fabric yet: no BGP instance exists for `tenant-a`, so no routes carry the RMAC to the other leaf. That is the next lab.
+
+<details class="deeper"><summary>Going deeper: pinning the Router's MAC</summary>
+
+FRR takes the RMAC from the L3 VNI's SVI, so the RMAC changes if `br50000` is rebuilt with a new random MAC. Production Linux switches pin it by giving the SVI a fixed MAC (`ip link set br50000 address ...`, derived from the switch's base MAC). SR Linux derives the RMAC from its system MAC. Whatever the source, it must be unique per VTEP, which is why it can't be the shared anycast MAC.
+
+</details>
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check dc-evpn-irb-symmetric-irb-l3vni-frr
+```
+
+## Security lens
+
+- If two tenants are accidentally given the same L3 VNI (`50000`), packets encapsulated for one tenant are decapsulated and routed inside the other tenant's VRF (cross-tenant leakage).
+- Notice it: `show evpn vni` lists the same VNI number for two VRFs, or `show vrf vni` maps a VRF to an unexpected L3 VNI.
+- Stop it: allocate L3 VNIs from a dedicated range (such as `50000+`) managed by automation, and never reuse an L2 VNI number as an L3 VNI.
+
+## Further consideration
+
+1. With 500 tenants and 2,000 VLANs across 100 leaves, how much MAC-VRF and ARP table state does symmetric IRB save compared to asymmetric IRB, and what extra work does it add at the egress leaf?
+2. Why can't `leaf1` just put `h2`'s MAC address in the inner Ethernet header when encapsulating into L3 VNI `50000`?
+
+## Reference
+
+- [RFC 9135 §5 & §8.1](https://www.rfc-editor.org/rfc/rfc9135#section-5): Asymmetric vs symmetric IRB and the EVPN Router's MAC Extended Community
+- [RFC 7348 §5](https://www.rfc-editor.org/rfc/rfc7348#section-5): VXLAN inner Ethernet frame encapsulation
+- [FRR 10.4 user guide: EVPN](https://docs.frrouting.org/en/latest/evpn.html): L3 VNIs, `vrf ... vni`, and the Router MAC

@@ -1,0 +1,14 @@
+title: "SR Policies, segment lists, and Binding SIDs"
+aliases: [srmpls-traffic-engineering-01-sr-policies]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Define an explicit SR-TE policy (<color 100, endpoint 10.255.0.5>) with Binding SID 24001 on headend r1 and observe first-segment PHP reduction in the LFIB.
+objectives:
+  - Define an explicit segment list and SR-TE policy (<headend, color, endpoint>) with a Binding SID in FRR pathd
+  - Explain how headend first-segment PHP reduction programs BSID 24001 into the MPLS LFIB with zero core router state
+
+checks:
+  - name: "Task 1: r1 has an active SR-TE policy for color 100 endpoint 10.255.0.5 with BSID 24001"
+    node: r1
+    cmd: show sr-te policy
+    regex: "10\\.255\\.0\\.5\\s+100\\s+.*24001\\s+Active"
+    hint: Run `show sr-te policy` on r1 and confirm policy `color 100 endpoint 10.255.0.5` has `binding-sid 24001` and an active candidate path.

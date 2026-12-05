@@ -1,0 +1,21 @@
+title: "The native VLAN"
+aliases: [switching-vlans-03-native]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: See what a native VLAN mismatch does to a department's traffic, then move the native VLAN somewhere harmless.
+objectives:
+  - Explain the native VLAN and what a mismatch between the two ends of a trunk breaks
+  - Move a trunk's native VLAN to an unused VLAN and take VLAN 1 off it
+
+checks:
+  - name: "Task 1: sw1's trunk carries 10 and 20 tagged, native VLAN 99, no VLAN 1"
+    node: sw1
+    via: sh
+    cmd: "bridge -j vlan show dev eth3 | jq -r '.[0].vlans[] | ([.vlan|tostring] + (.flags // [])) | join(\" \")'"
+    regex: '\A10\n20\n99 PVID Egress Untagged\s*\Z'
+    hint: Run bridge vlan show dev eth3 on sw1. Which VLAN is marked PVID?
+  - name: "Task 1: sw2's trunk carries 10 and 20 tagged, native VLAN 99, no VLAN 1"
+    node: sw2
+    via: sh
+    cmd: "bridge -j vlan show dev eth3 | jq -r '.[0].vlans[] | ([.vlan|tostring] + (.flags // [])) | join(\" \")'"
+    regex: '\A10\n20\n99 PVID Egress Untagged\s*\Z'
+    hint: Run bridge vlan show dev eth3 on sw2. If you tried the "what if", is VLAN 20 still untagged?

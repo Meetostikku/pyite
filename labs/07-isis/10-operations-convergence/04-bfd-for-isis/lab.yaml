@@ -1,0 +1,15 @@
+title: "Sub-second failure detection: BFD for IS-IS (RFC 6213)"
+aliases: [isis-operations-convergence-04-bfd-for-isis]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Bind BFD (300 ms x 3) to IS-IS adjacencies across the active south path (r1–r3 and r3–r4) and verify RFC 6213 TLV 148.
+objectives:
+  - Explain why IS-IS delegates sub-second failure detection to BFD and how RFC 6213 TLV 148 prevents one-sided blackholes
+  - Enable BFD for IS-IS across SR Linux and FRR and verify both sessions reach UP
+
+checks:
+  - name: "Task 1: BFD sessions for IS-IS are Up on both r1–r3 and r3–r4"
+    node: r3
+    cmd: info from state bfd | as json
+    jq: '[.["network-instance"][]? | .peer[]? | select(.["session-state"]=="UP")] | length'
+    equals: 2
+    hint: Check `info from state bfd` on r3 and `show bfd peers` on r4; both ends of r1–r3 and r3–r4 need BFD enabled.

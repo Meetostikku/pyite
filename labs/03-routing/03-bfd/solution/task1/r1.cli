@@ -1,0 +1,5 @@
+set / bfd subinterface ethernet-1/1.0 admin-state enable
+set / bfd subinterface ethernet-1/1.0 desired-minimum-transmit-interval 100000
+set / bfd subinterface ethernet-1/1.0 required-minimum-receive 100000
+set / bfd subinterface ethernet-1/1.0 detection-multiplier 3
+set / network-instance default next-hop-groups group to-r2 nexthop 1 failure-detection enable-bfd local-address 10.0.1.0

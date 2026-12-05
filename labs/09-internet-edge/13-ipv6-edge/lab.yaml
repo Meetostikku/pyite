@@ -1,0 +1,162 @@
+title: "IPv6 at the edge"
+aliases: [inet-10-ipv6-edge]
+level: advanced
+duration: 60
+tags: [bgp, ipv6, mp-bgp, bogons, prefix-filters, multihoming, frr]
+summary: Run IPv6 beside IPv4 to two upstreams, keep junk out of your table, and announce a /48 the whole Internet will accept.
+objectives:
+  - Explain how one BGP protocol carries IPv4 and IPv6, and why operators still run one session per family
+  - Filter what upstreams send you to real global IPv6 unicast, no longer than /48, without IPv6 bogons
+  - Explain why a /64 is dropped on the Internet, and announce your /48 so traffic can reach you
+  - Explain why IPv6 multihoming needs your own address space announced to both upstreams, with no NAT to fall back on
+
+topology:
+  nodes:
+    client: {kind: host, config: client.sh, label: "client · your network", pos: [60, 200]}
+    edge: {kind: frr, config: edge.conf, label: "edge · AS65001 (you)", pos: [240, 200]}
+    up1: {kind: frr, config: up1.conf, label: "up1 · AS65002", pos: [440, 90]}
+    up2: {kind: frr, config: up2.conf, label: "up2 · AS65003", pos: [440, 310]}
+    inet: {kind: frr, config: inet.conf, label: "inet · AS65010 (the Internet)", pos: [640, 200]}
+    far: {kind: host, config: far.sh, label: "far · a server out there", pos: [820, 200]}
+  links:
+    - edge:eth1 -- up1:eth1
+    - edge:eth2 -- up2:eth1
+    - up1:eth2 -- inet:eth1
+    - up2:eth2 -- inet:eth2
+    - inet:eth3 -- far:eth1
+    - edge:eth3 -- client:eth1
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: edge ↔ up1, IPv4 session
+    hosts:
+      - {ip: 10.0.1.0, node: edge, iface: eth1}
+      - {ip: 10.0.1.1, node: up1, iface: eth1}
+  - prefix: 2001:db8:0:1::/127
+    use: p2p
+    description: edge ↔ up1, IPv6 session (Task 1)
+    hosts:
+      - {ip: "2001:db8:0:1::", node: edge, iface: eth1}
+      - {ip: "2001:db8:0:1::1", node: up1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: edge ↔ up2, IPv4 session
+    hosts:
+      - {ip: 10.0.2.0, node: edge, iface: eth2}
+      - {ip: 10.0.2.1, node: up2, iface: eth1}
+  - prefix: 2001:db8:0:2::/127
+    use: p2p
+    description: edge ↔ up2, IPv6 session
+    hosts:
+      - {ip: "2001:db8:0:2::", node: edge, iface: eth2}
+      - {ip: "2001:db8:0:2::1", node: up2, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: up1 ↔ inet, IPv4
+    hosts:
+      - {ip: 10.0.3.0, node: up1, iface: eth2}
+      - {ip: 10.0.3.1, node: inet, iface: eth1}
+  - prefix: 2001:db8:0:3::/127
+    use: p2p
+    description: up1 ↔ inet, IPv6
+    hosts:
+      - {ip: "2001:db8:0:3::", node: up1, iface: eth2}
+      - {ip: "2001:db8:0:3::1", node: inet, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: up2 ↔ inet, IPv4
+    hosts:
+      - {ip: 10.0.4.0, node: up2, iface: eth2}
+      - {ip: 10.0.4.1, node: inet, iface: eth2}
+  - prefix: 2001:db8:0:4::/127
+    use: p2p
+    description: up2 ↔ inet, IPv6
+    hosts:
+      - {ip: "2001:db8:0:4::", node: up2, iface: eth2}
+      - {ip: "2001:db8:0:4::1", node: inet, iface: eth2}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: router loopbacks, IPv4 (edge .1, up1 .2, up2 .3, inet .10)
+    hosts:
+      - {ip: 10.255.0.1, node: edge, iface: lo}
+      - {ip: 10.255.0.2, node: up1, iface: lo}
+      - {ip: 10.255.0.3, node: up2, iface: lo}
+      - {ip: 10.255.0.10, node: inet, iface: lo}
+  - prefix: 2001:db8:ffff::/64
+    use: loopback
+    description: router loopbacks, IPv6 (edge ::1, up1 ::2, up2 ::3, inet ::10)
+    hosts:
+      - {ip: "2001:db8:ffff::1", node: edge, iface: lo}
+      - {ip: "2001:db8:ffff::2", node: up1, iface: lo}
+      - {ip: "2001:db8:ffff::3", node: up2, iface: lo}
+      - {ip: "2001:db8:ffff::10", node: inet, iface: lo}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: your IPv4 prefix, announced to both upstreams
+    hosts:
+      - {ip: 203.0.113.1, node: edge, iface: eth3}
+      - {ip: 203.0.113.10, node: client, iface: eth1}
+  - prefix: 2001:db8:a::/48
+    use: lan
+    description: your IPv6 allocation (provider-independent); announced in Task 3
+  - prefix: 2001:db8:a:1::/64
+    use: lan
+    description: your LAN, the first /64 of your /48
+    hosts:
+      - {ip: "2001:db8:a:1::1", node: edge, iface: eth3}
+      - {ip: "2001:db8:a:1::10", node: client, iface: eth1}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: a destination on the Internet, IPv4
+    hosts:
+      - {ip: 198.51.100.1, node: inet, iface: eth3}
+      - {ip: 198.51.100.10, node: far, iface: eth1}
+  - prefix: 2001:db8:f:1::/64
+    use: lan
+    description: the same destination, IPv6 (inet announces 2001:db8:f::/48)
+    hosts:
+      - {ip: "2001:db8:f:1::1", node: inet, iface: eth3}
+      - {ip: "2001:db8:f:1::10", node: far, iface: eth1}
+
+checks:
+  - name: "Task 1: edge has an IPv6 session established with up1"
+    node: edge
+    cmd: show bgp ipv6 unicast summary json
+    jq: '.peers["2001:db8:0:1::1"].state'
+    equals: "Established"
+    hint: "show bgp ipv6 unicast summary on edge lists the IPv6 sessions. Is up1 there at all?"
+  - name: "Task 2: edge keeps far's /48 and drops the bogons and the /64"
+    node: edge
+    cmd: show bgp ipv6 unicast json
+    jq: '(.routes | has("2001:db8:f::/48")) and (.routes | (has("fd00:bad::/48") or has("3ffe:b00::/24") or has("2001:db8:f:99::/64")) | not)'
+    equals: "true"
+    hint: "show bgp ipv6 unicast on edge: which of these prefixes should never be on the Internet?"
+  - name: "Task 3: up2 accepts your /48 from edge"
+    node: up2
+    cmd: show bgp ipv6 unicast 2001:db8:a::/48 json
+    jq: '.paths | length > 0'
+    equals: "true"
+    hint: "up2 accepts exactly the prefix you registered with it. What does edge announce today?"
+  - name: "Task 3: far reaches client over IPv6"
+    node: far
+    via: sh
+    cmd: ping -6 -c3 -W1 2001:db8:a:1::10
+    contains: " 0% packet loss"
+    hint: "Can inet find a route to 2001:db8:a:1::10? Look at show bgp ipv6 unicast on inet."
+
+tests:
+  - name: "IPv6 path in (far → client)"
+    node: far
+    cmd: traceroute -6 -n -q1 -w1 2001:db8:a:1::10
+    trace: true
+    description: Which upstream does IPv6 traffic arrive by, if it arrives at all?
+  - name: "IPv4 path in (far → client)"
+    node: far
+    cmd: traceroute -n -q1 -w1 203.0.113.10
+    trace: true
+    description: The same question for IPv4.
+  - name: "Steady IPv6 ping (60 s)"
+    node: far
+    cmd: ping -6 -c60 -i1 -W1 2001:db8:a:1::10
+    description: Keep this running while you take a link down in Part 4.

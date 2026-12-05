@@ -1,0 +1,12 @@
+type: reading
+title: "Clos fabrics and the eBGP underlay"
+level: intermediate
+duration: 25
+tags: [datacenter, clos, leaf-spine, ebgp, ecmp, multipath-relax, valley-routing, bfd]
+summary: How a two-stage Clos fabric scales east-west bandwidth, why large data centers route the underlay with eBGP, how multipath relax and 5-tuple hashing work, and how ASN design stops valley routing.
+objectives:
+  - Explain why a two-stage Clos fabric replaces Spanning Tree Protocol for east-west server traffic and how oversubscription and super-spines scale it
+  - Compare shared spine ASNs and unique spine ASNs in an RFC 7938 eBGP underlay
+  - Trace BGP best-path selection, multipath relax, and 5-tuple ECMP hashing across parallel spines
+  - Explain how valley routes and BGP path hunting happen and how export policy and ASN design stop them
+  - Describe BGP OPEN hold-time negotiation and why fabrics pair BGP with BFD for fast failover

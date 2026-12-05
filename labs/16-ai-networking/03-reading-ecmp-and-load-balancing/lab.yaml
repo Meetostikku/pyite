@@ -1,0 +1,11 @@
+type: reading
+title: "ECMP hashing, elephant flows, and adaptive load balancing"
+level: advanced
+duration: 20
+tags: [ai, ecmp, hashing, 5-tuple, entropy, polarization, elephant-flows, flowlet, dlb, packet-spraying]
+summary: Why static per-flow ECMP hashing breaks down on AI elephant flows, how entropy and hash polarization work, and how flowlets, DLB, and packet spraying rebalance traffic in switch silicon.
+objectives:
+  - Explain why routers hash per flow instead of spraying packets round-robin for TCP and RoCE
+  - Calculate hash-collision probabilities for elephant flows using the birthday paradox
+  - Explain hash entropy, RoCEv2 UDP source-port entropy, and multi-tier hash polarization
+  - Contrast static ECMP with flowlet switching, Dynamic Load Balancing (DLB), and packet spraying

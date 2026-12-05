@@ -1,0 +1,11 @@
+type: reading
+title: "ECMP hashing, asymmetry, and stateful devices"
+level: advanced
+duration: 20
+tags: [troubleshooting, ecmp, hashing, asymmetry, traceroute, stateful-firewall, conntrack]
+summary: How routers hash flows across equal-cost paths, why classic traceroute lies under ECMP, how Layer 3 and Layer 4 hashing differ, and why asymmetric routing breaks stateful firewalls.
+objectives:
+  - Explain why routers use per-flow ECMP hashing instead of per-packet load balancing
+  - Contrast Layer 3 (2-tuple) and Layer 4 (5-tuple) ECMP hashing, and explain hash polarization
+  - Describe why classic UDP traceroute produces phantom links under ECMP and how constant-flow probing avoids it
+  - Trace how a stateful firewall's TCP connection tracker breaks under asymmetric return routing

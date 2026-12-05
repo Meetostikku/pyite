@@ -1,0 +1,28 @@
+title: Inbound policy, RFC 8212 default-deny, and forwarding
+duration: 20
+summary: Admit peer prefixes into Loc-RIB with an explicit RFC 8212 import policy and verify end-to-end forwarding across both autonomous systems.
+objectives:
+  - Explain RFC 8212 default-deny for eBGP and inspect rejected routes in Adj-RIB-In
+  - Attach an explicit inbound prefix-set policy and verify end-to-end host forwarding across both autonomous systems
+
+checks:
+  - name: "Task 1: r1 installs both prefixes received from AS65002"
+    node: r1
+    cmd: show ip route bgp json
+    jq: '[keys[]] | sort | join(",")'
+    equals: "10.255.0.2/32,192.168.2.0/24"
+    hint: Received but not installed? Compare `show bgp ipv4 unicast neighbors 10.0.12.1 received-routes` with `show bgp ipv4 unicast summary` on r1.
+
+  - name: "Task 1: r2 installs both prefixes received from AS65001"
+    node: r2
+    cmd: show ip route bgp json
+    jq: '[keys[]] | sort | join(",")'
+    equals: "10.255.0.1/32,192.168.1.0/24"
+    hint: Check `show bgp ipv4 unicast summary` on r2 and whether import-as65001 is attached to the peer group.
+
+  - name: "Task 1: h1 can reach h2 across both autonomous systems"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Traffic needs routes in both directions; check `show ip route bgp` on r1 and r2.

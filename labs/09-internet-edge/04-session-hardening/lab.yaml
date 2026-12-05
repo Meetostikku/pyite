@@ -1,0 +1,98 @@
+title: Hardening BGP sessions
+aliases: [inet-03-session-hardening]   # ids before ADR-0013; saved progress and links still work
+level: advanced
+duration: 60
+tags: [bgp, gtsm, ttl-security, tcp-md5, tcp-ao, bogons, security, srlinux, frr]
+summary: Protect a BGP session from off-path attackers with GTSM and TCP authentication, and protect your table with bogon filters.
+objectives:
+  - Explain why a BGP session is reachable by anyone who can route packets to it
+  - Explain how GTSM uses TTL 255 to reject packets from more than one hop away
+  - Compare TCP-MD5 with TCP-AO
+  - Filter bogon and overly specific prefixes from a customer
+
+topology:
+  nodes:
+    client: {kind: host, config: client.sh, label: "client · your users", pos: [60, 200]}
+    edge: {kind: frr, config: edge.conf, label: "edge · AS65001 (you)", pos: [260, 200]}
+    cust: {kind: srl, config: cust.cli, label: "cust · AS65010", pos: [470, 80]}
+    office: {kind: host, config: office.sh, label: "office", pos: [660, 80]}
+    far: {kind: frr, config: far.conf, label: "far · AS65002", pos: [470, 320]}
+    mallory: {kind: host, config: mallory.sh, label: "mallory · attacker", pos: [660, 320]}
+  links:
+    - edge:eth1 -- cust:e1-1
+    - edge:eth2 -- far:eth1
+    - edge:eth3 -- client:eth1
+    - cust:e1-2 -- office:eth1
+    - far:eth2 -- mallory:eth1
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: edge ↔ cust (provider ↔ customer)
+    hosts:
+      - {ip: 10.0.1.0, node: edge, iface: eth1}
+      - {ip: 10.0.1.1, node: cust, iface: e1-1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: edge ↔ far (peers)
+    hosts:
+      - {ip: 10.0.2.0, node: edge, iface: eth2}
+      - {ip: 10.0.2.1, node: far, iface: eth1}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: loopbacks (edge .1, far .2, cust .10)
+    hosts:
+      - {ip: 10.255.0.1, node: edge, iface: lo}
+      - {ip: 10.255.0.2, node: far, iface: lo}
+      - {ip: 10.255.0.10, node: cust, iface: system0}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: edge's client LAN
+    hosts:
+      - {ip: 192.168.1.1, node: edge, iface: eth3}
+      - {ip: 192.168.1.10, node: client, iface: eth1}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: the customer's real prefix
+    hosts:
+      - {ip: 203.0.113.1, node: cust, iface: e1-2}
+      - {ip: 203.0.113.10, node: office, iface: eth1}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: far's LAN, where mallory lives (two hops from edge)
+    hosts:
+      - {ip: 198.51.100.1, node: far, iface: eth2}
+      - {ip: 198.51.100.66, node: mallory, iface: eth1}
+
+checks:
+  - name: "Task 1: edge requires TTL 255 from cust (GTSM)"
+    node: edge
+    cmd: show running-config
+    regex: 'neighbor 10\.0\.1\.1 ttl-security hops 1'
+    hint: Configure ttl-security for the cust neighbor on edge.
+  - name: "Task 1: the cust session is up through GTSM"
+    node: edge
+    cmd: show bgp neighbors 10.0.1.1
+    contains: "BGP state = Established"
+    hint: cust must send TTL 255, from its link address, and be the side that opens the connection.
+  - name: "Task 2: the cust session is protected by TCP-MD5"
+    node: edge
+    cmd: show bgp neighbors 10.0.1.1
+    contains: Peer Authentication Enabled
+    hint: Both ends need the same key; on SR Linux the keychain must be enabled.
+  - name: "Task 3: edge accepts only the customer's real prefix"
+    node: edge
+    cmd: show bgp ipv4 unicast json
+    jq: '.routes | has("203.0.113.0/24") and (has("0.0.0.0/0") or has("10.20.0.0/16") or has("100.64.0.0/10") or has("203.0.113.128/26") or has("10.0.1.0/31") or has("10.255.0.10/32") | not)'
+    equals: "true"
+    hint: "Filter what cust may send you: no default route, no private or shared space, nothing longer than /24."
+
+tests:
+  - name: "Routes edge accepted from cust"
+    node: edge
+    cmd: show bgp ipv4 unicast neighbors 10.0.1.1 routes
+    description: What made it into edge's table from the customer.
+  - name: "Routes cust sent"
+    node: edge
+    cmd: show bgp ipv4 unicast neighbors 10.0.1.1 received-routes
+    description: Everything cust announced, before edge's filter.

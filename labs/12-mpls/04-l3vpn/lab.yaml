@@ -1,0 +1,203 @@
+title: MPLS L3VPN
+aliases: [mpls-02-l3vpn]   # ids before ADR-0013; saved progress and links still work
+level: intermediate
+duration: 75
+tags: [mpls, l3vpn, vrf, vpnv4, rd, rt, bgp, as-override, frr]
+summary: Build a BGP/MPLS L3VPN across a BGP-free core with VRFs, RD/RT policy, PE-CE eBGP with as-override, and verify the two-label stack on the wire.
+objectives:
+  - Establish an MP-BGP VPNv4 session between PE loopbacks across a BGP-free LDP core
+  - Configure VRF-isolated PE-CE eBGP sessions on FRR backed by Linux VRF tables
+  - Separate Route Distinguishers (uniqueness) from Route Targets (import/export policy) and export per-VRF VPN labels
+  - Resolve same-ASN customer loop prevention with as-override and inspect the two-label MPLS stack and PHP on the wire
+
+topology:
+  nodes:
+    h1:  {kind: host, config: h1.sh,    label: "Site 1 · 192.168.1.10", pos: [60, 200]}
+    ce1: {kind: frr,  config: ce1.conf, label: "CE1 · AS65100",         pos: [185, 200]}
+    pe1:
+      kind: frr
+      config: pe1.conf
+      label: "PE1 · AS65000"
+      pos: [320, 200]
+      exec:
+        - ip link add cust-a type vrf table 100
+        - ip link set cust-a up
+        - ip link set eth2 master cust-a
+        - ip route add table 100 unreachable default metric 4278198272
+        - sysctl -qw net.mpls.conf.cust-a.input=1
+    p1:  {kind: frr,  config: p1.conf,  label: "P1 · BGP-free",         pos: [460, 200]}
+    pe2:
+      kind: frr
+      config: pe2.conf
+      label: "PE2 · AS65000"
+      pos: [600, 200]
+      exec:
+        - ip link add cust-a type vrf table 100
+        - ip link set cust-a up
+        - ip link set eth2 master cust-a
+        - ip route add table 100 unreachable default metric 4278198272
+        - sysctl -qw net.mpls.conf.cust-a.input=1
+    ce2: {kind: frr,  config: ce2.conf, label: "CE2 · AS65100",         pos: [735, 200]}
+    h2:  {kind: host, config: h2.sh,    label: "Site 2 · 192.168.2.10", pos: [860, 200]}
+  links:
+    - h1:eth1 -- ce1:eth2
+    - ce1:eth1 -- pe1:eth2
+    - pe1:eth1 -- p1:eth1
+    - p1:eth2 -- pe2:eth1
+    - pe2:eth2 -- ce2:eth1
+    - ce2:eth2 -- h2:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Customer A Site 1 LAN (h1 ↔ ce1)
+    hosts:
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+      - {ip: 192.168.1.1, node: ce1, iface: eth2}
+  - prefix: 10.0.11.0/31
+    use: p2p
+    description: PE1 ↔ CE1 link (VRF cust-a)
+    hosts:
+      - {ip: 10.0.11.0, node: pe1, iface: eth2}
+      - {ip: 10.0.11.1, node: ce1, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: PE1 ↔ P1 core link
+    hosts:
+      - {ip: 10.0.1.0, node: pe1, iface: eth1}
+      - {ip: 10.0.1.1, node: p1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: P1 ↔ PE2 core link
+    hosts:
+      - {ip: 10.0.2.0, node: p1, iface: eth2}
+      - {ip: 10.0.2.1, node: pe2, iface: eth1}
+  - prefix: 10.0.12.0/31
+    use: p2p
+    description: PE2 ↔ CE2 link (VRF cust-a)
+    hosts:
+      - {ip: 10.0.12.0, node: pe2, iface: eth2}
+      - {ip: 10.0.12.1, node: ce2, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Customer A Site 2 LAN (ce2 ↔ h2)
+    hosts:
+      - {ip: 192.168.2.1, node: ce2, iface: eth2}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: pe1 loopback (IS-IS / LDP / MP-BGP)
+    hosts:
+      - {ip: 10.255.0.1, node: pe1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: p1 loopback (IS-IS / LDP)
+    hosts:
+      - {ip: 10.255.0.2, node: p1, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: pe2 loopback (IS-IS / LDP / MP-BGP)
+    hosts:
+      - {ip: 10.255.0.3, node: pe2, iface: lo}
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: ce1 loopback (AS 65100)
+    hosts:
+      - {ip: 10.255.0.4, node: ce1, iface: lo}
+  - prefix: 10.255.0.5/32
+    use: loopback
+    description: ce2 loopback (AS 65100)
+    hosts:
+      - {ip: 10.255.0.5, node: ce2, iface: lo}
+
+checks:
+  - name: "Baseline: p1 remains BGP-free with no customer 192.168.x.x routes"
+    node: p1
+    cmd: show ip route
+    not_contains: "192.168."
+    hint: p1 should only carry core IS-IS routes and LDP loopback labels.
+
+  - name: "Task 1: pe1 has an Established MP-BGP VPNv4 session to pe2 (10.255.0.3)"
+    node: pe1
+    cmd: show bgp ipv4 vpn summary json
+    jq: '.peers["10.255.0.3"].state // ""'
+    equals: "Established"
+    hint: Check `show bgp ipv4 vpn summary` on pe1 and pe2; ensure `update-source lo` and `activate` under `address-family ipv4 vpn`.
+
+  - name: "Task 2: pe1 has an Established PE-CE eBGP session to ce1 in VRF cust-a"
+    node: pe1
+    cmd: show bgp vrf cust-a summary json
+    jq: '.ipv4Unicast.peers["10.0.11.1"].state // ""'
+    equals: "Established"
+    hint: Check `show bgp vrf cust-a summary` on pe1; ce1 peers with AS 65000 at 10.0.11.0.
+
+  - name: "Task 2: pe2 has an Established PE-CE eBGP session to ce2 in VRF cust-a"
+    node: pe2
+    cmd: show bgp vrf cust-a summary json
+    jq: '.ipv4Unicast.peers["10.0.12.1"].state // ""'
+    equals: "Established"
+    hint: Check `show bgp vrf cust-a summary` on pe2; ce2 peers with AS 65000 at 10.0.12.0.
+
+  - name: "Task 3: pe1 learns 192.168.2.0/24 via VPNv4 with RD 10.255.0.3:100 and RT 65000:100"
+    node: pe1
+    cmd: show bgp ipv4 vpn 192.168.2.0/24 json
+    jq: '."10.255.0.3:100".paths[0].extendedCommunity.string // ""'
+    equals: "RT:65000:100"
+    hint: Check `show bgp ipv4 vpn detail` on pe1; pe2 must set `rd vpn export 10.255.0.3:100`, `rt vpn both 65000:100`, `label vpn export auto`, and `export vpn`.
+
+  - name: "Task 3: pe1 installs 192.168.2.0/24 in VRF cust-a with a two-label MPLS stack"
+    node: pe1
+    cmd: show ip route vrf cust-a 192.168.2.0/24 json
+    jq: '[.["192.168.2.0/24"][0].nexthops[] | select(.fib==true) | .labels | length] | .[0] // 0'
+    equals: 2
+    hint: Check `show ip route vrf cust-a` on pe1; verify `import vpn`, `rt vpn both 65000:100`, and that LDP has a label for 10.255.0.3/32.
+
+  - name: "Task 3: pe2 installs 192.168.1.0/24 in VRF cust-a with a two-label MPLS stack"
+    node: pe2
+    cmd: show ip route vrf cust-a 192.168.1.0/24 json
+    jq: '[.["192.168.1.0/24"][0].nexthops[] | select(.fib==true) | .labels | length] | .[0] // 0'
+    equals: 2
+    hint: Check `show ip route vrf cust-a` on pe2; verify `import vpn` and matching `rt vpn both 65000:100`.
+
+  - name: "Task 3: pe2 programs an inbound per-VRF BGP label for cust-a in the kernel LFIB"
+    node: pe2
+    via: sh
+    cmd: ip -f mpls route
+    contains: "dev cust-a proto bgp"
+    hint: Check `show mpls table` and `ip -f mpls route` on pe2; verify `label vpn export auto` is set in VRF cust-a.
+
+  - name: "Task 4: ce1 accepts 192.168.2.0/24 with AS_PATH rewritten to 65000 65000"
+    node: ce1
+    cmd: show bgp ipv4 unicast 192.168.2.0/24 json
+    jq: '.paths[0].aspath.string // ""'
+    equals: "65000 65000"
+    hint: Check `show bgp ipv4 unicast` on ce1; pe1 needs `neighbor 10.0.11.1 as-override` in VRF cust-a.
+
+  - name: "Task 4: ce2 accepts 192.168.1.0/24 with AS_PATH rewritten to 65000 65000"
+    node: ce2
+    cmd: show bgp ipv4 unicast 192.168.1.0/24 json
+    jq: '.paths[0].aspath.string // ""'
+    equals: "65000 65000"
+    hint: Check `show bgp ipv4 unicast` on ce2; pe2 needs `neighbor 10.0.12.1 as-override` in VRF cust-a.
+
+  - name: "Task 4: h1 reaches h2 (192.168.2.10) across the MPLS L3VPN"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Check `show ip route` on ce1 and ce2, and `show ip route vrf cust-a` on pe1 and pe2.
+
+tests:
+  - name: "Ping h1 → h2 (Customer A L3VPN)"
+    node: h1
+    cmd: ping -c4 -W1 192.168.2.10
+    description: Verify end-to-end Customer A reachability across the BGP-free MPLS core.
+  - name: "Steady ping h1 → h2 (30 s)"
+    node: h1
+    cmd: ping -i0.2 -c150 192.168.2.10 | tail -3
+    description: Generate steady ICMP traffic to inspect the two-label stack on pe1–p1 and outer-label PHP on p1–pe2.
+  - name: "Traceroute h1 → h2"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+    description: Trace h1 to h2 across ce1, pe1, p1, pe2, and ce2.

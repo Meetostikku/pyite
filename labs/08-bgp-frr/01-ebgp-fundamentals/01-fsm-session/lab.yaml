@@ -1,0 +1,28 @@
+title: The BGP finite-state machine and session establishment
+duration: 15
+summary: Configure an eBGP session between AS65001 and AS65002 on FRR and trace the FSM and OPEN capabilities.
+objectives:
+  - Configure an eBGP session between two autonomous systems on FRR
+  - Trace the six-state BGP finite-state machine, OPEN capabilities, and connection collision resolution
+
+checks:
+  - name: "Task 1: r1 is configured for AS65001 with eBGP peer 10.0.12.1 (AS65002)"
+    node: r1
+    cmd: show bgp neighbors 10.0.12.1 json
+    jq: '((.["10.0.12.1"].localAs // 0) | tostring) + "|" + ((.["10.0.12.1"].remoteAs // 0) | tostring)'
+    equals: "65001|65002"
+    hint: Check `show running-config` on r1 for `router bgp 65001` and a neighbor 10.0.12.1 with remote-as 65002.
+
+  - name: "Task 2: r1 eBGP session to r2 (10.0.12.1) is established"
+    node: r1
+    cmd: show bgp neighbors 10.0.12.1 json
+    jq: '.["10.0.12.1"].bgpState'
+    equals: Established
+    hint: Check `show bgp summary` on r1 and r2; each side's remote-as must be the other's local AS.
+
+  - name: "Task 2: r2 eBGP session to r1 (10.0.12.0) is established"
+    node: r2
+    cmd: show bgp neighbors 10.0.12.0 json
+    jq: '.["10.0.12.0"].bgpState'
+    equals: Established
+    hint: Check `show bgp summary` on r2; r2's remote-as for 10.0.12.0 must match r1's local AS (65001).

@@ -1,0 +1,25 @@
+title: "Flooding, and a machine that never talks"
+aliases: [switching-mac-02-flooding]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: See a switch flood frames for a machine it has never heard from, catch the leak in a capture, and stop it with a static entry.
+objectives:
+  - Explain when a switch floods a frame (broadcast, unknown destination) and what a broadcast domain is
+  - Stop a silent machine's traffic being flooded, with a static MAC table entry
+
+checks:
+  - name: "Task 1: sw2 has a static entry for the recorder (pc4) on eth2"
+    node: sw2
+    via: sh
+    cmd: bridge fdb show br br0
+    contains: "02:00:00:00:00:14 dev eth2 master br0 static"
+    hint: Run bridge fdb show br br0 on sw2. pc4 never sends, so sw2 will only know where it is if you tell it.
+
+tests:
+  - name: "pc3 sends five log lines to the recorder"
+    node: pc3
+    cmd: 'for i in 1 2 3 4 5; do echo "<14>pc3: log line $i" > /dev/udp/192.168.1.14/514; sleep 1; done; echo sent 5 lines'
+    description: Syslog over UDP to pc4, one line a second. Capture on the pc1–sw1 link while it runs.
+  - name: "What the recorder received"
+    node: pc4
+    cmd: tail -n 10 /var/log/recorder.log
+    description: The log lines pc4 has received so far.

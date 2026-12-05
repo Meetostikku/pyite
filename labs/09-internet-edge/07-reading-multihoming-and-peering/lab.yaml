@@ -1,0 +1,12 @@
+type: reading
+title: "Edge traffic engineering and IXP peering"
+level: advanced
+duration: 25
+tags: [bgp, multihoming, traffic-engineering, local-preference, communities, large-communities, ixp, route-server]
+summary: Why outbound and inbound traffic engineering work differently across two upstreams, how standard and large BGP communities steer remote networks, and how Internet Exchange Point route servers scale peering transparently.
+objectives:
+  - Explain the asymmetry between outbound control and inbound influence in a multihomed network
+  - Apply the BGP best-path decision process to predict how LOCAL_PREF, AS_PATH prepending, MED and longest-prefix match interact
+  - Compare 32-bit standard communities with 96-bit large communities and explain why 4-byte ASNs need large communities
+  - Contrast bilateral peering with multilateral peering via an IXP route server and explain route server transparency
+  - Explain why route server clients disable the first-AS check and how path hiding occurs on a route server

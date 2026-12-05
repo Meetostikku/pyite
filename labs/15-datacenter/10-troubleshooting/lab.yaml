@@ -1,0 +1,150 @@
+title: Data center fabric troubleshooting
+aliases: [dc-06-troubleshooting]   # ids before ADR-0013; saved progress and links still work
+level: expert
+duration: 90
+tags: [datacenter, evpn, vxlan, troubleshooting, clos, ecmp, multihoming, irb]
+summary: Diagnose and resolve four independent hidden faults across an EVPN-VXLAN leaf-spine fabric covering underlay ECMP, All-Active multihoming, Layer 2 overlays, and symmetric IRB.
+objectives:
+  - Isolate and restore symmetric underlay load sharing across both spines on a leaf switch
+  - Diagnose and repair an All-Active EVPN multihoming incident between two peering leaves
+  - Restore stretched Layer 2 VXLAN connectivity between servers in the same tenant broadcast domain
+  - Restore inter-subnet symmetric IRB routing between two tenant subnets across the fabric
+
+topology:
+  nodes:
+    spine1: {kind: srl,  config: spine1.cli, label: "Spine · RR",      pos: [240, 90]}
+    spine2: {kind: srl,  config: spine2.cli, label: "Spine · RR",      pos: [480, 90]}
+    leaf1:  {kind: srl,  config: leaf1.cli,  label: "Leaf1 · ESI",     pos: [160, 260]}
+    leaf2:  {kind: srl,  config: leaf2.cli,  label: "Leaf2 · ESI",     pos: [360, 260]}
+    leaf3:  {kind: srl,  config: leaf3.cli,  label: "Leaf3 · L2/L3",   pos: [560, 260]}
+    h1:     {kind: host, config: h1.sh,      label: "h1 · .10.10",     pos: [260, 410]}
+    h2:     {kind: host, config: h2.sh,      label: "h2 · .10.20",     pos: [500, 410]}
+    h3:     {kind: host, config: h3.sh,      label: "h3 · .20.30",     pos: [650, 410]}
+  links:
+    - leaf1:e1-1 -- spine1:e1-1
+    - leaf1:e1-2 -- spine2:e1-1
+    - leaf2:e1-1 -- spine1:e1-2
+    - leaf2:e1-2 -- spine2:e1-2
+    - leaf3:e1-1 -- spine1:e1-3
+    - leaf3:e1-2 -- spine2:e1-3
+    - leaf1:e1-3 -- h1:eth1
+    - leaf2:e1-3 -- h1:eth2
+    - leaf3:e1-3 -- h2:eth1
+    - leaf3:e1-4 -- h3:eth1
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: leaf1 ↔ spine1 underlay link
+    hosts:
+      - {ip: 10.0.1.0, node: leaf1, iface: e1-1}
+      - {ip: 10.0.1.1, node: spine1, iface: e1-1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: leaf1 ↔ spine2 underlay link
+    hosts:
+      - {ip: 10.0.2.0, node: leaf1, iface: e1-2}
+      - {ip: 10.0.2.1, node: spine2, iface: e1-1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: leaf2 ↔ spine1 underlay link
+    hosts:
+      - {ip: 10.0.3.0, node: leaf2, iface: e1-1}
+      - {ip: 10.0.3.1, node: spine1, iface: e1-2}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: leaf2 ↔ spine2 underlay link
+    hosts:
+      - {ip: 10.0.4.0, node: leaf2, iface: e1-2}
+      - {ip: 10.0.4.1, node: spine2, iface: e1-2}
+  - prefix: 10.0.5.0/31
+    use: p2p
+    description: leaf3 ↔ spine1 underlay link
+    hosts:
+      - {ip: 10.0.5.0, node: leaf3, iface: e1-1}
+      - {ip: 10.0.5.1, node: spine1, iface: e1-3}
+  - prefix: 10.0.6.0/31
+    use: p2p
+    description: leaf3 ↔ spine2 underlay link
+    hosts:
+      - {ip: 10.0.6.0, node: leaf3, iface: e1-2}
+      - {ip: 10.0.6.1, node: spine2, iface: e1-3}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: spine1 loopback (EVPN RR1)
+    hosts:
+      - {ip: 10.255.0.1, node: spine1, iface: system0}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: spine2 loopback (EVPN RR2)
+    hosts:
+      - {ip: 10.255.0.2, node: spine2, iface: system0}
+  - prefix: 10.255.0.11/32
+    use: loopback
+    description: leaf1 loopback (VTEP1)
+    hosts:
+      - {ip: 10.255.0.11, node: leaf1, iface: system0}
+  - prefix: 10.255.0.12/32
+    use: loopback
+    description: leaf2 loopback (VTEP2)
+    hosts:
+      - {ip: 10.255.0.12, node: leaf2, iface: system0}
+  - prefix: 10.255.0.13/32
+    use: loopback
+    description: leaf3 loopback (VTEP3)
+    hosts:
+      - {ip: 10.255.0.13, node: leaf3, iface: system0}
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: Tenant A vlan10 stretched segment (L2 VNI 10010, gateway .1)
+    hosts:
+      - {ip: 192.168.10.1, node: leaf1, iface: irb0.10}
+      - {ip: 192.168.10.10, node: h1, iface: bond0}
+      - {ip: 192.168.10.20, node: h2, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: Tenant A vlan20 segment on leaf3 (L2 VNI 10020, gateway .1)
+    hosts:
+      - {ip: 192.168.20.1, node: leaf3, iface: irb0.20}
+      - {ip: 192.168.20.30, node: h3, iface: eth1}
+
+checks:
+  - name: "Task 1: leaf3 installs two underlay ECMP next hops to leaf1's loopback (10.255.0.11/32)"
+    node: leaf3
+    cmd: show network-instance default route-table ipv4-unicast prefix 10.255.0.11/32
+    regex: 'ethernet-1/1\.0[\s\S]*ethernet-1/2\.0'
+    hint: Inspect the default route table and BGP configuration on leaf3.
+
+  - name: "Task 2: leaf1 and leaf2 share one EVPN Ethernet Segment and elect a single DF for h1"
+    node: leaf1
+    cmd: show system network-instance ethernet-segments detail
+    contains: "10.255.0.12"
+    hint: Compare the Ethernet Segment state and EVPN Route Type 4 entries on leaf1, leaf2, and spine1.
+
+  - name: "Task 3: h1 reaches h2 across the stretched vlan10 Layer 2 overlay"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.10.20
+    contains: " 0% packet loss"
+    hint: Check the VXLAN flood list, MAC table, and EVPN service parameters for vlan10 across all three leaves.
+
+  - name: "Task 4: h3 reaches its gateway (192.168.20.1) and routes to h1 (192.168.10.10)"
+    node: h3
+    via: sh
+    cmd: ping -c3 -W1 192.168.10.10
+    contains: " 0% packet loss"
+    hint: Inspect irb0.20 operational state, vlan20, and tenant-a routing state on leaf3.
+
+tests:
+  - name: "Ticket 3 test: Ping h1 → h2 (vlan10 L2)"
+    node: h1
+    cmd: ping -c 4 -W 1 192.168.10.20
+    description: Test Layer 2 reachability between h1 and h2 inside vlan10 (192.168.10.0/24).
+  - name: "Ticket 4 test: Ping h3 → h1 (vlan20 → vlan10 L3)"
+    node: h3
+    cmd: ping -c 4 -W 1 192.168.10.10
+    description: Test inter-subnet symmetric IRB reachability from h3 to h1.
+  - name: "Ticket 4 test: Ping h3 → gateway (192.168.20.1)"
+    node: h3
+    cmd: ping -c 3 -W 1 192.168.20.1
+    description: Test whether h3 can reach its local anycast gateway on leaf3.

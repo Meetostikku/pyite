@@ -1,0 +1,14 @@
+title: "MSS and path MTU discovery"
+duration: 20
+summary: Watch a server learn that a tunnel in the path is narrower than its own link, from one ICMP message, and size its segments to fit.
+objectives:
+  - Explain how each end picks its MSS from its own link, and why that can be too big for the path
+  - Explain how path MTU discovery uses DF and ICMP "fragmentation needed" to find the smallest link
+
+checks:
+  - name: "Task 1: server learned a path MTU of 1400 towards client"
+    node: server
+    via: sh
+    cmd: ip route get 192.168.1.10
+    contains: "mtu 1400"
+    hint: Download report.bin from client, then run ip route get 192.168.1.10 on server.

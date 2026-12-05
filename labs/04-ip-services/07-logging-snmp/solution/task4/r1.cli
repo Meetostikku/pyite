@@ -1,0 +1,6 @@
+set / system snmp access-group lab-v3 security-level auth-priv
+set / system snmp access-group lab-v3 security-entry mon user mon
+set / system snmp access-group lab-v3 security-entry mon authentication protocol hmac-sha2-256 password mon-auth-pass
+set / system snmp access-group lab-v3 security-entry mon privacy protocol cfb128-aes-128 password mon-priv-pass
+delete / system snmp access-group lab-ro
+delete / system snmp access-group SNMPv2-RO-Community

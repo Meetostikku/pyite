@@ -1,0 +1,21 @@
+title: Fast failure detection and failover
+duration: 15
+summary: Tighten underlay eBGP keepalive and hold timers to 3 s / 9 s and observe ECMP failover when a spine link drops.
+objectives:
+  - Explain how BGP negotiates hold time in OPEN messages and why FRR's default 60 s / 180 s timers are too slow for soft failures
+  - Configure 3 s keepalive and 9 s hold timers on leaf1 and leaf2 and verify ECMP failover across a spine link drop
+
+checks:
+  - name: "Task 1: leaf1 negotiates 9 s hold time and 3 s keepalive with both spines"
+    node: leaf1
+    cmd: show bgp neighbors json
+    jq: '[.[] | ((.bgpTimerHoldTimeMsecs // 0) | tostring) + ":" + ((.bgpTimerKeepAliveIntervalMsecs // 0) | tostring)] | sort | join(",")'
+    equals: "9000:3000,9000:3000"
+    hint: Check `show bgp neighbors 10.0.1.1` on leaf1 for the hold time and keepalive interval; a new hold time is offered only in a new OPEN, so reset the sessions with `clear bgp *`.
+
+  - name: "Task 1: leaf2 negotiates 9 s hold time and 3 s keepalive with both spines"
+    node: leaf2
+    cmd: show bgp neighbors json
+    jq: '[.[] | ((.bgpTimerHoldTimeMsecs // 0) | tostring) + ":" + ((.bgpTimerKeepAliveIntervalMsecs // 0) | tostring)] | sort | join(",")'
+    equals: "9000:3000,9000:3000"
+    hint: Check `show bgp neighbors 10.0.3.1` on leaf2 for the hold time and keepalive interval; a new hold time is offered only in a new OPEN, so reset the sessions with `clear bgp *`.

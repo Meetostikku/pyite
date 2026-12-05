@@ -1,0 +1,177 @@
+title: BGP troubleshooting
+aliases: [bgp-07-troubleshooting]   # ids before ADR-0013; saved progress and links still work
+level: expert
+duration: 75
+tags: [bgp, troubleshooting, srlinux, frr]
+summary: Diagnose and resolve four realistic production BGP control-plane and data-plane faults across SR Linux and FRR.
+objectives:
+  - Isolate BGP session establishment failures using FSM state, NOTIFICATION counters, and packet captures
+  - Diagnose unstable eBGP sessions that establish briefly and drop before completing route installation
+  - Trace why BGP routes present in Adj-RIB-In fail to enter Loc-RIB and the system FIB
+  - Verify bidirectional route advertisement across multi-AS boundaries to restore end-to-end host reachability
+
+topology:
+  nodes:
+    h1: {kind: host, config: h1.sh, pos: [60, 220]}
+    edge1: {kind: srl, config: edge1.cli, label: "AS65001 · SRL", pos: [220, 220]}
+    partner1: {kind: frr, config: partner1.conf, label: "Partner 1 · AS65100", pos: [220, 60]}
+    partner3: {kind: frr, config: partner3.conf, label: "Partner 3 · AS65300", pos: [220, 380]}
+    edge2: {kind: frr, config: edge2.conf, label: "AS65001 · FRR", pos: [440, 220]}
+    partner2: {kind: frr, config: partner2.conf, label: "Partner 2 · AS65200", pos: [630, 220]}
+    h2: {kind: host, config: h2.sh, pos: [780, 220]}
+  links:
+    - h1:eth1 -- edge1:e1-4
+    - edge1:e1-1 -- edge2:eth1
+    - edge1:e1-2 -- partner1:eth1
+    - edge1:e1-3 -- partner3:eth1
+    - edge2:eth2 -- partner2:eth1
+    - partner2:eth2 -- h2:eth1
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: edge1 ↔ edge2 (AS65001 IS-IS + iBGP)
+    hosts:
+      - {ip: 10.0.1.0, node: edge1, iface: e1-1}
+      - {ip: 10.0.1.1, node: edge2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: edge1 ↔ partner1 (AS65001 ↔ AS65100)
+    hosts:
+      - {ip: 10.0.2.0, node: edge1, iface: e1-2}
+      - {ip: 10.0.2.1, node: partner1, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: edge2 ↔ partner2 (AS65001 ↔ AS65200)
+    hosts:
+      - {ip: 10.0.3.0, node: edge2, iface: eth2}
+      - {ip: 10.0.3.1, node: partner2, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: edge1 ↔ partner3 (AS65001 ↔ AS65300)
+    hosts:
+      - {ip: 10.0.4.0, node: edge1, iface: e1-3}
+      - {ip: 10.0.4.1, node: partner3, iface: eth1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: edge1 loopback (AS65001)
+    hosts:
+      - {ip: 10.255.0.1, node: edge1, iface: system0}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: edge2 loopback (AS65001)
+    hosts:
+      - {ip: 10.255.0.2, node: edge2, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: partner1 loopback (AS65100)
+    hosts:
+      - {ip: 10.255.0.3, node: partner1, iface: lo}
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: partner2 loopback (AS65200)
+    hosts:
+      - {ip: 10.255.0.4, node: partner2, iface: lo}
+  - prefix: 10.255.0.5/32
+    use: loopback
+    description: partner3 loopback (AS65300)
+    hosts:
+      - {ip: 10.255.0.5, node: partner3, iface: lo}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: AS65001 LAN (edge1 ↔ h1)
+    hosts:
+      - {ip: 192.168.1.1, node: edge1, iface: e1-4}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Partner 2 LAN (partner2 ↔ h2)
+    hosts:
+      - {ip: 192.168.2.1, node: partner2, iface: eth2}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: Partner 1 service prefix (AS65100)
+    hosts:
+      - {ip: 198.51.100.0, node: partner1, iface: lo}
+  - prefix: 198.51.200.0/24
+    use: lan
+    description: Partner 2 service prefix (AS65200)
+    hosts:
+      - {ip: 198.51.200.0, node: partner2, iface: lo}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: Partner 3 service block (four /26 prefixes, AS65300)
+    hosts:
+      - {ip: 203.0.113.0, node: partner3, iface: lo}
+
+checks:
+  - name: "Baseline: edge1 and edge2 have an established loopback iBGP session"
+    node: edge1
+    cmd: info from state network-instance default protocols bgp neighbor 10.255.0.2 | as json
+    jq: '.["session-state"]'
+    equals: established
+    hint: Verify `show network-instance default protocols bgp neighbor` on edge1 and `show isis neighbor` on edge2.
+
+  - name: "Task 1: edge1 has an established eBGP session to partner1 (10.0.2.1)"
+    node: edge1
+    cmd: info from state network-instance default protocols bgp neighbor 10.0.2.1 | as json
+    jq: '.["session-state"]'
+    equals: established
+    hint: Inspect `info from state network-instance default protocols bgp neighbor 10.0.2.1` on edge1 and `show bgp neighbors 10.0.2.0` on partner1, or capture BGP on edge1–partner1.
+
+  - name: "Task 1: edge1 installs partner1's prefix 198.51.100.0/24 in its IPv4 route table"
+    node: edge1
+    cmd: show network-instance default route-table ipv4-unicast prefix 198.51.100.0/24
+    contains: "198.51.100.0/24"
+    hint: Check `show network-instance default protocols bgp neighbor 10.0.2.1 received-routes ipv4` on edge1.
+
+  - name: "Task 2: edge1 has an established eBGP session to partner3 (10.0.4.1)"
+    node: edge1
+    cmd: info from state network-instance default protocols bgp neighbor 10.0.4.1 | as json
+    jq: '.["session-state"]'
+    equals: established
+    hint: Inspect `info from state network-instance default protocols bgp neighbor 10.0.4.1` on edge1 and `show bgp neighbors 10.0.4.0` on partner3.
+
+  - name: "Task 2: edge1 installs all four /26 prefixes received from partner3"
+    node: edge1
+    cmd: info from state network-instance default protocols bgp neighbor 10.0.4.1 | as json
+    jq: '.["afi-safi"][] | select(.["afi-safi-name"]=="ipv4-unicast") | .["active-routes"]'
+    equals: 4
+    hint: Check `info from state network-instance default protocols bgp neighbor 10.0.4.1 afi-safi ipv4-unicast` on edge1.
+
+  - name: "Task 3: edge1 installs partner2's prefixes (192.168.2.0/24 and 198.51.200.0/24)"
+    node: edge1
+    cmd: show network-instance default route-table ipv4-unicast summary
+    regex: '192\.168\.2\.0/24[\s\S]*198\.51\.200\.0/24'
+    hint: Inspect `show network-instance default protocols bgp routes ipv4 prefix 192.168.2.0/24 detail` on edge1 and compare with `show bgp ipv4 unicast 192.168.2.0/24` on edge2.
+
+  - name: "Task 4: partner2 receives AS65001's LAN prefix 192.168.1.0/24"
+    node: partner2
+    cmd: show bgp ipv4 unicast 192.168.1.0/24 json
+    jq: '.paths[0].valid // false'
+    equals: "true"
+    hint: Check `show bgp ipv4 unicast neighbors 10.0.3.1 advertised-routes` on edge2 and `show bgp ipv4 unicast` on partner2.
+
+  - name: "Task 4: h1 can reach h2 across AS65001 and AS65200"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Verify routes for both 192.168.1.0/24 and 192.168.2.0/24 on edge1, edge2, and partner2.
+
+tests:
+  - name: "Traceroute h1 → h2"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+    description: Trace end-to-end forwarding from h1 across AS65001 to h2 (AS65200).
+  - name: "Traceroute h2 → h1"
+    node: h2
+    cmd: traceroute -n -q1 -w1 192.168.1.10
+    trace: true
+    description: Trace the return path from h2 back to h1.
+  - name: "Steady ping h1 → h2 (30 s)"
+    node: h1
+    cmd: ping -i0.5 -c60 192.168.2.10 | tail -3
+    description: Verify stable end-to-end forwarding once all four tickets are resolved.

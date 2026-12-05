@@ -1,0 +1,20 @@
+title: "Inter-area summarization and blackhole aggregates"
+duration: 15
+summary: Collapse r1's three /24 subnets into a single 172.16.0.0/22 Type 3 Summary-LSA on ABR r2 and install a local blackhole-aggregate discard route to prevent summary loops.
+objectives:
+  - Summarize contiguous inter-area prefixes on an ABR with an area range
+  - Explain why a local blackhole (discard) aggregate route prevents forwarding loops for unassigned summary space
+
+checks:
+  - name: "Task 1: r2 summarizes Area 1's 172.16.x.0/24 subnets into a single 172.16.0.0/22 Type 3 Summary-LSA in Area 0"
+    node: r3
+    cmd: show ip ospf database summary json
+    jq: '[.summaryLinkStates.areas["0.0.0.0"][] | select(.linkStateId | startswith("172.16.")) | "\(.linkStateId)/\(.networkMask)"] | sort | join(",")'
+    equals: "172.16.0.0/22"
+    hint: Check `show ip ospf database summary` on r3 and `area 0.0.0.1 range` under `router ospf` on r2.
+  - name: "Task 1: r2 installs a local blackhole discard route for 172.16.0.0/22"
+    node: r2
+    cmd: show ip route 172.16.0.0/22 json
+    jq: '[.["172.16.0.0/22"][]? | select(.protocol == "ospf") | .nexthops[]? | .blackhole // false] | any'
+    equals: "true"
+    hint: Check `show ip route 172.16.0.0/22` on r2; FRR adds the discard route when `area 0.0.0.1 range 172.16.0.0/22` is active.

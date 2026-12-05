@@ -1,0 +1,2438 @@
+title: Three data centers across the Internet
+level: expert
+duration: 180
+tags: [datacenter, evpn, vxlan, irb, clos, dci, mpls, l3vpn, bgp, anycast, postgresql, frr, big-lab]
+summary: One company, three data centers (2-, 3- and 4-tier EVPN fabrics) joined by a provider MPLS VPN and the Internet, serving users on an anycast address and replicating a real database.
+objectives:
+  - Follow one packet through a 2-, 3- and 4-tier EVPN-VXLAN fabric and say what each tier adds
+  - Trace inter-DC traffic through EVPN Type-5 gateways and a provider's MPLS L3VPN
+  - Explain how BGP picks the data center an anycast user lands on, and change it
+  - Follow database replication and a reporting job between sites
+
+# The network, its addressing and the map are generated from spec.yaml (scripts/labgen); see the
+# GENERATED marker at the end. Checks, tests and flows below are hand-written.
+#
+# Checks: `stage` and `box` (not read by labctl yet) feed the viewer's start-up checklist (docs/BIG_LABS.md):
+# stage is routers | igp | bgp | evpn | services, box is a group id from `groups:`.
+
+checks:
+  # ---- the baseline: true from the start, once the network has converged
+  - name: "Baseline: every BGP session in DC1's fabric is up"
+    node: dc1-spine1
+    cmd: show bgp summary json
+    jq: '[.ipv4Unicast.peers[].state] | all(. == "Established")'
+    baseline: true
+    stage: bgp
+    box: dc1
+  - name: "Baseline: DC2's first super-spine has every BGP session up"
+    node: dc2-ss1
+    cmd: show bgp summary json
+    jq: '[.ipv4Unicast.peers[].state] | all(. == "Established")'
+    baseline: true
+    stage: bgp
+    box: dc2
+  - name: "Baseline: every BGP session on DC3's core is up"
+    node: dc3-core1
+    cmd: show bgp summary json
+    jq: '[.ipv4Unicast.peers[].state] | all(. == "Established")'
+    baseline: true
+    stage: bgp
+    box: dc3
+  - name: "Baseline: ISP-A's provider edges exchange VPN routes"
+    node: ispa-pe1
+    cmd: show bgp ipv4 vpn summary json
+    jq: '[.peers[].state] | all(. == "Established")'
+    baseline: true
+    stage: bgp
+    box: ispa
+  - name: "Baseline: DC1's WAN gateway has DC2's production prefix from EVPN Type-5"
+    node: dc1-border1
+    cmd: show ip route vrf prod 10.2.0.0/16 json
+    jq: '.["10.2.0.0/16"][0].protocol'
+    equals: bgp
+    baseline: true
+    stage: evpn
+    box: dc1
+  - name: "Baseline: users reach the anycast web service"
+    node: user1
+    via: sh
+    cmd: curl -s -m 3 http://198.51.100.80/
+    contains: hello from dc
+    baseline: true
+    stage: services
+    box: users
+  - name: "Baseline: DC2's standby database streams from the primary in DC1"
+    node: dc2-db
+    via: sh
+    cmd: psql -h 127.0.0.1 -U postgres -tAc "select status from pg_stat_wal_receiver"
+    contains: streaming
+    baseline: true
+    stage: services
+    box: dc2
+  - name: "Baseline: orders written in DC1 reach DC2 within seconds"
+    node: dc2-db
+    via: sh
+    cmd: psql -h 127.0.0.1 -U postgres -d shop -tAc "select count(*) > 0 from orders where at > now() - interval '15 seconds'"
+    regex: '^t$'
+    baseline: true
+    stage: services
+    box: dc2
+
+tests:
+  - name: Where does a user land? (HTTP and the path)
+    node: user1
+    cmd: curl -s -m 3 http://198.51.100.80/; traceroute -n -w 1 -q 1 -m 12 198.51.100.80
+    description: The page says which data center answered; the trace shows the ISPs and the border it entered by.
+  - name: Orders on the DC2 replica (count and newest)
+    node: dc2-db
+    cmd: psql -h 127.0.0.1 -U postgres -d shop -c "select count(*), max(at) from orders"
+    description: The standby in DC2 replays every order written to the primary in DC1.
+  - name: Replication seen from the primary
+    node: dc1-db
+    cmd: psql -h 127.0.0.1 -U postgres -xc "select client_addr, state, sent_lsn, replay_lsn, replay_lag from pg_stat_replication"
+    description: One row per standby that is streaming from DC1.
+  - name: DC3's reporting job (last lines of its log)
+    node: dc3-app
+    cmd: tail -5 /var/log/shop-report.log
+    description: The order count it read from the replica, or why it could not.
+
+# ---- Flows: the stories the viewer plays (docs/BIG_LABS.md, "Flow data"). Data only; nothing runs them yet.
+flows:
+  - id: east-west-dc1
+    title: "DC1: the shop app writes an order (2-tier)"
+    compare: east-west
+    summary: Two servers in different racks of one subnet. The leaf bridges the frame into VXLAN to the other rack's VTEP, through one spine.
+    about:
+      watching: "The shop app in rack 2 writing an order to the PostgreSQL primary in rack 3, once a second. Both servers are in one subnet (10.1.10.0/24), on different leaves."
+      why: "This is the basic job of an EVPN-VXLAN fabric: stretch a subnet across racks without stretching Ethernet. The leaves tunnel the frame over a routed underlay; the spines never see a server's MAC."
+      watch_for: "The inner packet's TTL never changes: nothing routes it, it is bridged. Only the outer TTL drops, at the spine. The capture may show the flow on spine2 rather than spine1: that's ECMP, chosen by a hash of the inner flow."
+    from: {node: dc1-app, ip: 10.1.10.11}
+    to: {node: dc1-db, ip: 10.1.10.12}
+    traffic: {proto: tcp, port: 5432, app: "PostgreSQL client (orders INSERT, once a second)", running: true}
+    capture: "tcp port 5432 or udp port 4789"
+    hops:
+      - {at: dc1-app, say: "The app writes an order: an INSERT to 10.1.10.12. Same subnet, so it sends a plain Ethernet frame to the database's MAC (the leaf answered the ARP on the database's behalf).",
+         out: eth1, packet: {left: ["eth 00:00:5e… ← app", "ipv4 10.1.10.11 → 10.1.10.12", "tcp → 5432"]},
+         why: [{cmd: "ip neigh show 10.1.10.12", via: sh, shows: "the database's MAC, answered by the leaf on the database's behalf (ARP suppression)"}]}
+      - {at: dc1-leaf2, say: "Leaf2 finds the database's MAC in EVPN, learned from leaf3 (a Type-2 route), and wraps the whole frame in VXLAN, VNI 10010, to leaf3's VTEP. It has two equal uplinks and hashes the flow onto one.",
+         in: eth3, out: [eth1, eth2],
+         packet: {push: ["vxlan vni 10010", "udp → 4789 (source port from the inner flow's hash)", "ipv4 10.101.255.6 → 10.101.255.7"]},
+         why: [{cmd: "show evpn arp-cache vni 10010 ip 10.1.10.12", shows: "the database's IP and MAC, remote, behind VTEP 10.101.255.7 (EVPN Type 2)"},
+               {cmd: "show ip route 10.101.255.7", shows: "two equal paths, one per spine"}]}
+      - {at: dc1-spine1, say: "The spine routes on the outer header only: one TTL less, the same VXLAN packet out. It holds no MAC tables and knows nothing about tenants.",
+         in: eth2, out: eth3, packet: {rewrite: ["outer ipv4 ttl −1"]},
+         why: [{cmd: "show ip route 10.101.255.7", shows: "leaf3's loopback, learned by eBGP from leaf3"}]}
+      - {at: dc1-leaf3, say: "Leaf3 strips the outer IP, UDP and VXLAN headers and bridges the original frame, unchanged, out of the database's port.",
+         in: eth1, out: eth3, packet: {pop: ["ipv4 outer", "udp 4789", "vxlan vni 10010"]},
+         why: [{cmd: "bridge fdb show dev eth3", via: sh, shows: "the database's MAC is local, on the access port"}]}
+      - {at: dc1-db, say: "The database receives the frame exactly as the app sent it: same MACs, same TTL. As far as either server can tell, they share one switch.",
+         in: eth1}
+    story:
+      - {hop: 1, say: "The app sends an INSERT to the database in another rack: same subnet, so it's a plain Ethernet frame"}
+      - {hop: 2, say: "Leaf2 looks the MAC up in EVPN and wraps the frame in VXLAN (L2 VNI 10010) to leaf3"}
+      - {hop: 3, say: "The spine only routes the outer IP header; it never sees the frame inside"}
+      - {hop: 4, say: "Leaf3 unwraps it and bridges the original frame to the database"}
+
+  - id: east-west-dc2
+    title: "DC2: the shop app reads the replica (3-tier)"
+    compare: east-west
+    summary: The same kind of flow as in DC1, but the database is in the other pod, so the VXLAN packet climbs to a super-spine.
+    about:
+      watching: "The shop app in DC2 asking the local standby database for its order count every two seconds. The app is in pod 1, the database in pod 2."
+      why: "Same subnet, same VNI and the same VXLAN as in DC1, on a 3-tier fabric. Pods keep each group of racks small; super-spines join the pods, at the cost of one more tier and one more ECMP choice."
+      watch_for: "Follow the outer TTL: it drops at each of the three switches in the middle (pod spine, super-spine, pod spine) while the inner TTL stays put. In DC1 the same flow crosses one switch."
+    from: {node: dc2-app, ip: 10.2.10.11}
+    to: {node: dc2-db, ip: 10.2.10.12}
+    traffic: {proto: tcp, port: 5432, app: "PostgreSQL client (count of orders, every 2 s)", running: true}
+    capture: "tcp port 5432 or udp port 4789"
+    hops:
+      - {at: dc2-app, say: "The app asks the replica how many orders it has: same subnet, so again a plain frame to the database's MAC.",
+         out: eth1, packet: {left: ["eth", "ipv4 10.2.10.11 → 10.2.10.12", "tcp → 5432"]}}
+      - {at: dc2-p1-leaf1, say: "Pod 1's leaf looks the MAC up in EVPN: the replica is behind VTEP 10.102.255.18 in pod 2. It wraps the frame in VXLAN, VNI 10010, and hashes it onto one of its two spines.",
+         in: eth3, out: [eth1, eth2],
+         packet: {push: ["vxlan vni 10010", "udp → 4789", "ipv4 10.102.255.13 → 10.102.255.18"]},
+         why: [{cmd: "show evpn arp-cache vni 10010 ip 10.2.10.12", shows: "the replica's IP and MAC behind VTEP 10.102.255.18 in pod 2"}]}
+      - {at: dc2-p1-spine1, say: "The pod spine has no link into pod 2. Its route to the remote VTEP points up, at both super-spines, and it hashes again.",
+         in: eth1, out: [eth5, eth6], packet: {rewrite: ["outer ipv4 ttl −1"]},
+         why: [{cmd: "show ip route 10.102.255.18", shows: "two paths, one per super-spine (AS path 65200 65212 65246)"}]}
+      - {at: dc2-ss1, say: "The super-spine is the tier that joins the pods. It routes the outer packet down to one of pod 2's spines.",
+         in: eth1, out: [eth3, eth4], packet: {rewrite: ["outer ipv4 ttl −1"]},
+         why: [{cmd: "show ip route 10.102.255.18", shows: "two paths down into pod 2, one per pod-2 spine"}]}
+      - {at: dc2-p2-spine1, say: "Pod 2's spine routes it down to the leaf that owns VTEP 10.102.255.18.",
+         in: eth5, out: eth2, packet: {rewrite: ["outer ipv4 ttl −1"]}}
+      - {at: dc2-p2-leaf2, say: "The leaf unwraps the VXLAN packet and bridges the inner frame to the replica's port.",
+         in: eth1, out: eth3, packet: {pop: ["ipv4 outer", "udp 4789", "vxlan vni 10010"]}}
+      - {at: dc2-db, say: "The replica gets the frame as the app sent it: three more switches than in DC1, and neither server can tell.",
+         in: eth1}
+    story:
+      - {hop: 2, say: "Pod-1 leaf wraps the frame in VXLAN to the replica's VTEP in pod 2"}
+      - {hop: 3, say: "The pod spine can't reach pod 2 directly: it hashes the packet to one of two super-spines"}
+      - {hop: 4, say: "The super-spine joins the pods: one more tier, one more hop, and one more ECMP choice"}
+      - {hop: 6, say: "Pod-2 leaf unwraps it and bridges it to the replica"}
+
+  - id: east-west-dc3
+    title: "DC3: the reporting job reads the replica (4-tier, planes)"
+    compare: east-west
+    summary: Pod to pod in DC3 stays inside one plane. Each leaf has one spine per plane, and the hash of the flow pins it to one plane and one super-spine.
+    about:
+      watching: "DC3's reporting job (in pod 2) reading the reporting replica (in pod 1) every two seconds."
+      why: "Planes are how the largest fabrics grow: each leaf has one spine per plane, and each plane has its own super-spines. Losing a plane costs that plane's share of capacity, not a whole tier."
+      watch_for: "The leaf's hash picks the plane, and the same TCP connection stays in it, because the VXLAN source port is a hash of the inner flow: press Live twice and the path holds still. The core routers stay dark for this flow."
+    from: {node: dc3-app, ip: 10.3.10.11}
+    to: {node: dc3-db, ip: 10.3.10.12}
+    traffic: {proto: tcp, port: 5432, app: "PostgreSQL client (count of orders, every 2 s)", running: true}
+    capture: "tcp port 5432 or udp port 4789"
+    ecmp: {pinned_by: "the VXLAN source port, a hash of the inner flow: the same TCP connection always takes the same plane and super-spine"}
+    hops:
+      - {at: dc3-app, say: "The reporting job asks the read-only replica for the order count: a plain frame in the database's subnet.",
+         out: eth1, packet: {left: ["eth", "ipv4 10.3.10.11 → 10.3.10.12", "tcp → 5432"]}}
+      - {at: dc3-p2-leaf1, say: "The leaf wraps the frame in VXLAN to the replica's VTEP. Its two uplinks go to spines in different planes, so this hash picks the plane.",
+         in: eth3, out: [eth1, eth2],
+         packet: {push: ["vxlan vni 10010", "udp → 4789", "ipv4 10.103.255.20 → 10.103.255.18"]},
+         why: [{cmd: "show ip route 10.103.255.18", shows: "two paths: spine 1 is plane 1, spine 2 is plane 2"}]}
+      - {at: dc3-p2-spine1, say: "In plane 1 the spine can reach only plane 1's super-spines. It hashes again, between ss11 and ss12.",
+         in: eth1, out: [eth4, eth5], packet: {rewrite: ["outer ipv4 ttl −1"]},
+         why: [{cmd: "show ip route 10.103.255.18", shows: "two paths, both plane-1 super-spines; plane 2 is out of reach from this spine"}]}
+      - {at: dc3-ss11, say: "The plane-1 super-spine routes down into pod 1. Pod-to-pod traffic never needs the core: the core joins the planes and the border leaves.",
+         in: eth2, out: eth1, packet: {rewrite: ["outer ipv4 ttl −1"]}}
+      - {at: dc3-p1-spine1, say: "Pod 1's plane-1 spine routes to the replica's leaf.",
+         in: eth4, out: eth2, packet: {rewrite: ["outer ipv4 ttl −1"]}}
+      - {at: dc3-p1-leaf2, say: "The leaf unwraps the VXLAN packet and bridges the frame to the replica.",
+         in: eth1, out: eth3, packet: {pop: ["ipv4 outer", "udp 4789", "vxlan vni 10010"]}}
+      - {at: dc3-db, say: "The replica receives the frame the job sent: the same VNI as in DC1 and DC2, with more tiers underneath.",
+         in: eth1}
+    story:
+      - {hop: 2, say: "The leaf picks a plane: its two uplinks go to spines in different planes"}
+      - {hop: 3, say: "In plane 1 the spine hashes again across that plane's two super-spines"}
+      - {hop: 4, say: "Pod to pod never touches the core: the core joins the planes and the borders"}
+      - {hop: 6, say: "Same packet, same VNI as in DC1 and DC2: only the number of tiers changed"}
+
+  - id: routed-irb
+    title: "DC1: from the app subnet to the web subnet (symmetric IRB)"
+    summary: Different subnets in one tenant. The first leaf routes, sends the packet in VXLAN on the tenant's L3 VNI, and the last leaf routes again.
+    about:
+      watching: "The app fetching a page from DC1's web server, which is in another subnet of the same tenant. This flow runs only when you send it (Send it, on the left)."
+      why: "Symmetric IRB: both the first and the last leaf route, and between them the packet travels on one VNI per tenant (the L3 VNI), not one per subnet. A leaf only needs the subnets it hosts."
+      watch_for: "The Ethernet header is rewritten twice and the inner TTL drops by two. The VNI is 50001 (the VRF's), not 10010 (the subnet's)."
+    from: {node: dc1-app, ip: 10.1.10.11}
+    to: {node: dc1-web, ip: 198.51.100.80}
+    traffic: {proto: tcp, port: 80, app: curl, cmd: "curl -s http://198.51.100.80/"}
+    capture: "tcp port 80 or udp port 4789"
+    hops:
+      - {at: dc1-app, say: "The web server (198.51.100.80) is in another subnet, so the app sends the packet to its default gateway: the anycast gateway address and MAC, which every leaf owns.",
+         out: eth1, packet: {left: ["eth → anycast gateway 00:00:5e:00:01:01", "ipv4 10.1.10.11 → 198.51.100.80", "tcp → 80"]}}
+      - {at: dc1-leaf2, say: "Leaf2 routes in VRF prod. The web server's /32 came from leaf1 in an EVPN Type-2 route, so leaf2 rewrites the MAC to leaf1's router MAC, lowers the TTL and sends the packet on the VRF's L3 VNI, 50001.",
+         in: eth3, out: [eth1, eth2],
+         packet: {rewrite: ["eth → leaf1's router MAC", "ipv4 ttl −1"], push: ["vxlan vni 50001 (L3 VNI, VRF prod)", "udp → 4789", "ipv4 10.101.255.6 → 10.101.255.5"]},
+         why: [{cmd: "show ip route vrf prod 198.51.100.80", shows: "a /32 from leaf1's EVPN Type 2 route, via VTEP 10.101.255.5"}]}
+      - {at: dc1-spine1, say: "The spine routes the outer header, as it does for any VXLAN packet.",
+         in: eth2, out: eth1, packet: {rewrite: ["outer ipv4 ttl −1"]}}
+      - {at: dc1-leaf1, say: "Leaf1 unwraps it, routes again in VRF prod (one TTL less again) and delivers it with the web server's own MAC.",
+         in: eth1, out: eth3,
+         packet: {pop: ["ipv4 outer", "udp 4789", "vxlan vni 50001"], rewrite: ["eth → the web server's MAC", "ipv4 ttl −1"]},
+         why: [{cmd: "ip route get vrf prod 198.51.100.80", via: sh, shows: "the route to the web service in VRF prod: straight out of the local VLAN to the web server"}]}
+      - {at: dc1-web, say: "The web server sees a TTL two less than the app sent: two routed hops, both on leaves, none on the spine.",
+         in: eth1}
+    story:
+      - {hop: 1, say: "Different subnet: the app sends to its gateway, the same address and MAC on every leaf"}
+      - {hop: 2, say: "Leaf2 routes in VRF prod and sends the packet on the VRF's L3 VNI to leaf1's router MAC"}
+      - {hop: 4, say: "Leaf1 routes again and delivers: two routed hops, both on leaves (symmetric IRB)"}
+
+  - id: replication
+    title: "DC1 to DC2: database replication over the provider VPN"
+    summary: The primary's WAL stream leaves DC1 through its WAN gateway, crosses ISP-A's MPLS L3VPN, and enters DC2 through its gateway. Each gateway decapsulates and re-encapsulates.
+    about:
+      watching: "PostgreSQL streaming replication: the standby in DC2 holds one TCP connection to the primary in DC1, and the primary streams every change down it, a few packets a second."
+      why: "The sites are joined the way large companies do it (RFC 9014 style): each DC keeps its own VXLAN fabric, and only the WAN gateways talk to each other, over a provider's MPLS L3VPN. Every tunnel ends at the edge of its own network."
+      watch_for: "The outer headers are thrown away and rebuilt at each gateway, and the inner TTL drops at each routing hop (leaf, gateway, gateway, leaf). In ISP-A, the MPLS label is the only header the core reads."
+    from: {node: dc1-db, ip: 10.1.10.12}
+    to: {node: dc2-db, ip: 10.2.10.12}
+    traffic: {proto: tcp, port: 5432, app: "PostgreSQL streaming replication (the standby connects; WAL flows from the primary)", running: true}
+    capture: "tcp port 5432 or udp port 4789 or mpls"
+    hops:
+      - {at: dc1-db, say: "The primary sends the next piece of its write-ahead log to the standby in DC2 (10.2.10.12): another subnet, so the packet goes to the anycast gateway.",
+         out: eth1, packet: {left: ["eth → anycast gateway", "ipv4 10.1.10.12 → 10.2.10.12", "tcp 5432 →"]}}
+      - {at: dc1-leaf3, say: "The leaf routes in VRF prod. It has no route for DC2's subnet, only the company aggregate 10.0.0.0/8 from its own WAN gateway, so it wraps the packet in VXLAN (L3 VNI 50001) to dc1-border1.",
+         in: eth3, out: [eth1, eth2],
+         packet: {rewrite: ["ipv4 ttl −1"], push: ["vxlan vni 50001", "udp → 4789", "ipv4 10.101.255.7 → 10.101.255.1"]},
+         why: [{cmd: "show ip route vrf prod 10.2.10.12", shows: "10.0.0.0/8, the company aggregate, from the WAN gateway dc1-border1 (EVPN Type 5)"}]}
+      - {at: dc1-spine1, say: "The spine routes the outer header towards the WAN gateway's VTEP.",
+         in: eth3, out: eth9, packet: {rewrite: ["outer ipv4 ttl −1"]}}
+      - {at: dc1-border1, say: "The WAN gateway unwraps the packet and routes it in VRF prod: DC2's 10.2.0.0/16 came from DC2's gateway (EVPN Type-5 over the DCI session), so it wraps it again, now to 10.102.255.1, across the provider.",
+         in: eth1, out: eth3,
+         packet: {pop: ["ipv4 outer", "udp 4789", "vxlan vni 50001"], push: ["vxlan vni 50001", "udp → 4789", "ipv4 10.101.255.1 → 10.102.255.1"]},
+         why: [{cmd: "show ip route vrf prod 10.2.10.12", shows: "10.2.0.0/16 from dc2-border1 over the DCI session (EVPN Type 5, community 64500:999)"},
+               {cmd: "show ip route 10.102.255.1", shows: "DC2's gateway loopback, learned from ISP-A (AS 64496)"}]}
+      - {at: ispa-pe1, say: "ISP-A's provider edge receives a customer packet in VRF corp, pushes the VPN label pe2 advertised for DC2's gateway, and sends it into its MPLS core.",
+         in: eth3, out: eth1, packet: {push: ["mpls VPN label (BGP, per VRF)"]},
+         why: [{cmd: "show bgp vrf corp ipv4 unicast 10.102.255.1/32", shows: "imported from ispa-pe2's VPNv4 route, with its VPN label"},
+               {cmd: "show mpls ldp binding 100.64.0.2/32", shows: "pe2 is a direct neighbour: its label for its own loopback is imp-null, so only the VPN label is sent"}]}
+      - {at: ispa-pe2, say: "The far provider edge pops the VPN label, which told it the customer VRF, and routes the packet to DC2's gateway.",
+         in: eth1, out: eth3, packet: {pop: ["mpls VPN label"]},
+         why: [{cmd: "show bgp ipv4 vpn 10.2.10.0/24", shows: "the VPN route pe2 advertises for DC2, with the label that points at VRF corp"}]}
+      - {at: dc2-border1, say: "DC2's gateway unwraps, routes in VRF prod, finds the standby's /32 from its leaf (EVPN Type-2) and wraps a third time, into DC2's fabric.",
+         in: eth3, out: [eth1, eth2],
+         packet: {pop: ["ipv4 outer", "udp 4789", "vxlan vni 50001"], push: ["vxlan vni 50001", "udp → 4789", "ipv4 10.102.255.1 → 10.102.255.18"]},
+         why: [{cmd: "show ip route vrf prod 10.2.10.12", shows: "a /32 from the replica's leaf (EVPN Type 2)"}]}
+      - {at: dc2-ss1, say: "The super-spine routes the outer header down into pod 2.",
+         in: eth9, out: [eth3, eth4], packet: {rewrite: ["outer ipv4 ttl −1"]}}
+      - {at: dc2-p2-spine1, say: "Pod 2's spine routes it to the standby's leaf.",
+         in: eth5, out: eth2, packet: {rewrite: ["outer ipv4 ttl −1"]}}
+      - {at: dc2-p2-leaf2, say: "The leaf unwraps the last VXLAN header, routes in VRF prod and delivers the packet with the standby's MAC.",
+         in: eth1, out: eth3, packet: {pop: ["ipv4 outer", "udp 4789", "vxlan vni 50001"], rewrite: ["eth → replica", "ipv4 ttl −1"]}}
+      - {at: dc2-db, say: "The standby writes the WAL and acknowledges it. Three VXLAN tunnels and one MPLS VPN, and PostgreSQL saw a single TCP connection.",
+         in: eth1}
+    story:
+      - {hop: 2, say: "The leaf knows nothing about DC2: it follows the company aggregate to its own WAN gateway"}
+      - {hop: 4, say: "The gateway unwraps, routes in VRF prod, and wraps again towards DC2's gateway"}
+      - {hop: 5, say: "ISP-A sees one of its customer's packets: it pushes the VPN label and carries it across its MPLS core"}
+      - {hop: 7, say: "DC2's gateway unwraps, finds the replica's host route, and wraps a third time into its own fabric"}
+      - {hop: 11, say: "Three VXLAN tunnels and one MPLS VPN, and the database sees a plain TCP stream"}
+
+  - id: replication-probe
+    title: "DC1 to DC2: a crafted probe on the replication path"
+    summary: PYITE's own traffic generator sends five numbered UDP packets a second from the primary to the standby, on the replication path. Every packet carries a flow id and a sequence number, so you can follow one packet and count loss on every link.
+    about:
+      watching: "Crafted packets (docs/adr/0015-crafted-traffic.md): pyite-traffic on dc1-db builds each one itself, UDP to port 7001 on dc2-db, five a second. Its payload starts with a marker: a flow id, a sequence number and the time it was sent."
+      why: "Real applications send when they feel like it. A generator sends a known number of packets at a known rate, so the capture can follow packet N on every link and say exactly which link lost or reordered one."
+      watch_for: "The header names the packet followed by its sequence number. Pull a cable or freeze a router on the path: the first link that shows a red loss label is where the packets died."
+    from: {node: dc1-db, ip: 10.1.10.12}
+    to: {node: dc2-db, ip: 10.2.10.12}
+    traffic:
+      proto: udp
+      port: 7001
+      app: "pyite-traffic: crafted UDP, 5 packets a second, 120-byte payload with a flow id and sequence number"
+      generator: {pps: 5, size: 120, sport: 40001}
+    capture: "udp port 7001 or udp port 4789 or mpls"
+    hops:
+      - {at: dc1-db, say: "pyite-traffic builds the whole packet itself: IPv4 header (its ID is the sequence number), UDP 40001 → 7001, then the marker. The kernel only adds Ethernet, for the anycast gateway.",
+         out: eth1, packet: {left: ["eth → anycast gateway", "ipv4 10.1.10.12 → 10.2.10.12", "udp 40001 → 7001", "pyite marker: flow, seq"]}}
+      - {at: dc1-leaf3, say: "The leaf routes in VRF prod towards the company aggregate and wraps the packet in VXLAN to its WAN gateway, exactly as it does the real replication.",
+         in: eth3, out: [eth1, eth2],
+         packet: {rewrite: ["ipv4 ttl −1"], push: ["vxlan vni 50001", "udp → 4789", "ipv4 10.101.255.7 → 10.101.255.1"]}}
+      - {at: dc1-spine1, say: "The spine routes the outer header. Its ECMP hash may pick the other spine: a crafted flow's ports never change, so it stays on whichever one it gets.",
+         in: eth3, out: eth9, packet: {rewrite: ["outer ipv4 ttl −1"]}}
+      - {at: dc1-border1, say: "The WAN gateway unwraps, routes in VRF prod and wraps again towards DC2's gateway.",
+         in: eth1, out: eth3,
+         packet: {pop: ["ipv4 outer", "udp 4789", "vxlan vni 50001"], push: ["vxlan vni 50001", "udp → 4789", "ipv4 10.101.255.1 → 10.102.255.1"]}}
+      - {at: ispa-pe1, say: "ISP-A pushes its VPN label.", in: eth3, out: eth1, packet: {push: ["mpls VPN label (BGP, per VRF)"]}}
+      - {at: ispa-pe2, say: "The far provider edge pops it.", in: eth1, out: eth3, packet: {pop: ["mpls VPN label"]}}
+      - {at: dc2-border1, say: "DC2's gateway unwraps and wraps into its own fabric.",
+         in: eth3, out: [eth1, eth2],
+         packet: {pop: ["ipv4 outer", "udp 4789", "vxlan vni 50001"], push: ["vxlan vni 50001", "udp → 4789", "ipv4 10.102.255.1 → 10.102.255.18"]}}
+      - {at: dc2-ss1, say: "The super-spine routes the outer header down into pod 2: one more ECMP choice, fixed for this flow by its unchanging ports.",
+         in: eth9, out: [eth3, eth4], packet: {rewrite: ["outer ipv4 ttl −1"]}}
+      - {at: dc2-p2-spine1, say: "Pod 2's spine routes it to the standby's leaf.",
+         in: eth5, out: eth2, packet: {rewrite: ["outer ipv4 ttl −1"]}}
+      - {at: dc2-p2-leaf2, say: "The leaf unwraps the last VXLAN header and delivers the packet to the standby. The sequence number has not changed since dc1-db wrote it.",
+         in: eth1, out: eth3, packet: {pop: ["ipv4 outer", "udp 4789", "vxlan vni 50001"], rewrite: ["eth → replica", "ipv4 ttl −1"]}}
+      - {at: dc2-db, say: "pyite-traffic's sink on the standby counts what arrived: received, lost, reordered and the one-way delay (every container shares the VM's clock). `labctl traffic big-three-data-centers` shows it.",
+         in: eth1}
+    story:
+      - {hop: 1, say: "A packet we built ourselves: its payload carries a flow id and a sequence number"}
+      - {hop: 4, say: "The gateways treat it like any other packet: unwrap, route, wrap again"}
+      - {hop: 11, say: "The sink counts every sequence number: nothing lost, nothing reordered, unless you break something"}
+
+  - id: user-anycast
+    title: "A user reaches the nearest data center (anycast)"
+    summary: All three DCs announce 198.51.100.0/24. ISP-B prefers its own customer, DC1, by AS path, and the packet enters DC1 at its Internet border in VRF prod.
+    about:
+      watching: "A user in AS 64499 loading the company's web page every three seconds. The page says which data center answered."
+      why: "Anycast: three DCs announce the same /24, and BGP in the ISPs, not the user, decides which one is nearest. Failover becomes a routing change, not a DNS change."
+      watch_for: "At ispb-r2 the BGP route shows why DC1 wins (the AS path length). The packet crosses no VPN and no MPLS, and enters the fabric at border2, the Internet edge, not at the WAN gateway."
+    from: {node: user1, ip: 203.0.113.11}
+    to: {node: dc1-web, ip: 198.51.100.80}
+    traffic: {proto: tcp, port: 80, app: "a browser (curl every 3 s)", running: true}
+    capture: "tcp port 80 or udp port 4789"
+    hops:
+      - {at: user1, say: "The user's browser opens http://198.51.100.80/. All three data centers announce that address; the user's packet doesn't know or care.",
+         out: eth1, packet: {left: ["eth", "ipv4 203.0.113.11 → 198.51.100.80", "tcp → 80"]}}
+      - {at: access, say: "The access router has one way out: the default route from ISP-B.",
+         in: eth2, out: eth1, packet: {rewrite: ["ipv4 ttl −1"]},
+         why: [{cmd: "show ip route 198.51.100.80", shows: "the default route from ISP-B"}]}
+      - {at: ispb-r2, say: "ISP-B has three paths to 198.51.100.0/24. It picks AS 64501 (DC1), its own customer and the shortest AS path, learned on ispb-r1.",
+         in: eth3, out: eth1, packet: {rewrite: ["ipv4 ttl −1"]},
+         why: [{cmd: "show bgp ipv4 unicast 198.51.100.0/24", shows: "best path AS 64501 (DC1) via ispb-r1: shorter than any path through ISP-C"}]}
+      - {at: ispb-r1, say: "ispb-r1 hands the packet to DC1's Internet border over their eBGP link.",
+         in: eth1, out: eth3, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: dc1-border2, say: "The Internet border holds the ISP link in VRF prod. The VIP's /32 is an EVPN Type-2 route from leaf1, so it wraps the packet in VXLAN on the L3 VNI towards leaf1.",
+         in: eth3, out: [eth1, eth2],
+         packet: {rewrite: ["ipv4 ttl −1"], push: ["vxlan vni 50001", "udp → 4789", "ipv4 10.101.255.2 → 10.101.255.5"]},
+         why: [{cmd: "show ip route vrf prod 198.51.100.80", shows: "the VIP's /32, from leaf1's EVPN Type 2 route"}]}
+      - {at: dc1-spine1, say: "The spine routes the outer header to leaf1.",
+         in: eth10, out: eth1, packet: {rewrite: ["outer ipv4 ttl −1"]}}
+      - {at: dc1-leaf1, say: "Leaf1 unwraps, routes in VRF prod and delivers the packet to the web server's MAC.",
+         in: eth1, out: eth3, packet: {pop: ["ipv4 outer", "udp 4789", "vxlan vni 50001"], rewrite: ["eth → web", "ipv4 ttl −1"]}}
+      - {at: dc1-web, say: "The web server answers 'hello from dc1-web'. Change what DC1 announces, and the next request lands in DC2 or DC3.",
+         in: eth1}
+    story:
+      - {hop: 3, say: "Three DCs announce the same prefix; ISP-B picks the shortest AS path: its own customer, DC1"}
+      - {hop: 5, say: "DC1's Internet border holds the ISP link in VRF prod and sends the packet into the fabric on the L3 VNI"}
+      - {hop: 8, say: "The web server answers 'hello from dc1-web'; change the BGP policy and another DC answers"}
+
+# ---- GENERATED by scripts/labgen from spec.yaml: edit spec.yaml, then re-run labgen (everything below is rewritten) ----
+topology:
+  nodes:
+    ispb-r1:
+      kind: frr
+      config: ispb-r1.conf
+      label: ISP-B
+      pos: [527, 140]
+    ispb-r2:
+      kind: frr
+      config: ispb-r2.conf
+      label: ISP-B
+      pos: [740, 140]
+    ispb-r3:
+      kind: frr
+      config: ispb-r3.conf
+      label: ISP-B
+      pos: [953, 140]
+    ispa-pe1:
+      kind: frr
+      config: ispa-pe1.conf
+      init: ispa-pe1-init.sh
+      label: ISP-A PE
+      pos: [1297, 140]
+    ispa-pe2:
+      kind: frr
+      config: ispa-pe2.conf
+      init: ispa-pe2-init.sh
+      label: ISP-A PE
+      pos: [1530, 140]
+    ispa-pe3:
+      kind: frr
+      config: ispa-pe3.conf
+      init: ispa-pe3-init.sh
+      label: ISP-A PE
+      pos: [1763, 140]
+    ispc-r1:
+      kind: frr
+      config: ispc-r1.conf
+      label: ISP-C
+      pos: [2117, 140]
+    ispc-r2:
+      kind: frr
+      config: ispc-r2.conf
+      label: ISP-C
+      pos: [2350, 140]
+    ispc-r3:
+      kind: frr
+      config: ispc-r3.conf
+      label: ISP-C
+      pos: [2583, 140]
+    access:
+      kind: frr
+      config: access.conf
+      init: access-init.sh
+      label: Access router
+      pos: [170, 90]
+    dc1-border1:
+      kind: frr
+      config: dc1-border1.conf
+      init: dc1-border1-init.sh
+      label: Border · WAN gateway
+      pos: [180, 413]
+    dc1-border2:
+      kind: frr
+      config: dc1-border2.conf
+      init: dc1-border2-init.sh
+      label: Border · Internet edge
+      pos: [500, 413]
+    dc1-spine1:
+      kind: frr
+      config: dc1-spine1.conf
+      label: Spine
+      pos: [180, 600]
+    dc1-spine2:
+      kind: frr
+      config: dc1-spine2.conf
+      label: Spine
+      pos: [500, 600]
+    dc1-leaf1:
+      kind: frr
+      config: dc1-leaf1.conf
+      init: dc1-leaf1-init.sh
+      label: Leaf · VTEP
+      pos: [60, 787]
+    dc1-leaf2:
+      kind: frr
+      config: dc1-leaf2.conf
+      init: dc1-leaf2-init.sh
+      label: Leaf · VTEP
+      pos: [140, 787]
+    dc1-leaf3:
+      kind: frr
+      config: dc1-leaf3.conf
+      init: dc1-leaf3-init.sh
+      label: Leaf · VTEP
+      pos: [220, 787]
+    dc1-leaf4:
+      kind: frr
+      config: dc1-leaf4.conf
+      init: dc1-leaf4-init.sh
+      label: Leaf · VTEP
+      pos: [300, 787]
+    dc1-leaf5:
+      kind: frr
+      config: dc1-leaf5.conf
+      init: dc1-leaf5-init.sh
+      label: Leaf · VTEP
+      pos: [380, 787]
+    dc1-leaf6:
+      kind: frr
+      config: dc1-leaf6.conf
+      init: dc1-leaf6-init.sh
+      label: Leaf · VTEP
+      pos: [460, 787]
+    dc1-leaf7:
+      kind: frr
+      config: dc1-leaf7.conf
+      init: dc1-leaf7-init.sh
+      label: Leaf · VTEP
+      pos: [540, 787]
+    dc1-leaf8:
+      kind: frr
+      config: dc1-leaf8.conf
+      init: dc1-leaf8-init.sh
+      label: Leaf · VTEP
+      pos: [620, 787]
+    dc2-border1:
+      kind: frr
+      config: dc2-border1.conf
+      init: dc2-border1-init.sh
+      label: Border · WAN gateway
+      pos: [930, 390]
+    dc2-border2:
+      kind: frr
+      config: dc2-border2.conf
+      init: dc2-border2-init.sh
+      label: Border · Internet edge
+      pos: [1430, 390]
+    dc2-ss1:
+      kind: frr
+      config: dc2-ss1.conf
+      label: Super-spine
+      pos: [930, 530]
+    dc2-ss2:
+      kind: frr
+      config: dc2-ss2.conf
+      label: Super-spine
+      pos: [1430, 530]
+    dc2-p1-spine1:
+      kind: frr
+      config: dc2-p1-spine1.conf
+      label: Spine · pod 1
+      pos: [742, 670]
+    dc2-p1-spine2:
+      kind: frr
+      config: dc2-p1-spine2.conf
+      label: Spine · pod 1
+      pos: [868, 670]
+    dc2-p2-spine1:
+      kind: frr
+      config: dc2-p2-spine1.conf
+      label: Spine · pod 2
+      pos: [992, 670]
+    dc2-p2-spine2:
+      kind: frr
+      config: dc2-p2-spine2.conf
+      label: Spine · pod 2
+      pos: [1118, 670]
+    dc2-p3-spine1:
+      kind: frr
+      config: dc2-p3-spine1.conf
+      label: Spine · pod 3
+      pos: [1242, 670]
+    dc2-p3-spine2:
+      kind: frr
+      config: dc2-p3-spine2.conf
+      label: Spine · pod 3
+      pos: [1368, 670]
+    dc2-p4-spine1:
+      kind: frr
+      config: dc2-p4-spine1.conf
+      label: Spine · pod 4
+      pos: [1492, 670]
+    dc2-p4-spine2:
+      kind: frr
+      config: dc2-p4-spine2.conf
+      label: Spine · pod 4
+      pos: [1618, 670]
+    dc2-p1-leaf1:
+      kind: frr
+      config: dc2-p1-leaf1.conf
+      init: dc2-p1-leaf1-init.sh
+      label: Leaf · VTEP
+      pos: [711, 810]
+    dc2-p1-leaf2:
+      kind: frr
+      config: dc2-p1-leaf2.conf
+      init: dc2-p1-leaf2-init.sh
+      label: Leaf · VTEP
+      pos: [774, 810]
+    dc2-p1-leaf3:
+      kind: frr
+      config: dc2-p1-leaf3.conf
+      init: dc2-p1-leaf3-init.sh
+      label: Leaf · VTEP
+      pos: [836, 810]
+    dc2-p1-leaf4:
+      kind: frr
+      config: dc2-p1-leaf4.conf
+      init: dc2-p1-leaf4-init.sh
+      label: Leaf · VTEP
+      pos: [899, 810]
+    dc2-p2-leaf1:
+      kind: frr
+      config: dc2-p2-leaf1.conf
+      init: dc2-p2-leaf1-init.sh
+      label: Leaf · VTEP
+      pos: [961, 810]
+    dc2-p2-leaf2:
+      kind: frr
+      config: dc2-p2-leaf2.conf
+      init: dc2-p2-leaf2-init.sh
+      label: Leaf · VTEP
+      pos: [1024, 810]
+    dc2-p2-leaf3:
+      kind: frr
+      config: dc2-p2-leaf3.conf
+      init: dc2-p2-leaf3-init.sh
+      label: Leaf · VTEP
+      pos: [1086, 810]
+    dc2-p2-leaf4:
+      kind: frr
+      config: dc2-p2-leaf4.conf
+      init: dc2-p2-leaf4-init.sh
+      label: Leaf · VTEP
+      pos: [1149, 810]
+    dc2-p3-leaf1:
+      kind: frr
+      config: dc2-p3-leaf1.conf
+      init: dc2-p3-leaf1-init.sh
+      label: Leaf · VTEP
+      pos: [1211, 810]
+    dc2-p3-leaf2:
+      kind: frr
+      config: dc2-p3-leaf2.conf
+      init: dc2-p3-leaf2-init.sh
+      label: Leaf · VTEP
+      pos: [1274, 810]
+    dc2-p3-leaf3:
+      kind: frr
+      config: dc2-p3-leaf3.conf
+      init: dc2-p3-leaf3-init.sh
+      label: Leaf · VTEP
+      pos: [1336, 810]
+    dc2-p3-leaf4:
+      kind: frr
+      config: dc2-p3-leaf4.conf
+      init: dc2-p3-leaf4-init.sh
+      label: Leaf · VTEP
+      pos: [1399, 810]
+    dc2-p4-leaf1:
+      kind: frr
+      config: dc2-p4-leaf1.conf
+      init: dc2-p4-leaf1-init.sh
+      label: Leaf · VTEP
+      pos: [1461, 810]
+    dc2-p4-leaf2:
+      kind: frr
+      config: dc2-p4-leaf2.conf
+      init: dc2-p4-leaf2-init.sh
+      label: Leaf · VTEP
+      pos: [1524, 810]
+    dc2-p4-leaf3:
+      kind: frr
+      config: dc2-p4-leaf3.conf
+      init: dc2-p4-leaf3-init.sh
+      label: Leaf · VTEP
+      pos: [1586, 810]
+    dc2-p4-leaf4:
+      kind: frr
+      config: dc2-p4-leaf4.conf
+      init: dc2-p4-leaf4-init.sh
+      label: Leaf · VTEP
+      pos: [1649, 810]
+    dc3-border1:
+      kind: frr
+      config: dc3-border1.conf
+      init: dc3-border1-init.sh
+      label: Border · WAN gateway
+      pos: [1950, 376]
+    dc3-border2:
+      kind: frr
+      config: dc3-border2.conf
+      init: dc3-border2-init.sh
+      label: Border · Internet edge
+      pos: [2450, 376]
+    dc3-core1:
+      kind: frr
+      config: dc3-core1.conf
+      label: Core
+      pos: [1950, 488]
+    dc3-core2:
+      kind: frr
+      config: dc3-core2.conf
+      label: Core
+      pos: [2450, 488]
+    dc3-ss11:
+      kind: frr
+      config: dc3-ss11.conf
+      label: Super-spine · plane 1
+      pos: [1825, 600]
+    dc3-ss12:
+      kind: frr
+      config: dc3-ss12.conf
+      label: Super-spine · plane 1
+      pos: [2075, 600]
+    dc3-ss21:
+      kind: frr
+      config: dc3-ss21.conf
+      label: Super-spine · plane 2
+      pos: [2325, 600]
+    dc3-ss22:
+      kind: frr
+      config: dc3-ss22.conf
+      label: Super-spine · plane 2
+      pos: [2575, 600]
+    dc3-p1-spine1:
+      kind: frr
+      config: dc3-p1-spine1.conf
+      label: Spine · pod 1, plane 1
+      pos: [1762, 712]
+    dc3-p1-spine2:
+      kind: frr
+      config: dc3-p1-spine2.conf
+      label: Spine · pod 1, plane 2
+      pos: [1888, 712]
+    dc3-p2-spine1:
+      kind: frr
+      config: dc3-p2-spine1.conf
+      label: Spine · pod 2, plane 1
+      pos: [2012, 712]
+    dc3-p2-spine2:
+      kind: frr
+      config: dc3-p2-spine2.conf
+      label: Spine · pod 2, plane 2
+      pos: [2138, 712]
+    dc3-p3-spine1:
+      kind: frr
+      config: dc3-p3-spine1.conf
+      label: Spine · pod 3, plane 1
+      pos: [2262, 712]
+    dc3-p3-spine2:
+      kind: frr
+      config: dc3-p3-spine2.conf
+      label: Spine · pod 3, plane 2
+      pos: [2388, 712]
+    dc3-p4-spine1:
+      kind: frr
+      config: dc3-p4-spine1.conf
+      label: Spine · pod 4, plane 1
+      pos: [2512, 712]
+    dc3-p4-spine2:
+      kind: frr
+      config: dc3-p4-spine2.conf
+      label: Spine · pod 4, plane 2
+      pos: [2638, 712]
+    dc3-p1-leaf1:
+      kind: frr
+      config: dc3-p1-leaf1.conf
+      init: dc3-p1-leaf1-init.sh
+      label: Leaf · VTEP
+      pos: [1742, 824]
+    dc3-p1-leaf2:
+      kind: frr
+      config: dc3-p1-leaf2.conf
+      init: dc3-p1-leaf2-init.sh
+      label: Leaf · VTEP
+      pos: [1825, 824]
+    dc3-p1-leaf3:
+      kind: frr
+      config: dc3-p1-leaf3.conf
+      init: dc3-p1-leaf3-init.sh
+      label: Leaf · VTEP
+      pos: [1908, 824]
+    dc3-p2-leaf1:
+      kind: frr
+      config: dc3-p2-leaf1.conf
+      init: dc3-p2-leaf1-init.sh
+      label: Leaf · VTEP
+      pos: [1992, 824]
+    dc3-p2-leaf2:
+      kind: frr
+      config: dc3-p2-leaf2.conf
+      init: dc3-p2-leaf2-init.sh
+      label: Leaf · VTEP
+      pos: [2075, 824]
+    dc3-p2-leaf3:
+      kind: frr
+      config: dc3-p2-leaf3.conf
+      init: dc3-p2-leaf3-init.sh
+      label: Leaf · VTEP
+      pos: [2158, 824]
+    dc3-p3-leaf1:
+      kind: frr
+      config: dc3-p3-leaf1.conf
+      init: dc3-p3-leaf1-init.sh
+      label: Leaf · VTEP
+      pos: [2242, 824]
+    dc3-p3-leaf2:
+      kind: frr
+      config: dc3-p3-leaf2.conf
+      init: dc3-p3-leaf2-init.sh
+      label: Leaf · VTEP
+      pos: [2325, 824]
+    dc3-p3-leaf3:
+      kind: frr
+      config: dc3-p3-leaf3.conf
+      init: dc3-p3-leaf3-init.sh
+      label: Leaf · VTEP
+      pos: [2408, 824]
+    dc3-p4-leaf1:
+      kind: frr
+      config: dc3-p4-leaf1.conf
+      init: dc3-p4-leaf1-init.sh
+      label: Leaf · VTEP
+      pos: [2492, 824]
+    dc3-p4-leaf2:
+      kind: frr
+      config: dc3-p4-leaf2.conf
+      init: dc3-p4-leaf2-init.sh
+      label: Leaf · VTEP
+      pos: [2575, 824]
+    dc3-p4-leaf3:
+      kind: frr
+      config: dc3-p4-leaf3.conf
+      init: dc3-p4-leaf3-init.sh
+      label: Leaf · VTEP
+      pos: [2658, 824]
+    dc1-web:
+      kind: host
+      config: dc1-web.sh
+      label: Web · anycast VIP
+      pos: [60, 872]
+    dc1-app:
+      kind: host
+      config: dc1-app.sh
+      label: Shop app · writes
+      pos: [140, 872]
+    dc1-db:
+      kind: host
+      config: dc1-db.sh
+      label: PostgreSQL primary
+      pos: [220, 872]
+    dc1-stg:
+      kind: host
+      config: dc1-stg.sh
+      label: Staging server
+      pos: [300, 872]
+    dc2-app:
+      kind: host
+      config: dc2-app.sh
+      label: Shop app · reads replica
+      pos: [711, 895]
+    dc2-stg:
+      kind: host
+      config: dc2-stg.sh
+      label: Staging server
+      pos: [774, 895]
+    dc2-web:
+      kind: host
+      config: dc2-web.sh
+      label: Web · anycast VIP
+      pos: [961, 895]
+    dc2-db:
+      kind: host
+      config: dc2-db.sh
+      label: PostgreSQL standby
+      pos: [1024, 895]
+    dc3-web:
+      kind: host
+      config: dc3-web.sh
+      label: Web · anycast VIP
+      pos: [1742, 909]
+    dc3-db:
+      kind: host
+      config: dc3-db.sh
+      label: PostgreSQL standby · reports
+      pos: [1825, 909]
+    dc3-app:
+      kind: host
+      config: dc3-app.sh
+      label: Reporting · reads replica
+      pos: [1992, 909]
+    dc3-stg:
+      kind: host
+      config: dc3-stg.sh
+      label: Staging server
+      pos: [2075, 909]
+    user1:
+      kind: host
+      config: user1.sh
+      label: User · browser
+      pos: [170, 175]
+    user2:
+      kind: host
+      config: user2.sh
+      label: User · browser
+      pos: [225, 195]
+  links:
+  - ispb-r1:eth1 -- ispb-r2:eth1
+  - ispb-r1:eth2 -- ispb-r3:eth1
+  - ispb-r2:eth2 -- ispb-r3:eth2
+  - ispa-pe1:eth1 -- ispa-pe2:eth1
+  - ispa-pe1:eth2 -- ispa-pe3:eth1
+  - ispa-pe2:eth2 -- ispa-pe3:eth2
+  - ispc-r1:eth1 -- ispc-r2:eth1
+  - ispc-r1:eth2 -- ispc-r3:eth1
+  - ispc-r2:eth2 -- ispc-r3:eth2
+  - dc1-spine1:eth1 -- dc1-leaf1:eth1
+  - dc1-spine1:eth2 -- dc1-leaf2:eth1
+  - dc1-spine1:eth3 -- dc1-leaf3:eth1
+  - dc1-spine1:eth4 -- dc1-leaf4:eth1
+  - dc1-spine1:eth5 -- dc1-leaf5:eth1
+  - dc1-spine1:eth6 -- dc1-leaf6:eth1
+  - dc1-spine1:eth7 -- dc1-leaf7:eth1
+  - dc1-spine1:eth8 -- dc1-leaf8:eth1
+  - dc1-spine2:eth1 -- dc1-leaf1:eth2
+  - dc1-spine2:eth2 -- dc1-leaf2:eth2
+  - dc1-spine2:eth3 -- dc1-leaf3:eth2
+  - dc1-spine2:eth4 -- dc1-leaf4:eth2
+  - dc1-spine2:eth5 -- dc1-leaf5:eth2
+  - dc1-spine2:eth6 -- dc1-leaf6:eth2
+  - dc1-spine2:eth7 -- dc1-leaf7:eth2
+  - dc1-spine2:eth8 -- dc1-leaf8:eth2
+  - dc1-spine1:eth9 -- dc1-border1:eth1
+  - dc1-spine1:eth10 -- dc1-border2:eth1
+  - dc1-spine2:eth9 -- dc1-border1:eth2
+  - dc1-spine2:eth10 -- dc1-border2:eth2
+  - dc2-p1-spine1:eth1 -- dc2-p1-leaf1:eth1
+  - dc2-p1-spine1:eth2 -- dc2-p1-leaf2:eth1
+  - dc2-p1-spine1:eth3 -- dc2-p1-leaf3:eth1
+  - dc2-p1-spine1:eth4 -- dc2-p1-leaf4:eth1
+  - dc2-p1-spine2:eth1 -- dc2-p1-leaf1:eth2
+  - dc2-p1-spine2:eth2 -- dc2-p1-leaf2:eth2
+  - dc2-p1-spine2:eth3 -- dc2-p1-leaf3:eth2
+  - dc2-p1-spine2:eth4 -- dc2-p1-leaf4:eth2
+  - dc2-p2-spine1:eth1 -- dc2-p2-leaf1:eth1
+  - dc2-p2-spine1:eth2 -- dc2-p2-leaf2:eth1
+  - dc2-p2-spine1:eth3 -- dc2-p2-leaf3:eth1
+  - dc2-p2-spine1:eth4 -- dc2-p2-leaf4:eth1
+  - dc2-p2-spine2:eth1 -- dc2-p2-leaf1:eth2
+  - dc2-p2-spine2:eth2 -- dc2-p2-leaf2:eth2
+  - dc2-p2-spine2:eth3 -- dc2-p2-leaf3:eth2
+  - dc2-p2-spine2:eth4 -- dc2-p2-leaf4:eth2
+  - dc2-p3-spine1:eth1 -- dc2-p3-leaf1:eth1
+  - dc2-p3-spine1:eth2 -- dc2-p3-leaf2:eth1
+  - dc2-p3-spine1:eth3 -- dc2-p3-leaf3:eth1
+  - dc2-p3-spine1:eth4 -- dc2-p3-leaf4:eth1
+  - dc2-p3-spine2:eth1 -- dc2-p3-leaf1:eth2
+  - dc2-p3-spine2:eth2 -- dc2-p3-leaf2:eth2
+  - dc2-p3-spine2:eth3 -- dc2-p3-leaf3:eth2
+  - dc2-p3-spine2:eth4 -- dc2-p3-leaf4:eth2
+  - dc2-p4-spine1:eth1 -- dc2-p4-leaf1:eth1
+  - dc2-p4-spine1:eth2 -- dc2-p4-leaf2:eth1
+  - dc2-p4-spine1:eth3 -- dc2-p4-leaf3:eth1
+  - dc2-p4-spine1:eth4 -- dc2-p4-leaf4:eth1
+  - dc2-p4-spine2:eth1 -- dc2-p4-leaf1:eth2
+  - dc2-p4-spine2:eth2 -- dc2-p4-leaf2:eth2
+  - dc2-p4-spine2:eth3 -- dc2-p4-leaf3:eth2
+  - dc2-p4-spine2:eth4 -- dc2-p4-leaf4:eth2
+  - dc2-ss1:eth1 -- dc2-p1-spine1:eth5
+  - dc2-ss1:eth2 -- dc2-p1-spine2:eth5
+  - dc2-ss1:eth3 -- dc2-p2-spine1:eth5
+  - dc2-ss1:eth4 -- dc2-p2-spine2:eth5
+  - dc2-ss1:eth5 -- dc2-p3-spine1:eth5
+  - dc2-ss1:eth6 -- dc2-p3-spine2:eth5
+  - dc2-ss1:eth7 -- dc2-p4-spine1:eth5
+  - dc2-ss1:eth8 -- dc2-p4-spine2:eth5
+  - dc2-ss2:eth1 -- dc2-p1-spine1:eth6
+  - dc2-ss2:eth2 -- dc2-p1-spine2:eth6
+  - dc2-ss2:eth3 -- dc2-p2-spine1:eth6
+  - dc2-ss2:eth4 -- dc2-p2-spine2:eth6
+  - dc2-ss2:eth5 -- dc2-p3-spine1:eth6
+  - dc2-ss2:eth6 -- dc2-p3-spine2:eth6
+  - dc2-ss2:eth7 -- dc2-p4-spine1:eth6
+  - dc2-ss2:eth8 -- dc2-p4-spine2:eth6
+  - dc2-ss1:eth9 -- dc2-border1:eth1
+  - dc2-ss1:eth10 -- dc2-border2:eth1
+  - dc2-ss2:eth9 -- dc2-border1:eth2
+  - dc2-ss2:eth10 -- dc2-border2:eth2
+  - dc3-p1-spine1:eth1 -- dc3-p1-leaf1:eth1
+  - dc3-p1-spine1:eth2 -- dc3-p1-leaf2:eth1
+  - dc3-p1-spine1:eth3 -- dc3-p1-leaf3:eth1
+  - dc3-p1-spine2:eth1 -- dc3-p1-leaf1:eth2
+  - dc3-p1-spine2:eth2 -- dc3-p1-leaf2:eth2
+  - dc3-p1-spine2:eth3 -- dc3-p1-leaf3:eth2
+  - dc3-p2-spine1:eth1 -- dc3-p2-leaf1:eth1
+  - dc3-p2-spine1:eth2 -- dc3-p2-leaf2:eth1
+  - dc3-p2-spine1:eth3 -- dc3-p2-leaf3:eth1
+  - dc3-p2-spine2:eth1 -- dc3-p2-leaf1:eth2
+  - dc3-p2-spine2:eth2 -- dc3-p2-leaf2:eth2
+  - dc3-p2-spine2:eth3 -- dc3-p2-leaf3:eth2
+  - dc3-p3-spine1:eth1 -- dc3-p3-leaf1:eth1
+  - dc3-p3-spine1:eth2 -- dc3-p3-leaf2:eth1
+  - dc3-p3-spine1:eth3 -- dc3-p3-leaf3:eth1
+  - dc3-p3-spine2:eth1 -- dc3-p3-leaf1:eth2
+  - dc3-p3-spine2:eth2 -- dc3-p3-leaf2:eth2
+  - dc3-p3-spine2:eth3 -- dc3-p3-leaf3:eth2
+  - dc3-p4-spine1:eth1 -- dc3-p4-leaf1:eth1
+  - dc3-p4-spine1:eth2 -- dc3-p4-leaf2:eth1
+  - dc3-p4-spine1:eth3 -- dc3-p4-leaf3:eth1
+  - dc3-p4-spine2:eth1 -- dc3-p4-leaf1:eth2
+  - dc3-p4-spine2:eth2 -- dc3-p4-leaf2:eth2
+  - dc3-p4-spine2:eth3 -- dc3-p4-leaf3:eth2
+  - dc3-ss11:eth1 -- dc3-p1-spine1:eth4
+  - dc3-ss11:eth2 -- dc3-p2-spine1:eth4
+  - dc3-ss11:eth3 -- dc3-p3-spine1:eth4
+  - dc3-ss11:eth4 -- dc3-p4-spine1:eth4
+  - dc3-ss12:eth1 -- dc3-p1-spine1:eth5
+  - dc3-ss12:eth2 -- dc3-p2-spine1:eth5
+  - dc3-ss12:eth3 -- dc3-p3-spine1:eth5
+  - dc3-ss12:eth4 -- dc3-p4-spine1:eth5
+  - dc3-ss21:eth1 -- dc3-p1-spine2:eth4
+  - dc3-ss21:eth2 -- dc3-p2-spine2:eth4
+  - dc3-ss21:eth3 -- dc3-p3-spine2:eth4
+  - dc3-ss21:eth4 -- dc3-p4-spine2:eth4
+  - dc3-ss22:eth1 -- dc3-p1-spine2:eth5
+  - dc3-ss22:eth2 -- dc3-p2-spine2:eth5
+  - dc3-ss22:eth3 -- dc3-p3-spine2:eth5
+  - dc3-ss22:eth4 -- dc3-p4-spine2:eth5
+  - dc3-core1:eth1 -- dc3-ss11:eth5
+  - dc3-core1:eth2 -- dc3-ss12:eth5
+  - dc3-core1:eth3 -- dc3-ss21:eth5
+  - dc3-core1:eth4 -- dc3-ss22:eth5
+  - dc3-core2:eth1 -- dc3-ss11:eth6
+  - dc3-core2:eth2 -- dc3-ss12:eth6
+  - dc3-core2:eth3 -- dc3-ss21:eth6
+  - dc3-core2:eth4 -- dc3-ss22:eth6
+  - dc3-core1:eth5 -- dc3-border1:eth1
+  - dc3-core1:eth6 -- dc3-border2:eth1
+  - dc3-core2:eth5 -- dc3-border1:eth2
+  - dc3-core2:eth6 -- dc3-border2:eth2
+  - dc1-border1:eth3 -- ispa-pe1:eth3
+  - dc2-border1:eth3 -- ispa-pe2:eth3
+  - dc3-border1:eth3 -- ispa-pe3:eth3
+  - dc1-border2:eth3 -- ispb-r1:eth3
+  - dc2-border2:eth3 -- ispc-r1:eth3
+  - dc3-border2:eth3 -- ispc-r2:eth3
+  - access:eth1 -- ispb-r2:eth3
+  - ispb-r3:eth3 -- ispc-r3:eth3
+  - dc1-leaf1:eth3 -- dc1-web:eth1
+  - dc1-leaf2:eth3 -- dc1-app:eth1
+  - dc1-leaf3:eth3 -- dc1-db:eth1
+  - dc1-leaf4:eth3 -- dc1-stg:eth1
+  - dc2-p1-leaf1:eth3 -- dc2-app:eth1
+  - dc2-p1-leaf2:eth3 -- dc2-stg:eth1
+  - dc2-p2-leaf1:eth3 -- dc2-web:eth1
+  - dc2-p2-leaf2:eth3 -- dc2-db:eth1
+  - dc3-p1-leaf1:eth3 -- dc3-web:eth1
+  - dc3-p1-leaf2:eth3 -- dc3-db:eth1
+  - dc3-p2-leaf1:eth3 -- dc3-app:eth1
+  - dc3-p2-leaf2:eth3 -- dc3-stg:eth1
+  - access:eth2 -- user1:eth1
+  - access:eth3 -- user2:eth1
+ipam:
+- prefix: 100.65.0.1/32
+  use: loopback
+  description: ispb-r1 loopback
+  hosts:
+  - {ip: 100.65.0.1, node: ispb-r1, iface: lo}
+- prefix: 100.65.0.2/32
+  use: loopback
+  description: ispb-r2 loopback
+  hosts:
+  - {ip: 100.65.0.2, node: ispb-r2, iface: lo}
+- prefix: 100.65.0.3/32
+  use: loopback
+  description: ispb-r3 loopback
+  hosts:
+  - {ip: 100.65.0.3, node: ispb-r3, iface: lo}
+- prefix: 100.65.1.0/31
+  use: p2p
+  description: ispb-r1 ↔ ispb-r2
+  hosts:
+  - {ip: 100.65.1.0, node: ispb-r1, iface: eth1}
+  - {ip: 100.65.1.1, node: ispb-r2, iface: eth1}
+- prefix: 100.65.1.2/31
+  use: p2p
+  description: ispb-r1 ↔ ispb-r3
+  hosts:
+  - {ip: 100.65.1.2, node: ispb-r1, iface: eth2}
+  - {ip: 100.65.1.3, node: ispb-r3, iface: eth1}
+- prefix: 100.65.1.4/31
+  use: p2p
+  description: ispb-r2 ↔ ispb-r3
+  hosts:
+  - {ip: 100.65.1.4, node: ispb-r2, iface: eth2}
+  - {ip: 100.65.1.5, node: ispb-r3, iface: eth2}
+- prefix: 100.64.0.1/32
+  use: loopback
+  description: ispa-pe1 loopback
+  hosts:
+  - {ip: 100.64.0.1, node: ispa-pe1, iface: lo}
+- prefix: 100.64.0.2/32
+  use: loopback
+  description: ispa-pe2 loopback
+  hosts:
+  - {ip: 100.64.0.2, node: ispa-pe2, iface: lo}
+- prefix: 100.64.0.3/32
+  use: loopback
+  description: ispa-pe3 loopback
+  hosts:
+  - {ip: 100.64.0.3, node: ispa-pe3, iface: lo}
+- prefix: 100.64.1.0/31
+  use: p2p
+  description: ispa-pe1 ↔ ispa-pe2
+  hosts:
+  - {ip: 100.64.1.0, node: ispa-pe1, iface: eth1}
+  - {ip: 100.64.1.1, node: ispa-pe2, iface: eth1}
+- prefix: 100.64.1.2/31
+  use: p2p
+  description: ispa-pe1 ↔ ispa-pe3
+  hosts:
+  - {ip: 100.64.1.2, node: ispa-pe1, iface: eth2}
+  - {ip: 100.64.1.3, node: ispa-pe3, iface: eth1}
+- prefix: 100.64.1.4/31
+  use: p2p
+  description: ispa-pe2 ↔ ispa-pe3
+  hosts:
+  - {ip: 100.64.1.4, node: ispa-pe2, iface: eth2}
+  - {ip: 100.64.1.5, node: ispa-pe3, iface: eth2}
+- prefix: 100.66.0.1/32
+  use: loopback
+  description: ispc-r1 loopback
+  hosts:
+  - {ip: 100.66.0.1, node: ispc-r1, iface: lo}
+- prefix: 100.66.0.2/32
+  use: loopback
+  description: ispc-r2 loopback
+  hosts:
+  - {ip: 100.66.0.2, node: ispc-r2, iface: lo}
+- prefix: 100.66.0.3/32
+  use: loopback
+  description: ispc-r3 loopback
+  hosts:
+  - {ip: 100.66.0.3, node: ispc-r3, iface: lo}
+- prefix: 100.66.1.0/31
+  use: p2p
+  description: ispc-r1 ↔ ispc-r2
+  hosts:
+  - {ip: 100.66.1.0, node: ispc-r1, iface: eth1}
+  - {ip: 100.66.1.1, node: ispc-r2, iface: eth1}
+- prefix: 100.66.1.2/31
+  use: p2p
+  description: ispc-r1 ↔ ispc-r3
+  hosts:
+  - {ip: 100.66.1.2, node: ispc-r1, iface: eth2}
+  - {ip: 100.66.1.3, node: ispc-r3, iface: eth1}
+- prefix: 100.66.1.4/31
+  use: p2p
+  description: ispc-r2 ↔ ispc-r3
+  hosts:
+  - {ip: 100.66.1.4, node: ispc-r2, iface: eth2}
+  - {ip: 100.66.1.5, node: ispc-r3, iface: eth2}
+- prefix: 10.101.255.1/32
+  use: loopback
+  description: dc1-border1 loopback
+  hosts:
+  - {ip: 10.101.255.1, node: dc1-border1, iface: lo}
+- prefix: 10.101.255.2/32
+  use: loopback
+  description: dc1-border2 loopback
+  hosts:
+  - {ip: 10.101.255.2, node: dc1-border2, iface: lo}
+- prefix: 10.101.255.3/32
+  use: loopback
+  description: dc1-spine1 loopback
+  hosts:
+  - {ip: 10.101.255.3, node: dc1-spine1, iface: lo}
+- prefix: 10.101.255.4/32
+  use: loopback
+  description: dc1-spine2 loopback
+  hosts:
+  - {ip: 10.101.255.4, node: dc1-spine2, iface: lo}
+- prefix: 10.101.255.5/32
+  use: loopback
+  description: dc1-leaf1 loopback
+  hosts:
+  - {ip: 10.101.255.5, node: dc1-leaf1, iface: lo}
+- prefix: 10.101.255.6/32
+  use: loopback
+  description: dc1-leaf2 loopback
+  hosts:
+  - {ip: 10.101.255.6, node: dc1-leaf2, iface: lo}
+- prefix: 10.101.255.7/32
+  use: loopback
+  description: dc1-leaf3 loopback
+  hosts:
+  - {ip: 10.101.255.7, node: dc1-leaf3, iface: lo}
+- prefix: 10.101.255.8/32
+  use: loopback
+  description: dc1-leaf4 loopback
+  hosts:
+  - {ip: 10.101.255.8, node: dc1-leaf4, iface: lo}
+- prefix: 10.101.255.9/32
+  use: loopback
+  description: dc1-leaf5 loopback
+  hosts:
+  - {ip: 10.101.255.9, node: dc1-leaf5, iface: lo}
+- prefix: 10.101.255.10/32
+  use: loopback
+  description: dc1-leaf6 loopback
+  hosts:
+  - {ip: 10.101.255.10, node: dc1-leaf6, iface: lo}
+- prefix: 10.101.255.11/32
+  use: loopback
+  description: dc1-leaf7 loopback
+  hosts:
+  - {ip: 10.101.255.11, node: dc1-leaf7, iface: lo}
+- prefix: 10.101.255.12/32
+  use: loopback
+  description: dc1-leaf8 loopback
+  hosts:
+  - {ip: 10.101.255.12, node: dc1-leaf8, iface: lo}
+- prefix: 10.101.0.0/31
+  use: p2p
+  description: dc1-spine1 ↔ dc1-leaf1
+  hosts:
+  - {ip: 10.101.0.0, node: dc1-spine1, iface: eth1}
+  - {ip: 10.101.0.1, node: dc1-leaf1, iface: eth1}
+- prefix: 10.101.0.2/31
+  use: p2p
+  description: dc1-spine1 ↔ dc1-leaf2
+  hosts:
+  - {ip: 10.101.0.2, node: dc1-spine1, iface: eth2}
+  - {ip: 10.101.0.3, node: dc1-leaf2, iface: eth1}
+- prefix: 10.101.0.4/31
+  use: p2p
+  description: dc1-spine1 ↔ dc1-leaf3
+  hosts:
+  - {ip: 10.101.0.4, node: dc1-spine1, iface: eth3}
+  - {ip: 10.101.0.5, node: dc1-leaf3, iface: eth1}
+- prefix: 10.101.0.6/31
+  use: p2p
+  description: dc1-spine1 ↔ dc1-leaf4
+  hosts:
+  - {ip: 10.101.0.6, node: dc1-spine1, iface: eth4}
+  - {ip: 10.101.0.7, node: dc1-leaf4, iface: eth1}
+- prefix: 10.101.0.8/31
+  use: p2p
+  description: dc1-spine1 ↔ dc1-leaf5
+  hosts:
+  - {ip: 10.101.0.8, node: dc1-spine1, iface: eth5}
+  - {ip: 10.101.0.9, node: dc1-leaf5, iface: eth1}
+- prefix: 10.101.0.10/31
+  use: p2p
+  description: dc1-spine1 ↔ dc1-leaf6
+  hosts:
+  - {ip: 10.101.0.10, node: dc1-spine1, iface: eth6}
+  - {ip: 10.101.0.11, node: dc1-leaf6, iface: eth1}
+- prefix: 10.101.0.12/31
+  use: p2p
+  description: dc1-spine1 ↔ dc1-leaf7
+  hosts:
+  - {ip: 10.101.0.12, node: dc1-spine1, iface: eth7}
+  - {ip: 10.101.0.13, node: dc1-leaf7, iface: eth1}
+- prefix: 10.101.0.14/31
+  use: p2p
+  description: dc1-spine1 ↔ dc1-leaf8
+  hosts:
+  - {ip: 10.101.0.14, node: dc1-spine1, iface: eth8}
+  - {ip: 10.101.0.15, node: dc1-leaf8, iface: eth1}
+- prefix: 10.101.0.16/31
+  use: p2p
+  description: dc1-spine2 ↔ dc1-leaf1
+  hosts:
+  - {ip: 10.101.0.16, node: dc1-spine2, iface: eth1}
+  - {ip: 10.101.0.17, node: dc1-leaf1, iface: eth2}
+- prefix: 10.101.0.18/31
+  use: p2p
+  description: dc1-spine2 ↔ dc1-leaf2
+  hosts:
+  - {ip: 10.101.0.18, node: dc1-spine2, iface: eth2}
+  - {ip: 10.101.0.19, node: dc1-leaf2, iface: eth2}
+- prefix: 10.101.0.20/31
+  use: p2p
+  description: dc1-spine2 ↔ dc1-leaf3
+  hosts:
+  - {ip: 10.101.0.20, node: dc1-spine2, iface: eth3}
+  - {ip: 10.101.0.21, node: dc1-leaf3, iface: eth2}
+- prefix: 10.101.0.22/31
+  use: p2p
+  description: dc1-spine2 ↔ dc1-leaf4
+  hosts:
+  - {ip: 10.101.0.22, node: dc1-spine2, iface: eth4}
+  - {ip: 10.101.0.23, node: dc1-leaf4, iface: eth2}
+- prefix: 10.101.0.24/31
+  use: p2p
+  description: dc1-spine2 ↔ dc1-leaf5
+  hosts:
+  - {ip: 10.101.0.24, node: dc1-spine2, iface: eth5}
+  - {ip: 10.101.0.25, node: dc1-leaf5, iface: eth2}
+- prefix: 10.101.0.26/31
+  use: p2p
+  description: dc1-spine2 ↔ dc1-leaf6
+  hosts:
+  - {ip: 10.101.0.26, node: dc1-spine2, iface: eth6}
+  - {ip: 10.101.0.27, node: dc1-leaf6, iface: eth2}
+- prefix: 10.101.0.28/31
+  use: p2p
+  description: dc1-spine2 ↔ dc1-leaf7
+  hosts:
+  - {ip: 10.101.0.28, node: dc1-spine2, iface: eth7}
+  - {ip: 10.101.0.29, node: dc1-leaf7, iface: eth2}
+- prefix: 10.101.0.30/31
+  use: p2p
+  description: dc1-spine2 ↔ dc1-leaf8
+  hosts:
+  - {ip: 10.101.0.30, node: dc1-spine2, iface: eth8}
+  - {ip: 10.101.0.31, node: dc1-leaf8, iface: eth2}
+- prefix: 10.101.0.32/31
+  use: p2p
+  description: dc1-spine1 ↔ dc1-border1
+  hosts:
+  - {ip: 10.101.0.32, node: dc1-spine1, iface: eth9}
+  - {ip: 10.101.0.33, node: dc1-border1, iface: eth1}
+- prefix: 10.101.0.34/31
+  use: p2p
+  description: dc1-spine1 ↔ dc1-border2
+  hosts:
+  - {ip: 10.101.0.34, node: dc1-spine1, iface: eth10}
+  - {ip: 10.101.0.35, node: dc1-border2, iface: eth1}
+- prefix: 10.101.0.36/31
+  use: p2p
+  description: dc1-spine2 ↔ dc1-border1
+  hosts:
+  - {ip: 10.101.0.36, node: dc1-spine2, iface: eth9}
+  - {ip: 10.101.0.37, node: dc1-border1, iface: eth2}
+- prefix: 10.101.0.38/31
+  use: p2p
+  description: dc1-spine2 ↔ dc1-border2
+  hosts:
+  - {ip: 10.101.0.38, node: dc1-spine2, iface: eth10}
+  - {ip: 10.101.0.39, node: dc1-border2, iface: eth2}
+- prefix: 10.102.255.1/32
+  use: loopback
+  description: dc2-border1 loopback
+  hosts:
+  - {ip: 10.102.255.1, node: dc2-border1, iface: lo}
+- prefix: 10.102.255.2/32
+  use: loopback
+  description: dc2-border2 loopback
+  hosts:
+  - {ip: 10.102.255.2, node: dc2-border2, iface: lo}
+- prefix: 10.102.255.3/32
+  use: loopback
+  description: dc2-ss1 loopback
+  hosts:
+  - {ip: 10.102.255.3, node: dc2-ss1, iface: lo}
+- prefix: 10.102.255.4/32
+  use: loopback
+  description: dc2-ss2 loopback
+  hosts:
+  - {ip: 10.102.255.4, node: dc2-ss2, iface: lo}
+- prefix: 10.102.255.5/32
+  use: loopback
+  description: dc2-p1-spine1 loopback
+  hosts:
+  - {ip: 10.102.255.5, node: dc2-p1-spine1, iface: lo}
+- prefix: 10.102.255.6/32
+  use: loopback
+  description: dc2-p1-spine2 loopback
+  hosts:
+  - {ip: 10.102.255.6, node: dc2-p1-spine2, iface: lo}
+- prefix: 10.102.255.7/32
+  use: loopback
+  description: dc2-p2-spine1 loopback
+  hosts:
+  - {ip: 10.102.255.7, node: dc2-p2-spine1, iface: lo}
+- prefix: 10.102.255.8/32
+  use: loopback
+  description: dc2-p2-spine2 loopback
+  hosts:
+  - {ip: 10.102.255.8, node: dc2-p2-spine2, iface: lo}
+- prefix: 10.102.255.9/32
+  use: loopback
+  description: dc2-p3-spine1 loopback
+  hosts:
+  - {ip: 10.102.255.9, node: dc2-p3-spine1, iface: lo}
+- prefix: 10.102.255.10/32
+  use: loopback
+  description: dc2-p3-spine2 loopback
+  hosts:
+  - {ip: 10.102.255.10, node: dc2-p3-spine2, iface: lo}
+- prefix: 10.102.255.11/32
+  use: loopback
+  description: dc2-p4-spine1 loopback
+  hosts:
+  - {ip: 10.102.255.11, node: dc2-p4-spine1, iface: lo}
+- prefix: 10.102.255.12/32
+  use: loopback
+  description: dc2-p4-spine2 loopback
+  hosts:
+  - {ip: 10.102.255.12, node: dc2-p4-spine2, iface: lo}
+- prefix: 10.102.255.13/32
+  use: loopback
+  description: dc2-p1-leaf1 loopback
+  hosts:
+  - {ip: 10.102.255.13, node: dc2-p1-leaf1, iface: lo}
+- prefix: 10.102.255.14/32
+  use: loopback
+  description: dc2-p1-leaf2 loopback
+  hosts:
+  - {ip: 10.102.255.14, node: dc2-p1-leaf2, iface: lo}
+- prefix: 10.102.255.15/32
+  use: loopback
+  description: dc2-p1-leaf3 loopback
+  hosts:
+  - {ip: 10.102.255.15, node: dc2-p1-leaf3, iface: lo}
+- prefix: 10.102.255.16/32
+  use: loopback
+  description: dc2-p1-leaf4 loopback
+  hosts:
+  - {ip: 10.102.255.16, node: dc2-p1-leaf4, iface: lo}
+- prefix: 10.102.255.17/32
+  use: loopback
+  description: dc2-p2-leaf1 loopback
+  hosts:
+  - {ip: 10.102.255.17, node: dc2-p2-leaf1, iface: lo}
+- prefix: 10.102.255.18/32
+  use: loopback
+  description: dc2-p2-leaf2 loopback
+  hosts:
+  - {ip: 10.102.255.18, node: dc2-p2-leaf2, iface: lo}
+- prefix: 10.102.255.19/32
+  use: loopback
+  description: dc2-p2-leaf3 loopback
+  hosts:
+  - {ip: 10.102.255.19, node: dc2-p2-leaf3, iface: lo}
+- prefix: 10.102.255.20/32
+  use: loopback
+  description: dc2-p2-leaf4 loopback
+  hosts:
+  - {ip: 10.102.255.20, node: dc2-p2-leaf4, iface: lo}
+- prefix: 10.102.255.21/32
+  use: loopback
+  description: dc2-p3-leaf1 loopback
+  hosts:
+  - {ip: 10.102.255.21, node: dc2-p3-leaf1, iface: lo}
+- prefix: 10.102.255.22/32
+  use: loopback
+  description: dc2-p3-leaf2 loopback
+  hosts:
+  - {ip: 10.102.255.22, node: dc2-p3-leaf2, iface: lo}
+- prefix: 10.102.255.23/32
+  use: loopback
+  description: dc2-p3-leaf3 loopback
+  hosts:
+  - {ip: 10.102.255.23, node: dc2-p3-leaf3, iface: lo}
+- prefix: 10.102.255.24/32
+  use: loopback
+  description: dc2-p3-leaf4 loopback
+  hosts:
+  - {ip: 10.102.255.24, node: dc2-p3-leaf4, iface: lo}
+- prefix: 10.102.255.25/32
+  use: loopback
+  description: dc2-p4-leaf1 loopback
+  hosts:
+  - {ip: 10.102.255.25, node: dc2-p4-leaf1, iface: lo}
+- prefix: 10.102.255.26/32
+  use: loopback
+  description: dc2-p4-leaf2 loopback
+  hosts:
+  - {ip: 10.102.255.26, node: dc2-p4-leaf2, iface: lo}
+- prefix: 10.102.255.27/32
+  use: loopback
+  description: dc2-p4-leaf3 loopback
+  hosts:
+  - {ip: 10.102.255.27, node: dc2-p4-leaf3, iface: lo}
+- prefix: 10.102.255.28/32
+  use: loopback
+  description: dc2-p4-leaf4 loopback
+  hosts:
+  - {ip: 10.102.255.28, node: dc2-p4-leaf4, iface: lo}
+- prefix: 10.102.0.0/31
+  use: p2p
+  description: dc2-p1-spine1 ↔ dc2-p1-leaf1
+  hosts:
+  - {ip: 10.102.0.0, node: dc2-p1-spine1, iface: eth1}
+  - {ip: 10.102.0.1, node: dc2-p1-leaf1, iface: eth1}
+- prefix: 10.102.0.2/31
+  use: p2p
+  description: dc2-p1-spine1 ↔ dc2-p1-leaf2
+  hosts:
+  - {ip: 10.102.0.2, node: dc2-p1-spine1, iface: eth2}
+  - {ip: 10.102.0.3, node: dc2-p1-leaf2, iface: eth1}
+- prefix: 10.102.0.4/31
+  use: p2p
+  description: dc2-p1-spine1 ↔ dc2-p1-leaf3
+  hosts:
+  - {ip: 10.102.0.4, node: dc2-p1-spine1, iface: eth3}
+  - {ip: 10.102.0.5, node: dc2-p1-leaf3, iface: eth1}
+- prefix: 10.102.0.6/31
+  use: p2p
+  description: dc2-p1-spine1 ↔ dc2-p1-leaf4
+  hosts:
+  - {ip: 10.102.0.6, node: dc2-p1-spine1, iface: eth4}
+  - {ip: 10.102.0.7, node: dc2-p1-leaf4, iface: eth1}
+- prefix: 10.102.0.8/31
+  use: p2p
+  description: dc2-p1-spine2 ↔ dc2-p1-leaf1
+  hosts:
+  - {ip: 10.102.0.8, node: dc2-p1-spine2, iface: eth1}
+  - {ip: 10.102.0.9, node: dc2-p1-leaf1, iface: eth2}
+- prefix: 10.102.0.10/31
+  use: p2p
+  description: dc2-p1-spine2 ↔ dc2-p1-leaf2
+  hosts:
+  - {ip: 10.102.0.10, node: dc2-p1-spine2, iface: eth2}
+  - {ip: 10.102.0.11, node: dc2-p1-leaf2, iface: eth2}
+- prefix: 10.102.0.12/31
+  use: p2p
+  description: dc2-p1-spine2 ↔ dc2-p1-leaf3
+  hosts:
+  - {ip: 10.102.0.12, node: dc2-p1-spine2, iface: eth3}
+  - {ip: 10.102.0.13, node: dc2-p1-leaf3, iface: eth2}
+- prefix: 10.102.0.14/31
+  use: p2p
+  description: dc2-p1-spine2 ↔ dc2-p1-leaf4
+  hosts:
+  - {ip: 10.102.0.14, node: dc2-p1-spine2, iface: eth4}
+  - {ip: 10.102.0.15, node: dc2-p1-leaf4, iface: eth2}
+- prefix: 10.102.0.16/31
+  use: p2p
+  description: dc2-p2-spine1 ↔ dc2-p2-leaf1
+  hosts:
+  - {ip: 10.102.0.16, node: dc2-p2-spine1, iface: eth1}
+  - {ip: 10.102.0.17, node: dc2-p2-leaf1, iface: eth1}
+- prefix: 10.102.0.18/31
+  use: p2p
+  description: dc2-p2-spine1 ↔ dc2-p2-leaf2
+  hosts:
+  - {ip: 10.102.0.18, node: dc2-p2-spine1, iface: eth2}
+  - {ip: 10.102.0.19, node: dc2-p2-leaf2, iface: eth1}
+- prefix: 10.102.0.20/31
+  use: p2p
+  description: dc2-p2-spine1 ↔ dc2-p2-leaf3
+  hosts:
+  - {ip: 10.102.0.20, node: dc2-p2-spine1, iface: eth3}
+  - {ip: 10.102.0.21, node: dc2-p2-leaf3, iface: eth1}
+- prefix: 10.102.0.22/31
+  use: p2p
+  description: dc2-p2-spine1 ↔ dc2-p2-leaf4
+  hosts:
+  - {ip: 10.102.0.22, node: dc2-p2-spine1, iface: eth4}
+  - {ip: 10.102.0.23, node: dc2-p2-leaf4, iface: eth1}
+- prefix: 10.102.0.24/31
+  use: p2p
+  description: dc2-p2-spine2 ↔ dc2-p2-leaf1
+  hosts:
+  - {ip: 10.102.0.24, node: dc2-p2-spine2, iface: eth1}
+  - {ip: 10.102.0.25, node: dc2-p2-leaf1, iface: eth2}
+- prefix: 10.102.0.26/31
+  use: p2p
+  description: dc2-p2-spine2 ↔ dc2-p2-leaf2
+  hosts:
+  - {ip: 10.102.0.26, node: dc2-p2-spine2, iface: eth2}
+  - {ip: 10.102.0.27, node: dc2-p2-leaf2, iface: eth2}
+- prefix: 10.102.0.28/31
+  use: p2p
+  description: dc2-p2-spine2 ↔ dc2-p2-leaf3
+  hosts:
+  - {ip: 10.102.0.28, node: dc2-p2-spine2, iface: eth3}
+  - {ip: 10.102.0.29, node: dc2-p2-leaf3, iface: eth2}
+- prefix: 10.102.0.30/31
+  use: p2p
+  description: dc2-p2-spine2 ↔ dc2-p2-leaf4
+  hosts:
+  - {ip: 10.102.0.30, node: dc2-p2-spine2, iface: eth4}
+  - {ip: 10.102.0.31, node: dc2-p2-leaf4, iface: eth2}
+- prefix: 10.102.0.32/31
+  use: p2p
+  description: dc2-p3-spine1 ↔ dc2-p3-leaf1
+  hosts:
+  - {ip: 10.102.0.32, node: dc2-p3-spine1, iface: eth1}
+  - {ip: 10.102.0.33, node: dc2-p3-leaf1, iface: eth1}
+- prefix: 10.102.0.34/31
+  use: p2p
+  description: dc2-p3-spine1 ↔ dc2-p3-leaf2
+  hosts:
+  - {ip: 10.102.0.34, node: dc2-p3-spine1, iface: eth2}
+  - {ip: 10.102.0.35, node: dc2-p3-leaf2, iface: eth1}
+- prefix: 10.102.0.36/31
+  use: p2p
+  description: dc2-p3-spine1 ↔ dc2-p3-leaf3
+  hosts:
+  - {ip: 10.102.0.36, node: dc2-p3-spine1, iface: eth3}
+  - {ip: 10.102.0.37, node: dc2-p3-leaf3, iface: eth1}
+- prefix: 10.102.0.38/31
+  use: p2p
+  description: dc2-p3-spine1 ↔ dc2-p3-leaf4
+  hosts:
+  - {ip: 10.102.0.38, node: dc2-p3-spine1, iface: eth4}
+  - {ip: 10.102.0.39, node: dc2-p3-leaf4, iface: eth1}
+- prefix: 10.102.0.40/31
+  use: p2p
+  description: dc2-p3-spine2 ↔ dc2-p3-leaf1
+  hosts:
+  - {ip: 10.102.0.40, node: dc2-p3-spine2, iface: eth1}
+  - {ip: 10.102.0.41, node: dc2-p3-leaf1, iface: eth2}
+- prefix: 10.102.0.42/31
+  use: p2p
+  description: dc2-p3-spine2 ↔ dc2-p3-leaf2
+  hosts:
+  - {ip: 10.102.0.42, node: dc2-p3-spine2, iface: eth2}
+  - {ip: 10.102.0.43, node: dc2-p3-leaf2, iface: eth2}
+- prefix: 10.102.0.44/31
+  use: p2p
+  description: dc2-p3-spine2 ↔ dc2-p3-leaf3
+  hosts:
+  - {ip: 10.102.0.44, node: dc2-p3-spine2, iface: eth3}
+  - {ip: 10.102.0.45, node: dc2-p3-leaf3, iface: eth2}
+- prefix: 10.102.0.46/31
+  use: p2p
+  description: dc2-p3-spine2 ↔ dc2-p3-leaf4
+  hosts:
+  - {ip: 10.102.0.46, node: dc2-p3-spine2, iface: eth4}
+  - {ip: 10.102.0.47, node: dc2-p3-leaf4, iface: eth2}
+- prefix: 10.102.0.48/31
+  use: p2p
+  description: dc2-p4-spine1 ↔ dc2-p4-leaf1
+  hosts:
+  - {ip: 10.102.0.48, node: dc2-p4-spine1, iface: eth1}
+  - {ip: 10.102.0.49, node: dc2-p4-leaf1, iface: eth1}
+- prefix: 10.102.0.50/31
+  use: p2p
+  description: dc2-p4-spine1 ↔ dc2-p4-leaf2
+  hosts:
+  - {ip: 10.102.0.50, node: dc2-p4-spine1, iface: eth2}
+  - {ip: 10.102.0.51, node: dc2-p4-leaf2, iface: eth1}
+- prefix: 10.102.0.52/31
+  use: p2p
+  description: dc2-p4-spine1 ↔ dc2-p4-leaf3
+  hosts:
+  - {ip: 10.102.0.52, node: dc2-p4-spine1, iface: eth3}
+  - {ip: 10.102.0.53, node: dc2-p4-leaf3, iface: eth1}
+- prefix: 10.102.0.54/31
+  use: p2p
+  description: dc2-p4-spine1 ↔ dc2-p4-leaf4
+  hosts:
+  - {ip: 10.102.0.54, node: dc2-p4-spine1, iface: eth4}
+  - {ip: 10.102.0.55, node: dc2-p4-leaf4, iface: eth1}
+- prefix: 10.102.0.56/31
+  use: p2p
+  description: dc2-p4-spine2 ↔ dc2-p4-leaf1
+  hosts:
+  - {ip: 10.102.0.56, node: dc2-p4-spine2, iface: eth1}
+  - {ip: 10.102.0.57, node: dc2-p4-leaf1, iface: eth2}
+- prefix: 10.102.0.58/31
+  use: p2p
+  description: dc2-p4-spine2 ↔ dc2-p4-leaf2
+  hosts:
+  - {ip: 10.102.0.58, node: dc2-p4-spine2, iface: eth2}
+  - {ip: 10.102.0.59, node: dc2-p4-leaf2, iface: eth2}
+- prefix: 10.102.0.60/31
+  use: p2p
+  description: dc2-p4-spine2 ↔ dc2-p4-leaf3
+  hosts:
+  - {ip: 10.102.0.60, node: dc2-p4-spine2, iface: eth3}
+  - {ip: 10.102.0.61, node: dc2-p4-leaf3, iface: eth2}
+- prefix: 10.102.0.62/31
+  use: p2p
+  description: dc2-p4-spine2 ↔ dc2-p4-leaf4
+  hosts:
+  - {ip: 10.102.0.62, node: dc2-p4-spine2, iface: eth4}
+  - {ip: 10.102.0.63, node: dc2-p4-leaf4, iface: eth2}
+- prefix: 10.102.0.64/31
+  use: p2p
+  description: dc2-ss1 ↔ dc2-p1-spine1
+  hosts:
+  - {ip: 10.102.0.64, node: dc2-ss1, iface: eth1}
+  - {ip: 10.102.0.65, node: dc2-p1-spine1, iface: eth5}
+- prefix: 10.102.0.66/31
+  use: p2p
+  description: dc2-ss1 ↔ dc2-p1-spine2
+  hosts:
+  - {ip: 10.102.0.66, node: dc2-ss1, iface: eth2}
+  - {ip: 10.102.0.67, node: dc2-p1-spine2, iface: eth5}
+- prefix: 10.102.0.68/31
+  use: p2p
+  description: dc2-ss1 ↔ dc2-p2-spine1
+  hosts:
+  - {ip: 10.102.0.68, node: dc2-ss1, iface: eth3}
+  - {ip: 10.102.0.69, node: dc2-p2-spine1, iface: eth5}
+- prefix: 10.102.0.70/31
+  use: p2p
+  description: dc2-ss1 ↔ dc2-p2-spine2
+  hosts:
+  - {ip: 10.102.0.70, node: dc2-ss1, iface: eth4}
+  - {ip: 10.102.0.71, node: dc2-p2-spine2, iface: eth5}
+- prefix: 10.102.0.72/31
+  use: p2p
+  description: dc2-ss1 ↔ dc2-p3-spine1
+  hosts:
+  - {ip: 10.102.0.72, node: dc2-ss1, iface: eth5}
+  - {ip: 10.102.0.73, node: dc2-p3-spine1, iface: eth5}
+- prefix: 10.102.0.74/31
+  use: p2p
+  description: dc2-ss1 ↔ dc2-p3-spine2
+  hosts:
+  - {ip: 10.102.0.74, node: dc2-ss1, iface: eth6}
+  - {ip: 10.102.0.75, node: dc2-p3-spine2, iface: eth5}
+- prefix: 10.102.0.76/31
+  use: p2p
+  description: dc2-ss1 ↔ dc2-p4-spine1
+  hosts:
+  - {ip: 10.102.0.76, node: dc2-ss1, iface: eth7}
+  - {ip: 10.102.0.77, node: dc2-p4-spine1, iface: eth5}
+- prefix: 10.102.0.78/31
+  use: p2p
+  description: dc2-ss1 ↔ dc2-p4-spine2
+  hosts:
+  - {ip: 10.102.0.78, node: dc2-ss1, iface: eth8}
+  - {ip: 10.102.0.79, node: dc2-p4-spine2, iface: eth5}
+- prefix: 10.102.0.80/31
+  use: p2p
+  description: dc2-ss2 ↔ dc2-p1-spine1
+  hosts:
+  - {ip: 10.102.0.80, node: dc2-ss2, iface: eth1}
+  - {ip: 10.102.0.81, node: dc2-p1-spine1, iface: eth6}
+- prefix: 10.102.0.82/31
+  use: p2p
+  description: dc2-ss2 ↔ dc2-p1-spine2
+  hosts:
+  - {ip: 10.102.0.82, node: dc2-ss2, iface: eth2}
+  - {ip: 10.102.0.83, node: dc2-p1-spine2, iface: eth6}
+- prefix: 10.102.0.84/31
+  use: p2p
+  description: dc2-ss2 ↔ dc2-p2-spine1
+  hosts:
+  - {ip: 10.102.0.84, node: dc2-ss2, iface: eth3}
+  - {ip: 10.102.0.85, node: dc2-p2-spine1, iface: eth6}
+- prefix: 10.102.0.86/31
+  use: p2p
+  description: dc2-ss2 ↔ dc2-p2-spine2
+  hosts:
+  - {ip: 10.102.0.86, node: dc2-ss2, iface: eth4}
+  - {ip: 10.102.0.87, node: dc2-p2-spine2, iface: eth6}
+- prefix: 10.102.0.88/31
+  use: p2p
+  description: dc2-ss2 ↔ dc2-p3-spine1
+  hosts:
+  - {ip: 10.102.0.88, node: dc2-ss2, iface: eth5}
+  - {ip: 10.102.0.89, node: dc2-p3-spine1, iface: eth6}
+- prefix: 10.102.0.90/31
+  use: p2p
+  description: dc2-ss2 ↔ dc2-p3-spine2
+  hosts:
+  - {ip: 10.102.0.90, node: dc2-ss2, iface: eth6}
+  - {ip: 10.102.0.91, node: dc2-p3-spine2, iface: eth6}
+- prefix: 10.102.0.92/31
+  use: p2p
+  description: dc2-ss2 ↔ dc2-p4-spine1
+  hosts:
+  - {ip: 10.102.0.92, node: dc2-ss2, iface: eth7}
+  - {ip: 10.102.0.93, node: dc2-p4-spine1, iface: eth6}
+- prefix: 10.102.0.94/31
+  use: p2p
+  description: dc2-ss2 ↔ dc2-p4-spine2
+  hosts:
+  - {ip: 10.102.0.94, node: dc2-ss2, iface: eth8}
+  - {ip: 10.102.0.95, node: dc2-p4-spine2, iface: eth6}
+- prefix: 10.102.0.96/31
+  use: p2p
+  description: dc2-ss1 ↔ dc2-border1
+  hosts:
+  - {ip: 10.102.0.96, node: dc2-ss1, iface: eth9}
+  - {ip: 10.102.0.97, node: dc2-border1, iface: eth1}
+- prefix: 10.102.0.98/31
+  use: p2p
+  description: dc2-ss1 ↔ dc2-border2
+  hosts:
+  - {ip: 10.102.0.98, node: dc2-ss1, iface: eth10}
+  - {ip: 10.102.0.99, node: dc2-border2, iface: eth1}
+- prefix: 10.102.0.100/31
+  use: p2p
+  description: dc2-ss2 ↔ dc2-border1
+  hosts:
+  - {ip: 10.102.0.100, node: dc2-ss2, iface: eth9}
+  - {ip: 10.102.0.101, node: dc2-border1, iface: eth2}
+- prefix: 10.102.0.102/31
+  use: p2p
+  description: dc2-ss2 ↔ dc2-border2
+  hosts:
+  - {ip: 10.102.0.102, node: dc2-ss2, iface: eth10}
+  - {ip: 10.102.0.103, node: dc2-border2, iface: eth2}
+- prefix: 10.103.255.1/32
+  use: loopback
+  description: dc3-border1 loopback
+  hosts:
+  - {ip: 10.103.255.1, node: dc3-border1, iface: lo}
+- prefix: 10.103.255.2/32
+  use: loopback
+  description: dc3-border2 loopback
+  hosts:
+  - {ip: 10.103.255.2, node: dc3-border2, iface: lo}
+- prefix: 10.103.255.3/32
+  use: loopback
+  description: dc3-core1 loopback
+  hosts:
+  - {ip: 10.103.255.3, node: dc3-core1, iface: lo}
+- prefix: 10.103.255.4/32
+  use: loopback
+  description: dc3-core2 loopback
+  hosts:
+  - {ip: 10.103.255.4, node: dc3-core2, iface: lo}
+- prefix: 10.103.255.5/32
+  use: loopback
+  description: dc3-ss11 loopback
+  hosts:
+  - {ip: 10.103.255.5, node: dc3-ss11, iface: lo}
+- prefix: 10.103.255.6/32
+  use: loopback
+  description: dc3-ss12 loopback
+  hosts:
+  - {ip: 10.103.255.6, node: dc3-ss12, iface: lo}
+- prefix: 10.103.255.7/32
+  use: loopback
+  description: dc3-ss21 loopback
+  hosts:
+  - {ip: 10.103.255.7, node: dc3-ss21, iface: lo}
+- prefix: 10.103.255.8/32
+  use: loopback
+  description: dc3-ss22 loopback
+  hosts:
+  - {ip: 10.103.255.8, node: dc3-ss22, iface: lo}
+- prefix: 10.103.255.9/32
+  use: loopback
+  description: dc3-p1-spine1 loopback
+  hosts:
+  - {ip: 10.103.255.9, node: dc3-p1-spine1, iface: lo}
+- prefix: 10.103.255.10/32
+  use: loopback
+  description: dc3-p1-spine2 loopback
+  hosts:
+  - {ip: 10.103.255.10, node: dc3-p1-spine2, iface: lo}
+- prefix: 10.103.255.11/32
+  use: loopback
+  description: dc3-p2-spine1 loopback
+  hosts:
+  - {ip: 10.103.255.11, node: dc3-p2-spine1, iface: lo}
+- prefix: 10.103.255.12/32
+  use: loopback
+  description: dc3-p2-spine2 loopback
+  hosts:
+  - {ip: 10.103.255.12, node: dc3-p2-spine2, iface: lo}
+- prefix: 10.103.255.13/32
+  use: loopback
+  description: dc3-p3-spine1 loopback
+  hosts:
+  - {ip: 10.103.255.13, node: dc3-p3-spine1, iface: lo}
+- prefix: 10.103.255.14/32
+  use: loopback
+  description: dc3-p3-spine2 loopback
+  hosts:
+  - {ip: 10.103.255.14, node: dc3-p3-spine2, iface: lo}
+- prefix: 10.103.255.15/32
+  use: loopback
+  description: dc3-p4-spine1 loopback
+  hosts:
+  - {ip: 10.103.255.15, node: dc3-p4-spine1, iface: lo}
+- prefix: 10.103.255.16/32
+  use: loopback
+  description: dc3-p4-spine2 loopback
+  hosts:
+  - {ip: 10.103.255.16, node: dc3-p4-spine2, iface: lo}
+- prefix: 10.103.255.17/32
+  use: loopback
+  description: dc3-p1-leaf1 loopback
+  hosts:
+  - {ip: 10.103.255.17, node: dc3-p1-leaf1, iface: lo}
+- prefix: 10.103.255.18/32
+  use: loopback
+  description: dc3-p1-leaf2 loopback
+  hosts:
+  - {ip: 10.103.255.18, node: dc3-p1-leaf2, iface: lo}
+- prefix: 10.103.255.19/32
+  use: loopback
+  description: dc3-p1-leaf3 loopback
+  hosts:
+  - {ip: 10.103.255.19, node: dc3-p1-leaf3, iface: lo}
+- prefix: 10.103.255.20/32
+  use: loopback
+  description: dc3-p2-leaf1 loopback
+  hosts:
+  - {ip: 10.103.255.20, node: dc3-p2-leaf1, iface: lo}
+- prefix: 10.103.255.21/32
+  use: loopback
+  description: dc3-p2-leaf2 loopback
+  hosts:
+  - {ip: 10.103.255.21, node: dc3-p2-leaf2, iface: lo}
+- prefix: 10.103.255.22/32
+  use: loopback
+  description: dc3-p2-leaf3 loopback
+  hosts:
+  - {ip: 10.103.255.22, node: dc3-p2-leaf3, iface: lo}
+- prefix: 10.103.255.23/32
+  use: loopback
+  description: dc3-p3-leaf1 loopback
+  hosts:
+  - {ip: 10.103.255.23, node: dc3-p3-leaf1, iface: lo}
+- prefix: 10.103.255.24/32
+  use: loopback
+  description: dc3-p3-leaf2 loopback
+  hosts:
+  - {ip: 10.103.255.24, node: dc3-p3-leaf2, iface: lo}
+- prefix: 10.103.255.25/32
+  use: loopback
+  description: dc3-p3-leaf3 loopback
+  hosts:
+  - {ip: 10.103.255.25, node: dc3-p3-leaf3, iface: lo}
+- prefix: 10.103.255.26/32
+  use: loopback
+  description: dc3-p4-leaf1 loopback
+  hosts:
+  - {ip: 10.103.255.26, node: dc3-p4-leaf1, iface: lo}
+- prefix: 10.103.255.27/32
+  use: loopback
+  description: dc3-p4-leaf2 loopback
+  hosts:
+  - {ip: 10.103.255.27, node: dc3-p4-leaf2, iface: lo}
+- prefix: 10.103.255.28/32
+  use: loopback
+  description: dc3-p4-leaf3 loopback
+  hosts:
+  - {ip: 10.103.255.28, node: dc3-p4-leaf3, iface: lo}
+- prefix: 10.103.0.0/31
+  use: p2p
+  description: dc3-p1-spine1 ↔ dc3-p1-leaf1
+  hosts:
+  - {ip: 10.103.0.0, node: dc3-p1-spine1, iface: eth1}
+  - {ip: 10.103.0.1, node: dc3-p1-leaf1, iface: eth1}
+- prefix: 10.103.0.2/31
+  use: p2p
+  description: dc3-p1-spine1 ↔ dc3-p1-leaf2
+  hosts:
+  - {ip: 10.103.0.2, node: dc3-p1-spine1, iface: eth2}
+  - {ip: 10.103.0.3, node: dc3-p1-leaf2, iface: eth1}
+- prefix: 10.103.0.4/31
+  use: p2p
+  description: dc3-p1-spine1 ↔ dc3-p1-leaf3
+  hosts:
+  - {ip: 10.103.0.4, node: dc3-p1-spine1, iface: eth3}
+  - {ip: 10.103.0.5, node: dc3-p1-leaf3, iface: eth1}
+- prefix: 10.103.0.6/31
+  use: p2p
+  description: dc3-p1-spine2 ↔ dc3-p1-leaf1
+  hosts:
+  - {ip: 10.103.0.6, node: dc3-p1-spine2, iface: eth1}
+  - {ip: 10.103.0.7, node: dc3-p1-leaf1, iface: eth2}
+- prefix: 10.103.0.8/31
+  use: p2p
+  description: dc3-p1-spine2 ↔ dc3-p1-leaf2
+  hosts:
+  - {ip: 10.103.0.8, node: dc3-p1-spine2, iface: eth2}
+  - {ip: 10.103.0.9, node: dc3-p1-leaf2, iface: eth2}
+- prefix: 10.103.0.10/31
+  use: p2p
+  description: dc3-p1-spine2 ↔ dc3-p1-leaf3
+  hosts:
+  - {ip: 10.103.0.10, node: dc3-p1-spine2, iface: eth3}
+  - {ip: 10.103.0.11, node: dc3-p1-leaf3, iface: eth2}
+- prefix: 10.103.0.12/31
+  use: p2p
+  description: dc3-p2-spine1 ↔ dc3-p2-leaf1
+  hosts:
+  - {ip: 10.103.0.12, node: dc3-p2-spine1, iface: eth1}
+  - {ip: 10.103.0.13, node: dc3-p2-leaf1, iface: eth1}
+- prefix: 10.103.0.14/31
+  use: p2p
+  description: dc3-p2-spine1 ↔ dc3-p2-leaf2
+  hosts:
+  - {ip: 10.103.0.14, node: dc3-p2-spine1, iface: eth2}
+  - {ip: 10.103.0.15, node: dc3-p2-leaf2, iface: eth1}
+- prefix: 10.103.0.16/31
+  use: p2p
+  description: dc3-p2-spine1 ↔ dc3-p2-leaf3
+  hosts:
+  - {ip: 10.103.0.16, node: dc3-p2-spine1, iface: eth3}
+  - {ip: 10.103.0.17, node: dc3-p2-leaf3, iface: eth1}
+- prefix: 10.103.0.18/31
+  use: p2p
+  description: dc3-p2-spine2 ↔ dc3-p2-leaf1
+  hosts:
+  - {ip: 10.103.0.18, node: dc3-p2-spine2, iface: eth1}
+  - {ip: 10.103.0.19, node: dc3-p2-leaf1, iface: eth2}
+- prefix: 10.103.0.20/31
+  use: p2p
+  description: dc3-p2-spine2 ↔ dc3-p2-leaf2
+  hosts:
+  - {ip: 10.103.0.20, node: dc3-p2-spine2, iface: eth2}
+  - {ip: 10.103.0.21, node: dc3-p2-leaf2, iface: eth2}
+- prefix: 10.103.0.22/31
+  use: p2p
+  description: dc3-p2-spine2 ↔ dc3-p2-leaf3
+  hosts:
+  - {ip: 10.103.0.22, node: dc3-p2-spine2, iface: eth3}
+  - {ip: 10.103.0.23, node: dc3-p2-leaf3, iface: eth2}
+- prefix: 10.103.0.24/31
+  use: p2p
+  description: dc3-p3-spine1 ↔ dc3-p3-leaf1
+  hosts:
+  - {ip: 10.103.0.24, node: dc3-p3-spine1, iface: eth1}
+  - {ip: 10.103.0.25, node: dc3-p3-leaf1, iface: eth1}
+- prefix: 10.103.0.26/31
+  use: p2p
+  description: dc3-p3-spine1 ↔ dc3-p3-leaf2
+  hosts:
+  - {ip: 10.103.0.26, node: dc3-p3-spine1, iface: eth2}
+  - {ip: 10.103.0.27, node: dc3-p3-leaf2, iface: eth1}
+- prefix: 10.103.0.28/31
+  use: p2p
+  description: dc3-p3-spine1 ↔ dc3-p3-leaf3
+  hosts:
+  - {ip: 10.103.0.28, node: dc3-p3-spine1, iface: eth3}
+  - {ip: 10.103.0.29, node: dc3-p3-leaf3, iface: eth1}
+- prefix: 10.103.0.30/31
+  use: p2p
+  description: dc3-p3-spine2 ↔ dc3-p3-leaf1
+  hosts:
+  - {ip: 10.103.0.30, node: dc3-p3-spine2, iface: eth1}
+  - {ip: 10.103.0.31, node: dc3-p3-leaf1, iface: eth2}
+- prefix: 10.103.0.32/31
+  use: p2p
+  description: dc3-p3-spine2 ↔ dc3-p3-leaf2
+  hosts:
+  - {ip: 10.103.0.32, node: dc3-p3-spine2, iface: eth2}
+  - {ip: 10.103.0.33, node: dc3-p3-leaf2, iface: eth2}
+- prefix: 10.103.0.34/31
+  use: p2p
+  description: dc3-p3-spine2 ↔ dc3-p3-leaf3
+  hosts:
+  - {ip: 10.103.0.34, node: dc3-p3-spine2, iface: eth3}
+  - {ip: 10.103.0.35, node: dc3-p3-leaf3, iface: eth2}
+- prefix: 10.103.0.36/31
+  use: p2p
+  description: dc3-p4-spine1 ↔ dc3-p4-leaf1
+  hosts:
+  - {ip: 10.103.0.36, node: dc3-p4-spine1, iface: eth1}
+  - {ip: 10.103.0.37, node: dc3-p4-leaf1, iface: eth1}
+- prefix: 10.103.0.38/31
+  use: p2p
+  description: dc3-p4-spine1 ↔ dc3-p4-leaf2
+  hosts:
+  - {ip: 10.103.0.38, node: dc3-p4-spine1, iface: eth2}
+  - {ip: 10.103.0.39, node: dc3-p4-leaf2, iface: eth1}
+- prefix: 10.103.0.40/31
+  use: p2p
+  description: dc3-p4-spine1 ↔ dc3-p4-leaf3
+  hosts:
+  - {ip: 10.103.0.40, node: dc3-p4-spine1, iface: eth3}
+  - {ip: 10.103.0.41, node: dc3-p4-leaf3, iface: eth1}
+- prefix: 10.103.0.42/31
+  use: p2p
+  description: dc3-p4-spine2 ↔ dc3-p4-leaf1
+  hosts:
+  - {ip: 10.103.0.42, node: dc3-p4-spine2, iface: eth1}
+  - {ip: 10.103.0.43, node: dc3-p4-leaf1, iface: eth2}
+- prefix: 10.103.0.44/31
+  use: p2p
+  description: dc3-p4-spine2 ↔ dc3-p4-leaf2
+  hosts:
+  - {ip: 10.103.0.44, node: dc3-p4-spine2, iface: eth2}
+  - {ip: 10.103.0.45, node: dc3-p4-leaf2, iface: eth2}
+- prefix: 10.103.0.46/31
+  use: p2p
+  description: dc3-p4-spine2 ↔ dc3-p4-leaf3
+  hosts:
+  - {ip: 10.103.0.46, node: dc3-p4-spine2, iface: eth3}
+  - {ip: 10.103.0.47, node: dc3-p4-leaf3, iface: eth2}
+- prefix: 10.103.0.48/31
+  use: p2p
+  description: dc3-ss11 ↔ dc3-p1-spine1
+  hosts:
+  - {ip: 10.103.0.48, node: dc3-ss11, iface: eth1}
+  - {ip: 10.103.0.49, node: dc3-p1-spine1, iface: eth4}
+- prefix: 10.103.0.50/31
+  use: p2p
+  description: dc3-ss11 ↔ dc3-p2-spine1
+  hosts:
+  - {ip: 10.103.0.50, node: dc3-ss11, iface: eth2}
+  - {ip: 10.103.0.51, node: dc3-p2-spine1, iface: eth4}
+- prefix: 10.103.0.52/31
+  use: p2p
+  description: dc3-ss11 ↔ dc3-p3-spine1
+  hosts:
+  - {ip: 10.103.0.52, node: dc3-ss11, iface: eth3}
+  - {ip: 10.103.0.53, node: dc3-p3-spine1, iface: eth4}
+- prefix: 10.103.0.54/31
+  use: p2p
+  description: dc3-ss11 ↔ dc3-p4-spine1
+  hosts:
+  - {ip: 10.103.0.54, node: dc3-ss11, iface: eth4}
+  - {ip: 10.103.0.55, node: dc3-p4-spine1, iface: eth4}
+- prefix: 10.103.0.56/31
+  use: p2p
+  description: dc3-ss12 ↔ dc3-p1-spine1
+  hosts:
+  - {ip: 10.103.0.56, node: dc3-ss12, iface: eth1}
+  - {ip: 10.103.0.57, node: dc3-p1-spine1, iface: eth5}
+- prefix: 10.103.0.58/31
+  use: p2p
+  description: dc3-ss12 ↔ dc3-p2-spine1
+  hosts:
+  - {ip: 10.103.0.58, node: dc3-ss12, iface: eth2}
+  - {ip: 10.103.0.59, node: dc3-p2-spine1, iface: eth5}
+- prefix: 10.103.0.60/31
+  use: p2p
+  description: dc3-ss12 ↔ dc3-p3-spine1
+  hosts:
+  - {ip: 10.103.0.60, node: dc3-ss12, iface: eth3}
+  - {ip: 10.103.0.61, node: dc3-p3-spine1, iface: eth5}
+- prefix: 10.103.0.62/31
+  use: p2p
+  description: dc3-ss12 ↔ dc3-p4-spine1
+  hosts:
+  - {ip: 10.103.0.62, node: dc3-ss12, iface: eth4}
+  - {ip: 10.103.0.63, node: dc3-p4-spine1, iface: eth5}
+- prefix: 10.103.0.64/31
+  use: p2p
+  description: dc3-ss21 ↔ dc3-p1-spine2
+  hosts:
+  - {ip: 10.103.0.64, node: dc3-ss21, iface: eth1}
+  - {ip: 10.103.0.65, node: dc3-p1-spine2, iface: eth4}
+- prefix: 10.103.0.66/31
+  use: p2p
+  description: dc3-ss21 ↔ dc3-p2-spine2
+  hosts:
+  - {ip: 10.103.0.66, node: dc3-ss21, iface: eth2}
+  - {ip: 10.103.0.67, node: dc3-p2-spine2, iface: eth4}
+- prefix: 10.103.0.68/31
+  use: p2p
+  description: dc3-ss21 ↔ dc3-p3-spine2
+  hosts:
+  - {ip: 10.103.0.68, node: dc3-ss21, iface: eth3}
+  - {ip: 10.103.0.69, node: dc3-p3-spine2, iface: eth4}
+- prefix: 10.103.0.70/31
+  use: p2p
+  description: dc3-ss21 ↔ dc3-p4-spine2
+  hosts:
+  - {ip: 10.103.0.70, node: dc3-ss21, iface: eth4}
+  - {ip: 10.103.0.71, node: dc3-p4-spine2, iface: eth4}
+- prefix: 10.103.0.72/31
+  use: p2p
+  description: dc3-ss22 ↔ dc3-p1-spine2
+  hosts:
+  - {ip: 10.103.0.72, node: dc3-ss22, iface: eth1}
+  - {ip: 10.103.0.73, node: dc3-p1-spine2, iface: eth5}
+- prefix: 10.103.0.74/31
+  use: p2p
+  description: dc3-ss22 ↔ dc3-p2-spine2
+  hosts:
+  - {ip: 10.103.0.74, node: dc3-ss22, iface: eth2}
+  - {ip: 10.103.0.75, node: dc3-p2-spine2, iface: eth5}
+- prefix: 10.103.0.76/31
+  use: p2p
+  description: dc3-ss22 ↔ dc3-p3-spine2
+  hosts:
+  - {ip: 10.103.0.76, node: dc3-ss22, iface: eth3}
+  - {ip: 10.103.0.77, node: dc3-p3-spine2, iface: eth5}
+- prefix: 10.103.0.78/31
+  use: p2p
+  description: dc3-ss22 ↔ dc3-p4-spine2
+  hosts:
+  - {ip: 10.103.0.78, node: dc3-ss22, iface: eth4}
+  - {ip: 10.103.0.79, node: dc3-p4-spine2, iface: eth5}
+- prefix: 10.103.0.80/31
+  use: p2p
+  description: dc3-core1 ↔ dc3-ss11
+  hosts:
+  - {ip: 10.103.0.80, node: dc3-core1, iface: eth1}
+  - {ip: 10.103.0.81, node: dc3-ss11, iface: eth5}
+- prefix: 10.103.0.82/31
+  use: p2p
+  description: dc3-core1 ↔ dc3-ss12
+  hosts:
+  - {ip: 10.103.0.82, node: dc3-core1, iface: eth2}
+  - {ip: 10.103.0.83, node: dc3-ss12, iface: eth5}
+- prefix: 10.103.0.84/31
+  use: p2p
+  description: dc3-core1 ↔ dc3-ss21
+  hosts:
+  - {ip: 10.103.0.84, node: dc3-core1, iface: eth3}
+  - {ip: 10.103.0.85, node: dc3-ss21, iface: eth5}
+- prefix: 10.103.0.86/31
+  use: p2p
+  description: dc3-core1 ↔ dc3-ss22
+  hosts:
+  - {ip: 10.103.0.86, node: dc3-core1, iface: eth4}
+  - {ip: 10.103.0.87, node: dc3-ss22, iface: eth5}
+- prefix: 10.103.0.88/31
+  use: p2p
+  description: dc3-core2 ↔ dc3-ss11
+  hosts:
+  - {ip: 10.103.0.88, node: dc3-core2, iface: eth1}
+  - {ip: 10.103.0.89, node: dc3-ss11, iface: eth6}
+- prefix: 10.103.0.90/31
+  use: p2p
+  description: dc3-core2 ↔ dc3-ss12
+  hosts:
+  - {ip: 10.103.0.90, node: dc3-core2, iface: eth2}
+  - {ip: 10.103.0.91, node: dc3-ss12, iface: eth6}
+- prefix: 10.103.0.92/31
+  use: p2p
+  description: dc3-core2 ↔ dc3-ss21
+  hosts:
+  - {ip: 10.103.0.92, node: dc3-core2, iface: eth3}
+  - {ip: 10.103.0.93, node: dc3-ss21, iface: eth6}
+- prefix: 10.103.0.94/31
+  use: p2p
+  description: dc3-core2 ↔ dc3-ss22
+  hosts:
+  - {ip: 10.103.0.94, node: dc3-core2, iface: eth4}
+  - {ip: 10.103.0.95, node: dc3-ss22, iface: eth6}
+- prefix: 10.103.0.96/31
+  use: p2p
+  description: dc3-core1 ↔ dc3-border1
+  hosts:
+  - {ip: 10.103.0.96, node: dc3-core1, iface: eth5}
+  - {ip: 10.103.0.97, node: dc3-border1, iface: eth1}
+- prefix: 10.103.0.98/31
+  use: p2p
+  description: dc3-core1 ↔ dc3-border2
+  hosts:
+  - {ip: 10.103.0.98, node: dc3-core1, iface: eth6}
+  - {ip: 10.103.0.99, node: dc3-border2, iface: eth1}
+- prefix: 10.103.0.100/31
+  use: p2p
+  description: dc3-core2 ↔ dc3-border1
+  hosts:
+  - {ip: 10.103.0.100, node: dc3-core2, iface: eth5}
+  - {ip: 10.103.0.101, node: dc3-border1, iface: eth2}
+- prefix: 10.103.0.102/31
+  use: p2p
+  description: dc3-core2 ↔ dc3-border2
+  hosts:
+  - {ip: 10.103.0.102, node: dc3-core2, iface: eth6}
+  - {ip: 10.103.0.103, node: dc3-border2, iface: eth2}
+- prefix: 100.64.2.0/31
+  use: p2p
+  description: dc1-border1 ↔ ispa-pe1
+  hosts:
+  - {ip: 100.64.2.0, node: dc1-border1, iface: eth3}
+  - {ip: 100.64.2.1, node: ispa-pe1, iface: eth3}
+- prefix: 100.64.2.2/31
+  use: p2p
+  description: dc2-border1 ↔ ispa-pe2
+  hosts:
+  - {ip: 100.64.2.2, node: dc2-border1, iface: eth3}
+  - {ip: 100.64.2.3, node: ispa-pe2, iface: eth3}
+- prefix: 100.64.2.4/31
+  use: p2p
+  description: dc3-border1 ↔ ispa-pe3
+  hosts:
+  - {ip: 100.64.2.4, node: dc3-border1, iface: eth3}
+  - {ip: 100.64.2.5, node: ispa-pe3, iface: eth3}
+- prefix: 100.65.2.0/31
+  use: p2p
+  description: dc1-border2 ↔ ispb-r1
+  hosts:
+  - {ip: 100.65.2.0, node: dc1-border2, iface: eth3}
+  - {ip: 100.65.2.1, node: ispb-r1, iface: eth3}
+- prefix: 100.66.2.0/31
+  use: p2p
+  description: dc2-border2 ↔ ispc-r1
+  hosts:
+  - {ip: 100.66.2.0, node: dc2-border2, iface: eth3}
+  - {ip: 100.66.2.1, node: ispc-r1, iface: eth3}
+- prefix: 100.66.2.2/31
+  use: p2p
+  description: dc3-border2 ↔ ispc-r2
+  hosts:
+  - {ip: 100.66.2.2, node: dc3-border2, iface: eth3}
+  - {ip: 100.66.2.3, node: ispc-r2, iface: eth3}
+- prefix: 100.65.2.2/31
+  use: p2p
+  description: access ↔ ispb-r2
+  hosts:
+  - {ip: 100.65.2.2, node: access, iface: eth1}
+  - {ip: 100.65.2.3, node: ispb-r2, iface: eth3}
+- prefix: 100.67.0.0/31
+  use: p2p
+  description: ISP-B ↔ ISP-C settlement-free peering
+  hosts:
+  - {ip: 100.67.0.0, node: ispb-r3, iface: eth3}
+  - {ip: 100.67.0.1, node: ispc-r3, iface: eth3}
+- prefix: 203.0.113.0/24
+  use: lan
+  description: Users' LAN behind the access router (gateway .1)
+  hosts:
+  - {ip: 203.0.113.1, node: access, iface: lan}
+  - {ip: 203.0.113.11, node: user1, iface: eth1}
+  - {ip: 203.0.113.12, node: user2, iface: eth1}
+- prefix: 10.1.10.0/24
+  use: lan
+  description: 'dc1/apps: VRF prod, L2 VNI 10010, anycast gateway 10.1.10.1'
+  hosts:
+  - {ip: 10.1.10.1, node: dc1-leaf2, iface: br10010}
+  - {ip: 10.1.10.1, node: dc1-leaf3, iface: br10010}
+  - {ip: 10.1.10.11, node: dc1-app, iface: eth1}
+  - {ip: 10.1.10.12, node: dc1-db, iface: eth1}
+- prefix: 198.51.100.0/24
+  use: lan
+  description: 'dc1/svc: VRF prod, L2 VNI 10020, anycast gateway 198.51.100.1'
+  hosts:
+  - {ip: 198.51.100.1, node: dc1-leaf1, iface: br10020}
+  - {ip: 198.51.100.80, node: dc1-web, iface: eth1}
+- prefix: 172.17.30.0/24
+  use: lan
+  description: 'dc1/staging: VRF staging, L2 VNI 10030, anycast gateway 172.17.30.1'
+  hosts:
+  - {ip: 172.17.30.1, node: dc1-leaf4, iface: br10030}
+  - {ip: 172.17.30.11, node: dc1-stg, iface: eth1}
+- prefix: 10.2.10.0/24
+  use: lan
+  description: 'dc2/apps: VRF prod, L2 VNI 10010, anycast gateway 10.2.10.1'
+  hosts:
+  - {ip: 10.2.10.1, node: dc2-p1-leaf1, iface: br10010}
+  - {ip: 10.2.10.1, node: dc2-p2-leaf2, iface: br10010}
+  - {ip: 10.2.10.11, node: dc2-app, iface: eth1}
+  - {ip: 10.2.10.12, node: dc2-db, iface: eth1}
+- prefix: 198.51.100.0/24
+  use: lan
+  description: 'dc2/svc: VRF prod, L2 VNI 10020, anycast gateway 198.51.100.1'
+  hosts:
+  - {ip: 198.51.100.1, node: dc2-p2-leaf1, iface: br10020}
+  - {ip: 198.51.100.80, node: dc2-web, iface: eth1}
+- prefix: 172.18.30.0/24
+  use: lan
+  description: 'dc2/staging: VRF staging, L2 VNI 10030, anycast gateway 172.18.30.1'
+  hosts:
+  - {ip: 172.18.30.1, node: dc2-p1-leaf2, iface: br10030}
+  - {ip: 172.18.30.11, node: dc2-stg, iface: eth1}
+- prefix: 10.3.10.0/24
+  use: lan
+  description: 'dc3/apps: VRF prod, L2 VNI 10010, anycast gateway 10.3.10.1'
+  hosts:
+  - {ip: 10.3.10.1, node: dc3-p1-leaf2, iface: br10010}
+  - {ip: 10.3.10.1, node: dc3-p2-leaf1, iface: br10010}
+  - {ip: 10.3.10.12, node: dc3-db, iface: eth1}
+  - {ip: 10.3.10.11, node: dc3-app, iface: eth1}
+- prefix: 198.51.100.0/24
+  use: lan
+  description: 'dc3/svc: VRF prod, L2 VNI 10020, anycast gateway 198.51.100.1'
+  hosts:
+  - {ip: 198.51.100.1, node: dc3-p1-leaf1, iface: br10020}
+  - {ip: 198.51.100.80, node: dc3-web, iface: eth1}
+- prefix: 172.19.30.0/24
+  use: lan
+  description: 'dc3/staging: VRF staging, L2 VNI 10030, anycast gateway 172.19.30.1'
+  hosts:
+  - {ip: 172.19.30.1, node: dc3-p2-leaf2, iface: br10030}
+  - {ip: 172.19.30.11, node: dc3-stg, iface: eth1}
+groups:
+- id: ispb
+  title: ISP-B · Internet transit · AS64497
+  kind: provider
+  box: [420, 20, 640, 200]
+  members: [ispb-r1, ispb-r2, ispb-r3]
+- id: ispa
+  title: ISP-A · MPLS L3VPN · AS64496
+  kind: provider
+  box: [1180, 20, 700, 200]
+  members: [ispa-pe1, ispa-pe2, ispa-pe3]
+- id: ispc
+  title: ISP-C · Internet transit · AS64498
+  kind: provider
+  box: [2000, 20, 700, 200]
+  members: [ispc-r1, ispc-r2, ispc-r3]
+- id: users
+  title: Users · AS64499
+  kind: site
+  box: [20, 20, 300, 200]
+  members: [access, user1, user2]
+- id: dc1
+  title: DC1 · 2-tier leaf-spine, eight leaves · AS64501
+  kind: dc
+  box: [20, 280, 640, 700]
+  members: [dc1-border1, dc1-border2, dc1-spine1, dc1-spine2, dc1-leaf1, dc1-leaf2, dc1-leaf3, dc1-leaf4, dc1-leaf5, dc1-leaf6, dc1-leaf7, dc1-leaf8,
+    dc1-web, dc1-app, dc1-db, dc1-stg]
+- id: dc2
+  title: DC2 · 3-tier, four pods · AS64502
+  kind: dc
+  box: [680, 280, 1000, 700]
+  members: [dc2-border1, dc2-border2, dc2-ss1, dc2-ss2, dc2-p1-spine1, dc2-p1-spine2, dc2-p2-spine1, dc2-p2-spine2, dc2-p3-spine1, dc2-p3-spine2,
+    dc2-p4-spine1, dc2-p4-spine2, dc2-p1-leaf1, dc2-p1-leaf2, dc2-p1-leaf3, dc2-p1-leaf4, dc2-p2-leaf1, dc2-p2-leaf2, dc2-p2-leaf3, dc2-p2-leaf4,
+    dc2-p3-leaf1, dc2-p3-leaf2, dc2-p3-leaf3, dc2-p3-leaf4, dc2-p4-leaf1, dc2-p4-leaf2, dc2-p4-leaf3, dc2-p4-leaf4, dc2-app, dc2-stg, dc2-web,
+    dc2-db]
+- id: dc2/pod1
+  title: Pod 1
+  kind: pod
+  parent: dc2
+  box: [666, 635, 278, 210]
+  members: [dc2-p1-spine1, dc2-p1-spine2, dc2-p1-leaf1, dc2-p1-leaf2, dc2-p1-leaf3, dc2-p1-leaf4]
+- id: dc2/pod2
+  title: Pod 2
+  kind: pod
+  parent: dc2
+  box: [916, 635, 278, 210]
+  members: [dc2-p2-spine1, dc2-p2-spine2, dc2-p2-leaf1, dc2-p2-leaf2, dc2-p2-leaf3, dc2-p2-leaf4]
+- id: dc2/pod3
+  title: Pod 3
+  kind: pod
+  parent: dc2
+  box: [1166, 635, 278, 210]
+  members: [dc2-p3-spine1, dc2-p3-spine2, dc2-p3-leaf1, dc2-p3-leaf2, dc2-p3-leaf3, dc2-p3-leaf4]
+- id: dc2/pod4
+  title: Pod 4
+  kind: pod
+  parent: dc2
+  box: [1416, 635, 278, 210]
+  members: [dc2-p4-spine1, dc2-p4-spine2, dc2-p4-leaf1, dc2-p4-leaf2, dc2-p4-leaf3, dc2-p4-leaf4]
+- id: dc3
+  title: DC3 · 4-tier, two planes, four pods · AS64503
+  kind: dc
+  box: [1700, 280, 1000, 700]
+  members: [dc3-border1, dc3-border2, dc3-core1, dc3-core2, dc3-ss11, dc3-ss12, dc3-ss21, dc3-ss22, dc3-p1-spine1, dc3-p1-spine2, dc3-p2-spine1,
+    dc3-p2-spine2, dc3-p3-spine1, dc3-p3-spine2, dc3-p4-spine1, dc3-p4-spine2, dc3-p1-leaf1, dc3-p1-leaf2, dc3-p1-leaf3, dc3-p2-leaf1, dc3-p2-leaf2,
+    dc3-p2-leaf3, dc3-p3-leaf1, dc3-p3-leaf2, dc3-p3-leaf3, dc3-p4-leaf1, dc3-p4-leaf2, dc3-p4-leaf3, dc3-web, dc3-db, dc3-app, dc3-stg]
+- id: dc3/pod1
+  title: Pod 1
+  kind: pod
+  parent: dc3
+  box: [1697, 677, 256, 182]
+  members: [dc3-p1-spine1, dc3-p1-spine2, dc3-p1-leaf1, dc3-p1-leaf2, dc3-p1-leaf3]
+- id: dc3/pod2
+  title: Pod 2
+  kind: pod
+  parent: dc3
+  box: [1947, 677, 256, 182]
+  members: [dc3-p2-spine1, dc3-p2-spine2, dc3-p2-leaf1, dc3-p2-leaf2, dc3-p2-leaf3]
+- id: dc3/pod3
+  title: Pod 3
+  kind: pod
+  parent: dc3
+  box: [2197, 677, 256, 182]
+  members: [dc3-p3-spine1, dc3-p3-spine2, dc3-p3-leaf1, dc3-p3-leaf2, dc3-p3-leaf3]
+- id: dc3/pod4
+  title: Pod 4
+  kind: pod
+  parent: dc3
+  box: [2447, 677, 256, 182]
+  members: [dc3-p4-spine1, dc3-p4-spine2, dc3-p4-leaf1, dc3-p4-leaf2, dc3-p4-leaf3]
+- id: dc3/plane1
+  title: Plane 1
+  kind: plane
+  parent: dc3
+  box: [1780, 570, 340, 60]
+  members: [dc3-ss11, dc3-ss12]
+- id: dc3/plane2
+  title: Plane 2
+  kind: plane
+  parent: dc3
+  box: [2280, 570, 340, 60]
+  members: [dc3-ss21, dc3-ss22]

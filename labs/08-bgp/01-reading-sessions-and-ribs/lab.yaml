@@ -1,0 +1,12 @@
+type: reading
+title: "BGP sessions, messages, and the RIB pipeline"
+level: foundation
+duration: 25
+tags: [bgp, fsm, open, update, keepalive, notification, rib, rfc8212]
+summary: How two BGP routers build a TCP session, negotiate capabilities and timers, format their four messages on the wire, and move routes through Adj-RIB-In, Loc-RIB, and Adj-RIB-Out.
+objectives:
+  - Trace the six states of the BGP Finite State Machine and diagnose where a stuck session is failing
+  - Read the 19-byte BGP common header and the fields inside OPEN, UPDATE, KEEPALIVE, and NOTIFICATION messages
+  - Explain how Hold Time negotiation, connection collision resolution, and capabilities work in OPEN
+  - Trace a prefix from Adj-RIB-In through import policy and best-path selection into Loc-RIB and Adj-RIB-Out
+  - Distinguish the four path attribute categories and explain why RFC 8212 enforces default-deny on eBGP

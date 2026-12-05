@@ -1,0 +1,20 @@
+title: "Node protection vs link protection (node-protection link-fallback)"
+aliases: [srmpls-ti-lfa-02-node-protection]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Upgrade TI-LFA on r1 and r3 to node-protection with link-fallback and verify how r1's repair stack for r3 changes to bypass r2 completely.
+objectives:
+  - Explain why link-protecting TI-LFA fails when the adjacent neighbor node crashes, and why node-protection needs link-fallback
+  - Upgrade TI-LFA to node-protection link-fallback on r1 and r3 and verify the updated repair stacks in IS-IS and Zebra
+
+checks:
+  - name: "Task 1: r1 enables TI-LFA node-protection with link-fallback on eth1 and eth2"
+    node: r1
+    cmd: show running-config
+    regex: "(?s)interface eth1.*?isis fast-reroute ti-lfa node-protection link-fallback.*?interface eth2.*?isis fast-reroute ti-lfa node-protection link-fallback"
+    hint: Check `show running-config` on r1 for `isis fast-reroute ti-lfa node-protection link-fallback` under eth1 and eth2.
+
+  - name: "Task 1: r3 enables TI-LFA node-protection with link-fallback on eth1 and eth2"
+    node: r3
+    cmd: show running-config
+    regex: "(?s)interface eth1.*?isis fast-reroute ti-lfa node-protection link-fallback.*?interface eth2.*?isis fast-reroute ti-lfa node-protection link-fallback"
+    hint: Check `show running-config` on r3 for `isis fast-reroute ti-lfa node-protection link-fallback` under eth1 and eth2.

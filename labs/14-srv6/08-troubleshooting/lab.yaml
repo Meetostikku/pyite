@@ -1,0 +1,163 @@
+title: SRv6 troubleshooting
+aliases: [srv6-05-troubleshooting]   # ids before ADR-0013; saved progress and links still work
+level: expert
+duration: 60
+tags: [srv6, troubleshooting, isis, srh, nf-srv6, mtu, frr]
+summary: Diagnose and resolve three hidden SRv6 faults across an IPv6-only core and Linux SRv6 gateway hosts using systematic evidence from routing tables, local SIDs, and captures.
+objectives:
+  - Isolate SRv6 control-plane versus data-plane forwarding failures using IS-IS LSDB, Zebra SID tables, and kernel FIB inspection
+  - Verify host-side SRv6 encapsulation policies and decapsulation endpoint behaviors with nf-srv6 and live packet captures
+  - Diagnose size-dependent forwarding failures across encapsulated SRv6 paths
+
+topology:
+  defaults: {kind: frr}
+  nodes:
+    app1: {kind: host, config: app1.sh, label: "App 1 · 192.168.1.10", pos: [50, 200]}
+    h1:   {kind: host, config: h1.sh,   label: "Host 1 · fc00:0:10::/48", pos: [185, 200]}
+    r1:   {config: r1.conf,             label: "R1 · fc00:0:1::/48", pos: [325, 200]}
+    r2:   {config: r2.conf,             label: "R2 · north (m10)", pos: [470, 100]}
+    r3:   {config: r3.conf,             label: "R3 · south (m20)", pos: [470, 300]}
+    r4:   {config: r4.conf,             label: "R4 · fc00:0:4::/48", pos: [615, 200]}
+    h2:   {kind: host, config: h2.sh,   label: "Host 2 · fc00:0:20::/48", pos: [755, 200]}
+    app2: {kind: host, config: app2.sh, label: "App 2 · 192.168.2.10", pos: [890, 200]}
+  links:
+    - app1:eth1 -- h1:eth2
+    - h1:eth1 -- r1:eth3
+    - r1:eth1 -- r2:eth1
+    - r1:eth2 -- r3:eth1
+    - r2:eth2 -- r4:eth1
+    - r3:eth2 -- r4:eth2
+    - r4:eth3 -- h2:eth1
+    - h2:eth2 -- app2:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Site A IPv4 app subnet (app1 ↔ h1)
+    hosts:
+      - {ip: "192.168.1.10", node: app1, iface: eth1}
+      - {ip: "192.168.1.1", node: h1, iface: eth2}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Site B IPv4 app subnet (h2 ↔ app2)
+    hosts:
+      - {ip: "192.168.2.1", node: h2, iface: eth2}
+      - {ip: "192.168.2.10", node: app2, iface: eth1}
+  - prefix: 2001:db8:10::/64
+    use: lan
+    description: Site A IPv6 app subnet (app1 ↔ h1)
+    hosts:
+      - {ip: "2001:db8:10::10", node: app1, iface: eth1}
+      - {ip: "2001:db8:10::1", node: h1, iface: eth2}
+  - prefix: 2001:db8:20::/64
+    use: lan
+    description: Site B IPv6 app subnet (h2 ↔ app2)
+    hosts:
+      - {ip: "2001:db8:20::1", node: h2, iface: eth2}
+      - {ip: "2001:db8:20::10", node: app2, iface: eth1}
+  - prefix: 2001:db8:1::/64
+    use: lan
+    description: Host 1 underlay LAN (h1 ↔ r1)
+    hosts:
+      - {ip: "2001:db8:1::10", node: h1, iface: eth1}
+      - {ip: "2001:db8:1::1", node: r1, iface: eth3}
+  - prefix: 2001:db8:2::/64
+    use: lan
+    description: Host 2 underlay LAN (r4 ↔ h2)
+    hosts:
+      - {ip: "2001:db8:2::1", node: r4, iface: eth3}
+      - {ip: "2001:db8:2::10", node: h2, iface: eth1}
+  - prefix: 2001:db8:0:1::/127
+    use: p2p
+    description: r1 ↔ r2 (north-west, metric 10)
+    hosts:
+      - {ip: "2001:db8:0:1::", node: r1, iface: eth1}
+      - {ip: "2001:db8:0:1::1", node: r2, iface: eth1}
+  - prefix: 2001:db8:0:2::/127
+    use: p2p
+    description: r1 ↔ r3 (south-west, metric 20)
+    hosts:
+      - {ip: "2001:db8:0:2::", node: r1, iface: eth2}
+      - {ip: "2001:db8:0:2::1", node: r3, iface: eth1}
+  - prefix: 2001:db8:0:3::/127
+    use: p2p
+    description: r2 ↔ r4 (north-east, metric 10)
+    hosts:
+      - {ip: "2001:db8:0:3::", node: r2, iface: eth2}
+      - {ip: "2001:db8:0:3::1", node: r4, iface: eth1}
+  - prefix: 2001:db8:0:4::/127
+    use: p2p
+    description: r3 ↔ r4 (south-east, metric 20)
+    hosts:
+      - {ip: "2001:db8:0:4::", node: r3, iface: eth2}
+      - {ip: "2001:db8:0:4::1", node: r4, iface: eth2}
+  - prefix: 2001:db8:ffff::1/128
+    use: loopback
+    description: r1 loopback
+    hosts: [{ip: "2001:db8:ffff::1", node: r1, iface: lo}]
+  - prefix: 2001:db8:ffff::2/128
+    use: loopback
+    description: r2 loopback
+    hosts: [{ip: "2001:db8:ffff::2", node: r2, iface: lo}]
+  - prefix: 2001:db8:ffff::3/128
+    use: loopback
+    description: r3 loopback
+    hosts: [{ip: "2001:db8:ffff::3", node: r3, iface: lo}]
+  - prefix: 2001:db8:ffff::4/128
+    use: loopback
+    description: r4 loopback
+    hosts: [{ip: "2001:db8:ffff::4", node: r4, iface: lo}]
+  - prefix: fc00:0:1::/48
+    use: srv6-locator
+    description: r1 SRv6 locator
+  - prefix: fc00:0:2::/48
+    use: srv6-locator
+    description: r2 SRv6 locator
+  - prefix: fc00:0:3::/48
+    use: srv6-locator
+    description: r3 SRv6 locator
+  - prefix: fc00:0:4::/48
+    use: srv6-locator
+    description: r4 SRv6 locator
+  - prefix: fc00:0:10::/48
+    use: srv6-locator
+    description: h1 host SRv6 locator
+  - prefix: fc00:0:20::/48
+    use: srv6-locator
+    description: h2 host SRv6 locator
+
+checks:
+  - name: "Task 1: h1 reaches h2 (2001:db8:2::10) across the south SRv6 path"
+    node: h1
+    via: sh
+    cmd: "ping -6 -c3 -W1 2001:db8:2::10 && traceroute -6 -n -I -m 6 -q1 -w1 2001:db8:2::10"
+    contains: "2001:db8:0:4::1"
+    hint: "Inspect `show ipv6 route isis` on r1, `show isis segment-routing srv6 node` on r1, and `ip -6 route show` on r3."
+
+  - name: "Task 2: app1 reaches app2 over IPv4 (192.168.2.10) across the IPv6-only core"
+    node: app1
+    via: sh
+    cmd: "ping -c3 -W1 192.168.2.10"
+    contains: " 0% packet loss"
+    hint: "Follow an ICMP echo request from app1 across h1, r3, and h2 using `nf-srv6 show` and `tcpdump`."
+
+  - name: "Task 3: app1 reaches app2 with full-size 1500-byte IPv4 packets (DF set)"
+    node: app1
+    via: sh
+    cmd: "ping -M do -s 1472 -c3 -W1 192.168.2.10"
+    contains: " 0% packet loss"
+    hint: "Compare small pings against `-M do -s 1472` and inspect interface parameters along the path with `ip link show`."
+
+tests:
+  - name: "Ticket 1 test: ping h1 → h2 (IPv6)"
+    node: h1
+    cmd: ping -6 -c4 -W1 2001:db8:2::10
+    description: Test host-to-host IPv6 reachability over the configured south SRv6 policy.
+  - name: "Ticket 2 test: ping app1 → app2 (small IPv4)"
+    node: app1
+    cmd: ping -c4 -W1 192.168.2.10
+    description: Test standard IPv4 reachability between app1 and app2 across the IPv6-only core.
+  - name: "Ticket 3 test: ping app1 → app2 (1472-byte DF IPv4)"
+    node: app1
+    cmd: ping -M do -s 1472 -c4 -W1 192.168.2.10
+    description: Test full-size 1500-byte IPv4 packets (Don't Fragment) across the SRv6 tunnel.

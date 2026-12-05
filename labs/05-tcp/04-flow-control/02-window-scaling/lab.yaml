@@ -1,0 +1,14 @@
+title: "Window scaling: past 64 KB"
+duration: 20
+summary: Measure the 64 KB ceiling on a long link, then turn on window scaling and see how far it lifts it.
+objectives:
+  - Explain why a 16-bit window caps throughput on a long link
+  - Explain how window scaling is agreed in the handshake and what it multiplies
+
+checks:
+  - name: "Task 1: server offers window scaling in its handshakes"
+    node: server
+    via: sh
+    cmd: sysctl -n net.ipv4.tcp_window_scaling
+    regex: "^1$"
+    hint: sysctl net.ipv4.tcp_window_scaling on server; then look for wscale in a SYN-ACK.

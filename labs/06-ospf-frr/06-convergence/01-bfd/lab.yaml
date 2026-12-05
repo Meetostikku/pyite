@@ -1,0 +1,20 @@
+title: "Fast failure detection with BFD"
+duration: 15
+summary: Enable BFD for OSPF on the primary north path, read the negotiated software timers, and measure fast failover during a link failure drill.
+objectives:
+  - Explain why BFD separates fast liveness detection from the OSPF control plane
+  - Enable BFD for OSPF on FRR and verify session timers
+
+checks:
+  - name: "Task 1: BFD sessions on r2 are Up toward both r1 (10.0.1.0) and r4 (10.0.3.1)"
+    node: r2
+    cmd: show bfd peers json
+    jq: '[.[] | select(.status=="up") | .peer] | sort | join(",")'
+    equals: "10.0.1.0,10.0.3.1"
+    hint: Check `show bfd peers` on r2 and verify `ip ospf bfd` is set on r1 eth2, r2 eth1/eth2, and r4 eth1.
+  - name: "Task 1: r1 enables OSPF BFD on eth2 and its session to r2 (10.0.1.1) is Up"
+    node: r1
+    cmd: show bfd peers json
+    jq: '[.[] | select(.status=="up") | .peer] | sort | join(",")'
+    equals: "10.0.1.1"
+    hint: Check `show bfd peers` on r1 and `ip ospf bfd` under `interface eth2`.

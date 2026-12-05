@@ -1,0 +1,125 @@
+title: "BFD: fast failure detection"
+level: foundation
+duration: 50
+tags: [bfd, static, failover, frr, rfc5880]
+summary: Deploy single-hop BFD for static routes on FRR, verify asymmetric timer negotiation and sub-second failover, and compare Asynchronous and Echo modes.
+objectives:
+  - Explain why BFD decouples sub-second failure detection from control-plane protocol hellos
+  - Bring up a single-hop BFD session and trace its RFC 5880 three-way handshake
+  - Predict and verify asymmetric detection times from transmit, receive, and multiplier negotiation
+  - Bind BFD to static routes to trigger sub-second failover to backup paths
+  - Compare BFD Asynchronous mode (UDP 3784) with Echo mode (UDP 3785) in captures and session state
+
+topology:
+  nodes:
+    h1: {kind: host, config: h1.sh, label: "Client · 192.168.1.10", pos: [60, 200]}
+    r1: {kind: frr, config: r1.conf, label: "FRR · West edge", pos: [220, 200]}
+    r2: {kind: frr, config: r2.conf, label: "FRR · Primary transit", pos: [390, 90]}
+    r3: {kind: frr, config: r3.conf, label: "FRR · Backup transit", pos: [390, 310]}
+    r4: {kind: frr, config: r4.conf, label: "FRR · East edge", pos: [560, 200]}
+    h2: {kind: host, config: h2.sh, label: "Server · 192.168.2.10", pos: [720, 200]}
+  links:
+    - h1:eth1 -- r1:eth3
+    - r1:eth1 -- r2:eth1
+    - r1:eth2 -- r3:eth1
+    - r2:eth2 -- r4:eth1
+    - r3:eth2 -- r4:eth2
+    - r4:eth3 -- h2:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: h1 ↔ r1 west LAN
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth3}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: r4 ↔ h2 east LAN
+    hosts:
+      - {ip: 192.168.2.1, node: r4, iface: eth3}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 (primary north-west, BFD r1 ↔ r2)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth1}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r1 ↔ r3 (backup south-west)
+    hosts:
+      - {ip: 10.0.2.0, node: r1, iface: eth2}
+      - {ip: 10.0.2.1, node: r3, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: r2 ↔ r4 (primary north-east, BFD r2 ↔ r4)
+    hosts:
+      - {ip: 10.0.3.0, node: r2, iface: eth2}
+      - {ip: 10.0.3.1, node: r4, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: r3 ↔ r4 (backup south-east)
+    hosts:
+      - {ip: 10.0.4.0, node: r3, iface: eth2}
+      - {ip: 10.0.4.1, node: r4, iface: eth2}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 loopback
+    hosts:
+      - {ip: 10.255.0.3, node: r3, iface: lo}
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: r4 loopback
+    hosts:
+      - {ip: 10.255.0.4, node: r4, iface: lo}
+
+checks:
+  - name: "Task 1: r1 has an Up BFD session to r2 (10.0.1.1) bound to static route 192.168.2.0/24"
+    node: r1
+    cmd: show bfd peers json
+    jq: '[.[] | select(.peer=="10.0.1.1" and .status=="up")] | length'
+    equals: 1
+    hint: Check `show bfd peers` on r1 and r2, and `show ip route 192.168.2.0/24` on r1.
+
+  - name: "Task 2: r2 negotiates asymmetric BFD timers with r1 (profile asym: TX 300, RX 200, Mult 4)"
+    node: r2
+    cmd: show bfd peers json
+    jq: '[.[] | select(.peer=="10.0.1.0" and .status=="up") | (.["transmit-interval"]|tostring) + "|" + (.["receive-interval"]|tostring) + "|" + (.["detect-multiplier"]|tostring) + "|" + (.["remote-transmit-interval"]|tostring) + "|" + (.["remote-detect-multiplier"]|tostring)] | .[0] // ""'
+    equals: "300|200|4|100|3"
+    hint: Check `show bfd peer 10.0.1.0` on r2 and verify r1 uses 100ms/100ms/3 (profile fast100) while r2 uses profile asym (300ms/200ms/4).
+
+  - name: "Task 3: r4 tracks its primary static route 192.168.1.0/24 via 10.0.3.0 with an Up BFD session"
+    node: r4
+    cmd: show bfd peers json
+    jq: '[.[] | select(.peer=="10.0.3.0" and .status=="up")] | length'
+    equals: 1
+    hint: Check `show bfd peers` and `show ip route 192.168.1.0/24` on r4 and r2.
+
+  - name: "Task 4: r2–r4 BFD session runs in Echo mode (50 ms echo interval)"
+    node: r4
+    cmd: show bfd peers json
+    jq: '[.[] | select(.peer=="10.0.3.0" and .status=="up") | (.["echo-transmit-interval"]|tostring) + "|" + (.["remote-echo-receive-interval"]|tostring)] | .[0] // ""'
+    equals: "50|50"
+    hint: Check `show bfd peer 10.0.3.0` on r4; enable `echo-mode` and `echo transmit-interval 50` / `echo receive-interval 50` in profile fast-echo on both r2 and r4.
+
+tests:
+  - name: "Traceroute h1 → h2"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+    description: Confirm whether traffic takes the primary north path (r2) or failed over to south (r3).
+  - name: "Steady ping h1 → h2 (30 s)"
+    node: h1
+    cmd: ping -i0.2 -c150 192.168.2.10 | tail -3
+    description: Measure packet loss during a BFD-triggered failover (5 pings/sec).

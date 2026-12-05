@@ -1,0 +1,35 @@
+title: "Wide metrics and symmetric path steering"
+duration: 15
+summary: Raise the wide metric on both ends of the north link so traffic between r1 and r4 shifts symmetrically onto the south path.
+objectives:
+  - Explain why RFC 5305 wide metrics replaced narrow 6-bit metrics
+  - Steer traffic symmetrically across the diamond by updating outbound metrics on both ends of r1–r2
+
+checks:
+  - name: "Task 1: r1–r2 link carries Level 2 metric 50 on r1 (eth1)"
+    node: r1
+    cmd: show isis interface eth1 json
+    jq: '.areas[0].circuits[] | select(.interface.name=="eth1") | .interface.levels[0].metric'
+    equals: 50
+    hint: Check `show isis interface eth1` on r1.
+
+  - name: "Task 1: r1–r2 link carries Level 2 metric 50 on r2 (eth1)"
+    node: r2
+    cmd: show isis interface eth1 json
+    jq: '.areas[0].circuits[] | select(.interface.name=="eth1") | .interface.levels[0].metric'
+    equals: 50
+    hint: Check `show isis interface eth1` on r2; raise the metric on both ends of r1–r2 for symmetric routing.
+
+  - name: "Task 1: r1 routes to r4's loopback exclusively via the south path (r3)"
+    node: r1
+    cmd: show ip route 10.255.0.4/32 json
+    jq: '.["10.255.0.4/32"][0].nexthops | map(.ip) | sort | join(",")'
+    equals: "10.0.2.1"
+    hint: Check `show ip route 10.255.0.4/32` on r1.
+
+  - name: "Task 1: r4 routes to r1's loopback symmetrically via the south path (r3)"
+    node: r4
+    cmd: show ip route 10.255.0.1/32 json
+    jq: '.["10.255.0.1/32"][0].nexthops | map(.ip) | sort | join(",")'
+    equals: "10.0.4.0"
+    hint: Check `show ip route 10.255.0.1/32` on r4; if 10.0.3.0 is still present, r2's eth1 metric is still 10.

@@ -1,0 +1,11 @@
+type: reading
+title: "Multiprotocol BGP, Extended Next Hop, and convergence"
+level: advanced
+duration: 30
+tags: [bgp, mp-bgp, ipv6, rfc8950, bfd, add-path, graceful-restart, mrai, rfd]
+summary: How Multiprotocol BGP carries IPv6 and IPv4-over-IPv6 without tunnels, and how BFD, ADD-PATH, Graceful Restart, MRAI, and Route Flap Damping control convergence and stability.
+objectives:
+  - Explain how MP-BGP (RFC 4760) uses AFI/SAFI, MP_REACH_NLRI, and MP_UNREACH_NLRI to carry non-IPv4 routes
+  - Contrast RFC 2545 dual IPv6 next hops with RFC 8950 Extended Next Hop (IPv4 prefixes over an IPv6-only core without tunnels)
+  - Explain how BFD decouples sub-second failure detection from BGP Hold Timers and how ADD-PATH solves route-reflector path hiding
+  - Explain Graceful Restart (Capability 64, F bit, End-of-RIB), MRAI batching, and Route Flap Damping decay math (RFC 2439 / RFC 7196)

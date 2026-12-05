@@ -1,0 +1,136 @@
+title: "Group membership: IGMP and MLD"
+level: intermediate
+duration: 60
+tags: [multicast, igmp, mld, igmp-snooping, querier, frr, linux-bridge]
+summary: Turn on IGMP and MLD on a router, watch hosts report the groups they want, and see a switch stop flooding the channels nobody asked for.
+objectives:
+  - Map a multicast group to its Ethernet MAC address and find both on a host
+  - Explain how IGMP queries and reports tell a router which groups a LAN wants, and turn IGMP on
+  - Explain how IGMP snooping lets a switch send each group only to the ports that asked for it
+  - Predict which router becomes the IGMP querier, and why that router need not be the one forwarding
+  - Measure leave latency and shorten it, and say what IGMP version 3 changes about leaving
+  - Turn on MLD for IPv6 and compare it with IGMP
+
+topology:
+  nodes:
+    tv: {kind: host, config: tv.sh, label: "tv · head-end, 3 channels", pos: [60, 200]}
+    r1: {kind: frr, config: r1.conf, label: "r1 · TV router", pos: [230, 200]}
+    sw1: {kind: host, config: sw1.sh, label: "sw1 · LAN switch", pos: [410, 200]}
+    r2: {kind: frr, config: r2.conf, label: "r2 · second router", pos: [410, 50]}
+    h1: {kind: host, config: h1.sh, label: "h1 · set-top box", pos: [590, 120]}
+    h2: {kind: host, config: h2.sh, label: "h2 · older box (IGMPv2)", pos: [590, 290]}
+  links:
+    - tv:eth1 -- r1:eth1
+    - r1:eth2 -- sw1:eth1
+    - r2:eth1 -- sw1:eth2
+    - sw1:eth3 -- h1:eth1
+    - sw1:eth4 -- h2:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: the head-end LAN, IPv4
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: tv, iface: eth1}
+  - prefix: 2001:db8:1::/64
+    use: lan
+    description: the head-end LAN, IPv6
+    hosts:
+      - {ip: "2001:db8:1::1", node: r1, iface: eth1}
+      - {ip: "2001:db8:1::10", node: tv, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: the viewers' LAN behind sw1, IPv4
+    hosts:
+      - {ip: 192.168.2.1, node: r1, iface: eth2}
+      - {ip: 192.168.2.2, node: r2, iface: eth1}
+      - {ip: 192.168.2.10, node: h1, iface: eth1}
+      - {ip: 192.168.2.11, node: h2, iface: eth1}
+  - prefix: 2001:db8:2::/64
+    use: lan
+    description: the viewers' LAN behind sw1, IPv6
+    hosts:
+      - {ip: "2001:db8:2::1", node: r1, iface: eth2}
+      - {ip: "2001:db8:2::2", node: r2, iface: eth1}
+      - {ip: "2001:db8:2::10", node: h1, iface: eth1}
+      - {ip: "2001:db8:2::11", node: h2, iface: eth1}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: router loopbacks (r1 .1 is its own rendezvous point, r2 .2)
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+  - prefix: 2001:db8:ffff::/64
+    use: loopback
+    description: r1's IPv6 loopback, its own IPv6 rendezvous point
+    hosts:
+      - {ip: "2001:db8:ffff::1", node: r1, iface: lo}
+  - prefix: 239.1.1.0/24
+    use: multicast
+    description: "IPv4 channels from tv: 239.1.1.1 (channel 1), 239.1.1.2 (channel 2)"
+  - prefix: ff05::1:1/128
+    use: multicast
+    description: the IPv6 channel from tv
+
+checks:
+  - name: "Task 1: r1 has learned both channels on its LAN interface"
+    node: r1
+    cmd: show ip igmp groups json
+    jq: '[.eth2.groups[]?.group] | (index("239.1.1.1") != null and index("239.1.1.2") != null)'
+    equals: "true"
+    hint: "show ip igmp interface on r1: is IGMP running on eth2 at all?"
+  - name: "Task 1: channel 1 reaches h1"
+    node: h1
+    via: sh
+    cmd: timeout 5 tcpdump -ni eth1 -c 5 dst 239.1.1.1 2>&1 | grep -o "5 packets captured"
+    contains: "5 packets captured"
+    hint: "Run tcpdump -ni eth1 dst 239.1.1.1 on h1. Does r1 forward the group onto its LAN?"
+  - name: "Task 2: sw1 knows which port wants channel 1 and stops flooding it to h2"
+    node: sw1
+    via: sh
+    cmd: 'bridge -j mdb show | jq -e "[.[].mdb[]? | select(.grp == \"239.1.1.1\" and .port == \"eth3\")] | length > 0" >/dev/null && [ "$(timeout 3 tcpdump -lni eth4 -c 3 dst 239.1.1.1 2>/dev/null | grep -c UDP)" = 0 ] && echo SNOOPING'
+    contains: SNOOPING
+    hint: "bridge mdb show on sw1 lists the groups the switch has learned. Is it listening to IGMP at all?"
+  - name: "Task 3: r2 runs IGMP and has stood down: r1 is the querier"
+    node: r2
+    cmd: show ip igmp interface json
+    jq: '(.eth1.state // "off") + " " + (.eth1.querier // "other") + " " + (.eth1.querierIp // "")'
+    equals: "up other 192.168.2.1"
+    hint: "show ip igmp interface on r2: does r2 run IGMP on eth1, and who does it think the querier is?"
+  - name: "Task 4: r1 stops a group within one second of the last viewer leaving"
+    node: r1
+    cmd: show ip igmp interface eth2 json
+    jq: '.eth2.timerLastMemberQueryMsec <= 1000'
+    equals: "true"
+    hint: "show ip igmp interface eth2 on r1: Last Member Query Count times Last Member Query Time is the leave latency."
+  - name: "Task 5: r1 has learned the IPv6 channel by MLD on its LAN interface"
+    node: r1
+    cmd: show ipv6 mld groups json
+    jq: '[.eth2.groups[]?.group] | index("ff05::1:1") != null'
+    equals: "true"
+    hint: "show ipv6 mld interface on r1: is MLD running on eth2?"
+  - name: "Task 5: the IPv6 channel reaches h1"
+    node: h1
+    via: sh
+    cmd: timeout 5 tcpdump -ni eth1 -c 5 dst ff05::1:1 2>&1 | grep -o "5 packets captured"
+    contains: "5 packets captured"
+    hint: "Run tcpdump -ni eth1 dst ff05::1:1 on h1."
+
+tests:
+  - name: "Watch channel 1 on h1 (5 s)"
+    node: h1
+    cmd: timeout 5 tcpdump -ni eth1 dst 239.1.1.1
+    description: Channel 1's packets as they reach h1, if they do.
+  - name: "Is channel 1 flooded to h2? (5 s)"
+    node: h2
+    cmd: timeout 5 tcpdump -ni eth1 dst 239.1.1.1
+    description: h2 never asked for channel 1. Does it get it anyway?
+  - name: "h2 tunes to channel 1 for 5 s, then leaves"
+    node: h2
+    cmd: timeout 5 iperf -s -u -B 239.1.1.1 -i 1
+    description: A short join and leave. Capture on r1–sw1 with the filter igmp to see the leave and the queries after it.
+  - name: "Watch IGMP on the LAN (60 s)"
+    node: r1
+    cmd: timeout 60 tcpdump -lni eth2 igmp
+    description: Queries, reports and leaves on r1's LAN interface.

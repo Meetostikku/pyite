@@ -1,0 +1,89 @@
+# Check-in for 01-basics (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: 01-basics
+ask: 8
+pass: 6
+questions:
+  - q: A packet from client to web crosses two routers. What changes in it at each router?
+    options:
+      - The Ethernet source and destination addresses are rewritten; the IP addresses stay the same
+      - The IP destination is rewritten to the next router's address
+      - Nothing changes; routers pass the frame on exactly as it arrived
+    lab: basics-packets
+    why: Each router builds a new Ethernet frame for the next link, but the IP packet keeps its end-to-end addresses.
+  - q: What happens to a packet's TTL (Time To Live) as it crosses a router?
+    options:
+      - It goes down by one, so a packet caught in a loop is eventually dropped
+      - It is reset to 64 so the packet can travel further
+      - It only changes when the packet crosses a switch
+    lab: basics-packets
+    why: Every router lowers the TTL by one and drops the packet at zero, which stops endless loops.
+  - q: Many programs on one web server share one IP address. What tells the server a packet is for the web server program?
+    options:
+      - The destination TCP port, 80 for plain web traffic
+      - The source MAC address
+      - The TTL value
+    lab: basics-packets
+    why: Ports pick the program on a host, just as the IP address picks the host.
+  - q: How does a computer decide whether to send a packet straight to the destination or to its gateway?
+    options:
+      - It compares the destination with its own address and mask; outside its subnet means the gateway
+      - It always sends to the gateway first
+      - It asks the DNS server which way to go
+    lab: basics-ipv4-addressing
+    why: The mask says which addresses are on the local network; everything else goes to the default gateway.
+  - q: A PC on 192.168.1.0/24 was given mask /16 by mistake. Why can't it reach a server on 192.168.2.0/24?
+    options:
+      - It thinks the server is on its own LAN, so it sends ARP for the server instead of using the gateway
+      - The /16 mask makes its address invalid
+      - The router drops packets from hosts with a different mask
+    lab: basics-ipv4-addressing
+    why: With /16, 192.168.2.x looks local, so the PC never hands the packet to the router.
+  - q: How many addresses can hosts use in a /26 subnet?
+    options:
+      - 62, because 2 of the 64 are the network and broadcast addresses
+      - 64, because every address in the block can be used
+      - 26, one per bit of the prefix
+    lab: basics-ipv4-addressing
+    why: A /26 has 6 host bits, 64 addresses, minus the network and broadcast addresses.
+  - q: In what order are the four DHCP messages sent when a computer gets an address?
+    options:
+      - Discover, Offer, Request, Acknowledge
+      - Request, Offer, Discover, Acknowledge
+      - Offer, Discover, Acknowledge, Request
+    lab: basics-dhcp
+    why: The client discovers servers, they offer, the client requests one offer, and that server acknowledges it.
+  - q: Why can't PCs on one LAN get a DHCP address from a server on another LAN without help?
+    options:
+      - The Discover is a broadcast, and routers don't forward broadcasts; the router needs a DHCP relay
+      - DHCP only works on the switch the server is plugged into
+      - The server only answers PCs that already have an address
+    lab: basics-dhcp
+    why: A relay on the router turns the broadcast into a unicast to the server and says which LAN it came from.
+  - q: How does a DHCP server know which address pool to use for a request that came through a relay?
+    options:
+      - The relay writes its own address on that LAN into the request, and the server picks the matching pool
+      - It uses the client's MAC address to look up the LAN
+      - It always uses the first pool in its configuration
+    lab: basics-dhcp
+    why: The relay's address (giaddr) names the client's subnet, so the server can offer an address that fits it.
+  - q: A resolver has nothing cached and is asked for www.pyite.lab. Which servers does it ask, in order?
+    options:
+      - A root server, then the server for lab., then the server for pyite.lab.
+      - The server for pyite.lab. directly, because the name ends in it
+      - Its default gateway, which knows every name
+    lab: basics-dns
+    why: Each level refers the resolver one step down the tree until it reaches the server that holds the name.
+  - q: What does the TTL on a DNS record control?
+    options:
+      - How long resolvers may keep the answer in their cache before asking again
+      - How many routers the DNS reply may cross
+      - How long the server waits before answering
+    lab: basics-dns
+    why: A DNS TTL is a caching time, so lowering it before a change makes the change reach users sooner.
+  - q: A user says a website is down. Which single test tells you quickly whether it's a DNS problem?
+    options:
+      - Look the name up directly, then reach the site by its IP address; if the address works, DNS is the problem
+      - Restart the web server and see if it comes back
+      - Ping the default gateway
+    lab: basics-troubleshooting
+    why: Splitting "find the address" from "reach the address" tells you which half of the problem you have.

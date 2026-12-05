@@ -1,0 +1,42 @@
+title: "Why 128-bit SIDs are costly, and how F3216 NEXT-C-SID packs them"
+aliases: [srv6-04-usid-01-f3216-locator]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Configure F3216 NEXT-C-SID uSID locators on r1–r5, advertise them in IS-IS, and inspect the /48 shift-and-forward uN routes in Linux.
+objectives:
+  - Explain why uncompressed 128-bit SRv6 SID lists create MTU and ASIC parser pressure, and how RFC 9800 F3216 NEXT-C-SID packs six uSIDs into one address
+  - Configure F3216 uSID locators and IS-IS SRv6 on FRR 10.4 and explain why Linux installs a /48 uN route instead of /128
+
+checks:
+  - name: "Baseline: h1 reaches h2 (2001:db8:2::10) over the south shortest path"
+    node: h1
+    via: sh
+    cmd: "ping -6 -c2 -W1 2001:db8:2::10"
+    contains: " 0% packet loss"
+    hint: Check `show isis neighbor` and `show ipv6 route` on r1–r5.
+
+  - name: "Task 1: r2 configures F3216 uSID locator MAIN (32/16/16, behavior usid)"
+    node: r2
+    cmd: show segment-routing srv6 locator json
+    jq: '.locators[] | select(.name=="MAIN") | (.prefix + "|" + (.blockBitsLength|tostring) + "|" + (.nodeBitsLength|tostring) + "|" + (.behavior // ""))'
+    equals: "fc00:0:2::/48|32|16|usid"
+    hint: Run `show segment-routing srv6 locator MAIN detail` on r2; set `format usid-f3216` and `behavior usid`.
+
+  - name: "Task 1: r1 sees all five SRv6 uSID nodes in IS-IS"
+    node: r1
+    cmd: show isis segment-routing srv6 node
+    regex: "(?s)0000\\.0000\\.0001.*0000\\.0000\\.0002.*0000\\.0000\\.0003.*0000\\.0000\\.0004.*0000\\.0000\\.0005"
+    hint: Enable `segment-routing srv6` with `locator MAIN` and `interface lo` under `router isis core` on r1–r5.
+
+  - name: "Task 1: r2 programs a Linux NEXT-C-SID (uN) shift-and-forward route for fc00:0:2::/48"
+    node: r2
+    via: sh
+    cmd: "ip -6 route show fc00:0:2::/48"
+    contains: "flavors next-csid"
+    hint: Check `ip -6 route show fc00:0:2::/48` on r2; `behavior usid` + `interface lo` installs `seg6local action End flavors next-csid`.
+
+  - name: "Task 1: r3 programs a Linux NEXT-C-SID (uN) shift-and-forward route for fc00:0:3::/48"
+    node: r3
+    via: sh
+    cmd: "ip -6 route show fc00:0:3::/48"
+    contains: "flavors next-csid"
+    hint: Check `ip -6 route show fc00:0:3::/48` on r3.

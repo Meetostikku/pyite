@@ -1,0 +1,15 @@
+set / routing-policy prefix-set tenant-prefixes prefix 192.168.10.0/24 mask-length-range exact
+set / routing-policy prefix-set wan-prefixes prefix 203.0.113.0/24 mask-length-range exact
+set / routing-policy policy export-tenant statement 10 match prefix prefix-set tenant-prefixes
+set / routing-policy policy export-tenant statement 10 action policy-result accept
+set / routing-policy policy export-tenant default-action policy-result reject
+set / routing-policy policy import-wan statement 10 match prefix prefix-set wan-prefixes
+set / routing-policy policy import-wan statement 10 action policy-result accept
+set / routing-policy policy import-wan default-action policy-result reject
+set / network-instance tenant-a protocols bgp autonomous-system 65102
+set / network-instance tenant-a protocols bgp router-id 10.255.0.12
+set / network-instance tenant-a protocols bgp afi-safi ipv4-unicast admin-state enable
+set / network-instance tenant-a protocols bgp group external peer-as 65200
+set / network-instance tenant-a protocols bgp group external import-policy [ import-wan ]
+set / network-instance tenant-a protocols bgp group external export-policy [ export-tenant ]
+set / network-instance tenant-a protocols bgp neighbor 10.0.100.1 peer-group external

@@ -1,0 +1,21 @@
+title: "Point-to-point network type on transit links"
+aliases: [ospf-adjacencies-03-p2p]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Configure the direct r1–r2 /31 Ethernet link as OSPF point-to-point to skip DR/BDR election and Wait Timer, and observe the adjacency stop in ExStart.
+objectives:
+  - Explain why two-router Ethernet transit links should use OSPF network type point-to-point
+  - Configure OSPF point-to-point interfaces on both SR Linux and FRR
+
+checks:
+  - name: "Task 1: r1 ethernet-1/2.0 is configured as OSPF point-to-point in Area 0"
+    node: r1
+    cmd: info from state network-instance default protocols ospf instance main area 0.0.0.0 interface ethernet-1/2.0 | as json
+    jq: '.["interface-type"]'
+    equals: "point-to-point"
+    hint: Check `show network-instance default protocols ospf interface detail` on r1 for ethernet-1/2.0.
+  - name: "Task 1: r2 eth2 is configured as OSPF point-to-point in Area 0"
+    node: r2
+    cmd: show ip ospf interface eth2 json
+    jq: '.interfaces.eth2.networkType'
+    equals: "POINTOPOINT"
+    hint: Check `show ip ospf interface eth2` on r2.

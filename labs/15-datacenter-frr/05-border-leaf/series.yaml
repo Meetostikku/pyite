@@ -1,0 +1,112 @@
+title: Border leaf and external connectivity
+level: advanced
+tags: [datacenter, evpn, vxlan, border-leaf, ebgp, vrf-lite, default-route, route-leaking, frr]
+summary: Connect an EVPN-VXLAN tenant IP-VRF to an external FRR WAN router via a dedicated FRR border leaf using VRF-lite eBGP, EVPN Route Type 5 re-origination, and default-route injection.
+
+topology:
+  nodes:
+    spine1:  {kind: frr,  config: spine1.conf,  label: "Spine · RR",        pos: [220, 90]}
+    spine2:  {kind: frr,  config: spine2.conf,  label: "Spine · RR",        pos: [440, 90]}
+    leaf1:   {kind: frr,  config: leaf1.conf, init: leaf1-init.sh, label: "Leaf1 · Tenant A",  pos: [200, 260]}
+    border1: {kind: frr,  config: border1.conf, label: "Border1 · AS65102", pos: [460, 260]}
+    wan1:    {kind: frr,  config: wan1.conf,   label: "WAN1 · AS65200",    pos: [660, 260]}
+    h1:      {kind: host, config: h1.sh,       label: "192.168.10.10",     pos: [200, 410]}
+    ext1:    {kind: host, config: ext1.sh,     label: "203.0.113.10",      pos: [660, 410]}
+  links:
+    - leaf1:eth1 -- spine1:eth1
+    - leaf1:eth2 -- spine2:eth1
+    - border1:eth1 -- spine1:eth2
+    - border1:eth2 -- spine2:eth2
+    - leaf1:eth3 -- h1:eth1
+    - border1:eth3 -- wan1:eth1
+    - wan1:eth2 -- ext1:eth1
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: leaf1 ↔ spine1 underlay link
+    hosts:
+      - {ip: 10.0.1.0, node: leaf1, iface: eth1}
+      - {ip: 10.0.1.1, node: spine1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: leaf1 ↔ spine2 underlay link
+    hosts:
+      - {ip: 10.0.2.0, node: leaf1, iface: eth2}
+      - {ip: 10.0.2.1, node: spine2, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: border1 ↔ spine1 underlay link
+    hosts:
+      - {ip: 10.0.3.0, node: border1, iface: eth1}
+      - {ip: 10.0.3.1, node: spine1, iface: eth2}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: border1 ↔ spine2 underlay link
+    hosts:
+      - {ip: 10.0.4.0, node: border1, iface: eth2}
+      - {ip: 10.0.4.1, node: spine2, iface: eth2}
+  - prefix: 10.0.100.0/31
+    use: p2p
+    description: border1 ↔ wan1 external VRF-lite eBGP handoff (tenant-a)
+    hosts:
+      - {ip: 10.0.100.0, node: border1, iface: eth3}
+      - {ip: 10.0.100.1, node: wan1, iface: eth1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: spine1 loopback (EVPN RR1)
+    hosts:
+      - {ip: 10.255.0.1, node: spine1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: spine2 loopback (EVPN RR2)
+    hosts:
+      - {ip: 10.255.0.2, node: spine2, iface: lo}
+  - prefix: 10.255.0.11/32
+    use: loopback
+    description: leaf1 loopback (VTEP1)
+    hosts:
+      - {ip: 10.255.0.11, node: leaf1, iface: lo}
+  - prefix: 10.255.0.12/32
+    use: loopback
+    description: border1 loopback (Border VTEP)
+    hosts:
+      - {ip: 10.255.0.12, node: border1, iface: lo}
+  - prefix: 10.255.0.20/32
+    use: loopback
+    description: wan1 loopback (AS65200 router-id)
+    hosts:
+      - {ip: 10.255.0.20, node: wan1, iface: lo}
+  - prefix: 198.51.100.1/32
+    use: loopback
+    description: Simulated Internet service on wan1 (reachable via 0.0.0.0/0 default route)
+    hosts:
+      - {ip: 198.51.100.1, node: wan1, iface: lo}
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: Tenant A internal subnet on leaf1 (L2 VNI 10010, L3 VNI 50000)
+    hosts:
+      - {ip: 192.168.10.1, node: leaf1, iface: br10}
+      - {ip: 192.168.10.10, node: h1, iface: eth1}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: External partner network behind wan1
+    hosts:
+      - {ip: 203.0.113.1, node: wan1, iface: eth2}
+      - {ip: 203.0.113.10, node: ext1, iface: eth1}
+
+tests:
+  - name: "Ping h1 → ext1 (203.0.113.10)"
+    node: h1
+    cmd: ping -c 5 -W 1 203.0.113.10
+    record: 1m
+    description: Test external connectivity from Tenant A host h1 through border1 and wan1 to ext1.
+  - name: "Traceroute h1 → ext1"
+    node: h1
+    cmd: traceroute -n -q1 -w1 203.0.113.10
+    trace: true
+    description: Trace the path from h1 across L3 VNI 50000 to border1, then over VRF-lite eBGP to wan1 and ext1.
+  - name: "Ping h1 → Internet service (198.51.100.1 via default route)"
+    node: h1
+    cmd: ping -c 4 -W 1 198.51.100.1
+    description: Confirm h1 reaches an unadvertised external IP using the EVPN Type 5 default route 0.0.0.0/0.

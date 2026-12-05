@@ -1,0 +1,38 @@
+#!/bin/bash
+# nf-traffic - low-rate test traffic for PYITE labs.
+#   nf-traffic ping   <dst>                 5 pings, one line summary
+#   nf-traffic probe  <dst> [tcp:22,tcp:80,udp:53,...]   reachability per port (ACL/firewall testing)
+#   nf-traffic web    <dst> [count]         HTTP GETs to port 80
+#   nf-traffic dns    <dst>                 a DNS-shaped UDP request to port 53
+#   nf-traffic iperf  <dst> [rate] [secs]   iperf3 TCP at a capped rate (default 5M for 10s)
+#   nf-traffic udp    <dst> <port> [rate]   iperf3 UDP at a capped rate
+#   nf-traffic mix    <dst> [secs]          background client mix: ping + web + dns + small iperf
+#   nf-traffic stop                         stop background mixes
+set -u
+cmd=${1:-help}; dst=${2:-}
+need() { [[ -n "$dst" ]] || { echo "usage: nf-traffic $cmd <dst> ..."; exit 2; }; }
+case "$cmd" in
+  ping) need; ping -c5 -i0.2 -W1 "$dst" | tail -2 ;;
+  probe) need
+    for spec in $(echo "${3:-tcp:22,tcp:80,tcp:443,udp:53}" | tr , ' '); do
+      proto=${spec%%:*}; port=${spec##*:}
+      if [[ $proto == tcp ]]; then
+        if nc -z -w2 "$dst" "$port" 2>/dev/null; then r=open; else r=blocked; fi
+      else
+        out=$(echo probe | timeout 3 socat -T2 - "UDP:$dst:$port" 2>/dev/null)
+        [[ -n "$out" ]] && r=open || r=blocked
+      fi
+      printf '%-15s %5s/%s %s\n' "$dst" "$port" "$proto" "$r"
+    done ;;
+  web) need; for i in $(seq "${3:-5}"); do curl -s -o /dev/null -m3 -w "%{http_code} %{time_total}s\n" "http://$dst/" || echo "fail"; sleep 0.5; done ;;
+  dns) need; echo query | timeout 3 socat -T2 - "UDP:$dst:53" || echo "no answer" ;;
+  iperf) need; iperf3 -c "$dst" -b "${3:-5M}" -t "${4:-10}" | tail -4 ;;
+  udp) need; iperf3 -c "$dst" -u -p 5201 -b "${4:-1M}" -t 10 | tail -4 ;;
+  mix) need; secs=${3:-300}
+    ( end=$((SECONDS+secs)); while (( SECONDS < end )); do
+        ping -c1 -W1 "$dst" >/dev/null; curl -s -o /dev/null -m2 "http://$dst/"
+        echo q | timeout 2 socat -T1 - "UDP:$dst:53" >/dev/null 2>&1; sleep 1; done ) >/dev/null 2>&1 &
+    echo "client mix to $dst running for ${secs}s (pid $!)" ;;
+  stop) pkill -f "nf-traffic mix" ; pkill -f "SECONDS" ; echo stopped ;;
+  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
+esac

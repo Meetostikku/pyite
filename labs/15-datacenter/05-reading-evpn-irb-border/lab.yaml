@@ -1,0 +1,12 @@
+type: reading
+title: "EVPN routing, symmetric IRB and border leaves"
+level: advanced
+duration: 25
+tags: [datacenter, evpn, irb, anycast-gateway, ip-vrf, l3vni, route-type-5, rmac, border-leaf, vrf-lite]
+summary: How distributed anycast gateways eliminate hairpinned routing, why symmetric IRB with an L3 VNI and Router's MAC scales better than asymmetric IRB, how EVPN Route Type 5 advertises subnets, and how border leaves bridge EVPN to external WAN routers.
+objectives:
+  - Explain how a distributed anycast gateway lets every leaf act as the first-hop router for a stretched subnet
+  - Contrast asymmetric IRB (route-bridge) with symmetric IRB (route-route) and explain why symmetric IRB saves MAC and ARP table scale
+  - Trace a packet across an L3 VNI using the EVPN Router's MAC Extended Community and explain why spines are hidden from traceroute
+  - Describe the EVPN Route Type 5 (IP Prefix Route) fields and the RFC 9136 Interface-less IP-VRF-to-IP-VRF model
+  - Explain how a border leaf connects a tenant IP-VRF to an external WAN router via VRF-lite eBGP and default-route injection

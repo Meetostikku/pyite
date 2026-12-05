@@ -1,0 +1,21 @@
+title: "Hello packets and the neighbor state machine"
+aliases: [ospf-adjacencies-01-hellos]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Find why two FRR routers on a shared Area 0 LAN refuse to peer, fix the Hello/Dead timer mismatch, and trace the RFC 2328 neighbor state machine from Down to Full.
+objectives:
+  - Identify the Hello packet fields that must match for an OSPF adjacency to form
+  - Trace the RFC 2328 neighbor state machine from Down to Full
+
+checks:
+  - name: "Task 1: r4 uses default 10 s Hello / 40 s Dead timers on eth1"
+    node: r4
+    cmd: show ip ospf interface eth1 json
+    jq: '(.interfaces.eth1.timerMsecs | tostring) + "|" + (.interfaces.eth1.timerDeadSecs | tostring)'
+    equals: "10000|40"
+    hint: Inspect `show ip ospf interface eth1` on r4 and compare Hello and Dead intervals with r2.
+  - name: "Task 1: r4 reaches Full OSPF adjacency with r2 across the shared LAN"
+    node: r4
+    cmd: show ip ospf neighbor json
+    jq: '.neighbors["10.255.0.2"][0].converged'
+    equals: "Full"
+    hint: Check `show ip ospf neighbor` on r4; r2 and r4 must agree on Hello and Dead intervals.

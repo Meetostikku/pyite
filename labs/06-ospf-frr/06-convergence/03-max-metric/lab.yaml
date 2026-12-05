@@ -1,0 +1,26 @@
+title: "Graceful maintenance with stub-router max-metric (RFC 6987)"
+duration: 15
+summary: Drain transit traffic cleanly off r2 using RFC 6987 administrative max-metric (65535), verify traffic shifts to the south path via r3, and confirm r2's loopback stays reachable.
+objectives:
+  - Explain how RFC 6987 stub-router advertisement raises transit link metrics to 65535 without withdrawing stub prefixes
+  - Drain transit traffic off r2 cleanly for maintenance while keeping management reachability to r2's loopback
+
+checks:
+  - name: "Task 1: r2 advertises RFC 6987 max-metric (65535) on transit links in its Router-LSA"
+    node: r4
+    cmd: show ip ospf database router 10.255.0.2
+    contains: "TOS 0 Metric: 65535"
+    hint: Check `show ip ospf database router 10.255.0.2` on r4 and confirm `max-metric router-lsa administrative` on r2.
+  - name: "Task 1: r1 drains h2 traffic (192.168.2.0/24) onto the south path via r3 (10.0.2.1)"
+    node: r1
+    cmd: show ip route 192.168.2.0/24 json
+    jq: '[.["192.168.2.0/24"][]? | select(.protocol == "ospf") | .nexthops[] | .ip] | sort | join(",")'
+    equals: "10.0.2.1"
+    hint: Check `show ip route 192.168.2.0/24` on r1.
+  - name: "Task 1: r2's loopback (10.255.0.2) remains reachable from h1 while r2 is drained"
+    baseline: true   # a guard: passes from the start, must still pass after the task
+    node: h1
+    via: sh
+    cmd: ping -c2 -W1 10.255.0.2
+    contains: " 0% packet loss"
+    hint: Stub-router max-metric raises only transit links to 65535, leaving stub/loopback prefixes reachable.

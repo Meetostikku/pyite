@@ -1,0 +1,28 @@
+title: "Port roles, path cost and convergence"
+duration: 25
+summary: Work out which port blocks and why, move the blocked link with path cost, then pull a cable and count how long classic spanning tree takes to recover.
+objectives:
+  - Name each port's role (root, designated, blocked) and explain how path cost and bridge ID decide it
+  - Move the blocked link by raising a port's path cost
+  - Measure 802.1D convergence after a link failure and explain where the 30 seconds go, and how RSTP avoids them
+
+checks:
+  - name: "Task 1: sw3's port to sw1 costs 19"
+    node: sw3
+    via: sh
+    cmd: bridge -d -j link show dev eth1
+    jq: '.[0].cost == 19'
+    hint: Run bridge link show on sw3 and look at the cost on eth1.
+  - name: "Task 1: sw3 reaches the root through sw2 (root port eth2, path cost 4)"
+    node: sw3
+    via: sh
+    cmd: ip -d -j link show br0
+    jq: '.[0].linkinfo.info_data | .root_port == 2 and .root_path_cost == 4'
+    hint: Run brctl showstp br0 on sw3. Which port is the root port, and what does each path cost?
+  - name: "Task 1: sw3 blocks its port to sw1"
+    node: sw3
+    via: sh
+    cmd: bridge -d -j link show dev eth1
+    jq: '.[0].state'
+    equals: blocking
+    hint: Run bridge link show on sw3.

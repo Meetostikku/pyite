@@ -1,0 +1,22 @@
+title: Symmetric IRB, L3 VNI, and the Router's MAC
+aliases: [dc-evpn-irb-03-symmetric-irb-l3vni]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Attach a routed Layer 3 VNI (50000) to ip-vrf tenant-a on both leaves to prepare symmetric IRB forwarding.
+objectives:
+  - Compare asymmetric IRB (route-bridge) and symmetric IRB (route-route) and explain the role of the Router's MAC
+  - Configure routed tunnel interface vxlan1.500 (L3 VNI 50000) and bind it to ip-vrf tenant-a on leaf1 and leaf2
+
+checks:
+  - name: "Task 1: leaf1 has routed VXLAN interface vxlan1.500 (L3 VNI 50000) bound to ip-vrf tenant-a"
+    node: leaf1
+    cmd: info from state tunnel-interface vxlan1 vxlan-interface 500 | as json
+    jq: '(.type // "") + "|" + ((.ingress.vni // 0) | tostring) + "|" + (.["oper-state"] // "")'
+    equals: "routed|50000|up"
+    hint: Check `show tunnel-interface vxlan1 vxlan-interface brief` and verify vxlan1.500 is attached to network-instance tenant-a on leaf1.
+
+  - name: "Task 1: leaf2 has routed VXLAN interface vxlan1.500 (L3 VNI 50000) bound to ip-vrf tenant-a"
+    node: leaf2
+    cmd: info from state tunnel-interface vxlan1 vxlan-interface 500 | as json
+    jq: '(.type // "") + "|" + ((.ingress.vni // 0) | tostring) + "|" + (.["oper-state"] // "")'
+    equals: "routed|50000|up"
+    hint: Check `show tunnel-interface vxlan1 vxlan-interface brief` and verify vxlan1.500 is attached to network-instance tenant-a on leaf2.

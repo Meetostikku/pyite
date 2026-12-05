@@ -1,0 +1,21 @@
+title: RFC 2545 IPv6 next hops and RFC 8950 Extended Next Hop
+aliases: [bgp-ipv6-mpbgp-02-extended-nexthop]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Compare RFC 2545 IPv6 next-hop encoding across FRR and SR Linux, then enable RFC 8950 Extended Next Hop Encoding on r1–r2.
+objectives:
+  - Inspect RFC 2545 dual IPv6 next-hop encoding (global and link-local) in MP_REACH_NLRI
+  - Enable RFC 8950 Extended Next Hop Encoding (Capability 5) between SR Linux and FRR
+
+checks:
+  - name: "Task 1: r1 negotiates EXT_NH_ENCODING (RFC 8950 Capability 5) with r2"
+    node: r1
+    cmd: info from state network-instance default protocols bgp neighbor 2001:db8:0:1::1 received-capabilities
+    contains: "EXT_NH_ENCODING"
+    hint: Enable advertise/receive-ipv6-next-hops on r1 and `capability extended-nexthop` on r2.
+
+  - name: "Task 1: r2 learns 192.168.1.0/24 from r1 with an IPv6 next hop (2001:db8:0:1::)"
+    node: r2
+    cmd: show bgp ipv4 unicast 192.168.1.0/24 json
+    jq: '.paths[0].nexthops[0].ip // ""'
+    equals: "2001:db8:0:1::"
+    hint: Check `show bgp ipv4 unicast` on r2; ensure ipv4-unicast is activated on both r1 and r2 and local-v4 is exported.
