@@ -1,0 +1,663 @@
+# Getting an address: DHCP
+
+## Scenario
+
+In `basics-ipv4-addressing` you typed every address by hand. That doesn't scale to an office of 500 laptops
+that come and go every day. **DHCP** (Dynamic Host Configuration Protocol) lets a computer ask the
+network for an address, and get its gateway and other settings with it.
+
+This office has one DHCP server, `dhcp`, on local area network (LAN) B. LAN B's `pc3` can use it straight away. LAN A's
+`pc1` and `pc2` are on the other side of a router, and that turns out to matter. You'll get all
+three online, then give `pc2` an address of its own.
+
+| Node | Role | Addresses |
+|---|---|---|
+| `pc1`, `pc2` | PCs on LAN A, behind the router | none yet: they'll ask |
+| `sw1`, `sw2` | switches for LAN A and LAN B | none needed |
+| `r1` | router (SR Linux) | e1-1 `192.168.10.1/24` (LAN A); e1-2 `192.168.20.1/24` (LAN B) |
+| `dhcp` | the DHCP server (dnsmasq) | `192.168.20.5/24` |
+| `pc3` | a PC on LAN B, next to the server | none yet |
+
+The server hands out `.100`–`.150` on each LAN, with a 10-minute lease.
+
+## Concepts for this lab
+
+This lab shows how hosts obtain addresses automatically without manual configuration, how a router
+carries Dynamic Host Configuration Protocol (DHCP) requests across subnets, how servers pin stable
+addresses to specific devices, and why DHCP is vulnerable to rogue servers. For the full protocol
+walkthrough alongside the Domain Name System (DNS), see `basics-reading-dhcp-dns`.
+
+### Discover, Offer, Request, Acknowledge (DORA) and DHCP message fields
+
+A newly connected device has no Internet Protocol (IP) address, no subnet mask, no default gateway,
+and no idea where the DHCP server lives; all it knows is its own 48-bit Media Access Control (MAC)
+address. DHCP (Request for Comments, RFC, 2131) solves this bootstrap problem using User Datagram
+Protocol (UDP) **port 67** (servers and relays) and **port 68** (clients), inherited from the
+Bootstrap Protocol (BOOTP, RFC 951). Because the client has no IP yet, it sends from `0.0.0.0:68`
+to the limited broadcast address `255.255.255.255:67` (destination MAC `ff:ff:ff:ff:ff:ff`).
+
+The initial lease exchange uses four messages (**Discover, Offer, Request, Acknowledge, DORA**):
+
+1. **`DHCPDISCOVER`:** the client broadcasts to locate any available DHCP server on the LAN.
+2. **`DHCPOFFER`:** each server that hears the request proposes an available IP in `yiaddr` along
+   with subnet mask, router, and lease-time options.
+3. **`DHCPREQUEST`:** the client picks one offer and **broadcasts** its choice, naming the chosen
+   server in Option 54 (Server Identifier). Broadcasting this step is deliberate: every *other*
+   server hears that it was not selected and immediately returns its offered IP to its pool.
+4. **`DHCPACK`:** the chosen server commits the lease and confirms the options (or sends
+   **`DHCPNAK`** if the requested IP is no longer valid). Clients can also send **`DHCPDECLINE`**
+   (if an Address Resolution Protocol probe finds the offered IP already in use),
+   **`DHCPRELEASE`** (returning a lease early), or **`DHCPINFORM`** (requesting only options when
+   an IP is configured statically).
+
+```figure
+type: header
+title: DHCP message (RFC 2131, options RFC 2132)
+fields:
+  - {name: Operation, short: op, bits: 8, about: "1 is a request from a client, 2 is a reply from a server"}
+  - {name: Hardware Type, short: htype, bits: 8, value: 1, about: "Kind of link: 1 is Ethernet"}
+  - {name: Hardware Address Length, short: hlen, bits: 8, value: 6, about: "MAC address size in bytes"}
+  - {name: Hops, bits: 8, about: "Added to by each relay agent"}
+  - {name: Transaction ID, short: xid, bits: 32, about: "Random number that matches replies to the client's request"}
+  - {name: Seconds, short: secs, bits: 16, about: "Seconds since the client began getting an address"}
+  - {name: Broadcast, short: B, bits: 1, highlight: true, about: "Client asks the server to broadcast its replies"}
+  - {name: Must Be Zero, short: MBZ, bits: 15, about: "Reserved for future use"}
+  - {name: Client IP Address, short: ciaddr, bits: 32, about: "Client's current IP, only when it already holds a lease"}
+  - {name: Your IP Address, short: yiaddr, bits: 32, about: "The address the server is offering or assigning"}
+  - {name: Server IP Address, short: siaddr, bits: 32, about: "Next server for network boot"}
+  - {name: Relay IP Address, short: giaddr, bits: 32, about: "Gateway address, filled in by a DHCP relay"}
+  - {name: Client Hardware Address, short: chaddr, bytes: 16, about: "Client's MAC address, padded to 16 bytes"}
+  - {name: Server Host Name, short: sname, bytes: 64, about: "Optional name of the boot server"}
+  - {name: Boot File Name, short: file, bytes: 128, about: "Optional name of a boot file"}
+  - {name: Magic Cookie, bytes: 4, value: "0x63825363", about: "Fixed value that marks the start of the options"}
+  - {name: Options, bytes: var, about: "Type-Length-Value settings: message type, mask, router, DNS, lease time"}
+```
+
+Every DHCP packet shares the same fixed header: `op` (`1` request, `2` reply), `hops` (incremented
+by relays), `xid` (a random 32-bit transaction ID matching replies to the client's request), `flags`
+(broadcast bit `0x8000` when the client cannot yet receive unicast), `ciaddr` (client's current IP,
+`0.0.0.0` during initial DORA and filled in during renewals), `yiaddr` ("your" IP offered by the
+server), `giaddr` (relay gateway IP), and `chaddr` (client MAC). After the 4-byte magic cookie
+`0x63825363`, Type-Length-Value (TLV) **options** (RFC 2132) carry the actual settings: Option `53`
+Message Type, `1` Subnet Mask, `3` Router, `6` DNS server, `51` Lease Time, `54` Server ID, `55`
+Parameter Request List, `58` T1, and `59` T2.
+
+### Lease lifecycle (T1, T2) and reservations
+
+Addresses are **leased**, not permanently given away, so devices that unplug without warning
+eventually return their IPs to the pool. A client moves through six main states (RFC 2131 §4.4): `INIT`
+→ `SELECTING` → `REQUESTING` → `BOUND` → `RENEWING` → `REBINDING`, plus `INIT-REBOOT` and
+`REBOOTING` for a client that restarts and asks for the address it had before. On a 10-minute (600 s) lease,
+the client stays `BOUND` until **T1** (50%, 5:00), when it unicasts a `DHCPREQUEST` directly to the
+original server (`RENEWING`). If that server is unreachable by **T2** (87.5%, 8:45), the client
+broadcasts a `DHCPREQUEST` to any server (`REBINDING`). If the lease expires at 10:00 without an
+Acknowledgement (ACK), the client strips the IP and returns to `INIT`.
+
+```mermaid
+stateDiagram-v2
+  [*] --> INIT
+  INIT --> SELECTING: send DISCOVER
+  SELECTING --> REQUESTING: receive OFFER, send REQUEST
+  REQUESTING --> BOUND: receive ACK
+  REQUESTING --> INIT: receive NAK
+  BOUND --> RENEWING: T1, unicast REQUEST
+  RENEWING --> BOUND: receive ACK
+  RENEWING --> REBINDING: T2, broadcast REQUEST
+  REBINDING --> BOUND: receive ACK
+  REBINDING --> INIT: lease expires or NAK
+```
+
+When a printer or server needs the same IP every time, the administrator configures a **reservation**
+keyed on the client's MAC (`chaddr`). Placing reservations outside the dynamic pool prevents the
+pool from ever colliding with them, while still delivering mask, gateway, and DNS centrally.
+
+### DHCP relay (`giaddr`) and rogue servers
+
+Because routers never forward `255.255.255.255` broadcasts, a central DHCP server on LAN B cannot
+hear clients on LAN A. A **DHCP relay agent** (RFC 1542) on the router listens on UDP 67 on LAN A,
+increments `hops`, stamps its own LAN A interface IP into **`giaddr`**, and unicasts the packet
+(UDP 67 → 67) to the server. That single `giaddr` field tells the server both **which subnet pool**
+to draw from and **which router IP** to send the unicast reply back to. On SR Linux, `show`/state
+counters (`client-packets-received`, `client-packets-relayed`, `server-packets-received`,
+`server-packets-relayed`) show whether requests are leaving the relay and whether replies are
+returning.
+
+Because standard DHCP has no server authentication, any device on a LAN can run a **rogue DHCP
+server**. A local rogue often answers faster than a relayed corporate server and can hand out a
+malicious Option 3 (Router) to intercept or blackhole traffic; switches defend against this with
+**DHCP snooping** (`switching-l2-security`).
+
+## Before you start
+
+- `basics-ipv4-addressing`: address, prefix length, gateway, broadcast, Address Resolution Protocol (ARP).
+
+On the PCs, `udhcpc -i eth1 -n -q` asks for an address once and stops: `-n` means give up if nobody
+answers, `-q` means quit once the address is set. `eth0` is the lab's management network: ignore it.
+
+## Part 1 — Asking for an address
+
+### The idea
+
+A computer that has just plugged in knows almost nothing about the network. It doesn't have an
+address, a gateway, or the address of a DHCP server. The one thing it does know is its own Media Access Control (MAC)
+address, which came with its network card.
+
+That leaves it with a problem: it can't send to a server it doesn't know, from an
+address it doesn't have. So it **broadcasts**: it shouts to everyone on its LAN, using `0.0.0.0` as
+its own address and `255.255.255.255` as the destination. Any DHCP server that hears it can answer.
+
+The conversation has four messages, known as **DORA** (Discover, Offer, Request, Acknowledge):
+
+```mermaid
+sequenceDiagram
+  participant P as pc3
+  participant S as dhcp
+  P->>S: DISCOVER (broadcast): any servers?
+  S->>P: OFFER: you could have .140
+  P->>S: REQUEST (broadcast): I'll take .140
+  S->>P: ACK: it's yours for 10 minutes
+```
+
+The `REQUEST` is broadcast too, even though `pc3` now knows the server. That way any *other* server
+that made an offer hears that it wasn't picked and can put its address back in the pool.
+
+It's like arriving at a hotel. You ask at the desk for a room (discover), you're offered one
+(offer), you say yes (request), and you get the key card, valid until checkout (ack). The
+analogy breaks in one place: you can renew a DHCP lease from your room, without going back to the
+desk.
+
+### See it
+
+**Predict:** `pc3` has no Internet Protocol (IP) address yet and doesn't know `dhcp`'s address. What source and
+destination IP addresses will appear in its first `DISCOVER` packet?
+
+Capture on the `dhcp`–`sw2` link with the filter `udp port 67 or udp port 68`, then:
+
+```bash on:pc3
+udhcpc -i eth1 -n -q
+ip -br addr show eth1
+ip route
+```
+
+```text
+udhcpc: broadcasting discover
+udhcpc: broadcasting select for 192.168.20.140, server 192.168.20.5
+udhcpc: lease of 192.168.20.140 obtained from 192.168.20.5, lease time 600
+```
+
+**Task 1.** Give `pc3` a DHCP lease on LAN B, with `r1` as its gateway.
+
+### What happened
+
+`pc3` got more than an address. The server's log (**The server's log** in the Tests panel) lists
+everything that came with it:
+
+```text
+DHCPACK(eth1) 192.168.20.140 aa:c1:ab:d5:7d:e8
+sent option: 51 lease-time  10m
+sent option: 58 T1  5m
+sent option: 59 T2  8m45s
+sent option:  1 netmask  255.255.255.0
+sent option:  3 router  192.168.20.1
+```
+
+Every DHCP message has the same layout, whichever of the four it is. Open the Acknowledgement (ACK) in your capture
+and look for these fields:
+
+| Field | Means | In the ACK to `pc3` |
+|---|---|---|
+| `xid` (transaction ID) | a random number the client picks, so it can match answers to its question | the same in all four messages |
+| `chaddr` (client hardware address) | the client's MAC: who is asking | `pc3`'s MAC |
+| `ciaddr` (client address) | the address the client already has, if any | `0.0.0.0` |
+| `yiaddr` ("your" address) | the address the server is giving out | `192.168.20.140` |
+| `giaddr` (gateway address) | filled in by a relay (Part 2) | `0.0.0.0`: no relay here |
+| Message type, option 53 | which of the four messages this is | ACK |
+
+The netmask and router are exactly the two settings you typed by hand in `basics-ipv4-addressing`. **T1** is
+when the client should quietly renew with the same server (half the lease). **T2** is when it gives
+up on that server and asks anyone. A client that keeps renewing keeps its address indefinitely.
+
+For a 10-minute lease the timeline looks like this. Most of the time, only the first renewal ever
+happens:
+
+```text
+0:00  ACK: address is pc3's for 10 minutes
+5:00  T1: pc3 asks the same server, by unicast, to extend it ("renew")
+8:45  T2: no reply yet, so pc3 broadcasts to any server ("rebind")
+10:00 lease ends: pc3 must stop using the address and start again with DISCOVER
+```
+
+A **lease** is what makes DHCP work for laptops that come and go. A laptop that leaves without
+saying goodbye simply stops renewing, and its address goes back into the pool when the lease runs
+out.
+
+<details class="deeper"><summary>Going deeper: options, and where DHCP came from</summary>
+
+DHCP carries settings as numbered **options**: 1 is the subnet mask, 3 the router, 6 the Domain Name System (DNS)
+servers, 51 the lease time. A client lists the options it wants (option 55), and the server
+answers the ones it knows. There are well over a hundred, from Network Time Protocol (NTP) servers (42) to the file a
+diskless machine should boot from.
+
+DHCP grew out of the Bootstrap Protocol (BOOTP, 1985), which is why its packets still use BOOTP's ports, 67 for servers and
+68 for clients, and why captures label them `BOOTP/DHCP`.
+
+</details>
+
+```quiz
+question: "pc3 has no address yet. What source and destination IP addresses does its DISCOVER carry?"
+choices:
+  - text: "Source 0.0.0.0, destination 255.255.255.255: it has no address and doesn't know the server's"
+    correct: true
+    why: "It broadcasts to everyone on its LAN; its MAC address (chaddr) is what identifies it."
+  - text: "Source 0.0.0.0, destination 192.168.20.5"
+    why: "pc3 doesn't know the server's address yet; that's why it broadcasts."
+  - text: "Its own MAC address as the source IP"
+    why: "MAC and IP addresses are different fields; the IP source is 0.0.0.0 until it has a lease."
+```
+
+```quiz
+question: "pc3 already knows the server after the OFFER. Why is the REQUEST broadcast anyway?"
+choices:
+  - text: "So any other server that made an offer hears it wasn't picked and can put its address back in the pool"
+    correct: true
+    why: "The REQUEST names the chosen server; the others release what they offered."
+  - text: "Because pc3 still has no address to send from"
+    why: "True, but it could still unicast to the server; the broadcast is for the other servers' sake."
+  - text: "To find a router"
+    why: "The OFFER already named the router (option 3)."
+```
+
+```quiz
+question: "pc3 has a 10-minute lease. When does it first try to renew, and with whom?"
+choices:
+  - text: "At T1, half the lease (5 minutes), quietly with the same server"
+    correct: true
+    why: "Only if that fails does it wait for T2 and ask any server."
+  - text: "At the end of the lease, by broadcasting a new DISCOVER"
+    why: "It renews long before then; letting the lease run out would lose the address."
+  - text: "At T2, with any server"
+    why: "T2 is the fallback if renewing with the same server at T1 hasn't worked."
+```
+
+<details class="deeper"><summary>Going deeper: one DHCPREQUEST, four meanings</summary>
+
+`DHCPREQUEST` is used in four different situations, and the server tells them apart by which
+fields are filled in. RFC 2131 §4.3.2 lists the rules:
+
+| Client state | Option 54 (Server Identifier) | Option 50 (Requested IP) | `ciaddr` | Sent as |
+|---|---|---|---|---|
+| `SELECTING`: accepting an offer | the chosen server | the offered address | `0.0.0.0` | broadcast |
+| `INIT-REBOOT`: rebooted, wants its old address back | absent | the old address | `0.0.0.0` | broadcast |
+| `RENEWING`: at T1 | absent | absent | the leased address | unicast to the server |
+| `REBINDING`: at T2 | absent | absent | the leased address | broadcast |
+
+So a capture can tell you what a client is doing from one packet. A `DHCPREQUEST` with `ciaddr` filled in
+is a renewal; one with Option 54 is a client accepting an offer. A server that sees an
+`INIT-REBOOT` request for an address on the wrong subnet answers `DHCPNAK` at once, and the client
+starts over with `DHCPDISCOVER`.
+
+The client in this lab, BusyBox `udhcpc`, doesn't use the RFC's growing retry gaps. By default it
+sends up to 3 discovers, 5 seconds apart (`-t 3 -T 5`; BusyBox 1.36 on these hosts), and with `-n` it gives up after that. Once
+it has a lease it doesn't set the address itself: it runs a script (on Alpine,
+`/usr/share/udhcpc/default.script`) that applies the address, the default route and the DNS
+servers.
+
+</details>
+
+## Part 2 — Crossing a router: the relay
+
+### The idea
+
+Broadcasts stop at routers. That's deliberate: a broadcast that crossed every router would reach
+every machine on the network. But it means `pc1`'s DISCOVER never leaves LAN A, and the server
+never hears it.
+
+**Predict:** run **pc1 asks for an address** from the Tests panel while capturing on the `r1`–`sw2`
+link. What do you expect to see there?
+
+The fix is a **DHCP relay** on the router. The router listens for DHCP broadcasts on LAN A, and
+forwards each one as an ordinary unicast packet to the server's address. Before forwarding, it
+writes its own LAN A address into the message's **giaddr** (gateway address) field.
+
+```mermaid
+sequenceDiagram
+  participant P as pc1
+  participant R as r1 (relay)
+  participant S as dhcp
+  P->>R: DISCOVER (broadcast)
+  R->>S: DISCOVER (unicast)
+  Note over R,S: giaddr 192.168.10.1
+  Note over S: LAN A pool
+  S->>R: OFFER .101
+  R->>P: OFFER .101
+```
+
+The giaddr does two jobs. It tells the server **which pool** to use, because the request came from
+LAN A, not from the server's own LAN. And it tells the server **where to send the answer**.
+
+```show
+title: Relayed DHCP across r1
+text: Broadcast DISCOVER stops at r1; r1 stamps giaddr 192.168.10.1 and unicasts to dhcp, which picks from LAN A's pool.
+simulate:
+  - caption: "pc1 has no address yet, so it broadcasts a DISCOVER with source 0.0.0.0 and destination 255.255.255.255. Broadcasts don't cross a router, so on its own it would stop at r1's e1-1."
+    send:
+      - path: [pc1, sw1, r1]
+        label: "DISCOVER (broadcast)"
+        color: "#1c7ed6"
+        pdu: {proto: DHCP DISCOVER, Source IP: 0.0.0.0, Destination IP: 255.255.255.255, Client MAC: pc1's MAC, giaddr: 0.0.0.0}
+        tag: [Destination IP, giaddr]
+  - caption: "r1 is a relay. It writes its own LAN A address, 192.168.10.1, into giaddr and sends the DISCOVER as a unicast to the DHCP server, 192.168.20.5, out of its egress interface e1-2."
+    send:
+      - path: [r1, sw2, dhcp]
+        label: "DISCOVER (unicast · giaddr .10.1)"
+        color: "#1c7ed6"
+        pdu: {proto: DHCP DISCOVER (relayed), Source IP: 192.168.10.1, Destination IP: 192.168.20.5, Client MAC: pc1's MAC, giaddr: 192.168.10.1, Hops: 1}
+        new: [Source IP, Destination IP, giaddr, Hops]
+        tag: [Destination IP, giaddr]
+  - caption: "dhcp reads giaddr 192.168.10.1, so it picks from LAN A's pool, not its own LAN's. It offers 192.168.10.101 with gateway 192.168.10.1 and sends the OFFER back to the relay's address."
+    send:
+      - path: [dhcp, sw2, r1]
+        label: "OFFER .10.101 (unicast)"
+        color: "#2b8a3e"
+        pdu: {proto: DHCP OFFER, Source IP: 192.168.20.5, Destination IP: 192.168.10.1, yiaddr: 192.168.10.101, Mask: 255.255.255.0, Router: 192.168.10.1, Lease: 600 s, Server ID: 192.168.20.5}
+        tag: [yiaddr, Router, Lease]
+  - caption: "r1 passes the OFFER onto LAN A for pc1. The REQUEST and ACK that finish the lease take the same two-leg route through the relay."
+    send:
+      - path: [r1, sw1, pc1]
+        label: "OFFER .10.101"
+        color: "#2b8a3e"
+        pdu: {proto: DHCP OFFER, Source IP: 192.168.10.1, yiaddr: 192.168.10.101, Mask: 255.255.255.0, Router: 192.168.10.1, Lease: 600 s, Server ID: 192.168.20.5}
+        tag: [yiaddr, Lease]
+```
+
+**Task 2.** Configure `r1` as a DHCP relay on its LAN A interface, sending to `192.168.20.5`, then
+get `pc1` a lease on LAN A. On SR Linux the relay lives under the subinterface:
+
+```on:r1
+enter candidate
+set / interface ethernet-1/1 subinterface 0 ipv4 dhcp-relay admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 dhcp-relay server [ 192.168.20.5 ]
+set / interface ethernet-1/1 subinterface 0 ipv4 dhcp-relay gi-address 192.168.10.1
+set / interface ethernet-1/1 subinterface 0 ipv4 dhcp-relay use-gi-addr-as-src-ip-addr true
+commit now
+```
+
+```bash on:pc1
+udhcpc -i eth1 -n -q
+```
+
+### What happened
+
+The capture on the `r1`–`sw2` link was empty before the relay: the broadcast never crossed `r1`.
+With the relay on, it shows the request travelling as unicast:
+
+```text
+IP 192.168.10.1.67 > 192.168.20.5.67: BOOTP/DHCP, Request from aa:c1:ab:7f:e0:5e
+IP 192.168.20.5.67 > 192.168.10.1.67: BOOTP/DHCP, Reply
+```
+
+The server picked an address from LAN A's pool and gave `pc1` the LAN A gateway, `192.168.10.1`,
+all because of the giaddr. `r1` keeps count of what it relayed:
+
+```on:r1
+info from state interface ethernet-1/1 subinterface 0 ipv4 dhcp-relay statistics
+```
+
+In `r1`'s statistics, `client-packets-received` and `client-packets-relayed` count `DISCOVER` and
+`REQUEST` frames picked up on LAN A and forwarded to `dhcp`, while `server-packets-received` and
+`server-packets-relayed` count `OFFER` and `ACK` replies returned from `dhcp`. If
+`client-packets-received` climbs while `server-packets-received` stays `0`, the relay is hearing
+clients but the server's answers are not getting back (a wrong server IP, missing return route, or
+missing `use-gi-addr-as-src-ip-addr`).
+
+```quiz
+question: "Before the relay, the capture on the r1–sw2 link was empty. Why?"
+choices:
+  - text: "Broadcasts stop at routers, so pc1's DISCOVER never left LAN A"
+    correct: true
+    why: "That's deliberate: a broadcast crossing every router would reach every machine on the network."
+  - text: "The DHCP server was down"
+    why: "The server never received anything; the problem was that nothing crossed r1."
+  - text: "r1 had no route to LAN B"
+    why: "r1 has a connected route there; routing simply doesn't forward broadcasts."
+```
+
+```quiz
+question: "The relay writes 192.168.10.1 into giaddr. What does the server do with it?"
+choices:
+  - text: "Picks the pool that contains 192.168.10.1 (LAN A's), and sends its answer to that address"
+    correct: true
+    why: "giaddr tells the server both which subnet the client is on and where to send the reply."
+  - text: "Uses it as pc1's new address"
+    why: "That's r1's own LAN A address; pc1 gets an address from the pool."
+  - text: "Ignores it; the server always uses its own LAN's pool"
+    why: "Then pc1 would get a LAN B address that doesn't work on LAN A."
+```
+
+```quiz
+question: "r1's client-packets-received climbs but server-packets-received stays 0. Where do you look?"
+choices:
+  - text: "The path back: a wrong server address, a missing return route, or the relay's source address setting"
+    correct: true
+    why: "The relay hears clients and forwards them, but no answers reach it."
+  - text: "pc1's network cable"
+    why: "pc1's DISCOVERs are arriving, so its link works."
+  - text: "The pool size on dhcp"
+    why: "A full pool would still produce answers (or log refusals); here nothing comes back at all."
+```
+
+<details class="deeper"><summary>Going deeper: the rules a relay follows</summary>
+
+RFC 1542 §4.1 turns "pass it on" into a handful of precise rules:
+
+- **Only requests, only on the client side.** The relay acts on BOOTREQUEST messages (`op` 1)
+  arriving on the client's LAN, and on BOOTREPLY messages (`op` 2) addressed to its own giaddr.
+- **giaddr is set once.** If `giaddr` is still `0.0.0.0`, the relay writes the address of the
+  interface the request came in on. If a relay further back already set it, it's left alone, so the
+  server always learns the client's own subnet.
+- **hops counts relays.** Each relay adds 1, and a request whose `hops` exceeds 16 is discarded,
+  which stops a loop of misconfigured relays forwarding the same message forever.
+- **Several servers.** A relay configured with two servers sends a copy to each. Both may offer, and
+  the client's broadcast `DHCPREQUEST` tells the loser to release its offer, exactly as on one LAN.
+- **The reply.** The server sends its answer to `giaddr`, port 67. The relay then delivers it to the
+  client on port 68: unicast to `yiaddr` and `chaddr`, or broadcast if the client set the Broadcast
+  flag.
+
+The server uses `giaddr` to choose a pool, so the giaddr must sit inside the client subnet's range.
+When a relay has to send from a different address, a sub-option of Option 82 called Link Selection
+(RFC 3527) tells the server the client's subnet separately.
+
+</details>
+
+## Part 3 — The same address every time
+
+### The idea
+
+Leases come from a pool, so a machine may get a different address next week. That's fine for
+laptops and bad for a printer or a server everyone needs to find. A **reservation** tells the
+server: "when *this* machine asks, always give it *this* address".
+
+The server has to recognise the machine before it has an address. It uses the **MAC address** in
+the request (the client hardware address, `chaddr`), which stays the same from day to day.
+
+```mermaid
+flowchart TD
+  A["DISCOVER arrives (chaddr = MAC)"] --> B{"MAC in reservation list?"}
+  B -->|yes| C["Offer reserved IP (e.g. .50)"]
+  B -->|no| D["Offer free IP from pool (.100–.150)"]
+```
+
+**Predict:** `192.168.10.50` is outside LAN A's `.100`–`.150` pool. Will `dhcp` still hand it out
+to `pc2`, and why is keeping reservations outside the pool useful?
+
+**Task 3.** Make `pc2` always get `192.168.10.50`. Find `pc2`'s MAC address, add a line to
+`/etc/dnsmasq.conf` on `dhcp`, and restart the server:
+
+```bash on:pc2
+ip -br link show eth1
+```
+
+```bash on:dhcp
+echo 'dhcp-host=<pc2 MAC>,192.168.10.50' >> /etc/dnsmasq.conf
+pkill dnsmasq; dnsmasq --conf-file=/etc/dnsmasq.conf
+```
+
+Then ask again from `pc2`:
+
+```bash on:pc2
+udhcpc -i eth1 -n -q
+```
+
+### What happened
+
+`pc2` got `.50`, outside the `.100`–`.150` pool. A reservation doesn't need to be inside the pool,
+and keeping reservations outside it means the pool can never hand them to anyone else.
+
+<details class="deeper"><summary>Going deeper: how dnsmasq picks and remembers addresses</summary>
+
+A pool is a range, but the server still has to choose one address from it. dnsmasq starts its search
+at a point derived from a hash of the client's MAC address, and takes the first free address from
+there. A client that comes back after its lease expired therefore usually lands on the same address
+even without a reservation, as long as nobody else took it meanwhile.
+
+Before offering an address, dnsmasq pings it and waits briefly for an echo reply (`--no-ping` turns
+that off, as the impostor in this lab does). It records every lease in a lease file with the expiry
+time, MAC, address and host name, so it keeps honouring leases across a restart. A `dhcp-host` line
+overrides all of that: a client whose MAC matches always gets that address, inside the pool or out.
+
+</details>
+
+### What if someone else answers?
+
+DHCP has no way to tell a real server from an impostor. In practice, clients like `udhcpc` take the
+**first** offer they receive (RFC 2131 §4.4.1 lets a client wait and pick, but most don't). Run a
+second server on `pc2` that hands out a bad gateway, `192.168.10.66`. Being on LAN A, its offer
+arrives before the relayed one:
+
+```bash on:pc2
+dnsmasq --port=0 --interface=eth1 --bind-interfaces --no-ping --dhcp-range=192.168.10.200,192.168.10.210,255.255.255.0,2m --dhcp-option=3,192.168.10.66 --pid-file=/tmp/rogue.pid
+```
+
+```bash on:pc1
+ip addr flush dev eth1
+udhcpc -i eth1 -n -q
+ip route
+ping -c2 192.168.20.5
+```
+
+```text
+udhcpc: lease of 192.168.10.210 obtained from 192.168.10.50, lease time 120
+default via 192.168.10.66 dev eth1
+2 packets transmitted, 0 received, 100% packet loss
+```
+
+`pc1` trusted the impostor and lost the network. A *malicious* rogue would name itself as the
+gateway and quietly read everything passing through. Switches defend against this with **DHCP
+snooping**: only ports you mark as trusted may send DHCP offers (`switching-l2-security`).
+
+Clean up, and get the real lease back:
+
+```bash on:pc2
+kill $(cat /tmp/rogue.pid)
+```
+
+```bash on:pc1
+ip addr flush dev eth1
+udhcpc -i eth1 -n -q
+```
+
+```quiz
+question: "How does dhcp recognise pc2 for its reservation before pc2 has an address?"
+choices:
+  - text: "By the MAC address in the request (chaddr), which stays the same from day to day"
+    correct: true
+    why: "The reservation line in dnsmasq.conf ties that MAC address to 192.168.10.50."
+  - text: "By pc2's host name"
+    why: "Host names are optional and can be changed; the reservation here uses the MAC address."
+  - text: "By the address pc2 had last time"
+    why: "A reservation must work even for a brand-new client with no history."
+```
+
+```quiz
+question: "Why keep reservations like 192.168.10.50 outside the .100–.150 pool?"
+choices:
+  - text: "So the pool can never hand that address to another machine"
+    correct: true
+    why: "A reservation doesn't need to be in the pool, and keeping it out avoids clashes."
+  - text: "Because reservations inside the pool are ignored"
+    why: "Servers accept them; the risk is the address being leased to someone else first."
+  - text: "Because addresses below .100 are faster"
+    why: "Every address in the subnet works the same; it's about avoiding clashes."
+```
+
+```quiz
+question: "A rogue server on LAN A hands out gateway 192.168.10.66 and pc1 takes it. Why?"
+choices:
+  - text: "Clients usually take the first offer, and the rogue on the same LAN answers before the relayed one"
+    correct: true
+    why: "DHCP can't tell a real server from an impostor. DHCP snooping on switches allows offers only from trusted ports."
+  - text: "The rogue's offer had a longer lease"
+    why: "pc1 doesn't compare offers; it takes the first."
+  - text: "r1's relay forwarded the rogue's offer"
+    why: "The rogue is on LAN A with pc1; its offer never passes through r1."
+```
+
+<details class="deeper"><summary>Going deeper: how switches stop rogue servers</summary>
+
+DHCP snooping, on the switches, is the standard defence. You mark the ports that lead to real DHCP
+servers or relays as **trusted**. The switch then drops server messages (`DHCPOFFER`, `DHCPACK`,
+`DHCPNAK`) arriving on any untrusted port, so a rogue on a desk port can't answer anyone.
+
+While it watches the exchanges on trusted ports, the switch also builds a **binding table** of MAC,
+IP address, Virtual LAN (VLAN), port and lease time for every client. Two more features reuse that table. Dynamic
+ARP Inspection drops ARP messages whose sender IP and MAC don't match a binding, which stops ARP
+spoofing. IP Source Guard drops IP packets whose source address doesn't belong to that port.
+Snooping usually adds Option 82 to the requests it passes on, so a server that isn't expecting it
+can need configuring before snooping is switched on.
+
+</details>
+
+## Implementation notes
+
+- The DHCP server is dnsmasq, and the client is BusyBox `udhcpc`. Windows (`ipconfig /renew`) and
+  macOS do the same exchange, though most clients first ask for the address they had last time.
+- SR Linux needs `use-gi-addr-as-src-ip-addr true` here. Without it, `r1` forwards requests from
+  its LAN B address (`192.168.20.1`), but ignores the server's replies, which are addressed to the
+  giaddr (`192.168.10.1`). The relay statistics show `server-packets-received 0`.
+- The PCs have no default route on the management network (`eth0`), so the gateway that DHCP gives
+  them is the only one.
+- dnsmasq pings an address before offering it, to make sure nobody is already using it. That's why
+  the real server can take a second or two to answer.
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check basics-dhcp
+```
+
+## Further consideration
+
+1. A building has 40 LANs and two DHCP servers in a data center. How many relays do you configure,
+   where, and what happens to every LAN if the link to the data center fails mid-lease?
+2. Leases here last 10 minutes. What are the trade-offs between a short lease and a long one, for
+   a guest Wi-Fi network and for an office of desktops?
+3. Why might two DHCP servers on the same LAN be deliberate rather than a mistake, and what has to
+   be true of their pools for it to work?
+4. A reservation keys on the MAC address. Phones and laptops now randomise their MAC per network.
+   What does that break, and what could a server use instead?
+
+## Reference
+
+- [RFC 2131](https://www.rfc-editor.org/rfc/rfc2131): DHCP, the DORA exchange, leases, T1 and T2, giaddr and relay agents (Parts 1 and 2)
+- [RFC 2132](https://www.rfc-editor.org/rfc/rfc2132): DHCP options, including mask (1), router (3) and lease time (51) (Part 1)
+- [RFC 1542](https://www.rfc-editor.org/rfc/rfc1542): BOOTP relay agents (Part 2)
+- [RFC 7844](https://www.rfc-editor.org/rfc/rfc7844): anonymity profiles for DHCP clients, MAC randomisation (Discussion)
+- [dnsmasq manual](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html): `dhcp-range`, `dhcp-host`, `dhcp-option`
+- [RFC 2131 §4.3.2](https://www.rfc-editor.org/rfc/rfc2131#section-4.3.2): which fields a `DHCPREQUEST` carries in each client state (Part 1)
+- [RFC 1542 §4.1](https://www.rfc-editor.org/rfc/rfc1542#section-4.1): relay agent rules, giaddr and the hops limit (Part 2)
+- [RFC 3046](https://www.rfc-editor.org/rfc/rfc3046) and [RFC 3527](https://www.rfc-editor.org/rfc/rfc3527): Relay Agent Information (Option 82) and Link Selection (Part 2)
+- [BusyBox udhcpc](https://busybox.net/downloads/BusyBox.html#udhcpc): `-n`, `-q`, `-t`, `-T` (Part 1); `udhcpc --help` on the lab hosts shows the defaults, 3 discovers and 5 seconds
+- [dnsmasq(8)](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html): addresses chosen from a hash of the client's MAC, `--no-ping`, the lease file and `dhcp-host` (Part 3 fold)
+- [Cisco, Operate and Troubleshoot DHCP Snooping (Catalyst 9000)](https://www.cisco.com/c/en/us/support/docs/ip/dynamic-host-configuration-protocol-dhcp-dhcpv6/217055-operate-and-troubleshoot-dhcp-snooping.html): trusted ports, the binding table and Option 82 insertion (Part 4 fold)

@@ -1,0 +1,24 @@
+title: "Cryptographic authentication across SR Linux and FRR (RFC 5304)"
+aliases: [isis-operations-convergence-05-hmac-md5-auth]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Secure all IS-IS PDUs (IIH, LSP, CSNP, PSNP) with RFC 5304 HMAC-MD5 authentication across SR Linux and FRR.
+objectives:
+  - Explain how RFC 5304 authenticates per-link Hellos and domain-wide LSPs/SNPs while aging Remaining Lifetime
+  - Configure strict HMAC-MD5 authentication across SR Linux and FRR and verify all four adjacencies stay Up
+
+checks:
+  - name: "Task 1: All four IS-IS adjacencies remain Up with strict RFC 5304 HMAC-MD5 authentication"
+    node: r1
+    cmd: info from state network-instance default protocols isis instance core | as json
+    jq: '(.authentication.key["crypto-algorithm"] // "") + "|" + (.authentication["hello-authentication"]["check-received"] // "") + "|" + (([.interface[]? | .adjacency[]? | select(.state=="up")] | length) | tostring)'
+    equals: "hmac-md5|strict|2"
+    hint: Check `show network-instance default protocols isis adjacency` on r1 and `show isis neighbor` on r2/r4; enable both `generate true` and `check-received strict` on SR Linux.
+
+  - name: "Task 1: r4 has both adjacencies Up with HMAC-MD5 authentication and BFD to r3"
+
+    baseline: true   # a guard: passes from the start, must still pass after the task
+    node: r4
+    cmd: show isis neighbor json
+    jq: '[.areas[].circuits[] | select(.level==2 and .state=="Up")] | length'
+    equals: 2
+    hint: Check `show isis neighbor` and `show bfd peers` on r4.

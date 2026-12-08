@@ -1,0 +1,11 @@
+type: reading
+title: "OSPFv3: OSPF redesigned for IPv6"
+level: intermediate
+duration: 15
+tags: [ospf, ospfv3, ipv6, link-local, lsa, instance-id]
+summary: Why IPv6 prompted a clean-sheet redesign in RFC 5340 — link-local adjacencies, flooding-scope LS Types, decoupling prefixes from Router-LSAs for Partial Route Calculation, and Instance IDs for multi-topology and IPv4 support.
+objectives:
+  - Explain why OSPFv3 runs per link over IPv6 link-local addresses (fe80::) and multicast ff02::5 and ff02::6
+  - Decode the 16-bit OSPFv3 LS Type field (U, S2, S1 bits and Function Code) and map Link, Router, Network, Intra-Area-Prefix, and Inter-Area-Prefix LSAs
+  - Explain how separating prefixes from Router-LSAs lets OSPFv3 run Partial Route Calculation instead of full SPF on stub changes
+  - Explain how the 8-bit Instance ID multiplexes independent topologies and address families (RFC 5838) on one link

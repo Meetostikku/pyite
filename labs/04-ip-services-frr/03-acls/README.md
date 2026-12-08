@@ -1,0 +1,1002 @@
+# Filtering traffic: ACLs
+
+## Before you start
+
+Read `services-primer` for the ideas, and finish `routing-static`: you should be able to follow a
+packet through two routers and back.
+
+## Scenario
+
+A small office has staff (`pc1`), a guest Wi-Fi network (`guest`) and a server room (`srv`). Today
+every machine can reach every other one on any port: a visitor's laptop can try to log in to the
+server, and a compromised server could reach into the staff network. You'll write the rules that
+say who may talk to whom.
+
+`r1` is the office router, a Linux router running FRR, where you'll write stateless Access Control
+Lists (ACLs). `r2`, another FRR router in front of the server room, is where you'll add a stateful
+filter. `srv`
+listens on Transmission Control Protocol (TCP) ports 22, 80 and 443 and User Datagram Protocol
+(UDP) port 53, like a real server.
+
+| Node | Role | Interfaces |
+|---|---|---|
+| `pc1` | staff PC | eth1 `192.168.1.10/24`, gateway `.1` |
+| `guest` | visitor's laptop | eth1 `192.168.3.10/24`, gateway `.1` |
+| `r1` | office router (FRR + nftables) | eth1 `192.168.1.1/24` staff; eth3 `192.168.3.1/24` guest; eth2 `10.0.1.0/31` → r2 |
+| `r2` | server-room router (FRR + nftables) | eth1 `10.0.1.1/31` → r1; eth2 `192.168.2.1/24` server room |
+| `srv` | server | eth1 `192.168.2.10/24`; tcp 22, 80, 443 and udp 53 |
+
+Static routes connect the three Local Area Networks (LANs). The **Tests** panel has one button for each probe the
+workbook asks you to run.
+
+## Concepts for this lab
+
+Everything the tasks use is here. `services-reading-netfilter-conntrack` goes deeper into stateful
+filtering, and into the Network Address Translation (NAT) the earlier lab used, and `services-primer` has the short version.
+
+### What a filter can see
+
+A router filtering traffic looks only at the headers of each packet, never at what the user meant.
+The fields it can match on are:
+
+| Field | Where it lives | Examples in this lab |
+|---|---|---|
+| source and destination address | Internet Protocol (IP) header | `192.168.3.0/24` (guests), `192.168.2.10` (srv) |
+| protocol number | IP header | `6` TCP, `17` UDP, `1` Internet Control Message Protocol (ICMP) |
+| source and destination port | TCP or UDP header | `80` web, `443` secure web, `22` Secure Shell (SSH), `53` Domain Name System (DNS) |
+| TCP flags | TCP header | `SYN` (synchronise), `ACK` (acknowledgement), `RST` (reset) |
+| ICMP type | ICMP header | `8` echo request (ping), `0` echo reply |
+
+```figure
+type: header
+title: TCP header (RFC 9293 §3.1), the fields an ACL can match
+fields:
+  - {name: Source Port, bits: 16, about: "The client's random high port on requests"}
+  - {name: Destination Port, bits: 16, highlight: true, about: "Which service the packet is for: 80 web, 22 SSH"}
+  - {name: Sequence Number, bits: 32, about: "Position of this data in the byte stream"}
+  - {name: Acknowledgment Number, short: Ack Number, bits: 32, about: "Next byte the sender expects"}
+  - {name: Data Offset, short: Offset, bits: 4, about: "Header length in 4-byte words"}
+  - {name: Reserved, short: Rsv, bits: 4, about: "Sent as zero"}
+  - {name: CWR, bits: 1, about: "Congestion Window Reduced"}
+  - {name: ECE, bits: 1, about: "ECN-Echo"}
+  - {name: URG, bits: 1, about: "Urgent pointer is valid"}
+  - {name: ACK, bits: 1, highlight: true, about: "Acknowledgment number is valid: set on every packet after the first"}
+  - {name: PSH, bits: 1, about: "Push the data to the application now"}
+  - {name: RST, bits: 1, about: "Reset: abort the connection"}
+  - {name: SYN, bits: 1, highlight: true, about: "Synchronise: opens a connection"}
+  - {name: FIN, bits: 1, about: "Finish: the sender is done"}
+  - {name: Window, bits: 16, about: "How many more bytes the receiver can take"}
+  - {name: Checksum, bits: 16, about: "Over the header, data and a pseudo-header"}
+  - {name: Urgent Pointer, short: Urgent Ptr, bits: 16, about: "Rarely used"}
+  - {name: Options, bits: var, about: "Such as Maximum Segment Size, when Data Offset is over 5"}
+```
+
+The **destination port** says which service a packet is for, so "TCP to srv port 80" means "srv's
+web server" and nothing else on that machine. The client's own source port is a random high number,
+which is why filters on the way *out* match the destination port, and filters on replies match the
+source port.
+
+### How a TCP conversation looks on the wire
+
+Every TCP connection opens with a **three-way handshake** and the flags tell you where in it a
+packet is (Request for Comments, RFC, 9293 §3.5):
+
+```mermaid
+sequenceDiagram
+  participant C as pc1 (client)
+  participant S as srv (server)
+  C->>S: SYN (seq=x) "let's talk"
+  S->>C: SYN+ACK (seq=y, ack=x+1) "yes, and I heard you"
+  C->>S: ACK (ack=y+1)
+  Note over C,S: every later packet, both ways, has ACK set
+  C->>S: FIN+ACK "I'm done"
+  S->>C: FIN+ACK, then ACK
+```
+
+Only the very first packet has SYN without ACK. A host that receives a packet for a connection it
+doesn't have answers with **RST** (reset), and a closed port answers a SYN with RST too. UDP has
+no handshake and no flags at all: a DNS question and its answer are two unrelated-looking datagrams,
+linked only by their addresses and ports.
+
+### Entries, order and the default
+
+An **ACL** is a numbered list of entries, each a match plus an action. The router walks the list in
+order and stops at the **first** match. Two rules follow from that:
+
+- A broad entry above a narrow one **shadows** it: the narrow one never runs.
+- Something has to decide what happens when nothing matches. Most vendors end every list with an
+  invisible **implicit deny**. The nftables chain you build here has the policy **accept** (so does
+  SR Linux), so you write the final drop entry yourself.
+
+An ACL does nothing until it's **applied** to an interface in one **direction**: **input** filters
+packets as they arrive on that interface, **output** as they leave. A good habit is to filter as
+close to the source as you can, on the input side, so unwanted packets are dropped before they use
+any more of the network.
+
+<details class="deeper"><summary>Going deeper: how a router runs a long list fast, and the cost of each entry</summary>
+
+A list is read "top to bottom" in meaning, but routers don't do it one entry at a time.
+
+**In hardware.** Switch and router chips compile ACLs into **Ternary Content-Addressable Memory**
+(TCAM). Each TCAM row stores a pattern of 0, 1 and "don't care" bits across the header fields, and
+the chip compares the packet against every row in the same clock cycle; when several match, the
+lowest-numbered row wins, which reproduces first-match order. So a 3,000-entry list costs no more
+time per packet than a 3-entry one. What it costs is **space**: TCAM is small, shared with other features, and one entry can
+take several rows. A port
+*range* is the classic example: TCAM matches bit patterns, so `1024–65535` must be split into six
+prefix-like patterns (1024–2047, 2048–4095, … 32768–65535), up to six rows for one line of
+config, unless the chip has separate range-checking hardware.
+
+**In software.** Linux nftables walks a chain rule by rule, so a long list costs processor time on
+every packet. Its answer is **sets** and **verdict maps**: `ip saddr @blocked drop` is one hash
+lookup whatever the set's size.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: fragments and IPv6, the two classic holes</summary>
+
+**Fragments.** When a packet is split into fragments (IPv4 header fields More Fragments and
+Fragment Offset), only the *first* fragment carries the TCP or UDP header. A later fragment has an
+IP header and raw payload, with no ports or flags to match. A port-based entry can't judge it, so
+platforms either let non-first fragments through on the address match alone (Cisco's default
+behaviour) or reassemble before filtering (Linux conntrack reassembles first, so `ct state` and
+port rules see whole packets). Attackers have used overlapping fragments to slip a forbidden port
+past filters that only checked the first fragment (RFC 1858).
+
+**IPv6.** An IPv4 list doesn't touch IPv6 packets: every platform keeps a separate IPv6 filter
+(SR Linux `type ipv6`, nftables `ip6` or `inet`). An IPv6 list must also let **Neighbor Discovery**
+through (ICMPv6 types 133–136, the IPv6 replacement for the Address Resolution Protocol, ARP), or the
+link itself stops working. Cisco adds hidden permits for neighbor solicitations and advertisements (types 135 and 136)
+at the end of every IPv6 ACL; SR
+Linux and nftables don't, so you write them. RFC 4890 lists which ICMPv6 messages a firewall must
+never drop.
+
+</details>
+
+### Stateless versus stateful
+
+A **stateless** filter judges each packet on its own headers. It can't know whether an incoming
+packet is an answer to something you sent, so the classic trick is to accept TCP with ACK or RST
+set, because a brand-new connection always starts with a bare SYN. The weakness: anyone can set a
+flag, and UDP has none to check.
+
+A **stateful** filter keeps the **connection tracking** table (conntrack) the NAT lab used. Every
+packet is placed in a **state** relative to that table:
+
+The four states are `new` (starts a row), `established` (belongs to a row that has seen traffic
+both ways), `related` (a new flow tied to an existing one, such as an ICMP error about it) and
+`invalid` (conntrack can't make sense of it). A stateful rule "accept `established` and `related`
+from the server room, drop the rest" lets every answer in and nothing else, for TCP and UDP alike.
+Part 3 shows each state on `r2`.
+
+<details class="deeper"><summary>Going deeper: how conntrack decides a TCP packet's state</summary>
+
+For TCP, conntrack does more than spot SYN and ACK. It keeps, for each direction, the highest
+sequence number seen and the window the receiver advertised, the same bookkeeping TCP itself does
+(RFC 9293 §3.4). A packet is placed in its row only if its sequence and acknowledgement numbers fall
+inside those windows (the checks come from a 2000 paper by Guido van Rooij, still in the kernel
+source). A packet far outside them is `invalid`. That's why a reply forged by an off-path attacker,
+who can't see the real sequence numbers, rarely matches an established row even if the addresses
+and ports are right.
+
+The weak point is the table's size. A **SYN flood** sends millions of SYNs from fake addresses, and
+each one creates a `new` row (state `SYN_SENT`, a 120-second timer) that never completes. When the
+table reaches `nf_conntrack_max`, the kernel evicts rows that were never answered first, so real,
+`[ASSURED]` connections survive longer, but new real users are refused. Defences are SYN cookies on
+the server (`net.ipv4.tcp_syncookies`), rate limits on `ct state new`, and a bigger table.
+
+</details>
+
+```show
+title: The same three packets through each kind of filter
+text: "Simulated. A stateless list reads the flags; a stateful filter asks the connection table."
+tables:
+  "stateless (flags)":
+    columns: [packet, verdict]
+    rows: []
+  "stateful (conntrack)":
+    columns: [packet, verdict]
+    rows: []
+simulate:
+  - caption: "srv answers pc1's web request: SYN+ACK. ACK is set, and the connection is in the table."
+    send:
+      - {path: [srv, r2, r1, pc1], label: "SYN+ACK", color: "#c2255c"}
+    tables:
+      "stateless (flags)": {set: [["reply SYN+ACK", "accept: ACK set"]]}
+      "stateful (conntrack)": {set: [["reply SYN+ACK", "accept: established"]]}
+  - caption: "srv tries to open its own connection: a bare SYN."
+    send:
+      - {path: [srv, r2], label: "SYN", color: "#c92a2a", drop: "both filters"}
+    tables:
+      "stateless (flags)": {set: [["reply SYN+ACK", "accept: ACK set"], ["new SYN", "drop: no ACK"]]}
+      "stateful (conntrack)": {set: [["reply SYN+ACK", "accept: established"], ["new SYN", "drop: new"]]}
+  - caption: "srv sends a crafted packet with only ACK set, belonging to no connection."
+    send:
+      - {path: [srv, r2], label: "lone ACK", color: "#c92a2a", drop: "stateful only"}
+    tables:
+      "stateless (flags)": {set: [["reply SYN+ACK", "accept: ACK set"], ["new SYN", "drop: no ACK"], ["lone ACK", "accept: ACK set"]]}
+      "stateful (conntrack)": {set: [["reply SYN+ACK", "accept: established"], ["new SYN", "drop: new"], ["lone ACK", "drop: new, no row"]]}
+```
+
+### Two ways to write rules here
+
+Both routers are FRR on Linux, and FRR doesn't filter: filtering is the kernel's job, so you write
+nftables rules in the router's shell, in a table and chain you create, hooked at **forward**
+(packets passing through, see the NAT lab's hook diagram). The difference is how you write them. On
+`r1` every rule looks only at the packet in front of it (address, port, flags): a **stateless**
+list, like a classic router ACL. On `r2` you'll add rules that ask the connection table: a
+**stateful** filter.
+
+nftables has no entry numbers. Rules run in the order they sit in the chain; `add` puts a rule at
+the end and `insert` at the top. To keep the lists readable, each rule here carries a comment with
+the entry number a router ACL would give it. A base chain, the one hooked into the kernel, only
+sees packets; you send the right packets to a list with a rule such as
+`iifname eth3 jump guest-in` ("packets arriving on eth3, check guest-in").
+
+## Part 1 — Rules read from the top
+
+### The problem
+
+A router forwards anything it has a route for. That's its job, and it's also the problem: the
+guest network has a route to the server, so a visitor can try every port on it.
+
+```bash on:guest
+curl -s -m 3 http://192.168.2.10/
+timeout 3 bash -c "</dev/tcp/192.168.2.10/22" && echo "SSH port: open"
+ping -c1 -W1 192.168.2.10
+```
+
+The visitor should see the web page, and nothing else.
+
+```show
+title: A router forwards anything it has a route for
+text: "Simulated, before any filter. Three different requests from the guest Wi-Fi, and r1 forwards all three."
+simulate:
+  - caption: "guest asks for srv's web page: TCP, destination port 80. r1 has a route to 192.168.2.0/24 via r2, so it forwards it. That one is wanted."
+    send:
+      - path: [guest, r1, r2, srv]
+        label: "TCP dst port 80"
+        color: "#e8590c"
+        pdu: {proto: TCP SYN, Source IP: 192.168.3.10, Destination IP: 192.168.2.10, Dest port: "80"}
+        tag: [Dest port]
+  - caption: "guest tries srv's SSH port, 22. Routing looks only at the destination address, so this goes through too."
+    send:
+      - path: [guest, r1, r2, srv]
+        label: "TCP dst port 22"
+        color: "#c92a2a"
+        pdu: {proto: TCP SYN, Source IP: 192.168.3.10, Destination IP: 192.168.2.10, Dest port: "22"}
+        tag: [Dest port]
+  - caption: "And a ping (ICMP echo). The route says nothing about protocols or ports; a filter has to."
+    send:
+      - path: [guest, r1, r2, srv]
+        label: "ICMP echo"
+        color: "#c92a2a"
+        pdu: {proto: ICMP Echo Request, Source IP: 192.168.3.10, Destination IP: 192.168.2.10}
+```
+
+### How an ACL decides
+
+An ACL is a numbered list of **entries**. Each entry has a **match** (protocol, source and
+destination address, ports) and an **action** (accept or drop). The router checks a packet against
+the entries in order, lowest number first, and the **first** entry that matches decides. The rest
+are never read.
+
+```mermaid
+flowchart TD
+  P["packet from guest"] --> A{"entry 10: TCP to<br/>srv port 80?"}
+  A -- yes --> K1["accept"]
+  A -- no --> B{"entry 20: TCP to<br/>srv port 443?"}
+  B -- yes --> K2["accept"]
+  B -- no --> C{"entry 1000:<br/>anything?"}
+  C -- yes --> D["drop"]
+```
+
+A port tells the server which service a packet is for: 80 is web, 443 is secure web, 22 is Secure
+Shell (SSH). So "TCP to `192.168.2.10` port 80" means "the web page on srv", and nothing else on
+that machine.
+
+What happens to a packet that matches no entry at all? On most routers it's dropped by an
+invisible last rule, the **implicit deny**. An nftables list is different: when a packet runs off
+the end of `guest-in`, it goes back to the chain that jumped there, and that chain's **policy**
+decides. Here the policy is **accept** (SR Linux's ACLs default to accept too). So you write the
+deny yourself, as the last entry. Entry 1000 above has an empty match, so it matches everything
+that reaches it.
+
+An ACL does nothing until it's **applied**: to one interface, in one direction. Traffic from the
+guest network enters `r1` on eth3, so the list is applied to packets arriving on eth3
+(`iifname eth3`), **input**.
+
+**Predict:** you apply only entries 10 and 20, with no entry 1000. Does the visitor still reach SSH
+on srv?
+
+Try it: add the two accept entries and apply them, then run **guest tries web, SSH and ping to srv**
+in **Tests**.
+
+```bash on:r1
+nft add table inet acl
+nft add chain inet acl forward '{ type filter hook forward priority filter; policy accept; }'
+nft add chain inet acl guest-in
+nft add rule inet acl guest-in ip daddr 192.168.2.10 tcp dport 80 accept comment '"entry 10"'
+nft add rule inet acl guest-in ip daddr 192.168.2.10 tcp dport 443 accept comment '"entry 20"'
+nft add rule inet acl forward iifname eth3 jump guest-in
+```
+
+SSH and ping still work. Nothing in `guest-in` matched them, so they went back to `forward`, whose
+policy let them through.
+
+```show
+title: guest-in with two entries and no deny
+text: "Simulated. r1 reads guest-in at its ingress interface eth3, top to bottom, for each packet."
+ports: {"r1:eth3": {text: "guest-in · input", tone: warn}}
+tables:
+  "r1: guest-in":
+    columns: [entry, match, action]
+    rows:
+      - ["10", "TCP, dst 192.168.2.10, port 80", accept]
+      - ["20", "TCP, dst 192.168.2.10, port 443", accept]
+      - ["default", "(nothing matched)", "forward policy: accept"]
+simulate:
+  - caption: "The web request matches entry 10, the first entry it's checked against. Accepted; entry 20 is never read."
+    send:
+      - path: [guest, r1, r2, srv]
+        label: "port 80 · entry 10"
+        color: "#2b8a3e"
+        pdu: {proto: TCP SYN, Destination IP: 192.168.2.10, Dest port: "80", matched: entry 10, action: accept}
+        tag: [Dest port, matched]
+  - caption: "The SSH attempt fails entry 10 (port 22, not 80) and entry 20 (not 443). Nothing in guest-in matched, so it returns to the forward chain, whose policy is accept."
+    send:
+      - path: [guest, r1, r2, srv]
+        label: "port 22 · default"
+        color: "#c92a2a"
+        pdu: {proto: TCP SYN, Destination IP: 192.168.2.10, Dest port: "22", matched: none (default), action: accept}
+        tag: [Dest port, matched]
+  - caption: "With entry 1000 (no match, drop) at the bottom, the same SSH packet meets it after 10 and 20 and stops at eth3. That's Task 1."
+    tables: {"r1: guest-in": {set: [["default", "entry 1000: matches anything", drop]]}}
+    send:
+      - {path: [guest, r1], label: "port 22 · entry 1000", color: "#c92a2a", drop: "entry 1000 drop"}
+```
+
+**Task 1.** Finish `guest-in` so that guests reach only srv's web pages (TCP 80 and 443): add entry
+1000 with no match and the action `drop`.
+
+```bash on:r1
+nft add rule inet acl guest-in counter drop comment '"entry 1000"'
+nft list chain inet acl guest-in
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    ip access-list extended GUEST-IN
+     permit tcp any host 192.168.2.10 eq 80
+     permit tcp any host 192.168.2.10 eq 443
+    interface GigabitEthernet0/0/3
+     ip access-group GUEST-IN in
+  doc: https://cisco.com/c/en/us/td/docs/ios-xml/ios/sec_data_acl/configuration/xe-17/sec-data-acl-xe-17-book/sec-acl-named.html
+junos:
+  cmd: show firewall
+  doc: https://www.juniper.net/documentation/en_US/junos12.3/topics/example/firewall-filter-stateless-example-match-port-and-protocol.html
+```
+
+```text
+table inet acl {
+	chain guest-in {
+		ip daddr 192.168.2.10 tcp dport 80 accept comment "entry 10"
+		ip daddr 192.168.2.10 tcp dport 443 accept comment "entry 20"
+		counter packets 0 bytes 0 drop comment "entry 1000"
+	}
+}
+```
+
+Read it top to bottom, the way the kernel does. Each line is a match followed by a verdict:
+`ip daddr 192.168.2.10 tcp dport 80` is the match (to srv, TCP port 80), `accept` the verdict. The
+last line has no match at all, only a `counter` (it counts the packets it drops) and `drop`.
+
+Run **guest tries web, SSH and ping to srv** again.
+
+### What happened
+
+The web page still loads; SSH and ping are now blocked. They fall past entries 10 and 20 and meet
+entry 1000. On Cisco or Juniper gear you'd get the same result without entry 1000, because their
+lists end in an implicit deny. Writing the deny out is good practice anywhere: the next engineer can
+read what the list does.
+
+### What if a broad rule sits on top?
+
+Someone adds "guests may reach anything on TCP" as entry 5, meaning it for a different server.
+
+**Predict:** with entry 5 in place, is SSH to srv blocked or open?
+
+```bash on:r1
+nft insert rule inet acl guest-in meta l4proto tcp accept comment '"entry 5"'
+```
+
+Run the guest test again: SSH is open. Entry 5 matches every TCP packet first, so entries 10 to
+1000 never see them: entry 5 **shadows** them. That's the most common ACL mistake, and the reason
+lists are numbered with gaps, so a specific rule can go above a broad one. (In nftables, `insert`
+put it at the top; `nft insert rule … position <handle>` places a rule before a given one.)
+Remove it. nftables deletes a rule by its **handle**, a number `nft -a list` shows at the end of
+each line; this finds the handle of the rule commented "entry 5":
+
+```bash on:r1
+nft -a list chain inet acl guest-in
+nft delete rule inet acl guest-in handle $(nft -a list chain inet acl guest-in | awk '/"entry 5"/ {print $NF}')
+```
+
+```show
+title: A broad rule on top shadows the rest
+text: "Simulated. Someone adds entry 5, 'any TCP: accept', above the specific entries."
+ports: {"r1:eth3": {text: "guest-in · input", tone: warn}}
+tables:
+  "r1: guest-in":
+    columns: [entry, match, action]
+    rows:
+      - ["10", "TCP, dst srv, port 80", accept]
+      - ["20", "TCP, dst srv, port 443", accept]
+      - ["1000", "anything", drop]
+simulate:
+  - caption: "Entry 5 goes in with insert, so it sits at the top of the chain and is read first."
+    tables: {"r1: guest-in": {set: [["5", "any TCP", accept]]}}
+  - caption: "guest's SSH packet is TCP, so entry 5 matches and accepts it. Entries 10 to 1000 never see it: entry 5 shadows them."
+    send:
+      - path: [guest, r1, r2, srv]
+        label: "port 22 · entry 5"
+        color: "#c92a2a"
+        pdu: {proto: TCP SYN, Destination IP: 192.168.2.10, Dest port: "22", matched: entry 5, action: accept}
+        tag: [Dest port, matched]
+  - caption: "Delete entry 5 (by its handle) and the SSH packet falls through to entry 1000 again."
+    tables: {"r1: guest-in": {del: ["5"]}}
+    send:
+      - {path: [guest, r1], label: "port 22 · entry 1000", color: "#c92a2a", drop: "entry 1000 drop"}
+```
+
+```quiz
+question: "An ACL has entry 10 'TCP port 80: accept' and entry 1000 'anything: drop'. A TCP packet for port 80 arrives. What does the router read?"
+choices:
+  - text: "Entry 10 only: it matches, so it decides and the rest are never read"
+    correct: true
+    why: "First match wins. The router stops at the first entry that matches."
+  - text: "Both entries, and the drop wins because it's stricter"
+    why: "ACLs don't weigh entries against each other; order alone decides."
+  - text: "Both entries, and the last match wins"
+    why: "That's backwards: the first match decides, which is why specific entries go on top."
+```
+
+```quiz
+question: "You apply guest-in with only the two accept entries. Why does SSH to srv still work?"
+choices:
+  - text: "Nothing in guest-in matched the SSH packet, so it went back to the forward chain, whose policy is accept"
+    correct: true
+    why: "Cisco and Juniper end lists with an implicit deny; this chain's policy is accept, so you write entry 1000 yourself."
+  - text: "The ACL only applies to traffic leaving r1"
+    why: "It's applied to packets arriving on eth3 (iifname eth3), exactly where guest traffic enters r1."
+  - text: "ACLs can't filter SSH, only web traffic"
+    why: "An ACL matches any protocol and port; nothing in this list named port 22."
+```
+
+```quiz
+question: "Entry 5 'any TCP: accept' was added above the web entries. What's the fix that keeps the intent?"
+choices:
+  - text: "Make entry 5 specific (the other server's address), or move it below the srv entries"
+    correct: true
+    why: "A broad rule on top shadows everything below it. Specific first, broad last; numbering with gaps leaves room."
+  - text: "Nothing: entry 1000 still drops SSH because drop beats accept"
+    why: "Entry 1000 never sees the SSH packet; entry 5 already accepted it."
+  - text: "Renumber entry 1000 to 1, so the deny is read first"
+    why: "An empty-match drop on top would drop everything, the web page included."
+```
+
+## Part 2 — Where to filter, and the return-traffic problem
+
+### Close to the source
+
+The guest list went on the interface where guest traffic **enters** `r1`, in the input direction.
+Filtering at the first router a packet meets means a dropped packet costs nothing further along the
+path. You could have applied the same entries to packets leaving on eth2 (`oifname eth2`, the *output*
+direction), but then they'd also
+filter staff traffic, and you'd have to list both LANs.
+
+```show
+title: Ingress on eth3 versus egress on eth2
+text: "Simulated. The same deny placed at two points in r1: where guest traffic enters, or where all traffic leaves towards the servers."
+ports: {"r1:eth3": {text: "guest-in · input", tone: ok}}
+simulate:
+  - caption: "On eth3 input, the list sees only guest traffic. A guest SSH packet is dropped the moment it enters r1; nothing further along carries it."
+    send:
+      - {path: [guest, r1], label: "SSH · dropped at ingress", color: "#c92a2a", drop: "guest-in, ingress eth3"}
+  - caption: "Staff traffic enters on eth1 and never meets guest-in, so pc1's SSH session to srv is untouched."
+    send:
+      - {path: [pc1, r1, r2, srv], label: "staff SSH", color: "#2b8a3e"}
+  - caption: "Move the same entries to eth2 output and they'd see both LANs' packets as they leave towards r2: the staff SSH would be dropped too, unless the list named each source LAN."
+    ports: {"r1:eth3": null, "r1:eth2": {text: "same list · output", tone: warn}}
+    send:
+      - {path: [pc1, r1], label: "staff SSH", color: "#c92a2a", drop: "list on egress eth2"}
+```
+
+```mermaid
+flowchart TD
+  G["guest"] -->|"in on eth3:<br/>guest-in"| R1["r1"]
+  R1 -->|"out on eth2"| R2["r2"]
+  R2 --> S["srv"]
+  S -->|"replies"| R2
+  R2 -->|"in on eth2:<br/>from-servers"| R1
+```
+
+### Answers, not questions
+
+The next rule protects the staff: the server room may **answer** staff, never **start** a
+conversation with them. A compromised server shouldn't be able to reach into the office.
+
+The trouble is that an ACL is **stateless**: it judges each packet alone, with no memory of what
+came before. Every reply from srv also comes *from* the server room, so a list that drops
+everything from srv breaks the staff's web browsing too.
+
+The classic way out uses the TCP flags. The first packet of a TCP connection carries only the synchronise flag, SYN ("let's
+talk"). Every later packet, in both directions, has the acknowledgement flag, ACK, set. So "accept TCP from the
+server room only if ACK or the reset flag, RST, is set" lets replies in and keeps new connections out. Cisco calls it the `established`
+keyword.
+
+```show
+title: What a stateless list sees from the server room
+text: "Simulated. r1's from-servers list checks each packet's flags, one packet at a time."
+simulate:
+  - caption: "pc1 opens srv's web page. Its SYN goes out through r1; from-servers only filters what comes in on eth2."
+    send:
+      - {path: [pc1, r1, r2, srv], label: "SYN", color: "#e8590c"}
+  - caption: "srv answers with SYN+ACK. ACK is set, so entry 10 accepts it."
+    send:
+      - {path: [srv, r2, r1, pc1], label: "SYN+ACK", color: "#c2255c"}
+  - caption: "srv tries to open its own connection to pc1. A bare SYN has no ACK, so it falls through to entry 1000."
+    send:
+      - {path: [srv, r2, r1], label: "SYN", color: "#c92a2a", drop: "entry 1000"}
+```
+
+**Predict:** srv sends a single packet with ACK set to `pc1` port 22, out of nowhere. There's no
+connection. What does r1's list do with it?
+
+**Task 2.** On `r1`, create `from-servers` and apply it to packets arriving on eth2: accept TCP with ACK or RST
+set, accept ping replies, drop everything else.
+
+```bash on:r1
+nft add chain inet acl from-servers
+nft add rule inet acl from-servers 'tcp flags & (ack | rst) != 0 accept' comment '"entry 10"'
+nft add rule inet acl from-servers icmp type echo-reply accept comment '"entry 20"'
+nft add rule inet acl from-servers counter drop comment '"entry 1000"'
+nft add rule inet acl forward iifname eth2 jump from-servers
+nft list chain inet acl from-servers
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    ip access-list extended FROM-SERVERS
+     permit tcp any any established
+     permit icmp any any echo-reply
+     deny ip any any
+  doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9500/software/release/17-17/configuration_guide/sec/b_1717_sec_9500_cg/configuring_ipv4_acls.html
+```
+
+`tcp flags & (ack | rst) != 0` reads "ACK or RST, or both, is set". `nft list` prints it back in a
+shorter form, `tcp flags rst,ack`, which means the same.
+
+Check both directions: `pc1` still opens the page, and srv can't connect to pc1 (**srv tries to
+connect to pc1** in **Tests**).
+
+```bash on:pc1
+curl -s -m 3 http://192.168.2.10/
+```
+
+```bash on:srv
+timeout 3 bash -c "</dev/tcp/192.168.1.10/22" && echo connected || echo blocked
+```
+
+Now play the attacker. `fake-ack`, a short scapy script on srv (`cat $(which fake-ack)`), sends
+one crafted TCP packet with only ACK set:
+
+```bash on:srv
+fake-ack 192.168.1.10 22
+```
+
+### What happened
+
+The web page works, and srv's own connection attempt is blocked: its SYN has no ACK. But the
+crafted ACK **got through**: `pc1` answered it with a reset (flags `R`), which proves it arrived. A
+stateless list can only ask "does this packet *look* like a reply?", and anyone can set a flag.
+Attackers use exactly this to map hosts behind such filters (an "ACK scan").
+
+<details class="deeper"><summary>Going deeper: what an ACK scan learns, and why stateless lists still exist</summary>
+
+An ACK scan (`nmap -sA`) sends a bare ACK to each port and reads what comes back. A reset means the
+packet reached the host: the port is *unfiltered*, whether or not anything listens there. Silence,
+or an ICMP "administratively prohibited" (type 3 code 13), means something in the path dropped
+it: *filtered*. The scan never opens a connection, so it doesn't show up in the application's logs.
+Against a stateless "permit established" list, every port answers "unfiltered", and the attacker
+learns which hosts are alive behind it.
+
+Stateless lists survive because they're cheap and they never run out. A core router carrying
+millions of conversations can't keep a row for each one, and it doesn't have to: its job
+is coarse rules (drop spoofed sources, protect its own control plane, block known-bad ports), with
+stateful firewalls nearer the hosts that need them.
+
+</details>
+
+```show
+title: A crafted ACK passes the stateless list
+text: "Simulated. fake-ack on srv sends one TCP packet with only ACK set; no connection exists."
+ports: {"r1:eth2": {text: "from-servers · input", tone: warn}}
+simulate:
+  - caption: "srv sends a lone ACK, source port 40404, to pc1 port 22. r1's from-servers checks only the flags: ACK is set, so entry 10 accepts it."
+    send:
+      - path: [srv, r2, r1, pc1]
+        label: "lone ACK · entry 10"
+        color: "#c92a2a"
+        pdu: {proto: TCP ACK, Source IP: 192.168.2.10, Destination IP: 192.168.1.10, Source port: "40404", Dest port: "22", Flags: A, matched: entry 10 (ack set)}
+        tag: [Flags, matched]
+  - caption: "pc1 has no such connection, so it answers with a reset. The reset reaching srv proves the probe got through, and that pc1 exists."
+    send:
+      - path: [pc1, r1, r2, srv]
+        label: "RST"
+        color: "#c2255c"
+        pdu: {proto: TCP RST, Source IP: 192.168.1.10, Destination IP: 192.168.2.10, Source port: "22", Dest port: "40404", Flags: R}
+        tag: [Flags]
+```
+
+There's a second gap. UDP has no flags at all. Run **pc1 asks srv a UDP question** in **Tests**:
+no answer comes back, because entry 1000 drops srv's UDP reply. To let it in, you'd have to accept
+"UDP from source port 53", and anyone can pick that port too.
+
+```show
+title: UDP has no flags to look at
+text: "Simulated. pc1 asks srv a UDP question on port 53; the answer meets from-servers on r1's ingress interface eth2."
+ports: {"r1:eth2": {text: "from-servers · input", tone: warn}}
+simulate:
+  - caption: "pc1's UDP question leaves through r1. from-servers filters only what comes in on eth2, so the question reaches srv."
+    send:
+      - path: [pc1, r1, r2, srv]
+        label: "UDP dst port 53"
+        color: "#e8590c"
+        pdu: {proto: UDP, Source IP: 192.168.1.10, Destination IP: 192.168.2.10, Dest port: "53"}
+  - caption: "srv answers. UDP has no ACK flag, so entry 10 can't match; it isn't an echo reply either. Entry 1000 drops it, and pc1 waits in vain."
+    send:
+      - path: [srv, r2, r1]
+        label: "UDP answer"
+        color: "#c92a2a"
+        drop: "entry 1000"
+        pdu: {proto: UDP, Source IP: 192.168.2.10, Destination IP: 192.168.1.10, Source port: "53", matched: entry 1000 (drop)}
+        tag: [Source port, matched]
+```
+
+```quiz
+question: "Why does the guest list go on r1's eth3 input rather than eth2 output?"
+choices:
+  - text: "On eth3 input it sees only guest traffic, and drops it at the first router it meets"
+    correct: true
+    why: "Close to the source, a dropped packet costs nothing further on, and staff traffic never meets the list."
+  - text: "Output filters can't drop packets, only count them"
+    why: "Output lists drop as well. The problem with eth2 output is that staff traffic leaves there too."
+  - text: "eth2 can't carry a filter on this router"
+    why: "from-servers goes on eth2 in Task 2; any interface can be matched, in either direction."
+```
+
+```quiz
+question: "from-servers accepts TCP with ACK or RST set. srv sends a crafted ACK to pc1 port 22 with no connection. What happens?"
+choices:
+  - text: "It passes r1 and pc1 answers with a reset, so the attacker learns pc1 is there"
+    correct: true
+    why: "A stateless list judges each packet alone; anyone can set the ACK flag. That's an ACK scan."
+  - text: "r1 drops it, because no SYN came first"
+    why: "A stateless list has no memory of earlier packets; it can't know whether a SYN came first."
+  - text: "pc1 accepts it as part of a session"
+    why: "pc1 has no matching connection, so it resets it; the harm is that the probe got through at all."
+```
+
+```quiz
+question: "Why can't a stateless list let UDP answers in safely?"
+choices:
+  - text: "UDP has no flags, so the best it can do is trust a source port, which anyone can pick"
+    correct: true
+    why: "Accepting 'UDP from source port 53' would let any packet in that claims that port."
+  - text: "UDP answers are always broadcast"
+    why: "A UDP answer is unicast to the asker's address and port, like any reply."
+  - text: "Routers can't read UDP ports"
+    why: "ACLs match UDP ports fine; the problem is that a port proves nothing about being a reply."
+```
+
+## Part 3 — Filtering with memory
+
+### Stateful filtering
+
+A **stateful** filter keeps a table of the connections it has seen leave, the same connection
+tracking table the Network Address Translation (NAT) lab used (`services-nat`). A packet coming back is accepted only if it
+belongs to a row. An ACK with no row is just noise, and it's dropped. UDP replies match their row
+too, with no guessing about ports.
+
+Linux sorts each packet into a **state** against that table:
+
+| State | Meaning | Example |
+|---|---|---|
+| `new` | a packet that starts a row: the table has no connection for it yet | pc1's SYN to srv, and also the lone crafted ACK |
+| `established` | part of a connection already seen both ways | srv's SYN+ACK and everything after |
+| `related` | a new flow tied to an existing one | an Internet Control Message Protocol (ICMP) "port unreachable" about pc1's UDP packet |
+| `invalid` | conntrack can't make sense of it | a TCP segment far outside the connection's window, a truncated header |
+
+You might expect the lone ACK to be `invalid`. On Linux it's `new`: by default
+(`nf_conntrack_tcp_loose = 1`) conntrack is willing to pick up a TCP connection it joined halfway,
+for example after a reboot, so a stray ACK starts a fresh row instead of being rejected. That's
+fine for this filter, because what matters is that it isn't `established`. A rule that only dropped
+`invalid` would let it through.
+
+```show
+title: Four packets, four states
+text: "Simulated. r2 sorts each packet against its connection table before the filter rules run."
+tables:
+  "r2: connections":
+    columns: [connection, state of last packet]
+    rows: []
+simulate:
+  - caption: "pc1's SYN to srv port 80 finds no row: state new. conntrack writes a row."
+    send:
+      - path: [pc1, r1, r2, srv]
+        label: "SYN · new"
+        color: "#e8590c"
+        pdu: {proto: TCP SYN, Source IP: 192.168.1.10, Destination IP: 192.168.2.10, Dest port: "80", ct state: new}
+        tag: [ct state]
+    tables: {"r2: connections": {set: [["pc1:51000 → srv:80", new]]}}
+  - caption: "srv's SYN+ACK matches the row in reverse: the connection has now been seen both ways, state established."
+    send:
+      - path: [srv, r2, r1, pc1]
+        label: "SYN+ACK · established"
+        color: "#c2255c"
+        pdu: {proto: TCP SYN-ACK, Source IP: 192.168.2.10, Destination IP: 192.168.1.10, Source port: "80", ct state: established}
+        tag: [ct state]
+    tables: {"r2: connections": {set: [["pc1:51000 → srv:80", established]]}}
+  - caption: "pc1 sends UDP to a srv port nothing listens on; srv answers with ICMP port unreachable. That ICMP isn't part of the UDP flow but is about it: state related."
+    send:
+      - {path: [pc1, r1, r2, srv], label: "UDP", color: "#e8590c"}
+      - path: [srv, r2, r1, pc1]
+        label: "ICMP unreachable · related"
+        color: "#c2255c"
+        at: 1.0
+        pdu: {proto: ICMP Port Unreachable, Source IP: 192.168.2.10, Destination IP: 192.168.1.10, ct state: related}
+        tag: [ct state]
+  - caption: "The crafted ACK matches no row. With loose pickup on, Linux calls it new, not invalid. What counts is that it isn't established."
+    send:
+      - path: [srv, r2]
+        label: "lone ACK · new"
+        color: "#c92a2a"
+        pdu: {proto: TCP ACK, Source IP: 192.168.2.10, Destination IP: 192.168.1.10, Dest port: "22", ct state: new}
+        tag: [ct state]
+```
+
+On `r2`, the rule is: from the server room (`eth2`), forward only `established` or `related`
+packets, and drop the rest.
+
+```show
+title: The lone ACK meets a stateful filter
+text: "Simulated. r2 looks up each packet from the server room in its connection table."
+tables:
+  "r2: connections":
+    columns: [connection, state]
+    rows:
+      - ["pc1:51000 → srv:80", established]
+simulate:
+  - caption: "srv answers pc1's web request. The reply matches a row, so r2 forwards it."
+    send:
+      - {path: [srv, r2, r1, pc1], label: "HTTP reply", color: "#c2255c"}
+  - caption: "srv sends the crafted ACK to pc1 port 22. There's no row for it, so it isn't established."
+    send:
+      - {from: srv, to: r2, label: "lone ACK", color: "#c92a2a", drop: "no connection"}
+```
+
+**Predict:** once r2 filters statefully, which of these change: the crafted ACK, srv's attempt to
+connect, pc1's web page?
+
+**Task 3.** On `r2`, add a stateful filter in a new table: in a forward chain, accept packets from
+`eth2` that are `established` or `related`, then drop everything else from `eth2`.
+
+```bash on:r2
+nft add table inet guard
+nft add chain inet guard forward '{ type filter hook forward priority filter; policy accept; }'
+nft add rule inet guard forward iifname eth2 ct state established,related accept
+nft add rule inet guard forward iifname eth2 counter drop
+nft list table inet guard
+```
+
+```vendors
+junos:
+  cmd: |
+    # SRX security policies are stateful by default: permit staff to servers,
+    # and replies are allowed by the session table, with no rule for them
+    show security flow session
+  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-security-flow-session.html
+```
+
+Run the attack again with this card active, then look at the drop counter and the table of
+connections:
+
+```show
+title: The crafted ACK on the server-room link
+text: "Live on r2 eth2. Run fake-ack on srv: the packet arrives here, and nothing goes further."
+live:
+  link: r2:eth2
+  filter: tcp port 22
+  label: lone ACK
+```
+
+```bash on:srv
+fake-ack 192.168.1.10 22
+```
+
+```bash on:r2
+nft list chain inet guard forward
+conntrack -L
+```
+
+### What happened
+
+The crafted ACK now dies at `r2`: `fake-ack` reports no answer, and the `counter drop` line counted
+it. The web page still works, because the SYN from pc1 created a row (`new`), and everything srv
+sent back matched it (`established`). `conntrack -L` shows those rows, with both directions of each
+connection.
+
+`r1`'s stateless list is still in place, so the UDP reply is still dropped there. On a real network
+you'd keep the stateful filter and retire the guesswork: delete `from-servers` and UDP replies work.
+Try it if you like, and run the UDP test again.
+
+```show
+title: The UDP answer, with memory instead of guesswork
+text: "Simulated, with from-servers deleted on r1 and the stateful filter on r2."
+tables:
+  "r2: connections":
+    columns: [connection, state]
+    rows: []
+simulate:
+  - caption: "pc1's UDP question passes r2 and writes a row: pc1 port to srv port 53."
+    send:
+      - path: [pc1, r1, r2, srv]
+        label: "UDP question"
+        color: "#e8590c"
+        pdu: {proto: UDP, Source IP: 192.168.1.10, Destination IP: 192.168.2.10, Dest port: "53", ct state: new}
+        tag: [ct state]
+    tables: {"r2: connections": {set: [["udp pc1 → srv:53", new]]}}
+  - caption: "srv's answer enters r2 on eth2, matches the row in reverse, and is established. Accepted, with no rule about ports."
+    send:
+      - path: [srv, r2, r1, pc1]
+        label: "UDP answer · established"
+        color: "#2b8a3e"
+        pdu: {proto: UDP, Source IP: 192.168.2.10, Destination IP: 192.168.1.10, Source port: "53", ct state: established}
+        tag: [ct state]
+    tables: {"r2: connections": {set: [["udp pc1 → srv:53", established]]}}
+  - caption: "A UDP packet from srv with source port 53 that answers nothing finds no row and is dropped. Picking the port no longer helps."
+    send:
+      - {path: [srv, r2], label: "unasked UDP", color: "#c92a2a", drop: "not established"}
+```
+
+The trade-off is memory. A stateful filter must keep a row per connection, and an attacker who opens
+millions of them can fill the table. That's why routers in the core use fast stateless lists, and
+firewalls with big tables sit at the edges.
+
+<details class="deeper"><summary>Going deeper: which ICMP to let through</summary>
+
+Dropping all ICMP looks safe and breaks things. Only ping (echo request, type 8, and echo reply,
+type 0) is optional. The messages a network needs are errors:
+
+| Type, code | Name | What breaks if you drop it |
+|---|---|---|
+| 3, 4 | destination unreachable, fragmentation needed | Path maximum transmission unit (MTU) Discovery: large TCP transfers hang while small ones work (`tshoot-mtu-blackholes`) |
+| 3, other codes | destination unreachable | clients wait for a timeout instead of failing at once |
+| 11, 0 | time exceeded in transit | `traceroute` shows only stars |
+
+A stateful filter handles this neatly: an error about a connection you opened is `related`, so
+"accept established, related" lets exactly the useful errors in and nothing else. A stateless list
+has to permit ICMP types 3 and 11 from anywhere, which is usually acceptable since they can't
+open a connection.
+
+</details>
+
+> **Think about it:** you have a stateful filter on `r2` and a stateless one on `r1`. If `r2` loses
+> its connection table (a reboot), what happens to every open session through it?
+
+```quiz
+question: "On r2 the crafted ACK arrives from eth2. conntrack calls it new. Why is it dropped?"
+choices:
+  - text: "The accept rule takes only established or related packets; everything else from eth2 hits the drop"
+    correct: true
+    why: "A packet that matches no existing connection can't be established, whatever its flags say."
+  - text: "Because Linux marks every lone ACK invalid"
+    why: "With nf_conntrack_tcp_loose = 1 it's new, not invalid. A rule that dropped only invalid would let it through."
+  - text: "Because r1's stateless list drops it first"
+    why: "r1's list accepts it (ACK is set); r2 is what stops it now."
+```
+
+```quiz
+question: "Why does pc1's web page still work through r2's stateful filter?"
+choices:
+  - text: "pc1's SYN, entering on eth1, wrote a row; everything srv sends back matches it and is established"
+    correct: true
+    why: "The filter only judges packets entering on eth2, and real replies always belong to a row."
+  - text: "The filter has a rule accepting TCP port 80"
+    why: "It names no ports at all; the connection table does the work."
+  - text: "Web traffic isn't tracked by conntrack"
+    why: "Every TCP connection through r2 gets a row; conntrack -L shows them."
+```
+
+```quiz
+question: "What's the main cost of the stateful filter compared with the stateless list?"
+choices:
+  - text: "It keeps a row per connection, so memory can be exhausted by someone opening millions"
+    correct: true
+    why: "That's why core routers use fast stateless lists and firewalls with big tables sit at the edges."
+  - text: "It can't filter UDP"
+    why: "UDP is where it does better: answers match their row, with no guessing on ports."
+  - text: "It must be rewritten whenever a new server is added"
+    why: "The rule says 'established or related from eth2'; it names no servers."
+```
+
+## Implementation notes
+
+- **Default action.** A packet that runs off the end of an nftables chain it jumped to returns to
+  the base chain, whose `policy` decides; here it is `accept`. SR Linux ACLs also default to
+  accept; Cisco and Juniper filters end with an implicit deny. Always write the final drop.
+- **Traffic to the router.** A rule hooked at `forward` only sees packets *passing through* `r1`.
+  Packets addressed to `r1` itself (a ping to `192.168.3.1`, a routing protocol, SSH to the
+  router) go through the **input** hook instead, so `guest-in` never sees them. Protecting the
+  router's own control plane is a separate chain at `hook input`, as SR Linux has a separate `cpm`
+  filter and Cisco a control-plane policy.
+- **Stateless on Linux.** Linux tracks connections whether or not you ask: nothing in `r1`'s rules
+  consults that table, so they behave exactly like a stateless router ACL.
+- **Counters.** `counter` on a rule counts the packets that matched it; `nft list` shows the
+  numbers. A real router's ACL counters do the same in hardware.
+- **Linux state.** `nf_conntrack_tcp_loose` is 1 by default on Linux: conntrack can pick up a
+  connection mid-stream. A lone ACK with no matching connection is classed `new` (checked on this
+  lab: a `ct state new` counter on `r2` counts the `fake-ack` packet, a `ct state invalid` counter
+  doesn't), never `established`, which is why the drop works.
+- **Flag expressions.** nftables matches flags with a mask: `tcp flags & (ack|rst) != 0` is "ACK
+  or RST set", and `tcp flags & (syn|ack) == syn` is "an opening SYN". Cisco's `established` and
+  SR Linux's `tcp-flags "ack|rst"` mean the same as the first.
+- **Sets instead of long lists.** `tcp dport { 80, 443 } accept` is one rule and one lookup, where
+  a router ACL needs two entries.
+- **Traffic** is single connections, pings and one crafted packet.
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check services-acls-frr
+```
+
+## Further consideration
+
+1. An ACL with 3,000 entries is checked top to bottom. How do routers make that fast in hardware,
+   and what does a "TCAM entry" (ternary content-addressable memory, the switch chip's match table)
+   per rule suggest about the cost of each one? (nftables answers part of this in software with
+   sets and maps: one lookup instead of a long list.)
+2. You must allow active-mode File Transfer Protocol (FTP), where the server opens a second
+   connection back to the client. Why is that hard for a stateless list, and how does `related`
+   help?
+3. Where would you apply each of today's filters if the office had ten routers and three server
+   rooms? What changes when you filter at the destination instead of the source?
+4. A stateful filter is a table an attacker can fill. How would you notice it filling, and what
+   would you do about it?
+
+## Reference
+
+- [RFC 9293 §3.1 and §3.5](https://www.rfc-editor.org/rfc/rfc9293#section-3.1): TCP header flags and the three-way handshake (Parts 2 and 3)
+- [RFC 3511](https://www.rfc-editor.org/rfc/rfc3511): firewall performance terms, connection-oriented and stateful inspection (Part 3)
+- [nftables wiki: Simple rule management](https://wiki.nftables.org/wiki-nftables/index.php/Simple_rule_management): `add`, `insert`, handles and `delete` (Part 1)
+- [nftables wiki: Configuring chains](https://wiki.nftables.org/wiki-nftables/index.php/Configuring_chains): base chains, hooks and the default policy (Parts 1 and 2)
+- [nftables wiki: Matching connection tracking stateful metainformation](https://wiki.nftables.org/wiki-nftables/index.php/Matching_connection_tracking_stateful_metainformation): `ct state` new, established, related, invalid (Part 3)
+- [conntrack(8)](https://manpages.debian.org/testing/conntrack/conntrack.8.en.html): listing the connection table (Part 3)
+- [RFC 9293 §3.1, §3.5](https://www.rfc-editor.org/rfc/rfc9293#section-3.5): the TCP header, flags and the three-way handshake (Concepts)
+- [RFC 792](https://www.rfc-editor.org/rfc/rfc792): ICMP echo request (type 8) and echo reply (type 0) (Concepts)
+- [RFC 1858](https://www.rfc-editor.org/rfc/rfc1858): fragment attacks on packet filters (Concepts)
+- [RFC 4890](https://www.rfc-editor.org/rfc/rfc4890): which ICMPv6 messages a firewall must pass (Concepts)
+- [RFC 4987](https://www.rfc-editor.org/rfc/rfc4987): SYN flooding and its defences (Concepts)
+- [Linux nf_conntrack sysctls](https://docs.kernel.org/networking/nf_conntrack-sysctl.html): `nf_conntrack_tcp_loose` (Implementation notes)
+- [Cisco IOS XE 17 IPv4 ACLs](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9500/software/release/17-17/configuration_guide/sec/b_1717_sec_9500_cg/configuring_ipv4_acls.html): the `established` keyword matches ACK or RST (Part 2)
+- [Cisco, Access Control Lists and IP Fragments](https://www.cisco.com/c/en/us/support/docs/ip/generic-routing-encapsulation-gre/8014-acl-wp.html): how non-initial fragments meet entries with port fields (Concepts)
+- [Linux nf_conntrack_proto_tcp.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/netfilter/nf_conntrack_proto_tcp.c): window tracking after Guido van Rooij's paper (Concepts)
+- [Nmap reference guide, port scanning techniques](https://nmap.org/book/man-port-scanning-techniques.html): what an ACK scan reports (Concepts)
+- [RFC 792](https://www.rfc-editor.org/rfc/rfc792): ICMP types and codes (Concepts)
+- [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): `tcp flags` matching and anonymous sets (Part 2)

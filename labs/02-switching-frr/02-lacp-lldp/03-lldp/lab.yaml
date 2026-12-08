@@ -1,0 +1,19 @@
+title: "Who is on the other end? LLDP"
+duration: 20
+summary: Turn on LLDP on the Linux switch, find out that the cabling sheet is wrong, and label sw1's ports with what is really plugged in.
+objectives:
+  - Explain what LLDP announces, how often, and why it never forwards a neighbour's messages
+  - Turn on LLDP on sw2 and read sw2's name and port names on sw1
+  - Correct the port descriptions on sw1 from what LLDP reports
+checks:
+  - name: "Task 1: sw1 hears sw2's LLDP on eth1, from port eth2"
+    node: sw1
+    via: sh
+    cmd: lldpcli -f keyvalue show neighbors ports eth1
+    regex: 'lldp\.eth1\.chassis\.name=sw2(.|\n)*lldp\.eth1\.port\.ifname=eth2'
+    hint: Run lldpcli show neighbors on sw1. Does sw2 send its port name as its port ID?
+  - name: "Task 2: sw1's ports are labelled with the real far end"
+    node: sw1
+    cmd: show interface json
+    jq: '.eth1.description == "sw2 eth2" and .eth2.description == "sw2 eth1"'
+    hint: Run lldpcli show neighbors on sw1 and compare it with show interface description in vtysh.

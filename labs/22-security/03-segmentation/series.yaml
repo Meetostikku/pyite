@@ -1,0 +1,83 @@
+title: "Segmentation: VLANs, VRFs and host firewalls"
+level: intermediate
+tags: [security, segmentation, vlan, inter-vlan-firewall, nftables, urpf, vrf, route-leaking, microsegmentation, host-firewall, port-isolation, frr]
+summary: Split a flat office into staff, server and camera zones, filter between them on the router, give the cameras a routing table of their own, and stop two servers on the same VLAN from reaching each other.
+
+topology:
+  nodes:
+    r1:
+      kind: frr
+      config: r1.conf
+      init: r1-init.sh
+      label: "r1 · router and inter-VLAN firewall"
+      pos: [330, 70]
+      exec:
+        - ip route del default dev eth0
+        - ip link add link eth1 name eth1.10 type vlan id 10
+        - ip link add link eth1 name eth1.20 type vlan id 20
+        - ip link add link eth1 name eth1.30 type vlan id 30
+        - ip link set eth1.10 up
+        - ip link set eth1.20 up
+        - ip link set eth1.30 up
+    sw1: {kind: host, config: sw1.sh, label: "sw1 · access switch", pos: [330, 210]}
+    pc1: {kind: host, config: pc1.sh, label: "pc1 · staff · VLAN 10", pos: [90, 350]}
+    srv1: {kind: host, config: srv1.sh, label: "srv1 · web · VLAN 20", pos: [250, 350]}
+    srv2: {kind: host, config: srv2.sh, label: "srv2 · app · VLAN 20", pos: [410, 350]}
+    cam1: {kind: host, role: attacker, config: cam1.sh, label: "cam1 · camera · VLAN 30", pos: [570, 350]}
+  links:
+    - r1:eth1 -- sw1:eth1
+    - sw1:eth2 -- pc1:eth1
+    - sw1:eth3 -- srv1:eth1
+    - sw1:eth4 -- srv2:eth1
+    - sw1:eth5 -- cam1:eth1
+
+ipam:
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: VLAN 10, staff
+    hosts:
+      - {ip: 192.168.10.1, node: r1, iface: eth1.10}
+      - {ip: 192.168.10.10, node: pc1, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: VLAN 20, servers
+    hosts:
+      - {ip: 192.168.20.1, node: r1, iface: eth1.20}
+      - {ip: 192.168.20.10, node: srv1, iface: eth1}
+      - {ip: 192.168.20.11, node: srv2, iface: eth1}
+  - prefix: 192.168.30.0/24
+    use: lan
+    description: VLAN 30, cameras (Internet of Things)
+    hosts:
+      - {ip: 192.168.30.1, node: r1, iface: eth1.30}
+      - {ip: 192.168.30.10, node: cam1, iface: eth1}
+
+tests:
+  - name: "pc1 reaches the servers"
+    node: pc1
+    cmd: "curl -s -m 3 http://192.168.20.10/; timeout 3 bash -c 'cat </dev/tcp/192.168.20.10/22' || echo 'srv1 tcp/22: no answer'"
+    description: pc1 opens srv1's web page and its SSH port.
+  - name: "cam1 tries the servers"
+    node: cam1
+    cmd: "timeout 3 bash -c 'cat </dev/tcp/192.168.20.10/22' || echo 'srv1 tcp/22: no answer'; timeout 3 bash -c 'cat </dev/tcp/192.168.10.10/22' || echo 'pc1 tcp/22: no answer'"
+    description: The camera tries SSH on srv1 and on pc1, as a hijacked camera would.
+  - name: "srv2 tries srv1"
+    node: srv2
+    cmd: "timeout 3 bash -c 'cat </dev/tcp/192.168.20.10/22' || echo 'srv1 tcp/22: no answer'; ping -c 2 -W 1 192.168.20.10 | tail -2"
+    description: srv2 tries SSH and ping on srv1, its neighbour in VLAN 20.
+  - name: "Spoofed staff packet from cam1"
+    node: cam1
+    attack: true
+    cmd: >-
+      python3 -c "from scapy.all import *; conf.verb=0;
+      sendp(Ether(dst=getmacbyip('192.168.30.1'))/IP(src='192.168.10.10',dst='192.168.20.10')/UDP(sport=5353,dport=53)/Raw(b'spoofed'),iface='eth1',count=3,inter=0.2);
+      print('sent 3 packets to srv1 with pc1 as the source address')"
+    description: cam1 sends three UDP packets to srv1 that claim to come from pc1's address.
+  - name: "r1: ruleset"
+    node: r1
+    cmd: nft list ruleset
+    description: r1's nftables tables, chains, rules and counters.
+  - name: "r1: routing tables"
+    node: r1
+    cmd: "ip -br link show type vrf; echo; for t in main 30; do echo \"== table $t\"; ip route show table $t; done"
+    description: r1's VRFs, and the main and camera routing tables.

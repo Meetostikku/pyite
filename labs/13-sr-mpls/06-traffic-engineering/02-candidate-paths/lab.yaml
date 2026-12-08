@@ -1,0 +1,21 @@
+title: "Candidate-path selection by preference and BSID stability"
+aliases: [srmpls-traffic-engineering-02-candidate-paths]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Add a higher-preference PRIMARY candidate path (VIA-SOUTH) to policy color 100 and verify that BSID 24001 atomically switches to [16006, 16005] via r4.
+objectives:
+  - Add a higher-preference candidate path (VIA-SOUTH) to an existing SR-TE policy and verify RFC 9256 preference selection
+  - Verify that Binding SID 24001 remains stable while its LFIB nexthop and label stack switch atomically to the south plane
+
+checks:
+  - name: "Task 1: r1 selects candidate path PRIMARY (pref 200, VIA-SOUTH) over BACKUP (pref 100, VIA-NORTH)"
+    node: r1
+    cmd: show sr-te policy detail
+    regex: "(?s)Preference: 100\\s+Name: BACKUP.*\\*\\s+Preference: 200\\s+Name: PRIMARY.*Segment-List: VIA-SOUTH"
+    hint: Run `show sr-te policy detail` on r1; preference 200 (PRIMARY / VIA-SOUTH) should be marked `*` active above preference 100 (BACKUP / VIA-NORTH).
+
+  - name: "Task 1: r1 programs BSID 24001 in its MPLS LFIB with stack [16006, 16005] via eth2 (r4)"
+    node: r1
+    cmd: show mpls table json
+    jq: '.["24001"].nexthops[0] | (.type == "SR-TE" and .interface == "eth2" and .nexthop == "10.0.2.1" and .outLabelStack == [16006, 16005])'
+    equals: "true"
+    hint: Check `show mpls table` on r1; BSID 24001 should resolve via 10.0.2.1 (r4) with outbound stack 16006/16005.

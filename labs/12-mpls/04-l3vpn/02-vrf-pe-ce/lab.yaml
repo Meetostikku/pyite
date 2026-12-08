@@ -1,0 +1,22 @@
+title: "VRF isolation and PE–CE eBGP"
+duration: 15
+summary: Bring up VRF-isolated PE–CE eBGP sessions inside VRF cust-a on pe1 and pe2 and verify that customer routes stay strictly out of the global routing table.
+objectives:
+  - Explain how Linux VRF master devices and unreachable fallback routes isolate customer RIBs and FIBs
+  - Establish PE–CE eBGP sessions inside VRF cust-a on pe1 and pe2
+  - Confirm customer prefixes appear only in VRF cust-a and never in the global default table
+
+checks:
+  - name: "Task 1: pe1 has an Established PE-CE eBGP session to ce1 in VRF cust-a"
+    node: pe1
+    cmd: show bgp vrf cust-a summary json
+    jq: '.ipv4Unicast.peers["10.0.11.1"].state // ""'
+    equals: "Established"
+    hint: Check `show bgp vrf cust-a summary` on pe1; ce1 peers with AS 65000 at 10.0.11.0.
+
+  - name: "Task 1: pe2 has an Established PE-CE eBGP session to ce2 in VRF cust-a"
+    node: pe2
+    cmd: show bgp vrf cust-a summary json
+    jq: '.ipv4Unicast.peers["10.0.12.1"].state // ""'
+    equals: "Established"
+    hint: Check `show bgp vrf cust-a summary` on pe2; ce2 peers with AS 65000 at 10.0.12.0.

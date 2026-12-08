@@ -1,0 +1,530 @@
+# A policy-based site-to-site tunnel
+
+## Scenario
+
+A company has two offices. Each has a private Local Area Network (LAN) and one Internet connection. The head office gateway `hq` and the branch gateway `branch` can reach each other's public addresses, but `isp`, the Internet in this lab, has no route to the private `10.x` LANs, so `pc1` can't reach `pc2`. In this lab you join the two LANs with an Internet Protocol Security (IPsec) tunnel negotiated by the Internet Key Exchange protocol version 2 (IKEv2).
+
+| Node | Role | LAN side | Internet side |
+|---|---|---|---|
+| `pc1` | a computer at headquarters (HQ) | `10.1.0.10/24` | — |
+| `hq` | HQ Virtual Private Network (VPN) gateway (FRR + strongSwan) | `eth1` `10.1.0.1/24` | `eth2` `198.51.100.2/30` |
+| `isp` | the Internet | — | `198.51.100.1`, `203.0.113.1`, `192.0.2.1` |
+| `branch` | branch VPN gateway (FRR + strongSwan) | `eth1` `10.2.0.1/24` | `eth2` `203.0.113.2/30` |
+| `pc2` | a computer at the branch | `10.2.0.10/24` | — |
+| `nat`, `home` | a home office behind a Network Address Translation (NAT) router | used in `wan-ipsec-nat-traversal` | |
+
+## Concepts for this lab
+
+The reading `wan-reading-ipsec-ike` explains the cryptography; this section gives you everything the tasks use.
+
+### The problem: a private conversation over a public road
+
+Think of the Internet as a postal service that delivers any envelope with a valid public address, reads the outside of every envelope, and could read the inside too. Two offices that want to talk privately over it need three things: **confidentiality** (nobody on the way can read the letter), **integrity** (nobody can change it unnoticed) and **authentication** (each office knows the letter really came from the other office). IPsec gives all three to Internet Protocol (IP) packets, and it does it below the applications, so `pc1` and `pc2` need no changes at all.
+
+A Virtual Private Network (VPN) built this way is called **site-to-site**: the gateways do the work, the computers behind them just route through them.
+
+### Two jobs, two pieces of software
+
+IPsec splits the work in two, and on Linux two different programs do the two halves:
+
+- **Agreeing on keys** is a conversation between the gateways: the Internet Key Exchange (IKE) protocol, on User Datagram Protocol (UDP) port 500. In this lab strongSwan's daemon `charon` speaks it. You configure it with `swanctl`.
+- **Encrypting packets** happens in the kernel, packet by packet, with the keys IKE agreed. Linux's IPsec framework is called **XFRM** ("transform"); `ip xfrm` shows what it holds.
+
+```mermaid
+flowchart TD
+  C["charon (IKE daemon)<br/>talks to the peer on UDP 500/4500"] -->|installs SAs and policies| K["kernel XFRM<br/>encrypts and decrypts packets"]
+  S["swanctl<br/>your configuration"] -->|loads connections| C
+```
+
+### Security associations and the SPI
+
+A **Security Association (SA)** is one agreement: "packets in this direction use this algorithm with this key". IKEv2 builds two layers of them:
+
+- the **IKE SA**: the protected channel the two `charon` daemons use to talk to each other;
+- one or more **child SAs**: the keys for the user traffic. Each child SA is really a pair, one SA per direction.
+
+Each SA has a 32-bit number, the **Security Parameter Index (SPI)**, chosen by the receiver. Every encrypted packet carries the SPI in the clear, so the receiver can find the right key in one lookup.
+
+### ESP: what an encrypted packet looks like
+
+The packets themselves use the **Encapsulating Security Payload (ESP)**, IP protocol 50. In **tunnel mode**, which site-to-site VPNs use, the whole original packet, `pc1`'s IP header included, is encrypted and put inside a new IP packet between the two gateways' public addresses.
+
+```figure
+type: stack
+title: pc1's ping to pc2 as it crosses isp, ESP tunnel mode
+layers:
+  - {name: Outer IPv4, bytes: 20, note: "198.51.100.2 → 203.0.113.2, protocol 50"}
+  - {name: ESP header, bytes: 8, note: "SPI and sequence number, in the clear", highlight: true}
+  - {name: IV, bytes: 8, note: "per-packet value for AES-GCM"}
+  - {name: Inner IPv4, bytes: 20, note: "10.1.0.10 → 10.2.0.10", group: "encrypted"}
+  - {name: ICMP echo, bytes: 64, group: "encrypted"}
+  - {name: ESP trailer, bytes: 4, note: "padding, next header", group: "encrypted"}
+  - {name: ICV, bytes: 16, note: "integrity check value"}
+```
+
+```figure
+type: header
+title: ESP header (RFC 4303 section 2)
+fields:
+  - {name: Security Parameter Index, short: SPI, bits: 32, highlight: true, about: "Which SA (key and algorithm) the receiver must use"}
+  - {name: Sequence Number, bits: 32, about: "Counts up per packet; the receiver rejects replays"}
+  - {name: Payload Data, bits: var, about: "IV, then the encrypted inner packet"}
+```
+
+Anyone watching `isp` sees only the two gateways' addresses, protocol 50, the SPI and a sequence number. They can't see that the packet was a ping between `pc1` and `pc2`.
+
+<details class="deeper"><summary>Going deeper: the ESP packet, byte by byte</summary>
+
+ESP adds a header in front of the encrypted data and a trailer behind it (Request for Comments (RFC) 4303 §2). With the lab's `aes256gcm16` the layout is:
+
+| Part | Size | What it holds |
+|---|---|---|
+| Outer IPv4 header | 20 bytes | source `198.51.100.2`, destination `203.0.113.2`, protocol 50 |
+| SPI | 4 bytes | picks the SA on the receiver, in the clear |
+| Sequence number | 4 bytes | +1 per packet, in the clear, for anti-replay |
+| Initialisation vector (IV) | 8 bytes | per-packet value for Galois/Counter Mode (GCM) (RFC 4106 §3.1); Linux generates it with its `seqiv` generator (the sequence number XORed with a salt), so it never repeats under one key |
+| Encrypted inner packet | original size | `pc1`'s whole IP packet, header included |
+| Padding, pad length, next header | 2–5 bytes | aligns the trailer to 4 bytes; next header is `4` (IPv4) in tunnel mode |
+| Integrity Check Value (ICV) | 16 bytes | the GCM authentication tag (the `16` in `aes256gcm16`) |
+
+**Worked example.** `pc1`'s ping is 84 bytes (20 IP + 8 Internet Control Message Protocol (ICMP) + 56 data). 84 + 2 trailer bytes = 86, padded to 88. On the wire: 20 + 4 + 4 + 8 + 88 + 16 = **140 bytes**, 56 more than the original. Compare `swanctl --list-sas` later: `168 bytes, 2 packets` is 2 × 84 (the first ping was lost to the trap), so its counters count the inner packets' bytes, not the ESP packets.
+
+GCM is an Authenticated Encryption with Associated Data (AEAD) cipher: one pass encrypts the payload and computes the tag over the payload *and* the clear SPI and sequence number (RFC 4106 §5), so a changed header fails the check too. The 12-byte GCM nonce is a 4-byte salt taken from the key material plus the 8-byte IV (§4, §8.1), and RFC 4106 §3.1 forbids repeating an IV under one key, which the sequence-number-based IV guarantees.
+
+</details>
+
+### Policies and traffic selectors: which packets get protected
+
+How does `hq` know a packet needs encrypting? In a **policy-based** VPN, the kernel holds a list of IPsec **policies**, a second lookup next to the routing table. Each policy says "packets with this source and destination go through this SA". The source and destination ranges are called **traffic selectors**, and IKEv2 negotiates them: both sides must agree that `10.1.0.0/24` talks to `10.2.0.0/24`.
+
+| Policy direction | Meaning on `hq` |
+|---|---|
+| `out` | leaving `hq` with source `10.1.0.0/24`, destination `10.2.0.0/24`: encrypt with the child SA |
+| `in` | arriving for `hq` itself: must have been decrypted |
+| `fwd` | arriving to be forwarded to the LAN: must have been decrypted |
+
+The `in` and `fwd` policies are a safety check: a packet that claims source `10.2.0.10` but arrived in the clear is dropped, so nobody on the Internet can inject traffic into the LAN by forging the branch's addresses.
+
+<details class="deeper"><summary>Going deeper: the two databases and how Linux walks them</summary>
+
+RFC 4301 §4.4 describes two databases. The **security policy database** (`SPD`) says *what* to protect (selectors → protect, bypass or discard); the **security association database** (`SAD`) holds *how* (SPI, keys, algorithm, counters). On Linux they are `ip xfrm policy` and `ip xfrm state`.
+
+Outbound on `hq`, step by step:
+
+1. The routing table picks the egress interface (`eth2`) as for any packet.
+2. The kernel matches the packet against `dir out` policies. Several can match; the one with the lowest `priority` value wins (`net/xfrm/xfrm_policy.c`).
+3. The policy's `tmpl` names an SA by destination, protocol, mode and `reqid`. If one exists, the packet is encrypted and the new outer packet goes through the routing table again.
+4. If none exists, the kernel creates a temporary state in the acquire state (`XFRM_STATE_ACQ`), asks the key manager, `charon`, to negotiate one, and drops the packet (`xfrm_larval_drop = 1`). The temporary state expires after `net.core.xfrm_acq_expires` (30 s by default) if IKE never finishes.
+
+Inbound, the SPI finds the SA directly; after decryption the kernel checks the inner packet against the `in` or `fwd` policy, whose template must match the SA's `reqid`. A packet that matches an IPsec policy but didn't come through its SA fails that check and is dropped.
+
+**Traffic selector narrowing** (RFC 7296 §2.9): the responder may answer with a *subset* of the selectors the initiator proposed. If its configuration covers none of them, it refuses the child SA with a `TS_UNACCEPTABLE` notification; the IKE SA can still come up, so `swanctl --list-sas` shows an IKE SA with no child.
+
+</details>
+
+### IKEv2 in four messages
+
+IKEv2 needs only two exchanges, four messages, to build the IKE SA and the first child SA (RFC 7296 §1.2, RFC meaning Request for Comments):
+
+```mermaid
+sequenceDiagram
+  participant hq
+  participant branch
+  hq->>branch: IKE_SA_INIT: proposals, key share, nonce
+  branch->>hq: IKE_SA_INIT: chosen proposal, key share, nonce
+  Note over hq,branch: both compute the same keys (Diffie-Hellman)
+  hq->>branch: IKE_AUTH (encrypted): my identity, proof, child SA, TSi/TSr
+  branch->>hq: IKE_AUTH (encrypted): my identity, proof, child SA, TSi/TSr
+```
+
+- **IKE_SA_INIT** agrees on algorithms and runs a Diffie-Hellman (DH) exchange: each side sends a public key share, and both compute the same secret that was never on the wire. Everything after this is encrypted.
+- **IKE_AUTH** proves identities. In this lab both sides know a **Pre-Shared Key (PSK)**, a password-like secret, and each proves it knows the key without sending it. The same exchange creates the first child SA and settles the traffic selectors (`TSi` for the initiator, `TSr` for the responder).
+
+## Before you start
+
+- `routing-tunnels`: what an overlay tunnel is, with Generic Routing Encapsulation (GRE) and IP-in-IP.
+- `wan-reading-ipsec-ike`: the cryptography behind IKE and ESP, in plain words.
+
+## Part 1: the LANs can't see each other
+
+The Internet only routes public addresses. Private `10.x` addresses are meant to stay inside a site, so `isp` has no route for them, just like a real Internet provider.
+
+**Predict.** `pc1` pings `pc2`. Which is the last hop that answers a traceroute?
+
+```bash on:pc1
+ping -c2 -W1 10.2.0.10
+traceroute -n -w1 -q1 -m4 10.2.0.10
+```
+
+```text
+2 packets transmitted, 0 received, 100% packet loss, time 1058ms
+traceroute to 10.2.0.10 (10.2.0.10), 4 hops max, 60 byte packets
+ 1  10.1.0.1  0.063 ms
+ 2  *
+ 3  *
+ 4  *
+```
+
+`hq` hands the packet to `isp` along its default route, and `isp` drops it. The gateways themselves can reach each other's public addresses: open the **Tests** panel and run **hq pings branch's public address**. That public path is the **underlay**; the tunnel you build is the **overlay** on top of it.
+
+```show
+title: Private addresses stop at the Internet
+text: Step through pc1's ping, then the gateways' own ping across the underlay.
+simulate:
+  - caption: pc1 pings pc2. The destination address 10.2.0.10 is not on pc1's subnet, so the packet goes to its gateway, hq.
+    send:
+      - {from: pc1, to: hq, label: "→ 10.2.0.10", color: "#e8590c"}
+  - caption: hq has no route for 10.2.0.0/24 either, so its default route sends the packet to isp. isp routes public addresses only and drops it.
+    send:
+      - {from: hq, to: isp, label: "→ 10.2.0.10", color: "#e8590c", drop: "no route"}
+  - caption: The gateways' public addresses are another matter. hq pings 203.0.113.2, and isp routes it like any Internet packet.
+    send:
+      - {path: [hq, isp, branch], label: "→ 203.0.113.2", color: "#e8590c"}
+      - {path: [branch, isp, hq], label: "reply", color: "#c2255c", at: 1.6}
+    ports: {hq:eth2: {text: underlay ok, tone: ok}, branch:eth2: {text: underlay ok, tone: ok}}
+  - caption: That working public path is the underlay. The tunnel will carry pc1's packet inside one that uses these public addresses.
+```
+
+```quiz
+question: "hq can ping branch's public address, but pc1 can't reach pc2. Where is pc1's packet dropped?"
+choices:
+  - text: "On isp, which has no route to the private 10.2.0.0/24"
+    correct: true
+    why: "isp only routes public addresses; a destination of 10.2.0.10 matches nothing there, as traceroute's silent hop 2 shows."
+  - text: "On hq, which has no default route"
+    why: "hq does have a default route via 198.51.100.1, and traceroute shows hq forwarding the packet as hop 1."
+  - text: "On branch, which filters private sources"
+    why: "The packet never reaches branch: isp, one hop earlier, has nowhere to send it."
+```
+
+## Part 2: build the tunnel
+
+strongSwan's `charon` is already running on `hq` and `branch`, with no connections. A connection is written in a file under `/etc/swanctl/conf.d/` and loaded with `swanctl --load-all`. Here is how `hq`'s connection reads, block by block:
+
+- `local_addrs` and `remote_addrs`: the public addresses of the two ends (the underlay).
+- `proposals`: the algorithms for the IKE SA. `aes256gcm16-prfsha256-ecp256` is Advanced Encryption Standard (AES) with a 256-bit key in Galois/Counter Mode (GCM), a pseudo-random function based on SHA-256 for deriving keys, and Diffie-Hellman on the National Institute of Standards and Technology (NIST) P-256 elliptic curve.
+- `local` and `remote`: how each side proves who it is (`auth = psk`) and the identity it claims (`id`).
+- `children`: the child SA. `local_ts` and `remote_ts` are the traffic selectors; `esp_proposals` the ESP algorithms; `start_action = trap` installs the policies now and starts IKE only when a matching packet appears.
+- `secrets`: the pre-shared key for that pair of identities, in its own file.
+
+```show
+title: The first packet triggers IKE
+text: Simulated. With start_action = trap, the kernel drops pc1's first ping, asks charon for keys, and charon runs the two IKEv2 exchanges.
+start:
+  ports:
+    hq:eth2: {text: "policy · trap", tone: warn}
+    branch:eth2: {text: "policy · trap", tone: warn}
+simulate:
+  - caption: pc1 pings pc2. hq's out policy matches 10.1.0.0/24 to 10.2.0.0/24, but there is no SA yet, so the kernel drops the packet and sends charon an "acquire".
+    send:
+      - {path: [pc1, hq], label: "ICMP echo", color: "#e8590c"}
+  - caption: IKE_SA_INIT. hq offers its proposals, a Diffie-Hellman key share and a nonce on UDP port 500; branch picks a proposal and answers with its own share.
+    send:
+      - {path: [hq, isp, branch], label: "IKE_SA_INIT req", color: "#1c7ed6", pdu: {proto: "IKE_SA_INIT request", Dst port: "UDP 500", Proposal: "AES_GCM_16-256/PRF_SHA2_256", DH group: "ECP_256 (19)", Payloads: "SA, KE, Nonce, NAT-D", Initiator SPI: "b51881ecc4597c3a", Responder SPI: "0"}}
+      - {path: [branch, isp, hq], label: "IKE_SA_INIT resp", color: "#1c7ed6", at: 1.6, pdu: {proto: "IKE_SA_INIT response", Chosen: "AES_GCM_16-256/PRF_SHA2_256", DH group: "ECP_256 (19)", Payloads: "SA, KE, Nonce, NAT-D", Initiator SPI: "b51881ecc4597c3a", Responder SPI: "e3435712c8b19af5"}}
+  - caption: IKE_AUTH, now encrypted. Each side proves it knows the pre-shared key and the two agree on the traffic selectors for the child SA.
+    send:
+      - {path: [hq, isp, branch], label: "IKE_AUTH req", color: "#1c7ed6", pdu: {proto: "IKE_AUTH request", Encrypted: "yes", Auth: "PSK", IDi: "hq.example.net", Child SPI: "c6d1bd4e", TSi: "10.1.0.0/24", TSr: "10.2.0.0/24"}}
+      - {path: [branch, isp, hq], label: "IKE_AUTH resp", color: "#1c7ed6", at: 1.6, pdu: {proto: "IKE_AUTH response", Encrypted: "yes", Auth: "PSK", IDr: "branch.example.net", Child SPI: "ca35bbca", TSi: "10.1.0.0/24", TSr: "10.2.0.0/24"}}
+    ports:
+      hq:eth2: {text: "child SA up", tone: ok}
+      branch:eth2: {text: "child SA up", tone: ok}
+  - caption: The next pings are encrypted. isp forwards ESP between the two public addresses and never sees the private ones.
+    send:
+      - {path: [pc1, hq], label: "ICMP echo", color: "#e8590c"}
+      - {path: [hq, isp, branch], label: "ESP spi 0xc…", color: "#2b8a3e", at: 0.7, pdu: {proto: "ESP (tunnel mode)", SPI: "0xca35bbca", Src address: "198.51.100.2", Dst address: "203.0.113.2", IP protocol: "50"}}
+      - {path: [branch, pc2], label: "ICMP echo", color: "#e8590c", at: 2.1}
+```
+
+**Predict.** With `start_action = trap` on both sides, nothing happens until a packet matches the policy. When `pc1` sends three pings, how many replies come back, and which one is most likely missing?
+
+**Task 1.** Write the connection on `hq`, then the mirror image on `branch`, and load them. On `hq`:
+
+```bash on:hq
+cat > /etc/swanctl/conf.d/branch.conf <<'CONF'
+connections {
+  branch {
+    version = 2
+    local_addrs = 198.51.100.2
+    remote_addrs = 203.0.113.2
+    proposals = aes256gcm16-prfsha256-ecp256
+    local {
+      auth = psk
+      id = hq.example.net
+    }
+    remote {
+      auth = psk
+      id = branch.example.net
+    }
+    children {
+      lans {
+        local_ts = 10.1.0.0/24
+        remote_ts = 10.2.0.0/24
+        esp_proposals = aes256gcm16-ecp256
+        start_action = trap
+      }
+    }
+  }
+}
+CONF
+cat > /etc/swanctl/conf.d/secrets.conf <<'CONF'
+secrets {
+  ike-branch {
+    id-1 = hq.example.net
+    id-2 = branch.example.net
+    secret = "lab-only-psk-hq-branch"
+  }
+}
+CONF
+swanctl --load-all
+```
+
+On `branch`, the same with the two sides swapped:
+
+```bash on:branch
+cat > /etc/swanctl/conf.d/hq.conf <<'CONF'
+connections {
+  hq {
+    version = 2
+    local_addrs = 203.0.113.2
+    remote_addrs = 198.51.100.2
+    proposals = aes256gcm16-prfsha256-ecp256
+    local {
+      auth = psk
+      id = branch.example.net
+    }
+    remote {
+      auth = psk
+      id = hq.example.net
+    }
+    children {
+      lans {
+        local_ts = 10.2.0.0/24
+        remote_ts = 10.1.0.0/24
+        esp_proposals = aes256gcm16-ecp256
+        start_action = trap
+      }
+    }
+  }
+}
+CONF
+cat > /etc/swanctl/conf.d/secrets.conf <<'CONF'
+secrets {
+  ike-hq {
+    id-1 = branch.example.net
+    id-2 = hq.example.net
+    secret = "lab-only-psk-hq-branch"
+  }
+}
+CONF
+swanctl --load-all
+```
+
+```text
+loaded ike secret 'ike-branch'
+no authorities found, 0 unloaded
+no pools found, 0 unloaded
+loaded connection 'branch'
+successfully loaded 1 connections, 0 unloaded
+```
+
+Open **Capture** on `hq:eth2` with the filter `udp port 500 or udp port 4500 or esp`, then ping from `pc1`:
+
+```bash on:pc1
+ping -c3 -W1 10.2.0.10
+```
+
+```show
+title: IKE and ESP on hq's Internet link
+text: Live. Shows real packets on hq–isp once Task 1 is done; ping from pc1 to see ESP.
+live: {link: "hq:eth2", filter: "udp port 500 or udp port 4500 or esp", label: "IKE / ESP", color: "#2b8a3e"}
+```
+
+### What happened
+
+The first ping matched `hq`'s `out` policy, which pointed at an SA that didn't exist yet, so the kernel dropped the packet and asked `charon` for keys. Linux drops rather than queues because `net.core.xfrm_larval_drop` is `1` by default. The trap usually costs the first ping (`icmp_seq=1`); by the second, the child SA was in place. `charon`'s log on `hq` tells the story line by line:
+
+```bash on:hq
+grep -E "acquire|IKE_SA_INIT|IKE_AUTH|selected proposal|successful" /var/log/charon.log
+```
+
+```text
+[KNL] creating acquire job for policy 10.1.0.10/32[icmp/8] === 10.2.0.10/32[icmp/8] with reqid {1}
+[ENC] generating IKE_SA_INIT request 0 [ SA KE No N(NATD_S_IP) N(NATD_D_IP) N(FRAG_SUP) N(HASH_ALG) N(REDIR_SUP) ]
+[ENC] parsed IKE_SA_INIT response 0 [ SA KE No N(NATD_S_IP) N(NATD_D_IP) N(FRAG_SUP) N(HASH_ALG) N(CHDLESS_SUP) N(MULT_AUTH) ]
+[CFG] selected proposal: IKE:AES_GCM_16_256/PRF_HMAC_SHA2_256/ECP_256
+[ENC] generating IKE_AUTH request 1 [ IDi N(INIT_CONTACT) IDr AUTH SA TSi TSr N(MOBIKE_SUP) ... ]
+[ENC] parsed IKE_AUTH response 1 [ IDr AUTH SA TSi TSr N(MOBIKE_SUP) ... ]
+[IKE] authentication of 'branch.example.net' with pre-shared key successful
+[CFG] selected proposal: ESP:AES_GCM_16_256/NO_EXT_SEQ
+```
+
+The payload names map onto the ladder: `SA` (proposals), `KE` (key exchange share), `No` (nonce), then `IDi`/`IDr`, `AUTH` and `TSi`/`TSr`. The `NATD_S_IP` and `NATD_D_IP` notifications are how IKEv2 detects a NAT; you use them in `wan-ipsec-nat-traversal`.
+
+```quiz
+question: "Which part of the IKEv2 exchange proves that hq really is hq?"
+choices:
+  - text: "IKE_SA_INIT, because it carries the Diffie-Hellman key share"
+    why: "IKE_SA_INIT agrees on algorithms and a shared secret, but anyone can send a key share; it proves nothing about identity."
+  - text: "IKE_AUTH, where each side shows it knows the pre-shared key for the identity it claims"
+    correct: true
+    why: "The AUTH payload is computed from the pre-shared key and the earlier messages, so only a peer holding the key can produce it."
+  - text: "The first ESP packet, which is encrypted with the right key"
+    why: "ESP keys come out of IKE; by the time ESP flows, authentication has already happened in IKE_AUTH."
+```
+```quiz
+question: "Why did the first ping usually get lost with start_action = trap?"
+choices:
+  - text: "The trap policy dropped it on purpose to signal the peer"
+    why: "The trap policy is local to hq; it asks charon for keys and nothing is sent to signal the peer."
+  - text: "It matched the out policy before any SA existed, so the kernel dropped it while IKE ran"
+    correct: true
+    why: "The acquire starts IKE, but with xfrm_larval_drop = 1 (the Linux default) the triggering packet is discarded, not queued; pc1's next ping finds the child SA in place."
+  - text: "isp dropped it because ESP was not yet allowed"
+    why: "isp forwards anything with a public destination; it has no idea what ESP is allowed."
+```
+
+## Part 3: read the SAs and the policies
+
+**Predict.** The child SA protects traffic in both directions. How many SPIs will `hq` list for it, and which one will appear in the packets `hq` sends?
+
+```bash on:hq
+swanctl --list-sas
+```
+
+```vendors
+ios-xe:
+  cmd: show crypto ikev2 sa detailed
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/security/s1/sec-s1-cr-book/sec-cr-s3.html
+junos:
+  cmd: show security ike security-associations detail
+  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-security-ike-security-associations.html
+```
+
+```text
+branch: #1, ESTABLISHED, IKEv2, b51881ecc4597c3a_i* e3435712c8b19af5_r
+  local  'hq.example.net' @ 198.51.100.2[4500]
+  remote 'branch.example.net' @ 203.0.113.2[4500]
+  AES_GCM_16-256/PRF_HMAC_SHA2_256/ECP_256
+  established 4s ago, rekeying in 13988s
+  lans: #2, reqid 1, INSTALLED, TUNNEL, ESP:AES_GCM_16-256
+    installed 4s ago, rekeying in 3284s, expires in 3956s
+    in  c6d1bd4e,    168 bytes,     2 packets,     1s ago
+    out ca35bbca,    168 bytes,     2 packets,     1s ago
+    local  10.1.0.0/24
+    remote 10.2.0.0/24
+```
+
+- The first block is the **IKE SA**: the two Security Parameter Indexes (the 64-bit IKE SPIs, `_i*` marks the side that started it, which is `hq`), the identities, and the algorithms both sides chose.
+- `lans: ... INSTALLED, TUNNEL` is the **child SA** in tunnel mode. It has two SPIs, `in c6d1bd4e` (packets arriving from branch carry this) and `out ca35bbca` (packets `hq` sends), with byte and packet counters.
+- The IKE SA moved to port `4500` after the first exchange. strongSwan enables IKEv2 Mobility and Multihoming (MOBIKE, RFC 4555) by default, and MOBIKE switches to the NAT traversal port so a later address change is painless.
+
+Now the kernel's view: the `out` policy you predicted, and the SA it points at.
+
+```bash on:hq
+ip xfrm policy
+ip xfrm state
+```
+
+```text
+src 10.1.0.0/24 dst 10.2.0.0/24
+	dir out priority 375423
+	tmpl src 198.51.100.2 dst 203.0.113.2
+		proto esp spi 0xca35bbca reqid 1 mode tunnel
+src 10.2.0.0/24 dst 10.1.0.0/24
+	dir fwd priority 375423
+	tmpl src 203.0.113.2 dst 198.51.100.2
+		proto esp reqid 1 mode tunnel
+src 10.2.0.0/24 dst 10.1.0.0/24
+	dir in priority 375423
+	tmpl src 203.0.113.2 dst 198.51.100.2
+		proto esp reqid 1 mode tunnel
+```
+
+Below these, `charon`'s `socket in` and `socket out` policies (for all addresses) let its own IKE packets through unencrypted. There is one policy per direction: `out` for packets `hq` sends into the tunnel, `in` for decrypted packets addressed to `hq` itself, and `fwd` for decrypted packets `hq` forwards onward to its LAN. The policy's template (`tmpl`) says "wrap in ESP tunnel mode between `198.51.100.2` and `203.0.113.2`", and its SPI matches the `out` SPI `swanctl` showed. `charon` also adds a route in routing table 220 so traffic `hq` itself sends uses its LAN address as the source and so matches the policy: `ip route show table 220` shows `10.2.0.0/24 via 198.51.100.1 dev eth2 proto static src 10.1.0.1`.
+
+```show
+title: The SPI tells branch which key to use
+text: Simulated. One encrypted packet from pc1 to pc2, from policy lookup to decryption.
+start:
+  ports:
+    hq:eth2: {text: "out spi ca35bbca", tone: info}
+    branch:eth2: {text: "in spi ca35bbca", tone: info}
+simulate:
+  - caption: pc1's packet reaches hq. The routing table says eth2; the out policy says encrypt with reqid 1.
+    send:
+      - {path: [pc1, hq], label: "10.1.0.10 → 10.2.0.10", color: "#e8590c"}
+  - caption: hq encrypts the whole packet and adds a new IP header and an ESP header with SPI ca35bbca and the next sequence number.
+    send:
+      - {path: [hq, isp], label: "ESP spi ca35bbca seq 4", color: "#2b8a3e", pdu: {proto: "ESP (tunnel mode)", SPI: "0xca35bbca", Seq: "4", Src address: "198.51.100.2", Dst address: "203.0.113.2", Inner: "10.1.0.10 → 10.2.0.10"}}
+  - caption: isp routes on the outer header alone, between two public addresses.
+    send:
+      - {path: [isp, branch], label: "ESP spi ca35bbca seq 4", color: "#2b8a3e", pdu: {proto: "ESP (tunnel mode)", SPI: "0xca35bbca", Seq: "4", Src address: "198.51.100.2", Dst address: "203.0.113.2", Inner: "10.1.0.10 → 10.2.0.10"}}
+  - caption: branch looks up SPI ca35bbca, checks the integrity value and the sequence number, decrypts, and checks the inner addresses against its fwd policy before it forwards.
+    send:
+      - {path: [branch, pc2], label: "10.1.0.10 → 10.2.0.10", color: "#e8590c"}
+```
+
+### What happened
+
+Two lookups decide a packet's fate on `hq`: the routing table picks the egress interface, and the IPsec policy decides whether the packet gets encrypted on the way. That is the defining property of a **policy-based VPN**: the tunnel isn't an interface, it's a rule. It works well for a fixed pair of subnets, and it is what most firewalls call a "crypto map" VPN. Its limits show as soon as networks change: every new subnet is a new pair of traffic selectors on both sides, and a routing protocol can't run "over" a rule. The next lab fixes both.
+
+> **Think about it:** if the branch adds a second LAN, `10.20.0.0/24`, what has to change on `hq` and on `branch` for `pc1` to reach it?
+
+```quiz
+question: "A packet arrives at branch with SPI ca35bbca. What does branch use the SPI for?"
+choices:
+  - text: "To find the SA, and so the key and algorithm, that decrypts the packet"
+    correct: true
+    why: "The receiver chose that SPI during IKE; one lookup finds the right SA."
+  - text: "To decide which LAN host the packet is for"
+    why: "The inner destination address, inside the encrypted part, decides that; the SPI only selects keys."
+  - text: "To detect replayed packets"
+    why: "Replays are caught by the sequence number next to the SPI, not by the SPI itself."
+```
+```quiz
+question: "A packet arrives on branch's Internet link in the clear, with source 10.1.0.10 and destination 10.2.0.10. What happens?"
+choices:
+  - text: "branch forwards it to pc2, since the addresses match the tunnel's selectors"
+    why: "Matching selectors is exactly why it's refused: the fwd policy says such packets must have been decrypted from the SA."
+  - text: "branch drops it, because the fwd policy requires that packet to arrive through ESP"
+    correct: true
+    why: "Policies are checked on the way in as well as out, so spoofed cleartext can't bypass the tunnel."
+  - text: "branch encrypts it and sends it back to hq"
+    why: "Encryption applies to packets leaving through an out policy; this packet is arriving."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check wan-ipsec-site-to-site
+```
+
+## Security lens
+
+- The pre-shared key is the whole secret: anyone who learns `lab-only-psk-hq-branch` and can reach UDP 500 on `hq` can pose as the branch. Real deployments use long random keys per peer, or certificates.
+- An attacker on the path sees the gateways' addresses, packet sizes and timing, but not the inner addresses or data.
+- Replayed or altered ESP packets are dropped: the sequence number and the integrity check value catch them. `ip -s xfrm state` counts replay and integrity failures.
+- A packet that arrives in the clear but claims a branch source address is refused by the `fwd` policy, so the tunnel can't be bypassed by spoofing.
+
+## Further consideration
+
+1. Both sides use `start_action = trap`. What happens if both send a first packet at the same moment, and how does IKEv2 cope with two IKE SAs for the same pair?
+2. Why does the receiver, not the sender, choose the SPI?
+
+## Reference
+
+- [RFC 7296 §1.2, §2.9](https://www.rfc-editor.org/rfc/rfc7296#section-1.2): IKEv2 initial exchanges and traffic selector negotiation
+- [RFC 4301 §4.4](https://www.rfc-editor.org/rfc/rfc4301#section-4.4): the security policy and SA databases
+- [RFC 4303 §2](https://www.rfc-editor.org/rfc/rfc4303#section-2): ESP packet format
+- [RFC 4106](https://www.rfc-editor.org/rfc/rfc4106): AES-GCM in ESP
+- [RFC 4555](https://www.rfc-editor.org/rfc/rfc4555): MOBIKE
+- [strongSwan swanctl.conf](https://docs.strongswan.org/docs/latest/swanctl/swanctlConf.html): every connection and child option used here
+- [strongSwan: route-based and policy-based VPNs](https://docs.strongswan.org/docs/latest/features/routeBasedVpn.html): how charon installs policies and routes
+- [RFC 7296 §1.2, §2.9](https://www.rfc-editor.org/rfc/rfc7296#section-2.9): which notifications stop the IKE SA and which only the child SA; selector narrowing
+- [RFC 4106 §3.1, §4, §5, §8.1](https://www.rfc-editor.org/rfc/rfc4106#section-3.1): IV, nonce and salt, what the tag covers
+- [RFC 4303 §2.4–2.6](https://www.rfc-editor.org/rfc/rfc4303#section-2.4): padding alignment, pad length, next header 4 for IPv4
+- [Linux net/xfrm/xfrm_algo.c, crypto/seqiv.c](https://github.com/torvalds/linux/blob/v6.8/net/xfrm/xfrm_algo.c): `rfc4106(gcm(aes))` uses the `seqiv` IV generator
+- [Linux net/xfrm/xfrm_policy.c, xfrm_state.c, xfrm_sysctl.c](https://github.com/torvalds/linux/tree/v6.8/net/xfrm): lowest priority wins, acquire state, `xfrm_larval_drop` = 1 and `xfrm_acq_expires` = 30 defaults

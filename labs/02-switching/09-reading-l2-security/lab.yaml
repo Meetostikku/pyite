@@ -1,0 +1,11 @@
+type: reading
+title: "Layer 2 attacks and switch defences"
+level: intermediate
+duration: 20
+tags: [switching, security, port-security, mac-flooding, dhcp-snooping, arp-spoofing, dai, ra-guard, storm-control]
+summary: Why Ethernet switches trust access-port hosts by default, how attackers exploit MAC learning, DHCP, ARP and broadcasts, and how port security, DHCP snooping, DAI, RA-Guard and storm control stop them.
+objectives:
+  - Explain how MAC flooding exhausts a switch's FDB and how port security caps or locks learned MACs
+  - Trace a rogue DHCP attack and explain how DHCP snooping's trust boundary and binding table defeat it
+  - Explain why ARP's stateless merge rule permits cache poisoning and how Dynamic ARP Inspection validates ARP against bindings
+  - Describe IPv6 Router Advertisement spoofing, RA-Guard and token-bucket storm control

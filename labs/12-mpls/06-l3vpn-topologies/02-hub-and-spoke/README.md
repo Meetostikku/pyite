@@ -1,0 +1,270 @@
+# Two-VRF Hub-and-Spoke L3VPN
+
+## Scenario
+
+Tenant **`cust-b`** is now up end to end across `pe1` and `pe2`. Next, tenant **`corp`** (`h1` Spoke 1 on `pe1`, `h2` Spoke 2 on `pe2`) requires every branch-to-branch packet to pass through its central security router **`ce-hub`** (Autonomous System (AS) `65200`) behind `pe3` — spokes must **never** talk directly. In this lab you build a **Two-VRF Hub-and-Spoke** Layer 3 Virtual Private Network (L3VPN), with two Virtual Routing and Forwarding (VRF) instances on the hub Provider Edge (PE) router, using asymmetric Route Targets (RTs) (`65000:101` spoke, `65000:100` hub).
+
+| Node | Role | Interfaces (VRF) | Export RT | Import RT |
+|------|------|------------------|-----------|-----------|
+| `pe1` | Corp Spoke 1 (`corp`) | `eth2` `192.168.1.1/24` → `h1` | `65000:101` | `65000:100` |
+| `pe2` | Corp Spoke 2 (`corp`) | `eth2` `192.168.2.1/24` → `h2` | `65000:101` | `65000:100` |
+| `pe3` | Hub PE (`hub-in`, `hub-out`) | `eth2` `10.0.13.0/31` (`hub-in`), `eth3` `10.0.14.0/31` (`hub-out`) | `65000:100` (`hub-out`) | `65000:101` (`hub-in`) |
+| `ce-hub` | Corp Hub Customer Edge (CE) (AS 65200) | `eth1` `10.0.13.1/31` → `hub-in`, `eth2` `10.0.14.1/31` → `hub-out` | — | — |
+
+## Concepts for this lab
+
+For the full background on asymmetric RT topologies, read `mpls-reading-vpn-topologies-and-ops`. Everything you need for this lab is taught here.
+
+### Why Hub-and-Spoke needs asymmetric RTs and two Hub VRFs
+
+An any-to-any Virtual Private Network (VPN) using one symmetric RT (`rt vpn both`) lets spokes learn each other's `/24`s directly and bypass the hub. Request for Comments (RFC) 4364 §4.3.5 forces spoke-to-spoke traffic through `ce-hub` with **two asymmetric RTs** and **two Virtual Routing and Forwarding (VRF) instances on `pe3`**:
+
+- Spokes (`pe1` and `pe2` `corp`) export `65000:101` (Spoke) and import only `65000:100` (Hub), so spokes never learn each other's `/24`s directly.
+- On `pe3`, **`hub-in`** imports `65000:101` and advertises spoke `/24`s to `ce-hub` over `eth2`, while **`hub-out`** learns the summary `192.168.0.0/16` from `ce-hub` over `eth3` and exports it with `65000:100`.
+- Why **two** VRFs on `pe3` instead of one? In a single VRF, `pe3` would hold `192.168.2.0/24` locally and bounce Spoke 1's packets straight back into the Multiprotocol Label Switching (MPLS) core toward Spoke 2 **without ever touching `ce-hub`**. Splitting `pe3` into `hub-out` and `hub-in` forces every packet to hairpin physically through `ce-hub`:
+
+```mermaid
+flowchart TD
+  s1["h1 → pe1 (VRF corp)<br/>matches 192.168.0.0/16 via pe3"] --> ho["pe3 (VRF hub-out)<br/>forwards to ce-hub eth2"]
+  ho --> hub["ce-hub (AS 65200)<br/>inspects · matches 192.168.2.0/24"]
+  hub --> hi["pe3 (VRF hub-in)<br/>forwards via MPLS to pe2"]
+  hi --> s2["pe2 (VRF corp) → h2"]
+```
+
+### Each VRF's configuration, and why it is exactly that
+
+Read Task 1's configuration as a set of route flows. A VRF needs a command only for the direction routes actually travel through it:
+
+| VRF | Exports? | Imports? | Needs a VPN label? | Why |
+|---|---|---|---|---|
+| `corp` on `pe1`, `pe2` | own `/24`, RT `65000:101` | RT `65000:100` | yes | traffic from the hub arrives here labelled |
+| `hub-out` on `pe3` | `ce-hub`'s `192.168.0.0/16`, RT `65000:100` | nothing | yes | spokes send their traffic to this VRF |
+| `hub-in` on `pe3` | nothing | RT `65000:101` | no | no traffic from the core ever targets it; it only *sends* towards spokes |
+
+So `hub-in` has no Route Distinguisher (RD), no `export vpn` and no label: it exists only to hold the spokes' `/24`s and hand them to `ce-hub` over eBGP on `eth2`. `ce-hub` (AS 65200) learns them with `AS_PATH 65000`, builds the `/16` summary, and advertises it over its second link (to `pe3` `eth3`) into `hub-out`.
+
+### A packet from `h1` to `h2`, hop by hop
+
+1. `pe1` (`corp`) has no `/24` for `192.168.2.10`, only `192.168.0.0/16` via `pe3`, so it pushes `hub-out`'s VPN label and the Label Distribution Protocol (LDP) label to `pe3`.
+2. `pe3` pops into `hub-out`, whose only route out is towards `ce-hub`: the packet leaves as plain IPv4 on `eth3`.
+3. `ce-hub` (the firewall in a real design) looks up `192.168.2.10`, finds the `/24` learned from `hub-in`, and sends it back to `pe3` on the *other* link.
+4. `pe3` receives it on `eth2`, which belongs to `hub-in`, finds `192.168.2.0/24` via `pe2` with `pe2`'s `corp` label, and pushes a fresh label stack.
+5. `pe2` pops into `corp` and delivers to `h2`.
+
+The reply takes the mirror path, because `pe2`'s `corp` VRF also only knows the `/16` via the hub.
+
+```show
+title: "Who imports what in hub-and-spoke"
+text: Simulated, Task 1. Watch which VRF accepts each route.
+simulate:
+  - caption: pe2 exports spoke 2's 192.168.2.0/24 with RT 65000:101 (spoke). pe1's corp imports only 65000:100 (hub), so it ignores it. pe3's hub-in imports 65000:101 and takes it.
+    send:
+      - {path: [pe2, p1, pe1], label: "RT 65000:101", color: "#c92a2a", drop: "corp imports only :100", pdu: {proto: BGP UPDATE (VPNv4), NLRI: 192.168.2.0/24, RT: "65000:101"}}
+      - {path: [pe2, p1, pe3], label: "RT 65000:101", color: "#1c7ed6", pdu: {proto: BGP UPDATE (VPNv4), NLRI: 192.168.2.0/24, RT: "65000:101", imported by: "pe3 hub-in"}}
+  - caption: hub-in advertises the spoke routes to ce-hub on eth2. ce-hub advertises the summary 192.168.0.0/16 back to pe3 on eth3, into hub-out.
+    send:
+      - {from: pe3, to: ce-hub, label: "192.168.2.0/24", color: "#1c7ed6"}
+      - {from: ce-hub, to: pe3, label: "192.168.0.0/16", color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 192.168.0.0/16, AS path: "65200", VRF on pe3: hub-out}}
+  - caption: hub-out exports the summary with RT 65000:100. Both spokes import it; it is the only way they know to reach each other.
+    send:
+      - {path: [pe3, p1, pe1], label: "RT 65000:100", color: "#2b8a3e", pdu: {proto: BGP UPDATE (VPNv4), NLRI: 192.168.0.0/16, RT: "65000:100"}}
+      - {path: [pe3, p1, pe2], label: "RT 65000:100", color: "#2b8a3e"}
+```
+
+```show
+title: "Why pe3 needs two VRFs: one packet, hop by hop"
+text: Simulated, after Task 1. h1 pings h2.
+simulate:
+  - caption: pe1's corp has only 192.168.0.0/16 via pe3, so h1's packet for 192.168.2.10 goes to pe3 with hub-out's VPN label.
+    send:
+      - {path: [h1, pe1, p1, pe3], label: "[LDP|hub-out] IPv4", color: "#e8590c", pdu: {proto: MPLS + IPv4, VPN label: "pe3 hub-out's", destination: 192.168.2.10}}
+  - caption: hub-out has no spoke routes; its only match is ce-hub's summary 192.168.0.0/16, so pe3 must hand the packet to ce-hub on eth3. With a single VRF, pe3 would know 192.168.2.0/24 and send it straight back into the core.
+    send:
+      - {from: pe3, to: ce-hub, label: "IPv4", color: "#e8590c"}
+  - caption: ce-hub (a firewall, say) inspects it and routes it back to pe3 on eth2, into hub-in, which knows 192.168.2.0/24 via pe2.
+    send:
+      - {from: ce-hub, to: pe3, label: "IPv4", color: "#e8590c"}
+  - caption: hub-in pushes pe2's VPN label, and the packet crosses p1 a second time on its way to h2.
+    send:
+      - {path: [pe3, p1, pe2, h2], label: "[LDP|pe2] IPv4", color: "#e8590c", pdu: {proto: MPLS + IPv4, VPN label: "pe2 corp's", destination: 192.168.2.10}}
+```
+
+## Before you start
+
+- `mpls-l3vpn-topologies-overlapping-prefixes`: `cust-b` up on `pe1` and `pe2` with RD `10.255.0.1:200`.
+
+## Two-VRF Hub-and-Spoke L3VPN
+
+Think of a bank where branch offices cannot wire cash directly to each other; every transfer must pass through the central vault (`ce-hub`) for inspection.
+
+**Predict:** After Task 1 completes, will `pe1`'s `show ip route vrf corp` contain a `/24` entry for `192.168.2.0/24`? Which prefix will `pe1` match when forwarding `h1 → h2`, and which Border Gateway Protocol (BGP) next hop will it use?
+
+**Task 1.** Configure the Hub-and-Spoke RT policies on `pe1` (`corp`), `pe2` (`corp`), and `pe3` (`hub-in` and `hub-out`):
+
+```on:pe1
+configure terminal
+router bgp 65000 vrf corp
+ bgp router-id 10.255.0.1
+ address-family ipv4 unicast
+  redistribute connected
+  label vpn export auto
+  rd vpn export 10.255.0.1:100
+  rt vpn export 65000:101
+  rt vpn import 65000:100
+  export vpn
+  import vpn
+ exit-address-family
+exit
+end
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    vrf definition corp
+     rd 10.255.0.1:100
+     address-family ipv4
+      route-target export 65000:101
+      route-target import 65000:100
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/mp_l3_vpns/configuration/xe-17/mp-l3-vpns-xe-17-book/mpls-vpn-bgp-local-convergence.html
+```
+
+```on:pe2
+configure terminal
+router bgp 65000 vrf corp
+ bgp router-id 10.255.0.3
+ address-family ipv4 unicast
+  redistribute connected
+  label vpn export auto
+  rd vpn export 10.255.0.3:100
+  rt vpn export 65000:101
+  rt vpn import 65000:100
+  export vpn
+  import vpn
+ exit-address-family
+exit
+end
+```
+
+```on:pe3
+configure terminal
+router bgp 65000 vrf hub-in
+ address-family ipv4 unicast
+  rt vpn import 65000:101
+  import vpn
+ exit-address-family
+exit
+router bgp 65000 vrf hub-out
+ address-family ipv4 unicast
+  label vpn export auto
+  rd vpn export 10.255.0.4:102
+  rt vpn export 65000:100
+  export vpn
+ exit-address-family
+exit
+end
+```
+
+Inspect the overlapping Virtual Private Network version 4 (VPNv4) entries on `pe1`, the `corp` VRF table on `pe1`, and the learned spoke routes on `ce-hub`, then trace `h1 → h2`:
+
+```on:pe1
+show bgp ipv4 vpn 192.168.1.0/24
+show ip route vrf corp
+```
+
+```on:ce-hub
+show ip route bgp
+```
+
+```bash on:h1
+traceroute -n -q1 -w1 192.168.2.10
+```
+
+You should see `ce-hub` (`10.0.13.1`) and `pe3` `hub-in` (`10.0.13.0`) right in the middle of the path, with two MPLS core transits (`*` = `p1` crossed twice):
+
+```text
+ 1  192.168.1.1  0.039 ms
+ 2  *
+ 3  10.0.13.1  0.047 ms
+ 4  10.0.13.0  0.020 ms
+ 5  *
+ 6  192.168.2.10  0.043 ms
+```
+
+Read the trace against the steps above. Hop 1 is `pe1`. Hops 2 and 5 are `p1`, once on the way in and once on the way out; as a Linux router it drops expired labelled probes without answering, so they show `*`. Hop 3 is `ce-hub` and hop 4 is `pe3`'s `hub-in` side: the proof that the packet was hairpinned. The egress PEs (`pe3` `hub-out` and `pe2`) don't show up as their own lines in this lab; what matters is that `ce-hub` sits in the middle.
+
+```show
+title: Hub-and-Spoke asymmetric RTs and data-plane hairpin through ce-hub
+text: "Step through the routes after Task 1 and then one packet from h1 to h2. Spokes import only RT 65000:100 (from hub-out), so the packet crosses p1 twice and hairpins through ce-hub. Start the card to watch MPLS traffic on pe3–p1."
+live: {link: "pe3:eth1", filter: "mpls", label: "Hub MPLS", color: "#e8590c"}
+simulate:
+  - caption: Each spoke exports its LAN with RT 65000:101. Only pe3's hub-in VRF imports 65000:101; the other spoke doesn't.
+    send:
+      - {path: [pe1, p1, pe3], label: "Spoke 192.168.1.0/24 RT:65000:101", color: "#1c7ed6", pdu: {proto: BGP UPDATE (VPNv4), NLRI: 192.168.1.0/24, RT: "65000:101"}, tag: [RT]}
+      - {path: [pe2, p1, pe3], label: "Spoke 192.168.2.0/24 RT:65000:101", at: 0.4, color: "#1c7ed6", pdu: {proto: BGP UPDATE (VPNv4), NLRI: 192.168.2.0/24, RT: "65000:101"}, tag: [RT]}
+  - caption: ce-hub hears the spoke routes through hub-in and advertises back a summary, 192.168.0.0/16, into hub-out. hub-out exports it with RT 65000:100, the only RT the spokes import.
+    send:
+      - {path: [pe3, p1, pe1], label: "Hub 192.168.0.0/16 RT:65000:100", color: "#2b8a3e", pdu: {proto: BGP UPDATE (VPNv4), NLRI: 192.168.0.0/16, RT: "65000:100"}, tag: [NLRI, RT]}
+      - {path: [pe3, p1, pe2], label: "Hub 192.168.0.0/16 RT:65000:100", at: 0.3, color: "#2b8a3e", pdu: {proto: BGP UPDATE (VPNv4), NLRI: 192.168.0.0/16, RT: "65000:100"}, tag: [NLRI, RT]}
+  - caption: h1 pings h2. pe1's corp VRF has no 192.168.2.0/24, only the /16 from the hub, so the packet goes to pe3 and out to ce-hub, the firewall.
+    send:
+      - {path: [h1, pe1, p1, pe3, ce-hub], label: "h1 → h2 via hub-out", color: "#e8590c", pdu: {proto: ICMP echo request, Source IP: 192.168.1.10, Destination IP: 192.168.2.10, Matched: 192.168.0.0/16}, tag: [Matched]}
+  - caption: ce-hub inspects it and sends it back to pe3 on the hub-in side, whose VRF holds the real 192.168.2.0/24 from pe2. The packet crosses p1 a second time to reach h2.
+    send:
+      - {path: [ce-hub, pe3, p1, pe2, h2], label: "ce-hub → h2 via hub-in", color: "#c2255c", pdu: {proto: ICMP echo request, Source IP: 192.168.1.10, Destination IP: 192.168.2.10, Matched: 192.168.2.0/24}, tag: [Matched]}
+```
+
+### What happened
+
+First, `show bgp ipv4 vpn 192.168.1.0/24` on `pe1` now holds **both** `10.255.0.1:100:192.168.1.0/24` (`vrf corp`) and `10.255.0.1:200:192.168.1.0/24` (`vrf cust-b`) with zero collision. Second, because `pe1` (`corp`) imports only `RT:65000:100`, it never sees `pe2`'s `192.168.2.0/24` (`RT:65000:101`). It only learns `ce-hub`'s summary `192.168.0.0/16` via `pe3` (`hub-out`), so every `h1 → h2` packet rides MPLS to `pe3`, crosses `ce-hub`, re-enters `pe3` (`hub-in`), and rides a fresh MPLS stack to `pe2`.
+
+> **Think about it:** Here `ce-hub` advertised a summary `192.168.0.0/16` so it never re-advertised spoke routes carrying `AS 65000` back into `hub-out`. What BGP loop-prevention rule would have blocked `ce-hub` if it tried to re-advertise the specific spoke `/24`s back into `pe3` (`hub-out`)?
+
+```quiz
+question: "Why do spokes export one RT and import a different one?"
+choices:
+  - text: "So spokes never import each other's routes and must use the hub's summary"
+    correct: true
+    why: "Spokes export 65000:101 and import only 65000:100, which only the hub exports."
+  - text: "Because FRR doesn't allow the same RT for import and export"
+    why: "It does: `rt vpn both` is exactly that, for any-to-any VPNs."
+  - text: "To save labels"
+    why: "Labels are allocated per VRF either way; RTs only steer imports."
+```
+
+```quiz
+question: "What would go wrong with a single VRF on pe3?"
+choices:
+  - text: "ce-hub couldn't peer with pe3"
+    why: "It could peer fine; the issue is forwarding."
+  - text: "pe3 would know the spoke routes itself and send spoke-to-spoke traffic straight back into the core, bypassing ce-hub"
+    correct: true
+    why: "Splitting into hub-in and hub-out means the VRF that receives spoke traffic has no spoke routes, only the way to ce-hub."
+  - text: "The spokes would lose the summary route"
+    why: "The summary would still be exported; it's the hairpin through ce-hub that would be lost."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check mpls-l3vpn-topologies-hub-and-spoke
+```
+
+## Security lens
+
+- Hub-and-Spoke exists specifically to force branch-to-branch traffic through a central firewall (`ce-hub`); accidentally adding `rt vpn import 65000:101` on a spoke PE immediately creates a direct spoke-to-spoke bypass around the firewall.
+- Because all spoke traffic concentrates on `pe3` and `ce-hub`, a compromised branch host flooding east-west traffic can saturate the hub links and starve every other branch.
+- Notice it: `show ip route vrf corp` on `pe1` must show only `192.168.0.0/16` (never `192.168.2.0/24`), and `traceroute` from `h1` must show `10.0.13.1`.
+- Stop it: lock down spoke import RTs strictly to `65000:100`, audit spoke VRFs for unexpected `/24` routes, and deploy rate limiting and firewall policies on `ce-hub`.
+
+## Further consideration
+
+1. **Single-interface vs dual-VRF Hub-and-Spoke:** On a real carrier PE, `hub-in` and `hub-out` usually share one physical port via two 802.1Q subinterfaces. Why does collapsing `hub-in` and `hub-out` into a single VRF break Hub-and-Spoke forwarding?
+2. **Hairpin bandwidth and latency:** Every spoke-to-spoke packet crossed `p1` twice (`pe1 → p1 → pe3 → ce-hub → pe3 → p1 → pe2`). How do regional hubs advertising regional summaries plus an anycast default balance central security inspection against core latency?
+
+## Reference
+
+- [RFC 4364 §4.3.5](https://www.rfc-editor.org/rfc/rfc4364#section-4.3.5): Building Hub-and-Spoke VPN topologies with asymmetric Route Targets
+- [FRR 10.4 BGP L3VPN documentation](https://docs.frrouting.org/en/latest/bgp.html#bgp-l3vpn): `rt vpn export` and `rt vpn import`

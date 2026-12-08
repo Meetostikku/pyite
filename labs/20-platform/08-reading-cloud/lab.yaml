@@ -1,0 +1,12 @@
+type: reading
+title: "Public cloud networking: AWS, Azure, Google Cloud"
+level: advanced
+duration: 40
+tags: [cloud, aws, azure, google-cloud, vpc, vnet, route-table, security-group, network-acl, nat-gateway, load-balancer, peering, transit-gateway]
+summary: How AWS, Azure and Google Cloud build virtual networks with no layer 2, how their route tables, security groups and network ACLs decide what a packet may do, how NAT, internet gateways and load balancers connect them to the outside, how peering and transit hubs join them, and where the three clouds differ.
+objectives:
+  - Explain why a cloud virtual network has no layer 2 and what breaks for software that expects broadcast, ARP takeover or multicast
+  - Compare AWS, Azure and Google Cloud route tables and predict which next hop a packet takes
+  - Contrast stateful security groups with stateless network ACLs and say which rules return traffic needs in each
+  - Trace a packet leaving a private subnet through a NAT gateway and an internet gateway, naming the source address at each step
+  - Explain why peering is not transitive and how transit gateways and hub-and-spoke designs fix it

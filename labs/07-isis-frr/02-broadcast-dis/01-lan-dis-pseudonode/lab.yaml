@@ -1,0 +1,14 @@
+title: "Why a shared LAN needs a DIS and a pseudonode"
+duration: 20
+summary: Join FRR r2 to a shared broadcast LAN, observe full-mesh L2 adjacencies, and inspect the pseudonode LSP.
+objectives:
+  - Explain how a pseudonode LSP and Designated Intermediate System (DIS) prevent quadratic link growth on a broadcast LAN
+  - Join r2 to the shared broadcast segment and verify full-mesh L2 adjacencies with r1 and r3
+
+checks:
+  - name: "Task 1: r2 has up Level 2 adjacencies with both r1 and r3 on the broadcast LAN"
+    node: r2
+    cmd: show isis interface eth1 json
+    jq: '.areas[0].circuits[] | select(.interface.name=="eth1") | .interface.levels[0]."active-neighbors"'
+    equals: 2
+    hint: Check `show isis neighbor` and `show isis interface eth1` on r2; disable hello padding and keep broadcast network type on eth1.

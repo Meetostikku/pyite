@@ -1,0 +1,318 @@
+# Option B: VPNv4 between the ASBRs
+
+## Scenario
+
+Each provider runs the Label Distribution Protocol (LDP) inside; Internet Protocol (IP) packets cross the border as Request for Comments (RFC) 4364 option A defines. Option A works, but each shared customer of this Multiprotocol Label Switching (MPLS) Virtual Private Network (VPN) costs a Virtual Routing and Forwarding (VRF) instance, a Virtual LAN (VLAN) and an external Border Gateway Protocol (BGP) session on both Autonomous System Boundary Routers (ASBRs). The two providers expect hundreds of shared customers, so they move to option B: one eBGP session between `asbr1` and `asbr2` that carries the VPN routes themselves, labels and all. You take the customer VRF off both ASBRs, bring up that session, and then fix the one thing option B needs that option A didn't: agreement on Route Targets.
+
+| Node | Role | Loopback | Key interfaces |
+|---|---|---|---|
+| `pe1` | Provider Edge (PE), AS 65001 | 10.255.0.1 | `eth1` 10.0.1.0/31 toward `asbr1` |
+| `rr1` | route reflector, AS 65001 | 10.255.0.2 | `eth1` 10.0.2.1/31 |
+| `asbr1` | ASBR, AS 65001 | 10.255.0.3 | `eth1` 10.0.1.1/31, `eth2` 10.0.3.0/31 (global table) |
+| `asbr2` | ASBR, AS 65002 | 10.255.0.4 | `eth1` 10.0.5.0/31, `eth2` 10.0.3.1/31 (global table) |
+| `rr2` | route reflector, AS 65002 | 10.255.0.5 | `eth1` 10.0.6.1/31 |
+| `pe2` | PE, AS 65002 | 10.255.0.6 | `eth1` 10.0.5.1/31 toward `asbr2` |
+
+Sites: `h1` 192.168.1.10 behind `pe1`, `h2` 192.168.2.10 behind `pe2`, both in VRF `cust-a`.
+
+## Concepts for this lab
+
+### What the ASBRs exchange in option B
+
+In option B (RFC 4364 §10 (b)) the ASBRs speak Multiprotocol BGP (MP-BGP) with the VPN-IPv4 (VPNv4) address family, the same family the PEs use with their route reflectors. A VPNv4 route is a Route Distinguisher (RD) plus an IPv4 prefix, with Route Target (RT) extended communities and a VPN label. The ASBR keeps these routes in its BGP table without putting them in any Virtual Routing and Forwarding (VRF) instance: it has no customer routing table at all.
+
+That changes the state on the ASBR from "one VRF, one VLAN and one session per customer" to "one session, one VPNv4 route per customer prefix, and a label per remote next hop and label".
+
+### Why the ASBR must swap the label
+
+A VPN label only means something to the router that allocated it. `pe2` allocated label 80 for 192.168.2.0/24, so only `pe2` knows "80 means VRF cust-a". When `asbr2` advertises the route to `asbr1`, eBGP makes `asbr2` the next hop. Packets for that prefix will now arrive at `asbr2`, not at `pe2`, so `asbr2` must hand out a label of its **own** and install a swap in its Label Forwarding Information Base (LFIB): "my label in, pe2's label 80 out, toward pe2". `asbr1` does the same again when it sets itself as next hop toward its route reflector.
+
+```mermaid
+sequenceDiagram
+  participant pe2
+  participant asbr2
+  participant asbr1
+  participant pe1
+  pe2->>asbr2: 65002:1:192.168.2.0/24, label 80, NH pe2 (via rr2)
+  Note over asbr2: new local label L2, LFIB L2 → 80
+  asbr2->>asbr1: same route, label L2, NH asbr2
+  Note over asbr1: new local label L1, LFIB L1 → L2
+  asbr1->>pe1: same route, label L1, NH asbr1 (via rr1)
+```
+
+In FRRouting (FRR) 10.4 this per-next-hop swap is switched on per interface with `mpls bgp l3vpn-multi-domain-switching`, which goes on both `eth1` (toward the PE) and `eth2` (toward the other ASBR). The border interface `eth2` also needs `mpls bgp forwarding`: it has no LDP session, and this command lets it accept labelled packets anyway. `eth1` already accepts them because LDP runs there.
+
+FRR keeps one **label binding per (next hop, remote label) pair**, not per prefix: every route that arrived from `10.0.3.1` with label 144 shares one local label. With per-VRF labels on the PEs, that means roughly one ASBR label per customer VRF per remote PE, which keeps the border LFIB much smaller than one label per prefix.
+
+### Why the RTs must now agree
+
+In option A, AS 65002's route was re-originated by `asbr1`'s VRF with AS 65001's RT. In option B nothing re-originates anything: `pe1` receives `pe2`'s route exactly as `pe2` exported it, with RT `65002:100`. `pe1`'s VRF imports only `65001:100`, so it will ignore the route. The providers must agree on RTs: either both import each other's, or the ASBRs rewrite RTs at the border with a route-map.
+
+```show
+title: "The route arrives, and pe1 ignores it"
+text: Simulated. What pe1 does with 65002:1:192.168.2.0/24 after Task 1 and before Task 2.
+tables:
+  "pe1: VRF cust-a import":
+    columns: [route, RT, "imported?"]
+    rows:
+      - [65001:1:192.168.1.0/24, "65001:100", "own route"]
+simulate:
+  - caption: The route reaches pe1 through asbr1 and rr1 with its RT unchanged, 65002:100, as pe2 exported it.
+    send:
+      - {path: [asbr1, rr1, asbr1, pe1], label: "RT 65002:100", color: "#1c7ed6", pdu: {proto: BGP UPDATE (VPNv4), RD: "65002:1", NLRI: 192.168.2.0/24, RT: "65002:100", label: 145, next hop: 10.255.0.3}, tag: [RT, label]}
+    tables: {"pe1: VRF cust-a import": {set: [[65002:1:192.168.2.0/24, "65002:100", "?"]]}}
+  - caption: VRF cust-a imports only RT 65001:100. The route stays in pe1's VPNv4 table but never enters the VRF, so h1's packets to h2 have no route.
+    tables: {"pe1: VRF cust-a import": {set: [[65002:1:192.168.2.0/24, "65002:100", "no: RT not imported"]]}}
+    send:
+      - {from: h1, to: pe1, label: "to 192.168.2.10", color: "#c92a2a", drop: "no route in VRF"}
+  - caption: Task 2 adds 65002:100 to the import list (and pe2 adds 65001:100). The route enters VRF cust-a with asbr1 as next hop and asbr1's label.
+    tables: {"pe1: VRF cust-a import": {set: [[65002:1:192.168.2.0/24, "65002:100", "yes"]]}}
+```
+
+<details class="deeper"><summary>Going deeper: the ASBR must keep routes no VRF imports</summary>
+
+RFC 4364 §4.3.2 says a PE should throw away any VPNv4 route whose RTs match none of its VRFs (automatic RT filtering, see `mpls-reading-l3vpn-architecture`). An option B ASBR has no VRFs at all, so with that rule it would discard *every* route it is supposed to pass on. The same section exempts route reflectors and ASBRs from this filtering. In FRR the matching setting is `bgp retain route-target all`, which the FRR documentation lists as on by default, so this lab works without an extra knob. Other vendors have their own command for it; check the platform's documentation. If the filter stays on, the session comes up and no VPN route crosses it.
+
+A second design choice is the next hop. This lab uses `next-hop-self` towards the route reflector, so each ASBR is the next hop inside its own AS and every packet is label-switched by both ASBRs. A variant redistributes the *other* ASBR's border address into the Interior Gateway Protocol (IGP) instead, so PEs resolve the remote ASBR directly and one swap disappears. It saves a label operation at the cost of leaking a foreign address into your IGP.
+
+</details>
+
+## Part 1 — One session for every VPN
+
+**Predict.** Once `asbr1` and `asbr2` exchange VPNv4 routes, will `h1` reach `h2` straight away? Look at the RTs in the Scenario before you answer.
+
+```show
+title: "Option B: the route for 192.168.2.0/24 crossing the border"
+text: Simulated control plane after Task 1. Watch the label change at each ASBR while the RD and RT stay as pe2 set them. Label numbers are from one run of the lab; yours may differ.
+start:
+  ports:
+    asbr1:eth2: {text: "VPNv4 eBGP", tone: info}
+    asbr2:eth2: {text: "VPNv4 eBGP", tone: info}
+tables:
+  "Label for 65002:1:192.168.2.0/24":
+    columns: [router, label it advertises, next hop it advertises]
+    rows:
+      - [pe2, "80", pe2]
+simulate:
+  - caption: pe2 exports 192.168.2.0/24 with RD 65002:1, RT 65002:100 and VPN label 80. rr2 reflects it to asbr2 without changing anything.
+    send:
+      - {path: [pe2, asbr2, rr2], label: "VPNv4, label 80", color: "#1c7ed6", pdu: {proto: BGP UPDATE (VPNv4), RD: "65002:1", NLRI: 192.168.2.0/24, RT: "65002:100", label: 80, next hop: 10.255.0.6}, tag: [RD, label]}
+      - {path: [rr2, asbr2], label: "reflected", color: "#1c7ed6"}
+  - caption: asbr2 advertises it over eBGP with itself as next hop, so it allocates its own label (144 in the run below) and installs the swap 144 → 80 toward pe2.
+    send:
+      - {from: asbr2, to: asbr1, label: "VPNv4, label 144", color: "#1c7ed6", pdu: {proto: BGP UPDATE (VPNv4), RD: "65002:1", NLRI: 192.168.2.0/24, RT: "65002:100", label: 144, next hop: 10.0.3.1, AS path: "65002"}, new: [label, next hop]}
+    tables: {"Label for 65002:1:192.168.2.0/24": {set: [[asbr2, "144", asbr2]]}}
+  - caption: asbr1 sets next-hop-self toward rr1, so it allocates one more label (145) with the swap 145 → 144 toward asbr2. RD 65002:1 and RT 65002:100 are untouched.
+    send:
+      - {path: [asbr1, rr1], label: "VPNv4, label 145", color: "#1c7ed6", pdu: {proto: BGP UPDATE (VPNv4), RD: "65002:1", NLRI: 192.168.2.0/24, RT: "65002:100", label: 145, next hop: 10.255.0.3}, new: [label, next hop]}
+    tables: {"Label for 65002:1:192.168.2.0/24": {set: [[asbr1, "145", asbr1]]}}
+  - caption: rr1 reflects it to pe1. pe1 now has the route in its VPNv4 table, but its VRF imports only RT 65001:100, so the route stays outside VRF cust-a.
+    send:
+      - {path: [rr1, asbr1, pe1], label: "reflected", color: "#1c7ed6"}
+```
+
+**Task 1.** On `asbr1`, turn the ASBR from a PE into a pure VPN route exchanger. Remove the VRF's BGP instance, let BGP switch VPN labels on `eth1` and `eth2`, re-read the VPN routes already learned so each one is bound to a label, and add `asbr2` as an eBGP VPNv4 neighbor on the untagged link, with next-hop-self toward `rr1`:
+
+```on:asbr1
+configure terminal
+no router bgp 65001 vrf cust-a
+interface eth1
+ mpls bgp l3vpn-multi-domain-switching
+exit
+interface eth2
+ mpls bgp forwarding
+ mpls bgp l3vpn-multi-domain-switching
+exit
+end
+clear bgp ipv4 vpn * soft in
+configure terminal
+router bgp 65001
+ neighbor 10.0.3.1 remote-as 65002
+ neighbor 10.0.3.1 description asbr2 (global table)
+ address-family ipv4 vpn
+  neighbor 10.255.0.2 next-hop-self
+  neighbor 10.0.3.1 activate
+ exit-address-family
+end
+```
+
+Do the mirror image on `asbr2`: `no router bgp 65002 vrf cust-a`, the same two interfaces, then neighbor 10.0.3.0 with `remote-as 65001`, and `neighbor 10.255.0.5 next-hop-self` toward `rr2`.
+
+
+Then read the labels:
+
+```on:asbr1
+show bgp ipv4 vpn
+show bgp mplsvpn-nh-label-bind detail
+show mpls table
+```
+
+```vendors
+ios-xe:
+  cmd: show bgp vpnv4 unicast all summary
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m-support-bgp-vpn-evpn-nexthop.html
+sros:
+  cmd: show router bgp summary family vpn-ipv4
+  doc: https://documentation.nokia.com/sar/24-4-1/books/services/show-router-commands.html
+```
+
+```text
+Route Distinguisher: 65001:1
+ *>i 192.168.1.0/24   10.255.0.1               0    100      0 ?
+    UN=10.255.0.1 EC{65001:100} label=80 type=bgp, subtype=0
+Route Distinguisher: 65002:1
+ *>  192.168.2.0/24   10.0.3.1                               0 65002 ?
+    UN=10.0.3.1 EC{65002:100} label=144 type=bgp, subtype=0
+
+ 10.255.0.1, label 80, local label 144 #paths 1
+  interface eth1
+ 10.0.3.1, label 144, local label 145 #paths 1
+  interface eth2
+
+ Inbound Label  Type  Nexthop   Outbound Label
+ 16             LDP   10.0.1.0  implicit-null
+ 17             LDP   10.0.2.1  implicit-null
+ 144            BGP   10.0.1.0  implicit-null/80
+ 145            BGP   10.0.3.1  144
+```
+
+### What happened
+
+`asbr1`'s VPNv4 table now holds both customer routes, under the RDs their PEs chose, and `show bgp vrf cust-a …` answers `% BGP instance not found`: no VRF anywhere on the ASBR. The **nexthop label bind** cache shows FRR's mechanism: for each next hop plus remote label pair (`10.0.3.1`, label 144), `asbr1` allocated one local label (145) and installed a swap. Toward `pe1` the swap is `144 → implicit-null/80`: push `pe1`'s VPN label 80, with no LDP label on top because `pe1` is one hop away.
+
+`h1` still can't reach `h2`. On `pe1`, `show bgp ipv4 vpn` lists 65002:1:192.168.2.0/24, but `show bgp vrf cust-a ipv4 unicast` doesn't: the RT doesn't match.
+
+```quiz
+question: "Why does asbr2 allocate a new label instead of passing on pe2's VPN label?"
+choices:
+  - text: "Labels must be unique across both ASes"
+    why: "Labels are local to each router; pe1 and pe2 can, and in some runs do, pick the same number without conflict."
+  - text: "It changed the next hop to itself, so packets arrive at asbr2, which must know what to do with them"
+    correct: true
+    why: "pe2's label is meaningful only to pe2. A router that becomes the next hop must advertise a label from its own space and swap it to pe2's."
+  - text: "eBGP sessions can't carry labels"
+    why: "VPNv4 eBGP carries labels in the NLRI exactly as iBGP does; that is what option B relies on."
+```
+
+## Part 2 — Agreeing on Route Targets
+
+**Predict.** Once VRF `cust-a` on `pe1` imports RT `65002:100`, which router will `pe1` see as the next hop for 192.168.2.0/24, and whose label will it push: `pe2`'s 80, or a label chosen by an ASBR?
+
+**Task 2.** On `pe1`, make VRF `cust-a` import both providers' RTs, `65001:100` and `65002:100`. Do the mirror image on `pe2`.
+
+```on:pe1
+configure terminal
+router bgp 65001 vrf cust-a
+ address-family ipv4 unicast
+  rt vpn import 65001:100 65002:100
+ exit-address-family
+end
+show bgp vrf cust-a ipv4 unicast 192.168.2.0/24
+```
+
+```text
+  Imported from 65002:1:192.168.2.0/24
+  65002
+    10.255.0.3 (metric 20) from 0.0.0.0 (10.255.0.1) vrf default(0) announce-nh-self
+      Extended Community: RT:65002:100
+      Originator: 10.255.0.3, Cluster list: 10.255.0.2
+      Remote label: 145
+```
+
+Now run **Steady ping h1 → h2 (30 s)** in **Tests** and watch the labels on each link.
+
+```show
+title: "One echo request in option B: one label swap per router"
+text: Simulated hop by hop; then Live on asbr1:eth2 shows the real labelled packets crossing the border. Label numbers are from one run of the lab; yours may differ.
+live: {link: "asbr1:eth2", filter: "mpls", label: "labelled", color: "#e8590c"}
+simulate:
+  - caption: pe1's VRF route points at asbr1 with label 145. asbr1 is one hop away (implicit null from LDP), so pe1 pushes just 145.
+    send:
+      - {path: [h1, pe1], label: "IP", color: "#e8590c"}
+      - {from: pe1, to: asbr1, label: "[145] IP", color: "#e8590c", pdu: {proto: MPLS + IPv4, label: "145, S=1", destination: 192.168.2.10}}
+  - caption: asbr1 swaps 145 for 144, asbr2's label, and sends it on the untagged border link. One label crosses between the providers.
+    send:
+      - {from: asbr1, to: asbr2, label: "[144] IP", color: "#e8590c", pdu: {proto: MPLS + IPv4, label: "144, S=1", destination: 192.168.2.10}, new: [label]}
+  - caption: asbr2 swaps 144 for pe2's VPN label 80. pe2 pops it, looks up VRF cust-a and delivers to h2.
+    send:
+      - {from: asbr2, to: pe2, label: "[80] IP", color: "#e8590c", pdu: {proto: MPLS + IPv4, label: "80, S=1", destination: 192.168.2.10}, new: [label]}
+      - {from: pe2, to: h2, label: "IP", color: "#e8590c"}
+```
+
+```bash on:asbr1
+timeout 5 tcpdump -enni eth2 -c2 mpls
+```
+
+```text
+ethertype MPLS unicast (0x8847), length 102: MPLS (label 144, tc 0, [S], ttl 62) 192.168.1.10 > 192.168.2.10: ICMP echo request, id 346, seq 6, length 64
+```
+
+```figure
+type: stack
+title: The echo request sent by h1, hop by hop, in option B
+layers:
+  - {name: Ethernet, bytes: 14}
+  - {name: VPN label, bytes: 4}
+  - {name: IPv4, bytes: 20}
+hops:
+  - {at: "h1 → pe1", values: {IPv4: "TTL 64"}, drop: [VPN label]}
+  - {at: "pe1 → asbr1", values: {VPN label: "label 145", IPv4: "TTL 63"}}
+  - {at: "asbr1 → asbr2", values: {VPN label: "label 144"}}
+  - {at: "asbr2 → pe2", values: {VPN label: "label 80"}}
+  - {at: "pe2 → h2", values: {IPv4: "TTL 60"}, drop: [VPN label]}
+```
+
+### What happened
+
+The VRF imported the route as soon as RT `65002:100` was on its list: "Imported from 65002:1" proves `pe1` holds `pe2`'s route unchanged, not a copy re-originated at the border as in option A. The next hop is still `asbr1` (10.255.0.3) and the label is `asbr1`'s 145, because next-hop-self rewrote both. Each router on the path swapped exactly one label: 145 at `asbr1`, 144 at `asbr2`, then `pe2` popped 80. Unlike option A, the packet never left MPLS between the PEs, and no ASBR did an IP lookup. Label numbers can differ in your run; the swaps won't.
+
+Compare the cost with option A. `asbr1` now holds one VPNv4 route and one label binding per remote prefix, for every customer, but no VRFs, no VLANs and no per-customer sessions. The price is trust: `asbr1` accepts labelled packets from AS 65002 and switches them into its network, and both providers must agree on RTs.
+
+```quiz
+question: "After Task 1, pe1 had 65002:1:192.168.2.0/24 in its VPNv4 table, yet h1 couldn't reach h2. Why?"
+choices:
+  - text: "The ASBRs had no LFIB entry for the route yet"
+    why: "The label swaps at both ASBRs were already installed; the route simply wasn't in pe1's VRF."
+  - text: "pe1's VRF imported only RT 65001:100, and the route carried RT 65002:100"
+    correct: true
+    why: "Option B passes the route through unchanged, RT included, so the importing VRF must list the other provider's RT."
+  - text: "The RD 65002:1 is unknown to AS 65001"
+    why: "An RD only makes the prefix unique in BGP; import into a VRF is decided by RTs, never by the RD."
+```
+
+## Security lens
+
+- An option B ASBR switches any label it allocated for any VPN, so a mistake (or an attacker) in the other AS can push packets into a customer's VPN by guessing labels.
+- RTs cross unchanged: the other AS can attach any RT and have your PEs import routes into the wrong VRF.
+- Notice it: `show bgp ipv4 vpn` on `asbr1` lists every RT that arrived; `show mpls table` lists every label the border accepts.
+- Stop it: an inbound route-map on the eBGP VPNv4 session that accepts only agreed RTs (`match extcommunity`) and rewrites them, plus a maximum-prefix limit.
+
+## Verify
+
+```console
+labctl check mpls-inter-as-option-b
+```
+
+## Further consideration
+
+1. Your ASBR holds every VPNv4 route of every shared customer. How does Route Target Constrain (RFC 4684) or `bgp retain route-target` change that?
+2. Both providers must agree on RTs in option B. Write the route-map that would let AS 65001 rewrite `65002:100` to `65001:100` at `asbr1` instead.
+
+## Implementation notes
+
+<details class="deeper"><summary>Going deeper: what FRR 10.4 needs for the option B swap</summary>
+
+- Without `mpls bgp l3vpn-multi-domain-switching` on the interface toward the next hop, FRR passes the received VPN label on unchanged and installs no swap, and the packet is dropped at the ASBR.
+- The bind is made when a route is received. Routes learned before the interface setting existed need `clear bgp ipv4 vpn * soft in`.
+- FRR 10.4 swaps to one outgoing VPN label only: it can't swap and also push an LDP label toward a PE several hops away. That is why each PE in this series is one hop from its ASBR (implicit null). Measured on this lab on 2026-12-06.
+
+</details>
+
+## Reference
+
+- [RFC 4364 §10](https://www.rfc-editor.org/rfc/rfc4364#section-10): option (b), EBGP redistribution of labelled VPN-IPv4 routes between ASBRs (whole lab)
+- [RFC 4364 §4.3.1](https://www.rfc-editor.org/rfc/rfc4364#section-4.3.1): how a PE uses RTs to choose VRFs on import (Part 2)
+- [RFC 4684](https://www.rfc-editor.org/rfc/rfc4684): Route Target Constrain (Further consideration)
+- [FRR BGP documentation, L3VPN](https://docs.frrouting.org/en/latest/bgp.html#l3vpn-vrfs): `mpls bgp forwarding`, `mpls bgp l3vpn-multi-domain-switching`, `show bgp mplsvpn-nh-label-bind` (Part 1)
+- [RFC 4364 §4.3.2–4.3.3](https://www.rfc-editor.org/rfc/rfc4364#section-4.3.2): automatic RT filtering, and why route reflectors and ASBRs keep routes no VRF imports (Going deeper)
+- [FRR BGP documentation, L3VPN VRFs](https://docs.frrouting.org/en/latest/bgp.html#l3vpn-vrfs): `bgp retain route-target all`, on by default (Going deeper)

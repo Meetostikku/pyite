@@ -1,0 +1,485 @@
+# Bytes, round trips and the retransmission timeout
+
+## Scenario
+
+The office (`client`) backs up to `server` over a slow Wide Area Network (WAN) link, `r1`–`r2`:
+10 Mbit/s and 20 ms each way. The provider warns that the link will drop out now and then during
+maintenance. Before that happens, you want to see what the Transmission Control Protocol (TCP) does
+when data goes missing.
+
+| Node | Role | Address |
+|---|---|---|
+| `client` | office PC, the backup sender | `192.168.1.10/24`, gateway `192.168.1.1` |
+| `r1` | office router (FRR) | eth1 `192.168.1.1/24`, eth2 `10.0.1.0/31` → r2 |
+| `r2` | data centre router (FRR) | eth1 `10.0.1.1/31`, eth2 `192.168.2.1/24` |
+| `server` | backup target: a sink on TCP 9000, iperf3 on 5201 | `192.168.2.10/24`, gateway `192.168.2.1` |
+
+The WAN's delay and speed come from `tc netem` on `r1 eth2` and `r2 eth1`. In this series you'll
+change the one on `r1`.
+
+## Concepts for this lab
+
+### Byte-stream numbering and cumulative ACKs
+
+The Internet Protocol (IP) delivers packets best-effort and may drop, reorder or duplicate any of
+them. TCP turns that into an ordered, reliable byte stream by numbering every **byte** (not every
+packet) with a 32-bit sequence number (Request for Comments (RFC) 9293 §3.4). Each segment carries
+the sequence number of its first payload byte; if a segment starts at byte 1 and carries 1,448
+bytes, it covers bytes `1..1448`, and the next segment starts at `1449`.
+
+The receiver replies with an **acknowledgement (ACK)** carrying the next byte it expects in order.
+`ack 1449` means "I have every byte before 1,449; send 1,449 next." Because ACKs are **cumulative**,
+one ACK confirms every byte before it, so a lost ACK causes no retransmission as long as a later ACK
+arrives.
+
+```show
+title: A lost ACK is overtaken by the next one
+text: Simulated. Step through two data segments and one lost acknowledgement.
+tables:
+  "client: retransmission buffer":
+    columns: [bytes, state]
+    rows:
+      - ["1–1448", sent]
+      - ["1449–2896", sent]
+simulate:
+  - caption: client sends bytes 1–1448 and 1449–2896 to server's backup sink on port 9000.
+    send:
+      - {path: [client, r1, r2, server], label: "seq 1:1449", color: "#e8590c"}
+      - {path: [client, r1, r2, server], label: "seq 1449:2897", color: "#e8590c", at: 0.4}
+  - caption: server acknowledges the first segment with ack 1449, but that ACK is lost on the WAN. client keeps both segments buffered.
+    send:
+      - {path: [server, r2, r1], label: ack 1449, color: "#c2255c", drop: lost}
+  - caption: server's next ACK says ack 2897, the next byte it expects. Because ACKs are cumulative, this one also covers bytes 1–1448, so nothing needs resending.
+    send:
+      - {path: [server, r2, r1, client], label: ack 2897, color: "#c2255c"}
+    tables: {"client: retransmission buffer": {set: [["1–1448", acked · freed], ["1449–2896", acked · freed]]}}
+```
+
+### Estimating round-trip time and computing the RTO
+
+A sender keeps every unacknowledged byte in its retransmission buffer and runs a **retransmission
+timeout (RTO)** timer on the oldest unacknowledged segment. Setting that timer is a balancing act:
+fire too early and you resend packets that were merely delayed (wasting bandwidth and triggering
+false congestion cuts); fire too late and the connection sits idle during real loss.
+
+RFC 6298 §2 computes the RTO continuously from measured **round-trip time (RTT)** samples `R`:
+
+1. **Smoothed round-trip time (SRTT):** an exponentially weighted moving average:
+   `SRTT ← (7/8) × SRTT + (1/8) × R`.
+2. **RTT Variation (`RTTVAR`):** tracks jitter (how far samples swing from `SRTT`):
+   `RTTVAR ← (3/4) × RTTVAR + (1/4) × |SRTT − R|`.
+3. **RTO:** `RTO = SRTT + max(G, 4 × RTTVAR)`, where `G` is the clock granularity. A steady link
+   gets a tight timer; a jittery link gets four times its variation as safety margin.
+
+Without TCP timestamps, TCP cannot safely measure `R` on a retransmitted segment (is the ACK for the
+original or the copy? — **Karn's algorithm**). With TCP timestamps enabled (RFC 7323 §4), every
+segment carries a unique `TSval` echoed back in `TSecr`, so every ACK yields an unambiguous RTT
+sample.
+
+```show
+title: Each RTT sample nudges the timer
+text: Simulated. Step through three RTT samples on the 40 ms WAN and the RTO Linux computes from them.
+simplifies: Numbers rounded; timestamps give a sample on every ACK, shown here as one per step.
+tables:
+  "client: RTT estimate (ms)":
+    columns: [value, now]
+    rows:
+      - [SRTT, "40"]
+      - [RTTVAR, "5"]
+      - [RTO (RFC formula), "60"]
+      - ["RTO (Linux, 200 ms floor)", "240"]
+simulate:
+  - caption: A segment goes out carrying TSval; server's ACK echoes it in TSecr. The sample R is 60 ms, because a queue on the WAN was busy.
+    send:
+      - {path: [client, r1, r2, server], label: data TSval=t, color: "#e8590c"}
+      - {path: [server, r2, r1, client], label: "ACK TSecr=t (R=60)", color: "#c2255c", at: 2.1}
+  - caption: RTTVAR moves a quarter of the way toward |40 − 60| = 20, to 8.75, and SRTT moves an eighth of the way toward 60, to 42.5. The RFC's RTO is 42.5 + 4 × 8.75 = 77.5 ms; Linux's floor makes it 242.5 ms.
+    tables: {"client: RTT estimate (ms)": {set: [[SRTT, "42.5"], [RTTVAR, "8.75"], [RTO (RFC formula), "77.5"], ["RTO (Linux, 200 ms floor)", "242.5"]]}}
+  - caption: The next sample is a normal 40 ms. SRTT barely moves, to 42.2, and RTTVAR settles toward 7.2. One odd sample nudges the timer instead of swinging it.
+    send:
+      - {path: [client, r1, r2, server], label: data, color: "#e8590c"}
+      - {path: [server, r2, r1, client], label: "ACK (R=40)", color: "#c2255c", at: 2.1}
+    tables: {"client: RTT estimate (ms)": {set: [[SRTT, "42.2"], [RTTVAR, "7.2"], [RTO (RFC formula), "71"], ["RTO (Linux, 200 ms floor)", "242"]]}}
+  - caption: Without timestamps, an ACK for a resent segment would be ambiguous (did it answer the first copy or the second?), so Karn's algorithm skips that sample. With timestamps the echoed TSval says which copy it was.
+```
+
+### Exponential backoff and Linux's 200 ms floor
+
+When the RTO timer expires, the sender retransmits the oldest unacknowledged segment and **doubles
+the RTO** (RFC 6298 §5.5): e.g. 0.25 s → 0.5 s → 1 s → 2 s → 4 s, up to a cap of 120 seconds on
+Linux (60 s minimum in RFC 6298 §2.5). Backing off exponentially prevents a sender from flooding a
+congested or dead link. After `net.ipv4.tcp_retries2` consecutive timeouts (default 15, roughly
+13–30 minutes), Linux aborts the connection.
+
+RFC 6298 §2.4 recommends an RTO floor of 1 second, chosen for 1990s links. Modern Linux instead uses
+a **200 ms** floor (`RTO = SRTT + max(4 × RTTVAR, 200 ms)`), which is why a 42 ms path shows an RTO
+near 242 ms. On a single packet in flight, Linux also sends one **Tail Loss Probe (TLP)** before the
+first RTO fires (covered in `tcp-reliability-sack-rack`).
+
+<details class="deeper"><summary>Going deeper: giving up, and the knobs that decide when</summary>
+
+**How long "15 retries" lasts.** Linux counts timeouts, but converts the count into a time limit as
+if the RTO had started at 200 ms and doubled up to 120 s. With `tcp_retries2 = 15` that works out to
+924.6 seconds (about 15.4 minutes), a lower bound; a path with a larger RTT takes longer, which is
+why tcp(7) quotes 13 to 30 minutes. On every timeout Linux also picks a new hash for the flow (for
+IPv6 that changes the flow label, which can move the flow onto a different equal-cost path), and
+after `tcp_retries1 = 3` timeouts it asks the IP layer to look the route up again.
+
+**Per-socket overrides.** An application can set `TCP_USER_TIMEOUT` (RFC 5482): the most time
+unacknowledged data may sit before the connection is aborted. An application that must notice a dead
+peer in seconds can set it rather than rely on the global 15 minutes. A route can also carry its own floor: `ip route change … rto_min 50ms`.
+
+**`backoff` in `ss`.** While a connection is in timeout, `ss -ti` shows `backoff:N`, the number of
+doublings so far, and `rto` shows the current, doubled value. Both reset as soon as an ACK for new
+data arrives.
+
+</details>
+
+```mermaid
+sequenceDiagram
+  participant C as client
+  participant S as server
+  C-xS: Data segment (link blackholed)
+  Note over C: PTO fires (+0.25 s)
+  C-xS: TLP probe (resend)
+  Note over C: RTO 1 (+0.25 s)
+  C-xS: Retransmit #1
+  Note over C: RTO 2 (+0.5 s)
+  C-xS: Retransmit #2
+  Note over C: RTO 3 (+1.0 s)
+  C-xS: Retransmit #3
+  Note over C: RTO 4 (+2.0 s, keeps doubling)
+  C-xS: Retransmit #4
+```
+
+```show
+title: Backoff on a dead link
+text: Simulated. Step through the RTO doubling while the WAN drops everything.
+tables:
+  "client: timer":
+    columns: [event, waited, next RTO]
+    rows: []
+simulate:
+  - caption: client sends a segment just as the link dies. Nothing comes back.
+    links: {r1:eth2: down}
+    send:
+      - {path: [client, r1, r2], label: data, color: "#e8590c", drop: link down}
+    ports: {client:eth1: {text: "RTO 0.25 s", tone: warn}}
+  - caption: The timer expires and client resends the oldest unacknowledged segment, then doubles the RTO.
+    send:
+      - {path: [client, r1], label: resend 1, color: "#c92a2a", drop: link down}
+    tables: {"client: timer": {set: [[timeout 1, 0.25 s, 0.5 s]]}}
+    ports: {client:eth1: {text: "RTO 0.5 s", tone: warn}}
+  - caption: Still nothing, so it waits twice as long and tries again, and again doubles.
+    send:
+      - {path: [client, r1], label: resend 2, color: "#c92a2a", drop: link down}
+    tables: {"client: timer": {set: [[timeout 2, 0.5 s, 1 s]]}}
+    ports: {client:eth1: {text: "RTO 1 s", tone: warn}}
+  - caption: The gaps keep doubling up to 120 seconds. After 15 timeouts in a row, about 13 to 30 minutes, Linux gives up and aborts the connection.
+    tables: {"client: timer": {set: [[timeout 3+, "1 s, 2 s, 4 s…", up to 120 s]]}}
+```
+
+For the broader overview of sequence numbers and reliability, see `tcp-primer`.
+
+## Before you start
+
+- `tcp-connections-handshake`: sequence numbers start from a random number.
+
+## TCP counts bytes
+
+Think of cumulative ACKs like a page count on a long fax: "I have everything up to page 37", not
+"I got page 4". Capture a 20 kilobyte (KB) transfer to see the byte ranges advance:
+
+```bash on:client
+timeout 6 tcpdump -n -i eth1 -c 14 'tcp port 9000' & sleep 1
+head -c 20000 /dev/zero | socat -u - TCP:192.168.2.10:9000; sleep 2
+```
+
+```text
+Flags [.], seq 1:1449, ack 1, win 502, length 1448
+Flags [P.], seq 1449:2897, ack 1, win 502, length 1448
+...
+Flags [P.], seq 12537:13985, ack 1, win 502, length 1448
+192.168.2.10.9000 > 192.168.1.10.32996: Flags [.], ack 1449, win 524, length 0
+```
+
+Each segment's range is `first:next` (`tcpdump` shows relative numbers starting at 1 unless you pass
+`-S`), and every segment starts at the exact byte where the previous one ended. Ten segments left
+back to back (Linux's initial congestion window of 10 segments, explored in `tcp-congestion-control`),
+then `client` waited one 40 ms RTT for `server`'s first ACK (`ack 1449`).
+
+```show
+title: Ten segments, then wait one round trip
+text: Simulated, from the capture above. Step through a new connection's first burst.
+simplifies: Four of the ten segments are drawn; the capture shows all ten.
+simulate:
+  - caption: A new connection may send 10 segments before any ACK, Linux's initial congestion window. client sends bytes 1 to 14,480 back to back, each segment starting where the last one ended.
+    send:
+      - {path: [client, r1, r2, server], label: "seq 1:1449", color: "#e8590c"}
+      - {path: [client, r1, r2, server], label: "seq 1449:2897", color: "#e8590c", at: 0.3}
+      - {path: [client, r1, r2, server], label: "…", color: "#e8590c", at: 0.6}
+      - {path: [client, r1, r2, server], label: "seq 13033:14481", color: "#e8590c", at: 0.9}
+    ports: {client:eth1: {text: cwnd 10 · waiting, tone: warn}}
+  - caption: client must now wait. One round trip, about 40 ms, after the first segment left, server's first ACK arrives, ack 1449.
+    send:
+      - {path: [server, r2, r1, client], label: ack 1449, color: "#c2255c"}
+  - caption: Each ACK frees room for more, so client sends the rest of the 20 KB.
+    send:
+      - {path: [client, r1, r2, server], label: "seq 14481:…", color: "#e8590c"}
+    ports: {client:eth1: null}
+```
+
+```quiz
+question: "A segment shows `seq 12537:13985, length 1448`. What does server's ACK say once it has that segment and everything before it?"
+choices:
+  - text: "ack 13985"
+    correct: true
+    why: "13985 is the next byte server expects; the range `first:next` already names it."
+  - text: "ack 13984"
+    why: "That is the last byte received. An ACK names the next byte wanted, one higher."
+  - text: "ack 10, because it was the tenth segment"
+    why: "TCP counts bytes, never segments."
+```
+
+## How long to wait before resending
+
+`ss -ti` exposes TCP's live RTT and RTO calculations for any established connection. Start a trickle
+of one line every half second and inspect it:
+
+```bash on:client
+(while sleep 0.5; do echo hello; done) | timeout 60 socat -u - TCP:192.168.2.10:9000 &
+sleep 3; ss -tni dst 192.168.2.10:9000
+```
+
+```text
+cubic wscale:7,7 rto:242 rtt:41.991/6.579 mss:1448 ... cwnd:10 ...
+```
+
+Reading every field on that line:
+
+- `cubic`: the active congestion control algorithm.
+- `wscale:7,7`: peer and local window scale shifts (both 2⁷ = 128).
+- `rto:242`: current retransmission timeout in milliseconds.
+- `rtt:41.991/6.579`: `SRTT` (41.991 ms) and `RTTVAR` (6.579 ms). RFC 6298's bare formula gives
+  `42 + 4 × 6.6 = 68 ms`, while Linux adds its 200 ms floor: `42 + 200 = 242 ms`.
+- `mss:1448`: effective Maximum Segment Size (1,460 minus 12 bytes of TCP timestamps).
+- `cwnd:10`: current congestion window in segments.
+
+**Predict:** with an RTO of about 240 ms, when will `client` first resend during a blackout, and how
+often after that?
+
+**Task 1.** With the trickle still running, start a capture on `client`, then black out the WAN on
+`r1` for six seconds:
+
+Keep this card open while you run the blackout below, to watch `client`'s resends live; **Simulate**
+steps through what you should see:
+
+```show
+title: "A dead link: one probe, then doubling timeouts"
+text: "Simulated, from the capture below. client keeps resending the same 6 bytes, and the gaps double. Live: run Task 1 while the card runs."
+live:
+  link: client:eth1
+  filter: tcp port 9000
+simulate:
+  - caption: "r1 drops everything egressing eth2. client's next 6-byte line, seq 31:37, dies on the WAN, so no ACK comes back."
+    links: {r1:eth2: down}
+    send:
+      - {path: [client, r1, r2], label: "seq 31:37", color: "#e8590c", drop: "loss 100%", pdu: {proto: TCP data, Source IP: "192.168.1.10", Destination IP: "192.168.2.10", Dst port: "9000", Seq: "31:37"}, tag: [Seq]}
+  - caption: "About 0.25 s later client sends a tail loss probe: the same bytes again, hoping to draw an ACK before declaring a full timeout. It's dropped too."
+    send:
+      - {path: [client, r1, r2], label: "probe +0.25 s", color: "#c92a2a", drop: "loss 100%"}
+  - caption: "The retransmission timeout (RTO, about 242 ms) expires 0.25 s after that, and client resends. Each time it fails, the RTO doubles."
+    send:
+      - {path: [client, r1, r2], label: "RTO +0.25 s", color: "#c92a2a", drop: "loss 100%"}
+  - caption: "Exponential backoff: the next resends wait 0.5 s, then 1 s, then 2 s, so a dead path isn't flooded with copies."
+    send:
+      - {path: [client, r1, r2], label: "RTO +0.5 s", color: "#c92a2a", drop: "loss 100%"}
+      - {path: [client, r1, r2], label: "RTO +1 s", color: "#c92a2a", at: 1.2, drop: "loss 100%"}
+      - {path: [client, r1, r2], label: "RTO +2 s", color: "#c92a2a", at: 2.4, drop: "loss 100%"}
+```
+
+```bash on:client
+timeout 10 tcpdump -l -n -i eth1 'tcp port 9000 and src 192.168.1.10' &
+```
+
+```bash on:r1
+tc qdisc change dev eth2 root netem delay 20ms rate 10mbit limit 200 loss 100%
+sleep 6
+tc qdisc change dev eth2 root netem delay 20ms rate 10mbit limit 200
+```
+
+```bash on:client
+nstat -az TcpExtTCPLossProbes TcpExtTCPTimeouts
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    ! per session: round-trip estimate, RTO and retransmission counts
+    show tcp
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/ipapp/command/iap-cr-book/iap-s3.html
+```
+
+### What happened
+
+```text
+17:17:39.575494 ... seq 31:37        ← the last segment before the blackout
+17:17:39.821292 ... seq 31:37        +0.25 s   tail loss probe
+17:17:40.070445 ... seq 31:37        +0.25 s   timeout
+17:17:40.565130 ... seq 31:37        +0.5 s
+17:17:41.541323 ... seq 31:37        +1.0 s
+17:17:43.524785 ... seq 31:37        +2.0 s
+```
+
+Look at both the timestamps and the `nstat` counters:
+
+- `TcpExtTCPLossProbes`: counts the first resend at `+0.25 s` — a **Tail Loss Probe** trying to
+  elicit an ACK before declaring a full timeout.
+- `TcpExtTCPTimeouts`: counts the real RTO expirations that followed, each waiting **twice** as long
+  as the one before (`0.25 s → 0.5 s → 1.0 s → 2.0 s`).
+
+While `seq 31:37` remained unacknowledged, every new `hello\n` line piled up in `client`'s send
+buffer because TCP guarantees in-order delivery. The moment `r1` restored the link, the next resend
+crossed, `server` acknowledged it, the RTO reset back to ~242 ms, and all queued bytes flushed in
+one burst.
+
+```show
+title: What Task 1 captured
+text: Simulated, from the capture above. Step through the six-second blackout and the recovery.
+tables:
+  "client: nstat":
+    columns: [counter, value]
+    rows:
+      - [TcpExtTCPLossProbes, "0"]
+      - [TcpExtTCPTimeouts, "0"]
+simulate:
+  - caption: r1 drops everything leaving eth2. client's last segment, seq 31:37, dies on the WAN.
+    links: {r1:eth2: down}
+    send:
+      - {path: [client, r1, r2], label: "seq 31:37", color: "#e8590c", drop: loss 100%}
+  - caption: At +0.25 s a tail loss probe resends it, hoping to draw an ACK before a full timeout.
+    send:
+      - {path: [client, r1], label: probe 31:37, color: "#c92a2a", drop: loss 100%}
+    tables: {"client: nstat": {set: [[TcpExtTCPLossProbes, "1"]]}}
+  - caption: Then real timeouts, each waiting twice as long as the last, 0.25, 0.5, 1 and 2 seconds. New hello lines pile up in client's send buffer behind the missing bytes.
+    send:
+      - {path: [client, r1], label: RTO resend, color: "#c92a2a", drop: loss 100%}
+    ports: {client:eth1: {text: send buffer grows, tone: warn}}
+    tables: {"client: nstat": {set: [[TcpExtTCPTimeouts, "4"]]}}
+  - caption: r1's loss rule is removed. The next resend crosses, server acknowledges it, the RTO resets to about 242 ms, and the queued lines flush in one burst.
+    links: {r1:eth2: up}
+    send:
+      - {path: [client, r1, r2, server], label: "seq 31:… (queued)", color: "#e8590c"}
+      - {path: [server, r2, r1, client], label: ACK, color: "#c2255c", at: 2.1}
+    ports: {client:eth1: {text: "RTO 242 ms", tone: ok}}
+```
+
+<details class="deeper"><summary>Going deeper: why Linux's timer is 200 ms, and when the probe fires</summary>
+
+RFC 6298 §2.4 asks for an RTO of at least 1 second. That was chosen for 1990s clocks and links. On
+today's links it would stall a connection far longer than needed, so Linux uses
+`SRTT + max(4 × RTTVAR, 200 ms)`. That 200 ms equals the longest wait a Linux receiver puts on a
+delayed ACK (`TCP_DELACK_MAX`), so a receiver that simply waited before acknowledging doesn't
+trigger a resend. With the timestamps option, every ACK is an RTT sample, even for a resent segment.
+
+The probe timeout (PTO) that sent the first resend at +0.25 s comes from RFC 8985 §7.2. Normally it is
+2 × SRTT. With only one segment in flight, as with the trickle, the receiver may be holding a
+delayed ACK, so the RFC adds an allowance for it; Linux 6.8 adds its minimum RTO, 200 ms, giving
+2 × SRTT + 200 ms (about 284 ms with the ~42 ms SRTT here). Then it caps the PTO at the time left on
+the RTO, about 242 ms here. That cap is why the probe and the first timeout are both about 0.25 s
+apart.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: what a timeout costs, and spotting a false one</summary>
+
+A timeout is expensive far beyond the wait. RFC 5681 §3.1 says that after an RTO the sender sets
+its slow-start threshold to half the data in flight (at least two segments) and its **congestion
+window to one segment**. It then rebuilds the window with slow start, one round trip at a time. A
+bulk transfer that had 100 segments in flight drops to 1, with the threshold now 50; slow start
+needs about six round trips (1, 2, 4, 8, 16, 32, 50) to reach 50 segments, and after that the window
+grows only one segment per round trip. That is why fast retransmit and RACK-TLP, which avoid the RTO, matter so much.
+
+Sometimes the timeout was wrong: the segment wasn't lost, only delayed, for example by a sudden
+queue on a radio link. **F-RTO** (RFC 5682) detects this. After the timeout resend, the sender sends
+two *new* segments instead of more old ones; if the ACKs that come back acknowledge data that was
+never resent, the original segments must have arrived, the timeout was spurious, and the congestion
+window is restored. Linux enables it by default (`net.ipv4.tcp_frto = 2`) and counts hits in
+`TcpExtTCPSpuriousRTOs`.
+
+</details>
+
+```quiz
+question: "`ss -ti` shows `rtt:41.991/6.579` and `rto:242`. Why isn't the RTO the RFC's 42 + 4 × 6.6 ≈ 68 ms?"
+choices:
+  - text: "Linux uses max(4 × RTTVAR, 200 ms), so a 42 ms path gets 42 + 200 = 242 ms"
+    correct: true
+    why: "The 200 ms floor avoids resending segments that are only delayed, at the cost of reacting a bit slower on very short paths."
+  - text: "The RTO always starts at 242 ms and never changes"
+    why: "It follows SRTT; on a 200 ms path it would be about 400 ms."
+  - text: "Linux uses the RFC's 1-second floor and the value shown is per 4 segments"
+    why: "Linux deliberately ignores RFC 6298's 1-second floor; 242 is milliseconds for this connection."
+```
+
+```quiz
+question: "During the blackout, why are the resends spaced 0.25, 0.5, 1 and 2 seconds apart instead of every 0.25 s?"
+choices:
+  - text: "Each timeout doubles the RTO, so a sender doesn't hammer a dead or congested link"
+    correct: true
+    why: "Exponential backoff: if the path is overloaded, resending faster would only make it worse."
+  - text: "The RTT measurements grew as the link got slower"
+    why: "No ACKs came back, so there were no new RTT samples; the doubling is the backoff rule itself."
+  - text: "r1's netem rule delays each resend more than the last"
+    why: "The rule drops everything; the spacing comes from client's timer."
+```
+
+```quiz
+question: "While `seq 31:37` was unacknowledged, client's application kept writing `hello` lines. Why didn't they go out?"
+choices:
+  - text: "After a timeout TCP resends only the oldest missing bytes until they are acknowledged, so newer bytes wait in the send buffer"
+    correct: true
+    why: "The connection is stuck behind the oldest lost bytes; on recovery the buffered lines flushed in one burst."
+  - text: "The application stopped while the link was down"
+    why: "The `while` loop kept writing; the bytes piled up in the send buffer."
+  - text: "They were sent and lost too, then resent"
+    why: "The capture shows only `seq 31:37` resent; nothing newer left client during the blackout."
+```
+
+## Verify
+
+```console
+labctl check tcp-reliability-timeout
+```
+
+## Security lens
+
+- An attacker who can drop packets on the path for a second or two at a time, timed to the RTO, can
+  keep a TCP connection crawling while it looks "up". This is the low-rate "shrew" attack.
+- Notice it: `TcpExtTCPTimeouts` climbing in `nstat`, or `backoff:` above 0 in `ss -ti`, on a link
+  whose average loss looks small.
+- Stop it: make the timing hard to guess (Linux's RTO depends on each connection's own RTT), and
+  find and remove whatever drops the packets.
+
+## Further consideration
+
+1. In a data centre a round trip takes 50 µs. What does one 200 ms timeout cost a connection there,
+   and what would you change?
+2. Why does the RTO double, rather than stay at its value, while the link stays dead?
+
+## Reference
+
+- [RFC 9293 §3.4](https://www.rfc-editor.org/rfc/rfc9293#section-3.4): sequence numbers and cumulative ACKs
+- [RFC 6298 §2](https://www.rfc-editor.org/rfc/rfc6298#section-2): SRTT, RTTVAR and the RTO; §5.5 backing off the timer
+- [RFC 7323 §4](https://www.rfc-editor.org/rfc/rfc7323#section-4): RTT measurement with timestamps
+- [Kuzmanovic and Knightly, "Low-Rate TCP-Targeted Denial of Service Attacks", SIGCOMM 2003](https://dl.acm.org/doi/10.1145/863955.863966): the shrew attack (Security lens)
+- [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): delay, rate and loss
+
+- [RFC 5681 §3.1](https://www.rfc-editor.org/rfc/rfc5681#section-3.1): the congestion window after a timeout
+- [RFC 5682](https://www.rfc-editor.org/rfc/rfc5682): F-RTO, detecting spurious timeouts
+- [RFC 8985 §7](https://www.rfc-editor.org/rfc/rfc8985#section-7): the tail loss probe and its timeout
+- [RFC 5482](https://www.rfc-editor.org/rfc/rfc5482): the TCP user timeout option
+- [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_retries1`, `tcp_retries2`, `tcp_frto`
+- [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html): `tcp_retries2` "approximately between 13 to 30 minutes", `TCP_USER_TIMEOUT`
+- [Linux `net/ipv4/tcp_timer.c`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp_timer.c?h=v6.8): new flow hash on each timeout, route re-check after `tcp_retries1`, the 924.6 s model timeout
+- [Linux `net/ipv4/tcp_output.c`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp_output.c?h=v6.8) (`tcp_schedule_loss_probe()`): PTO = 2 × SRTT, plus the minimum RTO with one segment in flight, capped at the RTO
+- [Linux `include/net/tcp.h`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/tcp.h?h=v6.8): `TCP_RTO_MIN` and `TCP_DELACK_MAX`, both 200 ms

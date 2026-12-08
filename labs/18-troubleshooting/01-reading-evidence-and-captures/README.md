@@ -1,0 +1,544 @@
+# Evidence, captures, and control vs data plane
+
+The troubleshooting method asks you to replace guesses with evidence. Before you touch a router, you
+need to know what your everyday diagnostic tools actually put on the wire, what a healthy exchange
+looks like, and how a router's beliefs can diverge from what it does to real packets. This lesson
+covers those mechanics in plain English so every capture and table you read in the labs makes
+immediate sense.
+
+## What ping actually proves (and what it hides)
+
+A ping sends an Internet Control Message Protocol (ICMP, Request for Comments (RFC) 792) **Echo
+Request** (Type 8, Code 0) carrying a 16-bit identifier, a 16-bit sequence number, and a small
+payload (56 bytes by default on Linux, making an 84-byte Internet Protocol version 4 (IPv4) packet:
+20-byte IPv4 header + 8-byte ICMP header + 56-byte data). The destination swaps the source and
+destination IP addresses and returns an **Echo Reply** (Type 0, Code 0) with the same identifier and
+sequence number.
+
+```figure
+type: header
+title: ICMP Echo Request header (RFC 792), as sent by ping
+fields:
+  - {name: Type, bits: 8, value: 8, highlight: true, about: "Message kind: 8 is Echo Request, 0 is Echo Reply"}
+  - {name: Code, bits: 8, value: 0, about: "Subtype of the message; always 0 for echo"}
+  - {name: Checksum, bits: 16, about: "Error check over the whole ICMP message"}
+  - {name: Identifier, bits: 16, highlight: true, about: "Tells one ping process from another; copied into the reply"}
+  - {name: Sequence Number, bits: 16, short: Seq, about: "Counts probes so replies can be matched; copied into the reply"}
+  - {name: Data, bytes: var, value: "56 bytes by default", about: "Payload the destination echoes back unchanged"}
+```
+
+When a single ping succeeds to a numeric IP address, it clears three layers in both directions along
+that one path:
+
+1. **Physical and link layers:** every interface along the path is up, and every Ethernet segment
+   resolved the next hop's Media Access Control (MAC) address through the Address Resolution
+   Protocol (ARP, RFC 826) for IPv4 or Neighbor Discovery (ND, RFC 4861) for IPv6.
+2. **Forward IP routing:** every router from source to destination had a route matching the
+   destination IP address.
+3. **Return IP routing:** the destination and every router on the way back had a route matching the
+   source IP address.
+
+A failing ping proves far less. From the sender's chair, a request dropped at hop 1 looks identical
+to a reply dropped at the last hop on the way back. Silence never tells you *which* direction
+failed; only a capture or a counter on a device along the path splits forward from return.
+
+Equally important: a *working* ping never clears Layer 4 or Layer 7. A firewall can permit ICMP
+while dropping Transmission Control Protocol (TCP) port 80, an application server can be powered on
+with its web daemon stopped, or a narrow Maximum Transmission Unit (MTU) link can pass 84-byte
+pings while silently dropping 1,500-byte data packets.
+
+<details class="deeper"><summary>Going deeper: the knobs that make ping a sharper test</summary>
+
+A default ping tests one thing: small ICMP packets, from the address the sending host picks, once a
+second. Each option changes what it proves:
+
+| Option (Linux ping) | What it changes | What it tests |
+|---|---|---|
+| packet size | the payload length, so the packet can be 1,500 bytes instead of 84 | whether full-size packets cross the path |
+| "don't fragment" | sets the IPv4 Don't Fragment (DF) bit, so no router may split the packet | the smallest link MTU on the path, exactly |
+| source address or interface | which of the host's addresses goes in the source field | the return route *to that address*, which may differ from the default one |
+| Time to Live (TTL) | how many hops the request may cross | reachability to a given depth, as traceroute does |
+| count and interval | how many and how often | loss over time, for faults that come and go |
+
+The source address matters more than it looks. A router pinging from its loopback tests a different
+return route than one pinging from the egress interface's address; "ping works from the router" and
+"ping works from the host" are two different statements.
+
+</details>
+
+```show
+title: A failed ping can't say which way it failed
+text: Host A pings Server B twice. The first time the request is lost, the second time the reply is.
+simplifies: Generic stage with one path; each case is one Echo Request and its Echo Reply.
+stage:
+  nodes:
+    hosta: {at: [40, 160], kind: host, label: Host A}
+    rx: {at: [330, 160], label: Router X}
+    ry: {at: [620, 160], label: Router Y}
+    srvb: {at: [910, 160], kind: host, label: Server B}
+  links: [hosta-rx, rx-ry, ry-srvb]
+tables:
+  "what Host A sees":
+    columns: [case, result]
+    rows: []
+simulate:
+  - caption: "Case 1: the Echo Request is lost at the first hop. Server B never hears it."
+    send: [{path: [hosta, rx], label: "Echo Request", color: "#e8590c", drop: "lost going out", pdu: {proto: ICMP Echo Request, Type: 8, Identifier: same in reply, Sequence: 1}, tag: [Type]}]
+    tables: {"what Host A sees": {set: [[request lost, "timeout"]]}}
+  - caption: "Case 2: the request reaches Server B, which answers. The Echo Reply is lost at the last hop on the way back."
+    send:
+      - {path: [hosta, rx, ry, srvb], label: "Echo Request", color: "#e8590c"}
+      - {path: [srvb, ry], label: "Echo Reply", color: "#2b8a3e", drop: "lost coming back", pdu: {proto: ICMP Echo Reply, Type: 0, Sequence: 1}, tag: [Type], at: 0.6}
+    tables: {"what Host A sees": {set: [[reply lost, "timeout"]]}}
+  - caption: Host A sees the same timeout both times. Only a capture or a counter on a device along the path tells the two cases apart.
+```
+
+```quiz
+question: "Host A pings Server B by address and gets replies, but Host A's web request to Server B hangs. What has the ping ruled out?"
+choices:
+  - text: "Everything on the network; the fault must be in the web server"
+    why: "A ping never tests Layer 4. A filter on TCP port 80, or an MTU limit that 84-byte pings fit under, would still break the web request."
+  - text: "The physical, link and IP routing layers, both ways, on that one path"
+    correct: true
+    why: "Echo Request and Echo Reply both crossed the path, so interfaces, neighbour resolution and both routes work there. TCP and the application are still untested."
+  - text: "Nothing, because ping uses ICMP and the web uses TCP"
+    why: "The IP layer is shared: the ping proved addresses, routes and links in both directions, just not the TCP port."
+```
+
+## How traceroute maps a path—and why it prints stars
+
+Every IPv4 header carries an 8-bit **Time to Live (TTL)** field (IPv6 calls the same field **Hop
+Limit**). Each router decrements TTL by 1 before forwarding a packet. If TTL reaches 0, the router
+drops the packet and returns an **ICMP Time Exceeded** message (Type 11, Code 0), quoting the
+original IP header and the first 8 bytes of its payload so the sender knows which probe expired.
+
+Traceroute turns that loop-prevention mechanism into a path map. It sends a first batch of probes
+with TTL 1 (so hop 1 expires them and replies with its own IP address), then TTL 2 (hop 2 replies),
+then TTL 3, and so on until the destination answers—with ICMP Port Unreachable (Type 3, Code 3) for
+classic User Datagram Protocol (UDP) probes, or Echo Reply for ICMP probes.
+
+```mermaid
+sequenceDiagram
+  participant H as Host A
+  participant R1 as Router 1
+  participant R2 as Router 2
+  participant S as Server B
+  H->>R1: Probe (TTL=1)
+  R1->>H: ICMP Time Exceeded (from R1)
+  H->>R1: Probe (TTL=2)
+  R1->>R2: Forwarded (TTL=1)
+  R2->>H: ICMP Time Exceeded (from R2)
+  H->>R1: Probe (TTL=3)
+  R1->>R2: Forwarded (TTL=2)
+  R2->>S: Forwarded (TTL=1)
+  S->>H: ICMP Port Unreachable (from S)
+```
+
+When a hop prints `* * *`, beginners often assume the router dropped the forward packet. In fact,
+four completely different things produce stars at hop N:
+
+| What you see | Possible causes | How to tell them apart |
+|---|---|---|
+| Stars at hop N, then normal hops at N+1 and beyond | Hop N rate-limits or blocks ICMP Time Exceeded, or has no return route for its own source IP | End-to-end traffic still reaches the destination; hop N is forwarding normally |
+| Stars from hop N all the way to the end | Forward packet dropped at hop N, **or** return path broken from hop N onward | Capture at the destination: if probes arrive, the forward path works and the return path is broken |
+| A sudden jump in round-trip time at hop N that stays high | Real propagation or queueing delay on the link before hop N | Round-trip time stays elevated for every later hop too |
+| A high round-trip time at hop N only, then low again at N+1 | Slow control-plane ICMP generation on hop N (not a data-plane delay) | Later hops are fast, so forwarding through hop N is fast |
+
+Notice the trap in row 2: every ICMP Time Exceeded message is a brand-new packet sourced from the
+intermediate router's interface IP address. If that router lacks a route back to Host A, the Time
+Exceeded message dies on the way back and prints stars even if Host A's packet sailed straight
+through to Server B.
+
+<details class="deeper"><summary>Going deeper: traceroute's three probe types, and multipath</summary>
+
+Classic Unix traceroute sends **UDP** probes to destination ports starting at 33434, one port higher
+per probe, so each Time Exceeded can be matched to its probe by the quoted port. Windows `tracert`
+sends **ICMP Echo Requests**. A third kind sends **TCP synchronise (SYN) segments** to a real service port, such as 443,
+which passes firewalls that drop the other two: useful when the question is "does traffic to my
+web server get through", since the probes look like that traffic.
+
+Varying the port per probe has a side effect on networks with equal-cost multipath: routers hash on
+the ports, so successive probes can take different paths, and the printed "path" mixes hops from
+several real paths, sometimes showing links that don't exist. **Paris traceroute** keeps every
+field the hash uses constant and varies something the hash ignores (the UDP checksum, or the ICMP
+sequence number), so all probes follow one path; it can also enumerate every path by varying the
+flow on purpose.
+
+</details>
+
+```show
+title: Stars at hop 2, and the path still works
+text: Traceroute from Host A when Router Y forwards normally but has no route back to Host A for its own messages.
+simplifies: Generic stage, one probe per TTL instead of three. Classic UDP probes; the destination answers with Port Unreachable.
+stage:
+  nodes:
+    hosta: {at: [40, 160], kind: host, label: Host A}
+    rx: {at: [330, 160], label: Router X}
+    ry: {at: [620, 160], label: Router Y}
+    srvb: {at: [910, 160], kind: host, label: Server B}
+  links: [hosta-rx, rx-ry, ry-srvb]
+tables:
+  "traceroute output":
+    columns: [hop, prints]
+    rows: []
+simulate:
+  - caption: The probe with TTL 1 expires at Router X, which sends ICMP Time Exceeded from its own address. Hop 1 is printed.
+    send:
+      - {from: hosta, to: rx, label: "TTL 1", color: "#e8590c", pdu: {proto: UDP probe, TTL: 1, destination port: 33434}, tag: [TTL]}
+      - {from: rx, to: hosta, label: "Time Exceeded", color: "#1c7ed6", at: 0.5, pdu: {proto: ICMP Time Exceeded, Type: 11, source address: Router X}, tag: [source address]}
+    tables: {"traceroute output": {set: [[1, Router X]]}}
+  - caption: The TTL 2 probe expires at Router Y. Its Time Exceeded is a new packet sourced from Router Y, and Router Y has no route back to Host A, so it dies. Hop 2 prints stars.
+    send:
+      - {path: [hosta, rx, ry], label: "TTL 2", color: "#e8590c", pdu: {proto: UDP probe, TTL: 2, destination port: 33435}, tag: [TTL]}
+      - {from: ry, to: rx, label: "Time Exceeded", color: "#1c7ed6", at: 0.6, drop: "no route back to Host A"}
+    tables: {"traceroute output": {set: [[2, "* * *"]]}}
+  - caption: The TTL 3 probe crosses Router Y normally and reaches Server B, whose Port Unreachable comes back. Router Y forwards fine; only its own messages are lost.
+    send:
+      - {path: [hosta, rx, ry, srvb], label: "TTL 3", color: "#e8590c"}
+      - {path: [srvb, ry, rx, hosta], label: "Port Unreachable", color: "#2b8a3e", at: 0.6}
+    tables: {"traceroute output": {set: [[3, Server B]]}}
+```
+
+```quiz
+question: "Traceroute prints stars at hop 2, then normal hops 3 and 4 up to the destination. What does that tell you about hop 2?"
+choices:
+  - text: "Hop 2 drops the forward traffic"
+    why: "Then no probe could get past it, and hops 3 and 4 would print stars too."
+  - text: "Hop 2 forwards normally; its own Time Exceeded messages don't reach the sender"
+    correct: true
+    why: "Later probes crossed hop 2 fine. Hop 2 may rate-limit or block Time Exceeded, or have no route back for its own source address."
+  - text: "Hop 2 is overloaded and the path is slow"
+    why: "Stars mean no answer at all, not a slow one; a slow hop prints a high round-trip time."
+```
+
+## Reading TCP handshakes in a capture
+
+When ping works but an application fails, the next question is what happens at Layer 4. A TCP
+connection (RFC 9293) opens with a three-way handshake using header control flags:
+
+1. **SYN (Synchronize):** the client sends a segment with the SYN flag set and its initial sequence
+   number.
+2. **SYN-ACK (Synchronize-Acknowledgement):** if the server is listening on that destination port,
+   it replies with both SYN and ACK set.
+3. **ACK (Acknowledgement):** the client confirms the server's sequence number, and the connection
+   enters `ESTABLISHED` so application bytes—such as a Hypertext Transfer Protocol (HTTP) request—can
+   flow.
+
+In a packet capture, those three frames and their timing distinguish four distinct failures in
+seconds:
+
+| What the capture shows at the client | What it means | Where to look next |
+|---|---|---|
+| Repeated `SYN` (1 s, 2 s, 4 s apart) with **no reply** | Silent drop on the forward path, silent drop on the return path, or a host sending to a dead gateway | Capture on the server and at intermediate hops to see where `SYN` disappears |
+| `SYN` followed immediately by `RST, ACK` (Reset) | Packet reached the server (or a rejecting firewall), but nothing is listening on that port—or a policy actively rejected it | Check the listening service on the server or a reject rule on the path |
+| `SYN`, `SYN-ACK`, `ACK` succeed, then data stalls | Handshake works, but larger packets or post-handshake packets are dropped | Suspect an MTU black hole, a stateful device missing one direction, or an application stall |
+| `SYN`, `SYN-ACK`, `ACK`, `HTTP GET`, then HTTP `403` / `500` | The network delivered the request and the reply cleanly | The fault is in the application or its configuration, not the network |
+
+A silent timeout and an active Reset are opposites. A Reset proves two-way network reachability:
+your packet arrived, and a reply came all the way back. Repeated SYNs with exponential backoff
+(roughly 1, 2, 4, 8 seconds on Linux) mean packets are vanishing into a black hole—either a drop
+rule, a missing route, or a failed Layer 2 lookup.
+
+<details class="deeper"><summary>Going deeper: how long TCP keeps trying, and what the retries tell you</summary>
+
+Linux starts with a retransmission timeout of 1 second for a SYN and doubles it each time. The
+`tcp_syn_retries` setting (default 6) caps the attempts, so on older kernels an unanswered
+connection gives up after 1 + 2 + 4 + 8 + 16 + 32 + 64 = 127 seconds. Newer kernels, including
+the lab host's, first retry a few times at a steady 1 second (`tcp_syn_linear_timeouts`, 4), and
+the kernel documentation gives about 131 seconds in all. Applications often set a shorter timeout
+of their own, such as `curl --connect-timeout`; curl's built-in connect limit is 300 seconds.
+
+Once a connection is established, a lost data segment is retransmitted after a timeout computed
+from the measured round-trip time (at least 200 ms on Linux), again doubling on each failure, up to
+`tcp_retries2` (default 15) attempts, roughly 15 minutes. So a connection whose path dies *after*
+the handshake can hang for many minutes before the application hears about it: the "it froze" kind
+of ticket, rather than "it won't connect". In a capture, a stream of retransmissions of the same
+sequence number, with growing gaps, is the signature.
+
+</details>
+
+```show
+title: Silence or a Reset
+text: Two failed connections seen in a capture on the client. They fail for opposite reasons.
+simplifies: Generic stage; the retries are drawn as one step and their timing is in the caption.
+stage:
+  nodes:
+    client: {at: [60, 160], kind: host}
+    rx: {at: [460, 160], label: router}
+    srv: {at: [860, 160], kind: host, label: server}
+  links: [client-rx, rx-srv]
+simulate:
+  - caption: "First connection: the SYN vanishes somewhere. The client retries, about once a second at first on newer Linux kernels, then with doubling gaps, and never hears a thing. Something on the path, forward or return, is dropping packets silently."
+    send: [{path: [client, rx], label: "SYN (again)", color: "#e8590c", drop: "silence", pdu: {proto: TCP, flags: SYN, destination port: 80}, tag: [flags]}]
+  - caption: "Second connection: the SYN reaches the server, nothing listens on port 80, and a RST, ACK comes straight back."
+    send:
+      - {path: [client, rx, srv], label: "SYN", color: "#e8590c", pdu: {proto: TCP, flags: SYN, destination port: 80}, tag: [flags]}
+      - {path: [srv, rx, client], label: "RST, ACK", color: "#c2255c", at: 0.6, pdu: {proto: TCP, flags: "RST, ACK", source port: 80}, tag: [flags]}
+  - caption: The Reset proves both directions work, because it came all the way back. The fault is a closed port or a rejecting rule, not a route.
+```
+
+```quiz
+question: "The client's capture shows SYN, then SYN, ACK from the server, then ACK, then an HTTP GET answered with HTTP 500. Where is the fault?"
+choices:
+  - text: "In the network's return path"
+    why: "The SYN, ACK and the HTTP answer both came back, so the return path works."
+  - text: "In the server's application or its configuration"
+    correct: true
+    why: "The network delivered the request and the reply cleanly; the 500 is the application's own answer."
+  - text: "In a firewall dropping TCP"
+    why: "A dropping firewall gives silence or a stalled stream, not a complete exchange with an HTTP status."
+```
+
+## Control plane versus data plane inside a router
+
+Every router runs two distinct halves that talk to each other but do completely different jobs:
+
+- **The control plane** discovers topology and chooses paths. Routing protocols such as Open
+  Shortest Path First (OSPF, RFC 2328) and Border Gateway Protocol (BGP, RFC 4271) exchange control
+  messages, build protocol tables, and feed winning routes into the **Routing Information Base
+  (RIB)**.
+- **The data plane** moves each arriving packet at wire speed. It reads the **Forwarding
+  Information Base (FIB)**—the kernel's compiled forwarding table distilled from the RIB—along with
+  the **neighbor (ARP/ND) cache**, interface MTU limits, and **packet filters** (access control
+  lists or firewall chains).
+
+```mermaid
+flowchart TD
+  CP["Control plane:<br/>OSPF, BGP, static config"] --> RIB["RIB<br/>(best routes chosen)"]
+  RIB --> FIB["FIB<br/>(kernel forwarding table)"]
+  P["Packet arrives"] --> F1["Ingress filter /<br/>interface check"]
+  F1 --> FIB
+  FIB --> ARP["Neighbor cache<br/>(ARP / ND)"]
+  ARP --> F2["Forward filter /<br/>MTU check"]
+  F2 --> OUT["Packet leaves<br/>egress interface"]
+```
+
+A fault can live purely in the control plane (a missing BGP advertisement or a mismatched OSPF
+area), purely in the data plane (a packet filter dropping one TCP port, or a host's neighbor cache
+stuck trying to resolve a non-existent gateway), or in the handoff between them (a route present in
+the BGP table whose next hop is unreachable, so it is never installed in the FIB).
+
+When a host looks up a destination in its own routing table, it uses **longest-prefix match**: a
+more specific route (such as a `/24`) always beats the default route (`0.0.0.0/0`), even if the
+specific route points at a dead next-hop address. If that next hop does not answer ARP, the host's
+neighbor cache shows `INCOMPLETE` or `FAILED`, and the packet never leaves the Ethernet segment at
+all—no matter how healthy the routers are.
+
+<details class="deeper"><summary>Going deeper: the neighbor cache states</summary>
+
+Linux uses the same state machine for ARP (IPv4) and Neighbor Discovery (IPv6), from RFC 4861
+§7.3.2:
+
+| State | Meaning |
+|---|---|
+| `INCOMPLETE` | a request was sent; no answer yet. Packets for this neighbour wait in a short queue |
+| `REACHABLE` | an answer, or traffic proving two-way contact, arrived recently (about 30 s by default) |
+| `STALE` | the entry is old but still used; the next packet sent moves it to `DELAY` |
+| `DELAY` | waiting a few seconds for upper-layer proof (such as a TCP acknowledgement) before probing |
+| `PROBE` | sending unicast requests to confirm the neighbour is still there |
+| `FAILED` | (Linux) probes went unanswered; packets for it are dropped |
+| `PERMANENT` | (Linux) configured by hand; never expires |
+
+`STALE` is normal and harmless: most entries on a quiet host sit there. `INCOMPLETE` that never
+turns `REACHABLE`, or `FAILED`, means nothing answered for that address on that segment, and every
+packet routed through that next hop is lost before it leaves the host. A neighbour entry with the
+*wrong* MAC address, by contrast, can be `REACHABLE` and still send traffic to the wrong machine.
+
+</details>
+
+```quiz
+question: "A host has a default route and a more specific /24 route whose next hop doesn't answer ARP. Where does a packet to an address in that /24 go?"
+choices:
+  - text: "Out of the default route, since the /24's next hop is dead"
+    why: "Longest-prefix match picks the /24 regardless of whether its next hop answers."
+  - text: "Nowhere: the host waits on ARP for the dead next hop, and the packet never leaves the segment"
+    correct: true
+    why: "The /24 wins the lookup, the neighbour entry stays INCOMPLETE or FAILED, and the packet is lost before any router sees it."
+  - text: "To the default gateway, which redirects it"
+    why: "The host never sends it to the default gateway; the /24 route wins first."
+```
+
+## Paired captures and counter deltas
+
+When you suspect a specific transit device, avoid guessing what its tables imply. Prove what it
+actually does with two techniques:
+
+1. **Paired ingress and egress captures.** Capture on the interface where the packet should arrive
+   and on the interface where the FIB says it should leave, while sending a known test flow:
+   - Arrives at ingress, leaves at egress: **this device forwarded it.** Move downstream.
+   - Arrives at ingress, **never leaves** egress: **this device dropped or misrouted it.** Check
+     its FIB lookup, neighbor cache, and packet-filter rules.
+   - Never arrives at ingress: **the drop happened upstream.** Move toward the source.
+2. **Counter deltas.** A single counter reading ("4,120 drops") could be from last Tuesday. Read the
+   counter before your test, send a fixed number of packets (say, 3 pings or 1 HTTP request), and
+   read it again immediately after. If a rule's drop counter jumps by exactly the number of packets
+   you sent, you have a direct hit.
+
+<details class="deeper"><summary>Going deeper: where a capture taps the packet</summary>
+
+On Linux, `tcpdump` receives a copy of every packet at a fixed point in the kernel's path, and that
+point is not the same in both directions:
+
+- **Receive:** the copy is taken as the packet arrives from the driver, *before* traffic control,
+  netfilter and routing. So an ingress capture shows packets the router is about to drop: seeing
+  a packet arrive proves it reached the device, not that the device accepted it.
+- **Transmit:** the copy is taken as the packet is handed to the driver, *after* routing, netfilter
+  and the egress queue. So an egress capture shows only packets the router really sent.
+
+That asymmetry is what makes paired captures conclusive: "in the ingress capture, missing from the
+egress capture" means the device itself discarded it. On hardware routers the forwarding chip
+never shows transit packets to the CPU at all; you use port mirroring or the chip's own drop
+counters instead, and a capture on the router's own central processing unit (CPU) sees only traffic to and from the router.
+
+</details>
+
+### A worked isolation example
+
+Suppose Host A (`10.10.1.10`) and Host C (`10.10.2.10`) both open `http://server-b/`. Host C gets
+the page; Host A gets "Connection refused" at once:
+
+1. **Compare with the working baseline:** Host C reaches Server B over HTTP, so Server B is up and
+   its web daemon is running.
+2. **Divide by layer:** Host A can ping Server B, clearing L1, L2 and L3 in both directions. An
+   immediate "refused", rather than a timeout, already says something answered.
+3. **Divide by path with paired captures:** Capture TCP port 80 on Router 2's egress interface
+   (facing Server B) and on Server B itself while Host A sends one request.
+   - Suppose both captures show Host A's `SYN` arriving, and Server B answering it with
+     `RST, ACK`.
+   - That clears every router on the path: the request got there and an answer came back. The
+     reason is on Server B, and the capture shows which destination address the `SYN` carried.
+4. **Confirm on the host:** Compare that address with what the daemon listens on (`ss -ltn` on
+   Server B) and with what each client resolved (`getent hosts server-b` on Host A and Host C).
+   If Host A's `SYN` went to an address with no listener, the kernel answers `RST` (RFC 9293
+   §3.10.7.1), and the evidence points at name resolution or the daemon's bind address, not the
+   network, before you change a single line of configuration.
+
+```show
+title: In at ingress, missing at egress
+text: Capture on both sides of Router Y while Host A sends a known test flow.
+simplifies: Generic stage. The cause of the drop is left out; the point is how the two captures locate it.
+stage:
+  nodes:
+    hosta: {at: [40, 160], kind: host, label: Host A}
+    rx: {at: [330, 160], label: Router X}
+    ry: {at: [620, 160], label: Router Y}
+    srvb: {at: [910, 160], kind: host, label: Server B}
+  links: [hosta-rx, rx-ry, ry-srvb]
+tables:
+  "Router Y captures":
+    columns: [interface, test packets seen]
+    rows:
+      - [ingress (from Router X), 0]
+      - [egress (to Server B), 0]
+simulate:
+  - caption: Host A sends three SYNs. All three show up in the capture on Router Y's ingress interface, so Host A and Router X are cleared.
+    send: [{path: [hosta, rx, ry], label: "3 × SYN", color: "#e8590c"}]
+    ports: {ry:rx: {text: "in: 3", tone: ok}}
+    tables: {"Router Y captures": {set: [["ingress (from Router X)", 3]]}}
+  - caption: The egress capture towards Server B stays empty. The packets entered Router Y and never left, so Router Y itself discarded them.
+    send: [{from: ry, to: srvb, label: "3 × SYN", color: "#e8590c", drop: "never left"}]
+    ports: {ry:srvb: {text: "out: 0", tone: bad}}
+  - caption: Next, read Router Y's drop counters before and after one more test. A counter that moves by exactly the packets you sent names the reason.
+```
+
+```quiz
+question: "A capture on Router Y's ingress interface shows no test packets at all. What does that tell you?"
+choices:
+  - text: "Router Y is dropping them"
+    why: "A packet dropped inside Router Y would still show in its ingress capture, because the receive copy is taken before filtering and routing."
+  - text: "The packets are lost before Router Y: move towards the source"
+    correct: true
+    why: "They never arrived, so the drop is upstream, at Router X, the link, or the sender."
+  - text: "The capture is broken, so captures can't be trusted here"
+    why: "Possible, but test the capture with traffic you know arrives before blaming it."
+```
+
+```quiz
+question: "Why is a single reading of 4,120 on a drop counter weak evidence?"
+choices:
+  - text: "Counters on routers are often wrong"
+    why: "They count fine; the trouble is that one reading has no time attached."
+  - text: "It may come from any time since the last reset; only a change during your test ties it to your traffic"
+    correct: true
+    why: "Read it before and after sending a known number of packets. A jump by that number is a direct hit."
+  - text: "4,120 is too small to matter"
+    why: "Size doesn't matter here; whether it moves with your test does."
+```
+
+## Red herrings and baselines
+
+Every real network has harmless noise: stale neighbor entries on unused ports, old log messages
+from a reboot three days ago, or interface counters that stopped incrementing hours ago. A
+**baseline**—either a healthy peer host (like Host C above) or a saved snapshot of normal state—tells
+you what is normal so you do not waste twenty minutes "fixing" a symptom that has nothing to do
+with the ticket.
+
+## Check your understanding
+
+1. Host A cannot ping Server B, and traceroute from Host A prints `* * *` starting at hop 2. Does
+   that prove hop 2 is dropping Host A's packets?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   No. Hop 2 might be forwarding the packets normally while either blocking ICMP Time Exceeded or
+   lacking a return route back to Host A. Capturing at Server B tells you immediately whether the
+   forward packets are arriving.
+
+   </details>
+
+2. A client's web request to a server fails immediately with a TCP `RST, ACK` in the capture. Why
+   does that rule out a missing return route?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   A `RST, ACK` had to travel back from the server (or an intermediate device) to the client. Both
+   the forward and return IP paths worked; something actively rejected the connection, such as a
+   stopped web service or a reject rule.
+
+   </details>
+
+3. A router's routing table shows a valid route to `10.10.9.0/24` via `eth2`, yet paired captures
+   show TCP port 80 packets entering `eth1` and never leaving `eth2`. Which plane holds the fault?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   The data plane. The control plane has the route, but something in the forwarding path—such as a
+   packet filter, a failed ARP lookup on `eth2`, or an MTU drop—is discarding the packets before
+   they leave.
+
+   </details>
+
+4. Why is a single snapshot of a firewall drop counter weak evidence compared to two readings taken
+   around a test?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   A single reading shows cumulative history since the last reboot or counter reset. Taking a
+   before-and-after delta while sending a known number of test packets proves that *your* failing
+   traffic is hitting that exact rule right now.
+
+   </details>
+
+## Where you'll see this
+
+- `tshoot-method`: paired captures, working baselines, forward-versus-return isolation, and host
+  routing checks across an OSPF and eBGP network.
+- `tshoot-mtu-blackholes`: capturing ICMP errors hop by hop to separate control-plane routing from
+  data-plane MTU drops.
+- `tshoot-asymmetry-ecmp`: comparing captures across parallel links when a single router's data
+  plane or return route breaks only part of the traffic.
+- `tshoot-capstone`: triaging a multi-layer incident from underlay to overlay using captures and
+  state tables in dependency order.
+
+## Reference
+
+- [RFC 792](https://www.rfc-editor.org/rfc/rfc792): ICMP Echo, Time Exceeded, Destination Unreachable
+- [RFC 9293 §3.5 and §3.8](https://www.rfc-editor.org/rfc/rfc9293#section-3.5): the handshake and retransmission
+- [RFC 9293 §3.10.7.1](https://www.rfc-editor.org/rfc/rfc9293#section-3.10.7.1): a segment for a connection that does not exist gets a reset (worked isolation example)
+- [RFC 6298](https://www.rfc-editor.org/rfc/rfc6298): computing TCP's retransmission timer
+- [RFC 4861 §7.3.2](https://www.rfc-editor.org/rfc/rfc4861#section-7.3.2): neighbor cache states
+- [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_syn_retries`, `tcp_retries2`
+- [Paris traceroute](https://paris-traceroute.net/): traceroute that keeps the flow identifier constant
+- [curl, CURLOPT_CONNECTTIMEOUT](https://curl.se/libcurl/c/CURLOPT_CONNECTTIMEOUT.html): the 300-second default connect timeout
+- [traceroute(8)](https://man7.org/linux/man-pages/man8/traceroute.8.html): UDP probes from port 33434, ICMP and TCP methods
+- [ip-neighbour(8)](https://man7.org/linux/man-pages/man8/ip-neighbour.8.html): Linux neighbour states, including `failed` and `permanent`

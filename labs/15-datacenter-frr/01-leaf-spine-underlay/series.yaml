@@ -1,0 +1,107 @@
+title: Leaf-spine with an eBGP underlay
+level: intermediate
+tags: [datacenter, frr, clos, leaf-spine, bgp, ebgp, ecmp, multipath-relax]
+summary: Build a two-stage Clos leaf-spine fabric with an eBGP underlay on FRR, enable ECMP across distinct spine ASNs with multipath relax, and eliminate valley routing.
+
+topology:
+  nodes:
+    spine1: {kind: frr, config: spine1.conf, label: "Spine · AS65001", pos: [200, 100]}
+    spine2: {kind: frr, config: spine2.conf, label: "Spine · AS65002", pos: [440, 100]}
+    leaf1:
+      kind: frr
+      config: leaf1.conf
+      label: "Leaf · AS65101"
+      pos: [200, 260]
+      exec:
+        # hash ECMP flows on ports too (Linux hashes on addresses only by default)
+        - sysctl -w net.ipv4.fib_multipath_hash_policy=1
+    leaf2:
+      kind: frr
+      config: leaf2.conf
+      label: "Leaf · AS65102"
+      pos: [440, 260]
+      exec:
+        # hash ECMP flows on ports too (Linux hashes on addresses only by default)
+        - sysctl -w net.ipv4.fib_multipath_hash_policy=1
+    h1:     {kind: host, config: h1.sh,     label: "192.168.1.10",    pos: [200, 410]}
+    h2:     {kind: host, config: h2.sh,     label: "192.168.2.10",    pos: [440, 410]}
+  links:
+    - leaf1:eth1 -- spine1:eth1
+    - leaf1:eth2 -- spine2:eth1
+    - leaf2:eth1 -- spine1:eth2
+    - leaf2:eth2 -- spine2:eth2
+    - leaf1:eth3 -- h1:eth1
+    - leaf2:eth3 -- h2:eth1
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: leaf1 ↔ spine1 underlay link
+    hosts:
+      - {ip: 10.0.1.0, node: leaf1, iface: eth1}
+      - {ip: 10.0.1.1, node: spine1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: leaf1 ↔ spine2 underlay link
+    hosts:
+      - {ip: 10.0.2.0, node: leaf1, iface: eth2}
+      - {ip: 10.0.2.1, node: spine2, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: leaf2 ↔ spine1 underlay link
+    hosts:
+      - {ip: 10.0.3.0, node: leaf2, iface: eth1}
+      - {ip: 10.0.3.1, node: spine1, iface: eth2}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: leaf2 ↔ spine2 underlay link
+    hosts:
+      - {ip: 10.0.4.0, node: leaf2, iface: eth2}
+      - {ip: 10.0.4.1, node: spine2, iface: eth2}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: spine1 loopback (AS65001 router-id)
+    hosts:
+      - {ip: 10.255.0.1, node: spine1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: spine2 loopback (AS65002 router-id)
+    hosts:
+      - {ip: 10.255.0.2, node: spine2, iface: lo}
+  - prefix: 10.255.0.11/32
+    use: loopback
+    description: leaf1 loopback (AS65101 router-id)
+    hosts:
+      - {ip: 10.255.0.11, node: leaf1, iface: lo}
+  - prefix: 10.255.0.12/32
+    use: loopback
+    description: leaf2 loopback (AS65102 router-id)
+    hosts:
+      - {ip: 10.255.0.12, node: leaf2, iface: lo}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: leaf1 server subnet (leaf1 ↔ h1)
+    hosts:
+      - {ip: 192.168.1.1, node: leaf1, iface: eth3}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: leaf2 server subnet (leaf2 ↔ h2)
+    hosts:
+      - {ip: 192.168.2.1, node: leaf2, iface: eth3}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+
+tests:
+  - name: "Traceroute h1 → h2"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+    description: Trace a single flow from h1 to h2 across the leaf-spine fabric.
+  - name: "Multi-flow ECMP test h1 → h2 (4 flows, 5 s)"
+    node: h1
+    cmd: iperf3 -c 192.168.2.10 -b 5M -P 4 -t 5
+    description: Send four parallel TCP flows from h1 to h2 (within traffic budget) so ECMP hashes flows across both spines.
+  - name: "Steady ping h1 → h2 (20 s)"
+    node: h1
+    cmd: ping -i0.2 -c100 192.168.2.10 | tail -3
+    description: Run a continuous ping while testing a spine link failure drill.

@@ -1,0 +1,302 @@
+# Offloads: why captures show 64 KB segments
+
+## Scenario
+
+A colleague sends you a capture from a server and asks why it's sending 6,740-byte packets on a
+1,500-byte Ethernet. "Isn't that impossible? Is the network card broken?" In this lab you produce the
+same capture, and see where in the stack the big packets exist and where they don't.
+
+## Concepts for this lab
+
+In `tcp-segments-latency-pmtud` and `tcp-segments-latency-mss-clamping` you saw that every segment
+crossing our 1,400-byte tunnel carries at most 1,348 bytes of payload (see `tcp-primer` for the
+overview). Yet packet captures taken directly on modern Linux servers routinely show segments of
+6,740 bytes or even 65,000 bytes. Nothing is broken — you are seeing **segmentation offloads**.
+
+### Why modern kernels slice segments as late as possible
+
+At 10 Gbit/s, 1,500-byte Ethernet frames arrive at over **800,000 packets per second**. Walking the
+full Transmission Control Protocol (TCP) and Internet Protocol (IP) stack, allocating headers, and
+computing checksums for every single 1,448-byte segment burns huge processor time. Modern Linux
+avoids that per-packet overhead with three offloads (all on by default on real servers, switched off
+in this series so earlier captures matched the wire):
+
+- **TCP Segmentation Offload (TSO):** TCP builds one large "super-segment" (up to 64 kilobytes (KB))
+  with one TCP/IP header and passes it down to the Network Interface Card (NIC). The NIC hardware
+  slices it into Maximum Segment Size (MSS)-sized frames, increments each segment's sequence number
+  and IP ID, and computes each checksum right before hitting the wire. TSO requires hardware
+  transmit (`tx-checksumming`) checksumming to be enabled.
+- **Generic Segmentation Offload (GSO):** the software fallback when a NIC (or virtual Ethernet
+  pair) lacks hardware TSO. The kernel still carries one super-segment through TCP, routing and
+  filtering, and slices it into MSS-sized packets right before handing it to the driver.
+- **Generic Receive Offload (GRO):** the mirror image on the **receiving** side. As contiguous
+  segments of the same TCP flow arrive from the wire, the driver layer glues them into one large
+  super-segment before passing it up to TCP, cutting receive processor cost dramatically.
+
+```show
+title: One super-segment, five frames
+text: Simulated. Step through client's stack handing one large segment to the driver, and the cut.
+tables:
+  "client: one write of 6,740 bytes":
+    columns: [layer, what it handles]
+    rows:
+      - [TCP, "-"]
+      - [GSO / TSO, "-"]
+      - [wire, "-"]
+simulate:
+  - caption: With offloads on, client's TCP builds one 6,740-byte super-segment with a single TCP and IP header, five MSS worth of data. Routing and filtering handle it once, not five times.
+    tables: {"client: one write of 6,740 bytes": {set: [[TCP, "1 segment, 6,740 B"]]}}
+    ports: {client:eth1: {text: "1 × 6740", tone: info}}
+  - caption: Just before the driver, GSO (or the card's TSO) cuts it into 1,348-byte segments, copying the header onto each, advancing the sequence number and filling in each checksum.
+    tables: {"client: one write of 6,740 bytes": {set: [[GSO / TSO, "cut into 5 × 1,348 B"]]}}
+  - caption: Five normal segments cross the LAN and the tunnel. No router ever sees anything bigger than the MTU.
+    send:
+      - {path: [client, r1, r2, server], label: "5 × 1348 B", color: "#e8590c"}
+    ports: {client:eth1: {text: "5 × 1348", tone: ok}}
+    tables: {"client: one write of 6,740 bytes": {set: [[wire, "5 frames, 1,348 B of data each"]]}}
+```
+
+<details class="deeper"><summary>Going deeper: how big a super-segment Linux builds, and BIG TCP</summary>
+
+Linux doesn't always build the biggest super-segment it can. A 64 KB burst leaving at once would
+undo pacing and fill queues, so `tcp_tso_autosize()` sizes each super-segment to about **1 ms of
+data at the connection's current pacing rate** (the `sk_pacing_shift` of 10 means 1/1024 s), but
+never fewer than `net.ipv4.tcp_min_tso_segs` (2) segments. A slow or young connection therefore
+builds 2- or 3-segment super-segments, a fast one up to the 64 KB limit. Since Linux 5.18, connections
+between very close hosts (a minimum round-trip time (RTT) of about a millisecond or less) get a
+bonus on top, set by `net.ipv4.tcp_tso_rtt_log`, so they use bigger super-segments and less processor time.
+
+The 64 KB ceiling itself comes from the 16-bit IP total-length field. The feature called `BIG TCP` (Linux 5.19 for
+IPv6, 6.3 for IPv4) lifts it inside the host by marking super-segments with a special length, so stacks can
+pass larger units between TCP and the driver (the patch series' example sets 185,000 bytes; what a host
+gains depends on its driver, network card and link speed). You'd enable it with
+the interface's `gso_max_size` and `gro_max_size`; captures on such hosts show packets far larger
+than 64 KB.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: what GRO will and won't merge</summary>
+
+GRO is careful to be reversible: a merged super-segment must be splittable back into exactly the
+packets that arrived, so that forwarding it is safe. Linux's `tcp_gro_receive()` only merges a
+segment into the one being built if it belongs to the same flow, follows on contiguously in sequence
+numbers, and has identical TCP options and flags (apart from the last segment's `PSH` or `FIN`).
+Anything else, such as a gap from a loss, a different timestamp value or a segment with a different
+size in the middle, flushes the super-segment up the stack. GRO also flushes at the end of each
+batch the driver hands over (one poll of the driver's New API (NAPI) loop), so it adds no delay waiting for more packets.
+
+</details>
+
+### Where `tcpdump` taps the stack
+
+Linux's packet capture hook (`AF_PACKET`, used by `tcpdump` and Wireshark) sits **between the
+kernel's network stack and the NIC driver**:
+
+- **On send:** `tcpdump` sees packets *before* TSO/GSO slices them (and before transmit checksum
+  offload fills in the TCP checksum, which is why host captures also flag outgoing checksums as
+  "bad").
+- **On receive:** `tcpdump` sees packets *after* GRO has already glued them together.
+
+```mermaid
+flowchart TD
+  S["client TCP stack"] --> T1["tcpdump tap (send)<br/>sees 6,740 B super-segment"]
+  T1 --> TSO["TSO / GSO slices<br/>into MSS-sized frames"]
+  TSO --> W["Wire and r1<br/>5 × 1,348 B segments"]
+  W --> GRO["GRO on server NIC/driver<br/>glues contiguous segments"]
+  GRO --> T2["tcpdump tap (receive)<br/>sees 2,696 B super-segment"]
+  T2 --> R["server TCP stack"]
+```
+
+```show
+title: Three captures, three different sizes
+text: Simulated. Step through the same data seen by tcpdump on client, on r1 and on server, with offloads on at both hosts.
+start:
+  ports:
+    client:eth1: {text: tap before GSO, tone: info}
+    r1:eth2: {text: tap on the wire, tone: info}
+    server:eth1: {text: tap after GRO, tone: info}
+simulate:
+  - caption: tcpdump on client hooks in above the driver, so it sees the 6,740-byte super-segment before it is cut.
+    ports: {client:eth1: {text: "sees 6740", tone: warn}}
+  - caption: The cut segments cross r1. A capture on r1's eth2 sees the truth, five segments of 1,348 bytes.
+    send:
+      - {path: [client, r1, r2], label: "5 × 1348 B", color: "#e8590c"}
+    ports: {r1:eth2: {text: "sees 1348", tone: ok}}
+  - caption: At server, GRO glues contiguous segments of the flow back together before tcpdump's hook, so server's capture shows 2,696-byte segments that never existed on any wire.
+    send:
+      - {path: [r2, server], label: "5 × 1348 B", color: "#e8590c"}
+    ports: {server:eth1: {text: "sees 2696", tone: warn}}
+```
+
+Only a capture taken on a router, switch span port, or host with offloads turned off shows true
+on-the-wire segment sizes.
+
+## Before you start
+
+- `tcp-segments-latency-pmtud`: the MSS and the path Maximum Transmission Unit (MTU); here, 1,348 bytes of data per segment.
+
+## Cutting segments late
+
+Think of a parcel depot: the van leaves with one sealed crate, and the last-mile courier splits it
+into the individual parcels that actually reach the door.
+
+```mermaid
+flowchart TD
+  A["TCP: one 6,740-byte segment"] --> B["tcpdump on the sender<br/>sees 6,740"]
+  B --> C["network card (TSO)<br/>cuts it into 5 x 1,348"]
+  C --> D["the wire, and r1:<br/>5 segments of 1,348"]
+```
+
+This series turned offloads off on `client` and `server`, so every capture so far showed one
+segment per packet. `server` also runs a sink on TCP 9000 that reads anything you send it.
+
+**Predict:** you turn segmentation offload on and upload 3 megabytes (MB). What sizes will the capture on
+`client` show, and what will `r1` see on its tunnel interface?
+
+**Task 1.** Turn on checksum and segmentation offload on `client` (TSO needs both), then capture an
+upload, counting each packet length:
+
+```bash on:client
+ethtool -K eth1 tx on tso on gso on
+ethtool -k eth1 | grep -E '^(tx-checksumming|tcp-segmentation-offload|generic-segmentation-offload):'
+timeout 8 tcpdump -l -n -i eth1 'tcp dst port 9000 and greater 200' 2>/dev/null | grep -o 'length [0-9]*' | sort | uniq -c | sort -rn | head -5 &
+sleep 0.5; head -c 3000000 /dev/zero | socat -u - TCP:192.168.2.10:9000; wait
+```
+
+Now start this capture on `r1`; it counts for 20 seconds, so run the `client` block again within
+that time:
+
+```bash on:r1
+timeout 20 tcpdump -l -n -i eth2 'tcp dst port 9000' 2>/dev/null | grep -o 'length [0-9]*' | sort | uniq -c | sort -rn | head -3
+```
+
+The `timeout` matters: it stops only `tcpdump`, so the rest of the pipeline gets to sort and print
+its counts. Stopping the whole pipeline with Ctrl-C or `kill` would stop `sort` too, before it
+prints anything.
+
+### What happened
+
+```text
+client:                        r1, eth2:
+     52 length 1348                2223 length 1348
+     39 length 2696                   3 length 0
+     24 length 4044                   1 length 936
+     20 length 8088
+     17 length 64704
+```
+
+Every length in `client`'s capture is an exact integer multiple of `1,348` (`2× = 2,696`,
+`3× = 4,044`, `6× = 8,088`, up to `48× = 64,704`): `tcpdump` tapped the super-segments before
+GSO/TSO sliced them. The mix of sizes changes from run to run; the multiples don't. On `r1 eth2`, every single data packet on the wire was `1,348` bytes (plus one final
+`936`-byte tail segment and 3 zero-length control packets). Here `eth1` is a virtual Ethernet pair
+so the kernel does the cutting, but the capture point is identical on physical hardware NICs.
+
+```quiz
+question: "client's capture shows 64,704-byte packets, but its link MTU is 1,500. Is the network card broken?"
+choices:
+  - text: "No: tcpdump on the sender sees the super-segment before GSO or TSO cuts it into 1,348-byte segments"
+    correct: true
+    why: "Every length is a multiple of 1,348, and r1 saw only 1,348-byte segments on the wire."
+  - text: "Yes: the card is sending jumbo frames the tunnel drops"
+    why: "r1 received every byte in 1,348-byte segments; nothing oversized reached the wire."
+  - text: "No: the tunnel reassembles them into 64,704 bytes"
+    why: "The tunnel only ever carries 1,348-byte segments; the big size exists only inside client's stack."
+```
+
+```quiz
+question: "Why does Linux bother building super-segments at all?"
+choices:
+  - text: "Routing, filtering and the TCP stack handle one large segment instead of many, which saves processor time per byte"
+    correct: true
+    why: "At 10 Gbit/s that's over 800,000 packets a second; cutting late means the expensive per-packet work happens once per super-segment."
+  - text: "Big segments cross the network faster"
+    why: "The wire only ever carries MTU-sized frames; the saving is inside the host."
+  - text: "It lets client ignore the path MTU"
+    why: "The super-segment is still cut to the connection's MSS, 1,348 bytes here."
+```
+
+## The receiving side: GRO
+
+**Predict:** turn GRO on at `client` and download `report.bin`. What sizes will `client`'s capture
+show for data coming *in*?
+
+```bash on:client
+ethtool -K eth1 gro on
+tcpdump -l -n -i eth1 -c 5 'tcp src port 80 and greater 200' 2>/dev/null | grep -o 'length [0-9]*' &
+sleep 0.5; curl -s -o /dev/null http://192.168.2.10/report.bin; sleep 1
+ethtool -K eth1 gro off
+```
+
+```text
+length 2696
+length 2696
+length 2696
+```
+
+Two 1,348-byte segments arrived on the wire and were coalesced into one 2,696-byte super-segment
+*before* `tcpdump` saw them. Both send-side (TSO/GSO) and receive-side (GRO) captures on a host can
+show packets that never existed on the wire. When troubleshooting MTU or segment sizes, always
+capture on a router or switch port, or check `ethtool -k` first.
+
+```show
+title: GRO glues incoming segments
+text: Simulated. Step through the download of report.bin with GRO on at client.
+simulate:
+  - caption: server sends normal 1,348-byte segments, which cross r2 and r1 one by one.
+    send:
+      - {path: [server, r2, r1, client], label: "1348 B", color: "#c2255c"}
+      - {path: [server, r2, r1, client], label: "1348 B", color: "#c2255c", at: 0.3}
+  - caption: client's driver layer sees two contiguous segments of the same flow and joins them into one 2,696-byte segment before passing it up.
+    ports: {client:eth1: {text: "GRO: 2 → 1", tone: info}}
+  - caption: tcpdump's hook sits above GRO, so the capture shows length 2696. TCP processes one segment instead of two; the wire never carried one that size.
+    ports: {client:eth1: {text: "capture: 2696", tone: warn}}
+```
+
+```quiz
+question: "You are checking whether MSS clamping works. Where should you capture to see true segment sizes?"
+choices:
+  - text: "On a router in the path, or on a host with offloads turned off"
+    correct: true
+    why: "A router's capture sees exactly what crosses the link; a host capture may show super-segments built by GSO, TSO or GRO."
+  - text: "On the sending host, because it knows what it sent"
+    why: "The sender's tap sits above segmentation offload and shows uncut super-segments."
+  - text: "On the receiving host, where the data arrives"
+    why: "With GRO on, the receiver's tap shows segments already glued together."
+```
+
+## Verify
+
+```console
+labctl check tcp-segments-latency-offloads
+```
+
+## Security lens
+
+- A capture on a host isn't the wire. An intrusion detection system or a lawful-intercept tap that
+  reads host captures can miss how the traffic was actually split.
+- Notice it: packet lengths bigger than the MTU, or Wireshark's "length exceeds MTU" notes; check
+  `ethtool -k` before trusting segment sizes.
+- Stop it: for evidence or troubleshooting of segment sizes, capture on a span port or a router, or
+  turn offloads off on the host for the test.
+
+## Further consideration
+
+1. With TSO, the card computes every checksum. Why does a host capture then often show "incorrect
+   checksum" on outgoing packets?
+2. GRO glues segments of one flow. Why must a router that *forwards* packets cut them up again
+   before sending them on?
+
+## Reference
+
+- [Linux segmentation offloads](https://docs.kernel.org/networking/segmentation-offloads.html): TSO, GSO and GRO
+- [ethtool(8)](https://man7.org/linux/man-pages/man8/ethtool.8.html): `-k` and `-K`
+- [Wireshark wiki: TCP checksum offload](https://wiki.wireshark.org/CaptureSetup/Offloading): why host captures show big packets and bad checksums
+
+- [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_min_tso_segs`
+- [Linux `net/ipv4/tcp_offload.c`](https://github.com/torvalds/linux/blob/master/net/ipv4/tcp_offload.c): which segments GRO merges
+- Dumazet, "BIG TCP", Netdev 0x15 conference (2021): super-segments larger than 64 KB
+- [Linux `tcp_output.c` v6.8](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp_output.c?h=v6.8): `tcp_tso_autosize()`, pacing rate >> `sk_pacing_shift` plus the `tcp_tso_rtt_log` bonus, at least `tcp_min_tso_segs`
+- [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_tso_rtt_log`
+- [Kernelnewbies, Linux 5.19](https://kernelnewbies.org/Linux_5.19): BIG TCP for IPv6
+- [Kernelnewbies, Linux 6.3](https://kernelnewbies.org/Linux_6.3): BIG TCP for IPv4
+- [LWN, "Going big with TCP packets" (2022)](https://lwn.net/Articles/884104/): the 64 KB limit and how BIG TCP lifts it

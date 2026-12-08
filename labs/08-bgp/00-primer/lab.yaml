@@ -1,0 +1,12 @@
+type: reading
+title: "BGP basics"
+level: foundation
+duration: 20
+tags: [bgp, autonomous-system, asn, ebgp, ibgp, path-attributes, policy, communities]
+summary: How independent networks tell each other which addresses they can reach, why BGP picks routes by policy rather than by shortest path, and the words every BGP lab in this module uses.
+objectives:
+  - Say what an autonomous system is and tell public, private and 4-byte AS numbers apart
+  - Explain how a BGP session runs over TCP and what its four messages do
+  - Tell eBGP from iBGP, and say why iBGP needs a full mesh or route reflectors
+  - Explain what a path attribute is and read AS_PATH, NEXT_HOP, LOCAL_PREF and MED in a route
+  - Explain why BGP is policy, not shortest path, using customers, peers and transit

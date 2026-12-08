@@ -1,0 +1,232 @@
+# Multi-tenant Extranet and the overlapping-prefix boundary
+
+## Scenario
+
+Both `corp` spokes (`h1` and `h2`) now reach Shared Services (`srv`, `172.16.100.10` in Virtual Routing and Forwarding (VRF) `shared` on `pe3`). Next, tenant **`cust-b`** also subscribes to Shared Services — but `cust-b` Site 1 (`h3` on `pe1`) uses **`192.168.1.0/24`**, which is **identical** to `corp` Spoke 1 (`h1`), already imported into `vrf shared`. In this lab you scope extranet Route Target (RT) export strictly to `cust-b`'s non-overlapping Site 2 (`h4`, `192.168.20.0/24` on `pe2`) and verify strict isolation between `corp` and `cust-b`.
+
+| Node | VRF | Subnet | Joins `vrf shared`? |
+|------|-----|--------|---------------------|
+| `pe1` | `corp` | `192.168.1.0/24` (`h1`) | Yes (already imported) |
+| `pe2` | `corp` | `192.168.2.0/24` (`h2`) | Yes (already imported) |
+| `pe2` | `cust-b` | `192.168.20.0/24` (`h4`) | **Yes (Task 1)** |
+| `pe1` | `cust-b` | `192.168.1.0/24` (`h3`) | **No (would collide in table `300`)** |
+
+## Concepts for this lab
+
+For the full background on overlapping prefixes in extranets, read `mpls-reading-vpn-topologies-and-ops`. Everything you need for this lab is taught here.
+
+### Where Route Distinguishers stop protecting you
+
+Unique Route Distinguishers (RDs) keep overlapping prefixes separate **only inside Multiprotocol Border Gateway Protocol (MP-BGP)**. The moment a route is imported into a single Internet Protocol version 4 (IPv4) VRF (`vrf shared`, table `300`), its RD is stripped. If `pe1`'s `cust-b` also exported `65000:901`, two `192.168.1.0/24` routes would collide in `vrf shared`, and BGP would pick only one winner — blackholing or misdelivering the losing tenant's return traffic:
+
+```mermaid
+flowchart TD
+  a["pe1 corp (192.168.1.0/24)"] -->|"RT 65000:901 → imported"| sh["pe3 VRF shared (table 300)"]
+  b["pe2 cust-b (192.168.20.0/24)"] -->|"RT 65000:901 → imported"| sh
+  c["pe1 cust-b (192.168.1.0/24)"] -.->|"NOT exported to 65000:901<br/>(would collide in table 300)"| sh
+```
+
+```show
+title: "Where the RD stops helping"
+text: Simulated. What would happen if pe1's cust-b also exported RT 65000:901 (it does not in this lab).
+simplifies: The second export is hypothetical; Task 1 deliberately avoids it.
+tables:
+  "pe3 VRF shared (table 300)":
+    columns: [prefix, via]
+    rows:
+      - [192.168.1.0/24, "pe1 corp"]
+simulate:
+  - caption: "In VPNv4 the two 192.168.1.0/24s are different routes: 10.255.0.1:100:192.168.1.0/24 (corp) and 10.255.0.1:200:192.168.1.0/24 (cust-b)."
+    send:
+      - {path: [pe1, p1, pe3], label: "RD :200, RT :901", color: "#1c7ed6", pdu: {proto: BGP UPDATE (VPNv4), RD: "10.255.0.1:200", NLRI: 192.168.1.0/24, RT: "65000:901"}, tag: [RD, NLRI]}
+  - caption: Importing into shared strips the RD. Table 300 can hold only one 192.168.1.0/24, so BGP picks one; the other tenant's replies from srv go to the wrong customer or nowhere.
+    tables: {"pe3 VRF shared (table 300)": {set: [[192.168.1.0/24, "only one of corp or cust-b"]]}}
+```
+
+Every prefix imported into a shared VRF must therefore be unique inside that VRF (achieved by scoping extranet RT export to non-overlapping sites or applying Network Address Translation (NAT) at the extranet edge).
+
+### What the collision would actually do
+
+It helps to play it through. Suppose `pe1`'s `cust-b` *did* export `192.168.1.0/24` with `65000:901`:
+
+1. `pe3` receives two different VPNv4 routes, `10.255.0.1:100:192.168.1.0/24` (`corp`) and `10.255.0.1:200:192.168.1.0/24` (`cust-b`). Both carry `65000:901`, so both are imported into `shared`.
+2. Inside `shared` they are two paths to the *same* prefix, `192.168.1.0/24`. BGP compares them like any two paths; with everything else equal, a late tie-breaker picks one. Say `corp`'s wins.
+3. `h3` (`cust-b`) sends a request to `srv`. It arrives fine: the forward direction uses `shared`'s `/24` route, which both tenants have.
+4. `srv` replies to `192.168.1.10`. `shared` sends the reply with `corp`'s label to `pe1`'s `corp` VRF, which delivers it to **`h1`**, a host in a different company.
+
+So the failure isn't just "it doesn't work". One tenant's replies land in another tenant's network, which is a data leak, and which path wins can change when routes flap. That's why the overlap must be stopped at export, before it ever reaches a shared table.
+
+<details class="deeper"><summary>Going deeper: solving overlap with NAT</summary>
+
+When an overlapping site really must reach a shared service, one answer is to translate it into an address space that is unique inside the shared VRF. One candidate is the Shared Address Space `100.64.0.0/10` (Request for Comments (RFC) 6598 §4): IPv4 space for Service Provider use, designated for Carrier-Grade NAT but also usable as non-globally-routable space where a router translates between identical addresses on different interfaces. Packets using it must not cross Service Provider boundaries. For example, `cust-b` Site 1's `192.168.1.0/24` could appear to `shared` as `100.64.2.0/24`:
+
+- The translation must sit **between** the overlapping site and the shared VRF: on the site's Customer Edge (CE) router, or on the Provider Edge (PE) router as a VRF-aware NAT function. Doing it on the PE means the PE keeps a per-VRF translation table, since `192.168.1.10` in `corp` and in `cust-b` are different hosts.
+- `cust-b` then exports `100.64.2.0/24` with `65000:901`, never its real `/24`.
+- Replies from `srv` go to `100.64.2.10`, which exists only in `cust-b`'s translation, so they can only return to `h3`.
+
+The cost is the usual NAT cost: the server sees translated addresses, and protocols that carry addresses inside their payload need extra help.
+
+</details>
+
+```show
+title: "Scoped extranet: h4 in, everyone else still apart"
+text: Simulated, Task 1 on pe2's cust-b.
+simulate:
+  - caption: pe2's cust-b exports 192.168.20.0/24 with its own RT 65000:200 and the extranet RT 65000:901. shared imports it, because 192.168.20.0/24 is unique in table 300.
+    send:
+      - {path: [pe2, p1, pe3], label: "RT :200 + :901", color: "#1c7ed6", pdu: {proto: BGP UPDATE (VPNv4), RD: "10.255.0.3:200", NLRI: 192.168.20.0/24, RT: "65000:200, 65000:901"}, tag: [NLRI, RT]}
+  - caption: h4 reaches srv. h4 has no route for corp's 192.168.2.0/24, so the VRF's unreachable default drops that attempt.
+    send:
+      - {path: [h4, pe2, p1, pe3, srv], label: "h4 → srv", color: "#2b8a3e"}
+      - {from: h4, to: pe2, label: "h4 → h2", color: "#c92a2a", drop: "no route in cust-b"}
+```
+
+## Before you start
+
+- `mpls-l3vpn-topologies-shared-services`: VRF `shared` serving `corp` spokes via asymmetric RTs `65000:900` / `65000:901`.
+
+## Multi-tenant Extranet and the overlapping-prefix boundary
+
+By adding `65000:901` / `65000:900` **only** to `pe2`'s `vrf cust-b`, `h4` (`192.168.20.10`) reaches `srv` cleanly while `pe1`'s overlapping `192.168.1.0/24` stays out of `vrf shared`, and `corp` and `cust-b` remain completely isolated from each other.
+
+```show
+title: Scoped Extranet — Cust-B Site 2 joins Shared Services without overlap or tenant transit
+text: Step through Task 1. Only pe2's cust-b (192.168.20.0/24) exports RT 65000:901 to vrf shared. h4 reaches srv, while h4 → h2 and h3 → srv stay blocked.
+simulate:
+  - caption: pe2 adds RT 65000:901 to cust-b's site 2, 192.168.20.0/24, and imports 65000:900. shared on pe3 imports the route. pe1's overlapping 192.168.1.0/24 in cust-b gets no 901, so it never enters shared.
+    send:
+      - {path: [pe2, p1, pe3], label: "192.168.20.0/24 RT:65000:200,901", color: "#1c7ed6", pdu: {proto: BGP UPDATE (VPNv4), NLRI: 192.168.20.0/24, RT: "65000:200, 65000:901"}, tag: [RT]}
+  - caption: h4 pings srv. cust-b on pe2 now holds 172.16.100.0/24, so the ping crosses the core to pe3 and srv, and srv can answer because shared holds 192.168.20.0/24.
+    send:
+      - {path: [h4, pe2, p1, pe3, srv], label: "Cust-B S2 → Shared Svc (OK)", color: "#2b8a3e", pdu: {proto: ICMP echo request, Source IP: 192.168.20.10, Destination IP: 172.16.100.10}, tag: [Destination IP]}
+  - caption: h4 pings h2 in corp. cust-b imports nothing from corp, and shared never passes routes on between subscribers, so pe2 has no route and drops it. Tenants stay apart.
+    send:
+      - {from: h4, to: pe2, label: "h4 → h2 (no route — isolated)", color: "#c92a2a", drop: "no route in cust-b", pdu: {proto: ICMP echo request, Source IP: 192.168.20.10, Destination IP: 192.168.2.10}, tag: [Destination IP]}
+```
+
+**Predict:** After Task 1 updates `pe2` `vrf cust-b` with `rt vpn export 65000:200 65000:901` and `rt vpn import 65000:200 65000:900`, predict the outcome of three pings: `h4 → srv (172.16.100.10)`, `h4 → h2 (192.168.2.10)`, and `h3 → srv (172.16.100.10)`.
+
+**Task 1.** Add the Shared Services extranet RTs (`export 65000:901`, `import 65000:900`) to `pe2`'s `vrf cust-b` **only** (leaving `pe1`'s overlapping `vrf cust-b` untouched):
+
+```on:pe2
+configure terminal
+router bgp 65000 vrf cust-b
+ address-family ipv4 unicast
+  rt vpn export 65000:200 65000:901
+  rt vpn import 65000:200 65000:900
+ exit-address-family
+exit
+end
+```
+
+Inspect `pe3`'s `vrf shared` table and `pe2`'s `vrf cust-b` table:
+
+```on:pe3
+show ip route vrf shared
+```
+
+```vendors
+ios-xe:
+  cmd: show ip route vrf shared
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m-support-bgp-vpn-evpn-nexthop.html
+sros:
+  cmd: show router 300 route-table
+  doc: https://documentation.nokia.com/sar/24-4-1/books/services/show-router-commands.html
+```
+
+```on:pe2
+show ip route vrf cust-b
+```
+
+On `pe3`, `vrf shared` now cleanly holds all three non-overlapping subscriber subnets, each with its tenant Virtual Private Network (VPN) label: in the run shown here, `corp` uses `145` and `cust-b` uses `144` on each PE, because `cust-b` was set up first, in `mpls-l3vpn-topologies-overlapping-prefixes`. Label numbers depend on the order the routers' daemons asked for label blocks, so yours may differ (the comments on the right are added):
+
+```text
+IPv4 unicast VRF shared:
+C>* 172.16.100.0/24 is directly connected, eth4, weight 1
+L>* 172.16.100.1/32 is directly connected, eth4, weight 1
+B>  192.168.1.0/24 [200/0] via 10.255.0.1 (vrf default) (recursive), label 145, weight 1     # pe1 corp
+  *                          via 10.0.3.0, eth1 (vrf default), label 16/145, weight 1
+B>  192.168.2.0/24 [200/0] via 10.255.0.3 (vrf default) (recursive), label 145, weight 1     # pe2 corp
+  *                          via 10.0.3.0, eth1 (vrf default), label 17/145, weight 1
+B>  192.168.20.0/24 [200/0] via 10.255.0.3 (vrf default) (recursive), label 144, weight 1    # pe2 cust-b
+  *                           via 10.0.3.0, eth1 (vrf default), label 17/144, weight 1
+```
+
+Test all three predictions from the host shells:
+
+```bash on:h4
+ping -c 3 172.16.100.10
+ping -c 2 -W 1 192.168.2.10
+```
+
+```bash on:h3
+ping -c 2 -W 1 192.168.20.10
+ping -c 2 -W 1 172.16.100.10
+```
+
+### What if you check `pe3`'s VPNv4 table directly?
+
+Try it (exploration, not a graded task): inspect `show bgp ipv4 vpn 192.168.1.0/24` on `pe3`. You will see **both** `10.255.0.1:100` (`corp`, `RT:65000:101 65000:901`) and `10.255.0.1:200` (`cust-b`, `RT:65000:200`) sitting side by side in `pe3`'s Virtual Private Network version 4 (VPNv4) table — yet only `corp`'s route enters `vrf shared` because `cust-b` on `pe1` did not attach `65000:901`:
+
+```on:pe3
+show bgp ipv4 vpn 192.168.1.0/24
+```
+
+### What happened
+
+`h4 → srv` succeeded (`0% packet loss`), while `h4 → h2` and `h3 → srv` returned `Destination Net Unreachable` (hitting the Linux VRF unreachable default route).
+
+Notice why `pe2` did not leak `pe1`'s `192.168.1.0/24` (`cust-b`) into `vrf shared`: `export vpn` only exports locally originated or Customer Edge (CE)-learned routes from a VRF, never routes imported from VPNv4. Likewise, `pe3`'s `vrf shared` never re-exports `corp`'s routes with `RT:65000:900`, so `cust-b` and `corp` share `srv` with zero visibility into each other.
+
+> **Think about it:** What if `cust-b` Site 1 (`h3`, `192.168.1.10`) *also* had a business requirement to access `srv` (`172.16.100.10`) without renumbering either `corp` or `cust-b`? Where would you place stateful NAT, and why can't pure BGP RT policy solve an IP overlap inside a single shared VRF?
+
+```quiz
+question: "Why can't unique RDs protect two overlapping prefixes imported into the same shared VRF?"
+choices:
+  - text: "Because RDs are stripped on import, and a VRF table holds one route per prefix"
+    correct: true
+    why: "RDs keep routes apart only inside VPNv4; inside the VRF, two 192.168.1.0/24s collide."
+  - text: "Because shared ignores RDs from other PEs"
+    why: "It doesn't ignore them; it drops them on import, as every VRF does."
+  - text: "Because RTs override RDs"
+    why: "RTs and RDs do different jobs; neither overrides the other."
+```
+
+```quiz
+question: "h3 (cust-b, 192.168.1.10) must reach srv too. What is the usual fix?"
+choices:
+  - text: "Give cust-b on pe1 a different RD"
+    why: "It already has its own RD; the collision happens inside shared's table, after the RD is gone."
+  - text: "Translate h3's addresses with NAT at the extranet edge so they are unique inside shared"
+    correct: true
+    why: "Only a different address can coexist in table 300; BGP policy alone can't make two equal prefixes unique."
+  - text: "Export cust-b with RT 65000:900"
+    why: "That is shared's export RT; it would import srv's route into others, not solve the overlap."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check mpls-l3vpn-topologies-extranet-overlap
+```
+
+## Security lens
+
+- If two tenants accidentally export overlapping `192.168.1.0/24` prefixes into `vrf shared`, return traffic from `srv` meant for `corp` (`h1`) can be delivered straight into `cust-b` (`h3`) — a severe cross-tenant data leak!
+- An extranet subscriber exporting a broader prefix (`0.0.0.0/0` or `192.168.0.0/16`) with `RT:65000:901` can hijack return traffic in `vrf shared` for other tenants.
+- Notice it: `show ip route vrf shared` on `pe3` shows the exact VPN label and Provider Edge (PE) next hop for every imported prefix, and `show bgp ipv4 vpn 192.168.1.0/24` reveals overlapping RDs.
+- Stop it: enforce export route-maps matching explicit non-overlapping prefix-lists before attaching `RT:65000:901`, apply import prefix-lists on `vrf shared`, and use NAT for overlapping extranet tenants.
+
+## Further consideration
+
+1. **Export route-maps for granular extranets:** What if a single PE served a `cust-b` site advertising *both* `192.168.1.0/24` (private) and `192.168.20.0/24` (extranet-eligible)? How would an export route-map attach `RT:65000:901` only to `192.168.20.0/24`?
+2. **RT allocation at carrier scale:** At 10,000 VPNs and 50 extranets, how do 4-octet Autonomous System Number (ASN) extended communities (Request for Comments (RFC) 5668) and Route Target Constrain (RFC 4684) prevent human RT typos and control-plane bloat?
+
+## Reference
+
+- [RFC 6598 §4](https://www.rfc-editor.org/rfc/rfc6598#section-4): Shared Address Space `100.64.0.0/10`, its intended uses and boundary rules (Going deeper)
+- [RFC 4364 §4.3.5](https://www.rfc-editor.org/rfc/rfc4364#section-4.3.5): Multi-tenant Extranet topologies and address-space uniqueness
+- [RFC 5668](https://www.rfc-editor.org/rfc/rfc5668): 4-Octet AS Specific BGP Extended Community
+- [FRR 10.4 BGP L3VPN documentation](https://docs.frrouting.org/en/latest/bgp.html#bgp-l3vpn): Per-VRF label export and VPN re-export split-horizon

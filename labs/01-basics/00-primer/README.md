@@ -1,0 +1,678 @@
+# Network basics
+
+The start-here lessons gave you the parts of a network, the layers, binary and subnets. This
+module puts them to work: you'll watch real packets leave a host, cross a switch and a router, and
+come back. This lesson comes first. It walks through the jobs a host does to send one packet, and
+names each idea the labs then show you live. There's nothing to run.
+
+Here is the whole module in one picture. A laptop has just joined a network and wants to load
+`www.pyite.lab`. Each box is a job, and each job is a lab.
+
+```mermaid
+flowchart TD
+  A["get an address,<br/>mask and gateway"] --> B["turn the name<br/>into an address"]
+  B --> C{"near or far?"}
+  C -- near --> D["find the host's<br/>MAC address"]
+  C -- far --> E["find the gateway's<br/>MAC address"]
+  D --> F["send the packet"]
+  E --> F
+```
+
+## Near or far?
+
+Every time a host sends a packet, it first asks one question: is the destination on my own
+subnet, or somewhere else? The answer decides everything that follows.
+
+The host compares the network part of its own Internet Protocol (IP) address with the same bits
+of the destination. Its
+prefix length, or mask, says how many bits that is. If they match, the destination is **near**: on
+the same local area network (LAN), reachable directly. If not, it's **far**, and the packet goes to
+the **default gateway**, the router that leads off the LAN.
+
+| The host is `192.168.10.11/24` | First 24 bits | Verdict |
+|---|---|---|
+| to `192.168.10.12` | `192.168.10` matches | near: send it straight there |
+| to `192.168.20.10` | `192.168.20` differs | far: hand it to the gateway, `192.168.10.1` |
+| to `8.8.8.8` | `8.8.8` differs | far: the gateway again |
+
+Think of an office building. A letter for a colleague on your floor you walk over yourself; a
+letter for anywhere else goes in the post room tray. A wrong mask is like a wrong idea of where
+your floor ends: you try to walk to a desk that's in another city, or you post a letter to the
+person next to you. Both fail in ways you'll see in `basics-ipv4-addressing`.
+
+```show
+title: Near or far, decided before anything is sent
+text: pc1 is 192.168.10.11/24 with gateway 192.168.10.1 (r1). It sends to a neighbour and to a server on another subnet.
+simplifies: ARP is left out here (it's the next section), and the replies aren't shown.
+stage:
+  nodes:
+    pc1: {at: [40, 60], kind: host, label: 192.168.10.11}
+    pc2: {at: [40, 220], kind: host, label: 192.168.10.12}
+    sw1: {at: [220, 140], kind: switch}
+    r1: {at: [420, 140], label: r1 .10.1}
+    r2: {at: [620, 140]}
+    srv: {at: [820, 140], kind: host, label: 192.168.20.10}
+  links: [pc1-sw1, pc2-sw1, sw1-r1, r1-r2, r2-srv]
+tables:
+  "pc1: near or far":
+    columns: [destination, first 24 bits, verdict, next hop]
+    rows: []
+simulate:
+  - caption: Destination 192.168.10.12. Its first 24 bits, 192.168.10, match pc1's own, so it's near. pc1 sends it straight across the LAN.
+    tables: {"pc1: near or far": {set: [[192.168.10.12, "192.168.10 (match)", near, pc2 itself]]}}
+    send: [{path: [pc1, sw1, pc2], label: "dst .10.12", color: "#e8590c"}]
+  - caption: Destination 192.168.20.10. 192.168.20 differs, so it's far. pc1 hands it to its default gateway r1, and the routers carry it on.
+    tables: {"pc1: near or far": {set: [[192.168.20.10, "192.168.20 (differs)", far, r1 (gateway)]]}}
+    send: [{path: [pc1, sw1, r1, r2, srv], label: "dst 192.168.20.10", color: "#e8590c"}]
+```
+
+```quiz
+question: "pc1 is 192.168.10.11/24. Which destination does it hand to its gateway?"
+choices:
+  - text: "192.168.10.200"
+    why: "Its first 24 bits are 192.168.10, the same as pc1's, so it's near and goes straight across the LAN."
+  - text: "192.168.11.5"
+    correct: true
+    why: "192.168.11 differs from 192.168.10 in the first 24 bits, so it's far, and far destinations go to the default gateway."
+  - text: "192.168.10.1"
+    why: "That is the gateway itself, and it's on pc1's own subnet, so pc1 reaches it directly."
+```
+
+## Private and public addresses
+
+Some address blocks are set aside for private use by Request for Comments (RFC) 1918, the document
+that defines them: `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`. Anyone may use them inside
+their own network, so your home and the office next door can both have a `192.168.1.10`. Routers on
+the Internet don't carry them.
+
+Every other address is **public**: handed out by registries, unique in the world, and reachable
+from anywhere. Your home router has one public address on its outside and shares it among every
+device inside. How it shares it is Network Address Translation (NAT), in the IP services module.
+
+```show
+title: A private address can't cross the Internet on its own
+text: Two homes both use 192.168.1.10 inside. Only the routers' public addresses reach the Internet.
+simplifies: The Internet is one router; the NAT step is one rewrite. services-nat shows how it works.
+stage:
+  nodes:
+    a: {at: [40, 60], kind: host, label: home A .1.10}
+    b: {at: [40, 220], kind: host, label: home B .1.10}
+    ra: {at: [240, 60], label: router A}
+    rb: {at: [240, 220], label: router B}
+    net: {at: [460, 140], label: Internet}
+  links: [a-ra, b-rb, {a: ra, b: net, a_if: pub}, {a: rb, b: net, a_if: pub}]
+simulate:
+  - caption: Both homes have a laptop at 192.168.1.10. That's fine; private addresses only have to be unique inside one network.
+    ports: {ra:a: {text: private, tone: info}, rb:b: {text: private, tone: info}}
+  - caption: Home A's router rewrites the private source to its own public address, so the Internet router can route the reply back.
+    send: [{path: [a, ra, net], label: "src → public A", color: "#e8590c"}]
+    ports: {ra:pub: {text: NAT, tone: ok}}
+  - caption: Without that rewrite, an Internet router would get a packet with source 192.168.1.10. It doesn't carry private addresses, and it couldn't tell the two homes apart anyway.
+    send: [{path: [b, rb, net], label: "src 192.168.1.10", color: "#e8590c", drop: private source}]
+```
+
+```quiz
+question: "Why can your home and the office next door both use 192.168.1.10?"
+choices:
+  - text: "It's an RFC 1918 private address: it only has to be unique inside each network, and Internet routers never carry it"
+    correct: true
+    why: "Private blocks are reused everywhere. Each site's router shares its one public address among the devices inside."
+  - text: "The two networks take turns using it"
+    why: "Both use it at the same time. They never meet, because the private address never leaves either site."
+  - text: "Internet routers keep a list of which home each 192.168.1.10 belongs to"
+    why: "Internet routers don't carry private addresses at all; that's why NAT rewrites them to a public address."
+```
+
+## Finding the MAC address: ARP
+
+Knowing "near" or "far" gives the host an IP address to deliver to next: the destination itself,
+or the gateway. But an Ethernet frame is addressed to a Media Access Control (MAC) address, not an
+IP address. The host needs to find the MAC that goes with that IP.
+
+It asks the whole LAN. The Address Resolution Protocol (ARP) sends a **broadcast**, a frame to the
+special address `ff:ff:ff:ff:ff:ff` that every host on the LAN reads: "who has `192.168.10.1`? Tell
+`192.168.10.11`." Only the owner answers, with a **unicast** reply sent to the asker alone.
+
+```mermaid
+sequenceDiagram
+  participant P as pc1 (192.168.10.11)
+  participant L as everyone on the LAN
+  participant R as r1 (192.168.10.1)
+  P->>L: broadcast: who has 192.168.10.1?
+  R->>P: unicast: 192.168.10.1 is at aa:c1:ab:00:01:01
+  P->>R: the packet, in a frame to aa:c1:ab:00:01:01
+```
+
+The host keeps the answer in its **ARP cache** for a few minutes, so it doesn't ask before every
+packet. It's like shouting a question across an open-plan office once, then writing the answer on a
+sticky note. Notice that a host never ARPs for a far destination: it ARPs for the gateway, and the
+gateway does the rest.
+
+```show
+title: ARP finds the gateway's MAC address
+text: pc1 has a packet for the far server, so it needs r1's MAC address. Its ARP cache is empty.
+simplifies: MAC addresses are shortened; the cache entry's timer and the switch's learning are left out.
+stage:
+  nodes:
+    pc1: {at: [40, 60], kind: host, label: 192.168.10.11}
+    pc2: {at: [40, 220], kind: host, label: 192.168.10.12}
+    sw1: {at: [220, 140], kind: switch}
+    r1: {at: [420, 140], label: r1 .10.1}
+  links: [pc1-sw1, pc2-sw1, sw1-r1]
+tables:
+  "pc1: ARP cache":
+    columns: [IP address, MAC address]
+    rows: []
+simulate:
+  - caption: "pc1 broadcasts: who has 192.168.10.1? The switch floods the broadcast, so every host on the LAN reads it. pc2 isn't the owner and stays silent."
+    send:
+      - {path: [pc1, sw1, r1], label: "who has .10.1?", color: "#1c7ed6"}
+      - {path: [pc1, sw1, pc2], label: "who has .10.1?", color: "#1c7ed6", drop: not mine}
+  - caption: r1 owns 192.168.10.1, so it answers with a unicast reply addressed to pc1 alone.
+    send: [{path: [r1, sw1, pc1], label: ".10.1 is at aa:…:01", color: "#c2255c"}]
+    tables: {"pc1: ARP cache": {set: [[192.168.10.1, "aa:…:01"]]}}
+  - caption: pc1 writes the answer in its ARP cache and sends the packet in a frame addressed to r1's MAC. The next packets skip the question.
+    send: [{path: [pc1, sw1, r1], label: "dst MAC aa:…:01", color: "#e8590c"}]
+```
+
+```quiz
+question: "pc1 sends a packet to 192.168.20.10, which is far. Which IP address does it ARP for?"
+choices:
+  - text: "192.168.20.10, the server"
+    why: "ARP only works on the local LAN, and the server isn't on it. A broadcast for it would never be answered."
+  - text: "192.168.10.1, its gateway"
+    correct: true
+    why: "For a far destination the next hop is the gateway, so the frame needs the gateway's MAC. The gateway takes care of the rest."
+  - text: "255.255.255.255, so everyone answers"
+    why: "The ARP request is broadcast at the Ethernet level, but it still asks about one specific IP address."
+```
+
+## Ports, and two ways to send
+
+IP gets a packet to the right computer. The next layer gets it to the right program, using
+**ports**: numbers from 0 to 65535 in the transport header. A server listens on a well-known port;
+a client picks a free high one for each conversation.
+
+There are two transport protocols you'll meet everywhere. The Transmission Control Protocol (TCP)
+sets up a connection first and makes sure every byte arrives, in order. The User Datagram Protocol
+(UDP) just sends each message on its own, with no setup and no resending. UDP suits short questions
+and answers, where asking again is cheaper than keeping a connection.
+
+| Service | Transport | Port |
+|---|---|---|
+| web pages, encrypted | TCP | 443 |
+| Secure Shell (SSH), remote login | TCP | 22 |
+| name lookups | UDP, TCP for big answers | 53 |
+| getting an address | UDP | 67 (server), 68 (client) |
+
+TCP gets its own module later. For now, a phone call and a postcard: TCP calls first and checks the
+other side heard every word; UDP posts a card and hopes.
+
+```show
+title: TCP calls first, UDP just sends
+text: pc1 opens a web page on the server (TCP 443) and looks up a name (UDP 53).
+simplifies: The connection setup is drawn as two messages and the routers are left out; the TCP module covers the real three-way handshake.
+stage:
+  nodes:
+    pc1: {at: [60, 130], kind: host, label: 192.168.10.11}
+    srv: {at: [440, 130], kind: host, label: 192.168.20.10}
+  links: [pc1-srv]
+tables:
+  "pc1's conversations":
+    columns: [service, transport, pc1 port, server port]
+    rows: []
+simulate:
+  - caption: For the web page, TCP sets up a connection first. pc1 picks a free high port, 51000, for its side; the server listens on 443.
+    send:
+      - {from: pc1, to: srv, label: "TCP connect 443", color: "#1c7ed6"}
+      - {from: srv, to: pc1, label: "TCP OK", color: "#1c7ed6", at: 0.8}
+    tables: {"pc1's conversations": {set: [[web page, TCP, 51000, 443]]}}
+  - caption: Only then does the request go, and TCP will resend anything that's lost.
+    send: [{from: pc1, to: srv, label: GET page, color: "#e8590c"}]
+  - caption: For a name lookup, UDP sends the question at once, with no setup. If it's lost, pc1 simply asks again.
+    send: [{from: pc1, to: srv, label: "UDP 53: name?", color: "#e8590c"}]
+    tables: {"pc1's conversations": {set: [[name lookup, UDP, 50123, 53]]}}
+```
+
+```quiz
+question: "Why do name lookups normally use UDP rather than TCP?"
+choices:
+  - text: "A lookup is one short question and answer; asking again is cheaper than setting up a connection"
+    correct: true
+    why: "UDP has no setup and no resending, which suits tiny exchanges. DNS falls back to TCP for big answers."
+  - text: "UDP is more reliable than TCP"
+    why: "It's the other way round: TCP checks every byte arrives, UDP doesn't."
+  - text: "TCP can't use port 53"
+    why: "DNS does use TCP port 53 for big answers. The choice is about cost, not ports."
+```
+
+## How big can a packet be? The MTU
+
+Every link has a largest packet it can carry in one frame, its **Maximum Transmission Unit (MTU)**.
+On Ethernet it's 1,500 bytes, and that counts the IP header and everything inside it. Headers take
+their share first, so the room left for data is smaller.
+
+```mermaid
+block-beta
+  columns 4
+  IP["IP header<br/>20 bytes"] TCP["TCP header<br/>20 bytes"] D["data: up to 1,460 bytes"]:2
+```
+
+A packet too big for the next link has to be cut into pieces or dropped. Like a lorry and a low
+bridge, it's often the bridge in the middle of the journey that's lowest, not the one at either end.
+You'll measure this in `basics-packets`, and the routing module comes back to it.
+
+```show
+title: The lowest bridge sets the limit
+text: pc1's link and the server's link both carry 1,500-byte packets, but the r1–r2 link in the middle only carries 1,400.
+simplifies: The packet is shown being dropped; a router may instead cut it into fragments, or tell the sender (both come later in the course).
+stage:
+  nodes:
+    pc1: {at: [40, 130], kind: host}
+    r1: {at: [260, 130]}
+    r2: {at: [480, 130]}
+    srv: {at: [700, 130], kind: host, label: server}
+  links: [{pc1-r1: MTU 1500}, {r1-r2: MTU 1400}, {r2-srv: MTU 1500}]
+simulate:
+  - caption: "A 1,400-byte packet fits every link: 20 bytes of IP header, 20 of TCP header, and 1,360 of data."
+    send: [{path: [pc1, r1, r2, srv], label: 1400 bytes, color: "#e8590c"}]
+  - caption: A full 1,500-byte packet leaves pc1 fine, because pc1's own link allows 1,500. At r1 the next link is too small, so it can't go on as it is.
+    send: [{path: [pc1, r1, r2], label: 1500 bytes, color: "#e8590c", drop: too big for 1400}]
+    ports: {r1:r2: {text: MTU 1400, tone: warn}}
+```
+
+```quiz
+question: "On a link with MTU 1,500, how much TCP data fits in one IPv4 packet with no options?"
+choices:
+  - text: "1,460 bytes"
+    correct: true
+    why: "The MTU counts the IP header and everything in it: 1,500 − 20 (IP) − 20 (TCP) = 1,460."
+  - text: "1,500 bytes"
+    why: "That's the whole packet, headers included. The headers take their share first."
+  - text: "1,518 bytes"
+    why: "1,518 is the whole Ethernet frame, with its own header and trailer, which sit outside the MTU."
+```
+
+## The network's messages: ICMP, ping and the TTL
+
+When something goes wrong on the way, a router needs a way to say so. The Internet Control Message
+Protocol (ICMP) carries those notes back to the sender: "destination unreachable", "no route",
+"packet too big". It also carries the two messages behind `ping`: an **echo request** and its
+**echo reply**. If the reply comes back, the path works in both directions.
+
+Every IP packet also carries a **Time to Live (TTL)**, a counter set by the sender, often to 64.
+Each router takes one off. A router that brings it to zero drops the packet and sends back an ICMP
+**time exceeded**. That stops a packet caught in a loop from circling forever.
+
+<details class="deeper"><summary>Going deeper: the ICMP messages you'll actually see</summary>
+
+Every ICMP message starts with two small numbers: a **type** (what kind of message) and a **code**
+(the detail). An error message also carries the first part of the packet that caused it, at least
+its IP header and the first 8 bytes after it, so the sender can tell which conversation it is
+about (RFC 792; RFC 1812 §4.3.2.3 lets routers include more).
+
+| Type | Code | Name | Who sends it, and when |
+|---|---|---|---|
+| 8 | 0 | echo request | `ping` |
+| 0 | 0 | echo reply | the pinged host |
+| 11 | 0 | time exceeded in transit | a router that took the TTL to zero (what traceroute listens for) |
+| 3 | 0 / 1 | destination unreachable: network / host | a router with no route, or no answer to its ARP for the host |
+| 3 | 3 | destination unreachable: port | the destination host, when nothing listens on a UDP port |
+| 3 | 4 | fragmentation needed and Don't Fragment (DF) set | a router facing a smaller MTU (Path MTU Discovery) |
+| 3 | 13 | communication administratively prohibited | a router or firewall that rejects rather than silently drops |
+| 5 | 0 / 1 | redirect | a router telling a host about a better first hop on the same LAN |
+
+Two rules keep ICMP from making things worse: nobody sends an ICMP error about an ICMP error, and
+routers limit how many ICMP messages they generate per second (RFC 1812 §4.3.2.8). The rate limit is
+why traceroute sometimes shows a `*` for a router that is perfectly healthy.
+
+</details>
+
+```show
+title: Ping, and a TTL running out
+text: pc1 pings the server, then sends a packet with a TTL too small to get there.
+simplifies: The second packet starts at TTL 1 to make the point quickly; a looping packet starting at 64 would bounce 64 times.
+stage:
+  nodes:
+    pc1: {at: [40, 130], kind: host}
+    r1: {at: [260, 130]}
+    r2: {at: [480, 130]}
+    srv: {at: [700, 130], kind: host, label: server}
+  links: [pc1-r1, r1-r2, r2-srv]
+simulate:
+  - caption: pc1 sends an ICMP echo request. Each router takes 1 off the TTL; it arrives with 62 to spare.
+    send: [{path: [pc1, r1, r2, srv], label: echo request TTL 64, color: "#e8590c"}]
+  - caption: The server answers with an echo reply. Because the reply came back, the path works in both directions.
+    send: [{path: [srv, r2, r1, pc1], label: echo reply, color: "#c2255c"}]
+  - caption: A packet with TTL 1 reaches r1, which would bring it to 0. r1 drops it and sends an ICMP time exceeded back to pc1.
+    send:
+      - {from: pc1, to: r1, label: TTL 1, color: "#e8590c", drop: TTL 0}
+      - {from: r1, to: pc1, label: time exceeded, color: "#c92a2a", at: 0.8}
+```
+
+Traceroute turns that into a map. It sends packets with a TTL of 1, then 2, then 3, and each router
+along the way gives itself away with a time exceeded:
+
+```mermaid
+sequenceDiagram
+  participant P as pc1
+  participant R1 as r1
+  participant R2 as r2
+  participant S as server
+  P->>R1: TTL 1
+  R1->>P: time exceeded (from r1)
+  P->>R2: TTL 2
+  R2->>P: time exceeded (from r2)
+  P->>S: TTL 3
+  S->>P: reply (from the server)
+```
+
+
+```show
+title: Traceroute maps the path, one TTL at a time
+text: pc1 sends probes with TTL 1, 2 and 3. Each router that drops one gives its address away.
+simplifies: One probe per TTL; real traceroute sends three per TTL and times each one.
+stage:
+  nodes:
+    pc1: {at: [40, 130], kind: host}
+    r1: {at: [260, 130]}
+    r2: {at: [480, 130]}
+    srv: {at: [700, 130], kind: host, label: server}
+  links: [pc1-r1, r1-r2, r2-srv]
+tables:
+  "pc1: traceroute output":
+    columns: [line, answered by]
+    rows: []
+simulate:
+  - caption: TTL 1 dies at r1, which sends back a time exceeded. Its source address is r1's, so that's line 1.
+    send:
+      - {from: pc1, to: r1, label: TTL 1, color: "#e8590c", drop: TTL 0}
+      - {from: r1, to: pc1, label: time exceeded, color: "#c92a2a", at: 0.8}
+    tables: {"pc1: traceroute output": {set: [[1, r1]]}}
+  - caption: TTL 2 gets one hop further and dies at r2. Line 2 is r2.
+    send:
+      - {path: [pc1, r1, r2], label: TTL 2, color: "#e8590c", drop: TTL 0}
+      - {path: [r2, r1, pc1], label: time exceeded, color: "#c92a2a", at: 1.4}
+    tables: {"pc1: traceroute output": {set: [[2, r2]]}}
+  - caption: TTL 3 reaches the server itself, which answers. The path is mapped.
+    send:
+      - {path: [pc1, r1, r2, srv], label: TTL 3, color: "#e8590c"}
+      - {path: [srv, r2, r1, pc1], label: reply, color: "#c2255c", at: 2}
+    tables: {"pc1: traceroute output": {set: [[3, server]]}}
+```
+
+```quiz
+question: "A ping gets an echo reply. What does that prove?"
+choices:
+  - text: "The path works in both directions, at least for ICMP"
+    correct: true
+    why: "The request crossed every hop and the reply came all the way back. A firewall could still block other traffic, so it's a test of the path, not every service."
+  - text: "The web server on that host is working"
+    why: "Ping only tests IP reachability. The web program could be stopped and ping would still work."
+  - text: "Only that the request arrived"
+    why: "If only the request arrived you'd see no reply at all. A reply means the way back works too."
+```
+
+```quiz
+question: "Why does each router on the path show up as one traceroute line?"
+choices:
+  - text: "Each probe's TTL runs out at the next router along, which drops it and sends back an ICMP time exceeded from its own address"
+    correct: true
+    why: "Raising the TTL by 1 each time moves the point where it hits 0 one hop further, so each router gives itself away in turn."
+  - text: "Routers send their names to everyone who pings them"
+    why: "Routers only answer because the TTL hit zero there. With a big TTL they forward silently."
+  - text: "The server sends back a list of the routers"
+    why: "The server only answers the last probe. Each other line comes from a router dropping an earlier probe."
+```
+
+## Getting an address
+
+A host needs four settings before it can do any of the above: an address, a mask, a gateway and a
+name server. Typing them into every laptop and phone would be slow and error-prone. The Dynamic
+Host Configuration Protocol (DHCP) hands them out automatically.
+
+A new host has no address yet, so it can only shout. It broadcasts a **Discover**; a DHCP server
+answers with an **Offer**; the host **Requests** that offer; the server **Acknowledges**. Engineers
+remember it as DORA (Discover, Offer, Request, Acknowledge).
+
+```mermaid
+sequenceDiagram
+  participant H as new laptop
+  participant D as DHCP server
+  H->>D: Discover (broadcast)
+  D->>H: Offer 192.168.10.50
+  H->>D: Request 192.168.10.50
+  D->>H: Acknowledge, lease 1 day, gateway, DNS
+```
+
+The address is a **lease**: lent for a while, and renewed halfway through if the host is still
+there. Broadcasts don't cross routers, so a network with one central DHCP server needs a **relay**
+on each router: it hears the broadcast on the LAN and forwards it to the server, like a receptionist
+who takes your request and phones head office.
+
+```show
+title: DORA, and a relay across the router
+text: A new laptop joins pc1's LAN. The DHCP server is on another subnet, so r1 relays.
+simplifies: The four messages are slowed down and the relay's own fields are left out; basics-dhcp shows them live.
+stage:
+  nodes:
+    laptop: {at: [40, 130], kind: host, label: new laptop}
+    sw1: {at: [220, 130], kind: switch}
+    r1: {at: [420, 130], label: r1 (relay)}
+    dhcp: {at: [640, 130], kind: host, label: DHCP server}
+  links: [laptop-sw1, sw1-r1, r1-dhcp]
+tables:
+  "laptop: settings":
+    columns: [setting, value]
+    rows: [[address, none yet]]
+simulate:
+  - caption: The laptop has no address, so it broadcasts a Discover. Broadcasts stop at the router, but r1 is a relay, so it forwards the Discover to the DHCP server as an ordinary unicast.
+    send:
+      - {path: [laptop, sw1, r1], label: Discover (broadcast), color: "#1c7ed6"}
+      - {from: r1, to: dhcp, label: Discover (relayed), color: "#1c7ed6", at: 1.4}
+  - caption: The server offers 192.168.10.50, back through the relay.
+    send: [{path: [dhcp, r1, sw1, laptop], label: Offer .10.50, color: "#2b8a3e"}]
+  - caption: The laptop Requests that offer.
+    send: [{path: [laptop, sw1, r1, dhcp], label: Request .10.50, color: "#1c7ed6"}]
+  - caption: The server Acknowledges. The laptop now has an address, mask, gateway and DNS server, on a lease it will renew halfway through.
+    send: [{path: [dhcp, r1, sw1, laptop], label: Ack, color: "#2b8a3e"}]
+    tables: {"laptop: settings": {set: [[address, 192.168.10.50/24], [gateway, 192.168.10.1], [DNS, set], [lease, 1 day]]}}
+```
+
+```quiz
+question: "The DHCP server is on another subnet. Why does a new laptop's Discover still reach it?"
+choices:
+  - text: "r1 is a DHCP relay: it hears the broadcast on the LAN and forwards it to the server"
+    correct: true
+    why: "Broadcasts don't cross routers on their own. A relay on the router turns the broadcast into a message for the central server."
+  - text: "DHCP broadcasts are allowed to cross routers"
+    why: "No broadcast crosses a router. Without a relay the Discover dies at r1."
+  - text: "The laptop already knows the server's address"
+    why: "A brand-new host knows nothing yet, not even its own address. That's why it has to broadcast."
+```
+
+## Names to addresses
+
+People remember names; packets need addresses. The Domain Name System (DNS) is the Internet's
+phone book: give it `www.pyite.lab`, and it gives you `192.168.20.10`.
+
+Three kinds of program share the work. The **stub resolver** in your laptop asks one question and
+waits. A **recursive resolver**, usually run by your network or provider, does the legwork: it asks
+around until it finds the answer. An **authoritative server** is the one that actually holds the
+records for a domain, and has the final say.
+
+```mermaid
+flowchart TD
+  L["laptop's stub resolver"] -->|"www.pyite.lab?"| R["recursive resolver"]
+  R -->|"who holds .lab?"| T["servers for .lab"]
+  R -->|"www.pyite.lab?"| A["authoritative server<br/>for pyite.lab"]
+  A -->|"192.168.20.10"| R
+  R -->|"192.168.20.10"| L
+```
+
+A domain's answers are kept as **records**, one line each:
+
+| Record | Answers | Example |
+|---|---|---|
+| A | a name's IPv4 address | `www.pyite.lab` → `192.168.20.10` |
+| AAAA (IPv6 address) | a name's IPv6 address | `www.pyite.lab` → `2001:db8::10` |
+| CNAME (Canonical Name) | "this name is another name" | `intranet` → `www` |
+| MX (Mail Exchanger) | where a domain's mail goes | `pyite.lab` → `mail.pyite.lab` |
+| PTR (Pointer) | an address back into a name | `192.168.20.10` → `www.pyite.lab` |
+
+Every answer comes with its own TTL, here in seconds: how long a resolver may keep it in its cache
+before asking again. Caching is why the second lookup of a name is so much faster than the first,
+and why a changed record can take a while to be seen everywhere.
+
+```show
+title: A recursive resolver does the legwork, then caches
+text: pc1 looks up www.pyite.lab twice. Its stub resolver asks a recursive resolver.
+simplifies: The root servers are left out, and the servers for .lab and pyite.lab are drawn next to each other. Real lookups take milliseconds.
+stage:
+  nodes:
+    pc1: {at: [40, 130], kind: host, label: stub resolver}
+    rec: {at: [260, 130], kind: host, label: recursive}
+    tld: {at: [480, 40], kind: host, label: servers for .lab}
+    auth: {at: [480, 220], kind: host, label: pyite.lab auth}
+  links: [pc1-rec, rec-tld, rec-auth]
+tables:
+  "recursive resolver: cache":
+    columns: [name, answer, TTL left]
+    rows: []
+simulate:
+  - caption: pc1's stub resolver asks one question and waits.
+    send: [{from: pc1, to: rec, label: "www.pyite.lab?", color: "#e8590c"}]
+  - caption: The recursive resolver asks the servers for .lab who holds pyite.lab.
+    send:
+      - {from: rec, to: tld, label: "who holds pyite.lab?", color: "#e8590c"}
+      - {from: tld, to: rec, label: "ask pyite.lab auth", color: "#c2255c", at: 0.8}
+  - caption: It asks the authoritative server, which has the final say, then answers pc1 and caches the record for its TTL.
+    send:
+      - {from: rec, to: auth, label: "www.pyite.lab?", color: "#e8590c"}
+      - {from: auth, to: rec, label: "A 192.168.20.10", color: "#c2255c", at: 0.8}
+      - {from: rec, to: pc1, label: "192.168.20.10", color: "#c2255c", at: 1.6}
+    tables: {"recursive resolver: cache": {set: [[www.pyite.lab, "A 192.168.20.10", 300 s]]}}
+  - caption: A second lookup a minute later is answered straight from the cache, with no other server involved.
+    send:
+      - {from: pc1, to: rec, label: "www.pyite.lab?", color: "#e8590c"}
+      - {from: rec, to: pc1, label: "192.168.20.10 (cached)", color: "#c2255c", at: 0.8}
+    tables: {"recursive resolver: cache": {set: [[www.pyite.lab, "A 192.168.20.10", 240 s]]}}
+```
+
+```quiz
+question: "Which server has the final say on www.pyite.lab's address?"
+choices:
+  - text: "The authoritative server for pyite.lab"
+    correct: true
+    why: "It holds the domain's records. Everyone else, the recursive resolver included, only passes on or caches its answer."
+  - text: "The recursive resolver"
+    why: "It does the legwork and caches answers, but it gets them from the authoritative server."
+  - text: "The servers for .lab"
+    why: "They only know which server holds pyite.lab, not the records inside it."
+```
+
+## When it breaks
+
+Put the jobs in order and you have a checklist for "it doesn't work". No address? Look at DHCP.
+Address but nothing beyond the LAN? The mask or the gateway. Addresses work but names don't? DNS.
+The module ends with `basics-troubleshooting`, where you'll solve tickets by walking down this
+list.
+
+<details class="deeper"><summary>Going deeper: everything that happens before the first web packet</summary>
+
+Put the jobs in the order a freshly connected laptop does them, and count the messages. Every arrow
+is a round trip, so on a far-away network each one costs real time.
+
+| Step | Messages | What it needs from before |
+|---|---|---|
+| 1. DHCP | Discover, Offer, Request, Acknowledge | nothing: it's broadcast |
+| 2. Duplicate check | the host may ARP for its own new address and hope nobody answers | the offered address |
+| 3. ARP for the gateway | one broadcast request, one unicast reply | the gateway from DHCP |
+| 4. DNS lookup | one UDP question to the resolver, one answer (the resolver may do several lookups of its own) | the resolver address from DHCP, the gateway's MAC if the resolver is far |
+| 5. TCP handshake | `SYN`, `SYN-ACK`, `ACK` | the server address from DNS |
+| 6. Encryption setup | one or two more round trips for Transport Layer Security (TLS) | the TCP connection |
+| 7. The request | the actual "please send me the page" | all of the above |
+
+So a page that "loads in 100 milliseconds" on a network 20 ms away has spent most of that time
+on setup, not on the page. That's why the caches matter: the ARP cache skips step 3, the DNS cache
+skips most of step 4, and a browser reuses an open TCP and TLS connection to skip steps 5 and 6.
+It also tells you where to look when only the *first* visit to a site is slow.
+
+</details>
+
+```quiz
+question: "A laptop can ping 192.168.20.10 but `www.pyite.lab` won't load by name. Which job is broken?"
+choices:
+  - text: "Getting an address (DHCP)"
+    why: "Without an address it couldn't ping anything beyond the LAN."
+  - text: "The mask or the gateway"
+    why: "Pinging a far address works, so near-or-far and the gateway are fine."
+  - text: "Turning the name into an address (DNS)"
+    correct: true
+    why: "Everything works by address, only names fail, so the fault is in the name lookup."
+```
+
+## Check your understanding
+
+1. A host is `10.1.1.20/24`. Is `10.1.2.5` near or far, and whose MAC address does the host ARP
+   for?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Far: the first 24 bits are `10.1.1` against `10.1.2`. So the host sends it to its gateway, and
+   ARPs for the gateway's MAC address, never for `10.1.2.5`'s.
+
+   </details>
+
+2. Why does a DHCP Discover have to be a broadcast?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   The host has no address yet and doesn't know where any DHCP server is. A broadcast reaches
+   everyone on the LAN, including the server or a relay that forwards it.
+
+   </details>
+
+3. Traceroute shows three lines and then the destination. How many routers are on the path?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Three: each line is a router that dropped a packet when its TTL reached zero and sent back a
+   time exceeded. The destination answers last.
+
+   </details>
+
+4. You change a web server's address in DNS, and half your users still reach the old one for an
+   hour. Why?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Their resolvers cached the old answer, and keep it until its TTL runs out. Lowering the TTL a
+   day before a move shortens that wait.
+
+   </details>
+
+## Where you'll see this
+
+- `basics-reading-headers-encapsulation`: Ethernet, IPv4, TCP and UDP headers field by field, hop-by-hop forwarding, ports and Path MTU Discovery.
+- `basics-packets`: layers in a real capture, ports, what a router changes, and the MTU.
+- `basics-reading-addressing-arp`: Classless Inter-Domain Routing (CIDR) subnetting by hand, host routing, MAC anatomy, ARP message format and the neighbour state machine.
+- `basics-ipv4-addressing`: prefixes, near or far, the gateway, private addresses and a wrong mask.
+- `basics-ethernet-arp`: MAC addresses, broadcast and unicast, the ARP cache and a duplicate address.
+- `basics-ping-traceroute`: ICMP echo, the TTL and traceroute line by line.
+- `basics-reading-dhcp-dns`: DHCP DORA, leases and relays, plus DNS hierarchy, records, reverse lookups and caching.
+- `basics-dhcp`: DORA, leases and a relay across a router.
+- `basics-dns`: resolvers, records, caching and reverse lookups.
+- `basics-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+
+## Reference
+
+- [RFC 1122 §3.3.1](https://www.rfc-editor.org/rfc/rfc1122#section-3.3.1): how a host routes: local destination or gateway.
+- [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918): private address blocks.
+- [RFC 826](https://www.rfc-editor.org/rfc/rfc826): the Address Resolution Protocol.
+- [RFC 792](https://www.rfc-editor.org/rfc/rfc792): ICMP types and codes; [RFC 1812 §4.3](https://www.rfc-editor.org/rfc/rfc1812#section-4.3): ICMP from routers, rate limiting.
+- [RFC 768](https://www.rfc-editor.org/rfc/rfc768) and [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293): UDP and TCP.
+- [RFC 2131](https://www.rfc-editor.org/rfc/rfc2131): DHCP, leases (§4.4.5 renewal at half the lease) and relays.
+- [RFC 1034](https://www.rfc-editor.org/rfc/rfc1034) and [RFC 1035](https://www.rfc-editor.org/rfc/rfc1035): DNS concepts, records and caching TTLs.
+- [RFC 8446 §2](https://www.rfc-editor.org/rfc/rfc8446#section-2): TLS 1.3 completes its handshake in one round trip; TLS 1.2 ([RFC 5246 §7.3](https://www.rfc-editor.org/rfc/rfc5246#section-7.3)) takes two (first-web-packet fold).
+- [RFC 1812 §4.3.2.3](https://www.rfc-editor.org/rfc/rfc1812#section-4.3.2.3) and [§4.3.2.8](https://www.rfc-editor.org/rfc/rfc1812#section-4.3.2.8): what an ICMP error quotes, and router rate limiting; [RFC 1122 §3.2.2](https://www.rfc-editor.org/rfc/rfc1122#section-3.2.2): no ICMP error about an ICMP error (ICMP fold).

@@ -1,0 +1,371 @@
+# Multipoint GRE and NHRP registration
+
+## Scenario
+
+A company has a head office, its headquarters (HQ), and two branches today, and plans for two hundred. A separate tunnel interface for every pair of sites would mean almost 20,000 tunnels. This series builds the design that big enterprise networks use instead, known from Cisco as Dynamic Multipoint VPN (DMVPN), here with open-source parts: one multipoint Generic Routing Encapsulation (GRE) interface on each router, and the Next Hop Resolution Protocol (NHRP) to find out where each router lives on the Internet. In this first lab the spokes register with the hub and Border Gateway Protocol (BGP) runs over the overlay.
+
+| Node | Local Area Network (LAN) | Internet address | Overlay `gre1` |
+|---|---|---|---|
+| `hub` | `10.1.0.0/24` (`pc1`) | `198.51.100.2` | `10.255.0.1/32` |
+| `spoke1` | `10.2.0.0/24` (`pc2`) | `203.0.113.2` | `10.255.0.2/32` |
+| `spoke2` | `10.3.0.0/24` (`pc3`) | `192.0.2.2` | `10.255.0.3/32` |
+
+`isp` routes only the public addresses. `gre1` already exists on every router, with GRE key 42, and FRR's NHRP daemon (`nhrpd`) is running.
+
+## Concepts for this lab
+
+### Two address spaces
+
+Every overlay has two kinds of address, and NHRP exists to connect them:
+
+- the **protocol address**: the router's address *inside* the overlay (`10.255.0.2`), the one routing protocols and next hops use;
+- the **Non-Broadcast Multi-Access (NBMA) address**: the router's address on the network the overlay runs over, here its public Internet address (`203.0.113.2`). "Non-broadcast multi-access" means many routers can reach each other, but there's no broadcast to ask "who has 10.255.0.3?" the way Address Resolution Protocol (ARP) does on Ethernet.
+
+On a LAN, ARP maps an Internet Protocol (IP) address to a Media Access Control (MAC) address. NHRP, defined in Request for Comments (RFC) 2332, plays the same role across the Internet: it maps a protocol address to an NBMA address, by asking a server instead of broadcasting.
+
+### Multipoint GRE
+
+A point-to-point GRE tunnel has a fixed remote address; to reach ten sites you need ten interfaces. A **multipoint GRE (mGRE)** interface has no remote address at all:
+
+```text
+ip tunnel add gre1 mode gre key 42 ttl 64 dev eth2
+```
+
+Each packet sent into `gre1` needs to be told its outer destination. The kernel treats `gre1` like an Ethernet segment with its own "ARP": a neighbour entry that maps the overlay next hop (`10.255.0.1`) to an NBMA address (`198.51.100.2`). `nhrpd` fills in those neighbour entries. The GRE key (42) marks packets as belonging to this overlay, so one router could run several.
+
+<details class="deeper"><summary>Going deeper: the GRE header with a key</summary>
+
+GRE (RFC 2784, with the key and sequence extensions of RFC 2890) puts a small header between the outer IP header and the inner packet:
+
+| Field | Size | In this overlay |
+|---|---|---|
+| Flags: C (checksum present), K (key present), S (sequence present) | 4 bits + reserved | K = 1, C = S = 0 |
+| Version | 3 bits | 0 |
+| Protocol Type | 16 bits | the payload's EtherType: `0x0800` for IPv4; FRR's `nhrpd` uses `0x2001` for NHRP |
+| Key | 32 bits, present when K = 1 | `42` |
+
+So each packet in `gre1` costs 20 bytes of outer IPv4 plus 8 bytes of GRE: 28 bytes. A full 1,500-byte inner packet no longer fits in a 1,500-byte Internet path, which is why DMVPN designs lower the tunnel's Maximum Transmission Unit (MTU) and clamp the Transmission Control Protocol (TCP) maximum segment size (see the overhead fold in `wan-primer`).
+
+RFC 2890 describes the key as identifying "an individual traffic flow within a tunnel"; here it labels every packet as belonging to this overlay.
+
+</details>
+
+```figure
+type: stack
+title: pc2's packet to pc1, as it leaves spoke1 on the Internet
+layers:
+  - {name: Outer IPv4, bytes: 20, note: "203.0.113.2 → 198.51.100.2, protocol 47"}
+  - {name: GRE, bytes: 8, note: "key 42, protocol 0x0800", highlight: true}
+  - {name: Inner IPv4, bytes: 20, note: "10.2.0.10 → 10.1.0.10"}
+  - {name: ICMP echo, bytes: 64}
+```
+
+### Registration: the hub as the directory
+
+One router, the **Next Hop Server (NHS)**, is the directory. Every **Next Hop Client (NHC)**, here a spoke, knows the NHS's NBMA address from its configuration and sends it an NHRP **Registration Request**: "protocol address 10.255.0.2 lives at NBMA 203.0.113.2". The hub stores the mapping in its **NHRP cache** and answers with a Registration Reply. Registrations have a hold time and are refreshed, so a spoke that changes its Internet address re-registers and the hub learns the new one.
+
+```mermaid
+sequenceDiagram
+  participant spoke1
+  participant hub
+  spoke1->>hub: Registration Request: 10.255.0.2 is at 203.0.113.2
+  Note over hub: NHRP cache: 10.255.0.2 → 203.0.113.2 (dynamic)
+  hub->>spoke1: Registration Reply: OK, hold time 7200 s
+  Note over spoke1: NHRP cache: 10.255.0.1 → 198.51.100.2 (nhs)
+```
+
+Spokes are configured with `ip nhrp nhs dynamic nbma 198.51.100.2`: "my NHS is at that NBMA address; learn its protocol address from the reply". `ip nhrp registration no-unique` lets a spoke re-register from a new address without the hub refusing it as a conflict. `ip nhrp network-id 1` names the overlay locally.
+
+<details class="deeper"><summary>Going deeper: what an NHRP message carries</summary>
+
+NHRP doesn't run over IP or the User Datagram Protocol (UDP) here. DMVPN carries NHRP **inside GRE** as its own protocol (draft-detienne-dmvpn §3; FRR's `nhrpd` uses GRE Protocol Type `0x2001`), straight between the NBMA addresses, so a registration needs no overlay route to exist yet. Every message has three parts (RFC 2332 §5):
+
+1. **Fixed header** (20 bytes, §5.1): address family of the NBMA network, protocol type of the overlay, hop count (how many NHSs the packet may cross), total size, checksum, offset to extensions, version, packet type, and the type and length of the source NBMA address.
+2. **Mandatory part**: source NBMA address, source and destination protocol addresses, a request ID that matches replies to requests, and flags. In a Registration Request the `U` (unique) flag says "refuse anyone else who claims this protocol address later"; `ip nhrp registration no-unique` clears it.
+3. **Client Information Entries** (`CIE`s): one per mapping, each with a code (success or an error), prefix length, MTU, holding time and the client's NBMA and protocol addresses.
+
+| Type | Name | Used in this series |
+|---|---|---|
+| 1 / 2 | Resolution Request / Reply | `wan-dmvpn-spoke-shortcuts` |
+| 3 / 4 | Registration Request / Reply | this lab |
+| 5 / 6 | Purge Request / Reply | removing a stale mapping |
+| 7 | Error Indication | a request that failed |
+| 8 | Traffic Indication | not in RFC 2332: defined in draft-detienne-dmvpn §5.1 (experimental) and implemented by FRR's `nhrpd`; the hub uses it to tell a spoke a direct path is possible |
+
+**Hold time and refresh.** Each client information entry carries a holding time, the number of seconds the mapping may be used (§5.2.0.1). FRR's default is 7,200 s (`NHRPD_DEFAULT_HOLDTIME`; set with `ip nhrp holdtime`), and FRR sends registrations every third of the holdtime. A spoke that disappears without re-registering stays in the hub's cache until its holding time runs out.
+
+</details>
+
+### Routing over the overlay
+
+Registration tells routers where peers are; it doesn't tell them which LANs are behind them. That is a routing protocol's job. This lab uses internal BGP (iBGP, Autonomous System (AS) 65000):
+
+- the hub accepts sessions from any address in `10.255.0.0/24` (`bgp listen range`, dynamic neighbours), so adding branch 200 needs no hub change;
+- each spoke advertises its LAN;
+- the hub advertises one **summary**, `10.0.0.0/8`, instead of every branch's prefix (`aggregate-address ... summary-only`). Spokes don't need to know each branch: everything goes to the hub, and the next lab but one teaches the hub to send them a shortcut.
+
+## Before you start
+
+- `routing-tunnels`: GRE encapsulation.
+- `wan-ipsec-route-based-bgp`: BGP over a tunnel.
+
+## Part 1: register the spokes
+
+In this Part each spoke tells the hub where it is on the Internet. Step through the two registrations that build the hub's directory:
+
+```show
+title: Spokes register with the hub
+text: Simulated. Each spoke tells the hub its overlay and Internet addresses; the hub builds its directory.
+start:
+  ports:
+    hub:eth2: {text: "NHS · cache empty", tone: muted}
+simulate:
+  - caption: spoke1 knows only the hub's Internet address. It sends a Registration Request inside GRE to 198.51.100.2.
+    send:
+      - {path: [spoke1, isp, hub], label: "Reg Req 10.255.0.2", color: "#1c7ed6", pdu: {proto: "NHRP Registration Req", Src protocol: "10.255.0.2", Src NBMA: "203.0.113.2", Dst protocol: "10.255.0.1", GRE key: "42"}}
+  - caption: The hub records 10.255.0.2 → 203.0.113.2 and replies.
+    send:
+      - {path: [hub, isp, spoke1], label: "Reg Reply", color: "#1c7ed6"}
+    ports:
+      hub:eth2: {text: "NHS · 1 spoke", tone: info}
+  - caption: spoke2 does the same from 192.0.2.2.
+    send:
+      - {path: [spoke2, isp, hub], label: "Reg Req 10.255.0.3", color: "#1c7ed6", pdu: {proto: "NHRP Registration Req", Src protocol: "10.255.0.3", Src NBMA: "192.0.2.2", Dst protocol: "10.255.0.1", GRE key: "42"}}
+      - {path: [hub, isp, spoke2], label: "Reg Reply", color: "#1c7ed6", at: 1.6}
+    ports:
+      hub:eth2: {text: "NHS · 2 spokes", tone: ok}
+```
+
+**Predict.** After both spokes register, will `spoke1`'s NHRP cache contain an entry for `spoke2`?
+
+**Task 1.** On each spoke, name the hub as its Next Hop Server. On `spoke1`:
+
+```on:spoke1
+configure terminal
+interface gre1
+ ip nhrp nhs dynamic nbma 198.51.100.2
+end
+```
+
+The same on `spoke2`:
+
+```on:spoke2
+configure terminal
+interface gre1
+ ip nhrp nhs dynamic nbma 198.51.100.2
+end
+```
+
+```on:hub
+show ip nhrp cache
+```
+
+```text
+Iface    Type     Protocol                 NBMA                     Claimed NBMA             Flags  Identity
+gre1     local    10.255.0.1               198.51.100.2             198.51.100.2                    -
+gre1     dynamic  10.255.0.3               192.0.2.2                192.0.2.2                 TA
+gre1     dynamic  10.255.0.2               203.0.113.2              203.0.113.2               TA
+```
+
+```on:spoke1
+show ip nhrp nhs
+show ip nhrp cache
+```
+
+```text
+Iface    FQDN                     NBMA             Protocol
+gre1     198.51.100.2             198.51.100.2     10.255.0.1
+Iface    Type     Protocol                 NBMA                     Claimed NBMA             Flags  Identity
+gre1     nhs      10.255.0.1               198.51.100.2             198.51.100.2              TA
+gre1     local    10.255.0.2               203.0.113.2              203.0.113.2                     -
+```
+
+### What happened
+
+Each spoke registered its `local` mapping with the hub, so the hub now has a `dynamic` entry per spoke. `Claimed NBMA` is the address the spoke said it had; `NBMA` the address the packet came from. They differ when a spoke sits behind a Network Address Translation (NAT), and the hub then uses the real one. The spokes learned only the hub (`nhs` entry); `spoke1` knows nothing about `spoke2`. The directory is on the hub, which is why this is hub-and-spoke.
+
+```quiz
+question: "What does an entry 10.255.0.2 → 203.0.113.2 in the hub's NHRP cache let the hub do?"
+choices:
+  - text: "Send a packet whose overlay next hop is 10.255.0.2 inside GRE to the Internet address 203.0.113.2"
+    correct: true
+    why: "That is NHRP's whole job: the overlay-to-NBMA mapping the multipoint GRE interface needs for each packet."
+  - text: "Know which LAN prefixes sit behind spoke1"
+    why: "NHRP maps one overlay address to one Internet address; the LANs behind spoke1 come from BGP."
+  - text: "Encrypt traffic to spoke1"
+    why: "Nothing is encrypted yet; GRE is plain encapsulation until IPsec is added in the next lab."
+```
+
+## Part 2: route over the overlay
+
+**Predict.** With the hub advertising only `10.0.0.0/8` to the spokes, which path will a packet from `pc2` to `pc3` take, and how many hops will traceroute show?
+
+**Task 2.** Run iBGP over the overlay. On the `hub`, accept any spoke in `10.255.0.0/24` and advertise the HQ LAN plus a summary:
+
+```on:hub
+configure terminal
+router bgp 65000
+ bgp router-id 10.1.0.1
+ neighbor SPOKES peer-group
+ neighbor SPOKES remote-as 65000
+ neighbor SPOKES description DMVPN spokes, any address in the overlay
+ bgp listen range 10.255.0.0/24 peer-group SPOKES
+ address-family ipv4 unicast
+  network 10.1.0.0/24
+  aggregate-address 10.0.0.0/8 summary-only
+ exit-address-family
+end
+```
+
+On `spoke1` (and on `spoke2` with router ID `10.3.0.1` and `network 10.3.0.0/24`):
+
+```on:spoke1
+configure terminal
+router bgp 65000
+ bgp router-id 10.2.0.1
+ neighbor 10.255.0.1 remote-as 65000
+ neighbor 10.255.0.1 description the hub, over gre1
+ address-family ipv4 unicast
+  network 10.2.0.0/24
+ exit-address-family
+end
+```
+
+```on:spoke2
+configure terminal
+router bgp 65000
+ bgp router-id 10.3.0.1
+ neighbor 10.255.0.1 remote-as 65000
+ neighbor 10.255.0.1 description the hub, over gre1
+ address-family ipv4 unicast
+  network 10.3.0.0/24
+ exit-address-family
+end
+```
+
+```vendors
+ios-xe:
+  cmd: show bgp ipv4 unicast summary
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
+junos:
+  cmd: show bgp summary
+  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+```
+
+```on:hub
+show bgp summary
+show bgp ipv4 unicast
+```
+
+```text
+Neighbor        V         AS   MsgRcvd   MsgSent   TblVer  InQ OutQ  Up/Down State/PfxRcd   PfxSnt Desc
+*10.255.0.2     4      65000         4         4        4    0    0 00:00:11            1        1 FRRouting/10.4.1_git
+*10.255.0.3     4      65000         4         4        4    0    0 00:00:11            1        1 FRRouting/10.4.1_git
+* - dynamic neighbor
+
+     Network          Next Hop            Metric LocPrf Weight Path
+ *>  10.0.0.0/8       0.0.0.0                  0         32768 i
+ s>  10.1.0.0/24      0.0.0.0                  0         32768 i
+ s>i 10.2.0.0/24      10.255.0.2               0    100      0 i
+ s>i 10.3.0.0/24      10.255.0.3               0    100      0 i
+```
+
+```on:spoke1
+show ip route
+```
+
+```text
+B>* 10.0.0.0/8 [200/0] via 10.255.0.1, gre1 onlink, weight 1, 00:00:11
+N>* 10.255.0.1/32 [10/0] is directly connected, gre1, weight 1, 00:00:12
+S>* 0.0.0.0/0 [1/0] via 203.0.113.1, eth2, weight 1, 00:00:23
+```
+
+```show
+title: Branch to branch, through the hub
+text: Simulated. Every spoke-to-spoke packet crosses the Internet twice and turns around at the hub.
+simulate:
+  - caption: pc2 sends to pc3. spoke1's only route is the summary 10.0.0.0/8 via 10.255.0.1, and its NHRP entry says 10.255.0.1 is at 198.51.100.2.
+    send:
+      - {path: [pc2, spoke1], label: "to 10.3.0.10", color: "#e8590c"}
+      - {path: [spoke1, isp, hub], label: "GRE to 198.51.100.2", color: "#2b8a3e", at: 0.8, pdu: {proto: "GRE", Key: "42", Src address: "203.0.113.2", Dst address: "198.51.100.2", Inner: "10.2.0.10 → 10.3.0.10"}}
+  - caption: The hub's BGP route for 10.3.0.0/24 points at 10.255.0.3, which its NHRP cache maps to 192.0.2.2. It sends the packet back out of gre1.
+    send:
+      - {path: [hub, isp, spoke2], label: "GRE to 192.0.2.2", color: "#2b8a3e", pdu: {proto: "GRE", Key: "42", Src address: "198.51.100.2", Dst address: "192.0.2.2", Inner: "10.2.0.10 → 10.3.0.10"}}
+      - {path: [spoke2, pc3], label: "to 10.3.0.10", color: "#e8590c", at: 1.4}
+```
+
+```bash on:pc2
+traceroute -n -q1 -w1 10.3.0.10
+```
+
+```text
+ 1  10.2.0.1  0.053 ms
+ 2  10.255.0.1  0.069 ms
+ 3  10.255.0.3  0.065 ms
+ 4  10.3.0.10  0.057 ms
+```
+
+```show
+title: GRE on the hub's Internet link
+text: Live. Real GRE packets on hub–isp once Task 2 is done; run the traceroute or ping pc3 from pc2.
+live: {link: "hub:eth2", filter: "proto gre", label: "GRE", color: "#2b8a3e"}
+```
+
+### What happened
+
+The hub's `bgp listen range` turned each spoke's incoming session into a dynamic neighbour (the `*`). The hub knows every branch's prefix (`s` = suppressed: learned and used, but hidden behind the summary), and the spokes know only `10.0.0.0/8` via the hub. So `pc2` to `pc3` goes up to the hub and back down: two Internet crossings, the hub's bandwidth, and the hub's latency, for traffic that has nothing to do with HQ. It works, and it is how traffic flows in the classic hub-and-spoke design ("phase 1"). The capture on `hub:eth2` also shows the inner packets in plain view: GRE encapsulates, it doesn't encrypt. The next lab fixes that, and the lab after it removes the detour.
+
+```quiz
+question: "Why does the hub advertise only 10.0.0.0/8 to the spokes instead of every branch LAN?"
+choices:
+  - text: "So that 200 branches don't each carry 200 routes, and a new branch changes nothing on the others"
+    correct: true
+    why: "A summary keeps spoke routing tables small and stable; the hub knows the details."
+  - text: "Because iBGP can't carry more than one prefix per session"
+    why: "iBGP carries any number of prefixes; the hub itself learns two from the spokes."
+  - text: "Because NHRP needs a /8 to work"
+    why: "NHRP doesn't care about prefix length here; any summary that covers the overlay and the LANs would do."
+```
+
+```quiz
+question: "A capture on hub–isp shows pc2's pings with their inner addresses readable. What does that tell you?"
+choices:
+  - text: "GRE only encapsulates; it provides no confidentiality"
+    correct: true
+    why: "GRE adds an outer IP header and a key field. The inner packet is copied as it is."
+  - text: "The GRE key 42 is wrong"
+    why: "The key only labels the overlay; with any key value the payload would still be readable."
+  - text: "The capture was taken inside gre1 instead of on eth2"
+    why: "The outer header shows 203.0.113.2 → 198.51.100.2: it is the Internet-side packet."
+```
+
+> **Think about it:** the hub has the whole directory. What happens to branch-to-branch traffic if the hub fails, and what would a second hub need?
+
+## Verify
+
+```console
+labctl check wan-dmvpn-mgre-nhrp
+```
+
+## Security lens
+
+- Plain GRE and NHRP have no authentication here. Anyone who can send GRE with key 42 to the hub can register an overlay address and hijack it, or inject BGP sessions within the listen range. The next lab adds IPsec, which authenticates every peer.
+- Notice it: an unexpected `dynamic` entry in `show ip nhrp cache`, or a `Claimed NBMA` that doesn't match the `NBMA` it came from.
+- `bgp listen range` accepts any peer in the range; in production pair it with a maximum number of dynamic neighbours (`bgp listen limit`) and prefix limits per peer.
+
+## Further consideration
+
+1. A spoke behind a NAT registers with a private `Claimed NBMA`. How does the hub still reach it, and what does that mean for a later spoke-to-spoke path?
+2. Why does the hub suppress the branch prefixes but not the overlay `/32` routes NHRP installs?
+
+## Reference
+
+- [RFC 2332](https://www.rfc-editor.org/rfc/rfc2332): NBMA Next Hop Resolution Protocol, registration and the NHS
+- [FRR NHRP documentation](https://docs.frrouting.org/en/latest/nhrpd.html): `nhrpd`, `ip nhrp nhs`, the DMVPN example with strongSwan
+- [RFC 2784](https://www.rfc-editor.org/rfc/rfc2784), [RFC 2890](https://www.rfc-editor.org/rfc/rfc2890): GRE and the GRE key field
+- [RFC 2332 §5](https://www.rfc-editor.org/rfc/rfc2332#section-5): NHRP packet format, message types and CIEs
+- [FRR BGP: dynamic neighbors](https://docs.frrouting.org/en/latest/bgp.html): `bgp listen range`, `aggregate-address ... summary-only`
+- [RFC 2784 §2](https://www.rfc-editor.org/rfc/rfc2784#section-2), [RFC 2890 §2](https://www.rfc-editor.org/rfc/rfc2890#section-2): GRE header, Protocol Type, version 0, the K bit and the Key field
+- [draft-detienne-dmvpn §3, §5.1](https://datatracker.ietf.org/doc/html/draft-detienne-dmvpn): NHRP carried in GRE, the Traffic Indication message (type 8)
+- [FRR source nhrpd/nhrp_protocol.h, nhrpd.h (stable/10.4)](https://github.com/FRRouting/frr/tree/stable/10.4/nhrpd): `ETH_P_NHRP` 0x2001, `NHRP_PACKET_TRAFFIC_INDICATION` 8, `NHRPD_DEFAULT_HOLDTIME` 7200
+- [FRR nhrpd documentation](https://docs.frrouting.org/en/latest/nhrpd.html): registrations every third of the holdtime, `registration no-unique`

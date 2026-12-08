@@ -1,0 +1,1018 @@
+# What a network is
+
+You use networks all day: loading a web page, sending a message, streaming a film. Every lab in
+this course builds or repairs a small piece of one. This lesson gives you the picture those pieces
+fit into: the four kinds of thing every network is made of, how switches and routers actually move
+messages, how small networks join into the Internet, and what it really means for two computers to
+"talk". There's nothing to run. Just read, and look at the diagrams.
+
+## Hosts, interfaces and links
+
+A **network** is a set of devices connected so they can send each other messages. The devices
+that actually *use* the network, where messages start and end, are called **hosts**. Your laptop
+is a host. So are your phone, a printer, a smart television and the computer in a data centre that
+serves a website.
+
+A host connects through a **network interface**, often called a **Network Interface Card (NIC)**:
+the piece of hardware where the network plugs in. It's the Ethernet socket on a laptop (Ethernet is
+the standard almost every wired network uses), or the Wi-Fi chip inside a phone. An interface is
+like a door in a house. Most hosts have one or two; a laptop with Ethernet and Wi-Fi has two doors,
+each with its own hardware address, and can use either or both at the same time.
+
+A **link** is whatever joins two interfaces: a copper cable, a glass fibre, or a Wi-Fi radio
+channel. Every link has three practical properties that show up throughout networking:
+
+- **Bandwidth (bit rate):** how many bits per second the link can push onto the wire, measured in
+  megabits per second (Mbit/s) or gigabits per second (Gbit/s). Because there are 8 bits in a byte,
+  a 100 Mbit/s link carries at most 12.5 megabytes per second (MB/s) — and slightly less once
+  headers are counted.
+- **Latency (delay):** how long a signal takes to cross the link. Light in glass fibre travels at
+  about 200,000 kilometres per second (roughly two-thirds of its speed in a vacuum), so a signal
+  from London to New York takes about 28 milliseconds each way, no matter how fast the link's bit
+  rate is.
+- **Duplex:** whether both ends can transmit at once. Modern wired Ethernet is **full-duplex**: both
+  ends send at the same time without waiting for each other. On fibre, each direction has its own
+  strand of glass; on copper, 100 Mbit/s Ethernet uses one pair of wires each way, and gigabit
+  Ethernet sends both ways on all four pairs at once, with electronics that subtract its own signal
+  from what it hears. Wi-Fi shares one radio channel, so devices take turns (**half-duplex**): if two
+  transmit at the same instant, their signals collide.
+
+<details class="deeper"><summary>Going deeper: the four delays every message pays</summary>
+
+Bit rate and latency are easy to mix up, so engineers split the time a message takes into four
+parts. Only one of them depends on the bit rate.
+
+| Delay | What it is | Depends on | Example |
+|---|---|---|---|
+| Serialisation | pushing every bit of the message onto the wire | message size ÷ bit rate | a 1,500-byte message is 12,000 bits: 120 µs at 100 Mbit/s, 12 µs at 1 Gbit/s |
+| Propagation | the first bit travelling the length of the link | distance ÷ signal speed | 2 m of cable: about 10 ns; 5,600 km of fibre: about 28 ms |
+| Queueing | waiting behind other messages in a busy device | how busy the link is, and how big the device's buffers are | zero on an idle link; grows with every message ahead in the queue |
+| Processing | a switch or router reading the header and deciding | the platform: forwarding chips are far faster than software on a general-purpose processor, and features such as filters add work | see the vendor's data sheet, or measure it |
+
+On a short cable, serialisation dominates and a faster link really does help a big transfer. Across
+an ocean, propagation dominates and no amount of bit rate shortens it: over about 5,600 km of fibre
+between London and New York, propagation alone adds about 56 ms there and back. The product of the two, **bit rate × round-trip time**, is how much data
+is "in flight" on the link at any moment. A 1 Gbit/s link with a 56 ms round trip holds 7 MB in
+flight, which is why long-distance transfers need large windows (the Transmission Control Protocol
+(TCP) labs come back to this).
+
+Half-duplex is older than Wi-Fi. Early Ethernet put every host on one shared coaxial cable; a host
+listened before it sent and, if two collided, both stopped, waited a random time and tried again.
+Switches and full-duplex links made that obsolete for wired Ethernet: with a switch port per host
+and separate transmit and receive paths, there is nothing to collide with. Wi-Fi still shares the
+air, so it avoids collisions instead (listen first, wait a random back-off, expect an
+acknowledgement), which is one reason a busy Wi-Fi network feels slower than its headline speed.
+
+</details>
+
+The simplest possible network is two hosts and one link:
+
+```mermaid
+flowchart LR
+  A[laptop] ---|link| B[printer]
+```
+
+Step through that two-host network: one message, both directions at once, then a broken link.
+
+```show
+title: Two hosts, one link
+text: A laptop and a printer joined by one Ethernet cable. Watch what the link carries, and what happens when it breaks.
+simplifies: One cable and three messages, slowed right down. A real print job is thousands of messages, each crossing this cable in a few microseconds.
+stage:
+  nodes:
+    laptop: {at: [80, 120], kind: host, label: host}
+    printer: {at: [420, 120], kind: host, label: host}
+  links:
+    - {a: laptop, b: printer, a_if: nic, b_if: nic, label: 1 Gbit/s}
+start:
+  ports:
+    laptop:nic: {text: NIC, tone: info}
+    printer:nic: {text: NIC, tone: info}
+simulate:
+  - caption: The laptop's network interface card (NIC) turns a print job into bits and puts them on the cable. The bit rate (1 Gbit/s here) sets how fast the bits go onto the wire; the cable's length sets the latency, how long each bit takes to arrive.
+    send: [{from: laptop, to: printer, label: print job, color: "#e8590c"}]
+  - caption: Wired Ethernet is full-duplex. The printer can answer "page done" while the laptop is still sending the next page, because both ends may transmit at once without taking turns. On half-duplex Wi-Fi, the two would have to take turns.
+    send:
+      - {from: laptop, to: printer, label: page 2, color: "#e8590c"}
+      - {from: printer, to: laptop, label: page 1 done, color: "#c2255c"}
+  - caption: Someone unplugs the cable. Both NICs see the link go down, and nothing the laptop sends can reach the printer any more, however fast its interface is.
+    links: {laptop:nic: down}
+    ports:
+      laptop:nic: {text: link down, tone: bad}
+      printer:nic: {text: link down, tone: bad}
+    send: [{from: laptop, to: printer, label: page 3, color: "#e8590c", drop: link down}]
+```
+
+```quiz
+question: "The laptop's link to the printer is 100 Mbit/s and 2 metres long. You replace it with a 1 Gbit/s link of the same length. What changes for one small message?"
+choices:
+  - text: "It arrives ten times sooner, because the link is ten times faster"
+    why: "Bit rate is how many bits per second go onto the wire, not how fast a signal travels. A small message spends almost no time being put on the wire, so it gains very little."
+  - text: "Its bits go onto the wire ten times faster, but each bit still takes the same time to cross the cable"
+    correct: true
+    why: "Bit rate (bandwidth) and latency are separate. The signal's travel time depends on distance and the medium, which haven't changed; only the time to push the bits out shrinks."
+  - text: "Nothing at all: bit rate only matters on Wi-Fi"
+    why: "Bit rate matters on every link. It decides how long a big file takes to send, even though it doesn't change how fast each signal travels."
+```
+
+```quiz
+question: "Two laptops on the same Wi-Fi channel start sending at exactly the same instant. Why is that a problem there, but not for two ends of a wired Ethernet cable?"
+choices:
+  - text: "Wi-Fi is half-duplex: everyone shares one radio channel, so two signals at once collide"
+    correct: true
+    why: "A radio channel is shared by every device on it, so they must take turns. A full-duplex cable lets both ends transmit together: separate wires or fibres for each direction, or (on gigabit copper) electronics that cancel out the local end's own signal."
+  - text: "Wi-Fi has a lower bit rate, so it can't carry two messages"
+    why: "Speed isn't the issue: even a fast shared channel can only carry one signal at a time. The difference is shared medium versus separate wires for each direction."
+  - text: "Wired Ethernet also collides, it just retries faster"
+    why: "Modern full-duplex Ethernet has no collisions at all: each end has the link to itself in both directions, so there is nobody to collide with."
+```
+
+That works, but it doesn't grow. Connecting every host directly to every other host requires
+n × (n − 1) / 2 cables. With 10 hosts that's 45 cables and 9 interfaces per host; with 100 hosts
+it's 4,950 cables. Real networks use two kinds of box in the middle instead: switches and routers.
+
+## Switches: one local network
+
+A **switch** is a box with many sockets, called **ports**. Plug every host in a room into it, and
+any host can send to any other through it. Instead of every host needing a cable to every other
+host, each host needs just one cable to the switch.
+
+```mermaid
+flowchart TD
+  SW[switch]
+  SW ---|port 1| A[laptop]
+  SW ---|port 2| B[desktop]
+  SW ---|port 3| C[printer]
+  SW ---|port 4| D[router]
+```
+
+How does the switch know which port leads to the printer? It doesn't start out knowing. Every
+network interface has a unique hardware address, called its **Media Access Control (MAC) address**,
+and every message carries both the sender's MAC address and the receiver's MAC address.
+
+The switch keeps a small lookup table — its **MAC address table** — mapping each MAC address to
+the port where it was last heard. Whenever a message arrives on a port, the switch does two things:
+
+1. **Learn:** it looks at the *source* MAC address and writes down "that address lives behind this
+   port".
+2. **Forward or flood:** it looks up the *destination* MAC address in its table. If it finds a
+   match, it sends the message out of that one port alone. If it doesn't know where the destination
+   lives yet, it **floods** a copy out of every other port so the right host is sure to hear it.
+
+Once the printer replies, the switch learns the printer's port too. From then on, messages between
+the laptop and the printer go straight from port 1 to port 3, and the desktop never sees them.
+
+| MAC address (shortened) | Learned on port |
+|---|---|
+| `aa:…:01` (laptop) | port 1 |
+| `aa:…:02` (desktop) | port 2 |
+| `aa:…:03` (printer) | port 3 |
+| `aa:…:r1` (router) | port 4 |
+
+Watch the switch fill that table, one message at a time:
+
+```show
+title: A switch learns, floods, then forwards
+text: The laptop prints for the first time. The switch starts with an empty MAC address table.
+simplifies: Four hosts and three messages, slowed down. MAC addresses are shortened; a real switch also forgets an entry after about five minutes of silence.
+stage:
+  nodes:
+    sw1: {at: [250, 130], kind: switch, label: switch}
+    laptop: {at: [40, 40], kind: host}
+    desktop: {at: [40, 220], kind: host}
+    printer: {at: [460, 40], kind: host}
+    router: {at: [460, 220], kind: router}
+  links:
+    - {a: sw1, b: laptop, a_if: port1, b_if: nic}
+    - {a: sw1, b: desktop, a_if: port2, b_if: nic}
+    - {a: sw1, b: printer, a_if: port3, b_if: nic}
+    - {a: sw1, b: router, a_if: port4, b_if: nic}
+tables:
+  "sw1: MAC address table":
+    columns: [MAC address, port]
+    rows: []
+simulate:
+  - caption: "The laptop sends a print job. Source MAC aa:…:01 (the laptop), destination MAC aa:…:03 (the printer). It arrives on port 1."
+    send: [{from: laptop, to: sw1, label: "dst aa:…:03", color: "#e8590c"}]
+  - caption: Learn. The switch reads the source MAC and writes down that aa:…:01 lives behind port 1, its ingress port.
+    ports: {sw1:port1: {text: learned, tone: ok}}
+    tables: {"sw1: MAC address table": {set: [["aa:…:01 (laptop)", port 1]]}}
+  - caption: Look up. The destination aa:…:03 isn't in the table yet, so the switch floods a copy out of every port except the ingress port. The desktop and the router see the destination isn't their MAC and throw their copies away.
+    send:
+      - {from: sw1, to: printer, label: "dst aa:…:03", color: "#e8590c"}
+      - {from: sw1, to: desktop, label: "dst aa:…:03", color: "#e8590c", drop: not my MAC}
+      - {from: sw1, to: router, label: "dst aa:…:03", color: "#e8590c", drop: not my MAC}
+    ports: {sw1:port1: null}
+  - caption: The printer answers. Its reply arrives on port 3, so the switch learns aa:…:03 lives behind port 3. The destination aa:…:01 is already known, so the reply goes out port 1 alone.
+    send: [{path: [printer, sw1, laptop], label: "dst aa:…:01", color: "#c2255c"}]
+    ports: {sw1:port3: {text: learned, tone: ok}}
+    tables: {"sw1: MAC address table": {set: [["aa:…:03 (printer)", port 3]]}}
+  - caption: Now both ends are known. The next page leaves port 3 only; the desktop and the router never see it.
+    send: [{path: [laptop, sw1, printer], label: "dst aa:…:03", color: "#e8590c"}]
+    ports: {sw1:port3: null}
+```
+
+A broadcast is the one message a switch always floods, even when its table is full:
+
+```show
+title: A broadcast reaches the whole LAN
+text: The desktop has just joined and asks who the gateway is.
+simplifies: One broadcast, slowed down. The question a real host asks is an ARP request or a DHCP message; you'll meet both in the basics labs.
+stage:
+  nodes:
+    sw1: {at: [250, 130], kind: switch, label: switch}
+    laptop: {at: [40, 40], kind: host}
+    desktop: {at: [40, 220], kind: host}
+    printer: {at: [460, 40], kind: host}
+    router: {at: [460, 220], kind: router}
+  links:
+    - {a: sw1, b: laptop, a_if: port1, b_if: nic}
+    - {a: sw1, b: desktop, a_if: port2, b_if: nic}
+    - {a: sw1, b: printer, a_if: port3, b_if: nic}
+    - {a: sw1, b: router, a_if: port4, b_if: nic}
+simulate:
+  - caption: "The desktop sends a broadcast: destination MAC ff:ff:ff:ff:ff:ff, meaning everyone on this LAN. It arrives on port 2."
+    send: [{from: desktop, to: sw1, label: "dst ff:ff:…:ff", color: "#1c7ed6"}]
+  - caption: The switch never looks a broadcast up. It copies it out of every port except the ingress port, so every host on the LAN hears it. This LAN is one broadcast domain.
+    send:
+      - {from: sw1, to: laptop, label: broadcast, color: "#1c7ed6"}
+      - {from: sw1, to: printer, label: broadcast, color: "#1c7ed6"}
+      - {from: sw1, to: router, label: broadcast, color: "#1c7ed6"}
+  - caption: Only the router is the gateway, so only the router answers, with an ordinary message addressed to the desktop's MAC. The laptop and the printer read the broadcast and ignore it.
+    send: [{path: [router, sw1, desktop], label: "I'm the gateway", color: "#c2255c"}]
+```
+
+Sometimes a host genuinely wants to reach *everyone* at once — for example, when it has just joined
+the network and is shouting "who is the gateway here?". It sends a **broadcast**, addressed to the
+special all-ones MAC address `ff:ff:ff:ff:ff:ff`. A switch always forwards a broadcast out of every
+port except the one it arrived on.
+
+Everything joined by switches like this forms one **local area network (LAN)**: the network in one
+home, one office floor or one classroom. Hosts on the same LAN can reach each other directly, and
+they share one **broadcast domain**: a broadcast sent by any host is heard by all of them. Your
+home Wi-Fi is a LAN too: the Wi-Fi box contains a small switch, and the radio is just a link
+without a cable.
+
+A switch only works *inside* a LAN. It knows nothing about the world outside, and if you kept
+chaining switches across an entire city, every broadcast from every device would flood every link.
+That's where routers come in.
+
+<details class="deeper"><summary>Going deeper: what a MAC address is made of, and how the table really behaves</summary>
+
+A MAC address is 48 bits, written as six bytes in hexadecimal: `aa:c1:ab:d7:f6:9b`. The first three
+bytes are the **Organizationally Unique Identifier (OUI)**, a number the Institute of Electrical and Electronics Engineers (IEEE) sells to each
+manufacturer; the last three are a serial number the manufacturer picks. Two bits of the first byte
+are special. The lowest bit says whether the address names one interface (0, unicast) or a group
+(1, multicast or broadcast), which is why a group address can never appear as a *source*. The next
+bit says whether the address was burned in at the factory (0, "universally administered") or set by
+software (1, "locally administered").
+
+That second bit matters more every year. Phones and laptops now make up a random, locally
+administered MAC address for each Wi-Fi network they join, so a coffee shop can't track one device
+from visit to visit. The `aa:` in the examples above is such an address: `0xaa` is `10101010` in
+binary, with the "locally administered" bit set.
+
+The MAC address table has limits a home network never meets:
+
+- **Ageing.** An entry that hasn't been refreshed by a frame from that address is deleted, by
+  default after 300 seconds, the value the IEEE 802.1D bridge standard recommends. A host that has been silent for longer gets flooded to
+  until it speaks again.
+- **Moves.** If the same source MAC shows up on a different port, the switch simply rewrites the
+  entry. That is how a laptop moved to another desk keeps working, and also how one host can
+  steal another's traffic by sending frames with a copied source MAC.
+- **Size.** A switch has room for a fixed number of entries, set by its model and listed on its
+  data sheet. When it is full, new addresses can't be learned and their traffic is flooded to every
+  port, so every host sees it. Filling the table on purpose is a classic attack.
+- **Loops.** Flooding assumes the switches form a tree. Join two switches with two cables and a
+  broadcast goes round the loop forever, copied at every turn, until the network melts down
+  (a "broadcast storm"). The Spanning Tree Protocol (STP) blocks the extra links to prevent it;
+  the switching module shows it.
+
+</details>
+
+```quiz
+question: "The switch has just been switched on, so its MAC address table is empty. The laptop sends a message whose destination is the printer. Who receives a copy?"
+choices:
+  - text: "Only the printer: the switch reads the destination and picks the right port"
+    why: "The switch can only pick one port once it has learned where that MAC lives. With an empty table it doesn't know yet, so it floods."
+  - text: "The desktop, the printer and the router: the switch floods it out every port except the ingress port"
+    correct: true
+    why: "An unknown destination is flooded so the right host is sure to hear it. The desktop and the router see the destination isn't their MAC and discard their copies."
+  - text: "Nobody: the switch drops messages for unknown destinations"
+    why: "Dropping would make a new switch useless until somehow told every address. Flooding, then learning from the reply, is how it fills the table on its own."
+```
+
+```quiz
+question: "What does the switch learn when the printer's reply arrives on port 3?"
+choices:
+  - text: "That the laptop lives behind port 3"
+    why: "The switch learns from the source MAC. The reply's source is the printer, so it learns the printer's port."
+  - text: "That the printer's MAC address lives behind port 3"
+    correct: true
+    why: "Every arriving message teaches the switch where its source lives: the ingress port. From now on, messages for the printer go out port 3 alone."
+  - text: "The printer's IP address"
+    why: "A switch works with MAC addresses only. IP addresses are what routers read."
+```
+
+```quiz
+question: "Why does a broadcast reach every host on the LAN, even after the switch has learned every MAC address?"
+choices:
+  - text: "The all-ones MAC ff:ff:ff:ff:ff:ff never appears as a source, so it's never learned, and a switch always floods it"
+    correct: true
+    why: "Broadcast means everyone, by definition. A switch copies a broadcast out of every port except the ingress port, which is what makes the LAN one broadcast domain."
+  - text: "The switch's table is too small to hold the broadcast address"
+    why: "Table size has nothing to do with it. Broadcasts are flooded by rule, whatever the table holds."
+  - text: "Broadcasts skip the switch and travel on every cable at once"
+    why: "Every message on a switched LAN goes through the switch. It's the switch that makes the copies."
+```
+
+## Routers: joining networks together
+
+A **router** joins different networks and decides which way each message should go next. It's like
+a sorting office at the edge of town. It doesn't deliver to desks; it reads the destination address
+on each message and sends it on towards the right town. Routers also stop broadcasts: a broadcast
+on your home LAN never crosses your home router onto the Internet.
+
+In the switch diagram above, the router is plugged into port 4 like any other host. Its other
+interface connects to a different network. When a host wants to reach something outside its own
+LAN, it hands the message to the router, called its **default gateway**: the way out.
+
+```mermaid
+flowchart TD
+  L[laptop] --- R1[home router]
+  R1 --- I((the Internet))
+  I --- R2[office router]
+  R2 --- S[server]
+```
+
+A router makes its decision using a **routing table**: a list of destination networks and the
+**next hop** (the next router or outgoing interface) that leads towards each one. Crucially, no
+router knows the entire path across the world. Each router only chooses the *next* hop, like a
+road sign at a junction that says "North -> M1" without listing every turn to your destination.
+Passing a message one router at a time like this is called **hop-by-hop forwarding**.
+
+| Destination network | Next hop | Outgoing interface |
+|---|---|---|
+| `192.168.1.0/24` (home LAN) | directly connected | inside (LAN) |
+| everything else (`0.0.0.0/0`) | provider's router | outside (wide area network, WAN) |
+
+<details class="deeper"><summary>Going deeper: how a router picks a line, and why packets don't loop forever</summary>
+
+A routing table usually has several lines that match a destination. The rule is **longest prefix
+match**: the router picks the line that describes the destination most precisely. The number after
+the slash says how many leading bits of the address the line pins down. `192.168.1.0/24` fixes the
+first 24 bits (`192.168.1`), while `0.0.0.0/0` fixes none and so matches every address. A packet for
+`192.168.1.10` matches both, and the /24 wins because it is more specific. A packet for
+`203.0.113.5` matches only the /0, the **default route**, so it goes to the provider. The
+subnetting lesson (`start-subnetting`) shows how to work out which addresses a prefix covers.
+
+Where do the lines come from? Three places. **Connected** routes appear by themselves when an
+interface gets an address. **Static** routes are typed in by an engineer. **Dynamic** routes are
+learned from neighbouring routers by a routing protocol such as Open Shortest Path First (OSPF)
+inside one organisation, or the Border Gateway Protocol (BGP) between organisations. A router that
+carries the full Internet table holds over a million lines (the Classless Inter-Domain Routing (CIDR) Report, which measures the
+table daily, counted about 1.09 million IPv4 prefixes in December 2026), and must look one up for every
+packet at the rate packets arrive. Routers built for that do the lookup in specialised hardware.
+
+Hop-by-hop forwarding has one danger: if two routers each think the other is the way to a
+destination, they pass a packet back and forth. Every Internet Protocol (IP) packet therefore carries a **Time to Live
+(TTL)** counter, set by the sender (often 64). Each router subtracts one, and the router that takes
+it to zero discards the packet and tells the sender. A loop then wastes a few dozen hops instead of
+running forever. `basics-ping-traceroute` uses exactly this to discover every router on a path.
+
+</details>
+
+Follow one packet bound for the office server, and one broadcast that never leaves home:
+
+```show
+title: Hop-by-hop forwarding, and a router stopping a broadcast
+text: Each router only chooses the next hop. Nobody holds the whole path.
+simplifies: Three routers stand in for the many a real Internet path crosses, and the switch inside the home is left out. Each router's table is cut down to the line it uses.
+stage:
+  nodes:
+    laptop: {at: [30, 130], kind: host, label: 192.168.1.10}
+    home: {at: [200, 130], label: home router}
+    isp: {at: [420, 130], label: provider}
+    office: {at: [640, 130], label: office router}
+    server: {at: [850, 130], kind: host, label: server}
+  links:
+    - {a: laptop, b: home, a_if: wifi, b_if: inside}
+    - {a: home, b: isp, a_if: outside, b_if: cust}
+    - isp-office
+    - office-server
+tables:
+  "home router: routing table":
+    columns: [destination, next hop, egress]
+    rows:
+      - [192.168.1.0/24, directly connected, inside]
+      - [0.0.0.0/0, provider's router, outside]
+simulate:
+  - caption: The server isn't on the laptop's LAN, so the laptop hands the packet to its default gateway, the home router. The destination address is the server's, not the router's.
+    send: [{from: laptop, to: home, label: "dst: server", color: "#e8590c"}]
+  - caption: The home router looks the destination up. It matches no local network, only "everything else", whose next hop is the provider's router on the outside interface.
+    ports: {home:outside: {text: next hop, tone: ok}}
+  - caption: The provider's router and the office router each make the same one-step decision with their own tables, until the office router finds the server on its own LAN and delivers it.
+    send: [{path: [home, isp, office, server], label: "dst: server", color: "#e8590c"}]
+    ports: {home:outside: null}
+  - caption: Now the laptop sends a broadcast. Every host on the home LAN would hear it, but the home router does not copy broadcasts out of its outside interface. Broadcasts stay inside their own LAN.
+    send: [{path: [laptop, home, isp], label: broadcast, color: "#1c7ed6", drop: routers stop broadcasts}]
+```
+
+Links between routers can stretch across a city or an ocean. A network that spans a large area
+like that is a **wide area network (WAN)**. A company with offices in three cities joins their LANs
+with a WAN.
+
+**The Internet** is what you get when you keep going: tens of thousands of separate networks —
+each run by a company, university, cloud provider or government, and called an **Autonomous System
+(AS)** — all joined by routers that exchange reachability information and agree to pass each
+other's traffic. No one owns it. Your home connects to it through your **Internet service provider
+(ISP)**, whose routers connect to other providers' routers, and so on around the world.
+
+| Name | Size | Joined by | Example |
+|---|---|---|---|
+| LAN | one building or room | switches | your home Wi-Fi |
+| WAN | cities, countries | routers and long links | a bank's branch network |
+| the Internet | the whole world | routers of many autonomous systems | everything you browse |
+
+<details class="deeper"><summary>Going deeper: how autonomous systems agree to carry each other's traffic</summary>
+
+Each autonomous system has a number, its AS number, handed out by one of the five regional registries, each a Regional
+Internet Registry (RIR) for roughly one continent. About 80,000 of them
+appear in the global routing table (CIDR Report, December 2026); more have been handed out,
+because some networks get a number and never announce it. Inside its own network an AS routes
+however it likes. Between ASes there is one common language, BGP, in which each AS tells its
+neighbours "these address blocks are reachable through me".
+
+Who carries whose traffic is a business decision, not a technical one. A **transit** provider is
+paid to carry a customer's traffic to the whole Internet. Two networks of similar size often
+**peer** instead: they swap traffic between their own customers for free, often at an
+Internet exchange point, a building where many networks plug into a shared switch. Your home
+ISP buys transit from bigger providers and peers with others. A packet from your phone to a news
+site usually crosses only a few ASes; how many depends on who peers with whom, and a public BGP
+looking glass shows the AS path for any destination.
+
+Because BGP mostly trusts what neighbours announce, one AS announcing addresses it doesn't own can
+pull other people's traffic towards itself. In 2008 a Pakistani ISP announced a slice of YouTube's
+addresses to block the site at home; the announcement leaked to the world and took YouTube offline
+for about two hours. The internet-edge module shows how route origin validation now catches that.
+
+</details>
+
+```quiz
+question: "The laptop sends a packet whose destination is the office server. What does the home router need to know to forward it?"
+choices:
+  - text: "Every router on the path, so it can plan the whole route"
+    why: "No router knows the whole path. Each one only picks the next hop; the routers after it make their own choices."
+  - text: "Only the next hop for that destination, which its routing table gives as the provider's router"
+    correct: true
+    why: "That's hop-by-hop forwarding: the home router matches the destination to the 'everything else' line and hands the packet on. The provider's router then decides the next step."
+  - text: "The server's MAC address"
+    why: "MAC addresses only matter on one link. The server's MAC is no use to a router on another continent; routers steer by the destination IP address."
+```
+
+```quiz
+question: "Your laptop sends a broadcast on your home LAN. Does it reach your Internet provider?"
+choices:
+  - text: "Yes, broadcasts go everywhere"
+    why: "A broadcast goes everywhere on its own LAN only. If they crossed routers, every broadcast on the Internet would reach every device in the world."
+  - text: "No: the home router stops it, because a router joins networks without passing their broadcasts on"
+    correct: true
+    why: "A router ends the broadcast domain. The laptop, desktop and printer hear it; the provider never does."
+  - text: "Only if the home router has a default route"
+    why: "The default route is for packets addressed to a specific destination. A broadcast isn't routed at all, default route or not."
+```
+
+## Clients and servers
+
+Most conversations on a network have two roles. A **client** is the host that asks for something.
+A **server** is the host that waits to be asked and answers. When you open a web page, your browser
+is the client and the computer holding the page is the server. It's like a café: the customer
+asks, the waiter serves, and the waiter never walks up and starts the order.
+
+```mermaid
+sequenceDiagram
+  participant C as client (your laptop)
+  participant S as server (the website)
+  C->>S: "Please send me the home page"
+  S->>C: here's the page
+  C->>S: "Now the pictures, please"
+  S->>C: here they are
+```
+
+"Server" describes a job, not a kind of machine. A big computer in a data centre is usually a
+server, handling thousands of clients at once by keeping each conversation separate. But your
+laptop becomes a server if it shares a folder with your television, and one computer can act as a
+client and a server at the same time — for instance, a web server that acts as a client when it
+fetches data from a separate database server.
+
+Watch one laptop swap jobs between two conversations:
+
+```show
+title: Client and server are jobs, not machines
+text: The same laptop is a client in one conversation and a server in the next.
+simplifies: Each conversation is shown as one request and one answer; the home switch and router in between are left out.
+stage:
+  nodes:
+    tv: {at: [40, 130], kind: host, label: television}
+    laptop: {at: [250, 130], kind: host}
+    web: {at: [460, 130], kind: host, label: web server}
+  links: [tv-laptop, laptop-web]
+simulate:
+  - caption: You open a web page. The laptop is the client, so it speaks first and asks the web server for the home page.
+    send: [{from: laptop, to: web, label: GET home page, color: "#e8590c"}]
+    ports: {laptop:web: {text: client, tone: info}, web:laptop: {text: server, tone: ok}}
+  - caption: The web server was waiting to be asked. It answers, and never starts a conversation on its own.
+    send: [{from: web, to: laptop, label: the page, color: "#c2255c"}]
+  - caption: Now the television asks the laptop for a song from its shared music folder. In this conversation the television is the client and the laptop is the server.
+    send: [{from: tv, to: laptop, label: play song.mp3, color: "#e8590c"}]
+    ports: {tv:laptop: {text: client, tone: info}, laptop:tv: {text: server, tone: ok}}
+  - caption: The laptop answers. It's a server for the television and a client of the web server at the same time, because it keeps each conversation separate.
+    send: [{from: laptop, to: tv, label: song.mp3, color: "#c2255c"}]
+```
+
+Not every conversation is strictly client-to-server. In a **peer-to-peer** exchange, such as a
+direct video call or local file sync between two laptops, both hosts send and receive on equal
+terms. Even then, one side still has to initiate the contact.
+
+<details class="deeper"><summary>Going deeper: how one server keeps thousands of conversations apart</summary>
+
+A server's IP address says which machine to reach, but one machine runs many services. A second
+number, the **port**, says which program on it should get the message. Well-known services sit on
+fixed ports, so clients know where to knock: web pages on 80 (plain) and 443 (encrypted), the
+Domain Name System (DNS) on 53, mail delivery on 25. The server program "listens" on its port and waits.
+
+The client picks a port for its own end too: a temporary **ephemeral port**, chosen fresh for each
+conversation from a high range (49152–65535 in the standards; 32768–60999 by default on Linux). So
+every conversation is identified by four numbers: client address, client port, server address,
+server port. Two browser tabs on the same laptop talking to the same web server differ only in the
+client port, and that is enough for the server to keep their pages apart. The labs show those four
+numbers in every capture, starting with `basics-packets`.
+
+</details>
+
+```quiz
+question: "A web server fetches a customer's order history from a separate database server before building the page. What role does the web server play in that second conversation?"
+choices:
+  - text: "Server, because it's a big machine in a data centre"
+    why: "Client and server are jobs within one conversation, not kinds of machine. What matters is who asks."
+  - text: "Client: it asks the database server and waits for the answer"
+    correct: true
+    why: "It's a server for the browser and a client of the database at the same time, keeping each conversation separate."
+  - text: "Peer, because both are servers"
+    why: "Peer-to-peer means both sides send and receive on equal terms. Here one side clearly asks and the other answers."
+```
+
+## What "talking" means for two computers
+
+People who talk need three things: a way to reach each other, an address so the words go to the
+right person, and a shared language. Computers need the same three:
+
+1. **A path.** A chain of links, switches and routers from one host to the other.
+2. **Addresses.** Every message carries the address it's going to and the address it came from,
+   like the front and back of an envelope. You'll meet two kinds in the labs: a hardware address
+   for the next hop on the local link, and an Internet address for the final destination.
+3. **Agreed rules.** A **protocol** is a set of rules both sides follow: what a message looks like,
+   who speaks first, what to do if a message is lost. Every networking name you'll learn, like
+   Ethernet, Wi-Fi or the Internet Protocol (IP), is the name of a protocol.
+
+Those rules are published as open standards so equipment from different companies works together.
+The **Internet Engineering Task Force (IETF)** publishes Internet standards in documents called
+**Request for Comments (RFC)** — for example, RFC 791 defines Internet Protocol version 4 (IPv4). The **Institute of Electrical
+and Electronics Engineers (IEEE)** publishes link standards such as 802.3 (Ethernet) and 802.11
+(Wi-Fi). Because everyone follows the same specifications, a phone made by one company talks
+smoothly to a router made by another.
+
+The two kinds of address do different jobs, a bit like a person's name and their postal address:
+
+- The **MAC address** (hardware address) is built into each network interface at the factory. Like
+  a name, it says *who* something is, not *where* it is. Because MAC addresses have no geographic
+  structure, a router on the far side of the world cannot tell where `aa:c1:ab:d7:f6:9b` lives. MAC
+  addresses are only used to hand a message to the next device on the same link or LAN.
+- The **IP address**, such as `192.168.1.10`, is given to a host by its network. Like a postal
+  address with a postcode and street name, it is hierarchical: the front part names the network and
+  the end part names the host. Routers read the network part to steer packets across the world. If
+  you take your laptop to a café, it gets a new IP address there, but keeps its MAC address
+  (unless it makes up a private one per network, as modern phones do; see the fold in "Switches").
+
+Watch the two addresses on one packet as it crosses two links:
+
+```show
+title: The IP address stays, the MAC address changes at every hop
+text: Read the labels on each hop. The final destination is fixed; the next-device address is rewritten.
+simplifies: Two links and one router; real paths cross many. Addresses are shortened, and the reply is not shown.
+stage:
+  nodes:
+    laptop: {at: [40, 130], kind: host, label: 192.168.1.10}
+    router: {at: [250, 130], label: home router}
+    server: {at: [460, 130], kind: host, label: 203.0.113.5}
+  links: [laptop-router, router-server]
+tables:
+  "the packet's addresses":
+    columns: [hop, destination IP, destination MAC]
+    rows: []
+simulate:
+  - caption: "The laptop wants 203.0.113.5. On the first link it addresses the frame to the next device on this LAN, the home router, by the router's MAC. The destination IP is the server's."
+    send: [{from: laptop, to: router, label: "IP .5 · MAC router", color: "#e8590c"}]
+    tables: {"the packet's addresses": {set: [["link 1 (laptop–router)", 203.0.113.5, home router's MAC]]}}
+  - caption: The router strips off the old link header, keeps the IP packet as it was, and wraps it in a new frame for the next link, addressed to the server's MAC. The destination IP never changed.
+    send: [{from: router, to: server, label: "IP .5 · MAC server", color: "#e8590c"}]
+    tables: {"the packet's addresses": {set: [["link 2 (router–server)", 203.0.113.5, server's MAC]]}}
+```
+
+### Packets and packet switching
+
+Old telephone networks used **circuit switching**: when you made a call, the network reserved a
+dedicated path from end to end for the whole call, even during silences. That wastes capacity for
+computer traffic, which arrives in short bursts with long quiet gaps in between.
+
+Computer networks use **packet switching** instead. A host cuts a file into small pieces called
+**packets** — typically up to 1,500 bytes each on Ethernet — stamps each one with its own source
+and destination addresses, and sends them one at a time. A film you stream arrives as millions of
+packets.
+
+```mermaid
+flowchart TD
+  F[a photo] --> P1[packet 1]
+  F --> P2[packet 2]
+  F --> P3[packet 3]
+  P1 --> N((network))
+  P2 --> N
+  P3 --> N
+  N --> G[photo again]
+```
+
+Packet switching has three big advantages. First, packets from many conversations can interleave on
+the same link, so a big download doesn't block everyone else. Second, if a link fails mid-transfer,
+routers can send the remaining packets along a different path without restarting the connection.
+Third, if a single packet is corrupted or dropped when a router's queue overflows, only that small
+piece has to be sent again. (Because packets can take different paths or be dropped, higher layers
+number them so the receiver can put them back in order and ask for missing ones.)
+
+<details class="deeper"><summary>Going deeper: the price of packet switching is the queue</summary>
+
+Packet switching was proposed independently by Paul Baran in the United States and Donald Davies in
+the United Kingdom in the mid-1960s; the Internet's ancestor, a United States research network, carried its first packets in
+1969. Its central bet is **statistical multiplexing**: most senders are idle most of the time, so a
+link can be shared by far more conversations than it could carry if all of them sent at once.
+
+The cost of that bet is the queue. When several packets arrive for the same outgoing link at the
+same instant, the router can send only one; the rest wait in a buffer. A short burst just adds a
+little delay. A link that is busier than its bit rate for long fills the buffer, and then the
+router has no choice but to **drop** new arrivals. Drops are not a fault in packet switching, they
+are how the network says "slow down": TCP senders treat a lost packet as a sign of congestion and
+reduce their rate. The TCP module shows that feedback loop, and the quality of service (QoS) module
+shows how routers decide whose packets wait and whose are dropped.
+
+How big is a packet? On Ethernet, the largest IP packet a link carries in one piece, its
+**Maximum Transmission Unit (MTU)**, is 1,500 bytes, the largest data field the Ethernet standards allow
+(RFC 894, from 1984, carries IP over it). Data-centre networks often raise it to several thousand
+bytes ("jumbo frames") to cut per-packet work.
+
+</details>
+
+```show
+title: Packets find their way around a failed link
+text: A photo goes out as numbered packets. Halfway through, a link breaks.
+simplifies: Four packets and two possible paths, slowed down. Real routers take a moment to notice a failure and agree a new path; a later lab shows that convergence.
+stage:
+  nodes:
+    laptop: {at: [40, 130], kind: host}
+    r1: {at: [220, 130]}
+    r2: {at: [420, 40], label: north}
+    r3: {at: [420, 220], label: south}
+    r4: {at: [620, 130]}
+    server: {at: [800, 130], kind: host}
+  links: [laptop-r1, r1-r2, r1-r3, r2-r4, r3-r4, r4-server]
+tables:
+  "server: packets received":
+    columns: [packet, path]
+    rows: []
+simulate:
+  - caption: The laptop cuts the photo into packets, each carrying the source and destination addresses and a number. Packets 1 and 2 take the north path.
+    send:
+      - {path: [laptop, r1, r2, r4, server], label: packet 1, color: "#e8590c"}
+      - {path: [laptop, r1, r2, r4, server], label: packet 2, color: "#e8590c", at: 0.5}
+    tables: {"server: packets received": {set: [[1, north], [2, north]]}}
+  - caption: The r2–r4 link fails just as packet 3 crosses r2. Packet 3 is lost.
+    links: {r2:r4: down}
+    send: [{path: [r1, r2, r4], label: packet 3, color: "#e8590c", drop: link down}]
+  - caption: Nothing reserved the north path, so r1 simply sends packet 4 along the south path instead. The conversation doesn't restart.
+    send: [{path: [r1, r3, r4, server], label: packet 4, color: "#e8590c"}]
+    tables: {"server: packets received": {set: [[4, south]]}}
+  - caption: The server sees 1, 2 and 4 and asks again for the missing 3. Only that one small piece is resent, along the working path.
+    send: [{path: [laptop, r1, r3, r4, server], label: packet 3 again, color: "#e8590c"}]
+    tables: {"server: packets received": {set: [[3, south (resent)]]}}
+```
+
+```quiz
+question: "In the card above, why does the router hand the server's IP packet a new destination MAC address but keep the same destination IP address?"
+choices:
+  - text: "The MAC address names the next device on this link; the IP address names the final destination"
+    correct: true
+    why: "Each link needs its own hand-off, so the frame is rebuilt per hop. The IP address is what every router reads to steer the packet, so it stays the same end to end."
+  - text: "The router got the server's IP address wrong and is correcting the MAC address instead"
+    why: "Nothing is wrong: rewriting the link header at each router is normal. Only the IP destination says where the packet finally goes."
+  - text: "MAC addresses change at random to keep the laptop anonymous"
+    why: "MAC addresses are fixed per interface. They change hop by hop only because each link's frame is addressed to the next device on that link."
+```
+
+```quiz
+question: "A link fails halfway through sending a photo as packets. What happens to the transfer?"
+choices:
+  - text: "The whole photo must be sent again, because the reserved path broke"
+    why: "That's circuit switching. Packet switching reserves no path, so only the lost piece is resent."
+  - text: "Later packets take another path and only the lost packets are resent"
+    correct: true
+    why: "Every packet carries its own addresses, so routers can steer later ones around the failure. The receiver uses the packet numbers to spot the gap and ask for just that piece."
+  - text: "The transfer stops until the link is repaired"
+    why: "Only a network with a single path would have to wait. Routers forward each packet on its own, so they can use any working path."
+```
+
+## A tour of a home network
+
+Your own home network has every piece from this lesson, mostly hidden inside one box. Here it is
+with each part named:
+
+```mermaid
+flowchart TD
+  P[phone] -.-|Wi-Fi| W
+  L[laptop] -.-|Wi-Fi| W
+  D[desktop] ---|cable| SW
+  subgraph box["the home router box"]
+    W[Wi-Fi radio] --- SW[switch]
+    SW --- R[router]
+  end
+  R ---|your line| ISP[Internet provider]
+  ISP --- I((the Internet))
+```
+
+- **The hosts** are your phone, laptop, desktop, television and anything else that browses,
+  streams or prints. Each has at least one network interface: a Wi-Fi chip, an Ethernet socket,
+  or both.
+- **The links** are the Ethernet cables plugged into the back of the box, and the invisible Wi-Fi
+  radio channel between the box and every wireless device.
+- **The switch** is inside the box. The three or four sockets on the back are its ports, and the
+  Wi-Fi radio is joined to it too. Everything connected to it, by cable or by Wi-Fi, is one LAN.
+  That's why your laptop can print to a printer in the next room without traffic ever leaving the
+  house.
+- **The router** is also inside the box. Its inside interface faces your LAN, and its outside
+  interface faces the line to your ISP. It's the default gateway every device in your home uses to
+  reach anything beyond the LAN.
+
+The box also runs two small services that you'll meet early in the labs:
+
+- **Dynamic Host Configuration Protocol (DHCP):** when your phone joins your Wi-Fi, the box hands
+  it an IP address, tells it where the default gateway is, and gives it the address of a directory
+  server, so you never have to type any of that by hand. `basics-dhcp` shows how that works.
+- **Network Address Translation (NAT):** your ISP normally gives your home just one public IP
+  address on the router's outside interface. Your router shares that single public address among
+  every device inside by rewriting the source address on outgoing packets and tracking which
+  reply belongs to which device.
+
+<details class="deeper"><summary>Going deeper: private addresses, and how NAT tells three phones apart</summary>
+
+The addresses inside your home, such as `192.168.1.23`, come from three blocks set aside for
+private use by RFC 1918: `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`. Millions of homes use
+the same `192.168.1.x` numbers, which is fine because nobody routes those blocks across the
+Internet. They exist because the world ran short of public IPv4 addresses: there are only about
+4.3 billion, far fewer than devices.
+
+Rewriting the source address alone can't work for more than one device: if three phones all
+appear as the same public address, the replies look identical. So a home router rewrites the
+**source port** too (this is strictly "port address translation", but everyone calls it NAT).
+Each outgoing conversation gets its own public port, and the router remembers the pairing:
+
+| Inside address and port | Outside address and port | Remote server |
+|---|---|---|
+| `192.168.1.23:51000` | public address `:40001` | news server :443 |
+| `192.168.1.24:51000` | public address `:40002` | news server :443 |
+| `192.168.1.25:49500` | public address `:40003` | news server :443 |
+
+A reply to public port 40002 can only belong to the second phone. The side effect is that nobody
+outside can start a conversation with a device inside: there is no table entry until the inside
+device speaks first. That's why hosting a game server at home needs a "port forward", a fixed
+entry typed in by hand.
+
+</details>
+
+Now follow one tap on your phone. You open a news app, which wants headlines from `news.example`.
+First, the phone cannot address packets to a name — routers only understand IP addresses — so it
+sends a quick question to the **Domain Name System (DNS)**, the Internet's directory, to look up
+the IP address for `news.example`.
+
+With the IP address in hand, the phone, acting as a client, builds packets asking the news server
+for today's headlines. Because the news server's IP address is not on your home LAN, the phone
+addresses the outer link frame to the home router's MAC address and sends it over Wi-Fi. The switch
+inside the box passes it to the router.
+
+The router translates the phone's private IP address to the home's public IP address and sends the
+packets up the line to your ISP. From there, routers belonging to several different autonomous
+systems pass them hop by hop until they reach the network where the news server lives, and a switch
+there hands them to the server. The server answers, and the answer makes the same trip in reverse.
+
+```show
+title: One tap on your phone, start to finish
+text: The phone joins the Wi-Fi, looks up a name, and fetches the headlines through the home router.
+simplifies: The provider's network and the Internet are drawn as one router each; DNS is shown as one question and one answer. Addresses are shortened.
+stage:
+  nodes:
+    phone: {at: [40, 130], kind: host, label: 192.168.1.23}
+    home: {at: [220, 130], label: home router}
+    isp: {at: [420, 130], label: provider}
+    dns: {at: [620, 40], kind: host, label: DNS server}
+    news: {at: [620, 220], kind: host, label: news.example}
+  links:
+    - {a: phone, b: home, a_if: wifi, b_if: inside}
+    - {a: home, b: isp, a_if: outside, b_if: cust}
+    - isp-dns
+    - isp-news
+tables:
+  "home router: NAT table":
+    columns: [inside address, outside address]
+    rows: []
+simulate:
+  - caption: The phone joins the Wi-Fi and asks for its settings. The home router's DHCP service hands it an IP address, the default gateway and a DNS server's address.
+    send:
+      - {from: phone, to: home, label: DHCP request, color: "#1c7ed6"}
+      - {from: home, to: phone, label: "192.168.1.23, gw, DNS", color: "#1c7ed6", at: 0.8}
+    ports: {phone:wifi: {text: 192.168.1.23, tone: ok}}
+  - caption: The app wants news.example, but packets need an IP address. The phone asks the DNS server; the home router rewrites the private source address to the home's one public address on its way out.
+    send: [{path: [phone, home, isp, dns], label: "where is news.example?", color: "#e8590c"}]
+    tables: {"home router: NAT table": {set: [[192.168.1.23, public address]]}}
+  - caption: The DNS server answers with the news server's IP address. The home router looks the reply up in its NAT table and hands it on out of its inside interface; the phone has its answer.
+    send: [{path: [dns, isp, home, phone], label: "news.example = 198.51.100.7", color: "#c2255c"}]
+  - caption: Now the phone, as a client, asks the news server for the headlines. The news server isn't on the home LAN, so the first hop is the default gateway; the provider's routers carry it on hop by hop.
+    send: [{path: [phone, home, isp, news], label: GET headlines, color: "#e8590c"}]
+  - caption: The server answers. The reply's destination is the home's public address; the router's NAT table says which inside device asked, and it hands the headlines out of its inside interface, where the phone receives them.
+    send: [{path: [news, isp, home, phone], label: headlines, color: "#c2255c"}]
+```
+
+```quiz
+question: "Why does the phone send a DNS question before it asks the news server for anything?"
+choices:
+  - text: "Routers only understand IP addresses, so the phone must turn the name news.example into one first"
+    correct: true
+    why: "Every packet carries a destination IP address, and routers steer by it. DNS is the directory that turns a name into that address."
+  - text: "DNS gives the phone its own IP address"
+    why: "That's DHCP's job. DNS only looks names up; the phone already has its address before it asks."
+  - text: "The DNS server forwards the request on to the news server"
+    why: "DNS only answers the question. The phone then sends its own request, addressed to the news server's IP address."
+```
+
+```quiz
+question: "Three phones in your home load the news at once, but your provider gave you only one public address. How do the replies get back to the right phone?"
+choices:
+  - text: "Each reply is broadcast on the home LAN and the right phone keeps it"
+    why: "Replies are addressed, not broadcast. The router knows exactly which phone each one belongs to."
+  - text: "The home router's NAT table records which inside device each outgoing conversation came out of, and uses it to deliver each reply"
+    correct: true
+    why: "Network Address Translation rewrites the private source address on the way out and remembers the mapping, so each reply's destination can be put back to the right private address."
+  - text: "The news server sends each reply to the phone's private address directly"
+    why: "Private addresses like 192.168.1.23 aren't reachable across the Internet. The server only ever sees and answers the home's public address."
+```
+
+How long all of that takes depends on the distance, the links and devices on the way, and what is
+already cached; to a person it usually feels instant. Each lab in this course slows one part of
+that journey down so you can watch it happen.
+
+## When things go wrong
+
+Even at this high level, knowing the four parts lets you narrow down a problem fast:
+
+| Symptom | What it points to |
+|---|---|
+| Laptop can't reach anything, not even the home router's settings page | **Link or interface:** unplugged cable, Wi-Fi disconnected, or a dead switch port |
+| Laptop can print to the local printer, but can't load any website | **Router, gateway or ISP:** the LAN works, so the fault is at the default gateway or beyond |
+| Websites won't load by name, but reaching a known IP address works | **DNS:** the path and routers work, only name-to-address lookup is broken |
+
+Here is the second row of that table played out: the LAN works, the way out doesn't.
+
+```show
+title: Narrowing down "the Internet is broken"
+text: The laptop tries something close, then something far. Where the test stops failing tells you where the fault is.
+simplifies: The checks are shown as single messages; in the labs you'll do them with ping. The fault here is the line between the home router and the provider.
+stage:
+  nodes:
+    laptop: {at: [40, 130], kind: host}
+    printer: {at: [200, 30], kind: host}
+    home: {at: [250, 220], label: home router}
+    isp: {at: [470, 220], label: provider}
+    web: {at: [700, 220], kind: host, label: website}
+  links:
+    - laptop-printer
+    - laptop-home
+    - {a: home, b: isp, a_if: outside, b_if: cust}
+    - isp-web
+start:
+  links: {home:outside: down}
+simulate:
+  - caption: First test, the local printer. The message stays on the LAN and gets an answer, so the laptop's link and interface are fine.
+    send:
+      - {from: laptop, to: printer, label: print test, color: "#e8590c"}
+      - {from: printer, to: laptop, label: OK, color: "#c2255c", at: 0.8}
+    ports: {laptop:printer: {text: LAN works, tone: ok}}
+  - caption: Second test, the home router itself. It answers too, so the default gateway is reachable.
+    send:
+      - {from: laptop, to: home, label: hello gateway, color: "#e8590c"}
+      - {from: home, to: laptop, label: OK, color: "#c2255c", at: 0.8}
+    ports: {laptop:home: {text: gateway OK, tone: ok}}
+  - caption: Third test, a website. The packet reaches the home router but dies at its outside interface, because the line to the provider is down. The fault is at the gateway's outside link or beyond, not in the house.
+    send: [{path: [laptop, home, isp], label: "dst: website", color: "#e8590c", drop: line down}]
+    ports: {home:outside: {text: no link, tone: bad}}
+```
+
+```quiz
+question: "You can open the home router's settings page and print to the printer, but no website loads, not even by IP address. Where should you look first?"
+choices:
+  - text: "The laptop's Wi-Fi"
+    why: "The laptop is clearly on the LAN: it reaches the printer and the router. A broken Wi-Fi link would stop those too."
+  - text: "DNS"
+    why: "A DNS fault breaks names only. Here even a known IP address fails, so the path itself is broken."
+  - text: "The router's outside link or the provider: the LAN works, the way out doesn't"
+    correct: true
+    why: "Everything inside the house answers, and everything beyond the gateway fails, so the fault sits at the gateway's outside interface or further along."
+```
+
+The next lesson, `start-layers`, turns that intuition into a systematic model.
+
+## Check your understanding
+
+1. Your phone, your home Wi-Fi box and a website's computer: which of them are hosts?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   The phone and the website's computer are hosts: messages start and end there. The Wi-Fi box
+   is a router with a small switch inside, passing other devices' messages along. (It can also be
+   a host for some jobs, like its own settings page or its DHCP service.)
+
+   </details>
+
+2. What does a switch do that a router doesn't, and the other way round?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   A switch connects hosts within one LAN, learns which MAC address sits behind each port, and
+   delivers frames to the right port (flooding broadcasts to everyone on the LAN). A router joins
+   different networks, stops broadcasts, and uses its routing table to choose the next hop towards
+   a packet's final IP destination.
+
+   </details>
+
+3. A laptop has an Ethernet socket and Wi-Fi. How many network interfaces does it have?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Two. Each one connects to a network on its own and has its own MAC address.
+
+   </details>
+
+4. You share your laptop's music folder with your television. Which is the client and which is the server?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   The television asks for the music, so it's the client. Your laptop answers, so it's the server.
+   Being a server is a job, not a type of machine.
+
+   </details>
+
+5. Why do computers send data as many small packets instead of one big message or a dedicated circuit?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   If a packet is lost, only that small piece is sent again; packets from many conversations can
+   share the same links without reserving idle capacity; and if a link fails, routers can steer
+   later packets around it.
+
+   </details>
+
+## Where you'll see this
+
+- `basics-packets`: open real packets and follow one across two routers.
+- `basics-ipv4-addressing`: how a host decides whether a destination is on its own LAN or needs the gateway.
+- `basics-ethernet-arp`: how a switch and the hosts on a LAN deliver each message.
+- `basics-ping-traceroute`: find every router on the path between a client and a server.
+- `basics-dhcp`: how a host gets its IP address, gateway and DNS server automatically.
+- `basics-dns`: how names are turned into IP addresses before the first packet is sent.
+- `switching-mac-learning`: how a switch learns which host is behind which port.
+- `routing-static`: how routers use their routing tables to decide which way to send packets.
+
+## Reference
+
+- [CIDR Report](https://www.cidr-report.org/as2.0/): daily measurement of the size of the global IPv4 routing table
+- [RFC 791](https://www.rfc-editor.org/rfc/rfc791): Internet Protocol (IPv4) architecture, addressing and packet forwarding.
+- [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122): Requirements for Internet Hosts — Communication Layers.
+- [IEEE 802.3](https://standards.ieee.org/ieee/802.3/10422/): Ethernet wired local area network standard.
+- [IEEE 802.11](https://standards.ieee.org/ieee/802.11/7028/): Wireless LAN (Wi-Fi) standard.
+- [IEEE 802.1Q](https://standards.ieee.org/ieee/802.1Q/10323/): bridges and MAC learning (switch fold).
+- [RFC 4188, `dot1dTpAgingTime`](https://www.rfc-editor.org/rfc/rfc4188): "802.1D-1998 recommends a default of 300 seconds" for MAC ageing (switch fold).
+- [IEEE Registration Authority, MAC addresses](https://standards.ieee.org/products-programs/regauth/): the OUI, and the unicast/multicast and universal/local bits.
+- [RFC 1812 §5.3.1](https://www.rfc-editor.org/rfc/rfc1812#section-5.3.1): a router decrements TTL and discards at zero; [RFC 1812 §5.2.4.3](https://www.rfc-editor.org/rfc/rfc1812#section-5.2.4.3): longest prefix match.
+- [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918): the private address blocks; [RFC 3022](https://www.rfc-editor.org/rfc/rfc3022): traditional NAT and port translation (NAT fold).
+- [RFC 6335 §6](https://www.rfc-editor.org/rfc/rfc6335#section-6): port ranges, dynamic ports 49152–65535 (client and server fold).
+- [RFC 4271](https://www.rfc-editor.org/rfc/rfc4271): BGP, the protocol between autonomous systems.
+- [RIPE NCC, YouTube hijacking: a case study (2008)](https://www.ripe.net/publications/news/industry-developments/youtube-hijacking-a-ripe-ncc-ris-case-study): the 2008 YouTube route hijack (24 February 2008, 18:47 to 21:01 UTC).
+- [Geoff Huston, AS number report](https://www.potaroo.net/tools/asns/): assigned versus advertised AS numbers (autonomous systems fold).
+- [IEEE 802.3ab task force, 1000BASE-T presentation (1997)](https://www.ieee802.org/3/ab/public/nov97/geoff1.pdf) and [Spurgeon, *Ethernet: The Definitive Guide*, ch. 11](https://www.oreilly.com/library/view/ethernet-the-definitive/1565926609/ch11.html): gigabit copper sends on all four pairs in both directions, using hybrids that cancel the local echo (duplex fold).
+- [Linux ip-sysctl documentation](https://docs.kernel.org/networking/ip-sysctl.html): `ip_default_ttl` (default 64) and `ip_local_port_range` (default 32768–60999) (router and client-server folds).
+- [Leiner et al., *A Brief History of the Internet*, Internet Society](https://www.internetsociety.org/internet/history-internet/brief-history-internet/): packet-switching work at RAND and NPL in the 1960s, first ARPANET hosts in 1969 (packet switching fold).
+- [RFC 894](https://www.rfc-editor.org/rfc/rfc894): IP over Ethernet, 1,500-byte maximum data field (packet switching fold).

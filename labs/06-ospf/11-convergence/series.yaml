@@ -1,0 +1,104 @@
+title: "OSPF convergence and graceful operations"
+level: advanced
+tags: [ospf, convergence, bfd, spf-throttling, max-metric, stub-router, graceful-restart, srlinux, frr]
+summary: Accelerate OSPF failure detection with BFD, tune exponential SPF and LSA throttling, drain transit traffic with RFC 6987 max-metric, and enable RFC 3623 Graceful Restart across SR Linux and FRR.
+
+topology:
+  nodes:
+    h1: {kind: host, config: h1.sh, label: "West host", pos: [80, 200]}
+    r1: {kind: srl, config: r1.cli, label: "SR Linux · West", pos: [220, 200]}
+    r2:
+      kind: frr
+      config: r2.conf
+      label: "FRR · North (Primary)"
+      pos: [400, 100]
+      exec:
+        - ip link set eth1 mtu 1500
+        - ip link set eth2 mtu 1500
+    r3: {kind: srl, config: r3.cli, label: "SR Linux · South (Backup)", pos: [400, 300]}
+    r4:
+      kind: frr
+      config: r4.conf
+      label: "FRR · East"
+      pos: [580, 200]
+      exec:
+        - ip link set eth1 mtu 1500
+        - ip link set eth2 mtu 1500
+    h2: {kind: host, config: h2.sh, label: "East host", pos: [720, 200]}
+  links:
+    - h1:eth1 -- r1:e1-1
+    - r1:e1-2 -- r2:eth1
+    - r1:e1-3 -- r3:e1-1
+    - r2:eth2 -- r4:eth1
+    - r3:e1-2 -- r4:eth2
+    - r4:eth3 -- h2:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: West host LAN (h1 ↔ r1)
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: e1-1}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 (primary north-west, cost 10)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: e1-2}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r1 ↔ r3 (backup south-west, cost 20)
+    hosts:
+      - {ip: 10.0.2.0, node: r1, iface: e1-3}
+      - {ip: 10.0.2.1, node: r3, iface: e1-1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: r2 ↔ r4 (primary north-east, cost 10)
+    hosts:
+      - {ip: 10.0.3.0, node: r2, iface: eth2}
+      - {ip: 10.0.3.1, node: r4, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: r3 ↔ r4 (backup south-east, cost 20)
+    hosts:
+      - {ip: 10.0.4.0, node: r3, iface: e1-2}
+      - {ip: 10.0.4.1, node: r4, iface: eth2}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: East host LAN (r4 ↔ h2)
+    hosts:
+      - {ip: 192.168.2.1, node: r4, iface: eth3}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 Router ID / loopback
+    hosts: [{ip: 10.255.0.1, node: r1, iface: system0}]
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 Router ID / loopback
+    hosts: [{ip: 10.255.0.2, node: r2, iface: lo}]
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 Router ID / loopback
+    hosts: [{ip: 10.255.0.3, node: r3, iface: system0}]
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: r4 Router ID / loopback
+    hosts: [{ip: 10.255.0.4, node: r4, iface: lo}]
+
+tests:
+  - name: "Traceroute h1 → h2"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+    description: Trace the active path from h1 to h2 (north via r2 before Lab 3, south via r3 after Lab 3).
+  - name: "Paced ping h1 → h2 (failover drill, 8 s)"
+    node: h1
+    cmd: ping -i 0.1 -c 80 -W 1 192.168.2.10 | tail -3
+    record: 1m
+    description: Send 10 packets/s from h1 to h2 while testing a link failure on r1–r2 or draining r2 with max-metric.
+  - name: "Ping h1 → r2 loopback (10.255.0.2)"
+    node: h1
+    cmd: ping -c3 -W1 10.255.0.2
+    description: Confirm r2 remains reachable for management even while drained of transit traffic.

@@ -1,0 +1,11 @@
+type: reading
+title: "iBGP, route reflection, and best-path selection"
+level: intermediate
+duration: 30
+tags: [bgp, ibgp, next-hop-self, route-reflector, best-path, local-pref, med, multipath]
+summary: How routes cross an autonomous system over iBGP without looping, how route reflectors replace a full mesh while staying out of the data path, and how BGP breaks ties step by step.
+objectives:
+  - Explain why iBGP peers between loopbacks, why eBGP NEXT_HOP is preserved, and how next-hop-self solves unreachability
+  - Explain the iBGP split-horizon rule, the full-mesh scaling problem, and how Route Reflection prevents loops with ORIGINATOR_ID and CLUSTER_LIST
+  - Walk through every step of the BGP best-path decision waterfall from Weight and LOCAL_PREF down to Router ID
+  - Explain the same-neighbor-AS MED rule, hot-potato vs cold-potato routing, and how BGP multipath shares load across tied paths

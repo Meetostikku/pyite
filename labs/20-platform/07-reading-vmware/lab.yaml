@@ -1,0 +1,12 @@
+type: reading
+title: "VMware vSphere and NSX networking"
+level: advanced
+duration: 35
+tags: [vmware, vsphere, esxi, vswitch, distributed-switch, port-group, vmkernel, nic-teaming, nsx, geneve, distributed-firewall]
+summary: How an ESXi host connects virtual machines with standard and distributed vSwitches, port groups and VLAN tagging modes, VMkernel ports and NIC teaming policies, and how NSX builds Geneve overlay segments, a distributed router and a distributed firewall on top of them.
+objectives:
+  - Compare a vSphere standard switch and a distributed switch with the Linux bridge from platform-linux-namespaces
+  - Choose the port group VLAN setting (none, a VLAN ID, trunk) for a given guest and physical switch configuration
+  - Explain what VMkernel ports and TCP/IP stacks carry, and test them with vmkping
+  - Compare the NIC teaming load-balancing policies and say which need matching physical switch configuration
+  - Trace a packet between two VMs on different NSX overlay segments through the distributed router and Geneve tunnel, and say where the distributed firewall enforces policy

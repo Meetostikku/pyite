@@ -1,0 +1,407 @@
+# Bufferbloat: where delay under load comes from
+
+## Scenario
+
+People in the office say video calls break up "whenever someone uploads anything". The Wide Area
+Network (WAN) link is 10 Mbit/s and a ping to `server` takes 20 ms. In this lab you measure the ping
+during an upload, find where the extra time goes, and try the obvious fix.
+
+| Node | Role | Address |
+|---|---|---|
+| `client` | office PC | `192.168.1.10/24`, gateway `192.168.1.1` |
+| `r1` | office router (FRR): shapes the WAN to 10 Mbit/s, with a 1000-packet queue | eth1 `192.168.1.1/24`, eth2 `10.0.1.0/31` |
+| `r2` | data centre router (FRR): adds 10 ms each way | eth1 `10.0.1.1/31`, eth2 `192.168.2.1/24` |
+| `server` | iperf3 on Transmission Control Protocol (TCP) port 5201 | `192.168.2.10/24` |
+
+## Concepts for this lab
+
+### Where round-trip delay comes from
+
+A packet's round-trip time (RTT) is the sum of four delays: **propagation** (distance — here 10 ms
+each way = 20 ms), **serialisation** (clocking bits onto the wire — 1.2 ms for 1,500 bytes at
+10 Mbit/s), **processing** (microseconds), and **queueing** (waiting behind other packets in a
+router's egress buffer). Only queueing delay changes under load.
+
+```show
+title: Adding up one ping's round trip
+text: Simulated. Step through a ping across the idle WAN, delay by delay.
+tables:
+  "the ping's round trip (ms)":
+    columns: [delay, ms]
+    rows: []
+simulate:
+  - caption: The echo request leaves client. Clocking 1,500 bytes onto r1's 10 Mbit/s WAN takes 1.2 ms (a ping is smaller and faster still); that is serialisation.
+    send:
+      - {path: [client, r1], label: echo request, color: "#1c7ed6"}
+    tables: {"the ping's round trip (ms)": {set: [[serialisation, "≤ 1.2"]]}}
+  - caption: r2 adds 10 ms on the way out, standing in for distance; that is propagation. Routers spend microseconds looking up routes, processing.
+    send:
+      - {path: [r1, r2, server], label: echo request, color: "#1c7ed6"}
+    tables: {"the ping's round trip (ms)": {set: [[propagation (out), "10"], [processing, "~0.01"]]}}
+  - caption: The reply takes another 10 ms of propagation back. With r1's queue empty, queueing adds nothing, so the ping reads about 20 ms.
+    send:
+      - {path: [server, r2, r1, client], label: echo reply, color: "#c2255c"}
+    tables: {"the ping's round trip (ms)": {set: [[propagation (back), "10"], [queueing, "0 (idle)"]]}}
+  - caption: Of the four, only queueing changes when the link is busy. The rest of this lab is about that one number.
+    ports: {r1:eth2: {text: "queueing = ?", tone: warn}}
+```
+
+### Tail-drop FIFO queues and bufferbloat
+
+Every router interface has a buffer to absorb brief bursts when packets arrive faster than the link
+can transmit them. The simplest queue is **First-In, First-Out (FIFO)** with **tail drop**
+(`pfifo` in Linux `tc`): packets leave in the exact order they arrived, and new packets are dropped
+only when the buffer is 100% full.
+
+**Bufferbloat** (Gettys & Nichols, 2011; Request for Comments (RFC) 7567 §2) happens when a router
+combines two things:
+
+1. **An oversized tail-drop buffer** (here 1,000 packets of 1,500 bytes = 1.5 megabytes (MB), which
+   takes `1,000 × 12,000 bits / 10 Mbit/s = 1.2 seconds` to drain at 10 Mbit/s).
+2. **A loss-based TCP sender** (like CUBIC or Reno), which grows its congestion window until a
+   packet drops. Because tail drop only drops when the buffer is completely full, CUBIC fills the
+   entire 1,000-packet queue and holds it full as a **standing queue**.
+
+```show
+title: Tail drop waits until the buffer is full
+text: Simulated. Step through CUBIC filling r1's 1,000-packet FIFO.
+tables:
+  "r1: pfifo limit 1000":
+    columns: [packets queued, wait at the tail, drops]
+    rows:
+      - ["0", "0 ms", "0"]
+simulate:
+  - caption: client's upload offers more than 10 Mbit/s. The extra joins the tail of r1's queue, and nothing is dropped, because there is room.
+    send:
+      - {path: [client, r1], label: upload, color: "#e8590c"}
+    ports: {r1:eth2: {text: filling, tone: warn}}
+    tables: {"r1: pfifo limit 1000": {set: [["200", "240 ms", "0"]]}}
+  - caption: CUBIC sees no loss, so it keeps growing its window, and the queue keeps growing with it.
+    send:
+      - {path: [client, r1], label: more upload, color: "#e8590c"}
+    tables: {"r1: pfifo limit 1000": {set: [["600", "720 ms", "0"]]}}
+  - caption: Only when all 1,000 places are taken does tail drop discard the next arrival. By then a packet at the tail waits 1.2 seconds.
+    send:
+      - {path: [client, r1], label: next packet, color: "#c92a2a", drop: buffer full}
+    ports: {r1:eth2: {text: "1000/1000", tone: bad}}
+    tables: {"r1: pfifo limit 1000": {set: [["1000", "1.2 s", "1"]]}}
+  - caption: CUBIC cuts to 70% and grows again. The queue barely drains before it is refilled, a standing queue that every other packet must wait behind.
+```
+
+Every other flow sharing that FIFO queue — a ping, a Domain Name System (DNS) query, or a voice/video
+packet (which needs under ~150 ms one-way to feel interactive) — enters at the tail and waits behind
+hundreds of upload packets.
+
+<details class="deeper"><summary>Going deeper: reading <code>tc -s qdisc</code>, and turning a backlog into a delay</summary>
+
+`tc -s qdisc show dev eth2 parent 1:10` prints the queue under `r1`'s shaper followed by its
+counters:
+
+- `Sent … bytes … pkt`: everything this queue has passed to the shaper since it was created.
+- `dropped`: packets discarded, here only by tail drop when all `limit` places were taken.
+- `overlimits`: times a packet had to wait because the rate limit said "not yet". It belongs to the
+  shaper (`htb`) more than to `pfifo`.
+- `backlog …b …p`: what is queued *right now*, in bytes and packets.
+
+The backlog converts straight into delay: bytes × 8 ÷ link rate. For a backlog of 1,095,000 bytes, 1,095,000 × 8 ÷ 10,000,000 bit/s ≈ 0.88 s, the extra time a packet joining the tail would wait. That one sum is the fastest
+way to prove a delay complaint is a queue and not distance.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: how much delay is too much</summary>
+
+The International Telecommunication Union's recommendation G.114 says that with one-way delay up to
+150 ms most applications, voice included, are not significantly affected, and that 400 ms should
+not be exceeded for general network planning. Gaming and video calls feel jitter (changes in delay) as much as delay itself, because
+receivers size their playout buffers to the worst recent delay.
+
+Engineers measure this as **latency under load**: ping, or better, time small request/response
+exchanges, while the link is saturated. Tools such as `flent` (the Realtime Response Under Load (RRUL) test: four uploads, four
+downloads and pings at once) and the "responsiveness" score from the IETF's *Responsiveness under
+Working Conditions* draft (round trips per minute while busy) were built to make bufferbloat
+visible, because an idle ping test never shows it.
+
+</details>
+
+### Why simply shrinking the FIFO isn't enough
+
+Cutting the FIFO from 1,000 packets to 30 packets caps maximum queueing delay at `30 × 1.2 ms =
+36 ms`, restoring interactive latency. However, a fixed packet limit is a blunt instrument: too small
+and it drops harmless short bursts (starving throughput), and the "right" packet count changes with
+every link speed and RTT. Active Queue Management (next lab) solves both problems at once.
+
+<details class="deeper"><summary>Going deeper: the queues inside the sending host</summary>
+
+The router is not the only place a queue can hide. On the sending Linux host, a packet passes
+through the socket's send buffer, the interface's queueing discipline (qdisc) and the network card's
+transmit ring before it reaches the wire. Each can hold a standing queue, and two kernel features
+keep them short:
+
+- **TCP Small Queues** caps how many bytes one socket may have in the qdisc and driver at once
+  (about a millisecond's worth at the flow's pacing rate, and never more than
+  `net.ipv4.tcp_limit_output_bytes`, 4 MB by default, when the socket isn't paced). The rest
+  stays in the socket, where newer data can still be merged or reprioritised.
+- **Byte Queue Limits (BQL)** sizes the driver's transmit ring in bytes, adjusting it so the card
+  never runs dry but holds no more than it needs. `/sys/class/net/<dev>/queues/tx-0/byte_queue_limits/`
+  shows the current limit.
+
+With both in place, the queue that matters is the qdisc, which is where `fq_codel` (next lab) sits.
+The kernel's own default qdisc (`net.core.default_qdisc`) is `pfifo_fast`, but systemd's shipped
+sysctl settings switch it to `fq_codel`, so most systemd-based distributions run `fq_codel`.
+
+</details>
+
+```mermaid
+flowchart TD
+  U["Upload + ping arrive at r1<br/>(10 Mbit/s WAN)"] --> D["1,000-packet FIFO<br/>(1.5 MB standing queue)"]
+  U --> S["30-packet FIFO<br/>(45 KB max queue)"]
+  D --> D2["Ping waits at tail:<br/>up to 1.2 s drain delay"]
+  S --> S2["Ping waits at tail:<br/>up to 36 ms drain delay<br/>(but drops harmless bursts)"]
+```
+
+```show
+title: A short FIFO drops a harmless burst
+text: Simulated. Step through a 30-packet queue meeting a brief burst from an idle sender.
+tables:
+  "r1: pfifo limit 30":
+    columns: [moment, queued, dropped]
+    rows:
+      - [idle, "0", "0"]
+simulate:
+  - caption: The link is idle. client sends a burst of 40 back-to-back packets, say a web page at the start of a connection.
+    send:
+      - {path: [client, r1], label: "burst of 40", color: "#e8590c"}
+  - caption: Only 30 fit. The last 10 are dropped, although the queue would have drained in under 50 ms and harmed nobody.
+    send:
+      - {path: [client, r1], label: last 10, color: "#c92a2a", drop: queue full (30)}
+    ports: {r1:eth2: {text: "30/30", tone: bad}}
+    tables: {"r1: pfifo limit 30": {set: [[burst, "30", "10"]]}}
+  - caption: The sender cuts its window and resends, slowing a transfer that caused no lasting queue. And 30 is only right for this speed; at 1 Gbit/s, 30 packets drain in 0.36 ms.
+    send:
+      - {path: [client, r1, r2, server], label: resends, color: "#c92a2a"}
+    ports: {r1:eth2: {text: empty, tone: ok}}
+```
+
+For the broader overview of delay components, bufferbloat and AQM, see `tcp-reading-congestion`.
+
+## Before you start
+
+- `tcp-congestion-control-aimd`: loss-based senders fill the queue until it overflows.
+
+## A queue is a waiting room
+
+Think of a FIFO queue like a supermarket with one till: the till scans at the same speed regardless
+of line length, so the longer the line, the longer *everyone* waits — including the shopper holding
+one item.
+
+```mermaid
+flowchart TD
+  A["client sends at 20 Mbit/s"] --> Q["r1 queue: up to 1000 packets"]
+  Q -->|"10 Mbit/s"| B["r2 and server"]
+  P["a ping"] --> Q
+```
+
+```show
+title: One upload, one long queue
+text: "Simulated. Live: run the upload below while the card runs."
+live:
+  link: r1:eth2
+  filter: icmp
+start:
+  ports:
+    r1:eth2: {text: "queue empty", tone: ok}
+simulate:
+  - caption: The upload arrives at r1 faster than the WAN carries it. The extra waits in the queue.
+    send:
+      - {path: [client, r1], label: "upload", color: "#e8590c"}
+    ports: {r1:eth2: {text: "queue growing", tone: warn}}
+  - caption: CUBIC keeps growing its window until something is lost. With room for 1000 packets, that takes a long time.
+    send:
+      - {path: [client, r1], label: "more upload", color: "#e8590c"}
+    ports: {r1:eth2: {text: "queue: hundreds", tone: bad}}
+  - caption: A ping arrives. It joins the back of the same queue, behind every upload packet.
+    send:
+      - {path: [client, r1], label: "ping", color: "#1c7ed6"}
+  - caption: Only when the packets ahead of it have left does the ping cross the WAN.
+    send:
+      - {path: [r1, r2, server], label: "ping, late", color: "#1c7ed6"}
+```
+
+**Predict:** an upload offers 20 Mbit/s into the 10 Mbit/s link. What will the ping to `server` be
+during the upload: 20 ms, a little more, or much more?
+
+Ping with the link idle, then during an upload (or run **Ping server, link idle** and **Ping server
+during an upload** from **Tests**):
+
+```bash on:client
+ping -c 5 -i 0.3 192.168.2.10 | tail -1
+iperf3 -c 192.168.2.10 -t 10 -b 20M | tail -3 &
+sleep 4; ping -c 10 -i 0.3 192.168.2.10 | tail -1; wait
+```
+
+```bash on:r1
+tc -s qdisc show dev eth2 parent 1:10
+```
+
+### What happened
+
+```text
+rtt min/avg/max/mdev = 20.158/29.569/51.523/11.260 ms      ← idle
+rtt min/avg/max/mdev = 247.240/316.461/385.674/43.811 ms   ← during the upload
+```
+
+In `ping`'s summary line, `min/avg/max/mdev` are the shortest, average, longest and standard
+deviation of the RTT samples. During the upload, average ping jumped from ~20–30 ms to **316 ms**
+(peaking at 386 ms) — well past the ~150 ms one-way threshold where video calls break up. Meanwhile,
+`tc -s qdisc show` on `r1` reports `dropped 0`: the 1,000-packet buffer never overflowed during the
+10-second run, so CUBIC never saw a drop and kept growing the standing queue. Given a longer upload,
+latency would climb all the way to 1.2 seconds. The link wasn't too slow; the queue was too deep.
+
+```quiz
+question: "During the upload the ping jumped to 316 ms, yet `tc -s` on r1 showed `dropped 0`. What was happening?"
+choices:
+  - text: "The 1,000-packet buffer never filled, so CUBIC saw no loss and kept a growing standing queue"
+    correct: true
+    why: "Tail drop only signals when the buffer is full; until then CUBIC keeps growing its window and every packet waits longer."
+  - text: "The WAN became slower during the upload"
+    why: "The WAN still carried 10 Mbit/s; the delay was waiting in r1's queue, not a slower link."
+  - text: "The ping was dropped and resent"
+    why: "Ping doesn't resend, and nothing was dropped; each ping simply waited behind the upload."
+```
+
+```quiz
+question: "Why is a 1,000-packet buffer on a 10 Mbit/s link a problem but might be fine on a 10 Gbit/s link?"
+choices:
+  - text: "1,000 packets take 1.2 s to drain at 10 Mbit/s but only 1.2 ms at 10 Gbit/s"
+    correct: true
+    why: "What matters is how long the queue makes packets wait, and that depends on link speed."
+  - text: "Faster links never queue"
+    why: "Any link can queue when traffic arrives faster than it sends; the wait is just shorter."
+  - text: "10 Gbit/s routers drop packets earlier"
+    why: "A tail-drop FIFO drops only when full on any link; the difference is the drain time."
+```
+
+## The obvious fix: a short queue
+
+**Predict:** 30 packets take 36 ms to drain. What will the ping be now, and what will the upload pay
+for it?
+
+**Task 1.** Cut `r1`'s queue to 30 packets, then measure again:
+
+```bash on:r1
+tc qdisc replace dev eth2 parent 1:10 handle 10: pfifo limit 30
+tc qdisc show dev eth2 parent 1:10
+```
+
+```bash on:client
+iperf3 -c 192.168.2.10 -t 10 -b 20M | grep -E 'sender|receiver' &
+sleep 4; ping -c 10 -i 0.3 192.168.2.10 | tail -1; wait
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    interface GigabitEthernet2
+     hold-queue 30 out
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/interface/command/ir-cr-book/ir-f1.html
+```
+
+### What happened
+
+```text
+rtt min/avg/max/mdev = 37.933/47.681/54.332/4.444 ms
+[  5]   0.00-10.00  sec  11.8 MBytes  9.86 Mbits/sec   12             sender
+```
+
+Average ping fell from 316 ms to **48 ms** (20 ms base RTT + ~28 ms average wait in the 30-packet
+queue), with jitter (`mdev`) dropping from 44 ms to 4.4 ms. The upload still filled the 10 Mbit/s
+link (`9.86 Mbits/sec`), paying 12 retransmissions (`dropped` rising in `tc -s`) so CUBIC got the
+loss signal it needed. Still, a fixed 30-packet FIFO drops harmless bursts and must be retuned for
+every link speed; the next lab replaces it with `fq_codel`.
+
+```show
+title: Task 1, a 30-packet queue
+text: Simulated, from the output above. Step through the same upload and ping with r1's short queue.
+tables:
+  "results":
+    columns: [measure, 1000 packets, 30 packets]
+    rows:
+      - [ping avg, "316 ms", "-"]
+      - [upload, "~10 Mbit/s", "-"]
+      - [retransmissions, "0", "-"]
+simulate:
+  - caption: The upload fills r1's queue, but now it holds only 30 packets, at most 36 ms of waiting.
+    send:
+      - {path: [client, r1], label: upload, color: "#e8590c"}
+    ports: {r1:eth2: {text: "≤ 30 packets", tone: warn}}
+  - caption: The queue overflows quickly, so tail drop discards packets early and CUBIC gets its loss signal; 12 segments are resent.
+    send:
+      - {path: [client, r1], label: segment, color: "#c92a2a", drop: queue full (30)}
+    tables: {"results": {set: [[retransmissions, "0", "12"]]}}
+  - caption: A ping waits behind at most 30 packets and comes back in about 48 ms. The upload still fills the link at 9.86 Mbit/s.
+    send:
+      - {path: [client, r1, r2, server], label: ping, color: "#1c7ed6"}
+      - {path: [server, r2, r1, client], label: reply, color: "#c2255c", at: 2.1}
+    tables: {"results": {set: [[ping avg, "316 ms", "48 ms"], [upload, "~10 Mbit/s", "9.86 Mbit/s"]]}}
+```
+
+```quiz
+question: "After cutting the queue to 30 packets, the upload still ran at 9.86 Mbit/s. Why didn't the shorter queue slow it down?"
+choices:
+  - text: "A queue only has to cover bursts; the link stays busy as long as the queue rarely empties, and CUBIC now gets earlier loss signals"
+    correct: true
+    why: "The deep queue added delay, not throughput. With 30 packets the link is still full and CUBIC backs off before building a huge backlog."
+  - text: "The upload switched to a different path"
+    why: "There is only one path, through r1's WAN interface."
+  - text: "Short queues never drop packets"
+    why: "It dropped 12 segments; those losses are exactly what kept CUBIC's window in check."
+```
+
+```quiz
+question: "Why isn't a fixed 30-packet FIFO the real fix for bufferbloat?"
+choices:
+  - text: "It drops harmless bursts, and the right size changes with every link speed and RTT"
+    correct: true
+    why: "A packet count is the wrong unit: 30 packets is 36 ms at 10 Mbit/s and 0.36 ms at 1 Gbit/s. Active queue management judges by time instead."
+  - text: "It makes the upload much slower"
+    why: "The upload still ran at 9.86 Mbit/s."
+  - text: "Pings still take over 300 ms"
+    why: "Pings fell to about 48 ms with the short queue."
+```
+
+## Verify
+
+```console
+labctl check tcp-queues-ecn-bufferbloat
+```
+
+## Security lens
+
+- A big queue lets any one sender, a backup or a single upload, add a second of delay for everyone
+  sharing the link. No attack needed, just a busy colleague.
+- Notice it: ping while the link is busy, not idle; `tc -s qdisc` on the router shows the `backlog`.
+- Stop it: active queue management and per-flow queues (next lab), on the router in front of the
+  slow link, which is where the queue builds.
+
+## Further consideration
+
+1. Home routers often have the bloated queue in the cable or Digital Subscriber Line (DSL) modem, which you can't change. How
+   can a router you *do* control move the queue to itself?
+2. Why is "add more buffer" the wrong answer to packet loss on a link that's simply full?
+
+## Reference
+
+- [Gettys and Nichols, "Bufferbloat: Dark Buffers in the Internet", ACM Queue 2011](https://queue.acm.org/detail.cfm?id=2071893): the name and the problem
+- [RFC 7567 §2](https://www.rfc-editor.org/rfc/rfc7567#section-2): why large queues hurt, and what AQM is for
+- [tc-pfifo(8)](https://man7.org/linux/man-pages/man8/tc-pfifo.8.html) and [tc-htb(8)](https://man7.org/linux/man-pages/man8/tc-htb.8.html): the queue and the shaper on `r1`
+
+- [ITU-T G.114](https://www.itu.int/rec/T-REC-G.114): one-way transmission time limits for voice
+- [tc(8)](https://man7.org/linux/man-pages/man8/tc.8.html): `Sent`, `dropped`, `overlimits`, `backlog`
+- [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_limit_output_bytes`
+- [Linux `tcp_output.c` v6.8](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp_output.c?h=v6.8): `tcp_small_queue_check()`, the TCP Small Queues limit
+- [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_limit_output_bytes`, default 4 MB
+- [Linux sysctl/net](https://docs.kernel.org/admin-guide/sysctl/net.html): `default_qdisc`, default `pfifo_fast`
+- [systemd `sysctl.d/50-default.conf`](https://github.com/systemd/systemd/blob/main/sysctl.d/50-default.conf): sets `net.core.default_qdisc = fq_codel`
+- [Linux `sysfs-class-net-queues` ABI v6.8](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/Documentation/ABI/testing/sysfs-class-net-queues?h=v6.8): `byte_queue_limits` under `/sys/class/net/<dev>/queues/tx-<n>/`
+- [Flent, the FLExible Network Tester](https://flent.org/): the RRUL test
+- [draft-ietf-ippm-responsiveness](https://datatracker.ietf.org/doc/draft-ietf-ippm-responsiveness/): Responsiveness under Working Conditions, round trips per minute

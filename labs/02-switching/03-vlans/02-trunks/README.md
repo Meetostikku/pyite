@@ -1,0 +1,290 @@
+# Many VLANs on one cable: 802.1Q trunks
+
+## Scenario
+
+Both switches now have Sales and Engineering ports, but the cable between them only carries the
+default VLAN 1 (a virtual LAN: a separate local area network in software), so nobody in room A can reach room B. One cable per VLAN would work for two VLANs; not
+for fifty. In this lab you make that cable carry both. Each department keeps its
+own Internet Protocol (IP) subnet.
+
+| Node | Department | VLAN | IP address | Plugged into |
+|---|---|---|---|---|
+| `pc1`, `pc3` | Sales | 10 | `192.168.10.11`, `.13` | sw1 eth1, sw2 eth1 |
+| `pc2`, `pc4` | Engineering | 20 | `192.168.20.12`, `.14` | sw1 eth2, sw2 eth2 |
+
+## Concepts for this lab
+
+In `switching-vlans-access`, you saw how access ports isolate broadcast domains on one switch by
+classifying untagged frames with a Port VLAN ID (PVID) (see `switching-reading-ethernet-vlans` for
+the complete walkthrough). This lab extends VLANs across *multiple* switches over a single cable
+using **802.1Q trunking**.
+
+**Why trunks need an explicit tag.** On an access port, the switch knows a frame's VLAN from the
+physical port it arrived on. On a link carrying both Sales (VLAN 10) and Engineering (VLAN 20)
+between `sw1` and `sw2`, the physical port alone cannot tell the two departments apart. A **trunk**
+solves this by inserting a 4-byte **802.1Q tag** into the Ethernet header immediately after the
+source Media Access Control (MAC) address (Institute of Electrical and Electronics Engineers
+(IEEE) 802.1Q-2022 §9.6).
+
+**The four fields inside an 802.1Q tag.** Every tagged frame on the wire carries:
+
+| Field | Bits | Value in this lab | Purpose |
+|---|---|---|---|
+| **TPID** (Tag Protocol Identifier) | 16 | `0x8100` | Signals that the next 2 bytes are an 802.1Q tag; the original EtherType (e.g. `0x0800` for IPv4) moves 4 bytes to the right |
+| **PCP** (Priority Code Point) | 3 | `0` (range `0`–`7`) | Layer 2 class-of-service priority for Quality of Service (QoS) queueing |
+| **DEI** (Drop Eligible Indicator) | 1 | `0` | Marks frames that may be dropped first during congestion (formerly Canonical Format Indicator (CFI)) |
+| **VID** (VLAN Identifier) | 12 | `10` or `20` | Identifies the VLAN (`1`–`4094`; `0` is priority-tagged only, `4095` is reserved) |
+
+```figure
+type: header
+title: 802.1Q tag (IEEE 802.1Q), carrying Engineering (VLAN 20)
+fields:
+  - {name: Tag Protocol Identifier, short: TPID, bits: 16, value: "0x8100", about: "Signals that the next 2 bytes are an 802.1Q tag, not the EtherType"}
+  - {name: Priority Code Point, short: PCP, bits: 3, value: 0, about: "Layer 2 class-of-service priority (0–7)"}
+  - {name: Drop Eligible Indicator, short: DEI, bits: 1, value: 0, about: "Marks frames eligible to be dropped first under congestion"}
+  - {name: VLAN Identifier, short: VID, bits: 12, value: 20, highlight: true, about: "Identifies the VLAN (1–4094)"}
+```
+
+PCP, DEI and VID together form the 16-bit **Tag Control Information (TCI)**. Adding 4 bytes raises
+the maximum standard Ethernet frame size from 1,518 bytes (14-byte header + 1,500-byte payload +
+4-byte Frame Check Sequence (FCS)) to **1,522 bytes**.
+
+**Tagging on egress, stripping on ingress.** End hosts never see 802.1Q tags. When `pc2` sends an
+untagged frame to `sw1` `eth2` (PVID 20), `sw1` forwards it out trunk `eth3` and **pushes** a tag
+with `VID = 20`. When `sw2` receives that tagged frame on `eth3`, it checks whether VLAN 20 is
+allowed on `eth3` (dropping the frame if not), looks up the destination in VLAN 20's MAC table,
+and **strips** the tag as the frame exits access port `eth2` to `pc4`.
+
+**Independent VLAN Learning (IVL).** Because each VLAN keeps its own forwarding database (FDB),
+every entry in a VLAN-aware switch is keyed by `(VLAN, MAC)`. The same MAC address can legally
+appear in two different VLANs on different ports without colliding.
+
+## Before you start
+
+- `switching-vlans-access`: VLANs and access ports.
+
+## Trunks and tags
+
+Frames crossing a shared cable carry a small label saying which VLAN they belong to. A link that
+carries several VLANs this way is a **trunk**, and the label is a **tag**. The tag is defined by the
+Institute of Electrical and Electronics Engineers (IEEE) in 802.1Q (§9). It's 4 bytes, inserted into
+the Ethernet frame right after the source Media Access Control (MAC) address:
+
+```figure
+type: header
+title: 802.1Q tag fields (IEEE 802.1Q §9.6)
+fields:
+  - {name: Tag Protocol Identifier, short: TPID, bits: 16, value: "0x8100", about: "Marks the next 2 bytes as an 802.1Q tag"}
+  - {name: Priority Code Point, short: PCP, bits: 3, about: "Layer 2 class-of-service priority (0–7)"}
+  - {name: Drop Eligible Indicator, short: DEI, bits: 1, about: "Marks frames that may be dropped first under congestion"}
+  - {name: VLAN Identifier, short: VID, bits: 12, highlight: true, about: "Identifies the VLAN (1–4094; 0 and 4095 reserved)"}
+```
+
+The VLAN ID is 12 bits, so a network can have up to 4094 VLANs (0 and 4095 are reserved). The
+priority bits are for quality of service, and `D` marks a frame that may be dropped first.
+
+The switch adds the tag as a frame leaves through a trunk and removes it as the frame leaves through
+an access port, so the PCs never see one. In Linux, a VLAN listed on a port *without* "Egress
+Untagged" is carried tagged: sw1's eth3 lists VLANs 10 and 20 with no flags.
+
+```show
+title: Each department's broadcasts stay in its own VLAN
+text: Once the trunk carries both VLANs, a Sales broadcast reaches only Sales, and an Engineering one only Engineering.
+simulate:
+  - caption: "pc1, in Sales (VLAN 10), sends a broadcast into sw1. sw1 floods it only to ports in VLAN 10. That includes the trunk, so the frame crosses to sw2 with an 802.1Q tag saying VLAN 10. pc2, in VLAN 20 on the same switch, gets nothing."
+    send:
+      - path: [pc1, sw1, sw2]
+        label: "Sales broadcast · tag 10"
+        color: "#1c7ed6"
+        pdu: {proto: Ethernet broadcast, Destination MAC: ff:ff:ff:ff:ff:ff, 802.1Q VLAN: 10 (on the trunk only)}
+        tag: [802.1Q VLAN]
+  - caption: "sw2 reads the tag, removes it and floods the frame only to VLAN 10's access port. pc3 gets it untagged; pc4, in VLAN 20, does not."
+    send:
+      - {from: sw2, to: pc3, label: "Sales broadcast", color: "#1c7ed6"}
+  - caption: "The same happens for Engineering. pc2's broadcast crosses the trunk tagged VLAN 20 and reaches only pc4. Two departments share both switches and the cable, but not their broadcasts."
+    send:
+      - path: [pc2, sw1, sw2, pc4]
+        label: "Engineering broadcast"
+        color: "#e8590c"
+        pdu: {proto: Ethernet broadcast, Destination MAC: ff:ff:ff:ff:ff:ff, 802.1Q VLAN: 20 (on the trunk only)}
+        tag: [802.1Q VLAN]
+```
+
+**Predict.** Once the trunk is up, where will you find a tag: on the sw1–sw2 cable, on pc2's cable,
+or both?
+
+**Task 1.** Make sw2's eth3 a trunk that carries VLANs 10 and 20, tagged, to match sw1.
+
+```bash on:sw2
+bridge vlan add dev eth3 vid 10
+bridge vlan add dev eth3 vid 20
+bridge vlan show dev eth3
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    interface GigabitEthernet1/0/3
+     switchport mode trunk
+     switchport trunk allowed vlan 10,20
+    show interfaces trunk
+  doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide/configure-vlan-trunks.html
+junos:
+  cmd: |
+    set interfaces ge-0/0/3 unit 0 family ethernet-switching interface-mode trunk vlan members [ sales engineering ]
+    show ethernet-switching interface ge-0/0/3
+  doc: https://www.juniper.net/documentation/en_US/junos/topics/task/configuration/bridging-vlans-ex-series-cli-els.html
+eos:
+  cmd: |
+    interface Ethernet3
+     switchport mode trunk
+     switchport trunk allowed vlan 10,20
+    show interfaces trunk
+  doc: https://www.arista.com/en/um-eos/eos-virtual-lans-vlans
+```
+
+Run both ping tests. Then open **Capture** on the sw1–sw2 link with the filter `icmp`, run **pc2
+pings pc4 (Engineering)** and click a packet:
+
+```text
+802.1Q Virtual LAN, PRI: 0, DEI: 0, ID: 20
+    .... 0000 0001 0100 = ID: 20
+    Type: IPv4 (0x0800)
+```
+
+Read those three Wireshark lines: `PRI: 0` is the 3-bit PCP field (default priority); `DEI: 0` is
+the 1-bit Drop Eligible Indicator; `ID: 20` (`0000 0001 0100` in binary, `0x014` in hex) is the
+12-bit VID; and `Type: IPv4 (0x0800)` is the original EtherType that follows the 4-byte tag.
+
+Capture the same ping on the pc2–sw1 link: no 802.1Q line at all.
+
+Compare the frame lengths, too. A default `ping` packet is 84 bytes of IP (20-byte IP header,
+8-byte Internet Control Message Protocol (ICMP) header, 56 bytes of data), so with the 14-byte Ethernet header it is a 98-byte frame on
+pc2's cable and 102 bytes on the trunk: the 4 extra bytes are the tag. (Captures leave out the FCS.)
+
+### What happened
+
+Both pings work. sw1 tags pc2's frame with ID 20 as it leaves eth3. sw2 accepts it, because eth3 is
+now in VLAN 20, and strips the tag as the frame leaves eth2 for pc4. The MAC tables in the **Switch**
+views now show a VLAN for every entry: each VLAN has its own table, so one MAC address could appear
+in two VLANs on two different ports.
+
+Step through pc2's ping to pc4 again, watching where the tag appears and disappears, and how sw2
+files what it learns.
+
+```show
+title: The tag lives only on the trunk
+text: Simulated. Both ends of the sw1–sw2 cable now carry VLANs 10 and 20 tagged.
+start:
+  ports:
+    sw1:eth3: "10,20 tagged"
+    sw2:eth3: "10,20 tagged"
+    sw1:eth2: {text: "PVID 20", tone: warn}
+    sw2:eth2: {text: "PVID 20", tone: warn}
+tables:
+  "sw2: MAC table":
+    columns: [VLAN and MAC, port]
+    rows: []
+simulate:
+  - caption: pc2 sends the echo request as an ordinary frame, with no tag; that's why your capture on pc2's cable had no 802.1Q line. sw1 puts it in VLAN 20 from eth2's PVID.
+    send: [{from: pc2, to: sw1, label: "no tag", color: "#e8590c"}]
+  - caption: The egress interface eth3 carries VLAN 20 tagged, so sw1 inserts the 4-byte tag, TPID 0x8100 and VID 20, after the source MAC. That is the line you read in the capture.
+    send: [{from: sw1, to: sw2, label: "tag ID 20", color: "#e8590c"}]
+  - caption: sw2's eth3 is now a member of VLAN 20, so the frame is allowed in. sw2 learns pc2's MAC in its VLAN 20 table, then removes the tag as the frame leaves eth2, an access port, for pc4.
+    send: [{from: sw2, to: pc4, label: "no tag", color: "#e8590c"}]
+    tables: {"sw2: MAC table": {set: [["20 · pc2", eth3]]}}
+  - caption: pc4's reply makes the same trip the other way, tagged ID 20 only on the trunk. A Sales frame would cross the same cable tagged ID 10 and be looked up in a separate VLAN 10 table.
+    send: [{path: [pc4, sw2, sw1, pc2], label: "reply", color: "#c2255c"}]
+    tables: {"sw2: MAC table": {set: [["20 · pc4", eth2]]}}
+```
+
+```quiz
+question: "pc2 pings pc4. On which cables does the echo request carry an 802.1Q tag?"
+choices:
+  - text: "Only on the sw1–sw2 trunk"
+    correct: true
+    why: "sw1 adds the tag as the frame leaves its trunk port and sw2 removes it as the frame leaves the access port. The PCs' own cables carry plain frames."
+  - text: "On every cable, so each switch knows the VLAN"
+    why: "On an access port the switch knows the VLAN from the port's PVID, so no tag is needed there, and PCs don't expect one."
+  - text: "On pc2's cable and the trunk, because pc2 is in VLAN 20"
+    why: "pc2 doesn't know it is in VLAN 20; it sends untagged. Your capture on the pc2–sw1 link showed no 802.1Q line."
+```
+
+```quiz
+question: "Before Task 1, sw2's eth3 was only in VLAN 1. Why does adding VLANs 10 and 20 to it, with no PVID change, make both pings work?"
+choices:
+  - text: "A port must be a member of a VLAN to accept that VLAN's tagged frames, and sw1 was already sending them tagged"
+    correct: true
+    why: "sw1's eth3 already carried 10 and 20 tagged. Making sw2's eth3 a member of both lets the tagged frames in, and the tag tells sw2 which VLAN each belongs to."
+  - text: "It makes VLAN 10 the native VLAN of the trunk"
+    why: "The commands added VLANs 10 and 20 without `pvid` or `untagged`, so they are carried tagged. The native VLAN is still 1."
+  - text: "It merges VLANs 10 and 20 into one LAN on the trunk"
+    why: "The tag keeps them apart on the shared cable, and each VLAN still has its own MAC table. Sales and Engineering remain separate LANs."
+```
+
+<details class="deeper"><summary>Going deeper: access and trunk on other switches</summary>
+
+Linux has no "access" or "trunk" mode: a port's role follows from its VLAN list. Most vendors'
+command lines say `access` and `trunk` instead, but the switch ends up in the same state. The tag
+also makes a frame 4 bytes longer, which is why 1522 bytes is sometimes quoted as Ethernet's maximum
+frame size instead of 1518.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: how trunks go wrong in production</summary>
+
+Trunks fail in a handful of well-known ways, and each looks different from the switch.
+
+- **Allowed-list mismatch.** One end carries VLAN 30, the other doesn't. Frames tagged 30 are
+  dropped by ingress filtering at the far end, silently. You saw exactly this in the last lab: a
+  VLAN that works on each switch but not across. Compare both ends' VLAN lists.
+- **Maximum Transmission Unit (MTU) on the path.** A 1500-byte packet becomes a 1522-byte frame once tagged. IEEE 802.3 has
+  allowed that size since 1998, but a device in the middle that only allows 1518 drops full-size
+  tagged frames while small pings pass. The symptom:
+  ping works, file copies hang.
+- **Trunk negotiation.** Cisco's Dynamic Trunking Protocol (DTP) lets a port become a trunk if the
+  other end asks. An attacker's PC that speaks DTP turns its access port into a trunk ("switch
+  spoofing") and reaches every VLAN. The fix is to set PC ports to access and turn negotiation off.
+  Linux bridges and SR Linux never negotiate trunks.
+- **VLAN sprawl.** Carrying every VLAN on every trunk means every broadcast in every VLAN reaches
+  every switch, and a loop in one VLAN floods them all. Pruning trunks to the VLANs each switch
+  needs keeps faults local. The Multiple VLAN Registration Protocol (MVRP, IEEE 802.1Q clause 11)
+  can prune automatically, or you list each trunk's VLANs by hand.
+
+**Why a capture on Linux still shows the tag.** Linux network cards (and veth pairs) often hand the
+tag to the kernel as metadata rather than leaving it in the bytes, so the packet data the bridge
+works on has no tag in it. The capture library rebuilds the tag from that metadata, which is why
+Wireshark still shows the 802.1Q line on the trunk.
+
+</details>
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check switching-vlans-trunks
+```
+
+## Security lens
+
+- A trunk accepts tagged frames for every VLAN it carries. If a PC's port is left as a trunk, the PC
+  can send tagged frames straight into any of those VLANs.
+- Notice it: `bridge vlan show` lists more than one VLAN on a port where a single machine is
+  plugged in.
+- Stop it: PC ports are access ports, and a trunk carries only the VLANs the far switch needs.
+
+## Further consideration
+
+1. A trunk can carry every VLAN everywhere, or only what each switch needs. What do you gain and lose
+   each way as a campus grows to hundreds of VLANs?
+2. 4094 VLANs is plenty for a building, not for a cloud provider with a hundred thousand customers.
+   What would you put in place of a 12-bit ID? (The data center module answers this with Virtual Extensible LAN, VXLAN.)
+
+## Reference
+
+- [IEEE 802.1Q-2022](https://standards.ieee.org/ieee/802.1Q/10323/): §9 the tag format
+- [bridge(8)](https://man7.org/linux/man-pages/man8/bridge.8.html): tagged VLANs on a port
+- [Wireshark: VLAN](https://wiki.wireshark.org/VLAN): capturing and reading 802.1Q tags
+- [VLAN hopping](https://en.wikipedia.org/wiki/VLAN_hopping): switch spoofing through DTP and the `switchport nonegotiate` fix (Going deeper: trunks in production)
+- [libpcap `pcap-linux.c`](https://github.com/the-tcpdump-group/libpcap/blob/master/pcap-linux.c): rebuilding the VLAN tag from `PACKET_AUXDATA` metadata (Going deeper: trunks in production)

@@ -1,0 +1,265 @@
+/* viewer-history.css: styles for the viewer's History sidebar tab and SVG packet animations */
+
+.vh-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  gap: 5px;
+  font-size: calc(12px * var(--ui-scale, 1));
+}
+.vh-root > * { flex: none; }
+
+/* top action bar: Record data + pcap download */
+.vh-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.vh-bar .vh-recdata {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: calc(11.5px * var(--ui-scale, 1));
+  padding: 3px 8px;
+}
+.vh-bar .vh-recdata.recording {
+  border-color: var(--bad);
+  color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 10%, transparent);
+}
+.vh-bar a.vh-btn {
+  flex: none;
+  text-decoration: none;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: calc(11.5px * var(--ui-scale, 1));
+  white-space: nowrap;
+}
+.vh-bar a.vh-btn:hover { border-color: var(--accent); }
+
+/* timeline */
+.vh-timeline {
+  width: 100%;
+  height: 32px;
+  display: block;
+  cursor: crosshair;
+  border-radius: 4px;
+  user-select: none;
+}
+.vh-timeline .zr {
+  fill: color-mix(in srgb, var(--accent) 25%, transparent);
+  stroke: var(--accent);
+  stroke-width: 1;
+}
+.vh-axis {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: calc(11px * var(--ui-scale, 1));
+  font-variant-numeric: tabular-nums;
+  margin-top: -2px;
+}
+.vh-axis .vh-axmid {
+  flex: 1;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vh-axis .tl-hint { opacity: .75; }
+.vh-axis a.unzoom { color: var(--accent); }
+
+/* replay + filters */
+.vh-ctl {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.vh-ctl button.play {
+  padding: 2px 8px;
+  font-size: calc(11.5px * var(--ui-scale, 1));
+}
+.vh-ctl select.f-speed {
+  width: auto;
+  padding: 2px 4px;
+  font-size: calc(11.5px * var(--ui-scale, 1));
+}
+.vh-ctl .vh-grplbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: calc(11.5px * var(--ui-scale, 1));
+  cursor: pointer;
+}
+.vh-ctl .vh-grplbl input { margin: 0; }
+.vh-ctl .vh-cnt {
+  margin-left: auto;
+  font-size: calc(11px * var(--ui-scale, 1));
+  font-variant-numeric: tabular-nums;
+}
+
+.vh-filters {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 4px;
+}
+.vh-filters select {
+  min-width: 0;
+  width: 100%;
+  padding: 2px 4px;
+  font-size: calc(11.5px * var(--ui-scale, 1));
+}
+
+/* event list */
+.vh-evlist {
+  flex: 1 1 0;
+  min-height: 110px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+}
+.vh-empty {
+  padding: 12px 6px;
+}
+.vh-ev, .vh-grp {
+  padding: 4px 7px;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.vh-ev:last-child, .vh-grp:last-child { border-bottom: none; }
+.vh-ev:hover, .vh-grp:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.vh-grp { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.vh-ev.member {
+  padding-left: 16px;
+  border-left: 2px solid color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.vh-ev.sel {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.vh-r1, .vh-r2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.vh-r1 { line-height: 1.3; }
+.vh-r2 {
+  margin-top: 1px;
+  font-size: calc(11px * var(--ui-scale, 1));
+  line-height: 1.25;
+}
+.vh-t {
+  flex: none;
+  font-size: calc(11px * var(--ui-scale, 1));
+  font-variant-numeric: tabular-nums;
+}
+.vh-proto {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vh-proto .caret { display: inline-block; width: 1em; }
+.vh-proto .sw {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+.vh-proto .pill {
+  font-size: calc(10px * var(--ui-scale, 1));
+  padding: 0 4px;
+}
+.vh-lk {
+  flex: none;
+  font-size: calc(11px * var(--ui-scale, 1));
+  max-width: 40%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vh-addr, .vh-dur {
+  flex: none;
+  max-width: 55%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vh-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* packet decode */
+.vh-decode {
+  flex: 0 1 44%;
+  min-height: 110px;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+  padding-top: 5px;
+  overflow: hidden;
+}
+.vh-dhead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.vh-dhead .vh-dmeta {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: calc(11px * var(--ui-scale, 1));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vh-dhead .dx {
+  flex: none;
+  padding: 1px 5px;
+  font-size: calc(11px * var(--ui-scale, 1));
+}
+.vh-decode pre {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  background: var(--code);
+  border-radius: 4px;
+  font-size: calc(11px * var(--ui-scale, 1));
+  line-height: 1.35;
+  white-space: pre;
+}
+
+/* SVG packet animation on the viewer map */
+#vHistPkts { pointer-events: none; }
+line.vh-pkt-link {
+  stroke-width: calc(4px * var(--k));
+  stroke-linecap: round;
+}
+circle.vh-pkt-dot {
+  stroke: var(--panel);
+  stroke-width: calc(1.5px * var(--k));
+}
+text.vh-pkt-lbl {
+  font-size: calc(10.5px * var(--k));
+  font-weight: 600;
+  fill: var(--ink);
+  paint-order: stroke;
+  stroke: var(--panel);
+  stroke-width: calc(3px * var(--k));
+}

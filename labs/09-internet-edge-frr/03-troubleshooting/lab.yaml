@@ -1,0 +1,161 @@
+title: Internet edge troubleshooting
+level: expert
+duration: 90
+tags: [bgp, rpki, rov, gtsm, route-leaks, maximum-prefix, troubleshooting, frr]
+summary: Work three customer tickets on an ISP edge router, where each fix can uncover the next problem.
+objectives:
+  - Work from a customer's symptom to the cause using BGP state, received routes and RPKI validation
+  - Restore customer sessions without weakening the edge's protections
+  - Find why traffic takes an unexpected path and stop it at the right place
+  - Confirm each fix from the customer's point of view
+
+topology:
+  nodes:
+    client: {kind: host, config: client.sh, label: "client · your users", pos: [60, 220]}
+    edge: {kind: frr, config: edge.conf, label: "edge · AS65001 (you)", pos: [260, 220]}
+    cache: {kind: host, config: cache.sh, label: "cache · RPKI RTR", pos: [260, 400]}
+    cust-a: {kind: frr, config: cust-a.conf, label: "cust-a · AS65010", pos: [470, 60]}
+    office-a: {kind: host, config: office-a.sh, label: "office-a", pos: [680, 60]}
+    cust-c: {kind: frr, config: cust-c.conf, label: "cust-c · AS65020", pos: [470, 220]}
+    office-c: {kind: host, config: office-c.sh, label: "office-c", pos: [680, 160]}
+    isp2: {kind: frr, config: isp2.conf, label: "isp2 · AS65002", pos: [680, 290]}
+    cdn: {kind: frr, config: cdn.conf, label: "cdn · AS65003", pos: [470, 400]}
+    web: {kind: host, config: web.sh, label: "web · CDN server", pos: [680, 420]}
+  links:
+    - edge:eth1 -- cust-a:eth1
+    - edge:eth2 -- cust-c:eth1
+    - edge:eth3 -- cdn:eth1
+    - edge:eth4 -- client:eth1
+    - edge:eth5 -- cache:eth1
+    - cust-a:eth2 -- office-a:eth1
+    - cust-c:eth2 -- isp2:eth1
+    - cust-c:eth3 -- office-c:eth1
+    - isp2:eth2 -- cdn:eth2
+    - cdn:eth3 -- web:eth1
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: edge ↔ cust-a (provider ↔ customer)
+    hosts:
+      - {ip: 10.0.1.0, node: edge, iface: eth1}
+      - {ip: 10.0.1.1, node: cust-a, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: edge ↔ cust-c (provider ↔ customer)
+    hosts:
+      - {ip: 10.0.2.0, node: edge, iface: eth2}
+      - {ip: 10.0.2.1, node: cust-c, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: edge ↔ cdn (peers)
+    hosts:
+      - {ip: 10.0.3.0, node: edge, iface: eth3}
+      - {ip: 10.0.3.1, node: cdn, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: isp2 ↔ cust-c (provider ↔ customer)
+    hosts:
+      - {ip: 10.0.4.0, node: isp2, iface: eth1}
+      - {ip: 10.0.4.1, node: cust-c, iface: eth2}
+  - prefix: 10.0.5.0/31
+    use: p2p
+    description: isp2 ↔ cdn (peers)
+    hosts:
+      - {ip: 10.0.5.0, node: isp2, iface: eth2}
+      - {ip: 10.0.5.1, node: cdn, iface: eth2}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: loopbacks
+    hosts:
+      - {ip: 10.255.0.1, node: edge, iface: lo}
+      - {ip: 10.255.0.2, node: isp2, iface: lo}
+      - {ip: 10.255.0.3, node: cdn, iface: lo}
+      - {ip: 10.255.0.10, node: cust-a, iface: lo}
+      - {ip: 10.255.0.20, node: cust-c, iface: lo}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: your users
+    hosts:
+      - {ip: 192.168.1.1, node: edge, iface: eth4}
+      - {ip: 192.168.1.10, node: client, iface: eth1}
+  - prefix: 192.168.9.0/24
+    use: lan
+    description: edge's RPKI cache
+    hosts:
+      - {ip: 192.168.9.1, node: edge, iface: eth5}
+      - {ip: 192.168.9.10, node: cache, iface: eth1}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: Customer A's prefix
+    hosts:
+      - {ip: 203.0.113.1, node: cust-a, iface: eth2}
+      - {ip: 203.0.113.10, node: office-a, iface: eth1}
+  - prefix: 198.18.0.0/24
+    use: lan
+    description: Customer C's main office (198.18.0.0/20 is theirs)
+    hosts:
+      - {ip: 198.18.0.1, node: cust-c, iface: eth3}
+      - {ip: 198.18.0.10, node: office-c, iface: eth1}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: the CDN's servers
+    hosts:
+      - {ip: 198.51.100.1, node: cdn, iface: eth3}
+      - {ip: 198.51.100.10, node: web, iface: eth1}
+
+checks:
+  - name: "Ticket 1: Customer A's BGP session is established"
+    node: edge
+    cmd: show bgp neighbors 10.0.1.1
+    contains: "BGP state = Established"
+    hint: Compare what each end expects of the other before the TCP session can open. Don't remove protections to get it up.
+  - name: "Ticket 1: client reaches Customer A's office (203.0.113.10)"
+    node: client
+    via: sh
+    cmd: curl -s -m 3 http://203.0.113.10/
+    contains: hello from office-a
+    hint: An established session isn't the end. Is the customer's route in edge's table, and if not, why not?
+  - name: "Ticket 2: Customer C's BGP session is established"
+    node: edge
+    cmd: show bgp neighbors 10.0.2.1
+    contains: "BGP state = Established"
+    hint: Read edge's reason for the last reset, then compare it with what the customer now announces.
+  - name: "Ticket 2: client reaches Customer C's office (198.18.0.10)"
+    node: client
+    via: sh
+    cmd: curl -s -m 3 http://198.18.0.10/
+    contains: hello from office-c
+    hint: Check the session is up and stays up.
+  # ticket 3 only shows once Customer C is back (ticket 2), so the check needs both: until then it would pass by accident
+  - name: "Ticket 3: edge reaches the CDN over its peering link, with Customer C online"
+    node: edge
+    via: sh
+    cmd: ip route get 198.51.100.10 | grep -q 'via 10.0.3.1 ' && vtysh -c 'show bgp neighbors 10.0.2.1' | grep -q 'BGP state = Established' && echo CDN_DIRECT
+    contains: CDN_DIRECT
+    hint: Who is announcing the CDN's prefix to you, and should they be?
+  - name: "Ticket 3: Customer C still receives the CDN's prefix from edge"
+    node: cust-c
+    cmd: show bgp ipv4 unicast neighbors 10.0.2.0 routes
+    contains: 198.51.100.0/24
+    hint: Stop the leak where it enters your network, not by blocking the customer's other routes.
+
+  - name: "Baseline: your edge's protections are all still in place"
+    node: edge
+    cmd: show running-config
+    regex: '(?s)(?=.*neighbor 10\.0\.1\.1 ttl-security hops 1)(?=.*route-map CUST-IN deny 10\n match rpki invalid)(?=.*neighbor 10\.0\.2\.1 maximum-prefix)'
+    hint: Fix the cause, not the safety net. Every protection edge had before you started must still be configured.
+
+tests:
+  - name: "edge's BGP neighbors"
+    node: edge
+    cmd: show bgp ipv4 unicast summary
+    description: Every session on edge with its state and prefix count.
+  - name: "Trace the path to the CDN"
+    node: client
+    cmd: traceroute -n -q1 -w1 198.51.100.10
+    description: Show which networks client's packets cross to reach 198.51.100.10.
+  - name: "Who announces the CDN's prefix to edge?"
+    node: edge
+    cmd: show bgp ipv4 unicast 198.51.100.0/24
+    description: Every path edge knows for 198.51.100.0/24 and which one it chose.

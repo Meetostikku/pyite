@@ -1,0 +1,121 @@
+title: IPv4 addresses, subnets and gateways
+level: foundation
+duration: 60
+tags: [ipv4, subnetting, mask, prefix, gateway, arp, rfc1918]
+summary: Give hosts working addresses, find out why a wrong gateway or mask breaks them, and carve a subnet by hand.
+objectives:
+  - Read an address and prefix length and say which addresses share its subnet
+  - Explain how a host decides between delivering directly and sending to its gateway
+  - Explain what ARP does and see it in a capture
+  - Diagnose a wrong gateway and a wrong mask from their symptoms
+  - Work out a subnet's network, broadcast and usable addresses by hand
+
+topology:
+  nodes:
+    pc1: {kind: host, config: pc1.sh, label: "pc1", pos: [60, 80]}
+    pc2: {kind: host, config: pc2.sh, label: "pc2", pos: [60, 200]}
+    pc3: {kind: host, config: pc3.sh, label: "pc3 · new", pos: [60, 320]}
+    sw1: {kind: host, config: sw1.sh, label: "sw1 · switch", pos: [250, 200]}
+    r1:
+      kind: frr
+      config: r1.conf
+      label: "r1 · router"
+      pos: [450, 200]
+      exec:
+        - ip link set eth1 mtu 1500
+        - ip link set eth2 mtu 1500
+        - ip link set eth3 mtu 1500
+    server: {kind: host, config: server.sh, label: "server", pos: [650, 120]}
+    labc: {kind: host, config: labc.sh, label: "labc · new LAN", pos: [650, 300]}
+  links:
+    - pc1:eth1 -- sw1:eth1
+    - pc2:eth1 -- sw1:eth2
+    - pc3:eth1 -- sw1:eth3
+    - sw1:eth4 -- r1:eth1
+    - r1:eth2 -- server:eth1
+    - r1:eth3 -- labc:eth1
+
+ipam:
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: LAN A, shared by pc1, pc2, pc3 and r1 through sw1
+    hosts:
+      - {ip: 192.168.10.1, node: r1, iface: eth1}
+      - {ip: 192.168.10.11, node: pc1, iface: eth1}
+      - {ip: 192.168.10.12, node: pc2, iface: eth1}
+      - {ip: 192.168.10.13, node: pc3, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: the server LAN
+    hosts:
+      - {ip: 192.168.20.1, node: r1, iface: eth2}
+      - {ip: 192.168.20.10, node: server, iface: eth1}
+  - prefix: 192.168.30.0/26
+    use: lan
+    description: LAN C, a /26 (work out the rest in Part 4)
+    hosts:
+      - {ip: 192.168.30.1, node: r1, iface: eth3}
+
+checks:
+  - name: "Baseline: pc1 reaches pc2 on the same LAN"
+    node: pc1
+    via: sh
+    cmd: ping -c2 -W1 192.168.10.12
+    contains: " 0% packet loss"
+    hint: Wait for the lab to finish starting.
+  - name: "Task 1: pc3 has 192.168.10.13/24"
+    node: pc3
+    via: sh
+    cmd: ip -4 -o addr show dev eth1
+    contains: 192.168.10.13/24
+    hint: ip addr add <address>/<prefix length> dev eth1
+  - name: "Task 1: pc3 reaches the server"
+    node: pc3
+    via: sh
+    cmd: ping -c2 -W1 192.168.20.10
+    contains: " 0% packet loss"
+    hint: Can pc3 reach r1? Does pc3 know where to send traffic for other subnets? (ip route)
+  - name: "Task 2: pc1 reaches the server"
+    node: pc1
+    via: sh
+    cmd: ping -c2 -W1 192.168.20.10
+    contains: " 0% packet loss"
+    hint: pc1 reaches its neighbours but nothing further. Read ip route and ip neigh on pc1.
+  - name: "Task 3: pc2 reaches the server"
+    node: pc2
+    via: sh
+    cmd: ping -c2 -W1 192.168.20.10
+    contains: " 0% packet loss"
+    hint: Capture on pc2's link while it pings the server. Who is pc2 asking for, and why?
+  - name: "Task 3: pc2's subnet matches the rest of LAN A"
+    node: pc2
+    via: sh
+    cmd: ip -4 -o addr show dev eth1
+    contains: 192.168.10.12/24
+    hint: Compare pc2's prefix length with pc1's.
+  - name: "Task 4: labc has the last usable address of LAN C, with the right mask"
+    node: labc
+    via: sh
+    cmd: ip -4 -o addr show dev eth1
+    regex: 'inet 192\.168\.30\.62/26 '
+    hint: Work out LAN C's broadcast address first. The last usable address is one below it.
+  - name: "Task 4: labc reaches the server"
+    node: labc
+    via: sh
+    cmd: ping -c2 -W1 192.168.20.10
+    contains: " 0% packet loss"
+    hint: labc needs a gateway, and the gateway must be inside labc's own subnet.
+
+tests:
+  - name: "pc1 pings pc2 (same LAN)"
+    node: pc1
+    cmd: ping -c3 -W1 192.168.10.12
+    description: Direct delivery inside LAN A.
+  - name: "pc1 pings the server (another LAN)"
+    node: pc1
+    cmd: ping -c3 -W1 192.168.20.10
+    description: Delivery through the gateway, if pc1 has the right one.
+  - name: "pc2 pings the server"
+    node: pc2
+    cmd: ping -c3 -W1 192.168.20.10
+    description: Watch the ARP requests on pc2's link while this runs.

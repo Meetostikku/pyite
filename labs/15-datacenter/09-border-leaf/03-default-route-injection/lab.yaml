@@ -1,0 +1,21 @@
+title: Default route injection into the EVPN fabric
+aliases: [dc-border-leaf-03-default-route-injection]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Originate a default route (0.0.0.0/0) from wan1, accept it on border1, and propagate it into EVPN Route Type 5 so leaf1 reaches external services without carrying full tables.
+objectives:
+  - Explain why compute leaves import a default route rather than a full external BGP table
+  - Configure default-originate on wan1 and permit 0.0.0.0/0 in border1's import-wan policy to reach 198.51.100.1
+
+checks:
+  - name: "Task 1: leaf1 installs the default route 0.0.0.0/0 in ip-vrf tenant-a via EVPN Route Type 5 from border1"
+    node: leaf1
+    cmd: show network-instance tenant-a route-table ipv4-unicast prefix 0.0.0.0/0
+    contains: "bgp-evpn"
+    hint: Ensure wan1 sends `default-originate` to 10.0.100.0 and border1's import-wan policy permits 0.0.0.0/0.
+
+  - name: "Task 1: h1 reaches simulated Internet service 198.51.100.1 via the EVPN default route"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 198.51.100.1
+    contains: " 0% packet loss"
+    hint: Check `show network-instance tenant-a route-table ipv4-unicast prefix 0.0.0.0/0` on leaf1 and border1.

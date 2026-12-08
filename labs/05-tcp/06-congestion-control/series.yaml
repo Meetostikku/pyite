@@ -1,0 +1,64 @@
+title: "Congestion control: Reno, CUBIC, BBR"
+level: advanced
+tags: [tcp, congestion-control, slow-start, cwnd, aimd, reno, cubic, bbr, fairness, netem, frr]
+summary: Watch two uploads find and share one bottleneck, with slow start, Reno's sawtooth, CUBIC's curve and BBR's model.
+
+# The viewer's Experiments tab (Ladder and Results): every TCP connection kept 5 minutes, drawn as a ladder (labctl/pyite/conversations.py)
+views:
+  - timeline: tcp
+
+topology:
+  nodes:
+    client1: {kind: host, config: client1.sh, label: "client1 · office", pos: [80, 110]}
+    client2: {kind: host, config: client2.sh, label: "client2 · office", pos: [80, 290]}
+    r1: {kind: frr, config: r1.conf, label: "r1 · office router", pos: [260, 200],
+         exec: ["ip link set eth1 mtu 1500", "ip link set eth2 mtu 1500", "ip link set eth3 mtu 1500", "tc qdisc replace dev eth2 root netem delay 20ms rate 10mbit limit 100"]}
+    r2: {kind: frr, config: r2.conf, label: "r2 · DC router", pos: [450, 200],
+         exec: ["ip link set eth1 mtu 1500", "ip link set eth2 mtu 1500", "tc qdisc replace dev eth1 root netem delay 20ms rate 10mbit limit 100"]}
+    server: {kind: host, config: server.sh, label: "server · iperf3 on 5201 and 5202", pos: [630, 200]}
+  links:
+    - client1:eth1 -- r1:eth1
+    - client2:eth1 -- r1:eth3
+    - r1:eth2 -- r2:eth1
+    - r2:eth2 -- server:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: office LAN 1
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: client1, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: office LAN 3
+    hosts:
+      - {ip: 192.168.3.1, node: r1, iface: eth3}
+      - {ip: 192.168.3.10, node: client2, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2, the WAN bottleneck (10 Mbit/s, 20 ms each way, 100-packet queue)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: data centre LAN
+    hosts:
+      - {ip: 192.168.2.1, node: r2, iface: eth2}
+      - {ip: 192.168.2.10, node: server, iface: eth1}
+
+# tests every lab of the series can run
+tests:
+  - name: "client1 uploads 10 s at up to 20 Mbit/s"
+    node: client1
+    cmd: iperf3 -c 192.168.2.10 -p 5201 -t 10 -b 20M -i 1
+    description: Twice what the bottleneck carries, so congestion control decides the rate.
+  - name: "client2 uploads 10 s at up to 20 Mbit/s"
+    node: client2
+    cmd: iperf3 -c 192.168.2.10 -p 5202 -t 10 -b 20M -i 1
+    description: Start it together with client1's to see how they share.
+  - name: "client1's congestion window, every 0.2 s"
+    node: client1
+    cmd: 'for i in $(seq 50); do ss -tni dst 192.168.2.10 | grep -o "cwnd:[0-9]*" | tail -1; sleep 0.2; done'
+    description: Run during an upload. cwnd is in segments of 1448 bytes.

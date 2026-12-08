@@ -1,0 +1,204 @@
+title: "Routing troubleshooting"
+level: intermediate
+duration: 60
+tags: [troubleshooting, routing, vrrp, static, administrative-distance, ospf, gre, mtu, srlinux, frr]
+summary: Work four tickets across a head office, its core and a branch joined by a tunnel, using gateway state, route tables and path tests as evidence.
+objectives:
+  - Work from a symptom to the router and the setting behind it, one hop at a time
+  - Read VRRP state on both gateways and say whether they agree who is master
+  - Explain why a route is in the table but not used, from its distance and its next hop
+  - Find a path that carries small packets but not large ones, and fix it on the routers you manage
+  - Confirm each fix from the user's point of view
+
+topology:
+  nodes:
+    h1: {kind: host, config: h1.sh, label: "h1 · head office PC", pos: [60, 200]}
+    sw1: {kind: host, config: sw1.sh, label: "office switch", pos: [190, 200]}
+    r1:
+      kind: frr
+      config: r1.conf
+      label: "FRR · gateway A"
+      pos: [330, 100]
+      exec: &gw
+        - ip route del default dev eth0
+        - ip link set eth1 mtu 1500
+        - ip link set eth2 mtu 1500
+        - ip link add vrrp4-1 link eth1 type macvlan mode bridge
+        - ip link set vrrp4-1 address 00:00:5e:00:01:01 addrgenmode none protodown on
+        - ip addr add 192.168.1.1/32 dev vrrp4-1
+        - ip link set vrrp4-1 up
+        - sysctl -qw net.ipv4.conf.eth1.arp_ignore=1 net.ipv4.conf.eth1.arp_announce=2
+    r2:
+      kind: frr
+      config: r2.conf
+      label: "FRR · gateway B"
+      pos: [330, 300]
+      exec: *gw
+    r3: {kind: srl, config: r3.cli, label: "SR Linux · core", pos: [480, 200]}
+    h2: {kind: host, config: h2.sh, label: "h2 · server", pos: [480, 340]}
+    r4:
+      kind: frr
+      config: r4.conf
+      label: "FRR · internet edge"
+      pos: [630, 200]
+      exec:
+        - ip route del default dev eth0
+        - ip link set eth1 mtu 1500
+        - ip link set eth2 mtu 1500
+        - ip link add gre1 type gre local 10.0.45.0 remote 10.0.56.1 ttl 64
+        - ip link set gre1 up
+    r5:
+      kind: frr
+      config: r5.conf
+      label: "FRR · ISP (not yours)"
+      pos: [780, 200]
+      exec:
+        - ip route del default dev eth0
+        - ip link set eth1 mtu 1500
+        - ip link set eth2 mtu 1400
+        - tc qdisc add dev eth1 clsact
+        - tc filter add dev eth1 egress protocol ip flower ip_proto icmp type 3 code 4 action drop
+    r6:
+      kind: frr
+      config: r6.conf
+      label: "FRR · branch router"
+      pos: [930, 200]
+      exec:
+        - ip route del default dev eth0
+        - ip link set eth1 mtu 1400
+        - ip link set eth2 mtu 1500
+        - ip link add gre1 type gre local 10.0.56.1 remote 10.0.45.0 ttl 64
+        - ip link set gre1 up
+    h3: {kind: host, config: h3.sh, label: "h3 · branch PC", pos: [1080, 200]}
+  links:
+    - h1:eth1 -- sw1:eth1
+    - sw1:eth2 -- r1:eth1
+    - sw1:eth3 -- r2:eth1
+    - r1:eth2 -- r3:e1-1
+    - r2:eth2 -- r3:e1-2
+    - r3:e1-3 -- r4:eth1
+    - r3:e1-4 -- h2:eth1
+    - r4:eth2 -- r5:eth1
+    - r5:eth2 -- r6:eth1
+    - r6:eth2 -- h3:eth1
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: head office LAN on sw1; .1 is the gateway (VRRP group 1)
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: vrrp4-1}
+      - {ip: 192.168.1.2, node: r1, iface: eth1}
+      - {ip: 192.168.1.3, node: r2, iface: eth1}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: server LAN (h2)
+    hosts:
+      - {ip: 192.168.2.1, node: r3, iface: e1-4}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: branch LAN (h3)
+    hosts:
+      - {ip: 192.168.3.1, node: r6, iface: eth2}
+      - {ip: 192.168.3.10, node: h3, iface: eth1}
+  - prefix: 10.0.13.0/31
+    use: p2p
+    description: r1 ↔ r3
+    hosts:
+      - {ip: 10.0.13.0, node: r1, iface: eth2}
+      - {ip: 10.0.13.1, node: r3, iface: e1-1}
+  - prefix: 10.0.23.0/31
+    use: p2p
+    description: r2 ↔ r3
+    hosts:
+      - {ip: 10.0.23.0, node: r2, iface: eth2}
+      - {ip: 10.0.23.1, node: r3, iface: e1-2}
+  - prefix: 10.0.34.0/31
+    use: p2p
+    description: r3 ↔ r4
+    hosts:
+      - {ip: 10.0.34.0, node: r3, iface: e1-3}
+      - {ip: 10.0.34.1, node: r4, iface: eth1}
+  - prefix: 10.0.45.0/31
+    use: p2p
+    description: r4 ↔ r5, the head office's public link
+    hosts:
+      - {ip: 10.0.45.0, node: r4, iface: eth2}
+      - {ip: 10.0.45.1, node: r5, iface: eth1}
+  - prefix: 10.0.56.0/31
+    use: p2p
+    description: r5 ↔ r6, the branch's public link
+    hosts:
+      - {ip: 10.0.56.0, node: r5, iface: eth2}
+      - {ip: 10.0.56.1, node: r6, iface: eth1}
+  - prefix: 10.0.100.0/31
+    use: p2p
+    description: GRE tunnel r4 ↔ r6
+    hosts:
+      - {ip: 10.0.100.0, node: r4, iface: gre1}
+      - {ip: 10.0.100.1, node: r6, iface: gre1}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: loopbacks (r1 .1, r2 .2, r3 .3, r4 .4)
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+      - {ip: 10.255.0.3, node: r3, iface: system0}
+      - {ip: 10.255.0.4, node: r4, iface: lo}
+
+checks:
+  - name: "Baseline: h1 reaches the server h2"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Check h1's gateway with `ip route` and `ip neigh`.
+
+  - name: "Task 1: the head office has one master gateway, and r2 is its backup"
+    node: r2
+    cmd: show vrrp 1 json
+    jq: '.[0].v4.status == "Backup"'
+    hint: Run `show vrrp` on both gateways and compare every line, not only the state.
+
+  - name: "Task 2: r1 sends head office traffic for the server straight to the core"
+    node: r1
+    cmd: show ip route 192.168.2.0/24 json
+    jq: '[.["192.168.2.0/24"][] | select(.selected) | .nexthops[].ip] == ["10.0.13.1"]'
+    hint: Run `show ip route 192.168.2.0/24` on r1. Which entry is selected, and why that one?
+
+  - name: "Task 3: h1 reaches the branch PC h3"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.3.10
+    contains: " 0% packet loss"
+    hint: Follow the packet from h1 towards h3 with traceroute. On the last router that answers, how does it plan to reach the next one?
+
+  - name: "Task 4: h3 downloads the whole 200 kB file from the server"
+    node: h3
+    via: sh
+    cmd: curl -s -m8 -o /dev/null -w 'bytes=%{size_download}\n' http://192.168.2.10/big
+    contains: "bytes=200000"
+    hint: Ping the server from h3 with growing sizes (`ping -M do -s N`), and from the head office side to h3. Where does a big packet stop?
+
+tests:
+  - name: "h1 → h2: traceroute"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+  - name: "h1 → h3: traceroute"
+    node: h1
+    cmd: traceroute -n -q1 -w1 -m8 192.168.3.10
+    trace: true
+  - name: "h3: small page from the server"
+    node: h3
+    cmd: curl -s -m5 http://192.168.2.10/
+  - name: "h3: 200 kB download from the server"
+    node: h3
+    cmd: curl -s -m10 -o /dev/null -w 'got %{size_download} bytes in %{time_total} s\n' http://192.168.2.10/big
+  - name: "Gateway state on r1"
+    node: r1
+    cmd: vtysh -c 'show vrrp summary'
+  - name: "Gateway state on r2"
+    node: r2
+    cmd: vtysh -c 'show vrrp summary'

@@ -1,0 +1,28 @@
+title: "Steering BGP routes with Color Extended Communities"
+aliases: [srmpls-traffic-engineering-03-color-steering]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Tag Gold (192.168.3.0/24) with BGP Color 00:100 on r5, steer it onto the south SR-TE policy on r1, and verify Bulk stays north while Gold goes south.
+objectives:
+  - Tag BGP prefixes with RFC 9012 Color Extended Communities on tailend r5
+  - Bind colored BGP routes to the matching SR-TE policy on headend r1 and verify disjoint dual-plane forwarding
+
+checks:
+  - name: "Task 1: r1 receives 192.168.3.0/24 from r5 with BGP Color Extended Community 00:100"
+    node: r1
+    cmd: show bgp ipv4 unicast 192.168.3.0/24
+    contains: "Color:00:100"
+    hint: Check `show bgp ipv4 unicast 192.168.3.0/24` on r1; confirm r5 applies `set extcommunity color 00:100` outbound toward 10.255.0.1.
+
+  - name: "Task 2: r1 steers Gold (192.168.3.0/24) south via SR-TE color 100 while Bulk (192.168.2.0/24) stays north"
+    node: r1
+    cmd: show ip route bgp json
+    jq: '(.["192.168.3.0/24"][0].nexthops | any(.srteColor == 100) and any(.fib == true and .interfaceName == "eth2" and .labels == [16006, 16005])) and (.["192.168.2.0/24"][0].nexthops | any(.fib == true and .interfaceName == "eth1" and .labels == [16005]))'
+    equals: "true"
+    hint: Check `show ip route 192.168.3.0/24` and `show ip route 192.168.2.0/24` on r1; confirm the inbound route-map sets `set sr-te color 100` for Color:00:100.
+
+  - name: "Baseline: h1 reaches both Bulk (192.168.2.10) and Gold (192.168.3.10) across the core"
+    node: h1
+    via: sh
+    cmd: ping -c2 -W1 192.168.2.10 && ping -c2 -W1 192.168.3.10
+    contains: " 0% packet loss"
+    hint: Verify both h2 and h3 respond to ping from h1 after steering is active.

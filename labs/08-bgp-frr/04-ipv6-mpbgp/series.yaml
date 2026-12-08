@@ -1,0 +1,101 @@
+title: MP-BGP and IPv6
+level: intermediate
+tags: [bgp, mp-bgp, ipv6, rfc4760, rfc2545, rfc8950, frr]
+summary: Exchange IPv6 unicast routes with MP-BGP on FRR, inspect RFC 2545 global and link-local next hops, and forward IPv4 traffic across an IPv6-only transit core using RFC 8950 extended next hop.
+
+topology:
+  nodes:
+    h1: {kind: host, config: h1.sh, pos: [60, 180]}
+    r1: {kind: frr, config: r1.conf, label: "AS65001", pos: [220, 180]}
+    r2: {kind: frr, config: r2.conf, label: "AS65002", pos: [420, 180]}
+    r3: {kind: frr, config: r3.conf, label: "AS65003", pos: [620, 180]}
+    h2: {kind: host, config: h2.sh, pos: [780, 180]}
+  links:
+    - h1:eth1 -- r1:eth2
+    - r1:eth1 -- r2:eth1
+    - r2:eth2 -- r3:eth1
+    - r3:eth2 -- h2:eth1
+
+ipam:
+  - prefix: 2001:db8:0:1::/127
+    use: p2p
+    description: r1 ↔ r2 IPv6-only transit link (AS65001 ↔ AS65002)
+    hosts:
+      - {ip: "2001:db8:0:1::", node: r1, iface: eth1}
+      - {ip: "2001:db8:0:1::1", node: r2, iface: eth1}
+  - prefix: 2001:db8:0:2::/127
+    use: p2p
+    description: r2 ↔ r3 IPv6-only transit link (AS65002 ↔ AS65003)
+    hosts:
+      - {ip: "2001:db8:0:2::", node: r2, iface: eth2}
+      - {ip: "2001:db8:0:2::1", node: r3, iface: eth1}
+  - prefix: 2001:db8:ffff::1/128
+    use: loopback
+    description: r1 IPv6 loopback (AS65001)
+    hosts:
+      - {ip: "2001:db8:ffff::1", node: r1, iface: lo}
+  - prefix: 2001:db8:ffff::2/128
+    use: loopback
+    description: r2 IPv6 loopback (AS65002)
+    hosts:
+      - {ip: "2001:db8:ffff::2", node: r2, iface: lo}
+  - prefix: 2001:db8:ffff::3/128
+    use: loopback
+    description: r3 IPv6 loopback (AS65003)
+    hosts:
+      - {ip: "2001:db8:ffff::3", node: r3, iface: lo}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 IPv4 loopback / BGP router-id
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 IPv4 loopback / BGP router-id
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 IPv4 loopback / BGP router-id
+    hosts:
+      - {ip: 10.255.0.3, node: r3, iface: lo}
+  - prefix: 2001:db8:1::/64
+    use: lan
+    description: AS65001 IPv6 LAN (r1 ↔ h1)
+    hosts:
+      - {ip: "2001:db8:1::1", node: r1, iface: eth2}
+      - {ip: "2001:db8:1::10", node: h1, iface: eth1}
+  - prefix: 2001:db8:2::/64
+    use: lan
+    description: AS65003 IPv6 LAN (r3 ↔ h2)
+    hosts:
+      - {ip: "2001:db8:2::1", node: r3, iface: eth2}
+      - {ip: "2001:db8:2::10", node: h2, iface: eth1}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: AS65001 IPv4 LAN (r1 ↔ h1, carried via RFC 8950)
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth2}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: AS65003 IPv4 LAN (r3 ↔ h2, carried via RFC 8950)
+    hosts:
+      - {ip: 192.168.2.1, node: r3, iface: eth2}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+
+tests:
+  - name: "IPv6 traceroute h1 → h2"
+    node: h1
+    cmd: traceroute6 -n -q1 -w1 2001:db8:2::10
+    trace: true
+    description: Trace native IPv6 forwarding from h1 to h2 across the IPv6-only transit core.
+  - name: "IPv4 traceroute h1 → h2 (RFC 8950)"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+    description: Trace IPv4 packets forwarded via IPv6 next hops (RFC 8950) across r1–r2–r3.
+  - name: "Steady IPv4 ping h1 → h2 (60 s)"
+    node: h1
+    cmd: ping -i0.5 -c120 192.168.2.10 | tail -3
+    description: Watch IPv4 traffic cross the IPv6-only transit links in the Flows panel.

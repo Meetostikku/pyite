@@ -1,0 +1,127 @@
+title: "Congestion signalling with ECN"
+level: advanced
+duration: 60
+tags: [ai, ecn, congestion, red, aqm, dcqcn, pfc, roce, incast, tc, frr]
+summary: Watch tail-drop bufferbloat during a two-GPU incast, enable ECN on endpoints and RED marking thresholds on the bottleneck leaf, and examine DCQCN and PFC trade-offs.
+objectives:
+  - Explain the four IP ECN codepoints (Not-ECT, ECT(0), ECT(1), CE) and the TCP ECE/CWR feedback loop
+  - Enable ECN on Linux GPU endpoints and verify ECT marking before and after congestion
+  - Configure RED with ECN marking thresholds (min, max, probability) on a bottleneck leaf with tc
+  - Explain how DCQCN uses ECN and CNPs on RoCEv2 fabrics and why PFC is kept as a last-resort safety net
+
+topology:
+  nodes:
+    gpu1:
+      kind: host
+      config: gpu1.sh
+      label: "gpu1 · sender 1"
+      pos: [80, 100]
+      exec: ["sysctl -w net.ipv4.tcp_ecn=0"]
+    gpu2:
+      kind: host
+      config: gpu2.sh
+      label: "gpu2 · sender 2"
+      pos: [80, 260]
+      exec: ["sysctl -w net.ipv4.tcp_ecn=0"]
+    leaf1:
+      kind: frr
+      config: leaf1.conf
+      label: "leaf1 · 6 Mbit/s bottleneck"
+      pos: [270, 180]
+      exec:
+        - "ip link set eth1 mtu 1500"
+        - "ip link set eth2 mtu 1500"
+        - "ip link set eth3 mtu 1500"
+        - "tc qdisc replace dev eth3 root handle 1: htb default 10"
+        - "tc class add dev eth3 parent 1: classid 1:10 htb rate 6mbit ceil 6mbit"
+        - "tc qdisc add dev eth3 parent 1:10 handle 10: pfifo limit 100"
+    leaf2:
+      kind: frr
+      config: leaf2.conf
+      label: "leaf2 · 5 ms delay"
+      pos: [450, 180]
+      exec:
+        - "ip link set eth1 mtu 1500"
+        - "ip link set eth2 mtu 1500"
+        - "tc qdisc replace dev eth1 root netem delay 5ms limit 1000"
+    gpu3:
+      kind: host
+      config: gpu3.sh
+      label: "gpu3 · receiver"
+      pos: [630, 180]
+      exec: ["sysctl -w net.ipv4.tcp_ecn=0"]
+  links:
+    - gpu1:eth1 -- leaf1:eth1
+    - gpu2:eth1 -- leaf1:eth2
+    - leaf1:eth3 -- leaf2:eth1
+    - leaf2:eth2 -- gpu3:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: gpu1 sender subnet
+    hosts:
+      - {ip: 192.168.1.1, node: leaf1, iface: eth1}
+      - {ip: 192.168.1.10, node: gpu1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: gpu2 sender subnet
+    hosts:
+      - {ip: 192.168.2.1, node: leaf1, iface: eth2}
+      - {ip: 192.168.2.10, node: gpu2, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: leaf1 ↔ leaf2 bottleneck (6 Mbit/s, 5 ms delay)
+    hosts:
+      - {ip: 10.0.1.0, node: leaf1, iface: eth3}
+      - {ip: 10.0.1.1, node: leaf2, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: gpu3 receiver subnet
+    hosts:
+      - {ip: 192.168.3.1, node: leaf2, iface: eth2}
+      - {ip: 192.168.3.10, node: gpu3, iface: eth1}
+
+checks:
+  - name: "Task 1: gpu1 originates ECN-capable TCP flows (tcp_ecn=1)"
+    node: gpu1
+    via: sh
+    cmd: sysctl -n net.ipv4.tcp_ecn
+    regex: '^1$'
+    hint: "Run sysctl net.ipv4.tcp_ecn on gpu1. Set it to 1 so outbound flows negotiate ECN and mark packets ECT(0)."
+  - name: "Task 1: gpu2 originates ECN-capable TCP flows (tcp_ecn=1)"
+    node: gpu2
+    via: sh
+    cmd: sysctl -n net.ipv4.tcp_ecn
+    regex: '^1$'
+    hint: "Run sysctl net.ipv4.tcp_ecn on gpu2. Both senders must enable ECN."
+  - name: "Task 1: gpu3 accepts and echoes ECN marks (tcp_ecn=1)"
+    node: gpu3
+    via: sh
+    cmd: sysctl -n net.ipv4.tcp_ecn
+    regex: '^1$'
+    hint: "Run sysctl net.ipv4.tcp_ecn on gpu3. The receiver must accept ECN to echo ECE back to the senders."
+  - name: "Task 2: leaf1 eth3 runs RED with ECN marking enabled"
+    node: leaf1
+    via: sh
+    cmd: tc qdisc show dev eth3 parent 1:10
+    regex: 'qdisc red .* ecn'
+    hint: "Run tc qdisc show dev eth3 parent 1:10 on leaf1. Replace pfifo with red ... ecn."
+
+tests:
+  - name: "Single flow: gpu1 → gpu3, 8 Mbit/s (6 s)"
+    node: gpu1
+    cmd: iperf3 -c 192.168.3.10 -b 8M -t 6 | grep -E 'sender|receiver'
+    description: "Send 8 Mbit/s across the 6 Mbit/s bottleneck and watch retransmits."
+  - name: "Ping during load: gpu1 → gpu3"
+    node: gpu1
+    cmd: 'iperf3 -c 192.168.3.10 -b 8M -t 7 >/dev/null 2>&1 & sleep 2; ping -c 8 -i 0.3 192.168.3.10 | tail -2; wait'
+    description: "Measures queuing delay across leaf1 eth3 during congestion."
+  - name: "Two-GPU incast: gpu2 sends 5 Mbit/s (6 s)"
+    node: gpu2
+    cmd: iperf3 -c 192.168.3.10 -p 5202 -b 5M -t 6 | grep -E 'sender|receiver'
+    description: "Run together with gpu1's flow to create a 2-to-1 incast on leaf1 eth3."
+  - name: "leaf1 ECN marking counters (tc -s qdisc)"
+    node: leaf1
+    cmd: tc -s qdisc show dev eth3 parent 1:10
+    description: "Shows packets sent, dropped, and ECN-marked on leaf1 eth3."

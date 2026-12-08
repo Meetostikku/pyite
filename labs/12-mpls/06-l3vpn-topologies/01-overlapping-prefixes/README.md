@@ -1,0 +1,219 @@
+# Overlapping customer prefixes on a shared PE
+
+## Scenario
+
+The service provider (SP) backbone (**Autonomous System (AS) 65000**) now spans three Provider Edge (PE) routers (`pe1`, `pe2`, `pe3`) connected through BGP-free core Label Switching Router (LSR) `p1`. Level 2 Intermediate System to Intermediate System (IS-IS), Label Distribution Protocol (LDP) (`ordered-control` + `host-routes`), full-mesh Multiprotocol Border Gateway Protocol (MP-BGP) Virtual Private Network version 4 (VPNv4) between `pe1`–`pe2`–`pe3`, and all Linux Virtual Routing and Forwarding (VRF) devices are already up. On `pe1`, tenant **`corp`** (`h1` on `eth2`) and tenant **`cust-b`** (`h3` on `eth3`) both use the exact same `192.168.1.0/24` subnet and `192.168.1.10` host address; in this lab you bring up **`cust-b`** end to end while keeping `corp` untouched.
+
+| Node | Role | Loopback (`lo`) | Interfaces (VRF) |
+|------|------|-----------------|------------------|
+| `h1` | Corp Spoke 1 (overlap) | — | `eth1` `192.168.1.10/24` → `pe1` (`corp`) |
+| `h3` | Cust-B Site 1 (overlap) | — | `eth1` `192.168.1.10/24` → `pe1` (`cust-b`) |
+| `pe1` | Provider Edge 1 | `10.255.0.1/32` | `eth1` `10.0.1.0/31` → `p1`, `eth2` `192.168.1.1/24` (`corp`), `eth3` `192.168.1.1/24` (`cust-b`) |
+| `pe2` | Provider Edge 2 | `10.255.0.3/32` | `eth1` `10.0.2.1/31` → `p1`, `eth3` `192.168.20.1/24` (`cust-b`) |
+| `h4` | Cust-B Site 2 | — | `eth1` `192.168.20.10/24` → `pe2` (`cust-b`) |
+
+## Concepts for this lab
+
+For the full background on multi-tenant Layer 3 Virtual Private Network (L3VPN) isolation, read `mpls-reading-vpn-topologies-and-ops`. Everything you need for this lab is taught here.
+
+### Three layers isolating overlapping prefixes
+
+When two tenants on `pe1` both assign `192.168.1.0/24`, isolation requires three layers working together (Request for Comments (RFC) 4364 §3–§4):
+
+1. **Local data-plane isolation (VRFs):** Each customer interface belongs to its own Linux VRF master device and routing table (`corp` = table `100`, `cust-b` = table `200`), each guarded by a high-metric `unreachable default` fallback route so lookup misses never leak into the global table.
+2. **Control-plane uniqueness (Route Distinguishers (RDs)):** Both VRFs export into the same global MP-BGP VPNv4 Routing Information Base (RIB). Prepending distinct 8-byte RDs (`10.255.0.1:100` vs `10.255.0.1:200`) creates two separate 12-byte VPN-Internet Protocol version 4 (IPv4) prefixes so BGP keeps both paths intact.
+3. **Egress demultiplexing (per-VRF Virtual Private Network (VPN) labels):** FRRouting (FRR)'s `label vpn export auto` allocates a distinct 20-bit Multiprotocol Label Switching (MPLS) service label per VRF (for example `80` for `corp` and `81` for `cust-b`; the numbers are dynamic), so returning packets always enter the exact right VRF at `pe1`.
+
+Follow a reply from `h4` to `192.168.1.10` to see all three layers at work:
+
+1. `pe2` looks up `192.168.1.10` in its `cust-b` table. The only `192.168.1.0/24` there is the one imported with Route Target (RT) `65000:200`, from RD `10.255.0.1:200`: `cust-b`'s, never `corp`'s, because `pe2`'s `cust-b` doesn't import `corp`'s RT.
+2. `pe2` pushes the VPN label that came with that route (`cust-b`'s label on `pe1`) and the LDP label towards `pe1`.
+3. `p1` pops the LDP label (penultimate hop popping); `pe1` receives only the VPN label.
+4. `pe1`'s kernel MPLS table maps that label to the VRF device `cust-b`, so the IPv4 lookup happens in table `200`, which sends the packet out of `eth3` to `h3`. `h1` on `eth2` never sees it.
+
+The RD did its work in step 1 (both routes could coexist in BGP); the RT chose which one `pe2` imported; the label chose the VRF in step 4.
+
+```mermaid
+flowchart LR
+  c1["pe1 VRF corp<br/>192.168.1.0/24"] -->|"RD 10.255.0.1:100<br/>RT 65000:101 · L80"| bgp["Global MP-BGP<br/>VPNv4 RIB"]
+  c2["pe1 VRF cust-b<br/>192.168.1.0/24"] -->|"RD 10.255.0.1:200<br/>RT 65000:200 · L81"| bgp
+```
+
+```show
+title: "Two 192.168.1.0/24s on one PE, kept apart three ways"
+text: Simulated, with this lab's values after Task 1.
+simulate:
+  - caption: "Local: h1 (corp) and h3 (cust-b) both use 192.168.1.10. They arrive on eth2 and eth3, which belong to different VRFs, so each lookup happens in its own table (100 or 200)."
+    send:
+      - {from: h1, to: pe1, label: "192.168.1.10 (corp)", color: "#e8590c", pdu: {proto: IPv4, source address: 192.168.1.10, ingress: "eth2 (VRF corp)"}}
+      - {from: h3, to: pe1, label: "192.168.1.10 (cust-b)", color: "#c2255c", pdu: {proto: IPv4, source address: 192.168.1.10, ingress: "eth3 (VRF cust-b)"}}
+  - caption: "In BGP: both VRFs export 192.168.1.0/24, with RDs 10.255.0.1:100 and 10.255.0.1:200. They are two different VPNv4 prefixes, so neither replaces the other."
+    send:
+      - {path: [pe1, p1, pe2], label: "VPNv4 :200:192.168.1.0/24", color: "#1c7ed6", pdu: {proto: BGP UPDATE (VPNv4), RD: "10.255.0.1:200", NLRI: 192.168.1.0/24, RT: "65000:200", label: "cust-b's"}, tag: [RD, RT]}
+  - caption: "On the way back: pe2's cust-b sends h4's reply with pe1's cust-b VPN label. pe1 pops it into VRF cust-b, never into corp, although the destination address exists in both."
+    send:
+      - {path: [pe2, p1, pe1], label: "[cust-b label] reply", color: "#c2255c", pdu: {proto: MPLS + IPv4, VPN label: "pe1's cust-b label", destination: 192.168.1.10}}
+      - {from: pe1, to: h3, label: "reply", color: "#c2255c"}
+```
+
+<details class="deeper"><summary>Going deeper: Linux multi-VRF identical IP support</summary>
+
+How can one Linux router hold `192.168.1.1/24` on two interfaces at once? Every piece of state that would clash is scoped by the VRF:
+
+- **Addresses** belong to devices, and each device's connected route goes into its VRF's table (`100` or `200`), not the main table.
+- **Neighbor entries** (learned by the Address Resolution Protocol (ARP)) are kept per device: `192.168.1.10` on `eth2` (`h1`'s Media Access Control (MAC) address) and `192.168.1.10` on `eth3` (`h3`'s) are two separate entries.
+- **Sockets** can be bound to a VRF. That's why a command run on `pe1` itself must say which VRF it means (`ip vrf exec cust-b ping …`): a plain `ping 192.168.1.10` from `pe1` uses the main table, which has no such route.
+
+`ip -f mpls route` shows one MPLS entry per VRF label, each pointing at its VRF device (`dev corp`, `dev cust-b`).
+
+</details>
+
+## Before you start
+
+- `mpls-l3vpn-as-override-dataplane`: VRF isolation, RDs, Route Targets (RTs), and two-label MPLS forwarding.
+
+## Overlapping customer prefixes on a shared PE
+
+On `pe1`, both `eth2` (`corp`) and `eth3` (`cust-b`) already carry `192.168.1.1/24`. Configuring `vrf cust-b` with RD `10.255.0.1:200` and symmetric RT `65000:200` connects `h3` to `h4` across the backbone without touching `h1` (`192.168.1.10` in `corp`).
+
+```show
+title: Overlapping 192.168.1.0/24 isolated by RD and RT
+text: Step through Task 1. pe1 exports cust-b's 192.168.1.0/24 with RD 10.255.0.1:200 and RT 65000:200, so only cust-b's VRF on pe2 imports it.
+simulate:
+  - caption: pe1 has two 192.168.1.0/24s, one in corp and one in cust-b. cust-b's gets the RD 10.255.0.1:200, so in BGP it is a different route from corp's, and the RT 65000:200, which only cust-b's VRFs import.
+    send:
+      - {path: [pe1, p1, pe2], label: "VPNv4 10.255.0.1:200:192.168.1.0/24 RT:65000:200", color: "#1c7ed6", pdu: {proto: BGP UPDATE (VPNv4), RD: "10.255.0.1:200", NLRI: 192.168.1.0/24, RT: "65000:200"}, tag: [RD, RT]}
+  - caption: pe2 exports cust-b's site 2, 192.168.20.0/24, with RD 10.255.0.3:200 and the same RT. pe1 imports it into cust-b only; corp never sees it.
+    send:
+      - {path: [pe2, p1, pe1], label: "VPNv4 10.255.0.3:200:192.168.20.0/24 RT:65000:200", color: "#1c7ed6", pdu: {proto: BGP UPDATE (VPNv4), RD: "10.255.0.3:200", NLRI: 192.168.20.0/24, RT: "65000:200"}, tag: [RD, RT]}
+  - caption: h3 pings h4. It arrives on pe1's eth3, so pe1 looks it up in cust-b, finds 192.168.20.0/24 and sends it across the core with cust-b's VPN label.
+    send:
+      - {path: [h3, pe1, p1, pe2, h4], label: "Cust-B ICMP 192.168.1.10 → 192.168.20.10", color: "#e8590c", pdu: {proto: ICMP echo request, Source IP: 192.168.1.10, Destination IP: 192.168.20.10, VRF on pe1: cust-b}, tag: [VRF on pe1]}
+```
+
+**Predict:** On `pe1`, check `ip -br addr` (`eth2` and `eth3` both have `192.168.1.1/24`). After Task 1 enables `cust-b` with `RT 65000:200`, will `h1` (`192.168.1.10` in `corp`) be able to ping `h4` (`192.168.20.10` in `cust-b`), or only `h3`?
+
+**Task 1.** Configure any-to-any L3VPN export/import for **`cust-b`** (`RT 65000:200`) on `pe1` (RD `10.255.0.1:200`) and `pe2` (RD `10.255.0.3:200`):
+
+```on:pe1
+configure terminal
+router bgp 65000 vrf cust-b
+ bgp router-id 10.255.0.1
+ address-family ipv4 unicast
+  redistribute connected
+  label vpn export auto
+  rd vpn export 10.255.0.1:200
+  rt vpn both 65000:200
+  export vpn
+  import vpn
+ exit-address-family
+exit
+end
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    vrf definition cust-b
+     rd 10.255.0.1:200
+     address-family ipv4
+      route-target export 65000:200
+      route-target import 65000:200
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/mp_l3_vpns/configuration/xe-17/mp-l3-vpns-xe-17-book/mpls-vpn-bgp-local-convergence.html
+```
+
+```on:pe2
+configure terminal
+router bgp 65000 vrf cust-b
+ bgp router-id 10.255.0.3
+ address-family ipv4 unicast
+  redistribute connected
+  label vpn export auto
+  rd vpn export 10.255.0.3:200
+  rt vpn both 65000:200
+  export vpn
+  import vpn
+ exit-address-family
+exit
+end
+```
+
+Verify `cust-b`'s VPNv4 route on `pe1` and ping `h4` from `h3` (or run **Ping Cust-B S1 → S2** in **Tests**):
+
+```on:pe1
+show bgp ipv4 vpn 192.168.1.0/24
+show ip route vrf cust-b
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    show bgp vpnv4 unicast all 192.168.1.0/24
+    show ip route vrf cust-b
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m-support-bgp-vpn-evpn-nexthop.html
+sros:
+  cmd: |
+    show router bgp routes vpn-ipv4 192.168.1.0/24
+    show router 200 route-table
+  doc: https://documentation.nokia.com/sar/24-4-1/books/services/show-router-commands.html
+```
+
+```bash on:h3
+ping -c 3 192.168.20.10
+```
+
+### What happened
+
+`pe1` exported `192.168.1.0/24` from VRF `cust-b` with RD `10.255.0.1:200`, RT `65000:200`, and a per-VRF BGP label of its own (`144 BGP cust-b` in `show mpls table` on `pe1`). `corp` has no BGP instance at all yet, so nothing of `corp`'s reaches the VPNv4 table. `pe2`'s `vrf cust-b` matched `RT:65000:200` and installed `192.168.1.0/24` with a two-label stack pointing back to `pe1`'s `cust-b` label — while `pe1`'s `vrf corp` (`h1`, also `192.168.1.10`) stayed completely isolated.
+
+> **Think about it:** If an operator accidentally configured `rd vpn export 10.255.0.1:100` on **both** `corp` and `cust-b` on `pe1`, what would happen inside `pe1`'s VPNv4 table when both VRFs export `192.168.1.0/24`?
+
+```quiz
+question: "What would happen if corp and cust-b on pe1 exported 192.168.1.0/24 with the same RD?"
+choices:
+  - text: "Nothing; the RTs still keep them apart"
+    why: "RTs act on import. With one RD, BGP sees one prefix and keeps only one best path, so one customer's route disappears."
+  - text: "BGP would treat them as the same VPNv4 prefix, and one route would hide the other"
+    correct: true
+    why: "The RD is what makes overlapping prefixes unique in BGP; with the same RD, best-path selection picks one."
+  - text: "The VRFs would merge"
+    why: "The VRFs stay separate on pe1; the problem is only in the shared VPNv4 table."
+```
+
+```quiz
+question: "When a reply arrives at pe1 for 192.168.1.10, what tells pe1 which VRF to use?"
+choices:
+  - text: "The destination IP address"
+    why: "192.168.1.10 exists in both VRFs; the address alone can't decide."
+  - text: "The VPN label, which pe1 allocated per VRF"
+    correct: true
+    why: "pe1 advertised a different label for each VRF; the label on the packet picks the table."
+  - text: "The RD in the packet"
+    why: "RDs exist only in BGP; packets carry labels, not RDs."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check mpls-l3vpn-topologies-overlapping-prefixes
+```
+
+## Security lens
+
+- Assigning the same RD to two VRFs on the same PE causes BGP to treat their overlapping `192.168.1.0/24` prefixes as the same VPNv4 key, silently overwriting or misdirecting traffic between tenants.
+- A misconfigured `rt vpn import 65000:200` inside VRF `corp` would let `h1` reach `cust-b`'s `h4` across tenant boundaries even though both tenants sit on separate interfaces.
+- Notice it: `show bgp ipv4 vpn 192.168.1.0/24` shows each RD, RT, and remote label side by side, and `show ip route vrf cust-b` verifies which prefixes entered the VRF.
+- Stop it: enforce unique `<PE-loopback>:<vrf-id>` RDs and unique per-tenant RTs through automated configuration validation.
+
+## Further consideration
+
+1. **RD collision across PEs vs on one PE:** Why does sharing an RD between two *different* customers on the *same* PE break immediately, whereas sharing an RD between two PEs of the *same* customer only breaks when a Route Reflector is introduced?
+2. **Symmetric RT scaling:** Every VRF in an any-to-any VPN imports and exports the same single RT (`65000:200`). What happens when a customer asks to force all branch-to-branch traffic through a central firewall instead (the next lab)?
+
+## Reference
+
+- [RFC 4364 §4.1–§4.3](https://www.rfc-editor.org/rfc/rfc4364#section-4.1): Overlapping address spaces, Route Distinguishers, and Route Targets
+- [RFC 4360 §4](https://www.rfc-editor.org/rfc/rfc4360#section-4): Route Target Extended Community (`0x0002`)
+- [FRR 10.4 BGP L3VPN documentation](https://docs.frrouting.org/en/latest/bgp.html#bgp-l3vpn): Multi-VRF `rd vpn export` and `rt vpn`

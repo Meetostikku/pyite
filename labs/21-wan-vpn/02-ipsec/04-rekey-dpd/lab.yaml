@@ -1,0 +1,25 @@
+title: "Rekeying and dead peer detection"
+duration: 25
+summary: Make the hq–branch child SA rekey every minute and watch new SPIs replace old ones without a dropped packet, then turn on dead peer detection, pull the branch's Internet link and watch hq give up on the peer and bring the tunnel back.
+objectives:
+  - Explain why keys are replaced on a schedule and how an IKEv2 CREATE_CHILD_SA rekey swaps SPIs make-before-break
+  - Configure dead peer detection and explain how the retransmission schedule sets how fast a dead peer is noticed
+checks:
+  - name: "Task 1: hq rekeys the child SA every 60 seconds"
+    node: hq
+    via: sh
+    cmd: swanctl --list-conns
+    contains: "any: TUNNEL, rekeying every 60s"
+    hint: "cat /etc/swanctl/conf.d/branch-vti.conf on hq: where does a child SA's lifetime go, and did you run swanctl --load-conns?"
+  - name: "Task 2: hq probes branch every 5 s and restarts the tunnel when branch is dead"
+    node: hq
+    via: sh
+    cmd: swanctl --list-conns
+    regex: 'branch-vti: .*dpd delay 5s(.|\n)*dpd action is start'
+    hint: "swanctl --list-conns on hq: the IKE line shows the DPD delay, the child line the DPD action."
+  - name: "Task 2: branch probes hq every 5 s"
+    node: branch
+    via: sh
+    cmd: swanctl --list-conns
+    regex: 'hq-vti: .*dpd delay 5s'
+    hint: "swanctl --list-conns on branch."

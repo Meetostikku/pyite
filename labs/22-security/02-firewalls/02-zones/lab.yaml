@@ -1,0 +1,38 @@
+title: "Zones and default deny"
+duration: 25
+summary: Group fw's interfaces into inside, DMZ and outside zones, allow only the flows each zone pair needs from a verdict map, and close the firewall itself to everything but the inside zone.
+objectives:
+  - Explain a zone-based policy and why the DMZ may never open connections into the inside zone
+  - Build one nftables chain per zone pair and pick it with a verdict map on input and output interface
+  - Reuse a named set of ports in several rules
+  - Apply default deny to traffic addressed to the firewall itself (the input hook), not only to traffic through it
+
+checks:
+  - name: "Task 1: pc1 reaches web's page in the DMZ"
+    node: pc1
+    cmd: curl -s -m 3 http://192.168.2.10/
+    contains: "hello from web"
+    hint: Which chain does a packet from eth1 to eth2 jump to? nft list ruleset on fw.
+  - name: "Task 1: web reaches the Internet on TCP 80 but can't open pc1"
+    node: web
+    cmd: "curl -s -m 3 http://203.0.113.10/ && (timeout 3 bash -c 'cat </dev/tcp/192.168.1.10/22' >/dev/null 2>&1 && echo 'pc1 OPEN' || echo 'pc1 closed')"
+    regex: "hello from inet[\\s\\S]*pc1 closed"
+    hint: Run the web tries to open pc1 test; then check the zones map on fw with nft list map inet fw zones.
+  - name: "Task 1: the zone pairs come from a named verdict map"
+    node: fw
+    via: sh
+    cmd: nft -j list map inet fw zones
+    jq: '[.nftables[] | select(.map) | .map.elem | length][0] >= 3'
+    equals: "true"
+    hint: nft list map inet fw zones on fw.
+  - name: "Task 2: inet can no longer ping fw, pc1 still can"
+    node: inet
+    cmd: "ping -c 2 -W 1 203.0.113.1 >/dev/null && echo 'fw answers' || echo 'fw silent'"
+    contains: "fw silent"
+    hint: Look for an input chain with policy drop on fw (nft list ruleset).
+  - name: "Task 2: pc1 still pings fw"
+    node: pc1
+    cmd: ping -c 2 -W 1 192.168.1.1
+    contains: " 0% packet loss"
+    baseline: true
+    hint: The input chain must still accept echo requests that arrive on eth1.

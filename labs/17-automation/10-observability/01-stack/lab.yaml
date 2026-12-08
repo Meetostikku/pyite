@@ -1,0 +1,24 @@
+title: "Stand up Prometheus and Grafana"
+duration: 40
+summary: "Start Prometheus on monitor so it scrapes three FRR routers' node_exporters every 5 seconds, read the scrape targets and the metric data model (names, labels, counters, gauges and histograms), then start Grafana with Prometheus as its data source."
+objectives:
+  - Explain the pull model, an exporter's exposition format, and what makes one time series
+  - Configure Prometheus scrape jobs with target labels and confirm every target is up
+  - Tell counters, gauges and histograms apart in real metrics
+  - Start Grafana with a provisioned Prometheus data source and check it through Grafana's HTTP API
+
+checks:
+  - name: "Task 1: Prometheus on monitor scrapes all three routers, each with its router label"
+    node: monitor
+    via: sh
+    cmd: curl -s --get --data-urlencode 'query=count(up{job="routers",router=~"r1|r2|r3"} == 1)' http://127.0.0.1:9090/api/v1/query
+    jq: '.data.result[0].value[1]'
+    equals: "3"
+    hint: "Is Prometheus running (pgrep -x prometheus)? Look at the targets: curl -s http://127.0.0.1:9090/api/v1/targets | jq '.data.activeTargets[] | {scrapeUrl, health, lastError}'."
+  - name: "Task 2: Grafana is running and its Prometheus data source answers a health check"
+    node: monitor
+    via: sh
+    cmd: gapi /api/datasources/uid/prom/health
+    jq: '.status'
+    equals: "OK"
+    hint: "Is Grafana running (pgrep -x grafana; tail /var/log/grafana/grafana.log)? Does /etc/grafana/provisioning/datasources/prometheus.yaml give the data source uid prom?"

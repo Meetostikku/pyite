@@ -1,0 +1,61 @@
+title: "Queues, bufferbloat and ECN"
+level: advanced
+tags: [tcp, bufferbloat, queue, aqm, fq-codel, codel, ecn, l4s, tc, frr]
+summary: Find where delay under load comes from, shrink it with a smarter queue, then let routers mark packets instead of dropping them.
+
+# The viewer's Experiments tab (Ladder and Results): every TCP connection kept 5 minutes, drawn as a ladder (labctl/pyite/conversations.py)
+views:
+  - timeline: tcp
+
+topology:
+  nodes:
+    client: {kind: host, config: client.sh, label: "client · office", pos: [80, 200]}
+    r1: {kind: frr, config: r1.conf, label: "r1 · office router (shaper)", pos: [260, 200],
+         exec: ["ip link set eth1 mtu 1500", "ip link set eth2 mtu 1500",
+                "tc qdisc replace dev eth2 root handle 1: htb default 10",
+                "tc class add dev eth2 parent 1: classid 1:10 htb rate 10mbit ceil 10mbit",
+                "tc qdisc add dev eth2 parent 1:10 handle 10: pfifo limit 1000"]}
+    r2: {kind: frr, config: r2.conf, label: "r2 · DC router", pos: [450, 200],
+         exec: ["ip link set eth1 mtu 1500", "ip link set eth2 mtu 1500",
+                "tc qdisc replace dev eth1 root netem delay 10ms limit 1000",
+                "tc qdisc replace dev eth2 root netem delay 10ms limit 1000"]}
+    server: {kind: host, config: server.sh, label: "server", pos: [630, 200]}
+  links:
+    - client:eth1 -- r1:eth1
+    - r1:eth2 -- r2:eth1
+    - r2:eth2 -- server:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: office LAN
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: client, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2, the WAN (r1 shapes it to 10 Mbit/s; r2 adds 10 ms each way)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: data centre LAN
+    hosts:
+      - {ip: 192.168.2.1, node: r2, iface: eth2}
+      - {ip: 192.168.2.10, node: server, iface: eth1}
+
+# tests every lab of the series can run
+tests:
+  - name: "Ping server, link idle"
+    node: client
+    cmd: ping -c 10 -i 0.3 192.168.2.10 | tail -2
+    description: The round trip with nothing else on the link.
+  - name: "Ping server during an upload"
+    node: client
+    cmd: 'iperf3 -c 192.168.2.10 -t 8 -b 20M >/dev/null & sleep 3; ping -c 10 -i 0.3 192.168.2.10 | tail -2; wait'
+    description: The same pings while client uploads at twice what the link carries.
+  - name: "r1's queue (tc -s qdisc)"
+    node: r1
+    cmd: tc -s qdisc show dev eth2
+    description: Packets sent, dropped and waiting (backlog) in r1's queue towards r2.

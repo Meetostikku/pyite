@@ -1,0 +1,11 @@
+type: reading
+title: "MPLS OAM and BGP PIC: test the label path, converge without counting prefixes"
+level: advanced
+duration: 25
+tags: [mpls, oam, lsp-ping, lsp-traceroute, bfd, bgp-pic, convergence, frr]
+summary: Why an ordinary ping can't prove an MPLS path works, how LSP ping, LSP traceroute and BFD for LSPs test the label path itself, and how BGP Prefix Independent Convergence makes failover time independent of the number of routes.
+objectives:
+  - Explain why IP ping and traceroute can succeed while an LSP is broken
+  - Describe how LSP ping (RFC 8029) tests a FEC end to end, and why its destination address is in 127/8
+  - Say how BFD for LSPs (RFC 5884) is bootstrapped and what it detects
+  - Explain how a hierarchical forwarding table gives BGP PIC core and PIC edge

@@ -1,0 +1,443 @@
+# Closing: FIN, RST and TIME-WAIT
+
+## Scenario
+
+Connections open, and they must also end. In this lab `client` fetches a web page, which opens and
+closes a connection in under a tenth of a second. You'll find out which side is left waiting
+afterwards, and why. Then you'll knock on a port where nobody is listening.
+
+## Concepts for this lab
+
+In `tcp-connections-handshake` you saw how a Transmission Control Protocol (TCP) connection moves to
+`ESTABLISHED` via the three-way handshake (see `tcp-primer` for the full 11-state machine). Ending a
+connection is just as deliberate, because both directions are independent byte streams that must be
+drained cleanly without losing the last bytes.
+
+### Active close, passive close, and the close states
+
+Because TCP is full-duplex, each direction closes separately with a **FIN** (finish) flag, which
+consumes 1 sequence number just like `SYN` so it can be reliably acknowledged (Request for Comments
+(RFC) 9293 §3.6):
+
+- **Active close (the side that sends the first `FIN`):** moves `ESTABLISHED → FIN-WAIT-1` upon
+  sending `FIN`, then `FIN-WAIT-2` once its `FIN` is acknowledged. In `FIN-WAIT-2` it can still
+  receive data from the peer. When the peer's `FIN` arrives, it sends the final acknowledgement
+  (`ACK`) and enters **`TIME-WAIT`**. (If both sides send `FIN` at the exact same moment, both
+  transition through `CLOSING` into `TIME-WAIT`.)
+- **Passive close (the side that receives the first `FIN`):** acknowledges the `FIN` and moves
+  `ESTABLISHED → CLOSE-WAIT`, notifying its local application of end-of-file. Once the application
+  finishes sending and closes the socket, TCP sends its own `FIN` and moves to `LAST-ACK`. When the
+  final `ACK` arrives, the socket is freed (`CLOSED`) immediately — no `TIME-WAIT`.
+
+<details class="deeper"><summary>Going deeper: half-close, <code>shutdown()</code>, and states with and without timers</summary>
+
+**Half-close.** A FIN only says "I won't send any more"; it says nothing about receiving. An
+application can send its FIN and keep reading with `shutdown(fd, SHUT_WR)`. A classic use is a client
+that uploads a file, half-closes to mark the end, then reads the server's answer. Plain `close()` ends both directions at once as far as the application is
+concerned, though TCP still has to finish the exchange.
+
+**Who times out where.** Each close state waits for something, and only some have a timer.
+
+| State | Waiting for | Linux limit |
+|---|---|---|
+| FIN-WAIT-1 | the ACK of our FIN | the FIN is resent like data; an orphaned socket (application already closed) gives up after `tcp_orphan_retries` |
+| FIN-WAIT-2 | the peer's FIN | if the application has closed, `net.ipv4.tcp_fin_timeout` = 60 s; otherwise forever |
+| CLOSE-WAIT | our own application to call `close()` | none: a socket stuck here usually means the application never closed it |
+| LAST-ACK | the ACK of our FIN | the FIN is resent; then the socket is dropped |
+| TIME-WAIT | nothing, it's a quarantine | fixed 60 s (`TCP_TIMEWAIT_LEN`, a kernel constant, not a sysctl) |
+
+A socket the application has already closed but TCP still holds is an **orphan**. Linux caps them at
+`net.ipv4.tcp_max_orphans` and logs "too many orphaned sockets" when a server under attack hits the
+cap.
+
+</details>
+
+```mermaid
+stateDiagram-v2
+  [*] --> ESTABLISHED
+  ESTABLISHED --> FIN_WAIT_1: send FIN (active)
+  FIN_WAIT_1 --> FIN_WAIT_2: recv ACK
+  FIN_WAIT_2 --> TIME_WAIT: recv FIN / send ACK
+  FIN_WAIT_1 --> CLOSING: recv FIN / send ACK (simultaneous)
+  CLOSING --> TIME_WAIT: recv ACK
+  TIME_WAIT --> CLOSED: timeout (2 MSL)
+  ESTABLISHED --> CLOSE_WAIT: recv FIN / send ACK (passive)
+  CLOSE_WAIT --> LAST_ACK: send FIN
+  LAST_ACK --> CLOSED: recv ACK
+```
+
+The rare path through `CLOSING`, when both sides close at the same moment, looks like this:
+
+```show
+title: Both sides close at once
+text: Simulated. Step through a simultaneous close, where both FINs cross on the WAN.
+start:
+  ports: {client:eth1: {text: ESTABLISHED, tone: ok}, server:eth1: {text: ESTABLISHED, tone: ok}}
+simulate:
+  - caption: Both applications close at the same moment. Each side sends a FIN and moves to FIN-WAIT-1; the two FINs cross on the r1–r2 link.
+    send:
+      - {path: [client, r1, r2, server], label: FIN, color: "#c92a2a"}
+      - {path: [server, r2, r1, client], label: FIN, color: "#c92a2a"}
+    ports: {client:eth1: {text: FIN-WAIT-1, tone: warn}, server:eth1: {text: FIN-WAIT-1, tone: warn}}
+  - caption: Each side receives a FIN while its own is still unacknowledged. It acknowledges the peer's FIN and moves to CLOSING.
+    send:
+      - {path: [client, r1, r2, server], label: ACK, color: "#1c7ed6"}
+      - {path: [server, r2, r1, client], label: ACK, color: "#1c7ed6"}
+    ports: {client:eth1: {text: CLOSING, tone: warn}, server:eth1: {text: CLOSING, tone: warn}}
+  - caption: Each ACK covers the other side's FIN, so both move to TIME-WAIT. Both sides were active closers, so both wait.
+    ports: {client:eth1: {text: TIME-WAIT, tone: muted}, server:eth1: {text: TIME-WAIT, tone: muted}}
+```
+
+### Why TIME-WAIT exists
+
+Only the side that sends the **first `FIN`** (the active closer) enters `TIME-WAIT`. Holding the
+4-tuple for a waiting period solves two problems (RFC 9293 §3.6):
+
+1. **Reliable final ACK:** if the active closer's final `ACK` is lost, the passive closer's `LAST-ACK`
+   timer fires and it resends its `FIN`. Because the active closer is still in `TIME-WAIT`, it can
+   re-ACK the `FIN` so the peer closes cleanly instead of timing out with a reset.
+2. **Preventing old duplicate segments:** delayed packets from the dead connection could still be
+   circulating in the network. Holding the 4-tuple for twice the **Maximum Segment Lifetime (MSL)**
+   — 4 minutes in the RFC (2 × 120 s), shortened to a fixed **60 seconds** on Linux — guarantees old
+   packets expire before a new connection can reuse the same four numbers.
+
+```show
+title: TIME-WAIT catches a resent FIN
+text: Simulated. Step through the active closer's last ACK being lost.
+start:
+  ports: {client:eth1: {text: FIN-WAIT-2, tone: info}, server:eth1: {text: LAST-ACK, tone: warn}}
+simulate:
+  - caption: server has sent its FIN and waits in LAST-ACK. client acknowledges it and enters TIME-WAIT, but the ACK is lost on the WAN.
+    send:
+      - {path: [client, r1, r2], label: ACK, color: "#1c7ed6", drop: lost}
+    ports: {client:eth1: {text: TIME-WAIT, tone: muted}}
+  - caption: server hears nothing, so its retransmission timer fires and it sends the FIN again.
+    send:
+      - {path: [server, r2, r1, client], label: FIN (again), color: "#c92a2a"}
+  - caption: client still remembers the connection because it is in TIME-WAIT, so it acknowledges the FIN again and restarts its 60-second wait. server closes cleanly.
+    send:
+      - {path: [client, r1, r2, server], label: ACK, color: "#1c7ed6"}
+    ports: {server:eth1: {text: CLOSED, tone: muted}}
+  - caption: Without TIME-WAIT, client would have forgotten the connection and answered the second FIN with a RST, and server's application would see an error instead of a clean close.
+```
+
+### Graceful FIN versus abrupt RST
+
+A **RST** (reset) immediately aborts a connection with no four-way exchange and no `TIME-WAIT`
+(RFC 9293 §3.5.2). A kernel sends `RST` in two main cases: when a `SYN` arrives for a port with no
+listening socket (connection refused), or when a segment arrives for a connection the host no longer
+has in its socket table (for example after a crash and reboot).
+
+<details class="deeper"><summary>Going deeper: other ways a RST is born, and which ones a host believes</summary>
+
+Besides "no listener" and "no such connection", a host sends a RST when:
+
+- the application **closes a socket with unread data** in its receive buffer. RFC 1122 §4.2.2.13
+  says it SHOULD, and Linux does: the peer is told its last bytes were never read, rather than being
+  given a clean FIN that would suggest they were;
+- the application asks for an **abortive close** by setting `SO_LINGER` with a timeout of 0, then
+  closing. Some applications do this to skip TIME-WAIT, at the cost the TIME-WAIT fold below
+  describes;
+- a segment arrives in SYN-SENT whose ACK number doesn't match the synchronise (SYN) segment it sent (the old-duplicate case
+  from the handshake lab).
+
+A RST is never acknowledged and never resent. If it's lost, the peer finds out on its next segment,
+which draws another RST.
+
+Accepting a RST is the dangerous direction. The original TCP specification (RFC 793) accepted any
+RST whose sequence number fell in the receive window. In 2004 Paul Watson's "Slipping in the Window"
+showed that with a large window an attacker needs only tens of thousands of guesses to hit it, and
+long-lived Border Gateway Protocol (BGP) sessions between well-known endpoints were the obvious
+target (RFC 4953 §1). RFC 5961 §3 now requires an exact match with
+the next expected sequence number; a RST in the window but not exact draws a **challenge ACK**, and
+only a peer that really sent the RST can answer it correctly. Linux implements this.
+
+</details>
+
+```show
+title: A reboot forgets every connection
+text: Simulated. Step through client sending on a connection server no longer has.
+tables:
+  "server: socket table":
+    columns: [socket, remote, state]
+    rows:
+      - [conn 1, "192.168.1.10:48234", ESTAB]
+simulate:
+  - caption: server crashes and reboots. Its kernel starts with an empty socket table; client has no idea and still holds the connection as ESTABLISHED.
+    ports: {server:eth1: {text: rebooted, tone: bad}, client:eth1: {text: ESTABLISHED, tone: ok}}
+    tables: {"server: socket table": {del: [conn 1]}}
+  - caption: client sends the next chat message on the old connection.
+    send:
+      - {path: [client, r1, r2, server], label: "data 48234 → 7000", color: "#e8590c"}
+  - caption: No socket matches those four numbers, so server answers with a RST. client's connection is torn down at once, with no FIN exchange and no TIME-WAIT, and the application sees connection reset.
+    send:
+      - {path: [server, r2, r1, client], label: RST, color: "#c92a2a"}
+    ports: {client:eth1: {text: reset, tone: bad}}
+```
+
+## Before you start
+
+- `tcp-connections-handshake`: the handshake and sequence numbers.
+
+## Two directions, two goodbyes
+
+Think of `TIME-WAIT` like leaving a party: you've said goodbye, but you pause by the door a moment
+in case someone calls after you.
+
+```mermaid
+stateDiagram-v2
+  [*] --> ESTABLISHED
+  ESTABLISHED --> FIN_WAIT_1: I send FIN first
+  FIN_WAIT_1 --> FIN_WAIT_2: recv ACK
+  FIN_WAIT_2 --> TIME_WAIT: recv FIN / send ACK
+  TIME_WAIT --> [*]: 60 s on Linux
+  ESTABLISHED --> CLOSE_WAIT: their FIN arrives first
+  CLOSE_WAIT --> LAST_ACK: I send FIN
+  LAST_ACK --> [*]: my FIN is ACKed
+```
+
+```show
+title: Two directions, two goodbyes
+text: Simulated. Here client closes first; in the lab, watch who does.
+simulate:
+  - caption: client has nothing more to send. It sends a FIN, and waits for server's half to close too.
+    send:
+      - {path: [client, r1, r2, server], label: FIN, color: "#c92a2a"}
+    ports: {client:eth1: {text: FIN-WAIT-1, tone: warn}}
+  - caption: server acknowledges. It may still send data in its own direction.
+    send:
+      - {path: [server, r2, r1, client], label: ACK, color: "#c2255c"}
+    ports: {client:eth1: {text: FIN-WAIT-2, tone: info}, server:eth1: {text: CLOSE-WAIT, tone: info}}
+  - caption: When its application closes the socket, server sends its own FIN.
+    send:
+      - {path: [server, r2, r1, client], label: FIN, color: "#c92a2a"}
+    ports: {server:eth1: {text: LAST-ACK, tone: warn}}
+  - caption: client acknowledges and waits in TIME-WAIT, in case its last ACK was lost and the FIN comes again. server is done.
+    send:
+      - {path: [client, r1, r2, server], label: ACK, color: "#1c7ed6"}
+    ports: {client:eth1: {text: TIME-WAIT 60 s, tone: muted}, server:eth1: {text: CLOSED, tone: muted}}
+```
+
+**Predict:** the web server answers with the Hypertext Transfer Protocol (HTTP) version 1.0, which
+means "I'll close the connection once the page is sent". Which side will end in TIME-WAIT?
+
+**Task 1.** Fetch the page from `client`, then look for TIME-WAIT on both sides within a minute:
+
+```bash on:client
+timeout 6 tcpdump -l -n -i eth1 'tcp port 80 and tcp[tcpflags] & tcp-fin != 0' & sleep 1
+curl -s -o /dev/null -w '%{http_code}\n' http://192.168.2.10/; sleep 1
+ss -tn state time-wait
+```
+
+```bash on:server
+ss -tn state time-wait
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    ! the router's own TCP sessions and their states, TIMEWAIT included
+    show tcp brief numeric
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/ipapp/command/iap-cr-book/iap-s3.html
+```
+
+### What happened
+
+```text
+192.168.2.10.80 > 192.168.1.10.54412: Flags [FP.], seq 3592053678:3592053696, ack 2314984560, ... length 18: HTTP
+192.168.1.10.54412 > 192.168.2.10.80: Flags [F.], seq 1, ack 19, win 501, length 0
+```
+
+Reading the capture line by line:
+
+- `Flags [FP.]`: `F` (`FIN`), `P` (`PSH`, deliver to application immediately), and `.` (`ACK`).
+  `server` piggybacked its `FIN` onto the last 18 bytes of the HTTP reply (`seq 3592053678:3592053696`).
+- `Flags [F.], seq 1, ack 19`: `client` acknowledged all 18 data bytes **plus 1 for the FIN**
+  (`ack 19` in relative numbers) and combined its own `FIN` into the same packet, turning a
+  four-packet close into three packets.
+
+Because `server` sent the first `FIN`, `server` performed the active close and holds the `TIME-WAIT`
+entry for 60 seconds, while `client`'s `TIME-WAIT` list has no port 80 entry (a port 7000 line
+there is a leftover from the last lab, if you closed that connection less than a minute ago). On a busy web server, holding
+thousands of `TIME-WAIT` entries is cheap (~200 bytes of kernel memory each) because its local port
+(`80`) is shared across all clients. `TIME-WAIT` only becomes a bottleneck on a host opening many
+short-lived outgoing connections to one destination, where each entry ties up one of its ~28,000
+ephemeral ports for 60 seconds.
+
+Here is what Task 1 captured, as a picture: `server` closes first and ends in `TIME-WAIT`.
+
+```show
+title: The web server closes first
+text: Simulated, after the capture above. Step through a three-packet close.
+start:
+  ports: {client:eth1: {text: ESTABLISHED, tone: ok}, server:eth1: {text: ESTABLISHED, tone: ok}}
+simulate:
+  - caption: HTTP/1.0 means server closes once the page is sent. Its FIN rides on the last 18 bytes of the reply, flags FIN, PSH and ACK, and server moves to FIN-WAIT-1.
+    send:
+      - {path: [server, r2, r1, client], label: "[FP.] last 18 B + FIN", color: "#c92a2a"}
+    ports: {server:eth1: {text: FIN-WAIT-1, tone: warn}, client:eth1: {text: CLOSE-WAIT, tone: info}}
+  - caption: curl has its page and closes at once, so client acknowledges the 18 bytes and the FIN (ack 19) and sends its own FIN in the same packet. client goes straight to LAST-ACK.
+    send:
+      - {path: [client, r1, r2, server], label: "[F.] ack 19 + FIN", color: "#c92a2a"}
+    ports: {client:eth1: {text: LAST-ACK, tone: warn}}
+  - caption: server acknowledges client's FIN and enters TIME-WAIT for 60 seconds. client is CLOSED, which is why its TIME-WAIT list was empty.
+    send:
+      - {path: [server, r2, r1, client], label: ACK, color: "#1c7ed6"}
+    ports: {server:eth1: {text: TIME-WAIT 60 s, tone: muted}, client:eth1: {text: CLOSED, tone: muted}}
+```
+
+```quiz
+question: "In Task 1, why did `server`, not `client`, end up in TIME-WAIT?"
+choices:
+  - text: "server sent the first FIN, so it was the active closer"
+    correct: true
+    why: "Only the side that closes first goes through FIN-WAIT into TIME-WAIT. With HTTP/1.0 the server closes once the page is sent."
+  - text: "Servers always hold TIME-WAIT, so clients don't have to"
+    why: "TIME-WAIT follows who closed first, not who is the server. A client that closes first holds it."
+  - text: "client's ACK was lost, so server had to wait"
+    why: "Nothing was lost in the capture; TIME-WAIT is entered on every active close, lost packet or not."
+```
+
+```quiz
+question: "A proxy opens thousands of short connections per second to one backend and starts failing to connect. TIME-WAIT is involved how?"
+choices:
+  - text: "Each TIME-WAIT entry uses a lot of memory, so the proxy runs out of RAM"
+    why: "An entry costs about 200 bytes; memory is not the limit."
+  - text: "Each TIME-WAIT entry holds one of the proxy's ephemeral ports to that backend for 60 seconds, and about 28,000 run out"
+    correct: true
+    why: "The proxy is the active closer, and every 4-tuple to the same backend address and port differs only in its source port. Reusing connections (keep-alive) is the real fix."
+  - text: "The backend refuses new connections while it has TIME-WAIT entries"
+    why: "The backend, as passive closer, ends in CLOSED, and a listening socket is not blocked by TIME-WAIT entries anyway."
+```
+
+## RST: "no such connection"
+
+A **RST** (reset) is not a goodbye. It means "I have no connection like this, stop". A host sends one
+when a packet arrives that no socket wants, for example a `SYN` (synchronise) to a port where
+nothing listens.
+
+```show
+title: A SYN to a closed port
+text: "Simulated. Live: run the curl below while the card runs."
+live:
+  link: r1:eth2
+  filter: tcp port 7001
+simulate:
+  - caption: client asks for a connection to port 7001, where nothing listens on server.
+    send:
+      - {path: [client, r1, r2, server], label: "SYN to :7001", color: "#1c7ed6"}
+  - caption: No socket wants it, so server's kernel answers with a reset at once, and client gives up.
+    send:
+      - {path: [server, r2, r1, client], label: "RST", color: "#c92a2a"}
+```
+
+```bash on:client
+timeout 4 tcpdump -n -i eth1 -c 2 'tcp port 7001' & sleep 1
+curl -s -m 2 http://192.168.2.10:7001/; echo "curl exit code $?"; sleep 1
+```
+
+```text
+192.168.1.10.59738 > 192.168.2.10.7001: Flags [S], seq 4083619487, ...
+192.168.2.10.7001 > 192.168.1.10.59738: Flags [R.], seq 0, ack 4083619488, win 0, length 0
+```
+
+Notice `Flags [R.]` (`RST` + `ACK`), `seq 0` (the server never chose an Initial Sequence Number
+(ISN)), `ack 4083619488`
+(client's `SYN` seq + 1, proving the reset answers that exact `SYN`), and `win 0`. `curl` failed in
+one round trip (40 ms) with exit code 7 ("Failed to connect / Connection refused"). A firewall that
+silently drops the `SYN` instead forces `curl` to retry on a doubling backoff until its timeout
+expires. When users say "it fails immediately" versus "it hangs", that is the difference between a
+`RST` and a silent drop.
+
+<details class="deeper"><summary>Going deeper: TIME-WAIT on Linux, and don't cut it short</summary>
+
+**How Linux stores it.** When a socket enters TIME-WAIT, Linux replaces the full socket (several
+kilobytes with buffers) with a much smaller `inet_timewait_sock` that remembers the
+4-tuple, the last sequence numbers and the last timestamp. The wait is a fixed 60 seconds. The table
+is capped by `net.ipv4.tcp_max_tw_buckets`, which the kernel sets to half the size of its connection
+hash table, itself sized from the machine's memory, so the value differs from host to host (`sysctl`
+shows it; this lab's virtual machine has 131,072). Past the cap, a closing socket skips TIME-WAIT
+entirely and the kernel counts it in `TcpExtTCPTimeWaitOverflow`.
+
+**A new SYN on a TIME-WAIT 4-tuple.** If a client reconnects using the same four numbers while the
+server holds them in TIME-WAIT, the server doesn't refuse. It accepts the SYN when its sequence number
+is above the old connection's last one, or, with timestamps, when its timestamp is newer (RFC 6191).
+The random-but-clock-driven ISN from the handshake lab is what makes that test work.
+
+**Reusing it early.** `net.ipv4.tcp_tw_reuse` lets a new *outgoing* connection reuse a 4-tuple still
+in TIME-WAIT when timestamps prove its packets are newer; current kernels default it to 2, meaning
+loopback only. A sibling option, `tcp_tw_recycle`, was removed in Linux 4.12: it dropped SYNs whose
+timestamps went backwards, and clients behind one Network Address Translation (NAT) address have
+unrelated clocks, so it silently broke them. Ending connections with RST to skip TIME-WAIT, or
+shortening it, brings back the stale-packet hazards RFC 1337 describes. The real fix for a proxy
+running out of ephemeral ports is to keep connections open and reuse them (HTTP keep-alive).
+
+</details>
+
+```quiz
+question: "A user says the connection fails immediately; another says it hangs for a minute and then fails. Which is which?"
+choices:
+  - text: "Immediately: a RST from a host with nothing listening. Hangs: a firewall silently dropping the SYN"
+    correct: true
+    why: "A RST answers in one round trip. A dropped SYN draws no answer, so the client retries on a doubling timer until it gives up."
+  - text: "Immediately: a firewall drop. Hangs: nothing listening"
+    why: "A closed port answers at once with a RST; it's the silent drop that makes the client wait."
+  - text: "Both are RSTs; the hang is just a slow server"
+    why: "A RST arrives one round trip later whatever the server's load; its kernel sends it, not the application."
+```
+
+```quiz
+question: "The RST in the capture shows `ack 4083619488`, client's SYN sequence number plus one. Why does that matter?"
+choices:
+  - text: "It proves the RST answers that exact SYN, so client accepts it"
+    correct: true
+    why: "A host only accepts a RST that fits its connection; acknowledging the SYN's number shows it came in reply to this attempt."
+  - text: "It tells client which ISN server would have used"
+    why: "server never picked an ISN; that is why the RST carries seq 0."
+  - text: "It means server acknowledged the SYN and the connection opened briefly"
+    why: "No connection opened: there was no SYN-ACK. The ACK flag on a RST just ties it to the SYN."
+```
+
+## Verify
+
+```console
+labctl check tcp-connections-closing
+```
+
+The check looks for a live entry, which disappears after 60 seconds. If it fails, fetch the page
+again and check straight away.
+
+## Security lens
+
+- Anyone who can guess a connection's four numbers and a sequence number close enough can send a
+  forged RST and cut it. Long Border Gateway Protocol (BGP) sessions between routers were the classic target.
+- Notice it: sessions that drop with "connection reset by peer" when nobody touched either end.
+- Stop it: Linux only accepts a RST whose sequence number is exactly the next one expected and
+  answers near misses with a "challenge ACK" (RFC 5961); routers add the TCP Authentication Option
+  (TCP-AO) to their BGP sessions (`inet-session-hardening`).
+
+## Further consideration
+
+1. A load balancer opens connections to back-end servers on behalf of users. Which side of each of
+   those connections ends in TIME-WAIT, and when would that start to limit you?
+2. Why does a server end a connection with FIN rather than RST, even though RST frees everything at
+   once? When is RST the right choice?
+
+## Reference
+
+- [RFC 9293 §3.6](https://www.rfc-editor.org/rfc/rfc9293#section-3.6): closing a connection and TIME-WAIT
+- [RFC 9293 §3.3.2](https://www.rfc-editor.org/rfc/rfc9293#section-3.3.2): the state machine
+- [RFC 9293 §3.5.2](https://www.rfc-editor.org/rfc/rfc9293#section-3.5.2): when a host sends a reset
+- [RFC 5961](https://www.rfc-editor.org/rfc/rfc5961): blind reset attacks and challenge ACKs (Security lens)
+- [RFC 1337](https://www.rfc-editor.org/rfc/rfc1337) and [RFC 6191](https://www.rfc-editor.org/rfc/rfc6191): TIME-WAIT hazards and reuse
+- [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_tw_reuse`
+
+- [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_fin_timeout`, `tcp_max_tw_buckets`, `tcp_max_orphans`, `tcp_orphan_retries`
+- [RFC 1122 §4.2.2.13](https://www.rfc-editor.org/rfc/rfc1122#section-4.2.2.13): closing with unread data may send a RST
+- [shutdown(2)](https://man7.org/linux/man-pages/man2/shutdown.2.html) and [socket(7) `SO_LINGER`](https://man7.org/linux/man-pages/man7/socket.7.html): half-close and abortive close
+- [RFC 4953](https://www.rfc-editor.org/rfc/rfc4953): defending TCP against spoofing attacks, including Watson's 2004 blind-reset work
+- [RFC 4953 §1](https://www.rfc-editor.org/rfc/rfc4953#section-1): RST spoofing against long-lived BGP sessions
+- [RFC 5961 §3](https://www.rfc-editor.org/rfc/rfc5961#section-3): exact-match RST and the challenge ACK
+- [Linux `net/ipv4/tcp_ipv4.c`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp_ipv4.c?h=v6.8) and [`tcp_minisocks.c`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp_minisocks.c?h=v6.8): `tcp_max_tw_buckets` = half the hash table, `TCPTimeWaitOverflow`, SYNs accepted on a TIME-WAIT 4-tuple
+- [Linux `include/net/tcp.h`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/tcp.h?h=v6.8): `TCP_TIMEWAIT_LEN` (60 s)
+- [Commit 4396e46187ca, "tcp: remove tcp_tw_recycle"](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=4396e46187ca5070219b81773c4e65088dac50cc): why it broke clients behind NAT; [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html) notes the removal in Linux 4.12

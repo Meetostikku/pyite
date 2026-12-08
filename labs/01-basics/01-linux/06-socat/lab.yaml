@@ -1,0 +1,28 @@
+title: "Talking to ports with socat and nc"
+duration: 40
+summary: Use socat (and nc for comparison) as a TCP and UDP client and listener, run a small echo server, relay a port to another host, talk over a Unix socket, and watch each connection with ss and tcpdump.
+objectives:
+  - Connect to a TCP or UDP port with socat and nc and read the answer
+  - Run a listener with socat and see its socket with ss
+  - Relay connections from one port to another host's port
+  - Explain what a Unix socket is and connect to one
+
+checks:
+  - name: "Task 1: h2 runs a TCP echo server on port 7000"
+    node: h1
+    via: sh
+    cmd: 'echo hello-echo | socat -t2 - TCP:192.168.2.10:7000 2>&1'
+    contains: hello-echo
+    hint: "On h2, ss -lnt shows whether anything listens on port 7000. The listener needs fork to serve more than once."
+  - name: "Task 2: port 8080 on h1 relays to h2's web server"
+    node: h1
+    via: sh
+    cmd: curl -s -m 3 http://127.0.0.1:8080/
+    contains: hello from h2
+    hint: "ss -lntp on h1 shows whether 8080 is open. The relay listens on one side and connects with TCP:<host>:<port> on the other."
+  - name: "Task 3: h1 runs an echo server on the Unix socket /run/echo.sock"
+    node: h1
+    via: sh
+    cmd: 'echo hello-unix | socat -t2 - UNIX-CONNECT:/run/echo.sock 2>&1'
+    contains: hello-unix
+    hint: "ls -l /run/echo.sock shows whether the socket file exists; ss -xl lists listening Unix sockets."

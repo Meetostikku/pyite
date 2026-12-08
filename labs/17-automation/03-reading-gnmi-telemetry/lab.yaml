@@ -1,0 +1,12 @@
+type: reading
+title: "gNMI protocol, encodings, and streaming telemetry"
+level: intermediate
+duration: 25
+tags: [automation, gnmi, grpc, http2, tls, json_ietf, telemetry, subscribe, idempotence]
+summary: How gNMI carries YANG paths over gRPC, HTTP/2, and TLS; how Capabilities, Get, Set, and Subscribe work step by step; and how to design streaming telemetry subscriptions without overwhelming routers or collectors.
+objectives:
+  - Trace the gNMI protocol stack from TCP and TLS through HTTP/2 and gRPC to gNMI RPCs
+  - Explain how JSON_IETF encodes YANG trees, including module prefixes and 64-bit integer strings
+  - Predict the outcome of gNMI Set operations using the delete, replace, update execution order and idempotence
+  - Contrast polling with streaming telemetry across ONCE, POLL, and STREAM (sample, on-change, target-defined) modes
+  - Explain why sync_response, router timestamps, and cadence sizing matter in production telemetry pipelines

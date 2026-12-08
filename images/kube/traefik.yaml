@@ -1,0 +1,97 @@
+# Traefik (Apache-2.0) as the cluster's ingress controller and Gateway API implementation, for
+# platform-kubernetes-ingress. One replica, plain HTTP on port 80, exposed as a LoadBalancer Service
+# whose address MetalLB advertises into the fabric (198.51.100.11).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: traefik
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: traefik
+  namespace: traefik
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: traefik
+rules:
+  - apiGroups: [""]
+    resources: [services, secrets, nodes, namespaces]
+    verbs: [get, list, watch]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses, ingressclasses]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses/status]
+    verbs: [update]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [gatewayclasses, gateways, httproutes, grpcroutes, referencegrants]
+    verbs: [get, list, watch]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [gatewayclasses/status, gateways/status, httproutes/status, grpcroutes/status]
+    verbs: [update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: traefik
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: traefik
+subjects:
+  - kind: ServiceAccount
+    name: traefik
+    namespace: traefik
+---
+apiVersion: networking.k8s.io/v1
+kind: IngressClass
+metadata:
+  name: traefik
+spec:
+  controller: traefik.io/ingress-controller
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: traefik
+  namespace: traefik
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: traefik}
+  template:
+    metadata:
+      labels: {app: traefik}
+    spec:
+      serviceAccountName: traefik
+      nodeSelector: {kubernetes.io/hostname: w1}
+      containers:
+        - name: traefik
+          image: docker.io/library/traefik:v3.3.4
+          args:
+            - --entrypoints.web.address=:80
+            - --providers.kubernetesingress
+            - --providers.kubernetesingress.ingressendpoint.ip=198.51.100.11
+            - --providers.kubernetesgateway
+            - --log.level=INFO
+          ports:
+            - {name: web, containerPort: 80}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: traefik
+  namespace: traefik
+  annotations:
+    metallb.universe.tf/loadBalancerIPs: 198.51.100.11
+spec:
+  type: LoadBalancer
+  selector: {app: traefik}
+  ports:
+    - {name: web, port: 80, targetPort: 80, protocol: TCP}

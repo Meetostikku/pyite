@@ -1,0 +1,29 @@
+title: Multiprotocol BGP (RFC 4760) and IPv6 unicast
+aliases: [bgp-ipv6-mpbgp-01-mpbgp-ipv6]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Establish an IPv6 MP-BGP session between SR Linux and FRR, verify AFI 2 / SAFI 1 capabilities, and test native IPv6 reachability.
+objectives:
+  - Establish an IPv6 MP-BGP session between SR Linux and FRR and verify AFI 2 / SAFI 1 capabilities
+  - Exchange IPv6 prefixes inside MP_REACH_NLRI and verify end-to-end native IPv6 forwarding
+
+checks:
+  - name: "Baseline: r2–r3 IPv6 MP-BGP session is established"
+    node: r2
+    cmd: show bgp ipv6 unicast summary json
+    jq: '.peers["2001:db8:0:2::1"].state'
+    equals: Established
+    hint: Verify `show bgp ipv6 unicast summary` on r2.
+
+  - name: "Task 1: r1 establishes an ipv6-unicast MP-BGP session to r2 (2001:db8:0:1::1)"
+    node: r1
+    cmd: info from state network-instance default protocols bgp neighbor 2001:db8:0:1::1 | as json
+    jq: '(.["session-state"] // "") + "|" + ((.["afi-safi"][] | select(.["afi-safi-name"]=="ipv6-unicast") | .["oper-state"]) // "")'
+    equals: "established|up"
+    hint: Check `show network-instance default protocols bgp neighbor` on r1 and `show bgp ipv6 unicast summary` on r2.
+
+  - name: "Task 1: h1 reaches h2 natively over IPv6 (2001:db8:2::10)"
+    node: h1
+    via: sh
+    cmd: ping6 -c3 -W1 2001:db8:2::10
+    contains: " 0% packet loss"
+    hint: Check `show network-instance default protocols bgp routes ipv6 summary` on r1 and `show bgp ipv6 unicast` on r2.

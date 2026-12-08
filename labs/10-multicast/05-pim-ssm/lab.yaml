@@ -1,0 +1,161 @@
+title: "Source-specific multicast"
+level: advanced
+duration: 60
+tags: [multicast, ssm, pim, igmpv3, mldv2, frr]
+summary: Deliver multicast with no rendezvous point at all, by letting receivers name their source with IGMPv3 and MLDv2, and see why a stranger can't break into your channel.
+objectives:
+  - Explain how an IGMPv3 or MLDv2 report naming a source lets the router join (S,G) straight towards it, with no rendezvous point
+  - Read (S,G) state hop by hop from the receiver's router to the source's
+  - Explain why 232.0.0.0/8 and ff3x::/32 are set aside for SSM, and extend the SSM range to a private block
+  - Show why a second sender to the same group can't reach SSM receivers, and say when to use SSM and when ASM
+
+topology:
+  nodes:
+    src: {kind: host, config: src.sh, label: "src · the real source", pos: [60, 220]}
+    r1: {kind: frr, config: r1.conf, label: "r1 · source's router", pos: [230, 220]}
+    r2: {kind: frr, config: r2.conf, label: "r2 · core", pos: [400, 220]}
+    rogue: {kind: host, config: rogue.sh, label: "rogue · same group, other source", pos: [400, 380]}
+    r3: {kind: frr, config: r3.conf, label: "r3 · receiver's router", pos: [570, 220]}
+    h1: {kind: host, config: h1.sh, label: "h1 · receiver", pos: [740, 220]}
+  links:
+    - src:eth1 -- r1:eth1
+    - r1:eth2 -- r2:eth1
+    - r2:eth2 -- r3:eth1
+    - r2:eth3 -- rogue:eth1
+    - r3:eth2 -- h1:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: the source's LAN, IPv4
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: src, iface: eth1}
+  - prefix: 2001:db8:1::/64
+    use: lan
+    description: the source's LAN, IPv6
+    hosts:
+      - {ip: "2001:db8:1::1", node: r1, iface: eth1}
+      - {ip: "2001:db8:1::10", node: src, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 2001:db8:0:1::/127
+    use: p2p
+    description: r1 ↔ r2, IPv6
+    hosts:
+      - {ip: "2001:db8:0:1::", node: r1, iface: eth2}
+      - {ip: "2001:db8:0:1::1", node: r2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r2 ↔ r3
+    hosts:
+      - {ip: 10.0.2.0, node: r2, iface: eth2}
+      - {ip: 10.0.2.1, node: r3, iface: eth1}
+  - prefix: 2001:db8:0:2::/127
+    use: p2p
+    description: r2 ↔ r3, IPv6
+    hosts:
+      - {ip: "2001:db8:0:2::", node: r2, iface: eth2}
+      - {ip: "2001:db8:0:2::1", node: r3, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: rogue's LAN, IPv4
+    hosts:
+      - {ip: 192.168.2.1, node: r2, iface: eth3}
+      - {ip: 192.168.2.66, node: rogue, iface: eth1}
+  - prefix: 2001:db8:2::/64
+    use: lan
+    description: rogue's LAN, IPv6
+    hosts:
+      - {ip: "2001:db8:2::1", node: r2, iface: eth3}
+      - {ip: "2001:db8:2::66", node: rogue, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: the receiver's LAN, IPv4
+    hosts:
+      - {ip: 192.168.3.1, node: r3, iface: eth2}
+      - {ip: 192.168.3.10, node: h1, iface: eth1}
+  - prefix: 2001:db8:3::/64
+    use: lan
+    description: the receiver's LAN, IPv6
+    hosts:
+      - {ip: "2001:db8:3::1", node: r3, iface: eth2}
+      - {ip: "2001:db8:3::10", node: h1, iface: eth1}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: router loopbacks (no rendezvous point anywhere)
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+      - {ip: 10.255.0.3, node: r3, iface: lo}
+  - prefix: 2001:db8:ffff::/64
+    use: loopback
+    description: router loopbacks, IPv6
+    hosts:
+      - {ip: "2001:db8:ffff::1", node: r1, iface: lo}
+      - {ip: "2001:db8:ffff::2", node: r2, iface: lo}
+      - {ip: "2001:db8:ffff::3", node: r3, iface: lo}
+  - prefix: 232.0.0.0/8
+    use: multicast
+    description: the IPv4 SSM range; src and rogue both send to 232.1.1.1
+  - prefix: 239.232.0.0/16
+    use: multicast
+    description: the company's own SSM block (Task 2); src sends 239.232.1.1
+  - prefix: ff3e::/32
+    use: multicast
+    description: IPv6 SSM, global scope; src sends ff3e::1:1
+
+checks:
+  - name: "Task 1: r3 has joined (192.168.1.10, 232.1.1.1) towards r2"
+    node: r3
+    cmd: show ip mroute 232.1.1.1 json
+    jq: '.["232.1.1.1"]["192.168.1.10"].iif // "none"'
+    equals: "eth1"
+    hint: "show ip igmp sources on r3: has r3 heard which source h1 wants?"
+  - name: "Task 1: src's packets to 232.1.1.1 reach h1"
+    node: h1
+    via: sh
+    cmd: timeout 5 tcpdump -ni eth1 -c 5 src 192.168.1.10 and dst 232.1.1.1 2>&1 | grep -o "5 packets captured"
+    contains: "5 packets captured"
+    hint: "Follow the (S,G) state from r3 back to r1 with show ip mroute."
+  - name: "Task 2: r2, in the middle, treats 239.232.0.0/16 as SSM"
+    node: r2
+    cmd: show ip pim group-type 239.232.1.1
+    contains: SSM
+    hint: "show ip pim group-type 239.232.1.1 on each router: SSM or ASM?"
+  - name: "Task 2: src's packets to 239.232.1.1 reach h1"
+    node: h1
+    via: sh
+    cmd: timeout 5 tcpdump -ni eth1 -c 5 dst 239.232.1.1 2>&1 | grep -o "5 packets captured"
+    contains: "5 packets captured"
+    hint: "show ip mroute 239.232.1.1 on r3, r2 and r1: where does the state stop?"
+  - name: "Task 3: src's IPv6 channel ff3e::1:1 reaches h1"
+    node: h1
+    via: sh
+    cmd: timeout 5 tcpdump -ni eth1 -c 5 dst ff3e::1:1 2>&1 | grep -o "5 packets captured"
+    contains: "5 packets captured"
+    hint: "show ipv6 mld interface on r3: does r3 listen for MLD on h1's LAN?"
+  - name: "Baseline: rogue's packets to 232.1.1.1 never reach h1"
+    node: h1
+    via: sh
+    cmd: '[ "$(timeout 3 tcpdump -lni eth1 -c 3 src 192.168.2.66 2>/dev/null | grep -c UDP)" = 0 ] && echo NONE'
+    contains: NONE
+    hint: "show ip mroute 232.1.1.1 on r2: what does r2 do with rogue's packets?"
+
+tests:
+  - name: "Who reaches h1 on 232.1.1.1? (5 s)"
+    node: h1
+    cmd: timeout 5 tcpdump -ni eth1 dst 232.1.1.1
+    description: Every packet for 232.1.1.1 that arrives at h1, with its source.
+  - name: "Watch IGMP and MLD on h1's LAN (40 s)"
+    node: h1
+    cmd: timeout 40 tcpdump -vlni eth1 igmp or ip6 dst ff02::16
+    description: h1's reports, with the sources they name.
+  - name: "Join a channel from the wrong source (8 s)"
+    node: h1
+    cmd: timeout 8 iperf -s -u -B 232.1.1.1 -H 192.168.2.66 -i 2
+    description: Ask for (rogue, 232.1.1.1) instead. Does anything arrive?

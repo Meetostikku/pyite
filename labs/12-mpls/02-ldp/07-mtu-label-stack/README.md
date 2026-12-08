@@ -1,0 +1,211 @@
+# MTU and the MPLS label stack
+
+## Scenario
+
+Your core Label Switched Paths (LSPs) between `pe1` and `pe2` are up and hiding transit hops with `net.mpls.ip_ttl_propagate = 0`, but every core link (`pe1–p1`, `p1–p2`, `p2–pe2`) is set to a standard **1500-byte** Maximum Transmission Unit (MTU). Because each Multiprotocol Label Switching (MPLS) shim header adds **4 bytes**, a full-sized 1500-byte Internet Protocol version 4 (IPv4) packet with the Don't Fragment (DF) bit set no longer fits. In this lab you find the exact byte boundary where forwarding breaks and fix it by raising core link MTUs.
+
+| Node | Role | Core Interfaces (initial MTU `1500`) |
+|------|------|--------------------------------------|
+| `pe1` | Ingress Label Edge Router (LER) | `eth1` `10.0.1.0/31` → `p1` |
+| `p1` | Core Label Switching Router (LSR) | `eth1` `10.0.1.1/31` → `pe1`, `eth2` `10.0.2.0/31` → `p2` |
+| `p2` | Core LSR | `eth1` `10.0.2.1/31` → `p1`, `eth2` `10.0.3.0/31` → `pe2` |
+| `pe2` | Egress LER | `eth1` `10.0.3.1/31` → `p2` |
+
+## Concepts for this lab
+
+For the full background on the 32-bit MPLS shim header, read `mpls-reading-mpls-and-ldp`. Everything you need for this lab is taught here.
+
+### Every MPLS label costs 4 bytes
+
+Standard Ethernet carries a 1500-byte payload (Layer 3 MTU). Every MPLS label stack entry (Request for Comments (RFC) 3032 §2.1) sits between Ethernet and IPv4 and consumes **4 bytes** of that budget:
+
+```figure
+type: stack
+title: Full 1500-byte IPv4 ping (1472 B payload + 28 B headers) plus 1 MPLS label = 1504 bytes
+layers:
+  - {name: Ethernet, bytes: 14}
+  - {name: MPLS Label, bytes: 4, highlight: true, note: "+4 B per label (LDP = 4 B, L3VPN = 8 B, with fast reroute = 12 B)"}
+  - {name: IPv4, bytes: 20}
+  - {name: ICMP, bytes: 8}
+  - {name: Payload, bytes: 1472}
+```
+
+| Service | Label stack depth | MPLS overhead | Minimum core MTU for 1500 B IPv4 |
+|---|---|---|---|
+| Plain Label Distribution Protocol (LDP) transport | 1 label | 4 bytes | `1504` bytes |
+| Border Gateway Protocol (BGP)/MPLS Layer 3 Virtual Private Network (L3VPN) | 2 labels (LDP + VPN) | 8 bytes | `1508` bytes |
+| L3VPN + fast reroute or traffic engineering | 3–4 labels | 12–16 bytes | `1512`–`1516` bytes |
+
+Two numbers in this lab are easy to mix up. On Linux, an interface's `mtu` is the largest **Layer 3** packet it sends, *not counting* the 14-byte Ethernet header; the label stack counts against it. So on a 1500-byte link, a labelled packet's IP part can be at most `1500 − 4 = 1496` bytes.
+
+A worked example. A ping with `-s 1472` carries 1472 bytes of data, plus an 8-byte Internet Control Message Protocol (ICMP) header and a 20-byte IPv4 header: a 1500-byte IPv4 packet. With one label it needs 1504 bytes of MTU, and a 1500-byte link can't carry it.
+
+Whether the packet is dropped or split depends on the **Don't Fragment (DF)** bit. Hosts that use **Path MTU Discovery (PMTUD)** (RFC 1191) send full-sized packets with DF set and shrink them only when a router returns an ICMP "too big" message carrying the smaller MTU. `ping -M do` sets DF the same way. The lasting fix is a core link MTU large enough for the deepest label stack, which is what this lab does.
+
+### Where the drop happens, and who is told
+
+The ingress, here `pe1`, knows the route pushes one label, so it can refuse the packet itself and tell the sender at once: that's the `local error: message too long, mtu=1496` you'll see. A transit LSR is in a harder spot. RFC 3032 §3 says an LSR must not forward a labelled packet that is too big and has DF set; it sends ICMP "Fragmentation Required and DF Set" back to the source, quoting an MTU reduced by the label overhead. But a P router in a BGP-free core has no route to the customer's source address, so it must send that ICMP *onward* along the LSP to the egress Provider Edge (PE) router, which routes it back.
+
+<details class="deeper"><summary>Going deeper: PMTUD black holes, and what Linux does in transit</summary>
+
+Linux's MPLS forwarding (`net/mpls/af_mpls.c`) checks the outgoing MTU, minus the new label stack, on a swap and **drops** a labelled packet that is too big, counting a transmit error and sending no ICMP. So on a Linux LSR an undersized link in the middle of the path is a silent **PMTUD black hole**: the Transmission Control Protocol (TCP) handshake (small packets) completes, the first full-sized data segment vanishes, and the sender keeps retransmitting it at the same size. Users see "the connection opens and then hangs".
+
+Black holes happen on any platform whenever the ICMP message never reaches the sender: RFC 8899 lists rate limiting, firewalls, tunnel misconfiguration and asymmetric routing. The common mitigations:
+
+- size every core link for the deepest label stack you'll ever carry (the fix in this lab);
+- **TCP MSS clamping** at the PE or customer edge: rewrite the Maximum Segment Size option in each connection's opening segments so hosts never send segments that won't fit (on Linux, the iptables `TCPMSS` target);
+- **Packetization Layer PMTUD** (RFC 4821, RFC 8899), where the host probes sizes itself and doesn't rely on ICMP.
+
+</details>
+
+
+```show
+title: "A full-size packet meets a 1500-byte core link"
+text: Simulated, before and after Task 1. The probe is a 1500-byte IPv4 ping with Don't Fragment (DF) set.
+start:
+  ports:
+    pe1:eth1: {text: "MTU 1500", tone: warn}
+simulate:
+  - caption: h1 sends a 1500-byte IPv4 packet with DF set, destination 192.168.2.10. It fits the access link exactly.
+    send:
+      - {from: h1, to: pe1, label: "1500 B, DF", color: "#e8590c", pdu: {proto: ICMP echo request, IP length: 1500 bytes, DF: 1, destination: 192.168.2.10}}
+  - caption: pe1 would push one 4-byte label, making 1504 bytes, more than eth1's 1500. With DF set it can't fragment, so it drops the packet (Linux enforces 1500 − 4 = 1496 for the IPv4 inside).
+    send:
+      - {from: pe1, to: p1, label: "1504 B", color: "#c92a2a", drop: "exceeds MTU", pdu: {proto: MPLS + IPv4, label stack: "1 label, 4 bytes", total: 1504 bytes, link MTU: 1500}}
+  - caption: Task 1 raises every core interface to 1520 bytes. The labelled packet now fits with 16 bytes to spare, room for four more labels.
+    ports: {pe1:eth1: {text: "MTU 1520", tone: ok}}
+    send:
+      - {path: [pe1, p1, p2], label: "1504 B", color: "#2b8a3e", pdu: {proto: MPLS + IPv4, total: 1504 bytes, link MTU: 1520}, new: [link MTU]}
+      - {from: p2, to: pe2, label: "1500 B (PHP)", color: "#2b8a3e"}
+```
+
+## Before you start
+
+- `mpls-ldp-ttl-traceroute`: Label Distribution Protocol (LDP) `/32` LSPs up between `pe1` and `pe2` with Time to Live (TTL) propagation disabled.
+
+## MTU and the MPLS label stack
+
+Think of a shipping container with a fixed door height of 1500 millimeters. A 1500-millimeter crate slides through fine on its own, but putting it on a 4-millimeter pallet makes it hit the doorframe. Raising the core link MTU gives the label stack headroom so 1500-byte IPv4 packets glide through untouched.
+
+```show
+title: 1500-byte DF packet hits the 1496-byte MPLS ceiling until core MTU is raised
+text: Step through the 1500-byte ping you just sent from pe1, before and after Task 1.
+simulate:
+  - caption: "Before Task 1. The ping is 1500 bytes of IPv4 with Don't Fragment set. pe1 pushes a 4-byte label, making 1504 bytes, more than eth1's 1500-byte MTU. It can't fragment, so the ping fails at pe1 with mtu=1496."
+    send:
+      - {from: pe1, to: p1, label: "1500 B IPv4 + 4 B MPLS = 1504 B > 1500 (DROP)", color: "#c92a2a", drop: "too big, DF set", pdu: {proto: MPLS + IPv4, total: 1504 bytes, link MTU: 1500, DF: "1"}, tag: [total, link MTU]}
+    ports: {pe1:eth1: {text: MTU 1500, tone: bad}}
+  - caption: After Task 1 every core link has an MTU of 1520. The 1504-byte frame fits on pe1–p1, p1–p2 and p2–pe2, with room for a few more labels.
+    send:
+      - {path: [pe1, p1, p2, pe2], label: "MTU 1520: 1504 B MPLS frame OK", color: "#2b8a3e", pdu: {proto: MPLS + IPv4, total: 1504 bytes, link MTU: 1520, DF: "1"}, new: [link MTU], tag: [total, link MTU]}
+    ports: {pe1:eth1: {text: MTU 1520, tone: ok}}
+```
+
+First, test the exact boundary from `pe1`'s shell with `-M do` (`DF=1`): `-s 1468` (1496 B IPv4 + 4 B MPLS = 1500 B) succeeds, while `-s 1472` (1500 B IPv4 + 4 B MPLS = 1504 B) fails immediately:
+
+```bash on:pe1
+ping -c2 -W1 -I 10.255.0.1 -M do -s 1468 10.255.0.4
+ping -c2 -W1 -I 10.255.0.1 -M do -s 1472 10.255.0.4
+```
+
+```text
+ping: local error: message too long, mtu=1496
+```
+
+**Predict:** Why did Linux report `mtu=1496` instead of `1500` when pinging `10.255.0.4`, and what would happen if you raised the MTU only on `pe1:eth1` and `p1:eth1` while leaving `p1:eth2` at `1500`?
+
+**Task 1.** Raise the MTU to `1520` bytes on all core interfaces (`pe1:eth1`, `p1:eth1` and `eth2`, `p2:eth1` and `eth2`, and `pe2:eth1`) from each router's shell:
+
+```bash on:pe1
+ip link set dev eth1 mtu 1520
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    interface GigabitEthernet1
+     mtu 1520
+     mpls mtu 1520
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/mpls/command/mp-cr-book/mp-m2.html
+```
+
+```bash on:p1
+ip link set dev eth1 mtu 1520
+ip link set dev eth2 mtu 1520
+```
+
+```bash on:p2
+ip link set dev eth1 mtu 1520
+ip link set dev eth2 mtu 1520
+```
+
+```bash on:pe2
+ip link set dev eth1 mtu 1520
+```
+
+Re-run the 1500-byte DF ping from `pe1` to `pe2`:
+
+```bash on:pe1
+ping -c2 -W1 -I 10.255.0.1 -M do -s 1472 10.255.0.4
+```
+
+You should see `2 received, 0% packet loss`.
+
+### What happened
+
+Because `pe1`'s route to `10.255.0.4/32` pushes one 4-byte MPLS label (`encap mpls`), Linux subtracted 4 bytes from `eth1`'s 1500-byte MTU and enforced an effective IPv4 MTU of `1496` bytes. Raising every core link along the LSP to `1520` bytes gave 20 bytes of label-stack headroom (enough for up to five labels), so full 1500-byte IPv4 packets with `DF=1` crossed `pe1 → p1 → p2 → pe2` with zero loss.
+
+> **Think about it:** Small pings (`-s 56`) and Secure Shell (SSH) keystrokes worked fine even when the core MTU was 1500, while large TCP downloads would stall. Why do MTU bugs often look like "pings work, web pages hang"?
+
+```quiz
+question: "An L3VPN packet carries two labels. What core MTU does a full 1500-byte customer IPv4 packet need?"
+choices:
+  - text: "1500 bytes"
+    why: "The labels come on top of the IPv4 packet, so the core link must carry more than 1500."
+  - text: "1508 bytes"
+    correct: true
+    why: "Two labels of 4 bytes each: 1500 + 8."
+  - text: "1504 bytes"
+    why: "That covers one label, as in plain LDP transport; an L3VPN adds the VPN label too."
+```
+
+```quiz
+question: "Why do MTU problems in an MPLS core often look like 'pings work, web pages hang'?"
+choices:
+  - text: "Because ping uses UDP"
+    why: "Ping is ICMP; the difference is size, not protocol."
+  - text: "Small packets fit even with labels added; only full-size packets exceed the link MTU and are dropped"
+    correct: true
+    why: "A default ping is 84 bytes; a TCP download fills every packet to 1500 bytes, which no longer fits once labelled."
+  - text: "Because web traffic is never labelled"
+    why: "Web traffic is labelled exactly like pings; it is just bigger."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check mpls-ldp-mtu-label-stack
+```
+
+## Security lens
+
+- **Label spoofing at the edge:** MPLS core routers switch solely on the incoming 20-bit label without validating the inner IP source address. If an edge router accepts MPLS frames on a customer-facing port, an attacker on `h1` can craft raw EtherType `0x8847` frames with a forged label stack to inject traffic directly into another customer's Virtual Routing and Forwarding (VRF) instance or into core infrastructure.
+- Raising core MTUs also lets an attacker stack many spoofed labels inside a single frame if edge MPLS input is not strictly blocked.
+- Notice it: `sysctl net.mpls.conf` on `pe1` and `pe2` shows whether `eth2` (customer-facing) has `input = 0`, and `tcpdump -i eth2 mpls` reveals any unexpected labeled frames arriving from a customer port.
+- Stop it: keep `net.mpls.conf.<cust-if>.input = 0` on every customer-facing interface, never run Label Distribution Protocol (LDP) toward customers, and enforce strict edge filtering on `pe1` and `pe2`.
+
+## Further consideration
+
+1. **Intermediate-hop MTU mismatch:** In this lab `pe1` itself rejected the 1504-byte frame with `local error: message too long, mtu=1496`. What happens instead if `pe1–p1` is `1520` bytes, `p1–p2` is stuck at `1500` bytes, and `p1` is a Border Gateway Protocol (BGP)-free core router with no route back to a customer host?
+2. **MTU and Intermediate System to Intermediate System (IS-IS):** Why did raising interface MTU to `1520` on `pe1`–`p1` not drop IS-IS while `no isis hello padding` was configured, and what would happen if IS-IS hello padding were enabled with mismatched MTUs?
+
+## Reference
+
+- [RFC 3032 §2.1 & §3](https://www.rfc-editor.org/rfc/rfc3032#section-3): MPLS label stack entry size (4 bytes) and Maximum Receive Unit / fragmentation rules
+- [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191): Path MTU Discovery
+- [RFC 4821](https://www.rfc-editor.org/rfc/rfc4821) and [RFC 8899](https://www.rfc-editor.org/rfc/rfc8899): Packetization Layer Path MTU Discovery
+- [FRR 10.4 MPLS documentation](https://docs.frrouting.org/en/latest/zebra.html#mpls): Linux MPLS forwarding and interface configuration
+- [Linux net/mpls/af_mpls.c](https://github.com/torvalds/linux/blob/v6.8/net/mpls/af_mpls.c): too-big labelled packets dropped and counted, no ICMP
+- [iptables-extensions(8), TCPMSS](https://man7.org/linux/man-pages/man8/iptables-extensions.8.html): MSS clamping

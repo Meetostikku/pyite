@@ -1,0 +1,99 @@
+title: "How a LAN delivers frames: Ethernet and ARP"
+level: foundation
+duration: 50
+tags: [ethernet, mac, arp, broadcast, arp-cache, duplicate-ip, capture]
+summary: Read MAC addresses and Ethernet headers, watch ARP find a neighbour, see how long the answer is kept, and track down a duplicate IP address.
+objectives:
+  - Read a MAC address and the three fields of an Ethernet header
+  - Explain why an ARP request reaches every host but the reply reaches only one
+  - Read an ARP cache and explain how its entries age and get rechecked
+  - Diagnose a duplicate IP address from ARP replies and fix it
+
+topology:
+  nodes:
+    pc1: {kind: host, config: pc1.sh, label: "pc1", pos: [60, 80]}
+    pc2: {kind: host, config: pc2.sh, label: "pc2", pos: [60, 200]}
+    pc3: {kind: host, config: pc3.sh, label: "pc3 · new", pos: [60, 320]}
+    sw1: {kind: host, config: sw1.sh, label: "sw1 · switch", pos: [260, 200]}
+    r1:
+      kind: frr
+      config: r1.conf
+      label: "r1 · gateway"
+      pos: [460, 200]
+      exec:
+        - ip link set eth1 mtu 1500
+  links:
+    - pc1:eth1 -- sw1:eth1
+    - pc2:eth1 -- sw1:eth2
+    - pc3:eth1 -- sw1:eth3
+    - sw1:eth4 -- r1:eth1
+
+ipam:
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: the office LAN, joined by sw1
+    hosts:
+      - {ip: 192.168.10.1, node: r1, iface: eth1}
+      - {ip: 192.168.10.11, node: pc1, iface: eth1}
+      - {ip: 192.168.10.12, node: pc2, iface: eth1}
+      - {ip: 192.168.10.13, node: pc3, iface: eth1}
+
+checks:
+  - name: "Baseline: pc1 reaches its gateway r1"
+    node: pc1
+    via: sh
+    cmd: ping -c2 -W1 192.168.10.1
+    contains: " 0% packet loss"
+    hint: Wait for the lab to finish starting; r1 takes about a minute.
+  - name: "Task 1: you found r1's MAC address"
+    node: pc1
+    via: sh
+    cmd: 'ping -c1 -W1 192.168.10.1 >/dev/null; a=$(tr -d " \n" < /root/answers/r1-mac 2>/dev/null | tr A-Z a-z); g=$(ip neigh show 192.168.10.1 | awk "{print \$5}"); [ -n "$a" ] && [ "$a" = "$g" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Capture on pc1's link with the filter arp, flush pc1's cache and ping r1. Write the MAC in the reply into /root/answers/r1-mac on pc1."
+  - name: "Task 2: you found which ARP message reached pc3"
+    node: pc3
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/heard 2>/dev/null | tr A-Z a-z)" = request ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: Capture on pc3's link, not pc1's, then make pc1 ask for r1 again. Write request, reply or both.
+  - name: "Task 3: pc1 has a permanent ARP entry for r1"
+    node: pc1
+    via: sh
+    cmd: ip neigh show 192.168.10.1 dev eth1
+    contains: PERMANENT
+    hint: ip neigh show on pc1 lists the state of each entry at the end of its line.
+  - name: "Task 3: pc1 still reaches r1"
+    baseline: true   # a guard: passes from the start, must still pass after the task
+    node: pc1
+    via: sh
+    cmd: ping -c2 -W1 192.168.10.1
+    contains: " 0% packet loss"
+    hint: A permanent entry with the wrong MAC sends every frame to nobody. Compare it with your answer to Task 1.
+  - name: "Task 4: pc3 has its own address, 192.168.10.13/24"
+    node: pc3
+    via: sh
+    cmd: ip -4 -o addr show dev eth1
+    regex: 'inet 192\.168\.10\.13/24 '
+    not_contains: 192.168.10.12/
+    hint: ip -br addr on pc3 lists every address it holds.
+  - name: "Task 4: nobody else answers for pc2's address"
+    node: pc2
+    via: sh
+    cmd: 'arping -D -c2 -w3 -I eth1 192.168.10.12 >/dev/null && echo unique || echo "still duplicated"'
+    contains: unique
+    hint: Run arping for 192.168.10.12 from pc1 and compare the MACs that answer with each PC's own MAC.
+
+tests:
+  - name: "pc1 forgets r1, then pings it"
+    node: pc1
+    cmd: sh -c 'ip neigh flush dev eth1; ping -c2 -W1 192.168.10.1'
+    description: Empties pc1's ARP cache, so the ping has to start with an ARP request.
+  - name: "pc1 asks who has 192.168.10.12"
+    node: pc1
+    cmd: arping -b -c3 -I eth1 192.168.10.12
+    description: Three ARP requests for pc2's address. Count who answers each one.
+  - name: "pc1 pings pc2"
+    node: pc1
+    cmd: ping -c4 -W1 192.168.10.12
+    description: Four pings to 192.168.10.12. Watch which link the replies come from.

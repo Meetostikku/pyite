@@ -1,0 +1,36 @@
+name: Design decision
+description: Propose a design decision that needs an ADR in docs/adr/
+title: "Decision: short question to decide"
+labels:
+  - decision
+body:
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: What problem needs a decision, and what forces are at play.
+    validations:
+      required: true
+  - type: textarea
+    id: options
+    attributes:
+      label: Options
+      description: Each option with its main pro and con. Mark the one you propose.
+    validations:
+      required: true
+  - type: textarea
+    id: consequences
+    attributes:
+      label: Consequences of the proposal
+      description: What gets easier, what gets harder, what we must now do.
+  - type: input
+    id: adr
+    attributes:
+      label: ADR file
+      description: Fill in once written, e.g. docs/adr/0013-short-title.md. The ADR's "Issue:" line links back here.
+      placeholder: docs/adr/NNNN-title.md
+  - type: input
+    id: supersedes
+    attributes:
+      label: Supersedes
+      description: ADR number this replaces, if any.

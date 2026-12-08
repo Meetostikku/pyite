@@ -1,0 +1,132 @@
+title: RPKI route origin validation
+aliases: [inet-01-rpki-rov]   # ids before ADR-0013; saved progress and links still work
+level: advanced
+duration: 60
+tags: [bgp, rpki, rov, rtr, hijack, security, frr]
+summary: Watch a BGP origin hijack steal your traffic, then stop it with RPKI route origin validation.
+objectives:
+  - Explain why plain BGP accepts a hijacked prefix, and why it wins
+  - Explain what a ROA asserts and how a router learns VRPs over RTR
+  - Classify routes as Valid, Invalid or NotFound, and drop Invalid ones with policy
+  - Explain what ROV cannot stop (forged origins) and why maxLength should be tight
+
+topology:
+  nodes:
+    client: {kind: host, config: client.sh, label: "client · your users", pos: [60, 200]}
+    edge: {kind: frr, config: edge.conf, label: "edge · AS65001 (you)", pos: [230, 200]}
+    transit: {kind: frr, config: transit.conf, label: "transit · AS65002", pos: [420, 90]}
+    bank: {kind: frr, config: bank.conf, label: "bank · AS65003", pos: [610, 90]}
+    web: {kind: host, config: web.sh, label: "web · real bank server", pos: [780, 90]}
+    rogue: {kind: frr, config: rogue.conf, label: "rogue · AS65004", pos: [420, 310]}
+    fake: {kind: host, config: fake.sh, label: "fake · impostor", pos: [610, 310]}
+    rpki: {kind: host, config: rpki.sh, label: "rpki · RTR cache", pos: [230, 360]}
+  links:
+    - edge:eth1 -- transit:eth1
+    - transit:eth2 -- bank:eth1
+    - bank:eth2 -- web:eth1
+    - edge:eth2 -- rogue:eth1
+    - rogue:eth2 -- fake:eth1
+    - edge:eth3 -- client:eth1
+    - edge:eth4 -- rpki:eth1
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: edge ↔ transit (AS65001 ↔ AS65002)
+    hosts:
+      - {ip: 10.0.1.0, node: edge, iface: eth1}
+      - {ip: 10.0.1.1, node: transit, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: transit ↔ bank (AS65002 ↔ AS65003)
+    hosts:
+      - {ip: 10.0.2.0, node: transit, iface: eth2}
+      - {ip: 10.0.2.1, node: bank, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: edge ↔ rogue (AS65001 ↔ AS65004)
+    hosts:
+      - {ip: 10.0.3.0, node: edge, iface: eth2}
+      - {ip: 10.0.3.1, node: rogue, iface: eth1}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: router loopbacks (edge .1, transit .2, bank .3, rogue .4)
+    hosts:
+      - {ip: 10.255.0.1, node: edge, iface: lo}
+      - {ip: 10.255.0.2, node: transit, iface: lo}
+      - {ip: 10.255.0.3, node: bank, iface: lo}
+      - {ip: 10.255.0.4, node: rogue, iface: lo}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: client LAN behind edge
+    hosts:
+      - {ip: 192.168.1.1, node: edge, iface: eth3}
+      - {ip: 192.168.1.10, node: client, iface: eth1}
+  - prefix: 192.168.9.0/24
+    use: lan
+    description: RPKI cache LAN (RTR on tcp/323)
+    hosts:
+      - {ip: 192.168.9.1, node: edge, iface: eth4}
+      - {ip: 192.168.9.10, node: rpki, iface: eth1}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: the bank's public prefix (ROA AS65003, maxLength 24); rogue also uses it for fake
+    hosts:
+      - {ip: 203.0.113.1, node: bank, iface: eth2}
+      - {ip: 203.0.113.10, node: web, iface: eth1}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: transit's prefix; the learner publishes its ROA in Task 1
+  - prefix: 198.51.101.0/24
+    use: lan
+    description: transit's second prefix, deliberately left without a ROA (NotFound)
+
+checks:
+  - name: "Task 1: edge has an RTR session to the RPKI cache"
+    node: edge
+    cmd: show rpki cache-connection
+    contains: connected
+    hint: Configure an rpki cache on edge pointing at 192.168.9.10, port 323.
+  - name: "Task 1: edge has learned the bank's ROA (203.0.113.0/24, AS65003)"
+    node: edge
+    cmd: show rpki prefix-table
+    regex: '203\.0\.113\.0\s+24\s+-\s+24\s+65003'
+    hint: Once the RTR session is up, the VRPs appear in the prefix table.
+  - name: "Task 1: transit's newly published ROA reached edge (198.51.100.0/24 is Valid)"
+    node: edge
+    cmd: show bgp ipv4 unicast 198.51.100.0/24
+    contains: "rpki validation-state: valid"
+    hint: Add a ROA for 198.51.100.0/24, origin AS65002, to the cache's VRP file on rpki.
+  - name: "Task 2: edge forwards 203.0.113.10 via transit, not rogue"
+    node: edge
+    cmd: show ip route 203.0.113.10 json
+    jq: '[.[][] | select(.selected) | .nexthops[].ip] | index("10.0.1.1") != null'
+    equals: "true"
+    hint: Validation alone changes nothing. Which routes does your inbound policy deny?
+  - name: "Task 2: client reaches the real bank server"
+    node: client
+    via: sh
+    cmd: curl -s -m 3 http://203.0.113.10/
+    contains: hello from web
+    hint: Follow the route edge chose for 203.0.113.10.
+  - name: "Task 3: rogue announces the more-specific 203.0.113.0/25"
+    node: edge
+    cmd: show bgp ipv4 unicast neighbors 10.0.3.1 received-routes
+    contains: 203.0.113.0/25
+    hint: On rogue, add a route for the /25 and announce it with a network statement.
+  - name: "Task 3: edge rejects the /25 and keeps forwarding to the real bank"
+    node: client
+    via: sh
+    cmd: curl -s -m 3 http://203.0.113.10/
+    contains: hello from web
+    hint: Longest match would pick the /25 if edge had installed it. What does the ROA's maxLength say?
+
+tests:
+  - name: "Who answers for the bank? (client → 203.0.113.10)"
+    node: client
+    cmd: curl -s -m 3 http://203.0.113.10/
+    description: Fetch the bank's web page and see which server answers.
+  - name: "Trace the path to the bank"
+    node: client
+    cmd: traceroute -n -q1 -w1 203.0.113.10
+    description: Show which networks the packets cross on their way to 203.0.113.10.

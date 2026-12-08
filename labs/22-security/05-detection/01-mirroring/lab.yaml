@@ -1,0 +1,20 @@
+title: "Mirroring a port to an IDS"
+duration: 30
+summary: Copy every frame on sw1's uplink to a sensor port with tc mirred, then start Suricata on it and read what an intrusion detection system sees before it has a single rule.
+objectives:
+  - Explain what an intrusion detection system (IDS) does and how it differs from a firewall and an intrusion prevention system
+  - Mirror both directions of a switch port to a sensor port with tc's mirred action, and say what a mirror can miss
+  - Run Suricata on a sensor port and read its eve.json protocol events (flow, HTTP, DNS)
+  - Say why a sensor port has no IP address
+
+checks:
+  - name: "Task 1: the sensor port receives a copy of pc1's web checks"
+    node: ids
+    cmd: "timeout 12 tcpdump -c 2 -ni eth1 'tcp port 80 and host 192.168.10.10' 2>&1 | tail -3"
+    regex: "^2 packets captured"
+    hint: Run the ids what the sensor port receives test, and tc -s filter show dev eth1 ingress on sw1.
+  - name: "Task 2: Suricata logs pc1's HTTP requests to eve.json"
+    node: ids
+    cmd: "pgrep -x Suricata-Main >/dev/null || pgrep -x suricata >/dev/null && echo running; sleep 6; jq -r 'select(.event_type==\"http\") | \"\\(.src_ip) \\(.http.url)\"' /var/log/suricata/eve.json 2>/dev/null | tail -1"
+    regex: "running[\\s\\S]*192\\.168\\.10\\.10 /admin/health"
+    hint: Run the ids Suricata event types test, and look at /var/log/suricata/suricata.log on ids.

@@ -1,0 +1,15 @@
+title: "Forgetting: MAC ageing"
+aliases: [switching-mac-03-ageing]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Shorten how long a switch remembers idle machines, watch entries vanish, and see why forgetting never breaks a ping.
+objectives:
+  - Explain why MAC table entries age out, and what a moved or silent machine does to the table
+  - Change how long a switch remembers idle machines
+
+checks:
+  - name: "Task 1: sw1 forgets idle machines after 60 seconds"
+    node: sw1
+    via: sh
+    cmd: cat /sys/class/net/br0/bridge/ageing_time
+    regex: '^6000\s*$'
+    hint: cat /sys/class/net/br0/bridge/ageing_time on sw1 shows the current value, in hundredths of a second.

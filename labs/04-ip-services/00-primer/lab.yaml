@@ -1,0 +1,12 @@
+type: reading
+title: "IP services basics"
+level: foundation
+duration: 15
+tags: [nat, pat, acl, ssh, aaa, radius, tacacs, ntp, syslog, snmp]
+summary: The services every router and switch runs besides forwarding - sharing addresses with NAT, filtering with ACLs, logging in safely, keeping the right time, and reporting what happens - and the words this module's labs assume.
+objectives:
+  - Explain why NAT exists and read a PAT translation table
+  - Explain how an ACL is read top to bottom, and what the implicit deny does
+  - Tell stateless from stateful filtering
+  - Explain how SSH, AAA and NTP keep device management safe and traceable
+  - Say what syslog and SNMP each report, and how

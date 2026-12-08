@@ -1,0 +1,12 @@
+type: reading
+title: "EVPN multihoming, DF election and fast recovery"
+level: advanced
+duration: 25
+tags: [datacenter, evpn, multihoming, esi, lacp, route-type-1, route-type-4, df-election, aliasing, mass-withdraw]
+summary: How EVPN All-Active multihoming eliminates proprietary MC-LAG peer links using Ethernet Segment Identifiers, Route Types 1 and 4, Designated Forwarder election (modulo, HRW, and preference), Aliasing, Mass Withdraw, and VXLAN Local Bias split horizon.
+objectives:
+  - Explain why EVPN multihoming removes the proprietary peer link required by classic MC-LAG
+  - Describe how LACP Partner System ID and Admin Key let a server bond uplinks across two independent leaves
+  - Explain the 10-byte Ethernet Segment Identifier (ESI) and the distinct roles of EVPN Route Type 4 (ES) and Route Type 1 (A-D per-ES and per-EVI)
+  - Compare Modulo (RFC 7432 / RFC 8365), HRW (RFC 8584), and Preference-based (RFC 9785) Designated Forwarder election
+  - Trace Aliasing, Mass Withdraw, and VXLAN Local Bias split horizon step by step

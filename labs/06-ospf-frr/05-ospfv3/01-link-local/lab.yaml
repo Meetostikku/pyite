@@ -1,0 +1,26 @@
+title: "Link-local adjacencies and OSPFv3 redesign"
+duration: 20
+summary: "Enable multi-area OSPFv3 on ABR r2, observe link-local (fe80:: / ff02::5) adjacencies, and dissect Link-LSAs and Inter-Area-Prefix-LSAs."
+objectives:
+  - "Bring up OSPFv3 adjacencies over IPv6 link-local addresses (fe80:: / ff02::5)"
+  - "Decode OSPFv3 LSA types and flooding scope bits (Link 0x0008, Router 0x2001, Network 0x2002, Inter-Area-Prefix 0x2003, Intra-Area-Prefix 0x2009)"
+
+checks:
+  - name: "Task 1: r2 forms a Full OSPFv3 Area 1 adjacency with r1 on eth1"
+    node: r2
+    cmd: show ipv6 ospf6 neighbor json
+    jq: '[.neighbors[]? | select(.neighborId=="10.255.0.1" and .interfaceName=="eth1") | .state][0] // ""'
+    equals: "Full"
+    hint: Check `show ipv6 ospf6 neighbor` on r2 and `show ipv6 ospf6 interface eth1`; the interface needs `ipv6 ospf6 area 0.0.0.1`.
+  - name: "Task 1: r2 forms a Full OSPFv3 Area 0 adjacency with r3 on eth2"
+    node: r2
+    cmd: show ipv6 ospf6 neighbor json
+    jq: '[.neighbors[]? | select(.neighborId=="10.255.0.3" and .interfaceName=="eth2") | .state][0] // ""'
+    equals: "Full"
+    hint: Check `show ipv6 ospf6 neighbor` on r2 and `show ipv6 ospf6 interface eth2`; the interface needs `ipv6 ospf6 area 0.0.0.0`.
+  - name: "Task 1: r3 learns 2001:db8:1::/64 via OSPFv3 using r2's link-local (fe80::) next hop"
+    node: r3
+    cmd: show ipv6 route 2001:db8:1::/64 json
+    jq: '(.["2001:db8:1::/64"][0].protocol // "") + "|" + ((.["2001:db8:1::/64"][0].nexthops[0].ip // "") | startswith("fe80:") | tostring)'
+    equals: "ospf6|true"
+    hint: Check `show ipv6 route ospf6` and `show ipv6 ospf6 database` on r3.

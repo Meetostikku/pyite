@@ -1,0 +1,320 @@
+# Security groups: stateful allow lists
+
+## Scenario
+
+Everything in the Virtual Private Cloud (VPC) can reach everything else, on every port. The app servers only need one thing from the web tier: Transmission Control Protocol (TCP) port 8080. In this lab you give `app1` and `app2` a *security group*, `sg-app`, that allows exactly that, from any member of the web tier's group `sg-web`, and you watch replies pass without a rule.
+
+| Group | Members (virtual machine, address, `vrouter` port) | Inbound rules after this lab |
+|---|---|---|
+| `sg-web` | `web1` `10.20.1.10` `eth1`; later `lb` `10.20.1.30` `eth3` | none here (not enforced in this lab) |
+| `sg-app` | `app1` `10.20.2.10` `eth4`, `app2` `10.20.2.11` `eth5` | TCP 8080 from `sg-web` |
+
+## Concepts for this lab
+
+**Where a security group sits.** Not on a subnet and not on a router: on a virtual machine's (VM's) network interface. In Amazon Web Services (AWS) every elastic network interface has at least one security group and, by default quota, at most five (adjustable to 16), and the hypervisor enforces them on the traffic entering and leaving that interface. Two VMs in the same subnet still pass through each other's groups: there is no "inside" to hide in.
+
+**Allow lists only.** An AWS security group has no deny rules. A packet is let in if *any* rule allows it, and everything else is dropped. A new group has no inbound rules and allows all outbound traffic, so it starts closed for anything arriving. Microsoft Azure's network security groups (NSGs) and Google Cloud's firewall rules add deny rules and priorities; the stateful core is the same.
+
+**Stateful.** AWS: "if you send a request from an instance, the response traffic for that request is allowed to reach the instance regardless of the inbound security group rules." The enforcer remembers each connection, which is exactly Linux connection tracking (`conntrack`, `services-acls` and `services-nat`). A packet that belongs to a connection already seen is `established`; an Internet Control Message Protocol (ICMP) error about one is `related`. One rule, `ct state established,related accept`, lets every reply through.
+
+```mermaid
+flowchart TD
+  P["packet out of vrouter<br/>on eth4 or eth5"] --> S{"ct state<br/>established or related?"}
+  S -->|yes| OK["accept"]
+  S -->|no| R{"TCP 8080 from<br/>an sg-web member?"}
+  R -->|yes| OK
+  R -->|no| X["drop"]
+```
+
+**Rules that name groups.** "Allow TCP 8080 from `sg-web`" means "from the current address of every interface in `sg-web`", wherever those addresses come from. A new web server in the group is allowed the moment it joins; nobody edits `sg-app`. The cloud keeps a list of member addresses behind each group, which is what an nftables *set* is:
+
+```text
+set sg_web_members { type ipv4_addr; elements = { 10.20.1.10 } }
+set sg_app_ports   { type ifname; elements = { "eth4", "eth5" } }
+```
+
+`sg_app_ports` says which interfaces the group is attached to; `sg_web_members` is who the rule refers to.
+
+## Part 1 — A security group for the app tier
+
+Right now anything reaches the app servers on any port, including port 22, where a listener answers with its name:
+
+```bash on:web1
+curl -s http://10.20.2.10:8080/
+socat -T1 - TCP:10.20.2.10:22,connect-timeout=2 </dev/null
+```
+
+```text
+server=app1 client=10.20.1.10:54012 xff=-
+app1 tcp/22
+```
+
+**Predict.** After Task 1, `web1` still reaches port 8080. Will `web1`'s ping of `app1` work? Will `app2` reach `app1` on 8080, though both are in the same subnet and the same group? And `app1`'s own connection to `inet` through the Network Address Translation (NAT) gateway: is any inbound rule needed for its replies?
+
+```show
+title: sg-app lets replies in without a rule
+text: Simulated, step by step. The enforcer is vrouter's port toward each VM.
+start:
+  ports:
+    vrouter:eth4: {text: "sg-app", tone: info}
+    vrouter:eth5: {text: "sg-app", tone: info}
+simulate:
+  - caption: web1 opens a connection with app1 on 8080. web1 is in sg-web, so the rule allows the first packet, and conntrack records the connection.
+    send:
+      - {path: [web1, vrouter, app1], label: "SYN :8080", color: "#e8590c"}
+  - caption: web1 tries port 22. No rule allows it, so the packet stops at app1's port.
+    send:
+      - {path: [web1, vrouter, app1], label: "SYN :22", color: "#c92a2a", drop: "sg-app: no rule"}
+  - caption: app2 tries 8080. Same subnet, same group, but app2 is not in sg-web.
+    send:
+      - {path: [app2, vrouter, app1], label: "SYN :8080", color: "#c92a2a", drop: "not sg-web"}
+  - caption: app1 opens a connection with inet through the NAT gateway. Outbound is allowed by default.
+    send:
+      - {path: [app1, vrouter, natgw], label: "SYN, dst inet", color: "#e8590c"}
+  - caption: inet's reply comes back toward app1's port. No inbound rule mentions inet, but conntrack knows the connection, so it passes.
+    send:
+      - {path: [natgw, vrouter, app1], label: "SYN-ACK", color: "#c2255c"}
+```
+
+**Task 1.** On `vrouter`, create the group's sets and a chain for `sg-app`'s inbound rules, and send everything leaving toward `eth4` and `eth5` through it.
+
+```bash on:vrouter
+nft add set inet vpc sg_web_members '{ type ipv4_addr; elements = { 10.20.1.10 }; }'
+nft add set inet vpc sg_app_ports '{ type ifname; elements = { "eth4", "eth5" }; }'
+nft add chain inet vpc sg_app_in
+nft add rule inet vpc sg_app_in ct state established,related accept
+nft add rule inet vpc sg_app_in ip saddr @sg_web_members tcp dport 8080 accept comment '"inbound: TCP 8080, source sg-web"'
+nft add rule inet vpc sg_app_in counter drop comment '"no rule allows it"'
+nft add chain inet vpc forward '{ type filter hook forward priority filter; policy accept; }'
+nft add rule inet vpc forward oifname @sg_app_ports jump sg_app_in
+```
+
+```vendors
+junos:
+  cmd: |
+    # SRX security policies are stateful too: allow the request,
+    # and replies match the session table
+    show security flow session
+  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-security-flow-session.html
+```
+Test the Predict:
+
+```bash on:web1
+curl -s http://10.20.2.10:8080/
+socat -T1 - TCP:10.20.2.10:22,connect-timeout=2 </dev/null
+ping -c 1 -W 1 10.20.2.10
+```
+
+```text
+server=app1 client=10.20.1.10:54024 xff=-
+2026/12/07 03:59:32 socat[100] E connecting to AF=2 10.20.2.10:22: Operation timed out
+1 packets transmitted, 0 received, 100% packet loss, time 0ms
+```
+
+```bash on:app1
+curl -s http://203.0.113.10:8080/
+```
+
+```text
+server=inet client=198.51.100.20:48444 xff=-
+```
+
+### What happened
+
+Port 22 and ping died silently: a security group drops, it doesn't send a refusal, so the client waits for its own timeout. `app1`'s Internet request worked with no inbound rule at all; its reply matched the `established` rule. Run `conntrack -L -p tcp --dport 8080` on `vrouter` and you'll find the entry that admitted it. And `app2` can't reach `app1` on 8080 (try `curl -s -m 2 http://10.20.2.10:8080/` on `app2`): being in the same group grants nothing unless a rule says so. AWS's *default* security group is different: it has one rule allowing inbound traffic from its own members, which is why VMs left in it can all reach each other.
+
+```quiz
+question: "sg-app has no rule that mentions inet. Why does inet's reply to app1's request get through?"
+choices:
+  - text: "The group is stateful: the reply matches a connection already in conntrack, so ct state established accepts it"
+    correct: true
+    why: "Security groups remember connections; the first rule in sg_app_in admits any packet of a connection app1 opened."
+  - text: "Outbound rules also allow the replies"
+    why: "Outbound rules judge packets leaving the VM; the reply arrives toward app1 and is judged by the inbound side."
+  - text: "Replies from the NAT gateway are exempt from security groups"
+    why: "Nothing is exempt: app2's request to app1 on 8080 was dropped although it came from the same subnet."
+```
+
+## Part 2 — Rules that name a group
+
+The load balancer `lb` will need to reach the app servers in lab 6. Today it can't:
+
+```show
+title: Change the group, not the rule
+text: Simulated, step by step. sg-app's rule never changes; only the members of sg-web do.
+start:
+  ports:
+    vrouter:eth4: {text: "sg-app: 8080 if source in sg-web", tone: info}
+    vrouter:eth3: {text: "lb: no group", tone: warn}
+simulate:
+  - caption: lb opens a connection with app1 on 8080. lb's address 10.20.1.30 is not in sg-web, so the packet falls through to the counted drop.
+    send:
+      - {path: [lb, vrouter, app1], label: "10.20.1.30 → :8080", color: "#c92a2a", drop: "not in sg-web"}
+  - caption: web1 sends the same request and passes, because 10.20.1.10 is a member.
+    send:
+      - {path: [web1, vrouter, app1], label: "10.20.1.10 → :8080", color: "#e8590c"}
+  - caption: Task 2 adds 10.20.1.30 to the set sg_web_members. That is the whole change.
+    ports: {vrouter:eth3: {text: "lb: sg-web", tone: ok}}
+  - caption: lb's next connection request matches the same rule and is accepted; the reply passes as an established connection.
+    send:
+      - {path: [lb, vrouter, app1], label: "10.20.1.30 → :8080", color: "#e8590c"}
+      - {path: [app1, vrouter, lb], label: "reply", color: "#c2255c"}
+```
+
+```bash on:lb
+curl -s -m 2 http://10.20.2.10:8080/ || echo blocked
+```
+
+**Predict.** After `lb` joins `sg-web`, which rules in `sg_app_in` will have changed? Will `app2` be allowed too?
+
+**Task 2.** Put `lb` in `sg-web`. Don't touch `sg-app`'s rules.
+
+```bash on:vrouter
+nft add element inet vpc sg_web_members '{ 10.20.1.30 }'
+```
+
+```bash on:lb
+curl -s http://10.20.2.10:8080/
+```
+
+```text
+server=app1 client=10.20.1.30:50272 xff=-
+```
+
+```bash on:vrouter
+nft list chain inet vpc sg_app_in
+```
+
+```text
+	chain sg_app_in {
+		ct state established,related accept
+		ip saddr @sg_web_members tcp dport 8080 accept comment "inbound: TCP 8080, source sg-web"
+		counter packets 7 bytes 444 drop comment "no rule allows it"
+	}
+```
+
+### What happened
+
+The rule didn't change; its meaning did, because the group's membership changed. With dozens of web servers coming and going under autoscaling, rules that name groups are the only ones that stay right. The drop counter shows every packet the group refused so far: the port 22 attempt, the pings, `app2`, and `lb` before Task 2.
+
+### What if web1 leaves sg-web?
+
+Membership works in both directions. Take `web1` out of the group on `vrouter`:
+
+```bash on:vrouter
+nft delete element inet vpc sg_web_members { 10.20.1.10 }
+nft list set inet vpc sg_web_members
+```
+
+```
+table inet vpc {
+	set sg_web_members {
+		type ipv4_addr
+		elements = { 10.20.1.30 }
+	}
+}
+```
+
+Predict: `web1` still has the same address, the same subnet and the same route. Does it still reach `app1`?
+
+```bash on:web1
+curl -s -m 3 http://10.20.2.10:8080/ || echo no answer
+```
+
+```
+no answer
+```
+
+Nothing about `web1` changed except its group, and that was enough. The drop counter on `vrouter` counts the attempt: it goes up by 3 packets (from 7 to 10 if you ran every command above), because the client sends its connection request (a TCP segment with the synchronize flag set) once and then retries it twice before `curl` gives up after 3 seconds:
+
+```bash on:vrouter
+nft list chain inet vpc sg_app_in
+```
+
+```
+table inet vpc {
+	chain sg_app_in {
+		ct state established,related accept
+		ip saddr @sg_web_members tcp dport 8080 accept comment "inbound: TCP 8080, source sg-web"
+		counter packets 10 bytes 624 drop comment "no rule allows it"
+	}
+}
+```
+
+Put `web1` back, and the very next connection works again:
+
+```bash on:vrouter
+nft add element inet vpc sg_web_members { 10.20.1.10 }
+```
+
+```bash on:web1
+curl -s -m 3 http://10.20.2.10:8080/
+```
+
+```
+server=app1 client=10.20.1.10:50356 xff=-
+```
+
+In AWS this is the same as detaching a security group from an instance's network interface: the instance keeps running, and every rule elsewhere that names the group stops matching it at once.
+
+```quiz
+question: "You add lb to sg-web. Why does sg-app now allow lb without any change to its own rules?"
+choices:
+  - text: "Its rule names the group sg-web as the source, so it follows the group's current members"
+    correct: true
+    why: "The rule matches @sg_web_members; adding 10.20.1.30 to that set changed what the rule means."
+  - text: "Everything in the public subnet is trusted by sg-app"
+    why: "Before Task 2, lb is in the public subnet and was dropped, so subnet alone grants nothing."
+  - text: "Security groups allow all traffic between their own members"
+    why: "That's only the AWS default group's own rule; app2 and app1 share sg-app and still can't reach each other on 8080."
+```
+
+## The real cloud against what we built
+
+| | AWS security group | Azure NSG (and application security groups) | Google Cloud firewall rule | This lab |
+|---|---|---|---|---|
+| Attached to | network interfaces | subnets and network interfaces | the network, targeted by tag or service account | `vrouter` port (`sg_app_ports`) |
+| State | stateful | stateful | stateful | `ct state established,related` |
+| Actions | allow only | allow and deny | allow and deny | allow, then a final drop |
+| Order | all rules; any allow wins | priority 100–4096, first match | priority 0–65535, first match | top to bottom (only allows, so order doesn't matter) |
+| Refer to a group | source = another security group | application security group | source tag or service account | `@sg_web_members` |
+| Default for a new group | no inbound, all outbound | three built-in inbound rules (virtual network, load balancer, deny all) | implied deny all ingress, allow all egress | inbound drop, outbound not filtered |
+
+
+<details class="deeper"><summary>Going deeper: how each cloud evaluates its rules, and what it allows by default</summary>
+
+The plain idea: AWS asks "does *any* rule allow this?", while Azure and Google Cloud ask "what does the *first* matching rule say?". That difference decides whether rule order can ever matter.
+
+- **AWS security groups** hold only allow rules, so order can't matter: the rules of every group on the interface are combined and any match allows. The default quota is 60 inbound and 60 outbound rules per group (counted separately for IPv4 and IPv6), and rules per group multiplied by groups per interface may not exceed 1,000. A prefix list referenced in a rule counts as its maximum number of entries.
+- **Azure network security groups** have numbered rules from 100 to 4096; the lowest number that matches decides, allow or deny. Below your rules sit default rules you can override but not delete: inbound `AllowVNetInBound` (65000), `AllowAzureLoadBalancerInBound` (65001), `DenyAllInBound` (65500), and the outbound equivalents ending in `AllowInternetOutBound` (65001) and `DenyAllOutBound` (65500). `AllowVNetInBound` uses the `VirtualNetwork` service tag, which includes peered networks and on-premises prefixes learned through a gateway, so out of the box much more than "this network" can reach every port.
+- **Google Cloud firewall rules** have priorities from 0 to 65535, lowest first; when an allow rule and a deny rule have the same priority, the deny wins. The implied rules, deny all ingress and allow all egress, apply only when nothing else matches, and traffic to and from the metadata server at `169.254.169.254` is never filtered.
+
+All three are stateful, and a rule change doesn't cut connections already tracked; `platform-reading-cloud` explains AWS's tracked and untracked flows and their timeouts.
+
+</details>
+
+## Verify
+
+```console
+labctl check platform-cloud-vpc-security-groups
+```
+
+Then go on with **Next lab ▶**.
+
+## Security lens
+
+- Rules like "TCP 22 from `0.0.0.0/0`" are the most common way cloud VMs get broken into. Prefer a group as the source, or a short list of administrative addresses.
+- A stateful group can be filled: every allowed connection takes a `conntrack` entry, and AWS documents connection-tracking limits per instance type. Watch `conntrack -C` on `vrouter`.
+- Outbound is open by default here and in AWS. A compromised app server can talk to anything; tighten outbound rules for servers that only need a few destinations.
+
+## Further consideration
+
+1. You remove the rule that admitted a connection that is still open. Does the connection keep working? Think about what `ct state established` means here, and why a stateful filter can be slow to forget.
+2. Why can't a stateful group be placed on the subnet boundary of a network where replies might take a different path back (asymmetric routing)?
+
+## Reference
+
+- AWS, *Amazon VPC User Guide*: "Security groups" (stateful; allow rules only; referencing other groups), "Default security groups"; [*Amazon VPC quotas*](https://docs.aws.amazon.com/vpc/latest/userguide/amazon-vpc-limits.html), "Security groups": 5 groups per interface (up to 16), 60 rules per direction, product of the two at most 1,000, prefix lists counted by maximum entries
+- [Microsoft Learn, *Azure network security groups overview*](https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview) (priorities 100–4096, default rules and their priorities, flow records), [*Azure service tags overview*](https://learn.microsoft.com/en-us/azure/virtual-network/service-tags-overview) (`VirtualNetwork`) and *Application security groups*
+- [Google Cloud, *VPC firewall rules*](https://docs.cloud.google.com/firewall/docs/firewalls) (implied rules, priorities 0–65535, deny wins ties, metadata server exempt, targets)
+- nft(8): sets, `ct state`; conntrack(8)

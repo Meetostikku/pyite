@@ -1,0 +1,628 @@
+# iBGP, route reflection, and best-path selection
+
+External Border Gateway Protocol (eBGP) brings routes to the edge of your network. Once a route
+arrives at one border router, every other router inside your Autonomous System (AS) needs to learn
+it, verify it can actually reach the exit, and pick the exact same winner when multiple exits
+exist. This lesson explains the two mechanisms that make an AS behave as one coherent network:
+**Internal BGP (iBGP)** with **Route Reflection**, and the **BGP best-path decision process**.
+
+## Why iBGP rides on top of an IGP
+
+An Interior Gateway Protocol (IGP) such as Open Shortest Path First (OSPF) or Intermediate System
+to Intermediate System (IS-IS) is designed for fast topology convergence across hundreds of
+internal links — not for carrying a million Internet prefixes. BGP is designed for policy and
+scale, not for tracking link-by-link internal topology.
+
+Production networks therefore split the job in two:
+
+- **IGP (underlay):** carries only internal router loopbacks and internal infrastructure links,
+  calculating the shortest path between any two routers inside the AS.
+- **iBGP (overlay):** peers between those `/32` (or `/128`) **loopback addresses** to carry
+  external customer and Internet prefixes across the AS.
+
+Peering between loopbacks means a single physical link failure never tears down an iBGP
+Transmission Control Protocol (TCP) session as long as the IGP finds another path to the loopback.
+You must still configure the loopback as the TCP source address (`update-source`), or the router
+stamps its outgoing physical interface Internet Protocol (IP) address on the TCP Synchronize (SYN)
+and the peer rejects the session.
+
+Step through why the loopback matters when a link fails:
+
+```show
+title: An iBGP session between loopbacks survives a link failure
+text: Step through pe1 and pe3 peering between their loopbacks across two possible paths.
+simplifies: Four routers in one AS; the IGP's own Hellos and the TCP details are left out, and reconvergence takes a step instead of a fraction of a second.
+stage:
+  nodes:
+    pe1: {at: [40, 130], label: "lo 10.255.0.1"}
+    p1: {at: [250, 30]}
+    p2: {at: [250, 230]}
+    pe3: {at: [460, 130], label: "lo 10.255.0.3"}
+  links: [{pe1-p1: cost 10}, {p1-pe3: cost 10}, {pe1-p2: cost 20}, {p2-pe3: cost 20}]
+tables:
+  "pe1: IGP route to 10.255.0.3":
+    columns: [via, cost]
+    rows:
+      - [p1, "20"]
+simulate:
+  - caption: The IGP gives pe1 a route to pe3's loopback through p1, the cheaper side. The iBGP session's packets, source 10.255.0.1 and destination 10.255.0.3, follow it.
+    send: [{path: [pe1, p1, pe3], label: "iBGP KEEPALIVE", color: "#1c7ed6"}]
+    ports: {pe1:p1: {text: "iBGP up", tone: ok}}
+  - caption: The pe1–p1 link fails. The loopback addresses don't live on that link, so they don't go away.
+    links: {pe1:p1: down}
+    ports: {pe1:p1: null}
+  - caption: The IGP reconverges through p2 within a fraction of a second, well inside BGP's hold time. The session's next KEEPALIVE simply takes the new path, and the session never drops.
+    send: [{path: [pe1, p2, pe3], label: "iBGP KEEPALIVE", color: "#1c7ed6"}]
+    ports: {pe1:p2: {text: "iBGP still up", tone: ok}}
+    tables: {"pe1: IGP route to 10.255.0.3": {set: [[p2, "40"]], del: [p1]}}
+```
+
+```quiz
+question: "pe1 and pe3 peer over iBGP between their loopbacks. The pe1–p1 link fails, but pe1 also reaches pe3 through p2. What happens to the session?"
+choices:
+  - text: "It drops, because its packets were using the pe1–p1 link"
+    why: "The packets were, but the session is between loopbacks. As soon as the IGP moves the route to p2, the same TCP connection carries on."
+  - text: "It stays up, because the IGP finds the other path to the loopback before the hold time runs out"
+    correct: true
+    why: "That's the reason iBGP peers between loopbacks: the addresses don't depend on any one link."
+  - text: "It stays up only if `next-hop-self` is configured"
+    why: "next-hop-self changes the NEXT_HOP of routes. It has nothing to do with keeping the session itself alive."
+```
+
+## The NEXT_HOP preservation rule and next-hop-self
+
+When a border router (`pe1`) learns a prefix (`172.16.1.1/32`) over eBGP from a customer (`ce1` at
+`172.31.1.1`) and advertises it to an internal peer (`rr1` or `pe3`), Request for Comments (RFC)
+4271 §5.1.3 says `pe1` **does not change `NEXT_HOP`**. The update crosses the AS still carrying
+`NEXT_HOP = 172.31.1.1`.
+
+Before any BGP route can enter best-path selection, RFC 4271 §9.1.2.1 (Phase 2) requires that the
+router's routing table have a valid route to `NEXT_HOP`. Because external customer `/31` links are
+usually **not** advertised into the IGP, `rr1` and `pe3` have no route to `172.31.1.1`. They mark
+the BGP path **`inaccessible`** (invalid) and refuse to install or advertise it.
+
+```mermaid
+flowchart LR
+  CE1["ce1<br/>172.31.1.1"] -->|"eBGP: NH=172.31.1.1"| PE1["pe1<br/>lo 10.255.0.1"]
+  PE1 -->|"without next-hop-self:<br/>NH=172.31.1.1 (unreachable)"| PE3["pe3"]
+  PE1 -->|"with next-hop-self:<br/>NH=10.255.0.1 (in IGP)"| PE3
+```
+
+Operators fix this with **`next-hop-self`** on edge routers facing iBGP. `pe1` rewrites `NEXT_HOP`
+to its own iBGP loopback (`10.255.0.1`), which is already in the IGP on every router. When `pe3`
+installs `172.16.1.1/32` via `10.255.0.1`, it performs a **recursive lookup** in the IGP to find
+the physical next hop (`pe2`) and forwards packets across the shortest internal path.
+
+<details class="deeper"><summary>Going deeper: recursive resolution, and why the IGP must not carry Internet routes</summary>
+
+**Recursion step by step.** pe3's route for `172.16.1.1/32` says "next hop 10.255.0.1". That address
+isn't on any of pe3's interfaces, so pe3 looks it up again in its routing table, finds the IGP route
+`10.255.0.1/32 via pe2`, and uses pe2's address and interface to forward. The forwarding table ends
+up with `172.16.1.1/32 → pe2`, but the router remembers the dependency: if the IGP path to
+10.255.0.1 changes, every BGP route resolved through it is re-pointed in one step, no BGP message
+needed. FRR tracks this per next hop, not per prefix (zebra next-hop tracking), so the work after an IGP
+change grows with the number of next hops, not the number of BGP prefixes. How long the forwarding table takes to follow
+depends on the platform: a hierarchical Forwarding Information Base (FIB) (the mechanism the BGP Prefix Independent Convergence draft describes)
+updates one shared next-hop entry, while a flat FIB rewrites every prefix that used it.
+
+**Why not just redistribute BGP into the IGP?** The IGP floods every route to every router and runs
+the shortest-path calculation over the whole topology on every change. A million external prefixes
+in OSPF or IS-IS would make every link flap a network-wide recomputation and would carry none of
+BGP's attributes or policy. Keeping the IGP small (loopbacks and internal links only) keeps it fast, and that speed is what makes iBGP over loopbacks safe.
+
+**A rule from an older design.** RFC 1771 §3 warned that the interior routers of a transit AS must
+have the transit information before the BGP speakers announce transit to other ASes, back when
+the IGP was expected to carry external routes to routers that didn't run BGP. Some implementations
+enforced this as a **synchronization** rule: don't use or advertise an iBGP route until the IGP also
+carries it. RFC 4271 no longer contains that warning. Where every router on the forwarding path
+either runs BGP or forwards by labels (a **BGP-free core**, as in the Multiprotocol Label Switching
+(MPLS) modules), the rule has no job to do.
+
+**What "inaccessible" looks like.** FRR prints `inaccessible` next to the next hop in the path
+detail and leaves out the `*` valid flag; SR Linux shows the route without its valid (`*`) and used
+(`u`) flags. Either way the route stays in the table, so the moment the next hop becomes reachable
+it becomes a candidate again with no new `UPDATE`.
+
+</details>
+
+```show
+title: next-hop-self turns an unreachable next hop into a loopback
+text: Step through 172.16.1.1/32 crossing the AS, first without and then with next-hop-self.
+simplifies: rr1 is left out so the route goes straight from pe1 to pe3; the IGP is assumed to carry the loopbacks but not the ce1–pe1 link.
+stage:
+  nodes:
+    ce1: {at: [40, 130], label: "172.31.1.1"}
+    pe1: {at: [200, 130], label: "lo 10.255.0.1"}
+    pe2: {at: [360, 130]}
+    pe3: {at: [520, 130]}
+  links: [{ce1-pe1: eBGP}, pe1-pe2, pe2-pe3]
+tables:
+  "pe3: 172.16.1.1/32":
+    columns: [NEXT_HOP, status]
+    rows: []
+simulate:
+  - caption: ce1 announces 172.16.1.1/32 over eBGP with NEXT_HOP 172.31.1.1, its own address.
+    send: [{from: ce1, to: pe1, label: "NH 172.31.1.1", color: "#2b8a3e"}]
+  - caption: pe1 sends it over iBGP and leaves NEXT_HOP unchanged. pe3 has no route to 172.31.1.1, so the path fails the next-hop check before best-path even starts.
+    send: [{path: [pe1, pe2, pe3], label: "iBGP NH 172.31.1.1", color: "#2b8a3e"}]
+    tables: {"pe3: 172.16.1.1/32": {set: [["172.31.1.1", inaccessible]]}}
+  - caption: With next-hop-self, pe1 writes its loopback 10.255.0.1 instead. The IGP carries that, so the path is valid.
+    ports: {pe1:pe2: {text: next-hop-self, tone: ok}}
+    send: [{path: [pe1, pe2, pe3], label: "iBGP NH 10.255.0.1", color: "#2b8a3e"}]
+    tables: {"pe3: 172.16.1.1/32": {set: [["10.255.0.1", "valid, best"]]}}
+  - caption: A packet for 172.16.1.1 arrives at pe3. A recursive lookup turns 10.255.0.1 into the IGP next hop pe2, and the packet crosses the AS to pe1 and on to ce1.
+    send: [{path: [pe3, pe2, pe1, ce1], label: "dst 172.16.1.1", color: "#e8590c"}]
+```
+
+```quiz
+question: "Without next-hop-self, pe3 receives 172.16.1.1/32 with NEXT_HOP 172.31.1.1, an address only pe1 knows. What does pe3 do with the route?"
+choices:
+  - text: "Installs it and forwards packets to pe1, the router that sent it"
+    why: "BGP forwards toward NEXT_HOP, not toward the iBGP peer that sent the update. pe3 has no route to 172.31.1.1, so it can't forward."
+  - text: "Keeps it but marks it inaccessible, so it never enters best-path"
+    correct: true
+    why: "RFC 4271 requires a reachable NEXT_HOP before a path can be chosen. The path stays in the table, unused and not advertised."
+  - text: "Drops the session with pe1 because the update is invalid"
+    why: "An unresolvable NEXT_HOP is normal and harmless to the session; only that path is unusable."
+```
+
+## iBGP split horizon and Route Reflection
+
+Outside your AS, `AS_PATH` stops routing loops: if your Autonomous System Number (ASN) comes back to you, you drop the route.
+Inside your AS, every router has the **same** ASN, so `AS_PATH` never grows across iBGP hops. To
+prevent internal loops, RFC 4271 §9.2 imposes the **iBGP split-horizon rule**:
+
+> A router **never** re-advertises a route learned from one iBGP peer to another iBGP peer.
+
+That rule guarantees loop freedom, but it forces every iBGP router to peer directly with every
+other iBGP router — a **full mesh** of `n × (n - 1) / 2` sessions. Four routers need 6 sessions;
+20 routers need 190; 100 routers need 4,950, and adding one new router means editing 99 others.
+
+**Route Reflection (RFC 4456)** breaks the quadratic mesh by designating one or more routers as
+**Route Reflectors (RRs)** and grouping other routers as **clients**. Only the RR knows who is a
+client; clients run plain iBGP with zero special configuration.
+
+| Route learned from | RR advertises / reflects to (RFC 4456 §6) |
+|---|---|
+| **eBGP peer** | All clients, all non-clients, all eBGP peers |
+| **RR client** | All **other** clients, all non-clients, all eBGP peers |
+| **Non-client iBGP peer** | All **clients** and all eBGP peers (**never** another non-client) |
+
+Because non-clients still cannot relay to other non-clients, multiple RRs in the backbone form a
+small full mesh (or hierarchy) among themselves while each edge router peers only with its RRs.
+
+<details class="deeper"><summary>Going deeper: designing with route reflectors, and their side effects</summary>
+
+**Redundancy.** A client usually peers with two reflectors, so losing one costs nothing. The two
+can share one **cluster ID** (they reflect for the same cluster, and each drops what the other
+reflects, saving memory) or use different ones (each keeps the other's copy, which costs memory).
+
+**Path hiding.** A reflector advertises only its *own* best path for each prefix. If a prefix is
+reachable through pe1 and pe2, clients hear only the one the reflector picked. Two consequences
+follow:
+
+- **Hot-potato routing is decided at the reflector.** The reflector chooses the exit nearest to
+  *itself* in IGP cost, not nearest to each client, so a client may be sent across the country to
+  an exit when another one was next door. RFC 9107 (BGP Optimal Route Reflection) lets a reflector
+  run best path from each client's point of view.
+- **Slower failover.** When the chosen exit fails, clients have no backup path until the reflector
+  withdraws and re-advertises. Advertisement of Multiple Paths (ADD-PATH, RFC 7911) fixes that by letting the reflector send several
+  paths per prefix; `bgp-convergence-add-path` builds it.
+
+**Out-of-band reflectors.** Because a reflector only handles control traffic, some networks run
+reflectors as virtual machines or servers that aren't on the forwarding path at all, which is safe
+only because they don't change `NEXT_HOP` (RFC 4456 §10).
+
+**The alternative: confederations.** RFC 5065 splits one AS into member sub-ASes that run eBGP-like
+sessions between them. A route crossing a sub-AS border gets the sub-AS number added in a special
+`AS_CONFED_SEQUENCE` segment, so normal `AS_PATH` loop detection works inside the AS again; the
+segment is stripped before the route leaves for the outside world. Confederations need no new
+attributes, but every router must be configured with the sub-AS layout.
+
+</details>
+
+```show
+title: What a route reflector passes on, and to whom
+text: Step through rr1 handling a route from a client and a route from a non-client.
+simplifies: Every session is already up and every route passes policy; the IGP and NEXT_HOP are not shown.
+stage:
+  nodes:
+    pe1: {at: [40, 60], label: client}
+    pe3: {at: [40, 240], label: client}
+    rr1: {at: [250, 150], label: "route reflector"}
+    rr2: {at: [460, 60], label: non-client}
+    pe9: {at: [460, 240], label: non-client}
+  links: [pe1-rr1, pe3-rr1, rr1-rr2, rr1-pe9]
+simulate:
+  - caption: Client pe1 sends rr1 a route it learned over eBGP.
+    send: [{from: pe1, to: rr1, label: "UPDATE from client", color: "#2b8a3e"}]
+  - caption: A route from a client goes to every other client and every non-client. pe3, rr2 and pe9 all get it, with no full mesh needed.
+    send:
+      - {from: rr1, to: pe3, label: reflected, color: "#2b8a3e"}
+      - {from: rr1, to: rr2, label: reflected, color: "#2b8a3e"}
+      - {from: rr1, to: pe9, label: reflected, color: "#2b8a3e"}
+  - caption: Now non-client rr2 sends rr1 a route. rr1 reflects it to its clients, pe1 and pe3.
+    send:
+      - {from: rr2, to: rr1, label: "UPDATE from non-client", color: "#1c7ed6"}
+      - {from: rr1, to: pe1, label: reflected, color: "#1c7ed6", at: 0.7}
+      - {from: rr1, to: pe3, label: reflected, color: "#1c7ed6", at: 0.7}
+  - caption: But not to pe9, another non-client. Between non-clients the normal iBGP rule still applies, so rr2 and pe9 need their own session.
+    send: [{from: rr1, to: pe9, label: "route from rr2", color: "#c92a2a", drop: "non-client to non-client"}]
+```
+
+```quiz
+question: "rr1 is a route reflector. A route arrives from rr2, a non-client. Which of rr1's peers get it?"
+choices:
+  - text: "Every iBGP peer, clients and non-clients"
+    why: "Only routes from clients (or eBGP) go to non-clients. Non-client to non-client is still blocked by the normal iBGP rule."
+  - text: "Only rr1's clients (and any eBGP peers)"
+    correct: true
+    why: "RFC 4456 §6: routes from non-clients are reflected to clients only. That's why the reflectors themselves form a full mesh."
+  - text: "Nobody, because rr2 is not a client"
+    why: "Clients would then miss every route that enters through another reflector. rr1 does reflect it, but only to its clients."
+```
+
+### Stopping loops in a reflected topology
+
+Relaxing split horizon creates a loop risk whenever multiple RRs peer with each other. RFC 4456 §8
+adds two **optional, non-transitive** path attributes during reflection (and strips both at eBGP
+borders):
+
+- **`ORIGINATOR_ID` (Attribute Type `9`):** A 4-byte field set by the *first* RR to the 32-bit
+  BGP Identifier (router ID) of the internal router that originated or injected the route into the
+  AS. It is never overwritten by subsequent RRs. If a router receives a route whose `ORIGINATOR_ID`
+  matches its own router ID, it discards it.
+- **`CLUSTER_LIST` (Attribute Type `10`):** A list of 4-byte `CLUSTER_ID`s (by default, each RR's
+  router ID). Every RR prepends its own `CLUSTER_ID` when reflecting a route. If an RR sees its
+  own `CLUSTER_ID` already in the list, it discards the route.
+
+```show
+title: ORIGINATOR_ID and CLUSTER_LIST stop a reflection loop
+text: Step through pe1's route bouncing between two route reflectors.
+simplifies: Both reflectors use their router ID as the CLUSTER_ID; normal best-path would also stop some of these copies earlier.
+stage:
+  nodes:
+    pe1: {at: [250, 240], label: "id 10.255.0.1"}
+    rr1: {at: [60, 60], label: "cluster 10.255.0.11"}
+    rr2: {at: [440, 60], label: "cluster 10.255.0.12"}
+  links: [pe1-rr1, pe1-rr2, rr1-rr2]
+simulate:
+  - caption: Client pe1 sends its route to rr1.
+    send: [{from: pe1, to: rr1, label: UPDATE, color: "#2b8a3e"}]
+  - caption: rr1 reflects it to rr2, adding ORIGINATOR_ID 10.255.0.1 (pe1) and its own CLUSTER_ID to the CLUSTER_LIST.
+    send: [{from: rr1, to: rr2, label: "ORIG .1, CL [.11]", color: "#2b8a3e"}]
+  - caption: rr2 reflects it on to its client pe1, prepending its own CLUSTER_ID. pe1 sees its own router ID in ORIGINATOR_ID and drops it.
+    send: [{from: rr2, to: pe1, label: "ORIG .1, CL [.12 .11]", color: "#c92a2a", drop: "my ORIGINATOR_ID"}]
+  - caption: Had rr2 sent it back toward rr1, rr1 would find its own CLUSTER_ID in the list and drop it too.
+    send: [{from: rr2, to: rr1, label: "CL [.12 .11]", color: "#c92a2a", drop: "my CLUSTER_ID"}]
+```
+
+### Keeping the RR out of the data plane
+
+RFC 4456 §10 tells an RR not to modify `NEXT_HOP` (nor `AS_PATH`, `LOCAL_PREF` or the
+Multi-Exit Discriminator (MED)) when it
+reflects a route, because changing them could create loops. So when `rr1`
+reflects `pe1`'s route (`NEXT_HOP = 10.255.0.1`) to `pe3`, `pe3` still forwards data packets
+directly toward `10.255.0.1` along the shortest IGP path — never through `rr1`. Operators reinforce
+this by giving `rr1`'s links high IGP metrics (or placing `rr1` completely out of band) so a
+control-plane server never carries transit traffic.
+
+```show
+title: The reflector carries routes, not packets
+text: Step through a route reflected by rr1 and the packets that then follow the IGP.
+simplifies: The IGP costs make p the shortest path between pe1 and pe3; rr1 hangs off p with a high cost.
+stage:
+  nodes:
+    pe1: {at: [40, 60], label: "lo 10.255.0.1"}
+    p: {at: [250, 60]}
+    pe3: {at: [460, 60]}
+    rr1: {at: [250, 240], label: "route reflector"}
+  links: [{pe1-p: cost 10}, {p-pe3: cost 10}, {p-rr1: cost 1000}]
+simulate:
+  - caption: pe1's update reaches rr1 across p. Control-plane traffic does go to the reflector.
+    send: [{path: [pe1, p, rr1], label: "UPDATE NH 10.255.0.1", color: "#2b8a3e"}]
+  - caption: rr1 reflects it to pe3 and, by RFC 4456, leaves NEXT_HOP at 10.255.0.1.
+    send: [{path: [rr1, p, pe3], label: "UPDATE NH 10.255.0.1", color: "#2b8a3e"}]
+  - caption: pe3's packets for that prefix go toward 10.255.0.1 along the shortest IGP path, through p to pe1. rr1 never sees them.
+    send: [{path: [pe3, p, pe1], label: "data packet", color: "#e8590c"}]
+```
+
+```quiz
+question: "rr1 reflects pe1's route to pe3. Through which router do pe3's data packets for that prefix travel?"
+choices:
+  - text: "rr1, because that's where pe3 learned the route"
+    why: "A reflector doesn't change NEXT_HOP, so pe3 forwards toward pe1's loopback and the IGP picks the path, not the BGP session."
+  - text: "Along the shortest IGP path to pe1's loopback, which needn't touch rr1"
+    correct: true
+    why: "NEXT_HOP stays 10.255.0.1, so the IGP decides. High metrics on rr1's links keep it off that path."
+  - text: "It depends on which reflector has the lower router ID"
+    why: "Router IDs only break ties between BGP paths; they don't decide how packets cross the AS."
+```
+
+```quiz
+question: "rr2 receives a reflected route whose CLUSTER_LIST already contains rr2's own CLUSTER_ID. What does rr2 do?"
+choices:
+  - text: "Discards it, because the route has already passed through its cluster"
+    correct: true
+    why: "Seeing its own CLUSTER_ID means the route has looped back. RFC 4456 §8 says drop it."
+  - text: "Accepts it and resets the CLUSTER_LIST"
+    why: "That would let the route keep circling. The list exists so a reflector can recognise its own earlier work."
+  - text: "Accepts it, because AS_PATH shows no loop"
+    why: "Inside one AS the AS_PATH never grows, so it can't catch iBGP loops. That's why reflection adds its own two attributes."
+```
+
+## The BGP best-path decision process
+
+When a router receives multiple valid paths for the same prefix (reachable `NEXT_HOP`, loop-free
+`AS_PATH`, passed import policy), it runs a deterministic tie-breaking waterfall (RFC 4271 §9.1
+plus standard extensions) and stops at the **first** step where one path wins:
+
+```mermaid
+flowchart TD
+  S0["0. Highest Weight (local, FRR/Cisco)"] --> S1["1. Highest LOCAL_PREF (AS-wide)"]
+  S1 --> S2["2. Locally originated"]
+  S2 --> S3["3. Shortest AS_PATH"]
+  S3 --> S4["4. Lowest ORIGIN (i &lt; e &lt; ?)"]
+  S4 --> S5["5. Lowest MED (same neighbor AS)"]
+  S5 --> S6["6. eBGP over iBGP"]
+  S6 --> S7["7. Lowest IGP cost to NEXT_HOP"]
+  S7 --> S8["8. Multipath (ECMP) if tied"]
+  S8 --> S9["9. Oldest eBGP / Router ID / Peer IP"]
+```
+
+| Step | Criterion | Winner | Scope & RFC |
+|---|---|---|---|
+| `0` | **Weight** | Highest (default `0` received, `32768` local) | Single router only (Cisco/FRR; not in RFC 4271 or SR Linux) |
+| `1` | **`LOCAL_PREF`** | Highest (default `100`) | Entire local AS via iBGP; stripped on eBGP (RFC 4271 §5.1.5, §9.1.1) |
+| `2` | **Locally originated** | Local (`network` / aggregate) over received | Local router |
+| `3` | **`AS_PATH` length** | Shortest hop count (`AS_SET` counts as `1`) | Global (RFC 4271 §9.1.2.2(a)) |
+| `4` | **BGP ORIGIN Path Attribute (`ORIGIN`)** | `IGP (i)` < `EGP (e)` < `Incomplete (?)` | Global (RFC 4271 §9.1.2.2(b)) |
+| `5` | **Multi-Exit Discriminator (MED)** | Lowest (default compared only within **same** neighbor AS) | Between two adjacent ASes (RFC 4271 §5.1.4, §9.1.2.2(c)) |
+| `6` | **Peer type** | eBGP over iBGP | Local router (RFC 4271 §9.1.2.2(d)) |
+| `7` | **IGP cost to `NEXT_HOP`** | Lowest (hot-potato routing) | Local AS (RFC 4271 §9.1.2.2(e)) |
+| `8` | **Multipath** | Install up to `N` tied paths in the Forwarding Information Base (FIB) | Local router (optional Equal-Cost Multi-Path (ECMP)) |
+| `9` | **Tie-breakers** | Oldest eBGP path (RFC 5004), then lowest Router ID (or `ORIGINATOR_ID`, RFC 4456 §9), shortest `CLUSTER_LIST`, lowest peer IP | Local router (RFC 4271 §9.1.2.2(f–g)) |
+
+<details class="deeper"><summary>Going deeper: why each step sits where it does, and the platform differences</summary>
+
+The order isn't arbitrary. It runs from "what *I* decided" to "what the *network* says" to
+"anything at all, so the answer is deterministic":
+
+- **Weight and `LOCAL_PREF` first** because they are your own policy. Weight is one router's private
+  opinion (FRR and Cisco only: SR Linux and the RFC have no weight); `LOCAL_PREF` is the whole AS's
+  opinion, carried in iBGP.
+- **Locally originated** next, so a router never prefers someone else's copy of its own prefix.
+- **`AS_PATH` length** is the only step that reflects distance across the Internet, and a crude one:
+  one AS may be a single router or a continent.
+- **`ORIGIN`** survives from BGP's history; it rarely decides anything today.
+- **MED** is the neighbor's request, so it only outranks your internal considerations when
+  everything you care about ties.
+- **eBGP before iBGP, then IGP cost** both say "get the packet out of my network as soon as
+  possible" (**hot potato**), saving your own backbone capacity.
+- **Oldest eBGP path** (RFC 5004) avoids flapping between two equal external paths whenever one
+  re-advertises; FRR applies it unless you configure `bgp bestpath compare-routerid`.
+- **Router ID, `CLUSTER_LIST` length, peer address**: arbitrary but unique, so every router reaches
+  *an* answer.
+
+**Missing MED.** RFC 4271 treats a route with no MED as MED 0, the best possible. Some operators
+prefer the opposite (FRR: `bgp bestpath med missing-as-worst`), so a neighbor that forgets to set MED
+on one link doesn't accidentally win.
+
+**Deterministic MED.** Because MED is compared only within one neighbor AS, the *order* in which paths
+arrived can change the winner: compare A with B (different ASes, MED skipped), the winner with C
+(same AS as A, MED compared), and you may get a different answer than comparing in another order.
+FRR's `bgp deterministic-med` (on by default only in FRR's `datacenter` profile, off in
+`traditional`, per FRR's source) first picks the best path
+within each neighbor AS, then compares the group winners, so the result never depends on arrival
+order.
+
+</details>
+
+### Worked example: two paths to 198.51.100.0/24
+
+Suppose `edge2` in AS `65001` has two valid paths for `198.51.100.0/24`:
+
+- **Path A (direct eBGP from `isp2`):** `LOCAL_PREF = 100`, `AS_PATH = 65200 65300` (len 2),
+  `ORIGIN = i`, `MED = 0`, peer type `eBGP`.
+- **Path B (iBGP from `edge1`):** `LOCAL_PREF = 200`, `AS_PATH = 65100 65300` (len 2),
+  `ORIGIN = i`, `MED = 0`, peer type `iBGP`.
+
+Walking the waterfall: Weight ties at `0` (Step 0). At Step 1 (`LOCAL_PREF`), `200 > 100`, so
+**Path B wins immediately** — even though Path A is a direct eBGP exit (Step 6). If both had
+`LOCAL_PREF = 100`, Steps 1–5 would tie and **Path A would win at Step 6** (`eBGP > iBGP`).
+
+```show
+title: The worked example, one step at a time
+text: Step through edge2 choosing between its two paths to 198.51.100.0/24.
+simplifies: Only the steps that matter here are shown; weight and the locally originated step tie and are skipped.
+stage:
+  nodes:
+    isp1: {at: [40, 40], label: "AS 65100"}
+    isp2: {at: [460, 40], label: "AS 65200"}
+    edge1: {at: [40, 230], label: "AS 65001"}
+    edge2: {at: [460, 230], label: "AS 65001"}
+  links: [{isp1-edge1: eBGP}, {isp2-edge2: eBGP}, {edge1-edge2: iBGP}]
+tables:
+  "edge2: paths to 198.51.100.0/24":
+    columns: [path, LOCAL_PREF, AS_PATH, type, result]
+    rows: []
+simulate:
+  - caption: isp2 sends Path A directly over eBGP. edge2's policy gives it LOCAL_PREF 100.
+    send: [{from: isp2, to: edge2, label: "Path A: 65200 65300", color: "#2b8a3e"}]
+    tables: {"edge2: paths to 198.51.100.0/24": {set: [[A, "100", "len 2", eBGP, candidate]]}}
+  - caption: edge1 learned Path B from isp1, set LOCAL_PREF 200 on import, and passes it to edge2 over iBGP. LOCAL_PREF travels with it across the AS.
+    send:
+      - {from: isp1, to: edge1, label: "Path B: 65100 65300", color: "#2b8a3e"}
+      - {from: edge1, to: edge2, label: "Path B, LP 200", color: "#2b8a3e", at: 0.7}
+    tables: {"edge2: paths to 198.51.100.0/24": {set: [[B, "200", "len 2", iBGP, candidate]]}}
+  - caption: Step 1, LOCAL_PREF. 200 beats 100, so Path B wins here and the comparison stops. Path A being a direct eBGP exit (step 6) is never reached.
+    ports: {edge2:edge1: {text: "best (LP 200)", tone: ok}, edge2:isp2: {text: lost at step 1, tone: muted}}
+    tables: {"edge2: paths to 198.51.100.0/24": {set: [[A, "100", "len 2", eBGP, "lost: LP"], [B, "200", "len 2", iBGP, best]]}}
+  - caption: So edge2's traffic for the prefix crosses to edge1 and leaves through isp1, though edge2 has its own exit.
+    send: [{path: [edge2, edge1, isp1], label: "dst 198.51.100.1", color: "#e8590c"}]
+```
+
+```quiz
+question: "In the worked example, both paths had LOCAL_PREF 100 instead. Which path would edge2 choose, and at which step?"
+choices:
+  - text: "Path B, because it came from edge1 with the lower router ID"
+    why: "Router ID is a last-resort tie-breaker. The paths differ earlier, at eBGP versus iBGP."
+  - text: "Path A, at step 6: eBGP is preferred over iBGP"
+    correct: true
+    why: "Steps 1 to 5 tie (equal LOCAL_PREF, both AS_PATHs length 2, same ORIGIN and MED), so step 6 decides in favour of the direct eBGP path."
+  - text: "Path A, at step 3, because its AS_PATH is shorter"
+    why: "Both AS_PATHs have length 2, so step 3 ties. The numbers differ but only the length counts."
+```
+
+## Outbound vs inbound steering, MED, and multipath
+
+- **Outbound steering (`LOCAL_PREF`):** Because `LOCAL_PREF` is Step 1 and travels to every router
+  in your AS over iBGP, it is the primary tool for choosing which exit your network uses.
+- **Inbound steering (`AS_PATH` prepending):** Because `LOCAL_PREF` is stripped on eBGP, you
+  cannot set it on a remote network. To discourage inbound traffic on a backup link, you repeat
+  your own ASN extra times in `AS_PATH` (prepending). It is a polite hint, not a command: any
+  remote AS that prefers the backup path via `LOCAL_PREF` ignores the extra hops.
+- **Hot-potato vs cold-potato (`MED`):** By default, Step 7 (lowest IGP cost to `NEXT_HOP`)
+  implements **hot-potato routing** — hand traffic off to the neighbor AS at your nearest exit.
+  **Multi-Exit Discriminator (MED)** at Step 5 implements **cold-potato routing** — carry traffic
+  across your own backbone to enter the neighbor AS at the link *they* prefer. By RFC 4271
+  §9.1.2.2(c), MED is compared **only between paths from the same neighboring AS**, because two
+  different ASes may use unrelated scales. Enabling `always-compare-med` overrides that guard, but
+  should be set the same way on every router in your AS, or routers can choose different exits for
+  the same prefix; RFC 4451 §3.3 and §4.1 warn about comparing MEDs across ASes at all. The default per-AS rule
+  has a cost of its own: it makes preference **non-transitive** (A beats B, B beats C, C beats A,
+  depending on which paths a router can see), and with route reflectors that can make routers
+  oscillate forever between paths (RFC 3345). Deterministic MED removes the dependence on arrival
+  order inside one router; for the reflector oscillation, RFC 3345 §2.3 prefers IGP metrics that
+  make links inside a cluster cheaper than links between clusters, and calls always comparing MEDs
+  "probably a bad idea"; RFC 7964 adds advertising more paths with ADD-PATH.
+- **BGP Multipath (ECMP):** Normally BGP installs only one winner. Multipath (Step 8) installs up
+  to `maximum-paths` routes that tie all the way through Step 7. Standard BGP requires **identical**
+  `AS_PATH` sequences, not just equal lengths; load-sharing across two different Internet Service Providers (ISPs) requires
+  relaxing that rule (`multipath-relax` / `allow-multiple-as`). Even with multipath active in the
+  FIB, a router still advertises only its **single** overall best
+  path to BGP peers unless `ADD-PATH` is enabled.
+
+```show
+title: MED is only compared between routes from the same neighbor AS
+text: Step through edge1 comparing MED, first across two ASes and then within one.
+simplifies: All other steps before MED tie; always-compare-med is off.
+stage:
+  nodes:
+    a1: {at: [40, 40], label: "AS 65100 MED 200"}
+    a2: {at: [250, 20], label: "AS 65200 MED 50"}
+    a3: {at: [460, 40], label: "AS 65100 MED 10"}
+    edge1: {at: [250, 230], label: "AS 65001"}
+  links: [a1-edge1, a2-edge1, a3-edge1]
+tables:
+  "edge1: paths to the prefix":
+    columns: [via, neighbor AS, MED, result]
+    rows:
+      - [a1, "65100", "200", candidate]
+      - [a2, "65200", "50", candidate]
+simulate:
+  - caption: a1 (AS 65100) and a2 (AS 65200) both offer the prefix. Their MEDs come from different organisations, so edge1 does not compare them; the decision falls through to later steps.
+    send:
+      - {from: a1, to: edge1, label: "MED 200", color: "#2b8a3e"}
+      - {from: a2, to: edge1, label: "MED 50", color: "#2b8a3e"}
+    tables: {"edge1: paths to the prefix": {set: [[a1, "65100", "200", "MED not compared"], [a2, "65200", "50", "MED not compared"]]}}
+  - caption: a3, a second link into AS 65100, offers MED 10. a1 and a3 come from the same AS, so their MEDs are comparable, and 10 beats 200.
+    send: [{from: a3, to: edge1, label: "MED 10", color: "#2b8a3e"}]
+    tables: {"edge1: paths to the prefix": {set: [[a3, "65100", "10", "beats a1 on MED"], [a1, "65100", "200", "lost: MED"]]}}
+```
+
+```quiz
+question: "Why does LOCAL_PREF steer your outbound traffic, but you prepend AS_PATH to steer inbound traffic?"
+choices:
+  - text: "LOCAL_PREF is stripped at eBGP borders, so it only works inside your AS; AS_PATH reaches other networks"
+    correct: true
+    why: "You can only set preferences on your own routers. To influence others, you change something they see, the AS_PATH, and hope their earlier steps tie."
+  - text: "AS_PATH is compared before LOCAL_PREF on other networks"
+    why: "Every network compares LOCAL_PREF first. That's why prepending is only a polite hint."
+  - text: "LOCAL_PREF only works on iBGP sessions, and inbound traffic arrives over eBGP"
+    why: "Traffic doesn't follow sessions. The point is who sets the attribute: you can't set LOCAL_PREF on a remote network's routers."
+```
+
+## What goes wrong and how you see it
+
+- **Routes stuck `inaccessible` / `invalid` on iBGP peers:** Missing `next-hop-self` on the border
+  router (or external `/31` links absent from the IGP).
+- **Route valid on `rr1`, missing on other Provider Edge (PE) routers:** The neighbors are plain iBGP peers instead of
+  `route-reflector-client`, so split horizon blocks re-advertisement.
+- **Unexpected transit traffic hitting the RR:** Either `next-hop-self` was forced on the RR, or
+  the RR's IGP link metrics are too low.
+- **Cross-AS MED ignored:** Two paths come from different neighbor ASNs and `always-compare-med`
+  is off, so the router skips Step 5 and decides at a later step (eBGP over iBGP, IGP cost, or
+  a tie-breaker).
+
+## Check your understanding
+
+1. `pe1` learns `172.16.1.1/32` from `ce1` (`172.31.1.1`) over eBGP and sends it to `rr1` over iBGP
+   without `next-hop-self`. Why does `rr1` refuse to select it as best?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   `pe1` preserves `NEXT_HOP = 172.31.1.1` across iBGP (RFC 4271 §5.1.3). Because `172.31.1.0/31`
+   is not in the IGP, `rr1` fails RFC 4271 §9.1.2.1 next-hop resolvability and marks the path
+   inaccessible.
+
+   </details>
+
+2. A Route Reflector receives an iBGP route from a **non-client** peer. May it advertise that
+   route to another non-client peer? What about to a client?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   No to another non-client (that obeys normal iBGP split horizon); yes to all clients and eBGP
+   peers (RFC 4456 §6).
+
+   </details>
+
+3. Why does `edge1` ignore `MED 50` from AS `65200` versus `MED 200` from AS `65100` by default?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   RFC 4271 §9.1.2.2(c) restricts MED comparison to paths from the same neighboring AS, because
+   different organizations can assign MED on incompatible scales.
+
+   </details>
+
+4. Two eBGP paths tie on `LOCAL_PREF`, `AS_PATH` length (`2`), `ORIGIN`, and `MED`, with paths
+   `[65100, 65300]` and `[65200, 65300]`. Why does turning on `maximum-paths 2` alone fail to
+   install both on FRR?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Standard BGP multipath requires identical `AS_PATH` sequences, not just equal lengths. Sharing
+   across two different upstream ASes also requires `multipath-relax` (on SR Linux,
+   `allow-multiple-as true`).
+
+   </details>
+
+## Where you'll see this
+
+- `bgp-ibgp-route-reflection-loopback-nexthop`: loopback iBGP sessions and seeing `inaccessible` next hops.
+- `bgp-ibgp-route-reflection-next-hop-self`: fixing reachability with `next-hop-self` and hitting iBGP split horizon.
+- `bgp-ibgp-route-reflection-route-reflection`: turning on route reflection, inspecting `ORIGINATOR_ID` and `CLUSTER_LIST`, and verifying out-of-band forwarding.
+- `bgp-best-path-decision-localpref`: `LOCAL_PREF` overriding `eBGP > iBGP` across an AS.
+- `bgp-best-path-as-path-prepending`: outbound prepending and the `ORIGIN` tie-breaker.
+- `bgp-best-path-med-comparison`: cross-AS `MED` and `always-compare-med`.
+- `bgp-best-path-multipath-ecmp`: 2-way cross-AS Equal-Cost Multi-Path (ECMP).
+
+## Reference
+
+- [RFC 1771 §3](https://www.rfc-editor.org/rfc/rfc1771#section-3): transit information in interior routers (the origin of synchronization)
+- [RFC 3345 §2.3](https://www.rfc-editor.org/rfc/rfc3345): workarounds for MED-induced route oscillation
+- [RFC 4451 §3.3, §4.1](https://www.rfc-editor.org/rfc/rfc4451): comparing MEDs between ASes
+- [RFC 7964 §3–4](https://www.rfc-editor.org/rfc/rfc7964): ADD-PATH as a fix for persistent oscillation
+- [RFC 4456 §7, §10](https://www.rfc-editor.org/rfc/rfc4456): cluster IDs for redundant reflectors; attributes a reflector must not modify
+- [RFC 5004](https://www.rfc-editor.org/rfc/rfc5004) and [FRR BGP documentation, Route Selection](https://docs.frrouting.org/en/latest/bgp.html): prefer the oldest eBGP path; `compare-routerid`
+- [FRR documentation: Next-Hop Tracking](https://docs.frrouting.org/en/latest/zebra.html): per-next-hop tracking
+
+- [RFC 4271 §9.1](https://www.rfc-editor.org/rfc/rfc4271#section-9.1): decision process
+- [RFC 4456](https://www.rfc-editor.org/rfc/rfc4456): BGP route reflection
+- [Cisco, Select BGP Best-path Algorithm, step 6](https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/13753-25.html): missing MED treated as 0 unless `bgp bestpath med missing-as-worst`
+- [FRR source, bgpd/bgp_vty.c](https://github.com/FRRouting/frr/blob/master/bgpd/bgp_vty.c): profile defaults for `deterministic-med` and `ebgp-requires-policy`
+- [Cisco, Select BGP Best-path Algorithm, step 1](https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/13753-25.html): WEIGHT is Cisco-specific and local to the router
+- [Cisco, Examine Border Gateway Protocol Case Studies, Weight Attribute](https://www.cisco.com/en/US/tech/tk365/technologies_tech_note09186a00800c95bb.shtml): 32768 for locally originated paths, 0 for others
+- [FRR BGP documentation, sample output](https://docs.frrouting.org/en/latest/bgp.html): `weight 32768` on locally sourced routes

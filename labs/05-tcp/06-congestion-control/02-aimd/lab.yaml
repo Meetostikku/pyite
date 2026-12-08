@@ -1,0 +1,14 @@
+title: "AIMD: Reno's sawtooth and CUBIC's curve"
+duration: 25
+summary: Switch one sender to Reno, watch its window saw up and down, and see how it shares the link with a CUBIC sender.
+objectives:
+  - Explain additive increase, multiplicative decrease, and why it makes senders converge on a fair share
+  - Explain how CUBIC grows its window by time since the last loss, and why it suits long, fast links
+
+checks:
+  - name: "Task 1: client1 uses Reno congestion control"
+    node: client1
+    via: sh
+    cmd: sysctl -n net.ipv4.tcp_congestion_control
+    regex: "^reno$"
+    hint: sysctl net.ipv4.tcp_congestion_control on client1.

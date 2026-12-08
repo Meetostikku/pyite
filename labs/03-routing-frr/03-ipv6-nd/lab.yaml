@@ -1,0 +1,116 @@
+title: IPv6 addressing and neighbor discovery
+level: foundation
+duration: 50
+tags: [routing, ipv6, neighbor-discovery, slaac, link-local, dad, rdnss, frr]
+summary: Address a link with IPv6, watch neighbor discovery do ARP's job with multicast, and let hosts build their own addresses from Router Advertisements.
+objectives:
+  - Explain why every IPv6 interface has a link-local address, and use it before any global address exists
+  - Explain how neighbor discovery finds a MAC address with a solicited-node multicast instead of a broadcast
+  - Make FRR send Router Advertisements, and explain how a host builds its address with SLAAC
+  - Announce a DNS server in a Router Advertisement (RDNSS)
+  - Show duplicate address detection catching a clash, and say when DHCPv6 is used instead of SLAAC
+
+topology:
+  nodes:
+    h1: {kind: host, config: h1.sh, label: "h1 · west office", pos: [60, 200]}
+    r1: {kind: frr, config: r1.conf, label: "FRR · west", pos: [240, 200]}
+    r2: {kind: frr, config: r2.conf, label: "FRR · east", pos: [440, 200]}
+    h2: {kind: host, config: h2.sh, label: "h2 · east office", pos: [620, 200]}
+  links:
+    - h1:eth1 -- r1:eth3
+    - r1:eth1 -- r2:eth1
+    - r2:eth2 -- h2:eth1
+
+ipam:
+  - prefix: 2001:db8:1::/64
+    use: lan
+    description: west office LAN; r1 advertises it, h1 builds ::10 by SLAAC
+    hosts:
+      - {ip: "2001:db8:1::1", node: r1, iface: eth3}
+      - {ip: "2001:db8:1::10", node: h1, iface: eth1}
+  - prefix: 2001:db8:2::/64
+    use: lan
+    description: east office LAN; r2 advertises it, h2 builds ::10 by SLAAC
+    hosts:
+      - {ip: "2001:db8:2::1", node: r2, iface: eth2}
+      - {ip: "2001:db8:2::10", node: h2, iface: eth1}
+  - prefix: 2001:db8:0:1::/127
+    use: p2p
+    description: r1 ↔ r2 (Task 1)
+    hosts:
+      - {ip: "2001:db8:0:1::", node: r1, iface: eth1}
+      - {ip: "2001:db8:0:1::1", node: r2, iface: eth1}
+
+checks:
+  - name: "Baseline: h2 has a link-local address before any router speaks"
+    node: h2
+    via: sh
+    cmd: ip -6 addr show dev eth1 scope link
+    contains: "inet6 fe80::"
+    hint: Look at `ip -6 addr show dev eth1` on h2.
+
+  - name: "Task 1: r1 reaches r2 at 2001:db8:0:1::1"
+    node: r1
+    via: sh
+    cmd: ping -6 -c3 -W1 2001:db8:0:1::1
+    contains: " 0% packet loss"
+    hint: Check both ends of r1–r2 with `show interface eth1` on r1 and on r2.
+
+  - name: "Task 1: r1 learned r2's MAC address by neighbor discovery, and knows r2 is a router"
+    node: r1
+    via: sh
+    cmd: ip -6 neigh show 2001:db8:0:1::1 dev eth1
+    regex: 'lladdr [0-9a-f:]{17} router'
+    hint: Run `ip -6 neigh show dev eth1` in r1's shell, right after a ping to r2.
+
+  - name: "Task 2: h2 built 2001:db8:2::10 for itself from r2's Router Advertisement"
+    node: h2
+    via: sh
+    cmd: ip -6 addr show dev eth1 scope global
+    regex: 'inet6 2001:db8:2::10/64 scope global dynamic'
+    hint: Run `rdisc6 eth1` on h2 to see whether any router answers.
+
+  - name: "Task 2: h2's default route points at r2's link-local address, learned from the advertisement"
+    node: h2
+    via: sh
+    cmd: ip -6 route show default dev eth1
+    regex: '^default via fe80::\S+ proto ra'
+    hint: Run `ip -6 route` on h2; the default route should come from `proto ra`.
+
+  - name: "Task 3: h1 built 2001:db8:1::10 from r1's Router Advertisement"
+    node: h1
+    via: sh
+    cmd: ip -6 addr show dev eth1 scope global
+    regex: 'inet6 2001:db8:1::10/64 scope global dynamic'
+    hint: Run `rdisc6 eth1` on h1 to see whether r1 answers.
+
+  - name: "Task 3: r1's Router Advertisement names the DNS server 2001:db8:1::53"
+    node: h1
+    via: sh
+    cmd: rdisc6 -1 eth1
+    regex: 'Recursive DNS server\s*:\s*2001:db8:1::53'
+    hint: Run `rdisc6 eth1` on h1 and look for the DNS server line.
+
+  - name: "Task 3: h1 reaches h2 end to end over IPv6"
+    node: h1
+    via: sh
+    cmd: ping -6 -c3 -W1 2001:db8:2::10
+    contains: " 0% packet loss"
+    hint: Check each host's address and default route with `ip -6 addr` and `ip -6 route`.
+
+tests:
+  - name: "Ping h1 → h2 (IPv6)"
+    node: h1
+    cmd: ping -6 -c3 -W1 2001:db8:2::10
+  - name: "Traceroute h1 → h2"
+    node: h1
+    cmd: traceroute -6 -n -q1 -w1 2001:db8:2::10
+    trace: true
+  - name: "Ask for routers from h2 (Router Solicitation)"
+    node: h2
+    cmd: rdisc6 -1 eth1
+    description: Prints the Router Advertisement r2 sends back, field by field.
+  - name: "Ping everyone on h2's LAN (ff02::1)"
+    node: h2
+    cmd: ping -6 -c2 -W1 ff02::1%eth1
+    description: Every IPv6 node on the link answers, each from its link-local address.

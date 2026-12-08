@@ -1,0 +1,146 @@
+title: "L3VPN over SRv6"
+aliases: [srv6-03-l3vpn]   # ids before ADR-0013; saved progress and links still work
+level: advanced
+tags: [srv6, l3vpn, bgp, vrf, vpnv4, vpnv6, end-dt4, end-dt6, end-dt46, frr]
+summary: Build a dual-stack BGP L3VPN across a BGP-free, MPLS-free, IPv6-only core using SRv6 End.DT4, End.DT6, and End.DT46 service SIDs.
+
+topology:
+  defaults: {kind: frr}
+  nodes:
+    h1:  {kind: host, config: h1.sh,    label: "Site 1 · 192.168.1.10", pos: [50, 200]}
+    ce1: {config: ce1.conf,             label: "CE1 · AS65101",         pos: [175, 200]}
+    pe1:
+      config: pe1.conf
+      label: "PE1 · fc00:0:1::/48"
+      pos: [315, 200]
+      exec:
+        - ip link add cust-a type vrf table 100
+        - ip link set cust-a up
+        - ip link set eth2 master cust-a
+        - ip route add table 100 unreachable default metric 4278198272
+        - ip -6 route add table 100 unreachable default metric 4278198272
+        - sysctl -qw net.vrf.strict_mode=1
+        - ip -6 rule add pref 999 to fc00::/32 lookup main
+    p1:  {config: p1.conf,              label: "P1 · IPv6-only core",   pos: [460, 200]}
+    pe2:
+      config: pe2.conf
+      label: "PE2 · fc00:0:3::/48"
+      pos: [605, 200]
+      exec:
+        - ip link add cust-a type vrf table 100
+        - ip link set cust-a up
+        - ip link set eth2 master cust-a
+        - ip route add table 100 unreachable default metric 4278198272
+        - ip -6 route add table 100 unreachable default metric 4278198272
+        - sysctl -qw net.vrf.strict_mode=1
+        - ip -6 rule add pref 999 to fc00::/32 lookup main
+    ce2: {config: ce2.conf,             label: "CE2 · AS65102",         pos: [745, 200]}
+    h2:  {kind: host, config: h2.sh,    label: "Site 2 · 192.168.2.10", pos: [870, 200]}
+  links:
+    - h1:eth1 -- ce1:eth2
+    - ce1:eth1 -- pe1:eth2
+    - pe1:eth1 -- p1:eth1
+    - p1:eth2 -- pe2:eth1
+    - pe2:eth2 -- ce2:eth1
+    - ce2:eth2 -- h2:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Customer A Site 1 IPv4 LAN (h1 ↔ ce1)
+    hosts:
+      - {ip: "192.168.1.10", node: h1, iface: eth1}
+      - {ip: "192.168.1.1", node: ce1, iface: eth2}
+  - prefix: 2001:db8:1::/64
+    use: lan
+    description: Customer A Site 1 IPv6 LAN (h1 ↔ ce1)
+    hosts:
+      - {ip: "2001:db8:1::10", node: h1, iface: eth1}
+      - {ip: "2001:db8:1::1", node: ce1, iface: eth2}
+  - prefix: 10.0.11.0/31
+    use: p2p
+    description: PE1 ↔ CE1 IPv4 link (VRF cust-a)
+    hosts:
+      - {ip: "10.0.11.0", node: pe1, iface: eth2}
+      - {ip: "10.0.11.1", node: ce1, iface: eth1}
+  - prefix: 2001:db8:0:11::/127
+    use: p2p
+    description: PE1 ↔ CE1 IPv6 link (VRF cust-a)
+    hosts:
+      - {ip: "2001:db8:0:11::", node: pe1, iface: eth2}
+      - {ip: "2001:db8:0:11::1", node: ce1, iface: eth1}
+  - prefix: 2001:db8:0:1::/127
+    use: p2p
+    description: PE1 ↔ P1 IPv6-only core link
+    hosts:
+      - {ip: "2001:db8:0:1::", node: pe1, iface: eth1}
+      - {ip: "2001:db8:0:1::1", node: p1, iface: eth1}
+  - prefix: 2001:db8:0:2::/127
+    use: p2p
+    description: P1 ↔ PE2 IPv6-only core link
+    hosts:
+      - {ip: "2001:db8:0:2::", node: p1, iface: eth2}
+      - {ip: "2001:db8:0:2::1", node: pe2, iface: eth1}
+  - prefix: 10.0.12.0/31
+    use: p2p
+    description: PE2 ↔ CE2 IPv4 link (VRF cust-a)
+    hosts:
+      - {ip: "10.0.12.0", node: pe2, iface: eth2}
+      - {ip: "10.0.12.1", node: ce2, iface: eth1}
+  - prefix: 2001:db8:0:12::/127
+    use: p2p
+    description: PE2 ↔ CE2 IPv6 link (VRF cust-a)
+    hosts:
+      - {ip: "2001:db8:0:12::", node: pe2, iface: eth2}
+      - {ip: "2001:db8:0:12::1", node: ce2, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Customer A Site 2 IPv4 LAN (ce2 ↔ h2)
+    hosts:
+      - {ip: "192.168.2.1", node: ce2, iface: eth2}
+      - {ip: "192.168.2.10", node: h2, iface: eth1}
+  - prefix: 2001:db8:2::/64
+    use: lan
+    description: Customer A Site 2 IPv6 LAN (ce2 ↔ h2)
+    hosts:
+      - {ip: "2001:db8:2::1", node: ce2, iface: eth2}
+      - {ip: "2001:db8:2::10", node: h2, iface: eth1}
+  - prefix: 2001:db8:ffff::1/128
+    use: loopback
+    description: pe1 loopback (IS-IS / MP-BGP)
+    hosts: [{ip: "2001:db8:ffff::1", node: pe1, iface: lo}]
+  - prefix: 2001:db8:ffff::2/128
+    use: loopback
+    description: p1 loopback (IS-IS only, BGP-free)
+    hosts: [{ip: "2001:db8:ffff::2", node: p1, iface: lo}]
+  - prefix: 2001:db8:ffff::3/128
+    use: loopback
+    description: pe2 loopback (IS-IS / MP-BGP)
+    hosts: [{ip: "2001:db8:ffff::3", node: pe2, iface: lo}]
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: ce1 loopback (AS 65101)
+    hosts: [{ip: "10.255.0.4", node: ce1, iface: lo}]
+  - prefix: 10.255.0.5/32
+    use: loopback
+    description: ce2 loopback (AS 65102)
+    hosts: [{ip: "10.255.0.5", node: ce2, iface: lo}]
+  - prefix: fc00:0:1::/48
+    use: srv6-locator
+    description: pe1 SRv6 locator (MAIN)
+  - prefix: fc00:0:2::/48
+    use: srv6-locator
+    description: p1 SRv6 locator (MAIN)
+  - prefix: fc00:0:3::/48
+    use: srv6-locator
+    description: pe2 SRv6 locator (MAIN)
+
+tests:
+  - name: "Ping h1 → h2 IPv4 (SRv6 L3VPN)"
+    node: h1
+    cmd: ping -c4 -W1 192.168.2.10
+    description: Verify Customer A IPv4 connectivity across the IPv6-only SRv6 core.
+  - name: "Ping h1 → h2 IPv6 (SRv6 L3VPN)"
+    node: h1
+    cmd: ping -6 -c4 -W1 2001:db8:2::10
+    description: Verify Customer A IPv6 connectivity across the IPv6-only SRv6 core.

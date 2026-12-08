@@ -1,0 +1,23 @@
+title: "OpenTofu state: import, drift and destroy"
+duration: 25
+summary: Adopt a record made by hand before OpenTofu existed, watch OpenTofu find and undo a 3 a.m. hand edit, and see why it never deletes what its state doesn't hold.
+objectives:
+  - Import an existing object into the state with an import block
+  - Detect and undo drift with plan and apply
+  - Explain why OpenTofu ignores objects outside its state, and remove one the OpenTofu way
+checks:
+  - name: "Task 1: controller.lab.example is in OpenTofu's state"
+    node: controller
+    cmd: cd /root/iac/tofu && tofu state list
+    contains: "dns_a_record_set.controller"
+    hint: "Write an import block for controller.lab.example. and a matching resource, then tofu plan and tofu apply."
+  - name: "Task 2: after the 3 a.m. edit, r2.lab.example is back on 10.255.0.2"
+    node: controller
+    cmd: test -f /var/log/oncall.log && source /root/iac/secrets/dns-key.env && cd /root/iac/tofu && tofu plan -detailed-exitcode -no-color -input=false >/dev/null && dig +short @192.168.0.53 r2.lab.example
+    regex: '^10\.255\.0\.2$'
+    hint: "Run /opt/oncall/dns-hotfix.sh, read tofu plan, then tofu apply."
+  - name: "Task 3: r2-temp.lab.example is gone and OpenTofu no longer tracks it"
+    node: controller
+    cmd: test -f /var/log/oncall.log && cd /root/iac/tofu && ! tofu state list | grep -q r2_temp && [ -z "$(dig +short @192.168.0.53 r2-temp.lab.example)" ] && echo R2_TEMP_GONE
+    contains: "R2_TEMP_GONE"
+    hint: "Import r2-temp into a resource, then delete the resource block and apply."

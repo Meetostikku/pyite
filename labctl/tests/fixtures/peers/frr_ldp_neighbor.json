@@ -1,0 +1,25 @@
+{
+  "neighbors":[
+    {
+      "addressFamily":"ipv4",
+      "neighborId":"10.255.0.2",
+      "state":"OPERATIONAL",
+      "transportAddress":"10.255.0.2",
+      "upTime":"00:00:40"
+    },
+    {
+      "addressFamily":"ipv4",
+      "neighborId":"10.255.0.4",
+      "state":"OPERATIONAL",
+      "transportAddress":"10.255.0.4",
+      "upTime":"00:00:38"
+    },
+    {
+      "addressFamily":"ipv4",
+      "neighborId":"10.255.0.6",
+      "state":"OPERATIONAL",
+      "transportAddress":"10.255.0.6",
+      "upTime":"00:03:06"
+    }
+  ]
+}

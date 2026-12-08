@@ -1,0 +1,84 @@
+title: "DMVPN-style hub and spoke with NHRP"
+level: advanced
+tags: [dmvpn, nhrp, mgre, gre, ipsec, ikev2, strongswan, bgp, frr]
+summary: Build a dynamic multipoint VPN the open-source way, with one multipoint GRE interface per router, FRR's NHRP daemon to map overlay addresses to Internet addresses, strongSwan to encrypt every GRE packet, and NHRP shortcuts that let two spokes talk directly.
+
+# hub, spoke1 and spoke2 are FRR nodes running nhrpd (started by the init script) and strongSwan's
+# charon. Each has one multipoint GRE interface, gre1, with no fixed remote end. isp is "the
+# Internet": it routes only the public addresses.
+topology:
+  nodes:
+    pc1: {kind: host, config: pc1.sh, label: "pc1 · HQ LAN", pos: [60, 90]}
+    hub: {kind: frr, config: hub.conf, init: dmvpn-init.sh, label: "hub · NHRP server (NHS)", pos: [240, 90]}
+    isp: {kind: frr, config: isp.conf, label: "isp · the Internet", pos: [420, 200]}
+    spoke1: {kind: frr, config: spoke1.conf, init: dmvpn-init.sh, label: "spoke1 · branch 1", pos: [240, 330]}
+    pc2: {kind: host, config: pc2.sh, label: "pc2 · branch 1 LAN", pos: [60, 330]}
+    spoke2: {kind: frr, config: spoke2.conf, init: dmvpn-init.sh, label: "spoke2 · branch 2", pos: [600, 330]}
+    pc3: {kind: host, config: pc3.sh, label: "pc3 · branch 2 LAN", pos: [780, 330]}
+  links:
+    - pc1:eth1 -- hub:eth1
+    - hub:eth2 -- isp:eth1
+    - isp:eth2 -- spoke1:eth2
+    - spoke1:eth1 -- pc2:eth1
+    - isp:eth3 -- spoke2:eth2
+    - spoke2:eth1 -- pc3:eth1
+
+ipam:
+  - prefix: 10.1.0.0/24
+    use: lan
+    description: HQ LAN behind the hub
+    hosts:
+      - {ip: 10.1.0.1, node: hub, iface: eth1}
+      - {ip: 10.1.0.10, node: pc1, iface: eth1}
+  - prefix: 10.2.0.0/24
+    use: lan
+    description: branch 1 LAN
+    hosts:
+      - {ip: 10.2.0.1, node: spoke1, iface: eth1}
+      - {ip: 10.2.0.10, node: pc2, iface: eth1}
+  - prefix: 10.3.0.0/24
+    use: lan
+    description: branch 2 LAN
+    hosts:
+      - {ip: 10.3.0.1, node: spoke2, iface: eth1}
+      - {ip: 10.3.0.10, node: pc3, iface: eth1}
+  - prefix: 198.51.100.0/30
+    use: p2p
+    description: hub's Internet link (its NBMA address is 198.51.100.2)
+    hosts:
+      - {ip: 198.51.100.1, node: isp, iface: eth1}
+      - {ip: 198.51.100.2, node: hub, iface: eth2}
+  - prefix: 203.0.113.0/30
+    use: p2p
+    description: spoke1's Internet link (NBMA 203.0.113.2)
+    hosts:
+      - {ip: 203.0.113.1, node: isp, iface: eth2}
+      - {ip: 203.0.113.2, node: spoke1, iface: eth2}
+  - prefix: 192.0.2.0/30
+    use: p2p
+    description: spoke2's Internet link (NBMA 192.0.2.2)
+    hosts:
+      - {ip: 192.0.2.1, node: isp, iface: eth3}
+      - {ip: 192.0.2.2, node: spoke2, iface: eth2}
+  - prefix: 10.255.0.0/24
+    use: lan
+    description: the overlay; one multipoint GRE interface (gre1, a /32 each) on every router
+    hosts:
+      - {ip: 10.255.0.1, node: hub, iface: gre1}
+      - {ip: 10.255.0.2, node: spoke1, iface: gre1}
+      - {ip: 10.255.0.3, node: spoke2, iface: gre1}
+
+tests:
+  - name: "pc2 pings pc1 (branch 1 to HQ)"
+    node: pc2
+    cmd: ping -c3 -W1 10.1.0.10
+    description: Spoke to hub across the overlay.
+  - name: "pc2 pings pc3 (branch 1 to branch 2)"
+    node: pc2
+    cmd: ping -c3 -W1 10.3.0.10
+    description: Spoke to spoke; through the hub until shortcuts are on.
+  - name: "traceroute pc2 to pc3"
+    node: pc2
+    cmd: traceroute -n -q1 -w1 10.3.0.10
+    trace: true
+    description: Shows whether branch-to-branch traffic still turns at the hub.

@@ -1,0 +1,315 @@
+# LDP discovery and the session state machine
+
+## Scenario
+
+Four FRRouting (FRR) routers form a linear service-provider core (`pe1 — p1 — p2 — pe2`) linking two Local Area Networks (LANs): `h1` (`192.168.1.0/24`) and `h2` (`192.168.2.0/24`). Level 2 Intermediate System to Intermediate System (IS-IS) already runs across all four routers so `h1` can ping `h2` over plain Internet Protocol version 4 (IPv4), but no Multiprotocol Label Switching (MPLS) control plane is running yet. In this lab you bring up the first **Label Distribution Protocol (LDP)** session between `pe1` and `p1` and watch discovery and Transmission Control Protocol (TCP) role selection in action.
+
+| Node | Role | Loopback (`lo`) | Core Interface |
+|------|------|-----------------|----------------|
+| `pe1` | Label Edge Router (LER) | `10.255.0.1/32` | `eth1` `10.0.1.0/31` → `p1` |
+| `p1` | Core Label Switching Router (LSR) | `10.255.0.2/32` | `eth1` `10.0.1.1/31` → `pe1`, `eth2` `10.0.2.0/31` → `p2` |
+
+`p2` (`10.255.0.3/32`) and `pe2` (`10.255.0.4/32`) run IS-IS and will join LDP in the next lab.
+
+## Concepts for this lab
+
+For the full background on MPLS forwarding and LDP before touching the routers, read `mpls-reading-mpls-and-ldp`. Everything you need for this lab is taught here.
+
+### Why MPLS and LDP exist
+
+In a plain Internet Protocol (IP) core, every transit router runs a longest-prefix match against a large routing table — often carrying full Border Gateway Protocol (BGP) routes just to forward transit traffic. MPLS (Request for Comments (RFC) 3031) splits that work: the ingress edge router classifies a packet into a **Forwarding Equivalence Class (FEC)** (such as a destination IPv4 prefix) and attaches a short 20-bit label, and core routers forward purely on that label. **LDP** (RFC 5036) distributes those labels hop by hop along the paths the Interior Gateway Protocol (IGP) already chose.
+
+```show
+title: "Classify once at the edge, then forward on labels"
+text: Simulated, and a preview of where this series is going. In this lab only the pe1–p1 session comes up; the next lab finishes the path.
+simulate:
+  - caption: h1 sends a plain IPv4 packet, source 192.168.1.10, destination 192.168.2.10. pe1, the ingress Label Edge Router, does one longest-prefix match and finds the FEC 192.168.2.0/24.
+    send:
+      - {from: h1, to: pe1, label: "IPv4", color: "#e8590c", pdu: {proto: IPv4, source address: 192.168.1.10, destination: 192.168.2.10, TTL: 64}}
+  - caption: pe1 pushes the label its downstream neighbor p1 asked for. From here the core routers look only at the 20-bit label, never at the IP destination.
+    send:
+      - {from: pe1, to: p1, label: "[label] IPv4", color: "#e8590c", pdu: {proto: MPLS + IPv4, label: "p1's label for FEC", S: 1, TTL: 63}}
+  - caption: Each Label Switching Router swaps the incoming label for the one its own downstream neighbor advertised. LDP is the protocol that tells every router those labels.
+    send:
+      - {path: [p1, p2], label: "[label] IPv4", color: "#e8590c"}
+```
+
+### Two phases: UDP discovery and TCP session
+
+Before trading labels, two routers discover each other and open a reliable session (RFC 5036 §2.4–§2.5):
+
+1. **Basic Discovery over User Datagram Protocol (UDP) port 646:** Each LDP interface multicasts a **Link Hello** to `224.0.0.2` (Media Access Control (MAC) `01:00:5e:00:00:02`) every 5 s (15 s holdtime). The Hello advertises the router's 6-byte **LDP Identifier** (`<4-byte LSR ID>:<2-byte Label Space ID>`, where `:0` means per-platform label space) and **IPv4 Transport Address** Type-Length-Value (TLV) — set to the `/32` loopback so a single link flap does not drop the session when another IGP path exists.
+2. **Session Establishment over Transmission Control Protocol (TCP) port 646:** Once both routers hear Hellos and have an IGP route to the peer's transport address, the **higher transport address** acts as **Active** (opens TCP to port `646`) and the **lower** acts as **Passive** (listens on port `646`; RFC 5036 §2.5.2).
+
+Over TCP, the session walks through a five-state **Finite State Machine (FSM)** (RFC 5036 §2.5.4):
+
+```mermaid
+stateDiagram-v2
+  [*] --> NonExistent
+  NonExistent --> Initialized: TCP up
+  Initialized --> OpenSent: Active sends Init
+  OpenSent --> OpenRec: rx Init, tx KeepAlive
+  Initialized --> OpenRec: Passive rx Init, tx Init + KA
+  OpenRec --> Operational: rx KeepAlive
+```
+
+Read it as a handshake in four messages. The Active side speaks first with its Initialization (`OPENSENT`). The Passive side answers with its own Initialization and a KeepAlive (`OPENREC`). The Active side, having now heard acceptable parameters, sends a KeepAlive and joins `OPENREC`. Each side declares the session `OPERATIONAL` when the other side's KeepAlive arrives. Any error along the way (unacceptable parameters, a timeout) makes the detecting side send a **Notification** and close TCP, and the pair starts again from `NON EXISTENT` after a back-off.
+
+<details class="deeper"><summary>Going deeper: what the Hello and Initialization messages carry</summary>
+
+The **Hello** (message type `0x0100`, RFC 5036 §3.5.2) has two TLVs you'll see in the capture:
+
+| TLV | Fields | This lab |
+|---|---|---|
+| Common Hello Parameters (`0x0400`) | Hold Time (2 bytes), `T` flag (Targeted), `R` flag (request targeted Hellos back), `G` flag (Generalized TTL Security Mechanism (GTSM), RFC 6720) | Hold Time 15, T=0, R=0, G=1 |
+| IPv4 Transport Address (`0x0401`) | 4-byte address the session will use | `10.255.0.1` on pe1 |
+
+A Hold Time of `0` in a Link Hello means "use the default, 15 seconds"; each side uses the *smaller* of the two hold times proposed, so one router can't keep a dead neighbour alive longer than the other wants.
+
+The **Initialization** (type `0x0200`, §3.5.3) carries the Common Session Parameters TLV (`0x0500`): Protocol Version (`1`), KeepAlive Time (FRR proposes 180 s), the `A` bit (0 = Downstream Unsolicited, 1 = Downstream on Demand), the `D` bit (loop detection, off), Path Vector Limit, Max Protocol Data Unit (PDU) Length (255 or less means the default, 4,096 bytes) and the **Receiver LDP Identifier**: the LDP ID the sender believes it is talking to. If that ID doesn't match, the receiver rejects the session with a "Session Rejected/No Hello" Notification. This catches a TCP connection that reached the wrong router.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: Hello adjacencies versus the session</summary>
+
+LDP keeps two kinds of state. A **Hello adjacency** exists per interface (or per targeted peer): "I hear 10.255.0.2:0 on eth1". The **session** exists once per pair of LDP Identifiers, no matter how many links join them. If pe1 and p1 shared two links, `show mpls ldp discovery` would list two adjacencies and `show mpls ldp neighbor` one session. The session stays up as long as *at least one* Hello adjacency to that peer survives (RFC 5036 §2.5.5), which is why anchoring the transport address on the loopback lets the session ride out the loss of one link.
+
+When the last adjacency's hold timer expires, the router tears the session down and deletes every label learned over it. The number to relearn is one binding per FEC the peer advertised, so it grows with the size of the IGP table (one per prefix by default, one per loopback with host-route filtering); on a large core that is a lot of state to rebuild at once, which is the motivation for session protection with targeted Hellos.
+
+</details>
+
+Right after reaching `OPERATIONAL`, each router sends an **Address** message listing its local interface IPs so peers can match IGP interface next hops (`10.0.1.1`) to LDP peer IDs (`10.255.0.2`), followed by **Label Mapping** messages binding each FEC to a local label.
+
+```show
+title: "From Hello to OPERATIONAL, message by message"
+text: Simulated with this lab's addresses. Step through discovery (UDP) and then the session (TCP), and watch which side is Active.
+tables:
+  "LDP session pe1–p1":
+    columns: [router, discovery, TCP role, FSM state]
+    rows:
+      - [pe1, "—", "—", NON EXISTENT]
+      - [p1, "—", "—", NON EXISTENT]
+simulate:
+  - caption: Every 5 seconds pe1 multicasts a Link Hello out eth1 to 224.0.0.2, UDP port 646, announcing its LDP Identifier and its transport address, its loopback.
+    send:
+      - {from: pe1, to: p1, label: "Link Hello", color: "#1c7ed6", pdu: {proto: LDP Hello, source address: 10.0.1.0, destination: 224.0.0.2, port: UDP 646, LDP ID: "10.255.0.1:0", hold time: 15 s, transport addr: 10.255.0.1}, tag: [LDP ID, transport addr]}
+    tables: {"LDP session pe1–p1": {set: [[p1, "hears pe1", "—", NON EXISTENT]]}}
+  - caption: p1 does the same. Both now know a neighbor exists, and each has an IS-IS route to the other's transport address.
+    send:
+      - {from: p1, to: pe1, label: "Link Hello", color: "#1c7ed6", pdu: {proto: LDP Hello, source address: 10.0.1.1, destination: 224.0.0.2, port: UDP 646, LDP ID: "10.255.0.2:0", hold time: 15 s, transport addr: 10.255.0.2}, tag: [LDP ID, transport addr]}
+    tables: {"LDP session pe1–p1": {set: [[pe1, "hears p1", "—", NON EXISTENT], [p1, "hears pe1", "—", NON EXISTENT]]}}
+  - caption: 10.255.0.2 is higher than 10.255.0.1, so p1 is Active and opens TCP to pe1's port 646 from an ephemeral port; pe1 is Passive and listens.
+    send:
+      - {from: p1, to: pe1, label: "TCP SYN", color: "#2b8a3e", pdu: {proto: TCP SYN, source address: 10.255.0.2, destination: 10.255.0.1, source port: 47293, destination port: 646}, tag: [source port, destination port]}
+    tables: {"LDP session pe1–p1": {set: [[pe1, "hears p1", Passive, INITIALIZED], [p1, "hears pe1", Active, INITIALIZED]]}}
+  - caption: p1 sends its Initialization message with the session parameters and moves to OPENSENT.
+    send:
+      - {from: p1, to: pe1, label: "Initialization", color: "#2b8a3e", pdu: {proto: LDP Initialization, LDP ID: "10.255.0.2:0", KeepAlive time: 180 s, label adv.: Downstream Unsolicited}}
+    tables: {"LDP session pe1–p1": {set: [[p1, "hears pe1", Active, OPENSENT]]}}
+  - caption: pe1 accepts the parameters and answers with its own Initialization and a KeepAlive (OPENREC). p1's KeepAlive back brings both sides to OPERATIONAL.
+    send:
+      - {from: pe1, to: p1, label: "Init + KeepAlive", color: "#2b8a3e", pdu: {proto: LDP Init + KeepAlive, LDP ID: "10.255.0.1:0", KeepAlive time: 180 s}}
+      - {from: p1, to: pe1, label: "KeepAlive", color: "#2b8a3e", pdu: {proto: LDP KeepAlive, LDP ID: "10.255.0.2:0"}}
+    tables: {"LDP session pe1–p1": {set: [[pe1, "hears p1", Passive, OPERATIONAL], [p1, "hears pe1", Active, OPERATIONAL]]}}
+  - caption: Each side lists its interface addresses in an Address message, then sends a Label Mapping for every FEC it has a route for.
+    send:
+      - {from: p1, to: pe1, label: "Address + Label Mappings", color: "#e8590c", pdu: {proto: LDP Address, LDP ID: "10.255.0.2:0", addresses: "10.0.1.1, 10.0.2.0, 10.255.0.2"}, tag: [addresses]}
+```
+
+### Reading `show mpls ldp` output
+
+- **`show mpls ldp discovery`:** `ID` is the peer's LSR ID, `Type` is `Link` (Basic Discovery), `Source` is the local interface receiving Hellos, and `Holdtime` is the negotiated Link Hello hold timer (`15` s).
+- **`show mpls ldp neighbor detail`:** `TCP connection` prints `<local>:<port> - <remote>:<port>` — the side with port `646` is **Passive**, while the ephemeral port is **Active**. `State: OPERATIONAL; Downstream-Unsolicited` confirms the FSM and advertisement mode. `Session Holdtime` is the negotiated KeepAlive hold time: if no LDP message of any kind arrives for that long, the session is torn down. `KeepAlive interval` is a third of it. `Messages sent/rcvd` counts each message type in each direction: one Address message each way, and one Label Mapping per FEC (prefix) each side advertised. With FRR's default independent control, each router advertises a label for every IPv4 prefix in its routing table, so the counts grow with the IS-IS table, not just with the routers' own subnets.
+
+## Before you start
+
+- `isis-fundamentals-wide-metrics-steering`: Level 2 IS-IS adjacencies, wide metrics, and reading IPv4 routing tables on FRR.
+
+## LDP discovery and the session state machine
+
+Think of an airport baggage tag. At check-in, an agent reads your full itinerary once and prints a short tag; handlers along the way only read that tag. In MPLS, `pe1` inspects the IP destination once and attaches a label, while core LSRs forward by label alone. Unlike a baggage tag, though, each hop swaps the label for a new one chosen by the next router.
+
+<details class="deeper"><summary>Going deeper: Hello timers and GTSM off-link protection</summary>
+
+In `Initialization` messages, both peers negotiate the KeepAlive holdtime (the smaller proposed value wins; FRR defaults to 180 s holdtime and 60 s KeepAlive interval) and the label advertisement mode. FRR also sets the **GTSM** flag (`G=1`, RFC 6720) in Link Hellos by default. When both sides set it, they send every session packet with Time to Live (TTL) `255` and drop any that arrive with less, so a spoofed packet from a router that isn't directly attached can't reach the session.
+
+The two timers protect different things. The 15 s Hello hold time decides whether a *neighbour on a link* is still there; the 180 s session hold time decides whether the *TCP session* is still alive. A link that stops carrying Hellos drops its adjacency after 15 s, and the session goes with it if that was the last adjacency, long before the 180 s KeepAlive timer would notice.
+
+</details>
+
+Step through the whole start-up between `pe1` and `p1` once more, this time as the routers in this lab will run it after Task 1:
+
+```show
+title: LDP Basic Discovery and Session FSM on pe1–p1
+text: Step through discovery and the session coming up on pe1–p1. After Task 1, start the card to see the real UDP/646 Link Hellos.
+live: {link: "pe1:eth1", filter: "udp port 646", match: "Hello", label: "LDP Hello", color: "#1c7ed6"}
+simulate:
+  - caption: "Discovery. pe1 and p1 each send Link Hellos out of eth1 to UDP port 646. Each Hello carries the sender's LDP ID and the transport address it will use for the session, its loopback."
+    send:
+      - {from: pe1, to: p1, label: "UDP/646 Hello (10.255.0.1)", color: "#1c7ed6", pdu: {proto: LDP Hello, LDP ID: "10.255.0.1:0", transport addr: 10.255.0.1, hold time: 15 s}, tag: [transport addr]}
+      - {from: p1, to: pe1, label: "UDP/646 Hello (10.255.0.2)", at: 0.4, color: "#1c7ed6", pdu: {proto: LDP Hello, LDP ID: "10.255.0.2:0", transport addr: 10.255.0.2, hold time: 15 s}, tag: [transport addr]}
+  - caption: Both now know each other. The router with the higher transport address plays Active. 10.255.0.2 is higher than 10.255.0.1, so p1 opens the TCP connection to pe1's port 646, and pe1 listens.
+    send:
+      - {from: p1, to: pe1, label: "TCP SYN (Active: .2 > .1)", color: "#2b8a3e", pdu: {proto: TCP SYN, Source IP: 10.255.0.2, Destination IP: 10.255.0.1, Destination port: 646}, tag: [Destination port]}
+  - caption: p1 sends an Initialization message proposing its session parameters, such as the KeepAlive time, and moves to OPENSENT.
+    send:
+      - {from: p1, to: pe1, label: "Initialization (OPENSENT)", color: "#2b8a3e", pdu: {proto: LDP Initialization, LDP ID: "10.255.0.2:0", KeepAlive time: 180 s}, tag: [KeepAlive time]}
+    ports: {p1:eth1: {text: OPENSENT, tone: info}}
+  - caption: pe1 accepts the parameters, answers with its own Initialization and a KeepAlive, and moves to OPENREC.
+    send:
+      - {from: pe1, to: p1, label: "Init + KeepAlive (OPENREC)", color: "#2b8a3e", pdu: {proto: LDP Initialization + KeepAlive, LDP ID: "10.255.0.1:0", KeepAlive time: 180 s}}
+    ports: {pe1:eth1: {text: OPENREC, tone: info}}
+  - caption: p1's KeepAlive completes the handshake. Both sides are OPERATIONAL.
+    send:
+      - {from: p1, to: pe1, label: "KeepAlive (OPERATIONAL)", color: "#2b8a3e", pdu: {proto: LDP KeepAlive, LDP ID: "10.255.0.2:0"}}
+    ports: {pe1:eth1: {text: OPERATIONAL, tone: ok}, p1:eth1: {text: OPERATIONAL, tone: ok}}
+  - caption: Now the useful part starts. Each router lists its interface addresses in an Address message, then sends a Label Mapping for each prefix it has a label for.
+    send:
+      - {from: p1, to: pe1, label: "Address + Label Mapping", color: "#e8590c", pdu: {proto: LDP Address + Label Mapping, LDP ID: "10.255.0.2:0"}}
+```
+
+**Predict:** The cards above showed `p1` as the Active side. In `show mpls ldp neighbor detail` on `pe1`, which end of the `TCP connection` line will carry port `646`, the local address `10.255.0.1` or the remote `10.255.0.2`, and what will the other end's port look like?
+
+**Task 1.** Enable LDP on `pe1` (`eth1`) and `p1` (`eth1`) with router-ids and IPv4 transport addresses set to their `/32` loopbacks:
+
+```on:pe1
+configure terminal
+mpls ldp
+ router-id 10.255.0.1
+ address-family ipv4
+  discovery transport-address 10.255.0.1
+  interface eth1
+  exit
+ exit-address-family
+exit
+end
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    mpls label protocol ldp
+    mpls ldp router-id Loopback0 force
+    interface GigabitEthernet1
+     mpls ip
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/mpls/b-mpls/m_mp-ldp-overview.html
+sros:
+  cmd: |
+    configure router ldp
+      interface-parameters
+        interface "to-p1"
+          no shutdown
+  doc: https://documentation.nokia.com/html/0_add-h-f/93-0075-10-01/7750_SR_OS_MPLS_Guide/LDPcli.html
+```
+
+```on:p1
+configure terminal
+mpls ldp
+ router-id 10.255.0.2
+ address-family ipv4
+  discovery transport-address 10.255.0.2
+  interface eth1
+  exit
+ exit-address-family
+exit
+end
+```
+
+Verify the discovery adjacency and full session details on `pe1`:
+
+```on:pe1
+show mpls ldp discovery
+show mpls ldp neighbor detail
+```
+
+```vendors
+ios-xe:
+  cmd: show mpls ldp neighbor detail
+  doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9500/software/release/17-3/command_reference/b_173_9500_cr/mpls_commands.html
+sros:
+  cmd: show router ldp session detail
+  doc: https://documentation.nokia.com/html/0_add-h-f/93-0075-HTML/7750_SR_OS_MPLS_Guide/LDP-CLI-Show-CLI.html
+```
+
+You should see an `OPERATIONAL` session to `10.255.0.2:0` over a TCP socket anchored at `10.255.0.1:646`:
+
+```text
+Peer LDP Identifier: 10.255.0.2:0
+  TCP connection: 10.255.0.1:646 - 10.255.0.2:33893
+  Authentication: none
+  Session Holdtime: 180 secs; KeepAlive interval: 60 secs
+  State: OPERATIONAL; Downstream-Unsolicited
+  Messages sent/rcvd:
+   - Keepalive Messages: 1/1
+   - Address Messages: 1/1
+   - Label Mapping Messages: 16/12
+```
+
+The source port is ephemeral and the message counts depend on timing, so yours will differ; FRR's output also lists the other message types, at `0/0`.
+
+Open **Capture** on `pe1–p1` with Berkeley Packet Filter (BPF) `udp port 646` to inspect the Link Hellos: confirm destination address `224.0.0.2`, `Label Space ID: 0`, `Hold Time: 15`, GTSM `Flag: Set`, and `IPv4 Transport Address: 10.255.0.2`.
+
+### What happened
+
+Because `10.255.0.2 > 10.255.0.1`, `p1` took the Active role (an ephemeral source port, `33893` in the sample above) and opened TCP to `pe1:646` (Passive). Right after `Initialization` and `KeepAlive` moved both sides to `OPERATIONAL`, each router sent an `Address` message binding its link IP (`10.0.1.0` / `10.0.1.1`) to its LSR ID so FRR can match IS-IS next hops to LDP peers.
+
+If either router lacked an IGP route to the peer's transport address, discovery would still succeed (`show mpls ldp discovery`), but the TCP session would never leave `NON EXISTENT`.
+
+> **Think about it:** Why does LDP exchange an `Address` message containing all interface IPs right after session establishment? What would fail in the Label Forwarding Information Base (LFIB) calculation if LDP only knew its peer's loopback `10.255.0.2` while IS-IS installed `10.0.1.1` as the route's next hop?
+
+```quiz
+question: "Why did p1, and not pe1, open the TCP connection for the LDP session?"
+choices:
+  - text: "Because p1 is a core LSR and core routers are always Active"
+    why: "The role has nothing to do with the router's job in the network; only the transport addresses are compared."
+  - text: "Because its transport address, 10.255.0.2, is higher than pe1's, 10.255.0.1"
+    correct: true
+    why: "RFC 5036 makes the router with the higher transport address Active; it connects to the Passive side's port 646."
+  - text: "Because p1 sent the first Hello"
+    why: "Hello order doesn't matter; both routers send Hellos every 5 seconds and the comparison decides."
+```
+
+```quiz
+question: "Discovery shows p1 in `show mpls ldp discovery`, but the session never leaves NON EXISTENT. What is the most likely cause?"
+choices:
+  - text: "The Link Hellos are being dropped"
+    why: "If the Hellos were dropped, p1 wouldn't appear in the discovery output at all."
+  - text: "pe1 has no IGP route to p1's transport address, so TCP can't connect"
+    correct: true
+    why: "Discovery only needs the link; the TCP session runs between transport addresses (loopbacks), which need routes."
+  - text: "The two routers use different label spaces"
+    why: "Both use the per-platform label space :0; a label-space difference would not stop TCP from connecting."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check mpls-ldp-discovery
+```
+
+## Security lens
+
+- Without TCP authentication, an on-link attacker (or a spoofed targeted-Hello sender) can reset the TCP/646 LDP session with forged RST packets or establish a rogue LDP session and advertise bogus label bindings.
+- Because LDP listens on TCP/646 and UDP/646, an unhardened router that accepts targeted Hellos without filtering can be forced into unwanted remote sessions.
+- Notice it: `show mpls ldp neighbor detail` shows `Authentication: none` or unexpected peers, and `show mpls ldp discovery` reveals unknown discovery sources.
+- Stop it: enable the TCP Message Digest 5 (MD5) signature option (RFC 2385) on LDP sessions, or its successor, the TCP Authentication Option (TCP-AO, RFC 5925), where both ends support it; keep GTSM (`TTL=255`, RFC 6720) on so off-link packets are dropped; and never enable LDP on customer-facing interfaces.
+
+## Further consideration
+
+1. **Transport address stability:** If `pe1` and `p1` shared two Equal-Cost Multi-Path (ECMP) links, how would LDP behave on a single link failure with an interface transport address versus a `/32` loopback?
+2. **LDP vs Segment Routing over MPLS (SR-MPLS):** Which operational failure modes disappear when IS-IS distributes labels directly (as in `srmpls-segment-routing-prefix-node-sids`) instead of running LDP alongside it?
+
+## Reference
+
+- [RFC 3031 §3.10](https://www.rfc-editor.org/rfc/rfc3031#section-3.10): MPLS architecture and Forwarding Equivalence Classes
+- [RFC 5036 §2.4–§2.5](https://www.rfc-editor.org/rfc/rfc5036#section-2.4): LDP Basic Discovery, Active/Passive TCP role selection, and Session FSM
+- [RFC 5036 §3.5.2–§3.5.3](https://www.rfc-editor.org/rfc/rfc5036#section-3.5.2): Hello and Initialization message formats, hold-time defaults
+- [RFC 6720](https://www.rfc-editor.org/rfc/rfc6720): Generalized TTL Security Mechanism (GTSM) for LDP
+- [RFC 2385](https://www.rfc-editor.org/rfc/rfc2385) and [RFC 5925](https://www.rfc-editor.org/rfc/rfc5925): TCP MD5 signature and TCP-AO
+- [FRR 10.4 LDP documentation](https://docs.frrouting.org/en/latest/ldpd.html): `mpls ldp`, `discovery transport-address`, and `show mpls ldp` commands
+- [RFC 5036 §2.5.2–2.5.6, §3.1, §3.7, §3.8](https://www.rfc-editor.org/rfc/rfc5036#section-2.5.4): Active role, session FSM, adjacency and KeepAlive maintenance, PDU header, message and TLV type codes
+- [RFC 6720 §2](https://www.rfc-editor.org/rfc/rfc6720#section-2): the `G` flag and the TTL 255 check on the session
+- [FRR source ldpd/ldp.h (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/ldpd/ldp.h): Hello 5 s, link hold 15 s, targeted hold 45 s, KeepAlive hold 180 s sent three times per period
+- [FRR LDP documentation](https://docs.frrouting.org/en/latest/ldpd.html): discovery timers, GTSM, label behaviour

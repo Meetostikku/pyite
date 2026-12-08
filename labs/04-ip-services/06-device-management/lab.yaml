@@ -1,0 +1,85 @@
+title: "Managing devices safely"
+level: foundation
+duration: 75
+tags: [ssh, scp, sftp, aaa, radius, tacacs, ntp, chrony, srlinux]
+summary: Log in to a router with SSH keys, copy its config off with SCP, move logins to a central RADIUS server with a local fallback, and set the clock with NTP.
+objectives:
+  - Explain what SSH protects, how a host key and a user key each prove an identity, and log in with a key
+  - Copy a file from the router with SCP over the same secure channel
+  - Explain authentication, authorisation and accounting, compare RADIUS with TACACS+, and send logins to RADIUS with a local fallback
+  - Explain why device clocks must agree, and synchronise a router with NTP
+
+topology:
+  nodes:
+    admin: {kind: host, config: admin.sh, label: "admin · engineer's laptop", pos: [60, 190]}
+    r1: {kind: srl, config: r1.cli, label: "r1 · the router you manage", pos: [270, 190]}
+    noc: {kind: host, config: noc.sh, label: "noc · RADIUS and NTP server", pos: [480, 190]}
+  links:
+    - admin:eth1 -- r1:e1-1
+    - r1:e1-2 -- noc:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: engineers' LAN; you manage r1 at 192.168.1.1
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: e1-1}
+      - {ip: 192.168.1.10, node: admin, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: operations servers (RADIUS on udp 1812/1813, NTP on udp 123)
+    hosts:
+      - {ip: 192.168.2.1, node: r1, iface: e1-2}
+      - {ip: 192.168.2.10, node: noc, iface: eth1}
+
+checks:
+  - name: "Task 1: alex logs in to r1 over SSH with a key, no password"
+    node: admin
+    via: sh
+    cmd: ssh -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout=5 alex@192.168.1.1 "show version"
+    contains: Software Version
+    hint: "ssh -v alex@192.168.1.1 on admin: does the connection open at all, and which key does r1 accept?"
+  - name: "Task 2: admin has a copy of r1's configuration"
+    node: admin
+    via: sh
+    cmd: 'test -s /root/r1-config.json && grep -q "host-name" /root/r1-config.json && echo COPIED'
+    contains: COPIED
+    hint: "ls -l /root on admin. Where does SR Linux keep its saved configuration?"
+  - name: "Task 3: bob logs in through RADIUS as a viewer, and the local account is refused while RADIUS answers"
+    node: admin
+    via: sh
+    cmd: 'try-login bob bob-lab-pass "show system aaa authentication session" | grep -q viewer && ! try-login emergency emergency-lab-pass | grep -q "Software Version" && echo CENTRAL'
+    contains: CENTRAL
+    hint: "tail /var/log/radius/radius.log on noc while bob tries: does a request arrive, and what's the answer?"
+  - name: "Task 4: r1's clock is synchronised to noc by NTP"
+    node: r1
+    cmd: info from state / system ntp synchronized | as json
+    jq: .synchronized
+    equals: "192.168.2.10"
+    hint: "info from state / system ntp on r1, and chronyc clients on noc: is r1 asking, and in which network instance?"
+
+tests:
+  - name: "bob logs in with his RADIUS password"
+    node: admin
+    cmd: try-login bob bob-lab-pass "show system aaa authentication session"
+    description: One password login as bob. Which method and role does the session show?
+  - name: "bob tries a wrong password"
+    node: admin
+    cmd: try-login bob not-his-password
+    description: What does r1 say, and what does noc's log say?
+  - name: "emergency logs in with the local password"
+    node: admin
+    cmd: try-login emergency emergency-lab-pass
+    description: The local fallback account. When does r1 let it in?
+  - name: "noc's RADIUS log"
+    node: noc
+    cmd: tail -n 8 /var/log/radius/radius.log
+    description: One line per login attempt, OK or incorrect.
+  - name: "noc's accounting records"
+    node: noc
+    cmd: "tail -n 40 /var/log/radius/radacct/*/detail-* 2>/dev/null || echo 'no accounting records yet'"
+    description: Who logged in, when, and which commands they ran.
+  - name: "noc's NTP clients"
+    node: noc
+    cmd: chronyc -n clients
+    description: Who has asked noc for the time.

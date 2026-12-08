@@ -1,0 +1,14 @@
+title: "BBR: a model instead of a loss signal"
+duration: 25
+summary: Switch the other sender to BBR, see it keep the queue short, then watch what happens when it shares a bottleneck with Reno.
+objectives:
+  - Explain how BBR estimates bottleneck bandwidth and minimum round trip, and paces to them
+  - Explain why BBR and a loss-based sender can share a link unfairly
+
+checks:
+  - name: "Task 1: client2 uses BBR congestion control"
+    node: client2
+    via: sh
+    cmd: sysctl -n net.ipv4.tcp_congestion_control
+    regex: "^bbr$"
+    hint: sysctl net.ipv4.tcp_congestion_control on client2.

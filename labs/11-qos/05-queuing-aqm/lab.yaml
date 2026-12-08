@@ -1,0 +1,235 @@
+title: "Queuing, scheduling and AQM"
+level: advanced
+duration: 75
+tags: [qos, queuing, scheduling, strict-priority, ets, drr, starvation, aqm, red, fq-codel, ecn, tc, frr]
+summary: Give video its own queue, watch strict priority starve an upload, share the line by weight instead, cap the voice lane, and keep the best-effort queue short with RED.
+objectives:
+  - Explain how a strict priority scheduler serves its queues, and how it starves the ones below
+  - Share a link between classes by weight with a deficit round robin scheduler
+  - Explain why a priority class must be policed, and police it
+  - Explain how RED and CoDel keep a queue short, and what ECN adds
+
+# The viewer's Experiments tab (docs/VISUALIZATION_PLAN.md §9.1): levers and measured runs, for the Explore part
+# after Task 4. Each run rebuilds r1's WAN queue from the levers, sends voice, video and an upload at
+# once, and reads r1's queues once a second.
+views:
+  - runs:
+      note: "For Part 5, after Task 4: each run rebuilds r1's WAN queue (egress interface eth2) from these settings. Reset puts back the finished design."
+      measured_on: "r1's egress interface eth2, the 4 Mbit/s WAN line"
+      seconds: 10
+      levers:
+        - id: sched
+          label: Scheduler
+          node: r1
+          default: ets
+          tip: "What r1 sends next when several classes wait"
+          choices:
+            - value: prio
+              label: Strict priority
+              cmd:
+                - "tc qdisc del dev eth2 parent 1:10 2>/dev/null || true"
+                - "tc qdisc add dev eth2 parent 1:10 handle 10: prio bands 3 priomap 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2"
+            - value: ets
+              label: "ETS: voice strict, rest by weight"
+              cmd:
+                - "tc qdisc del dev eth2 parent 1:10 2>/dev/null || true"
+                - "tc qdisc add dev eth2 parent 1:10 handle 10: ets bands 3 strict 1 quanta {video_weight} {be_weight} priomap 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2"
+            - value: weights
+              label: "Weights only, no strict lane"
+              cmd:
+                - "tc qdisc del dev eth2 parent 1:10 2>/dev/null || true"
+                - "tc qdisc add dev eth2 parent 1:10 handle 10: ets bands 3 quanta 1500 {video_weight} {be_weight} priomap 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2"
+          cmd:   # on whichever scheduler: video's classifier and the voice and video queues
+            - "tc filter add dev eth2 parent 10: pref 20 handle 1 protocol ip flower ip_tos 0x88/0xfc classid 10:2"
+            - "tc qdisc add dev eth2 parent 10:1 handle 101: pfifo limit 100"
+            - "tc qdisc add dev eth2 parent 10:2 handle 102: pfifo limit 100"
+        - id: voice_cap
+          label: Voice cap
+          node: r1
+          unit: kbit/s
+          range: [100, 4000]
+          step: 100
+          default: 500
+          tip: "The policer on EF before the strict band (Task 3)"
+          cmd: "tc filter replace dev eth2 parent 10: pref 10 handle 1 protocol ip flower ip_tos 0xb8/0xfc classid 10:1 action police rate {v}kbit burst 10k drop"
+        - id: video_weight
+          label: Video weight
+          unit: bytes
+          range: [500, 9000]
+          step: 500
+          default: 3000
+          when: {sched: [ets, weights]}
+          tip: "Bytes the video band may send per round (its ETS quantum)"
+        - id: be_weight
+          label: Best-effort weight
+          unit: bytes
+          range: [500, 9000]
+          step: 500
+          default: 2000
+          when: {sched: [ets, weights]}
+          tip: "Bytes the best-effort band may send per round (its ETS quantum)"
+        - id: be_queue
+          label: Best-effort queue
+          node: r1
+          default: red
+          tip: "The queue under band 10:3 (Task 4)"
+          choices:
+            - {value: fifo, label: "Tail drop, 100 packets", cmd: "tc qdisc replace dev eth2 parent 10:3 handle 13: pfifo limit 100"}
+            - {value: red, label: "RED with ECN", cmd: "tc qdisc replace dev eth2 parent 10:3 handle 13: red limit 60000 min 6000 max 18000 avpkt 1500 burst 7 bandwidth 4mbit probability 0.1 ecn"}
+            - {value: fq_codel, label: "fq_codel", cmd: "tc qdisc replace dev eth2 parent 10:3 handle 13: fq_codel"}
+        - id: pc_ecn
+          label: pc asks for ECN
+          node: pc
+          default: "no"
+          choices:
+            - {value: "no", label: "No", cmd: "sysctl -qw net.ipv4.tcp_ecn=2"}
+            - {value: "yes", label: "Yes", cmd: "sysctl -qw net.ipv4.tcp_ecn=1"}
+        - {id: voice, label: Voice sends, unit: kbit/s, range: [0, 3000], step: 50, default: 100, tip: "phone's UDP stream (0: none)"}
+        - {id: video, label: Video sends, unit: Mbit/s, range: [0, 6], step: 0.5, default: 2, tip: "cam's UDP stream, marked AF41 (0: none)"}
+        - {id: upload, label: Upload offers, unit: Mbit/s, range: [0, 10], step: 1, default: 10, tip: "pc's TCP upload (0: none)"}
+      classes:
+        - id: voice
+          label: "Voice · EF"
+          detail: "source phone 192.168.1.10, destination server 192.168.2.10 port 5203; band 10:1"
+          load: {node: phone, rate: voice, cmd: "iperf3 -u -c 192.168.2.10 -p 5203 -b {voice}K -l 200 -t {seconds} -J"}
+          probe: {node: phone, dst: 192.168.2.10}
+          queue: [{node: r1, dev: eth2, class: "10:1"}]
+        - id: video
+          label: "Video · AF41"
+          detail: "source cam 192.168.4.10, destination server 192.168.2.10 port 5202; band 10:2"
+          load: {node: cam, rate: video, cmd: "iperf3 -u -c 192.168.2.10 -p 5202 -b {video}M -t {seconds} --dscp AF41 -J"}
+          probe: {node: cam, dst: 192.168.2.10, tos: 136}
+          queue: [{node: r1, dev: eth2, class: "10:2"}]
+        - id: be
+          label: "Best effort · upload"
+          detail: "source pc 192.168.3.10, destination server 192.168.2.10 port 5201 (TCP); band 10:3"
+          load: {node: pc, rate: upload, cmd: "iperf3 -c 192.168.2.10 -t {seconds} -b {upload}M -J"}
+          probe: {node: pc, dst: 192.168.2.10}
+          queue: [{node: r1, dev: eth2, class: "10:3"}]
+
+topology:
+  nodes:
+    phone: {kind: host, config: phone.sh, label: "phone · voice LAN", pos: [80, 70]}
+    cam: {kind: host, config: cam.sh, label: "cam · video room", pos: [80, 200]}
+    pc: {kind: host, config: pc.sh, label: "pc · data LAN", pos: [80, 330]}
+    r1: {kind: frr, config: r1.conf, label: "r1 · office router", pos: [260, 200],
+         exec: ["ip link set eth1 mtu 1500", "ip link set eth2 mtu 1500", "ip link set eth3 mtu 1500", "ip link set eth4 mtu 1500",
+                "tc qdisc add dev eth1 clsact",
+                "tc filter add dev eth1 ingress pref 10 handle 1 protocol ip flower action pedit ex munge ip dsfield set 0xb8 retain 0xfc pipe action csum ip",
+                "tc qdisc add dev eth3 clsact",
+                "tc filter add dev eth3 ingress pref 10 handle 1 protocol ip flower action pedit ex munge ip dsfield set 0 retain 0xfc pipe action csum ip",
+                "tc qdisc replace dev eth2 root handle 1: htb default 10",
+                "tc class add dev eth2 parent 1: classid 1:10 htb rate 4mbit ceil 4mbit",
+                "tc qdisc add dev eth2 parent 1:10 handle 10: prio bands 3 priomap 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2",
+                "tc filter add dev eth2 parent 10: pref 10 handle 1 protocol ip flower ip_tos 0xb8/0xfc classid 10:1",
+                "tc qdisc add dev eth2 parent 10:1 handle 101: pfifo limit 100",
+                "tc qdisc add dev eth2 parent 10:2 handle 102: pfifo limit 100",
+                "tc qdisc add dev eth2 parent 10:3 handle 103: pfifo limit 100"]}
+    r2: {kind: frr, config: r2.conf, label: "r2 · provider", pos: [450, 200],
+         exec: ["ip link set eth1 mtu 1500", "ip link set eth2 mtu 1500",
+                "tc qdisc replace dev eth1 root netem delay 10ms limit 1000",
+                "tc qdisc replace dev eth2 root netem delay 10ms limit 1000"]}
+    server: {kind: host, config: server.sh, label: "server · head office", pos: [630, 200]}
+  links:
+    - phone:eth1 -- r1:eth1
+    - r1:eth2 -- r2:eth1
+    - r2:eth2 -- server:eth1
+    - pc:eth1 -- r1:eth3
+    - cam:eth1 -- r1:eth4
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: voice LAN (r1 marks it EF)
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: phone, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: data LAN (r1 remarks it to DSCP 0)
+    hosts:
+      - {ip: 192.168.3.1, node: r1, iface: eth3}
+      - {ip: 192.168.3.10, node: pc, iface: eth1}
+  - prefix: 192.168.4.0/24
+    use: lan
+    description: video room LAN (cam marks its video AF41; trusted)
+    hosts:
+      - {ip: 192.168.4.1, node: r1, iface: eth4}
+      - {ip: 192.168.4.10, node: cam, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2, the WAN line (r1 shapes it to 4 Mbit/s; r2 adds 10 ms each way)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: head office LAN
+    hosts:
+      - {ip: 192.168.2.1, node: r2, iface: eth2}
+      - {ip: 192.168.2.10, node: server, iface: eth1}
+
+checks:
+  - name: "Task 1: r1 sends AF41 video through its second band, 10:2"
+    node: r1
+    via: sh
+    cmd: 'ping -c2 -i0.2 -Q 0x88 -W1 192.168.2.10 >/dev/null; tc -s -j class show dev eth2'
+    jq: '[.[] | select(.handle == "10:2") | .stats.packets] | (.[0] // 0) > 0'
+    equals: "true"
+    hint: "tc -s class show dev eth2 on r1: which band does AF41 (tos 0x88) land in? tc filter show dev eth2 parent 10: lists the rules."
+  - name: "Task 2: r1 schedules with ETS: one strict band, then AF41 and best effort by weight"
+    node: r1
+    via: sh
+    cmd: 'tc -j qdisc show dev eth2'
+    jq: '[.[] | select(.kind == "ets" and .parent == "1:10" and .options.strict == 1 and .options.bands == 3)] | length == 1'
+    equals: "true"
+    hint: "tc qdisc show dev eth2 on r1: which scheduler sits under class 1:10, and how many of its bands are strict?"
+  - name: "Task 2: a best-effort transfer still moves while 5 Mbit/s of video runs"
+    node: cam
+    via: sh
+    cmd: 'iperf3 -u -c 192.168.2.10 -p 5202 -b 5M -t 8 --dscp AF41 >/dev/null 2>&1 & sleep 1; timeout 6 iperf3 -c 192.168.2.10 -t 4 -b 10M -J | jq ".end.sum_received.bytes"; wait'
+    regex: '^[1-9][0-9]{5,}'
+    hint: "Run the 5 Mbit/s video from cam and an upload from pc together. What does the upload get, and why?"
+  - name: "Task 3: r1 polices EF to a small share before it enters the strict band"
+    node: r1
+    via: sh
+    cmd: 'tc -j filter show dev eth2 parent 10:'
+    jq: '[.[] | select(.options.keys.ip_tos == 184) | .options.actions[]? | select(.kind == "police")] | length > 0'
+    equals: "true"
+    hint: "tc filter show dev eth2 parent 10: on r1: what stops EF from using the whole line?"
+  - name: "Task 4: r1's best-effort band 10:3 runs active queue management"
+    node: r1
+    via: sh
+    cmd: tc qdisc show dev eth2 parent 10:3
+    regex: 'qdisc (red|codel|fq_codel|pie|fq_pie) '
+    hint: "tc qdisc show dev eth2 parent 10:3 on r1: what kind of queue sits under the best-effort band?"
+
+tests:
+  - name: "Phone pings server"
+    node: phone
+    cmd: ping -c 10 -i 0.3 192.168.2.10 | tail -2
+    description: "Ten pings, a stand-in for a call (marked EF by r1)."
+  - name: "Video from cam, 2 Mbit/s (10 s)"
+    node: cam
+    cmd: iperf3 -u -c 192.168.2.10 -p 5202 -b 2M -t 10 --dscp AF41 | grep receiver
+    description: "A normal video call, marked AF41. Read the jitter and the loss."
+  - name: "Video from cam, 5 Mbit/s (10 s)"
+    node: cam
+    cmd: iperf3 -u -c 192.168.2.10 -p 5202 -b 5M -t 10 --dscp AF41 | grep receiver
+    description: "A new camera that sends more than the whole line carries."
+  - name: "Upload from pc (10 s)"
+    node: pc
+    cmd: iperf3 -c 192.168.2.10 -t 10 -b 10M | grep -E 'sender|receiver'
+    description: "A best-effort TCP upload."
+  - name: "pc pings server during its own upload"
+    node: pc
+    cmd: 'iperf3 -c 192.168.2.10 -t 8 -b 10M >/dev/null & sleep 3; ping -c 10 -i 0.3 192.168.2.10 | tail -1; wait'
+    description: "Best-effort pings behind a best-effort upload: the bufferbloat test (Part 4)."
+  - name: "Phone floods EF, 3 Mbit/s (8 s)"
+    node: phone
+    cmd: iperf3 -u -c 192.168.2.10 -p 5203 -b 3M -t 8 | grep receiver
+    description: "A broken phone sends far more than a call. r1 marks it all EF."
+  - name: "r1's WAN queue (tc -s class)"
+    node: r1
+    cmd: tc -s class show dev eth2
+    description: "Packets and drops per band of r1's queue towards r2."

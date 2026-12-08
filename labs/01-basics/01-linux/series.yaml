@@ -1,0 +1,62 @@
+title: "Linux for network labs"
+level: foundation
+tags: [linux, shell, bash, files, pipes, permissions, processes, iproute2, ss, tcpdump, scripting, frr]
+summary: Learn enough Linux to use every tool in the later labs - the shell, reading files and output, root and permissions, processes, the ip and ss commands, tcpdump and small loops.
+
+topology:
+  nodes:
+    h1: {kind: host, config: h1.sh, label: "h1 · your Linux host", pos: [100, 200]}
+    r1:
+      kind: frr
+      config: r1.conf
+      label: "r1 · router (FRR)"
+      pos: [320, 200]
+      exec:
+        - ip link set eth1 mtu 1500
+        - ip link set eth2 mtu 1500
+        - ip link set eth3 mtu 1500
+    h2: {kind: host, config: h2.sh, label: "h2 · server", pos: [540, 200]}
+  links:
+    - h1:eth1 -- r1:eth1
+    - r1:eth2 -- h2:eth1
+    - h1:eth2 -- r1:eth3
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: h1's LAN
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: h2's LAN
+    hosts:
+      - {ip: 192.168.2.1, node: r1, iface: eth2}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: h1's second link (eth2 is down until lab 4)
+    hosts:
+      - {ip: 192.168.3.1, node: r1, iface: eth3}
+      - {ip: 192.168.3.10, node: h1, iface: eth2}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1's loopback
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+
+tests:
+  - name: "Ping h2 three times"
+    node: h1
+    cmd: ping -c3 -W1 192.168.2.10
+    description: Three ICMP echo requests from h1 to h2, and their replies.
+  - name: "Fetch h2's web page"
+    node: h1
+    cmd: curl -s -m 3 http://192.168.2.10/
+    description: One TCP connection to port 80 on h2 and one web request.
+  - name: "Trace the path to h2"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+    description: Show the router between h1 and h2.

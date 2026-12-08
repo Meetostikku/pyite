@@ -1,0 +1,14 @@
+title: "Slow start and the congestion window"
+duration: 20
+summary: Watch a new connection double its sending window every round trip until the bottleneck pushes back, and change how big its first flight is.
+objectives:
+  - Explain why a sender must slow down for the network, not only for the receiver
+  - Explain slow start, the initial window and ssthresh, and read cwnd in ss
+
+checks:
+  - name: "Task 1: client1's new connections start with a window of 20 segments"
+    node: client1
+    via: sh
+    cmd: ip route show default
+    contains: "initcwnd 20"
+    hint: ip route show default on client1. The initial window is a route attribute (initcwnd).

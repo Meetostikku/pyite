@@ -1,0 +1,21 @@
+title: "VPN label allocation modes: per-VRF vs per-nexthop"
+duration: 15
+summary: Switch pe2 from default per-VRF VPN label allocation to per-nexthop allocation, compare LFIB entries and remote VPNv4 labels, and understand the egress lookup trade-off.
+objectives:
+  - Compare per-VRF, per-nexthop (per-CE), and per-prefix VPN label allocation modes
+  - Configure `label vpn export allocation-mode per-nexthop` on pe2 in VRF cust-a
+  - Verify the new per-nexthop LFIB entry (`via inet 10.0.12.1`) in FRR and the Linux kernel
+
+checks:
+  - name: "Task 1: pe2 configures per-nexthop VPN label allocation in VRF cust-a"
+    node: pe2
+    cmd: show running-config bgpd
+    contains: "label vpn export allocation-mode per-nexthop"
+    hint: Add `label vpn export allocation-mode per-nexthop` under `router bgp 65000 vrf cust-a` `address-family ipv4 unicast` on pe2.
+
+  - name: "Task 1: pe2 programs a per-nexthop BGP MPLS label toward ce2 (10.0.12.1) in the kernel LFIB"
+    node: pe2
+    via: sh
+    cmd: ip -f mpls route
+    contains: "via inet 10.0.12.1 dev eth2 proto bgp"
+    hint: Check `show mpls table` and `ip -f mpls route` on pe2; per-nexthop mode installs a label pointing directly to 10.0.12.1 on eth2.

@@ -1,0 +1,26 @@
+title: "A WireGuard point-to-point tunnel"
+duration: 25
+summary: Join HQ and a branch with WireGuard, watch the one-round-trip handshake happen on the first packet, and learn why AllowedIPs is both the routing table and the firewall of a WireGuard tunnel.
+objectives:
+  - Explain how WireGuard identifies peers by public key and completes its handshake in one round trip
+  - Configure a WireGuard interface and peer with wg, and read its handshake and transfer counters
+  - Explain cryptokey routing and extend AllowedIPs so the tunnel carries the two LANs
+checks:
+  - name: "Task 1: hq has completed a WireGuard handshake with branch"
+    node: hq
+    via: sh
+    cmd: ping -c2 -W1 10.99.0.2 >/dev/null 2>&1; wg show wg0 latest-handshakes 2>&1
+    regex: 'j1b1Cu35XG5i4vdmGWmnK64vi1zebub/EOH0pXyn9wQ=\s+[1-9][0-9]+'
+    hint: "wg show on hq and on branch: does each list the other's public key, and is the endpoint right?"
+  - name: "Task 1: hq reaches branch's tunnel address 10.99.0.2"
+    node: hq
+    via: sh
+    cmd: ping -c3 -W1 10.99.0.2
+    contains: "bytes from 10.99.0.2"
+    hint: "ip -br addr show wg0 on both nodes: is the interface up with its address?"
+  - name: "Task 2: pc1 reaches pc2 through the tunnel"
+    node: pc1
+    via: sh
+    cmd: ping -c3 -W1 10.2.0.10
+    contains: "bytes from 10.2.0.10"
+    hint: "show ip route on hq and branch, then wg show wg0 allowed-ips on both: which sources may each peer use?"

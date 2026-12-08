@@ -1,0 +1,21 @@
+title: "IS-IS SR-Capabilities, SRGB, and automatic Adjacency-SIDs"
+aliases: [srmpls-segment-routing-01-srgb-adj-sids]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Enable IS-IS Segment Routing with a uniform SRGB across five routers and inspect automatic local Adjacency-SIDs in the LFIB.
+objectives:
+  - Enable IS-IS Segment Routing and advertise a uniform SRGB in Router Capability TLV 242
+  - Explain why Adjacency-SIDs (TLV 22) have strictly local significance and pop to implicit-null
+
+checks:
+  - name: "Task 1: All five routers advertise SRGB 16000–23999 in IS-IS on r1"
+    node: r1
+    cmd: show isis segment-routing node
+    regex: "(?s)0000\\.0000\\.0001\\s+16000 - 23999.*0000\\.0000\\.0002\\s+16000 - 23999.*0000\\.0000\\.0003\\s+16000 - 23999.*0000\\.0000\\.0004\\s+16000 - 23999.*0000\\.0000\\.0005\\s+16000 - 23999"
+    hint: Run `show isis segment-routing node` on r1 and confirm all five routers have `segment-routing on` and `segment-routing global-block 16000 23999`.
+
+  - name: "Task 1: r1 programs both local Adjacency-SIDs in its MPLS LFIB"
+    node: r1
+    cmd: show mpls table json
+    jq: '[.[] | select(.inLabel >= 15000 and .inLabel < 16000 and .installed == true)] | length'
+    equals: 2
+    hint: Run `show mpls table` on r1; IS-IS should allocate one Adj-SID per up adjacency from the default SRLB (15000–15999).

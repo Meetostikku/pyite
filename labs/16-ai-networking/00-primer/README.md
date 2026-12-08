@@ -1,0 +1,688 @@
+# AI cluster network basics
+
+Training a large artificial intelligence (AI) model takes thousands of processors working on one
+job for weeks, and they spend a large share of that time talking to each other. The network that
+carries that talk decides how fast the whole job runs. This module builds and breaks such a network.
+This lesson comes first: the ideas the labs then show you live, with no commands.
+
+## A training job is a team that waits for its slowest member
+
+Machine learning (ML) training runs on **Graphics Processing Units (GPUs)**, processors built to do
+huge numbers of sums at once. One GPU is far too slow for a large model, so the work is split across
+many, often eight per server and hundreds or thousands of servers.
+
+The job runs in steps. Each GPU computes on its own share of the data, then all of them **exchange
+results** so that every GPU ends the step with the same updated model. Only then can the next step
+start. That exchange is a **collective**: everyone takes part, and nobody can move on until it's
+finished.
+
+So the job runs at the pace of the **slowest** transfer in each exchange. If one link is congested
+and one GPU's data arrives late, thousands of GPUs sit idle waiting for it. An ordinary data center
+cares about average performance across many unrelated users; an AI cluster cares about the worst
+case, every step, because one slow path stalls everyone.
+
+Think of a relay team where the next leg can't start until every runner of this leg has finished.
+Making most runners faster helps nothing if one is held up.
+
+```show
+title: One slow link stalls every GPU
+text: Step through the end of one training step, when every GPU must finish its exchange.
+simplifies: Three GPUs and one spine; a real job has thousands of GPUs and the exchange is a collective, shown next.
+stage:
+  nodes:
+    spine1: {at: [500, 40], kind: switch}
+    leaf1: {at: [250, 200], kind: switch}
+    leaf2: {at: [750, 200], kind: switch}
+    gpu0: {at: [150, 360], kind: host}
+    gpu1: {at: [350, 360], kind: host}
+    gpu2: {at: [750, 360], kind: host}
+  links: [spine1-leaf1, spine1-leaf2, leaf1-gpu0, leaf1-gpu1, leaf2-gpu2]
+start:
+  ports: {spine1:leaf2: {text: half speed, tone: warn}}
+simulate:
+  - caption: Every GPU finishes computing on its share of the data at about the same moment and starts sending its results.
+    send:
+      - {path: [gpu0, leaf1, gpu1], label: results, color: "#e8590c"}
+      - {path: [gpu1, leaf1, spine1, leaf2, gpu2], label: results, color: "#e8590c", speed: 0.5}
+  - caption: gpu0's transfer finishes quickly inside one leaf. gpu1's crosses the half-speed link and is still arriving.
+    ports: {gpu0:leaf1: {text: "done · waiting", tone: muted}, gpu1:leaf1: {text: sending, tone: warn}}
+  - caption: Nobody can start the next step until every transfer is done, so gpu0 and gpu2 sit idle as well. One slow path sets the pace for the whole job.
+    ports: {gpu2:leaf2: {text: "waiting", tone: muted}}
+```
+
+```quiz
+question: "Why does an AI cluster care about the worst-case path rather than the average?"
+choices:
+  - text: "Every step ends with an exchange that all GPUs must finish, so the slowest transfer delays everyone"
+    correct: true
+    why: "The collective is a barrier: no GPU moves on until the last transfer arrives."
+  - text: "Training traffic is small, so averages are meaningless"
+    why: "It's the opposite, huge transfers; the issue is that they're synchronised, not small."
+  - text: "Each GPU belongs to a different user, so fairness matters"
+    why: "All the GPUs work on one job; that's exactly why one slow one holds the rest back."
+```
+
+## All-reduce: what the exchange looks like
+
+The most common collective is **all-reduce**: every GPU holds a list of numbers, and every GPU must
+end up with the sum of all the lists. A simple way to do it is a **ring**. Each GPU sends a slice to
+its neighbour, which adds its own and passes it on, round and round, until every slice has visited
+every GPU.
+
+```mermaid
+flowchart TD
+  G0["GPU 0"] --> G1["GPU 1"]
+  G1 --> G2["GPU 2"]
+  G2 --> G3["GPU 3"]
+  G3 --> G0
+```
+
+For the network, that traffic is unusual in three ways:
+
+- **Big**: each exchange moves gigabytes, so each connection is a long, fast stream, an **elephant
+  flow**, rather than millions of small ones.
+- **Few**: a handful of connections per GPU, which matters for load balancing below.
+- **Synchronised**: every GPU starts sending at the same moment, so the whole fabric goes from quiet
+  to full in microseconds.
+
+```show
+title: A ring all-reduce, one hop at a time
+text: Four GPUs each hold a list of numbers; at the end every GPU must hold the sum.
+simplifies: Four GPUs and one slice in flight per step; a real ring cuts the list into as many slices as GPUs and moves them all at once.
+stage:
+  nodes:
+    gpu0: {at: [250, 60], kind: host}
+    gpu1: {at: [750, 60], kind: host}
+    gpu2: {at: [750, 340], kind: host}
+    gpu3: {at: [250, 340], kind: host}
+  links: [gpu0-gpu1, gpu1-gpu2, gpu2-gpu3, gpu3-gpu0]
+tables:
+  "slice A":
+    columns: [held by, contains]
+    rows:
+      - [gpu0, "a0"]
+simulate:
+  - caption: gpu0 sends its part of slice A to its neighbour gpu1, which adds its own part.
+    send: [{from: gpu0, to: gpu1, label: "slice A · a0", color: "#e8590c"}]
+    tables: {"slice A": {set: [[gpu1, "a0+a1"]]}}
+  - caption: gpu1 passes the running sum on, and gpu2 adds its part. Every GPU is doing the same with a different slice at the same moment.
+    send: [{from: gpu1, to: gpu2, label: "slice A · a0+a1", color: "#e8590c"}]
+    tables: {"slice A": {set: [[gpu2, "a0+a1+a2"]]}}
+  - caption: gpu3 adds the last part. Slice A is now the full sum, and it keeps going round so every GPU gets a copy.
+    send: [{from: gpu2, to: gpu3, label: "slice A · sum of 3", color: "#e8590c"}]
+    tables: {"slice A": {set: [[gpu3, "a0+a1+a2+a3 (done)"]]}}
+  - caption: For the network this means a few long, fat streams per GPU, all starting together. The links go from idle to full in microseconds.
+    ports: {gpu0:gpu1: {text: full, tone: warn}, gpu1:gpu2: {text: full, tone: warn}, gpu2:gpu3: {text: full, tone: warn}, gpu3:gpu0: {text: full, tone: warn}}
+```
+
+```quiz
+question: "Which describes all-reduce traffic on the network?"
+choices:
+  - text: "A few very large flows per GPU that all start at the same moment"
+    correct: true
+    why: "Big, few and synchronised: exactly the pattern that's hard to load-balance and quick to congest."
+  - text: "Millions of small flows that average out over time"
+    why: "That's ordinary web or data center traffic; all-reduce is a handful of elephants."
+  - text: "One flow per job, between a GPU and a central server"
+    why: "A ring all-reduce has no central server; each GPU only talks to its neighbours."
+```
+
+## Two networks: front end and back end
+
+A GPU server usually connects to two separate networks:
+
+- The **front-end network** is an ordinary data center network: users, storage, management,
+  loading the training data. One or two network cards per server.
+- The **back-end network** carries only GPU-to-GPU traffic. Each GPU gets its own network
+  interface card (NIC), so a server with eight GPUs has eight back-end ports. One example: NVIDIA's
+  own eight-GPU training server has eight single-port ConnectX-7 cards for this network, each up to
+  400 gigabits per second (see Reference).
+
+Inside a server, GPUs also talk over a fast internal link that never touches Ethernet. This module
+is about the back-end network between servers, sometimes called the **scale-out** network.
+
+Keeping the two apart means a large data copy on the front end can never slow a collective on the
+back end, and the back end can be built for one kind of traffic.
+
+```show
+title: Two networks, two kinds of traffic
+text: One GPU server attached to both networks.
+simplifies: One server with one back-end port shown; a real server has eight back-end ports, one per GPU.
+stage:
+  nodes:
+    fe: {at: [250, 60], kind: switch, label: front-end switch}
+    be: {at: [750, 60], kind: switch, label: back-end leaf}
+    srv1: {at: [500, 220], kind: host, label: GPU server 1}
+    storage: {at: [150, 360], kind: host}
+    srv2: {at: [850, 360], kind: host, label: GPU server 2}
+  links: [fe-srv1, be-srv1, fe-storage, be-srv2]
+simulate:
+  - caption: Training data arrives over the front end, an ordinary data center network shared with users and storage.
+    send: [{path: [storage, fe, srv1], label: training data, color: "#1c7ed6"}]
+  - caption: The GPU's results leave on its own back-end card, at 400 gigabits per second, on a network that carries only GPU-to-GPU traffic.
+    send: [{path: [srv1, be, srv2], label: all-reduce, color: "#e8590c"}]
+  - caption: A huge storage copy fills the front end, and the collective on the back end doesn't notice.
+    send: [{path: [storage, fe, srv1], label: big copy, color: "#1c7ed6"}, {path: [srv1, be, srv2], label: all-reduce, color: "#e8590c"}]
+    ports: {fe:srv1: {text: busy, tone: warn}, be:srv1: {text: unaffected, tone: ok}}
+```
+
+```quiz
+question: "Why does a GPU cluster keep the back-end network separate from the front end?"
+choices:
+  - text: "So bulk front-end traffic like storage copies can never slow a collective, and the back end can be built for one traffic pattern"
+    correct: true
+    why: "Isolation protects the job's worst case, and a single-purpose network can be tuned for elephant flows."
+  - text: "Because GPUs can't use ordinary Ethernet"
+    why: "The back end in this module is Ethernet; the separation is about traffic, not technology."
+  - text: "To save cost by using slower back-end links"
+    why: "Back-end links are the fastest in the building, typically 400 gigabits per second per GPU."
+```
+
+## Rails and non-blocking fabrics
+
+The back end is usually a leaf-and-spine fabric like the data center module's, with one twist. GPU 0
+in every server plugs into the same leaf, GPU 1 in every server into the next leaf, and so on. Each
+of those leaves, with the GPUs on it, is a **rail**. Training software arranges the work so most
+exchanges are between GPUs with the same number in different servers, so that traffic crosses one
+leaf and never climbs to the spines. This is a **rail-optimized** design.
+
+```show
+title: Same-numbered GPUs share a leaf, so most traffic never climbs
+text: Two servers, two GPUs each, wired rail by rail.
+simplifies: Two rails and one spine; a real cluster has eight rails and many spines.
+stage:
+  nodes:
+    spine1: {at: [500, 40], kind: switch}
+    rail0: {at: [250, 200], kind: switch, label: "leaf: rail 0"}
+    rail1: {at: [750, 200], kind: switch, label: "leaf: rail 1"}
+    s1g0: {at: [150, 360], kind: host, label: server 1 GPU 0}
+    s2g0: {at: [350, 360], kind: host, label: server 2 GPU 0}
+    s1g1: {at: [750, 360], kind: host, label: server 1 GPU 1}
+  links: [spine1-rail0, spine1-rail1, rail0-s1g0, rail0-s2g0, rail1-s1g1]
+simulate:
+  - caption: GPU 0 in server 1 and GPU 0 in server 2 plug into the same leaf, rail 0. Their exchange crosses one switch and never reaches the spine.
+    send: [{path: [s1g0, rail0, s2g0], label: same rail, color: "#e8590c"}]
+  - caption: Only traffic between different rails climbs to the spine. Training software arranges the work so this is the exception.
+    send: [{path: [s1g0, rail0, spine1, rail1, s1g1], label: cross rail, color: "#c2255c"}]
+    ports: {spine1:rail0: {text: off-rail only, tone: info}}
+```
+
+```mermaid
+flowchart TD
+  L0["leaf: rail 0"] --- A0["server 1, GPU 0"]
+  L0 --- B0["server 2, GPU 0"]
+  L1["leaf: rail 1"] --- A1["server 1, GPU 1"]
+  L1 --- B1["server 2, GPU 1"]
+  L0 --- S["spines"]
+  L1 --- S
+```
+
+Traffic that does leave a rail climbs to the spines, and there the fabric must not be the
+bottleneck. A **non-blocking** fabric gives every leaf as much capacity up to the spines as down to
+its GPUs: a leaf with 32 ports of 400 gigabits per second to GPUs has 32 ports of 400 to spines. An
+ordinary data center usually gives its top-of-rack switches more capacity down than up, three times
+more in this lesson's example, betting that not everyone sends at once. A training job is exactly
+everyone sending at once.
+
+```show
+title: Non-blocking versus oversubscribed, when everyone sends
+text: A leaf with two GPU ports down and either two or one spine ports up.
+simplifies: Port counts cut down to two GPUs; the ratio is what matters, 32 down and 32 up on a real leaf.
+stage:
+  nodes:
+    spine1: {at: [300, 40], kind: switch}
+    spine2: {at: [700, 40], kind: switch}
+    leaf1: {at: [500, 200], kind: switch}
+    gpu0: {at: [300, 360], kind: host}
+    gpu1: {at: [700, 360], kind: host}
+  links: [spine1-leaf1, spine2-leaf1, leaf1-gpu0, leaf1-gpu1]
+simulate:
+  - caption: Non-blocking. Two ports down, two ports up. Both GPUs send off the rail at once and each gets a full uplink.
+    send: [{path: [gpu0, leaf1, spine1], label: full speed, color: "#e8590c"}, {path: [gpu1, leaf1, spine2], label: full speed, color: "#e8590c"}]
+  - caption: Now one uplink is gone, a 2-to-1 oversubscribed leaf. Fine for web traffic, where not everyone sends at once.
+    links: {leaf1:spine2: down}
+  - caption: A collective makes everyone send together. Both flows squeeze into one uplink, each at half speed, and the whole job waits for them.
+    send: [{path: [gpu0, leaf1, spine1], label: half speed, color: "#e8590c"}, {path: [gpu1, leaf1, spine1], label: half speed, color: "#e8590c"}]
+    ports: {leaf1:spine1: {text: congested, tone: bad}}
+```
+
+```quiz
+question: "In a rail-optimized fabric, which traffic stays below the spines?"
+choices:
+  - text: "Traffic between GPUs with the same number in different servers"
+    correct: true
+    why: "All GPU 0s share the rail 0 leaf, so their exchange crosses only that leaf."
+  - text: "Traffic between GPUs in the same server"
+    why: "That uses the server's internal GPU link and never touches the Ethernet back end at all."
+  - text: "All traffic, because rails have no uplinks"
+    why: "Rail leaves have uplinks to the spines for the cross-rail traffic that remains."
+```
+
+```quiz
+question: "Why does an ordinary data center get away with three times more capacity down than up, while a training cluster doesn't?"
+choices:
+  - text: "Ordinary users rarely all send at once; a collective makes every GPU send at the same moment"
+    correct: true
+    why: "Oversubscription is a bet on statistics, and synchronised training traffic loses that bet every step."
+  - text: "GPUs use bigger packets"
+    why: "Packet size doesn't change how many bits per second the uplinks must carry."
+  - text: "Training clusters have no spines"
+    why: "They do; the non-blocking rule is about leaf-to-spine capacity."
+```
+
+## Spreading the load: ECMP and elephants
+
+Between two leaves there are many equal paths, one through each spine. Routers spread traffic over
+them with **Equal-Cost Multi-Path (ECMP)**: they compute a hash, a scrambled number, from each
+packet's **5-tuple**, the source and destination addresses, the protocol and the two ports. Every
+packet of one connection gets the same hash, so it takes the same path and arrives in order.
+
+That works beautifully for millions of small flows: they average out. It works badly for a few
+elephants. With four uplinks and four big flows, the chance that the hash puts each flow on its own
+uplink is only about one in eleven (24 good outcomes out of 256, worked out below). Usually two
+flows share one link and each gets half its speed, while another link sits idle, and the
+collective waits for the slow pair.
+
+<details class="deeper"><summary>Going deeper: where "one in eleven" comes from</summary>
+
+Treat the hash as a fair four-sided die that each flow rolls once. The first flow can land
+anywhere. The second must miss the first flow's uplink, a 3 in 4 chance; the third must miss two
+taken uplinks, 2 in 4; the fourth gets the last free one, 1 in 4. Multiply:
+`4/4 × 3/4 × 2/4 × 1/4 = 24/256`, about 9.4%, or one run in 10.7.
+
+The same sum for N flows on N uplinks is `N!/N^N`. For 8 flows on 8 uplinks it is about 0.24%, so
+a collision-free placement almost never happens. This is the "birthday paradox": collisions get
+likely much sooner than intuition expects. The lesson `ai-reading-ecmp-and-load-balancing` works
+through the table, and `ai-ecmp-elephant-flows` lets you watch it happen.
+
+</details>
+
+```show
+title: Four elephants, four uplinks, and a hash that collides
+text: Leaf1 hashes each flow's 5-tuple to pick one of four spines.
+simplifies: Four spines and four flows; the hash is shown as its result only.
+stage:
+  nodes:
+    leaf1: {at: [100, 200], kind: switch}
+    spine1: {at: [500, 40], kind: switch}
+    spine2: {at: [500, 150], kind: switch}
+    spine3: {at: [500, 260], kind: switch}
+    spine4: {at: [500, 370], kind: switch}
+    leaf2: {at: [900, 200], kind: switch}
+  links: [leaf1-spine1, leaf1-spine2, leaf1-spine3, leaf1-spine4, spine1-leaf2, spine2-leaf2, spine3-leaf2, spine4-leaf2]
+tables:
+  "leaf1: hash results":
+    columns: [flow, source port, spine]
+    rows: []
+simulate:
+  - caption: Flows A and B hash to spine1 and spine2. So far, so good.
+    send: [{path: [leaf1, spine1, leaf2], label: A, color: "#e8590c"}, {path: [leaf1, spine2, leaf2], label: B, color: "#e8590c"}]
+    tables: {"leaf1: hash results": {set: [[A, "50001", spine1], [B, "50002", spine2]]}}
+  - caption: Flow C's 5-tuple happens to hash to spine2 as well, and flow D lands on spine3. Nothing chose spine4.
+    send: [{path: [leaf1, spine2, leaf2], label: C, color: "#c2255c"}, {path: [leaf1, spine3, leaf2], label: D, color: "#e8590c"}]
+    tables: {"leaf1: hash results": {set: [[C, "50003", spine2], [D, "50004", spine3]]}}
+  - caption: B and C share spine2 at half speed each while spine4 sits idle. The collective waits for B and C. With four flows and four links this is the usual outcome, not bad luck.
+    ports: {leaf1:spine2: {text: "2 flows · congested", tone: bad}, leaf1:spine4: {text: idle, tone: muted}}
+```
+
+Two related troubles:
+
+- **Polarization**: if every tier of the fabric uses the same hash, the choice made at the leaf
+  repeats at the spine, and some paths are never used at all.
+- **Low entropy**: the hash needs variety in its inputs, its **entropy**. Few flows between few
+  addresses give it little to work with. Changing the source port per flow adds some.
+
+Fabrics go further with ideas the labs explain: moving a flow to another path during a pause in
+it, a **flowlet**, without reordering it; **dynamic load balancing**, where the switch picks the
+least busy link rather than a fixed hash; and **packet spraying**, spreading every packet of a flow
+across all paths and letting the receiver reorder them.
+
+```show
+title: Three ways to beat the hash
+text: The same leaf, one elephant flow, three smarter strategies.
+simplifies: Two spines only; real switches measure queue depth and link load in hardware.
+stage:
+  nodes:
+    leaf1: {at: [100, 200], kind: switch}
+    spine1: {at: [500, 60], kind: switch}
+    spine2: {at: [500, 340], kind: switch}
+    leaf2: {at: [900, 200], kind: switch}
+  links: [leaf1-spine1, leaf1-spine2, spine1-leaf2, spine2-leaf2]
+simulate:
+  - caption: "Flowlet: the flow pauses for longer than the path delay difference, so leaf1 can move its next burst to spine2 without any packet overtaking another."
+    send: [{path: [leaf1, spine1, leaf2], label: burst 1, color: "#e8590c"}, {path: [leaf1, spine2, leaf2], label: burst 2, color: "#e8590c", at: 0.6}]
+  - caption: "Dynamic load balancing: spine1's link is busy, so leaf1 picks the less busy link for the next flowlet instead of the fixed hash result."
+    ports: {leaf1:spine1: {text: busy, tone: warn}, leaf1:spine2: {text: chosen, tone: ok}}
+    send: [{path: [leaf1, spine2, leaf2], label: next flowlet, color: "#e8590c"}]
+  - caption: "Packet spraying: every packet of the flow takes a different path. Both links fill evenly, and the receiving card puts packets back in order."
+    send: [{path: [leaf1, spine1, leaf2], label: pkt 1, color: "#e8590c"}, {path: [leaf1, spine2, leaf2], label: pkt 2, color: "#e8590c", at: 0.2}, {path: [leaf1, spine1, leaf2], label: pkt 3, color: "#e8590c", at: 0.4}]
+```
+
+```quiz
+question: "Why does ECMP keep every packet of one flow on the same path?"
+choices:
+  - text: "The hash of the 5-tuple is the same for every packet of the flow, so packets arrive in order"
+    correct: true
+    why: "Same inputs, same hash, same uplink; that's how ECMP avoids reordering."
+  - text: "The first packet reserves the path for the rest"
+    why: "ECMP keeps no reservations; each packet is hashed independently and simply gets the same answer."
+  - text: "Spines refuse packets of a flow they haven't seen"
+    why: "Spines forward any packet by destination; they don't track flows."
+```
+
+```quiz
+question: "Four equal elephant flows hash over four uplinks. What usually happens?"
+choices:
+  - text: "At least two flows share an uplink while another sits idle"
+    correct: true
+    why: "The chance that four flows land on four different links is only about one in eleven."
+  - text: "Each flow gets its own uplink, because the hash spreads evenly"
+    why: "A hash spreads evenly only over many flows; with four, collisions are the norm."
+  - text: "All four flows take the same uplink"
+    why: "That's possible but rare; the usual case is one collision."
+```
+
+## Lossless transport: pausing and marking
+
+GPUs exchange data with **Remote Direct Memory Access (RDMA)**: the network card writes straight into
+the other machine's memory, with no operating system in the way. On Ethernet this runs as **RDMA over
+Converged Ethernet (RoCE)**, whose version 2 rides in User Datagram Protocol (UDP) packets to port
+4791.
+
+RoCE's weak spot is loss. The receiving card notices a gap in the packet sequence numbers and asks
+the sender to start again from the missing packet, a scheme called **go-back-N**: every packet
+already sent after the lost one is sent a second time. Microsoft, running RoCE across its data
+centers, measured throughput falling off rapidly once the loss rate passed about 0.1% on its
+cards (Zhu et al. 2015, see Reference). AI fabrics therefore try hard to never drop a packet
+because of congestion. Two tools do it, and the labs weigh one against the other.
+
+<details class="deeper"><summary>Going deeper: go-back-0, go-back-N and a real livelock</summary>
+
+The plain idea: the cheaper the card's recovery, the more one loss costs. Microsoft's RoCE
+deployment report (Guo et al. 2016) describes an early NIC's RDMA transport that, on a lost packet,
+restarted the whole message from packet 0 ("go-back-0"). With a link that dropped one packet in 256
+and 4-megabyte (MB) messages of about 4,000 packets, almost every attempt hit a loss before finishing, so the
+link ran at full speed while the application made no progress at all: a **livelock**.
+
+Their fix was go-back-N: restart from the first missing packet, not from 0. That still wastes up
+to one round trip's worth of data per loss (round-trip time × link speed), which is why RoCE
+fabrics still try never to drop. Newer transports such as the Ultra Ethernet Transport add
+selective acknowledgements, so only the missing packets are resent.
+
+</details>
+
+**Priority Flow Control (PFC)** lets a switch whose buffer is nearly full send a **pause** frame to the
+port feeding it: "stop sending this class for a moment". No buffer overflows, so nothing is dropped.
+But the pause also stops innocent traffic queued behind it, it can spread backwards from switch to
+switch, a **pause storm**, and when pauses form a cycle of switches each waiting on the next it can
+freeze traffic for good, a **deadlock**.
+
+<details class="deeper"><summary>Going deeper: what a pause frame carries</summary>
+
+A PFC frame is a tiny Ethernet control frame sent to the reserved multicast address
+`01-80-C2-00-00-01` with EtherType `0x8808` and opcode `0x0101` (the older Ethernet pause from the 802.3x standard uses
+opcode `0x0001` and stops the whole link). Its body is a 2-byte **priority-enable vector**, one bit for
+each of the eight priorities, then eight 2-byte **time** fields, one per priority (Institute of Electrical and
+Electronics Engineers (IEEE) standard 802.1Qbb-2011 §36.1).
+
+Each time value counts **pause quanta**: the time it takes to send 512 bits at the link's speed, so
+0 to 65,535 quanta. At 400 gigabits per second one quantum is 512 ÷ 400×10⁹ s = 1.28 nanoseconds,
+so even the largest value pauses for under 0.1 milliseconds. A switch keeps re-sending pauses while
+its buffer stays full, and sends a time of 0 to release the sender early.
+
+Which priority does RoCE use? It's a configuration choice, not a standard. NVIDIA's Cumulus Linux,
+for example, defaults RoCE to switch priority 3 (Differentiated Services Code Point (DSCP) 26) and the congestion notification packets
+to priority 6 (DSCP 48).
+
+</details>
+
+```show
+title: A pause frame saves the packet and stops the innocent
+text: Priority Flow Control (PFC) on a switch whose buffer toward the receiver is nearly full.
+simplifies: One switch and one traffic class; real PFC pauses one of eight classes per port, and the pause lasts microseconds.
+stage:
+  nodes:
+    gpu0: {at: [100, 100], kind: host, label: sender}
+    other: {at: [100, 320], kind: host, label: innocent sender}
+    leaf1: {at: [500, 200], kind: switch}
+    gpu1: {at: [900, 200], kind: host, label: receiver}
+  links: [gpu0-leaf1, other-leaf1, leaf1-gpu1]
+simulate:
+  - caption: gpu0 floods leaf1 with data. leaf1's egress queue toward gpu1 is nearly full.
+    send: [{path: [gpu0, leaf1, gpu1], label: RoCE data, color: "#e8590c"}]
+    ports: {leaf1:gpu1: {text: queue 90%, tone: warn}}
+  - caption: leaf1 sends a pause frame back on the ingress port that feeds it. gpu0 stops sending that class, and the queue drains with no drop.
+    send: [{from: leaf1, to: gpu0, label: PAUSE, color: "#1c7ed6"}]
+    ports: {gpu0:leaf1: {text: paused, tone: warn}}
+  - caption: Pausing is per port and class, not per flow. A packet from the innocent sender in the same class, sharing a paused upstream link in a bigger fabric, would wait too. That spread is how a pause storm starts.
+    ports: {leaf1:gpu1: {text: queue draining, tone: ok}}
+```
+
+**Explicit Congestion Notification (ECN)** acts earlier and more gently. When a switch's queue passes
+a threshold, it marks packets Congestion Experienced (`CE`) in two bits of the Internet Protocol (IP) header instead of
+dropping them. The receiving card sends a small **congestion notification packet** back to the
+sender, which slows down, then speeds up again when the marks stop. The usual scheme for doing this
+on RoCE is **Data Center Quantized Congestion Notification (DCQCN)**.
+
+```show
+title: ECN slows the sender before anything needs pausing
+text: Explicit Congestion Notification (ECN) on the same switch, acting earlier.
+simplifies: One switch and one flow; DCQCN's rate steps are shown as words, not numbers.
+stage:
+  nodes:
+    gpu0: {at: [100, 200], kind: host, label: sender}
+    leaf1: {at: [500, 200], kind: switch}
+    gpu1: {at: [900, 200], kind: host, label: receiver}
+  links: [gpu0-leaf1, leaf1-gpu1]
+simulate:
+  - caption: gpu0 marks its packets ECN-capable. leaf1's queue passes its marking threshold, well before it is full.
+    send:
+      - path: [gpu0, leaf1]
+        label: data · ECT
+        color: "#e8590c"
+        pdu: {proto: IPv4 + UDP, ECN: "ECT (capable)", Dst port: 4791}
+    ports: {leaf1:gpu1: {text: past threshold, tone: warn}}
+  - caption: Instead of dropping, leaf1 rewrites the two ECN bits to Congestion Experienced and forwards the packet.
+    send:
+      - path: [leaf1, gpu1]
+        label: data · CE
+        color: "#e8590c"
+        pdu: {proto: IPv4 + UDP, ECN: CE (congestion), Dst port: 4791}
+        new: [ECN]
+  - caption: gpu1's card sees CE and returns a small congestion notification packet. gpu0 cuts its sending rate, the queue shrinks, and later the rate climbs back.
+    send: [{path: [gpu1, leaf1, gpu0], label: congestion notification, color: "#c2255c"}]
+    ports: {leaf1:gpu1: {text: queue short, tone: ok}, gpu0:leaf1: {text: rate reduced, tone: info}}
+```
+
+```mermaid
+sequenceDiagram
+  participant S as sender GPU
+  participant SW as switch
+  participant R as receiver GPU
+  S->>SW: data, marked ECN-capable
+  Note over SW: queue passes threshold
+  SW->>R: data, marked congestion experienced
+  R->>S: congestion notification packet
+  Note over S: slows down, then recovers
+```
+
+The usual design uses both: ECN to slow senders down early and often, and PFC as a last-resort
+safety net that should rarely fire. The DCQCN paper describes exactly that split: the blunt, fast
+pause prevents losses just in time, and the slower end-to-end rate control keeps the pause from
+firing persistently.
+
+**A note on the lab.** PYITE's routers run in containers on ordinary Linux. They carry real
+Ethernet and IP traffic, but have no RDMA cards, no RoCE and no PFC. The labs build the fabric
+design, the hashing and the ECN marking for real, show PFC and RDMA as diagrams, and say where real
+hardware behaves differently.
+
+```quiz
+question: "Why do AI fabrics work so hard to avoid even one dropped RoCE packet?"
+choices:
+  - text: "RoCE's usual recovery resends everything from the lost packet onward, so one drop costs a burst of resends and stalls the collective"
+    correct: true
+    why: "Go-back recovery turns a single loss into many retransmissions, and the whole job waits for them."
+  - text: "RDMA cards can't detect loss at all"
+    why: "They detect it; the problem is how expensive their recovery is."
+  - text: "Dropped packets corrupt the GPU's memory"
+    why: "A dropped packet never reaches memory; it causes resends, not corruption."
+```
+
+```quiz
+question: "ECN and PFC both react to a filling buffer. Why is ECN the first line and PFC the safety net?"
+choices:
+  - text: "ECN slows only the flows causing congestion; a PFC pause stops everything in that class on the port and can spread backwards"
+    correct: true
+    why: "Marking is targeted and gentle; pausing is blunt and risks pause storms and deadlocks."
+  - text: "ECN drops packets earlier, which is cheaper"
+    why: "ECN marks instead of dropping; avoiding drops is the point."
+  - text: "PFC only works on the spines"
+    why: "PFC works on any port; the concern is its side effects, not where it runs."
+```
+
+## Failures and fast failover
+
+In a cluster of thousands of links, some link is always about to fail. When one does, every flow
+on it stops, and with it every collective those flows belong to, so the whole job stalls until
+traffic moves to another path. Speed of detection is everything.
+
+Two pieces of the design help:
+
+- **BGP unnumbered**: the Border Gateway Protocol (BGP) is the routing protocol most large fabrics
+  use. Unnumbered sessions run over each link's IPv6 link-local address, which every interface
+  creates for itself, and carry IPv4 routes with an IPv6 next hop. No address plan per link, so
+  thousands of links are easy to build, and easy to rebuild the same way.
+- **Bidirectional Forwarding Detection (BFD)**: a tiny hello exchanged many times a second (every
+  100 milliseconds in this module's lab), so a dead link is noticed in a fraction of a second. On its
+  own, BGP notices a silent failure only when its hold timer runs out: 180 seconds with FRR's
+  traditional defaults, 9 seconds with its datacenter profile.
+
+<details class="deeper"><summary>Going deeper: how BFD turns "no hellos" into "link down"</summary>
+
+Each side sends small User Datagram Protocol (UDP) packets to port 3784 (Request for Comments (RFC) 5881 §4). Every packet
+says what the sender wants: its desired transmit interval, the fastest rate it can receive, and a
+**detect multiplier**. Each side transmits at the slower of its own wish and its neighbour's
+receive limit, jittered up to 25% faster so packets don't synchronise (RFC 5880 §6.8.7).
+
+The **detection time** is the neighbour's multiplier times the agreed interval (RFC 5880 §6.8.4).
+With 100 ms and a multiplier of 3, as in `ai-fabric-failover`, three silent intervals, 300 ms,
+mean "down". FRR's defaults are 300 ms and 3, so 900 ms. Single-hop BFD packets are sent with a
+Time to Live (TTL) of 255 and, when no authentication is used, any other value is discarded, so a
+packet from further away can't fake a neighbour (RFC 5881 §5).
+
+</details>
+
+```show
+title: BFD notices a dead link before BGP would
+text: Two leaves with sessions to one spine, then a link fails.
+simplifies: Timers shown as words; BFD hellos every 100 milliseconds in this module's lab versus BGP keepalives every 60 seconds with FRR's traditional defaults.
+stage:
+  nodes:
+    spine1: {at: [500, 40], kind: switch}
+    leaf1: {at: [250, 220], kind: switch}
+    leaf2: {at: [750, 220], kind: switch}
+    spine2: {at: [500, 360], kind: switch}
+  links: [spine1-leaf1, spine1-leaf2, spine2-leaf1, spine2-leaf2]
+simulate:
+  - caption: Every link runs a BGP unnumbered session over its IPv6 link-local addresses, with no per-link address plan, plus a BFD session exchanging tiny hellos every 100 milliseconds.
+    send: [{from: leaf1, to: spine1, label: BFD hello, color: "#1c7ed6"}, {from: spine1, to: leaf1, label: BFD hello, color: "#1c7ed6"}]
+  - caption: The leaf1–spine1 link silently stops passing traffic. After three missed hellos, a fraction of a second, BFD declares it down and tells BGP.
+    links: {leaf1:spine1: down}
+    ports: {leaf1:spine1: {text: BFD down, tone: bad}}
+  - caption: BGP withdraws the routes through spine1 at once, and leaf1's flows move to spine2. The collective stalls for a fraction of a second, not the seconds or minutes BGP's own hold timer would take.
+    send: [{path: [leaf1, spine2, leaf2], label: flows rerouted, color: "#e8590c"}]
+```
+
+```quiz
+question: "What does BFD add to a fabric that already runs BGP?"
+choices:
+  - text: "Detection of a dead link in a fraction of a second, so BGP can reroute before the collective stalls for long"
+    correct: true
+    why: "BGP's own keepalives and hold timer take seconds; BFD's hellos take milliseconds."
+  - text: "The IPv6 link-local addresses for the sessions"
+    why: "Every interface creates its own link-local address; BFD only watches the link."
+  - text: "A second path when the first fails"
+    why: "The paths are there already thanks to ECMP; BFD only makes the switch notice the failure sooner."
+```
+
+```quiz
+question: "Why do large AI fabrics like BGP unnumbered?"
+choices:
+  - text: "Sessions run over each link's own IPv6 link-local address, so thousands of links need no per-link address plan"
+    correct: true
+    why: "Every link is configured the same way, which makes the fabric easy to build and rebuild."
+  - text: "It removes the need for any IP addresses on the routers"
+    why: "Routers still have loopbacks and carry IPv4 routes; only the per-link addresses go away."
+  - text: "It detects link failures faster than BFD"
+    why: "Unnumbered is about addressing; fast detection is BFD's job."
+```
+
+## Check your understanding
+
+1. A training job runs on 1,000 GPUs, and one leaf-to-spine link is running at half speed. Why can
+   that slow the whole job, not just the GPUs using that link?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Every step ends with a collective that waits for all its transfers. The flows on the slow link
+   finish last, and every other GPU waits for them before the next step starts.
+
+   </details>
+
+2. A leaf has 32 ports of 400 gigabits per second to GPUs and 16 to the spines. Is it non-blocking?
+   What does that mean for a training job?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   No: it has half as much capacity up as down. When every GPU on the leaf sends off the rail at
+   once, as a collective does, they get at most half their speed.
+
+   </details>
+
+3. Why does ECMP hashing that works well for web traffic work badly for all-reduce traffic?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Web traffic is millions of small flows that average out over the paths. All-reduce is a few huge
+   flows, and a hash puts some of them on the same link while others stay idle.
+
+   </details>
+
+4. Both PFC and ECN respond to a filling buffer. What does each do, and why is PFC kept as a last
+   resort?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   PFC pauses the sending port; ECN marks packets so the sender slows down. A pause also stops
+   unrelated traffic and can spread through the fabric, so it's better if ECN keeps queues short
+   enough that PFC rarely fires.
+
+   </details>
+
+## Where you'll see this
+
+- `ai-reading-collectives-and-rails`: ring all-reduce step by step, scale-up vs scale-out, rail geometry, and eBGP Clos design.
+- `ai-cluster-fabrics`: front end and back end, rails, non-blocking capacity and all-reduce traffic.
+- `ai-reading-ecmp-and-load-balancing`: birthday-paradox collision math, RoCEv2 entropy, hash polarization, flowlets, DLB, and packet spraying.
+- `ai-ecmp-elephant-flows`: 5-tuple hashing, polarization, entropy, flowlets and elephant flows.
+- `ai-reading-lossless-ethernet-ecn-dcqcn`: IP ECN codepoints, congestion feedback, early detection marking curves, DCQCN, and PFC trade-offs.
+- `ai-congestion-ecn`: ECN marking thresholds, DCQCN and what PFC trades away.
+- `ai-fabric-failover`: BGP unnumbered, BFD and what a failed link does to a collective.
+- `ai-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+
+## Reference
+
+- [NCCL tests, PERFORMANCE.md](https://github.com/NVIDIA/nccl-tests/blob/master/doc/PERFORMANCE.md): all-reduce moves 2(n−1)/n of the data per GPU (all-reduce)
+- [NVIDIA DGX H100/H200 user guide, Introduction](https://docs.nvidia.com/dgx/dgxh100-user-guide/introduction-to-dgxh100.html): eight single-port ConnectX-7 compute NICs up to 400 Gbit/s per system (two networks)
+- [NVIDIA blog, "Doubling all2all performance with NCCL 2.12"](https://developer.nvidia.com/blog/doubling-all2all-performance-with-nvidia-collective-communication-library-2-12/): NIC-0 of every system on the same leaf, called rail-optimized (rails)
+- [RFC 7938 §3.2.3](https://www.rfc-editor.org/rfc/rfc7938#section-3.2.3): oversubscription is typically introduced at the top-of-rack tier (rails and non-blocking)
+- [Zhu et al., "Congestion Control for Large-Scale RDMA Deployments", SIGCOMM 2015](https://conferences.sigcomm.org/sigcomm/2015/pdf/papers/p523.pdf): DCQCN; go-back-N on the tested cards and throughput falling past about 0.1% loss; PFC kept as the fast safety net (lossless transport)
+- [Guo et al., "RDMA over Commodity Ethernet at Scale", SIGCOMM 2016](https://courses.grainger.illinois.edu/cs598hpn/fa2019/papers/microsoftrdma.pdf) §4.1: go-back-0 livelock and the go-back-N fix (lossless transport)
+- [IEEE 802.1Qbb-2011 §36.1](https://web.ics.purdue.edu/~vshriva/courses/papers/8021Qbb_2011.pdf): priority-enable vector, eight time fields, pause quanta of 512 bit times (PFC fold)
+- [Ethernet flow control (Wikipedia)](https://en.wikipedia.org/wiki/Ethernet_flow_control): destination 01-80-C2-00-00-01, EtherType 0x8808, opcodes 0x0001 and 0x0101 (PFC fold)
+- [NVIDIA Cumulus Linux, RDMA over Converged Ethernet](https://docs.nvidia.com/networking-ethernet-software/cumulus-linux/Layer-1-and-Switch-Ports/Quality-of-Service/RDMA-over-Converged-Ethernet-RoCE): default RoCE priority 3 / DSCP 26, CNP priority 6 / DSCP 48 (PFC fold)
+- [RFC 3168 §5](https://www.rfc-editor.org/rfc/rfc3168#section-5): the ECN field and the CE codepoint (ECN)
+- [Ultra Ethernet's Design Principles and Architectural Innovations (Hoefler et al., 2025)](https://arxiv.org/html/2508.08906v1): selective acknowledgement bitmap and packet spraying in the Ultra Ethernet Transport (go-back-N fold)
+- [RFC 5880 §6.8.4, §6.8.7](https://www.rfc-editor.org/rfc/rfc5880#section-6.8.4) and [RFC 5881 §4–5](https://www.rfc-editor.org/rfc/rfc5881#section-4): BFD detection time, jitter, UDP port 3784, TTL 255 (failover)
+- [FRR BFD documentation](https://docs.frrouting.org/en/latest/bfd.html): defaults of 300 ms and multiplier 3 (failover)
+- [FRR source, bgpd/bgp_vty.h and bgpd.h (10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_vty.h): BGP keepalive/hold 60/180 s traditional, 3/9 s datacenter profile (failover)

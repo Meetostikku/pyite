@@ -1,0 +1,11 @@
+type: reading
+title: "L3VPN topologies, RT policy, and MPLS operations"
+level: advanced
+duration: 25
+tags: [mpls, l3vpn, rt, hub-and-spoke, extranet, shared-services, rtc, mtu, lsp-ping]
+summary: How asymmetric Route Targets build hub-and-spoke and multi-tenant shared-services topologies, where overlapping addresses break extranets, how Route Target Constrain scales RT filtering, and how to isolate MPLS and L3VPN faults layer by layer.
+objectives:
+  - Design asymmetric Route Target policies for two-VRF hub-and-spoke and multi-tenant shared-services L3VPNs
+  - Explain why single-VRF hub-and-spoke fails and why overlapping prefixes collide once imported into a shared VRF
+  - Describe how Route Target Constrain (RFC 4684) reduces VPNv4 state on Provider Edge routers and Route Reflectors
+  - Apply a structured layer-by-layer MPLS and L3VPN triage method across underlay, overlay, and data plane (including MTU overhead and LSP Ping)

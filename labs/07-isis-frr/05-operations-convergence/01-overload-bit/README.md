@@ -1,0 +1,327 @@
+# Maintenance and reload safety: the Overload Bit (OL)
+
+## Scenario
+
+A four-router Level 2 Intermediate System to Intermediate System (IS-IS) diamond (`r1–r4`) connects hosts `h1` (`192.168.1.10/24`) and `h2` (`192.168.2.10/24`) on four FRRouting (FRR) routers. At startup, the north path (`r1–r2–r4`, metric `20`) carries active traffic while the south path (`r1–r3–r4`, metric `40`) is backup. In this lab you drain transit traffic cleanly off `r2` using the IS-IS overload bit without losing management access to `r2`, and configure reload protection on `r1`.
+
+| Node | Platform | Role | Loopback | Transit interfaces |
+|------|----------|------|----------|--------------------|
+| `r1` | FRR | West edge | `10.255.0.1/32` | `eth1` → r2 (m10), `eth2` → r3 (m30) |
+| `r2` | FRR | North transit (draining) | `10.255.0.2/32` | `eth1` → r1 (m10), `eth2` → r4 (m10) |
+| `r3` | FRR | South transit (backup) | `10.255.0.3/32` | `eth1` → r1 (m30), `eth2` → r4 (m10) |
+| `r4` | FRR | East edge | `10.255.0.4/32` | `eth1` → r2 (m10), `eth2` → r3 (m10) |
+
+## Concepts for this lab
+
+This is the first lab in the IS-IS operations, convergence, and security series. For the complete deep dive on all five mechanisms, see the reading lesson `isis-reading-operations-security`; everything you need for this lab is taught below.
+
+**Why maintenance and reboots need the Overload (OL) bit.** Taking a core router (`r2`) down for an Operating System (OS) upgrade without dropping customer traffic is harder than it looks:
+- **Shutting interfaces** causes hard packet loss and cuts off Secure Shell (SSH) access to `r2`'s loopback (`10.255.0.2/32`).
+- **Raising metrics** requires editing *both* ends of every attached link across neighboring routers (`r1` and `r4`), which is slow and error-prone on a router with dozens of peers.
+- **Post-reboot blackholes (Request for Comments, RFC 3277):** When a router reloads, IS-IS usually comes back well before Border Gateway Protocol (BGP) or Label Distribution Protocol (LDP) has rebuilt full tables; how long that takes depends on the number of peers and prefixes, the processor and the platform. Without reload protection, neighbors immediately forward transit traffic into the rebooted router, which drops every BGP destination until its table finishes loading.
+
+Step through the reload problem the third point describes, on this lab's diamond:
+
+```show
+title: A reloaded router attracts traffic before it is ready
+text: A what-if, with r2 rebooting while it carries BGP routes that IS-IS doesn't.
+simplifies: BGP is only a label here; this lab runs no BGP. Times are typical, not measured.
+tables:
+  "r2 after the reload":
+    columns: [protocol, state]
+    rows:
+      - [IS-IS, down]
+      - [BGP table, empty]
+simulate:
+  - caption: r2 reboots. Its IS-IS adjacencies to r1 and r4 come Up within seconds and it floods a normal LSP, so SPF on r1 and r4 puts r2 straight back on the cheapest path.
+    send:
+      - {from: r2, to: r1, label: "LSP r2, OL=0", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r2.00-00, ATT/P/OL: 0/0/0}, tag: [ATT/P/OL]}
+      - {from: r2, to: r4, label: "LSP r2, OL=0", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r2.00-00, ATT/P/OL: 0/0/0}, tag: [ATT/P/OL]}
+    tables: {"r2 after the reload": {set: [[IS-IS, "Up after seconds"]]}}
+  - caption: BGP needs 30 to 180 s more to relearn its table. Meanwhile transit traffic arrives at r2 for destinations r2 doesn't know yet, and r2 drops it.
+    send: [{path: [h1, r1, r2], label: "dst outside the IGP", color: "#c92a2a", drop: "r2: BGP table not loaded"}]
+    tables: {"r2 after the reload": {set: [[BGP table, "loading (30-180 s)"]]}}
+  - caption: Setting OL = 1 for those first minutes keeps neighbors from sending transit traffic through r2 until it is ready; that is the on-startup guard you configure on r1 in Task 1.
+```
+
+**How `OL = 1` works in Shortest Path First (SPF).** International Organization for Standardization (ISO) standard ISO/IEC 10589 §9.8 places the **Overload (OL) bit** (bit 2, mask `0x04`) in the 8-bit flags byte of every non-pseudonode Link State Protocol Data Unit (LSP) header (`ATT/P/OL = 0/0/1` in FRR's `show isis database`). Think of it as closing a highway through-lane for roadwork while keeping the local town exit open: through-traffic detours around the town, yet service crews can still drive straight in.
+
+```figure
+type: header
+title: "LSP flags byte (ISO/IEC 10589), with the overload bit set on r2"
+width: 8
+fields:
+  - {name: "Partition Repair", short: "P", bits: 1, about: "Whether the router supports repairing a partitioned Level 1 area"}
+  - {name: "ATT Error", bits: 1, about: "Attached via the error metric; IP routers do not use it"}
+  - {name: "ATT Expense", bits: 1, about: "Attached via the expense metric; IP routers do not use it"}
+  - {name: "ATT Delay", bits: 1, about: "Attached via the delay metric; IP routers do not use it"}
+  - {name: "ATT Default", bits: 1, about: "Attached via the default metric: this router reaches other areas through Level 2"}
+  - {name: "LSP Database Overload", short: "OL", bits: 1, value: 1, highlight: true, about: "Overload: other routers must not send transit traffic through this router"}
+  - {name: "IS Type", bits: 2, about: "Level of the originating router: 1 means Level 1, 3 means Level 2"}
+```
+
+Walk through what happens step by step when `r2` runs `set-overload-bit` (RFC 3787 §4):
+1. `r2` increments its LSP sequence number and floods `r2.00-00` with `OL = 1` to `r1` and `r4`.
+2. Both `r1` and `r4` rerun SPF. When Dijkstra visits vertex `r2` and sees `OL = 1`, it **refuses to traverse `r2`'s outgoing Type-Length-Value (TLV) 22 neighbor links**, shifting all `h1 ↔ h2` transit traffic symmetrically onto the south backup path (`r1–r3–r4`, cost `30 + 10 + 10 = 50` against `30` via `r2`).
+3. Crucially, SPF **still installs `r2`'s own directly attached TLV 135 prefixes** (`10.255.0.2/32`), so management pings and SSH to `r2` keep working with zero interruption.
+
+Step through those three steps on the lab topology:
+
+```show
+title: r2 sets the overload bit
+text: r2 runs set-overload-bit. Watch r1's routes and the two paths.
+simplifies: LSP floods drawn once per neighbor; r4's SPF run mirrors r1's.
+tables:
+  "r1's routes":
+    columns: [prefix, next hop, cost]
+    rows:
+      - [192.168.2.0/24, "10.0.1.1 (r2)", "30"]
+      - [10.255.0.2/32, "10.0.1.1 (r2)", "20"]
+simulate:
+  - caption: Before Task 1, h1's traffic for h2 crosses r2, the cheaper north path at 10 + 10 + 10 = 30.
+    send: [{path: [h1, r1, r2, r4, h2], label: "dst 192.168.2.10", color: "#e8590c"}]
+  - caption: r2 raises its sequence number and floods r2.00-00 with OL = 1 to r1 and r4.
+    ports: {r2:eth1: {text: OL=1, tone: warn}, r2:eth2: {text: OL=1, tone: warn}}
+    send:
+      - {from: r2, to: r1, label: "LSP r2, OL=1", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r2.00-00, Sequence: +1, ATT/P/OL: 0/0/1}, new: [Sequence, ATT/P/OL], tag: [LSP ID, ATT/P/OL]}
+      - {from: r2, to: r4, label: "LSP r2, OL=1", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r2.00-00, Sequence: +1, ATT/P/OL: 0/0/1}, new: [Sequence, ATT/P/OL], tag: [LSP ID, ATT/P/OL]}
+  - caption: SPF on r1 still reaches r2, but won't continue through r2's TLV 22 links. The only way to r4 is south, at 30 + 10 + 10 = 50. r4 does the same for traffic back toward h1, so both directions move.
+    tables: {"r1's routes": {set: [[192.168.2.0/24, "10.0.2.1 (r3)", "50"]]}}
+    send:
+      - {path: [h1, r1, r3, r4, h2], label: "dst 192.168.2.10", color: "#e8590c"}
+      - {path: [h2, r4, r3, r1, h1], label: "dst 192.168.1.10", color: "#c2255c", at: 0.5}
+  - caption: r2's own prefixes still hang off vertex r2, so 10.255.0.2/32 stays installed. A ping or SSH session with destination address 10.255.0.2 still reaches r2 for the upgrade work.
+    send: [{path: [h1, r1, r2], label: "dst 10.255.0.2", color: "#2b8a3e"}]
+```
+
+Unlike Open Shortest Path First (OSPF) Stub Router Advertisement (RFC 6987 `max-metric 65535`) — which still transits the router as a last resort if no alternate path exists — IS-IS `OL = 1` is a strict transit exclusion. If `r1–r3` were down so `r2` were the *only* path to `r4`, IS-IS would refuse to transit `r2` rather than risk forwarding packets into a router whose tables are incomplete.
+
+Step through that last-resort case, with `r1–r3` down:
+
+```show
+title: Overload with no other way round
+text: A what-if, with r2 in overload and the r1–r3 link down.
+simplifies: The OSPF half is described in the caption only; this lab runs IS-IS.
+start:
+  ports:
+    r2:eth1: {text: OL=1, tone: warn}
+    r2:eth2: {text: OL=1, tone: warn}
+simulate:
+  - caption: r1–r3 fails. The only physical path from r1 to r4 now goes through r2.
+    links: {r1:eth2: down}
+  - caption: IS-IS SPF still refuses to transit an overloaded router, so r1 has no route to 192.168.2.0/24 and drops h1's traffic. OSPF's max-metric would only make r2 expensive, and with no alternative OSPF would still use it.
+    send: [{path: [h1, r1], label: "dst 192.168.2.10", color: "#c92a2a", drop: "r1: no route (r2 overloaded)"}]
+  - caption: r2's own loopback is still reachable, because overload never hides a router's own prefixes.
+    send: [{path: [h1, r1, r2], label: "dst 10.255.0.2", color: "#2b8a3e"}]
+```
+
+**Manual maintenance vs on-startup reload protection.** You use `OL = 1` in two complementary ways in production:
+- **Manual drain (`set-overload-bit` on `r2`):** set before an upgrade to shift transit traffic off `r2` symmetrically in one command, then cleared (`no set-overload-bit`) once the upgrade finishes.
+- **Automatic reload guard (`set-overload-bit on-startup 180` on `r1`):** holds `OL = 1` automatically for `180 s` whenever IS-IS starts on `r1`, giving BGP or LDP time to converge before neighbors send transit traffic through `r1`.
+
+Step through the on-startup guard you will configure on `r1`:
+
+```show
+title: set-overload-bit on-startup 180
+text: A what-if, with IS-IS restarting on r1 after Task 1.
+simplifies: The 180 s are squeezed into steps; h1 is drawn as the only host behind r1.
+start:
+  ports:
+    r1:eth1: Up
+    r1:eth2: Up
+simulate:
+  - caption: IS-IS starts on r1. Its first LSP carries OL = 1, so r2, r3 and r4 won't route transit traffic through r1, while h1's own subnet behind r1 stays reachable.
+    ports: {r1:eth1: {text: "OL=1 (180 s)", tone: warn}, r1:eth2: {text: "OL=1 (180 s)", tone: warn}}
+    send:
+      - {from: r1, to: r2, label: "LSP r1, OL=1", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r1.00-00, ATT/P/OL: 0/0/1}, tag: [ATT/P/OL]}
+      - {from: r1, to: r3, label: "LSP r1, OL=1", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r1.00-00, ATT/P/OL: 0/0/1}, tag: [ATT/P/OL]}
+  - caption: During those 180 s, BGP or LDP on a real router would finish loading their tables.
+    ports: {r1:eth1: {text: "OL=1 (90 s left)", tone: warn}, r1:eth2: {text: "OL=1 (90 s left)", tone: warn}}
+  - caption: When the timer runs out, r1 floods a new LSP with OL = 0 and becomes a normal transit router again. No one has to remember to clear it.
+    ports: {r1:eth1: {text: OL=0, tone: ok}, r1:eth2: {text: OL=0, tone: ok}}
+    send:
+      - {from: r1, to: r2, label: "LSP r1, OL=0", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r1.00-00, ATT/P/OL: 0/0/0}, new: [ATT/P/OL], tag: [ATT/P/OL]}
+      - {from: r1, to: r3, label: "LSP r1, OL=0", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r1.00-00, ATT/P/OL: 0/0/0}, new: [ATT/P/OL], tag: [ATT/P/OL]}
+```
+
+**What you see in `show` output.** On `r2`, `show isis database` flips `ATT/P/OL` on `r2.00-00` from `0/0/0` to `0/0/1` and increments `SeqNumber` by `1`. On `r1`, `show ip route 192.168.2.0/24` shifts its next hop from `r2` (`10.0.1.1`, metric `30`) to `r3` (`10.0.2.1`, metric `50`), and **Traceroute h1 → h2** moves cleanly to `r1–r3–r4`. Meanwhile, `ping 10.255.0.2` from `h1` still succeeds with `0% packet loss` because `r2`'s loopback remains installed as a leaf route, confirming you can still manage and upgrade `r2` while zero customer transit traffic crosses it.
+
+<details class="deeper"><summary>Going deeper: the exact Overload rules, and where they surprise people</summary>
+
+RFC 3787 §4 pins down what the bit means for Internet Protocol (IP) routers:
+
+- It is set in the router's own LSP **number 0** (fragment 0 of `r2.00`). A bit set in another
+  fragment means nothing.
+- It **SHOULD NOT** be set in a pseudonode LSP, and receivers ignore it there. An overloaded Designated Intermediate System (DIS) therefore doesn't cut its shared Local Area Network (LAN) in two: the other routers still reach each other through the
+  pseudonode, which is not overloaded.
+- Receivers treat the overloaded router's IP prefixes as **directly connected** to it: reachable,
+  but never via a path that continues through it. So an overloaded router should be careful what it
+  advertises: a default route or a redistributed prefix it originates still attracts traffic to
+  itself.
+
+**On-startup overload, precisely.** RFC 3277 describes the restart blackhole: IS-IS usually finishes first, Border Gateway Protocol needs longer, and in between the router attracts transit traffic for
+destinations it hasn't learned yet. With `set-overload-bit on-startup 180` (FRR) the router
+originates its first LSP with OL already set and clears it after 180 s. A timer is a guess; some
+implementations instead clear it when BGP signals it has converged ("wait for BGP").
+
+**Per topology.** With Multi-Topology the header bit covers only MT-ID 0. IPv6 (MT-ID 2) has its
+own **O** bit in TLV 229 (RFC 5120 §4), so a router can be drained for one family and not the other,
+and forgetting the second bit is an easy mistake during maintenance.
+
+</details>
+
+## Before you start
+
+- `isis-reading-operations-security`: the overload bit, LSP lifetimes, SPF backoff, BFD and authentication.
+- `isis-levels-area-summarization-frr` and `routing-bfd`: Level 2 IS-IS Link-State Databases (LSDBs), wide metrics, and Bidirectional Forwarding Detection (BFD).
+
+## Draining transit traffic with the Overload Bit
+
+<details class="deeper"><summary>Going deeper: when FRR's on-startup timer runs</summary>
+
+FRR's `set-overload-bit on-startup <N>` acts when the IS-IS process starts: configuring it on a running router changes nothing until the next restart of `isisd` or the router. Other implementations measure the window against system uptime instead, so configuring it on a freshly booted node can set `OL = 1` at once. Setting on-startup overload on edge router `r1` (rather than backup transit `r3`) avoids overloading both transit paths simultaneously right after lab startup.
+
+</details>
+
+**Predict.** Run **Traceroute h1 → h2** first (confirm it crosses `r2`). Then predict what `ATT/P/OL` will show on `r2.00-00`, which path `h1 → h2` will take after Task 1, and whether `h1` can still ping `10.255.0.2`.
+
+**Task 1.** Place `r2` into immediate maintenance with `set-overload-bit`, and configure on-startup overload protection (`180` seconds) on `r1`:
+
+```on:r2
+configure terminal
+router isis core
+ set-overload-bit
+exit
+end
+```
+
+```on:r1
+configure terminal
+router isis core
+ set-overload-bit on-startup 180
+exit
+end
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    router isis core
+     set-overload-bit
+     set-overload-bit on-startup 180
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-book/irs_s1.html
+eos:
+  cmd: |
+    router isis core
+     set-overload-bit
+     set-overload-bit on-startup 180
+  doc: https://www.arista.com/en/um-eos/eos-is-is
+```
+
+Inspect `r2`'s LSDB flag, `r1`'s route to `192.168.2.0/24`, and run both **Traceroute h1 → h2** and **Ping overloaded r2 loopback from h1**:
+
+```on:r2
+show isis database
+```
+
+```on:r1
+show ip route 192.168.2.0/24
+```
+
+```bash on:h1
+traceroute -n -q1 -w1 192.168.2.10
+ping -c 3 10.255.0.2
+```
+
+In `show isis database` on `r2`, `r2.00-00` displays `0/0/1` under `ATT/P/OL`. On `r1`, `192.168.2.0/24` shifted to `10.0.2.1` (`r3`, metric `50`), `traceroute` crosses `r3`, and `ping 10.255.0.2` still gets `0% packet loss`.
+
+Step through what that one flag did, as your traceroute and ping saw it:
+
+```show
+title: Overload bit drains h1 ↔ h2 off r2 while keeping r2's loopback reachable
+text: After Task 1, r2 floods r2.00-00 with OL=1. Transit traffic shifts cleanly to r3 while management traffic still reaches r2 (10.255.0.2).
+simulate:
+  - caption: set-overload-bit makes r2 raise its sequence number and flood r2.00-00 with OL = 1 to both neighbors. Its links and adjacencies stay Up.
+    send:
+      - {from: r2, to: r1, label: "L2 LSP r2.00-00 (OL=1)", color: "#c92a2a", pdu: {proto: IS-IS L2 LSP, LSP ID: r2.00-00, ATT/P/OL: 0/0/1}, new: [ATT/P/OL], tag: [ATT/P/OL]}
+      - {from: r2, to: r4, label: "L2 LSP r2.00-00 (OL=1)", color: "#c92a2a", pdu: {proto: IS-IS L2 LSP, LSP ID: r2.00-00, ATT/P/OL: 0/0/1}, new: [ATT/P/OL], tag: [ATT/P/OL]}
+    ports: {r2:eth1: {text: OL = 1, tone: warn}, r2:eth2: {text: OL = 1, tone: warn}}
+  - caption: SPF on r1 and r4 won't go through an overloaded router, so h1's traffic for 192.168.2.10 leaves r1 out of egress interface eth2 and crosses r3 (metric 50), in both directions.
+    send:
+      - {path: [h1, r1, r3, r4, h2], label: "Transit h1→h2 via r3", color: "#e8590c", pdu: {proto: ICMP Echo Request, Source IP: 192.168.1.10, Destination IP: 192.168.2.10}}
+  - caption: r2 is still a leaf in everyone's tree, so its own prefixes stay reachable. h1's ping to r2's loopback 10.255.0.2 still crosses r1–r2, which is what keeps management access during maintenance.
+    send:
+      - {path: [h1, r1, r2], label: "Mgmt ping 10.255.0.2 (ok!)", color: "#2b8a3e", pdu: {proto: ICMP Echo Request, Source IP: 192.168.1.10, Destination IP: 10.255.0.2}}
+```
+
+### What happened
+
+One command on `r2` flooded `r2.00-00` with `OL = 1`. Both `r1` and `r4` kept `r2` as a leaf vertex (preserving `10.255.0.2/32`) while removing `r2` from transit paths — draining `h1 ↔ h2` symmetrically onto `r3` without bouncing links or editing metrics on neighbors.
+
+> **Think about it:** Compare the IS-IS `OL` bit with Open Shortest Path First (OSPF)'s Stub Router Advertisement (RFC 6987, `max-metric router-lsa 65535`). If `r1–r3` were down so `r2` was the *only* path to `r4`, why does OSPF still forward through `r2` as a last resort while IS-IS drops transit traffic?
+
+```quiz
+question: "After Task 1, why can h1 still ping 10.255.0.2 while its traffic for h2 avoids r2?"
+choices:
+  - text: "Overload stops SPF going through r2, but r2's own prefixes still hang off r2 as leaves"
+    correct: true
+    why: "SPF reaches vertex r2 and installs what r2 advertises; it only refuses to follow r2's links on to other routers."
+  - text: "Pings are exempt from the overload bit"
+    why: "The overload bit acts on routes, not on packet types. The loopback is reachable because it belongs to r2 itself."
+  - text: "r2's loopback is reached through r3"
+    why: "The loopback route still points at r2 directly over r1–r2; only transit through r2 was removed."
+```
+
+```quiz
+question: "With r2 in overload and r1–r3 down, what happens to h1's traffic for h2?"
+choices:
+  - text: "It is dropped: IS-IS never transits an overloaded router, even as the last path"
+    correct: true
+    why: "The overload bit removes r2 from transit paths entirely. OSPF's max-metric only makes a router expensive, so OSPF would still use it."
+  - text: "It goes through r2, because r2 is the only path left"
+    why: "That's OSPF's max-metric behavior. IS-IS overload is a strict exclusion, not a high cost."
+  - text: "It goes through r2's loopback instead"
+    why: "A loopback is a leaf, not a path to other routers. Traffic for h2 has to transit r2, which overload forbids."
+```
+
+```quiz
+question: "Why use set-overload-bit on-startup on a router that also runs BGP?"
+choices:
+  - text: "IS-IS converges in seconds but BGP takes longer, and overload keeps transit traffic away until BGP is ready"
+    correct: true
+    why: "Without it, neighbors route through the rebooted router as soon as IS-IS is Up and it drops destinations BGP hasn't relearned yet."
+  - text: "It makes IS-IS adjacencies come up faster after a reload"
+    why: "Adjacencies form at the normal speed; overload only changes how others use the router in SPF."
+  - text: "It stops the router from receiving LSPs while it boots"
+    why: "The router floods and receives LSPs normally; it just advertises OL = 1 in its own LSP."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check isis-operations-convergence-overload-bit-frr
+```
+
+Then continue with **Next lab ▶**.
+
+## Security lens
+
+- An attacker who injects a forged LSP with `OL = 1` for a backbone router can force all transit traffic off that node — causing congestion on backup links or blackholing traffic if no alternate path exists.
+- Leaving `set-overload-bit` forgotten on a router after maintenance silently halves backbone capacity until the backup path fails.
+- Notice it: `show isis database` shows `ATT/P/OL` as `0/0/1` on a router nobody scheduled for maintenance.
+- Stop it: authenticate LSPs (RFC 5304, Lab 5 of this series) and alert on any router advertising `OL = 1` outside a scheduled maintenance window.
+
+## Further consideration
+
+1. Setting a fixed `on-startup 180` is a guess — if BGP converges in 25 seconds you wasted 155 seconds of capacity; if BGP takes 240 seconds you still blackhole traffic for 60 seconds. How do event-driven triggers (like `on-startup wait-for-bgp`) interact with BGP End-of-RIB markers (RFC 4724), and what failsafe timeout must you still keep?
+2. Why does IS-IS still allow packets destined to an overloaded router's *own* prefixes (`10.255.0.2/32`) while excluding it from transit paths?
+
+## Reference
+
+- [RFC 3277](https://www.rfc-editor.org/rfc/rfc3277): IS-IS Transient Blackhole Avoidance — overload bit on startup
+- [RFC 3787 §4](https://www.rfc-editor.org/rfc/rfc3787#section-4): Operational recommendations for the overload bit
+- [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): `set-overload-bit`
+- [RFC 5120 §4](https://www.rfc-editor.org/rfc/rfc5120#section-4): per-topology overload (O) bit
+- [RFC 1142 §7.2.5](https://www.rfc-editor.org/rfc/rfc1142) (the ISO/IEC 10589 text): Overload, IS Type and Area Addresses are read only from LSP number 0

@@ -1,0 +1,36 @@
+title: "TI-LFA: bridging P-space and Q-space"
+aliases: [srmpls-ti-lfa-01-ti-lfa-basics]   # ids before ADR-0013; saved progress and links still work
+duration: 25
+summary: See why classic LFA and Remote LFA give 0% loopback coverage on an asymmetric ring, then enable TI-LFA on r1 and r3 to reach 100% coverage with a 3-label repair stack.
+objectives:
+  - Explain why classic LFA and Remote LFA fail to protect loopbacks on an asymmetric ring
+  - Enable IS-IS TI-LFA on r1 and r3 to achieve 100% protection coverage and decode the resulting multi-label repair stack
+
+checks:
+  - name: "Task 1: r1 achieves 100.00% TI-LFA protection coverage across all 11 IS-IS prefixes"
+    node: r1
+    cmd: show isis fast-reroute summary
+    regex: "Topology Independent LFA\\s+0\\s+0\\s+5\\s+6\\s+11"
+    contains: "100.00%"
+    hint: Run `show isis fast-reroute summary` on r1 and confirm `isis fast-reroute ti-lfa` is enabled on both eth1 and eth2.
+
+  - name: "Task 1: r1 pre-computes a 3-label TI-LFA backup stack for r3 (10.255.0.3/32) via r6 starting with P-node 16005 and an Adj-SID"
+    node: r1
+    cmd: show ip route 10.255.0.3/32 json
+    jq: '.["10.255.0.3/32"][0].backupNexthops[0] | (.interfaceName == "eth2" and .labels[0] == 16005 and .labels[1] >= 15000 and .labels[1] < 16000 and (.labels | length) == 3)'
+    equals: "true"
+    hint: Run `show isis route backup` and `show ip route 10.255.0.3/32` on r1 to inspect the backup nexthop and label stack.
+
+  - name: "Task 1: r1 installs the TI-LFA backup label stack in its MPLS LFIB for Node-SID 16003"
+    node: r1
+    cmd: show mpls table json
+    jq: '.["16003"].backupNexthops[0] | (.interface == "eth2" and .outLabelStack[0] == 16005 and (.outLabelStack | length) == 3)'
+    equals: "true"
+    hint: Check `show mpls table json` on r1 for `16003` backupNexthops.
+
+  - name: "Task 1: r3 achieves 100.00% TI-LFA protection coverage for return traffic"
+    node: r3
+    cmd: show isis fast-reroute summary
+    regex: "Topology Independent LFA\\s+0\\s+0\\s+5\\s+6\\s+11"
+    contains: "100.00%"
+    hint: Run `show isis fast-reroute summary` on r3 and confirm TI-LFA is enabled on both eth1 and eth2.

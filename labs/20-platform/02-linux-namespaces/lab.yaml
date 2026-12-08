@@ -1,0 +1,118 @@
+title: "Namespaces, veth and bridges"
+level: advanced
+duration: 75
+tags: [linux, namespaces, veth, bridge, vrf, policy-routing, nftables, nat, containerlab]
+summary: Build Linux network namespaces, veth pairs, VLAN-aware bridges, policy routing, VRFs and nftables masquerade by hand, then recreate a two-node containerlab topology.
+objectives:
+  - Isolate interfaces, routes, neighbour tables, sockets and per-namespace sysctls with ip netns
+  - Connect namespaces across veth pairs and map host-side veths to container namespaces via ifindex and iflink
+  - Build a VLAN-filtering Linux bridge and inspect its forwarding database and VLAN table
+  - Route between namespaces with ip_forward, policy routing rules and a Linux VRF device
+  - Trace packets through the five Netfilter hooks and masquerade a private namespace with nftables and conntrack
+  - Assemble a two-node containerlab-style mini-lab by hand and compare it with the running lab
+
+topology:
+  nodes:
+    labhost:
+      kind: host
+      config: labhost.sh
+      label: "labhost · sandbox"
+      pos: [140, 180]
+    gw:
+      kind: frr
+      config: gw.conf
+      label: "gw · upstream router"
+      pos: [340, 180]
+    ext:
+      kind: host
+      config: ext.sh
+      label: "ext · external server"
+      pos: [540, 180]
+  links:
+    - labhost:eth1 -- gw:eth1
+    - gw:eth2 -- ext:eth1
+
+ipam:
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: labhost ↔ gw uplink
+    hosts:
+      - {ip: 192.168.10.10, node: labhost, iface: eth1}
+      - {ip: 192.168.10.1, node: gw, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: gw ↔ ext server LAN
+    hosts:
+      - {ip: 192.168.20.1, node: gw, iface: eth2}
+      - {ip: 192.168.20.10, node: ext, iface: eth1}
+
+checks:
+  - name: "Baseline: labhost reaches ext across gw"
+    node: labhost
+    via: sh
+    cmd: ping -c3 -W1 192.168.20.10
+    contains: " 0% packet loss"
+    hint: Check labhost's eth1 address and route to 192.168.20.0/24 with ip -br addr and ip route.
+  - name: "Task 1: namespaces ns1 and ns2 exist on labhost with loopback up"
+    node: labhost
+    via: sh
+    cmd: "ip -j -n ns1 link show lo | jq -r '.[0].flags | index(\"UP\") != null' && ip -j -n ns2 link show lo | jq -r '.[0].flags | index(\"UP\") != null'"
+    regex: "true\ntrue"
+    hint: Create both namespaces with ip netns add and bring lo up inside each with ip -n <ns> link set lo up.
+  - name: "Task 2: ns1 pings ns2 across the veth pair (10.10.0.1 <-> 10.10.0.2)"
+    node: labhost
+    via: sh
+    cmd: ip netns exec ns1 ping -c3 -W1 10.10.0.2
+    contains: " 0% packet loss"
+    hint: Verify both ends of the veth pair are UP and addressed 10.10.0.1/24 (ns1) and 10.10.0.2/24 (ns2) with ip -n ns1 -br addr and ip -n ns2 -br addr.
+  - name: "Task 3: br0 bridges ns1 and ns2 in VLAN 10 while isolating ns3 in VLAN 20"
+    node: labhost
+    via: sh
+    cmd: "ip -j -d link show br0 | jq -r '.[0].linkinfo.info_data.vlan_filtering' && ip netns exec ns1 ping -c2 -W1 10.20.0.2 >/dev/null && bridge -j vlan show dev veth-b3 | jq -r '.[0].vlans[] | select(.vlan==20) | .vlan'"
+    regex: "1\n20"
+    hint: Ensure br0 has vlan_filtering 1, veth-b1 and veth-b2 carry VLAN 10 pvid untagged, veth-b3 carries VLAN 20 pvid untagged, and all interfaces are UP.
+  - name: "Task 4: ns1 routes to ns3 via rtr with policy table 100 and vrf-red (table 200)"
+    node: labhost
+    via: sh
+    cmd: "ip netns exec ns1 ping -c2 -W1 10.30.2.2 >/dev/null && ip -j -n rtr rule show | jq -r '[.[] | select(.src==\"10.30.1.0\" and .srclen==24 and .table==\"100\")] | length' && ip -j -n rtr route show vrf vrf-red | jq -r '[.[] | select(.dst==\"10.99.0.0/24\")] | length'"
+    regex: "1\n1"
+    hint: Check ip_forward inside rtr, routes on ns1 and ns3, ip -n rtr rule show, and ip -n rtr route show vrf vrf-red.
+  - name: "Task 5: ns-nat reaches ext (192.168.20.10) through nftables masquerade"
+    node: labhost
+    via: sh
+    cmd: "nft list table ip lab_nat 2>/dev/null | grep -q masquerade && ip netns exec ns-nat ping -c3 -W1 192.168.20.10"
+    contains: " 0% packet loss"
+    hint: Check net.ipv4.ip_forward on labhost, ns-nat's default route via 10.50.0.1, and nft list table ip lab_nat for a postrouting masquerade rule on eth1.
+  - name: "Task 6: hand-built mini-lab clab-h1 reaches clab-r1 over eth1"
+    node: labhost
+    via: sh
+    cmd: "ip -n clab-r1 link show eth1 >/dev/null && ip -n clab-h1 link show eth1 >/dev/null && ip netns exec clab-h1 ping -c3 -W1 192.168.60.1"
+    contains: " 0% packet loss"
+    hint: Verify both clab-r1 and clab-h1 have eth1 UP with 192.168.60.1/24 and 192.168.60.10/24.
+
+tests:
+  - name: "Ping ext from labhost (baseline)"
+    node: labhost
+    cmd: ping -c 4 -W 1 192.168.20.10
+    description: Verifies the baseline uplink from labhost through gw to ext.
+  - name: "Ping ns2 from ns1 over veth (Part 2)"
+    node: labhost
+    cmd: ip netns exec ns1 ping -c 4 -W 1 10.10.0.2
+    description: Tests the point-to-point veth pair between ns1 and ns2.
+  - name: "Ping ns2 from ns1 across br0 (Part 3)"
+    node: labhost
+    cmd: ip netns exec ns1 ping -c 4 -W 1 10.20.0.2
+    description: Tests L2 forwarding in VLAN 10 on Linux bridge br0.
+  - name: "Ping ns3 from ns1 via rtr (Part 4)"
+    node: labhost
+    cmd: ip netns exec ns1 ping -c 4 -W 1 10.30.2.2
+    description: Tests L3 routing and policy table 100 through namespace rtr.
+  - name: "Ping ext from ns-nat with masquerade (Part 5)"
+    node: labhost
+    cmd: ip netns exec ns-nat ping -c 4 -W 1 192.168.20.10
+    record: 1m
+    description: Tests nftables masquerade from private namespace ns-nat out eth1 to ext.
+  - name: "Ping clab-r1 from clab-h1 (Part 6)"
+    node: labhost
+    cmd: ip netns exec clab-h1 ping -c 4 -W 1 192.168.60.1
+    description: Tests the hand-built two-node containerlab-style mini-lab.

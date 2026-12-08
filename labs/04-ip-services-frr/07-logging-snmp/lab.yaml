@@ -1,0 +1,84 @@
+title: "Watching devices: syslog and SNMP"
+level: foundation
+duration: 60
+tags: [syslog, snmp, mib, traps, yang, monitoring, net-snmp, frr]
+summary: Send a router's log messages to a central server, read their severity and facility, ask it for numbers with SNMP get and walk, and have it report a failed link with a trap.
+objectives:
+  - Send a router's log messages to a central server, and read a message's facility and severity from its PRI number
+  - Read values from a router with SNMP get and walk, and explain how a MIB names them
+  - Have the router report events with SNMP traps, and see a failed link arrive as a trap
+  - Explain why SNMPv2c communities aren't security, and move monitoring to SNMPv3 with authentication and encryption
+topology:
+  nodes:
+    pc1: {kind: host, config: pc1.sh, label: "pc1 · office", pos: [60, 190]}
+    r1: {kind: frr, config: r1.conf, init: r1-init.sh, label: "r1 · the router you watch", pos: [270, 190]}
+    nms: {kind: host, config: nms.sh, label: "nms · log and monitoring server", pos: [480, 190]}
+  links:
+    - pc1:eth1 -- r1:eth1
+    - r1:eth2 -- nms:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: office LAN; its link is the one you'll pull
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: pc1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: operations servers (syslog udp 514, SNMP traps udp 162)
+    hosts:
+      - {ip: 192.168.2.1, node: r1, iface: eth2}
+      - {ip: 192.168.2.10, node: nms, iface: eth1}
+
+checks:
+  - name: "Task 1: nms receives r1's log messages"
+    node: nms
+    via: sh
+    cmd: 'grep -m1 "from 192.168.2.1: <" /var/log/remote.log'
+    contains: "from 192.168.2.1"
+    hint: "tcpdump -lni eth1 udp port 514 on nms: does anything arrive? Then ps on r1: is syslogd started with -R, and does FRR log to syslog at all (show logging in vtysh)?"
+  - name: "Task 2: nms reads r1's name over SNMP"
+    node: nms
+    via: sh
+    cmd: 'snmpget -v2c -c lab-ro -t 2 -r 1 192.168.2.1 sysName.0 2>/dev/null || snmpget -v3 -l authPriv -u mon -a SHA-256 -A mon-auth-pass -x AES -X mon-priv-pass -t 2 -r 1 192.168.2.1 sysName.0'
+    contains: "STRING: r1"
+    hint: "Does r1 answer at all (tcpdump on nms eth1, udp port 161)? An agent that doesn't know the community stays silent."
+  - name: "Task 3: nms receives SNMP traps from r1"
+    node: nms
+    via: sh
+    cmd: 'grep -m1 -oE "snmpTrapOID.0 = OID: [A-Za-z0-9:-]+" /var/log/snmptraps.log'
+    contains: "snmpTrapOID"
+    hint: "tail /var/log/snmptraps.log on nms. Which community does snmptrapd accept (cat /etc/snmp/snmptrapd.conf)?"
+  - name: "Task 4: SNMPv3 user mon reads r1 with authentication and privacy, and no v2c community works"
+    node: nms
+    via: sh
+    cmd: 'snmpget -v3 -l authPriv -u mon -a SHA-256 -A mon-auth-pass -x AES -X mon-priv-pass -t 2 -r 1 192.168.2.1 sysName.0 | grep -q "STRING: r1" && for c in lab-ro public; do ! snmpget -v2c -c $c -t 1 -r 0 192.168.2.1 sysName.0 >/dev/null 2>&1 || exit 1; done && echo V3-ONLY'
+    contains: V3-ONLY
+    hint: "grep -E \"^ *(rocommunity|rouser|createUser)\" /etc/snmp/snmpd.conf on r1: which communities and users are left, and at which level?"
+
+tests:
+  - name: "nms: the last log messages"
+    node: nms
+    cmd: tail -n 15 /var/log/remote.log
+    description: Every message r1 sent, one per line, exactly as it arrived.
+  - name: "nms: SNMP get of r1's name, uptime and description"
+    node: nms
+    cmd: snmpget -v2c -c lab-ro 192.168.2.1 sysName.0 sysUpTime.0 sysDescr.0
+    description: Three values, each named by an OID from SNMPv2-MIB.
+  - name: "nms: SNMP walk of r1's interface names"
+    node: nms
+    cmd: snmpwalk -v2c -c lab-ro 192.168.2.1 IF-MIB::ifName
+    description: A walk reads a whole branch of the tree, row by row.
+  - name: "nms: the traps received"
+    node: nms
+    cmd: tail -n 12 /var/log/snmptraps.log
+    description: One entry per trap, with its type and the values it carried.
+  - name: "nms: SNMP get with the community public"
+    node: nms
+    cmd: snmpget -v2c -c public -t 1 -r 0 192.168.2.1 sysName.0
+    description: Part 2's what-if. Nobody configured this community. Does r1 answer?
+  - name: "nms: SNMPv3 get as mon"
+    node: nms
+    cmd: snmpget -v3 -l authPriv -u mon -a SHA-256 -A mon-auth-pass -x AES -X mon-priv-pass 192.168.2.1 sysName.0
+    description: The same question, authenticated and encrypted.

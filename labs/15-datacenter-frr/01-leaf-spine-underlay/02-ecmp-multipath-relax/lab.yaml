@@ -1,0 +1,35 @@
+title: ECMP and multipath relax
+duration: 15
+summary: Enable BGP multipath relax so both leaves load-share traffic across distinct spine ASNs.
+objectives:
+  - Explain why strict BGP multipath ignores equal-length paths from different spine ASNs
+  - Configure maximum-paths and as-path multipath-relax on both leaves and verify active-active forwarding across both spines
+
+checks:
+  - name: "Task 1: leaf1 installs two ECMP next hops to 192.168.2.0/24 via spine1 and spine2"
+    node: leaf1
+    cmd: show ip route 192.168.2.0/24 json
+    jq: '[.["192.168.2.0/24"][0].nexthops[] | select(.active) | .interfaceName] | sort | join(",")'
+    equals: "eth1,eth2"
+    hint: Check `show ip route 192.168.2.0/24` on leaf1; the two paths have different AS_PATHs, so `bgp bestpath as-path multipath-relax` is needed as well as maximum-paths.
+
+  - name: "Task 1: leaf2 installs two ECMP next hops to 192.168.1.0/24 via spine1 and spine2"
+    node: leaf2
+    cmd: show ip route 192.168.1.0/24 json
+    jq: '[.["192.168.1.0/24"][0].nexthops[] | select(.active) | .interfaceName] | sort | join(",")'
+    equals: "eth1,eth2"
+    hint: Check `show ip route 192.168.1.0/24` on leaf2; the two paths have different AS_PATHs, so `bgp bestpath as-path multipath-relax` is needed as well as maximum-paths.
+
+  - name: "Task 1: leaf1 marks both BGP paths to 192.168.2.0/24 as multipath"
+    node: leaf1
+    cmd: show bgp ipv4 unicast 192.168.2.0/24 json
+    jq: '[.paths[] | select(.multipath == true)] | length'
+    equals: 2
+    hint: Check `show bgp ipv4 unicast 192.168.2.0/24` on leaf1 for `multipath` on both paths.
+
+  - name: "Task 1: leaf2 marks both BGP paths to 192.168.1.0/24 as multipath"
+    node: leaf2
+    cmd: show bgp ipv4 unicast 192.168.1.0/24 json
+    jq: '[.paths[] | select(.multipath == true)] | length'
+    equals: 2
+    hint: Check `show bgp ipv4 unicast 192.168.1.0/24` on leaf2 for `multipath` on both paths.

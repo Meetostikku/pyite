@@ -1,0 +1,59 @@
+name: Lab bug
+description: Something went wrong while testing a lab
+title: "[lab-id] short description"
+labels:
+  - bug
+  - lab-content
+body:
+  - type: input
+    id: lab
+    attributes:
+      label: Lab id
+      description: Folder name under labs/, e.g. ospf-01-fundamentals
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      description: Also set the matching sev/ label.
+      options:
+        - sev/1-critical - blocks the lab, no workaround
+        - sev/2-high - wrong result or broken step, workaround exists
+        - sev/3-medium - confusing or partly wrong, learner can continue
+        - sev/4-low - cosmetic, typo, polish
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Commands or clicks, from lab start.
+      value: |
+        1. labctl start <lab-id>
+        2.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual
+      description: Paste output or error text.
+    validations:
+      required: true
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot
+      description: Drag an image here if it helps.
+  - type: input
+    id: found-by
+    attributes:
+      label: Found by
+      description: Your name, or the agent and review file (add the agent-found label).

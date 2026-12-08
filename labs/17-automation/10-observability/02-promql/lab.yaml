@@ -1,0 +1,24 @@
+title: "PromQL for network counters"
+duration: 35
+summary: "Turn byte counters into bits per second with rate(), see why a counter needs a range and how rate() survives a counter reset, then aggregate with sum by() and rank with topk(), and save the results as recording rules."
+objectives:
+  - Explain instant and range vectors, and why rate() needs a range several scrapes long
+  - Compute bits per second from interface byte counters with rate() and irate()
+  - Aggregate and rank series with sum by() and topk()
+  - Save per-interface and per-router bit rates as recording rules
+
+checks:
+  - name: "Task 1: recording rules give bits per second for every router interface (7 series sent)"
+    node: monitor
+    via: sh
+    cmd: curl -s --get --data-urlencode 'query=count(instance_device:node_network_transmit_bits:rate1m) + count(instance_device:node_network_receive_bits:rate1m)' http://127.0.0.1:9090/api/v1/query
+    jq: '.data.result[0].value[1]'
+    equals: "14"
+    hint: "Does /etc/prometheus/prometheus.yml list rule_files, and did you reload (pkill -HUP -x prometheus)? curl -s http://127.0.0.1:9090/api/v1/rules | jq '.data.groups[].rules[] | {name, health, lastError}'."
+  - name: "Task 2: a recording rule gives each router's total bits per second sent (one series per router)"
+    node: monitor
+    via: sh
+    cmd: curl -s --get --data-urlencode 'query=count(router:node_network_transmit_bits:rate1m)' http://127.0.0.1:9090/api/v1/query
+    jq: '.data.result[0].value[1]'
+    equals: "3"
+    hint: "Is the router: rule in /etc/prometheus/rules/network.yml, summed by (router)? promtool check rules /etc/prometheus/rules/network.yml, then reload."

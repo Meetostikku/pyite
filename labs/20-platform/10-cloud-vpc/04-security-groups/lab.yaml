@@ -1,0 +1,21 @@
+title: "Security groups: stateful allow lists"
+duration: 25
+summary: Put a stateful security group on the app servers' interfaces that allows only the web tier, by group rather than by address, and watch connection tracking let the replies back in.
+objectives:
+  - Explain what a security group attaches to, why it only has allow rules, and how it treats replies
+  - Build a security group with nftables, connection tracking and a set of member addresses
+  - Show that a rule that names a group follows the group's members without being edited
+
+checks:
+  - name: "Task 1: web1 reaches app1 on TCP 8080, and port 22 is blocked"
+    node: web1
+    via: sh
+    cmd: "curl -s -m 3 http://10.20.2.10:8080/ >/dev/null && (timeout 4 socat -T1 - TCP:10.20.2.10:22,connect-timeout=2 </dev/null >/dev/null 2>&1 && echo port22-open || echo port22-blocked)"
+    contains: "port22-blocked"
+    hint: On vrouter, chain sg_app_in needs ct state established,related accept, then TCP 8080 from @sg_web_members, then drop; chain forward jumps to it for oifname @sg_app_ports.
+  - name: "Task 2: the load balancer's address 10.20.1.30 is a member of sg-web"
+    node: vrouter
+    via: sh
+    cmd: nft list set inet vpc sg_web_members
+    regex: "elements = \\{[^}]*10\\.20\\.1\\.30"
+    hint: Add the load balancer's address, 10.20.1.30, to the set sg_web_members on vrouter.

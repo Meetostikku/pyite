@@ -1,0 +1,329 @@
+# Route Type 3 (IMET) and ingress replication
+
+## Scenario
+
+Both `leaf1` and `leaf2` now have bridge `br10` (the `tenant-a` Media Access Control Virtual Routing and Forwarding (MAC-VRF) instance) and `vxlan10010` (a Local Area Network (LAN) stretched over Virtual Extensible LAN (VXLAN) with VXLAN Network Identifier (VNI) `10010`) up, yet `leaf1` still has an empty flood list and cannot reach `leaf2`.
+
+Before any server can send an Address Resolution Protocol (ARP) broadcast across the fabric, each VXLAN Tunnel Endpoint (VTEP) must discover which remote VTEPs share VNI `10010`. In this lab you turn on Border Gateway Protocol Ethernet Virtual Private Network (BGP EVPN) for VNI `10010` on `leaf1` and watch Route Type 3 advertise automatically.
+
+| Node | Role | VTEP address | VNI | Route Target (RT) |
+|------|------|---------|-----|-------------------|
+| `leaf1` | Leaf / VTEP | `10.255.0.11` | `10010` | `65500:10010` |
+| `spine1` | Spine / EVPN Route Reflector (RR) | `10.255.0.1` | — | Reflects EVPN routes |
+
+## Concepts for this lab
+
+Both leaves have `br10` and `vxlan10010` ready (`dc-reading-vxlan-evpn-l2` explains the full VXLAN and EVPN Layer 2 stack). Here you connect the bridge domain to BGP EVPN so **Route Type 3** can build the **ingress-replication** flood list.
+
+### BUM traffic and ingress replication
+
+When `h1` (`192.168.10.10`) first tries to reach `h2` (`192.168.10.20`), it broadcasts an ARP request (`ff:ff:ff:ff:ff:ff`). **Broadcast, Unknown Unicast, and Multicast (BUM)** frames have no single destination VTEP. Because this Layer 3 (L3) underlay runs no Protocol Independent Multicast (PIM) or Internet Protocol (IP) multicast routing on the spines, `leaf1` uses **ingress replication** (head-end replication, which FRR abbreviates `HER`): it looks up VNI `10010`'s remote VTEP flood list and creates one unicast VXLAN copy (outer destination `10.255.0.12`, User Datagram Protocol (UDP) port `4789`, VNI `10010`) for every remote VTEP participating in VNI `10010`.
+
+On Linux the flood list lives in the VXLAN device's forwarding table as entries for the all-zeros MAC: `00:00:00:00:00:00 dst 10.255.0.12` means "send a copy of every BUM frame to `10.255.0.12`". One such entry per remote VTEP; `zebra` adds and removes them as Type 3 routes come and go.
+
+Ingress replication trades modest head-end bandwidth for a much simpler underlay. Every spine forwards plain unicast IPv4 packets with zero multicast state, and once hosts learn each other's MAC addresses via EVPN Route Type 2, almost all subsequent traffic travels as single-copy unicast.
+
+```show
+title: Ingress replication, one unicast copy per remote VTEP
+text: Simulated, as it will work once both leaves run EVPN for VNI 10010 (end of the next lab).
+tables:
+  "leaf1: vxlan10010 flood list":
+    columns: [VTEP, VNI]
+    rows:
+      - [10.255.0.12, "10010"]
+simulate:
+  - caption: h1 broadcasts an ARP request for 192.168.10.20, destination MAC ff:ff:ff:ff:ff:ff, and br10 floods it to vxlan10010.
+    send: [{from: h1, to: leaf1, label: "ARP · ff:ff:ff:ff:ff:ff", color: "#e8590c"}]
+  - caption: vxlan10010 makes one unicast VXLAN copy per flood-list entry, here one, outer destination 10.255.0.12, UDP 4789, VNI 10010. With ten remote leaves it would make ten.
+    send: [{path: [leaf1, spine1, leaf2], label: "copy · dst 10.255.0.12", color: "#e8590c"}]
+  - caption: spine1 forwards it as plain unicast with no multicast state. leaf2 decapsulates it and br10 floods it out eth3 to h2.
+    send: [{from: leaf2, to: h2, label: "ARP request", color: "#e8590c"}]
+```
+
+### EVPN Route Type 3 (IMET), Route Distinguisher (RD), and RT
+
+Instead of typing static remote VTEP lists on every leaf, BGP EVPN discovers flood-list peers automatically with **Route Type 3 — Inclusive Multicast Ethernet Tag (IMET)** (Request for Comments (RFC) 7432 §7.3, RFC 8365 §5.1.3). As soon as EVPN is turned on for VNI `10010`, `leaf1` originates a Type 3 route carrying its **Originating Router IP address** (`10.255.0.11`) and an **Ethernet Tag ID** (`0` for a VLAN-based service).
+
+Two BGP identifiers keep multi-tenant EVPN routes distinct and properly scoped. The **Route Distinguisher (RD)** prepends a unique 8-byte prefix to the Network Layer Reachability Information (NLRI) so `leaf1`'s and `leaf2`'s Type 3 routes never collide at the spine Route Reflector. FRR derives it automatically as `<router-id>:<number>` (RFC 7432 §7.9 Type 1 format): here `10.255.0.11:2`, where `2` is a local index FRR picks for this VNI. The **Route Target (RT)** extended community (`65500:10010`) controls membership: any remote leaf that imports a matching RT for its VNI accepts the route and adds `10.255.0.11` to its flood list.
+
+Two additional BGP attributes tell remote leaves *how* to encapsulate BUM frames. The **Provider Multicast Service Interface (PMSI) Tunnel Attribute** carries tunnel type `6` (**Ingress Replication**) and encodes VNI `10010` in its Multiprotocol Label Switching (MPLS) label field (RFC 8365 §5.1.3), while the **BGP Encapsulation Extended Community** carries Tunnel Type `8` (`VXLAN`, RFC 8365 §5.1.3, RFC 9012). FRR prints them as `PMSI Tunnel Type: Ingress Replication, label: 10010` and `ET:8`.
+
+Understanding how RD and RT fail is equally important for troubleshooting. An RD collision bites when two leaves advertise routes that are otherwise identical, such as the same MAC in a Type 2 route or the same prefix in a Type 5 route: with equal RDs the spine Route Reflector sees one route with two paths and reflects only the best, hiding the other leaf. A Type 3 route is safer, because the Originating Router IP is part of its key, so two leaves' Type 3 routes stay distinct even with equal RDs. If the import RT on a remote leaf does not match the export RT, the Type 3 route arrives in the leaf's BGP table yet never reaches its flood list.
+
+```figure
+type: header
+title: EVPN Route Type 3, Inclusive Multicast Ethernet Tag (RFC 7432 §7.3), from leaf1
+fields:
+  - {name: Route Type, bits: 8, value: 3, about: "Which kind of EVPN route this is"}
+  - {name: Length, bits: 8, value: 17, about: "Size in bytes of the route-specific fields that follow"}
+  - {name: Route Distinguisher, short: RD, bytes: 8, value: "10.255.0.11:2", about: "Makes routes from different tenants unique"}
+  - {name: Ethernet Tag ID, bytes: 4, value: 0, about: "Identifies a VLAN within the segment; 0 for a VLAN-based service"}
+  - {name: IP Address Length, bytes: 1, value: 32, about: "Length in bits of the address that follows (32 for IPv4)"}
+  - {name: Originating Router IP Address, short: Originating Router IP, bytes: 4, value: "10.255.0.11", highlight: true, about: "The leaf's VXLAN tunnel endpoint (VTEP) address; remote leaves add it to their flood list"}
+```
+
+### Turning EVPN on in FRR: `advertise-all-vni` and per-VNI Route Targets
+
+FRR has no separate EVPN instance object to create. Under `address-family l2vpn evpn`, one line does the binding:
+
+- `advertise-all-vni` tells `zebra` to report every local VNI (every VXLAN device in a bridge, like `vxlan10010`) to `bgpd`, and tells `bgpd` to run EVPN for each of them. The VNI itself is the EVPN instance; FRR derives its RD and RTs automatically.
+- `vni 10010` opens that VNI's settings, where you can override the automatic values.
+
+The automatic RT is `<AS>:<VNI>`, built from the router's own Autonomous System (AS) number: `65101:10010` on `leaf1`, `65102:10010` on `leaf2`. In a fabric where every leaf has its own Autonomous System Number (ASN), the two values differ. FRR copes with that on its own: when a VNI has no configured import RT, FRR compares only the VNI part of an incoming automatic RT and ignores the AS part, so two FRR leaves would still import each other's routes. Other platforms may compare the whole value, so this lab sets `route-target import 65500:10010` and `route-target export 65500:10010` explicitly, using the shared overlay AS: the value is the same on every leaf and on every vendor. (FRR's `autort rfc8365-compatible` changes only the format of the automatic RT: it sets the RFC 8365 §5.1.2.1 type field to VXLAN, so the value matches what RFC 8365-style platforms build.)
+
+```show
+title: Automatic Route Targets differ across per-leaf ASNs
+text: Simulated. leaf1 is AS 65101 and leaf2 AS 65102 in the underlay.
+tables:
+  "leaf2: flood list for VNI 10010":
+    columns: [VTEP]
+    rows: []
+simulate:
+  - caption: With automatic values, leaf1 exports its Type 3 with RT 65101:10010, built from its own AS.
+    send: [{path: [leaf1, spine1, leaf2], label: "type 3 · RT 65101:10010", color: "#1c7ed6"}]
+  - caption: leaf2's automatic import RT is 65102:10010. FRR compares only the VNI part of automatic RTs, so two FRR leaves would still match; a platform that compares the whole value would leave the route unimported and the flood list empty.
+    ports: {leaf2:eth1: {text: RT mismatch, tone: bad}}
+  - caption: With route-target import and export 65500:10010 set on both leaves, the RTs match and 10.255.0.11 joins leaf2's flood list.
+    send: [{path: [leaf1, spine1, leaf2], label: "type 3 · RT 65500:10010", color: "#1c7ed6"}]
+    ports: {leaf2:eth1: {text: imported, tone: ok}}
+    tables: {"leaf2: flood list for VNI 10010": {set: [["10.255.0.11"]]}}
+```
+
+<details class="deeper"><summary>Going deeper: the life of a Type 3 route, and what ingress replication costs</summary>
+
+**What makes a Type 3 route unique.** Its key is the RD, the Ethernet Tag and the Originating Router's IP address (RFC 7432 §7.3). So each leaf sends exactly one per EVPN instance, and because the originating address is in the key, the reflector keeps every leaf's route side by side.
+
+**When it appears and disappears.** A leaf originates the route when the VNI comes up with EVPN enabled, whether or not any host is attached, and withdraws it when the VNI is removed or EVPN is turned off for it. The flood list on every other leaf follows: a withdrawal removes that VTEP from `bridge fdb show dev vxlan10010` (the all-zeros MAC entries) within the time BGP takes to propagate one message.
+
+**The PMSI Tunnel attribute** (RFC 6514 §5) travels with it and says how to send flooded traffic:
+
+| Field | Size | In leaf1's route |
+|---|---|---|
+| Flags | 1 byte | 0 |
+| Tunnel Type | 1 byte | 6, Ingress Replication |
+| MPLS Label | 3 bytes | 10010, the VNI to stamp on the copies (RFC 8365 §5.1.3) |
+| Tunnel Identifier | 4 bytes | `10.255.0.11`, the address to send the copies to |
+
+The Originating Router's IP and the Tunnel Identifier are the same address here. They can differ: some designs advertise a shared "anycast" VTEP address for a pair of leaves, and the Tunnel Identifier then says where copies really go.
+
+**The cost.** Ingress replication makes the *sending* leaf do all the copying. One ARP broadcast in a VNI stretched over *N* leaves costs *N − 1* packets on the sender's uplinks. A storm of 10,000 broadcasts a second in a VNI on 100 leaves becomes almost a million packets a second leaving one leaf, which is why leaves rate-limit BUM traffic on access ports (storm control) and why ARP suppression, which answers ARP locally from EVPN-learned addresses, matters more as fabrics grow.
+
+</details>
+
+### Reading the `show` output in this lab
+
+`show bgp l2vpn evpn vni` on `leaf1` lists each VNI EVPN is running: `Type` (`L2`), `RD`, `Import RT`, `Export RT`. A `*` in front means the VNI is backed by a real kernel device.
+
+`show bgp l2vpn evpn route type multicast` on `spine1` lists Type 3 routes, grouped by RD:
+
+| Field | Meaning |
+|---|---|
+| `Route Distinguisher: 10.255.0.11:2` | The RD: which leaf (and which VNI on it) the routes below belong to |
+| `*>` | `*` valid next hop; `>` best path, the one reflected to other clients |
+| `[3]:[0]:[32]:[10.255.0.11]` | The NLRI: route type `3`, Ethernet Tag `0`, address length `32`, Originating Router IP `10.255.0.11` |
+| `10.255.0.11` (under it) | The BGP next hop, preserved by the Route Reflector: the VTEP to send BUM copies to |
+| `LocPrf 100` / `Path i` | iBGP `LOCAL_PREF` and an empty `AS_PATH` with origin `i` |
+| `RT:65500:10010 ET:8` | The Route Target and the encapsulation (Tunnel Type `8`, VXLAN) |
+
+Add the RD to see a single route in detail: `show bgp l2vpn evpn route rd 10.255.0.11:2 type multicast`.
+
+## Before you start
+
+- `dc-evpn-vxlan-l2-vxlan-mac-vrf-frr`: the VXLAN device and the `tenant-a` bridge (MAC-VRF).
+
+## How Route Type 3 builds the flood list
+
+Because Route Type 3 advertises VTEP membership in VNI `10010`, `leaf1` originates it the moment EVPN is turned on for the VNI—even before any host sends a single frame.
+
+```mermaid
+sequenceDiagram
+  participant L1 as leaf1 (10.255.0.11)
+  participant S1 as spine1 (EVPN RR)
+  participant L2 as leaf2 (10.255.0.12)
+  L1->>S1: EVPN Type 3 IMET (VNI 10010, RT 65500:10010)
+  S1->>L2: Reflect Type 3 IMET (next-hop 10.255.0.11)
+  Note over L2: Wait until leaf2 runs EVPN for VNI 10010
+```
+
+```show
+title: EVPN Route Type 3 (IMET) advertisement from leaf1
+text: Step through leaf1 advertising its Type 3 IMET route to spine1 and spine1 reflecting it toward leaf2.
+simulate:
+  - caption: As soon as EVPN is on for VNI 10010, leaf1 advertises a Type 3 route that says "I am a VTEP for VNI 10010, send me flooded traffic". No host has to send anything first.
+    send:
+      - {from: leaf1, to: spine1, label: "Type 3 IMET (VNI 10010)", color: "#1c7ed6", pdu: {proto: BGP UPDATE (EVPN), Route type: 3 (IMET), RD: "10.255.0.11:2", Originator IP: 10.255.0.11, RT: "65500:10010", Next hop: 10.255.0.11, Tunnel: ingress replication}, tag: [Route type, RT]}
+  - caption: spine1, the route reflector, passes it on to leaf2 without changing the next hop, so 10.255.0.11 is still the VTEP to flood toward. leaf2 only uses it once it runs EVPN for VNI 10010 itself.
+    send:
+      - {from: spine1, to: leaf2, label: "Reflect Type 3 (NH 10.255.0.11)", color: "#2b8a3e", pdu: {proto: BGP UPDATE (EVPN), Route type: 3 (IMET), RD: "10.255.0.11:2", RT: "65500:10010", Next hop: 10.255.0.11, Originator ID: 10.255.0.11}, tag: [Route type, Next hop]}
+```
+
+**Predict.** Once you turn on EVPN for VNI `10010` on `leaf1` *only* (leaving `leaf2` unconfigured), will `spine1` hold `leaf1`'s Type 3 IMET route? Will `leaf1`'s VXLAN flood list already contain `10.255.0.12`?
+
+**Task 1.** On `leaf1` only, turn on `advertise-all-vni` and give VNI `10010` the import and export Route Target `65500:10010`.
+
+```on:leaf1
+configure terminal
+router bgp 65101
+ address-family l2vpn evpn
+  advertise-all-vni
+  vni 10010
+   route-target import 65500:10010
+   route-target export 65500:10010
+  exit-vni
+ exit-address-family
+end
+show bgp l2vpn evpn vni
+show evpn vni 10010
+```
+
+```text
+Advertise All VNI flag: Enabled
+BUM flooding: Head-end replication
+Number of L2 VNIs: 1
+Flags: * - Kernel
+  VNI        Type RD                    Import RT                 Export RT                 ...
+* 10010      L2   10.255.0.11:2         65500:10010               65500:10010               ...
+
+VNI: 10010
+ Type: L2
+ Bridge: br10
+ VxLAN interface: vxlan10010
+ Local VTEP IP: 10.255.0.11
+ No remote VTEPs known for this VNI
+```
+
+`zebra` now uses VNI `10010` (it found `vxlan10010` and its bridge `br10`), and `bgpd` built an RD and took your RTs. No remote VTEPs yet.
+
+Inspect `spine1`'s EVPN Type 3 table—`leaf1` (`10.255.0.11`) advertised its IMET route right away, even with zero host traffic:
+
+```on:spine1
+show bgp l2vpn evpn route type multicast
+```
+
+```vendors
+eos:
+  cmd: show bgp evpn route-type imet
+  doc: https://www.arista.com/en/um-eos/eos-ethernet-vpn-evpn
+```
+
+```text
+   Network          Next Hop            Metric LocPrf Weight Path
+                    Extended Community
+Route Distinguisher: 10.255.0.11:2
+ *>  [3]:[0]:[32]:[10.255.0.11]
+                    10.255.0.11                   100      0 i
+                    RT:65500:10010 ET:8
+
+Displayed 1 prefixes (1 paths) (of requested type)
+```
+
+Look at the one route in detail:
+
+```on:spine1
+show bgp l2vpn evpn route rd 10.255.0.11:2 type multicast
+```
+
+```text
+BGP routing table entry for 10.255.0.11:2:[3]:[0]:[32]:[10.255.0.11]
+Paths: (1 available, best #1)
+  Advertised to peers:
+  10.255.0.11 10.255.0.12
+  Route [3]:[0]:[32]:[10.255.0.11]
+  Local, (Received from a RR-client)
+    10.255.0.11 from 10.255.0.11 (10.255.0.11)
+      Origin IGP, localpref 100, valid, external, best (First path received)
+      Extended Community: RT:65500:10010 ET:8
+      PMSI Tunnel Type: Ingress Replication, label: 10010
+```
+
+`Received from a RR-client` and `Advertised to peers: ... 10.255.0.12`: `spine1` reflects the route to `leaf2` (and back to `leaf1`, which drops it on seeing its own router ID as `ORIGINATOR_ID`). `Local` means an empty `AS_PATH`: the overlay behaves as one AS even though FRR labels the session `external`. The PMSI line says "replicate BUM frames to me by ingress replication, using VNI `10010`".
+
+`leaf2` already holds the route too (`show bgp l2vpn evpn route type multicast` on `leaf2` lists it twice, once from each spine). But `leaf2` doesn't run EVPN for VNI `10010` yet, so nothing imports it: BGP keeps the route, and `zebra` never hears about it.
+
+### What happened
+
+Turning on `advertise-all-vni` made `zebra` report VNI `10010` to `bgpd`, which derived the RD `10.255.0.11:2` from its router ID and immediately advertised a Route Type 3 IMET update tagged with `RT:65500:10010` to both spine Route Reflectors. Because `leaf2` has not turned on EVPN yet, `leaf1`'s flood list is still empty (`No remote VTEPs known for this VNI`)—we complete the pair in the next lab.
+
+```show
+title: Task 1 on leaf1 only, a one-sided flood list
+text: Simulated. What changed when advertise-all-vni went on, on leaf1 only.
+tables:
+  "Flood lists for VNI 10010":
+    columns: [leaf, remote VTEPs]
+    rows:
+      - [leaf1, "(none known)"]
+      - [leaf2, "(EVPN off)"]
+simulate:
+  - caption: zebra reports VNI 10010 to bgpd, which derives RD 10.255.0.11:2 and sends a Type 3 route to both route reflectors at once, with no host traffic needed.
+    send:
+      - {from: leaf1, to: spine1, label: "type 3 · 10.255.0.11", color: "#1c7ed6"}
+      - {from: leaf1, to: spine2, label: "type 3 · 10.255.0.11", color: "#1c7ed6"}
+  - caption: The spines reflect it to leaf2, which isn't running EVPN for the VNI yet and does nothing with it.
+    send: [{from: spine1, to: leaf2, label: "type 3 · NH .11", color: "#1c7ed6"}]
+    ports: {leaf2:eth1: {text: not imported, tone: warn}}
+  - caption: leaf2 has sent no Type 3 of its own, so leaf1 still has no remote VTEPs. Each flood list holds only the VTEPs it heard from.
+```
+
+<details class="deeper"><summary>Going deeper: automatic Route Distinguishers and Route Targets on FRR</summary>
+
+FRR builds each VNI's RD as `<router-id>:<index>`, where the index is a small number FRR allocates per VNI on that router, so the same VNI can carry different numbers on different leaves. That's fine: an RD only needs to be unique, not meaningful. You can set one with `rd 10.255.0.11:10010` under `vni 10010` if you prefer readable values.
+
+The automatic RT is `<AS>:<VNI>` (RFC 8365 §5.1.2.1 describes the same idea with a 2-byte AS), which suits fabrics where every leaf shares one AS. With per-leaf ASNs, FRR still matches automatic RTs, because it ignores the AS part on import; for a fabric that mixes vendors, set the RT explicitly (as here). Other platforms make the same choice in their own words: Nokia SR Linux derives the RD from the system address and an EVI number and lets you set the RT under `bgp-vpn`; Arista switches set both under `router bgp` / `vlan 10`.
+
+</details>
+
+```quiz
+question: "After Task 1 (leaf1 only), does spine1 hold leaf1's Type 3 route, and does leaf1's flood list contain 10.255.0.12?"
+choices:
+  - text: "spine1 holds the route, but leaf1's flood list is empty"
+    correct: true
+    why: "leaf1 advertises its Type 3 straight away; its flood list fills only from other leaves' Type 3 routes."
+  - text: "Both, because advertise-all-vni learns every VTEP"
+    why: "advertise-all-vni announces leaf1's own VNIs; it learns nothing until other leaves advertise theirs."
+  - text: "Neither, because Type 3 waits for host traffic"
+    why: "Type 3 announces VNI membership as soon as EVPN runs for the VNI."
+```
+
+```quiz
+question: "Without the explicit route-target lines, what RT would leaf1 export, and would an FRR leaf2 still import it?"
+choices:
+  - text: "leaf1 exports 65101:10010; FRR on leaf2 still imports it, because it matches automatic RTs on the VNI part only"
+    correct: true
+    why: "The values differ, but FRR ignores the AS part of automatic RTs on import. The lab sets 65500:10010 so every vendor matches."
+  - text: "The automatic RDs collide"
+    why: "RDs use each leaf's router ID, so they're unique; import is decided by the RT, not the RD."
+  - text: "The spines filter Type 3 routes by default"
+    why: "Route reflectors pass EVPN routes on without filtering on RTs."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check dc-evpn-vxlan-l2-route-type-3-imet-frr
+```
+
+## Security lens
+
+- Under ingress replication, a single broadcast storm from a compromised host on `leaf1` multiplies by the number of remote VTEPs in the Type 3 flood list, amplifying traffic across the underlay.
+- A misconfigured Route Target (import or export) can accidentally merge two separate tenants' broadcast domains across the fabric.
+- Notice it: `show evpn vni 10010` lists an unexpected remote VTEP, or `show bgp l2vpn evpn route type multicast` shows an unfamiliar originator.
+- Stop it: apply storm-control rate limits on host access ports, enable EVPN ARP suppression (`neigh_suppress` on the VXLAN bridge port) so leaves answer known ARP requests locally, and generate Route Targets from automation templates rather than manual typing.
+
+## Further consideration
+
+1. At 10 leaves ingress replication makes 9 copies per broadcast; at 400 leaves in one shared Layer 2 segment it makes 399 copies on one uplink. When do operators switch to underlay multicast for BUM traffic, and why do most designs still stick with ingress replication plus ARP suppression?
+2. Every VNI uses both a Route Distinguisher (`10.255.0.11:2`) and a Route Target (`65500:10010`). What breaks at the spine Route Reflector if `leaf1` and `leaf2` accidentally share the *same* RD?
+3. If you had left the Route Targets automatic, which RT would `leaf1` export and `leaf2` import, and what would `show evpn vni 10010` on each leaf show after the next lab?
+
+## Reference
+
+- [RFC 7432 §7.3 & §7.9](https://www.rfc-editor.org/rfc/rfc7432#section-7.3): EVPN Route Type 3 (IMET) and Route Distinguisher / Route Target semantics
+- [RFC 8365 §5.1.3](https://www.rfc-editor.org/rfc/rfc8365#section-5.1.3): VXLAN encapsulation extended community (Tunnel Type 8), ingress replication, and auto-derived RTs
+- [RFC 9012 §3.1](https://www.rfc-editor.org/rfc/rfc9012#section-3.1): BGP Tunnel Encapsulation Attribute and Tunnel Type registry
+- [FRR EVPN documentation](https://docs.frrouting.org/en/latest/evpn.html): `advertise-all-vni`, per-VNI `rd` and `route-target`
+- [RFC 6514 §5](https://www.rfc-editor.org/rfc/rfc6514#section-5): BGP Encodings and Procedures for Multicast in MPLS/BGP IP VPNs
+- [RFC 8365 §5.1.2.1](https://www.rfc-editor.org/rfc/rfc8365#section-5.1.2.1): A Network Virtualization Overlay Solution Using Ethernet VPN (EVPN), auto-derived RT format (2-octet AS only)
+- [FRR 10.4 source, bgpd/bgp_evpn.c](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_evpn.c): `form_auto_rt` builds `<AS>:<VNI>`; `map_vni_to_rt` and `mask_ecom_global_admin` match automatic RTs on the local-admin (VNI) part only
+- [FRR 10.4 source, bgpd/bgp_evpn_vty.c](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_evpn_vty.c): the `autort rfc8365-compatible` command

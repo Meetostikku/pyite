@@ -1,0 +1,14 @@
+title: "SACK and RACK-TLP"
+duration: 20
+summary: Read the SACK blocks that tell a sender exactly what's missing, then switch SACK off and watch recovery fall back to 1990s rules.
+objectives:
+  - Explain what a SACK block tells the sender that a cumulative ACK can't
+  - Explain how RACK detects loss by time and how a tail loss probe rescues the end of a burst
+
+checks:
+  - name: "Task 1: client recovered lost segments without SACK (Reno recovery)"
+    node: client
+    via: sh
+    cmd: nstat -az TcpExtTCPRenoRecovery | awk '/TcpExt/ {print ($2>0)?"recovered":"none"}'
+    contains: "recovered"
+    hint: Is net.ipv4.tcp_sack 0 on client? Then run the upload again and read nstat -az TcpExtTCPRenoRecovery.

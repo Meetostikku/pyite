@@ -1,0 +1,14 @@
+title: "Bytes, round trips and the retransmission timeout"
+duration: 25
+summary: Follow bytes and cumulative ACKs in a capture, read the round-trip time TCP measures, then cut the link and watch the timeout double.
+objectives:
+  - Explain that TCP numbers bytes and that one ACK covers everything before it
+  - Explain how TCP sets its retransmission timeout from the measured round trip, and why it doubles
+
+checks:
+  - name: "Task 1: client timed out and retransmitted while the link was cut"
+    node: client
+    via: sh
+    cmd: nstat -az TcpExtTCPTimeouts | awk '/TcpExt/ {print ($2>0)?"timed out":"never"}'
+    contains: "timed out"
+    hint: Start the trickle on client first, then black out r1 eth2 with loss 100% for a few seconds. nstat -az TcpExtTCPTimeouts on client.

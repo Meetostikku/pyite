@@ -1,0 +1,11 @@
+type: reading
+title: "WANs and VPNs: joining sites together"
+level: intermediate
+duration: 20
+tags: [wan, vpn, leased-line, mpls, internet, overlay, underlay, tunnel, gre, ipsec, wireguard, sd-wan]
+summary: Why an organisation with more than one building needs a Wide Area Network, the two ways to buy one (a private service from a carrier, or a VPN over the Internet), what an overlay and an underlay are, and a map of this module's labs.
+objectives:
+  - Explain what a WAN is for and why it is bought from a carrier rather than built
+  - Compare a carrier's private WAN with a VPN over the Internet on cost, privacy, guarantees and set-up time
+  - Explain the words underlay, overlay and tunnel, and what a tunnel adds to every packet
+  - Name the VPN families this module builds (IPsec, WireGuard, DMVPN-style hub and spoke, SD-WAN) and when each fits

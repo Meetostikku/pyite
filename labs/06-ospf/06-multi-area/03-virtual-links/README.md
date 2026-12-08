@@ -1,0 +1,301 @@
+# The Backbone Rule and Virtual Links
+
+## Scenario
+
+Area 1 and Area 2 now exchange summarized routes across Area 0, yet host `h1` (`192.168.1.10` in Area 1) still cannot reach host `h2` (`192.168.2.10` in **Area 3**). `r4` connects Area 2 to Area 3 with no direct link to Area 0, so it refuses to relay Area 3's routes. In this lab you stretch Area 0 across transit Area 2 with an Open Shortest Path First (OSPF) **Virtual Link** between `r3` and `r4` and restore end-to-end reachability.
+
+| Node | Platform | Role | Loopback (Router ID) | Interfaces |
+|------|----------|------|----------------------|------------|
+| `h1` | Host | Area 1 client | — | `eth1` `192.168.1.10/24` (gw `192.168.1.1`) |
+| `r3` | FRRouting (FRR) | ABR (Area 0 ↔ Area 2) | `10.255.0.3/32` (`lo`) | `eth1` `10.0.2.1/31` → r2 (Area 0), `eth2` `10.0.3.0/31` → r4 (Area 2) |
+| `r4` | FRR | Area 2 ↔ Area 3 border | `10.255.0.4/32` (`lo`) | `eth1` `10.0.3.1/31` → r3 (Area 2), `eth2` `192.168.2.1/24` → h2 (Area 3) |
+| `h2` | Host | Area 3 server | — | `eth1` `192.168.2.10/24` (gw `192.168.2.1`) |
+
+## Concepts for this lab
+
+In `ospf-multi-area-abr-summary` and `ospf-multi-area-summarization` you saw how Area Border Routers (ABRs) connect non-backbone areas through Area 0; for the full theory, read `ospf-reading-areas-external-and-stubs`. This lab adds the **RFC 3509 active-Area-0 ABR requirement** and **OSPF Virtual Links (RFC 2328 §15)**.
+
+### Why a router touching Area 2 and Area 3 is not an ABR
+
+Under Request for Comments (RFC) 3509 (the modern ABR model used by FRR and Nokia SR Linux), a router is only an active ABR if it has an **active attachment to Area `0.0.0.0`**. Without Area 0, `r4` sits on Area 2 and Area 3 yet refuses to originate Type 3 Summary Link-State Advertisements (Summary-LSAs) between them, stranding `h2` (`192.168.2.0/24`). The same rule breaks a partitioned Area 0 if a backbone link fails and splits Area 0 into two islands.
+
+Step through how `h2`'s subnet gets stuck at `r4` today:
+
+```show
+title: r4 touches two areas but isn't an ABR
+text: r4 has eth1 in Area 2 and eth2 in Area 3, and no Area 0 link anywhere.
+simplifies: Shows only 192.168.2.0/24; Hellos and the Area 2 Router-LSAs are left out.
+start:
+  ports:
+    r4:eth1: {text: Area 2, tone: info}
+    r4:eth2: {text: Area 3, tone: info}
+tables:
+  "Who knows 192.168.2.0/24":
+    columns: [router, "knows it?"]
+    rows:
+      - [r4, "yes, intra-area (Area 3)"]
+      - [r3, "no"]
+      - [r1, "no"]
+simulate:
+  - caption: r4 learns 192.168.2.0/24 on eth2, which is in Area 3. It is an intra-area route there.
+  - caption: To pass it into Area 2, r4 would have to originate a Type 3 Summary-LSA. Under RFC 3509, only a router with an active Area 0 attachment does that, and r4 has none.
+    ports: {r4:eth1: {text: not an ABR, tone: bad}}
+  - caption: So nothing about Area 3 crosses eth1. r3, r2 and r1 never learn 192.168.2.0/24, and a ping from h1 with destination 192.168.2.10 dies at the first router without a route.
+    send: [{path: [h1, r1], label: "dst 192.168.2.10", color: "#e8590c", drop: no route}]
+```
+
+### How an OSPF Virtual Link works step by step
+
+**RFC 2328 §15** lets two routers stretch Area 0 across a normal (non-stub) **transit area** (Area 2 here) using an **OSPF Virtual Link**, which behaves like a logical unnumbered point-to-point Area `0.0.0.0` interface (`VLINK0` in FRR):
+
+1. **Transit-area SPF lookup:** You configure only the peer's **Router ID** (`10.255.0.3` ↔ `10.255.0.4`) and the transit area (`0.0.0.2`). Each endpoint runs normal Shortest Path First (SPF) inside Area 2 to discover the peer's closest interface Internet Protocol (IP) address and the cumulative transit-area cost.
+2. **Unicast Area 0 peering:** Using those discovered IP addresses (`10.0.3.0 ↔ 10.0.3.1`), both routers exchange **unicast** OSPF Hellos, Database Description (DD) packets, and LSAs carrying **`Area ID = 0.0.0.0`** in the common header — routed across any intermediate transit routers by normal IP forwarding rather than sent to multicast `224.0.0.5`.
+3. **Dynamic cost and LSA flags:** The virtual link's Area 0 metric is never statically configured; it automatically equals the transit-area SPF cost. For example, if two hops across transit Area 2 cost `10 + 15 = 25`, the virtual link appears in Area 0 as a single **Link Type 4 (Virtual Link)** edge of cost `25` inside both routers' Area 0 Router-LSAs. Both endpoints also set the **`V`-bit** (`0x4`, `VL-endpoint`) in their transit-area Router-LSAs. A V-bit anywhere in Area 2 marks the area as **transit-capable** (RFC 2328 §16.1), which lets the ABRs in it use Area 2's own summaries to find shorter paths for backbone traffic (§16.3): data follows the real Area 2 shortest path, not necessarily the virtual link.
+
+```mermaid
+flowchart LR
+  A1["Area 1"] --- A0["Area 0"]
+  A0 --- R3["r3 (ABR)"]
+  R3 -- "Area 2 (transit)" --- R4["r4 (ABR via VLINK0)"]
+  R3 -. "VLINK0 (unicast Area 0)" .- R4
+  R4 --- A3["Area 3 (h2)"]
+```
+
+Step through how a virtual link takes its cost and flags from the transit area:
+
+```show
+title: VLINK0's cost follows the transit area
+text: Nobody configures a cost on a virtual link. r3 reads it off its own Area 2 SPF.
+simplifies: The adjacency over VLINK0 is assumed up; one cost change shows the cost tracking it.
+tables:
+  "r3: VLINK0 to 10.255.0.4":
+    columns: [item, value]
+    rows:
+      - [peer address (Area 2 SPF), 10.0.3.1]
+      - [Area 0 metric, "10"]
+simulate:
+  - caption: r3's SPF over Area 2 finds r4 one hop away out eth2, at cost 10, reached at 10.0.3.1. That becomes VLINK0's peer address and its Area 0 metric.
+    ports: {r3:eth2: {text: VLINK0 · 10, tone: ok}}
+  - caption: r3 lists a virtual link (link type 4) to 10.255.0.4 with metric 10 in its Area 0 Router-LSA and floods it into Area 0, where r2 can now compute a path to r4.
+    send: [{from: r3, to: r2, label: "Type 1 · Area 0 · VL 10", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.3, Area: 0.0.0.0, LSA: Router-LSA 10.255.0.3, New link: virtual 10.255.0.4, Link metric: 10}, tag: [New link, Link metric], color: "#1c7ed6"}]
+  - caption: In its Area 2 Router-LSA, r3 sets the V-bit (VL-endpoint) next to the B-bit, telling Area 2 that backbone traffic crosses it.
+    send: [{from: r3, to: r4, label: "Type 1 · Area 2 · B+V", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.3, Area: 0.0.0.2, LSA: Router-LSA 10.255.0.3, Flags: B (ABR) + V (VL endpoint)}, tag: [Flags], new: [Flags], color: "#1c7ed6"}]
+  - caption: If eth2's cost were raised to 25, r3's Area 2 SPF would change, and VLINK0's Area 0 metric would follow to 25 by itself, re-flooded in a new Router-LSA.
+    ports: {r3:eth2: {text: VLINK0 · 25, tone: warn}}
+    tables: {"r3: VLINK0 to 10.255.0.4": {set: [[Area 0 metric, "25"]]}}
+```
+
+<details class="deeper"><summary>Going deeper: the virtual link's life cycle (RFC 2328 §15, §9.5)</summary>
+
+A virtual link is an interface whose state is driven by the transit area's routing table, not by a
+cable:
+
+1. **Up.** After each SPF run in Area 2, the router looks up the other endpoint's Router ID. When a
+   route to it exists, the virtual interface goes to `Point-to-point` and takes that route's cost
+   as its Area 0 metric, the local address on that route as its source, and the peer's address from
+   the peer's Area 2 Router-LSA as its destination.
+2. **Hellos.** Unicast to the peer's address, Area ID `0.0.0.0`, with the Network Mask field set to
+   `0.0.0.0` (there is no subnet). Hello and dead intervals must still match on both ends.
+3. **Adjacency.** A normal database exchange, with the Interface Maximum Transmission Unit (MTU) field set to `0` in the DD packets, since the
+   path's MTU is unknown. Then `Full`, and both endpoints list a type 4 link in their Area 0
+   Router-LSAs.
+4. **Down.** If Area 2's SPF loses the route to the peer, the virtual interface goes `Down` at
+   once, without waiting for the dead interval, and the Area 0 link disappears.
+
+Because the endpoints are named by Router ID, not address, the link survives renumbering in Area 2
+and reroutes by itself when an Area 2 path fails. Because its packets cross several hops, they are
+not protected by a Time to Live (TTL) of 1 like ordinary OSPF packets, which is why the Security lens asks for
+authentication on it.
+
+A virtual link can also heal a **partitioned backbone**: if a failure splits Area 0 in two, a
+virtual link through a non-backbone area that touches both halves joins them again.
+
+</details>
+
+### Reading `show ip ospf database router` for Virtual Links
+
+In `show ip ospf database router 10.255.0.3`, look at two sections: under `Area 0.0.0.0`, `Link connected to: a Virtual Link` lists `r4`'s Router ID (`10.255.0.4`), the outgoing IP interface address (`10.0.3.0`), and the dynamic transit-area SPF cost (`TOS 0 Metric: 10`); under `Area 0.0.0.2`, `Flags: 0x5 : ABR VL-endpoint` confirms both the `B`-bit (`0x1`) and `V`-bit (`0x4`) are set. In `show ip ospf interface VLINK0`, `State Point-To-Point` and `Area 0.0.0.0 (BACKBONE)` verify the logical backbone adjacency.
+
+## Before you start
+
+- `ospf-multi-area-summarization`: ABR summarization and multi-area Link-State Databases (LSDBs).
+
+## The Backbone Rule and Virtual Links
+
+Inspect `r4` right now:
+
+```on:r4
+show ip ospf
+show ip ospf database
+```
+
+`r4` sits on **two** areas (`Area 2` and `Area 3`), yet it does **not** advertise `192.168.2.0/24` into Area 2 because it lacks an active Area `0.0.0.0` attachment. Now you bridge that gap with `VLINK0`.
+
+<details class="deeper"><summary>Going deeper: DoNotAge LSAs, SR Linux interop, and FRR commands</summary>
+
+- **DoNotAge (DNA) LSAs (RFC 1793):** RFC 1793 §3.4 says a router that implements demand-circuit support always treats its virtual links as demand circuits, so LSAs sent over them can be marked `DoNotAge` and aren't refreshed every 30 minutes across the transit area. Demand-circuit support is optional; without it, RFC 2328 refreshes LSAs over a virtual link like any other. Virtual links cannot traverse a Stub or Not-So-Stubby Area (NSSA): RFC 2328 §15 requires a transit area that carries the full routing information.
+- **SR Linux 25.10 vs FRR 10.4:** SR Linux 25.10 does not implement virtual-link termination, reflecting modern practice to redesign Area 0 or use a Generic Routing Encapsulation (GRE) tunnel. However, SR Linux's Area 0 Shortest Path First (SPF) (`r2`) still traverses FRR's Type 4 Virtual Link records seamlessly.
+- **FRR show commands:** FRR 10.4 has no `show ip ospf virtual-links`; inspect virtual links as `VLINK0` under `show ip ospf interface` and `show ip ospf neighbor`.
+
+</details>
+
+**Predict.** Once `r3` and `r4` bring up `VLINK0` across Area 2, will their virtual-link Hellos use multicast `224.0.0.5` or unicast, and which Area ID will appear inside those Hellos?
+
+**Task 1.** Configure an OSPF virtual link across transit Area `0.0.0.2` between `r3` (`10.255.0.3`) and `r4` (`10.255.0.4`):
+
+```on:r3
+configure terminal
+router ospf
+ area 0.0.0.2 virtual-link 10.255.0.4
+exit
+end
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    router ospf 1
+     area 2 virtual-link 10.255.0.4
+  doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr3-fwd/ospf/ospf-configuration-guide/ospf.html
+sros:
+  cmd: /configure router "Base" ospf 0 area 0.0.0.0 virtual-link 10.255.0.4 transit-area 0.0.0.2
+  doc: https://documentation.nokia.com/sr/23-10-2/books/unicast-routing-protocols/ospf-unicast-routing-protocols.html
+```
+
+```on:r4
+configure terminal
+router ospf
+ area 0.0.0.2 virtual-link 10.255.0.3
+exit
+end
+```
+
+Verify `VLINK0`, the Type 4 Virtual Link record in `r3`'s Router-LSA, and end-to-end reachability from `h1` to `h2`:
+
+```on:r3
+show ip ospf neighbor
+show ip ospf interface VLINK0
+show ip ospf database router 10.255.0.3
+```
+
+```on:r1
+show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24
+```
+
+```bash on:h1
+ping -c 3 192.168.2.10
+traceroute -n -q1 -w1 192.168.2.10
+```
+
+In `show ip ospf database router 10.255.0.3`, confirm both the Area 0 Virtual Link entry and the Area 2 `VL-endpoint` (`V`-bit) flag:
+
+```text
+                Router Link States (Area 0.0.0.0)
+  Flags: 0x1 : ABR
+    Link connected to: a Virtual Link
+     (Link ID) Neighboring Router ID: 10.255.0.4
+     (Link Data) Router Interface address: 10.0.3.0
+       TOS 0 Metric: 10
+
+                Router Link States (Area 0.0.0.2)
+  Flags: 0x5 : ABR VL-endpoint
+```
+
+Open **Capture** on `r3:eth2` (**OSPF** preset) to see **unicast** `10.0.3.1 ↔ 10.0.3.0` OSPF Hellos carrying `Area ID: 0.0.0.0` alongside the multicast `224.0.0.5` Area 2 Hellos, and run **Ping h1 → h2** in **Tests**.
+
+### What happened
+
+Bringing up `VLINK0` gave `r4` an active Area `0.0.0.0` attachment (a virtual link counts as up once Area 2's SPF finds a route to `r3`, and it reached `Full` with `r3`), promoting `r4` into a true RFC 3509 ABR. `r4` immediately originated a Type 3 Summary-LSA for Area 3 (`192.168.2.0/24`) into Area 0 over the virtual link.
+
+`r2` (SR Linux) received `r3`'s Type 4 Virtual Link record and `r4`'s Area 0 Router-LSA, computed a path to `r4` across Area 0 (cost `20`), and injected `192.168.2.0/24` into Area 1 (`r1` total cost `40`). Even though SR Linux cannot terminate virtual links itself, its Area 0 SPF traverses FRR's Type 4 Virtual Link seamlessly.
+
+Step through what `VLINK0` carried, and how `h2`'s subnet reached `r1`:
+
+```show
+title: "Virtual link (Area 0) tunneling unicast OSPF across transit Area 2"
+text: "After Task 1, Live mode captures the unicast VLINK0 packets on r3:eth2. Simulate steps through the virtual link coming up and 192.168.2.0/24 travelling to Area 1."
+live: {link: "r3:eth2", filter: "proto 89 and host 10.0.3.0 and host 10.0.3.1", match: "Hello|LS Update", label: "VLINK0 (unicast)", color: "#2b8a3e"}
+simulate:
+  - caption: "r3 and r4 send VLINK0 Hellos as unicast between their Area 2 addresses, 10.0.3.0 and 10.0.3.1, routed across Area 2 like any packet. Inside, the Area ID is 0.0.0.0: these are Area 0 Hellos. They reach Full over VLINK0."
+    send:
+      - {from: r4, to: r3, label: "VLINK0 Hello (unicast, Area 0)", color: "#1c7ed6", pdu: {proto: OSPF Hello, Router ID: 10.255.0.4, Area: 0.0.0.0, Src address: 10.0.3.1, Dst address: 10.0.3.0 (unicast), Hello/Dead: 10/40 s}, tag: [Area, Dst address]}
+      - {from: r3, to: r4, label: "VLINK0 Hello (unicast, Area 0)", color: "#1c7ed6", at: 0.6, pdu: {proto: OSPF Hello, Router ID: 10.255.0.3, Area: 0.0.0.0, Src address: 10.0.3.0, Dst address: 10.0.3.1 (unicast), Hello/Dead: 10/40 s}, tag: [Area, Dst address]}
+  - caption: "r4 now has an active Area 0 adjacency, so under RFC 3509 it is an ABR. It originates a Type 3 Summary-LSA for Area 3's 192.168.2.0/24 into Area 0, sent to r3 over VLINK0."
+    send:
+      - {from: r4, to: r3, label: "Area 0 Type 3 (192.168.2.0/24)", color: "#2b8a3e", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.4, Area: 0.0.0.0 via VLINK0, LSA: Summary-LSA 192.168.2.0, Adv Router: 10.255.0.4}, tag: [Area, LSA]}
+  - caption: "r3 floods it on through Area 0 to r2 unchanged, still with Advertising Router 10.255.0.4. r3's Area 0 Router-LSA lists the virtual link to r4, so r2 can find a path to r4 at cost 20."
+    send:
+      - {from: r3, to: r2, label: "Area 0 flood (192.168.2.0/24)", color: "#2b8a3e", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.3, Area: 0.0.0.0, LSA: Summary-LSA 192.168.2.0, Adv Router: 10.255.0.4}, tag: [LSA, Adv Router]}
+  - caption: "r2, the ABR into Area 1, originates its own Type 3 for 192.168.2.0/24 with Advertising Router 10.255.0.2 and metric 30, its cost to r4 plus r4's summary metric. r1 adds its own 10 and installs the route at cost 40."
+    send:
+      - {from: r2, to: r1, label: "Area 1 Type 3 (Adv=r2, metric 30)", color: "#e8590c", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.2, Area: 0.0.0.1, LSA: Summary-LSA 192.168.2.0, Adv Router: 10.255.0.2, Metric: 30}, new: [Adv Router, Metric], tag: [Adv Router, Metric]}
+  - caption: "h1's ping with destination address 192.168.2.10 now has a route all the way. The data packets are forwarded hop by hop through Area 2 as normal; only the OSPF control packets ride the virtual link."
+    send:
+      - {path: [h1, r1, r2, r3, r4, h2], label: "ICMP echo h1 → h2", color: "#e8590c", pdu: {proto: ICMP Echo request, Dst address: 192.168.2.10}}
+```
+
+> **Think about it:** Why can a virtual link never traverse a Stub area?
+
+```quiz
+question: "After Task 1, why does `r4` start advertising `192.168.2.0/24` into Area 0?"
+choices:
+  - text: "The virtual link copies Area 3's Router-LSAs into Area 0"
+    why: "Router-LSAs never leave their area. r4 summarizes Area 3 into a Type 3, as any ABR does."
+  - text: "VLINK0 gives r4 an active Area 0 adjacency, so it is now an ABR"
+    correct: true
+    why: "RFC 3509 makes a router an ABR only with an active Area 0 attachment. The virtual link is that attachment."
+  - text: "r3 learns the prefix over the virtual link and advertises it for r4"
+    why: "r4 originates the Type 3 itself; r3 only floods it on through Area 0 like any other LSA."
+```
+
+```quiz
+question: "The virtual link's Hellos cross Area 2 on the `r3`–`r4` link. Which Area ID do they carry in the OSPF header?"
+choices:
+  - text: "0.0.0.2, because they travel through Area 2"
+    why: "Area 2 is only the path. The virtual link itself is an Area 0 interface, so its packets say Area 0."
+  - text: "0.0.0.0"
+    correct: true
+    why: "A virtual link is a logical Area 0 point-to-point link, so its Hellos, DD packets and LSAs all carry Area ID 0.0.0.0, sent unicast."
+  - text: "0.0.0.3, the area being repaired"
+    why: "Area 3 isn't on the virtual link at all; r4 joins Area 3 through eth2."
+```
+
+```quiz
+question: "Area 2's cost between `r3` and `r4` rises from 10 to 25. What happens to the virtual link?"
+choices:
+  - text: "It keeps metric 10 until you reconfigure it"
+    why: "A virtual link has no configured metric. It always takes the transit-area SPF cost."
+  - text: "Its Area 0 metric becomes 25 automatically"
+    correct: true
+    why: "Each endpoint re-runs SPF in the transit area and re-originates its Area 0 Router-LSA with the new cost."
+  - text: "It goes down, because the cost changed"
+    why: "A cost change doesn't break the adjacency; only losing transit reachability would."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check ospf-multi-area-virtual-links
+```
+
+## Security lens
+
+- Virtual-link packets are unicast Internet Protocol (IP) protocol 89 routed across multiple hops of a transit area, so they do not have Time to Live (TTL) 1 protection — an attacker anywhere in the transit area can spoof or intercept Area 0 packets unless authenticated.
+- Notice it: `show ip ospf interface VLINK0` on `r3` or `r4` shows active virtual links and their peer IP addresses.
+- Stop it: configure cryptographic authentication specifically on the virtual link (`area 0.0.0.2 virtual-link ... authentication`), and treat virtual links as temporary repairs until Area 0 is physically extended.
+
+## Further consideration
+
+1. Why do RFC 2328 §15 and modern designs treat virtual links as temporary band-aids? Consider Maximum Transmission Unit (MTU), multi-hop transit failure modes, and RFC 2328 §16.3 transit shortcutting.
+2. How does FRR's `ospf abr-type shortcut` mode relax the strict Backbone Rule, and what loop risk does it introduce?
+
+## Reference
+
+- [RFC 1793 §3.4](https://www.rfc-editor.org/rfc/rfc1793#section-3.4): Demand-circuit support on virtual links
+- [RFC 2328 §9.5](https://www.rfc-editor.org/rfc/rfc2328#section-9.5): Hellos on virtual links (unicast, Network Mask 0.0.0.0)
+- [RFC 2328 §15 & §16.3](https://www.rfc-editor.org/rfc/rfc2328#section-15): Virtual Links — unicast transport, Area 0 membership, Type 4 link, `V`-bit, and transit shortcutting
+- [RFC 3509](https://www.rfc-editor.org/rfc/rfc3509): Alternative Implementations of OSPF Area Border Routers
+- [RFC 1793](https://www.rfc-editor.org/rfc/rfc1793): Extending OSPF to Support Demand Circuits (`DNA` LSAs)
+- [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/latest/ospfd.html): `area virtual-link` and `VLINK0`

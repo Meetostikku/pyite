@@ -1,0 +1,210 @@
+title: Internet edge troubleshooting 2
+aliases: [inet-12-troubleshooting-2]   # ids before ADR-0013; saved progress and links still work
+level: expert
+duration: 90
+tags: [bgp, multihoming, local-preference, communities, urpf, rtbh, ipv6, troubleshooting, frr]
+summary: Work four tickets on an ISP edge router with two upstreams, a multihomed customer, an attack in progress and IPv6.
+objectives:
+  - Work from a ticket's symptom to its cause with BGP paths, communities, kernel settings and captures
+  - Explain why a change on your router may not change what another network decides
+  - Restore service for a multihomed customer without switching off a protection
+  - Confirm each fix from the point of view of the person who raised the ticket
+
+topology:
+  nodes:
+    office: {kind: host, config: office.sh, label: "office · cust's two sites", pos: [60, 40]}
+    cust: {kind: frr, config: cust.conf, label: "cust · AS65020 (customer)", pos: [240, 40]}
+    web: {kind: host, config: web.sh, label: "web · your servers", pos: [60, 220]}
+    edge: {kind: frr, config: edge.conf, label: "edge · AS65001 (you)", pos: [240, 220], exec: ["sysctl -w net.ipv4.conf.eth3.rp_filter=1"]}
+    up1: {kind: frr, config: up1.conf, label: "up1 · AS65002 (primary)", pos: [460, 100]}
+    up2: {kind: frr, config: up2.conf, label: "up2 · AS65003 (backup)", pos: [460, 340]}
+    bot: {kind: host, config: bot.sh, label: "bot · the attacker", pos: [660, 100]}
+    far: {kind: host, config: far.sh, label: "far · a site in up2's network", pos: [660, 340]}
+  links:
+    - edge:eth1 -- up1:eth1
+    - edge:eth2 -- up2:eth1
+    - edge:eth3 -- cust:eth1
+    - edge:eth4 -- web:eth1
+    - up1:eth2 -- up2:eth2
+    - up1:eth3 -- cust:eth2
+    - up1:eth4 -- bot:eth1
+    - up2:eth3 -- far:eth1
+    - cust:eth3 -- office:eth1
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: edge ↔ up1 (customer ↔ provider)
+    hosts:
+      - {ip: 10.0.1.0, node: edge, iface: eth1}
+      - {ip: 10.0.1.1, node: up1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: edge ↔ up2 (customer ↔ provider), IPv4 session
+    hosts:
+      - {ip: 10.0.2.0, node: edge, iface: eth2}
+      - {ip: 10.0.2.1, node: up2, iface: eth1}
+  - prefix: 2001:db8:0:2::/127
+    use: p2p
+    description: edge ↔ up2, IPv6 session
+    hosts:
+      - {ip: "2001:db8:0:2::", node: edge, iface: eth2}
+      - {ip: "2001:db8:0:2::1", node: up2, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: edge ↔ cust (provider ↔ customer)
+    hosts:
+      - {ip: 10.0.3.0, node: edge, iface: eth3}
+      - {ip: 10.0.3.1, node: cust, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: up1 ↔ up2 (peers)
+    hosts:
+      - {ip: 10.0.4.0, node: up1, iface: eth2}
+      - {ip: 10.0.4.1, node: up2, iface: eth2}
+  - prefix: 10.0.5.0/31
+    use: p2p
+    description: up1 ↔ cust (provider ↔ customer)
+    hosts:
+      - {ip: 10.0.5.0, node: up1, iface: eth3}
+      - {ip: 10.0.5.1, node: cust, iface: eth2}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: router loopbacks (edge .1, up1 .2, up2 .3, cust .20)
+    hosts:
+      - {ip: 10.255.0.1, node: edge, iface: lo}
+      - {ip: 10.255.0.2, node: up1, iface: lo}
+      - {ip: 10.255.0.3, node: up2, iface: lo}
+      - {ip: 10.255.0.20, node: cust, iface: lo}
+  - prefix: 2001:db8:ffff::/64
+    use: loopback
+    description: edge's IPv6 loopback
+    hosts:
+      - {ip: "2001:db8:ffff::1", node: edge, iface: lo}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: your IPv4 prefix (AS65001), announced to both upstreams
+    hosts:
+      - {ip: 203.0.113.1, node: edge, iface: eth4}
+      - {ip: 203.0.113.10, node: web, iface: eth1}
+  - prefix: 203.0.113.66/32
+    use: loopback
+    description: the address under attack, blackholed on edge (no host uses it now)
+  - prefix: 2001:db8:a::/48
+    use: aggregate
+    description: your IPv6 allocation, announced to up2
+  - prefix: 2001:db8:a:1::/64
+    use: lan
+    description: your servers' IPv6 LAN
+    hosts:
+      - {ip: "2001:db8:a:1::1", node: edge, iface: eth4}
+      - {ip: "2001:db8:a:1::10", node: web, iface: eth1}
+  - prefix: 198.18.0.0/24
+    use: lan
+    description: cust's main site, announced to edge and up1
+    hosts:
+      - {ip: 198.18.0.1, node: cust, iface: eth3}
+      - {ip: 198.18.0.10, node: office, iface: eth1}
+  - prefix: 198.18.1.0/24
+    use: lan
+    description: cust's new site, on the same LAN in this lab
+    hosts:
+      - {ip: 198.18.1.1, node: cust, iface: eth3}
+      - {ip: 198.18.1.10, node: office, iface: eth1}
+  - prefix: 192.0.2.0/24
+    use: lan
+    description: the attacker's network, behind up1
+    hosts:
+      - {ip: 192.0.2.1, node: up1, iface: eth4}
+      - {ip: 192.0.2.66, node: bot, iface: eth1}
+  - prefix: 192.0.0.66/32
+    use: loopback
+    description: up1's discard address, routed to a blackhole (not on any interface)
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: far's network (up2's customer), IPv4
+    hosts:
+      - {ip: 198.51.100.1, node: up2, iface: eth3}
+      - {ip: 198.51.100.10, node: far, iface: eth1}
+  - prefix: 2001:db8:f:1::/64
+    use: lan
+    description: far's network, IPv6 (up2 announces 2001:db8:f::/48)
+    hosts:
+      - {ip: "2001:db8:f:1::1", node: up2, iface: eth3}
+      - {ip: "2001:db8:f:1::10", node: far, iface: eth1}
+  - prefix: 3fff:3::/32
+    use: aggregate
+    description: up2's own IPv6 block (documentation space, RFC 9637)
+    hosts:
+      - {ip: "3fff:3::1", node: up2, iface: lo}
+
+checks:
+  - name: "Task 1: traffic from up2's network reaches you through up1, and up2 still has your route as a backup"
+    node: up2
+    cmd: show bgp ipv4 unicast 203.0.113.0/24 json
+    jq: '([.paths[]? | select(.bestpath.overall == true) | .peer.peerId] == ["10.0.4.0"]) and ([.paths[]? | .peer.peerId] | index("10.0.2.0") != null)'
+    equals: "true"
+    hint: Run "show bgp ipv4 unicast 203.0.113.0/24" on up2 and read every attribute of both paths, top to bottom, the way up2 compares them.
+  - name: "Task 2: cust's new site (198.18.1.10) reaches web"
+    node: office
+    via: sh
+    cmd: curl -s -m 3 --interface 198.18.1.10 http://203.0.113.10/
+    contains: hello from web
+    hint: Follow one request from the new site. Capture on edge's link to cust; does the request arrive, and does edge forward it or answer it?
+  - name: "Task 3: up1 drops traffic to the attacked address 203.0.113.66 before it reaches your link"
+    node: up1
+    cmd: show ip route 203.0.113.66 json
+    jq: '[.[][]? | select(.selected and .prefix == "203.0.113.66/32") | .nexthops[] | select(.fib) | .blackhole == true] | any'
+    equals: "true"
+    hint: Compare what edge thinks it sends up1 for 203.0.113.66/32 with what up1 actually receives, attribute by attribute.
+  - name: "Task 4: web reaches far over IPv6 (2001:db8:f:1::10)"
+    node: web
+    via: sh
+    cmd: ping -6 -c3 -W1 2001:db8:f:1::10
+    contains: " 0% packet loss"
+    hint: Compare what up2 sends edge over the IPv6 session with what edge keeps.
+
+  - name: "Baseline: cust's main site (198.18.0.10) reaches web"
+    node: office
+    via: sh
+    cmd: curl -s -m 3 --interface 198.18.0.10 http://203.0.113.10/
+    contains: hello from web
+    hint: Is the BGP session between edge and cust up?
+  - name: "Baseline: every protection edge had before you started is still in place"
+    node: edge
+    via: sh
+    cmd: '[ "$(sysctl -n net.ipv4.conf.eth3.rp_filter)" = 1 ] && [ "$(sysctl -n net.ipv4.conf.all.rp_filter)" -le 1 ] && ! vtysh -c "show bgp ipv6 unicast" | grep -Eq "fd00:bad::/48|3ffe:b00::/24|2001:db8:f:99::/64" && echo PROTECTED'
+    contains: PROTECTED
+    hint: Fix the cause, not the safety net. Every protection in the Scenario's table must still be working on edge.
+
+tests:
+  - name: "Path in (far → web)"
+    node: far
+    cmd: traceroute -n -q1 -w1 203.0.113.10
+    trace: true
+    description: Which upstream does traffic from far arrive by?
+  - name: "Path out (web → far)"
+    node: web
+    cmd: traceroute -n -q1 -w1 198.51.100.10
+    trace: true
+    description: Which upstream does traffic to far leave by?
+  - name: "New site → web"
+    node: office
+    cmd: curl -s -m 3 --interface 198.18.1.10 http://203.0.113.10/
+    description: A request from cust's new site, 198.18.1.10.
+  - name: "Main site → web"
+    node: office
+    cmd: curl -s -m 3 --interface 198.18.0.10 http://203.0.113.10/
+    description: The same request from cust's main site, 198.18.0.10.
+  - name: "Attack: bot pings 203.0.113.66 five times a second (10 s)"
+    node: bot
+    cmd: ping -i 0.2 -c 50 -W1 203.0.113.66
+    description: A lab-sized stand-in for the attack. Capture on edge eth1 to see whether it still crosses your link.
+  - name: "IPv6: web → far"
+    node: web
+    cmd: ping -6 -c3 -W1 2001:db8:f:1::10
+    description: Can your servers reach far over IPv6?
+  - name: "IPv6: web → up2's own address"
+    node: web
+    cmd: ping -6 -c3 -W1 3fff:3::1
+    description: Can your servers reach up2 itself over IPv6?

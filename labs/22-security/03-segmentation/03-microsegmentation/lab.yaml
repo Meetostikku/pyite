@@ -1,0 +1,26 @@
+title: "Microsegmentation: host firewalls and isolated ports"
+duration: 25
+summary: Two servers share a VLAN, so traffic between them never reaches the router's firewall. Give srv1 a firewall of its own that names who may reach each service, then isolate the server ports on the switch so neighbours can't reach each other at all.
+objectives:
+  - Explain east-west traffic and why a perimeter or inter-VLAN firewall never sees it
+  - Write a host firewall that allows each service only from the clients that need it
+  - Isolate switch ports (the Linux bridge's equivalent of a private VLAN) and show what still works
+  - Compare network, host and switch enforcement points for the same policy
+
+checks:
+  - name: "Task 1: srv2 can no longer open SSH on srv1, its VLAN neighbour"
+    node: srv2
+    cmd: "timeout 3 bash -c 'cat </dev/tcp/192.168.20.10/22' >/dev/null 2>&1 && echo 'ssh OPEN' || echo 'ssh closed'"
+    contains: "ssh closed"
+    hint: Run the srv2 tries srv1 test, then nft list ruleset on srv1.
+  - name: "Task 1: pc1 still opens SSH and web on srv1"
+    node: pc1
+    cmd: "curl -s -m 3 http://192.168.20.10/ && timeout 3 bash -c 'cat </dev/tcp/192.168.20.10/22'"
+    regex: "hello from srv1[\\s\\S]*srv1 tcp/22"
+    baseline: true
+    hint: srv1's input chain must accept TCP 22 and 80 from 192.168.10.0/24.
+  - name: "Task 2: srv2 can't reach srv1 at all, but still reaches its gateway"
+    node: srv2
+    cmd: "ping -c 1 -W 1 192.168.20.10 >/dev/null && echo 'srv1 answers' || echo 'srv1 unreachable'; ping -c 1 -W 1 192.168.20.1 >/dev/null && echo 'gateway answers'"
+    regex: "srv1 unreachable[\\s\\S]*gateway answers"
+    hint: Run bridge -d link show on sw1 and look for isolated on eth3 and eth4.

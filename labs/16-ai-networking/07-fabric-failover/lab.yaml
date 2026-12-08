@@ -1,0 +1,103 @@
+title: "Unnumbered fabric and fast failover"
+level: advanced
+duration: 60
+tags: [ai, bgp-unnumbered, rfc8950, rfc5549, bfd, failover, convergence, collectives, frr]
+summary: Build an IPv4-over-IPv6 BGP unnumbered leaf-spine fabric, add sub-second BFD failure detection, and run a live link-failure drill to measure failover impact.
+objectives:
+  - Explain how BGP unnumbered combines IPv6 Router Advertisements with RFC 8950 extended next hops
+  - Bring up eBGP unnumbered sessions on leaf1 and verify IPv4 routes with IPv6 link-local nexthops
+  - Configure BFD with 100 ms timers and multiplier 3 on both leaves for 300 ms failure detection
+  - Run a link-failure drill and explain how spine failure and ECMP rehashing affect an AI collective
+
+topology:
+  nodes:
+    spine1: {kind: frr, config: spine1.conf, label: "AS65100 · spine 1", pos: [240, 70]}
+    spine2: {kind: frr, config: spine2.conf, label: "AS65100 · spine 2", pos: [460, 70]}
+    leaf1: {kind: frr, config: leaf1.conf, label: "AS65001 · Rail 0", pos: [240, 210]}
+    leaf2: {kind: frr, config: leaf2.conf, label: "AS65002 · Rail 1", pos: [460, 210]}
+    gpu1: {kind: host, config: gpu1.sh, label: "gpu1 · Rail 0", pos: [240, 350]}
+    gpu2: {kind: host, config: gpu2.sh, label: "gpu2 · Rail 1", pos: [460, 350]}
+  links:
+    - leaf1:eth1 -- spine1:eth1
+    - leaf1:eth2 -- spine2:eth1
+    - leaf2:eth1 -- spine1:eth2
+    - leaf2:eth2 -- spine2:eth2
+    - leaf1:eth3 -- gpu1:eth1
+    - leaf2:eth3 -- gpu2:eth1
+
+ipam:
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: leaf1 loopback (BGP router-id)
+    hosts: [{ip: 10.255.0.1, node: leaf1, iface: lo}]
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: leaf2 loopback (BGP router-id)
+    hosts: [{ip: 10.255.0.2, node: leaf2, iface: lo}]
+  - prefix: 10.255.0.101/32
+    use: loopback
+    description: spine1 loopback (BGP router-id)
+    hosts: [{ip: 10.255.0.101, node: spine1, iface: lo}]
+  - prefix: 10.255.0.102/32
+    use: loopback
+    description: spine2 loopback (BGP router-id)
+    hosts: [{ip: 10.255.0.102, node: spine2, iface: lo}]
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Rail 0 — gpu1
+    hosts:
+      - {ip: 192.168.1.1, node: leaf1, iface: eth3}
+      - {ip: 192.168.1.10, node: gpu1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Rail 1 — gpu2
+    hosts:
+      - {ip: 192.168.2.1, node: leaf2, iface: eth3}
+      - {ip: 192.168.2.10, node: gpu2, iface: eth1}
+
+checks:
+  - name: "Task 1: leaf1 has established BGP unnumbered sessions on eth1 and eth2"
+    node: leaf1
+    cmd: show bgp ipv4 unicast summary json
+    jq: '[.peers[] | select(.state == "Established")] | length == 2'
+    equals: "true"
+    hint: "Run show bgp ipv4 unicast summary on leaf1. Did you configure neighbor eth1/eth2 interface remote-as external?"
+  - name: "Task 1: leaf1 installs IPv4 route to gpu2 with two IPv6 link-local nexthops"
+    node: leaf1
+    cmd: show ip route 192.168.2.0/24 json
+    jq: '.[][0].nexthops | map(select(.active and .afi == "ipv6")) | length == 2'
+    equals: "true"
+    hint: "Run show ip route 192.168.2.0/24 on leaf1. Check that maximum-paths 2 is set and both unnumbered sessions are up."
+  - name: "Task 1: gpu1 reaches gpu2 across the unnumbered fabric"
+    node: gpu1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: "Check show bgp ipv4 unicast on leaf1 and leaf2. Is 192.168.1.0/24 advertised by leaf1?"
+  - name: "Task 2: leaf1 has two BFD sessions Up (to spine1 and spine2)"
+    node: leaf1
+    cmd: show bfd peers json
+    jq: '[.[] | select(.status == "up")] | length == 2'
+    equals: "true"
+    hint: "Run show bfd peers on leaf1. Did you attach bfd profile fabric to neighbor eth1 and eth2?"
+  - name: "Task 2: leaf2 has two BFD sessions Up (to spine1 and spine2)"
+    node: leaf2
+    cmd: show bfd peers json
+    jq: '[.[] | select(.status == "up")] | length == 2'
+    equals: "true"
+    hint: "Run show bfd peers on leaf2. Attach bfd profile fabric to neighbor eth1 and eth2 on leaf2 as well."
+
+tests:
+  - name: "Steady ping during failover (20 s)"
+    node: gpu1
+    cmd: ping -c 40 -i 0.5 192.168.2.10 | tail -3
+    record: 1m
+    description: "Pings gpu2 every 0.5 s while you take leaf1:eth1 down and back up. Records to Flows → History."
+  - name: "Collective flow during failover (10 s)"
+    node: gpu1
+    cmd: iperf3 -c 192.168.2.10 -P 2 -b 8M -t 10 | grep -E 'SUM.*(sender|receiver)|\[ *[0-9]+\].*receiver'
+    description: "Two 8 Mbit/s flows across the fabric while pulling a spine link."
+  - name: "Check BFD peers on leaf1"
+    node: leaf1
+    cmd: vtysh -c "show bfd peers brief"
+    description: "Shows BFD session state on leaf1's unnumbered uplinks."

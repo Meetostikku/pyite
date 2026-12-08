@@ -1,0 +1,27 @@
+title: "Per-address-family service SIDs: End.DT4 and End.DT6"
+aliases: [srv6-03-l3vpn-02-end-dt4-dt6]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Export Customer A IPv4 and IPv6 routes from VRF cust-a with per-address-family End.DT4 and End.DT6 SRv6 service SIDs.
+objectives:
+  - Explain how BGP advertises SRv6 service SIDs in the Prefix-SID attribute (RFC 9252) and what the one-SID SRH that H.Encaps adds looks like
+  - Configure VRF cust-a RD, RT, and per-address-family End.DT4 and End.DT6 SIDs on pe1 and pe2
+
+checks:
+  - name: "Task 1: pe1 learns 192.168.2.0/24 via VPNv4 with an SRv6 SID from pe2 (fc00:0:3:)"
+    node: pe1
+    cmd: show bgp ipv4 vpn 192.168.2.0/24
+    contains: "fc00:0:3:"
+    hint: Check `show bgp ipv4 vpn detail` on pe1; pe2 needs `rd vpn export`, `rt vpn both 65000:100`, `export vpn`, and `sid vpn export auto` (or `sid vpn per-vrf export auto`).
+
+  - name: "Task 1: pe1 learns 2001:db8:2::/64 via VPNv6 with an SRv6 SID from pe2 (fc00:0:3:)"
+    node: pe1
+    cmd: show bgp ipv6 vpn 2001:db8:2::/64
+    contains: "fc00:0:3:"
+    hint: Check `show bgp ipv6 vpn detail` on pe1; verify VPNv6 is activated and exported in VRF cust-a.
+
+tests:
+  - name: "Steady ping h1 → h2 IPv4 (15 s, capture)"
+    node: h1
+    cmd: ping -i0.2 -c75 192.168.2.10 | tail -3
+    record: 1m
+    description: Generate steady IPv4-in-IPv6 SRv6 L3VPN traffic to inspect on pe1–p1 and p1–pe2.

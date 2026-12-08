@@ -1,0 +1,140 @@
+title: "RP redundancy: anycast RP and MSDP"
+level: advanced
+duration: 75
+tags: [multicast, pim, anycast-rp, msdp, bsr, rendezvous-point, frr]
+summary: Give the rendezvous point a twin with the same address, watch the two halves of the network stop seeing each other's sources, join them with MSDP, then let BSR tell every router where the RP is.
+objectives:
+  - Explain why a single rendezvous point is a single point of failure, and build an anycast RP, two routers with one RP address
+  - Predict which RP each router uses, and explain why the two halves of the network stop seeing each other's sources
+  - Explain how MSDP Source-Active messages tell one RP about sources registered at the other, and read the SA cache
+  - Replace static RP configuration with the bootstrap router mechanism and explain how candidate RPs reach every router
+
+topology:
+  nodes:
+    src: {kind: host, config: src.sh, label: "src · sends 2 channels", pos: [60, 220]}
+    r1: {kind: frr, config: r1.conf, label: "r1 · source's router", pos: [230, 220]}
+    r2: {kind: frr, config: r2.conf, label: "r2 · RP 10.255.0.100", pos: [400, 80]}
+    r3: {kind: frr, config: r3.conf, label: "r3 · second RP", pos: [400, 360]}
+    r4: {kind: frr, config: r4.conf, label: "r4 · receiver's router", pos: [570, 220]}
+    h1: {kind: host, config: h1.sh, label: "h1 · viewer", pos: [740, 220]}
+  links:
+    - src:eth1 -- r1:eth1
+    - r1:eth2 -- r2:eth1
+    - r1:eth3 -- r3:eth1
+    - r2:eth2 -- r4:eth1
+    - r3:eth2 -- r4:eth2
+    - r4:eth3 -- h1:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: the source's LAN
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: src, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r1 ↔ r3 (cost 20 from r1)
+    hosts:
+      - {ip: 10.0.2.0, node: r1, iface: eth3}
+      - {ip: 10.0.2.1, node: r3, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: r2 ↔ r4 (cost 20 from r4)
+    hosts:
+      - {ip: 10.0.3.0, node: r2, iface: eth2}
+      - {ip: 10.0.3.1, node: r4, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: r3 ↔ r4
+    hosts:
+      - {ip: 10.0.4.0, node: r3, iface: eth2}
+      - {ip: 10.0.4.1, node: r4, iface: eth2}
+  - prefix: 192.168.4.0/24
+    use: lan
+    description: the viewer's LAN
+    hosts:
+      - {ip: 192.168.4.1, node: r4, iface: eth3}
+      - {ip: 192.168.4.10, node: h1, iface: eth1}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: router loopbacks, each router's own address
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+      - {ip: 10.255.0.3, node: r3, iface: lo}
+      - {ip: 10.255.0.4, node: r4, iface: lo}
+  - prefix: 10.255.0.100/32
+    use: loopback
+    description: the anycast RP address, on r2 (and on r3 from Task 1)
+    hosts:
+      - {ip: 10.255.0.100, node: r2, iface: lo}
+  - prefix: 239.0.0.0/8
+    use: multicast
+    description: "groups served by the RP; src sends 239.1.1.1 and 239.1.1.5"
+
+checks:
+  - name: "Task 1: r3 is an RP too, and r4 now uses it"
+    node: r4
+    cmd: show ip route 10.255.0.100/32 json
+    jq: '[.["10.255.0.100/32"][]? | select(.selected) | .nexthops[] | select(.active) | .interfaceName] == ["eth2"]'
+    equals: "true"
+    hint: "show ip route 10.255.0.100 on r4: which router does the RP address lead to?"
+  - name: "Task 2: r3 has learned src's channels from r2 over MSDP"
+    node: r3
+    cmd: show ip msdp sa json
+    jq: '(.["239.1.1.5"]["192.168.1.10"].rp // "") == "10.255.0.2"'
+    equals: "true"
+    hint: "show ip msdp peer on r2 and r3: is there a session, and is it established?"
+  - name: "Task 3: r4 learns the RP from the bootstrap router, not from static config"
+    node: r4
+    via: sh
+    cmd: 'vtysh -c "show ip pim rp-info json" | jq -e "[.[\"10.255.0.100\"][]? | .source] == [\"BSR\"]" >/dev/null && vtysh -c "show ip pim bsr" | grep -q "Current preferred BSR address: 10.255.0" && echo BSR'
+    contains: BSR
+    hint: "show ip pim bsr and show ip pim rp-info on r4: where does the RP mapping come from?"
+  - name: "Task 3: r1 learns the RP from the bootstrap router"
+    node: r1
+    cmd: show ip pim rp-info json
+    jq: '[.["10.255.0.100"][]? | .source] == ["BSR"]'
+    equals: "true"
+    hint: "show ip pim bsr on r1: has it heard a bootstrap message?"
+  - name: "Baseline: a new viewer on h1 gets channel 239.1.1.5 within a few seconds"
+    node: h1
+    via: sh
+    cmd: timeout 9 iperf -s -u -B 239.1.1.5 -t 7 2>&1 | grep -o "connected with 192.168.1.10" | head -1
+    contains: "connected with 192.168.1.10"
+    hint: "show ip mroute 239.1.1.5 on r4 and on the RP it joins: does that RP know about src?"
+  - name: "Baseline: h1 still gets channel 1"
+    node: h1
+    via: sh
+    cmd: timeout 5 tcpdump -ni eth1 -c 5 dst 239.1.1.1 2>&1 | grep -o "5 packets captured"
+    contains: "5 packets captured"
+    hint: "show ip mroute 239.1.1.1 on r4."
+
+tests:
+  - name: "New viewer: h1 tunes to 239.1.1.5 for 8 s"
+    node: h1
+    cmd: timeout 8 iperf -s -u -B 239.1.1.5 -i 2
+    description: A viewer joining a channel now, after any change you just made.
+  - name: "Watch channel 1 on h1 (5 s)"
+    node: h1
+    cmd: timeout 5 tcpdump -ni eth1 dst 239.1.1.1
+    description: The stream h1 has watched since the start.
+  - name: "Channel 1 on h1, packets per second (40 s)"
+    node: h1
+    cmd: timeout 40 tcpdump -lni eth1 dst 239.1.1.1 2>/dev/null | cut -c1-8 | uniq -c
+    description: Ten packets a second is a healthy channel 1. Run it, then pull an RP's links, and look for a gap.
+  - name: "Watch bootstrap messages on r4 (70 s)"
+    node: r4
+    cmd: timeout 70 tcpdump -lnvi eth2 'pim and not ip[20] = 0x20'
+    description: PIM messages from r3 on the r3–r4 link, without hellos. Bootstrap messages come at least once a minute.
+  - name: "Watch MSDP between r2 and r3 (90 s)"
+    node: r2
+    cmd: timeout 90 tcpdump -lni any tcp port 639
+    description: The MSDP session's keepalives and Source-Active messages.

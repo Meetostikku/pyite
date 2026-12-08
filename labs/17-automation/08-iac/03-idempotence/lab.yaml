@@ -1,0 +1,23 @@
+title: "Idempotence, check mode, handlers and drift"
+duration: 25
+summary: Make the playbook report "changed" only when something really changed, preview changes with --check --diff, and teach it to notice a router someone edited by hand.
+objectives:
+  - Explain idempotence and why a playbook that always reports changed is a problem
+  - Use a handler so FRR reloads only when its configuration file changed
+  - Preview a change with --check --diff
+  - Detect configuration drift on the router, not just in the file
+checks:
+  - name: "Task 1: a second run of site.yml changes nothing on any router"
+    node: controller
+    cmd: cd /root/iac/ansible && ansible-playbook site.yml | grep -cE 'changed=0 '
+    regex: '^3$'
+    hint: "The reload task runs on every play. Move it into a handler and notify it from the template task."
+  - name: "Task 2: a hand edit on r2 shows up as a change in --check mode"
+    node: controller
+    cmd: >-
+      ssh -n 192.168.0.2 "vtysh -c 'configure terminal' -c 'interface eth2' -c 'description drift-probe'" >/dev/null;
+      cd /root/iac/ansible; out=$(ansible-playbook site.yml -l r2 --check);
+      ansible-playbook site.yml -l r2 >/dev/null;
+      echo "$out" | grep -qE '^r2 .*changed=[1-9]' && echo DRIFT_SEEN || echo DRIFT_MISSED
+    contains: "DRIFT_SEEN"
+    hint: "The check edits r2 by hand, then runs site.yml --check. Add a task that runs frr-reload.py --test, with check_mode false and changed_when on its output."

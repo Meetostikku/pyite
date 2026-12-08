@@ -1,0 +1,27 @@
+title: "Instance IDs and broadcast segments"
+aliases: [ospf-ospfv3-03-instance-id]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Diagnose and fix the OSPFv3 Instance ID mismatch blocking the r3–r4 broadcast segment, inspect the DR's Network-LSA and Intra-Area-Prefix-LSA, and verify h1-to-h2 IPv6 reachability.
+objectives:
+  - Explain how OSPFv3 Instance IDs multiplex independent topologies on one physical link
+  - Diagnose and fix an Instance ID mismatch on a broadcast segment and verify end-to-end IPv6 reachability
+
+checks:
+  - name: "Task 1: r3 aligns eth2 to OSPFv3 Instance ID 10"
+    node: r3
+    cmd: show ipv6 ospf6 interface eth2 json
+    jq: '.eth2.instanceId'
+    equals: 10
+    hint: Check `show ipv6 ospf6 interface eth2` on r3 and compare Instance ID with r4 eth1.
+  - name: "Task 1: r3 and r4 reach Full OSPFv3 adjacency on eth2 (broadcast, Instance ID 10)"
+    node: r3
+    cmd: show ipv6 ospf6 neighbor json
+    jq: '[.neighbors[] | select(.neighborId=="10.255.0.4" and .interfaceName=="eth2") | .state][0] // ""'
+    equals: "Full"
+    hint: Check `show ipv6 ospf6 neighbor` on r3; broadcast Wait Timer takes up to 40 s if neither router is already DR.
+  - name: "Task 1: End-to-end IPv6 reachability from h1 (2001:db8:1::10) to h2 (2001:db8:2::10)"
+    node: h1
+    via: sh
+    cmd: ping -6 -c3 -W1 2001:db8:2::10
+    contains: " 0% packet loss"
+    hint: Run `traceroute -6 -n -q1 -w1 2001:db8:2::10` on h1 to locate where forwarding stops.

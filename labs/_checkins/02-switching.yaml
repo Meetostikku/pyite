@@ -1,0 +1,96 @@
+# Check-in for 02-switching (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: 02-switching
+ask: 8
+pass: 6
+questions:
+  - q: A frame from pc1 (MAC address …:11) arrives on sw1's eth1. What does sw1 learn from it?
+    options:
+      - That …:11 can be reached through eth1
+      - That the frame's destination is on eth1
+      - Nothing, until …:11 answers a broadcast
+    lab: switching-mac-learning
+    why: A switch learns from the source address of every frame it receives, never from the destination.
+  - q: pc1 broadcasts an ARP request. pc2 and pc4 receive it but never send anything. Will the switches know where pc2 and pc4 are?
+    options:
+      - No. Receiving a frame teaches a switch nothing; only frames a machine sends do
+      - Yes. A broadcast reaches every port, so the switches learn every machine
+      - Only the switch that pc2 and pc4 are plugged into
+    lab: switching-mac-learning
+    why: Learning reads source addresses, so a machine that stays silent stays unknown.
+  - q: From sw2's point of view, where are pc1 and pc2, which sit in room A behind sw1?
+    options:
+      - Both behind eth3, the uplink to sw1
+      - Each on its own sw1 port, which sw2 copies from sw1's table
+      - Nowhere. sw2 only keeps machines plugged straight into it
+    lab: switching-mac-learning
+    why: A port can have many MAC addresses behind it. Everything reached through the uplink is "out of eth3".
+  - q: sw1 gets a frame for a MAC address that isn't in its table. What does it do?
+    options:
+      - Floods it out of every port except the one it came in on
+      - Drops it and sends an ARP request instead
+      - Sends it back out of the port it came in on
+    lab: switching-mac-flooding
+    why: An unknown destination is flooded like a broadcast, so it still gets there, just to everyone.
+  - q: The log recorder pc4 only ever receives traffic and never sends. What happens to frames sent to it?
+    options:
+      - They're flooded everywhere, unless pc4 gets a static MAC table entry
+      - They're dropped once the switch's table is full
+      - The switch learns pc4's port from the first frame sent to it
+    lab: switching-mac-flooding
+    why: A silent machine is never learned, so every frame to it is unknown unicast. A static entry fixes that.
+  - q: A switch's MAC ageing time is 300 seconds. What does it do with an entry it hasn't heard from in 300 seconds?
+    options:
+      - Deletes it
+      - Keeps it, but marks it as stale
+      - Sends a frame to the address to check it's still there
+    lab: switching-mac-ageing
+    why: Ageing removes entries for machines that went quiet, so moved or unplugged machines don't keep their old port.
+  - q: sw1 ages out pc3's entry, but pc1 still has pc3 in its ARP cache. What happens to pc1's next ping to pc3?
+    options:
+      - It still works. sw1 floods the first frame, then learns pc3 again from the reply
+      - It fails until pc1 sends a new ARP request
+      - It fails until pc3 sends a frame of its own
+    lab: switching-mac-ageing
+    why: Forgetting never breaks connectivity. It only costs a little flooding until the switch learns again.
+  - q: pc1 is an access port in VLAN 10 and pc2 an access port in VLAN 20, both on sw1. pc1 sends a broadcast. Does pc2 get it?
+    options:
+      - No. Each VLAN is its own broadcast domain
+      - Yes. They're on the same switch
+      - Only if sw1 has learned pc2's address
+    lab: switching-vlans-access
+    why: A switch only forwards frames between ports in the same VLAN, broadcasts included.
+  - q: Two departments are in two VLANs, each with its own IP subnet. What's needed for them to talk to each other?
+    options:
+      - A router (or a switch that routes) between the VLANs
+      - A trunk between the two switches
+      - The same native VLAN on every port
+    lab: switching-vlans-access
+    why: A VLAN is a separate LAN. Getting between LANs is routing.
+  - q: pc2's frame (VLAN 20) crosses the trunk between sw1 and sw2, then reaches pc4. Where on that path does it carry an 802.1Q tag?
+    options:
+      - Only on the sw1–sw2 trunk
+      - On every link, from pc2 to pc4
+      - Only on pc2's and pc4's own cables
+    lab: switching-vlans-trunks
+    why: The switch adds the tag as a frame leaves through a trunk and removes it on an access port, so PCs never see one.
+  - q: Why can a network have at most 4094 VLANs?
+    options:
+      - The VLAN ID in the 802.1Q tag is 12 bits, and two values are reserved
+      - Switches run out of memory for more MAC tables
+      - The Ethernet frame has only 4094 spare bytes
+    lab: switching-vlans-trunks
+    why: 12 bits give 4096 values, and 0 and 4095 are reserved.
+  - q: One end of a trunk has native VLAN 1, the other end native VLAN 20. What happens to untagged VLAN 20 traffic sent across it?
+    options:
+      - The far end files it in VLAN 1, so it leaks into the wrong VLAN
+      - Both ends notice the mismatch and drop it
+      - It's tagged automatically, so nothing changes
+    lab: switching-vlans-native
+    why: An untagged frame says nothing about its VLAN, so each end assumes its own native VLAN.
+  - q: What's the safe setting for a trunk's native VLAN?
+    options:
+      - An unused VLAN that no port is in, with VLAN 1 taken off the trunk
+      - VLAN 1, the default on every switch
+      - The VLAN with the most users, so most traffic needs no tag
+    lab: switching-vlans-native
+    why: If no user traffic crosses a trunk untagged, a native VLAN mismatch or a double-tagged frame has nothing to leak into.

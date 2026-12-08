@@ -1,0 +1,12 @@
+type: reading
+title: "Group membership: addressing, IGMP, MLD and snooping"
+level: intermediate
+duration: 20
+tags: [multicast, addressing, mac-mapping, igmp, mld, igmp-snooping, querier]
+summary: How multicast group addresses map to Ethernet MACs, how hosts signal interest with IGMPv3 and MLDv2, how routers elect a querier and time out silent receivers, and how switches stop flooding channels to every port.
+objectives:
+  - Classify IPv4 and IPv6 multicast address ranges by scope and purpose
+  - Map an IPv4 or IPv6 multicast group to its Ethernet MAC address and explain the 32-to-1 IPv4 aliasing overlap
+  - Describe IGMPv3 and MLDv2 message types, group record modes (INCLUDE and EXCLUDE), and timer formulas
+  - Trace querier election and leave latency when a receiver stops listening
+  - Explain how IGMP and MLD snooping build a switch multicast database and why snooping depends on a querier

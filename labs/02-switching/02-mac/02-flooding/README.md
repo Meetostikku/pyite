@@ -1,0 +1,298 @@
+# Flooding, and a machine that never talks
+
+## Scenario
+
+Every machine has a Media Access Control (MAC) address and an Internet Protocol (IP) address on one
+local area network (LAN). The switches have learned pc1 and pc3 from the last lab's ping. pc4 is a log recorder: pc3 sends it
+log lines, and it never sends anything back. In this lab you find out where those log lines go, and
+stop them leaking to the whole office.
+
+| Node | Role | MAC address | IP address | Plugged into |
+|---|---|---|---|---|
+| `pc1`, `pc2` | PCs, room A | `…:11`, `…:12` | `192.168.1.11`, `.12` | sw1 eth1, eth2 |
+| `pc3` | PC, room B | `02:00:00:00:00:13` | `192.168.1.13/24` | sw2 eth1 |
+| `pc4` | log recorder, room B | `02:00:00:00:00:14` | `192.168.1.14/24` | sw2 eth2 |
+
+## Concepts for this lab
+
+In `switching-mac-learning`, you saw a switch learn source Media Access Control (MAC) addresses
+into its forwarding database (FDB) and forward known unicast frames out of one port (see
+`switching-reading-ethernet-vlans` for the full walkthrough). This lab focuses on what happens when
+the switch has *no* entry for the destination — and how static entries override learning.
+
+**Broadcast vs unknown unicast vs known unicast.** A switch treats Ethernet destinations in three
+distinct ways (Institute of Electrical and Electronics Engineers (IEEE) 802.1Q §8.6):
+
+- **Broadcast (`ff:ff:ff:ff:ff:ff`):** always flooded out of every port except the ingress port.
+  The set of ports that receive a broadcast defines one **broadcast domain** — here, all four PCs
+  across both `sw1` and `sw2`.
+- **Unknown unicast:** a normal unicast destination MAC that is not currently in the FDB. The
+  switch cannot drop it (the host may simply not have spoken recently), so it floods the frame out
+  of every other port just like a broadcast.
+- **Known unicast:** a destination MAC present in the FDB. The switch forwards the frame out of
+  that single egress port only.
+
+**Why quiet hosts leak traffic.** Because a switch only learns from *source* MAC addresses, a
+receive-only host — such as a User Datagram Protocol (UDP) syslog collector, a passive monitoring
+appliance, or a one-way backup receiver — never transmits frames. Its MAC never enters the FDB, so
+every unicast frame addressed to it is flooded as unknown unicast across the entire broadcast
+domain. Other hosts' network cards discard frames not addressed to them in normal mode, but any
+host running a packet capture (promiscuous mode) can read the flooded frames right off its own wire.
+
+**Static FDB entries.** To stop unknown unicast flooding without making a quiet device speak, an
+operator can install a **static** FDB entry pinning `MAC -> port` by hand. A static entry never
+ages out, so the destination is always known and the leak stops immediately. The cost is manual
+maintenance: if the device moves to another port, someone has to move the entry. (Whether learning
+can move a static entry differs between switches; see the fold under Task 1.)
+
+## Before you start
+
+- `switching-mac-learning`: how a switch learns from source addresses.
+
+Keep both **Switch** views open.
+
+## When a switch doesn't know
+
+When a switch doesn't know where a destination is, it can't drop the frame: the machine might be out
+there. So it sends a copy out of **every port except the one the frame came in on**. That's called
+flooding. It always gets the frame there, at the cost of sending it everywhere else too.
+
+| The destination is… | Example | What the switch does |
+|---|---|---|
+| broadcast (`ff:ff:ff:ff:ff:ff`) | pc1's "who has .13?" Address Resolution Protocol (ARP) request | always floods |
+| a MAC it hasn't learned (unknown unicast) | the first frame to a quiet machine | floods, until the machine sends something |
+| a MAC it has learned | pc1's ping to pc3 after the ARP | sends it out of one port only |
+
+All the machines a broadcast reaches make up one **broadcast domain**. Here that's all four, across
+both switches. (Splitting one switch into several broadcast domains is what virtual LANs do: the
+next series.)
+
+pc3 sends pc4 its logs over syslog, on User Datagram Protocol (UDP) port 514. UDP needs no replies,
+and pc3 already knows pc4's MAC, so pc4 sends nothing at all.
+
+**Predict.** Which links carry pc3's log lines? Will pc1 see them?
+
+```show
+title: A frame for a machine nobody has heard from
+text: Neither switch has ever seen a frame from pc4, so every log line is flooded to the whole LAN.
+simulate:
+  - caption: "pc3 sends a log line to pc4 over syslog, UDP port 514, addressed to pc4's MAC, 02:00:00:00:00:14. sw2 has never seen a frame with that source MAC, so it doesn't know pc4's port and floods the frame out of every other port."
+    send:
+      - path: [pc3, sw2, pc4]
+        label: "syslog → …:14"
+        color: "#e8590c"
+        pdu: {proto: Syslog (UDP), Source MAC: 02:00:00:00:00:13, Destination MAC: 02:00:00:00:00:14, Source IP: 192.168.1.13, Destination IP: 192.168.1.14, Destination port: 514}
+        tag: [Destination MAC, Destination port]
+      - {path: [pc3, sw2, sw1], label: "syslog → …:14", color: "#e8590c"}
+    ports: {sw2:eth3: {text: "…:14 unknown", tone: warn}}
+  - caption: "sw1 doesn't know …:14 either, so it floods the frame out of eth1 and eth2. pc1 and pc2 each get a copy of the log line; their network cards see a destination MAC that isn't theirs and drop it."
+    send:
+      - {from: sw1, to: pc1, label: "syslog → …:14", color: "#e8590c"}
+      - {from: sw1, to: pc2, label: "syslog → …:14", color: "#e8590c"}
+    ports: {sw1:eth3: {text: "…:14 unknown", tone: warn}}
+  - caption: "pc4 never sends anything, so neither switch ever learns where it is. Every log line is flooded to the whole LAN again, for as long as the logging runs."
+    send:
+      - {path: [pc3, sw2, pc4], label: "next line", color: "#e8590c"}
+      - {path: [pc3, sw2, sw1, pc1], label: "next line", color: "#e8590c"}
+      - {path: [pc3, sw2, sw1, pc2], label: "next line", color: "#e8590c"}
+```
+
+Open **Capture** on the pc1–sw1 link with the filter `udp port 514`, then run the test **pc3 sends
+five log lines to the recorder**.
+
+```text
+1 0.000000000 192.168.1.13 → 192.168.1.14 Syslog 62 USER.INFO: pc3: log line 1
+2 1.006545725 192.168.1.13 → 192.168.1.14 Syslog 62 USER.INFO: pc3: log line 2
+```
+
+Look at the fields in that capture line: `192.168.1.13 → 192.168.1.14` confirms the IP destination
+is `pc4`, not `pc1` and not a broadcast; `Syslog` is UDP port 514; `62` is the captured frame length
+in bytes; and `USER.INFO: pc3: log line 1` is the cleartext syslog message payload.
+
+pc1 receives logs addressed to pc4 (pick a packet to see its Ethernet header). pc1's network card
+throws them away, but they crossed pc1's cable, so anyone capturing there can read them. Real
+networks hit this with backup servers and monitoring tools that only receive.
+
+**Task 1.** Tell sw2 where pc4 is, with a **static** entry: one you add by hand, which never ages
+out.
+
+```bash on:sw2
+bridge fdb replace 02:00:00:00:00:14 dev eth2 master static
+```
+
+```vendors
+ios-xe:
+  cmd: mac address-table static 0200.0000.0014 vlan 1 interface GigabitEthernet1/0/2
+  doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/cdp-lldp-mac-udld/cdp-lldp-mac-udld-configuration-guide/c-configure-mac.html
+eos:
+  cmd: mac address-table static 0200.0000.0014 vlan 1 interface Ethernet2
+  doc: https://www.arista.com/en/um-eos/eos-data-transfer
+```
+
+In the command, `replace` adds the entry or overwrites one that exists (so it is safe to run
+twice), `dev eth2` is the port, `master` puts the entry in the bridge's table rather than the
+network card's own, and `static` makes it permanent until deleted. `bridge fdb show br br0` now
+lists it with the word `static` and no age.
+
+<details class="deeper"><summary>Going deeper: static, sticky, and how Linux differs from the standard</summary>
+
+In IEEE 802.1D and 802.1Q a **static filtering entry** sits in a separate set from learned
+entries, and learning never creates a dynamic entry over it (conformance test suites check exactly
+this), so a frame from the static MAC arriving on another port is not learned there.
+
+The Linux bridge is looser. A `static` entry never ages, but if a frame from that source MAC arrives
+on a different port, learning still moves the entry there. Linux added a separate `sticky` flag
+(bridge(8): "will not change its port due to learning"). So on Linux, `static` protects against
+forgetting, and `sticky` protects against moving; the standard's static entry does both.
+
+**Which wins: static or flooding off?** A static entry fixes one quiet host and keeps the rest of
+the network unchanged. Turning `flood` off on a port stops *all* unknown unicast leaving it, which
+also hides legitimate first frames to hosts behind that port until they speak. Data-centre fabrics
+go further and never flood unknown unicast at all, because a controller or Ethernet VPN (EVPN) tells every switch
+where every MAC is.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: the classic production case, asymmetric routing</summary>
+
+The most common real cause of heavy unknown-unicast flooding is not a printer: it is asymmetric
+routing. Picture two Layer 3 switches, A and B, that both route into a server's VLAN. The server's
+default gateway is A, so the server's frames go only toward A; B's switching chip saw the server's
+MAC once, in an ARP reply, and ages it out after its MAC ageing time (300 s is a common default). But
+B routes the *inbound* traffic into the VLAN, and B's ARP entry for the server lasts much longer
+(4 hours by default on Cisco IOS). So B keeps addressing frames to a MAC its own table no longer
+knows, and floods every inbound packet to every port and trunk in the VLAN.
+
+The fix Cisco's guide *Unicast Flooding in Switched Campus Networks* gives is to bring the
+router's ARP timeout and the switches' MAC ageing time close to each other, so the router re-ARPs,
+and the server's reply refreshes the switch, before the MAC entry ages out.
+
+</details>
+
+Run the log test again with the capture still open, then **What the recorder received**.
+
+### What happened
+
+The capture stays empty, and the recorder still got all ten lines. sw2 now finds
+`02:00:00:00:00:14` on eth2 and sends each frame out of that one port. sw1 never sees them.
+
+Step through the same log line before and after your static entry, and then the cost of that entry.
+
+```show
+title: One static entry stops the leak
+text: Simulated. pc4 never sends, so only a hand-made entry can tell sw2 where it is.
+tables:
+  "sw2: MAC table":
+    columns: [MAC address, port, type]
+    rows:
+      - ["02:…:13", eth1, dynamic]
+simulate:
+  - caption: Before the fix, a log line from pc3 has destination 02:…:14, which sw2 has never seen as a source. It's unknown unicast, so sw2 floods it out of eth2 and eth3, and sw1 floods it on to pc1 and pc2.
+    send:
+      - {path: [pc3, sw2, pc4], label: "syslog, dst …:14", color: "#e8590c"}
+      - {path: [pc3, sw2, sw1, pc1], label: "syslog, dst …:14", color: "#c92a2a"}
+      - {path: [pc3, sw2, sw1, pc2], label: "syslog, dst …:14", color: "#c92a2a"}
+  - caption: Task 1 adds a static entry on sw2, 02:…:14 behind eth2. Unlike a learned entry it never ages out and is never overwritten by learning.
+    ports: {sw2:eth2: {text: "static …:14", tone: ok}}
+    tables: {"sw2: MAC table": {set: [["02:…:14", eth2, static]]}}
+  - caption: The next log line is a known unicast. sw2 sends it out of eth2 alone, and nothing crosses the uplink, so a capture on pc1's link stays empty.
+    send: [{path: [pc3, sw2, pc4], label: "syslog, dst …:14", color: "#2b8a3e"}]
+  - caption: "The cost: someone moves the recorder to sw2's eth1 port. The static entry still says eth2, so sw2 keeps sending every log line out of an empty port until someone edits the entry by hand."
+    ports: {sw2:eth2: {text: "static · stale", tone: bad}}
+```
+
+```quiz
+question: "Before Task 1, why did pc3's log lines reach pc1's cable even though they were addressed to pc4?"
+choices:
+  - text: "pc4 never sends, so neither switch knew its MAC, and both flooded every log line as unknown unicast"
+    correct: true
+    why: "Switches learn only from source addresses. A receive-only machine's MAC is never learned, so every frame for it goes out of every port in the broadcast domain."
+  - text: "Syslog is sent as a broadcast"
+    why: "The capture shows destination 192.168.1.14 and the Ethernet destination was pc4's own MAC. It was unicast; the switches flooded it only because they didn't know where pc4 was."
+  - text: "pc1's network card asked for a copy"
+    why: "A network card can't ask a switch for other hosts' traffic. pc1's card threw the frames away; they arrived only because the switches flooded them."
+```
+
+```quiz
+question: "pc4 finally sends one frame of its own, and sw2 learns it dynamically. If pc4 then stays silent for 10 minutes, what happens to the log lines?"
+choices:
+  - text: "They are flooded again once sw2's entry ages out after 300 seconds"
+    correct: true
+    why: "A dynamic entry needs refreshing by frames the machine sends. After 300 seconds of silence it is deleted, pc4 is unknown again, and flooding resumes."
+  - text: "They keep going out of eth2 only, because sw2 remembers it"
+    why: "That is what a static entry gives you. A learned entry is forgotten after the ageing time if the machine is silent."
+  - text: "They are dropped until pc4 speaks again"
+    why: "An unknown destination is flooded, not dropped. The recorder still gets its logs; everyone else gets them too."
+```
+
+```quiz
+question: "Why does a switch flood a unicast frame for an unknown MAC instead of dropping it?"
+choices:
+  - text: "The machine may well exist and simply hasn't sent anything yet; flooding makes sure the frame still arrives"
+    correct: true
+    why: "An empty table entry doesn't mean the host is gone. Flooding trades some wasted bandwidth for always delivering the frame, and the reply usually teaches the switch the way."
+  - text: "Unknown frames might be broadcasts in disguise"
+    why: "The switch can tell a broadcast from a unicast by the destination address itself. Unknown unicast is flooded for a different reason: the switch doesn't know the port."
+  - text: "The switch needs every host to reply so it can learn them"
+    why: "Flooding isn't a request for replies. The frame is delivered only to the host that owns the MAC; the others discard it silently."
+```
+
+The fix has a cost: if someone moves pc4 to another port, sw2 keeps sending its logs to the old one.
+The other fix is to make the quiet machine speak now and then, so the switches learn it.
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check switching-mac-flooding
+```
+
+## Security lens
+
+- Flooding hands traffic to every port. Anyone who can capture on one can read what others send to
+  a quiet machine, as you just did.
+- Notice it: capture on an access port with `not ether host <its own MAC> and not broadcast`; there
+  should be almost nothing.
+- Stop it: static entries for machines that only receive, or block unknown-unicast flooding to
+  ports that don't need it (`bridge link set dev eth1 flood off` on Linux).
+
+The second fix in that list turns flooding off on one port instead of telling the switch where the
+quiet machine is.
+
+```show
+title: Unknown-unicast flooding switched off on pc1's port
+text: Simulated, with no static entry on sw2 and flood off on sw1's eth1.
+start:
+  ports:
+    sw1:eth1: {text: "flood off", tone: warn}
+simulate:
+  - caption: pc3 sends a log line for pc4, which is still unknown, so sw2 floods it out of eth2 and eth3.
+    send:
+      - {path: [pc3, sw2, pc4], label: "dst …:14", color: "#e8590c"}
+      - {path: [pc3, sw2, sw1], label: "dst …:14", color: "#e8590c"}
+  - caption: sw1 floods it out of eth2 (pc2) as before, but eth1 no longer receives unknown unicast floods, so nothing reaches pc1's cable.
+    send:
+      - {from: sw1, to: pc2, label: "dst …:14", color: "#c92a2a"}
+      - {from: sw1, to: pc1, label: "dst …:14", color: "#e8590c", drop: "flood off"}
+  - caption: Known unicast and broadcasts still reach pc1, so ARP keeps working. But a frame for a host behind eth1 that sw1 hasn't learned yet would be lost too, so this suits ports whose hosts always talk first.
+    send: [{path: [pc3, sw2, sw1, pc1], label: "ARP broadcast", color: "#1c7ed6"}]
+```
+
+## Further consideration
+
+1. Unknown unicast flooding is invisible until someone captures on the wrong port. How would you
+   detect it across a large campus without capturing everywhere?
+2. Static entries fix a silent host but go stale when it moves. When is that trade worth it, and how
+   would you keep them correct for years?
+
+## Reference
+
+- [IEEE 802.1Q-2022](https://standards.ieee.org/ieee/802.1Q/10323/): §8.8 the filtering database,
+  static entries
+- [bridge(8)](https://man7.org/linux/man-pages/man8/bridge.8.html): `bridge fdb add … static`,
+  `bridge link set … flood`
+- [UNH-IOL Bridge Functions FDB test suite, test FD.1.2.8](https://www.iol.unh.edu/sites/default/files/testsuites/bfc/fdb.op.test.suite.pdf): "New Entry Prevented due to Static Filtering Entry" (Going deeper: static and sticky)
+- [Linux kernel `net/bridge/br_fdb.c`, `__fdb_update()`](https://github.com/torvalds/linux/blob/master/net/bridge/br_fdb.c): learning moves any non-sticky entry, static included (Going deeper: static and sticky)
+- [Cisco: Unicast Flooding in Switched Campus Networks](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-6000-series-switches/23563-143.html): asymmetric routing and the ARP/MAC timer fix (Going deeper: asymmetric routing)
+- [Cisco: ARP timeout Q&A](https://www.cisco.com/c/en/us/support/docs/ip/address-resolution-protocol-arp/117398-qanda-arp-timeout-00.html): the 4-hour default ARP timeout (Going deeper: asymmetric routing)

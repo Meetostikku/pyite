@@ -1,0 +1,12 @@
+type: reading
+title: "Declarative intent, drift, and safe rollouts"
+level: advanced
+duration: 20
+tags: [automation, config-as-code, declarative, drift, diff, checkpoint, commit-confirmed, rollback, validation]
+summary: How configuration as code turns version-controlled intent files into repeatable network changes, why configuration drift happens and how to diff it cleanly, and how checkpoints, commit confirmed, and closed-loop validation contain blast radius.
+objectives:
+  - Contrast imperative scripts with declarative configuration as code
+  - Explain how canonicalized config-only diffs detect configuration drift without operational false positives
+  - Trace how named checkpoints and commit confirmed timers prevent remote management lockouts
+  - Distinguish pre-flight schema validation, rollback timers, and post-change operational checks in a closed-loop pipeline
+  - Explain how digital twins, canary waves, and telemetry gates contain fleet-wide blast radius

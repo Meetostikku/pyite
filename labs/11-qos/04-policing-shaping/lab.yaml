@@ -1,0 +1,142 @@
+title: "Policing and shaping"
+level: intermediate
+duration: 60
+tags: [qos, policing, shaping, token-bucket, burst, tcp, iperf3, tc, frr]
+summary: Hold an office to its 4 Mbit/s contract with a policer, watch what its drops do to TCP, size its burst, then shape on the customer side so the policer never fires.
+objectives:
+  - Explain how a token bucket decides whether a packet conforms to a rate
+  - Explain why a policer's drops make a TCP transfer fall well short of the contracted rate
+  - Size a policer's burst from the rate, the packet size and the round trip
+  - Explain what a shaper does differently, and what it costs in delay
+
+# The viewer's Experiments tab (docs/VISUALIZATION_PLAN.md §9.1): levers and measured runs, for the Explore part
+# after Task 3. Each run sets r2's policer and r1's shaper from the levers, sends from pc, and reads the
+# shaper's queue and the policer's drops once a second.
+views:
+  - runs:
+      note: "For Part 4, after Task 3: each run sets r2's policer and r1's shaper from these settings. Reset puts back the finished design."
+      measured_on: "r1's egress interface eth2 (the shaper's queue) and r2's ingress interface eth1 (the policer)"
+      seconds: 8
+      levers:
+        - id: police_rate
+          label: Policer rate
+          node: r2
+          unit: Mbit/s
+          range: [1, 10]
+          step: 0.5
+          default: 4
+          tip: "The contract r2 enforces on what arrives from r1 (Task 1)"
+          cmd:
+            - "tc qdisc add dev eth1 clsact 2>/dev/null || true"
+            - "tc filter del dev eth1 ingress pref 10 2>/dev/null || true"
+            - "tc filter add dev eth1 ingress pref 10 protocol all matchall action police rate {police_rate}mbit burst {police_burst}k drop"
+        - {id: police_burst, label: Policer burst, unit: KB, range: [2, 64], step: 1, default: 16, tip: "How much the bucket holds (Task 2)"}
+        - id: shaper
+          label: Shaper on r1
+          node: r1
+          default: "on"
+          tip: "Task 3: r1 holds its sending rate under the contract"
+          choices:
+            - {value: "off", label: "Off", cmd: "tc qdisc del dev eth2 root 2>/dev/null || true"}
+            - {value: "on", label: "On", cmd: "tc qdisc replace dev eth2 root handle 1: tbf rate {shape_rate}kbit burst 3000 limit {shape_queue}000"}
+        - {id: shape_rate, label: Shaper rate, unit: kbit/s, range: [1000, 8000], step: 100, default: 3800, when: {shaper: ["on"]}}
+        - {id: shape_queue, label: Shaper queue, unit: KB, range: [5, 300], step: 5, default: 30, when: {shaper: ["on"]}, tip: "How much the shaper may hold back before it drops"}
+        - id: sender
+          label: Sender
+          default: tcp
+          choices:
+            - {value: tcp, label: "TCP upload"}
+            - {value: udp, label: "UDP (never slows down)"}
+        - {id: offered, label: Offered, unit: Mbit/s, range: [1, 10], step: 1, default: 10, tip: "How fast pc tries to send"}
+      classes:
+        - id: office
+          label: "pc's traffic"
+          detail: "source pc 192.168.3.10, destination server 192.168.2.10 port 5201"
+          load: {node: pc, rate: offered, cmd: "case {sender} in udp) iperf3 -u -c 192.168.2.10 -t {seconds} -b {offered}M -J ;; *) iperf3 -c 192.168.2.10 -t {seconds} -b {offered}M -J ;; esac"}
+          probe: {node: pc, dst: 192.168.2.10}
+          queue: [{node: r1, dev: eth2, root: true}, {node: r2, dev: eth1, ingress: true}]
+          contract: police_rate
+
+topology:
+  nodes:
+    pc: {kind: host, config: pc.sh, label: "pc · data LAN", pos: [80, 200]}
+    r1: {kind: frr, config: r1.conf, label: "r1 · office router", pos: [260, 200],
+         exec: ["ip link set eth1 mtu 1500", "ip link set eth2 mtu 1500"]}
+    r2: {kind: frr, config: r2.conf, label: "r2 · provider", pos: [450, 200],
+         exec: ["ip link set eth1 mtu 1500", "ip link set eth2 mtu 1500",
+                "tc qdisc replace dev eth1 root netem delay 10ms limit 1000",
+                "tc qdisc replace dev eth2 root netem delay 10ms limit 1000"]}
+    server: {kind: host, config: server.sh, label: "server · head office", pos: [630, 200]}
+  links:
+    - pc:eth1 -- r1:eth1
+    - r1:eth2 -- r2:eth1
+    - r2:eth2 -- server:eth1
+
+ipam:
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: data LAN
+    hosts:
+      - {ip: 192.168.3.1, node: r1, iface: eth1}
+      - {ip: 192.168.3.10, node: pc, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2, the customer line (4 Mbit/s contract, policed on r2; 10 ms each way)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: head office LAN
+    hosts:
+      - {ip: 192.168.2.1, node: r2, iface: eth2}
+      - {ip: 192.168.2.10, node: server, iface: eth1}
+
+checks:
+  - name: "Task 1: r2 polices what arrives from r1 to 4 Mbit/s"
+    node: r2
+    via: sh
+    cmd: tc filter show dev eth1 ingress | awk '/police/ {for (i=1;i<=NF;i++) if ($i=="rate") r=$(i+1)} END {print "rate=" r}'
+    contains: "rate=4Mbit"
+    hint: "tc -s filter show dev eth1 ingress on r2 lists the policers on traffic arriving from r1."
+  - name: "Task 2: r2's policer allows a burst of at least ten full-size packets (15,000 bytes)"
+    node: r2
+    via: sh
+    cmd: >-
+      tc filter show dev eth1 ingress | awk '/police/ {for (i=1;i<=NF;i++) if ($i=="burst") b=$(i+1)}
+      END {n=b+0; if (b ~ /Kb$/) n*=1024; if (b ~ /Mb$/) n*=1048576;
+      if (n>=15000 && n<=1048576) print "burst ok", n; else print "burst", b}'
+    contains: "burst ok"
+    hint: "tc filter show dev eth1 ingress on r2: how many 1500-byte packets fit in the burst it shows?"
+  - name: "Task 3: r1 shapes its traffic to r2 just under 4 Mbit/s"
+    node: r1
+    via: sh
+    cmd: >-
+      { tc qdisc show dev eth2; tc class show dev eth2; } | grep -o "rate [0-9]*[KM]bit" |
+      awk '{v=$2+0; if ($2 ~ /Mbit/) v*=1000; if (v>=1000 && v<4000) ok=1}
+      END {if (ok) print "shaped"; else print "not shaped"}'
+    contains: "shaped"
+    not_contains: "not shaped"
+    hint: "tc qdisc show dev eth2 on r1: is anything holding r1's sending rate below the contract?"
+
+tests:
+  - name: "Upload from pc (8 s)"
+    node: pc
+    cmd: iperf3 -c 192.168.2.10 -t 8 -b 10M | grep -E 'sender|receiver'
+    description: "A TCP upload offered at 10 Mbit/s. Retr is the number of segments TCP had to send again."
+  - name: "Ping server during an upload"
+    node: pc
+    cmd: 'iperf3 -c 192.168.2.10 -t 8 -b 10M >/dev/null & sleep 3; ping -c 10 -i 0.3 192.168.2.10 | tail -1; wait'
+    description: "The round trip while the upload runs: 20 ms when idle."
+  - name: "r2's policer (tc -s filter)"
+    node: r2
+    cmd: tc -s filter show dev eth1 ingress | grep -E 'police|Sent'
+    description: "Packets the policer passed and dropped."
+  - name: "r1's shaper (tc -s qdisc)"
+    node: r1
+    cmd: tc -s qdisc show dev eth2
+    description: "Packets r1 sent, dropped and held back (overlimits) towards r2."
+  - name: "UDP at 6 Mbit/s (5 s)"
+    node: pc
+    cmd: iperf3 -u -c 192.168.2.10 -t 5 -b 6M | grep -E 'receiver'
+    description: "A sender that doesn't slow down. How much is lost?"

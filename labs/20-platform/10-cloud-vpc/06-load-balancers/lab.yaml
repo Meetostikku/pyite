@@ -1,0 +1,21 @@
+title: "Load balancers: layer 4 and layer 7"
+duration: 30
+summary: Put a layer 7 load balancer (HAProxy) and a layer 4 pass-through load balancer (nftables in the VPC router) in front of the app servers, and compare what the backends see, how health checks work and which security rules each one needs.
+objectives:
+  - Explain the difference between a proxy load balancer and a pass-through one, and what each backend sees as the source address
+  - Run HAProxy with active health checks and X-Forwarded-For, and read its server states
+  - Build a pass-through load balancer with destination NAT and explain why its replies must come back through it
+
+checks:
+  - name: "Task 1: through the layer 7 load balancer, the app sees the proxy and the client in X-Forwarded-For"
+    node: inet
+    via: sh
+    cmd: curl -s -m 3 http://198.51.100.30:8080/
+    regex: "client=10\\.20\\.1\\.30:\\d+ xff=203\\.0\\.113\\.10"
+    hint: Is HAProxy running on lb (pgrep haproxy) with a frontend bound to port 8080, option forwardfor and both app servers as backends?
+  - name: "Task 2: through the layer 4 load balancer, the app sees the client's own address"
+    node: inet
+    via: sh
+    cmd: curl -s -m 3 http://198.51.100.100:8080/
+    contains: "client=203.0.113.10"
+    hint: Check the DNAT rule in table ip vpc_lb on vrouter, the elastic IP 198.51.100.100 on igw, sg-app's rule for clients, and the fwmark 100 rule that sends replies to rt-public.

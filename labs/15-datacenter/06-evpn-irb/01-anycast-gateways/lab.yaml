@@ -1,0 +1,22 @@
+title: Distributed anycast gateways
+aliases: [dc-evpn-irb-01-anycast-gateways]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Configure distributed anycast gateway interfaces (irb0.10 and irb0.20) bound to per-subnet MAC-VRFs on leaf1 and leaf2.
+objectives:
+  - Explain why EVPN fabrics replace centralized first-hop routers with distributed anycast gateways
+  - Configure irb0.10 on leaf1 and irb0.20 on leaf2 with anycast-gw enabled and bind them to their MAC-VRFs
+
+checks:
+  - name: "Task 1: leaf1 has anycast gateway irb0.10 (192.168.10.1/24) bound to mac-vrf vlan10"
+    node: leaf1
+    cmd: info from state interface irb0 subinterface 10 | as json
+    jq: '(.ipv4.address[0]["ip-prefix"] // "") + "|" + ((.ipv4.address[0]["anycast-gw"] // false) | tostring)'
+    equals: "192.168.10.1/24|true"
+    hint: Check `show interface irb0.10` and `info network-instance vlan10` on leaf1.
+
+  - name: "Task 1: leaf2 has anycast gateway irb0.20 (192.168.20.1/24) bound to mac-vrf vlan20"
+    node: leaf2
+    cmd: info from state interface irb0 subinterface 20 | as json
+    jq: '(.ipv4.address[0]["ip-prefix"] // "") + "|" + ((.ipv4.address[0]["anycast-gw"] // false) | tostring)'
+    equals: "192.168.20.1/24|true"
+    hint: Check `show interface irb0.20` and `info network-instance vlan20` on leaf2.

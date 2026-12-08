@@ -1,0 +1,12 @@
+type: reading
+title: "Switching basics"
+level: foundation
+duration: 15
+tags: [switch, mac-table, flooding, vlan, trunk, 802.1q, spanning-tree, lacp, lldp, l2-security]
+summary: How a switch learns where every host is, how VLANs cut one switch into several LANs, why loops need spanning tree, and the layer 2 attacks the module defends against.
+objectives:
+  - Explain how a switch learns MAC addresses and when it floods a frame
+  - Explain what a VLAN is, and tell an access port from a trunk
+  - Say why traffic between VLANs needs a router
+  - Explain why a loop melts a LAN and how spanning tree prevents one
+  - Tell a link aggregation group from a blocked spare link, and name the layer 2 attacks and their defences

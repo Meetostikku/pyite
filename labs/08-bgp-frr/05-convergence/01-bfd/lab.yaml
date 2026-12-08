@@ -1,0 +1,28 @@
+title: Sub-second failure detection with BFD for BGP
+duration: 15
+summary: Attach Bidirectional Forwarding Detection (BFD) to eBGP sessions on FRR to cut silent failure detection from 180 seconds to 900 milliseconds.
+objectives:
+  - Explain how BFD decouples liveness detection from BGP TCP keepalives
+  - Enable single-hop BFD on both eBGP sessions between pe2/pe3 and ce
+
+checks:
+  - name: "Baseline: h1 can reach h2 across the AS65000 backbone"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Verify IS-IS and BGP sessions across pe1, rr1, pe2, pe3, and ce.
+
+  - name: "Task 1: pe2 has an up BFD session with ce (10.0.6.1)"
+    node: pe2
+    cmd: show bfd peers json
+    jq: '[.[] | select(.peer=="10.0.6.1" and .status=="up")] | length'
+    equals: 1
+    hint: Check `show bfd peers brief` on pe2 and ce; enable `neighbor <ip> bfd` on both ends of pe2–ce.
+
+  - name: "Task 1: pe3 has an up BFD session with ce (10.0.7.1)"
+    node: pe3
+    cmd: show bfd peers json
+    jq: '[.[] | select(.peer=="10.0.7.1" and .status=="up")] | length'
+    equals: 1
+    hint: Check `show bfd peers brief` on pe3 and ce; enable `neighbor <ip> bfd` on both ends of pe3–ce.

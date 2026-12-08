@@ -1,0 +1,15 @@
+title: "Private subnets and the NAT gateway"
+duration: 20
+summary: Give the private subnet a route table that sends Internet-bound traffic to a NAT gateway, then follow one connection through two translations, the NAT gateway's port translation and the internet gateway's one-to-one NAT.
+objectives:
+  - Explain what makes a subnet private and why nothing on the Internet can open a connection to it
+  - Route a private subnet through a NAT gateway and read both translations in conntrack
+  - Compare the NAT gateway with the internet gateway's one-to-one NAT
+
+checks:
+  - name: "Task 1: app1 reaches the Internet server as the NAT gateway's elastic IP"
+    node: app1
+    via: sh
+    cmd: curl -s -m 3 http://203.0.113.10:8080/
+    contains: "client=198.51.100.20"
+    hint: Table rt-private needs default via 10.20.1.20 dev eth2 onlink, and rules 104-105 (eth4, eth5) must look up rt-private.

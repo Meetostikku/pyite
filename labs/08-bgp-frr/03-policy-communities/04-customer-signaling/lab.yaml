@@ -1,0 +1,29 @@
+title: Customer signaling with NO_EXPORT and Large Communities
+duration: 15
+summary: Honor customer-signaled prefix suppression using well-known RFC 1997 NO_EXPORT and RFC 8092 Large Communities on FRR.
+objectives:
+  - Suppress eBGP propagation with well-known RFC 1997 NO_EXPORT
+  - Implement selective per-upstream suppression using RFC 8092 Large Communities
+
+checks:
+  - name: "Task 1: 198.51.101.0/24 carries no-export on isp and is suppressed from peer and transit"
+    node: isp
+    cmd: show bgp ipv4 unicast 198.51.101.0/24
+    contains: "Not advertised to any peer"
+    regex: 'Community: .*no-export'
+    hint: Check `show bgp ipv4 unicast 198.51.101.0/24` on isp; cust must attach `set community no-export additive` in route-map TO-ISP.
+
+  - name: "Task 1: 198.51.100.0/24 carries Large Community 65001:1:65300, reaches peer, and is withheld from transit"
+    node: transit
+    cmd: show bgp ipv4 unicast
+    not_contains: "198.51.100.0/24"
+    hint: Check `show bgp ipv4 unicast` on transit and `show bgp ipv4 unicast 198.51.100.0/24` on isp; export-to-transit needs a deny sequence matching large-community-list lc-no-transit ahead of sequence 10.
+
+  - name: "Task 1: peer still receives 198.51.100.0/24 despite the transit-only Large Community"
+
+    baseline: true   # a guard: passes from the start, must still pass after the task
+    node: peer
+    cmd: show bgp ipv4 unicast 198.51.100.0/24 json
+    jq: '.paths[0].valid // false'
+    equals: "true"
+    hint: Check `show bgp ipv4 unicast 198.51.100.0/24` on peer; only export-to-transit should reject 65001:1:65300.

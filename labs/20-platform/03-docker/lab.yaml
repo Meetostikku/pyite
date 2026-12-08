@@ -1,0 +1,113 @@
+title: "Docker networking"
+level: advanced
+duration: 75
+tags: [linux, docker, containers, namespaces, cgroups, virtualization, bridge, veth, nat, iptables, nftables, conntrack, dns, macvlan, ipvlan]
+summary: Run a real Docker Engine inside a lab node and take its networking apart, from docker0 and the veth into each container to the NAT and filter rules Docker writes, published ports, the embedded DNS server at 127.0.0.11, macvlan, ipvlan and host networking.
+objectives:
+  - Show that a container is a host process in its own namespaces and cgroup, sharing the host kernel, and contrast it with a virtual machine's own kernel and virtio NIC
+  - Trace a container's eth0 to its host-side veth and the docker0 bridge with ifindex, iflink and the bridge forwarding database
+  - Explain why a user-defined bridge gives containers name resolution through the embedded DNS server at 127.0.0.11, and how Docker redirects it with NAT rules
+  - Read the MASQUERADE, DOCKER, DOCKER-USER and isolation rules Docker writes, in iptables and nftables form, and follow a translated flow in conntrack
+  - Publish a container port and follow the DNAT rule and the conntrack entry that carry a client's connection to it
+  - Put containers straight on the LAN with macvlan and ipvlan and explain the MAC address each one shows to its neighbours
+  - Compare host networking with bridge networking and recognise the Docker network containerlab itself uses for every PYITE lab
+
+topology:
+  nodes:
+    dockerhost:
+      kind: host
+      image: pyite/docker:latest
+      config: dockerhost.sh
+      label: "dockerhost · Docker Engine"
+      pos: [180, 180]
+    client:
+      kind: host
+      config: client.sh
+      label: "client · LAN host"
+      pos: [460, 180]
+  links:
+    - dockerhost:eth1 -- client:eth1
+
+ipam:
+  - prefix: 192.168.50.0/24
+    use: lan
+    description: LAN shared by dockerhost, client and the macvlan container
+    hosts:
+      - {ip: 192.168.50.10, node: dockerhost, iface: eth1}
+      - {ip: 192.168.50.100, node: client, iface: eth1}
+  - prefix: 192.168.60.0/24
+    use: lan
+    description: VLAN 60 on the same link, for the ipvlan container
+    hosts:
+      - {ip: 192.168.60.100, node: client, iface: eth1.60}
+
+checks:
+  - name: "Baseline: dockerd answers on dockerhost"
+    node: dockerhost
+    via: sh
+    cmd: docker info --format '{{.ServerVersion}}'
+    regex: "^\\d+\\.\\d+"
+    hint: dockerhost's startup script starts dockerd; read /var/log/dockerd.log on dockerhost.
+  - name: "Baseline: client reaches dockerhost on the LAN"
+    node: client
+    via: sh
+    cmd: ping -c2 -W1 192.168.50.10
+    contains: " 0% packet loss"
+    hint: Check eth1 on both nodes with ip -br addr.
+  - name: "Task 1: web1 runs on the default bridge with a veth on docker0"
+    node: dockerhost
+    via: sh
+    cmd: "docker inspect -f '{{.State.Running}} {{.NetworkSettings.Networks.bridge.IPAddress}}' web1 && ip -j link show master docker0 | jq length"
+    regex: "true 172\\.17\\.0\\.\\d+\\n[1-9]"
+    hint: Start web1 from the pyite/tiny image without a --network option, so it lands on the default bridge.
+  - name: "Task 2: app resolves web by name on the user-defined bridge appnet"
+    node: dockerhost
+    via: sh
+    cmd: "docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' appnet && docker exec app nslookup web 127.0.0.11"
+    regex: "10\\.88\\.0\\.0/24[\\s\\S]*Address:\\s*10\\.88\\.0\\.\\d+"
+    hint: Create appnet with --subnet 10.88.0.0/24, then run web and app on it with --network appnet.
+  - name: "Task 3: probe on the unmasqueraded network direct reaches client"
+    node: dockerhost
+    via: sh
+    cmd: "docker network inspect -f '{{index .Options \"com.docker.network.bridge.enable_ip_masquerade\"}}' direct && docker exec probe ping -c3 -W1 192.168.50.100"
+    regex: "false[\\s\\S]* 0% packet loss"
+    hint: Without masquerade, client sees source address 10.99.0.2; client needs a route to 10.99.0.0/24 via 192.168.50.10.
+  - name: "Task 4: client reaches shop on published port 8080"
+    node: client
+    via: sh
+    cmd: curl -s -m3 http://192.168.50.10:8080/
+    regex: "^shop"
+    hint: Run shop on appnet with -p 8080:80, then look for its DNAT rule with iptables -t nat -S DOCKER on dockerhost.
+  - name: "Task 5: macvlan container has its own MAC on the LAN, ipvlan container shares eth1's"
+    node: client
+    via: sh
+    cmd: "ping -c1 -W1 192.168.50.10 >/dev/null; ping -c2 -W1 192.168.50.20 >/dev/null && ping -c2 -W1 192.168.60.20 >/dev/null && h=$(ip -j neigh show 192.168.50.10 dev eth1 | jq -r '.[0].lladdr') && m=$(ip -j neigh show 192.168.50.20 dev eth1 | jq -r '.[0].lladdr') && i=$(ip -j neigh show 192.168.60.20 dev eth1.60 | jq -r '.[0].lladdr') && { [ \"$m\" != \"$h\" ] && echo macvlan-own-mac; [ \"$i\" = \"$h\" ] && echo ipvlan-shares-mac; }"
+    regex: "macvlan-own-mac\\nipvlan-shares-mac"
+    hint: mv needs --network lan50 (macvlan, parent eth1) with --ip 192.168.50.20; iv needs --network vlan60 (ipvlan l2, parent eth1.60) with --ip 192.168.60.20.
+  - name: "Task 6: hostweb on the host network answers on dockerhost port 8081"
+    node: client
+    via: sh
+    cmd: curl -s -m3 http://192.168.50.10:8081/
+    contains: "dockerhost"
+    hint: Run hostweb with --network host and httpd on port 8081; no -p is needed, or allowed.
+
+tests:
+  - name: "Ping dockerhost from client (baseline)"
+    node: client
+    cmd: ping -c 4 -W 1 192.168.50.10
+    description: Verifies the LAN between client and dockerhost.
+  - name: "Fetch shop's page through the published port (Part 4)"
+    node: client
+    cmd: curl -s -m 3 http://192.168.50.10:8080/
+    record: 1m
+    description: A Transmission Control Protocol (TCP) connection to dockerhost port 8080 that Docker's DNAT rule carries to shop on port 80.
+  - name: "Ping the macvlan container from client (Part 5)"
+    node: client
+    cmd: ping -c 4 -W 1 192.168.50.20
+    record: 1m
+    description: The macvlan container mv answers with its own MAC address on the LAN.
+  - name: "Ping the ipvlan container from client (Part 5)"
+    node: client
+    cmd: ping -c 4 -W 1 192.168.60.20
+    record: 1m
+    description: The ipvlan container iv answers in VLAN 60 with dockerhost's eth1 MAC address.

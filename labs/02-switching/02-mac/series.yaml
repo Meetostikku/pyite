@@ -1,0 +1,44 @@
+title: "How a switch learns"
+level: foundation
+tags: [switching, mac-learning, flooding, broadcast-domain, ageing, fdb]
+summary: Two switches build their MAC tables from real frames, flood what they don't know, and forget what goes quiet.
+
+topology:
+  nodes:
+    pc1: {kind: host, config: pc1.sh, pos: [60, 90]}
+    pc2: {kind: host, config: pc2.sh, pos: [60, 250]}
+    sw1: {kind: host, config: sw1.sh, label: "room A", pos: [230, 170]}
+    sw2: {kind: host, config: sw2.sh, label: "room B", pos: [420, 170]}
+    pc3: {kind: host, config: pc3.sh, pos: [590, 90]}
+    pc4: {kind: host, config: pc4.sh, label: "recorder", pos: [590, 250]}
+  links:
+    - pc1:eth1 -- sw1:eth1
+    - pc2:eth1 -- sw1:eth2
+    - sw1:eth3 -- sw2:eth3
+    - pc3:eth1 -- sw2:eth1
+    - pc4:eth1 -- sw2:eth2
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: The office LAN, one broadcast domain across both switches
+    hosts:
+      - {ip: 192.168.1.11, node: pc1, iface: eth1}
+      - {ip: 192.168.1.12, node: pc2, iface: eth1}
+      - {ip: 192.168.1.13, node: pc3, iface: eth1}
+      - {ip: 192.168.1.14, node: pc4, iface: eth1}
+
+# tests every lab of the series can run
+tests:
+  - name: "pc1 pings pc3"
+    node: pc1
+    cmd: ping -c 2 -W 1 192.168.1.13
+    description: Two pings across both switches. The first one starts with an ARP broadcast.
+  - name: "sw1's MAC table, with timers"
+    node: sw1
+    cmd: bridge -s fdb show br br0 | grep -v permanent
+    description: Learned entries only. "used" and "updated" are seconds since the entry was last used and last refreshed.
+  - name: "sw2's MAC table, with timers"
+    node: sw2
+    cmd: bridge -s fdb show br br0 | grep -v permanent
+    description: Learned and static entries.

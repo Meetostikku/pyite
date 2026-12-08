@@ -1,0 +1,274 @@
+# AS_PATH length, prepending, and ORIGIN
+
+## Scenario
+
+`edge1` (Nokia SR Linux, Autonomous System (AS) 65001) and `edge2` (FRRouting (FRR), AS 65001) now steer `198.51.100.0/24` via `isp1` using `LOCAL_PREF`. Meanwhile `198.51.101.0/24` still arrives with equal length from both `isp1` (AS 65100) and `isp2` (AS 65200), so `edge1` picks `isp1` by Router ID. In this lab you make `isp1` prepend its own AS number outbound and watch `edge1` shift to `isp2`.
+
+| Node | Platform | Role / AS | Key link |
+|---|---|---|---|
+| `edge1` | SR Linux | Primary border, AS 65001 | `e1-1` `10.0.1.0/31` → `isp1`, `e1-2` `10.0.2.0/31` → `isp2` |
+| `isp1` | FRR | Transit A, AS 65100 | `eth1` `10.0.1.1/31` → `edge1` (outbound route-map `TO-EDGE1`) |
+| `isp2` | FRR | Transit B, AS 65200 | `eth1` `10.0.2.1/31` → `edge1` |
+
+## Concepts for this lab
+
+In the previous lab (`bgp-best-path-decision-localpref`), `LOCAL_PREF` steered **outbound** traffic leaving AS `65001`. Because border routers strip `LOCAL_PREF` before sending External Border Gateway Protocol (eBGP) updates, you cannot use it to steer **inbound** traffic arriving from remote networks. To influence how outside ASes reach your prefixes, operators turn to Steps 3 and 4 of the Border Gateway Protocol (BGP) decision waterfall (Request for Comments (RFC) 4271 §9.1.2.2(a–b)):
+
+- **`AS_PATH` length (Step 3, Attribute Type `2`, well-known mandatory):** `AS_PATH` is built from segments — most commonly an ordered `AS_SEQUENCE` (segment type `2`), where every AS entry counts as `1` hop, or an unordered `AS_SET` (segment type `1`) created by route aggregation, which counts as `1` hop total regardless of how many ASes it holds. Shorter total length wins.
+- **AS-path prepending:** On outbound eBGP updates leaving a backup link, a router repeats its **own** AS number extra times so the path appears artificially longer to downstream networks. Always prepend only your own AS: injecting a third party's AS causes that AS to discard your prefix as a loop and breaks Autonomous System Provider Authorization (ASPA) validation.
+- **`ORIGIN` (Step 4, Attribute Type `1`, well-known mandatory):** Records how a prefix entered BGP. **`i` (Interior Gateway Protocol (IGP))** from explicit `network` or SR Linux policy origination beats **`e` (legacy Exterior Gateway Protocol (EGP), RFC 904)**, which beats **`?` (Incomplete)** from redistribution.
+
+Trace a concrete example on `198.51.101.0/24`: initially `isp1` advertises `[65100, 65300]` (length `2`) and `isp2` advertises `[65200, 65300]` (length `2`). Both tie at Step 3, so `edge1` falls through to Router ID and picks `isp1`. When `isp1` prepends `65100 65100` outbound, `edge1` receives `[65100, 65100, 65100, 65300]` (length `4`) from `isp1` versus `[65200, 65300]` (length `2`) from `isp2` and immediately shifts to `isp2` at Step 3.
+
+Remember two operational limits of prepending. First, because `LOCAL_PREF` runs *before* `AS_PATH`, prepending is only a polite hint — any remote AS that sets a higher `LOCAL_PREF` on the prepended link ignores the extra hops completely. Second, excessive prepending (say, 10 copies) makes your legitimate route so long that a hijacker advertising a short forged path wins globally.
+
+In SR Linux's `show network-instance default protocols bgp routes ipv4 prefix ... detail`, watch `Path` and `Tie Break Reason`: `isp1`'s prepended path for `198.51.101.0/24` prints `Path : i [65100, 65100, 65100, 65300]` and `Tie Break Reason : as-path-length`, while `198.51.103.0/24` demonstrates Step 4 with `Tie Break Reason : origin` (`i` beating `?`). For the full decision waterfall, see `bgp-reading-ibgp-and-best-path`.
+
+## Before you start
+
+- `bgp-best-path-decision-localpref`: Border Gateway Protocol (BGP) decision waterfall and `LOCAL_PREF`.
+
+## Influencing inbound traffic with `AS_PATH` prepending
+
+`LOCAL_PREF` controls **outbound** traffic leaving your AS because routers strip it at External Border Gateway Protocol (eBGP) borders. To nudge **inbound** traffic coming from outside networks away from a backup link, you make that path look farther away by **prepending** — repeating your own AS number extra times on outbound eBGP updates. Remote networks see a longer `AS_PATH` and prefer the shorter alternative at **Step 3** (Request for Comments (RFC) 4271 §9.1.2.2(a)).
+
+For example, `isp1` normally advertises `198.51.101.0/24` with path `[65100, 65300]` (length 2). If `isp1` prepends `65100 65100`, `edge1` receives `[65100, 65100, 65100, 65300]` (length 4) and switches to `isp2`'s `[65200, 65300]` (length 2).
+
+Step through how the extra hops change `edge1`'s choice:
+
+```show
+title: Prepending makes isp1's path look longer
+text: Simulated. 198.51.101.0/24 before and after isp1 prepends 65100 twice.
+tables:
+  "edge1: 198.51.101.0/24":
+    columns: [via, AS_PATH, length, result]
+    rows:
+      - [isp1, "65100 65300", "2", best]
+      - [isp2, "65200 65300", "2", "-"]
+simulate:
+  - caption: Both paths tie on LOCAL_PREF and length, and isp1 wins further down the list. edge1 sends traffic through isp1.
+    ports: {edge1:e1-1: {text: best, tone: ok}}
+  - caption: isp1's export policy prepends 65100 twice. edge1 receives an UPDATE with AS_PATH 65100 65100 65100 65300, length 4.
+    send: [{from: isp1, to: edge1, label: "65100 65100 65100 65300", color: "#2b8a3e"}]
+    tables: {"edge1: 198.51.101.0/24": {set: [[isp1, "65100 ×3 65300", "4", "-"]]}}
+  - caption: LOCAL_PREF still ties, so step 3 decides. Length 2 beats length 4, and isp2 wins.
+    ports: {edge1:e1-1: {text: "lost: length", tone: muted}, edge1:e1-2: {text: best, tone: ok}}
+    tables: {"edge1: 198.51.101.0/24": {set: [[isp1, "65100 ×3 65300", "4", "lost: as-path-length"], [isp2, "65200 65300", "2", best]]}}
+  - caption: edge1 tells edge2 about its new best path over iBGP, and traffic for 198.51.101.0/24 now leaves through isp2.
+    send:
+      - {from: edge1, to: edge2, label: "iBGP: best via isp2", color: "#1c7ed6"}
+      - {path: [h1, edge1, isp2, dst], label: "dst 198.51.101.1", color: "#e8590c", at: 0.8}
+```
+
+Prepending is only a polite hint, never a guarantee: because `LOCAL_PREF` runs *before* `AS_PATH`, any remote AS that raises `LOCAL_PREF` on the prepended path will ignore the extra hops. Always repeat only your **own** AS number — injecting someone else's AS can trigger false loop detection or Resource Public Key Infrastructure (RPKI) rejections.
+
+```show
+title: LOCAL_PREF beats any amount of prepending
+text: Simulated. A what-if, not this lab's configuration. edge1's policy gives isp1 LOCAL_PREF 200 for 198.51.101.0/24.
+tables:
+  "edge1: 198.51.101.0/24":
+    columns: [via, LocPrf, length, result]
+    rows:
+      - [isp1, "200", "4 (prepended)", "-"]
+      - [isp2, "100", "2", "-"]
+simulate:
+  - caption: isp1 prepends to push traffic away, and edge1 receives the long path.
+    send: [{from: isp1, to: edge1, label: "65100 65100 65100 65300", color: "#2b8a3e"}]
+  - caption: But edge1 compares LOCAL_PREF first. 200 beats 100, so isp1 still wins and the path length is never compared.
+    ports: {edge1:e1-1: {text: "best: LP 200", tone: ok}}
+    tables: {"edge1: 198.51.101.0/24": {set: [[isp1, "200", "4 (prepended)", best], [isp2, "100", "2", "lost: LP"]]}}
+```
+
+**Predict:** Once `isp1` prepends `65100 65100` outbound toward `edge1`, what `Tie Break Reason` will SR Linux print on `isp1`'s path for `198.51.101.0/24`?
+
+**Task 1.** On `isp1` (FRR), match `198.51.101.0/24` in `TO-EDGE1` (sequence `15`) and prepend `65100 65100` so `edge1` receives `[65100, 65100, 65100, 65300]`:
+
+```on:isp1
+configure terminal
+ip prefix-list PFX-PREPEND seq 10 permit 198.51.101.0/24
+route-map TO-EDGE1 permit 15
+ match ip address prefix-list PFX-PREPEND
+ set as-path prepend 65100 65100
+exit
+end
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    ip prefix-list PFX-PREPEND seq 10 permit 198.51.101.0/24
+    route-map TO-EDGE1 permit 15
+     match ip address prefix-list PFX-PREPEND
+     set as-path prepend 65100 65100
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/configuration/xe-16-9/irg-xe-16-9-book/irg-neighbor-options.html
+```
+
+Inspect `198.51.101.0/24` (and compare with `198.51.103.0/24`, where `ORIGIN` broke the tie) on `edge1`:
+
+```on:edge1
+show network-instance default protocols bgp routes ipv4 prefix 198.51.101.0/24 detail
+show network-instance default protocols bgp routes ipv4 prefix 198.51.103.0/24 detail
+```
+
+On `198.51.101.0/24`, `Path 1` (`10.0.1.1`) now shows `Path : i [65100, 65100, 65100, 65300]` with `Tie Break Reason : as-path-length`, and `Path 2` (`10.0.2.1`, `isp2`) becomes `<Best,Valid,Used,>`:
+
+```text
+  Path 1: <Valid,>
+    Route source      : neighbor 10.0.1.1
+    BGP next-hop      : 10.0.1.1
+    Path              :  i [65100, 65100, 65100, 65300]
+    Tie Break Reason  : as-path-length
+  Path 2: <Best,Valid,Used,>
+    Route source      : neighbor 10.0.2.1
+    BGP next-hop      : 10.0.2.1
+    Path              :  i [65200, 65300]
+    Tie Break Reason  : none
+```
+
+Reading SR Linux's `detail` block: `<Best,Valid,Used,>` means `Path 2` passed validation, won best-path selection, and is programmed into the Forwarding Information Base (FIB); `Route source` identifies the advertising peer; `Path` displays `ORIGIN` (`i`) followed by the `AS_PATH` sequence; and `Tie Break Reason : as-path-length` on `Path 1` names the exact waterfall step where `isp1` lost (`none` on the winner).
+
+Step through the UPDATE that caused the change, and where the traffic goes now:
+
+```show
+title: AS_PATH prepending on isp1 shifts edge1's best path for 198.51.101.0/24 to isp2
+text: After Task 1 prepends 65100 twice on isp1, edge1 sees length 4 from isp1 vs length 2 from isp2 and switches to isp2.
+live: {link: "edge1:e1-1", filter: "tcp port 179", match: UPDATE, label: "UPDATE (prepended AS_PATH)", color: "#2b8a3e"}
+tables:
+  "edge1: 198.51.101.0/24":
+    columns: [via, AS_PATH, length, result]
+    rows:
+      - [isp1 10.0.1.1, 65100 65300, "2", best]
+      - [isp2 10.0.2.1, 65200 65300, "2", "-"]
+simulate:
+  - caption: isp1's outbound route-map now prepends its own AS twice, so it sends a fresh UPDATE for 198.51.101.0/24 with AS_PATH 65100 65100 65100 65300.
+    send:
+      - {from: isp1, to: edge1, label: "UPDATE [65100 65100 65100 65300]", color: "#1c7ed6", pdu: {proto: BGP UPDATE, NLRI: 198.51.101.0/24, AS_PATH: 65100 65100 65100 65300, NEXT_HOP: 10.0.1.1}, new: [AS_PATH], tag: [AS_PATH]}
+    tables: {"edge1: 198.51.101.0/24": {set: [[isp1 10.0.1.1, 65100 65100 65100 65300, "4", "-"]]}}
+  - caption: edge1 reruns best-path. LOCAL_PREF ties at 100, so step 3 decides. isp2's length 2 beats isp1's 4, and isp2 becomes best.
+    tables: {"edge1: 198.51.101.0/24": {set: [[isp1 10.0.1.1, 65100 65100 65100 65300, "4", "lost: AS_PATH"], [isp2 10.0.2.1, 65200 65300, "2", best]]}}
+    ports: {edge1:e1-2: {text: "best: len 2", tone: ok}, edge1:e1-1: {text: "len 4", tone: muted}}
+  - caption: AS 65001's traffic with a destination address in 198.51.101.0/24 now leaves edge1 out of egress interface e1-2 to isp2, which is what isp1 wanted. AS 65300 still receives it, through the other provider.
+    send:
+      - {path: [h1, edge1, isp2, dst], label: "dst 198.51.101.0", color: "#e8590c", pdu: {proto: ICMP Echo Request, Source IP: 192.168.1.10, Destination IP: 198.51.101.0}}
+```
+
+### What happened
+
+`isp1` sent an incremental eBGP `UPDATE` carrying the 4-hop `AS_PATH` (`65100` once normally, twice prepended, plus `65300`). `edge1` re-ran best-path selection, saw length `2 < 4` at Step 3, demoted `isp1` (`Tie Break Reason : as-path-length`), promoted `isp2`, and replaced its Internal Border Gateway Protocol (iBGP) advertisement to `edge2`.
+
+Meanwhile on `198.51.103.0/24`, both paths had length `2`, so Step 4 (`ORIGIN`) picked `isp2`'s Interior Gateway Protocol (`i`) over `isp1`'s Incomplete (`?`), with legacy Exterior Gateway Protocol (`e`) sitting in between.
+
+<details class="deeper"><summary>Going deeper: how AS_PATH length is really counted</summary>
+
+"Length" means the number of AS entries a router counts, which isn't always the number it prints:
+
+| Segment | Written as | Counts as | Where it comes from |
+|---|---|---|---|
+| `AS_SEQUENCE` (type 2) | `65100 65100 65300` | one per entry: 3 | every normal eBGP hop and every prepend |
+| `AS_SET` (type 1) | `{65300,65400}` | 1 in total | aggregation of routes from different paths (RFC 4271 §9.2.2.2) |
+| `AS_CONFED_SEQUENCE` / `AS_CONFED_SET` | `(65010 65020)` | 0 | hops between sub-ASes of a confederation (RFC 5065) |
+
+So `65100 {65300,65400}` has length 2. Each segment holds at most 255 AS numbers; a longer path is
+encoded as several segments. Prepends are ordinary `AS_SEQUENCE` entries: once sent, nothing in
+the message says which copies were "real".
+
+**Which `ORIGIN` an aggregate gets.** When a router summarises several routes into one, the
+aggregate's `ORIGIN` is the worst of its parts: incomplete if any component is incomplete, else EGP
+if any is EGP, else IGP. A single redistributed component can therefore make an aggregate lose at
+step 4 everywhere.
+
+**Knobs that change the count.** Some networks tell their routers to skip the length step entirely
+(FRR: `bgp bestpath as-path ignore`), usually inside data centres where every path has the same
+length anyway. Doing it at an Internet border would throw away the only distance signal BGP has.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: prepending on the real Internet</summary>
+
+**It works less well than it looks.** Prepending only changes the `AS_PATH`-length step of best-path selection, and many networks
+receiving your route prefer customer and peer routes by `LOCAL_PREF` long before path length is
+compared, so only networks for which both your paths arrive with the same relationship react at
+all.
+
+**Long prepends are a security risk.** A route prepended ten times is easy to beat. Anyone who
+announces your prefix with a short forged path (a hijack that keeps your AS as the origin, so origin
+validation still passes) wins over large parts of the Internet, because their path is now shorter
+than your real one. Routes with a dozen prepends also consume memory on every router that holds a
+full table.
+
+**Better tools for inbound control**, in rough order of preference:
+
+1. **Provider communities.** Many transit providers publish communities such as "set my
+   `LOCAL_PREF` for this route to 80" or "prepend only towards this peer". That acts inside the
+   provider's network, at the step that actually decides, rather than hoping distant networks
+   compare lengths.
+2. **Selective prepending.** Prepend only towards the neighbors whose choice you need to change.
+3. **More-specific prefixes.** Announcing a `/24` on the primary link and only the covering `/23` on
+   the backup works everywhere, because longest-prefix match beats any BGP attribute. It also adds
+   routes to every table in the world, so use it sparingly.
+
+</details>
+
+```quiz
+question: "`isp1` prepended `65100 65100`. Who decides whether that moves traffic?"
+choices:
+  - text: "`isp1`: prepending forces neighbors to use another path"
+    why: "Prepending only changes an attribute others see. Each receiving AS still runs its own best-path, with LOCAL_PREF first."
+  - text: "`edge1` (AS 65001): it moves only if its own earlier steps tie"
+    correct: true
+    why: "Here LOCAL_PREF tied, so step 3, AS_PATH length, decided in favour of `isp2`. A LOCAL_PREF policy on `edge1` would have overridden it."
+  - text: "`dst` (AS 65300), the origin of the prefix"
+    why: "The origin AS has no say in how `isp1` or `edge1` treat the route on the way."
+```
+
+```quiz
+question: "Why should `isp1` prepend its own AS number, 65100, rather than some other AS's number?"
+choices:
+  - text: "An AS that saw its own number in the path would reject the route as a loop, and the path would falsely claim to cross that AS"
+    correct: true
+    why: "Adding another network's ASN can blackhole the route in that network and can fail route origin and path checks."
+  - text: "Routers only count the prepender's own ASN when measuring length"
+    why: "Every entry in AS_PATH counts toward length. The danger is in what a foreign number means."
+  - text: "Only the origin AS may appear more than once"
+    why: "Any AS may prepend itself several times; that's exactly what `isp1` did here."
+```
+
+```quiz
+question: "On `198.51.101.0/24`, SR Linux shows `Tie Break Reason : as-path-length` on `isp1`'s path. What does that tell you?"
+choices:
+  - text: "isp1's path lost to the winner at step 3, AS_PATH length"
+    correct: true
+    why: "SR Linux names the step at which a path lost. Steps 1 and 2 tied, so the length difference decided."
+  - text: "The two paths tied all the way to the AS_PATH tie-breaker"
+    why: "There's no separate tie-breaker for AS_PATH; the reason names where the losing path dropped out."
+  - text: "isp1's path was rejected for a malformed AS_PATH"
+    why: "The path is still `Valid`. It's a candidate that lost, not one that was refused."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check bgp-best-path-as-path-prepending
+```
+
+## Security lens
+
+- Excessive `AS_PATH` prepending makes a legitimate route so long that an attacker announcing a forged 1-hop or 2-hop path (a path-shortening hijack) wins across the Internet.
+- Prepending a third party's AS number causes that network to drop your legitimate prefix as a loop and breaks Autonomous System Provider Authorization (ASPA) validation.
+- Notice it: inspect received `AS_PATH` lengths with `show network-instance default protocols bgp routes ipv4 prefix 198.51.101.0/24 detail`.
+- Stop it: cap outbound prepends to 2–3 copies of your own AS and enforce maximum `AS_PATH` length filters inbound (covered in `bgp-policy-communities-ingress-filters`).
+
+## Further consideration
+
+1. Why do modern routing-hygiene guides recommend prepending no more than 2–3 times rather than 10 times? What breaks if an operator prepends 15 copies of their AS?
+2. Why can `AS_PATH` prepending fail to shift inbound traffic even when your backup path is 4 hops longer than your primary path?
+
+## Reference
+- [RFC 8195 §4](https://www.rfc-editor.org/rfc/rfc8195): action communities for selective prepending, selective NO_EXPORT and LOCAL_PREF changes (Going deeper)
+
+- [RFC 4271 §9.1.2.2(a–b)](https://www.rfc-editor.org/rfc/rfc4271#section-9.1.2.2): `AS_PATH` length and `ORIGIN` tie-breakers
+- [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `set as-path prepend`
+- [Nokia SR Linux 25.10 BGP Documentation](https://documentation.nokia.com/srlinux/): BGP route detail and `Tie Break Reason`
+- [RFC 4271 §9.2.2.2](https://www.rfc-editor.org/rfc/rfc4271#section-9.2.2.2): AS_SET and ORIGIN of aggregated routes (Going deeper)

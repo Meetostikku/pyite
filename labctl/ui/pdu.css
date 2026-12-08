@@ -1,0 +1,24 @@
+/* Protocol fields on show cards (pdu.js, ICD §6.1 "Protocol fields"): compact header tables under a
+   step's caption, and the tag under a moving packet on a stage. Styled like the step tables (.simtab). */
+.pdubox { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 2px; align-items: flex-start; }
+.pdubox.tabs { display: block; }
+table.pdutab { border-collapse: collapse; flex: 1 1 200px; min-width: 0; max-width: 100%; font-size: calc(12px * var(--ui-scale, 1));
+  border: 1px solid var(--line); border-radius: 5px; overflow: hidden; background: var(--panel); }
+table.pdutab th, table.pdutab td { padding: 2px 7px; text-align: left; vertical-align: top; border-top: 1px solid var(--line); }
+table.pdutab tr th:first-child:not([colspan]) { color: var(--muted); font-weight: 500; white-space: nowrap; width: 1%; }
+table.pdutab td { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .95em; overflow-wrap: anywhere; }
+table.pdutab tr.pduhead th { border-top: 0; font-weight: 700; color: var(--ink); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+table.pdutab .pdunote, .pdutabs .pdunote { margin-left: 8px; font-weight: 400; color: var(--muted); }
+table.pdutab tr.chg th, table.pdutab tr.chg td { background: color-mix(in srgb, var(--accent) 14%, transparent); animation: simflash 1.4s ease-out; }
+table.pdutab tr.chg th { box-shadow: inset 3px 0 0 var(--accent); }
+.pdutabs { display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 4px; }
+.pdutabs button { padding: 1px 8px; font-size: calc(12px * var(--ui-scale, 1)); }
+.pdutabs button.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); font-weight: 600; }
+.stagewin .pdubox { flex-direction: column; }
+.stagewin table.pdutab { flex: none; width: 100%; }
+/* the tag under a packet on a stage (stage.js): small and muted, the label above stays the headline */
+svg.stage .st-tag rect { fill: var(--bg); stroke: var(--line); opacity: .92; }
+svg.stage .st-pkt .st-tag text { font-size: 9px; font-weight: 500; fill: var(--ink); stroke: none; text-anchor: middle; }
+.pdulive { margin: 6px 0 2px; }
+.pdulive table.pdutab { max-width: 520px; }
+.pdulive:hover table.pdutab { outline: 1px dashed var(--line); }   /* held while hovered */

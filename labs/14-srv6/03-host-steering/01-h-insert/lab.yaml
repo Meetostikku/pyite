@@ -1,0 +1,42 @@
+title: "H.Insert: inline SRH steering for native IPv6"
+aliases: [srv6-02-host-steering-01-h-insert]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Configure symmetric H.Insert inline SRH policies on Linux hosts h1 and h2 to steer both directions of native IPv6 traffic via r3.
+objectives:
+  - Contrast H.Insert (inline SRH) with H.Encaps (outer IPv6 encapsulation) and explain when each is legal
+  - Install symmetric inline SRv6 policies on Linux hosts with nf-srv6 and observe both directions in captures
+
+checks:
+  - name: "Baseline: r2 remains IPv6-only with zero IPv4 routes to 192.168.x.x"
+    node: r2
+    cmd: show ip route
+    not_contains: "192.168."
+    hint: The core routers r1–r4 carry IPv6 only; IPv4 rides inside SRv6 outer IPv6 headers.
+
+  - name: "Task 1: h1 installs an H.Insert inline policy for h2 via r3 (fc00:0:3::)"
+    node: h1
+    via: sh
+    cmd: "ip -6 route show 2001:db8:2::10"
+    regex: "encap seg6 mode inline.*fc00:0:3::"
+    hint: Run `nf-srv6 show` on h1 and check the inline policy for `2001:db8:2::10/128`.
+
+  - name: "Task 1: h2 installs a symmetric H.Insert return policy for h1 via r3 (fc00:0:3::)"
+    node: h2
+    via: sh
+    cmd: "ip -6 route show 2001:db8:1::10"
+    regex: "encap seg6 mode inline.*fc00:0:3::"
+    hint: Run `nf-srv6 show` on h2 and check the inline policy for `2001:db8:1::10/128`.
+
+  - name: "Task 1: h1 reaches h2 via the south path (r3 → r4 south 2001:db8:0:4::1)"
+    node: h1
+    via: sh
+    cmd: "ping -6 -c3 -W1 2001:db8:2::10 && traceroute -6 -n -I -m 6 -q1 -w1 2001:db8:2::10"
+    contains: "2001:db8:0:4::1"
+    hint: Check `nf-srv6 show` on h1 and h2; hop 3 should be `2001:db8:0:4::1` (r4's south interface facing r3).
+
+tests:
+  - name: "Steady ping h1 → h2 (H.Insert, 15 s)"
+    node: h1
+    cmd: ping -6 -i0.2 -c75 2001:db8:2::10 | tail -3
+    record: 1m
+    description: Generate H.Insert inline SRH traffic to inspect on r1–r3 and r3–r4.

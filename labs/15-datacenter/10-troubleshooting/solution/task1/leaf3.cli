@@ -1,0 +1,1 @@
+set / network-instance default protocols bgp afi-safi ipv4-unicast multipath ebgp maximum-paths 2

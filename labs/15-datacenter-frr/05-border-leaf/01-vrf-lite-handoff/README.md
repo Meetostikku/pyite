@@ -1,0 +1,389 @@
+# The border leaf and VRF-lite handoff
+
+## Scenario
+
+Your Tenant A server `h1` (`192.168.10.10/24`) on `leaf1` needs to reach external networks behind a Wide Area Network (WAN) router (`wan1`, Autonomous System Number (ASN) `65200`). Inside the fabric, the External Border Gateway Protocol (eBGP) underlay and Internal Border Gateway Protocol (iBGP) Ethernet Virtual Private Network (EVPN) overlay are already up across `spine1`, `spine2`, `leaf1`, and a dedicated **border leaf** (`border1`). `leaf1` already runs Tenant A exactly as you built it in the symmetric Integrated Routing and Bridging (IRB) series. In this lab you build Tenant A's Virtual Routing and Forwarding (VRF) instance on `border1`, move its WAN handoff port into it, and let it import `leaf1`'s subnet.
+
+Every router here runs FRR on Linux.
+
+| Node | Role | Loopback | Key interfaces |
+|------|------|----------|----------------|
+| `leaf1` | Compute leaf, AS `65101` | `10.255.0.11/32` | `br10` `192.168.10.1/24` (VRF `tenant-a`, Layer 3 Virtual Extensible LAN (VXLAN) Network Identifier (VNI) `50000`) |
+| `border1` | Border leaf, AS `65102` | `10.255.0.12/32` | `eth3` `10.0.100.0/31` → `wan1` |
+| `wan1` | External WAN router, AS `65200` | `10.255.0.20/32` | `eth1` `10.0.100.1/31`, `eth2` `203.0.113.1/24` → `ext1` |
+
+## Concepts for this lab
+
+For the full background on symmetric IRB, EVPN Route Type 5, and border leaf architecture, read `dc-reading-evpn-irb-border`. Everything you need to build and understand this lab is taught here.
+
+### Why external links attach to a border leaf, never the spines
+
+Spines in a Clos fabric are intentionally simple: they carry only underlay `/31` links and leaf loopbacks, with no VXLAN tunnels, no tenant VRFs, and no external routing tables. Plugging a WAN router directly into a spine would break that clean separation in three ways. First, a spine is usually chosen for port count and plain Internet Protocol (IP) forwarding; whether a given model also has the tunnel and Forwarding Information Base (FIB) resources for VXLAN termination and large external tables depends on that model and its forwarding profile. Second, external route churn or a misconfigured peering on a spine widens the blast radius to the entire data center. Third, scaling external bandwidth is far simpler with dedicated **border leaves**: you add another pair of border leaves (`border1`, `border2`) without touching the spine layer.
+
+A **border leaf** connects to the spines exactly like a compute leaf, terminates the tenant's IP-VRF (`tenant-a`, Layer 3 (L3) VNI `50000`), and hands off plain Internet Protocol version 4 (IPv4) routing over a dedicated link (`eth3`, `10.0.100.0/31`) to `wan1`. This design is called **VRF-lite**: one ordinary interface per tenant VRF, with no tunnels or labels on the handoff. In a multi-tenant deployment the border leaf uses one 802.1Q Virtual LAN (VLAN) subinterface per tenant VRF on the WAN trunk (`eth3.100`, `eth3.101`, each enslaved to its own VRF), keeping every tenant isolated end to end. Because `border1` decapsulates VXLAN and routes inside `tenant-a`, `wan1` sees an ordinary IPv4 eBGP peer and never needs to support VXLAN, EVPN, or Multiprotocol Label Switching (MPLS) Virtual Private Network (VPN) signaling.
+
+Compared with MPLS Inter-AS Option B, where the WAN router itself must speak EVPN or VPNv4 and share route targets with the data center, VRF-lite draws a clean administrative boundary at the border leaf. Any external router, carrier handoff, or firewall that speaks plain IPv4 eBGP can connect directly to `border1` without seeing internal EVPN attributes.
+
+### What "VRF" means on a Linux border leaf
+
+On Linux a VRF is a network device (`tenant-a`, type `vrf`) bound to its own routing table (`1001` here). An interface joins the VRF by being *enslaved* to it (`ip link set eth3 master tenant-a`). From that moment:
+
+- the interface's connected routes (`10.0.100.0/31`, `10.0.100.0/32`) move from the main table into table `1001`;
+- packets arriving on `eth3` are routed with table `1001` only;
+- FRR (zebra) reads the change over netlink and shows the routes under `show ip route vrf tenant-a`.
+
+The interface keeps its address. FRR configured `10.0.100.0/31` on `eth3` before the move, and zebra reapplies it inside the VRF, so you do not touch the FRR `interface eth3` block at all.
+
+As on `leaf1` in the IRB series, a lookup that misses table `1001` would fall through to the main table and could leak out of the management port. One extra route closes that hole: `ip route replace unreachable default metric 4278198272 vrf tenant-a` puts a last-resort "unreachable" default at the very end of the VRF table. FRR shows it as `K>* 0.0.0.0/0 [255/8192] unreachable`. In lab 3 a real default route from the WAN will sit in front of it.
+
+```show
+title: Enslaving eth3 moves its routes into table 1001
+text: Simulated. What the Linux kernel and zebra do on border1 when eth3 joins VRF tenant-a.
+tables:
+  "border1: main table":
+    columns: [prefix, via]
+    rows:
+      - [10.0.100.0/31, eth3]
+      - [10.255.0.11/32, "eth1, eth2"]
+  "border1: table 1001 (tenant-a)":
+    columns: [prefix, via]
+    rows: []
+simulate:
+  - caption: ip link set eth3 master tenant-a. eth3 keeps 10.0.100.0, but its connected /31 leaves the main table and lands in table 1001.
+    ports: {border1:eth3: {text: tenant-a, tone: info}}
+    tables:
+      "border1: main table": {del: [10.0.100.0/31]}
+      "border1: table 1001 (tenant-a)": {set: [[10.0.100.0/31, eth3]]}
+  - caption: Without a catch-all, a lookup that misses table 1001 falls through to the main table and could leave by the management port. The unreachable default at metric 4278198272 stops it.
+    tables: {"border1: table 1001 (tenant-a)": {set: [[0.0.0.0/0, unreachable]]}}
+  - caption: A packet arriving on ingress interface eth3 with destination 10.255.0.11 is looked up in table 1001 only. It hits the unreachable default, so the underlay stays out of the tenant's reach.
+    send: [{from: wan1, to: border1, label: "dst 10.255.0.11", color: "#c92a2a", drop: "table 1001 has no route, unreachable default"}]
+```
+
+### How `border1` joins `tenant-a`
+
+`border1` joins Tenant A's routed domain (Request for Comments (RFC) 9136 §4.4.1, interface-less IP-VRF-to-IP-VRF) with the same three pieces `leaf1` already has:
+
+| Piece | Linux / FRR on `border1` | What it does |
+|---|---|---|
+| The VRF | `tenant-a` device, table `1001`, with `eth3` enslaved | Holds the tenant's routes and the WAN handoff |
+| The L3 VNI | `vxlan50000` (local `10.255.0.12`) in bridge `br50000`, bridge enslaved to `tenant-a`; FRR `vrf tenant-a` / `vni 50000` | The routed tunnel shared with every leaf in the tenant; `br50000`'s Media Access Control (MAC) address is `border1`'s Router's MAC (RMAC) |
+| The VRF's BGP instance | `router bgp 65102 vrf tenant-a` with `advertise ipv4 unicast` and route target `65500:50000` under `address-family l2vpn evpn` | Imports Type 5 routes carrying that route target into the VRF, and exports the VRF's own routes as Type 5 |
+
+`border1` hosts no `br10`, no anycast gateway, and no servers in `tenant-a`: it takes part purely at Layer 3, over L3 VNI `50000`.
+
+Because `border1`'s overlay sessions to `spine1` and `spine2` are already up, `border1` *already receives* `leaf1`'s Type 5 route for `192.168.10.0/24` (route target `65500:50000`, `leaf1`'s RMAC, next hop `10.255.0.11`). It just has nowhere to put it. The moment a VRF imports `65500:50000`, FRR installs `192.168.10.0/24` into `tenant-a` as a BGP route via `10.255.0.11` on `br50000`.
+
+The route targets are explicit for the same reason as in the IRB series: FRR's automatic route target is *own ASN*:*VNI*, so `leaf1` (AS `65101`) would export `65101:50000` and `border1` (AS `65102`) would import only `65102:50000`.
+
+### The north-south data path
+
+Once external routing comes up in lab 2, every north-south packet takes this path:
+
+1. `leaf1` routes `h1`'s packet in VRF `tenant-a`, finds the external prefix via `10.255.0.12`, and encapsulates it in VXLAN VNI `50000` (outer destination `10.255.0.12`, inner destination `border1`'s RMAC).
+2. The spines route the outer IPv4 packet to `border1` like any other underlay packet.
+3. `border1` strips the VXLAN header, sees its own RMAC, routes the inner packet in `tenant-a`, and sends a plain Ethernet/IPv4 packet out `eth3` to `wan1`.
+
+```show
+title: North-south in two stages, VXLAN inside, plain IPv4 outside
+text: Simulated, as it will work once lab 2 brings up the eBGP session with wan1.
+simulate:
+  - caption: h1 sends a packet with destination 203.0.113.10 (ext1) to its gateway on leaf1.
+    send: [{from: h1, to: leaf1, label: "dst 203.0.113.10", color: "#e8590c"}]
+  - caption: leaf1 routes in VRF tenant-a and encapsulates in L3 VNI 50000, outer destination 10.255.0.12, inner destination MAC border1's RMAC (br50000's MAC).
+    send:
+      - path: [leaf1, spine1, border1]
+        label: "VNI 50000 · dst .12"
+        color: "#e8590c"
+        pdu: {proto: VXLAN, Outer src: 10.255.0.11, Outer dst: 10.255.0.12, VNI: 50000, Inner dst MAC: border1 RMAC, Inner dst IP: 203.0.113.10}
+        tag: [VNI, Outer dst]
+  - caption: The spines route the outer packet like any underlay packet. border1 strips VXLAN, sees its own RMAC, routes in table 1001 and sends a plain Ethernet and IPv4 packet out egress interface eth3. wan1 never sees VXLAN or EVPN.
+    send: [{path: [border1, wan1, ext1], label: "plain IPv4", color: "#e8590c"}]
+    ports: {border1:eth3: {text: "VRF-lite · tenant-a", tone: info}}
+```
+
+The same pattern scales across tenants: each tenant gets its own VRF, its own L3 VNI and route target (for example `65500:50000` for `tenant-a` and `65500:50001` for `tenant-b`), and its own VLAN subinterface toward `wan1` or a firewall.
+
+<details class="deeper"><summary>Going deeper: VRF-lite is Inter-AS Option A, and what it costs</summary>
+
+Connecting a VPN to another network always comes down to one question: what does the other side have to understand? RFC 4364 §10 lists three answers for MPLS VPNs, and the same three show up at an EVPN border:
+
+| Option | What crosses the boundary | The other side must run | Cost |
+|---|---|---|---|
+| A, "back-to-back VRFs" | Plain IP packets on one subinterface per VRF, one routing session per VRF, no labels | Ordinary IP routing, one VRF per tenant | Configuration grows with the number of tenants; RFC 4364 calls it the least scalable option |
+| B | Labelled VPN routes over one session; labelled packets on one link | MPLS and VPN address families | Routes and route targets are shared across the boundary |
+| C | Labelled `/32` routes for the provider edge loopbacks; VPN routes exchanged by multihop eBGP between the provider edges or their route reflectors | MPLS end to end | Tightest coupling between the two networks |
+
+VRF-lite is Option A. Each tenant's border VRF meets a matching VRF (or a separate router, or a firewall zone) on the WAN side over its own 802.1Q subinterface, and each pair runs its own eBGP session. Nothing about EVPN leaks out: route targets, Route Distinguishers (RDs), the RMAC and the VNI all stop at `border1`.
+
+**What the border leaf does to each packet.** Inbound from the fabric it removes the outer Ethernet, Internet Protocol (IP), User Datagram Protocol (UDP) and VXLAN headers (50 bytes for an IPv4 underlay without a VLAN tag), routes the inner packet and sends it untagged or with the tenant's 802.1Q tag. Outbound it does the reverse. So the WAN link only has to carry the tenant's packet size, while the fabric links must carry that size plus the 50 bytes. If the tenant-facing Maximum Transmission Unit (MTU) is larger than the fabric can carry once the 50 bytes are added, the largest packets cannot cross the fabric (RFC 7348 §4.3 forbids fragmenting the VXLAN packet).
+
+**Things that go wrong.**
+- The handoff interface ends up in the default VRF (see Security lens): the WAN can now reach underlay loopbacks.
+- Two tenants use overlapping addresses. That is fine inside the fabric (separate VRFs) and on the handoff (separate subinterfaces), but anything beyond the WAN router that merges them needs its own separation or address translation.
+- Routes received from the WAN are not automatically advertised into the fabric, nor fabric routes to the WAN. Each direction is policy on the border's VRF; lab 2 sets it up.
+
+</details>
+
+### Reading the output in this lab
+
+`show ip route vrf tenant-a` on `border1`, after the task:
+
+| Line | Meaning |
+|---|---|
+| `K>* 0.0.0.0/0 [255/8192] unreachable` | The last-resort default you added; FRR shows kernel routes as `K` |
+| `C>* 10.0.100.0/31 is directly connected, eth3` | The VRF-lite handoff link, now in `tenant-a` and gone from the main table |
+| `B>* 192.168.10.0/24 [200/0] via 10.255.0.11, br50000 onlink` | Tenant A's subnet from `leaf1`'s Type 5 route: distance `200` (iBGP), next hop `leaf1`'s VXLAN Tunnel Endpoint (VTEP), out through the L3 VNI |
+
+The route shows two `via` lines because `border1` receives the same Type 5 route from both spine route reflectors.
+
+## Before you start
+
+- `dc-evpn-irb-route-type-5-forwarding-frr`: symmetric IRB, tenant VRFs, L3 VNIs, and EVPN Route Type 5 on FRR.
+
+Look at `border1` as it stands. It has no VRF and no L3 VNI, and `eth3` sits in the main table:
+
+```on:border1
+show vrf
+show evpn vni
+show ip route 10.0.100.0/31
+```
+
+```text
+VNI        Type VxLAN IF              # MACs   # ARPs   # Remote VTEPs  Tenant VRF
+Routing entry for 10.0.100.0/31
+  Known via "connected", distance 0, metric 0, best
+  Last update 00:00:12 ago
+  * directly connected, eth3, weight 1
+```
+
+(`show vrf` prints nothing at all: there is no VRF yet.)
+
+Yet `leaf1`'s Type 5 route is already in `border1`'s EVPN table, received once from each spine:
+
+```on:border1
+show bgp l2vpn evpn route type prefix
+```
+
+```text
+   Network          Next Hop            Metric LocPrf Weight Path
+                    Extended Community
+Route Distinguisher: 10.255.0.11:3
+ *>  [5]:[0]:[24]:[192.168.10.0]
+                    10.255.0.11              0    100      0 ?
+                    RT:65500:50000 ET:8 Rmac:02:00:0a:ff:00:0b
+ *=  [5]:[0]:[24]:[192.168.10.0]
+                    10.255.0.11              0    100      0 ?
+                    RT:65500:50000 ET:8 Rmac:02:00:0a:ff:00:0b
+```
+
+## Why external links attach to a border leaf, never the spines
+
+`border1` sits at the edge of the EVPN fabric, translating between VXLAN L3 VNI `50000` inside the data center and plain IPv4 VRF-lite on `eth3` toward `wan1`:
+
+```mermaid
+flowchart LR
+  H1["h1<br/>192.168.10.10"] --> L1["leaf1<br/>VRF tenant-a"]
+  L1 -->|"VXLAN L3 VNI 50000<br/>(EVPN Type 5)"| B1["border1<br/>VRF tenant-a"]
+  B1 -->|"VRF-lite eBGP<br/>10.0.100.0/31"| W1["wan1<br/>AS 65200"]
+  W1 --> E1["ext1<br/>203.0.113.10"]
+```
+
+**Predict.** Once `border1` has VRF `tenant-a` with L3 VNI `50000` and imports route target `65500:50000`, which prefix will appear in its `tenant-a` table without any further work? And will `wan1` be able to ping `leaf1`'s loopback `10.255.0.11` through `eth3`?
+
+**Task 1.** On `border1`, create VRF `tenant-a` (table `1001`) with an unreachable default, move `eth3` into it, and build L3 VNI `50000` (`vxlan50000`, local `10.255.0.12`, in bridge `br50000` inside the VRF). Then, in FRR, map VNI `50000` to the VRF and start a BGP instance for `tenant-a` that advertises its IPv4 routes into EVPN with route target `65500:50000`.
+
+The VRF and the handoff port, in `border1`'s Linux shell:
+
+```bash on:border1
+ip link add tenant-a type vrf table 1001
+ip link set tenant-a up
+ip route replace unreachable default metric 4278198272 vrf tenant-a
+ip link set eth3 master tenant-a
+```
+
+The L3 VNI, exactly as on `leaf1` but with `border1`'s VTEP address and its own fixed Router MAC (`02:00:0a:ff:00:0c`, its loopback `10.255.0.12` in hex), set before any port joins so the MAC FRR advertises never changes:
+
+```bash on:border1
+ip link add br50000 type bridge
+ip link set br50000 address 02:00:0a:ff:00:0c
+ip link set br50000 addrgenmode none
+ip link add vxlan50000 type vxlan id 50000 local 10.255.0.12 dstport 4789 nolearning
+ip link set vxlan50000 master br50000 addrgenmode none
+bridge link set dev vxlan50000 learning off
+ip link set br50000 master tenant-a
+ip link set vxlan50000 up
+ip link set br50000 up
+```
+
+Then FRR:
+
+```on:border1
+configure terminal
+vrf tenant-a
+ vni 50000
+exit-vrf
+router bgp 65102 vrf tenant-a
+ bgp router-id 10.255.0.12
+ address-family l2vpn evpn
+  advertise ipv4 unicast
+  route-target import 65500:50000
+  route-target export 65500:50000
+ exit-address-family
+exit
+end
+```
+
+Unlike `leaf1`, `border1` has no `redistribute connected` under `address-family ipv4 unicast`: it has no tenant subnet of its own to announce, and you do not want the `/31` WAN link advertised into the fabric.
+
+Check the VRF's members and its L3 VNI:
+
+```bash on:border1
+ip -br link show master tenant-a
+```
+
+```text
+br50000          UP             02:00:0a:ff:00:0c <BROADCAST,MULTICAST,UP,LOWER_UP>
+eth3@if24006     UP             aa:c1:ab:60:75:fd <BROADCAST,MULTICAST,UP,LOWER_UP>
+```
+
+```on:border1
+show evpn vni 50000
+```
+
+```text
+VNI: 50000
+  Type: L3
+  Tenant VRF: tenant-a
+  Vlan: 0
+  Bridge: -
+  Local Vtep Ip: 10.255.0.12
+  Vxlan-Intf: vxlan50000
+  SVI-If: br50000
+  State: Up
+  VNI Filter: none
+  System MAC: 02:00:0a:ff:00:0c
+  Router MAC: 02:00:0a:ff:00:0c
+  L2 VNIs:
+```
+
+`L2 VNIs` is empty: `border1` routes for the tenant but bridges for none of its VLANs.
+
+Now the tenant table:
+
+```on:border1
+show ip route vrf tenant-a
+```
+
+```vendors
+eos:
+  cmd: show ip route vrf tenant-a
+  doc: https://www.arista.com/en/um-eos/eos-ethernet-vpn-evpn
+```
+
+```text
+IPv4 unicast VRF tenant-a:
+K>* 0.0.0.0/0 [255/8192] unreachable (ICMP unreachable), weight 1, 00:00:10
+C>* 10.0.100.0/31 is directly connected, eth3, weight 1, 00:00:10
+L>* 10.0.100.0/32 is directly connected, eth3, weight 1, 00:00:10
+B>* 192.168.10.0/24 [200/0] via 10.255.0.11, br50000 onlink, weight 1, 00:00:09
+                            via 10.255.0.11, br50000 onlink, weight 1, 00:00:09
+```
+
+Run `show ip route 10.0.100.0/31` again: the main table no longer has it, and FRR answers `% Network not in table`.
+
+### What happened
+
+Enslaving `eth3` moved the handoff link's connected routes into table `1001`, so the WAN link now lives only in `tenant-a`, isolated from the underlay in the main table. FRR mapped L3 VNI `50000` to the VRF, and the new `router bgp 65102 vrf tenant-a` instance imports route target `65500:50000`, so `leaf1`'s Type 5 route for `192.168.10.0/24`, which `border1` had been holding all along, was installed as `B>*` via `10.255.0.11` out `br50000`. Nothing reaches `wan1` yet: there is no BGP session on `eth3`. That is the next lab.
+
+```show
+title: border1 joins tenant-a and installs leaf1's subnet
+text: Simulated. What Task 1 set in motion on border1.
+tables:
+  "border1: show ip route vrf tenant-a":
+    columns: [prefix, code, via]
+    rows:
+      - [0.0.0.0/0, "K>*", unreachable]
+      - [10.0.100.0/31, "C>*", eth3]
+simulate:
+  - caption: border1's EVPN sessions to the spines were up before Task 1, so leaf1's Type 5 route was already in its EVPN table, with nowhere to go.
+    send:
+      - path: [leaf1, spine2, border1]
+        label: "type 5 · 192.168.10.0/24"
+        color: "#1c7ed6"
+        pdu: {proto: EVPN Type 5 (IP prefix), Prefix: 192.168.10.0/24, L3 VNI: 50000, Route target: "65500:50000", RMAC: leaf1 br50000, Next hop: 10.255.0.11}
+        tag: [Prefix, Route target]
+  - caption: router bgp 65102 vrf tenant-a imports route target 65500:50000 and copies the route into the VRF. zebra installs it in table 1001 via 10.255.0.11 out br50000.
+    tables: {"border1: show ip route vrf tenant-a": {set: [[192.168.10.0/24, "B>*", "10.255.0.11, br50000 onlink"]]}}
+  - caption: Nothing reaches wan1 yet. There's no BGP session on eth3, so wan1 doesn't know 192.168.10.0/24.
+    ports: {wan1:eth1: {text: no BGP yet, tone: muted}}
+```
+
+<details class="deeper"><summary>Going deeper: one BGP process, several BGP instances</summary>
+
+FRR runs one `bgpd`, but each `router bgp ... vrf NAME` block is a separate BGP instance with its own table, its own neighbors and its own router ID. The default instance (`router bgp 65102`) carries the underlay and the EVPN sessions; the `tenant-a` instance never talks to the spines. The two meet in one place: `advertise ipv4 unicast` and the route targets under the VRF instance's `address-family l2vpn evpn`, which copy routes between the VRF's IPv4 table and the default instance's EVPN table. `show bgp vrf tenant-a ipv4 unicast` shows the VRF instance's view: `leaf1`'s route appears there with next hop `10.255.0.11<`, the `<` meaning "announce next hop self" when this route is later sent to a VRF neighbor.
+
+</details>
+
+```quiz
+question: "After Task 1, why does 192.168.10.0/24 appear in border1's tenant-a table even though border1 has no br10?"
+choices:
+  - text: "The tenant-a BGP instance imports route target 65500:50000, so leaf1's Type 5 route is installed over L3 VNI 50000"
+    correct: true
+    why: "Type 5 carries the whole prefix; border1 only needs the VRF and the L3 VNI, not the subnet's bridge."
+  - text: "border1 learns it from wan1"
+    why: "There's no session to wan1 yet; the route came from leaf1 through EVPN."
+  - text: "The spines advertise it in the underlay"
+    why: "Spines carry no tenant routes; this one arrived in an EVPN session that the spines only reflect."
+```
+
+```quiz
+question: "Why did leaving out the explicit route target break the import on FRR?"
+choices:
+  - text: "The automatic route target is own ASN:VNI, so leaf1 exports 65101:50000 while border1 would import 65102:50000"
+    correct: true
+    why: "Each leaf has its own AS in this eBGP fabric, so the automatic values never match; setting 65500:50000 on both makes them agree."
+  - text: "FRR doesn't advertise Type 5 routes without a route target"
+    why: "It would advertise them with the automatic route target; the problem is that the other side imports a different one."
+  - text: "The route target must equal the route distinguisher"
+    why: "The route distinguisher only keeps routes unique; import is decided by the route target alone."
+```
+
+```quiz
+question: "After eth3 is enslaved to tenant-a, can wan1 reach leaf1's loopback 10.255.0.11 through border1?"
+choices:
+  - text: "No; packets with ingress interface eth3 are looked up in table 1001, which has no underlay routes and ends in an unreachable default"
+    correct: true
+    why: "That isolation is the point of VRF-lite: the WAN sees only the tenant's routes."
+  - text: "Yes; border1 still has 10.255.0.11 in its main table"
+    why: "It does, but eth3's traffic never consults the main table once the unreachable default catches the misses."
+  - text: "Yes, as soon as the eBGP session to wan1 comes up"
+    why: "The session will carry tenant-a's routes, and the loopback isn't one of them."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check dc-border-leaf-vrf-lite-handoff-frr
+```
+
+## Security lens
+
+- Leaving the WAN handoff `eth3` in the main table instead of VRF `tenant-a` would put external traffic in the same table as the fabric underlay, exposing spine and leaf loopbacks (the VTEPs) to the outside world.
+- Notice it: `show ip route 10.0.100.0/31` (the main table) still lists `eth3`, or `ip -br link show master tenant-a` does not include `eth3`.
+- Stop it: enslave every external handoff to its tenant VRF, keep the unreachable default in every tenant VRF, and verify the main table holds only fabric links and loopbacks.
+
+## Further consideration
+
+1. Some small fabrics put the border role on the spines ("border spine"). Why do medium and large fabrics almost always keep dedicated border leaves instead, considering forwarding table size, VXLAN termination, and blast radius during WAN route churn?
+2. How would you share a common Domain Name System (DNS) subnet from a `shared-services` VRF into both `tenant-a` and `tenant-b` using route targets, without letting `tenant-a` talk directly to `tenant-b`?
+
+## Reference
+
+- [RFC 9136 §3 & §4.4](https://www.rfc-editor.org/rfc/rfc9136#section-4.4): Interface-less IP-VRF-to-IP-VRF forwarding in EVPN
+- [FRR 10.4 user guide: EVPN](https://docs.frrouting.org/en/latest/evpn.html): L3 VNIs, `vrf` / `vni`, and `advertise ipv4 unicast`
+- [Linux kernel documentation: Virtual Routing and Forwarding (VRF)](https://docs.kernel.org/networking/vrf.html): VRF devices, enslaving interfaces, and table lookups
+- [RFC 4364 §10](https://www.rfc-editor.org/rfc/rfc4364#section-10): BGP/MPLS IP Virtual Private Networks (VPNs)
+- [RFC 7348 §4.3](https://www.rfc-editor.org/rfc/rfc7348#section-4.3): Virtual eXtensible Local Area Network (VXLAN)

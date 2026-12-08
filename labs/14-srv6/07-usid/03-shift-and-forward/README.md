@@ -1,0 +1,252 @@
+# Shift-and-forward on the wire: zero SRH, 56 bytes saved
+
+## Scenario
+
+All five routers now run Format 32-bit Block / 16-bit uSID (F3216) NEXT Compressed SID (NEXT-C-SID) micro-Segment Identifiers (uSIDs), and `r5` has its `/64` `uDT6` decapsulation Segment Identifier (SID) (`fc00:0:5:fe06::/64`) ready. Traffic from `h1` to `h2` still follows the cheaper south path through `r4`. In this lab you steer `h1 → h2` across all three north hops (`r2 → r3 → r5`) inside a **single 128-bit Internet Protocol version 6 (IPv6) destination address with zero Segment Routing Header (SRH)** and watch the destination address shift left on the wire.
+
+| Node | Role | Incoming outer destination | Action |
+|------|------|----------------------------|--------|
+| `h1` | Site A headend | `2001:db8:2::10` (inner) | `encap.red` → `fc00:0:2:3:5:fe06::` |
+| `r2` | North hop 1 (`uN`) | `fc00:0:2:3:5:fe06::` | shift left 16 b → `fc00:0:3:5:fe06::` |
+| `r3` | North hop 2 (`uN`) | `fc00:0:3:5:fe06::` | shift left 16 b → `fc00:0:5:fe06::` |
+| `r5` | East edge (`uDT6`) | `fc00:0:5:fe06::` | strip outer IPv6 → deliver to `h2` |
+
+## Concepts for this lab
+
+The previous labs deployed F3216 `/48` `uN` shift-and-forward routes on `r1`–`r5` and a `/64` `uDT6` decapsulation route on `r5`. This lab pushes a single-carrier uSID policy from `h1` using reduced encapsulation and captures shift-and-forward live on the wire; for the full compression and multi-carrier walkthrough, see `srv6-reading-usid-compression`.
+
+### Reduced encapsulation (`H.Encaps.Red`) and 56-byte savings
+
+`H.Encaps` (Request for Comments, RFC 8986 §5.1) wraps the packet in a new IPv6 header with its own Segment Routing Header (SRH). The RFC allows leaving the SRH out when there is only one Segment Identifier (SID) and no flags or Type-Length-Value (TLV) fields, but Linux's implementation (`encap seg6 mode encap`) always writes one: 24 bytes for a single SID. **`H.Encaps.Red`** (RFC 8986 §5.2; Linux `mode encap.red`) places the first SID only in the outer IPv6 destination address and leaves it out of the SRH. When the whole compressed path fits in **one** 128-bit uSID carrier (`fc00:0:2:3:5:fe06::`), nothing is left for the SRH, and Linux omits it entirely unless the SRH would carry a Hash-based Message Authentication Code (HMAC). The packet leaves `h1` with a bare **40-byte outer IPv6 header** (`Next Header = 41`, IPv6-in-IPv6 per RFC 2473).
+
+| Forwarding plane (3 hops + decap) | Outer header bytes | SRH present? |
+|---|---|---|
+| Classic Segment Routing over IPv6 (SRv6) (`H.Encaps`, 3 SIDs) | 96 bytes (`40 + 8 + 3 × 16`) | Yes (`ip6 proto 43`) |
+| F3216 uSID (`H.Encaps.Red`, 1 carrier) | **40 bytes** | **No** (`ip6 proto 41`) |
+
+That saves **56 bytes on every packet**, more than half the encapsulation overhead, and keeps the inner IPv6 and transport headers 56 bytes closer to the start of the frame, which matters for hardware that hashes or filters on them.
+
+Step through the three ways h1 could encapsulate the same Echo Request.
+
+```show
+title: H.Encaps versus H.Encaps.Red on h1
+text: Step through the outer headers h1 builds for one ping to h2, with classic SIDs, with one carrier in plain H.Encaps, and with one carrier in H.Encaps.Red.
+tables:
+  "Outer bytes h1 adds":
+    columns: [mode, SRH, total]
+    rows: []
+simulate:
+  - caption: Classic SRv6 with plain H.Encaps. Three full SIDs need an SRH of 8 + 3 × 16 bytes, so the packet carries 96 bytes of extra header.
+    tables: {"Outer bytes h1 adds": {set: [[classic H.Encaps, "56", "96"]]}}
+    send: [{path: [h1, r1], label: "IPv6 + SRH (3 SIDs)", color: "#e8590c", pdu: {proto: IPv6 + SRH, Src: "2001:db8:1::10", Dst: "fc00:0:2::", Next Header: 43 (Routing), Segments Left: 2, Overhead: 96 bytes}, tag: [Next Header, Overhead]}]
+  - caption: One uSID carrier with plain H.Encaps (mode encap). An SRH is still written, holding just the carrier, which wastes 24 bytes.
+    tables: {"Outer bytes h1 adds": {set: [[uSID H.Encaps, "24", "64"]]}}
+    send: [{path: [h1, r1], label: "IPv6 + SRH (1 carrier)", color: "#f08c00", pdu: {proto: IPv6 + SRH, Src: "2001:db8:1::10", Dst: "fc00:0:2:3:5:fe06::", Next Header: 43 (Routing), Segments Left: 0, Overhead: 64 bytes}, tag: [Next Header, Overhead]}]
+  - caption: One uSID carrier with H.Encaps.Red (mode encap.red). The carrier goes only in the destination address, no SRH is written, and Next Header is 41 (IPv6).
+    tables: {"Outer bytes h1 adds": {set: [[uSID H.Encaps.Red, none, "40"]]}}
+    send: [{path: [h1, r1], label: "IPv6 only", color: "#2b8a3e", pdu: {proto: IPv6 outer, Src: "2001:db8:1::10", Dst: "fc00:0:2:3:5:fe06::", Next Header: 41 (IPv6), Overhead: 40 bytes}, tag: [Next Header, Overhead]}]
+```
+
+### Hop-by-hop shift-and-forward and multi-carrier chaining
+
+Follow one Echo Request across the backbone. `h1` wraps `2001:db8:1::10 → 2001:db8:2::10` in outer destination `fc00:0:2:3:5:fe06::`. `r1` is not in the carrier, so it simply matches `fc00:0:2::/48` and forwards to `r2`. `r2` matches its `/48` `uN` route, copies the bits after its own uSID (bits 48–127) 16 bits to the left, zero-fills the last 16 bits, which gives **`fc00:0:3:5:fe06::`**, decrements the Hop Limit and forwards to `r3`. `r3` repeats the 16-bit shift to **`fc00:0:5:fe06::`** and forwards to `r5`. Finally, `r5` matches `fc00:0:5:fe06::/64` (`uDT6`), strips the 40-byte outer header, and delivers the untouched inner packet to `h2`. Because `h2` has no steering policy, its Echo Reply returns unsteered along the cheaper south path (`r5–r4–r1`).
+
+What if a Traffic Engineering (TE) path needs **more than 6** micro-SIDs? The headend places Carrier 1 in the outer IPv6 destination and puts Carrier 2 (and any further carriers) inside an SRH. The router that owns Carrier 1's last uSID receives an address with only zeros after its own uSID: the **end of the container**. With nothing to shift, it runs plain `End` (RFC 9800 §4.1): it decrements `Segments Left` and copies Carrier 2 into the destination address. Routers before it never read the SRH.
+
+Step through two carriers on this lab's north path. The path is short enough for one carrier, so the split here is made up to show the handover.
+
+```show
+title: End-of-Container hands over to carrier 2
+text: Step through carrier 1 (fc00:0:2:3::) in the destination address and carrier 2 (fc00:0:5:fe06::) waiting in the SRH.
+tables:
+  "Outer header":
+    columns: [field, value]
+    rows:
+      - [destination, "fc00:0:2:3::"]
+      - [Segments Left, "1"]
+      - ["List [0]", "fc00:0:5:fe06::"]
+simulate:
+  - caption: h1 puts carrier 1 in the destination and carrier 2 in an SRH with Segments Left 1. r1 forwards on fc00:0:2::/48 as usual.
+    send: [{path: [h1, r1, r2], label: "fc00:0:2:3::", color: "#2b8a3e", pdu: {proto: IPv6 + SRH, Dst: "fc00:0:2:3::", Segments Left: 1, "List [0]": "fc00:0:5:fe06::"}, tag: [Dst, Segments Left]}]
+  - caption: r2 finds 0003 after its own uSID, so it shifts and forwards. It never reads the SRH.
+    tables: {"Outer header": {set: [[destination, "fc00:0:3::"]]}}
+    send: [{path: [r2, r3], label: "fc00:0:3::", color: "#2b8a3e", pdu: {proto: IPv6 + SRH, Dst: "fc00:0:3::", Segments Left: 1}, new: [Dst], tag: [Dst, Segments Left]}]
+  - caption: At r3 every slot after 0003 is zero, which is End-of-Container. r3 acts as plain End, sets Segments Left to 0 and copies carrier 2 into the destination address.
+    tables: {"Outer header": {set: [[destination, "fc00:0:5:fe06::"], [Segments Left, "0"]]}}
+    send: [{path: [r3, r5], label: "fc00:0:5:fe06::", color: "#1971c2", pdu: {proto: IPv6 + SRH, Dst: "fc00:0:5:fe06::", Segments Left: 0}, new: [Dst, Segments Left], tag: [Dst, Segments Left]}]
+  - caption: r5's /64 uDT6 route matches and r5 removes the outer header and the SRH, then delivers the inner packet to h2.
+    send: [{path: [r5, h2], label: "2001:db8:2::10", color: "#1971c2"}]
+```
+
+### Reading `tcpdump ip6 proto 41` on `r2` and `r3`
+
+Because `H.Encaps.Red` omits the SRH, `tcpdump ip6 proto 43` prints nothing. Filtering `ip6 proto 41` captures the bare IPv6-in-IPv6 tunnel directly: compare `eth1 In` (`> fc00:0:2:3:5:fe06::`) against `eth2 Out` (`> fc00:0:3:5:fe06::`) on `r2` to watch the 16-bit left shift happen in real time.
+
+Notice what does *not* change across `r2` and `r3`: the outer source address (`2001:db8:1::10`) and the entire inner IPv6 header (`2001:db8:1::10 > 2001:db8:2::10`) remain untouched until `r5` strips the outer 40-byte header.
+
+Step through the fields `tcpdump` prints at each hop, and the reply's unsteered return.
+
+```show
+title: Only the outer destination changes
+text: Step through one Echo Request with the outer and inner addresses at each egress interface, then its Echo Reply.
+simulate:
+  - caption: r2 egress eth2. Only the outer destination changed; the outer source and the whole inner header are as h1 built them.
+    send: [{path: [r1, r2, r3], label: "fc00:0:3:5:fe06::", color: "#2b8a3e", pdu: {proto: IPv6 in IPv6, Outer Src: "2001:db8:1::10", Outer Dst: "fc00:0:3:5:fe06::", Next Header: 41 (IPv6), Inner Src: "2001:db8:1::10", Inner Dst: "2001:db8:2::10"}, new: [Outer Dst], tag: [Outer Dst]}]
+  - caption: r3 egress eth2. Again only the outer destination moved by one uSID.
+    send: [{path: [r3, r5], label: "fc00:0:5:fe06::", color: "#2b8a3e", pdu: {proto: IPv6 in IPv6, Outer Src: "2001:db8:1::10", Outer Dst: "fc00:0:5:fe06::", Next Header: 41 (IPv6), Inner Src: "2001:db8:1::10", Inner Dst: "2001:db8:2::10"}, new: [Outer Dst], tag: [Outer Dst]}]
+  - caption: r5 strips the outer header and h2 receives the original packet.
+    send: [{path: [r5, h2], label: "echo request", color: "#1971c2", pdu: {proto: ICMPv6 Echo Request, Src: "2001:db8:1::10", Dst: "2001:db8:2::10"}, tag: [Src, Dst]}]
+  - caption: h2 has no steering policy, so its Echo Reply is plain IPv6 and follows the cheaper south path through r4.
+    send: [{path: [h2, r5, r4, r1, h1], label: "echo reply (south)", color: "#c2255c", pdu: {proto: ICMPv6 Echo Reply, Src: "2001:db8:2::10", Dst: "2001:db8:1::10"}, tag: [Src, Dst]}]
+```
+
+## Before you start
+
+- `srv6-usid-udt6-decap`: F3216 `uN` routes on `r1`–`r5` and static `uDT6` decapsulation SID `fc00:0:5:fe06::/64` on `r5`.
+
+## Three hops and a service decap in 40 bytes
+
+<details class="deeper"><summary>Going deeper: why encap.red instead of nf-srv6 encap</summary>
+
+`nf-srv6 encap` uses Linux `mode encap` (`H.Encaps`), which always inserts a 24-byte SRH even for a 1-SID policy. Calling `ip -6 route replace ... encap seg6 mode encap.red` omits the SRH for single-carrier uSID lists, showing the full 56-byte header savings on the wire.
+
+In the kernel (`seg6_do_srh_encap_red()` in `net/ipv6/seg6_iptunnel.c`), the reduced mode works like this: with more than one segment it builds the SRH minus the first SID; with exactly one segment it skips the SRH unless an HMAC is configured. In both modes the outer source address is the namespace-wide `ip sr tunsrc` address or, if none is set, one chosen by normal source-address selection (`ip-route(8)`).
+
+**Load balancing without reading deep.** RFC 8754 §5.5 says an SR source node MUST set the outer IPv6 **Flow Label** from the inner packet when it encapsulates traffic from outside the domain, and SHOULD set one for traffic inside it, so core routers can spread flows across equal-cost paths by hashing the outer header alone. Linux controls this with the `net.ipv6.seg6_flowlabel` sysctl: the default 0 copies the inner IPv6 flow label (and uses 0 for IPv4 payloads), 1 computes a hash of the inner flow, and -1 sets it to zero (`seg6-sysctl` documentation).
+
+</details>
+
+**Predict.** As one Internet Control Message Protocol for IPv6 (ICMPv6) Echo Request travels `r1 → r2 → r3 → r5`, write down the exact IPv6 destination address you expect `tcpdump` to print on `r2 eth1` (in), `r2 eth2` (out), and `r3 eth2` (out). Will `ip6 proto 43` (SRH) match any packets?
+
+**Task 1.** On `h1`, install the reduced-encapsulation uSID policy steering `2001:db8:2::10/128` into carrier `fc00:0:2:3:5:fe06::` and verify reachability.
+
+```bash on:h1
+ip -6 route replace 2001:db8:2::10/128 encap seg6 mode encap.red segs fc00:0:2:3:5:fe06:: dev eth1
+ip -6 route show 2001:db8:2::10
+ping -6 -c3 -W1 2001:db8:2::10
+```
+
+```vendors
+ios-xr:
+  cmd: |
+    segment-routing traffic-eng
+     segment-list NORTH-USID
+      srv6
+       index 10 sid fc00:0:2:3:5:fe06::
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/iosxr/cisco8000/segment-routing/b-sr-v6-config-guide-cisco8000.html
+```
+
+Watch shift-and-forward live on `r2` and `r3` while running **Steady ping h1 → h2 (15 s, uSID capture)** in **Tests**:
+
+```bash on:r2
+tcpdump -ni any -c 2 ip6 proto 41
+```
+
+```text
+eth1 In  IP6 2001:db8:1::10 > fc00:0:2:3:5:fe06::: IP6 2001:db8:1::10 > 2001:db8:2::10: ICMP6, echo request, length 64
+eth2 Out IP6 2001:db8:1::10 > fc00:0:3:5:fe06::: IP6 2001:db8:1::10 > 2001:db8:2::10: ICMP6, echo request, length 64
+```
+
+```bash on:r3
+tcpdump -ni any -c 2 ip6 proto 41
+```
+
+```text
+eth1 In  IP6 2001:db8:1::10 > fc00:0:3:5:fe06::: IP6 2001:db8:1::10 > 2001:db8:2::10: ICMP6, echo request, length 64
+eth2 Out IP6 2001:db8:1::10 > fc00:0:5:fe06::: IP6 2001:db8:1::10 > 2001:db8:2::10: ICMP6, echo request, length 64
+```
+
+### What happened
+
+`ip6 proto 43` (SRH) saw **zero packets**, because the entire 3-hop north Traffic Engineering (TE) path plus `uDT6` decapsulation fit inside a single 40-byte outer IPv6 header (`Next Header = 41`). `r2` shifted `fc00:0:2:3:5:fe06::` left 16 bits to `fc00:0:3:5:fe06::`, `r3` shifted it left 16 bits to `fc00:0:5:fe06::`, and `r5` matched `fc00:0:5:fe06::/64` (`uDT6`) to strip the 40-byte outer header and deliver to `h2` — saving **56 bytes per packet**.
+
+Step through the Echo Request you captured, one router at a time, then h2's reply.
+
+```show
+title: uSID shift-and-forward across r2, r3 and r5 (zero SRH)
+text: Step through the outer destination address shifting left by 16 bits at each router, with no SRH. After Task 1, run Steady ping h1 → h2 in Tests and use Live on r2–r3.
+live: {link: "r2:eth2", filter: "ip6 proto 41", label: "uSID dst fc00:0:3:5:fe06::", color: "#e8590c"}
+simulate:
+  - caption: "h1 wraps its Echo Request for h2 in one outer IPv6 header with encap.red. The whole program, r2 then r3 then r5's uDT6, sits in the outer destination address fc00:0:2:3:5:fe06::, and there is no SRH."
+    send:
+      - {from: h1, to: r1, label: "dst fc00:0:2:3:5:fe06::", color: "#e8590c", pdu: {proto: IPv6 in IPv6, Outer Src: "2001:db8:1::10", Outer Dst: "fc00:0:2:3:5:fe06::", Next Header: 41 (IPv6), Inner Dst: "2001:db8:2::10"}, tag: [Outer Dst]}
+  - caption: "r1 is plain transit. The destination address matches r2's /48 uN route, fc00:0:2::/48, so r1 forwards out its egress interface toward r2 unchanged."
+    send:
+      - {from: r1, to: r2, label: "dst fc00:0:2:3:5:fe06::", color: "#e8590c", pdu: {proto: IPv6 in IPv6, Outer Dst: "fc00:0:2:3:5:fe06::", Next Header: 41 (IPv6)}, tag: [Outer Dst]}
+  - caption: "r2 owns uSID 0002. Its uN route shifts the 16-bit uSIDs after the block left by one, so the destination address becomes fc00:0:3:5:fe06::, and r2 forwards out egress interface eth2 by r3's locator."
+    send:
+      - {from: r2, to: r3, label: "dst fc00:0:3:5:fe06::", color: "#2b8a3e", pdu: {proto: IPv6 in IPv6, Outer Dst: "fc00:0:3:5:fe06::", Next Header: 41 (IPv6)}, new: [Outer Dst], tag: [Outer Dst]}
+  - caption: "r3 owns the next uSID, 0003, and shifts again. The destination address is now fc00:0:5:fe06::, which leaves r3's egress interface eth2 for r5."
+    send:
+      - {from: r3, to: r5, label: "dst fc00:0:5:fe06::", color: "#1c7ed6", pdu: {proto: IPv6 in IPv6, Outer Dst: "fc00:0:5:fe06::", Next Header: 41 (IPv6)}, new: [Outer Dst], tag: [Outer Dst]}
+  - caption: "On r5, fc00:0:5:fe06:: matches the /64 uDT6 route, longer than the /48 uN route. r5 strips the 40-byte outer header and looks up the inner destination address, 2001:db8:2::10, delivering h2's original packet."
+    send:
+      - {from: r5, to: h2, label: "inner dst 2001:db8:2::10", color: "#1c7ed6", pdu: {proto: ICMPv6 Echo Request, Src: "2001:db8:1::10", Dst: "2001:db8:2::10"}, tag: [Src, Dst]}
+  - caption: "h2 has no steering policy, so its Echo Reply is plain IPv6 and takes the IS-IS shortest path, south through r4."
+    send:
+      - {path: [h2, r5, r4, r1, h1], label: "Echo reply (south SPF)", color: "#c2255c", pdu: {proto: ICMPv6 Echo Reply, Src: "2001:db8:2::10", Dst: "2001:db8:1::10"}, tag: [Src, Dst]}
+```
+
+```quiz
+question: "h1 uses `mode encap` instead of `mode encap.red` with the same single carrier. What does `tcpdump ip6 proto 43` on r2 show?"
+choices:
+  - text: "Packets appear, because plain H.Encaps writes a 24-byte SRH holding the carrier"
+    correct: true
+    why: "Only the reduced form leaves the SRH out; plain H.Encaps always adds one."
+  - text: "Nothing, because uSID never uses an SRH"
+    why: "uSID can travel with an SRH; it's encap.red with one carrier that avoids it."
+  - text: "Nothing, because r2 removes the SRH before forwarding"
+    why: "A uN router shifts the destination address; it doesn't remove the SRH."
+```
+
+```quiz
+question: "Why does the Echo Reply from h2 cross r4 and not r3 and r2?"
+choices:
+  - text: "h2 has no uSID policy, so the reply is plain IPv6 and follows the IS-IS shortest path, south through r4"
+    correct: true
+    why: "Steering is per headend and per direction; only h1 installed a carrier route."
+  - text: "r5 reverses the uSID program for the reply"
+    why: "SRv6 has no automatic reverse path; the reply is a new packet with its own route lookup."
+  - text: "The north path is blocked for replies by the uDT6 SID"
+    why: "uDT6 only decapsulates packets addressed to it; it doesn't block anything."
+```
+
+```quiz
+question: "In a two-carrier path, when does a router copy carrier 2 into the destination address?"
+choices:
+  - text: "When, after its own uSID, all remaining slots of the current carrier are zero (End-of-Container)"
+    correct: true
+    why: "It then behaves as plain End: decrement Segments Left and load the next carrier from the SRH."
+  - text: "At every hop, as each router reads the SRH"
+    why: "Routers in the middle of a carrier only shift; they never look at the SRH."
+  - text: "Only at the egress router before decapsulation"
+    why: "The handover happens at the router owning the last uSID of carrier 1, which may be anywhere on the path."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check srv6-usid-shift-and-forward
+```
+
+## Security lens
+
+- Because `encap.red` with a single uSID carrier carries no SRH (`ip6 proto 41` instead of `proto 43`), monitoring or firewall rules that only inspect `ip6 proto 43` are completely blind to uSID-steered traffic.
+- Notice it: `tcpdump -ni any 'ip6 and dst net fc00:0::/32'` captures all uSID traffic regardless of whether an SRH is present.
+- Stop it: enforce perimeter filtering on the entire SRv6 locator block (`fc00:0::/32` or `5f00::/16`) rather than relying on IPv6 extension-header filters alone.
+
+## Further consideration
+
+1. Suppose a TE path needs **8** micro-SIDs in F3216 (2 more than fit in one 128-bit carrier). How do `NEXT-C-SID` and the SRH work together when the router owning carrier 1's last uSID finds all zeros in bits 48–127 after it?
+2. Six 16-bit uSIDs inside a bare 40-byte IPv6 header cost 40 bytes total (versus 24 bytes for six 4-byte Multiprotocol Label Switching, MPLS, labels, or 144 bytes for six uncompressed 128-bit SRv6 SIDs). At what stack depth does uSID become competitive with MPLS on Maximum Transmission Unit (MTU) and parser cost?
+
+## Reference
+
+- [RFC 8986 §5.1, §5.2](https://www.rfc-editor.org/rfc/rfc8986#section-5.2): `H.Encaps` (SRH may be omitted for one segment) and reduced encapsulation `H.Encaps.Red`
+- [RFC 9800 §4.1, §4.1.1](https://www.rfc-editor.org/rfc/rfc9800#section-4.1): NEXT-C-SID shift-and-forward, Hop Limit decrement, fallback to `End` when the argument is zero
+- [RFC 8754 §5.5](https://www.rfc-editor.org/rfc/rfc8754#section-5.5): flow label on the outer header for load balancing
+- [ip-route(8)](https://github.com/iproute2/iproute2/blob/main/man/man8/ip-route.8.in): `encap seg6 mode encap | encap.red`, tunnel source address selection
+- [Linux `net/ipv6/seg6_iptunnel.c`](https://github.com/torvalds/linux/blob/master/net/ipv6/seg6_iptunnel.c): `seg6_do_srh_encap()` always writes an SRH; `seg6_do_srh_encap_red()` skips it for one segment without HMAC
+- [Linux seg6 sysctl documentation](https://docs.kernel.org/networking/seg6-sysctl.html): `seg6_flowlabel`

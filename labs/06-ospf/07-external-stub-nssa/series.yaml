@@ -1,0 +1,116 @@
+title: "External routes, stub areas and NSSA"
+level: intermediate
+tags: [ospf, external, asbr, stub, totally-stubby, nssa, type-7, srlinux, frr]
+summary: Redistribute E1 and E2 external routes, trace Type 4 and Type 5 LSAs, convert an edge area into a Totally Stubby area on SR Linux, and configure an NSSA with Type 7-to-Type 5 translation on FRR.
+
+topology:
+  nodes:
+    h1: {kind: host, config: h1.sh, label: "Area 1 host", pos: [60, 200]}
+    r1: {kind: srl, config: r1.cli, label: "SR Linux · Area 1", pos: [190, 200]}
+    r2: {kind: srl, config: r2.cli, label: "SR Linux · ABR 1–0", pos: [330, 200]}
+    r3:
+      kind: frr
+      config: r3.conf
+      label: "FRR · Area 0 ASBR"
+      pos: [480, 200]
+      exec:
+        - ip link set eth1 mtu 1500
+        - ip link set eth2 mtu 1500
+    r4:
+      kind: frr
+      config: r4.conf
+      label: "FRR · ABR 0–2"
+      pos: [630, 200]
+      exec:
+        - ip link set eth1 mtu 1500
+        - ip link set eth2 mtu 1500
+    r5:
+      kind: frr
+      config: r5.conf
+      label: "FRR · Area 2 ASBR"
+      pos: [770, 200]
+      exec:
+        - ip link set eth1 mtu 1500
+        - ip link set eth2 mtu 1500
+    h2: {kind: host, config: h2.sh, label: "External host", pos: [900, 200]}
+  links:
+    - h1:eth1 -- r1:e1-1
+    - r1:e1-2 -- r2:e1-1
+    - r2:e1-2 -- r3:eth1
+    - r3:eth2 -- r4:eth1
+    - r4:eth2 -- r5:eth1
+    - r5:eth2 -- h2:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Area 1 host LAN (h1 ↔ r1)
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: e1-1}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 (Area 1 — Totally Stubby)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: e1-2}
+      - {ip: 10.0.1.1, node: r2, iface: e1-1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r2 ↔ r3 (Area 0 backbone)
+    hosts:
+      - {ip: 10.0.2.0, node: r2, iface: e1-2}
+      - {ip: 10.0.2.1, node: r3, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: r3 ↔ r4 (Area 0 backbone)
+    hosts:
+      - {ip: 10.0.3.0, node: r3, iface: eth2}
+      - {ip: 10.0.3.1, node: r4, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: r4 ↔ r5 (Area 2 — NSSA)
+    hosts:
+      - {ip: 10.0.4.0, node: r4, iface: eth2}
+      - {ip: 10.0.4.1, node: r5, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: External LAN behind r5 (redistributed into Area 2 NSSA)
+    hosts:
+      - {ip: 192.168.2.1, node: r5, iface: eth2}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 Router ID / loopback
+    hosts: [{ip: 10.255.0.1, node: r1, iface: system0}]
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 Router ID / loopback
+    hosts: [{ip: 10.255.0.2, node: r2, iface: system0}]
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 Router ID / loopback (Area 0 ASBR)
+    hosts: [{ip: 10.255.0.3, node: r3, iface: lo}]
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: r4 Router ID / loopback (NSSA ABR Translator)
+    hosts: [{ip: 10.255.0.4, node: r4, iface: lo}]
+  - prefix: 10.255.0.5/32
+    use: loopback
+    description: r5 Router ID / loopback (NSSA ASBR)
+    hosts: [{ip: 10.255.0.5, node: r5, iface: lo}]
+
+tests:
+  - name: "Ping h1 → h2 (Totally Stubby → Backbone → NSSA)"
+    node: h1
+    cmd: ping -c4 -W1 192.168.2.10
+    description: Verify end-to-end reachability from h1 in Totally Stubby Area 1 to h2 redistributed into NSSA Area 2.
+  - name: "Traceroute h1 → h2"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+    description: Trace packets across Area 1 (default route), Area 0 (translated Type 5), and Area 2 NSSA.
+  - name: "Traceroute h2 → h1"
+    node: h2
+    cmd: traceroute -n -q1 -w1 192.168.1.10
+    trace: true
+    description: Trace the return path from external host h2 back to h1 in Area 1.

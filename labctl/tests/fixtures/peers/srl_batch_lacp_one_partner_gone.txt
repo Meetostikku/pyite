@@ -1,0 +1,56 @@
+    interface lag1 {
+        lag {
+            member ethernet-1/1 {
+                lacp {
+                    activity ACTIVE
+                    timeout SHORT
+                    synchronization OUT_SYNC
+                    aggregatable true
+                    collecting false
+                    distributing false
+                    system-id 1A:3E:02:FF:00:00
+                    oper-key 32768
+                    partner-id 00:00:00:00:00:00
+                    partner-key 32768
+                    port-num 1
+                    partner-port-num 0
+                    lacp-port-priority 32768
+                    lacp-partner-port-priority 32768
+                    statistics {
+                        lacp-in-pkts 22
+                        lacp-out-pkts 29
+                        lacp-rx-errors 0
+                        lacp-tx-errors 0
+                        lacp-unknown-errors 0
+                        lacp-errors 0
+                    }
+                }
+            }
+            member ethernet-1/2 {
+                lacp {
+                    activity ACTIVE
+                    timeout SHORT
+                    synchronization IN_SYNC
+                    aggregatable true
+                    collecting true
+                    distributing true
+                    system-id 1A:3E:02:FF:00:00
+                    oper-key 32768
+                    partner-id 02:00:00:00:0B:21
+                    partner-key 15
+                    port-num 2
+                    partner-port-num 1
+                    lacp-port-priority 32768
+                    lacp-partner-port-priority 255
+                    statistics {
+                        lacp-in-pkts 27
+                        lacp-out-pkts 28
+                        lacp-rx-errors 0
+                        lacp-tx-errors 0
+                        lacp-unknown-errors 0
+                        lacp-errors 0
+                    }
+                }
+            }
+        }
+    }

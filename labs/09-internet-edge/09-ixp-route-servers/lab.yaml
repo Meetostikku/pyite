@@ -1,0 +1,109 @@
+title: "Peering at an IXP: route servers"
+aliases: [inet-07-ixp-route-servers]   # ids before ADR-0013; saved progress and links still work
+level: advanced
+duration: 60
+tags: [bgp, ixp, peering, route-server, large-communities, frr]
+summary: Join an Internet Exchange, peer with one network directly and with everyone else through a route server, then filter a leak and steer who hears your prefix.
+objectives:
+  - Explain the difference between bilateral and multilateral peering, and why route servers exist
+  - Peer with a route server and show that it is transparent (AS path and next hop unchanged, traffic never passes through it)
+  - Explain why a route server client must turn off the first-AS check
+  - Stop a member's leak with per-peer prefix filtering on the route server
+  - Use a large community to keep your prefix away from one member
+
+topology:
+  nodes:
+    client: {kind: host, config: client.sh, label: "client · your network", pos: [60, 220]}
+    edge: {kind: frr, config: edge.conf, label: "edge · AS65001 (you)", pos: [220, 220]}
+    ixp: {kind: host, config: ixp.sh, label: "ixp · peering LAN switch", pos: [420, 220]}
+    rs: {kind: frr, config: rs.conf, label: "rs · AS65100 (route server)", pos: [420, 380]}
+    cdn: {kind: frr, config: cdn.conf, label: "cdn · AS65004 (content)", pos: [620, 100]}
+    video: {kind: host, config: video.sh, label: "video · cdn's servers", pos: [800, 100]}
+    isp: {kind: frr, config: isp.conf, label: "isp · AS4200000005 (broadband)", pos: [620, 340]}
+    home: {kind: host, config: home.sh, label: "home · isp's customers", pos: [800, 340]}
+  links:
+    - edge:eth1 -- ixp:eth1
+    - cdn:eth1 -- ixp:eth2
+    - isp:eth1 -- ixp:eth3
+    - rs:eth1 -- ixp:eth4
+    - edge:eth2 -- client:eth1
+    - cdn:eth2 -- video:eth1
+    - isp:eth2 -- home:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: the IXP peering LAN, one address per member plus the route server
+    hosts:
+      - {ip: 192.168.1.1, node: edge, iface: eth1}
+      - {ip: 192.168.1.4, node: cdn, iface: eth1}
+      - {ip: 192.168.1.5, node: isp, iface: eth1}
+      - {ip: 192.168.1.100, node: rs, iface: eth1}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: router loopbacks (edge .1, cdn .4, isp .5, rs .100)
+    hosts:
+      - {ip: 10.255.0.1, node: edge, iface: lo}
+      - {ip: 10.255.0.4, node: cdn, iface: lo}
+      - {ip: 10.255.0.5, node: isp, iface: lo}
+      - {ip: 10.255.0.100, node: rs, iface: lo}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: your prefix (AS65001)
+    hosts:
+      - {ip: 203.0.113.1, node: edge, iface: eth2}
+      - {ip: 203.0.113.10, node: client, iface: eth1}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: cdn's prefix (AS65004)
+    hosts:
+      - {ip: 198.51.100.1, node: cdn, iface: eth2}
+      - {ip: 198.51.100.10, node: video, iface: eth1}
+  - prefix: 192.0.2.0/24
+    use: lan
+    description: isp's prefix (AS4200000005)
+    hosts:
+      - {ip: 192.0.2.1, node: isp, iface: eth2}
+      - {ip: 192.0.2.10, node: home, iface: eth1}
+
+checks:
+  - name: "Task 1: edge has a bilateral session with cdn and learns 198.51.100.0/24 from it"
+    node: edge
+    cmd: show bgp ipv4 unicast 198.51.100.0/24 json
+    jq: '[.paths[]? | select(.peer.peerId == "192.168.1.4")] | length > 0'
+    equals: "true"
+    hint: Look at "show bgp summary" on edge. cdn has configured 192.168.1.1 as a neighbor in AS65001.
+  - name: "Task 2: edge learns isp's prefix through the route server, path 4200000005, next hop isp"
+    node: edge
+    cmd: show bgp ipv4 unicast 192.0.2.0/24 json
+    jq: '[.paths[]? | select(.peer.peerId == "192.168.1.100" and .aspath.string == "4200000005") | .nexthops[].ip] | index("192.168.1.5") != null'
+    equals: "true"
+    hint: Is the session to 192.168.1.100 up, and does "show bgp ipv4 unicast neighbors 192.168.1.100" show prefixes accepted? Think about the first AS in the path.
+  - name: "Task 3: edge sends traffic for video straight to cdn, not via isp's leak"
+    node: edge
+    cmd: show ip route 198.51.100.10 json
+    jq: '[.[][]? | select(.selected) | .prefix + " " + .nexthops[0].ip] | index("198.51.100.0/24 192.168.1.4") != null'
+    equals: "true"
+    hint: Run "show ip route 198.51.100.10" on edge. Which prefix matches, and who announced it to the route server?
+  - name: "Task 3: the route server only accepts isp's own prefix from isp"
+    node: rs
+    cmd: show bgp ipv4 unicast neighbors 192.168.1.5 routes json
+    jq: '(.routes // {}) | keys == ["192.0.2.0/24"]'
+    equals: "true"
+    hint: Run "show bgp ipv4 unicast neighbors 192.168.1.5 routes" on rs.
+  - name: "Task 4: the route server passes your prefix to cdn but not to isp"
+    node: rs
+    cmd: show bgp ipv4 unicast 203.0.113.0/24 json
+    jq: '(.advertisedTo // {}) as $a | ($a | has("192.168.1.4")) and ($a | has("192.168.1.5") | not)'
+    equals: "true"
+    hint: Run "show bgp ipv4 unicast 203.0.113.0/24" on rs and look at the communities and the list of peers it was advertised to.
+
+tests:
+  - name: "client → video (cdn)"
+    node: client
+    cmd: traceroute -n -q1 -w1 198.51.100.10
+    description: Which routers does traffic to cdn cross?
+  - name: "client → home (isp)"
+    node: client
+    cmd: traceroute -n -q1 -w1 192.0.2.10
+    description: Does traffic to isp pass through the route server?

@@ -1,0 +1,146 @@
+/* viewer-layers.css: styles for viewer-layers.js (Layers menu, SVG overlays, legend, top flows) */
+
+/* ---------- Layers button + dropdown inside #vMap .maptools */
+.vlay-wrap { position: relative; display: inline-flex; }
+.vlay-wrap .menu.layers {
+  position: absolute; top: calc(100% + 4px); right: 0;
+  min-width: 224px; max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 96px); overflow: auto; z-index: 20;
+}
+.vlay-wrap .menu.layers label.item {
+  display: flex; gap: 8px; align-items: center;
+  padding: 4px 10px; border-radius: 5px; cursor: pointer; white-space: nowrap;
+}
+.vlay-wrap .menu.layers label.item:hover { background: var(--bg); }
+.vlay-wrap .menu.layers .seg { display: flex; gap: 2px; padding: 0 4px; }
+.vlay-wrap .menu.layers .seg label.item { flex: 1; padding: 3px 6px; gap: 5px; }
+.vlay-wrap .menu.layers input[type="radio"],
+.vlay-wrap .menu.layers input[type="checkbox"] { margin: 0; padding: 0; width: auto; height: auto; }
+
+/* ---------- Floating Legend (bottom-right so it never collides with #vFx at bottom-left) */
+#vLegend.vlay-legend {
+  left: auto; right: 8px; bottom: 8px; z-index: 3;
+  max-width: min(440px, calc(100% - 16px)); max-height: 38%;
+}
+#vLegend.vlay-legend.folded { max-width: none; max-height: none; }
+
+/* ---------- Floating Top Flows box (top-left, shifts down when #vFaults is visible) */
+#vFlowBox.vlay-flowbox {
+  top: 8px; left: 8px; z-index: 3;
+  min-width: 180px; max-width: min(300px, calc(100% - 260px));
+}
+#vFlowBox.vlay-flowbox.has-faults { top: 42px; }
+#vFlowBox .vlay-bar {
+  width: 34px; height: 5px; border-radius: 3px;
+  background: var(--line); overflow: hidden; flex: none;
+}
+#vFlowBox .vlay-bar i { display: block; height: 100%; border-radius: 3px; }
+#vFlowBox .vlay-sub {
+  font-size: calc(11px * var(--ui-scale, 1)); color: var(--muted);
+  margin-top: 3px;
+}
+
+/* ---------- Empty VLAN notice */
+#vVlanNote.vlay-vnote {
+  top: 8px; left: 8px; z-index: 3; padding: 5px 9px;
+  max-width: min(340px, calc(100% - 260px));
+}
+#vVlanNote.vlay-vnote.has-faults { top: 42px; }
+
+/* ---------- SVG overlay layers inside #vLayers */
+#vLayers { pointer-events: none; }
+
+line.vl-lk { fill: none; stroke-linecap: round; }
+line.vl-lk.up { stroke: var(--ok); stroke-width: calc(2.2px * var(--k)); opacity: .8; }
+line.vl-lk.down {
+  stroke: var(--bad); stroke-width: calc(2.2px * var(--k));
+  stroke-dasharray: calc(6px * var(--k)) calc(4px * var(--k)); opacity: .9;
+}
+line.vl-lk.stpblock {
+  stroke: var(--warn); stroke-width: calc(2.6px * var(--k));
+  stroke-dasharray: calc(2.5px * var(--k)) calc(4px * var(--k)); opacity: .95;
+}
+line.vl-lk.stppulse { stroke: var(--accent); stroke-width: calc(6px * var(--k)); opacity: .95; }
+line.vl-lk.vlan { stroke-width: calc(4px * var(--k)); opacity: .95; }
+line.vl-lk.vtrunk { stroke-width: calc(6px * var(--k)); opacity: .95; }
+line.vl-lk.load {
+  stroke: var(--flow);
+  stroke-dasharray: calc(8px * var(--k)) calc(6px * var(--k));
+  opacity: .95;
+}
+
+path.vl-lane {
+  fill: none; stroke-linecap: round;
+  stroke-dasharray: calc(6px * var(--k)) calc(4px * var(--k));
+  opacity: .92;
+}
+path.vl-lane.dim { opacity: .12; }
+polygon.vl-arr.dim { opacity: .12; }
+
+/* Non-adjacent sessions (iBGP, NTP) */
+path.vl-sess {
+  fill: none; stroke: var(--muted);
+  stroke-width: calc(2px * var(--k));
+  stroke-dasharray: calc(3.5px * var(--k)) calc(4px * var(--k));
+}
+path.vl-sess.up { stroke: var(--ok); }
+path.vl-sess.progress { stroke: var(--warn); }
+path.vl-sess.steady { stroke: var(--accent); }
+text.vl-sess-lbl {
+  font-size: calc(9.5px * var(--k)); font-weight: 700;
+  fill: var(--ink) !important; text-anchor: middle; dominant-baseline: central;
+  paint-order: stroke; stroke: var(--graph-bg); stroke-width: calc(3.5px * var(--k)); stroke-linejoin: round;
+}
+
+/* Interface names at link ends */
+text.vl-if {
+  font-size: calc(9px * var(--k)); fill: var(--muted) !important;
+  text-anchor: middle; dominant-baseline: central;
+  paint-order: stroke; stroke: var(--graph-bg); stroke-width: calc(3px * var(--k)); stroke-linejoin: round;
+}
+#vLayers.vl-small text.vl-if { display: none; }
+
+/* Trunk VLAN label */
+text.vl-vlabel {
+  font-size: calc(10px * var(--k)); font-weight: 600;
+  fill: var(--ink) !important; text-anchor: middle; dominant-baseline: central;
+  paint-order: stroke; stroke: var(--graph-bg); stroke-width: calc(3.5px * var(--k)); stroke-linejoin: round;
+}
+
+/* Peering / VRRP / PTP chips */
+.vl-chip { pointer-events: all; cursor: default; }
+.vl-chip rect { fill: var(--muted); }
+.vl-chip.up rect { fill: var(--ok); }
+.vl-chip.steady rect { fill: var(--accent); }
+.vl-chip.progress rect { fill: var(--warn); }
+.vl-chip.flash rect { stroke: var(--ink); stroke-width: calc(2.5px * var(--k)); }
+.vl-chip text {
+  font-size: calc(9px * var(--k)); font-weight: 700;
+  fill: #fff !important; text-anchor: middle; dominant-baseline: central;
+}
+
+/* STP dots, root bridge crown, flooding badge & packets */
+circle.vl-stp { stroke: var(--graph-bg); stroke-width: calc(1.2px * var(--k)); }
+circle.vl-root-ring { fill: none; stroke: #f2b705; stroke-width: calc(3px * var(--k)); }
+text.vl-root-crown { font-size: calc(12px * var(--k)); text-anchor: middle; }
+circle.vl-flood-ring {
+  fill: none; stroke: var(--warn); stroke-width: calc(3.5px * var(--k));
+  stroke-dasharray: calc(4px * var(--k)) calc(3px * var(--k));
+}
+text.vl-flood-lbl {
+  font-size: calc(10px * var(--k)); font-weight: 700;
+  fill: var(--warn) !important; text-anchor: middle;
+  paint-order: stroke; stroke: var(--graph-bg); stroke-width: calc(3px * var(--k));
+}
+.vl-pkt circle { stroke: var(--graph-bg); stroke-width: calc(1.5px * var(--k)); }
+.vl-pkt text {
+  font-size: calc(9.5px * var(--k)); font-weight: 700; text-anchor: middle;
+  paint-order: stroke; stroke: var(--graph-bg); stroke-width: calc(3px * var(--k));
+}
+
+/* Narrow panel readability (e.g. 600 px docked viewer) */
+@media (max-width: 720px) {
+  #vMap .maptools { flex-wrap: wrap; justify-content: flex-end; max-width: calc(100% - 16px); }
+  #vFlowBox.vlay-flowbox { min-width: 140px; max-width: min(210px, calc(100% - 16px)); }
+  #vLegend.vlay-legend { max-width: calc(100% - 16px); font-size: calc(11.5px * var(--ui-scale, 1)); }
+}

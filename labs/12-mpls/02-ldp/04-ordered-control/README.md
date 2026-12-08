@@ -1,0 +1,285 @@
+# Ordered vs Independent label distribution control
+
+## Scenario
+
+All four routers (`pe1`, `p1`, `p2`, `pe2`) now run Label Distribution Protocol (LDP) with `pe2` advertising Explicit Null, using FRRouting (FRR)'s default **Independent Control** mode. Under Independent Control, every router advertises a local label for every Interior Gateway Protocol (IGP) prefix immediately — even if the downstream link has no LDP binding. In this lab you switch the entire core to **Ordered Label Distribution Control** so Label Switched Paths (LSPs) build strictly egress-to-ingress.
+
+| Node | Role | Loopback (`lo`) | Core Interfaces |
+|------|------|-----------------|-----------------|
+| `pe1` | Ingress/egress Label Edge Router (LER) | `10.255.0.1/32` | `eth1` `10.0.1.0/31` → `p1` |
+| `p1` | Core Label Switching Router (LSR) | `10.255.0.2/32` | `eth1` `10.0.1.1/31` → `pe1`, `eth2` `10.0.2.0/31` → `p2` |
+| `p2` | Core LSR | `10.255.0.3/32` | `eth1` `10.0.2.1/31` → `p1`, `eth2` `10.0.3.0/31` → `pe2` |
+| `pe2` | Egress/ingress LER | `10.255.0.4/32` | `eth1` `10.0.3.1/31` → `p2` |
+
+## Concepts for this lab
+
+For the full background on LDP modes, read `mpls-reading-mpls-and-ldp`. Everything you need for this lab is taught here.
+
+### Independent vs Ordered label distribution control
+
+Suppose LDP breaks on `p2–pe2` while Intermediate System to Intermediate System (IS-IS) stays up. Should `p1` still hand `pe1` a label for `10.255.0.4/32` even though `p2` has no label from `pe2`? **Label Distribution Control Mode** (Request for Comments (RFC) 5036 §2.6.1) defines the two answers. The question underneath is: when may a router tell its upstream neighbours "send me label X for this prefix"?
+
+- **Independent Control** (FRR and Cisco Internetwork Operating System (IOS) default): Advertises a local label for an IGP Forwarding Equivalence Class (FEC) immediately without waiting for the downstream next hop. Fast to converge, but an upstream router can push labels toward a broken LSP, silently blackholing Virtual Private Network (VPN) traffic.
+- **Ordered Control** (Junos default; optional in FRR): Advertises a label **only** if the router is egress for that prefix *or* already holds a downstream next-hop binding. Every LSP builds strictly egress-to-ingress (`pe2 → p2 → p1 → pe1`), like a relay team confirming each runner is ready before passing the baton.
+
+```mermaid
+sequenceDiagram
+  participant pe1
+  participant p1
+  participant p2
+  participant pe2
+  pe2->>p2: 1. Label Map 192.168.2.0/24 (egress)
+  Note over p2: Downstream binding installed
+  p2->>p1: 2. Label Map 192.168.2.0/24
+  Note over p1: Downstream binding installed
+  p1->>pe1: 3. Label Map 192.168.2.0/24
+```
+
+### Who is the egress, and what "downstream binding" means
+
+Under Ordered Control the rule (RFC 5036 §2.6.1.2) has two halves, and each router checks them per FEC:
+
+1. **Am I the egress for this FEC?** A router is the egress if the prefix is one of its own: a connected subnet or its loopback. `pe2` is the egress for `10.255.0.4/32` and `192.168.2.0/24`, so it may advertise a label for them at once.
+2. **If not, do I already hold a label from my next hop?** `p2`'s IS-IS next hop for `10.255.0.4/32` is `pe2`. Only once `pe2`'s Label Mapping for that FEC is in `p2`'s Label Information Base (LIB) may `p2` advertise its own label upstream.
+
+So for a FEC three hops away, labels appear in a strict wave: `pe2`, then `p2`, then `p1`, then `pe1` can push. The cost is time: each hop waits for the one below it, so on a long path the LSP takes slightly longer to come up after a change. The gain is that whenever `pe1` holds a label for `10.255.0.4/32`, every router on the way has one too.
+
+### What happens on a break: Withdraw and Release
+
+Ordered Control also runs in reverse. If `p2` loses `pe2`'s binding (the session drops, or `pe2` withdraws it), `p2` no longer satisfies the rule, so it sends a **Label Withdraw** for the FEC to `p1`. `p1` removes the binding, answers with a **Label Release**, and since *its* downstream binding is now gone, it withdraws from `pe1` in turn. Within a few messages, no router upstream of the break holds a label for that FEC. That is the protocol as written; in this lab FRR 10.4 carries out only the first step (`p2` withdraws from `p1`, but `p1` keeps its label advertised to `pe1`), which you will see for yourself after Task 1.
+
+What `pe1` does next depends on the traffic. Plain Internet Protocol (IP) traffic to `10.255.0.4` is sent unlabelled along the IS-IS path. Traffic that *needs* a label, such as a VPN packet whose Border Gateway Protocol (BGP) next hop is `10.255.0.4`, has no LSP to ride, so the Provider Edge (PE) router treats that next hop as unusable instead of pushing into a black hole (FRR marks a VPN route's next hop valid only when it resolves over a labelled path, `bgpd/bgp_nht.c`). That is the whole point: the failure becomes visible at the edge.
+
+<details class="deeper"><summary>Going deeper: what Independent Control does with the same break</summary>
+
+Under Independent Control, `p2` keeps advertising its local label for `10.255.0.4/32` to `p1` even with no label from `pe2`. `p1` and `pe1` see a complete-looking chain and keep pushing. At `p2`, a packet arrives with `p2`'s label and there is no outgoing label to swap to; what `p2` does then depends on the implementation. If `p2` simply popped the label, what lies underneath would be the VPN label of Layer 3 Virtual Private Network (L3VPN) traffic, which `p2` has no entry for, or customer IP that `p2` has no route for, and there is still no working LSP towards `pe2`. Either way the traffic is lost while every control-plane table upstream looks healthy.
+
+Mixing the modes in one domain is legal: each router applies its own rule. But the protection only holds on routers running Ordered Control. A single Independent router in the middle of the path will keep advertising its label after a downstream break and hide it from everything upstream.
+
+</details>
+
+```show
+title: "Independent control hides a broken LSP"
+text: Simulated. The LDP session p2–pe2 is down while IS-IS on that link stays up, before Task 1.
+start:
+  ports:
+    p2:eth2: {text: "LDP down", tone: bad}
+tables:
+  "label for 10.255.0.4/32":
+    columns: [router, has downstream label, advertises upstream]
+    rows:
+      - [p2, "no", "?"]
+      - [p1, "yes (p2's)", "?"]
+simulate:
+  - caption: Under independent control p2 advertises a label for pe2's loopback anyway, because IS-IS has a route for it. p1 does the same towards pe1.
+    send:
+      - {from: p2, to: p1, label: "Label Mapping", color: "#1c7ed6", pdu: {proto: LDP Label Mapping, LDP ID: "10.255.0.3:0", FEC: 10.255.0.4/32, label: "p2's label"}}
+      - {from: p1, to: pe1, label: "Label Mapping", color: "#1c7ed6", pdu: {proto: LDP Label Mapping, LDP ID: "10.255.0.2:0", FEC: 10.255.0.4/32, label: "p1's label"}}
+    tables: {"label for 10.255.0.4/32": {set: [[p2, "no", "yes"], [p1, "yes (p2's)", "yes"]]}}
+  - caption: pe1 sees a complete-looking LSP and pushes a label. p2 has no outgoing label, so the packet leaves p2 unlabelled. A VPN packet would arrive at pe2 without the label that says which VRF it belongs to, and die.
+    send:
+      - {path: [pe1, p1, p2], label: "[label] VPN packet", color: "#e8590c", pdu: {proto: MPLS + VPN packet, transport label: "p1's label", note: "looks fine at pe1"}}
+      - {from: p2, to: pe2, label: "unlabelled", color: "#c92a2a", drop: "no LSP to pe2", pdu: {proto: VPN packet, transport label: "none (p2 had no label)"}}
+```
+
+```show
+title: "Ordered control: the withdrawal reaches the ingress"
+text: Simulated, after Task 1, as RFC 5036 describes it. The same failure; now each router advertises only what it can carry. The exploration after Task 1 shows how far FRR 10.4 follows this.
+start:
+  ports:
+    p2:eth2: {text: "LDP down", tone: bad}
+simulate:
+  - caption: p2 loses pe2's binding for 10.255.0.4/32. With ordered control it may no longer advertise a label for it, so it withdraws its own.
+    send:
+      - {from: p2, to: p1, label: "Label Withdraw", color: "#c92a2a", pdu: {proto: LDP Label Withdraw, LDP ID: "10.255.0.3:0", FEC: 10.255.0.4/32}}
+  - caption: p1 now has no downstream binding either, and withdraws towards pe1.
+    send:
+      - {from: p1, to: pe1, label: "Label Withdraw", color: "#c92a2a", pdu: {proto: LDP Label Withdraw, LDP ID: "10.255.0.2:0", FEC: 10.255.0.4/32}}
+  - caption: pe1 knows there is no LSP to pe2. Services that need one, such as a VPN whose next hop is pe2, can be marked down or moved to another path instead of black-holing silently.
+```
+
+## Before you start
+
+- `mpls-ldp-php-explicit-null`: LDP running across all four routers with Explicit Null on `pe2`.
+
+## Ordered vs Independent label distribution control
+
+With Independent Control, a broken downstream LDP session can stay hidden from `pe1`: `p1` still advertises a label for `10.255.0.4/32`, so `pe1` keeps pushing Multiprotocol Label Switching (MPLS) traffic into a dead end. Ordered Control is meant to fix that: under RFC 5036, if `p2` loses its binding from `pe2`, the withdrawal cascades upstream to `p1` and then `pe1`. The exploration after Task 1 lets you check how far FRR 10.4 actually goes (it stops at `p1`).
+
+```show
+title: Ordered Control builds LSPs strictly egress-to-ingress
+text: Step through Ordered Control building the LSP for 192.168.2.0/24, one router at a time from the egress.
+simulate:
+  - caption: pe2 is the egress for 192.168.2.0/24, so it may advertise a binding at once. It sends its Label Mapping to p2.
+    send:
+      - {from: pe2, to: p2, label: "1. Egress binds 192.168.2.0/24", color: "#1c7ed6", pdu: {proto: LDP Label Mapping, FEC: 192.168.2.0/24, sender: "pe2 (egress)"}, tag: [sender]}
+  - caption: Under Ordered Control, p2 advertises a label only once it holds one from its own next hop. It now has pe2's, so it sends its Label Mapping to p1.
+    send:
+      - {from: p2, to: p1, label: "2. p2 binds after rx from pe2", color: "#2b8a3e", pdu: {proto: LDP Label Mapping, FEC: 192.168.2.0/24, sender: p2}, tag: [sender]}
+  - caption: p1 waits for p2 in the same way, then advertises to pe1. A label at pe1 now promises a complete path to the egress; if any link's binding is missing, nothing upstream of it gets a label.
+    send:
+      - {from: p1, to: pe1, label: "3. p1 binds after rx from p2", color: "#2b8a3e", pdu: {proto: LDP Label Mapping, FEC: 192.168.2.0/24, sender: p1}, tag: [sender]}
+```
+
+**Predict:** If LDP were broken on the `p2–pe2` link while IS-IS remained up, what would `p1` advertise to `pe1` for `10.255.0.4/32` under Independent Control versus Ordered Control?
+
+**Task 1.** Enable `ordered-control` under `mpls ldp` on all four routers (`pe1`, `p1`, `p2`, `pe2`):
+
+```on:pe1
+configure terminal
+mpls ldp
+ ordered-control
+exit
+end
+```
+
+```on:p1
+configure terminal
+mpls ldp
+ ordered-control
+exit
+end
+```
+
+```on:p2
+configure terminal
+mpls ldp
+ ordered-control
+exit
+end
+```
+
+```on:pe2
+configure terminal
+mpls ldp
+ ordered-control
+exit
+end
+```
+
+Verify the running LDP configuration and confirm bindings remain healthy on `pe1`:
+
+```on:pe1
+show running-config ldpd
+show mpls ldp ipv4 binding 192.168.2.0/24
+```
+
+```vendors
+ios-xe:
+  cmd: show mpls ldp bindings 192.168.2.0 24
+  doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9500/software/release/17-3/command_reference/b_173_9500_cr/mpls_commands.html
+sros:
+  cmd: show router ldp bindings prefix 192.168.2.0/24
+  doc: https://documentation.nokia.com/html/0_add-h-f/93-0075-HTML/7750_SR_OS_MPLS_Guide/LDP-CLI-Show-CLI.html
+```
+
+Run **Ping h1 → h2** in **Tests** to verify end-to-end forwarding across the ordered-control LSP.
+
+### What if LDP breaks downstream?
+
+Try it (exploration, not a graded task): temporarily remove `eth2` from LDP on `p2` while leaving IS-IS up, then check `p1`'s Label Information Base (LIB) for `10.255.0.4/32`:
+
+```on:p2
+configure terminal
+mpls ldp
+ address-family ipv4
+  no interface eth2
+ exit-address-family
+exit
+end
+```
+
+```on:p1
+show mpls ldp ipv4 binding 10.255.0.4/32
+```
+
+Because `p2` lost its downstream binding from `pe2`, Ordered Control makes `p2` withdraw its label from `p1`: `p1`'s LIB now has no remote label for the FEC, and its Label Forwarding Information Base (LFIB) has no entry for its own label `20`:
+
+> **Your label numbers may differ.** The labels shown here come from one run of the lab. FRR's `zebra` hands out label blocks in the order the daemons ask for them, and each daemon picks labels from its block in the order it learns prefixes, so the numbers can change between starts (`show debugging label-table` shows which blocks each daemon got). What each label does, push, swap or pop, does not change.
+
+```text
+AF   Destination          Nexthop         Local Label Remote Label  In Use
+ipv4 10.255.0.4/32        0.0.0.0         20          -                 no
+```
+
+Now look one hop further up, on `pe1`, and ping across:
+
+```on:pe1
+show mpls ldp ipv4 binding 10.255.0.4/32
+```
+
+```text
+AF   Destination          Nexthop         Local Label Remote Label  In Use
+ipv4 10.255.0.4/32        10.255.0.2      20          20               yes
+```
+
+Here FRR 10.4 stops short of the RFC: `p1` does not withdraw its own label from `pe1`, even after the `pe1–p1` session is cleared and rebuilt. `pe1` keeps pushing label `20`, `p1` has nothing programmed for it, and **Ping h1 → h2** fails. (With `no ordered-control` on `p1` and `p2`, `p2` instead advertises implicit null for the FEC, `p1` pops, `p2` routes the plain IP packet over IS-IS and the ping works; a VPN packet would still die at `p2`, with its VPN label exposed.) Restore `eth2` on `p2` before running checks:
+
+```on:p2
+configure terminal
+mpls ldp
+ address-family ipv4
+  interface eth2
+  exit
+ exit-address-family
+exit
+end
+```
+
+### What happened
+
+With `ordered-control`, `p2` stopped advertising its label for `pe2`'s prefixes to `p1` once its own downstream binding from `pe2` was gone: the first step of the egress-to-ingress rule. RFC 5036 expects `p1` to follow with a withdraw towards `pe1`; in this lab FRR 10.4's `p1` kept its label advertised, so the break became a black hole at `p1` rather than a visible failure at `pe1`. The lesson holds for the protocol, and the lab shows why you verify it on your own routers: check the LIB on the ingress, not only next to the break.
+
+> **Think about it:** Ordered Control prevents an incomplete LSP when LDP fails downstream, but what if IS-IS comes up on a restored link *before* LDP finishes its Transmission Control Protocol (TCP) session? You will solve that exact race condition with **LDP–IGP Synchronization** in `mpls-ldp-ldp-igp-sync`.
+
+```quiz
+question: "Under ordered control, when may p1 advertise a label for 10.255.0.4/32 to pe1?"
+choices:
+  - text: "As soon as IS-IS has a route for 10.255.0.4/32"
+    why: "That is independent control, FRR's default."
+  - text: "Only once it holds a label for that FEC from its downstream next hop, p2"
+    correct: true
+    why: "Ordered control builds the LSP from the egress back, one confirmed hop at a time."
+  - text: "Only after pe1 asks for it"
+    why: "Asking is Downstream on Demand, a different setting; FRR uses Downstream Unsolicited in both modes."
+```
+
+```quiz
+question: "What is the main cost of ordered control?"
+choices:
+  - text: "LSPs carry an extra label"
+    why: "The label stack is the same in both modes."
+  - text: "LSPs take a little longer to come up, since each hop waits for the one downstream"
+    correct: true
+    why: "Bindings travel hop by hop from the egress, so setup is slower than when every router advertises at once."
+  - text: "It needs RSVP"
+    why: "It is an LDP mode; nothing else is needed."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check mpls-ldp-ordered-control
+```
+
+## Security lens
+
+- Under Independent Control, a single-link LDP denial-of-service attack (such as resetting TCP/646 on `p2–pe2`) can leave upstream routers advertising valid-looking labels into a blackhole, turning a localized link attack into silent VPN traffic loss.
+- Even with Ordered Control, cascading label withdrawals across a large core can amplify control-plane churn if an attacker flaps an LDP session repeatedly.
+- Notice it: `show mpls ldp ipv4 binding <prefix>` shows missing downstream labels (`no` active binding), and `show running-config ldpd` confirms whether `ordered-control` is active.
+- Stop it: run `ordered-control` consistently across the domain, pair it with LDP–IGP synchronization (`mpls-ldp-ldp-igp-sync`), and protect LDP TCP sessions with authentication and Generalized TTL Security Mechanism (GTSM).
+
+## Further consideration
+
+1. **Mixed-vendor domains:** Cisco IOS defaults to Independent Control while Juniper Junos defaults to Ordered Control. What happens if you mix both modes in the same LDP domain during a downstream link failure?
+2. **Ordered Control vs LDP–IGP Sync:** Ordered Control withdraws a broken LSP, which stops `pe1` from pushing a label — but if IS-IS still prefers the broken link, what happens to BGP-free Layer 3 Virtual Private Network (L3VPN) traffic unless IS-IS also raises the link metric?
+
+## Reference
+
+- [RFC 5036 §2.6.1](https://www.rfc-editor.org/rfc/rfc5036#section-2.6.1): Label Distribution Control Mode (Independent vs Ordered)
+- [RFC 5036 §3.5.10–§3.5.11](https://www.rfc-editor.org/rfc/rfc5036#section-3.5.10): Label Withdraw and Label Release messages
+- [FRR 10.4 LDP documentation](https://docs.frrouting.org/en/latest/ldpd.html): `ordered-control` and `show mpls ldp ipv4 binding`
+- [RFC 5036 §2.6.1](https://www.rfc-editor.org/rfc/rfc5036#section-2.6.1): Independent and Ordered control
+- [FRR source bgpd/bgp_nht.c (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_nht.c): VPN next hops need a labelled path

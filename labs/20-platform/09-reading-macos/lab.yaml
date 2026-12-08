@@ -1,0 +1,12 @@
+type: reading
+title: "macOS networking"
+level: intermediate
+duration: 30
+tags: [macos, bsd, xnu, netstat, route, ifconfig, pf, networksetup, scutil, network-extension, vpn]
+summary: How the BSD-derived macOS network stack compares with Linux, which macOS commands (ifconfig, netstat, route, arp, ndp, pfctl, networksetup, scutil) replace ip, ss, nft and resolvectl, how configd and scoped routing manage several interfaces at once, and how Network Extension VPNs and content filters plug in.
+objectives:
+  - Map the Linux tools from platform-linux-stack and platform-linux-namespaces onto their macOS equivalents
+  - Read a macOS routing table, including its flags and interface-scoped routes, and ask which route a destination uses
+  - Explain how configd, the dynamic store and the service order decide the primary interface and DNS resolvers, and inspect them with scutil
+  - Compare pf anchors and rules with nftables, and say how the Application Firewall differs from pf
+  - Describe how Network Extension providers implement VPNs and content filters on utun interfaces

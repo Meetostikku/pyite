@@ -1,0 +1,362 @@
+# Advertising the area into Level 2 with a discard summary
+
+## Scenario
+
+`h1 → h2` traffic now leaves Area `49.0001` through `r3`, but nothing comes back: the Level 2 backbone still has no route to `192.168.1.0/24`, because FRRouting (FRR) 10.4 does not carry Level 1 prefixes into Level 2. In this lab you advertise the whole area into the backbone as one summary, `192.168.0.0/23`, from both border routers.
+
+| Node | Role | L1 cost to `192.168.1.0/24` | Summary metric you set |
+|------|------|-----------------------------|------------------------|
+| `r2` | L1/L2 border | `20` (`10 + 10`) | `20` |
+| `r3` | L1/L2 border | `30` (`20 + 10`) | `30` |
+| `r4` | L2 core (`49.0002`) | — | Learns `192.168.0.0/23` via `r3` (cost `40`) |
+
+## Concepts for this lab
+
+In the first two labs (`isis-levels-route-leaking-frr`, and reading lesson `isis-reading-levels-hierarchy`), you built an Intermediate System to Intermediate System (IS-IS) L1/L2 boundary and fixed outbound routing with cost-aware default routes. This final lab delivers the main scaling payoff of Level 1 areas, **L1→L2 area summarization**, and with it the return path the backbone has been missing.
+
+**Why summarize into Level 2.** Imagine Area `49.0001` grows to fifty access `/24` subnets inside `192.168.0.0/18`. Without summarization, every access link that bounces inside Area `49.0001` forces `r2` and `r3` to regenerate their Level 2 Link State Protocol Data Units (LSPs), flood them across the entire backbone, and trigger Shortest Path First (SPF) on every core router. **L1→L2 summarization** (Request for Comments, RFC 1195 §3.2) collapses all matching L1 component prefixes (`192.168.1.0/24` and any future `192.168.0.0/24`) into one aggregate (`192.168.0.0/23`) in Level 2. On implementations with a `summary-address` command, the border originates the summary as soon as **at least one** component prefix is active in the L1 Link-State Database (LSDB), and withdraws it only when the last component disappears — hiding individual access flaps from the backbone completely.
+
+Step through one access flap with and without the summary. Suppose `r1` also had a second subnet,
+`192.168.0.0/24`, so the `/23` has two components:
+
+```show
+title: A flapping /24 behind a /23
+text: The h1 link on r1 (192.168.1.0/24) goes down. The table is what r4 holds.
+simplifies: A what-if with a second component subnet the lab doesn't have, on a router that announces Level 1 prefixes into Level 2 (FRR 10.4 doesn't); only r2's Level 2 LSP is drawn.
+tables:
+  "r4's routes into the area":
+    columns: [prefix, state]
+    rows:
+      - [192.168.1.0/24, "installed"]
+      - [192.168.0.0/24, "installed"]
+simulate:
+  - caption: Without a summary, the h1 link failing removes 192.168.1.0/24 from Level 1, so both borders regenerate their Level 2 LSPs and r4 reruns SPF.
+    links: {r1:eth3: down}
+    send: [{from: r2, to: r4, label: "L2 LSP: -192.168.1/24", color: "#c92a2a", pdu: {proto: IS-IS L2 LSP, LSP ID: r2.00-00, IP Reach: 192.168.1.0/24 removed}, new: [IP Reach]}]
+    tables: {"r4's routes into the area": {set: [[192.168.1.0/24, "withdrawn"]]}}
+  - caption: Every bounce of that one access link would repeat this across the whole backbone.
+    links: {r1:eth3: up}
+    send: [{from: r2, to: r4, label: "L2 LSP: +192.168.1/24", color: "#2b8a3e"}]
+    tables: {"r4's routes into the area": {set: [[192.168.1.0/24, "installed again"]]}}
+  - caption: With 192.168.0.0/23 advertised, r4 holds only the summary. An automatic summary stays because one component, 192.168.0.0/24, is still active; FRR 10.4's redistributed static summary stays whatever happens. Either way nothing is flooded into Level 2.
+    links: {r1:eth3: down}
+    tables: {"r4's routes into the area": {set: [[192.168.0.0/23, "unchanged"]], del: [192.168.1.0/24, 192.168.0.0/24]}}
+    ports: {r4:eth1: {text: no churn, tone: ok}, r4:eth2: {text: no churn, tone: ok}}
+```
+
+**Metric inheritance and worked cost math.** An automatic summary inherits the **lowest L1 metric** among its currently active component prefixes. In this lab you reproduce that by hand:
+- `r2` reaches `192.168.1.0/24` at L1 cost `10 (r2→r1) + 10 (r1's eth3) = 20`, so `r2.00-00` should advertise `192.168.0.0/23` in L2 at **metric `20`**.
+- `r3` reaches `192.168.1.0/24` at L1 cost `20 (r3→r1) + 10 (r1's eth3) = 30`, so `r3.00-00` should advertise `192.168.0.0/23` in L2 at **metric `30`**.
+- `r4` adds its L2 link costs — `100 + 20 = 120` via `r2` vs `10 + 30 = 40` via `r3` — and installs `192.168.0.0/23 [115/40]` via `r3`.
+
+Step through where each border's summary metric comes from:
+
+```show
+title: The summary inherits the lowest component cost
+text: Each border looks up its Level 1 cost to 192.168.1.0/24 and gives the /23 that metric.
+simplifies: One component prefix; with several, each border would use the lowest of their costs.
+tables:
+  "Summary 192.168.0.0/23":
+    columns: [border, L1 cost to component, L2 metric, r4's total]
+    rows:
+      - [r2, "-", "-", "-"]
+      - [r3, "-", "-", "-"]
+simulate:
+  - caption: r2 reaches 192.168.1.0/24 at 10 to r1 plus 10 for r1's eth3, so 20. r3 reaches it at 20 + 10 = 30.
+    tables: {"Summary 192.168.0.0/23": {set: [[r2, "20", "-", "-"], [r3, "30", "-", "-"]]}}
+  - caption: Each border advertises the /23 into Level 2 with that cost. An automatic summary would work the cost out itself; on FRR 10.4 you type it with redistribute ipv4 static level-2 metric 20 on r2, and metric 30 on r3.
+    send:
+      - {from: r2, to: r4, label: "L2: 192.168.0.0/23 m20", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r2.00-00, IP Reach: 192.168.0.0/23, Metric: "20"}, tag: [IP Reach, Metric]}
+      - {from: r3, to: r4, label: "L2: 192.168.0.0/23 m30", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r3.00-00, IP Reach: 192.168.0.0/23, Metric: "30"}, tag: [IP Reach, Metric]}
+    tables: {"Summary 192.168.0.0/23": {set: [[r2, "20", "20", "-"], [r3, "30", "30", "-"]]}}
+  - caption: r4 adds its own link cost to each, 100 + 20 = 120 and 10 + 30 = 40, and installs the /23 via r3. The summary hides the /24 but still carries a real cost, so r4's choice stays optimal.
+    tables: {"Summary 192.168.0.0/23": {set: [[r2, "20", "20", "120"], [r3, "30", "30", "40 (best)"]]}}
+    send: [{path: [r4, r3, r1, h1], label: "dst 192.168.1.10", color: "#c2255c"}]
+```
+
+**Two operational rules for safe summarization.** First, configure the **identical** summary on every border router of the area: if `r2` summarizes to `/23` while `r3` keeps advertising the more-specific `/24`, longest-prefix match pins 100% of backbone traffic onto `r3` regardless of L2 metrics. Second, each border should install a **discard (null) route** for the summary (`192.168.0.0/23`) so packets aimed at unallocated addresses inside the summary (such as `192.168.0.50`) are dropped immediately instead of looping back and forth against a default route.
+
+Step through both rules being broken, one at a time (on FRR the discard route is also the summary's source, so you can't forget it, but other platforms make it optional):
+
+```show
+title: Mismatched summaries, and the missing discard route
+text: Two what-ifs on this lab's routers.
+simplifies: The second what-if assumes r2 has a default route pointing toward r4, as a border with a backbone default would.
+simulate:
+  - caption: Rule one broken. r2 advertises 192.168.0.0/23 but r3 still advertises 192.168.1.0/24. For 192.168.1.10 the /24 is the longer match, so r4 sends every packet to r3. Here that's also the cheaper path, but if r3–r4 were the slow link, metrics couldn't move it.
+    send:
+      - {from: r2, to: r4, label: "L2: 192.168.0.0/23", color: "#2b8a3e"}
+      - {from: r3, to: r4, label: "L2: 192.168.1.0/24", color: "#c92a2a"}
+      - {path: [r4, r3, r1, h1], label: "dst 192.168.1.10", color: "#e8590c", at: 0.9}
+  - caption: Rule two broken. A packet for 192.168.0.50, unused space inside the /23, reaches r2. r2 has no specific route for it. Without a discard route it follows its default back toward r4, and r4 sends it to the /23 again, until the Time to Live (TTL) runs out.
+    send:
+      - {from: r4, to: r2, label: "dst 192.168.0.50", color: "#e8590c"}
+      - {from: r2, to: r4, label: "dst 192.168.0.50 (loop)", color: "#c92a2a", at: 0.8}
+  - caption: With a discard route for 192.168.0.0/23, r2 drops the packet the first time it arrives.
+    send: [{from: r4, to: r2, label: "dst 192.168.0.50", color: "#c92a2a", drop: "discard route"}]
+```
+
+**How you build it on FRR 10.4.** FRR 10.4 has no IS-IS `summary-address`, and (as the first lab showed) it does not announce Level 1 prefixes into Level 2 at all. It can announce anything in its routing table that you **redistribute**, though, so you build the summary from the two pieces the rules above call for: the discard route itself (`ip route 192.168.0.0/23 Null0`), redistributed into Level 2 with the inherited metric (`redistribute ipv4 static level-2 metric 20`). In `show` output on `r4`, `show ip route isis` then shows `192.168.0.0/23 [115/40] via 10.0.4.0`, and `show isis database detail` shows each border's metric (`20` in `r2.00-00`, `30` in `r3.00-00`). Summarization only compresses what goes into Level 2: inside Area `49.0001`, `r1`, `r2`, and `r3` still keep the exact `/24` in their Level 1 LSDBs, so local forwarding never loses precision.
+
+<details class="deeper"><summary>Going deeper: summary metrics, discard routes, and what you must never summarize</summary>
+
+**Which metric a summary gets is a choice.** No RFC fixes it. Nokia Service Router Operating System (SR OS), for one, documents the smallest metric among the more specific routes, and this lab reproduces that by hand. The alternative is a fixed metric that never changes. Each has a cost. "Lowest" means the summary's metric changes
+whenever the cheapest component comes or goes, so a flap can still cause a Level 2 LSP update (only
+the metric changes, but it is still an update). A fixed metric hides every flap but can no longer
+tell the backbone which border is really closer.
+
+**The discard route.** A border that advertises `192.168.0.0/23` attracts traffic for every address in
+it, including ones nobody uses. Without a local route for the whole `/23`, such a packet matches the
+border's own default (or another border's summary) and bounces between routers until its Time to
+Live (TTL) runs out, burning bandwidth on every hop. With a discard route (a route to a null
+interface for the summary), the border drops it at once and the more specific component routes still
+win by longest-prefix match.
+
+**Partitioned areas.** If a link failure splits Area `49.0001` so that `r1` is reachable only from
+`r3`, both borders still advertise the same `/23`, because each still has *some* component. Backbone
+routers keep sending half the traffic to `r2`, which can't deliver it. Summaries trade visibility for
+stability; the safeguard is to build every area with redundant Level 1 paths between its borders.
+
+**Never summarize loopbacks used by other protocols.** Border Gateway Protocol (BGP) next hops, Label
+Distribution Protocol (LDP) label bindings and Segment Routing prefix labels are all tied to exact
+`/32` host routes. LDP, by default, only uses a label when the routing table has an exact match for
+the remote router's `/32` (RFC 5036 §3.5.7.1), so hiding loopbacks behind a summary quietly breaks
+Multiprotocol Label Switching (MPLS) paths across the area even though every ping works. Operators
+keep loopbacks in a separate range and leave them unsummarized.
+
+</details>
+
+## Before you start
+
+- `isis-reading-levels-hierarchy`: L1→L2 summarization, metric inheritance, and discard routes.
+- `isis-levels-route-leaking-frr`: cost-aware default routes into Level 1.
+
+## Summarizing Area 49.0001 into Level 2
+
+```mermaid
+flowchart LR
+  r1["r1 (L1)<br/>192.168.1.0/24"] -->|m10| r2["r2 (L1/L2)<br/>192.168.0.0/23 → Null0, m20"]
+  r1 -->|m20| r3["r3 (L1/L2)<br/>192.168.0.0/23 → Null0, m30"]
+  r2 -->|L2 m100| r4["r4 (L2)<br/>192.168.0.0/23 via r3 (40)"]
+  r3 -->|L2 m10| r4
+```
+
+The discard route does not break traffic to the area on the border itself: for `192.168.1.10`, the longest match on `r2` and `r3` is still the Level 1 route `192.168.1.0/24` via `r1`, not the discard `/23`. Only addresses inside the `/23` with no more specific route end in `Null0`.
+
+Configure the summary on **both** borders. If only `r2` advertised it, all return traffic would cross `r2`'s metric-100 Wide Area Network (WAN) link; if one border advertised a more specific `/24`, `r4` would always prefer it by longest-prefix match, whatever the metrics.
+
+**Predict.** Before applying Task 1 on `r2` and `r3`, predict which route to the area `r4` will install, its metric via `r2` versus `r3`, and what happens to a packet from `h1` to `192.168.0.50`, an unused address inside the summary.
+
+**Task 1.** On **both** `r2` and `r3`, create the discard route and redistribute it into Level 2, with metric `20` on `r2` and `30` on `r3`:
+
+```on:r2
+configure terminal
+ip route 192.168.0.0/23 Null0
+router isis core
+ redistribute ipv4 static level-2 metric 20
+exit
+end
+```
+
+```on:r3
+configure terminal
+ip route 192.168.0.0/23 Null0
+router isis core
+ redistribute ipv4 static level-2 metric 30
+exit
+end
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    router isis core
+     summary-address 192.168.0.0 255.255.254.0 level-2
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-book/irs_s1.html
+eos:
+  cmd: |
+    router isis core
+     summary-address 192.168.0.0/23 level-2
+  doc: https://www.arista.com/en/um-eos/eos-is-is
+```
+
+Give it about 30 seconds, then check the summary in `r3`'s Level 2 LSP and `r4`'s routes:
+
+```on:r4
+show isis database detail r3.00-00
+show ip route isis
+```
+
+```text
+r3.00-00                  109   0x00000003  0x9833    1120    0/0/0
+  Hostname: r3
+  Extended Reachability: 0000.0000.0004.00 (Metric: 10)
+  Extended IP Reachability: 10.0.2.0/31 (Metric: 20)
+  Extended IP Reachability: 10.255.0.3/32 (Metric: 10)
+  Extended IP Reachability: 10.0.4.0/31 (Metric: 10)
+  Extended IP Reachability: 192.168.0.0/23 (Metric: 30)
+
+I>* 192.168.0.0/23 [115/40] via 10.0.4.0, eth2, weight 1, 00:00:35
+```
+
+Now test end to end from both hosts, and send one probe into the unused half of the summary:
+
+```bash on:h1
+ping -c 2 192.168.2.10
+traceroute -n -q1 -w1 192.168.2.10
+traceroute -n -q1 -w1 -m 6 192.168.0.50
+```
+
+```text
+traceroute to 192.168.2.10 (192.168.2.10), 30 hops max, 60 byte packets
+ 1  192.168.1.1  0.031 ms
+ 2  10.0.2.1  0.044 ms
+ 3  10.0.4.1  0.037 ms
+ 4  192.168.2.10  0.021 ms
+traceroute to 192.168.0.50 (192.168.0.50), 6 hops max, 60 byte packets
+ 1  192.168.1.1  0.012 ms
+ 2  *
+ 3  *
+ 4  *
+ 5  *
+ 6  *
+```
+
+```bash on:h2
+traceroute -n -q1 -w1 192.168.1.10
+```
+
+```text
+traceroute to 192.168.1.10 (192.168.1.10), 30 hops max, 60 byte packets
+ 1  192.168.2.1  0.040 ms
+ 2  10.0.4.0  0.026 ms
+ 3  10.0.2.0  0.025 ms
+ 4  192.168.1.10  0.020 ms
+```
+
+Both directions now cross `r1–r3–r4`. The probe to `192.168.0.50` gets no answer after `r1`: `r3` drops it on its discard route instead of looping it.
+
+Step through the two summaries reaching `r4`, the return traffic they carry, and the probe into the unused half:
+
+```show
+title: L1→L2 area summary 192.168.0.0/23 from both borders
+text: After Task 1, both borders put 192.168.0.0/23 into Level 2 with the metric you set (20 on r2, 30 on r3), and r4 picks r3 (total cost 40) for return traffic to h1.
+tables:
+  "r4: routes to 192.168.0.0/23":
+    columns: [via, cost, installed]
+    rows: []
+simulate:
+  - caption: Each border redistributes its discard route into its Level 2 LSP, r2 at metric 20 and r3 at metric 30, and floods it to r4.
+    send:
+      - {from: r2, to: r4, label: "L2 LSP: 192.168.0.0/23 (m20)", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r2.00-00, Prefix: 192.168.0.0/23 metric 20}, new: [Prefix], tag: [Prefix]}
+      - {from: r3, to: r4, label: "L2 LSP: 192.168.0.0/23 (m30)", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r3.00-00, Prefix: 192.168.0.0/23 metric 30}, new: [Prefix], tag: [Prefix]}
+  - caption: r4 adds its own Level 2 cost to each border. Via r2 is 100 + 20 = 120, via r3 is 10 + 30 = 40, so r4 installs the /23 via r3.
+    tables: {"r4: routes to 192.168.0.0/23": {set: [[r2, "120", "no"], [r3, "40", "yes"]]}}
+  - caption: h2's reply with destination address 192.168.1.10 matches the /23 on r4 and goes to r3. On r3 the longer Level 1 route 192.168.1.0/24 wins over the discard route, so it continues to r1 and h1. Both directions now cross r3.
+    send:
+      - {path: [h2, r4, r3, r1, h1], label: "h2 → h1 via /23 summary (cost 40)", color: "#c2255c", pdu: {proto: ICMP Echo Reply, Source IP: 192.168.2.10, Destination IP: 192.168.1.10}}
+  - caption: h1's probe to 192.168.0.50 takes r1's default route to r3. Nothing more specific than the /23 matches it there, so r3's discard route drops it instead of sending it on.
+    send:
+      - {path: [h1, r1, r3], label: "probe 192.168.0.50", color: "#e8590c", drop: "discard (/23 to Null0)", pdu: {proto: UDP traceroute probe, Source IP: 192.168.1.10, Destination IP: 192.168.0.50}}
+```
+
+### What happened
+
+Both borders announced `192.168.0.0/23` into Level 2 as a redistributed prefix with the metric you set. On `r4`, Level 2 Shortest Path First (SPF) compared `100 + 20 = 120` via `r2` against `10 + 30 = 40` via `r3` and installed the summary via `r3`. The backbone holds one prefix for the whole area, and end-to-end forwarding is optimal and symmetric.
+
+> **Think about it:** Suppose `r1–r3` fails while `r1` is still reachable via `r2`. `r3` keeps advertising `192.168.0.0/23`, because a static route does not care about Level 1 at all. Where does return traffic go, and why would an automatic `summary-address` (which disappears when its last component does) behave better?
+
+Here is that failure, step by step:
+
+```show
+title: r3 cut off from the area, still advertising the /23
+text: A what-if after Task 1, in which the r1–r3 link fails.
+simplifies: LSP floods and SPF runs are squeezed into one step each.
+tables:
+  "r4's route to 192.168.0.0/23":
+    columns: [via, cost]
+    rows:
+      - [r3, "40 (best)"]
+      - [r2, "120"]
+simulate:
+  - caption: r1–r3 fails. r3 loses its only Level 1 path to r1, so 192.168.1.0/24 leaves r3's Level 1 database and routing table.
+    links: {r1:eth2: down}
+    ports: {r3:eth1: {text: "L1 down", tone: bad}}
+  - caption: The /23 on r3 is a static discard route, which doesn't look at Level 1 at all, so r3 keeps advertising it at 30 and r4 keeps choosing r3 at 40.
+    send: [{from: r3, to: r4, label: "L2: 192.168.0.0/23 m30", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r3.00-00, IP Reach: 192.168.0.0/23, Metric: "30"}, tag: [IP Reach, Metric]}]
+  - caption: h2's replies with destination address 192.168.1.10 go to r3, whose longest match is now the discard /23. r3 drops them, though r2 still has a working path.
+    send: [{path: [h2, r4, r3], label: "dst 192.168.1.10", color: "#c92a2a", drop: "r3: discard route"}]
+  - caption: An automatic summary-address would have been withdrawn with its last component, leaving r4 the /23 via r2 at 120. Slower, but working.
+    tables: {"r4's route to 192.168.0.0/23": {set: [[r3, "withdrawn (automatic summary)"], [r2, "120 (best)"]]}}
+    send: [{path: [h2, r4, r2, r1, h1], label: "dst 192.168.1.10", color: "#c2255c"}]
+```
+
+```quiz
+question: "After Task 1, what does r4 hold for h1's subnet, and via which border?"
+choices:
+  - text: "192.168.0.0/23 via r3, at 10 + 30 = 40"
+    correct: true
+    why: "Both borders redistribute the /23 with the metric you typed. r4 adds its link costs and r3 wins."
+  - text: "192.168.1.0/24 via r3"
+    why: "FRR 10.4 never announced the /24 into Level 2, as the first lab showed. The /23 is the first route r4 has to the area."
+  - text: "192.168.0.0/23 via r2, because r2 advertises the lower metric (20)"
+    why: "r2's summary is cheaper, but r4 must first cross r2's 100 link: 120 against 40 through r3."
+```
+
+```quiz
+question: "A packet with destination address 192.168.1.10 reaches r3. Does r3's discard route for 192.168.0.0/23 drop it?"
+choices:
+  - text: "No: the Level 1 route 192.168.1.0/24 is a longer match, so r3 forwards it to r1"
+    correct: true
+    why: "Longest-prefix match picks the /24 over the /23. Only addresses in the /23 with no more specific route end in Null0."
+  - text: "Yes: a discard route drops everything inside its range"
+    why: "A discard route is an ordinary route with a drop action, and loses to any longer match."
+  - text: "Yes, unless r3 is the DIS"
+    why: "DIS election only matters on broadcast LANs and has nothing to do with forwarding lookups."
+```
+
+```quiz
+question: "Why is an automatic summary-address safer than this lab's static discard summary if r1–r3 fails?"
+choices:
+  - text: "It disappears with its last component, so r4 moves to r2 instead of sending traffic into r3's discard route"
+    correct: true
+    why: "The static route doesn't watch Level 1; it keeps r3 advertising a /23 it can no longer reach."
+  - text: "It gives the summary a lower metric"
+    why: "The metric question is separate; the problem is that the static summary never goes away."
+  - text: "It also leaks the /24 into Level 2"
+    why: "A summary's job is the opposite: it hides the components from Level 2."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check isis-levels-area-summarization-frr
+```
+
+## Security lens
+
+- A border that advertises a summary with no discard route can bounce packets for unused addresses between itself and its default route until the Time to Live (TTL) expires.
+- A misconfigured or hostile border that advertises a more specific `/24` while the others advertise the `/23` silently attracts all backbone traffic for that `/24`.
+- Notice it: `show ip route isis` on `r4` shows both `192.168.0.0/23` and an unexpected `192.168.1.0/24`, or a traceroute to an unused address in the summary bounces between routers.
+- Stop it: configure identical summaries on every border of an area, each with a discard route, and authenticate L2 LSPs.
+
+## Further consideration
+
+1. Just like Open Shortest Path First (OSPF) Area 0, IS-IS requires a contiguous Level 2 backbone. What happens if an L1 area partitions into two halves behind separate L1/L2 border routers, and how does a summary like `192.168.0.0/23` turn that partition into a blackhole?
+2. A `summary-address` takes the *lowest* L1 metric of its components. Here you typed the metric by hand. When could either choice hide a degraded link inside the area?
+
+## Implementation notes
+
+- **Summary built by hand.** The original version of this lab uses an automatic Level 1 → Level 2 summary. FRR 10.4.1 has no IS-IS `summary-address` and does not propagate Level 1 prefixes into Level 2 at all, so this lab builds the summary as a static discard route redistributed into Level 2. The summary's metric is fixed, and it stays in Level 2 even if the area's prefixes disappear.
+- `redistribute ipv4 static level-2` sends **every** static route into Level 2; in a real network, add a `route-map` to pick the summary only.
+
+## Reference
+
+- [RFC 1195 §3.2](https://www.rfc-editor.org/rfc/rfc1195#section-3.2): Hierarchical summarization from Level 1 into Level 2
+- [FRRouting IS-IS documentation](https://docs.frrouting.org/en/latest/isisd.html): `redistribute`, `show isis database detail`
+- [FRRouting static routes](https://docs.frrouting.org/en/latest/static.html): `ip route ... Null0`
+- [RFC 5036 §3.5.7.1](https://www.rfc-editor.org/rfc/rfc5036#section-3.5.7.1): LDP uses a label only for an exact routing-table match (why loopbacks stay unsummarized)
+
+- [Nokia SR OS 24.3 Unicast Routing Protocols Guide: IS-IS, route summarization](https://documentation.nokia.com/sr/24-3/7750-sr/books/unicast-routing-protocols/is-is-unicast-routing-protocols.html): "the smallest metric used to advertise summary addresses of all the more specific" routes (Nokia SR OS behaviour)

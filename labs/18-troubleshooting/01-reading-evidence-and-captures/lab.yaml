@@ -1,0 +1,11 @@
+type: reading
+title: "Evidence, captures, and control vs data plane"
+level: advanced
+duration: 20
+tags: [troubleshooting, icmp, traceroute, tcp, arp, captures, control-plane, data-plane]
+summary: How ping, traceroute, TCP handshakes, and packet captures actually work on the wire, and how to separate what a router believes from what it forwards.
+objectives:
+  - Trace what ping and traceroute send on the wire, and explain why stars or timeouts happen
+  - Read TCP flags and timing in a capture to tell a drop from a reset or a server error
+  - Explain how a router separates its control plane (RIB) from its data plane (FIB, neighbor cache, filters)
+  - Use paired ingress and egress captures and counter deltas to prove where packets disappear

@@ -1,0 +1,501 @@
+# MTU, fragmentation, PMTUD, and encapsulation
+
+Most network outages break everything at once. A **Maximum Transmission Unit (MTU) black hole** is
+sneakier: pings succeed, Secure Shell (SSH) logins open, and small web pages load, yet the moment a
+user downloads a file or runs a backup, the connection freezes with zero bytes delivered. This
+lesson explains why packet size limits exist, how IPv4 and IPv6 discover them, what happens when
+tunnels add extra headers, and how hosts and routers cope when error messages are blocked.
+
+## Link MTU, packet size, and segment size
+
+Every Layer 2 link has a **Maximum Transmission Unit (MTU)**: the largest Layer 3 Internet Protocol
+(IP) packet (in bytes) that fits inside one Layer 2 frame's payload. On standard Ethernet, the MTU
+is **1,500 bytes** (the 14-byte Ethernet header and 4-byte Frame Check Sequence sit outside that
+count). Wide Area Network (WAN) circuits, Point-to-Point Protocol over Ethernet (PPPoE) links, and
+tunnels frequently have a smaller MTU.
+
+Inside that IP packet sit the IP header, the transport header, and the application payload:
+
+- **IPv4 TCP:** 20-byte Internet Protocol version 4 (IPv4) header + 20-byte Transmission Control
+  Protocol (TCP) header (with no options) = 40 bytes of headers. On a 1,500-byte Ethernet Local
+  Area Network (LAN), the largest TCP data payload is `1,500 − 40 = 1,460` bytes. That value is
+  the **Maximum Segment Size (MSS)** (Request for Comments (RFC) 6691).
+- **IPv6 TCP:** 40-byte Internet Protocol version 6 (IPv6) header + 20-byte TCP header = 60 bytes
+  of headers. On a 1,500-byte Ethernet link, the default MSS is `1,500 − 60 = 1,440` bytes.
+- **ICMP probes:** an IPv4 Internet Control Message Protocol (ICMP) Echo Request carries a 20-byte
+  IPv4 header + 8-byte ICMP header = 28 bytes of overhead, so a 1,472-byte ping payload makes a
+  1,500-byte IPv4 packet. An IPv6 ICMPv6 Echo Request carries a 40-byte IPv6 header + 8-byte ICMPv6
+  header = 48 bytes of overhead, so a 1,452-byte payload makes a 1,500-byte IPv6 packet.
+
+```figure
+type: stack
+title: What fills a 1,500-byte IPv4 packet carrying TCP (headers 20 + 20, data 1,460)
+layers:
+  - {name: IPv4 header, bytes: 20, group: "1,500-byte packet (the MTU)"}
+  - {name: TCP header, bytes: 20, group: "1,500-byte packet (the MTU)"}
+  - {name: TCP data (MSS), bytes: 1460, highlight: true, about: "Maximum Segment Size: the most data one segment carries"}
+```
+
+```figure
+type: stack
+title: What fills a 1,500-byte IPv6 packet carrying TCP (headers 40 + 20, data 1,440)
+layers:
+  - {name: IPv6 header, bytes: 40, group: "1,500-byte packet (the MTU)"}
+  - {name: TCP header, bytes: 20, group: "1,500-byte packet (the MTU)"}
+  - {name: TCP data (MSS), bytes: 1440, highlight: true, about: "Maximum Segment Size: the most data one segment carries"}
+```
+
+During the TCP three-way handshake, each side advertises its MSS in a TCP option inside the `SYN`
+and `SYN-ACK` segments. Crucially, each host calculates its MSS from its **own local interface
+MTU**—it has no idea whether a narrower link sits three hops away in the middle of the network.
+
+<details class="deeper"><summary>Going deeper: "MTU" means different numbers on different boxes</summary>
+
+The IP MTU of 1,500 is the payload of an Ethernet frame. The frame itself is bigger: 14 bytes of
+header (destination and source Media Access Control (MAC) addresses, EtherType), 4 more for each 802.1Q Virtual LAN (VLAN) tag, and a
+4-byte Frame Check Sequence. So a full untagged frame is 1,518 bytes, and 1,522 with one tag.
+
+Vendors don't agree on which number their `mtu` setting means. Some count only the IP packet
+(1,500); others count the Ethernet header too, so their default reads 1,514 (Juniper's "media
+MTU" is one), and some set a
+separate "IP MTU" on the logical interface beneath a larger physical "port MTU". Two routers
+configured with the "same" number can therefore disagree by 14 or 18 bytes. When comparing two
+ends of a link, convert both to the IP MTU before deciding they match.
+
+**Jumbo frames** raise the IP MTU to about 9,000 bytes on links where every device supports it,
+which is common inside data centres and storage networks. A path that mixes jumbo and standard
+links works only if Path MTU Discovery (PMTUD, below) works, or every host is set to the smaller size.
+
+</details>
+
+```quiz
+question: "A host on a 1,500-byte Ethernet link opens an IPv6 TCP connection. What MSS does it advertise in its SYN?"
+choices:
+  - text: "1,460 bytes"
+    why: "That is the IPv4 value: 1,500 minus 20 bytes of IPv4 header and 20 of TCP."
+  - text: "1,440 bytes"
+    correct: true
+    why: "The IPv6 header is 40 bytes, so 1,500 − 40 − 20 leaves 1,440 bytes of TCP data."
+  - text: "The smallest MTU on the path, minus headers"
+    why: "The host only knows its own link MTU. It can't see a narrower link further along, which is why PMTUD exists."
+```
+
+## Fragmentation: IPv4 versus IPv6
+
+What happens when a router receives a 1,500-byte IP packet that must leave out a 1,460-byte link?
+
+- **IPv4 (RFC 791):** the IPv4 header contains an **Identification** field (16 bits), a
+  **Don't Fragment (DF)** flag, a **More Fragments (MF)** flag, and a **Fragment Offset** (13 bits,
+  in 8-byte units). If `DF = 0`, the router can slice the packet into smaller fragments and let the
+  destination reassemble them. If `DF = 1`, the router is forbidden to fragment; it must drop the
+  packet and tell the sender. Modern Linux TCP sets `DF = 1` on every segment because in-network
+  fragmentation wastes router Central Processing Unit (CPU) cycles, fails if any single fragment is lost, and confuses firewalls and
+  load balancers.
+- **IPv6 (RFC 8200 §4.5):** IPv6 eliminated router fragmentation completely. Routers **never**
+  fragment forwarded IPv6 packets—there is no DF bit because "don't fragment" is always on. Every
+  IPv6 link must support an MTU of at least **1,280 bytes** (RFC 8200 §5), and only the originating
+  host may fragment (using a Fragment Extension Header) if it chooses.
+
+<details class="deeper"><summary>Going deeper: why fragmentation is fragile</summary>
+
+**Reassembly needs every piece.** The receiver holds fragments in memory until all have arrived,
+keyed on source, destination, protocol and the 16-bit Identification field. Linux waits 30 seconds
+(`ipfrag_time`) and then discards the partial packet. One lost fragment loses the whole packet, so
+a 1% fragment loss on a packet split in three is roughly a 3% packet loss.
+
+**The Identification field wraps.** At 16 bits it has 65,536 values. A host sending fast enough can
+reuse an Identification while an old fragment with the same value is still waiting, and the receiver
+glues a fragment of one packet to another; the checksum usually catches it, but not always (RFC
+4963). On a 1 Gbit/s stream of fragmented 1,500-byte packets, wrap-around takes about 0.8 seconds
+(65,536 × 1,500 bytes × 8 bits ÷ 10^9).
+
+**Middle boxes can't see ports.** Only the first fragment carries the TCP or UDP header, so a
+firewall or a load balancer must either reassemble or guess for the rest. Many simply drop
+non-first fragments, which is why large User Datagram Protocol (UDP) replies (Domain Name System (DNS) answers with security signatures, for
+example) disappear on some paths. DNS Flag Day 2020 recommended a default DNS-over-UDP buffer size of 1,232 bytes for that
+reason.
+
+</details>
+
+```quiz
+question: "A 1,500-byte IPv6 packet reaches a router whose egress link has a 1,350-byte MTU. What does the router do?"
+choices:
+  - text: "Splits it into two fragments, as an IPv4 router would with DF = 0"
+    why: "IPv6 routers never fragment forwarded packets; only the source host may (RFC 8200 §4.5)."
+  - text: "Drops it and sends ICMPv6 Packet Too Big, MTU 1,350, back to the source"
+    correct: true
+    why: "That is the only thing an IPv6 router may do, and the source is expected to send smaller packets."
+  - text: "Forwards it anyway, since 1,350 is above the IPv6 minimum of 1,280"
+    why: "The 1,280-byte minimum is what every link must carry, not permission to exceed a link's MTU."
+```
+
+## Path MTU Discovery (PMTUD) step by step
+
+Because hosts only know their first-hop MTU, the network uses **Path MTU Discovery (PMTUD)** to
+shrink packets dynamically to the smallest MTU along the whole path—the **Path MTU (PMTU)**.
+
+- **IPv4 PMTUD (RFC 1191):** the sender transmits packets with `DF = 1`. When a router faces an
+  egress link smaller than the packet, it drops the packet and sends back an **ICMP Type 3, Code 4
+  (Destination Unreachable: Fragmentation Needed and DF Set)** message. The low 16 bits of the
+  message's unused header word carry the **Next-Hop MTU** of the narrower link.
+- **IPv6 PMTUD (RFC 8201):** when a router cannot fit an IPv6 packet onto its egress link, it drops
+  the packet and sends back an **ICMPv6 Type 2, Code 0 (Packet Too Big, PTB)** message carrying a
+  32-bit **MTU** field.
+
+```mermaid
+sequenceDiagram
+  participant S as Sender (1500 B)
+  participant R as Bottleneck router (1460 B)
+  participant D as Receiver
+  S->>R: TCP data (1500 B, DF=1)
+  R--xD: Dropped (1500 > 1460)
+  R->>S: ICMP Type 3 Code 4 / ICMPv6 Type 2 (MTU=1460)
+  Note over S: Cache PMTU=1460 for D
+  S->>R: TCP data (1460 B, DF=1)
+  R->>D: Forwarded cleanly
+```
+
+The two error messages in the sequence above look like this. First the IPv4 one, ICMP
+Destination Unreachable with code 4, "Fragmentation Needed and DF set" (RFC 792, with the Next-Hop
+MTU field from RFC 1191 section 4):
+
+```figure
+type: header
+title: ICMP Destination Unreachable, code 4 (RFC 792, RFC 1191), reporting a 1460-byte next hop
+fields:
+  - {name: Type, bits: 8, value: 3, about: "Destination Unreachable"}
+  - {name: Code, bits: 8, value: 4, about: "Fragmentation needed and Don't Fragment set"}
+  - {name: Checksum, bits: 16, about: "Error check over the whole ICMP message"}
+  - {name: Unused, bits: 16, about: "Must be zero"}
+  - {name: Next-Hop MTU, bits: 16, value: 1460, highlight: true, about: "Largest packet, in bytes, the next link can carry"}
+  - {name: Original datagram, bytes: var, value: "IP header + first 8 bytes", about: "Start of the dropped packet, so the sender can tell which connection it was"}
+```
+
+Then the IPv6 one, ICMPv6 Packet Too Big (RFC 4443 section 3.2), where the MTU field is 32 bits
+wide:
+
+```figure
+type: header
+title: ICMPv6 Packet Too Big (RFC 4443), reporting a 1460-byte next hop
+fields:
+  - {name: Type, bits: 8, value: 2, about: "Packet Too Big"}
+  - {name: Code, bits: 8, value: 0, about: "Always 0; set by the sender, ignored by the receiver"}
+  - {name: Checksum, bits: 16, about: "Error check over the message and an IPv6 pseudo-header"}
+  - {name: MTU, bits: 32, value: 1460, highlight: true, about: "Largest packet, in bytes, the next link can carry"}
+  - {name: Original packet, bytes: var, value: "as much as fits in 1280 bytes", about: "Start of the dropped packet, so the sender can tell which connection it was"}
+```
+
+When the sender receives that error, its operating system validates the quoted header, **caches**
+the smaller PMTU for that destination IP in its routing cache (for 10 minutes by default on Linux),
+shrinks the TCP segment size, and retransmits. Subsequent packets cross the bottleneck cleanly.
+
+<details class="deeper"><summary>Going deeper: what the sender checks before believing an ICMP error</summary>
+
+A forged "Fragmentation Needed" could make a host shrink its packets to almost nothing, so stacks
+don't trust these messages blindly (RFC 5927). Linux checks that the quoted header inside the error
+matches a real connection: for TCP, that the quoted sequence number lies in the current send window.
+An error that matches nothing is ignored.
+
+There's also a floor. Linux won't lower an IPv4 path MTU below `min_pmtu`, 552 bytes by default; an
+error claiming less sets the PMTU to 552 and sends further packets *without* DF, letting routers
+fragment instead. IPv6 never goes below 1,280, the guaranteed minimum.
+
+The cached value is per destination and expires (10 minutes on Linux, `mtu_expires`), after which
+the host tries full-size packets again. That's deliberate: paths change, and a larger PMTU may be
+available now. It also means an intermittent black hole can appear every ten minutes on a path that
+works only because an old cached value hides the fault.
+
+</details>
+
+Notice one subtle detail about where that ICMP error originates: the bottleneck router *generates*
+it locally. On a Linux router, a packet generated by the router itself traverses the local **output**
+firewall hook, whereas a packet merely passing through a transit router traverses the **forward**
+hook. Either hook can accidentally drop PMTUD errors.
+
+```show
+title: PMTUD shrinks the packets to fit
+text: A sender on a 1,500-byte link sends TCP data across a router whose next link carries 1,460 bytes.
+simplifies: Generic stage. One data segment, IPv4; the IPv6 version is the same with ICMPv6 Packet Too Big.
+stage:
+  nodes:
+    snd: {at: [60, 160], kind: host, label: sender}
+    rtr: {at: [460, 160], label: bottleneck router}
+    rcv: {at: [860, 160], kind: host, label: receiver}
+  links: [{snd-rtr: 1500 B}, {rtr-rcv: 1460 B}]
+tables:
+  "sender: cached path MTU to receiver":
+    columns: [destination, PMTU]
+    rows:
+      - [receiver, "1,500 (link MTU)"]
+simulate:
+  - caption: The sender sends a full 1,500-byte segment with Don't Fragment set. It doesn't fit the 1,460-byte link, so the router drops it.
+    send: [{path: [snd, rtr, rcv], label: "1,500 B, DF", color: "#e8590c", drop: "1,500 > 1,460", pdu: {proto: IPv4 + TCP data, total length: "1,500", DF: 1}, tag: [total length, DF]}]
+  - caption: The router sends ICMP Destination Unreachable, code 4, Fragmentation Needed, with the next link's MTU in it.
+    send: [{from: rtr, to: snd, label: "Frag Needed, MTU 1460", color: "#1c7ed6", pdu: {proto: ICMP Destination Unreachable, Type: 3, Code: 4, Next-Hop MTU: "1,460"}, tag: [Next-Hop MTU]}]
+    tables: {"sender: cached path MTU to receiver": {set: [[receiver, "1,460 (learned)"]]}}
+  - caption: The sender checks the quoted header, caches the smaller path MTU, and resends the data in segments that fit. They cross cleanly.
+    send: [{path: [snd, rtr, rcv], label: "1,460 B, DF", color: "#2b8a3e", pdu: {proto: IPv4 + TCP data, total length: "1,460", DF: 1}, tag: [total length]}]
+```
+
+```quiz
+question: "Where does the ICMP Fragmentation Needed message come from, and where must it get to?"
+choices:
+  - text: "From the receiver, back to the sender"
+    why: "The receiver never sees the oversized packet; it was dropped at the narrow link."
+  - text: "From the router at the narrow link, back to the original sender"
+    correct: true
+    why: "The bottleneck router generates it, and it is useful only if it reaches the host that can make its packets smaller."
+  - text: "From the sender, to warn routers of its packet size"
+    why: "The sender only sets Don't Fragment; the routers report back when a packet doesn't fit."
+```
+
+## How MTU black holes happen
+
+PMTUD relies completely on ICMP Type 3 Code 4 (IPv4) or ICMPv6 Type 2 (IPv6) reaching the original
+sender. When a firewall along the return path—or on the sender or bottleneck router itself—drops
+those ICMP messages, the feedback loop breaks:
+
+1. Small packets (pings, Domain Name System (DNS) queries, TCP `SYN` / `SYN-ACK` at ~60 bytes)
+   sail through the narrower link without trouble.
+2. The sender finishes the TCP handshake and sends its first full-sized data segment (1,500 bytes,
+   `DF = 1`).
+3. The bottleneck router drops it and sends an ICMP error—which a firewall silently discards.
+4. The sender hears nothing, assumes packet loss, and retransmits the **exact same 1,500-byte
+   segment** again and again until TCP times out.
+
+Because of this failure mode, **RFC 4890 §4.3.1** explicitly recommends permitting ICMPv6 Type 2
+(Packet Too Big) unconditionally through every firewall.
+
+### Coping without ICMP: PLPMTUD
+
+Modern stacks also implement **Packetization Layer Path MTU Discovery (PLPMTUD)** (RFC 4821 for
+TCP, RFC 8899 for datagram transports like QUIC — historically Quick UDP Internet Connections, RFC
+9000, built over User Datagram Protocol (UDP)). Instead of trusting ICMP alone, the transport
+layer detects repeated black-holed retransmissions and probes downward with smaller segments until
+acknowledgements return. PLPMTUD is a valuable safety net, but it is slow to react, disabled by
+default on many hosts, and still no substitute for working ICMP or proper MTU engineering.
+
+```show
+title: When the ICMP error never arrives
+text: The same path as before, but something on the way back discards the ICMP error.
+simplifies: Generic stage; where the filter sits is left open on purpose, since it could be on any device the error crosses.
+stage:
+  nodes:
+    snd: {at: [60, 160], kind: host, label: sender}
+    rtr: {at: [460, 160], label: bottleneck router}
+    rcv: {at: [860, 160], kind: host, label: receiver}
+  links: [{snd-rtr: 1500 B}, {rtr-rcv: 1460 B}]
+simulate:
+  - caption: The handshake's SYN and SYN, ACK are about 60 bytes. They fit everywhere, so the connection opens and looks healthy.
+    send:
+      - {path: [snd, rtr, rcv], label: "SYN", color: "#e8590c"}
+      - {path: [rcv, rtr, snd], label: "SYN, ACK", color: "#2b8a3e", at: 0.6}
+  - caption: The first full-size data segment is dropped at the narrow link, and the router sends Fragmentation Needed as before.
+    send:
+      - {path: [snd, rtr, rcv], label: "1,500 B, DF", color: "#e8590c", drop: "1,500 > 1,460"}
+  - caption: This time the error is discarded on its way back. The sender never learns the path MTU.
+    send: [{from: rtr, to: snd, label: "Frag Needed", color: "#1c7ed6", drop: "filtered on the way back"}]
+  - caption: The sender assumes plain loss and resends the same 1,500-byte segment, again and again, until TCP gives up. Small packets still work, large ones never do.
+    send: [{path: [snd, rtr, rcv], label: "1,500 B again", color: "#e8590c", drop: "1,500 > 1,460"}]
+```
+
+```quiz
+question: "SSH logins work through a link, but a file copy over the same path stalls with no data delivered. Which explanation fits best?"
+choices:
+  - text: "The route to the server is missing"
+    why: "Then the login couldn't open either; it uses the same route."
+  - text: "Full-size packets are dropped at a narrow link and the ICMP error never reaches the sender"
+    correct: true
+    why: "Small packets fit and the handshake succeeds; the first full-size segments vanish and the sender is never told to shrink them."
+  - text: "The server's disk is full"
+    why: "A full disk is reported by the application, not as a silent stall with retransmissions in a capture."
+```
+
+## Encapsulation overhead in overlays
+
+Overlay tunnels wrap an entire inner IP packet inside an outer header so it can ride across an
+underlay network. Every byte of outer header comes straight out of the inner packet's budget:
+
+| Encapsulation | Typical outer overhead (IPv4 underlay) | Inner IP MTU on a 1,500 B underlay | Safe IPv4 TCP MSS (inner MTU − 40) |
+|---|---|---|---|
+| None (native IPv4) | 0 B | 1,500 B | 1,460 B |
+| IP-in-IP (RFC 2003) | 20 B (outer IPv4) | 1,480 B | 1,440 B |
+| Generic Routing Encapsulation (GRE, RFC 2784) | 24 B (20 B IPv4 + 4 B GRE) | 1,476 B | 1,436 B |
+| Virtual Extensible LAN (VXLAN, RFC 7348) | 50 B (20 B IPv4 + 8 B UDP + 8 B VXLAN + 14 B inner Eth) | 1,450 B | 1,410 B |
+| IPsec Encapsulating Security Payload (ESP) tunnel | ~56–73 B (depends on cipher, padding, and Network Address Translation (NAT) Traversal) | ~1,427–1,444 B | ~1,387–1,404 B |
+
+### Worked byte-budget example (neutral 1,500-byte underlay)
+
+Suppose a GRE tunnel runs across a 1,500-byte Ethernet underlay (with no optional GRE checksum or
+key fields, so the GRE header is 4 bytes and the outer IPv4 header is 20 bytes):
+
+```mermaid
+block-beta
+  columns 4
+  A["Outer IPv4<br/>20 B"] B["GRE<br/>4 B"] C["Inner IPv4 + TCP<br/>40 B"] D["TCP payload<br/>1,436 B"]
+```
+
+- Outer underlay MTU: **1,500 bytes**
+- Subtract encapsulation overhead (20 B outer IPv4 + 4 B GRE): `1,500 − 24 = 1,476` bytes inner IP
+  MTU.
+- Subtract inner IPv4 (20 B) + TCP (20 B) headers: `1,476 − 40 = 1,436` bytes maximum TCP payload
+  (MSS).
+
+If the underlay itself has a smaller MTU—say a WAN link narrower than 1,500 bytes—you start the
+subtraction from **that** underlay MTU, not 1,500. And if the tunnel interface's configured MTU is
+left higher than the underlay allows, the tunnel head-end wraps an oversized outer packet that
+subsequently gets dropped by a downstream core router.
+
+```quiz
+question: "A VXLAN overlay (50 bytes of outer headers) runs over a 1,500-byte IPv4 underlay. What is the largest inner IP packet that fits?"
+choices:
+  - text: "1,500 bytes, because VXLAN hides its own headers"
+    why: "Every outer byte comes out of the underlay's 1,500, so the inner packet must shrink."
+  - text: "1,450 bytes"
+    correct: true
+    why: "1,500 − 50 bytes of outer IPv4, UDP, VXLAN and inner Ethernet header leaves 1,450 for the inner IP packet."
+  - text: "1,410 bytes"
+    why: "That is the inner TCP MSS: 1,450 minus 40 bytes of inner IPv4 and TCP headers."
+```
+
+## TCP MSS clamping
+
+Sometimes you cannot fix PMTUD end to end: a legacy server's firewall drops ICMP Fragmentation
+Needed and cannot be changed, or an external network strips ICMP errors. For TCP traffic, a router
+at the tunnel or WAN edge can prevent oversized segments before data ever starts flowing using
+**TCP MSS clamping**.
+
+During the three-way handshake, the edge router intercepts `SYN` and `SYN-ACK` packets crossing the
+constrained interface and rewrites the TCP MSS option downward to `effective IP MTU − 40` (for
+IPv4) or `effective IP MTU − 60` (for IPv6). Both endpoints then honour the smaller MSS from the
+first data segment onward, so no packet ever exceeds the bottleneck MTU and PMTUD is never needed.
+
+Clamping has one major limitation: it only works for **TCP**, because only TCP negotiates an MSS
+option in its handshake. UDP and QUIC carry no TCP MSS option; they still rely on PMTUD, PLPMTUD,
+or an accurately sized tunnel MTU.
+
+```show
+title: Clamping the MSS at the tunnel edge
+text: A Generic Routing Encapsulation (GRE) tunnel over a 1,500-byte underlay carries inner packets of at most 1,476 bytes.
+simplifies: Generic stage, using the byte budget from the worked example above; only the handshake is shown.
+stage:
+  nodes:
+    cli: {at: [60, 160], kind: host, label: client}
+    edge: {at: [400, 160], label: tunnel edge}
+    far: {at: [680, 160], label: far tunnel end}
+    srv: {at: [940, 160], kind: host, label: server}
+  links: [cli-edge, {edge-far: GRE}, far-srv]
+simulate:
+  - caption: The client's SYN offers MSS 1,460, worked out from its own 1,500-byte link. It knows nothing about the tunnel.
+    send: [{from: cli, to: edge, label: "SYN, MSS 1460", color: "#e8590c", pdu: {proto: TCP, flags: SYN, MSS option: "1,460"}, tag: [MSS option]}]
+  - caption: The edge router rewrites the MSS option to 1,436, the tunnel's 1,476-byte inner MTU minus 40 bytes of IPv4 and TCP headers.
+    send: [{path: [edge, far, srv], label: "SYN, MSS 1436", color: "#e8590c", pdu: {proto: TCP, flags: SYN, MSS option: "1,436"}, tag: [MSS option], new: [MSS option]}]
+  - caption: The SYN, ACK is clamped the same way on its way back. Both ends now send at most 1,436 bytes of data per segment, which fits the tunnel, so no ICMP error is ever needed.
+    send: [{path: [srv, far, edge, cli], label: "SYN, ACK, MSS 1436", color: "#2b8a3e", pdu: {proto: TCP, flags: "SYN, ACK", MSS option: "1,436"}, tag: [MSS option]}]
+```
+
+```quiz
+question: "What exactly does MSS clamping change?"
+choices:
+  - text: "The MTU of the tunnel interface"
+    why: "The interface MTU stays as it is; clamping works on the TCP handshake."
+  - text: "The MSS option in TCP SYN and SYN, ACK segments crossing the router"
+    correct: true
+    why: "Both ends then agree to smaller segments from the first data packet on, so nothing oversized is ever sent."
+  - text: "Every TCP data segment, by cutting it to size"
+    why: "The router doesn't touch data segments; the hosts send them small because of the clamped MSS."
+```
+
+## How to recognise and isolate an MTU fault
+
+When a ticket says "pings work and logins connect, but transfers hang":
+
+1. **Test with sized DF probes:** send an ICMP or ICMPv6 probe with Don't Fragment set and a large
+   payload. Binary-search the payload size until you find the largest size that succeeds; add 28
+   bytes (IPv4) or 48 bytes (IPv6) to get the exact Path MTU.
+2. **Watch the ICMP return path:** capture ICMP / ICMPv6 on the bottleneck router's ingress
+   interface and hop by hop back toward the sender. Confirm whether Fragmentation Needed / Packet
+   Too Big is generated, leaves the bottleneck router, and reaches the sender.
+3. **Flush cached PMTU entries** before re-testing, so a 10-minute-old cached value does not hide a
+   current failure.
+4. **Check encapsulation math and TCP MSS options:** on an overlay, subtract the outer header size
+   from the smallest underlay MTU, check the tunnel interface MTU, and inspect the `mss` option in
+   captured `SYN` and `SYN-ACK` frames.
+
+```quiz
+question: "Don't Fragment pings from an IPv4 host succeed with a 1,252-byte payload and fail with 1,253. What is the path MTU?"
+choices:
+  - text: "1,252 bytes"
+    why: "That is only the ICMP data. The packet also carries 20 bytes of IPv4 header and 8 of ICMP header."
+  - text: "1,280 bytes"
+    correct: true
+    why: "1,252 + 28 bytes of IPv4 and ICMP headers makes a 1,280-byte packet, the largest that crosses."
+  - text: "1,300 bytes"
+    why: "Adding 48 is the IPv6 overhead (40 + 8); this probe was IPv4."
+```
+
+## Check your understanding
+
+1. A host on a 1,500-byte Ethernet LAN sends an IPv4 ping with a 1,400-byte payload. What is the
+   total IPv4 packet size on the wire?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   1,428 bytes: 20 bytes for the IPv4 header + 8 bytes for the ICMP header + 1,400 bytes of
+   payload.
+
+   </details>
+
+2. Why can an IPv4 packet with `DF = 0` survive a narrow link where an identical-sized IPv6 packet
+   is dropped?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   IPv4 routers are permitted to fragment packets when `DF = 0`. IPv6 routers never fragment
+   forwarded packets (RFC 8200 §4.5); they always drop oversized packets and return ICMPv6 Type 2
+   (Packet Too Big).
+
+   </details>
+
+3. A GRE tunnel (24 bytes of outer IPv4 + GRE overhead) runs over a 1,460-byte underlay link. What
+   is the largest inner IPv4 packet that crosses without outer fragmentation, and what is the
+   matching IPv4 TCP MSS?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Inner IPv4 MTU: `1,460 − 24 = 1,436` bytes. Matching IPv4 TCP MSS: `1,436 − 40 = 1,396` bytes.
+
+   </details>
+
+4. You enable TCP MSS clamping on a tunnel edge router and TCP downloads start working immediately,
+   but a large UDP video stream over the same tunnel still fails. Why?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   MSS clamping only rewrites the TCP MSS option in `SYN` and `SYN-ACK` packets. UDP has no
+   handshake and no MSS option, so oversized UDP datagrams still hit the link MTU and require
+   working PMTUD or application-level PLPMTUD.
+
+   </details>
+
+## Where you'll see this
+
+- `tshoot-mtu-blackholes`: isolating broken IPv4 PMTUD, broken IPv6 Packet Too Big, and a GRE
+  overlay black hole behind a locked-down firewall.
+- `tshoot-capstone`: diagnosing an overlay MTU black hole layered on top of a constrained core
+  after repairing the underlay and tunnel.
+
+## Reference
+
+- [RFC 791](https://www.rfc-editor.org/rfc/rfc791): IPv4 fragmentation fields
+- [RFC 8200 §4.5 and §5](https://www.rfc-editor.org/rfc/rfc8200#section-5): IPv6 fragmentation and the 1,280-byte minimum
+- [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191) and [RFC 8201](https://www.rfc-editor.org/rfc/rfc8201): Path MTU Discovery for IPv4 and IPv6
+- [RFC 4443 §3.2](https://www.rfc-editor.org/rfc/rfc4443#section-3.2): ICMPv6 Packet Too Big
+- [RFC 4890 §4.3.1](https://www.rfc-editor.org/rfc/rfc4890#section-4.3.1): ICMPv6 messages a firewall must not drop
+- [RFC 4821](https://www.rfc-editor.org/rfc/rfc4821) and [RFC 8899](https://www.rfc-editor.org/rfc/rfc8899): packetization-layer PMTUD
+- [RFC 4963](https://www.rfc-editor.org/rfc/rfc4963): IPv4 reassembly errors at high data rates
+- [RFC 5927](https://www.rfc-editor.org/rfc/rfc5927): ICMP attacks against TCP, and validating ICMP errors
+- [RFC 6691](https://www.rfc-editor.org/rfc/rfc6691): TCP options and the MSS
+- [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `ipfrag_time`, `min_pmtu`, `mtu_expires`, `tcp_mtu_probing`
+- [Juniper, Media MTU](https://www.juniper.net/documentation/us/en/software/junos/interfaces-fundamentals/topics/topic-map/media-mtu.html): a 1,514-byte media MTU for a 1,500-byte IP MTU
+- [DNS Flag Day 2020](https://www.dnsflagday.net/2020/): the 1,232-byte default buffer size

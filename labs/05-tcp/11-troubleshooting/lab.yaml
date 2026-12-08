@@ -1,0 +1,126 @@
+title: "TCP troubleshooting"
+level: expert
+duration: 60
+tags: [troubleshooting, tcp, ss, tcpdump, nstat, tc, frr]
+summary: Work four tickets from an office whose PCs share one WAN link to a data centre server, using ss, captures, counters and queue statistics as evidence.
+objectives:
+  - Work from a user's symptom to the host or router setting behind it
+  - Read ss -ti for the window, the round trip, retransmissions and what limits a sender
+  - Use captures and counters to tell loss, queueing delay and size problems apart
+  - Confirm each fix from the user's point of view
+
+topology:
+  nodes:
+    client1: {kind: host, config: client1.sh, label: "client1 · finance PC", pos: [80, 60]}
+    client2: {kind: host, config: client2.sh, label: "client2 · design PC", pos: [80, 160]}
+    client3: {kind: host, config: client3.sh, label: "client3 · lab PC", pos: [80, 260]}
+    client4: {kind: host, config: client4.sh, label: "client4 · meeting room PC", pos: [80, 360]}
+    r1:
+      kind: frr
+      config: r1.conf
+      label: "r1 · office router"
+      pos: [300, 210]
+      exec:
+        - sh -c 'for i in eth1 eth2 eth4 eth5; do ip link set $i mtu 1500; done'
+        - ip link set eth3 mtu 1400
+        - tc qdisc replace dev eth5 root netem delay 25ms rate 20mbit limit 400
+        - tc qdisc replace dev eth2 root netem loss 3%
+        - tc qdisc replace dev eth4 clsact
+        - tc filter replace dev eth4 ingress pref 10 protocol ip flower ip_proto tcp dst_ip 192.168.20.10 tcp_flags 0x02/0x12 action pedit munge offset 56 u32 set 0x01010101 pipe action csum tcp
+    r2:
+      kind: frr
+      config: r2.conf
+      label: "r2 · DC router"
+      pos: [500, 210]
+      exec:
+        - ip link set eth1 mtu 1500
+        - ip link set eth2 mtu 1500
+        - tc qdisc replace dev eth1 root netem delay 25ms rate 20mbit limit 400
+    server: {kind: host, config: server.sh, label: "server · files", pos: [680, 210]}
+  links:
+    - client1:eth1 -- r1:eth1
+    - client2:eth1 -- r1:eth2
+    - client3:eth1 -- r1:eth3
+    - client4:eth1 -- r1:eth4
+    - r1:eth5 -- r2:eth1
+    - r2:eth2 -- server:eth1
+
+ipam:
+  - prefix: 192.168.11.0/24
+    use: lan
+    description: finance (client1)
+    hosts:
+      - {ip: 192.168.11.1, node: r1, iface: eth1}
+      - {ip: 192.168.11.10, node: client1, iface: eth1}
+  - prefix: 192.168.12.0/24
+    use: lan
+    description: design (client2)
+    hosts:
+      - {ip: 192.168.12.1, node: r1, iface: eth2}
+      - {ip: 192.168.12.10, node: client2, iface: eth1}
+  - prefix: 192.168.13.0/24
+    use: lan
+    description: lab (client3)
+    hosts:
+      - {ip: 192.168.13.1, node: r1, iface: eth3}
+      - {ip: 192.168.13.10, node: client3, iface: eth1}
+  - prefix: 192.168.14.0/24
+    use: lan
+    description: meeting room (client4)
+    hosts:
+      - {ip: 192.168.14.1, node: r1, iface: eth4}
+      - {ip: 192.168.14.10, node: client4, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2, the WAN (20 Mbit/s, 25 ms each way)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth5}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: data centre LAN
+    hosts:
+      - {ip: 192.168.20.1, node: r2, iface: eth2}
+      - {ip: 192.168.20.10, node: server, iface: eth1}
+
+checks:
+  - name: "Baseline: client1 reaches server"
+    node: client1
+    via: sh
+    cmd: ping -c3 -W1 192.168.20.10
+    contains: " 0% packet loss"
+    hint: Check client1's address and default route with ip addr and ip route.
+  - name: "Task 1: client1 downloads data.bin from server at over 12 Mbit/s"
+    node: client1
+    via: sh
+    cmd: curl -s -m 20 -o /dev/null -w '%{speed_download}\n' http://192.168.20.10/data.bin | awk '{print ($1*8/1e6>12)?"fast":"slow"}'
+    contains: "fast"
+    hint: Download data.bin on client1 and, while it runs, read ss -ti for the connection. What limits it?
+  - name: "Task 2: client2 downloads data.bin from server at over 12 Mbit/s"
+    node: client2
+    via: sh
+    cmd: curl -s -m 30 -o /dev/null -w '%{speed_download}\n' http://192.168.20.10/data.bin | awk '{print ($1*8/1e6>12)?"fast":"slow"}'
+    contains: "fast"
+    hint: Download data.bin on client2 and compare ss -ti and nstat with a PC that's fast. Then follow the path one hop at a time.
+  - name: "Task 3: client3 uploads 4 MB to server"
+    node: client3
+    via: sh
+    cmd: timeout 15 iperf3 -c 192.168.20.10 -n 4M -b 20M | awk '/sender/ {print $5, $6}'
+    contains: "4.00 MBytes"
+    hint: Upload from client3 and from a PC whose uploads work, and compare what each one sends, on the PC and at r1.
+  - name: "Task 4: client4 downloads data.bin from server at over 12 Mbit/s"
+    node: client4
+    via: sh
+    cmd: curl -s -m 20 -o /dev/null -w '%{speed_download}\n' http://192.168.20.10/data.bin | awk '{print ($1*8/1e6>12)?"fast":"slow"}'
+    contains: "fast"
+    hint: Download data.bin on client4 and compare ss -ti with a PC that's fast. Then compare what each end of the connection believes it agreed.
+
+tests:
+  - name: "Download data.bin (8 MB) from server"
+    node: client1
+    cmd: curl -s -m 30 -o /dev/null -w '%{http_code}, %{size_download} bytes at %{speed_download} bytes/s\n' http://192.168.20.10/data.bin
+    description: Change the node to try each PC.
+  - name: "Upload 4 MB to server"
+    node: client3
+    cmd: timeout 15 iperf3 -c 192.168.20.10 -n 4M -b 20M
+    description: Change the node to try each PC.

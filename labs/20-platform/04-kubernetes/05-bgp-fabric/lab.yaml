@@ -1,0 +1,39 @@
+title: "BGP into the fabric with MetalLB"
+duration: 30
+summary: Peer every Kubernetes node with its top-of-rack leaf over eBGP, let MetalLB announce a LoadBalancer Service's address into the FRR fabric, see the equal-cost paths it builds, and narrow them with externalTrafficPolicy Local.
+objectives:
+  - Peer the cluster's MetalLB speakers with FRR leaves over eBGP, with a prefix filter on the leaf
+  - Announce a LoadBalancer Service address into the fabric and read the routes and equal-cost next hops on the leaves and spine
+  - Explain how externalTrafficPolicy Local changes which nodes announce the address and keeps the client's source address
+
+checks:
+  - name: "Task 1: leaf1 has Established sessions with cp and w1, leaf2 with w2"
+    node: leaf1
+    cmd: show bgp ipv4 unicast summary json
+    jq: '[.peers["192.168.1.10"].state, .peers["192.168.1.11"].state] | join(",")'
+    equals: "Established,Established"
+    hint: Install MetalLB, create a BGPPeer per leaf (my ASN 64512) and add the nodes as neighbors in AS 64512 on the leaves.
+  - name: "Task 1: leaf2 has an Established session with w2"
+    node: leaf2
+    cmd: show bgp ipv4 unicast summary json
+    jq: '.peers["192.168.2.12"].state'
+    equals: "Established"
+    hint: BGPPeer leaf2 (peer address 192.168.2.1, AS 65102) selects the rack2 node, and leaf2 needs neighbor 192.168.2.12.
+  - name: "Task 2: client reaches web-lb at 198.51.100.10"
+    node: client
+    via: sh
+    cmd: curl -s -m3 http://198.51.100.10/
+    regex: "^web-"
+    hint: Create IPAddressPool public (198.51.100.10-198.51.100.19), a BGPAdvertisement for it, and Service web-lb of type LoadBalancer at 198.51.100.10.
+  - name: "Task 3: leaf1 reaches 198.51.100.10 only through w1"
+    node: leaf1
+    cmd: show ip route 198.51.100.10/32 json
+    jq: '[.["198.51.100.10/32"][0].nexthops[].ip] | join(",")'
+    equals: "192.168.1.11"
+    hint: Set externalTrafficPolicy to Local on web-lb, so only nodes running a web pod announce it.
+
+tests:
+  - name: "client fetches web-lb four times"
+    node: client
+    cmd: for i in 1 2 3 4; do curl -s -m 3 http://198.51.100.10/; done
+    description: Four HTTP requests to the LoadBalancer address, routed by the fabric to a node that announced it.

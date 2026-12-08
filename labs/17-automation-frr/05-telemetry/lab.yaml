@@ -1,0 +1,103 @@
+title: "Telemetry with Prometheus and BMP"
+level: advanced
+duration: 60
+tags: [automation, telemetry, prometheus, exporter, bmp, on-change, polling, pull, push, frr]
+summary: Replace five-minute polling with a 2-second scrape of r1's interface counters, catch a link flap the moment it happens with BMP's event stream, and describe the whole collection pipeline declaratively in one Prometheus file.
+objectives:
+  - Explain why periodic polling misses brief faults and averages away traffic bursts
+  - Sample r1's interface counters every 2 seconds with Prometheus and node_exporter
+  - Catch a transient BGP session flap within moments with BMP's on-change peer events
+  - Combine interface counters and BGP state at different cadences in one declarative Prometheus configuration
+
+topology:
+  nodes:
+    collector: {kind: host, config: collector.sh, label: "collector · Prometheus + BMP", pos: [120, 180]}
+    r1:
+      kind: frr
+      config: r1.conf
+      init: r1-init.sh
+      label: "r1 · exporters + BMP (FRR)"
+      pos: [380, 180]
+      exec: [ip link set eth1 mtu 1500, ip link set eth2 mtu 1500]
+    r2:
+      kind: frr
+      config: r2.conf
+      label: "r2 · BGP peer (FRR)"
+      pos: [620, 180]
+      exec: [ip link set eth1 mtu 1500]
+  links:
+    - collector:eth1 -- r1:eth1
+    - r1:eth2 -- r2:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: telemetry collector LAN (collector ↔ r1)
+    hosts:
+      - {ip: 192.168.1.10, node: collector, iface: eth1}
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 monitored transit link (eBGP AS65001 ↔ AS65002)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 lo loopback (advertised in BGP)
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 lo loopback (advertised in BGP)
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+
+checks:
+  - name: "Task 1: Prometheus on collector holds 2-second samples of r1's eth2 counters"
+    node: collector
+    via: sh
+    cmd: curl -s --get --data-urlencode 'query=count_over_time(node_network_receive_packets_total{job="r1-interfaces",device="eth2"}[5m])' http://127.0.0.1:9090/api/v1/query
+    jq: '(.data.result[0].value[1] // "0" | tonumber) >= 3'
+    equals: "true"
+    hint: "Is Prometheus running on collector (pgrep prometheus), with job r1-interfaces scraping 192.168.1.1:9100? Look at http://127.0.0.1:9090/api/v1/targets with curl."
+  - name: "Task 2: the BMP collector logged r1's session to r2 going down, then coming back up"
+    node: collector
+    via: sh
+    cmd: jq -s '[.[] | select(.peer_ip == "10.0.1.1" and (.bmp_msg_type == "peer_down" or .bmp_msg_type == "peer_up")) | .bmp_msg_type]' /tmp/bmp-events.json
+    jq: '(index("peer_down") != null) and (.[-1] == "peer_up")'
+    equals: "true"
+    hint: "Is pmbmpd listening on 192.168.1.10:1790, and is r1 connected to it (show bmp on r1)? Then flap r1's eth2 down and back up, and give BGP a few seconds to re-form."
+  - name: "Task 3: Prometheus scrapes both r1 exporters, and r1's BGP peer is reported up"
+    node: collector
+    via: sh
+    cmd: curl -s --get --data-urlencode 'query=up{job=~"r1-interfaces|r1-bgp"} == 1 or frr_bgp_peer_state{peer="10.0.1.1"} == 1' http://127.0.0.1:9090/api/v1/query
+    jq: '[.data.result[].metric | .job + ":" + .__name__] | sort | unique | length'
+    equals: "3"
+    hint: "/etc/prometheus/prometheus.yml needs both jobs (r1-interfaces on :9100 and r1-bgp on :9342). Did you reload Prometheus after editing it (pkill -HUP prometheus)?"
+
+tests:
+  - name: "Send 5 pings across r1–r2"
+    node: r1
+    cmd: ping -c5 -i0.5 -W1 10.0.1.1
+    description: "Generate live packets on eth2 so the sampled counters climb."
+  - name: "r1's raw interface metrics (node_exporter)"
+    node: collector
+    cmd: curl -s http://192.168.1.1:9100/metrics | grep 'device="eth2"' | grep -E 'receive_(packets|bytes)_total|carrier_changes'
+    description: "What a scrape returns: plain-text counters with labels, no timestamps."
+  - name: "r1's BGP metrics (frr_exporter)"
+    node: collector
+    cmd: curl -s http://192.168.1.1:9342/metrics | grep -E '^frr_bgp_peer_(state|uptime|prefixes)' | head
+    description: "BGP peer state and prefix counts read from r1's FRR."
+  - name: "Prometheus scrape targets"
+    node: collector
+    cmd: curl -s http://127.0.0.1:9090/api/v1/targets | jq -r '.data.activeTargets[] | "\(.labels.job)  \(.scrapeUrl)  \(.health)  \(.lastScrapeDuration)"'
+    description: "Each job, its target URL, and whether the last scrape worked."
+  - name: "Last BMP events"
+    node: collector
+    cmd: tail -n 5 /tmp/bmp-events.json | jq -c '{event_type, bmp_msg_type, peer_ip, timestamp}'
+    description: "The most recent messages r1 streamed to the BMP collector."
+  - name: "r1 BMP session"
+    node: r1
+    cmd: vtysh -c 'show bmp'
+    description: "r1's BMP targets, its connection to the collector and message counts."

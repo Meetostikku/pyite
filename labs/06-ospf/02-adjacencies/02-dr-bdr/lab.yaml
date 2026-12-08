@@ -1,0 +1,21 @@
+title: "Broadcast networks, DR/BDR election, and 2-Way state"
+aliases: [ospf-adjacencies-02-dr-bdr]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Bring SR Linux routers r1 and r3 onto the Area 0 LAN, observe non-preemptive DR/BDR election, and see why DROthers stop in 2-Way state.
+objectives:
+  - Explain DR/BDR election, non-preemption, and why DROthers stop in 2-Way state
+  - Configure OSPFv2 on SR Linux with explicit interface priorities and passive loopbacks
+
+checks:
+  - name: "Task 1: r1 runs OSPFv2 with priority 100 on ethernet-1/1.0 and Full adjacencies to r2, r3, and r4"
+    node: r1
+    cmd: info from state network-instance default protocols ospf instance main area 0.0.0.0 interface ethernet-1/1.0 | as json
+    jq: '(.priority | tostring) + "|" + ([.neighbor[] | select(.["adjacency-state"]=="full") | .["router-id"]] | sort | join(","))'
+    equals: "100|10.255.0.2,10.255.0.3,10.255.0.4"
+    hint: Check `show network-instance default protocols ospf interface` and `neighbor` on r1.
+  - name: "Task 1: r3 and r4 are DROthers in 2-Way state with each other while Full with DR and BDR"
+    node: r4
+    cmd: show ip ospf neighbor json
+    jq: '(.neighbors["10.255.0.1"][0].converged // "") + "|" + (.neighbors["10.255.0.2"][0].converged // "") + "|" + (.neighbors["10.255.0.3"][0].nbrState // "")'
+    equals: "Full|Full|2-Way/DROther"
+    hint: Check `show ip ospf neighbor` on r4 and verify r3 has priority 0 on ethernet-1/1.0.

@@ -1,0 +1,455 @@
+# Port roles, path cost and convergence
+
+## Scenario
+
+`sw1` is now the root and `sw2` the backup. The cable between the floors, sw2–sw3, is blocked. Then
+facilities tell you the sw1–sw3 cable is old and runs at only 100 Mbit/s, while the other two are
+10 Gbit/s. The Linux bridges can't see that (all three links look like 10 Gbit/s to them), so the
+slow cable carries floor 3's traffic. In this lab you work out how each port got its role, tell
+spanning tree about the slow cable, and then break a cable on purpose.
+
+| Link | Speed | Cost now |
+|---|---|---|
+| sw1–sw2 | 10 Gbit/s | 2 |
+| sw2–sw3 | 10 Gbit/s | 2 |
+| sw1–sw3 | really 100 Mbit/s | 2 |
+
+## Concepts for this lab
+
+In `switching-spanning-tree-root`, you saw how switches elect a single Root Bridge using 8-byte
+Bridge IDs carried in Bridge Protocol Data Units (BPDUs) (see `switching-reading-spanning-tree` for
+the full algorithm and BPDU layout). This lab covers what happens *after* the root is elected: how
+every port chooses its role, how path costs steer traffic, why classic 802.1D takes 30–50 seconds
+to converge with its default timers, and how Rapid Spanning Tree Protocol (RSTP) removes those timer
+waits.
+
+**The 4-step BPDU tie-break.** Whenever a switch compares two candidate paths to the root, it
+applies four rules in strict order (Institute of Electrical and Electronics Engineers (IEEE)
+802.1D-2004 §17.6):
+
+1. **Lowest Root Bridge ID** (elects the Root Bridge).
+2. **Lowest cumulative Root Path Cost** (adds each port's cost along the way to the root).
+3. **Lowest Sender Bridge ID** (breaks equal-cost ties on a link, like `sw2` vs `sw3` here).
+4. **Lowest Sender Port ID** (breaks ties when two parallel cables join the same pair of switches).
+
+**Short vs long path cost tables.** Classic 802.1D-1998 (which the Linux kernel bridge uses) defines
+16-bit *short* costs: 10 Mbit/s = `100`, 100 Mbit/s = `19`, 1 Gbit/s = `4`, 10 Gbit/s = `2`.
+Because 10 Gbit/s and 100 Gbit/s both hit the floor of `2`, IEEE 802.1D-2004 Table 17-3 introduced
+32-bit *long* costs (100 Mbit/s = `200,000`, 1 Gbit/s = `20,000`, 10 Gbit/s = `2,000`, 100 Gbit/s
+= `200`). All switches in a domain must use the same cost table or traffic will detour over slow
+links.
+
+**Classic 802.1D states and the 30–50 s convergence penalty (default timers).** To guarantee no temporary loop forms
+while topology changes propagate, classic STP forces a newly unblocked port to wait **15 seconds in
+Listening** (BPDUs only, no MAC learning, no forwarding) plus **15 seconds in Learning** (populates
+the Media Access Control (MAC) table, still no forwarding) before entering **Forwarding**. A direct
+link failure costs **30 seconds**; an indirect failure (BPDUs stop arriving without carrier drop)
+waits **20 seconds of Max Age** first, totalling **50 seconds**.
+
+**RSTP (802.1w / 802.1D-2004 §17).** RSTP collapses Disabled, Blocking and Listening into one
+**Discarding** state (leaving Discarding, Learning, Forwarding) and adds an explicit **Alternate**
+role for a known backup path to the root. When a Root Port fails, an Alternate port moves straight
+to Root Port and **Forwarding immediately**. When a new link comes up, switches exchange
+**Proposal** and **Agreement** BPDUs — syncing (blocking) downstream non-edge ports first so no
+loop can form — and transition to Forwarding as soon as the handshake completes, with no timer.
+How long that takes in practice depends on how fast each switch detects the failure and processes
+BPDUs, which varies by platform. Finally, RSTP detects a silent
+neighbour in **3× Hello Time (6 seconds)** and flushes stale MACs immediately via the **Topology
+Change** flag.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Discarding: link up (Alternate, Backup, or Disabled)
+  Discarding --> Forwarding: Root or Designated + Proposal/Agreement (or Alternate → Root)
+  Discarding --> Learning: timer fallback (non-RSTP neighbour)
+  Learning --> Forwarding: Forward Delay (15 s)
+  Forwarding --> Discarding: role lost (becomes Alternate/Backup) or link down
+  Learning --> Discarding: role lost or link down
+```
+
+## Before you start
+
+- `switching-spanning-tree-root`: the bridge ID and the root election.
+
+## Three roles
+
+Once the root is chosen, every port gets one of three roles in Spanning Tree Protocol (STP):
+
+| Role | Where | Rule | State |
+|---|---|---|---|
+| **Root port** | one per switch, except the root | the port with the cheapest path to the root | forwarding |
+| **Designated port** | one per link | the end of the link closer to the root; it sends the bridge protocol data units (BPDUs) | forwarding |
+| **Blocked** (alternate) | the rest | neither of the above | blocking |
+
+"Cheapest" adds up the **path cost** of every port on the way to the root. Each port's cost comes
+from its speed (802.1D-1998: 10 Gbit/s = 2, 1 Gbit/s = 4, 100 Mbit/s = 19). Ties go to the lower
+bridge ID, then the lower port number.
+
+On the sw2–sw3 link both ends are 2 away from the root. `sw2` has the lower bridge ID (`2000…`
+beats `8000…`), so `sw2` eth2 is designated and `sw3` eth2 is blocked. Check it:
+
+```bash on:sw3
+brctl showstp br0
+```
+
+```vendors
+junos:
+  cmd: show spanning-tree interface
+  doc: https://www.juniper.net/documentation/us/en/software/junos/stp-l2/topics/topic-map/spanning-tree-monitoring-troubleshooting.html
+```
+
+Each port block lists the `designated bridge`: on `sw3` eth2 it's `sw2` (`2000.020000000b02`), not
+`sw3` itself. That's how you read "this end isn't designated". In `brctl showstp br0`, check four
+per-port fields together: `state` (`forwarding`, `blocking`, `listening`, `learning`), `path cost`
+(that port's own cost), `designated bridge` (which switch won the designated role on this link),
+and `designated cost` (the designated bridge's cost to the root).
+
+<details class="deeper"><summary>Going deeper: how a switch really compares BPDUs (priority vectors)</summary>
+
+802.1D-2004 describes the election as a comparison of **priority vectors**: five numbers compared
+left to right, lower wins at the first difference.
+
+| # | Component | From |
+|---|---|---|
+| 1 | Root Bridge ID | the BPDU |
+| 2 | Root Path Cost | the BPDU's cost **plus this port's own cost** |
+| 3 | Designated (sender) Bridge ID | the BPDU |
+| 4 | Designated (sender) Port ID | the BPDU |
+| 5 | Receiving Port ID | this switch's own port |
+
+The fifth component only matters when one switch hears identical BPDUs on two ports, for example
+two cables to the same neighbour, or a hub.
+
+Worked through on `sw3` after Task 1. Its eth1 hears `sw1`'s BPDU: root `1000.…0b03`, cost 0, sender
+`1000.…0b03`. Adding eth1's new cost gives `{1000.…0b03, 19, 1000.…0b03, 80xx, eth1}`. Its eth2 hears
+`sw2`'s BPDU: same root, cost 2, sender `2000.…0b02`; adding eth2's cost of 2 gives
+`{1000.…0b03, 4, 2000.…0b02, 80xx, eth2}`. Component 1 ties; component 2, 4 against 19, decides, so
+eth2 wins. The sender bridge ID never gets a look in.
+
+Note where the cost is added: on the **receiving** port, as the BPDU comes in. A switch advertises
+its own root path cost, and each neighbour adds the cost of the port it heard it on. That's why
+Task 1 changes a port on `sw3`, not on `sw1`: costs only matter on the side that receives.
+
+</details>
+
+**Predict.** Give `sw3` eth1 the cost of a 100 Mbit/s link, 19. Which port becomes `sw3`'s root
+port, and which cable gets blocked?
+
+**Task 1.** Set the cost of `sw3`'s port to `sw1`:
+
+```bash on:sw3
+bridge link set dev eth1 cost 19
+bridge link show
+```
+
+### What happened
+
+`sw3` now compares two paths to the root: straight up eth1 for 19, or through `sw2` for 2 + 2 = 4.
+The cheaper one wins, so eth2 becomes the root port and eth1 is blocked at once. eth2 didn't
+forward at once: it went *listening*, then *learning*, 15 seconds each, before *forwarding*. Check
+the cost: `brctl showstp br0` on `sw3` shows `root port 2`, `path cost 4`.
+
+Step through sw3's decision with both paths' costs in a table.
+
+```show
+title: A slow cable moves sw3's root port
+text: Simulated. sw1 is root; sw3's eth1 now costs 19, the cost of a 100 Mbit/s link.
+start:
+  ports:
+    sw3:eth1: {text: "root · fwd", tone: ok}
+    sw3:eth2: {text: blocking, tone: warn}
+    sw2:eth2: {text: "desig · fwd", tone: ok}
+  links: {sw3:eth2: blocked}
+tables:
+  "sw3: paths to the root":
+    columns: [port, path, cost]
+    rows:
+      - [eth1, "direct to sw1", "2"]
+      - [eth2, "through sw2", "2 + 2 = 4"]
+simulate:
+  - caption: sw1 sends BPDUs with Root Path Cost 0 to sw3, and sw2 sends BPDUs with cost 2. sw3 adds its own port cost to each.
+    send:
+      - {from: sw1, to: sw3, label: "BPDU cost 0", color: "#1c7ed6"}
+      - {from: sw2, to: sw3, label: "BPDU cost 2", color: "#1c7ed6"}
+  - caption: Task 1 raises eth1's cost to 19. Now the direct path costs 19 and the path through sw2 costs 4, so eth2 becomes sw3's root port and eth1 is blocked at once.
+    tables: {"sw3: paths to the root": {set: [[eth1, "direct to sw1", "19"]]}}
+    ports:
+      sw3:eth1: {text: blocking, tone: warn}
+      sw3:eth2: {text: "root · listening", tone: warn}
+    links: {sw3:eth1: blocked}
+  - caption: eth2 may not forward yet. It listens for 15 seconds, then learns for 15, and only then forwards. On the sw1–sw3 link sw1 stays designated, since it is the root.
+    ports: {sw3:eth2: {text: "root · learning", tone: warn}}
+  - caption: Thirty seconds after the change, eth2 forwards. pc1's traffic toward the core now goes through sw2.
+    links: {sw3:eth2: up}
+    ports: {sw3:eth2: {text: "root · fwd", tone: ok}}
+    send: [{path: [pc1, sw3, sw2, sw1], label: "pc1's traffic", color: "#e8590c"}]
+```
+
+```quiz
+question: "On the sw2–sw3 link both ends are 2 from the root. Why is sw2's end designated?"
+choices:
+  - text: "Costs tie, so the lower Bridge ID wins, and sw2's 2000.…0b02 beats sw3's 8000.…0b01"
+    correct: true
+    why: "After cost, spanning tree compares the sender's Bridge ID. Priority comes first in that ID, so sw2's 8192 wins even though sw3's MAC is lower."
+  - text: "sw3 has the lower MAC address, so its end should be designated; this is a bug"
+    why: "The MAC is only the second half of the Bridge ID. Priority is compared first, and sw2's priority is lower."
+  - text: "The designated port is always on the switch with more ports"
+    why: "Port count plays no part. The rules are cost to the root, then Bridge ID, then port ID."
+```
+
+```quiz
+question: "After Task 1, what is sw3's root path cost, and through which port?"
+choices:
+  - text: "4, through eth2 (2 to sw2, plus 2 from sw2 to sw1)"
+    correct: true
+    why: "sw3 adds its own eth2 cost, 2, to the cost of 2 that sw2 advertises. 4 beats the 19 of its direct link."
+  - text: "19, through eth1, because the direct link is always preferred"
+    why: "Spanning tree doesn't prefer direct links; it adds up costs. 19 is worse than 4."
+  - text: "2, through eth1, because the cost change only affects sw1"
+    why: "The cost is set on sw3's own eth1 port, and sw3 is the one that adds it up. That's why its choice changed."
+```
+
+## Waiting to be sure
+
+A blocked port can't start forwarding the moment it's needed. Other switches may still hold old
+information, and forwarding too early could make a loop for a few seconds. So classic STP waits:
+
+```mermaid
+stateDiagram-v2
+  [*] --> Blocking
+  Blocking --> Listening: becomes root or designated
+  Listening --> Learning: 15 s (forward delay)
+  Learning --> Forwarding: 15 s, MAC table filled
+  Forwarding --> Blocking: role lost
+```
+
+In *listening* the port takes part in STP but drops user frames. In *learning* it fills the Media
+Access Control (MAC) table, so it won't flood everything when it starts. If a switch stops hearing
+BPDUs without a link going down, it first waits for the old information to expire: up to 20 seconds
+(*max age*).
+
+**Predict.** `pc2` (on `sw2`) talks to `pc1` (on `sw3`) over the sw2–sw3 link. Pull that cable.
+How many pings out of 50 are lost?
+
+Run **pc2 pings pc1 for 50 seconds** in **Tests**. A few seconds in, right-click the sw2–sw3 link and
+choose **Take link down (pull the cable)**, or:
+
+```console
+labctl link switching-spanning-tree-costs sw2:eth2 down
+```
+
+```text
+--- 192.168.1.11 ping statistics ---
+50 packets transmitted, 20 received, +6 errors, 60% packet loss, time 50178ms
+```
+
+About 30 pings are lost: `sw3` saw its root port go down, picked eth1 straight away, and then
+waited 15 + 15 seconds. Bring the link back up before you go on:
+
+```console
+labctl link switching-spanning-tree-costs sw2:eth2 up
+```
+
+Here is what you just measured, step by step: the 30 seconds in which pc2's pings were dropped.
+
+```show
+title: Classic STP's 30 seconds when the sw2–sw3 cable is pulled
+text: Simulated. sw3's root port is eth2 (cost 4); its eth1 (cost 19) is blocked.
+start:
+  ports:
+    sw3:eth1: {text: blocking, tone: warn}
+    sw3:eth2: {text: "root · fwd", tone: ok}
+  links: {sw3:eth1: blocked}
+tables:
+  "sw3: eth1":
+    columns: [time, state, pings]
+    rows: [["0 s", blocking, "via sw2"]]
+simulate:
+  - caption: pc2's pings to pc1 cross the sw2–sw3 link.
+    send: [{path: [pc2, sw2, sw3, pc1], label: ping, color: "#e8590c"}]
+  - caption: You pull the cable. sw3 sees carrier drop on its root port, so it doesn't wait for max age. Its only other path is eth1, which becomes the root port, but classic STP sends it to listening first.
+    links: {sw3:eth2: down}
+    ports:
+      sw3:eth2: {text: down, tone: muted}
+      sw3:eth1: {text: "root · listening", tone: warn}
+    tables: {"sw3: eth1": {set: [["0 s", listening, lost]]}}
+  - caption: For 15 seconds eth1 listens and for 15 more it learns. It drops user frames the whole time, so every ping in those 30 seconds is lost.
+    send: [{path: [pc2, sw2, sw1, sw3], label: ping, color: "#c92a2a", drop: "eth1 not forwarding"}]
+    ports: {sw3:eth1: {text: "root · learning", tone: warn}}
+    tables: {"sw3: eth1": {set: [["15 s", learning, lost]]}}
+  - caption: At 30 seconds eth1 forwards, and the pings go the long way round, through sw1. About 30 of your 50 pings were lost.
+    links: {sw3:eth1: up}
+    ports: {sw3:eth1: {text: "root · fwd", tone: ok}}
+    tables: {"sw3: eth1": {set: [["30 s", forwarding, "via sw1"]]}}
+    send: [{path: [pc2, sw2, sw1, sw3, pc1], label: ping, color: "#2b8a3e"}]
+```
+
+### How Rapid STP skips the timers
+
+Thirty seconds was acceptable in 1990; it isn't for a voice call.
+
+**Rapid Spanning Tree Protocol
+(RSTP)**, 802.1w (now part of 802.1D-2004), keeps the same roles but replaces the timers with a
+handshake. A blocked port that is a known backup path, an *alternate port*, becomes the root port
+and forwards as soon as the root port fails, with no waiting.
+
+The switch then sends a **topology
+change** in its BPDUs, so every switch flushes the MAC addresses it learned on the old path. (For a
+port that has to become *designated*, RSTP uses a **proposal**, answered by an **agreement** once
+the neighbour has made its own side safe.) The Linux bridge only runs classic STP, so this card is
+simulated:
+
+```show
+title: RSTP when the sw2–sw3 cable fails, and when it comes back
+text: Simulated. Linux bridges don't run RSTP. Step through it; the chips show each port's role and state.
+start:
+  ports:
+    sw1:eth1: {text: "desg · fwd", tone: ok}
+    sw1:eth2: {text: "desg · fwd", tone: ok}
+    sw2:eth1: {text: "root · fwd", tone: ok}
+    sw2:eth2: {text: "desg · fwd", tone: ok}
+    sw3:eth1: {text: "alt · discard", tone: warn}
+    sw3:eth2: {text: "root · fwd", tone: ok}
+  links: {sw3:eth1: blocked}
+tables:
+  "sw3: ports":
+    columns: [port, role, state, cost to root]
+    rows:
+      - [eth1, alternate, discarding, 19]
+      - [eth2, root, forwarding, 4]
+simulate:
+  - caption: The sw2–sw3 cable fails. sw3 loses its root port.
+    links: {sw3:eth2: down}
+    ports:
+      sw2:eth2: {text: down, tone: muted}
+      sw3:eth2: {text: down, tone: muted}
+    tables: {"sw3: ports": {set: [[eth2, disabled, discarding, "—"]]}}
+  - caption: sw3 already has a backup path, its alternate port eth1. It becomes the root port and forwards at once, with no 30-second wait.
+    links: {sw3:eth1: up}
+    ports: {sw3:eth1: {text: "root · fwd", tone: ok}}
+    tables: {"sw3: ports": {set: [[eth1, root, forwarding, 19]]}}
+  - caption: sw3 sends a topology change (TC) towards the root, and sw1 passes it on. Each switch flushes the MAC addresses it learned on the old path.
+    send:
+      - {from: sw3, to: sw1, label: "BPDU: TC", color: "#2b8a3e"}
+      - {from: sw1, to: sw2, label: "BPDU: TC", color: "#2b8a3e", at: 0.8}
+  - caption: pc2's pings to pc1 now go the long way, through sw1.
+    send:
+      - {path: [pc2, sw2, sw1, sw3, pc1], label: ping, color: "#e8590c"}
+      - {path: [pc1, sw3, sw1, sw2, pc2], label: reply, color: "#c2255c", at: 2.9}
+  - caption: The cable is plugged back in. Both new ports start as designated and discarding, so no loop can form while they talk.
+    links: {sw3:eth2: blocked}
+    ports:
+      sw2:eth2: {text: "desg · discard", tone: warn}
+      sw3:eth2: {text: "desg · discard", tone: warn}
+    tables: {"sw3: ports": {set: [[eth2, designated, discarding, "—"]]}}
+  - caption: "sw2 sends a proposal: \"I'm designated here, 2 from the root.\" Through sw2, sw3 is 4 from the root instead of 19, so eth2 becomes sw3's root port."
+    send:
+      - {from: sw2, to: sw3, label: "BPDU: proposal", color: "#1c7ed6"}
+    ports: {sw3:eth2: {text: "root · discard", tone: warn}}
+    tables: {"sw3: ports": {set: [[eth2, root, discarding, 4]]}}
+  - caption: Before it agrees, sw3 syncs. It puts eth1 back to alternate and discarding, so the new path can't close a loop.
+    links: {sw3:eth1: blocked}
+    ports: {sw3:eth1: {text: "alt · discard", tone: warn}}
+    tables: {"sw3: ports": {set: [[eth1, alternate, discarding, 19]]}}
+  - caption: sw3 answers with an agreement. Both ends of the sw2–sw3 link forward straight away, with no timer to wait out. How long the whole recovery takes depends on how fast each switch processes BPDUs.
+    send:
+      - {from: sw3, to: sw2, label: "BPDU: agreement", color: "#1c7ed6"}
+    links: {sw3:eth2: up}
+    ports:
+      sw2:eth2: {text: "desg · fwd", tone: ok}
+      sw3:eth2: {text: "root · fwd", tone: ok}
+    tables: {"sw3: ports": {set: [[eth2, root, forwarding, 4]]}}
+```
+
+```quiz
+question: "In your test about 30 of 50 pings were lost. Where did those 30 seconds go?"
+choices:
+  - text: "15 seconds listening and 15 learning on sw3's eth1 before it forwarded"
+    correct: true
+    why: "sw3 noticed the failure at once because the carrier dropped, but classic STP still makes a newly chosen port wait two forward-delay periods."
+  - text: "20 seconds of max age, then 10 to forward"
+    why: "Max age only applies when BPDUs stop without the link going down. Here sw3 saw its port go down and skipped that wait."
+  - text: "The ARP caches had to expire first"
+    why: "pc1 and pc2 kept their ARP entries; the MAC addresses didn't change. The frames were dropped by the port that wasn't forwarding yet."
+```
+
+```quiz
+question: "With RSTP, sw3's alternate port eth1 forwards the moment eth2 fails. Why doesn't it need classic STP's listening and learning?"
+choices:
+  - text: "An alternate port is already a known, loop-free backup path to the root, so making it the root port can't create a loop"
+    correct: true
+    why: "RSTP worked out the backup role in advance. Swapping one path to the root for another keeps the tree a tree, so no waiting is needed."
+  - text: "RSTP waits too, but only 1 second per state"
+    why: "RSTP's alternate-port failover uses no timers at all. Its speed comes from roles and handshakes."
+  - text: "Because the Linux bridge forwards faster"
+    why: "The Linux bridge only runs classic STP; the RSTP card is simulated. The speed-up is in the protocol, not the hardware."
+```
+
+```quiz
+question: "When the cable is plugged back in, why does sw3 put eth1 back to discarding before it sends its agreement?"
+choices:
+  - text: "That's the sync: eth2 is about to forward toward the root, and eth1 must not also forward or the triangle would be a loop again"
+    correct: true
+    why: "sw3 makes its side safe first, then agrees. Only then do both ends of the sw2–sw3 link forward, so no loop exists even for a moment."
+  - text: "Because eth1 is the slower link and RSTP always blocks slow links"
+    why: "Speed only matters through cost. eth1 blocks because eth2 is now the cheaper root port, and a switch has only one root port."
+  - text: "To flush its MAC table"
+    why: "MAC flushing is done by the topology change. The sync is about port states, to keep the tree loop-free."
+```
+
+<details class="deeper"><summary>Going deeper: why not just make the timers shorter?</summary>
+
+Classic STP's 30 seconds are not padding. Forward Delay has to be long enough for news of a change
+to reach every switch in the tree *and* for every switch to act on it, or a newly forwarding port
+can meet an old one that hasn't blocked yet and form a loop for a few seconds. 802.1D sizes the
+defaults for a diameter of seven switches.
+
+You can lower them (Linux allows a forward delay down to 2 s), and on a small, fast, well-understood
+network it works. On a large one, a switch that is slow to process BPDUs because its Central
+Processing Unit (CPU) is busy (perhaps *because* of a storm) can miss the window, and the shortened
+timer then causes the storm it was meant to prevent. RSTP solves the problem properly by replacing
+"wait long enough" with "ask the neighbour": the agreement arrives only when the far side has made
+itself safe.
+
+**The failure STP can't see.** Spanning tree assumes that if BPDUs stop arriving, the neighbour is
+gone. A fibre that fails in one direction breaks that assumption: the blocked end stops hearing
+BPDUs, waits Max Age, and starts forwarding into a link whose other end still forwards too. That's
+a loop. Loop guard (next lab) and Unidirectional Link Detection (UDLD) on Cisco, or Bidirectional
+Forwarding Detection (BFD) on routed links, exist for exactly this case.
+
+</details>
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check switching-spanning-tree-costs
+```
+
+## Security lens
+
+- A blocked port is your only protection against a loop. Anything that stops it hearing BPDUs (a
+  cable that fails in one direction, a filter that drops them) makes it forward, and the storm from
+  `switching-spanning-tree-root` follows.
+- Notice it: a port that should be blocked shows `forwarding`, and MAC addresses flap between ports
+  in `bridge fdb show`.
+- Stop it: loop guard on blocked ports (next lab) and a unidirectional-link check on fibre.
+
+## Further consideration
+
+1. Every link here looks like 10 Gbit/s to the bridge, so you had to set the cost by hand. What goes
+   wrong if two switches use different cost tables (short 802.1D-1998 costs vs the long 2004 ones)?
+2. Lowering forward delay to 4 seconds would make classic STP converge in 8. Why is that risky in a
+   large network, and what does RSTP do instead?
+
+## Reference
+
+- [IEEE 802.1D-2004](https://standards.ieee.org/ieee/802.1D/3387/): port roles, path cost, and
+  RSTP (§17)
+- [bridge(8)](https://man7.org/linux/man-pages/man8/bridge.8.html): `bridge link set dev … cost`
+- [Linux kernel: Ethernet bridging](https://docs.kernel.org/networking/bridge.html): the kernel runs
+  802.1D STP; RSTP needs a user-space daemon
+- [IEEE 802.1 working group, 802.1Q clause 13 text (aq-seaman-merged-spanning-tree-protocols-1108), §13.10](https://grouper.ieee.org/groups/802/1/files/public/docs2008/aq-seaman-merged-spanning-tree-protocols-1108.pdf): port and root path priority vectors; the port path cost is added on the receiving port (Going deeper: priority vectors)
+- [Linux kernel `net/bridge/br_private_stp.h`](https://github.com/torvalds/linux/blob/master/net/bridge/br_private_stp.h): `BR_MIN_FORWARD_DELAY` of 2 s (Going deeper: shorter timers)
+- [Cisco: Understand and Tune Spanning Tree Protocol Timers](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/19120-122.html): default timers sized for a diameter of seven bridges (Going deeper: shorter timers)

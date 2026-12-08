@@ -1,0 +1,808 @@
+# Hardening BGP sessions
+
+## Scenario
+
+You run `edge` (Autonomous System (AS) 65001). Your customer `cust` (AS 65010) connects to you directly, and you peer
+with `far` (AS 65002). Somewhere behind `far` sits `mallory`, two router hops away from you, who
+would like to knock your customer offline.
+
+Your Border Gateway Protocol (BGP) sessions work, and that's the problem: they trust whatever arrives. In this lab you'll
+attack your own session from `mallory`, then close the holes one at a time. You'll also clean up
+what your customer sends you, because the customer's router is sloppy too.
+
+| Node | Role | AS | Addresses |
+|---|---|---|---|
+| `edge` | you (FRR) | 65001 | lo `10.255.0.1`; eth1 `10.0.1.0/31` → cust; eth2 `10.0.2.0/31` → far; eth3 `192.168.1.1/24` → client |
+| `cust` | your customer (SR Linux) | 65010 | system0 `10.255.0.10`; e1-1 `10.0.1.1/31`; e1-2 `203.0.113.1/24` → office |
+| `far` | a peer (FRR) | 65002 | lo `10.255.0.2`; eth1 `10.0.2.1/31`; eth2 `198.51.100.1/24` |
+| `mallory` | attacker behind far | | `198.51.100.66` |
+| `client`, `office` | hosts | | `192.168.1.10`, `203.0.113.10` |
+
+The lab uses the documentation ranges (`203.0.113.0/24`, `198.51.100.0/24`) as stand-ins for
+public space. On the real Internet you would filter those too.
+
+## Concepts for this lab
+
+Border Gateway Protocol (BGP) runs over an ordinary Transmission Control Protocol (TCP) connection
+to port 179. Securing the routes inside BGP (with Resource Public Key Infrastructure (RPKI) or
+roles) does not help if an attacker can knock the underlying TCP session down or inject bogus
+address space. This lab builds four layers of session and edge hygiene.
+
+### Blind TCP RST injection and exact-sequence checks
+
+Any TCP endpoint closes a connection immediately when it receives a segment with the **Reset
+(RST)** flag set and a valid 4-tuple (source Internet Protocol (IP) address, destination IP
+address, source port, destination port) plus an acceptable sequence number. Original TCP accepted
+any `RST` whose sequence number fell anywhere inside the receive window, making blind off-path
+guessing practical against long-lived BGP sessions (Request for Comments (RFC) 4953). Modern stacks
+implement RFC 5961 §3: a `RST` is accepted immediately only if its sequence number matches the
+**exact** next expected byte (`RCV.NXT`); an in-window but non-exact `RST` triggers a Challenge
+Acknowledgement (ACK) instead of an immediate teardown. Even with RFC 5961, an attacker who learns
+or guesses the sequence number can still kill an unprotected session.
+
+### Generalized TTL Security Mechanism (GTSM, RFC 5082)
+
+Classic external BGP (eBGP) sends packets with Time to Live (TTL) `1` so they cannot travel past a
+directly connected link. That prevents *your* packets from going far, but does nothing to stop a
+remote attacker from sending packets *to* you. **GTSM** (RFC 5082 §2) flips the logic:
+
+- Both directly connected peers send BGP packets with **TTL `255`** (the maximum 8-bit value).
+- Each receiver accepts only packets that arrive with **TTL `255`** (RFC 5082 §2.2). FRR's
+  `ttl-security hops N` generalises this to `TTL ≥ 255 - N + 1`, so `hops 1` means exactly `255`.
+  Other vendors' commands may count hops differently, so check the platform's documentation
+  before matching numbers across vendors.
+
+Because every router along a path decrements TTL by `1` and no router can increment it, an
+off-path attacker even one router away can never deliver a packet with TTL `255` (at best it
+arrives with `254`). On Linux/FRR, `ttl-security hops 1` installs the `IP_MINTTL` socket option in
+the kernel, discarding low-TTL packets before TCP processes them and incrementing
+`TcpExtTCPMinTTLDrop` in `nstat`.
+
+### TCP-MD5 (RFC 2385) and TCP Authentication Option (TCP-AO) (RFC 5925)
+
+GTSM proves a packet came from the local link; cryptographic authentication proves it came from
+the legitimate peer.
+
+- **TCP-MD5** (RFC 2385) adds **TCP Option 19** (18 bytes: kind `19`, length `18`, and a 16-byte
+  Message Digest 5 (MD5) hash computed over the IP pseudo-header, TCP header, payload, and a
+  shared secret password). Any segment with a missing or wrong digest is silently dropped by the
+  kernel, incrementing `TcpExtTCPMD5NotFound` (missing option) or `TcpExtTCPMD5Failure` (wrong
+  digest) in `nstat`. Because MD5 is weak and changing the single key breaks the session, TCP-MD5
+  is rarely rotated in production.
+- **TCP Authentication Option (TCP-AO)** (RFC 5925, RFC 5926) replaces TCP-MD5 with **TCP Option
+  29**, supporting modern Message Authentication Codes (such as HMAC-SHA-1-96 and AES-128-CMAC-96)
+  and carrying a **KeyID** and **RNextKeyID** field so peers can roll to a new key without
+  resetting the BGP session.
+
+```figure
+type: header
+title: TCP MD5 Signature option, kind 19 (RFC 2385 §3)
+fields:
+  - {name: Kind, bits: 8, value: 19, about: "19 means MD5 Signature"}
+  - {name: Length, bits: 8, value: 18, about: "Whole option in bytes"}
+  - {name: MD5 Digest, bits: 128, highlight: true, about: "MD5 over the TCP pseudo-header, header, data and the shared password"}
+```
+
+### Bogons, martians and prefix-list evaluation
+
+A **bogon** is an IP prefix that should never appear in the public Internet routing table:
+unallocated space, or special-purpose blocks reserved by RFC 6890 — including `0.0.0.0/0`
+(default), `0.0.0.0/8` ("this host"), `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` (private
+RFC 1918), `100.64.0.0/10` (Carrier-Grade Network Address Translation (CGNAT), RFC 6598),
+`127.0.0.0/8` (loopback), `169.254.0.0/16` (link-local), and `224.0.0.0/3` (multicast and
+reserved). Edge routers also drop IPv4 prefixes longer than `/24` to prevent de-aggregation leaks
+(RFC 7454 §6).
+
+An FRR `ip prefix-list` evaluates entries in ascending sequence order and stops at the first
+match, ending with an **implicit deny**. Note that `0.0.0.0/0 le 24` matches *every* prefix from
+`/0` through `/24` — including the default route `0.0.0.0/0` — so `0.0.0.0/0` must be denied
+explicitly at an earlier sequence number.
+
+### Reading the `show` and `nstat` output in this lab
+
+- `tcpdump -S` prints **absolute** (not relative) TCP sequence (`seq`) and acknowledgement (`ack`)
+  numbers; `ack` is the exact next sequence number `edge` expects from `cust`.
+- `show bgp neighbors <ip>` shows `BGP state`, `Last reset`, `Minimum incoming TTL 255`, and
+  `Peer Authentication Enabled` once MD5 is active.
+- `nstat -az` displays Linux kernel Simple Network Management Protocol (SNMP) / TCP counters (`TcpExtTCPMinTTLDrop` for GTSM drops,
+  `TcpExtTCPMD5NotFound` for missing MD5 signatures).
+- `received-routes` shows the pre-policy Adj-RIB-In (what the neighbour sent); `routes` shows the
+  post-policy accepted routes.
+
+## Before you start
+
+- `bgp-ebgp-fundamentals-fsm-session`: the BGP session runs over Transmission Control Protocol (TCP) port 179.
+- `inet-route-leaks`: filtering what a customer may send you.
+
+## Part 1 — A BGP session is just a TCP connection
+
+### The problem
+
+Under BGP is an ordinary TCP connection. TCP will tear a connection down for a single **RST**
+(reset) segment, if it carries the right addresses, ports and a sequence number the receiver
+expects. Nothing in plain TCP proves who sent it.
+
+So anyone who can get a packet to your router can try to forge one. They don't need to see the
+traffic. If they guess right, your session drops and every route on it is withdrawn.
+
+### A real one
+
+In 2004, researcher Paul Watson showed that guessing was far easier than people assumed. A
+receiver accepts any sequence number inside its window, which shrinks the search enormously for a
+long-lived BGP session with fixed, well-known ports. Vendors and Internet Service Providers (ISPs) rushed to protect BGP
+sessions, and the IETF documented the defences (Request for Comments (RFC) 4953). Linux and others now accept a reset
+only at the exact next sequence number (RFC 5961), but that only raises the bar.
+
+<details class="deeper"><summary>Going deeper: how many guesses a blind reset really takes</summary>
+
+The attacker must match four things: both addresses (known), the BGP port 179 on one side (known),
+the other side's port, and the sequence number.
+
+- **The other port.** One end opened the connection from an ephemeral port. On Linux the default
+  range is 32768–60999, about 28,000 choices; a stack that
+  picks its port predictably leaves far fewer to try.
+- **The sequence number.** Before RFC 5961, any value inside the receive window was accepted. With a
+  64-kilobyte window, the 2^32 sequence space splits into about 65,000 slots, so one guess per slot
+  covers it. With exact matching, all 2^32 values must be tried per port.
+- **Challenge ACK.** An in-window but inexact RST (or Synchronise, SYN) now makes the receiver send an ACK with
+  the right numbers to the *real* peer. The real peer ignores it, and the attacker never sees it.
+
+In 2016 researchers found that Linux's single, global limit on challenge ACKs per second could be
+read from off the path, leaking whether a guess was in the window (CVE-2016-5696, fixed in Linux 4.7). The lesson: TCP's own checks keep getting better, but they are probabilistic;
+GTSM and authentication make the attack impossible rather than unlikely.
+
+</details>
+
+### What if mallory guessed right?
+
+**Predict:** `mallory` sits two hops away behind `far` on `eth2`, not on `cust`'s link (`eth1`). If `mallory` sends a forged TCP RST claiming to be from `10.0.1.1` with the right ports and sequence number, will `edge` drop it or tear down `cust`'s session?
+
+In this lab you'll cheat for mallory, reading the numbers off `edge` that a real attacker would
+have to guess. On `edge`'s **Shell** tab, catch one packet from the session:
+
+```bash on:edge
+tcpdump -S -c1 -nni eth1 'src 10.0.1.0 and dst 10.0.1.1 and tcp port 179 and tcp[tcpflags] & tcp-push != 0' &
+sleep 1; vtysh -c 'clear bgp ipv4 unicast 10.0.1.1 soft out' >/dev/null; wait
+```
+
+```text
+IP 10.0.1.0.50092 > 10.0.1.1.179: Flags [P.], seq 3204387739:3204387968, ack 623984663, ...
+```
+
+Read it as `10.0.1.0.<edge port> > 10.0.1.1.<cust port>`, and the `ack` value is the sequence
+number `edge` expects next from `cust`. Here: edge port `50092`, cust port `179` (whichever side
+opened the connection has the random port), next sequence `623984663`. Your numbers will differ.
+Now send **one** forged reset from mallory, with *your* numbers in the order cust port, edge port,
+sequence:
+
+```bash on:mallory
+rst-inject 179 50092 623984663
+```
+
+```on:edge
+show bgp neighbors 10.0.1.1
+```
+
+```vendors
+ios-xe:
+  cmd: show ip bgp neighbors 10.0.1.1
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
+junos:
+  cmd: show bgp neighbor 10.0.1.1
+  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+```
+
+```text
+  BGP state = Active
+  Last reset 00:00:02,  Peer closed the session (n/a)
+```
+
+```show
+title: One forged packet ends the session
+text: Step through the rst-inject you just ran. mallory sends a reset that claims to come from cust, and edge believes it.
+simulate:
+  - caption: mallory sends one TCP reset with cust's address 10.0.1.1 as source and your ports and sequence number. far routes it like any packet, and it enters edge on eth2.
+    send:
+      - {path: [mallory, far, edge], label: "RST src 10.0.1.1 (forged)", color: "#c92a2a", speed: 600, pdu: {proto: TCP RST, Source: "10.0.1.1:179", Destination: "10.0.1.0:50092", Seq: 623984663, TTL: 63}, tag: [Source, Seq]}
+  - caption: Addresses, ports and sequence number all match the BGP connection, so edge's TCP accepts the reset and closes it. BGP drops to Active and edge forgets every route from cust.
+    ports: {edge:eth1: {text: Active, tone: bad}}
+  - caption: cust doesn't know yet. Its next segment reaches a connection edge no longer has, so edge answers with a reset of its own, and cust tears down its side too.
+    send:
+      - {from: cust, to: edge, label: "BGP KEEPALIVE", color: "#1c7ed6", pdu: {proto: TCP, Source: "10.0.1.1:179", Destination: "10.0.1.0:50092", Flags: PSH ACK}}
+      - {from: edge, to: cust, label: "RST: session gone", at: 0.8, color: "#c92a2a", pdu: {proto: TCP RST, Source: "10.0.1.0:50092", Destination: "10.0.1.1:179"}}
+    ports: {edge:eth1: {text: reconnecting, tone: warn}}
+```
+
+### What happened
+
+`edge` received a reset with the right addresses, ports and sequence number, and closed the
+connection, exactly as TCP is designed to. It never asked *where the packet came from*. The
+forged reset arrived on the wrong interface, from two hops away, and nothing checked. The session
+comes back on its own after a few seconds, but an attacker can repeat this all day.
+
+```show
+title: What edge checks on a reset, and what it doesn't
+text: Step through a normal BGP segment from cust, then mallory's forged reset with the same numbers.
+simulate:
+  - caption: A normal segment from cust arrives on eth1. Its source 10.0.1.1, the ports and the sequence number all match the connection.
+    send: [{from: cust, to: edge, label: "BGP KEEPALIVE", color: "#1c7ed6", pdu: {proto: TCP, Source: "10.0.1.1:179", Destination: "10.0.1.0:50092", Seq: 623984663, Flags: PSH ACK}, tag: [Seq]}]
+    ports: {edge:eth1: {text: Established, tone: ok}}
+  - caption: mallory forges a reset with cust's address as source and the exact next sequence number. It enters edge on eth2, two hops away, but TCP never looks at the ingress interface.
+    send: [{path: [mallory, far, edge], label: "forged RST", color: "#c92a2a", pdu: {proto: TCP RST, Source: "10.0.1.1:179 (forged)", Destination: "10.0.1.0:50092", Seq: 623984663, TTL at edge: 63}, tag: [Source, Seq]}]
+  - caption: Addresses, ports and sequence all match, so the kernel closes the connection. BGP withdraws every route it learned from cust.
+    links: {edge:eth1: down}
+    ports: {edge:eth1: {text: Active, tone: bad}}
+```
+
+```quiz
+question: "Before GTSM, mallory's forged reset ended the session although it arrived on eth2. Why didn't edge notice the wrong interface?"
+choices:
+  - text: "TCP only checks addresses, ports and sequence number, never which interface or how far away a packet came from"
+    correct: true
+    why: "That's the gap GTSM fills: TTL reveals the distance, which a remote attacker can't fake."
+  - text: "eth2 and eth1 are in the same subnet"
+    why: "They're separate /31 links; TCP just doesn't look at the ingress interface."
+  - text: "mallory spoofed edge's MAC address"
+    why: "mallory is two IP hops away; MAC addresses never reach edge from it."
+```
+
+## Part 2 — GTSM: only a neighbor can send TTL 255
+
+### The idea
+
+Every Internet Protocol (IP) packet carries a **TTL** (time to live). Each router it crosses subtracts one, and no
+router can add any back. Think of it as a fuel gauge: a packet that leaves with a full tank of 255
+and crosses no routers arrives full. Anything that travelled further arrives with less.
+
+**GTSM** (Generalized TTL Security Mechanism, RFC 5082) uses that. Both neighbors send their BGP
+packets with TTL 255, and each one accepts only packets that arrive with 255. Mallory can send TTL
+255 too, but `far` burns one on the way, so it arrives with 254 and is dropped before TCP ever sees
+it. The check costs nothing and can't be forged.
+
+```show
+title: The TTL fuel gauge
+text: Step through two packets aimed at edge's BGP port once both ends run GTSM.
+simulate:
+  - caption: cust is directly connected. Its packet leaves with TTL 255 and crosses no router, so it arrives with 255. Accepted.
+    send: [{from: cust, to: edge, label: "TTL 255", color: "#1c7ed6", pdu: {proto: TCP, Source: 10.0.1.1, Destination port: 179, TTL sent: 255, TTL at edge: 255}, tag: [TTL at edge]}]
+    ports: {edge:eth1: {text: "needs TTL 255", tone: ok}}
+  - caption: mallory sends its forged reset with TTL 255 too. far takes one off, so it arrives with 254 and is dropped before TCP sees it.
+    send: [{path: [mallory, far, edge], label: "forged RST", color: "#c92a2a", drop: "TTL 254 < 255", pdu: {proto: TCP RST, Source: 10.0.1.1 (forged), TTL sent: 255, TTL at edge: 254}, tag: [TTL at edge]}]
+```
+
+```mermaid
+flowchart TD
+  A["cust sends BGP (TTL 255)"] --> B["Arrives at edge with TTL 255 -> Accepted"]
+  C["mallory sends forged RST (TTL 255)"] --> D["far decrements TTL to 254"]
+  D --> E["Arrives at edge with TTL 254 -> Dropped"]
+```
+
+**Predict:** you turn on GTSM on `edge` only. What happens to the session?
+
+**Task 1.** Enable GTSM on `edge`:
+
+```on:edge
+configure terminal
+router bgp 65001
+ neighbor 10.0.1.1 ttl-security hops 1
+end
+```
+
+Wait a few seconds, then look:
+
+```on:edge
+show bgp neighbors 10.0.1.1
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    router bgp 65001
+     neighbor 10.0.1.1 ttl-security hops 1
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/configuration/xe-16-9/irg-xe-16-9-book/irg-neighbor-options.html
+```
+
+The session drops and stays down. Look at what `cust` sends:
+
+```bash on:edge
+timeout 70 tcpdump -c1 -nvi eth1 'tcp port 179 and src 10.0.1.1'
+```
+
+`ttl 1`. SR Linux sends eBGP packets with TTL 1, the classic default, and has no GTSM setting of
+its own. It can still play along: telling it the neighbor may be up to 255 hops away makes it
+send TTL 255.
+
+Now finish Task 1 on `cust` so it sends TTL 255 from the link address:
+
+```on:cust
+enter candidate
+set / network-instance default protocols bgp group provider multihop admin-state enable
+set / network-instance default protocols bgp group provider multihop maximum-hops 255
+set / network-instance default protocols bgp neighbor 10.0.1.0 transport local-address 10.0.1.1
+commit now
+```
+
+Then, on `edge`, let `cust` be the one that opens the connection:
+
+```on:edge
+configure terminal
+router bgp 65001
+ neighbor 10.0.1.1 passive
+end
+```
+
+The session comes back within about two minutes (SR Linux's connect-retry timer). Check with
+`show bgp summary`.
+
+### What happened, and why it took three changes
+
+Each change fixed something you can see in a capture:
+
+1. **`maximum-hops 255`**: `cust`'s packets now leave with TTL 255.
+2. **`local-address`**: in multihop mode, SR Linux sources the session from its loopback
+   (`10.255.0.10`) by default. `edge` expects `10.0.1.1`, so it ignored those connections.
+3. **`passive`**: when `edge` opened the connection, `cust` answered with a Synchronise-Acknowledge (SYN-ACK) at TTL **64**.
+   The multihop TTL only applies to connections SR Linux opens itself; the kernel answers an
+   incoming one with its default TTL. `edge` dropped that SYN-ACK. With `edge` passive, `cust`
+   always opens the connection, and every packet carries 255.
+
+```show
+title: Task 1, three changes to get TTL 255 both ways
+text: Step through the session with GTSM on edge, and each fix on cust.
+simulate:
+  - caption: GTSM on edge only. cust still sends eBGP with TTL 1, so edge drops it and the session stays down.
+    send: [{from: cust, to: edge, label: "SYN TTL 1", color: "#c92a2a", drop: "TTL 1 < 255", pdu: {proto: TCP SYN, Source: 10.0.1.1, Destination port: 179, TTL: 1}, tag: [TTL]}]
+    ports: {edge:eth1: {text: "down", tone: bad}}
+  - caption: With multihop maximum-hops 255, cust sends TTL 255, but from its loopback 10.255.0.10. edge only expects 10.0.1.1 and ignores it.
+    send: [{from: cust, to: edge, label: "SYN src loopback", color: "#c92a2a", drop: "unknown source", pdu: {proto: TCP SYN, Source: 10.255.0.10, Destination port: 179, TTL: 255}, new: [TTL], tag: [Source, TTL]}]
+  - caption: With local-address 10.0.1.1 the source is right. But when edge opens the connection, cust's kernel answers with a SYN-ACK at TTL 64, and edge drops it.
+    send:
+      - {from: edge, to: cust, label: SYN, color: "#1c7ed6", pdu: {proto: TCP SYN, Source: 10.0.1.0, Destination port: 179, TTL: 255}}
+      - {from: cust, to: edge, label: "SYN-ACK TTL 64", color: "#c92a2a", at: 0.6, drop: "TTL 64 < 255", pdu: {proto: TCP SYN-ACK, Source: "10.0.1.1:179", TTL: 64}, tag: [TTL]}
+  - caption: edge is made passive, so cust always opens the connection and every packet it sends carries TTL 255. The session comes up.
+    send: [{from: cust, to: edge, label: "SYN TTL 255", color: "#2b8a3e", pdu: {proto: TCP SYN, Source: 10.0.1.1, Destination port: 179, TTL: 255}, tag: [TTL]}]
+    ports: {edge:eth1: {text: "Established, GTSM", tone: ok}}
+```
+
+### Run the attack again
+
+Repeat the capture and `rst-inject` from Part 1 with fresh numbers, then:
+
+```bash on:edge
+nstat -az TcpExtTCPMinTTLDrop
+```
+
+```on:edge
+show bgp neighbors 10.0.1.1
+```
+
+```vendors
+ios-xe:
+  cmd: show ip bgp neighbors 10.0.1.1
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
+junos:
+  cmd: show bgp neighbor 10.0.1.1
+  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+```
+
+The session is still `Established`, and the kernel's MinTTL drop counter went up by one. The forged
+reset arrived with TTL 63 (mallory's 64, minus one at `far`) and was discarded before TCP saw it.
+
+```show
+title: The same attack, after Task 1
+text: Step through mallory's forged reset meeting edge's minimum-TTL check.
+simulate:
+  - caption: mallory sends the same forged reset with fresh numbers. Its kernel default TTL is 64, and far takes one off.
+    send: [{path: [mallory, far, edge], label: "forged RST", color: "#c92a2a", drop: "TTL 63 < 255", pdu: {proto: TCP RST, Source: "10.0.1.1:179 (forged)", Seq: right, TTL at edge: 63}, tag: [TTL at edge]}]
+    ports: {edge:eth1: {text: "Established", tone: ok}}
+  - caption: The kernel drops it below TCP and adds one to TcpExtTCPMinTTLDrop. The sequence number was right, but it no longer matters.
+    ports: {edge:eth2: {text: "MinTTLDrop +1", tone: info}}
+```
+
+<details class="deeper"><summary>Going deeper: what GTSM does and doesn't cover in FRR</summary>
+
+FRR applies the TTL check with the kernel's `IP_MINTTL` option on the session's own socket. A
+spoofed SYN aimed at the *listening* socket still gets a SYN-ACK in this lab, sent to the real
+`cust`, which ignores it. A blind attacker never sees that reply, so it can't complete a
+connection, but GTSM here doesn't stop SYN floods against port 179. That's the job of a
+control-plane filter: SR Linux has `system control-plane-traffic input acl`, and Linux hosts use
+iptables/nftables. A filter on source address alone is easy to fool by spoofing; TTL is not.
+
+</details>
+
+```quiz
+question: "With GTSM on, why can't mallory beat the check by sending its reset with TTL 255?"
+choices:
+  - text: "far subtracts one on the way, so the reset reaches edge with at most 254"
+    correct: true
+    why: "No router can add TTL back. Only a directly connected sender can deliver 255."
+  - text: "edge only accepts TTL 1 from neighbours"
+    why: "GTSM flips the old rule: neighbours send 255, and edge accepts only 255."
+  - text: "mallory's kernel can't set TTL above 64"
+    why: "Any host can set TTL 255; the problem is the hop in between."
+```
+
+```quiz
+question: "After GTSM was turned on at edge, the session still failed when edge opened the connection. Why?"
+choices:
+  - text: "cust's kernel answered edge's SYN with a SYN-ACK at its default TTL 64, which edge dropped"
+    correct: true
+    why: "SR Linux applies the multihop TTL only to connections it opens. Making edge passive means cust always opens, so every packet carries 255."
+  - text: "edge's SYN had TTL 254"
+    why: "edge sends 255 and cust doesn't check TTL; the drop was on edge's side."
+  - text: "The MD5 key was missing"
+    why: "No key is configured yet; that's Part 3."
+```
+
+## Part 3 — TCP-MD5 and the TCP Authentication Option (TCP-AO): sign every segment
+
+### The idea
+
+GTSM proves a packet came from next door. Authentication proves it came from *your neighbor*,
+using a secret only the two of you know. With **TCP-MD5** (Message Digest 5, RFC 2385), every TCP segment carries a
+signature made from the packet and a shared key. A packet without a valid signature is dropped,
+however good its TTL or sequence number.
+
+It's the difference between "this letter was hand-delivered" (GTSM) and "this letter has my
+neighbor's signature" (MD5). You want both: GTSM is free and stops distant attackers; MD5 stops
+anyone, even on the same link, who doesn't have the key.
+
+```mermaid
+flowchart TD
+  A["TCP segment arrives"] --> B["Kernel computes MD5(segment + shared key)"]
+  B --> C{"Matches TCP Option 19?"}
+  C -->|yes| D["Pass segment to BGP"]
+  C -->|no or missing| E["Drop silently (TCPMD5NotFound)"]
+```
+
+**Predict:** when you enable TCP-MD5 on `edge` before configuring the key on `cust`, what happens to the BGP session, and where will you see the drops?
+
+**Task 2.** Configure the same key on both ends. On `edge`:
+
+```on:edge
+configure terminal
+router bgp 65001
+ neighbor 10.0.1.1 password nf-lab-md5-key
+end
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    router bgp 65001
+     neighbor 10.0.1.1 password nf-lab-md5-key
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/bgp-cr-book-m-n/neighbor_password.html
+```
+
+The session drops: only one side has the key. Watch the kernel reject `cust`'s unsigned packets:
+
+```bash on:edge
+nstat -az | grep MD5
+```
+
+```text
+TcpExtTCPMD5NotFound            34                 0.0
+```
+
+Now give `cust` the key. On SR Linux it lives in a keychain:
+
+```on:cust
+enter candidate
+set / system authentication keychain bgp-edge admin-state enable
+set / system authentication keychain bgp-edge type tcp-md5
+set / system authentication keychain bgp-edge key 1 algorithm md5
+set / system authentication keychain bgp-edge key 1 authentication-key nf-lab-md5-key
+set / network-instance default protocols bgp neighbor 10.0.1.0 authentication keychain bgp-edge
+commit now
+```
+
+
+### What happened
+
+`TCPMD5NotFound` counts segments that arrived *without* a signature on a connection that requires
+one. They are dropped in the kernel, below BGP, so the router logs nothing. That counter is the
+first thing to check when an authenticated session won't come up. Once both keys match, look at
+`show bgp neighbors 10.0.1.1`: it shows `Peer Authentication Enabled`.
+
+```show
+title: Task 2, every segment signed with the shared key
+text: Step through the session with the key on edge only, then on both ends, then a forged reset.
+simulate:
+  - caption: Only edge has the key. cust's segments carry no MD5 option, so edge's kernel drops them and counts TCPMD5NotFound. BGP logs nothing.
+    send: [{from: cust, to: edge, label: "unsigned SYN", color: "#c92a2a", drop: "MD5 not found", pdu: {proto: TCP SYN, Source: 10.0.1.1, Destination port: 179, TCP option 19: none}, tag: [TCP option 19]}]
+    ports: {edge:eth1: {text: "TCPMD5NotFound +1", tone: bad}}
+  - caption: cust's keychain bgp-edge now holds the same key. Every segment carries a signature over the segment and the key, and edge's matches.
+    send: [{from: cust, to: edge, label: "signed SYN", color: "#2b8a3e", pdu: {proto: TCP SYN, Source: 10.0.1.1, Destination port: 179, TTL: 255, TCP option 19: MD5 signature}, new: [TCP option 19], tag: [TCP option 19]}]
+    ports: {edge:eth1: {text: "Established, MD5", tone: ok}}
+  - caption: A forged reset, even with the right TTL and sequence, has no valid signature without the key. Dropped.
+    send: [{path: [mallory, far, edge], label: "forged RST", color: "#c92a2a", drop: "bad signature", pdu: {proto: TCP RST, Source: 10.0.1.1 (forged), TCP option 19: none}, tag: [TCP option 19]}]
+```
+
+**What if** you remove GTSM now, so only MD5 protects the session, and repeat the attack? The
+session survives: the forged reset has no valid signature.
+
+### Why MD5 is not the end
+
+TCP-MD5 is from 1998. MD5 is a weak hash, and the bigger operational problem is changing the key:
+TCP-MD5 has no key identifier, so segments in transit can be lost while the two ends switch over
+(RFC 5925 §1.3). **TCP-AO** (TCP Authentication Option,
+RFC 5925) replaces it with stronger algorithms (RFC 5926) and several keys at once, so you can
+roll to a new key without a reset. SR Linux supports it (keychain `type tcp-ao`); FRR 10.4 does
+not, so this lab can't run it.
+
+<details class="deeper"><summary>Going deeper: inside TCP-AO</summary>
+
+TCP-AO keeps the shared secret but stops using it directly.
+
+- **Master Key Tuple (MKT).** Each configured key has a SendID and a RecvID (one byte each), an
+  algorithm, and the secret. A router can hold several MKTs for one neighbour at once.
+- **Traffic keys.** For every connection, both ends derive fresh keys from the MKT secret plus the
+  addresses, ports and both Initial Sequence Numbers (ISNs) (RFC 5926). A segment recorded from an
+  old connection can't be replayed into a new one, which TCP-MD5 couldn't prevent.
+- **The option** (kind 29): kind (1 byte), length (1), KeyID (1), RNextKeyID (1), then the message
+  authentication code, 12 bytes for both mandatory algorithms: 16 bytes in all, 2 fewer than
+  MD5's 18.
+- **Key rollover.** KeyID says which key signed this segment; RNextKeyID says which key the sender
+  wants to receive next. To roll, configure the new key on both ends, switch RNextKeyID on one side,
+  and the other side follows. No segment is ever unsigned, and the session never resets.
+- **Long sessions.** A Sequence Number Extension (SNE), counted but not sent, is added into the
+  authentication code, so a session older than one sequence-number wrap can't be attacked with replayed segments.
+
+The Linux kernel gained TCP-AO in version 6.7 (2024), so open-source routing stacks can now add it.
+
+</details>
+
+```quiz
+question: "You set the MD5 key on edge but not on cust. Where do you see why the session won't come up?"
+choices:
+  - text: "In the kernel counter TCPMD5NotFound, because the unsigned segments are dropped below BGP"
+    correct: true
+    why: "BGP never receives the packets, so it has nothing to log. The kernel counts them."
+  - text: "In a BGP NOTIFICATION saying the key is wrong"
+    why: "The TCP connection never opens, so no BGP messages, NOTIFICATION included, are exchanged."
+  - text: "In `show bgp summary` as Authentication Failed"
+    why: "BGP only sees a session that won't connect; the reason lives in the kernel counters."
+```
+
+```quiz
+question: "Why use both GTSM and MD5 rather than one of them?"
+choices:
+  - text: "GTSM cheaply stops anything from further than one hop; MD5 also stops someone on the same link who lacks the key"
+    correct: true
+    why: "They answer different questions: was it sent next door, and was it sent by my neighbour?"
+  - text: "MD5 doesn't work without GTSM"
+    why: "Each works alone; the lab's what-if shows MD5 surviving the attack without GTSM."
+  - text: "GTSM encrypts the BGP messages"
+    why: "Neither encrypts anything; GTSM checks TTL and MD5 signs segments."
+```
+
+```quiz
+question: "What does TCP-AO fix that TCP-MD5 can't?"
+choices:
+  - text: "It allows stronger algorithms and several keys at once, so you can change the key without resetting the session"
+    correct: true
+    why: "With MD5, a key change breaks the session, so many networks never rotate keys. TCP-AO was designed for rollover."
+  - text: "It encrypts the routes"
+    why: "TCP-AO authenticates segments; it doesn't hide their contents."
+  - text: "It replaces GTSM"
+    why: "TTL checks are still a cheap first filter alongside TCP-AO."
+```
+
+## Part 4 — Bogons: what a customer should never send
+
+### The idea
+
+Some address space must never appear in the Internet's routing table: private ranges, shared
+address space, loopback, multicast, and a **default route**. These are **bogons**. A customer
+announcing them is always a mistake, and accepting one can be dangerous. A default route from a
+customer, for instance, tells your router to send it any traffic you don't otherwise know how to
+deliver.
+
+Prefix length matters too. Most networks refuse anything longer than a /24 for IPv4. In April 1997
+a small ISP, AS 7007, accidentally de-aggregated much of the Internet into /24s and announced them
+as its own. More-specific routes win, so a large part of the Internet's traffic headed for AS 7007
+for hours.
+
+Look at what `cust` sends you today:
+
+```on:edge
+show bgp ipv4 unicast neighbors 10.0.1.1 received-routes
+```
+
+```text
+ *> 0.0.0.0/0        10.0.1.1          0 65010 ?
+ *> 10.0.1.0/31      10.0.1.1          0 65010 i
+ *> 10.20.0.0/16     10.0.1.1          0 65010 ?
+ *> 10.255.0.10/32   10.0.1.1          0 65010 i
+ *> 100.64.0.0/10    10.0.1.1          0 65010 ?
+ *> 203.0.113.0/24   10.0.1.1          0 65010 i
+ *> 203.0.113.128/26 10.0.1.1          0 65010 ?
+```
+
+Only `203.0.113.0/24` belongs in your table. The rest are a default route, private space, Carrier-Grade Network Address Translation (CGNAT)
+space (`100.64.0.0/10`), a /26, and the customer's own link and loopback addresses.
+
+```mermaid
+flowchart TD
+  A["Route from cust"] --> B{"Default 0.0.0.0/0 or RFC 6890 bogon?"}
+  B -->|yes| C["Deny"]
+  B -->|no| D{"Prefix length <= /24?"}
+  D -->|yes| E["Permit (e.g. 203.0.113.0/24)"]
+  D -->|no| C
+```
+
+**Predict:** why does `CUST-IN` need an explicit `deny 0.0.0.0/0` at sequence 5 before `permit 0.0.0.0/0 le 24` at sequence 100?
+
+**Task 3.** Filter the customer session: deny the bogon ranges, then allow anything up to /24.
+
+```on:edge
+configure terminal
+ip prefix-list CUST-IN seq 5 deny 0.0.0.0/0
+ip prefix-list CUST-IN seq 10 deny 0.0.0.0/8 le 32
+ip prefix-list CUST-IN seq 15 deny 10.0.0.0/8 le 32
+ip prefix-list CUST-IN seq 20 deny 100.64.0.0/10 le 32
+ip prefix-list CUST-IN seq 25 deny 127.0.0.0/8 le 32
+ip prefix-list CUST-IN seq 30 deny 169.254.0.0/16 le 32
+ip prefix-list CUST-IN seq 35 deny 172.16.0.0/12 le 32
+ip prefix-list CUST-IN seq 40 deny 192.168.0.0/16 le 32
+ip prefix-list CUST-IN seq 45 deny 224.0.0.0/3 le 32
+ip prefix-list CUST-IN seq 100 permit 0.0.0.0/0 le 24
+route-map CUST-IN permit 10
+ match ip address prefix-list CUST-IN
+exit
+router bgp 65001
+ address-family ipv4 unicast
+  neighbor 10.0.1.1 route-map CUST-IN in
+ exit-address-family
+end
+```
+
+FRR applies the new inbound route-map a few seconds later. Wait a moment, then look:
+
+```on:edge
+show bgp ipv4 unicast neighbors 10.0.1.1 routes
+```
+
+### What happened
+
+`received-routes` still lists all seven (that's what the customer *sent*), while `routes` lists
+only `203.0.113.0/24` (what you *accepted*). `0.0.0.0/0` needs its own exact deny, because
+`permit 0.0.0.0/0 le 24` would otherwise match it.
+
+```show
+title: Task 3, CUST-IN checks each route in sequence order
+text: Step through edge evaluating cust's seven routes against prefix-list CUST-IN. The first matching sequence decides.
+tables:
+  "edge: routes from cust":
+    columns: [prefix, first match, result]
+    rows: []
+simulate:
+  - caption: 0.0.0.0/0 hits seq 5, the exact deny. Without it, seq 100 would accept a default route.
+    send: [{from: cust, to: edge, label: "0.0.0.0/0", color: "#c92a2a", drop: "seq 5 deny", pdu: {proto: BGP UPDATE, NLRI: 0.0.0.0/0, AS_PATH: 65010}, tag: [NLRI]}]
+    tables: {"edge: routes from cust": {set: [["0.0.0.0/0", "seq 5", denied]]}}
+  - caption: Private space 10.0.1.0/31, 10.20.0.0/16 and 10.255.0.10/32 all hit seq 15, deny 10.0.0.0/8 le 32.
+    send: [{from: cust, to: edge, label: "10.x routes", color: "#c92a2a", drop: "seq 15 deny", pdu: {proto: BGP UPDATE, NLRI: "10.20.0.0/16 …", AS_PATH: 65010}, tag: [NLRI]}]
+    tables: {"edge: routes from cust": {set: [["10.x (3 routes)", "seq 15", denied]]}}
+  - caption: CGNAT space 100.64.0.0/10 hits seq 20.
+    send: [{from: cust, to: edge, label: "100.64.0.0/10", color: "#c92a2a", drop: "seq 20 deny", pdu: {proto: BGP UPDATE, NLRI: 100.64.0.0/10, AS_PATH: 65010}, tag: [NLRI]}]
+    tables: {"edge: routes from cust": {set: [["100.64.0.0/10", "seq 20", denied]]}}
+  - caption: 203.0.113.128/26 isn't a bogon, but /26 is longer than /24, so seq 100 doesn't match and the implicit deny at the end drops it.
+    send: [{from: cust, to: edge, label: "203.0.113.128/26", color: "#c92a2a", drop: "longer than /24", pdu: {proto: BGP UPDATE, NLRI: 203.0.113.128/26, AS_PATH: 65010}, tag: [NLRI]}]
+    tables: {"edge: routes from cust": {set: [["203.0.113.128/26", none, "denied (implicit)"]]}}
+  - caption: 203.0.113.0/24 passes every deny and matches seq 100. It's the only route accepted.
+    send: [{from: cust, to: edge, label: "203.0.113.0/24", color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 203.0.113.0/24, AS_PATH: 65010}, tag: [NLRI]}]
+    tables: {"edge: routes from cust": {set: [["203.0.113.0/24", "seq 100", accepted]]}}
+```
+
+A bogon list is the floor, not the ceiling. The stronger filter is the one from `inet-route-leaks`: accept
+only the prefixes this customer actually holds. The bogon list catches what that list misses, on
+every session, including peers.
+
+<details class="deeper"><summary>Going deeper: a complete bogon policy, prefixes and AS numbers</summary>
+
+The lab's list is the core. A production list adds the rest of RFC 6890's special-purpose IPv4
+blocks: `192.0.0.0/24` (protocol assignments), `192.0.2.0/24`, `198.51.100.0/24` and
+`203.0.113.0/24` (documentation), `198.18.0.0/15` (benchmarking) and `240.0.0.0/4` (reserved).
+The lab keeps the documentation ranges because it uses them as public space.
+
+Two other lists matter:
+
+- **Full bogons**: address space not yet handed out to any network, including space a Regional
+  Internet Registry (RIR) holds but hasn't assigned (RFC 7454 §6.1.2). It changes as space is handed out, so operators fetch it from a feed (for
+  example Team Cymru's) rather than typing it in.
+- **Bogon AS numbers** in the AS path: 0 (reserved, RFC 7607), 23456 (AS_TRANS, a placeholder used
+  by old 2-byte-only routers, RFC 6793), 64496–64511 and 65536–65551 (documentation, RFC 5398),
+  64512–65534 and 4200000000–4294967294 (private use, RFC 6996), and 65535 and 4294967295
+  (reserved, RFC 7300). A route from the Internet with one of these in its path is a leak or a
+  configuration mistake; RFC 7454 §9 says not to accept private AS numbers in paths from anyone
+  but customers. This lab's own ASes are private numbers, so it can't filter them.
+
+RFC 7454 §6.1 collects the prefix recommendations, together with the /24 and /48 length limits
+(§6.1.3).
+
+</details>
+
+```quiz
+question: "Why does CUST-IN need `seq 5 deny 0.0.0.0/0` when seq 100 only permits up to /24?"
+choices:
+  - text: "0.0.0.0/0 le 24 matches the default route itself, since /0 is within 0 to 24"
+    correct: true
+    why: "le 24 means any length from the prefix's own /0 up to /24, so the default route would be permitted without an exact deny first."
+  - text: "Prefix-lists are evaluated from the highest sequence down"
+    why: "They're evaluated from the lowest sequence up; the first match wins."
+  - text: "Default routes are always permitted unless denied explicitly"
+    why: "A route that matches nothing hits the implicit deny; the problem is that seq 100 does match it."
+```
+
+```quiz
+question: "After Task 3, `received-routes` still lists seven routes from cust. Is the filter broken?"
+choices:
+  - text: "No: received-routes shows what cust sent; `routes` shows the one you accepted"
+    correct: true
+    why: "With soft-reconfiguration inbound, edge keeps the raw copy. The filter applies between the two views."
+  - text: "Yes: the routes should vanish from received-routes"
+    why: "Received-routes is the pre-policy view by design."
+  - text: "Yes: cust should stop sending them"
+    why: "edge can't make cust stop; it can only refuse to accept them."
+```
+
+```quiz
+question: "Why is a customer's default route especially dangerous to accept?"
+choices:
+  - text: "It would attract every packet edge has no better route for, sending it through the customer"
+    correct: true
+    why: "A default route matches every destination, so any gap in edge's table would leak traffic into the customer."
+  - text: "Default routes crash BGP"
+    why: "BGP handles them fine; the harm is where traffic would go."
+  - text: "It replaces all of edge's other routes"
+    why: "Longer matches still win; the default only catches what nothing else matches."
+```
+
+## Implementation notes
+
+- **SR Linux 25.10 has no GTSM**, and its Access Control Lists (ACLs) can't match TTL. It can satisfy a GTSM peer by
+  sending TTL 255 (`multihop maximum-hops 255`), but only on connections it opens: its SYN-ACK
+  used TTL 64. Make the GTSM side `passive`. In multihop mode it also sources the session from
+  `system0` unless `transport local-address` says otherwise.
+- **SR Linux keychains default to `admin-state disable`.** A disabled keychain shows
+  `usable false` in `info from state / system authentication keychain <name>` and the router
+  sends no signature at all. TCP-MD5 keychains also require key index 1.
+- **SR Linux's candidate is shared.** A failed `commit now` leaves its changes in the candidate,
+  and the next session inherits them. Use `discard now` after a failed commit.
+- **FRR 10.4 supports TCP-MD5 (`password`) but not TCP-AO.** GTSM is applied to the session's own
+  socket with `IP_MINTTL`; drops show in `nstat` as `TcpExtTCPMinTTLDrop`.
+
+## Verify
+
+```console
+labctl check inet-session-hardening
+```
+
+## Further consideration
+
+1. GTSM needs both ends. You have 400 customer sessions on routers you don't control. How would
+   you roll GTSM out without breaking anyone, and how would you find the ones that can't do it?
+2. Many operators argue that TCP-MD5 on eBGP causes more outages (mismatched or lost keys) than it
+   prevents. When is it worth it, and what would make TCP-AO change that calculation?
+3. Should a bogon list live on every router or in a central policy system? How do you keep it
+   current as IANA reassigns space?
+4. GTSM stops attackers more than one hop away. Who is left, and what protects you from them?
+
+## Reference
+
+- [RFC 4953](https://www.rfc-editor.org/rfc/rfc4953): spoofed reset attacks against long-lived TCP sessions such as BGP (Part 1)
+- [RFC 5961 §3](https://www.rfc-editor.org/rfc/rfc5961#section-3): exact-sequence RST handling (Part 1)
+- [RFC 5082 §2](https://www.rfc-editor.org/rfc/rfc5082#section-2): GTSM, send TTL 255 and accept only 255 for directly connected peers (Part 2)
+- [RFC 2385](https://www.rfc-editor.org/rfc/rfc2385): TCP-MD5 signature option (Part 3)
+- [RFC 5925](https://www.rfc-editor.org/rfc/rfc5925) and [RFC 5926](https://www.rfc-editor.org/rfc/rfc5926): TCP-AO and its algorithms (Part 3)
+- [RFC 6890](https://www.rfc-editor.org/rfc/rfc6890): the special-purpose address registries behind bogon lists (Part 4)
+- [RFC 7454 §6.1, §9](https://www.rfc-editor.org/rfc/rfc7454#section-6.1): BGP operations and security: prefix filters, /24 and /48 limits, private AS numbers in paths (Going deeper: a complete bogon policy)
+- [RFC 7607](https://www.rfc-editor.org/rfc/rfc7607), [RFC 6793](https://www.rfc-editor.org/rfc/rfc6793), [RFC 5398](https://www.rfc-editor.org/rfc/rfc5398), [RFC 6996](https://www.rfc-editor.org/rfc/rfc6996), [RFC 7300](https://www.rfc-editor.org/rfc/rfc7300): AS 0, AS_TRANS, documentation, private-use and last ASNs (Going deeper: a complete bogon policy)
+- [Team Cymru: Bogon networks](https://www.team-cymru.com/bogon-networks): fullbogons, including RIR space not yet assigned, as BGP, DNS and HTTP feeds (Going deeper: a complete bogon policy)
+- [Linux ip-sysctl, `ip_local_port_range`](https://docs.kernel.org/networking/ip-sysctl.html): default ephemeral range 32768–60999 (Going deeper: blind reset)
+- [FRR BGP](https://docs.frrouting.org/en/latest/bgp.html): `ttl-security`, `passive`, `password`, prefix-lists (Tasks 1–3)
+- [SR Linux documentation](https://documentation.nokia.com/srlinux/): BGP multihop, transport local-address, keychains (Tasks 1–2)
+- [Nokia SR Linux YANG models v25.10.1, `srl_nokia-keychains.yang`](https://github.com/nokia/srlinux-yang-models/blob/v25.10.1/srlinux-yang-models/srl_nokia/models/system/srl_nokia-keychains.yang): keychain `type` enum includes `tcp-ao` in the release this lab runs
+- Wikipedia, [AS 7007 incident](https://en.wikipedia.org/wiki/AS_7007_incident): the 1997 de-aggregation leak (Part 4)
+- [Ubuntu security notice for CVE-2016-5696](https://ubuntu.com/security/CVE-2016-5696): challenge ACK rate in Linux before 4.7 (Going deeper: how many guesses a blind reset really takes)
+- [Kernel Newbies, Linux 6.7](https://kernelnewbies.org/Linux_6.7): adds TCP-AO, RFC 5925; released 7 January 2024 (Going deeper: inside TCP-AO)

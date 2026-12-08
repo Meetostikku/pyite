@@ -1,0 +1,404 @@
+# Fast failure detection with BFD
+
+## Scenario
+
+Four Area 0 routers carry traffic between host `h1` and host `h2` across a redundant diamond, all running FRRouting (FRR). Every Open Shortest Path First (OSPF) adjacency is `Full`, and the primary north path (`r1–r2–r4`, total cost `20`) carries all traffic while the south path (`r1–r3–r4`, cost `40`) waits as a backup. In this lab you bind **Bidirectional Forwarding Detection (BFD)** to OSPF on the north path so link failures trigger failover in seconds or sub-second instead of waiting for OSPF's 40-second Dead timer.
+
+| Node | Platform | Role | Loopback (Router ID) | Primary North Interfaces |
+|------|----------|------|----------------------|--------------------------|
+| `r1` | FRR | West edge | `10.255.0.1/32` | `eth2` `10.0.1.0/31` → r2 (cost 10) |
+| `r2` | FRR | North primary transit | `10.255.0.2/32` | `eth1` `10.0.1.1/31` → r1, `eth2` `10.0.3.0/31` → r4 |
+| `r4` | FRR | East edge | `10.255.0.4/32` | `eth1` `10.0.3.1/31` → r2 (cost 10) |
+
+## Concepts for this lab
+
+For the full breakdown of all five OSPF convergence stages — detection, Link-State Advertisement (LSA) origination, flooding, Shortest Path First (SPF), and Forwarding Information Base (FIB) update — read `ospf-reading-convergence-and-operations`. Everything you need for this lab is taught here.
+
+### Why OSPF Dead timers are too slow — and why fast Hellos are risky
+
+Total OSPF failover time is the sum of five stages: **failure detection + LSA origination + flooding + SPF calculation + FIB update**. When a router sits behind a Layer 2 switch or optical transport that drops frames while keeping Ethernet carrier up, OSPF waits for its **`RouterDeadInterval` (`40` seconds by default)** before declaring the neighbor down — dwarfing every other stage.
+
+Cranking OSPF Hello timers down to `100 ms` is a classic operational trap: OSPF runs in the router's control-plane Central Processing Unit (CPU) alongside database flooding and SPF calculation. Under heavy CPU load, a single busy second drops Hellos and tears down healthy adjacencies, turning a minor hiccup into a full network flap.
+
+### How BFD protects OSPF (RFC 5880 & RFC 5881)
+
+**Bidirectional Forwarding Detection (BFD, Request for Comments (RFC) 5880)** separates fast liveness checking from routing. Think of a smoke detector wired into a building's sprinkler system: a tiny, dedicated protocol checks the wire continuously (often offloaded to line-card hardware on physical routers) and notifies OSPF, Border Gateway Protocol (BGP), or static routes the instant packets stop arriving.
+
+```figure
+type: header
+title: BFD control packet (RFC 5880 §4.1), as sent on the r2–r4 session
+fields:
+  - {name: Version, short: Vers, bits: 3, value: 1, about: "BFD protocol version"}
+  - {name: Diagnostic, short: Diag, bits: 5, about: "Why the sender last changed state"}
+  - {name: State, short: Sta, bits: 2, about: "Sender's session state: Down, Init or Up"}
+  - {name: Poll, short: P, bits: 1, about: "Sender asks the peer to confirm its parameters"}
+  - {name: Final, short: F, bits: 1, about: "Answer to a Poll"}
+  - {name: Control Plane Independent, short: C, bits: 1, about: "BFD keeps running if the control plane restarts"}
+  - {name: Authentication Present, short: A, bits: 1, about: "An authentication section follows"}
+  - {name: Demand, short: D, bits: 1, about: "Sender uses Demand mode instead of Asynchronous mode"}
+  - {name: Multipoint, short: M, bits: 1, value: 0, about: "Reserved for point-to-multipoint BFD; zero here"}
+  - {name: Detect Mult, bits: 8, value: 3, highlight: true, about: "Missed packets tolerated before the session is declared down"}
+  - {name: Length, bits: 8, about: "Packet length in bytes"}
+  - {name: My Discriminator, bits: 32, about: "The sender's ID for this session"}
+  - {name: Your Discriminator, bits: 32, about: "The ID the sender has learned for the peer, or 0"}
+  - {name: Desired Min TX Interval, short: Desired Min TX, bits: 32, value: "300000", highlight: true, about: "Fastest transmit interval the sender wants, in microseconds"}
+  - {name: Required Min RX Interval, short: Required Min RX, bits: 32, value: "300000", about: "Fastest receive interval the sender can handle, in microseconds"}
+  - {name: Required Min Echo RX Interval, short: Min Echo RX, bits: 32, about: "Echo receive interval in microseconds; 0 means no Echo support"}
+```
+
+- **Transport and anti-spoofing:** Single-hop BFD runs over **User Datagram Protocol (UDP) port `3784`** with **Time to Live (TTL) = 255** (RFC 5881 §5). Because any packet routed across even one hop arrives with `TTL <= 254`, requiring `TTL = 255` drops off-link spoofing in a single check.
+- **Session states and discriminators:** Peers walk `Down → Init → Up` in Asynchronous Mode, tagging packets with 32-bit `My Discriminator` and `Your Discriminator` IDs so each side can demultiplex sessions cleanly.
+- **Timer negotiation (RFC 5880 §6.8):** Each router advertises its `Desired Min TX` (Transmit), `Required Min RX` (Receive), and `Detect Multiplier`. The slower side always sets the pace so neither peer is overwhelmed: `Effective TX = max(local Desired Min TX, remote Required Min RX)`, and `Detection Time = Effective TX × Detect Multiplier`.
+
+Step through a BFD session coming up on `r1`–`r2` once OSPF asks for it:
+
+```show
+title: BFD goes Down, Init, Up with discriminators
+text: OSPF on r1 eth2 and r2 eth1 registers the neighbor with bfdd, which starts a session.
+simplifies: Discriminator values are made up; packets really repeat every 300 ms and the three-way handshake takes under a second.
+start:
+  ports:
+    r1:eth2: {text: BFD Down, tone: muted}
+    r2:eth1: {text: BFD Down, tone: muted}
+simulate:
+  - caption: r1 sends a BFD Control packet, UDP destination port 3784 and TTL 255. It is Down, names itself with My Discriminator 11 and doesn't know r2's yet (0).
+    send:
+      - from: r1
+        to: r2
+        label: "BFD · Down"
+        color: "#1c7ed6"
+        pdu: {proto: BFD Control, State: Down, My Discr: 11, Your Discr: 0, Desired Min TX: 300 ms, Required Min RX: 300 ms, Detect Mult: 3, TTL: 255}
+        tag: [State, My Discr, Your Discr]
+  - caption: r2 hears a Down peer, moves to Init and answers, echoing r1's discriminator so r1 knows the reply is for this session.
+    send:
+      - from: r2
+        to: r1
+        label: "BFD · Init"
+        color: "#1c7ed6"
+        pdu: {proto: BFD Control, State: Init, My Discr: 22, Your Discr: 11, Desired Min TX: 300 ms, Required Min RX: 300 ms, Detect Mult: 3, TTL: 255}
+        new: [State, Your Discr]
+        tag: [State, My Discr, Your Discr]
+    ports: {r2:eth1: {text: BFD Init, tone: warn}}
+  - caption: r1 sees Init from a peer that knows it and goes Up; its next packet says so, and r2 goes Up too. Both now expect a packet every 300 ms.
+    send:
+      - from: r1
+        to: r2
+        label: "BFD · Up"
+        color: "#2b8a3e"
+        pdu: {proto: BFD Control, State: Up, My Discr: 11, Your Discr: 22, Desired Min TX: 300 ms, Required Min RX: 300 ms, Detect Mult: 3, TTL: 255}
+        new: [State, Your Discr]
+        tag: [State, My Discr, Your Discr]
+    ports: {r1:eth2: {text: BFD Up, tone: ok}, r2:eth1: {text: BFD Up, tone: ok}}
+  - caption: A packet that arrives with TTL below 255 must have been routed from off the link, so it is dropped. That one check stops a remote attacker faking BFD Down.
+    send:
+      - {path: [r4, r2], label: "spoofed BFD · TTL 254", pdu: {proto: BFD Control, State: Down, TTL: 254, Your Discr: 0}, tag: [TTL], color: "#c92a2a", drop: "TTL ≠ 255"}
+```
+
+For example, if Router A requests `300 ms` transmit and receive intervals with multiplier `3` while Router B enforces a `1000 ms` software floor with multiplier `3`, Router A slows its transmit rate to `max(300 ms, 1000 ms) = 1000 ms`, giving a **`3 s`** detection time (`1000 ms × 3`). When both peers support `300 ms` × `3` (like `bfdd`'s defaults on both ends of `r2–r4`), detection drops to **`900 ms`** — over 40× faster than OSPF's 40-second Dead timer.
+
+Because BFD acts as a shared client-server service, one BFD session per link can simultaneously protect OSPF, BGP, and static routes without duplicating keepalives. When three consecutive packets go missing, BFD alerts every registered client immediately so OSPF tears down the neighbor and floods a new Router Link-State Advertisement (Router-LSA). (Without strict mode, OSPF registers a neighbor with BFD only once it is up: FRR, for example, starts a neighbor's BFD session when the neighbor reaches `2-Way` (`ospf_bfd_trigger_event()` in `ospfd/ospf_bfd.c`). RFC 9355 Strict-Mode instead holds OSPF in `Init` until BFD is `Up` first.)
+
+<details class="deeper"><summary>Going deeper: what happens between "BFD Down" and the new route (RFC 5880, RFC 5882)</summary>
+
+When the detection time passes with nothing received, the router sets its session to Down with **Diagnostic 1** (Control Detection Time Expired) and tells every client that registered that neighbor. Other diagnostics tell a different story: `3` means the peer itself said Down, `7` means someone shut the session administratively. Read the diagnostic before you blame the link.
+
+RFC 5882 says what a client such as OSPF should do with the news: treat the neighbor as dead at once, as if its dead interval had expired, rather than wait for its own timers. From there it is the ordinary path: the neighbor leaves the table, the router re-originates its Router-LSA without the link, floods it, and every router runs SPF after its throttle delay.
+
+Two things BFD does **not** do. It does not bring an adjacency back: once the link works again, OSPF must re-form the adjacency through Hellos and a database exchange, and only then does BFD start a new session for it. And it adds nothing when the interface itself goes down: a pulled cable is reported by the interface at once, and OSPF reacts to that without BFD. BFD earns its keep on **silent** failures, where frames stop but the carrier stays up.
+
+A flapping BFD session can make OSPF flap with it. Some implementations offer dampening, holding a session down for a while after repeated flaps; without it, OSPF's LSA and SPF throttles (next lab) are what protect the rest of the area.
+
+Timer values are platform-dependent. Where BFD runs in software on the control-plane processor, the smallest interval it will negotiate depends on the platform, its processor and its load; where the forwarding hardware generates and checks the packets, much shorter intervals are possible. This lab's runs show what its own routers sustain; for a real network, use the vendor's documented minimum for the exact model and software release.
+
+</details>
+
+### Reading `show bfd peers` on FRR
+
+In `show bfd peers`, `Status: up` confirms the session is active and `peer <ip> vrf default interface <if>` identifies the neighbor and link. `Peer Type: dynamic` means a client protocol (OSPF here) asked for the session rather than a static `peer` line under `bfd`. Compare `Local timers` (what this router asks for) against `Remote timers` (what the neighbor advertises): in this lab both north links negotiate `300 ms × 3 = 900 ms`. If one side raised its receive interval to `1000 ms`, the other would show `Remote timers` `Receive interval: 1000ms` and slow its transmissions to match, for `1000 ms × 3 = 3 s` detection (the "what if" after Task 1 tries exactly that). `show ip ospf interface eth2` adds a `BFD:` line showing that OSPF on that interface is a BFD client.
+
+## Before you start
+
+- `ospf-external-stub-nssa-nssa-frr`: OSPF databases, Router-LSAs, and SPF path selection.
+- `routing-bfd-frr`: BFD timers and detection multipliers.
+
+## Fast failure detection with BFD
+
+```mermaid
+sequenceDiagram
+  participant R1 as r1
+  participant R2 as r2
+  R1->>R2: BFD Control (UDP 3784, Up)
+  R2->>R1: BFD Control (UDP 3784, Up)
+  Note over R1,R2: Link fails — 3 missed BFD packets
+  R1->>R1: BFD tells OSPF: neighbor down!
+  R1->>R1: Re-originate Router-LSA + run SPF → south path
+```
+
+First confirm `h1 → h2` currently crosses the primary north path (`r1–r2–r4`) using **Traceroute h1 → h2** in **Tests**.
+
+**Predict.** On `r1` you will write the timers out in a BFD profile (`300 ms` × multiplier `3`); `r2` and `r4` just enable `ip ospf bfd` and keep `bfdd`'s defaults. Will `r1–r2` and `r2–r4` end up with the same detection time, and what is it?
+
+**Task 1.** Enable BFD for OSPF on the primary north path (`r1–r2` and `r2–r4`). On `r1`, create BFD profile `north` (`300 ms` transmit and receive, multiplier `3`) and bind OSPF on `eth2` to it; on `r2` and `r4`, enable `ip ospf bfd` with the defaults:
+
+```on:r1
+configure terminal
+bfd
+ profile north
+  transmit-interval 300
+  receive-interval 300
+  detect-multiplier 3
+ exit
+exit
+interface eth2
+ ip ospf bfd
+ ip ospf bfd profile north
+exit
+end
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    interface GigabitEthernet1
+     bfd interval 300 min_rx 300 multiplier 3
+     ip ospf bfd
+  doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr3-fwd/ospf/ospf-configuration-guide/ospf.html
+junos:
+  cmd: |
+    set protocols ospf area 0.0.0.0 interface ge-0/0/0.0 bfd-liveness-detection minimum-interval 300 multiplier 3
+  doc: https://juniper.net/documentation/us/en/software/junos/ospf/topics/ref/statement/interface-edit-protocols-ospf.html
+sros:
+  cmd: |
+    /configure router "Base" ospf 0 area 0.0.0.0 interface "to-r2" bfd-liveness ipv4
+  doc: https://documentation.nokia.com/sr/23-10-2/books/unicast-routing-protocols/ospf-unicast-routing-protocols.html
+```
+
+```on:r2
+configure terminal
+interface eth1
+ ip ospf bfd
+exit
+interface eth2
+ ip ospf bfd
+exit
+end
+```
+
+```on:r4
+configure terminal
+interface eth1
+ ip ospf bfd
+exit
+end
+```
+
+Inspect the BFD sessions on `r2` and `r1`:
+
+```on:r2
+show bfd peers
+```
+
+```on:r1
+show bfd peers
+show ip ospf interface eth2
+```
+
+Look closely at the negotiated timers on `r2`:
+
+```text
+BFD Peers:
+    peer 10.0.1.0 vrf default interface eth1
+        ID: 74520799
+        Remote ID: 2813664468
+        Active mode
+        Status: up
+        Uptime: 9 second(s)
+        Diagnostics: ok
+        Remote diagnostics: ok
+        Peer Type: dynamic
+        RTT min/avg/max: 0/0/0 usec
+        Local timers:
+            Detect-multiplier: 3
+            Receive interval: 300ms
+            Transmission interval: 300ms
+            Echo receive interval: 50ms
+            Echo transmission interval: disabled
+        Remote timers:
+            Detect-multiplier: 3
+            Receive interval: 300ms
+            Transmission interval: 300ms
+            Echo receive interval: 50ms
+```
+
+**Measure convergence (optional drill):** Start **Paced ping h1 → h2 (failover drill, 8 s)** from **Tests** (`10 packets/s`, so each dropped packet equals `100 ms` of outage). While it runs, right-click `r1–r2` on the topology and choose **Take link down (pull the cable)**, wait 3 seconds, then choose **Bring link up**. Open **Flows → History** afterwards to see the exact millisecond OSPF flooded its updated Router-LSA and shifted traffic to `r3`.
+
+Step through what BFD does in that drill, packet by packet:
+
+```show
+title: "BFD keepalives (UDP 3784) protecting the primary north path"
+text: "After Task 1, Live mode animates real BFD UDP 3784 packets on r1:eth2. Simulate steps through BFD on r1–r2 detecting a failure and OSPF moving h1's traffic to r3."
+live: {link: "r1:eth2", filter: "udp port 3784", label: "BFD Up", color: "#1c7ed6"}
+simulate:
+  - caption: "BFD runs beside OSPF on r1–r2, Control packets with UDP destination port 3784 and TTL 255. r1's profile asks for 300 ms and r2 uses bfdd's default, also 300 ms, so both send every 300 ms with multiplier 3."
+    send:
+      - {from: r1, to: r2, label: "BFD (UDP 3784)", color: "#1c7ed6", pdu: {proto: BFD Control, Dst port: UDP 3784, State: Up, Desired Min TX: 300 ms, Required Min RX: 300 ms, Detect Mult: 3, TTL: 255}, tag: [State, Desired Min TX]}
+      - {from: r2, to: r1, label: "BFD (UDP 3784)", color: "#1c7ed6", at: 0.4, pdu: {proto: BFD Control, Dst port: UDP 3784, State: Up, Desired Min TX: 300 ms, Required Min RX: 300 ms, Detect Mult: 3, TTL: 255}, tag: [State, Desired Min TX]}
+  - caption: "h1's traffic with destination address h2 crosses the north path, r1–r2–r4, the lowest-cost path."
+    send:
+      - {path: [h1, r1, r2, r4, h2], label: "h1 → h2 (north)", color: "#e8590c"}
+  - caption: "The r1–r2 link stops carrying packets. After three missed intervals, 900 ms, r1's BFD session expires with Diagnostic 1 (detection time expired). Its Down packet can't cross the dead link, but bfdd tells OSPF on r1 at once, instead of OSPF waiting out its 40-second dead interval."
+    links: {r1:eth2: down}
+    send:
+      - {from: r1, to: r2, label: "Link failure → BFD Down!", color: "#c92a2a", drop: "link down", pdu: {proto: BFD Control, State: Down, Diag: 1 (detection time expired)}, new: [State, Diag], tag: [State, Diag]}
+    ports: {r1:eth2: {text: "BFD down", tone: bad}}
+  - caption: "OSPF on r1 drops r2 as a neighbor, re-originates its Router-LSA without the r1–r2 link and runs SPF. The south path via r3 is now best, and h1's traffic reroutes."
+    send:
+      - {path: [h1, r1, r3, r4, h2], label: "Traffic reroutes via r3", color: "#2b8a3e"}
+```
+
+### What happened
+
+BFD brought up sessions on both north links automatically: OSPF registered each neighbor with FRR's BFD daemon `bfdd`, which runs the sessions and calls OSPF back on a failure. Both links negotiated `300 ms × 3 = 900 ms` detection: `r1`'s profile spells out the same values that `bfdd` uses by default. That is about 44× faster than OSPF's 40-second Dead timer.
+
+The numbers are negotiated, not simply configured (RFC 5880 §6.8.3): each side transmits no faster than the *slower* of its own `transmit-interval` and the peer's `receive-interval`, and detects a failure after the peer's interval × the peer's multiplier. So a router that can only receive every second slows its neighbor down too.
+
+**Try a quick "what if":** on `r1`, raise the profile's `receive-interval` to `1000`, then look at `show bfd peers` on `r2` again:
+
+```on:r1
+configure terminal
+bfd
+ profile north
+  receive-interval 1000
+ exit
+exit
+end
+```
+
+`r2` now shows `r1`'s new value under **Remote timers**:
+
+```text
+BFD Peer:
+    peer 10.0.1.0 vrf default interface eth1
+        ID: 74520799
+        Remote ID: 2813664468
+        Active mode
+        Status: up
+        Uptime: 15 second(s)
+        Diagnostics: ok
+        Remote diagnostics: ok
+        Peer Type: dynamic
+        RTT min/avg/max: 0/0/0 usec
+        Local timers:
+            Detect-multiplier: 3
+            Receive interval: 300ms
+            Transmission interval: 300ms
+            Echo receive interval: 50ms
+            Echo transmission interval: disabled
+        Remote timers:
+            Detect-multiplier: 3
+            Receive interval: 1000ms
+            Transmission interval: 300ms
+            Echo receive interval: 50ms
+```
+
+`show bfd peer` lists the values each side *configured*. The rate actually used comes from the pair (RFC 5880 §6.8.3): `r2` may not transmit faster than `r1` will receive, so it slows to one packet per `1000 ms`, and `r1` now detects a dead `r2` only after `1000 ms × 3 = 3 s`. In the other direction nothing changed: `r1` still sends every `300 ms`, so `r2` keeps its `900 ms` detection. One slow receiver is enough to slow down failure detection on its side of the link.
+
+Put it back (`receive-interval 300`) before you move on. Many hardware routers can run BFD in an Application-Specific Integrated Circuit (ASIC) or Field-Programmable Gate Array (FPGA), where the shortest supported interval depends on the model and release (see the vendor's documentation). Software BFD like `bfdd` in a container depends on the processor and how promptly the scheduler runs it, so the interval that stays reliable depends on the host and its load; this lab's runs show what holds here.
+
+Step through the failover drill and the "what if" on `r1`–`r2`:
+
+```show
+title: 900 ms to notice, then OSPF reroutes via r3
+text: The r1–r2 link stops passing packets. BFD runs 300 ms × 3 on both north links.
+simplifies: The LSA throttle and SPF delay are compressed into one step; the what-if runs on the same link afterwards.
+simulate:
+  - caption: Traffic from h1 with destination h2 takes the north path, cost 20, while BFD packets cross r1–r2 every 300 ms.
+    send:
+      - {path: [h1, r1, r2, r4, h2], label: "dst 192.168.2.10", color: "#e8590c"}
+      - {from: r1, to: r2, label: "BFD · Up", color: "#1c7ed6", pdu: {proto: BFD Control, State: Up, My Discr: 11, Your Discr: 22, Desired Min TX: 300 ms, Detect Mult: 3}, tag: [State]}
+  - caption: You pull the r1–r2 cable. Nothing arrives at r1 from r2 any more.
+    links: {r1:eth2: down}
+    send: [{from: r2, to: r1, label: "BFD · Up", pdu: {proto: BFD Control, State: Up, My Discr: 22, Your Discr: 11, Desired Min TX: 300 ms, Detect Mult: 3}, tag: [State], color: "#1c7ed6", drop: link down}]
+  - caption: After 3 missed packets, 900 ms, bfdd declares the session Down and calls OSPF, which drops r2 at once instead of waiting 40 seconds.
+    ports: {r1:eth2: {text: BFD Down, tone: bad}}
+  - caption: r1 floods a new Router-LSA without the r2 link, runs SPF and moves traffic to the south path via r3, cost 40.
+    send:
+      - from: r1
+        to: r3
+        label: "LSU · r1 Router-LSA"
+        color: "#1c7ed6"
+        pdu: {proto: OSPF LS Update, Router ID: 10.255.0.1, LSA: Router-LSA 10.255.0.1, Links: "r3 (p2p), stubs", Removed: r2 link}
+        tag: [LSA, Removed]
+      - {path: [h1, r1, r3, r4, h2], label: "dst 192.168.2.10", color: "#e8590c", at: 0.6}
+  - caption: "What if, with the link back up: r1's profile asks for receive-interval 1000. r2 may not send faster than r1 will receive, so it slows to 1000 ms, and r1 now needs 3 s to notice a dead r2. r1 still sends every 300 ms, so r2 keeps 900 ms."
+    links: {r1:eth2: up}
+    send:
+      - {from: r1, to: r2, label: "BFD · RX 1000", color: "#1c7ed6", pdu: {proto: BFD Control, State: Up, Desired Min TX: 300 ms, Required Min RX: 1000 ms, Detect Mult: 3}, new: [Required Min RX], tag: [Required Min RX]}
+    ports: {r1:eth2: {text: detect 3 s, tone: warn}, r2:eth1: {text: detect 900 ms, tone: ok}}
+```
+
+```quiz
+question: "Both north links run `300 ms × 3`. How long after the `r1`–`r2` link silently fails does OSPF on `r1` drop `r2`?"
+choices:
+  - text: "About 900 ms, when BFD misses three packets"
+    correct: true
+    why: "Detection time is the peer's interval times the peer's multiplier, 300 ms × 3. BFD then tells OSPF at once."
+  - text: "40 seconds, the OSPF dead interval"
+    why: "That's what happens without BFD. With BFD registered, OSPF doesn't wait for its own timer."
+  - text: "300 ms, after the first missed packet"
+    why: "One lost packet is normal noise. BFD waits for the detect multiplier, 3, in a row."
+```
+
+```quiz
+question: "In the \"what if\", `r1` raises its `receive-interval` to 1000 ms. Whose detection time gets slower?"
+choices:
+  - text: "r2's, because r2 now receives more slowly"
+    why: "r2's receive setting didn't change, and r1 still sends every 300 ms, so r2 still detects in 900 ms."
+  - text: "r1's: r2 must slow its packets to 1000 ms, so r1 needs 3 s to notice"
+    correct: true
+    why: "Each side transmits no faster than the peer's required receive interval. r2's packets slow down, and r1's detection is 1000 ms × 3."
+  - text: "Both, because BFD timers are shared by the session"
+    why: "BFD negotiates each direction separately; only the direction towards the slow receiver slows down."
+```
+
+```quiz
+question: "Why does single-hop BFD insist on TTL 255?"
+choices:
+  - text: "So the packet can cross up to 255 routers"
+    why: "Single-hop BFD never crosses a router. 255 is a check, not a budget."
+  - text: "A packet with TTL 255 can only have come from a directly connected sender"
+    correct: true
+    why: "Every router hop lowers the TTL, so anything below 255 was routed from elsewhere and is dropped (RFC 5881 §5)."
+  - text: "It makes BFD packets higher priority"
+    why: "TTL has nothing to do with queuing priority; it is purely an anti-spoofing check here."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check ospf-convergence-bfd-frr
+```
+
+## Security lens
+
+- Because BFD runs over UDP port 3784 without authentication by default, an on-path attacker who injects a single spoofed BFD packet with `State: Down` can tear down an OSPF adjacency in milliseconds — far faster than attacking OSPF Hellos.
+- Notice it: `show bfd peers` (and `show bfd peers counters`) shows unexpected session down counts or diagnostic `Neighbor Signaled Session Down`.
+- Stop it: enforce Generalized Time to Live (TTL) Security Mechanism (`TTL = 255`, RFC 5881 §5, required by single-hop BFD) so off-link spoofing is dropped, and enable BFD authentication or hardware-level link encryption (MACsec) on untrusted transport.
+
+## Further consideration
+
+1. Standard BFD for OSPF waits until an adjacency is `Full` before registering BFD — so if a flapping link has broken forwarding, OSPF can still flap `Init → Full → Down` repeatedly. How does **RFC 9355 (OSPF BFD Strict-Mode)** hold OSPF in `Init` until BFD is `Up` first?
+2. Why does single-hop BFD require `TTL = 255` on incoming packets, and what attack does that single check stop?
+
+## Reference
+
+- [RFC 5880 §4.1 & §6.8](https://www.rfc-editor.org/rfc/rfc5880#section-4.1): Bidirectional Forwarding Detection (BFD) timers and multiplier
+- [RFC 5881 §5](https://www.rfc-editor.org/rfc/rfc5881#section-5): Single-hop BFD `TTL = 255` security check
+- [RFC 9355](https://www.rfc-editor.org/rfc/rfc9355): OSPF BFD Strict-Mode
+- [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/latest/ospfd.html): `ip ospf bfd` and `ip ospf bfd profile`
+- [FRRouting 10.4 BFD Documentation](https://docs.frrouting.org/en/latest/bfd.html): `bfd` profiles and `show bfd peers`
+- [RFC 5880 §4.1, §6.8.3](https://www.rfc-editor.org/rfc/rfc5880#section-4.1): Diagnostic codes, packet length, one-second minimum while not Up
+- [RFC 5882](https://www.rfc-editor.org/rfc/rfc5882): Generic application of BFD: clients emulate a timeout when BFD goes Down
+- [FRR `ospfd/ospf_bfd.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_bfd.c): `ospf_bfd_trigger_event()` installs the BFD session when the neighbor reaches 2-Way

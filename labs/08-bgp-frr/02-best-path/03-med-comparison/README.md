@@ -1,0 +1,305 @@
+# MED and the always-compare-med rule
+
+## Scenario
+
+Both border routers in Autonomous System (AS) 65001, `edge1` and `edge2` (FRRouting (FRR)), receive `198.51.102.0/24` from two different upstream providers: `isp1` (AS 65100) advertises it with Multi-Exit Discriminator (`MED`) `200`, while `isp2` (AS 65200) advertises `MED 50`. Yet `edge1` still picks `isp1`. In this lab you see why Border Gateway Protocol (BGP) ignores cross-AS `MED` by default and enable `always-compare-med` consistently on both border routers.
+
+| Node | Platform | Role / AS | Received `MED` for `198.51.102.0/24` |
+|---|---|---|---|
+| `edge1` | FRR | Primary border, AS 65001 | `200` from `isp1` (`eth1`), `50` from `isp2` (`eth2`), `50` over iBGP from `edge2` |
+| `edge2` | FRR | Secondary border, AS 65001 | `50` from `isp2` (`eth2`), iBGP from `edge1` |
+
+## Concepts for this lab
+
+After `LOCAL_PREF`, `AS_PATH` length, and `ORIGIN` tie (`bgp-best-path-as-path-prepending-frr`), Step 5 of the BGP decision waterfall compares **Multi-Exit Discriminator (`MED`)** (Attribute Type `4`, optional non-transitive, 32-bit unsigned integer, Request for Comments (RFC) 4271 §5.1.4). When two ASes connect at multiple links (for example, East Coast and West Coast peering points), `MED` lets one AS signal which entry link is closer to the destination.
+
+Lower `MED` wins, implementing **cold-potato routing** — your AS carries traffic farther across its own backbone to hand packets to the neighbor at the link *it* prefers (the opposite of Step 7's hot-potato routing). RFC 4271 §5.1.4 lets a router pass a received `MED` on over Internal BGP (iBGP), so every border router in your AS sees the same value, and forbids passing it to any other AS: a `MED` only ever means something between two neighbors.
+
+Two subtle RFC rules govern how `MED` is compared:
+
+- **Same-neighbor-AS guard (RFC 4271 §9.1.2.2(c)):** By default, a router compares `MED` **only** between paths learned from the same neighboring AS, because two independent ASes can derive `MED` from completely incompatible scales (one from Interior Gateway Protocol (IGP) cost, another from latency). On `198.51.102.0/24`, `isp1` (AS `65100`) sends `MED 200` and `isp2` (AS `65200`) sends `MED 50`; because `65100 != 65200`, `edge1` skips Step 5 entirely and falls through to Router ID (`10.255.0.3 < 10.255.0.4`), picking `isp1`.
+- **`always-compare-med` and oscillation risk:** Enabling **`always-compare-med`** lifts that guard so `edge1` compares `50 < 200` directly across AS `65100` and AS `65200`. However, every router in your AS **must** use the same setting: if `edge1` compares cross-AS `MED` while `edge2` does not, the two routers can choose different exits for the same prefix and bounce packets between them. (The default per-AS rule has its own hazard, non-transitive preference, which the fold below works through.)
+- **Missing `MED`:** By default, a route arriving with no `MED` attribute is treated as `MED = 0` (the best possible value), unless `bgp bestpath med missing-as-worst` is enabled to treat missing `MED` as infinity (`4294967295`).
+
+In FRR, `MED` appears as `metric` in `show bgp ipv4 unicast 198.51.102.0/24` (`Origin IGP, metric 200, ...`) and in the `Metric` column of the table view, which is blank when no `MED` arrived. Don't confuse it with `(metric 20)` after an iBGP next hop: that one is the IGP cost to reach the next hop, the number Step 7 compares. Before Task 1, `isp1` wins with `best (Router ID)`; afterwards `isp2` wins, but the label reads `best (Peer Type)`, because the winner's last pairwise comparison was against `edge2`'s iBGP copy. The `metric` values are the evidence that Step 5 decided `isp1`'s fate. For the full decision waterfall, see `bgp-reading-ibgp-and-best-path`.
+
+## Before you start
+
+- `bgp-best-path-as-path-prepending-frr`: `AS_PATH` length and `ORIGIN` tie-breakers.
+
+## `MED` and the same-neighbor-AS rule
+
+When two ASes connect at more than one link, **Multi-Exit Discriminator (`MED`)** (Request for Comments (RFC) 4271 §5.1.4) lets one AS say "please enter through this link instead of that one." Lowest `MED` wins at **Step 5** — known as **cold-potato routing**, because the sender holds traffic slightly longer to honor its neighbor's preferred entry point.
+
+There is one crucial guard in **RFC 4271 §9.1.2.2(c)**: by default, a router compares `MED` **only between paths learned from the same neighboring AS**. Comparing `MED 200` from AS 65100 against `MED 50` from AS 65200 is like comparing Fahrenheit to Celsius — one provider might set `MED` from latency in microseconds while the other uses hop counts.
+
+Inspect `198.51.102.0/24` on `edge1` right now:
+
+```on:edge1
+show bgp ipv4 unicast 198.51.102.0/24
+```
+
+```text
+  65100 65300
+    10.0.1.1 from 10.0.1.1 (10.255.0.3)
+      Origin IGP, metric 200, valid, external, best (Router ID)
+  65200 65300
+    10.0.2.1 from 10.0.2.1 (10.255.0.4)
+      Origin IGP, metric 50, valid, external
+  65200 65300
+    10.255.0.2 (metric 20) from 10.255.0.2 (10.255.0.2)
+      Origin IGP, metric 50, localpref 100, valid, internal
+```
+
+Because `65100 != 65200`, `edge1` skipped Step 5 when comparing `isp1` with `isp2` and fell through to Router ID (`10.255.0.3 < 10.255.0.4`), picking `isp1` despite its higher `MED`. Notice that `MED 50` also arrived over iBGP from `edge2`: `edge2` passes the `MED` it received from `isp2` on to `edge1` unchanged, which is how every border router in an AS sees the same value. `edge2` is in the same position, choosing its direct `isp2` path over `edge1`'s `isp1` path at Step 6 (`eBGP > iBGP`), not because of `MED`.
+
+Step through why the lower MED lost:
+
+```show
+title: MED from two different ASes is not compared
+text: Simulated. edge1 choosing a path for 198.51.102.0/24 before Task 1.
+tables:
+  "edge1: 198.51.102.0/24":
+    columns: [via, neighbor AS, MED, result]
+    rows: []
+simulate:
+  - caption: isp1 (AS 65100) sends the prefix with MED 200, and isp2 (AS 65200) sends it with MED 50.
+    send:
+      - {from: isp1, to: edge1, label: "102/24 MED 200", color: "#2b8a3e"}
+      - {from: isp2, to: edge1, label: "102/24 MED 50", color: "#2b8a3e"}
+    tables: {"edge1: 198.51.102.0/24": {set: [[isp1, "65100", "200", candidate], [isp2, "65200", "50", candidate]]}}
+  - caption: LOCAL_PREF, AS_PATH length and ORIGIN all tie. At step 5, the neighbor ASes differ, so edge1 skips MED entirely. 50 and 200 may be on unrelated scales.
+    ports: {edge1:eth1: {text: MED skipped, tone: muted}, edge1:eth2: {text: MED skipped, tone: muted}}
+  - caption: Peer type and IGP cost tie too, so router ID decides. isp1's 10.255.0.3 is lower, and isp1 wins despite its higher MED.
+    ports: {edge1:eth1: {text: "best: router ID", tone: ok}, edge1:eth2: null}
+    tables: {"edge1: 198.51.102.0/24": {set: [[isp1, "65100", "200", "best (router ID)"], [isp2, "65200", "50", lost at step 9]]}}
+```
+
+Here is what Task 1 changes on `edge1` for the same two routes:
+
+```show
+title: Enabling always-compare-med lets MED 50 (isp2) beat MED 200 (isp1)
+text: After Task 1 enables always-compare-med on both edge1 and edge2, AS65001 compares MED across AS65100 and AS65200 consistently.
+tables:
+  "edge1: 198.51.102.0/24":
+    columns: [via, neighbor AS, MED, result]
+    rows:
+      - [isp1, "65100", "-", "-"]
+      - [isp2, "65200", "-", "-"]
+simulate:
+  - caption: isp1 advertises 198.51.102.0/24 with MED 200, its hint that this entrance is the less preferred one.
+    send:
+      - {from: isp1, to: edge1, label: "198.51.102.0/24 MED=200 (AS65100)", color: "#c92a2a", pdu: {proto: BGP UPDATE, NLRI: 198.51.102.0/24, AS_PATH: 65100 65300, MED: "200"}, tag: [MED, AS_PATH]}
+    tables: {"edge1: 198.51.102.0/24": {set: [[isp1, "65100", "200", "-"]]}}
+  - caption: isp2 advertises the same prefix with MED 50. Both paths tie on LOCAL_PREF, AS_PATH length and ORIGIN, so MED is next.
+    send:
+      - {from: isp2, to: edge1, label: "198.51.102.0/24 MED=50 (AS65200)", color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 198.51.102.0/24, AS_PATH: 65200 65300, MED: "50"}, tag: [MED, AS_PATH]}
+    tables: {"edge1: 198.51.102.0/24": {set: [[isp2, "65200", "50", "-"]]}}
+  - caption: Normally MED is only compared between paths from the same neighbor AS. With always-compare-med, edge1 compares them anyway, and the lower MED, 50, wins.
+    tables: {"edge1: 198.51.102.0/24": {set: [[isp1, "65100", "200", "lost: MED"], [isp2, "65200", "50", best]]}}
+    ports: {edge1:eth2: {text: "best: MED 50", tone: ok}}
+  - caption: edge1 tells edge2 about its new best path over iBGP. MED rides along, so edge2 can make the same comparison.
+    send:
+      - {from: edge1, to: edge2, label: "iBGP UPDATE best=isp2 (MED 50)", color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 198.51.102.0/24, AS_PATH: 65200 65300, MED: "50", NEXT_HOP: 10.255.0.1}, tag: [MED, NEXT_HOP]}
+```
+
+**Predict:** Why must you configure `always-compare-med` on **both** `edge1` and `edge2` rather than on `edge1` alone?
+
+**Task 1.** Enable `always-compare-med` on both `edge1` and `edge2`:
+
+```on:edge1
+configure terminal
+router bgp 65001
+ bgp always-compare-med
+exit
+end
+```
+
+```on:edge2
+configure terminal
+router bgp 65001
+ bgp always-compare-med
+exit
+end
+```
+
+FRR re-runs best-path selection as soon as the setting changes; no session reset is needed, because `MED` is already stored on every path. Verify that `edge1` now selects `isp2` (`eth2`, `MED 50`) for `198.51.102.0/24`:
+
+```on:edge1
+show bgp ipv4 unicast 198.51.102.0/24
+show ip route 198.51.102.0/24
+```
+
+```vendors
+ios-xe:
+  cmd: show bgp ipv4 unicast 198.51.102.0/24
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
+junos:
+  cmd: show route protocol bgp 198.51.102.0/24 detail
+  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+```
+
+```text
+  65200 65300
+    10.0.2.1 from 10.0.2.1 (10.255.0.4)
+      Origin IGP, metric 50, valid, external, best (Peer Type)
+  65200 65300
+    10.255.0.2 (metric 20) from 10.255.0.2 (10.255.0.2)
+      Origin IGP, metric 50, localpref 100, valid, internal
+  65100 65300
+    10.0.1.1 from 10.0.1.1 (10.255.0.3)
+      Origin IGP, metric 200, valid, external
+
+Routing entry for 198.51.102.0/24
+  Known via "bgp", distance 20, metric 50, best
+  * 10.0.2.1, via eth2, weight 1
+```
+
+`isp1`'s path (`metric 200`) dropped to the bottom; `isp2` (`metric 50`) won the `MED` comparison and then beat `edge2`'s iBGP copy at Step 6. The routing table even carries the `MED` as its route `metric 50`. On `edge2`, `show bgp ipv4 unicast 198.51.102.0/24` now lists `edge1`'s iBGP path as `65200 65300` with `metric 50`, since `edge1`'s new best path also goes through `isp2`.
+
+### What happened
+
+`always-compare-med` lifted RFC 4271 §9.1.2.2(c)'s same-neighbor-AS guard, so `edge1` compared `MED 50` (AS 65200) directly against `MED 200` (AS 65100), flipped `198.51.102.0/24` to `isp2`, and sent the new best path to `edge2` over Internal Border Gateway Protocol (iBGP). Enabling the same knob on `edge2` keeps both border routers using one consistent rule set so they cannot disagree or loop packets.
+
+```show
+title: always-compare-med on both border routers
+text: Simulated, in the order Task 1 produced it.
+tables:
+  "198.51.102.0/24 best path":
+    columns: [router, best via, why]
+    rows:
+      - [edge1, isp1, "router ID"]
+simulate:
+  - caption: With always-compare-med, edge1 compares MED across the two ASes. 50 beats 200, so isp2 wins at step 5 and then beats edge2's iBGP copy at step 6.
+    ports: {edge1:eth2: {text: "best: MED 50", tone: ok}, edge1:eth1: {text: "lost: MED", tone: muted}}
+    tables: {"198.51.102.0/24 best path": {set: [[edge1, isp2, "MED 50 < 200"]]}}
+  - caption: edge1 sends its new best path to edge2 over iBGP, so both border routers agree on how AS 65001 leaves for this prefix.
+    send: [{from: edge1, to: edge2, label: "iBGP: best via isp2", color: "#2b8a3e"}]
+    tables: {"198.51.102.0/24 best path": {set: [[edge2, isp2, "same rule as edge1"]]}}
+  - caption: h1's traffic for 198.51.102.0/24 now leaves AS 65001 through isp2, the entry AS 65200 asked for with the lower MED.
+    send: [{path: [h1, edge1, isp2, dst], label: "dst 198.51.102.1", color: "#e8590c"}]
+```
+
+<details class="deeper"><summary>Going deeper: cross-AS MED oscillation and deterministic-med</summary>
+
+**The default rule makes preference non-transitive.** Because `MED` is compared only between paths
+from the same neighbor AS, "A beats B" and "B beats C" no longer imply "A beats C". A worked example
+with three paths to one prefix, everything above `MED` tied:
+
+| Path | Neighbor AS | `MED` | IGP cost to next hop |
+|---|---|---|---|
+| A | 65100 | 10 | 5 |
+| B | 65100 | 5 | 30 |
+| C | 65200 | none | 10 |
+
+- B beats A: same neighbor AS, and `MED` 5 < 10.
+- C beats B: different ASes, so `MED` is skipped and IGP cost decides, 10 < 30.
+- A beats C: again `MED` is skipped, and IGP cost 5 < 10.
+
+There is no "best" that beats both others. A router comparing in arrival order picks whichever path
+survives its sequence of duels, so its answer depends on timing. Worse, with route reflectors each
+router sees only some of the paths: the reflector's choice changes what clients advertise, which
+changes what the reflector sees, and the network can flip between answers forever. RFC 3345
+documents this **persistent MED oscillation**.
+
+Two fixes exist. **Deterministic MED** compares `MED` inside each neighbor-AS group first (B wins
+group 65100), then compares group winners on the later steps (C beats B on IGP cost): always C,
+regardless of order. **always-compare-med**, set on every router, makes `MED` a total order (C's
+missing `MED` counts as 0, so C wins). Neither is a cure-all: RFC 4451 §3.3 and §4.1 warn about comparing MEDs between ASes,
+and for the reflector case RFC 3345 §2.3 prefers IGP metrics that keep intra-cluster links cheaper
+than inter-cluster ones, calling always-compare-med "probably a bad idea".
+
+**Pairwise order matters:** because FRR compares paths one pair at a time in the order they arrived, same-AS `MED` comparisons can give different winners depending on that order when three or more paths from two ASes are involved. `bgp deterministic-med` makes FRR group paths by neighbor AS first, pick the best of each group by `MED`, and only then compare the group winners, so the result no longer depends on arrival order. Many operators turn it on everywhere together with (or instead of) `always-compare-med`.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: where MED values come from, and who honours them</summary>
+
+**How a network sets `MED`.** A common recipe is "`MED` = my IGP cost from this border router to the
+destination" (RFC 4451 §4.1 notes that speakers often derive MED from the IGP metric). If AS 65200 connects to you in two cities and the destination sits near city A, its
+border router in city A advertises a low `MED` and the one in city B a high one. If you honour it,
+you carry the traffic to city A on *your* backbone and AS 65200 carries it only a short way. That
+is why honouring `MED` is called cold-potato routing: it costs you backbone capacity and saves your
+neighbor's.
+
+**On the wire.** `MED` is attribute type 4, a 4-byte unsigned number (0 to 4,294,967,295), flagged
+optional non-transitive. It travels on the eBGP session to the neighbor, may be carried across that
+neighbor's iBGP, and is never passed to a third AS. A router that re-advertises the route to another
+AS either sends no `MED` or a new one of its own.
+
+**Who honours it.** Only networks that agreed to. A provider may honour a customer's `MED` as
+part of the service, and between two peers it is a matter for the peering agreement. A network that
+doesn't want to honour it can remove or reset received `MED`s on import (RFC 3345 §2.3 lists not
+accepting MEDs as one workaround), so a neighbor can't make it carry traffic further than it would like. That is also the first line of
+defence against the abuse in the Security lens: a `MED` you've overwritten can't attract anything.
+
+**Towards your own customers.** Providers use `MED` in the other direction too: they set it on the
+routes they send a dual-homed customer, so the customer's traffic enters the provider at the nearer
+of its two links.
+
+</details>
+
+```quiz
+question: "Before Task 1, why did `edge1` pick `isp1` (MED 200) over `isp2` (MED 50) for `198.51.102.0/24`?"
+choices:
+  - text: "Higher MED wins"
+    why: "Lowest MED wins. MED simply wasn't compared here."
+  - text: "The paths come from different neighbor ASes, so MED was skipped and router ID decided"
+    correct: true
+    why: "RFC 4271 compares MED only between paths from the same neighbor AS. Everything else tied, so isp1's lower router ID won."
+  - text: "MED isn't carried over eBGP"
+    why: "MED is sent to a neighboring AS over eBGP; that's its whole purpose. It's just not passed on beyond that neighbor."
+```
+
+```quiz
+question: "Why turn on `always-compare-med` on both `edge1` and `edge2` rather than just `edge1`?"
+choices:
+  - text: "It's an OPEN capability that both ends must agree on"
+    why: "It's a local best-path setting, not negotiated in OPEN, and FRR applied it without any session reset. That's exactly why routers can silently disagree."
+  - text: "Routers in one AS that compare differently can choose different best paths, which leads to inconsistent forwarding and even oscillation"
+    correct: true
+    why: "Best-path must follow the same rules everywhere in the AS. Mixed rules break transitivity and can make routes flap (RFC 3345)."
+  - text: "`edge2` needs it to receive MED from `edge1`"
+    why: "MED crosses iBGP whatever the setting. The setting only changes how a router compares paths."
+```
+
+```quiz
+question: "What is MED for?"
+choices:
+  - text: "Letting a neighbor AS say which of several links between you it would like traffic to enter by"
+    correct: true
+    why: "When two ASes connect in more than one place, lower MED marks the preferred entry. Honouring it is cold-potato routing."
+  - text: "Ranking your own exits for your whole AS"
+    why: "That's LOCAL_PREF, which you set yourself and which never leaves your AS."
+  - text: "Counting how many ASes a route has crossed"
+    why: "That's AS_PATH length, step 3."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check bgp-best-path-med-comparison-frr
+```
+
+## Security lens
+
+- When `always-compare-med` is enabled, an external peer can advertise `MED 0` to attract traffic away from a competing provider whenever `LOCAL_PREF`, `AS_PATH`, and `ORIGIN` tie.
+- Enabling `always-compare-med` inconsistently on only some routers in an AS can cause persistent route oscillations and forwarding loops.
+- Notice it: inspect received `MED` values (the `Metric` column) with `show bgp ipv4 unicast`, and check `show running-config bgpd` on every border router for the same `always-compare-med` setting.
+- Stop it: strip or reset untrusted inbound `MED` on eBGP sessions unless your peering agreement explicitly honors `MED`, and apply `always-compare-med` uniformly across every router in the AS.
+
+## Further consideration
+
+1. Suppose `isp1` sends `MED 50` and `isp2` sends **no `MED` attribute at all**. Per RFC 4271 §9.1.2.2(c), is a missing `MED` treated as `0` (best) or `infinity` (worst), and what does `bgp bestpath med missing-as-worst` change in FRR?
+2. How does `bgp deterministic-med` fix intra-AS `MED` ordering, and why can route reflection still oscillate without a full mesh or `ADD-PATH`?
+
+## Reference
+- [RFC 4451 §3.3, §4.1](https://www.rfc-editor.org/rfc/rfc4451): comparing MEDs between ASes; MEDs derived from IGP metrics (Going deeper)
+- [RFC 3345 §2.3](https://www.rfc-editor.org/rfc/rfc3345): workarounds for MED oscillation (Going deeper)
+
+- [RFC 4271 §5.1.4 & §9.1.2.2(c)](https://www.rfc-editor.org/rfc/rfc4271#section-5.1.4): `MULTI_EXIT_DISC` (MED) and same-neighbor-AS comparison
+- [RFC 4451](https://www.rfc-editor.org/rfc/rfc4451): BGP MULTI_EXIT_DISC (MED) Considerations
+- [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `bgp always-compare-med`
+- [RFC 3345](https://www.rfc-editor.org/rfc/rfc3345): persistent route oscillation caused by MED (Going deeper)

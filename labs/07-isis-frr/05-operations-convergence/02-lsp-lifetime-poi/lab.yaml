@@ -1,0 +1,19 @@
+title: "LSP lifetime, refresh, purges, and RFC 6232 POI"
+duration: 15
+summary: Standardize LSP lifetime (3600 s) and refresh (1800 s) on all four FRR routers and enable RFC 6232 Purge Originator Identification (TLV 13).
+objectives:
+  - Tune LSP lifetime and refresh timers on all four FRR routers to reduce routine flooding churn
+  - Enable RFC 6232 Purge Originator Identification (TLV 13) so purges identify their source
+
+checks:
+  - name: "Task 1: r1 uses 3600 s LSP lifetime, 1800 s refresh, and RFC 6232 POI TLV"
+    node: r1
+    cmd: show running-config isisd
+    regex: '(?s)(?=.*max-lifetime 3600)(?=.*refresh-interval 1800)(?=.*purge-originator)'
+    hint: Check `show running-config isisd` on r1 for `lsp-timers ... refresh-interval 1800 max-lifetime 3600` and purge-originator.
+
+  - name: "Task 1: r4 uses 3600 s LSP lifetime, 1800 s refresh, and RFC 6232 POI TLV"
+    node: r4
+    cmd: show running-config isisd
+    regex: '(?s)(?=.*max-lifetime 3600)(?=.*refresh-interval 1800)(?=.*purge-originator)'
+    hint: Check `show running-config isisd` on r4.

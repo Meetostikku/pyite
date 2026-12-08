@@ -1,0 +1,232 @@
+# Point-to-point network type on transit links
+
+## Scenario
+
+All four routers are now running Open Shortest Path First version 2 (OSPFv2) on the shared Area 0 Ethernet Local Area Network (LAN). `r1` (Nokia SR Linux) and `r2` (FRRouting (FRR)) also have a direct `/31` Ethernet cable (`10.0.1.0/31`) between them that is not yet in OSPF. In this lab you enable OSPF on that direct link as **point-to-point** so both routers skip Designated Router (DR) election — and discover a surprise waiting in the next state.
+
+| Node | Platform | Loopback (Router ID) | Direct P2P Interface |
+|------|----------|----------------------|----------------------|
+| `r1` | SR Linux | `10.255.0.1/32` (`system0`) | `e1-2` `10.0.1.0/31` → r2 |
+| `r2` | FRR | `10.255.0.2/32` (`lo`) | `eth2` `10.0.1.1/31` → r1 |
+
+## Concepts for this lab
+
+In `ospf-adjacencies-dr-bdr` you watched four routers elect a Designated Router (DR) and Backup Designated Router (BDR) on a shared Ethernet Local Area Network (LAN); for the full overview of OSPF network types, read `ospf-reading-adjacencies-and-network-types`. This lab adds the **`point-to-point`** network type, explains how it changes both adjacency bring-up and Link-State Advertisement (LSA) graph representation, and shows why every dedicated two-router transit link should use it.
+
+### Broadcast vs point-to-point on Ethernet
+
+Ethernet interfaces default to OSPF network type **`broadcast`**, even when a cable connects just two routers on a `/31` subnet (Request for Comments (RFC) 3021). Leaving a two-router link as `broadcast` has three concrete costs:
+
+- **Wait Timer delay:** When the first router comes up alone on a broadcast segment, it sits in `Waiting` for `40` seconds (`RouterDeadInterval`, RFC 2328 §9.2) before electing itself DR.
+- **Extra Link-State Advertisement (LSA) overhead:** The DR must originate a Type 2 Network-LSA for a segment with only two endpoints, bloating the Link-State Database (LSDB) and adding an extra pseudonode vertex to Shortest Path First (SPF).
+- **Network-mask strictness:** Broadcast links reject Hellos whose Network Mask does not match (RFC 2328 §10.5), whereas point-to-point links skip the mask check.
+
+Setting **`point-to-point`** on both ends tells OSPF there are only two routers on the wire. Both sides set `DR = 0.0.0.0` and `BDR = 0.0.0.0`, skip the 40-second Wait Timer, send their OSPF packets to multicast **`224.0.0.5` (AllSPFRouters)** (RFC 2328 §8.1; only retransmissions go unicast to the neighbor, §13.6), and move straight from `2-Way` to `ExStart`. The interface itself skips the `Waiting`, `DR`, `Backup` and `DROther` states: it goes from `Down` straight to `Point-to-point` (RFC 2328 §9.3).
+
+Inside the Type 1 Router-LSA, a point-to-point link eliminates the Type 2 Network-LSA entirely. Instead, each router advertises two link entries in its own Router-LSA (RFC 2328 §12.4.1.1): a **Type 1 (point-to-point)** link whose Link ID is the neighbor's Router ID and Link Data is the local interface Internet Protocol (IP) address, plus a **Type 3 (stub network)** link carrying the interface's IP subnet and mask.
+
+<details class="deeper"><summary>Going deeper: the four link types in a Router-LSA, worked for r1–r2</summary>
+
+A Router-LSA (RFC 2328 §12.4.1, Appendix A.4.2) is a list of links. Each entry is 12 bytes: Link ID
+(32 bits), Link Data (32 bits), Type (8 bits), number of type-of-service metrics (8 bits, always 0 today) and
+Metric (16 bits). What Link ID and Link Data mean depends on the type:
+
+| Type | Describes | Link ID | Link Data |
+|---|---|---|---|
+| 1 | point-to-point link to a router | neighbor's Router ID | own interface address (or ifIndex if unnumbered) |
+| 2 | transit network (a LAN with a DR) | DR's interface address | own interface address |
+| 3 | stub network (a subnet with no neighbors) | network address | subnet mask |
+| 4 | virtual link | neighbor's Router ID | own interface address |
+
+After Task 1, `r1`'s Router-LSA describes the cable with two entries: type 1, Link ID `10.255.0.2`,
+Link Data `10.0.1.0`; and type 3, Link ID `10.0.1.0`, Link Data `255.255.255.254`. `r2` mirrors
+them with `10.255.0.1` and `10.0.1.1`. SPF uses the type 1 entries to join the two routers (each
+must list the other) and the type 3 entries to reach the `/31` itself.
+
+Left as `broadcast`, the same cable would appear as one type 2 entry in each router (Link ID = the
+DR's address on the `/31`), plus a Network-LSA from the DR listing both routers. Three LSAs and an
+extra vertex instead of two LSAs, for exactly the same reachability.
+
+</details>
+
+```mermaid
+flowchart LR
+  subgraph Broadcast["Broadcast (3 vertices)"]
+    direction LR
+    B1["Router A"] --- N["Network-LSA<br/>(DR pseudonode)"] --- B2["Router B"]
+  end
+  subgraph P2P["Point-to-point (2 vertices)"]
+    direction LR
+    P1["Router A"] --- P2["Router B"]
+  end
+```
+
+### Why both ends must match
+
+Be careful to configure **both** ends as `point-to-point`. Because `broadcast` and `point-to-point` share default `10 s` Hello and `40 s` Dead timers, a mismatched pair still exchanges Hellos, completes Database Description (DD) exchange, and reaches **`Full`**!
+
+Yet the two routers describe incompatible graphs in the LSDB. For example, Router A (`broadcast`) elects itself DR, because B's Hellos name no DR. Once B is `Full`, A originates a Network-LSA listing A and B and advertises a **Type 2 (transit network)** link to it, while Router B (`point-to-point`) advertises a **Type 1 (point-to-point)** link pointing directly to Router A's Router ID. SPF's two-way check (RFC 2328 §16.1) then fails in both directions: A → network → B fails because B's Router-LSA has no link back to the network, and B → A fails because A's Router-LSA has no point-to-point link back to B. SPF silently uses **no** path across the link, although each router still reaches the link's own subnet through its stub or transit entry.
+
+### Reading `show ip ospf neighbor` and `interface` on point-to-point links
+
+On a point-to-point link, FRR `show ip ospf neighbor` prints **`-`** for the DR/BDR role (for example `ExStart/-` or `Full/-`), and `RXmtL` / `RqstL` / `DBsmL` report how many LSAs sit on the retransmission, request, and database-summary lists. In `show ip ospf interface eth2`, look for `Network Type POINTOPOINT`, `State Point-To-Point`, and `No backup designated router`. On SR Linux, `show network-instance default protocols ospf neighbor` prints lowercase state (`exstart`, `full`) and `show ... ospf interface` confirms `Interface Type: point-to-point`.
+
+<details class="deeper"><summary>Going deeper: point-to-point over Ethernet, and when it goes wrong</summary>
+
+RFC 2328's point-to-point network type was written for serial lines, where only two routers can
+exist. Running it over Ethernet is an assumption you make on the routers' behalf: the protocol
+never checks it. Hellos still go to a multicast address, so if a third OSPF router is ever plugged
+into the same segment (a switch inserted for a migration, a mis-patched port), both routers hear two
+neighbors on an interface that can only hold one. Implementations differ on what happens next, but
+adjacencies flapping between the two candidates is the common result. That's why `point-to-point`
+is used on links that are physically two-ended, like the `/31` cable here.
+
+The `/31` itself (RFC 3021) has no network or broadcast address: both of its two addresses are
+hosts, `10.0.1.0` on `r1` and `10.0.1.1` on `r2`. OSPF doesn't care, because on a point-to-point
+link the Network Mask in the Hello isn't checked. Unnumbered links go further and borrow the
+loopback address; the Router-LSA then puts the interface index in Link Data instead of an address.
+
+</details>
+
+## Before you start
+
+- `ospf-adjacencies-dr-bdr`: broadcast networks, DR/BDR election, and the Wait Timer.
+
+## Point-to-point network type on transit links
+
+**Predict.** Once you enable OSPF `point-to-point` on both `r1 ethernet-1/2.0` and `r2 eth2`, what DR/BDR role will `show ip ospf neighbor` display on `r2`, and will the adjacency wait 40 seconds before starting Database Description (DD) exchange?
+
+**Task 1.** Enable OSPFv2 Area `0.0.0.0` with network type **`point-to-point`** on both ends of `r1–r2` (`r1 ethernet-1/2.0` and `r2 eth2`):
+
+```on:r1
+enter candidate
+set / network-instance default protocols ospf instance main area 0.0.0.0 interface ethernet-1/2.0 interface-type point-to-point
+commit now
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    interface GigabitEthernet2
+     ip ospf 1 area 0
+     ip ospf network point-to-point
+  doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr3-fwd/ospf/ospf-configuration-guide/ospf.html
+junos:
+  cmd: set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 interface-type p2p
+  doc: https://juniper.net/documentation/us/en/software/junos/ospf/topics/ref/statement/interface-edit-protocols-ospf.html
+sros:
+  cmd: /configure router "Base" ospf 0 area 0.0.0.0 interface "to-r2" interface-type point-to-point
+  doc: https://documentation.nokia.com/sr/23-10-2/books/unicast-routing-protocols/ospf-unicast-routing-protocols.html
+```
+
+```on:r2
+configure terminal
+interface eth2
+ ip ospf area 0.0.0.0
+ ip ospf network point-to-point
+exit
+end
+```
+
+Wait 10–15 seconds and check the new adjacency on `r1` and `r2`:
+
+```on:r1
+show network-instance default protocols ospf neighbor
+```
+
+```on:r2
+show ip ospf neighbor
+show ip ospf interface eth2
+```
+
+Something is wrong: `r1–r2` (`10.0.1.0/31`) did **not** reach `Full` — both routers are stuck in **`exstart`** / **`ExStart/-`**!
+
+```text
+Neighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL
+10.255.0.1        1 ExStart/-       13.061s           37.130s 10.0.1.0        eth2:10.0.1.1                        0     0     0
+```
+
+### What happened
+
+Setting `point-to-point` worked as designed: `r2` reports `State Point-To-Point`, `No backup designated router`, and `-` for the neighbor role, and both routers skipped the Wait Timer and passed `2-Way` immediately. They stopped at the next gate in the neighbor state machine: **`ExStart`**, where OSPF checks the **Interface Maximum Transmission Unit (MTU)** — which you will diagnose and fix in the next lab.
+
+Step through the bring-up you just ran on `r1`–`r2`, and where it stopped:
+
+```show
+title: "Point-to-point bring-up on r1–r2 (10.0.1.0/31)"
+text: "Live mode on r1:e1-2 shows the real Hellos and DB Description packets. Simulate steps through the point-to-point handshake: no DR election, no Wait Timer, straight to ExStart."
+live: {link: "r1:e1-2", filter: "proto 89", match: "Hello|DB Description", label: "OSPF P2P", color: "#1c7ed6"}
+start:
+  ports:
+    r1:e1-2: {text: "r2: Down", tone: muted}
+    r2:eth2: {text: "r1: Down", tone: muted}
+simulate:
+  - caption: "r1's Hello on e1-2 goes to destination address 224.0.0.5 with DR and BDR both 0.0.0.0: on a point-to-point link there is nobody to elect. It lists no neighbors yet, so r2 puts r1 in Init."
+    send:
+      - {from: r1, to: r2, label: "Hello (DR=0.0.0.0)", color: "#1c7ed6", pdu: {proto: OSPF Hello, Router ID: 10.255.0.1, Dst address: 224.0.0.5, Hello/Dead: 10/40 s, DR: 0.0.0.0, BDR: 0.0.0.0, Neighbors: none}, tag: [DR, Neighbors]}
+    ports: {r2:eth2: {text: "r1: Init", tone: info}}
+  - caption: "r2's Hello lists 10.255.0.1, so r1 sees two-way talk. On a point-to-point link the two routers always form an adjacency, and there is no 40-second Wait Timer, so both go straight from 2-Way to ExStart."
+    send:
+      - {from: r2, to: r1, label: "Hello (nbr=[r1])", color: "#1c7ed6", pdu: {proto: OSPF Hello, Router ID: 10.255.0.2, Dst address: 224.0.0.5, Hello/Dead: 10/40 s, DR: 0.0.0.0, BDR: 0.0.0.0, Neighbors: 10.255.0.1}, new: [Neighbors], tag: [Neighbors]}
+    ports: {r1:e1-2: {text: "r2: ExStart", tone: warn}, r2:eth2: {text: "r1: ExStart", tone: warn}}
+  - caption: "Both send an empty DB Description with I, M and MS set to agree who leads the database swap. Look at the Interface MTU field: r1 says 1400, r2 says 1500. Neither side moves on to Exchange; the next lab finds out why."
+    send:
+      - {from: r1, to: r2, label: "DB Desc (MTU 1400)", color: "#2b8a3e", pdu: {proto: OSPF DB Description, Router ID: 10.255.0.1, Dst address: 224.0.0.5, Flags: I|M|MS, MTU: 1400}, tag: [Flags, MTU]}
+      - {from: r2, to: r1, label: "DB Desc (MTU 1500)", color: "#2b8a3e", at: 0.4, pdu: {proto: OSPF DB Description, Router ID: 10.255.0.2, Dst address: 224.0.0.5, Flags: I|M|MS, MTU: 1500}, tag: [Flags, MTU]}
+```
+
+```quiz
+question: "What changes on `r1`–`r2` when both ends use `point-to-point` instead of `broadcast`?"
+choices:
+  - text: "Hellos go unicast to the neighbor's address"
+    why: "On a point-to-point network OSPF still sends its packets to the multicast address `224.0.0.5` (AllSPFRouters)."
+  - text: "There's no DR or BDR election and no 40-second Wait Timer"
+    correct: true
+    why: "With only two routers on the link there's nothing to elect, so both set DR and BDR to `0.0.0.0` and go straight from `2-Way` to `ExStart`."
+  - text: "The Hello and Dead timers drop to 1 s and 4 s"
+    why: "Both network types default to 10 s Hello and 40 s Dead on Ethernet. Only the election goes away."
+  - text: "The DR originates a smaller Network-LSA for the link"
+    why: "There is no DR, so there's no Network-LSA at all. Each router lists the link in its own Router-LSA instead."
+```
+
+```quiz
+question: "Suppose only `r2 eth2` were `point-to-point` and `r1` stayed `broadcast`. What would you see?"
+choices:
+  - text: "Hellos are dropped because the network types differ"
+    why: "The network type isn't a Hello field. The timers match (10 s / 40 s on both), so the Hellos pass the check."
+  - text: "They stay in `2-Way`, waiting for a DR"
+    why: "The point-to-point side doesn't wait for a DR, and the broadcast side elects itself, so the adjacency does form."
+  - text: "`Full` on both, but no routes through the link"
+    correct: true
+    why: "The routers describe the link differently in their Router-LSAs (a transit network on one side, a point-to-point link on the other), so SPF's two-way check finds no matching pair and skips the link."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check ospf-adjacencies-p2p
+```
+
+## Security lens
+
+- Point-to-point links shrink the attack surface compared to shared LANs because there is no switch fabric for a third host to plug into, and no DR election to hijack.
+- However, a misconfigured or tampered network type (one side `point-to-point`, the other `broadcast`) creates a silent black hole where monitoring sees `Full` adjacencies while SPF installs no routes across the link.
+- Notice it: `show ip ospf interface eth2` (FRR) or `show network-instance default protocols ospf interface detail` (SR Linux) shows the active network type; compare both ends.
+- Stop it: enforce identical `point-to-point` configuration on both ends via automation/templates and authenticate OSPF packets even on dedicated transit cables.
+
+## Further consideration
+
+1. Because `broadcast` and `point-to-point` share default `10 s / 40 s` timers, a mismatched pair still reaches `Full`. Explain at the Link-State Advertisement (LSA) level why neither router installs routes across the link.
+2. When a `/31` Ethernet transit link is left as `broadcast` instead of `point-to-point`, what concrete costs does it add to the Link-State Database (LSDB) and to failover time?
+
+## Reference
+
+- [RFC 2328 §8.1](https://www.rfc-editor.org/rfc/rfc2328#section-8.1): Multicast `224.0.0.5` on point-to-point links
+- [RFC 2328 §9.2–§9.3](https://www.rfc-editor.org/rfc/rfc2328#section-9.3): interface states; point-to-point interfaces skip Waiting and the election
+- [RFC 2328 §12.4.1.1 and Appendix A.4.2](https://www.rfc-editor.org/rfc/rfc2328#section-12.4.1.1): Router-LSA link types and the entries for point-to-point links
+- [RFC 2328 §16.1](https://www.rfc-editor.org/rfc/rfc2328#section-16.1): SPF's two-way check
+- [RFC 3021](https://www.rfc-editor.org/rfc/rfc3021): 31-bit prefixes on point-to-point links
+- [Nokia SR Linux 25.10 OSPF Configuration Guide](https://documentation.nokia.com/srlinux/): SR Linux `interface-type point-to-point`
+- [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/latest/ospfd.html): FRR `ip ospf network point-to-point`

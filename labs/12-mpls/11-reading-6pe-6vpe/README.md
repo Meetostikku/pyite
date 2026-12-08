@@ -1,0 +1,231 @@
+# IPv6 over an IPv4 MPLS core: 6PE and 6VPE
+
+A provider built its Multiprotocol Label Switching (MPLS) core years ago on Internet Protocol version 4 (IPv4): every core router has an IPv4 loopback, the Interior Gateway Protocol (IGP) carries IPv4 routes, and the Label Distribution Protocol (LDP) hands out labels for IPv4 loopbacks. Now customers want Internet Protocol version 6 (IPv6). Turning on IPv6 in every core router means touching hundreds of boxes, retesting the IGP, and running a second label protocol. The trick in this lesson avoids all of that: only the edge learns IPv6, and the core keeps switching labels it already knows.
+
+Two standards do this. **6PE** (Request for Comments (RFC) 4798) carries ordinary global IPv6 routes. **6VPE** (RFC 4659) carries IPv6 routes that belong to a customer's Virtual Routing and Forwarding (VRF) instance, the IPv6 twin of the IPv4 Layer 3 Virtual Private Network (L3VPN) from the earlier labs.
+
+## The idea: let the core never see IPv6
+
+Think of a parcel service whose sorting centres can only read postcodes of one country. A customer wants to send a parcel abroad. The local office (the edge) puts the parcel in a domestic envelope addressed to the office nearest the border; the sorting centres read only the domestic envelope; the border office opens it and reads the foreign address. The sorting centres never needed to learn foreign addresses.
+
+In 6PE, the edge routers (Provider Edge routers, PEs) speak IPv6 to customers. A PE that receives an IPv6 packet looks up the destination, finds that it is reached through another PE, and pushes a label stack whose outer label is the ordinary LDP label for that PE's IPv4 loopback. The core switches the label exactly as it switches IPv4 traffic, and never looks underneath.
+
+```mermaid
+flowchart LR
+  ce1["ce1 (IPv6)"] --> pe1["pe1: IPv6 + IPv4"]
+  pe1 -- "labels only" --> p1["p1: IPv4 + MPLS only"]
+  p1 -- "labels only" --> pe2["pe2: IPv6 + IPv4"]
+  pe2 --> ce2["ce2 (IPv6)"]
+```
+
+## How a PE learns the other PE's IPv6 routes
+
+The PEs exchange IPv6 routes over Multiprotocol Border Gateway Protocol (MP-BGP), on the same internal BGP (iBGP) sessions over IPv4 loopbacks they already use. RFC 4798 uses the address family for IPv6 with labels: Address Family Identifier (AFI) 2, IPv6, with Subsequent Address Family Identifier (SAFI) 4, labelled unicast. Every route therefore says three things: "this IPv6 prefix", "reach it through this next hop", and "push this label".
+
+Two of those deserve a closer look.
+
+### The next hop is an IPv4 address dressed as IPv6
+
+BGP insists that the next hop of an IPv6 route is an IPv6 address. But `pe2` is known to the core only by its IPv4 loopback, say 10.255.0.3, and that is the address the LDP label leads to. RFC 4798 solves it with an **IPv4-mapped IPv6 address**: the 32 bits of the IPv4 address placed after the fixed prefix `::ffff:0:0/96`. `10.255.0.3` becomes `::ffff:10.255.0.3`. The receiving PE spots the mapped form, takes the IPv4 address out of it, and resolves it the IPv4 way, through LDP.
+
+```figure
+type: header
+title: "IPv4-mapped IPv6 next hop for pe2's loopback 10.255.0.3 (RFC 4291 §2.5.5.2)"
+width: 32
+fields:
+  - {name: "Zeros", bits: 80, value: 0, about: "The first 80 bits are all zero"}
+  - {name: "ffff", bits: 16, value: "0xffff", highlight: true, about: "Marks the address as IPv4-mapped"}
+  - {name: "IPv4 address", bits: 32, value: "10.255.0.3", highlight: true, about: "The PE's IPv4 loopback, which LDP has a label for"}
+```
+
+```show
+title: "Resolving an IPv4-mapped next hop"
+text: What pe1 does with the next hop of a 6PE route before it can forward anything.
+simplifies: One route and one core router; the label values are examples.
+stage:
+  nodes:
+    pe1: {at: [60, 120], kind: router, label: "6PE"}
+    p1: {at: [300, 120], kind: router, label: "IPv4 only"}
+    pe2: {at: [540, 120], kind: router, label: "10.255.0.3"}
+  links: [pe1-p1, p1-pe2]
+tables:
+  "pe1: resolving 2001:db8:2::/64":
+    columns: [step, value]
+    rows:
+      - [BGP next hop, "::ffff:10.255.0.3"]
+simulate:
+  - caption: pe2 advertises 2001:db8:2::/64 over its IPv4 iBGP session with next hop ::ffff:10.255.0.3, its IPv4 loopback in IPv6 clothing.
+    send:
+      - {path: [pe2, p1, pe1], label: "next hop ::ffff:10.255.0.3", color: "#1c7ed6", pdu: {proto: BGP UPDATE (IPv6 LU), NLRI: "2001:db8:2::/64", next hop: "::ffff:10.255.0.3", label: 2001}, tag: [next hop]}
+  - caption: pe1 sees the ::ffff:0:0/96 prefix and takes out the last 32 bits, 10.255.0.3.
+    tables: {"pe1: resolving 2001:db8:2::/64": {set: [[IPv4 next hop, "10.255.0.3"]]}}
+  - caption: pe1 resolves 10.255.0.3 like any IPv4 BGP next hop, through the IGP route and LDP's label for it, 17. The IPv6 route now has an outgoing interface and a transport label.
+    tables: {"pe1: resolving 2001:db8:2::/64": {set: [[LDP label, "17 via p1"]]}}
+```
+
+### Why the IPv6 route needs its own label
+
+The obvious design would push just one label, the LDP label for `pe2`. It fails at the last core hop. With Penultimate Hop Popping (PHP), the router just before `pe2` removes the outer label and sends what is underneath. If that were a bare IPv6 packet, an IPv4-only core router would have to put IPv6 on a link it doesn't route IPv6 on, and it may simply drop it. So 6PE has the egress PE advertise a label with each IPv6 route, and the ingress PE pushes two labels: LDP's on the outside, the 6PE label inside. After PHP, `pe2` receives a packet that still carries its own label, and it knows that label means "IPv6".
+
+```show
+title: "6PE: one IPv6 packet across an IPv4-only core"
+text: Simulated. The core routers forward on the outer label and never read the IPv6 header.
+simplifies: One IPv6 prefix, one core router, labels chosen for the example.
+stage:
+  nodes:
+    ce1: {at: [40, 120], kind: router, label: "2001:db8:1::/64"}
+    pe1: {at: [170, 120], kind: router, label: "6PE"}
+    p1: {at: [300, 120], kind: router, label: "IPv4 only"}
+    pe2: {at: [430, 120], kind: router, label: "6PE, 10.255.0.3"}
+    ce2: {at: [560, 120], kind: router, label: "2001:db8:2::/64"}
+  links: [ce1-pe1, pe1-p1, p1-pe2, pe2-ce2]
+tables:
+  "pe1: route for 2001:db8:2::/64":
+    columns: [field, value]
+    rows:
+      - [learned by, "iBGP, IPv6 labelled unicast"]
+      - [next hop, "::ffff:10.255.0.3"]
+      - [6PE label, "2001"]
+simulate:
+  - caption: pe2 advertises 2001:db8:2::/64 to pe1 over their IPv4 iBGP session, with next hop ::ffff:10.255.0.3 and label 2001 (its own choice).
+    send:
+      - {path: [pe2, p1, pe1], label: "BGP: 2001:db8:2::/64, label 2001", color: "#1c7ed6", pdu: {proto: BGP UPDATE (IPv6 LU), AFI/SAFI: "2/4", NLRI: "2001:db8:2::/64", next hop: "::ffff:10.255.0.3", label: 2001}, tag: [NLRI, label]}
+  - caption: ce1 sends an IPv6 packet with destination 2001:db8:2::10. pe1 finds the route, unwraps the mapped next hop to 10.255.0.3 and finds LDP's label 17 for it.
+    send:
+      - {from: ce1, to: pe1, label: "IPv6", color: "#e8590c"}
+  - caption: pe1 pushes two labels, 17 outside and 2001 inside. p1 switches on 17 alone; as the penultimate hop it pops it.
+    send:
+      - {from: pe1, to: p1, label: "[17|2001] IPv6", color: "#e8590c", pdu: {proto: MPLS + IPv6, outer label: 17, inner label: "2001, S=1", destination: "2001:db8:2::10"}, tag: [outer label, inner label]}
+  - caption: pe2 receives a packet that still carries its own label 2001, which it knows means "IPv6 lookup". It pops it and routes the IPv6 packet on to ce2.
+    send:
+      - {from: p1, to: pe2, label: "[2001] IPv6", color: "#e8590c", pdu: {proto: MPLS + IPv6, label: "2001, S=1", popped: "17 (PHP at p1)", destination: "2001:db8:2::10"}, new: [popped]}
+      - {from: pe2, to: ce2, label: "IPv6", color: "#e8590c"}
+```
+
+```quiz
+question: "Why does a 6PE ingress PE push two labels instead of just the LDP label for the egress PE?"
+choices:
+  - text: "Because IPv6 addresses don't fit in one 20-bit label"
+    why: "No address goes in a label. A label is a short local number, whatever is carried underneath."
+  - text: "So that after Penultimate Hop Popping the egress PE still receives a labelled packet, not a bare IPv6 packet off an IPv4-only router"
+    correct: true
+    why: "The inner label survives PHP, so the last core router never forwards raw IPv6, and the egress PE knows from its label what is inside."
+  - text: "Because the core routers need the inner label to choose the path"
+    why: "Core routers switch on the outer label only; they never look at the inner one."
+```
+
+<details class="deeper"><summary>Going deeper: which label, per prefix or explicit null?</summary>
+
+RFC 4798 §3 lets the egress PE choose what label to advertise with its IPv6 routes, and the ingress must accept either:
+
+- **An arbitrary label** that identifies an IPv6 routing context or an outgoing interface. With an outgoing-interface label the egress can forward on the label alone, as with per-next-hop VPN labels.
+- **IPv6 explicit null, label 2,** for every route. It costs no label space at all: after PHP removes the LDP label, the packet still carries label 2, which every MPLS router understands as "pop me, an IPv6 packet follows". The egress then does an ordinary IPv6 lookup.
+
+Either way the point is the same: the penultimate router never has to send a bare IPv6 packet.
+
+</details>
+
+## 6VPE: the same trick inside a VRF
+
+6VPE does for IPv6 VPN customers what the L3VPN labs did for IPv4. The PEs exchange **VPN-IPv6** routes (AFI 2, SAFI 128): an 8-byte Route Distinguisher (RD) in front of the IPv6 prefix, Route Target (RT) extended communities to choose the importing VRFs, a VPN label, and again an IPv4-mapped next hop. One VRF can hold both IPv4 and IPv6 routes, and both ride the same IPv4 LDP paths.
+
+| | 6PE | 6VPE |
+|---|---|---|
+| Carries | global IPv6 routes | IPv6 routes in a VRF |
+| BGP family | IPv6 labelled unicast (AFI 2, SAFI 4) | VPN-IPv6 (AFI 2, SAFI 128) |
+| Route made unique by | nothing (one table) | RD |
+| Who imports | every 6PE router | VRFs whose import RTs match |
+| Next hop | `::ffff:<PE IPv4 loopback>` | `::ffff:<PE IPv4 loopback>` |
+| Label stack | LDP label + 6PE label | LDP label + VPN label |
+
+```show
+title: "6VPE: two customers, the same IPv6 prefix"
+text: Step through how RDs keep two customers' identical prefixes apart, and how the VPN label picks the VRF.
+simplifies: One PE pair, two VRFs; RDs and labels are examples.
+stage:
+  nodes:
+    cea: {at: [40, 50], kind: router, label: "customer A"}
+    ceb: {at: [40, 210], kind: router, label: "customer B"}
+    pe1: {at: [260, 130], kind: router, label: "pe1"}
+    p1: {at: [480, 130], kind: router, label: "IPv4 only"}
+    pe2: {at: [700, 130], kind: router, label: "pe2"}
+  links: [cea-pe1, ceb-pe1, pe1-p1, p1-pe2]
+tables:
+  "pe2: VPN-IPv6 routes from pe1":
+    columns: [route, VPN label, import into]
+    rows: []
+simulate:
+  - caption: Both customers use 2001:db8:a::/64. pe1 holds them in two VRFs and exports each with its own RD, 65000:1 and 65000:2, so BGP sees two different VPN-IPv6 routes.
+    send:
+      - {from: cea, to: pe1, label: "2001:db8:a::/64", color: "#1c7ed6"}
+      - {from: ceb, to: pe1, label: "2001:db8:a::/64", color: "#1c7ed6"}
+  - caption: pe1 advertises both to pe2 over the same IPv4 iBGP session, each with its own VPN label and RT, and next hop ::ffff:10.255.0.1.
+    send:
+      - {path: [pe1, p1, pe2], label: "VPN-IPv6 65000:1:2001:db8:a::/64", color: "#1c7ed6", pdu: {proto: BGP UPDATE (VPN-IPv6), AFI/SAFI: "2/128", RD: "65000:1", NLRI: "2001:db8:a::/64", label: 3001, next hop: "::ffff:10.255.0.1"}, tag: [RD, label]}
+    tables: {"pe2: VPN-IPv6 routes from pe1": {set: [["65000:1:2001:db8:a::/64", "3001", "VRF A (RT 65000:1)"], ["65000:2:2001:db8:a::/64", "3002", "VRF B (RT 65000:2)"]]}}
+  - caption: A packet for customer A's site leaves pe2 with LDP's label for pe1 outside and VPN label 3001 inside. p1 pops the outer label as the penultimate hop.
+    send:
+      - {path: [pe2, p1], label: "[18|3001] IPv6", color: "#e8590c", pdu: {proto: MPLS + IPv6, outer label: 18, inner label: "3001, S=1", destination: "2001:db8:a::"}}
+      - {from: p1, to: pe1, label: "[3001] IPv6", color: "#e8590c"}
+  - caption: pe1 reads 3001, knows it means VRF A, and forwards the IPv6 packet to customer A, never to customer B, although the destination address exists in both VRFs.
+    send:
+      - {from: pe1, to: cea, label: "IPv6", color: "#e8590c"}
+```
+
+On the wire, a VPN-IPv6 next hop is 24 bytes: an all-zero 8-byte RD followed by the 16-byte IPv4-mapped address (RFC 4659 §3.2.1.2). The zero RD is there only because the VPN-IPv6 family defines every address as "RD + IPv6"; it has no meaning for a next hop.
+
+The 6VPE label plays the same part as the 6PE label, and one more: it tells the egress PE which VRF to look in. That is why 6VPE was never "6PE with a VRF bolted on" but a VPN family of its own.
+
+```quiz
+question: "A provider runs IPv4 L3VPN today. What is new when it adds 6VPE for the same customers?"
+choices:
+  - text: "A second core label protocol for IPv6 loopbacks"
+    why: "That is exactly what 6VPE avoids: the IPv6 routes resolve over the existing IPv4 LDP paths through an IPv4-mapped next hop."
+  - text: "The VPN-IPv6 address family on the PE sessions, and IPv6 enabled on the PE–CE links"
+    correct: true
+    why: "Only the edge changes: the PEs exchange a new BGP family and talk IPv6 to customers; the core is untouched."
+  - text: "New Route Distinguishers, because IPv6 and IPv4 RDs must differ"
+    why: "An RD is just a prefix to make routes unique per family; a VRF typically keeps the same RD for both."
+```
+
+## What FRR and Linux can do with this
+
+PYITE labs run FRRouting (FRR) 10.4 on the Linux kernel 6.8. A trial on 2026-12-06 found:
+
+- **The control plane works.** FRR accepts IPv6 labelled unicast and VPN-IPv6 routes between PEs over IPv4 sessions. A route is valid when the PE has an IPv6 address configured and a route-map sets the IPv4-mapped next hop (`::ffff:…`) on the advertising side; `show bgp ipv6 labeled-unicast` then shows it as best, with its label.
+- **The data plane doesn't.** The Linux kernel refuses an IPv6 route whose next hop is an IPv4 address. FRR therefore never installs the route, and no IPv6 packet is forwarded. The only form the kernel accepts is an IPv6 route through an IPv6 link-local next hop on a directly connected interface, which is not 6PE.
+
+So the labs can show the routes, labels and mapped next hops, but not a working ping. That is why this topic is a reading. Nokia SR Linux supports both functions in its documentation; a PYITE lab will be built on it once that is confirmed on SR Linux 25.10.
+
+```quiz
+question: "On FRR 10.4 in these labs, a 6PE route shows as best in BGP, yet IPv6 pings across the core fail. Why?"
+choices:
+  - text: "The core routers drop IPv6 because they have no IPv6 routes"
+    why: "The core never sees IPv6 in 6PE: it switches on the outer label. The failure is earlier, at the ingress PE."
+  - text: "The Linux kernel won't install an IPv6 route through an IPv4 next hop, so the ingress PE has no forwarding entry"
+    correct: true
+    why: "BGP chose the route, but the kernel rejects the install, so no packet is ever labelled and sent."
+  - text: "The IPv4-mapped next hop is invalid in BGP"
+    why: "BGP accepts it and marks the route valid; the problem is only in the kernel's forwarding table."
+```
+
+## Reference
+
+- [RFC 4798](https://www.rfc-editor.org/rfc/rfc4798): 6PE, IPv4-mapped next hop (§2) and label advertisement (§3)
+- [RFC 4659](https://www.rfc-editor.org/rfc/rfc4659): BGP-MPLS IP VPN extension for IPv6 VPN (6VPE), next-hop encoding (§3.2.1)
+- [RFC 4291 §2.5.5.2](https://www.rfc-editor.org/rfc/rfc4291#section-2.5.5.2): IPv4-mapped IPv6 addresses
+- [RFC 8277](https://www.rfc-editor.org/rfc/rfc8277): carrying labels in BGP (SAFI 4)
+- [RFC 3032 §2.1](https://www.rfc-editor.org/rfc/rfc3032#section-2.1): reserved labels 0 and 2
+
+## Check your understanding
+
+1. Write the IPv4-mapped IPv6 next hop a PE with loopback 10.255.0.6 puts on its 6PE routes, and say which protocol resolves it on the receiving PE.
+2. A provider turns off PHP and uses explicit null everywhere. Would 6PE still need its own per-route label? Think about what the egress PE must learn from the packet.
+3. Why can't a 6VPE route be imported into the wrong customer's VRF even if two customers use the same IPv6 prefix?
+4. Which parts of the network must be upgraded to deploy 6PE, and which can stay as they are?
+
+## Where you'll see this
+
+- `mpls-inter-as-option-c`: BGP labelled unicast for IPv4 loopbacks, the same AFI/SAFI machinery 6PE uses for IPv6 prefixes.
+- `mpls-l3vpn-bgp-free-core` (and the `mpls-l3vpn` series): the IPv4 VPN family that 6VPE mirrors, with RDs, RTs and the two-label stack.
+- `srv6-l3vpn` in 14-srv6: the other way to carry IPv6 customers, with an IPv6-only core.

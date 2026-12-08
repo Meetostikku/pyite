@@ -1,0 +1,23 @@
+title: "Tuning: false positives and alert floods"
+duration: 30
+summary: The admin page rule fires every five seconds for the monitoring server's health check. Suppress it for that one source without blinding the rule, then limit a crawler's ten alerts to one.
+objectives:
+  - Tell a false positive from a true positive, and say why an alert that fires all day gets ignored
+  - Suppress one rule for one source address in threshold.config, and say why that beats deleting or editing the rule
+  - Limit how often a rule alerts per source, and say what you lose by doing it
+  - Count alerts per rule and per source with jq to find what to tune
+
+checks:
+  - name: "Task 1: pc1's health checks are still seen, but no longer alert"
+    node: ids
+    timeout: 40
+    cmd: "c() { jq -c \"select(.src_ip==\\\"192.168.10.10\\\" and .event_type==\\\"$1\\\")\" /var/log/suricata/eve.json | wc -l; }; h1=$(c http); a1=$(c alert); sleep 16; h2=$(c http); a2=$(c alert); echo \"new_http=$((h2-h1)) new_alerts=$((a2-a1))\""
+    regex: "new_http=[1-9]\\d* new_alerts=0$"
+    hint: Look at /etc/suricata/threshold.config on ids, reload the rules, and count alerts by source with jq.
+  - name: "Task 2: ten admin requests from pc2 make at most one alert"
+    node: ids
+    attack: "pc2 crawls srv1's admin pages"
+    pause: 4
+    cmd: "jq -r 'select(.event_type==\"alert\" and .alert.signature_id==1000001 and .src_ip==\"192.168.10.20\") | .timestamp[0:19] + \"Z\" | fromdateiso8601 | select(now - . < 8)' /var/log/suricata/eve.json | wc -l | sed 's/^/recent_alerts=/'"
+    regex: "recent_alerts=[01]$"
+    hint: Run pc2 crawls srv1's admin pages, then count its alerts with jq; look at the threshold lines on ids.

@@ -1,0 +1,21 @@
+title: "Watching packets with tcpdump"
+duration: 35
+summary: Capture packets on a Linux host with tcpdump, narrow them with filters, read the Ethernet and IP details with -e and -v, and save a capture file you can open later.
+objectives:
+  - Run tcpdump on one interface with -n and a capture filter, and read each output line
+  - Show the Ethernet header with -e and find a frame's source MAC address
+  - Write a capture to a pcap file with -w and read it back with -r
+
+checks:
+  - name: "Task 1: you found the source MAC of h1's pings as they reach h2"
+    node: h2
+    via: sh
+    cmd: 'ping -c1 -W1 192.168.2.1 >/dev/null; a=$(tr -d " \n" < /root/answers/src-mac 2>/dev/null | tr A-Z a-z); g=$(ip neigh show 192.168.2.1 | awk "{print \$5}"); [ -n "$a" ] && [ "$a" = "$g" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run tcpdump -e on h2, not h1. Write the first MAC address of an echo request into /root/answers/src-mac on h2."
+  - name: "Task 2: /root/answers/web.pcap holds a TCP handshake to port 80"
+    node: h1
+    via: sh
+    cmd: 'n=$(tcpdump -n -r /root/answers/web.pcap "tcp[tcpflags] & tcp-syn != 0 and dst port 80" 2>/dev/null | wc -l); [ "$n" -ge 1 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "tcpdump -w writes the file. Start it first, then run curl in a second terminal or in the background."

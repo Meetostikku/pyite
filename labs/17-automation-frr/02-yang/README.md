@@ -1,0 +1,881 @@
+# YANG: the model behind the CLI
+
+## Before you start
+
+- `auto-primer`: the plain-English overview of data models, datastores, and transactions.
+- `auto-reading-yang-datastores`: deeper dive into Yet Another Next Generation (YANG) 1.1 schema building blocks, validation constraints, and the Network Management Datastore Architecture (NMDA).
+- `bgp-ebgp-fundamentals-frr`: basic comfort with Free Range Routing (FRR) and its `vtysh` Command-Line Interface (CLI).
+
+## Scenario
+
+Two edge routers, `r1` and `r2`, are connected by two point-to-point links. The primary link on `eth1` (`10.0.1.0/31`) is already up and carrying traffic. A second backup link on `eth2` (`10.0.2.0/31`) is cabled and configured on `r2`, but `r1` has `eth2` shut down with no address. `r1` also has a spare interface, `lo0`, with nothing configured on it yet.
+
+Both routers run FRR 10.4. Most people meet FRR as a classic line-by-line CLI, but since version 9 FRR has a management daemon, **`mgmtd`**, that keeps the configuration of its interface and static-route daemons as YANG data in separate candidate and running datastores, and answers operational questions from YANG models too.
+
+In this lab you read the YANG tree behind FRR's CLI, separate configured intent from live operational state on the backup link, watch schema validation refuse a broken edit before it reaches the running router, and bring up a new loopback plus a static route in a single atomic transaction.
+
+| Node | Role | Loopback | Interfaces |
+|---|---|---|---|
+| `r1` | Autonomous System (AS) 65001 edge (FRR) | `lo` `10.255.0.1/32`; `lo0` `10.255.10.1/32` (Task 3) | `eth1` `10.0.1.0/31` → `r2`; `eth2` `10.0.2.0/31` → `r2` (shut down at start) |
+| `r2` | AS 65002 edge (FRR) | `lo` `10.255.0.2/32` | `eth1` `10.0.1.1/31` → `r1`; `eth2` `10.0.2.1/31` → `r1` |
+
+## Concepts for this lab
+
+### Why screen-scraping breaks
+
+For decades, network scripts logged in over Secure Shell (SSH), typed a `show` command, and parsed the text meant for human eyes. That approach, called **screen-scraping**, breaks silently whenever a software release widens a column, renames a heading, or wraps a long interface name onto a second line. Worse, pushing configuration a line at a time over a CLI leaves the router half-configured if line 12 of 20 fails with a syntax error.
+
+A **data model** solves both problems by giving every setting and every live counter a fixed name, a fixed data type, and a fixed place in a tree. Programs read and write structured data such as JavaScript Object Notation (JSON) instead of guessing where a text column starts. For the full background on YANG and datastores, see `auto-reading-yang-datastores`.
+
+### YANG 1.1: containers, lists, keys, leaves, and constraints
+
+YANG 1.1, defined in Request for Comments (RFC) 7950, is the schema language routers use to describe that tree. Each YANG **module** (such as `frr-interface`) owns a unique **namespace**, and every node inside it is one of five building blocks:
+
+- **Container** (RFC 7950 §7.5): a branch that groups related items and holds no value of its own, such as `state` or `ipv6-router-advertisements`.
+- **List** (RFC 7950 §7.8): a repeating table of entries, such as `interface` or `ipv4-addrs`. Every configuration list requires a **key** (RFC 7950 §7.8.2): one or more leaves that uniquely name each entry, such as `name` (`eth1`) or the pair `ip` + `prefix-length` (`10.0.1.0`, `31`).
+- **Leaf** (RFC 7950 §7.6): a single typed value at the tip of a branch, such as `description` (a string), `enabled` (a boolean), or `mtu` (an unsigned integer).
+- **Leaf-list** (RFC 7950 §7.7): an array of simple typed values with no child containers.
+- **Config flag** (RFC 7950 §7.21.1): every node is marked `config true` (you can write it) or `config false` (read-only operational state filled in by the router). Any child under a `config false` container is automatically read-only.
+
+Every value in the tree has an unambiguous **path** from the root, written in XPath, with brackets selecting each list entry by its key. For example, `r1`'s primary Internet Protocol (IP) version 4 (IPv4) address lives under `/frr-interface:lib/interface[name="eth1"]/frr-zebra:zebra/ipv4-addrs`. The `frr-interface:` and `frr-zebra:` prefixes name the module that defines each part of the path.
+
+That path also shows **augmentation** (RFC 7950 §7.17): the `frr-interface` module defines the generic interface list, and the `frr-zebra` module, owned by FRR's `zebra` daemon, *adds* a `zebra` container to every interface with the parts zebra manages (addresses, `enabled`, counters). One tree, several modules, each owned by the daemon that implements it.
+
+RFC 7951 (*JSON Encoding of Data Modeled with YANG*) defines the exact mechanical mapping from that YANG tree into JSON. Each container becomes a JSON object (`"state": { ... }`), each list becomes a JSON array of objects (`"ipv4-addrs": [ { "ip": "10.0.1.0", "prefix-length": 31 } ]`) even when it holds a single entry, and each leaf becomes a key-value pair typed by the schema. The first object in a tree, and any node from a different module than its parent, carries a module prefix (`"frr-zebra:zebra"`).
+
+One RFC 7951 rule catches almost every newcomer off guard: 64-bit integers (`int64` and `uint64`, used for high-speed packet and byte counters) are encoded as **JSON strings** such as `"in-packets": "6"` (RFC 7951 §6.1). Standard JavaScript parsers store JSON numbers as Institute of Electrical and Electronics Engineers (IEEE) 754 double-precision floats, which lose exact integer precision above $2^{53} - 1$; quoting 64-bit counters keeps every bit intact across languages. The FRR counters you read in this lab are 16- and 32-bit, so they stay plain numbers.
+
+```mermaid
+flowchart TD
+  R["/frr-interface:lib (container)"] --> IF["interface [list, key: name]"]
+  IF --> E1["eth1"]
+  E1 --> D["description (config true)"]
+  E1 --> ST["state (config false): if-index, mtu, phy-address"]
+  E1 --> Z["frr-zebra:zebra (augment)"]
+  Z --> EN["enabled (config true)"]
+  Z --> ADDR["ipv4-addrs [list, key: ip + prefix-length]"]
+  Z --> ZS["state (config false): up-count, down-count"]
+```
+
+YANG also encodes validation rules that act like database foreign keys and constraints before any change touches forwarding:
+
+- **Types and ranges** (RFC 7950 §9): an `ipv4-address` must match its pattern, and `prefix-length` for IPv4 must be 0–32.
+- **`leafref`** (RFC 7950 §9.9): requires a leaf's value to point to an entry that actually exists elsewhere in the tree.
+- **`must`** (RFC 7950 §7.5.3): enforces cross-field logic via XPath expressions. FRR's `frr-zebra` model, for example, says an IPv6 Router Advertisement lifetime must not be shorter than the advertisement interval.
+- **`when`** (RFC 7950 §7.21.5): makes a branch valid only when another leaf has a specific value.
+
+### NMDA datastores and atomic transactions
+
+RFC 8342 defines the Network Management Datastore Architecture (NMDA), separating the router's tree into distinct **datastores** so unfinished edits never leak into production:
+
+- **`candidate`** (RFC 8342 §5.1.2): a draft where you stage additions and deletions without affecting forwarding.
+- **`running`** (RFC 8342 §5.1.3): the active configuration the router has accepted.
+- **`intended`** (RFC 8342 §5.1.4): the running configuration after system expansion (templates applied, inactive nodes removed). FRR has no templates, so its intended and running are the same.
+- **`operational`** (RFC 8342 §5.3): a read-only tree of live state: link status, counters, learned neighbours, routes.
+
+FRR's `mgmtd` keeps exactly three: `candidate`, `running` and `operational`. You can list them yourself with `show mgmt datastore all`.
+
+```mermaid
+flowchart LR
+  C["candidate<br/>(shared draft)"] -->|"each edit checked<br/>against the schema"| C
+  C -->|"mgmt commit check<br/>mgmt commit apply"| R["running<br/>(active config)"]
+  R -->|"daemons apply it"| O["operational<br/>(live state)"]
+  B["bad edit"] -.->|"rejected, never<br/>enters candidate"| C
+```
+
+When you run `mgmt commit apply`, `mgmtd` validates the whole candidate, sends each part to the daemon that owns it (`zebra` for interfaces, `staticd` for static routes), and swaps it into `running` as one **atomic transaction**. Either every change succeeds together, or none of them takes effect.
+
+Trace a concrete example to see how those datastores protect you. Suppose you open a locked configuration session on `r1`, stage a new address on `lo0`, and also stage a static route. While you edit, inspect the candidate, or dry-run `mgmt commit check`, `running` and the forwarding plane remain completely untouched. Only `mgmt commit apply` hands the changes to `zebra` and `staticd`, in one transaction.
+
+`mgmtd` checks each edit against the schema *as it enters the candidate*. If one edit carries a value that breaks a type, range or `must` rule, that whole edit is refused and none of it is written to the candidate. Other systems, such as Nokia SR Linux or a Network Configuration Protocol (NETCONF) server, defer some checks (`leafref`) to commit time instead; both approaches guarantee the same thing: nothing invalid reaches `running`.
+
+### Two ways to configure FRR
+
+FRR's `vtysh` now has two configuration modes, and the difference is the whole point of this lab:
+
+| You type | What happens |
+|---|---|
+| `configure terminal` | Every command is an **implicit commit**: `mgmtd` writes it to the candidate and commits it straight away. It feels like the classic FRR CLI, but every line still goes through YANG and lands in the commit history. |
+| `configure terminal file-lock` | Your session **locks** the candidate and running datastores. Commands only stage changes in the candidate until you run `mgmt commit apply` (or throw them away with `mgmt commit abort`). This is the transactional mode. |
+
+The candidate is **shared**: there is one per router. Changes you stage and do not commit or abort stay in it after you leave, and the next commit (anyone's) carries them into running. The lock exists so two people or two scripts cannot interleave edits into the same commit.
+
+## Part 1 — Walking the YANG tree behind the CLI
+
+### Why the CLI and JSON are the same tree
+
+On a traditional router, the CLI is hand-written code and any Application Programming Interface (API) is bolted on afterwards, so features appear in one but not the other. In FRR's converted daemons the YANG tree is the single source of truth: the `interface eth1` / `description ...` command you type is translated into an edit of `/frr-interface:lib/interface[name="eth1"]/description`, and `show running-config` is printed back from the same tree.
+
+```show
+title: Three views of the same YANG tree
+text: "Simulated. One change to r1's YANG tree appears identically in the CLI, the candidate, and running."
+tables:
+  "r1: /frr-interface:lib/interface[name=eth1]":
+    columns: [leaf, datastore, value]
+    rows:
+      - [description, candidate, "(unset)"]
+      - [description, running, "(unset)"]
+      - [frr-zebra:zebra/ipv4-addrs, running, 10.0.1.0/31]
+simulate:
+  - caption: "You stage description primary-to-r2 in a locked session. Only the candidate changes."
+    ports: {r1:eth1: {text: "candidate edit", tone: warn}}
+    tables:
+      "r1: /frr-interface:lib/interface[name=eth1]":
+        set:
+          - [description, candidate, primary-to-r2]
+  - caption: "mgmt commit apply validates the candidate and writes it into running; zebra applies it to the interface."
+    send:
+      - {from: r1, to: r2, label: "link unchanged", color: "#2b8a3e"}
+    ports: {r1:eth1: {text: "primary-to-r2", tone: ok}}
+    tables:
+      "r1: /frr-interface:lib/interface[name=eth1]":
+        set:
+          - [description, running, primary-to-r2]
+```
+
+First, ask `zebra` which YANG modules it implements. This is how a program discovers what a router can be asked about:
+
+```on:r1
+show yang module zebra
+```
+
+```text
+ Flags: I - Implemented, D - Deviated
+
+ Module                   Version  Revision    Flags  Namespace
+ ----------------------------------------------------------------------------------------------------------
+ ietf-yang-metadata       1.0      2016-08-05         urn:ietf:params:xml:ns:yang:ietf-yang-metadata
+ yang                     1.1      2022-06-16  I      urn:ietf:params:xml:ns:yang:1
+ ietf-inet-types          1.0      2013-07-15         urn:ietf:params:xml:ns:yang:ietf-inet-types
+ ...
+ frr-backend              1.1      2024-12-29  I      http://frrouting.org/yang/oper
+ frr-filter               1.1      2019-07-04  I      http://frrouting.org/yang/filter
+ frr-interface            1.1      2020-02-05  I      http://frrouting.org/yang/interface
+ frr-vrf                  1.1      2019-12-06  I      http://frrouting.org/yang/vrf
+ ietf-interfaces          1.1      2018-02-20         urn:ietf:params:xml:ns:yang:ietf-interfaces
+ frr-route-map            1.1      2019-07-01  I      http://frrouting.org/yang/route-map
+ frr-zebra                1.1      2019-06-01  I      http://frrouting.org/yang/zebra
+ ...
+ frr-routing              1.1      2019-08-15  I      http://frrouting.org/yang/routing
+ frr-host                 1.1      2025-06-12  I      http://frrouting.org/yang/host
+```
+
+Each row is one module with its revision date (the module's version) and namespace. `I` means zebra *implements* it; a row without `I`, such as `ietf-inet-types`, is only imported for its type definitions. Next, see which daemon owns which part of the tree:
+
+```on:r1
+show mgmt yang-xpath-subscription /frr-interface:lib/interface
+```
+
+```text
+XPath: '/frr-interface:lib/interface'
+  -- Client: 'zebra'	config:1 notify:0 oper:1 rpc:0
+    -- Adapter: 0xe8a6291c2c50
+  -- Client: 'ripd'	config:1 notify:0 oper:0 rpc:0
+  -- Client: 'ripngd'	config:1 notify:0 oper:0 rpc:0
+  -- Client: 'staticd'	config:1 notify:0 oper:0 rpc:0
+    -- Adapter: 0xe8a6291d4a50
+```
+
+`zebra` and `staticd` are connected (they have an `Adapter`); `ripd` and `ripngd` would like this data but aren't running here. `config:1` means the daemon receives configuration for this path, `oper:1` that it answers operational questions about it. Only `zebra` serves interface state.
+
+The schema itself is a plain text file. Open the `frr-zebra` module from `r1`'s shell and find the leaf that the `shutdown` command writes:
+
+```bash on:r1
+grep -n -B1 -A4 'leaf enabled' /usr/share/yang/frr-zebra.yang
+```
+
+```text
+2197-
+2198:      leaf enabled {
+2199-        type boolean;
+2200-        description
+2201-          "Interface admin status.";
+2202-      }
+```
+
+Now read `r1`'s interfaces from the `running` datastore as JSON:
+
+```on:r1
+show mgmt datastore-contents running xpath /frr-interface:lib json
+```
+
+```text
+{
+  "frr-interface:lib": {
+    "interface": [
+      {
+        "name": "eth1",
+        "frr-zebra:zebra": {
+          "ipv4-addrs": [
+            {
+              "ip": "10.0.1.0",
+              "prefix-length": 31
+            }
+          ]
+        }
+      },
+      {
+        "name": "eth2",
+        "frr-zebra:zebra": {
+          "enabled": false
+        }
+      },
+      {
+        "name": "lo",
+        "frr-zebra:zebra": {
+          "ipv4-addrs": [
+            {
+              "ip": "10.255.0.1",
+              "prefix-length": 32
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
+```
+
+Notice how directly the JSON mirrors the YANG schema: `interface` and `ipv4-addrs` are JSON arrays because they are YANG **lists**, keyed by `"name"` and by `"ip"` + `"prefix-length"`. Only configured `config true` leaves appear here. The `shutdown` line in `r1`'s configuration became `"enabled": false`, and `lo0`, which has no configuration, is not in the list at all.
+
+**Predict:** If you read `eth1` from the operational datastore with `show mgmt get-data`, which fields will appear that are not in `running`, and what happens if you try to write one of them?
+
+**Task 1.** On `r1`, open a locked configuration session, set the description of `eth1` to `primary-to-r2`, compare the candidate with running, then check and commit it.
+
+```on:r1
+configure terminal file-lock
+interface eth1
+ description primary-to-r2
+exit
+do show mgmt datastore-contents candidate xpath /frr-interface:lib/interface[name="eth1"]/description json
+do show mgmt datastore-contents running xpath /frr-interface:lib/interface[name="eth1"]/description json
+mgmt commit check
+mgmt commit apply
+end
+```
+
+```text
+{
+  "frr-interface:description": "primary-to-r2"
+}
+
+(null)
+```
+
+The candidate holds the new description; running answers `(null)` because nothing is there yet. `mgmt commit check` prints nothing when the candidate is valid, and `mgmt commit apply` prints nothing when the commit succeeds. Now compare running and operational for `eth1`, and list the commits `mgmtd` has recorded:
+
+```on:r1
+show mgmt datastore-contents running xpath /frr-interface:lib/interface[name="eth1"]/description json
+show mgmt get-data /frr-interface:lib/interface[name="eth1"] with-config
+show mgmt commit-history
+```
+
+```vendors
+junos:
+  cmd: show interfaces ge-0/0/0 terse
+  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
+```
+
+```text
+{
+  "frr-interface:lib": {
+    "interface": [
+      {
+        "name": "eth1",
+        "vrf": "default",
+        "description": "primary-to-r2",
+        "state": {
+          "if-index": 23395,
+          "mtu": 1500,
+          "mtu6": 1500,
+          "speed": 10000,
+          "metric": 0,
+          "phy-address": "aa:c1:ab:1c:80:9d"
+        },
+        "frr-zebra:zebra": {
+          "ipv4-addrs": [
+            {
+              "ip": "10.0.1.0",
+              "prefix-length": 31
+            }
+          ],
+          "state": {
+            "up-count": 3,
+            "down-count": 0,
+            "zif-type": "zif-veth"
+          }
+        }
+      }
+    ]
+  }
+}
+```
+
+```text
+Last 10 commit history:
+Slot Commit-ID               Commit-Record-Time
+   0 20261201194103604892873 2026-12-01T19:41:03,604892873
+   1 20261201194008742561218 2026-12-01T19:40:08,742561218
+```
+
+### What happened
+
+`show mgmt get-data` reads the **operational** datastore; `with-config` merges the applied configuration in, the way RFC 8342's operational datastore is meant to show both. (Without `with-config` you see state only.) `description` is there because `with-config` merged in the description you just committed; the extra fields are all `config false`:
+
+| Field | Meaning |
+|---|---|
+| `vrf` | The routing instance the interface belongs to (`default`) |
+| `state.if-index` | The kernel's numeric interface index |
+| `state.mtu` / `mtu6` | Active Maximum Transmission Unit (MTU) for IPv4 and IPv6 (this lab sets `1500`) |
+| `state.speed` | Link speed in megabits per second, as the kernel reports it |
+| `state.phy-address` | The interface's Media Access Control (MAC) address |
+| `frr-zebra:zebra.state.up-count` / `down-count` | How many times zebra has seen the link come up and go down |
+| `frr-zebra:zebra.state.zif-type` | What kind of interface zebra thinks it is (`zif-veth`: a container virtual Ethernet pair) |
+
+<details class="deeper"><summary>Going deeper: defaults, and why mtu shows in operational but not in running</summary>
+
+A YANG leaf can carry a `default` statement (RFC 7950 §7.6.1). When nobody configures the leaf, the
+daemon behaves as if it held the default, but `running` does not store it: running holds only what
+someone set. The `mtu` you saw is a related case: it is a `config false` leaf under `state`, so it
+never appears in `running`, while operational data reports the value in use (`1500`, the kernel's
+value for this interface), wherever it came from. (Task 3 shows the opposite case: the static
+route's `distance 1` appears in running although you never typed it, because it is one of the
+route entry's list keys and the command fills in every key.)
+
+This matters to automation in two ways:
+
+- **Diffs.** Compare desired configuration with `running`, not with operational data; otherwise
+  every default looks like drift. `auto-config-as-code-frr` relies on this.
+- **Explicit versus implicit.** A program that sets a leaf to its default value writes it into
+  running. The forwarding result is the same, but a later change of the default no longer applies.
+  Teams usually decide once whether their intent files carry defaults or not.
+
+NETCONF and RESTCONF make the choice explicit with a "with-defaults" option (RFC 6243):
+`report-all`, `trim`, `explicit` or `report-all-tagged` (RFC 6243 §3).
+
+</details>
+
+Commit history lists one commit per transaction, newest first: slot 0 is your description, slot 1 is the startup configuration loaded when `r1` booted. Every `Commit-ID` is a timestamp; you will roll back to one in `auto-config-as-code-frr`.
+
+You cannot write `state` leaves. Try it, and `mgmtd` refuses the edit by schema:
+
+```on:r1
+configure terminal file-lock
+mgmt edit merge /frr-interface:lib/interface[name="eth1"] {"frr-interface:interface":[{"name":"eth1","state":{"mtu":9000}}]}
+end
+```
+
+```text
+% YANG error(s):
+ Path: Data location "/frr-interface:interface[name='eth1']/state", line number 1.
+ Error: Unexpected data state node "state" found.
+ (for MESSAGE_EDIT_REQ, client vty-mgmtd-52)
+```
+
+> **Think about it:** Why does the operational datastore include the applied `ipv4-addrs` alongside `up-count`, instead of keeping configuration and state in two completely disjoint trees?
+
+```quiz
+question: "Which fields does show mgmt get-data with-config show for eth1 that running doesn't have?"
+choices:
+  - text: "config false state such as if-index, mtu, phy-address and zebra's up-count and down-count"
+    correct: true
+    why: "The operational datastore adds what the system measures to the applied configuration."
+  - text: "description"
+    why: "description is configuration, so it's in running too."
+  - text: "Nothing; both show the same leaves"
+    why: "running holds only configuration; operational adds state."
+```
+
+```quiz
+question: "You try mgmt edit merge with state mtu 9000 on eth1. What does mgmtd do?"
+choices:
+  - text: "Refuses the edit by schema: state is config false and can't be written"
+    correct: true
+    why: "Unexpected data state node is libyang rejecting a write to operational data."
+  - text: "Sets the MTU to 9000"
+    why: "The writable MTU leaf is elsewhere; state is read-only."
+  - text: "Stages it in the candidate for the next commit"
+    why: "The schema check refuses it before it reaches the candidate."
+```
+
+## Part 2 — Configuration versus operational state
+
+### Why "commit succeeded" does not mean "it works"
+
+A common automation mistake is checking only whether a configuration push returned OK. Committing `no shutdown` only updates `running`: it records what you *asked for*. Whether the link actually came up depends on the cable, the optics, and the router at the far end.
+
+That is why NMDA (RFC 8342 §5.3) keeps `running` and `operational` separate. Right now, `r1` has `eth2` shut down while `r2` already has `eth2` up with `10.0.2.1/31`. Look at what the YANG operational data says about `r1`'s `eth2`:
+
+```on:r1
+show mgmt get-data /frr-interface:lib/interface[name="eth2"]
+```
+
+```text
+{
+  "frr-interface:lib": {
+    "interface": [
+      {
+        "name": "eth2",
+        "vrf": "default",
+        "state": {
+          "if-index": 23397,
+          "mtu": 1500,
+          "mtu6": 1500,
+          "speed": 10000,
+          "metric": 0,
+          "phy-address": "aa:c1:ab:4d:15:71"
+        },
+        "frr-zebra:zebra": {
+          "state": {
+            "up-count": 2,
+            "down-count": 6,
+            "zif-type": "zif-veth"
+          }
+        }
+      }
+    ]
+  }
+}
+```
+
+Something important is missing: there is no "is this link up right now?" leaf. FRR 10.4's YANG models describe interface state only as far as you see here; `up-count` and `down-count` tell you the link has bounced, not where it is now. This is a real limit of today's FRR models, and every model-driven tool runs into gaps like it: a model only covers what someone has written into it. For the rest, FRR's own `show ... json` output (structured, but not YANG) fills in:
+
+```on:r1
+show interface eth2 json
+```
+
+```vendors
+junos:
+  cmd: show interfaces ge-0/0/1 terse
+  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
+```
+
+```text
+{
+  "eth2":{
+    "administrativeStatus":"down",
+    "linkUps":2,
+    "linkDowns":6,
+    "lastLinkUp":"2026/12/01 19:40:08.57",
+    "lastLinkDown":"2026/12/01 19:40:11.70",
+    "vrfName":"default",
+    ...
+    "shutdownConfig":"Enabled by CLI",
+    ...
+    "flags":"<BROADCAST,MULTICAST>",
+    ...
+    "ipAddresses":[],
+```
+
+Read those fields together:
+
+- `shutdownConfig: "Enabled by CLI"` is the configuration from `running` (`"enabled": false`).
+- `administrativeStatus: "down"` is the result: zebra has taken the interface down in the kernel. The kernel `flags` have no `UP`, and there is no `operationalStatus` at all while the port is administratively down.
+- `linkUps` / `linkDowns` are the same counters as the YANG `up-count` / `down-count`.
+
+<details class="deeper"><summary>Going deeper: how oper-state is decided, and the standard's richer states</summary>
+
+An interface is operationally up only when every layer under it agrees: the port is
+administratively enabled, the transceiver is present and its laser on, and the far end's signal
+arrives (carrier). On Linux, zebra learns all of this from the kernel over Netlink: the `UP` flag
+is the admin state that `shutdown` clears, and `LOWER_UP` is carrier. `operationalStatus` in
+`show interface ... json` is zebra's summary of the two.
+
+The IETF interface model (RFC 8343, which carries over the older Interfaces Management Information
+Base (MIB), RFC 2863) defines `oper-status` with more values: `up`, `down`, `testing`, `unknown`,
+`dormant` (waiting for an external event), `not-present` (hardware missing) and `lower-layer-down`
+(a subinterface whose port is down). OpenConfig uses the same list. FRR's `frr-interface` model has
+no such leaf yet, which is the gap this Part shows; a tool that wants one vocabulary across
+vendors must map each source onto that list.
+
+On this lab's containers, links are virtual Ethernet (veth) pairs. They have no laser, but the
+effect is the same: when zebra takes `r1 eth2` down, the kernel turns carrier off on both ends of
+the pair (`veth_close()` in `drivers/net/veth.c`), so `r2 eth2` loses `LOWER_UP` until `r1` brings
+its end up again, as a far-end port on real optics would.
+
+</details>
+
+```show
+title: Enabling eth2 aligns running intent with live state
+text: "Simulated. r1 holds eth2 shut down until Task 2 commits no shutdown and an address."
+start:
+  links: {r1:eth2: down}
+  ports:
+    r1:eth2: {text: "enabled: false", tone: bad}
+    r2:eth2: {text: "10.0.2.1/31", tone: warn}
+tables:
+  "r1: eth2":
+    columns: [field, value]
+    rows:
+      - ["running: enabled", "false"]
+      - ["administrativeStatus", down]
+      - ["operationalStatus", "(absent)"]
+simulate:
+  - caption: "r1 commits no shutdown, description backup-to-r2 and 10.0.2.0/31 in one transaction."
+    ports: {r1:eth2: {text: "enabled: true", tone: info}}
+    tables:
+      "r1: eth2":
+        set:
+          - ["running: enabled", "true"]
+  - caption: "zebra brings eth2 up in the kernel. ICMP pings to 10.0.2.1 now succeed."
+    links: {r1:eth2: up}
+    send:
+      - {from: r1, to: r2, label: "ICMP echo 10.0.2.1", color: "#e8590c"}
+      - {from: r2, to: r1, label: "ICMP reply 10.0.2.0", color: "#c2255c", at: 0.7}
+    ports:
+      r1:eth2: {text: "oper: up", tone: ok}
+      r2:eth2: {text: "oper: up", tone: ok}
+    tables:
+      "r1: eth2":
+        set:
+          - ["administrativeStatus", up]
+          - ["operationalStatus", up]
+```
+
+**Predict:** After you commit `no shutdown` on `eth2` but *forget* the IP address, what will `operationalStatus` show, and will a ping to `10.0.2.1` succeed?
+
+**Task 2.** On `r1`, in one transaction, enable `eth2`, set its description to `backup-to-r2`, and give it IPv4 address `10.0.2.0/31`.
+
+```on:r1
+configure terminal file-lock
+interface eth2
+ description backup-to-r2
+ ip address 10.0.2.0/31
+ no shutdown
+exit
+mgmt commit apply
+end
+```
+
+Inspect the live state on `r1` and run **Ping r2 backup link (10.0.2.1)** from **Tests** (or ping from `r1`'s shell):
+
+```on:r1
+show interface eth2 json
+```
+
+```bash on:r1
+ping -c3 -W1 10.0.2.1
+```
+
+```text
+{
+  "eth2":{
+    "administrativeStatus":"up",
+    "operationalStatus":"up",
+    "linkDetection":true,
+    "linkUps":3,
+    "linkDowns":7,
+```
+
+### What happened
+
+Once `r1` committed `no shutdown`, the `enabled` leaf in running became `true` and zebra set the kernel interface up. `operationalStatus: "up"` appears because the far end (`r2`) is up and the virtual cable has carrier; `linkUps` went from `2` to `3`. The address `10.0.2.0/31` added a connected route, so Internet Control Message Protocol (ICMP) pings to `10.0.2.1` now succeed.
+
+Notice the automation pattern: you write to `running` (`enabled`, `ipv4-addrs`), and you verify against live state (operational status, routes, counters). If you had left out the address, the interface would still be `up`, but the ping would fail with `Network unreachable`: a correct commit, a working link, and still no service.
+
+> **Think about it:** FRR's YANG model has no oper-status leaf yet. A monitoring tool written against the model can still tell an outage from `down-count`. What can't it tell, and why does that matter at 3 a.m.?
+
+```quiz
+question: "You commit no shutdown on eth2 but forget the address. What do you see?"
+choices:
+  - text: "operationalStatus up, but a ping to 10.0.2.1 fails with Network unreachable"
+    correct: true
+    why: "A correct commit and a working link still give no service without an address and connected route."
+  - text: "operationalStatus down"
+    why: "The link has carrier because r2's end is up."
+  - text: "The commit is rejected"
+    why: "An interface without an address is valid configuration."
+```
+
+```quiz
+question: "Why did linkUps go from 2 to 3 after the commit?"
+choices:
+  - text: "zebra counts every time it sees the link come up, and enabling eth2 brought it up once more"
+    correct: true
+    why: "Counters like this are operational state, updated by the daemon."
+  - text: "Each commit increments it"
+    why: "It counts link transitions, not commits."
+  - text: "r2 restarted"
+    why: "The change was on r1's side; r1 brought eth2 up."
+```
+
+## Part 3 — Datastores, validation, and atomic transactions
+
+### Why all-or-nothing commits prevent half-broken routers
+
+When a script pushes five CLI commands one by one without a candidate datastore, commands 1–4 take effect immediately even if command 5 is invalid. The router is left in an untested intermediate state that no engineer ever designed.
+
+A candidate datastore (RFC 8342 §5.1.2) paired with YANG validation turns a multi-path edit into an **atomic transaction**. You can inspect the exact staged changes with `show mgmt datastore-contents candidate`, dry-run the commit with `mgmt commit check`, discard a bad draft with `mgmt commit abort`, or apply everything together with `mgmt commit apply`.
+
+`mgmtd` also accepts a whole subtree as JSON with `mgmt edit`. Its verbs are the standard ones of NETCONF and the gRPC Network Management Interface (gNMI): `merge` (add to what's there), `replace` (make the subtree exactly this), `create`, `delete` and `remove`. Add `lock` and `commit` to the line and it locks, edits and commits in one go.
+
+```show
+title: Validation rejects a broken edit without touching running
+text: "Simulated. A multi-path edit with one out-of-range value is refused as a whole; a valid two-daemon transaction commits atomically."
+tables:
+  "r1: datastores":
+    columns: [datastore, lo0, "static routes"]
+    rows:
+      - [running, "(absent)", "(none)"]
+      - [candidate, "(absent)", "(none)"]
+simulate:
+  - caption: "What-if test: one edit carries a valid description for lo0 and the prefix length /33."
+    ports: {r1:eth1: {text: "invalid edit", tone: bad}}
+  - caption: "The range check fails. mgmtd refuses the whole edit: not even the description enters the candidate. Running is untouched."
+    ports: {r1:eth1: {text: "rejected · safe", tone: warn}}
+  - caption: "Task 3 stages lo0 (zebra) and a static route (staticd) together. mgmt commit apply hands both to their daemons in one transaction."
+    ports: {r1:eth2: {text: "lo0 + route committed", tone: ok}}
+    tables:
+      "r1: datastores":
+        set:
+          - [running, "10.255.10.1/32", "10.255.0.2/32 via 10.0.2.1"]
+          - [candidate, "10.255.10.1/32", "10.255.0.2/32 via 10.0.2.1"]
+```
+
+### What if you push a broken edit?
+
+Try it yourself on `r1`. Send one edit that sets a valid description on `lo0` *and* the impossible IPv4 prefix length `33`, then look at the candidate:
+
+```on:r1
+configure terminal file-lock
+mgmt edit merge /frr-interface:lib {"frr-interface:lib":{"interface":[{"name":"lo0","description":"will-not-commit","frr-zebra:zebra":{"ipv4-addrs":[{"ip":"10.255.10.1","prefix-length":33}]}}]}}
+do show mgmt datastore-contents candidate xpath /frr-interface:lib/interface[name="lo0"] json
+end
+```
+
+`mgmtd` prints the exact path and rule that failed:
+
+```text
+% YANG error(s):
+ Path: Data location "/frr-interface:lib/interface[name='lo0']/frr-zebra:zebra/ipv4-addrs[ip='10.255.10.1']/prefix-length", line number 1.
+ Error: Unsatisfied range - value "33" is out of the allowed range.
+ (for MESSAGE_EDIT_REQ, client vty-mgmtd-52)
+(null)
+```
+
+**Predict:** The description `will-not-commit` was valid. Is it in the candidate?
+
+No: the candidate answers `(null)` for `lo0`. The edit was one unit, so one bad leaf sank all of it, and running was never involved. An address like `10.0.0.300` is refused the same way, by the `ipv4-address` pattern.
+
+Now see what *does* stay in the candidate. A CLI line that is valid is staged; if you then leave without committing, it waits there for the next commit. `mgmt commit abort` throws the draft away:
+
+```on:r1
+configure terminal file-lock
+interface lo0
+ description will-not-commit
+exit
+do show mgmt datastore-contents candidate xpath /frr-interface:lib/interface[name="lo0"] json
+mgmt commit abort
+do show mgmt datastore-contents candidate xpath /frr-interface:lib/interface[name="lo0"] json
+end
+```
+
+```text
+{
+  "frr-interface:interface": [
+    {
+      "name": "lo0",
+      "description": "will-not-commit"
+    }
+  ]
+}
+
+(null)
+```
+
+**Task 3.** In a single transaction on `r1`, configure `lo0` with description `management-loopback`, IPv4 `10.255.10.1/32` and `no shutdown`, and add a static route to `r2`'s loopback `10.255.0.2/32` via `10.0.2.1`. Review the staged route, check, and commit.
+
+```on:r1
+configure terminal file-lock
+interface lo0
+ description management-loopback
+ ip address 10.255.10.1/32
+ no shutdown
+exit
+ip route 10.255.0.2/32 10.0.2.1
+do show mgmt datastore-contents candidate xpath /frr-routing:routing json
+mgmt commit check
+mgmt commit apply
+end
+```
+
+The staged route is a different module, owned by a different daemon:
+
+```text
+{
+  "frr-routing:routing": {
+    "control-plane-protocols": {
+      "control-plane-protocol": [
+        {
+          "type": "frr-staticd:staticd",
+          "name": "staticd",
+          "vrf": "default",
+          "frr-staticd:staticd": {
+            "route-list": [
+              {
+                "prefix": "10.255.0.2/32",
+                "src-prefix": "::/0",
+                "afi-safi": "frr-routing:ipv4-unicast",
+                "path-list": [
+                  {
+                    "table-id": 0,
+                    "distance": 1,
+                    "frr-nexthops": {
+                      "nexthop": [
+                        {
+                          "nh-type": "ip4",
+                          "vrf": "default",
+                          "gateway": "10.0.2.1",
+                          "interface": "(null)"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}
+```
+
+The one-line `ip route` command expands into a deep tree: a `route-list` entry keyed by `prefix`, `src-prefix` and `afi-safi` (address family), a `path-list` keyed by `table-id` and `distance`, and a `nexthop` list. Key values you never typed (`distance 1`, `table-id 0`) are filled in by the command, because every list entry needs all of its keys.
+
+Check the result in running and in the routing table:
+
+```on:r1
+show mgmt datastore-contents running xpath /frr-interface:lib/interface[name="lo0"] json
+show ip route 10.255.0.2/32
+```
+
+```vendors
+junos:
+  cmd: show interfaces lo0 terse
+  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
+```
+
+```text
+{
+  "frr-interface:interface": [
+    {
+      "name": "lo0",
+      "description": "management-loopback",
+      "frr-zebra:zebra": {
+        "ipv4-addrs": [
+          {
+            "ip": "10.255.10.1",
+            "prefix-length": 32
+          }
+        ],
+        "enabled": true
+      }
+    }
+  ]
+}
+
+Routing entry for 10.255.0.2/32
+  Known via "static", distance 1, metric 0, best
+  Last update 00:00:00 ago
+  * 10.0.2.1, via eth2, weight 1
+```
+
+`"enabled": true` is your `no shutdown`; `Known via "static"` shows that `staticd`, a separate daemon, got its half of the same commit.
+
+### What happened
+
+In the "what if" experiment, `mgmtd` checked the incoming edit against the `frr-zebra` schema, found a prefix length outside `0..32`, and refused the whole edit. Even the valid `lo0` description never entered the candidate, and running was never touched.
+
+In Task 3, the interface change (owned by `zebra`) and the static route (owned by `staticd`) sat together in the candidate. `mgmt commit check` validated them, and `mgmt commit apply` sent each daemon its part and recorded one new entry in `show mgmt commit-history`. That single, recorded, all-or-nothing transaction is the foundation for rollback and configuration-as-code workflows in `auto-config-as-code-frr`.
+
+<details class="deeper"><summary>Going deeper: what mgmtd does between commit apply and running</summary>
+
+`mgmtd` sits between two kinds of client. **Front ends** (vtysh, or another management agent) send
+edits and commit requests. **Back ends** (`zebra`, `staticd`) each register the parts of the tree
+they own, the list `show mgmt yang-xpath-subscription` printed in Part 1. A commit is a small
+transaction protocol between them:
+
+1. **Diff.** `mgmtd` compares candidate with running and works out the changed nodes.
+2. **Route.** It splits the change by owner: interface nodes to `zebra`, the static route to
+   `staticd`.
+3. **Prepare.** Each back end receives its part and validates it against what it knows (a
+   daemon can refuse something the schema allows). Any refusal ends the transaction with nothing
+   applied.
+4. **Apply.** When every back end has said yes, `mgmtd` tells each to apply, copies the candidate
+   into running and writes one entry to the commit history.
+
+`mgmt commit check` stops after step 3. A daemon that isn't running (such as `ripd` here) is not
+asked; its configuration waits in running until it starts and asks `mgmtd` for it.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: shared candidate, locks, and implicit commits</summary>
+
+FRR has one shared candidate per router. `configure terminal file-lock` takes a lock on candidate and running for your session; anything else that needs those locks meanwhile is refused: a second locked session gets `Can't enter config; candidate datastore locked by another session`, and a `mgmt rollback` gets `Resource busy`. Plain `configure terminal` takes the lock for an instant per line and commits immediately, which is why each line shows up as its own entry in the commit history. Automated tools almost always use a locked, explicit transaction, or a single `mgmt edit ... lock commit`, which locks, edits and commits in one step and leaves nothing half-staged behind.
+
+</details>
+
+```quiz
+question: "An edit carries a valid description and a /33 prefix. Is the description in the candidate?"
+choices:
+  - text: "No; mgmtd refused the whole edit, so nothing entered the candidate"
+    correct: true
+    why: "Validation is all or nothing for the edit."
+  - text: "Yes; only the bad prefix was dropped"
+    why: "Partial edits would defeat the transaction."
+  - text: "Yes, but it won't commit"
+    why: "It never reached the candidate at all."
+```
+
+```quiz
+question: "Task 3 changes an interface (zebra) and a static route (staticd). How many commits does the history record?"
+choices:
+  - text: "One; mgmtd sends each daemon its part inside a single transaction"
+    correct: true
+    why: "One commit across daemons is what makes rollback to it meaningful."
+  - text: "Two, one per daemon"
+    why: "mgmtd coordinates the daemons under one commit ID."
+  - text: "None until the router restarts"
+    why: "mgmt commit apply records it at once."
+```
+
+## Implementation notes
+
+- **What `mgmtd` manages in FRR 10.4.** `mgmtd` owns the configuration of `zebra` (interfaces, addresses, route maps, filters) and `staticd` (static routes), plus `ripd`/`ripngd` when they run. Border Gateway Protocol (BGP), Open Shortest Path First (OSPF) and Intermediate System to Intermediate System (IS-IS) still use their older per-daemon configuration path; their commands work as usual but are not part of the `mgmtd` datastores yet. `show mgmt backend-yang-xpath-registry` lists who owns what.
+- **FRR vs RFC 8342 NMDA.** RFC 8342 defines `candidate`, `running`, `intended` and `operational`. FRR exposes `candidate`, `running` and `operational` (`show mgmt datastore all`); intended equals running.
+- **Validation timing.** FRR validates each edit as it enters the candidate, so a bad edit is refused at once. Nokia SR Linux and most NETCONF servers check `leafref` and `must` rules at commit (`commit validate`). Either way nothing invalid reaches running.
+- **Thin interface state.** FRR 10.4's interface model has `if-index`, `mtu`, `speed`, `phy-address` and up/down counters, but no oper-status leaf. The workbook reads current link status from `show interface ... json`.
+- **One interface at a time.** In this lab, `show mgmt get-data` on the whole interface list, or on `lo0`'s `frr-zebra:zebra` branch, returns `{}`; the per-interface paths for `eth1`/`eth2` and `lo0`'s `state` container work. `lo0` here is a Linux dummy interface, created by the lab, and FRR 10.4.1's operational walk gives up on it. Ask for one interface at a time.
+- **Container veth links vs physical optics.** On real hardware, `shutdown` turns off the laser and drops carrier at the far end too. A container virtual Ethernet (`veth`) pair behaves the same way: when one end goes down, the kernel turns carrier off on both ends (`veth_close()` in `drivers/net/veth.c`), so `r2`'s `eth2` stays administratively up but has no carrier until `r1`'s end is up.
+- **FRR's YANG tree view.** FRR can print a module in RFC 8340 tree format (`show yang module ... tree`), but in 10.4 vtysh does not pass that command on to a daemon, so the workbook reads the schema from `/usr/share/yang/` instead.
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check auto-yang-frr
+```
+
+## Further consideration
+
+1. A monitoring script reads `description` and `ipv4-addrs` from `show mgmt datastore-contents running ... json`. Why is that safer across software upgrades than parsing `show running-config`?
+2. An operator leaves a staged, uncommitted change in FRR's shared candidate and logs off. An hour later an automation job commits its own change. What goes into running, and how would a lock or `mgmt edit ... lock commit` have prevented the surprise?
+3. YANG types and `must` rules catch structural errors at edit time, but they cannot catch every network error. Give two examples of a configuration that passes `mgmt commit check` yet still causes an outage. (Task 3's static route is one candidate: what if `10.0.2.1` were the wrong next hop?)
+4. Why does RFC 8342 keep `intended` separate from `operational` even when no templates are used? Think about a line card that is configured before it is physically plugged in.
+
+## Reference
+
+- [RFC 7950](https://www.rfc-editor.org/rfc/rfc7950): YANG 1.1 `container`, `leaf`, `leaf-list`, `list`, `key`, `augment`, `must`, `config`, `when`, and `leafref` definitions (Concepts, Parts 1–3).
+- [RFC 7951 §6.1](https://www.rfc-editor.org/rfc/rfc7951#section-6.1): JSON encoding of 64-bit integer leaves as strings (Concepts).
+- [RFC 7950 §7.6.1](https://www.rfc-editor.org/rfc/rfc7950#section-7.6.1): leaf defaults (Part 1).
+- [RFC 8343 §5](https://www.rfc-editor.org/rfc/rfc8343#section-5): `oper-status` values of the IETF interface model (Part 2).
+- [RFC 6243 §3](https://www.rfc-editor.org/rfc/rfc6243#section-3): with-defaults retrieval modes (Part 1).
+- [OpenConfig interfaces model, `oper-status`](https://github.com/openconfig/public/blob/master/release/models/interfaces/openconfig-interfaces.yang): the same seven states as RFC 8343 (Part 2).
+- [Linux 6.8 `drivers/net/veth.c`](https://github.com/torvalds/linux/blob/v6.8/drivers/net/veth.c): `veth_open()`/`veth_close()` set carrier on both ends of the pair (Part 2, Implementation notes).
+- [FRR mgmtd documentation](https://docs.frrouting.org/en/latest/mgmtd.html): `mgmt commit check`, `mgmt commit apply`, `mgmt rollback`, `show mgmt commit-history`; validate then apply on every back end before running changes (Concepts, Going deeper).
+- [FRR 10.4 `mgmtd/mgmt_be_adapter.c`](https://github.com/FRRouting/frr/blob/stable/10.4/mgmtd/mgmt_be_adapter.c): back ends `zebra`, `ripd`, `ripngd`, `staticd` and their subscribed paths; a back end that connects later is sent its part of running (Going deeper).
+- [RFC 8342 §5](https://www.rfc-editor.org/rfc/rfc8342#section-5): Network Management Datastore Architecture (`candidate`, `running`, `intended`, `operational`) (Concepts, Parts 2–3).
+- [FRR MGMTd (Management Daemon)](https://docs.frrouting.org/en/latest/mgmtd.html): `configure terminal file-lock`, `mgmt commit`, `mgmt edit`, `show mgmt get-data`, `show mgmt datastore-contents`, commit history and rollback (Parts 1–3).

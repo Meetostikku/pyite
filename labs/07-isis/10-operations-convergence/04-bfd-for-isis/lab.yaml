@@ -1,0 +1,76 @@
+title: "Sub-second failure detection: BFD for IS-IS (RFC 6213)"
+aliases: [isis-operations-convergence-04-bfd-for-isis]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Bind BFD (300 ms x 3) to IS-IS adjacencies across the active south path (r1–r3 and r3–r4) and verify RFC 6213 TLV 148.
+objectives:
+  - Explain why IS-IS delegates sub-second failure detection to BFD and how RFC 6213 TLV 148 prevents one-sided blackholes
+  - Enable BFD for IS-IS across SR Linux and FRR and verify both sessions reach UP
+
+checks:
+  - name: "Task 1: BFD sessions for IS-IS are Up on both r1–r3 and r3–r4"
+    node: r3
+    cmd: info from state bfd | as json
+    jq: '[.["network-instance"][]? | .peer[]? | select(.["session-state"]=="UP")] | length'
+    equals: 2
+    hint: Check `info from state bfd` on r3 and `show bfd peers` on r4; both ends of r1–r3 and r3–r4 need BFD enabled.
+
+views:
+  - runs:
+      workload: convergence
+      protocol: isis
+      note: "For the Explore part, after Task 1: each run sets BFD on the south path and the north path's role from these settings, then breaks r3–r4 while h1 pings h2. Reset puts back the series' design: BFD on, r2 drained with the overload bit."
+      measured_on: "h1's probe to h2 (100 pings a second), the recorder's captures on every link, and r2's and r4's FRR logs, SPF counters and routes"
+      probe: {node: h1, dst: 192.168.2.10}
+      seconds: 45
+      settle: 8
+      levers:
+        - id: fault
+          kind: fault
+          label: Failure
+          default: silent
+          tip: "What breaks a second into the run. A silent failure keeps both interfaces up, as a failed switch or optical box between r3 and r4 would."
+          choices:
+            - {value: silent, label: "r3–r4 goes silent (carrier stays up)", fault: silent, link: "r4:eth2"}
+            - {value: cut, label: "Pull the r3–r4 cable", fault: cut, link: "r4:eth2"}
+        - id: bfd
+          label: BFD on r1–r3–r4
+          role: bfd
+          default: "on"
+          tip: "Task 1: IS-IS registers its neighbours with BFD (300 ms × 3) on r1 ethernet-1/2.0, r3 ethernet-1/1.0 and 1/2.0, and r4 eth2"
+          choices:
+            - value: "on"
+              label: "On"
+              cmd:
+                r1: ["enter candidate", "set / bfd subinterface ethernet-1/2.0 admin-state enable", "set / bfd subinterface ethernet-1/2.0 desired-minimum-transmit-interval 300000", "set / bfd subinterface ethernet-1/2.0 required-minimum-receive 300000", "set / bfd subinterface ethernet-1/2.0 detection-multiplier 3", "set / network-instance default protocols isis instance core interface ethernet-1/2.0 ipv4-unicast enable-bfd true", "set / network-instance default protocols isis instance core interface ethernet-1/2.0 ipv4-unicast include-bfd-tlv true", "commit now"]
+                r3: ["enter candidate", "set / bfd subinterface ethernet-1/1.0 admin-state enable", "set / bfd subinterface ethernet-1/1.0 desired-minimum-transmit-interval 300000", "set / bfd subinterface ethernet-1/1.0 required-minimum-receive 300000", "set / bfd subinterface ethernet-1/1.0 detection-multiplier 3", "set / bfd subinterface ethernet-1/2.0 admin-state enable", "set / bfd subinterface ethernet-1/2.0 desired-minimum-transmit-interval 300000", "set / bfd subinterface ethernet-1/2.0 required-minimum-receive 300000", "set / bfd subinterface ethernet-1/2.0 detection-multiplier 3", "set / network-instance default protocols isis instance core interface ethernet-1/1.0 ipv4-unicast enable-bfd true", "set / network-instance default protocols isis instance core interface ethernet-1/2.0 ipv4-unicast enable-bfd true", "set / network-instance default protocols isis instance core interface ethernet-1/1.0 ipv4-unicast include-bfd-tlv true", "set / network-instance default protocols isis instance core interface ethernet-1/2.0 ipv4-unicast include-bfd-tlv true", "commit now"]
+                r4: ["configure terminal", "bfd", " profile isis-fast", "  detect-multiplier 3", "  transmit-interval 300", "  receive-interval 300", " exit", "exit", "interface eth2", " isis bfd", " isis bfd profile isis-fast", "end"]
+            - value: "off"
+              label: "Off"
+              cmd:
+                r1: ["enter candidate", "set / network-instance default protocols isis instance core interface ethernet-1/2.0 ipv4-unicast enable-bfd false", "set / network-instance default protocols isis instance core interface ethernet-1/2.0 ipv4-unicast include-bfd-tlv false", "commit now"]
+                r3: ["enter candidate", "set / network-instance default protocols isis instance core interface ethernet-1/1.0 ipv4-unicast enable-bfd false", "set / network-instance default protocols isis instance core interface ethernet-1/2.0 ipv4-unicast enable-bfd false", "set / network-instance default protocols isis instance core interface ethernet-1/1.0 ipv4-unicast include-bfd-tlv false", "set / network-instance default protocols isis instance core interface ethernet-1/2.0 ipv4-unicast include-bfd-tlv false", "commit now"]
+                r4: ["configure terminal", "interface eth2", " no isis bfd profile isis-fast", " no isis bfd", "end"]
+        - id: north
+          label: North path r1–r2–r4
+          role: drain
+          default: "on"
+          tip: "Lab 1 drained r2 with the overload bit: the others never use it for transit, so the north path is no backup for the south one. Backup clears the bit and raises the north metric to 50 on r1 and r4, so the south path (40) stays the one in use and the north one (60) is ready behind it."
+          choices:
+            - value: "on"
+              label: "Drained (r2's overload bit, Lab 1)"
+              cmd:
+                r1: ["enter candidate", "delete / network-instance default protocols isis instance core interface ethernet-1/1.0 level 2 metric", "commit now"]
+                r2: ["configure terminal", "router isis core", " set-overload-bit", "end"]
+                r4: ["configure terminal", "interface eth1", " no isis metric", "end"]
+            - value: backup
+              label: "Backup (overload bit cleared, metric 50)"
+              cmd:
+                r1: ["enter candidate", "set / network-instance default protocols isis instance core interface ethernet-1/1.0 level 2 metric 50", "commit now"]
+                r2: ["configure terminal", "router isis core", " no set-overload-bit", "end"]
+                r4: ["configure terminal", "interface eth1", " isis metric 50", "end"]
+            - value: "off"
+              label: "Primary (overload bit cleared, metric 10)"
+              cmd:
+                r1: ["enter candidate", "delete / network-instance default protocols isis instance core interface ethernet-1/1.0 level 2 metric", "commit now"]
+                r2: ["configure terminal", "router isis core", " no set-overload-bit", "end"]
+                r4: ["configure terminal", "interface eth1", " no isis metric", "end"]

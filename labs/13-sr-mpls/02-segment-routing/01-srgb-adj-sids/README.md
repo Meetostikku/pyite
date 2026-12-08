@@ -1,0 +1,398 @@
+# IS-IS SR-Capabilities, SRGB, and automatic Adjacency-SIDs
+
+## Scenario
+
+Five Free Range Routing (FRR) routers form a service-provider backbone linking Site A (`h1`) on `r1` to Site B (`h2`) on `r5`. Intermediate System to Intermediate System (IS-IS) Level 2 is up across all five routers, and `r1` and `r5` exchange the site Local Area Networks (LANs) over internal Border Gateway Protocol (iBGP) in Autonomous System (AS) 65000.
+
+The core routers (`r2`, `r3`, `r4`) run no Border Gateway Protocol (BGP) and have no routes to either LAN, so `h1` cannot reach `h2` yet. In this lab you turn on Segment Routing over Multiprotocol Label Switching (SR-MPLS) inside IS-IS and watch every router advertise its global label block and local link labels.
+
+| Node | Role | Loopback | Network Entity Title (NET) | Interfaces |
+|------|------|----------|----------------------------|------------|
+| `h1` | Site A host | — | — | `eth1` 192.168.1.10/24 → `r1` |
+| `r1` | Provider Edge (PE) | 10.255.0.1/32 | `49.0001.0000.0000.0001.00` | `eth1` 10.0.1.0/31 → `r2` (metric 10), `eth2` 10.0.2.0/31 → `r4` (metric 20), `eth3` 192.168.1.1/24 → `h1` |
+| `r2` | Core (P) | 10.255.0.2/32 | `49.0001.0000.0000.0002.00` | `eth1` 10.0.1.1/31 → `r1` (metric 10), `eth2` 10.0.3.0/31 → `r3` (metric 10) |
+| `r3` | Core (P) | 10.255.0.3/32 | `49.0001.0000.0000.0003.00` | `eth1` 10.0.3.1/31 → `r2` (metric 10), `eth2` 10.0.4.0/31 → `r5` (metric 10) |
+| `r4` | Core (P) | 10.255.0.4/32 | `49.0001.0000.0000.0004.00` | `eth1` 10.0.2.1/31 → `r1` (metric 20), `eth2` 10.0.5.0/31 → `r5` (metric 20) |
+| `r5` | Provider Edge (PE) | 10.255.0.5/32 | `49.0001.0000.0000.0005.00` | `eth1` 10.0.4.1/31 → `r3` (metric 10), `eth2` 10.0.5.1/31 → `r4` (metric 20), `eth3` 192.168.2.1/24 → `h2` |
+| `h2` | Site B host | — | — | `eth1` 192.168.2.10/24 → `r5` |
+
+## Before you start
+
+- `srmpls-reading-sids-and-igp`: MPLS shim header, Segment Routing Global Block (SRGB) and Segment Routing Local Block (SRLB) label arithmetic, IS-IS Type-Length-Value (TLV) encodings, and Adjacency Segment Identifier (Adj-SID) flags.
+- `mpls-ldp`: Multiprotocol Label Switching (MPLS) push/swap/pop and Label Forwarding Information Base (LFIB) forwarding.
+- `isis-fundamentals-wide-metrics-steering`: IS-IS Level 2 Link State Protocol Data Units (LSPs) and TLV encodings.
+
+## Concepts for this lab
+
+**Why Segment Routing replaces LDP.** Classic Multiprotocol Label Switching (MPLS) required Label Distribution Protocol (LDP) alongside your Interior Gateway Protocol (IGP). Every router discovered LDP neighbours with User Datagram Protocol (UDP) Hellos on port 646, held a Transmission Control Protocol (TCP) session to each of them on the same port, chose its own local label for every prefix on every router (so the label changes at every hop), and had to keep LDP synchronized with IS-IS. When a link bounced, IS-IS could converge faster than LDP and route packets onto a link that had no label yet, blackholing traffic. Segment Routing (Request for Comments, RFC 8402) removes LDP entirely by carrying Segment Identifiers (SIDs) inside IS-IS's own Link State Protocol Data Units (LSPs), so topology and labels converge in one atomic database update.
+
+**How IS-IS floods Segment Routing state.** Turning on SR-MPLS does not start a new neighbor handshake or a new transport session. Instead, each router re-originates its existing Level 2 LSP (for example `r1.00-00`) with a higher sequence number, attaching new sub-Type-Length-Values (sub-TLVs) defined in RFC 8667. IS-IS floods those LSPs across the area into every router's Link-State Database (LSDB). Because every router holds the exact same LSDB, every router learns every peer's label blocks and link labels directly from IS-IS without exchanging per-FEC label mappings.
+
+**The MPLS shim header.** Every SR-MPLS instruction is a 20-bit MPLS label inside a 4-byte shim header inserted between the Ethernet header and the Internet Protocol (IP) header: **Label** (20 bits, values `0–1048575`), **Traffic Class (TC)** (3 bits for Quality of Service, displayed as `Exp` in Wireshark), **Bottom of Stack (`S`)** (1 bit: `1` on the deepest label directly above IP, `0` when more labels sit underneath), and **Time to Live (TTL)** (8 bits, decremented by one at each MPLS hop). A router always acts only on the outermost label.
+
+```figure
+type: header
+title: MPLS shim header, one label stack entry (RFC 3032 §2.1; TC renamed by RFC 5462)
+fields:
+  - {name: Label, bits: 20, highlight: true, about: "The segment: 0-15 reserved, Prefix-SIDs from the SRGB"}
+  - {name: Traffic Class, short: TC, bits: 3, about: "Queueing priority, formerly the EXP bits"}
+  - {name: Bottom of Stack, short: S, bits: 1, about: "1 on the last label before the IP packet"}
+  - {name: Time to Live, short: TTL, bits: 8, about: "Decremented at each MPLS hop"}
+```
+
+**Global vs local label blocks: SRGB and SRLB.** SR-MPLS divides a router's label space into two scopes (RFC 8402 §2, §3.1.2). The **Segment Routing Global Block (SRGB)** is a contiguous label range reserved for *global* Prefix-SIDs. On the wire, IS-IS advertises it as a 3-byte `Range` plus a starting `Base` label: a base of `16000` and range of `8000` spans `16000` through `16000 + 8000 - 1 = 23999`. Operators configure a uniform SRGB across all routers so any global index produces the same MPLS label on every hop, making captures and forwarding tables immediately readable. The **Segment Routing Local Block (SRLB)** (default `15000–15999` in FRR) is reserved for *local* SIDs that only the advertising router interprets.
+
+**Adjacency-SIDs (Adj-SIDs) step by step.** An Adj-SID (RFC 8402 §3.4) identifies one unidirectional link to a specific IS-IS neighbor. As soon as you enable SR-MPLS on `r1`, IS-IS automatically allocates one dynamic Adj-SID per active adjacency (for example `15000` toward `r2` on `10.0.1.1` and `15001` toward `r4` on `10.0.2.1`; the order can differ between runs) and advertises each inside TLV 22 Sub-TLV 31. When a packet arrives at `r1` with `15000` on top, `r1` looks up `15000` in its Label Forwarding Information Base (LFIB), **pops** the label (`implicit-null`, RFC 8660 §2.11), and forwards the packet directly out `eth1` to `r2`, ignoring Shortest Path First (SPF). Popping is mandatory because the "cross `r1–r2`" instruction is complete once the packet leaves `r1`, exposing either the next label in a stack or the inner IP header.
+
+```mermaid
+flowchart LR
+  Pkt["Packet arrives at r1<br/>Top label: 15000"] --> LFIB["r1 LFIB lookup<br/>15000 -> 10.0.1.1<br/>action: POP (implicit-null)"]
+  LFIB --> Out["Transmit out eth1 to r2<br/>(15000 removed)"]
+```
+
+Because Adj-SIDs have strictly local significance (`L=1`), `r1` and `r2` can both allocate label `15000` without conflict: on `r1` it points toward `r2`, while on `r2` it points toward `r1`.
+
+Step through the same label, 15000, arriving at two different routers. Each one looks it up in its own LFIB, so it names a different link on each.
+
+```show
+title: Adj-SID 15000 means "this link" only on its owner
+text: Step through a packet with 15000 on top arriving at r1, then one arriving at r2.
+simplifies: The packets are drawn already labelled; in the labs a headend or a TI-LFA repair pushes Adj-SIDs. Only the top label is shown.
+tables:
+  "r1 LFIB":
+    columns: [inbound label, nexthop, outbound label]
+    rows:
+      - ["15000", "10.0.1.1 (r2)", implicit-null]
+      - ["15001", "10.0.2.1 (r4)", implicit-null]
+  "r2 LFIB":
+    columns: [inbound label, nexthop, outbound label]
+    rows:
+      - ["15000", "10.0.1.0 (r1)", implicit-null]
+      - ["15001", "10.0.3.1 (r3)", implicit-null]
+simulate:
+  - caption: A packet with 15000 on top is at r1. r1's LFIB says 15000 is its adjacency facing r2, so it pops the label and sends the packet out eth1, ignoring SPF.
+    ports: {r1:eth1: {text: "15000 · pop", tone: info}}
+    send: [{from: r1, to: r2, label: "inner packet", color: "#e8590c"}]
+  - caption: A packet with 15000 on top is at r2. In r2's LFIB, 15000 is the adjacency facing r1, so r2 pops it and sends it out its eth1, the other way across the same link.
+    ports: {r2:eth1: {text: "15000 · pop", tone: info}}
+    send: [{from: r2, to: r1, label: "inner packet", color: "#e8590c"}]
+  - caption: Same number, two meanings, no conflict. Nobody but the owner ever acts on an Adj-SID, so a headend must deliver the packet to the owner before the Adj-SID is on top.
+```
+
+**IS-IS sub-TLVs (RFC 8667) and what you will see in `show` output.** Enabling SR-MPLS adds four sub-TLVs to each router's LSP, which FRR summarizes in `show isis segment-routing node` (SRGB, SRLB, Algorithm, and Maximum SID Depth, MSD) and `show mpls table` (the LFIB):
+
+| IS-IS TLV | Sub-TLV | RFC 8667 | Purpose and wire fields |
+|-----------|---------|----------|-------------------------|
+| TLV 242 (Router Capability) | Sub-TLV 2 (SR-Capabilities) | §3.1 | MPLS flags (`I`: IPv4, `V`: IPv6) and SRGB descriptors (on the wire: 3-byte `Range` followed by nested SID/Label `Base`) |
+| TLV 242 (Router Capability) | Sub-TLV 19 (SR-Algorithm) | §3.2 | Supported SPF algorithms (`0` = standard IGP shortest path; `128–255` = Flexible Algorithm) |
+| TLV 242 (Router Capability) | Sub-TLV 22 (SR Local Block) | §3.3 | SRLB (`Range` + `Base`) reserved for local SIDs |
+| TLV 22 (Extended IS Reachability) | Sub-TLV 31 (Adj-SID) | §2.2.1 | Local link label with 6 flags: `F` (0=IPv4, 1=IPv6), `B` (Backup-eligible), `V` (1=absolute value), `L` (1=local), `S` (Set/bundle), `P` (1=persistent, 0=dynamic) |
+
+In `show mpls table`, every Adj-SID appears with `Type: SR (IS-IS)`, the neighbor's interface IP as `Nexthop`, and `Outbound Label: implicit-null`. For a full walkthrough of non-uniform SRGB arithmetic and failure modes, see `srmpls-reading-sids-and-igp`.
+
+## Carrying labels inside IS-IS
+
+When you enable IS-IS Segment Routing on `r1` through `r5`, each router immediately re-originates its Level 2 LSP carrying TLV 242 (SR-Capabilities, SR-Algorithm, SRLB) and automatically allocates one dynamic Adj-SID (`F=0, B=0, V=1, L=1, S=0, P=0`) inside TLV 22 for every up IS-IS neighbor. Because `r1` and `r5` are Provider Edge routers with iBGP sessions over a BGP-free core, `r2`, `r3`, and `r4` still have no route to `192.168.1.0/24` or `192.168.2.0/24`.
+
+Watch the re-originated LSPs flood around the ring. Each one carries the router's label blocks and its link labels in the same packet as its links.
+
+```show
+title: IS-IS LSPs carrying TLV 242 SRGB and TLV 22 Adj-SIDs
+text: Step through the routers re-originating their L2 LSPs with SR-Capabilities and Adj-SIDs. After Task 1, Live animates real IS-IS CSNPs and LSPs on r1–r2.
+live: {link: "r1:eth1", filter: "isis", match: "LSP|CSNP|PSNP", label: "IS-IS LSP/CSNP", color: "#2b8a3e"}
+simulate:
+  - caption: r1 turns SR on and re-originates r1.00-00 with a higher sequence number. TLV 242 now says "my SRGB starts at 16000 and spans 8000 labels", and TLV 22 carries one Adj-SID for each neighbour. r1 floods it out eth1 and eth2.
+    send:
+      - {from: r1, to: r2, label: "L2 LSP (SRGB 16000+8000)", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r1.00-00, SRGB: "base 16000, range 8000", SRLB: "base 15000, range 1000", SR-Algorithm: "0 (SPF)", Adj-SIDs: "15000, 15001 (L=1, V=1)"}, tag: [LSP ID, SRGB]}
+      - {from: r1, to: r4, label: "L2 LSP (SRGB 16000+8000)", color: "#2b8a3e", at: 0.1, pdu: {proto: IS-IS L2 LSP, LSP ID: r1.00-00, SRGB: "base 16000, range 8000", SRLB: "base 15000, range 1000", SR-Algorithm: "0 (SPF)", Adj-SIDs: "15000, 15001 (L=1, V=1)"}, tag: [LSP ID, SRGB]}
+  - caption: r2 does the same with its own LSP. Its Adj-SIDs reuse the numbers 15000 and 15001, because they only mean something on r2 (the L flag says "local"). r3 receives it on its eth1.
+    send:
+      - {from: r2, to: r3, label: "L2 LSP (Adj-SID 15001)", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r2.00-00, SRGB: "base 16000, range 8000", Adj-SIDs: "15000 (r1), 15001 (r3)"}, tag: [LSP ID, Adj-SIDs]}
+  - caption: r3 floods on toward r5. Flooding is not a handshake; every router copies each newer LSP out its other links until all five LSDBs hold the same five LSPs.
+    send:
+      - {from: r3, to: r5, label: "L2 LSP (SRGB 16000+8000)", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r3.00-00, SRGB: "base 16000, range 8000", Adj-SIDs: "15000, 15001 (L=1, V=1)"}, tag: [LSP ID, SRGB]}
+  - caption: r5's LSP goes out its eth2 to r4, and r4's comes back to r1 on r1's eth2. r1 now knows every router's SRGB and Adj-SIDs, but no router has advertised a Prefix-SID, so there is still no label for h2's network.
+    send:
+      - {from: r5, to: r4, label: "L2 LSP (Adj-SID 15000)", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r5.00-00, SRGB: "base 16000, range 8000", Adj-SIDs: "15000, 15001 (L=1, V=1)", Prefix-SID: none yet}, tag: [LSP ID, Prefix-SID]}
+      - {from: r4, to: r1, label: "L2 LSP (SRGB 16000+8000)", color: "#2b8a3e", at: 0.9, pdu: {proto: IS-IS L2 LSP, LSP ID: r4.00-00, SRGB: "base 16000, range 8000", Adj-SIDs: "15000, 15001 (L=1, V=1)"}, tag: [LSP ID, SRGB]}
+```
+
+**Predict.** After you enable `segment-routing on` and `segment-routing global-block 16000 23999` on all five routers — without configuring any Prefix-SIDs yet — will `h1` be able to ping `h2`, and will `show mpls table` on `r1` and `r2` be empty or already populated?
+
+Then step through what turning SR on changes, router by router. Notice what it does not give you yet.
+
+```show
+title: "SR on: label blocks and Adj-SIDs, but no Prefix-SIDs yet"
+text: Step through Task 1's effect on the LSDB and the LFIBs, then h1's ping.
+simplifies: The five routers are shown enabling SR together; LSP flooding is drawn on two links only. r1's iBGP route for 192.168.2.0/24 via 10.255.0.5 exists from the start.
+tables:
+  "r1: show isis segment-routing node":
+    columns: [system ID, SRGB, SRLB]
+    rows: []
+  "r1: show mpls table":
+    columns: [inbound label, nexthop, outbound]
+    rows: []
+simulate:
+  - caption: Each router re-originates its Level 2 LSP with a higher sequence number. TLV 242 now carries its SRGB and SRLB. No new neighbour handshake happens.
+    send:
+      - {from: r1, to: r2, label: "LSP r1 (SR-Cap)", color: "#1c7ed6"}
+      - {from: r5, to: r3, label: "LSP r5 (SR-Cap)", color: "#1c7ed6"}
+    tables: {"r1: show isis segment-routing node": {set: [["0000.0000.0001", "16000 - 23999", "15000 - 15999"], ["0000.0000.0005", "16000 - 23999", "15000 - 15999"]]}}
+  - caption: The flood reaches every router, so every LSDB lists all five SR nodes with the same SRGB.
+    tables: {"r1: show isis segment-routing node": {set: [["0000.0000.0002", "16000 - 23999", "15000 - 15999"], ["0000.0000.0003", "16000 - 23999", "15000 - 15999"], ["0000.0000.0004", "16000 - 23999", "15000 - 15999"]]}}
+  - caption: Each router also allocates one Adj-SID per up adjacency, starting at 15000, and advertises it in TLV 22. r1's LFIB gains two pop entries, one per link (which link gets 15000 can differ in your run).
+    ports: {r1:eth1: {text: Adj 15000, tone: info}, r1:eth2: {text: Adj 15001, tone: info}}
+    tables: {"r1: show mpls table": {set: [["15000", "10.0.1.1", implicit-null], ["15001", "10.0.2.1", implicit-null]]}}
+  - caption: h1 pings h2. r1 resolves BGP next hop 10.255.0.5 but has no global label for it, so the packet enters the core as plain IP and r2, with no route for 192.168.2.0/24, drops it.
+    send: [{path: [h1, r1, r2], label: "IP 192.168.2.10", color: "#e8590c", drop: "no route at r2"}]
+```
+
+Confirm the baseline from `h1` — `r1` has an iBGP route via `10.255.0.5`, yet bare Internet Protocol (IP) packets die in the core:
+
+```bash on:h1
+ping -c 2 -W 1 192.168.2.10
+```
+
+**Task 1.** Enable IS-IS Segment Routing with the uniform SRGB `16000–23999` on `r1` through `r5`:
+
+```on:r1
+configure terminal
+router isis core
+ segment-routing on
+ segment-routing global-block 16000 23999
+exit
+end
+```
+
+```vendors
+ios-xr:
+  cmd: |
+    segment-routing
+     global-block 16000 23999
+    router isis core
+     address-family ipv4 unicast
+      metric-style wide
+      segment-routing mpls
+  doc: https://www.cisco.com/c/en/us/td/docs/iosxr/ncs5500/segment-routing/72x/b-segment-routing-cg-ncs5500-72x/configure-segment-routing-for-is-is-protocol.html
+junos:
+  cmd: |
+    set protocols isis source-packet-routing srgb start-label 16000 index-range 8000
+    set protocols isis level 2 wide-metrics-only
+  doc: https://apps.juniper.net/cli-explorer/info/source-packet-routing-edit-protocols-isis
+sros:
+  cmd: |
+    configure router segment-routing srgb start-label 16000 max-label 23999
+    configure router isis 0 segment-routing prefix-sid-range global
+  doc: https://documentation.nokia.com/acg/26-3-3/books/segment-routing-and-pce-classic/c086-acg-mpls-segment-routing-isis-control-plane.html
+```
+
+Apply the same `router isis core` block on `r2`, `r3`, `r4`, and `r5`:
+
+```on:r2
+configure terminal
+router isis core
+ segment-routing on
+ segment-routing global-block 16000 23999
+exit
+end
+```
+
+```on:r3
+configure terminal
+router isis core
+ segment-routing on
+ segment-routing global-block 16000 23999
+exit
+end
+```
+
+```on:r4
+configure terminal
+router isis core
+ segment-routing on
+ segment-routing global-block 16000 23999
+exit
+end
+```
+
+```on:r5
+configure terminal
+router isis core
+ segment-routing on
+ segment-routing global-block 16000 23999
+exit
+end
+```
+
+Inspect the Segment Routing node table, `r1`'s LSP, and the MPLS LFIB on `r1` and `r2`:
+
+```on:r1
+show isis segment-routing node
+show isis database detail r1.00-00
+show mpls table
+```
+
+```vendors
+ios-xr:
+  cmd: |
+    show isis database verbose r1.00-00
+    show mpls forwarding
+  doc: https://www.cisco.com/c/en/us/td/docs/iosxr/ncs5500/segment-routing/72x/b-segment-routing-cg-ncs5500-72x/configure-segment-routing-for-is-is-protocol.html
+```
+
+```on:r2
+show mpls table
+```
+
+`show isis segment-routing node` on `r1` shows all five routers advertising SRGB `16000 - 23999`, SRLB `15000 - 15999`, algorithm `SPF`, and Maximum SID Depth (MSD):
+
+```text
+Area core:
+ IS-IS L2 SR-Nodes:
+
+ System ID       SRGB           SRLB           Algorithm  MSD
+ --------------------------------------------------------------
+ 0000.0000.0001  16000 - 23999  15000 - 15999  SPF        0
+ 0000.0000.0002  16000 - 23999  15000 - 15999  SPF        0
+ 0000.0000.0003  16000 - 23999  15000 - 15999  SPF        0
+ 0000.0000.0004  16000 - 23999  15000 - 15999  SPF        0
+ 0000.0000.0005  16000 - 23999  15000 - 15999  SPF        0
+```
+
+Now compare `show mpls table` on `r1` and `r2`:
+
+```text
+--- r1 ---
+ Inbound Label  Type        Nexthop   Outbound Label
+ -----------------------------------------------------
+ 15000          SR (IS-IS)  10.0.2.1  implicit-null
+ 15001          SR (IS-IS)  10.0.1.1  implicit-null
+
+--- r2 ---
+ Inbound Label  Type        Nexthop   Outbound Label
+ -----------------------------------------------------
+ 15000          SR (IS-IS)  10.0.1.0  implicit-null
+ 15001          SR (IS-IS)  10.0.3.1  implicit-null
+```
+
+### What happened
+
+Reading `show isis segment-routing node` column by column confirms every router's SR-Capabilities:
+
+- **`System ID`:** the router's 6-byte IS-IS identifier (`0000.0000.0001` = `r1` through `0000.0000.0005` = `r5`).
+- **`SRGB`:** the advertised global label block (`16000 - 23999`, matching across all five routers).
+- **`SRLB`:** the local label block (`15000 - 15999`, FRR's default).
+- **`Algorithm`:** supported path-computation algorithms (`SPF` = Algorithm 0).
+- **`MSD`:** the Maximum SID Depth the router advertises: how many labels it can push in one go (RFC 8491). FRR shows `0` here because no `segment-routing node-msd` is configured, so no MSD is advertised. Don't read it as "no limit": in a real advertisement, RFC 8491 §2 defines `0` as "cannot push any label".
+
+In `show mpls table`, each row is one LFIB entry: **`Inbound Label`** is the top label expected on arrival, **`Type`** (`SR (IS-IS)`) identifies the owner daemon, **`Nexthop`** is the outgoing neighbor IP, and **`Outbound Label`** (`implicit-null`) means pop the label before transmitting. Notice that **both `r1` and `r2` use label `15000`**, yet each one names a link of its own: in the run above, `r1`'s `15000` pops toward `r4` (`10.0.2.1`) while `r2`'s pops toward `r1` (`10.0.1.0`), which shows that Adj-SIDs have strictly local significance (`L=1`). Which adjacency gets `15000` and which gets `15001` depends on the order the router processes its adjacencies, so your numbers may be swapped on any router; read the `Nexthop` column, not the number.
+
+Meanwhile, `h1` still cannot ping `h2`. No router has advertised a global Prefix-SID yet, so `r1` still has no MPLS label to push for BGP next hop `10.255.0.5`.
+
+> **Think about it:** Why does an Adjacency-SID LFIB entry always carry `implicit-null` (pop) as its outbound action instead of swapping to a downstream label?
+
+<details class="deeper"><summary>Going deeper: where FRR gets Adj-SIDs, and why the SRLB is advertised at all</summary>
+
+The SRLB exists so that something outside the router can pick a local label safely. RFC 8667 §3.3
+explains the case: a controller or application may ask the router to allocate a specific local
+SID, so it needs to know which labels the router has set aside. Local SIDs from the SRLB are used
+"e.g., for Adj-SIDs", but the RFC also allows a router to allocate Adj-SIDs from other local
+labels that it doesn't advertise.
+
+Implementations may differ here. FRR 10.4 reserves a default SRLB of `15000–15999` and allocates its dynamic
+Adj-SIDs (`P=0`) from it, starting at `15000` (`sr_adj_sid_add_single()` in `isisd/isis_sr.c`), which is why both r1 and r2 show `15000` and
+`15001`. Another implementation may, as RFC 8667 §3.3 allows, take dynamic Adj-SIDs from local labels
+outside the SRLB. Either way, nothing outside the router ever does
+arithmetic on an Adj-SID: it learns the exact label from sub-TLV 31.
+
+A dynamic Adj-SID is not persistent (`P=0`): if r1 restarts or the adjacency flaps, it may come
+back with a different number. That matters to anything that stores the label, such as a
+hand-built SR Policy segment list. Prefix-SIDs don't have this problem, because the operator
+assigns the index.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: Maximum SID Depth, and why a headend cares</summary>
+
+The plain idea: every forwarding chip has a limit on how many labels it can push onto a packet in
+one pass. A headend computing a Topology-Independent Loop-Free Alternate (TI-LFA) repair or an SR Policy must not build a stack longer than
+that limit, or the chip drops the packet.
+
+RFC 8491 lets IS-IS advertise the limit as **Node MSD** (in TLV 242, sub-TLV 23) and per-link
+**Link MSD** (in TLV 22, sub-TLV 15). Each entry is a type and a value; type 1, Base MPLS
+Imposition MSD, is "how many labels can I push". A controller computing paths with the Path
+Computation Element Communication Protocol (PCEP) learns a similar limit in its own capability
+message (RFC 8664). The real number depends on the platform and software release, so read it from
+the advertisement. Linux software forwarding has a fixed limit too (`MAX_NEW_LABELS` in
+`net/mpls/internal.h`, 30 in current kernels).
+
+</details>
+
+```quiz
+question: "After Task 1, r1's LFIB holds only 15000 and 15001. Why can't r1 carry h1's traffic for h2 yet?"
+choices:
+  - text: "No router advertises a Prefix-SID yet, so r1 has no global label for next hop 10.255.0.5"
+    correct: true
+    why: "The SRGB only reserves the block. A label for r5 appears when r5 advertises an index for its loopback, the next lab's task."
+  - text: "The Adj-SIDs are wrong and must be fixed"
+    why: "The Adj-SIDs are fine; they only describe r1's own links and can't get a packet across the core."
+  - text: "IS-IS adjacencies went down while SR was enabled"
+    why: "Enabling SR only re-originates LSPs with new sub-TLVs; adjacencies stay up."
+```
+
+```quiz
+question: "Both r1 and r2 show label 15000 in their LFIBs. What decides which link 15000 names on r2?"
+choices:
+  - text: "Only r2's own LFIB: r2 gave 15000 to one of its own adjacencies, and the Nexthop column shows which"
+    correct: true
+    why: "Adj-SIDs are local (L=1). r2 allocated its own 15000 to one of its two adjacencies (in the run above, the one facing r1, nexthop 10.0.1.0); r1's 15000 is irrelevant to r2."
+  - text: "r1's choice: 15000 names the r1–r2 link on both routers"
+    why: "Each router allocates Adj-SIDs from its own SRLB for its own links; r1's 15000 means nothing to r2."
+  - text: "Nothing yet: r2 must pick a number different from r1's"
+    why: "There is no rule that neighbours pick different local labels; both routers start at 15000."
+```
+
+```quiz
+question: "Why does an Adj-SID's LFIB entry always pop the label instead of swapping it?"
+choices:
+  - text: "The instruction \"cross this link\" is complete once the packet leaves, so the next label or the IP header must be exposed"
+    correct: true
+    why: "An Adj-SID's job ends at the far end of its link. Popping hands the neighbour whatever instruction comes next."
+  - text: "Because Adj-SIDs are outside the SRGB"
+    why: "Where the label comes from doesn't decide the action; finishing the segment does."
+  - text: "Because the neighbour would reject a swapped label"
+    why: "The neighbour has no matching entry for r1's local label, but the reason to pop is that the segment is done."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check srmpls-segment-routing-srgb-adj-sids
+```
+
+## Security lens
+
+- Anyone who can inject an IS-IS adjacency or forge LSPs can advertise a bogus SRGB or malicious Adj-SID bindings, steering or blackholing MPLS traffic across the backbone.
+- An attacker on an edge link who can send labeled MPLS packets directly to a router can invoke its local Adj-SIDs (`15000`, `15001`) to force traffic onto specific core links, bypassing normal IP routing policy.
+- Notice it: `show isis segment-routing node` shows an unexpected System ID or mismatched SRGB range, and `show mpls table` lists unexpected `SR (IS-IS)` entries.
+- Stop it: authenticate IS-IS adjacencies and LSPs (HMAC-SHA256 in the IS-IS security labs) and disable MPLS label acceptance on untrusted edge or host-facing interfaces (`eth3` on `r1` and `r5`).
+
+## Further consideration
+
+1. **Non-uniform SRGB in multi-vendor migrations:** RFC 8402 §3.1.2 permits different routers to have different SRGBs (for instance, `16000–23999` on one vendor vs `400000–465535` on another). Why does a non-uniform SRGB not break forwarding in theory, yet become an operational priority during multi-vendor deployments?
+2. **Migrating a live LDP network to SR-MPLS (RFC 8661):** In a brownfield carrier core running LDP, you cannot cut over every router at once. How does the Segment Routing Mapping Server (SRMS) let SR-capable islands interoperate with legacy LDP-only routers?
+
+## Reference
+
+- [RFC 8402 §2–§3](https://www.rfc-editor.org/rfc/rfc8402#section-3): Segment Routing architecture — SRGB/SRLB terminology (§2), identical SRGBs recommended (§3.1.2), Adj-SID (§3.4)
+- [RFC 5036 §2.4–§2.5, §3.10.1](https://www.rfc-editor.org/rfc/rfc5036#section-3.10.1): LDP discovery (UDP Hellos) and session (TCP), both on port 646
+- [RFC 8667 §3.3](https://www.rfc-editor.org/rfc/rfc8667#section-3.3): the SRLB, and Adj-SIDs from local labels outside it
+- [FRR isisd/isis_sr.c](https://github.com/FRRouting/frr/blob/master/isisd/isis_sr.c): `sr_adj_sid_add_single()` requests Adj-SID labels from the SRLB
+- [RFC 8664](https://www.rfc-editor.org/rfc/rfc8664): PCEP for Segment Routing, including the MSD field in its SR capability
+- [Linux net/mpls/internal.h](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/mpls/internal.h): `MAX_NEW_LABELS` 30
+- [RFC 8491 §2–§4](https://www.rfc-editor.org/rfc/rfc8491#section-2): Node and Link MSD in IS-IS
+- [RFC 8660 §2.11](https://www.rfc-editor.org/rfc/rfc8660#section-2.11): local Adj-SID forwarding (`POP`)
+- [RFC 8667 §2.2, §3.1–§3.3](https://www.rfc-editor.org/rfc/rfc8667#section-2.2): IS-IS Adj-SID sub-TLV 31 (§2.2.1), SR-Capabilities sub-TLV 2 (§3.1), SR-Algorithm (§3.2), and SRLB (§3.3)
+- [FRR IS-IS Segment Routing documentation](https://docs.frrouting.org/en/latest/isisd.html#segment-routing): `segment-routing on`, `global-block`, and `show isis segment-routing node`

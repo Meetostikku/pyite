@@ -1,0 +1,21 @@
+title: "Advertising the area into Level 2 with a discard summary"
+duration: 15
+summary: Advertise Area 49.0001 into the Level 2 backbone as one summary, 192.168.0.0/23, built from a discard route on both border routers, and restore end-to-end reachability.
+objectives:
+  - Explain why a summary needs a discard route, and how FRR builds one without an IS-IS summary-address command
+  - Advertise 192.168.0.0/23 into Level 2 from both borders and verify r4 uses the cheaper border and h1 reaches h2
+
+checks:
+  - name: "Task 1: r4 learns the summarized L1 prefix 192.168.0.0/23 via r3 (10.0.4.0) without the specific /24"
+    node: r4
+    cmd: show ip route isis json
+    jq: '((.["192.168.0.0/23"][0].nexthops[0].ip // "") + "|" + ((.["192.168.1.0/24"] // null) == null | tostring))'
+    equals: "10.0.4.0|true"
+    hint: Check `show ip route isis` on r4 and `show isis database detail` there; both r2 and r3 need the discard static and `redistribute ipv4 static level-2`.
+
+  - name: "Task 1: h1 reaches h2 (192.168.2.10) end to end"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Run `traceroute -n -q1 -w1 192.168.2.10` from h1 and `show ip route 192.168.0.0/23` on r4.

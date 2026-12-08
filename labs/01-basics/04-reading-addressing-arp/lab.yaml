@@ -1,0 +1,12 @@
+type: reading
+title: "IPv4 addressing, subnetting and ARP"
+level: foundation
+duration: 25
+tags: [ipv4, cidr, subnetting, gateway, mac, arp, arp-cache, acd, rfc1918]
+summary: How IPv4 addresses and masks split networks from hosts, how a host decides between direct delivery and its gateway, and how Ethernet MACs and ARP deliver frames on a LAN.
+objectives:
+  - Split any IPv4 address and prefix length into network address, broadcast address and usable host range
+  - Explain how a host uses bitwise masking and its routing table to decide whether a destination is local or remote
+  - Read the structure of a 48-bit MAC address and a 28-byte ARP message
+  - Trace the Linux ARP neighbour state machine from discovery through ageing and probing
+  - Explain how Gratuitous ARP and Address Conflict Detection detect and recover from duplicate IP addresses

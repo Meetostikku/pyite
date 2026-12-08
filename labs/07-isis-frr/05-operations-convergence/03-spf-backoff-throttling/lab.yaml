@@ -1,0 +1,19 @@
+title: "Convergence tuning: RFC 8405 SPF backoff and LSP throttling"
+duration: 15
+summary: Configure RFC 8405 SPF backoff (50 / 200 / 5000 ms) and LSP generation throttling on all four FRR routers.
+objectives:
+  - Explain how the RFC 8405 three-state SPF backoff algorithm balances fast convergence with flap protection
+  - Configure fast SPF backoff and LSP generation throttling on all four FRR routers
+
+checks:
+  - name: "Task 1: r1 uses RFC 8405 SPF backoff (50 / 200 / 5000 ms)"
+    node: r1
+    cmd: show running-config isisd
+    contains: "spf-delay-ietf init-delay 50 short-delay 200 long-delay 5000 holddown 10000 time-to-learn 500"
+    hint: Check `show isis summary` and `show running-config isisd` on r1.
+
+  - name: "Task 1: r3 uses RFC 8405 SPF backoff (50 / 200 / 5000 ms)"
+    node: r3
+    cmd: show running-config isisd
+    contains: "spf-delay-ietf init-delay 50 short-delay 200 long-delay 5000 holddown 10000 time-to-learn 500"
+    hint: Check `show isis summary` and `show running-config isisd` on r3.

@@ -1,0 +1,27 @@
+title: "LDP label allocation and advertisement filtering"
+duration: 20
+summary: Restrict LDP local label allocation to /32 host routes and apply an advertisement ACL so core LFIBs carry only the loopback LSPs required for BGP next-hop recursion.
+objectives:
+  - Explain why allocating LDP labels for every connected /31 and /24 wastes LFIB scale
+  - Restrict local label allocation to /32 host routes across the core with `label local allocate host-routes`
+  - Control outbound label advertisement per peer and prefix using `label local advertise to <acl> for <acl>`
+
+checks:
+  - name: "Task 1: pe1 restricts LDP local label allocation to host routes"
+    node: pe1
+    cmd: show running-config ldpd
+    contains: "label local allocate host-routes"
+    hint: Check `show running-config ldpd` on pe1; add `label local allocate host-routes` under `address-family ipv4`.
+
+  - name: "Task 1: p1 LIB holds only /32 host-route bindings (no /31 or /24 labels)"
+    node: p1
+    cmd: show mpls ldp ipv4 binding json
+    jq: '[.bindings[] | select(.prefix | endswith("/32") | not)] | length'
+    equals: 0
+    hint: Enable `label local allocate host-routes` on all four routers (pe1, p1, p2, pe2) and inspect `show mpls ldp ipv4 binding` on p1.
+
+  - name: "Task 2: pe2 filters outbound LDP label advertisements with peer and prefix ACLs"
+    node: pe2
+    cmd: show running-config ldpd
+    contains: "label local advertise to LDP-PEERS for LOOPBACKS"
+    hint: Define access-lists `LOOPBACKS` and `LDP-PEERS` on pe2 and apply `label local advertise to LDP-PEERS for LOOPBACKS` under `address-family ipv4`.

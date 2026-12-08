@@ -1,0 +1,11 @@
+type: reading
+title: "BGP routing policy, communities, and valley-free economics"
+level: intermediate
+duration: 25
+tags: [bgp, policy, communities, large-communities, valley-free, route-leaks, regex]
+summary: How operators filter prefixes and AS paths at borders, encode customer/peer/transit economics with standard and large communities, and prevent valley-free route leaks.
+objectives:
+  - Explain how prefix-sets and AS-path regular expressions filter routes at eBGP borders
+  - State the Gao-Rexford commercial hierarchy and the valley-free export rule
+  - Compare Standard Communities (RFC 1997), Well-Known Communities, Extended Communities, and Large Communities (RFC 8092)
+  - Explain why operators scrub their own ASN communities on ingress and how customers signal selective suppression

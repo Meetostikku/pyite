@@ -1,0 +1,26 @@
+title: "ASBR redistribution, Type 4/5 LSAs, and E1 vs E2 metrics"
+duration: 20
+summary: Redistribute two static routes on r3 as E1 and E2 Type 5 AS-External LSAs, inspect Type 4 ASBR-Summary LSAs across areas, and compare E1 and E2 metric calculations.
+objectives:
+  - Explain how Type 4 ASBR-Summary and Type 5 AS-External LSAs advertise external prefixes across areas
+  - Redistribute static routes as E1 and E2 on FRR and verify how routers calculate E1 versus E2 total metrics
+
+checks:
+  - name: "Task 1: r3 redistributes 198.51.100.0/24 (E1, 50) and 203.0.113.0/24 (E2, 50) as Type 5 LSAs"
+    node: r3
+    cmd: show ip ospf database external json
+    jq: '[.asExternalLinkStates[] | select(.linkStateId=="198.51.100.0" or .linkStateId=="203.0.113.0") | "\(.linkStateId)|\(.metricType | split(" ")[0])|\(.metric)"] | sort | join(",")'
+    equals: "198.51.100.0|E1|50,203.0.113.0|E2|50"
+    hint: Check `show ip ospf database external` on r3 and verify `redistribute static route-map REDIST_STATIC`.
+  - name: "Task 1: r2 computes E1 metric 60 (50+10) for 198.51.100.0/24"
+    node: r2
+    cmd: show ip route 198.51.100.0/24 json
+    jq: '[.["198.51.100.0/24"][]? | select(.protocol == "ospf") | .metric][0] // ""'
+    equals: "60"
+    hint: Check `show ip route 198.51.100.0/24` and `show ip ospf route` on r2.
+  - name: "Task 1: r2 keeps E2 metric 50 (external only) for 203.0.113.0/24"
+    node: r2
+    cmd: show ip route 203.0.113.0/24 json
+    jq: '[.["203.0.113.0/24"][]? | select(.protocol == "ospf") | .metric][0] // ""'
+    equals: "50"
+    hint: Check `show ip route 203.0.113.0/24` and `show ip ospf route` on r2.

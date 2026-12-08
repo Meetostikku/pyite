@@ -1,0 +1,29 @@
+title: "Same-ASN sites (as-override) and the two-label data plane"
+duration: 15
+summary: Resolve same-ASN customer eBGP loop rejection using as-override on pe1 and pe2, verify end-to-end reachability between h1 and h2, and capture the two-label MPLS stack and PHP on the wire.
+objectives:
+  - Resolve same-ASN customer eBGP loop prevention on the PE with `as-override`
+  - Verify end-to-end host reachability across the BGP-free MPLS L3VPN
+  - Inspect the two-label MPLS stack (`S=0` outer LDP, `S=1` inner VPN) and outer-label PHP in packet captures
+
+checks:
+  - name: "Task 1: ce1 accepts 192.168.2.0/24 with AS_PATH rewritten to 65000 65000"
+    node: ce1
+    cmd: show bgp ipv4 unicast 192.168.2.0/24 json
+    jq: '.paths[0].aspath.string // ""'
+    equals: "65000 65000"
+    hint: Check `show bgp ipv4 unicast` on ce1; pe1 needs `neighbor 10.0.11.1 as-override` in VRF cust-a.
+
+  - name: "Task 1: ce2 accepts 192.168.1.0/24 with AS_PATH rewritten to 65000 65000"
+    node: ce2
+    cmd: show bgp ipv4 unicast 192.168.1.0/24 json
+    jq: '.paths[0].aspath.string // ""'
+    equals: "65000 65000"
+    hint: Check `show bgp ipv4 unicast` on ce2; pe2 needs `neighbor 10.0.12.1 as-override` in VRF cust-a.
+
+  - name: "Task 1: h1 reaches h2 (192.168.2.10) across the MPLS L3VPN"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Check `show ip route` on ce1 and ce2, and `show ip route vrf cust-a` on pe1 and pe2.

@@ -1,0 +1,22 @@
+title: "Central logging with rsyslog"
+duration: 30
+summary: Turn the log server into an rsyslog collector that files each sender's messages separately, then make the IDS ship its alerts there over TCP, so the evidence survives the device that recorded it.
+objectives:
+  - Explain why logs belong on a central server, and what syslog over UDP, TCP and TLS each guarantee
+  - Configure rsyslog as a collector with a per-host file template
+  - Forward a program's log file (Suricata's fast.log) and the local syslog to a collector with imfile and omfwd
+  - Read a syslog line's timestamp, host name, tag and message, and line up events from two devices by time
+
+checks:
+  - name: "Task 1: the log server accepts syslog over TCP 514 and files it by host"
+    node: log
+    cmd: "printf '<13>%s log labcheck: check %s\\n' \"$(date '+%b %e %H:%M:%S')\" $$ | socat -t1 - TCP:192.168.40.10:514 2>&1; sleep 2; grep -rh \"labcheck: check $$\" /var/log/remote/ 2>/dev/null | tail -1"
+    regex: "labcheck: check \\d+$"
+    hint: Look at /etc/rsyslog.d/ on log and at ss -ltn; is rsyslogd running?
+  - name: "Task 2: the IDS's alerts arrive on the log server"
+    node: log
+    attack: "pc2 scans srv1"
+    pause: 8
+    cmd: "grep -rh '1:1000002:' /var/log/remote/ 2>/dev/null | tail -1"
+    regex: "suricata[\\s\\S]*\\[1:1000002:\\d+\\]"
+    hint: On ids, check /etc/rsyslog.d/ and pgrep rsyslogd; on log, run the log what the collector received test.

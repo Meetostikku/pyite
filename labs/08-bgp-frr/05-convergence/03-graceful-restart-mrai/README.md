@@ -1,0 +1,312 @@
+# Graceful Restart (RFC 4724) and MRAI tuning
+
+## Scenario
+
+`pe1` and `rr1`, two FRRouting (FRR) routers in Autonomous System (AS) 65000, now run `ADD-PATH` with 2-way Internal Border Gateway Protocol (iBGP) multipath, yet `pe1–rr1` still runs Graceful Restart only in **helper** mode (each side would help the other through a restart but can't ask for help itself), and `pe2` sends updates to customer `ce` the instant anything changes. In this lab you negotiate full Border Gateway Protocol (BGP) Graceful Restart (Request for Comments (RFC) 4724) between `pe1` and `rr1` and set a 1-second Minimum Route Advertisement Interval (MRAI) on `pe2` toward `ce`.
+
+| Node | Platform | Role / AS | What you tune |
+|---|---|---|---|
+| `pe1` | FRR | West Provider Edge (PE), AS 65000 | `bgp graceful-restart` (`stalepath-time 180`) |
+| `rr1` | FRR | Route reflector, AS 65000 | `bgp graceful-restart` (`restart-time 120`) |
+| `pe2` | FRR | North exit PE, AS 65000 | `advertisement-interval 1` toward `ce` (`10.0.6.1`) |
+
+## Concepts for this lab
+
+While Bidirectional Forwarding Detection (BFD) (`bgp-convergence-bfd-frr`) and `ADD-PATH` (`bgp-convergence-add-path-frr`) accelerate recovery from real link failures, two complementary mechanisms govern **hitless control-plane restarts** and **update pacing** (see `bgp-reading-mpbgp-and-convergence`).
+
+**BGP Graceful Restart (GR, Request for Comments (RFC) 4724).** Modern routers separate the control plane (Central Processing Unit (CPU) running `bgpd`) from the forwarding plane (hardware Application-Specific Integrated Circuit (ASIC) or Linux kernel Forwarding Information Base (FIB)). During a software upgrade or routing-daemon restart, the FIB can keep forwarding packets — yet without GR, neighbors immediately flush every route the moment Transmission Control Protocol (TCP) resets, turning a harmless daemon restart into a network-wide outage.
+
+GR coordinates hitless restarts through **Capability Code `64`** in `OPEN`, which carries 4-bit `Restart Flags` (including the `R` bit indicating a restart), a 12-bit **`Restart Time`** (`120` s on `rr1`), and a per-Address Family Identifier / Subsequent Address Family Identifier (AFI/SAFI) **Forwarding State (`F`) bit** (`1` = the data plane survived). Walk through the four-step restart timeline:
+
+1. **TCP drops:** The restarting peer's BGP process restarts and TCP closes.
+2. **Stale preservation:** Instead of deleting routes, the **helper** (`pe1`) marks every route from `rr1` as **`stale`** in its FIB and starts its `Restart Time` timer; once the session is back, a second timer, `stalepath-time` (`180` s on `pe1`), caps how long stale routes may wait for a refresh.
+3. **Reconnect and re-sync:** `rr1` reconnects with `F=1` and re-advertises its current table.
+4. **End-of-RIB (EoR) sweep:** `rr1` sends an empty 23-byte `UPDATE` (RFC 4724 §2), telling `pe1` to clear `stale` on every refreshed prefix and purge any route that was not re-advertised.
+
+Pairing GR with BFD's **Control Plane Independent (`C`) bit** (RFC 5882 §4.3) lets hardware BFD stay `Up` across a clean BGP restart while still tearing down immediately if the physical fiber actually breaks.
+
+**Minimum Route Advertisement Interval (MRAI, RFC 4271 §9.2.1.1).** MRAI paces how often a router transmits updates for the same prefix to a peer so rapid churn batches into fewer TCP segments. RFC 4271 §10 suggested `30` s for External BGP (eBGP) and `5` s for iBGP, values that can hold a change back that long at every hop. FRR 10.4 goes to the other extreme and defaults to `0` s for both: every change goes out at once. That is fastest, but a flapping prefix then generates a stream of updates; a small MRAI such as `1` s batches simultaneous changes into one update while adding at most a second of delay.
+
+FRR's Graceful Restart has three modes. By default every session runs in **helper** mode: FRR advertises Capability 64 (so `R bit` and the restart time appear in `show bgp neighbors`) and will keep a restarting neighbor's routes, but it never asks its neighbors to do the same for it. `bgp graceful-restart` switches the router to **restart** mode, and `bgp graceful-restart-disable` turns GR off. Changing the mode changes what goes in `OPEN`, so FRR resets the affected sessions by itself. In `pe1`'s `show bgp neighbors 10.255.0.10 graceful-restart`, verify that `Local GR Mode` and `Remote GR Mode` change from `Helper` to `Restart`, the received restart time is `120`, and the IPv4 unicast `Stale Path Time` is `180`. On `pe2`, `show bgp neighbors 10.0.6.1` reports `Minimum time between advertisement runs` going from `0` to `1` seconds.
+
+## Before you start
+
+- `bgp-convergence-add-path-frr`: BGP `ADD-PATH` and route-reflector path hiding.
+
+## Graceful Restart and MRAI tuning
+
+Two mechanisms control hitless maintenance and update pacing:
+
+- **BGP Graceful Restart (GR, RFC 4724):** During a software upgrade, a router's BGP daemon restarts while its hardware forwarding plane keeps forwarding packets uninterrupted. Normally, neighbors flush every route the moment Transmission Control Protocol (TCP) drops. With Graceful Restart negotiated, neighbors keep the restarting router's routes marked **`stale`** in the Forwarding Information Base (FIB) for up to `Restart Time` (`120` s here) until BGP reconnects, re-sends its table, and sends an empty `UPDATE` (**End-of-RIB** — End of Routing Information Base) so only unrefreshed routes are purged.
+
+Here is the helper's side of a restart, step by step, on the `pe1–rr1` session:
+
+```show
+title: pe1 helps rr1 through a restart
+text: Simulated. A what-if; rr1's BGP process restarts with Graceful Restart negotiated in both directions.
+tables:
+  "pe1: routes learned from rr1":
+    columns: [prefix, state]
+    rows:
+      - ["192.168.2.0/24", active]
+      - ["198.51.100.0/24", active]
+simulate:
+  - caption: Both OPENs carried capability 64 in restart mode. rr1 promised a Restart Time of 120 seconds.
+    ports: {pe1:eth1: {text: "GR restart mode", tone: ok}}
+  - caption: rr1's BGP process restarts and the TCP session drops. Instead of flushing, pe1 marks every route from rr1 stale and keeps forwarding with them.
+    ports: {pe1:eth1: {text: "rr1 restarting", tone: warn}}
+    tables: {"pe1: routes learned from rr1": {set: [["192.168.2.0/24", stale], ["198.51.100.0/24", stale]]}}
+  - caption: h1's traffic keeps flowing. rr1 isn't on the data path, and pe1 still knows where 192.168.2.0/24 goes.
+    send: [{path: [h1, pe1, pe2, ce, h2], label: "dst 192.168.2.10", color: "#e8590c"}]
+  - caption: rr1 comes back, re-sends its routes and ends with an empty UPDATE, End-of-RIB.
+    send:
+      - {from: rr1, to: pe1, label: "UPDATE 192.168.2.0/24", color: "#2b8a3e"}
+      - {from: rr1, to: pe1, label: "End-of-RIB", color: "#2b8a3e", at: 0.5}
+    ports: {pe1:eth1: {text: established, tone: ok}}
+    tables: {"pe1: routes learned from rr1": {set: [["192.168.2.0/24", active]]}}
+  - caption: Any route still stale after End-of-RIB was not re-sent, so pe1 removes it. Here that's 198.51.100.0/24, as if it had disappeared during the restart.
+    tables: {"pe1: routes learned from rr1": {del: ["198.51.100.0/24"]}}
+```
+
+The same restart, as the messages that cross the `pe1–rr1` session:
+
+```show
+title: BGP Graceful Restart timeline (stale routes preserved until End-of-RIB)
+text: Simulate illustrates how Graceful Restart preserves forwarding across a control-plane restart instead of flushing routes immediately.
+simulate:
+  - caption: When the session first comes up, rr1's OPEN carries capability 64 with a Restart Time of 120 s, its promise to be back within two minutes.
+    send:
+      - {from: rr1, to: pe1, label: "OPEN (GR Cap 64, restart=120 s)", color: "#1c7ed6", pdu: {proto: BGP OPEN, Source IP: 10.255.0.10, Destination IP: 10.255.0.1, Capability: 64 (Graceful Restart), Restart time: 120 s}, tag: [Capability, Restart time]}
+  - caption: pe1's OPEN carries capability 64 too, so both sides know the other will keep routes through a restart.
+    send:
+      - {from: pe1, to: rr1, label: "OPEN (GR Cap 64, restart mode)", color: "#1c7ed6", pdu: {proto: BGP OPEN, Source IP: 10.255.0.1, Destination IP: 10.255.0.10, Capability: 64 (Graceful Restart)}, tag: [Capability]}
+  - caption: rr1's BGP process restarts and the TCP session drops. No message says goodbye. pe1 marks rr1's routes stale, keeps forwarding with them, and starts counting down the 120 s.
+    ports: {pe1:eth1: {text: "stale · 120 s", tone: warn}}
+  - caption: rr1 is back. Its new OPEN sets the R bit, meaning "I restarted", and pe1 answers. The session is up again within the Restart Time.
+    send:
+      - {from: rr1, to: pe1, label: "OPEN (Cap 64, R bit)", color: "#1c7ed6", pdu: {proto: BGP OPEN, Capability: 64 (Graceful Restart), R bit: "1", Restart time: 120 s}, new: [R bit], tag: [R bit]}
+      - {from: pe1, to: rr1, label: "OPEN (Cap 64)", color: "#1c7ed6", at: 0.4}
+  - caption: rr1 re-sends its routes and ends with End-of-RIB, an empty UPDATE. pe1 replaces the stale copies and deletes any still stale, and forwarding never stopped.
+    send:
+      - {from: rr1, to: pe1, label: "Re-sync UPDATEs + End-of-RIB", color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: none (End-of-RIB)}}
+    ports: {pe1:eth1: {text: established, tone: ok}}
+```
+
+- **MRAI (RFC 4271 §9.2.1.1):** The Minimum Route Advertisement Interval caps how often a router sends updates for the same prefix to a peer. RFC 4271's suggested 30 s on External Border Gateway Protocol (eBGP) delays failover on modern links, while FRR's default of 0 s sends every change at once; `1` s batches simultaneous changes without stalling convergence.
+
+```show
+title: MRAI batches changes for one peer
+text: Simulated. Three quick changes reach pe2, and what ce receives with MRAI at 1 second.
+tables:
+  "pe2: pending for ce":
+    columns: [change, sent]
+    rows: []
+simulate:
+  - caption: pe2 sends an UPDATE to ce, which starts its 1-second MRAI timer for that peer. With FRR's default of 0, every change would go out on its own.
+    send: [{from: pe2, to: ce, label: UPDATE, color: "#2b8a3e"}]
+    ports: {pe2:eth3: {text: "MRAI 1 s", tone: info}}
+  - caption: Within that second, three more changes reach pe2 from rr1. pe2 holds them instead of sending three UPDATEs to ce.
+    send: [{from: rr1, to: pe2, label: "3 changes", color: "#1c7ed6"}]
+    tables: {"pe2: pending for ce": {set: [["change 1", waiting], ["change 2", waiting], ["change 3", waiting]]}}
+  - caption: When the timer ends, pe2 sends the latest state in one batch. With RFC 4271's suggested 30 seconds the same batch would have waited half a minute.
+    send: [{from: pe2, to: ce, label: "one UPDATE, 3 changes", color: "#2b8a3e"}]
+    tables: {"pe2: pending for ce": {set: [["change 1", sent], ["change 2", sent], ["change 3", sent]]}}
+```
+
+Before Task 1, inspect Graceful Restart on `pe1`:
+
+```on:pe1
+show bgp neighbors 10.255.0.10 graceful-restart
+```
+
+```text
+Global BGP GR Mode :  Helper
+
+BGP neighbor is 10.255.0.10
+    Local GR Mode: Helper*
+    Remote GR Mode: Helper
+    R bit: True
+    N bit: True
+    Timers:
+      Configured Restart Time(sec): 120
+      Received Restart Time(sec): 120
+      Configured LLGR Stale Path Time(sec): 0
+    IPv4 Unicast:
+      F bit: False
+      End-of-RIB sent: Yes
+      End-of-RIB sent after update: Yes
+      End-of-RIB received: Yes
+      Timers:
+        Configured Stale Path Time(sec): 360
+        LLGR Stale Path Time(sec): 0
+```
+
+Both ends are helpers. The `*` after `Helper` means the neighbor inherits the router-wide mode. The `End-of-RIB` lines show the marker that ends every initial table exchange, GR or not. `F bit: False` says that if `rr1` restarted, its forwarding state wouldn't be preserved; in this lab's containers the kernel FIB does survive a `bgpd` restart, but FRR only sets the bit when it's configured to (`bgp graceful-restart preserve-fw-state`). The default stale-path time is `360` s.
+
+**Predict:** After enabling Graceful Restart on both `pe1` and `rr1`, what will `pe1` report for `Local GR Mode` and `Remote GR Mode`, and will the session stay up while you configure it?
+
+**Task 1.** Switch `pe1` (with a `180` s stale-path time) and `rr1` (with a `120` s restart time) to Graceful Restart restart mode, and set a `1` s MRAI on `pe2` toward `ce`:
+
+```on:pe1
+configure terminal
+router bgp 65000
+ bgp graceful-restart
+ bgp graceful-restart stalepath-time 180
+exit
+end
+```
+
+```on:rr1
+configure terminal
+router bgp 65000
+ bgp graceful-restart
+ bgp graceful-restart restart-time 120
+exit
+end
+```
+
+```on:pe2
+configure terminal
+router bgp 65000
+ neighbor 10.0.6.1 advertisement-interval 1
+exit
+end
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    router bgp 65000
+     bgp graceful-restart
+     bgp graceful-restart restart-time 120
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/configuration/xe-16-9/irg-xe-16-9-book/irg-neighbor-options.html
+```
+
+Inspect Graceful Restart on `pe1` and the update timer on `pe2`:
+
+```on:pe1
+show bgp summary
+show bgp neighbors 10.255.0.10 graceful-restart
+```
+
+```on:pe2
+show bgp neighbors 10.0.6.1
+```
+
+```text
+Global BGP GR Mode :  Restart
+
+BGP neighbor is 10.255.0.10
+    Local GR Mode: Restart*
+    Remote GR Mode: Restart
+    ...
+    Timers:
+      Configured Restart Time(sec): 120
+      Received Restart Time(sec): 120
+    IPv4 Unicast:
+      F bit: False
+      ...
+      Timers:
+        Configured Stale Path Time(sec): 180
+        Configured Selection Deferral Time(sec): 360
+```
+
+Both ends are now in restart mode, and `show bgp summary` shows the session's `Up/Down` timer restarted a few seconds ago: FRR reset it to send the new capability. `Selection Deferral Time` is new: after its own restart, a router in restart mode waits (up to `360` s) for End-of-RIB from its neighbors before running best-path selection, so it doesn't install a half-learned table. On `pe2`, `Minimum time between advertisement runs is 1 seconds`.
+
+### What happened
+
+Enabling Graceful Restart on `pe1` and `rr1` moved the session from helper to restart mode, and FRR reset it automatically to renegotiate Capability 64, confirming `rr1`'s 120 s restart time. Setting MRAI to `1` s on `pe2` toward `ce` makes `pe2` coalesce simultaneous changes into one update per second at most, instead of sending each change the moment it happens.
+
+<details class="deeper"><summary>Going deeper: Capability 64, F bit, and vendor defaults</summary>
+
+Graceful Restart uses **Capability Code `64`** in `OPEN`, carrying a 12-bit `Restart Time` and a per-Address Family Identifier / Subsequent Address Family Identifier (AFI/SAFI) **Forwarding State (`F`) bit** telling the helper whether forwarding survived the restart.
+
+**Vendor defaults:** FRR 10.4 runs every session as a GR helper by default and resets sessions itself when the mode changes; Nokia SR Linux 25.10 also defaults to helper-only. MRAI defaults differ more: FRR uses `0` s for iBGP and eBGP, SR Linux `5` s, and Cisco Internetwork Operating System (IOS) keeps RFC 4271's `30` s for eBGP. Check the platform before you assume how quickly a change will reach a neighbor.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: Graceful Restart step by step</summary>
+
+The Graceful Restart capability (code `64`, RFC 4724 §3) carries 4 flag bits, a 12-bit Restart Time (so at most 4095 seconds), then one 4-byte entry per address family: AFI (2 bytes), SAFI (1 byte) and a flags byte whose top bit is F, "I kept forwarding state for this family".
+
+What the helper does when the restarting router's session drops:
+
+1. Keep the routes, mark them `stale`, and start a timer of the peer's Restart Time. If the session isn't back before it runs out, delete the stale routes.
+2. When the new `OPEN` arrives, check F per family. F = 0 means the peer lost its forwarding table for that family, so delete those stale routes now.
+3. Accept the re-sent routes. Each one replaces its stale copy.
+4. Wait for End-of-RIB per family, bounded by a local stale-path timer, then delete whatever is still stale.
+
+End-of-RIB is an `UPDATE` with nothing in it. For IPv4 unicast that is 23 bytes: the 19-byte header plus two zero length fields. For other families it is an `UPDATE` whose only attribute is an empty `MP_UNREACH_NLRI` naming the AFI/SAFI.
+
+The restarting router defers its own best-path decision until it has End-of-RIB from its peers (or a deferral timer runs out), so it doesn't choose a path from half a table.
+
+The risk is the real failure that looks like a restart. If the router actually died, the helper keeps forwarding into it until Restart Time runs out. That's the reason for the BFD C-bit rule in this lab's Concepts, and why RFC 8538 later extended GR to cover a session reset by a NOTIFICATION while keeping a "Hard Reset" that means "flush now".
+
+</details>
+
+```quiz
+question: "With Graceful Restart negotiated, `rr1`'s BGP process restarts. What happens to the routes `pe1` learned from `rr1`?"
+choices:
+  - text: "`pe1` deletes them at once and waits for `rr1` to come back"
+    why: "That's normal behaviour without Graceful Restart, and it would cause an outage during a routine upgrade."
+  - text: "`pe1` keeps them, marked stale, until `rr1` re-sends them and ends with End-of-RIB, or Restart Time runs out"
+    correct: true
+    why: "The helper keeps forwarding on the old routes. End-of-RIB tells it which stale routes weren't refreshed and can go."
+  - text: "`pe1` asks `pe2` and `pe3` for copies"
+    why: "BGP has no such mechanism; `pe1` relies on its own stale copy."
+```
+
+```quiz
+question: "Why set MRAI to 1 s on `pe2` rather than leave FRR's default of 0?"
+choices:
+  - text: "A short pause lets several simultaneous changes go out as one UPDATE without noticeably delaying failover"
+    correct: true
+    why: "MRAI trades a little delay for fewer messages. One second is short enough for convergence and long enough to batch."
+  - text: "0 disables BGP updates entirely"
+    why: "0 means no pacing at all: every change is sent immediately, which is FRR's default."
+  - text: "RFC 4271 forbids values below 1 second"
+    why: "RFC 4271 suggests values but doesn't forbid 0; implementations commonly allow it."
+```
+
+```quiz
+question: "Before Task 1, `pe1` reported GR mode `Helper`. What did that mean?"
+choices:
+  - text: "`pe1` would keep `rr1`'s routes during `rr1`'s restart, but `pe1`'s own restart wasn't protected"
+    correct: true
+    why: "A helper preserves its neighbor's routes. To be protected itself, a router must advertise that it can restart gracefully: restart mode."
+  - text: "Graceful Restart was fully off"
+    why: "FRR runs every session as a helper by default; only the restarting side was missing."
+  - text: "Only `rr1` could help, never `pe1`"
+    why: "It's the reverse: `pe1` could help `rr1`, but couldn't ask for help itself."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check bgp-convergence-graceful-restart-mrai-frr
+```
+
+## Security lens
+
+- If a restarting peer's data plane actually died (not just its control plane), Graceful Restart holds stale routes in your FIB for up to `restart-time` seconds — turning a failure into a silent blackhole.
+- An external peer advertising an absurdly long `restart-time` (or abusing Long-Lived Graceful Restart) can pin stale routes in your network after losing connectivity.
+- Notice it: audit negotiated Graceful Restart modes and timers with `show bgp neighbors 10.255.0.10 graceful-restart`.
+- Stop it: cap `stale-routes-time` locally and pair GR with Bidirectional Forwarding Detection (BFD) using the Control Plane Independent (`C`) bit (RFC 5882 §4.3) so real link failures flush routes immediately.
+
+## Further consideration
+
+1. BFD detects a dead neighbor in 900 ms and tears down BGP; Graceful Restart tries to *preserve* routes when BGP drops. How does the BFD Control Plane Independent (`C`) bit (RFC 5882 §4.3) distinguish a clean BGP restart from a cut fiber?
+2. Why do some route-server operators pair Graceful Restart with Long-Lived Graceful Restart (LLGR, RFC 9494), and when is keeping stale routes worse than withdrawing them?
+
+## Reference
+
+- [RFC 4724](https://www.rfc-editor.org/rfc/rfc4724): Graceful Restart Mechanism for BGP (Capability Code 64, End-of-RIB)
+- [RFC 4271 §9.2.1.1 & §10](https://www.rfc-editor.org/rfc/rfc4271#section-9.2.1.1): Minimum Route Advertisement Interval (MRAI)
+- [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html#graceful-restart): Graceful Restart modes and `advertisement-interval`
+- [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `bgp graceful-restart` and `advertisement-interval`
+- [RFC 4724 §2–4](https://www.rfc-editor.org/rfc/rfc4724): End-of-RIB, capability format, restarting and receiving speaker procedures
+- [RFC 8538 §3](https://www.rfc-editor.org/rfc/rfc8538): Hard Reset
+- [RFC 5882 §4.3](https://www.rfc-editor.org/rfc/rfc5882#section-4.3): BFD and Graceful Restart
+- [FRR BGP documentation](https://docs.frrouting.org/en/latest/bgp.html): `advertisement-interval` default 0

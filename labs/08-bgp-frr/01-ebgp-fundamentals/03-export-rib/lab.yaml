@@ -1,0 +1,21 @@
+title: Exporting prefixes and the BGP RIB model
+duration: 15
+summary: Advertise loopback and customer prefixes with a scoped export policy and inspect Adj-RIB-Out and Adj-RIB-In.
+objectives:
+  - Distinguish Adj-RIB-In, Loc-RIB, and Adj-RIB-Out in the BGP routing model
+  - Advertise loopback and customer prefixes with an explicit export policy while excluding transit links
+
+checks:
+  - name: "Task 1: r1 advertises exactly its loopback and customer LAN (no transit /31)"
+    node: r1
+    cmd: show bgp ipv4 unicast neighbors 10.0.12.1 advertised-routes json
+    jq: '[.advertisedRoutes // {} | keys[]] | sort | join(",")'
+    equals: "10.255.0.1/32,192.168.1.0/24"
+    hint: Check `show bgp ipv4 unicast neighbors 10.0.12.1 advertised-routes` on r1; export-local should permit only 10.255.0.1/32 and 192.168.1.0/24.
+
+  - name: "Task 1: r2 advertises exactly its loopback and customer LAN (no transit /31)"
+    node: r2
+    cmd: show bgp ipv4 unicast neighbors 10.0.12.0 advertised-routes json
+    jq: '[.advertisedRoutes // {} | keys[]] | sort | join(",")'
+    equals: "10.255.0.2/32,192.168.2.0/24"
+    hint: Check `show bgp ipv4 unicast neighbors 10.0.12.0 advertised-routes` on r2; export-local should permit only 10.255.0.2/32 and 192.168.2.0/24.

@@ -1,0 +1,286 @@
+# Fast failure detection and failover
+
+## Scenario
+
+Your leaf-spine fabric now runs active-active Equal-Cost Multi-Path (ECMP) with valley-free routing, but every External Border Gateway Protocol (eBGP) session still uses the default 30-second keepalive and 90-second hold time. A silent control-plane failure could blackhole half of your east-west flows for a minute and a half. In this lab you tighten eBGP timers and test a spine link failure.
+
+| Node | Role | Peer group | Underlay peers |
+|------|------|------------|----------------|
+| `leaf1` | Leaf (Autonomous System (AS) `65101`) | `spines` | `10.0.1.1` (`spine1`), `10.0.2.1` (`spine2`) |
+| `leaf2` | Leaf (AS `65102`) | `spines` | `10.0.3.1` (`spine1`), `10.0.4.1` (`spine2`) |
+| `h1`, `h2` | Servers | — | `192.168.1.10` ↔ `192.168.2.10` |
+
+## Concepts for this lab
+
+With ECMP and valley-free routing in place (`dc-reading-clos-underlay`), the remaining underlay question is how quickly a leaf detects a failed spine and withdraws it from the Forwarding Information Base (FIB).
+
+### Hard failures vs soft failures
+
+When a direct copper or fiber cable is unplugged, the Ethernet physical layer detects loss of carrier immediately and transitions the interface operational state to `down`. Fast external fallover tears down the eBGP session as soon as the interface goes down, withdraws all routes learned over that peering from the Routing Information Base (RIB), and rewrites the FIB's ECMP next-hop group to point solely at the surviving spine. How much traffic is lost depends on how quickly the platform reports the link down and reprograms its forwarding table (hardware or software forwarding, table size); measure it rather than assume a figure.
+
+**Soft failures** behave very differently. A silent failure inside an intermediate optical device or media converter, a line card whose forwarding chip has hung, or a wedged routing process leaves the physical Ethernet interface `up`. Without a protocol heartbeat, Border Gateway Protocol (BGP) has no signal that the peer is unreachable and keeps forwarding half of the fabric's 5-tuple flows into a dead next hop until its **Hold Timer** expires—a 90-second blackhole under default timers.
+
+```show
+title: A soft failure keeps carrier up and traffic disappears
+text: Simulated. An optical transport box between leaf1 and spine1 stops passing leaf1's frames but keeps its lasers on toward both switches, with default 30 s / 90 s timers.
+simulate:
+  - caption: Frames from leaf1 stop reaching spine1, but each switch still receives light from the box in the middle, so leaf1's e1-1 and spine1's e1-1 both stay up, and nothing tells BGP.
+    ports: {leaf1:e1-1: {text: oper up, tone: warn}}
+  - caption: Flows that hash to spine1 leave leaf1's e1-1 and vanish. leaf1 has no idea.
+    send: [{path: [h1, leaf1, spine1], label: "flow to h2", color: "#e8590c", drop: "one-way break"}]
+  - caption: spine1 stops hearing KEEPALIVEs from leaf1. Only when 90 s pass with nothing does spine1's hold timer expire and the session drop. Until then about half of h1's flows are blackholed.
+    send: [{from: leaf1, to: spine1, label: KEEPALIVE, color: "#1c7ed6", drop: "lost"}]
+    ports: {spine1:e1-1: {text: "hold 90 s…", tone: bad}}
+```
+
+<details class="deeper"><summary>Going deeper: what the physical layer catches on its own</summary>
+
+A plain one-way fiber cut is usually *not* a soft failure on modern links. The switch whose receive strand went dark loses signal and takes its port down at once. From 10 Gb/s up, Ethernet also has **link fault signalling** (Institute of Electrical and Electronics Engineers (IEEE) 802.3 clause 46): the side that lost signal sends a "Remote Fault" sequence on its transmit strand, and the far side stops sending data in reply; most switches then report that link as down as well. So both ends usually notice quickly, and fast fallover does the rest.
+
+What the physical layer can't see is a fault *between* two healthy lasers: a wavelength-multiplexing or media-converter shelf that keeps light on both sides while dropping frames, a switch chip that has stopped forwarding while its ports stay up, or a control plane too busy to answer. Those are the cases BGP timers and Bidirectional Forwarding Detection (BFD) exist for.
+
+Two knobs work the other way, delaying reaction on purpose. A **carrier delay** or **link debounce** timer ignores flaps shorter than its value, so a marginal optic doesn't flap every BGP session. And **dampening** suppresses an interface or route that flaps repeatedly. Both trade a little extra outage on a real failure for stability on a noisy link.
+
+</details>
+
+Failover is also a two-sided event across the fabric. When `leaf1–spine1` fails, `leaf1` immediately removes `10.0.1.1` from its own ECMP group, while `spine1` detects the dead peering and sends BGP `UPDATE` withdrawals for `192.168.1.0/24` and `10.255.0.11/32` down to `leaf2` so `leaf2` stops hashing return traffic toward `spine1` and shifts all return flows onto `spine2`.
+
+```show
+title: A cable pull is fixed on both sides of the fabric
+text: Simulated. The leaf1–spine1 cable is pulled while h1 and h2 exchange traffic.
+tables:
+  "leaf1: ECMP next hops, 192.168.2.0/24":
+    columns: [next hop, via]
+    rows:
+      - [10.0.1.1, spine1]
+      - [10.0.2.1, spine2]
+  "leaf2: ECMP next hops, 192.168.1.0/24":
+    columns: [next hop, via]
+    rows:
+      - [10.0.3.1, spine1]
+      - [10.0.4.1, spine2]
+simulate:
+  - caption: The cable is pulled. leaf1's e1-1 loses carrier at once, so fast external fallover drops the session to spine1 and leaf1 removes 10.0.1.1 from its ECMP group.
+    links: {leaf1:e1-1: down}
+    tables: {"leaf1: ECMP next hops, 192.168.2.0/24": {del: [10.0.1.1]}}
+  - caption: spine1 also lost the session, so it withdraws leaf1's prefixes from leaf2.
+    send: [{from: spine1, to: leaf2, label: "WITHDRAW 192.168.1.0/24", color: "#c92a2a"}]
+    tables: {"leaf2: ECMP next hops, 192.168.1.0/24": {del: [10.0.3.1]}}
+  - caption: Both directions now use spine2. Requests and replies flow again after a brief loss.
+    send:
+      - {path: [h1, leaf1, spine2, leaf2, h2], label: "echo request", color: "#e8590c"}
+      - {path: [h2, leaf2, spine2, leaf1, h1], label: "echo reply", color: "#c2255c", at: 1.2}
+```
+
+### BGP hold-time negotiation and BFD
+
+Under Request for Comments (RFC) 4271 §4.2, each BGP peer advertises its proposed **Hold Time** inside its `OPEN` message (default `90 s`, with `KEEPALIVE` sent every `30 s`). Both peers adopt the **smaller** of the two proposed hold times and set their keepalive interval to one-third of that negotiated value. The smallest legal non-zero Hold Time is `3 s` (`0` disables keepalives altogether). Setting `keepalive-interval 3` and `hold-time 9` on the leaves therefore lowers both the leaves *and* the spines to `3 s / 9 s` automatically without editing spine configs.
+
+```figure
+type: header
+title: BGP OPEN message (RFC 4271 §4.1, §4.2), showing the Hold Time
+fields:
+  - {name: Marker, bits: 128, about: "All ones; a fixed pattern that marks the start of every BGP message"}
+  - {name: Length, bits: 16, about: "Total size of the message in bytes, header included"}
+  - {name: Type, bits: 8, value: 1, about: "Message type: 1 means OPEN"}
+  - {name: Version, bits: 8, value: 4, about: "BGP version number"}
+  - {name: My Autonomous System, short: My AS, bits: 16, about: "The sender's Autonomous System Number (ASN)"}
+  - {name: Hold Time, bits: 16, highlight: true, about: "Seconds the sender will wait without hearing from its peer before declaring the session dead"}
+  - {name: BGP Identifier, bits: 32, about: "The sender's Router ID"}
+  - {name: Optional Parameters Length, short: Opt Param Len, bits: 8, about: "Size in bytes of the optional parameters (such as capabilities) that follow"}
+  - {name: Optional Parameters, bytes: var, about: "Optional parameters, such as capabilities"}
+```
+
+Setting BGP timers much lower than `3 s / 9 s` risks false session flaps during brief control-plane processor spikes, because BGP runs in software over Transmission Control Protocol (TCP). Production fabrics therefore pair moderate BGP timers (`3 s / 9 s`) with **Bidirectional Forwarding Detection (BFD)** (RFC 5880, `routing-bfd`). BFD exchanges tiny User Datagram Protocol (UDP) port `3784` control packets on a dedicated fast path at millisecond intervals (for example `50 ms` × detection multiplier `3` = `150 ms`). When three consecutive BFD packets vanish, BFD signals BGP to tear down the session immediately—combining sub-second failover with control-plane stability.
+
+```show
+title: OPEN negotiates 9 s; BFD would catch it in 150 ms
+text: Simulated. leaf1 proposes 9 s, spine1 still proposes the default 90 s.
+tables:
+  "leaf1 ↔ spine1 timers":
+    columns: [timer, value]
+    rows: []
+simulate:
+  - caption: Task 1 changes leaf1's timers, so SR Linux resets the session and each side sends a fresh OPEN with its Hold Time.
+    send:
+      - {from: leaf1, to: spine1, label: "OPEN · hold 9", color: "#1c7ed6"}
+      - {from: spine1, to: leaf1, label: "OPEN · hold 90", color: "#1c7ed6"}
+  - caption: Both adopt the smaller, 9 s, and send a KEEPALIVE every 3 s. spine1's config was never touched.
+    tables: {"leaf1 ↔ spine1 timers": {set: [[negotiated hold, 9 s], [keepalive, 3 s]]}}
+    send: [{from: spine1, to: leaf1, label: "KEEPALIVE · 3 s", color: "#2b8a3e"}]
+  - caption: With BFD added (not in this lab), UDP 3784 hellos every 50 ms would flag a one-way break after 3 missed, 150 ms, and tell BGP to drop the session straight away.
+    send: [{from: leaf1, to: spine1, label: "BFD · 50 ms", color: "#1c7ed6", drop: "3 missed"}]
+    ports: {leaf1:e1-1: {text: BFD down, tone: bad}}
+```
+
+<details class="deeper"><summary>Going deeper: how BFD works, packet by packet</summary>
+
+BFD is a hello protocol with one job: tell a client (BGP, Open Shortest Path First (OSPF), a static route) that the forwarding path to a neighbour has stopped working, faster than the client could notice by itself (RFC 5880).
+
+**The packet.** A single-hop BFD control packet is a 24-byte UDP datagram to destination port 3784, sent with Internet Protocol (IP) Time to Live 255 so the receiver can reject anything that crossed a router (RFC 5881 §4, §5). Multihop sessions, between loopbacks, use port 4784 (RFC 5883).
+
+| Field | Size | What it says |
+|---|---|---|
+| Version | 3 bits | 1 |
+| Diagnostic | 5 bits | why the session last went down: 1 detection time expired, 3 neighbour signalled down, 7 administratively down |
+| State | 2 bits | the sender's view: 0 AdminDown, 1 Down, 2 Init, 3 Up |
+| Flags | 6 bits | Poll and Final (for changing timers without a reset), Control Plane Independent, Demand mode and others |
+| Detect Mult | 8 bits | how many intervals may pass with nothing heard |
+| My Discriminator, Your Discriminator | 32 bits each | session identifiers, so one address pair can carry several sessions |
+| Desired Min TX Interval | 32 bits | how often the sender would like to send, in microseconds |
+| Required Min RX Interval | 32 bits | the fastest the sender can receive |
+
+**The handshake.** Both sides start in Down and send packets saying so. A side that hears a Down peer moves to Init; a side that hears Init or Up moves to Up. So a session comes Up only when each side has proof the other hears it, which is exactly what catches a one-way failure.
+
+**The timers.** Each direction uses the slower of "how fast I want to send" and "how fast you can receive". The detection time is the *remote* Detect Mult times that agreed interval. With 50 ms both ways and a multiplier of 3, a dead path is declared after 150 ms. Sessions start slow (at least 1 second between packets until Up, RFC 5880 §6.8.3) and speed up once established.
+
+**Where it runs.** On a hardware switch, BFD packets are usually generated and checked close to the forwarding chip, so a busy control plane doesn't cause false alarms. On FRR, BFD runs in software in the `bfdd` daemon, so very aggressive timers on a loaded host can flap. A good rule is to pick the most aggressive timer that the *slowest* device in the fabric sustains under load.
+
+**BFD and graceful restart.** If a router restarts its control plane on purpose and keeps forwarding (graceful restart), BFD must not tear the sessions down. The `C` (Control Plane Independent) bit tells the peer whether BFD survives a control-plane restart; RFC 5882 describes how clients should combine the two.
+
+</details>
+
+### Reading the `show` output in this lab
+
+In `info from state network-instance default protocols bgp neighbor 10.0.1.1 timers`:
+
+| Field | Meaning |
+|---|---|
+| `hold-time` / `keepalive-interval` | Locally configured values proposed in `leaf1`'s `OPEN` message (`9` / `3`) |
+| `negotiated-hold-time` | The active hold time agreed by both peers (`min(local, remote) = 9 s`) |
+| `negotiated-keepalive-interval` | Active heartbeat interval (`negotiated-hold-time / 3 = 3 s`) |
+
+## Before you start
+
+- `dc-leaf-spine-underlay-valley-routes`: valley-free leaf export policies.
+
+## Why default BGP timers are too slow for a fabric
+
+Tightening BGP timers from `30 s / 90 s` to `3 s / 9 s` cuts soft-failure blackhole time tenfold while staying safe against brief control-plane bursts.
+
+Step through the heartbeat the new timers give, and what it means when it stops.
+
+```show
+title: 3 s KEEPALIVE heartbeat on leaf1–spine1
+text: Step through KEEPALIVEs every 3 seconds and the 9-second hold timer they reset. After Task 1, Live shows real BGP KEEPALIVE packets crossing leaf1–spine1 every 3 seconds.
+live: {link: "leaf1:e1-1", filter: "tcp port 179", match: "KEEPALIVE", label: "KEEPALIVE", color: "#2b8a3e"}
+simulate:
+  - caption: Both OPENs offered timers and the session uses the lower hold time, 9 s, with a KEEPALIVE every 9 / 3 = 3 s. Each side sends one, and each one received restarts the other side's 9-second hold timer.
+    send:
+      - {from: leaf1, to: spine1, label: "KEEPALIVE (3 s)", color: "#2b8a3e", pdu: {proto: BGP KEEPALIVE, Hold Time: 9 s (negotiated), Interval: 3 s}}
+      - {from: spine1, to: leaf1, label: "KEEPALIVE (3 s)", color: "#1c7ed6", at: 0.5, pdu: {proto: BGP KEEPALIVE, Hold Time: 9 s (negotiated), Interval: 3 s}}
+  - caption: Three seconds later the next pair crosses the link, and the hold timers start again from 9 s.
+    send:
+      - {from: leaf1, to: spine1, label: "KEEPALIVE (3 s)", color: "#2b8a3e"}
+      - {from: spine1, to: leaf1, label: "KEEPALIVE (3 s)", color: "#1c7ed6", at: 0.5}
+  - caption: If KEEPALIVEs stop arriving while the link stays up, leaf1 declares spine1 dead after three missed intervals, 9 s, instead of 90 s with the defaults, and drops the routes it learned from spine1.
+    send:
+      - {from: spine1, to: leaf1, label: "KEEPALIVE (3 s)", color: "#1c7ed6", drop: "3 missed, 9 s"}
+```
+
+**Predict.** After changing timers on `leaf1` and `leaf2`, if you pull the cable on `leaf1–spine1` while running **Steady ping h1 → h2**, does `h1` lose connectivity permanently or fail over to `spine2`?
+
+**Task 1.** Lower the eBGP timers on the `spines` peer group to `keepalive-interval 3` and `hold-time 9` on both `leaf1` and `leaf2`.
+
+```on:leaf1
+enter candidate
+set / network-instance default protocols bgp group spines timers keepalive-interval 3 hold-time 9
+commit now
+```
+
+```vendors
+eos:
+  cmd: |
+    router bgp 65101
+     neighbor spines timers 3 9
+  doc: https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp
+```
+
+```on:leaf2
+enter candidate
+set / network-instance default protocols bgp group spines timers keepalive-interval 3 hold-time 9
+commit now
+```
+
+Verify the negotiated timers on `leaf1`:
+
+```on:leaf1
+info from state network-instance default protocols bgp neighbor 10.0.1.1 timers
+```
+
+```text
+    hold-time 9
+    keepalive-interval 3
+    negotiated-hold-time 9
+    negotiated-keepalive-interval 3
+```
+
+Optional failover drill: start **Steady ping h1 → h2 (20 s)** in **Tests**, right-click `leaf1–spine1` and choose **Take link down (pull the cable)** (or run `labctl link dc-leaf-spine-underlay leaf1:e1-1 down`), watch traffic shift to `spine2` in **Flows**, and then **Bring link up** before checking your work. The `spine1` session takes a little while to return after the link comes back (about 30 seconds in our run); the checks pass once `show network-instance default protocols bgp neighbor` shows it `established` again.
+
+### What happened
+
+Committing the tighter timers caused SR Linux to renegotiate both sessions with `Hold Time = 9` in the `OPEN` message, so both spines adopted `negotiated-hold-time 9` and `negotiated-keepalive-interval 3` (RFC 4271 §4.2). When `leaf1–spine1` drops, `leaf1` removes `10.0.1.1` from its ECMP next-hop group immediately and keeps forwarding over `10.0.2.1` (`spine2`). You can replay the withdrawal in **Flows → History**.
+
+<details class="deeper"><summary>Going deeper: timer changes on live sessions</summary>
+
+RFC 4271 §4.2 negotiates hold time only inside `OPEN` messages. On SR Linux, editing `timers` on an active peer group automatically resets and renegotiates the session so the new hold time takes effect without a manual clear; on some other platforms, timer changes only take effect after the next session reset.
+
+</details>
+
+```quiz
+question: "You set 3 s / 9 s on the leaves only. What hold time does spine1 use on its session with leaf1?"
+choices:
+  - text: "9 s, because both peers adopt the smaller of the two proposed hold times"
+    correct: true
+    why: "Hold time is negotiated in OPEN; the lower proposal wins on both ends, so the leaf's setting tightens the spine too."
+  - text: "90 s, because spine1's own config still says 90"
+    why: "spine1 proposes 90 but must accept the smaller value its peer offers."
+  - text: "It refuses the session until both sides match"
+    why: "A hold-time difference is never an error; it's simply negotiated down."
+```
+
+```quiz
+question: "During the drill, Steady ping h1 → h2 runs and you pull the leaf1–spine1 cable. What happens to the ping?"
+choices:
+  - text: "At most a packet or two is lost, then it carries on via spine2"
+    correct: true
+    why: "Loss of carrier drops the session at once; leaf1 and (via spine1's withdrawal) leaf2 both move to spine2."
+  - text: "It stops for 9 s until the new hold timer expires"
+    why: "The hold timer matters for soft failures; a pulled cable is noticed immediately by the interface."
+  - text: "It stops permanently until the cable is replugged"
+    why: "spine2 is a complete second path, and both leaves fail over to it."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check dc-leaf-spine-underlay-fast-failover
+```
+
+## Security lens
+
+- Aggressive BGP hold timers make control-plane processor exhaustion attacks easier: if an attacker floods the control plane with packets and delays `KEEPALIVE` processing for 9 seconds, every fabric session flaps at once.
+- A rogue peer offering `Hold Time = 0` disables keepalives altogether unless rejected by a minimum-hold-time setting, hiding a dead session indefinitely.
+- Notice it: `show network-instance default protocols bgp neighbor` shows rising session flap counts or a `negotiated-hold-time` of `0`.
+- Stop it: protect the control plane with Control Plane Policing (CoPP) so BGP `KEEPALIVE` packets are prioritized, enforce a `minimum-hold-time`, and offload sub-second liveness detection to hardware-accelerated BFD.
+
+## Further consideration
+
+1. Suppose `spine1–leaf2` fails while `leaf1–spine1` stays up. Trace what happens to packets `leaf1` hashes onto `spine1` during the milliseconds before `spine1`'s BGP withdrawal reaches `leaf1`, and how a leaf-spine fabric minimizes that blackhole window.
+2. Why do large data centers prefer pairing standard BGP timers (such as 3 s / 9 s) with BFD rather than setting BGP's own hold time to 1 second?
+
+## Reference
+
+- [RFC 4271 §4.2](https://www.rfc-editor.org/rfc/rfc4271#section-4.2): BGP OPEN hold-time negotiation and KEEPALIVE interval
+- [RFC 5880 §4, §6](https://www.rfc-editor.org/rfc/rfc5880#section-4): Bidirectional Forwarding Detection (BFD) packet format, state machine and timers
+- [RFC 5881](https://www.rfc-editor.org/rfc/rfc5881): BFD for single-hop IPv4 and IPv6 (UDP port 3784, TTL 255)
+- [RFC 5882](https://www.rfc-editor.org/rfc/rfc5882): generic application of BFD, including interaction with graceful restart
+- [IEEE 802.3-2022, clause 46](https://standards.ieee.org/ieee/802.3/10422/): 10 Gb/s Reconciliation Sublayer, link fault signalling (Local and Remote Fault); the standard is behind a paywall
+- [Nokia SR Linux 25.10 BGP Configuration Guide](https://documentation.nokia.com/srlinux/): BGP `timers` configuration and live renegotiation
+- [RFC 5880 §6.8.3](https://www.rfc-editor.org/rfc/rfc5880#section-6.8.3): Bidirectional Forwarding Detection (BFD)
+- [RFC 5881 §4](https://www.rfc-editor.org/rfc/rfc5881#section-4): BFD for IPv4 and IPv6 (Single Hop)
+- [RFC 5881 §5](https://www.rfc-editor.org/rfc/rfc5881#section-5): BFD for IPv4 and IPv6 (Single Hop)
+- [RFC 5883](https://www.rfc-editor.org/rfc/rfc5883): BFD for Multihop Paths
+- [RFC 4271 §4.1](https://www.rfc-editor.org/rfc/rfc4271#section-4.1): A Border Gateway Protocol 4 (BGP-4), message header format

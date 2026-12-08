@@ -1,0 +1,355 @@
+# WAN and VPN troubleshooting
+
+## Scenario
+
+You look after the Virtual Private Networks (VPNs) of a company with a head office, its headquarters (HQ), and one
+branch. `hq` and `branch` are the VPN gateways: an IPsec tunnel (security for the Internet Protocol, IP; here IKEv2, the
+Internet Key Exchange version 2, with strongSwan) joins them, and the External Border Gateway
+Protocol (eBGP) runs inside it to carry each site's Local Area Network (LAN). `hq` is also the
+WireGuard server for staff working from home. Yesterday evening someone made "a few small
+changes" to the VPN gateways and the home worker's laptop. This morning three tickets are waiting:
+
+1. **Ticket 1, the network monitor:** "VPN `site` on hq: no security association since 18:40."
+2. **Ticket 2, `pc2` (branch):** "I can't open anything on the HQ file server."
+3. **Ticket 3, the home worker:** "The VPN app says I'm connected, but I can't reach the file
+   server."
+
+You may not see a ticket clearly until another one is fixed. That's normal: one fault often hides
+another.
+
+| Node | Role | Addresses |
+|---|---|---|
+| `pc1` | HQ file server | `10.1.0.10/24`, gateway `10.1.0.1` |
+| `hq` | HQ VPN gateway | LAN `10.1.0.1`, Internet `198.51.100.2`, IPsec tunnel `ipsec0` `169.254.12.1/30`, WireGuard `wg0` `10.99.0.1/24` |
+| `isp` | the Internet | routes the public addresses only |
+| `branch` | branch VPN gateway | LAN `10.2.0.1`, Internet `203.0.113.2`, `ipsec0` `169.254.12.2/30` |
+| `pc2` | branch PC | `10.2.0.10/24`, gateway `10.2.0.1` |
+| `laptop` | home worker | broadband `192.0.2.2`, WireGuard `wg0` `10.99.0.3/24` |
+
+The company's VPN design, from the change records:
+
+- **hq–branch:** route-based IPsec. Each gateway has an XFRM (transform) interface `ipsec0` with interface ID
+  42; the connection `site` in `/etc/swanctl/conf.d/vpn.conf` is IKEv2 with a pre-shared key (PSK),
+  proposal `aes256gcm16-prfsha256-ecp256`, traffic selectors 0.0.0.0/0 and its child SA bound to
+  interface ID 42. eBGP between AS 65001 (`hq`) and AS 65002 (`branch`), AS meaning Autonomous
+  System, over `169.254.12.0/30`.
+- **Home workers:** WireGuard to `hq` on User Datagram Protocol (UDP) port 51820. Each laptop sends `10.99.0.0/24` and the
+  HQ LAN `10.1.0.0/24` through the tunnel.
+
+## Before you start
+
+Every fault here is one you've met in this module: IKEv2 and its proposals
+(`wan-ipsec-site-to-site`), route-based tunnels with BGP (`wan-ipsec-route-based-bgp`) and
+WireGuard's AllowedIPs (`wan-wireguard-hub-allowed-ips`).
+
+## Concepts for this lab
+
+A VPN fails in one of three layers, and each has its own evidence. Work up from the bottom: a
+problem in a lower layer makes every layer above it look broken too.
+
+### 1. The underlay
+
+The gateways' public addresses must reach each other, and the tunnel's ports must get through:
+UDP 500 and 4500 for IKE, IP protocol 50 for ESP (Encapsulating Security Payload) or UDP 4500 when
+wrapped, UDP 51820 for this WireGuard server. Test with `ping` between the public addresses, and
+look at a capture on the Internet-facing interface: do packets leave, and do answers come back?
+
+<details class="deeper"><summary>Going deeper: why a healthy IKE SA shows port 4500</summary>
+
+IKE starts on UDP 500. The healthy output below shows both gateways on port 4500 even though there
+is no Network Address Translation (NAT) between them. Two rules lead there. Request for Comments (RFC) 7296 §2.23: when
+the NAT detection payloads in IKE_SA_INIT show a NAT, the peers move to UDP 4500 and wrap ESP in
+UDP. RFC 4555 §3.3 (IKEv2 Mobility and Multihoming, MOBIKE): when both peers support MOBIKE and NAT
+traversal, the initiator moves to port 4500 for IKE_AUTH even without a NAT, so that a later
+address change behind a NAT doesn't need a port change. strongSwan enables MOBIKE by default
+(`mobike = yes` in swanctl.conf).
+
+So for the underlay, a firewall between the gateways must let through UDP 500 *and* UDP 4500, plus
+IP protocol 50 when there is no NAT and ESP isn't wrapped. A capture filtered on `udp port 500`
+alone will show the first exchange and then appear to go silent.
+
+</details>
+
+### 2. The control plane: has the tunnel been negotiated?
+
+For IPsec this is IKE. Two exchanges have to succeed: IKE_SA_INIT, where the peers agree a
+proposal and run Diffie-Hellman, then IKE_AUTH, where they prove who they are and agree the child
+SA (security association) with its traffic selectors. Each failure has its own message in
+strongSwan's log (`/var/log/charon.log` in this lab), and the *responder's* log is usually the
+clearer one, because it says why it refused:
+
+| Log line | Means |
+|---|---|
+| `received proposals: ...` then `configured proposals: ...` and `NO_PROPOSAL_CHOSEN` | the two sides have no algorithm set in common |
+| `looking for peer configs matching ...` followed by `no matching peer config found` | the identity or addresses don't match any connection |
+| `tried 1 shared key for ... but MAC mismatched` | the PSKs differ |
+| `TS_UNACCEPTABLE` | the traffic selectors don't overlap |
+| `retransmit 1 of request` ... and nothing back | the underlay or a firewall: the other side never answered |
+
+`swanctl --list-sas` shows what was agreed; `swanctl --list-conns` shows what is configured.
+`swanctl --initiate --ike <name>` tries again now and prints the log of the attempt.
+
+For WireGuard the control plane is the handshake: `wg show` prints `latest handshake` once it has
+worked. No handshake means keys, endpoint or underlay.
+
+### 3. The data plane: does a packet go in, and come out the other side?
+
+A tunnel can be up and still carry nothing. Questions to ask, in order, on each gateway:
+
+- **Is there a route into the tunnel?** `ip route get <destination>`. With a route-based tunnel
+  that route usually comes from BGP running inside the tunnel, so if BGP is down there is no route.
+- **Does the tunnel interface hand the packet to the right SA?** An XFRM interface and an SA are
+  tied together by the interface ID: `ip -d link show ipsec0` shows the interface's `if_id`, and
+  `ip xfrm state` and `ip xfrm policy` show `if_id` on every SA and policy. Traffic routed into an
+  interface finds only policies with the same ID.
+- **Do the counters move?** `swanctl --list-sas` counts bytes in and out per child SA. Packets
+  going out on one gateway but never coming in on the other point at the path between them;
+  packets that never go out point at the sending gateway. `ip -s link show ipsec0` counts errors
+  and drops on the interface; `cat /proc/net/xfrm_stat` counts the XFRM framework's own drops by
+  reason (`XfrmOutNoStates`, `XfrmOutPolBlock` and so on).
+
+<details class="deeper"><summary>Going deeper: what the XFRM counters mean</summary>
+
+The Linux kernel documentation (`xfrm_proc`) defines each counter in `/proc/net/xfrm_stat`. The
+counters only ever grow, so read them twice, before and after a test, and look at what changed.
+A selection:
+
+| Counter | Kernel documentation's meaning |
+|---|---|
+| `XfrmInNoStates` | no state found for an inbound packet: Security Parameter Index (SPI), address or IPsec protocol wrong |
+| `XfrmInStateProtoError` | protocol-specific error, for example a wrong key |
+| `XfrmInStateSeqError` | sequence number out of the replay window |
+| `XfrmInTmplMismatch` | the inbound SA is fine but no policy template matches it |
+| `XfrmInNoPols` | the inbound SA is fine but no policy was found |
+| `XfrmOutNoStates` | no state found for an outbound packet |
+| `XfrmOutPolBlock` | an outbound policy discarded the packet |
+| `XfrmAcquireError` | a state was used before it was fully negotiated |
+
+The inbound counters belong to the receiving gateway and the outbound ones to the sender, so run
+the command on both ends.
+
+</details>
+- **For WireGuard: is the destination in the peer's AllowedIPs?** On the *sending* side, AllowedIPs
+  picks which peer gets a packet; a destination in no peer's list is refused before it is
+  encrypted, and `ping` says so. On the *receiving* side, the packet's inner source address must
+  be in that peer's AllowedIPs or it is dropped. `wg show <interface> allowed-ips` lists both.
+
+## How to work a ticket
+
+```mermaid
+flowchart TD
+  A["Do the public addresses<br/>reach each other?"] -->|no| A1["underlay"]
+  A -->|yes| B["Is the IKE SA / handshake up?"]
+  B -->|no| B1["control plane: read the<br/>responder's log"]
+  B -->|yes| C["Is there a route into<br/>the tunnel?"]
+  C -->|no| C1["routing over the tunnel"]
+  C -->|yes| D["Do packets go out on one side<br/>and come in on the other?"]
+  D -->|no| D1["data plane: SA binding,<br/>selectors, AllowedIPs"]
+```
+
+| Question | Where | Command |
+|---|---|---|
+| Do the gateways reach each other? | `hq`, `branch` | `ping -c2 203.0.113.2` |
+| What did IKE say? | `hq`, `branch` | `tail -40 /var/log/charon.log` |
+| What is configured, what is up? | `hq`, `branch` | `swanctl --list-conns`, `swanctl --list-sas` |
+| Try again, and watch | `hq`, `branch` | `swanctl --initiate --ike site` |
+| Is BGP up inside the tunnel? | `hq`, `branch` (vtysh) | `show bgp summary` |
+| Which way does a packet go? | gateways | `ip route get 10.1.0.10` |
+| What ties the interface to the SAs? | gateways | `ip -d link show ipsec0`, `ip xfrm state`, `ip xfrm policy` |
+| What does the XFRM framework drop? | gateways | `cat /proc/net/xfrm_stat` |
+| WireGuard: handshake, endpoint, AllowedIPs | `hq`, `laptop` | `wg show` |
+
+### What healthy output looks like
+
+You can only spot a bad answer if you know a good one. Here is `hq` once every ticket in this lab
+is closed: the same design, working (real output, a few seconds after a ping from `pc2`):
+
+```text
+$ swanctl --list-sas
+site: #4, ESTABLISHED, IKEv2, d10c1bfa6b7968e5_i 47f335923e09daae_r*   ← IKE SA up
+  local  'hq.example.net' @ 198.51.100.2[4500]
+  remote 'branch.example.net' @ 203.0.113.2[4500]
+  AES_GCM_16-256/PRF_HMAC_SHA2_256/ECP_256         ← the proposal both sides agreed
+  established 29s ago, rekeying in 13157s
+  any: #2, reqid 1, INSTALLED, TUNNEL, ESP:AES_GCM_16-256
+    installed 29s ago, rekeying in 3283s, expires in 3931s
+    in  caa84f13 (-|0x0000002a),   1484 bytes,    18 packets,     2s ago   ← (-|0x2a): bound to interface ID 42
+    out c75acb75 (-|0x0000002a),   1532 bytes,    19 packets,     2s ago   ← counters move both ways
+    local  0.0.0.0/0
+    remote 0.0.0.0/0
+
+$ ip -d link show ipsec0 | grep -o "xfrm if_id [0-9a-fx]*"
+xfrm if_id 0x2a                                    ← 0x2a is 42
+```
+
+And a healthy WireGuard client, from `wan-wireguard-hub-allowed-ips`:
+
+```text
+peer: HGz6pehbeETfOL8V2WgvZXuZZ6VGkI9qO3PlqCkmfT0=
+  endpoint: 198.51.100.2:51820
+  allowed ips: 10.99.0.0/24, 10.1.0.0/24, 10.2.0.0/24
+  latest handshake: 7 seconds ago
+  transfer: 476 B received, 564 B sent
+  persistent keepalive: every 25 seconds
+```
+
+Change one thing at a time, then test again from the user's side. Fix the cause, not the
+symptom: a static route around a broken tunnel isn't a fix.
+
+## Part 1 — Ticket 1: the monitor
+
+The monitor watches `swanctl --list-sas` on `hq`. Start there, then try a new attempt and read
+the logs on both gateways.
+
+```bash on:hq
+swanctl --list-sas
+swanctl --initiate --ike site
+```
+
+```bash on:branch
+tail -40 /var/log/charon.log
+```
+
+```show
+title: "Initiator or responder: whose log to read"
+text: Step through one IKE attempt and the two ways it can fail.
+simulate:
+  - caption: hq starts IKE_SA_INIT towards branch's public address on UDP port 500.
+    send:
+      - {path: [hq, isp, branch], label: "IKE_SA_INIT", color: "#1c7ed6"}
+  - caption: If the underlay loses the packet, branch never sees it. hq's log shows only retransmits, and branch's log shows nothing at all.
+    send:
+      - {path: [hq, isp, branch], label: "retransmit", color: "#1c7ed6", drop: "lost"}
+    ports: {hq:eth2: {text: "retransmit 1…", tone: warn}}
+  - caption: If the packet arrives but branch refuses it, branch answers with an error notification. hq only learns that it was refused; branch's log says why.
+    send:
+      - {path: [branch, isp, hq], label: "error notify", color: "#c92a2a"}
+    ports: {hq:eth2: null, branch:eth2: {text: "reason in log", tone: info}}
+  - caption: So read both logs. Silence on the responder points at the path, a refusal points at the configuration, and the responder says which part.
+```
+
+**Predict:** if the problem were in the underlay, what would the initiator's log show, and what
+would the responder's log show?
+
+**Task 1.** Get the IKE SA and its child SA between `hq` and `branch` up.
+
+## Part 2 — Ticket 2: `pc2`
+
+With the tunnel negotiated, follow `pc2`'s packet to `10.1.0.10` through `branch`, the tunnel and
+`hq`.
+
+```bash on:pc2
+ping -c3 -W1 10.1.0.10
+```
+
+```bash on:branch
+vtysh -c "show bgp summary"
+ip route get 10.1.0.10
+swanctl --list-sas
+```
+
+```show
+title: Counters tell you where a packet stopped
+text: Step through a healthy ping from pc2 to pc1 and the counters it moves.
+simulate:
+  - caption: pc2 sends to 10.1.0.10 through its gateway, branch.
+    send:
+      - {from: pc2, to: branch, label: "→ 10.1.0.10", color: "#e8590c"}
+  - caption: branch's route points into ipsec0. The packet is encrypted with the outbound SA and leaves as ESP between the public addresses. branch's out counter goes up.
+    send:
+      - {path: [branch, isp, hq], label: "ESP", color: "#2b8a3e"}
+    ports: {branch:eth2: {text: "out +1", tone: ok}}
+  - caption: hq matches the SPI to its inbound SA, decrypts, and forwards the original packet to pc1. hq's in counter goes up.
+    send:
+      - {from: hq, to: pc1, label: "→ 10.1.0.10", color: "#e8590c"}
+    ports: {hq:eth2: {text: "in +1", tone: ok}}
+  - caption: The reply does the same in the other direction. Out without a matching in on the far side means the packet was lost between them; no out at all means it never left.
+    send:
+      - {path: [pc1, hq, isp, branch, pc2], label: "reply", color: "#c2255c"}
+```
+
+**Predict:** the IKE SA is ESTABLISHED and the child SA INSTALLED. If BGP inside the tunnel is
+still down, which counters in `swanctl --list-sas` would you expect to move, on which gateway?
+
+**Task 2.** Make `pc2` reach the HQ file server.
+
+## Part 3 — Ticket 3: the home worker
+
+The laptop says it is connected. Check that claim first, then follow a ping.
+
+```bash on:laptop
+wg show
+ping -c3 -W1 10.1.0.10
+```
+
+```bash on:hq
+wg show
+```
+
+```show
+title: What "connected" means to WireGuard
+text: Step through a WireGuard client's handshake and its first data packet.
+simulate:
+  - caption: The client sends a Handshake Initiation to its server's endpoint, here hq's 198.51.100.2:51820.
+    send:
+      - {path: [laptop, isp, hq], label: "Initiation", color: "#1c7ed6", pdu: {proto: "WireGuard Initiation", Type: "1", Size: "148 B", Dst port: "UDP 51820"}}
+  - caption: The server checks the client's public key and answers. Both sides now have session keys; this is all a "connected" icon means.
+    send:
+      - {path: [hq, isp, laptop], label: "Response", color: "#1c7ed6", pdu: {proto: "WireGuard Response", Type: "2", Size: "92 B", Src port: "UDP 51820"}}
+    ports: {laptop:eth1: {text: handshake ok, tone: ok}}
+  - caption: Each data packet is then checked on both sides. The sender picks a peer by the destination address; the receiver checks the inner source address against that peer's allowed list.
+    send:
+      - {path: [laptop, isp, hq, pc1], label: "→ 10.1.0.10", color: "#e8590c"}
+  - caption: A handshake proves the keys and the path. Whether a given network is reachable is decided per packet, by AllowedIPs and routes on both sides.
+```
+
+**Predict:** if the handshake works but a packet to `10.1.0.10` fails on the laptop *before* it
+is sent, what would `hq`'s transfer counters show while you ping?
+
+**Task 3.** Make the laptop reach the HQ file server.
+
+**Close the tickets:** for each one, write a sentence for the user and a sentence for IT: what was
+wrong, on which device, and what would have caught it before a user did.
+
+## Implementation notes
+
+- The gateways' IPsec settings are in `/etc/swanctl/conf.d/vpn.conf`. After editing it, run
+  `swanctl --load-all`; a changed connection is replaced, so run
+  `swanctl --initiate --ike site` (or wait for `start_action`) to bring it up again.
+- WireGuard is set with `wg set` on the running interface. A change is lost if the lab restarts;
+  that's fine here, the checks look at the running state.
+- BGP runs in FRR (vtysh). Once the tunnel carries packets, give the session a few seconds to
+  reach Established before you test from `pc2`.
+- `isp` is not yours: it routes and does nothing else.
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check wan-troubleshooting
+```
+
+## Further consideration
+
+1. All three faults came from one evening's changes. What would a short checklist for VPN changes
+   contain, run on both ends of every tunnel touched?
+2. The monitor caught one fault and missed the others. What should it check on each tunnel besides
+   "is an SA installed"?
+3. A home worker's "connected" icon reflects the handshake. Which test would tell them, and the
+   help desk, whether the networks they need are actually reachable?
+4. Write the six commands you'd run, in order, for any "the VPN is up but nothing works" ticket.
+
+## Reference
+
+- [RFC 7296](https://www.rfc-editor.org/rfc/rfc7296): Internet Key Exchange Protocol Version 2 (IKEv2)
+- [RFC 4303](https://www.rfc-editor.org/rfc/rfc4303): IP Encapsulating Security Payload (ESP)
+- [strongSwan: swanctl.conf](https://docs.strongswan.org/docs/latest/swanctl/swanctlConf.html):
+  every connection and child option
+- [strongSwan: route-based VPNs](https://docs.strongswan.org/docs/latest/features/routeBasedVpn.html):
+  XFRM interfaces and interface IDs
+- [WireGuard](https://www.wireguard.com/): cryptokey routing and AllowedIPs
+- [RFC 7296 §2.23](https://www.rfc-editor.org/rfc/rfc7296#section-2.23): NAT detection and the move to UDP 4500 (Going deeper)
+- [RFC 4555 §3.3](https://www.rfc-editor.org/rfc/rfc4555#section-3.3): MOBIKE moves IKE to port 4500 when both peers support it and NAT traversal (Going deeper)
+- [Linux kernel documentation, XFRM proc](https://docs.kernel.org/networking/xfrm/xfrm_proc.html): the `/proc/net/xfrm_stat` counters (Going deeper)
+- [strongSwan source, ike_auth.c](https://github.com/strongswan/strongswan/blob/master/src/libcharon/sa/ikev2/tasks/ike_auth.c): the log lines `looking for peer configs matching` and `no matching peer config found`; [proposal.c](https://github.com/strongswan/strongswan/blob/master/src/libstrongswan/crypto/proposal/proposal.c) for `received proposals` and `configured proposals`; [psk_authenticator.c](https://github.com/strongswan/strongswan/blob/master/src/libcharon/sa/ikev2/authenticators/psk_authenticator.c) for `MAC mismatched` (Concepts table)

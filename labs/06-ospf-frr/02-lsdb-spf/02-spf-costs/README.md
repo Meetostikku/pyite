@@ -1,0 +1,353 @@
+# Reference bandwidth and Dijkstra's SPF by hand
+
+## Scenario
+
+All four routers in the Area 0 diamond share the same synchronized Link-State Database (LSDB), including `r4`'s new `10.255.104.4/32` prefix from the last lab. Right now every link costs `10`, the value FRRouting (FRR) derives from its default reference bandwidth, so the costs say nothing about which links you prefer. In this lab you set one reference bandwidth on all four routers, apply an explicit cost plan, and check Dijkstra's Shortest Path First (SPF) math by hand.
+
+| Node | Platform | Target Reference Bandwidth | Target Interface Costs |
+|------|----------|---------------------|------------------------|
+| `r1` | FRR | `200000` Mbps (200 Gbps) | `eth1` (`r2`): `10`, `eth2` (`r3`): `15` |
+| `r2` | FRR | `200000` Mbps (200 Gbps) | `eth1` (`r1`): `10`, `eth2` (`r4`): `20` |
+| `r3` | FRR | `200000` Mbps (200 Gbps) | `eth1` (`r1`): `15`, `eth2` (`r4`): `15` |
+| `r4` | FRR | `200000` Mbps (200 Gbps) | `eth1` (`r2`): `20`, `eth2` (`r3`): `15` |
+
+## Concepts for this lab
+
+In `ospf-lsdb-spf-lsa-flooding-frr` you inspected Type 1 Router and Type 2 Network Link-State Advertisements (LSAs) and traced reliable flooding; for the full theory, read `ospf-reading-lsas-lsdb-and-spf`. This lab adds **reference bandwidth**, **outgoing link costs**, and **Dijkstra's two-phase Shortest Path First (SPF) algorithm**.
+
+### How OSPF computes link costs
+
+Open Shortest Path First (OSPF) computes each interface's default cost from its link speed:
+
+`Cost = Reference Bandwidth / Interface Bandwidth`, as a whole number (minimum `1`, maximum `65535` because the LSA metric field is 16 bits).
+
+Request for Comments (RFC) 2328 doesn't define this formula; it only says every interface has an output cost, a configurable value greater than zero (Appendix C.3). The formula is a vendor convention, and even the rounding differs: FRR rounds to the *nearest* whole number (`ospf_if_get_output_cost()` adds 0.5), where an implementation that simply divides would round down. With a 200 Gbps reference the lab's link speeds divide exactly, so the difference doesn't show here; with 100 Gbps on a 40 Gbps link it would (2.5 rounds to 3 on FRR, to 2 with plain division).
+
+Legacy routers defaulted to `100 Mbps`, which clamped every 1 Gbps (`floor(100 / 1000) = 0 → 1`), 10 Gbps, and 100 Gbps link to cost `1` — making OSPF blind to speed differences. Raising the reference bandwidth to **`200 Gbps`** restores granularity: a 100G link costs `2`, a 25G link costs `8`, a 10G link costs `20`, and a 1G link costs `200`.
+
+Modern implementations raised that default, but **not to the same number, nor in the same unit**. Cisco's Internetwork Operating System (IOS) still uses 100 Mbit/s unless you change it (`auto-cost` in Cisco's OSPF command reference), while FRR 10.4 uses **`100000` Mbit/s (100 Gbps)**: each veth here reports `BW 10000 Mbit`, so `100000 / 10000` gives the `Cost: 10` you saw on every link. (FRR's documentation still says the default is 100 Mbit/s, and the comment next to `OSPF_DEFAULT_REF_BANDWIDTH 100000` in its source says kbit/s; but `ospf_if_get_output_cost()` divides that 100000 by the interface speed in Mbit/s, so it acts as 100 Gbit/s, which is what this `Cost: 10` shows. An interface with no reported speed is treated as 10 Gbit/s.) Mix routers with different references and the same link gets different costs at each end.
+
+That is why `r1` currently reaches `10.255.0.4/32` at cost **`20`** over a path that nobody chose: every link is just `10`. Watch the unit: FRR's `auto-cost reference-bandwidth` is in Mbit/s, while some vendors' equivalent (the `reference-bandwidth` of Nokia's Service Router Operating System (SR OS), in the vendor tabs) is in kbit/s.
+
+Step through where every `10` comes from, and what the reference bandwidth alone would do:
+
+```show
+title: One formula, the same cost on every veth
+text: Each veth reports 10000 Mbit/s. Watch the cost FRR derives as the reference bandwidth changes.
+simplifies: All four routers behave alike; only r1's two interfaces are shown with chips.
+tables:
+  "Cost of a 10 Gbit/s veth":
+    columns: [reference bandwidth, formula, cost]
+    rows: []
+simulate:
+  - caption: FRR 10.4's default reference is 100000 Mbit/s. 100000 ÷ 10000 = 10, so every link in the diamond costs 10, and r1 reaches r4 at 10 + 10 = 20 by either path.
+    ports: {r1:eth1: {text: cost 10, tone: info}, r1:eth2: {text: cost 10, tone: info}}
+    tables: {"Cost of a 10 Gbit/s veth": {set: [[100000 Mbit/s (default), "100000 ÷ 10000", "10"]]}}
+  - caption: Raising the reference to 200000 Mbit/s on its own would double every cost to 20. The paths would still tie, because every link is the same speed.
+    ports: {r1:eth1: {text: cost 20, tone: info}, r1:eth2: {text: cost 20, tone: info}}
+    tables: {"Cost of a 10 Gbit/s veth": {set: [[200000 Mbit/s, "200000 ÷ 10000", "20"]]}}
+  - caption: An explicit ip ospf cost on an interface overrides the formula. That is how the plan in this lab gives r1–r2 cost 10 and r1–r3 cost 15.
+    ports: {r1:eth1: {text: cost 10 (set), tone: ok}, r1:eth2: {text: cost 15 (set), tone: ok}}
+```
+
+### Outgoing cost and asymmetric paths
+
+OSPF always charges a link's cost in the **outgoing** direction — the metric advertised by the router sending traffic onto that link (Request for Comments (RFC) 2328 §16.1). If Router A sets cost `10` on its end of a cable while Router B sets cost `50` on the other end, forward traffic from A to B pays `10` while return traffic from B to A pays `50`, which can push forward and return traffic onto completely different paths across a mesh. Always configure matching reference bandwidth and explicit interface costs on **both** ends of every transit link.
+
+```mermaid
+flowchart LR
+  A["Router A"] -- "A to B: cost 10" --> B["Router B"]
+  B -- "B to A: cost 50" --> A
+```
+
+Step through what "outgoing" means on one cable:
+
+```show
+title: Each end prices its own direction
+text: Suppose r2's eth1 were set to cost 50 while r1's eth1 stays at 10.
+simplifies: A what-if on one link, not this lab's settings; the other links are ignored.
+start:
+  ports:
+    r1:eth1: {text: out 10, tone: info}
+    r2:eth1: {text: out 50, tone: warn}
+simulate:
+  - caption: A packet leaving r1 on eth1 is charged r1's outgoing cost, 10. r2's setting doesn't matter in this direction.
+    send: [{from: r1, to: r2, label: "charged 10", color: "#e8590c"}]
+  - caption: The reply leaving r2 on eth1 is charged r2's outgoing cost, 50. Across a mesh, 50 may lose to some other path, so the reply could come back a completely different way.
+    send: [{from: r2, to: r1, label: "charged 50", color: "#c2255c"}]
+  - caption: Matching the reference bandwidth and setting the same cost on both ends of every transit link keeps both directions on the same path.
+    ports: {r2:eth1: {text: out 10, tone: ok}}
+```
+
+### Dijkstra's two-phase SPF (RFC 2328 §16.1)
+
+Every router runs Dijkstra's algorithm independently with itself as the root of the Shortest Path Tree (SPT) at cost `0`, maintaining a candidate list of unvisited vertices:
+
+1. **Phase 1 (Transit graph):** Pop the lowest-cost candidate vertex and add it to the SPT. For every link in that vertex's LSA, verify **two-way connectivity** (the remote vertex's LSA must point back), compute `total_cost = vertex_cost + link_metric`, and update the candidate list — keeping **both** next hops whenever two paths tie on cost. Edges leaving a Type 2 Network-LSA back to an attached router always cost **`0`** so a broadcast Local Area Network (LAN) is charged once, not twice.
+2. **Phase 2 (Stub networks):** Walk every router in the finished SPT and attach each of its Type 3 Stub prefixes (such as `/32` loopbacks at cost `0` or `/31` transit subnets) using that router's total cost and next hop(s).
+
+### Reading `show ip ospf route` on FRR
+
+In `show ip ospf route`, `N` marks an intra-area Network route (`N IA` would be inter-area and `N E1` / `N E2` external, in later labs; `R` marks a router entry for an Area Border Router (ABR) or Autonomous System Boundary Router (ASBR)), `[30]` is the total computed SPF cost, `area: 0.0.0.0` is the source area, and each `via <next-hop>, <interface>` line is an installed equal-cost path. That is OSPF's own result. `show ip route <prefix>` shows what zebra actually installed in the routing table: `Known via "ospf", distance 110, metric 30` and one `* <next-hop>, via <interface>` line per installed path.
+
+## Before you start
+
+- `ospf-lsdb-spf-lsa-flooding-frr`: Type 1 Router LSAs, Type 2 Network-LSAs, and reliable flooding.
+
+## Reference bandwidth and Dijkstra's SPF
+
+When you standardize every router to **200 Gbps** and apply the explicit symmetric costs in the diagram, you can trace Dijkstra's two-phase SPF (Request for Comments (RFC) 2328 §16.1) from `r1` by hand:
+
+```mermaid
+flowchart LR
+  R1["r1"] -- "10" --- R2["r2"]
+  R2 -- "20" --- R4["r4"]
+  R1 -- "15" --- R3["r3"]
+  R3 -- "15 (LAN DR)" --- N["Net 10.0.4.1<br/>Type 2"]
+  N -- "0" --- R4
+```
+
+| Step | Popped vertex | Total cost | Next hop(s) from `r1` | Newly relaxed candidates |
+|------|---------------|------------|-----------------------|--------------------------|
+| 1 | `r1` (root) | `0` | — (self) | `(r2, 10, via 10.0.1.1)`, `(r3, 15, via 10.0.2.1)` |
+| 2 | `r2` | `10` | `10.0.1.1` (`eth1`) | `(r4, 10+20=30, via 10.0.1.1)` |
+| 3 | `r3` | `15` | `10.0.2.1` (`eth2`) | `(Net 10.0.4.1, 15+15=30, via 10.0.2.1)` |
+| 4 | `Net 10.0.4.1` (Type 2) | `30` | `10.0.2.1` (`eth2`) | `(r4, 30+0=30, via 10.0.2.1)` — **ties `r4` (30)!** |
+| 5 | `r4` | **`30`** | **`10.0.1.1` and `10.0.2.1`** | — |
+
+Notice how the Type 2 Network-LSA's zero-cost edge keeps the `r3–r4` broadcast Local Area Network (LAN) at cost `15` (not `30`), creating an exact **30 vs 30** tie between north and south.
+
+Step through the same table on the topology:
+
+```show
+title: r1 runs Dijkstra on the planned costs
+text: Each step moves the cheapest candidate into the Shortest Path Tree and relaxes its links.
+simplifies: Uses the planned symmetric costs before you configure them; SPF itself runs in microseconds.
+start:
+  ports:
+    r1:eth1: {text: "10", tone: info}
+    r2:eth2: {text: "20", tone: info}
+    r1:eth2: {text: "15", tone: info}
+    r3:eth2: {text: 15 · LAN DR, tone: info}
+tables:
+  "r1's SPF":
+    columns: [vertex, cost, next hops, status]
+    rows:
+      - [r1, "0", self, tree]
+simulate:
+  - caption: r1 is the root at cost 0. Its point-to-point links put r2 at 10 (via 10.0.1.1) and r3 at 15 (via 10.0.2.1) on the candidate list.
+    tables: {"r1's SPF": {set: [[r2, "10", 10.0.1.1, candidate], [r3, "15", 10.0.2.1, candidate]]}}
+  - caption: r2 (10) is cheapest, so it joins the tree. Its link to r4 adds r4 at 10 + 20 = 30 via 10.0.1.1.
+    tables: {"r1's SPF": {set: [[r2, "10", 10.0.1.1, tree], [r4, "30", 10.0.1.1, candidate]]}}
+  - caption: r3 (15) joins. Its transit link adds the LAN vertex Net 10.0.4.1 at 15 + 15 = 30 via 10.0.2.1.
+    tables: {"r1's SPF": {set: [[r3, "15", 10.0.2.1, tree], [Net 10.0.4.1, "30", 10.0.2.1, candidate]]}}
+  - caption: Net 10.0.4.1 joins at 30. Its edge out to r4 costs 0, so r4 is reached at 30 via 10.0.2.1 as well. That ties the north path, so SPF keeps both next hops.
+    tables: {"r1's SPF": {set: [[Net 10.0.4.1, "30", 10.0.2.1, tree], [r4, "30", "10.0.1.1, 10.0.2.1", candidate]]}}
+  - caption: r4 joins the tree at 30. In Phase 2 its loopback stub 10.255.0.4/32 (cost 0) attaches at 30 with both next hops. Whether r1 installs both is the Predict below.
+    tables: {"r1's SPF": {set: [[r4, "30", "10.0.1.1, 10.0.2.1", tree], [10.255.0.4/32, "30", "10.0.1.1, 10.0.2.1", stub]]}}
+```
+
+**Predict.** After you configure those symmetric costs on all four routers, both north (`r1–r2–r4`) and south (`r1–r3–r4`) cost `30`. Will `r4` and `r1` both install two next hops to each other's loopbacks, or will they behave differently?
+
+**Task 1.** Set a unified **200 Gbps** reference bandwidth (`200000` Mbit/s) on all four routers and configure the explicit symmetric link costs (`r1–r2`: `10`, `r2–r4`: `20`, `r1–r3`: `15`, `r3–r4`: `15`):
+
+```on:r1
+configure terminal
+interface eth1
+ ip ospf cost 10
+exit
+interface eth2
+ ip ospf cost 15
+exit
+router ospf
+ auto-cost reference-bandwidth 200000
+exit
+end
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    router ospf 1
+     auto-cost reference-bandwidth 200000
+    interface GigabitEthernet1
+     ip ospf cost 10
+  doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr3-fwd/ospf/ospf-configuration-guide/ospf.html
+sros:
+  cmd: |
+    # SR OS reference-bandwidth is in kbps (200000000 = 200 Gbps)
+    /configure router "Base" ospf 0 reference-bandwidth 200000000
+    /configure router "Base" ospf 0 area 0.0.0.0 interface "to-r2" metric 10
+  doc: https://documentation.nokia.com/sr/23-10-2/books/unicast-routing-protocols/ospf-unicast-routing-protocols.html
+```
+
+```on:r2
+configure terminal
+interface eth1
+ ip ospf cost 10
+exit
+interface eth2
+ ip ospf cost 20
+exit
+router ospf
+ auto-cost reference-bandwidth 200000
+exit
+end
+```
+
+```on:r3
+configure terminal
+interface eth1
+ ip ospf cost 15
+exit
+interface eth2
+ ip ospf cost 15
+exit
+router ospf
+ auto-cost reference-bandwidth 200000
+exit
+end
+```
+
+```on:r4
+configure terminal
+interface eth1
+ ip ospf cost 20
+exit
+interface eth2
+ ip ospf cost 15
+exit
+router ospf
+ auto-cost reference-bandwidth 200000
+exit
+end
+```
+
+Compare your hand table against `r4`'s SPF table and `r1`'s routing table:
+
+```on:r4
+show ip ospf route
+```
+
+```on:r1
+show ip route 10.255.0.4/32
+```
+
+Every cost on `r4` matches our hand calculation (`r3`: `15`, `r2`: `20`, `r1`: `30` via **both** `10.0.3.0` and `10.0.4.1`):
+
+```text
+============ OSPF network routing table ============
+N    10.255.0.1/32         [30] area: 0.0.0.0
+                           via 10.0.3.0, eth1
+                           via 10.0.4.1, eth2
+N    10.255.0.2/32         [20] area: 0.0.0.0
+                           via 10.0.3.0, eth1
+N    10.255.0.3/32         [15] area: 0.0.0.0
+                           via 10.0.4.1, eth2
+```
+
+`r1`, by contrast, still lists a single next hop at the same cost:
+
+```text
+Routing entry for 10.255.0.4/32
+  Known via "ospf", distance 110, metric 30, best
+  Last update 00:00:03 ago
+  * 10.0.1.1, via eth1, weight 1
+```
+
+### What happened
+
+You can check `r4`'s output with the same algorithm, run from `r4`. `r4` pays 15 into the LAN (`eth2`), and the Network-LSA's free edge puts `r3` at **15**, with next hop `10.0.4.1`: `r3`'s own address on the LAN, which SPF reads from the Link Data of `r3`'s transit link. `eth1` puts `r2` at **20**, next hop `10.0.3.0`. Then `r1` is 15 + 15 = 30 via `r3` and 20 + 10 = 30 via `r2`: a tie, so both next hops are kept. Every line of the output is one of those numbers.
+
+Updating costs made every router re-originate its Type 1 Router-LSA and re-run RFC 2328 §16.1 SPF. Both `r1` and `r4` computed exact total cost **`30`**. Yet look at `r1`: `r4` installed **two** next hops while `r1` installed **only one**! Both run the same software, so the difference is configuration; finding and fixing it is the next lab.
+
+<details class="deeper"><summary>Going deeper: route preference and administrative distance</summary>
+
+FRR gives OSPF routes administrative distance `110` (the `[110/30]` in `show ip route`): when two protocols offer the same prefix, the lower distance wins. Other vendors pick other numbers (Nokia gives internal Open Shortest Path First version 2 (OSPFv2) routes preference `10` and externals `150`), so the same two protocols can win in a different order on another box. FRR 10.4 defaults to `auto-cost reference-bandwidth 100000` (Mbit/s) and omits that default from `show running-config`. Once you change it, `show running-config` prints the new value with a reminder line above it, `! Important: ensure reference bandwidth is consistent across all routers`: FRR's own warning about mixed references. A reference of 200 Gbit/s alone would make every 10 Gbit/s veth cost `20`; the explicit `ip ospf cost` overrides that per interface.
+
+</details>
+
+```quiz
+question: "Before Task 1, every link showed `Cost: 10`. Where did that number come from?"
+choices:
+  - text: "FRR's default reference bandwidth (100000 Mbit/s) divided by each veth's 10000 Mbit/s"
+    correct: true
+    why: "Cost = reference ÷ interface bandwidth, so 100000 ÷ 10000 = 10 on every veth."
+  - text: "It is OSPF's fixed default for every interface"
+    why: "The cost comes from a formula, so it changes with the interface speed and with the reference bandwidth."
+  - text: "The routers negotiated it in their Hellos"
+    why: "Costs are never negotiated. Each router computes its own outgoing cost and advertises it in its Router-LSA."
+```
+
+```quiz
+question: "Why does the `r3–r4` broadcast LAN add only `15` to the south path, not `30`?"
+choices:
+  - text: "The DR halves the cost of a broadcast segment"
+    why: "Nothing is halved. The LAN is a vertex with a paid edge in and a free edge out."
+  - text: "Entering the Network-LSA vertex costs r3's 15; leaving it for r4 costs 0"
+    correct: true
+    why: "A Network-LSA carries no metric, so its edges out to attached routers cost 0 and the LAN is paid for once."
+  - text: "Only r4's cost on eth2 is counted"
+    why: "On the way to r4, r3 is the sender, so r3's outgoing cost (15) counts. r4's eth2 cost counts for traffic in the other direction."
+```
+
+```quiz
+question: "You set `ip ospf cost 50` on `r2` `eth1` only. Which traffic does that change?"
+choices:
+  - text: "Traffic with r2 eth1 as its egress interface, such as r4's traffic with destination r1"
+    correct: true
+    why: "Cost is charged in the outgoing direction, so only paths that leave r2 through eth1 get more expensive."
+  - text: "Traffic sent by r1, with r2 eth1 as its ingress interface"
+    why: "r1's traffic is charged r1's own outgoing cost on eth1. r2's setting doesn't touch it."
+  - text: "Both directions, because OSPF averages the two ends"
+    why: "OSPF never averages or negotiates. Each end prices its own direction, which is how asymmetric paths happen."
+```
+
+<details class="deeper"><summary>Going deeper: choosing costs in a real network</summary>
+
+Reference bandwidth is a convenience, not a law. Most large networks set **explicit costs** on every
+core link, as Task 1 does, because a speed-derived cost can't express what operators actually want:
+"prefer the new fiber over the old one at the same speed", or "keep traffic off the transatlantic
+link unless the other path fails". Speed-derived costs also change by themselves when a bundle loses
+a member link and the reported speed drops, which moves traffic during a partial failure.
+
+Two habits keep costs predictable:
+
+- **Same reference everywhere, set explicitly.** A migration that changes the reference on half the
+  routers makes every link between old and new routers asymmetric until the second half is done.
+- **Leave headroom.** The metric is 16 bits, so 65,535 is the most any single link can cost. Pick
+  values like 10, 100, 1,000 so you can later add a link that must sit "between" two existing ones.
+
+A cost of 65,535 in a Router-LSA is still a usable link. Only summary and external LSAs have a
+true "unreachable" value (LSInfinity, 0xFFFFFF, with their 24-bit metrics). That's why the
+max-metric technique in the convergence labs makes a router *unattractive* rather than unusable.
+
+</details>
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check ospf-lsdb-spf-spf-costs-frr
+```
+
+## Security lens
+
+- An attacker who compromises one router or injects a forged Type 1 Router-LSA with link metric `1` can pull traffic across a path they control (metric manipulation / traffic attraction) for eavesdropping or man-in-the-middle inspection.
+- Notice it: `show ip ospf route` or `show ip route ospf` shows an unexpected lower metric or changed next hop.
+- Stop it: authenticate OSPF adjacencies, audit OSPF interface metrics in configuration management, and monitor unexpected next-hop shifts via telemetry.
+
+## Further consideration
+
+1. What happens if `r3` sets cost `15` and `r4` sets cost `50` on the same broadcast LAN `10.0.4.0/30`? Because edges out of the Type 2 Network-LSA cost `0`, trace how forward and return paths diverge.
+2. Why is it dangerous to change `auto-cost reference-bandwidth` on only half of a network during a migration?
+
+## Reference
+
+- [RFC 2328 §16.1](https://www.rfc-editor.org/rfc/rfc2328#section-16.1): Dijkstra's SPF calculation, Type 2 zero-cost edges, and stub phase
+- [RFC 2328 §16.1.1](https://www.rfc-editor.org/rfc/rfc2328#section-16.1.1): next-hop calculation (next hop on a LAN taken from the neighbor's Router-LSA)
+- [RFC 2328 Appendix C.3](https://www.rfc-editor.org/rfc/rfc2328#appendix-C.3): interface output cost is configuration, not a formula
+- [Cisco IOS IP Routing: OSPF Command Reference, `auto-cost`](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_ospf/command/iro-cr-book/ospf-a1.html): Command Default 100 Mbps
+- [FRR 10.4 source, `lib/libospf.h` and `ospfd/ospf_interface.c`](https://github.com/FRRouting/frr/blob/stable/10.4/lib/libospf.h): default reference bandwidth (100,000 Mbps), default interface bandwidth (10 Gbps) and rounding
+- [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/latest/ospfd.html): `auto-cost reference-bandwidth` (Mbps), `ip ospf cost`, and `show ip ospf route`

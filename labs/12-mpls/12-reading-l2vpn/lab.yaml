@@ -1,0 +1,11 @@
+type: reading
+title: "Layer 2 VPNs over MPLS: pseudowires, VPLS and EVPN"
+level: advanced
+duration: 25
+tags: [mpls, l2vpn, pseudowire, vpws, vpls, evpn, ldp, bgp, frr]
+summary: How an MPLS provider carries Ethernet instead of IP for its customers, from a single pseudowire (VPWS) to a virtual switch (VPLS) to BGP-learned MAC addresses (EVPN), and what FRR and Linux can and can't do with each.
+objectives:
+  - Explain what a pseudowire is, how LDP signals its label, and what the label stack of a carried Ethernet frame looks like
+  - Describe how VPLS turns a mesh of pseudowires into one virtual switch, with MAC learning, flooding and split horizon
+  - Say what EVPN changes by learning MAC addresses through BGP instead of flooding
+  - State plainly which of these FRR 10.4 on Linux can run, and why the MPLS forms are a reading here

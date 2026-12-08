@@ -1,0 +1,643 @@
+# SRv6 basics
+
+The segment routing module wrote a packet's route as a stack of Multiprotocol Label Switching
+(MPLS) labels. Segment Routing over IPv6 (SRv6) writes the same kind of route as IPv6 addresses.
+The core needs no labels at all, only IPv6, and the address space is big enough to name not just
+routers but what each router should do with the packet. This lesson comes first: the ideas and the
+words, with no commands.
+
+## The problem: two forwarding planes
+
+An MPLS core forwards on labels, and the networks around it forward on Internet Protocol (IP) addresses. Every router in
+the core needs MPLS switched on, label tables built and kept in step, and the edges translate between
+the two. Data centers and many newer networks run plain IPv6 and would rather not add a second way
+of forwarding.
+
+IPv6 has room to spare: an address is 128 bits. SRv6 spends some of those bits on instructions, so
+the address that tells a router "this packet is for you" can also say "and here's what to do with
+it".
+
+Step through the same packet crossing an MPLS core and an SRv6 core.
+
+```show
+title: Two forwarding planes, or one
+text: Step through an MPLS core where one router lacks MPLS, then the same core forwarding plain IPv6.
+simplifies: One packet each way; label distribution and IS-IS are not shown.
+stage:
+  nodes:
+    h1: {at: [40, 140], kind: host}
+    r1: {at: [190, 140], label: "fc00:0:1::/48"}
+    r2: {at: [380, 40], label: "fc00:0:2::/48"}
+    r3: {at: [380, 240], label: "fc00:0:3::/48"}
+    r4: {at: [570, 140], label: "fc00:0:4::/48"}
+    h2: {at: [730, 140], kind: host}
+  links: [h1-r1, r1-r2, r1-r3, r2-r4, r3-r4, r2-r3, r4-h2]
+simulate:
+  - caption: In an MPLS core, r1 translates the customer's IPv6 packet into a labelled one. Every core router needs MPLS on and a label table in step with the IGP.
+    send: [{path: [h1, r1, r2], label: "label 16004", color: "#e8590c"}]
+  - caption: If r2 had no label table entry, or MPLS off on one interface, the labelled packet would have nowhere to go.
+    send: [{path: [r2, r4], label: "label 16004", color: "#e8590c", drop: "no MPLS on r2"}]
+  - caption: In an SRv6 core the packet stays IPv6 the whole way. r2 only needs an ordinary IPv6 route for the destination address.
+    send: [{path: [h1, r1, r2, r4, h2], label: "IPv6 dst fc00:0:4::", color: "#2b8a3e"}]
+```
+
+```quiz
+question: "Why can a data centre running only IPv6 adopt SRv6 without switching on a second forwarding plane?"
+choices:
+  - text: "SRv6 SIDs are IPv6 addresses, so core routers forward them with their normal IPv6 routes"
+    correct: true
+    why: "There are no labels to distribute or switch; the instruction rides in the destination address."
+  - text: "SRv6 tunnels MPLS inside IPv6"
+    why: "SRv6 carries no MPLS at all; the instructions are IPv6 addresses."
+  - text: "Because SRv6 needs no routing protocol"
+    why: "SRv6 still needs the IGP to advertise locators."
+```
+
+## A SID is an IPv6 address
+
+In SRv6 a Segment Identifier (SID) is an IPv6 address, read in three parts:
+
+| Part | Example | What it's for |
+|---|---|---|
+| Locator | `fc00:0:2::/48` | a routable prefix that belongs to one router, here r2 |
+| Function | `:2` | which instruction on that router: here an `End.X` out of one link |
+| Argument | usually empty | extra data for the function, rarely used |
+
+So `fc00:0:2:2::` means "on r2, run instruction 2". The prefix gets the packet to r2 like any
+other IPv6 route; the rest tells r2 what to do once it's there. It's like a company's street address
+plus an office extension: the street gets you to the building, the extension to the right desk.
+
+```mermaid
+block-beta
+  columns 3
+  a["locator: fc00:0:2"] b["function: 2"] c["argument"]
+```
+
+Step through one SID being used: the locator part gets the packet to r2, the function part tells r2 what to do.
+
+```show
+title: "fc00:0:2:2:: means \"on r2, run instruction 2\""
+text: Step through a packet whose destination is one of r2's SIDs.
+simplifies: Function 2 is r2's End.X toward r4 in this example; real function values are allocated by the router.
+stage:
+  nodes:
+    h1: {at: [40, 140], kind: host}
+    r1: {at: [190, 140], label: "fc00:0:1::/48"}
+    r2: {at: [380, 40], label: "fc00:0:2::/48"}
+    r3: {at: [380, 240], label: "fc00:0:3::/48"}
+    r4: {at: [570, 140], label: "fc00:0:4::/48"}
+    h2: {at: [730, 140], kind: host}
+  links: [h1-r1, r1-r2, r1-r3, r2-r4, r3-r4, r2-r3, r4-h2]
+tables:
+  "fc00:0:2:2::":
+    columns: [part, bits, value]
+    rows:
+      - [locator, "48", "fc00:0:2"]
+      - [function, "16", "2 (End.X to r4)"]
+      - [argument, rest, empty]
+simulate:
+  - caption: r1 sends a packet with destination fc00:0:2:2::. It matches r1's route to fc00:0:2::/48, the locator, so it goes toward r2 like any IPv6 packet.
+    send: [{path: [h1, r1, r2], label: "dst fc00:0:2:2::", color: "#e8590c"}]
+  - caption: r2 owns that locator, so it reads the function. 2 is its End.X instruction for the link facing r4, and it sends the packet out that exact link.
+    ports: {r2:r4: {text: "End.X fn 2", tone: info}}
+    send: [{path: [r2, r4], label: "out the r4 link", color: "#e8590c"}]
+```
+
+```quiz
+question: "A packet's destination is fc00:0:2:2::. Which router reads the function part?"
+choices:
+  - text: "Only r2, which owns the locator fc00:0:2::/48"
+    correct: true
+    why: "Every other router just matches the /48 route. The function only means something on the router that allocated it."
+  - text: "Every router on the path"
+    why: "Routers in the middle forward on the locator prefix and never look at the function."
+  - text: "r1, the router that sent it"
+    why: "r1 chooses the SID, but r2 is the one that runs the instruction."
+```
+
+## Locators in the IGP
+
+Each router announces its locator in the Interior Gateway Protocol (IGP), here Intermediate System
+to Intermediate System (IS-IS), as an ordinary prefix plus a few extra fields. Every router then
+has a route to `fc00:0:2::/48` pointing towards r2.
+
+This is the clever part: a router in the middle doesn't need to understand SRv6 at all. It sees a
+packet whose destination is `fc00:0:2:2::`, matches the `/48` route, and forwards it, exactly as
+for any IPv6 packet. Only the router that owns the locator reads the function.
+
+Step through r2 announcing its locator, and a router that knows nothing about SRv6 forwarding the packet anyway.
+
+```show
+title: A locator is just a prefix in IS-IS
+text: Step through r2's locator flooding, then a packet for one of r2's SIDs crossing r3.
+simplifies: The direct r1–r2 link is shown failed so the packet crosses r3; r3 is pictured as a router with no SRv6 support.
+stage:
+  nodes:
+    h1: {at: [40, 140], kind: host}
+    r1: {at: [190, 140], label: "fc00:0:1::/48"}
+    r2: {at: [380, 40], label: "fc00:0:2::/48"}
+    r3: {at: [380, 240], label: "fc00:0:3::/48"}
+    r4: {at: [570, 140], label: "fc00:0:4::/48"}
+    h2: {at: [730, 140], kind: host}
+  links: [h1-r1, r1-r2, r1-r3, r2-r4, r3-r4, r2-r3, r4-h2]
+tables:
+  "r3's IPv6 routing table":
+    columns: [prefix, next hop]
+    rows: []
+simulate:
+  - caption: r2 announces fc00:0:2::/48 in its IS-IS LSP as a prefix, plus a few SRv6 fields. It floods to every router.
+    send:
+      - {from: r2, to: r3, label: "LSP r2: fc00:0:2::/48", color: "#1c7ed6"}
+      - {from: r2, to: r1, label: "LSP r2: fc00:0:2::/48", color: "#1c7ed6"}
+    tables: {"r3's IPv6 routing table": {set: [["fc00:0:2::/48", r2]]}}
+  - caption: "r3 can't read SRv6 fields, but it still installs the route. A packet for fc00:0:2:2:: arrives at r3."
+    links: {r1:r2: down}
+    send: [{path: [h1, r1, r3], label: "dst fc00:0:2:2::", color: "#e8590c"}]
+  - caption: r3 matches the /48 and forwards it toward r2, exactly as for any IPv6 packet. Only r2 will read the function.
+    send: [{path: [r3, r2], label: "dst fc00:0:2:2::", color: "#e8590c"}]
+```
+
+## Behaviours: what a SID can mean
+
+The functions are standard behaviours with short names. The ones in this module:
+
+| Behaviour | What the router does |
+|---|---|
+| `End` | endpoint: "I'm done with this segment, move on to the next" (like a node SID) |
+| `End.X` | endpoint with cross-connect: move on, out of one particular link (like an adjacency SID) |
+| `End.DT4` | Decapsulation and Specific IPv4 Table Lookup: remove the outer header, look up the inner IPv4 packet in a given table |
+| `End.DT6` | Decapsulation and Specific IPv6 Table Lookup: the same, for an inner IPv6 packet |
+| `End.DT46` | Decapsulation and Specific IP Table Lookup: one SID for both, by the inner packet's version |
+| `End.DX4` | Decapsulation and IPv4 Cross-Connect: remove the outer header, send the IPv4 packet to one fixed neighbour |
+
+The `DT` behaviours are how SRv6 ends a tunnel into a customer's table, the job the Virtual Private
+Network (VPN) label did in MPLS. The `End` and `End.X` behaviours build paths.
+
+Step through the most common pair: r1 wraps the customer's packet, r4 unwraps it with End.DT6.
+
+```show
+title: H.Encaps at r1, End.DT6 at r4
+text: Step through h1's IPv6 packet carried inside an outer IPv6 header and delivered by r4.
+simplifies: "One segment, so no SRH. The SID value fc00:0:4:e000:: is an example of r4's End.DT6 SID."
+stage:
+  nodes:
+    h1: {at: [40, 140], kind: host}
+    r1: {at: [190, 140], label: "fc00:0:1::/48"}
+    r2: {at: [380, 40], label: "fc00:0:2::/48"}
+    r3: {at: [380, 240], label: "fc00:0:3::/48"}
+    r4: {at: [570, 140], label: "fc00:0:4::/48"}
+    h2: {at: [730, 140], kind: host}
+  links: [h1-r1, r1-r2, r1-r3, r2-r4, r3-r4, r2-r3, r4-h2]
+tables:
+  "Headers on the wire":
+    columns: [header, destination]
+    rows: []
+simulate:
+  - caption: h1 sends an ordinary IPv6 packet for h2, 2001:db8:2::10.
+    send: [{path: [h1, r1], label: "dst 2001:db8:2::10", color: "#e8590c"}]
+    tables: {"Headers on the wire": {set: [[inner IPv6, "2001:db8:2::10"]]}}
+  - caption: r1 is the headend. It puts the whole packet inside a new outer IPv6 header whose destination is r4's End.DT6 SID.
+    tables: {"Headers on the wire": {set: [[outer IPv6, "fc00:0:4:e000::"]]}}
+    send: [{path: [r1, r2, r4], label: "outer dst fc00:0:4:e000::", color: "#2b8a3e"}]
+  - caption: r4 owns the locator and runs End.DT6. It removes the outer header and looks the inner packet up in its IPv6 table, which sends it to h2.
+    tables: {"Headers on the wire": {del: [outer IPv6]}}
+    send: [{path: [r4, h2], label: "dst 2001:db8:2::10", color: "#e8590c"}]
+```
+
+```quiz
+question: "Which behaviour plays the role of an MPLS VPN label, ending the tunnel into a customer's table?"
+choices:
+  - text: "End.DT4 or End.DT6: decapsulate and look the inner packet up in a given table"
+    correct: true
+    why: "The DT behaviours pick the table, exactly the VPN label's job in MPLS."
+  - text: "End"
+    why: "End just moves on to the next segment; it's the SRv6 version of a node SID."
+  - text: "End.X"
+    why: "End.X moves on out of one particular link; it's the version of an adjacency SID."
+```
+
+## The Segment Routing Header
+
+One SID is one instruction. For a list of them, the packet carries an IPv6 extension header, the
+**Segment Routing Header (SRH)**, between the IPv6 header and the payload. It holds the list and a
+counter, **Segments Left**, that says which segment is active.
+
+```figure
+type: header
+title: Segment Routing Header (RFC 8754 §2), first two list entries
+fields:
+  - {name: Next Header, bits: 8, about: "Type of the header that follows the SRH"}
+  - {name: Hdr Ext Len, short: HEL, bits: 8, about: "SRH length in 8-byte units, not counting the first 8 bytes"}
+  - {name: Routing Type, bits: 8, value: 4, about: "4 means Segment Routing Header"}
+  - {name: Segments Left, short: SL, bits: 8, highlight: true, about: "Index of the active segment; counts down toward 0"}
+  - {name: Last Entry, bits: 8, about: "Index of the last list entry, which holds the path's first segment (the list is stored backwards)"}
+  - {name: Flags, bits: 8, about: "No flags defined yet; sent as 0, ignored on receipt"}
+  - {name: Tag, bits: 16, about: "Optional label grouping packets that share a property"}
+  - {name: "Segment List [0]", bits: 128, about: "The last segment of the path"}
+  - {name: "Segment List [1]", bits: 128, about: "The segment before the last"}
+```
+
+The list is stored backwards: entry 0 is the final segment. The active segment is always copied into
+the IPv6 destination address, which is how routers in the middle can forward without reading the
+SRH at all.
+
+<details class="deeper"><summary>Going deeper: the lesson's example packet, byte by byte</summary>
+
+Lay the r1 → r4 → r3 example out as it leaves r1, with H.Encaps around a customer's IPv6 packet.
+Suppose r4's `End` SID is `fc00:0:4:1::` and r3's `End.DT6` SID is a function on `fc00:0:3::/48`.
+
+| Header | Field | Value | Why |
+|---|---|---|---|
+| outer IPv6 (40 bytes) | Next Header | 43 | an IPv6 Routing header follows |
+| | Destination | `fc00:0:4:1::` | the active segment, copied from Segment List [1] |
+| SRH (8 + 2 × 16 = 40 bytes) | Next Header | 41 | an IPv6 packet follows (4 would mean IPv4) |
+| | Hdr Ext Len | 4 | (40 − 8) / 8: the length in 8-byte units after the first 8 bytes |
+| | Routing Type | 4 | Segment Routing Header |
+| | Segments Left | 1 | two segments, the first still active |
+| | Last Entry | 1 | index of the last list entry |
+| | Segment List [0] | r3's `End.DT6` SID | the final segment |
+| | Segment List [1] | `fc00:0:4:1::` | the first segment |
+| inner IPv6 | | the customer's packet | untouched |
+
+Request for Comments (RFC) 8754 §2 also allows optional Type-Length-Value (TLV) fields after the list, such as padding and a Hash-based Message
+Authentication Code (HMAC) TLV that lets a router check the SRH wasn't altered (§2.1.2). Few
+networks use them.
+
+**What r4 actually checks.** RFC 8986 §4.1 writes `End` as pseudocode. When the destination
+matches a local `End` SID, r4: stops and processes the next header if Segments Left is already 0;
+drops with an Internet Control Message Protocol for IPv6 (ICMPv6) Time Exceeded if the Hop Limit
+is 1 or less; drops with an ICMPv6 Parameter Problem if Segments Left is larger than Last Entry + 1,
+or Last Entry doesn't fit in the header length; otherwise decrements Hop Limit and Segments Left,
+copies Segment List[Segments Left] into the destination and looks it up again. Every sanity check
+happens before anything is changed.
+
+</details>
+
+## Segments Left counts down
+
+Take a path from r1 through r4's `End` SID to r3's `End.DT6` SID. The SRH lists r3's SID at
+entry 0 and r4's at entry 1; Segments Left starts at 1.
+
+```mermaid
+flowchart TD
+  A["r1 sends: destination r4's End SID<br/>Segments Left 1"] --> B["r2 routes on the destination,<br/>SRH untouched"]
+  B --> C["r4 runs End: Segments Left 0,<br/>destination becomes r3's SID"]
+  C --> D["r3 runs End.DT6:<br/>strips the headers, delivers"]
+```
+
+Each time a router runs an `End`-type SID, it takes one off Segments Left and copies the next entry
+into the destination address. When it reaches 0, the last router can remove the SRH, or the whole
+outer header, as its behaviour says.
+
+Step through the lesson's example, r1 through r4's End SID to r3's End.DT6 SID, with Segments Left and the destination address at every hop.
+
+```show
+title: Segments Left counts down
+text: Step through a two-segment SRH from r1, via r4, ending at r3.
+simplifies: SIDs are written as r4-End and r3-DT6. r3 is shown looking the packet up in its own table rather than delivering to a host.
+stage:
+  nodes:
+    h1: {at: [40, 140], kind: host}
+    r1: {at: [190, 140], label: "fc00:0:1::/48"}
+    r2: {at: [380, 40], label: "fc00:0:2::/48"}
+    r3: {at: [380, 240], label: "fc00:0:3::/48"}
+    r4: {at: [570, 140], label: "fc00:0:4::/48"}
+    h2: {at: [730, 140], kind: host}
+  links: [h1-r1, r1-r2, r1-r3, r2-r4, r3-r4, r2-r3, r4-h2]
+tables:
+  "SRH and outer destination":
+    columns: [field, value]
+    rows:
+      - ["Segment List [0]", r3-DT6]
+      - ["Segment List [1]", r4-End]
+simulate:
+  - caption: r1 builds the SRH backwards, the last segment at entry 0. Segments Left is 1, so the active segment, entry 1, r4's End SID, is copied into the destination address.
+    tables: {"SRH and outer destination": {set: [[Segments Left, "1"], [destination, r4-End]]}}
+    send: [{path: [r1, r2], label: "dst r4-End, SL 1", color: "#2b8a3e"}]
+  - caption: r2 routes on the destination address alone and never reads the SRH.
+    send: [{path: [r2, r4], label: "dst r4-End, SL 1", color: "#2b8a3e"}]
+  - caption: r4 runs End. It decrements Segments Left to 0 and copies entry 0, r3's End.DT6 SID, into the destination.
+    tables: {"SRH and outer destination": {set: [[Segments Left, "0"], [destination, r3-DT6]]}}
+    send: [{path: [r4, r3], label: "dst r3-DT6, SL 0", color: "#2b8a3e"}]
+  - caption: r3 runs End.DT6. Segments Left is 0, so it strips the outer header and SRH and looks the inner packet up.
+    tables: {"SRH and outer destination": {set: [[destination, "inner packet's own"]]}}
+```
+
+```quiz
+question: "An SRH holds three segments and Segments Left is 0. What does that tell you?"
+choices:
+  - text: "The active segment is entry 0, the last segment of the path"
+    correct: true
+    why: "The list is stored backwards and Segments Left counts down, so 0 means the final instruction is in the destination address."
+  - text: "The packet hasn't started its path yet"
+    why: "At the start Segments Left equals the index of the first segment, here 2."
+  - text: "The packet will be dropped"
+    why: "0 is normal at the last segment; the router there finishes the path as its behaviour says."
+```
+
+```quiz
+question: "Why can routers in the middle of an SRv6 path forward without reading the SRH?"
+choices:
+  - text: "The active segment is always copied into the IPv6 destination address"
+    correct: true
+    why: "Transit routers forward on the destination address like any IPv6 packet; only the router that owns the active SID reads the SRH."
+  - text: "Because the SRH is encrypted"
+    why: "The SRH isn't encrypted; transit routers simply don't need it."
+  - text: "Because the headend tells each router the path in advance"
+    why: "No router stores the path; it's all in the packet."
+```
+
+## Getting a packet in: H.Encaps and H.Insert
+
+Something has to put the SRv6 headers on in the first place: the **headend**, often a router at the
+edge, and in this module sometimes a Linux host itself. There are two ways.
+
+- **H.Encaps** wraps the whole original packet, IPv4 or IPv6, in a new outer IPv6 header with its
+  own SRH. The original packet travels untouched inside, and the last segment unwraps it. This is
+  the usual one, and the only one that carries IPv4.
+- **H.Insert** slips an SRH into the original IPv6 packet, without a new outer header. It's
+  smaller, but changes the customer's own packet, and only works for IPv6.
+
+```mermaid
+block-beta
+  columns 1
+  a["outer IPv6 · destination: active SID"]
+  b["SRH · segment list, Segments Left"]
+  c["original packet (IPv4 or IPv6)"]
+```
+
+With only one segment, H.Encaps can skip the SRH entirely: the destination address alone carries
+the SID. Most VPN traffic travels like that.
+
+<details class="deeper"><summary>Going deeper: why H.Insert is not in the SRv6 standard</summary>
+
+H.Encaps is defined in RFC 8986 §5.1, which also allows leaving the SRH out when the policy has a
+single segment and no flags, tag or TLVs are needed. H.Insert is not in RFC 8986. RFC 8200 §4,
+the IPv6 specification, says extension headers are not inserted or deleted by any node along the
+path, and adding an SRH to someone else's packet in transit does exactly that. The packet can then
+grow past the path MTU (Maximum Transmission Unit) that its original source planned for.
+
+Linux implements insertion anyway (`encap seg6 mode inline`), which is how a host can do it in this module: when the host is itself
+the source of the packet, adding its own SRH is ordinary IPv6, not insertion in transit.
+
+The tail end has matching options. RFC 8986 §4.16 defines three *flavours* of the `End` behaviour:
+Penultimate Segment Popping (PSP) removes the SRH at the second-to-last segment, Ultimate Segment Popping
+(USP) removes it at the last, and Ultimate Segment Decapsulation (USD) strips the whole outer
+header at the last segment.
+
+</details>
+
+Compare the two ways a headend can add SRv6 headers, by what ends up on the wire.
+
+```show
+title: H.Encaps versus H.Insert
+text: Step through the same IPv6 packet from h1 with each headend behaviour, then an IPv4 packet.
+simplifies: Two segments in each case; sizes are header bytes added. r1 is the headend.
+stage:
+  nodes:
+    h1: {at: [40, 140], kind: host}
+    r1: {at: [190, 140], label: "fc00:0:1::/48"}
+    r2: {at: [380, 40], label: "fc00:0:2::/48"}
+    r3: {at: [380, 240], label: "fc00:0:3::/48"}
+    r4: {at: [570, 140], label: "fc00:0:4::/48"}
+    h2: {at: [730, 140], kind: host}
+  links: [h1-r1, r1-r2, r1-r3, r2-r4, r3-r4, r2-r3, r4-h2]
+tables:
+  "Added on the wire":
+    columns: [behaviour, what changes, bytes added]
+    rows: []
+simulate:
+  - caption: H.Encaps puts the whole original packet inside a new outer IPv6 header with an SRH. The customer's packet travels untouched.
+    tables: {"Added on the wire": {set: [[H.Encaps, "new outer IPv6 + SRH", "40 + 8 + 32"]]}}
+    send: [{path: [h1, r1, r2, r4], label: "outer IPv6·SRH·inner", color: "#2b8a3e"}]
+  - caption: H.Insert slips an SRH into h1's own IPv6 header. It's smaller, but it changes the customer's packet.
+    tables: {"Added on the wire": {set: [[H.Insert, "SRH in the original", "8 + 32"]]}}
+    send: [{path: [h1, r1, r2, r4], label: "IPv6·SRH (inserted)", color: "#1c7ed6"}]
+  - caption: An IPv4 packet has no IPv6 header to insert into, so only H.Encaps can carry it.
+    send: [{path: [h1, r1], label: "IPv4 packet", color: "#e8590c", drop: "H.Insert can't"}]
+```
+
+```quiz
+question: "With only one segment, why can H.Encaps leave out the SRH?"
+choices:
+  - text: "The single SID fits in the outer destination address, so there's no list to carry"
+    correct: true
+    why: "The SRH only exists to hold a list. With one segment, the destination address alone is the whole instruction."
+  - text: "Because the inner packet carries the SRH instead"
+    why: "The inner packet is the customer's and is left untouched."
+  - text: "Because one-segment paths are not SRv6"
+    why: "They are SRv6; most VPN traffic travels exactly like that."
+```
+
+## L3VPN over SRv6
+
+In MPLS, a Layer 3 Virtual Private Network (L3VPN) used two labels: one to reach the far Provider
+Edge (PE) router, one to pick the customer's Virtual Routing and Forwarding (VRF) table there. SRv6
+does both with a single address.
+
+The far PE allocates a **service SID** from its locator, such as an `End.DT4` SID for customer A's
+VRF, and advertises it with the customer's routes in Multiprotocol Border Gateway Protocol (MP-BGP), in place of the
+VPN label. The ingress PE encapsulates the customer's packet with that SID as the destination. The
+core routes it to the PE's locator; the PE runs `End.DT4` and looks the inner packet up in VRF A.
+
+| | MPLS L3VPN | SRv6 L3VPN |
+|---|---|---|
+| Reach the far PE | transport label, from LDP or SR | locator route, from IS-IS |
+| Pick the VRF | VPN label | the function part of the service SID |
+| On the wire | two labels | one outer IPv6 header |
+| Core needs | MPLS on every router | plain IPv6 |
+
+The Label Distribution Protocol (LDP) and its sessions are gone from that column, and so is any
+label state in the core.
+
+Step through an SRv6 L3VPN packet: one address reaches the far PE and picks the customer's table.
+
+```show
+title: One service SID does the work of two labels
+text: Step through r4 advertising customer A's route with a service SID, and r1 using it.
+simplifies: "The service SID fc00:0:4:e001:: is an example End.DT4 SID; the MP-BGP session is drawn along the IGP path. VRF names are illustrative."
+stage:
+  nodes:
+    h1: {at: [40, 140], kind: host}
+    r1: {at: [190, 140], label: "fc00:0:1::/48"}
+    r2: {at: [380, 40], label: "fc00:0:2::/48"}
+    r3: {at: [380, 240], label: "fc00:0:3::/48"}
+    r4: {at: [570, 140], label: "fc00:0:4::/48"}
+    h2: {at: [730, 140], kind: host}
+  links: [h1-r1, r1-r2, r1-r3, r2-r4, r3-r4, r2-r3, r4-h2]
+tables:
+  "r1: VRF A routes":
+    columns: [prefix, next hop, service SID]
+    rows: []
+simulate:
+  - caption: r4 allocates an End.DT4 SID for VRF A from its own locator and advertises customer A's prefix in MP-BGP with that SID instead of a VPN label.
+    send: [{path: [r4, r2, r1], label: "MP-BGP: 10.2.0.0/16 SID e001", color: "#1c7ed6"}]
+    tables: {"r1: VRF A routes": {set: [["10.2.0.0/16", "r4", "fc00:0:4:e001::"]]}}
+  - caption: h1's IPv4 packet arrives at r1 in VRF A. r1 encapsulates it with the service SID as the outer destination.
+    send: [{path: [h1, r1, r2, r4], label: "outer dst fc00:0:4:e001::", color: "#2b8a3e"}]
+  - caption: The core only routed to r4's locator. r4 runs End.DT4, removes the outer header and looks the inner IPv4 packet up in VRF A.
+    send: [{path: [r4, h2], label: "IPv4 in VRF A", color: "#e8590c"}]
+```
+
+```quiz
+question: "In an SRv6 L3VPN, what does the core need to forward customer traffic?"
+choices:
+  - text: "Only an IPv6 route to the far PE's locator"
+    correct: true
+    why: "The service SID sits inside that locator, so a plain IPv6 lookup reaches the PE; no labels, no LDP."
+  - text: "The customer's routes in every core router"
+    why: "Customer routes stay in the PEs' VRFs; the core never sees them."
+  - text: "A VPN label table on every core router"
+    why: "There are no labels at all in an SRv6 L3VPN."
+```
+
+## The cost: 128 bits per SID
+
+Every segment in an SRH is 16 bytes, plus an 8-byte SRH header and the 40-byte outer IPv6 header.
+A five-segment path adds 128 bytes to every packet, which eats into the Maximum Transmission Unit
+(MTU) and into the hardware's ability to read deep into a packet. MPLS would have needed 20 bytes.
+
+```quiz
+question: "An SRv6 path with five segments uses H.Encaps. How many bytes does it add to each packet?"
+choices:
+  - text: "128: a 40-byte outer IPv6 header, an 8-byte SRH header and five 16-byte SIDs"
+    correct: true
+    why: "40 + 8 + 80 = 128. The same path in MPLS would be five 4-byte labels, 20 bytes."
+  - text: "80: five SIDs of 16 bytes"
+    why: "That forgets the outer IPv6 header (40) and the fixed SRH header (8)."
+  - text: "20, the same as MPLS"
+    why: "Each SRv6 SID is a 128-bit address, four times the size of a whole MPLS label entry."
+```
+
+## Micro-SIDs: many instructions in one address
+
+The fix is to pack several short SIDs into one IPv6 address. A **micro-SID** (uSID) is 16 bits. With
+the format **Format 32-bit Block / 16-bit uSID (F3216)**, the first 32 bits of the address are a
+shared block, `fc00:0::/32`, and the remaining 96 bits hold up to six uSIDs.
+
+```mermaid
+block-beta
+  columns 5
+  a["block fc00:0"] b["0002 (r2)"] c["0003 (r3)"] d["0005 (r5)"] e["fe06 (decap)"]
+```
+
+So `fc00:0:2:3:5:fe06::` means "go to r2, then r3, then r5, then decapsulate". Each router whose
+uSID is first after the block **shifts** the rest left by 16 bits and forwards on the new address,
+`fc00:0:3:5:fe06::`, then `fc00:0:5:fe06::`. That's **shift-and-forward**, standardised as
+**NEXT Compressed SID (NEXT-C-SID)**. A whole path fits in the destination address, with no SRH at
+all.
+
+Step through shift-and-forward on this diamond, with a whole path packed into one destination address.
+
+```show
+title: Shift-and-forward with F3216 micro-SIDs
+text: "Step through fc00:0:2:3:4:fe04:: from r1, each router consuming its own micro-SID."
+simplifies: The block is fc00:0::/32 and each router's uSID is its number; fe04 stands for r4's decapsulation uSID. No SRH is needed.
+stage:
+  nodes:
+    h1: {at: [40, 140], kind: host}
+    r1: {at: [190, 140], label: "fc00:0:1::/48"}
+    r2: {at: [380, 40], label: "fc00:0:2::/48"}
+    r3: {at: [380, 240], label: "fc00:0:3::/48"}
+    r4: {at: [570, 140], label: "fc00:0:4::/48"}
+    h2: {at: [730, 140], kind: host}
+  links: [h1-r1, r1-r2, r1-r3, r2-r4, r3-r4, r2-r3, r4-h2]
+tables:
+  "Outer destination address":
+    columns: [hop, address]
+    rows: []
+simulate:
+  - caption: r1 writes the whole path into one address after the 32-bit block. The first uSID, 0002, makes it r2's.
+    tables: {"Outer destination address": {set: [[r1 sends, "fc00:0:2:3:4:fe04::"]]}}
+    send: [{path: [h1, r1, r2], label: "fc00:0:2:3:4:fe04::", color: "#2b8a3e"}]
+  - caption: r2 sees its uSID first after the block. It shifts the rest left by 16 bits and forwards on the new address, now r3's.
+    tables: {"Outer destination address": {set: [[r2 sends, "fc00:0:3:4:fe04::"]]}}
+    send: [{path: [r2, r3], label: "fc00:0:3:4:fe04::", color: "#2b8a3e"}]
+  - caption: r3 shifts again. The address now starts with r4's uSID.
+    tables: {"Outer destination address": {set: [[r3 sends, "fc00:0:4:fe04::"]]}}
+    send: [{path: [r3, r4], label: "fc00:0:4:fe04::", color: "#2b8a3e"}]
+  - caption: r4 consumes its uSID, finds its decapsulation uSID fe04 next, removes the outer header and delivers the inner packet.
+    tables: {"Outer destination address": {set: [[r4, "decapsulates"]]}}
+    send: [{path: [r4, h2], label: "inner packet", color: "#e8590c"}]
+```
+
+```quiz
+question: "r3 receives fc00:0:3:4:fe04::. What destination does it forward with?"
+choices:
+  - text: "fc00:0:4:fe04::, after shifting out its own uSID"
+    correct: true
+    why: "Shift-and-forward: r3 removes its 16-bit uSID and moves the rest left, so r4's uSID comes first."
+  - text: "fc00:0:3:4:fe04::, unchanged"
+    why: "A router that owns the first uSID must consume it, or the packet would keep coming back to r3."
+  - text: "fc00:0:fe04::, skipping straight to the decapsulation"
+    why: "Only one uSID is consumed per router; r4 still needs its own."
+```
+
+## Check your understanding
+
+1. A packet's destination is `fc00:0:4:1::`. A router that has never heard of SRv6 receives it.
+   What does it do?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   It forwards it like any IPv6 packet, by its route to `fc00:0:4::/48`, which points towards r4.
+   Only r4 reads the function part.
+
+   </details>
+
+2. An SRH lists three segments and Segments Left is 2. Which entry is in the destination address,
+   and is it the first or the last segment of the path?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Entry 2, the first segment of the path: the list is stored backwards, so entry 0 is the last.
+
+   </details>
+
+3. Why does carrying an IPv4 customer packet across the core need H.Encaps rather than H.Insert?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   H.Insert adds an SRH to an existing IPv6 header, and an IPv4 packet has none. H.Encaps puts the
+   whole IPv4 packet inside a new IPv6 header.
+
+   </details>
+
+4. In an SRv6 L3VPN, what replaces the MPLS VPN label, and who chooses it?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   The service SID, such as an `End.DT4` SID, chosen by the far PE from its own locator and
+   advertised in MP-BGP with the customer's routes.
+
+   </details>
+
+5. r2 receives `fc00:0:2:3:5:fe06::`. What destination does it forward the packet with?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   `fc00:0:3:5:fe06::`: r2 consumes its own uSID and shifts the rest left.
+
+   </details>
+
+## Where you'll see this
+
+- `srv6-reading-sids-and-srh`: deep dive on 128-bit SID layout, IS-IS SRv6 advertisements, SRH wire fields, and headend behaviors.
+- `srv6-locators-sids-locator`: locator, function and argument.
+- `srv6-locators-sids-isis-sids`: locators, `End` and `End.X` SIDs in IS-IS.
+- `srv6-locators-sids-srh-forwarding`: the SRH and Segments Left counting down.
+- `srv6-host-steering-h-insert`: H.Insert from a host.
+- `srv6-host-steering-h-encaps-dt6`: H.Encaps and `End.DT6`.
+- `srv6-host-steering-h-encaps-dx4`: IPv4 across an IPv6 core with `End.DX4`.
+- `srv6-reading-vpn-and-services`: deep dive on SRv6 L3VPN, BGP Prefix-SID, Transposition, and `End.DT4`/`DT6`/`DT46`/`DX4`.
+- `srv6-l3vpn-mpbgp-locator`, `srv6-l3vpn-end-dt4-dt6`, `srv6-l3vpn-end-dt46`: service SIDs in MP-BGP.
+- `srv6-reading-usid-compression`: deep dive on F3216 uSID containers, shift-and-forward, node and local ID blocks, and multi-carrier chaining.
+- `srv6-usid-f3216-locator`, `srv6-usid-udt6-decap`, `srv6-usid-shift-and-forward`: micro-SIDs.
+- `srv6-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+
+## Reference
+
+- [RFC 8754 §2, §2.1.2](https://www.rfc-editor.org/rfc/rfc8754#section-2): SRH fields (Last Entry, Flags), the list stored backwards, the HMAC TLV
+- [RFC 8986 §4.1](https://www.rfc-editor.org/rfc/rfc8986#section-4.1): the `End` pseudocode and its checks
+- [RFC 8986 §4.16, §5.1](https://www.rfc-editor.org/rfc/rfc8986#section-5.1): PSP, USP and USD flavours; `H.Encaps` and omitting the SRH for a single segment
+- [RFC 8200 §4](https://www.rfc-editor.org/rfc/rfc8200#section-4): extension headers are not inserted or deleted along the delivery path

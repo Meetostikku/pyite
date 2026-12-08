@@ -1,0 +1,28 @@
+title: "Hierarchical levels, the ATT bit, and suboptimal exits"
+duration: 25
+summary: Configure L1/L2 border routers connecting Area 49.0001 to the L2 backbone, see how the ATT-bit default route picks a suboptimal exit, and find that FRR does not carry the area's prefixes into Level 2.
+objectives:
+  - Configure L1/L2 border routers on FRR with separate L1 and L2 adjacencies and LSDBs
+  - Explain how the ATT bit generates a default route on L1 routers, why nearest-exit routing picks a suboptimal exit, and why the backbone cannot reach the area yet
+
+checks:
+  - name: "Task 1: r2 (L1/L2) has an up L1 adjacency with r1 and an up L2 adjacency with r4"
+    node: r2
+    cmd: show isis neighbor json
+    jq: '[.areas[].circuits[] | select(.state=="Up") | (.adj + "|L" + (.level|tostring))] | sort | join(",")'
+    equals: "r1|L1,r4|L2"
+    hint: Check `show isis neighbor` on r2; eth1 should be `isis circuit-type level-1` and eth2 `level-2-only`.
+
+  - name: "Task 2: r3 (L1/L2) has an up L1 adjacency with r1 and an up L2 adjacency with r4"
+    node: r3
+    cmd: show isis neighbor json
+    jq: '[.areas[].circuits[] | select(.state=="Up") | (.adj + "|L" + (.level|tostring))] | sort | join(",")'
+    equals: "r1|L1,r4|L2"
+    hint: Check `show isis neighbor` on r3; eth1 should be `isis circuit-type level-1` (metric 20) and eth2 `level-2-only` (metric 10).
+
+  - name: "Task 2: r1 installs an ATT-bit default route (0.0.0.0/0) pointing to its nearest L1/L2 exit r2"
+    node: r1
+    cmd: show ip route 0.0.0.0/0 json
+    jq: '[.["0.0.0.0/0"][]? | select(.protocol=="isis") | .nexthops[].ip] | sort | join(",")'
+    equals: "10.0.1.1"
+    hint: Check `show isis database` on r1 for ATT/P/OL 1/0/0 on r2 and r3, and `show ip route 0.0.0.0/0`.

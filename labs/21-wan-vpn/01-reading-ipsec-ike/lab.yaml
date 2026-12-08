@@ -1,0 +1,12 @@
+type: reading
+title: "How IPsec works: keys, IKE and ESP"
+level: intermediate
+duration: 25
+tags: [ipsec, ikev2, esp, security-association, spi, diffie-hellman, aes-gcm, psk, nat-t, rfc7296, rfc4303, rfc3948]
+summary: The cryptography a VPN needs in plain words (secret keys, integrity, key agreement, proving who you are), then how IKEv2 builds security associations in two exchanges, what ESP adds to every packet, and how NAT traversal gets it through a home router.
+objectives:
+  - Explain the four jobs of VPN cryptography (confidentiality, integrity, key agreement, authentication) and which tool does each
+  - Describe the IKEv2 exchanges (IKE_SA_INIT, IKE_AUTH, CREATE_CHILD_SA, INFORMATIONAL) and what each one settles
+  - Tell an IKE SA from a child SA and explain what an SPI and a traffic selector are
+  - Read the fields of an ESP packet in tunnel mode and say what each protects against
+  - Explain why NAT breaks plain ESP and how NAT traversal fixes it

@@ -1,0 +1,763 @@
+# IPv4 addresses, subnets and gateways
+
+## Scenario
+
+A small office has one local area network (LAN), LAN A, with three PCs, a switch (`sw1`) and a router (`r1`). The
+router connects LAN A to the server's LAN, and to a new LAN C that has just been cabled.
+
+Three things are wrong today. `pc3` is brand new and has no address. `pc1` and `pc2` can talk to
+each other, but neither reaches the server. And nobody has worked out the addressing for LAN C.
+You'll fix all of it, and learn how a computer decides where to send every packet.
+
+| Node | Role | Addresses |
+|---|---|---|
+| `pc1`, `pc2`, `pc3` | PCs on LAN A | `192.168.10.11`, `.12`, `.13` (pc3 not set up yet) |
+| `sw1` | a switch: connects LAN A's four cables into one LAN | none needed |
+| `r1` | router (FRR) | eth1 `192.168.10.1/24` (LAN A); eth2 `192.168.20.1/24` (server LAN); eth3 `192.168.30.1/26` (LAN C) |
+| `server` | a server on its own LAN | `192.168.20.10/24` |
+| `labc` | the first host on LAN C | not set up yet |
+
+## Concepts for this lab
+
+Every task in this lab comes back to three mechanisms: how a prefix length splits an Internet
+Protocol version 4 (IPv4) address into a network part and a host part, how a host uses its routing
+table to decide whether a destination is local or remote, and how the Address Resolution Protocol
+(ARP) finds the next-hop Media Access Control (MAC) address. For the full background and binary
+walkthroughs, see `basics-reading-addressing-arp`.
+
+### CIDR prefixes, subnet masks and reserved addresses
+
+An IPv4 address is 32 bits written as four 8-bit decimal octets (`0`–`255`). Under Classless
+Inter-Domain Routing (CIDR, Request for Comments, RFC, 4632), a **prefix length** like `/26` marks
+how many leading bits identify the **network**; the remaining $32 - p$ bits identify individual
+**hosts** on that network. The **subnet mask** writes the same split as `1`s for network bits and
+`0`s for host bits (`/24` = `255.255.255.0`, `/26` = `255.255.255.192`, `/27` = `255.255.255.224`).
+
+A host finds its own subnet by computing a **bitwise AND** of its IPv4 address and its subnet mask:
+every network bit is kept and every host bit becomes `0`. Two addresses belong to the same subnet
+if and only if their masked network addresses match. For example, with a `/26` mask (block size
+$2^{32 - 26} = 64$), `10.5.0.70` and `10.5.0.120` both land in `10.5.0.64/26` (`.64` to `.127`),
+whereas `10.5.0.130` lands in `10.5.0.128/26` and requires a router.
+
+Every ordinary subnet reserves two addresses: all-zeros host bits for the **network address**
+(identifying the subnet itself), and all-ones host bits for the **directed broadcast** address
+(reaching every host on that subnet). That leaves $2^{32 - p} - 2$ usable host addresses—so a `/24`
+holds 254 hosts and a `/26` holds 62. The only exception is a `/31` point-to-point router link,
+where RFC 3021 allows both addresses to be assigned because neither network nor broadcast addresses
+are needed between two routers.
+
+All addresses in this lab come from **RFC 1918 private space** (`10.0.0.0/8`, `172.16.0.0/12`,
+`192.168.0.0/16`). These blocks were reserved so organizations could number internal networks
+freely without exhausting public IPv4 addresses; providers don't route them across the Internet, so reaching the public
+Internet requires Network Address Translation (NAT).
+
+### Host routing: connected routes vs the default gateway
+
+Configuring an IPv4 address and prefix on a Linux interface (`ip addr add`) automatically installs
+a **connected** (on-link) route in the kernel routing table for that subnet. In `ip route` output,
+that line looks like `192.168.10.0/24 dev eth1 proto kernel scope link src 192.168.10.13`: `proto
+kernel` means the operating system created it from the interface address, `scope link` means
+destinations in that range sit directly on `eth1`, and `src` is the source IP stamped on outbound
+packets.
+
+Configuring a **default gateway** (`ip route replace default via <gw>`) adds a `0.0.0.0/0`
+catch-all route pointing to a router on that same subnet (RFC 1122 §3.3.1). Whenever the host sends
+a packet, it compares the destination IP against every route in its table and picks the **longest
+matching prefix** (most specific mask):
+
+- **Matches the connected subnet ("near"):** the destination is on the same LAN. The host resolves
+  the destination's own IPv4 address with ARP and sends the Ethernet frame directly to its MAC.
+- **Falls through to `default` ("far"):** the destination is on another network. The host leaves
+  the IPv4 destination untouched, resolves the **default gateway's** IPv4 address with ARP, and
+  sends the Ethernet frame to the router's MAC.
+
+Because the host must ARP for its gateway, the gateway IP **must** lie inside the host's own
+subnet; a gateway on another subnet is unreachable. Equally, the host's own prefix length defines
+what counts as "near". If a host is mistakenly given `/16` instead of `/24`, its connected route
+expands to cover neighbouring subnets, so it treats remote servers as local and broadcasts ARP
+requests that never cross the router.
+
+### ARP, neighbour states and Address Conflict Detection
+
+**ARP** (RFC 826) translates an IPv4 address on the local LAN into a 48-bit MAC address. The sender
+broadcasts an ARP Request to Ethernet destination `ff:ff:ff:ff:ff:ff` ("who has IP X? tell IP Y"),
+and only the owner replies with a unicast ARP Reply carrying its MAC.
+
+Linux caches answers in its neighbour table (`ip neigh`): a confirmed entry is `REACHABLE` and
+later ages to `STALE`. If nobody answers—for instance, because the gateway IP does not exist or the
+host is ARPing for an off-subnet server—the entry stays `INCOMPLETE` and then becomes `FAILED`,
+which immediately tells you that Layer 2 resolution broke before the packet ever left the host.
+
+Before assigning a new IPv4 address, a host can run **IPv4 Address Conflict Detection (ACD, RFC
+5227)** by broadcasting an **ARP Probe** (`arping -D`) with its Sender Protocol Address set to
+`0.0.0.0` and Target Protocol Address set to the candidate IP. Using `0.0.0.0` ensures other hosts do
+not overwrite their ARP caches if the address is already in use; any reply proves a conflict.
+
+## Before you start
+
+- `basics-packets-frr`: the layers of a packet, Media Access Control (MAC) and Internet Protocol (IP) addresses, reading a capture.
+
+You'll configure the hosts with three Linux commands:
+
+| To | Command |
+|---|---|
+| see addresses | `ip addr` (or `ip -br addr` for one line each) |
+| add or remove an address | `ip addr add 192.168.10.13/24 dev eth1`, `ip addr del … dev eth1` |
+| see and set the gateway | `ip route`, `ip route replace default via <gateway>` |
+
+Every host also has an `eth0` with a `172.20.20.x` address. That's the lab's management network,
+which lets the interface talk to the nodes. Ignore it: the lab's traffic all uses `eth1`.
+
+## Part 1 — What an address and a prefix say
+
+### The idea
+
+An IPv4 address is 32 bits. Nobody wants to read 32 ones and zeros, so they're written as four
+groups of 8 bits, each turned into an ordinary number. Eight bits can count from 0 to 255, which is
+why no part of an address is ever bigger than 255.
+
+An address has two parts: the first
+part names the **network**, and the rest names one **host** on it. The **prefix length** after the
+slash says where the split is.
+
+It's like a street address. `192.168.10.12/24` means "the first 24 bits are the street, the last 8
+are the house number". Everyone whose first 24 bits match lives on the same street, and they can
+knock on each other's doors directly.
+
+| | `192.168.10.12/24` |
+|---|---|
+| Network (street) | `192.168.10` → the subnet `192.168.10.0/24` |
+| Host (house) | `.12` |
+| First and last addresses | `192.168.10.0` names the network itself; `192.168.10.255` is **broadcast**, "everyone on the street" |
+| Usable for hosts | `.1` to `.254`, 254 addresses |
+| The same thing as a mask | `/24` = `255.255.255.0` |
+
+```mermaid
+block-beta
+  columns 4
+  A["192"] B["168"] C["10"] D["12"]
+  N["network: 24 bits"]:3 H["host: 8"]:1
+```
+
+### Seeing the split in binary
+
+Computers don't see dots, only bits. Here's `192.168.10.12/24` the way the computer holds it, with
+the `/24` marking where the network part ends:
+
+```text
+address   192      .168      .10       .12
+          11000000  10101000  00001010 | 00001100
+          <------ network: 24 bits ----> <host: 8>
+mask      11111111  11111111  11111111 | 00000000   = 255.255.255.0
+```
+
+The **mask** is the prefix length written another way: one bit for each network bit, then zeros.
+`/24` is 24 ones, which comes out as `255.255.255.0`. You'll see both forms: Linux and most routers
+show `/24`, Windows shows `255.255.255.0`.
+
+To find which network an address is on, keep the network bits and set every host bit to zero.
+Two addresses are on the same subnet if that gives the same answer for both. A worked example,
+with addresses that aren't in this lab:
+
+| Hosts | With `/24` | With `/16` |
+|---|---|---|
+| `10.1.5.9` | network `10.1.5.0` | network `10.1.0.0` |
+| `10.1.7.20` | network `10.1.7.0` | network `10.1.0.0` |
+| Same subnet? | **no**: they need a router between them | **yes**: they can talk directly |
+
+The same two addresses are neighbours or strangers depending only on the prefix length. Keep that
+in mind for Part 3.
+
+
+<details class="deeper"><summary>Going deeper: private addresses</summary>
+
+Every address in this lab is **private** (Request for Comments (RFC) 1918): `10.0.0.0/8`, `172.16.0.0/12` and
+`192.168.0.0/16` are set aside for anyone to use inside their own networks, and are never routed on
+the public Internet. That's why your home router can use `192.168.1.x` and so can your neighbour's.
+To reach the Internet, a router translates them to a public address (Network Address Translation (NAT), in `services-nat`).
+
+</details>
+
+**Predict:** once you give `pc3` the address `192.168.10.13/24`, can it ping `pc1` (`192.168.10.11`)
+straight away? What about `server` (`192.168.20.10`) before you add the gateway?
+
+**Task 1.** Give `pc3` the address `192.168.10.13/24` and `r1` as its gateway, then ping the
+server:
+
+```bash on:pc3
+ip addr add 192.168.10.13/24 dev eth1
+ip route replace default via 192.168.10.1
+ping -c3 192.168.20.10
+```
+
+### What happened
+
+`ip route` on `pc3` now shows two routes on `eth1`, plus the management network's route on `eth0`:
+
+```text
+default via 192.168.10.1 dev eth1
+172.20.20.0/24 dev eth0 proto kernel scope link src 172.20.20.5
+192.168.10.0/24 dev eth1 proto kernel scope link src 192.168.10.13
+```
+
+Adding the address created the second route by itself: "the whole of `192.168.10.0/24` is right
+here on `eth1`". Read its fields left to right: `dev eth1` is the outgoing interface, `proto kernel`
+means the Linux kernel installed it automatically from the interface address, `scope link` means
+those destinations are directly reachable on this wire (no router needed), and `src 192.168.10.13`
+is the source IP `pc3` stamps on packets using this route. The first line (`default via
+192.168.10.1 dev eth1`) is the one you added: "for anything else, hand it to `192.168.10.1`". Every
+host decision in this lab comes down to these two lines.
+
+<details class="deeper"><summary>Going deeper: how Linux picks a route</summary>
+
+The kernel looks up every outgoing packet the same way, whatever the table holds. It keeps the
+routes that contain the destination, and picks the one with the **longest prefix**: a `/32` beats a
+`/24`, which beats `/0`. Only if two routes have the same prefix length does the lower `metric` win.
+`default` is just `0.0.0.0/0`, the shortest prefix there is, which is why it's used only when nothing
+else matches.
+
+| Destination | `192.168.10.0/24` matches? | `default` matches? | Chosen |
+|---|---|---|---|
+| `192.168.10.11` | yes, 24 bits | yes, 0 bits | the connected route: send directly |
+| `192.168.20.10` | no | yes | `default`: send to `192.168.10.1` |
+
+You can ask the kernel which route it would use without sending anything: `ip route get
+192.168.20.10` prints the chosen route, egress interface and source address. That's the fastest way
+to check a host's decision when its table is long.
+
+The `src` on a connected route is the **preferred** source address. When an interface has several
+addresses, it's the one stamped on packets the host originates through that route. An application
+can still choose another of the host's addresses by binding to it.
+
+A gateway has to be reachable on a connected route, because the host must ARP for it. Linux refuses
+`ip route add default via` an address outside every connected subnet, with an error about an
+invalid gateway, unless you add the `onlink` keyword to say "trust me, it's on this wire". Cloud
+networks sometimes use `onlink` on purpose; on a LAN it usually hides a typo.
+
+</details>
+
+```show
+title: What each of pc3's two routes did
+text: Step through pc3 before and after Task 1's two commands.
+simplifies: ARP is left out (Part 2 covers it) and each ping is one request and one reply.
+tables:
+  "pc3: ip route":
+    columns: [destination, via, added by]
+    rows: []
+simulate:
+  - caption: pc3 starts with no address and no routes, so it can't send anything at all.
+    ports: {pc3:eth1: {text: no address, tone: muted}}
+  - caption: "ip addr add 192.168.10.13/24 makes the kernel add a connected route: the whole of 192.168.10.0/24 is right here on eth1."
+    ports: {pc3:eth1: {text: 192.168.10.13/24, tone: ok}}
+    tables: {"pc3: ip route": {set: [[192.168.10.0/24, "dev eth1 (connected)", kernel]]}}
+  - caption: pc1 at 192.168.10.11 matches that route, so pc3 can already reach it directly through sw1. No gateway needed.
+    send:
+      - {path: [pc3, sw1, pc1], label: "echo dst .10.11", color: "#e8590c"}
+      - {path: [pc1, sw1, pc3], label: echo reply, color: "#c2255c", at: 1.4}
+  - caption: The server at 192.168.20.10 matches no route, so without a default route pc3 can't send it anywhere. ping prints Network is unreachable.
+    ports: {pc3:eth1: {text: "no route .20.10", tone: bad}}
+  - caption: "ip route replace default via 192.168.10.1 adds the catch-all. Now the server is far, the packet goes to r1, and r1 delivers it."
+    tables: {"pc3: ip route": {set: [[default, 192.168.10.1, you]]}}
+    ports: {pc3:eth1: {text: 192.168.10.13/24, tone: ok}}
+    send:
+      - {path: [pc3, sw1, r1, server], label: "echo dst .20.10", color: "#e8590c"}
+      - {path: [server, r1, sw1, pc3], label: echo reply, color: "#c2255c", at: 2.1}
+```
+
+```quiz
+question: "Right after `ip addr add 192.168.10.13/24 dev eth1`, before any gateway, what can pc3 reach?"
+choices:
+  - text: "Only addresses in 192.168.10.0/24, through the connected route the kernel added"
+    correct: true
+    why: "The address with its prefix creates the on-link route for its own subnet. Anything else needs a default route."
+  - text: "Everything, because r1 is on the same LAN"
+    why: "pc3 doesn't know r1 is a router until you tell it with a default route."
+  - text: "Nothing until the gateway is set"
+    why: "Near destinations need no gateway: pc1 answers as soon as pc3 has its address."
+```
+
+## Part 2 — Near or far?
+
+### The idea
+
+Before sending anything, a host asks one question: **is the destination on my own subnet?**
+
+- **Yes, it's near:** send it straight to the destination.
+- **No, it's far:** send it to the **gateway**, the router, and let it deal with the rest.
+
+For example, `pc1` is `192.168.10.11/24`. A packet for `pc2`, `192.168.10.12`, starts with the same
+24 bits, so it's near. A packet for the server, `192.168.20.10`, differs in the third number, so
+it's far and goes to the gateway. A host never needs to know where the server is. It only needs to
+know that the server is *not here*, and who to hand the packet to.
+
+The **gateway** (or default gateway) is a router on the host's own subnet. It's the way out, like
+the front door of a house: everything that leaves goes through it. That's why a gateway address
+must always be on the host's own subnet. A host can't use a door it can't reach.
+
+```mermaid
+flowchart TD
+  A["Packet for 192.168.20.10"] --> B{"Same subnet as me?<br/>(compare using my prefix length)"}
+  B -- "yes: near" --> C["ARP for the destination itself"]
+  B -- "no: far" --> D["ARP for my gateway"]
+  C --> E["Send the frame to the destination's MAC"]
+  D --> F["Send the frame to the gateway's MAC"]
+```
+
+Either way, the frame needs a MAC address (`basics-packets-frr`). To find it, the host uses **Address Resolution Protocol (ARP)**: it
+broadcasts "who has 192.168.10.12? tell 192.168.10.11", and the owner replies with its MAC. The
+host caches the answer in its neighbour table, so the next packet goes straight out.
+
+```show
+title: ARP, then the ping
+text: pc1 broadcasts its question to the whole LAN. Only pc2 answers, and only then can the ping go.
+simulate:
+  - caption: "pc1 wants to ping 192.168.10.12. Its /24 says .12 is on its own LAN, but it doesn't know pc2's MAC, so it broadcasts an ARP request: who has 192.168.10.12? Tell 192.168.10.11."
+    send:
+      - from: pc1
+        to: sw1
+        label: "ARP: who has .12?"
+        color: "#1c7ed6"
+        pdu: {proto: ARP Request, Destination MAC: ff:ff:ff:ff:ff:ff, Sender IP: 192.168.10.11, Target IP: 192.168.10.12}
+        tag: [Destination MAC, Target IP]
+  - caption: "sw1 floods the broadcast out of every other port, so pc2, pc3 and r1 all hear the question. pc3 and r1 don't own .12, so they ignore it."
+    send:
+      - {from: sw1, to: pc2, label: "who has .12?", color: "#1c7ed6"}
+      - {from: sw1, to: pc3, label: "who has .12?", color: "#1c7ed6"}
+      - {from: sw1, to: r1, label: "who has .12?", color: "#1c7ed6"}
+  - caption: "pc2 owns 192.168.10.12, so it answers with a unicast ARP reply carrying its MAC. pc1 stores the answer in its ARP cache."
+    send:
+      - path: [pc2, sw1, pc1]
+        label: "ARP: .12 is at aa:c1:…"
+        color: "#2b8a3e"
+        pdu: {proto: ARP Reply, Sender IP: 192.168.10.12, Sender MAC: "pc2's MAC (aa:c1:…)", Target IP: 192.168.10.11}
+        tag: [Sender IP, Sender MAC]
+  - caption: "Now pc1 can fill in the frame: destination MAC pc2's, destination IP 192.168.10.12. The echo request goes out, and sw1 sends it to pc2 alone."
+    send:
+      - path: [pc1, sw1, pc2]
+        label: "ICMP echo"
+        color: "#e8590c"
+        pdu: {proto: ICMP Echo Request, Destination MAC: pc2's MAC, Source IP: 192.168.10.11, Destination IP: 192.168.10.12}
+        tag: [Destination MAC, Destination IP]
+```
+
+### See it
+
+`pc1` reaches `pc2` fine, but not the server. Run **pc1 pings pc2** and **pc1 pings the server**
+from the **Tests** panel, or:
+
+```bash on:pc1
+ping -c2 192.168.10.12
+ping -c2 192.168.20.10
+ip route
+ip neigh
+```
+
+**Predict:** `pc1` reaches its neighbour but nothing beyond LAN A. Which of the two decisions
+above is going wrong?
+
+Now capture on the `pc1`–`sw1` link with the filter `arp` and ping the server again.
+
+**Task 2.** Make `pc1` reach the server.
+
+### What happened
+
+The capture showed `pc1` asking the same question again and again, with no answer:
+
+```text
+aa:c1:ab:5e:37:36 > ff:ff:ff:ff:ff:ff, ARP, Request who-has 192.168.10.254 tell 192.168.10.11
+aa:c1:ab:5e:37:36 > ff:ff:ff:ff:ff:ff, ARP, Request who-has 192.168.10.254 tell 192.168.10.11
+```
+
+`pc1`'s gateway was `192.168.10.254`, an address nobody on LAN A owns, and `ip neigh` showed it
+`INCOMPLETE`. The near traffic worked because it never needs the gateway. So "my neighbours work
+but nothing else does" points straight at the gateway.
+
+```show
+title: pc1's gateway before and after Task 2
+text: pc1 pings the server, first with its gateway set to 192.168.10.254, then with 192.168.10.1.
+simplifies: The flood of each ARP request out every sw1 port is shown as one frame to r1; pc2 and pc3 also hear it and ignore it.
+tables:
+  "pc1: ip neigh":
+    columns: [address, MAC, state]
+    rows: []
+simulate:
+  - caption: The server is far, so pc1 needs its gateway's MAC. It broadcasts who has 192.168.10.254, but no device on LAN A owns that address.
+    send: [{path: [pc1, sw1, r1], label: "ARP who has .10.254?", color: "#1c7ed6", drop: nobody owns .254}]
+    tables: {"pc1: ip neigh": {set: [[192.168.10.254, "-", INCOMPLETE]]}}
+  - caption: pc1 asks again and again with no answer, and the ping never leaves. Pings to pc2 still work, because near traffic never uses the gateway.
+    send: [{path: [pc1, sw1, r1], label: "ARP who has .10.254?", color: "#1c7ed6", drop: no answer}]
+    tables: {"pc1: ip neigh": {set: [[192.168.10.254, "-", FAILED]]}}
+  - caption: With the gateway set to 192.168.10.1, the ARP request reaches its owner, r1, which replies with its MAC.
+    send:
+      - {path: [pc1, sw1, r1], label: "ARP who has .10.1?", color: "#1c7ed6"}
+      - {path: [r1, sw1, pc1], label: ".10.1 is at r1's MAC", color: "#2b8a3e", at: 1.4}
+    tables: {"pc1: ip neigh": {set: [[192.168.10.1, "r1's MAC", REACHABLE]]}}
+  - caption: The ping goes in a frame addressed to r1's MAC, with the server's IP as destination, and the reply comes back.
+    send:
+      - {path: [pc1, sw1, r1, server], label: "echo dst .20.10", color: "#e8590c"}
+      - {path: [server, r1, sw1, pc1], label: echo reply, color: "#c2255c", at: 2.1}
+```
+
+```quiz
+question: "pc1 reached pc2 even while its gateway was wrong. Why?"
+choices:
+  - text: "pc2 is near (same /24), so pc1 ARPs for pc2 itself and never uses the gateway"
+    correct: true
+    why: "The gateway is only the next hop for far destinations. Near traffic goes straight across the LAN."
+  - text: "sw1 forwarded the ping using its own gateway"
+    why: "sw1 is a switch with no IP settings; it only forwards frames by MAC."
+  - text: "pc2 answered on the gateway's behalf"
+    why: "pc2 only answers ARP for its own address, 192.168.10.12."
+```
+
+```quiz
+question: "A capture shows a host repeatedly asking ARP who has 192.168.10.254, with no reply. What is most likely wrong?"
+choices:
+  - text: "The host's default gateway points at an address nobody owns"
+    correct: true
+    why: "A host only ARPs for its gateway when sending something far. Unanswered requests for that address mean the gateway setting is wrong."
+  - text: "The host's mask is too long"
+    why: "A wrong mask makes the host ARP for the far destination itself, not for a gateway address."
+  - text: "The switch is blocking broadcasts"
+    why: "Then pings to neighbours would fail too, since they also need ARP."
+```
+
+## Part 3 — When the mask is wrong
+
+### The idea
+
+The prefix length is how a host decides near or far. Get it wrong and the host makes the wrong
+decision, even with a perfect gateway.
+
+**Predict:** `pc2` has the right gateway (`192.168.10.1`), but it can't reach the server either.
+Compare its address with `pc1`'s:
+
+```bash on:pc2
+ip -br addr show eth1
+ip route
+```
+
+```text
+eth1@if10592     UP             192.168.10.12/16 fe80::a8c1:abff:feb4:d29a/64 
+default via 192.168.10.1 dev eth1 
+172.20.20.0/24 dev eth0 proto kernel scope link src 172.20.20.23 
+192.168.0.0/16 dev eth1 proto kernel scope link src 192.168.10.12
+```
+
+Capture `arp` on the `pc2`–`sw1` link and run **pc2 pings the server** from the Tests panel.
+
+**Task 3.** Make `pc2` reach the server, with a subnet that matches the rest of LAN A.
+
+### What happened
+
+With `/16`, `pc2` believed every `192.168.x.x` address was on its own LAN. The server,
+`192.168.20.10`, fitted, so `pc2` treated it as *near* and broadcast ARP for the server itself:
+
+```text
+aa:c1:ab:c3:30:e1 > ff:ff:ff:ff:ff:ff, ARP, Request who-has 192.168.20.10 tell 192.168.10.12
+```
+
+The server is on a different LAN, so it never heard the question. Compare the two captures: `pc1`
+asked for its **gateway** and got no answer, `pc2` asked for the **server** and got no answer.
+That one difference tells you which setting is wrong.
+
+<details class="deeper"><summary>Going deeper: a mask that's too long</summary>
+
+`pc2`'s mask was too **short**: `/16` made its LAN look bigger than it is. A mask that's too
+**long** fails differently. Take a host at `192.168.10.200` given `/25` instead of `/24`. Its
+connected route becomes `192.168.10.128/25` (`.128`–`.255`), so it now thinks `pc1` at `.11` is far
+away.
+
+- Its gateway `192.168.10.1` is outside `192.168.10.128/25`, so Linux refuses the default route.
+  The host can reach `.129`–`.254` and nothing else.
+- If a gateway had been accepted, traffic for `.11` would go to the router and come back on the same
+  LAN. A router that sees this sends an Internet Control Message Protocol (ICMP) Redirect, "send it
+  directly next time" (RFC 1122 §3.2.2.2, RFC 1812 §5.2.7.2).
+
+| Mask is | The host thinks | What you see |
+|---|---|---|
+| too short (`/16` for a `/24` LAN) | far hosts are near | ARP requests for remote addresses, no answer |
+| too long (`/25` for a `/24` LAN) | near hosts are far | gateway refused, or traffic hairpins through the router |
+
+Both show up in `ip route` straight away: compare the connected route with the LAN's real prefix.
+
+</details>
+
+```mermaid
+sequenceDiagram
+  participant P as pc2 (/16)
+  participant S as sw1
+  participant R as r1
+  Note over P: thinks .20.10 is near
+  P->>S: ARP: who has .20.10?
+  S->>R: ARP: who has .20.10?
+  Note over R: not my address — silent
+```
+
+```show
+title: pc2's mask before and after Task 3
+text: pc2 pings the server, first as 192.168.10.12/16, then as 192.168.10.12/24.
+simplifies: The ARP flood out the other sw1 ports is shown as one frame to r1.
+tables:
+  "pc2: decision for 192.168.20.10":
+    columns: [mask, connected route, verdict, ARPs for]
+    rows: []
+simulate:
+  - caption: With /16, pc2's connected route is 192.168.0.0/16, and 192.168.20.10 fits inside it. pc2 decides the server is near and ARPs for the server itself.
+    tables: {"pc2: decision for 192.168.20.10": {set: [[/16, 192.168.0.0/16, near, 192.168.20.10]]}}
+    send: [{path: [pc2, sw1, r1], label: "ARP who has .20.10?", color: "#1c7ed6"}]
+  - caption: r1 receives the broadcast, but 192.168.20.10 isn't r1's own address, and it doesn't answer for others. The server, on another LAN, never hears it.
+    send: [{path: [pc2, sw1, r1], label: "ARP who has .20.10?", color: "#1c7ed6", drop: not my address}]
+  - caption: With /24, the connected route is 192.168.10.0/24. The server no longer fits, so it's far, and pc2 ARPs for its gateway 192.168.10.1 instead.
+    tables: {"pc2: decision for 192.168.20.10": {set: [[/24, 192.168.10.0/24, far, 192.168.10.1]]}}
+    send:
+      - {path: [pc2, sw1, r1], label: "ARP who has .10.1?", color: "#1c7ed6"}
+      - {path: [r1, sw1, pc2], label: ".10.1 is at r1's MAC", color: "#2b8a3e", at: 1.4}
+  - caption: The ping goes via r1 and the reply comes back.
+    send:
+      - {path: [pc2, sw1, r1, server], label: "echo dst .20.10", color: "#e8590c"}
+      - {path: [server, r1, sw1, pc2], label: echo reply, color: "#c2255c", at: 2.1}
+```
+
+```quiz
+question: "pc1's capture showed ARP for 192.168.10.254; pc2's showed ARP for 192.168.20.10. What does pc2's capture tell you?"
+choices:
+  - text: "pc2 thinks the server is near, so its mask is too short"
+    correct: true
+    why: "A host only ARPs for a far address when its prefix makes that address look local. A /16 swallows 192.168.20.x."
+  - text: "pc2's gateway is wrong"
+    why: "A wrong gateway shows up as ARP for the gateway's address, as in pc1's capture."
+  - text: "The server is switched off"
+    why: "Even with the server on, it's on another LAN and could never hear pc2's broadcast."
+```
+
+```quiz
+question: "pc2 is 192.168.10.12/16. Which destination does it still reach correctly?"
+choices:
+  - text: "pc1, 192.168.10.11"
+    correct: true
+    why: "pc1 really is on LAN A, so treating it as near is right. The wrong mask only hurts addresses outside 192.168.10.0/24 but inside 192.168.0.0/16."
+  - text: "The server, 192.168.20.10"
+    why: "That's exactly what breaks: /16 makes the server look near."
+  - text: "labc's LAN, 192.168.30.0/26"
+    why: "192.168.30.x is also inside 192.168.0.0/16, so pc2 would wrongly ARP for it too."
+```
+
+## Part 4 — Subnetting by hand
+
+### The idea
+
+Subnetting means cutting a block of addresses into smaller subnets. A longer prefix leaves fewer
+host bits, so a smaller block:
+
+| Prefix | Mask | Addresses in the block | Usable hosts |
+|---|---|---|---|
+| /24 | 255.255.255.0 | 256 | 254 |
+| /25 | 255.255.255.128 | 128 | 126 |
+| /26 | 255.255.255.192 | 64 | 62 |
+| /27 | 255.255.255.224 | 32 | 30 |
+| /30 | 255.255.255.252 | 4 | 2 |
+
+Here is one `/24` cut into four `/26` blocks of equal size. LAN C is the first:
+
+```mermaid
+block-beta
+  columns 4
+  A["1st /26<br/>LAN C"] B["2nd /26"] C["3rd /26"] D["4th /26"]
+  N["192.168.30.0/24"]:4
+```
+
+Each block starts at a multiple of its size. The first address names the network, the last is the
+broadcast, and everything between is usable. Two are always lost, which is why a `/26` holds 62
+hosts, not 64.
+
+### Working out a subnet, step by step
+
+Subnetting questions all come down to the same four steps. Here they are for `10.1.1.70/27`, an
+address from no particular network:
+
+1. **Block size.** A `/27` leaves 32 − 27 = 5 host bits, and 5 bits count 2 × 2 × 2 × 2 × 2 = 32
+   addresses. Or use the table above: a `/27` is 32 addresses.
+2. **Where blocks start.** Blocks start at multiples of the block size in the last number: `.0`,
+   `.32`, `.64`, `.96`, `.128` and so on.
+3. **Which block holds the address.** `70` lies between `64` and `96`, so the network is
+   `10.1.1.64/27`.
+4. **The ends.** The broadcast is the last address before the next block: `.96` − 1 = `.95`.
+   Hosts are everything between: `10.1.1.65` to `10.1.1.94`.
+
+The same steps work for any prefix. Once the block size is bigger than 256 (shorter than `/24`),
+the same counting happens in the third number instead of the fourth.
+
+**Predict:** LAN C is `192.168.30.0/26`. Before you look anything up, what is its broadcast
+address, and what is its last usable address?
+
+**Task 4.** Configure `labc` with **the last usable address** of LAN C, the right prefix length,
+and `r1` (`192.168.30.1`) as its gateway. Then ping the server from `labc`.
+
+### What happened
+
+A `/26` block holds 64 addresses, so LAN C runs from `192.168.30.0` to `192.168.30.63`. The network
+is `.0`, the broadcast is `.63`, and the hosts are `.1` to `.62`. `r1` took the first usable address,
+`labc` the last.
+
+The next `/26`, `192.168.30.64/26`, starts right after. Laying subnets end to end like this is how a
+network plan fits many LANs into one block without overlap.
+
+```show
+title: Working out LAN C, and labc using it
+text: The four steps on 192.168.30.0/26, then labc on the last usable address.
+simplifies: The steps are slowed down; labc's ARP for its gateway is left out.
+tables:
+  "LAN C, 192.168.30.0/26":
+    columns: [step, result]
+    rows: []
+simulate:
+  - caption: "Block size: 32 − 26 = 6 host bits, 2⁶ = 64 addresses."
+    tables: {"LAN C, 192.168.30.0/26": {set: [[block, 64 addresses]]}}
+  - caption: "The block starts at .0, so it ends at .63. The network is .0 and the broadcast .63."
+    tables: {"LAN C, 192.168.30.0/26": {set: [[network, 192.168.30.0], [broadcast, 192.168.30.63]]}}
+  - caption: "Usable hosts are .1 to .62. r1 has the first (.1); labc takes the last (.62) with /26 and gateway .1."
+    tables: {"LAN C, 192.168.30.0/26": {set: [[usable, .1 to .62]]}}
+    ports: {labc:eth1: {text: .62/26, tone: ok}, r1:eth3: {text: .1/26, tone: ok}}
+  - caption: The server is far for labc, so the ping goes to r1 and on to the server LAN.
+    send:
+      - {path: [labc, r1, server], label: "echo dst .20.10", color: "#e8590c"}
+      - {path: [server, r1, labc], label: echo reply, color: "#c2255c", at: 1.4}
+```
+
+```quiz
+question: "Why can't labc use 192.168.30.63?"
+choices:
+  - text: "It's LAN C's broadcast address: every host bit is 1, so it means everyone on the subnet"
+    correct: true
+    why: "In a /26 starting at .0, .63 is the last address, reserved for broadcast. The last usable one is .62."
+  - text: "Because r1 already uses it"
+    why: "r1 uses .1, the first usable address."
+  - text: "Addresses above .50 belong to the next subnet"
+    why: "The next /26 starts at .64; everything up to .63 is LAN C."
+```
+
+### What if two hosts use the same address?
+
+Someone typing an address by hand can pick one that's already taken. Then both hosts answer ARP,
+and traffic goes to whichever answered last. Before using an address, you can ask the LAN whether
+it's free:
+
+```bash on:pc3
+arping -D -c2 -I eth1 192.168.10.11
+arping -D -c2 -I eth1 192.168.10.99
+```
+
+```text
+Unicast reply from 192.168.10.11 [AA:C1:AB:5E:37:36]  0.550ms
+Received 1 response(s)
+...
+Received 0 response(s)
+```
+
+`.11` answered, so it's in use (by `pc1`), while `.99` is free. That's **duplicate address
+detection** (RFC 5227 ARP Probe, sent from `0.0.0.0` so it doesn't disturb existing caches), and
+Dynamic Host Configuration Protocol (DHCP) clients are told to make the same check before using an
+address they're offered (RFC 2131 §4.4.1); servers are advised to check too, and many, dnsmasq among them, ping an address before offering it
+(§2.2). The next lab (`basics-ethernet-arp-frr`) looks inside Ethernet frames and ARP in
+detail, and `basics-dhcp-frr` hands out addresses automatically.
+
+<details class="deeper"><summary>Going deeper: Address Conflict Detection step by step</summary>
+
+RFC 5227 turns "ask whether it's free" into a short, timed procedure. The constants are in §1.1:
+
+1. **Wait** a random 0–1 second (`PROBE_WAIT`), so hosts that boot together don't probe together.
+2. **Probe** three times (`PROBE_NUM`), 1–2 seconds apart. Each ARP Probe has Sender Protocol
+   Address `0.0.0.0`, Sender Hardware Address = the host's own MAC, and Target Protocol Address =
+   the candidate address. A sender address of zero means "I don't own an address yet", so nobody
+   caches it.
+3. **Listen.** Any ARP packet whose sender is the candidate address, or another host's probe for the
+   same address, means a conflict: pick another address.
+4. **Announce** twice (`ANNOUNCE_NUM`), 2 seconds apart: a gratuitous ARP with sender and target both
+   set to the new address, so every cache on the LAN updates.
+
+Detection keeps going after that. If a host later sees another host claiming its address, it may
+defend once by announcing again, but no more than once every 10 seconds (`DEFEND_INTERVAL`), so two
+hosts can't fight forever.
+
+`arping -D` does step 2 only: it sends the probes and reports any reply. It doesn't announce. The
+IPv6 equivalent, Duplicate Address Detection, is built into every IPv6 host (RFC 4862 §5.4), which is
+where the name you'll hear most often comes from.
+
+</details>
+
+```show
+title: Checking an address before using it
+text: pc3 runs arping -D for 192.168.10.11, then for 192.168.10.99.
+simplifies: Two probes are sent each time; one is shown. The flood out the other ports is shown as one frame.
+simulate:
+  - caption: "pc3 broadcasts an ARP Probe: who has 192.168.10.11, with sender address 0.0.0.0 so no host's cache changes."
+    send: [{path: [pc3, sw1, pc1], label: "Probe .11? SPA 0.0.0.0", color: "#1c7ed6"}]
+  - caption: pc1 owns .11 and replies, so the address is taken. arping reports 1 response.
+    send: [{path: [pc1, sw1, pc3], label: ".11 is at pc1's MAC", color: "#2b8a3e"}]
+    ports: {pc3:eth1: {text: ".11 in use", tone: warn}}
+  - caption: "The probe for .99 reaches every host on LAN A, and nobody owns it, so there's no reply: 0 responses, the address is free."
+    send: [{path: [pc3, sw1, r1], label: "Probe .99? SPA 0.0.0.0", color: "#1c7ed6", drop: nobody owns .99}]
+    ports: {pc3:eth1: {text: ".99 free", tone: ok}}
+```
+
+```quiz
+question: "Why does an ARP Probe use 0.0.0.0 as its sender address?"
+choices:
+  - text: "So other hosts don't overwrite their cache entry for the address being checked, in case it really belongs to someone else"
+    correct: true
+    why: "A normal request carries the sender's IP and MAC, which listeners record. Sending from 0.0.0.0 asks without claiming anything."
+  - text: "Because pc3 has no MAC address yet"
+    why: "pc3 has a MAC; it's the IP address it hasn't confirmed."
+  - text: "0.0.0.0 is the broadcast address"
+    why: "IPv4's limited broadcast is 255.255.255.255; 0.0.0.0 means 'no address yet'."
+```
+
+## Implementation notes
+
+- `sw1` is a Linux bridge: one virtual switch joining four cables. It needs no addresses, because
+  a switch forwards frames by MAC address and never looks at IP. The switching module explains how
+  it learns where each MAC lives.
+- The hosts are Linux, so the commands are `ip addr` and `ip route`. Windows (`ipconfig`, `route
+  print`) and macOS (`ifconfig`, `netstat -rn`) show the same two facts: address with prefix, and
+  default gateway.
+- `r1` replies to ARP only for its own addresses. Some routers can answer for addresses behind
+  them ("proxy ARP"), which can hide a wrong mask. `r1` runs FRR, which leaves ARP to the Linux
+  kernel, and the kernel only does that when `net.ipv4.conf.<interface>.proxy_arp` is `1`. It's `0`
+  here, the default.
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check basics-ipv4-addressing-frr
+```
+
+## Further consideration
+
+1. `pc2`'s `/16` mask broke its traffic to the server. What would the same mistake do to traffic
+   from the server *to* `pc2`, and why is the failure one-sided?
+2. A router with proxy ARP turned on would have "fixed" `pc2` without anyone noticing. Why might
+   that be a bad thing in a real network?
+3. You're given `10.20.0.0/22` for four LANs of 200 hosts each. Lay out the subnets. What's left
+   for point-to-point links between routers, which need only two addresses?
+4. Why does every subnet "waste" two addresses, and why does a `/31` (RFC 3021) get away without
+   doing so on a link between two routers?
+
+## Reference
+
+- [RFC 791 §2.3](https://www.rfc-editor.org/rfc/rfc791#section-2.3): IPv4 addresses (Part 1)
+- [RFC 4632](https://www.rfc-editor.org/rfc/rfc4632): CIDR, prefix lengths and aggregation (Parts 1 and 4)
+- [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918): private address space (Part 1)
+- [RFC 826](https://www.rfc-editor.org/rfc/rfc826): ARP (Parts 2 and 3)
+- [RFC 1122 §3.3.1](https://www.rfc-editor.org/rfc/rfc1122#section-3.3.1): how a host chooses between direct delivery and a gateway (Parts 2 and 3)
+- [RFC 5227](https://www.rfc-editor.org/rfc/rfc5227): IPv4 address conflict detection (Part 4)
+- [RFC 3021](https://www.rfc-editor.org/rfc/rfc3021): /31 prefixes on point-to-point links (Discussion)
+- [RFC 2131 §2.2, §4.4.1](https://www.rfc-editor.org/rfc/rfc2131#section-4.4.1): DHCP server and client address checks (Part 4)
+- [RFC 4862 §5.4](https://www.rfc-editor.org/rfc/rfc4862#section-5.4): IPv6 Duplicate Address Detection (Part 4)
+- [RFC 1812 §5.2.7.2](https://www.rfc-editor.org/rfc/rfc1812#section-5.2.7.2): when a router sends ICMP Redirect (Part 3)
+- [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html): `ip route get`, `onlink`, `src` (Part 1)
+- [RFC 5227 §1.1, §2](https://www.rfc-editor.org/rfc/rfc5227#section-1.1): Address Conflict Detection constants and the probe, announce and defend steps (Part 4 fold)
+- [dnsmasq(8), `--no-ping`](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html): dnsmasq pings an address before offering it, by default (Part 4)
+- [RFC 1122 §3.2.2.2](https://www.rfc-editor.org/rfc/rfc1122#section-3.2.2.2): ICMP Redirect received by hosts (mask fold)

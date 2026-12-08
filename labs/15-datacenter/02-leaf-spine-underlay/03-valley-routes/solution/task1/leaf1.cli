@@ -1,0 +1,7 @@
+set / routing-policy prefix-set local prefix 10.255.0.11/32 mask-length-range exact
+set / routing-policy prefix-set local prefix 192.168.1.0/24 mask-length-range exact
+set / routing-policy policy export-local statement 10 match prefix prefix-set local
+set / routing-policy policy export-local statement 10 action policy-result accept
+set / routing-policy policy export-local default-action policy-result reject
+delete / network-instance default protocols bgp group spines export-policy
+set / network-instance default protocols bgp group spines export-policy [ export-local ]

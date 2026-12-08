@@ -1,0 +1,21 @@
+title: "Option A: back-to-back VRFs"
+duration: 25
+summary: Join one customer VPN across two provider networks by treating each Autonomous System Boundary Router as the other's customer edge, then read the plain IP packet that crosses the border.
+objectives:
+  - Explain why an inter-AS VPN needs one of the three RFC 4364 §10 options
+  - Configure option A, a per-VRF eBGP session over a VLAN subinterface between the two ASBRs
+  - Show from a capture that option A carries plain IP, no labels, across the AS border
+
+checks:
+  - name: "Task 1: asbr1 has an established eBGP session with asbr2 inside VRF cust-a"
+    node: asbr1
+    cmd: show bgp vrf cust-a ipv4 unicast summary json
+    jq: '.peers["10.0.4.1"].state'
+    equals: Established
+    hint: Run `show bgp vrf cust-a ipv4 unicast summary` on asbr1 and asbr2. The session runs over eth2.100 (10.0.4.0/31), inside the VRF, not in the global table.
+  - name: "Task 1: h1 reaches h2 across both provider networks"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Check `show bgp vrf cust-a ipv4 unicast` on asbr1. Does it hold 192.168.2.0/24 learned over the VRF session?

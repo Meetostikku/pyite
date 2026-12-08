@@ -1,0 +1,186 @@
+# Lab 3, three data centers across the Internet: the network, as data (docs/BIG_LABS.md).
+# scripts/labgen writes configs/, the topology, the IPAM table and the map from this file:
+#
+#   .venv/bin/python scripts/labgen/labgen.py labs/19-big-labs/03-three-data-centers   (or python3 in the VM)
+#
+# Format: scripts/labgen/README.md. Addressing plan:
+#   10.10N.0.0/16       DC N underlay (loopbacks 10.10N.255.x, links 10.10N.0.x/31), default VRF
+#   10.N.0.0/16         DC N, VRF prod (apps 10.N.10.0/24); 10.0.0.0/8 is the company's prod space
+#   172.(16+N).0.0/16   DC N, VRF staging (172.(16+N).30.0/24); 172.16.0.0/12 is the company's staging space
+#   198.51.100.0/24     the anycast service, in every DC (VIP 198.51.100.80)
+#   192.0.2.(16(N-1))/28  DC N's public block, on its Internet border
+#   100.64-67.x.x       ISP infrastructure (A, B, C, and the B-C peering); 203.0.113.0/24 the users
+# AS numbers: 6450N each DC on the Internet, 651xx/652xx/653xx inside DC1/2/3 (one per leaf, RFC 7938),
+# 64496 ISP-A, 64497 ISP-B, 64498 ISP-C, 64499 the users' access network.
+
+renderer: frr_roles
+
+evpn:
+  vrfs:
+    prod: {table: 1001, l3vni: 50001, rt: "64500:50001"}
+    staging: {table: 1002, l3vni: 50002, rt: "64500:50002"}
+  corp: {prod: 10.0.0.0/8, staging: 172.16.0.0/12}
+  dci_community: "64500:999"
+
+blocks:
+  ispb:
+    title: "ISP-B · Internet transit · AS64497"
+    kind: provider
+    box: [420, 20, 640, 200]
+    hosts_below: false
+    loopbacks: 100.65.0.0/24
+    p2p: 100.65.1.0/24
+    vars: {isis_area_id: 2}
+    tiers:
+      - {tier: r, name: "r{i}", count: 3, role: isp-router, asn: 64497, label: "ISP-B"}
+    links:
+      - {a: r, b: r, kind: core}
+
+  ispa:
+    title: "ISP-A · MPLS L3VPN · AS64496"
+    kind: provider
+    box: [1180, 20, 700, 200]
+    hosts_below: false
+    loopbacks: 100.64.0.0/24
+    p2p: 100.64.1.0/24
+    vars: {isis_area_id: 1, vpn_vrf: corp, vpn_rt: "64496:100"}
+    tiers:
+      - {tier: pe, name: "pe{i}", count: 3, role: isp-pe, asn: 64496, label: "ISP-A PE"}
+    links:
+      - {a: pe, b: pe, kind: core}
+
+  ispc:
+    title: "ISP-C · Internet transit · AS64498"
+    kind: provider
+    box: [2000, 20, 700, 200]
+    hosts_below: false
+    loopbacks: 100.66.0.0/24
+    p2p: 100.66.1.0/24
+    vars: {isis_area_id: 3}
+    tiers:
+      - {tier: r, name: "r{i}", count: 3, role: isp-router, asn: 64498, label: "ISP-C"}
+    links:
+      - {a: r, b: r, kind: core}
+
+  users:
+    title: "Users · AS64499"
+    kind: site
+    prefix: ""
+    box: [20, 20, 300, 200]
+    vars: {edge_asn: 64499}
+    segments:
+      lan: {prefix: 203.0.113.0/24, gw_iface: lan, description: "Users' LAN behind the access router (gateway .1)"}
+    tiers:
+      - {tier: edge, name: "access", count: 1, role: edge-router, asn: 64499, label: "Access router"}
+
+  dc1:
+    title: "DC1 · 2-tier leaf-spine, eight leaves · AS64501"
+    kind: dc
+    box: [20, 280, 640, 700]
+    loopbacks: 10.101.255.0/24
+    p2p: 10.101.0.0/24
+    vars: {l2rt_asn: 65100, public_asn: 64501, prod_agg: 10.1.0.0/16, staging_agg: 172.17.0.0/16,
+                public: 192.0.2.1/28, anycast: 198.51.100.0/24}
+    segments:
+      apps: {vrf: prod, vni: 10010, prefix: 10.1.10.0/24}
+      svc:  {vrf: prod, vni: 10020, prefix: 198.51.100.0/24}
+      staging: {vrf: staging, vni: 10030, prefix: 172.17.30.0/24}
+    tiers:
+      - tier: border
+        name: "border{i}"
+        count: 2
+        role: dc-border
+        asn: "=65117 + i"
+        label: "=('Border · WAN gateway', 'Border · Internet edge')[i - 1]"
+        vars: {wan: "=('vpn', 'internet')[i - 1]", vrfs: "=['prod', 'staging'] if i == 1 else ['prod']"}
+      - {tier: spine, name: "spine{i}", count: 2, role: dc-fabric, asn: 65110, label: "Spine"}
+      - {tier: leaf, name: "leaf{i}", count: 8, role: dc-leaf, asn: "=65130 + i", label: "Leaf · VTEP"}
+    links:
+      - {a: spine, b: leaf}
+      - {a: spine, b: border}
+
+  dc2:
+    title: "DC2 · 3-tier, four pods · AS64502"
+    kind: dc
+    box: [680, 280, 1000, 700]
+    loopbacks: 10.102.255.0/24
+    p2p: 10.102.0.0/24
+    vars: {l2rt_asn: 65200, public_asn: 64502, prod_agg: 10.2.0.0/16, staging_agg: 172.18.0.0/16,
+           public: 192.0.2.17/28, anycast: 198.51.100.0/24}
+    segments:
+      apps: {vrf: prod, vni: 10010, prefix: 10.2.10.0/24}
+      svc:  {vrf: prod, vni: 10020, prefix: 198.51.100.0/24}
+      staging: {vrf: staging, vni: 10030, prefix: 172.18.30.0/24}
+    tiers:
+      - tier: border
+        name: "border{i}"
+        count: 2
+        role: dc-border
+        asn: "=65230 + i"
+        label: "=('Border · WAN gateway', 'Border · Internet edge')[i - 1]"
+        vars: {wan: "=('vpn', 'internet')[i - 1]", vrfs: "=['prod', 'staging'] if i == 1 else ['prod']"}
+      - {tier: ss, name: "ss{i}", count: 2, role: dc-fabric, asn: 65200, label: "Super-spine"}
+      - {tier: spine, name: "p{pod}-spine{i}", pods: 4, count: 2, role: dc-fabric, asn: "=65210 + pod", label: "Spine · pod {pod}"}
+      - {tier: leaf, name: "p{pod}-leaf{i}", pods: 4, count: 4, role: dc-leaf, asn: "=65240 + n", label: "Leaf · VTEP"}
+    links:
+      - {a: spine, b: leaf, same: [pod]}
+      - {a: ss, b: spine}
+      - {a: ss, b: border}
+
+  dc3:
+    title: "DC3 · 4-tier, two planes, four pods · AS64503"
+    kind: dc
+    box: [1700, 280, 1000, 700]
+    loopbacks: 10.103.255.0/24
+    p2p: 10.103.0.0/24
+    vars: {l2rt_asn: 65300, public_asn: 64503, prod_agg: 10.3.0.0/16, staging_agg: 172.19.0.0/16,
+           public: 192.0.2.33/28, anycast: 198.51.100.0/24}
+    segments:
+      apps: {vrf: prod, vni: 10010, prefix: 10.3.10.0/24}
+      svc:  {vrf: prod, vni: 10020, prefix: 198.51.100.0/24}
+      staging: {vrf: staging, vni: 10030, prefix: 172.19.30.0/24}
+    tiers:
+      - tier: border
+        name: "border{i}"
+        count: 2
+        role: dc-border
+        asn: "=65330 + i"
+        label: "=('Border · WAN gateway', 'Border · Internet edge')[i - 1]"
+        vars: {wan: "=('vpn', 'internet')[i - 1]", vrfs: "=['prod', 'staging'] if i == 1 else ['prod']"}
+      - {tier: core, name: "core{i}", count: 2, role: dc-fabric, asn: 65300, label: "Core"}
+      - {tier: ss, name: "ss{plane}{i}", planes: 2, count: 2, role: dc-fabric, asn: "=65300 + plane", label: "Super-spine · plane {plane}"}
+      - {tier: spine, name: "p{pod}-spine{i}", pods: 4, count: 2, role: dc-fabric, asn: "=65310 + pod",
+         attrs: {plane: "=i"}, label: "Spine · pod {pod}, plane {i}"}
+      - {tier: leaf, name: "p{pod}-leaf{i}", pods: 4, count: 3, role: dc-leaf, asn: "=65340 + n", label: "Leaf · VTEP"}
+    links:
+      - {a: spine, b: leaf, same: [pod]}
+      - {a: ss, b: spine, same: [plane]}
+      - {a: core, b: ss}
+      - {a: core, b: border}
+
+links:   # between blocks: the WAN, the Internet and the users
+  - {a: dc1-border1, b: ispa-pe1, kind: vpn, pool: 100.64.2.0/24, b_vrf: corp}
+  - {a: dc2-border1, b: ispa-pe2, kind: vpn, pool: 100.64.2.0/24, b_vrf: corp}
+  - {a: dc3-border1, b: ispa-pe3, kind: vpn, pool: 100.64.2.0/24, b_vrf: corp}
+  - {a: dc1-border2, b: ispb-r1, kind: internet, pool: 100.65.2.0/24, a_vrf: prod, accept: [198.51.100.0/24, 192.0.2.0/28]}
+  - {a: dc2-border2, b: ispc-r1, kind: internet, pool: 100.66.2.0/24, a_vrf: prod, accept: [198.51.100.0/24, 192.0.2.16/28]}
+  - {a: dc3-border2, b: ispc-r2, kind: internet, pool: 100.66.2.0/24, a_vrf: prod, accept: [198.51.100.0/24, 192.0.2.32/28]}
+  - {a: access, b: ispb-r2, kind: customer, pool: 100.65.2.0/24, accept: [203.0.113.0/24]}
+  - {a: ispb-r3, b: ispc-r3, kind: peering, pool: 100.67.0.0/24, desc: "ISP-B ↔ ISP-C settlement-free peering"}
+
+hosts:   # each host's leaf, segment, address (a number N = host N of the segment) and application
+  dc1-web: {at: dc1-leaf1, segment: dc1/svc, ip: 80, app: web, label: "Web · anycast VIP"}
+  dc1-app: {at: dc1-leaf2, segment: dc1/apps, ip: 11, app: db-writer, db: 10.1.10.12, dc: dc1, label: "Shop app · writes"}
+  dc1-db:  {at: dc1-leaf3, segment: dc1/apps, ip: 12, app: db-primary, label: "PostgreSQL primary"}
+  dc1-stg: {at: dc1-leaf4, segment: dc1/staging, ip: 11, label: "Staging server"}
+  dc2-app: {at: dc2-p1-leaf1, segment: dc2/apps, ip: 11, app: db-reader, db: 10.2.10.12, user: shop, label: "Shop app · reads replica"}
+  dc2-stg: {at: dc2-p1-leaf2, segment: dc2/staging, ip: 11, label: "Staging server"}
+  dc2-web: {at: dc2-p2-leaf1, segment: dc2/svc, ip: 80, app: web, label: "Web · anycast VIP"}
+  dc2-db:  {at: dc2-p2-leaf2, segment: dc2/apps, ip: 12, app: db-standby, primary: 10.1.10.12, label: "PostgreSQL standby"}
+  dc3-web: {at: dc3-p1-leaf1, segment: dc3/svc, ip: 80, app: web, label: "Web · anycast VIP"}
+  dc3-db:  {at: dc3-p1-leaf2, segment: dc3/apps, ip: 12, app: db-standby, primary: 10.1.10.12, label: "PostgreSQL standby · reports"}
+  dc3-app: {at: dc3-p2-leaf1, segment: dc3/apps, ip: 11, app: db-reader, db: 10.3.10.12, label: "Reporting · reads replica"}
+  dc3-stg: {at: dc3-p2-leaf2, segment: dc3/staging, ip: 11, label: "Staging server"}
+  user1:   {at: access, segment: users/lan, ip: 11, app: browser, url: 198.51.100.80, label: "User · browser"}
+  user2:   {at: access, segment: users/lan, ip: 12, app: browser, url: 198.51.100.80, every: 5, label: "User · browser"}
+

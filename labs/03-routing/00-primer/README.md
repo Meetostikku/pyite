@@ -1,0 +1,771 @@
+# Routing basics
+
+In the basics module a host sent anything far to its gateway, and the gateway "did the rest". This
+module is the rest. A router takes each packet, looks up where it's going, and passes it one hop
+closer. You'll build that lookup by hand, watch it fail over, run it for IPv6, and bend it with
+tunnels and policy. This lesson gives you the ideas and the words first, with no commands.
+
+## One hop at a time
+
+No router knows the whole path. Each one knows only the **next hop**: the neighbouring router to
+hand a packet to, and the interface that leads there. The next router makes its own decision, and
+so on until a router finds the destination on one of its own local area networks (LANs) and delivers it. It's like
+asking for directions in a strange town: each person points you to the next junction, not the
+whole way.
+
+At every hop the Internet Protocol (IP) header stays the same, from the sender to the destination,
+but the frame around it is rebuilt for the next link. So each router still uses the Address
+Resolution Protocol (ARP) to find the next hop's Media Access Control (MAC) address, just as a host
+does for its gateway.
+
+Watch one packet cross four links. Each router makes its own one-hop decision, and the frame around
+the packet is rebuilt on every link.
+
+```show
+title: One packet, one hop at a time
+text: h1 pings h2. No router knows the whole path; each knows only its next hop.
+simplifies: Four routers and one packet, slowed down. ARP is assumed done; MAC addresses are named after their owners.
+stage:
+  nodes:
+    h1: {at: [30, 135], kind: host, label: 10.1.1.10}
+    r1: {at: [200, 135]}
+    r2: {at: [380, 40]}
+    r3: {at: [380, 230]}
+    r4: {at: [560, 135]}
+    h2: {at: [730, 135], kind: host, label: 10.2.5.9}
+  links: [h1-r1, r1-r2, r1-r3, r2-r4, r3-r4, r4-h2]
+tables:
+  "the packet on each link":
+    columns: [link, Ethernet src · dst, IP src · dst, TTL]
+    rows: []
+simulate:
+  - caption: h1 sees 10.2.5.9 is far, so it frames the packet to its gateway, r1.
+    send: [{from: h1, to: r1, label: "dst 10.2.5.9", color: "#e8590c"}]
+    tables: {"the packet on each link": {set: [["h1 · r1", "h1 · r1", "10.1.1.10 · 10.2.5.9", "64"]]}}
+  - caption: r1 looks up 10.2.5.9 in its own table. The answer is only "next hop r2". r1 lowers the TTL and writes a new frame, source r1, destination r2.
+    send: [{from: r1, to: r2, label: "dst 10.2.5.9", color: "#e8590c"}]
+    tables: {"the packet on each link": {set: [["r1 · r2", "r1 · r2", "10.1.1.10 · 10.2.5.9", "63"]]}}
+  - caption: r2 knows nothing of r1's choice. It makes its own lookup, finds next hop r4, and rebuilds the frame again.
+    send: [{from: r2, to: r4, label: "dst 10.2.5.9", color: "#e8590c"}]
+    tables: {"the packet on each link": {set: [["r2 · r4", "r2 · r4", "10.1.1.10 · 10.2.5.9", "62"]]}}
+  - caption: r4 finds 10.2.5.9 on its own LAN, ARPs for h2 if it must, and delivers it. The IP addresses never changed; the Ethernet header changed on every link.
+    send: [{from: r4, to: h2, label: "dst 10.2.5.9", color: "#e8590c"}]
+    tables: {"the packet on each link": {set: [["r4 · h2", "r4 · h2", "10.1.1.10 · 10.2.5.9", "61"]]}}
+```
+
+```quiz
+question: "When h1's packet leaves r2, what does r2 know about the rest of the path to h2?"
+choices:
+  - text: "Only its next hop, r4, and the interface that leads there"
+    correct: true
+    why: "Each router decides one hop. r4 then makes its own lookup; r2 never needs, or has, the whole path."
+  - text: "The full list of routers the packet will cross"
+    why: "IP packets carry no route list, and r2's table has one next hop per prefix. The path emerges from many separate decisions."
+  - text: "Which way r1 would have sent it"
+    why: "Routers don't share their decisions packet by packet. r2 only looks at the destination address and its own table."
+```
+
+<details class="deeper"><summary>Going deeper: the five things a router does to every packet</summary>
+
+Forwarding looks simple from outside, but every router runs the same short checklist on each IPv4
+packet (Request for Comments (RFC) 1812 §5.2 and §5.3):
+
+1. **Check the header.** Version must be 4, the header at least 20 bytes, the header checksum
+   correct. A bad packet is dropped silently.
+2. **Lower the TTL.** The Time to Live (TTL) field goes down by 1. If it reaches 0, the router
+   drops the packet and sends the source an Internet Control Message Protocol (ICMP) Time
+   Exceeded (type 11, code 0). That stops a routing loop from circling a packet for ever, and it's
+   what `traceroute` uses to find each hop.
+3. **Fix the checksum.** The TTL is part of the header, so the header checksum has to change too.
+   Routers adjust it arithmetically (RFC 1624) instead of recomputing it over all 20 bytes.
+4. **Look up the destination** in the forwarding table: longest match, as the next section shows.
+5. **Write a new frame.** Find the next hop's MAC address with ARP, then send the packet with a
+   fresh Ethernet header whose source MAC is the router's own egress interface.
+
+If the packet is bigger than the egress link allows and the Don't Fragment (DF) bit is set, step 5
+becomes a drop plus an ICMP "Fragmentation Needed" (type 3, code 4) carrying the link's Maximum
+Transmission Unit (MTU) (RFC 1191). IPv6 drops two steps: it has no header checksum, and routers never fragment. The reading
+lesson `routing-reading-forwarding-and-liveness` walks through each step with a header diagram.
+
+</details>
+
+## The routing table, row by row
+
+Every router keeps a **routing table**: one row per destination prefix, saying where to send
+packets for it.
+
+| Prefix | Next hop | Interface | Learned from |
+|---|---|---|---|
+| `10.1.1.0/24` | (directly connected) | `e1-1` | connected |
+| `10.2.0.0/16` | `10.0.12.2` | `e1-2` | static |
+| `10.2.5.0/24` | `10.0.13.3` | `e1-3` | static |
+| `0.0.0.0/0` | `10.0.12.2` | `e1-2` | static (the default route) |
+
+A packet for `10.2.5.9` matches three rows: `/16`, `/24` and the default `/0`, which matches
+everything. The router picks the **longest match**, the most specific prefix: here the `/24`, so it
+leaves by `e1-3`. A postal sorter works the same way: a pigeonhole for one street beats one for the
+whole city, and the "everywhere else" tray only catches what nothing else does.
+
+```mermaid
+flowchart TD
+  P["packet for 10.2.5.9"] --> Q{"which rows<br/>match?"}
+  Q --> A["0.0.0.0/0"]
+  Q --> B["10.2.0.0/16"]
+  Q --> C["10.2.5.0/24"]
+  C --> W["longest wins:<br/>send by e1-3"]
+```
+
+Routers keep two copies of this. The **Routing Information Base (RIB)** holds every route the router
+knows, from every source. The **Forwarding Information Base (FIB)** holds only the winners, in a
+form the hardware can look up millions of times a second. The RIB is the planning office; the FIB
+is the signpost at the junction.
+
+Here is r1's table at work on three packets, with the RIB and FIB kept apart.
+
+```show
+title: Longest match, RIB and FIB on r1
+text: r1 has the three static rows from the table above and a default route.
+simplifies: The RIB and FIB are shown as small tables; real ones hold hundreds of thousands of rows.
+stage:
+  nodes:
+    h1: {at: [30, 135], kind: host}
+    r1: {at: [200, 135]}
+    r2: {at: [380, 40], label: "10.0.12.2"}
+    r3: {at: [380, 230], label: "10.0.13.3"}
+  links: [h1-r1, r1-r2, r1-r3]
+tables:
+  "r1: FIB (winners only)":
+    columns: [prefix, next hop]
+    rows:
+      - ["10.2.5.0/24", r3]
+      - ["10.2.0.0/16", r2]
+      - ["0.0.0.0/0", r2]
+simulate:
+  - caption: A packet for 10.2.5.9 matches all three rows. The /24 is the longest, most specific match, so it leaves toward r3.
+    send: [{path: [h1, r1, r3], label: "dst 10.2.5.9", color: "#e8590c"}]
+  - caption: A packet for 10.2.9.9 matches the /16 and the default, not the /24. The /16 is longer, so it goes toward r2.
+    send: [{path: [h1, r1, r2], label: "dst 10.2.9.9", color: "#c2255c"}]
+  - caption: A packet for 8.8.8.8 matches only 0.0.0.0/0. The default catches whatever nothing else does.
+    send: [{path: [h1, r1, r2], label: "dst 8.8.8.8", color: "#2b8a3e"}]
+  - caption: Suppose OSPF also offers 10.2.5.0/24 via r2. Both offers sit in the RIB, the planning office, but only the winner, the static via r3, is copied into the FIB that forwards packets.
+    tables: {"r1: FIB (winners only)": {set: [["10.2.5.0/24", "r3 (static beat OSPF)"]]}}
+```
+
+```quiz
+question: "r1 has 10.0.0.0/8, 10.20.0.0/16 and 0.0.0.0/0. Which row does a packet for 10.20.30.40 use?"
+choices:
+  - text: "10.20.0.0/16, the longest prefix that matches"
+    correct: true
+    why: "All three rows match, but the router always prefers the most specific one, the one with the most network bits."
+  - text: "10.0.0.0/8, because it was added first"
+    why: "Order of entry doesn't matter. Prefix length decides between rows that match."
+  - text: "0.0.0.0/0, because the default route is always tried first"
+    why: "The default only wins when nothing longer matches. It's the last resort, not the first."
+```
+
+<details class="deeper"><summary>Going deeper: how a router finds the longest match quickly</summary>
+
+A router can't compare a packet with every row one by one: a full IPv4 Internet table
+holds about 1.09 million prefixes (the Classless Inter-Domain Routing (CIDR) Report, December 2026), and a 100 Gb/s port full of minimum-size 64-byte frames delivers about 148.8 million packets a second (100 Gb/s divided by the 84 bytes each frame occupies on the wire, preamble and gap included). Real traffic has larger packets, so the actual rate depends on the mix. So the FIB is stored
+as a **trie**, a tree that branches on one bit (or a few bits) of the address at a time. The lookup
+walks down the tree following the destination's bits and remembers the last prefix it passed. When
+the tree runs out, that last prefix is the longest match.
+
+The Linux kernel, which forwards packets on the FRR routers in these labs, uses a
+level-compressed trie (`fib_trie`), and `ip route get <address>` asks it which row a given address
+would use. Hardware routers use Ternary Content-Addressable Memory (TCAM), which compares the
+address with every stored prefix at once and returns the longest hit in a single lookup, or
+algorithmic tries in on-chip memory. Either way the rule is the same one you just applied by hand.
+
+</details>
+
+## Where routes come from
+
+A router learns routes three ways:
+
+- **Connected:** every interface with an address adds its own subnet. No work needed.
+- **Static:** someone typed it in. Simple and predictable, but it never notices a failure on its
+  own.
+- **Dynamic:** routers tell each other what they can reach, with a routing protocol such as Open
+  Shortest Path First (OSPF) inside a network or the Border Gateway Protocol (BGP) between networks.
+  Later modules each take one apart.
+
+A static route's next hop doesn't have to be a neighbour. It can be an address far away, which the
+router then looks up again in its own table to find the real way out: a **recursive next hop**. If
+that second lookup finds nothing, the route can't be used.
+
+Watch a recursive next hop resolve, and then fail to.
+
+```show
+title: A static route via a far-away next hop
+text: r1 has a static route 10.9.0.0/16 via 10.0.24.4, an address on r4 that isn't r1's neighbour.
+simplifies: Only r1's lookups are shown.
+stage:
+  nodes:
+    h1: {at: [30, 135], kind: host}
+    r1: {at: [200, 135]}
+    r2: {at: [380, 40]}
+    r3: {at: [380, 230]}
+    r4: {at: [560, 135], label: "10.0.24.4"}
+  links: [h1-r1, r1-r2, r1-r3, r2-r4, r3-r4]
+tables:
+  "r1: routes":
+    columns: [prefix, next hop, "usable?"]
+    rows:
+      - ["10.9.0.0/16", "10.0.24.4", "?"]
+      - ["10.0.24.0/24", "r2 (OSPF)", "yes"]
+simulate:
+  - caption: A packet for 10.9.1.1 matches the static route, whose next hop is 10.0.24.4. r1 isn't on that subnet, so it looks 10.0.24.4 up again in its own table.
+    tables: {"r1: routes": {set: [["10.9.0.0/16", "10.0.24.4", "resolving…"]]}}
+  - caption: The second lookup finds 10.0.24.0/24 via r2, so the static route is usable and its real way out is toward r2.
+    send: [{path: [h1, r1, r2, r4], label: "dst 10.9.1.1", color: "#e8590c"}]
+    tables: {"r1: routes": {set: [["10.9.0.0/16", "10.0.24.4 via r2", "yes"]]}}
+  - caption: OSPF loses 10.0.24.0/24. Now the second lookup finds nothing, so the static route can't be used, even though nobody changed it.
+    tables: {"r1: routes": {set: [["10.9.0.0/16", "10.0.24.4", "no: unresolved"]], del: ["10.0.24.0/24"]}}
+```
+
+```quiz
+question: "A static route's next hop is 10.0.24.4, which isn't on any of r1's subnets. What must be true for r1 to use the route?"
+choices:
+  - text: "r1 must have another route that covers 10.0.24.4, so a second lookup can find the real way out"
+    correct: true
+    why: "That's recursive resolution. If nothing in the table reaches the next hop, the route is unresolved and unused."
+  - text: "Nothing: static routes are always used"
+    why: "A static route needs a reachable next hop. An unresolvable one is kept in the configuration but not installed."
+  - text: "10.0.24.4 must answer pings"
+    why: "Plain static routes don't ping their next hop; they only check that the table can reach it."
+```
+
+## Which source wins?
+
+Sometimes two sources offer the same prefix: a static route and OSPF, say. Their metrics can't be
+compared, like a price in dollars against a distance in miles. So each source has a fixed rank, its
+**administrative distance**, also called **route preference**, and the lowest wins. A static route
+ranks above OSPF everywhere; where BGP ranks depends on the vendor.
+
+| Source | Distance (Cisco, FRR) | Preference (SR Linux) |
+|---|---|---|
+| connected | 0 | 0 |
+| static | 1 | 5 |
+| OSPF inside one area | 110 | 10 |
+| BGP from another network | 20 | 170 |
+| BGP inside your network | 200 | 170 |
+
+The numbers differ by vendor; the idea doesn't. Give a static route a *worse* distance than OSPF and
+it becomes a **floating static**: it sits unused until OSPF loses the route, then takes over, like
+a spare tyre. And two routes equally good from one source can both be used, splitting flows across
+them: **Equal-Cost Multi-Path (ECMP)**.
+
+Two sources for the same prefix, then a failure, then two equal paths.
+
+```show
+title: Distance picks the source, a floating static waits, ECMP shares
+text: r1 learns 10.2.0.0/16 from OSPF via r2, and has a floating static for it via r3 with distance 250.
+simplifies: Distances are Cisco and FRR values. OSPF's own convergence is skipped.
+stage:
+  nodes:
+    h1: {at: [30, 135], kind: host}
+    r1: {at: [200, 135]}
+    r2: {at: [380, 40]}
+    r3: {at: [380, 230]}
+    r4: {at: [560, 135]}
+  links: [h1-r1, r1-r2, r1-r3, r2-r4, r3-r4]
+tables:
+  "r1: offers for 10.2.0.0/16":
+    columns: [source, distance, next hop, "in FIB?"]
+    rows:
+      - [OSPF, "110", r2, "yes"]
+      - [floating static, "250", r3, "no: waiting"]
+simulate:
+  - caption: OSPF's 110 beats the static's 250, so OSPF's route is installed and traffic goes through r2. The static sits unused, like a spare tyre.
+    send: [{path: [h1, r1, r2, r4], label: "dst 10.2.1.1", color: "#e8590c"}]
+  - caption: The r1–r2 link fails and OSPF loses the route. The floating static is now the only offer, so it's installed and traffic goes through r3.
+    links: {r1:r2: down}
+    tables: {"r1: offers for 10.2.0.0/16": {del: [OSPF], set: [[floating static, "250", r3, "yes"]]}}
+    send: [{path: [h1, r1, r3, r4], label: "dst 10.2.1.1", color: "#2b8a3e"}]
+  - caption: The link comes back and OSPF now offers two equal-cost paths, via r2 and via r3. Both go into the FIB, and r1 spreads flows across them; each flow keeps to one path.
+    links: {r1:r2: up}
+    tables: {"r1: offers for 10.2.0.0/16": {set: [[OSPF, "110", "r2 and r3 (ECMP)", "yes"], [floating static, "250", r3, "no: waiting"]]}}
+    send:
+      - {path: [h1, r1, r2, r4], label: flow A, color: "#e8590c"}
+      - {path: [h1, r1, r3, r4], label: flow B, color: "#c2255c", at: 0.3}
+```
+
+```quiz
+question: "A static route with distance 250 and an OSPF route (110) offer the same prefix. When is the static used?"
+choices:
+  - text: "Only when OSPF no longer offers the route"
+    correct: true
+    why: "Lower distance wins, so OSPF is installed. The static floats underneath and takes over when OSPF's route disappears."
+  - text: "Always, because static routes are preferred over dynamic ones"
+    why: "Normally they are (distance 1), but this one was deliberately given 250 to make it a backup."
+  - text: "Half the time, sharing the load with OSPF"
+    why: "ECMP only shares between equally good routes from one source. Different distances mean one clear winner."
+```
+
+<details class="deeper"><summary>Going deeper: distance, metric and how ECMP picks a path</summary>
+
+Two numbers rank a route, and they answer different questions. **Distance** (preference) compares
+*sources*: "do I trust OSPF or my own static route more?" **Metric** compares *paths from one
+source*: "of OSPF's two paths, which is shorter?" A router uses distance first and the metric only
+between routes of the same source, and only ever for the *same* prefix: longest match has already
+picked the prefix. FRR prints both in brackets: `O>* 10.2.0.0/16 [110/20] via 10.0.12.2` means
+distance 110, OSPF metric 20. The standard only sketches this: RFC 1812 §5.2.4.4 suggests an "administrative preference" from 0
+(best) to 255 (never use) and leaves the values to each vendor, which is why the tables differ.
+
+ECMP needs two routes that tie on both numbers. The router then hashes each packet's addresses (and
+optionally ports) to pick one next hop, so a flow sticks to one path and its packets stay in order.
+The Linux kernel hashes on source and destination address only, unless
+`net.ipv4.fib_multipath_hash_policy` is set to `1` to add ports and protocol; with few flows between
+the same two hosts, the spread can be uneven.
+
+</details>
+
+## Noticing failure fast: BFD
+
+A router only moves to a backup when it knows the main path is dead. If a cable is unplugged, the
+interface goes down at once. But often the failure is further away, behind a switch or a provider's
+box, and the link light stays on. Routing protocols notice through missed hellos, which can take
+tens of seconds.
+
+**Bidirectional Forwarding Detection (BFD)** is a tiny protocol that does one job: two neighbours
+send each other small packets every few hundred milliseconds. Miss three in a row and the path is
+declared down. Interval times multiplier is the detection time: 300 ms × 3 is under a second.
+
+Here is a failure the link light doesn't show, caught by BFD.
+
+```show
+title: BFD notices a failure behind a switch
+text: r1 and r2 share a provider switch, sw. BFD runs every 300 ms with multiplier 3.
+simplifies: Slowed down; real BFD packets fly every 300 ms. The route's backup is not drawn.
+stage:
+  nodes:
+    r1: {at: [60, 135]}
+    sw: {at: [300, 135], kind: switch, label: provider switch}
+    r2: {at: [540, 135]}
+  links: [r1-sw, sw-r2]
+tables:
+  "r1: BFD session with r2":
+    columns: [state, missed, routes via r2]
+    rows: [[Down, "-", none]]
+simulate:
+  - caption: r1 sends BFD packets saying it's Down. r2 hears them and answers Init; r1 hears r2 hearing it and goes Up. Both now know the path works both ways.
+    send:
+      - {path: [r1, sw, r2], label: "BFD Down", color: "#1c7ed6", pdu: {proto: BFD Control, State: Down, Interval: 300 ms, Multiplier: "3"}, tag: [State, Interval]}
+      - {path: [r2, sw, r1], label: "BFD Init", color: "#1c7ed6", at: 1.2, pdu: {proto: BFD Control, State: Init, Interval: 300 ms, Multiplier: "3"}, tag: [State]}
+    tables: {"r1: BFD session with r2": {set: [[Up, "0", installed]]}}
+  - caption: The sw–r2 cable fails. r1's own link to sw stays up, so the interface gives no warning.
+    links: {sw:r2: down}
+  - caption: r1 keeps sending, but no BFD packets come back. After three missed packets, 900 ms, r1 declares the session down and pulls the routes via r2, long before a routing protocol's hellos would time out.
+    send: [{path: [r1, sw, r2], label: BFD, color: "#c92a2a", drop: "link down"}]
+    tables: {"r1: BFD session with r2": {set: [[Down, "3", withdrawn]]}}
+```
+
+```quiz
+question: "BFD runs with a 300 ms interval and multiplier 3. The far router dies behind a switch. About how long until r1 notices?"
+choices:
+  - text: "About 900 ms: three missed packets"
+    correct: true
+    why: "Detection time is interval times multiplier. With the link light still on, BFD is what notices."
+  - text: "At once, because the interface goes down"
+    why: "r1's interface faces the switch, which is still up. That's exactly the case BFD exists for."
+  - text: "About 40 seconds, when OSPF's dead timer expires"
+    why: "That's how long it would take without BFD. BFD brings it under a second."
+```
+
+```mermaid
+stateDiagram-v2
+  [*] --> Down
+  Down --> Init: hears the neighbour
+  Init --> Up: neighbour hears us too
+  Up --> Down: three packets missed
+```
+
+<details class="deeper"><summary>Going deeper: what a BFD packet carries</summary>
+
+A BFD Control packet is 24 bytes inside User Datagram Protocol (UDP) to port 3784 (RFC 5881 §4).
+It carries the sender's state (Down, Init, Up or AdminDown), a **detection multiplier**, and three
+timers in microseconds: how fast the sender wants to send, how fast it can receive, and how fast it
+can loop back echo packets. It also carries two 32-bit **discriminators**, session IDs: "my ID" and
+"the ID I heard from you". The second one is how the handshake proves both directions work.
+
+The two routers don't have to agree on timers. Each one sends no faster than the other side says it
+can receive, and each uses the *other* side's multiplier to time it out. Single-hop BFD is sent with
+TTL 255, and without BFD authentication receivers discard anything that arrives lower, so a packet forged from further away can't
+tear a session down (RFC 5881 §5). The lesson `routing-reading-forwarding-and-liveness` works through
+the fields and the timer arithmetic.
+
+</details>
+
+## IPv6: what changes
+
+IPv6 addresses are 128 bits, written as eight groups of four hex digits, with one run of zero
+groups shortened to `::`. `2001:db8:1::10` is `2001:0db8:0001:0000:0000:0000:0000:0010`. A LAN is
+almost always a `/64`: the first half names the network, the second half the host.
+
+Every IPv6 interface also gives itself a **link-local** address, starting `fe80::`, before anything
+else is set. It only works on that one link, and routers use it to talk to their neighbours, so a
+routing table's next hops are often `fe80::` addresses.
+
+IPv6 has no ARP and no broadcast. **Neighbor Discovery (ND)** does the job with Internet Control
+Message Protocol (ICMP) messages instead, sent to **multicast** addresses that only the right
+hosts listen to: one group per possible address, not "everybody". It's like asking for "the
+person called Sam" over the radio channel only Sams tune into, instead of shouting in the office.
+
+| Message | Who sends it | Says |
+|---|---|---|
+| Neighbor Solicitation | any host | "who has `2001:db8:1::1`?" |
+| Neighbor Advertisement | the owner | "it's me, at this MAC" |
+| Router Solicitation | a new host | "any routers here?" |
+| Router Advertisement (RA) | a router | "I'm a gateway; this LAN is `2001:db8:1::/64`" |
+
+From a Router Advertisement, a host can build its own address, with no server:
+**Stateless Address Autoconfiguration (SLAAC)**. Before using any address, it checks nobody else
+has it, **Duplicate Address Detection (DAD)**. A network that wants to hand out addresses centrally
+still can, with DHCPv6, the IPv6 version of the address service from the basics module.
+
+Here is a new IPv6 host joining a LAN: a router found, an address built, and a neighbour found by
+multicast.
+
+```show
+title: A new IPv6 host finds a router, builds an address, finds a neighbour
+text: h1 joins a LAN where r1 is the router and h3 is another host.
+simplifies: One link, slowed down. Addresses are shortened, and MLD (how hosts join multicast groups) is left out.
+stage:
+  nodes:
+    h1: {at: [40, 40], kind: host, label: new host}
+    h3: {at: [40, 230], kind: host}
+    sw: {at: [260, 135], kind: switch}
+    r1: {at: [480, 135], label: "2001:db8:1::1"}
+  links: [h1-sw, h3-sw, sw-r1]
+tables:
+  "h1: addresses":
+    columns: [address, how]
+    rows: [["fe80::a", "link-local, built at once"]]
+simulate:
+  - caption: Before anything else, h1 gives itself a link-local address starting fe80::. It sends a Router Solicitation from it to the all-routers group, asking whether any router is here.
+    send: [{path: [h1, sw, r1], label: Router Solicitation, color: "#1c7ed6", pdu: {proto: ICMPv6 Router Solicitation, Source IP: "fe80::a", Destination IP: "ff02::2", Type: "133"}}]
+  - caption: r1 answers with a Router Advertisement, "I'm a gateway; this LAN is 2001:db8:1::/64". h1 takes r1's link-local address as its default router.
+    send: [{path: [r1, sw, h1], label: "RA: 2001:db8:1::/64", color: "#2b8a3e", pdu: {proto: ICMPv6 Router Advertisement, Source IP: "fe80::1", Destination IP: "ff02::1", Type: "134", Prefix: "2001:db8:1::/64", Router life: 1800 s}, tag: [Prefix, Router life]}]
+  - caption: With SLAAC, h1 builds its own address from the prefix and a host part, then checks with Duplicate Address Detection. It asks for its own new address; nobody answers, so it's free.
+    send: [{path: [h1, sw, r1], label: "DAD: anyone have ::a?", color: "#1c7ed6"}]
+    tables: {"h1: addresses": {set: [["2001:db8:1::a", "SLAAC, DAD passed"]]}}
+  - caption: h1 needs r1's MAC. Its Neighbor Solicitation goes to the multicast group for addresses ending in ::1, which only r1 has joined; h3 isn't in that group and never takes it up.
+    send:
+      - {path: [h1, sw, r1], label: "NS: who has ::1?", color: "#1c7ed6", pdu: {proto: ICMPv6 Neighbor Solicitation, Destination IP: "ff02::1:ff00:1", Target: "2001:db8:1::1", Type: "135"}, tag: [Destination IP, Target]}
+      - {from: sw, to: h3, label: NS, color: "#1c7ed6", drop: "not in this group"}
+  - caption: r1 answers with a Neighbor Advertisement giving its MAC. No broadcast was ever sent.
+    send: [{path: [r1, sw, h1], label: "NA: ::1 is at r1's MAC", color: "#2b8a3e", pdu: {proto: ICMPv6 Neighbor Advertisement, Target: "2001:db8:1::1", Target MAC: r1's MAC, Type: "136", Solicited: "yes"}, tag: [Target, Target MAC]}]
+```
+
+```quiz
+question: "IPv6 has no ARP and no broadcast. How does h1 ask for r1's MAC without bothering every host?"
+choices:
+  - text: "It sends a Neighbor Solicitation to the multicast group for that address, which only hosts with matching addresses join"
+    correct: true
+    why: "Each address maps to a solicited-node group. Usually only the owner listens, so the question reaches the right host and almost nobody else."
+  - text: "It sends an ARP request over IPv6"
+    why: "ARP is IPv4 only. IPv6 does the same job with ICMPv6 Neighbor Discovery messages."
+  - text: "It asks the DHCPv6 server"
+    why: "DHCPv6 hands out addresses; it doesn't resolve neighbours' MACs. Neighbor Discovery does that."
+```
+
+## IPv6 and big packets
+
+In IPv4 a router may cut a packet that's too big for the next link into fragments. IPv6 routers
+never do. They drop it and send the sender an ICMP **Packet Too Big**, carrying the link's
+Maximum Transmission Unit (MTU). The sender then sends smaller packets. Finding the smallest MTU on
+a path this way is **Path MTU Discovery (PMTUD)**.
+
+That only works if the Packet Too Big gets back. A firewall that drops "all ICMP" breaks it:
+small packets work, large ones vanish, and a web page half-loads and hangs. Every IPv6 link must
+carry at least 1,280 bytes, so that size is always safe.
+
+Watch Path MTU Discovery work, and then break.
+
+```show
+title: Packet Too Big, delivered and then blocked
+text: The r1–r2 link has MTU 1400; every other link is 1500.
+simplifies: One TCP connection, slowed down. Sizes are whole packets.
+stage:
+  nodes:
+    h1: {at: [30, 135], kind: host}
+    r1: {at: [230, 135]}
+    r2: {at: [480, 135]}
+    h2: {at: [700, 135], kind: host}
+  links: [h1-r1, {r1-r2: MTU 1400}, r2-h2]
+simulate:
+  - caption: h1 sends a 1500-byte packet. r1's egress interface toward r2 only carries 1400. An IPv6 router never fragments, so r1 drops it.
+    send: [{from: h1, to: r1, label: "1500 bytes", color: "#e8590c"}, {from: r1, to: r2, label: "1500 bytes", color: "#c92a2a", at: 0.7, drop: "too big for 1400"}]
+  - caption: r1 sends h1 an ICMPv6 Packet Too Big carrying MTU 1400.
+    send: [{from: r1, to: h1, label: "Packet Too Big: 1400", color: "#1c7ed6", pdu: {proto: ICMPv6 Packet Too Big, Type: "2", MTU: "1400", Carries: start of the 1500-byte packet}, tag: [MTU]}]
+  - caption: h1 remembers 1400 for this destination and resends smaller packets, which pass end to end.
+    send: [{path: [h1, r1, r2, h2], label: "1400 bytes", color: "#2b8a3e"}]
+  - caption: "Now a firewall on r1 drops all ICMP. The Packet Too Big never leaves r1, so h1 keeps sending 1500-byte packets that vanish: small requests work, big replies hang."
+    send: [{from: h1, to: r1, label: "1500 bytes", color: "#e8590c"}, {from: r1, to: h1, label: "Packet Too Big", color: "#c92a2a", at: 0.7, drop: "ICMP blocked"}]
+```
+
+```quiz
+question: "An IPv6 router receives a packet bigger than its egress link's MTU. What does it do?"
+choices:
+  - text: "Drops it and sends the source an ICMPv6 Packet Too Big with the link's MTU"
+    correct: true
+    why: "IPv6 routers never fragment. The source learns the smaller size and sends packets that fit."
+  - text: "Splits it into fragments, as IPv4 routers may"
+    why: "Only the sending host may fragment in IPv6. Routers in the path never do."
+  - text: "Sends it anyway and lets the next router decide"
+    why: "A packet bigger than the link's MTU can't be sent on it at all."
+```
+
+## A gateway that doesn't fail: VRRP
+
+Hosts have one gateway address. If that router dies, every host on the LAN is cut off, even with a
+second router sitting right next to it. Hosts don't run routing protocols, so they can't find the
+other one themselves.
+
+The **Virtual Router Redundancy Protocol (VRRP)** lets two routers share one **virtual** gateway
+address, with a virtual MAC to go with it. One router, the **master**, answers for it; the other
+listens. If the master's announcements stop, the backup takes over the same address within
+about three or four seconds by default, and the hosts never notice. The router with the higher **priority** is master.
+
+```mermaid
+flowchart TD
+  H["hosts: gateway 10.1.1.1"] --> V["virtual 10.1.1.1"]
+  V --> A["r1, priority 200:<br/>master"]
+  V -.-> B["r2, priority 100:<br/>backup"]
+```
+
+Step through a master failing and the backup taking over the same address.
+
+```show
+title: VRRP moves the gateway without the hosts noticing
+text: h1's gateway is 10.1.1.1, a virtual address owned by whichever router is master.
+simplifies: Slowed down. Advertisements are sent every second; the backup waits about three of them, plus a short skew.
+stage:
+  nodes:
+    h1: {at: [40, 135], kind: host, label: "gw 10.1.1.1"}
+    sw: {at: [260, 135], kind: switch}
+    r1: {at: [480, 40], label: "priority 200"}
+    r2: {at: [480, 230], label: "priority 100"}
+  links: [h1-sw, sw-r1, sw-r2]
+start:
+  ports:
+    r1:sw: {text: master, tone: ok}
+    r2:sw: {text: backup, tone: info}
+simulate:
+  - caption: r1 has the higher priority, so it's master. It sends VRRP advertisements every second and answers for 10.1.1.1 and its virtual MAC.
+    send:
+      - {path: [r1, sw, r2], label: "VRRP advert, prio 200", color: "#1c7ed6", pdu: {proto: VRRP Advertisement, Destination IP: 224.0.0.18, VRID: "1", Priority: "200", Interval: 1 s, Address: 10.1.1.1}, tag: [Priority, Address]}
+      - {path: [h1, sw, r1], label: "dst virtual MAC", color: "#e8590c", at: 0.6}
+  - caption: r1 fails. Its advertisements stop. r2 keeps listening.
+    links: {sw:r1: down}
+    ports: {r1:sw: {text: dead, tone: muted}}
+  - caption: After about three missed advertisements r2 becomes master. It sends a gratuitous ARP so the switch learns the virtual MAC on its port.
+    ports: {r2:sw: {text: master, tone: ok}}
+    send: [{path: [r2, sw, h1], label: "gratuitous ARP", color: "#2b8a3e"}]
+  - caption: h1 never changed anything. It keeps sending to 10.1.1.1 and the same virtual MAC, which now leads to r2.
+    send: [{path: [h1, sw, r2], label: "dst virtual MAC", color: "#e8590c"}]
+```
+
+```quiz
+question: "r1, the VRRP master, fails. What must h1 change to keep reaching other networks?"
+choices:
+  - text: "Nothing: r2 takes over the same virtual IP and MAC, so h1's gateway setting and ARP entry stay valid"
+    correct: true
+    why: "That's the point of a virtual gateway. Hosts don't run routing protocols, so the routers move the address, not the hosts."
+  - text: "Its default gateway, to r2's own address"
+    why: "Then every host would need reconfiguring on every failure. VRRP keeps the gateway address fixed."
+  - text: "Flush its ARP cache to learn r2's MAC"
+    why: "The virtual MAC moves with the address, so h1's ARP entry still points at the right MAC."
+```
+
+<details class="deeper"><summary>Going deeper: the numbers behind a VRRP failover</summary>
+
+The master sends an advertisement every second by default, as IP protocol 112 to the multicast
+address 224.0.0.18 with TTL 255. The virtual MAC is built from the group number, the Virtual Router
+ID (VRID): `00:00:5e:00:01:<VRID>` for IPv4, so VRID 1 is `00:00:5e:00:01:01`. A backup declares the
+master dead after the **Master Down Interval**: three advertisement intervals plus a skew time,
+`(256 − priority) / 256` of an interval. The skew makes the highest-priority backup wake first, so
+two backups don't both take over. Priority 255 is reserved for the router that really owns the
+virtual address on an interface; by default a router with a better priority takes the master role
+back when it returns (**preemption**). These rules are in the VRRP version 3 standard (RFC 9568 §6), which calls the master the *Active Router* and this timer the `Active_Down_Interval`; FRR and most vendors still say master.
+
+</details>
+
+## Bending the rules: VRFs, tunnels and policy
+
+Plain routing has one table and looks only at the destination. Three tools in this module change
+that.
+
+A **Virtual Routing and Forwarding (VRF)** instance is a separate routing table inside one router.
+Two customers can both use `10.0.0.0/24`, each in its own VRF, and never see each other. It's one
+building with separate, locked flats. Letting routes cross between VRFs, **leaking**, is possible
+but has to be done on purpose.
+
+A **tunnel** puts a packet inside another IP packet, addressed to the far end of the tunnel. The
+routers in between see only the outer header. Generic Routing Encapsulation (GRE) is the classic
+one. Every extra header eats into the MTU, so a tunnel brings back the big-packet problem above.
+
+**Policy-Based Routing (PBR)** chooses the next hop by something other than the destination: the
+source address, say, so one customer's traffic leaves by its own link. It's powerful and hard to
+troubleshoot, because the routing table no longer tells the whole story.
+
+Two cards for this section: a tunnel, then policy-based routing.
+
+```show
+title: A GRE tunnel hides the inner packet from r2
+text: r1 and r3 run a GRE tunnel across r2. h1's packet for h2 goes inside it.
+simplifies: One packet, slowed down. Header sizes are GRE over IPv4.
+stage:
+  nodes:
+    h1: {at: [30, 135], kind: host, label: 10.1.1.10}
+    r1: {at: [200, 135], label: "outer 192.0.2.1"}
+    r2: {at: [400, 135], label: transit}
+    r3: {at: [600, 135], label: "outer 192.0.2.3"}
+    h2: {at: [770, 135], kind: host, label: 10.3.3.10}
+  links: [h1-r1, r1-r2, r2-r3, r3-h2]
+tables:
+  "headers on each link":
+    columns: [link, outer IP, inner IP]
+    rows: []
+simulate:
+  - caption: h1 sends an ordinary packet for 10.3.3.10.
+    send: [{from: h1, to: r1, label: "10.1.1.10 · 10.3.3.10", color: "#e8590c"}]
+    tables: {"headers on each link": {set: [["h1 · r1", "-", "10.1.1.10 · 10.3.3.10"]]}}
+  - caption: r1 routes 10.3.3.0/24 into the tunnel. It wraps the packet in a GRE header and a new outer IP header addressed between the tunnel ends, 24 bytes more.
+    send: [{from: r1, to: r2, label: "outer · GRE · inner", color: "#1c7ed6", pdu: {proto: GRE over IPv4, Outer src: 192.0.2.1, Outer dst: 192.0.2.3, GRE type: 0x0800 (IPv4), Inner src: 10.1.1.10, Inner dst: 10.3.3.10}, tag: [Outer dst, Inner dst]}]
+    tables: {"headers on each link": {set: [["r1 · r2", "192.0.2.1 · 192.0.2.3", "10.1.1.10 · 10.3.3.10"]]}}
+  - caption: r2 only looks at the outer header. It needs a route for 192.0.2.3, not for 10.3.3.0/24, and never sees the inner addresses.
+    send: [{from: r2, to: r3, label: "outer · GRE · inner", color: "#1c7ed6"}]
+    tables: {"headers on each link": {set: [["r2 · r3", "192.0.2.1 · 192.0.2.3", "10.1.1.10 · 10.3.3.10"]]}}
+  - caption: r3 removes the outer header and GRE, and routes the original packet on to h2. The extra 24 bytes are why tunnels bring back the big-packet problem.
+    send: [{from: r3, to: h2, label: "10.1.1.10 · 10.3.3.10", color: "#e8590c"}]
+    tables: {"headers on each link": {set: [["r3 · h2", "-", "10.1.1.10 · 10.3.3.10"]]}}
+```
+
+```show
+title: Policy-based routing picks the exit by source
+text: r1 has two uplinks. Its routing table sends everything via r2; a policy sends traffic whose source is h3 via r3.
+simplifies: Two flows, slowed down. The policy matches on source address only.
+stage:
+  nodes:
+    h1: {at: [30, 40], kind: host, label: 10.1.1.10}
+    h3: {at: [30, 230], kind: host, label: 10.1.1.30}
+    r1: {at: [230, 135]}
+    r2: {at: [450, 40], label: link A}
+    r3: {at: [450, 230], label: link B}
+  links: [h1-r1, h3-r1, r1-r2, r1-r3]
+tables:
+  "r1: what decides":
+    columns: [rule, matches, next hop]
+    rows:
+      - [policy, "source 10.1.1.30", r3]
+      - [routing table, "0.0.0.0/0", r2]
+simulate:
+  - caption: h1's packet doesn't match the policy, so r1 falls through to the routing table and uses its default via r2.
+    send: [{path: [h1, r1, r2], label: "src .10", color: "#e8590c"}]
+  - caption: h3's packet has the same destination but source 10.1.1.30. The policy is checked first and sends it via r3. Looking at the routing table alone, you'd never guess.
+    send: [{path: [h3, r1, r3], label: "src .30", color: "#c2255c"}]
+```
+
+```quiz
+question: "Two customers both use 10.0.0.0/24 on the same router. What keeps their traffic apart?"
+choices:
+  - text: "Each customer's interfaces are in their own VRF, a separate routing table, so the same prefix can exist twice"
+    correct: true
+    why: "A lookup only ever happens in the table of the VRF the packet arrived in. The two 10.0.0.0/24 routes never meet unless routes are leaked on purpose."
+  - text: "Longest-prefix match picks the right customer"
+    why: "Both prefixes are identical, so longest match can't separate them. Separate tables can."
+  - text: "Policy-based routing on every packet"
+    why: "PBR changes next hops; it doesn't give customers separate tables. VRFs are the tool for overlapping addresses."
+```
+
+```quiz
+question: "In the tunnel card, why doesn't r2 need a route for 10.3.3.0/24?"
+choices:
+  - text: "r2 only sees the outer header, addressed to the tunnel end 192.0.2.3, and routes on that"
+    correct: true
+    why: "The inner packet is just payload to r2. Only the tunnel ends look inside."
+  - text: "r2 learns it from the GRE header"
+    why: "GRE carries the inner protocol type, not routes. r2 never reads the inner addresses."
+  - text: "Tunnels make routing tables unnecessary"
+    why: "r1 still needs a route into the tunnel and r2 still needs one for the outer destination."
+```
+
+Finally, **redistribution** copies routes from one source into another, static routes into OSPF
+for example. Done in both directions between two protocols, it can loop routes round forever, so
+routes are marked with **tags** to say where they came from.
+
+## Check your understanding
+
+1. A router has `10.0.0.0/8`, `10.20.0.0/16` and `0.0.0.0/0`. Which row does a packet for
+   `10.20.30.40` use, and which does one for `11.1.1.1` use?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   `10.20.30.40` matches all three; the `/16` is longest, so it wins. `11.1.1.1` matches only the
+   default route.
+
+   </details>
+
+2. A static route and OSPF both offer `192.168.5.0/24`. Which one goes into the FIB, and how would
+   you make the static one a backup instead?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   The static route, because its distance is lower. Give it a distance higher than OSPF's, and it
+   floats: unused until the OSPF route disappears.
+
+   </details>
+
+3. BFD sends every 200 ms with a multiplier of 3. How long until a dead path is noticed?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   About 600 ms: three missed packets of 200 ms each.
+
+   </details>
+
+4. Over a new tunnel, pings work but large file copies hang. What's the likely cause?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   The tunnel's extra header has made the path MTU smaller, and the "too big" messages that would
+   tell the sender aren't getting back, often because something filters ICMP.
+
+   </details>
+
+## Where you'll see this
+
+Four concept lessons in this module go deeper before each group of labs:
+
+- `routing-reading-forwarding-and-liveness`: the IP forwarding pipeline, RIB vs FIB, longest-prefix match, recursive next hops, ECMP, and BFD in detail.
+- `routing-reading-ipv6-nd-and-mtu`: IPv6 scopes, modified EUI-64, Neighbor Discovery, Neighbor Unreachability Detection, SLAAC, DAD, extension headers, and PMTUD.
+- `routing-reading-gateway-and-route-choice`: VRRPv3 state machine and timers, vendor administrative distance, and redistribution loops and tags.
+- `routing-reading-isolation-tunnels-and-policy`: VRFs and route leaking, GRE and IP-in-IP encapsulation, MTU overhead, and Policy-Based Routing.
+
+And the hands-on labs:
+
+- `routing-static`: next hops, the RIB and FIB, longest match, recursive next hops, floating
+  statics and ECMP.
+- `routing-bfd`: BFD states, timers and fast failover of a static route.
+- `routing-ipv6-nd`: link-local addresses, neighbor discovery, SLAAC, DAD and DHCPv6.
+- `routing-ipv6-mtu`: routers that don't fragment, Packet Too Big and PMTUD.
+- `routing-vrrp`: a virtual gateway, priority and preemption.
+- `routing-route-selection`: administrative distance and route preference.
+- `routing-redistribution`: copying routes between sources, loops and tags.
+- `routing-vrf-lite`: several routing tables, and leaking between them.
+- `routing-tunnels`: GRE, the MTU cost and recursive routing.
+- `routing-pbr`: routing on the source and the protocol.
+- `routing-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+
+## Reference
+
+- [RFC 1812 §5.2](https://www.rfc-editor.org/rfc/rfc1812#section-5.2): the router's forwarding walk-through; §5.2.4.3 pruning rules, §5.2.4.4 administrative preference 0–255 (255 = never use), §5.3.1 TTL.
+- [RFC 1624](https://www.rfc-editor.org/rfc/rfc1624): incremental update of the IPv4 header checksum.
+- [RFC 1191 §4](https://www.rfc-editor.org/rfc/rfc1191#section-4): Fragmentation Needed carrying the next-hop MTU.
+- [CIDR Report](https://www.cidr-report.org/as2.0/): current size of the IPv4 routing table.
+- [Linux kernel: LC-trie implementation notes](https://docs.kernel.org/networking/fib_trie.html): the `fib_trie` forwarding table.
+- [Linux kernel: ip-sysctl, `fib_multipath_hash_policy`](https://docs.kernel.org/networking/ip-sysctl.html): ECMP hash fields (0 = Layer 3, 1 = Layer 4).
+- [RFC 5880 §4.1](https://www.rfc-editor.org/rfc/rfc5880#section-4.1): BFD Control packet fields; [RFC 5881 §4–§5](https://www.rfc-editor.org/rfc/rfc5881#section-4): UDP port 3784 and the TTL 255 check.
+- [RFC 9568 §5–§7](https://www.rfc-editor.org/rfc/rfc9568#section-5): VRRPv3 packet, protocol 112, 224.0.0.18, TTL 255, timers (§6.1), virtual MAC (§7.3).

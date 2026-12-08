@@ -1,0 +1,321 @@
+# QoS troubleshooting
+
+## Before you start
+
+Do `qos-diffserv`, `qos-policing-shaping` and `qos-queuing-aqm` first. This lab uses the same
+office, the same `tc` commands and the same tests, and assumes you can read `tc -s` counters.
+
+## Scenario
+
+You look after the branch office's network. Quality of Service (QoS) went in last month, built to
+the design below, and three tickets are waiting. Everything is configured. Something still quietly
+does the wrong thing.
+
+1. **Ticket 1, from Alex (`pc`):** "Since the QoS change, my nightly backup crawls. The line is
+   4 Mbit/s and the backup gets a tiny fraction of it, even at night."
+2. **Ticket 2, from reception:** "Every call loses words, even at 7 a.m. when nobody else is in. The
+   desk phones were replaced last month."
+3. **Ticket 3, from the finance team:** "During the weekly all-hands video, our file transfers stop
+   dead. They start again when the meeting ends."
+
+The tickets are independent: work them in any order.
+
+| Node | Role | Interfaces |
+|---|---|---|
+| `phone` | desk phone (host) | eth1 `192.168.1.10/24` |
+| `cam` | video room system (host) | eth1 `192.168.4.10/24` |
+| `pc` | Alex's laptop (host) | eth1 `192.168.3.10/24` |
+| `r1` | office router (FRR) | eth1 `192.168.1.1/24` voice Local Area Network (LAN); eth3 `192.168.3.1/24` data LAN; eth4 `192.168.4.1/24` video room; eth2 `10.0.1.0/31` → r2 |
+| `r2` | provider router (FRR) | eth1 `10.0.1.1/31`; eth2 `192.168.2.1/24`; adds 10 ms each way |
+| `server` | head office (host) | eth1 `192.168.2.10/24`; iperf3 on ports 5201–5203 |
+
+Each host's gateway is `r1`'s address on its LAN (`.1`). The design the office signed off:
+
+| Policy | Where you met it |
+|---|---|
+| Everything from the voice LAN is marked Expedited Forwarding (EF), Differentiated Services Code Point (DSCP) 46 | `qos-diffserv` |
+| Marks from the data LAN are not trusted: the trust boundary rewrites them to best effort | `qos-diffserv` |
+| `cam` is trusted to mark its own video `AF41` | `qos-queuing-aqm` |
+| `r1` eth2 is shaped to 4 megabits per second (Mbit/s) by a Hierarchy Token Bucket (HTB) class | `qos-diffserv` |
+| Under it, Enhanced Transmission Selection (ETS): EF in a strict band, policed to fit the office's calls | `qos-queuing-aqm` |
+| `AF41` and best effort share the rest by weight, 60/40; Random Early Detection (RED) keeps best effort's queue short | `qos-queuing-aqm` |
+
+You may change any device, but you may **not** close a ticket by taking a protection away: voice keeps
+its policed strict lane, video keeps its class, and the data LAN stays untrusted.
+
+## Concepts for this lab
+
+This lab adds no new mechanism: it uses the marking, policing, scheduling and queue management of
+the module's earlier labs. `qos-reading-diffserv-classes` and `qos-reading-rates-and-queues` hold
+the detail if you need it. What it adds is reading what the router actually did.
+
+### What QoS faults look like
+
+Quality of Service (QoS) problems rarely look like a failure. Nothing goes down; instead one kind of
+traffic gets worse treatment than the design promised. Users describe four symptoms, and each one is
+a measurement you can repeat:
+
+| Users say | You measure | With |
+|---|---|---|
+| "it's slow" | throughput | `iperf3`'s Mbit/s, per interval, not only the total |
+| "it lags" | delay | `ping` during the load, against `ping` on an idle line |
+| "it breaks up" | jitter and loss | `iperf3 -u`'s jitter and lost/total, for a stream like a call |
+| "it stops dead" | starvation | throughput that falls to 0 in some intervals while other traffic runs |
+
+Always take two measurements, one with the line quiet and one under the load the user describes,
+and compare them.
+
+### Reading `tc` counters
+
+Every qdisc, class and filter action keeps counters, printed by `tc -s`:
+
+| Counter | Meaning |
+|---|---|
+| `Sent … bytes … pkt` | what passed through, since it was created |
+| `dropped` | packets this element threw away: a full queue, an early drop, or a policer |
+| `overlimits` | times a packet hit a limit: for a shaper it had to wait for tokens, for a policer it was over the rate |
+| `requeues` | packets the driver handed back; normally 0 |
+| `backlog` | bytes and packets queued right now |
+
+A policer action under a filter prints its own line, `police … rate … burst …`, with its own
+`Sent` and `dropped`, separate from the band's. Counters only go up, so read them before and after a
+test and use the difference.
+
+<details class="deeper"><summary>Going deeper: what each counter really counts</summary>
+
+Each counter is a plain number the kernel adds to at one point in the code, so it means exactly
+what that point sees, no more.
+
+- **`pkt` counts buffers, not wire frames.** With Generic Segmentation Offload (GSO) on a sender,
+  or its receive-side twin Generic Receive Offload (GRO) on a router that merges arriving segments,
+  the qdisc can see one buffer of up to 64 kilobytes that the driver later cuts into MTU-sized
+  frames. Bytes are right; packets can be far fewer than `tcpdump` would show, and bytes divided by
+  packets can exceed 1,500. Compare bytes between runs, not packets.
+- **`overlimits` counts events, not packets.** In HTB a class adds one each time it goes over its
+  ceiling and has to stop sending, and the `htb` qdisc's own counter adds one at the same moment.
+  It shows that a limit was reached, not how many packets it delayed. Compare it only with itself.
+- **`dropped` sits where the drop happened.** A full band queue counts it on that band's qdisc; a
+  policer counts it on its action line, and the packet never reaches a band at all. A band with no
+  drops can still sit behind a policer that drops plenty.
+- **`backlog` is a snapshot.** It is the queue at the instant you ran the command. Read it several
+  times during the load; once after the load has stopped it is always 0.
+
+Two rules follow: always use the difference between two readings, and before believing a 0, make
+sure you're reading the element the traffic actually passed through.
+
+</details>
+
+### Reading the scheduler
+
+<!-- leak-ok: ip_tos (a field of tc filter output this lab teaches to read) -->
+
+`tc qdisc show` prints each scheduler's settings. For `ets`, `bands` is the number of bands,
+`strict` how many of the first bands are strict priority, `quanta` the bytes each remaining band
+gets per round, and `priomap` the band a packet goes to when no filter matches. For `htb`, a class's
+`rate` and `ceil` are its guaranteed and maximum rates. `tc filter show` lists, per filter, what it
+matches (`ip_tos` value and mask), the band it sends to (`classid`), and any actions such as `police`
+or `pedit`.
+
+### Where the mark is read
+
+A packet's DSCP can be written at several points: by the sending host, by an ingress rule as it
+enters the router, and again on the way out. What decides its treatment is the mark it carries **as
+it reaches the busy queue**, and the only reliable way to know that mark is to capture it there or
+just before. A capture at the sender shows what the host asked for; a capture at the far end shows
+what survived; neither proves what the queue saw.
+
+<details class="deeper"><summary>Going deeper: where tcpdump sits relative to tc</summary>
+
+On a Linux router `tcpdump` and `tc` see the same packet at different moments, so where you capture
+decides which mark you see.
+
+1. A packet arriving on an ingress interface is copied to `tcpdump` first, then passes the
+   interface's `ingress` filters, where an action such as `pedit` can rewrite the DSCP.
+2. The router forwards it. On the egress interface, `clsact` egress filters run, then the root
+   qdisc's filters pick a band, and the packet waits in that band.
+3. It is copied to `tcpdump` only as the driver sends it, after every rewrite on this router.
+
+So a capture on the ingress interface shows the mark **before** this router changed anything, and a
+capture on the egress interface shows the mark **after** everything this router did. Two captures,
+one on each side of the router, bracket every rewrite on it.
+
+The `tos` field `tcpdump -v` prints is the whole second byte of the IPv4 header: the 6-bit DSCP
+followed by the 2-bit Explicit Congestion Notification (ECN) field. Divide by 4 to get the DSCP: `0xb8` is 184, 184 / 4 = 46 (EF);
+`0x88` is 136, 136 / 4 = 34 (`AF41`). A filter written as `ip_tos` value and mask compares that same
+byte after the mask: mask `0xfc` keeps the six DSCP bits and ignores ECN. A full worked table is in
+`qos-primer`.
+
+</details>
+
+## Part 1 — A method for QoS tickets
+
+### Find the busy queue, then follow one packet
+
+QoS faults rarely break anything. Every packet still arrives; some just arrive late, or not at all
+while something else gets through. So "is it up?" tells you nothing. Three questions do:
+
+1. **Where is the congestion?** QoS only acts at a queue that fills. Here that's `r1` eth2.
+2. **What does the packet look like when it reaches that queue?** Its DSCP there, not at the sender
+   or the far end, decides its treatment.
+3. **What did the queue do with it?** Which band, which filter, which counters moved.
+
+```mermaid
+flowchart TD
+  A["Reproduce it: a Tests entry"] --> B["Capture the mark on<br/>the way into the busy queue"]
+  B --> C["Read the filters:<br/>which band, which policer?"]
+  C --> D["Read the counters:<br/>sent, dropped, overlimits"]
+  D --> E["Change one thing, retest"]
+  E --> A
+```
+
+| Question | Where | Command |
+|---|---|---|
+| What mark does a packet carry? | any node | `tcpdump -lni <iface> -c 5 -v <filter>`: the `tos` value (`0xb8` EF, `0x88` `AF41`, `0x0` best effort) |
+| Where are marks rewritten? | each router | `tc -s filter show dev <iface> ingress` |
+| Which band does a mark go to, and is it policed? | `r1` | `tc -s filter show dev eth2 parent 10:` |
+| What is each band doing? | `r1` | `tc -s class show dev eth2` and `tc -s qdisc show dev eth2` |
+
+Counters only count. Read them before and after a test, and work with the difference.
+
+```bash on:r1
+tc -s class show dev eth2
+```
+
+```vendors
+ios-xe:
+  cmd: show policy-map interface GigabitEthernet0/0 output
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/qos/command/qos-cr-book/qos-s4.html
+```
+
+**Predict:** for each ticket, which of the three questions do you expect to answer it?
+
+## Part 2 — Ticket 1: the backup crawls
+
+```show
+title: How the backup should cross the line
+text: "Simulated. The design's path for a best-effort backup from the data LAN."
+simulate:
+  - {from: pc, to: r1, label: "backup", color: "#e8590c"}
+  - {path: [r1, r2, server], label: "best effort, band 10:3", color: "#2b8a3e", at: 0.9}
+```
+
+Reproduce it with **Nightly backup from pc (10 s)** in **Tests**, at a quiet time: nothing else
+running.
+
+```bash on:pc
+iperf3 -c 192.168.2.10 -t 10 -b 10M | grep -E 'sender|receiver'
+```
+
+**Predict:** if the backup were in band `10:3` with the line idle, what rate should it get?
+
+Then answer the method's three questions for one backup packet. Capture on `r1`'s data LAN side and
+its Wide Area Network (WAN) side while the backup runs, and read the bands' counters before and after.
+
+```bash on:r1
+timeout 5 tcpdump -lni eth2 -c 3 -v "tcp port 5201"
+```
+
+**Task 1.** Make the backup travel as the design says, without trusting the data LAN.
+
+**Close the ticket:** one sentence for Alex, and one for your team: what let this happen, and how
+would you notice it sooner next time?
+
+## Part 3 — Ticket 2: calls lose words
+
+```show
+title: How a call should cross the line
+text: "Simulated. The design's path for a call from the voice LAN."
+simulate:
+  - {from: phone, to: r1, label: "call", color: "#1c7ed6"}
+  - {path: [r1, r2, server], label: "EF, strict band 10:1", color: "#2b8a3e", at: 0.9}
+```
+
+Reproduce it with **A call from phone (5 s)**: 100 kilobits per second (kbit/s) of small packets,
+about what one uncompressed call uses with its headers. Run it with nothing else on the line, so that
+congestion can't be the cause.
+
+```bash on:phone
+iperf3 -u -c 192.168.2.10 -p 5203 -b 100k -l 200 -t 5 | grep receiver
+```
+
+The receiver line ends with lost/total datagrams. **Predict:** a call alone on an idle 4 Mbit/s line
+should lose how much?
+
+Then look at what stands between the call and the line: the filter that picks its band and anything
+attached to it. Compare the counters before and after one call.
+
+```bash on:r1
+tc -s filter show dev eth2 parent 10:
+```
+
+**Task 2.** Make a call from `phone` arrive with under 2% loss, and keep voice's strict band policed.
+
+**Close the ticket:** reception said the phones were replaced. What should the team that swapped them
+have told the network team, and what would you ask next time?
+
+## Part 4 — Ticket 3: transfers stop during the video
+
+```show
+title: How the line should be shared during the video
+text: "Simulated. The design's sharing between video and best effort when both are busy."
+simulate:
+  - {from: cam, to: r1, label: "video · AF41", color: "#1c7ed6"}
+  - {from: pc, to: r1, label: "transfer", color: "#e8590c", at: 0.3}
+  - {path: [r1, r2, server], label: "video: 60%", color: "#1c7ed6", at: 1.2}
+  - {path: [r1, r2, server], label: "transfer: 40%", color: "#e8590c", at: 1.6}
+```
+
+The all-hands video from the new room camera runs at about 5 Mbit/s, more than the line. Reproduce the
+complaint with **Upload from cam during the video**, which starts the video, then a transfer a second
+later.
+
+```bash on:cam
+iperf3 -u -c 192.168.2.10 -p 5202 -b 5M -t 9 --dscp AF41 >/dev/null & sleep 1
+timeout 7 iperf3 -c 192.168.2.10 -t 5 -b 10M | grep -E 'sender|receiver' || echo "no transfer completed"; wait
+```
+
+**Predict:** with weights of 60/40, what should the transfer get while the video runs?
+
+Read `r1`'s bands before and after, and compare the scheduler under class `1:10` with the design.
+
+```bash on:r1
+tc qdisc show dev eth2 parent 1:10
+```
+
+**Task 3.** Make a transfer keep moving during the video, while video keeps its own class.
+
+**Close the ticket:** the video loses packets now, too. Is that a new fault, or the design working?
+What would you tell the video team about their camera's settings?
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check qos-troubleshooting
+```
+
+The two **Baseline** checks must still pass when you finish: they confirm that voice and video kept
+their protection.
+
+## Further consideration
+
+1. Which of these three faults would a test plan, run on the day QoS went in, have caught? What would
+   that plan contain?
+2. Every fault here was invisible to "is it up?" checks. Which counters would you export to a
+   monitoring system for each class, and what alarm thresholds would you set?
+3. The provider's router `r2` could rewrite or police your marks too. How would you prove, from your
+   side only, whether a problem is in your queue or theirs?
+4. A new application asks for its own class. What questions do you ask before giving it one, and what
+   would you test before and after?
+
+## Reference
+
+- [RFC 2474 §7.1](https://www.rfc-editor.org/rfc/rfc2474#section-7.1): boundary nodes condition traffic entering the domain (Ticket 1)
+- [RFC 3246 §2.10, §3](https://www.rfc-editor.org/rfc/rfc3246): EF policing, and why a priority queue needs a limit (Tickets 2 and 3)
+- [RFC 4594 §4.1–4.3](https://www.rfc-editor.org/rfc/rfc4594): telephony and conferencing service classes, and sizing them (Tickets 2 and 3)
+- [RFC 7567](https://www.rfc-editor.org/rfc/rfc7567): active queue management recommendations (the design)
+- [tc-ets(8)](https://man7.org/linux/man-pages/man8/tc-ets.8.html), [tc-police(8)](https://man7.org/linux/man-pages/man8/tc-police.8.html), [tc-pedit(8)](https://man7.org/linux/man-pages/man8/tc-pedit.8.html), [tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html): the tools used here
+- [Cisco IOS QoS command reference, show commands](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/qos/command/qos-cr-book/qos-s4.html): `show policy-map interface`
+- [Linux kernel `net/sched/sch_htb.c`, `htb_change_class_mode()`](https://github.com/torvalds/linux/blob/master/net/sched/sch_htb.c): class and qdisc `overlimits` both count entries into the can't-send mode (Going deeper: what each counter counts)
+- [Linux kernel `net/core/dev.c`](https://github.com/torvalds/linux/blob/master/net/core/dev.c): packet taps run before `tc` ingress on receive, and after the egress filters and qdisc on send (Going deeper: where tcpdump sits)

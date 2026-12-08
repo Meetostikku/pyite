@@ -1,0 +1,175 @@
+title: "Multicast troubleshooting"
+level: expert
+duration: 90
+tags: [multicast, pim, igmp, msdp, bsr, rpf, ssm, troubleshooting, frr]
+summary: Work four tickets on a company TV network with an anycast RP pair, a branch office and a source-specific channel.
+objectives:
+  - Work from a viewer's symptom to its cause, hop by hop from the receiver towards the source
+  - Read group membership, RP mappings, RPF lookups and multicast routes to find where a tree stops
+  - Use captures to find faults that leave every router's state looking healthy
+  - Confirm each fix from the viewer's side, without breaking the RP design
+
+topology:
+  nodes:
+    src: {kind: host, config: src.sh, label: "src · streaming server", pos: [60, 220]}
+    r1: {kind: frr, config: r1.conf, label: "r1 · server's router", pos: [230, 220]}
+    r2: {kind: frr, config: r2.conf, label: "r2 · RP, BSR", pos: [400, 80]}
+    r3: {kind: frr, config: r3.conf, label: "r3 · RP", pos: [400, 360]}
+    r4: {kind: frr, config: r4.conf, label: "r4 · head office router", pos: [570, 220]}
+    h1: {kind: host, config: h1.sh, label: "h1 · head office set-top box", pos: [740, 160]}
+    r5: {kind: frr, config: r5.conf, label: "r5 · branch router", pos: [570, 440]}
+    h2: {kind: host, config: h2.sh, label: "h2 · branch set-top box", pos: [740, 440]}
+  links:
+    - src:eth1 -- r1:eth1
+    - r1:eth2 -- r2:eth1
+    - r1:eth3 -- r3:eth1
+    - r2:eth2 -- r4:eth1
+    - r3:eth2 -- r4:eth2
+    - r4:eth3 -- h1:eth1
+    - r4:eth4 -- r5:eth1
+    - r3:eth3 -- r5:eth2
+    - r5:eth3 -- h2:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: the streaming server's LAN
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: src, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r1 ↔ r3 (cost 20 from r1)
+    hosts:
+      - {ip: 10.0.2.0, node: r1, iface: eth3}
+      - {ip: 10.0.2.1, node: r3, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: r2 ↔ r4 (cost 20 from r4)
+    hosts:
+      - {ip: 10.0.3.0, node: r2, iface: eth2}
+      - {ip: 10.0.3.1, node: r4, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: r3 ↔ r4
+    hosts:
+      - {ip: 10.0.4.0, node: r3, iface: eth2}
+      - {ip: 10.0.4.1, node: r4, iface: eth2}
+  - prefix: 10.0.5.0/31
+    use: p2p
+    description: r4 ↔ r5, the branch's first link
+    hosts:
+      - {ip: 10.0.5.0, node: r4, iface: eth4}
+      - {ip: 10.0.5.1, node: r5, iface: eth1}
+  - prefix: 10.0.6.0/31
+    use: p2p
+    description: r3 ↔ r5, the branch's new link
+    hosts:
+      - {ip: 10.0.6.0, node: r3, iface: eth3}
+      - {ip: 10.0.6.1, node: r5, iface: eth2}
+  - prefix: 192.168.4.0/24
+    use: lan
+    description: head-office viewers
+    hosts:
+      - {ip: 192.168.4.1, node: r4, iface: eth3}
+      - {ip: 192.168.4.10, node: h1, iface: eth1}
+  - prefix: 192.168.5.0/24
+    use: lan
+    description: branch viewers
+    hosts:
+      - {ip: 192.168.5.1, node: r5, iface: eth3}
+      - {ip: 192.168.5.10, node: h2, iface: eth1}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: router loopbacks
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+      - {ip: 10.255.0.3, node: r3, iface: lo}
+      - {ip: 10.255.0.4, node: r4, iface: lo}
+      - {ip: 10.255.0.5, node: r5, iface: lo}
+  - prefix: 10.255.0.100/32
+    use: loopback
+    description: the anycast RP address, on r2 and r3
+    hosts:
+      - {ip: 10.255.0.100, node: r2, iface: lo}
+      - {ip: 10.255.0.100, node: r3, iface: lo}
+  - prefix: 239.0.0.0/8
+    use: multicast
+    description: "the company's channels: 239.1.1.1 all-hands, 239.1.1.9 lobby camera, 239.2.2.2 sales"
+  - prefix: 232.0.0.0/8
+    use: multicast
+    description: "source-specific channels: 232.1.1.1 news, from src"
+
+checks:
+  - name: "Task 1: the sales channel 239.2.2.2 reaches h1"
+    node: h1
+    via: sh
+    cmd: timeout 5 tcpdump -ni eth1 -c 5 src 192.168.1.10 and dst 239.2.2.2 2>&1 | grep -o "5 packets captured"
+    contains: "5 packets captured"
+    hint: "Start at r4 and walk towards src: at which router does the state for 239.2.2.2 stop looking like the state for 239.1.1.1?"
+  - name: "Task 2: the all-hands channel reaches h2 at the branch"
+    node: h2
+    via: sh
+    cmd: timeout 5 tcpdump -ni eth1 -c 5 src 192.168.1.10 and dst 239.1.1.1 2>&1 | grep -o "5 packets captured"
+    contains: "5 packets captured"
+    hint: "Compare show ip mroute and show ip pim upstream on r5 with the same commands on r4."
+  - name: "Task 3: the lobby camera 239.1.1.9 reaches h1"
+    node: h1
+    via: sh
+    cmd: timeout 5 tcpdump -ni eth1 -c 5 src 192.168.1.10 and dst 239.1.1.9 2>&1 | grep -o "5 packets captured"
+    contains: "5 packets captured"
+    hint: "Capture the camera's packets with tcpdump -v on each hop from src to h1, and compare their headers with the all-hands channel's."
+  - name: "Task 4: the news channel (192.168.1.10, 232.1.1.1) reaches h1"
+    node: h1
+    via: sh
+    cmd: timeout 5 tcpdump -ni eth1 -c 5 src 192.168.1.10 and dst 232.1.1.1 2>&1 | grep -o "5 packets captured"
+    contains: "5 packets captured"
+    hint: "Capture IGMP on h1's LAN and compare what h1 says with what a source-specific join needs."
+
+  - name: "Baseline: the all-hands channel reaches h1 at head office"
+    node: h1
+    via: sh
+    cmd: timeout 5 tcpdump -ni eth1 -c 5 src 192.168.1.10 and dst 239.1.1.1 2>&1 | grep -o "5 packets captured"
+    contains: "5 packets captured"
+    hint: "show ip mroute 239.1.1.1 on r4, r3 and r1."
+  - name: "Baseline: r4 still learns its RPs from the bootstrap router"
+    node: r4
+    via: sh
+    cmd: 'vtysh -c "show ip pim rp-info json" | jq -e "[.[][]? | .source] | (length > 0) and all(. == \"BSR\")" >/dev/null && vtysh -c "show ip pim bsr" | grep -q "address: 10.255.0" && echo DESIGN'
+    contains: DESIGN
+    hint: "Fix the cause, not the design: every router learns the RP from the bootstrap router, as the Scenario says."
+  - name: "Baseline: r2 and r3 share sources over MSDP"
+    node: r2
+    cmd: show ip msdp peer json
+    jq: '.["10.255.0.3"].state // "none"'
+    equals: "established"
+    hint: "show ip msdp peer on r2 and r3."
+
+tests:
+  - name: "Head office: what reaches h1? (5 s)"
+    node: h1
+    cmd: "timeout 5 tcpdump -lni eth1 udp and src 192.168.1.10 2>/dev/null | awk '{print $5}' | cut -d. -f1-4 | grep . | sort | uniq -c"
+    description: Packets from src arriving at h1 in 5 seconds, counted per channel. About 50 each is healthy.
+  - name: "Branch: what reaches h2? (5 s)"
+    node: h2
+    cmd: "timeout 5 tcpdump -lni eth1 udp and src 192.168.1.10 2>/dev/null | awk '{print $5}' | cut -d. -f1-4 | grep . | sort | uniq -c"
+    description: The same count at the branch.
+  - name: "Tune h1 in again and watch IGMP (20 s)"
+    node: h1
+    cmd: viewers restart; timeout 20 tcpdump -lnvi eth1 igmp
+    description: h1 leaves and rejoins every channel in /etc/viewers. Its reports, and r4's queries, on h1's LAN.
+  - name: "PIM messages on r5 (60 s)"
+    node: r5
+    cmd: timeout 60 tcpdump -lni any pim
+    description: Hellos, joins and bootstrap messages in and out of the branch router.
+  - name: "Leaving src (5 s)"
+    node: r1
+    cmd: timeout 5 tcpdump -lnvi eth1 -c 8 src 192.168.1.10
+    description: The streams as src sends them, with their IP headers.

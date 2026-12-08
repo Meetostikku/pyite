@@ -1,0 +1,43 @@
+title: "Label distribution, LIB vs LFIB, and Push/Swap/PHP"
+duration: 20
+summary: Extend LDP across the full four-router core, compare the RIB, LIB, and LFIB, and observe label push, swap, and Penultimate Hop Popping on the wire.
+objectives:
+  - Bring up LDP across all transit core links in an IS-IS backbone
+  - Distinguish the RIB/FIB, LIB (Liberal Retention), and LFIB (active ILM to NHLFE)
+  - Verify ingress push, transit swap, and Penultimate Hop Popping (Implicit Null) in Linux and packet captures
+
+checks:
+  - name: "Task 1: p1 has OPERATIONAL LDP sessions to both pe1 and p2"
+    node: p1
+    cmd: show mpls ldp neighbor json
+    jq: '[.neighbors[] | select(.state=="OPERATIONAL") | .neighborId] | sort | join(",")'
+    equals: "10.255.0.1,10.255.0.3"
+    hint: Check `show mpls ldp neighbor` on p1 and verify eth2 is enabled under `mpls ldp` address-family ipv4.
+
+  - name: "Task 1: pe2 has an OPERATIONAL LDP session to p2 (10.255.0.3)"
+    node: pe2
+    cmd: show mpls ldp neighbor json
+    jq: '[.neighbors[] | select(.neighborId=="10.255.0.3" and .state=="OPERATIONAL")] | length'
+    equals: 1
+    hint: Check `show mpls ldp discovery` and `show mpls ldp neighbor` on p2 and pe2.
+
+  - name: "Task 1: pe1 pushes an MPLS label for 192.168.2.0/24 in the kernel FIB"
+    node: pe1
+    via: sh
+    cmd: ip route show 192.168.2.0/24
+    contains: "encap mpls"
+    hint: Check `show mpls ldp ipv4 binding` on pe1 and `ip route show 192.168.2.0/24` in pe1's shell.
+
+  - name: "Task 1: p1 programs an active LFIB swap for 192.168.2.0/24 via p2"
+    node: p1
+    cmd: show mpls ldp ipv4 binding json
+    jq: '[.bindings[] | select(.prefix=="192.168.2.0/24" and .inUse==1 and .neighborId=="10.255.0.3" and (.remoteLabel | test("^[0-9]+$")))] | length'
+    equals: 1
+    hint: Check `show mpls ldp ipv4 binding` and `show mpls table` on p1.
+
+  - name: "Task 1: p2 programs PHP (imp-null) for 192.168.2.0/24 toward pe2"
+    node: p2
+    cmd: show mpls ldp ipv4 binding json
+    jq: '[.bindings[] | select(.prefix=="192.168.2.0/24" and .inUse==1 and .remoteLabel=="imp-null")] | length'
+    equals: 1
+    hint: Check `show mpls ldp ipv4 binding` on p2 for prefix 192.168.2.0/24.

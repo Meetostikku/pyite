@@ -1,0 +1,68 @@
+title: "A VPC built by hand"
+level: advanced
+tags: [cloud, aws, azure, google-cloud, vpc, proxy-arp, route-table, internet-gateway, nat-gateway, security-group, network-acl, nftables, conntrack, load-balancer, haproxy]
+summary: Build a cloud virtual network out of Linux pieces, one construct per lab — subnets with no layer 2, route tables, an internet gateway and a NAT gateway, security groups and network ACLs, then layer 4 and layer 7 load balancers, and compare each with the real AWS, Azure and Google Cloud service.
+
+topology:
+  nodes:
+    inet:    {kind: host, config: inet.sh, label: "Internet server", pos: [380, 40]}
+    igw:     {kind: host, config: igw.sh, label: "internet gateway", pos: [380, 150]}
+    vrouter: {kind: host, config: vrouter.sh, label: "VPC router (the SDN)", pos: [380, 280]}
+    web1:    {kind: host, config: web1.sh, label: "public · 10.20.1.10", pos: [120, 420]}
+    natgw:   {kind: host, config: natgw.sh, label: "public · NAT gateway", pos: [250, 440]}
+    lb:      {kind: host, image: "pyite/host:latest", config: lb.sh, label: "public · load balancer", pos: [380, 460]}
+    app1:    {kind: host, config: app1.sh, label: "private · 10.20.2.10", pos: [530, 440]}
+    app2:    {kind: host, config: app2.sh, label: "private · 10.20.2.11", pos: [650, 420]}
+  links:
+    - vrouter:eth1 -- web1:eth1
+    - vrouter:eth2 -- natgw:eth1
+    - vrouter:eth3 -- lb:eth1
+    - vrouter:eth4 -- app1:eth1
+    - vrouter:eth5 -- app2:eth1
+    - vrouter:eth6 -- igw:eth1
+    - igw:eth2 -- inet:eth1
+
+ipam:
+  - prefix: 10.20.1.0/24
+    use: lan
+    description: Public subnet. Every VM has its own link to the VPC router, which holds .1 on each.
+    hosts:
+      - {ip: 10.20.1.10, node: web1, iface: eth1}
+      - {ip: 10.20.1.20, node: natgw, iface: eth1}
+      - {ip: 10.20.1.30, node: lb, iface: eth1}
+  - prefix: 10.20.2.0/24
+    use: lan
+    description: Private subnet (built in the first lab)
+    hosts:
+      - {ip: 10.20.2.10, node: app1, iface: eth1}
+      - {ip: 10.20.2.11, node: app2, iface: eth1}
+  - prefix: 10.20.255.0/31
+    use: p2p
+    description: VPC router to internet gateway (an attachment, invisible in a real cloud)
+    hosts:
+      - {ip: 10.20.255.0, node: vrouter, iface: eth6}
+      - {ip: 10.20.255.1, node: igw, iface: eth1}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: The Internet
+    hosts:
+      - {ip: 203.0.113.1, node: igw, iface: eth2}
+      - {ip: 203.0.113.10, node: inet, iface: eth1}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: The provider's public (elastic) IP addresses, translated by the internet gateway; no interface holds them
+    note: true
+
+tests:
+  - name: "app1 pings app2 (same subnet, routed)"
+    node: app1
+    cmd: ping -c 2 -W 1 10.20.2.11
+    description: Two pings inside the private subnet. Look at the TTL, and at app1's neighbour table afterwards.
+  - name: "web1 asks the Internet server who it is"
+    node: web1
+    cmd: curl -s -m 3 http://203.0.113.10:8080/
+    description: The Internet server answers with the source address it saw.
+  - name: "The Internet server's log"
+    node: inet
+    cmd: tail -n 5 /var/log/whoami.log
+    description: The last five clients the Internet server saw, with the source address and port of each.

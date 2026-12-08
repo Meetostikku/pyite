@@ -1,0 +1,106 @@
+title: "YANG: the model behind the CLI"
+level: intermediate
+duration: 45
+tags: [automation, yang, datastore, candidate, running, operational, transactions, mgmtd, frr]
+summary: Read FRR's YANG tree through mgmtd, compare configuration against live operational state, and apply all-or-nothing transactions through the candidate datastore.
+objectives:
+  - Navigate a YANG tree of containers, lists, keys and leaves with mgmtd and read it as JSON
+  - Distinguish configuration (running) from operational state on a live link, and spot what the model does not cover
+  - Stage a change that spans two daemons in the candidate datastore and apply it as one atomic commit
+  - Watch YANG validation reject a broken edit without altering running configuration
+
+topology:
+  defaults: {kind: frr}
+  nodes:
+    r1:
+      config: r1.conf
+      label: "r1 · AS65001 · FRR"
+      pos: [160, 180]
+      exec: [ip link set eth1 mtu 1500, ip link set eth2 mtu 1500, ip link add lo0 type dummy]
+    r2:
+      config: r2.conf
+      label: "r2 · AS65002 · FRR"
+      pos: [460, 180]
+      exec: [ip link set eth1 mtu 1500, ip link set eth2 mtu 1500]
+  links:
+    - r1:eth1 -- r2:eth1
+    - r1:eth2 -- r2:eth2
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 primary link (eth1, active at start)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth1}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r1 ↔ r2 backup link (eth2, enabled on r1 in Task 2)
+    hosts:
+      - {ip: 10.0.2.0, node: r1, iface: eth2}
+      - {ip: 10.0.2.1, node: r2, iface: eth2}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 lo loopback
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 lo loopback
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+  - prefix: 10.255.10.1/32
+    use: loopback
+    description: r1 lo0 loopback (configured atomically in Task 3)
+    hosts:
+      - {ip: 10.255.10.1, node: r1, iface: lo0}
+
+checks:
+  - name: "Task 1: r1 eth1 has description primary-to-r2 in the running datastore"
+    node: r1
+    cmd: show mgmt datastore-contents running xpath /frr-interface:lib/interface[name="eth1"]/description json
+    jq: '.["frr-interface:description"] // ""'
+    equals: "primary-to-r2"
+    hint: "Read show mgmt datastore-contents candidate and running for eth1 on r1. Is the change still waiting in the candidate?"
+  - name: "Task 2: r1 eth2 is operationally up"
+    node: r1
+    cmd: show interface eth2 json
+    jq: '.eth2.operationalStatus // ""'
+    equals: "up"
+    hint: "Compare the enabled leaf in r1's running datastore with what show interface eth2 says."
+  - name: "Task 2: r1 reaches r2 over the backup link 10.0.2.0/31"
+    node: r1
+    via: sh
+    cmd: ping -c2 -W1 10.0.2.1
+    contains: " 0% packet loss"
+    hint: "Does eth2 on r1 have 10.0.2.0/31, and is it enabled?"
+  - name: "Task 3: r1 lo0 carries 10.255.10.1/32 and is enabled in the running datastore"
+    node: r1
+    cmd: show mgmt datastore-contents running xpath /frr-interface:lib/interface[name="lo0"] json
+    jq: '(.["frr-interface:interface"][0]["frr-zebra:zebra"] // {}) | ((.["ipv4-addrs"] // []) | map(.ip) | index("10.255.10.1") != null) and (.enabled == true)'
+    equals: "true"
+    hint: "Read show mgmt datastore-contents running xpath for lo0 on r1. Which leaves are missing?"
+  - name: "Task 3: r1 has a static route to r2's loopback 10.255.0.2/32 via the backup link"
+    node: r1
+    cmd: show ip route 10.255.0.2/32 json
+    jq: '[.["10.255.0.2/32"][]? | select(.protocol == "static" and .installed == true) | .nexthops[].ip] | index("10.0.2.1") != null'
+    equals: "true"
+    hint: "Check /frr-routing:routing in r1's running datastore, and whether the next hop 10.0.2.1 is reachable."
+
+tests:
+  - name: "Ping r2 primary link (10.0.1.1)"
+    node: r1
+    cmd: ping -c3 -W1 10.0.1.1
+    description: "The primary r1–r2 link works from the start."
+  - name: "Ping r2 backup link (10.0.2.1)"
+    node: r1
+    cmd: ping -c3 -W1 10.0.2.1
+    description: "Fails before Task 2; succeeds once r1 enables eth2 with 10.0.2.0/31."
+  - name: "r1 eth1 from the running datastore as JSON"
+    node: r1
+    cmd: vtysh -c 'show mgmt datastore-contents running xpath /frr-interface:lib/interface[name="eth1"] json'
+    description: "r1's eth1 configuration, read from the running datastore as YANG JSON."
+  - name: "r1 commit history"
+    node: r1
+    cmd: vtysh -c 'show mgmt commit-history'
+    description: "Every commit mgmtd has applied on r1, newest first."

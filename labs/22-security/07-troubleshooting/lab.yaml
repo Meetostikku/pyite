@@ -1,0 +1,109 @@
+title: "Network security troubleshooting"
+level: advanced
+duration: 75
+tags: [security, troubleshooting, 802.1x, radius, freeradius, hostapd, suricata, ids, nftables, conntrack, frr]
+summary: Work three tickets on a small office secured the way this module built it, an 802.1X port, an IDS on a mirrored uplink and a zone firewall, from the symptom to the cause.
+objectives:
+  - Follow an 802.1X login across the supplicant, the switch and the RADIUS server, and find the device that stops answering
+  - Prove whether an IDS saw traffic before blaming its rules, and read a rule exactly as Suricata does
+  - Read a firewall's counters and drop log to find which rule decided, in both directions of a connection
+  - Fix a security control without switching the policy off
+
+topology:
+  nodes:
+    pc1: {kind: host, role: attacker, config: pc1.sh, label: "pc1 · staff laptop", pos: [80, 120]}
+    sw1: {kind: host, config: sw1.sh, label: "sw1 · access switch", pos: [280, 200]}
+    radius: {kind: host, config: radius.sh, label: "radius · FreeRADIUS", pos: [80, 300]}
+    ids: {kind: host, config: ids.sh, label: "ids · Suricata", pos: [280, 380]}
+    fw:
+      kind: frr
+      config: fw.conf
+      init: fw-init.sh
+      label: "fw · zone firewall"
+      pos: [480, 200]
+      exec: ["ip route del default dev eth0"]
+    srv1: {kind: host, config: srv1.sh, label: "srv1 · web server", pos: [680, 200]}
+  links:
+    - pc1:eth1 -- sw1:eth2
+    - sw1:eth4 -- radius:eth1
+    - sw1:eth3 -- ids:eth1
+    - sw1:eth1 -- fw:eth1
+    - fw:eth2 -- srv1:eth1
+
+ipam:
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: staff LAN, with the switch's management address and the RADIUS server
+    hosts:
+      - {ip: 192.168.10.1, node: fw, iface: eth1}
+      - {ip: 192.168.10.2, node: sw1, iface: br0}
+      - {ip: 192.168.10.5, node: radius, iface: eth1}
+      - {ip: 192.168.10.10, node: pc1, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: server network
+    hosts:
+      - {ip: 192.168.20.1, node: fw, iface: eth2}
+      - {ip: 192.168.20.10, node: srv1, iface: eth1}
+
+checks:
+  - name: "Task 1: pc1 logs in, and sw1 opens its port for pc1 only"
+    node: sw1
+    cmd: "hostapd_cli -i eth2 all_sta 2>&1 | grep -E 'flags|UserName'; bridge fdb show dev eth2 | grep static"
+    regex: "flags=\\[AUTHORIZED\\][\\s\\S]*dot1xAuthSessionUserName=alice[\\s\\S]*02:00:00:00:00:10 .*static"
+    hint: Follow one login from pc1 (wpa_cli status) through sw1 (/var/log/hostapd.log) to radius (/var/log/radius/radius.log). Where does it stop?
+  - name: "Baseline: pc1's port stays locked"
+    baseline: true
+    node: sw1
+    cmd: "bridge -d -j link show dev eth2 | jq -r '.[0] | \"locked=\\(.locked) learning=\\(.learning)\"'"
+    contains: "locked=true learning=false"
+    hint: The port must stay locked; open it by logging in, not by unlocking it.
+  - name: "Task 2: the pentest scan raises the scan alert"
+    node: ids
+    attack: "Pentest: SYN scan of srv1"
+    pause: 4
+    cmd: "grep '1:1000002:' /var/log/suricata/fast.log | grep '192.168.10.10:' | tail -1"
+    regex: "\\[1:1000002:\\d+\\][\\s\\S]*192\\.168\\.10\\.10:\\d+ -> 192\\.168\\.20\\.10"
+    hint: First prove ids receives the scan's packets (tcpdump on its eth1), then read the rule the way Suricata matches it.
+  - name: "Task 3: pc1 gets srv1's web page"
+    node: pc1
+    cmd: curl -s -m 4 -o /dev/null -w 'HTTP %{http_code}\n' http://192.168.20.10/
+    regex: "HTTP [2-4]\\d\\d"
+    hint: Watch fw's counters (nft list ruleset) and its drop log (tcpdump -lni nflog:1) while pc1 tries. Which packet is dropped, in which direction?
+  - name: "Baseline: staff still can't reach srv1's SSH"
+    baseline: true
+    node: pc1
+    cmd: "timeout 3 bash -c '</dev/tcp/192.168.20.10/22' 2>/dev/null && echo 'ssh open' || echo 'ssh blocked'"
+    contains: "ssh blocked"
+    hint: The zone policy allows the staff LAN web and ping to srv1 only. Fix the firewall without opening more.
+
+tests:
+  - name: "pc1: supplicant status"
+    node: pc1
+    cmd: "wpa_cli -i eth1 status 2>&1 | grep -E 'PAE|PortStatus|EAP state|selectedMethod' || echo 'wpa_supplicant is not running'"
+    description: pc1's 802.1X state machine.
+  - name: "sw1: 802.1X sessions and pc1's port"
+    node: sw1
+    cmd: "hostapd_cli -i eth2 all_sta 2>&1 | grep -E '^[0-9a-f]{2}:|flags|UserName|Backend'; bridge fdb show dev eth2 | grep -v permanent"
+    description: Stations hostapd knows on eth2, its RADIUS counters, and the port's static entries.
+  - name: "radius: last log lines"
+    node: radius
+    cmd: tail -n 8 /var/log/radius/radius.log
+    description: FreeRADIUS's own log.
+  - name: "Pentest: SYN scan of srv1"
+    node: pc1
+    attack: true
+    cmd: "python3 -c \"from scapy.all import *; conf.verb=0; send([IP(src='192.168.10.10',dst='192.168.20.10')/TCP(sport=40010,dport=p,flags='S') for p in (21,22,23,25,80,110,139,443,445,3306,3389,8080)], inter=0.02); print('12 SYNs sent')\""
+    description: The authorised pentest, twelve SYNs to common ports on srv1, from pc1.
+  - name: "ids: latest alerts"
+    node: ids
+    cmd: "tail -n 6 /var/log/suricata/fast.log 2>/dev/null || echo 'no alerts yet'"
+    description: The last lines of Suricata's fast.log.
+  - name: "pc1 browses srv1"
+    node: pc1
+    cmd: curl -s -m 4 -o /dev/null -w 'HTTP %{http_code}\n' http://192.168.20.10/
+    description: One web request to srv1.
+  - name: "fw: ruleset with counters"
+    node: fw
+    cmd: nft list ruleset
+    description: fw's rules, with packet counters.

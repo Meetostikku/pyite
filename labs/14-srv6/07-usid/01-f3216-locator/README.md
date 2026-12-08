@@ -1,0 +1,384 @@
+# Why 128-bit SIDs are costly, and how F3216 NEXT-C-SID packs them
+
+## Scenario
+
+Five FRRouting (FRR) routers connect `h1` (`2001:db8:1::10`) to `h2` (`2001:db8:2::10`) over an Internet Protocol version 6 (IPv6) Intermediate System to Intermediate System (IS-IS) backbone. The south path (`r1–r4–r5`, metric 10) is shortest, while the north path (`r1–r2–r3–r5`, metric 30) is a three-hop traffic-engineering path. No Segment Routing over IPv6 (SRv6) is configured yet; in this lab you deploy **micro-Segment Identifiers (uSIDs)** using the **Format 32-bit Block / 16-bit uSID (F3216) NEXT Compressed SID (NEXT-C-SID)** format on all five routers.
+
+| Node | Role | Loopback | uSID locator (`F3216`) | Node uSID |
+|------|------|----------|------------------------|-----------|
+| `r1` | West edge | `2001:db8:ffff::1/128` | `fc00:0:1::/48` | `0001` |
+| `r2` | North hop 1 | `2001:db8:ffff::2/128` | `fc00:0:2::/48` | `0002` |
+| `r3` | North hop 2 | `2001:db8:ffff::3/128` | `fc00:0:3::/48` | `0003` |
+| `r4` | South shortest (m5) | `2001:db8:ffff::4/128` | `fc00:0:4::/48` | `0004` |
+| `r5` | East edge | `2001:db8:ffff::5/128` | `fc00:0:5::/48` | `0005` |
+
+## Concepts for this lab
+
+For the full walkthrough of SRv6 compression, Global versus Local ID Blocks, and multi-carrier chaining, read `srv6-reading-usid-compression`. Everything you need for this series' first step is taught here.
+
+### Why 128-bit SIDs strain packet size and hardware parsers
+
+In classic SRv6, every waypoint consumes a full 128-bit (16-byte) IPv6 address inside a Segment Routing Header (SRH). Steering across 3 hops (`r2`, `r3`, `r5`) with `H.Encaps` requires a 40-byte outer IPv6 header plus a 56-byte SRH (`8 + 3 × 16`) = **96 bytes of overhead**, and a 6-hop Traffic Engineering (TE) path burns 144 bytes. That overhead consumes significant link capacity on small voice or Transmission Control Protocol (TCP) acknowledgment packets and eats into Maximum Transmission Unit (MTU) headroom.
+
+Header depth also stresses forwarding hardware. Switching chips (Application-Specific Integrated Circuits, ASICs) read a limited number of bytes from the start of each packet, and that limit depends on the chip. If a long SRH pushes the inner IP and TCP or User Datagram Protocol (UDP) headers beyond it, Equal-Cost Multi-Path (ECMP) hashing and port-based access lists stop seeing them. Worse, classic SIDs are full of redundancy: every 128-bit SID in this domain repeats the same 32-bit Locator Block (`fc00:0000`) and 64 bits of zero padding (RFC 9800 §3).
+
+Step through the same north path written both ways on this lab's routers.
+
+```show
+title: 96 bytes versus 40 bytes on the north path
+text: Step through r1 steering h1's packet over r2 and r3 to r5, first with classic SIDs, then with one uSID carrier.
+tables:
+  "Header bytes r1 adds":
+    columns: [encoding, outer IPv6, SRH, total]
+    rows: []
+simulate:
+  - caption: Classic SRv6. r1 adds a 40-byte outer IPv6 header and a 56-byte SRH listing three full SIDs; each repeats the block fc00:0000 and 64 zero bits.
+    tables: {"Header bytes r1 adds": {set: [[classic H.Encaps, "40", "56", "96"]]}}
+    send:
+      - path: [h1, r1, r2]
+        label: "outer + SRH, 3 SIDs"
+        color: "#e8590c"
+        pdu: {proto: IPv6 + SRH, Src: "2001:db8:1::10", Dst: "fc00:0:2::", Segments Left: 2, "List [2]": "fc00:0:2::", "List [1]": "fc00:0:3::", "List [0]": "fc00:0:5:fe06::", Overhead: 96 bytes}
+        tag: [Dst, Overhead]
+  - caption: F3216 uSID. The block is written once and the three instructions plus the decap function fit in one destination address. No SRH is needed.
+    tables: {"Header bytes r1 adds": {set: [[uSID carrier, "40", none, "40"]]}}
+    send:
+      - path: [h1, r1, r2]
+        label: "dst fc00:0:2:3:5:fe06::"
+        color: "#2b8a3e"
+        pdu: {proto: IPv6 (no SRH), Dst: "fc00:0:2:3:5:fe06::", Next Header: 41 (IPv6), Overhead: 40 bytes}
+        tag: [Dst, Overhead]
+```
+
+### F3216 uSID carriers and shift-and-forward (RFC 9800)
+
+**Request for Comments (RFC) 9800** (**Compressed SRv6 Segment List Encoding**) eliminates that repetition. In the **F3216** format (32-bit Locator Block + 16-bit uSIDs), a single 128-bit IPv6 address — called a **uSID carrier** (or Compressed SID, C-SID, container) — holds the shared 32-bit Block (`fc00:0000`) once, followed by up to **six** 16-bit micro-instructions:
+
+```mermaid
+block-beta
+  columns 7
+  B["Block (32 b)<br/>fc00:0000"]:1
+  U1["uSID 1 (16 b)<br/>0002 (r2)"]:1
+  U2["uSID 2 (16 b)<br/>0003 (r3)"]:1
+  U3["uSID 3 (16 b)<br/>0005 (r5)"]:1
+  U4["uSID 4 (16 b)<br/>fe06 (uDT6)"]:1
+  U5["uSID 5<br/>0000"]:1
+  U6["uSID 6<br/>0000"]:1
+```
+
+Written in standard IPv6 hexadecimal notation, that entire four-instruction program is one IPv6 address: **`fc00:0:2:3:5:fe06::`**.
+
+Each router advertises its `/48` locator (`fc00:0:2::/48` on `r2`) with an `End` SID that has the **NEXT-C-SID** flavor, called **`uN`** (micro-Node; RFC 9800 names it `End with NEXT-CSID`, behavior code 43). When a packet addressed to `fc00:0:2:3:5:fe06::` arrives at `r2`, `r2` executes **shift-and-forward** (RFC 9800 §4.1.1):
+
+1. It checks that something follows its own uSID: the bits after `0002` (the SID's **argument**, bits 48–127) are `0003:0005:fe06:0000:0000`, not zero.
+2. It keeps the 32-bit Locator Block (`fc00:0000`) intact and moves the argument 16 bits to the left, over `0002`, then zero-fills the last 16 bits. The destination becomes **`fc00:0:3:5:fe06::`**.
+3. It decrements the outer Hop Limit by 1, like any router (and drops the packet with ICMPv6 Time Exceeded if the Hop Limit was 1).
+4. It looks up `fc00:0:3:5:fe06::` in its ordinary IPv6 Forwarding Information Base (FIB), matches `fc00:0:3::/48` and forwards the packet toward `r3`.
+
+Think of a uSID carrier like a stack of sticky notes peeled off one at a time from the same address field: no SRH is needed for up to 6 micro-SIDs. If a path needs more than 6, the headend puts the next carriers in an SRH. The router whose uSID is the last one in the carrier receives an address with nothing but zeros after its own uSID (the **end of the container**). With nothing to shift, it runs plain `End`: it decrements `Segments Left` and copies the next carrier from the SRH into the destination address.
+
+Step through the carrier as it crosses the north path, one shift per router.
+
+```show
+title: Shift-and-forward on r2, r3 and r5
+text: "Step through fc00:0:2:3:5:fe06:: losing its leading uSID at each router that owns it."
+tables:
+  "Destination address":
+    columns: [egress router, address]
+    rows: []
+simulate:
+  - caption: r1 is not in the program. It matches fc00:0:2::/48 by ordinary longest-prefix match and sends the packet out eth1 toward r2.
+    ports: {r1:eth1: {text: "LPM fc00:0:2::/48", tone: ok}}
+    send: [{path: [h1, r1, r2], label: "fc00:0:2:3:5:fe06::", color: "#2b8a3e", pdu: {proto: IPv6, Dst: "fc00:0:2:3:5:fe06::", Active uSID: "0002"}, tag: [Dst]}]
+    tables: {"Destination address": {set: [[r1, "fc00:0:2:3:5:fe06::"]]}}
+  - caption: r2 matches its own /48 uN route. It keeps fc00:0000, shifts the other 96 bits left by 16, zero-fills the last slot and looks up the new address.
+    ports: {r2:eth2: {text: "uN shift", tone: ok}}
+    send: [{path: [r2, r3], label: "fc00:0:3:5:fe06::", color: "#2b8a3e", pdu: {proto: IPv6, Dst: "fc00:0:3:5:fe06::", Active uSID: "0003"}, new: [Dst, Active uSID], tag: [Dst]}]
+    tables: {"Destination address": {set: [[r2, "fc00:0:3:5:fe06::"]]}}
+  - caption: r3 does the same. The address now leads with r5's uSID, so it goes out eth2 toward r5.
+    ports: {r3:eth2: {text: "uN shift", tone: ok}}
+    send: [{path: [r3, r5], label: "fc00:0:5:fe06::", color: "#2b8a3e", pdu: {proto: IPv6, Dst: "fc00:0:5:fe06::", Active uSID: "0005"}, new: [Dst, Active uSID], tag: [Dst]}]
+    tables: {"Destination address": {set: [[r3, "fc00:0:5:fe06::"]]}}
+  - caption: At r5 the next uSID, fe06, is a decapsulation function. The next lab programs it; for now the point is that two routers each peeled one 16-bit note off the same address.
+```
+
+### Why `/48` instead of `/128`, and reading `ip -6 route show`
+
+In classic SRv6, `r2`'s local `End` route was a `/128` (`fc00:0:2::/128`) because bits 48–127 were always zero. With uSID, bits 48–127 carry the *remaining* micro-instructions (`0003:0005:fe06::`), so `r2` must program its `uN` route as a **`/48`** (`fc00:0:2::/48`) to match any carrier whose active slot is `0002`. Meanwhile, any transit router not in the carrier (like `r1`) still forwards `fc00:0:2:3:5:fe06::` by ordinary `/48` Longest-Prefix Match (LPM) without even supporting uSID.
+
+In the control plane, configuring `format usid-f3216` and `behavior usid` in Zebra and binding `locator MAIN` under `router isis core` makes IS-IS flood `fc00:0:2::/48` in an **SRv6 Locator Type-Length-Value (TLV)**, type 27 (RFC 9352 §7.1). Inside it, an **SRv6 End SID sub-TLV** (type 5, RFC 9352 §7.2) carries the SID and its endpoint behavior, `uN`, and an optional **SID Structure sub-sub-TLV** (type 1, RFC 9352 §9) carries the bit lengths. FRR copies those lengths from the locator configuration, `32/16/16/0`. Every other router learns `/48` reachability to `r2` and that `r2` performs 16-bit shifts on arriving carriers.
+
+RFC 9352 §5 adds one rule that explains the routing tables you'll read: a router MUST NOT install another node's SIDs in its forwarding plane. It installs only the locator, a normal route to `fc00:0:2::/48`, and reaches every SID of `r2` through that covering prefix. Only `r2` itself installs the `seg6local` route that performs the shift.
+
+Step through r2's locator flooding through the IS-IS backbone.
+
+```show
+title: r2 advertises its uN locator in IS-IS
+text: Step through r2's Link State PDU carrying Locator TLV 27 and what every other router installs.
+tables:
+  "Route to fc00:0:2::/48":
+    columns: [router, installed as]
+    rows: []
+simulate:
+  - caption: r2 floods a Link State PDU (LSP) with Locator TLV 27 for fc00:0:2::/48, flagged with the NEXT-C-SID uN behavior and the 32/16/16/0 structure.
+    send:
+      - path: [r2, r1]
+        label: "LSP r2 · locator"
+        color: "#1971c2"
+        pdu: {proto: IS-IS LSP, LSP ID: r2.00-00, TLV: 27 SRv6 Locator, Locator: "fc00:0:2::/48", Behavior: uN (NEXT-C-SID), Structure: 32/16/16/0}
+        tag: [Locator, Behavior]
+      - path: [r2, r3]
+        label: "LSP r2 · locator"
+        color: "#1971c2"
+    tables: {"Route to fc00:0:2::/48": {set: [[r2, "seg6local End next-csid (local)"]]}}
+  - caption: r1 and r3 pass the LSP on, so r4 and r5 learn it too. Each one installs an ordinary /48 route toward r2.
+    send:
+      - {path: [r1, r4], label: "LSP r2", color: "#1971c2"}
+      - {path: [r3, r5], label: "LSP r2", color: "#1971c2"}
+    tables: {"Route to fc00:0:2::/48": {set: [[r1, "via r2 (eth1)"], [r3, "via r2 (eth1)"], [r4, "via r1"], [r5, "via r3"]]}}
+```
+
+In Linux, `ip -6 route show fc00:0:2::/48` prints `encap seg6local action End flavors next-csid lblen 32 nflen 16 dev lo proto isis`. Here `flavors next-csid` enables RFC 9800 shift-and-forward, `lblen 32` pins the 32-bit Locator Block (`fc00:0000`) that stays fixed during every shift, and `nflen 16` sets the 16-bit Node/Function uSID width shifted out at each hop.
+
+## Before you start
+
+- `srv6-locators-sids-srh-forwarding`: classic 128-bit SRv6 locators, `End` SIDs, and the IPv6 SRH.
+- `srv6-l3vpn-end-dt46`: SRv6 service SIDs (`End.DT46`).
+
+## Packing six instructions into one IPv6 address
+
+<details class="deeper"><summary>Going deeper: NEXT-C-SID vs REPLACE-C-SID</summary>
+
+RFC 9800 standardizes two compression flavors: **NEXT-C-SID** (uSID, shift-and-forward inside the IPv6 destination address, deployed here) and **REPLACE Compressed SID (REPLACE-C-SID)**, where the following C-SIDs sit in the SRH without the block and the argument holds an index to the next one. NEXT-C-SID needs no SRH for up to 6 uSIDs in F3216. This lab's Linux kernel (6.8) runs it as the `next-csid` flavor (`flavors next-csid lblen 32 nflen 16`; `ip-route(8)` gives 32 and 16 as the defaults), and FRR 10.4 configures it with `format usid-f3216` + `behavior usid`.
+
+**What the IS-IS records look like.** The SRv6 Locator TLV (27) holds a 4-byte metric, a flags byte (the D-flag marks a prefix leaked down from Level 2 to Level 1), an algorithm byte (0 = shortest path first), a locator-size byte (48 here), the locator itself and then sub-TLVs. The End SID sub-TLV (5) holds a flags byte, a 2-byte endpoint behavior and the 16-byte SID. The SID Structure sub-sub-TLV (1) is four 1-byte lengths: block, node, function, argument (RFC 9352 §7.1, §7.2, §9). RFC 9352 §5 also says locators for algorithm 0 SHOULD be advertised in the ordinary IPv6 reachability TLV 236, so that routers without SRv6 support still install a route to them.
+
+**Why FRR's structure says 16 function bits.** RFC 9800 views a NEXT-C-SID SID differently: block 32, node and function together 16, and the rest (80 bits) is argument. FRR advertises the lengths configured on the locator instead. Both describe the same address; the RFC's view explains why `r2` must accept any value in bits 48–127.
+
+</details>
+
+**Predict.** In the classic SRv6 series, `r2`'s local `End` route in Linux was a `/128` (`fc00:0:2::/128`). Why must `r2`'s **`uN`** route in Linux be a **`/48`** (`fc00:0:2::/48`) instead of a `/128`?
+
+**Task 1.** Configure F3216 uSID locators (`prefix fc00:0:<i>::/48 block-len 32 node-len 16 func-bits 16`, `format usid-f3216`, `behavior usid`) and enable IS-IS SRv6 (`locator MAIN`, `interface lo`) on all five routers (`r1`–`r5`).
+
+```on:r1
+configure terminal
+segment-routing
+ srv6
+  encapsulation
+   source-address 2001:db8:ffff::1
+  exit
+  locators
+   locator MAIN
+    prefix fc00:0:1::/48 block-len 32 node-len 16 func-bits 16
+    format usid-f3216
+    behavior usid
+   exit
+  exit
+ exit
+exit
+router isis core
+ segment-routing srv6
+  locator MAIN
+  interface lo
+ exit
+exit
+end
+```
+
+```vendors
+ios-xr:
+  cmd: |
+    segment-routing srv6
+     encapsulation source-address 2001:db8:ffff::1
+     locators
+      locator MAIN
+       micro-segment behavior unode psp-usd
+       prefix fc00:0:1::/48
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/iosxr/cisco8000/segment-routing/b-sr-v6-config-guide-cisco8000.html
+```
+
+Apply the mirror image on `r2`, `r3`, `r4`, and `r5`, substituting each router's number (`2`, `3`, `4`, `5`) in `source-address` and `prefix`:
+
+```on:r2
+configure terminal
+segment-routing
+ srv6
+  encapsulation
+   source-address 2001:db8:ffff::2
+  exit
+  locators
+   locator MAIN
+    prefix fc00:0:2::/48 block-len 32 node-len 16 func-bits 16
+    format usid-f3216
+    behavior usid
+   exit
+  exit
+ exit
+exit
+router isis core
+ segment-routing srv6
+  locator MAIN
+  interface lo
+ exit
+exit
+end
+```
+
+```on:r3
+configure terminal
+segment-routing
+ srv6
+  encapsulation
+   source-address 2001:db8:ffff::3
+  exit
+  locators
+   locator MAIN
+    prefix fc00:0:3::/48 block-len 32 node-len 16 func-bits 16
+    format usid-f3216
+    behavior usid
+   exit
+  exit
+ exit
+exit
+router isis core
+ segment-routing srv6
+  locator MAIN
+  interface lo
+ exit
+exit
+end
+```
+
+```on:r4
+configure terminal
+segment-routing
+ srv6
+  encapsulation
+   source-address 2001:db8:ffff::4
+  exit
+  locators
+   locator MAIN
+    prefix fc00:0:4::/48 block-len 32 node-len 16 func-bits 16
+    format usid-f3216
+    behavior usid
+   exit
+  exit
+ exit
+exit
+router isis core
+ segment-routing srv6
+  locator MAIN
+  interface lo
+ exit
+exit
+end
+```
+
+```on:r5
+configure terminal
+segment-routing
+ srv6
+  encapsulation
+   source-address 2001:db8:ffff::5
+  exit
+  locators
+   locator MAIN
+    prefix fc00:0:5::/48 block-len 32 node-len 16 func-bits 16
+    format usid-f3216
+    behavior usid
+   exit
+  exit
+ exit
+exit
+router isis core
+ segment-routing srv6
+  locator MAIN
+  interface lo
+ exit
+exit
+end
+```
+
+Inspect `r2`'s locator detail and Linux kernel `seg6local` route:
+
+```on:r2
+show segment-routing srv6 locator MAIN detail
+```
+
+```bash on:r2
+ip -6 route show fc00:0:2::/48
+```
+
+```text
+fc00:0:2::/48 nhid 28 encap seg6local action End flavors next-csid lblen 32 nflen 16 dev lo proto isis metric 20 pref medium
+```
+
+### What happened
+
+`r2`'s `uN` route is a **`/48`** (not a `/128`) because the bottom 80 bits of the incoming packet's IPv6 destination carry the **remaining** uSIDs (`0003:0005:fe06::`). A `/128` match would fail on `fc00:0:2:3:5:fe06::`, whereas `/48` matches *any* uSID carrier whose active 16-bit slot is `0002`, triggers `flavors next-csid lblen 32 nflen 16`, shifts the address left by 16 bits, and forwards on.
+
+```quiz
+question: "A packet with destination fc00:0:2:3:5:fe06:: leaves r2. What is its new destination address?"
+choices:
+  - text: "fc00:0:3:5:fe06::"
+    correct: true
+    why: "r2 keeps the 32-bit block, shifts the rest left by 16 bits and zero-fills the last slot, so 0003 becomes the active uSID."
+  - text: "fc00:0:2:3:5:fe06:: (unchanged)"
+    why: "That's how a plain transit router like r1 treats it; r2 owns 0002, so r2 shifts."
+  - text: "fc00:0:3:: with the rest moved into a new SRH"
+    why: "NEXT-C-SID never writes an SRH; the rest of the program stays in the destination address."
+```
+
+```quiz
+question: "r4 is on the south path and is not named in the north carrier. What would it need to forward fc00:0:3:5:fe06:: if traffic ever reached it?"
+choices:
+  - text: "Only an ordinary IPv6 route covering fc00:0:3::/48, learned via IS-IS"
+    correct: true
+    why: "Routers outside the program use plain longest-prefix match; only the owner of the active uSID shifts."
+  - text: "Its own uN route for fc00:0:3::/48"
+    why: "A uN route belongs on the router whose ID it is (r3); r4 only needs to reach it."
+  - text: "An SRH-aware data plane, because the address holds several SIDs"
+    why: "No SRH is present, and the address is just an IPv6 destination to r4."
+```
+
+```quiz
+question: "In `seg6local action End flavors next-csid lblen 32 nflen 16`, what does `lblen 32` protect?"
+choices:
+  - text: "The 32-bit Locator Block fc00:0000, which stays fixed while the bits after it shift"
+    correct: true
+    why: "Without the fixed block, the shift would destroy the prefix every router uses to reach the next uSID."
+  - text: "The first 32 bits of the inner packet"
+    why: "The shift works only on the outer destination address."
+  - text: "A 32-bit TTL budget for the carrier"
+    why: "There is no such field; hop limit is the ordinary IPv6 Hop Limit."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check srv6-usid-f3216-locator
+```
+
+## Security lens
+
+- Because a `/48` `uN` route matches *any* trailing 80 bits and shifts them into the active node slot, an attacker who can send packets to `fc00:0:2::/48` can chain up to six internal hops in a single IPv6 address — with no SRH for simple `proto 43` filters to catch.
+- Notice it: `ip -6 route show | grep next-csid` lists every active shift-and-forward prefix on a router, and `tcpdump -ni eth3 'dst net fc00:0::/32'` on edge routers catches external traffic entering the uSID block.
+- Stop it: drop all packets destined to the uSID block (`fc00:0::/32` or `5f00::/16`) at every untrusted border interface (RFC 8754 §5.1); filtering only IPv6 Routing Header Type 4 is no longer enough once uSIDs are deployed.
+
+## Further consideration
+
+1. A 16-bit Node ID with FRR's default Global ID Block (`0x0001–0xDFFF`) allows up to 57,343 routers in one `fc00:0::/32` block, and one 128-bit carrier packs 6 uSIDs. How many uSIDs fit per carrier if an operator chooses 32-bit Node IDs (`F3232`) or a 48-bit global block (`F4816`) instead?
+2. Can a transit router running classic uncompressed 128-bit SRv6 forward a uSID carrier `fc00:0:2:3:5:fe06::` toward `r2` without upgrading? Why?
+
+## Reference
+
+- [RFC 9800 §3, §4.1, §4.1.1, §4.2](https://www.rfc-editor.org/rfc/rfc9800#section-4.1): C-SID containers, NEXT-C-SID and REPLACE-C-SID, the End with NEXT-CSID pseudocode; behavior code 43 in §12.1
+- [RFC 9800 §5.3](https://www.rfc-editor.org/rfc/rfc9800#section-5.3): install C-SIDs with prefix length block + node + function so any argument matches
+- [RFC 9352 §5, §7.1, §7.2, §9](https://www.rfc-editor.org/rfc/rfc9352#section-7.1): IS-IS SRv6 Locator TLV 27, End SID sub-TLV 5, SID Structure sub-sub-TLV 1; remote SIDs are not installed
+- [FRRouting 10.4 Zebra SRv6 uSID Documentation](https://docs.frrouting.org/en/latest/zebra.html#segment-routing-ipv6): `format usid-f3216` and `behavior usid`
+- [FRR 10.4 source, `isisd/isis_srv6.c`](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_srv6.c): SID Structure lengths copied from the locator
+- [FRRouting 10.4 GIB default, `zebra/zebra_srv6.h`](https://github.com/FRRouting/frr/blob/stable/10.4/zebra/zebra_srv6.h): `usid-f3216` Local ID Block starts at `0xE000`
+- [ip-route(8)](https://github.com/iproute2/iproute2/blob/main/man/man8/ip-route.8.in): `seg6local action End flavors next-csid lblen nflen` and their defaults

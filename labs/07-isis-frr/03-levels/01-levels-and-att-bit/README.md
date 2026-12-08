@@ -1,0 +1,469 @@
+# Hierarchical levels, the ATT bit, and suboptimal exits
+
+## Scenario
+
+An enterprise campus runs a stub **Level 1 (L1)** area (`49.0001`) anchored by access router `r1` and host `h1` (`192.168.1.10/24`). Two dual-level border routers, `r2` and `r3`, connect Area `49.0001` to a **Level 2 (L2)** backbone (`49.0002`) represented by `r4` and server `h2` (`192.168.2.10/24`). All four routers run FRRouting (FRR).
+
+Inside Area `49.0001`, `r2` is closer to `r1` (`metric 10` vs `20` to `r3`), while on the backbone `r2–r4` is a slow backup Wide Area Network (WAN, `metric 100`) and `r3–r4` is fast fiber (`metric 10`). At startup `r1` and `r4` already run Intermediate System to Intermediate System (IS-IS); in this lab you bring up `r2` and `r3` as L1/L2 borders and watch how the Attached (ATT) bit default route picks an exit.
+
+| Node | Role | Network Entity Title (NET) | Transit interfaces |
+|------|------|-----|--------------------|
+| `r1` | L1 (`49.0001`) | `49.0001.0000.0000.0001.00` | `eth1` `10.0.1.0/31` → r2 (m10), `eth2` `10.0.2.0/31` → r3 (m20) |
+| `r2` | L1/L2 (`49.0001`) | `49.0001.0000.0000.0002.00` | `eth1` `10.0.1.1/31` → r1 (L1 m10), `eth2` `10.0.3.0/31` → r4 (L2 m100) |
+| `r3` | L1/L2 (`49.0001`) | `49.0001.0000.0000.0003.00` | `eth1` `10.0.2.1/31` → r1 (L1 m20), `eth2` `10.0.4.0/31` → r4 (L2 m10) |
+| `r4` | L2 (`49.0002`) | `49.0002.0000.0000.0004.00` | `eth1` `10.0.3.1/31` → r2 (L2 m100), `eth2` `10.0.4.1/31` → r3 (L2 m10) |
+
+## Concepts for this lab
+
+This is the first lab in the IS-IS hierarchy series. For the complete deep dive on levels, area borders, and route leaking, see the reading lesson `isis-reading-levels-hierarchy`; everything you need for this lab is taught below.
+
+**Why two levels exist, and why borders sit on links.** In a flat Level 2 network, every link flap anywhere floods a Link State Protocol Data Unit (LSP) to every router and triggers Shortest Path First (SPF) everywhere. Splitting the domain into **Level 1 (L1)** local areas linked by a contiguous **Level 2 (L2)** backbone isolates local churn: if a link flaps inside Area `49.0001`, only L1 LSPs flood inside `49.0001`, and backbone router `r4` never even sees the topology edge (Request for Comments, RFC 1195 §3.2 & §4).
+
+Step through a flap inside the area once the borders are up, and how far it travels:
+
+```show
+title: A flap inside 49.0001 stays inside
+text: The r1–r3 link goes down and comes back. Watch which LSPs move.
+simplifies: The flap is shown once; real flaps repeat, which is exactly the churn levels contain.
+simulate:
+  - caption: The r1–r3 link fails. r1 and r3 flood new Level 1 LSPs without that link, and only inside area 49.0001.
+    links: {r1:eth2: down}
+    send:
+      - {from: r1, to: r2, label: "L1 LSP r1 (no r3)", color: "#2b8a3e", pdu: {proto: IS-IS L1 LSP, LSP ID: r1.00-00, IS Reach: r2 10, IP Reach: 192.168.1.0/24}, new: [IS Reach]}
+  - caption: r2 and r3 rerun their Level 1 SPF. The Level 1 LSPs are never copied into Level 2, so r4 never learns that the r1–r3 link exists, let alone that it failed.
+    ports: {r4:eth1: {text: "no L1 LSPs", tone: info}, r4:eth2: {text: "no L1 LSPs", tone: info}}
+  - caption: On a router that announces the area's prefixes into Level 2 (FRR 10.4 doesn't, as you'll see below), r3's Level 2 LSP would at most show a new cost for 192.168.1.0/24. r4 would update one prefix; it never re-floods or redraws the area's topology.
+    ports: {r3:eth2: {text: "L2: one cost at most", tone: muted}}
+  - caption: The link comes back and the same small ripple repeats inside the area.
+    links: {r1:eth2: up}
+    send: [{from: r1, to: r3, label: "L1 LSP r1", color: "#2b8a3e"}]
+```
+
+Unlike Open Shortest Path First (OSPF) — where an Area Border Router (ABR) sits *inside* two areas at once by assigning interfaces to Area 0 and Area 1 — an IS-IS router's Network Entity Title (NET) places the **entire router** in one Area ID (`49.0001` on `r2` and `r3`, `49.0002` on `r4`). Area boundaries therefore sit **on the links** (`r2–r4` and `r3–r4`) between routers. Because a router belongs to one area, the L2 backbone must form an unbroken chain of L2 or L1/L2 routers connecting every area.
+
+**Two separate LSDBs and adjacency rules.** An **L1/L2** border router (`is-type level-1-2` in FRR) maintains two completely independent Link-State Databases (LSDBs) and runs two separate SPF trees — one for Level 1, one for Level 2. Adjacency rules enforce the boundary:
+- **Level 1 adjacencies** require matching Area IDs (`49.0001` ↔ `49.0001`), so `r1` can only peer with `r2` and `r3`.
+- **Level 2 adjacencies** ignore Area IDs (`49.0001` ↔ `49.0002`), letting the backbone stitch different areas together.
+- **Per-interface level restriction:** Two L1/L2 routers in the same area would form *both* L1 and L2 adjacencies unless you restrict each interface to the level it needs (which is why Tasks 1–2 set `isis circuit-type level-1` toward `r1` and `isis circuit-type level-2-only` toward `r4`).
+
+Step through the adjacencies Tasks 1 and 2 will build, and the two databases each border keeps:
+
+```show
+title: One level per link, two databases per border
+text: The chips show the level each interface runs after Tasks 1 and 2.
+simplifies: One Hello per adjacency; flooding is summed up in the table.
+tables:
+  "LSDBs on each router":
+    columns: [router, Level 1, Level 2]
+    rows:
+      - [r1, "r1 only", none]
+      - [r2, "-", "-"]
+      - [r3, "-", "-"]
+      - [r4, none, "r4 only"]
+simulate:
+  - caption: Toward r1, r2 and r3 run Level 1 only (isis circuit-type level-1). r1 and both borders are in area 49.0001, so Level 1 adjacencies form.
+    send:
+      - {from: r2, to: r1, label: "L1 IIH 49.0001", color: "#1c7ed6", pdu: {proto: IS-IS L1 IIH, Circuit Type: L1, Area: "49.0001"}}
+      - {from: r3, to: r1, label: "L1 IIH 49.0001", color: "#1c7ed6", pdu: {proto: IS-IS L1 IIH, Circuit Type: L1, Area: "49.0001"}}
+    ports: {r2:eth1: {text: L1 only, tone: info}, r3:eth1: {text: L1 only, tone: info}}
+  - caption: Toward r4, they run Level 2 only (isis circuit-type level-2-only). r4 is in 49.0002, which Level 2 doesn't check, so Level 2 adjacencies form.
+    send:
+      - {from: r2, to: r4, label: "L2 IIH", color: "#1c7ed6", pdu: {proto: IS-IS L2 IIH, Circuit Type: L2, Area: "49.0001"}}
+      - {from: r3, to: r4, label: "L2 IIH", color: "#1c7ed6", pdu: {proto: IS-IS L2 IIH, Circuit Type: L2, Area: "49.0001"}}
+    ports: {r2:eth2: {text: L2 only, tone: info}, r3:eth2: {text: L2 only, tone: info}}
+  - caption: Each border now keeps two independent databases and runs SPF over each. r1 sees only Level 1, and r4 only Level 2.
+    tables: {"LSDBs on each router": {set: [[r1, "r1 r2 r3", none], [r2, "r1 r2 r3", "r2 r3 r4"], [r3, "r1 r2 r3", "r2 r3 r4"], [r4, none, "r2 r3 r4"]]}}
+```
+
+**L1→L2 propagation: what the RFC expects, and what FRR does.** RFC 1195 expects a border router to copy every L1 prefix (`192.168.1.0/24`) into its L2 LSP, with its L1 cost to reach it (`20` on `r2`, `30` on `r3`), so the backbone can reach the area. Most implementations do this automatically. **FRR 10.4 does not**: its L2 LSP carries only the border's own interfaces, so `r4` will have no route back to `192.168.1.0/24` in this lab. You will see the gap with your own eyes and close it in the third lab. **L2→L1 propagation does not happen by default** on any implementation, keeping L1 routing tables small — just like OSPF totally stubby areas.
+
+Step through what the RFC expects a border to do with `192.168.1.0/24`, and what FRR 10.4 actually does:
+
+```show
+title: 192.168.1.0/24 should go up into Level 2, but on FRR 10.4 it doesn't
+text: Follow h1's subnet from r1's Level 1 LSP toward r4.
+simplifies: Only 192.168.1.0/24 is tracked; the borders' own interface prefixes, which do reach Level 2, are left out.
+tables:
+  "Who has a route to 192.168.1.0/24":
+    columns: [router, route]
+    rows:
+      - [r2, "-"]
+      - [r3, "-"]
+      - [r4, "-"]
+simulate:
+  - caption: r1 floods its Level 1 LSP listing 192.168.1.0/24 to both borders.
+    send:
+      - {from: r1, to: r2, label: "L1 LSP r1", color: "#2b8a3e", pdu: {proto: IS-IS L1 LSP, LSP ID: r1.00-00, IP Reach: "192.168.1.0/24 m10"}}
+      - {from: r1, to: r3, label: "L1 LSP r1", color: "#2b8a3e", pdu: {proto: IS-IS L1 LSP, LSP ID: r1.00-00, IP Reach: "192.168.1.0/24 m10"}}
+    tables: {"Who has a route to 192.168.1.0/24": {set: [[r2, "L1, cost 20"], [r3, "L1, cost 30"]]}}
+  - caption: RFC 1195 expects each border to copy the prefix into its Level 2 LSP with that cost, so r4 could pick r3 at 40. Most implementations do.
+    ports: {r2:eth2: {text: "RFC: 192.168.1/24 at 20", tone: muted}, r3:eth2: {text: "RFC: 192.168.1/24 at 30", tone: muted}}
+  - caption: FRR 10.4 doesn't. r2's and r3's Level 2 LSPs list only their own interfaces, so r4 has no route back to the area.
+    ports: {r2:eth2: {text: "FRR: not announced", tone: bad}, r3:eth2: {text: "FRR: not announced", tone: bad}}
+    send:
+      - {from: r2, to: r4, label: "L2 LSP r2", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r2.00-00, IP Reach: "own interfaces only"}}
+      - {from: r3, to: r4, label: "L2 LSP r3", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r3.00-00, IP Reach: "own interfaces only"}}
+    tables: {"Who has a route to 192.168.1.0/24": {set: [[r4, none]]}}
+  - caption: So a reply from h2 with destination address 192.168.1.10 dies at r4, which has no matching route. That is the gap you will see in the traceroute after Task 2.
+    send: [{path: [h2, r4], label: "dst 192.168.1.10", color: "#c92a2a", drop: "r4: no route"}]
+```
+
+**The Attached (ATT) bit and suboptimal exits.** Because L1 routers hold no L2 prefixes, International Organization for Standardization (ISO) standard ISO/IEC 10589 §7.2.9 (RFC 1142 §7.2.9) defines the **ATT bit** (`attached-default`) in the Level 1 LSP header flags byte. An L1/L2 router sets `ATT = 1` **only when its Level 2 SPF can reach a different area** (ISO/IEC 10589 §7.2.9.2), which here means its Level 2 adjacency to `r4` in `49.0002` — preventing an isolated border from attracting traffic into a blackhole.
+
+Every L1 router (`r1`) then installs `0.0.0.0/0` pointing to its **nearest** `ATT = 1` border in L1 — like taking the nearest highway on-ramp without checking whether traffic is gridlocked beyond it. Here, `r2` is closer in L1 (`metric 10` vs `20` to `r3`), so `r1` installs `0.0.0.0/0` via `r2`, completely blind to `r2–r4`'s slow metric-100 WAN (`10 + 100` against `20 + 10` via `r3`).
+
+Step through how `r1` gets its default route, and why an isolated border must not set ATT:
+
+```show
+title: ATT = 1 only with a way out
+text: The chips on the borders' links to r1 show the ATT bit in their Level 1 LSPs.
+simplifies: The last step is a what-if (r2 losing its backbone link), not part of the tasks.
+tables:
+  "r1's default route":
+    columns: [prefix, next hop, why]
+    rows:
+      - ["0.0.0.0/0", none, "-"]
+simulate:
+  - caption: r2 and r3 each have a Level 2 adjacency with r4, in a different area, so each sets ATT = 1 in its Level 1 LSP.
+    send:
+      - {from: r2, to: r1, label: "L1 LSP r2, ATT=1", color: "#1c7ed6", pdu: {proto: IS-IS L1 LSP, LSP ID: r2.00-00, ATT/P/OL: 1/0/0}, tag: [LSP ID, ATT/P/OL]}
+      - {from: r3, to: r1, label: "L1 LSP r3, ATT=1", color: "#1c7ed6", pdu: {proto: IS-IS L1 LSP, LSP ID: r3.00-00, ATT/P/OL: 1/0/0}, tag: [LSP ID, ATT/P/OL]}
+    ports: {r2:eth1: {text: ATT=1, tone: ok}, r3:eth1: {text: ATT=1, tone: ok}}
+  - caption: r1 installs 0.0.0.0/0 toward the nearest one by Level 1 cost. r2 (10) beats r3 (20); r1 can't see the 100 behind r2.
+    tables: {"r1's default route": {set: [["0.0.0.0/0", "10.0.1.1 (r2)", "nearest ATT, cost 10"]]}}
+  - caption: Suppose r2's link to r4 failed. With no Level 2 adjacency to another area, r2 clears its ATT bit, so r1 moves its default to r3 instead of sending traffic to a border with no way out.
+    links: {r2:eth2: down}
+    send: [{from: r2, to: r1, label: "L1 LSP r2, ATT=0", color: "#c92a2a", pdu: {proto: IS-IS L1 LSP, LSP ID: r2.00-00, ATT/P/OL: 0/0/0}, new: [ATT/P/OL], tag: [LSP ID, ATT/P/OL]}]
+    ports: {r2:eth1: {text: ATT=0, tone: muted}}
+    tables: {"r1's default route": {set: [["0.0.0.0/0", "10.0.2.1 (r3)", "only ATT left"]]}}
+```
+
+In `show` output on `r1`, `show isis database` displays `1/0/0` in the `ATT/P/OL` column of `r2` and `r3`'s L1 LSPs, and `show ip route 0.0.0.0/0` shows the default pointing to `10.0.1.1` (`r2`) at metric `10`: the ATT-bit default costs only the L1 distance to the border.
+
+```figure
+type: header
+title: "LSP flags byte (ISO/IEC 10589), in the Level 1 LSPs of r2 and r3"
+width: 8
+fields:
+  - {name: "Partition Repair", short: "P", bits: 1, about: "Whether the router supports repairing a partitioned Level 1 area"}
+  - {name: "ATT Error", bits: 1, about: "Attached via the error metric; IP routers do not use it"}
+  - {name: "ATT Expense", bits: 1, about: "Attached via the expense metric; IP routers do not use it"}
+  - {name: "ATT Delay", bits: 1, about: "Attached via the delay metric; IP routers do not use it"}
+  - {name: "ATT Default", bits: 1, value: 1, highlight: true, about: "Attached via the default metric: this router reaches other areas through Level 2"}
+  - {name: "LSP Database Overload", short: "OL", bits: 1, about: "Overload: other routers must not send transit traffic through this router"}
+  - {name: "IS Type", bits: 2, about: "Level of the originating router: 1 means Level 1, 3 means Level 2"}
+```
+
+```mermaid
+flowchart LR
+  r1["r1 (L1)"] ---|"L1 m10"| r2["r2 (L1/L2, ATT=1)"]
+  r1 ---|"L1 m20"| r3["r3 (L1/L2, ATT=1)"]
+  r2 ---|"L2 m100 (WAN)"| r4["r4 (L2, Area 49.0002)"]
+  r3 ---|"L2 m10 (fiber)"| r4
+```
+
+<details class="deeper"><summary>Going deeper: exactly when ATT is set, and what the Level 1 router does with it</summary>
+
+**Setting it.** ISO/IEC 10589 §7.2.9.2 ties the ATT bit to the border's Level 2 route computation:
+after each Level 2 SPF, the border asks "can I reach at least one area other than my own?" If yes,
+it sets ATT in its Level 1 LSP (fragment 0); if the answer changes, it reissues the LSP. Here both
+`r2` and `r3` reach area `49.0002` through `r4`. A Level 2 neighbor in your *own* area proves
+nothing by itself; what counts is a Level 2 path to a different area.
+
+**Using it.** A Level 1 router runs its Level 1 SPF as usual, then looks at the routers it reached
+whose LSPs carry ATT and IS Type 3 (a Level 1/2 router). It installs `0.0.0.0/0` toward the nearest
+of them by Level 1 cost, and toward all of them if several tie (Equal-Cost Multi-Path, ECMP). The
+default's metric is just the Level 1 cost to that border; nothing beyond the border counts. That is
+the whole cause of the suboptimal exit you will watch.
+
+**Four bits, one used.** The flags byte has four ATT bits, one per ISO metric type (default, delay,
+expense, error). Internet Protocol (IP) routers only ever use **ATT default**, which is what SR Linux shows as
+`attached-default`.
+
+**What ATT can't say.** It is one bit for "the rest of the world". If area `49.0003` became
+unreachable but `49.0002` didn't, `r2` would keep ATT set and `r1` would keep sending traffic for
+`49.0003` to it, where it is dropped. Specific leaked routes (next lab) don't have that blind spot.
+
+**Knobs.** FRR's `attached-bit` command has `send` and `receive ignore` options: they control
+whether a border sets the bit and whether a Level 1 router installs a default from it. They are used
+when an area gets its default some other way, for example a default route originated with a
+deliberate metric.
+
+</details>
+
+## Before you start
+
+- `isis-reading-levels-hierarchy`: levels, area borders, the ATT bit, route leaking, and summarization.
+- `isis-broadcast-dis-p2p-over-lan-frr`: IS-IS Level 2 Link State Protocol Data Units (LSPs), wide metrics, and point-to-point circuits.
+
+## Building the L1/L2 boundary and observing the ATT bit
+
+<details class="deeper"><summary>Going deeper: L1/L2 compatibility matrix and the management default route</summary>
+
+| Peer A | Peer B | Area IDs must match? | Adjacency formed |
+|---|---|---|---|
+| L1 | L1 or L1/L2 | **Yes** | Level 1 only |
+| L2 | L2 or L1/L2 | **No** | Level 2 only |
+| L1/L2 | L1/L2 (same Area) | Same area | Both L1 and L2 (unless restricted per interface) |
+| L1/L2 | L1/L2 (different Area) | Different area | Level 2 only |
+| L1 | L2 | — | **None** (incompatible levels) |
+
+Every FRR container gets a kernel default route through its management interface `eth0`. A kernel route beats IS-IS (Administrative Distance, AD `115`), so it would hide the ATT-bit default. The lab deletes that route on `r1` at boot, which is why `r1` has no `0.0.0.0/0` until a border router sets the ATT bit.
+
+</details>
+
+**Predict.** Before configuring `r2` and `r3`, predict how many LSPs `r1` will hold in Level 1, which next hop `r1` will install for `0.0.0.0/0`, and whether `r4` will learn `192.168.1.0/24`.
+
+**Task 1.** On `r2`, configure IS-IS `level-1-2` in Area `49.0001` (`49.0001.0000.0000.0002.00`), passive `lo`, `eth1` Level 1 only with metric `10` (toward `r1`), and `eth2` Level 2 only with metric `100` (toward `r4`):
+
+```on:r2
+configure terminal
+interface lo
+ ip router isis core
+ isis passive
+exit
+interface eth1
+ ip router isis core
+ isis circuit-type level-1
+ isis network point-to-point
+ no isis hello padding
+ isis metric 10
+exit
+interface eth2
+ ip router isis core
+ isis circuit-type level-2-only
+ isis network point-to-point
+ no isis hello padding
+ isis metric 100
+exit
+router isis core
+ net 49.0001.0000.0000.0002.00
+ is-type level-1-2
+ metric-style wide
+ log-adjacency-changes
+exit
+end
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    router isis core
+     net 49.0001.0000.0000.0002.00
+     is-type level-1-2
+    interface GigabitEthernet1
+     isis circuit-type level-1
+     isis metric 10 level-1
+    interface GigabitEthernet2
+     isis circuit-type level-2-only
+     isis metric 100 level-2
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/iri-cr-book/iri_i1.html
+eos:
+  cmd: |
+    router isis core
+     net 49.0001.0000.0000.0002.00
+     is-type level-1-2
+    interface Ethernet1
+     isis circuit-type level-1
+     isis metric 10 level-1
+    interface Ethernet2
+     isis circuit-type level-2
+     isis metric 100 level-2
+  doc: https://www.arista.com/en/um-eos/eos-is-is
+```
+
+**Task 2.** On `r3`, configure the same with NET `49.0001.0000.0000.0003.00`, `eth1` Level 1 only with metric `20` (toward `r1`), and `eth2` Level 2 only with metric `10` (toward `r4`):
+
+```on:r3
+configure terminal
+interface lo
+ ip router isis core
+ isis passive
+exit
+interface eth1
+ ip router isis core
+ isis circuit-type level-1
+ isis network point-to-point
+ no isis hello padding
+ isis metric 20
+exit
+interface eth2
+ ip router isis core
+ isis circuit-type level-2-only
+ isis network point-to-point
+ no isis hello padding
+ isis metric 10
+exit
+router isis core
+ net 49.0001.0000.0000.0003.00
+ is-type level-1-2
+ metric-style wide
+ log-adjacency-changes
+exit
+end
+```
+
+Give it about 30 seconds: an FRR router that has just built its LSP waits before building the next one. Then inspect `r1`'s Level 1 LSDB and default route:
+
+```on:r1
+show isis database
+show ip route 0.0.0.0/0
+```
+
+```text
+IS-IS Level-1 link-state database:
+LSP ID                  PduLen  SeqNumber   Chksum  Holdtime  ATT/P/OL
+r1.00-00             *    120   0x00000002  0xb21d    1128    0/0/0
+r2.00-00                  101   0x00000002  0xb471    1151    1/0/0
+r3.00-00                  101   0x00000002  0xb9aa    1129    1/0/0
+    3 LSPs
+
+Routing entry for 0.0.0.0/0
+  Known via "isis", distance 115, metric 10, best
+  * 10.0.1.1, via eth1, weight 1
+```
+
+Both borders set `ATT` (`1/0/0`), and `r1` takes the nearer one, `r2`. Now look at the backbone side. On `r2`, compare its two LSPs, and on `r4`, list the IS-IS routes:
+
+```on:r2
+show isis database detail r2.00-00
+```
+
+```text
+IS-IS Level-2 link-state database:
+LSP ID                  PduLen  SeqNumber   Chksum  Holdtime  ATT/P/OL
+r2.00-00             *    101   0x00000002  0xd9f6    1127    0/0/0
+  Hostname: r2
+  Extended Reachability: 0000.0000.0004.00 (Metric: 100)
+  Extended IP Reachability: 10.0.1.0/31 (Metric: 10)
+  Extended IP Reachability: 10.255.0.2/32 (Metric: 10)
+  Extended IP Reachability: 10.0.3.0/31 (Metric: 100)
+```
+
+```on:r4
+show ip route isis
+```
+
+```text
+IPv4 unicast VRF default:
+I>* 10.0.1.0/31 [115/110] via 10.0.3.0, eth1, weight 1, 00:01:05
+I>* 10.0.2.0/31 [115/30] via 10.0.4.0, eth2, weight 1, 00:00:34
+I   10.0.3.0/31 [115/200] via 10.0.3.0, eth1 inactive, weight 1, 00:01:05
+I   10.0.4.0/31 [115/20] via 10.0.4.0, eth2 inactive, weight 1, 00:00:34
+I>* 10.255.0.2/32 [115/110] via 10.0.3.0, eth1, weight 1, 00:01:05
+I>* 10.255.0.3/32 [115/20] via 10.0.4.0, eth2, weight 1, 00:00:34
+```
+
+`r2`'s Level 2 LSP carries only `r2`'s own interfaces. `r1`'s loopback and `192.168.1.0/24` are missing, and `r4`'s routing table has no route to them either. Run both traceroutes:
+
+```bash on:h1
+traceroute -n -q1 -w1 192.168.2.10
+```
+
+```text
+traceroute to 192.168.2.10 (192.168.2.10), 30 hops max, 60 byte packets
+ 1  192.168.1.1  0.062 ms
+ 2  10.0.1.1  0.032 ms
+ 3  *
+ 4  *
+```
+
+```bash on:h2
+traceroute -n -q1 -w1 192.168.1.10
+```
+
+The probes from `h1` leave through `r2` toward `r4`, but no reply comes back past `r2`: `r4` and `h2` cannot route to `192.168.1.0/24`. The `h2 → h1` traceroute stops after its first hop for the same reason.
+
+Step through one ping from `h1` to `h2` and why its reply never arrives:
+
+```show
+title: Suboptimal ATT-bit exit (north), and no way back
+text: After Tasks 1 and 2, r1's ATT-bit default route sends h1 → h2 over r2–r4 (cost 110 from r1), but r4 has no route back to 192.168.1.0/24.
+start:
+  ports:
+    r2:eth1: {text: ATT=1 · L1 10, tone: info}
+    r3:eth1: {text: ATT=1 · L1 20, tone: info}
+simulate:
+  - caption: h1 pings 192.168.2.10. r1 has no route for it, only the default from the ATT bit, which points at the nearest border by Level 1 cost. r2 (10) beats r3 (20), so the echo request crosses r2's metric-100 link to r4 and reaches h2.
+    send:
+      - {path: [h1, r1, r2, r4, h2], label: "h1 → h2 via 0.0.0.0/0", color: "#e8590c", pdu: {proto: ICMP Echo Request, Source IP: 192.168.1.10, Destination IP: 192.168.2.10}}
+  - caption: h2 replies with destination address 192.168.1.10. r4's ingress interface eth3 takes it, but FRR 10.4's borders never announced 192.168.1.0/24 into Level 2, so r4 has no route and drops the reply.
+    send:
+      - {path: [h2, r4], label: "reply: no route to h1", color: "#c92a2a", drop: "no route to 192.168.1.0/24", pdu: {proto: ICMP Echo Reply, Source IP: 192.168.2.10, Destination IP: 192.168.1.10}}
+```
+
+### What happened
+
+`r2` and `r3` formed L1 adjacencies inside `49.0001` and L2 adjacencies across `49.0001 ↔ 49.0002`. Both set the ATT bit in their L1 LSPs, and `r1` picked its nearest exit (`r2`, cost `10`) for `0.0.0.0/0`, sending `h1 → h2` over `r2`'s metric-100 WAN even though the path through `r3` is far cheaper (`20 + 10` against `10 + 100`). The ATT bit says *"I can reach other areas"*, never *"at what cost"*.
+
+The second problem is FRR's: RFC 1195 expects a border router to announce the area's prefixes into Level 2, but FRR 10.4 does not, so the backbone has no route to the area. The next two labs fix both, using what FRR does offer.
+
+> **Think about it:** Why is stopping `r2` from setting the ATT bit a fragile way to force `r1` through `r3`? What happens to `r1` if `r3` then fails?
+
+```quiz
+question: "After Tasks 1 and 2, which way does h1's traffic for 192.168.2.10 leave the area, and why?"
+choices:
+  - text: "Through r2: r1's only route is the default toward the nearest ATT border"
+    correct: true
+    why: "r1 has no Level 2 prefixes. It compares only Level 1 costs to the ATT routers (10 against 20), so it picks r2 and pays the slow 100 link it can't see."
+  - text: "Through r3: SPF finds the cheapest path, 20 + 10 = 30"
+    why: "That is the cheapest path, but r1 can't see it: the backbone metrics never reach Level 1."
+  - text: "Nowhere: r1 has no route to 192.168.2.0/24"
+    why: "r1 has no specific route, but the ATT bit gives it a default route, which matches."
+```
+
+```quiz
+question: "Why does the traceroute from h1 to h2 stop after r2?"
+choices:
+  - text: "r4 has no route back to 192.168.1.0/24, because FRR 10.4 doesn't announce Level 1 prefixes into Level 2"
+    correct: true
+    why: "The probes reach r4 and h2, but every reply has destination address 192.168.1.10, which r4 can't match. RFC 1195 expects the borders to announce it; FRR 10.4 doesn't."
+  - text: "r2's metric-100 link drops traffic"
+    why: "A metric is only a cost for SPF; it never drops packets. The link forwards fine."
+  - text: "r4 refuses traffic arriving from another area"
+    why: "Level 2 joins areas on purpose; r4 forwards between them. What's missing is a route, not permission."
+```
+
+```quiz
+question: "Why does an L1/L2 router clear its ATT bit when it loses every Level 2 adjacency to other areas?"
+choices:
+  - text: "So L1 routers don't send default traffic to a border that has no way out of the area"
+    correct: true
+    why: "ATT means 'I can reach other areas'. Without a Level 2 path out, setting it would attract traffic into a black hole."
+  - text: "Because it can no longer hold a Level 1 database"
+    why: "Its Level 1 database is unaffected; only its link to the rest of the domain is gone."
+  - text: "To force r1 to run Level 2"
+    why: "r1 is Level 1 only and stays that way; it simply moves its default to another router with ATT set."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check isis-levels-levels-and-att-bit-frr
+```
+
+Then continue with **Next lab ▶**.
+
+## Security lens
+
+- An attacker who compromises a Level 1 router (or spoofs a Level 1 LSP) with the ATT bit set and a lower L1 metric can attract all inter-area default traffic (`0.0.0.0/0`) from every L1 router in the area (blackhole or interception).
+- Notice it: `show isis database` on an L1 router shows `ATT/P/OL 1/0/0` on an unexpected System ID, or `show ip route 0.0.0.0/0` shifts to a non-border router.
+- Stop it: authenticate L1 LSPs (RFC 5304), and on L1 routers that must never trust the ATT bit use `attached-bit receive ignore`.
+
+## Further consideration
+
+1. Because IS-IS places area boundaries on *links* rather than inside *routers*, a single router can never belong to two different Level 1 areas at once (unlike an OSPF ABR). How does this simplify Level 1 LSDB isolation, and what constraint does it impose when merging two IS-IS networks?
+2. Some operators leak backbone loopbacks into L1 and stop L1 routers from using the ATT bit, so they never install a catch-all `0.0.0.0/0`. What failure does that avoid when an L1/L2 router loses its Border Gateway Protocol (BGP) peering while still holding an L2 adjacency?
+
+## Implementation notes
+
+- **No Level 1 → Level 2 propagation in FRR 10.4.** A `level-1-2` router puts only its own interface prefixes into its Level 2 LSP. Prefixes it learns from Level 1 neighbors (`r1`'s `192.168.1.0/24` and loopback) stay inside the area. `router isis` in FRR 10.4.1 has no `leak` or `summary-address` command, and `redistribute ipv4` cannot take `isis` as a source. Newer FRR documentation describes `leak level-1 into level-2`; FRR 10.4.1 rejects it. Lab 3 of this series shows the FRR way around it.
+- FRR sets the ATT bit on a `level-1-2` router with a Level 2 adjacency without any configuration. The `attached-bit` command (`send`, `receive ignore`) changes that behaviour; see the FRR documentation.
+
+## Reference
+
+- [RFC 1195 §3.2 and §4](https://www.rfc-editor.org/rfc/rfc1195#section-3.2): Two-level hierarchy, L1→L2 announcement, and L1/L2 adjacency rules
+- [RFC 1142 §7.2.9](https://www.rfc-editor.org/rfc/rfc1142#section-7.2.9): Attached (ATT) bit semantics and nearest-attached-router default routing
+- [FRRouting IS-IS documentation](https://docs.frrouting.org/en/latest/isisd.html): `is-type level-1-2`, `isis circuit-type`, `attached-bit`

@@ -1,0 +1,123 @@
+title: "Flexible algorithm"
+level: advanced
+tags: [sr-mpls, flex-algo, isis, fad, affinity, admin-group, sr-te, pathd, frr]
+summary: Give IS-IS a second rule for computing paths. Define Flex-Algo 128, give every loopback a second prefix SID, make the algorithm avoid a slow long-haul link, then steer one service onto it.
+
+topology:
+  defaults: {kind: frr}
+  nodes:
+    h1: {kind: host, config: h1.sh, label: "Client host", pos: [60, 200]}
+    r1: {config: r1.conf, label: "PE1 · Headend", pos: [200, 200]}
+    r2: {config: r2.conf, label: "P2 · North", pos: [360, 100],
+         exec: ["tc qdisc replace dev eth2 root netem delay 15ms limit 1000"]}
+    r3: {config: r3.conf, label: "P3 · North", pos: [520, 100],
+         exec: ["tc qdisc replace dev eth1 root netem delay 15ms limit 1000"]}
+    r4: {config: r4.conf, label: "P4 · South", pos: [360, 300]}
+    r6: {config: r6.conf, label: "P6 · South", pos: [520, 300]}
+    r5: {config: r5.conf, label: "PE5 · Tailend", pos: [680, 200]}
+    h2: {kind: host, config: h2.sh, label: "Bulk (no color)", pos: [840, 120]}
+    h3: {kind: host, config: h3.sh, label: "Gold (color 100)", pos: [840, 280]}
+  links:
+    - h1:eth1 -- r1:eth3
+    - r1:eth1 -- r2:eth1
+    - r1:eth2 -- r4:eth1
+    - r2:eth2 -- r3:eth1
+    - r3:eth2 -- r5:eth1
+    - r4:eth2 -- r6:eth1
+    - r6:eth2 -- r5:eth2
+    - r5:eth3 -- h2:eth1
+    - r5:eth4 -- h3:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Client LAN (h1 ↔ r1)
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth3}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Bulk service LAN (r5 ↔ h2, uncolored)
+    hosts:
+      - {ip: 192.168.2.1, node: r5, iface: eth3}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: Gold service LAN (r5 ↔ h3, color 100)
+    hosts:
+      - {ip: 192.168.3.1, node: r5, iface: eth4}
+      - {ip: 192.168.3.10, node: h3, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 (north, metric 10)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth1}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r1 ↔ r4 (south, metric 20)
+    hosts:
+      - {ip: 10.0.2.0, node: r1, iface: eth2}
+      - {ip: 10.0.2.1, node: r4, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: r2 ↔ r3 (north long-haul, metric 10, 15 ms each way)
+    hosts:
+      - {ip: 10.0.3.0, node: r2, iface: eth2}
+      - {ip: 10.0.3.1, node: r3, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: r3 ↔ r5 (north, metric 10)
+    hosts:
+      - {ip: 10.0.4.0, node: r3, iface: eth2}
+      - {ip: 10.0.4.1, node: r5, iface: eth1}
+  - prefix: 10.0.5.0/31
+    use: p2p
+    description: r4 ↔ r6 (south, metric 20)
+    hosts:
+      - {ip: 10.0.5.0, node: r4, iface: eth2}
+      - {ip: 10.0.5.1, node: r6, iface: eth1}
+  - prefix: 10.0.6.0/31
+    use: p2p
+    description: r6 ↔ r5 (south, metric 20)
+    hosts:
+      - {ip: 10.0.6.0, node: r6, iface: eth2}
+      - {ip: 10.0.6.1, node: r5, iface: eth2}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback (algo 0 SID 16001, algo 128 SID 16101)
+    hosts: [{ip: 10.255.0.1, node: r1, iface: lo}]
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback (algo 0 SID 16002, algo 128 SID 16102)
+    hosts: [{ip: 10.255.0.2, node: r2, iface: lo}]
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 loopback (algo 0 SID 16003, algo 128 SID 16103)
+    hosts: [{ip: 10.255.0.3, node: r3, iface: lo}]
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: r4 loopback (algo 0 SID 16004, algo 128 SID 16104)
+    hosts: [{ip: 10.255.0.4, node: r4, iface: lo}]
+  - prefix: 10.255.0.5/32
+    use: loopback
+    description: r5 loopback (algo 0 SID 16005, algo 128 SID 16105)
+    hosts: [{ip: 10.255.0.5, node: r5, iface: lo}]
+  - prefix: 10.255.0.6/32
+    use: loopback
+    description: r6 loopback (algo 0 SID 16006, algo 128 SID 16106)
+    hosts: [{ip: 10.255.0.6, node: r6, iface: lo}]
+
+tests:
+  - name: "Ping Bulk (h1 → h2)"
+    node: h1
+    cmd: ping -c 5 -W 1 192.168.2.10
+    description: Five pings to the Bulk service. Read the round-trip times on the last line.
+  - name: "Ping Gold (h1 → h3)"
+    node: h1
+    cmd: ping -c 5 -W 1 192.168.3.10
+    description: Five pings to the Gold service (BGP color 100). Read the round-trip times on the last line.
+  - name: "Steady ping to Bulk and Gold (30 s)"
+    node: h1
+    cmd: "ping -i 0.2 -c 150 192.168.2.10 | tail -1 & ping -i 0.2 -c 150 192.168.3.10 | tail -1; wait"
+    description: Five pings a second to each service for 30 seconds, for the Flows panel and Capture.

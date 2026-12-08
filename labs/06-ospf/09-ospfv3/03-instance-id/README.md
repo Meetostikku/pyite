@@ -1,0 +1,261 @@
+# Instance IDs and broadcast segments
+
+## Scenario
+
+Area 1 and Area 0 are exchanging Internet Protocol version 6 (IPv6) prefixes between `r1`, `r2`, and `r3`, yet `r3` and `r4` (FRRouting (FRR)) have **no adjacency** on their shared Area 0 broadcast segment (`2001:db8:0:3::/64`), leaving `h2` (`2001:db8:2::10`) unreachable from `h1`. In this lab you diagnose an Open Shortest Path First version 3 (OSPFv3) **Instance ID** mismatch on `r3–r4`, inspect how the Designated Router (DR) separates broadcast topology from prefixes, and verify end-to-end IPv6 reachability.
+
+| Node | Platform | Role | Loopback (Router ID) | Interfaces |
+|------|----------|------|----------------------|------------|
+| `h1` | Host | Area 1 IPv6 client | — | `eth1` `2001:db8:1::10/64` (gw `2001:db8:1::1`) |
+| `r3` | FRR | Area 0 router (DR on r3–r4) | `2001:db8:ffff::3/128` (`10.255.0.3`) | `eth1` → r2 (Instance ID `0`), `eth2` `2001:db8:0:3::3/64` → r4 |
+| `r4` | FRR | Area 0 router | `2001:db8:ffff::4/128` (`10.255.0.4`) | `eth1` `2001:db8:0:3::4/64` → r3 (Instance ID `10`), `eth2` `2001:db8:2::1/64` → h2 |
+| `h2` | Host | Area 0 IPv6 server | — | `eth1` `2001:db8:2::10/64` (gw `2001:db8:2::1`) |
+
+## Concepts for this lab
+
+In `ospf-ospfv3-link-local` and `ospf-ospfv3-prefix-decoupling` you saw link-local adjacencies and decoupled intra-area prefixes; for the full OSPFv3 overview, read `ospf-reading-ospfv3`. This lab adds the 8-bit **Instance ID** header field and shows how a broadcast **Designated Router (DR)** splits topology and prefixes across two Link-State Advertisements (LSAs).
+
+### The 8-bit Instance ID (RFC 5340 §2.4 & RFC 5838)
+
+OSPFv3 puts an 8-bit **Instance ID** (`0`–`255`) in every 16-byte common header (Request for Comments (RFC) 5340 §2.4). Think of it like a Virtual LAN (VLAN) tag on a Local Area Network (LAN) for Open Shortest Path First (OSPF) control packets: multiple independent OSPF topologies can share one physical link, each keeping its own neighbors, DR election, and Link-State Database (LSDB).
+
+Because the Instance ID is checked with the header, together with the Area ID and before the Hello's timers or options are even looked at, a mismatched Instance ID produces **silent drops** and zero neighbor entries (not even `Init`). Under **RFC 5838 §2.1**, Instance IDs `0`–`31` are reserved for IPv6 unicast (default `0`), and `64`–`95` for Internet Protocol version 4 (IPv4) unicast over OSPFv3. For example, one Ethernet cable can simultaneously carry IPv6 unicast on `Instance ID 0`, a separate IPv6 tenant on `Instance ID 10`, and IPv4 unicast on `Instance ID 64` without cross-talk. On FRR, Instance ID is configured per interface, so `r3` can run `instance-id 0` on `eth1` toward `r2` and `instance-id 10` on `eth2` toward `r4` inside one `ospf6d` process.
+
+Step through `r3`'s two interfaces with different Instance IDs, as the lab starts:
+
+```show
+title: Instance ID is checked before anything else
+text: r3 eth1 (Instance ID 0) faces r2; r3 eth2 (Instance ID 0) faces r4, whose eth1 uses Instance ID 10.
+simplifies: One Hello each way per link; the r2–r3 adjacency is already Full.
+start:
+  ports:
+    r3:eth1: {text: IID 0, tone: info}
+    r2:e1-2: {text: IID 0, tone: info}
+    r3:eth2: {text: IID 0, tone: info}
+    r4:eth1: {text: IID 10, tone: warn}
+simulate:
+  - caption: On r2–r3 both ends use Instance ID 0, so Hellos are accepted and the adjacency stays Full.
+    send:
+      - {from: r2, to: r3, label: "Hello · IID 0", pdu: {proto: OSPFv3 Hello, Router ID: 10.255.0.2, Instance ID: 0, Area: 0.0.0.0}, tag: [Instance ID], color: "#1c7ed6"}
+      - {from: r3, to: r2, label: "Hello · IID 0", pdu: {proto: OSPFv3 Hello, Router ID: 10.255.0.3, Instance ID: 0, Area: 0.0.0.0}, tag: [Instance ID], color: "#1c7ed6", at: 0.3}
+  - caption: On r3–r4, r3's Hello carries Instance ID 0 and r4's interface expects 10. r4 drops it during the header checks, before it ever looks at the Hello's timers or options.
+    send: [{from: r3, to: r4, label: "Hello · IID 0", pdu: {proto: OSPFv3 Hello, Router ID: 10.255.0.3, Instance ID: 0, Area: 0.0.0.0}, tag: [Instance ID], color: "#1c7ed6", drop: "IID 0 ≠ 10"}]
+  - caption: r4's Hello with Instance ID 10 meets the same fate at r3. Neither router lists the other at all, not even in Init.
+    send: [{from: r4, to: r3, label: "Hello · IID 10", pdu: {proto: OSPFv3 Hello, Router ID: 10.255.0.4, Instance ID: 10, Area: 0.0.0.0}, tag: [Instance ID], color: "#1c7ed6", drop: "IID 10 ≠ 0"}]
+    ports: {r3:eth2: {text: IID 0 · no nbr, tone: bad}, r4:eth1: {text: IID 10 · no nbr, tone: bad}}
+  - caption: Because FRR sets the Instance ID per interface, r3 can match r4 on eth2 while keeping Instance ID 0 towards r2 on eth1. That is the Task below.
+```
+
+### How a broadcast DR represents a LAN in OSPFv3
+
+Just like Router-LSAs, an OSPFv3 **Network-LSA (`0x2002`)** carries **zero IPv6 prefixes**. On a broadcast link (`r3–r4`), every attached router first advertises its own global link prefixes inside its link-local **`Link-LSA` (`0x0008`)**. Once elected, the DR (`r3`) merges those prefixes and originates **two** area-scoped LSAs linked by its interface ID (`LSId`, RFC 5340 §4.4.3.9):
+
+- A **`Network-LSA` (`Net`, `0x2002`)** listing only the Router IDs of all `Full` attached routers (`10.255.0.3` and `10.255.0.4`).
+- A DR **`Intra-Area-Prefix-LSA` (`INP`, `0x2009`)** with `Referenced LS Type = 0x2002` carrying the shared broadcast subnet (`2001:db8:0:3::/64`), so the subnet is advertised once for the whole LAN rather than duplicated by every router.
+
+```mermaid
+flowchart LR
+  L3["r3 Link-LSA (0x0008)<br/>fe80:: + ::/64"] --> DR["DR r3 merges LAN"]
+  L4["r4 Link-LSA (0x0008)<br/>fe80:: + ::/64"] --> DR
+  DR --> NET["Network-LSA (0x2002)<br/>Attached: r3, r4"]
+  DR --> INP["Intra-Area-Prefix (0x2009)<br/>2001:db8:0:3::/64"]
+```
+
+<details class="deeper"><summary>Going deeper: the receive checks, the OSPFv3 Network-LSA, and what happens when the DR changes</summary>
+
+**The receive checks (RFC 5340 §4.2.2).** A router checks an incoming OSPFv3 packet in this order: the IPv6 destination address (its own address, `ff02::5` or `ff02::6`) and Next Header `89`; then, in the OSPF header, version `3`, the checksum, and the Area ID and Instance ID together, which must match the receiving interface (or a configured virtual link). Only a packet that passes all of these reaches Hello processing, where the timers and options are compared. That is why an Instance ID mismatch leaves no trace in the neighbor table: the Hello is thrown away before OSPF learns anything about its sender, whereas a timer mismatch is found by Hello processing itself.
+
+**The Network-LSA (RFC 5340 §4.4.3.3, Appendix A.4.4).** Its Link State ID is the DR's Interface ID on the LAN, so it changes if the interface is re-created. The body is 4 bytes of Options, the logical OR of the Options in every attached router's Link-LSA, then one 4-byte Router ID per `Full` router, the DR included. With two routers that is 20 + 4 + 8 = 32 bytes, the `Length: 32` you will see on FRR.
+
+**The DR's prefix LSA (§4.4.3.9).** The DR collects the prefixes in the Link-LSAs of every router it is `Full` with, plus its own, drops any marked `NU` or `LA`, and lists each distinct prefix once in an Intra-Area-Prefix-LSA that references the Network-LSA. A prefix configured on only one router of the LAN still appears, because it arrives in that router's Link-LSA.
+
+**When the DR changes.** The new DR originates a Network-LSA and prefix LSA under its own Router ID and Interface ID; the old DR flushes its copies by setting them to MaxAge. Until SPF runs with the new pair, the LAN's prefix can briefly disappear, one more reason to give the DR role to a stable router with a higher priority.
+
+</details>
+
+### Reading `show ipv6 ospf6 database` for broadcast segments
+
+In `show ipv6 ospf6 database` on `r3`, match the `LSId` column (`0.0.9.90` in the sample, representing `r3`'s interface ID; yours will differ, because it is the `Interface ID` that `show ipv6 ospf6 interface eth2` prints, written as four bytes: `Interface ID: 9813` reads as `0.0.38.85`): both `Net` rows list attached Router IDs, while the `INP` row with the same `LSId` and `AdvRouter 10.255.0.3` lists `2001:db8:0:3::/64`. At the bottom, `I/F Scoped Link State Database` shows each interface's `Lnk` (`0x0008`) LSAs isolated strictly to their own wire. In `show ipv6 ospf6 interface eth2`, confirm `Instance ID 10` and `State DR`.
+
+## Before you start
+
+- `ospf-ospfv3-prefix-decoupling`: OSPFv3 Router Link-State Advertisements (Router-LSAs) and Intra-Area-Prefix-LSAs.
+
+## Instance IDs and broadcast segments
+
+Inspect both ends of the `r3–r4` broadcast link right now:
+
+```on:r3
+show ipv6 ospf6 interface eth2
+```
+
+```on:r4
+show ipv6 ospf6 interface eth1
+```
+
+Compare the `Instance ID` line on both interfaces (and confirm it inside **Capture** on `r3:eth2` with the **OSPF** preset): `r3 eth2` uses **`Instance ID 0`**, while `r4 eth1` uses **`Instance ID 10`**.
+
+Step through what those two numbers do to the Hellos on `r3`–`r4`:
+
+```show
+title: "OSPFv3 Instance ID mismatch vs broadcast DR election on r3–r4"
+text: "Live mode on r3:eth2 shows the real Hellos: before Task 1, r3 sends Instance ID 0 and r4 sends 10. Simulate steps through why neither accepts the other, and what changes once they match."
+live: {link: "r3:eth2", filter: "proto 89", match: "Hello|LS Update", label: "OSPFv3 r3–r4", color: "#1c7ed6"}
+start:
+  ports:
+    r3:eth2: {text: "IID 0", tone: warn}
+    r4:eth1: {text: "IID 10", tone: info}
+simulate:
+  - caption: "r3's Hello on eth2 carries Instance ID 0. r4's eth1 runs Instance ID 10, so r4 drops the Hello during the header checks, before it looks at timers or priority."
+    send:
+      - {from: r3, to: r4, label: "Hello (IID 0, pri 100)", color: "#c92a2a", drop: "IID 0 ≠ 10", pdu: {proto: OSPFv3 Hello, Router ID: 10.255.0.3, Instance ID: 0, Priority: 100, Neighbors: none}, tag: [Instance ID]}
+  - caption: "r4's Hello with Instance ID 10 is dropped by r3 the same way. Neither router ever lists the other, so the r3–r4 segment never forms an adjacency and r4's 2001:db8:2::/64 never reaches the rest of Area 0."
+    send:
+      - {from: r4, to: r3, label: "Hello (IID 10, pri 50)", color: "#c92a2a", drop: "IID 10 ≠ 0", pdu: {proto: OSPFv3 Hello, Router ID: 10.255.0.4, Instance ID: 10, Priority: 50, Neighbors: none}, tag: [Instance ID]}
+  - caption: "After Task 1, r3's eth2 also uses Instance ID 10 (its eth1 towards r2 stays at 0). The Hellos are accepted, r4 lists 10.255.0.3, and the two routers go on to elect a DR and reach Full. The card after Task 1 shows what the DR builds."
+    send:
+      - {from: r3, to: r4, label: "Hello (IID 10, pri 100)", color: "#1c7ed6", pdu: {proto: OSPFv3 Hello, Router ID: 10.255.0.3, Instance ID: 10, Priority: 100}, new: [Instance ID], tag: [Instance ID, Priority]}
+      - {from: r4, to: r3, label: "Hello (IID 10, pri 50) → Full", color: "#1c7ed6", at: 0.6, pdu: {proto: OSPFv3 Hello, Router ID: 10.255.0.4, Instance ID: 10, Priority: 50, Neighbors: 10.255.0.3}, tag: [Instance ID, Neighbors]}
+    ports: {r3:eth2: {text: "IID 10", tone: ok}, r4:eth1: {text: "IID 10", tone: ok}}
+```
+
+**Predict.** Once `r3 eth2` matches `Instance ID 10`, which two separate LSAs will DR `r3` originate to represent the `2001:db8:0:3::/64` broadcast link?
+
+**Task 1.** On `r3`, set `ipv6 ospf6 instance-id 10` on `eth2` to match `r4 eth1` (leaving `eth1` at the default `0`):
+
+```on:r3
+configure terminal
+interface eth2
+ ipv6 ospf6 instance-id 10
+exit
+end
+```
+
+Inspect `r3`'s neighbors and Area 0 Link-State Database (LSDB), then test end-to-end IPv6 reachability from `h1` to `h2` (or run **Ping6 h1 → h2** and **Traceroute6 h1 → h2** from the **Tests** panel):
+
+```on:r3
+show ipv6 ospf6 neighbor
+show ipv6 ospf6 database
+```
+
+```vendors
+junos:
+  cmd: show ospf3 neighbor
+  doc: https://www.juniper.net/documentation/us/en/software/junos/ospf/topics/ref/command/show-ospf-ospf3-neighbor.html
+sros:
+  cmd: /configure router "Base" ospf3 10 area 0.0.0.0 interface "to-r4"
+  doc: https://documentation.nokia.com/sr/23-10-2/books/unicast-routing-protocols/ospf-unicast-routing-protocols.html
+```
+
+```bash on:h1
+ping -6 -c 3 2001:db8:2::10
+traceroute -6 -n -q1 -w1 2001:db8:2::10
+```
+
+Look at how the DR (`r3`) represents the broadcast link `2001:db8:0:3::/64` in two separate LSAs sharing its interface ID (`LSId 0.0.9.90`):
+
+```text
+Net  0.0.9.90       10.255.0.3        7 80000001                     10.255.0.3
+Net  0.0.9.90       10.255.0.3        7 80000001                     10.255.0.4
+...
+INP  0.0.9.90       10.255.0.3        7 80000001              2001:db8:0:3::/64
+```
+
+### What happened
+
+Setting `instance-id 10` on `r3 eth2` let `r3` and `r4` accept each other's Hellos while `r3 eth1` kept speaking `instance-id 0` to `r2`. Because `r3–r4` is a broadcast link, the DR (`r3`) originated a prefix-free `Network-LSA` (`Net`) listing attached routers plus a DR `Intra-Area-Prefix-LSA` (`INP`) carrying `2001:db8:0:3::/64`.
+
+Check the `I/F Scoped Link State Database` sections at the bottom of `r3`'s database output too: `r2`'s `Lnk` LSA appears only on `eth1` and `r4`'s `Lnk` LSA appears only on `eth2`, proving link-local flooding scope. With Area 0 complete, `r4`'s `2001:db8:2::/64` reached Area Border Router (ABR) `r2`, crossed into Area 1 as an `Inter-Area-Prefix-LSA`, and `h1` reached `h2` over IPv6.
+
+<details class="deeper"><summary>Going deeper: Instance ID scope on FRR vs SR Linux</summary>
+
+FRR 10.4 (`ospf6d`) configures `ipv6 ospf6 instance-id` per interface, so one OSPF process can use different Instance IDs on different links. Nokia SR Linux 25.10 configures `instance-id` per OSPF instance (`network-instance default protocols ospf instance <name> instance-id <id>`, defaulting to `0` for `ipv6-unicast` and `64` for `ipv4-unicast`).
+
+</details>
+
+Step through how DR `r3` built the two LSAs for the `r3`–`r4` segment:
+
+```show
+title: The DR turns two Link-LSAs into a Network-LSA and a prefix LSA
+text: r3 (priority 100) is DR on the 2001:db8:0:3::/64 segment; r4 (priority 50) is BDR.
+simplifies: The election and database exchange are compressed into the first step; LSIds are shown as r3's interface ID 0.0.9.90 from the output above.
+simulate:
+  - caption: With Instance IDs matching, r3 and r4 go Full and elect r3 DR, the higher priority.
+    send:
+      - {from: r3, to: r4, label: "Hello · IID 10 · pri 100", pdu: {proto: OSPFv3 Hello, Router ID: 10.255.0.3, Instance ID: 10, Priority: 100, DR: 10.255.0.3}, tag: [Instance ID, Priority], color: "#1c7ed6"}
+      - {from: r4, to: r3, label: "Hello · IID 10 · pri 50", pdu: {proto: OSPFv3 Hello, Router ID: 10.255.0.4, Instance ID: 10, Priority: 50, Neighbors: 10.255.0.3}, tag: [Instance ID, Priority], color: "#1c7ed6", at: 0.3}
+    ports: {r3:eth2: {text: DR, tone: ok}, r4:eth1: {text: BDR, tone: info}}
+  - caption: "Each router sends a Link-LSA (0x0008) on the segment with its fe80:: address and the segment's prefix 2001:db8:0:3::/64. These never leave the wire."
+    send:
+      - {from: r4, to: r3, label: "Link-LSA · ::/64", pdu: {proto: OSPFv3 LS Update, Router ID: 10.255.0.4, LSA: Link-LSA (0x0008), Link-local addr: "r4's fe80:: address", Prefix: "2001:db8:0:3::/64"}, tag: [LSA, Prefix], color: "#1c7ed6"}
+      - {from: r3, to: r4, label: "Link-LSA · ::/64", pdu: {proto: OSPFv3 LS Update, Router ID: 10.255.0.3, LSA: Link-LSA (0x0008), Link-local addr: "r3's fe80:: address", Prefix: "2001:db8:0:3::/64"}, tag: [LSA, Prefix], color: "#1c7ed6", at: 0.3}
+  - caption: The DR originates a Network-LSA (0x2002, LSId 0.0.9.90) listing only the attached routers, 10.255.0.3 and 10.255.0.4. No prefix in it.
+    send: [{from: r3, to: r2, label: "0x2002 Net · r3, r4", pdu: {proto: OSPFv3 LS Update, Router ID: 10.255.0.3, LSA: Network-LSA (0x2002), Link State ID: 0.0.9.90, Attached: "10.255.0.3, 10.255.0.4", Prefixes: none}, tag: [LSA, Attached], color: "#2b8a3e"}]
+  - caption: It also originates an Intra-Area-Prefix-LSA (0x2009) with Referenced LS Type 0x2002 and the same LSId, carrying 2001:db8:0:3::/64 once for the whole segment.
+    send: [{from: r3, to: r2, label: "0x2009 INP · ref Net", pdu: {proto: OSPFv3 LS Update, Router ID: 10.255.0.3, LSA: Intra-Area-Prefix (0x2009), Ref LS Type: 0x2002, Ref LS ID: 0.0.9.90, Prefix: "2001:db8:0:3::/64"}, tag: [Ref LS Type, Prefix], color: "#2b8a3e"}]
+  - caption: r2 hangs the /64 on the segment's vertex in its SPF tree, and h1 can now reach h2.
+    send: [{path: [h1, r1, r2, r3, r4, h2], label: "dst 2001:db8:2::10", color: "#e8590c"}]
+```
+
+```quiz
+question: "Before Task 1, what did `r3`'s neighbor table show for `r4`?"
+choices:
+  - text: "r4 in Init, because only one side's Hellos got through"
+    why: "Neither side's Hellos got through: each dropped the other's at the Instance ID check."
+  - text: "No entry at all"
+    correct: true
+    why: "An Instance ID mismatch is filtered before the Hello is processed, so the neighbor never appears, not even in Init."
+  - text: "r4 in ExStart, stuck on the database exchange"
+    why: "That would need accepted Hellos and 2-Way first; the mismatch stops everything before that."
+```
+
+```quiz
+question: "Why does the DR advertise `2001:db8:0:3::/64` in its own Intra-Area-Prefix-LSA instead of each router listing it?"
+choices:
+  - text: "So the segment's prefix is advertised once, attached to the segment's Network-LSA vertex"
+    correct: true
+    why: "The prefix belongs to the LAN, not to one router, so it hangs off the Network-LSA (Referenced LS Type 0x2002) once."
+  - text: "Because BDRs and DROthers aren't allowed to send prefixes"
+    why: "Every router sends its own prefixes in its own Intra-Area-Prefix-LSA. Only the shared segment prefix goes through the DR."
+  - text: "Because the Network-LSA ran out of space"
+    why: "OSPFv3 Network-LSAs carry no prefixes by design; size has nothing to do with it."
+```
+
+```quiz
+question: "`r2`'s Link-LSA for its `e1-2` interface shows up in `r3`'s database. Under which part?"
+choices:
+  - text: "The Area 0 scoped section, because r2 is in Area 0"
+    why: "Link-LSAs are link-scoped, not area-scoped; they are listed per interface."
+  - text: "The I/F scoped section for eth1 only"
+    correct: true
+    why: "r3 receives r2's Link-LSA on eth1, its link to r2, and never floods it out eth2. That's link-local flooding scope."
+  - text: "Both eth1 and eth2, because r3 floods it on"
+    why: "A router never floods a Link-LSA beyond the link it came from."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check ospf-ospfv3-instance-id
+```
+
+## Security lens
+
+- Instance IDs are **not** a security boundary: they are an unauthenticated 8-bit header field visible in cleartext, so an attacker on a shared broadcast link can sniff the active Instance ID and peer into any tenant topology sharing that wire.
+- Notice it: `show ipv6 ospf6 interface eth2` shows the configured `Instance ID`, and `show ipv6 ospf6 neighbor` reveals any unexpected peer joining that instance.
+- Stop it: treat Instance IDs as logical separation only; enforce cryptographic authentication (RFC 7166 or RFC 4552) per instance or isolate tenants on separate VLANs / physical links.
+
+## Further consideration
+
+1. RFC 5838 uses Instance IDs `64`–`95` so one OSPFv3 protocol can route both IPv6 and IPv4 over link-local adjacencies. What operational advantages does a single OSPFv3 control plane offer over running `ospfd` and `ospf6d` side by side, and why do many enterprises still run both?
+2. On a shared broadcast segment carrying two separate OSPFv3 instances (`Instance ID 0` and `Instance ID 10`), can different routers be elected DR for each instance?
+
+## Reference
+
+- [RFC 5340 §2.4](https://www.rfc-editor.org/rfc/rfc5340#section-2.4): OSPFv3 Instance ID
+- [RFC 5340 §4.2.2](https://www.rfc-editor.org/rfc/rfc5340#section-4.2.2): Receiving protocol packets: the Area ID and Instance ID checks
+- [RFC 5340 §4.4.3.3 and §4.4.3.9](https://www.rfc-editor.org/rfc/rfc5340#section-4.4.3.3): Network-LSAs and the DR's Intra-Area-Prefix-LSA
+- [RFC 5838 §2.1](https://www.rfc-editor.org/rfc/rfc5838#section-2.1): Support of Address Families in OSPFv3 — Instance ID allocations
+- [FRRouting 10.4 OSPFv3 (`ospf6d`) Documentation](https://docs.frrouting.org/en/latest/ospf6d.html): `ipv6 ospf6 instance-id` and `show ipv6 ospf6 database`

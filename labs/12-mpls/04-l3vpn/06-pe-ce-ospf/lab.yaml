@@ -1,0 +1,29 @@
+title: "PE–CE OSPF in a VRF"
+duration: 20
+summary: Run OSPFv2 as a PE–CE routing protocol inside VRF cust-a on pe2 and ce2, redistribute mutually between OSPF and MP-BGP VPNv4, and understand the impact of missing sham-link and domain-id on backdoor links.
+objectives:
+  - Establish an OSPFv2 adjacency inside VRF cust-a between pe2 and ce2
+  - Mutually redistribute routes between `router ospf vrf cust-a` and `router bgp 65000 vrf cust-a`
+  - Explain how OSPF DN-bit loop prevention works and why FRR's lack of sham-link and domain-id affects backdoor links
+
+checks:
+  - name: "Task 1: pe2 reaches Full OSPFv2 adjacency with ce2 (10.255.0.5) inside VRF cust-a"
+    node: pe2
+    cmd: show ip ospf vrf cust-a neighbor json
+    jq: '[.. | objects | select(.ifaceAddress? == "10.0.12.1" and .converged? == "Full")] | length'
+    equals: 1
+    hint: Check `show ip ospf vrf cust-a neighbor` on pe2; both pe2 (`router ospf vrf cust-a`) and ce2 (`router ospf`) must enable Area 0 on 10.0.12.0/31.
+
+  - name: "Task 1: pe1 learns ce2's OSPF-only prefix 10.255.102.2/32 in VRF cust-a via VPNv4"
+    node: pe1
+    cmd: show ip route vrf cust-a 10.255.102.2/32 json
+    jq: 'has("10.255.102.2/32")'
+    equals: "true"
+    hint: Add `redistribute ospf` under `router bgp 65000 vrf cust-a` on pe2 and verify `show ip route vrf cust-a` on pe1.
+
+  - name: "Task 1: ce1 learns 10.255.102.2/32 across the MPLS L3VPN"
+    node: ce1
+    cmd: show ip route 10.255.102.2/32 json
+    jq: 'has("10.255.102.2/32")'
+    equals: "true"
+    hint: Check `show bgp ipv4 unicast` on ce1 and `show ip route vrf cust-a` on pe1.

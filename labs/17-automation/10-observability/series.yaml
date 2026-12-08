@@ -1,0 +1,109 @@
+title: "Observability with Prometheus and Grafana"
+level: advanced
+tags: [automation, observability, monitoring, prometheus, grafana, alertmanager, promql, exporter, dashboards, alerting, frr]
+summary: "Stand up a Prometheus, Grafana and Alertmanager stack for three FRR routers, query interface counters with PromQL, write your own exporter for BGP and OSPF state, keep a dashboard as code, and fire an alert by breaking BGP."
+
+topology:
+  nodes:
+    monitor: {kind: host, config: monitor.sh, label: "monitor · Prometheus, Grafana, Alertmanager", pos: [120, 200]}
+    r1:
+      kind: frr
+      config: r1.conf
+      init: exporters.sh
+      label: "r1 · AS65000 (FRR)"
+      pos: [360, 200]
+      exec: [ip link set eth1 mtu 1500, ip link set eth2 mtu 1500, ip link set eth3 mtu 1500]
+    r2:
+      kind: frr
+      config: r2.conf
+      init: exporters.sh
+      label: "r2 · AS65000 (FRR)"
+      pos: [580, 100]
+      exec: [ip link set eth1 mtu 1500, ip link set eth2 mtu 1500]
+    r3:
+      kind: frr
+      config: r3.conf
+      init: exporters.sh
+      label: "r3 · AS65000 (FRR)"
+      pos: [580, 300]
+      exec: [ip link set eth1 mtu 1500, ip link set eth2 mtu 1500]
+  links:
+    - monitor:eth1 -- r1:eth3
+    - r1:eth1 -- r2:eth1
+    - r1:eth2 -- r3:eth1
+    - r2:eth2 -- r3:eth2
+
+# Browser pages on monitor (labctl/pyite/webproxy.py): each opens in its own tab while the lab runs,
+# from the node window and from the workbook's [Open Grafana](web:monitor:3000) buttons
+web:
+  - {node: monitor, port: 3000, label: Grafana}
+  - {node: monitor, port: 9090, label: Prometheus}
+  - {node: monitor, port: 9093, label: Alertmanager}
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: monitoring LAN (monitor ↔ r1); every scrape crosses it
+    hosts:
+      - {ip: 192.168.1.10, node: monitor, iface: eth1}
+      - {ip: 192.168.1.1, node: r1, iface: eth3}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 (OSPF area 0)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth1}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r1 ↔ r3 (OSPF area 0)
+    hosts:
+      - {ip: 10.0.2.0, node: r1, iface: eth2}
+      - {ip: 10.0.2.1, node: r3, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: r2 ↔ r3 (OSPF area 0)
+    hosts:
+      - {ip: 10.0.3.0, node: r2, iface: eth2}
+      - {ip: 10.0.3.1, node: r3, iface: eth2}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback, iBGP source, exporters listen here
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback, iBGP source, exporters listen here
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 loopback, iBGP source, exporters listen here
+    hosts:
+      - {ip: 10.255.0.3, node: r3, iface: lo}
+  - prefix: 172.16.1.0/24
+    use: other
+    description: customer prefix r1 originates in BGP
+  - prefix: 172.16.2.0/24
+    use: other
+    description: customer prefix r2 originates in BGP
+  - prefix: 172.16.3.0/24
+    use: other
+    description: customer prefix r3 originates in BGP
+
+tests:
+  - name: "Small traffic: monitor to r3's loopback for 10 s"
+    node: monitor
+    cmd: ping -c40 -i0.25 -s1200 -W1 10.255.0.3 | tail -2
+    description: "Forty 1,200-byte pings across monitor–r1 and r1–r3, so the interface counters climb a little."
+  - name: "Prometheus scrape targets"
+    node: monitor
+    cmd: curl -s http://127.0.0.1:9090/api/v1/targets | jq -r '.data.activeTargets[] | "\(.labels.job)  \(.labels.router // "-")  \(.scrapeUrl)  \(.health)  \(.lastError)"'
+    description: "Each target Prometheus scrapes, and whether its last scrape worked."
+  - name: "r1's node_exporter page (eth1 lines)"
+    node: monitor
+    cmd: curl -s http://10.255.0.1:9100/metrics | grep 'device="eth1"' | head -20
+    description: "What one scrape returns: metric names, labels and values."
+  - name: "BGP and OSPF state on r1"
+    node: r1
+    cmd: vtysh -c 'show bgp ipv4 unicast summary' -c 'show ip ospf neighbor'
+    description: "The router's own view, to compare with the metrics."

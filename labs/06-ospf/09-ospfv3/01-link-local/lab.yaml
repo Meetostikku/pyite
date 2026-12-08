@@ -1,0 +1,27 @@
+title: "Link-local adjacencies and OSPFv3 redesign"
+aliases: [ospf-ospfv3-01-link-local]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: "Enable multi-area OSPFv3 on SR Linux ABR r2, observe link-local (fe80:: / ff02::5) adjacencies, and dissect Link-LSAs and Inter-Area-Prefix-LSAs across SR Linux and FRR."
+objectives:
+  - "Bring up OSPFv3 adjacencies over IPv6 link-local addresses (fe80:: / ff02::5) across SR Linux and FRR"
+  - "Decode OSPFv3 LSA types and flooding scope bits (Link 0x0008, Router 0x2001, Network 0x2002, Inter-Area-Prefix 0x2003, Intra-Area-Prefix 0x2009)"
+
+checks:
+  - name: "Task 1: r2 forms a Full OSPFv3 Area 1 adjacency with r1 on ethernet-1/1.0"
+    node: r2
+    cmd: info from state network-instance default protocols ospf instance v3 area 0.0.0.1 interface ethernet-1/1.0 | as json
+    jq: '(.neighbor[0]["router-id"] // "") + "|" + (.neighbor[0]["adjacency-state"] // "")'
+    equals: "10.255.0.1|full"
+    hint: Check `show network-instance default protocols ospf neighbor` on r2; ensure version ospf-v3 and address-family ipv6-unicast.
+  - name: "Task 1: r2 forms a Full OSPFv3 Area 0 adjacency with r3 on ethernet-1/2.0"
+    node: r2
+    cmd: info from state network-instance default protocols ospf instance v3 area 0.0.0.0 interface ethernet-1/2.0 | as json
+    jq: '(.neighbor[0]["router-id"] // "") + "|" + (.neighbor[0]["adjacency-state"] // "")'
+    equals: "10.255.0.3|full"
+    hint: Check `show network-instance default protocols ospf neighbor` on r2 and `show ipv6 ospf6 neighbor` on r3.
+  - name: "Task 1: r3 learns 2001:db8:1::/64 via OSPFv3 using r2's link-local (fe80::) next hop"
+    node: r3
+    cmd: show ipv6 route 2001:db8:1::/64 json
+    jq: '(.["2001:db8:1::/64"][0].protocol // "") + "|" + ((.["2001:db8:1::/64"][0].nexthops[0].ip // "") | startswith("fe80:") | tostring)'
+    equals: "ospf6|true"
+    hint: Check `show ipv6 route ospf6` and `show ipv6 ospf6 database` on r3.

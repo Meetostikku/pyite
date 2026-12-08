@@ -1,0 +1,87 @@
+title: "IPsec site-to-site VPNs with IKEv2"
+level: intermediate
+tags: [ipsec, ikev2, esp, strongswan, xfrm, vti, bgp, nat-t, dpd, rekey, frr]
+summary: Join two company sites across a pretend Internet with strongSwan and the Linux kernel's IPsec, first with policies, then with a tunnel interface that runs BGP, then through a home router's NAT, and finally keep the tunnel healthy with rekeying and dead peer detection.
+
+# The routers are FRR nodes that also run strongSwan's IKE daemon (charon); the kernel's XFRM
+# framework does the encryption. isp is "the Internet": it routes only public addresses, so the
+# private LANs can reach each other only through a VPN.
+topology:
+  nodes:
+    pc1: {kind: host, config: pc1.sh, label: "pc1 · HQ LAN", pos: [60, 120]}
+    hq: {kind: frr, config: hq.conf, init: vpn-init.sh, label: "hq · HQ VPN gateway", pos: [220, 120]}
+    isp: {kind: frr, config: isp.conf, label: "isp · the Internet", pos: [400, 200]}
+    branch: {kind: frr, config: branch.conf, init: vpn-init.sh, label: "branch · branch VPN gateway", pos: [580, 120]}
+    pc2: {kind: host, config: pc2.sh, label: "pc2 · branch LAN", pos: [740, 120]}
+    nat: {kind: frr, config: nat.conf, init: nat-init.sh, label: "nat · home Internet router (NAT)", pos: [400, 360]}
+    home: {kind: frr, config: home.conf, init: vpn-init.sh, label: "home · home-office VPN gateway", pos: [580, 360]}
+  links:
+    - pc1:eth1 -- hq:eth1
+    - hq:eth2 -- isp:eth1
+    - isp:eth2 -- branch:eth2
+    - branch:eth1 -- pc2:eth1
+    - isp:eth3 -- nat:eth2
+    - nat:eth1 -- home:eth1
+
+ipam:
+  - prefix: 10.1.0.0/24
+    use: lan
+    description: HQ LAN (private, not routed on the Internet)
+    hosts:
+      - {ip: 10.1.0.1, node: hq, iface: eth1}
+      - {ip: 10.1.0.10, node: pc1, iface: eth1}
+  - prefix: 10.2.0.0/24
+    use: lan
+    description: branch LAN (private, not routed on the Internet)
+    hosts:
+      - {ip: 10.2.0.1, node: branch, iface: eth1}
+      - {ip: 10.2.0.10, node: pc2, iface: eth1}
+  - prefix: 10.3.0.0/24
+    use: lan
+    description: home-office LAN, a dummy interface on home
+    hosts:
+      - {ip: 10.3.0.1, node: home, iface: lan0}
+  - prefix: 198.51.100.0/30
+    use: p2p
+    description: HQ's Internet link; hq's public address is 198.51.100.2
+    hosts:
+      - {ip: 198.51.100.1, node: isp, iface: eth1}
+      - {ip: 198.51.100.2, node: hq, iface: eth2}
+  - prefix: 203.0.113.0/30
+    use: p2p
+    description: branch's Internet link; branch's public address is 203.0.113.2
+    hosts:
+      - {ip: 203.0.113.1, node: isp, iface: eth2}
+      - {ip: 203.0.113.2, node: branch, iface: eth2}
+  - prefix: 192.0.2.0/30
+    use: p2p
+    description: the home router's Internet link; every home device appears as 192.0.2.2
+    hosts:
+      - {ip: 192.0.2.1, node: isp, iface: eth3}
+      - {ip: 192.0.2.2, node: nat, iface: eth2}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: home network behind the NAT
+    hosts:
+      - {ip: 192.168.1.1, node: nat, iface: eth1}
+      - {ip: 192.168.1.2, node: home, iface: eth1}
+  - prefix: 169.254.12.0/30
+    use: p2p
+    description: inside addresses of the route-based tunnel hq–branch (ipsec0), for BGP
+    hosts:
+      - {ip: 169.254.12.1, node: hq, iface: ipsec0}
+      - {ip: 169.254.12.2, node: branch, iface: ipsec0}
+
+tests:
+  - name: "pc1 pings pc2 (HQ LAN to branch LAN)"
+    node: pc1
+    cmd: ping -c3 -W1 10.2.0.10
+    description: Crosses the VPN once hq and branch have a tunnel; before that, isp has no route to the private LANs.
+  - name: "hq pings branch's public address"
+    node: hq
+    cmd: ping -c3 -W1 198.51.100.2 >/dev/null; ping -c3 -W1 203.0.113.2
+    description: The underlay. Public address to public address works from the start.
+  - name: "home pings pc1 from its LAN address"
+    node: home
+    cmd: ping -c3 -W1 -I 10.3.0.1 10.1.0.10
+    description: Crosses the NAT and the VPN once the home office has its tunnel.

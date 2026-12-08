@@ -1,0 +1,19 @@
+title: "A policy-based site-to-site tunnel"
+duration: 25
+summary: Build an IKEv2 tunnel between two company sites with strongSwan, watch the first packet trigger IKE_SA_INIT and IKE_AUTH, and read the security associations and policies the kernel installs.
+objectives:
+  - Explain how a policy-based VPN decides which packets to protect with traffic selectors
+  - Bring up an IKEv2 site-to-site tunnel and read its IKE and child security associations
+checks:
+  - name: "Task 1: hq has an installed child SA protecting 10.1.0.0/24 to 10.2.0.0/24"
+    node: hq
+    via: sh
+    cmd: ping -c1 -W1 -I 10.1.0.1 10.2.0.1 >/dev/null 2>&1; swanctl --list-sas
+    regex: 'INSTALLED, TUNNEL(.|\n)*local\s+10\.1\.0\.0/24(.|\n)*remote\s+10\.2\.0\.0/24'
+    hint: "swanctl --list-conns on hq and branch: is a connection loaded on both? Then tail /var/log/charon.log."
+  - name: "Task 1: pc1 reaches pc2 across the tunnel"
+    node: pc1
+    via: sh
+    cmd: ping -c3 -W1 10.2.0.10
+    contains: "bytes from 10.2.0.10"
+    hint: "ip xfrm policy on hq: is there an out policy for 10.1.0.0/24 to 10.2.0.0/24?"

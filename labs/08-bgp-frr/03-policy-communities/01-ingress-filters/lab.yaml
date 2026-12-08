@@ -1,0 +1,28 @@
+title: Ingress filtering with prefix lists and AS-path regular expressions
+duration: 15
+summary: Lock down inbound eBGP sessions on FRR with prefix lists and AS-path regular expressions to drop unauthorized and leaked prefixes.
+objectives:
+  - Filter unauthorized customer prefixes at ingress with an explicit prefix list
+  - Drop leaked third-party routes from a peer with an anchored AS-path regular expression
+
+checks:
+  - name: "Baseline: h1 can reach h2 across isp"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Verify BGP sessions with `show bgp summary` on isp and customer-to-peer reachability across isp.
+
+  - name: "Task 1: isp rejects unauthorized customer prefix 198.18.99.0/24 via prefix-list"
+    node: isp
+    cmd: show bgp ipv4 unicast json
+    jq: '(.routes | has("198.51.100.0/24")) and ((.routes | has("198.18.99.0/24")) | not)'   # customer session up, bad prefix gone
+    equals: "true"
+    hint: Compare `show bgp ipv4 unicast neighbors 10.0.1.1 received-routes` with `show bgp ipv4 unicast` on isp; import-cust must permit only cust-prefixes.
+
+  - name: "Task 1: isp rejects peer's leaked third-party route 198.51.201.0/24 via AS-path access list"
+    node: isp
+    cmd: show bgp ipv4 unicast json
+    jq: '(.routes | has("192.168.2.0/24")) and ((.routes | has("198.51.201.0/24")) | not)'   # peer session up, leaked route gone
+    equals: "true"
+    hint: Check `show bgp ipv4 unicast 198.51.201.0/24` on isp; import-peer should match AS-path access list `^65200$`.

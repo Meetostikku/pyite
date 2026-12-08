@@ -1,0 +1,125 @@
+title: "Kubernetes networking"
+level: expert
+tags: [linux, kubernetes, k3s, containers, pods, cri, cni, flannel, vxlan, services, kube-proxy, iptables, conntrack, coredns, networkpolicy, metallb, bgp, ingress, gateway-api, traefik, frr, datacenter]
+summary: Run a three-node k3s Kubernetes cluster in two racks of a small FRR leaf-spine fabric and follow its networking end to end, from the pause container and the CNI plugin, through flannel's VXLAN overlay, Services, kube-proxy and CoreDNS, and NetworkPolicy, to MetalLB announcing Service addresses into the fabric over BGP and an ingress controller in front of it all.
+
+topology:
+  nodes:
+    spine1:
+      kind: frr
+      config: spine1.conf
+      label: "spine1 · AS65001"
+      pos: [330, 50]
+    leaf1:
+      kind: frr
+      config: leaf1.conf
+      label: "leaf1 · rack 1 · AS65101"
+      pos: [180, 170]
+      # rack 1's server LAN is a Linux bridge in leaf1 (FRR doesn't bridge); FRR gives br0 its address.
+      exec:
+        - ip link add br0 type bridge stp_state 0
+        - ip link set eth2 master br0
+        - ip link set eth3 master br0
+        - ip link set br0 up
+    leaf2:
+      kind: frr
+      config: leaf2.conf
+      label: "leaf2 · rack 2 · AS65102"
+      pos: [480, 170]
+    cp:
+      kind: host
+      image: pyite/kube:latest
+      mgmt_default: true    # k3s needs a default route to start (MGMT_CUT in core.py)
+      config: cp.sh
+      label: "cp · control plane"
+      pos: [90, 300]
+    w1:
+      kind: host
+      image: pyite/kube:latest
+      mgmt_default: true    # k3s needs a default route to start (MGMT_CUT in core.py)
+      config: w1.sh
+      label: "w1 · worker"
+      pos: [260, 300]
+    w2:
+      kind: host
+      image: pyite/kube:latest
+      mgmt_default: true    # k3s needs a default route to start (MGMT_CUT in core.py)
+      config: w2.sh
+      label: "w2 · worker"
+      pos: [420, 300]
+    client:
+      kind: host
+      config: client.sh
+      label: "client · outside the cluster"
+      pos: [580, 300]
+  links:
+    - leaf1:eth1 -- spine1:eth1
+    - leaf2:eth1 -- spine1:eth2
+    - leaf1:eth2 -- cp:eth1
+    - leaf1:eth3 -- w1:eth1
+    - leaf2:eth2 -- w2:eth1
+    - leaf2:eth3 -- client:eth1
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: leaf1 ↔ spine1
+    hosts:
+      - {ip: 10.0.1.0, node: leaf1, iface: eth1}
+      - {ip: 10.0.1.1, node: spine1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: leaf2 ↔ spine1
+    hosts:
+      - {ip: 10.0.2.0, node: leaf2, iface: eth1}
+      - {ip: 10.0.2.1, node: spine1, iface: eth2}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: Router loopbacks (BGP router IDs)
+    hosts:
+      - {ip: 10.255.0.1, node: spine1, iface: lo}
+      - {ip: 10.255.0.11, node: leaf1, iface: lo}
+      - {ip: 10.255.0.12, node: leaf2, iface: lo}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Rack 1 server LAN (a bridge in leaf1)
+    hosts:
+      - {ip: 192.168.1.1, node: leaf1, iface: br0}
+      - {ip: 192.168.1.10, node: cp, iface: eth1}
+      - {ip: 192.168.1.11, node: w1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Rack 2 server LAN
+    hosts:
+      - {ip: 192.168.2.1, node: leaf2, iface: eth2}
+      - {ip: 192.168.2.12, node: w2, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: Users' LAN outside the cluster
+    hosts:
+      - {ip: 192.168.20.1, node: leaf2, iface: eth3}
+      - {ip: 192.168.20.100, node: client, iface: eth1}
+  - prefix: 10.42.0.0/16
+    use: other
+    description: Pod network (the cluster CIDR), one /24 per node
+  - prefix: 10.43.0.0/16
+    use: other
+    description: Service network (ClusterIPs)
+  - prefix: 198.51.100.0/24
+    use: other
+    description: LoadBalancer addresses MetalLB hands out and announces over BGP (from platform-kubernetes-bgp-fabric)
+
+tests:
+  - name: "Ping w2 from cp across the fabric"
+    node: cp
+    cmd: ping -c 3 -W 1 192.168.2.12
+    description: Node to node across racks, through leaf1, spine1 and leaf2.
+  - name: "Traceroute cp to w2"
+    node: cp
+    cmd: traceroute -n -q1 -w1 192.168.2.12
+    trace: true
+    description: The routed path between the two racks that the pod overlay rides on.
+  - name: "Cluster nodes and pods"
+    node: cp
+    cmd: kubectl get nodes -o wide; echo; kubectl get pods -A -o wide
+    description: Which node each pod runs on and the address it got.

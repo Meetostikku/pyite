@@ -1,0 +1,28 @@
+title: "OpenTofu basics: provider, plan, apply, state"
+duration: 25
+summary: Declare DNS records for the routers in OpenTofu (the open-source Terraform), read the plan before you apply it, see what the state file records, and grow one resource into one per router without recreating anything.
+objectives:
+  - Explain what a provider, a resource and the state file are
+  - Read a plan and its +, ~ and - symbols before applying
+  - Use for_each, a variable and outputs, and a moved block to refactor without recreating
+checks:
+  - name: "Task 1: r1.lab.example resolves to r1's loopback"
+    node: controller
+    cmd: dig +short @192.168.0.53 r1.lab.example
+    regex: '^10\.255\.0\.1$'
+    hint: "Write main.tf in /root/iac/tofu, source /root/iac/secrets/dns-key.env, then tofu init, tofu plan and tofu apply."
+  - name: "Task 2: r2 and r3 resolve to their loopbacks"
+    node: controller
+    cmd: for r in r2 r3; do dig +short @192.168.0.53 $r.lab.example; done | xargs
+    contains: "10.255.0.2 10.255.0.3"
+    hint: "Turn the one resource into dns_a_record_set.router with for_each over a variable of all three routers."
+  - name: "Task 2: r1's record was moved in the state, not recreated"
+    node: controller
+    cmd: cd /root/iac/tofu && tofu state list
+    contains: 'dns_a_record_set.router["r1"]'
+    hint: "A moved block from dns_a_record_set.r1 to dns_a_record_set.router[\"r1\"] tells OpenTofu it is the same record."
+tests:
+  - name: "What OpenTofu manages"
+    node: controller
+    cmd: cd /root/iac/tofu && tofu state list
+    description: Every resource address in the state file.

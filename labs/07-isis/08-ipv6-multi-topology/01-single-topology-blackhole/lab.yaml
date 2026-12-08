@@ -1,0 +1,14 @@
+title: "Single-topology IPv6 IS-IS (RFC 5308) and the blackhole"
+aliases: [isis-ipv6-multi-topology-01-single-topology-blackhole]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Enable single-topology IPv6 IS-IS (RFC 5308) on r1, r3, and r4, inspect TLVs 129, 232, and 236, and observe the IPv6 blackhole caused by IPv4-only r2.
+objectives:
+  - Enable single-topology IPv6 IS-IS (RFC 5308) across SR Linux and FRR and inspect TLVs 129, 232, and 236
+  - Reproduce and explain why non-congruent IPv4/IPv6 topologies blackhole IPv6 under single-topology SPF
+
+checks:
+  - name: "Task 1: r1, r3, and r4 advertise IPv6 reachability in Level 2 IS-IS"
+    node: r4
+    cmd: show isis database detail
+    contains: "2001:db8:1::/64"
+    hint: Check `show isis database detail` on r4; enable IPv6 IS-IS on r1, r3, and r4 interfaces.

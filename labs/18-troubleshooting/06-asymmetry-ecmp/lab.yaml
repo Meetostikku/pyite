@@ -1,0 +1,204 @@
+title: Asymmetric paths and ECMP
+level: advanced
+duration: 60
+tags: [troubleshooting, ecmp, asymmetry, traceroute, stateful-firewall, hashing, ospf, frr]
+summary: Diagnose three multipath and asymmetry tickets on a diamond OSPF topology—a single-leg ECMP black hole, a stateful firewall broken by asymmetric routing, and L3-only ECMP hash imbalance.
+objectives:
+  - Explain why classic traceroute produces misleading hops across Equal-Cost Multi-Path (ECMP) links and how constant-flow probing avoids it
+  - Isolate a fault affecting only one leg of an ECMP group using per-flow probing and per-link captures
+  - Diagnose a stateful firewall dropping traffic due to asymmetric return routing and restore symmetry without weakening the firewall
+  - Distinguish Layer 3 from Layer 4 ECMP hashing and verify per-flow load distribution across parallel paths
+
+topology:
+  nodes:
+    client:
+      kind: host
+      config: client.sh
+      label: "client · users"
+      pos: [80, 110]
+    corp:
+      kind: host
+      config: corp.sh
+      label: "corp · finance"
+      pos: [80, 290]
+    r1:
+      kind: frr
+      config: r1.conf
+      label: "r1 · campus edge"
+      pos: [240, 200]
+      exec:
+        - "ip route del default dev eth0 2>/dev/null || true"
+        - "sysctl -w net.ipv4.fib_multipath_hash_policy=1"
+    fw1:
+      kind: frr
+      config: fw1.conf
+      label: "fw1 · upper transit"
+      pos: [430, 90]
+      exec:
+        - "ip route del default dev eth0 2>/dev/null || true"
+        - "sysctl -w net.netfilter.nf_conntrack_tcp_loose=0"
+        - "nft add table ip stateful"
+        - "nft add chain ip stateful forward '{ type filter hook forward priority 0; policy accept; }'"
+        - "nft add rule ip stateful forward ip daddr 192.168.2.10 tcp dport 80 ct state established,related counter accept"
+        - "nft add rule ip stateful forward ip daddr 192.168.2.10 tcp dport 80 tcp flags syn / fin,syn,rst,ack ct state new counter accept"
+        - "nft add rule ip stateful forward ip daddr 192.168.2.10 tcp dport 80 counter drop"
+    fw2:
+      kind: frr
+      config: fw2.conf
+      label: "fw2 · lower transit"
+      pos: [430, 310]
+      exec:
+        - "ip route del default dev eth0 2>/dev/null || true"
+        - "nft add table ip filter"
+        - "nft add chain ip filter forward '{ type filter hook forward priority 0; policy accept; }'"
+        - "nft add rule ip filter forward ip daddr 192.168.3.10 tcp dport 80 counter drop"
+    r2:
+      kind: frr
+      config: r2.conf
+      label: "r2 · DC edge"
+      pos: [620, 200]
+      exec:
+        - "ip route del default dev eth0 2>/dev/null || true"
+        - "sysctl -w net.ipv4.fib_multipath_hash_policy=0"
+    api:
+      kind: host
+      config: api.sh
+      label: "api · ECMP service"
+      pos: [800, 110]
+    web:
+      kind: host
+      config: web.sh
+      label: "web · firewalled app"
+      pos: [800, 290]
+  links:
+    - client:eth1 -- r1:eth1
+    - corp:eth1 -- r1:eth4
+    - r1:eth2 -- fw1:eth1
+    - r1:eth3 -- fw2:eth1
+    - fw1:eth2 -- r2:eth1
+    - fw2:eth2 -- r2:eth2
+    - r2:eth3 -- api:eth1
+    - r2:eth4 -- web:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: User LAN (client)
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: client, iface: eth1}
+  - prefix: 192.168.4.0/24
+    use: lan
+    description: Finance LAN (corp)
+    hosts:
+      - {ip: 192.168.4.1, node: r1, iface: eth4}
+      - {ip: 192.168.4.10, node: corp, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: API service LAN
+    hosts:
+      - {ip: 192.168.3.1, node: r2, iface: eth3}
+      - {ip: 192.168.3.10, node: api, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Firewalled web LAN
+    hosts:
+      - {ip: 192.168.2.1, node: r2, iface: eth4}
+      - {ip: 192.168.2.10, node: web, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ fw1
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: fw1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r1 ↔ fw2
+    hosts:
+      - {ip: 10.0.2.0, node: r1, iface: eth3}
+      - {ip: 10.0.2.1, node: fw2, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: fw1 ↔ r2
+    hosts:
+      - {ip: 10.0.3.0, node: fw1, iface: eth2}
+      - {ip: 10.0.3.1, node: r2, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: fw2 ↔ r2
+    hosts:
+      - {ip: 10.0.4.0, node: fw2, iface: eth2}
+      - {ip: 10.0.4.1, node: r2, iface: eth2}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback
+    hosts: [{ip: 10.255.0.1, node: r1, iface: lo}]
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: fw1 loopback
+    hosts: [{ip: 10.255.0.2, node: fw1, iface: lo}]
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: fw2 loopback
+    hosts: [{ip: 10.255.0.3, node: fw2, iface: lo}]
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: r2 loopback
+    hosts: [{ip: 10.255.0.4, node: r2, iface: lo}]
+
+checks:
+  - name: "Task 1: all 12 flows from client to api succeed across both ECMP legs"
+    node: client
+    via: sh
+    cmd: 'ok=0; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do code=$(curl -s -o /dev/null -w "%{http_code}" -m 2 http://192.168.3.10/); [ "$code" = "200" ] && ok=$((ok+1)); done; echo "$ok/12"'
+    contains: "12/12"
+    hint: "Capture TCP port 80 on fw1 eth1 and fw2 eth1 while running curl from client to 192.168.3.10 several times. Which leg succeeds and which fails?"
+  - name: "Task 2: corp can fetch the web page on web through fw1's stateful firewall"
+    node: corp
+    via: sh
+    cmd: 'curl -s -o /dev/null -w "%{http_code}\n" -m 3 http://192.168.2.10/'
+    contains: "200"
+    hint: "Capture on both fw1 and fw2 while corp runs curl to 192.168.2.10. Which router sees the SYN, and which router sees the SYN-ACK?"
+  - name: "Task 3: r2 hashes ECMP flows by Layer 4 (5-tuple) across both transit routers"
+    node: r2
+    via: sh
+    cmd: 'sysctl -n net.ipv4.fib_multipath_hash_policy'
+    contains: "1"
+    hint: "Compare packet captures on fw1 eth2 and fw2 eth2 during the port sweep, then inspect how r2 hashes multipath flows."
+  - name: "Baseline: fw1 keeps its stateful firewall rules for web"
+    node: fw1
+    via: sh
+    cmd: 'nft list table ip stateful'
+    contains: "ct state established,related"
+    hint: "Do not disable fw1's stateful firewall to solve Ticket 2."
+  - name: "Baseline: r1 still has two ECMP next hops to api"
+    node: r1
+    cmd: 'show ip route 192.168.3.0/24 json'
+    jq: '.["192.168.3.0/24"][0].nexthops | length == 2'
+    equals: "true"
+    hint: "Keep both ECMP paths active on r1 toward 192.168.3.0/24."
+  - name: "Baseline: r2 still has two ECMP next hops to client"
+    node: r2
+    cmd: 'show ip route 192.168.1.0/24 json'
+    jq: '.["192.168.1.0/24"][0].nexthops | length == 2'
+    equals: "true"
+    hint: "Keep both ECMP paths active on r2 toward 192.168.1.0/24."
+
+tests:
+  - name: "Ticket 1: 12 flows client → api (different ports)"
+    node: client
+    cmd: 'for i in 1 2 3 4 5 6 7 8 9 10 11 12; do code=$(curl -s -o /dev/null -w "%{http_code}" -m 2 http://192.168.3.10/); echo "flow $i -> HTTP $code"; done'
+    description: "Reproduce Ticket 1: test 12 distinct ephemeral source ports from client to api across ECMP."
+  - name: "Ticket 1: classic UDP traceroute client → api"
+    node: client
+    cmd: 'traceroute -n -q3 -w1 192.168.3.10'
+    trace: true
+    description: "Watch how classic traceroute mixes hops from both ECMP paths."
+  - name: "Ticket 2: corp → web (ping + HTTP)"
+    node: corp
+    cmd: 'ping -c2 -W1 192.168.2.10 && curl -v -m 3 http://192.168.2.10/'
+    description: "Reproduce Ticket 2: ping succeeds while HTTP stalls."
+  - name: "Ticket 3: 8 flows api → client (port sweep)"
+    node: api
+    cmd: 'for i in 1 2 3 4 5 6 7 8; do code=$(curl -s -o /dev/null -w "%{http_code}" -m 2 http://192.168.1.10/); echo "flow $i -> HTTP $code"; done'
+    description: "Send 8 flows with different ephemeral source ports from api to client while capturing on fw1 and fw2."

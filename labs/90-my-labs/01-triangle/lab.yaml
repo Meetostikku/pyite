@@ -1,0 +1,214 @@
+title: Triangle eBGP demo
+level: intermediate
+objectives:
+- Explore the topology
+builder:
+  starter: ebgp
+topology:
+  nodes:
+    r1:
+      kind: srl
+      pos:
+      - 270
+      - 154
+      config: r1.cli
+    r2:
+      kind: frr
+      label: AS65002 edge
+      pos:
+      - 684
+      - 154
+      config: r2.conf
+    r3:
+      kind: frr
+      pos:
+      - 477
+      - 334
+      config: r3.conf
+    h1:
+      kind: host
+      pos:
+      - 108
+      - 298
+      config: h1.sh
+    h3:
+      kind: host
+      pos:
+      - 680
+      - 100
+      config: h3.sh
+    h2:
+      kind: host
+      pos:
+      - 810
+      - 406
+      config: h2.sh
+  links:
+  - r1:e1-1 -- r2:eth1
+  - r2:eth2 -- r3:eth1
+  - r3:eth2 -- r1:e1-2
+  - r1:e1-3 -- h1:eth1
+  - r3:eth3 -- h2:eth1
+  - r2:eth3 -- h3:eth1
+ipam:
+- prefix: 10.0.1.0/31
+  use: p2p
+  description: r1 ↔ r2
+  hosts:
+  - ip: 10.0.1.0
+    node: r1
+    iface: e1-1
+  - ip: 10.0.1.1
+    node: r2
+    iface: eth1
+- prefix: 10.0.2.0/31
+  use: p2p
+  description: r2 ↔ r3
+  hosts:
+  - ip: 10.0.2.0
+    node: r2
+    iface: eth2
+  - ip: 10.0.2.1
+    node: r3
+    iface: eth1
+- prefix: 10.0.3.0/31
+  use: p2p
+  description: r3 ↔ r1
+  hosts:
+  - ip: 10.0.3.0
+    node: r3
+    iface: eth2
+  - ip: 10.0.3.1
+    node: r1
+    iface: e1-2
+- prefix: 192.168.1.0/24
+  use: lan
+  description: r1 LAN to h1
+  hosts:
+  - ip: 192.168.1.1
+    node: r1
+    iface: e1-3
+  - ip: 192.168.1.10
+    node: h1
+    iface: eth1
+- prefix: 192.168.2.0/24
+  use: lan
+  description: r3 LAN to h2
+  hosts:
+  - ip: 192.168.2.1
+    node: r3
+    iface: eth3
+  - ip: 192.168.2.10
+    node: h2
+    iface: eth1
+- prefix: 192.168.3.0/24
+  use: lan
+  description: r2 LAN to h3
+  hosts:
+  - ip: 192.168.3.1
+    node: r2
+    iface: eth3
+  - ip: 192.168.3.10
+    node: h3
+    iface: eth1
+- prefix: 10.255.0.1/32
+  use: loopback
+  description: r1 loopback / router-id
+  hosts:
+  - ip: 10.255.0.1
+    node: r1
+    iface: system0
+- prefix: 10.255.0.2/32
+  use: loopback
+  description: r2 loopback / router-id
+  hosts:
+  - ip: 10.255.0.2
+    node: r2
+    iface: lo
+- prefix: 10.255.0.3/32
+  use: loopback
+  description: r3 loopback / router-id
+  hosts:
+  - ip: 10.255.0.3
+    node: r3
+    iface: lo
+checks:
+- name: r1 reaches r2 across their link (10.0.1.1)
+  node: r1
+  via: sh
+  cmd: ip netns exec srbase-default ping -c2 -W1 10.0.1.1
+  contains: ' 0% packet loss'
+  hint: Check both interfaces are up and addressed in the same /31.
+- name: r2 reaches r3 across their link (10.0.2.1)
+  node: r2
+  via: sh
+  cmd: ping -c2 -W1 10.0.2.1
+  contains: ' 0% packet loss'
+  hint: Check both interfaces are up and addressed in the same /31.
+- name: r3 reaches r1 across their link (10.0.3.1)
+  node: r3
+  via: sh
+  cmd: ping -c2 -W1 10.0.3.1
+  contains: ' 0% packet loss'
+  hint: Check both interfaces are up and addressed in the same /31.
+- name: h1 reaches its gateway 192.168.1.1
+  node: h1
+  via: sh
+  cmd: ping -c2 -W1 192.168.1.1
+  contains: ' 0% packet loss'
+- name: h2 reaches its gateway 192.168.2.1
+  node: h2
+  via: sh
+  cmd: ping -c2 -W1 192.168.2.1
+  contains: ' 0% packet loss'
+- name: h3 reaches its gateway 192.168.3.1
+  node: h3
+  via: sh
+  cmd: ping -c2 -W1 192.168.3.1
+  contains: ' 0% packet loss'
+- name: r1 eBGP session to r2 (10.0.1.1) is established
+  node: r1
+  cmd: info from state network-instance default protocols bgp neighbor 10.0.1.1 | as json
+  jq: .["session-state"]
+  equals: established
+- name: r2 eBGP session to r3 (10.0.2.1) is established
+  node: r2
+  cmd: show bgp neighbors 10.0.2.1 json
+  jq: .["10.0.2.1"].bgpState
+  equals: Established
+- name: r3 eBGP session to r1 (10.0.3.1) is established
+  node: r3
+  cmd: show bgp neighbors 10.0.3.1 json
+  jq: .["10.0.3.1"].bgpState
+  equals: Established
+- name: h1 reaches h2 end to end
+  node: h1
+  via: sh
+  cmd: ping -c3 -W1 192.168.2.10
+  contains: ' 0% packet loss'
+- name: h2 reaches h3 end to end
+  node: h2
+  via: sh
+  cmd: ping -c3 -W1 192.168.3.10
+  contains: ' 0% packet loss'
+tests:
+- name: Traceroute h1 → h2
+  node: h1
+  cmd: traceroute -n -q1 -w1 192.168.2.10
+  trace: true
+- name: Steady ping h1 → h2 (60 s)
+  node: h1
+  cmd: ping -i0.05 -c1200 192.168.2.10 | tail -3
+- name: Client traffic mix h1 → h2
+  node: h1
+  cmd: nf-traffic mix 192.168.2.10 60 && sleep 60
+- name: Traceroute h2 → h3
+  node: h2
+  cmd: traceroute -n -q1 -w1 192.168.3.10
+  trace: true
+- name: Steady ping h2 → h3 (60 s)
+  node: h2
+  cmd: ping -i0.05 -c1200 192.168.3.10 | tail -3
+- name: Client traffic mix h2 → h3
+  node: h2
+  cmd: nf-traffic mix 192.168.3.10 60 && sleep 60

@@ -1,0 +1,15 @@
+title: "LSP lifetime, refresh, purges, and RFC 6232 POI"
+aliases: [isis-operations-convergence-02-lsp-lifetime-poi]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Standardize LSP lifetime (3600 s) and refresh (1800 s) across SR Linux and FRR and enable RFC 6232 Purge Originator Identification (TLV 13).
+objectives:
+  - Tune LSP lifetime and refresh timers across SR Linux and FRR to reduce routine flooding churn
+  - Enable RFC 6232 Purge Originator Identification (TLV 13) so purges identify their source
+
+checks:
+  - name: "Task 1: r1 and r4 use 3600 s LSP lifetime, 1800 s refresh, and RFC 6232 POI TLV"
+    node: r1
+    cmd: info from state network-instance default protocols isis instance core | as json
+    jq: '(.["poi-tlv"] | tostring) + "|" + (.timers["lsp-lifetime"] | tostring) + "|" + (.timers["lsp-refresh"].interval | tostring)'
+    equals: "true|3600|1800"
+    hint: Check `show network-instance default protocols isis summary` on r1 for lsp-lifetime 3600, lsp-refresh 1800, and poi-tlv true.

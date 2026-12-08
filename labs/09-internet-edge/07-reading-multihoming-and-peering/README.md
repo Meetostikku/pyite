@@ -1,0 +1,784 @@
+# Edge traffic engineering and IXP peering
+
+Connecting your network to the Internet with a single upstream link creates a single point of
+failure and gives you zero leverage over price or path quality. Most serious edge networks buy
+transit from two or more providers (**multihoming**) and join a local **Internet Exchange Point
+(IXP)** to exchange traffic directly with nearby networks for free. This lesson explains how
+Border Gateway Protocol (BGP) steers traffic in both directions and how IXP route servers scale
+peering from dozens to hundreds of neighbours.
+
+## Outbound is yours, inbound is theirs
+
+Every packet crossing your border travels in one of two directions, and completely different
+routers make the decision in each direction:
+
+- **Outbound traffic** (from your users to the Internet) is routed by *your* routers. You receive
+  routes from both upstreams, run the BGP decision process inside your own Autonomous System (AS),
+  and pick whichever exit you prefer. You have complete control.
+- **Inbound traffic** (from the Internet back to your users) is routed by *everyone else's*
+  routers. You announce your Internet Protocol (IP) prefixes to both upstreams, those upstreams
+  propagate your announcements across the Internet, and each remote network runs its own BGP
+  policy to decide which way to reach you. You can only **influence** their choice, never force it.
+
+As a result, Internet traffic is routinely **asymmetric**: packets to a server leave through
+Upstream 1 while the server's replies return through Upstream 2. Asymmetric routing is normal on
+the Internet, though it surprises engineers who expect a single symmetric path — and it becomes
+critical when you deploy stateful firewalls or strict reverse-path checks.
+
+```show
+title: Out one way, back the other
+text: Step through a request leaving AS 65001 and its reply coming back.
+simplifies: One router stands for each network; each makes its own BGP choice.
+stage:
+  nodes:
+    me: {at: [40, 150], label: "AS 65001 (you)"}
+    up1: {at: [230, 40], label: "Upstream 1 AS 65002"}
+    up2: {at: [230, 260], label: "Upstream 2 AS 65003"}
+    srv: {at: [450, 150], kind: host, label: "server AS 65020"}
+  links: [me-up1, me-up2, up1-srv, up2-srv]
+simulate:
+  - caption: Outbound. Your own router picks Upstream 1 for the server's prefix, so the request leaves that way.
+    ports: {me:up1: {text: "your choice", tone: ok}}
+    send: [{path: [me, up1, srv], label: "request", color: "#e8590c"}]
+  - caption: Inbound. AS 65020's router picks its own best path to your prefix, here through Upstream 2, and the reply comes back that way.
+    ports: {srv:up2: {text: "their choice", tone: info}}
+    send: [{path: [srv, up2, me], label: "reply", color: "#c2255c"}]
+  - caption: A stateful firewall on the Upstream 1 link would see the request but never the reply. Asymmetry is normal; your design has to expect it.
+    ports: {me:up1: {text: "no reply seen", tone: warn}}
+```
+
+```quiz
+question: "AS 65001 wants inbound traffic to arrive on Upstream 1. Who makes the final decision?"
+choices:
+  - text: "Each remote network's routers, running their own BGP policy"
+    correct: true
+    why: "Inbound traffic is routed by everyone else. You can only influence their choice through what you announce."
+  - text: "AS 65001's border router, with LOCAL_PREF"
+    why: "LOCAL_PREF only affects AS 65001's own routers, so it controls outbound traffic."
+  - text: "Upstream 1, because it's the primary"
+    why: "Upstream 1 decides only for itself; every other network chooses independently."
+```
+
+## The BGP decision process at the edge
+
+Whether your router is picking an exit or a remote router is picking an entrance, both follow the
+same BGP best-path selection algorithm (Request for Comments (RFC) 4271 §9.1). Before BGP even
+runs, forwarding always obeys **Longest-Prefix Match (LPM)**: a `/25` always beats a `/24` in the
+Forwarding Information Base (FIB), regardless of any BGP attribute.
+
+For two paths to the *exact same prefix*, routers compare attributes from top to bottom until one
+breaks the tie:
+
+| Step | Attribute | Scope | Edge engineering role |
+|---|---|---|---|
+| 1 | **Weight** (vendor-local) | Single router only | Overrides everything on one router; never leaves the box |
+| 2 | **LOCAL_PREF** | Inside one AS | Primary outbound lever; higher wins (default `100`) |
+| 3 | **Locally originated** | Single router | Prefers routes this router originated itself |
+| 4 | **AS_PATH length** | Internet-wide | Primary inbound lever via prepending; shorter wins |
+| 5 | **Origin** | Internet-wide | `IGP` (`i`) beats `EGP` (`e`) beats `Incomplete` (`?`) |
+| 6 | **Multi-Exit Discriminator (MED)** | Between two adjacent ASes | Suggests which link into your AS a single peer should use; lower wins |
+| 7 | **eBGP over iBGP** | Inside one AS | Hot-potato routing: exit the AS as soon as possible |
+| 8 | **Interior Gateway Protocol (IGP) cost** | Inside one AS | Closest border router to the next hop wins |
+| 9 | **Oldest eBGP path** | Single router | Keeps the existing stable path to avoid churn |
+| 10 | **Lowest Router ID** | Single router | Deterministic final tie-breaker |
+
+```mermaid
+flowchart TD
+  A["Two paths for same prefix"] --> B{"Different LOCAL_PREF?"}
+  B -->|yes| C["Higher LOCAL_PREF wins"]
+  B -->|no| D{"Different AS_PATH length?"}
+  D -->|yes| E["Shorter AS_PATH wins"]
+  D -->|no| F{"Different Origin or MED?"}
+  F -->|yes| G["Lower Origin / lower MED wins"]
+  F -->|no| H["eBGP > iBGP, IGP cost, oldest, Router ID"]
+```
+
+```show
+title: Longest match first, then best path
+text: Step through a remote router choosing between your routes.
+simplifies: One remote router; the /23 and /24 are both yours.
+stage:
+  nodes:
+    up1: {at: [40, 40], label: "Upstream 1"}
+    up2: {at: [40, 260], label: "Upstream 2"}
+    rem: {at: [260, 150], label: "remote router"}
+    host: {at: [460, 150], kind: host, label: "user"}
+  links: [up1-rem, up2-rem, rem-host]
+tables:
+  "rem: routes to 203.0.113.10":
+    columns: [prefix, via, LOCAL_PREF, AS path, result]
+    rows: []
+simulate:
+  - caption: Two paths for the same /24. LOCAL_PREF ties at 100, so the shorter AS path via Upstream 2 wins at step 4.
+    send:
+      - {from: up1, to: rem, label: "/24", color: "#1c7ed6", pdu: {proto: BGP UPDATE, NLRI: 203.0.113.0/24, AS_PATH: 65002 65001}, tag: [AS_PATH]}
+      - {from: up2, to: rem, label: "/24", color: "#1c7ed6", pdu: {proto: BGP UPDATE, NLRI: 203.0.113.0/24, AS_PATH: 65003 65001 65001 65001}, tag: [AS_PATH]}
+    tables: {"rem: routes to 203.0.113.10": {set: [["/24 a", "Upstream 1", "100", "2 ASes", "best: shorter"], ["/24 b", "Upstream 2", "100", "4 ASes", lost]]}}
+  - caption: Now only Upstream 2 also carries a /25 covering 203.0.113.10. Longest match picks the /25 before any BGP attribute is looked at.
+    send: [{from: up2, to: rem, label: "/25", color: "#c92a2a", pdu: {proto: BGP UPDATE, NLRI: 203.0.113.0/25, AS_PATH: 65003 65001 65001 65001}, new: [NLRI], tag: [NLRI]}]
+    tables: {"rem: routes to 203.0.113.10": {set: [["/25", "Upstream 2", "100", "4 ASes", "used: longest match"]]}}
+  - caption: Traffic for 203.0.113.10 follows the /25, even though its AS path is longer.
+    send: [{path: [host, rem, up2], label: "dst 203.0.113.10", color: "#e8590c"}]
+```
+
+```quiz
+question: "Two paths for 203.0.113.0/24: one with LOCAL_PREF 200 and a 4-AS path, one with LOCAL_PREF 100 and a 1-AS path. Which wins?"
+choices:
+  - text: "The LOCAL_PREF 200 path, because LOCAL_PREF is compared before AS_PATH length"
+    correct: true
+    why: "Step 2 settles it; step 4 is never reached."
+  - text: "The 1-AS path, because shorter paths always win"
+    why: "Path length only matters when LOCAL_PREF (and weight) tie."
+  - text: "Both are used equally"
+    why: "Without multipath, BGP picks one best path."
+```
+
+## Controlling outbound traffic: LOCAL_PREF
+
+To steer outbound traffic onto your preferred upstream (say a cheaper or larger link to Upstream
+1), you raise `LOCAL_PREF` on routes learned from Upstream 1 — for example from the default `100`
+to `200`. Because `LOCAL_PREF` is compared at Step 2, it beats a shorter `AS_PATH` from Upstream 2.
+
+`LOCAL_PREF` is a well-known discretionary attribute carried over internal BGP (iBGP) to every
+router in your AS, and stripped before advertising to external BGP (eBGP) peers. Upstream 2's
+routes remain in your Routing Information Base (RIB) as a live backup: if Upstream 1's session
+drops, your router withdraws the `LOCAL_PREF 200` routes and fails over to Upstream 2 immediately.
+
+That illustrates the golden rule of multihoming: **steer with preferences, never with filters**.
+Dropping Upstream 2's routes to keep traffic off it would destroy your backup when Upstream 1
+fails.
+
+```show
+title: Steer with preferences, keep the backup
+text: Step through LOCAL_PREF 200 on Upstream 1 routes, then a failure of Upstream 1.
+simplifies: One border router in AS 65001; Upstream 2 offers a shorter path to the destination.
+stage:
+  nodes:
+    me: {at: [40, 150], label: "AS 65001 border"}
+    up1: {at: [250, 40], label: "Upstream 1"}
+    up2: {at: [250, 260], label: "Upstream 2"}
+    dst: {at: [460, 150], kind: host, label: "198.51.100.0/24"}
+  links: [me-up1, me-up2, up1-dst, up2-dst]
+tables:
+  "me: 198.51.100.0/24":
+    columns: [via, LOCAL_PREF, AS path, result]
+    rows: [[Upstream 1, "200", "3 ASes", best], [Upstream 2, "100", "2 ASes", backup]]
+simulate:
+  - caption: LOCAL_PREF 200 on Upstream 1's routes beats Upstream 2's shorter path. All outbound traffic uses Upstream 1.
+    ports: {me:up1: {text: "LP 200", tone: ok}, me:up2: {text: "LP 100", tone: muted}}
+    send: [{path: [me, up1, dst], label: outbound, color: "#e8590c"}]
+  - caption: Upstream 1's session drops. Its routes are withdrawn, and Upstream 2's, still in the RIB, take over at once.
+    links: {me:up1: down}
+    tables: {"me: 198.51.100.0/24": {del: [Upstream 1], set: [[Upstream 2, "100", "2 ASes", best]]}}
+    send: [{path: [me, up2, dst], label: outbound, color: "#e8590c"}]
+  - caption: Had you filtered Upstream 2's routes to keep traffic off it, there would be no backup now.
+```
+
+```quiz
+question: "Why is it a mistake to drop every route from Upstream 2 to keep outbound traffic off it?"
+choices:
+  - text: "If Upstream 1 fails, there are no routes left to fail over to"
+    correct: true
+    why: "Preferences rank the paths while keeping the backup in the RIB. Filters throw the backup away."
+  - text: "Upstream 2 would stop sending traffic to you"
+    why: "Your import filter doesn't change what Upstream 2 sends you or how others reach you."
+  - text: "Filters are slower than LOCAL_PREF"
+    why: "Speed isn't the issue; losing the backup path is."
+```
+
+## Influencing inbound traffic: four levers and their trade-offs
+
+Because you cannot set `LOCAL_PREF` on someone else's router directly, edge engineers rely on four
+inbound tools, from gentlest to most aggressive:
+
+### 1. AS-path prepending
+
+When advertising your prefix `203.0.113.0/24` to your backup upstream, you repeat your own AS
+number in the `AS_PATH` (for example `65001 65001 65001` instead of `65001`). Remote networks
+comparing AS-path length at Step 4 see a longer path via your backup and prefer your primary.
+
+**Worked example:** Suppose Upstream 1 is 3 AS hops from a remote network (`65020 65002 65001`)
+while your backup Upstream 2 is 2 AS hops away (`65003 65001`). Adding one extra copy of `65001`
+toward Upstream 2 creates a 3-vs-3 tie, which falls through to unpredictable late tie-breakers.
+Adding **two** extra copies makes Upstream 2's path 4 hops (`65003 65001 65001 65001`), cleanly
+losing to Upstream 1's 3 hops.
+
+**The catch:** Prepending is a *request*, not a command. Most providers assign a higher
+`LOCAL_PREF` to direct customer routes (say `200`) than to routes learned from peers (`100`).
+Upstream 2 itself — and any customer of Upstream 2 — compares `LOCAL_PREF` at Step 2 and never
+even reaches Step 4. You could prepend ten times and Upstream 2 would still send traffic straight
+down your backup link. Worse, excessive prepending (more than 3–5 copies) rarely shifts extra
+traffic and makes your prefix easier to hijack with a shorter forged path.
+
+```show
+title: Prepending, and the upstream that ignores it
+text: Step through AS 65001 prepending twice toward Upstream 2.
+simplifies: The remote network AS 65020 reaches Upstream 1 through AS 65020's own path; Upstream 2 gives customer routes LOCAL_PREF 200.
+stage:
+  nodes:
+    me: {at: [40, 150], label: "AS 65001"}
+    up1: {at: [230, 40], label: "Upstream 1 AS 65002"}
+    up2: {at: [230, 260], label: "Upstream 2 AS 65003"}
+    rem: {at: [450, 40], label: "remote AS 65020"}
+    c2: {at: [450, 260], kind: host, label: "Upstream 2 customer"}
+  links: [me-up1, me-up2, up1-rem, up2-rem, up2-c2]
+simulate:
+  - caption: AS 65001 announces 203.0.113.0/24 plainly to Upstream 1 and with two extra copies of 65001 to Upstream 2.
+    send:
+      - {from: me, to: up1, label: "path 65001", color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 203.0.113.0/24, AS_PATH: 65001}, tag: [AS_PATH]}
+      - {from: me, to: up2, label: "path 65001 ×3", color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 203.0.113.0/24, AS_PATH: 65001 65001 65001}, tag: [AS_PATH]}
+  - caption: The remote AS 65020 now sees 3 hops via Upstream 1 and 4 via Upstream 2. It picks Upstream 1, as you hoped.
+    send: [{path: [rem, up1, me], label: inbound, color: "#c2255c"}]
+  - caption: Upstream 2 itself gives your route LOCAL_PREF 200 as a customer route. It never reaches step 4, so its own customers' traffic still comes down your backup link.
+    ports: {up2:me: {text: "LP 200: prepend ignored", tone: warn}}
+    send: [{path: [c2, up2, me], label: "inbound anyway", color: "#c2255c"}]
+```
+
+```quiz
+question: "Upstream 1 is 3 AS hops from a remote network and your backup Upstream 2 is 2 hops. How many extra copies of your AS must you add toward Upstream 2 so the remote network clearly prefers Upstream 1?"
+choices:
+  - text: "Two, making the backup path 4 hops against 3"
+    correct: true
+    why: "One copy only makes a 3-3 tie, which falls to unpredictable late tie-breakers."
+  - text: "One, making it 3 against 3"
+    why: "A tie doesn't steer anything; later steps decide."
+  - text: "Ten, to be sure"
+    why: "Long prepends rarely move more traffic and make forged shorter paths more attractive."
+```
+
+```quiz
+question: "You prepend three times toward Upstream 2, yet traffic from Upstream 2's own customers still arrives on that link. Why?"
+choices:
+  - text: "Upstream 2 gives customer routes a higher LOCAL_PREF, which is compared before AS_PATH length"
+    correct: true
+    why: "Its table shows best (Local Pref). Only an action community that lowers that LOCAL_PREF can change it."
+  - text: "Upstream 2 removes prepends"
+    why: "It keeps your path as sent; it just never compares lengths."
+  - text: "Prepending only works on IPv6"
+    why: "It works on both; it is simply a request that LOCAL_PREF can override."
+```
+
+### 2. Multi-Exit Discriminator (MED)
+
+The **Multi-Exit Discriminator (MED)** is an optional non-transitive metric (lower wins) used when
+you have **two or more links to the same provider** (for example, one in New York and one in
+London). By default, a router only compares MED between paths learned from the *same* neighbouring
+AS (RFC 4271 §9.1.2.2). MED has no effect between two *different* upstreams, and many providers
+reset or ignore customer MEDs unless you agree on it in advance.
+
+<details class="deeper"><summary>Going deeper: the MED knobs and why MED can oscillate</summary>
+
+MED looks simple, but four details decide what it really does.
+
+- **A missing MED counts as 0**, the best possible value: RFC 4271 §9.1.2.2 says "the lowest value
+  is assumed". A provider that sees MED 10 on one link and no MED on the other prefers the one with
+  none. FRR, for example, offers `bgp bestpath med missing-as-worst` to reverse that.
+- **Only between routes from the same neighbouring AS.** `always-compare-med` compares MEDs from
+  different ASes too. It only makes sense if every neighbour uses the same scale, which is rare.
+- **Order matters.** Because MED only compares within groups, the result can depend on the order
+  routes arrived in. `deterministic-med` groups the paths by neighbouring AS first, so the answer is
+  the same every time.
+- **Oscillation (RFC 3345).** With route reflectors or confederations, routers may each see only
+  part of the paths; MED can then make them change their choice in a loop forever. RFC 3345 §2.3
+  and §3.2 list workarounds, among them making links between clusters cost more in the interior
+  routing protocol than links inside a cluster, not accepting MEDs from peers, and meshing the
+  clients. It calls always comparing MEDs from different ASes "probably a bad idea".
+
+</details>
+
+```show
+title: MED picks between two links to the same provider
+text: Step through AS 65001 sending different MEDs on its New York and London links to Upstream 1.
+simplifies: Upstream 1 honours customer MEDs; both of its routers share one iBGP view.
+stage:
+  nodes:
+    ny: {at: [40, 40], label: "AS 65001 New York"}
+    ldn: {at: [40, 260], label: "AS 65001 London"}
+    u1a: {at: [280, 40], label: "Upstream 1 NY"}
+    u1b: {at: [280, 260], label: "Upstream 1 London"}
+    rem: {at: [470, 150], kind: host, label: "remote user"}
+  links: [ny-u1a, ldn-u1b, u1a-u1b, u1a-rem, u1b-rem]
+simulate:
+  - caption: Both links announce 203.0.113.0/24 with the same AS path. New York sends MED 10, London MED 50.
+    send:
+      - {from: ny, to: u1a, label: "MED 10", color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 203.0.113.0/24, AS_PATH: 65001, MED: 10}, tag: [MED]}
+      - {from: ldn, to: u1b, label: "MED 50", color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 203.0.113.0/24, AS_PATH: 65001, MED: 50}, tag: [MED]}
+  - caption: Both paths come from the same neighbouring AS, so Upstream 1 compares MED. Lower wins, and all its routers hand traffic over in New York.
+    send: [{path: [rem, u1b, u1a, ny], label: inbound, color: "#c2255c"}]
+```
+
+```quiz
+question: "AS 65001 sends MED 10 to Upstream 1 and MED 50 to Upstream 2, a different AS. What effect does this have on remote networks' choice between the two?"
+choices:
+  - text: "None by default: MED is only compared between paths from the same neighbouring AS"
+    correct: true
+    why: "MED is for choosing among several links to one provider. Across providers it is ignored unless always-compare-med is set."
+  - text: "Everyone prefers Upstream 1 because 10 is lower"
+    why: "Routers don't compare MEDs from different ASes by default."
+  - text: "MED is transitive, so the whole Internet sees it"
+    why: "MED is non-transitive; it isn't passed beyond the neighbouring AS."
+```
+
+### 3. Upstream action communities (RFC 1998)
+
+Most transit providers publish a menu of **action communities** — tags you attach to your outbound
+announcement that instruct the provider's own routers how to treat your route:
+
+- *Lower local preference inside the provider's AS* (e.g. `65003:80`): makes your backup link a
+  true backup even for Upstream 2's own customers, beating Upstream 2's default customer
+  `LOCAL_PREF`!
+- *Selective prepending* (e.g. `65003:2`): tells Upstream 2 to prepend its own AS twice only when
+  advertising to external peers, keeping the short path for its direct customers.
+- *Selective no-export*: tells Upstream 2 not to advertise your prefix to a specific peer or
+  region.
+
+Communities are far cleaner than blind prepending because they let you act *inside* the upstream's
+decision process, including Step 2 (`LOCAL_PREF`).
+
+```show
+title: An action community reaches inside the upstream
+text: Step through AS 65001 tagging its announcement to Upstream 2 with 65003:80.
+simplifies: Upstream 2's published menu says 65003:80 sets LOCAL_PREF 80 on the route.
+stage:
+  nodes:
+    me: {at: [40, 150], label: "AS 65001"}
+    up1: {at: [250, 40], label: "Upstream 1 AS 65002"}
+    up2: {at: [250, 260], label: "Upstream 2 AS 65003"}
+    c2: {at: [460, 260], kind: host, label: "Upstream 2 customer"}
+  links: [me-up1, me-up2, up1-up2, up2-c2]
+tables:
+  "up2: 203.0.113.0/24":
+    columns: [via, LOCAL_PREF, result]
+    rows: []
+simulate:
+  - caption: AS 65001 attaches 65003:80 to its route toward Upstream 2.
+    send:
+      - {from: me, to: up2, label: "+ 65003:80", color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 203.0.113.0/24, AS_PATH: 65001, COMMUNITY: "65003:80"}, tag: [COMMUNITY]}
+      - {from: me, to: up1, label: plain, color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 203.0.113.0/24, AS_PATH: 65001}, tag: [AS_PATH]}
+  - caption: Upstream 2's import policy matches the community and sets LOCAL_PREF 80, below the 100 it gives peer routes. Its route via Upstream 1 now wins.
+    tables: {"up2: 203.0.113.0/24": {set: [[Upstream 1, "100", best], ["AS 65001 direct", "80", backup]]}}
+  - caption: Even Upstream 2's own customers now reach you through Upstream 1. Your backup link stays idle until the primary fails.
+    send: [{path: [c2, up2, up1, me], label: inbound, color: "#c2255c"}]
+```
+
+```quiz
+question: "Why can an action community like 65003:80 succeed where prepending failed?"
+choices:
+  - text: "It makes Upstream 2 lower the LOCAL_PREF of your route inside its own AS, so step 2 itself changes"
+    correct: true
+    why: "Prepending works at step 4, which Upstream 2 never reaches. The community acts at step 2."
+  - text: "Communities are compared before LOCAL_PREF"
+    why: "Communities aren't a best-path step; they trigger policy that sets attributes."
+  - text: "It withdraws your route from Upstream 2"
+    why: "The route stays as a backup; only its preference drops."
+```
+
+### 4. More-specific prefixes (de-aggregation)
+
+If you hold a `/23` (`203.0.112.0/23`), you can announce the covering `/23` to both upstreams and
+announce the two halves (`203.0.112.0/24` and `203.0.113.0/24`) only to Upstream 1. Because LPM
+runs before BGP best-path selection, every router on the Internet sends traffic to Upstream 1,
+overriding every remote `LOCAL_PREF`. If Upstream 1 fails, the `/24`s withdraw and the covering
+`/23` on Upstream 2 takes over.
+
+The cost is global routing table bloat: every router on the Internet must store extra prefixes,
+and almost every network drops IPv4 prefixes longer than `/24` (RFC 7454 §6). De-aggregation is a
+last resort, and you must never split a `/24` into `/25`s for the public Internet.
+
+```show
+title: More specifics override everyone's preferences
+text: Step through AS 65001 announcing its /23 everywhere and the two /24 halves only to Upstream 1.
+simplifies: One remote router stands for the Internet; it prefers Upstream 2 by LOCAL_PREF.
+stage:
+  nodes:
+    me: {at: [40, 150], label: "AS 65001"}
+    up1: {at: [250, 40], label: "Upstream 1"}
+    up2: {at: [250, 260], label: "Upstream 2"}
+    rem: {at: [460, 150], label: "remote router"}
+  links: [me-up1, me-up2, up1-rem, up2-rem]
+simulate:
+  - caption: The /23 goes to both upstreams; the two /24s go only to Upstream 1.
+    send:
+      - {from: me, to: up1, label: "/23 + two /24s", color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: "203.0.112.0/23 + both /24s", AS_PATH: 65001}, tag: [NLRI]}
+      - {from: me, to: up2, label: "/23 only", color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 203.0.112.0/23, AS_PATH: 65001}, tag: [NLRI]}
+  - caption: The remote router prefers Upstream 2 for the /23, but longest match uses the /24s, which only Upstream 1 offers.
+    ports: {rem:up2: {text: "LP 200 /23 only", tone: muted}}
+    send: [{path: [rem, up1, me], label: "dst 203.0.113.10", color: "#c2255c"}]
+  - caption: Upstream 1 fails and the /24s are withdrawn. The /23 via Upstream 2 takes over.
+    links: {me:up1: down}
+    send: [{path: [rem, up2, me], label: "dst 203.0.113.10", color: "#c2255c"}]
+```
+
+```quiz
+question: "Why would announcing your /24 as two /25s not work on the public Internet?"
+choices:
+  - text: "Almost every network drops IPv4 prefixes longer than /24, so the /25s wouldn't travel far"
+    correct: true
+    why: "The /24 limit keeps the global table manageable. Your /25s would be filtered and gain nothing."
+  - text: "/25s lose on AS path length"
+    why: "Longest match runs before path length; the problem is that they're filtered."
+  - text: "/25s can't carry communities"
+    why: "Any prefix can carry communities; the length is what gets filtered."
+```
+
+## Standard versus large BGP communities
+
+A **standard BGP community** (RFC 1997) is a 32-bit value written as two 16-bit numbers:
+`AS:value` (each `0`–`65535`). That worked when AS numbers were 16 bits wide.
+
+Since RFC 6793 introduced **4-byte Autonomous System Numbers (ASNs)** (up to `4,294,967,295`), a 4-byte ASN such as
+`4200000005` no longer fits in the 16-bit half of a standard community. Operators could not even
+write "do not announce to AS 4200000005" in a standard community.
+
+**Large BGP Communities** (RFC 8092) solve this with a 96-bit (12-byte) attribute (path attribute
+code `32`, optional transitive) divided into three 32-bit unsigned integers:
+
+```figure
+type: header
+title: BGP Large Community (RFC 8092 §3), 65100:0:4200000005
+fields:
+  - {name: Global Administrator, bits: 32, value: 65100, about: "The AS that defines the meaning: the route server's AS"}
+  - {name: Local Data Part 1, bits: 32, value: 0, highlight: true, about: "The function, here 0: do not announce to"}
+  - {name: Local Data Part 2, bits: 32, value: 4200000005, highlight: true, about: "The parameter, here the peer to skip: isp"}
+```
+
+| Field | Size | Role | Example (`65100:0:4200000005`) |
+|---|---|---|---|
+| Global Administrator | 32 bits | The AS defining the meaning (e.g. the IXP route server) | `65100` |
+| Local Data Part 1 | 32 bits | The action or function code (in RFC 8195 §4.4's route-server example, `0` = do not announce to) | `0` |
+| Local Data Part 2 | 32 bits | The target parameter (e.g. the peer's 4-byte AS number) | `4200000005` |
+
+Large communities give 2-byte and 4-byte ASNs identical expressive power and are now the standard
+control language at modern IXPs.
+
+<details class="deeper"><summary>Going deeper: the well-known communities and the three community formats</summary>
+
+A few community values mean the same thing on every router, without any agreement:
+
+| Name | Value | Meaning |
+|---|---|---|
+| NO_EXPORT | 65535:65281 (0xFFFFFF01) | don't send outside this AS (or confederation) |
+| NO_ADVERTISE | 65535:65282 (0xFFFFFF02) | don't send to any neighbour at all |
+| NO_EXPORT_SUBCONFED | 65535:65283 (0xFFFFFF03) | don't send outside this member AS of a confederation |
+| GRACEFUL_SHUTDOWN | 65535:0 (RFC 8326) | this path is about to go away; lower its preference now |
+| BLACKHOLE | 65535:666 (RFC 7999) | drop traffic to this prefix |
+
+There are three formats, each its own path attribute, and a route can carry all three:
+
+- **Standard** (RFC 1997, attribute 8): a list of 4-byte values, `AS:value`.
+- **Extended** (RFC 4360, attribute 16): 8 bytes each, a type field then 6 bytes of value. Route
+  targets for Virtual Private Networks (VPNs) and FlowSpec actions use this format.
+- **Large** (RFC 8092, attribute 32): 12 bytes each, `global:local1:local2`.
+
+For large communities, RFC 8092 §3 says duplicates must not be sent and a receiver removes them.
+A route-map that sets communities
+replaces the whole set unless told to add (FRR's `additive`), the mistake described below.
+
+</details>
+
+```quiz
+question: "Why can't a standard community say 'route server AS 65100: don't announce to AS 4200000005'?"
+choices:
+  - text: "Each half of a standard community is 16 bits, and 4200000005 needs 32"
+    correct: true
+    why: "A large community has three 32-bit fields: 65100:0:4200000005."
+  - text: "Standard communities can only be read by the originating AS"
+    why: "Communities are read by anyone whose policy matches them."
+  - text: "Route servers don't support communities"
+    why: "IXP route servers rely on communities for exactly this control."
+```
+
+## Peering at an IXP: bilateral versus multilateral
+
+Paying a transit provider to reach a content network or broadband Internet Service Provider (ISP) in the same city wastes
+money and adds latency. An **Internet Exchange Point (IXP)** is a shared Layer 2 Ethernet fabric
+(a large switch or switched fabric) in one or more data centres. Each member connects a border
+router port to the peering **Local Area Network (LAN)** and receives an IP address on the shared
+subnet.
+
+Networks exchange routes across that shared LAN in two ways:
+
+- **Bilateral peering:** two members agree directly and configure a dedicated eBGP session between
+  their router addresses on the peering LAN. With $N$ members all peering bilaterally, the exchange
+  needs $N(N-1)/2$ sessions: 100 members require 4,950 sessions (99 per router); 1,000 members
+  require 499,500 sessions.
+- **Multilateral peering via a route server (RFC 7947, RFC 7948):** the IXP operates one or two
+  redundant **route servers**. Each member configures a single eBGP session to the route server,
+  sends its routes once, and receives the routes of every other route-server participant. Session
+  count drops from $O(N^2)$ to $O(N)$.
+
+<details class="deeper"><summary>Going deeper: what an IXP does to keep the shared LAN healthy</summary>
+
+One big Ethernet segment with hundreds of routers on it has its own failure modes, so IXPs are
+strict about what members may send.
+
+Rules differ per IXP; the Amsterdam Internet Exchange (AMS-IX) allowed-traffic policy is a typical
+public example.
+
+- **One Media Access Control (MAC) address per port.** AMS-IX requires every frame from a member's
+  port to carry the same source MAC address, so a member can't bridge its own network into the
+  IXP by mistake.
+- **Only IPv4, Address Resolution Protocol (ARP) and IPv6.** AMS-IX accepts only those three
+  Ethertypes, and bars link-local protocols such as Spanning Tree, Cisco Discovery Protocol,
+  Dynamic Host Configuration Protocol (DHCP) and IPv6 router advertisements.
+- **No proxy ARP.** Every member's router hears the address queries of every other member. A router
+  that answers for addresses it doesn't own (proxy ARP) can draw in traffic meant for others, and
+  AMS-IX forbids it.
+- **Next-hop hijacking** (RFC 7948 §4.8): a member could announce a route with another member's
+  address as the next hop. RFC 7948 says route servers SHOULD check that the next hop matches the
+  interface address of the member that sent the route, and drop it if it belongs to another AS.
+
+</details>
+
+```mermaid
+sequenceDiagram
+  participant M1 as Member A (AS 65001, .1)
+  participant RS as Route Server (AS 65100, .100)
+  participant M2 as Member B (AS 4200000005, .5)
+  M2->>RS: UPDATE 192.0.2.0/24, AS_PATH [4200000005], NEXT_HOP .5
+  RS->>M1: UPDATE 192.0.2.0/24, AS_PATH [4200000005], NEXT_HOP .5
+  Note over M1,M2: Data packets go directly .1 -> .5 across the IXP switch
+```
+
+```show
+title: Bilateral sessions versus one route server
+text: Step through four members of an IXP exchanging routes both ways.
+simplifies: Four members on one peering LAN; the switch itself is not drawn.
+stage:
+  nodes:
+    a: {at: [40, 40], label: "A AS 65001 .1"}
+    b: {at: [460, 40], label: "B AS 4200000005 .5"}
+    c: {at: [40, 260], label: "C AS 65030 .3"}
+    d: {at: [460, 260], label: "D AS 65040 .4"}
+    rs: {at: [250, 150], label: "route server .100"}
+  links: [a-b, a-c, a-d, b-c, b-d, c-d, a-rs, b-rs, c-rs, d-rs]
+simulate:
+  - caption: Bilaterally, every pair needs its own session. Four members need 6; 100 would need 4,950.
+    ports: {a:b: {text: "3 sessions each", tone: warn}}
+  - caption: With a route server, B sends its prefix once.
+    send: [{from: b, to: rs, label: UPDATE, color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 192.0.2.0/24, AS_PATH: 4200000005, NEXT_HOP: .5}, tag: [AS_PATH, NEXT_HOP]}]
+  - caption: The route server passes it to every other member with AS_PATH and NEXT_HOP untouched.
+    send:
+      - {from: rs, to: a, label: UPDATE, color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 192.0.2.0/24, AS_PATH: 4200000005, NEXT_HOP: .5}, tag: [AS_PATH, NEXT_HOP]}
+      - {from: rs, to: c, label: UPDATE, color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 192.0.2.0/24, AS_PATH: 4200000005, NEXT_HOP: .5}, tag: [AS_PATH, NEXT_HOP]}
+      - {from: rs, to: d, label: UPDATE, color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 192.0.2.0/24, AS_PATH: 4200000005, NEXT_HOP: .5}, tag: [AS_PATH, NEXT_HOP]}
+  - caption: A's packets for 192.0.2.0/24 go straight to .5 across the peering LAN. The route server never carries data.
+    send: [{path: [a, b], label: "dst 192.0.2.10", color: "#e8590c"}]
+```
+
+```quiz
+question: "An IXP has 100 members. How many BGP sessions does each member need with a route server, compared with full bilateral peering?"
+choices:
+  - text: "One (or two, for redundant route servers) instead of 99"
+    correct: true
+    why: "Each member peers only with the route server, which redistributes everyone's routes."
+  - text: "99 either way"
+    why: "The route server's point is to replace those 99 sessions."
+  - text: "4,950"
+    why: "That's the total for the whole IXP with bilateral peering, not per member."
+```
+
+## How a route server stays transparent
+
+A route server lives strictly in the **control plane**; it never forwards customer data packets.
+RFC 7947 §2.2 defines two rules that make it invisible to the data plane and to BGP path lengths:
+
+1. **Unchanged `NEXT_HOP` (§2.2.1):** when the route server re-advertises Member B's prefix to
+   Member A, it preserves Member B's peering LAN IP address (`.5`) as `NEXT_HOP` instead of
+   rewriting it to `.100`. Member A's packets flow straight across the Ethernet switch to Member B.
+2. **Unchanged `AS_PATH` (§2.2.2):** the route server does *not* prepend its own AS (`65100`) to
+   `AS_PATH`. Member A sees path `4200000005` — the exact same length as a bilateral session.
+
+That second rule triggers a classic BGP safety check: **first-AS enforcement** (RFC 4271 §6.3).
+By default, many BGP implementations verify that the leftmost AS in a received eBGP `AS_PATH`
+matches the peer's configured remote AS. Because a transparent route server (AS `65100`) sends
+paths starting with each member's AS (`4200000005`), a client with first-AS enforcement enabled
+silently discards every route from the route server! Clients must disable this check on the route
+server session (RFC 7948 §4.5).
+
+```show
+title: First-AS enforcement versus a transparent route server
+text: Step through member A receiving B's route via the route server.
+simplifies: A's session to the route server is configured with remote-as 65100.
+stage:
+  nodes:
+    b: {at: [40, 150], label: "B AS 4200000005"}
+    rs: {at: [250, 150], label: "route server AS 65100"}
+    a: {at: [460, 150], label: "A AS 65001"}
+  links: [b-rs, rs-a]
+simulate:
+  - caption: The route server passes B's route on without adding 65100, so the path starts with 4200000005.
+    send: [{from: rs, to: a, label: UPDATE, color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 192.0.2.0/24, AS_PATH: 4200000005, NEXT_HOP: .5}, tag: [AS_PATH]}]
+  - caption: With first-AS enforcement on, A expects the path to start with 65100, the peer's AS. It doesn't, so every route is discarded. The session stays Established with 0 prefixes.
+    send: [{from: rs, to: a, label: UPDATE, color: "#c92a2a", drop: "first AS ≠ 65100", pdu: {proto: BGP UPDATE, NLRI: 192.0.2.0/24, AS_PATH: 4200000005}, tag: [AS_PATH]}]
+    ports: {a:rs: {text: "Established, 0 pfx", tone: bad}}
+  - caption: A turns off first-AS enforcement on this one session. B's route is accepted.
+    send: [{from: rs, to: a, label: UPDATE, color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 192.0.2.0/24, AS_PATH: 4200000005}, tag: [AS_PATH]}]
+    ports: {a:rs: {text: "1 pfx", tone: ok}}
+```
+
+```quiz
+question: "Why does a route server keep the members' NEXT_HOP instead of putting its own address there?"
+choices:
+  - text: "So traffic goes directly between members across the switch; the route server stays out of the data path"
+    correct: true
+    why: "If NEXT_HOP were .100, every packet would have to go through a box that isn't built to forward traffic."
+  - text: "Because NEXT_HOP can't be changed on eBGP"
+    why: "eBGP normally does rewrite NEXT_HOP; route servers deliberately don't."
+  - text: "To hide which member owns the prefix"
+    why: "AS_PATH still shows the member; NEXT_HOP is about where packets go."
+```
+
+### Route server filtering and path hiding
+
+Because one member's typo on a route server reaches hundreds of networks at once, production IXPs
+enforce strict per-member inbound filtering using **Internet Routing Registry (IRR)** databases
+(RFC 7948 §4.3, §4.6.2), and often Resource Public Key Infrastructure (RPKI) Route Origin
+Validation (ROV) as well: the Mutually Agreed Norms for Routing Security (MANRS) programme for IXPs
+asks for route server filtering "based on routing information data (IRR and/or RPKI)".
+
+Route servers also face a subtle scaling problem called **path hiding** (RFC 7947 §2.3). If a
+route server keeps a single global best path per prefix and Member A tags its preferred route with
+"do not announce to Member C", Member C receives *nothing* — even if Member B also announced a
+valid backup path for the same prefix. Production route servers solve this by maintaining a
+**per-client RIB** (running best-path selection after applying each client's export filters) or by
+advertising multiple paths with **Advertisement of Multiple Paths (ADD-PATH)** (RFC 7911).
+
+```show
+title: Path hiding at a route server
+text: Step through two members announcing the same prefix, one asking not to be sent to C.
+simplifies: A single global best path, then a per-client RIB; communities shown as chips.
+stage:
+  nodes:
+    a: {at: [40, 40], label: "Member A"}
+    b: {at: [40, 260], label: "Member B"}
+    rs: {at: [250, 150], label: "route server"}
+    c: {at: [460, 150], label: "Member C"}
+  links: [a-rs, b-rs, rs-c]
+simulate:
+  - caption: A and B both announce 198.51.100.0/24. A's path is best, and A tags it do not announce to C.
+    send:
+      - {from: a, to: rs, label: "best, not to C", color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 198.51.100.0/24, LARGE_COMMUNITY: "65100:0:C's AS"}, tag: [LARGE_COMMUNITY]}
+      - {from: b, to: rs, label: "backup", color: "#1c7ed6", pdu: {proto: BGP UPDATE, NLRI: 198.51.100.0/24}, tag: [NLRI]}
+  - caption: With one global best path, the route server would send A's path to C, but A forbids that, so C gets nothing, although B's path was fine.
+    send: [{from: rs, to: c, label: "A's path", color: "#c92a2a", drop: "hidden", pdu: {proto: BGP UPDATE, NLRI: 198.51.100.0/24}}]
+  - caption: With a per-client RIB, the route server picks the best path C may receive, which is B's, and sends that.
+    send: [{from: rs, to: c, label: "B's path", color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 198.51.100.0/24, Path from: B}, tag: [Path from]}]
+```
+
+## What goes wrong and how you'd see it
+
+- **Prepending ignored by an upstream:** you prepend three times toward Backup Upstream 2, yet
+  traffic from Upstream 2's customers still arrives on the backup link. Looking at Upstream 2's
+  BGP table shows `best (Local Pref)` — its customer `LOCAL_PREF` won before `AS_PATH` length was
+  even checked.
+- **Forgetting `additive` when setting communities:** setting a community without the `additive`
+  keyword wipes out every existing community on the route (such as region or customer tags),
+  breaking downstream policies silently.
+- **Route server session `Established` with `0` prefixes received:** the Transmission Control Protocol (TCP) and BGP `OPEN`
+  succeeded, but `enforce-first-as` rejected every `UPDATE` because the route server's AS is
+  missing from the start of `AS_PATH`.
+- **Asymmetric blackhole after selective withdrawal:** telling an IXP route server "do not
+  announce my prefix to Member B" stops Member B from sending traffic to you over the IXP, while
+  you still send traffic to Member B over the IXP. If Member B has no alternate transit route back
+  to you, replies disappear.
+
+```quiz
+question: "A route server session is Established but you receive 0 prefixes and the rejected counter climbs. What's the most likely cause?"
+choices:
+  - text: "First-AS enforcement is rejecting routes whose path doesn't start with the route server's AS"
+    correct: true
+    why: "A transparent route server never adds its own AS, so this check must be off on that session."
+  - text: "The route server is forwarding traffic instead of routes"
+    why: "Route servers never forward data, and that wouldn't stop routes being received."
+  - text: "The TCP session is down"
+    why: "The session is Established; the UPDATEs arrive and are then rejected."
+```
+
+```quiz
+question: "You tell the route server 'don't announce my prefix to Member B'. Why can replies go missing?"
+choices:
+  - text: "B no longer sends traffic to you via the IXP, but you still send to B via the IXP; if B has no other route back to you, its replies are lost"
+    correct: true
+    why: "Selective announcements change one direction only, creating an asymmetric path that may have no return."
+  - text: "The route server also stops your traffic to B"
+    why: "It only stops your announcement reaching B; your routes from B are unaffected."
+  - text: "B's router crashes"
+    why: "Nothing crashes; B simply lacks a route back to you through the IXP."
+```
+
+## Check your understanding
+
+1. Your network is multihomed to Provider A (3 AS hops from a popular destination) and Provider B
+   (2 AS hops). You want outbound traffic to use Provider A. Should you use AS-path prepending or
+   `LOCAL_PREF`, and why?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   **`LOCAL_PREF`.** Outbound traffic is decided by your own router, and raising `LOCAL_PREF` on
+   routes from Provider A beats Provider B's shorter `AS_PATH`. Prepending only affects outbound
+   announcements (inbound traffic).
+
+   </details>
+
+2. Why can a standard 32-bit BGP community not encode the instruction "route server AS 65100: do
+   not announce this prefix to peer AS 4200000005"?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   A standard community (RFC 1997) only has two 16-bit fields (`0`–`65535`). A 4-byte AS number
+   like `4200000005` overflows 16 bits. A 96-bit Large Community (RFC 8092) provides three 32-bit
+   fields (`65100:0:4200000005`).
+
+   </details>
+
+3. Your new BGP session to an IXP route server reaches `Established`, but your router installs
+   zero prefixes from it and its rejected/withdrawn counter climbs. What is the most likely cause?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   **First-AS enforcement.** A transparent route server omits its own AS from `AS_PATH`, so the
+   leftmost AS belongs to another member. Disabling `enforce-first-as` on the route server session
+   allows the routes to be accepted.
+
+   </details>
+
+4. If an IXP route server crashes, do active data flows between two members stop immediately?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Not immediately, because the route server is not in the data path (`NEXT_HOP` points straight
+   at the other member's router). Packets keep flowing across the switch until the BGP hold timer
+   expires and the routers withdraw the routes learned from the dead route server.
+
+   </details>
+
+## Where you'll see this
+
+- `inet-multihoming-te`: steer outbound traffic with `LOCAL_PREF`, steer inbound traffic with
+  AS-path prepending and upstream action communities, and test failover by pulling the primary
+  link.
+- `inet-ixp-route-servers`: build a bilateral session, join a transparent route server, disable
+  first-AS enforcement, filter a member's leak, and steer announcements with large communities.
+- `inet-ipv6-edge`: apply multihoming and edge filtering to IPv6, where Network Address Translation (NAT) cannot rescue a failed
+  provider.
+- `inet-troubleshooting-2`: diagnose why prepending was ignored by an upstream's `LOCAL_PREF`.
+
+## Reference
+
+- [RFC 4271 §9.1](https://www.rfc-editor.org/rfc/rfc4271#section-9.1): the decision process; §9.1.2.2 for MED
+- [RFC 3345](https://www.rfc-editor.org/rfc/rfc3345): persistent MED oscillation
+- [RFC 1997](https://www.rfc-editor.org/rfc/rfc1997), [RFC 4360](https://www.rfc-editor.org/rfc/rfc4360), [RFC 8092](https://www.rfc-editor.org/rfc/rfc8092): standard, extended and large communities
+- [RFC 1998](https://www.rfc-editor.org/rfc/rfc1998): communities for multihoming policy
+- [RFC 8195 §4.4](https://www.rfc-editor.org/rfc/rfc8195#section-4.4): large community examples, including route-server announcement control
+- [RFC 8326](https://www.rfc-editor.org/rfc/rfc8326): GRACEFUL_SHUTDOWN
+- [RFC 7947 §2.2, §2.3](https://www.rfc-editor.org/rfc/rfc7947): route server attribute transparency and path hiding
+- [RFC 7948 §4.3, §4.5, §4.8](https://www.rfc-editor.org/rfc/rfc7948): route server filtering, the AS_PATH consistency check, next-hop hijacking
+- [RFC 7911](https://www.rfc-editor.org/rfc/rfc7911): ADD-PATH
+- [RFC 7454 §6](https://www.rfc-editor.org/rfc/rfc7454#section-6): prefix filtering and length limits
+- [RFC 3345 §2.3, §3.2](https://www.rfc-editor.org/rfc/rfc3345#section-2.3): MED oscillation workarounds (Going deeper: the MED knobs)
+- [RFC 8092 §3](https://www.rfc-editor.org/rfc/rfc8092#section-3): duplicate large communities (Going deeper: well-known communities)
+- [MANRS for IXPs, Action 1](https://manrs.org/ixps/): route server filtering with IRR and/or RPKI data (Route server filtering)
+- [FRR BGP documentation](https://docs.frrouting.org/en/latest/bgp.html): `bgp bestpath med missing-as-worst`, `always-compare-med`, `deterministic-med`, `set community ... additive` (Going deeper folds)
+- [RFC 7948 §4.8](https://www.rfc-editor.org/rfc/rfc7948#section-4.8): BGP NEXT_HOP hijacking at route servers (Going deeper: what an IXP does)
+- [AMS-IX allowed traffic](https://www.ams-ix.net/ams/documentation/allowed-traffic): Ethertypes, one MAC per port, no proxy ARP, banned link-local protocols (Going deeper: what an IXP does)

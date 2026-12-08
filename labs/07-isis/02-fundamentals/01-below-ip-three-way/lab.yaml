@@ -1,0 +1,22 @@
+title: "Running below IP, router names, and the three-way handshake"
+aliases: [isis-fundamentals-01-below-ip-three-way]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Enable Level 2 IS-IS on two SR Linux routers, inspect the NET format, and watch the RFC 5303 three-way handshake on a point-to-point link.
+objectives:
+  - Explain why IS-IS runs directly over Layer 2 and how a Network Entity Title (NET) identifies a router
+  - Bring up a Level 2 point-to-point adjacency between two SR Linux routers and verify the RFC 5303 three-way handshake
+
+checks:
+  - name: "Task 1: r1 runs IS-IS Level 2 with NET 49.0001.0000.0000.0001.00"
+    node: r1
+    cmd: info from state network-instance default protocols isis instance core | as json
+    jq: '(.["level-capability"] // "") + "|" + (.net[0] // "")'
+    equals: "L2|49.0001.0000.0000.0001.00"
+    hint: Check `show network-instance default protocols isis summary` on r1.
+
+  - name: "Task 2: r1 has an up Level 2 adjacency with r3 on ethernet-1/2.0"
+    node: r1
+    cmd: info from state network-instance default protocols isis instance core interface ethernet-1/2.0 | as json
+    jq: '(.adjacency[0]["neighbor-system-id"] // "") + "|" + (.adjacency[0]["adjacency-level"] // "") + "|" + (.adjacency[0].state // "")'
+    equals: "0000.0000.0003|L2|up"
+    hint: Check `show network-instance default protocols isis adjacency` on r1 and r3; both need circuit-type point-to-point and L2.

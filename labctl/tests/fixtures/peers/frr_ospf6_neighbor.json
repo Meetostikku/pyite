@@ -1,0 +1,24 @@
+{
+  "neighbors":[
+    {
+      "neighborId":"10.255.0.3",
+      "priority":1,
+      "deadTime":"00:00:39",
+      "state":"Full",
+      "ifState":"PointToPoint",
+      "duration":"00:00:53",
+      "interfaceName":"eth2",
+      "interfaceState":"PointToPoint"
+    },
+    {
+      "neighborId":"10.255.0.1",
+      "priority":1,
+      "deadTime":"00:00:30",
+      "state":"Full",
+      "ifState":"PointToPoint",
+      "duration":"00:00:53",
+      "interfaceName":"eth1",
+      "interfaceState":"PointToPoint"
+    }
+  ]
+}

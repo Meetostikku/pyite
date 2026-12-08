@@ -1,0 +1,121 @@
+title: BGP scale and convergence
+level: advanced
+tags: [bgp, convergence, bfd, add-path, graceful-restart, dampening, mrai, srlinux, frr]
+summary: Engineer fast, resilient BGP convergence across SR Linux and FRR with BFD, ADD-PATH, Graceful Restart, MRAI tuning, and Route Flap Damping.
+
+topology:
+  nodes:
+    h1: {kind: host, config: h1.sh, pos: [60, 220]}
+    pe1: {kind: srl, config: pe1.cli, label: "AS65000 · SRL", pos: [210, 220]}
+    rr1: {kind: frr, config: rr1.conf, label: "RR · AS65000", pos: [410, 60]}
+    pe2: {kind: frr, config: pe2.conf, label: "AS65000 · North", pos: [410, 190]}
+    pe3: {kind: frr, config: pe3.conf, label: "AS65000 · South", pos: [410, 330]}
+    ce: {kind: frr, config: ce.conf, label: "Customer · AS65100", pos: [620, 260]}
+    h2: {kind: host, config: h2.sh, pos: [770, 260]}
+  links:
+    - h1:eth1 -- pe1:e1-4
+    - pe1:e1-1 -- rr1:eth1
+    - pe1:e1-2 -- pe2:eth1
+    - pe1:e1-3 -- pe3:eth1
+    - pe2:eth2 -- rr1:eth2
+    - pe3:eth2 -- rr1:eth3
+    - pe2:eth3 -- ce:eth1
+    - pe3:eth3 -- ce:eth2
+    - ce:eth3 -- h2:eth1
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: pe1 ↔ rr1 (IS-IS metric 100)
+    hosts:
+      - {ip: 10.0.1.0, node: pe1, iface: e1-1}
+      - {ip: 10.0.1.1, node: rr1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: pe1 ↔ pe2 north transit link (IS-IS metric 10)
+    hosts:
+      - {ip: 10.0.2.0, node: pe1, iface: e1-2}
+      - {ip: 10.0.2.1, node: pe2, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: pe1 ↔ pe3 south transit link (IS-IS metric 10)
+    hosts:
+      - {ip: 10.0.3.0, node: pe1, iface: e1-3}
+      - {ip: 10.0.3.1, node: pe3, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: pe2 ↔ rr1 (IS-IS metric 100)
+    hosts:
+      - {ip: 10.0.4.0, node: pe2, iface: eth2}
+      - {ip: 10.0.4.1, node: rr1, iface: eth2}
+  - prefix: 10.0.5.0/31
+    use: p2p
+    description: pe3 ↔ rr1 (IS-IS metric 100)
+    hosts:
+      - {ip: 10.0.5.0, node: pe3, iface: eth2}
+      - {ip: 10.0.5.1, node: rr1, iface: eth3}
+  - prefix: 10.0.6.0/31
+    use: p2p
+    description: pe2 ↔ ce north eBGP link (AS65000 ↔ AS65100)
+    hosts:
+      - {ip: 10.0.6.0, node: pe2, iface: eth3}
+      - {ip: 10.0.6.1, node: ce, iface: eth1}
+  - prefix: 10.0.7.0/31
+    use: p2p
+    description: pe3 ↔ ce south eBGP link (AS65000 ↔ AS65100)
+    hosts:
+      - {ip: 10.0.7.0, node: pe3, iface: eth3}
+      - {ip: 10.0.7.1, node: ce, iface: eth2}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: pe1 loopback (AS65000)
+    hosts:
+      - {ip: 10.255.0.1, node: pe1, iface: system0}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: pe2 loopback (AS65000)
+    hosts:
+      - {ip: 10.255.0.2, node: pe2, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: pe3 loopback (AS65000)
+    hosts:
+      - {ip: 10.255.0.3, node: pe3, iface: lo}
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: ce loopback (AS65100)
+    hosts:
+      - {ip: 10.255.0.4, node: ce, iface: lo}
+  - prefix: 10.255.0.10/32
+    use: loopback
+    description: rr1 loopback (AS65000 route reflector)
+    hosts:
+      - {ip: 10.255.0.10, node: rr1, iface: lo}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: West LAN (pe1 ↔ h1)
+    hosts:
+      - {ip: 192.168.1.1, node: pe1, iface: e1-4}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Customer LAN (ce ↔ h2)
+    hosts:
+      - {ip: 192.168.2.1, node: ce, iface: eth3}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: Customer test prefix (for flap damping observation)
+    hosts:
+      - {ip: 198.51.100.0, node: ce, iface: lo}
+
+tests:
+  - name: "Traceroute h1 → h2"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+    description: Trace traffic from h1 across AS65000 (pe1 → pe2 or pe3 → ce) to h2.
+  - name: "Steady ping h1 → h2 (60 s)"
+    node: h1
+    cmd: ping -i0.2 -c300 192.168.2.10 | tail -3
+    description: Send rapid pings (5 pps) to observe failover speed during BFD and ADD-PATH tests.

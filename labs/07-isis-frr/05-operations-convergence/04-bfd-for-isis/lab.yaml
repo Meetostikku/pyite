@@ -1,0 +1,21 @@
+title: "Sub-second failure detection: BFD for IS-IS (RFC 6213)"
+duration: 15
+summary: Bind BFD (300 ms x 3) to IS-IS adjacencies across the active south path (r1–r3 and r3–r4) and verify the BFD sessions.
+objectives:
+  - Explain why IS-IS delegates sub-second failure detection to BFD and how RFC 6213 TLV 148 prevents one-sided blackholes
+  - Enable BFD for IS-IS on FRR with a timer profile and verify that the sessions come up
+
+checks:
+  - name: "Task 1: r3 has BFD sessions up to both r1 and r4"
+    node: r3
+    cmd: show bfd peers json
+    jq: '[.[] | select(.status=="up")] | length'
+    equals: 2
+    hint: Check `show bfd peers` on r1, r3 and r4. Every end of r1–r3 and r3–r4 needs `isis bfd`.
+
+  - name: "Task 1: r1 tracks r3 with the isis-fast profile (300 ms x 3)"
+    node: r1
+    cmd: show bfd peers json
+    jq: '[.[] | select(.status=="up" and .interface=="eth2" and ."transmit-interval"==300 and ."detect-multiplier"==3)] | length'
+    equals: 1
+    hint: Check `show bfd peers` on r1, and `isis bfd profile isis-fast` under interface eth2.

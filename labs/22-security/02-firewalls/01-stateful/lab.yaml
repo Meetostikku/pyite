@@ -1,0 +1,38 @@
+title: "Stateless rules and connection tracking"
+duration: 25
+summary: Walk a crafted packet through a stateless rule set that guesses at return traffic, then replace the guess with connection tracking and drop the packets it calls invalid.
+objectives:
+  - Explain why a stateless filter has to guess which packets are replies, and show a crafted packet that exploits the guess
+  - Read a conntrack entry's original and reply directions, state and timer
+  - Replace the guess with a stateful rule (ct state established,related) and show the crafted packet no longer gets through
+  - Drop and count packets connection tracking marks invalid
+
+checks:
+  - name: "Baseline: pc1 browses inet through fw"
+    baseline: true
+    node: pc1
+    cmd: curl -s -m 3 http://203.0.113.10/
+    contains: "hello from inet"
+    hint: Run the pc1 browses inet test, and look at fw's ruleset.
+  - name: "Task 1: fw accepts return traffic by conntrack state, not by source port"
+    node: fw
+    via: sh
+    cmd: "nft list chain inet fw forward"
+    regex: "(?s)\\A(?!.*sport).*ct state established,related accept"
+    hint: Run nft list chain inet fw forward on fw. Is there still a rule that matches on tcp sport?
+  - name: "Task 1: a crafted SYN from inet no longer reaches pc1"
+    node: inet
+    cmd: >-
+      python3 -c "from scapy.all import *; conf.verb=0;
+      r=srp1(Ether(dst=getmacbyip('203.0.113.1'))/IP(src='203.0.113.10',dst='192.168.1.10')/TCP(sport=80,dport=22,flags='S'),iface='eth1',timeout=2);
+      print('REACHED' if r and TCP in r else 'BLOCKED')"
+    contains: "BLOCKED"
+    hint: Run the Crafted SYN to pc1 test, then nft list chain inet fw forward on fw.
+  - name: "Task 2: fw counts and drops invalid packets, before anything else"
+    node: fw
+    via: sh
+    attack: "Crafted SYN-ACK to pc1"
+    cmd: nft -j list chain inet fw forward
+    jq: '[.nftables[] | select(.rule) | .rule] | (.[0].expr | map(select(.match.left.ct.key == "state" and .match.right == "invalid")) | length) == 1 and ([.[0].expr[] | select(.counter) | .counter.packets][0] > 0)'
+    equals: "true"
+    hint: Look at the first rule in nft list chain inet fw forward and its counter after the Crafted SYN-ACK to pc1 test.

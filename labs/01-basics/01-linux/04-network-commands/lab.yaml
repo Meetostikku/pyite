@@ -1,0 +1,27 @@
+title: "The network commands: ip, ss, ping and traceroute"
+duration: 40
+summary: Read a Linux host's interfaces, addresses, routes and neighbours with ip, see its listening ports with ss, then bring up a second interface, address it and add a route.
+objectives:
+  - Read ip link, ip addr, ip route and ip neigh output and say what each line means
+  - Find which program listens on which port with ss
+  - Bring an interface up, give it an address and add a route with ip
+
+checks:
+  - name: "Task 1: you found the TCP port h2's iperf3 server listens on"
+    node: h1
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/iperf-port 2>/dev/null)" = 5201 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "On h2, ss -lntp lists listening TCP ports with the program that owns each one."
+  - name: "Task 2: h1's eth2 is up with 192.168.3.10/24 and reaches r1"
+    node: h1
+    via: sh
+    cmd: 'ip -br addr show eth2 | grep -q "UP.*192\.168\.3\.10/24" && ping -c2 -W1 -I eth2 192.168.3.1'
+    contains: " 0% packet loss"
+    hint: "ip -br addr shows eth2's state and addresses. It needs to be UP and to have an address."
+  - name: "Task 3: h1 sends traffic for 10.255.0.1 out of eth2"
+    node: h1
+    via: sh
+    cmd: ip route get 10.255.0.1
+    contains: "via 192.168.3.1 dev eth2"
+    hint: "ip route get 10.255.0.1 shows which route h1 picks. Add a more specific one with ip route add."

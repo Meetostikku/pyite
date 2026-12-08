@@ -1,0 +1,67 @@
+# Node "kinds" that lab files can use. A lab node says `kind: srl` and PYITE fills in
+# the containerlab kind, image and defaults from here. Add your own kinds (Arista cEOS,
+# Juniper cRPD, OpenBGPD, BIRD, GoBGP...) by adding an entry.
+#
+#   run:    argv used by checks and the UI to run a CLI command ({cmd} is substituted)
+#   apply:  argv that reads config from stdin (used by `labctl solve`)
+#   node:   containerlab node settings applied to every node of this kind
+#   views:  named commands shown as tabs when you click a node in the web UI
+#           (prefix a command with "sh:" to run it in a shell instead of the native CLI)
+kinds:
+  srl:
+    description: Nokia SR Linux (free container image, multi-arch)
+    clab_kind: nokia_srlinux
+    image: ghcr.io/nokia/srlinux:25.10.1
+    type: ixr-d2l
+    run: [sr_cli, "{cmd}"]
+    apply: [sr_cli, -ec]
+    shell: [sr_cli]
+    views:
+      Config: info flat
+      LLDP: show system lldp neighbor
+      Interfaces: show interface brief
+      Routes: show network-instance default route-table
+      BGP: show network-instance default protocols bgp neighbor
+      IS-IS: show network-instance default protocols isis adjacency
+      ARP/ND: show arpnd arp-entries
+  frr:
+    description: FRRouting 10 with lldpd (built locally from images/frr)
+    clab_kind: linux
+    image: pyite/frr:latest
+    pull: false
+    run: [vtysh, -c, "{cmd}"]
+    apply: [sh, -c, "cat > /tmp/apply.conf && vtysh -f /tmp/apply.conf"]
+    shell: [vtysh]
+    binds:
+      - "{config}:/etc/frr/frr.conf"
+      - "{repo}/images/frr/daemons:/etc/frr/daemons:ro"
+    node:                       # defaults merged into every node of this kind
+      exec: [/usr/lib/frr/pyite-links.sh]
+    views:
+      Config: show running-config
+      LLDP: "sh:lldpcli show neighbors summary"
+      Interfaces: show interface brief
+      Routes: show ip route
+      BGP: show bgp summary
+      IS-IS: show isis neighbor
+      MPLS: show mpls table
+      Kernel: "sh:ip -br addr; echo; ip route; echo; ip -6 route; echo; ip -f mpls route"
+  # A host node may set `image: pyite/docker:latest` (Docker Engine, images/docker) or
+  # `image: pyite/kube:latest` (k3s, images/kube); both start FROM pyite/host and keep its tools.
+  host:
+    description: Client/server traffic node (nf-traffic, iperf3, scapy, socat, listeners from NF_LISTEN)
+    clab_kind: linux
+    image: pyite/host:latest
+    pull: false
+    node:
+      exec: [nf-links]
+    run: [bash, -c, "{cmd}"]
+    apply: [bash, -s]
+    shell: [bash]
+    views:
+      Config: ip -br addr; echo; ip route; echo; ip -6 route
+      LLDP: lldpcli show neighbors summary
+      Listeners: ss -lntu
+      Neighbors: ip neigh
+      SRv6: nf-srv6 show
+      Traffic help: nf-traffic help

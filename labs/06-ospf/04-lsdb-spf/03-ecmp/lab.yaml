@@ -1,0 +1,28 @@
+title: "Equal-Cost Multi-Path (ECMP) across SR Linux and FRR"
+aliases: [ospf-lsdb-spf-03-ecmp]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Enable max-ecmp-paths 2 on SR Linux routers r1 and r3 so both vendors program parallel equal-cost OSPF next hops into the FIB.
+objectives:
+  - Explain how SPF collects equal-cost parent next hops and why SR Linux and FRR differ by default
+  - Enable Equal-Cost Multi-Path (ECMP) forwarding on SR Linux to match FRR
+
+checks:
+  - name: "Task 1: r1 enables max-ecmp-paths 2 and installs both equal-cost next hops (cost 30) to 10.255.0.4/32"
+    node: r1
+    cmd: show network-instance default route-table ipv4-unicast prefix 10.255.0.4/32
+    contains: "10.0.1.1"
+    regex: '\| 30\s+\|[\s\S]*10\.0\.2\.1'
+    hint: Check `info from state network-instance default protocols ospf instance main max-ecmp-paths` and `show network-instance default route-table ipv4-unicast prefix 10.255.0.4/32` on r1.
+  - name: "Task 1: r3 enables max-ecmp-paths 2"
+    node: r3
+    cmd: info from state network-instance default protocols ospf instance main max-ecmp-paths | as json
+    jq: '.["max-ecmp-paths"]'
+    equals: 2
+    hint: Check `info from state network-instance default protocols ospf instance main max-ecmp-paths` on r3.
+  - name: "Task 1: r4 installs both equal-cost next hops (cost 30) to 10.255.0.1/32"
+    node: r4
+    baseline: true   # r4 has no maximum-paths cap: it load-balances before the task (#38)
+    cmd: show ip route 10.255.0.1/32 json
+    jq: '(.["10.255.0.1/32"][0].metric | tostring) + "|" + ([.["10.255.0.1/32"][0].nexthops[].ip] | sort | join(","))'
+    equals: "30|10.0.3.0,10.0.4.1"
+    hint: Check `show ip ospf route` and `show ip route 10.255.0.1/32` on r4.

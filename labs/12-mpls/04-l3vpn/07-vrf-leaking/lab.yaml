@@ -1,0 +1,29 @@
+title: "Local VRF route leaking with import vrf"
+duration: 15
+summary: Leak routes directly between two VRFs on one PE using FRR's import vrf without MP-BGP VPNv4 or Route Targets, verify cross-VRF ping, and contrast it with RT-based VPNv4 leaking.
+objectives:
+  - Create two isolated Linux VRFs (blue and shared) on pe1 and leak prefixes bidirectionally with `import vrf`
+  - Verify cross-VRF routes and ICMP reachability inside a single PE without MPLS labels or Route Targets
+  - Contrast local `import vrf` leaking with RT-based VPNv4 extranet leaking across multiple PEs
+
+checks:
+  - name: "Task 1: pe1 VRF blue imports 172.16.100.0/24 from VRF shared"
+    node: pe1
+    cmd: show ip route vrf blue 172.16.100.0/24 json
+    jq: 'has("172.16.100.0/24")'
+    equals: "true"
+    hint: Create VRFs `shared` and `blue` on pe1 and configure `import vrf shared` under `router bgp 65000 vrf blue`.
+
+  - name: "Task 1: pe1 VRF shared imports 172.16.10.0/24 from VRF blue"
+    node: pe1
+    cmd: show ip route vrf shared 172.16.10.0/24 json
+    jq: 'has("172.16.10.0/24")'
+    equals: "true"
+    hint: Configure `import vrf blue` under `router bgp 65000 vrf shared` on pe1.
+
+  - name: "Task 1: pe1 reaches 172.16.100.1 (VRF shared) from 172.16.10.1 (VRF blue)"
+    node: pe1
+    via: sh
+    cmd: ip vrf exec blue ping -c2 -W1 -I 172.16.10.1 172.16.100.1
+    contains: " 0% packet loss"
+    hint: Verify both VRFs have their dummy interfaces up (`dum0`, `dum1`) and bidirectional `import vrf` routes installed.

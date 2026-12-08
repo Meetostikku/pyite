@@ -1,0 +1,27 @@
+title: "NetworkPolicy: a firewall that follows labels"
+duration: 25
+summary: Lock a database pod down so only frontend pods reach it, then limit what the frontend may send, and read the iptables chains and ipsets k3s's policy controller (kube-router) writes for each policy.
+objectives:
+  - Isolate a pod with an ingress NetworkPolicy and find the rules and ipsets the policy controller writes
+  - Write an egress NetworkPolicy and explain why it must allow the Domain Name System (DNS)
+
+checks:
+  - name: "Task 1: fe reaches db by name, cli is blocked"
+    node: cp
+    via: sh
+    cmd: "kubectl get networkpolicy db-allow-frontend -o name && kubectl exec fe -- wget -qO- -T2 http://db/ && { kubectl exec cli -- wget -qO- -T2 http://db/ >/dev/null 2>&1 && echo cli-allowed || echo cli-blocked; }"
+    regex: "networkpolicy\\S*/db-allow-frontend\\ndb\\ncli-blocked"
+    hint: Pod db (app=db) on w2 behind Service db, pod fe (role=frontend) on w1, and NetworkPolicy db-allow-frontend allowing ingress to app=db on TCP 80 only from role=frontend pods.
+  - name: "Task 2: fe still reaches db by name but no longer reaches web"
+    node: cp
+    via: sh
+    cmd: "kubectl get networkpolicy fe-egress -o name && kubectl exec fe -- wget -qO- -T2 http://db/ && { kubectl exec fe -- wget -qO- -T2 http://web/ >/dev/null 2>&1 && echo web-allowed || echo web-blocked; }"
+    regex: "networkpolicy\\S*/fe-egress\\ndb\\nweb-blocked"
+    hint: NetworkPolicy fe-egress on role=frontend pods, egress only to app=db on TCP 80 and to the kube-dns pods in kube-system on port 53.
+
+tests:
+  - name: "fe and cli each try db"
+    node: cp
+    cmd: |-
+      for p in fe cli; do printf '%s: ' $p; kubectl exec $p -- wget -qO- -T2 http://db/ 2>&1 | head -1; done
+    description: One HTTP request from each pod to Service db.

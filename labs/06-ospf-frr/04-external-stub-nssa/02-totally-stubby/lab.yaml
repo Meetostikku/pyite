@@ -1,0 +1,20 @@
+title: "Stub and Totally Stubby areas"
+duration: 15
+summary: Convert Area 1 into a Totally Stubby area, confirm E-bit clearing in Hellos, and watch r1's LSDB shrink from 12 LSAs down to 3 with a single 0.0.0.0/0 default.
+objectives:
+  - Explain how Stub and Totally Stubby areas shrink edge LSDBs using the Hello Options E-bit
+  - Configure a Totally Stubby area and verify Type 3/4/5 LSA suppression
+
+checks:
+  - name: "Task 1: Area 1 is Totally Stubby — r1 holds only 3 Area LSAs (2 Router + 1 Type 3 default)"
+    node: r1
+    cmd: show ip ospf database json
+    jq: '.areas["0.0.0.1"] // {} | [.[] | arrays | .[] | select(.lsaAge < 3600)] as $all | "\([.routerLinkStates[]? | select(.lsaAge < 3600)] | length)|\([.summaryLinkStates[]? | select(.lsaAge < 3600)] | length)|\($all | length)"'
+    equals: "2|1|3"
+    hint: Check `show ip ospf database` on r1; both r1 and r2 need `area 0.0.0.1 stub` and r2 needs `no-summary`.
+  - name: "Task 1: r2 suppresses Type 3 summaries into Area 1 and r1 installs 0.0.0.0/0"
+    node: r1
+    cmd: show ip route 0.0.0.0/0 json
+    jq: '[.["0.0.0.0/0"][]? | select(.protocol == "ospf")] | length'
+    equals: "1"
+    hint: Check `show ip route 0.0.0.0/0` on r1.

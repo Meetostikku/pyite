@@ -1,0 +1,32 @@
+title: "Ordered vs Independent label distribution control"
+duration: 15
+summary: Switch the LDP domain from Independent Control to Ordered Control so LSPs build strictly egress-to-ingress and withdraw cleanly when a downstream link loses LDP.
+objectives:
+  - Contrast Independent Control and Ordered Control when LDP fails on a downstream link
+  - Enable ordered-control across all four LDP routers in the core
+  - Observe cascading upstream label withdrawal when a downstream LDP interface is removed
+
+checks:
+  - name: "Task 1: pe1 runs LDP with ordered-control enabled"
+    node: pe1
+    cmd: show running-config ldpd
+    contains: "ordered-control"
+    hint: Check `show running-config ldpd` on pe1.
+
+  - name: "Task 1: p1 runs LDP with ordered-control enabled"
+    node: p1
+    cmd: show running-config ldpd
+    contains: "ordered-control"
+    hint: Check `show running-config ldpd` on p1.
+
+  - name: "Task 1: p2 runs LDP with ordered-control enabled"
+    node: p2
+    cmd: show running-config ldpd
+    contains: "ordered-control"
+    hint: Check `show running-config ldpd` on p2.
+
+  - name: "Task 1: pe2 runs LDP with ordered-control enabled"
+    node: pe2
+    cmd: show running-config ldpd
+    contains: "ordered-control"
+    hint: Check `show running-config ldpd` on pe2.

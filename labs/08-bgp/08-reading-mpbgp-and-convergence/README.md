@@ -1,0 +1,622 @@
+# Multiprotocol BGP, Extended Next Hop, and convergence
+
+Modern Border Gateway Protocol (BGP) does far more than carry Internet Protocol version 4 (IPv4)
+routes on a 90-second timer. One BGP session can carry IPv6, Virtual Private Network (VPN) routes,
+and even IPv4 routes over an IPv6-only core — while Bidirectional Forwarding Detection (BFD),
+Advertisement of Multiple Paths (`ADD-PATH`), Graceful Restart, and timer tuning shorten failover from the minutes a Hold Timer allows to whatever your detection
+timers and platform can deliver (with the labs' BFD settings, under a second to detect). This
+lesson covers both halves: **Multiprotocol BGP (MP-BGP)** and **BGP convergence**.
+
+## Multiprotocol BGP (RFC 4760): carrying any address family
+
+Original BGP-4 (Request for Comments (RFC) 4271) hard-coded IPv4 into the `UPDATE` packet: the
+`NEXT_HOP` attribute is fixed at 4 bytes, and the Network Layer Reachability Information (NLRI)
+and Withdrawn Routes fields hold only IPv4 prefixes.
+
+**MP-BGP (RFC 4760)** extends BGP without changing its state machine or decision process, using
+three wire elements:
+
+1. **Multiprotocol Capability (Code `1`, RFC 5492):** Carried in `OPEN`, listing each supported
+   **(Address Family Identifier (AFI), Subsequent Address Family Identifier (SAFI))** pair. Common
+   pairs are `(1, 1)` for IPv4 unicast, `(2, 1)` for IPv6 unicast, `(1, 128)` for Multiprotocol
+   Label Switching (MPLS) VPNv4, and `(25, 70)` for Ethernet Virtual Private Network (EVPN).
+2. **`MP_REACH_NLRI` (Attribute Type `14`, optional non-transitive):** Replaces both `NEXT_HOP` and
+   the IPv4 NLRI section. It carries `AFI`, `SAFI`, variable-length `Next Hop`, and the list of
+   reachable prefixes for that family.
+3. **`MP_UNREACH_NLRI` (Attribute Type `15`, optional non-transitive):** Replaces Withdrawn Routes
+   for that `(AFI, SAFI)`.
+
+```figure
+type: header
+title: MP_REACH_NLRI attribute value (RFC 4760 §3)
+fields:
+  - {name: Address Family Identifier, short: AFI, bits: 16, about: "Which network protocol the prefixes belong to (1 IPv4, 2 IPv6)"}
+  - {name: Subsequent Address Family Identifier, short: SAFI, bits: 8, about: "Which kind of routes within that family (1 unicast)"}
+  - {name: Next Hop Length, bits: 8, about: "Length in bytes of the next hop address"}
+  - {name: Next Hop, bits: var, highlight: true, about: "Address of the router to forward to"}
+  - {name: Reserved, bits: 8, value: 0, about: "Was the SNPA count; sent as zero and ignored"}
+  - {name: Network Layer Reachability Information, short: NLRI, bits: var, about: "The prefixes announced for this family"}
+```
+
+Even on an IPv6-only router with zero IPv4 interfaces, `OPEN` still requires a 32-bit **BGP
+Identifier** (router ID, RFC 6286), formatted as an unsigned 32-bit integer (typically written
+like `10.255.0.1`).
+
+```show
+title: Negotiating families, then using MP_REACH_NLRI
+text: Step through r1 and r2 agreeing which address families their one session carries.
+simplifies: Two capabilities and one UPDATE per family; KEEPALIVEs and the TCP handshake are left out.
+stage:
+  nodes:
+    r1: {at: [80, 130], label: "IPv4 + IPv6"}
+    r2: {at: [440, 130], label: "IPv4 + IPv6"}
+  links: [{r1-r2: one session}]
+tables:
+  "Session r1–r2":
+    columns: ["(AFI, SAFI)", r1 offers, r2 offers, in use]
+    rows:
+      - ["(1, 1) IPv4 unicast", "-", "-", "-"]
+      - ["(2, 1) IPv6 unicast", "-", "-", "-"]
+simulate:
+  - caption: Each OPEN lists a Multiprotocol capability for every (AFI, SAFI) pair the router supports. Both offer IPv4 unicast and IPv6 unicast.
+    send:
+      - {from: r1, to: r2, label: "OPEN MP (1,1) (2,1)", color: "#1c7ed6"}
+      - {from: r2, to: r1, label: "OPEN MP (1,1) (2,1)", color: "#1c7ed6"}
+    tables: {"Session r1–r2": {set: [["(1, 1) IPv4 unicast", "yes", "yes", "yes"], ["(2, 1) IPv6 unicast", "yes", "yes", "yes"]]}}
+  - caption: r1 sends IPv6 routes. They don't fit the old IPv4-only fields, so they travel in an MP_REACH_NLRI attribute that names AFI 2, SAFI 1 and carries a 16-byte IPv6 next hop.
+    send: [{from: r1, to: r2, label: "MP_REACH (2,1) NH 2001:db8::1", color: "#2b8a3e"}]
+  - caption: Withdrawing an IPv6 route works the same way, in MP_UNREACH_NLRI. The state machine and best-path rules are unchanged; only the packaging is new.
+    send: [{from: r1, to: r2, label: "MP_UNREACH (2,1)", color: "#c92a2a"}]
+```
+
+```quiz
+question: "r1 offers IPv4 unicast and IPv6 unicast in its OPEN; r2 offers only IPv4 unicast. What happens?"
+choices:
+  - text: "The session fails with a NOTIFICATION"
+    why: "Families are negotiated: only the ones both offer are used. A missing optional family doesn't stop the session."
+  - text: "The session comes up and carries IPv4 unicast only"
+    correct: true
+    why: "The usable families are those both sides list, here only (1, 1). r1 must not send IPv6 routes on this session."
+  - text: "The session comes up and r2 learns IPv6 from r1 anyway"
+    why: "r2 never agreed to IPv6, so it has no way to accept those routes on this session."
+```
+
+<details class="deeper"><summary>Going deeper: MP_REACH_NLRI byte by byte</summary>
+
+`MP_REACH_NLRI` is an ordinary path attribute whose value has its own small structure (RFC 4760 §3):
+
+| Field | Size | Example: IPv6 unicast, `2001:db8:2::/48` |
+| --- | --- | --- |
+| AFI | 2 bytes | `00 02` (IPv6) |
+| SAFI | 1 byte | `01` (unicast) |
+| Length of Next Hop | 1 byte | `10` (16) or `20` (32, global + link-local) |
+| Next Hop | 16 or 32 bytes | the global address, then optionally the `fe80::` address |
+| Reserved | 1 byte | `00`: must be zero, ignored on receipt (RFC 4760 §3) |
+| NLRI | variable | `30 20 01 0d b8 00 02`: length 48 bits, then 6 prefix bytes |
+
+With a 32-byte next hop, the value is 2 + 1 + 1 + 32 + 1 + 7 = 44 bytes. The attribute header in front is flags `0x80` (optional, non-transitive; `0x90` if the extended-length bit is set), type `14`, then the length.
+
+Three rules that explain real behaviour:
+
+- **A family is exchanged only if both sides listed it in `OPEN` (RFC 4760 §8).** If one side offers IPv6 unicast and the other doesn't, the session can still come up carrying only the families both offered, so an IPv6 BGP session can be `Established` with nothing in it.
+- **The `NEXT_HOP` attribute is not used for multiprotocol routes.** An `UPDATE` whose only routes are in `MP_REACH_NLRI` should not carry `NEXT_HOP`, and a receiver ignores it if present (RFC 4760 §3); the next hop is the one inside `MP_REACH_NLRI`.
+- **A broken `MP_REACH_NLRI` is serious.** When its next-hop length doesn't fit the address family, the receiver can't safely find where the prefixes start, so RFC 7606 §7.11 says to reset the session or disable that address family, instead of the gentler treat-as-withdraw used for most attribute errors.
+
+</details>
+
+### RFC 2545 IPv6 next hops and RFC 8950 Extended Next Hop
+
+On a shared IPv6 link, **RFC 2545 §3** lets an External BGP (eBGP) speaker encode a **32-byte**
+Next Hop inside `MP_REACH_NLRI`: the 16-byte global unicast address **plus** the 16-byte
+link-local address (`fe80::...`). FRRouting (FRR) sends both and installs the link-local
+address in its Forwarding Information Base (FIB); in the `bgp-ipv6-mpbgp-extended-nexthop` lab, Nokia
+SR Linux sent only the 16-byte global address to its globally addressed peer.
+
+Now ask: what if your backbone is **IPv6-only**, yet edge customers still speak IPv4? Instead of
+assigning IPv4 `/31` subnets to every core link or wrapping packets in tunnels, **RFC 8950**
+(obsoleting RFC 5549) adds **Extended Next Hop Encoding (Capability Code `5`)** in `OPEN`. Peers
+advertise that `(NLRI AFI=1, SAFI=1)` may carry a `(Next Hop AFI=2)` IPv6 address inside
+`MP_REACH_NLRI`.
+
+```mermaid
+flowchart TD
+  PKT["IPv4 packet to 192.168.2.10"] --> FIB["IPv4 FIB entry:<br/>via IPv6 next hop"]
+  FIB --> ND["IPv6 Neighbor Discovery<br/>resolves next hop to MAC"]
+  ND --> WIRE["Plain Ethernet (0x0800) + IPv4<br/>(no tunnel header)"]
+```
+
+There is **zero encapsulation** on the wire. The router looks up the IPv4 destination in its IPv4
+FIB, gets an IPv6 next hop, uses IPv6 Neighbor Discovery (ND) instead of Address Resolution
+Protocol (ARP) to learn the neighbor's Media Access Control (MAC) address, and transmits an
+ordinary Ethernet (`0x0800`) + IPv4 frame. When a transit router with no IPv4 interface address
+must send an Internet Control Message Protocol (ICMP) Time Exceeded or Fragmentation Needed error,
+it borrows an IPv4 loopback address as the ICMP source.
+
+```show
+title: An IPv4 route with an IPv6 next hop
+text: Step through an IPv4 customer route crossing an IPv6-only link between r1 and r2.
+simplifies: The r1–r2 link has only IPv6 addresses; ce1 and ce2 are IPv4 customers, and only one direction is shown.
+stage:
+  nodes:
+    ce1: {at: [40, 130], label: "192.168.1.10"}
+    r1: {at: [200, 130], label: "2001:db8::1"}
+    r2: {at: [360, 130], label: "2001:db8::2"}
+    ce2: {at: [520, 130], label: "192.168.2.10"}
+  links: [ce1-r1, {r1-r2: IPv6 only}, r2-ce2]
+tables:
+  "r1: IPv4 FIB":
+    columns: [prefix, next hop]
+    rows: []
+simulate:
+  - caption: In their OPEN messages, r1 and r2 both send the Extended Next Hop capability, saying IPv4 unicast routes may carry an IPv6 next hop.
+    send:
+      - {from: r1, to: r2, label: "OPEN ext-nexthop", color: "#1c7ed6"}
+      - {from: r2, to: r1, label: "OPEN ext-nexthop", color: "#1c7ed6"}
+  - caption: r2 announces 192.168.2.0/24, an IPv4 prefix, with next hop 2001:db8::2 inside MP_REACH_NLRI.
+    send: [{from: r2, to: r1, label: "IPv4 192.168.2.0/24 NH v6", color: "#2b8a3e"}]
+    tables: {"r1: IPv4 FIB": {set: [["192.168.2.0/24", "2001:db8::2"]]}}
+  - caption: To forward, r1 needs r2's MAC address. It asks with IPv6 Neighbor Discovery, not ARP, because the next hop is IPv6.
+    send:
+      - {from: r1, to: r2, label: "Neighbor Solicitation", color: "#1c7ed6"}
+      - {from: r2, to: r1, label: "Neighbor Advertisement", color: "#1c7ed6", at: 0.6}
+  - caption: ce1's IPv4 packet crosses as plain Ethernet plus IPv4, EtherType 0x0800. There is no tunnel header; IPv6 only supplied the neighbor's MAC address.
+    send: [{path: [ce1, r1, r2, ce2], label: "IPv4 dst 192.168.2.10", color: "#e8590c"}]
+```
+
+```quiz
+question: "With RFC 8950, an IPv4 packet crosses an IPv6-only link. What is actually on the wire?"
+choices:
+  - text: "The IPv4 packet wrapped inside an IPv6 header"
+    why: "That would be a tunnel. Extended Next Hop needs no encapsulation at all."
+  - text: "An ordinary Ethernet frame carrying the IPv4 packet, sent to a MAC address learned with IPv6 Neighbor Discovery"
+    correct: true
+    why: "The IPv6 next hop is only used to find the neighbor's MAC address. The packet itself stays plain IPv4."
+  - text: "An IPv6 packet whose addresses were translated from IPv4"
+    why: "No translation happens. The source and destination addresses are still the original IPv4 ones."
+```
+
+## Fast failure detection: BFD for BGP
+
+Left to itself, BGP detects a silent failure (such as a dark fiber behind an optical switch where
+physical carrier stays up) only when its Hold Timer expires — 90 seconds on SR Linux, 180 seconds
+on FRR `traditional`. Tightening BGP's own KEEPALIVE and Hold timers (sent over Transmission Control Protocol (TCP)) to
+sub-second intervals overloads the routing daemon's Central Processing Unit (CPU) whenever BGP is
+busy processing updates.
+
+**BFD (RFC 5880, with RFC 5881 for single-hop IP and RFC 5882 for clients such as BGP)** decouples liveness from routing. A lightweight daemon sends tiny
+User Datagram Protocol (UDP) port **3784** heartbeats (with Time to Live (TTL) = `255` on single
+hops to block off-link spoofing). Detection time equals `receive-interval × detect-multiplier` —
+with FRR's default `300 ms × 3`, BFD notices a dead peer in **`900 ms`** and immediately tells BGP
+to tear down the session and withdraw routes.
+
+```show
+title: BFD notices a silent failure in under a second
+text: Step through a fiber failure behind an optical switch, with and without BFD.
+simplifies: The switch keeps r1's port lit after the far side fails; BFD timers are FRR's defaults, 300 ms × 3.
+stage:
+  nodes:
+    r1: {at: [60, 130]}
+    sw: {at: [260, 130], kind: switch, label: optical switch}
+    r2: {at: [460, 130]}
+  links: [r1-sw, sw-r2]
+start:
+  ports: {r1:sw: {text: "BGP + BFD up", tone: ok}}
+simulate:
+  - caption: r1 and r2 exchange BFD packets every 300 ms on UDP port 3784, independent of BGP's own KEEPALIVEs.
+    send:
+      - {path: [r1, sw, r2], label: BFD, color: "#1c7ed6"}
+      - {path: [r2, sw, r1], label: BFD, color: "#1c7ed6", at: 0.3}
+  - caption: The fiber between the switch and r2 breaks. r1's own port stays lit, so r1 sees no link-down event.
+    links: {sw:r2: down}
+    ports: {r1:sw: {text: "carrier still up", tone: warn}}
+  - caption: Three BFD intervals pass with nothing received, 900 ms in all. BFD declares r2 Down and tells BGP at once.
+    send: [{path: [r1, sw, r2], label: BFD, color: "#1c7ed6", drop: "fiber cut"}]
+    ports: {r1:sw: {text: "BFD down 0.9 s", tone: bad}}
+  - caption: BGP tears the session down and withdraws r2's routes. Without BFD, r1 would have kept forwarding into the dead link until the 90-second hold time ran out.
+    ports: {r1:sw: {text: "BGP down", tone: bad}}
+```
+
+```quiz
+question: "BFD runs with a 300 ms receive interval and a detect multiplier of 3. How long until r1 declares a silent peer down?"
+choices:
+  - text: "300 ms"
+    why: "One missed packet isn't enough; BFD waits for the multiplier's worth of intervals."
+  - text: "900 ms"
+    correct: true
+    why: "Detection time is receive interval × multiplier, 300 ms × 3."
+  - text: "90 seconds"
+    why: "That's BGP's hold time on SR Linux, which BFD is there to beat."
+```
+
+```quiz
+question: "Why use BFD rather than setting BGP KEEPALIVEs to 100 ms?"
+choices:
+  - text: "BGP can't send KEEPALIVEs faster than once a second"
+    why: "The real limit is load: hold times down to 3 seconds are allowed, and the cost lands on the routing process."
+  - text: "Very fast KEEPALIVEs load the BGP process, which may be busy with updates; BFD is a separate, lightweight check"
+    correct: true
+    why: "A busy BGP process could miss its own fast KEEPALIVEs and flap healthy sessions. BFD separates liveness from routing work."
+  - text: "KEEPALIVEs can't detect a failed fiber"
+    why: "They can, but only after the hold time, which is far too slow."
+```
+
+<details class="deeper"><summary>Going deeper: the BFD control packet and its three-way handshake</summary>
+
+A BFD control packet is a UDP datagram with a 24-byte body (RFC 5880 §4.1):
+
+| Field | Size | Meaning |
+| --- | --- | --- |
+| Version, Diagnostic | 3 + 5 bits | Version `1`; why the last session went down (`1` detection time expired, `3` neighbor signalled down, `7` administratively down) |
+| State, flags | 2 + 6 bits | `AdminDown`, `Down`, `Init`, `Up`; Poll, Final, Control Plane Independent (C), Authentication, Demand, Multipoint |
+| Detect Mult | 1 byte | How many missed packets mean "dead" |
+| Length | 1 byte | `24` without authentication |
+| My Discriminator, Your Discriminator | 4 + 4 bytes | Session IDs, so many sessions can share one address pair |
+| Desired Min TX, Required Min RX, Required Min Echo RX | 4 + 4 + 4 bytes | Intervals in microseconds |
+
+The session comes up with a three-way handshake (RFC 5880 §6.2). Both ends start in `Down`. A router in `Down` that hears `Down` moves to `Init`; a router that hears `Init` (or `Up`) moves to `Up`. So each side knows the other can hear it before it declares the session up, which catches one-way links.
+
+Timers are negotiated, not copied. Each side sends at the slower of its own Desired Min TX and the other side's Required Min RX. The detection time on one side is the **other** side's Detect Mult × that agreed interval (§6.8.4). If one router asks for 300 ms and the other insists on 1 s, both use 1 s. While the session isn't `Up`, packets go out no faster than once a second (§6.8.3).
+
+Ports (RFC 5881, RFC 5883): `3784` single-hop control, `3785` echo, `4784` multi-hop. Single-hop packets are sent with TTL 255 and dropped if they arrive with less, so they can't come from off the link.
+
+How low you can set the timers safely depends on where BFD runs: a software daemon shares the CPU with everything else on the box, while BFD in the forwarding plane can keep running through control-plane disruptions (RFC 5880 §4.1, C bit). Check the vendor's documented minimum for your platform; the labs use FRR's software defaults (300 ms, multiplier 3, per the FRR BFD documentation).
+
+</details>
+
+## Route-Reflector path hiding and ADD-PATH (RFC 7911)
+
+Standard BGP (RFC 4271) identifies every route in an `UPDATE` solely by its prefix. If a Route
+Reflector (RR) sends a second `UPDATE` for `192.168.2.0/24` to a client, the client overwrites the
+first path. Therefore an RR can advertise **only its single best path** to each client, hiding
+every backup exit. If that exit fails, clients must wait for the RR to learn of the failure,
+recompute best path, and flood a new `UPDATE` — and clients can never run Equal-Cost Multi-Path
+(ECMP) across hidden exits.
+
+**`ADD-PATH` (RFC 7911)** fixes path hiding by negotiating **Capability Code `69`** in `OPEN`
+(advertising send, receive, or both per AFI/SAFI) and prepending a 4-byte **Path Identifier
+(`Path-ID`)** to every NLRI on the wire:
+
+```figure
+type: header
+title: One ADD-PATH NLRI entry (RFC 7911 §3)
+fields:
+  - {name: Path Identifier, bits: 32, highlight: true, about: "Number that tells apart several paths to the same prefix"}
+  - {name: Length, bits: 8, about: "Prefix length in bits"}
+  - {name: Prefix, bits: var, about: "The prefix itself, padded to a whole number of bytes"}
+```
+
+```mermaid
+flowchart LR
+  PE2["pe2 (.2)"] -->|"192.168.2.0/24"| RR["rr1 (ADD-PATH tx)"]
+  PE3["pe3 (.3)"] -->|"192.168.2.0/24"| RR
+  RR -->|"Path-ID 1: NH=.2<br/>Path-ID 2: NH=.3"| PE1["pe1 (ADD-PATH rx)<br/>2-way ECMP"]
+```
+
+Because `(Path-ID 1, 192.168.2.0/24)` and `(Path-ID 2, 192.168.2.0/24)` have distinct keys, `pe1`
+keeps both paths in `Adj-RIB-In`, installs both in its FIB for ECMP (or pre-programs a backup next
+hop for Prefix Independent Convergence (PIC) Edge), and fails over locally as soon as it learns one exit is gone, without waiting for `rr1`.
+
+```show
+title: The reflector hides a path, and ADD-PATH shows both
+text: Step through rr1 telling pe1 about two exits for 192.168.2.0/24.
+simplifies: Three PEs and one reflector; IGP and next-hop resolution are assumed to work.
+stage:
+  nodes:
+    pe1: {at: [40, 130], label: "client"}
+    rr1: {at: [250, 130], label: "route reflector"}
+    pe2: {at: [460, 40], label: "exit .2"}
+    pe3: {at: [460, 220], label: "exit .3"}
+  links: [pe1-rr1, rr1-pe2, rr1-pe3]
+tables:
+  "pe1: paths to 192.168.2.0/24":
+    columns: [Path-ID, NEXT_HOP]
+    rows: []
+simulate:
+  - caption: pe2 and pe3 both announce 192.168.2.0/24 to rr1.
+    send:
+      - {from: pe2, to: rr1, label: "NH .2", color: "#2b8a3e"}
+      - {from: pe3, to: rr1, label: "NH .3", color: "#2b8a3e"}
+  - caption: Without ADD-PATH, a second UPDATE for the same prefix would overwrite the first, so rr1 sends pe1 only its best path. The exit via pe3 is hidden.
+    send: [{from: rr1, to: pe1, label: "NH .2 (best only)", color: "#2b8a3e"}]
+    tables: {"pe1: paths to 192.168.2.0/24": {set: [[only, "10.255.0.2"]]}}
+  - caption: With ADD-PATH negotiated, each path gets its own Path Identifier, so both can be sent and both kept.
+    send:
+      - {from: rr1, to: pe1, label: "Path-ID 1 NH .2", color: "#2b8a3e"}
+      - {from: rr1, to: pe1, label: "Path-ID 2 NH .3", color: "#2b8a3e", at: 0.4}
+    tables: {"pe1: paths to 192.168.2.0/24": {set: [["1", "10.255.0.2"], ["2", "10.255.0.3"]], del: [only]}}
+  - caption: pe2 fails. pe1 already holds the path via pe3, so it switches locally without waiting for rr1 to recompute and send a new UPDATE.
+    links: {rr1:pe2: down}
+    tables: {"pe1: paths to 192.168.2.0/24": {del: ["1"]}}
+```
+
+```quiz
+question: "Two PEs announce 192.168.2.0/24 to a route reflector without ADD-PATH. How many paths does a client receive?"
+choices:
+  - text: "Two, one from each PE"
+    why: "Without Path Identifiers, a second UPDATE for the same prefix replaces the first, so the reflector sends just one."
+  - text: "One, the reflector's best path"
+    correct: true
+    why: "That's path hiding: the backup exit is invisible to clients until the best one fails and the reflector reconverges."
+  - text: "None, because reflectors don't pass on routes with two exits"
+    why: "The reflector passes on its best path as usual."
+```
+
+<details class="deeper"><summary>Going deeper: ADD-PATH negotiation and what to send</summary>
+
+The ADD-PATH capability (code `69`, RFC 7911 §4) is a list of 4-byte entries: AFI (2 bytes), SAFI (1 byte) and Send/Receive (1 byte: `1` receive, `2` send, `3` both). Path IDs flow in one direction only when that side said "send" and the other side said "receive" for the same AFI/SAFI. So `rr1` (send) and `pe1` (receive) is enough for this lab; the reverse direction keeps plain NLRI.
+
+Once negotiated, **every** NLRI in that family carries the 4-byte Path ID, withdrawals included: to withdraw one path the sender names its Path ID. The ID means something only on that session. `pe1` must not compare `rr1`'s Path ID 1 with anyone else's.
+
+ADD-PATH says how to carry several paths but not which ones. RFC 7964 discusses sending all paths (§3) or the best path per neighboring Autonomous System (AS) (§4), and FRR also offers the best N (`addpath-tx-best-selected`). FRR's `addpath-tx-all-paths` (used in the labs) sends every path. Each extra path costs memory and `UPDATE` traffic on the reflector and every client.
+
+</details>
+
+## Graceful Restart (RFC 4724) and Minimum Route Advertisement Interval (MRAI)
+
+**Graceful Restart (GR, RFC 4724)** solves planned control-plane restarts (such as a software
+upgrade on a router whose hardware forwarding plane keeps forwarding packets). In `OPEN`, peers
+negotiate **Capability Code `64`** carrying a 12-bit **`Restart Time`** and a per-AFI/SAFI
+**Forwarding State (`F`) bit** indicating whether the forwarding table survived the restart.
+
+When the restarting router's TCP session drops, a **helper** neighbor does **not** flush its
+routes immediately. Instead, it marks them **`stale`** and keeps forwarding for up to `Restart
+Time` seconds. Once BGP reconnects, the restarting router re-sends its table and finishes with an
+empty `UPDATE` — the **End-of-RIB (EoR)** marker — signalling the helper to delete any stale route
+that was not refreshed.
+
+Notice the tension with BFD: BFD tears down sessions in under a second, while GR wants to keep
+forwarding across a control-plane restart. **RFC 5882 §4.3** resolves this with BFD's **Control
+Plane Independent (`C`) bit**: if BFD runs in hardware (`C = 1`) and stays `Up` while BGP TCP
+drops, the neighbor knows the data plane is alive and honors Graceful Restart; if BFD goes `Down`,
+the fiber is actually broken and the neighbor flushes routes immediately.
+
+**Minimum Route Advertisement Interval (MRAI, RFC 4271 §9.2.1.1)** paces how frequently a router
+sends updates for the same prefix to a peer. RFC 4271 §10 suggested `30` seconds for eBGP to
+dampen churn, which adds up to 30 seconds per hop to every change. The two platforms in these labs
+default much lower: FRR to `0` s (FRR BGP documentation) and SR Linux to `5` s (its BGP Yet Another Next Generation (YANG) data model).
+A small non-zero value batches several changes into one update; a larger one delays every change.
+
+```show
+title: Graceful Restart keeps forwarding through a restart
+text: Step through r1 restarting its BGP process while r2 helps.
+simplifies: Restart Time is 120 seconds; r1's hardware keeps forwarding with its old table throughout.
+stage:
+  nodes:
+    h1: {at: [40, 130], kind: host}
+    r2: {at: [250, 130], label: helper}
+    r1: {at: [460, 130], label: restarting}
+  links: [h1-r2, r2-r1]
+tables:
+  "r2: routes from r1":
+    columns: [prefix, state]
+    rows:
+      - ["10.1.0.0/16", active]
+      - ["10.2.0.0/16", active]
+simulate:
+  - caption: Both OPENs carried the Graceful Restart capability, with a Restart Time and the Forwarding State bit set.
+    ports: {r2:r1: {text: "GR negotiated", tone: ok}}
+  - caption: r1 restarts its BGP process for an upgrade. The TCP session drops. As a helper, r2 marks r1's routes stale instead of deleting them.
+    ports: {r2:r1: {text: "TCP down", tone: warn}}
+    tables: {"r2: routes from r1": {set: [["10.1.0.0/16", stale], ["10.2.0.0/16", stale]]}}
+  - caption: Traffic keeps flowing through r1's forwarding hardware, which never stopped.
+    send: [{path: [h1, r2, r1], label: "dst 10.1.0.1", color: "#e8590c"}]
+  - caption: r1's BGP comes back, re-sends 10.1.0.0/16 and ends with an empty UPDATE, End-of-RIB.
+    send:
+      - {from: r1, to: r2, label: "UPDATE 10.1.0.0/16", color: "#2b8a3e"}
+      - {from: r1, to: r2, label: "End-of-RIB", color: "#2b8a3e", at: 0.5}
+    ports: {r2:r1: {text: established, tone: ok}}
+    tables: {"r2: routes from r1": {set: [["10.1.0.0/16", active]]}}
+  - caption: End-of-RIB tells r2 the resend is complete. 10.2.0.0/16 was not refreshed, so r2 deletes it.
+    tables: {"r2: routes from r1": {del: ["10.2.0.0/16"]}}
+```
+
+```quiz
+question: "r1 restarts BGP with Graceful Restart negotiated. What does helper r2 do with r1's routes when the session drops?"
+choices:
+  - text: "Deletes them at once, as with any session failure"
+    why: "That's the normal behaviour Graceful Restart exists to avoid during a planned restart."
+  - text: "Marks them stale and keeps forwarding until r1 re-sends them or the Restart Time runs out"
+    correct: true
+    why: "r1's forwarding hardware is still working, so keeping the routes avoids a needless outage. End-of-RIB then clears anything not refreshed."
+  - text: "Asks a route reflector for a copy of r1's routes"
+    why: "There's no such mechanism; r2 keeps its own copy marked stale."
+```
+
+```quiz
+question: "BFD goes Down while BGP's TCP session drops. Should r2 still act as a Graceful Restart helper?"
+choices:
+  - text: "Yes, Graceful Restart always overrides BFD"
+    why: "If forwarding is really broken, keeping stale routes sends traffic into a dead link."
+  - text: "No: if BFD (running independently of the control plane) is Down, the data path is broken, so r2 should flush the routes"
+    correct: true
+    why: "RFC 5882's C bit lets the helper tell a control-plane restart (BFD stays up) from a real failure (BFD goes down)."
+  - text: "It depends on MRAI"
+    why: "MRAI paces UPDATEs; it has nothing to do with whether the peer's forwarding still works."
+```
+
+<details class="deeper"><summary>Going deeper: Graceful Restart step by step</summary>
+
+The Graceful Restart capability (code `64`, RFC 4724 §3) carries 4 flag bits, a 12-bit Restart Time (so at most 4095 seconds), then one 4-byte entry per address family: AFI (2 bytes), SAFI (1 byte) and a flags byte whose top bit is F, "I kept forwarding state for this family".
+
+What the helper does when the restarting router's session drops:
+
+1. Keep the routes, mark them `stale`, and start a timer of the peer's Restart Time. If the session isn't back before it runs out, delete the stale routes.
+2. When the new `OPEN` arrives, check F per family. F = 0 means the peer lost its forwarding table for that family, so delete those stale routes now.
+3. Accept the re-sent routes. Each one replaces its stale copy.
+4. Wait for End-of-RIB per family, bounded by a local stale-path timer, then delete whatever is still stale.
+
+End-of-RIB is an `UPDATE` with nothing in it. For IPv4 unicast that is 23 bytes: the 19-byte header plus two zero length fields. For other families it is an `UPDATE` whose only attribute is an empty `MP_UNREACH_NLRI` naming the AFI/SAFI.
+
+The restarting router defers its own best-path decision until it has End-of-RIB from its peers (or a deferral timer runs out), so it doesn't choose a path from half a table.
+
+The risk is the real failure that looks like a restart. If the router actually died, the helper keeps forwarding into it until Restart Time runs out. That's the reason for the BFD C-bit rule above, and why RFC 8538 later extended GR to cover a session reset by a NOTIFICATION while keeping a "Hard Reset" that means "flush now".
+
+</details>
+
+## Route Flap Damping (RFC 2439 and RFC 7196)
+
+A flapping optic at one edge can trigger waves of BGP updates worldwide. **Route Flap Damping
+(RFD, RFC 2439)** tracks an exponentially decaying penalty per `(prefix, peer)`:
+
+- Each withdrawal adds a fixed penalty (**`+1000`** in FRR, `DEFAULT_PENALTY` in its source).
+- While the route is stable, the penalty halves every **`half-life`** minutes (default `15` min).
+- Crossing the **`suppress`** threshold (classic default `2000`) marks the route suppressed (`d`)
+  and withdraws it from `Loc-RIB`.
+- Once the penalty decays below the **`reuse`** threshold (default `750`), the route is restored.
+- A **`max-suppress-time`** (default `60` min) caps the penalty at
+  `reuse × 2^(max_suppress / half_life)` — for `750`, `15`, and `60`, that cap is
+  `750 × 2^4 = 12,000`.
+
+**Why legacy defaults backfired (RFC 7196):** During a single real link failure, normal BGP **path
+exploration** (trying backup paths before converging) can generate 3–4 transient updates in a few
+seconds, pushing a healthy prefix past `2000` and blackholing it for up to an hour. Réseaux IP Européens (RIPE)
+advice changed with the evidence: `ripe-378` (2006) told operators to turn RFD off, and `ripe-580`
+(2013) brought it back with gentler settings. **RFC 7196** (2014) agrees: if you use RFC 2439 damping,
+operators who want it less destructive should raise the suppress threshold to at least **`6000`**,
+and conservative operators to at least `12000` (RFC 7196 §6).
+
+```show
+title: Flap damping penalty, rising and decaying
+text: Step through the classic defaults on one prefix from one peer.
+simplifies: Penalties are rounded and the three flaps are close together, so almost no decay happens between them.
+stage:
+  nodes:
+    r2: {at: [80, 130], label: "flapping edge"}
+    r1: {at: [440, 130], label: "damping on"}
+  links: [r2-r1]
+tables:
+  "r1: 203.0.113.0/24 from r2":
+    columns: [event, penalty, state]
+    rows:
+      - [start, "0", usable]
+simulate:
+  - caption: r2 withdraws the prefix once. The penalty rises by 1000, still below the suppress threshold of 2000.
+    send: [{from: r2, to: r1, label: "WITHDRAW", color: "#c92a2a"}]
+    tables: {"r1: 203.0.113.0/24 from r2": {set: [[start, "1000", usable]]}}
+  - caption: A second withdrawal a few seconds later brings it to about 2000.
+    send: [{from: r2, to: r1, label: "WITHDRAW", color: "#c92a2a"}]
+    tables: {"r1: 203.0.113.0/24 from r2": {set: [[start, "~2000", usable]]}}
+  - caption: A third one pushes the penalty to about 3000, past 2000. r1 suppresses the route, marking it d, and stops using it even when r2 announces it again.
+    send: [{from: r2, to: r1, label: "WITHDRAW", color: "#c92a2a"}]
+    ports: {r1:r2: {text: suppressed, tone: bad}}
+    tables: {"r1: 203.0.113.0/24 from r2": {set: [[start, "~3000", "suppressed (d)"]]}}
+  - caption: The route stays stable. Every 15-minute half-life halves the penalty, about 1500 after 15 minutes and 750 after 30.
+    tables: {"r1: 203.0.113.0/24 from r2": {set: [[start, "~750 at 30 min", suppressed]]}}
+  - caption: Below the reuse threshold of 750, r1 uses the route again. Three ordinary path-exploration updates during one outage could cost a healthy prefix half an hour, which is why RFC 7196 raised the threshold.
+    ports: {r1:r2: {text: reused, tone: ok}}
+    tables: {"r1: 203.0.113.0/24 from r2": {set: [[start, "< 750", usable]]}}
+```
+
+```quiz
+question: "Why does RFC 7196 recommend raising the suppress threshold to 6000 (or leaving damping off)?"
+choices:
+  - text: "A single real failure causes a few path-exploration updates, enough to cross 2000 and suppress a healthy prefix"
+    correct: true
+    why: "Three or four updates during one outage are normal BGP behaviour. 6000 penalises only routes that keep flapping."
+  - text: "The penalty decays too fast at 2000"
+    why: "Decay speed is set by the half-life, not the threshold. The problem was punishing normal convergence."
+  - text: "Modern routers can't count penalties above 2000"
+    why: "Penalties go much higher; the classic cap is 12,000."
+```
+
+<details class="deeper"><summary>Going deeper: route flap damping arithmetic</summary>
+
+The penalty decays exponentially: after `t` quiet minutes, `P(t) = P₀ × 2^(−t / half-life)`. Turn it around to get the time until a suppressed route is reused:
+
+`t = half-life × log₂(P₀ / reuse)`
+
+With `half-life 15` and `reuse 750`:
+
+| Penalty when the flapping stops | Minutes until reuse |
+| --- | --- |
+| 3000 (three withdrawals) | 15 × log₂(4) = 30 |
+| 6000 (RFC 7196 §6 minimum suggested suppress threshold) | 15 × log₂(8) = 45 |
+| 12,000 (the ceiling) | 15 × log₂(16) = 60, which is `max-suppress-time` |
+
+That's why the ceiling formula exists: capping the penalty at `reuse × 2^(max-suppress / half-life)` guarantees no route stays suppressed longer than `max-suppress-time` after it stops flapping.
+
+Two details from RFC 2439 §4: the figure of merit is kept per route as received from a peer, and damping is applied only to routes received from eBGP peers, because applying it to iBGP-learned routes can cause routing loops. And the effect of a damped prefix is invisible at the origin: the network that flapped sees nothing, while a remote AS quietly stops using its route.
+
+</details>
+
+## What goes wrong and how you see it
+
+- **IPv4 packets dropped on an IPv6-only SR Linux link:** RFC 8950 advertised the IPv4 route, but
+  SR Linux requires `ipv4 unnumbered` on the IPv6-only subinterface to accept incoming IPv4 packets.
+- **GR stuck in `HELPER_ONLY`:** One side enabled Graceful Restart while the other left it off,
+  so only one direction is protected.
+- **Hidden backup paths on an RR client:** `Received Paths: 1` on a client even though two exit
+  Provider Edge (PE) routers advertise the prefix to the RR — `ADD-PATH` is not negotiated.
+- **Healthy prefix blackholed after a single outage:** Legacy RFD (`suppress 2000`) damped path
+  exploration; check `dampened-paths`.
+
+## Check your understanding
+
+1. Under RFC 8950, when `r1` forwards an IPv4 packet to `r2` across an IPv6-only transit link,
+   what headers appear on the Ethernet wire?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   A plain Ethernet header (`EtherType 0x0800`) followed by the original IPv4 header and payload —
+   no IPv6 header and no tunnel encapsulation. IPv6 is used only in the control plane (BGP) and
+   Neighbor Discovery (to resolve `r2`'s MAC address).
+
+   </details>
+
+2. Why can't a standard Route Reflector without `ADD-PATH` send two paths for `192.168.2.0/24` to
+   a client?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Standard RFC 4271 BGP keys routes solely by prefix, so a second `UPDATE` for the same prefix
+   overwrites the first. `ADD-PATH` (RFC 7911) adds a 4-byte `Path-ID` so multiple paths coexist.
+
+   </details>
+
+3. A prefix with RFD parameters `(half-life 15 min, reuse 750, suppress 2000, max-suppress 60 min)`
+   flaps three times in ten seconds, reaching penalty `3000`. Roughly how many quiet minutes pass
+   before it is restored?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   About 30 minutes: after 15 quiet minutes the penalty halves from `3000` to `1500` (still above
+   `750`); after another 15 minutes it reaches `750` and is reused.
+
+   </details>
+
+4. During a router's BGP software restart, what tells its Graceful Restart helper that all live
+   routes have been re-sent and any remaining `stale` routes may now be purged?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   The **End-of-RIB (EoR)** marker — an empty BGP `UPDATE` sent once the restarting router finishes
+   advertising its table for that address family.
+
+   </details>
+
+## Where you'll see this
+
+- `bgp-ipv6-mpbgp-mpbgp-ipv6`: bringing up native IPv6 unicast MP-BGP (`AFI=2, SAFI=1`).
+- `bgp-ipv6-mpbgp-extended-nexthop`: comparing RFC 2545 next hops and enabling RFC 8950 Capability 5.
+- `bgp-ipv6-mpbgp-ipv4-over-ipv6-core`: unencapsulated IPv4 forwarding and loopback-sourced ICMP across an IPv6-only core.
+- `bgp-convergence-bfd`: cutting failure detection from 180 s to 900 ms with BFD.
+- `bgp-convergence-add-path`: eliminating RR path hiding with RFC 7911 `ADD-PATH` and 2-way iBGP ECMP.
+- `bgp-convergence-graceful-restart-mrai`: bilateral Graceful Restart (`Capability 64`) and 1-second MRAI.
+- `bgp-convergence-route-flap-damping`: configuring RFC 2439 RFD and evaluating RFC 7196 thresholds.
+
+## Reference
+
+- [RFC 4760](https://www.rfc-editor.org/rfc/rfc4760): Multiprotocol Extensions for BGP-4
+- [RFC 2545](https://www.rfc-editor.org/rfc/rfc2545) and [RFC 8950](https://www.rfc-editor.org/rfc/rfc8950): IPv6 next hops and Extended Next Hop Encoding
+- [RFC 7606 §7.11](https://www.rfc-editor.org/rfc/rfc7606#section-7.11): error handling for MP_REACH_NLRI
+- [RFC 5880](https://www.rfc-editor.org/rfc/rfc5880), [RFC 5881](https://www.rfc-editor.org/rfc/rfc5881), [RFC 5882](https://www.rfc-editor.org/rfc/rfc5882), [RFC 5883](https://www.rfc-editor.org/rfc/rfc5883): BFD, single-hop, client use, multi-hop
+- [RFC 7911](https://www.rfc-editor.org/rfc/rfc7911): Advertisement of Multiple Paths in BGP
+- [RFC 4724](https://www.rfc-editor.org/rfc/rfc4724) and [RFC 8538](https://www.rfc-editor.org/rfc/rfc8538): Graceful Restart and its NOTIFICATION extension
+- [RFC 2439](https://www.rfc-editor.org/rfc/rfc2439) and [RFC 7196](https://www.rfc-editor.org/rfc/rfc7196): Route Flap Damping and its revised thresholds
+- [RIPE-580](https://www.ripe.net/publications/docs/ripe-580/): RIPE Routing Working Group recommendations on route flap damping
+- [FRR BGP documentation](https://docs.frrouting.org/en/latest/bgp.html): `advertisement-interval` default 0, `addpath-tx-*`, route-flap dampening defaults
+- [FRR BFD documentation](https://docs.frrouting.org/en/latest/bfd.html): default intervals and multiplier
+- [FRR source, bgpd/bgp_damp.h](https://github.com/FRRouting/frr/blob/master/bgpd/bgp_damp.h): `DEFAULT_PENALTY 1000`
+- [SR Linux 25.10 YANG, srl_nokia-bgp.yang](https://github.com/nokia/srlinux-yang-models): `minimum-advertisement-interval` default 5
+- [RFC 7964 §3–4](https://www.rfc-editor.org/rfc/rfc7964): sending all paths or group-best paths
+- [draft-ietf-rtgwg-bgp-pic-22](https://datatracker.ietf.org/doc/draft-ietf-rtgwg-bgp-pic/): BGP Prefix Independent Convergence

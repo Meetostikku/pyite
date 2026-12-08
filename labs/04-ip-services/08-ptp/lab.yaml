@@ -1,0 +1,113 @@
+title: "Precise time with PTP"
+level: intermediate
+duration: 75
+tags: [ptp, ieee-1588, linuxptp, ptp4l, bmca, boundary-clock, time, frr]
+summary: Synchronise clocks with PTPv2 on a LAN, watch the best master clock algorithm pick and replace the grandmaster, reach a clock behind a router with unicast negotiation, and build a boundary clock with peer-to-peer delay.
+objectives:
+  - Explain why NTP's accuracy isn't enough for some networks, and calculate offset and path delay from the four PTP timestamps
+  - Make a clock follow the grandmaster in multicast mode, and show how delay asymmetry becomes clock error
+  - Explain how the best master clock algorithm compares clocks, and hand the grandmaster role to another clock
+  - Reach a clock behind a router with unicast negotiation, and explain why multicast PTP stays on one LAN
+  - Compare end-to-end and peer-to-peer delay, and explain what boundary and transparent clocks do
+
+topology:
+  nodes:
+    gm: {kind: host, config: gm.sh, label: "gm · grandmaster", pos: [60, 60]}
+    gm2: {kind: host, config: gm2.sh, label: "gm2 · backup clock", pos: [60, 190]}
+    c1: {kind: host, config: c1.sh, label: "c1 · clock on site 1", pos: [60, 320]}
+    sw1: {kind: host, config: sw1.sh, label: "sw1 · site 1 switch", pos: [230, 190]}
+    r1: {kind: frr, config: r1.conf, label: "r1 · router", pos: [400, 190], exec: ["ip route del default dev eth0"]}
+    c2: {kind: host, config: c2.sh, label: "c2 · clock on site 2", pos: [570, 190]}
+    c3: {kind: host, config: c3.sh, label: "c3 · clock behind c2", pos: [740, 190]}
+  links:
+    - sw1:eth1 -- r1:eth1
+    - sw1:eth2 -- gm:eth1
+    - sw1:eth3 -- gm2:eth1
+    - sw1:eth4 -- c1:eth1
+    - r1:eth2 -- c2:eth1
+    - c2:eth2 -- c3:eth1
+    - gm:eth2 -- r1:eth3
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: site 1 LAN, one switch, PTP multicast
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: gm, iface: eth1}
+      - {ip: 192.168.1.11, node: gm2, iface: eth1}
+      - {ip: 192.168.1.12, node: c1, iface: eth1}
+  - prefix: 192.168.4.0/24
+    use: lan
+    description: gm's own cable to r1, where it serves unicast PTP
+    hosts:
+      - {ip: 192.168.4.1, node: r1, iface: eth3}
+      - {ip: 192.168.4.10, node: gm, iface: eth2}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: site 2, behind r1, PTP unicast
+    hosts:
+      - {ip: 192.168.2.1, node: r1, iface: eth2}
+      - {ip: 192.168.2.10, node: c2, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: c2 ↔ c3 cable, peer-to-peer delay
+    hosts:
+      - {ip: 192.168.3.1, node: c2, iface: eth2}
+      - {ip: 192.168.3.10, node: c3, iface: eth1}
+
+checks:
+  - name: "Task 1: c1 runs PTP and follows a grandmaster as a slave"
+    node: c1
+    via: sh
+    cmd: 'pmc -u -b 0 "GET PORT_DATA_SET" 2>/dev/null | grep -E "portState +SLAVE"'
+    contains: SLAVE
+    hint: "pmc -u -b 0 'GET PORT_DATA_SET' on c1: is ptp4l running at all, and in which state is its port? tail /var/log/ptp4l.log"
+  - name: "Task 2: gm2 is the grandmaster, and c1 follows it"
+    node: c1
+    via: sh
+    cmd: 'pmc -u -b 0 "GET PORT_DATA_SET" 2>/dev/null | grep -qE "portState +SLAVE" && pmc -u -b 0 "GET PARENT_DATA_SET" | grep -E "grandmasterPriority1 +90$"'
+    contains: grandmasterPriority1
+    hint: "pmc -u -b 0 'GET PARENT_DATA_SET' on c1: which priority1 does the grandmaster it follows have?"
+  - name: "Task 3: c2, behind r1, follows the grandmaster over unicast"
+    node: c2
+    via: sh
+    cmd: 'pmc -u -b 0 "GET PORT_DATA_SET" 2>/dev/null | grep -E "portState +SLAVE"'
+    contains: SLAVE
+    hint: "tail /var/log/ptp4l.log on c2, and tcpdump -lni eth1 udp port 319 or udp port 320: does c2 ask anyone, and does anyone answer?"
+  - name: "Task 4: c3 follows c2, a boundary clock, with peer-to-peer delay"
+    node: c3
+    via: sh
+    cmd: 'pmc -u -b 0 "GET PORT_DATA_SET" 2>/dev/null | awk "/portState/ {s=\$2} /peerMeanPathDelay/ {d=\$2} END {if (s == \"SLAVE\" && d > 0) print \"P2P-SLAVE\"}"'
+    contains: P2P-SLAVE
+    hint: "pmc -u -b 0 'GET PORT_DATA_SET' on c3: which delay mechanism does it use, and does anything on the cable answer its Pdelay_Req?"
+
+tests:
+  - name: "c1: offset and path delay, live"
+    node: c1
+    cmd: tail -n 8 /var/log/ptp4l.log
+    description: One line a second, the offset from the master and the measured path delay, in nanoseconds.
+  - name: "c1: who is my grandmaster?"
+    node: c1
+    cmd: pmc -u -b 0 'GET PARENT_DATA_SET' 'GET CURRENT_DATA_SET'
+    description: The grandmaster c1 follows, and the offset and delay it measured.
+  - name: "site 1: every clock's port state"
+    node: c1
+    cmd: pmc -4 -i eth1 -b 1 'GET PORT_DATA_SET' | grep -E 'portIdentity|portState'
+    description: Asks every clock on the LAN at once, over the network, with PTP management messages.
+  - name: "c2: port states and the unicast messages"
+    node: c2
+    cmd: pmc -u -b 0 'GET PORT_DATA_SET' | grep -E 'portIdentity|portState|delayMechanism'; timeout 5 tcpdump -lni eth1 -c 8 udp port 319 or udp port 320 2>/dev/null
+    description: c2's ports, then a few seconds of PTP on its link to r1. Note the addresses.
+  - name: "c3: parent and steps removed"
+    node: c3
+    cmd: pmc -u -b 0 'GET PARENT_DATA_SET' 'GET CURRENT_DATA_SET'
+    description: Who c3 follows, how many clocks away the grandmaster is, and the peer delay.
+  - name: "What if: delay sw1 → c1 by 4 ms, one way only"
+    node: sw1
+    cmd: tc qdisc replace dev eth4 root netem delay 4ms && echo "sw1 eth4 now delays every frame towards c1 by 4 ms"
+    description: Part 1's what-if. A congested switch port in one direction. Watch c1's offset.
+  - name: "What if: remove the delay"
+    node: sw1
+    cmd: tc qdisc del dev eth4 root 2>/dev/null; echo "sw1 eth4 is back to normal"
+    description: Put sw1 back as it was.

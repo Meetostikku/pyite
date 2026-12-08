@@ -1,0 +1,108 @@
+# Check-in for 14-srv6 (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: 14-srv6
+ask: 8
+pass: 6
+questions:
+  - q: In an SRv6 SID like fc00:0:2:1::, what part do transit routers read to forward the packet toward r2?
+    options:
+      - Only the routable locator prefix (fc00:0:2::/48)
+      - The full 128-bit SID, including the local function bits
+      - An MPLS label pushed ahead of the IPv6 header
+    lab: srv6-locators-sids-locator
+    why: Transit routers forward SRv6 packets using plain IPv6 longest-prefix match on the locator, while only r2 interprets the function bits.
+
+  - q: You configure locator MAIN in Zebra on all four routers, without touching IS-IS yet. What routes to remote locators appear on r1?
+    options:
+      - None, because defining a locator only creates a local address pool until a routing protocol advertises it
+      - All four /48 locators, because Zebra automatically floods them over link-local multicast
+      - Only directly connected neighbors' /48 locators
+    lab: srv6-locators-sids-locator
+    why: Zebra manages the local locator pool, while IS-IS (via TLV 27 and TLV 236) is what advertises locators across the domain.
+
+  - q: What is the difference between an End SID and an End.X SID advertised by IS-IS?
+    options:
+      - End forwards via the router's normal IPv6 FIB after advancing the SID, while End.X forces the packet out one specific neighbor link
+      - End is for IPv4 traffic and End.X is for IPv6 traffic
+      - End strips the outer IPv6 header, while End.X inserts a new SRH
+    lab: srv6-locators-sids-isis-sids
+    why: End is the SRv6 node instruction (FIB lookup), whereas End.X is an adjacency cross-connect that bypasses shortest-path routing.
+
+  - q: A packet leaves h1 with an SRH carrying [2001:db8:2::10, fc00:0:4::, fc00:0:3::] and Segments Left = 2. What does transit router r1 (not in the SID list) do to the SRH?
+    options:
+      - Nothing; r1 forwards solely on the outer IPv6 destination (fc00:0:3::/48) without inspecting the SRH
+      - Decrements Segments Left from 2 to 1 and copies fc00:0:4:: into the destination
+      - Strips the SRH and forwards the packet straight to 2001:db8:2::10
+    lab: srv6-locators-sids-srh-forwarding
+    why: Per RFC 8754, transit routers whose local SID table does not match the destination address never inspect or modify the SRH.
+
+  - q: Why can H.Insert (inline SRH) steer h1 to h2 directly, but fails for unrouted tenant subnets like app1 to app2?
+    options:
+      - H.Insert leaves the final destination address in the original IPv6 header, so core routers drop it once Segments Left hits zero if that subnet is not routed in the core
+      - H.Insert only works on IPv4 packets, not IPv6
+      - H.Insert strips the inner transport header at the first transit router
+    lab: srv6-host-steering-h-insert
+    why: Inline insertion has no outer tunnel or egress decapsulation SID, so the final destination must already be routable across the core.
+
+  - q: When h1 tunnels an IPv6 packet from app1 to app2 using H.Encaps and h2's End.DT6 SID, what happens to the inner IPv6 Hop Limit across the core routers?
+    options:
+      - Core routers decrement only the outer IPv6 Hop Limit; the inner Hop Limit is untouched until h2 decapsulates
+      - Every core router decrements both the outer and inner Hop Limit
+      - The inner Hop Limit is reset to 255 at each End SID
+    lab: srv6-host-steering-h-encaps-dt6
+    why: Under H.Encaps, the core only processes the outer IPv6 header, so the inner packet's Hop Limit only drops at the headend and egress decapsulation node.
+
+  - q: How does End.DX4 differ from End.DT4 when decapsulating an IPv4 packet at an egress node?
+    options:
+      - End.DX4 forwards straight to one fixed IPv4 next hop out a specific interface without an IPv4 routing lookup, whereas End.DT4 looks up the destination in a VRF table
+      - End.DX4 handles both IPv4 and IPv6, whereas End.DT4 handles IPv4 only
+      - End.DX4 requires an MPLS label, whereas End.DT4 uses pure IPv6
+    lab: srv6-host-steering-h-encaps-dx4
+    why: End.DX4 is a per-neighbor Layer 3 cross-connect that skips the egress IPv4 FIB lookup, while End.DT4 performs a table lookup in a VRF.
+
+  - q: How does an SRv6 L3VPN eliminate MPLS from the provider core (p1)?
+    options:
+      - One 128-bit service SID combines the egress PE's routable IPv6 locator with the local VRF function, so p1 forwards using plain IPv6 longest-prefix match
+      - BGP distributes customer IPv4 routes directly to p1 over IPv6
+      - PE routers encapsulate customer packets in GRE tunnels using LDP labels
+    lab: srv6-l3vpn-mpbgp-locator
+    why: The locator prefix handles transport across p1 in IPv6 while the function bits identify the customer VRF on the egress PE.
+
+  - q: In an SRv6 L3VPN with no traffic-engineering waypoints, why does a capture on core router p1 show no Segment Routing Header (ip6 proto 43)?
+    options:
+      - With a single service SID (H.Encaps.Red), the egress PE's End.DT* SID goes directly into the outer IPv6 destination address and the SRH is omitted
+      - Core routers strip the SRH before forwarding and re-insert it before the egress PE
+      - BGP L3VPN over SRv6 never uses IPv6 headers on the wire
+    lab: srv6-l3vpn-end-dt4-dt6
+    why: Reduced encapsulation (H.Encaps.Red) omits the SRH whenever there is only one SID, leaving a bare 40-byte outer IPv6 header.
+
+  - q: Why do dual-stack L3VPN deployments consolidate per-AF End.DT4 and End.DT6 SIDs into a single End.DT46 SID per VRF?
+    options:
+      - It cuts service SID and BGP Prefix-SID state in half by inspecting the inner IP version (4 or 6) after decapsulation
+      - It reduces the outer IPv6 header from 40 bytes to 20 bytes
+      - It allows core routers to read customer IPv4 routes without BGP
+    lab: srv6-l3vpn-end-dt46
+    why: One End.DT46 SID handles both IPv4 and IPv6 packets for the same VRF, halving local SID allocations on every PE.
+
+  - q: Why must a router's F3216 NEXT-C-SID (uN) route in Linux be a /48 (fc00:0:2::/48) rather than a /128?
+    options:
+      - The trailing 80 bits carry the remaining 16-bit uSIDs in the path, so /48 matches any carrier whose active slot is 0002
+      - Linux does not support /128 IPv6 routes for seg6local
+      - A /48 route is required so the router can summarize all customer LANs
+    lab: srv6-usid-f3216-locator
+    why: In a uSID carrier like fc00:0:2:3:5:fe06::, the bottom 80 bits are non-zero, so only a /48 match triggers shift-and-forward on r2.
+
+  - q: A uSID packet arrives at r5 with destination fc00:0:5:fe06::. Why does r5 decapsulate it instead of shifting fe06 into the node slot?
+    options:
+      - Longest-prefix match selects the more-specific /64 uDT6 route (fc00:0:5:fe06::/64) over the /48 uN shift route (fc00:0:5::/48)
+      - The SRH carries a flag telling r5 to ignore its uN route
+      - r5 checks whether the trailing 64 bits are all zero before shifting
+    lab: srv6-usid-udt6-decap
+    why: Standard IPv6 longest-prefix match lets the /64 local function (uDT6) override the /48 uN shift-and-forward entry.
+
+  - q: When h1 steers traffic across r2, r3, and r5 using encap.red with carrier fc00:0:2:3:5:fe06::, how much header overhead is saved compared to a classic 3-SID H.Encaps SRH?
+    options:
+      - 56 bytes per packet (40-byte bare IPv6 header versus 40-byte IPv6 plus 56-byte SRH)
+      - 16 bytes per packet (one SID removed from the SRH)
+      - 0 bytes, because uSID still requires a full 56-byte SRH
+    lab: srv6-usid-shift-and-forward
+    why: Packing all four 16-bit micro-SIDs into one 128-bit address with encap.red eliminates the 56-byte SRH completely.

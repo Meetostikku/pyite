@@ -1,0 +1,473 @@
+# VRFs, tunnels and policy-based routing
+
+Standard Internet Protocol (IP) forwarding makes two strong assumptions: every router keeps **one** routing table for all interfaces, and every forwarding decision depends **only** on the packet's destination IP address. Real networks break both assumptions regularly—when two tenants reuse the same private addresses, when private traffic must cross an unaware transit network, or when business policy requires steering traffic by source or protocol. This lesson explains Virtual Routing and Forwarding (VRF), IP tunneling, and Policy-Based Routing (PBR) before you build them in the next three labs.
+
+## Multiple routing tables: VRFs and VRF-lite
+
+Private IPv4 address blocks (Request for Comments (RFC) 1918: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) are reused everywhere. When a service provider connects two customers—or a company acquires a partner—both frequently use `192.168.1.0/24`. A single routing table cannot hold two conflicting destinations for `192.168.1.0/24`; the router would have no way to know which customer owns `192.168.1.10`.
+
+A **Virtual Routing and Forwarding (VRF)** instance solves this by slicing one physical router into multiple independent virtual routers. Each VRF has its own Routing Information Base (RIB), its own Forwarding Information Base (FIB), and a dedicated set of interfaces (and subinterfaces). When a packet arrives on an interface bound to VRF `blue`, the router looks up the destination *only* inside `blue`'s FIB. Traffic can never cross into VRF `red`, even if both use identical IP addresses.
+
+```show
+title: Two tenants, one address, two tables
+text: red1 and blue1 both use 192.168.1.10. r1 binds its Red port to VRF red and its Blue port to VRF blue.
+simplifies: One router, two hosts; the lab's second router comes in the next card.
+stage:
+  nodes:
+    red1: {at: [60, 40], kind: host, label: "192.168.1.10"}
+    blue1: {at: [60, 230], kind: host, label: "192.168.1.10"}
+    r1: {at: [330, 135]}
+    red2: {at: [600, 40], kind: host, label: "red server"}
+    blue2: {at: [600, 230], kind: host, label: "blue server"}
+  links: [red1-r1, blue1-r1, r1-red2, r1-blue2]
+tables:
+  "r1: VRF red":
+    columns: [prefix, interface]
+    rows: [["192.168.1.0/24", Red port], ["192.168.2.0/24", Red server port]]
+  "r1: VRF blue":
+    columns: [prefix, interface]
+    rows: [["192.168.1.0/24", Blue port], ["192.168.2.0/24", Blue server port]]
+simulate:
+  - caption: A packet arrives on r1's Red ingress interface. r1 looks up destination 192.168.2.10 only in VRF red, and it egresses toward red2.
+    send: [{path: [red1, r1, red2], label: "src 192.168.1.10", color: "#c92a2a"}]
+  - caption: An identical-looking packet arrives on the Blue ingress interface. Same source and destination addresses, but r1 looks in VRF blue, so it egresses toward blue2. The ingress interface, not the address, decides the table.
+    send: [{path: [blue1, r1, blue2], label: "src 192.168.1.10", color: "#1c7ed6"}]
+```
+
+```quiz
+question: "red1 and blue1 both have 192.168.1.10. How does r1 decide where a reply from the server side should go?"
+choices:
+  - text: "The reply arrives on an interface bound to one VRF, and r1 looks up 192.168.1.10 only in that VRF's table"
+    correct: true
+    why: "Each VRF has its own RIB and FIB. The same prefix can exist in both without conflict."
+  - text: "It can't: two hosts with one address always conflict"
+    why: "They'd conflict in one routing table. VRFs give each tenant its own."
+  - text: "It looks at the MAC address in the IP header"
+    why: "The IP header has no MAC and no VRF field. The ingress interface's VRF binding decides."
+```
+
+<details class="deeper"><summary>Going deeper: how a VRF is built inside Linux and SR Linux</summary>
+
+**Linux** (the FRR routers in these labs) implements a VRF as a special network device, `type vrf`, tied to a routing table number (the VRF driver arrived in kernel 4.3, the "L3 master device" layer in 4.4, and the single `l3mdev` rule described next in 4.8). Enslaving an interface to the VRF device moves its connected routes into that table. A single policy rule, `l3mdev`, makes every packet that arrives on an enslaved interface look up the VRF's table instead of `main`. Sockets work the same way: a program started with `ip vrf exec red` only sees VRF `red`'s routes, which is how a ping or a routing daemon is run "inside" a VRF. FRR runs one RIB per VRF in zebra and shows it with `show ip route vrf red`.
+
+**SR Linux** calls a VRF a **network instance** of type `ip-vrf`. Its `default` network instance is the global table; `mgmt` is a separate instance created for the management port. Subinterfaces are added to exactly one network instance, and each instance has its own route table, protocols and next-hop groups.
+
+In both, a VRF is purely local. Nothing in an IP packet names the VRF. That's why VRF-lite needs a Virtual LAN (VLAN) tag per VRF on the wire, and why Border Gateway Protocol/Multiprotocol Label Switching (BGP/MPLS) Layer 3 Virtual Private Networks (L3VPNs) carry a label per VRF and a **Route Distinguisher**, an 8-byte value prepended to each prefix in BGP so that `red`'s and `blue`'s identical `192.168.1.0/24` stay distinct (RFC 4364 §4.1).
+
+</details>
+
+### Extending VRFs across routers: VRF-lite
+
+Because a VRF is local to one router and the IP header carries no VRF identifier, carrying multiple VRFs across a shared router-to-router cable requires tagging each VRF on the wire. **VRF-lite** uses **Institute of Electrical and Electronics Engineers (IEEE) 802.1Q Virtual Local Area Network (VLAN)** tags on subinterfaces: for example, VLAN `10` carries VRF `red` and VLAN `20` carries VRF `blue`. Each router binds subinterface `.10` to VRF `red` and `.20` to VRF `blue`.
+
+```mermaid
+flowchart LR
+  R1R["r1 VRF red"] ---|"VLAN 10"| R2R["r2 VRF red"]
+  R1B["r1 VRF blue"] ---|"VLAN 20"| R2B["r2 VRF blue"]
+```
+
+VRF-lite requires no extra control-plane protocol—just VRFs, VLANs, and normal routing inside each VRF. Its limitation is scale: `N` tenants across `M` hops require `N × M` subinterfaces and routing configurations on every transit link. Large service providers solve that scaling wall with Border Gateway Protocol / Multiprotocol Label Switching (BGP/MPLS) Layer 3 Virtual Private Networks (L3VPNs, RFC 4364), which keep VRFs only at the edges and carry a label across an unaware core.
+
+```show
+title: VRF-lite carries each tenant on its own VLAN
+text: r1 and r2 share one cable. Virtual Local Area Network (VLAN) 10 is Red (10.0.1.0/31), VLAN 20 is Blue (10.0.2.0/31).
+simplifies: The two tenants' packets are drawn on the one physical link; the VLAN tag tells them apart.
+stage:
+  nodes:
+    red1: {at: [40, 40], kind: host}
+    blue1: {at: [40, 230], kind: host}
+    r1: {at: [250, 135]}
+    r2: {at: [480, 135]}
+    red2: {at: [700, 40], kind: host}
+    blue2: {at: [700, 230], kind: host}
+  links: [red1-r1, blue1-r1, {r1-r2: "VLAN 10, 20"}, r2-red2, r2-blue2]
+simulate:
+  - caption: r1 forwards Red's packet out its subinterface in VRF red, which tags it VLAN 10. r2 receives it on eth1.10, which belongs to VRF red.
+    send: [{path: [red1, r1, r2, red2], label: "VLAN 10", color: "#c92a2a", pdu: {proto: 802.1Q frame + IPv4, VLAN ID: "10", Source IP: "192.168.1.10", Destination IP: "192.168.2.10"}, tag: [VLAN ID]}]
+  - caption: Blue's packet, with the same addresses, leaves on VLAN 20 and lands in VRF blue on r2's eth1.20. Each tenant needs its own subinterface, address pair and routing on every link it crosses.
+    send: [{path: [blue1, r1, r2, blue2], label: "VLAN 20", color: "#1c7ed6", pdu: {proto: 802.1Q frame + IPv4, VLAN ID: "20", Source IP: "192.168.1.10", Destination IP: "192.168.2.10"}, tag: [VLAN ID]}]
+```
+
+```quiz
+question: "Why does VRF-lite need a separate VLAN per VRF on the link between routers?"
+choices:
+  - text: "The IP header carries no VRF identifier, so the receiving router needs the VLAN tag to know which VRF a packet belongs to"
+    correct: true
+    why: "Each subinterface is bound to one VRF. Without the tag, packets with overlapping addresses would be indistinguishable."
+  - text: "Because VLANs encrypt each tenant's traffic"
+    why: "VLAN tags separate traffic but provide no confidentiality."
+  - text: "It doesn't; one subinterface can carry every VRF"
+    why: "A subinterface belongs to exactly one VRF, so one subinterface means one tenant."
+```
+
+<details class="deeper"><summary>Going deeper: the 802.1Q tag that carries the VRF</summary>
+
+The tag is 4 bytes inserted between the source Media Access Control (MAC) address and the EtherType of the Ethernet frame (IEEE 802.1Q):
+
+| Field | Bits | Purpose |
+|---|---|---|
+| Tag Protocol Identifier (TPID) | 16 | `0x8100`: "a VLAN tag follows" |
+| Priority Code Point (PCP) | 3 | Class of service, 0–7 |
+| Drop Eligible Indicator (DEI) | 1 | May be dropped first under congestion |
+| VLAN Identifier (VID) | 12 | `1`–`4094` (`0` and `4095` are reserved) |
+
+So a link can carry at most 4,094 VRFs this way, and every frame grows by 4 bytes: the link's Ethernet payload stays 1,500 bytes, but the switch ports in between must accept 1,522-byte frames. A tagged subinterface on Linux is named `eth1.10`; on SR Linux it's subinterface `10` of `ethernet-1/1` with `vlan encap single-tagged vlan-id 10`.
+
+</details>
+
+### Management VRFs and route leaking
+
+- **Management VRF:** keeping the router's management interface (Secure Shell (SSH), monitoring, Dynamic Host Configuration Protocol (DHCP) default route) in its own `mgmt` VRF ensures tenant traffic can never leak into management networks and a broken tenant routing table can never lock operators out of the router.
+- **Route leaking:** when a tenant in VRF `red` must reach a shared service (such as an update server) in VRF `shared`, operators explicitly **leak** routes in *both* directions: `red` installs a route to `shared`'s prefix with a next hop in `shared`, and `shared` installs a return route to `red`'s prefix with a next hop in `red`.
+- **The overlap limit:** route leaking works only for non-overlapping prefixes. If both `red` and `blue` use `192.168.1.0/24` and both are leaked into `shared`, `shared` now has two identical routes for `192.168.1.0/24` pointing to different VRFs. Return packets from the shared server cannot tell `red`'s `192.168.1.10` from `blue`'s `192.168.1.10`. Solving that requires renumbering or **Network Address Translation (NAT)** at the VRF boundary.
+
+```show
+title: Leaking a shared server into two overlapping tenants
+text: srv (192.168.3.10) sits in VRF shared on r2. Red and Blue both use 192.168.1.0/24.
+simplifies: The routes are shown as tables; red1 and blue1 hang directly off r2.
+stage:
+  nodes:
+    red1: {at: [60, 40], kind: host, label: "192.168.1.10"}
+    blue1: {at: [60, 230], kind: host, label: "192.168.1.10"}
+    r2: {at: [330, 135]}
+    srv: {at: [600, 135], kind: host, label: "192.168.3.10"}
+  links: [red1-r2, blue1-r2, r2-srv]
+tables:
+  "r2: VRF shared":
+    columns: [prefix, via]
+    rows: [["192.168.3.0/24", connected]]
+simulate:
+  - caption: Red gets a route to 192.168.3.0/24 in VRF shared, and shared gets a return route for 192.168.1.0/24 in VRF red. red1's ping to srv works in both directions.
+    tables: {"r2: VRF shared": {set: [["192.168.1.0/24", VRF red]]}}
+    send:
+      - {path: [red1, r2, srv], label: "echo request", color: "#e8590c"}
+      - {path: [srv, r2, red1], label: "echo reply", color: "#c2255c", at: 1}
+  - caption: Now Blue is leaked too. VRF shared can only hold one route for 192.168.1.0/24, so srv's reply to blue1's destination address 192.168.1.10 goes back into VRF red instead.
+    tables: {"r2: VRF shared": {set: [["192.168.1.0/24", "VRF red (blue lost)"]]}}
+    send:
+      - {path: [blue1, r2, srv], label: "echo request", color: "#e8590c"}
+      - {path: [srv, r2, red1], label: "wrong tenant", color: "#c92a2a", at: 1, drop: "reply lands in VRF red"}
+```
+
+```quiz
+question: "Red and Blue both use 192.168.1.0/24 and both are leaked into VRF shared. What breaks?"
+choices:
+  - text: "Replies from the shared server: VRF shared has one route for 192.168.1.0/24, so it can't send replies to both tenants"
+    correct: true
+    why: "Leaking needs unique prefixes. Overlapping tenants need NAT or renumbering at the VRF boundary."
+  - text: "Nothing; leaking keeps each VRF's routes separate"
+    why: "The leaked routes land in the same shared table, where the overlap collides."
+  - text: "The tenants' requests can't reach the server"
+    why: "Requests to 192.168.3.10 route fine. It's the return path that collides."
+```
+
+## Tunnels: encapsulation across an unaware core
+
+Sometimes two sites need to exchange private IPv4—or IPv6—packets across an Internet Service Provider (ISP) that only forwards public IPv4. A **tunnel** solves this by **encapsulation**: the ingress tunnel endpoint wraps the entire original packet inside a new **outer** IP packet addressed from the local endpoint's public IP to the remote endpoint's public IP. Transit routers read only the outer header and forward it normally. The egress endpoint strips the outer header and forwards the original **inner** packet.
+
+### GRE versus IP-in-IP
+
+Two classic IP tunneling protocols illustrate the design trade-off:
+
+- **Generic Routing Encapsulation (GRE)** (RFC 2784): prepends a 20-byte outer IPv4 header with IP protocol `47`, followed by a 4-byte GRE header whose 16-bit **Protocol Type** field uses standard EtherTypes (`0x0800` for IPv4, `0x86DD` for IPv6, `0x8847` for MPLS). Because it identifies the inner payload, a single GRE tunnel can carry IPv4, IPv6, and multicast simultaneously across an IPv4-only core. Optional fields add 4 bytes each: a checksum (RFC 2784 itself), and a 32-bit key (a tunnel identifier, not encryption) or a sequence number (RFC 2890).
+- **IP-in-IP** (RFC 2003): prepends only a 20-byte outer IPv4 header with IP protocol `4` ("IPv4 inside"), with no extra tunnel header. It saves 4 bytes per packet, but can carry *only* IPv4.
+
+```figure
+type: stack
+title: A packet inside a GRE tunnel (RFC 2784), outermost header first
+layers:
+  - {name: Outer IPv4, bytes: 20, note: "protocol 47", about: "Added by the tunnel entrance; source and destination are the tunnel endpoints"}
+  - {name: GRE, bytes: 4, note: "Protocol Type 0x0800", about: "Generic Routing Encapsulation header: names the inner protocol"}
+  - {name: Inner packet, note: "the original packet", about: "The packet that entered the tunnel, unchanged", highlight: true}
+```
+
+| Protocol | Outer IP protocol | Header overhead | Inner Maximum Transmission Unit (MTU) on 1,500-byte link | Supported payloads |
+|---|---|---|---|---|
+| **GRE** (RFC 2784) | `47` | 20 + 4 = 24 bytes | 1,476 bytes | IPv4, IPv6, MPLS, Ethernet |
+| **IP-in-IP** (RFC 2003) | `4` | 20 bytes | 1,480 bytes | IPv4 only |
+
+When the ingress router gives the outer header a fixed **Time to Live (TTL)** of its own, such as `64`, transit ISP hops decrement only the outer TTL. (Linux's default is `ttl inherit`, which copies the inner TTL into the outer header instead; the tunnels lab sets `ttl 64`.) To the inner packet—and to `traceroute` between the two offices—the entire ISP collapses into a single logical hop.
+
+```show
+title: A GRE tunnel hides the offices behind r2
+text: h1 (192.168.1.10) pings h2 (192.168.2.10). r2 is the ISP and knows only the public addresses 10.0.1.0 and 10.0.2.1.
+simplifies: IPv4 only; the GRE header shown without optional fields.
+stage:
+  nodes:
+    h1: {at: [40, 135], kind: host, label: "192.168.1.10"}
+    r1: {at: [220, 135], label: "10.0.1.0"}
+    r2: {at: [400, 135], label: ISP}
+    r3: {at: [580, 135], label: "10.0.2.1"}
+    h2: {at: [740, 135], kind: host, label: "192.168.2.10"}
+  links: [h1-r1, {r1-r2: underlay}, {r2-r3: underlay}, r3-h2]
+simulate:
+  - caption: Without a tunnel, r2 has no route for 192.168.2.0/24 and drops the packet.
+    send: [{path: [h1, r1, r2], label: "dst 192.168.2.10", color: "#c92a2a", drop: "ISP: no route"}]
+  - caption: With gre1, r1 wraps the whole packet in GRE and an outer IPv4 header whose source and destination are the public endpoints.
+    send: [{from: h1, to: r1, label: "inner only", color: "#e8590c"}, {path: [r1, r2, r3], label: "GRE", color: "#e8590c", at: 0.6, pdu: {proto: Outer IPv4 + GRE, Outer src: "10.0.1.0", Outer dst: "10.0.2.1", IP protocol: 47 (GRE), Outer TTL: "64", GRE type: 0x0800 (IPv4), Inner src: "192.168.1.10", Inner dst: "192.168.2.10"}, tag: [Outer dst, Inner dst]}]
+  - caption: r2 reads only the outer header. r3 recognises its own address and protocol 47, strips the outer header and GRE, and routes the inner packet to its destination h2.
+    send: [{from: r3, to: h2, label: "inner only", color: "#2b8a3e"}]
+```
+
+```quiz
+question: "A traceroute between h1 and h2 through the GRE tunnel shows how many hops for the ISP?"
+choices:
+  - text: "None of its own: the ISP decrements only the outer TTL, so the tunnel looks like one hop"
+    correct: true
+    why: "The inner packet's TTL is touched only by r1 and r3. The underlay is invisible to the inner traceroute."
+  - text: "One hop per ISP router, as usual"
+    why: "ISP routers never see the inner header or its TTL."
+  - text: "Zero hops in total, because tunnels bypass routing"
+    why: "r1 and r3 still route the inner packet and decrement its TTL."
+```
+
+<details class="deeper"><summary>Going deeper: the GRE header bit by bit, and other tunnels' overhead</summary>
+
+The base GRE header (RFC 2784, with RFC 2890's additions) is 4 bytes:
+
+| Field | Bits | Meaning |
+|---|---|---|
+| C | 1 | A 4-byte checksum (plus 2 reserved bytes) follows |
+| (reserved) | 1 | |
+| K | 1 | A 4-byte key follows (RFC 2890) |
+| S | 1 | A 4-byte sequence number follows (RFC 2890) |
+| Reserved0 | 9 | Must be 0 |
+| Version | 3 | Must be 0 |
+| Protocol Type | 16 | EtherType of the inner packet: `0x0800` IPv4, `0x86DD` IPv6, `0x8847` MPLS, `0x6558` Ethernet |
+
+The **key** lets two tunnels between the same pair of addresses be told apart, and lets one router terminate many tunnels on one address. GRE itself has no keepalive in the standard; Cisco adds one (off by default), and without it a tunnel interface stays up even when the far end is dead, on Cisco and Linux alike.
+
+Every tunnel costs bytes, and the cost is the inner MTU you lose on a 1,500-byte path:
+
+| Encapsulation | Overhead | Inner MTU |
+|---|---|---|
+| IP-in-IP (RFC 2003) | 20 | 1,480 |
+| GRE (RFC 2784) | 24 | 1,476 |
+| GRE with key | 28 | 1,472 |
+| GRE over IPv6 (RFC 7676) | 44 | 1,456 |
+| Virtual Extensible LAN (VXLAN, carrying Ethernet) | 50 | 1,450 |
+| WireGuard over IPv4 / IPv6 | 60 / 80 | 1,440 / 1,420 |
+
+Data-centre fabrics raise the underlay MTU (to 9,000 bytes or more) precisely so that encapsulated packets still carry 1,500-byte inner packets.
+
+</details>
+
+### Two classic tunnel failures: MTU overhead and recursive routing
+
+1. **MTU shrinkage and Path MTU Discovery (PMTUD) black holes (RFC 4459):** every encapsulating header reduces the available payload size. Over a 1,500-byte Ethernet path, GRE leaves only 1,476 bytes; if any transit link along the ISP path has a 1,400-byte MTU, the effective GRE inner MTU drops to `1,400 − 24 = 1,376` bytes. If a router drops oversized outer packets and its Internet Control Message Protocol (ICMP) Fragmentation Needed (Type `3`, Code `4`, RFC 1191) or IPv6 Packet Too Big (Type `2`) error is filtered, large Transmission Control Protocol (TCP) transfers hang silently while small pings succeed.
+2. **Recursive routing failure:** a tunnel's outer destination must *always* be reachable via the physical underlay (the ISP). If a summary static route or a routing protocol running over the tunnel advertises the remote endpoint's public IP *through the tunnel itself*, the router encapsulates a packet, looks up the outer destination, finds the tunnel again, and loops. Modern kernels detect this loop and immediately drop the packets.
+
+Modern data-center and service-provider overlays—such as Virtual Extensible LAN (VXLAN, RFC 7348) and Segment Routing over IPv6 (SRv6, RFC 8986)—are built on the exact same encapsulation foundation and inherit both the MTU cost and the underlay-separation rule.
+
+```show
+title: Tunnel overhead, and the route that sends a tunnel into itself
+text: The r1–r3 path is 1,500 bytes; GRE adds 24.
+simplifies: One full-size packet and one bad route.
+stage:
+  nodes:
+    h1: {at: [40, 135], kind: host}
+    r1: {at: [220, 135]}
+    r2: {at: [400, 135], label: ISP}
+    r3: {at: [580, 135]}
+    h2: {at: [740, 135], kind: host}
+  links: [h1-r1, r1-r2, r2-r3, r3-h2]
+tables:
+  "r1: routes":
+    columns: [prefix, via]
+    rows: [["192.168.2.0/24", gre1], ["10.0.2.1/32", "underlay, egress eth2"]]
+simulate:
+  - caption: h1 sends a 1,500-byte packet with Don't Fragment set. Plus 24 bytes of GRE it would be 1,524, so r1 drops it and returns ICMP Fragmentation Needed with MTU 1476.
+    send:
+      - {from: h1, to: r1, label: "1500 bytes, DF", color: "#e8590c"}
+      - {from: r1, to: h1, label: "Frag Needed", color: "#1c7ed6", at: 0.7, pdu: {proto: ICMP Fragmentation Needed, Type/Code: 3 / 4, Next-hop MTU: "1476"}, tag: [Next-hop MTU]}
+  - caption: Someone adds a route sending 10.0.2.0/24 into gre1. The outer destination 10.0.2.1 now resolves into the tunnel itself.
+    tables: {"r1: routes": {set: [["10.0.2.1/32", "gre1 (loop)"]]}}
+  - caption: Every encapsulated packet would be encapsulated again, for ever. Linux spots the recursion and drops it, and the tunnel's error counters climb.
+    send: [{from: h1, to: r1, label: data, color: "#c92a2a", drop: "recursive routing"}]
+```
+
+```quiz
+question: "Why must the tunnel endpoint 10.0.2.1 never be reachable through the tunnel itself?"
+choices:
+  - text: "The outer packet would be routed back into gre1 and encapsulated again, a loop that kills all tunnel traffic"
+    correct: true
+    why: "The outer destination must always resolve via the underlay. Routing protocols run over the tunnel must not advertise the endpoint."
+  - text: "Because GRE packets can't be larger than 1,476 bytes"
+    why: "That's the MTU problem, a separate failure."
+  - text: "It's allowed, and gives faster failover"
+    why: "It causes recursive routing; Linux drops the packets."
+```
+
+## Policy-Based Routing (PBR): overriding the routing table
+
+Even with VRFs and tunnels, normal forwarding still asks only: "where is this packet going?" **Policy-Based Routing (PBR)** intercepts packets **as they arrive on an ingress interface** and evaluates an ordered list of match/set rules *before* consulting the main FIB.
+
+```mermaid
+flowchart TD
+  P["Packet arrives on ingress interface"] --> R1{"Matches rule 1<br/>(e.g., local destination)?"}
+  R1 -->|yes| M["Lookup main routing table"]
+  R1 -->|no| R2{"Matches rule 2<br/>(e.g., src prefix or UDP)?"}
+  R2 -->|yes| N["Forward via policy next hop<br/>(separate policy table)"]
+  R2 -->|no| M
+```
+
+Rules can match source IP prefix, destination IP prefix, IP protocol (such as User Datagram Protocol (UDP) versus TCP), or Differentiated Services Code Point (DSCP) markings, and steer matching traffic to a specific next hop—for example, sending Customer B's traffic out ISP B while Customer A uses ISP A, or routing real-time UDP traffic over a low-latency link.
+
+```show
+title: Policy sends customer B out ISP B
+text: h1 (customer A, 192.168.1.10) and h3 (customer B, 192.168.3.10) both reach h2. r1's main table says use ISP A (r2).
+simplifies: The internet r4 is drawn as one router; return traffic is not shown.
+stage:
+  nodes:
+    h1: {at: [40, 40], kind: host, label: customer A}
+    h3: {at: [40, 230], kind: host, label: customer B}
+    r1: {at: [230, 135], label: edge}
+    r2: {at: [430, 40], label: ISP A}
+    r3: {at: [430, 230], label: ISP B}
+    r4: {at: [640, 135], label: internet}
+  links: [h1-r1, h3-r1, r1-r2, r1-r3, r2-r4, r3-r4]
+tables:
+  "r1: policy on eth2 (customer B)":
+    columns: [seq, match, action]
+    rows: [["5", "dst 192.168.1.0/24", main table], ["10", "src 192.168.3.0/24", "next hop r3"]]
+simulate:
+  - caption: Customer A's packet arrives on eth1, which has no policy. r1 uses its main table, and the packet egresses toward ISP A.
+    send: [{path: [h1, r1, r2, r4], label: "src 192.168.1.10", color: "#e8590c"}]
+  - caption: Customer B's packet arrives on eth2. Rule 10 matches source 192.168.3.0/24, so r1 forwards it toward ISP B, whatever the main table says.
+    send: [{path: [h3, r1, r3, r4], label: "src 192.168.3.10", color: "#c2255c"}]
+  - caption: Customer B pings customer A. Rule 5 sees the local destination first and hands the packet to the main table, so it stays inside the building.
+    send: [{path: [h3, r1, h1], label: "dst 192.168.1.10", color: "#2b8a3e"}]
+```
+
+```quiz
+question: "A PBR rule matches source 192.168.3.0/24 and sets next hop ISP B. What does it do to customer B's traffic to customer A, if there's no exemption rule?"
+choices:
+  - text: "Sends it out ISP B, so local traffic trombones through the provider and back"
+    correct: true
+    why: "PBR runs before the main table. An earlier rule that sends local destinations to the main table prevents this."
+  - text: "Nothing; PBR only applies to internet traffic"
+    why: "PBR matches only what its rules say. A source match catches every destination."
+  - text: "Drops it"
+    why: "It's forwarded, just the wrong way."
+```
+
+<details class="deeper"><summary>Going deeper: how Linux runs policy before the routing table</summary>
+
+On Linux, PBR is built from the **Routing Policy Database (RPDB)**: an ordered list of rules, each saying "packets that match these selectors, look up *this* table". `ip rule` prints it. A fresh system has three:
+
+| Priority | Rule | Effect |
+|---|---|---|
+| `0` | `from all lookup local` | The router's own addresses, broadcast and loopback |
+| `32766` | `from all lookup main` | The normal routing table |
+| `32767` | `from all lookup default` | Usually empty |
+
+Rules are checked from the lowest priority number up. A rule's selectors can be source and destination prefix, ingress interface (`iif`), protocol, ports, DSCP and firewall marks. The first rule whose table has a matching route wins; if the table has no route for the destination, the kernel moves on to the next rule. That fall-through is how "use the policy next hop, or the normal table if it's gone" works.
+
+FRR's `pbrd` writes these rules for you: one rule per `pbr-map` sequence, pointing at a private table (numbered from 10000) that holds a single default route via the policy's next hop. Hardware routers do the same thing in their packet-processing pipeline, usually with an access control list stage that runs before the route lookup and can override its result.
+
+</details>
+
+### Why operators treat PBR with caution
+
+PBR is powerful, yet notoriously difficult to operate for four reasons:
+
+- **The routing table no longer tells the whole truth:** checking the main RIB shows the default exit, hiding the policy rule and separate forwarding table that actually steer matching packets.
+- **Tromboning:** a broad rule matching `src-ip 192.168.3.0/24` without first exempting local subnets catches east-west traffic destined for another local customer, sending it out to an ISP and back again. Operators must place explicit exemption rules (lowest sequence numbers first) ahead of the steering rule.
+- **Next-hop failure and return-path asymmetry:** good PBR implementations track the policy next hop and fall back to the main table if it dies, but if return traffic from the Internet still arrives via the failed ISP, failover remains broken.
+- **Protocol-dependent troubleshooting:** when a policy steers UDP differently from ICMP, `ping` and default UDP `traceroute` take completely different paths, misleading anyone who does not check which protocol their diagnostic tool sent.
+
+```show
+title: When the policy next hop dies
+text: Customer B's rule points at ISP B (r3). The r1–r3 link fails.
+simplifies: Next-hop tracking assumed on; return path not shown.
+stage:
+  nodes:
+    h3: {at: [40, 135], kind: host, label: customer B}
+    r1: {at: [230, 135], label: edge}
+    r2: {at: [430, 40], label: ISP A}
+    r3: {at: [430, 230], label: ISP B}
+    r4: {at: [640, 135], label: internet}
+  links: [h3-r1, r1-r2, r1-r3, r2-r4, r3-r4]
+tables:
+  "r1: show pbr map":
+    columns: [rule, Installed]
+    rows: [["seq 10 → r3", "yes"]]
+simulate:
+  - caption: The r1–r3 link goes down. pbrd sees its next hop is unreachable and removes the rule from the kernel.
+    links: {r1:r3: down}
+    tables: {"r1: show pbr map": {set: [["seq 10 → r3", "no"]]}}
+  - caption: Customer B's traffic falls back to the main table and egresses toward ISP A, the default exit.
+    send: [{path: [h3, r1, r2, r4], label: "src 192.168.3.10", color: "#e8590c"}]
+```
+
+```quiz
+question: "Someone checks r1's main routing table to see where customer B's traffic goes. Why might they be wrong?"
+choices:
+  - text: "PBR steers matching packets before the main table, so the main table shows only the default exit"
+    correct: true
+    why: "Always check the policy (show pbr map, ip rule) as well as the routing table when PBR is in use."
+  - text: "Because the main table is only updated once a minute"
+    why: "The main table is current; it just isn't the whole story."
+  - text: "Because PBR rewrites the destination addresses"
+    why: "PBR chooses a next hop; it doesn't change the packet's addresses."
+```
+
+## What goes wrong and how you'd see it
+
+- **Overlapping subnets in one VRF:** most routers reject configuring two interfaces with the same subnet in one VRF, or leaking two identical tenant subnets into one shared VRF creates random Equal-Cost Multi-Path (ECMP) blackholing of return traffic.
+- **Unencrypted tunnels:** GRE and IP-in-IP provide **zero** confidentiality or authentication; any on-path observer can read inner packets and spoofed outer headers can inject traffic unless wrapped in IPsec/WireGuard and protected by ingress filtering.
+- **Recursive tunnel loop:** adding a prefix that covers the tunnel's remote public IP causes tunnel transmit error/collision counters to climb and all tunnel traffic to stop immediately.
+- **PBR source spoofing:** because PBR trusts the packet's source IP, a host in Customer A spoofing Customer B's IP gains Customer B's exit unless ingress source-address filtering is enforced.
+
+## Check your understanding
+
+1. Two tenants both use `192.168.1.0/24` and connect through one router to a shared update server in VRF `shared`. Why does leaking both tenants into `shared` break connectivity?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   VRF `shared` receives two routes for `192.168.1.0/24` pointing to different tenant VRFs. When the server replies to `192.168.1.10`, the router cannot tell which tenant sent the request and hashes return traffic inconsistently, breaking at least one tenant.
+
+   </details>
+
+2. A GRE tunnel runs between two routers across an ISP path whose narrowest link has an MTU of 1,400 bytes. What is the largest inner IPv4 packet that crosses the tunnel without fragmentation?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   1,376 bytes: 1,400 bytes minus 20 bytes for the outer IPv4 header and 4 bytes for the GRE header.
+
+   </details>
+
+3. Why does adding `10.0.2.0/24` routed via `gre1` immediately kill a GRE tunnel whose remote endpoint is `10.0.2.1`?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Longest-prefix match selects the `/24` over the underlay route to the ISP, pointing the tunnel's outer destination (`10.0.2.1`) back into `gre1` itself—a recursive routing loop.
+
+   </details>
+
+4. Customer A has a PBR rule sending UDP traffic out ISP B while TCP and ICMP use ISP A. An engineer runs `ping` (which succeeds via ISP A) and default Linux `traceroute` (which takes ISP B). Why did the two tools disagree?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   `ping` sends ICMP Echo packets, which miss the UDP PBR rule and follow the main routing table (ISP A). Default Linux `traceroute` sends UDP probes, which match the PBR rule and exit via ISP B.
+
+   </details>
+
+## Where you'll see this
+
+- `routing-vrf-lite`: creating VRFs, 802.1Q VRF-lite subinterfaces, management VRFs, and route leaking.
+- `routing-tunnels`: GRE for IPv4 and IPv6, IP-in-IP MTU comparison, and recursive routing failure.
+- `routing-pbr`: source-based and protocol-based PBR, tromboning, and next-hop tracking.
+- `routing-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+
+## Reference
+
+- [Linux kernel: Virtual Routing and Forwarding (VRF)](https://docs.kernel.org/networking/vrf.html): VRF devices, the `l3mdev` rule (preference 1000, since 4.8), moving connected and local routes, the `unreachable default metric 4278198272` route; [VRF driver commit 193125dbd8eb](https://github.com/torvalds/linux/commit/193125dbd8eb) (v4.3).
+- [SR Linux: network instances](https://documentation.nokia.com/srlinux/25-7/books/config-basics/network-instances.html): `default`, `mgmt` and `ip-vrf` instances.
+- [RFC 4364 §4.1–§4.3](https://www.rfc-editor.org/rfc/rfc4364#section-4.1): Route Distinguishers and route targets.
+- [IEEE 802.1Q](https://standards.ieee.org/ieee/802.1Q/10323/): the VLAN tag (TPID `0x8100`, PCP, DEI, 12-bit VID).
+- [RFC 2784](https://www.rfc-editor.org/rfc/rfc2784) and [RFC 2890](https://www.rfc-editor.org/rfc/rfc2890): GRE header, checksum, key and sequence number; [RFC 2003](https://www.rfc-editor.org/rfc/rfc2003): IP-in-IP; [RFC 7676](https://www.rfc-editor.org/rfc/rfc7676): GRE over IPv6.
+- [RFC 7348 §5](https://www.rfc-editor.org/rfc/rfc7348#section-5) and [WireGuard protocol](https://www.wireguard.com/protocol/): VXLAN and WireGuard header sizes behind the overhead table.
+- [Cisco: How GRE Keepalives Work](https://www.cisco.com/c/en/us/support/docs/ip/generic-routing-encapsulation-gre/63760-gre-keepalives-63760.html): keepalives off by default; without them the tunnel stays up when the far end is unreachable.
+- [ip-tunnel(8)](https://man7.org/linux/man-pages/man8/ip-tunnel.8.html): IPv4 tunnel TTL defaults to `inherit`.
+- [ip-rule(8)](https://man7.org/linux/man-pages/man8/ip-rule.8.html): the routing policy database and its three default rules; [FRR: PBR](https://docs.frrouting.org/en/latest/pbr.html): PBR maps become `ip rule` entries pointing at tables of 10000 and up.

@@ -1,0 +1,28 @@
+title: Route reflection, loop prevention, and out-of-band forwarding
+aliases: [bgp-ibgp-route-reflection-03-route-reflection]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Deploy a route reflector with ORIGINATOR_ID and CLUSTER_LIST, and verify that customer traffic bypasses the route reflector via IGP metrics.
+objectives:
+  - Configure a route reflector and inspect ORIGINATOR_ID and CLUSTER_LIST on reflected routes
+  - Verify that data-plane forwarding bypasses the out-of-band route reflector via IGP metrics
+
+checks:
+  - name: "Task 1: the route reflected to pe3 carries ORIGINATOR_ID and CLUSTER_LIST"
+    node: pe3
+    cmd: show bgp ipv4 unicast 172.16.1.1/32 json
+    jq: '(.paths[0].originatorId // "") + "|" + ((.paths[0].clusterList.list // []) | join(","))'
+    equals: "10.255.0.1|10.255.0.10"
+    hint: Check `show bgp ipv4 unicast 172.16.1.1/32` on pe3; set `bgp cluster-id 10.255.0.10` and `neighbor CLIENTS route-reflector-client` on rr1.
+
+  - name: "Task 1: pe3 installs ce1's loopback 172.16.1.1/32 in the RIB"
+    node: pe3
+    cmd: show ip route 172.16.1.1/32 json
+    jq: '.["172.16.1.1/32"][0].installed // false'
+    hint: Check `show ip route 172.16.1.1/32` on pe3; the route must be reflected by rr1 and have a reachable next hop (`next-hop-self`).
+
+  - name: "Task 1: ce1 reaches ce3's loopback across AS65000"
+    node: ce1
+    via: sh
+    cmd: ping -c3 -W1 -I 172.16.1.1 172.16.3.1
+    contains: " 0% packet loss"
+    hint: Every PE on the forwarding path needs the route — check `show bgp ipv4 unicast` on pe1, pe2, and pe3.

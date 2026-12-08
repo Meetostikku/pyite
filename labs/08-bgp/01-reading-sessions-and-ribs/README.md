@@ -1,0 +1,777 @@
+# BGP sessions, messages, and the RIB pipeline
+
+Before a Border Gateway Protocol (BGP) router can forward a single packet to another network, two
+routers must establish a reliable session, agree on what features they support, and pass every
+route through a strict pipeline of tables and policies. This lesson takes that machinery apart,
+from the bytes on the wire to the three Routing Information Bases (RIBs) inside each router.
+
+## Why BGP rides on TCP
+
+Interior Gateway Protocols (IGPs) such as Open Shortest Path First (OSPF) and Intermediate System
+to Intermediate System (IS-IS) send multicast packets directly over Internet Protocol (IP) or
+Ethernet and build their own retransmission and sequencing machinery. BGP takes the opposite
+design choice: it runs on top of **Transmission Control Protocol (TCP)** port **179** (Request for
+Comments (RFC) 4271 §1).
+
+That choice solves three problems at once. First, TCP handles segmentation, ordering, and
+retransmission, so BGP can send a full Internet table of a million routes without inventing its
+own reliability layer. Second, BGP peers do not have to be directly connected; any two routers
+with IP reachability can open a TCP connection. Third, once the table is synchronized, BGP stays
+silent until something changes — no periodic flooding.
+
+The trade-off is that TCP itself is blind to a silent link failure when no data is moving, and two
+routers trying to peer with each other simultaneously can open two competing TCP connections. BGP
+adds its own liveness timers, state machine, and collision rules to handle both.
+
+<details class="deeper"><summary>Going deeper: the TCP connection under a BGP session</summary>
+
+Both peers try to connect: each one opens a TCP connection to the other's port 179 from a random
+high source port, and each also listens on 179. Usually one attempt wins the race and the other
+fails or is closed by collision resolution (later in this lesson), so in a capture one router's
+source port is 179 and the other's is something like 51544. Which one depends on timing, or, when both attempts complete, on the collision rule.
+
+- **How big is "a full table"?** In January 2026 the IPv4 default-free table held between
+  1,040,000 and 1,050,000 entries (Geoff Huston, "BGP in 2025"). The initial burst of `UPDATE`s is therefore many megabytes, and TCP's
+  windowing and congestion control pace it. A slow receiver shows up as a full TCP receive window,
+  not as a BGP error.
+- **Protecting the TCP session.** Anyone who can inject a forged TCP reset can tear down a BGP
+  session. Two defences are common: a TCP Message Digest 5 (MD5) signature on every segment (RFC 2385, obsoleted
+  by the TCP Authentication Option, RFC 5925), and the
+  **Generalized TTL Security Mechanism** (GTSM, RFC 5082): both peers send with an IP Time to Live
+  (TTL) of 255 and drop
+  anything from a directly connected peer that arrives with a TTL below 255, so a packet from even
+  one hop further away can't reach BGP at all.
+- **Why not User Datagram Protocol (UDP) or raw IP?** The protocol BGP replaced, the Exterior Gateway Protocol (EGP, RFC 904),
+  ran directly on IP with its own polling. BGP's designers in 1989 chose to reuse TCP rather than
+  invent reliability again, and that choice is why BGP has no sequence numbers, acknowledgements or
+  retransmission of its own.
+
+</details>
+
+```show
+title: TCP first, then BGP
+text: Step through two eBGP neighbours opening a session, sending a table once, then going quiet.
+simplifies: Two routers on one link; the KEEPALIVE timer is shortened to one step.
+stage:
+  nodes:
+    r1: {at: [60, 150], label: "r1 AS 65001"}
+    r2: {at: [440, 150], label: "r2 AS 65002"}
+  links: [r1-r2]
+simulate:
+  - caption: r1 opens an ordinary TCP connection with destination port 179. TCP will handle ordering and retransmission from now on.
+    send:
+      - {from: r1, to: r2, label: "SYN dst port 179", color: "#1c7ed6", pdu: {proto: TCP SYN, Source port: 51544 (random), Destination port: 179}, tag: [Destination port]}
+      - {from: r2, to: r1, label: SYN-ACK, color: "#1c7ed6", at: 0.6, pdu: {proto: TCP SYN-ACK, Source port: 179, Destination port: 51544}}
+  - caption: Over that connection, each side sends OPEN with its AS, hold time and router ID.
+    send:
+      - {from: r1, to: r2, label: OPEN, color: "#2b8a3e", pdu: {proto: BGP OPEN, Version: 4, My AS: 65001, Hold time: 90 s, BGP ID: 10.255.0.1}, tag: [My AS, Hold time]}
+      - {from: r2, to: r1, label: OPEN, color: "#2b8a3e", at: 0.6, pdu: {proto: BGP OPEN, Version: 4, My AS: 65002, Hold time: 90 s, BGP ID: 10.255.0.2}, tag: [My AS, Hold time]}
+  - caption: r2 sends its whole table once, in UPDATEs. A million routes are just a long TCP stream.
+    send: [{from: r2, to: r1, label: UPDATE, color: "#2b8a3e", pdu: {proto: BGP UPDATE, ORIGIN: IGP, AS_PATH: 65002, NEXT_HOP: 192.0.2.2, NLRI: 203.0.113.0/24}, tag: [NLRI, AS_PATH]}]
+  - caption: After that BGP is silent except for small KEEPALIVEs, which prove the peer is alive when no data is moving.
+    send: [{from: r1, to: r2, label: KEEPALIVE, color: "#868e96", pdu: {proto: BGP KEEPALIVE, Length: 19 bytes}}]
+```
+
+```quiz
+question: "Why does BGP add its own KEEPALIVE and hold timer when TCP is already reliable?"
+choices:
+  - text: "TCP can't notice a silent failure while no data is moving, so BGP needs its own liveness check"
+    correct: true
+    why: "After the initial table, BGP may send nothing for hours. KEEPALIVEs and the hold timer catch a dead peer."
+  - text: "TCP loses packets, and KEEPALIVEs resend them"
+    why: "TCP itself retransmits lost data; KEEPALIVEs carry no routes."
+  - text: "KEEPALIVEs refresh the routing table periodically"
+    why: "BGP never re-floods its table on a timer; it sends changes only."
+```
+
+## The 19-byte BGP header and four messages
+
+Every BGP message starts with the exact same **19-byte common header** (RFC 4271 §4.1):
+
+```figure
+type: header
+title: BGP common header (RFC 4271 §4.1), the start of every BGP message
+fields:
+  - {name: Marker, bits: 128, value: "all ones", about: "Sixteen bytes of 1s, a framing marker kept from old authentication"}
+  - {name: Length, bits: 16, about: "Total message length in bytes, header included", highlight: true}
+  - {name: Type, bits: 8, about: "Message type: 1 OPEN, 2 UPDATE, 3 NOTIFICATION, 4 KEEPALIVE"}
+```
+
+| Field | Size | Purpose |
+|---|---|---|
+| **Marker** | 16 bytes | All ones (`0xff` repeated 16 times) for framing and legacy authentication compatibility |
+| **Length** | 2 bytes | Total message length in bytes, including the 19-byte header (19 to 4,096 bytes; up to 65,535 with Extended Messages, RFC 8654) |
+| **Type** | 1 byte | `1` = BGP OPEN Message (`OPEN`), `2` = `UPDATE`, `3` = `NOTIFICATION`, `4` = `KEEPALIVE` (`5` = `ROUTE-REFRESH`, RFC 2918) |
+
+Because TCP is a byte stream with no message boundaries, the **Length** field tells the receiver
+where one BGP message ends and the next begins.
+
+### OPEN (Type 1): introducing yourself
+
+Right after the TCP three-way handshake finishes, each peer sends an **`OPEN`** message (RFC 4271
+§4.2) carrying five fields after the common header:
+
+```figure
+type: header
+title: BGP OPEN message body (RFC 4271 §4.2), sent by r1
+fields:
+  - {name: Version, bits: 8, value: 4, about: "BGP protocol version, always 4"}
+  - {name: My Autonomous System, short: My AS, bits: 16, value: 65001, about: "The sender's AS number (23456 if it needs 4 bytes)"}
+  - {name: Hold Time, bits: 16, value: 90, about: "Seconds the sender proposes to wait between messages", highlight: true}
+  - {name: BGP Identifier, bits: 32, value: "10.255.0.1", about: "The sender's router ID"}
+  - {name: Optional Parameters Length, short: Opt Parm Len, bits: 8, about: "Length in bytes of the optional parameters"}
+  - {name: Optional Parameters, bits: var, about: "Capabilities the sender supports, as type-length-value entries"}
+```
+
+- **Version (1 byte):** Always `4` for BGP-4.
+- **My Autonomous System (2 bytes):** The sender's Autonomous System Number (ASN). If the sender
+  uses a 4-byte ASN (such as `4200000001`), this 2-byte field carries the placeholder **`23456`**
+  (`AS_TRANS`), and the real 32-bit ASN travels inside an Optional Parameter (RFC 6793).
+- **Hold Time (2 bytes):** Proposed maximum seconds between messages (`0`, or `3` to `65535`).
+- **BGP Identifier (4 bytes):** The sender's 32-bit router ID, formatted like an IPv4 address
+  (for example, `10.255.0.1`). It must be non-zero, and two routers in the same AS must not share
+  one; RFC 6286 relaxed the old rule so two eBGP peers in different ASes may.
+- **Optional Parameters (variable):** Type-Length-Value (TLV) entries, almost always **Capabilities**
+  (Parameter Type `2`, RFC 5492).
+
+Capabilities let modern BGP add features without bumping the protocol version past `4`. Common
+capabilities you will see in captures include Multiprotocol Extensions (Code `1`, RFC 4760), Route
+Refresh (Code `2`, RFC 2918), Extended Next Hop (Code `5`, RFC 8950), Graceful Restart (Code `64`,
+RFC 4724), 4-Octet ASN (Code `65`, RFC 6793), and Additional Paths (Code `69`, RFC 7911).
+
+<details class="deeper"><summary>Going deeper: how capability negotiation really works</summary>
+
+A capability is advertised, never requested. Each side lists what it supports in its own `OPEN`; a
+feature is used on the session only if **both** lists contain it. For per-family capabilities the
+match is per family: Multiprotocol Extensions is sent once per Address Family Identifier and
+Subsequent Address Family Identifier pair (AFI/SAFI, such as AFI 2 SAFI 1 for IPv6 unicast), and a
+family is active only if both sides listed that exact pair.
+
+Each capability is a small record inside Optional Parameter type 2: a 1-byte code, a 1-byte
+length, then the value. Multiprotocol Extensions, for example, is `01 04 00 02 00 01`: code 1,
+length 4, AFI 2 (IPv6), a reserved byte, SAFI 1 (unicast).
+
+What if a peer doesn't like what it sees? RFC 5492 lets it reply with `NOTIFICATION` code 2
+subcode 7 (Unsupported Capability), listing the capability it needs. In practice FRR, for one,
+brings the session up with whatever the two sides have in common and sends Unsupported Capability
+only when they have nothing in common (FRR BGP documentation, Capability Negotiation). The one hard mismatch you'll meet is
+a family configured on one side only: the session comes up, but that family carries nothing. FRR
+shows the result per family in its neighbor detail as "advertised and received"; SR Linux lists
+the negotiated families on the neighbor.
+
+The 255-byte limit of the old Optional Parameters Length field started to bite once routers sent
+dozens of capabilities; RFC 9072 adds an extended encoding with a 2-byte length.
+
+</details>
+
+**Worked example:** Router `r1` (`AS 65001`, router ID `10.255.0.1`) opens a session to `r2` with
+a 90-second hold time. Its `OPEN` header has `Length = 53` (19-byte header + 10 fixed `OPEN`
+bytes + 24 bytes of capabilities), `Type = 1`, `Version = 4`, `My AS = 65001`, `Hold Time = 90`,
+and `BGP Identifier = 10.255.0.1`.
+
+### KEEPALIVE (Type 4): the dead-man's switch
+
+A **`KEEPALIVE`** message (RFC 4271 §4.4) is the smallest message in BGP: just the 19-byte common
+header with `Length = 19`, `Type = 4`, and zero payload bytes.
+
+Both peers compare their local configured Hold Time against the value received in `OPEN` and
+**adopt the smaller number**. If `r1` proposes `9` seconds and `r2` proposes `90` seconds, both
+agree on `9` seconds and set their Keepalive Interval to one-third of that (`3` seconds). Proposing
+`1` or `2` seconds is illegal and rejected; proposing `0` disables keepalives entirely. Any
+incoming `UPDATE` also resets the hold countdown, so keepalives only fill quiet gaps.
+
+The one-third ratio is a recommendation (RFC 4271 §4.4), not a negotiated value: each router
+computes its own keepalive interval from the agreed hold time, or uses a configured keepalive if
+that is smaller (FRR's source and SR Linux's data model both describe exactly this rule). At one
+third, two consecutive keepalives can be lost before the hold timer fires.
+
+### UPDATE (Type 2): announcing and withdrawing routes
+
+A BGP UPDATE message (**`UPDATE`**) (RFC 4271 §4.3) carries routing changes in three sections:
+
+```figure
+type: header
+title: BGP UPDATE message body (RFC 4271 §4.3)
+fields:
+  - {name: Withdrawn Routes Length, short: Withdrawn Len, bits: 16, about: "Length in bytes of the withdrawn routes"}
+  - {name: Withdrawn Routes, bits: var, about: "Prefixes that are no longer reachable"}
+  - {name: Total Path Attribute Length, short: Attr Len, bits: 16, about: "Length in bytes of the path attributes"}
+  - {name: Path Attributes, bits: var, about: "Properties shared by every prefix announced in this message", highlight: true}
+  - {name: Network Layer Reachability Information, short: NLRI, bits: var, about: "The prefixes being announced, as length and prefix pairs"}
+```
+
+1. **Withdrawn Routes:** Prefixes that are no longer reachable. One `UPDATE` can withdraw many
+   prefixes without carrying any path attributes.
+2. **Path Attributes:** The properties shared by every announced prefix in this message (`ORIGIN`,
+   `AS_PATH`, `NEXT_HOP`, `LOCAL_PREF`, `MED`, communities, and so on).
+3. **Network Layer Reachability Information (NLRI):** One or more `(length, prefix)` pairs that
+   share that exact bundle of path attributes.
+
+<details class="deeper"><summary>Going deeper: an UPDATE byte by byte</summary>
+
+Each path attribute is encoded as **flags, type, length, value** (RFC 4271 §4.3). The flags byte
+has four meaningful bits:
+
+| Bit | Name | Meaning when set |
+|---|---|---|
+| 0 (high) | Optional | not every router must understand it |
+| 1 | Transitive | pass it on even if you don't understand it |
+| 2 | Partial | some router on the way didn't understand this optional transitive attribute |
+| 3 | Extended Length | the length field is 2 bytes instead of 1 (needed above 255 bytes) |
+
+A prefix in NLRI is encoded as a 1-byte length in bits followed by only as many bytes as that
+length needs: `203.0.113.0/24` is `18 CB 00 71` (24 bits, then 3 bytes), and `10.255.0.1/32` is
+5 bytes.
+
+Worked example: r2's `UPDATE` for 203.0.113.0/24 with `ORIGIN` IGP, `AS_PATH` 65002 and
+`NEXT_HOP` 192.0.2.2, on a session using 4-byte ASNs:
+
+| Piece | Bytes | Encoding |
+|---|---|---|
+| common header | 19 | marker, length 47, type 2 |
+| Withdrawn Routes Length | 2 | 0 |
+| Total Path Attribute Length | 2 | 20 |
+| `ORIGIN` | 4 | flags `0x40` (well-known transitive), type 1, length 1, value 0 (IGP) |
+| `AS_PATH` | 9 | flags `0x40`, type 2, length 6: segment type 2 (`AS_SEQUENCE`), 1 ASN, then 65002 in 4 bytes |
+| `NEXT_HOP` | 7 | flags `0x40`, type 3, length 4, 192.0.2.2 |
+| NLRI | 4 | `18 CB 00 71` |
+| **total** | **47** | |
+
+An `AS_PATH` is a list of **segments**: an `AS_SEQUENCE` is an ordered list of ASes the route
+crossed, and an `AS_SET` (type 1) is an unordered set left behind when a router aggregates routes
+from several paths. A segment holds at most 255 ASNs.
+
+**When an UPDATE is malformed.** The original rule was harsh: any error in an `UPDATE` meant a
+`NOTIFICATION` code 3 and a torn-down session, dropping every route the peer sent. One bad attribute
+injected far away could reset sessions across the Internet, and did (in August 2010 an experimental optional transitive attribute announced by the Routing Information Service of
+the European regional Internet registry (Réseaux IP Européens (RIPE) Network Coordination Centre) triggered a bug in some Cisco router models, whose peers then dropped the sessions). RFC 7606 now has routers handle most attribute errors by
+**treat-as-withdraw**: drop just the affected prefixes and keep the session. FRR's attribute
+parser cites RFC 7606 for its treat-as-withdraw cases, and SR Linux counts updates it recovered
+"through treat-as-withdraw or attribute-discard" in its neighbor statistics.
+
+</details>
+
+Because path attributes appear once per `UPDATE`, BGP **packs** multiple prefixes that share
+identical attributes into a single message. Advertising `10.255.0.1/32` and `192.168.1.0/24` with
+the same `ORIGIN`, `AS_PATH`, and `NEXT_HOP` takes one `UPDATE`, not two. If you attach a
+different community or Multi-Exit Discriminator (MED) to one prefix, BGP must split it into a
+separate `UPDATE`.
+
+An empty `UPDATE` with zero withdrawn routes, zero path attributes, and zero NLRI (23 bytes total)
+serves as the **End-of-RIB (EoR)** marker (RFC 4724 §2): "I have finished sending my initial
+table."
+
+### NOTIFICATION (Type 3): closing the door with a reason
+
+When something goes wrong, a speaker sends a **`NOTIFICATION`** message (RFC 4271 §4.5) carrying
+a 1-byte **Error Code**, a 1-byte **Error Subcode**, and optional diagnostic data, then closes TCP
+immediately.
+
+| Error Code | Name | Common Subcodes (RFC 4271 §4.5 / RFC 4486) |
+|---|---|---|
+| `1` | Message Header Error | `1` Not Synchronized, `2` Bad Length, `3` Bad Type |
+| `2` | `OPEN` Message Error | `1` Unsupported Version, `2` Bad Peer AS, `3` Bad BGP Identifier, `6` Unacceptable Hold Time |
+| `3` | `UPDATE` Message Error | `1` Malformed Attribute List, `3` Missing Well-Known Attribute, `11` Malformed `AS_PATH` |
+| `4` | Hold Timer Expired | `0` (no `KEEPALIVE` or `UPDATE` arrived in time) |
+| `5` | Finite State Machine Error | `0` (unexpected message for the current state) |
+| `6` | Cease (RFC 4486) | `1` Maximum Number of Prefixes Reached, `2` Admin Shutdown, `3` Peer De-configured, `4` Admin Reset, `5` Connection Rejected, `6` Other Configuration Change, `7` Connection Collision Resolution, `8` Out of Resources |
+
+Code 5 originally had no subcodes; RFC 6608 added `1`, `2` and `3` to say which state the
+unexpected message arrived in (OpenSent, OpenConfirm or Established). The data after the subcode
+is often useful: FRR, for example, puts the AS number it received into its Bad Peer AS notification (FRR source,
+bgp_packet.c), and RFC 8203 lets an
+administrator put a short text reason in an Admin Shutdown, which the peer logs.
+
+```show
+title: A NOTIFICATION closes the door with a reason
+text: Step through r2 refusing an OPEN that names the wrong AS.
+simplifies: r2 is configured to expect AS 65009 from r1, which really is AS 65001.
+stage:
+  nodes:
+    r1: {at: [60, 150], label: "r1 AS 65001"}
+    r2: {at: [440, 150], label: "r2 expects 65009"}
+  links: [r1-r2]
+simulate:
+  - caption: r1 sends OPEN saying My AS 65001.
+    send: [{from: r1, to: r2, label: OPEN, color: "#1c7ed6", pdu: {proto: BGP OPEN, My AS: 65001, Hold time: 90 s, BGP ID: 10.255.0.1}, tag: [My AS]}]
+  - caption: r2 expected 65009. It sends NOTIFICATION, OPEN Message Error, Bad Peer AS, and closes TCP at once.
+    send: [{from: r2, to: r1, label: NOTIFICATION, color: "#c92a2a", pdu: {proto: BGP NOTIFICATION, Error code: 2 OPEN Message Error, Subcode: 2 Bad Peer AS}, tag: [Error code, Subcode]}]
+    links: {r1:r2: down}
+    ports: {r1:r2: {text: "Idle: 2/2", tone: bad}}
+```
+
+```quiz
+question: "What does an UPDATE with no withdrawn routes, no attributes and no NLRI mean?"
+choices:
+  - text: "End-of-RIB: the sender has finished sending its initial table"
+    correct: true
+    why: "This 23-byte UPDATE is the End-of-RIB marker of RFC 4724."
+  - text: "Withdraw every route"
+    why: "Withdrawals must list each prefix; an empty list withdraws nothing."
+  - text: "A malformed UPDATE that triggers a NOTIFICATION"
+    why: "It's legal and has a defined meaning."
+```
+
+```quiz
+question: "Two prefixes share ORIGIN, AS_PATH and NEXT_HOP, but one carries a community and the other doesn't. How many UPDATEs are needed?"
+choices:
+  - text: "Two, because one UPDATE carries one set of path attributes for all its NLRI"
+    correct: true
+    why: "Prefixes are packed together only when every attribute matches."
+  - text: "One, because the community is optional"
+    why: "Optional or not, it's part of the attribute set, which must be identical."
+  - text: "Three: one per prefix and one for the community"
+    why: "Communities ride inside an UPDATE; they aren't sent separately."
+```
+
+## The six-state BGP Finite State Machine
+
+Every BGP session moves through six states defined in RFC 4271 §8. Reading the current state tells
+you immediately which layer is stuck.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Idle
+  Idle --> Connect: start / open TCP
+  Connect --> Active: TCP fails
+  Active --> Connect: ConnectRetry expires
+  Connect --> OpenSent: TCP up / send OPEN
+  Active --> OpenSent: TCP up / send OPEN
+  OpenSent --> OpenConfirm: valid OPEN / send KEEPALIVE
+  OpenConfirm --> Established: rx KEEPALIVE
+  OpenSent --> Idle: NOTIFICATION / error
+  OpenConfirm --> Idle: NOTIFICATION / error
+  Established --> Idle: NOTIFICATION / hold expired
+```
+
+- **Idle:** BGP refuses incoming connections and waits for a start event (configuration, manual
+  clear, or a restart timer after a max-prefix shutdown).
+- **Connect:** The router initiates TCP to port `179` and starts the `ConnectRetry` timer (RFC 4271
+  §10 suggests 120 seconds).
+- **Active:** The outgoing TCP attempt failed (for example, the peer is unconfigured, firewalled,
+  or unreachable), so the router listens passively for an incoming TCP connection until
+  `ConnectRetry` expires and it retries. A session toggling between `Connect` and `Active` is
+  almost always a Layer 3 reachability, source-address, Time to Live (TTL), or TCP port 179
+  problem.
+- **OpenSent:** TCP is up. The router has sent `OPEN` and is waiting for the peer's `OPEN`. If
+  the peer rejects the AS number or router ID, it replies with `NOTIFICATION` (Code `2`) and drops
+  back to `Idle`.
+- **OpenConfirm:** Both `OPEN` messages succeeded. The router has sent a `KEEPALIVE` and waits for
+  the peer's `KEEPALIVE` to confirm the negotiated parameters.
+- **Established:** Both sides confirmed. `UPDATE`, `KEEPALIVE`, and `ROUTE-REFRESH` messages now
+  flow.
+
+<details class="deeper"><summary>Going deeper: the FSM's timers and what each state does with them</summary>
+
+RFC 4271 §10 lists five timers: the state machine of §8 uses the first three, and the update
+process of §9.2.1 the last two. Their suggested values (§10):
+
+| Timer | Suggested value | Runs in | When it fires |
+|---|---|---|---|
+| ConnectRetry | 120 s | Connect, Active | try TCP again |
+| Hold | 90 s (4 min while in OpenSent) | OpenSent, OpenConfirm, Established | send `NOTIFICATION` code 4 and drop the session |
+| Keepalive | 30 s (one third of Hold) | OpenConfirm, Established | send a `KEEPALIVE` |
+| Minimum Route Advertisement Interval (MRAI) | 30 s eBGP, 5 s iBGP | Established | allow the next `UPDATE` for the same prefix to this peer |
+| MinASOriginationInterval | 15 s | Established | allow the next change to a route this AS originates |
+
+The "large" 4-minute hold timer in OpenSent exists because the peer's hold time isn't known yet;
+once both `OPEN`s are in, the negotiated value replaces it.
+
+Implementations differ from the RFC in a few visible ways. FRR's ConnectRetry defaults to 30 s
+in its `traditional` profile (10 s in `datacenter`), not 120, and it sends `UPDATE`s with an MRAI of 0 s for both eBGP and iBGP by default; SR Linux
+keeps the RFC's 120 s ConnectRetry but uses a 5 s MRAI. FRR shows reasons in brackets, such as `Idle (Admin)` for a shut-down
+peer or `Idle (PfxCt)` after maximum-prefix tripped. SR Linux shows the session state per neighbor, and its neighbor detail reports the last error
+seen on the session.
+After repeated failures a router may also back off: RFC 4271 calls this **DampPeerOscillations**, an Idle hold
+time that grows when a session keeps flapping, so a broken peer can't keep the router busy. The RFC
+only gives an example (10 flaps in 5 minutes raise the Idle hold time from 0 to 120 s, §8.1.1); the
+exact logic is up to each implementation.
+
+</details>
+
+```show
+title: From Idle to Established, and a hold timer running out
+text: Step through one eBGP session coming up, carrying a route, and failing silently.
+simplifies: One eBGP session on a direct link, without a connection collision. Timers are shortened to steps, capabilities are not shown, and only one route is exchanged.
+stage:
+  nodes:
+    r1: {at: [40, 60], label: "AS 65001, id 10.255.0.1"}
+    r2: {at: [420, 60], label: "AS 65002, id 10.255.0.2"}
+  links: [{r1-r2: "eBGP, TTL 1"}]
+start:
+  ports:
+    r1:r2: {text: Connect, tone: warn}
+    r2:r1: {text: Active, tone: warn}
+tables:
+  "What each OPEN carried":
+    columns: [router, my AS, BGP Identifier, hold time]
+    rows: []
+  "r1's RIBs for 203.0.113.0/24":
+    columns: [RIB, entry]
+    rows: []
+simulate:
+  - caption: r2 was configured first and its own TCP attempt failed, so it waits in Active, listening on port 179. Now r1 opens a TCP connection with destination port 179 and a random source port (SYN, SYN-ACK, ACK).
+    send:
+      - {from: r1, to: r2, label: "TCP SYN, dst port 179", pdu: {proto: TCP SYN, Source port: 51544 (random), Destination port: 179, Seq: x}, tag: [Destination port]}
+      - {from: r2, to: r1, label: TCP SYN-ACK, at: 0.8, pdu: {proto: TCP SYN-ACK, Source port: 179, Destination port: 51544, Seq: y, Ack: x+1}, new: [Ack], tag: [Source port, Ack]}
+      - {from: r1, to: r2, label: TCP ACK, at: 1.6, pdu: {proto: TCP ACK, Source port: 51544, Destination port: 179, Seq: x+1, Ack: y+1}, tag: [Ack]}
+  - caption: TCP is up, so each router sends an OPEN with its AS number, BGP Identifier and proposed Hold Time, and moves to OpenSent.
+    send:
+      - from: r1
+        to: r2
+        label: OPEN AS65001 hold 90
+        color: "#1c7ed6"
+        pdu: {proto: BGP OPEN, Version: 4, My AS: 65001, Hold time: 90 s, BGP ID: 10.255.0.1}
+        tag: [My AS, Hold time]
+      - from: r2
+        to: r1
+        label: OPEN AS65002 hold 180
+        color: "#1c7ed6"
+        pdu: {proto: BGP OPEN, Version: 4, My AS: 65002, Hold time: 180 s, BGP ID: 10.255.0.2}
+        tag: [My AS, Hold time]
+    ports:
+      r1:r2: {text: OpenSent, tone: warn}
+      r2:r1: {text: OpenSent, tone: warn}
+    tables: {"What each OPEN carried": {set: [[r1, 65001, 10.255.0.1, 90 s], [r2, 65002, 10.255.0.2, 180 s]]}}
+  - caption: Each OPEN is acceptable (the AS each side expects, different identifiers), so each router agrees on the smaller hold time, 90 seconds, sends a KEEPALIVE and waits in OpenConfirm. When the peer's KEEPALIVE arrives, the session is Established.
+    send:
+      - {from: r1, to: r2, label: KEEPALIVE, color: "#2b8a3e", pdu: {proto: BGP KEEPALIVE, Length: 19 bytes, Body: none (header only)}}
+      - {from: r2, to: r1, label: KEEPALIVE, color: "#2b8a3e", pdu: {proto: BGP KEEPALIVE, Length: 19 bytes, Body: none (header only)}}
+    ports:
+      r1:r2: {text: Established, tone: ok}
+      r2:r1: {text: Established, tone: ok}
+  - caption: Now routes flow. r2 sends an UPDATE for 203.0.113.0/24 with AS_PATH 65002 and NEXT_HOP 192.0.2.2. r1 keeps it in its Adj-RIB-In, its import policy accepts it, and with no other path it becomes best in the Loc-RIB.
+    send:
+      - from: r2
+        to: r1
+        label: UPDATE 203.0.113.0/24
+        color: "#2b8a3e"
+        pdu: {proto: BGP UPDATE, Withdrawn: none, ORIGIN: IGP, AS_PATH: 65002, NEXT_HOP: 192.0.2.2, NLRI: 203.0.113.0/24}
+        new: [NLRI]
+        tag: [NLRI, AS_PATH, NEXT_HOP]
+    tables: {"r1's RIBs for 203.0.113.0/24": {set: [[Adj-RIB-In, "AS_PATH 65002, NEXT_HOP 192.0.2.2"], [Loc-RIB, "best, installed"]]}}
+  - caption: With nothing new to say, each router sends a KEEPALIVE every 30 seconds, a third of the hold time. Each KEEPALIVE or UPDATE that arrives restarts the receiver's 90-second hold timer.
+    send:
+      - {from: r1, to: r2, label: KEEPALIVE, color: "#2b8a3e"}
+      - {from: r2, to: r1, label: KEEPALIVE, color: "#2b8a3e", at: 0.4}
+  - caption: r2's BGP process hangs, but the link stays up, so TCP notices nothing. No KEEPALIVE reaches r1 for 90 seconds, its hold timer expires, and r1 sends a NOTIFICATION (code 4, Hold Timer Expired), closes the session and withdraws the route.
+    send:
+      - from: r1
+        to: r2
+        label: NOTIFICATION 4
+        color: "#c92a2a"
+        drop: never read
+        pdu: {proto: BGP NOTIFICATION, Error code: 4 (Hold Timer Expired), Subcode: 0}
+        new: [Error code]
+    ports:
+      r1:r2: {text: Idle, tone: muted}
+      r2:r1: {text: hung, tone: bad}
+    tables: {"r1's RIBs for 203.0.113.0/24": {del: [Adj-RIB-In, Loc-RIB]}}
+```
+
+**Connection collision resolution (RFC 4271 §6.8):** Both routers usually try to connect to port
+179 at the same time, creating two TCP sessions. When both reach `OpenConfirm`, they compare their
+32-bit **BGP Identifiers** (router IDs). The speaker with the **higher** router ID keeps the TCP
+connection *it* initiated; the other connection is closed with `NOTIFICATION` Cease / Connection
+Collision Resolution (Code `6`, Subcode `7`).
+
+**External BGP (eBGP) TTL = 1:** By default, eBGP sends TCP segments with an IP TTL of `1` so
+sessions only form across a directly connected link. Peering across multiple hops (such as between
+loopbacks) requires explicitly raising the hop limit (`multihop`).
+
+Collision resolution happens before either side sends routes, so it costs nothing but one closed
+TCP connection. If two routers have the same BGP Identifier (legal across ASes since RFC 6286), the
+connection opened by the router with the larger AS number survives instead. A capture of a healthy
+session start can show exactly this: two SYNs, two `OPEN`s each way, and one connection closed
+with Cease subcode 7. That is normal, not a fault.
+
+```quiz
+question: "Both routers connect at once and both sessions reach OpenConfirm. r1 has router ID 10.255.0.1, r2 has 10.255.0.2. Which connection survives?"
+choices:
+  - text: "The one r2 initiated, because r2 has the higher router ID"
+    correct: true
+    why: "The speaker with the higher BGP Identifier keeps its own connection; the other is closed with Cease, Connection Collision Resolution."
+  - text: "The one r1 initiated, because lower router IDs win"
+    why: "Collision resolution favours the higher ID."
+  - text: "Both, for redundancy"
+    why: "BGP allows one session per peer pair; the duplicate is closed."
+```
+
+```quiz
+question: "An eBGP session between two routers' loopbacks, one link apart, stays in Active. What's a likely cause?"
+choices:
+  - text: "eBGP sends with TTL 1 by default, so packets to the far loopback die after one hop; multihop is needed"
+    correct: true
+    why: "Reaching a loopback crosses a routing hop. Raising the hop limit lets TCP complete."
+  - text: "Loopbacks can't run TCP"
+    why: "They can; iBGP uses loopbacks all the time."
+  - text: "The hold time is too short"
+    why: "Active means TCP never completed; timers come later."
+```
+
+## Path attributes and their four categories
+
+Every BGP path attribute carries a 1-byte **Flags** field (RFC 4271 §4.3) that tells a router
+whether the attribute is mandatory and what to do if it does not recognize the type code:
+
+| Category | Must appear in every `UPDATE`? | Pass on if unrecognized? | Examples |
+|---|---|---|---|
+| **Well-known mandatory** | Yes | N/A (every BGP-4 speaker knows them) | `ORIGIN` (1), `AS_PATH` (2), `NEXT_HOP` (3) |
+| **Well-known discretionary** | No | N/A | `LOCAL_PREF` (5), `ATOMIC_AGGREGATE` (6) |
+| **Optional transitive** | No | Yes (mark Partial bit `P=1`) | `AGGREGATOR` (7), `COMMUNITIES` (8), `EXTENDED_COMMUNITIES` (16), `LARGE_COMMUNITIES` (32) |
+| **Optional non-transitive** | No | No (silently drop) | `MULTI_EXIT_DISC` / `MED` (4), `ORIGINATOR_ID` (9), `CLUSTER_LIST` (10), `MP_REACH_NLRI` (14), `MP_UNREACH_NLRI` (15) |
+
+Notice why those categories matter. `COMMUNITIES` is **optional transitive**, so a tag you attach
+crosses intermediate routers even if one router does not inspect it. `MP_REACH_NLRI` and
+`ORIGINATOR_ID` are **optional non-transitive**, so a router that does not understand IPv6 or
+route reflection never blindly forwards them into a neighboring Autonomous System (AS).
+
+```show
+title: Transitive or not, crossing an AS
+text: Step through a community (optional transitive) and a MED (optional non-transitive) on their way across AS 65002.
+simplifies: One router per AS; AS 65002 applies no policy to the route.
+stage:
+  nodes:
+    a: {at: [40, 150], label: "AS 65001"}
+    old: {at: [250, 150], label: "AS 65002"}
+    c: {at: [460, 150], label: "AS 65003"}
+  links: [a-old, old-c]
+simulate:
+  - caption: AS 65001 sends a route with a community (optional transitive) and a MED (optional non-transitive).
+    send: [{from: a, to: old, label: UPDATE, color: "#1c7ed6", pdu: {proto: BGP UPDATE, NLRI: 198.51.100.0/24, COMMUNITY: "65001:100", MED: 50}, tag: [COMMUNITY, MED]}]
+  - caption: The community crosses unchanged; it would even if AS 65002 never looked at it. The MED is non-transitive, so it never leaves the neighbouring AS.
+    send: [{from: old, to: c, label: UPDATE, color: "#1c7ed6", pdu: {proto: BGP UPDATE, NLRI: 198.51.100.0/24, AS_PATH: 65002 65001, COMMUNITY: "65001:100", MED: none}, tag: [COMMUNITY, MED]}]
+```
+
+```quiz
+question: "A router receives an optional transitive attribute it doesn't recognise. What does it do?"
+choices:
+  - text: "Passes it on unchanged and sets the Partial bit"
+    correct: true
+    why: "Transitive means carry it onward; Partial records that someone along the way didn't understand it."
+  - text: "Drops the whole route"
+    why: "Only malformed well-known attributes cause trouble; unknown optional ones are tolerated."
+  - text: "Silently removes the attribute"
+    why: "That's what happens to optional non-transitive attributes."
+```
+
+```quiz
+question: "Which attributes must appear in every UPDATE that announces routes?"
+choices:
+  - text: "ORIGIN, AS_PATH and NEXT_HOP, the well-known mandatory ones"
+    correct: true
+    why: "Every BGP-4 speaker must understand and expect these three."
+  - text: "LOCAL_PREF and MED"
+    why: "LOCAL_PREF is well-known discretionary and MED is optional; neither is required."
+  - text: "COMMUNITIES"
+    why: "Communities are optional transitive."
+```
+
+## The three-RIB pipeline and RFC 8212
+
+A BGP router does not dump incoming routes straight into its forwarding table. RFC 4271 §3.2
+splits BGP memory into **three logical Routing Information Bases (RIBs)** separated by policy
+gates:
+
+```mermaid
+flowchart TD
+  RX["Peer UPDATE"] --> ARI["Adj-RIB-In<br/>(per peer, raw received)"]
+  ARI -->|"import policy"| P2["Phase 2: validity &amp;<br/>best-path selection"]
+  P2 --> LOC["Loc-RIB<br/>(best active routes)"]
+  LOC --> FIB["Router FIB<br/>(forwarding table)"]
+  LOC -->|"export policy"| ARO["Adj-RIB-Out<br/>(per peer, to advertise)"]
+  ARO --> TX["Peer UPDATE"]
+```
+
+1. **`Adj-RIB-In` (Adjacent RIB In):** One per peer. Holds the raw routes received from that peer
+   before your inbound filter runs. Keeping it in memory lets the router re-evaluate inbound policy
+   on the fly without dropping TCP (otherwise the router asks the peer to re-send using
+   `ROUTE-REFRESH`, RFC 2918).
+2. **`Loc-RIB` (Local RIB):** One per address family. Holds the routes that passed import policy,
+   passed Phase 2 validity checks (loop-free `AS_PATH` and reachable `NEXT_HOP`), and won best-path
+   selection. Winners compete with static and IGP routes by **route preference / administrative
+   distance** to enter the Forwarding Information Base (FIB).
+3. **`Adj-RIB-Out` (Adjacent RIB Out):** One per peer. Holds the routes from `Loc-RIB` (and local
+   origination) that passed export policy and will be sent to that peer in `UPDATE` messages.
+
+<details class="deeper"><summary>Going deeper: how real routers store the three RIBs</summary>
+
+The three RIBs are a model, not a memory layout. Implementations trade memory against convenience:
+
+- **Adj-RIB-In.** FRR keeps only what passed import policy unless you turn on *soft
+  reconfiguration inbound* for a peer, which keeps a full pre-policy copy. Without it, changing an
+  import policy makes FRR send a `ROUTE-REFRESH` asking the peer for everything again. If the peer doesn't support
+  `ROUTE-REFRESH` either, FRR can't re-apply the new policy until the session restarts (FRR source,
+  bgp_routemap.c). Holding a pre-policy copy of a full table from several transit peers costs real
+  memory, and it is off by default. SR Linux counts routes its import policy rejected
+  (`rejected-routes`), which you'll see in `bgp-ebgp-fundamentals-import-rfc8212`.
+- **Loc-RIB.** Both keep every candidate path, not just the winner, so that when the best path is
+  withdrawn the next one is ready without asking anyone. The `>` (FRR) or "best" flag (SR Linux)
+  marks the winner.
+- **Adj-RIB-Out.** FRR doesn't format updates separately for every peer when many peers share the
+  same export policy: it groups such peers into **update groups** and builds each `UPDATE` once for
+  the whole group (FRR BGP documentation, update-groups).
+- **Into the forwarding table.** BGP's winner is offered to the router's main routing table, where
+  it competes with static and IGP routes by preference. FRR gives eBGP routes an administrative
+  distance of 20 and iBGP routes 200; SR Linux gives both a preference of 170. Lower wins on both.
+
+</details>
+
+**RFC 8212 default-deny on eBGP:** Historically, routers accepted and advertised every route on an
+eBGP session with no policy attached, which turned routine typos into global route leaks. RFC 8212
+(2017) reversed the default: an eBGP peer without an explicit import policy rejects every incoming
+route before `Loc-RIB`, and an eBGP peer without an explicit export policy advertises nothing into
+`Adj-RIB-Out`. Internal BGP (iBGP) sessions remain open by default because both ends belong to the
+same organization.
+
+<details class="deeper"><summary>Going deeper: how FRR and SR Linux apply RFC 8212</summary>
+
+Both lab platforms follow RFC 8212 out of the box. FRR enables it with `bgp ebgp-requires-policy`
+(on by default in FRR's `traditional` profile since 7.4, off in its `datacenter` profile, per the FRR
+documentation and source) and marks a blocked eBGP peer with `(Policy)` in its summary where the
+prefix counts would be. SR Linux enables it with its eBGP default policy (`import-reject-all` and
+`export-reject-all`, both `true` by default in its Yet Another Next Generation (YANG) data model), which rejects all imports and exports
+until a policy is attached. RFC 8212 §1 explains why it was needed: many implementations then
+accepted and announced everything by default.
+
+</details>
+
+```show
+title: One route through the three RIBs
+text: Step through an UPDATE from an eBGP peer passing import policy, best path and export policy.
+simplifies: One route and one peer on each side; RFC 8212 is shown on the export side with no policy.
+stage:
+  nodes:
+    p1: {at: [40, 150], label: "peer AS 65002"}
+    r: {at: [250, 150], label: "your router AS 65001"}
+    p2: {at: [460, 150], label: "peer AS 65003"}
+  links: [p1-r, r-p2]
+tables:
+  "r: RIBs for 203.0.113.0/24":
+    columns: [RIB, "holds it"]
+    rows: [[Adj-RIB-In, "-"], [Loc-RIB, "-"], [Adj-RIB-Out (AS 65003), "-"]]
+simulate:
+  - caption: The UPDATE lands in the Adj-RIB-In for that peer, exactly as received.
+    send: [{from: p1, to: r, label: UPDATE, color: "#1c7ed6", pdu: {proto: BGP UPDATE, NLRI: 203.0.113.0/24, AS_PATH: 65002, NEXT_HOP: 192.0.2.2}, tag: [NLRI]}]
+    tables: {"r: RIBs for 203.0.113.0/24": {set: [[Adj-RIB-In, yes]]}}
+  - caption: The import policy permits it, the next hop is reachable and the path has no loop, so it wins best path and enters the Loc-RIB.
+    tables: {"r: RIBs for 203.0.113.0/24": {set: [[Loc-RIB, "yes, best"]]}}
+  - caption: The session to AS 65003 has no export policy. Under RFC 8212 an eBGP peer without one gets nothing, so the Adj-RIB-Out stays empty.
+    send: [{from: r, to: p2, label: UPDATE, color: "#c92a2a", drop: "no export policy", pdu: {proto: BGP UPDATE, NLRI: 203.0.113.0/24}}]
+    tables: {"r: RIBs for 203.0.113.0/24": {set: [[Adj-RIB-Out (AS 65003), "no: RFC 8212"]]}}
+```
+
+```quiz
+question: "An eBGP session is Established and the peer sends 50 routes, but none reach the Loc-RIB. No import policy is configured. Why?"
+choices:
+  - text: "RFC 8212: with no import policy, an eBGP peer's routes are rejected by default"
+    correct: true
+    why: "The session is healthy; the block is the default-deny gate between Adj-RIB-In and Loc-RIB."
+  - text: "The routes are waiting in the Adj-RIB-Out"
+    why: "Adj-RIB-Out holds what you send, not what you receive."
+  - text: "The session must be iBGP to accept routes"
+    why: "eBGP accepts routes once an import policy permits them."
+```
+
+```quiz
+question: "Why keep an Adj-RIB-In copy of what a peer sent?"
+choices:
+  - text: "So inbound policy can be re-run on the stored routes without asking the peer to resend or dropping the session"
+    correct: true
+    why: "Without the copy, the router needs `ROUTE-REFRESH` to get the routes again."
+  - text: "It's the table used for forwarding"
+    why: "Forwarding uses the FIB, fed from the Loc-RIB."
+  - text: "It stores the best path"
+    why: "Best paths live in the Loc-RIB."
+```
+
+## What goes wrong and how you see it
+
+- **Stuck in `Active` / `Connect`:** TCP port 179 never completes. Look for a missing neighbor
+  statement, wrong peer IP, wrong loopback `update-source`, eBGP TTL=1 across a hop, or a firewall.
+- **Flapping between `OpenSent` and `Idle`:** TCP works, but `OPEN` fails. Inspect the last
+  `NOTIFICATION` Error Code `2` (most often Subcode `2`, Bad Peer AS).
+- **`Established` with zero active routes (`[Rx/Active/Tx]` = `[2/0/2]` or `[0/0/0]`):** The
+  session is healthy, so the block is in the RIB pipeline. Check whether an eBGP import or export
+  policy is missing (RFC 8212), or whether the prefix failed a prefix-set.
+- **Drops right after `Established`:** `OPEN` succeeded, then `UPDATE` processing triggered a
+  Cease `NOTIFICATION` (Code `6`), such as Maximum Number of Prefixes Reached (Subcode `1`).
+
+```quiz
+question: "A session flaps between OpenSent and Idle. Where do you look first?"
+choices:
+  - text: "The last NOTIFICATION: TCP works, so the OPEN is being refused, most often Bad Peer AS (2/2)"
+    correct: true
+    why: "Reaching OpenSent proves TCP completed. The OPEN exchange is failing."
+  - text: "The firewall on port 179"
+    why: "A firewall would stop TCP, leaving the session in Active or Connect."
+  - text: "The export policy"
+    why: "Policy only matters once the session is Established."
+```
+
+## Check your understanding
+
+1. Router `r1` proposes a Hold Time of `15` seconds in `OPEN`, and `r2` proposes `90` seconds. What
+   Hold Time and Keepalive Interval do both routers negotiate?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Both routers adopt the smaller Hold Time (`15` seconds) and scale their Keepalive Interval to
+   one-third of it (`5` seconds).
+
+   </details>
+
+2. Both `r1` (`router-id 10.255.0.1`) and `r2` (`router-id 10.255.0.2`) initiate TCP port 179 to
+   each other at the exact same moment. Which TCP connection survives?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   The connection initiated by `r2`, because `10.255.0.2` is the higher 32-bit BGP Identifier. The
+   other connection is closed with `NOTIFICATION` Code `6` (Cease), Subcode `7` (Connection
+   Collision Resolution).
+
+   </details>
+
+3. An eBGP session shows `Established` with `received-routes 4`, `active-routes 0`, and
+   `rejected-routes 4`. Where in the RIB pipeline are those four routes stopped, and what is the
+   most likely cause?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   They arrived in `Adj-RIB-In` and were blocked at the import-policy gate before `Loc-RIB`. Under
+   RFC 8212, an eBGP session with no explicit import policy rejects all inbound routes by default.
+
+   </details>
+
+4. Why are `ORIGINATOR_ID` and `MP_REACH_NLRI` marked optional **non-transitive** instead of
+   optional **transitive**?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   A router that does not understand them must drop them rather than blindly passing them on;
+   otherwise an internal route-reflection attribute could leak across ASes, or an IPv4-only router
+   could forward IPv6 reachability it cannot route.
+
+   </details>
+
+## Where you'll see this
+
+- `bgp-ebgp-fundamentals-fsm-session`: watching the six FSM states, `OPEN` capabilities, and TCP collision resolution.
+- `bgp-ebgp-fundamentals-timers-liveness`: negotiating Hold Time and Keepalive Interval on one side only.
+- `bgp-ebgp-fundamentals-export-rib`: building `Adj-RIB-Out` with scoped export policies and observing `UPDATE` packing.
+- `bgp-ebgp-fundamentals-import-rfc8212`: lifting RFC 8212 inbound default-deny and moving routes from `Adj-RIB-In` into `Loc-RIB` and the FIB.
+- `bgp-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- [FRR BGP documentation, `bgp ebgp-requires-policy`](https://docs.frrouting.org/en/latest/bgp.html): RFC 8212 default and the `(Policy)` marker
+- [FRR source, bgpd/bgp_vty.c](https://github.com/FRRouting/frr/blob/master/bgpd/bgp_vty.c): `BGP_EBGP_REQUIRES_POLICY` false before 7.4 and in `datacenter`
+- [SR Linux 25.10 YANG, srl_nokia-bgp.yang](https://github.com/nokia/srlinux-yang-models): `ebgp-default-policy` `import-reject-all`/`export-reject-all` default true
+- [FRR source, bgpd/bgpd.h](https://github.com/FRRouting/frr/blob/master/bgpd/bgpd.h): `BGP_DEFAULT_HOLDTIME 180`, `BGP_DEFAULT_KEEPALIVE 60`, `BGP_DEFAULT_CONNECT_RETRY 30`
+- [RFC 4271 §8.1.1, §10](https://www.rfc-editor.org/rfc/rfc4271#section-10): the five timers, suggested values, DampPeerOscillations example
+- [RFC 5925](https://www.rfc-editor.org/rfc/rfc5925): TCP Authentication Option, obsoleting RFC 2385
+- [RFC 7606](https://www.rfc-editor.org/rfc/rfc7606): revised UPDATE error handling (treat-as-withdraw)
+- [FRR BGP documentation, Capability Negotiation and update-groups](https://docs.frrouting.org/en/latest/bgp.html): minimal common capabilities; update groups
+- [FRR source, bgpd/bgp_packet.c, bgp_routemap.c, bgp_attr.c, bgp_vty.h](https://github.com/FRRouting/frr/tree/stable/10.4/bgpd): keepalive = min(configured, hold/3); Bad Peer AS data; inbound policy change via soft-reconfiguration or `ROUTE-REFRESH`; RFC 7606 handling; ConnectRetry 30 s / 10 s per profile
+- [SR Linux 25.10 YANG, srl_nokia-bgp.yang](https://github.com/nokia/srlinux-yang-models): keepalive rule, timer defaults (120 s ConnectRetry, 5 s MRAI), treat-as-withdraw counter, preference 170
+- [FRR source, lib/frrdistance.h](https://github.com/FRRouting/frr/blob/stable/10.4/lib/frrdistance.h): eBGP distance 20, iBGP 200
+- [RFC 6286 §2.3](https://www.rfc-editor.org/rfc/rfc6286): equal-identifier collision rule
+- [Geoff Huston, BGP in 2025](https://ispcol.potaroo.net/2026-01/bgp2025.html): IPv4 default-free table size
+- [RIPE Labs: Réseaux IP Européens and Duke University BGP Experiment](https://labs.ripe.net/author/erik/ripe-ncc-and-duke-university-bgp-experiment/): the August 2010 session resets

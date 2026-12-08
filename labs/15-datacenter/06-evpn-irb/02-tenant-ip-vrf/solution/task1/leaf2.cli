@@ -1,0 +1,3 @@
+set / network-instance tenant-a type ip-vrf
+set / network-instance tenant-a admin-state enable
+set / network-instance tenant-a interface irb0.20

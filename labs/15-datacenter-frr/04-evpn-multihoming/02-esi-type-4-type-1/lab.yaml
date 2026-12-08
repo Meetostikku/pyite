@@ -1,0 +1,26 @@
+title: Ethernet Segment Identifier, Route Type 4, and Route Type 1
+duration: 20
+summary: Put bond1 on leaf1 and leaf2 into All-Active Ethernet Segment 00:11:11:11:11:11:11:11:11:01 and verify Route Type 4 (ES) and Route Type 1 (Ethernet A-D) advertisements.
+objectives:
+  - Explain how Route Type 4 (ES) enables peer auto-discovery and Route Type 1 (Ethernet A-D) enables aliasing and mass withdraw
+  - Configure the Ethernet Segment on bond1 on leaf1 and leaf2 and verify Type 4, Type 1, and that leaf3 resolves h1 to the segment
+
+checks:
+  - name: "Task 1: spine1 holds EVPN Route Type 4 (ES) for ESI 00:11:11:11:11:11:11:11:11:01 from both leaf1 and leaf2"
+    node: spine1
+    cmd: show bgp l2vpn evpn route type es
+    regex: '\[4\]:\[00:11:11:11:11:11:11:11:11:01\]:\[32\]:\[10\.255\.0\.11\][\s\S]*\[4\]:\[00:11:11:11:11:11:11:11:11:01\]:\[32\]:\[10\.255\.0\.12\]'
+    hint: Check `show evpn es` on leaf1 and leaf2, and `show bgp l2vpn evpn route type es` on spine1.
+
+  - name: "Task 1: leaf3 learns the Ethernet Segment from Route Type 1 with both leaf1 and leaf2 in it"
+    node: leaf3
+    cmd: show evpn es detail json
+    jq: '[.[] | select(.esi == "00:11:11:11:11:11:11:11:11:01") | .vteps[]?.vtep] | sort | join(",")'
+    equals: "10.255.0.11,10.255.0.12"
+    hint: Check `show bgp l2vpn evpn route type ead` and `show evpn es` on leaf3.
+
+  - name: "Task 1: leaf3 resolves h1's MAC to the Ethernet Segment, not to one VTEP"
+    node: leaf3
+    cmd: show evpn mac vni 10010 json
+    jq: '[.macs[]? | .remoteEs // empty] | index("00:11:11:11:11:11:11:11:11:01") != null'
+    hint: Check `show evpn mac vni 10010` on leaf3; h1's MAC should point at the ESI.

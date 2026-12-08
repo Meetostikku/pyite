@@ -1,0 +1,27 @@
+title: "A subnet with no layer 2"
+duration: 25
+summary: Build a cloud subnet the way the clouds do, as routed /32s behind an implicit router at .1 that answers every ARP request itself, then move a secondary address the cloud way, through the "API" instead of gratuitous ARP.
+objectives:
+  - Explain why two VMs on the same cloud subnet never share a broadcast domain, and show it with TTL and the neighbour table
+  - Build a subnet from /32 host routes, the .1 address on every VM port and proxy ARP
+  - Show why broadcast and gratuitous ARP do nothing in a cloud network, and move an address by changing the router instead
+
+checks:
+  - name: "Task 1: app1 reaches app2 across the private subnet"
+    node: app1
+    via: sh
+    cmd: ping -c 2 -W 1 10.20.2.11
+    contains: " 0% packet loss"
+    hint: On vrouter, eth4 and eth5 each need 10.20.2.1/32, a /32 route to their VM, and proxy_arp=1. Compare with the public subnet in ip route and ip -br addr.
+  - name: "Task 1: app1 has app2's address at the VPC router's MAC address"
+    node: app1
+    via: sh
+    cmd: ping -c 1 -W 1 10.20.2.11 >/dev/null; ip neigh show 10.20.2.11
+    contains: "lladdr 02:00:00:00:fe:04"
+    hint: The answer to app1's ARP request should come from vrouter's eth4 (02:00:00:00:fe:04), not from app2. Is proxy_arp on for eth4?
+  - name: "Task 2: 10.20.2.50 answers from app2"
+    node: app1
+    via: sh
+    cmd: curl -s -m 3 http://10.20.2.50:8080/
+    contains: "server=app2"
+    hint: app2 needs the address (ip addr), and vrouter needs a /32 route for 10.20.2.50 out eth5 and the address in the eni_addrs set, or the source/destination check drops app2's replies.

@@ -1,0 +1,96 @@
+# Check-in for 08-bgp (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: 08-bgp
+ask: 8
+pass: 6
+questions:
+  - q: A BGP peer sits stuck in the Active state after you configure it. What is happening?
+    options:
+      - The TCP connection to port 179 failed, so the router is listening and waiting for ConnectRetry to try again
+      - The session is established and actively exchanging UPDATE messages
+      - Both routers sent OPEN messages with mismatched AS numbers
+    lab: bgp-ebgp-fundamentals-fsm-session
+    why: Active means TCP did not connect, usually because the peer is not listening, unreachable, or blocked.
+  - q: Router r1 proposes a BGP Hold Time of 9 seconds, while r2 proposes 90 seconds. What Hold Time do they negotiate?
+    options:
+      - 9 seconds, because both peers adopt the smaller Hold Time advertised in OPEN
+      - 90 seconds, because the higher router-id chooses the timer
+      - The session fails to establish until both sides match
+    lab: bgp-ebgp-fundamentals-timers-liveness
+    why: RFC 4271 requires both BGP speakers to adopt the smaller proposed Hold Time and scale keepalives accordingly.
+  - q: Under RFC 8212, an eBGP session is established with no import or export policy attached. What routes enter Loc-RIB?
+    options:
+      - None. Routes may arrive in Adj-RIB-In, but without an explicit import policy they are rejected
+      - Every prefix the peer advertises, until you add a deny rule
+      - Only directly connected /24 prefixes
+    lab: bgp-ebgp-fundamentals-import-rfc8212
+    why: RFC 8212 mandates default-deny on eBGP sessions until explicit import and export policies are attached.
+  - q: Why does an eBGP route passed into iBGP often show up as inaccessible on other routers inside the same AS?
+    options:
+      - iBGP preserves the external NEXT_HOP address, which is usually not in the internal IGP
+      - iBGP strips the NEXT_HOP attribute before sending updates
+      - iBGP requires an explicit RFC 8212 import policy on every internal router
+    lab: bgp-ibgp-route-reflection-loopback-nexthop
+    why: Because iBGP leaves NEXT_HOP unchanged, edge routers use next-hop-self so internal peers resolve it via their loopback in the IGP.
+  - q: Why will an ordinary iBGP router not re-advertise a route learned from one iBGP peer to another iBGP peer?
+    options:
+      - The iBGP split-horizon rule prevents intra-AS loops because AS_PATH does not change inside one AS
+      - iBGP sessions only carry directly connected interfaces
+      - TCP port 179 only allows one iBGP hop
+    lab: bgp-ibgp-route-reflection-next-hop-self
+    why: Since AS_PATH cannot detect loops inside the same AS, RFC 4271 forbids re-advertising iBGP routes to other iBGP peers unless a route reflector is used.
+  - q: When a route reflector reflects a route between two clients, what happens to the NEXT_HOP attribute?
+    options:
+      - It stays unchanged, so data-plane traffic flows directly between edge routers rather than through the reflector
+      - The reflector rewrites NEXT_HOP to its own loopback address
+      - It is cleared and re-learned from ARP
+    lab: bgp-ibgp-route-reflection-route-reflection
+    why: Preserving NEXT_HOP during reflection decouples the control-plane hub from the data-plane forwarding path.
+  - q: Router edge2 receives a prefix directly over eBGP (LOCAL_PREF 100) and over iBGP from edge1 (LOCAL_PREF 200). Which path wins?
+    options:
+      - The iBGP path via edge1, because highest LOCAL_PREF is evaluated before eBGP over iBGP
+      - The direct eBGP path, because eBGP always beats iBGP
+      - Both paths are installed as ECMP automatically
+    lab: bgp-best-path-decision-localpref
+    why: LOCAL_PREF sits at the top of the RFC 4271 decision process, overriding eBGP-over-iBGP to give consistent AS-wide exit control.
+  - q: By default, why does a router ignore a lower MED from AS 65200 when comparing it against a higher MED from AS 65100?
+    options:
+      - RFC 4271 compares MED only between paths learned from the same neighboring AS unless always-compare-med is enabled
+      - MED is only evaluated on iBGP sessions, never eBGP
+      - Higher MED is preferred over lower MED
+    lab: bgp-best-path-med-comparison
+    why: Different autonomous systems assign MED on incompatible scales, so BGP skips MED across different neighbor ASes by default.
+  - q: Under the Gao–Rexford valley-free rule, which routes should an ISP advertise to its upstream transit provider?
+    options:
+      - Only its own and its paying customers' routes, never routes learned from peers or other transit providers
+      - Every route in Loc-RIB, including settlement-free peers
+      - Only routes learned from settlement-free peers
+    lab: bgp-policy-communities-valley-free
+    why: Advertising peer or transit routes to another transit provider causes a route leak where you pay to carry traffic between two networks that do not pay you.
+  - q: A customer wants its ISP to advertise a prefix to a settlement-free peer but withhold it from an upstream transit provider. What works best?
+    options:
+      - Tag the prefix with an ISP-defined RFC 8092 Large Community specifying the action and target ASN
+      - Attach the well-known NO_EXPORT community
+      - Prepend the transit provider's AS number to AS_PATH
+    lab: bgp-policy-communities-customer-signaling
+    why: NO_EXPORT blocks all eBGP propagation, whereas a Large Community (ASN:Action:Target) signals selective suppression toward one specific upstream.
+  - q: How does RFC 8950 forward IPv4 packets across an IPv6-only transit core without IPv4 addresses on the transit links?
+    options:
+      - BGP advertises IPv4 prefixes with an IPv6 next hop, and routers resolve the next hop's MAC via IPv6 Neighbor Discovery before sending plain IPv4 packets
+      - Routers encapsulate every IPv4 packet inside an IPv6 GRE tunnel
+      - Routers translate every IPv4 header into IPv6 using NAT64
+    lab: bgp-ipv6-mpbgp-extended-nexthop
+    why: RFC 8950 decouples the prefix address family from the next-hop address family, forwarding unencapsulated IPv4 packets with zero tunnel overhead.
+  - q: Why does a route reflector hide backup paths from its clients in standard BGP, and how does ADD-PATH solve it?
+    options:
+      - Standard BGP keys updates only by prefix so a second update overwrites the first; ADD-PATH adds a 4-byte Path-ID so multiple paths coexist
+      - Route reflectors can only hold one route per prefix in memory; ADD-PATH doubles memory
+      - Clients reject any route with a CLUSTER_LIST longer than one; ADD-PATH strips CLUSTER_LIST
+    lab: bgp-convergence-add-path
+    why: Attaching a unique Path Identifier to each NLRI lets a route reflector advertise multiple paths for the same prefix simultaneously.
+  - q: Why does RFC 7196 warn against enabling legacy Route Flap Damping thresholds (suppress 2000) on Internet transit peers?
+    options:
+      - Normal BGP path exploration during a single failure can trigger 3–4 updates and blackhole healthy prefixes for up to an hour
+      - Route Flap Damping increases CPU usage more than flapping routes do
+      - Legacy thresholds only damp IPv6 prefixes and ignore IPv4
+    lab: bgp-convergence-route-flap-damping
+    why: Normal convergence path exploration produces brief bursts of updates that trip low suppress thresholds, turning minor glitches into long outages.

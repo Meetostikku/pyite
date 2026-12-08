@@ -1,0 +1,91 @@
+title: "Firewalls with nftables"
+level: intermediate
+tags: [security, firewall, nftables, conntrack, stateful-filtering, zones, dmz, default-deny, nat, dnat, logging, nflog, frr]
+summary: Turn a Linux router into a zone firewall, from a stateless rule set that a crafted packet walks through, to connection tracking, zones with default deny, a published server behind destination NAT, and rate-limited logging of what it drops.
+
+topology:
+  nodes:
+    pc1: {kind: host, config: pc1.sh, label: "pc1 · inside zone", pos: [90, 200]}
+    fw:
+      kind: frr
+      config: fw.conf
+      init: fw-init.sh
+      label: "fw · nftables firewall"
+      pos: [330, 200]
+      exec: ["ip route del default dev eth0"]
+    web: {kind: host, config: web.sh, label: "web · DMZ server", pos: [330, 370]}
+    inet: {kind: host, role: attacker, config: inet.sh, label: "inet · the Internet", pos: [570, 200]}
+  links:
+    - pc1:eth1 -- fw:eth1
+    - fw:eth2 -- web:eth1
+    - fw:eth3 -- inet:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: inside zone (staff), private addresses
+    hosts:
+      - {ip: 192.168.1.1, node: fw, iface: eth1}
+      - {ip: 192.168.1.10, node: pc1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: DMZ (demilitarized zone), the public web server, private addresses
+    hosts:
+      - {ip: 192.168.2.1, node: fw, iface: eth2}
+      - {ip: 192.168.2.10, node: web, iface: eth1}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: outside zone, standing in for the Internet (documentation range, RFC 5737)
+    hosts:
+      - {ip: 203.0.113.1, node: fw, iface: eth3}
+      - {ip: 203.0.113.10, node: inet, iface: eth1}
+
+tests:
+  - name: "pc1 browses inet"
+    node: pc1
+    cmd: curl -s -m 3 http://203.0.113.10/
+    description: pc1 fetches the web page on inet, through fw (and its source NAT).
+  - name: "pc1 reaches web"
+    node: pc1
+    cmd: "curl -s -m 3 http://192.168.2.10/; timeout 3 bash -c 'cat </dev/tcp/192.168.2.10/22' || echo 'tcp/22: no answer'"
+    description: pc1 opens web's page (TCP 80) and its SSH port (TCP 22) in the DMZ.
+  - name: "web tries to open pc1"
+    node: web
+    cmd: "timeout 3 bash -c 'cat </dev/tcp/192.168.1.10/22' || echo 'no answer: blocked'"
+    description: The DMZ server tries to open a connection to pc1 (TCP 22), as a compromised server would.
+  - name: "inet fetches the published page"
+    node: inet
+    cmd: curl -s -m 3 http://203.0.113.1/ || echo 'no answer'
+    description: Someone on the Internet opens fw's public address on TCP 80.
+  - name: "Crafted SYN to pc1"
+    node: inet
+    attack: true
+    cmd: >-
+      python3 -c "from scapy.all import *; conf.verb=0;
+      r=srp1(Ether(dst=getmacbyip('203.0.113.1'))/IP(src='203.0.113.10',dst='192.168.1.10')/TCP(sport=80,dport=22,flags='S'),iface='eth1',timeout=2);
+      print('REACHED pc1: it answered with flags '+r.sprintf('%TCP.flags%') if r and TCP in r else 'BLOCKED: no answer')"
+    description: One TCP SYN to pc1's port 22 that pretends to come from a web server (source port 80).
+  - name: "Crafted SYN-ACK to pc1"
+    node: inet
+    attack: true
+    cmd: >-
+      python3 -c "from scapy.all import *; conf.verb=0;
+      sendp(Ether(dst=getmacbyip('203.0.113.1'))/IP(src='203.0.113.10',dst='192.168.1.10')/TCP(sport=443,dport=40000,flags='SA',seq=1,ack=1),iface='eth1');
+      print('sent one SYN-ACK nobody asked for')"
+    description: One TCP SYN-ACK to pc1 that answers a connection pc1 never opened.
+  - name: "Port scan of pc1"
+    node: inet
+    attack: true
+    cmd: >-
+      python3 -c "from scapy.all import *; conf.verb=0;
+      sendp([Ether(dst=getmacbyip('203.0.113.1'))/IP(src='203.0.113.10',dst='192.168.1.10')/TCP(sport=40001,dport=p,flags='S') for p in (21,22,23,25,80,443,3389,8080)],iface='eth1',inter=0.1);
+      print('sent 8 SYNs to 8 ports on pc1')"
+    description: A small scan, eight SYNs to eight common ports on pc1.
+  - name: "fw: ruleset"
+    node: fw
+    cmd: nft list ruleset
+    description: Every nftables table, chain and rule on fw, with counters.
+  - name: "fw: conntrack table"
+    node: fw
+    cmd: conntrack -L 2>&1
+    description: The connections fw is tracking right now.

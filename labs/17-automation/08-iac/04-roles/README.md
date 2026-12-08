@@ -1,0 +1,564 @@
+# Roles and a source of truth for the fabric
+
+## Before you start
+
+- `auto-iac-idempotence`: `site.yml` with a reload handler and a drift check.
+- `ospf-adjacencies-hellos`: Open Shortest Path First (OSPF) neighbors and the `Full` state, if you want the protocol side in depth.
+
+## Scenario
+
+The playbook works, but its data is spread over three `host_vars` files, and every link is written twice, once at each end. Add a fourth router and you edit four files and hope the two ends of each link agree. In this lab you move the whole fabric into one file that lists each router and each link once, package the logic as an Ansible **role**, prove the refactor changes nothing, and then roll out an Open Shortest Path First (OSPF) underlay to all three routers by adding one line of data.
+
+| Link | Subnet | A end | B end | OSPF cost |
+|---|---|---|---|---|
+| `r1–r2` | `10.0.1.0/31` | `r1 eth2` `.0` | `r2 eth2` `.1` | 10 |
+| `r2–r3` | `10.0.2.0/31` | `r2 eth3` `.0` | `r3 eth2` `.1` | 10 |
+| `r1–r3` | `10.0.3.0/31` | `r1 eth3` `.0` | `r3 eth3` `.1` | 10 |
+
+| Router | Loopback and OSPF router ID | Management |
+|---|---|---|
+| `r1` | `10.255.0.1/32` | `192.168.0.1` |
+| `r2` | `10.255.0.2/32` | `192.168.0.2` |
+| `r3` | `10.255.0.3/32` | `192.168.0.3` |
+
+## Concepts for this lab
+
+### A source of truth
+
+A **source of truth** is the one place where the intended state of the network is written down, so every tool and every person reads the same answer. Big networks keep it in a database such as NetBox or Nautobot; a small one can keep it in a YAML Ain't Markup Language (YAML) file in git. What matters is that each fact appears **once**. A `/31` link has two ends; if both are typed by hand, sooner or later one end says `10.0.2.0/31` and the other `10.0.3.1/31`. Write the link once, and derive both ends from it.
+
+```yaml
+links:
+  - {a: {node: r1, port: eth2, ip: 10.0.1.0}, b: {node: r2, port: eth2, ip: 10.0.1.1}, prefix: 31, cost: 10}
+```
+
+From that one line, `r1` gets `interface eth2`, `description to-r2`, `ip address 10.0.1.0/31`, and `r2` gets the mirror image. A property of the link, such as its OSPF cost, is stored once too, so both ends always agree (OSPF works with different costs at each end, but traffic then takes different paths in each direction, which is rarely what anyone meant).
+
+The same file will feed OpenTofu in lab 7, which is the real payoff: two tools, one truth.
+
+### Roles
+
+A **role** is Ansible's unit of reuse: a folder with a fixed layout that bundles everything for one job, so a playbook can just say "apply the `frr` role":
+
+```text
+roles/frr/
+  tasks/main.yml        what to do (render, check for drift)
+  handlers/main.yml     reload frr
+  templates/frr.conf.j2 the template, found without a path
+  defaults/main.yml     default variables, lowest precedence of all
+```
+
+Roles are how teams share automation (Ansible Galaxy hosts thousands), and how one playbook configures different device types: `roles: [frr]` for FRR routers, another role for switches. Variables in `defaults/` are meant to be overridden: here the role defaults `log_level` to `warnings`, and `group_vars/routers.yml` sets `informational`, which wins.
+
+`vars_files` in a play loads extra variable files for that play. Loading `../fabric.yml` makes one variable, `fabric`, available to every router, and each router picks out its own part with `inventory_hostname`.
+
+### Picking out one router's links in Jinja2
+
+The template walks every link, and for each link looks at both ends, keeping only the end that belongs to this router:
+
+```jinja
+{% for link in fabric.links %}
+{% for end, peer in [(link.a, link.b), (link.b, link.a)] if end.node == inventory_hostname %}
+interface {{ end.port }}
+ description to-{{ peer.node }}
+ ip address {{ end.ip }}/{{ link.prefix }}
+exit
+{% endfor %}
+{% endfor %}
+```
+
+The inner loop iterates over the pair `(a, b)` and `(b, a)` with a filter (`if end.node == …`), so `end` is always this router's side and `peer` the far side.
+
+### A safe refactor changes nothing
+
+Refactoring means changing how the code is organised without changing what it produces. With infrastructure as code that is testable: if the refactor is right, the rendered files are identical, so the `template` task says `ok` on every router and the drift check finds nothing. A `changed` in that run is a bug in the refactor, caught before it touched the network.
+
+### OSPF in one paragraph
+
+OSPF is a link-state routing protocol: each router floods a description of its links, every router builds the same map, and each computes shortest paths from it (cost is the sum of link costs). Two routers on a link become neighbors after exchanging Hello packets and reach the `Full` state when their maps are synchronised. On a point-to-point link (`ip ospf network point-to-point`) no designated router is elected, so `Full` comes quickly. A **passive** interface (`ip ospf passive`) is advertised but sends no Hellos, which is right for a loopback.
+
+<details class="deeper"><summary>Going deeper: what the OSPF lines in the template turn on</summary>
+
+**Hellos.** Every 10 seconds (the `HelloInterval`) each router sends an OSPF Hello to the multicast
+address `224.0.0.5` on each OSPF interface, as Internet Protocol (IP) protocol number 89. Two routers become neighbors only if
+their Hellos agree on the area ID, the Hello and Dead intervals (default 10 and 40 seconds, Request for
+Comments (RFC) 2328 Appendix C.3), the authentication type and some option bits; on broadcast networks, the
+subnet mask too. Each Hello lists the neighbors the sender has heard, which is how a router knows
+the link works both ways.
+
+**Neighbor states** (RFC 2328 §10.1), as `show ip ospf neighbor` prints them:
+
+| State | What has happened |
+|---|---|
+| `Down` | no Hello heard within the Dead interval |
+| `Init` | a Hello arrived, but it doesn't list me yet |
+| `2-Way` | my router ID is in its Hello: two-way communication |
+| `ExStart` / `Exchange` | the two agree who leads, then swap summaries of their link-state databases |
+| `Loading` | each requests the link-state advertisements (LSAs) it is missing |
+| `Full` | both databases match; the adjacency carries routing |
+
+On a broadcast segment, routers other than the designated router (DR) and backup designated router (BDR) stop at
+`2-Way` with each other, which is normal. `ip ospf network point-to-point` removes the DR election
+altogether, which is why the lab shows `Full/-`.
+
+**From database to routes.** Each router originates one **router-LSA** (type 1) listing its links
+and their costs: here two point-to-point links at cost 10, a stub link for each link's subnet
+(RFC 2328 §12.4.1.1 adds one for every numbered point-to-point interface) and a stub link for its
+loopback. The
+LSAs are flooded to every router in the area, each router runs Dijkstra's shortest-path-first
+(SPF) algorithm with itself as the root, and installs the results with administrative distance
+110 in FRR. `ip ospf passive` keeps the loopback in the router-LSA but sends no Hellos on it.
+
+</details>
+
+## Part 1 — One source of truth, packaged as a role
+
+### Moving the data, not the result
+
+Write the source of truth at `/root/iac/fabric.yml`, one level above the Ansible project, because OpenTofu will read it too:
+
+```yaml
+fabric:
+  domain: lab.example
+  routers:
+    r1: {loopback: 10.255.0.1, mgmt: 192.168.0.1}
+    r2: {loopback: 10.255.0.2, mgmt: 192.168.0.2}
+    r3: {loopback: 10.255.0.3, mgmt: 192.168.0.3}
+  links:              # each link once; both ends are derived from it
+    - {a: {node: r1, port: eth2, ip: 10.0.1.0}, b: {node: r2, port: eth2, ip: 10.0.1.1}, prefix: 31, cost: 10}
+    - {a: {node: r2, port: eth3, ip: 10.0.2.0}, b: {node: r3, port: eth2, ip: 10.0.2.1}, prefix: 31, cost: 10}
+    - {a: {node: r1, port: eth3, ip: 10.0.3.0}, b: {node: r3, port: eth3, ip: 10.0.3.1}, prefix: 31, cost: 10}
+```
+
+```mermaid
+flowchart LR
+  F["fabric.yml<br/>3 routers, 3 links"] --> P["site.yml<br/>vars_files + roles: [frr]"]
+  P --> R1["r1: eth2, eth3, lo"]
+  P --> R2["r2: eth2, eth3, lo"]
+  P --> R3["r3: eth2, eth3, lo"]
+```
+
+```show
+title: A refactor the network doesn't notice
+text: "Simulated, step by step: the first run of the frr role after the refactor."
+tables:
+  "rendered files":
+    columns: [router, source, "same as before?"]
+    rows:
+      - [r1, host_vars/r1.yml, "-"]
+      - [r2, host_vars/r2.yml, "-"]
+      - [r3, host_vars/r3.yml, "-"]
+simulate:
+  - caption: "site.yml loads fabric.yml and applies the frr role. For each router, the template walks the three links and keeps the ends that belong to it."
+    tables:
+      "rendered files":
+        set:
+          - [r1, "fabric.yml: links 1, 3", "-"]
+          - [r2, "fabric.yml: links 1, 2", "-"]
+          - [r3, "fabric.yml: links 2, 3", "-"]
+  - caption: "The template task compares each rendered file with the one on the router: byte for byte identical, so ok and no notify."
+    send:
+      - {path: [controller, sw1, r1], label: "checksum: same", color: "#1c7ed6"}
+      - {path: [controller, sw1, r2], label: "checksum: same", color: "#1c7ed6"}
+      - {path: [controller, sw1, r3], label: "checksum: same", color: "#1c7ed6"}
+    tables:
+      "rendered files":
+        set:
+          - [r1, "fabric.yml: links 1, 3", "yes"]
+          - [r2, "fabric.yml: links 1, 2", "yes"]
+          - [r3, "fabric.yml: links 2, 3", "yes"]
+  - caption: "The drift check finds running equal to the file on all three. Recap: changed=0 everywhere, no reload. The refactor is proven safe."
+    ports: {r1:eth1: {text: "changed=0", tone: ok}, r2:eth1: {text: "changed=0", tone: ok}, r3:eth1: {text: "changed=0", tone: ok}}
+```
+
+**Predict.** After the refactor, how many tasks should report `changed` on each router when you run `site.yml`, and what would one `changed` tell you?
+
+**Task 1.** In `/root/iac/ansible`, create the role from the pieces you already have, point `site.yml` at it, and delete what it replaces:
+
+```yaml
+# roles/frr/defaults/main.yml
+# Role defaults: the lowest precedence of all, so group_vars and host_vars override them.
+log_level: warnings
+frr_intended: /etc/frr/intended/frr.conf
+```
+
+```yaml
+# roles/frr/tasks/main.yml: the tasks from lab 3, unchanged (a role's template needs no path)
+- name: Put the rendered configuration on the router
+  ansible.builtin.template:
+    src: frr.conf.j2
+    dest: "{{ frr_intended }}"
+    mode: "0640"
+  notify: reload frr
+
+- name: Look for drift between running and the file
+  ansible.builtin.command: /usr/lib/frr/frr-reload.py --test {{ frr_intended }}
+  register: drift
+  changed_when: drift.stdout | trim | length > 0
+  check_mode: false
+  notify: reload frr
+
+- name: Show the drift
+  ansible.builtin.debug:
+    var: drift.stdout_lines
+  when: drift is changed
+```
+
+```yaml
+# roles/frr/handlers/main.yml
+- name: reload frr
+  ansible.builtin.command: /usr/lib/frr/frr-reload.py --reload {{ frr_intended }}
+```
+
+```jinja
+! {{ ansible_managed }}
+frr defaults traditional
+hostname {{ inventory_hostname }}
+log syslog {{ log_level }}
+service integrated-vtysh-config
+!
+{% for link in fabric.links %}
+{% for end, peer in [(link.a, link.b), (link.b, link.a)] if end.node == inventory_hostname %}
+interface {{ end.port }}
+ description to-{{ peer.node }}
+ ip address {{ end.ip }}/{{ link.prefix }}
+exit
+!
+{% endfor %}
+{% endfor %}
+interface lo
+ ip address {{ fabric.routers[inventory_hostname].loopback }}/32
+exit
+!
+```
+
+That is `roles/frr/templates/frr.conf.j2`. Then `group_vars/routers.yml` keeps only `log_level: informational`, and `site.yml` becomes:
+
+```yaml
+- name: Configure the fabric from the source of truth
+  hosts: routers
+  gather_facts: false
+  vars_files:
+    - ../fabric.yml
+  roles:
+    - frr
+```
+
+```bash on:controller
+cd /root/iac/ansible
+rm -rf host_vars templates render.yml build
+ansible-playbook site.yml --check --diff
+```
+
+```text
+PLAY [Configure the fabric from the source of truth] ***************************
+
+TASK [frr : Put the rendered configuration on the router] **********************
+ok: [r2]
+ok: [r1]
+ok: [r3]
+
+TASK [frr : Look for drift between running and the file] ***********************
+ok: [r3]
+ok: [r2]
+ok: [r1]
+
+TASK [frr : Show the drift] ****************************************************
+skipping: [r1]
+skipping: [r2]
+skipping: [r3]
+
+PLAY RECAP *********************************************************************
+r1                         : ok=2    changed=0    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0
+r2                         : ok=2    changed=0    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0
+r3                         : ok=2    changed=0    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0
+```
+
+Run it for real (`ansible-playbook site.yml`): the recap is the same, `changed=0` on every router.
+
+### What happened
+
+Task names now start with `frr :`, the role they came from. The `template` task rendered each router's configuration from `fabric.yml` instead of `host_vars`, compared it with the file on the router, and found it byte-for-byte identical, so `ok`; the drift check found the running configuration matching too. Three files of per-router data became one file with each fact written once, and the network didn't notice: that is what a safe refactor looks like. `log_level` came out `informational`, because `group_vars` beats role defaults.
+
+<details class="deeper"><summary>Going deeper: how the play finds the role, and what happens to its variables</summary>
+
+`roles: [frr]` makes Ansible look for a folder named `frr` in `roles/` next to the playbook (then in
+the paths set by `roles_path`). Inside it, each standard folder has a fixed meaning: `tasks/main.yml`
+is run, `handlers/main.yml` is loaded as handlers, `defaults/main.yml` and `vars/main.yml` are
+loaded as variables, and a `template` or `copy` task searches `templates/` or `files/` first, which
+is why `src: frr.conf.j2` needs no path.
+
+Roles listed under `roles:` run **before** the play's own `tasks:`. The two variable folders sit at
+opposite ends of the precedence order: `defaults/` is the lowest (anything overrides it), `vars/` is
+high (above `group_vars`, `host_vars` and play `vars_files`; below block and task vars,
+`include_vars`, `set_fact`, role and include parameters, and `-e`). Put
+values a project may change in `defaults/`, and values the role depends on to work correctly in
+`vars/`. A `meta/main.yml` can list other roles this one depends on, which then run first.
+
+</details>
+
+> **Think about it:** the template trusts `fabric.yml` completely. What check would you add to catch a link whose two ends are not in the same `/31`, before anything is rendered?
+
+```quiz
+question: "After moving the data into fabric.yml and the tasks into a role, every task reports ok. What does that prove?"
+choices:
+  - text: "The refactor rendered byte-for-byte the same configuration, so the network is untouched"
+    correct: true
+    why: "A safe refactor changes where data lives, not what the routers receive."
+  - text: "The role didn't run"
+    why: "Task names start with frr :, so the role ran; it simply found nothing to change."
+  - text: "Ansible skips roles in check mode"
+    why: "This was a real run; ok means each comparison matched."
+```
+
+```quiz
+question: "log_level is set in the role's defaults and in group_vars. Which value wins?"
+choices:
+  - text: "The group_vars value, because role defaults have the lowest precedence"
+    correct: true
+    why: "Role defaults are meant to be overridden by inventory data."
+  - text: "The role default, because the role is applied last"
+    why: "Order of application doesn't decide; precedence does, and defaults are lowest."
+  - text: "Ansible stops with a conflict error"
+    why: "Overlapping variables are normal; precedence picks one silently."
+```
+
+## Part 2 — An OSPF underlay from one line of data
+
+### Rolling out a protocol to every router
+
+The routers can reach their direct neighbors but not each other's loopbacks: no routing protocol runs. With the fabric in one file, a fabric-wide protocol is a data change plus a template change, reviewed once, applied everywhere.
+
+```show
+title: OSPF comes up on every link at once
+text: "Live: OSPF (IP protocol 89) on r1–r2. Every router gets its OSPF lines in the same run, and Hellos start on all three links."
+live:
+  link: r1:eth2
+  filter: proto 89
+  match: Hello
+  label: "OSPF Hello"
+  color: "#1c7ed6"
+simulate:
+  - caption: "site.yml reloads each router with its new OSPF lines; each starts sending Hellos on its two fabric links."
+    send:
+      - {from: r1, to: r2, label: "Hello", color: "#1c7ed6"}
+      - {from: r2, to: r3, label: "Hello", color: "#1c7ed6"}
+      - {from: r3, to: r1, label: "Hello", color: "#1c7ed6"}
+  - caption: "Neighbors exchange their maps and reach Full; every loopback is now reachable."
+    send:
+      - {from: r2, to: r1, label: "LS Update → Full", color: "#2b8a3e"}
+      - {from: r3, to: r2, label: "LS Update → Full", color: "#2b8a3e"}
+      - {from: r1, to: r3, label: "LS Update → Full", color: "#2b8a3e"}
+```
+
+**Predict.** You will add one line to `fabric.yml` and a few lines to the template. How many lines will `--check --diff` show added to `r1`'s file, and will any be removed?
+
+**Task 2.** Add the OSPF area to the source of truth (the line under `domain`):
+
+```yaml
+fabric:
+  domain: lab.example
+  ospf: {area: 0.0.0.0}
+```
+
+and make the template add OSPF wherever `fabric.ospf` is defined. The full `roles/frr/templates/frr.conf.j2`:
+
+```jinja
+! {{ ansible_managed }}
+frr defaults traditional
+hostname {{ inventory_hostname }}
+log syslog {{ log_level }}
+service integrated-vtysh-config
+!
+{% for link in fabric.links %}
+{% for end, peer in [(link.a, link.b), (link.b, link.a)] if end.node == inventory_hostname %}
+interface {{ end.port }}
+ description to-{{ peer.node }}
+ ip address {{ end.ip }}/{{ link.prefix }}
+{% if fabric.ospf is defined %}
+ ip ospf area {{ fabric.ospf.area }}
+ ip ospf network point-to-point
+ ip ospf cost {{ link.cost }}
+{% endif %}
+exit
+!
+{% endfor %}
+{% endfor %}
+interface lo
+ ip address {{ fabric.routers[inventory_hostname].loopback }}/32
+{% if fabric.ospf is defined %}
+ ip ospf area {{ fabric.ospf.area }}
+ ip ospf passive
+{% endif %}
+exit
+!
+{% if fabric.ospf is defined %}
+router ospf
+ ospf router-id {{ fabric.routers[inventory_hostname].loopback }}
+exit
+!
+{% endif %}
+```
+
+Preview, then apply:
+
+```bash on:controller
+ansible-playbook site.yml --check --diff -l r1
+ansible-playbook site.yml
+```
+
+```text
+TASK [frr : Put the rendered configuration on the router] **********************
+--- before: /etc/frr/intended/frr.conf
++++ after: /root/.ansible/tmp/ansible-local-6203iwzm2pa/tmprqp5d732/frr.conf.j2
+@@ -7,14 +7,26 @@
+ interface eth2
+  description to-r2
+  ip address 10.0.1.0/31
++ ip ospf area 0.0.0.0
++ ip ospf network point-to-point
++ ip ospf cost 10
+ exit
+ !
+ interface eth3
+  description to-r3
+  ip address 10.0.3.0/31
++ ip ospf area 0.0.0.0
++ ip ospf network point-to-point
++ ip ospf cost 10
+ exit
+ !
+ interface lo
+  ip address 10.255.0.1/32
++ ip ospf area 0.0.0.0
++ ip ospf passive
+ exit
+ !
++router ospf
++ ospf router-id 10.255.0.1
++exit
++!
+
+changed: [r1]
+```
+
+The real run shows the template task and the drift check `changed` on all three routers, the drift lists (`Lines To Add` only), and then:
+
+```text
+RUNNING HANDLER [frr : reload frr] *********************************************
+changed: [r1]
+changed: [r2]
+changed: [r3]
+
+PLAY RECAP *********************************************************************
+r1                         : ok=4    changed=3    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+r2                         : ok=4    changed=3    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+r3                         : ok=4    changed=3    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+```
+
+Give OSPF a few seconds, then look at `r1` (or run **OSPF neighbors on r1** from **Tests**):
+
+```on:r1
+show ip ospf neighbor
+```
+
+```vendors
+ios-xe:
+  cmd: show ip ospf neighbor
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_ospf/command/iro-cr-book/ospf-s1.html
+junos:
+  cmd: show ospf neighbor
+  doc: https://www.juniper.net/documentation/us/en/software/junos/ospf/topics/ref/command/show-ospf-ospf3-neighbor.html
+sros:
+  cmd: show router ospf neighbor
+  doc: https://infocenter.nokia.com/public/7750SR160R4A/topic/com.sr.unicast/html/ospf_show_cli.html
+```
+
+```text
+Neighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL
+10.255.0.2        1 Full/-          10.910s           39.090s 10.0.1.1        eth2:10.0.1.0                        0     0     0
+10.255.0.3        1 Full/-          10.912s           39.095s 10.0.3.1        eth3:10.0.3.0                        0     0     0
+```
+
+```on:r1
+show ip route ospf
+```
+
+```text
+IPv4 unicast VRF default:
+O   10.0.1.0/31 [110/10] is directly connected, eth2, weight 1, 00:00:20
+O>* 10.0.2.0/31 [110/20] via 10.0.1.1, eth2, weight 1, 00:00:00
+  *                      via 10.0.3.1, eth3, weight 1, 00:00:00
+O   10.0.3.0/31 [110/10] is directly connected, eth3, weight 1, 00:00:20
+O   10.255.0.1/32 [110/0] is directly connected, lo, weight 1, 00:00:20
+O>* 10.255.0.2/32 [110/10] via 10.0.1.1, eth2, weight 1, 00:00:00
+O>* 10.255.0.3/32 [110/10] via 10.0.3.1, eth3, weight 1, 00:00:05
+```
+
+A last `ansible-playbook site.yml` reports `changed=0` everywhere again.
+
+### What happened
+
+One added line of data and one template change produced 12 added lines in `r1`'s file, and nothing removed: the diff shows exactly what the reviewer approves. `Full/-` means the adjacency is complete and, on a point-to-point link, there is no designated-router role (the `-`). `[110/10]` is OSPF's administrative distance and the path cost: `r3`'s loopback is one link (cost 10) away, and `10.0.2.0/31`, the `r2–r3` link, is reachable at cost 20 through **both** neighbors, so the route has two next hops (equal-cost multipath, marked `*` twice). Every number came from `fabric.yml`: lab 7 changes one of them and watches the path move.
+
+```quiz
+question: "On r1, 10.0.2.0/31 (the r2–r3 link) shows [110/20] with two next hops. Why two?"
+choices:
+  - text: "It is cost 20 through r2 and cost 20 through r3, so OSPF installs both (equal-cost multipath)"
+    correct: true
+    why: "Each path is one link to a neighbour plus the r2–r3 link, 10 + 10."
+  - text: "r1 has two OSPF processes"
+    why: "There is one process; the two next hops come from two equal paths."
+  - text: "110 and 20 are the two next hops' costs"
+    why: "110 is OSPF's administrative distance, and 20 is the path cost."
+```
+
+```quiz
+question: "What does Full/- mean for r1's OSPF neighbours?"
+choices:
+  - text: "The adjacency is complete, and on a point-to-point link there is no designated router role"
+    correct: true
+    why: "The dash stands for no DR or BDR role on that network type."
+  - text: "The adjacency is full but the neighbour is down"
+    why: "Full means fully adjacent; a down neighbour wouldn't be listed as Full."
+  - text: "The neighbour's router ID is unknown"
+    why: "The router ID is shown in its own column; the dash is about the DR role."
+```
+
+## Implementation notes
+
+- **Roles versus collections.** A role packages one job; a collection packages roles, modules and plug-ins for distribution (`ansible-galaxy collection install`). This lab's role lives in the project and needs no Galaxy.
+- **`ip ospf passive` per interface** is FRR's interface-level form (FRR 8 and later); `passive-interface lo` under `router ospf` does the same. SR Linux and most commercial routers set passive per interface under the OSPF instance.
+- **Why OSPF lines are per interface.** FRR also accepts `network 10.0.0.0/8 area 0` under `router ospf`, which matches interfaces by address. Per-interface `ip ospf area` keeps each interface's OSPF state next to its address in the rendered file, so a diff shows exactly which link changed.
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check auto-iac-roles
+```
+
+## Security lens
+
+- The source of truth now controls every router at once: one bad merge to `fabric.yml` reconfigures the whole fabric. Protect it with review, and roll changes out in waves (`-l r1` first).
+- These OSPF adjacencies are unauthenticated: any device plugged into a fabric link could join the routing domain. Notice it in `show ip ospf neighbor` (an unknown neighbor ID).
+- Stop it: add OSPF authentication (`ip ospf message-digest-key`, or keychain-based cryptographic authentication) to the template, with the key in `ansible-vault`, never in `fabric.yml`.
+
+## Further consideration
+
+1. `fabric.yml` stores both end addresses of each link. You could store only the subnet and compute the ends. What would you gain, and what would become harder for a human reading the file?
+2. A role is reused across projects. What belongs in `defaults/` (overridable) and what must never be overridden by a project's `group_vars`?
+3. Rolling OSPF out to all routers in one run worked here. On a live network, in which order would you enable it, and why does the order matter less for OSPF than for, say, an access control list?
+4. The source of truth is a YAML file in git. When would you move it to a database such as NetBox, and what new failure modes would that bring?
+
+## Reference
+
+- [Ansible: Roles](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_reuse_roles.html): role layout, defaults precedence (Concepts, Task 1).
+- [Ansible: Using variables, `vars_files`](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_variables.html#defining-variables-in-included-files-and-roles): loading `fabric.yml` into the play (Task 1).
+- [Jinja2: For loops with filtering](https://jinja.palletsprojects.com/en/stable/templates/#for): `for … if …` in the template (Concepts).
+- [RFC 2328 §9.5, §10.1, Appendix C.3](https://www.rfc-editor.org/rfc/rfc2328): Hello packets, neighbor states and default timers (Concepts, Going deeper).
+- [RFC 2328 §12.4.1.1](https://www.rfc-editor.org/rfc/rfc2328#section-12.4.1.1): router-LSA links for point-to-point interfaces, including the stub link for the subnet (Going deeper).
+- [Ansible: Using variables, variable precedence](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_variables.html#understanding-variable-precedence): role defaults (level 2) and role vars (level 15) of 22 (Going deeper).
+- [RFC 2328 §10](https://www.rfc-editor.org/rfc/rfc2328#section-10): the OSPF neighbor state machine and `Full` (Concepts, Task 2).
+- [FRR: OSPFv2](https://docs.frrouting.org/en/latest/ospfd.html): `ip ospf area`, `ip ospf network point-to-point`, `ip ospf passive`, `ip ospf cost` (Task 2).

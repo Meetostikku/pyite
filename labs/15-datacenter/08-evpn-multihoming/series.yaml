@@ -1,0 +1,108 @@
+title: EVPN multihoming
+level: advanced
+tags: [datacenter, evpn, vxlan, multihoming, esi, all-active, df-election, aliasing, lacp]
+summary: Dual-home a server across two SR Linux leaves with EVPN All-Active multihoming, observing Route Types 1 and 4, preference-based DF election, aliasing, and mass withdraw.
+
+topology:
+  nodes:
+    spine1: {kind: srl, config: spine1.cli, label: "Spine · RR",    pos: [240, 90]}
+    spine2: {kind: srl, config: spine2.cli, label: "Spine · RR",    pos: [480, 90]}
+    leaf1:  {kind: srl, config: leaf1.cli,  label: "Leaf1 · ESI",   pos: [160, 260]}
+    leaf2:  {kind: srl, config: leaf2.cli,  label: "Leaf2 · ESI",   pos: [360, 260]}
+    leaf3:  {kind: srl, config: leaf3.cli,  label: "Leaf3 · Remote", pos: [560, 260]}
+    h1:     {kind: host, config: h1.sh,     label: "h1 · bond0",    pos: [260, 410]}
+    h2:     {kind: host, config: h2.sh,     label: "192.168.10.20", pos: [560, 410]}
+  links:
+    - leaf1:e1-1 -- spine1:e1-1
+    - leaf1:e1-2 -- spine2:e1-1
+    - leaf2:e1-1 -- spine1:e1-2
+    - leaf2:e1-2 -- spine2:e1-2
+    - leaf3:e1-1 -- spine1:e1-3
+    - leaf3:e1-2 -- spine2:e1-3
+    - leaf1:e1-3 -- h1:eth1
+    - leaf2:e1-3 -- h1:eth2
+    - leaf3:e1-3 -- h2:eth1
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: leaf1 ↔ spine1 underlay link
+    hosts:
+      - {ip: 10.0.1.0, node: leaf1, iface: e1-1}
+      - {ip: 10.0.1.1, node: spine1, iface: e1-1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: leaf1 ↔ spine2 underlay link
+    hosts:
+      - {ip: 10.0.2.0, node: leaf1, iface: e1-2}
+      - {ip: 10.0.2.1, node: spine2, iface: e1-1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: leaf2 ↔ spine1 underlay link
+    hosts:
+      - {ip: 10.0.3.0, node: leaf2, iface: e1-1}
+      - {ip: 10.0.3.1, node: spine1, iface: e1-2}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: leaf2 ↔ spine2 underlay link
+    hosts:
+      - {ip: 10.0.4.0, node: leaf2, iface: e1-2}
+      - {ip: 10.0.4.1, node: spine2, iface: e1-2}
+  - prefix: 10.0.5.0/31
+    use: p2p
+    description: leaf3 ↔ spine1 underlay link
+    hosts:
+      - {ip: 10.0.5.0, node: leaf3, iface: e1-1}
+      - {ip: 10.0.5.1, node: spine1, iface: e1-3}
+  - prefix: 10.0.6.0/31
+    use: p2p
+    description: leaf3 ↔ spine2 underlay link
+    hosts:
+      - {ip: 10.0.6.0, node: leaf3, iface: e1-2}
+      - {ip: 10.0.6.1, node: spine2, iface: e1-3}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: spine1 loopback (EVPN RR1)
+    hosts:
+      - {ip: 10.255.0.1, node: spine1, iface: system0}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: spine2 loopback (EVPN RR2)
+    hosts:
+      - {ip: 10.255.0.2, node: spine2, iface: system0}
+  - prefix: 10.255.0.11/32
+    use: loopback
+    description: leaf1 loopback (VTEP1, ESI peer)
+    hosts:
+      - {ip: 10.255.0.11, node: leaf1, iface: system0}
+  - prefix: 10.255.0.12/32
+    use: loopback
+    description: leaf2 loopback (VTEP2, ESI peer)
+    hosts:
+      - {ip: 10.255.0.12, node: leaf2, iface: system0}
+  - prefix: 10.255.0.13/32
+    use: loopback
+    description: leaf3 loopback (VTEP3, remote leaf)
+    hosts:
+      - {ip: 10.255.0.13, node: leaf3, iface: system0}
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: Stretched Layer 2 tenant-a segment (VNI 10010) with dual-homed h1
+    hosts:
+      - {ip: 192.168.10.10, node: h1, iface: bond0}
+      - {ip: 192.168.10.20, node: h2, iface: eth1}
+
+tests:
+  - name: "Ping h1 → h2 over dual-homed bond0"
+    node: h1
+    cmd: ping -c 5 -W 1 192.168.10.20
+    record: 1m
+    description: Send ICMP traffic from dual-homed h1 to h2 across the EVPN multihomed fabric.
+  - name: "Inspect h1 LACP bond0 status"
+    node: h1
+    cmd: cat /proc/net/bonding/bond0
+    description: Verify both eth1 (leaf1) and eth2 (leaf2) are active 802.3ad slaves sharing one partner System MAC.
+  - name: "Multi-flow aliasing test h2 → h1 (4 flows, 5 s)"
+    node: h2
+    cmd: iperf3 -c 192.168.10.10 -b 5M -P 4 -t 5
+    description: Send four parallel flows from h2 to h1 so leaf3 aliases traffic across both leaf1 and leaf2.

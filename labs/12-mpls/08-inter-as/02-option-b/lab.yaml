@@ -1,0 +1,25 @@
+title: "Option B: VPNv4 between the ASBRs"
+duration: 25
+summary: Replace the per-customer VRFs on the border with one eBGP VPNv4 session, watch each ASBR swap the VPN label, and agree on Route Targets across the two providers.
+objectives:
+  - Configure option B, a single eBGP VPNv4 session between the ASBRs with no customer VRFs on them
+  - Explain how an ASBR allocates a new VPN label and swaps it when it changes the next hop
+  - Make both PEs import the other provider's Route Target, and explain why option B needs that agreement
+
+checks:
+  - name: "Task 1: asbr1 has an established eBGP VPNv4 session with asbr2 in the global table"
+    node: asbr1
+    cmd: show bgp ipv4 vpn summary json
+    jq: '.peers["10.0.3.1"].state'
+    equals: Established
+    hint: Run `show bgp ipv4 vpn summary` on asbr1. The session uses the untagged link 10.0.3.0/31.
+  - name: "Task 1: asbr1 no longer runs a BGP instance for VRF cust-a"
+    node: asbr1
+    cmd: show bgp vrf cust-a ipv4 unicast summary
+    contains: "BGP instance not found"
+    hint: Look at `show running-config bgpd` on asbr1. In option B the ASBR holds VPN routes but no customer VRF.
+  - name: "Task 2: pe1 imports site 2's prefix exactly as pe2 exported it (RD 65002:1)"
+    node: pe1
+    cmd: show bgp vrf cust-a ipv4 unicast 192.168.2.0/24
+    contains: "Imported from 65002:1:192.168.2.0/24"
+    hint: Run `show bgp ipv4 vpn` on pe1. Is the route with RD 65002:1 there? Which RT does it carry, and which RTs does VRF cust-a import?

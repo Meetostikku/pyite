@@ -1,0 +1,12 @@
+type: reading
+title: "Windows networking"
+level: advanced
+duration: 35
+tags: [windows, tcpip, ndis, rss, rsc, powershell, netsh, pktmon, hyper-v, wsl]
+summary: How Windows moves packets between an application and the wire through Winsock, tcpip.sys and NDIS, how RSS, RSC and LSO compare with the Linux receive and transmit paths, which PowerShell and netsh commands replace ip, ss, ethtool and tcpdump, and how the Hyper-V switch and WSL connect virtual machines.
+objectives:
+  - Map the Windows stack (Winsock, AFD, tcpip.sys, WFP, NDIS, miniport) onto the Linux socket-to-NIC path from platform-linux-stack
+  - Compare RSS, RSC, LSO and DPCs on Windows with RSS, GRO, TSO and NAPI softirq on Linux
+  - Pick the PowerShell or netsh command that answers each question you answered with ip, ss, ethtool, nstat and tcpdump on Linux
+  - Explain the three Hyper-V virtual switch types and how Switch Embedded Teaming and VMQ attach VMs to physical NICs
+  - Explain the WSL 2 NAT and mirrored networking modes and predict which addresses Linux and Windows see in each

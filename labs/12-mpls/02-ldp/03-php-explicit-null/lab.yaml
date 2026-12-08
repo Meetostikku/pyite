@@ -1,0 +1,22 @@
+title: "Penultimate Hop Popping vs Explicit Null"
+duration: 15
+summary: Configure IPv4 Explicit Null (Label 0) on the egress LER to preserve outer MPLS Traffic Class bits across the final hop, and compare it with PHP on the wire.
+objectives:
+  - Explain why Penultimate Hop Popping strips core QoS Traffic Class bits one hop early
+  - Configure IPv4 Explicit Null (Label 0) advertisement on pe2 and verify the LFIB update on p2
+  - Compare Explicit Null and PHP frame sizes and traceroute hop counts on Linux
+
+checks:
+  - name: "Task 1: p2 receives exp-null (Label 0) from pe2 for 192.168.2.0/24"
+    node: p2
+    cmd: show mpls ldp ipv4 binding json
+    jq: '[.bindings[] | select(.prefix=="192.168.2.0/24" and .inUse==1 and .remoteLabel=="exp-null")] | length'
+    equals: 1
+    hint: Check `show mpls ldp ipv4 binding` on p2; pe2 needs `label local advertise explicit-null` under address-family ipv4.
+
+  - name: "Task 1: p2 LFIB swaps 192.168.2.0/24 traffic to Explicit Null (outLabel 0) toward pe2"
+    node: p2
+    cmd: show mpls table json
+    jq: '[.[] | select(.nexthops[0].nexthop=="10.0.3.1" and .nexthops[0].outLabel==0)] | length >= 2'
+    equals: "true"
+    hint: Check `show mpls table` on p2; both 10.255.0.4/32 and 192.168.2.0/24 should have Outbound Label `IPv4 Explicit Null`.

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "ollama/pyite-tester:latest",
+  "share": "disabled",
+  "autoupdate": false,
+  "permission": {
+    "edit": "deny",
+    "write": "deny",
+    "webfetch": "deny",
+    "websearch": "deny",
+    "external_directory": "deny",
+    "bash": {
+      "*": "deny",
+      "node @REPO@/scripts/ui-tests/gui.mjs *": "allow"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+title: "Logging what the firewall drops"
+duration: 20
+summary: Log the packets fw's default deny drops, at a rate the firewall and the reader can afford, read them live from netfilter log group 1, and log each new connection to the published server.
+objectives:
+  - Explain why a firewall logs drops, and why the log needs a rate limit
+  - Add a rate-limited log rule in front of the default-deny policy and read it live with tcpdump on nflog
+  - Tell a log rule's prefix and group apart, and count what it saw
+  - Log the start of each new connection to a published server
+
+checks:
+  - name: "Task 1: fw logs dropped forward traffic to group 1, rate-limited, and logged the scan"
+    node: fw
+    via: sh
+    attack: "Port scan of pc1"
+    cmd: nft -j list chain inet fw forward
+    jq: '[.nftables[] | select(.rule) | .rule.expr | select(any(.[]; .log.group == 1) and any(.[]; .limit)) | .[] | select(.counter) | .counter.packets] | (length == 1 and .[0] > 0)'
+    equals: "true"
+    hint: nft list chain inet fw forward on fw. The last rule needs a limit, a counter and a log statement with group 1.
+  - name: "Task 2: fw logs new connections to the DMZ to group 2"
+    node: fw
+    via: sh
+    cmd: nft -j list chain inet fw outside_to_dmz
+    jq: '[.nftables[] | select(.rule) | .rule.expr | select(any(.[]; .log.group == 2) and any(.[]; .match.left.ct.key == "state" and .match.right == "new"))] | length == 1'
+    equals: "true"
+    hint: nft list chain inet fw outside_to_dmz on fw.

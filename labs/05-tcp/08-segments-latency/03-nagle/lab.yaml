@@ -1,0 +1,14 @@
+title: "Nagle and delayed ACK: small messages, slow answers"
+duration: 20
+summary: Find why a request that takes one round trip on paper takes three times as long, and fix it with one socket option.
+objectives:
+  - Explain Nagle's algorithm and delayed ACKs, and why together they stall a write-write-read exchange
+  - Say when TCP_NODELAY is the right fix and what it costs
+  
+checks:
+  - name: "Task 1: rpc answers in under 35 ms (one round trip is 20 ms)"
+    node: client
+    via: sh
+    cmd: rpc 192.168.2.10 12 | awk '/median/ {print ($6<35)?"fast":"slow"}'
+    contains: "fast"
+    hint: Read /etc/rpc.conf on client, then run rpc 192.168.2.10 and compare each round trip with 20 ms.

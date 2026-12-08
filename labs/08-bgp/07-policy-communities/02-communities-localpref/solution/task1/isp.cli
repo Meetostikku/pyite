@@ -1,0 +1,11 @@
+set / routing-policy community-set comm-cust member [ 65001:100 ]
+set / routing-policy community-set comm-peer member [ 65001:200 ]
+set / routing-policy community-set comm-transit member [ 65001:300 ]
+set / routing-policy policy import-cust statement 10 action bgp local-preference set 200
+set / routing-policy policy import-cust statement 10 action bgp communities add comm-cust
+set / routing-policy policy import-peer statement 10 action bgp local-preference set 150
+set / routing-policy policy import-peer statement 10 action bgp communities add comm-peer
+set / routing-policy policy import-transit statement 10 action policy-result accept
+set / routing-policy policy import-transit statement 10 action bgp local-preference set 100
+set / routing-policy policy import-transit statement 10 action bgp communities add comm-transit
+set / routing-policy policy import-transit default-action policy-result reject

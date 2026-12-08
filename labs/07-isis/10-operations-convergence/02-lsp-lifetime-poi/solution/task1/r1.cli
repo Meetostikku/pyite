@@ -1,0 +1,3 @@
+set / network-instance default protocols isis instance core poi-tlv true
+set / network-instance default protocols isis instance core timers lsp-lifetime 3600
+set / network-instance default protocols isis instance core timers lsp-refresh interval 1800

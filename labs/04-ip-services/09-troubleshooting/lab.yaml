@@ -1,0 +1,140 @@
+title: "IP services troubleshooting"
+level: intermediate
+duration: 75
+tags: [nat, acl, aaa, radius, ptp, troubleshooting, srlinux, frr]
+summary: Work four tickets on a small site, its NAT edge, guest filter, router logins and time service, from the symptom to the cause.
+objectives:
+  - Work from a ticket's symptom to its cause with captures, tables and the device's own state
+  - Read a translation table and a filter in the order the router reads them
+  - Test a login policy from the user's side and from the server's log
+  - Tell a clock that's wrong from a path that makes it look wrong
+
+topology:
+  nodes:
+    pc1: {kind: host, config: pc1.sh, label: "pc1 · staff", pos: [60, 60]}
+    guest: {kind: host, config: guest.sh, label: "guest · visitor Wi-Fi", pos: [60, 320]}
+    r1: {kind: srl, config: r1.cli, label: "r1 · site router", pos: [260, 190]}
+    edge: {kind: frr, config: edge.conf, label: "edge · NAT", pos: [460, 190], exec: ["ip route del default dev eth0", "nft add table ip edge", "nft add chain ip edge prerouting '{ type nat hook prerouting priority dstnat; }'", "nft add chain ip edge postrouting '{ type nat hook postrouting priority srcnat; }'", "nft add rule ip edge prerouting iifname eth2 ip daddr 203.0.113.20 dnat to 192.168.2.20", "nft add rule ip edge postrouting oifname eth2 ip saddr 192.168.0.0/16 snat to 203.0.113.2", "nft add rule ip edge postrouting oifname eth2 ip saddr 192.168.2.20 snat to 203.0.113.20"]}
+    web: {kind: host, config: web.sh, label: "web · the partner, on the Internet", pos: [660, 190]}
+    sw1: {kind: host, config: sw1.sh, label: "sw1 · operations switch", pos: [260, 400]}
+    noc: {kind: host, config: noc.sh, label: "noc · RADIUS, PTP grandmaster", pos: [120, 520]}
+    tick: {kind: host, config: tick.sh, label: "tick · trading server", pos: [400, 520]}
+  links:
+    - pc1:eth1 -- r1:e1-1
+    - r1:e1-2 -- edge:eth1
+    - guest:eth1 -- r1:e1-3
+    - r1:e1-4 -- sw1:eth1
+    - sw1:eth2 -- noc:eth1
+    - sw1:eth3 -- tick:eth1
+    - edge:eth2 -- web:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: staff LAN
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: e1-1}
+      - {ip: 192.168.1.10, node: pc1, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ edge
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: e1-2}
+      - {ip: 10.0.1.1, node: edge, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: guest Wi-Fi LAN
+    hosts:
+      - {ip: 192.168.3.1, node: r1, iface: e1-3}
+      - {ip: 192.168.3.10, node: guest, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: operations LAN (RADIUS udp 1812/1813, PTP udp 319/320)
+    hosts:
+      - {ip: 192.168.2.1, node: r1, iface: e1-4}
+      - {ip: 192.168.2.10, node: noc, iface: eth1}
+      - {ip: 192.168.2.20, node: tick, iface: eth1}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: outside, public addresses (edge .2 shared, .20 for tick)
+    hosts:
+      - {ip: 203.0.113.2, node: edge, iface: eth2}
+      - {ip: 203.0.113.20, node: edge, iface: eth2}
+      - {ip: 203.0.113.10, node: web, iface: eth1}
+
+checks:
+  - name: "Task 1: tick gets market data from the partner"
+    node: tick
+    via: sh
+    cmd: curl -s -m 3 http://203.0.113.10:8443/
+    contains: welcome 203.0.113.20
+    hint: "Ask web which address it sees (curl http://203.0.113.10:8000/ on tick), then follow tick's packet through edge."
+  - name: "Task 2: guests reach the Internet, and nothing on the internal networks"
+    node: guest
+    via: sh
+    cmd: 'curl -s -m 3 http://203.0.113.10:8000/ | grep -q "you are" && for t in 192.168.2.10/80 192.168.2.10/22 192.168.1.10/22; do ! timeout 3 bash -c "</dev/tcp/${t%/*}/${t#*/}" 2>/dev/null || exit 1; done && echo GUEST-OK'
+    contains: GUEST-OK
+    hint: "Try each kind of traffic from guest, not just one, and compare with the filter on r1's guest port."
+  - name: "Task 3: on r1, bob logs in through RADIUS and the emergency account is refused while RADIUS answers"
+    node: pc1
+    via: sh
+    cmd: 'try-login bob bob-lab-pass "show system aaa authentication session" | grep -q viewer && ! try-login emergency emergency-lab-pass | grep -q "Software Version" && echo CENTRAL'
+    contains: CENTRAL
+    hint: "Log in as emergency (Tests) and read noc's RADIUS log at the same moment. What did noc answer, and what did r1 do next?"
+  - name: "Baseline: r1 keeps its local emergency account as a fallback"
+    node: r1
+    cmd: info / system aaa authentication | as json
+    jq: '((.["authentication-method"] // []) | index("local") != null) and ([.user[]? | .username] | index("emergency") != null)'
+    equals: "true"
+    hint: "The emergency account must still work when RADIUS is down. Don't remove it or the local method."
+  - name: "Task 4: tick's PTP offset from the grandmaster is under 100 µs"
+    node: tick
+    via: sh
+    cmd: 'pmc -u -b 0 "GET PORT_DATA_SET" "GET CURRENT_DATA_SET" 2>/dev/null | awk "/portState/ {s=\$2} /offsetFromMaster/ {o=\$2} END {if (s == \"SLAVE\" && o < 100000 && o > -100000) print \"IN-SYNC\"; else print s, o}"'
+    contains: IN-SYNC
+    hint: "Compare tick's path delay with what ping says, and look at every device between noc and tick."
+
+  - name: "Baseline: pc1 reaches the Internet"
+    node: pc1
+    via: sh
+    cmd: curl -s -m 3 http://203.0.113.10:8000/
+    contains: you are 203.0.113.2
+    hint: "Is edge's shared address still translating the staff LAN?"
+
+tests:
+  - name: "tick asks the partner for market data"
+    node: tick
+    cmd: curl -s -m 3 http://203.0.113.10:8443/
+    description: The partner's service, port 8443.
+  - name: "tick asks web: what is my address?"
+    node: tick
+    cmd: curl -s -m 3 http://203.0.113.10:8000/
+    description: web answers with the source address it sees.
+  - name: "edge's NAT rules and translations"
+    node: edge
+    cmd: nft -a list table ip edge; conntrack -L -p tcp 2>/dev/null | tail -n 5
+    description: The rules in the order edge reads them, and the latest rows of the table.
+  - name: "guest tries the Internet and the internal networks"
+    node: guest
+    cmd: 'curl -s -m 3 http://203.0.113.10:8000/; for t in 192.168.2.10/80 192.168.2.10/22 192.168.1.10/22; do timeout 3 bash -c "</dev/tcp/${t%/*}/${t#*/}" 2>/dev/null && echo "TCP ${t%/*} port ${t#*/}: open" || echo "TCP ${t%/*} port ${t#*/}: blocked"; done; ping -c1 -W1 192.168.2.10 >/dev/null && echo "ping noc: answered" || echo "ping noc: blocked"'
+    description: What can a visitor reach?
+  - name: "bob logs in to r1"
+    node: pc1
+    cmd: try-login bob bob-lab-pass "show system aaa authentication session"
+    description: One password login as bob, through RADIUS.
+  - name: "emergency logs in to r1"
+    node: pc1
+    cmd: try-login emergency emergency-lab-pass
+    description: The local emergency account, with RADIUS up.
+  - name: "noc's RADIUS log"
+    node: noc
+    cmd: tail -n 8 /var/log/radius/radius.log
+    description: One line per login attempt.
+  - name: "tick's PTP state"
+    node: tick
+    cmd: tail -n 4 /var/log/ptp4l.log; pmc -u -b 0 'GET PARENT_DATA_SET' 'GET CURRENT_DATA_SET'
+    description: Offset and path delay, in nanoseconds, and the grandmaster tick follows.
+  - name: "tick pings noc"
+    node: tick
+    cmd: ping -c 5 -i 0.2 192.168.2.10
+    description: Five pings across sw1. Compare the round trip with PTP's path delay.

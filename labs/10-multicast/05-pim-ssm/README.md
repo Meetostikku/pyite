@@ -1,0 +1,616 @@
+# Source-specific multicast
+
+## Scenario
+
+A broadcaster sends its channels from one known server, `src` (`192.168.1.10`, `2001:db8:1::10`).
+Its viewers' set-top boxes ship with that address built in, so nobody ever needs to discover a
+source. The network has no rendezvous point (RP) at all: `r1`, `r2` and `r3` run Protocol
+Independent Multicast (PIM) and Open Shortest Path First (OSPF), and nothing else.
+
+`h1` is tuned to three channels: `232.1.1.1`, `239.232.1.1` and the IPv6 channel `ff3e::1:1`, each
+from `src`. None arrives. Meanwhile `rogue`, on `r2`'s other local area network (LAN), sends its own stream to
+`232.1.1.1` too. Your job: deliver all three channels without adding an RP, and check that `rogue`
+can't get onto `h1`'s screen.
+
+| Node | Role | Addresses |
+|---|---|---|
+| `src` | the broadcaster's server, always sending (16 kbit/s per channel) | `192.168.1.10/24`, `2001:db8:1::10/64` |
+| `r1` | the source's router (FRR) | lo `10.255.0.1`; eth1 `192.168.1.1/24`, `2001:db8:1::1/64` → src; eth2 `10.0.1.0/31`, `2001:db8:0:1::/127` → r2 |
+| `r2` | core router (FRR) | lo `10.255.0.2`; eth1 `10.0.1.1/31` → r1; eth2 `10.0.2.0/31` → r3; eth3 `192.168.2.1/24`, `2001:db8:2::1/64` → rogue |
+| `r3` | the receiver's router (FRR) | lo `10.255.0.3`; eth1 `10.0.2.1/31`, `2001:db8:0:2::1/127` → r2; eth2 `192.168.3.1/24`, `2001:db8:3::1/64` → h1 |
+| `rogue` | a second sender to `232.1.1.1` | `192.168.2.66/24` |
+| `h1` | a viewer that knows its source | `192.168.3.10/24`, `2001:db8:3::10/64` |
+
+## Concepts for this lab
+
+If you want the full background on Protocol Independent Multicast — Sparse Mode (PIM-SM), Reverse Path
+Forwarding (RPF), and Source-Specific Multicast (SSM), read `mcast-reading-pim-and-rpf`. Everything
+you need to run and understand this lab is taught here.
+
+### Why SSM removes the Rendezvous Point
+
+In **Any-Source Multicast (ASM)**, a receiver joins only a group `G` because it does not know which
+sources exist. That single unknown forces the entire Rendezvous Point (RP) machinery: `(*,G)` shared
+trees, First-Hop Router (FHR) Register encapsulation, Register-Stop, Shortest-Path Tree (SPT)
+switchover, `(S,G,rpt)` prunes, and inter-RP discovery.
+
+**Source-Specific Multicast (SSM)** (Request for Comments (RFC) 4607) starts from a simpler case —
+broadcast television, market data, software distribution — where the receiver application already
+knows the source's Internet Protocol (IP) address `S`. A channel is identified by the pair `(S,G)`,
+not by `G` alone:
+
+1. **Host signals `(S,G)`:** The receiver sends an Internet Group Management Protocol version 3
+   (IGMPv3) or Multicast Listener Discovery version 2 (MLDv2) report in `INCLUDE` mode naming both the
+   group and the exact source (`IS_IN` / `ALLOW` for `(S,G)`, RFC 4604 §2). Routers ignore `EXCLUDE`
+   reports — and therefore IGMPv2 reports — for SSM groups.
+2. **Router joins `(S,G)` directly:** The Last-Hop Router (LHR) looks up its Reverse Path Forwarding
+   (RPF) interface toward `S` and sends a PIM **Join `(S,G)`** straight to `S`, hop by hop (RFC 7761
+   §4.8). No `(*,G)` state is created, no RP is consulted, and the FHR never sends Registers.
+3. **Built-in source isolation:** Because `(src, 232.1.1.1)` and `(rogue, 232.1.1.1)` are distinct
+   channels, an unauthorized sender transmitting to `232.1.1.1` cannot reach receivers subscribed to
+   `src` — no router has joined `(rogue, 232.1.1.1)`.
+
+### Standard and custom SSM address ranges
+
+Every router along the path must agree on which prefixes are SSM; if one router treats a group as ASM
+it will look for an RP instead of forwarding the `(S,G)` Join:
+
+- **IPv4 SSM:** `232.0.0.0/8` is reserved globally by the Internet Assigned Numbers Authority (IANA)
+  (RFC 4607 §1) and is Free Range Routing (FRR)'s default. Configuring `ssm prefix-list` in FRR
+  *replaces* the default, so any custom range must repeat `232.0.0.0/8`.
+- **IPv6 SSM:** `ff3x::/32` (`ff` multicast prefix, flags `3` = `P=1, T=1` unicast-prefix-based, scope
+  `x` such as `e` for global, prefix length `0`, RFC 3306 §6). RFC 4607 §1 currently restricts
+  allocated SSM group IDs to `ff3x::/96` (bits 32–95 set to zero), leaving the low 32 bits as the
+  group ID.
+
+```figure
+type: header
+title: "IPv6 SSM address (RFC 3306 §6, RFC 4607 §1)"
+fields:
+  - {name: "Prefix", bits: 8, value: "0xff", about: "Fixed 11111111 prefix identifying an IPv6 multicast address"}
+  - {name: "Reserved", short: "0", bits: 1, value: 0, about: "Reserved flag bit, must be 0"}
+  - {name: "Embedded RP", short: "R", bits: 1, value: 0, about: "Must be 0 for SSM (no embedded Rendezvous Point)"}
+  - {name: "Prefix-based", short: "P", bits: 1, value: 1, highlight: true, about: "1 for unicast-prefix-based multicast (P=1, T=1 gives flags 3)"}
+  - {name: "Transient", short: "T", bits: 1, value: 1, about: "1 for transient/dynamic group (required when P=1)"}
+  - {name: "Scope", bits: 4, about: "Forwarding boundary (e.g. e = global in ff3e::1:1)"}
+  - {name: "Reserved", short: "Resv", bits: 8, value: 0, about: "Reserved by RFC 3306 §4, must be 0"}
+  - {name: "Prefix Length", short: "Plen", bits: 8, value: 0, highlight: true, about: "Zero marks an SSM address (RFC 3306 §6)"}
+  - {name: "Network Prefix", bits: 64, value: 0, about: "All zeros for SSM per RFC 4607 §1 (ff3x::/96)"}
+  - {name: "Group ID", bits: 32, about: "32-bit SSM group identifier (0001:0001 in ff3e::1:1)"}
+```
+
+### Reading the `show` output in this lab
+
+| Command | Column / Flag | Meaning |
+|---|---|---|
+| `show ip igmp groups` | `Mode` / `Srcs` / `V` | `INCL` (IGMPv3 `INCLUDE` mode), count of joined sources, IGMP version (`3`) |
+| `show ip igmp sources` | `Source` / `Timer` / `Fwd` | Requested source IP, remaining source membership timer, and `Y` if the router is forwarding `(S,G)` (`N` if the group is treated as ASM with no RP) |
+| `show ip pim group-type` | `SSM` / `ASM` | Whether this router classifies the group as source-specific or any-source |
+| `show ip mroute` / `show ipv6 mroute` | `Flags` | `S` Sparse, `C` directly Connected receiver, `F` FHR flag, `T` SPT-bit (packets arriving on SPT), `P` Pruned (no outgoing interface, e.g. `rogue` when unjoined) |
+| `show ipv6 mld joins` | `Group` / `Source` / `State` | Active IPv6 `(S,G)` memberships learned via MLDv2 (`JOIN`) |
+
+## Before you start
+
+- `mcast-reading-pim-and-rpf`: RPF, PIM-SM, and how SSM eliminates the RP.
+- `mcast-pim-sm`: the RP, the shared tree and the (S,G) shortest-path tree.
+- `mcast-igmp-mld`: IGMP and MLD reports and queries.
+
+## Part 1 — Naming the source: IGMP version 3
+
+### The idea
+
+In the last lab, `r3` knew only the group, so it had to ask the RP who sends it, and later switch to
+the source. Every step of that, the register, the shared tree, the switchover, exists because the
+receiver didn't know the source. If the receiver already knows it, all of that can go: its router
+joins (S,G) straight towards the source on the first try. That's **source-specific multicast
+(SSM)** (Request for Comments (RFC) 4607).
+
+It's the difference between asking at reception "is anyone here selling a bicycle?" and phoning the
+seller whose number you already have.
+
+### How it works
+
+1. **The receiver names the source.** Version 3 of the Internet Group Management Protocol (IGMP)
+   carries a source list per group. `h1`'s report says "for `232.1.1.1`, `INCLUDE` only
+   `192.168.1.10`" (RFC 3376 §4.2.12, RFC 4604 §2).
+2. **The router joins (S,G) at once.** `r3` looks up its Reverse Path Forwarding (RPF) interface
+   towards `192.168.1.10` and sends an (S,G) join there. Each router does the same, hop by hop, to
+   `r1` (RFC 7761 §4.8).
+3. **No RP, no register.** For groups in the SSM range, routers never build (\*,G) state, never
+   look up an RP, and the source's router never registers. Packets from any other source are
+   simply not on anyone's tree.
+
+The range matters because every router must agree that a group is SSM. IANA set aside
+`232.0.0.0/8` for IPv4 SSM, and IPv6 groups starting `ff3` (RFC 4607 §1, RFC 3306 §6). FRR applies
+the IPv4 range by default:
+
+```on:r2
+show ip pim group-type 232.1.1.1
+show ip pim group-type 239.232.1.1
+```
+
+```text
+Group type : SSM
+Group type : ASM
+```
+
+ASM is any-source multicast, the RP-based model of the last lab. Now look at `r3`:
+
+```on:r3
+show ip igmp interface
+show ip mroute
+```
+
+`eth2`, `h1`'s LAN, shows as `mtrc`: IGMP is off, so `r3` hasn't heard `h1` at all.
+
+**Predict:** once `r3` hears `h1`, which routers will hold state for `232.1.1.1`, and will any of
+it be (\*,G)?
+
+Step through the three steps from "How it works" as they will run after Task 1, or start the card
+and do Task 1 to see the real joins on the r2–r3 link:
+
+```show
+title: An (S,G) join, straight to the source
+text: Step through h1 naming its source and the joins that follow, with no RP anywhere.
+live:
+  link: r3:eth1
+  filter: pim
+  match: Join
+simulate:
+  - caption: "h1 sends an IGMP version 3 report that names the source: for 232.1.1.1, INCLUDE only 192.168.1.10. r3 now knows both the group and the source."
+    send:
+      - {path: [h1, r3], label: "v3 report: 232.1.1.1 from src", color: "#2b8a3e", pdu: {proto: IGMPv3 Membership Report, Source IP: 192.168.3.10, Destination IP: 224.0.0.22, Record: "ALLOW 232.1.1.1", Sources: 192.168.1.10}, tag: [Record, Sources]}
+  - caption: 232.1.1.1 is in the SSM range, so r3 looks up no RP. It finds its RPF interface towards 192.168.1.10, eth1, and sends an (S,G) join to r2 at once.
+    send:
+      - {path: [r3, r2], label: "join (src, 232.1.1.1)", color: "#1c7ed6", pdu: {proto: PIM Join/Prune, Upstream nbr: 10.0.2.0, Join: "(192.168.1.10, 232.1.1.1)", Holdtime: 210 s}, tag: [Join]}
+  - caption: r2 does the same, hop by hop, and joins towards r1, the source's router. Every router on the path holds (S,G) state, and none holds (*,G).
+    send:
+      - {path: [r2, r1], label: "join (src, 232.1.1.1)", color: "#1c7ed6", pdu: {proto: PIM Join/Prune, Upstream nbr: 10.0.1.0, Join: "(192.168.1.10, 232.1.1.1)", Holdtime: 210 s}, tag: [Join]}
+  - caption: src's packets flow down the tree to h1 from the very first one. r1 never registers, because there is no RP to register with.
+    send:
+      - {path: [src, r1, r2, r3, h1], label: "232.1.1.1 from src", color: "#e8590c", pdu: {proto: UDP multicast, Source IP: 192.168.1.10, Destination IP: 232.1.1.1}, tag: [Source IP]}
+```
+
+**Task 1.** Turn on IGMP (version 3 is FRR's default) on `r3`'s LAN interface:
+
+```on:r3
+configure terminal
+interface eth2
+ ip igmp
+exit
+end
+show ip igmp groups
+show ip igmp sources
+show ip mroute
+```
+
+```vendors
+junos:
+  cmd: show igmp group detail
+  doc: https://juniper.net/documentation/en_US/junos13.2/topics/reference/command-summary/show-igmp-group.html
+```
+
+Then look at `r2` and `r1`:
+
+```on:r2
+show ip mroute
+show ip pim join
+```
+
+```vendors
+junos:
+  cmd: show pim join
+  doc: https://juniper.net/documentation/en_US/junos13.1/topics/reference/command-summary/show-pim-join.html
+```
+
+### What happened
+
+```text
+r3: Interface        Group           Mode Timer    Srcs V Uptime
+    eth2             232.1.1.1       INCL --:--:--    1 3 00:00:12
+    eth2             239.232.1.1     INCL --:--:--    1 3 00:00:12
+
+    Interface        Group           Source          Timer Fwd Uptime
+    eth2             232.1.1.1       192.168.1.10    04:07   Y 00:00:12
+    eth2             239.232.1.1     192.168.1.10    04:07   N 00:00:12
+
+r2:  Source        Group      Flags  Proto  Input  Output  TTL
+     192.168.1.10  232.1.1.1  S      PIM    eth1   eth2    1
+     192.168.2.66  232.1.1.1  SFP    none   eth3   none    0
+```
+
+A capture of the report (**Watch IGMP and MLD on h1's LAN** in **Tests**) shows `[gaddr 232.1.1.1
+is_in, 1 source(s)]`: "my current state for this group is `INCLUDE` this one source". `r3` records the
+group in `INCL` mode with one source, and every router from `r3` to `r1` has a single (S,G) entry
+and no (\*,G). The first packet took the shortest path; there was no tree to switch from.
+
+`r2` also has an entry for `rogue`, `192.168.2.66`, because packets arrive from it. But its output
+is `none` and it is pruned (`P`): nobody joined `rogue`'s tree, so its packets die at `r2`. Run **Who
+reaches h1 on 232.1.1.1?**: every packet is from `192.168.1.10`.
+
+`239.232.1.1` was learned too, with the same source, but `Fwd N`: it's not in the SSM range, so `r3`
+treats it as any-source, wants an RP for it, has none, and forwards nothing.
+
+<details class="deeper"><summary>Going deeper: per-source timers, and how the box asks</summary>
+
+In `INCLUDE` mode the router keeps no group timer (hence `--:--:--` in `show ip igmp groups`).
+Each source in the list has its own timer instead, the `04:07` in `show ip igmp sources`, restarted
+to the group membership interval by every report that names it (RFC 3376 §6.2 and §6.4). When the
+last source's timer runs out, the group goes. That shows `r3` runs IGMP's default 125 s query
+interval here: 2 × 125 + 10 = 260 s, and 4 minutes 7 seconds was left when the output was taken.
+
+When a box stops wanting one source, it sends a `BLOCK` record for it. The router can't drop the
+source straight away, since another box may still want it, so it sends a **group-and-source-specific
+query** ("does anyone still want 232.1.1.1 from 192.168.1.10?") and lowers that source's timer to the
+last member query time. A box that still wants it answers with `IS_IN`, and the timer goes back up.
+
+On the box, the application asks by socket option: `IP_ADD_SOURCE_MEMBERSHIP` or the
+protocol-independent `MCAST_JOIN_SOURCE_GROUP` (RFC 3678). The kernel merges every socket's
+requests into one source list per group and per interface, and reports that list.
+
+</details>
+
+```show
+title: Three routers, three (S,G) entries, and rogue pruned at r2
+text: Step through Task 1 with the state each router builds.
+tables:
+  "232.1.1.1 state":
+    columns: [router, entry, in, out]
+    rows: []
+simulate:
+  - caption: IGMP comes up on r3's eth2. h1's report names the source, INCLUDE 192.168.1.10, for 232.1.1.1 and for 239.232.1.1.
+    send:
+      - {path: [h1, r3], label: "is_in {src} 232.1.1.1", color: "#2b8a3e", pdu: {proto: IGMPv3 Report, Source: 192.168.3.10, Destination: 224.0.0.22, Record: IS_IN (1), Group: 232.1.1.1, Sources: 192.168.1.10}}
+  - caption: 232.1.1.1 is in the SSM range, so r3 joins (S,G) out of eth1, its RPF interface toward 192.168.1.10. No (*,G), no RP lookup.
+    send:
+      - {path: [r3, r2], label: "join (src, 232.1.1.1)", color: "#7048e8", pdu: {proto: PIM Join/Prune, Type: "3", Upstream Nbr: 10.0.2.0, Group: 232.1.1.1, Joins: "192.168.1.10 (S)", Holdtime: 210 s}}
+    tables: {"232.1.1.1 state": {set: [[r3, "(src,G)", eth1, eth2]]}}
+  - caption: r2 repeats the join out of eth1 toward r1, and r1 starts forwarding.
+    send:
+      - {path: [r2, r1], label: "join (src, 232.1.1.1)", color: "#7048e8", pdu: {proto: PIM Join/Prune, Type: "3", Upstream Nbr: 10.0.1.0, Group: 232.1.1.1, Joins: "192.168.1.10 (S)"}}
+    tables: {"232.1.1.1 state": {set: [[r2, "(src,G)", eth1, eth2], [r1, "(src,G)", eth1, eth2]]}}
+  - caption: The first packet takes the shortest path; there is no tree to switch from.
+    send:
+      - {path: [src, r1, r2, r3, h1], label: "232.1.1.1 from src", color: "#e8590c"}
+  - caption: rogue sends to 232.1.1.1 too. r2 creates (rogue, G) with no output, flag P, and drops the packets.
+    send:
+      - {path: [rogue, r2], label: "232.1.1.1 from rogue", color: "#c92a2a", pdu: {proto: IPv4 UDP, Source: 192.168.2.66, Destination: 232.1.1.1}}
+      - {path: [r2, r3], label: rogue, color: "#c92a2a", at: 1, drop: nobody joined (rogue G)}
+    tables: {"232.1.1.1 state": {set: [[r2 (rogue), "(rogue,G) SFP", eth3, none]]}}
+  - caption: 239.232.1.1 is outside the default SSM range. r3 keeps the INCLUDE join but treats the group as any-source, finds no RP and forwards nothing, Fwd N.
+    ports: {r3:eth2: {text: "239.232.1.1 Fwd N", tone: warn}}
+```
+
+```quiz
+question: "After Task 1, which routers hold state for (192.168.1.10, 232.1.1.1), and is any of it (*,G)?"
+choices:
+  - text: "r3, r2 and r1 each hold one (S,G) entry; nobody holds (*,G)"
+    correct: true
+    why: "In SSM the receiver's router joins (S,G) straight toward the source, hop by hop, and never builds a shared tree."
+  - text: "Only r3, because there is no RP to join toward"
+    why: "The (S,G) Join travels hop by hop toward the source, so every router on the path creates state."
+  - text: "All three hold (*,G), plus (S,G) after switchover"
+    why: "There is no RP and no shared tree in SSM; there is nothing to switch from."
+```
+
+```quiz
+question: "rogue sends to 232.1.1.1, the same group h1 watches. Why doesn't it reach h1?"
+choices:
+  - text: "h1 named 192.168.1.10 as its source, so nobody joined (rogue, 232.1.1.1); r2 has no output for it"
+    correct: true
+    why: "In SSM a channel is the pair (S,G); the group number alone opens nothing."
+  - text: "r2 filters 192.168.2.66 with an access list"
+    why: "No filter is configured; the pruned entry (P, output none) is simply untouched by any join."
+  - text: "rogue's packets fail the RPF check"
+    why: "They arrive on r2's eth3, the RPF interface toward rogue, so RPF passes; there is just no tree to put them on."
+```
+
+## Part 2 — Choosing the SSM range
+
+### The idea
+
+`232.0.0.0/8` is the standard, but nothing forces an organisation to use it. The broadcaster's
+private channels live in `239.232.0.0/16`, inside the administratively scoped `239.0.0.0/8`, and
+its boxes already join them with a source. To make them SSM, every router on the path must agree.
+A router that disagrees treats the group as any-source and looks for an RP.
+
+```show
+title: The SSM range must match on every router
+text: Simulated. What happens if only r3 knows the new range.
+simulate:
+  - caption: h1 asks for (src, 239.232.1.1). r3 treats the group as SSM and joins (S,G) towards r2.
+    send:
+      - {from: r3, to: r2, label: "join (src, 239.232.1.1)", color: "#1c7ed6"}
+  - caption: r2 still treats 239.232.1.1 as any-source. It wants an RP for the group and has none.
+    send:
+      - {from: r2, to: r1, label: "join (src, 239.232.1.1)", color: "#c92a2a", drop: "ASM, no RP"}
+  - caption: With the same range on every router, the join reaches r1 and the channel flows.
+    send:
+      - {path: [r3, r2, r1], label: "join (src, 239.232.1.1)", color: "#1c7ed6"}
+      - {path: [src, r1, r2, r3, h1], label: "239.232.1.1", color: "#e8590c", at: 1.2}
+```
+
+**Predict:** you change the range on `r3` only. Does `h1` get `239.232.1.1`, and where does the
+state stop?
+
+**Task 2.** On every router, define the SSM range as `232.0.0.0/8` plus `239.232.0.0/16`. On `r1`:
+
+```on:r1
+configure terminal
+ip prefix-list SSM-RANGE seq 5 permit 232.0.0.0/8
+ip prefix-list SSM-RANGE seq 10 permit 239.232.0.0/16
+router pim
+ ssm prefix-list SSM-RANGE
+exit
+end
+show ip pim group-type 239.232.1.1
+```
+
+Do the same on `r2` and `r3`, then:
+
+```on:r3
+show ip igmp sources
+```
+
+```on:r1
+show ip mroute
+```
+
+### What happened
+
+`show ip pim group-type 239.232.1.1` now answers `SSM`, `r3`'s source entry flips to `Fwd Y`, and
+`r1` gains `192.168.1.10  239.232.1.1  SF  PIM  eth1  eth2`. The prefix list *replaces* the default
+range, which is why it repeats `232.0.0.0/8`; leave that line out and `232.1.1.1` would become
+any-source and stop.
+
+If only `r3` had the new range, its (S,G) join would reach `r2`, which would see an ASM group and
+try to use an RP that doesn't exist. Mismatched SSM ranges are a classic way to get a stream that
+works in one part of a network and not another.
+
+```show
+title: Task 2 on every router, and what if one is missed
+text: Step through r1 and r2 forgetting 232.0.0.0/8, then the correct list.
+tables:
+  "r2: group type":
+    columns: [group, type]
+    rows:
+      - [232.1.1.1, SSM]
+      - [239.232.1.1, ASM]
+simulate:
+  - caption: Suppose the prefix list held only 239.232.0.0/16. It replaces the default, so 232.1.1.1 turns into any-source on r2.
+    tables: {"r2: group type": {set: [[232.1.1.1, "ASM (no RP)"], [239.232.1.1, SSM]]}}
+    send:
+      - {path: [src, r1, r2], label: "232.1.1.1", color: "#e8590c"}
+      - {path: [r2, r3], label: "232.1.1.1", color: "#c92a2a", at: 1.2, drop: ASM with no RP}
+  - caption: With 232.0.0.0/8 and 239.232.0.0/16 both in SSM-RANGE on every router, both groups are SSM everywhere.
+    tables: {"r2: group type": {set: [[232.1.1.1, SSM], [239.232.1.1, SSM]]}}
+  - caption: r3's join for (src, 239.232.1.1) now passes r2 and reaches r1, which starts forwarding, and r3's source entry flips to Fwd Y.
+    send:
+      - {path: [r3, r2, r1], label: "join (src, 239.232.1.1)", color: "#7048e8", pdu: {proto: PIM Join/Prune, Type: "3", Group: 239.232.1.1, Joins: "192.168.1.10 (S)"}}
+      - {path: [src, r1, r2, r3, h1], label: "239.232.1.1", color: "#e8590c", at: 1.4}
+    ports: {r3:eth2: {text: "239.232.1.1 Fwd Y", tone: ok}}
+```
+
+```quiz
+question: "Why does SSM-RANGE repeat `232.0.0.0/8` when that is already FRR's default?"
+choices:
+  - text: "`ssm prefix-list` replaces the default range, so leaving it out would turn 232.1.1.1 into any-source"
+    correct: true
+    why: "With no RP in this network, an any-source 232.1.1.1 would stop flowing."
+  - text: "It's harmless duplication for documentation"
+    why: "It is required: the list defines the whole range."
+  - text: "IANA requires every router to list 232.0.0.0/8"
+    why: "IANA reserves the range; it's FRR's replace behaviour that makes the line necessary."
+```
+
+```quiz
+question: "Only r3 gets the new range. Where does the (src, 239.232.1.1) join stop?"
+choices:
+  - text: "At r2, which still treats the group as any-source and wants an RP it doesn't have"
+    correct: true
+    why: "Every router on the path must agree a group is SSM; mismatches give streams that work in one part of the network only."
+  - text: "It reaches r1, since joins are forwarded regardless of range"
+    why: "r2 classifies the group itself; as ASM it won't forward a source join without an RP."
+  - text: "At r3, which won't send it"
+    why: "r3 has the new range, so it sends the (S,G) join; r2 is the router that disagrees."
+```
+
+## Part 3 — IPv6, and the stranger on your group
+
+### The idea
+
+Multicast Listener Discovery (MLD) version 2 is IGMP version 3 for IPv6, with the same source list
+(RFC 3810 §5.2). IPv6 groups encode SSM in the address itself: `ff3e::1:1` starts with `ff`, then flags
+`3` (`P=1, T=1`, unicast-prefix-based with prefix length `0`, which RFC 3306 §6 reserves for SSM), then
+scope `e` (global). RFC 4607 §1 allocates `ff3x::/32` for IPv6 SSM and assigns current group IDs from
+`ff3x::/96` (keeping bits 32–95 zero), so `ff3e::1:1` is recognised as SSM on every router without any
+configuration.
+
+```mermaid
+block-beta
+  columns 4
+  a["ff: multicast"] b["3: flags"] c["e: scope"] d["::1:1 group ID"]
+```
+
+**Predict:** `h1`'s box already asks for (`2001:db8:1::10`, `ff3e::1:1`). What is the one thing
+missing for it to arrive, given that no router has an IPv6 SSM range configured?
+
+**Task 3.** Turn on MLD on `r3`'s LAN interface:
+
+```on:r3
+configure terminal
+interface eth2
+ ipv6 mld
+exit
+end
+show ipv6 mld joins
+show ipv6 mroute
+```
+
+```vendors
+junos:
+  cmd: show mld group detail
+  doc: https://juniper.net/documentation/en_US/junos13.1/topics/reference/command-summary/show-mld-group.html
+```
+
+### What happened
+
+```text
+ff3e::1:1                       2001:db8:1::10                  JOIN
+
+ Source          Group      Flags  Proto  Input  Output  TTL  Uptime
+ 2001:db8:1::10  ff3e::1:1  SC     MLD    eth1   eth2    1    00:00:15
+```
+
+The same story as Task 1, in IPv6: one (S,G) entry per router, no RP, no (\*,G). `show ipv6 pim
+group-type ff3e::1:1` on any router says `SSM` without any prefix list.
+
+### What if the viewer asks for the stranger?
+
+SSM doesn't block `rogue`; it delivers exactly what each receiver names. Ask for `rogue` as the
+source, with **Join a channel from the wrong source (8 s)** in **Tests**, then look at `r2`:
+
+```on:r2
+show ip mroute 232.1.1.1
+```
+
+```text
+ 192.168.1.10  232.1.1.1  ST     PIM    eth1   eth2    1    00:01:18
+ 192.168.2.66  232.1.1.1  SFT    PIM    eth3   eth2    1    00:02:39
+```
+
+Now `rogue`'s (S,G) has an output, and its packets reach `h1`. In SSM a channel is the pair (S,G),
+not G: (`src`, `232.1.1.1`) and (`rogue`, `232.1.1.1`) are two different channels that happen to
+share a group number. Your viewers get the stranger only if their own box asks for it. Once the test
+ends, `h1` sends an IGMPv3 leave (`BLOCK` / `TO_IN`), `r3` confirms nobody else wants `rogue` after its
+2-second last-member query, and `r3` immediately sends a PIM Prune so `r2` drops `eth2` back to `SFP`
+within a few seconds.
+
+With any-source multicast it is different: anyone who can send to the group reaches every receiver
+through the RP, and the receivers can't say no. That's the main security argument for SSM.
+
+<details class="deeper"><summary>Going deeper: what SSM protects against, and what it doesn't</summary>
+
+A stranger can't simply pretend to be `src` either. If `rogue` sent packets with `192.168.1.10` as
+the source address, they would reach `r2` on `eth3`, but `r2`'s route to `192.168.1.10` points out
+of `eth1`, so the RPF check drops them. Only a device on `src`'s own LAN, or on a link along the
+tree's path, could inject packets that pass every RPF check on the way to `h1`.
+
+SSM doesn't limit how much state receivers can create. A box that asks for thousands of (S,G)
+channels makes every router on the paths to those sources hold an entry for each, and an IGMP report
+costs the box almost nothing. Routers therefore offer limits per interface (FRR's `ip igmp max-groups` and
+`ip igmp max-sources`, Cisco IOS's `ip igmp limit`), or a filter of permitted (S,G) channels, much as
+operators limit groups per port in any-source multicast.
+
+</details>
+
+```show
+title: MLDv2 names an IPv6 source
+text: Step through Task 3, with ff3e::1:1 recognised as SSM from its address alone.
+simplifies: The IPv6 PIM join is drawn as one message per hop.
+simulate:
+  - caption: MLD comes up on r3's eth2. h1's MLDv2 report, sent to ff02::16 from its link-local address, includes one source, 2001:db8:1::10.
+    send:
+      - {path: [h1, r3], label: "MLDv2 is_in", color: "#2b8a3e", pdu: {proto: MLDv2 Report, Type: "143", Destination: "ff02::16", Record: IS_IN (1), Group: "ff3e::1:1", Sources: "2001:db8:1::10"}}
+  - caption: Flags 3 with prefix length 0 mark ff3e::1:1 as SSM on every router, with no prefix list. r3 joins (S,G) out of eth1.
+    send:
+      - {path: [r3, r2, r1], label: "join (S,G) IPv6", color: "#7048e8", pdu: {proto: PIMv6 Join/Prune, Destination: "ff02::d", Group: "ff3e::1:1", Joins: "2001:db8:1::10 (S)"}}
+  - caption: The IPv6 channel flows on its own (S,G) tree.
+    send:
+      - {path: [src, r1, r2, r3, h1], label: "ff3e::1:1", color: "#e8590c"}
+```
+
+```show
+title: The viewer asks for the stranger
+text: Step through the Join a channel from the wrong source test.
+tables:
+  "r2: 232.1.1.1":
+    columns: [source, flags, out]
+    rows:
+      - [192.168.1.10, ST, eth2]
+      - [192.168.2.66, SFP, none]
+simulate:
+  - caption: h1's box now names rogue, 192.168.2.66, as a source for 232.1.1.1.
+    send:
+      - {path: [h1, r3], label: "allow {rogue}", color: "#2b8a3e", pdu: {proto: IGMPv3 Report, Record: ALLOW (5), Group: 232.1.1.1, Sources: 192.168.2.66}}
+  - caption: r3 joins (rogue, G) toward r2, the RPF neighbor for 192.168.2.0/24, and r2 adds eth2 to that entry's output.
+    send:
+      - {path: [r3, r2], label: "join (rogue, 232.1.1.1)", color: "#7048e8", pdu: {proto: PIM Join/Prune, Type: "3", Group: 232.1.1.1, Joins: "192.168.2.66 (S)"}}
+    tables: {"r2: 232.1.1.1": {set: [[192.168.2.66, SFT, eth2]]}}
+  - caption: rogue's stream reaches h1, because h1 asked for it.
+    send:
+      - {path: [rogue, r2, r3, h1], label: "from rogue", color: "#c92a2a"}
+  - caption: The test ends. h1 blocks rogue, r3 waits out its 2 s last-member query and prunes, and r2 goes back to SFP.
+    send:
+      - {path: [h1, r3], label: "block {rogue}", color: "#868e96", pdu: {proto: IGMPv3 Report, Record: BLOCK (6), Group: 232.1.1.1, Sources: 192.168.2.66}}
+      - {path: [r3, r2], label: "prune (rogue, G)", color: "#c92a2a", at: 2}
+    tables: {"r2: 232.1.1.1": {set: [[192.168.2.66, SFP, none]]}}
+```
+
+```quiz
+question: "Why does `ff3e::1:1` work as SSM with no prefix list on any router?"
+choices:
+  - text: "Its flags 3 and prefix length 0 put it in ff3x::/32, the IPv6 SSM range every router recognises by default"
+    correct: true
+    why: "IPv6 encodes SSM in the address itself (RFC 3306 §6, RFC 4607 §1)."
+  - text: "IPv6 has no any-source multicast"
+    why: "It does; groups such as ff05::1:1 are any-source and need an RP."
+  - text: "The e scope makes it SSM"
+    why: "e means global scope; the flags and prefix length mark SSM."
+```
+
+```quiz
+question: "h1 asks for (rogue, 232.1.1.1) and rogue's stream arrives. What does that show about SSM's protection?"
+choices:
+  - text: "SSM delivers exactly the (S,G) channels a receiver names; a stranger arrives only if the receiver asks for it"
+    correct: true
+    why: "With any-source multicast, anyone sending to G reaches every receiver via the RP and receivers can't refuse."
+  - text: "SSM's protection is broken by design"
+    why: "The receiver chose the source; nobody else's box got rogue's stream."
+  - text: "r2 should have blocked 192.168.2.66 anyway"
+    why: "SSM doesn't block sources; it only forwards what was joined."
+```
+
+## Implementation notes
+
+- **`ssm prefix-list` replaces the default.** FRR's default IPv4 range is `232.0.0.0/8`; a prefix
+  list defines the whole range, so include `232.0.0.0/8` in it. IPv6 has its own `ssm prefix-list`
+  under `router pim6`.
+- **A source join in an ASM group.** FRR keeps an IGMP version 3 `INCLUDE` join for an ASM group
+  (`Fwd N` in `show ip igmp sources`) but forwards nothing without an RP. Other implementations
+  may join (S,G) for it anyway, so don't rely on this to keep a group off the network.
+- **`rogue`'s pruned entry.** `r2` keeps (S,G) state for every source it sees, even with no
+  receivers, and marks it `F` (it would register in ASM). It does no harm and expires when `rogue`
+  stops.
+
+## Verify
+
+```console
+labctl check mcast-pim-ssm
+```
+
+## Further consideration
+
+1. SSM needs every receiver to know its source. How would a receiver learn the source address in
+   practice (a channel list, a session description, Domain Name System lookups), and what happens
+   when the broadcaster moves the server?
+2. A television operator wants a backup head-end at another site. With SSM, how do the boxes fail
+   over, and what does that cost compared with any-source multicast and an anycast RP?
+3. Some old set-top boxes speak only IGMP version 2. What would you need on the router to serve
+   them SSM channels, and what risk does that bring back?
+4. When would you still choose any-source multicast over SSM?
+
+## Reference
+
+- [RFC 4607 §1, §3](https://www.rfc-editor.org/rfc/rfc4607): source-specific multicast, channels (S,G), the 232/8 and ff3x::/96 ranges (Parts 1–3)
+- [RFC 4604 §2](https://www.rfc-editor.org/rfc/rfc4604#section-2): IGMP version 3 and MLD version 2 for SSM (Part 1)
+- [RFC 3376 §4.2.12](https://www.rfc-editor.org/rfc/rfc3376#section-4.2.12): IGMP version 3 group record types, `is_in` (Part 1)
+- [RFC 7761 §4.8](https://www.rfc-editor.org/rfc/rfc7761#section-4.8): PIM sparse mode for SSM: no (\*,G), no RP, no register (Part 1)
+- [RFC 3306 §6](https://www.rfc-editor.org/rfc/rfc3306#section-6): unicast-prefix-based IPv6 groups and the SSM range (Part 3)
+- [RFC 3810 §5.2](https://www.rfc-editor.org/rfc/rfc3810#section-5.2): MLD version 2 reports and source lists (Part 3)
+- [FRR: PIM](https://docs.frrouting.org/en/latest/pim.html): `ssm prefix-list`, `show ip pim group-type`, `show ip igmp sources` (Tasks 1 and 2)
+- [FRR: PIMv6](https://docs.frrouting.org/en/latest/pimv6.html): `ipv6 mld`, `show ipv6 mld joins` (Task 3)
+- [RFC 3376 §6.2, §6.4](https://www.rfc-editor.org/rfc/rfc3376#section-6.4): per-source timers in INCLUDE mode, BLOCK records and group-and-source-specific queries
+- [RFC 3678](https://www.rfc-editor.org/rfc/rfc3678): socket interfaces for source filters, `IP_ADD_SOURCE_MEMBERSHIP` and `MCAST_JOIN_SOURCE_GROUP`
+- [FRR PIM documentation](https://docs.frrouting.org/en/latest/pim.html): `ip igmp max-groups`, `ip igmp max-sources`
+- [Cisco IOS XE 17, "Mroute Limit and IGMP Limit"](https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/multicast/multicast-configuration-guide/mroute-limit-and-igmp-limit.html): `ip igmp limit` per interface

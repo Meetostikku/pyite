@@ -1,0 +1,13 @@
+title: Route Flap Damping (RFC 2439) and modern operational reality
+duration: 15
+summary: Configure Route Flap Damping on FRR, verify its penalty decay parameters, and evaluate why RFC 7196 warns against legacy thresholds.
+objectives:
+  - Configure Route Flap Damping parameters on FRR and calculate penalty decay times
+  - Explain why legacy RFC 2439 thresholds caused outages and how RFC 7196 fixes them
+
+checks:
+  - name: "Task 1: pe2 enables Route Flap Damping (15 / 750 / 2000 / 60)"
+    node: pe2
+    cmd: show bgp ipv4 unicast dampening parameters
+    regex: 'Half-life time: 15 min[\s\S]*Reuse penalty: 750[\s\S]*Suppress penalty: 2000'
+    hint: Check `show bgp ipv4 unicast dampening parameters` on pe2; configure `bgp dampening 15 750 2000 60` under ipv4 unicast.

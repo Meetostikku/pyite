@@ -1,0 +1,12 @@
+type: reading
+title: "IS-IS hierarchy: levels, areas, ATT bit, leaking, and summarization"
+level: advanced
+duration: 20
+tags: [isis, levels, l1, l2, att-bit, route-leaking, up-down-bit, summarization]
+summary: How IS-IS divides large networks into Level 1 areas and a Level 2 backbone, why area borders sit on links, how the ATT bit causes suboptimal exits, and how RFC 5302 route leaking and L1-to-L2 summarization fix them without loops.
+objectives:
+  - Contrast IS-IS link-based area boundaries with OSPF router-based Area Border Routers (ABRs)
+  - Predict which adjacencies form from the L1, L2, and L1/L2 compatibility matrix
+  - Explain how the Attached (ATT) bit builds an L1 default route and why it can cause suboptimal inter-area exits
+  - Trace RFC 5302 L2-to-L1 route leaking and explain how the Up/Down bit prevents inter-level routing loops
+  - Explain L1-to-L2 area summarization, lowest-component metric inheritance, and partitioned-area blackhole risks

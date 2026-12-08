@@ -1,0 +1,648 @@
+# VXLAN encapsulation and EVPN Layer 2
+
+A routed Clos underlay eliminates Spanning Tree Protocol (STP) and unlocks full Equal-Cost Multi-Path (ECMP) bandwidth, but it introduces a new constraint: every rack is now a separate Layer 3 (L3) subnet. Many data center workloads—clustered databases, live virtual machine migrations, and multi-rack tenant Local Area Networks (LANs)—still require two servers in different racks to share one Layer 2 (L2) broadcast domain. **Virtual Extensible LAN (VXLAN)** provides the data-plane tunnel, and **Ethernet Virtual Private Network (EVPN)** provides the control plane that tells switches where every host lives.
+
+## Separating the overlay from the underlay
+
+An **overlay** stretches virtual networks on top of an existing Internet Protocol (IP) fabric without asking the spines to learn a single server Media Access Control (MAC) address or tenant subnet.
+
+Think of sending a sealed letter inside a courier pouch. The server writes an ordinary Ethernet frame addressed to another server. The ingress leaf—acting as a **VXLAN Tunnel Endpoint (VTEP)**—drops that entire frame inside an outer User Datagram Protocol (UDP) and IP packet addressed from its own loopback (`10.255.0.11`) to the remote leaf's loopback (`10.255.0.12`). The spines read only the outer IP addresses and route the pouch like any other IP packet. The egress leaf opens the pouch and delivers the untouched Ethernet frame to the destination server.
+
+Because the spines stay completely stateless with respect to tenants, you can add thousands of virtual networks without touching a single spine configuration.
+
+```show
+title: The courier pouch, hop by hop
+text: h1 sends one frame to h2 in the same virtual LAN, across the routed fabric.
+simplifies: One frame and one spine; ARP and the EVPN routes that taught leaf1 where h2 is are assumed done.
+stage:
+  nodes:
+    spine1: [300, 40]
+    spine2: [700, 40]
+    leaf1: {at: [300, 220], label: VTEP 10.255.0.11}
+    leaf2: {at: [700, 220], label: VTEP 10.255.0.12}
+    h1: {at: [300, 380], kind: host}
+    h2: {at: [700, 380], kind: host}
+  links: [leaf1-spine1, leaf1-spine2, leaf2-spine1, leaf2-spine2, h1-leaf1, h2-leaf2]
+simulate:
+  - caption: h1 sends an ordinary Ethernet frame, destination MAC h2's. It knows nothing about the fabric.
+    send: [{from: h1, to: leaf1, label: "frame · dst MAC h2", color: "#e8590c"}]
+  - caption: leaf1, the ingress VTEP, puts the whole frame inside outer UDP and IP headers, source address 10.255.0.11, destination address 10.255.0.12.
+    ports: {leaf1:h1: {text: encapsulate, tone: info}}
+    send: [{from: leaf1, to: spine1, label: "outer .11 → .12", color: "#1c7ed6"}]
+  - caption: spine1 routes on the outer destination address alone. It holds no server MACs and no tenant subnets.
+    send: [{from: spine1, to: leaf2, label: "outer .11 → .12", color: "#1c7ed6"}]
+  - caption: leaf2, the egress VTEP, removes the outer headers and delivers the untouched frame out its egress interface toward h2.
+    ports: {leaf2:h2: {text: decapsulate, tone: info}}
+    send: [{from: leaf2, to: h2, label: "frame · dst MAC h2", color: "#e8590c"}]
+```
+
+```quiz
+question: "A new tenant with 500 virtual networks is added to the fabric. What has to change on the spines?"
+choices:
+  - text: "Nothing; spines only route between VTEP loopbacks"
+    correct: true
+    why: "Tenant MACs and subnets live inside the VXLAN pouch, which spines never open."
+  - text: "Each spine needs the 500 new VLANs"
+    why: "That would be a layer 2 fabric; here spines carry only outer IP packets between leaves."
+  - text: "Each spine must learn the tenant's server MACs"
+    why: "Only the leaves (VTEPs) learn server MACs; the spines see leaf loopback addresses."
+```
+
+## The VXLAN packet format
+
+Classic Institute of Electrical and Electronics Engineers (IEEE) 802.1Q Virtual LAN (VLAN) tags are 12 bits wide (at most 4,094 segments) and cannot cross Layer 3 boundaries. **VXLAN** (Request for Comments (RFC) 7348 §5) solves both limits by adding a 50-byte encapsulation wrapper around the original Ethernet frame:
+
+```mermaid
+block-beta
+  columns 5
+  OE["Outer Eth<br/>14 B"] OI["Outer IPv4<br/>20 B<br/>VTEP→VTEP"] OU["Outer UDP<br/>8 B<br/>dst 4789"] VX["VXLAN<br/>8 B<br/>I=1 · VNI"] IN["Inner L2 Frame<br/>src/dst MAC + payload"]
+```
+
+```figure
+type: header
+title: VXLAN header (RFC 7348 §5), carrying VNI 10010
+fields:
+  - {name: Reserved flags, short: R, bits: 4, about: "Reserved flag bits, sent as zero"}
+  - {name: I flag, short: I, bits: 1, value: 1, about: "Set to 1 when the VNI field is valid"}
+  - {name: Reserved flag bits, short: R, bits: 3, about: "Reserved flag bits, sent as zero"}
+  - {name: Reserved, bits: 24, about: "Reserved, sent as zero"}
+  - {name: VXLAN Network Identifier, short: VNI, bits: 24, value: 10010, highlight: true, about: "Which Layer 2 segment the inner frame belongs to"}
+  - {name: Reserved bits, short: R, bits: 8, about: "Reserved, sent as zero"}
+```
+
+Every field in the wrapper has a specific job:
+
+- **Outer Ethernet (14 bytes):** Hop-by-hop framing between the leaf and its directly attached spine, rewritten at every Layer 3 hop.
+- **Outer IPv4 (20 bytes):** Source IP is the ingress VTEP loopback (`10.255.0.11`); destination IP is the egress VTEP loopback (`10.255.0.12`).
+- **Outer UDP (8 bytes):** Destination port is always **4789** (IANA-assigned for VXLAN, RFC 7348 §5). The **source port** is *not* fixed: the ingress VTEP hashes the inner frame's headers (inner MACs, IPs, and ports) into an ephemeral port (typically `49152–65535`). Because spines hash the outer 5-tuple for ECMP, varying the outer UDP source port spreads different server flows inside the *same* VXLAN tunnel evenly across every spine.
+- **VXLAN header (8 bytes):** One byte of flags where bit 4 (0-indexed from most significant bit, value `0x08`) is the **`I` flag**, always set to `1` to mark a valid VNI; three reserved zero bytes; the **24-bit VXLAN Network Identifier (VNI)** supporting up to 16,777,216 isolated segments (for example, VNI `10010`); and one trailing reserved zero byte.
+
+```show
+title: The outer UDP source port spreads one tunnel across both spines
+text: Two different server conversations between the same two VTEPs.
+simplifies: Hash results are made up; the destination port 4789 never changes.
+stage:
+  nodes:
+    spine1: [300, 40]
+    spine2: [700, 40]
+    leaf1: {at: [300, 220], label: VTEP 10.255.0.11}
+    leaf2: {at: [700, 220], label: VTEP 10.255.0.12}
+    h1: {at: [300, 380], kind: host}
+    h2: {at: [700, 380], kind: host}
+  links: [leaf1-spine1, leaf1-spine2, leaf2-spine1, leaf2-spine2, h1-leaf1, h2-leaf2]
+simulate:
+  - caption: Both conversations travel between the same pair of VTEPs, outer source 10.255.0.11 and destination 10.255.0.12. If the outer UDP ports were fixed, every packet would hash the same way.
+  - caption: leaf1 hashes flow A's inner headers into outer source port 51012. The spines' ECMP hash puts that on spine1.
+    send: [{path: [h1, leaf1, spine1, leaf2, h2], label: "flow A · sport 51012", color: "#e8590c"}]
+  - caption: Flow B's inner headers give source port 60457, and its outer 5-tuple hashes onto spine2. One tunnel, both spines busy.
+    send: [{path: [h1, leaf1, spine2, leaf2, h2], label: "flow B · sport 60457", color: "#c2255c"}]
+```
+
+### MTU overhead
+
+Adding 14 + 20 + 8 + 8 = **50 bytes** (or 54 bytes if the outer link carries an 802.1Q tag, and 70 bytes over IPv6) means a standard 1,500-byte server frame becomes a 1,550-byte outer packet. RFC 7348 §4.3 states that VTEPs MUST NOT fragment VXLAN packets; spines drop oversized frames if the underlay Maximum Transmission Unit (MTU) is left at 1,500 bytes. Production fabrics therefore configure jumbo frames (9,000–9,216 bytes) on all leaf-spine underlay links.
+
+<details class="deeper"><summary>Going deeper: the rest of RFC 7348's rules for the envelope</summary>
+
+- **UDP checksum.** Over IPv4 the outer UDP checksum *should* be sent as zero (RFC 7348 §5), so VTEPs don't have to compute a checksum over the whole frame; the inner frame carries its own protection. Over IPv6 a zero checksum is only allowed under the conditions of RFC 6935 and RFC 6936.
+- **Outer TTL and DSCP.** The outer IP header gets its own Time to Live, decremented by every spine, so a routing loop in the underlay can't keep a VXLAN packet alive forever. Some VTEPs can copy the inner packet's Differentiated Services Code Point (DSCP) to the outer header, so the spines can apply quality of service to traffic they can't otherwise see into; RFC 7348 leaves this to the implementation.
+- **Inner VLAN tags.** RFC 7348 §6.1 says a VTEP should drop inner frames carrying an 802.1Q tag unless configured otherwise: the VNI replaces the VLAN, and the access port's VLAN is removed before encapsulation.
+- **Who else does this.** VXLAN's 8-byte header has room for nothing but the VNI. Generic Network Virtualization Encapsulation (Geneve, RFC 8926) uses the same UDP idea with extensible options and is the default in several cloud and hypervisor networks; EVPN can signal either (RFC 8365 covers VXLAN, Network Virtualization using Generic Routing Encapsulation (GRE), and Multiprotocol Label Switching (MPLS) over GRE).
+
+</details>
+
+```show
+title: 1,500 + 50 does not fit in 1,500
+text: h1 sends a full-size 1,500-byte packet with the underlay links still at MTU 1,500.
+simplifies: Only the leaf1–spine1 link is shown at the low MTU; the rest is the same.
+stage:
+  nodes:
+    spine1: [300, 40]
+    spine2: [700, 40]
+    leaf1: {at: [300, 220], label: VTEP 10.255.0.11}
+    leaf2: {at: [700, 220], label: VTEP 10.255.0.12}
+    h1: {at: [300, 380], kind: host}
+    h2: {at: [700, 380], kind: host}
+  links: [leaf1-spine1, leaf1-spine2, leaf2-spine1, leaf2-spine2, h1-leaf1, h2-leaf2]
+start:
+  ports: {leaf1:spine1: {text: MTU 1500, tone: warn}}
+simulate:
+  - caption: A small ping, 100 bytes, becomes 150 bytes with the VXLAN wrapper and crosses the fabric fine.
+    send: [{path: [h1, leaf1, spine1, leaf2, h2], label: "150 B outer", color: "#2b8a3e"}]
+  - caption: A full 1,500-byte frame becomes a 1,550-byte outer packet. VTEPs must not fragment VXLAN, and the link can't carry it, so it is dropped.
+    send: [{path: [h1, leaf1, spine1], label: "1550 B outer", color: "#e8590c", drop: "exceeds MTU 1500"}]
+  - caption: With jumbo frames on the underlay links the same packet fits easily.
+    ports: {leaf1:spine1: {text: MTU 9214, tone: ok}}
+    send: [{path: [h1, leaf1, spine1, leaf2, h2], label: "1550 B outer", color: "#e8590c"}]
+```
+
+```quiz
+question: "Small pings between h1 and h2 work across VXLAN, but large file transfers stall. What is the likely cause?"
+choices:
+  - text: "The underlay MTU is 1,500, so full-size frames plus the 50-byte wrapper are dropped"
+    correct: true
+    why: "Small packets fit after encapsulation; 1,500-byte ones become 1,550 and VTEPs must not fragment them."
+  - text: "A Route Target mismatch"
+    why: "An RT mismatch would stop the remote MAC being learned at all, so small pings would fail too."
+  - text: "The spines don't know the VNI"
+    why: "Spines never need the VNI; only the VTEPs read it."
+```
+
+```quiz
+question: "Why does leaf1 vary the outer UDP source port instead of always using 4789?"
+choices:
+  - text: "So spines hashing the outer 5-tuple spread different flows of one tunnel across their uplinks"
+    correct: true
+    why: "Every packet in the tunnel shares outer IP addresses; the source port is what gives ECMP something to hash on."
+  - text: "So leaf2 can tell which VNI the frame belongs to"
+    why: "The VNI is in the VXLAN header; the source port carries no meaning to leaf2."
+  - text: "Because 4789 is reserved for the destination and can't appear twice"
+    why: "Nothing forbids it; the source port varies on purpose, for load spreading."
+```
+
+## Why EVPN replaced flood-and-learn VXLAN
+
+RFC 7348 originally described VXLAN with no control plane at all: leaves discovered remote MAC addresses by flooding unknown unicast and broadcast frames over underlay IP multicast groups and learning source MACs from the outer IP header of incoming VXLAN packets. That approach had three major drawbacks: it required running Protocol Independent Multicast (PIM) across the entire underlay, it flooded every unknown destination across the fabric, and it offered no loop-free active-active multihoming.
+
+**Border Gateway Protocol (BGP) EVPN** (RFC 7432 and RFC 8365) replaces data-plane flood-and-learn with a **Multiprotocol BGP (MP-BGP)** control plane using **Address Family Identifier (AFI) 25 (Layer 2 Virtual Private Network (L2VPN))** and **Subsequent Address Family Identifier (SAFI) 70 (EVPN)**. Instead of flooding frames to find a host, each leaf learns local host MACs on its access ports and advertises them in BGP `UPDATE` messages. Every remote leaf installs the MAC-to-VTEP mapping before the first packet even leaves the remote server.
+
+```show
+title: Flood-and-learn versus EVPN for h2's first frame
+text: h2 sends to h1 before either leaf has seen traffic from the other.
+simplifies: The flood-and-learn half is shown with unicast copies instead of an underlay multicast group.
+stage:
+  nodes:
+    spine1: {at: [500, 40], label: route reflector}
+    leaf1: {at: [200, 220], label: VTEP .11}
+    leaf2: {at: [500, 220], label: VTEP .12}
+    leaf3: {at: [800, 220], label: VTEP .13}
+    h1: {at: [200, 380], kind: host}
+    h2: {at: [500, 380], kind: host}
+  links: [leaf1-spine1, leaf2-spine1, leaf3-spine1, h1-leaf1, h2-leaf2]
+tables:
+  "leaf2: where is h1's MAC?":
+    columns: [method, answer]
+    rows: []
+simulate:
+  - caption: Flood-and-learn. leaf2 doesn't know h1's MAC, so it floods h2's frame to every VTEP in the segment, including leaf3, which has no use for it.
+    send:
+      - {path: [h2, leaf2, spine1, leaf1], label: "unknown unicast", color: "#c92a2a"}
+      - {path: [leaf2, spine1, leaf3], label: "unknown unicast", color: "#c92a2a", at: 0.7}
+    tables: {"leaf2: where is h1's MAC?": {set: [[flood-and-learn, "flood, then learn from replies"]]}}
+  - caption: EVPN. leaf1 learned h1's MAC on its access port and advertised it in a BGP UPDATE long before; the route reflector passed it on.
+    send: [{path: [leaf1, spine1, leaf2], label: "type 2 · h1 MAC → .11", color: "#1c7ed6"}]
+    tables: {"leaf2: where is h1's MAC?": {set: [[EVPN, "behind VTEP 10.255.0.11"]]}}
+  - caption: So h2's first frame goes straight to leaf1 as unicast VXLAN. leaf3 never sees it.
+    send: [{path: [h2, leaf2, spine1, leaf1, h1], label: "unicast VXLAN", color: "#e8590c"}]
+```
+
+### Underlay vs overlay BGP sessions
+
+In a Clos fabric, leaves commonly run **eBGP** on the `/31` links strictly for `ipv4-unicast` underlay loopbacks, and **Internal BGP (iBGP)** between `system0` loopbacks strictly for `evpn`, with the spines acting as **Route Reflectors (RRs)**.
+
+Loopback iBGP with spine Route Reflectors has two advantages. First, a Route Reflector reflects EVPN routes **without rewriting the BGP next hop**, so `leaf2` receives `leaf1`'s EVPN routes with next hop `10.255.0.11`—the exact VTEP loopback needed for VXLAN encapsulation. Second, each leaf peers with *both* reflectors, so losing one spine, or one leaf-spine link, drops only the session to that spine: the other reflector still carries every route. (The session to the lost spine really does drop. In a valley-free fabric the only path from a leaf to a spine's loopback is the direct link, so there is no detour for it to take.)
+
+<details class="deeper"><summary>Going deeper: why iBGP needs route reflectors, and what they change</summary>
+
+An iBGP speaker never passes a route learned from one iBGP peer to another iBGP peer (RFC 4271 §9.2), because iBGP has no AS_PATH growth to stop loops. Without help, every leaf would need a session to every other leaf: 100 leaves means 4,950 sessions. A **route reflector** (RFC 4456) is allowed to break that rule for its *clients*: a route from one client is reflected to all the others. Each leaf then needs only two sessions, one per spine.
+
+To stop reflected routes looping between reflectors, the RR adds two attributes: ORIGINATOR_ID, the router ID of the leaf that first sent the route (a leaf that sees its own ID drops the route), and CLUSTER_LIST, the cluster IDs of every reflector it passed (a reflector that sees its own cluster ID drops it). Two spines may share a cluster ID, so neither accepts the other's reflection of a route; giving each its own ID is just as common.
+
+A reflector changes nothing else: not the next hop, not the Route Targets, not the EVPN fields. It also doesn't need a MAC-VRF or a VTEP itself. It only needs the EVPN address family turned on, which is why the spines in this module stay out of the data plane entirely.
+
+Some fabrics skip iBGP and carry EVPN on the same eBGP sessions as the underlay. That works, but on eBGP a spine by default advertises its own address as the next hop (RFC 4271 §5.1.3), while the leaves need the original VTEP address, so the spines must be told to leave it alone (for example `next-hop-unchanged`). Either design is common; this module uses iBGP with reflectors.
+
+</details>
+
+```show
+title: The route reflector keeps leaf1's next hop
+text: The iBGP EVPN sessions run between loopbacks, through the eBGP underlay.
+simplifies: One route through spine1 only; spine2 reflects a second copy the same way.
+stage:
+  nodes:
+    spine1: [300, 40]
+    spine2: [700, 40]
+    leaf1: {at: [300, 220], label: VTEP 10.255.0.11}
+    leaf2: {at: [700, 220], label: VTEP 10.255.0.12}
+    h1: {at: [300, 380], kind: host}
+    h2: {at: [700, 380], kind: host}
+  links: [leaf1-spine1, leaf1-spine2, leaf2-spine1, leaf2-spine2, h1-leaf1, h2-leaf2]
+simulate:
+  - caption: leaf1 sends a type 2 route over its iBGP EVPN session to spine1, next hop 10.255.0.11.
+    send: [{from: leaf1, to: spine1, label: "type 2 · NH 10.255.0.11", color: "#1c7ed6"}]
+  - caption: spine1 reflects it to leaf2 unchanged. The next hop is still leaf1's loopback, exactly the VTEP address leaf2 must tunnel to.
+    send: [{from: spine1, to: leaf2, label: "type 2 · NH 10.255.0.11", color: "#1c7ed6"}]
+  - caption: The leaf1–spine1 link fails. leaf1 can no longer reach spine1's loopback, so that EVPN session drops, but the session to spine2 stays up and spine2 still reflects every route.
+    links: {leaf1:spine1: down}
+    ports: {leaf1:spine2: {text: carries iBGP, tone: ok}}
+```
+
+```quiz
+question: "leaf2 receives leaf1's type 2 route through spine1 acting as route reflector. What is the BGP next hop?"
+choices:
+  - text: "10.255.0.11, leaf1's loopback, because a route reflector doesn't rewrite the next hop"
+    correct: true
+    why: "iBGP reflection preserves the next hop, which is exactly the VTEP address leaf2 needs to encapsulate to."
+  - text: "spine1's loopback, because it sent the UPDATE"
+    why: "That would make leaf2 tunnel to spine1, which isn't a VTEP; route reflectors leave the next hop alone."
+  - text: "leaf2's own /31 link address to spine1"
+    why: "That's the underlay next hop for reaching spine1, not the EVPN next hop of the route."
+```
+
+## MAC-VRFs, EVIs, Route Distinguishers, and Route Targets
+
+EVPN borrows the multi-tenant machinery of Multiprotocol Label Switching (MPLS) Layer 3 VPNs (RFC 4364) and applies it to Layer 2 bridge domains (RFC 7432 §6, §7.9):
+
+- **MAC-VRF:** A per-tenant Layer 2 forwarding table (bridge domain) on a leaf, isolating one tenant's MAC addresses and broadcasts from every other tenant.
+- **Ethernet VPN Instance (EVI):** The logical EVPN service spanning all leaves that participate in a tenant's Layer 2 segment (for example, `evi 10` for `tenant-a`).
+- **Route Distinguisher (RD):** An 8-byte value prepended to every EVPN route to make identical MAC addresses or prefixes from different leaves unique in BGP (Type 1 format `<vtep-ip>:<evi>`, such as `10.255.0.11:10` on `leaf1` and `10.255.0.12:10` on `leaf2`). If two leaves accidentally shared the same RD, a spine Route Reflector would treat their announcements as competing paths for one route and hide one of them.
+- **Route Target (RT):** An 8-byte BGP Extended Community (such as `target:65500:10010`) that controls **import and export**. A leaf tags its outgoing EVPN routes with its `export-rt`, and imports any incoming EVPN route whose RT matches a local MAC-VRF's `import-rt`.
+- **BGP Encapsulation Extended Community:** Carries **Tunnel Type 8 (VXLAN)** (RFC 8365 §5.1.3, which requires it on every EVPN route; the value is registered in RFC 8365 §12 and the community defined in RFC 9012) so remote leaves know to encapsulate traffic in VXLAN rather than MPLS.
+
+```show
+title: The Route Target decides who imports a route
+text: leaf1 and leaf2 serve tenant-a; leaf3 has a typo in its import-rt.
+simplifies: One type 3 route from leaf1; real leaves exchange one per MAC-VRF.
+stage:
+  nodes:
+    spine1: {at: [500, 40], label: route reflector}
+    leaf1: {at: [200, 220], label: VTEP .11}
+    leaf2: {at: [500, 220], label: VTEP .12}
+    leaf3: {at: [800, 220], label: VTEP .13}
+    h1: {at: [200, 380], kind: host}
+    h2: {at: [500, 380], kind: host}
+  links: [leaf1-spine1, leaf2-spine1, leaf3-spine1, h1-leaf1, h2-leaf2]
+start:
+  ports: {leaf3:spine1: {text: "import 65500:10011", tone: warn}}
+tables:
+  "Who imported leaf1's route?":
+    columns: [leaf, MAC-VRF, imported]
+    rows: []
+simulate:
+  - caption: leaf1 sends its route with RD 10.255.0.11:10 and export RT target:65500:10010.
+    send: [{from: leaf1, to: spine1, label: "RD .11:10 · RT 65500:10010", color: "#1c7ed6"}]
+  - caption: The route reflector sends it to every client. It doesn't look at RTs, it just reflects.
+    send:
+      - {from: spine1, to: leaf2, label: "RT 65500:10010", color: "#1c7ed6"}
+      - {from: spine1, to: leaf3, label: "RT 65500:10010", color: "#1c7ed6"}
+  - caption: leaf2's tenant-a MAC-VRF imports target:65500:10010, so it installs the route. leaf3 imports 65500:10011, nothing matches, so the route sits unused and leaf3 never learns leaf1.
+    tables: {"Who imported leaf1's route?": {set: [[leaf2, tenant-a, "yes"], [leaf3, tenant-a, "no, RT mismatch"]]}}
+    ports: {leaf2:spine1: {text: imported, tone: ok}, leaf3:spine1: {text: RT mismatch, tone: bad}}
+```
+
+```quiz
+question: "Which value decides whether leaf2 installs leaf1's EVPN route into its tenant-a MAC-VRF?"
+choices:
+  - text: "The Route Target, matched against the MAC-VRF's import-rt"
+    correct: true
+    why: "RTs control import and export; a route is installed in every local MAC-VRF whose import-rt matches."
+  - text: "The Route Distinguisher, which must equal leaf2's own RD"
+    why: "The RD only makes routes unique; leaf1's and leaf2's RDs are meant to differ."
+  - text: "The VNI, which must be 10010"
+    why: "The VNI tells the data plane which segment a frame belongs to; import is decided by the RT."
+```
+
+```quiz
+question: "By mistake leaf1 and leaf2 both use RD 10.255.0.11:10, and both advertise the same anycast MAC. What can go wrong?"
+choices:
+  - text: "The route reflector sees one route with two paths, picks one, and hides the other leaf's announcement"
+    correct: true
+    why: "The RD is what keeps identical MACs from different leaves distinct in BGP; with equal RDs they collapse into one."
+  - text: "Nothing, because the Route Targets still differ"
+    why: "RTs control import, not uniqueness; the collision happens in BGP's table before import is considered."
+  - text: "The VXLAN packets are dropped for a VNI mismatch"
+    why: "The VNIs are unchanged; the problem is in the control plane."
+```
+
+<details class="deeper"><summary>Going deeper: auto-derived RDs and RTs, and who filters by RT</summary>
+
+Typing an RD and RT for every MAC-VRF on every leaf invites typos, so most implementations can derive them:
+
+- **RD:** RFC 7432 §7.9 recommends a Type 1 RD, the leaf's router ID or VTEP address followed by a per-leaf number for the EVI, for example `10.255.0.11:10`. Unique per leaf by construction.
+- **RT:** RFC 8365 §5.1.2.1 defines an automatic format: the 2-byte Autonomous System Number (ASN), then a 4-byte value holding a flag (auto or manual), a type (1 = VXLAN), a domain ID and the 24-bit VNI. Every leaf that uses the same ASN and VNI derives the same RT, so they import each other with no RT typed at all. The catch: with a different ASN on every leaf (an eBGP-everywhere design), auto-derived RTs differ. Implementations handle that differently: FRR, for one, compares only the VNI part of automatic RTs on import, so its leaves still match; elsewhere you configure a shared RT. RFC 8365 also limits the automatic format to 2-byte ASNs; with 4-byte ASNs the RT must be set by hand.
+
+**Route reflectors don't filter by RT.** A plain reflector sends every EVPN route to every client, and each leaf drops what it doesn't import. With thousands of tenants spread across hundreds of leaves, that's a lot of routes received just to be dropped. **RT Constraint** (RFC 4684) lets a leaf tell the reflector which RTs it imports, so the reflector only sends those. You see the absence of RT Constraint as large "received" counts on leaves that serve few tenants.
+
+</details>
+
+## Route Type 3 and ingress replication
+
+Even with a control plane, some Layer 2 frames have no single destination MAC: **Broadcast, Unknown Unicast, and Multicast (BUM)** traffic, such as an initial Address Resolution Protocol (ARP) request (`ff:ff:ff:ff:ff:ff`). Without underlay multicast, a leaf uses **ingress replication** (head-end replication): it sends one unicast VXLAN copy of the BUM frame to each remote VTEP that hosts the same VNI.
+
+Leaves discover that flood list automatically via **EVPN Route Type 3 — Inclusive Multicast Ethernet Tag (IMET)** (RFC 7432 §7.3, RFC 8365 §5.1.3 and §9). As soon as a MAC-VRF binds to BGP EVPN—even with zero hosts connected—the leaf originates a Type 3 route containing:
+
+- **Route Distinguisher:** `10.255.0.11:10`
+- **Ethernet Tag ID:** `0` (RFC 8365 §5.1.3 requires zero in a VLAN-based service, one VNI per MAC-VRF)
+- **Originating Router's IP Address:** `10.255.0.11` (the VTEP loopback)
+- **Provider Multicast Service Interface (PMSI) Tunnel Attribute:** Tunnel Type `6` (Ingress Replication), carrying VNI `10010` in the 24-bit label field and tunnel endpoint `10.255.0.11`.
+
+```mermaid
+sequenceDiagram
+  participant L1 as leaf1 (10.255.0.11)
+  participant S1 as spine1 (RR)
+  participant L2 as leaf2 (10.255.0.12)
+  L1->>S1: Type 3 IMET (VNI 10010, RT 65500:10010)
+  S1->>L2: Reflect Type 3 IMET (NH 10.255.0.11)
+  L2->>S1: Type 3 IMET (VNI 10010, RT 65500:10010)
+  S1->>L1: Reflect Type 3 IMET (NH 10.255.0.12)
+  Note over L1,L2: Both leaves add each other to VNI 10010 flood list
+```
+
+```figure
+type: header
+title: EVPN Route Type 3, Inclusive Multicast Ethernet Tag (RFC 7432 §7.3), from leaf1
+fields:
+  - {name: Route Type, bits: 8, value: 3, about: "Which kind of EVPN route this is"}
+  - {name: Length, bits: 8, value: 17, about: "Size in bytes of the route-specific fields that follow"}
+  - {name: Route Distinguisher, short: RD, bytes: 8, value: "10.255.0.11:10", about: "Makes routes from different tenants unique"}
+  - {name: Ethernet Tag ID, bytes: 4, value: 0, about: "Identifies a VLAN within the segment; 0 for a VLAN-based service"}
+  - {name: IP Address Length, bytes: 1, value: 32, about: "Length in bits of the address that follows (32 for IPv4)"}
+  - {name: Originating Router IP Address, short: Originating Router IP, bytes: 4, value: "10.255.0.11", highlight: true, about: "The leaf's VXLAN tunnel endpoint (VTEP) address; remote leaves add it to their flood list"}
+```
+
+<details class="deeper"><summary>Going deeper: the PMSI Tunnel attribute and the multicast alternative</summary>
+
+The Type 3 route itself only says "I am in this EVI". *How* to send flooded traffic to the leaf travels in a separate path attribute, the **Provider Multicast Service Interface (PMSI) Tunnel** attribute, borrowed from multicast VPNs (RFC 6514 §5):
+
+| Field | Size | In leaf1's route |
+|---|---|---|
+| Flags | 1 byte | 0 (no leaf information required) |
+| Tunnel Type | 1 byte | 6, Ingress Replication |
+| MPLS Label | 3 bytes | 10010, the VNI to use on the copies |
+| Tunnel Identifier | variable | `10.255.0.11`, where to send the copies |
+
+Tunnel type 6 is what makes the underlay multicast-free. Other values select an underlay multicast tree instead: 3 for a Protocol Independent Multicast Source-Specific Multicast (PIM-SSM) tree, 4 for PIM Sparse Mode, 5 for Bidirectional PIM. With a multicast tree the ingress leaf sends *one* copy and the spines replicate it.
+
+The trade-off is plain arithmetic. With ingress replication, one broadcast in a VNI spread over *N* leaves costs the ingress leaf *N − 1* copies on its uplinks. At 10 leaves that's nothing; at 300 leaves with chatty ARP and multicast applications it is real bandwidth, and that's when operators turn on ARP suppression (below) or move flooded traffic to underlay multicast.
+
+</details>
+
+When `leaf1` and `leaf2` both import `target:65500:10010`, each adds the other's VTEP address to its VXLAN multicast-destination (flood) list. Now `h1`'s ARP broadcast reaches `h2` across the routed fabric.
+
+```show
+title: Type 3 builds the flood list, ingress replication uses it
+text: leaf1, leaf2 and leaf3 all bind VNI 10010 to EVPN; h1 sends an ARP request.
+simplifies: The route reflector is drawn as one spine, and two of the three type 3 routes are shown.
+stage:
+  nodes:
+    spine1: {at: [500, 40], label: route reflector}
+    leaf1: {at: [200, 220], label: VTEP .11}
+    leaf2: {at: [500, 220], label: VTEP .12}
+    leaf3: {at: [800, 220], label: VTEP .13}
+    h1: {at: [200, 380], kind: host}
+    h2: {at: [500, 380], kind: host}
+  links: [leaf1-spine1, leaf2-spine1, leaf3-spine1, h1-leaf1, h2-leaf2]
+tables:
+  "leaf1: VNI 10010 flood list":
+    columns: [VTEP]
+    rows: []
+simulate:
+  - caption: As soon as their MAC-VRFs bind to EVPN, even with no hosts, leaf2 and leaf3 each send a type 3 route with a PMSI tunnel attribute, ingress replication, VNI 10010.
+    send:
+      - {from: leaf2, to: spine1, label: "type 3 · .12 · VNI 10010", color: "#1c7ed6"}
+      - {from: leaf3, to: spine1, label: "type 3 · .13 · VNI 10010", color: "#1c7ed6"}
+  - caption: Reflected to leaf1, the routes match its import RT, so leaf1 adds both VTEPs to its flood list.
+    send: [{from: spine1, to: leaf1, label: "2 × type 3", color: "#1c7ed6"}]
+    tables: {"leaf1: VNI 10010 flood list": {set: [["10.255.0.12"], ["10.255.0.13"]]}}
+  - caption: h1's ARP request has destination MAC ff:ff:ff:ff:ff:ff. leaf1 sends one unicast VXLAN copy to each VTEP on the list, ingress replication, no underlay multicast.
+    send:
+      - {from: h1, to: leaf1, label: "ARP request · bcast", color: "#e8590c"}
+      - {path: [leaf1, spine1, leaf2], label: "copy · dst .12", color: "#e8590c", at: 0.7}
+      - {path: [leaf1, spine1, leaf3], label: "copy · dst .13", color: "#e8590c", at: 0.9}
+  - caption: leaf2 delivers its copy to h2. leaf3 has no host on the segment yet, so its copy goes nowhere, the cost of flooding.
+    send: [{from: leaf2, to: h2, label: "ARP request", color: "#e8590c"}]
+```
+
+```quiz
+question: "leaf3 has VNI 10010 bound to EVPN but no hosts connected. Does leaf1 send it copies of h1's broadcasts?"
+choices:
+  - text: "Yes, because leaf3 sends a type 3 route as soon as the MAC-VRF binds to EVPN"
+    correct: true
+    why: "Type 3 announces membership in the VNI, not the presence of hosts, so leaf3 is on leaf1's flood list."
+  - text: "No, leaves only join the flood list once a host is learned"
+    why: "Type 3 is originated with zero hosts; the flood list follows VNI membership."
+  - text: "Only if the underlay runs PIM"
+    why: "Ingress replication needs no multicast; leaf1 sends unicast copies."
+```
+
+## Route Type 2 (MAC/IP) and unicast forwarding
+
+When `h1` sends that ARP request on `leaf1`, `leaf1` learns `h1`'s MAC address locally (`type: learnt`, subject to normal local MAC ageing such as 300 seconds) and immediately originates an **EVPN Route Type 2 — MAC/IP Advertisement Route** (RFC 7432 §7.2):
+
+- **Route Distinguisher:** `10.255.0.11:10`
+- **Ethernet Segment Identifier (ESI):** `00:00:00:00:00:00:00:00:00:00` (all zeros for a single-homed host)
+- **MAC Address:** `h1`'s 48-bit MAC
+- **IP Address (optional):** `192.168.10.10` (included when ARP or Neighbor Discovery (ND) snooping is active)
+- **MPLS Label1 field:** carries the 24-bit L2 VNI `10010` (RFC 8365 §5.1.3)
+- **BGP Next Hop:** `10.255.0.11` (VTEP loopback)
+
+```figure
+type: header
+title: EVPN Route Type 2, MAC/IP Advertisement (RFC 7432 §7.2), from leaf1 for h1
+fields:
+  - {name: Route Type, bits: 8, value: 2, about: "Which kind of EVPN route this is"}
+  - {name: Length, bits: 8, about: "Size in bytes of the route-specific fields that follow"}
+  - {name: Route Distinguisher, short: RD, bytes: 8, value: "10.255.0.11:10", about: "Makes routes from different tenants unique"}
+  - {name: Ethernet Segment Identifier, short: ESI, bytes: 10, value: "00:00:00:00:00:00:00:00:00:00", about: "Names the server link (Ethernet Segment) the route is about; all zeros for a single-homed server"}
+  - {name: Ethernet Tag ID, bytes: 4, value: 0, about: "Identifies a VLAN within the segment; 0 for a VLAN-based service"}
+  - {name: MAC Address Length, bytes: 1, value: 48, about: "Length in bits of the MAC address that follows"}
+  - {name: MAC Address, bytes: 6, highlight: true, about: "The host MAC address being advertised"}
+  - {name: IP Address Length, bytes: 1, about: "Length in bits of the IP address that follows: 0, 32 (IPv4) or 128 (IPv6)"}
+  - {name: IP Address, bytes: "0-16", value: "192.168.10.10", about: "Optional host IP address: absent, 4 bytes (IPv4) or 16 bytes (IPv6)"}
+  - {name: MPLS Label1, bytes: 3, value: 10010, highlight: true, about: "Carries the Layer 2 VNI of the MAC-VRF in EVPN over VXLAN"}
+  - {name: MPLS Label2, bytes: "0-3", about: "Optional second label, used for Layer 3 (routed) forwarding"}
+```
+
+`leaf2` imports this Route Type 2 into `tenant-a`'s MAC table with `type: evpn`, destination `vxlan1.10 → vtep 10.255.0.11, vni 10010`, and **`Aging: N/A`**. Remote EVPN MAC entries never age out locally; they stay installed until the owning leaf withdraws the BGP route. When `h2` answers the ARP, `leaf2` advertises `h2`'s MAC in Route Type 2 back to `leaf1`. Every subsequent frame between `h1` and `h2` travels as pure **unicast VXLAN** with zero flooding.
+
+<details class="deeper"><summary>Going deeper: one host, two Type 2 routes, and the second label</summary>
+
+Leaves commonly advertise *two* Type 2 routes per host. The first carries only the MAC (IP Address Length 0): it is what the remote MAC table needs. The second carries MAC and IP, once the leaf has seen the host's ARP or Neighbor Discovery traffic: it feeds the remote leaves' ARP suppression tables and, in routed designs, their host routes. BGP treats them as two different routes because the IP field is part of the route's key. When you count Type 2 routes, expect up to twice the number of hosts.
+
+The optional **MPLS Label2** field is empty in a pure Layer 2 service. In symmetric Integrated Routing and Bridging (IRB, covered in a later lesson), it carries the tenant's Layer 3 VNI, so a remote leaf can route straight to the host rather than bridge to it.
+
+A Type 2 route's key fields are the RD, the Ethernet Tag, the MAC and the IP (RFC 7432 §7.2); the ESI and labels are not part of the key. Two leaves advertising the same MAC with different RDs are two routes, which is how the fabric notices a move or a duplicate.
+
+</details>
+
+```show
+title: Type 2 turns flooding into unicast
+text: Continuing from h1's ARP request, both leaves learn locally and advertise.
+simplifies: One spine reflects both routes; MAC ageing and the ARP reply's own flooding check are not shown.
+stage:
+  nodes:
+    spine1: [300, 40]
+    spine2: [700, 40]
+    leaf1: {at: [300, 220], label: VTEP 10.255.0.11}
+    leaf2: {at: [700, 220], label: VTEP 10.255.0.12}
+    h1: {at: [300, 380], kind: host}
+    h2: {at: [700, 380], kind: host}
+  links: [leaf1-spine1, leaf1-spine2, leaf2-spine1, leaf2-spine2, h1-leaf1, h2-leaf2]
+tables:
+  "leaf2: tenant-a MAC table":
+    columns: [MAC, type, destination, aging]
+    rows: []
+simulate:
+  - caption: leaf1 learned h1's MAC on its access port from the ARP request and sends a type 2 route, MAC, IP 192.168.10.10, VNI 10010, next hop 10.255.0.11.
+    send: [{path: [leaf1, spine1, leaf2], label: "type 2 · h1", color: "#1c7ed6"}]
+    tables: {"leaf2: tenant-a MAC table": {set: [["h1 MAC", evpn, "vtep 10.255.0.11", "N/A"]]}}
+  - caption: h2 answers the ARP. leaf2 already knows h1's MAC, so the reply goes as unicast VXLAN to leaf1, no flooding.
+    send: [{path: [h2, leaf2, spine2, leaf1, h1], label: "ARP reply · unicast", color: "#c2255c"}]
+    tables: {"leaf2: tenant-a MAC table": {set: [["h2 MAC", learnt, "local port", "300 s"]]}}
+  - caption: leaf2 advertises h2's MAC in its own type 2 route. From now on every frame either way is unicast. The remote entry shows Aging N/A, it stays until leaf1 withdraws it.
+    send: [{path: [leaf2, spine1, leaf1], label: "type 2 · h2", color: "#1c7ed6"}]
+```
+
+### MAC mobility, duplication detection, and ARP suppression
+
+When a virtual machine live-migrates from `leaf1` to `leaf2` keeping the same MAC address, `leaf2` already holds `leaf1`'s Type 2 route. To break the tie cleanly, `leaf2` advertises a new Type 2 route with the **MAC Mobility Extended Community** (RFC 7432 §15) carrying a **sequence number incremented by 1** (from `0` to `1`). Every leaf prefers the higher sequence number, and `leaf1` withdraws its stale route.
+
+If a misconfiguration or spoofed MAC causes the same MAC to bounce between `leaf1` and `leaf2` repeatedly (typically 5 moves within 180 seconds, RFC 7432 §15.1), **MAC duplication detection** freezes the MAC and stops advertising it so control-plane churn cannot overwhelm the fabric.
+
+Finally, when leaves advertise both MAC and IP in Route Type 2, **ARP suppression** (RFC 7432 §10) lets a leaf answer local ARP requests directly from its EVPN proxy-ARP cache without flooding the broadcast across the fabric at all.
+
+<details class="deeper"><summary>Going deeper: the MAC Mobility community and sticky MACs</summary>
+
+The **MAC Mobility** extended community (RFC 7432 §7.7) is 8 bytes: type `0x06`, sub-type `0x00`, a flags byte, a reserved byte and a 4-byte sequence number. A route with no MAC Mobility community counts as sequence 0. The rules (§15):
+
+1. A leaf that learns locally a MAC for which it holds a remote route advertises its own with sequence = remote sequence + 1.
+2. Every leaf picks the route with the highest sequence; on a tie, the route from the lowest VTEP address wins.
+3. A leaf that loses the race withdraws its route.
+
+The lowest bit of the flags byte is the **sticky** (static) flag. A MAC configured statically, such as a gateway, is advertised as sticky, and other leaves must not accept a move for it: someone else claiming that MAC is treated as an attack, not a migration.
+
+**Duplicate detection** (§15.1) counts moves: by default *N* = 5 moves within *M* = 180 seconds marks the MAC duplicate, and the leaves stop advertising it until an operator clears it or a hold-down expires. It's the fabric's defence against a Layer 2 loop outside it, which would otherwise make the MAC bounce between leaves thousands of times a second and flood BGP with updates.
+
+</details>
+
+```show
+title: A VM moves, the sequence number settles it
+text: A virtual machine with MAC vm1 moves from h1's rack on leaf1 to leaf2.
+simplifies: The migration itself is not shown; the VM's first frame on leaf2 starts the story.
+stage:
+  nodes:
+    spine1: [300, 40]
+    spine2: [700, 40]
+    leaf1: {at: [300, 220], label: VTEP 10.255.0.11}
+    leaf2: {at: [700, 220], label: VTEP 10.255.0.12}
+    h1: {at: [300, 380], kind: host}
+    h2: {at: [700, 380], kind: host}
+  links: [leaf1-spine1, leaf1-spine2, leaf2-spine1, leaf2-spine2, h1-leaf1, h2-leaf2]
+tables:
+  "Best route for vm1's MAC":
+    columns: [VTEP, MAC Mobility seq]
+    rows:
+      - [10.255.0.11, "0"]
+simulate:
+  - caption: After the move, the VM sends a frame on leaf2. leaf2 learns the MAC locally even though it holds leaf1's type 2 route for it.
+    send: [{from: h2, to: leaf2, label: "src MAC vm1", color: "#e8590c"}]
+  - caption: leaf2 advertises a new type 2 route with the MAC Mobility community, sequence 1, one higher than leaf1's.
+    send: [{path: [leaf2, spine1, leaf1], label: "type 2 · vm1 · seq 1", color: "#1c7ed6"}]
+    tables: {"Best route for vm1's MAC": {set: [[10.255.0.12, "1"]]}}
+  - caption: Every leaf prefers the higher sequence number. leaf1 sees it has lost the MAC and withdraws its stale route.
+    send: [{path: [leaf1, spine1, leaf2], label: "WITHDRAW vm1 · seq 0", color: "#c92a2a"}]
+    tables: {"Best route for vm1's MAC": {del: [10.255.0.11]}}
+```
+
+```quiz
+question: "leaf2's MAC table lists h1's MAC as type evpn with Aging N/A. When does that entry go away?"
+choices:
+  - text: "When leaf1 withdraws its type 2 route"
+    correct: true
+    why: "Remote EVPN entries follow the BGP route, not a local timer; leaf1's own entry ages, and its withdrawal clears leaf2's."
+  - text: "After 300 seconds without traffic from h1"
+    why: "That's the local learnt entry's ageing on leaf1, not the remote evpn entry on leaf2."
+  - text: "Never, until leaf2 is rebooted"
+    why: "It's removed as soon as leaf1 withdraws the route, for example when h1's MAC ages out on leaf1."
+```
+
+```quiz
+question: "A VM moves from leaf1 to leaf2 and leaf2 advertises its MAC with sequence number 1. leaf1 still has its route with sequence 0. Which does leaf3 use?"
+choices:
+  - text: "leaf2's, because the higher MAC Mobility sequence number wins"
+    correct: true
+    why: "The sequence number orders the moves, so every leaf agrees the newest location is leaf2."
+  - text: "leaf1's, because it was learned first"
+    why: "Without the sequence number that ambiguity would exist; MAC Mobility exists to resolve it in favour of the newer route."
+  - text: "Both, as ECMP"
+    why: "A single-homed MAC has one location; sharing it across both would send half the traffic to the old rack."
+```
+
+## What goes wrong and how you'd see it
+
+| Symptom | Likely cause | What to check |
+|---|---|---|
+| Local host MAC is `learnt`, but remote host MAC never appears and pings fail | Route Target mismatch (`export-rt` / `import-rt`) or `bgp-evpn` not enabled on one leaf | VXLAN flood list (`multicast-destinations`) and EVPN Route Type 3 table |
+| Flood list contains the remote VTEP, but VXLAN packets are dropped on the remote leaf | VNI mismatch (`10010` vs `10011`) between the two leaves | `vxlan-interface` ingress VNI vs egress VNI in Route Type 3 / Type 2 |
+| Small pings work across VXLAN, but large Transmission Control Protocol (TCP) transfers stall | Underlay MTU left at 1,500 bytes (cannot fit 50-byte VXLAN wrapper) | Underlay interface MTU and `ping -M do -s 1472` |
+| Same MAC bounces between `learnt` and `evpn` on two leaves | Spoofed MAC, Layer 2 loop outside the fabric, or missing ESI on a dual-homed host | MAC table entries and EVPN Route Type 2 sequence numbers |
+
+## Check your understanding
+
+1. A server sends a 1,500-byte IPv4 packet inside an Ethernet frame (1,514 bytes without Frame Check Sequence (FCS)). How big is the outer IPv4 packet on a leaf-spine link after VXLAN encapsulation, and why must the underlay MTU be higher than 1,500 bytes?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   The VXLAN wrapper adds 50 bytes total (14 outer Ethernet + 20 outer IPv4 + 8 UDP + 8 VXLAN), making the outer IPv4 packet 1,550 bytes (1,564 bytes including the outer Ethernet header). Because VTEPs do not fragment VXLAN packets, a 1,500-byte underlay drops full-sized server frames.
+
+   </details>
+
+2. Why does the ingress VTEP hash the inner frame to choose a dynamic outer UDP source port while keeping the destination port fixed at `4789`?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Spines hash the outer 5-tuple (outer IPs, UDP protocol, outer source and destination ports) for ECMP. Since all traffic between `leaf1` and `leaf2` shares the same outer IPs and destination port `4789`, varying the outer source port per inner flow is what spreads traffic evenly across every spine.
+
+   </details>
+
+3. What happens on `leaf1` if `leaf1` and `leaf2` both configure `evi 10` and `vni 10010`, but `leaf1` uses `target:65500:10010` while `leaf2` uses `target:65500:10020`?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Neither leaf imports the other's Route Type 3 (IMET) or Route Type 2 (MAC/IP) routes. `leaf1`'s VXLAN flood list stays empty, ARP broadcasts never cross the fabric, and `h1` cannot reach `h2`.
+
+   </details>
+
+4. Why do remote EVPN MAC entries display `Aging: N/A` in a leaf's bridge table?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Because remote MACs are controlled by BGP EVPN, not data-plane timers. Only the locally attached leaf ages out a silent host; when it does, it sends a BGP Route Type 2 withdrawal to remove the entry everywhere else.
+
+   </details>
+
+## Where you'll see this
+
+- `dc-evpn-vxlan-l2-evpn-overlay`: bringing up loopback iBGP EVPN (`AFI 25 / SAFI 70`) sessions to spine Route Reflectors.
+- `dc-evpn-vxlan-l2-vxlan-mac-vrf`: building `vxlan1.10` (VNI `10010`) and `mac-vrf tenant-a`.
+- `dc-evpn-vxlan-l2-route-type-3-imet`: originating EVPN Route Type 3 (IMET) and inspecting the RD and Route Target.
+- `dc-evpn-vxlan-l2-route-type-2-forwarding`: populating the flood list, watching Route Type 2 MAC advertisements, and capturing VXLAN UDP/4789 packets.
+- `dc-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+
+## Reference
+
+- [RFC 4271 §9.2](https://www.rfc-editor.org/rfc/rfc4271#section-9.2): A Border Gateway Protocol 4 (BGP-4)
+- [RFC 4364](https://www.rfc-editor.org/rfc/rfc4364): BGP/MPLS IP Virtual Private Networks (VPNs)
+- [RFC 4456](https://www.rfc-editor.org/rfc/rfc4456): BGP Route Reflection
+- [RFC 4684](https://www.rfc-editor.org/rfc/rfc4684): Constrained Route Distribution for BGP/MPLS IP VPNs
+- [RFC 6514 §5](https://www.rfc-editor.org/rfc/rfc6514#section-5): BGP Encodings and Procedures for Multicast in MPLS/BGP IP VPNs
+- [RFC 6935](https://www.rfc-editor.org/rfc/rfc6935): IPv6 and UDP Checksums for Tunneled Packets
+- [RFC 6936](https://www.rfc-editor.org/rfc/rfc6936): Applicability Statement for the Use of IPv6 UDP Datagrams with Zero Checksums
+- [RFC 7348 §4.3](https://www.rfc-editor.org/rfc/rfc7348#section-4.3): Virtual eXtensible Local Area Network (VXLAN)
+- [RFC 7348 §5](https://www.rfc-editor.org/rfc/rfc7348#section-5): Virtual eXtensible Local Area Network (VXLAN)
+- [RFC 7348 §6.1](https://www.rfc-editor.org/rfc/rfc7348#section-6.1): Virtual eXtensible Local Area Network (VXLAN)
+- [RFC 7432 §10](https://www.rfc-editor.org/rfc/rfc7432#section-10): BGP MPLS-Based Ethernet VPN
+- [RFC 7432 §15](https://www.rfc-editor.org/rfc/rfc7432#section-15): BGP MPLS-Based Ethernet VPN
+- [RFC 7432 §15.1](https://www.rfc-editor.org/rfc/rfc7432#section-15.1): BGP MPLS-Based Ethernet VPN
+- [RFC 7432 §6](https://www.rfc-editor.org/rfc/rfc7432#section-6): BGP MPLS-Based Ethernet VPN
+- [RFC 7432 §7.2](https://www.rfc-editor.org/rfc/rfc7432#section-7.2): BGP MPLS-Based Ethernet VPN
+- [RFC 7432 §7.3](https://www.rfc-editor.org/rfc/rfc7432#section-7.3): BGP MPLS-Based Ethernet VPN
+- [RFC 7432 §7.7](https://www.rfc-editor.org/rfc/rfc7432#section-7.7): BGP MPLS-Based Ethernet VPN
+- [RFC 7432 §7.9](https://www.rfc-editor.org/rfc/rfc7432#section-7.9): BGP MPLS-Based Ethernet VPN
+- [RFC 8365 §12](https://www.rfc-editor.org/rfc/rfc8365#section-12): A Network Virtualization Overlay Solution Using Ethernet VPN (EVPN)
+- [RFC 8365 §5.1.2.1](https://www.rfc-editor.org/rfc/rfc8365#section-5.1.2.1): A Network Virtualization Overlay Solution Using Ethernet VPN (EVPN)
+- [RFC 8365 §5.1.3](https://www.rfc-editor.org/rfc/rfc8365#section-5.1.3): A Network Virtualization Overlay Solution Using Ethernet VPN (EVPN)
+- [RFC 8365 §9](https://www.rfc-editor.org/rfc/rfc8365#section-9): A Network Virtualization Overlay Solution Using Ethernet VPN (EVPN)
+- [RFC 8926](https://www.rfc-editor.org/rfc/rfc8926): Geneve: Generic Network Virtualization Encapsulation
+- [RFC 9012](https://www.rfc-editor.org/rfc/rfc9012): The BGP Tunnel Encapsulation Attribute
+- [RFC 4271 §5.1.3](https://www.rfc-editor.org/rfc/rfc4271#section-5.1.3): A Border Gateway Protocol 4 (BGP-4), NEXT_HOP rules for internal and external peers

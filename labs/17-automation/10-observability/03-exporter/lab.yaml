@@ -1,0 +1,30 @@
+title: "Write your own exporter"
+duration: 45
+summary: "Write a small Python exporter on r1 that turns FRR's JSON (BGP sessions and prefixes, OSPF neighbors) into well-named metrics, scrape it with Prometheus, and use node_exporter's textfile collector as the shell-script alternative on r2."
+objectives:
+  - Choose metric names, types and labels for protocol state
+  - Write an exporter that collects at scrape time from FRR's JSON output
+  - Add the exporter as a Prometheus scrape job and query its metrics
+  - Publish a metric with a shell script through node_exporter's textfile collector
+
+checks:
+  - name: "Task 1: r1's exporter on 10.255.0.1:9500 reports both BGP sessions as up"
+    node: r1
+    via: sh
+    cmd: wget -qO- -T3 http://10.255.0.1:9500/metrics | grep '^frr_bgp_peer_up{' | grep -c ' 1$'
+    regex: '^2$'
+    hint: "Is the exporter running (pgrep -f frr_metrics.py; cat /var/log/frr_metrics.log)? Try wget -qO- http://10.255.0.1:9500/metrics on r1."
+  - name: "Task 2: Prometheus scrapes job frr and holds frr_bgp_peer_up for both of r1's peers"
+    node: monitor
+    via: sh
+    cmd: curl -s --get --data-urlencode 'query=sum(frr_bgp_peer_up{job="frr",router="r1"})' http://127.0.0.1:9090/api/v1/query
+    jq: '.data.result[0].value[1]'
+    equals: "2"
+    hint: "Is job frr in /etc/prometheus/prometheus.yml with target 10.255.0.1:9500 and label router: r1, and did you reload Prometheus? Check its health in /api/v1/targets."
+  - name: "Task 3: node_exporter on r2 publishes frr_ospf_neighbors_full = 2 from the textfile collector"
+    node: monitor
+    via: sh
+    cmd: curl -s --get --data-urlencode 'query=frr_ospf_neighbors_full{router="r2"}' http://127.0.0.1:9090/api/v1/query
+    jq: '.data.result[0].value[1]'
+    equals: "2"
+    hint: "On r2, is /var/lib/node_exporter/textfile/frr_ospf.prom there and fresh? Does wget -qO- http://10.255.0.2:9100/metrics | grep frr_ospf show it?"

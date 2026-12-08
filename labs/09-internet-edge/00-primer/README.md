@@ -1,0 +1,669 @@
+# Internet edge basics
+
+The **edge** is where your network meets everyone else's: the border routers that run the Border
+Gateway Protocol (BGP) with your upstream providers, your peers and your customers. Everything bad on
+the Internet arrives there first. This module covers what an edge engineer does every day: keeping
+false routes out, keeping your own sessions safe, steering traffic across two providers, and
+fighting floods. This lesson comes first: the ideas and words the labs assume, with no commands.
+
+## The problem: BGP believes what it's told
+
+When a neighbour announces "I can reach 203.0.113.0/24", plain BGP has no way to check. It takes the
+word of whoever sent it, applies your policy, and if the route looks best, uses it. That worked when
+the Internet was a few hundred universities who knew each other. With some 75,000 Autonomous Systems
+(ASes), it means one mistake, or one liar, can pull other people's traffic to the wrong place.
+
+Two kinds of false route matter most, and much of this module is about catching them:
+
+- a **hijack**: someone announces addresses that aren't theirs;
+- a **leak**: someone passes on a real route they had no business passing on.
+
+```show
+title: BGP takes a neighbour's word for it
+text: Step through two announcements of the same prefix, one true and one false, reaching AS 65001.
+simplifies: One router per AS and no filters at all, as plain BGP would behave.
+stage:
+  nodes:
+    bank: {at: [40, 60], label: "AS 65003 (owner)"}
+    liar: {at: [40, 240], label: "AS 65004"}
+    t1: {at: [250, 60], label: "AS 65002"}
+    r1: {at: [460, 150], label: "AS 65001"}
+  links: [bank-t1, t1-r1, liar-r1]
+tables:
+  "r1: 203.0.113.0/24":
+    columns: [via, AS_PATH, result]
+    rows: []
+simulate:
+  - caption: The bank in AS 65003 announces its own 203.0.113.0/24. It reaches r1 through AS 65002 with a two-AS path.
+    send:
+      - {from: bank, to: t1, label: "UPDATE 203.0.113.0/24", color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 203.0.113.0/24, AS_PATH: 65003, NEXT_HOP: bank}, tag: [NLRI, AS_PATH]}
+      - {from: t1, to: r1, label: "UPDATE 203.0.113.0/24", color: "#2b8a3e", at: 0.8, pdu: {proto: BGP UPDATE, NLRI: 203.0.113.0/24, AS_PATH: 65002 65003, NEXT_HOP: t1}, tag: [NLRI, AS_PATH]}
+    tables: {"r1: 203.0.113.0/24": {set: [[t1, "65002 65003", best]]}}
+  - caption: AS 65004 announces the same prefix, which isn't its own. Nothing in BGP checks the claim, and its path is one AS long.
+    send: [{from: liar, to: r1, label: "UPDATE 203.0.113.0/24", color: "#c92a2a", pdu: {proto: BGP UPDATE, NLRI: 203.0.113.0/24, AS_PATH: 65004, NEXT_HOP: liar}, tag: [NLRI, AS_PATH]}]
+    tables: {"r1: 203.0.113.0/24": {set: [[liar, "65004", "best: shorter"], [t1, "65002 65003", "lost: length"]]}}
+  - caption: r1 now sends the bank's customers' traffic to AS 65004. That's an origin hijack, whether it was a typo or an attack.
+    send: [{path: [r1, liar], label: "dst 203.0.113.10", color: "#e8590c"}]
+```
+
+<details class="deeper"><summary>Going deeper: why the false route wins</summary>
+
+Two separate rules decide where a packet goes, and an attacker can use either.
+
+**Longest prefix match comes first.** The forwarding table always uses the most specific route that
+contains the destination. If 203.0.113.0/24 and 203.0.113.0/25 are both installed, a packet for
+203.0.113.10 follows the /25, whatever its path. BGP never compares the two; they are different
+prefixes. That's why hijacks with a more specific are the most effective.
+
+**For the same prefix, BGP picks one best path** (Request for Comments (RFC) 4271 §9.1, plus vendor steps). FRR's order is:
+highest weight (local to the router), highest LOCAL_PREF, locally originated, shortest AS_PATH,
+lowest origin code, lowest Multi-Exit Discriminator (MED), external over internal BGP, lowest
+Interior Gateway Protocol (IGP) cost to the next hop, then tie-breakers such as the oldest route
+and the lowest router ID. In the card above nothing differs until AS_PATH, so the one-AS path wins.
+
+Most networks put customers on a higher LOCAL_PREF than peers or providers. A hijack or leak that
+arrives over a customer session therefore beats a shorter path from a peer, before path length is
+even looked at.
+
+</details>
+
+## Hijacks and RPKI
+
+In an **origin hijack**, AS 65004 announces 203.0.113.0/24, which belongs to a bank in AS 65003.
+Routers that hear the false route over a shorter path believe it, and the bank's customers end up at
+an impostor's server. Often it's a typo, not malice; the effect is the same.
+
+The fix is a signed register of who may announce what: the **Resource Public Key Infrastructure
+(RPKI)**. Each **Regional Internet Registry (RIR)**, one of the five bodies that hand out addresses and
+AS numbers, signs certificates for the address holders. The holder then signs a **Route Origin
+Authorization (ROA)**: "203.0.113.0/24, up to /24, may be originated by AS 65003."
+
+It's like a land registry: anyone can claim a house, but the registry says whose name is on the deed.
+
+```mermaid
+flowchart TD
+  R["RIR: signs that the bank<br/>holds 203.0.113.0/24"] --> O["bank signs a ROA:<br/>AS 65003 may originate it"]
+  O --> C["RPKI cache: fetches and<br/>checks every ROA"]
+  C --> E["edge router: gets the<br/>list over RTR"]
+```
+
+Your router doesn't check signatures itself. A separate **RPKI cache** fetches and verifies all the
+ROAs and hands the router a simple list over the **RPKI-to-Router (RTR)** protocol. The router then
+does **Route Origin Validation (ROV)**: for each route, it compares the prefix and the last AS in the
+AS path, the **origin**, against the list.
+
+| Result | Meaning | Usual action |
+|---|---|---|
+| valid | a ROA matches prefix, length and origin | accept |
+| invalid | a ROA covers the prefix but origin or length is wrong | drop |
+| not found | no ROA covers the prefix | accept (many prefixes still have none) |
+
+The hijack above comes out **invalid**, because the ROA names AS 65003, not 65004. The ROA's maximum
+length matters too: if it says "up to /24", a hijacker's more specific /25 is invalid as well.
+
+```show
+title: Route Origin Validation sorts three routes
+text: Step through r1 checking announcements against the ROA for 203.0.113.0/24, max length /24, origin AS 65003.
+simplifies: The RPKI cache has already fetched and checked the signed ROAs; RTR is shown as one message.
+stage:
+  nodes:
+    cache: {at: [250, 20], kind: host, label: RPKI cache}
+    bank: {at: [40, 150], label: "AS 65003"}
+    r1: {at: [250, 150], label: "AS 65001 edge"}
+    liar: {at: [460, 150], label: "AS 65004"}
+  links: [cache-r1, bank-r1, liar-r1]
+tables:
+  "r1: ROV results":
+    columns: [prefix, origin, result]
+    rows: []
+simulate:
+  - caption: The cache sends r1 the list of verified ROAs over RTR. One entry says 203.0.113.0/24, max length 24, AS 65003.
+    send: [{from: cache, to: r1, label: "RTR: ROA list", color: "#1c7ed6", pdu: {proto: RTR IPv4 Prefix, Prefix: 203.0.113.0/24, Max length: 24, Origin AS: 65003}, tag: [Prefix, Origin AS]}]
+  - caption: The bank's own announcement matches prefix, length and origin. Valid, accepted.
+    send: [{from: bank, to: r1, label: "203.0.113.0/24", color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 203.0.113.0/24, AS_PATH: 65003}, tag: [NLRI, AS_PATH]}]
+    tables: {"r1: ROV results": {set: [["203.0.113.0/24", "65003", valid]]}}
+  - caption: AS 65004 announces the same /24. A ROA covers it but names another origin. Invalid, dropped.
+    send: [{from: liar, to: r1, label: "203.0.113.0/24", color: "#c92a2a", drop: "ROV invalid", pdu: {proto: BGP UPDATE, NLRI: 203.0.113.0/24, AS_PATH: 65004}, tag: [NLRI, AS_PATH]}]
+    tables: {"r1: ROV results": {set: [["203.0.113.0/24 ", "65004", "invalid: origin"]]}}
+  - caption: AS 65004 tries a more specific /25 to win on longest match. It's longer than the ROA's max length of 24, so it is invalid too.
+    send: [{from: liar, to: r1, label: "203.0.113.0/25", color: "#c92a2a", drop: "ROV invalid", pdu: {proto: BGP UPDATE, NLRI: 203.0.113.0/25, AS_PATH: 65004}, tag: [NLRI]}]
+    tables: {"r1: ROV results": {set: [["203.0.113.0/25", "65004", "invalid: length"]]}}
+```
+
+```quiz
+question: "A ROA says 203.0.113.0/24, max length /24, origin AS 65003. AS 65003 itself announces 203.0.113.0/25. What does ROV say?"
+choices:
+  - text: "Valid, because the origin is right"
+    why: "Origin and length must both match. A /25 is longer than the ROA allows, even from the right AS."
+  - text: "Invalid, because /25 is longer than the ROA's maximum length"
+    correct: true
+    why: "The max length stops anyone, owner included, announcing more specifics the ROA doesn't cover. The owner would need a ROA with max length /25."
+  - text: "Not found, because no ROA names the /25 exactly"
+    why: "Not found means no ROA covers the prefix at all. The /24 ROA covers the /25, so the result is valid or invalid, never not found."
+```
+
+```quiz
+question: "Why do most networks accept routes whose ROV result is not found?"
+choices:
+  - text: "Many legitimate prefixes still have no ROA, so dropping them would cut off real networks"
+    correct: true
+    why: "ROV can only judge prefixes whose holders have signed ROAs. Unsigned isn't the same as false."
+  - text: "Not found means the RPKI cache is down"
+    why: "A cache outage is a different problem. Not found is a normal result for a prefix with no covering ROA."
+  - text: "Not found routes are always valid in disguise"
+    why: "ROV simply has no information about them; they could be right or wrong."
+```
+
+## Leaks, valley-free routing and BGP roles
+
+Networks connect as **customer**, **peer** or **provider**. Money decides what flows where: you send
+your customers everything, but routes from one peer or provider go only to your customers, never to
+another peer or provider. Drawn as a hill, a good path goes up through providers, across at most
+one peer link at the top, and down to customers: **valley-free**.
+
+```mermaid
+flowchart TD
+  A["AS 65010<br/>customer"] -->|up| P["AS 65020<br/>provider"]
+  P -->|across| Q["AS 65030<br/>peer"]
+  Q -->|down| B["AS 65040<br/>customer"]
+```
+
+A **route leak** breaks that shape: a small customer with two providers passes routes from one
+provider to the other. Suddenly a large provider sends a share of its traffic through a small office
+link, which melts. ROV doesn't help here: the origin is genuine, only the path is wrong.
+
+```show
+title: A customer leaks one provider's routes to the other
+text: Step through a small multihomed customer passing routes the wrong way, and how BGP roles catch it.
+simplifies: One router per AS; the providers' roles and OTC marking are shown as chips.
+stage:
+  nodes:
+    p1: {at: [40, 40], label: "provider A"}
+    p2: {at: [460, 40], label: "provider B"}
+    cust: {at: [250, 230], label: "small customer"}
+  links: [p1-cust, p2-cust]
+simulate:
+  - caption: Provider A sends its customer a full table, as it should. Going down to a customer, each route is marked Only to Customer (OTC).
+    send: [{from: p1, to: cust, label: "full table + OTC", color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: "198.51.100.0/24 …", AS_PATH: "A …", OTC: A}, tag: [OTC]}]
+  - caption: By mistake the customer passes those routes up to provider B. Without roles, B sees an ordinary customer route, prefers it, and starts sending a share of its traffic down the customer's small link.
+    send: [{from: cust, to: p2, label: "leaked routes", color: "#c92a2a", pdu: {proto: BGP UPDATE, NLRI: "198.51.100.0/24 …", AS_PATH: "cust A …", OTC: A}, tag: [OTC]}]
+    ports: {cust:p2: {text: "link melts", tone: bad}}
+  - caption: With BGP roles, B knows this session is a customer. A route arriving from a customer that already carries OTC must be a leak, so B drops it.
+    ports: {p2:cust: {text: "role: customer", tone: ok}, cust:p2: null}
+    send: [{from: cust, to: p2, label: "leaked routes", color: "#c92a2a", drop: "OTC from customer", pdu: {proto: BGP UPDATE, OTC: A}}]
+```
+
+```quiz
+question: "A small customer leaks provider A's routes to provider B. Why doesn't ROV stop it?"
+choices:
+  - text: "The origins are genuine, so the routes are ROV valid; only the path is wrong"
+    correct: true
+    why: "ROV checks the prefix against the last AS in the path. A leak keeps the real origin and just sends the route somewhere it shouldn't go."
+  - text: "ROV only works on IPv6"
+    why: "ROV works on IPv4 and IPv6 alike."
+  - text: "Provider B has no RPKI cache"
+    why: "Even with a cache, a leaked route with its true origin validates fine."
+```
+
+```quiz
+question: "With BGP roles configured, provider B receives a route from its customer that already carries the OTC attribute. What does B conclude?"
+choices:
+  - text: "The route went down to someone and is now coming back up: it's a leak, so drop it"
+    correct: true
+    why: "OTC is added on routes sent to customers or peers. A customer should never send it back up to a provider."
+  - text: "The customer is announcing its own prefix"
+    why: "A customer's own routes don't carry OTC; it's only set where a route is sent down or across."
+  - text: "Nothing: OTC is informational only"
+    why: "OTC is exactly what lets B detect the leak automatically."
+```
+
+Defences, from old to new: filter what each customer may send you (a list of their prefixes, often
+built from the **Internet Routing Registry (IRR)**), cap how many prefixes a session may bring (a
+**maximum-prefix** limit tears it down on a flood), and declare **BGP roles**. With roles, both ends
+of a session say which side is customer and which is provider. Routes going down to a customer or
+across to a peer then carry an **Only to Customer (OTC)** attribute; a router that receives an
+OTC-marked route from a customer knows it's a leak.
+
+**Autonomous System Provider Authorization (ASPA)** goes further. Each AS publishes, in the RPKI, the
+list of its providers. A router can then check every hop of an AS path, not just the origin, and
+spot a leak or a forged path anywhere along it. ASPA is new, so its lab may be partly simulated.
+
+## Protecting the sessions themselves
+
+A BGP session is a Transmission Control Protocol (TCP) connection to port 179, and anything that can
+reach that port can try to disturb it. An edge router protects its sessions in layers:
+
+- **Generalized TTL Security Mechanism (GTSM)**: the neighbour sends with a Time to Live (TTL) of
+  255, and every router on the way takes one off. A packet from a direct neighbour arrives with 255
+  (RFC 5082 §2.2 accepts only 255); anything lower came from
+  further away and is dropped. An
+  attacker across the Internet can't fake a packet that's taken no hops.
+- **Authentication**: both ends share a key and sign each segment. The old way is TCP Message Digest
+  5 (MD5); the newer **TCP Authentication Option (TCP-AO)** uses stronger algorithms and lets you
+  change keys without dropping the session.
+- **Bogon and martian filters**: drop routes for addresses that should never appear on the
+  Internet, such as 10.0.0.0/8, 192.168.0.0/16 or 0.0.0.0/8.
+- **Control-plane protection**: only known neighbours may reach port 179 at all.
+
+```show
+title: GTSM drops a packet that came from far away
+text: Step through r1 checking the TTL of packets aimed at its BGP port.
+simplifies: The attacker is three routers away and fakes the neighbour's source address; authentication is left out.
+stage:
+  nodes:
+    attacker: {at: [40, 40], kind: host}
+    x1: {at: [180, 40]}
+    x2: {at: [320, 40]}
+    r2: {at: [180, 230], label: "neighbour AS 65002"}
+    r1: {at: [460, 150], label: "AS 65001 edge"}
+  links: [attacker-x1, x1-x2, x2-r1, r2-r1]
+simulate:
+  - caption: The real neighbour r2 sends its BGP packets with TTL 255. It's directly connected, so they arrive with 255 and r1 accepts them.
+    send: [{from: r2, to: r1, label: "TCP :179 TTL 255", color: "#1c7ed6", pdu: {proto: TCP, Source: r2's address, Destination port: 179, TTL: 255}, tag: [TTL]}]
+    ports: {r1:r2: {text: "GTSM: TTL 255", tone: ok}}
+  - caption: An attacker far away forges a TCP reset with r2's address as source and TTL 255. Each router on the way takes one off, so it arrives with 253. r1 drops it before TCP ever sees it.
+    send: [{path: [attacker, x1, x2, r1], label: "forged RST", color: "#c92a2a", drop: "TTL 253 < 255", pdu: {proto: TCP RST, Source: r2's address (forged), TTL at r1: 253}, tag: [TTL at r1]}]
+```
+
+```quiz
+question: "With GTSM, why can't an attacker three hops away simply send its packets with TTL 255?"
+choices:
+  - text: "It can, but each router on the way subtracts one, so the packet arrives with at most 253"
+    correct: true
+    why: "TTL can only go down in transit. Only a directly connected sender can deliver 255."
+  - text: "Routers refuse to forward packets with TTL 255"
+    why: "Routers forward them normally; they just decrement the TTL at every hop."
+  - text: "GTSM encrypts the session"
+    why: "GTSM only checks TTL. Encryption or signing is the job of TCP-AO or MD5."
+```
+
+<details class="deeper"><summary>Going deeper: GTSM, MD5 and TCP-AO compared</summary>
+
+The three protect against different attackers, so edges usually run GTSM plus one of the other two.
+
+- **GTSM (RFC 5082)** costs nothing per packet: the kernel drops anything with a TTL (IPv6: hop
+  limit) below the minimum before TCP sees it. It stops forged packets from far away, but not an
+  attacker on the shared link itself, such as another member on an exchange switch.
+- **TCP MD5 (RFC 2385)** adds a 16-byte digest of each segment and a shared password. It stops
+  forged resets and injected data, but MD5 is weak, and it has no key identifier: RFC 5925 §1.3
+  notes that a key change can lose segments in transit while the two ends switch over.
+- **TCP-AO (RFC 5925, algorithms in RFC 5926)** uses HMAC-SHA-1-96 or AES-128-CMAC-96, derives a
+  new key for each connection, and lets each segment name the key it was signed with (KeyID) and the
+  key it would like back (RNextKeyID). Keys can be rolled while the session stays up.
+
+Neither MD5 nor TCP-AO encrypts anything: the routes are still readable on the wire. They prove who
+sent each segment and that nobody changed it.
+
+</details>
+
+## Watching BGP: BMP
+
+To see what a router learned, you'd normally log in and look. With hundreds of routers and a million
+routes each, that doesn't scale, and it hides what a peer sent before your filters threw it away.
+The **BGP Monitoring Protocol (BMP)** has the router stream everything to a collector: every peer
+going up or down, and every route both **before and after** your policy. It's a security camera
+rather than a guard who walks round once an hour.
+
+```show
+title: BMP streams what the router saw, before and after policy
+text: Step through r1 reporting a peer's routes to a monitoring station.
+simplifies: One peer and one route; real BMP also sends statistics and both pre- and post-policy copies of every route.
+stage:
+  nodes:
+    peer: {at: [40, 150], label: "peer AS 65002"}
+    r1: {at: [250, 150], label: "AS 65001 edge"}
+    bmp: {at: [460, 150], kind: host, label: BMP collector}
+  links: [peer-r1, r1-bmp]
+simulate:
+  - caption: The session to the peer comes up. r1 tells the collector at once with a Peer Up message.
+    send: [{from: r1, to: bmp, label: "Peer Up", color: "#1c7ed6", pdu: {proto: BMP Peer Up, Peer: AS 65002}}]
+  - caption: The peer sends 10.0.0.0/8, a martian. r1's import filter throws it away, so a login would never show it, but BMP reports it as received (pre-policy).
+    send:
+      - {from: peer, to: r1, label: "UPDATE 10.0.0.0/8", color: "#c92a2a", pdu: {proto: BGP UPDATE, NLRI: 10.0.0.0/8, AS_PATH: 65002}, tag: [NLRI]}
+      - {from: r1, to: bmp, label: "Route Monitoring (pre)", color: "#1c7ed6", at: 0.8, pdu: {proto: BMP Route Monitoring, Policy: pre-policy, NLRI: 10.0.0.0/8}, tag: [Policy, NLRI]}
+  - caption: The collector now knows the peer sent garbage and that r1's filter dropped it, without anyone logging in to r1.
+```
+
+```quiz
+question: "Why can BMP show something that `show bgp` on the router can't?"
+choices:
+  - text: "BMP can stream routes before import policy, including ones the filters dropped"
+    correct: true
+    why: "Pre-policy monitoring shows exactly what a peer sent, which is what you need when a peer misbehaves."
+  - text: "BMP sees traffic, not routes"
+    why: "BMP carries BGP information: peer state, routes and statistics, not user traffic."
+  - text: "BMP polls the router once an hour"
+    why: "BMP is a push stream: the router sends changes as they happen."
+```
+
+## Two upstreams: multihoming and traffic engineering
+
+Most edge networks buy transit from two providers, so one failure doesn't cut them off. That's
+**multihoming**. With two ways out comes the question of which one to use: **traffic engineering**.
+The two directions are very different.
+
+**Outbound** (your traffic leaving) is your decision. Set a higher LOCAL_PREF on routes from the
+provider you prefer, and every router in your network follows it.
+
+**Inbound** (traffic coming to you) is decided by everyone else's routers, so you can only *ask*:
+
+| Tool | How it asks |
+|---|---|
+| AS path prepending | repeat your own AS number on one provider, so that path looks longer |
+| Multi-Exit Discriminator (MED) | tell one provider which of your links to use; it may ignore it |
+| more-specific prefixes | announce two /24s on one side and the /23 on both; the longest match wins |
+| provider communities | tags the provider acts on, such as "prepend twice towards Europe" |
+
+A remote network that sets its own LOCAL_PREF looks at your prepends last, if at all. That's why the
+module calls inbound a request, not a command.
+
+```show
+title: Outbound you decide; inbound you can only ask
+text: Step through a multihomed AS 65001 choosing its exit and asking for its way in.
+simplifies: One router stands for each provider and for the rest of the Internet.
+stage:
+  nodes:
+    r1: {at: [40, 150], label: "AS 65001"}
+    isp1: {at: [250, 40], label: "provider 1"}
+    isp2: {at: [250, 260], label: "provider 2"}
+    net: {at: [460, 150], label: "rest of Internet"}
+  links: [r1-isp1, r1-isp2, isp1-net, isp2-net]
+simulate:
+  - caption: Outbound. r1 sets LOCAL_PREF 200 on routes from provider 1, so all of AS 65001's outgoing traffic uses it. Nobody else is involved.
+    ports: {r1:isp1: {text: "LP 200", tone: ok}, r1:isp2: {text: "LP 100", tone: muted}}
+    send: [{path: [r1, isp1, net], label: outbound, color: "#e8590c"}]
+  - caption: Inbound. r1 prepends its AS twice on announcements to provider 2, so that way in looks longer.
+    send:
+      - {from: r1, to: isp1, label: "path 65001", color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 198.51.100.0/24, AS_PATH: 65001}, tag: [AS_PATH]}
+      - {from: r1, to: isp2, label: "path 65001 ×3", color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 198.51.100.0/24, AS_PATH: 65001 65001 65001}, tag: [AS_PATH]}
+  - caption: Networks that tie on their own LOCAL_PREF pick the shorter path and come in through provider 1.
+    send: [{path: [net, isp1, r1], label: inbound, color: "#c2255c"}]
+  - caption: But a network whose policy prefers provider 2 still comes in that way. Prepending is a request, not a command.
+    send: [{path: [net, isp2, r1], label: "inbound anyway", color: "#c2255c"}]
+```
+
+```quiz
+question: "AS 65001 has two providers. Which direction of traffic can it control completely by itself?"
+choices:
+  - text: "Outbound: its own routers choose the exit with LOCAL_PREF"
+    correct: true
+    why: "Every router in AS 65001 follows its own LOCAL_PREF. Inbound depends on other networks' choices."
+  - text: "Inbound: prepending forces other networks to use one provider"
+    why: "Prepending only lengthens the path; any network whose LOCAL_PREF prefers the other provider ignores it."
+  - text: "Both, by announcing more-specific prefixes"
+    why: "More specifics are a strong hint for inbound, but they still depend on others accepting and using them, and add routes to everyone's table."
+```
+
+## Peering at an IXP
+
+Paying a provider to reach a network in the same city wastes money. At an
+**Internet Exchange Point (IXP)**, hundreds of networks plug into one shared switch and swap traffic
+directly, for free. Agreeing a separate session with each is **bilateral** peering. Instead, most
+networks peer with the IXP's **route server**, which collects everyone's routes and hands each
+member the ones it's allowed: **multilateral** peering, one session instead of hundreds. The route
+server stays out of the AS path, so routes look as if they came straight from the member. Large
+communities tell it where to announce your routes.
+
+```show
+title: One session to the route server instead of many
+text: Step through three members exchanging routes through an IXP route server.
+simplifies: Three members instead of hundreds; the route server's filters are not shown.
+stage:
+  nodes:
+    a: {at: [40, 40], label: "member AS 65010"}
+    b: {at: [460, 40], label: "member AS 65020"}
+    c: {at: [250, 260], label: "member AS 65030"}
+    rs: {at: [250, 120], label: "route server", kind: switch}
+  links: [a-rs, b-rs, c-rs]
+simulate:
+  - caption: Member AS 65010 sends its prefix to the route server once.
+    send: [{from: a, to: rs, label: UPDATE, color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 192.0.2.0/24, AS_PATH: 65010, NEXT_HOP: a}, tag: [AS_PATH, NEXT_HOP]}]
+  - caption: The route server passes it to every other member. It doesn't add its own AS, and it leaves the next hop as member a, so traffic goes member to member across the IXP switch.
+    send:
+      - {from: rs, to: b, label: UPDATE, color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 192.0.2.0/24, AS_PATH: 65010, NEXT_HOP: a}, tag: [AS_PATH, NEXT_HOP]}
+      - {from: rs, to: c, label: UPDATE, color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 192.0.2.0/24, AS_PATH: 65010, NEXT_HOP: a}, tag: [AS_PATH, NEXT_HOP]}
+```
+
+```quiz
+question: "Why does an IXP route server leave its own AS out of the AS path?"
+choices:
+  - text: "So routes look as if they came straight from the member, and the route server doesn't make paths longer or appear as a transit AS"
+    correct: true
+    why: "The route server only redistributes routes; it never carries traffic. Adding its AS would make IXP paths look worse and misleading."
+  - text: "Route servers have no AS number"
+    why: "They do have one, for their BGP sessions; they just don't insert it into the paths they pass on."
+  - text: "Members would otherwise reject the routes as loops"
+    why: "Members are in different ASes from the route server, so there would be no loop, just a longer, misleading path."
+```
+
+## Spoofing: BCP 38 and uRPF
+
+Every packet carries a source address, and nothing in the Internet Protocol (IP) checks it. An attacker can send packets
+with *your* address as the source to thousands of servers, whose replies then all come to you: a
+**reflection attack**. The fix belongs at the edge where the packets enter the Internet.
+
+**Best Current Practice (BCP) 38** says: on each customer link, only accept packets whose source is
+an address that customer owns. **unicast Reverse Path Forwarding (uRPF)** automates it by asking the
+routing table "would I send traffic *to* this source back out of the interface it came in on?"
+
+```show
+title: A reflection attack, and BCP 38 at the customer edge
+text: Step through a spoofed request bouncing off a server onto the victim.
+simplifies: One server stands for the thousands an attacker would use; uRPF in strict mode on isp's customer port.
+stage:
+  nodes:
+    bot: {at: [40, 150], kind: host, label: "customer host"}
+    isp: {at: [200, 150], label: "isp edge"}
+    srv: {at: [380, 40], kind: host, label: "DNS server"}
+    victim: {at: [380, 260], kind: host, label: "victim 198.51.100.7"}
+  links: [bot-isp, isp-srv, isp-victim]
+simulate:
+  - caption: Without source checks, a host on a customer link sends a small DNS query with the victim's address as its source.
+    send: [{path: [bot, isp, srv], label: "query src 198.51.100.7", color: "#c92a2a", pdu: {proto: UDP DNS query, Source: 198.51.100.7 (forged), Destination port: 53, Size: 60 bytes}, tag: [Source]}]
+  - caption: The server answers the address in the source field. A much larger reply lands on the victim, which never asked.
+    send: [{path: [srv, isp, victim], label: "large reply", color: "#c2255c", pdu: {proto: UDP DNS reply, Destination: 198.51.100.7, Size: 3000 bytes}, tag: [Size]}]
+  - caption: With BCP 38, isp checks every packet arriving on the customer port. Its route to 198.51.100.7 doesn't point back out of that port, so uRPF drops the spoofed query on entry.
+    ports: {isp:bot: {text: "uRPF strict", tone: ok}}
+    send: [{path: [bot, isp, srv], label: "query src 198.51.100.7", color: "#c92a2a", drop: "uRPF: wrong source"}]
+```
+
+| Mode | Accepts a packet if… | Catch |
+|---|---|---|
+| strict | the best route to the source points out of the arrival interface | breaks multihomed customers whose return path differs |
+| loose | any route to the source exists | catches only unrouted sources |
+| feasible-path | any route to the source, best or not, points out of the arrival interface | needs the customer's routes on that link |
+
+```quiz
+question: "A customer is multihomed: its traffic to you arrives on link A, but your best route back to it uses link B. Which uRPF mode drops its legitimate packets?"
+choices:
+  - text: "Strict"
+    correct: true
+    why: "Strict mode wants the best route to the source to point out of the arrival interface. Here it points out of B, so packets on A fail."
+  - text: "Loose"
+    why: "Loose only asks whether any route to the source exists, so it accepts them."
+  - text: "Feasible-path"
+    why: "Feasible-path accepts if any route to the source, best or not, points out of the arrival interface, which handles this case if the customer's routes are learned on A too."
+```
+
+## Floods: DDoS and blackholing
+
+In a **Distributed Denial of Service (DDoS)** attack, thousands of machines send more traffic at one
+address than its links can carry. Your filters can't help when the pipe from your provider is
+already full; the traffic must be dropped *before* it reaches you.
+
+With **Remotely Triggered Blackhole (RTBH)** routing you announce the attacked address, say
+203.0.113.10/32, tagged with the BLACKHOLE community (65535:666). Your providers then drop all
+traffic to it at their edge. The victim address goes offline, but everything else stays up: sacrifice
+one house to save the street. FlowSpec refines this by sending finer rules, such as "drop User Datagram
+Protocol (UDP) from port 123 to this address", over BGP.
+
+```show
+title: Remotely triggered blackhole
+text: Step through AS 65001 asking its provider to drop traffic for one attacked address.
+simplifies: One provider router and one attack source; the provider's policy honours BLACKHOLE from this customer for its own addresses only.
+stage:
+  nodes:
+    botnet: {at: [40, 150], kind: host, label: botnet}
+    prov: {at: [220, 150], label: provider edge}
+    r1: {at: [400, 150], label: "AS 65001"}
+    web: {at: [520, 60], kind: host, label: "203.0.113.10"}
+    mail: {at: [520, 240], kind: host, label: "203.0.113.20"}
+  links: [botnet-prov, {prov-r1: full}, r1-web, r1-mail]
+simulate:
+  - caption: A flood aimed at 203.0.113.10 fills the link between the provider and AS 65001. The mail server's traffic can't get through either.
+    send:
+      - {path: [botnet, prov, r1, web], label: flood, color: "#c92a2a"}
+      - {path: [botnet, prov, r1, mail], label: "mail traffic", color: "#e8590c", drop: "link full"}
+    ports: {r1:prov: {text: "100% full", tone: bad}}
+  - caption: r1 announces 203.0.113.10/32 tagged with BLACKHOLE, 65535:666.
+    send: [{from: r1, to: prov, label: "UPDATE /32 BLACKHOLE", color: "#1c7ed6", pdu: {proto: BGP UPDATE, NLRI: 203.0.113.10/32, Community: "65535:666 (BLACKHOLE)", AS_PATH: 65001}, tag: [NLRI, Community]}]
+  - caption: The provider drops everything for 203.0.113.10 at its own edge. The flood never reaches AS 65001's link, and the mail server works again. The attacked address is offline, the rest of the street is saved.
+    ports: {r1:prov: {text: ok, tone: ok}}
+    send:
+      - {path: [botnet, prov, r1], label: flood, color: "#c92a2a", drop: "blackholed"}
+      - {path: [botnet, prov, r1, mail], label: "mail traffic", color: "#e8590c", at: 0.5}
+```
+
+```quiz
+question: "Why does RTBH ask the provider to drop the traffic instead of filtering it on AS 65001's own router?"
+choices:
+  - text: "The link from the provider is already full; dropping on your own router is too late"
+    correct: true
+    why: "Filtering after the bottleneck saves nothing. The traffic must be dropped before it reaches your link."
+  - text: "Your router can't filter by destination address"
+    why: "It can; the problem is where the congestion is, not what the router can match."
+  - text: "Blackholing keeps the attacked server online"
+    why: "It does the opposite: the attacked address goes offline so everything else stays up."
+```
+
+<details class="deeper"><summary>Going deeper: the BLACKHOLE community and source-based RTBH</summary>
+
+RFC 7999 defines BLACKHOLE as 65535:666 (0xFFFF029A). A provider only honours it on routes it has
+agreed to accept: normally /32 for IPv4 or /128 for IPv6, and only inside space the customer is
+authorised to announce (RFC 7999 §3.3). Routes that long are usually filtered on the Internet, so
+honouring them is a deliberate exception. The RFC also says the
+blackholed route should carry NO_EXPORT or NO_ADVERTISE, so it never spreads beyond the provider.
+
+Inside the provider, the trick is a static route that sends a reserved next hop (for example
+192.0.2.1) to the null interface. The provider's policy sets the next hop of every BLACKHOLE route
+to that address, and every edge router drops the traffic (RFC 5635 §3).
+
+**Source-based RTBH** (RFC 5635) points the same null route at the attackers' *source* addresses
+instead, and turns on loose uRPF at the edge: packets whose source resolves to the null route fail
+the check and are dropped (RFC 5635 §4). The victim stays online. Each attacking source needs its
+own route, so it suits an attack from a limited set of sources, not one spread across millions.
+
+</details>
+
+## The IPv6 edge
+
+The same ideas apply to IPv6 with different numbers. A site normally gets a /48, so edge filters
+accept nothing longer than a /48 from the Internet, where IPv4 stops at a /24. IPv6 has its own
+bogon list (for example the documentation block 2001:db8::/32). And there's no Network Address
+Translation (NAT) to hide behind: a multihomed IPv6 site announces the same provider-independent
+prefix to both upstreams, so the filters and ROAs have to be right for both.
+
+```show
+title: The IPv6 edge filter
+text: Step through r1's import filter checking three IPv6 announcements from an upstream.
+simplifies: One upstream and one filter rule set; real bogon lists are longer.
+stage:
+  nodes:
+    up: {at: [40, 150], label: upstream}
+    r1: {at: [250, 150], label: "AS 65001 edge"}
+    lan: {at: [460, 150], kind: host, label: "site /48"}
+  links: [up-r1, r1-lan]
+tables:
+  "r1: IPv6 routes":
+    columns: [prefix, result]
+    rows: []
+simulate:
+  - caption: A /48 is the normal size for one site, so the filter accepts it.
+    send: [{from: up, to: r1, label: "a /48", color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: "2400:cb00::/48", AS_PATH: 65002 65010}, tag: [NLRI]}]
+    tables: {"r1: IPv6 routes": {set: [["2400:cb00::/48", accepted]]}}
+  - caption: A /64 is one subnet, far too small to route across the Internet. Longer than /48, so it is dropped.
+    send: [{from: up, to: r1, label: "a /64", color: "#c92a2a", drop: "longer than /48", pdu: {proto: BGP UPDATE, NLRI: "2400:cb00:0:1::/64", AS_PATH: 65002 65010}, tag: [NLRI]}]
+  - caption: "2001:db8::/32 is the documentation block, a bogon: it should never appear on the Internet, whatever its length."
+    send: [{from: up, to: r1, label: "2001:db8::/32", color: "#c92a2a", drop: "bogon", pdu: {proto: BGP UPDATE, NLRI: "2001:db8::/32", AS_PATH: 65002 64999}, tag: [NLRI]}]
+```
+
+```quiz
+question: "An edge filter on IPv6 Internet routes accepts prefixes up to /48. Why /48 and not /64?"
+choices:
+  - text: "A site normally gets a /48, so anything longer is a fragment of a site that shouldn't be routed globally"
+    correct: true
+    why: "It's the IPv6 counterpart of IPv4's /24 limit: it keeps the global table from filling with tiny routes."
+  - text: "IPv6 routers can't store /64 routes"
+    why: "They can. The limit is an agreed policy, not a technical limit."
+  - text: "/64 prefixes are bogons"
+    why: "Bogons are addresses that should never appear, such as 2001:db8::/32. A /64 is a normal subnet, just too small to route globally."
+```
+
+## Check your understanding
+
+1. A ROA says "198.51.100.0/22, up to /22, AS 65020". A route arrives for 198.51.100.0/24 with origin
+   AS 65020. Valid, invalid or not found?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Invalid. The ROA covers the prefix and the origin matches, but the /24 is longer than the maximum
+   length /22 allows.
+
+   </details>
+
+2. Why doesn't ROV stop a route leak?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   In a leak the origin is genuine, so ROV says valid. The fault is in the middle of the path, which
+   ROV doesn't look at. OTC and ASPA look at the path.
+
+   </details>
+
+3. You prepend your AS three times towards provider A, but most traffic still comes in through A.
+   Name one reason.
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Some remote networks, or A itself, prefer the route with LOCAL_PREF, which is compared before the
+   AS path length. Prepending only asks.
+
+   </details>
+
+4. A customer is multihomed to you and to another provider, and sometimes sends traffic out through
+   you that will return through the other provider. Which uRPF mode drops it?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Strict mode: your best route to the customer's source may point at the other provider, not at the
+   customer's link with you. Feasible-path mode accepts it.
+
+   </details>
+
+## Where you'll see this
+
+- `inet-reading-rpki-and-leaks`: deep dive on RPKI, RTR, ROV, route leaks and BGP roles.
+- `inet-rpki-rov`: hijacks, ROAs, the RTR cache and valid, invalid and not found.
+- `inet-route-leaks`: valley-free routing, leaks, BGP roles and OTC.
+- `inet-session-hardening`: GTSM, TCP-AO and bogon filters.
+- `inet-bmp-monitoring`: BMP and routes before and after policy.
+- `inet-reading-multihoming-and-peering`: deep dive on multihoming, communities, IXPs and route servers.
+- `inet-multihoming-te`: outbound with LOCAL_PREF, inbound with prepends, MED and more-specifics.
+- `inet-ixp-route-servers`: IXPs and route servers.
+- `inet-reading-spoofing-and-ddos`: deep dive on source spoofing, BCP 38, uRPF, RTBH and FlowSpec.
+- `inet-anti-spoofing`: BCP 38 and the uRPF modes.
+- `inet-ddos-rtbh`: DDoS and blackholing.
+- `inet-ipv6-edge`, `inet-aspa` and `inet-troubleshooting-2`: the IPv6 edge, ASPA, and faults from all of the above.
+
+## Reference
+
+- [RFC 4271 §9.1](https://www.rfc-editor.org/rfc/rfc4271#section-9.1): BGP's decision process
+- [FRR BGP documentation: route selection](https://docs.frrouting.org/en/latest/bgp.html#route-selection): FRR's best-path order
+- [RFC 6811](https://www.rfc-editor.org/rfc/rfc6811) and [RFC 9582](https://www.rfc-editor.org/rfc/rfc9582): ROV and ROAs
+- [RFC 9234](https://www.rfc-editor.org/rfc/rfc9234): BGP roles and OTC
+- [RFC 5082 §2.2, §6](https://www.rfc-editor.org/rfc/rfc5082#section-2.2): the GTSM receive check; no protection from devices on the same link
+- [RFC 2385](https://www.rfc-editor.org/rfc/rfc2385), [RFC 5925 §1.3, §3](https://www.rfc-editor.org/rfc/rfc5925), [RFC 5926](https://www.rfc-editor.org/rfc/rfc5926): TCP MD5, its key-change problem, and TCP-AO
+- [RFC 7854](https://www.rfc-editor.org/rfc/rfc7854): BMP
+- [RFC 7999 §3](https://www.rfc-editor.org/rfc/rfc7999#section-3): the BLACKHOLE community, local scope, accepting blackholed prefixes
+- [RFC 5635 §3, §4](https://www.rfc-editor.org/rfc/rfc5635): destination RTBH with a discard next hop (example 192.0.2.1), source-based RTBH with uRPF
+- [BCP 38 (RFC 2827)](https://www.rfc-editor.org/rfc/rfc2827) and [RFC 3704](https://www.rfc-editor.org/rfc/rfc3704): ingress filtering and the uRPF modes

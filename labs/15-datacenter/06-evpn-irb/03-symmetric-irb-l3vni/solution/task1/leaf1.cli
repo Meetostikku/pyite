@@ -1,0 +1,3 @@
+set / tunnel-interface vxlan1 vxlan-interface 500 type routed
+set / tunnel-interface vxlan1 vxlan-interface 500 ingress vni 50000
+set / network-instance tenant-a vxlan-interface vxlan1.500

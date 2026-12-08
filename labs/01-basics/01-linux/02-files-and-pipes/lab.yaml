@@ -1,0 +1,28 @@
+title: "Reading files and output: cat, grep, pipes and redirection"
+duration: 35
+summary: Read real configuration and log files on a Linux host, search them with grep, chain commands with pipes and save a command's output into a file.
+objectives:
+  - Read a file with cat, less, head and tail, and follow a growing log with tail -f
+  - Search a file for a word with grep
+  - Chain commands with a pipe and count with wc
+  - Save a command's output in a file with > and >>
+
+checks:
+  - name: "Task 1: you found OSPF's protocol number in /etc/protocols"
+    node: h1
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/ospf-proto 2>/dev/null)" = 89 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "grep for the word ospf in /etc/protocols. Write only the number into /root/answers/ospf-proto."
+  - name: "Task 2: you counted the UDP lines in /etc/services"
+    node: h1
+    via: sh
+    cmd: 'a=$(tr -d " \n" < /root/answers/udp-count 2>/dev/null); [ -n "$a" ] && [ "$a" = "$(grep -c /udp /etc/services)" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Pipe grep's output into wc -l, or use grep -c. Search for /udp, with the slash."
+  - name: "Task 3: /root/answers/routes.txt holds h1's routing table"
+    node: h1
+    via: sh
+    cmd: 'grep -q "^default via 192.168.1.1" /root/answers/routes.txt 2>/dev/null && grep -q "^192.168.1.0/24 dev eth1" /root/answers/routes.txt && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run ip route first and read it. Then send its output into the file with >."

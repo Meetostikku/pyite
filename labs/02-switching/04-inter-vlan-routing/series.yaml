@@ -1,0 +1,49 @@
+title: "Routing between VLANs"
+level: foundation
+tags: [switching, vlan, inter-vlan-routing, router-on-a-stick, subinterface, irb, svi, srlinux]
+summary: Let Sales and Engineering talk across their VLANs, first through a router with a cable per VLAN, then over one trunk, then inside the switch itself.
+
+topology:
+  nodes:
+    pc1: {kind: host, config: pc1.sh, label: "Sales · VLAN 10", pos: [60, 90]}
+    pc2: {kind: host, config: pc2.sh, label: "Engineering · VLAN 20", pos: [60, 270]}
+    sw1: {kind: srl, config: sw1.cli, label: "switch (SR Linux)", pos: [260, 180]}
+    r1: {kind: host, config: r1.sh, label: "router (Linux)", pos: [460, 180]}
+  links:
+    - pc1:eth1 -- sw1:e1-1
+    - pc2:eth1 -- sw1:e1-2
+    - sw1:e1-3 -- r1:eth1
+    - sw1:e1-4 -- r1:eth2
+
+ipam:
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: VLAN 10, Sales; gateway .1 (r1, later sw1's IRB)
+    hosts:
+      - {ip: 192.168.10.1, node: r1, iface: eth1}
+      - {ip: 192.168.10.11, node: pc1, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: VLAN 20, Engineering; gateway .1 (r1, later sw1's IRB)
+    hosts:
+      - {ip: 192.168.20.1, node: r1, iface: eth2}
+      - {ip: 192.168.20.12, node: pc2, iface: eth1}
+
+tests:
+  - name: "pc1 pings pc2 (Sales to Engineering)"
+    node: pc1
+    cmd: ping -c 3 -W 1 192.168.20.12
+    description: Three pings from VLAN 10 to VLAN 20.
+  - name: "pc1 traceroutes to pc2"
+    node: pc1
+    cmd: traceroute -n -q1 -w1 192.168.20.12
+    description: Every router on the way answers with its address.
+    trace: true
+  - name: "pc1's routes and ARP table"
+    node: pc1
+    cmd: ip route; echo; ip neigh show dev eth1
+    description: Where pc1 sends off-LAN traffic, and the MAC address it learned for each neighbour.
+  - name: "sw1's MAC tables"
+    node: sw1
+    cmd: show network-instance vlan10 bridge-table mac-table all; show network-instance vlan20 bridge-table mac-table all
+    description: Which MAC address sw1 learned on which port, per VLAN.

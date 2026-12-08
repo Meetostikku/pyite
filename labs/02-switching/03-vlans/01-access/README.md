@@ -1,0 +1,269 @@
+# One switch, many LANs: access ports
+
+## Scenario
+
+The office from the last series has grown into two departments, Sales and Engineering, with people
+from both in each room. They share the same two switches, but they shouldn't share a local area
+network (LAN). You'll split them in software with **virtual LANs (VLANs)**. sw1 in room A is already
+set up; your job is sw2.
+
+| Node | Department | VLAN | IP address | Plugged into |
+|---|---|---|---|---|
+| `pc1` | Sales, room A | 10 | `192.168.10.11/24` | sw1 eth1 |
+| `pc2` | Engineering, room A | 20 | `192.168.20.12/24` | sw1 eth2 |
+| `pc3` | Sales, room B | 10 | `192.168.10.13/24` | sw2 eth1 |
+| `pc4` | Engineering, room B | 20 | `192.168.20.14/24` | sw2 eth2 |
+| `sw1`, `sw2` | switches | | | joined by sw1 eth3 – sw2 eth3 |
+
+Each department has its own Internet Protocol (IP) subnet: one VLAN, one subnet. Getting *between*
+them needs a router, which is a later lab.
+
+## Concepts for this lab
+
+Before configuring ports, understand how a VLAN-aware switch separates traffic internally. For the
+full background on Ethernet forwarding and 802.1Q tagging, see `switching-reading-ethernet-vlans`.
+
+**Broadcast domains and why one LAN isn't enough.** On a plain switch, every port sits in one
+**broadcast domain**: every Address Resolution Protocol (ARP) request, Dynamic Host Configuration
+Protocol (DHCP) discover, and unknown-unicast flood reaches every host. Putting Sales and
+Engineering in the same broadcast domain means they share broadcast noise and can sniff each
+other's flooded frames or spoof each other's gateways.
+
+**What a VLAN actually does inside the switch.** An Institute of Electrical and Electronics
+Engineers (IEEE) 802.1Q **Virtual LAN (VLAN)** partitions one physical switch into multiple
+independent logical switches. Internally, the switch assigns a 12-bit VLAN Identifier (VID, `1` to
+`4094`) to every frame and maintains a separate Media Access Control (MAC) address table — called
+a forwarding database (FDB) — for each VLAN (Independent VLAN Learning, IEEE 802.1Q §8.8). A
+frame classified into VLAN 10 can *only* be forwarded or flooded to other ports that belong to VLAN
+10; broadcasts stop completely at the VLAN boundary.
+
+**Access ports, PVID and Egress Untagged.** A PC or printer does not understand VLAN tags; it sends
+and expects ordinary untagged Ethernet frames. A switch port facing an end host is therefore an
+**access port** belonging to a single VLAN. Two per-port rules make that invisible to the host:
+
+- **Ingress (`PVID`, Port VLAN ID):** when an untagged frame arrives from the PC, the switch stamps
+  it internally with this port's PVID so it is switched inside that VLAN.
+- **Egress (`Egress Untagged`):** when a frame in this VLAN leaves the port toward the PC, the
+  switch strips any internal VLAN tag so the PC receives a standard Ethernet frame.
+
+**One VLAN, one IP subnet.** Because hosts in different VLANs cannot reach each other directly at
+Layer 2, each VLAN maps 1-to-1 to its own IP subnet (here, VLAN 10 = `192.168.10.0/24` for Sales,
+VLAN 20 = `192.168.20.0/24` for Engineering).
+
+**Why VLAN 1 must be removed from access ports.** A brand-new VLAN-aware bridge places every port
+in default **VLAN 1** (`1 PVID Egress Untagged`). Adding VLAN 10 as `pvid untagged` replaces the
+PVID, but unless you explicitly delete VLAN 1 from the port, the port remains a member of VLAN 1
+and can still receive VLAN 1 broadcasts. Always remove VLAN 1 when assigning an access port.
+
+## Before you start
+
+- `switching-mac-learning` and `switching-mac-flooding`: learning, flooding and broadcast
+  domains.
+
+Open both switches' **Switch** views. The **VLANs** column shows what each port carries. `eth0` is
+the lab's management network: ignore it.
+
+## Access ports
+
+A VLAN splits one switch into several separate switches. You give each port a VLAN number, and the
+switch only forwards a frame between ports in the same VLAN. Broadcasts, flooding and Media Access
+Control (MAC) learning all stay inside it. It's like a building divided into flats: they share the
+walls and wiring, but you can't walk from one flat into the next.
+
+A port for an ordinary machine is an **access port**: it belongs to exactly one VLAN. Frames from
+the PC arrive unmarked, the switch puts them in the port's VLAN, and the PC never sees a VLAN number.
+Linux shows this with two words in `bridge vlan show`:
+
+| Linux says | Meaning | On an access port |
+|---|---|---|
+| `PVID` (port VLAN ID) | the VLAN an *unmarked* frame arriving here goes into | the port's VLAN |
+| `Egress Untagged` | frames of this VLAN leave this port unmarked | the port's VLAN |
+
+Here is sw1, already done (the **VLANs on sw1's ports** test):
+
+```text
+port              vlan-id
+eth1              10 PVID Egress Untagged      ← pc1, Sales
+eth2              20 PVID Egress Untagged      ← pc2, Engineering
+eth3              1 PVID Egress Untagged       ← the cable to sw2 (next lab)
+                  10
+                  20
+```
+
+Read `bridge vlan show` one column at a time: `port` is the bridge interface name; `vlan-id` lists
+every VLAN allowed on that port (multiple lines for a trunk like `eth3`); `PVID` marks the single
+VLAN assigned to incoming untagged frames; and `Egress Untagged` means outgoing frames in that VLAN
+leave without an 802.1Q tag (VLANs listed *without* `Egress Untagged`, like `10` and `20` on
+`eth3`, leave tagged).
+
+**Predict.** sw2 is straight out of the box: every port is in the default VLAN 1. Once pc3 is in VLAN
+10 and pc4 in VLAN 20, will pc1 be able to reach pc3? Will pc2 hear pc1's broadcasts?
+
+**Task 1.** Make sw2's eth1 (pc3) an access port in VLAN 10, and eth2 (pc4) an access port in VLAN
+20. Each port gets its new VLAN and leaves VLAN 1.
+
+```bash on:sw2
+bridge vlan add dev eth1 vid 10 pvid untagged
+bridge vlan del dev eth1 vid 1
+bridge vlan add dev eth2 vid 20 pvid untagged
+bridge vlan del dev eth2 vid 1
+bridge vlan show
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    interface GigabitEthernet1/0/1
+     switchport mode access
+     switchport access vlan 10
+  doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide/configure-vlan.html
+junos:
+  cmd: |
+    set vlans sales vlan-id 10
+    set interfaces ge-0/0/1 unit 0 family ethernet-switching interface-mode access vlan members sales
+  doc: https://www.juniper.net/documentation/en_US/junos/topics/task/configuration/bridging-vlans-ex-series-cli-els.html
+eos:
+  cmd: |
+    interface Ethernet1
+     switchport mode access
+     switchport access vlan 10
+  doc: https://www.arista.com/en/um-eos/eos-virtual-lans-vlans
+```
+
+Run **pc1 pings pc3 (Sales)**. Then open **Capture** on the pc2–sw1 link and run **pc1 sends an ARP
+broadcast** (an Address Resolution Protocol request, which goes to everyone).
+
+### What happened
+
+pc2's capture stays empty. pc1 and pc2 share a switch, but pc1's broadcast never reached pc2: VLAN 10
+and VLAN 20 are separate broadcast domains.
+
+The ping fails, and that's expected. sw1 sends pc1's frames to sw2 over eth3, but on sw2's side that
+cable only carries VLAN 1, so sw2 drops them. Every port a VLAN must cross has to be in that VLAN,
+including the ones between switches. That's the next lab.
+
+<details class="deeper"><summary>Going deeper: what the Linux bridge does with your four commands</summary>
+
+A Linux bridge only looks at VLANs once **VLAN filtering** is switched on for it (the lab's start-up
+config did that). From then on, each frame goes through the three 802.1Q steps:
+
+1. **Classify.** An untagged frame on eth1 gets the port's PVID, 10. A tagged frame keeps the VID
+   in its tag.
+2. **Ingress filter.** If the port isn't a member of that VLAN, the frame is dropped right there.
+   This is what killed the ping: sw1 sent pc1's frames tagged 10 on eth3, and sw2's eth3 was only a
+   member of VLAN 1.
+3. **Forward and egress.** Lookup happens in that VLAN's part of the FDB, and the frame leaves only
+   by member ports, tagged or untagged as each port says.
+
+You can see the per-VLAN table directly: after the Sales ping, `bridge fdb show br br0` lists
+entries with `vlan 10` on them. The same MAC could appear twice, once per VLAN, on different
+ports.
+
+`bridge vlan del dev eth1 vid 1` matters because membership and PVID are separate settings. Adding
+VLAN 10 with `pvid` moved the PVID, but eth1 stayed a *member* of VLAN 1, so VLAN 1 broadcasts
+would still have reached pc3. A new port joins the bridge's `default_pvid` VLAN, 1, which is how
+every port ends up in VLAN 1 by default.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: VLAN numbers, scale and shared learning</summary>
+
+**Numbers.** 1–4094 are usable. VLAN 1 is the default, which is one reason to keep users out of
+it. Some vendors reserve ranges for internal use (Cisco IOS keeps 1002–1005 for legacy Token Ring
+and Fiber Distributed Data Interface (FDDI) media), so a network-wide VLAN plan avoids them.
+
+**Scale.** A data centre with thousands of tenants can run out of 4094 VLANs, which is why
+Virtual Extensible LAN (VXLAN, RFC 7348) has a 24-bit identifier (about 16 million segments).
+
+**Independent or shared learning.** 802.1Q allows two models. In **Independent VLAN Learning
+(IVL)**, which the Linux bridge uses, each VLAN has its own FDB, keyed by (MAC, VLAN). In **Shared VLAN Learning (SVL)**, several VLANs share one table, so a MAC learned in
+one is known in the others. SVL exists for special designs such as asymmetric VLANs; you'll rarely
+meet it.
+
+</details>
+
+Step through both results: the broadcast that stayed in VLAN 10, and the ping that died at sw2's end
+of the cable.
+
+```show
+title: What sw1 and sw2 did with pc1's frames
+text: Simulated. sw1's eth3 carries VLANs 10 and 20 tagged; sw2's eth3 is still only in VLAN 1.
+start:
+  ports:
+    sw1:eth1: "PVID 10"
+    sw1:eth2: {text: "PVID 20", tone: warn}
+    sw1:eth3: "1 · 10,20 tagged"
+    sw2:eth3: {text: "VLAN 1 only", tone: bad}
+    sw2:eth1: "PVID 10"
+    sw2:eth2: {text: "PVID 20", tone: warn}
+simulate:
+  - caption: pc1 sends an ARP broadcast, an ordinary untagged frame. It enters sw1 on eth1, whose PVID is 10, so sw1 puts it in VLAN 10.
+    send: [{from: pc1, to: sw1, label: "ARP broadcast", color: "#1c7ed6"}]
+  - caption: sw1 floods it only out of other ports in VLAN 10. eth2 is in VLAN 20, so pc2 gets nothing; your empty capture. eth3 is in VLAN 10, tagged, so a copy leaves with an 802.1Q tag, VID 10.
+    send:
+      - {from: sw1, to: pc2, label: broadcast, color: "#1c7ed6", drop: "port in VLAN 20"}
+      - {from: sw1, to: sw2, label: "tag VID 10", color: "#1c7ed6"}
+  - caption: sw2's eth3 is a member of VLAN 1 only. A frame tagged for VLAN 10 isn't allowed in on that port, so sw2 drops it at ingress. pc3 never hears the request, and the ping can't start.
+    send: [{from: sw2, to: pc3, label: "VID 10", color: "#c92a2a", drop: "VLAN 10 not on eth3"}]
+  - caption: The access ports on sw2 are right; the cable between the switches is the gap. Every port a VLAN crosses must be a member of it, which is the next lab's trunk.
+    ports: {sw2:eth3: {text: "needs 10 and 20", tone: warn}}
+```
+
+```quiz
+question: "pc1 and pc2 are both plugged into sw1. Why didn't pc1's ARP broadcast reach pc2?"
+choices:
+  - text: "pc1's port has PVID 10 and pc2's port is in VLAN 20, and a broadcast is flooded only within its own VLAN"
+    correct: true
+    why: "sw1 put the frame in VLAN 10 when it arrived on eth1. Flooding then uses only ports that are members of VLAN 10, and eth2 isn't."
+  - text: "pc2 ignored it because its IP address is in a different subnet"
+    why: "The capture on pc2's link was empty: the frame never left sw1 toward pc2. The switch blocked it, not pc2's IP settings."
+  - text: "sw1 hasn't learned pc2's MAC yet"
+    why: "Broadcasts are flooded whatever the MAC table holds. The only thing that stopped this one is the VLAN boundary."
+```
+
+```quiz
+question: "After Task 1, pc3's port on sw2 is in VLAN 10, yet pc1 still can't ping pc3. Where is the frame lost?"
+choices:
+  - text: "At sw2's eth3, which is only in VLAN 1, so a frame tagged for VLAN 10 isn't allowed in"
+    correct: true
+    why: "sw1 sends the frame tagged VID 10 out of its eth3, but on sw2 that port isn't a member of VLAN 10. With VLAN filtering on, the bridge drops it on arrival."
+  - text: "At sw1's eth1, because pc1 doesn't tag its frames"
+    why: "Hosts on access ports never tag; that's normal. sw1 classifies pc1's untagged frames into VLAN 10 from eth1's PVID."
+  - text: "At pc3, because pc3 doesn't know it's in VLAN 10"
+    why: "pc3 doesn't need to know: its access port would deliver the frame untagged. The frame simply never gets that far."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check switching-vlans-access
+```
+
+## Security lens
+
+- A VLAN is only as separate as the port settings. Anyone who can change a port's VLAN can drop a
+  machine into another department's LAN, and nothing on the wire says it happened.
+- Notice it: compare `bridge vlan show` with what the port should be, and alert on any change.
+- Stop it: control who may change switch config, and use port authentication (IEEE 802.1X, from the
+  Institute of Electrical and Electronics Engineers) to give each port its VLAN by who plugs in.
+
+## Further consideration
+
+1. VLANs separate broadcast domains, but every VLAN still crosses the same switches. What can one
+   VLAN still do to another (loops, floods, a busy switch processor), and when do you need separate
+   hardware?
+2. Who should be allowed to change a port's VLAN, and how would you notice a port quietly moved into
+   the finance VLAN?
+
+## Reference
+
+- [IEEE 802.1Q-2022](https://standards.ieee.org/ieee/802.1Q/10323/): VLANs and VLAN-aware bridging
+- [bridge(8)](https://man7.org/linux/man-pages/man8/bridge.8.html): `bridge vlan add/del/show`,
+  `pvid` and `untagged`
+- [Linux bridge documentation](https://docs.kernel.org/networking/bridge.html): VLAN filtering
+- [ip-link(8), `vlan_filtering` and `vlan_default_pvid`](https://man7.org/linux/man-pages/man8/ip-link.8.html): VLAN filtering on a Linux bridge and the default PVID 1 (Going deeper: four commands)
+- [Linux kernel `net/bridge/br_fdb.c`](https://github.com/torvalds/linux/blob/master/net/bridge/br_fdb.c): FDB entries keyed by (MAC, VLAN) (Going deeper: VLAN numbers)
+- [RFC 7348 §5](https://www.rfc-editor.org/rfc/rfc7348#section-5): VXLAN's 24-bit network identifier (Going deeper: VLAN numbers)
+- [Cisco Catalyst 9000 VLAN configuration guide](https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide/configure-vlan.html): VLANs 1002–1005 reserved for Token Ring and FDDI (Going deeper: VLAN numbers)

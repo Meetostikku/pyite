@@ -1,0 +1,405 @@
+# Why a shared LAN needs a DIS and a pseudonode
+
+## Scenario
+
+Three Level 2 routers share one Ethernet Local Area Network (LAN), `10.0.10.0/24`, through a Layer 2 bridge (`sw1`); all three run FRRouting (FRR). At startup, `r1` and `r3` already run Intermediate System to Intermediate System (IS-IS) on `10.0.10.0/24` and on a direct cable (`10.0.2.0/31`), both still at the Ethernet default of `broadcast`. `r2` has an Internet Protocol (IP) address on the LAN but does not run IS-IS yet; in this lab you join `r2` to the LAN and inspect the resulting full-mesh adjacencies and pseudonode.
+
+| Node | Platform | Loopback | Network Entity Title (NET) | Shared LAN interface |
+|------|----------|----------|-----|----------------------|
+| `r1` | FRR | `10.255.0.1/32` (`lo`) | `49.0001.0000.0000.0001.00` | `eth1` `10.0.10.1/24` → sw1 |
+| `r2` | FRR | `10.255.0.2/32` (`lo`) | `49.0001.0000.0000.0002.00` | `eth1` `10.0.10.2/24` → sw1 |
+| `r3` | FRR | `10.255.0.3/32` (`lo`) | `49.0001.0000.0000.0003.00` | `eth1` `10.0.10.3/24` → sw1 |
+| `sw1` | Host (bridge) | — | — | `br0` bridging `eth1` (r1), `eth2` (r2), `eth3` (r3) |
+
+## Concepts for this lab
+
+This is the first lab in the broadcast LAN and Designated Intermediate System (DIS) series. For the full walkthrough, see the reading lesson `isis-reading-broadcast-dis`; everything you need for this lab is taught below.
+
+**Why a shared LAN needs a pseudonode.** Picture ten routers plugged into one Ethernet switch. If every router advertised a separate link to all nine neighbors, the Link-State Database (LSDB) would hold `10 × 9 = 90` directed neighbor links for a single switch — growing quadratically as `N × (N − 1)` whenever routers join. IS-IS solves this by pretending the switch itself is a virtual router called a **pseudonode** (Request for Comments, RFC 1142 §3.6.7). One real router on the LAN — the **DIS** (§3.6.6) — speaks on the switch's behalf and originates one **pseudonode Link State Protocol Data Unit (LSP)** named `<DIS-SysID>.<Circuit-ID>-00` (a non-zero middle byte such as `.91` marks a pseudonode, whereas `.00` is always a real router LSP).
+
+The pseudonode LSP lists every attached router at **metric `0`**, collapsing `N × (N − 1)` links into `2N` edges (`20` instead of `90` for ten routers). Each real router advertises its interface cost (`10`) *into* the pseudonode, and the pseudonode advertises `0` *back out*, so crossing from `r1` to `r3` costs `10 + 0 = 10` rather than `20`. During Shortest Path First (SPF), a router only trusts an edge if **both** sides list each other: `r1.00-00` must point to the pseudonode *and* the pseudonode LSP must list `r1.00`.
+
+Here is the LAN at the start of this lab, before `r2` runs IS-IS, as SPF sees it:
+
+```show
+title: The sw1 pseudonode and the two-way check
+text: r1 and r3 run IS-IS on the shared LAN; r1 is its DIS in this run (highest MAC address). The chips are the metrics each side advertises.
+simplifies: sw1 stands in for the pseudonode; the direct r1–r3 cable and r2 are left out of the picture.
+tables:
+  "Edges SPF can use on the LAN":
+    columns: [edge, listed by, used]
+    rows:
+      - [r1 → pseudonode, "-", "-"]
+      - [pseudonode → r1, "-", "-"]
+simulate:
+  - caption: r1, the DIS, floods the LAN's pseudonode LSP. It lists r1 and r3 at metric 0.
+    send:
+      - {path: [r1, sw1, r3], label: "pseudonode LSP", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r1.<cid>-00, IS Reach: "r1 0, r3 0"}, tag: [LSP ID]}
+    ports: {sw1:eth1: {text: "0", tone: ok}, sw1:eth3: {text: "0", tone: ok}}
+    tables: {"Edges SPF can use on the LAN": {set: [[pseudonode → r1, pseudonode LSP, "-"]]}}
+  - caption: r1's own LSP lists the pseudonode at r1's interface metric, 10. Now both sides list each other, so SPF uses the edge in both directions.
+    ports: {r1:eth1: "10", r3:eth1: "10"}
+    tables: {"Edges SPF can use on the LAN": {set: [[r1 → pseudonode, r1.00-00, "yes (both list it)"], [pseudonode → r1, pseudonode LSP, "yes (both list it)"]]}}
+  - caption: Suppose r1's LSP pointed at the pseudonode but the pseudonode LSP did not list r1, as happens for a moment while a router joins. SPF would ignore that edge until both sides agree.
+    tables: {"Edges SPF can use on the LAN": {set: [[r1 → pseudonode, r1.00-00, "only if the pseudonode lists r1"]]}}
+  - caption: With both sides in place, crossing the LAN from r1 to r3 costs 10 + 0 = 10, the same as one real hop.
+    send: [{path: [r1, sw1, r3], label: "cost 10 + 0", color: "#e8590c"}]
+```
+
+**LAN Hellos and TLV 6 neighbor verification.** On a broadcast LAN, routers do not send point-to-point (P2P) Hellos or RFC 5303 Type-Length-Value (TLV) 240. Instead, they multicast **LAN Intermediate System Hellos (LAN IIHs)** — PDU Type 15 to `01:80:c2:00:00:14` (*AllL1IS*) for Level 1, and PDU Type 16 to `01:80:c2:00:00:15` (*AllL2IS*) for Level 2.
+
+Every LAN IIH carries two key fields: a `LAN ID` naming the `<DIS-SysID>.<Circuit-ID>` of the router the sender believes is DIS, and **TLV 6 (*IS Neighbors*)** listing the 6-byte Media Access Control (MAC) address — called the **Subnetwork Point of Attachment (SNPA)** — of every neighbor it has heard. Bring-up follows three quick states: `r2` starts in `Down`, moves to `Initializing` upon hearing `r1` and `r3`, and transitions to `Up` as soon as it sees its own MAC echoed inside each peer's TLV 6.
+
+Step through those three states on `sw1`. The bridge just forwards the multicast frames to every port:
+
+```show
+title: TLV 6 brings r2 Up on the LAN
+text: The chip at r2's port is r2's state; the table is each router's TLV 6 list.
+simplifies: MAC addresses shortened to the router's name; only the Hellos that change something are shown.
+start:
+  ports:
+    r2:eth1: {text: Down, tone: muted}
+tables:
+  "TLV 6 (MACs heard)":
+    columns: [router, lists]
+    rows:
+      - [r1, "r3"]
+      - [r2, "-"]
+      - [r3, "r1"]
+simulate:
+  - caption: r1 and r3 multicast their Level 2 LAN Hellos to 01:80:c2:00:00:15. sw1 floods them to every port, so r2 hears both.
+    send:
+      - {path: [r1, sw1, r2], label: "L2 LAN IIH", color: "#1c7ed6", pdu: {proto: IS-IS L2 LAN IIH, Priority: "64", Holding Time: 30 s, IS Neighbors: r3}}
+      - {path: [r3, sw1, r2], label: "L2 LAN IIH", color: "#1c7ed6", pdu: {proto: IS-IS L2 LAN IIH, Priority: "64", Holding Time: 30 s, IS Neighbors: r1}}
+  - caption: r2 now hears r1 and r3 but isn't listed by either, so it moves to Initializing and lists their MACs in its own TLV 6.
+    send: [{path: [r2, sw1, r1], label: "IIH TLV 6: r1, r3", color: "#1c7ed6", pdu: {proto: IS-IS L2 LAN IIH, Source: r2, Priority: "64", IS Neighbors: "r1, r3"}, new: [IS Neighbors]}]
+    ports: {r2:eth1: {text: Initializing, tone: warn}}
+    tables: {"TLV 6 (MACs heard)": {set: [[r2, "r1, r3"]]}}
+  - caption: r1 and r3 have heard r2, so their next Hellos list r2's MAC address too.
+    send:
+      - {path: [r1, sw1, r2], label: "TLV 6: r3, r2", color: "#2b8a3e", pdu: {proto: IS-IS L2 LAN IIH, Source: r1, IS Neighbors: "r3, r2"}, new: [IS Neighbors]}
+      - {path: [r3, sw1, r2], label: "TLV 6: r1, r2", color: "#2b8a3e", pdu: {proto: IS-IS L2 LAN IIH, Source: r3, IS Neighbors: "r1, r2"}, new: [IS Neighbors]}
+    tables: {"TLV 6 (MACs heard)": {set: [[r1, "r3, r2"], [r3, "r1, r2"]]}}
+  - caption: r2 sees its own MAC address echoed by each peer and brings each adjacency Up. r1 and r3, seeing r2 list them, do the same.
+    ports: {r2:eth1: {text: Up, tone: ok}}
+```
+
+```figure
+type: header
+title: "Level 2 LAN Hello (IIH), carrying TLV 6"
+fields:
+  - {name: "Common Header", bytes: 8, about: "The 8 fixed bytes that start every IS-IS PDU: protocol discriminator 0x83, version, ID length, PDU type"}
+  - {name: "Reserved", bits: 6, value: 0, about: "Unused, sent as zero"}
+  - {name: "Circuit Type", bits: 2, about: "Levels the sender runs on this link: 1 Level 1, 2 Level 2, 3 both"}
+  - {name: "Source ID", bits: 48, about: "System ID of the router sending this Hello"}
+  - {name: "Holding Time", bits: 16, about: "Seconds a neighbor waits for the next Hello before declaring this router down"}
+  - {name: "PDU Length", bits: 16, about: "Size of the whole PDU in bytes"}
+  - {name: "Reserved ", bits: 1, value: 0, about: "Unused, sent as zero"}
+  - {name: "Priority", bits: 7, about: "DIS election priority, 0 to 127; highest wins"}
+  - {name: "LAN ID", bits: 56, highlight: true, about: "System ID of the DIS plus its circuit ID byte, as the sender sees it"}
+  - {name: "TLVs", bytes: var, about: "Includes TLV 6, IS Neighbors: the MAC addresses this router has heard"}
+```
+
+**DIS election vs Open Shortest Path First (OSPF) DR/BDR.** Three design choices separate IS-IS from OSPF Designated Router (DR) / Backup Designated Router (BDR) election:
+
+- **No backup DIS:** Every router on an IS-IS LAN forms a **full mesh of `Up` adjacencies** with every other router rather than stopping at `2-Way`. If the DIS dies, the remaining routers already have `Up` adjacencies with each other and simply elect a new DIS once the old one's holdtime expires.
+- **Strictly pre-emptive:** Whichever router advertises the highest 7-bit priority (`0–127`, default `64`) takes over immediately; ties break on the highest 6-byte MAC address (SNPA), and even `priority 0` remains eligible if no higher router exists.
+- **What you see in `show` output:** `show isis neighbor` lists every LAN peer in state `Up` with its MAC address under `SNPA`, `show isis interface` says whether this router `is DIS` on the LAN, and `show isis database detail` displays the pseudonode LSP with every attached router at `Metric: 0`.
+
+**Why even two-router Ethernet links start in broadcast mode.** FRR, like most routers, defaults every Ethernet interface to `broadcast`, because an Ethernet port cannot tell whether a switch or a single cable is attached. That is why at startup the LSDB holds *two* pseudonode LSPs: one for the three-router switch `sw1` (`10.0.10.0/24`), and a second unnecessary one for the direct `r1–r3` cable (`10.0.2.0/31`). You will watch `r2` join the shared switch here, and later convert the direct cable to point-to-point.
+
+Step through why the direct cable gets a pseudonode of its own:
+
+```show
+title: Two pseudonodes at startup
+text: Both of r1's IS-IS interfaces are still broadcast, so each gets its own DIS and pseudonode.
+simplifies: Circuit IDs left out; Hellos and the election are squeezed into one step per link.
+tables:
+  "Pseudonode LSPs held by r1":
+    columns: [link, pseudonode LSP]
+    rows:
+      - [sw1 LAN 10.0.10.0/24, "-"]
+      - [r1–r3 cable 10.0.2.0/31, "-"]
+simulate:
+  - caption: On the sw1 LAN, r1 and r3 exchange LAN Hellos and elect a DIS. In this run r1 wins (higher MAC address) and originates a pseudonode LSP for the LAN, listing r1 and r3 at metric 0.
+    send:
+      - {path: [r1, sw1, r3], label: "L2 LAN IIH", color: "#1c7ed6"}
+      - {path: [r3, sw1, r1], label: "L2 LAN IIH", color: "#1c7ed6"}
+    ports: {r1:eth1: {text: DIS, tone: ok}}
+    tables: {"Pseudonode LSPs held by r1": {set: [[sw1 LAN 10.0.10.0/24, "r1.<cid1>-00"]]}}
+  - caption: The r1–r3 cable is Ethernet too, and nothing tells the ports that only one router sits at the other end. They also send LAN Hellos and elect a DIS.
+    send:
+      - {from: r1, to: r3, label: "L2 LAN IIH", color: "#1c7ed6"}
+      - {from: r3, to: r1, label: "L2 LAN IIH", color: "#1c7ed6"}
+    ports: {r1:eth2: {text: DIS, tone: warn}}
+  - caption: So r1 originates a second pseudonode LSP for a "LAN" of exactly two routers. It adds an LSP and an SPF vertex for nothing; the last lab in this series removes it with point-to-point mode.
+    tables: {"Pseudonode LSPs held by r1": {set: [[r1–r3 cable 10.0.2.0/31, "r1.<cid2>-00 (not needed)"]]}}
+```
+
+<details class="deeper"><summary>Going deeper: what SPF does at a pseudonode, and what a dead DIS leaves behind</summary>
+
+**SPF through a pseudonode, step by step.** On `r2`, SPF starts at `r2` (cost 0) and follows
+`r2.00-00`'s TLV 22 edge to the pseudonode `r1.93` (cost 10). Before using it, it checks the other
+direction: does `r1.93-00` list `r2`? It does, at metric 0. From the pseudonode it adds every listed
+router at 10 + 0 = 10, again only if each of those routers' own LSPs lists `r1.93` back. A pseudonode
+is a vertex like any other, except that it never has prefixes of its own and SPF never uses it as a
+next hop: the next hop for a router reached across the LAN is that router's own address on the LAN,
+learned from its Hello (TLV 132).
+
+**When the DIS dies.** Suppose `r1` loses power. It can't purge its own pseudonode LSP `r1.93-00`, so the survivors clean up:
+
+1. `r2` and `r3` stop hearing `r1`. The standard has a DIS send Hellos three times as often so it is missed sooner; SR Linux does, but FRR 10.4 keeps its usual 3 s Hellos and 30 s Holding Time even as DIS, so here the survivors wait up to 30 s.
+2. When the hold runs out, each drops its adjacency with `r1`, reruns the election among the
+   survivors, and the winner originates a new pseudonode LSP under its own System ID and purges the dead DIS's one (ISO/IEC 10589 §8.4.4; FRR does this as it becomes DIS).
+3. Each survivor reissues its own LSP pointing at the new pseudonode.
+4. Until that purge reaches everyone, the old `r1.93-00` does no harm: no live router lists it any more, so the two-way check keeps SPF away.
+
+During steps 1–3, `r2` and `r3` still forward to each other directly, because their own adjacency
+never went down: the full mesh of LAN adjacencies is what makes losing the DIS cheap.
+
+**What the Linux bridge contributes.** `sw1` is a plain learning bridge: it floods the IS-IS
+multicasts to every port and plays no part in IS-IS. A real switch that snoops multicast, or a
+provider service that filters `01:80:c2:00:00:14/15`, breaks the LAN in ways that look like a
+one-way link: some routers see each other and some don't.
+
+</details>
+
+## Before you start
+
+- `isis-reading-broadcast-dis`: pseudonodes, TLV 6 LAN Hellos, DIS election, and periodic Complete Sequence Numbers PDUs (CSNPs).
+- `isis-fundamentals-wide-metrics-steering-frr`: IS-IS Network Entity Titles (NETs), Level 2 LSPs, wide metrics, and hello padding.
+
+## Joining the shared LAN and inspecting the pseudonode
+
+```mermaid
+flowchart TD
+  r1 -->|metric 10| PN(("Pseudonode<br/>DIS.XX-00"))
+  r2 -->|metric 10| PN
+  r3 -->|metric 10| PN
+  PN -.->|metric 0| r1
+  PN -.->|metric 0| r2
+  PN -.->|metric 0| r3
+```
+
+Look at `r3`'s starting LSDB before touching `r2`:
+
+```on:r3
+show isis database detail
+```
+
+Even with only `r1` and `r3` running IS-IS, you see **two** pseudonode LSPs, one for `10.0.10.0/24` and one for `10.0.2.0/31`, because both links are currently `broadcast`. Both are named after the router that won DIS on that link (with equal priorities, the one with the higher MAC address; in this run `r1`), plus a circuit ID byte. Each lists `r1` and `r3` at `Metric: 0`:
+
+```text
+r1.91-00                   51   0x00000001  0xb187    1153    0/0/0
+  Extended Reachability: 0000.0000.0001.00 (Metric: 0)
+  Extended Reachability: 0000.0000.0003.00 (Metric: 0)
+r1.93-00                   51   0x00000001  0xa393    1129    0/0/0
+  Extended Reachability: 0000.0000.0001.00 (Metric: 0)
+  Extended Reachability: 0000.0000.0003.00 (Metric: 0)
+```
+
+In each header, `r1.91-00` identifies a **pseudonode** because the middle octet (`91`, the DIS's local Circuit ID for that interface) is non-zero (`00` would be `r1`'s own router LSP). There is no `*`, because `r1` originated it, not `r3`. `51` is the PDU length in bytes, `0x00000001` is the sequence number, `0xb187` is the checksum, `1153` is the remaining lifetime counting down from `1200 s`, and `0/0/0` is `ATT/P/OL`. Each `Extended Reachability` line is a TLV 22 return edge at `Metric: 0`. Containerlab gives every interface a random MAC address at deploy time, so your DIS (and the names) may differ.
+
+<details class="deeper"><summary>Going deeper: OSPF DR/BDR vs IS-IS DIS and Linux bridge forwarding</summary>
+
+| Property | OSPF DR / BDR | IS-IS DIS |
+|---|---|---|
+| **Backup coordinator** | Yes (BDR) | None |
+| **Pre-emption** | Non-preemptive | Preemptive |
+| **Priority 0** | Ineligible | Still eligible |
+| **Tie-breaker** | Highest IPv4 Router ID | Highest MAC address (SNPA) |
+| **Non-DR/DIS peering** | Stops at `2-Way` | Full mesh of `Up` adjacencies |
+| **Network representation** | Type 2 Network Link State Advertisement (LSA) | Pseudonode LSP `<DIS>.<cid>-00` |
+
+Institute of Electrical and Electronics Engineers (IEEE) 802.1D reserves `01:80:c2:00:00:00–0f` as non-forwarded link-local multicast. Because IS-IS LAN multicast addresses (`01:80:c2:00:00:14` for L1 and `01:80:c2:00:00:15` for L2) lie outside that range, standard Ethernet bridges such as `sw1` forward IS-IS LAN frames natively.
+
+</details>
+
+Task 1 adds `r2` to that LAN. Step through its first Hellos crossing `sw1`:
+
+```show
+title: LAN L2 Hellos across the shared broadcast segment (sw1)
+text: After Task 1, Live mode animates real L2 LAN Hellos on r2–sw1. Simulate shows r2 joining the LAN and forming Up adjacencies with both r1 and r3.
+live: {link: "r2:eth1", filter: "isis", match: "L2 HELLO", label: "L2 LAN IIH", color: "#1c7ed6"}
+start:
+  ports:
+    r2:eth1: {text: Down, tone: muted}
+simulate:
+  - caption: r2 multicasts a Level 2 LAN Hello out eth1 to 01:80:c2:00:00:15 at the default priority 64. It has heard nobody yet, so its TLV 6 is empty. sw1 is a plain bridge and floods the frame to r1 and r3.
+    send:
+      - {path: [r2, sw1, r1], label: "L2 LAN IIH (prio 64)", color: "#1c7ed6", pdu: {proto: IS-IS L2 LAN IIH, Source ID: 0000.0000.0002, Priority: "64", Holding Time: 30 s, IS Neighbors: none}}
+      - {path: [r2, sw1, r3], label: "L2 LAN IIH (prio 64)", color: "#1c7ed6", pdu: {proto: IS-IS L2 LAN IIH, Source ID: 0000.0000.0002, Priority: "64", Holding Time: 30 s, IS Neighbors: none}}
+  - caption: r1 and r3 have heard r2, so their next Hellos list r2's MAC address in TLV 6. r2 finds itself listed by both and goes Up with each. On a LAN every router is Up with every other, not only with the DIS.
+    send:
+      - {path: [r1, sw1, r2], label: "L2 LAN IIH (TLV 6: r2 MAC)", color: "#2b8a3e", pdu: {proto: IS-IS L2 LAN IIH, Source ID: 0000.0000.0001, Priority: "64", IS Neighbors: "r3, r2"}, new: [IS Neighbors]}
+      - {path: [r3, sw1, r2], label: "L2 LAN IIH (TLV 6: r2 MAC)", color: "#2b8a3e", pdu: {proto: IS-IS L2 LAN IIH, Source ID: 0000.0000.0003, Priority: "64", IS Neighbors: "r1, r2"}, new: [IS Neighbors]}
+    ports: {r2:eth1: {text: "Up · Up", tone: ok}}
+```
+
+**Predict.** Before configuring `r2`, predict how many `Up` adjacencies `r2` will form on `eth1`, what will change inside the shared LAN's pseudonode LSP, and what decides whether `r2` wins DIS at default priority `64`.
+
+**Task 1.** On `r2` (FRR), enable IS-IS Level 2 (`router isis core`) with NET `49.0001.0000.0000.0002.00`, `is-type level-2-only`, `metric-style wide`, passive `lo`, and `eth1` left at its default **broadcast** type with `no isis hello padding`:
+
+```on:r2
+configure terminal
+interface lo
+ ip router isis core
+ isis passive
+exit
+interface eth1
+ ip router isis core
+ no isis hello padding
+exit
+router isis core
+ net 49.0001.0000.0000.0002.00
+ is-type level-2-only
+ metric-style wide
+ log-adjacency-changes
+exit
+end
+```
+
+Inspect `r2`'s neighbors, `eth1` state, and the updated pseudonode LSP:
+
+```on:r2
+show isis neighbor
+show isis interface eth1
+show isis database detail
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    show isis neighbors
+    show isis database detail
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-book/irs_s1.html
+junos:
+  cmd: show isis database detail
+  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-isis-database.html
+eos:
+  cmd: |
+    show isis neighbors
+    show isis interface Ethernet1
+  doc: https://www.arista.com/en/um-eos/eos-is-is
+```
+
+```text
+Area core:
+ System Id           Interface   L  State         Holdtime SNPA
+ r1                  eth1        2  Up            28       aac1.abd6.f64b
+ r3                  eth1        2  Up            28       aac1.abae.2977
+```
+
+`show isis neighbor` lists **both** `r1` and `r3` in state `Up` on `eth1`. On a broadcast circuit the `SNPA` column is the neighbor's real MAC address (`aac1.abd6.f64b`), learned from the source of its LAN Hellos: compare the `2020.2020.2020` placeholder FRR prints on point-to-point links. In `show isis database detail`, the shared LAN's pseudonode LSP now lists all three routers at `Metric: 0`:
+
+```text
+r1.91-00                   62   0x00000002  0x0f1c    1115    0/0/0
+  Extended Reachability: 0000.0000.0001.00 (Metric: 0)
+  Extended Reachability: 0000.0000.0003.00 (Metric: 0)
+  Extended Reachability: 0000.0000.0002.00 (Metric: 0)
+```
+
+`show isis interface eth1` on `r2` ends its Level 2 block with `LAN Priority: 64, is not DIS` in this run: `r2` tied on priority and lost on MAC address.
+
+### What happened
+
+Because `eth1` stayed in `broadcast` mode, `r2` sent L2 LAN IIHs to `01:80:c2:00:00:15`. Both `r1` and `r3` echoed `r2`'s MAC in TLV 6, building a full mesh of `Up` adjacencies across all three routers. The elected DIS updated (or originated) the LAN's pseudonode LSP so Shortest Path First (SPF) sees a clean star of three `metric 10` edges into the pseudonode and three `metric 0` edges back out.
+
+Here is that star after Task 1, and what SPF does with it:
+
+```show
+title: Three Up adjacencies, one star in the map
+text: After Task 1 every router on sw1 is Up with both others, and the pseudonode lists all three.
+simplifies: Whichever router is DIS, the map looks the same, so the DIS isn't marked; the direct r1–r3 cable is left out.
+start:
+  ports:
+    r1:eth1: "Up: r2, r3"
+    r2:eth1: "Up: r1, r3"
+    r3:eth1: "Up: r1, r2"
+tables:
+  "Pseudonode LSP for sw1":
+    columns: [lists, metric]
+    rows:
+      - [r1, "0"]
+      - [r3, "0"]
+simulate:
+  - caption: The DIS floods the updated pseudonode LSP, which now lists r2 as well.
+    send:
+      - {path: [r1, sw1, r3], label: "pseudonode LSP", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r1.<cid>-00, IS Reach: "r1 0, r2 0, r3 0"}, new: [IS Reach], tag: [LSP ID, IS Reach]}
+      - {path: [r1, sw1, r2], label: "pseudonode LSP", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r1.<cid>-00, IS Reach: "r1 0, r2 0, r3 0"}, new: [IS Reach], tag: [LSP ID, IS Reach]}
+    tables: {"Pseudonode LSP for sw1": {set: [[r2, "0"]]}}
+  - caption: r2's own LSP lists the pseudonode at metric 10, so the two-way check passes and SPF can use r2's edge.
+    send: [{path: [r2, sw1, r1], label: "LSP r2.00-00", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r2.00-00, IS Reach: "r1.<cid> (pseudonode) 10", IP Reach: "10.255.0.2/32 m10"}}]
+  - caption: r2 now reaches r1's and r3's loopbacks across the LAN for 10 + 0 plus the loopback's own metric.
+    send:
+      - {path: [r2, sw1, r1], label: "dst 10.255.0.1", color: "#e8590c"}
+      - {path: [r2, sw1, r3], label: "dst 10.255.0.3", color: "#e8590c"}
+```
+
+> **Think about it:** Because IS-IS already maintains a full mesh of `Up` adjacencies on a LAN, what happens to `r1–r3` peering if the DIS (`r2`) suddenly crashes?
+
+```quiz
+question: "After Task 1, how many Up adjacencies does r2 have on eth1?"
+choices:
+  - text: "Two: one with r1 and one with r3"
+    correct: true
+    why: "On an IS-IS LAN every router becomes Up with every other one, so r2 peers with both r1 and r3."
+  - text: "One: only with the DIS"
+    why: "That's closer to OSPF, where routers go Full only with the DR and BDR. IS-IS builds a full mesh."
+  - text: "Three: one with each router and one with the pseudonode"
+    why: "The pseudonode is a map entry, not a router; nothing sends Hellos for it, so there's no adjacency to it."
+```
+
+```quiz
+question: "If the DIS on sw1 crashes, what happens to the adjacency between the two surviving routers?"
+choices:
+  - text: "It stays Up; they elect a new DIS, which originates a new pseudonode LSP"
+    correct: true
+    why: "The survivors were already Up with each other. Once the old DIS's holdtime runs out they pick a new DIS, and the map is rebuilt around its pseudonode."
+  - text: "It drops until a new DIS is elected"
+    why: "Adjacencies on an IS-IS LAN don't depend on the DIS; only the pseudonode LSP does."
+  - text: "The backup DIS takes over instantly"
+    why: "IS-IS has no backup DIS. It doesn't need one, because the remaining routers are already adjacent."
+```
+
+```quiz
+question: "Crossing the sw1 LAN from r1 to r3, what does SPF add up?"
+choices:
+  - text: "r1's metric into the pseudonode (10) plus the pseudonode's metric out to r3 (0): 10"
+    correct: true
+    why: "The pseudonode lists every router at 0, so the LAN costs one interface metric, as one real hop should."
+  - text: "Both routers' interface metrics: 10 + 10 = 20"
+    why: "r3's metric of 10 is for r3 sending into the LAN, not for traffic arriving at r3. The 0 on the way out keeps it from being counted twice."
+  - text: "Nothing: the LAN is free because sw1 is only a bridge"
+    why: "The sender's interface metric still applies, so the LAN costs 10."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check isis-broadcast-dis-lan-dis-pseudonode-frr
+```
+
+Then continue with **Next lab ▶**.
+
+## Security lens
+
+- On a shared broadcast LAN, any host plugged into the switch can send unauthenticated L2 LAN IIHs to `01:80:c2:00:00:15` and join the IS-IS full mesh without needing an IP address.
+- Because `priority 127` pre-empts immediately, a rogue device can hijack the DIS role and originate a malicious pseudonode LSP that drops legitimate neighbors from the LAN graph.
+- Notice it: `show isis neighbor` or `show isis database detail` shows an unknown System ID or unexpected MAC address (`SNPA`) in the pseudonode LSP.
+- Stop it: authenticate IS-IS Hellos and LSPs (RFC 5304), isolate router-to-router Virtual LANs (VLANs) from host ports, and use point-to-point links wherever only two routers meet.
+
+## Further consideration
+
+1. IS-IS chose a single pre-emptive DIS with no backup, whereas OSPF chose a non-preemptive DR plus a standby BDR. Compare failure recovery and transient churn when (a) the current DIS/DR crashes, and (b) a higher-priority router boots back up.
+2. In OSPF, `priority 0` disqualifies a router from ever becoming DR, whereas in IS-IS `priority 0` still wins if every neighbor is down or also `priority 0`. How do operators keep an edge router from becoming DIS on a shared Internet Exchange Point (IXP) VLAN?
+
+## Reference
+
+- [RFC 1142 §3.6.6–§3.6.7](https://www.rfc-editor.org/rfc/rfc1142#section-3.6.6): Definitions of Designated Intermediate System (DIS) and Pseudonode
+- [RFC 1142 §8.4](https://www.rfc-editor.org/rfc/rfc1142#section-8.4): Broadcast LAN IIH procedures and TLV 6 neighbor verification
+- [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): Broadcast circuit defaults and `show isis interface`
+- [RFC 1142 §8.4.4](https://www.rfc-editor.org/rfc/rfc1142): a new DIS purges the pseudonode LSPs of the previous one
+- [FRR isisd source, isis_pdu.c and isis_dr.c](https://github.com/FRRouting/frr/blob/frr-10.4.1/isisd/isis_dr.c): FRR keeps its configured Hello interval and Holding Time while DIS, and a new DIS purges the previous DIS's pseudonode LSP

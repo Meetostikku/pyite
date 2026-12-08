@@ -1,0 +1,108 @@
+title: "Inside the host: from socket to NIC"
+level: expert
+duration: 75
+tags: [linux, socket, sk_buff, qdisc, bql, napi, softirq, gro, gso, troubleshooting]
+summary: Trace a packet through the Linux kernel from application socket buffers and sk_buffs down through qdiscs, BQL and driver rings, and back up through interrupts, NAPI, softirq and per-layer drop counters.
+objectives:
+  - Read ss -tmi skmem fields and tune tcp_rmem for buffer autotuning
+  - Explain sk_buff headroom, truesize accounting and GSO super-skbs
+  - Observe qdisc queueing, drops and TCP Small Queues on the transmit path
+  - Read /proc/net/softnet_stat and /proc/interrupts and enable GRO on the receive path
+  - Trigger and identify packet drops at two distinct layers using kernel counters
+
+topology:
+  nodes:
+    client:
+      kind: host
+      config: client.sh
+      label: "client · Linux sender"
+      pos: [100, 180]
+    r1:
+      kind: frr
+      config: r1.conf
+      label: "r1 · router (FRR)"
+      pos: [340, 180]
+      exec:
+        - ip link set eth1 mtu 1500
+        - ip link set eth2 mtu 1500
+        - tc qdisc replace dev eth2 root netem delay 15ms
+    server:
+      kind: host
+      config: server.sh
+      label: "server · Linux receiver"
+      pos: [580, 180]
+  links:
+    - client:eth1 -- r1:eth1
+    - r1:eth2 -- server:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: client LAN
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: client, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: server LAN (15 ms netem delay on r1 eth2)
+    hosts:
+      - {ip: 192.168.2.1, node: r1, iface: eth2}
+      - {ip: 192.168.2.10, node: server, iface: eth1}
+
+checks:
+  - name: "Baseline: client reaches server over r1"
+    node: client
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Check addresses and default routes on client and server with ip -br addr and ip route.
+  - name: "Task 1: server tcp_rmem ceiling is raised to 4 MB"
+    node: server
+    via: sh
+    cmd: sysctl -n net.ipv4.tcp_rmem
+    regex: '4096\s+131072\s+4194304'
+    hint: Check net.ipv4.tcp_rmem on server with sysctl net.ipv4.tcp_rmem.
+  - name: "Task 2: client eth1 has GSO and TSO enabled"
+    node: client
+    via: sh
+    cmd: ethtool -k eth1 | grep -E '^(tcp-segmentation-offload|generic-segmentation-offload):'
+    regex: 'tcp-segmentation-offload: on[\s\S]*generic-segmentation-offload: on'
+    hint: Inspect offloads on client with ethtool -k eth1.
+  - name: "Task 3: client eth1 shapes at 10 Mbit/s with tbf and TSQ set to 128 KB"
+    node: client
+    via: sh
+    cmd: sh -c 'tc qdisc show dev eth1; echo "tsq=$(sysctl -n net.ipv4.tcp_limit_output_bytes)"'
+    regex: 'qdisc tbf.*rate 10Mbit[\s\S]*tsq=131072'
+    hint: Check tc qdisc show dev eth1 and sysctl net.ipv4.tcp_limit_output_bytes on client.
+  - name: "Task 4: server eth1 has GRO enabled"
+    node: server
+    via: sh
+    cmd: ethtool -k eth1 | grep '^generic-receive-offload:'
+    contains: "generic-receive-offload: on"
+    hint: Inspect receive offload on server with ethtool -k eth1.
+  - name: "Task 5: client eth1 tbf qdisc records transmit drops"
+    node: client
+    via: sh
+    cmd: tc -s -j qdisc show dev eth1
+    jq: '(.[0].drops // 0) > 0'
+    hint: Run a 15 Mbit/s UDP burst from client through the 10 Mbit/s tbf qdisc and check tc -s qdisc show dev eth1.
+  - name: "Task 5: server records UDP socket receive-buffer drops"
+    node: server
+    via: sh
+    cmd: "nstat -az UdpRcvbufErrors | awk '/UdpRcvbufErrors/ {print ($2 > 0) ? \"dropped\" : \"zero\"}'"
+    contains: "dropped"
+    hint: Send a burst of UDP datagrams to 192.168.2.10:9999 and check nstat -az UdpRcvbufErrors on server.
+
+tests:
+  - name: "TCP upload client → server (15 Mbit/s, 5 s)"
+    node: client
+    cmd: iperf3 -c 192.168.2.10 -b 15M -t 5
+    description: Steady TCP transfer to inspect ss -tmi, skmem and qdisc backlog.
+  - name: "UDP burst client → server (15 Mbit/s, 3 s)"
+    node: client
+    cmd: iperf3 -c 192.168.2.10 -u -b 15M -t 3
+    description: Exceeds the 10 Mbit/s tbf qdisc on client eth1 so qdisc drops increment.
+  - name: "UDP burst to tiny receive buffer (port 9999)"
+    node: client
+    cmd: "python3 -c 'import socket; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); [s.sendto(b\"x\"*1000,(\"192.168.2.10\",9999)) for _ in range(250)]'"
+    description: Overflows server's 4 KB UDP receive buffer on port 9999 to increment UdpRcvbufErrors.

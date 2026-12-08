@@ -1,0 +1,293 @@
+# Network ACLs: stateless and ordered
+
+## Scenario
+
+A security auditor asks for a second line of defence on the private subnet of the Virtual Private Cloud (VPC), independent of the security groups the app team edits. Amazon Web Services (AWS) offers one: a *network access control list* (network ACL) on the subnet. You write it the way you'd write a security group, and it breaks things in a way that teaches exactly how it differs.
+
+| Subnet | `vrouter` ports | Existing controls |
+|---|---|---|
+| private `10.20.2.0/24` | `eth4` (`app1`), `eth5` (`app2`) | `sg-app`: Transmission Control Protocol (TCP) 8080 from `sg-web` |
+| public `10.20.1.0/24` | `eth1`–`eth3` | none |
+
+## Concepts for this lab
+
+**Where a network ACL sits.** On the subnet's boundary: it checks traffic entering the subnet from anywhere else, and traffic leaving it. Traffic between two virtual machines (VMs) in the same subnet never crosses the boundary, so the ACL never sees it; the security groups on each interface still do.
+
+**Stateless.** AWS: network ACLs "are *stateless*, which means that information about previously sent or received traffic is not saved." Every packet is judged alone, replies included. A security group admits a reply because it remembers the request. A network ACL needs a rule for the reply itself.
+
+**What a reply looks like.** When `web1` connects to `app1` on port 8080, `web1`'s kernel picks a source port from its *ephemeral range*, the pool of temporary client ports. On these Linux VMs it is:
+
+```bash on:app1
+sysctl net.ipv4.ip_local_port_range
+```
+
+```text
+net.ipv4.ip_local_port_range = 32768	60999
+```
+
+The reply from `app1` therefore has source port 8080 and a destination port somewhere between 32768 and 60999. Other systems use other ranges (Windows uses 49152–65535, and the AWS Network Address Translation (NAT) gateway 1024–65535), which is why most network ACLs allow 1024–65535 for replies.
+
+```figure
+type: header
+title: TCP ports of app1's reply to web1
+fields:
+  - {name: Source port, bits: 16, value: 8080, about: "the port web1 asked for"}
+  - {name: Destination port, bits: 16, value: "32768-60999", highlight: true, about: "web1's ephemeral port: what an outbound ACL rule must allow"}
+  - {name: Sequence number, bits: 32}
+  - {name: Acknowledgment number, bits: 32}
+```
+
+**Numbered rules, first match wins, deny allowed.** Each rule has a number from 1 to 32766, the lowest is checked first, and the first rule that matches decides, allow or deny. The last rule, `*`, denies everything and can't be removed. In nftables a chain does the same thing from top to bottom, so this lab writes the rule number in each rule's comment and keeps `rule *` at the bottom.
+
+```mermaid
+flowchart LR
+  P["packet crossing<br/>the subnet boundary"] --> R100{"rule 100?"}
+  R100 -->|match| A["allow"]
+  R100 -->|no| R110{"rule 110?"}
+  R110 -->|match| A
+  R110 -->|no| D["rule *: deny"]
+```
+
+## Part 1 — A network ACL written like a security group
+
+The first version allows what the app needs and nothing else: inbound TCP 8080 from the public subnet, outbound TCP 8080 to anywhere (the app servers call the Internet server on 8080).
+
+**Predict.** After Task 1, does `web1` still get an answer from `app1:8080`? Does `app1` still get an answer from `inet:8080`? For each, which rule drops what?
+
+```show
+title: The stateless list drops the reply
+text: Simulated, step by step. The same request a security group admitted, judged by a stateless network ACL.
+start:
+  ports:
+    vrouter:eth4: {text: "ACL + sg-app", tone: info}
+simulate:
+  - caption: web1 sends a request with destination port 8080. Inbound rule 100 allows TCP 8080 from 10.20.1.0/24, and sg-app allows it too.
+    send:
+      - {path: [web1, vrouter, app1], label: "→ :8080", color: "#e8590c"}
+  - caption: app1 replies with destination port 40000-something. Outbound rule 100 is about destination port 8080, so no rule matches until rule *.
+    send:
+      - {path: [app1, vrouter], label: "8080 → :4xxxx", color: "#c92a2a", drop: "rule *"}
+  - caption: web1 waits and retransmits. The request keeps getting in; the reply never gets out. The connection times out.
+    send:
+      - {path: [web1, vrouter, app1], label: "→ :8080 again", color: "#e8590c"}
+  - caption: After Task 2, outbound rule 110 allows destination ports 1024-65535, and the reply leaves.
+    send:
+      - {path: [app1, vrouter, web1], label: "8080 → :4xxxx", color: "#c2255c"}
+    ports: {vrouter:eth4: {text: "rule 110 added", tone: ok}}
+```
+
+**Task 1.** On `vrouter`, build the private subnet's network ACL: a set of its ports, two numbered rule lists, and a base chain that runs before the security groups (priority `filter - 10`) and skips traffic that stays inside the subnet.
+
+```bash on:vrouter
+nft add set inet vpc private_ports '{ type ifname; elements = { "eth4", "eth5" }; }'
+nft add chain inet vpc nacl_private_in
+nft add rule inet vpc nacl_private_in ip saddr 10.20.1.0/24 tcp dport 8080 counter accept comment '"rule 100: TCP 8080 from the public subnet"'
+nft add rule inet vpc nacl_private_in counter drop comment '"rule *: deny"'
+nft add chain inet vpc nacl_private_out
+nft add rule inet vpc nacl_private_out tcp dport 8080 counter accept comment '"rule 100: TCP 8080 to anywhere"'
+nft add rule inet vpc nacl_private_out counter drop comment '"rule *: deny"'
+nft add chain inet vpc nacl '{ type filter hook forward priority filter - 10; policy accept; }'
+nft add rule inet vpc nacl iifname @private_ports oifname @private_ports accept comment '"inside the subnet: no ACL"'
+nft add rule inet vpc nacl oifname @private_ports jump nacl_private_in
+nft add rule inet vpc nacl iifname @private_ports jump nacl_private_out
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    ip access-list extended FROM-APPS
+     permit tcp any any established
+     deny ip any any
+  doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9500/software/release/17-17/configuration_guide/sec/b_1717_sec_9500_cg/configuring_ipv4_acls.html
+junos:
+  cmd: show firewall
+  doc: https://www.juniper.net/documentation/en_US/junos12.3/topics/example/firewall-filter-stateless-example-match-port-and-protocol.html
+```
+```bash on:web1
+curl -s -m 3 http://10.20.2.10:8080/ || echo no answer
+```
+
+```bash on:app1
+curl -s -m 3 http://203.0.113.10:8080/ || echo no answer
+```
+
+```text
+no answer
+no answer
+```
+
+Read which rule decided:
+
+```bash on:vrouter
+nft list chain inet vpc nacl_private_in
+nft list chain inet vpc nacl_private_out
+```
+
+```text
+		ip saddr 10.20.1.0/24 tcp dport 8080 counter packets 3 bytes 180 accept comment "rule 100: TCP 8080 from the public subnet"
+		counter packets 4 bytes 240 drop comment "rule *: deny"
+		tcp dport 8080 counter packets 3 bytes 180 accept comment "rule 100: TCP 8080 to anywhere"
+		counter packets 5 bytes 300 drop comment "rule *: deny"
+```
+
+Your counts may differ by one or two: they depend on how many times each side retransmitted before `curl` gave up after 3 seconds.
+
+### What happened
+
+Both requests got through their rule 100, and both replies died at `rule *`. `web1`'s request was allowed inbound; `app1`'s reply, outbound to an ephemeral port, matched nothing. `app1`'s request to `inet` was allowed outbound; `inet`'s reply, inbound with source port 8080 and an ephemeral destination port, matched nothing either. The security group would have let both replies through on its own. The network ACL is checked first and can't see that they are replies.
+
+```quiz
+question: "With the first network ACL, web1's request reaches app1, but no answer comes back. Why?"
+choices:
+  - text: "The ACL is stateless: app1's reply has an ephemeral destination port that no outbound rule allows, so rule * drops it"
+    correct: true
+    why: "Outbound rule 100 allows destination port 8080 only; the reply's destination port is web1's 32768-60999 client port."
+  - text: "The security group drops the reply"
+    why: "sg-app judges packets toward app1, and replies are established in conntrack anyway; the counters show rule * outbound dropped them."
+  - text: "The request is dropped by inbound rule *"
+    why: "The request matched inbound rule 100 (TCP 8080 from 10.20.1.0/24), so it was allowed; only the reply was lost."
+```
+
+## Part 2 — Rule 110: the replies
+
+**Predict.** Rule 110 must let the replies out and in. What destination ports do the replies have in each direction, and what else will the rule let in that you didn't intend?
+
+```show
+title: Rule 110 opens both directions, and a little more
+text: Simulated, step by step. A stateless list judges every packet on its own, in each direction.
+start:
+  ports:
+    vrouter:eth4: {text: "in: 100, *  out: 100, *", tone: warn}
+simulate:
+  - caption: Before Task 2. web1's request has destination port 8080, so inbound rule 100 accepts it.
+    send:
+      - {path: [web1, vrouter, app1], label: "dport 8080", color: "#e8590c"}
+  - caption: app1's reply has destination port 4xxxx (web1's ephemeral port). Outbound rule 100 only knows 8080, so rule * drops it.
+    send:
+      - {path: [app1, vrouter], label: "dport 4xxxx", color: "#c92a2a", drop: "out: rule *"}
+  - caption: The same happens the other way round. app1's request, destination inet on port 8080, may leave under outbound rule 100, but inet's reply has destination port 4xxxx, and inbound rule * drops it.
+    send:
+      - {path: [app1, vrouter, natgw], label: "dport 8080", color: "#e8590c"}
+      - {path: [natgw, vrouter], label: "dport 4xxxx", color: "#c92a2a", drop: "in: rule *"}
+  - caption: Task 2 inserts rule 110, destination ports 1024-65535, before rule * in both lists.
+    ports: {vrouter:eth4: {text: "in: 100, 110, *  out: 100, 110, *", tone: ok}}
+  - caption: Both replies now match rule 110 and pass.
+    send:
+      - {path: [app1, vrouter, web1], label: "dport 4xxxx", color: "#c2255c"}
+      - {path: [natgw, vrouter, app1], label: "dport 4xxxx", color: "#c2255c"}
+  - caption: The price. Rule 110 doesn't know it was meant for replies, so a new connection with any destination port in that range gets past the network ACL too. Only sg-app still drops it.
+    send:
+      - {path: [web1, vrouter, app1], label: "dport 5000, new", color: "#c92a2a", drop: "sg-app: no rule"}
+```
+
+**Task 2.** Insert rule 110 in both lists, before `rule *`: TCP to destination ports 1024–65535.
+
+```bash on:vrouter
+h=$(nft -a list chain inet vpc nacl_private_in | sed -n 's/.*rule \*.*# handle \([0-9]*\)/\1/p')
+nft insert rule inet vpc nacl_private_in position $h tcp dport 1024-65535 counter accept comment '"rule 110: replies, TCP 1024-65535 from anywhere"'
+h=$(nft -a list chain inet vpc nacl_private_out | sed -n 's/.*rule \*.*# handle \([0-9]*\)/\1/p')
+nft insert rule inet vpc nacl_private_out position $h tcp dport 1024-65535 counter accept comment '"rule 110: replies, TCP 1024-65535 to anywhere"'
+```
+
+nftables numbers every rule with a *handle*; `insert … position <handle>` puts the new rule just before that one, the way a lower ACL number goes earlier. Test again:
+
+```bash on:web1
+curl -s http://10.20.2.10:8080/
+```
+
+```bash on:app1
+curl -s http://203.0.113.10:8080/
+```
+
+```text
+server=app1 client=10.20.1.10:59372 xff=-
+server=inet client=198.51.100.20:53538 xff=-
+```
+
+### What happened
+
+Both replies now match rule 110. Look at what rule 110 inbound really says, though: *any* TCP packet from *anywhere* to *any* port from 1024 up may enter the subnet. That includes 8080 itself from the Internet, and any database port. A stateless filter can't tell a reply from a new connection to a high port, so the network ACL is coarse by nature. That's why it is a second line: `sg-app` still drops a new connection to 8080 from anywhere but `sg-web`.
+
+### What if you need ping?
+
+`ping -c 1 -W 1 10.20.2.10` from `web1` fails, and fixing one layer isn't enough: the network ACL needs Internet Control Message Protocol (ICMP) rules in both directions, and `sg-app` needs an inbound ICMP rule. Two layers mean two places to open, which is the most common "I opened the port and it's still blocked" ticket in AWS.
+
+```quiz
+question: "Inbound rule 110 allows TCP to ports 1024-65535 from anywhere. What else does it let into the private subnet?"
+choices:
+  - text: "New connections from anywhere to any high port, 8080 included, because a stateless rule can't tell a reply from a request"
+    correct: true
+    why: "Only the ports are checked. The security group still stops those new connections, which is why the ACL is a second line."
+  - text: "Nothing: the ACL checks that the packet is a reply"
+    why: "A network ACL keeps no state, so it has nothing to check a reply against."
+  - text: "Only traffic from the public subnet"
+    why: "Rule 110 has no source restriction: it allows any source address."
+```
+
+## The real cloud against what we built
+
+| | AWS network ACL | Azure | Google Cloud | This lab |
+|---|---|---|---|---|
+| Attached to | subnets (one ACL each) | no separate subnet ACL: a network security group (NSG) can be attached to a subnet, and it is stateful | none: firewall rules are network-wide | `vrouter`, `private_ports` |
+| State | stateless | (stateful) | (stateful) | no `ct state` anywhere |
+| Order | rule numbers 1–32766, lowest first, first match | — | — | chain order, number in the comment |
+| Deny rules | yes | — | — | `drop` |
+| Final rule | `*` deny, can't be removed | — | — | `counter drop` "rule *" |
+| Default ACL | allows all in and out; a new custom ACL denies all | — | — | none until Task 1 |
+
+Azure's network security group is its only list, and it is stateful; Google Cloud uses network-wide stateful firewall rules. AWS is the one major cloud with a stateless subnet list, which is why this lab is so AWS-shaped.
+
+
+The `established` keyword of Cisco's Internetwork Operating System (IOS) is a middle way: still stateless, but it matches only TCP segments with the acknowledgement (ACK) or reset (RST) flag set, so a new connection (a bare synchronise, SYN, segment) to a high port is refused.
+
+<details class="deeper"><summary>Going deeper: ephemeral ranges, rule limits and what a stateless list does to rule changes</summary>
+
+The plain idea: because a network ACL remembers nothing, every reply needs its own rule, and the rule has to cover whatever port the *client's* operating system chose. AWS lists the ranges you will meet:
+
+| Client | Ephemeral source ports |
+|---|---|
+| Many Linux kernels, including Amazon Linux | 32768–61000 (this lab's VMs report 32768–60999) |
+| Windows through Windows Server 2003 | 1025–5000 |
+| Windows Server 2008 and later | 49152–65535 |
+| Elastic Load Balancing, NAT gateway, AWS Lambda | 1024–65535 |
+
+AWS's own advice is to open 1024–65535 for replies and to put deny rules for known-bad ports in that range *before* the wide allow, since the first match wins.
+
+Three more details from the AWS documentation:
+
+- **IPv4 and IPv6 are separate.** A rule for `0.0.0.0/0` never matches IPv6 traffic; each family has its own `*` rule.
+- **Rule limits.** The default quota is 20 rules per direction per ACL, adjustable up to 40 inbound and 40 outbound, with a warning that network performance might be affected.
+- **Health checks.** A deny rule for all traffic from `0.0.0.0/0` or from the subnet's own range stops Elastic Load Balancing health checks reaching the instances behind it.
+
+Being stateless also changes what a rule edit does. Removing an allow rule from a security group leaves tracked connections running until they time out; removing it from a network ACL stops the very next packet, because there is no connection to remember (`platform-reading-cloud`).
+
+</details>
+
+## Verify
+
+```console
+labctl check platform-cloud-vpc-network-acls
+```
+
+Then go on with **Next lab ▶**.
+
+## Security lens
+
+- Rule 110 inbound opens every high port to the Internet at the subnet level. Narrow its source where you can, and never rely on the network ACL alone.
+- Network ACLs are good at one thing security groups can't do: deny. Blocking one abusive address range for the whole subnet is a numbered deny rule placed before rule 100.
+- Notice it: the `rule *` counters here, or `REJECT` records in VPC Flow Logs in AWS, show traffic the list refused.
+
+## Further consideration
+
+1. Rule 110 allows TCP only. A VM in the private subnet asks a Domain Name System (DNS) server outside the subnet a question over User Datagram Protocol (UDP) port 53. Which rules do the question and the answer need?
+2. Why might an organisation want a control on the subnet that only the network team can edit, even though the security groups already do the job?
+
+## Reference
+
+- AWS, *Amazon VPC User Guide*: "Control subnet traffic with network access control lists" (stateless), "Network ACL rules" (numbers 1–32766, lowest first, the `*` rule, default and custom ACLs), [*Custom network ACLs for your VPC*](https://docs.aws.amazon.com/vpc/latest/userguide/custom-network-acl.html) (ephemeral port ranges per client, IPv4 and IPv6 evaluated separately, deny rules before the wide allow, load balancer health checks), [*Amazon VPC quotas*](https://docs.aws.amazon.com/vpc/latest/userguide/amazon-vpc-limits.html) (20 rules per direction, up to 40)
+- [AWS, *Amazon EC2 security group connection tracking*](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/security-group-connection-tracking.html): tracked connections survive a rule removal
+- [Cisco, *Configuring IP Session Filtering (Reflexive Access Lists)*](https://www.cisco.com/en/US/docs/ios-xml/ios/sec_data_acl/configuration/15-1mt/Configuring_IP_Session_Filtering_-_Reflexive_Access_Lists.html): the `established` keyword matches TCP packets with the ACK or RST bit set
+- Microsoft Learn, *Network security groups: how it works* (subnet and interface association, stateful)
+- Google Cloud, *VPC firewall rules*
+- Linux kernel, `Documentation/networking/ip-sysctl.rst`: `ip_local_port_range`
+- nft(8): rule handles, `insert … position`, counters

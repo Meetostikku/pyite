@@ -1,0 +1,135 @@
+title: "The SD-WAN idea, built by hand"
+level: advanced
+duration: 60
+tags: [sd-wan, wireguard, policy-routing, ip-rule, sla, netem, bfd, bgp, ecmp, frr]
+summary: Give a branch two WAN links, a private line and broadband, run a WireGuard tunnel and BGP over each, then steer voice and bulk traffic onto different paths with policy routing, let a small probe script move voice when the private line gets slow, and cut failover time with BFD.
+objectives:
+  - Explain the parts every SD-WAN product has (underlays, an overlay, probes, a per-application policy and a controller) and which of them this lab builds
+  - Steer traffic by application with Linux policy routing (ip rule matching protocol and port) and prove the choice with ip route get
+  - Measure each path's delay and loss with probes and move a traffic class when its path breaks the service level
+  - Use BFD so BGP notices a dead path in under a second instead of minutes
+
+# Two sites, two WANs. "mpls" stands in for a carrier's private WAN (it is a plain router here:
+# the point is a second, separate path), "inet" for the Internet. edge1 and edge2 run a WireGuard
+# tunnel over each (wgm over mpls, wgi over inet) and eBGP inside each tunnel.
+topology:
+  nodes:
+    pc1: {kind: host, config: pc1.sh, label: "pc1 · branch LAN", pos: [60, 200]}
+    edge1: {kind: frr, config: edge1.conf, init: sdwan-init.sh, label: "edge1 · branch edge", pos: [230, 200]}
+    mpls: {kind: frr, config: mpls.conf, label: "mpls · private WAN", pos: [420, 90], exec: ["ip route del default dev eth0"]}
+    inet: {kind: frr, config: inet.conf, label: "inet · the Internet", pos: [420, 310], exec: ["ip route del default dev eth0"]}
+    edge2: {kind: frr, config: edge2.conf, init: sdwan-init.sh, label: "edge2 · head office edge", pos: [610, 200]}
+    srv: {kind: host, config: srv.sh, label: "srv · head office server", pos: [780, 200]}
+  links:
+    - pc1:eth1 -- edge1:eth1
+    - edge1:eth2 -- mpls:eth1
+    - mpls:eth2 -- edge2:eth2
+    - edge1:eth3 -- inet:eth1
+    - inet:eth2 -- edge2:eth3
+    - edge2:eth1 -- srv:eth1
+
+ipam:
+  - prefix: 10.1.0.0/24
+    use: lan
+    description: branch LAN
+    hosts:
+      - {ip: 10.1.0.1, node: edge1, iface: eth1}
+      - {ip: 10.1.0.10, node: pc1, iface: eth1}
+  - prefix: 10.9.0.0/24
+    use: lan
+    description: head office LAN
+    hosts:
+      - {ip: 10.9.0.1, node: edge2, iface: eth1}
+      - {ip: 10.9.0.10, node: srv, iface: eth1}
+  - prefix: 172.16.1.0/30
+    use: p2p
+    description: branch's private WAN line
+    hosts:
+      - {ip: 172.16.1.1, node: mpls, iface: eth1}
+      - {ip: 172.16.1.2, node: edge1, iface: eth2}
+  - prefix: 172.16.2.0/30
+    use: p2p
+    description: head office's private WAN line
+    hosts:
+      - {ip: 172.16.2.1, node: mpls, iface: eth2}
+      - {ip: 172.16.2.2, node: edge2, iface: eth2}
+  - prefix: 203.0.113.0/30
+    use: p2p
+    description: branch's broadband
+    hosts:
+      - {ip: 203.0.113.1, node: inet, iface: eth1}
+      - {ip: 203.0.113.2, node: edge1, iface: eth3}
+  - prefix: 198.51.100.0/30
+    use: p2p
+    description: head office's broadband
+    hosts:
+      - {ip: 198.51.100.1, node: inet, iface: eth2}
+      - {ip: 198.51.100.2, node: edge2, iface: eth3}
+  - prefix: 10.200.1.0/30
+    use: p2p
+    description: overlay tunnel wgm (over the private WAN)
+    hosts:
+      - {ip: 10.200.1.1, node: edge1, iface: wgm}
+      - {ip: 10.200.1.2, node: edge2, iface: wgm}
+  - prefix: 10.200.2.0/30
+    use: p2p
+    description: overlay tunnel wgi (over the Internet)
+    hosts:
+      - {ip: 10.200.2.1, node: edge1, iface: wgi}
+      - {ip: 10.200.2.2, node: edge2, iface: wgi}
+
+checks:
+  - name: "Baseline: pc1 reaches srv across the overlay"
+    node: pc1
+    via: sh
+    cmd: ping -c3 -W1 10.9.0.10
+    contains: "bytes from 10.9.0.10"
+    hint: "show bgp summary on edge1: are both sessions Established? wg show on edge1: has each tunnel had a handshake?"
+  - name: "Task 1: edge1 looks voice (UDP destination port 5004) up in table 100"
+    node: edge1
+    via: sh
+    cmd: ip route get 10.9.0.10 from 10.1.0.10 iif eth1 ipproto udp dport 5004
+    regex: 'dev wg[mi] table 100'
+    hint: "ip rule show and ip route show table 100 on edge1: which rule matches UDP to port 5004, and where does its table point?"
+  - name: "Task 1: edge1 sends bulk (TCP destination port 5201) into wgi"
+    node: edge1
+    via: sh
+    cmd: ip route get 10.9.0.10 from 10.1.0.10 iif eth1 ipproto tcp dport 5201
+    regex: 'dev wgi table 200'
+    hint: "ip rule show on edge1: is there a rule for TCP port 5201, and does table 200 have a default route?"
+  - name: "Task 1: edge2 looks voice replies (UDP source port 5004) up in table 100"
+    node: edge2
+    via: sh
+    cmd: ip route get 10.1.0.10 from 10.9.0.10 iif eth1 ipproto udp sport 5004
+    regex: 'dev wg[mi] table 100'
+    hint: "The replies come back with the ports swapped: which port does edge2's rule have to match, and is it source or destination?"
+  - name: "Task 2: sla-steer has moved voice off the slow private WAN"
+    node: edge1
+    via: sh
+    cmd: 'for i in $(seq 1 15); do grep -q "class voice.*via wgi" /run/sla-steer/status 2>/dev/null && break; sleep 1; done; cat /run/sla-steer/status 2>/dev/null; ip route show table 100'
+    regex: 'class voice .*via wgi(.|\n)*default dev wgi'
+    hint: "cat /run/sla-steer/status on edge1: is the script running, what delay does it measure on each path, and what is the voice SLA?"
+  - name: "Task 3: edge1 runs BFD with edge2 over both tunnels"
+    node: edge1
+    cmd: show bfd peers json
+    jq: '[.[] | select(.status == "up")] | length'
+    equals: 2
+    hint: "show bfd peers on edge1 and edge2: is bfd switched on for both BGP neighbors on both sides?"
+  - name: "Task 3: sla-steer looks after bulk traffic too"
+    node: edge1
+    via: sh
+    cmd: 'sleep 3; cat /run/sla-steer/status 2>/dev/null'
+    contains: "class bulk (table 200"
+    hint: "cat /etc/sla-steer.conf on edge1: which classes does it manage, and which table does bulk use?"
+  - name: "Task 3: edge1 resets BGP 1 second after BFD says the Internet tunnel is down"
+    node: edge1
+    via: sh
+    cmd: vtysh -c "show bgp neighbors 10.200.2.2" | grep "BFD Hold Time"
+    contains: "interval 1)"
+    hint: "show bgp neighbors 10.200.2.2 on edge1: how long does BGP wait after BFD goes down before it resets the session?"
+
+tests:
+  - name: "pc1 pings srv"
+    node: pc1
+    cmd: ping -c3 -W1 10.9.0.10
+    description: Crosses the overlay, over whichever tunnel the routing picks.

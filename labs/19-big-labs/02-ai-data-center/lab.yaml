@@ -1,0 +1,2209 @@
+title: An AI data center
+level: expert
+duration: 180
+tags: [datacenter, ai, gpu, rail-optimized, clos, bgp, unnumbered, rfc5549, ecmp, ecn, red, frr, big-lab]
+summary: A rail-optimized GPU cluster of 5 pods (20 GPU servers with 9 NICs each) on an 80-switch BGP fabric, with a separate front-end and storage network, running a ring all-reduce, checkpoint bursts and an elephant flow.
+objectives:
+  - Explain why a GPU cluster puts each NIC of a server on its own rail, and trace a collective's packets through one
+  - Read BGP unnumbered (RFC 5549) on a fabric with no IPv4 addresses on its links
+  - See ECMP hashing at work, and what breaks when a switch hashes on too little
+  - Show how ECN and RED keep a storage burst from dropping packets, and why one slow port throttles a whole ring
+
+# The network, its addressing and the map are generated from spec.yaml (scripts/labgen); see the
+# GENERATED marker at the end. Checks, tests and flows below are hand-written.
+#
+# Checks: `stage` and `box` feed the viewer's start-up checklist (docs/BIG_LABS.md):
+# stage is routers | igp | bgp | evpn | services, box is a group id from `groups:`.
+#
+# Honest limits (also in the README): veth links have no PFC, no RDMA and no RoCE; the "GPUs" are Linux
+# hosts sending TCP. Rates are scaled down thousands of times (100 Mbit/s rail ports, 50 Mbit/s storage ports; a real rail port runs at hundreds of Gbit/s).
+
+checks:
+  # ---- the baseline: true from the start, once the network has converged
+  - name: "Baseline: plane 1's first super-spine has every BGP session up"
+    node: ss11
+    cmd: show bgp summary json
+    jq: '[.ipv4Unicast.peers[].state] | all(. == "Established")'
+    baseline: true
+    stage: bgp
+    box: backend
+  - name: "Baseline: pod 1's first spine has every BGP session up"
+    node: p1-spine1
+    cmd: show bgp summary json
+    jq: '[.ipv4Unicast.peers[].state] | all(. == "Established")'
+    baseline: true
+    stage: bgp
+    box: backend/pod1
+  - name: "Baseline: the front-end fabric has every BGP session up"
+    node: fe-spine1
+    cmd: show bgp summary json
+    jq: '[.ipv4Unicast.peers[].state] | all(. == "Established")'
+    baseline: true
+    stage: bgp
+    box: frontend
+  - name: "Baseline: the border learns the company network"
+    node: border1
+    cmd: show ip route 192.168.100.0/24 json
+    jq: '.["192.168.100.0/24"][0].protocol'
+    equals: bgp
+    baseline: true
+    stage: bgp
+    box: edge
+  - name: "Baseline: the training job steps on all 8 rails of p1-gpu1"
+    node: p1-gpu1
+    via: sh
+    cmd: >-
+      python3 -c "import json,time; s=json.load(open('/run/collective.json'));
+      print('all-rails' if len([r for r in s.values() if time.time() - r['at'] < 10]) == 8 else 'rails=' + ','.join(sorted(s)))"
+    contains: all-rails
+    baseline: true
+    stage: services
+    box: backend/pod1
+  - name: "Baseline: p1-gpu1's last checkpoint reached its storage server"
+    node: p1-gpu1
+    via: sh
+    cmd: tail -1 /var/log/checkpoint.log
+    contains: " ok"
+    baseline: true
+    stage: services
+    box: frontend
+  - name: "Baseline: the researcher reaches the job scheduler's page"
+    node: researcher
+    via: sh
+    cmd: curl -s -m 3 http://172.17.2.100/
+    contains: hello from scheduler
+    baseline: true
+    stage: services
+    box: edge
+
+tests:
+  - name: The training job's step time per rail (this server)
+    node: p1-gpu1
+    cmd: python3 -m json.tool /run/collective.json
+    description: For each rail, how long the last 128 KB step took (last_ms), its recent average (avg_ms) and the step count.
+  - name: Storage leaf queues (marks and drops)
+    node: storage-leaf1
+    cmd: tc -s qdisc show dev eth3; tc -s qdisc show dev eth4
+    description: The RED queue in front of each storage server, with its ECN-marked and dropped packet counts.
+  - name: Uplink bytes on p1-rail1
+    node: p1-rail1
+    cmd: ip -s link show eth1; ip -s link show eth2; ip -s link show eth3; ip -s link show eth4
+    description: Bytes sent up to each of pod 1's four spines.
+  - name: BGP unnumbered neighbours on a spine
+    node: p1-spine1
+    cmd: vtysh -c "show bgp summary"
+    description: Every neighbour is an interface name, not an address. The sessions run over IPv6 link-local addresses.
+
+# ---- Flows: the stories the viewer plays (docs/BIG_LABS.md, "Flow data"). Data only; nothing runs them yet.
+flows:
+  - id: rail-in-pod
+    title: "Pod 1, rail 1: one switch between two GPUs"
+    compare: rail
+    summary: Two GPU servers in one pod, both on rail 1. Their rail-1 NICs share a leaf and a subnet, so the step crosses one switch and is never routed.
+    about:
+      watching: "The training job's ring all-reduce on rail 1: p1-gpu1 sends its 128 KB share to the next server in the ring, p1-gpu2, every four seconds, and waits for a one-byte acknowledgement."
+      why: "A rail-optimized cluster wires NIC 1 of every server in a pod to the same leaf, NIC 2 to the next, and so on. Collective libraries pair GPU 1 with GPU 1, GPU 2 with GPU 2, so most traffic stays on one rail and, inside a pod, on one switch."
+      watch_for: "No TTL changes: the leaf bridges the frame inside the rail's subnet. The other seven rails do the same thing at the same time, each on its own leaf."
+    from: {node: p1-gpu1, ip: 10.1.1.11}
+    to: {node: p1-gpu2, ip: 10.1.1.12}
+    traffic: {proto: tcp, port: 9100, app: "nf-collective: ring all-reduce, 128 KB every 4 s per rail", running: true}
+    capture: "tcp port 9100"
+    hops:
+      - {at: p1-gpu1, say: "The job sends its share from NIC 2, rail 1's address 10.1.1.11. The next server's rail-1 address is in the same /24, so it goes straight to that server's MAC.",
+         out: eth2, packet: {left: ["eth → p1-gpu2", "ipv4 10.1.1.11 → 10.1.1.12", "tcp → 9100"]},
+         why: [{cmd: "ip route get 10.1.1.12 from 10.1.1.11", via: sh, shows: "dev eth2: connected, no gateway"}]}
+      - {at: p1-rail1, say: "Pod 1's rail-1 leaf bridges the frame from one server port to another. Nothing is routed; the spines never see it.",
+         in: eth5, out: eth6,
+         why: [{cmd: "bridge fdb show br lan", via: sh, shows: "both servers' rail-1 MACs on local ports"}]}
+      - {at: p1-gpu2, say: "p1-gpu2 receives the 128 KB and sends back one byte. The step time the job records is this round trip.",
+         in: eth2}
+    story:
+      - {hop: 1, say: "GPU server 1 sends its share of the all-reduce on rail 1"}
+      - {hop: 2, say: "Same rail, same pod: one switch, bridged, no routing"}
+      - {hop: 3, say: "GPU server 2 acknowledges; the job measures the round trip"}
+
+  - id: rail-cross-pod
+    title: "Rail 1 from pod 1 to pod 2: up to a super-spine and down"
+    compare: rail
+    summary: The ring's step from the last server of pod 1 to the first of pod 2. It is still rail 1, but another pod, so it climbs to a plane's super-spine.
+    about:
+      watching: "The same ring on rail 1, at the point where it leaves pod 1: p1-gpu4 sends its share to p2-gpu1."
+      why: "Pods keep each group of GPUs a single hop apart. Between pods, the rail leaf routes up to one of four spines, one per plane, and the plane's super-spines join the pods. Every hop is BGP, and no link has an IPv4 address."
+      watch_for: "The TTL drops at each of the four switches in the middle. The rail leaf's hash picks the plane; inside a plane, the spine hashes again between two super-spines."
+    from: {node: p1-gpu4, ip: 10.1.1.14}
+    to: {node: p2-gpu1, ip: 10.1.2.11}
+    traffic: {proto: tcp, port: 9100, app: "nf-collective: ring all-reduce, 128 KB every 4 s per rail", running: true}
+    capture: "tcp port 9100"
+    ecmp: {pinned_by: "the 5-tuple hash (fib_multipath_hash_policy=1): one TCP connection stays on one plane"}
+    hops:
+      - {at: p1-gpu4, say: "Pod 2's rail-1 subnet isn't local, so the server sends to its rail-1 gateway, 10.1.1.1 on the leaf, by the 10.1.0.0/16 route for this rail.",
+         out: eth2, packet: {left: ["eth → leaf gateway", "ipv4 10.1.1.14 → 10.1.2.11", "tcp → 9100"]},
+         why: [{cmd: "ip route get 10.1.2.11 from 10.1.1.14", via: sh, shows: "via 10.1.1.1 dev eth2: rail 1 leaves on rail 1"}]}
+      - {at: p1-rail1, say: "The leaf routes. Its route to 10.1.2.0/24 has four equal next hops, one per spine, all IPv6 link-local addresses: BGP unnumbered. It hashes the flow onto one.",
+         in: eth8, out: [eth1, eth2, eth3, eth4], packet: {rewrite: ["eth → spine", "ipv4 ttl −1"]},
+         why: [{cmd: "show ip route 10.1.2.0/24", shows: "four paths, each via an fe80:: address on eth1-eth4"},
+               {cmd: "show bgp neighbors eth1", shows: "a session over the link-local address, extended next hop on"}]}
+      - {at: p1-spine1, say: "The plane-1 spine has no link into pod 2. It hashes between plane 1's two super-spines.",
+         in: eth1, out: [eth9, eth10], packet: {rewrite: ["eth → super-spine", "ipv4 ttl −1"]}}
+      - {at: ss11, say: "The super-spine joins the pods of plane 1. It routes down to pod 2's plane-1 spine.",
+         in: eth1, out: eth2, packet: {rewrite: ["eth → p2-spine1", "ipv4 ttl −1"]}}
+      - {at: p2-spine1, say: "Pod 2's spine routes to its rail-1 leaf.",
+         in: eth9, out: eth1, packet: {rewrite: ["eth → p2-rail1", "ipv4 ttl −1"]}}
+      - {at: p2-rail1, say: "The leaf owns 10.1.2.0/24 and delivers to p2-gpu1's rail-1 NIC.",
+         in: eth1, out: eth5, packet: {rewrite: ["eth → p2-gpu1", "ipv4 ttl −1"]}}
+      - {at: p2-gpu1, say: "p2-gpu1 acknowledges on rail 1. The step took five switches instead of one, and the ring waits for its slowest step.",
+         in: eth2}
+    story:
+      - {hop: 2, say: "The rail leaf routes: four spines, four planes, one hash"}
+      - {hop: 3, say: "The spine hashes again between its plane's super-spines"}
+      - {hop: 4, say: "The super-spine joins the pods of one plane"}
+      - {hop: 6, say: "Pod 2's rail-1 leaf delivers: still rail 1 end to end"}
+
+  - id: cross-rail
+    title: "From rail 1 to rail 2: the path collectives avoid"
+    summary: A packet from one server's rail-1 NIC to another server's rail-2 NIC. The rails meet only at the spines, so even in one pod it crosses three switches.
+    about:
+      watching: "A ping from p1-gpu1's rail-1 address to p1-gpu2's rail-2 address. Nothing in the job sends this; send it yourself (Send it, on the left)."
+      why: "Rail-optimized means rails meet only above the leaves. Collective libraries move data inside the server first, to the NIC on the right rail (NVIDIA calls it PXN), so the network rarely carries cross-rail traffic."
+      watch_for: "Compare with rail-in-pod: same two servers, one switch there, three here."
+    from: {node: p1-gpu1, ip: 10.1.1.11}
+    to: {node: p1-gpu2, ip: 10.2.1.12}
+    traffic: {proto: icmp, app: ping, cmd: "ping -c 5 -I 10.1.1.11 10.2.1.12"}
+    capture: "icmp"
+    hops:
+      - {at: p1-gpu1, say: "Sent from the rail-1 address, so the policy rule for that address sends it out of the rail-1 NIC, to rail 1's gateway.",
+         out: eth2, packet: {left: ["eth → leaf gateway", "ipv4 10.1.1.11 → 10.2.1.12", "icmp echo"]},
+         why: [{cmd: "ip rule; ip route show table 101", via: sh, shows: "from 10.1.1.11 lookup 101: default via rail 1's gateway"}]}
+      - {at: p1-rail1, say: "Rail 2's subnet is behind the spines: four equal paths again.",
+         in: eth5, out: [eth1, eth2, eth3, eth4], packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: p1-spine1, say: "The spine is the first switch that sees both rails. It routes down to pod 1's rail-2 leaf.",
+         in: eth1, out: eth2, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: p1-rail2, say: "The rail-2 leaf delivers to p1-gpu2's rail-2 NIC.",
+         in: eth1, out: eth6, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: p1-gpu2, say: "The reply comes back from 10.2.1.12, out of p1-gpu2's rail-2 NIC.",
+         in: eth3}
+
+  - id: checkpoint-incast
+    title: "Checkpoint: twenty servers write at once"
+    summary: Every 30 seconds every GPU server writes 2 MB to its storage server on the front-end network. Five servers hit each storage port at the same instant.
+    about:
+      watching: "p1-gpu1's checkpoint to storage1: 2 MB over TCP to port 9200, on the front-end NIC, at the top of every half minute. Four other servers write to storage1 at the same moment."
+      why: "Incast: many senders, one receiver, one switch port. The port's queue fills in milliseconds. RED with ECN marks packets as the queue grows, the senders slow down, and nothing has to be dropped."
+      watch_for: "Watch the storage leaf's port toward storage1 during a burst: the ECN field (the two low bits of the IP TOS byte) turns from ECT(0) to CE on some packets."
+    from: {node: p1-gpu1, ip: 172.16.1.11}
+    to: {node: storage1, ip: 172.17.1.10}
+    traffic: {proto: tcp, port: 9200, app: "checkpoint: 2 MB with socat, every 30 s", running: true}
+    capture: "tcp port 9200"
+    hops:
+      - {at: p1-gpu1, say: "The checkpoint goes out of NIC 1, the front-end NIC, by the default route. The rails carry only the training job.",
+         out: eth1, packet: {left: ["eth → fe-leaf1", "ipv4 172.16.1.11 → 172.17.1.10 (ECN: ECT(0))", "tcp → 9200"]}}
+      - {at: fe-leaf1, say: "Pod 1's front-end leaf routes up, to one of two front-end spines.",
+         in: eth3, out: [eth1, eth2], packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: fe-spine1, say: "The spine routes to the storage leaf.",
+         in: eth1, out: eth6, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: storage-leaf1, say: "Here five bursts meet one 50 Mbit/s port. RED marks packets Congestion Experienced as the queue grows instead of dropping them.",
+         in: eth1, out: eth3, packet: {rewrite: ["ipv4 ttl −1", "ipv4 ECN ECT(0) → CE (some packets, while the queue is long)"]},
+         why: [{cmd: "tc -s qdisc show dev eth3", via: sh, shows: "the RED queue's marked and early-drop counters"}]}
+      - {at: storage1, say: "The storage server sees CE and echoes it back to the sender (ECE), which halves its sending rate as if a packet had been lost, without losing one.",
+         in: eth1}
+    story:
+      - {hop: 1, say: "The checkpoint leaves on the front-end NIC, not on a rail"}
+      - {hop: 4, say: "Five servers' bursts meet one storage port: RED marks instead of dropping"}
+      - {hop: 5, say: "The receiver echoes the mark; the senders slow down"}
+
+  - id: elephant-ecmp
+    title: "An elephant flow: eight streams over four planes"
+    summary: A large transfer from p1-gpu1 to p3-gpu1 on rail 1, as eight parallel TCP streams. The rail leaf hashes each stream onto one of four spines.
+    about:
+      watching: "iperf3 sending eight TCP streams of 1 Mbit/s each from p1-gpu1's rail-1 NIC to p3-gpu1's, all the time, next to the ring's traffic."
+      why: "ECMP spreads flows, not packets. A switch hashes each packet's addresses and ports to pick a path, so all packets of one stream take the same path and arrive in order. Eight streams give the hash eight chances to spread."
+      watch_for: "In Live, the eight streams share the same addresses and differ only in the source port. Count the rail leaf's uplinks that light up."
+    from: {node: p1-gpu1, ip: 10.1.1.11}
+    to: {node: p3-gpu1, ip: 10.1.3.11}
+    traffic: {proto: tcp, port: 5201, app: "iperf3 -P 8 --fq-rate 1M (eight streams)", running: true}
+    capture: "tcp port 5201"
+    ecmp: {pinned_by: "the 5-tuple hash on every switch: each stream keeps its path, the eight streams spread"}
+    hops:
+      - {at: p1-gpu1, say: "Eight streams, eight source ports, one destination: p3-gpu1's rail-1 NIC.",
+         out: eth2, packet: {left: ["eth → leaf gateway", "ipv4 10.1.1.11 → 10.1.3.11", "tcp 8 source ports → 5201"]}}
+      - {at: p1-rail1, say: "The rail leaf hashes source and destination addresses and ports. Different source ports land on different spines.",
+         in: eth5, out: [eth1, eth2, eth3, eth4], packet: {rewrite: ["ipv4 ttl −1"]},
+         why: [{cmd: "sysctl net.ipv4.fib_multipath_hash_policy", via: sh, shows: "1: hash on the 5-tuple, as switches do"},
+               {cmd: "ip -s link show eth1", via: sh, shows: "bytes sent up each uplink"}]}
+      - {at: p1-spine1, say: "Each plane's spine hashes its share between two super-spines.",
+         in: eth1, out: [eth9, eth10], packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: ss11, say: "Down into pod 3.",
+         in: eth1, out: eth3, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: p3-spine1, say: "Pod 3's spine routes to its rail-1 leaf; the four planes' shares meet again there.",
+         in: eth9, out: eth1, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: p3-rail1, say: "The leaf delivers all eight streams to p3-gpu1's port.",
+         in: eth1, out: eth5, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: p3-gpu1, say: "iperf3 on p3-gpu1 takes all eight streams.",
+         in: eth2}
+    story:
+      - {hop: 2, say: "The rail leaf hashes each stream onto one of four spines"}
+      - {hop: 3, say: "Each plane hashes again between two super-spines"}
+      - {hop: 6, say: "The streams meet again on the last leaf"}
+
+  - id: researcher-scheduler
+    title: "A researcher opens the job scheduler"
+    summary: From the company network, through a border router, to the scheduler's web page on the storage network. The back-end never sees it.
+    about:
+      watching: "The researcher's browser loading the job scheduler's page every five seconds."
+      why: "AI clusters keep the back-end (GPU to GPU) apart from everything else. Users, schedulers and storage live on the front-end; only the front-end has a way out."
+      watch_for: "The company router knows only one route for the whole cluster, 172.16.0.0/12, the border's summary. Inside, the fabric has a /24 per pod."
+    from: {node: researcher, ip: 192.168.100.10}
+    to: {node: scheduler, ip: 172.17.2.100}
+    traffic: {proto: tcp, port: 80, app: "curl, every 5 s", running: true}
+    capture: "tcp port 80"
+    hops:
+      - {at: researcher, say: "The researcher's browser asks for the scheduler's page through the company's gateway.",
+         out: eth1, packet: {left: ["eth → corp", "ipv4 192.168.100.10 → 172.17.2.100", "tcp → 80"]}}
+      - {at: corp, say: "The company router has one route for the cluster, the summary 172.16.0.0/12, from both borders.",
+         in: eth3, out: [eth1, eth2], packet: {rewrite: ["ipv4 ttl −1"]},
+         why: [{cmd: "show ip route 172.17.2.100", shows: "172.16.0.0/12 from the borders' aggregate"}]}
+      - {at: border1, say: "The border knows each storage and pod subnet from the front-end fabric. It sends this one to a front-end spine.",
+         in: eth3, out: [eth1, eth2], packet: {rewrite: ["ipv4 ttl −1"]},
+         why: [{cmd: "show ip route 172.17.2.0/24", shows: "two unnumbered paths, one per front-end spine"}]}
+      - {at: fe-spine1, say: "The front-end spine routes to storage leaf 2.",
+         in: eth8, out: eth7, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: storage-leaf2, say: "The storage leaf delivers to the scheduler.",
+         in: eth1, out: eth5, packet: {rewrite: ["ipv4 ttl −1"]}}
+      - {at: scheduler, say: "The scheduler answers with its page.",
+         in: eth1}
+
+# ---- GENERATED by scripts/labgen from spec.yaml: edit spec.yaml, then re-run labgen (everything below is rewritten) ----
+topology:
+  nodes:
+    fe-spine1:
+      kind: frr
+      config: fe-spine1.conf
+      init: fe-spine1-init.sh
+      label: Front-end spine
+      pos: [282, 108]
+    fe-spine2:
+      kind: frr
+      config: fe-spine2.conf
+      init: fe-spine2-init.sh
+      label: Front-end spine
+      pos: [808, 108]
+    fe-leaf1:
+      kind: frr
+      config: fe-leaf1.conf
+      init: fe-leaf1-init.sh
+      label: Front-end leaf · pod 1
+      pos: [125, 202]
+    fe-leaf2:
+      kind: frr
+      config: fe-leaf2.conf
+      init: fe-leaf2-init.sh
+      label: Front-end leaf · pod 2
+      pos: [335, 202]
+    fe-leaf3:
+      kind: frr
+      config: fe-leaf3.conf
+      init: fe-leaf3-init.sh
+      label: Front-end leaf · pod 3
+      pos: [545, 202]
+    fe-leaf4:
+      kind: frr
+      config: fe-leaf4.conf
+      init: fe-leaf4-init.sh
+      label: Front-end leaf · pod 4
+      pos: [755, 202]
+    fe-leaf5:
+      kind: frr
+      config: fe-leaf5.conf
+      init: fe-leaf5-init.sh
+      label: Front-end leaf · pod 5
+      pos: [965, 202]
+    storage-leaf1:
+      kind: frr
+      config: storage-leaf1.conf
+      init: storage-leaf1-init.sh
+      label: Storage leaf
+      pos: [1205, 202]
+    storage-leaf2:
+      kind: frr
+      config: storage-leaf2.conf
+      init: storage-leaf2-init.sh
+      label: Storage leaf
+      pos: [1415, 202]
+    border1:
+      kind: frr
+      config: border1.conf
+      init: border1-init.sh
+      label: Border
+      pos: [1720, 205]
+    border2:
+      kind: frr
+      config: border2.conf
+      init: border2-init.sh
+      label: Border
+      pos: [2040, 205]
+    corp:
+      kind: frr
+      config: corp.conf
+      init: corp-init.sh
+      label: Company network
+      pos: [1880, 205]
+    ss11:
+      kind: frr
+      config: ss11.conf
+      init: ss11-init.sh
+      label: Super-spine · plane 1
+      pos: [226, 550]
+    ss12:
+      kind: frr
+      config: ss12.conf
+      init: ss12-init.sh
+      label: Super-spine · plane 1
+      pos: [639, 550]
+    ss21:
+      kind: frr
+      config: ss21.conf
+      init: ss21-init.sh
+      label: Super-spine · plane 2
+      pos: [1051, 550]
+    ss22:
+      kind: frr
+      config: ss22.conf
+      init: ss22-init.sh
+      label: Super-spine · plane 2
+      pos: [1464, 550]
+    ss31:
+      kind: frr
+      config: ss31.conf
+      init: ss31-init.sh
+      label: Super-spine · plane 3
+      pos: [1876, 550]
+    ss32:
+      kind: frr
+      config: ss32.conf
+      init: ss32-init.sh
+      label: Super-spine · plane 3
+      pos: [2289, 550]
+    ss41:
+      kind: frr
+      config: ss41.conf
+      init: ss41-init.sh
+      label: Super-spine · plane 4
+      pos: [2701, 550]
+    ss42:
+      kind: frr
+      config: ss42.conf
+      init: ss42-init.sh
+      label: Super-spine · plane 4
+      pos: [3114, 550]
+    p1-spine1:
+      kind: frr
+      config: p1-spine1.conf
+      init: p1-spine1-init.sh
+      label: Spine · pod 1, plane 1
+      pos: [102, 770]
+    p1-spine2:
+      kind: frr
+      config: p1-spine2.conf
+      init: p1-spine2-init.sh
+      label: Spine · pod 1, plane 2
+      pos: [268, 770]
+    p1-spine3:
+      kind: frr
+      config: p1-spine3.conf
+      init: p1-spine3-init.sh
+      label: Spine · pod 1, plane 3
+      pos: [432, 770]
+    p1-spine4:
+      kind: frr
+      config: p1-spine4.conf
+      init: p1-spine4-init.sh
+      label: Spine · pod 1, plane 4
+      pos: [598, 770]
+    p2-spine1:
+      kind: frr
+      config: p2-spine1.conf
+      init: p2-spine1-init.sh
+      label: Spine · pod 2, plane 1
+      pos: [762, 770]
+    p2-spine2:
+      kind: frr
+      config: p2-spine2.conf
+      init: p2-spine2-init.sh
+      label: Spine · pod 2, plane 2
+      pos: [928, 770]
+    p2-spine3:
+      kind: frr
+      config: p2-spine3.conf
+      init: p2-spine3-init.sh
+      label: Spine · pod 2, plane 3
+      pos: [1092, 770]
+    p2-spine4:
+      kind: frr
+      config: p2-spine4.conf
+      init: p2-spine4-init.sh
+      label: Spine · pod 2, plane 4
+      pos: [1258, 770]
+    p3-spine1:
+      kind: frr
+      config: p3-spine1.conf
+      init: p3-spine1-init.sh
+      label: Spine · pod 3, plane 1
+      pos: [1422, 770]
+    p3-spine2:
+      kind: frr
+      config: p3-spine2.conf
+      init: p3-spine2-init.sh
+      label: Spine · pod 3, plane 2
+      pos: [1588, 770]
+    p3-spine3:
+      kind: frr
+      config: p3-spine3.conf
+      init: p3-spine3-init.sh
+      label: Spine · pod 3, plane 3
+      pos: [1752, 770]
+    p3-spine4:
+      kind: frr
+      config: p3-spine4.conf
+      init: p3-spine4-init.sh
+      label: Spine · pod 3, plane 4
+      pos: [1918, 770]
+    p4-spine1:
+      kind: frr
+      config: p4-spine1.conf
+      init: p4-spine1-init.sh
+      label: Spine · pod 4, plane 1
+      pos: [2082, 770]
+    p4-spine2:
+      kind: frr
+      config: p4-spine2.conf
+      init: p4-spine2-init.sh
+      label: Spine · pod 4, plane 2
+      pos: [2248, 770]
+    p4-spine3:
+      kind: frr
+      config: p4-spine3.conf
+      init: p4-spine3-init.sh
+      label: Spine · pod 4, plane 3
+      pos: [2412, 770]
+    p4-spine4:
+      kind: frr
+      config: p4-spine4.conf
+      init: p4-spine4-init.sh
+      label: Spine · pod 4, plane 4
+      pos: [2578, 770]
+    p5-spine1:
+      kind: frr
+      config: p5-spine1.conf
+      init: p5-spine1-init.sh
+      label: Spine · pod 5, plane 1
+      pos: [2742, 770]
+    p5-spine2:
+      kind: frr
+      config: p5-spine2.conf
+      init: p5-spine2-init.sh
+      label: Spine · pod 5, plane 2
+      pos: [2908, 770]
+    p5-spine3:
+      kind: frr
+      config: p5-spine3.conf
+      init: p5-spine3-init.sh
+      label: Spine · pod 5, plane 3
+      pos: [3072, 770]
+    p5-spine4:
+      kind: frr
+      config: p5-spine4.conf
+      init: p5-spine4-init.sh
+      label: Spine · pod 5, plane 4
+      pos: [3238, 770]
+    p1-rail1:
+      kind: frr
+      config: p1-rail1.conf
+      init: p1-rail1-init.sh
+      label: Rail 1 leaf · pod 1
+      pos: [61, 990]
+    p1-rail2:
+      kind: frr
+      config: p1-rail2.conf
+      init: p1-rail2-init.sh
+      label: Rail 2 leaf · pod 1
+      pos: [144, 990]
+    p1-rail3:
+      kind: frr
+      config: p1-rail3.conf
+      init: p1-rail3-init.sh
+      label: Rail 3 leaf · pod 1
+      pos: [226, 990]
+    p1-rail4:
+      kind: frr
+      config: p1-rail4.conf
+      init: p1-rail4-init.sh
+      label: Rail 4 leaf · pod 1
+      pos: [309, 990]
+    p1-rail5:
+      kind: frr
+      config: p1-rail5.conf
+      init: p1-rail5-init.sh
+      label: Rail 5 leaf · pod 1
+      pos: [391, 990]
+    p1-rail6:
+      kind: frr
+      config: p1-rail6.conf
+      init: p1-rail6-init.sh
+      label: Rail 6 leaf · pod 1
+      pos: [474, 990]
+    p1-rail7:
+      kind: frr
+      config: p1-rail7.conf
+      init: p1-rail7-init.sh
+      label: Rail 7 leaf · pod 1
+      pos: [556, 990]
+    p1-rail8:
+      kind: frr
+      config: p1-rail8.conf
+      init: p1-rail8-init.sh
+      label: Rail 8 leaf · pod 1
+      pos: [639, 990]
+    p2-rail1:
+      kind: frr
+      config: p2-rail1.conf
+      init: p2-rail1-init.sh
+      label: Rail 1 leaf · pod 2
+      pos: [721, 990]
+    p2-rail2:
+      kind: frr
+      config: p2-rail2.conf
+      init: p2-rail2-init.sh
+      label: Rail 2 leaf · pod 2
+      pos: [804, 990]
+    p2-rail3:
+      kind: frr
+      config: p2-rail3.conf
+      init: p2-rail3-init.sh
+      label: Rail 3 leaf · pod 2
+      pos: [886, 990]
+    p2-rail4:
+      kind: frr
+      config: p2-rail4.conf
+      init: p2-rail4-init.sh
+      label: Rail 4 leaf · pod 2
+      pos: [969, 990]
+    p2-rail5:
+      kind: frr
+      config: p2-rail5.conf
+      init: p2-rail5-init.sh
+      label: Rail 5 leaf · pod 2
+      pos: [1051, 990]
+    p2-rail6:
+      kind: frr
+      config: p2-rail6.conf
+      init: p2-rail6-init.sh
+      label: Rail 6 leaf · pod 2
+      pos: [1134, 990]
+    p2-rail7:
+      kind: frr
+      config: p2-rail7.conf
+      init: p2-rail7-init.sh
+      label: Rail 7 leaf · pod 2
+      pos: [1216, 990]
+    p2-rail8:
+      kind: frr
+      config: p2-rail8.conf
+      init: p2-rail8-init.sh
+      label: Rail 8 leaf · pod 2
+      pos: [1299, 990]
+    p3-rail1:
+      kind: frr
+      config: p3-rail1.conf
+      init: p3-rail1-init.sh
+      label: Rail 1 leaf · pod 3
+      pos: [1381, 990]
+    p3-rail2:
+      kind: frr
+      config: p3-rail2.conf
+      init: p3-rail2-init.sh
+      label: Rail 2 leaf · pod 3
+      pos: [1464, 990]
+    p3-rail3:
+      kind: frr
+      config: p3-rail3.conf
+      init: p3-rail3-init.sh
+      label: Rail 3 leaf · pod 3
+      pos: [1546, 990]
+    p3-rail4:
+      kind: frr
+      config: p3-rail4.conf
+      init: p3-rail4-init.sh
+      label: Rail 4 leaf · pod 3
+      pos: [1629, 990]
+    p3-rail5:
+      kind: frr
+      config: p3-rail5.conf
+      init: p3-rail5-init.sh
+      label: Rail 5 leaf · pod 3
+      pos: [1711, 990]
+    p3-rail6:
+      kind: frr
+      config: p3-rail6.conf
+      init: p3-rail6-init.sh
+      label: Rail 6 leaf · pod 3
+      pos: [1794, 990]
+    p3-rail7:
+      kind: frr
+      config: p3-rail7.conf
+      init: p3-rail7-init.sh
+      label: Rail 7 leaf · pod 3
+      pos: [1876, 990]
+    p3-rail8:
+      kind: frr
+      config: p3-rail8.conf
+      init: p3-rail8-init.sh
+      label: Rail 8 leaf · pod 3
+      pos: [1959, 990]
+    p4-rail1:
+      kind: frr
+      config: p4-rail1.conf
+      init: p4-rail1-init.sh
+      label: Rail 1 leaf · pod 4
+      pos: [2041, 990]
+    p4-rail2:
+      kind: frr
+      config: p4-rail2.conf
+      init: p4-rail2-init.sh
+      label: Rail 2 leaf · pod 4
+      pos: [2124, 990]
+    p4-rail3:
+      kind: frr
+      config: p4-rail3.conf
+      init: p4-rail3-init.sh
+      label: Rail 3 leaf · pod 4
+      pos: [2206, 990]
+    p4-rail4:
+      kind: frr
+      config: p4-rail4.conf
+      init: p4-rail4-init.sh
+      label: Rail 4 leaf · pod 4
+      pos: [2289, 990]
+    p4-rail5:
+      kind: frr
+      config: p4-rail5.conf
+      init: p4-rail5-init.sh
+      label: Rail 5 leaf · pod 4
+      pos: [2371, 990]
+    p4-rail6:
+      kind: frr
+      config: p4-rail6.conf
+      init: p4-rail6-init.sh
+      label: Rail 6 leaf · pod 4
+      pos: [2454, 990]
+    p4-rail7:
+      kind: frr
+      config: p4-rail7.conf
+      init: p4-rail7-init.sh
+      label: Rail 7 leaf · pod 4
+      pos: [2536, 990]
+    p4-rail8:
+      kind: frr
+      config: p4-rail8.conf
+      init: p4-rail8-init.sh
+      label: Rail 8 leaf · pod 4
+      pos: [2619, 990]
+    p5-rail1:
+      kind: frr
+      config: p5-rail1.conf
+      init: p5-rail1-init.sh
+      label: Rail 1 leaf · pod 5
+      pos: [2701, 990]
+    p5-rail2:
+      kind: frr
+      config: p5-rail2.conf
+      init: p5-rail2-init.sh
+      label: Rail 2 leaf · pod 5
+      pos: [2784, 990]
+    p5-rail3:
+      kind: frr
+      config: p5-rail3.conf
+      init: p5-rail3-init.sh
+      label: Rail 3 leaf · pod 5
+      pos: [2866, 990]
+    p5-rail4:
+      kind: frr
+      config: p5-rail4.conf
+      init: p5-rail4-init.sh
+      label: Rail 4 leaf · pod 5
+      pos: [2949, 990]
+    p5-rail5:
+      kind: frr
+      config: p5-rail5.conf
+      init: p5-rail5-init.sh
+      label: Rail 5 leaf · pod 5
+      pos: [3031, 990]
+    p5-rail6:
+      kind: frr
+      config: p5-rail6.conf
+      init: p5-rail6-init.sh
+      label: Rail 6 leaf · pod 5
+      pos: [3114, 990]
+    p5-rail7:
+      kind: frr
+      config: p5-rail7.conf
+      init: p5-rail7-init.sh
+      label: Rail 7 leaf · pod 5
+      pos: [3196, 990]
+    p5-rail8:
+      kind: frr
+      config: p5-rail8.conf
+      init: p5-rail8-init.sh
+      label: Rail 8 leaf · pod 5
+      pos: [3279, 990]
+    storage1:
+      kind: host
+      config: storage1.sh
+      label: Storage · checkpoints
+      pos: [1150, 290]
+    storage2:
+      kind: host
+      config: storage2.sh
+      label: Storage · checkpoints
+      pos: [1260, 300]
+    storage3:
+      kind: host
+      config: storage3.sh
+      label: Storage · checkpoints
+      pos: [1345, 290]
+    storage4:
+      kind: host
+      config: storage4.sh
+      label: Storage · checkpoints
+      pos: [1425, 300]
+    scheduler:
+      kind: host
+      config: scheduler.sh
+      label: Job scheduler · web
+      pos: [1490, 285]
+    researcher:
+      kind: host
+      config: researcher.sh
+      label: Researcher · browser
+      pos: [1880, 290]
+    p1-gpu1:
+      kind: host
+      config: p1-gpu1.sh
+      label: GPU server · pod 1
+      pos: [325, 1075]
+    p1-gpu2:
+      kind: host
+      config: p1-gpu2.sh
+      label: GPU server · pod 1
+      pos: [415, 1095]
+    p1-gpu3:
+      kind: host
+      config: p1-gpu3.sh
+      label: GPU server · pod 1
+      pos: [505, 1075]
+    p1-gpu4:
+      kind: host
+      config: p1-gpu4.sh
+      label: GPU server · pod 1
+      pos: [595, 1095]
+    p2-gpu1:
+      kind: host
+      config: p2-gpu1.sh
+      label: GPU server · pod 2
+      pos: [935, 1075]
+    p2-gpu2:
+      kind: host
+      config: p2-gpu2.sh
+      label: GPU server · pod 2
+      pos: [1025, 1095]
+    p2-gpu3:
+      kind: host
+      config: p2-gpu3.sh
+      label: GPU server · pod 2
+      pos: [1115, 1075]
+    p2-gpu4:
+      kind: host
+      config: p2-gpu4.sh
+      label: GPU server · pod 2
+      pos: [1205, 1095]
+    p3-gpu1:
+      kind: host
+      config: p3-gpu1.sh
+      label: GPU server · pod 3
+      pos: [1545, 1075]
+    p3-gpu2:
+      kind: host
+      config: p3-gpu2.sh
+      label: GPU server · pod 3
+      pos: [1635, 1095]
+    p3-gpu3:
+      kind: host
+      config: p3-gpu3.sh
+      label: GPU server · pod 3
+      pos: [1725, 1075]
+    p3-gpu4:
+      kind: host
+      config: p3-gpu4.sh
+      label: GPU server · pod 3
+      pos: [1815, 1095]
+    p4-gpu1:
+      kind: host
+      config: p4-gpu1.sh
+      label: GPU server · pod 4
+      pos: [2155, 1075]
+    p4-gpu2:
+      kind: host
+      config: p4-gpu2.sh
+      label: GPU server · pod 4
+      pos: [2245, 1095]
+    p4-gpu3:
+      kind: host
+      config: p4-gpu3.sh
+      label: GPU server · pod 4
+      pos: [2335, 1075]
+    p4-gpu4:
+      kind: host
+      config: p4-gpu4.sh
+      label: GPU server · pod 4
+      pos: [2425, 1095]
+    p5-gpu1:
+      kind: host
+      config: p5-gpu1.sh
+      label: GPU server · pod 5
+      pos: [2765, 1075]
+    p5-gpu2:
+      kind: host
+      config: p5-gpu2.sh
+      label: GPU server · pod 5
+      pos: [2855, 1095]
+    p5-gpu3:
+      kind: host
+      config: p5-gpu3.sh
+      label: GPU server · pod 5
+      pos: [2945, 1075]
+    p5-gpu4:
+      kind: host
+      config: p5-gpu4.sh
+      label: GPU server · pod 5
+      pos: [3035, 1095]
+  links:
+  - fe-spine1:eth1 -- fe-leaf1:eth1
+  - fe-spine1:eth2 -- fe-leaf2:eth1
+  - fe-spine1:eth3 -- fe-leaf3:eth1
+  - fe-spine1:eth4 -- fe-leaf4:eth1
+  - fe-spine1:eth5 -- fe-leaf5:eth1
+  - fe-spine2:eth1 -- fe-leaf1:eth2
+  - fe-spine2:eth2 -- fe-leaf2:eth2
+  - fe-spine2:eth3 -- fe-leaf3:eth2
+  - fe-spine2:eth4 -- fe-leaf4:eth2
+  - fe-spine2:eth5 -- fe-leaf5:eth2
+  - fe-spine1:eth6 -- storage-leaf1:eth1
+  - fe-spine1:eth7 -- storage-leaf2:eth1
+  - fe-spine2:eth6 -- storage-leaf1:eth2
+  - fe-spine2:eth7 -- storage-leaf2:eth2
+  - p1-spine1:eth1 -- p1-rail1:eth1
+  - p1-spine1:eth2 -- p1-rail2:eth1
+  - p1-spine1:eth3 -- p1-rail3:eth1
+  - p1-spine1:eth4 -- p1-rail4:eth1
+  - p1-spine1:eth5 -- p1-rail5:eth1
+  - p1-spine1:eth6 -- p1-rail6:eth1
+  - p1-spine1:eth7 -- p1-rail7:eth1
+  - p1-spine1:eth8 -- p1-rail8:eth1
+  - p1-spine2:eth1 -- p1-rail1:eth2
+  - p1-spine2:eth2 -- p1-rail2:eth2
+  - p1-spine2:eth3 -- p1-rail3:eth2
+  - p1-spine2:eth4 -- p1-rail4:eth2
+  - p1-spine2:eth5 -- p1-rail5:eth2
+  - p1-spine2:eth6 -- p1-rail6:eth2
+  - p1-spine2:eth7 -- p1-rail7:eth2
+  - p1-spine2:eth8 -- p1-rail8:eth2
+  - p1-spine3:eth1 -- p1-rail1:eth3
+  - p1-spine3:eth2 -- p1-rail2:eth3
+  - p1-spine3:eth3 -- p1-rail3:eth3
+  - p1-spine3:eth4 -- p1-rail4:eth3
+  - p1-spine3:eth5 -- p1-rail5:eth3
+  - p1-spine3:eth6 -- p1-rail6:eth3
+  - p1-spine3:eth7 -- p1-rail7:eth3
+  - p1-spine3:eth8 -- p1-rail8:eth3
+  - p1-spine4:eth1 -- p1-rail1:eth4
+  - p1-spine4:eth2 -- p1-rail2:eth4
+  - p1-spine4:eth3 -- p1-rail3:eth4
+  - p1-spine4:eth4 -- p1-rail4:eth4
+  - p1-spine4:eth5 -- p1-rail5:eth4
+  - p1-spine4:eth6 -- p1-rail6:eth4
+  - p1-spine4:eth7 -- p1-rail7:eth4
+  - p1-spine4:eth8 -- p1-rail8:eth4
+  - p2-spine1:eth1 -- p2-rail1:eth1
+  - p2-spine1:eth2 -- p2-rail2:eth1
+  - p2-spine1:eth3 -- p2-rail3:eth1
+  - p2-spine1:eth4 -- p2-rail4:eth1
+  - p2-spine1:eth5 -- p2-rail5:eth1
+  - p2-spine1:eth6 -- p2-rail6:eth1
+  - p2-spine1:eth7 -- p2-rail7:eth1
+  - p2-spine1:eth8 -- p2-rail8:eth1
+  - p2-spine2:eth1 -- p2-rail1:eth2
+  - p2-spine2:eth2 -- p2-rail2:eth2
+  - p2-spine2:eth3 -- p2-rail3:eth2
+  - p2-spine2:eth4 -- p2-rail4:eth2
+  - p2-spine2:eth5 -- p2-rail5:eth2
+  - p2-spine2:eth6 -- p2-rail6:eth2
+  - p2-spine2:eth7 -- p2-rail7:eth2
+  - p2-spine2:eth8 -- p2-rail8:eth2
+  - p2-spine3:eth1 -- p2-rail1:eth3
+  - p2-spine3:eth2 -- p2-rail2:eth3
+  - p2-spine3:eth3 -- p2-rail3:eth3
+  - p2-spine3:eth4 -- p2-rail4:eth3
+  - p2-spine3:eth5 -- p2-rail5:eth3
+  - p2-spine3:eth6 -- p2-rail6:eth3
+  - p2-spine3:eth7 -- p2-rail7:eth3
+  - p2-spine3:eth8 -- p2-rail8:eth3
+  - p2-spine4:eth1 -- p2-rail1:eth4
+  - p2-spine4:eth2 -- p2-rail2:eth4
+  - p2-spine4:eth3 -- p2-rail3:eth4
+  - p2-spine4:eth4 -- p2-rail4:eth4
+  - p2-spine4:eth5 -- p2-rail5:eth4
+  - p2-spine4:eth6 -- p2-rail6:eth4
+  - p2-spine4:eth7 -- p2-rail7:eth4
+  - p2-spine4:eth8 -- p2-rail8:eth4
+  - p3-spine1:eth1 -- p3-rail1:eth1
+  - p3-spine1:eth2 -- p3-rail2:eth1
+  - p3-spine1:eth3 -- p3-rail3:eth1
+  - p3-spine1:eth4 -- p3-rail4:eth1
+  - p3-spine1:eth5 -- p3-rail5:eth1
+  - p3-spine1:eth6 -- p3-rail6:eth1
+  - p3-spine1:eth7 -- p3-rail7:eth1
+  - p3-spine1:eth8 -- p3-rail8:eth1
+  - p3-spine2:eth1 -- p3-rail1:eth2
+  - p3-spine2:eth2 -- p3-rail2:eth2
+  - p3-spine2:eth3 -- p3-rail3:eth2
+  - p3-spine2:eth4 -- p3-rail4:eth2
+  - p3-spine2:eth5 -- p3-rail5:eth2
+  - p3-spine2:eth6 -- p3-rail6:eth2
+  - p3-spine2:eth7 -- p3-rail7:eth2
+  - p3-spine2:eth8 -- p3-rail8:eth2
+  - p3-spine3:eth1 -- p3-rail1:eth3
+  - p3-spine3:eth2 -- p3-rail2:eth3
+  - p3-spine3:eth3 -- p3-rail3:eth3
+  - p3-spine3:eth4 -- p3-rail4:eth3
+  - p3-spine3:eth5 -- p3-rail5:eth3
+  - p3-spine3:eth6 -- p3-rail6:eth3
+  - p3-spine3:eth7 -- p3-rail7:eth3
+  - p3-spine3:eth8 -- p3-rail8:eth3
+  - p3-spine4:eth1 -- p3-rail1:eth4
+  - p3-spine4:eth2 -- p3-rail2:eth4
+  - p3-spine4:eth3 -- p3-rail3:eth4
+  - p3-spine4:eth4 -- p3-rail4:eth4
+  - p3-spine4:eth5 -- p3-rail5:eth4
+  - p3-spine4:eth6 -- p3-rail6:eth4
+  - p3-spine4:eth7 -- p3-rail7:eth4
+  - p3-spine4:eth8 -- p3-rail8:eth4
+  - p4-spine1:eth1 -- p4-rail1:eth1
+  - p4-spine1:eth2 -- p4-rail2:eth1
+  - p4-spine1:eth3 -- p4-rail3:eth1
+  - p4-spine1:eth4 -- p4-rail4:eth1
+  - p4-spine1:eth5 -- p4-rail5:eth1
+  - p4-spine1:eth6 -- p4-rail6:eth1
+  - p4-spine1:eth7 -- p4-rail7:eth1
+  - p4-spine1:eth8 -- p4-rail8:eth1
+  - p4-spine2:eth1 -- p4-rail1:eth2
+  - p4-spine2:eth2 -- p4-rail2:eth2
+  - p4-spine2:eth3 -- p4-rail3:eth2
+  - p4-spine2:eth4 -- p4-rail4:eth2
+  - p4-spine2:eth5 -- p4-rail5:eth2
+  - p4-spine2:eth6 -- p4-rail6:eth2
+  - p4-spine2:eth7 -- p4-rail7:eth2
+  - p4-spine2:eth8 -- p4-rail8:eth2
+  - p4-spine3:eth1 -- p4-rail1:eth3
+  - p4-spine3:eth2 -- p4-rail2:eth3
+  - p4-spine3:eth3 -- p4-rail3:eth3
+  - p4-spine3:eth4 -- p4-rail4:eth3
+  - p4-spine3:eth5 -- p4-rail5:eth3
+  - p4-spine3:eth6 -- p4-rail6:eth3
+  - p4-spine3:eth7 -- p4-rail7:eth3
+  - p4-spine3:eth8 -- p4-rail8:eth3
+  - p4-spine4:eth1 -- p4-rail1:eth4
+  - p4-spine4:eth2 -- p4-rail2:eth4
+  - p4-spine4:eth3 -- p4-rail3:eth4
+  - p4-spine4:eth4 -- p4-rail4:eth4
+  - p4-spine4:eth5 -- p4-rail5:eth4
+  - p4-spine4:eth6 -- p4-rail6:eth4
+  - p4-spine4:eth7 -- p4-rail7:eth4
+  - p4-spine4:eth8 -- p4-rail8:eth4
+  - p5-spine1:eth1 -- p5-rail1:eth1
+  - p5-spine1:eth2 -- p5-rail2:eth1
+  - p5-spine1:eth3 -- p5-rail3:eth1
+  - p5-spine1:eth4 -- p5-rail4:eth1
+  - p5-spine1:eth5 -- p5-rail5:eth1
+  - p5-spine1:eth6 -- p5-rail6:eth1
+  - p5-spine1:eth7 -- p5-rail7:eth1
+  - p5-spine1:eth8 -- p5-rail8:eth1
+  - p5-spine2:eth1 -- p5-rail1:eth2
+  - p5-spine2:eth2 -- p5-rail2:eth2
+  - p5-spine2:eth3 -- p5-rail3:eth2
+  - p5-spine2:eth4 -- p5-rail4:eth2
+  - p5-spine2:eth5 -- p5-rail5:eth2
+  - p5-spine2:eth6 -- p5-rail6:eth2
+  - p5-spine2:eth7 -- p5-rail7:eth2
+  - p5-spine2:eth8 -- p5-rail8:eth2
+  - p5-spine3:eth1 -- p5-rail1:eth3
+  - p5-spine3:eth2 -- p5-rail2:eth3
+  - p5-spine3:eth3 -- p5-rail3:eth3
+  - p5-spine3:eth4 -- p5-rail4:eth3
+  - p5-spine3:eth5 -- p5-rail5:eth3
+  - p5-spine3:eth6 -- p5-rail6:eth3
+  - p5-spine3:eth7 -- p5-rail7:eth3
+  - p5-spine3:eth8 -- p5-rail8:eth3
+  - p5-spine4:eth1 -- p5-rail1:eth4
+  - p5-spine4:eth2 -- p5-rail2:eth4
+  - p5-spine4:eth3 -- p5-rail3:eth4
+  - p5-spine4:eth4 -- p5-rail4:eth4
+  - p5-spine4:eth5 -- p5-rail5:eth4
+  - p5-spine4:eth6 -- p5-rail6:eth4
+  - p5-spine4:eth7 -- p5-rail7:eth4
+  - p5-spine4:eth8 -- p5-rail8:eth4
+  - ss11:eth1 -- p1-spine1:eth9
+  - ss11:eth2 -- p2-spine1:eth9
+  - ss11:eth3 -- p3-spine1:eth9
+  - ss11:eth4 -- p4-spine1:eth9
+  - ss11:eth5 -- p5-spine1:eth9
+  - ss12:eth1 -- p1-spine1:eth10
+  - ss12:eth2 -- p2-spine1:eth10
+  - ss12:eth3 -- p3-spine1:eth10
+  - ss12:eth4 -- p4-spine1:eth10
+  - ss12:eth5 -- p5-spine1:eth10
+  - ss21:eth1 -- p1-spine2:eth9
+  - ss21:eth2 -- p2-spine2:eth9
+  - ss21:eth3 -- p3-spine2:eth9
+  - ss21:eth4 -- p4-spine2:eth9
+  - ss21:eth5 -- p5-spine2:eth9
+  - ss22:eth1 -- p1-spine2:eth10
+  - ss22:eth2 -- p2-spine2:eth10
+  - ss22:eth3 -- p3-spine2:eth10
+  - ss22:eth4 -- p4-spine2:eth10
+  - ss22:eth5 -- p5-spine2:eth10
+  - ss31:eth1 -- p1-spine3:eth9
+  - ss31:eth2 -- p2-spine3:eth9
+  - ss31:eth3 -- p3-spine3:eth9
+  - ss31:eth4 -- p4-spine3:eth9
+  - ss31:eth5 -- p5-spine3:eth9
+  - ss32:eth1 -- p1-spine3:eth10
+  - ss32:eth2 -- p2-spine3:eth10
+  - ss32:eth3 -- p3-spine3:eth10
+  - ss32:eth4 -- p4-spine3:eth10
+  - ss32:eth5 -- p5-spine3:eth10
+  - ss41:eth1 -- p1-spine4:eth9
+  - ss41:eth2 -- p2-spine4:eth9
+  - ss41:eth3 -- p3-spine4:eth9
+  - ss41:eth4 -- p4-spine4:eth9
+  - ss41:eth5 -- p5-spine4:eth9
+  - ss42:eth1 -- p1-spine4:eth10
+  - ss42:eth2 -- p2-spine4:eth10
+  - ss42:eth3 -- p3-spine4:eth10
+  - ss42:eth4 -- p4-spine4:eth10
+  - ss42:eth5 -- p5-spine4:eth10
+  - border1:eth1 -- fe-spine1:eth8
+  - border1:eth2 -- fe-spine2:eth8
+  - border2:eth1 -- fe-spine1:eth9
+  - border2:eth2 -- fe-spine2:eth9
+  - corp:eth1 -- border1:eth3
+  - corp:eth2 -- border2:eth3
+  - storage-leaf1:eth3 -- storage1:eth1
+  - storage-leaf1:eth4 -- storage2:eth1
+  - storage-leaf2:eth3 -- storage3:eth1
+  - storage-leaf2:eth4 -- storage4:eth1
+  - storage-leaf2:eth5 -- scheduler:eth1
+  - corp:eth3 -- researcher:eth1
+  - fe-leaf1:eth3 -- p1-gpu1:eth1
+  - p1-rail1:eth5 -- p1-gpu1:eth2
+  - p1-rail2:eth5 -- p1-gpu1:eth3
+  - p1-rail3:eth5 -- p1-gpu1:eth4
+  - p1-rail4:eth5 -- p1-gpu1:eth5
+  - p1-rail5:eth5 -- p1-gpu1:eth6
+  - p1-rail6:eth5 -- p1-gpu1:eth7
+  - p1-rail7:eth5 -- p1-gpu1:eth8
+  - p1-rail8:eth5 -- p1-gpu1:eth9
+  - fe-leaf1:eth4 -- p1-gpu2:eth1
+  - p1-rail1:eth6 -- p1-gpu2:eth2
+  - p1-rail2:eth6 -- p1-gpu2:eth3
+  - p1-rail3:eth6 -- p1-gpu2:eth4
+  - p1-rail4:eth6 -- p1-gpu2:eth5
+  - p1-rail5:eth6 -- p1-gpu2:eth6
+  - p1-rail6:eth6 -- p1-gpu2:eth7
+  - p1-rail7:eth6 -- p1-gpu2:eth8
+  - p1-rail8:eth6 -- p1-gpu2:eth9
+  - fe-leaf1:eth5 -- p1-gpu3:eth1
+  - p1-rail1:eth7 -- p1-gpu3:eth2
+  - p1-rail2:eth7 -- p1-gpu3:eth3
+  - p1-rail3:eth7 -- p1-gpu3:eth4
+  - p1-rail4:eth7 -- p1-gpu3:eth5
+  - p1-rail5:eth7 -- p1-gpu3:eth6
+  - p1-rail6:eth7 -- p1-gpu3:eth7
+  - p1-rail7:eth7 -- p1-gpu3:eth8
+  - p1-rail8:eth7 -- p1-gpu3:eth9
+  - fe-leaf1:eth6 -- p1-gpu4:eth1
+  - p1-rail1:eth8 -- p1-gpu4:eth2
+  - p1-rail2:eth8 -- p1-gpu4:eth3
+  - p1-rail3:eth8 -- p1-gpu4:eth4
+  - p1-rail4:eth8 -- p1-gpu4:eth5
+  - p1-rail5:eth8 -- p1-gpu4:eth6
+  - p1-rail6:eth8 -- p1-gpu4:eth7
+  - p1-rail7:eth8 -- p1-gpu4:eth8
+  - p1-rail8:eth8 -- p1-gpu4:eth9
+  - fe-leaf2:eth3 -- p2-gpu1:eth1
+  - p2-rail1:eth5 -- p2-gpu1:eth2
+  - p2-rail2:eth5 -- p2-gpu1:eth3
+  - p2-rail3:eth5 -- p2-gpu1:eth4
+  - p2-rail4:eth5 -- p2-gpu1:eth5
+  - p2-rail5:eth5 -- p2-gpu1:eth6
+  - p2-rail6:eth5 -- p2-gpu1:eth7
+  - p2-rail7:eth5 -- p2-gpu1:eth8
+  - p2-rail8:eth5 -- p2-gpu1:eth9
+  - fe-leaf2:eth4 -- p2-gpu2:eth1
+  - p2-rail1:eth6 -- p2-gpu2:eth2
+  - p2-rail2:eth6 -- p2-gpu2:eth3
+  - p2-rail3:eth6 -- p2-gpu2:eth4
+  - p2-rail4:eth6 -- p2-gpu2:eth5
+  - p2-rail5:eth6 -- p2-gpu2:eth6
+  - p2-rail6:eth6 -- p2-gpu2:eth7
+  - p2-rail7:eth6 -- p2-gpu2:eth8
+  - p2-rail8:eth6 -- p2-gpu2:eth9
+  - fe-leaf2:eth5 -- p2-gpu3:eth1
+  - p2-rail1:eth7 -- p2-gpu3:eth2
+  - p2-rail2:eth7 -- p2-gpu3:eth3
+  - p2-rail3:eth7 -- p2-gpu3:eth4
+  - p2-rail4:eth7 -- p2-gpu3:eth5
+  - p2-rail5:eth7 -- p2-gpu3:eth6
+  - p2-rail6:eth7 -- p2-gpu3:eth7
+  - p2-rail7:eth7 -- p2-gpu3:eth8
+  - p2-rail8:eth7 -- p2-gpu3:eth9
+  - fe-leaf2:eth6 -- p2-gpu4:eth1
+  - p2-rail1:eth8 -- p2-gpu4:eth2
+  - p2-rail2:eth8 -- p2-gpu4:eth3
+  - p2-rail3:eth8 -- p2-gpu4:eth4
+  - p2-rail4:eth8 -- p2-gpu4:eth5
+  - p2-rail5:eth8 -- p2-gpu4:eth6
+  - p2-rail6:eth8 -- p2-gpu4:eth7
+  - p2-rail7:eth8 -- p2-gpu4:eth8
+  - p2-rail8:eth8 -- p2-gpu4:eth9
+  - fe-leaf3:eth3 -- p3-gpu1:eth1
+  - p3-rail1:eth5 -- p3-gpu1:eth2
+  - p3-rail2:eth5 -- p3-gpu1:eth3
+  - p3-rail3:eth5 -- p3-gpu1:eth4
+  - p3-rail4:eth5 -- p3-gpu1:eth5
+  - p3-rail5:eth5 -- p3-gpu1:eth6
+  - p3-rail6:eth5 -- p3-gpu1:eth7
+  - p3-rail7:eth5 -- p3-gpu1:eth8
+  - p3-rail8:eth5 -- p3-gpu1:eth9
+  - fe-leaf3:eth4 -- p3-gpu2:eth1
+  - p3-rail1:eth6 -- p3-gpu2:eth2
+  - p3-rail2:eth6 -- p3-gpu2:eth3
+  - p3-rail3:eth6 -- p3-gpu2:eth4
+  - p3-rail4:eth6 -- p3-gpu2:eth5
+  - p3-rail5:eth6 -- p3-gpu2:eth6
+  - p3-rail6:eth6 -- p3-gpu2:eth7
+  - p3-rail7:eth6 -- p3-gpu2:eth8
+  - p3-rail8:eth6 -- p3-gpu2:eth9
+  - fe-leaf3:eth5 -- p3-gpu3:eth1
+  - p3-rail1:eth7 -- p3-gpu3:eth2
+  - p3-rail2:eth7 -- p3-gpu3:eth3
+  - p3-rail3:eth7 -- p3-gpu3:eth4
+  - p3-rail4:eth7 -- p3-gpu3:eth5
+  - p3-rail5:eth7 -- p3-gpu3:eth6
+  - p3-rail6:eth7 -- p3-gpu3:eth7
+  - p3-rail7:eth7 -- p3-gpu3:eth8
+  - p3-rail8:eth7 -- p3-gpu3:eth9
+  - fe-leaf3:eth6 -- p3-gpu4:eth1
+  - p3-rail1:eth8 -- p3-gpu4:eth2
+  - p3-rail2:eth8 -- p3-gpu4:eth3
+  - p3-rail3:eth8 -- p3-gpu4:eth4
+  - p3-rail4:eth8 -- p3-gpu4:eth5
+  - p3-rail5:eth8 -- p3-gpu4:eth6
+  - p3-rail6:eth8 -- p3-gpu4:eth7
+  - p3-rail7:eth8 -- p3-gpu4:eth8
+  - p3-rail8:eth8 -- p3-gpu4:eth9
+  - fe-leaf4:eth3 -- p4-gpu1:eth1
+  - p4-rail1:eth5 -- p4-gpu1:eth2
+  - p4-rail2:eth5 -- p4-gpu1:eth3
+  - p4-rail3:eth5 -- p4-gpu1:eth4
+  - p4-rail4:eth5 -- p4-gpu1:eth5
+  - p4-rail5:eth5 -- p4-gpu1:eth6
+  - p4-rail6:eth5 -- p4-gpu1:eth7
+  - p4-rail7:eth5 -- p4-gpu1:eth8
+  - p4-rail8:eth5 -- p4-gpu1:eth9
+  - fe-leaf4:eth4 -- p4-gpu2:eth1
+  - p4-rail1:eth6 -- p4-gpu2:eth2
+  - p4-rail2:eth6 -- p4-gpu2:eth3
+  - p4-rail3:eth6 -- p4-gpu2:eth4
+  - p4-rail4:eth6 -- p4-gpu2:eth5
+  - p4-rail5:eth6 -- p4-gpu2:eth6
+  - p4-rail6:eth6 -- p4-gpu2:eth7
+  - p4-rail7:eth6 -- p4-gpu2:eth8
+  - p4-rail8:eth6 -- p4-gpu2:eth9
+  - fe-leaf4:eth5 -- p4-gpu3:eth1
+  - p4-rail1:eth7 -- p4-gpu3:eth2
+  - p4-rail2:eth7 -- p4-gpu3:eth3
+  - p4-rail3:eth7 -- p4-gpu3:eth4
+  - p4-rail4:eth7 -- p4-gpu3:eth5
+  - p4-rail5:eth7 -- p4-gpu3:eth6
+  - p4-rail6:eth7 -- p4-gpu3:eth7
+  - p4-rail7:eth7 -- p4-gpu3:eth8
+  - p4-rail8:eth7 -- p4-gpu3:eth9
+  - fe-leaf4:eth6 -- p4-gpu4:eth1
+  - p4-rail1:eth8 -- p4-gpu4:eth2
+  - p4-rail2:eth8 -- p4-gpu4:eth3
+  - p4-rail3:eth8 -- p4-gpu4:eth4
+  - p4-rail4:eth8 -- p4-gpu4:eth5
+  - p4-rail5:eth8 -- p4-gpu4:eth6
+  - p4-rail6:eth8 -- p4-gpu4:eth7
+  - p4-rail7:eth8 -- p4-gpu4:eth8
+  - p4-rail8:eth8 -- p4-gpu4:eth9
+  - fe-leaf5:eth3 -- p5-gpu1:eth1
+  - p5-rail1:eth5 -- p5-gpu1:eth2
+  - p5-rail2:eth5 -- p5-gpu1:eth3
+  - p5-rail3:eth5 -- p5-gpu1:eth4
+  - p5-rail4:eth5 -- p5-gpu1:eth5
+  - p5-rail5:eth5 -- p5-gpu1:eth6
+  - p5-rail6:eth5 -- p5-gpu1:eth7
+  - p5-rail7:eth5 -- p5-gpu1:eth8
+  - p5-rail8:eth5 -- p5-gpu1:eth9
+  - fe-leaf5:eth4 -- p5-gpu2:eth1
+  - p5-rail1:eth6 -- p5-gpu2:eth2
+  - p5-rail2:eth6 -- p5-gpu2:eth3
+  - p5-rail3:eth6 -- p5-gpu2:eth4
+  - p5-rail4:eth6 -- p5-gpu2:eth5
+  - p5-rail5:eth6 -- p5-gpu2:eth6
+  - p5-rail6:eth6 -- p5-gpu2:eth7
+  - p5-rail7:eth6 -- p5-gpu2:eth8
+  - p5-rail8:eth6 -- p5-gpu2:eth9
+  - fe-leaf5:eth5 -- p5-gpu3:eth1
+  - p5-rail1:eth7 -- p5-gpu3:eth2
+  - p5-rail2:eth7 -- p5-gpu3:eth3
+  - p5-rail3:eth7 -- p5-gpu3:eth4
+  - p5-rail4:eth7 -- p5-gpu3:eth5
+  - p5-rail5:eth7 -- p5-gpu3:eth6
+  - p5-rail6:eth7 -- p5-gpu3:eth7
+  - p5-rail7:eth7 -- p5-gpu3:eth8
+  - p5-rail8:eth7 -- p5-gpu3:eth9
+  - fe-leaf5:eth6 -- p5-gpu4:eth1
+  - p5-rail1:eth8 -- p5-gpu4:eth2
+  - p5-rail2:eth8 -- p5-gpu4:eth3
+  - p5-rail3:eth8 -- p5-gpu4:eth4
+  - p5-rail4:eth8 -- p5-gpu4:eth5
+  - p5-rail5:eth8 -- p5-gpu4:eth6
+  - p5-rail6:eth8 -- p5-gpu4:eth7
+  - p5-rail7:eth8 -- p5-gpu4:eth8
+  - p5-rail8:eth8 -- p5-gpu4:eth9
+ipam:
+- prefix: 10.254.0.1/32
+  use: loopback
+  description: fe-spine1 loopback
+  hosts:
+  - {ip: 10.254.0.1, node: fe-spine1, iface: lo}
+- prefix: 10.254.0.2/32
+  use: loopback
+  description: fe-spine2 loopback
+  hosts:
+  - {ip: 10.254.0.2, node: fe-spine2, iface: lo}
+- prefix: 10.254.0.3/32
+  use: loopback
+  description: fe-leaf1 loopback
+  hosts:
+  - {ip: 10.254.0.3, node: fe-leaf1, iface: lo}
+- prefix: 10.254.0.4/32
+  use: loopback
+  description: fe-leaf2 loopback
+  hosts:
+  - {ip: 10.254.0.4, node: fe-leaf2, iface: lo}
+- prefix: 10.254.0.5/32
+  use: loopback
+  description: fe-leaf3 loopback
+  hosts:
+  - {ip: 10.254.0.5, node: fe-leaf3, iface: lo}
+- prefix: 10.254.0.6/32
+  use: loopback
+  description: fe-leaf4 loopback
+  hosts:
+  - {ip: 10.254.0.6, node: fe-leaf4, iface: lo}
+- prefix: 10.254.0.7/32
+  use: loopback
+  description: fe-leaf5 loopback
+  hosts:
+  - {ip: 10.254.0.7, node: fe-leaf5, iface: lo}
+- prefix: 10.254.0.8/32
+  use: loopback
+  description: storage-leaf1 loopback
+  hosts:
+  - {ip: 10.254.0.8, node: storage-leaf1, iface: lo}
+- prefix: 10.254.0.9/32
+  use: loopback
+  description: storage-leaf2 loopback
+  hosts:
+  - {ip: 10.254.0.9, node: storage-leaf2, iface: lo}
+- prefix: 10.253.0.1/32
+  use: loopback
+  description: border1 loopback
+  hosts:
+  - {ip: 10.253.0.1, node: border1, iface: lo}
+- prefix: 10.253.0.2/32
+  use: loopback
+  description: border2 loopback
+  hosts:
+  - {ip: 10.253.0.2, node: border2, iface: lo}
+- prefix: 10.253.0.3/32
+  use: loopback
+  description: corp loopback
+  hosts:
+  - {ip: 10.253.0.3, node: corp, iface: lo}
+- prefix: 10.255.0.1/32
+  use: loopback
+  description: ss11 loopback
+  hosts:
+  - {ip: 10.255.0.1, node: ss11, iface: lo}
+- prefix: 10.255.0.2/32
+  use: loopback
+  description: ss12 loopback
+  hosts:
+  - {ip: 10.255.0.2, node: ss12, iface: lo}
+- prefix: 10.255.0.3/32
+  use: loopback
+  description: ss21 loopback
+  hosts:
+  - {ip: 10.255.0.3, node: ss21, iface: lo}
+- prefix: 10.255.0.4/32
+  use: loopback
+  description: ss22 loopback
+  hosts:
+  - {ip: 10.255.0.4, node: ss22, iface: lo}
+- prefix: 10.255.0.5/32
+  use: loopback
+  description: ss31 loopback
+  hosts:
+  - {ip: 10.255.0.5, node: ss31, iface: lo}
+- prefix: 10.255.0.6/32
+  use: loopback
+  description: ss32 loopback
+  hosts:
+  - {ip: 10.255.0.6, node: ss32, iface: lo}
+- prefix: 10.255.0.7/32
+  use: loopback
+  description: ss41 loopback
+  hosts:
+  - {ip: 10.255.0.7, node: ss41, iface: lo}
+- prefix: 10.255.0.8/32
+  use: loopback
+  description: ss42 loopback
+  hosts:
+  - {ip: 10.255.0.8, node: ss42, iface: lo}
+- prefix: 10.255.0.9/32
+  use: loopback
+  description: p1-spine1 loopback
+  hosts:
+  - {ip: 10.255.0.9, node: p1-spine1, iface: lo}
+- prefix: 10.255.0.10/32
+  use: loopback
+  description: p1-spine2 loopback
+  hosts:
+  - {ip: 10.255.0.10, node: p1-spine2, iface: lo}
+- prefix: 10.255.0.11/32
+  use: loopback
+  description: p1-spine3 loopback
+  hosts:
+  - {ip: 10.255.0.11, node: p1-spine3, iface: lo}
+- prefix: 10.255.0.12/32
+  use: loopback
+  description: p1-spine4 loopback
+  hosts:
+  - {ip: 10.255.0.12, node: p1-spine4, iface: lo}
+- prefix: 10.255.0.13/32
+  use: loopback
+  description: p2-spine1 loopback
+  hosts:
+  - {ip: 10.255.0.13, node: p2-spine1, iface: lo}
+- prefix: 10.255.0.14/32
+  use: loopback
+  description: p2-spine2 loopback
+  hosts:
+  - {ip: 10.255.0.14, node: p2-spine2, iface: lo}
+- prefix: 10.255.0.15/32
+  use: loopback
+  description: p2-spine3 loopback
+  hosts:
+  - {ip: 10.255.0.15, node: p2-spine3, iface: lo}
+- prefix: 10.255.0.16/32
+  use: loopback
+  description: p2-spine4 loopback
+  hosts:
+  - {ip: 10.255.0.16, node: p2-spine4, iface: lo}
+- prefix: 10.255.0.17/32
+  use: loopback
+  description: p3-spine1 loopback
+  hosts:
+  - {ip: 10.255.0.17, node: p3-spine1, iface: lo}
+- prefix: 10.255.0.18/32
+  use: loopback
+  description: p3-spine2 loopback
+  hosts:
+  - {ip: 10.255.0.18, node: p3-spine2, iface: lo}
+- prefix: 10.255.0.19/32
+  use: loopback
+  description: p3-spine3 loopback
+  hosts:
+  - {ip: 10.255.0.19, node: p3-spine3, iface: lo}
+- prefix: 10.255.0.20/32
+  use: loopback
+  description: p3-spine4 loopback
+  hosts:
+  - {ip: 10.255.0.20, node: p3-spine4, iface: lo}
+- prefix: 10.255.0.21/32
+  use: loopback
+  description: p4-spine1 loopback
+  hosts:
+  - {ip: 10.255.0.21, node: p4-spine1, iface: lo}
+- prefix: 10.255.0.22/32
+  use: loopback
+  description: p4-spine2 loopback
+  hosts:
+  - {ip: 10.255.0.22, node: p4-spine2, iface: lo}
+- prefix: 10.255.0.23/32
+  use: loopback
+  description: p4-spine3 loopback
+  hosts:
+  - {ip: 10.255.0.23, node: p4-spine3, iface: lo}
+- prefix: 10.255.0.24/32
+  use: loopback
+  description: p4-spine4 loopback
+  hosts:
+  - {ip: 10.255.0.24, node: p4-spine4, iface: lo}
+- prefix: 10.255.0.25/32
+  use: loopback
+  description: p5-spine1 loopback
+  hosts:
+  - {ip: 10.255.0.25, node: p5-spine1, iface: lo}
+- prefix: 10.255.0.26/32
+  use: loopback
+  description: p5-spine2 loopback
+  hosts:
+  - {ip: 10.255.0.26, node: p5-spine2, iface: lo}
+- prefix: 10.255.0.27/32
+  use: loopback
+  description: p5-spine3 loopback
+  hosts:
+  - {ip: 10.255.0.27, node: p5-spine3, iface: lo}
+- prefix: 10.255.0.28/32
+  use: loopback
+  description: p5-spine4 loopback
+  hosts:
+  - {ip: 10.255.0.28, node: p5-spine4, iface: lo}
+- prefix: 10.255.0.29/32
+  use: loopback
+  description: p1-rail1 loopback
+  hosts:
+  - {ip: 10.255.0.29, node: p1-rail1, iface: lo}
+- prefix: 10.255.0.30/32
+  use: loopback
+  description: p1-rail2 loopback
+  hosts:
+  - {ip: 10.255.0.30, node: p1-rail2, iface: lo}
+- prefix: 10.255.0.31/32
+  use: loopback
+  description: p1-rail3 loopback
+  hosts:
+  - {ip: 10.255.0.31, node: p1-rail3, iface: lo}
+- prefix: 10.255.0.32/32
+  use: loopback
+  description: p1-rail4 loopback
+  hosts:
+  - {ip: 10.255.0.32, node: p1-rail4, iface: lo}
+- prefix: 10.255.0.33/32
+  use: loopback
+  description: p1-rail5 loopback
+  hosts:
+  - {ip: 10.255.0.33, node: p1-rail5, iface: lo}
+- prefix: 10.255.0.34/32
+  use: loopback
+  description: p1-rail6 loopback
+  hosts:
+  - {ip: 10.255.0.34, node: p1-rail6, iface: lo}
+- prefix: 10.255.0.35/32
+  use: loopback
+  description: p1-rail7 loopback
+  hosts:
+  - {ip: 10.255.0.35, node: p1-rail7, iface: lo}
+- prefix: 10.255.0.36/32
+  use: loopback
+  description: p1-rail8 loopback
+  hosts:
+  - {ip: 10.255.0.36, node: p1-rail8, iface: lo}
+- prefix: 10.255.0.37/32
+  use: loopback
+  description: p2-rail1 loopback
+  hosts:
+  - {ip: 10.255.0.37, node: p2-rail1, iface: lo}
+- prefix: 10.255.0.38/32
+  use: loopback
+  description: p2-rail2 loopback
+  hosts:
+  - {ip: 10.255.0.38, node: p2-rail2, iface: lo}
+- prefix: 10.255.0.39/32
+  use: loopback
+  description: p2-rail3 loopback
+  hosts:
+  - {ip: 10.255.0.39, node: p2-rail3, iface: lo}
+- prefix: 10.255.0.40/32
+  use: loopback
+  description: p2-rail4 loopback
+  hosts:
+  - {ip: 10.255.0.40, node: p2-rail4, iface: lo}
+- prefix: 10.255.0.41/32
+  use: loopback
+  description: p2-rail5 loopback
+  hosts:
+  - {ip: 10.255.0.41, node: p2-rail5, iface: lo}
+- prefix: 10.255.0.42/32
+  use: loopback
+  description: p2-rail6 loopback
+  hosts:
+  - {ip: 10.255.0.42, node: p2-rail6, iface: lo}
+- prefix: 10.255.0.43/32
+  use: loopback
+  description: p2-rail7 loopback
+  hosts:
+  - {ip: 10.255.0.43, node: p2-rail7, iface: lo}
+- prefix: 10.255.0.44/32
+  use: loopback
+  description: p2-rail8 loopback
+  hosts:
+  - {ip: 10.255.0.44, node: p2-rail8, iface: lo}
+- prefix: 10.255.0.45/32
+  use: loopback
+  description: p3-rail1 loopback
+  hosts:
+  - {ip: 10.255.0.45, node: p3-rail1, iface: lo}
+- prefix: 10.255.0.46/32
+  use: loopback
+  description: p3-rail2 loopback
+  hosts:
+  - {ip: 10.255.0.46, node: p3-rail2, iface: lo}
+- prefix: 10.255.0.47/32
+  use: loopback
+  description: p3-rail3 loopback
+  hosts:
+  - {ip: 10.255.0.47, node: p3-rail3, iface: lo}
+- prefix: 10.255.0.48/32
+  use: loopback
+  description: p3-rail4 loopback
+  hosts:
+  - {ip: 10.255.0.48, node: p3-rail4, iface: lo}
+- prefix: 10.255.0.49/32
+  use: loopback
+  description: p3-rail5 loopback
+  hosts:
+  - {ip: 10.255.0.49, node: p3-rail5, iface: lo}
+- prefix: 10.255.0.50/32
+  use: loopback
+  description: p3-rail6 loopback
+  hosts:
+  - {ip: 10.255.0.50, node: p3-rail6, iface: lo}
+- prefix: 10.255.0.51/32
+  use: loopback
+  description: p3-rail7 loopback
+  hosts:
+  - {ip: 10.255.0.51, node: p3-rail7, iface: lo}
+- prefix: 10.255.0.52/32
+  use: loopback
+  description: p3-rail8 loopback
+  hosts:
+  - {ip: 10.255.0.52, node: p3-rail8, iface: lo}
+- prefix: 10.255.0.53/32
+  use: loopback
+  description: p4-rail1 loopback
+  hosts:
+  - {ip: 10.255.0.53, node: p4-rail1, iface: lo}
+- prefix: 10.255.0.54/32
+  use: loopback
+  description: p4-rail2 loopback
+  hosts:
+  - {ip: 10.255.0.54, node: p4-rail2, iface: lo}
+- prefix: 10.255.0.55/32
+  use: loopback
+  description: p4-rail3 loopback
+  hosts:
+  - {ip: 10.255.0.55, node: p4-rail3, iface: lo}
+- prefix: 10.255.0.56/32
+  use: loopback
+  description: p4-rail4 loopback
+  hosts:
+  - {ip: 10.255.0.56, node: p4-rail4, iface: lo}
+- prefix: 10.255.0.57/32
+  use: loopback
+  description: p4-rail5 loopback
+  hosts:
+  - {ip: 10.255.0.57, node: p4-rail5, iface: lo}
+- prefix: 10.255.0.58/32
+  use: loopback
+  description: p4-rail6 loopback
+  hosts:
+  - {ip: 10.255.0.58, node: p4-rail6, iface: lo}
+- prefix: 10.255.0.59/32
+  use: loopback
+  description: p4-rail7 loopback
+  hosts:
+  - {ip: 10.255.0.59, node: p4-rail7, iface: lo}
+- prefix: 10.255.0.60/32
+  use: loopback
+  description: p4-rail8 loopback
+  hosts:
+  - {ip: 10.255.0.60, node: p4-rail8, iface: lo}
+- prefix: 10.255.0.61/32
+  use: loopback
+  description: p5-rail1 loopback
+  hosts:
+  - {ip: 10.255.0.61, node: p5-rail1, iface: lo}
+- prefix: 10.255.0.62/32
+  use: loopback
+  description: p5-rail2 loopback
+  hosts:
+  - {ip: 10.255.0.62, node: p5-rail2, iface: lo}
+- prefix: 10.255.0.63/32
+  use: loopback
+  description: p5-rail3 loopback
+  hosts:
+  - {ip: 10.255.0.63, node: p5-rail3, iface: lo}
+- prefix: 10.255.0.64/32
+  use: loopback
+  description: p5-rail4 loopback
+  hosts:
+  - {ip: 10.255.0.64, node: p5-rail4, iface: lo}
+- prefix: 10.255.0.65/32
+  use: loopback
+  description: p5-rail5 loopback
+  hosts:
+  - {ip: 10.255.0.65, node: p5-rail5, iface: lo}
+- prefix: 10.255.0.66/32
+  use: loopback
+  description: p5-rail6 loopback
+  hosts:
+  - {ip: 10.255.0.66, node: p5-rail6, iface: lo}
+- prefix: 10.255.0.67/32
+  use: loopback
+  description: p5-rail7 loopback
+  hosts:
+  - {ip: 10.255.0.67, node: p5-rail7, iface: lo}
+- prefix: 10.255.0.68/32
+  use: loopback
+  description: p5-rail8 loopback
+  hosts:
+  - {ip: 10.255.0.68, node: p5-rail8, iface: lo}
+- prefix: 10.250.0.0/31
+  use: p2p
+  description: corp ↔ border1
+  hosts:
+  - {ip: 10.250.0.0, node: corp, iface: eth1}
+  - {ip: 10.250.0.1, node: border1, iface: eth3}
+- prefix: 10.250.0.2/31
+  use: p2p
+  description: corp ↔ border2
+  hosts:
+  - {ip: 10.250.0.2, node: corp, iface: eth2}
+  - {ip: 10.250.0.3, node: border2, iface: eth3}
+- prefix: 172.17.1.0/24
+  use: lan
+  description: 'Storage, leaf 1: storage1 and storage2, gateway 172.17.1.1'
+  hosts:
+  - {ip: 172.17.1.1, node: storage-leaf1, iface: lan}
+  - {ip: 172.17.1.10, node: storage1, iface: eth1}
+  - {ip: 172.17.1.11, node: storage2, iface: eth1}
+- prefix: 172.17.2.0/24
+  use: lan
+  description: 'Storage, leaf 2: storage3, storage4 and the scheduler, gateway 172.17.2.1'
+  hosts:
+  - {ip: 172.17.2.1, node: storage-leaf2, iface: lan}
+  - {ip: 172.17.2.10, node: storage3, iface: eth1}
+  - {ip: 172.17.2.11, node: storage4, iface: eth1}
+  - {ip: 172.17.2.100, node: scheduler, iface: eth1}
+- prefix: 172.16.1.0/24
+  use: lan
+  description: 'Front-end of pod 1: GPU servers, gateway 172.16.1.1'
+  hosts:
+  - {ip: 172.16.1.1, node: fe-leaf1, iface: lan}
+  - {ip: 172.16.1.11, node: p1-gpu1, iface: eth1}
+  - {ip: 172.16.1.12, node: p1-gpu2, iface: eth1}
+  - {ip: 172.16.1.13, node: p1-gpu3, iface: eth1}
+  - {ip: 172.16.1.14, node: p1-gpu4, iface: eth1}
+- prefix: 172.16.2.0/24
+  use: lan
+  description: 'Front-end of pod 2: GPU servers, gateway 172.16.2.1'
+  hosts:
+  - {ip: 172.16.2.1, node: fe-leaf2, iface: lan}
+  - {ip: 172.16.2.11, node: p2-gpu1, iface: eth1}
+  - {ip: 172.16.2.12, node: p2-gpu2, iface: eth1}
+  - {ip: 172.16.2.13, node: p2-gpu3, iface: eth1}
+  - {ip: 172.16.2.14, node: p2-gpu4, iface: eth1}
+- prefix: 172.16.3.0/24
+  use: lan
+  description: 'Front-end of pod 3: GPU servers, gateway 172.16.3.1'
+  hosts:
+  - {ip: 172.16.3.1, node: fe-leaf3, iface: lan}
+  - {ip: 172.16.3.11, node: p3-gpu1, iface: eth1}
+  - {ip: 172.16.3.12, node: p3-gpu2, iface: eth1}
+  - {ip: 172.16.3.13, node: p3-gpu3, iface: eth1}
+  - {ip: 172.16.3.14, node: p3-gpu4, iface: eth1}
+- prefix: 172.16.4.0/24
+  use: lan
+  description: 'Front-end of pod 4: GPU servers, gateway 172.16.4.1'
+  hosts:
+  - {ip: 172.16.4.1, node: fe-leaf4, iface: lan}
+  - {ip: 172.16.4.11, node: p4-gpu1, iface: eth1}
+  - {ip: 172.16.4.12, node: p4-gpu2, iface: eth1}
+  - {ip: 172.16.4.13, node: p4-gpu3, iface: eth1}
+  - {ip: 172.16.4.14, node: p4-gpu4, iface: eth1}
+- prefix: 172.16.5.0/24
+  use: lan
+  description: 'Front-end of pod 5: GPU servers, gateway 172.16.5.1'
+  hosts:
+  - {ip: 172.16.5.1, node: fe-leaf5, iface: lan}
+  - {ip: 172.16.5.11, node: p5-gpu1, iface: eth1}
+  - {ip: 172.16.5.12, node: p5-gpu2, iface: eth1}
+  - {ip: 172.16.5.13, node: p5-gpu3, iface: eth1}
+  - {ip: 172.16.5.14, node: p5-gpu4, iface: eth1}
+- prefix: 192.168.100.0/24
+  use: lan
+  description: Company users behind the corporate router (gateway .1)
+  hosts:
+  - {ip: 192.168.100.1, node: corp, iface: lan}
+  - {ip: 192.168.100.10, node: researcher, iface: eth1}
+- prefix: 10.1.1.0/24
+  use: lan
+  description: 'Rail 1, pod 1: NIC 1 of each GPU server, gateway 10.1.1.1'
+  hosts:
+  - {ip: 10.1.1.1, node: p1-rail1, iface: lan}
+  - {ip: 10.1.1.11, node: p1-gpu1, iface: eth2}
+  - {ip: 10.1.1.12, node: p1-gpu2, iface: eth2}
+  - {ip: 10.1.1.13, node: p1-gpu3, iface: eth2}
+  - {ip: 10.1.1.14, node: p1-gpu4, iface: eth2}
+- prefix: 10.1.2.0/24
+  use: lan
+  description: 'Rail 1, pod 2: NIC 1 of each GPU server, gateway 10.1.2.1'
+  hosts:
+  - {ip: 10.1.2.1, node: p2-rail1, iface: lan}
+  - {ip: 10.1.2.11, node: p2-gpu1, iface: eth2}
+  - {ip: 10.1.2.12, node: p2-gpu2, iface: eth2}
+  - {ip: 10.1.2.13, node: p2-gpu3, iface: eth2}
+  - {ip: 10.1.2.14, node: p2-gpu4, iface: eth2}
+- prefix: 10.1.3.0/24
+  use: lan
+  description: 'Rail 1, pod 3: NIC 1 of each GPU server, gateway 10.1.3.1'
+  hosts:
+  - {ip: 10.1.3.1, node: p3-rail1, iface: lan}
+  - {ip: 10.1.3.11, node: p3-gpu1, iface: eth2}
+  - {ip: 10.1.3.12, node: p3-gpu2, iface: eth2}
+  - {ip: 10.1.3.13, node: p3-gpu3, iface: eth2}
+  - {ip: 10.1.3.14, node: p3-gpu4, iface: eth2}
+- prefix: 10.1.4.0/24
+  use: lan
+  description: 'Rail 1, pod 4: NIC 1 of each GPU server, gateway 10.1.4.1'
+  hosts:
+  - {ip: 10.1.4.1, node: p4-rail1, iface: lan}
+  - {ip: 10.1.4.11, node: p4-gpu1, iface: eth2}
+  - {ip: 10.1.4.12, node: p4-gpu2, iface: eth2}
+  - {ip: 10.1.4.13, node: p4-gpu3, iface: eth2}
+  - {ip: 10.1.4.14, node: p4-gpu4, iface: eth2}
+- prefix: 10.1.5.0/24
+  use: lan
+  description: 'Rail 1, pod 5: NIC 1 of each GPU server, gateway 10.1.5.1'
+  hosts:
+  - {ip: 10.1.5.1, node: p5-rail1, iface: lan}
+  - {ip: 10.1.5.11, node: p5-gpu1, iface: eth2}
+  - {ip: 10.1.5.12, node: p5-gpu2, iface: eth2}
+  - {ip: 10.1.5.13, node: p5-gpu3, iface: eth2}
+  - {ip: 10.1.5.14, node: p5-gpu4, iface: eth2}
+- prefix: 10.2.1.0/24
+  use: lan
+  description: 'Rail 2, pod 1: NIC 2 of each GPU server, gateway 10.2.1.1'
+  hosts:
+  - {ip: 10.2.1.1, node: p1-rail2, iface: lan}
+  - {ip: 10.2.1.11, node: p1-gpu1, iface: eth3}
+  - {ip: 10.2.1.12, node: p1-gpu2, iface: eth3}
+  - {ip: 10.2.1.13, node: p1-gpu3, iface: eth3}
+  - {ip: 10.2.1.14, node: p1-gpu4, iface: eth3}
+- prefix: 10.2.2.0/24
+  use: lan
+  description: 'Rail 2, pod 2: NIC 2 of each GPU server, gateway 10.2.2.1'
+  hosts:
+  - {ip: 10.2.2.1, node: p2-rail2, iface: lan}
+  - {ip: 10.2.2.11, node: p2-gpu1, iface: eth3}
+  - {ip: 10.2.2.12, node: p2-gpu2, iface: eth3}
+  - {ip: 10.2.2.13, node: p2-gpu3, iface: eth3}
+  - {ip: 10.2.2.14, node: p2-gpu4, iface: eth3}
+- prefix: 10.2.3.0/24
+  use: lan
+  description: 'Rail 2, pod 3: NIC 2 of each GPU server, gateway 10.2.3.1'
+  hosts:
+  - {ip: 10.2.3.1, node: p3-rail2, iface: lan}
+  - {ip: 10.2.3.11, node: p3-gpu1, iface: eth3}
+  - {ip: 10.2.3.12, node: p3-gpu2, iface: eth3}
+  - {ip: 10.2.3.13, node: p3-gpu3, iface: eth3}
+  - {ip: 10.2.3.14, node: p3-gpu4, iface: eth3}
+- prefix: 10.2.4.0/24
+  use: lan
+  description: 'Rail 2, pod 4: NIC 2 of each GPU server, gateway 10.2.4.1'
+  hosts:
+  - {ip: 10.2.4.1, node: p4-rail2, iface: lan}
+  - {ip: 10.2.4.11, node: p4-gpu1, iface: eth3}
+  - {ip: 10.2.4.12, node: p4-gpu2, iface: eth3}
+  - {ip: 10.2.4.13, node: p4-gpu3, iface: eth3}
+  - {ip: 10.2.4.14, node: p4-gpu4, iface: eth3}
+- prefix: 10.2.5.0/24
+  use: lan
+  description: 'Rail 2, pod 5: NIC 2 of each GPU server, gateway 10.2.5.1'
+  hosts:
+  - {ip: 10.2.5.1, node: p5-rail2, iface: lan}
+  - {ip: 10.2.5.11, node: p5-gpu1, iface: eth3}
+  - {ip: 10.2.5.12, node: p5-gpu2, iface: eth3}
+  - {ip: 10.2.5.13, node: p5-gpu3, iface: eth3}
+  - {ip: 10.2.5.14, node: p5-gpu4, iface: eth3}
+- prefix: 10.3.1.0/24
+  use: lan
+  description: 'Rail 3, pod 1: NIC 3 of each GPU server, gateway 10.3.1.1'
+  hosts:
+  - {ip: 10.3.1.1, node: p1-rail3, iface: lan}
+  - {ip: 10.3.1.11, node: p1-gpu1, iface: eth4}
+  - {ip: 10.3.1.12, node: p1-gpu2, iface: eth4}
+  - {ip: 10.3.1.13, node: p1-gpu3, iface: eth4}
+  - {ip: 10.3.1.14, node: p1-gpu4, iface: eth4}
+- prefix: 10.3.2.0/24
+  use: lan
+  description: 'Rail 3, pod 2: NIC 3 of each GPU server, gateway 10.3.2.1'
+  hosts:
+  - {ip: 10.3.2.1, node: p2-rail3, iface: lan}
+  - {ip: 10.3.2.11, node: p2-gpu1, iface: eth4}
+  - {ip: 10.3.2.12, node: p2-gpu2, iface: eth4}
+  - {ip: 10.3.2.13, node: p2-gpu3, iface: eth4}
+  - {ip: 10.3.2.14, node: p2-gpu4, iface: eth4}
+- prefix: 10.3.3.0/24
+  use: lan
+  description: 'Rail 3, pod 3: NIC 3 of each GPU server, gateway 10.3.3.1'
+  hosts:
+  - {ip: 10.3.3.1, node: p3-rail3, iface: lan}
+  - {ip: 10.3.3.11, node: p3-gpu1, iface: eth4}
+  - {ip: 10.3.3.12, node: p3-gpu2, iface: eth4}
+  - {ip: 10.3.3.13, node: p3-gpu3, iface: eth4}
+  - {ip: 10.3.3.14, node: p3-gpu4, iface: eth4}
+- prefix: 10.3.4.0/24
+  use: lan
+  description: 'Rail 3, pod 4: NIC 3 of each GPU server, gateway 10.3.4.1'
+  hosts:
+  - {ip: 10.3.4.1, node: p4-rail3, iface: lan}
+  - {ip: 10.3.4.11, node: p4-gpu1, iface: eth4}
+  - {ip: 10.3.4.12, node: p4-gpu2, iface: eth4}
+  - {ip: 10.3.4.13, node: p4-gpu3, iface: eth4}
+  - {ip: 10.3.4.14, node: p4-gpu4, iface: eth4}
+- prefix: 10.3.5.0/24
+  use: lan
+  description: 'Rail 3, pod 5: NIC 3 of each GPU server, gateway 10.3.5.1'
+  hosts:
+  - {ip: 10.3.5.1, node: p5-rail3, iface: lan}
+  - {ip: 10.3.5.11, node: p5-gpu1, iface: eth4}
+  - {ip: 10.3.5.12, node: p5-gpu2, iface: eth4}
+  - {ip: 10.3.5.13, node: p5-gpu3, iface: eth4}
+  - {ip: 10.3.5.14, node: p5-gpu4, iface: eth4}
+- prefix: 10.4.1.0/24
+  use: lan
+  description: 'Rail 4, pod 1: NIC 4 of each GPU server, gateway 10.4.1.1'
+  hosts:
+  - {ip: 10.4.1.1, node: p1-rail4, iface: lan}
+  - {ip: 10.4.1.11, node: p1-gpu1, iface: eth5}
+  - {ip: 10.4.1.12, node: p1-gpu2, iface: eth5}
+  - {ip: 10.4.1.13, node: p1-gpu3, iface: eth5}
+  - {ip: 10.4.1.14, node: p1-gpu4, iface: eth5}
+- prefix: 10.4.2.0/24
+  use: lan
+  description: 'Rail 4, pod 2: NIC 4 of each GPU server, gateway 10.4.2.1'
+  hosts:
+  - {ip: 10.4.2.1, node: p2-rail4, iface: lan}
+  - {ip: 10.4.2.11, node: p2-gpu1, iface: eth5}
+  - {ip: 10.4.2.12, node: p2-gpu2, iface: eth5}
+  - {ip: 10.4.2.13, node: p2-gpu3, iface: eth5}
+  - {ip: 10.4.2.14, node: p2-gpu4, iface: eth5}
+- prefix: 10.4.3.0/24
+  use: lan
+  description: 'Rail 4, pod 3: NIC 4 of each GPU server, gateway 10.4.3.1'
+  hosts:
+  - {ip: 10.4.3.1, node: p3-rail4, iface: lan}
+  - {ip: 10.4.3.11, node: p3-gpu1, iface: eth5}
+  - {ip: 10.4.3.12, node: p3-gpu2, iface: eth5}
+  - {ip: 10.4.3.13, node: p3-gpu3, iface: eth5}
+  - {ip: 10.4.3.14, node: p3-gpu4, iface: eth5}
+- prefix: 10.4.4.0/24
+  use: lan
+  description: 'Rail 4, pod 4: NIC 4 of each GPU server, gateway 10.4.4.1'
+  hosts:
+  - {ip: 10.4.4.1, node: p4-rail4, iface: lan}
+  - {ip: 10.4.4.11, node: p4-gpu1, iface: eth5}
+  - {ip: 10.4.4.12, node: p4-gpu2, iface: eth5}
+  - {ip: 10.4.4.13, node: p4-gpu3, iface: eth5}
+  - {ip: 10.4.4.14, node: p4-gpu4, iface: eth5}
+- prefix: 10.4.5.0/24
+  use: lan
+  description: 'Rail 4, pod 5: NIC 4 of each GPU server, gateway 10.4.5.1'
+  hosts:
+  - {ip: 10.4.5.1, node: p5-rail4, iface: lan}
+  - {ip: 10.4.5.11, node: p5-gpu1, iface: eth5}
+  - {ip: 10.4.5.12, node: p5-gpu2, iface: eth5}
+  - {ip: 10.4.5.13, node: p5-gpu3, iface: eth5}
+  - {ip: 10.4.5.14, node: p5-gpu4, iface: eth5}
+- prefix: 10.5.1.0/24
+  use: lan
+  description: 'Rail 5, pod 1: NIC 5 of each GPU server, gateway 10.5.1.1'
+  hosts:
+  - {ip: 10.5.1.1, node: p1-rail5, iface: lan}
+  - {ip: 10.5.1.11, node: p1-gpu1, iface: eth6}
+  - {ip: 10.5.1.12, node: p1-gpu2, iface: eth6}
+  - {ip: 10.5.1.13, node: p1-gpu3, iface: eth6}
+  - {ip: 10.5.1.14, node: p1-gpu4, iface: eth6}
+- prefix: 10.5.2.0/24
+  use: lan
+  description: 'Rail 5, pod 2: NIC 5 of each GPU server, gateway 10.5.2.1'
+  hosts:
+  - {ip: 10.5.2.1, node: p2-rail5, iface: lan}
+  - {ip: 10.5.2.11, node: p2-gpu1, iface: eth6}
+  - {ip: 10.5.2.12, node: p2-gpu2, iface: eth6}
+  - {ip: 10.5.2.13, node: p2-gpu3, iface: eth6}
+  - {ip: 10.5.2.14, node: p2-gpu4, iface: eth6}
+- prefix: 10.5.3.0/24
+  use: lan
+  description: 'Rail 5, pod 3: NIC 5 of each GPU server, gateway 10.5.3.1'
+  hosts:
+  - {ip: 10.5.3.1, node: p3-rail5, iface: lan}
+  - {ip: 10.5.3.11, node: p3-gpu1, iface: eth6}
+  - {ip: 10.5.3.12, node: p3-gpu2, iface: eth6}
+  - {ip: 10.5.3.13, node: p3-gpu3, iface: eth6}
+  - {ip: 10.5.3.14, node: p3-gpu4, iface: eth6}
+- prefix: 10.5.4.0/24
+  use: lan
+  description: 'Rail 5, pod 4: NIC 5 of each GPU server, gateway 10.5.4.1'
+  hosts:
+  - {ip: 10.5.4.1, node: p4-rail5, iface: lan}
+  - {ip: 10.5.4.11, node: p4-gpu1, iface: eth6}
+  - {ip: 10.5.4.12, node: p4-gpu2, iface: eth6}
+  - {ip: 10.5.4.13, node: p4-gpu3, iface: eth6}
+  - {ip: 10.5.4.14, node: p4-gpu4, iface: eth6}
+- prefix: 10.5.5.0/24
+  use: lan
+  description: 'Rail 5, pod 5: NIC 5 of each GPU server, gateway 10.5.5.1'
+  hosts:
+  - {ip: 10.5.5.1, node: p5-rail5, iface: lan}
+  - {ip: 10.5.5.11, node: p5-gpu1, iface: eth6}
+  - {ip: 10.5.5.12, node: p5-gpu2, iface: eth6}
+  - {ip: 10.5.5.13, node: p5-gpu3, iface: eth6}
+  - {ip: 10.5.5.14, node: p5-gpu4, iface: eth6}
+- prefix: 10.6.1.0/24
+  use: lan
+  description: 'Rail 6, pod 1: NIC 6 of each GPU server, gateway 10.6.1.1'
+  hosts:
+  - {ip: 10.6.1.1, node: p1-rail6, iface: lan}
+  - {ip: 10.6.1.11, node: p1-gpu1, iface: eth7}
+  - {ip: 10.6.1.12, node: p1-gpu2, iface: eth7}
+  - {ip: 10.6.1.13, node: p1-gpu3, iface: eth7}
+  - {ip: 10.6.1.14, node: p1-gpu4, iface: eth7}
+- prefix: 10.6.2.0/24
+  use: lan
+  description: 'Rail 6, pod 2: NIC 6 of each GPU server, gateway 10.6.2.1'
+  hosts:
+  - {ip: 10.6.2.1, node: p2-rail6, iface: lan}
+  - {ip: 10.6.2.11, node: p2-gpu1, iface: eth7}
+  - {ip: 10.6.2.12, node: p2-gpu2, iface: eth7}
+  - {ip: 10.6.2.13, node: p2-gpu3, iface: eth7}
+  - {ip: 10.6.2.14, node: p2-gpu4, iface: eth7}
+- prefix: 10.6.3.0/24
+  use: lan
+  description: 'Rail 6, pod 3: NIC 6 of each GPU server, gateway 10.6.3.1'
+  hosts:
+  - {ip: 10.6.3.1, node: p3-rail6, iface: lan}
+  - {ip: 10.6.3.11, node: p3-gpu1, iface: eth7}
+  - {ip: 10.6.3.12, node: p3-gpu2, iface: eth7}
+  - {ip: 10.6.3.13, node: p3-gpu3, iface: eth7}
+  - {ip: 10.6.3.14, node: p3-gpu4, iface: eth7}
+- prefix: 10.6.4.0/24
+  use: lan
+  description: 'Rail 6, pod 4: NIC 6 of each GPU server, gateway 10.6.4.1'
+  hosts:
+  - {ip: 10.6.4.1, node: p4-rail6, iface: lan}
+  - {ip: 10.6.4.11, node: p4-gpu1, iface: eth7}
+  - {ip: 10.6.4.12, node: p4-gpu2, iface: eth7}
+  - {ip: 10.6.4.13, node: p4-gpu3, iface: eth7}
+  - {ip: 10.6.4.14, node: p4-gpu4, iface: eth7}
+- prefix: 10.6.5.0/24
+  use: lan
+  description: 'Rail 6, pod 5: NIC 6 of each GPU server, gateway 10.6.5.1'
+  hosts:
+  - {ip: 10.6.5.1, node: p5-rail6, iface: lan}
+  - {ip: 10.6.5.11, node: p5-gpu1, iface: eth7}
+  - {ip: 10.6.5.12, node: p5-gpu2, iface: eth7}
+  - {ip: 10.6.5.13, node: p5-gpu3, iface: eth7}
+  - {ip: 10.6.5.14, node: p5-gpu4, iface: eth7}
+- prefix: 10.7.1.0/24
+  use: lan
+  description: 'Rail 7, pod 1: NIC 7 of each GPU server, gateway 10.7.1.1'
+  hosts:
+  - {ip: 10.7.1.1, node: p1-rail7, iface: lan}
+  - {ip: 10.7.1.11, node: p1-gpu1, iface: eth8}
+  - {ip: 10.7.1.12, node: p1-gpu2, iface: eth8}
+  - {ip: 10.7.1.13, node: p1-gpu3, iface: eth8}
+  - {ip: 10.7.1.14, node: p1-gpu4, iface: eth8}
+- prefix: 10.7.2.0/24
+  use: lan
+  description: 'Rail 7, pod 2: NIC 7 of each GPU server, gateway 10.7.2.1'
+  hosts:
+  - {ip: 10.7.2.1, node: p2-rail7, iface: lan}
+  - {ip: 10.7.2.11, node: p2-gpu1, iface: eth8}
+  - {ip: 10.7.2.12, node: p2-gpu2, iface: eth8}
+  - {ip: 10.7.2.13, node: p2-gpu3, iface: eth8}
+  - {ip: 10.7.2.14, node: p2-gpu4, iface: eth8}
+- prefix: 10.7.3.0/24
+  use: lan
+  description: 'Rail 7, pod 3: NIC 7 of each GPU server, gateway 10.7.3.1'
+  hosts:
+  - {ip: 10.7.3.1, node: p3-rail7, iface: lan}
+  - {ip: 10.7.3.11, node: p3-gpu1, iface: eth8}
+  - {ip: 10.7.3.12, node: p3-gpu2, iface: eth8}
+  - {ip: 10.7.3.13, node: p3-gpu3, iface: eth8}
+  - {ip: 10.7.3.14, node: p3-gpu4, iface: eth8}
+- prefix: 10.7.4.0/24
+  use: lan
+  description: 'Rail 7, pod 4: NIC 7 of each GPU server, gateway 10.7.4.1'
+  hosts:
+  - {ip: 10.7.4.1, node: p4-rail7, iface: lan}
+  - {ip: 10.7.4.11, node: p4-gpu1, iface: eth8}
+  - {ip: 10.7.4.12, node: p4-gpu2, iface: eth8}
+  - {ip: 10.7.4.13, node: p4-gpu3, iface: eth8}
+  - {ip: 10.7.4.14, node: p4-gpu4, iface: eth8}
+- prefix: 10.7.5.0/24
+  use: lan
+  description: 'Rail 7, pod 5: NIC 7 of each GPU server, gateway 10.7.5.1'
+  hosts:
+  - {ip: 10.7.5.1, node: p5-rail7, iface: lan}
+  - {ip: 10.7.5.11, node: p5-gpu1, iface: eth8}
+  - {ip: 10.7.5.12, node: p5-gpu2, iface: eth8}
+  - {ip: 10.7.5.13, node: p5-gpu3, iface: eth8}
+  - {ip: 10.7.5.14, node: p5-gpu4, iface: eth8}
+- prefix: 10.8.1.0/24
+  use: lan
+  description: 'Rail 8, pod 1: NIC 8 of each GPU server, gateway 10.8.1.1'
+  hosts:
+  - {ip: 10.8.1.1, node: p1-rail8, iface: lan}
+  - {ip: 10.8.1.11, node: p1-gpu1, iface: eth9}
+  - {ip: 10.8.1.12, node: p1-gpu2, iface: eth9}
+  - {ip: 10.8.1.13, node: p1-gpu3, iface: eth9}
+  - {ip: 10.8.1.14, node: p1-gpu4, iface: eth9}
+- prefix: 10.8.2.0/24
+  use: lan
+  description: 'Rail 8, pod 2: NIC 8 of each GPU server, gateway 10.8.2.1'
+  hosts:
+  - {ip: 10.8.2.1, node: p2-rail8, iface: lan}
+  - {ip: 10.8.2.11, node: p2-gpu1, iface: eth9}
+  - {ip: 10.8.2.12, node: p2-gpu2, iface: eth9}
+  - {ip: 10.8.2.13, node: p2-gpu3, iface: eth9}
+  - {ip: 10.8.2.14, node: p2-gpu4, iface: eth9}
+- prefix: 10.8.3.0/24
+  use: lan
+  description: 'Rail 8, pod 3: NIC 8 of each GPU server, gateway 10.8.3.1'
+  hosts:
+  - {ip: 10.8.3.1, node: p3-rail8, iface: lan}
+  - {ip: 10.8.3.11, node: p3-gpu1, iface: eth9}
+  - {ip: 10.8.3.12, node: p3-gpu2, iface: eth9}
+  - {ip: 10.8.3.13, node: p3-gpu3, iface: eth9}
+  - {ip: 10.8.3.14, node: p3-gpu4, iface: eth9}
+- prefix: 10.8.4.0/24
+  use: lan
+  description: 'Rail 8, pod 4: NIC 8 of each GPU server, gateway 10.8.4.1'
+  hosts:
+  - {ip: 10.8.4.1, node: p4-rail8, iface: lan}
+  - {ip: 10.8.4.11, node: p4-gpu1, iface: eth9}
+  - {ip: 10.8.4.12, node: p4-gpu2, iface: eth9}
+  - {ip: 10.8.4.13, node: p4-gpu3, iface: eth9}
+  - {ip: 10.8.4.14, node: p4-gpu4, iface: eth9}
+- prefix: 10.8.5.0/24
+  use: lan
+  description: 'Rail 8, pod 5: NIC 8 of each GPU server, gateway 10.8.5.1'
+  hosts:
+  - {ip: 10.8.5.1, node: p5-rail8, iface: lan}
+  - {ip: 10.8.5.11, node: p5-gpu1, iface: eth9}
+  - {ip: 10.8.5.12, node: p5-gpu2, iface: eth9}
+  - {ip: 10.8.5.13, node: p5-gpu3, iface: eth9}
+  - {ip: 10.8.5.14, node: p5-gpu4, iface: eth9}
+groups:
+- id: frontend
+  title: Front-end and storage fabric · AS653xx
+  kind: dc
+  box: [20, 20, 1500, 330]
+  members: [fe-spine1, fe-spine2, fe-leaf1, fe-leaf2, fe-leaf3, fe-leaf4, fe-leaf5, storage-leaf1, storage-leaf2, storage1, storage2, storage3,
+    storage4, scheduler, p1-gpu1, p1-gpu2, p1-gpu3, p1-gpu4, p2-gpu1, p2-gpu2, p2-gpu3, p2-gpu4, p3-gpu1, p3-gpu2, p3-gpu3, p3-gpu4, p4-gpu1,
+    p4-gpu2, p4-gpu3, p4-gpu4, p5-gpu1, p5-gpu2, p5-gpu3, p5-gpu4]
+- id: edge
+  title: Border and company network
+  kind: site
+  box: [1560, 20, 640, 330]
+  members: [border1, border2, corp, researcher]
+- id: backend
+  title: Back-end GPU fabric · rail-optimized, 5 pods · AS65xxx
+  kind: dc
+  box: [20, 400, 3300, 800]
+  members: [ss11, ss12, ss21, ss22, ss31, ss32, ss41, ss42, p1-spine1, p1-spine2, p1-spine3, p1-spine4, p2-spine1, p2-spine2, p2-spine3, p2-spine4,
+    p3-spine1, p3-spine2, p3-spine3, p3-spine4, p4-spine1, p4-spine2, p4-spine3, p4-spine4, p5-spine1, p5-spine2, p5-spine3, p5-spine4, p1-rail1,
+    p1-rail2, p1-rail3, p1-rail4, p1-rail5, p1-rail6, p1-rail7, p1-rail8, p2-rail1, p2-rail2, p2-rail3, p2-rail4, p2-rail5, p2-rail6, p2-rail7,
+    p2-rail8, p3-rail1, p3-rail2, p3-rail3, p3-rail4, p3-rail5, p3-rail6, p3-rail7, p3-rail8, p4-rail1, p4-rail2, p4-rail3, p4-rail4, p4-rail5,
+    p4-rail6, p4-rail7, p4-rail8, p5-rail1, p5-rail2, p5-rail3, p5-rail4, p5-rail5, p5-rail6, p5-rail7, p5-rail8]
+- id: backend/pod1
+  title: Pod 1
+  kind: pod
+  parent: backend
+  box: [16, 735, 668, 290]
+  members: [p1-spine1, p1-spine2, p1-spine3, p1-spine4, p1-rail1, p1-rail2, p1-rail3, p1-rail4, p1-rail5, p1-rail6, p1-rail7, p1-rail8]
+- id: backend/pod2
+  title: Pod 2
+  kind: pod
+  parent: backend
+  box: [676, 735, 668, 290]
+  members: [p2-spine1, p2-spine2, p2-spine3, p2-spine4, p2-rail1, p2-rail2, p2-rail3, p2-rail4, p2-rail5, p2-rail6, p2-rail7, p2-rail8]
+- id: backend/pod3
+  title: Pod 3
+  kind: pod
+  parent: backend
+  box: [1336, 735, 668, 290]
+  members: [p3-spine1, p3-spine2, p3-spine3, p3-spine4, p3-rail1, p3-rail2, p3-rail3, p3-rail4, p3-rail5, p3-rail6, p3-rail7, p3-rail8]
+- id: backend/pod4
+  title: Pod 4
+  kind: pod
+  parent: backend
+  box: [1996, 735, 668, 290]
+  members: [p4-spine1, p4-spine2, p4-spine3, p4-spine4, p4-rail1, p4-rail2, p4-rail3, p4-rail4, p4-rail5, p4-rail6, p4-rail7, p4-rail8]
+- id: backend/pod5
+  title: Pod 5
+  kind: pod
+  parent: backend
+  box: [2656, 735, 668, 290]
+  members: [p5-spine1, p5-spine2, p5-spine3, p5-spine4, p5-rail1, p5-rail2, p5-rail3, p5-rail4, p5-rail5, p5-rail6, p5-rail7, p5-rail8]
+- id: backend/plane1
+  title: Plane 1
+  kind: plane
+  parent: backend
+  box: [181, 520, 503, 60]
+  members: [ss11, ss12]
+- id: backend/plane2
+  title: Plane 2
+  kind: plane
+  parent: backend
+  box: [1006, 520, 503, 60]
+  members: [ss21, ss22]
+- id: backend/plane3
+  title: Plane 3
+  kind: plane
+  parent: backend
+  box: [1831, 520, 503, 60]
+  members: [ss31, ss32]
+- id: backend/plane4
+  title: Plane 4
+  kind: plane
+  parent: backend
+  box: [2656, 520, 503, 60]
+  members: [ss41, ss42]

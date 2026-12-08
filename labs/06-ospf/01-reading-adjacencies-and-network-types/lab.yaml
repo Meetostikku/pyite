@@ -1,0 +1,12 @@
+type: reading
+title: "OSPF packets, neighbor states and network types"
+level: foundation
+duration: 20
+tags: [ospf, ospfv2, hello, fsm, dr-bdr, network-types, mtu]
+summary: How OSPF routers find each other on the wire, walk through the eight-state neighbor machine, elect a Designated Router on shared LANs, and catch mismatched timers or MTUs before exchanging routes.
+objectives:
+  - Identify the five OSPF packet types and the fields inside the 24-byte common header and Hello packet
+  - List every Hello parameter that must match before two routers form an adjacency
+  - Trace the OSPF neighbor state machine from Down to Full, including Leader/Follower and Interface MTU checking in ExStart
+  - Explain how Broadcast and Point-to-Point network types differ and why non-preemptive DR/BDR election exists on shared LANs
+  - Recognise what timer, area, MTU, and network-type mismatches look like when a peering fails

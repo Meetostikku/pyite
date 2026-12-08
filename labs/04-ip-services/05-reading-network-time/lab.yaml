@@ -1,0 +1,12 @@
+type: reading
+title: "Agreeing on the time: NTP and PTP"
+level: foundation
+duration: 20
+tags: [ntp, ptp, time, stratum, bmca, chrony, linuxptp]
+summary: Why networks need clocks that agree, how NTP and PTP measure a remote clock across a network, where their errors come from, and how far each can be trusted.
+objectives:
+  - Explain offset, frequency error and drift, and why a clock needs steering
+  - Work out delay and offset from four timestamps, and show how path asymmetry becomes error
+  - Describe NTP's strata, polling and clock selection, and how a client corrects its clock
+  - Describe PTP's messages, the best master clock algorithm and the three kinds of clock
+  - Choose between NTP and PTP for a given accuracy, and say what limits each

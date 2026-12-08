@@ -1,0 +1,352 @@
+# Route tables and the internet gateway
+
+## Scenario
+
+The Virtual Private Cloud (VPC) from the last lab routes between its two subnets, and nothing else. Every subnet uses the *main* route table, which knows only the VPC itself. In this lab you make the public subnet public: give it its own route table with a default route to the internet gateway, and follow `web1`'s packets as the gateway swaps its private address for a public one.
+
+| Node | Address inside the VPC | Public (elastic) Internet Protocol (IP) address |
+|---|---|---|
+| `web1` | `10.20.1.10` | `198.51.100.10`, already associated |
+| `natgw` | `10.20.1.20` | `198.51.100.20`, already associated |
+| `lb` | `10.20.1.30` | none yet (Task 2) |
+| `igw` | `10.20.255.1` toward `vrouter`, `203.0.113.1` toward the Internet | holds the translations |
+| `inet` | | `203.0.113.10`, a server on the Internet that reports the source address it sees |
+
+## Concepts for this lab
+
+**A route table belongs to subnets, not to machines.** In Amazon Web Services (AWS) every subnet is associated with exactly one route table; a subnet you never associated uses the VPC's *main* route table. Microsoft Azure attaches route tables to subnets the same way. Google Cloud attaches routes to the whole network instead, and narrows them with network tags. Whichever cloud, the virtual machine (VM) doesn't see the table: it sends everything to its gateway at `.1`, and the cloud decides by the table of the subnet the packet came from.
+
+**The local route.** Every AWS route table holds a `local` route for the VPC's own range that you can't delete, so subnets always reach each other. A default route `0.0.0.0/0` can never steal VPC traffic, because the local route is more specific.
+
+**Public means one route.** AWS has no "public" checkbox. A subnet is public because its route table sends `0.0.0.0/0` to an *internet gateway*. Remove that route and the same subnet is private.
+
+**How this lab builds it.** Linux policy routing (`platform-linux-namespaces`, Part 4): a route table is a numbered Linux table, and an association is an `ip rule` that picks the table by *ingress interface*, the VM's port on `vrouter`.
+
+```bash on:vrouter
+ip rule
+```
+
+```text
+0:	from all lookup local
+10:	from all to 10.20.0.0/16 lookup main
+101:	from all iif eth1 lookup rt-main
+102:	from all iif eth2 lookup rt-main
+103:	from all iif eth3 lookup rt-main
+104:	from all iif eth4 lookup rt-main
+105:	from all iif eth5 lookup rt-main
+901:	from all iif eth1 blackhole
+...
+```
+
+Rules run in order of their number (the preference). Rule 10 is the local route: any destination in `10.20.0.0/16` is looked up in `main`, which holds the `/32` per VM. Rules 101–105 are the associations, one per VM port. `rt-main` is empty, so a packet bound elsewhere falls through to rules 901–905, which drop it: a cloud with no route drops, it doesn't fall back to anything.
+
+```mermaid
+flowchart TD
+  P["packet in on eth1"] --> L{"destination in<br/>10.20.0.0/16?"}
+  L -->|yes, rule 10| M["main: /32 per VM"]
+  L -->|no| A["rule 101: the subnet's table"]
+  A -->|no match| D["rule 901: drop"]
+```
+
+**The internet gateway translates one to one.** The AWS documentation is explicit: an instance "is only aware of the private (internal) IP address space", and "the internet gateway logically provides the one-to-one NAT on behalf of your instance". One-to-one Network Address Translation (NAT) maps one private address to one public address, both ways, with no port changes: unlike the port translation of `services-nat`, any number of connections in either direction use the same pair. `igw` keeps those pairs in two nftables maps, one per direction:
+
+```bash on:igw
+nft list map ip igw eip_in
+```
+
+```text
+	map eip_in {
+		type ipv4_addr : ipv4_addr
+		elements = { 198.51.100.10 : 10.20.1.10, 198.51.100.20 : 10.20.1.20 }
+	}
+```
+
+Packets with a destination of a public address get it rewritten to the private one (destination NAT in the `prerouting` hook); packets leaving toward the Internet get their private source rewritten to the public one (source NAT in `postrouting`). A VM without an association has no public address, and `igw` drops its traffic.
+
+## Part 1 — A route table for the public subnet
+
+**Predict.** Right now `web1` can't reach `inet`. Which rule drops its packets, and on which node? Once it works, which source address will `inet` report: `10.20.1.10` or `198.51.100.10`? And will `ip addr` on `web1` show the public address?
+
+```show
+title: web1 to the Internet, through the route table and the gateway
+text: Simulated, step by step. Watch the source address change at igw.
+start:
+  ports:
+    vrouter:eth1: {text: "rt-main", tone: warn}
+simulate:
+  - caption: Before the task. web1 sends to 203.0.113.10. Its port uses rt-main, which has no default route, so rule 901 drops it.
+    send:
+      - {from: web1, to: vrouter, label: "10.20.1.10 → .113.10", color: "#e8590c", drop: "no route"}
+  - caption: Task 1 associates eth1 with rt-public, whose default route points at the internet gateway.
+    ports: {vrouter:eth1: {text: "rt-public", tone: ok}}
+  - caption: The same packet now leaves toward igw, still with web1's private address as its source.
+    send:
+      - {path: [web1, vrouter, igw], label: "src 10.20.1.10", color: "#e8590c"}
+  - caption: igw finds 10.20.1.10 in eip_out and rewrites the source to 198.51.100.10 on the way out.
+    send:
+      - {from: igw, to: inet, label: "src 198.51.100.10", color: "#e8590c"}
+  - caption: inet answers 198.51.100.10. igw rewrites the destination back to 10.20.1.10, and vrouter delivers it.
+    send:
+      - {path: [inet, igw, vrouter, web1], label: "dst 198.51.100.10 → .10", color: "#c2255c"}
+```
+
+**Task 1.** On `vrouter`, give route table `rt-public` a default route to the internet gateway (`10.20.255.1` out of `eth6`), and associate the public subnet's three ports (`eth1`, `eth2`, `eth3`) with it.
+
+```bash on:vrouter
+ip route add default via 10.20.255.1 dev eth6 table rt-public
+for i in 1 2 3; do
+  ip rule del pref 10$i
+  ip rule add pref 10$i iif eth$i lookup rt-public
+done
+ip route get 203.0.113.10 iif eth1 from 10.20.1.10
+```
+
+```text
+203.0.113.10 from 10.20.1.10 via 10.20.255.1 dev eth6 table rt-public
+    cache iif eth1
+```
+
+`ip route get … iif eth1` asks the kernel which table and route a packet arriving on `eth1` would use, the same question the cloud consoles' "effective routes" answer. Now ask `inet` who you are:
+
+```bash on:web1
+curl -s http://203.0.113.10:8080/
+ip -br addr show eth1
+```
+
+```text
+server=inet client=198.51.100.10:38118 xff=-
+eth1@if395       UP             10.20.1.10/24
+```
+
+And the other direction, from the Internet to `web1`'s public address:
+
+```bash on:inet
+curl -s http://198.51.100.10:8080/
+```
+
+```text
+server=web1 client=203.0.113.10:54642 xff=-
+```
+
+### What happened
+
+`inet` saw `198.51.100.10`, while `web1`'s only address is `10.20.1.10`. The translation is in `igw`'s connection tracking table (the `conntrack` of `services-nat`), one entry per connection, each with its original and its reply direction:
+
+```bash on:igw
+conntrack -L -p tcp --dport 8080
+```
+
+```text
+tcp      6 105 TIME_WAIT src=10.20.1.10 dst=203.0.113.10 sport=38118 dport=8080 src=203.0.113.10 dst=198.51.100.10 sport=8080 dport=38118 [ASSURED] mark=0 use=1
+tcp      6 107 TIME_WAIT src=203.0.113.10 dst=198.51.100.10 sport=54642 dport=8080 src=10.20.1.10 dst=203.0.113.10 sport=8080 dport=54642 [ASSURED] mark=0 use=1
+```
+
+The ports never change: `38118` on both sides. That is what makes it one to one. And the inbound connection worked without any extra rule, because a public address is reachable from everywhere: in a real cloud, only a security group (lab 4) would stop it.
+
+```quiz
+question: "web1 opens a connection with inet. What source address does the packet have on the link between igw and inet, and where was it changed?"
+choices:
+  - text: "198.51.100.10, rewritten by igw's one-to-one NAT on egress toward the Internet"
+    correct: true
+    why: "web1 only knows 10.20.1.10; igw's eip_out map replaces it with the elastic IP, and the reply's destination is mapped back."
+  - text: "198.51.100.10, set by web1, which holds the public address on eth1"
+    why: "ip addr on web1 shows only 10.20.1.10: the public address lives in the gateway's map, not on any interface."
+  - text: "10.20.1.10, because one-to-one NAT only translates inbound connections"
+    why: "One-to-one NAT works both ways: outbound sources are rewritten too, which is why inet reported 198.51.100.10."
+```
+
+## Part 2 — Associating an elastic IP
+
+`lb` is in the public subnet too, so its port now uses `rt-public`. Yet it still can't reach the Internet:
+
+```show
+title: A route is not enough, an elastic IP is the second half
+text: Simulated, step by step. lb's port already uses rt-public; watch what igw does with its private source address.
+start:
+  ports:
+    vrouter:eth3: {text: "rt-public", tone: ok}
+    igw:eth2: {text: "EIPs: .10 .20", tone: info}
+simulate:
+  - caption: lb opens a connection with inet. rt-public's default route forwards the packet out of eth6 toward igw, with lb's private address 10.20.1.30 as its source.
+    send:
+      - {path: [lb, vrouter, igw], label: "src 10.20.1.30", color: "#e8590c"}
+  - caption: igw looks up 10.20.1.30 in eip_out and finds nothing. There is no public address to translate to, so the forward chain counts the packet and drops it.
+    send:
+      - {from: igw, to: inet, label: "src 10.20.1.30", color: "#c92a2a", drop: "no public address"}
+  - caption: Task 2 associates elastic IP 198.51.100.30 with 10.20.1.30. Only igw's maps change; lb and vrouter are untouched.
+    ports: {igw:eth2: {text: "EIPs: .10 .20 .30", tone: ok}}
+  - caption: The same packet now leaves igw with source 198.51.100.30.
+    send:
+      - {path: [lb, vrouter, igw, inet], label: "src → 198.51.100.30", color: "#e8590c"}
+  - caption: inet can now open connections with 198.51.100.30 as well. igw rewrites the destination to 10.20.1.30 and vrouter delivers it to lb.
+    send:
+      - {path: [inet, igw, vrouter, lb], label: "dst 198.51.100.30 → 10.20.1.30", color: "#c2255c"}
+```
+
+```bash on:lb
+curl -s -m 2 http://203.0.113.10:8080/ || echo no answer
+```
+
+```bash on:igw
+nft list chain ip igw forward
+```
+
+```text
+		counter packets 2 bytes 120 comment "no public address: dropped"
+```
+
+A route to the internet gateway is necessary, not sufficient: the instance needs a public address too. AWS calls a public address you allocate and keep an *elastic IP*; Azure calls it a public IP address resource; Google Cloud, a static external IP address.
+
+**Predict.** Associating an address changes state on which nodes: `lb`, `vrouter`, `igw`? Will `ip addr` on `lb` change?
+
+**Task 2.** Associate the elastic IP `198.51.100.30` with `lb`'s private address `10.20.1.30`: one element in each of `igw`'s maps.
+
+```bash on:igw
+nft add element ip igw eip_in  '{ 198.51.100.30 : 10.20.1.30 }'
+nft add element ip igw eip_out '{ 10.20.1.30 : 198.51.100.30 }'
+```
+
+```vendors
+ios-xe:
+  cmd: ip nat inside source static 10.20.1.30 198.51.100.30
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-addressing/b-ip-addressing/m_iadnat-addr-consv-xe.html
+junos:
+  cmd: |
+    set security nat static rule-set from-isp from zone untrust
+    set security nat static rule-set from-isp rule lb match destination-address 198.51.100.30/32
+    set security nat static rule-set from-isp rule lb then static-nat prefix 10.20.1.30/32
+  doc: https://www.juniper.net/documentation/us/en/software/junos/nat/nat.pdf
+```
+```bash on:inet
+ping -c 2 198.51.100.30
+```
+
+```text
+2 packets transmitted, 2 received, 0% packet loss, time 1035ms
+```
+
+### What happened
+
+Nothing changed on `lb` or on `vrouter`. The association is pure provider state, which is why you can move an elastic IP between instances in seconds, and why a VM that runs a service bound to its public address fails: no interface holds that address.
+
+### What if the private subnet uses the public route table?
+
+A subnet is "public" only because of the table it's associated with. Associate `app1`'s port, `eth4`, with `rt-public` and see whether that is enough to put `app1` on the Internet:
+
+```bash on:vrouter
+ip rule del pref 104
+ip rule add pref 104 iif eth4 lookup rt-public
+ip rule show | grep -E "^10[1-5]:"
+```
+
+```
+101:	from all iif eth1 lookup rt-public
+102:	from all iif eth2 lookup rt-public
+103:	from all iif eth3 lookup rt-public
+104:	from all iif eth4 lookup rt-public
+105:	from all iif eth5 lookup rt-main
+```
+
+Predict: `app1` now has a default route to the internet gateway. Does `inet` answer?
+
+```bash on:app1
+curl -s -m 3 http://203.0.113.10:8080/ || echo no answer
+```
+
+```
+no answer
+```
+
+The packets do leave through `igw`'s attachment, but `app1` has no elastic IP, so `igw` has nothing to translate its private source address to. Its forward chain drops them and counts them; in a fresh lab you see the connection request and its two retries:
+
+```bash on:igw
+nft list chain ip igw forward
+```
+
+```
+table ip igw {
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		ct state established,related accept
+		iifname "eth2" ct status dnat accept comment "inbound, destination is an elastic IP"
+		oifname "eth2" ip saddr @eip_out accept comment "outbound, source has an elastic IP"
+		counter packets 3 bytes 180 comment "no public address: dropped"
+	}
+}
+```
+
+AWS behaves the same way: an instance in a subnet whose route table points at the internet gateway still needs a public or elastic IP address before it can reach the Internet. Put the private association back:
+
+```bash on:vrouter
+ip rule del pref 104
+ip rule add pref 104 iif eth4 lookup rt-main
+```
+
+```quiz
+question: "lb's port already used rt-public, with its default route to the internet gateway. Why couldn't lb reach inet before Task 2?"
+choices:
+  - text: "It had no elastic IP, so igw had nothing to translate its private source address to, and dropped it"
+    correct: true
+    why: "A route to the gateway is necessary but not sufficient; the forward chain's counter on igw counted those drops."
+  - text: "Its route table had no default route"
+    why: "Task 1 associated eth3 with rt-public too, so the packets did reach igw."
+  - text: "The security group on lb blocked outbound traffic"
+    why: "No security group is attached to lb in this series, and outbound is allowed by default anyway."
+```
+
+## The real cloud against what we built
+
+| | AWS | Azure | Google Cloud | This lab |
+|---|---|---|---|---|
+| Route table attached to | subnet (one table each; default: main) | subnet | the network, narrowed by tags | an `ip rule` per VM port |
+| VPC-local route | `local`, automatic | system route for the address space | subnet routes, automatic | rule 10 to `main` |
+| No matching route | dropped | dropped (next hop None) | dropped | rules 901–905, blackhole |
+| Internet path | internet gateway in the table | system route "Internet" by default | default internet gateway route | default via `igw` in `rt-public` |
+| Public address | elastic IP, one-to-one NAT at the gateway | public IP resource | external IP, one-to-one NAT | `eip_in` and `eip_out` maps on `igw` |
+| Check the effective route | `aws ec2 describe-route-tables`, Reachability Analyzer | `az network nic show-effective-route-table` | `gcloud compute routes list`, Connectivity Tests | `ip route get … iif ethN` |
+
+
+<details class="deeper"><summary>Going deeper: how a cloud route table picks one route</summary>
+
+The plain idea is the same as on a router: the most specific prefix wins. AWS calls it the longest prefix match and treats IPv4 and IPv6 routes as independent tables. Its documented order, from strongest to weakest, is:
+
+1. **Longest prefix.** `10.10.2.15/32` beats `10.10.2.0/24`, whatever the targets are.
+2. **Static routes**, the ones you add with a target such as an internet gateway, NAT gateway, network interface, transit gateway, peering connection or gateway endpoint.
+3. **Routes that reference a prefix list.**
+4. **Propagated routes**, in this order: Direct Connect Border Gateway Protocol (BGP) routes, Virtual Private Network (VPN) static routes, VPN BGP routes.
+
+So a propagated VPN route for `172.31.0.0/24` loses to a static route for the same `172.31.0.0/24`, but a propagated `172.31.0.0/25` would win over both, because it is more specific. If two prefix lists overlap with different targets, AWS picks one at random and then keeps that choice.
+
+Azure picks by longest prefix too; when prefixes are equal, a user-defined route beats a BGP route, which beats a system route. A user-defined route with next hop **None** drops the traffic, the same job as this lab's blackhole rules.
+
+In this lab the order is explicit: `ip rule` preferences decide which table is consulted, and inside a table Linux uses the longest prefix match.
+
+</details>
+
+## Verify
+
+```console
+labctl check platform-cloud-vpc-route-tables
+```
+
+Then go on with **Next lab ▶**.
+
+## Security lens
+
+- An elastic IP exposes every port of the VM to the whole Internet unless something filters it; the route table only decides the path. That is the job of security groups (lab 4).
+- A route-table change is invisible from inside the VM. Audit them: AWS CloudTrail records `CreateRoute` and `ReplaceRouteTableAssociation`.
+- Notice abuse: `conntrack -L` on `igw` here, VPC Flow Logs in a real cloud, show who is talking to each public address.
+
+## Further consideration
+
+1. A team runs software that writes its own public address into a configuration file at start-up, using `ip addr`. What will it write in this VPC, and how would you give it the right answer?
+2. Why does one-to-one NAT never run out of ports, while the port translation of the next lab can?
+
+## Reference
+
+- AWS, *Amazon VPC User Guide*: "Route tables" (main and custom tables, subnet association, the local route), "Internet gateways" (one-to-one NAT; the instance knows only its private address), "Elastic IP addresses"
+- [AWS, *Amazon VPC User Guide*, "How route priority works"](https://docs.aws.amazon.com/vpc/latest/userguide/route-tables-priority.html): longest prefix, static over prefix list over propagated routes, IPv4 and IPv6 independent, overlapping prefix lists
+- [Microsoft Learn, *Virtual network traffic routing*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-udr-overview): system routes, user-defined routes, next hop None, selection by longest prefix then user-defined, BGP, system
+- Google Cloud, *Routes* (network-wide routes, tags, priorities) and *IP addresses* (external IP addresses)
+- ip-rule(8), ip-route(8): policy routing by ingress interface, `ip route get`
+- nft(8): maps, `dnat to ip daddr map`, `snat to ip saddr map`

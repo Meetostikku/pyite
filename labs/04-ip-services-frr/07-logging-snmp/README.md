@@ -1,0 +1,1320 @@
+# Watching devices: syslog and SNMP
+
+## Before you start
+
+Do `services-device-management-frr` first: this lab reuses its picture of a router's management
+plane as ordinary Linux programs, and its point that log timestamps are only as good as the clock.
+
+## Scenario
+
+Last month a link to the office failed at 2 a.m. and nobody knew until staff arrived at 8. The
+router had written the failure into its own log, where nobody was looking. You'll fix that: `r1`
+will send its log messages to a central server, answer questions about its counters, and report
+a failed link the moment it happens.
+
+`r1` is a Linux router running FRR. Its monitoring is the standard Linux kit, as on Cumulus Linux
+or SONiC: the system logger `syslogd` collects every program's messages (FRR's included) and
+forwards them, and net-snmp's agent `snmpd` answers SNMP questions. `nms` is the Network
+Management System (NMS): a small syslog receiver and net-snmp's tools and trap receiver. `pc1` is
+a user in the office.
+
+| Node | Role | Interfaces |
+|---|---|---|
+| `pc1` | office user | eth1 `192.168.1.10/24`, gateway `.1` |
+| `r1` | the router you watch (FRR on Linux) | eth1 `192.168.1.1/24` → pc1; eth2 `192.168.2.1/24` → nms |
+| `nms` | log server (udp 514) and Simple Network Management Protocol (SNMP) manager and trap receiver (udp 162) | eth1 `192.168.2.10/24` |
+
+The test secrets in this lab: SNMP communities `lab-ro` and `lab-trap`, and the SNMPv3 user `mon`
+with passwords `mon-auth-pass` and `mon-priv-pass`.
+
+## Concepts for this lab
+
+This section covers what the Parts use. `services-reading-management-plane` goes deeper into
+syslog, the Simple Network Management Protocol (SNMP) and how they compare with streaming telemetry.
+
+### Two ways to know what a router is doing
+
+There are two ways to find out what's happening on five hundred routers, and real networks use
+both:
+
+| | **Push**: the router tells you | **Pull**: you ask the router |
+|---|---|---|
+| What | events: "link down", "login failed" | numbers: counters, states, tables |
+| Protocols here | syslog, SNMP traps | SNMP Get, GetNext |
+| When it arrives | the moment it happens | when the manager next polls |
+| If a packet is lost | the event is gone | the next poll gets the current value anyway |
+
+Both run over the User Datagram Protocol (UDP), with no connection: cheap, and fine when the
+network is healthy, which is exactly when you don't need them most.
+
+### Syslog: one line per event
+
+**Syslog** sends each log message as one UDP datagram to port 514 (Request for Comments, RFC, 5426),
+with no reply and no retry. The receiver doesn't acknowledge anything, so the sender never knows
+whether anyone heard. The message starts with a **priority value (PRI)** that packs two numbers into one:
+`PRI = facility × 8 + severity` (RFC 5424 §6.2.1). To unpack it, divide by 8: the whole part is
+the facility and the remainder is the severity. `<181>` is 22 remainder 5: `local6`, notice.
+
+The eight severities, most severe first: `0` emergency, `1` alert, `2` critical, `3` error,
+`4` warning (a disk filling up), `5` notice (a service started), `6` informational (a routine
+event, such as a neighbour coming up), `7` debug (detailed traces for developers, normally
+switched off).
+
+A filter "informational and above" means numbers **0 to 6**: lower numbers are more severe, which
+trips everyone up once.
+
+### SNMP: managers, agents and a tree of numbers
+
+In SNMP the monitoring server is the **manager** and each router runs an **agent** that answers on
+UDP port 161 and sends traps to the manager's port 162 (RFC 3411). Every value the agent can give
+has an **Object Identifier** (OID), a path of numbers through one worldwide tree; a **Management
+Information Base** (MIB) defines a branch of it. A single value ends in `.0`; a row of a table ends
+in its index, such as the interface number `ifIndex`.
+
+The manager uses a handful of operations (RFC 3416):
+
+| Operation | Who sends it | What it does |
+|---|---|---|
+| GetRequest | manager | read the named OIDs |
+| GetNextRequest | manager | read the next OID after the one named: repeated, it **walks** a branch |
+| GetBulkRequest | manager | many GetNexts in one request (version 2c and 3) |
+| Response | agent | the values, or an error |
+| SNMPv2-Trap | agent | an event, unasked, no reply |
+| InformRequest | agent | an event that the manager must acknowledge |
+| Report | agent | in version 3: discovery, or why a request was refused |
+
+A trap always begins with two values: `sysUpTime.0` (when, in the agent's uptime, in hundredths of
+a second) and `snmpTrapOID.0` (which event). The rest identify what it's about.
+
+```show
+title: Polling versus a trap
+text: "Simulated. The manager polls once a minute; a failure in between is only seen at the next poll, unless the agent sends a trap."
+simulate:
+  - caption: "The manager, nms, polls r1's agent on UDP port 161 for the status of eth1 (ifIndex 16351). The agent answers: up."
+    send:
+      - {from: nms, to: r1, label: "GetRequest ifOperStatus", color: "#1c7ed6", pdu: {proto: SNMP GetRequest, Source IP: "192.168.2.10", Destination IP: "192.168.2.1", Dst port: UDP 161, OID: ifOperStatus.16351}, tag: [OID]}
+      - {from: r1, to: nms, label: "Response: up", color: "#2b8a3e", at: 0.8, pdu: {proto: SNMP Response, OID: ifOperStatus.16351, Value: up(1)}, tag: [Value]}
+  - caption: "Half a minute later the pc1–r1 link fails. Without traps, nms won't find out until its next poll. With traps, r1's agent sends a linkDown to nms's UDP port 162, unasked."
+    links: {r1:eth1: down}
+    ports: {r1:eth1: {text: down, tone: bad}}
+    send:
+      - {from: r1, to: nms, label: "Trap: linkDown, ifIndex 16351", color: "#c92a2a", pdu: {proto: SNMPv2-Trap, Dst port: UDP 162, snmpTrapOID.0: IF-MIB::linkDown, ifIndex: "16351"}, tag: [snmpTrapOID.0, ifIndex]}
+  - caption: "The next poll confirms it: down. Polling alone would have reported the failure up to a minute late."
+    send:
+      - {from: nms, to: r1, label: "next GetRequest", color: "#1c7ed6"}
+      - {from: r1, to: nms, label: "Response: down", color: "#2b8a3e", at: 0.8, pdu: {proto: SNMP Response, OID: ifOperStatus.16351, Value: down(2)}, tag: [Value]}
+```
+
+### Counters, and turning them into a graph
+
+Most of what an NMS draws comes from **counters**: numbers that only go up, such as
+`ifHCInOctets`, bytes received on an interface. A counter alone means nothing; the rate is the
+difference between two polls divided by the time between them. The `HC` ("high capacity") counters
+are 64 bits wide; the old 32-bit ones wrap round to zero after 4,294,967,295 bytes, which a 10 Gbit/s
+link fills in under four seconds.
+
+<details class="deeper"><summary>Going deeper: counter arithmetic, wraps and resets</summary>
+
+**A worked rate.** At 10:00:00 the NMS reads `ifHCInOctets` = 81,920,334; at 10:01:00 it reads
+89,420,334. The difference is 7,500,000 bytes in 60 seconds: 125,000 bytes per second, or
+1 Mbit/s (× 8 bits). Graphs of "interface utilisation" divide that by the interface speed
+(`ifHighSpeed`, in Mbit/s).
+
+**Wraps.** A counter that reaches its maximum starts again at 0. A poller that sees a smaller value
+than last time assumes one wrap and adds 2^32 (or 2^64). That's right only if the counter wrapped
+*once*: a 32-bit byte counter on a busy 10 Gbit/s link wraps several times a minute, and no
+arithmetic can recover how many. That's why the Interfaces MIB (RFC 2863 §3.1.6) says interfaces
+faster than 20 Mbit/s must offer 64-bit byte counters. At a full 10 Gbit/s, a 64-bit byte counter
+wraps after 2^64 × 8 ÷ 10^10 seconds, about 470 years.
+
+**Resets.** A counter also returns to 0 when the agent or the interface restarts. A poller that
+treats that as a wrap draws a huge false spike. The guard is to read `sysUpTime` with every poll
+(it goes backwards on a restart) or `ifCounterDiscontinuityTime` (it changes when an interface's
+counters were reset).
+
+**Types matter.** SNMP marks each value's type: `Counter32` and `Counter64` only go up and are
+meaningless alone; `Gauge32` (such as `ifHighSpeed`) is a current level you can graph directly;
+`TimeTicks` counts hundredths of a second.
+
+</details>
+
+### Three versions, three kinds of protection
+
+| Version | Who may ask | Protection |
+|---|---|---|
+| SNMPv1, v2c | anyone who knows the **community** string | none: the community is in clear text in every packet |
+| SNMPv3, `authNoPriv` | a named user with an authentication key | each packet signed, replays refused |
+| SNMPv3, `authPriv` | the same | signed and encrypted |
+
+SNMPv3's **User-based Security Model** (USM, RFC 3414) also adds discovery: before the first real
+request, the manager sends an empty one and the agent answers with a **Report** carrying its engine
+ID, boot count and clock, which every later message must match.
+
+## Part 1 — Syslog: every message, one place
+
+### The problem
+
+Every router keeps a log: interfaces going up and down, logins, protocol neighbours lost. On one
+router you can read it. On five hundred you can't, and the log you need is on the router that just
+crashed. The answer is old and simple: send a copy of every message, as it's written, to a server
+that keeps them all.
+
+**Syslog** is that copy. Each message is one User Datagram Protocol (UDP) packet to port 514, with
+no reply and no retry (Request for Comments (RFC) 5426). It's like a ship's radio operator reading
+out each event as it happens: cheap and instant, but if nobody's listening, or the message is lost
+in noise, it's gone.
+
+### Two programs, one pipe
+
+On a Linux router, logging is two jobs done by two programs:
+
+1. **Each program writes its messages to the local logger.** FRR's daemons (`zebra`, `bgpd`,
+   `ospfd` and the rest) can write to a file, to the screen, or to syslog. You choose with FRR's
+   `log syslog <level>` and `log facility <name>` commands.
+2. **The system logger, `syslogd`, collects every program's messages** from the local socket
+   `/dev/log`, writes them to `/var/log/messages`, and, if told to, forwards each one to a remote
+   server. On `r1` that's BusyBox's small `syslogd`; Cumulus Linux and SONiC use `rsyslog`, which
+   does the same job with more filters.
+
+```mermaid
+flowchart LR
+  Z["zebra, bgpd, … (FRR)<br/>log syslog informational"] --> D["/dev/log"]
+  O["other programs<br/>(sshd, logger, …)"] --> D
+  D --> S["syslogd"]
+  S --> F["/var/log/messages<br/>(on r1)"]
+  S -->|"udp 514"| N["nms<br/>/var/log/remote.log"]
+```
+
+Both steps matter. If FRR doesn't log to syslog, `syslogd` has nothing of FRR's to forward. If
+`syslogd` doesn't forward, every message stays on `r1`.
+
+```show
+title: From zebra to nms
+text: "Inside r1: FRR's daemons and other programs write to the local logger, and syslogd forwards a copy."
+simplifies: "r1's programs are drawn as separate boxes; really they're processes on one machine, talking through the /dev/log socket."
+stage:
+  nodes:
+    zebra: {at: [40, 40], kind: host, label: zebra (FRR)}
+    logger: {at: [40, 220], kind: host, label: logger / sshd}
+    sysl: {at: [280, 130], kind: switch, label: syslogd on r1}
+    nms: {at: [520, 130], kind: host, label: nms 192.168.2.10}
+  links: [{zebra-sysl: /dev/log}, {logger-sysl: /dev/log}, {sysl-nms: udp 514}]
+simulate:
+  - caption: "logger writes a local6.notice message to /dev/log. syslogd keeps a copy in /var/log/messages (-L) and forwards one to nms (-R)."
+    send:
+      - {from: logger, to: sysl, label: "local6.notice", color: "#1c7ed6"}
+      - path: [sysl, nms]
+        label: "<181>"
+        color: "#1c7ed6"
+        at: 0.8
+        pdu: {proto: Syslog (RFC 3164), Dest port: "514", PRI: "<181>", Tag: "root:", Message: "r1: remote logging to nms is on"}
+        tag: [PRI, Tag]
+  - caption: "zebra writes only if FRR's log syslog level allows it. At informational, a debug message is never written, so syslogd has nothing to forward."
+    send:
+      - {from: zebra, to: sysl, label: "debug", color: "#c92a2a", drop: "log syslog informational"}
+  - caption: "If syslogd ran without -R, every message would stop here, in r1's own file. Both steps must be on."
+    ports: {sysl:nms: {text: needs -R, tone: warn}}
+```
+
+### What a message says
+
+A message starts with a number in angle brackets, the **PRI** (Priority value). It packs two things into
+one number: PRI = facility × 8 + severity (RFC 5424 §6.2.1).
+
+- The **facility** says which part of the system wrote it: `auth` (4) for logins, `user` (1) for
+  ordinary programs, `local0` to `local7` (16 to 23) for whatever the owner chooses. You'll put FRR
+  on `local6`, so a server can sort routing messages from everything else.
+- The **severity** says how bad it is, from 0 (emergency) to 7 (debug). Each program chooses the
+  severity of each message it writes.
+
+Severities 0 to 3 (emergency, alert, critical, error) are the ones that page someone at night.
+A filter like "informational and above" means severities 0 to 6: everything except debug.
+
+BusyBox `syslogd` forwards in the older Berkeley Software Distribution (BSD) format (RFC 3164): a
+line of text, each part separated by a space. One message from `r1`, taken apart:
+
+| Part | In this message | Meaning |
+|---|---|---|
+| priority | `<181>` | facility × 8 + severity: 22 × 8 + 5 |
+| timestamp | `Dec  1 02:47:27` | month, day and time; no year, no time zone, no fractions of a second |
+| tag | `root:` | who wrote it: a program name and often its process ID, such as `zebra[42]:` |
+| message | `r1: remote logging to nms is on` | the text |
+
+There's no host name in it: BusyBox leaves it out when it forwards. `nms` knows the sender only
+from the packet's source address, which its receiver writes before each line (`from 192.168.2.1`).
+
+```mermaid
+block-beta
+  columns 4
+  P["#60;181#62;<br/>priority: facility 22 × 8 + severity 5"] T["Dec  1 02:47:27<br/>timestamp: no year or time zone"] G["root:<br/>tag: who wrote it"] M["r1: remote logging to nms is on<br/>message: the text"]
+```
+
+<details class="deeper"><summary>Going deeper: the two syslog formats</summary>
+
+The BSD format (RFC 3164) is `<PRI>Mmm dd hh:mm:ss host tag: text`, with no year and no time zone;
+many senders, BusyBox among them, leave out the host too. RFC 5424 adds a version number, a full
+timestamp with time zone and fractions of a second, the host name, the program and process as
+separate fields, and optional structured data in square brackets. `rsyslog` sends RFC 5424 when
+you ask it to, which is why most production Linux routers forward in that format.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: losing log messages, and noticing</summary>
+
+Over UDP, a syslog message is lost without a trace when a queue overflows, a link drops, or the
+server is busy. Three things help:
+
+- **Sequence numbers.** RFC 5424 defines a structured-data element `[meta sequenceId="1234"]`
+  that counts messages from 1 upward. A gap at the server proves loss. Not every sender includes it.
+- **A reliable transport.** Syslog over the Transmission Control Protocol, TCP (RFC 6587), or over
+  Transport Layer Security, TLS (RFC 5425, port 6514), gets an
+  acknowledgement for every byte. The new risk: if the server stops reading, the sender's buffer
+  fills, and it must either drop messages or block the program that's logging. Good senders keep a
+  disk queue.
+- **Two servers.** Most devices can send every message to several destinations.
+
+Rate is the other problem. One flapping interface can log hundreds of lines a second. Devices limit
+their own output, and log servers keep counts per host and program so a sudden burst stands out
+instead of hiding everything else.
+
+</details>
+
+```show
+title: Log messages leaving r1
+text: "Live on r1 eth2, after Task 1. One packet per message, all one way: nms never answers."
+live:
+  link: r1:eth2
+  filter: udp port 514
+  label: syslog
+```
+
+**Task 1.** On `r1`, send every log message to `192.168.2.10` over UDP port 514, and have FRR log
+to syslog at severity informational and above, with facility `local6`.
+
+First the system logger. BusyBox `syslogd` takes its settings on the command line, so stop it and
+start it again with `-R` (remote server) and `-L` (keep a local copy too):
+
+```bash on:r1
+pkill -x syslogd; while pgrep -x syslogd >/dev/null; do sleep 0.2; done
+syslogd -L -R 192.168.2.10:514 -O /var/log/messages
+```
+
+Restart `syslogd` **before** you change FRR's logging: a program that was already writing to the
+old `syslogd` keeps its old connection, and its messages go nowhere until it reconnects. Then
+FRR:
+
+```on:r1
+configure terminal
+log syslog informational
+log facility local6
+end
+show logging
+```
+
+```vendors
+junos:
+  cmd: set system syslog host 192.168.2.10 any info
+  doc: https://www.juniper.net/documentation/us/en/software/junos/network-mgmt/topics/topic-map/system-logging-on-a-single-chassis-system.html
+ios-xe:
+  cmd: |
+    logging host 192.168.2.10
+    logging trap informational
+    logging facility local6
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/syst-mgmt/b-system-management/m_sm-message-logging.html
+```
+
+`show logging` lists each FRR daemon with `Syslog logging: level informational, facility local6`.
+Send a test message with the standard `logger` tool, then read what arrived, or press **nms: the
+last log messages** in **Tests**:
+
+```bash on:r1
+logger -p local6.notice "r1: remote logging to nms is on"
+```
+
+```bash on:nms
+tail -n 5 /var/log/remote.log
+```
+
+```text
+02:47:27 from 192.168.2.1: <181>Dec  1 02:47:27 root: r1: remote logging to nms is on
+```
+
+`<181>` is 22 × 8 + 5: `local6`, notice, the facility and severity you asked `logger` for.
+
+**Predict:** you're about to pull the pc1–r1 cable. What will arrive at `nms`?
+
+Pull it, wait five seconds, and put it back. Right-click the link on the topology, or:
+
+```console
+labctl link services-logging-snmp-frr pc1:eth1 down
+labctl link services-logging-snmp-frr pc1:eth1 up
+```
+
+```bash on:nms
+tail -n 5 /var/log/remote.log
+```
+
+### What happened
+
+Nothing new arrived. The link went down and up, and `zebra`, FRR's interface manager, noticed
+both, but FRR writes interface changes only as **debug** messages, and only when you switch that
+debug on. Your filter, informational and above, drops severity 7. Other routers decide
+differently: SR Linux and Cisco routers write a link going down as a warning (severity 4) without
+being asked. Which events a device logs, and at what severity, is the vendor's choice, so check
+before you build alarms on syslog.
+
+Turn the debug on, let severity 7 through, and pull the cable again:
+
+```on:r1
+configure terminal
+log syslog debugging
+end
+debug zebra events
+```
+
+```bash on:nms
+grep -E "ZEBRA_INTERFACE_(UP|DOWN)" /var/log/remote.log
+```
+
+```text
+02:50:01 from 192.168.2.1: <183>Dec  1 02:50:01 zebra[42]: [SBFM4-2P25V] MESSAGE: ZEBRA_INTERFACE_DOWN eth1 vrf default(0)
+02:50:11 from 192.168.2.1: <183>Dec  1 02:50:11 zebra[42]: [V6YM8-PV4KB] MESSAGE: ZEBRA_INTERFACE_UP eth1 vrf default(0)
+```
+
+`<183>` is 22 × 8 + 7: `local6`, debug. The tag is `zebra[42]`, the program and its process ID,
+and `[SBFM4-2P25V]` is FRR's unique ID for that message, the same on every FRR router, so a
+server can match on it instead of the wording. Now run `wc -l /var/log/remote.log` on `nms`: one
+cable pull also sent a burst of other debug lines about the routing table being updated. That's
+why debug stays off in production. Put it back:
+
+```on:r1
+no debug zebra events
+configure terminal
+log syslog informational
+end
+```
+
+The real answer to "tell me when a link fails" is the next two Parts: SNMP watches interface
+state as a number, and sends a trap when it changes.
+
+```show
+title: A cable pull that logs nothing, then debug
+text: "Simulated, after Task 1. The pc1–r1 cable fails twice: first with FRR at informational, then with debug zebra events on."
+simulate:
+  - caption: "The cable fails at r1's eth1. zebra notices, but FRR writes interface changes only as debug messages, and only when that debug is on. Nothing reaches nms."
+    links: {"r1:eth1": down}
+  - caption: "The cable returns. With log syslog debugging and debug zebra events, the next pull is written at severity 7."
+    links: {"r1:eth1": up}
+  - caption: "Pull again: zebra's ZEBRA_INTERFACE_DOWN arrives as <183>, local6 debug, with FRR's message ID. A burst of other debug lines follows, which is why debug stays off in production."
+    links: {"r1:eth1": down}
+    send:
+      - path: [r1, nms]
+        label: "<183> INTERFACE_DOWN"
+        color: "#1c7ed6"
+        pdu: {proto: Syslog (RFC 3164), PRI: "<183>", Severity: 7 (debug), Tag: "zebra[42]:", Msg ID: "[SBFM4-2P25V]", Message: ZEBRA_INTERFACE_DOWN eth1}
+        tag: [PRI, Message]
+      - {path: [r1, nms], label: "debug burst", color: "#868e96", at: 0.6}
+```
+
+```quiz
+question: "zebra's message arrived as <183>. What does that number say?"
+choices:
+  - text: "Facility 22 (local6), severity 7 (debug)"
+    correct: true
+    why: "183 = 22 × 8 + 7. You set local6 with log facility, and interface changes are debug in FRR."
+  - text: "Facility 18, severity 3 (error)"
+    why: "That reads the digits. PRI is facility × 8 + severity, so divide by 8."
+  - text: "Severity 183, the lowest priority"
+    why: "Severity only goes from 0 to 7; PRI packs facility and severity together."
+```
+
+```quiz
+question: "After Task 1 you pulled the pc1–r1 cable and nothing new arrived at nms. Why?"
+choices:
+  - text: "FRR writes interface changes only as debug messages, and r1 was logging informational and above"
+    correct: true
+    why: "Which events a device logs, and at what severity, is the vendor's choice. SR Linux logs the same event as a warning."
+  - text: "syslogd wasn't forwarding"
+    why: "It was: logger's test message arrived. The message was never written in the first place."
+  - text: "nms drops messages about interfaces"
+    why: "nms writes everything it receives; nothing was sent."
+```
+
+```quiz
+question: "nms is down for a minute while r1 sends syslog over UDP. What happens to those messages?"
+choices:
+  - text: "They're lost for good: syslog over UDP has no reply and no retry"
+    correct: true
+    why: "Like a radio operator with nobody listening. TCP or TLS transports add reliability."
+  - text: "r1 queues them and resends when nms answers"
+    why: "Nothing tells r1 that nms is down: it never expects an answer."
+  - text: "nms asks r1 for the missing ones later"
+    why: "nms doesn't know they existed; there are no sequence numbers to spot a gap."
+```
+
+## Part 2 — SNMP: asking for numbers
+
+### The problem
+
+Logs tell you what happened. They don't tell you how full a link is, or how fast its error counter
+is climbing. For that, a monitoring server asks every router, every minute or so, for its
+counters, and draws graphs.
+
+**SNMP** is the protocol for those questions (RFC 3411 §3). The NMS is the **manager**; each router
+runs an **agent** on UDP port 161. The manager sends a **GetRequest** naming the values it wants,
+and the agent answers with a **Response** (RFC 3416 §4.2).
+
+```show
+title: One SNMP question and its answer
+text: "Simulated, after Task 2. nms asks r1 for its name."
+simulate:
+  - caption: "nms, the manager, sends a GetRequest to UDP port 161 on r1, naming the OID it wants and carrying the community."
+    send:
+      - path: [nms, r1]
+        label: "GetRequest sysName.0"
+        color: "#1c7ed6"
+        pdu: {proto: SNMPv2c GetRequest, Destination IP: 192.168.2.1, Dest port: "161", Community: lab-ro, OID: .1.3.6.1.2.1.1.5.0}
+        tag: [Community, OID]
+  - caption: "r1's agent knows the community, finds the value and answers with a Response: the same OID and its value."
+    send:
+      - path: [r1, nms]
+        label: "Response: r1"
+        color: "#2b8a3e"
+        pdu: {proto: SNMPv2c Response, Source port: "161", OID: .1.3.6.1.2.1.1.5.0, Value: "STRING: r1"}
+        tag: [Value]
+```
+
+### How a value is named
+
+Every value has an address in one worldwide tree, an **Object Identifier (OID)**. A **Management
+Information Base (MIB)** is a document that defines one branch of that tree: what each value means
+and its type. For example, `sysName.0` from SNMPv2-MIB (RFC 3418) is:
+
+| Number | 1 | 3 | 6 | 1 | 2 | 1 | 1 | 5 | 0 |
+|---|---|---|---|---|---|---|---|---|---|
+| Name | iso | org | dod | internet | mgmt | mib-2 | system | sysName | the one instance |
+
+A value that exists once ends in `.0`. A table row ends in its index instead: the Interfaces MIB
+(IF-MIB, RFC 2863) numbers interfaces by `ifIndex`, so `ifName.16351` is one interface's name.
+
+A **walk** reads a whole branch. The manager sends **GetNextRequest** ("what comes after this
+OID?") again and again until the answers leave the branch. It's like reading a phone book by
+asking, each time, "who's the next name after this one?"
+
+<details class="deeper"><summary>Going deeper: how a walk knows where it is, and the interface tables</summary>
+
+OIDs are ordered **lexicographically**, number by number: `1.3.6.1.2.1.2.2.1.2.1` comes before
+`1.3.6.1.2.1.2.2.1.2.2`, which comes before `1.3.6.1.2.1.2.2.1.3.1`. GetNext returns the first
+OID *after* the one asked, whatever branch it's in. So a walk of a table goes down one column for
+every row, then on to the next column; the manager stops when the returned OID no longer starts
+with the branch it asked for. When there's nothing after it at all, the agent answers
+`endOfMibView`.
+
+**GetBulk** asks for many GetNexts at once: `max-repetitions` 20 returns the next 20 OIDs in one
+Response, so a 60-row column is three round trips instead of sixty. A large `max-repetitions` can
+make a Response too big for one UDP datagram; the agent then truncates it, and some old agents
+answer `tooBig`.
+
+The interface data lives in two tables, both indexed by `ifIndex`:
+
+| Table | OID | Useful columns |
+|---|---|---|
+| `ifTable` (the original) | `1.3.6.1.2.1.2.2` | `ifDescr`, `ifType`, `ifAdminStatus`, `ifOperStatus`, 32-bit `ifInOctets`, `ifInErrors` |
+| `ifXTable` (RFC 2863) | `1.3.6.1.2.1.31.1.1` | `ifName`, 64-bit `ifHCInOctets` and `ifHCOutOctets`, `ifHighSpeed`, `ifAlias` (the description you typed) |
+
+`ifAdminStatus` is what the operator asked for (`1` up, `2` down); `ifOperStatus` is what the
+link is doing (`1` up, `2` down, `5` dormant, `7` lowerLayerDown). Admin up with oper down is the
+"something broke" combination monitoring systems alarm on.
+
+</details>
+
+```show
+title: Walking ifName on a Linux router
+text: "Simulated. nms reads the ifName branch with repeated GetNext requests."
+tables:
+  "nms: walk result":
+    columns: [OID, value]
+    rows: []
+simulate:
+  - caption: "GetNext ifName: r1 answers with the first row, ifName.1. On Linux, ifIndex is the kernel's interface number, and lo is always 1."
+    send:
+      - path: [nms, r1]
+        label: "GetNext ifName"
+        color: "#1c7ed6"
+        pdu: {proto: SNMPv2c GetNextRequest, OID: IF-MIB::ifName}
+      - {path: [r1, nms], label: "ifName.1 = lo", color: "#2b8a3e", at: 0.8}
+    tables: {"nms: walk result": {set: [[ifName.1, lo]]}}
+  - caption: "GetNext ifName.1, then .2 and on: the kernel's own tunnel devices, gre0 up to tunl0 (ifName.5)."
+    send:
+      - {path: [nms, r1], label: "GetNext ifName.1", color: "#1c7ed6"}
+      - {path: [r1, nms], label: "ifName.2 = gre0", color: "#2b8a3e", at: 0.8}
+    tables: {"nms: walk result": {set: [[ifName.2 … .5, "gre0 … tunl0"]]}}
+  - caption: "After .5 the next row is ifName.16348, eth0: the host has numbered many interfaces before r1's. Then eth1 (16351) and eth2 (16352)."
+    send:
+      - path: [nms, r1]
+        label: "GetNext ifName.16348"
+        color: "#1c7ed6"
+        pdu: {proto: SNMPv2c GetNextRequest, OID: IF-MIB::ifName.16348}
+      - {path: [r1, nms], label: "ifName.16351 = eth1", color: "#2b8a3e", at: 0.8}
+    tables: {"nms: walk result": {set: [[ifName.16348, eth0], [ifName.16351, eth1], [ifName.16352, eth2]]}}
+  - caption: "The next answer is outside ifName, so the walk stops: eight rows."
+    send:
+      - {path: [nms, r1], label: "GetNext ifName.16352", color: "#1c7ed6"}
+      - {path: [r1, nms], label: "next branch: stop", color: "#868e96", at: 0.8}
+```
+
+```mermaid
+sequenceDiagram
+  participant N as nms (manager)
+  participant R as r1 (agent)
+  N->>R: GetNext ifName
+  R->>N: ifName.1 = lo
+  N->>R: GetNext ifName.1
+  R->>N: ifName.2 = gre0
+  Note over N,R: … until the next OID is outside ifName
+```
+
+### Who may ask: communities
+
+SNMP version 2c (RFC 1901) has one check: the request carries a **community** string, and the
+agent answers only if it knows it. An agent that doesn't know the community stays silent: no error,
+just a timeout.
+
+```show
+title: A wrong community gets silence
+text: "Simulated, after Task 2. Two requests: one with lab-ro, one with a guess."
+simulate:
+  - caption: "With the community lab-ro, r1 answers."
+    send:
+      - {path: [nms, r1], label: "GetRequest · lab-ro", color: "#1c7ed6"}
+      - {path: [r1, nms], label: "Response", color: "#2b8a3e", at: 0.8}
+  - caption: "With a community r1 doesn't know, the agent sends nothing back: no error, no hint. The manager waits and times out."
+    send:
+      - path: [nms, r1]
+        label: "GetRequest · guess"
+        color: "#c92a2a"
+        drop: "unknown community"
+        pdu: {proto: SNMPv2c GetRequest, Community: secret123, OID: sysName.0}
+        tag: [Community]
+```
+
+### r1's agent
+
+FRR doesn't answer SNMP itself. On `r1`, net-snmp's agent `snmpd` does, reading
+`/etc/snmp/snmpd.conf`. The lab started it with a short file taken from net-snmp's example
+configuration; read it:
+
+```bash on:r1
+cat /etc/snmp/snmpd.conf
+```
+
+| Line | What it does |
+|---|---|
+| `agentAddress udp:127.0.0.1:161` | listen only on the router itself: nobody outside can ask yet |
+| `view systemonly included .1.3.6.1.2.1.1` | a **view**: a set of OID branches, here the `system` group (and the host uptime) |
+| `rocommunity public default -V systemonly` | community `public`, read-only, from any address, limited to that view |
+| `sysLocation`, `sysContact` | two values you can read back over SNMP |
+| `iquerySecName`, `rouser internalUser`, `linkUpDownNotifications yes` | the agent's own checks of itself; Part 3 uses them |
+
+`snmpd` reads its file only when it starts, so every change below ends with a restart. The lab
+gives you a small helper for that, `snmpd-ctl stop|start|restart`, which waits until the old
+process has gone before starting the new one.
+
+```show
+title: An SNMP get on the wire
+text: "Live on r1 eth2, after Task 2. A GetRequest from nms and a Response from r1, on udp 161."
+live:
+  link: r1:eth2
+  filter: udp port 161
+  label: SNMP
+```
+
+**Predict:** r1 has interfaces eth1 and eth2. When you walk `ifName`, which index numbers do you
+expect, and how many rows?
+
+**Task 2.** On `r1`, have `snmpd` listen on `192.168.2.1` as well as `127.0.0.1`, and give it a
+read-only community `lab-ro` that only the operations network `192.168.2.0/24` may use.
+
+```bash on:r1
+sed -i 's|^agentAddress.*|agentAddress  udp:127.0.0.1:161,udp:192.168.2.1:161|' /etc/snmp/snmpd.conf
+echo 'rocommunity lab-ro 192.168.2.0/24' >> /etc/snmp/snmpd.conf
+snmpd-ctl restart
+```
+
+```vendors
+ios-xe:
+  cmd: snmp-server community lab-ro RO
+  doc: https://www.cisco.com/c/en/us/support/docs/switches/catalyst-9500-series-switches/224891-configure-snmpv2c-v3-on-catalyst-9000.html
+```
+
+Ask four values, then walk two branches (also in **Tests**):
+
+```bash on:nms
+snmpget -v2c -c lab-ro 192.168.2.1 sysName.0 sysUpTime.0 sysDescr.0 sysLocation.0
+snmpget -v2c -c lab-ro -On 192.168.2.1 sysName.0
+snmpwalk -v2c -c lab-ro 192.168.2.1 IF-MIB::ifName
+snmpwalk -v2c -c lab-ro 192.168.2.1 IF-MIB::ifHCInOctets
+```
+
+```text
+SNMPv2-MIB::sysName.0 = STRING: r1
+DISMAN-EVENT-MIB::sysUpTimeInstance = Timeticks: (416) 0:00:04.16
+SNMPv2-MIB::sysDescr.0 = STRING: Linux r1 6.8.0-151-generic #151-Ubuntu SMP PREEMPT_DYNAMIC … aarch64
+SNMPv2-MIB::sysLocation.0 = STRING: comms room
+.1.3.6.1.2.1.1.5.0 = STRING: r1
+IF-MIB::ifName.1 = STRING: lo
+IF-MIB::ifName.2 = STRING: gre0
+IF-MIB::ifName.3 = STRING: gretap0
+IF-MIB::ifName.4 = STRING: erspan0
+IF-MIB::ifName.5 = STRING: tunl0
+IF-MIB::ifName.16348 = STRING: eth0
+IF-MIB::ifName.16351 = STRING: eth1
+IF-MIB::ifName.16352 = STRING: eth2
+```
+
+### What happened
+
+`-On` shows the OID as numbers: `.1.3.6.1.2.1.1.5.0`, the path in the table above. net-snmp printed
+names because it has the MIB files; r1 only ever sent numbers. `sysUpTime` counts hundredths of a
+second since the agent started: 4 seconds, because you just restarted it. `sysDescr` is the Linux
+kernel's own description (`uname -a`).
+
+The walk has eight rows, not two. On Linux, `ifIndex` is the kernel's interface number, the one
+`ip link` prints first. `lo` is always 1. Rows 2 to 5 are tunnel devices the kernel creates on its
+own. `eth0` to `eth2` have large numbers because the kernel numbers interfaces across the whole
+machine, and the lab's host has made many interfaces before these. That count grows every time a
+lab starts, so your numbers differ from the ones here (eth1 was `16351` in this run and `9904` in
+another). Check one on `r1`:
+
+```bash on:r1
+cat /sys/class/net/eth1/ifindex
+ip -s link show eth1
+```
+
+`16351` in this run (yours is likely different), and the `RX: bytes` under it is the number SNMP returns as `ifHCInOctets.16351`: the agent
+reads the kernel's own counter. That 64-bit byte counter is what an NMS asks for twice, subtracts,
+and divides by the interval to draw a traffic graph.
+
+### What if you guess the community?
+
+Be an attacker on the operations network. Press **nms: SNMP get with the community public** in
+**Tests**. r1 answers `STRING: r1`. You never configured `public`: it's in net-snmp's example
+configuration, and Task 2 opened the agent on an address anyone on `192.168.2.0/24` (and anyone
+routed to it) can reach. Now ask for something outside the view:
+
+```bash on:nms
+snmpget -v2c -c public 192.168.2.1 IF-MIB::ifName.1
+```
+
+```text
+IF-MIB::ifName.1 = No Such Object available on this agent at this OID
+```
+
+The view `systemonly` limits `public` to the `system` group, so it can't read interfaces. That
+still tells an attacker the router's name, its exact kernel version and where it is. `public` is
+the default on many devices, and scanners try it first. Keep this in mind for Part 4.
+
+```show
+title: What public can and can't read
+text: "Simulated, after Task 2. An attacker on the operations network tries the factory community."
+simulate:
+  - caption: "GetRequest sysName.0 with community public. It's in net-snmp's example file, limited to the view systemonly, and the agent now listens on 192.168.2.1. r1 answers."
+    send:
+      - path: [nms, r1]
+        label: "GetRequest · public"
+        color: "#c92a2a"
+        pdu: {proto: SNMPv2c GetRequest, Community: public, OID: sysName.0}
+        tag: [Community, OID]
+      - {path: [r1, nms], label: "STRING: r1", color: "#2b8a3e", at: 0.8}
+  - caption: "GetRequest ifName.1 with public. ifName is outside the systemonly view, so r1 answers No Such Object."
+    send:
+      - path: [nms, r1]
+        label: "GetRequest ifName.1"
+        color: "#c92a2a"
+        pdu: {proto: SNMPv2c GetRequest, Community: public, OID: IF-MIB::ifName.1}
+      - {path: [r1, nms], label: "noSuchObject", color: "#868e96", at: 0.8}
+  - caption: "Even the view leaks r1's name, its exact kernel version (sysDescr) and its location. Task 4 removes public."
+```
+
+```quiz
+question: "snmpwalk IF-MIB::ifName returns eight rows, from ifName.1 (lo) to ifName.16352 (eth2). How did nms get them?"
+choices:
+  - text: "With repeated GetNext requests, each asking for the OID after the last answer, until one fell outside ifName"
+    correct: true
+    why: "A walk is a chain of GetNexts; the manager doesn't need to know the indexes in advance."
+  - text: "With one GetRequest for the whole table"
+    why: "A Get names exact OIDs; the manager doesn't know 16351 exists until a GetNext reveals it."
+  - text: "r1 pushed the table after Task 2"
+    why: "Agents only push traps; table reads are always the manager asking."
+```
+
+```quiz
+question: "On r1, eth1's ifIndex is 16351. Where does that number come from?"
+choices:
+  - text: "The Linux kernel's own interface number, the one ip link prints and /sys/class/net/eth1/ifindex holds"
+    correct: true
+    why: "net-snmp reads the kernel's table; the host had numbered many interfaces before these."
+  - text: "snmpd numbers interfaces from 16000 upward"
+    why: "lo is 1 and the tunnels are 2 to 5; the agent just reports the kernel's numbers."
+  - text: "FRR assigns it"
+    why: "FRR uses the kernel's interfaces; neither FRR nor snmpd chooses the index."
+```
+
+```quiz
+question: "nms sends a GetRequest with the wrong community. What does it get back?"
+choices:
+  - text: "Nothing: the agent stays silent and the request times out"
+    correct: true
+    why: "An SNMPv2c agent gives no error for an unknown community, so a guesser learns nothing from the reply."
+  - text: "An error saying the community is wrong"
+    why: "That would confirm the agent exists and help a guesser; v2c just stays quiet."
+  - text: "The value, with a warning"
+    why: "The community is the only check in v2c; without it, there's no answer at all."
+```
+
+## Part 3 — Traps: the router speaks first
+
+### The problem
+
+Polling every minute means a failure can go unseen for a minute. Polling every second, on five
+hundred routers, is a lot of questions with the same answer. So SNMP also lets the agent speak
+first: a **trap** is a message the agent sends, unasked, to UDP port 162 when something happens
+(RFC 3416 §4.2.6).
+
+```show
+title: A failed link becomes a trap
+text: "Simulated. The cable to pc1 fails; within five seconds r1 tells nms without being asked."
+simulate:
+  - caption: "nms polls r1 once a minute on UDP port 161, and r1 answers. Between polls, nms knows nothing."
+    send:
+      - {from: nms, to: r1, label: "GetRequest (every minute)", color: "#1c7ed6", pdu: {proto: SNMP GetRequest, Destination IP: "192.168.2.1", Dst port: UDP 161}, tag: [Dst port]}
+      - {from: r1, to: nms, label: "Response", color: "#2b8a3e", at: 1}
+  - caption: "The pc1–r1 cable fails, seconds after a poll. r1 doesn't wait to be asked: its agent sends a trap to nms's UDP port 162 (on this router within five seconds, as the next section explains)."
+    links: {r1:eth1: down}
+    ports: {r1:eth1: {text: down, tone: bad}}
+    send:
+      - {from: r1, to: nms, label: "Trap: linkDown", color: "#c92a2a", pdu: {proto: SNMPv2-Trap, Source IP: "192.168.2.1", Destination IP: "192.168.2.10", Dst port: UDP 162, snmpTrapOID.0: IF-MIB::linkDown}, tag: [Dst port, snmpTrapOID.0]}
+```
+
+A trap carries a list of values. The first two are always the same (RFC 3416 §4.2.6):
+
+| Value | What it says | Example |
+|---|---|---|
+| `sysUpTime.0` | when, in the agent's own uptime | `(1501) 0:00:15.01` |
+| `snmpTrapOID.0` | which event, as an OID | `IF-MIB::linkDown` |
+| then the event's own values | the details | `ifName.16351 = eth1` |
+
+A trap gets no reply, so a lost one is lost for good. An **InformRequest** is the acknowledged
+version; the agent resends until the manager answers.
+
+<details class="deeper"><summary>Going deeper: the standard traps, and version 1's different shape</summary>
+
+The generic events every agent may send have fixed OIDs under `1.3.6.1.6.3.1.1.5` (RFC 3418 and
+RFC 2863):
+
+| Trap | OID ending | Meaning | Extra values |
+|---|---|---|---|
+| `coldStart` | `.1` | the agent started, its configuration may have changed | none |
+| `warmStart` | `.2` | the agent restarted, configuration unchanged | none |
+| `linkDown` | `.3` | an interface's operational status left `up` | `ifIndex`, `ifAdminStatus`, `ifOperStatus` |
+| `linkUp` | `.4` | an interface came up | the same three |
+| `authenticationFailure` | `.5` | a request arrived with a wrong community | none |
+
+The admin status in a linkDown is what tells you *why*: admin `down` means someone shut it, admin
+`up` with oper `down` means it failed.
+
+SNMPv1 traps (RFC 1157) have a different layout: an `enterprise` OID, the agent's address inside
+the message, a `generic-trap` number from 0 to 6 (coldStart is 0, linkDown 2, and 6 means "see the
+specific number") and a `specific-trap` number. RFC 3584 defines how to translate between the two,
+which is why net-snmp prints a v1 linkDown and a v2c one the same way.
+
+A trap is sent once. Over UDP, on a network that's failing, that's when it's most likely to be lost,
+so monitoring systems don't rely on traps alone: a periodic poll catches whatever a lost trap
+missed.
+
+</details>
+
+```show
+title: Trap versus inform
+text: "Simulated. The same linkDown event sent two ways, and the first copy is lost both times."
+simulate:
+  - caption: "A trap goes to UDP port 162 on nms. It's lost on the way, and r1 never knows: no reply was expected."
+    send:
+      - {path: [r1, nms], label: "Trap: linkDown", color: "#c92a2a", drop: "lost"}
+  - caption: "An InformRequest is also lost, but r1 is waiting for an answer. When none comes, it resends."
+    send:
+      - {path: [r1, nms], label: "Inform: linkDown", color: "#1c7ed6", drop: "lost"}
+      - {path: [r1, nms], label: "Inform (resent)", color: "#1c7ed6", at: 1.2}
+  - caption: "nms answers with a Response, and r1 stops resending. The cost: r1 must keep each inform until it's acknowledged."
+    send:
+      - {path: [nms, r1], label: "Response", color: "#2b8a3e"}
+```
+
+### How net-snmp notices a link change
+
+Routers with their own SNMP agent send `linkDown` the instant the hardware reports it. net-snmp is
+a general agent for any Linux machine, so it does it differently: it **polls its own interface
+table** and sends a trap when a value changes. That's the `iquerySecName` and `rouser internalUser`
+lines: the agent asks itself questions, as the user `internalUser`. The one line
+`linkUpDownNotifications yes` stands for four longer ones that check every 60 seconds:
+
+| Line | What it does |
+|---|---|
+| `notificationEvent linkDownTrap linkDown ifIndex ifAdminStatus ifOperStatus ifName` | an event called `linkDownTrap`: send a `linkDown` trap carrying these four values |
+| `monitor -r 5 -S -e linkDownTrap "link down" ifOperStatus != 1` | every 5 seconds (`-r 5`), check `ifOperStatus` on every interface; when it stops being `up(1)`, fire `linkDownTrap` |
+
+`-S` skips the very first check when the agent starts, so you don't get a trap for every interface
+that was already down at start-up (the tunnel devices always are). `!= 1` rather than `== 2`
+matters on Linux: when the far end of a cable goes, the near end can report `lowerLayerDown(7)`
+instead of `down(2)`, and both are failures.
+
+```show
+title: net-snmp watches its own interface table
+text: "Simulated, after Task 3. The agent checks ifOperStatus every 5 seconds and turns a change into a trap."
+tables:
+  "r1 agent: ifOperStatus":
+    columns: [ifIndex, ifName, ifOperStatus]
+    rows:
+      - ["16351", eth1, up(1)]
+      - ["16352", eth2, up(1)]
+simulate:
+  - caption: "The pc1–r1 cable fails. The kernel knows at once, but net-snmp hasn't looked yet."
+    links: {"r1:eth1": down}
+  - caption: "Within 5 seconds (monitor -r 5) the agent asks itself, as internalUser, and finds eth1 is no longer up(1): the linkDown event fires."
+    tables: {"r1 agent: ifOperStatus": {set: [["16351", eth1, down(2)]]}}
+  - caption: "It sends a trap to UDP port 162 on nms with community lab-trap, carrying the four values notificationEvent named."
+    send:
+      - path: [r1, nms]
+        label: "Trap: linkDown"
+        color: "#c92a2a"
+        pdu: {proto: SNMPv2-Trap, Dest port: "162", Community: lab-trap, sysUpTime.0: (1501) 0:00:15.01, snmpTrapOID.0: IF-MIB::linkDown, ifIndex: "16351", ifAdminStatus: up(1), ifOperStatus: down(2), ifName: eth1}
+        tag: [snmpTrapOID.0, ifName, ifOperStatus]
+  - caption: "The cable comes back; at the next check ifOperStatus is up(1) again, and a linkUp trap follows."
+    links: {"r1:eth1": up}
+    tables: {"r1 agent: ifOperStatus": {set: [["16351", eth1, up(1)]]}}
+    send:
+      - {path: [r1, nms], label: "Trap: linkUp", color: "#2b8a3e"}
+```
+
+**Task 3.** On `r1`, send SNMPv2c traps to `192.168.2.10` with the community `lab-trap` that `nms`
+accepts, and replace `linkUpDownNotifications` with link traps checked every 5 seconds.
+
+```bash on:r1
+echo 'trap2sink 192.168.2.10 lab-trap' >> /etc/snmp/snmpd.conf
+sed -i '/^linkUpDownNotifications/d' /etc/snmp/snmpd.conf
+cat >> /etc/snmp/snmpd.conf <<'CONF'
+notificationEvent linkUpTrap   linkUp   ifIndex ifAdminStatus ifOperStatus ifName
+notificationEvent linkDownTrap linkDown ifIndex ifAdminStatus ifOperStatus ifName
+monitor -r 5 -S -e linkUpTrap   "link up"   ifOperStatus == 1
+monitor -r 5 -S -e linkDownTrap "link down" ifOperStatus != 1
+CONF
+snmpd-ctl restart
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    snmp-server host 192.168.2.10 version 2c lab-trap
+    snmp-server enable traps snmp linkdown linkup
+  doc: https://www.cisco.com/c/en/us/support/docs/switches/catalyst-9500-series-switches/224891-configure-snmpv2c-v3-on-catalyst-9000.html
+```
+
+```show
+title: Traps on the wire
+text: "Live on r1 eth2, after Task 3. Pull the pc1–r1 cable and watch udp 162."
+live:
+  link: r1:eth2
+  filter: udp port 162
+  label: Trap
+```
+
+**Predict:** besides the event's name, what will the linkDown trap need to carry for the NMS to
+know *which* link failed?
+
+Pull the pc1–r1 cable again, wait ten seconds, put it back, then press **nms: the traps received**
+in **Tests**, or:
+
+```bash on:nms
+grep -oE "snmpTrapOID.0 = OID: [A-Za-z0-9:-]+" /var/log/snmptraps.log
+grep linkDown /var/log/snmptraps.log | tail -n 1 | tr '\t' '\n'
+```
+
+```text
+snmpTrapOID.0 = OID: SNMPv2-MIB::coldStart
+snmpTrapOID.0 = OID: IF-MIB::linkDown
+snmpTrapOID.0 = OID: IF-MIB::linkUp
+DISMAN-EVENT-MIB::sysUpTimeInstance = Timeticks: (1501) 0:00:15.01
+SNMPv2-MIB::snmpTrapOID.0 = OID: IF-MIB::linkDown
+IF-MIB::ifIndex.16351 = INTEGER: 16351
+IF-MIB::ifAdminStatus.16351 = INTEGER: up(1)
+IF-MIB::ifOperStatus.16351 = INTEGER: down(2)
+IF-MIB::ifName.16351 = STRING: eth1
+SNMPv2-MIB::snmpTrapEnterprise.0 = OID: NET-SNMP-MIB::netSnmpAgentOIDs.10
+```
+
+### What happened
+
+The restart itself sent the first trap: `coldStart`, the standard "I've just started, and my
+counters began again from zero". An NMS uses it to know that a sudden drop in a counter is a
+restart, not traffic going backwards. From now on every restart also sends `nsNotifyShutdown`
+first, net-snmp's own "I'm stopping"; you'll see the pair after Task 4.
+
+The linkDown trap carries the ifIndex `16351` and the name `eth1`, and admin `up` with operational
+`down`: nobody shut it, it failed. That's exactly what the 2 a.m. outage needed. It came within 5
+seconds of the pull, because that's how often the agent checks; with `linkUpDownNotifications yes`
+it could have been a minute. A linkUp trap followed when the cable went back. The last value,
+`snmpTrapEnterprise`, says which kind of agent sent it (`netSnmpAgentOIDs.10` is net-snmp on
+Linux).
+
+```quiz
+question: "The linkDown trap says ifAdminStatus up and ifOperStatus down. What does that tell the NMS?"
+choices:
+  - text: "Nobody shut the interface; it failed"
+    correct: true
+    why: "Admin is what was configured, operational is what's happening. Up and down together means a fault."
+  - text: "Someone typed shutdown on it"
+    why: "Then ifAdminStatus would be down(2)."
+  - text: "The trap is corrupt, since the two disagree"
+    why: "They often disagree; that's what makes the pair useful."
+```
+
+```quiz
+question: "Why did the linkDown trap arrive within 5 seconds of the pull, not instantly?"
+choices:
+  - text: "net-snmp notices by polling its own interface table, here every 5 seconds (monitor -r 5)"
+    correct: true
+    why: "A router's own agent can trap the instant hardware reports it; net-snmp is a general Linux agent that checks. With linkUpDownNotifications it could be a minute."
+  - text: "Traps are queued and sent in batches"
+    why: "Each trap is sent as soon as the event fires; the delay is in noticing."
+  - text: "nms polls for traps every 5 seconds"
+    why: "The manager never polls for traps; the agent sends them unasked."
+```
+
+```quiz
+question: "A trap is lost on the way to nms. What happens?"
+choices:
+  - text: "It's gone: traps get no reply, so r1 never resends"
+    correct: true
+    why: "An InformRequest is the acknowledged version, resent until the manager answers."
+  - text: "r1 resends it after a timeout"
+    why: "That's an inform. A trap is fire-and-forget."
+  - text: "nms polls r1 to ask for it"
+    why: "nms doesn't know a trap was sent; it only finds the state at its next poll."
+```
+
+## Part 4 — SNMPv3, and what comes after MIBs
+
+### The problem
+
+Look at an SNMPv2c packet:
+
+```bash on:nms
+timeout 4 tcpdump -lni eth1 -A -c 2 udp port 161 & sleep 1; snmpget -v2c -c lab-ro 192.168.2.1 sysName.0; wait
+```
+
+`C="lab-ro"` is right there in the decode. The community is a password sent in the clear in every
+packet, and anyone who captures one can use it. SNMPv1 and v2c have no other protection.
+
+```show
+title: The community crosses in clear text
+text: "Simulated. An eavesdropper on the operations network copies one SNMPv2c request."
+simulate:
+  - caption: "nms asks r1 for sysName.0. The community lab-ro is in the packet, as plain text."
+    send:
+      - path: [nms, r1]
+        label: "GetRequest · lab-ro"
+        color: "#c92a2a"
+        pdu: {proto: SNMPv2c GetRequest, Community: lab-ro (clear text), OID: sysName.0}
+        tag: [Community]
+  - caption: "Anyone who captured it now sends their own requests with lab-ro, and r1 answers them like nms."
+    send:
+      - {path: [nms, r1], label: "attacker · lab-ro", color: "#c92a2a"}
+      - {path: [r1, nms], label: "Response", color: "#2b8a3e", at: 0.8}
+```
+
+### The fix: users, keys and encryption
+
+SNMPv3's **User-based Security Model (USM)** replaces the community with a named user and two keys
+(RFC 3414):
+
+| Security level | What it adds | Protects against |
+|---|---|---|
+| `noAuthNoPriv` | a user name only | nothing |
+| `authNoPriv` | a hash-based message authentication code (HMAC) on every packet | forged or altered requests, replays |
+| `authPriv` | encryption of the request, here Advanced Encryption Standard (AES) (RFC 3826) | anyone reading the values |
+
+The authentication key signs each packet with Secure Hash Algorithm (SHA) 256 (RFC 7860). Each
+packet also carries the agent's engine ID, boot count and time, so a captured packet can't be
+replayed later (RFC 3414 §3.2). The first exchange you'll see is the manager learning those values.
+
+### Where net-snmp keeps its users
+
+net-snmp splits SNMPv3 users across two files:
+
+- `/etc/snmp/snmpd.conf`, which you write, says what a user may do: `rouser mon priv` means `mon`
+  may read, and only with `authPriv`.
+- `/var/lib/net-snmp/snmpd.conf`, which the agent owns, holds the keys. You add a `createUser`
+  line there with the passwords; when `snmpd` starts it turns them into keys, deletes your line
+  and writes a `usmUser` line with the keys instead, so the passwords don't stay on disk.
+
+Because `snmpd` rewrites that second file when it stops, stop it first, then edit, then start.
+
+**Predict:** after Task 4, will `snmpget -l authNoPriv` (signed but not encrypted) as `mon` work?
+
+**Task 4.** On `r1`, remove every v2c community, the factory `public` included, and add the
+SNMPv3 user `mon` (HMAC-SHA-256, password `mon-auth-pass`; AES-128, password `mon-priv-pass`),
+allowed to read with `authPriv` only.
+
+```bash on:r1
+snmpd-ctl stop
+sed -i '/^ *rocommunity/d' /etc/snmp/snmpd.conf
+echo 'rouser mon priv' >> /etc/snmp/snmpd.conf
+echo 'createUser mon SHA-256 mon-auth-pass AES mon-priv-pass' >> /var/lib/net-snmp/snmpd.conf
+snmpd-ctl start
+grep -E 'usmUser|createUser' /var/lib/net-snmp/snmpd.conf | cut -c1-80
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    snmp-server group AuthPrivGroup v3 priv
+    snmp-server user mon AuthPrivGroup v3 auth sha mon-auth-pass priv aes 128 mon-priv-pass
+  doc: https://www.cisco.com/c/en/us/support/docs/switches/catalyst-9500-series-switches/224891-configure-snmpv2c-v3-on-catalyst-9000.html
+```
+
+```text
+# Only "createUser" tokens should be placed here by snmpd administrators.
+usmUser 1 3 0x80001f8880780e3b6a3a350e6b00000000 "mon" "mon" NULL .1.3.6.1.6.3.1
+```
+
+The `createUser` line is gone; the `usmUser` line holds `mon`'s keys, tied to this agent's engine
+ID (`0x80001f88…`). Now ask, three ways:
+
+```bash on:nms
+timeout 4 tcpdump -lni eth1 -c 4 udp port 161 & sleep 1; snmpget -v3 -l authPriv -u mon -a SHA-256 -A mon-auth-pass -x AES -X mon-priv-pass 192.168.2.1 sysName.0; wait
+snmpget -v3 -l authNoPriv -u mon -a SHA-256 -A mon-auth-pass 192.168.2.1 sysName.0
+snmpget -v2c -c public -t 1 -r 0 192.168.2.1 sysName.0
+```
+
+```text
+SNMPv2-MIB::sysName.0 = STRING: r1
+IP 192.168.2.10.55635 > 192.168.2.1.161:  F=r U="" E= C="" GetRequest(14)
+IP 192.168.2.1.161 > 192.168.2.10.55635:  F= U="" E=_80_00_1f_88_80_78_0e_3b_6a_3a_35_0e_6b_00_00_00_00 C="" Report(31)  .1.3.6.1.6.3.15.1.1.4.0=1
+IP 192.168.2.10.55635 > 192.168.2.1.161:  F=apr U="mon" [!scoped PDU]bd_d7_ab_52_95_68_…
+IP 192.168.2.1.161 > 192.168.2.10.55635:  F=ap U="mon" [!scoped PDU]64_fd_ae_15_df_76_…
+Error in packet
+Reason: authorizationError (access denied to that object)
+Timeout: No Response from 192.168.2.1.
+```
+
+### What happened
+
+The capture shows four packets. First, an empty request with no user (`U=""`) and a **Report**
+back carrying r1's engine ID (`E=_80_00_1f_88…`, the same one as in the `usmUser` line): discovery.
+Then the real request: `U="mon"`, flags `apr` (authenticated, private, report wanted), and
+`[!scoped PDU]`, because tcpdump can't decrypt the body. The `authNoPriv` request got
+`authorizationError`: `rouser mon priv` demands encryption, so a merely signed request is refused.
+And `public` now times out: no community is left.
+
+```show
+title: An SNMPv3 get, after Task 4
+text: "Simulated. The four packets tcpdump showed, and the signed-only request that was refused."
+simulate:
+  - caption: "Discovery: nms sends an empty request with no user. r1 answers with a Report carrying its engine ID, boot count and time."
+    send:
+      - {path: [nms, r1], label: "request, U=\"\"", color: "#1c7ed6"}
+      - path: [r1, nms]
+        label: "Report"
+        color: "#1c7ed6"
+        at: 0.8
+        pdu: {proto: SNMPv3 Report, Engine ID: r1's engine ID, Engine boots: "1", Engine time: seconds since boot}
+        tag: [Engine ID]
+  - caption: "The real request: user mon, signed with HMAC-SHA-256 over those engine values, the body encrypted with AES. tcpdump shows only [!scoped PDU]."
+    send:
+      - path: [nms, r1]
+        label: "GetRequest (authPriv)"
+        color: "#2b8a3e"
+        pdu: {proto: SNMPv3 GetRequest, User: mon, Security level: authPriv, Body: encrypted (AES-128)}
+        tag: [User, Security level]
+      - {path: [r1, nms], label: "Response (encrypted)", color: "#2b8a3e", at: 0.8}
+  - caption: "A request that is signed but not encrypted (authNoPriv) is refused with authorizationError: rouser mon priv demands encryption."
+    send:
+      - {path: [nms, r1], label: "GetRequest (authNoPriv)", color: "#c92a2a"}
+      - {path: [r1, nms], label: "authorizationError", color: "#c92a2a", at: 0.8}
+```
+
+<details class="deeper"><summary>Going deeper: what happens in the four SNMPv3 packets</summary>
+
+1. **Discovery request.** The manager doesn't yet know the agent's engine ID, boot count or time,
+   so it sends a request with an empty user name and no security.
+2. **Report.** The agent answers with a Report carrying `usmStatsUnknownEngineIDs` and its own
+   engine ID, boots and time. The manager now **localises** the user's keys: it turns each password
+   into a key with the chosen hash, then hashes that with the engine ID (RFC 3414 §2.6). The same
+   password gives a different key on every router.
+3. **The real request.** It carries the engine ID, boots and time, the user name `mon`, an HMAC
+   over the whole message, and, at `authPriv`, the protocol data unit (PDU) encrypted with AES-128 in cipher feedback
+   mode using a fresh salt.
+4. **Response.** The agent checks the HMAC, checks the time is within 150 seconds of its own, and
+   decrypts. Any failure increments a counter (`usmStatsWrongDigests`, `usmStatsNotInTimeWindows`,
+   `usmStatsDecryptionErrors`) and comes back as a Report naming it, which is why a wrong v3
+   password gives a precise error where a wrong community gives silence.
+
+The **View-based Access Control Model** (VACM, RFC 3415) then decides what the user may see: users
+belong to groups, and each group has a read view, a write view and a notify view, each a set of
+OID subtrees. A monitoring user typically gets a read view of `1.3.6.1.2.1` and nothing to write.
+
+</details>
+
+### MIBs and YANG
+
+A MIB names a value for SNMP. Newer routers describe their state and configuration in **YANG**
+models (Yet Another Next Generation, RFC 7950) instead. FRR does too: its management daemon,
+`mgmtd`, answers questions by YANG path. The same interface, both ways:
+
+```on:r1
+show mgmt get-data /frr-interface:lib/interface[name="eth1"]/state
+```
+
+```text
+{
+  "frr-interface:lib": {
+    "interface": [
+      {
+        "name": "eth1",
+        "state": {
+          "if-index": 16351,
+          "mtu": 9500,
+          "speed": 10000,
+          …
+```
+
+Then ask SNMP for the same interface. Replace `<if-index>` with the `if-index` mgmtd just printed
+for eth1 (`16351` in the sample above; yours is likely different):
+
+```bash on:nms
+snmpget -v3 -l authPriv -u mon -a SHA-256 -A mon-auth-pass -x AES -X mon-priv-pass 192.168.2.1 IF-MIB::ifName.<if-index> IF-MIB::ifOperStatus.<if-index>
+```
+
+| | SNMP and MIBs | YANG with gRPC Network Management Interface (gNMI) or Network Configuration Protocol (NETCONF) |
+|---|---|---|
+| Names | numbers: `.1.3.6.1.2.1.31.1.1.1.1.16351` | paths: `/frr-interface:lib/interface[name="eth1"]/state` |
+| Coverage | what someone wrote a MIB for | what the vendor modelled, usually everything |
+| Getting data | the manager polls | the router streams changes, as often as asked |
+| Changing config | rarely used | the normal way, with transactions |
+
+Both say interface 16351 is `eth1`. SNMP isn't going away: every device and monitoring tool speaks
+it. But for new automation, YANG models and streaming are where vendors put their effort;
+`17-automation` teaches them.
+
+```quiz
+question: "Why can't someone replay a captured SNMPv3 request an hour later?"
+choices:
+  - text: "Each signed packet carries the agent's engine boots and time, so an old one falls outside the accepted window"
+    correct: true
+    why: "That's why discovery comes first: the manager learns those values before signing."
+  - text: "Because the community changes every hour"
+    why: "SNMPv3 has no community; it uses users and keys."
+  - text: "Because UDP packets expire"
+    why: "UDP has no expiry; the protection is in USM's timeliness check."
+```
+
+```quiz
+question: "After Task 4, a request signed but not encrypted (authNoPriv) as mon gets authorizationError. Why?"
+choices:
+  - text: "rouser mon priv demands encryption, so a request below that level is refused"
+    correct: true
+    why: "The security level is a minimum. Signed alone isn't enough when the group requires encryption."
+  - text: "mon's authentication password is wrong"
+    why: "The same password worked in the authPriv request; the level is what's short."
+  - text: "SNMPv3 doesn't support authNoPriv"
+    why: "It does; this user's rouser line simply doesn't allow it."
+```
+
+```quiz
+question: "What can YANG with gNMI do that SNMP with MIBs can't?"
+choices:
+  - text: "Reach everything the router models, by readable paths, with the router streaming changes"
+    correct: true
+    why: "MIBs cover only what someone wrote a MIB for, and SNMP data arrives only when the manager polls."
+  - text: "Read the same byte counter"
+    why: "Both can: you read in-octets both ways above. The difference is coverage, naming and streaming."
+  - text: "Work without a network"
+    why: "Both are network protocols; gNMI runs over gRPC on TCP."
+```
+
+## Implementation notes
+
+- **The pieces on r1.** BusyBox `syslogd` (Alpine's system logger) and net-snmp 5.9's `snmpd`.
+  `snmpd-ctl` is a few lines of shell made for this lab (`cat $(which snmpd-ctl)`), not part of
+  net-snmp; a real router would use its service manager (`systemctl restart snmpd`).
+- **A shorter snmpd.conf.** net-snmp's full example file also checks processes, disks and load
+  (`proc`, `disk`, `load`, `defaultMonitors`). With net-snmp 5.9.4 on this lab's kernel they crash the agent
+  every few restarts, so `r1` starts with the access lines and leaves those out. `snmpd` also
+  writes `unexpected header length in /proc/net/snmp` to the log at start: a newer kernel added
+  fields that this version doesn't know. It's harmless.
+- **Restart syslogd first.** BusyBox `syslogd` takes its settings only on the command line, so a
+  change means a restart, and programs already logging lose their connection until they
+  reconnect. Restart it before you configure FRR's logging, not after.
+- **ifIndex.** Linux numbers interfaces across the whole machine; in a lab of containers they're
+  large and have gaps, and they change when the lab is rebuilt. Never store an ifIndex as an
+  interface's name; walk `ifName` to map them.
+- **Silent rejections.** A wrong community gets no answer at all (a timeout), while a wrong SNMPv3
+  key gets a Report naming the error. net-snmp prints the first as `Timeout` and the second as
+  `Authentication failure`.
+- **Other systems.** SR Linux and Cisco routers send RFC 5424 or their own format, log link changes
+  as warnings without any debug, and send `linkDown` from the interface driver instead of polling.
+  SR Linux also ships a factory `public` community, like net-snmp's example file.
+- **The receivers.** `nms` runs a 15-line Python syslog receiver (`cat $(which syslog-recv)`) that
+  writes each message exactly as it arrived, and net-snmp's `snmptrapd`.
+- **Reading 64-bit counters.** `Counter64` exists only in SNMPv2c and v3; a v1 request for
+  `ifHCInOctets` gets an error (`noSuchName`) or is skipped in a walk (RFC 3584 §4.2.2.1). Old monitoring templates set to v1 are a common reason the
+  64-bit columns look empty.
+- **Traffic** is a few hundred syslog packets and a handful of SNMP requests.
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check services-logging-snmp-frr
+```
+
+## Further consideration
+
+1. Syslog over UDP loses messages when a link is congested, which is exactly when you need them.
+   What do syslog over TCP and over Transport Layer Security (TLS) (RFC 5425) fix, and what new
+   problem does a reliable transport bring when the server is slow?
+2. FRR only logs link changes as debug, and net-snmp polls every 5 seconds. What would you check
+   before trusting either to page someone, and what could you add so a single lost message or trap
+   doesn't mean a missed outage?
+3. Your NMS polls 500 routers every 60 seconds. What decides the poll interval, and what do you
+   miss between polls that streaming telemetry would show?
+4. The SNMPv3 passwords for `mon` are the same on every router. What does an attacker who steals one
+   router's `/var/lib/net-snmp/snmpd.conf` gain, and how would you rotate them?
+
+## Reference
+
+- [RFC 3584](https://www.rfc-editor.org/rfc/rfc3584): translating between SNMPv1 and v2 traps (Part 3)
+- [RFC 3415](https://www.rfc-editor.org/rfc/rfc3415): VACM, groups and views (Part 4)
+- [RFC 6587](https://www.rfc-editor.org/rfc/rfc6587) and [RFC 5425](https://www.rfc-editor.org/rfc/rfc5425): syslog over TCP and TLS (Part 1)
+- [RFC 5424 §6.2.1](https://www.rfc-editor.org/rfc/rfc5424#section-6.2.1): the PRI, facilities and severities (Part 1)
+- [RFC 3164 §4.1](https://www.rfc-editor.org/rfc/rfc3164#section-4.1): the BSD syslog format that BusyBox sends (Part 1)
+- [RFC 5426 §3](https://www.rfc-editor.org/rfc/rfc5426#section-3): syslog over UDP, port 514, one message per datagram, no acknowledgement (Part 1)
+- [FRR documentation: logging commands](https://docs.frrouting.org/en/latest/basic.html#basic-config-commands): `log syslog`, `log facility`, `show logging` (Part 1)
+- [BusyBox syslogd](https://busybox.net/downloads/BusyBox.html#syslogd): `-R` remote logging, `-L` local copy (Part 1)
+- [RFC 3411 §3](https://www.rfc-editor.org/rfc/rfc3411#section-3): the SNMP architecture, managers and agents (Part 2)
+- [RFC 3416 §4.2](https://www.rfc-editor.org/rfc/rfc3416#section-4.2): Get, GetNext, Response, Trap (SNMPv2-Trap) and InformRequest, and the first two trap values (Parts 2 and 3)
+- [RFC 3418](https://www.rfc-editor.org/rfc/rfc3418): SNMPv2-MIB, `sysName`, `sysUpTime`, `snmpTrapOID`, `coldStart` (Parts 2 and 3)
+- [RFC 2863 §3.1.5 and §6](https://www.rfc-editor.org/rfc/rfc2863#section-6): IF-MIB, `ifIndex`, `ifName`, the 64-bit counters, linkDown and linkUp (Parts 2 and 3)
+- [RFC 1901](https://www.rfc-editor.org/rfc/rfc1901): community-based SNMPv2 (Part 2)
+- [snmpd.conf(5)](https://www.net-snmp.org/docs/man/snmpd.conf.html): `agentAddress`, `view`, `rocommunity`, `rouser`, `trap2sink`, `notificationEvent`, `monitor`, `createUser` (Parts 2–4)
+- [RFC 3414 §3.2 and §5](https://www.rfc-editor.org/rfc/rfc3414#section-3.2): USM, security levels, engine ID discovery and timeliness (Part 4)
+- [RFC 3826](https://www.rfc-editor.org/rfc/rfc3826): AES for USM privacy (Part 4)
+- [RFC 7860](https://www.rfc-editor.org/rfc/rfc7860): HMAC-SHA-2 for USM authentication (Part 4)
+- [RFC 7950 §1](https://www.rfc-editor.org/rfc/rfc7950#section-1): YANG (Part 4)
+- [FRR documentation: mgmtd](https://docs.frrouting.org/en/latest/mgmtd.html): the management daemon and `show mgmt get-data` (Part 4)
+- [net-snmp documentation](https://www.net-snmp.org/docs/man/): `snmpget`, `snmpwalk`, `snmptrapd` (Parts 2–4)
+- [RFC 2863 §3.1.6](https://www.rfc-editor.org/rfc/rfc2863#section-3.1.6): which interfaces need 64-bit counters (Part 2)
+- [RFC 3418](https://www.rfc-editor.org/rfc/rfc3418) and [RFC 3416](https://www.rfc-editor.org/rfc/rfc3416): standard traps, GetNext and GetBulk (Part 3)
+- [RFC 3414](https://www.rfc-editor.org/rfc/rfc3414) and [RFC 3826](https://www.rfc-editor.org/rfc/rfc3826): SNMPv3 discovery, key localisation, AES in CFB mode (Part 4)
+- [RFC 5424 §7.3.1](https://www.rfc-editor.org/rfc/rfc5424#section-7.3.1): the `meta sequenceId` element (Part 1)

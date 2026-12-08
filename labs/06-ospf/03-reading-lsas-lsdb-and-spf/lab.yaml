@@ -1,0 +1,11 @@
+type: reading
+title: "LSAs, reliable flooding and Dijkstra's SPF"
+level: intermediate
+duration: 20
+tags: [ospf, lsa, lsdb, flooding, spf, dijkstra, cost, ecmp]
+summary: Inside the 20-byte LSA header, Type 1 Router and Type 2 Network LSAs, hop-by-hop reliable flooding without TCP, interface cost formulas, and a step-by-step walkthrough of Dijkstra's SPF and ECMP.
+objectives:
+  - Read the 20-byte LSA header and determine which of two LSA copies is fresher using sequence number, checksum, and age
+  - Explain how Type 1 Router-LSAs and Type 2 Network-LSAs model point-to-point links, broadcast LANs, and stub prefixes
+  - Trace reliable hop-by-hop LSA flooding, delayed acknowledgements, and duplicate suppression around a ring
+  - Calculate OSPF link costs from reference bandwidth and trace Dijkstra's two-phase SPF algorithm by hand, including ECMP ties

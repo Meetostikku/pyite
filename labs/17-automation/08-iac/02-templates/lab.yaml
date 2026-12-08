@@ -1,0 +1,24 @@
+title: "Templates and variables: rendering FRR configuration"
+duration: 25
+summary: Describe each router as data (group_vars and host_vars), render its FRR configuration from one Jinja2 template, then push the file and reload FRR from it with a playbook.
+objectives:
+  - Separate data (variables) from logic (a Jinja2 template)
+  - Explain variable precedence between group_vars and host_vars
+  - Push a rendered configuration and apply it with frr-reload.py
+checks:
+  - name: "Task 1: r2's rendered configuration has its r2–r3 link address"
+    node: controller
+    cmd: cat /root/iac/ansible/build/r2.conf
+    contains: " ip address 10.0.2.0/31"
+    hint: "Write host_vars/r2.yml and templates/frr.conf.j2, then run ansible-playbook render.yml and read build/r2.conf."
+  - name: "Task 2: r2 runs the rendered configuration (eth3 is 10.0.2.0/31)"
+    node: r2
+    cmd: show interface eth3 json
+    jq: '.eth3.ipAddresses[0].address'
+    equals: "10.0.2.0/31"
+    hint: "Run ansible-playbook site.yml on controller. Does the play put the file in /etc/frr/intended/ and run frr-reload.py --reload?"
+tests:
+  - name: "Ping across the fabric links from r2"
+    node: r2
+    cmd: for ip in 10.0.1.0 10.0.2.1; do ping -c2 -W1 $ip | tail -2; done
+    description: r2 pings r1 and r3 across its two directly connected /31 links.

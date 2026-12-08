@@ -1,0 +1,80 @@
+title: "Names to addresses: DNS"
+aliases: [basics-04-dns]   # ids before ADR-0013; saved progress and links still work
+level: foundation
+duration: 60
+tags: [dns, resolver, recursive, authoritative, delegation, records, ptr, ttl, cache]
+summary: Follow a name from the root of a small DNS tree down to its address, add records to a zone, and make reverse lookups work.
+objectives:
+  - Explain the difference between a stub resolver, a recursive resolver and an authoritative server
+  - Follow a lookup down the delegation chain from the root
+  - Read and add A, CNAME, MX, NS and PTR records
+  - Explain how TTLs and caching trade freshness for speed
+
+topology:
+  nodes:
+    client: {kind: host, config: client.sh, label: "client · .10", pos: [60, 200]}
+    sw1: {kind: host, config: sw1.sh, label: "sw1", pos: [300, 200]}
+    resolver: {kind: host, config: resolver.sh, label: "resolver · .53 (recursive)", env: {NF_LISTEN: "tcp:22"}, pos: [300, 40]}
+    root: {kind: host, config: root.sh, label: "root · .2", env: {NF_LISTEN: "tcp:22"}, pos: [540, 60]}
+    tld: {kind: host, config: tld.sh, label: "tld · .3 (lab.)", env: {NF_LISTEN: "tcp:22"}, pos: [580, 170]}
+    ns1: {kind: host, config: ns1.sh, label: "ns1 · .4 (pyite.lab.)", env: {NF_LISTEN: "tcp:22"}, pos: [560, 290]}
+    web: {kind: host, config: web.sh, label: "web · .80", pos: [300, 370]}
+  links:
+    - client:eth1 -- sw1:eth1
+    - resolver:eth1 -- sw1:eth2
+    - root:eth1 -- sw1:eth3
+    - tld:eth1 -- sw1:eth4
+    - ns1:eth1 -- sw1:eth5
+    - web:eth1 -- sw1:eth6
+
+ipam:
+  - prefix: 10.0.0.0/24
+    use: lan
+    description: one LAN standing in for the Internet
+    hosts:
+      - {ip: 10.0.0.2, node: root, iface: eth1}
+      - {ip: 10.0.0.3, node: tld, iface: eth1}
+      - {ip: 10.0.0.4, node: ns1, iface: eth1}
+      - {ip: 10.0.0.10, node: client, iface: eth1}
+      - {ip: 10.0.0.53, node: resolver, iface: eth1}
+      - {ip: 10.0.0.80, node: web, iface: eth1}
+
+checks:
+  - name: "Task 1: client opens http://www.pyite.lab/ by name"
+    node: client
+    via: sh
+    cmd: curl -s -m 5 http://www.pyite.lab/
+    contains: hello from web
+    hint: Which server does client send its questions to? Look at /etc/resolv.conf.
+  - name: "Task 2: shop.pyite.lab leads to web's address"
+    node: client
+    via: sh
+    cmd: dig +short shop.pyite.lab @10.0.0.53
+    contains: 10.0.0.80
+    hint: Ask ns1 directly (dig @10.0.0.4) to see whether the record exists yet.
+  - name: "Task 2: pyite.lab has a mail server, mail.pyite.lab at 10.0.0.25"
+    node: client
+    via: sh
+    cmd: dig +short MX pyite.lab @10.0.0.53; dig +short mail.pyite.lab @10.0.0.53
+    regex: '(?s)10 mail\.pyite\.lab\..*10\.0\.0\.25'
+    hint: An MX record names a host, and that host needs its own A record.
+  - name: "Task 3: 10.0.0.80 looks up to www.pyite.lab"
+    node: client
+    via: sh
+    cmd: dig +short -x 10.0.0.80 @10.0.0.53
+    contains: www.pyite.lab.
+    hint: Reverse names live in their own zone. Which server is it delegated to?
+
+tests:
+  - name: "Look up www.pyite.lab"
+    node: client
+    cmd: dig www.pyite.lab @10.0.0.53
+    description: Ask the resolver. Run it twice and compare the time and TTL.
+  - name: "Follow the delegation from the root"
+    node: client
+    cmd: dig +trace +nodnssec www.pyite.lab @10.0.0.2
+    description: Do the resolver's job by hand, starting at the root.
+  - name: "Ask the authoritative server directly"
+    node: client
+    cmd: dig www.pyite.lab @10.0.0.4
+    description: Compare the flags with the resolver's answer.

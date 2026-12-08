@@ -1,0 +1,792 @@
+# Bits, binary and hex
+
+Network addresses look strange at first: `aa:c1:ab:d7:f6:9b`, `192.168.10.12`, `255.255.255.192`,
+`2001:db8::1`. They're just numbers, written in ways that make sense once you know how a computer
+stores them. This lesson teaches the little bit of arithmetic the labs need: counting in binary and
+in hexadecimal, by hand, and combining bits with masks. You'll use it to read Media Access Control
+(MAC) addresses, work out subnets and read Internet Protocol version 6 (IPv6) addresses. Take it
+slowly and try the examples yourself with a pen: after a few, it becomes automatic.
+
+## Bits, nibbles, bytes and octets
+
+A computer stores everything as **bits**. A bit is a single yes-or-no: `1` or `0`, on or off, like
+a light switch. Computers use bits because electronics is very good at telling two states apart
+(voltage or no voltage, light or no light in a fibre) and much worse at telling ten apart.
+
+One bit can say only two things. Put bits side by side and the number of distinct patterns doubles
+with every bit you add — `n` bits hold `2ⁿ` values, numbered from `0` to `2ⁿ − 1`:
+
+| Bits | Name | Patterns | Count (`2ⁿ`) | Range |
+|---|---|---|---|---|
+| 1 | bit | `0`, `1` | 2 | 0–1 |
+| 2 | — | `00`, `01`, `10`, `11` | 4 | 0–3 |
+| 3 | — | `000` … `111` | 8 | 0–7 |
+| 4 | **nibble** | `0000` … `1111` | 16 | 0–15 |
+| 8 | **byte (octet)** | `00000000` … `11111111` | 256 | 0–255 |
+| 16 | 2 bytes | 16 bits | 65,536 | 0–65,535 |
+| 32 | 4 bytes | 32 bits | ~4.3 billion | IPv4 address space |
+| 48 | 6 bytes | 48 bits | ~281 trillion | MAC address space |
+| 128 | 16 bytes | 128 bits | ~3.4 × 10³⁸ | IPv6 address space |
+
+A group of 4 bits is a **nibble** (half a byte — exactly one hexadecimal digit). A group of 8 bits
+is a **byte**. In networking standards — Request for Comments (RFC) documents — you will often see
+the word **octet** instead of byte. Both mean 8 bits today; standards say "octet" because some
+historic computers had 7-bit or 9-bit bytes, and wire protocols cannot afford any ambiguity.
+
+```mermaid
+flowchart TD
+  B1["1 bit: 2 values"] --> B4["4 bits = 1 nibble: 16 values"]
+  B4 --> B8["8 bits = 1 byte: 256 values"]
+  B8 --> B16["16 bits: 65,536 values"]
+```
+
+One practical trap to watch out for: **link speeds are measured in bits per second, while file
+sizes are measured in bytes**. A 100 megabit-per-second (Mbit/s) link pushes 100,000,000 bits per
+second (networking uses decimal prefixes: kilo = 1,000, mega = 1,000,000). Divide by 8 bits per
+byte, and that link delivers at most 12.5 megabytes per second (MB/s), minus headers. (By contrast,
+computer memory and buffers often use binary multiples of 1,024, written KiB and MiB.)
+
+```show
+title: Bits on the wire, bytes in the file
+text: A laptop sends a 10 MB photo over a 100 Mbit/s link. Watch the units change.
+simplifies: Headers and gaps between frames are ignored, so the real transfer takes a little longer than the sum.
+stage:
+  nodes:
+    laptop: {at: [60, 130], kind: host}
+    printer: {at: [440, 130], kind: host, label: photo printer}
+  links: [{laptop-printer: 100 Mbit/s}]
+tables:
+  "the sum":
+    columns: [step, value]
+    rows: [[photo size, 10 MB]]
+simulate:
+  - caption: The file size is in bytes, but the link counts bits. Every byte is 8 bits, so 10 megabytes is 80 megabits.
+    tables: {"the sum": {set: [[in bits, "10 × 8 = 80 Mbit"]]}}
+  - caption: The link pushes 100 megabits onto the wire every second, so 80 megabits takes 0.8 seconds.
+    send: [{from: laptop, to: printer, label: 80 Mbit of photo, color: "#e8590c"}]
+    tables: {"the sum": {set: [[time, "80 ÷ 100 = 0.8 s"]]}}
+  - caption: Seen as bytes per second, the same link moves 100 ÷ 8 = 12.5 MB/s. Mixing up the two units makes a transfer look eight times slower or faster than it is.
+    tables: {"the sum": {set: [[link in bytes, 12.5 MB/s]]}}
+```
+
+```quiz
+question: "A field in a header is 16 bits wide. What is the biggest number it can hold?"
+choices:
+  - text: "65,535"
+    correct: true
+    why: "16 bits make 2¹⁶ = 65,536 patterns, numbered 0 to 65,535. That's why port numbers stop at 65,535."
+  - text: "65,536"
+    why: "That's how many patterns there are, but counting starts at 0, so the biggest is one less."
+  - text: "255"
+    why: "That's the biggest value of 8 bits, one byte. Every extra bit doubles the count."
+```
+
+```quiz
+question: "Your provider sells you a 400 Mbit/s line. Roughly how many megabytes per second can a download reach?"
+choices:
+  - text: "400 MB/s"
+    why: "Line speeds are in bits; files are in bytes. There are 8 bits in every byte."
+  - text: "About 50 MB/s, a little less after headers"
+    correct: true
+    why: "400 ÷ 8 = 50. Headers take a small share of every packet, so real downloads sit just under that."
+  - text: "3,200 MB/s"
+    why: "That multiplies by 8 instead of dividing. Bytes are bigger than bits, so the byte number is smaller."
+```
+
+## Counting in binary
+
+We normally count in **decimal**, base 10: each place is worth ten times the one to its right
+(ones, tens, hundreds). **Binary** is base 2: each place is worth *two* times the one to its right.
+In a byte, the eight places are worth:
+
+```mermaid
+block-beta
+  columns 8
+  a["128"] b["64"] c["32"] d["16"] e["8"] f["4"] g["2"] h["1"]
+```
+
+The leftmost bit (worth 128) is the **Most Significant Bit (MSB)**; the rightmost bit (worth 1) is
+the **Least Significant Bit (LSB)**. Notice a quick sanity check: the LSB is the only odd place
+value, so every odd number ends in `1` and every even number ends in `0`.
+
+**Binary to decimal:** add up the place values wherever there's a `1`. For `10101000`:
+
+| Place | 128 | 64 | 32 | 16 | 8 | 4 | 2 | 1 |
+|---|---|---|---|---|---|---|---|---|
+| Bit | 1 | 0 | 1 | 0 | 1 | 0 | 0 | 0 |
+| Counts | 128 | | 32 | | 8 | | | |
+
+128 + 32 + 8 = **168**.
+
+**Decimal to binary:** go from left to right. If the place value fits into what's left, write `1`
+and subtract it; if not, write `0`. For 192:
+
+1. Does 128 fit in 192? Yes: write `1`, leaving 64.
+2. Does 64 fit in 64? Yes: write `1`, leaving 0.
+3. Nothing is left, so every other place is `0`.
+
+So 192 is `11000000`. It's like paying an amount with coins worth 128, 64, 32 and so on, using each
+coin at most once and always trying the biggest first.
+
+Here's a harder one, 77, worked through every place. The "left" column is what's still to pay:
+
+| Place | Fits into what's left? | Bit | Left |
+|---|---|---|---|
+| 128 | 128 doesn't fit in 77 | 0 | 77 |
+| 64 | yes | 1 | 13 |
+| 32 | 32 doesn't fit in 13 | 0 | 13 |
+| 16 | no | 0 | 13 |
+| 8 | yes | 1 | 5 |
+| 4 | yes | 1 | 1 |
+| 2 | no | 0 | 1 |
+| 1 | yes | 1 | 0 |
+
+Reading the bit column top to bottom, 77 is `01001101`. Check it the other way: 64 + 8 + 4 + 1 = 77.
+A byte is always written with all eight bits, so keep the leading zeros.
+
+Watch the "coins" method fill in the byte for 77, then the finished byte cross a wire:
+
+```show
+title: Turning 77 into a byte
+text: Biggest coin first. Each step tries one or more place values against what's left.
+simplifies: The table fills a few places at a time; on the wire a byte is sent as eight signals one after another, far faster than shown.
+stage:
+  nodes:
+    laptop: {at: [60, 130], kind: host}
+    printer: {at: [440, 130], kind: host}
+  links: [laptop-printer]
+tables:
+  "77 in binary":
+    columns: [place, fits, bit, left]
+    rows: []
+simulate:
+  - caption: 128 is bigger than 77, so that place is 0. 64 fits, leaving 13.
+    tables: {"77 in binary": {set: [[128, no, 0, 77], [64, yes, 1, 13]]}}
+  - caption: 32 and 16 are both bigger than 13, so both places are 0.
+    tables: {"77 in binary": {set: [[32, no, 0, 13], [16, no, 0, 13]]}}
+  - caption: 8 fits (5 left), then 4 fits (1 left).
+    tables: {"77 in binary": {set: [[8, yes, 1, 5], [4, yes, 1, 1]]}}
+  - caption: 2 doesn't fit in 1, but 1 does, leaving 0. Read the bit column top to bottom.
+    tables: {"77 in binary": {set: [[2, no, 0, 1], [1, yes, 1, 0]]}}
+  - caption: "The finished byte, 01001101, goes onto the wire. Check: 64 + 8 + 4 + 1 = 77, and it ends in 1 because 77 is odd."
+    send: [{from: laptop, to: printer, label: "01001101", color: "#e8590c"}]
+```
+
+```quiz
+question: "What is 10100000 in decimal?"
+choices:
+  - text: "160"
+    correct: true
+    why: "The ones sit in the 128 and 32 places: 128 + 32 = 160."
+  - text: "5"
+    why: "That reads the bits right to left, as if the last bit were worth 128. The leftmost bit is the most significant, worth 128."
+  - text: "101"
+    why: "That reads the digits as decimal. In binary each place is worth twice the one to its right."
+```
+
+```quiz
+question: "Without converting, how can you tell that 11001010 is an even number?"
+choices:
+  - text: "It ends in 0, and the last place (worth 1) is the only odd place value"
+    correct: true
+    why: "Every other place value is even, so only the least significant bit can make a number odd."
+  - text: "It has an even number of ones"
+    why: "The count of ones doesn't decide it: 00000011 has two ones and is 3, an odd number."
+  - text: "It starts with 1"
+    why: "The first bit is worth 128, an even value. It says the number is at least 128, not whether it's odd."
+```
+
+<details class="deeper"><summary>Going deeper: network byte order (big-endian)</summary>
+
+When a header field is larger than one byte — such as a 16-bit port number or a 32-bit IPv4
+address — both computers must agree on which byte goes on the wire first. Different computer
+processors store multi-byte numbers in different orders in memory (most modern desktop and phone
+processors put the least significant byte first, called **little-endian**).
+
+Internet protocols (RFC 1700) standardize on **network byte order**, which is **big-endian**: the
+most significant byte goes on the wire first, just as you read numbers left to right. For example,
+Transmission Control Protocol (TCP) port 443 is `0x01bb` in hex, so the wire always carries `01`
+followed by `bb`, never `bb` followed by `01`. The rule goes back to the IPv4 specification itself
+(RFC 791, Appendix B). Every program that builds a header has to convert from its processor's order
+to network order, which is what the C functions `htons` and `htonl` ("host to network, short/long")
+are for. A forgotten conversion is a classic bug: port 443 (`0x01bb`) read backwards becomes
+`0xbb01`, port 47,873.
+
+Within each byte there is a second ordering question, and Ethernet answers it the other way round:
+an Ethernet interface sends each byte's **least** significant bit first (the Ethernet standard, Institute of Electrical and Electronics Engineers (IEEE) 802.3). That's
+why the multicast bit is the lowest bit of the first byte of a MAC address: it is the very first
+address bit on the wire, so a switch knows "one host or a group?" before the rest of the address
+has even arrived. Captures always show bytes in the normal order; you only meet the bit order when
+reading the standards.
+
+</details>
+
+## Hexadecimal: binary in shorthand
+
+Long strings of ones and zeros are hard to read and easy to copy wrongly. **Hexadecimal** ("hex",
+base 16) is a shorthand for them. It needs sixteen digits, so after `0`–`9` it borrows the letters
+`a`–`f`:
+
+| Decimal | 0–9 | 10 | 11 | 12 | 13 | 14 | 15 |
+|---|---|---|---|---|---|---|---|
+| Hex | 0–9 | a | b | c | d | e | f |
+| Binary | `0000`–`1001` | `1010` | `1011` | `1100` | `1101` | `1110` | `1111` |
+
+The trick is that one hex digit is exactly one nibble (four bits). So a byte is always exactly two
+hex digits: split the eight bits in half and write each half as one digit.
+
+```mermaid
+block-beta
+  columns 2
+  L["1010"] R["1010"]
+  A["a"] B["a"]
+```
+
+That's the byte `10101010`, written `aa` in hex. To get its decimal value, multiply the left digit
+by 16 and add the right: `a` = 10, so 10 × 16 + 10 = **170**. Another: `1a` is `0001 1010`, which
+is 1 × 16 + 10 = **26**. And `ff` is `1111 1111`, the biggest byte: 15 × 16 + 15 = **255**.
+
+To go from **decimal to hex**, go through binary: write the number as 8 bits, split it into two
+nibbles, and look each nibble up in the table. For 200: it's `11001000` in binary, the nibbles are
+`1100` (12, so `c`) and `1000` (8), so 200 is `c8` in hex. Check: 12 × 16 + 8 = 200.
+
+Hex numbers are often written with `0x` in front, like `0x0800`, so you can't mistake them for
+decimal. Capital and small letters mean the same thing: `AA` and `aa` are equal.
+
+For numbers wider than one byte, the same base-16 place values keep going: 1, 16, 256 (16²),
+4,096 (16³). In packet captures you'll see 16-bit (2-byte) fields written as four hex digits — for
+instance, `0x01bb` is 1 × 256 + 11 × 16 + 11 × 1 = **443** (the standard encrypted web port), and
+`0x0800` is the Ethernet EtherType for IPv4.
+
+Packet captures print headers in hex. Here is a receiver reading two of those fields:
+
+```show
+title: Reading hex fields in a frame
+text: A frame arrives at the server. Its EtherType and TCP destination port are written in hex.
+simplifies: Only two fields of the frame are shown, and both are decoded slowly by hand; a computer just reads the 16 bits.
+stage:
+  nodes:
+    laptop: {at: [60, 130], kind: host}
+    server: {at: [440, 130], kind: host, label: web server}
+  links: [laptop-server]
+tables:
+  "server: decoding":
+    columns: [field, hex, nibbles, decimal]
+    rows: []
+simulate:
+  - caption: The frame arrives. Its EtherType field holds 0x0800 and, deeper inside, the TCP destination port holds 0x01bb.
+    send: [{from: laptop, to: server, label: "0x0800 … 0x01bb", color: "#e8590c"}]
+  - caption: "Each hex digit is one nibble. 0x0800 is 0000 1000 0000 0000. That pattern means IPv4 is inside; nobody needs its decimal value (2,048)."
+    tables: {"server: decoding": {set: [[EtherType, "0x0800", "0000 1000 0000 0000", "2,048 = IPv4"]]}}
+  - caption: "0x01bb: place values 4,096, 256, 16 and 1. 0 × 4,096 + 1 × 256 + 11 × 16 + 11 × 1 = 443, the encrypted web port."
+    tables: {"server: decoding": {set: [[dst port, "0x01bb", "0000 0001 1011 1011", 443]]}}
+```
+
+```quiz
+question: "What is the byte 0xc8 in decimal?"
+choices:
+  - text: "200"
+    correct: true
+    why: "c is 12, so 12 × 16 + 8 = 200. In binary it's 1100 1000."
+  - text: "128"
+    why: "That treats c8 as if it were 1000 0000. The left digit c is 1100, worth 12 sixteens."
+  - text: "20"
+    why: "That adds the two digits (12 + 8). The left hex digit counts sixteens, so it must be multiplied by 16."
+```
+
+```quiz
+question: "Why does a byte always take exactly two hex digits?"
+choices:
+  - text: "One hex digit stands for exactly 4 bits, and a byte is 8 bits"
+    correct: true
+    why: "Sixteen values fit exactly in a nibble, so you split the byte in half and write each half as one digit."
+  - text: "Hex was designed to have two digits per number"
+    why: "Hex numbers can be any length: 0x01bb has four. It's the 4-bits-per-digit fit that makes a byte two digits."
+  - text: "Because 255 has two digits in hex and three in decimal, by coincidence"
+    why: "It's no coincidence: 16 × 16 = 256, exactly the number of values one byte can hold."
+```
+
+## Why addresses look the way they do
+
+Now all three network address formats make sense. Each one is a fixed number of bits, written in
+whichever form is easiest to read for its size:
+
+| Address | Bits | Bytes | Written as | Example |
+|---|---|---|---|---|
+| MAC | 48 | 6 | 12 hex digits, in pairs | `aa:c1:ab:d7:f6:9b` |
+| Internet Protocol version 4 (IPv4) | 32 | 4 | 4 decimal numbers, 0–255 | `192.168.10.12` |
+| IPv6 | 128 | 16 | 8 groups of 4 hex digits | `2001:0db8:0000:0000:0000:0000:0000:0001` |
+
+### MAC addresses (48 bits)
+
+A **MAC address** is 6 bytes. Each byte is two hex digits, so a MAC is 12 hex digits, usually
+written in pairs with colons. Under the Institute of Electrical and Electronics Engineers (IEEE)
+802 standard, the 6 bytes have two halves:
+
+- **First 3 bytes (24 bits):** the **Organizationally Unique Identifier (OUI)**, assigned by IEEE
+  to the hardware maker (so you can often tell who built a network card from its first six hex
+  digits).
+- **Last 3 bytes (24 bits):** assigned by the manufacturer to identify that specific interface.
+
+Two bits inside the very first byte carry special meaning (IEEE 802 §8.2): the rightmost bit
+(worth 1) distinguishes **unicast** (`0`, one host) from **multicast or broadcast** (`1`, a group
+— notice `ff:ff:ff:ff:ff:ff` has `1` in that bit). The bit next to it (worth 2) distinguishes a
+factory-assigned address (`0`, universal) from one set by software or a virtual machine (`1`,
+local — like `aa` = `10101010`, whose last two bits are `10`).
+
+A switch reads that lowest bit of the first byte to decide whether a frame is for one host or many:
+
+```show
+title: One bit decides unicast or broadcast
+text: Two frames arrive at a switch. It looks at the last bit of the destination MAC's first byte.
+simplifies: The switch's MAC table already knows where aa:c1:ab:d7:f6:9b lives; learning is left out.
+stage:
+  nodes:
+    sw: {at: [250, 130], kind: switch, label: switch}
+    a: {at: [40, 130], kind: host, label: laptop}
+    b: {at: [460, 40], kind: host, label: "aa:c1:ab:d7:f6:9b"}
+    c: {at: [460, 220], kind: host, label: printer}
+  links: [a-sw, sw-b, sw-c]
+tables:
+  "switch: first byte of the destination MAC":
+    columns: [frame, first byte, binary, last bit, means]
+    rows: []
+simulate:
+  - caption: "A frame for aa:c1:ab:d7:f6:9b arrives. Its first byte aa is 10101010: last bit 0 means unicast, one host. The bit before it is 1, so the address was set by software, not the factory."
+    send: [{from: a, to: sw, label: "dst aa:c1:…", color: "#e8590c"}]
+    tables: {"switch: first byte of the destination MAC": {set: [[first, aa, "10101010", 0, unicast (local)]]}}
+  - caption: Unicast, and the table knows the port, so the frame goes out that one port only.
+    send: [{from: sw, to: b, label: "dst aa:c1:…", color: "#e8590c"}]
+  - caption: "A frame for ff:ff:ff:ff:ff:ff arrives. ff is 11111111: last bit 1 means a group address. All ones is the broadcast, so the switch copies it out every other port."
+    send:
+      - {from: a, to: sw, label: "dst ff:ff:…", color: "#1c7ed6"}
+      - {from: sw, to: b, label: broadcast, color: "#1c7ed6", at: 0.8}
+      - {from: sw, to: c, label: broadcast, color: "#1c7ed6", at: 0.8}
+    tables: {"switch: first byte of the destination MAC": {set: [[second, ff, "11111111", 1, broadcast]]}}
+```
+
+### IPv4 addresses (32 bits)
+
+An **IPv4 address** is 4 bytes, each written as a decimal number separated by dots. That's why no
+part of an IPv4 address is ever bigger than 255: one byte can't hold more.
+
+```mermaid
+block-beta
+  columns 4
+  a["192"] b["168"] c["10"] d["12"]
+  e["11000000"] f["10101000"] g["00001010"] h["00001100"]
+```
+
+The top row is how people write `192.168.10.12`; the bottom row is the same four bytes as the
+computer holds them.
+
+### IPv6 addresses (128 bits)
+
+IPv4's 32 bits give about 4.3 billion addresses, which ran out as the Internet grew. **IPv6** uses
+128 bits (16 bytes). Writing 16 decimal numbers would be unreadable, so IPv6 uses hex: 32 hex
+digits grouped into **8 groups of 4 hex digits** (16 bits each), separated by colons.
+
+```mermaid
+block-beta
+  columns 4
+  g1["2001"] g2["0db8"] g3["0000"] g4["0000"]
+  g5["0000"] g6["0000"] g7["0000"] g8["0001"]
+```
+
+Because real IPv6 addresses often contain long runs of zeros, RFC 4291 §2.2 and RFC 5952 define
+two shortening rules:
+
+1. **Drop leading zeros in each group:** `0db8` becomes `db8`, `0000` becomes `0`, `0001` becomes
+   `1`. Never drop trailing zeros (`2001` stays `2001`).
+2. **Collapse one run of consecutive all-zero groups to `::`:** you may use `::` **at most once**
+   in an address, because the reader works out how many zero groups it replaced by counting how
+   many groups are left to reach 8.
+
+Applying both rules to `2001:0db8:0000:0000:0000:0000:0000:0001` gives **`2001:db8::1`**. Two
+groups are shown (`2001`, `db8`) before `::` and one (`1`) after, so `::` stands for 8 − 3 = 5
+groups of `0000`. Because every hex digit is 4 bits, an IPv6 prefix length like `/64` lands cleanly
+after 16 hex digits — exactly the first four groups!
+
+<details class="deeper"><summary>Going deeper: the one "right" way to write an IPv6 address</summary>
+
+The two rules above allow several spellings of the same address: `2001:db8:0:0:1:0:0:1` can be
+shortened as `2001:db8::1:0:0:1` or `2001:db8:0:0:1::1`. Both are valid input, but searching logs
+for one misses the other. RFC 5952 §4 therefore fixes one **canonical** form that software should
+print:
+
+1. Leading zeros in each group are always dropped (`db8`, never `0db8`).
+2. `::` replaces the **longest** run of zero groups; if two runs tie, the first one. So the
+   example is written `2001:db8::1:0:0:1`.
+3. `::` is never used for a single zero group: `2001:db8:0:1:1:1:1:1`, not `2001:db8::1:1:1:1:1`.
+4. Hex letters are lower case.
+
+Two more notations you will meet. When an address needs a port number, the colons would be
+ambiguous, so it goes in square brackets: `[2001:db8::1]:443`. And an IPv4 address can be written
+inside an IPv6 one in dotted form, as in `::ffff:192.0.2.1`, the form some operating systems use to
+show an IPv4 connection on an IPv6 socket.
+
+</details>
+
+```show
+title: Shortening an IPv6 address
+text: The two rules, applied one at a time to a full 128-bit address.
+simplifies: A worked example on paper; a router stores the address as 128 bits and only shortens it when printing.
+stage:
+  nodes:
+    host: {at: [60, 130], kind: host, label: "2001:db8::1"}
+    router: {at: [440, 130], label: router}
+  links: [host-router]
+tables:
+  "the address":
+    columns: [step, written]
+    rows: [[full, "2001:0db8:0000:0000:0000:0000:0000:0001"]]
+simulate:
+  - caption: "Rule 1: drop leading zeros in each group. 0db8 becomes db8, 0000 becomes 0, 0001 becomes 1. 2001 keeps its zeros, because they aren't leading."
+    tables: {"the address": {set: [[rule 1, "2001:db8:0:0:0:0:0:1"]]}}
+  - caption: "Rule 2: collapse one run of all-zero groups to ::. Here five zero groups in a row become ::."
+    tables: {"the address": {set: [[rule 2, "2001:db8::1"]]}}
+  - caption: "Reading it back: 2 groups before :: and 1 after makes 3, so :: stands for 8 − 3 = 5 zero groups. The host sends with this address; on the wire it is still all 128 bits."
+    send: [{from: host, to: router, label: "src 2001:db8::1", color: "#e8590c"}]
+```
+
+```quiz
+question: "Someone writes the IPv6 address 2001:db8::5::1. What's wrong with it?"
+choices:
+  - text: ":: appears twice, so nobody can tell how many zero groups each one stands for"
+    correct: true
+    why: ":: may be used at most once. The reader works out its size by counting how many groups are missing from 8; two of them make that impossible."
+  - text: "5 isn't a valid hex digit"
+    why: "5 is fine: hex digits run 0–9 then a–f."
+  - text: "IPv6 addresses can't end in 1"
+    why: "They can: 2001:db8::1 is the lesson's own example."
+```
+
+```quiz
+question: "A frame's destination MAC is 01:00:5e:00:00:05. Is it for one host or a group?"
+choices:
+  - text: "A group (multicast): the first byte 01 is 00000001, so its last bit is 1"
+    correct: true
+    why: "The rightmost bit of the first byte is the group bit. 1 means multicast or broadcast, so a switch doesn't treat it as one host's address."
+  - text: "One host: only ff:ff:ff:ff:ff:ff is a group"
+    why: "ff:ff:ff:ff:ff:ff is just the all-hosts group. Any MAC whose first byte is odd is a group address."
+  - text: "You can't tell without the manufacturer's OUI"
+    why: "The OUI says who made the card, but the group bit is in the address itself, so you can tell straight away."
+```
+
+## Masks and bitwise operations
+
+A **prefix length**, the number after the slash in `192.168.10.12/24`, says how many bits at the
+front of the address name the network. Written out as bits, it's a **mask**: that many ones,
+followed by zeros, to make 32 bits.
+
+Because the ones in a mask always come first in one unbroken run, any single byte of a subnet mask
+can only ever be one of **nine values**:
+
+| Leading ones | Binary | Decimal | Prefix (if in last byte) |
+|---|---|---|---|
+| 0 | `00000000` | 0 | /24 |
+| 1 | `10000000` | 128 | /25 |
+| 2 | `11000000` | 192 | /26 |
+| 3 | `11100000` | 224 | /27 |
+| 4 | `11110000` | 240 | /28 |
+| 5 | `11111000` | 248 | /29 |
+| 6 | `11111100` | 252 | /30 |
+| 7 | `11111110` | 254 | /31 |
+| 8 | `11111111` | 255 | /32 |
+
+Each extra `1` in the mask adds the next place value: 128, then 128 + 64 = 192, then 192 + 32 = 224,
+and so on. A byte like `10100000` (160) can never appear in a subnet mask: it has a zero between
+two ones.
+
+### Bitwise AND: finding the network address
+
+To find which network an address belongs to, keep the address bits where the mask has a `1`, and
+turn the rest to `0`. Here's `10.1.1.70/27`, looking only at the last byte (the first three are
+kept whole):
+
+```mermaid
+block-beta
+  columns 2
+  a["address 70"] b["01000110"]
+  c["mask /27"] d["11100000"]
+  e["network 64"] f["01000000"]
+```
+
+Work through it one column at a time, from the left. Where the mask has a `1`, copy the address
+bit down. Where the mask has a `0`, write `0`, whatever the address bit was:
+
+| Column | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| Address 70 | 0 | 1 | 0 | 0 | 0 | 1 | 1 | 0 |
+| Mask /27 | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
+| Network (AND) | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+The first three columns are copied (`010`), and the last five become zeros. `01000000` is 64, so
+`10.1.1.70/27` is on the network `10.1.1.64/27`. Computers do exactly this, billions of times a
+second; engineers call it a **bitwise AND**, because a result bit is `1` only when the address bit
+*and* the mask bit are both `1`.
+
+Here is why a host does that AND: it decides whether a destination is on its own network or needs the gateway.
+
+```show
+title: A host uses AND to choose local or gateway
+text: Host 10.1.1.70/27 sends to two destinations. For each one it ANDs both addresses with its mask and compares.
+simplifies: Only the last byte is shown, because the /27 mask keeps the first three bytes whole. ARP and the replies are left out.
+stage:
+  nodes:
+    h70: {at: [40, 130], kind: host, label: 10.1.1.70/27}
+    sw: {at: [240, 130], kind: switch}
+    h80: {at: [440, 30], kind: host, label: 10.1.1.80}
+    gw: {at: [440, 230], label: gateway 10.1.1.65}
+  links: [h70-sw, sw-h80, sw-gw]
+tables:
+  "h70: last byte AND 11100000":
+    columns: [address, last byte, AND result, network]
+    rows: [[own 10.1.1.70, "01000110", "01000000", .64]]
+simulate:
+  - caption: "Destination 10.1.1.80. 80 is 01010000; AND 11100000 gives 01000000 = 64. Same network as its own .64, so the host sends it straight onto the LAN."
+    tables: {"h70: last byte AND 11100000": {set: [[dst 10.1.1.80, "01010000", "01000000", ".64 same"]]}}
+    send: [{path: [h70, sw, h80], label: "dst 10.1.1.80", color: "#e8590c"}]
+  - caption: "Destination 10.1.1.100. 100 is 01100100; AND 11100000 gives 01100000 = 96. That's network .96, not its own .64, so the host hands the packet to its gateway."
+    tables: {"h70: last byte AND 11100000": {set: [[dst 10.1.1.100, "01100100", "01100000", ".96 other"]]}}
+    send: [{path: [h70, sw, gw], label: "dst 10.1.1.100", color: "#e8590c"}]
+```
+
+### Bitwise NOT and OR: finding the broadcast address
+
+Two companion operations complete the picture:
+
+- **Bitwise NOT** flips every bit (`1` → `0`, `0` → `1`). Flipping the `/27` mask's last byte
+  `11100000` (224) gives `00011111` (31) — the **host mask** (some routers call it a wildcard
+  mask). Notice `224 + 31 = 255`: a byte and its bitwise NOT always add up to 255.
+- **Bitwise OR** outputs `1` whenever *either* input bit is `1`. Taking `address OR (NOT mask)`
+  keeps the network bits and forces every host bit to `1`, giving the **broadcast address**:
+  `01000110 OR 00011111 = 01011111` (64 + 16 + 8 + 4 + 2 + 1 = 95), so the broadcast address for
+  `10.1.1.64/27` is `10.1.1.95`.
+
+The zeros at the end of the mask are the **host part**: here 5 bits, which give 32 addresses in
+each network (`.64` through `.95`). That's all the arithmetic subnetting needs, and
+`start-subnetting` builds on it.
+
+<details class="deeper"><summary>Going deeper: the same AND inside a router, and a mask that isn't a mask</summary>
+
+A router uses the identical operation to search its routing table. For every candidate line it
+ANDs the packet's destination address with that line's mask and compares the result with the
+line's network address. Several lines can match; the router picks the one with the most ones in
+its mask, the **longest prefix match**. A packet for `10.1.1.70` matches `10.1.1.64/27`,
+`10.1.1.0/24` and `0.0.0.0/0`, and the /27 wins. Real routers don't test lines one by one: they
+store prefixes in a tree keyed on the address bits, or in special memory that compares against
+every entry in a single step, so the lookup time doesn't grow with the number of routes (the
+number of routes that fit is a property of the platform's memory).
+
+The **host mask** (`0.0.0.31` for a /27) has a second life. Access lists on Cisco-style routers and
+Open Shortest Path First (OSPF) `network` statements use it as a **wildcard mask**: a `0` bit means
+"must match", a `1` bit means "don't care". Unlike a subnet mask, a wildcard mask doesn't have to be
+one unbroken run. `10.1.0.1` with wildcard `0.0.254.0` matches `10.1.0.1`, `10.1.2.1`, `10.1.4.1`
+and so on: the third byte must be even, because only its lowest bit is "must match" and it must be
+`0`.
+
+</details>
+
+```show
+title: OR with the host mask gives the broadcast address
+text: Host 10.1.1.70/27 works out its network's broadcast address, then uses it.
+simplifies: Last byte only. The other hosts on the LAN are drawn as two; a /27 has room for 30.
+stage:
+  nodes:
+    h70: {at: [40, 130], kind: host, label: 10.1.1.70/27}
+    sw: {at: [240, 130], kind: switch}
+    h80: {at: [440, 30], kind: host, label: 10.1.1.80}
+    h90: {at: [440, 230], kind: host, label: 10.1.1.90}
+  links: [h70-sw, sw-h80, sw-h90]
+tables:
+  "h70: working":
+    columns: [step, bits, decimal]
+    rows: [[mask /27, "11100000", 224]]
+simulate:
+  - caption: NOT flips every bit of the mask, giving the host mask.
+    tables: {"h70: working": {set: [[NOT mask, "00011111", 31]]}}
+  - caption: Address OR host mask keeps the network bits and forces every host bit to 1.
+    tables: {"h70: working": {set: [[70 OR 31, "01011111", 95]]}}
+  - caption: The broadcast address is 10.1.1.95. A packet with that destination reaches every host on the /27.
+    send:
+      - {path: [h70, sw, h80], label: "dst 10.1.1.95", color: "#1c7ed6"}
+      - {path: [h70, sw, h90], label: "dst 10.1.1.95", color: "#1c7ed6"}
+```
+
+```quiz
+question: "Host 10.1.1.70/27 sends to 10.1.1.97. What does it do?"
+choices:
+  - text: "Sends it straight onto the LAN, because the first three bytes match"
+    why: "A /27 mask also covers 3 bits of the last byte. 97 AND 224 is 96, not 64, so 10.1.1.97 is on another network."
+  - text: "Hands it to the gateway: 97 AND 224 = 96, a different network from its own .64"
+    correct: true
+    why: "The host ANDs both addresses with its mask. Different network results mean the destination isn't on its LAN."
+  - text: "Treats it as a broadcast, because it's just above .95"
+    why: "10.1.1.95 is the broadcast of the .64 network only. .97 is an ordinary host address on the .96 network."
+```
+
+```quiz
+question: "Why can't 160 (10100000) appear in a subnet mask?"
+choices:
+  - text: "A mask's ones must come first in one unbroken run, and 10100000 has a 0 between two ones"
+    correct: true
+    why: "A mask says the first N bits are the network. A gap in the ones would mean no single prefix length, so only the nine values in the table can appear."
+  - text: "160 is bigger than 128"
+    why: "192, 224 and 255 are bigger still and are fine. The rule is about the pattern of bits."
+  - text: "Masks must be even numbers"
+    why: "Most mask bytes are even, but that isn't the rule: 10100000 is even and still invalid because of its gap."
+```
+
+<details class="deeper"><summary>Going deeper: a checksum worked by hand in hex</summary>
+
+Every IPv4 header carries a 16-bit **header checksum** so a router can spot a header damaged in
+transit. It is computed with nothing more than the hex addition from this lesson. Take a real
+20-byte header (from 192.168.0.1 to 192.168.0.199, User Datagram Protocol (UDP) inside, Time to Live (TTL) 64),
+written as ten 16-bit words with the checksum word set to zero:
+
+`4500 0073 0000 4000 4011 0000 c0a8 0001 c0a8 00c7`
+
+1. **Add the words.** `4500 + 0073 + 0000 + 4000 + 4011 + 0000 + c0a8 + 0001 + c0a8 + 00c7` =
+   `2479c`. That's more than 16 bits.
+2. **Fold the carry back in** ("end-around carry"): take the part above 16 bits (`2`) and add it to
+   the bottom 16 bits: `479c + 2` = `479e`.
+3. **Invert every bit** (bitwise NOT): `479e` is `0100 0111 1001 1110`; flipped, `1011 1000 0110 0001`,
+   which is `b861`. That goes in the checksum field.
+
+The receiver adds all ten words *including* `b861` the same way. A correct header always sums to
+`ffff`, because a number plus its own inverse is all ones. Any other result means a bit was
+damaged, and the router discards the packet. TCP and UDP use the same "ones' complement" sum over
+their own data (RFC 1071 explains why it is cheap to compute).
+
+</details>
+
+## Practice
+
+Try these with a pen before opening the answers. Use the place values 128, 64, 32, 16, 8, 4, 2, 1,
+and the hex table above.
+
+1. Binary to decimal: `00101101`.
+
+   <details class="deeper"><summary>Answer</summary>
+
+   32 + 8 + 4 + 1 = **45**.
+
+   </details>
+
+2. Decimal to binary: 100.
+
+   <details class="deeper"><summary>Answer</summary>
+
+   64 fits (36 left), 32 fits (4 left), 16 and 8 don't, 4 fits (0 left). So **`01100100`**.
+
+   </details>
+
+3. Hex to decimal: `3c`.
+
+   <details class="deeper"><summary>Answer</summary>
+
+   `3` is 3 and `c` is 12, so 3 × 16 + 12 = **60**. In binary it's `0011 1100`.
+
+   </details>
+
+4. Decimal to hex: 10.
+
+   <details class="deeper"><summary>Answer</summary>
+
+   10 is `0000 1010`. The nibbles are `0000` (0) and `1010` (a), so **`0a`**. In a MAC address
+   you'll always see both digits, `0a`, never just `a`.
+
+   </details>
+
+5. The MAC address `1a:2b:3c:4d:5e:6f`: what is its first byte in binary, and what do its last two
+   bits tell you?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   `1` is `0001` and `a` is `1010`, so the first byte is **`00011010`** (decimal 26). The rightmost
+   bit is `0` (unicast, not multicast), and the bit next to it is `1` (locally administered, not
+   factory burned-in).
+
+   </details>
+
+6. Expand the shortened IPv6 address `2001:db8:0:1::a` back to all 8 groups of 4 hex digits.
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Four groups are written before `::` and one after, leaving 8 − 5 = 3 all-zero groups in the
+   middle. Restore leading zeros in every group:
+   **`2001:0db8:0000:0001:0000:0000:0000:000a`**.
+
+   </details>
+
+## Check your understanding
+
+1. How many different values can 4 bits hold, and how many can 8?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   4 bits (a nibble) hold 16 values (0 to 15), which is why one hex digit is four bits. 8 bits
+   (a byte or octet) hold 256 values (0 to 255).
+
+   </details>
+
+2. Convert `11110000` to decimal, then to hex.
+
+   <details class="deeper"><summary>Answer</summary>
+
+   128 + 64 + 32 + 16 = **240**. In hex, split it into `1111` and `0000`: that's `f` and `0`,
+   so **`f0`**. You may also recognise it from the mask list: it's the last byte of a `/28`.
+
+   </details>
+
+3. Someone writes an IPv4 address as `192.168.300.1`. How do you know at once that it's wrong?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Each of the four numbers is one byte (8 bits), and a byte can hold at most 255.
+
+   </details>
+
+4. A MAC address is 48 bits and an IPv6 address is 128 bits. Why does a MAC have 12 hex digits and
+   an IPv6 address have 32?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Each hex digit stands for 4 bits: 48 ÷ 4 = 12 hex digits (6 bytes) for a MAC address, and
+   128 ÷ 4 = 32 hex digits (16 bytes, written as 8 groups of 4) for an IPv6 address.
+
+   </details>
+
+5. What is the mask for a `/26`, and what network is `172.16.5.130/26` on?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   A `/26` is 26 ones: `255.255.255.192`. The last byte of the address is 130 = `10000010`; bitwise
+   AND with `11000000` gives `10000000` = 128. The network is **`172.16.5.128/26`**.
+
+   </details>
+
+## Where you'll see this
+
+- `basics-packets`: MAC addresses in hex and IP addresses in decimal, side by side in a capture.
+- `start-subnetting`: cutting address blocks into subnets, worked in binary.
+- `basics-ipv4-addressing`: prefixes, masks and subnetting by hand.
+- `basics-ethernet-arp`: reading the special bits in the first byte of a MAC address.
+- `basics-ping-traceroute`: small fields like the Time to Live (TTL), one byte each, counting down from 64.
+- `routing-static`: prefixes of different lengths in a routing table.
+- `routing-ipv6-nd`: 128-bit IPv6 addresses in hex, shortened with `::`.
+
+## Reference
+
+- [RFC 791](https://www.rfc-editor.org/rfc/rfc791): Internet Protocol (IPv4) 32-bit addressing and octet terminology.
+- [RFC 1700](https://www.rfc-editor.org/rfc/rfc1700): network byte order (big-endian) convention for Internet headers (historic; now an online registry, RFC 3232).
+- [RFC 791, Appendix B](https://www.rfc-editor.org/rfc/rfc791#appendix-B): data transmission order, most significant byte first.
+- [RFC 1071](https://www.rfc-editor.org/rfc/rfc1071): computing the Internet checksum (checksum fold).
+- [IEEE 802.3](https://standards.ieee.org/ieee/802.3/10422/) and [Intel, Ethernet IP user guide, Order of transmission](https://www.intel.com/content/www/us/en/docs/programmable/683100/current/order-of-transmission.html): each octet is sent least significant bit first, so the individual/group bit of a MAC address goes first.
+- [RFC 5952 §6](https://www.rfc-editor.org/rfc/rfc5952#section-6): `[address]:port` notation; [RFC 4291 §2.5.5.2](https://www.rfc-editor.org/rfc/rfc4291#section-2.5.5.2): IPv4-mapped IPv6 addresses `::ffff:a.b.c.d` (IPv6 fold).
+- [Cisco, Configuring IP Access Lists](https://www.cisco.com/c/en/us/support/docs/security/ios-firewall/23602-confaccesslists.html): wildcard masks, 0 = match, 1 = ignore (mask fold).
+- [RFC 5952 §4](https://www.rfc-editor.org/rfc/rfc5952#section-4): the canonical IPv6 text form (longest run, no `::` for one group, lower case).
+- [RFC 4291 §2.2](https://www.rfc-editor.org/rfc/rfc4291#section-2.2): IPv6 128-bit address text representation and `::` compression.
+- [RFC 5952](https://www.rfc-editor.org/rfc/rfc5952): canonical text representation of IPv6 addresses.
+- [IEEE 802 §8.2](https://standards.ieee.org/ieee/802/5620/): 48-bit MAC address format, OUI, unicast/multicast (I/G) and universal/local (U/L) bits.

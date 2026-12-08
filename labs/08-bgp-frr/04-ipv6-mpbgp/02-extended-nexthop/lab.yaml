@@ -1,0 +1,20 @@
+title: RFC 2545 IPv6 next hops and RFC 8950 Extended Next Hop
+duration: 15
+summary: Compare RFC 2545 IPv6 next-hop encoding on FRR, then enable RFC 8950 Extended Next Hop Encoding on r1–r2.
+objectives:
+  - Inspect RFC 2545 dual IPv6 next-hop encoding (global and link-local) in MP_REACH_NLRI
+  - Enable RFC 8950 Extended Next Hop Encoding (Capability 5) between r1 and r2
+
+checks:
+  - name: "Task 1: r1 negotiates EXT_NH_ENCODING (RFC 8950 Capability 5) with r2"
+    node: r1
+    cmd: show bgp neighbors 2001:db8:0:1::1
+    contains: "Extended nexthop: advertised and received"
+    hint: Check the capabilities in `show bgp neighbors 2001:db8:0:1::1` on r1; both r1 and r2 need `neighbor 2001:db8:0:1::1 capability extended-nexthop` (r2's points at 2001:db8:0:1::).
+
+  - name: "Task 1: r2 learns 192.168.1.0/24 from r1 with an IPv6 next hop (2001:db8:0:1::)"
+    node: r2
+    cmd: show bgp ipv4 unicast 192.168.1.0/24 json
+    jq: '.paths[0].nexthops[0].ip // ""'
+    equals: "2001:db8:0:1::"
+    hint: Check `show bgp ipv4 unicast` on r2; ensure the neighbor is activated under `address-family ipv4 unicast` on both r1 and r2 and that r1's export-ebgp permits local-v4.

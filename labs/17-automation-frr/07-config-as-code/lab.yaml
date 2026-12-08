@@ -1,0 +1,93 @@
+title: "Configuration as code"
+level: advanced
+duration: 60
+tags: [automation, config-as-code, gitops, drift, diff, checkpoint, rollback, commit-history, mgmtd, frr]
+summary: Detect and reconcile manual configuration drift against a declarative intent file, protect changes with a saved checkpoint and rollback, and deploy through a pipeline that validates live state and rolls back on its own.
+objectives:
+  - Detect configuration drift by diffing r1's running datastore against a declarative YANG JSON intent file
+  - Reconcile drift idempotently with a replace edit
+  - Save a golden checkpoint, and undo changes with mgmtd's commit history and rollback
+  - Run a closed-loop deployment that pushes intent, validates live state, and rolls itself back on failure
+
+topology:
+  nodes:
+    ci: {kind: host, config: ci.sh, label: "ci · automation runner", pos: [120, 180]}
+    r1:
+      kind: frr
+      config: r1.conf
+      init: r1-init.sh
+      label: "r1 · managed router (FRR)"
+      pos: [380, 180]
+      exec: [ip link set eth1 mtu 1500, ip link set eth2 mtu 1500, ip link add lo0 type dummy]
+    r2:
+      kind: frr
+      config: r2.conf
+      label: "r2 · peer (FRR)"
+      pos: [620, 180]
+      exec: [ip link set eth1 mtu 1500]
+  links:
+    - ci:eth1 -- r1:eth1
+    - r1:eth2 -- r2:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: automation LAN (ci ↔ r1)
+    hosts:
+      - {ip: 192.168.1.10, node: ci, iface: eth1}
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 transit link
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 lo loopback
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 lo loopback
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+  - prefix: 10.255.10.1/32
+    use: loopback
+    description: r1 lo0 managed loopback (reconciled from intent in Tasks 1 and 3)
+    hosts:
+      - {ip: 10.255.10.1, node: r1, iface: lo0}
+
+checks:
+  - name: "Task 1: r1 lo0 matches the declarative intent with zero drift"
+    node: ci
+    via: sh
+    cmd: /opt/netops/diff.sh
+    contains: "NO_DRIFT"
+    hint: "Run /opt/netops/diff.sh on ci to see the drift on r1 lo0. Which frr-api operation makes a subtree match a file exactly?"
+  - name: "Task 2: r1 has a saved golden checkpoint of its running configuration"
+    node: r1
+    via: sh
+    cmd: jq -e '.["frr-interface:lib"].interface | map(.name) | index("lo0") != null' /etc/frr/golden.json
+    contains: "true"
+    hint: "Save running to /etc/frr/golden.json on r1 with mgmt save-config, from configuration mode."
+  - name: "Task 3: r1 lo0 is deployed at v2 (prod-loopback-v2) and passed validation"
+    node: ci
+    via: sh
+    cmd: grep -q DEPLOY_VALIDATED /tmp/deploy-report.txt && frr-api get config '/frr-interface:lib/interface[name="lo0"]/description' | grep -q prod-loopback-v2 && echo V2_OK
+    contains: "V2_OK"
+    hint: "Set the description in /opt/netops/intent/r1-lo0.json to prod-loopback-v2 and run /opt/netops/deploy.sh. What does /tmp/deploy-report.txt say?"
+
+tests:
+  - name: "Check configuration drift on r1 lo0"
+    node: ci
+    cmd: /opt/netops/diff.sh || true
+    description: "Compare /opt/netops/intent/r1-lo0.json against r1's running datastore."
+  - name: "Run post-change validation"
+    node: ci
+    cmd: /opt/netops/validate.sh || true
+    description: "lo0 and eth2 up on r1, and zero drift."
+  - name: "r1 commit history"
+    node: r1
+    cmd: vtysh -c 'show mgmt commit-history'
+    description: "Every committed transaction on r1, newest first: the rollback points."

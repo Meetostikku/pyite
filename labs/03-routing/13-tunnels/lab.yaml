@@ -1,0 +1,172 @@
+title: "Tunnels: GRE and IP-in-IP"
+level: intermediate
+duration: 55
+tags: [routing, tunnels, gre, ipip, encapsulation, mtu, frr]
+summary: Join two offices across an ISP that knows nothing of their addresses, first with GRE, then IPv6 inside it, then IP-in-IP, and see what each extra header costs.
+objectives:
+  - Explain encapsulation as one more header, and build a GRE tunnel between two Linux-based FRR routers
+  - Show that GRE carries any protocol by sending IPv6 through an IPv4-only ISP
+  - Calculate a tunnel's MTU from its overhead, and prove the 4-byte difference between GRE and IP-in-IP
+  - Explain recursive routing, cause it, and say how overlays such as VXLAN and SRv6 build on the same idea
+topology:
+  nodes:
+    h1: {kind: host, config: h1.sh, label: "h1 · west office", pos: [60, 200]}
+    r1:
+      kind: frr
+      config: r1.conf
+      label: "FRR · west office router"
+      pos: [220, 200]
+      exec: [ip link set eth1 mtu 1500, ip link set eth2 mtu 1500, ip route del default dev eth0, sysctl -qw net.ipv4.icmp_ratelimit=0 net.ipv6.icmp.ratelimit=0]
+    r2:
+      kind: frr
+      config: r2.conf
+      label: "FRR · ISP"
+      pos: [400, 200]
+      exec: [ip link set eth1 mtu 1500, ip link set eth2 mtu 1500, ip route del default dev eth0, sysctl -qw net.ipv4.icmp_ratelimit=0]
+    r3:
+      kind: frr
+      config: r3.conf
+      label: "FRR · east office router"
+      pos: [580, 200]
+      exec: [ip link set eth1 mtu 1500, ip link set eth2 mtu 1500, ip route del default dev eth0, sysctl -qw net.ipv4.icmp_ratelimit=0 net.ipv6.icmp.ratelimit=0]
+    h2: {kind: host, config: h2.sh, label: "h2 · east office", pos: [740, 200]}
+  links:
+    - h1:eth1 -- r1:eth1
+    - r1:eth2 -- r2:eth1
+    - r2:eth2 -- r3:eth1
+    - r3:eth2 -- h2:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: west office LAN (private, unknown to the ISP)
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: east office LAN (private, unknown to the ISP)
+    hosts:
+      - {ip: 192.168.2.1, node: r3, iface: eth2}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 2001:db8:1::/64
+    use: lan
+    description: west office LAN, IPv6
+    hosts:
+      - {ip: "2001:db8:1::1", node: r1, iface: eth1}
+      - {ip: "2001:db8:1::10", node: h1, iface: eth1}
+  - prefix: 2001:db8:2::/64
+    use: lan
+    description: east office LAN, IPv6
+    hosts:
+      - {ip: "2001:db8:2::1", node: r3, iface: eth2}
+      - {ip: "2001:db8:2::10", node: h2, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 (ISP), public; r1's end is the tunnel source
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r2 (ISP) ↔ r3, public; r3's end is the tunnel source
+    hosts:
+      - {ip: 10.0.2.0, node: r2, iface: eth2}
+      - {ip: 10.0.2.1, node: r3, iface: eth1}
+  - prefix: 10.0.100.0/31
+    use: p2p
+    description: inside the GRE tunnel gre1 (Task 1)
+    hosts:
+      - {ip: 10.0.100.0, node: r1, iface: gre1}
+      - {ip: 10.0.100.1, node: r3, iface: gre1}
+  - prefix: 2001:db8:0:100::/127
+    use: p2p
+    description: inside the GRE tunnel gre1, IPv6 (Task 2)
+    hosts:
+      - {ip: "2001:db8:0:100::", node: r1, iface: gre1}
+      - {ip: "2001:db8:0:100::1", node: r3, iface: gre1}
+  - prefix: 10.0.101.0/31
+    use: p2p
+    description: inside the IP-in-IP tunnel ipip1 (Task 3)
+    hosts:
+      - {ip: 10.0.101.0, node: r1, iface: ipip1}
+      - {ip: 10.0.101.1, node: r3, iface: ipip1}
+
+checks:
+  - name: "Baseline: r1 reaches r3's public address across the ISP"
+    node: r1
+    via: sh
+    cmd: ping -c2 -W1 10.0.2.1
+    contains: " 0% packet loss"
+    hint: Check `show ip route 10.0.2.1` on r1.
+
+  - name: "Baseline: the ISP (r2) has no route to the office LANs"
+    node: r2
+    cmd: show ip route 192.168.2.0/24
+    contains: "Network not in table"
+    hint: The ISP should only know the public link addresses.
+
+  - name: "Task 1: r1 has a GRE tunnel gre1 from 10.0.1.0 to 10.0.2.1"
+    node: r1
+    via: sh
+    cmd: ip -d link show gre1
+    regex: 'gre remote 10\.0\.2\.1 local 10\.0\.1\.0'
+    hint: "Run `ip -d link show gre1` in r1's shell."
+
+  - name: "Task 1: r1 reaches r3 through the tunnel at 10.0.100.1"
+    node: r1
+    via: sh
+    cmd: ping -c2 -W1 10.0.100.1
+    contains: " 0% packet loss"
+    hint: "Check both ends: `ip -br addr show gre1` on r1 and on r3."
+
+  - name: "Task 1: h1 reaches h2 over IPv4"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: "Check the routes for the other office's LAN with `show ip route` on r1 and r3."
+
+  - name: "Task 2: h1 reaches h2 over IPv6, through the IPv4-only ISP"
+    node: h1
+    via: sh
+    cmd: ping -6 -c3 -W1 2001:db8:2::10
+    contains: " 0% packet loss"
+    hint: "Check `show ipv6 route` on r1 and r3."
+
+  - name: "Task 2: r1 sends the east office's IPv6 LAN into gre1"
+    node: r1
+    via: sh
+    cmd: ip -6 route show 2001:db8:2::/64
+    contains: "dev gre1"
+    hint: "Check `show ipv6 route 2001:db8:2::/64` on r1."
+
+  - name: "Task 3: r1 sends the east office's IPv4 LAN into the IP-in-IP tunnel ipip1"
+    node: r1
+    via: sh
+    cmd: ip route show 192.168.2.0/24
+    contains: "dev ipip1"
+    hint: "Check `show ip route 192.168.2.0/24` on r1."
+
+  - name: "Task 3: a 1480-byte packet from h1 reaches h2 without fragmenting"
+    node: h1
+    via: sh
+    cmd: ip route flush cache; ping -c2 -W1 -M do -s 1452 192.168.2.10
+    contains: " 0% packet loss"
+    hint: "Compare `ip link show gre1` and `ip link show ipip1` on r1: which MTU does the route use?"
+
+tests:
+  - name: "Ping h1 → h2 (IPv4)"
+    node: h1
+    cmd: ping -c3 -W1 192.168.2.10
+  - name: "Ping h1 → h2 (IPv6)"
+    node: h1
+    cmd: ping -6 -c3 -W1 2001:db8:2::10
+  - name: "Traceroute h1 → h2"
+    node: h1
+    cmd: traceroute -n -q1 -w1 -m5 192.168.2.10
+    trace: true
+  - name: "Largest packet that fits: 1480 bytes, Don't Fragment"
+    node: h1
+    cmd: ip route flush cache; ping -c2 -W1 -M do -s 1452 192.168.2.10
+    description: 1452 bytes of data + 8 ICMP + 20 IPv4 = 1480. Fits IP-in-IP (1480), not GRE (1476).

@@ -1,0 +1,14 @@
+title: "Sharing traffic across a LAG"
+duration: 20
+summary: See that a LAG sends each flow down one cable, change how sw2 picks the cable so different flows spread out, and pull a member without losing a ping.
+objectives:
+  - Explain why a LAG hashes each flow onto one member instead of alternating frames
+  - Change the Linux bond's hash policy from MAC addresses to IP addresses and ports, and show flows spreading
+  - Show that losing one member keeps traffic flowing on the other
+checks:
+  - name: "Task 1: sw2 hashes on IP addresses and ports (layer3+4)"
+    node: sw2
+    via: sh
+    cmd: cat /sys/class/net/bond0/bonding/xmit_hash_policy
+    contains: layer3+4
+    hint: Run cat /proc/net/bonding/bond0 on sw2 and look at Transmit Hash Policy.

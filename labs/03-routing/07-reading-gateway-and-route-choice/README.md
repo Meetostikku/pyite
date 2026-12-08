@@ -1,0 +1,525 @@
+# First-hop redundancy, route preference and redistribution
+
+Real networks rarely rely on one router or one routing protocol. Offices put two gateway routers on a Local Area Network (LAN) so a single box failure never cuts off users; edges learn the same destination from multiple protocols at once; and merged networks copy routes across protocol boundaries. Each of those designs introduces a specific coordination problem. This lesson explains how the Virtual Router Redundancy Protocol (VRRP), administrative distance, and route redistribution work—and the failure modes you will observe and fix in the next three labs.
+
+## First-hop redundancy: why hosts need a virtual gateway
+
+A host on a LAN holds a single default gateway Internet Protocol (IP) address, learned statically or from the Dynamic Host Configuration Protocol (DHCP). Hosts do not run dynamic routing protocols. If that gateway router fails, hosts keep sending packets to its Media Access Control (MAC) address indefinitely, even if a second healthy router sits plugged into the same switch.
+
+The **Virtual Router Redundancy Protocol version 3 (VRRPv3)** (Request for Comments (RFC) 9568) solves this by letting two or more routers share one **virtual IP address** and one **virtual MAC address**. One router—the **Master** (called the *Active Router* in RFC 9568)—answers Address Resolution Protocol (ARP) requests for the virtual IP and forwards traffic. The other routers act as **Backups**: they listen silently and take over the exact same virtual IP and MAC if the Master goes quiet. Hosts never change their gateway or notice the switchover.
+
+One stage serves the VRRP part of this lesson: an office PC, a switch, two gateways and a core router, as in the VRRP lab.
+
+```show
+title: Without VRRP, a dead gateway strands the PC
+text: h1's gateway is r1's own address 192.168.1.2. r2 (192.168.1.3) is healthy on the same switch.
+simplifies: Routing between r1, r2 and r3 is assumed to work; ARP is already done.
+stage:
+  nodes:
+    h1: {at: [40, 135], kind: host, label: "192.168.1.10"}
+    sw1: {at: [200, 135], kind: switch}
+    r1: {at: [380, 40], label: "192.168.1.2"}
+    r2: {at: [380, 230], label: "192.168.1.3"}
+    r3: {at: [580, 135], label: core}
+  links: [h1-sw1, sw1-r1, sw1-r2, r1-r3, r2-r3]
+tables:
+  "h1: neighbor cache":
+    columns: [ip, mac]
+    rows: [["192.168.1.2", "r1's MAC"]]
+simulate:
+  - caption: h1 sends everything off-subnet with r1's MAC as the Ethernet destination.
+    send: [{path: [h1, sw1, r1, r3], label: "dst MAC r1", color: "#e8590c"}]
+  - caption: r1 dies. h1 doesn't run a routing protocol, so it keeps using r1's MAC and every frame vanishes, while r2 sits idle on the same switch.
+    links: {sw1:r1: down}
+    send: [{path: [h1, sw1, r1], label: "dst MAC r1", color: "#c92a2a", drop: "r1 is down"}]
+```
+
+### VRRPv3 packet format, virtual MAC, and timers
+
+Routers sharing a virtual gateway join a **Virtual Router ID (VRID)** from `1` to `255`. For IPv4, the shared virtual MAC address is derived deterministically from the VRID (RFC 9568 §7.3): `00:00:5e:00:01:{VRID}` in hexadecimal (so VRID `1` uses `00:00:5e:00:01:01`).
+
+The Master sends periodic VRRP **Advertisement** packets to multicast address `224.0.0.18` (Ethernet `01:00:5e:00:00:12`) using IP protocol number `112` and Time to Live (TTL) equal to `255` (RFC 9568 §5). VRRPv3 measures advertisement intervals in **centiseconds** (1/100 s), with a default of `100` cs (1 second), allowing sub-second failover:
+
+```figure
+type: header
+title: VRRPv3 Advertisement (RFC 9568 §5.1), IPv4
+fields:
+  - {name: Version, bits: 4, value: 3, about: "VRRP version"}
+  - {name: Type, bits: 4, value: 1, about: "Message type: 1 is Advertisement"}
+  - {name: Virtual Router ID, short: VRID, bits: 8, about: "Which virtual router (1-255) this advertisement is for"}
+  - {name: Priority, bits: 8, about: "Higher wins the election (255 = owns the virtual IP, 0 = giving up)"}
+  - {name: Count IPvX Addr, short: Count IP, bits: 8, about: "How many virtual addresses follow"}
+  - {name: Rsvd, bits: 4, about: "Reserved, must be 0"}
+  - {name: Max Advertise Interval, short: Max Adv Int, bits: 12, highlight: true, about: "How often the Master advertises, in centiseconds (1/100 s)"}
+  - {name: Checksum, bits: 16, about: "Covers the whole VRRP message and a pseudo-header"}
+  - {name: Virtual IPv4 Addresses, short: Virtual IPs, bits: var, about: "The shared gateway address or addresses, 4 bytes each"}
+```
+
+| Field | Size | Purpose |
+|---|---|---|
+| `Version` / `Type` | 4 + 4 bits | Version `3` (VRRPv3) or `2` (VRRPv2); Type `1` (Advertisement) |
+| `Virtual Rtr ID (VRID)` | 8 bits | Group number (`1–255`), matching the last byte of the virtual MAC |
+| `Priority` | 8 bits | `1–254` configurable (default `100`); `255` = IP address owner; `0` = Master resigning immediately |
+| `Max Adver Int` | 12 bits | Master's advertisement interval in centiseconds (default `100` = 1 s) |
+| `IP Address(es)` | 32 bits each | One or more virtual IPv4 addresses protected by this group |
+
+```show
+title: The master advertises; the backup listens
+text: r1 and r2 share VRID 1, virtual IP 192.168.1.1 and virtual MAC 00:00:5e:00:01:01. r1 has priority 200, r2 the default 100.
+simplifies: The election at start-up is skipped; r1 is already master.
+stage:
+  nodes:
+    h1: {at: [40, 135], kind: host, label: "gw 192.168.1.1"}
+    sw1: {at: [200, 135], kind: switch}
+    r1: {at: [380, 40], label: "master, prio 200"}
+    r2: {at: [380, 230], label: "backup, prio 100"}
+    r3: {at: [580, 135], label: core}
+  links: [h1-sw1, sw1-r1, sw1-r2, r1-r3, r2-r3]
+simulate:
+  - caption: Every 100 centiseconds r1 multicasts an Advertisement with destination address 224.0.0.18, IP protocol 112, TTL 255. The switch floods it, and r2 resets its Master_Down_Timer.
+    send:
+      - {path: [r1, sw1, r2], label: "VRRP advert", color: "#1c7ed6", pdu: {proto: VRRPv3 Advertisement, Source IP: "192.168.1.2", Destination IP: "224.0.0.18", TTL: "255", VRID: "1", Priority: "200", Max Adv Int: 100 cs, Virtual IPs: "192.168.1.1"}, tag: [VRID, Priority]}
+      - {from: sw1, to: h1, label: "VRRP advert", color: "#1c7ed6", drop: "not a router: ignored"}
+  - caption: h1's gateway is 192.168.1.1, and only the master answers ARP for it, with the virtual MAC. h1's frames egress sw1 on the port toward r1.
+    send: [{path: [h1, sw1, r1, r3], label: "dst MAC 00:00:5e:00:01:01", color: "#e8590c"}]
+```
+
+```quiz
+question: "Why do the two routers share a virtual MAC as well as a virtual IP address?"
+choices:
+  - text: "So hosts' ARP caches stay correct after a failover: the new master answers with the same MAC"
+    correct: true
+    why: "h1 never has to re-ARP. Only the switch has to learn that 00:00:5e:00:01:01 now lives on a different port."
+  - text: "Because each router needs a MAC to send advertisements"
+    why: "Advertisements use the router's own interface. The virtual MAC is for traffic hosts send to the gateway."
+  - text: "So both routers can forward the hosts' traffic at once"
+    why: "Two routers answering for one MAC on one switch would make it flap. VRRP has exactly one master."
+```
+
+### State machine, election, and preemption
+
+VRRP uses a three-state machine (RFC 9568 §6.4): **Initialize**, **Backup**, and **Master**.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Initialize
+  Initialize --> Master: Priority == 255 (IP owner)
+  Initialize --> Backup: Priority < 255
+  Backup --> Master: Master_Down_Timer expires
+  Master --> Backup: Receive higher priority advert<br/>(or equal priority + higher IP)
+  Master --> Initialize: Interface down / shutdown (sends Priority 0)
+```
+
+While in **Backup**, a router resets its `Master_Down_Timer` whenever it hears an acceptable Advertisement. That timer equals:
+
+`Master_Down_Interval = (3 × Master_Adver_Interval) + Skew_Time`
+
+where `Skew_Time = ((256 − Priority) × Master_Adver_Interval) / 256` (RFC 9568 §6.1). With a 100 cs (1 s) interval and default priority `100`, `Skew_Time` is `60` cs (600 ms in integer centiseconds; 609.375 ms exact), so `Master_Down_Interval` is `3.6 s`. Higher-priority backups have a smaller skew, so they expire and claim Master first.
+
+When a Backup becomes Master, it immediately broadcasts a **gratuitous ARP** from the virtual MAC so Ethernet switches update their MAC tables to the new router's port without waiting for MAC ageing.
+
+- **Tie-breaking:** if two routers simultaneously act as Master with equal priority (for example after a split LAN reconnects), the router with the **higher primary IP address** stays Master (RFC 9568 §6.4.3). A Backup with *equal* priority never preempts a working Master.
+- **Preemption:** enabled by default. When a higher-priority router recovers in Backup state, it ignores the lower-priority Master's adverts, lets its `Master_Down_Timer` expire, and takes over. Disabling preemption prevents a flapping router from bouncing traffic back and forth, at the cost of leaving traffic on the backup path until manual intervention.
+- **The uplink blind spot:** VRRP only monitors reachability on the LAN. If the Master loses its upstream Wide Area Network (WAN) link, it keeps advertising on the LAN and blackholes every host's traffic. Operators close this gap either by **interface/object tracking** (decrementing VRRP priority when the uplink fails so the backup preempts) or by keeping a backup route across the LAN through the peer router.
+- **VRRP versus anycast gateways:** VRRP elects one active router per group because two routers answering for the same MAC on a shared Ethernet switch would cause MAC flapping. In modern data center fabrics running Ethernet Virtual Private Network (EVPN, RFC 9135), every leaf switch owns the exact same virtual IP and MAC as an **anycast gateway** because the EVPN control plane isolates host traffic per leaf and never exposes duplicate gateway MACs across a shared LAN.
+
+<details class="deeper"><summary>Going deeper: what a Backup checks, the learned interval, Accept Mode and IPv6</summary>
+
+**Receive checks.** A router accepts an Advertisement only if it passes every test in RFC 9568 §7.1: IP TTL (or IPv6 Hop Limit) exactly 255, version 3, a correct checksum (RFC 9568 §5.2.8: over the VRRP message only for IPv4, plus a pseudo-header for IPv6; FRR adds an IPv4 pseudo-header by default for compatibility with older implementations, `checksum-with-ipv4-pseudoheader`), and a VRID configured on that interface. Anything else is dropped and counted, which is why a VRID or version mismatch shows up as *two* Masters rather than as an error on the wire.
+
+**The Backup learns the Master's interval.** Each Advertisement carries the sender's `Max Adver Int`. A Backup copies it into its own `Master_Adver_Interval` and computes `Master_Down_Interval` from that, not from its own configured interval (RFC 9568 §6.4.2). So the Master alone decides how fast failover is; a Backup configured for 1 s still waits more than 30 s behind a Master advertising every 10 s.
+
+**Accept Mode.** By default, a Master that doesn't own the virtual address *forwards* traffic sent to the virtual MAC but doesn't *accept* packets addressed to the virtual IP itself (RFC 9568 §6.1, `Accept_Mode` False). So `ping 10.1.1.1` to the gateway can fail even though forwarding through it works. Turning Accept Mode on lets the Master answer; the address owner (priority 255) always does.
+
+**IPv6.** VRRPv3 covers IPv6 with the same state machine. Advertisements go to `ff02::12`, the virtual MAC is `00:00:5e:00:02:{VRID}`, the first virtual address must be a link-local address, and a new Master announces itself with unsolicited Neighbor Advertisements instead of gratuitous ARP.
+
+</details>
+
+```show
+title: Failover in about 3.2 seconds, then preemption
+text: r1 (priority 200) is master; r2 (priority 100) is backup. Interval 100 cs.
+simplifies: Timers are shown as steps. r2's Master_Down_Interval is 3 × 1 s + 0.6 s skew = 3.6 s.
+stage:
+  nodes:
+    h1: {at: [40, 135], kind: host}
+    sw1: {at: [200, 135], kind: switch}
+    r1: {at: [380, 40]}
+    r2: {at: [380, 230]}
+    r3: {at: [580, 135], label: core}
+  links: [h1-sw1, sw1-r1, sw1-r2, r1-r3, r2-r3]
+tables:
+  VRRP state:
+    columns: [router, priority, state]
+    rows: [[r1, "200", Master], [r2, "100", Backup]]
+simulate:
+  - caption: r1 loses power. r2 hears no Advertisement, and 3.6 seconds later its Master_Down_Timer expires.
+    links: {sw1:r1: down}
+    tables: {VRRP state: {set: [[r1, "200", down]]}}
+  - caption: r2 becomes master, sends a gratuitous ARP with source MAC 00:00:5e:00:01:01 so the switch moves the MAC to r2's port, and starts advertising.
+    send: [{path: [r2, sw1, h1], label: gratuitous ARP, color: "#2b8a3e", pdu: {proto: ARP reply (gratuitous), Sender MAC: "00:00:5e:00:01:01", Sender IP: "192.168.1.1", Target IP: "192.168.1.1", Dest MAC: "ff:ff:ff:ff:ff:ff"}, tag: [Sender MAC, Sender IP]}]
+    tables: {VRRP state: {set: [[r2, "100", Master]]}}
+  - caption: h1 never changed anything. Its frames keep destination MAC 00:00:5e:00:01:01 and now egress the switch port toward r2.
+    send: [{path: [h1, sw1, r2, r3], label: "dst MAC 00:00:5e:00:01:01", color: "#e8590c"}]
+  - caption: r1 comes back in Backup. With preemption on, it ignores r2's priority-100 adverts, its own timer runs out, and it takes over again.
+    links: {sw1:r1: up}
+    send: [{path: [r1, sw1, r2], label: "advert prio 200", color: "#1c7ed6"}]
+    tables: {VRRP state: {set: [[r1, "200", Master], [r2, "100", Backup]]}}
+```
+
+```show
+title: The uplink blind spot, and tracking
+text: r1 is master. Its uplink to r3 fails, but its LAN port is fine.
+simplifies: Tracking lowers r1's priority by 150; real decrements are set by the operator.
+stage:
+  nodes:
+    h1: {at: [40, 135], kind: host}
+    sw1: {at: [200, 135], kind: switch}
+    r1: {at: [380, 40]}
+    r2: {at: [380, 230]}
+    r3: {at: [580, 135], label: core}
+  links: [h1-sw1, sw1-r1, sw1-r2, r1-r3, r2-r3]
+tables:
+  VRRP state:
+    columns: [router, priority, state]
+    rows: [[r1, "200", Master], [r2, "100", Backup]]
+simulate:
+  - caption: The r1–r3 link fails. r1 keeps advertising on the LAN at priority 200, so it stays master, and h1's traffic dies at r1.
+    links: {r1:r3: down}
+    send:
+      - {path: [r1, sw1, r2], label: "advert prio 200", color: "#1c7ed6"}
+      - {path: [h1, sw1, r1], label: data, color: "#c92a2a", drop: "no route onward"}
+  - caption: With tracking on the uplink, r1 lowers its own priority to 50. r2 (100) now preempts and becomes master.
+    tables: {VRRP state: {set: [[r1, "50", Backup], [r2, "100", Master]]}}
+    send: [{path: [r2, sw1, r1], label: "advert prio 100", color: "#2b8a3e"}]
+  - caption: h1's frames reach r2 and go out its healthy uplink.
+    send: [{path: [h1, sw1, r2, r3], label: data, color: "#e8590c"}]
+```
+
+```quiz
+question: "r1 (priority 200) and r2 (priority 100) both have preemption on. r1 reboots and comes back. What happens?"
+choices:
+  - text: "r1 returns as Backup, ignores r2's lower-priority adverts, and takes master back when its timer expires"
+    correct: true
+    why: "Preemption lets the higher-priority router reclaim the role. Turning it off would leave traffic on r2 until someone intervenes."
+  - text: "r2 stays master for ever, because an established master is never replaced"
+    why: "That's true only with preemption off, or with equal priorities."
+  - text: "Both become master until an operator resets one"
+    why: "r2 hears r1's higher-priority adverts and steps back. Two masters only happen when they can't hear each other."
+```
+
+```quiz
+question: "r1 is master and its uplink fails, but its LAN port stays up. Without tracking, what do hosts see?"
+choices:
+  - text: "Their off-subnet traffic is black-holed, because r1 still advertises at full priority and stays master"
+    correct: true
+    why: "VRRP only watches the LAN. Tracking, or a backup route via r2, closes the gap."
+  - text: "r2 takes over within 3.6 seconds"
+    why: "r2 still hears r1's adverts every second, so its timer never expires."
+  - text: "Hosts switch their gateway to r2's real address"
+    why: "Hosts know only the virtual IP and never pick another gateway on their own."
+```
+
+<details class="deeper"><summary>Going deeper: VRRP's Cisco cousins</summary>
+
+Cisco built its own first-hop redundancy protocol before VRRP existed, and it is still common. The **Hot Standby Router Protocol** (described, not standardised, in RFC 2281) works like VRRP with different numbers: hellos over User Datagram Protocol (UDP) port 1985 to `224.0.0.2` (version 1), a hello every 3 s and a hold time of 10 s, a virtual MAC `00:00:0c:07:ac:{group}`, default priority 100, and **preemption off by default**, the opposite of VRRP. The virtual IP is never a real interface address, so there's no "owner".
+
+The **Gateway Load Balancing Protocol**, also Cisco's, goes a step further: one router answers ARP for the virtual IP with *different* virtual MACs for different hosts, so every router in the group forwards some of the LAN's traffic. VRRP can only share load by running several groups with different masters and pointing half the hosts at each virtual IP.
+
+All three share VRRP's blind spot: they watch the LAN, not the uplink, so all three need tracking to notice an upstream failure.
+
+</details>
+
+## Choosing between protocols: administrative distance and preference
+
+A router often learns the exact same prefix (same network and mask) from multiple sources—for example, Open Shortest Path First (OSPF), Border Gateway Protocol (BGP), and a static route. Because OSPF's link cost and BGP's Autonomous System (AS) path length are incomparable units, the router ranks sources by **Administrative Distance (AD)** (Cisco, FRRouting (FRR)) or **route preference** (Nokia SR Linux, Juniper Junos). Lowest number wins. RFC 1812 §5.2.4.4 suggests this "administrative preference", from 0 (best) to 255 (never use), but leaves the values to each vendor.
+
+| Route source | FRR / Cisco AD | SR Linux / Junos preference |
+|---|---|---|
+| Connected / local | 0 | 0 |
+| Static | 1 | 5 |
+| External BGP (eBGP) | 20 | 170 |
+| OSPF internal | 110 | 10 |
+| OSPF external | 110 | 150 |
+| Intermediate System to Intermediate System (IS-IS) (Level 1 / Level 2) | 115 | 15 / 18 |
+| Internal BGP (iBGP) | 200 | 170 |
+
+Look closely at the **eBGP versus OSPF** row: FRR trusts eBGP (`20`) over OSPF (`110`), while SR Linux trusts OSPF (`10`) over eBGP (`170`). In a multi-vendor network with one SR Linux edge and one FRR edge, both learning the same prefix from OSPF and eBGP, traffic leaves via OSPF in one direction and returns via eBGP in the other—an **asymmetric path**. Asymmetric paths complicate troubleshooting and break stateful firewalls that only see half of each connection. Fixing it requires aligning AD/preference policy consistently across vendors.
+
+```show
+title: One prefix, three sources, one winner
+text: Router r1 learns 192.168.2.0/24 from a static route, from OSPF and from eBGP.
+simplifies: Only the route table matters here, so the peers are drawn without links details.
+stage:
+  nodes:
+    r1: {at: [330, 135], label: "r1 (FRR)"}
+    rs: {at: [80, 40], label: static nh}
+    ro: {at: [80, 230], label: OSPF peer}
+    rb: {at: [600, 135], label: eBGP peer}
+  links: [r1-rs, r1-ro, r1-rb]
+tables:
+  "r1: candidates for 192.168.2.0/24":
+    columns: [source, FRR AD, SR Linux pref, installed]
+    rows: [[static, "1", "5", "yes"], [eBGP, "20", "170", "no"], [OSPF, "110", "10", "no"]]
+simulate:
+  - caption: All three offer the same prefix. FRR compares administrative distance, lowest first, and installs the static route.
+    send: [{from: r1, to: rs, label: "next hop", color: "#2b8a3e"}]
+  - caption: Someone removes the forgotten static route. On FRR eBGP (20) now beats OSPF (110).
+    tables: {"r1: candidates for 192.168.2.0/24": {del: [static], set: [[eBGP, "20", "170", "yes"]]}}
+    send: [{from: r1, to: rb, label: "next hop", color: "#2b8a3e"}]
+  - caption: Had r1 been SR Linux, OSPF (preference 10) would beat eBGP (170). Same prefixes, opposite choice, which is how mixed-vendor edges end up with asymmetric paths.
+    tables: {"r1: candidates for 192.168.2.0/24": {set: [[eBGP, "20", "170", "no (SR Linux)"], [OSPF, "110", "10", "yes (SR Linux)"]]}}
+    send: [{from: r1, to: ro, label: "next hop", color: "#1c7ed6"}]
+```
+
+```quiz
+question: "Why can't a router simply compare OSPF cost 20 against BGP's AS-path length 3?"
+choices:
+  - text: "The numbers measure different things, so the router ranks whole sources by administrative distance instead"
+    correct: true
+    why: "Metrics are only compared within one protocol. Between protocols, the lowest AD or preference wins outright."
+  - text: "It can; the lowest metric wins whatever the protocol"
+    why: "There is no common unit between link cost and AS-path length, so the comparison would mean nothing."
+  - text: "It always prefers the protocol that learned the route first"
+    why: "Arrival order doesn't decide. A better-AD source replaces an installed route at once."
+```
+
+```quiz
+question: "A temporary static route for a prefix is left behind after maintenance. OSPF also knows the prefix. Which does the router use?"
+choices:
+  - text: "The static route, because its distance (1 on FRR, 5 on SR Linux) beats OSPF's"
+    correct: true
+    why: "That's why forgotten static routes silently override the routing protocol and cause odd paths."
+  - text: "OSPF, because dynamic routes are always preferred"
+    why: "Static routes have a lower distance than every IGP by default."
+  - text: "Both, load-balanced"
+    why: "Equal-cost multipath only spreads across routes from the same source with the same metric."
+```
+
+<details class="deeper"><summary>Going deeper: why the vendors chose these numbers</summary>
+
+The values look arbitrary but encode a design opinion about which source knows best.
+
+- **Connected beats everything.** The router can see the interface; no protocol knows better.
+- **Static beats every protocol.** An operator who typed a route presumably meant it. That's also the danger: a forgotten static route silently overrides the protocol forever.
+- **Cisco and FRR: eBGP 20, iBGP 200.** A route learned from another autonomous system is the only source of truth for external destinations, so it beats the Interior Gateway Protocols (IGPs) such as OSPF. An iBGP route, by contrast, is a copy of something learned elsewhere in your own network, and its next hop is found through the IGP. Ranking iBGP (200) below the IGPs means that, for a prefix your own IGP carries, the IGP's view of the inside of your network wins.
+- **SR Linux and Junos: one BGP preference, 170, below the IGPs.** These vendors trust the IGP for anything it knows, and use BGP for what the IGP doesn't carry. Internal and external OSPF are split (10 and 150), and IS-IS likewise (15 or 18 internal, 160 or 165 external), so a route redistributed into an IGP loses to any internal IGP route; BGP, at 170, still ranks below all of them.
+
+The rationale cuts both ways in a mixed network: the eBGP-versus-OSPF disagreement in the table above is the direct result of two reasonable but different opinions.
+
+</details>
+
+## Route redistribution: copying routes across boundaries
+
+When two networks run different Interior Gateway Protocols (IGPs)—for example, OSPF in one office and Intermediate System to Intermediate System (IS-IS) in an acquired office—a border router running both protocols can copy routes from one into the other. That is **redistribution**.
+
+Redistribution obeys two strict rules:
+
+1. **Only routes currently selected (active) in the router's Routing Information Base (RIB) are redistributed.** If a border router knows a prefix via both IS-IS and OSPF, and OSPF won in its RIB, `redistribute isis` will *not* export that prefix into OSPF.
+2. **Original metrics do not translate.** The border router assigns a **seed metric**. In OSPF, the border acts as an Autonomous System Boundary Router (ASBR) and originates a **Type 5 AS-External Link-State Advertisement (LSA)** (RFC 2328 §A.4.5), defaulting to metric `20` and **External Type 2 (E2)** (which keeps the external cost constant across the OSPF domain, whereas **E1** adds the internal OSPF path cost to the ASBR).
+
+<details class="deeper"><summary>Going deeper: what a Type 5 LSA carries, and how OSPF compares external routes</summary>
+
+A redistributed route enters OSPF as an **AS-External LSA** (type 5, RFC 2328 §A.4.5). After the 20-byte LSA header (age, options, type, Link State ID set to the prefix, the advertising ASBR's router ID, sequence number, checksum, length) it carries:
+
+| Field | Size | Example for `192.168.2.0/24` from `r2` |
+|---|---|---|
+| Network Mask | 32 bits | `255.255.255.0` |
+| E bit | 1 bit | `1` for E2 (metric is not added to internal cost), `0` for E1 |
+| Metric | 24 bits | `20`, the seed metric |
+| Forwarding Address | 32 bits | `0.0.0.0` means "send to the ASBR"; a real address lets traffic skip the ASBR |
+| External Route Tag | 32 bits | `0`, or the tag a route map set; OSPF itself never reads it |
+
+OSPF chooses among external routes for the same prefix in a fixed order (RFC 2328 §16.4): any intra-area or inter-area route beats any external one, **E1 beats E2** whatever the metrics, a lower E1 total cost wins, and between E2 routes the lower external metric wins, with the cost to reach the ASBR breaking ties. A router never installs a route from its own Type 5 LSA.
+
+Each redistributing border becomes an **Autonomous System Boundary Router (ASBR)**, and other areas learn how to reach it through Type 4 ASBR-summary LSAs. That's why `show ip ospf database` on a router far from the border lists both the external LSA and the ASBR summary.
+
+</details>
+
+### How two-point mutual redistribution creates a loop
+
+With a single border router, redistribution is simple. Add a second border router for redundancy, and a subtle interaction between AD and redistribution creates both **suboptimal routing** and **persistent routing loops**:
+
+1. Border 1 (`r2`) redistributes east prefix `192.168.2.0/24` from IS-IS into OSPF as a Type 5 external route.
+2. Border 2 (`r3`) now hears `192.168.2.0/24` from *two* sources: directly from IS-IS (FRR AD `115`) and indirectly from `r2` via OSPF external (FRR AD `110`).
+3. Because `110 < 115`, `r3` prefers the OSPF copy! Traffic from `r3` to the east detours back through the OSPF domain (suboptimal routing).
+4. Worse, because `r3`'s active route is now OSPF, `r3`'s `redistribute ospf` into IS-IS feeds `192.168.2.0/24` **back into IS-IS**.
+5. If the real `192.168.2.0/24` link fails, `r2` still learns the prefix from `r3`'s IS-IS echo, so `r2` keeps advertising it into OSPF, and `r3` keeps advertising it back into IS-IS. The dead route survives forever and packets loop `r1 → r2 → r4 → r3 → r1` until TTL expires.
+
+```mermaid
+flowchart TD
+  A["East prefix in IS-IS"] --> B["r2 redistributes IS-IS → OSPF (AD 110)"]
+  B --> C["r3 prefers OSPF (110) over IS-IS (115)"]
+  C --> D["r3 redistributes OSPF → IS-IS"]
+  D -->|"Real east link fails:<br/>echo keeps itself alive"| B
+```
+
+```show
+title: Two borders echo a prefix back into IS-IS
+text: r1 is in OSPF, r4 is in IS-IS with 192.168.2.0/24 behind it; r2 and r3 both redistribute in both directions.
+simplifies: Four routers; LSAs and IS-IS updates drawn as single messages; FRR distances.
+stage:
+  nodes:
+    r1: {at: [80, 135], label: OSPF}
+    r2: {at: [320, 40], label: border 1}
+    r3: {at: [320, 230], label: border 2}
+    r4: {at: [580, 135], label: IS-IS}
+    lan: {at: [720, 135], kind: host, label: "192.168.2.0/24"}
+  links: [r1-r2, r1-r3, r2-r4, r3-r4, r4-lan]
+tables:
+  "r3: routes to 192.168.2.0/24":
+    columns: [source, AD, active]
+    rows: [[IS-IS, "115", "yes"]]
+simulate:
+  - caption: r2 redistributes the IS-IS route into OSPF as a Type 5 external LSA, metric 20, E2.
+    send: [{path: [r2, r1, r3], label: "Type 5 LSA", color: "#1c7ed6", pdu: {proto: OSPF Type 5 AS-External LSA, Link State ID: "192.168.2.0", Adv Router: r2, Metric: 20 (E2), Route Tag: "0"}, tag: [Link State ID, Metric]}]
+  - caption: r3 now has an OSPF copy at AD 110, which beats its native IS-IS route at 115. r3's traffic for the east now detours through r1 and r2.
+    tables: {"r3: routes to 192.168.2.0/24": {set: [[IS-IS, "115", "no"], [OSPF external, "110", "yes"]]}}
+    send: [{path: [r3, r1, r2, r4], label: data, color: "#e8590c"}]
+  - caption: Only active routes get redistributed, and r3's active route is now OSPF. So r3 feeds the prefix back into IS-IS.
+    send: [{path: [r3, r4, r2], label: "IS-IS echo", color: "#c92a2a"}]
+  - caption: The real LAN fails. r2 still hears the prefix in IS-IS (r3's echo) and keeps advertising it into OSPF, which keeps r3's copy alive. Packets loop until their TTL runs out.
+    links: {r4:lan: down}
+    send: [{path: [r1, r2, r4, r3, r1], label: "loops", color: "#c92a2a", drop: "TTL expired"}]
+```
+
+```quiz
+question: "In the example, why does r3 prefer the copy of the east prefix that came the long way round?"
+choices:
+  - text: "On FRR, OSPF (AD 110) beats IS-IS (AD 115), even for an external route redistributed by r2"
+    correct: true
+    why: "Administrative distance ignores how far away the route originated. Raising OSPF's external distance fixes this."
+  - text: "Because the OSPF metric 20 is lower than r3's IS-IS metric"
+    why: "Metrics from different protocols are never compared. The decision is by distance."
+  - text: "Because r2's route is newer"
+    why: "Age plays no part. The OSPF copy wins on distance as soon as it arrives."
+```
+
+### Stopping loops: route tags and external AD
+
+Operators defend two-point redistribution with two complementary mechanisms:
+
+- **Route tags (RFC 2328 §A.4.5):** every OSPF Type 5 LSA carries a 32-bit **External Route Tag** field (and IS-IS carries administrative tags per RFC 5130). Using a **route map**, both borders stamp `tag 100` on every route redistributed from IS-IS into OSPF, and deny `tag 100` when redistributing from OSPF back into IS-IS. The circle is broken regardless of AD.
+- **Raising OSPF external AD:** setting OSPF external distance above IS-IS (for example `200` on FRR, matching SR Linux/Junos's separation of internal and external OSPF preference) ensures every border prefers native IS-IS routes over redistributed OSPF copies, eliminating suboptimal detours.
+
+```show
+title: A route tag breaks the echo
+text: Both borders stamp tag 100 on routes they redistribute from IS-IS into OSPF, and refuse tag 100 going the other way.
+simplifies: Same four routers; only the tag decision is shown.
+stage:
+  nodes:
+    r1: {at: [80, 135], label: OSPF}
+    r2: {at: [320, 40], label: border 1}
+    r3: {at: [320, 230], label: border 2}
+    r4: {at: [580, 135], label: IS-IS}
+    lan: {at: [720, 135], kind: host, label: "192.168.2.0/24"}
+  links: [r1-r2, r1-r3, r2-r4, r3-r4, r4-lan]
+simulate:
+  - caption: r2's Type 5 LSA for 192.168.2.0/24 now carries External Route Tag 100.
+    send: [{path: [r2, r1, r3], label: "LSA tag 100", color: "#1c7ed6", pdu: {proto: OSPF Type 5 AS-External LSA, Link State ID: "192.168.2.0", Adv Router: r2, Metric: 20 (E2), Route Tag: "100"}, new: [Route Tag], tag: [Link State ID, Route Tag]}]
+  - caption: r3's OSPF-to-IS-IS route map denies tag 100, so the prefix is never fed back into IS-IS. When the LAN fails, nothing keeps the dead route alive.
+    send: [{from: r3, to: r4, label: "tag 100", color: "#c92a2a", drop: "route map: deny tag 100"}]
+```
+
+```quiz
+question: "Which fix stops the redistribution loop even if r3 still prefers the OSPF copy?"
+choices:
+  - text: "Tagging routes on the way into OSPF and denying that tag on the way back into IS-IS"
+    correct: true
+    why: "The tag breaks the circle whatever the distances say. Raising OSPF external distance fixes the detour too, so the two are used together."
+  - text: "Raising the seed metric to 1000"
+    why: "Metrics don't affect which source r3 prefers, and the echoed route would still be redistributed."
+  - text: "Changing the LSA from E2 to E1"
+    why: "E1 only changes how the cost is counted inside OSPF; the echo still happens."
+```
+
+## What goes wrong and how you'd see it
+
+- **VRRP split-brain (two Masters):** both routers report `Master` and the switch logs the virtual MAC flapping between two ports. Causes include a blocked/filtered LAN link, mismatched VRID, or mismatched VRRP version (v2 vs v3).
+- **Hidden forgotten static route:** a temporary static route (AD `1` / preference `5`) left behind after maintenance silently overrides OSPF (`110` / `10`), creating an unexpected hop or asymmetric path.
+- **VRRP security exposure:** VRRPv3 intentionally omits authentication (RFC 9568 §9), so any rogue host on the LAN sending priority `254` adverts for VRID `1` can hijack the gateway unless switch ports filter IP protocol `112`.
+
+```show
+title: Split brain - two masters
+text: The link between sw1 and r2 is filtered, so r1 and r2 can't hear each other's adverts.
+simplifies: Filtering drawn as a blocked link; MAC table shown for the virtual MAC only.
+stage:
+  nodes:
+    h1: {at: [40, 135], kind: host}
+    sw1: {at: [200, 135], kind: switch}
+    r1: {at: [380, 40]}
+    r2: {at: [380, 230]}
+    r3: {at: [580, 135], label: core}
+  links: [h1-sw1, sw1-r1, sw1-r2, r1-r3, r2-r3]
+tables:
+  "sw1: MAC table":
+    columns: [mac, port]
+    rows: [["00:00:5e:00:01:01", "port toward r1"]]
+simulate:
+  - caption: r2 hears no adverts, so its timer expires and it declares itself master as well.
+    send: [{from: r1, to: sw1, label: "advert", color: "#1c7ed6"}, {from: sw1, to: r2, label: "advert", color: "#1c7ed6", drop: "filtered"}]
+  - caption: Both send frames sourced from 00:00:5e:00:01:01. The switch moves the MAC back and forth, and h1's traffic flips between routers.
+    send: [{from: r2, to: sw1, label: "src 00:00:5e:00:01:01", color: "#c92a2a"}]
+    tables: {"sw1: MAC table": {set: [["00:00:5e:00:01:01", "port toward r2 (flapping)"]]}}
+```
+
+```quiz
+question: "Both VRRP routers report Master and the switch logs the virtual MAC moving between two ports. What's the most likely cause?"
+choices:
+  - text: "The routers can't hear each other's advertisements: a filtered link, mismatched VRID or mismatched VRRP version"
+    correct: true
+    why: "Each backup only becomes master because its timer expired, which means adverts aren't getting through."
+  - text: "Both have priority 255"
+    why: "Only the address owner can have 255, and even then the routers would hear each other and settle on one."
+  - text: "Preemption is disabled on both"
+    why: "Preemption only matters when a router hears a lower-priority master. It doesn't create two masters."
+```
+
+## Check your understanding
+
+1. Two routers run VRRPv3 (VRID `5`, interval `100` cs) with priorities `200` and `100`. What is the virtual MAC address, and roughly how long does the priority-`200` router wait when preempting?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   The virtual MAC is `00:00:5e:00:01:05`. Its `Skew_Time` is `((256 − 200) × 100) / 256 ≈ 21` cs (~219 ms), so `Master_Down_Interval` is `300 + 21 = 321` cs (~3.2 s).
+
+   </details>
+
+2. An SR Linux router and an FRR router both learn `192.168.2.0/24` via OSPF and eBGP using vendor defaults. Which protocol wins on each router, and what happens to traffic?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   SR Linux picks OSPF (preference `10` beats eBGP `170`), while FRR picks eBGP (AD `20` beats OSPF `110`). Traffic flows asymmetrically—out over OSPF and back over eBGP.
+
+   </details>
+
+3. Why do production networks use *both* route tags and adjusted external administrative distance on two-point mutual redistribution borders?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Adjusting external AD prevents suboptimal routing on each border, while route tags guarantee a route can never re-enter its origin protocol even if a border is misconfigured or a third border is added later.
+
+   </details>
+
+4. Why can't you simply run an anycast gateway on two routers plugged into a plain Ethernet switch?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Both routers would answer ARP and transmit with the same MAC address on the same Layer 2 broadcast domain, causing the switch's MAC table to flap back and forth between the two router ports on every frame.
+
+   </details>
+
+## Where you'll see this
+
+- `routing-vrrp`: VRRPv3 election, `Master_Down_Interval`, preemption, the uplink blind spot, and anycast gateways.
+- `routing-route-selection`: multi-vendor AD/preference mismatches, floating statics, and multi-source fallback.
+- `routing-redistribution`: OSPF Type 5 LSAs, mutual redistribution loops, route tags, and external AD.
+- `routing-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+
+## Reference
+
+- [RFC 9568 §5.2.8, §6.1, §6.4, §7.1, §7.3](https://www.rfc-editor.org/rfc/rfc9568#section-6.4.2): VRRPv3 checksum, Accept_Mode and Preempt_Mode defaults, learning the Active router's interval, receive checks, IPv4 and IPv6 virtual MACs; `ff02::12` (§5.1.2.2).
+- [FRR: VRRP](https://docs.frrouting.org/en/latest/vrrp.html): `checksum-with-ipv4-pseudoheader` (on by default), gratuitous ARP and unsolicited NA.
+- [RFC 2281](https://www.rfc-editor.org/rfc/rfc2281): HSRP (Informational), UDP 1985, `224.0.0.2`, recommended 3 s hello and 10 s hold; [Cisco: Configuring HSRP](https://www.cisco.com/en/US/docs/ios-xml/ios/ipapp_fhrp/configuration/15-0s/fhp-hsrp.html): virtual MAC `0000.0C07.ACxx`, default priority 100, preemption off by default.
+- [RFC 1812 §5.2.4.4](https://www.rfc-editor.org/rfc/rfc1812#section-5.2.4.4): administrative preference 0–255.
+- [Juniper: Understanding Route Preference Values](https://www.juniper.net/documentation/en_US/junos12.2/topics/reference/general/routing-protocols-default-route-preference-values.html): Junos defaults (OSPF 10/150, IS-IS 15/18 and 160/165, BGP 170); [SR Linux: IS-IS](https://documentation.nokia.com/srlinux/25-3/books/routing-protocols/is-is.html): SR Linux IS-IS route preferences 15/18/160/165.
+- [RFC 2328 §16.4, §A.4.5](https://www.rfc-editor.org/rfc/rfc2328#appendix-A.4.5): AS-External LSA fields and the external-route preference order.

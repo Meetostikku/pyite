@@ -1,0 +1,604 @@
+# YANG: the model behind the CLI
+
+## Before you start
+
+- `auto-primer`: the plain-English overview of data models, datastores, and transactions.
+- `auto-reading-yang-datastores`: deeper dive into Yet Another Next Generation (YANG) 1.1 schema building blocks, validation constraints, and the Network Management Datastore Architecture (NMDA).
+- `bgp-ebgp-fundamentals`: basic comfort with the SR Linux Command-Line Interface (CLI) and candidate mode.
+
+## Scenario
+
+Two edge routers, `r1` and `r2`, are connected by two point-to-point links. The primary link on `e1-1` (`10.0.1.0/31`) is already up and carrying traffic. A second backup link on `e1-2` (`10.0.2.0/31`) is cabled and configured on `r2`, but `r1` has `e1-2` administratively disabled with no address.
+
+Both routers run Nokia SR Linux. SR Linux is built model-first around Yet Another Next Generation (YANG) schemas with separate candidate, running, and state datastores, and a built-in gRPC Network Management Interface (gNMI) server used in the next labs. (Free Range Routing (FRR) also models part of its configuration in YANG since version 9, through its `mgmtd` daemon, but it has no gNMI server; `auto-yang-frr` teaches that version.)
+
+In this lab you inspect the YANG tree behind SR Linux's CLI, separate configured intent from live operational state on the backup link, test how schema validation rejects a broken reference before it touches the running router, and bring up a new loopback in a single atomic transaction.
+
+| Node | Role | Loopback | Interfaces |
+|---|---|---|---|
+| `r1` | Autonomous System (AS) 65001 edge (SR Linux) | `system0` `10.255.0.1/32`; `lo0` `10.255.10.1/32` (Task 3) | `e1-1` `10.0.1.0/31` → `r2`; `e1-2` `10.0.2.0/31` → `r2` (disabled at start) |
+| `r2` | AS 65002 edge (SR Linux) | `system0` `10.255.0.2/32` | `e1-1` `10.0.1.1/31` → `r1`; `e1-2` `10.0.2.1/31` → `r1` |
+
+## Concepts for this lab
+
+### Why screen-scraping breaks
+
+For decades, network scripts logged in over Secure Shell (SSH), typed a `show` command, and parsed the text meant for human eyes. That approach, called **screen-scraping**, breaks silently whenever a software release widens a column, renames a heading, or wraps a long interface name onto a second line. Worse, pushing configuration a line at a time over a CLI leaves the router half-configured if line 12 of 20 fails with a syntax error.
+
+A **data model** solves both problems by giving every setting and every live counter a fixed name, a fixed data type, and a fixed place in a tree. Programs read and write structured data such as JavaScript Object Notation (JSON) instead of guessing where a text column starts. For the full background on YANG and datastores, see `auto-reading-yang-datastores`.
+
+### YANG 1.1: containers, lists, keys, leaves, and constraints
+
+YANG 1.1, defined in Request for Comments (RFC) 7950, is the schema language routers use to describe that tree. Each YANG **module** (such as `srl_nokia-interfaces`) owns a unique **namespace**, and every node inside it is one of five building blocks:
+
+- **Container** (RFC 7950 §7.5): a branch that groups related items and holds no value of its own, such as `ipv4` or `statistics`.
+- **List** (RFC 7950 §7.8): a repeating table of entries, such as `interface` or `address`. Every configuration list requires a **key** (RFC 7950 §7.8.2): one or more leaves that uniquely name each entry, such as `name` (`ethernet-1/1`) or `ip-prefix` (`10.0.1.0/31`).
+- **Leaf** (RFC 7950 §7.6): a single typed value at the tip of a branch, such as `admin-state` (enumeration `enable` or `disable`), `mtu` (integer in range), or `oper-state` (`up` or `down`).
+- **Leaf-list** (RFC 7950 §7.7): an array of simple typed values with no child containers, such as `phy-group-members`.
+- **Config flag** (RFC 7950 §7.21.1): every node is marked `config true` (you can write it) or `config false` (read-only operational state populated by the router). Any child under a `config false` container is automatically read-only.
+
+Every value in the tree has an unambiguous **path** from the root, with brackets selecting each list entry by its key. For example, `r1`'s primary Internet Protocol (IP) version 4 (IPv4) address lives at `/interface[name=ethernet-1/1]/subinterface[index=0]/ipv4/address[ip-prefix=10.0.1.0/31]`.
+
+RFC 7951 (*JSON Encoding of Data Modeled with YANG*) defines the exact mechanical mapping from that YANG tree into JSON. Each container becomes a JSON object (`"ipv4": { ... }`), each list becomes a JSON array of objects (`"address": [ { "ip-prefix": "10.0.1.0/31" } ]`) even when it holds a single entry, and each leaf becomes a key-value pair typed by the schema.
+
+One RFC 7951 rule catches almost every newcomer off guard: 64-bit integers (`int64` and `uint64`, used for high-speed packet and byte counters) are encoded as **JSON strings** such as `"in-packets": "6"` (RFC 7951 §6.1). Standard JavaScript parsers store JSON numbers as Institute of Electrical and Electronics Engineers (IEEE) 754 double-precision floats, which lose exact integer precision above $2^{53} - 1$; quoting 64-bit counters keeps every bit intact across languages.
+
+```mermaid
+flowchart TD
+  R["/ (root)"] --> IF["interface [list, key: name]"]
+  IF --> E1["ethernet-1/1"]
+  E1 --> AS["admin-state (config true)"]
+  E1 --> OS["oper-state (config false)"]
+  E1 --> SUB["subinterface [list, key: index]"]
+  SUB --> S0["0"]
+  S0 --> IP4["ipv4 (container)"]
+  IP4 --> ADDR["address [list, key: ip-prefix]"]
+```
+
+YANG also encodes validation rules that act like database foreign keys before any change touches forwarding:
+
+- **`leafref`** (RFC 7950 §9.9): requires a leaf's value to point to an entry that actually exists elsewhere in the tree. Binding `ethernet-1/2.0` to `network-instance default` only validates if `ethernet-1/2` and its `subinterface 0` exist in the candidate.
+- **`must`** (RFC 7950 §7.5.3): enforces cross-field logic via XPath expressions, such as refusing overlapping subnets on two subinterfaces.
+- **`when`** (RFC 7950 §7.21.5): makes a branch valid only when another leaf has a specific value (for example, Virtual LAN (VLAN) tagging leaves).
+
+### NMDA datastores and atomic transactions
+
+RFC 8342 defines the Network Management Datastore Architecture (NMDA), separating the router's tree into distinct **datastores** so unfinished edits never leak into production:
+
+- **`candidate`** (RFC 8342 §5.1.2): a private or shared draft where you stage additions and deletions without affecting forwarding.
+- **`running`** (RFC 8342 §5.1.3): the active configuration the router has accepted.
+- **`intended`** (RFC 8342 §5.1.4): the running configuration after system expansion (such as templates applied or inactive nodes removed); SR Linux folds this into `running` and `state`.
+- **`operational` / `state`** (RFC 8342 §5.3): a read-only tree combining applied configuration with live hardware and protocol state (link status, counters, learned neighbors, routes).
+
+```mermaid
+flowchart LR
+  C["candidate<br/>(private draft)"] -->|"commit validate<br/>(schema + leafref check)"| V{"Valid?"}
+  V -->|no| X["Rejected<br/>running untouched"]
+  V -->|"yes: commit now"| R["running<br/>(active config)"]
+  R --> S["state<br/>(applied config + live telemetry)"]
+```
+
+When you run `commit now`, the router validates the entire candidate against every YANG type, `leafref`, and `must` rule, and swaps it into `running` as one **atomic transaction**. Either every change succeeds together, or none of them takes effect.
+
+Trace a concrete example to see how those datastores protect you. Suppose you enter `candidate` on `r1`, stage a new loopback `lo0` with `10.255.10.1/32`, and also bind `lo0.0` into `network-instance default`. While you edit, inspect `diff`, or dry-run `commit validate`, `running` and the forwarding plane remain completely untouched. If you mistype the binding as `ethernet-1/9.0`, validation catches the broken `leafref` and rejects the whole candidate — even the valid `lo0` definition never leaks into `running`.
+
+Once `commit now` succeeds, `running` reflects your new configuration and `state` merges those applied leaves with live `config false` telemetry (such as `oper-state: "up"`, `ifindex`, `last-change`, and packet counters). Reading `state` therefore shows configured intent (`admin-state`) alongside operational reality (`oper-state` and `oper-down-reason`) in one place.
+
+## Part 1 — Walking the YANG tree behind the CLI
+
+### Why the CLI and JSON are the same tree
+
+On a traditional router, the CLI is hand-written code and any Application Programming Interface (API) is bolted on afterwards, so features appear in one but not the other. On a model-driven operating system like SR Linux, the YANG tree is the single source of truth: the CLI is generated directly from the schema.
+
+Every `set /` path you type, every indented block `info` prints, and every JSON object `info | as json` returns comes from the exact same tree nodes. You can inspect the schema itself from the CLI using `tree`, which prints containers, lists, and leaves in their exact hierarchy.
+
+```show
+title: Three views of the same YANG tree
+text: "Simulated. One change to r1's YANG tree appears identically in flat CLI paths, indented blocks, and JSON."
+tables:
+  "r1: /interface[name=ethernet-1/1]":
+    columns: [leaf, datastore, value]
+    rows:
+      - [admin-state, running, enable]
+      - [description, running, "(unset)"]
+      - [oper-state, state, up]
+simulate:
+  - caption: "You stage description primary-to-r2 in r1's candidate datastore. Running and state do not change yet."
+    ports: {r1:e1-1: {text: "candidate edit", tone: warn}}
+  - caption: "commit now validates the leaf type (string) and writes it into running, then state reflects the applied value."
+    send:
+      - {from: r1, to: r2, label: "link unchanged", color: "#2b8a3e"}
+    ports: {r1:e1-1: {text: "primary-to-r2", tone: ok}}
+    tables:
+      "r1: /interface[name=ethernet-1/1]":
+        set:
+          - [description, running, primary-to-r2]
+```
+
+First, inspect the schema under `/interface` on `r1` and read `ethernet-1/1` from `running` in both flat and JSON views:
+
+```on:r1
+tree /interface
+info flat from running interface ethernet-1/1
+info from running interface ethernet-1/1 | as json
+```
+
+```text
+interface
++-- description
++-- admin-state
++-- mtu
++-- loopback-mode
++-- vlan-tagging
++-- tpid
++-- breakout-mode
+|  +-- num-breakout-ports
+|  +-- breakout-port-speed
++-- transceiver
+|  +-- tx-laser
+|  +-- ddm-events
++-- ethernet
+|  +-- aggregate-id
+|  +-- dac-link-training
+|  +-- lacp-port-priority
+|  +-- port-speed
+...
+```
+
+In `tree` output, every branch (`+--`) is a YANG container or leaf under `/interface`, matching the exact paths you use in `set /` and JSON. Compare the `running` JSON you just printed:
+
+```text
+{
+  "name": "ethernet-1/1",
+  "admin-state": "enable",
+  "subinterface": [
+    {
+      "index": 0,
+      "ipv4": {
+        "admin-state": "enable",
+        "address": [
+          {
+            "ip-prefix": "10.0.1.0/31"
+          }
+        ]
+      }
+    }
+  ]
+}
+```
+
+Notice how directly the JSON mirrors the YANG schema: `subinterface` and `address` are JSON arrays because they are YANG **lists** (even when each holds only one entry), keyed by `"index": 0` and `"ip-prefix": "10.0.1.0/31"`. Only explicitly configured `config true` leaves appear here.
+
+**Predict:** If you run `info from running interface ethernet-1/1 | as json` and then `info from state interface ethernet-1/1 | as json`, which fields will appear only in `state`, and what happens if you try to `set` one of them?
+
+**Task 1.** On `r1`, set the description of `ethernet-1/1` to `primary-to-r2` in candidate mode and commit it.
+
+```on:r1
+enter candidate
+set / interface ethernet-1/1 description primary-to-r2
+commit now
+```
+
+Verify the change in both `running` (as JSON) and `state`:
+
+```on:r1
+info from running interface ethernet-1/1 | as json
+info from state interface ethernet-1/1 | as json
+```
+
+```vendors
+junos:
+  cmd: show interfaces ge-0/0/0 terse
+  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
+```
+
+### What happened
+
+The `running` JSON contains only the leaves you configured: `name`, `description`, `admin-state`, and `subinterface`. The `state` JSON contains all of those **plus** `config false` operational leaves filled in by the router:
+
+| Field in `state` JSON | Meaning |
+|---|---|
+| `oper-state` | Live link state (`"up"` or `"down"`), determined by hardware/veth carrier and admin state |
+| `ifindex` | Internal numeric interface index assigned by the router |
+| `mtu` | Active Maximum Transmission Unit (default `9232` bytes on SR Linux Ethernet ports) |
+| `last-change` | Coordinated Universal Time (UTC) timestamp of the most recent `oper-state` transition |
+| `statistics.in-packets` / `in-octets` | 64-bit packet and byte counters, encoded as JSON strings per RFC 7951 §6.1 so 64-bit precision is never lost |
+| `subinterface[].ipv4.address[].origin` / `status` | Where the IPv4 prefix came from (`"static"`) and whether it is `"preferred"` for forwarding |
+
+Because the CLI is a projection of the YANG tree, the exact path `/interface[name=ethernet-1/1]/description` works identically whether you type it in `sr_cli`, read it as JSON, or send it over gNMI in the next lab. You cannot `set / interface ethernet-1/1 oper-state up` because `oper-state` is `config false` in the YANG schema.
+
+<details class="deeper"><summary>Going deeper: defaults, and why mtu shows in state but not in running</summary>
+
+A YANG leaf can carry a `default` statement (RFC 7950 §7.6.1). When nobody configures the leaf, the
+server behaves as if it held the default, but `running` does not store it: running holds only what
+someone set. That is why `mtu` is missing from your `running` JSON and present in `state` as
+`9232`: state reports the value in use, wherever it came from.
+
+This matters to automation in two ways:
+
+- **Diffs.** Compare desired configuration with `running`, not with `state`; otherwise every
+  default looks like drift. `auto-config-as-code` relies on this.
+- **Explicit versus implicit.** A program that sets `mtu 9232` explicitly writes it into running.
+  The forwarding result is the same, but a later change of the platform default no longer applies
+  to that port. Teams usually decide once whether their intent files carry defaults or not.
+
+The Network Configuration Protocol (NETCONF) and RESTCONF make the choice explicit with a "with-defaults" option (RFC 6243):
+`report-all`, `trim`, `explicit` or `report-all-tagged` (RFC 6243 §3). gNMI has no such option; each server documents its behaviour.
+
+</details>
+
+> **Think about it:** Why does `info from state` include the applied `admin-state` and `description` alongside `oper-state`, instead of keeping configuration and state in two completely disjoint trees?
+
+```quiz
+question: "Which fields appear in info from state for ethernet-1/1 but not in info from running?"
+choices:
+  - text: "config false leaves such as oper-state, ifindex, last-change and statistics"
+    correct: true
+    why: "running holds only what you configured; state adds what the router measures."
+  - text: "description and admin-state"
+    why: "Those are configuration, so they're in both."
+  - text: "None; both views show the same tree"
+    why: "They share a schema, but state adds operational leaves."
+```
+
+```quiz
+question: "Why are 64-bit counters like in-octets encoded as JSON strings?"
+choices:
+  - text: "So 64-bit precision is never lost in JSON parsers that store numbers as doubles (RFC 7951)"
+    correct: true
+    why: "Large integers can round in floating-point numbers; strings keep every digit."
+  - text: "Because counters can contain letters"
+    why: "Counters are plain integers; the string is only an encoding choice."
+  - text: "To mark them as config false"
+    why: "config false is a schema property, not an encoding."
+```
+
+## Part 2 — Configuration versus operational state
+
+### Why "commit succeeded" does not mean "it works"
+
+A common automation mistake is checking only whether a configuration push returned OK. Committing `admin-state enable` only updates `running` — it records what you *asked for*. Whether the link actually came up depends on the cable, the optics, and the router at the far end.
+
+That is why NMDA (RFC 8342 §5.3) keeps `running` and `operational` (`state`) separate. Right now, `r1` has `ethernet-1/2` disabled while `r2` already has `ethernet-1/2` enabled with `10.0.2.1/31`. Look at `r1`'s `state` datastore before touching it:
+
+```on:r1
+info from state interface ethernet-1/2 | as json
+```
+
+```vendors
+junos:
+  cmd: show interfaces ge-0/0/1 terse
+  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
+```
+
+```text
+{
+  "name": "ethernet-1/2",
+  "admin-state": "disable",
+  "mtu": 9232,
+  "ifindex": 49150,
+  "oper-state": "down",
+  "oper-down-reason": "port-admin-disabled",
+  "statistics": {
+    "in-packets": "6",
+    "in-discarded-packets": "5",
+    "out-packets": "0"
+  },
+  ...
+}
+```
+
+Read those fields together:
+
+- `admin-state: "disable"` is the applied configuration from `running`.
+- `oper-state: "down"` is the live operational truth, and `oper-down-reason: "port-admin-disabled"` tells an operator or script *why* it is down (as opposed to a lost signal or a missing transceiver).
+- `in-discarded-packets` counts frames arriving from `r2` that `r1` drops while the port is administratively disabled, while `out-packets` stays `"0"` because `r1` transmits nothing.
+
+<details class="deeper"><summary>Going deeper: how oper-state is decided, and the standard's richer states</summary>
+
+An interface is operationally up only when every layer under it agrees: the port is
+administratively enabled, the transceiver is present and its laser on, the far end's signal arrives
+(carrier), and, for a subinterface, its parent port is up. SR Linux reduces this to `oper-state`
+`up` or `down` plus `oper-down-reason`, and stamps `last-change` each time the value flips. A
+script that sees `down` reads the reason before deciding whether it caused the problem or must call
+someone to replace an optic.
+
+The IETF interface model (RFC 8343, which carries over the older Interfaces Management Information Base (MIB), RFC 2863) has more
+values for `oper-status`: `up`, `down`, `testing`, `unknown`, `dormant` (waiting for an external
+event), `not-present` (hardware missing) and `lower-layer-down` (a subinterface whose port is down).
+OpenConfig uses the same list. A multi-vendor tool must map each vendor's states to one vocabulary.
+
+On this lab's containers, links are virtual Ethernet (veth) pairs with no laser, and `r2`
+reports `oper-state: up` while `r1`'s port is disabled (see Implementation notes). On real optics,
+`r2` would go down too, with a reason that points at loss of signal.
+
+</details>
+
+```show
+title: Enabling e1-2 aligns running intent with live state
+text: "Simulated. r1 holds e1-2 admin-disabled (oper-state down) until Task 2 commits admin-state enable."
+start:
+  links: {r1:e1-2: down}
+  ports:
+    r1:e1-2: {text: "admin: disable", tone: bad}
+    r2:e1-2: {text: "10.0.2.1/31", tone: warn}
+tables:
+  "r1: ethernet-1/2 state":
+    columns: [leaf, value]
+    rows:
+      - [admin-state, disable]
+      - [oper-state, down]
+      - [oper-down-reason, port-admin-disabled]
+simulate:
+  - caption: "r1 commits admin-state enable, 10.0.2.0/31, and binds ethernet-1/2.0 to network-instance default."
+    ports: {r1:e1-2: {text: "admin: enable", tone: info}}
+    tables:
+      "r1: ethernet-1/2 state":
+        set:
+          - [admin-state, enable]
+  - caption: "r1 brings ethernet-1/2 operationally up and clears oper-down-reason. ICMP pings to 10.0.2.1 now succeed."
+    links: {r1:e1-2: up}
+    send:
+      - {from: r1, to: r2, label: "ICMP echo 10.0.2.1", color: "#e8590c"}
+      - {from: r2, to: r1, label: "ICMP reply 10.0.2.0", color: "#c2255c", at: 0.7}
+    ports:
+      r1:e1-2: {text: "oper: up", tone: ok}
+      r2:e1-2: {text: "oper: up", tone: ok}
+    tables:
+      "r1: ethernet-1/2 state":
+        set:
+          - [oper-state, up]
+          - [oper-down-reason, "(cleared)"]
+```
+
+**Predict:** After you enable `ethernet-1/2` and assign `10.0.2.0/31` on `r1`, if you forget to bind `ethernet-1/2.0` to `network-instance default`, what will `oper-state` of `ethernet-1/2` show, and will a ping to `10.0.2.1` succeed?
+
+**Task 2.** On `r1`, enable `ethernet-1/2`, set its description to `backup-to-r2`, configure `subinterface 0` with IPv4 address `10.0.2.0/31`, and bind `ethernet-1/2.0` to `network-instance default`.
+
+```on:r1
+enter candidate
+set / interface ethernet-1/2 admin-state enable
+set / interface ethernet-1/2 description backup-to-r2
+set / interface ethernet-1/2 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/2 subinterface 0 ipv4 address 10.0.2.0/31
+set / network-instance default interface ethernet-1/2.0
+commit now
+```
+
+Inspect the live state on `r1` and run **Ping r2 backup link (10.0.2.1)** from **Tests** (or ping from `r1`'s shell):
+
+```on:r1
+info from state interface ethernet-1/2 | as json
+```
+
+```bash on:r1
+ip netns exec srbase-default ping -c3 -W1 10.0.2.1
+```
+
+### What happened
+
+Once `r1` committed `admin-state enable`, `r1`'s `oper-state` flipped from `down` to `up` and `oper-down-reason` disappeared from `r1`'s `state` datastore (on this container `veth` link, `r2` already reported `oper-state: up`; see Implementation notes for how physical optics differ). Binding `ethernet-1/2.0` into `network-instance default` programmed the subinterface and its connected route `10.0.2.0/31` into the `srbase-default` routing table, so Internet Control Message Protocol (ICMP) pings to `10.0.2.1` now succeed and `r1`'s Address Resolution Protocol (ARP) neighbor entry for `10.0.2.1` appears under `subinterface[0].ipv4.arp.neighbor`.
+
+Notice the automation pattern: you write to `running` (`admin-state`, `address`, `network-instance`), and you verify against `state` (`oper-state`, route table, counters). If you had omitted the `network-instance` binding, the physical interface `ethernet-1/2` would still report `oper-state: up`, while pings in `srbase-default` would fail with network unreachable.
+
+> **Think about it:** On SR Linux, a subinterface exists under `/interface` before it is attached to any `/network-instance`. Why did the YANG designers split interface definition from routing-instance membership instead of putting IP addresses directly inside `network-instance`?
+
+```quiz
+question: "You enable ethernet-1/2 with 10.0.2.0/31 but forget the network-instance binding. What do you see?"
+choices:
+  - text: "oper-state up, but a ping to 10.0.2.1 fails with network unreachable"
+    correct: true
+    why: "The port is up physically, but its subinterface isn't in the default routing table."
+  - text: "oper-state down"
+    why: "The port's link state doesn't depend on the binding."
+  - text: "The commit is rejected"
+    why: "An unbound subinterface is valid configuration; it just doesn't route."
+```
+
+```quiz
+question: "What is the automation pattern this Part shows?"
+choices:
+  - text: "Write to running, verify against state"
+    correct: true
+    why: "Configuration is your intent; state shows whether it worked."
+  - text: "Write to state, verify against running"
+    why: "State is read-only."
+  - text: "Write and verify in the candidate"
+    why: "The candidate is a draft; it says nothing about the live router."
+```
+
+## Part 3 — Datastores, validation, and atomic transactions
+
+### Why all-or-nothing commits prevent half-broken routers
+
+When a script pushes five CLI commands one by one without a candidate datastore, commands 1–4 take effect immediately even if command 5 is invalid. The router is left in an untested intermediate state that no engineer ever designed.
+
+A candidate datastore (RFC 8342 §5.1.2) paired with YANG validation (RFC 7950 §9.9 `leafref`, §7.5.3 `must`) turns a multi-path edit into an **atomic transaction**. You can inspect the exact changes with `diff`, dry-run all schema and reference checks with `commit validate`, discard a bad draft with `discard now`, or apply everything together with `commit now`.
+
+```show
+title: Validation rejects a broken leafref without touching running
+text: "Simulated. A candidate referencing a missing interface fails commit validate; a valid multi-path candidate commits atomically."
+tables:
+  "r1: datastores":
+    columns: [datastore, lo0.0, "default/interface"]
+    rows:
+      - [running, "(absent)", "e1-1.0, e1-2.0, system0.0"]
+      - [candidate, "(clean)", "e1-1.0, e1-2.0, system0.0"]
+simulate:
+  - caption: "What-if test: candidate tries to bind non-existent ethernet-1/9.0 into network-instance default."
+    ports: {r1:e1-1: {text: "invalid candidate", tone: bad}}
+    tables:
+      "r1: datastores":
+        set:
+          - [candidate, "(absent)", "+ ethernet-1/9.0 (broken leafref)"]
+  - caption: "commit validate checks the YANG leafref constraint, rejects the draft, and leaves running untouched. discard now resets candidate."
+    ports: {r1:e1-1: {text: "rejected · safe", tone: warn}}
+    tables:
+      "r1: datastores":
+        set:
+          - [candidate, "(clean)", "e1-1.0, e1-2.0, system0.0"]
+  - caption: "Task 3 stages lo0.0 (10.255.10.1/32) and its default network-instance binding together. commit now applies both atomically."
+    ports: {r1:e1-1: {text: "lo0.0 committed", tone: ok}}
+    tables:
+      "r1: datastores":
+        set:
+          - [running, "10.255.10.1/32", "e1-1.0, e1-2.0, system0.0, lo0.0"]
+          - [candidate, "10.255.10.1/32", "e1-1.0, e1-2.0, system0.0, lo0.0"]
+```
+
+### What if you commit a broken reference?
+
+Try it yourself on `r1`. Stage a valid description change on `lo0` *and* a broken reference to a subinterface that does not exist (`ethernet-1/9.0`), inspect `diff`, run `commit validate`, and then `discard now`:
+
+```on:r1
+enter candidate
+set / interface lo0 description will-not-commit
+set / network-instance default interface ethernet-1/9.0
+diff
+commit validate
+discard now
+```
+
+SR Linux prints the exact path that failed its `leafref` check:
+
+```text
+Error in /network-instance[name=default]/interface[name=ethernet-1/9.0]:
+    subinterface ethernet-1/9.0 not found
+Error: Validate failed
+```
+
+**Predict:** After `commit validate` rejects `ethernet-1/9.0`, does `interface lo0 description will-not-commit` exist in `running`?
+
+Check with `info from running interface lo0` — nothing was written to `running` because validation failed for the transaction as a whole.
+
+**Task 3.** In a single candidate transaction on `r1`, create loopback `lo0` with `admin-state enable`, description `management-loopback`, `subinterface 0` carrying IPv4 `10.255.10.1/32`, and bind `lo0.0` into `network-instance default`. Review the `diff`, validate with `commit validate`, and commit with `commit now`.
+
+```on:r1
+enter candidate
+set / interface lo0 admin-state enable
+set / interface lo0 description management-loopback
+set / interface lo0 subinterface 0 ipv4 admin-state enable
+set / interface lo0 subinterface 0 ipv4 address 10.255.10.1/32
+set / network-instance default interface lo0.0
+diff
+commit validate
+commit now
+```
+
+Check the new loopback in `state` and its binding in `network-instance default`:
+
+```on:r1
+info from state interface lo0 | as json
+info from state network-instance default interface lo0.0 | as json
+```
+
+```vendors
+junos:
+  cmd: show interfaces lo0 terse
+  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
+```
+
+```text
+{
+  "name": "lo0.0",
+  "oper-state": "up",
+  "index": "5"
+}
+```
+
+In the `network-instance default` output, `"name": "lo0.0"` is the `leafref` key linking back to `/interface[name=lo0]/subinterface[index=0]`, `"oper-state": "up"` confirms the routing instance brought the subinterface up, and `"index"` is its internal interface index within `default`.
+
+### What happened
+
+In the "what if" experiment, SR Linux checked the YANG `leafref` on `/network-instance/interface/name` against `/interface/subinterface`, found no `ethernet-1/9.0`, and rejected the entire candidate. Even the syntactically valid `lo0` description was never applied to `running`.
+
+In Task 3, both branches (`/interface[name=lo0]` and `/network-instance[name=default]/interface[name=lo0.0]`) existed together inside the candidate, so `commit validate` succeeded and `commit now` applied both atomically in a single transaction — the foundation for rollback and configuration-as-code workflows in Lab 4 (`auto-config-as-code`).
+
+<details class="deeper"><summary>Going deeper: what SR Linux does between commit now and running</summary>
+
+A commit is a short pipeline inside the router, and knowing its stages tells you where an error
+message came from:
+
+1. **Schema validation.** SR Linux's management server checks the whole candidate against the YANG
+   models: types, ranges, patterns, keys, `leafref`, `must` and `when`. The error you saw for
+   `ethernet-1/9.0` comes from this stage and names the failing path.
+2. **Application validation.** The management server sends the change to every application that
+   owns part of it (the interface manager, the routing process, the access control list (ACL) and quality of service (QoS) managers). Each checks
+   what the model can't express, such as a hardware limit, and answers yes or no.
+3. **Apply.** If every application said yes, the candidate becomes running and each application
+   programs the change. If any said no, nothing is applied and you get that application's error.
+4. **Record.** The commit is recorded in the router's state (under `system configuration`), with
+   who made it and when. To go back later, you use a checkpoint (`auto-config-as-code`).
+
+`commit validate` runs the validation without applying anything. `commit now` runs all four and leaves candidate
+mode. Two more variants matter to automation and appear in `auto-config-as-code`: `commit
+confirmed`, which rolls itself back unless accepted, and named checkpoints you can return to.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: shared vs exclusive candidate datastores</summary>
+
+SR Linux offers three kinds of candidate. Plain `enter candidate` opens the **shared** one, which every session edits together, so a commit by anyone carries everyone's staged edits. `enter candidate private` gives your session its own draft, built on a **baseline**: a copy of running taken when you entered. If someone else commits meanwhile, your baseline is stale (the prompt shows `!`); it is updated at your commit, and SR Linux warns or errors for each node where your change and theirs conflict. Only your own changes are committed. `enter candidate exclusive` takes a lock, so nobody else can change the configuration until you leave. Automated tools almost always use a private candidate or an atomic gNMI `Set` Remote Procedure Call (RPC): SR Linux runs each Set in a private, exclusive candidate of its own, so a Set fails while another session holds an exclusive lock.
+
+</details>
+
+```quiz
+question: "commit validate rejects ethernet-1/9.0. Does lo0's description will-not-commit reach running?"
+choices:
+  - text: "No; the whole candidate is rejected, valid parts included"
+    correct: true
+    why: "A transaction is all or nothing."
+  - text: "Yes; only the invalid line is skipped"
+    why: "Skipping parts would leave a half-change."
+  - text: "Yes, after the next commit of anything else"
+    why: "Only if the candidate is fixed and committed; rejection doesn't stage it for later."
+```
+
+```quiz
+question: "Why did Task 3's commit succeed when lo0.0 is bound into network-instance default?"
+choices:
+  - text: "Both the subinterface and its binding were in the same candidate, so the leafref found its target"
+    correct: true
+    why: "Validation runs on the whole candidate, so both branches count together."
+  - text: "leafrefs aren't checked for loopbacks"
+    why: "They are; ethernet-1/9.0 was rejected the same way."
+  - text: "commit validate skipped the check"
+    why: "It ran every check, and they all passed."
+```
+
+## Implementation notes
+
+- **SR Linux vs RFC 8342 NMDA.** RFC 8342 defines four core datastores: `candidate`, `running`, `intended`, and `operational`. SR Linux exposes `candidate`, `running`, and `state` (its equivalent of `operational`, merging applied configuration with live state) plus `tools` for operational actions such as clearing counters.
+- **SR Linux vs FRR.** FRR's `vtysh` applies each command as you type it by default (`configure terminal`). Since FRR 9 its `mgmtd` daemon keeps the configuration of the daemons it has converted (in FRR 10.4: `zebra`, `staticd`, `ripd` and `ripngd`) in YANG candidate and running datastores, with `mgmt commit check` and `mgmt commit apply` and a locked mode (`configure terminal file-lock`); Border Gateway Protocol (BGP) and Open Shortest Path First (OSPF) are still configured the classic way. FRR has no gNMI server, no `commit confirmed` and no named checkpoints, which is why this module's gNMI labs run on SR Linux. `auto-yang-frr` is this lab on FRR.
+- **Container veth links vs physical optics.** On real hardware, disabling a port turns off the laser (`tx-laser: false`) and drops carrier on the far end too. On a container virtual Ethernet (`veth`) pair, `r1`'s `admin-state: disable` sets `r1`'s own `oper-state` to `down` (`oper-down-reason: port-admin-disabled`) and discards incoming frames (`in-discarded-packets`), while `r2`'s `oper-state` remains `up`.
+- **Native vs OpenConfig YANG.** SR Linux ships native Nokia YANG models (`srl_nokia-*`) that cover the whole operating system; the CLI is generated from them. OpenConfig models are vendor-neutral schemas covering common features (interfaces, Border Gateway Protocol (BGP), network instances); you will see the exact loaded YANG modules in `auto-gnmi`.
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check auto-yang
+```
+
+## Further consideration
+
+1. A monitoring script reads `oper-state` from `info from state interface ethernet-1/1 | as json`. Why is that safer across software upgrades than parsing `show interface brief`?
+2. An operator edits a router in `candidate shared` mode while an automation job commits a different change. What can go wrong, and how do private candidates or locks prevent it?
+3. YANG `leafref` and `must` catch structural errors (missing interfaces, bad types) at commit time, but they cannot catch every network error. Give two examples of a configuration that passes `commit validate` yet still causes an outage.
+4. Why does RFC 8342 keep `intended` separate from `operational` even when no templates are used? Think about a line card that is configured before it is physically plugged in.
+
+## Reference
+
+- [RFC 7950 §7.5–7.8, §7.5.3, §7.6.1, §7.21.1, §7.21.5, §9.9](https://www.rfc-editor.org/rfc/rfc7950): YANG 1.1 `container`, `leaf`, `leaf-list`, `list`, `key`, `must`, `config`, `when`, and `leafref` definitions (Concepts, Parts 1–3).
+- [RFC 7951 §6.1](https://www.rfc-editor.org/rfc/rfc7951#section-6.1): JSON encoding of 64-bit integer leaves as strings (Part 1).
+- [RFC 8343 §5](https://www.rfc-editor.org/rfc/rfc8343#section-5): `oper-status` values of the IETF interface model (Part 2).
+- [RFC 6243 §3](https://www.rfc-editor.org/rfc/rfc6243#section-3): with-defaults retrieval modes (Part 1).
+- [OpenConfig interfaces model, `oper-status`](https://github.com/openconfig/public/blob/master/release/models/interfaces/openconfig-interfaces.yang): the same seven operational states as RFC 8343 (Part 2).
+- [Nokia SR Linux 25.10 Configuration Basics: Configuration management](https://documentation.nokia.com/srlinux/25-10/books/config-basics/configuration-management.html): shared, private and exclusive candidates, baseline and the stale-baseline `!` in the prompt, `commit validate`, `commit now` (Parts 1–3).
+- [Nokia SR Linux 25.7 System Management: gNMI](https://documentation.nokia.com/srlinux/25-7/books/system-mgmt/gnmi.html): each Set runs in a private exclusive candidate `gnmirpc-<n>` and fails while another exclusive session is active (Part 3).
+- [Nokia SR Linux 21.11 data model reference: system](https://documentation.nokia.com/srlinux/21-11/Data_Model_Reference/srl_nokia-system.html): commit records with user, type, status and time (Part 3).
+- [SR Linux data center fabric blueprint: Fabric management (community guide, not Nokia documentation)](https://jerrodgerth.github.io/dc-blueprint/mgmt/mgmt-cli): YANG validation, then application validation, at commit (Part 3).
+- [FRR mgmtd documentation](https://docs.frrouting.org/en/latest/mgmtd.html) and [FRR 9.0 release notes](https://github.com/FRRouting/frr/releases/tag/frr-9.0): `mgmt commit check/apply`, mgmtd introduced in 9.0; [mgmtd/mgmt_be_adapter.c (FRR 10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/mgmtd/mgmt_be_adapter.c): back ends `zebra`, `ripd`, `ripngd`, `staticd` (Implementation notes).
+- [RFC 8342 §5](https://www.rfc-editor.org/rfc/rfc8342#section-5): Network Management Datastore Architecture (`candidate`, `running`, `intended`, `operational`) (Concepts, Parts 2–3).
+- [Nokia SR Linux Configuration Basics](https://documentation.nokia.com/srlinux/): candidate, running, and state datastores, `tree`, `info`, `diff`, `commit validate`, and `commit now` (Parts 1–3).

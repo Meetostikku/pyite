@@ -1,0 +1,25 @@
+title: "IPsec through NAT"
+duration: 25
+summary: Connect a home office that sits behind a NAT router, watch IKEv2 detect the NAT and wrap ESP in UDP port 4500, and see why the head end must accept a peer from any address.
+objectives:
+  - Explain why NAT breaks plain ESP and how IKEv2 detects a NAT with NAT_DETECTION payloads
+  - Bring up a tunnel from behind a NAT and identify ESP-in-UDP encapsulation on the wire and in the SA
+checks:
+  - name: "Task 1: hq has a connection for the home office loaded"
+    node: hq
+    via: sh
+    cmd: swanctl --list-conns
+    regex: 'home: IKEv2(.|\n)*remote:\s+%any'
+    hint: "ls /etc/swanctl/conf.d on hq, then swanctl --load-all and read what it reports."
+  - name: "Task 2: home's child SA is up and wrapped in UDP (NAT traversal)"
+    node: home
+    via: sh
+    cmd: swanctl --list-sas
+    contains: "INSTALLED, TUNNEL-in-UDP"
+    hint: "tail /var/log/charon.log on home and on hq: did IKE_SA_INIT get an answer, and did IKE_AUTH succeed?"
+  - name: "Task 2: home reaches pc1 from its LAN address 10.3.0.1"
+    node: home
+    via: sh
+    cmd: ping -c3 -W1 -I 10.3.0.1 10.1.0.10
+    contains: "bytes from 10.1.0.10"
+    hint: "ip xfrm policy on home: is there an out policy for 10.3.0.0/24 to 10.1.0.0/24?"

@@ -1,0 +1,23 @@
+title: "Overlapping customer prefixes on a shared PE"
+aliases: [mpls-l3vpn-topologies, mpls-03-l3vpn-topologies]   # ids before series conversion / ADR-0013; saved progress and links still work
+duration: 15
+summary: Isolate overlapping 192.168.1.0/24 subnets on the same PE router using separate VRFs, Route Distinguishers, Route Targets, and per-VRF VPN labels.
+objectives:
+  - Explain how VRFs, Route Distinguishers, and per-VRF VPN labels isolate identical customer prefixes on one PE
+  - Configure any-to-any L3VPN export and import for VRF cust-b across pe1 and pe2
+  - Verify end-to-end connectivity between h3 and h4 without affecting overlapping VRF corp
+
+checks:
+  - name: "Task 1: pe1 exports 192.168.1.0/24 from VRF cust-b with RD 10.255.0.1:200 and RT 65000:200"
+    node: pe1
+    cmd: show bgp ipv4 vpn 192.168.1.0/24 json
+    jq: '."10.255.0.1:200".paths[0].extendedCommunity.string // ""'
+    equals: "RT:65000:200"
+    hint: Check `show bgp ipv4 vpn 192.168.1.0/24` on pe1; verify RD 10.255.0.1:200 and RT 65000:200 in VRF cust-b.
+
+  - name: "Task 1: h3 (192.168.1.10 in cust-b) reaches h4 (192.168.20.10) across VRF cust-b"
+    node: h3
+    via: sh
+    cmd: ping -c3 -W1 192.168.20.10
+    contains: " 0% packet loss"
+    hint: Check `show ip route vrf cust-b` on pe1 and pe2.

@@ -1,0 +1,91 @@
+title: "Detection: an IDS and central logging"
+level: advanced
+tags: [security, detection, ids, suricata, port-mirroring, span, tc-mirred, eve-json, rules, false-positives, suppress, threshold, syslog, rsyslog, central-logging, frr]
+summary: Copy a switch port's traffic to an intrusion detection system, read what Suricata sees, write a rule for an attack that matters in this network, tune away the alerts nobody needs, and send everything to a central log server.
+
+topology:
+  nodes:
+    pc1: {kind: host, config: pc1.sh, label: "pc1 · monitoring server", pos: [80, 120]}
+    pc2: {kind: host, role: attacker, config: pc2.sh, label: "pc2 · staff laptop (compromised)", pos: [80, 300]}
+    sw1: {kind: host, config: sw1.sh, label: "sw1 · access switch", pos: [270, 210]}
+    ids: {kind: host, config: ids.sh, label: "ids · Suricata", pos: [270, 390]}
+    r1:
+      kind: frr
+      config: r1.conf
+      label: "r1 · router"
+      pos: [470, 210]
+      exec: ["ip route del default dev eth0"]
+    srv1: {kind: host, config: srv1.sh, label: "srv1 · web server", pos: [670, 120]}
+    log: {kind: host, config: log.sh, label: "log · central log server", pos: [670, 390]}
+  links:
+    - pc1:eth1 -- sw1:eth2
+    - pc2:eth1 -- sw1:eth4
+    - sw1:eth1 -- r1:eth1
+    - sw1:eth3 -- ids:eth1
+    - r1:eth2 -- srv1:eth1
+    - r1:eth3 -- ids:eth2
+    - r1:eth4 -- log:eth1
+
+ipam:
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: staff LAN behind sw1
+    hosts:
+      - {ip: 192.168.10.1, node: r1, iface: eth1}
+      - {ip: 192.168.10.10, node: pc1, iface: eth1}
+      - {ip: 192.168.10.20, node: pc2, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: server network
+    hosts:
+      - {ip: 192.168.20.1, node: r1, iface: eth2}
+      - {ip: 192.168.20.10, node: srv1, iface: eth1}
+  - prefix: 192.168.30.0/24
+    use: lan
+    description: IDS management (its sensor port, ids eth1, has no address)
+    hosts:
+      - {ip: 192.168.30.1, node: r1, iface: eth3}
+      - {ip: 192.168.30.20, node: ids, iface: eth2}
+  - prefix: 192.168.40.0/24
+    use: lan
+    description: log server network
+    hosts:
+      - {ip: 192.168.40.1, node: r1, iface: eth4}
+      - {ip: 192.168.40.10, node: log, iface: eth1}
+
+tests:
+  - name: "pc2 browses srv1"
+    node: pc2
+    cmd: curl -s -m 3 -o /dev/null -w 'HTTP %{http_code}\n' http://192.168.20.10/
+    description: One ordinary web request from pc2 to srv1.
+  - name: "pc2 requests srv1's admin page"
+    node: pc2
+    attack: true
+    cmd: curl -s -m 3 -o /dev/null -w 'HTTP %{http_code}\n' http://192.168.20.10/admin/users
+    description: A staff laptop has no business on srv1's admin pages. One request.
+  - name: "pc2 scans srv1"
+    node: pc2
+    attack: true
+    cmd: "python3 -c \"from scapy.all import *; conf.verb=0; send([IP(src='192.168.10.20',dst='192.168.20.10')/TCP(sport=40002,dport=p,flags='S') for p in (21,22,23,25,80,110,139,443,445,3306,3389,8080)], inter=0.02); print('12 SYNs sent')\""
+    description: A small scan, twelve SYNs to twelve common ports on srv1.
+  - name: "ids: what the sensor port receives"
+    node: ids
+    cmd: "timeout 8 tcpdump -c 6 -ni eth1 2>&1 | grep -v '^$'"
+    description: Up to six packets that reach ids's sensor port (eth1) in 8 seconds.
+  - name: "ids: latest Suricata alerts"
+    node: ids
+    cmd: "tail -n 8 /var/log/suricata/fast.log 2>/dev/null || echo 'no fast.log yet: Suricata is not running'"
+    description: The last alerts Suricata wrote, one line each.
+  - name: "ids: Suricata event types"
+    node: ids
+    cmd: "jq -r .event_type /var/log/suricata/eve.json 2>/dev/null | sort | uniq -c || echo 'no eve.json yet'"
+    description: How many events of each type Suricata has written to eve.json.
+  - name: "log: what the collector received"
+    node: log
+    cmd: "find /var/log/remote -type f 2>/dev/null | head; tail -n 5 /var/log/remote/*/*.log 2>/dev/null || echo 'nothing received yet'"
+    description: The per-host files on the central log server, and their last lines.
+  - name: "pc2 crawls srv1's admin pages"
+    node: pc2
+    attack: true
+    cmd: "for p in users groups logs config backup audit keys roles tokens export; do curl -s -m 2 -o /dev/null http://192.168.20.10/admin/$p; done; echo '10 admin pages requested'"
+    description: Ten admin page requests in a second, the way a vulnerability scanner or a crawler would.

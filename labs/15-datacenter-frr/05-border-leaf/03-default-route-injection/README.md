@@ -1,0 +1,351 @@
+# Default route injection into the EVPN fabric
+
+## Scenario
+
+`h1` can now reach partner subnet `203.0.113.0/24`, but `wan1` also hosts a simulated Internet service at `198.51.100.1/32` that it does not advertise as a specific prefix, so `h1`'s packets die at `leaf1`'s unreachable default. Rather than flooding hundreds of thousands of external prefixes into every compute leaf, you originate a single default route (`0.0.0.0/0`) from `wan1` and let `border1` carry it into Ethernet Virtual Private Network (EVPN) Route Type 5.
+
+| Node | Role | Change in this lab |
+|------|------|--------------------|
+| `wan1` (Autonomous System (AS) `65200`) | External Wide Area Network (WAN) router | Originate `0.0.0.0/0` toward `10.0.100.0` |
+| `border1` | Border leaf | Permit `0.0.0.0/0` in prefix list `wan-prefixes` |
+| `leaf1` | Compute leaf | Installs `0.0.0.0/0` in Virtual Routing and Forwarding (VRF) instance `tenant-a` from EVPN; no change needed |
+
+## Concepts for this lab
+
+In lab 2 `border1` re-originated `203.0.113.0/24` from `wan1` into EVPN Route Type 5 (`dc-reading-evpn-irb-border` covers the full border leaf architecture). Here you replace full external tables with **dynamic default-route injection**.
+
+### Protecting compute-leaf forwarding tables with `0.0.0.0/0`
+
+An Internet edge router can hold a full Internet table, hundreds of thousands of Internet Protocol version 4 (IPv4) prefixes and growing every year, whereas a top-of-rack compute leaf's Forwarding Information Base (FIB) capacity depends on its model and forwarding profile and is often far smaller. Flooding every external prefix into every compute leaf wastes that memory and makes every rack switch reprogram its table whenever an Internet route flaps, even though every external packet leaves through the same border leaf anyway.
+
+A default route solves both scale and churn. On `wan1`, `neighbor 10.0.100.0 default-originate` advertises **`0.0.0.0/0`** over External Border Gateway Protocol (eBGP), even though `wan1`'s own Routing Information Base (RIB) has no default route. `border1` still applies Request for Comments (RFC) 8212 default-deny through its `import-wan` route-map, and the `wan-prefixes` list matches only `203.0.113.0/24`, so the implicit deny at the end of the route-map drops `0.0.0.0/0` until you add it to the list.
+
+Once `import-wan` accepts `0.0.0.0/0` into the `tenant-a` instance, `advertise ipv4 unicast` re-originates it as one more **EVPN Route Type 5** (RFC 9136 §4.4): `[5]:[0]:[0]:[0.0.0.0]`, the prefix length `0` in the middle, over Layer 3 VXLAN Network Identifier (L3 VNI) `50000` with next hop `10.255.0.12`. `leaf1` installs one route that covers every unknown external destination, including `198.51.100.1`.
+
+Learning the default from `wan1` is far safer than writing a static default on `border1` and redistributing it into EVPN. If the `border1`–`wan1` link or session fails, the learned route disappears and `border1` withdraws its Type 5 default at once, so compute leaves fail over to a second border leaf (`border2`) in a redundant design instead of sending traffic into an isolated border.
+
+```show
+title: A learned default follows the WAN session
+text: Simulated. 0.0.0.0/0 learned from wan1, then the border1–wan1 link fails.
+tables:
+  "leaf1: show ip route vrf tenant-a":
+    columns: [prefix, code, via]
+    rows:
+      - [192.168.10.0/24, "C>*", br10]
+      - [0.0.0.0/0, "B>*", "10.255.0.12, br50000"]
+simulate:
+  - caption: h1 sends to destination 198.51.100.1. leaf1 matches only the default and tunnels it in L3 VNI 50000 to border1, which sends it out egress interface eth3 to wan1.
+    send: [{path: [h1, leaf1, spine1, border1, wan1], label: "dst 198.51.100.1", color: "#e8590c"}]
+  - caption: The border1–wan1 link fails. eth3 goes down, the eBGP session in tenant-a drops at once, and the learned 0.0.0.0/0 leaves border1's tenant-a table.
+    links: {border1:eth3: down}
+  - caption: With the route gone, border1 withdraws its Type 5 default. leaf1 falls back to its unreachable default, so external traffic stops at leaf1 instead of reaching a border leaf with no way out. With a border2, leaf1 would now use that one.
+    send:
+      - path: [border1, spine2, leaf1]
+        label: "WITHDRAW type 5 · 0/0"
+        color: "#c92a2a"
+        pdu: {proto: EVPN Type 5 (IP prefix), RD: "10.255.0.12:3", Prefix: 0.0.0.0/0, Next hop: 10.255.0.12, Action: withdraw}
+        tag: [Prefix, Action]
+    tables: {"leaf1: show ip route vrf tenant-a": {set: [[0.0.0.0/0, "K>*", unreachable]]}}
+```
+
+### A default route on top of the unreachable default
+
+`leaf1`'s `tenant-a` table already has a default: the kernel `unreachable` route you added in the Integrated Routing and Bridging (IRB) series so that misses never leak into the main table. The new BGP default does not replace it; both stay, and the better one wins:
+
+| Route | FRR's view | Kernel table `1001` |
+|---|---|---|
+| BGP default from `border1` | `B>* 0.0.0.0/0 [200/0]`: administrative distance `200` (iBGP), selected | `default nhid 43 via 10.255.0.12 dev br50000 proto bgp metric 20` |
+| Unreachable last resort | `K * 0.0.0.0/0 [255/8192]`: distance `255`, no longer selected (no `>`) | `unreachable default metric 4278198272` |
+
+The kernel picks the lower metric (`20` beats `4278198272`). If `border1` withdraws the BGP default, the unreachable route takes over again and tenant traffic still never escapes the VRF. On `border1` the same thing happens with an eBGP default (`B>* 0.0.0.0/0 [20/0] via 10.0.100.1, eth3`).
+
+```show
+title: Two defaults in one table, the better one wins
+text: Simulated. leaf1's tenant-a table before and after border1's Type 5 default arrives.
+tables:
+  "leaf1: kernel table 1001":
+    columns: [route, metric, state]
+    rows:
+      - [unreachable default, "4278198272", used]
+simulate:
+  - caption: Before Task 1, the only default in table 1001 is the unreachable last resort. A packet for 198.51.100.1 dies at leaf1.
+    send: [{from: h1, to: leaf1, label: "dst 198.51.100.1", color: "#e8590c", drop: "unreachable default"}]
+  - caption: border1's Type 5 default arrives over the spines. FRR selects it (distance 200 beats 255) and installs it with metric 20.
+    send:
+      - path: [border1, spine1, leaf1]
+        label: "type 5 · 0.0.0.0/0"
+        color: "#2b8a3e"
+        pdu: {proto: EVPN Type 5 (IP prefix), RD: "10.255.0.12:3", Prefix: 0.0.0.0/0, Route target: "65500:50000", L3 VNI: 50000, Next hop: 10.255.0.12, AS path: "65200"}
+        tag: [Prefix, Next hop]
+    tables: {"leaf1: kernel table 1001": {set: [[default via 10.255.0.12, "20", used], [unreachable default, "4278198272", standby]]}}
+  - caption: The kernel takes the lower metric. The unreachable route stays in the table as the safety net if the BGP default is ever withdrawn.
+    send: [{path: [h1, leaf1, spine2, border1, wan1], label: "dst 198.51.100.1", color: "#e8590c"}]
+```
+
+Inside `leaf1`'s `tenant-a` table, `0.0.0.0/0` coexists with specific routes by longest prefix match: traffic to `192.168.10.0/24` or `203.0.113.0/24` matches its `/24`, while any unknown destination such as `198.51.100.1` falls through to `0.0.0.0/0` and is tunnelled over L3 VNI `50000` to `border1`. In a fabric with two border leaves, both advertise `0.0.0.0/0` with their own route distinguishers, and compute leaves load-share outbound traffic across them with Equal-Cost Multi-Path (ECMP).
+
+```show
+title: Longest prefix match with a default in the table
+text: Simulated. leaf1's tenant-a after this lab, and three packets from h1.
+tables:
+  "leaf1: tenant-a":
+    columns: [prefix, via]
+    rows:
+      - [192.168.10.0/24, br10]
+      - [203.0.113.0/24, "10.255.0.12 · VNI 50000"]
+      - [0.0.0.0/0, "10.255.0.12 · VNI 50000"]
+simulate:
+  - caption: A reply from ext1 with destination 192.168.10.10 arrives at leaf1 in VNI 50000. It matches the /24 on br10 and goes out to h1; the default is never consulted.
+    send: [{path: [border1, spine1, leaf1, h1], label: "dst 192.168.10.10", color: "#c2255c"}]
+  - caption: Destination 203.0.113.10 matches its own /24, which points at border1.
+    send: [{path: [h1, leaf1, spine1, border1, wan1, ext1], label: "dst 203.0.113.10", color: "#e8590c"}]
+  - caption: Destination 198.51.100.1 matches nothing more specific, so the /0 carries it to border1. One table entry covers the whole Internet.
+    send: [{path: [h1, leaf1, spine2, border1, wan1], label: "dst 198.51.100.1", color: "#e8590c"}]
+```
+
+<details class="deeper"><summary>Going deeper: what a default route hides, and designs with two border leaves</summary>
+
+A default route trades information for table space: the compute leaf no longer knows *which* external destinations exist, only where to send everything it does not know. That trade has consequences worth knowing before you rely on it.
+
+**The encoding.** A Type 5 default is an ordinary Type 5 route with IP Prefix Length `0` and IP Prefix `0.0.0.0` (RFC 9136 §3.1). It carries the same route target, Router's MAC (RMAC) and L3 VNI as any other prefix in the tenant, so nothing on the receiving leaf treats it specially; longest-prefix match simply picks it last.
+
+**What the leaf can no longer see.** If the WAN loses one external prefix but keeps sending the default, the compute leaf keeps tunnelling that traffic to the border leaf, which then drops it (and may return an Internet Control Message Protocol (ICMP) Destination Unreachable). Only the loss of the default itself moves traffic. A common middle ground is to import a few important external prefixes (partners, cloud on-ramps) as specifics and cover the rest with the default; this lab does exactly that with `203.0.113.0/24`.
+
+**Two border leaves.** Each border learns its own default from its own WAN router and re-originates it with its own RD, so compute leaves see two Type 5 defaults with different next hops and can spread flows across them if multipath is enabled in the VRF. Three things to watch:
+- *Asymmetric return paths.* A flow can leave through `border1` and come back through `border2`. A stateful firewall that sees only one direction of a flow may drop it, so such designs either share firewall state or steer both directions through the same border.
+- *A border that loses its WAN session.* Its own default disappears, so it may import the other border's Type 5 default and forward through the fabric to it. That is correct as long as each border learns its default from the WAN and never re-advertises a default it learned from the fabric.
+- *A static default instead of a learned one.* It never goes away, so a border with a dead WAN link keeps attracting traffic it cannot deliver. Making the default conditional on a WAN route avoids that.
+
+</details>
+
+### Reading the output in this lab
+
+`show ip route vrf tenant-a 0.0.0.0/0` on `leaf1` lists both defaults. Look for:
+
+| Field | Expected | Meaning |
+|---|---|---|
+| `Known via "bgp", distance 200, ... best` | the first entry | Learned from `border1`'s Type 5 route, and selected |
+| `* 10.255.0.12, via br50000 onlink` | next hop of the BGP entry | `border1`'s VXLAN Tunnel Endpoint (VTEP), reached through the L3 VNI |
+| `Known via "kernel", distance 255` with no `best` | the second entry | The unreachable last resort, still present but not selected |
+
+## Before you start
+
+- `dc-border-leaf-external-ebgp-type-5-frr`: external eBGP peering between `border1` and `wan1`.
+
+`leaf1`'s only default is the unreachable one:
+
+```on:leaf1
+show ip route vrf tenant-a 0.0.0.0/0
+```
+
+```text
+Routing entry for 0.0.0.0/0
+  Known via "kernel", distance 255, metric 8192, vrf tenant-a, best
+  Last update 00:01:46 ago
+  * unreachable (ICMP unreachable), weight 1
+```
+
+So `ping -c2 -W1 198.51.100.1` on `h1` fails with 100% packet loss.
+
+## Why compute leaves prefer a default route
+
+One dynamic `0.0.0.0/0` route gives every compute leaf full external reachability at the cost of a single forwarding entry:
+
+```mermaid
+flowchart LR
+  W1["wan1<br/>default-originate"] -->|"eBGP 0.0.0.0/0"| B1["border1<br/>import-wan accepts 0.0.0.0/0"]
+  B1 -->|"EVPN Type 5: 0.0.0.0/0<br/>(L3 VNI 50000)"| L1["leaf1<br/>VRF tenant-a"]
+```
+
+**Predict.** If you configure `neighbor 10.0.100.0 default-originate` on `wan1` *without* adding `0.0.0.0/0` to `border1`'s `wan-prefixes` list, will `border1` install `0.0.0.0/0`? And once it does, what happens to `leaf1`'s unreachable default?
+
+**Task 1.** On `wan1`, originate a default route (`0.0.0.0/0`) toward `border1` (`10.0.100.0`). On `border1`, add `0.0.0.0/0` to prefix list `wan-prefixes` (sequence `20`) so `import-wan` accepts it.
+
+```on:wan1
+configure terminal
+router bgp 65200
+ address-family ipv4 unicast
+  neighbor 10.0.100.0 default-originate
+ exit-address-family
+end
+```
+
+```vendors
+eos:
+  cmd: |
+    router bgp 65200
+     neighbor 10.0.100.0 default-originate
+  doc: https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp
+```
+
+```on:border1
+configure terminal
+ip prefix-list wan-prefixes seq 20 permit 0.0.0.0/0
+end
+```
+
+You do not need to reset the session. FRR notices that a prefix list used by `import-wan` changed and, after its route-map delay timer (`5` seconds by default), asks `wan1` to resend its routes with a BGP route refresh and runs them through `import-wan` again. Allow a few seconds before you look.
+
+`border1` now has the eBGP default in its `tenant-a` table, in front of its own unreachable default:
+
+```on:border1
+show ip route vrf tenant-a
+```
+
+```text
+IPv4 unicast VRF tenant-a:
+B>* 0.0.0.0/0 [20/0] via 10.0.100.1, eth3, weight 1, 00:00:14
+K * 0.0.0.0/0 [255/8192] unreachable (ICMP unreachable), weight 1, 00:01:32
+C>* 10.0.100.0/31 is directly connected, eth3, weight 1, 00:01:32
+L>* 10.0.100.0/32 is directly connected, eth3, weight 1, 00:01:32
+B>* 192.168.10.0/24 [200/0] via 10.255.0.11, br50000 onlink, weight 1, 00:01:31
+                            via 10.255.0.11, br50000 onlink, weight 1, 00:01:31
+B>* 192.168.10.10/32 [200/0] via 10.255.0.11, br50000 onlink, weight 1, 00:01:06
+                             via 10.255.0.11, br50000 onlink, weight 1, 00:01:06
+B>* 203.0.113.0/24 [20/0] via 10.0.100.1, eth3, weight 1, 00:00:49
+```
+
+`leaf1` receives it as a Type 5 route, once from each spine:
+
+```on:leaf1
+show bgp l2vpn evpn route type prefix
+```
+
+```text
+Route Distinguisher: 10.255.0.12:3
+ *>  [5]:[0]:[0]:[0.0.0.0]
+                    10.255.0.12              0    100      0 65200 i
+                    RT:65500:50000 ET:8 Rmac:02:00:0a:ff:00:0c
+ *=  [5]:[0]:[0]:[0.0.0.0]
+                    10.255.0.12              0    100      0 65200 i
+                    RT:65500:50000 ET:8 Rmac:02:00:0a:ff:00:0c
+ *>  [5]:[0]:[24]:[203.0.113.0]
+                    10.255.0.12              0    100      0 65200 i
+                    RT:65500:50000 ET:8 Rmac:02:00:0a:ff:00:0c
+ *=  [5]:[0]:[24]:[203.0.113.0]
+                    10.255.0.12              0    100      0 65200 i
+                    RT:65500:50000 ET:8 Rmac:02:00:0a:ff:00:0c
+```
+
+(`leaf1`'s own `192.168.10.0/24` is left out.) Its tenant table, in FRR and in the kernel:
+
+```on:leaf1
+show ip route vrf tenant-a
+```
+
+```vendors
+eos:
+  cmd: show ip route vrf tenant-a 0.0.0.0/0
+  doc: https://www.arista.com/en/um-eos/eos-ethernet-vpn-evpn
+```
+
+```text
+IPv4 unicast VRF tenant-a:
+B>* 0.0.0.0/0 [200/0] via 10.255.0.12, br50000 onlink, weight 1, 00:00:15
+                      via 10.255.0.12, br50000 onlink, weight 1, 00:00:15
+K * 0.0.0.0/0 [255/8192] unreachable (ICMP unreachable), weight 1, 00:02:01
+C>* 192.168.10.0/24 is directly connected, br10, weight 1, 00:02:01
+L>* 192.168.10.1/32 is directly connected, br10, weight 1, 00:02:01
+B>* 203.0.113.0/24 [200/0] via 10.255.0.12, br50000 onlink, weight 1, 00:00:50
+                           via 10.255.0.12, br50000 onlink, weight 1, 00:00:50
+```
+
+```bash on:leaf1
+ip route show vrf tenant-a
+```
+
+```text
+default nhid 43 via 10.255.0.12 dev br50000 proto bgp metric 20 onlink
+unreachable default metric 4278198272
+192.168.10.0/24 dev br10 proto kernel scope link src 192.168.10.1
+203.0.113.0/24 nhid 43 via 10.255.0.12 dev br50000 proto bgp metric 20 onlink
+```
+
+Test it from `h1`:
+
+```bash on:h1
+ping -c 4 -W 1 198.51.100.1
+traceroute -n -q1 -w1 198.51.100.1
+```
+
+```text
+traceroute to 198.51.100.1 (198.51.100.1), 30 hops max, 60 byte packets
+ 1  192.168.10.1  0.044 ms
+ 2  10.0.100.0  0.063 ms
+ 3  198.51.100.1  0.029 ms
+```
+
+Three hops this time: `198.51.100.1` is an address on `wan1` itself.
+
+### What happened
+
+`wan1` advertised `0.0.0.0/0`, but `border1`'s `import-wan` route-map dropped it until `wan-prefixes` permitted it. Once accepted into `tenant-a`, `advertise ipv4 unicast` re-originated it as a Type 5 route over L3 VNI `50000`, and `leaf1` installed it with distance `200`, in front of the unreachable default (`255`), which stays as the safety net. `h1` now reaches `198.51.100.1` at the cost of one more route on `leaf1`.
+
+<details class="deeper"><summary>Going deeper: conditional defaults and defaults that start in EVPN</summary>
+
+`neighbor 10.0.100.0 default-originate` sends `0.0.0.0/0` unconditionally, even when `wan1` has no default of its own. `default-originate route-map NAME` sends it only while the route-map matches a route in `wan1`'s table, for example the default learned from its own upstream provider, so a `wan1` that has lost its upstream stops attracting traffic. On the fabric side, FRR can also originate a Type 5 default by itself with `default-originate ipv4` under the VRF instance's `address-family l2vpn evpn`; that is static by nature, with the blackhole risk the Security lens describes, so learning it from the WAN, as here, is usually better.
+
+</details>
+
+```quiz
+question: "wan1 sends 0.0.0.0/0, but border1 doesn't install it. Why?"
+choices:
+  - text: "import-wan's prefix list matches only 203.0.113.0/24, so the route-map's implicit deny drops the default"
+    correct: true
+    why: "Task 1 adds 0.0.0.0/0 to wan-prefixes at sequence 20 for exactly this reason."
+  - text: "wan1 has no default route of its own, so the update is empty"
+    why: "default-originate sends 0.0.0.0/0 even when wan1's own table has no default."
+  - text: "border1 already has a default, the unreachable one, so BGP's is ignored"
+    why: "Both can sit in the table; BGP's wins on distance. The drop happens earlier, in the inbound route-map."
+```
+
+```quiz
+question: "After border1's Type 5 default arrives, what happens to leaf1's unreachable default in tenant-a?"
+choices:
+  - text: "It stays in the table but is no longer selected, ready to take over if the BGP default is withdrawn"
+    correct: true
+    why: "Distance 200 beats 255 in FRR, and metric 20 beats 4278198272 in the kernel; the safety net remains."
+  - text: "FRR deletes it because two defaults can't coexist"
+    why: "Routes from different sources coexist; only the best one is selected."
+  - text: "It still wins, because kernel routes are always preferred"
+    why: "The kernel route has distance 255, the worst; it's there only as a last resort."
+```
+
+```quiz
+question: "Why is learning the default from wan1 safer than a static default on border1 redistributed into EVPN?"
+choices:
+  - text: "If the border1–wan1 session fails, the learned default and its Type 5 route disappear, so leaves stop sending traffic to a border with no way out"
+    correct: true
+    why: "A static default stays up when the WAN is gone and blackholes tenant traffic at border1."
+  - text: "A static default can't be carried in a Type 5 route"
+    why: "It can; FRR can even originate one with default-originate ipv4. The problem is that it doesn't track the WAN."
+  - text: "The learned default has a shorter prefix length"
+    why: "Both are 0.0.0.0/0; the difference is what keeps them alive."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check dc-border-leaf-default-route-injection-frr
+```
+
+## Security lens
+
+- If a border leaf originates `0.0.0.0/0` into EVPN without tying it to the live Border Gateway Protocol (BGP) session with `wan1`, a WAN link failure turns `border1` into a silent blackhole for every outbound flow in `tenant-a`.
+- Notice it: `show bgp vrf tenant-a summary` on `border1` shows `10.0.100.1` down while `show ip route vrf tenant-a 0.0.0.0/0` on `leaf1` still points to `10.255.0.12`.
+- Stop it: learn `0.0.0.0/0` dynamically from `wan1` (as in this lab), or make origination conditional on a live upstream route, so `border1` withdraws the default as soon as `wan1` goes away.
+
+## Further consideration
+
+1. Suppose you add a *second* border leaf (`border2`), both advertising `0.0.0.0/0` into EVPN Route Type 5. How does `leaf1` load-balance outbound traffic across them (hint: `maximum-paths` in the VRF instance), and what happens if `border1`'s link to `wan1` fails?
+2. Why is learning `0.0.0.0/0` dynamically from `wan1` safer than configuring a static default route on `border1` and redistributing it into EVPN?
+
+## Reference
+
+- [RFC 9136 §4.4](https://www.rfc-editor.org/rfc/rfc9136#section-4.4): EVPN Route Type 5 and IP-VRF-to-IP-VRF forwarding
+- [RFC 8212 §3](https://www.rfc-editor.org/rfc/rfc8212#section-3): Default eBGP route propagation behavior without policies
+- [FRR 10.4 user guide: BGP](https://docs.frrouting.org/en/latest/bgp.html): `neighbor default-originate` and prefix lists
+- [FRR 10.4 user guide: EVPN](https://docs.frrouting.org/en/latest/evpn.html): Type 5 routes and `default-originate ipv4`
+- [RFC 9136 §3.1](https://www.rfc-editor.org/rfc/rfc9136#section-3.1): IP Prefix Advertisement in Ethernet VPN (EVPN)

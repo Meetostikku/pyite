@@ -1,0 +1,892 @@
+# How a LAN delivers frames: Ethernet and ARP
+
+## Scenario
+
+A small office has one local area network (LAN): three PCs and a router, `r1`, all plugged into a
+switch, `sw1`. Everything mostly works. But since `pc3` arrived last week, the person at `pc2`
+says their computer "drops off" now and then.
+
+You'll look at how frames really move across this LAN: what's in an Ethernet header, how a PC
+finds the hardware address that goes in it (with the Address Resolution Protocol, ARP), and how
+long it remembers the answer. Then you'll use
+what you've learned to find out what `pc3` did to `pc2`, and fix it.
+
+| Node | Role | Addresses |
+|---|---|---|
+| `pc1`, `pc2` | PCs | `192.168.10.11/24`, `192.168.10.12/24`, gateway `192.168.10.1` |
+| `pc3` | the new PC, set up by copying `pc2`'s settings | should be `192.168.10.13/24` |
+| `sw1` | a switch joining the four cables into one LAN | none needed |
+| `r1` | the gateway router (SR Linux) | e1-1 `192.168.10.1/24` |
+
+## Concepts for this lab
+
+This lab digs into Layer 2 delivery on an Ethernet local area network (LAN): how Ethernet headers
+frame packets for a single link, how the Address Resolution Protocol (ARP) discovers hardware
+addresses on demand, how hosts and routers age their ARP caches, and what breaks when two hosts
+claim the same IP address. For the full background alongside IPv4 subnetting, see
+`basics-reading-addressing-arp`.
+
+### Ethernet II frames and 48-bit MAC addresses
+
+Internet Protocol version 4 (IPv4) addresses identify endpoints across the whole network, but they
+do not move bits across a physical cable. On a LAN, every packet is wrapped in an **Ethernet II
+frame** (the type-field format, which the Institute of Electrical and Electronics Engineers, IEEE, 802.3
+standard also accepts: a value of `0x0600` or more in that field is an EtherType) that delivers data from
+one network interface to another on the same wire. The **14-byte Ethernet II header** carries a
+6-byte Destination Media Access Control (MAC) address, a 6-byte Source MAC address, and a 2-byte
+**EtherType** telling the receiver which protocol is inside (`0x0800` for IPv4, `0x0806` for ARP).
+
+A 4-byte **Frame Check Sequence (FCS)** sits at the trailer to detect bit errors, and Ethernet
+enforces a **64-byte minimum frame** (14-byte header + 46-byte minimum payload + 4-byte FCS;
+captures strip the FCS, so padded short frames appear as 60 bytes). In `tcpdump`, each frame prints
+its header left to right as `src-mac > dst-mac, ethertype ...`, letting you immediately see whether
+a frame is unicast or broadcast and which protocol it carries.
+
+```figure
+type: header
+title: Ethernet II frame (IEEE 802.3)
+fields:
+  - {name: Destination MAC, bytes: 6, about: "Hardware address of the next interface on this wire"}
+  - {name: Source MAC, bytes: 6, about: "Hardware address of the interface sending the frame"}
+  - {name: EtherType, bytes: 2, highlight: true, about: "Which protocol is inside: 0x0800 IPv4, 0x0806 ARP"}
+  - {name: Payload, bytes: "46-1500", about: "The packet carried; padded to 46 bytes if shorter"}
+  - {name: Frame Check Sequence, short: FCS, bytes: 4, about: "CRC-32 that lets the receiver detect bit errors"}
+```
+
+A **MAC address** is 48 bits written as six hexadecimal bytes (`aa:c1:ab:d7:f6:9b`). The first
+three bytes are the hardware vendor's **Organizationally Unique Identifier (OUI)**; the last three
+are a per-interface serial number. In the very first byte (Request for Comments, RFC, 9542 §2), bit
+0 (least significant bit) is **Individual/Group** (`0` = unicast to one interface, `1` = multicast
+or broadcast), and bit 1 is **Universal/Local** (`0` = factory OUI, `1` = locally administered by
+software, as used by containers and mobile Wi-Fi privacy modes). `ff:ff:ff:ff:ff:ff` is the
+**broadcast** MAC accepted by every interface on the LAN.
+
+### The 28-byte ARP message (RFC 826)
+
+Because an application knows only a destination IPv4 address, the host needs ARP to learn the
+matching 48-bit MAC before it can build the Ethernet header. ARP rides directly inside Ethernet
+(EtherType `0x0806`) with no IP header. Every IPv4-over-Ethernet ARP message is **28 bytes** and
+carries the same fields:
+
+```figure
+type: header
+title: ARP message for IPv4 over Ethernet (RFC 826)
+fields:
+  - {name: Hardware Type, short: HTYPE, bits: 16, value: 1, about: "Kind of link: 1 is Ethernet"}
+  - {name: Protocol Type, short: PTYPE, bits: 16, value: "0x0800", about: "Protocol being resolved: 0x0800 is IPv4"}
+  - {name: Hardware Address Length, short: HLEN, bits: 8, value: 6, about: "MAC address size in bytes"}
+  - {name: Protocol Address Length, short: PLEN, bits: 8, value: 4, about: "IPv4 address size in bytes"}
+  - {name: Operation, short: OPER, bits: 16, highlight: true, about: "1 is a Request, 2 is a Reply"}
+  - {name: Sender Hardware Address, short: SHA, bits: 48, about: "MAC address of the sender"}
+  - {name: Sender Protocol Address, short: SPA, bits: 32, about: "IPv4 address of the sender"}
+  - {name: Target Hardware Address, short: THA, bits: 48, about: "MAC address being asked for: all zeros in a Request"}
+  - {name: Target Protocol Address, short: TPA, bits: 32, highlight: true, about: "IPv4 address being resolved"}
+```
+
+| Field | Size | Value | Meaning |
+|---|---|---|---|
+| `HTYPE` / `PTYPE` | 2 + 2 bytes | `1` / `0x0800` | Ethernet hardware / IPv4 protocol |
+| `HLEN` / `PLEN` | 1 + 1 bytes | `6` / `4` | MAC length (6 B) and IPv4 length (4 B) |
+| `OPER` | 2 bytes | `1` Request, `2` Reply | Question vs answer |
+| `SHA` / `SPA` | 6 + 4 bytes | Sender Hardware Address & Sender Protocol Address | Who sent the message (learned immediately by the target) |
+| `THA` / `TPA` | 6 + 4 bytes | Target Hardware Address & Target Protocol Address | `00:00:00:00:00:00` in a Request; target IP being resolved |
+
+An ARP Request is **broadcast** to `ff:ff:ff:ff:ff:ff`, so the switch floods it out of every port
+on the LAN except its ingress port. Every host inspects `TPA`, but only the owner answers with a **unicast** ARP Reply
+(`OPER = 2`) addressed to the asker's `SHA`. Meanwhile, two things happen automatically: the switch
+learns the asker's port from the request's source MAC (so the reply travels only to the asker's
+port), and the target merges the asker's `SHA`/`SPA` into its own ARP cache so it does not have to
+ARP back (RFC 826).
+
+### ARP cache states, Gratuitous ARP and conflict detection
+
+Hosts cache ARP answers so they do not broadcast before every frame, but entries must age out so
+replaced hardware or reassigned IP addresses do not blackhole traffic (RFC 1122 §2.3.2.1). Linux
+manages each entry in `ip neigh` using **Neighbor Unreachability Detection (NUD)**: `INCOMPLETE`
+(waiting for reply) → `REACHABLE` (random 15–45 s around `base_reachable_time_ms` 30 s) → `STALE`
+(still usable, queued for recheck) → `DELAY` (5 s grace period waiting for upper-layer confirmation)
+→ `PROBE` (up to 3 unicast ARP requests sent directly to the cached MAC) → `FAILED` (dropped, next
+packet broadcasts again).
+
+Static `PERMANENT` entries bypass NUD completely: they never age, never probe, and survive a cache
+flush, which protects against spoofed replies at the cost of manual updates if hardware changes.
+Routers hold dynamic entries much longer than hosts—SR Linux defaults to `timeout 14400` seconds
+(four hours), visible in `show arpnd arp-entries`.
+
+```mermaid
+stateDiagram-v2
+  [*] --> INCOMPLETE: ARP Request sent
+  [*] --> PERMANENT: static entry added
+  INCOMPLETE --> REACHABLE: ARP Reply received
+  INCOMPLETE --> FAILED: retries exhausted
+  REACHABLE --> STALE: reachable time expires
+  STALE --> DELAY: packet sent using entry
+  DELAY --> REACHABLE: upper layer confirms
+  DELAY --> PROBE: 5 s, no confirmation
+  PROBE --> REACHABLE: unicast ARP Reply
+  PROBE --> FAILED: no answer after probes
+```
+
+Because ARP has no authentication, a host accepts any reply it receives. If two hosts share an IPv4
+address, both answer every ARP Request and neighbours flip-flop between the two MACs. RFC 5227
+defines two special broadcasts to detect and recover from conflicts: an **ARP Probe** (Request with
+`SPA = 0.0.0.0`, `arping -D`) checks whether an IP is already taken without poisoning existing
+caches, and an **ARP Announcement** (Gratuitous ARP Request with `SPA = TPA`, `arping -U`) tells
+every host on the LAN to refresh its cache with the true owner's MAC.
+
+## Before you start
+
+- `basics-packets`: Media Access Control (MAC) and Internet Protocol (IP) addresses, reading a capture.
+- `basics-ipv4-addressing`: prefixes, "near or far", and the gateway.
+
+You'll capture on links and run commands on the PCs. Two tasks ask you to write an answer into a
+file under `/root/answers/`, where the checks read it.
+
+Every host also has an `eth0` with a `172.20.20.x` address. That's the lab's management network.
+Ignore it: the lab's traffic all uses `eth1`.
+
+## Part 1 — MAC addresses and the Ethernet header
+
+### The idea
+
+**Network interfaces first.** A device doesn't join a network as a whole: it joins through a
+**network interface**, the piece of hardware where the network connects. It's the socket you plug
+an Ethernet cable into, or the Wi-Fi chip inside a laptop or phone. Think of an interface as a
+door: a house can have several, and each one opens onto a different street.
+
+| Device | Its interfaces |
+|---|---|
+| a laptop | usually two: Ethernet and Wi-Fi |
+| a phone | Wi-Fi (plus the mobile network) |
+| a router | one per cable, often many; `r1` here uses `e1-1` |
+| this lab's PCs | `eth1` for the lab (and `eth0` for management, which you ignore) |
+
+Every interface has its own **MAC address**. So a laptop with Ethernet and Wi-Fi has two MAC
+addresses, and a router with ten cables has ten. When you run a command "on `eth1`", you're
+talking about one interface.
+
+**Frames.** On a LAN, data travels in **frames**, sent from one interface to another. A frame is
+like a parcel handed between neighbours on one street: it only needs to say who it's for, who it's
+from, and what's inside. That's exactly the **Ethernet header**, 14 bytes at the front of every
+frame:
+
+```mermaid
+block-beta
+  columns 3
+  D["Destination MAC<br/>6 bytes"] S["Source MAC<br/>6 bytes"] T["EtherType<br/>2 bytes"]
+  H["header: 14 bytes"]:3
+```
+
+| Field | Question it answers | Example |
+|---|---|---|
+| Destination MAC | which interface on this LAN should take it? | `1a:ad:03:ff:00:01` |
+| Source MAC | which interface sent it? | `aa:c1:ab:d7:f6:9b` |
+| EtherType | what's inside, so the receiver knows who to hand it to? | `0x0800` IPv4, `0x0806` ARP |
+
+**What's in a MAC address.** A MAC address is 48 bits, written as 6 bytes in hexadecimal (each
+byte is two digits from `0`–`9` and `a`–`f`). It has two halves:
+
+```mermaid
+block-beta
+  columns 2
+  A["aa:c1:ab"] B["d7:f6:9b"]
+  M["OUI: the maker"] S["serial number"]
+```
+
+The first three bytes are the **Organizationally Unique Identifier (OUI)**: a prefix the Institute
+of Electrical and Electronics Engineers (IEEE), the body that looks after the Ethernet standards,
+sells to each hardware maker. The maker then numbers the last three bytes itself, one value per
+interface it builds, never repeating. It's like a car's registration plate where the first part
+says which region issued it: the prefix is unique, so the whole address is too.
+
+That makes an OUI a clue. The IEEE publishes the list of who owns which prefix, so if a capture
+shows a MAC you don't recognise, looking up its first three bytes tells you who made the hardware:
+a printer brand, a phone maker, a virtual machine product.
+
+Two bits in the first byte have special jobs:
+
+| Bit (of the first byte) | 0 means | 1 means |
+|---|---|---|
+| lowest bit | one interface (**unicast**) | a group of interfaces (**multicast**, or broadcast) |
+| second-lowest bit | from a maker's OUI | made up by software (**locally administered**) |
+
+Take `aa:c1:ab:d7:f6:9b`. The first byte `aa` is `10101010` in binary. The lowest bit is `0`, so it
+names one interface. The next bit is `1`, so it's locally administered: no maker's OUI, software
+chose it. That's right: this lab's PCs are containers, and the lab software made up their
+addresses. Phones do the same on Wi-Fi, making up a new MAC for each network they join, so they're
+harder to track from place to place.
+
+### See it
+
+Look at `pc1`'s own MAC:
+
+```bash on:pc1
+ip -br link show eth1
+```
+
+```text
+eth1@if2892      UP             aa:c1:ab:d7:f6:9b <BROADCAST,MULTICAST,UP,LOWER_UP>
+```
+
+Read the columns left to right: `eth1@if2892` is the interface name and its paired virtual cable
+index (`@if…`), `UP` is the operational state, `aa:c1:ab:d7:f6:9b` is the MAC address, and the
+angle-bracket flags show capabilities and link status (`BROADCAST` and `MULTICAST` supported, `UP`
+administratively enabled, `LOWER_UP` physical/virtual carrier detected). Yours will differ: the lab
+picks new ones each time it starts.
+
+**Predict:** `pc1` knows `r1` only as `192.168.10.1`. Before it can send `r1` anything, what's the
+one field of the Ethernet header it can't fill in yet?
+
+Open **Capture** on the `pc1`–`sw1` link and type `arp or icmp` in the filter box. Then make
+`pc1` forget what it knows and ping `r1`:
+
+```bash on:pc1
+ip neigh flush dev eth1
+ping -c2 192.168.10.1
+```
+
+**Task 1.** Find `r1`'s MAC address in the capture and write it into `/root/answers/r1-mac` on `pc1`:
+
+```bash on:pc1
+echo <r1's MAC> > /root/answers/r1-mac
+```
+
+### What happened
+
+The capture shows four kinds of frame:
+
+```text
+aa:c1:ab:d7:f6:9b > ff:ff:ff:ff:ff:ff, ethertype ARP (0x0806): Request who-has 192.168.10.1 tell 192.168.10.11
+1a:ad:03:ff:00:01 > aa:c1:ab:d7:f6:9b, ethertype ARP (0x0806): Reply 192.168.10.1 is-at 1a:ad:03:ff:00:01
+aa:c1:ab:d7:f6:9b > 1a:ad:03:ff:00:01, ethertype IPv4 (0x0800): 192.168.10.11 > 192.168.10.1: ICMP echo request
+1a:ad:03:ff:00:01 > aa:c1:ab:d7:f6:9b, ethertype IPv4 (0x0800): 192.168.10.1 > 192.168.10.11: ICMP echo reply
+```
+
+Read each line left to right as the header: source MAC `>` destination MAC, then the EtherType.
+The missing field was the destination MAC. `pc1` couldn't send the ping until it had asked, and
+the first two frames are that question and its answer. They carry a different EtherType,
+`0x0806`, because what's inside isn't an IP packet: it's an ARP message.
+The pings that follow use `0x0800`, IPv4, and carry Internet Control Message Protocol (ICMP) echo
+messages.
+
+`r1`'s MAC, `1a:ad:03:…`, starts with `1a` = `00011010`: unicast, and locally administered too.
+
+```show
+title: The four frames of Task 1, header by header
+text: pc1 has flushed its ARP cache and pings r1. Each step adds one frame's Ethernet header to the table.
+simplifies: The ARP request is flooded to pc2 and pc3 too (Part 2); here only the copy that reaches r1 is drawn.
+tables:
+  "Ethernet headers on the pc1–sw1 link":
+    columns: [frame, src MAC, dst MAC, EtherType]
+    rows: []
+simulate:
+  - caption: "pc1 can fill in its source MAC and the EtherType, but not r1's MAC. So it first sends an ARP request to the broadcast address, EtherType 0x0806."
+    send: [{path: [pc1, sw1, r1], label: "ARP who has .1?", color: "#1c7ed6"}]
+    tables: {"Ethernet headers on the pc1–sw1 link": {set: [[1 ARP request, "aa:c1:…:9b (pc1)", "ff:ff:ff:ff:ff:ff", "0x0806"]]}}
+  - caption: r1 answers with a unicast ARP reply. Its source MAC is the address pc1 was missing.
+    send: [{path: [r1, sw1, pc1], label: ".1 is at 1a:ad:…", color: "#2b8a3e"}]
+    tables: {"Ethernet headers on the pc1–sw1 link": {set: [[2 ARP reply, "1a:ad:…:01 (r1)", "aa:c1:…:9b", "0x0806"]]}}
+  - caption: Now the echo request can go, with r1's MAC as destination and EtherType 0x0800 because an IPv4 packet is inside.
+    send: [{path: [pc1, sw1, r1], label: ICMP echo request, color: "#e8590c"}]
+    tables: {"Ethernet headers on the pc1–sw1 link": {set: [[3 echo request, "aa:c1:…:9b", "1a:ad:…:01", "0x0800"]]}}
+  - caption: r1's echo reply needs no ARP of its own; it learned pc1's MAC from the request.
+    send: [{path: [r1, sw1, pc1], label: ICMP echo reply, color: "#c2255c"}]
+    tables: {"Ethernet headers on the pc1–sw1 link": {set: [[4 echo reply, "1a:ad:…:01", "aa:c1:…:9b", "0x0800"]]}}
+```
+
+```quiz
+question: "Why do the first two frames of Task 1's capture carry EtherType 0x0806 and the pings 0x0800?"
+choices:
+  - text: "The first two carry ARP messages, the pings carry IPv4 packets; EtherType names what's inside the frame"
+    correct: true
+    why: "The receiver reads the EtherType to know which code to hand the payload to: ARP for 0x0806, IPv4 for 0x0800."
+  - text: "0x0806 means broadcast and 0x0800 means unicast"
+    why: "Broadcast or unicast is decided by the destination MAC. The ARP reply is unicast and still 0x0806."
+  - text: "r1 uses a different EtherType from pc1"
+    why: "Both directions of each exchange use the same EtherType; it depends on the content, not the sender."
+```
+
+```quiz
+question: "A capture shows a MAC starting 3c:22:fb. What can you tell from its first byte, 0x3c = 00111100?"
+choices:
+  - text: "Unicast, and from a maker's OUI (globally unique)"
+    correct: true
+    why: "The lowest bit is 0 (one interface) and the second-lowest is 0 (not locally administered), so it's a burned-in address whose OUI you can look up."
+  - text: "Multicast"
+    why: "Multicast needs the lowest bit set, as in 0x01 or 0x33."
+  - text: "Locally administered, made up by software"
+    why: "That needs the second-lowest bit set, as in 0xaa or 0x1a."
+```
+
+<details class="deeper"><summary>Going deeper: why the reply is "length 60"</summary>
+
+Turn on **Every layer** and you'll see the request is 42 bytes (14 of header + 28 of ARP) but the
+reply is 60. Ethernet frames have a minimum size of 64 bytes, including a 4-byte checksum at the end
+that the capture doesn't show. `r1` pads short frames with zeros to reach it. Linux leaves padding
+to the network hardware, and the virtual cables in this lab don't add any, so `pc1`'s request stays short.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: the ARP request, byte by byte</summary>
+
+The whole 42-byte frame `pc1` sent in Task 1 fits on four lines. Here it is laid out by hand from the
+fields in the capture, 14 bytes of Ethernet header and then the 28-byte ARP message:
+
+```text
+ff ff ff ff ff ff  aa c1 ab d7 f6 9b  08 06    dst MAC (broadcast), src MAC, EtherType ARP
+00 01  08 00  06  04  00 01                         HTYPE 1, PTYPE IPv4, HLEN 6, PLEN 4, OPER 1 = Request
+aa c1 ab d7 f6 9b  c0 a8 0a 0b                       SHA = pc1's MAC, SPA = 192.168.10.11
+00 00 00 00 00 00  c0 a8 0a 01                       THA = unknown, TPA = 192.168.10.1
+```
+
+Each IPv4 byte is one decimal part of the address in hex: `c0` is 192, `a8` is 168, `0a` is 10. The
+Linux kernel leaves the Target Hardware Address all zeros in a request, because that's the field it
+is asking about; a receiver doesn't use that field in a request.
+
+A receiver works through the message in order. It checks the EtherType (`0x0806`), then that
+`HTYPE`/`PTYPE` are types it speaks, then updates any entry it already holds for the sender, and only
+then looks at `TPA` to decide whether the question is for it. That order is why even hosts that don't
+answer can refresh an old entry from a request they overhear. `basics-reading-addressing-arp` walks
+through RFC 826's full reception algorithm.
+
+</details>
+
+## Part 2 — Broadcast and unicast: one question, one answer
+
+### The idea
+
+`pc1` needed `r1`'s MAC but had no idea which interface was `r1`'s. So it asked everyone. A frame sent
+to `ff:ff:ff:ff:ff:ff`, the **broadcast** address, is delivered to every interface on the LAN. It's like
+standing in an office and calling out "whose is the blue car?". Everyone hears; only the owner
+answers, and they walk over to you rather than shouting back.
+
+ARP works the same way (Request for Comments (RFC) 826):
+
+```mermaid
+sequenceDiagram
+  participant P1 as pc1
+  participant SW as sw1
+  participant R as r1
+  P1->>SW: who has .1? tell .11
+  Note over SW: broadcast: out of every port
+  SW->>R: who has .1? tell .11
+  R->>P1: .1 is at 1a:ad:… (unicast)
+```
+
+The request carries both of `pc1`'s addresses, its IP and its MAC. So `r1` learns how to reach
+`pc1` from the question itself, and doesn't need to ask back.
+
+How does the reply find its way only to `pc1`? The switch keeps a table of which MAC it last saw
+on which port. The broadcast request just taught it that `aa:c1:…` lives on port 1. So when the
+reply arrives, addressed to `aa:c1:…`, the switch sends it out of port 1 only. (`switching-mac-learning`
+is all about that table.)
+
+```show
+title: Who hears the ARP?
+text: The request is flooded to every PC. The reply goes to pc1 alone. Live shows ARP on pc3's link.
+live: {link: "pc3:eth1", filter: "arp", label: "ARP", color: "#1c7ed6"}
+simulate:
+  - caption: "pc1 needs its gateway's MAC, so it sends an ARP request for 192.168.10.1 to the broadcast MAC ff:ff:ff:ff:ff:ff."
+    send:
+      - from: pc1
+        to: sw1
+        label: "who has .1?"
+        color: "#1c7ed6"
+        pdu: {proto: ARP Request, Destination MAC: ff:ff:ff:ff:ff:ff, Sender IP: 192.168.10.11, Sender MAC: "pc1's MAC (aa:c1:…)", Target IP: 192.168.10.1}
+        tag: [Destination MAC, Target IP]
+  - caption: "sw1 floods the broadcast out of every other port. pc2 and pc3 hear it too, which is why a capture on pc3's link shows the request. Only r1 owns .1, so only r1 will answer. sw1 has also learned that pc1's MAC is behind its port eth1."
+    send:
+      - {from: sw1, to: pc2, label: "who has .1?", color: "#1c7ed6"}
+      - {from: sw1, to: pc3, label: "who has .1?", color: "#1c7ed6"}
+      - {from: sw1, to: r1, label: "who has .1?", color: "#1c7ed6"}
+    ports: {sw1:eth1: {text: "pc1 learned", tone: info}}
+  - caption: "r1 answers with a unicast reply addressed to pc1's MAC. sw1 knows that MAC is behind eth1, so the reply leaves that port only, and pc3 never sees it."
+    send:
+      - path: [r1, sw1, pc1]
+        label: ".1 is at 1a:ad:…"
+        color: "#2b8a3e"
+        pdu: {proto: ARP Reply, Destination MAC: pc1's MAC, Sender IP: 192.168.10.1, Sender MAC: "r1's MAC (1a:ad:03:…)", Target IP: 192.168.10.11}
+        tag: [Sender IP, Sender MAC]
+```
+
+**Predict:** you capture on `pc3`'s link while `pc1` asks for `r1` again. Will `pc3` see the
+request, the reply, both, or neither? What about the pings after them?
+
+Move **Capture** to the `pc3`–`sw1` link (filter `arp or icmp`), then run **pc1 forgets r1, then
+pings it** from the **Tests** panel.
+
+**Task 2.** Write what reached `pc3`, `request`, `reply` or `both`, into `/root/answers/heard` on
+`pc3`:
+
+```bash on:pc3
+echo <request, reply or both> > /root/answers/heard
+```
+
+### What happened
+
+`pc3` saw exactly one frame, the request:
+
+```text
+aa:c1:ab:d7:f6:9b > ff:ff:ff:ff:ff:ff, ethertype ARP (0x0806): Request who-has 192.168.10.1 tell 192.168.10.11
+```
+
+The broadcast went everywhere, because a broadcast is addressed to everyone. The reply and the
+pings were **unicast**, addressed to one MAC, and the switch already knew where both those MACs
+were. So `pc3` never saw them. Every PC on a LAN hears every ARP request, which is one reason very
+large LANs get noisy, and why networks are cut into smaller ones.
+
+```show
+title: Why pc3 heard only the request
+text: Follow sw1's MAC table while pc1 asks for r1 again. Watch which ports each frame leaves.
+simplifies: sw1's MAC table starts empty here, as just after the lab starts; the reply and pings are one frame each.
+tables:
+  "sw1: MAC table":
+    columns: [MAC, port]
+    rows: []
+simulate:
+  - caption: pc1's broadcast request arrives on sw1's eth1. sw1 learns pc1's MAC on eth1, then floods the broadcast out every other port, so pc2, pc3 and r1 all get a copy.
+    send:
+      - {path: [pc1, sw1, pc2], label: "who has .1?", color: "#1c7ed6"}
+      - {path: [pc1, sw1, pc3], label: "who has .1?", color: "#1c7ed6"}
+      - {path: [pc1, sw1, r1], label: "who has .1?", color: "#1c7ed6"}
+    tables: {"sw1: MAC table": {set: [["aa:c1:…:9b (pc1)", eth1]]}}
+    ports: {pc3:eth1: {text: heard request, tone: info}}
+  - caption: r1's unicast reply arrives on eth4. sw1 learns r1's MAC there, and already knows pc1 is on eth1, so the reply leaves eth1 only.
+    send: [{path: [r1, sw1, pc1], label: ".1 is at 1a:ad:…", color: "#2b8a3e"}]
+    tables: {"sw1: MAC table": {set: [["1a:ad:…:01 (r1)", eth4]]}}
+  - caption: The pings are unicast between two known MACs, so they also never reach pc3's port.
+    send:
+      - {path: [pc1, sw1, r1], label: echo request, color: "#e8590c"}
+      - {path: [r1, sw1, pc1], label: echo reply, color: "#c2255c", at: 1.4}
+```
+
+```quiz
+question: "pc2 pings pc1 while you capture on pc3's link. Assuming sw1 already knows both MACs, what does pc3 see?"
+choices:
+  - text: "Possibly pc2's ARP request for pc1, but none of the pings"
+    correct: true
+    why: "ARP requests are broadcast and reach every port. The pings are unicast between MACs sw1 knows, so they leave only the right ports."
+  - text: "All the pings, because every PC hears everything on a LAN"
+    why: "That was true of old hubs. A switch sends unicast frames only out the port where the destination lives."
+  - text: "Nothing at all"
+    why: "If pc2 has no cache entry for pc1, its broadcast request reaches pc3 too."
+```
+
+## Part 3 — The ARP cache and how it ages
+
+### The idea
+
+Asking before every single frame would be slow and noisy. So each host keeps the answers in an
+**ARP cache** (Linux calls it the neighbour table). But it can't keep them forever: a PC could be
+swapped, or an address handed to someone else. So entries age, and a host checks an old one again
+before trusting it.
+
+A Linux host gives each entry a state:
+
+```mermaid
+stateDiagram-v2
+  [*] --> REACHABLE: reply heard
+  REACHABLE --> STALE: about 30 s, unconfirmed
+  STALE --> DELAY: used again
+  DELAY --> PROBE: 5 s, still unconfirmed
+  PROBE --> REACHABLE: unicast ARP answered
+  PROBE --> FAILED: no answer
+```
+
+| State | Means | What the host does |
+|---|---|---|
+| `REACHABLE` | confirmed recently (15–45 s ago, picked at random around 30 s) | uses it |
+| `STALE` | not confirmed lately | still uses it, but plans to check |
+| `DELAY`, `PROBE` | being checked | sends ARP straight to the cached MAC (unicast), not to everyone |
+| `FAILED` | nobody answered | gives up on that MAC; the next packet starts with a broadcast again |
+
+That unicast check is polite: it asks the one interface the host already believes in, rather than
+waking up the whole LAN.
+
+A router keeps answers much longer. `r1` (SR Linux) keeps each one for 14400 seconds, four hours.
+
+### See it
+
+```bash on:pc1
+ip neigh show dev eth1
+```
+
+```text
+192.168.10.1 lladdr 1a:ad:03:ff:00:01 REACHABLE
+```
+
+Run it again after a minute and the same entry says `STALE`. Then ping `r1` once and look again
+straight away: it says `DELAY`, and a few seconds later it's `REACHABLE` again.
+
+Now look at `r1`'s side:
+
+```on:r1
+show arpnd arp-entries interface ethernet-1/1
+info from state interface ethernet-1/1 subinterface 0 ipv4 arp timeout
+```
+
+```text
+| ethernet-1/1 | 0 | 192.168.10.11 | dynamic | AA:C1:AB:D7:F6:9B | 3 hours from now |
+...
+timeout 14400
+```
+
+Read `r1`'s table left to right: interface (`ethernet-1/1`), subinterface (`0`), neighbour IP
+(`192.168.10.11`), origin (`dynamic` = learned via ARP rather than `static`), resolved MAC
+(`AA:C1:AB:D7:F6:9B`), and remaining expiry time (counting down from `timeout 14400` seconds). `r1`
+has an entry for `pc1` it never asked for. It learned it from `pc1`'s request in Part 2.
+
+You can also type an entry in by hand. A **static** (Linux: `PERMANENT`) entry never ages and is
+never checked. Some networks pin the gateway's MAC like this so a fake ARP reply can't redirect a
+PC's traffic.
+
+**Predict:** you pin `r1`'s MAC on `pc1`, then flush `pc1`'s cache. Which entry is left?
+
+**Task 3.** Give `pc1` a permanent ARP entry for `r1`, using the MAC you found in Task 1. Then flush
+the cache and look:
+
+```bash on:pc1
+ip neigh replace 192.168.10.1 lladdr $(cat /root/answers/r1-mac) dev eth1 nud permanent
+ip neigh flush dev eth1
+ip neigh show dev eth1
+ping -c2 192.168.10.1
+```
+
+### What happened
+
+```text
+192.168.10.1 lladdr 1a:ad:03:ff:00:01 PERMANENT
+```
+
+The flush emptied everything except the permanent entry, and the ping went out without a single
+ARP request. Capture on `pc1`'s link and ping again to see that no ARP appears.
+
+<details class="deeper"><summary>Going deeper: the Linux ARP timers and switches</summary>
+
+Every number in this Part is a setting you can read. The neighbour timers live in
+`/proc/sys/net/ipv4/neigh/<interface>/`, one directory per interface, plus `default/`:
+
+| Setting | Default | What it controls |
+|---|---|---|
+| `mcast_solicit` | 3 | broadcast requests for a new entry before it becomes `FAILED` |
+| `retrans_time_ms` | 1000 | the gap between those requests |
+| `base_reachable_time_ms` | 30000 | `REACHABLE` lasts a random 0.5–1.5 times this |
+| `delay_first_probe_time` | 5 | seconds in `DELAY` before probing |
+| `ucast_solicit` | 3 | unicast probes in `PROBE` before `FAILED` |
+| `gc_stale_time` | 60 | seconds an unused entry can sit before the clean-up may remove it |
+| `locktime` | 100 (hundredths of a second) | a different MAC arriving within 1 s of the last update is ignored |
+
+What moves an entry from `DELAY` back to `REACHABLE` without a probe? Confirmation from the layer
+above: a Transmission Control Protocol (TCP) connection that is receiving new acknowledgements tells
+the kernel the neighbour is alive. A ping gives no such confirmation, so after a ping the entry goes
+`DELAY`, waits its 5 seconds, sends one unicast probe in `PROBE`, and the probe's reply makes it
+`REACHABLE`. That's the sequence you see in Part 3.
+
+The table also has a size limit, set system-wide in `/proc/sys/net/ipv4/neigh/default/`:
+`gc_thresh1` (128, no clean-up below this), `gc_thresh2` (512, clean-up gets aggressive) and
+`gc_thresh3` (1024, a hard maximum). Those are the kernel's defaults; the PYITE VM raises them to
+8192, 16384 and 32768 in `/etc/sysctl.d/90-pyite.conf`, because many lab nodes run on one kernel.
+A Linux router or server on one big LAN with more neighbours than `gc_thresh3` logs
+`neighbor table overflow` and can't add new entries, so some destinations fail at random. The fix
+is to raise the thresholds.
+
+Four switches per interface in `/proc/sys/net/ipv4/conf/<interface>/` change how ARP is answered:
+
+- `arp_ignore` (0): answer for any of the host's addresses, whichever interface the request came in
+  on. Load balancers that share one address across servers set it to 1, "answer only for addresses
+  on the ingress interface".
+- `arp_announce` (0): the sender address in a request may be any of the host's addresses; 2 forces the
+  best one for that interface.
+- `arp_accept` (0): don't create new entries from overheard gratuitous ARP, but do update existing
+  ones. That's why Part 4's announcement fixes `pc1`'s entry but doesn't add one on hosts that never
+  had one.
+- `arp_filter` (0): with several interfaces on one LAN, any of them may answer.
+
+</details>
+
+### What if the gateway's hardware is replaced?
+
+A permanent entry never notices a change. Pretend `r1` was swapped for a new router with a new MAC by
+pinning a MAC that no interface on this LAN has, then put the right one back:
+
+```bash on:pc1
+ip neigh replace 192.168.10.1 lladdr 02:00:00:00:00:01 dev eth1 nud permanent
+ping -c2 -W1 192.168.10.1
+ip neigh replace 192.168.10.1 lladdr $(cat /root/answers/r1-mac) dev eth1 nud permanent
+ping -c2 -W1 192.168.10.1
+```
+
+The first ping loses every packet: `pc1` sends each frame to `02:00:00:00:00:01`, no interface takes it,
+and `pc1` never asks again. An ordinary entry would have gone `STALE`, failed its check and been
+replaced within a minute. Ageing is what lets ordinary entries heal themselves; a permanent one
+waits for someone to fix it by hand.
+
+```show
+title: A permanent entry that points at the wrong MAC
+text: pc1 has pinned r1's IP to 02:00:00:00:00:01, a MAC no interface on the LAN has. Then the right MAC goes back.
+simplifies: sw1's flooding of the unknown destination is shown as one frame to each port.
+tables:
+  "pc1: ip neigh for 192.168.10.1":
+    columns: [address, MAC, state]
+    rows: [[192.168.10.1, "02:00:00:00:00:01", PERMANENT]]
+simulate:
+  - caption: pc1 sends its ping in a frame for 02:00:00:00:00:01. sw1 has never seen that MAC, so it floods the frame out every other port, and every interface ignores it because it isn't theirs.
+    send:
+      - {path: [pc1, sw1, r1], label: "dst 02:00:…:01", color: "#e8590c", drop: not my MAC}
+      - {path: [pc1, sw1, pc2], label: "dst 02:00:…:01", color: "#e8590c", drop: not my MAC}
+      - {path: [pc1, sw1, pc3], label: "dst 02:00:…:01", color: "#e8590c", drop: not my MAC}
+  - caption: A PERMANENT entry is never checked, so pc1 sends no ARP and keeps making the same mistake. An ordinary entry would have failed its probe and been replaced.
+    ports: {pc1:eth1: {text: never re-checks, tone: bad}}
+  - caption: You put r1's real MAC back. The next ping is addressed correctly and r1 answers.
+    tables: {"pc1: ip neigh for 192.168.10.1": {set: [[192.168.10.1, "1a:ad:…:01", PERMANENT]]}}
+    ports: {pc1:eth1: null}
+    send:
+      - {path: [pc1, sw1, r1], label: "echo dst 1a:ad:…", color: "#e8590c"}
+      - {path: [r1, sw1, pc1], label: echo reply, color: "#c2255c", at: 1.4}
+```
+
+```quiz
+question: "pc1's entry for r1 is STALE when pc1 pings r1. What happens?"
+choices:
+  - text: "The ping goes at once using the cached MAC, the entry moves to DELAY, and if nothing confirms it a unicast ARP probe checks it"
+    correct: true
+    why: "STALE entries are still used. Linux checks them afterwards, with an ARP sent straight to the cached MAC rather than a broadcast."
+  - text: "pc1 holds the ping and broadcasts a new ARP request"
+    why: "That's what happens with no entry or a FAILED one. A stale entry is still trusted for sending."
+  - text: "The entry is deleted and the ping is lost"
+    why: "STALE doesn't mean wrong; it means not confirmed lately."
+```
+
+```quiz
+question: "Why do some networks pin the gateway's MAC with a static (PERMANENT) entry, despite the risk shown above?"
+choices:
+  - text: "A fake ARP reply can't overwrite a permanent entry, so nobody on the LAN can redirect the PC's traffic for the gateway"
+    correct: true
+    why: "ARP believes any reply. A pinned entry ignores replies, which stops spoofing at the cost of never healing itself."
+  - text: "It makes ARP replies faster"
+    why: "A permanent entry skips ARP altogether; speed isn't the reason."
+  - text: "Routers require it"
+    why: "Routers work fine with dynamic entries; pinning is a host-side security choice."
+```
+
+## Part 4 — Two hosts, one address
+
+### The idea
+
+ARP trusts whoever answers. If two hosts are given the same IP address, both answer, and the asker
+believes one of them. Which one wins can change from minute to minute. To users, one of the two
+PCs just "drops off" now and then. In this office, that's `pc2`'s complaint.
+
+```mermaid
+sequenceDiagram
+  participant P1 as pc1
+  participant P2 as pc2
+  participant P3 as pc3
+  P1->>P2: who has .12?
+  P1->>P3: who has .12?
+  P2->>P1: .12 is at 79:b1:…
+  P3->>P1: .12 is at f6:99:…
+  Note over P1: keeps one answer
+```
+
+### See it
+
+**Predict:** `pc3` was set up by copying `pc2`'s settings. If you ask the LAN "who has
+192.168.10.12?" three times, how many answers do you expect?
+
+Run **pc1 asks who has 192.168.10.12** from the **Tests** panel, or:
+
+```bash on:pc1
+arping -b -c3 -I eth1 192.168.10.12
+```
+
+```text
+Unicast reply from 192.168.10.12 [AA:C1:AB:F6:99:49]  0.618ms
+Unicast reply from 192.168.10.12 [AA:C1:AB:79:B1:25]  0.627ms
+...
+Sent 3 probes (3 broadcast(s))
+Received 6 response(s)
+```
+
+Two different MACs answer for one address. Now find whose they are, with `ip -br link show eth1` on
+`pc2` and on `pc3`. Then see which one `pc1` believes. `arping` keeps its answers to itself, so
+ping first to make `pc1` fill in its own cache:
+
+```bash on:pc1
+ping -c1 192.168.10.12
+ip neigh show 192.168.10.12
+```
+
+Whichever PC's MAC is there gets everything `pc1` sends to "`pc2`".
+
+**Task 4.** Give `pc3` its own address, `192.168.10.13/24`, and remove the copied one. Delete the
+old address first: on Linux, deleting a PC's main address also removes any other address in the
+same subnet.
+
+```bash on:pc3
+ip addr del 192.168.10.12/24 dev eth1
+ip addr add 192.168.10.13/24 dev eth1
+ip route replace default via 192.168.10.1
+```
+
+### What happened
+
+Run the test again: only one MAC answers now, `pc2`'s. But hosts that cached `pc3`'s MAC for
+`.12` still have it, until the entry ages and they check again. `pc2` can tell everyone at once by
+sending a **gratuitous ARP** (specifically an RFC 5227 §2.3 **ARP Announcement**): an unsolicited
+ARP Request (`OPER = 1`) broadcast to the whole LAN with both `SPA` and `TPA` set to `pc2`'s own
+IP (`arping -U`; `arping -A` sends an unsolicited ARP Reply instead):
+
+```bash on:pc2
+arping -U -c1 -I eth1 192.168.10.12
+```
+
+Afterwards, `ip neigh show 192.168.10.12` on `pc1` shows `pc2`'s MAC, even if it held `pc3`'s
+before. A host that already has an entry for that address updates it. PCs send the same kind of announcement when their link comes up
+or they get a new address (RFC 5227).
+
+Step through the whole story: two answers for `.12`, then `pc3` moving and `pc2` announcing itself:
+
+```show
+title: Two PCs answer for 192.168.10.12, then pc3 moves
+text: pc3 was set up as a copy of pc2. pc1 asks who has .12, then pc3 takes .13 and pc2 announces itself.
+simplifies: The ARP request flood to r1 is not shown; which reply pc1 keeps can vary, and here it keeps pc3's.
+tables:
+  "pc1: ip neigh for 192.168.10.12":
+    columns: [address, MAC, belongs to]
+    rows: []
+simulate:
+  - caption: "pc1 broadcasts who has 192.168.10.12. pc2 and pc3 both have that address, so both answer."
+    send:
+      - {path: [pc1, sw1, pc2], label: "who has .12?", color: "#1c7ed6"}
+      - {path: [pc1, sw1, pc3], label: "who has .12?", color: "#1c7ed6"}
+      - {path: [pc2, sw1, pc1], label: ".12 is at 79:b1:…", color: "#2b8a3e", at: 1.6}
+      - {path: [pc3, sw1, pc1], label: ".12 is at f6:99:…", color: "#2b8a3e", at: 1.4}
+  - caption: pc1 keeps one of the two answers, here pc3's. Linux keeps the first and ignores a different MAC arriving within the next second, so the winner is whichever reply is faster. Everything pc1 sends to "pc2" now goes to pc3.
+    tables: {"pc1: ip neigh for 192.168.10.12": {set: [[192.168.10.12, "f6:99:…", pc3 (wrong)]]}}
+    send: [{path: [pc1, sw1, pc3], label: "echo for .12", color: "#e8590c"}]
+    ports: {pc3:eth1: {text: "also .12", tone: bad}}
+  - caption: Task 4 gives pc3 its own address, 192.168.10.13. But pc1's cache still points .12 at pc3's MAC until it ages.
+    ports: {pc3:eth1: {text: ".13 now", tone: ok}}
+  - caption: pc2 sends a gratuitous ARP announcing .12 at its own MAC. Every host that has a .12 entry updates it at once, pc1 included.
+    send:
+      - {path: [pc2, sw1, pc1], label: "GARP .12 is 79:b1:…", color: "#2b8a3e"}
+      - {path: [pc2, sw1, pc3], label: "GARP .12 is 79:b1:…", color: "#2b8a3e"}
+      - {path: [pc2, sw1, r1], label: "GARP .12 is 79:b1:…", color: "#2b8a3e"}
+    tables: {"pc1: ip neigh for 192.168.10.12": {set: [[192.168.10.12, "79:b1:…", pc2 (right)]]}}
+```
+
+You can also check an address *before* using it. Probing "is anyone using this?" from the address
+`0.0.0.0` is called **duplicate address detection**, and it's what the Task 4 check runs on `pc2`:
+
+```bash on:pc2
+arping -D -c2 -w3 -I eth1 192.168.10.12
+```
+
+`Received 0 response(s)` means no one else claims it. Before your fix, `pc3` answered. Dynamic Host
+Configuration Protocol (DHCP) clients are asked to make a similar check on each address they're
+given (`basics-dhcp`).
+
+<details class="deeper"><summary>Going deeper: five ARP messages side by side</summary>
+
+ARP has only two operations, Request and Reply, but filling the address fields differently gives
+five messages with different jobs. Compare them field by field:
+
+| Message | `OPER` | `SPA` | `TPA` | Ethernet destination | Job |
+|---|---|---|---|---|---|
+| Request | 1 | sender's own IP | the IP wanted | broadcast | "who has `TPA`?" |
+| Reply | 2 | owner's IP | the asker's IP | the asker's MAC | "`SPA` is at `SHA`" |
+| ARP Probe (`arping -D`) | 1 | `0.0.0.0` | the candidate IP | broadcast | "is anyone using `TPA`?" |
+| ARP Announcement (`arping -U`) | 1 | own IP | own IP | broadcast | "`SPA` is at `SHA`, update your caches" |
+| Gratuitous Reply (`arping -A`) | 2 | own IP | own IP | broadcast | the same, as an unsolicited reply |
+
+`SHA` is always the sender's MAC. In a Probe and an Announcement, RFC 5227 §2.1.1 says the Target
+Hardware Address is ignored and should be zero.
+
+Why announce with a Request rather than a Reply? RFC 5227 §3 answers it: some old stacks only
+process a Reply they asked for, but every stack processes a broadcast Request. Both forms are common
+in practice. High-availability pairs, such as two routers sharing a gateway address, send gratuitous
+ARP when the backup takes over, so every host moves to the new MAC at once instead of waiting for its
+entry to age.
+
+The conflict in this Part is also why Linux keeps the *first* of two quick answers rather than the
+last. After an entry is updated, a different MAC arriving within `locktime` (1 second) is ignored, to
+stop the cache thrashing. Which PC wins then depends on which reply arrives first, and that can
+change from one request to the next.
+
+</details>
+
+> **Think about it:** ARP believes any reply. What could a program on `pc3` do to `pc1`'s traffic
+> to `r1` by sending a gratuitous ARP for `192.168.10.1` with its own MAC? Which entry from Part 3
+> would stop it?
+
+```quiz
+question: "Before Task 4, why did pc2 seem to drop off the network now and then, rather than all the time?"
+choices:
+  - text: "pc1 kept whichever ARP answer won the race, so its cache flipped between pc2's MAC and pc3's as entries were refreshed"
+    correct: true
+    why: "Both PCs answer every request. Whichever reply wins decides where pc1's traffic goes until the next refresh."
+  - text: "sw1 alternated between the two ports"
+    why: "sw1 forwards by MAC. The two PCs have different MACs; the confusion is in pc1's ARP cache, not the switch."
+  - text: "pc2's cable was loose"
+    why: "The capture showed two different MACs answering for one IP, which a cable fault can't explain."
+```
+
+```quiz
+question: "A program on pc3 sends a gratuitous ARP claiming 192.168.10.1 is at pc3's MAC. What happens to pc1's traffic for other networks, and what would stop it?"
+choices:
+  - text: "pc1 updates its entry and sends its gateway traffic to pc3; a PERMANENT entry for r1 (Part 3) would ignore the forged announcement"
+    correct: true
+    why: "ARP trusts any reply, so pc3 can step into the path. A pinned entry never changes, so the forgery has no effect."
+  - text: "Nothing: pc1 only accepts ARP from r1's MAC"
+    why: "Plain ARP has no such check; it believes whoever answers or announces."
+  - text: "sw1 drops the gratuitous ARP because it's a broadcast"
+    why: "Switches flood broadcasts. Only a defence like ARP inspection, in the switching module, would filter it."
+```
+
+## Implementation notes
+
+- `sw1` is a Linux bridge. It forwards frames by MAC address only, which is why it needs no IP
+  address. It also learns which MAC is on which port, which is why Part 2's reply didn't reach `pc3`.
+- Linux hosts keep their own ARP settings in `/proc/sys/net/ipv4/neigh/eth1/`: `base_reachable_time_ms`
+  (30000) and `delay_first_probe_time` (5) are the timers in Part 3's diagram. Windows and macOS age
+  their caches on similar timescales, and `arp -a` lists the cache on both.
+- SR Linux keeps ARP entries for 4 hours by default (`timeout 14400`). It only learns from ARP
+  messages addressed to it (`learn-unsolicited false`), which is why it learned `pc1` from a request
+  for its own address.
+- This lab's PCs are containers that forward IP packets like a router would. That doesn't change
+  anything in the tasks, but a real PC wouldn't.
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check basics-ethernet-arp
+```
+
+## Further consideration
+
+1. A LAN has 2,000 PCs and every one asks for the gateway about once a minute. How many broadcast
+   frames does each PC receive per second, and what does that say about how big one LAN should be?
+2. The gateway's ARP entries last four hours, a PC's about 30 seconds. What goes wrong with each
+   choice when a server is replaced by a new one with the same IP address?
+3. A permanent entry stops a fake ARP reply on one PC. Why doesn't that scale to a whole office, and
+   where else could the protection live (hint: the switch sees every ARP)?
+4. Two PCs share an address and the gratuitous ARP from Task 4 makes every cache point to `pc2`.
+   What happens a minute later if `pc3` is still misconfigured?
+
+## Reference
+
+- [RFC 826](https://www.rfc-editor.org/rfc/rfc826): ARP, the packet format and how a receiver merges the sender's addresses (Parts 1 and 2)
+- [RFC 1122 §2.3.2.1](https://www.rfc-editor.org/rfc/rfc1122#section-2.3.2.1): ARP cache validation, why entries must age (Part 3)
+- [RFC 5227](https://www.rfc-editor.org/rfc/rfc5227): IPv4 address conflict detection, probes and announcements (Part 4)
+- [RFC 9542 §2](https://www.rfc-editor.org/rfc/rfc9542#section-2): the structure of 48-bit MAC addresses, the group and local bits (Part 1)
+- [arp(7)](https://man7.org/linux/man-pages/man7/arp.7.html): Linux neighbour states and timers (Part 3)
+- [ip-neighbour(8)](https://man7.org/linux/man-pages/man8/ip-neighbour.8.html): reading and setting the Linux ARP cache (Parts 3 and 4)
+- [RFC 5227 §2.1.1, §2.3, §3](https://www.rfc-editor.org/rfc/rfc5227#section-2.1.1): probe and announcement field values, and why announcements are Requests (Part 4)
+- [Linux ip-sysctl: neigh and arp_* settings](https://docs.kernel.org/networking/ip-sysctl.html): `arp_ignore`, `arp_announce`, `arp_accept`, `gc_thresh*` (Parts 3 and 4)
+- [IEEE 802.3](https://standards.ieee.org/ieee/802.3/10422/) and [RFC 9542 §3](https://www.rfc-editor.org/rfc/rfc9542#section-3): the Length/Type field; EtherTypes are `0x0600` or more (Part 1)
+- [arp(7)](https://man7.org/linux/man-pages/man7/arp.7.html): `locktime` ("prevents ARP cache thrashing", default 1 second) and the other ARP timers (Parts 3 and 4)
+- [Linux ip-sysctl documentation](https://docs.kernel.org/networking/ip-sysctl.html): `neigh/default/gc_thresh1–3` defaults 128, 512, 1024; `mcast_solicit`, `ucast_solicit` (Part 3 fold)
+- [iputils arping(8)](https://man7.org/linux/man-pages/man8/arping.8.html): `-D` duplicate address detection, `-U` unsolicited request, `-A` unsolicited reply (Part 4 fold)

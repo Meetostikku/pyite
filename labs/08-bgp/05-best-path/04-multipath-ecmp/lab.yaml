@@ -1,0 +1,27 @@
+title: BGP multipath (ECMP) across multiple autonomous systems
+aliases: [bgp-best-path-04-multipath-ecmp]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Enable eBGP multipath across different neighbor ASes on SR Linux and FRR to load-share traffic over both upstream ISPs.
+objectives:
+  - State the tie-breaking requirements for BGP Equal-Cost Multi-Path (ECMP)
+  - Configure cross-AS eBGP multipath on SR Linux (allow-multiple-as) and FRR (multipath-relax)
+
+checks:
+  - name: "Task 1: edge1 enables eBGP multipath (maximum-paths 2) across multiple ASes"
+    node: edge1
+    cmd: info from state network-instance default protocols bgp afi-safi ipv4-unicast multipath | as json
+    jq: '(.["allow-multiple-as"] | tostring) + "|" + (.ebgp["maximum-paths"] | tostring)'
+    equals: "true|2"
+    hint: Check `info from state network-instance default protocols bgp afi-safi ipv4-unicast multipath` on edge1.
+
+  - name: "Task 1: edge1 installs both isp1 and isp2 as ECMP next hops for 192.168.2.0/24"
+    node: edge1
+    cmd: show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24
+    regex: 'ethernet-1/1\.0[\s\S]*ethernet-1/2\.0'
+    hint: Check `show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24` on edge1; both e1-1 and e1-2 must be active.
+
+  - name: "Task 1: edge2 enables multipath-relax and maximum-paths 2"
+    node: edge2
+    cmd: show running-config bgpd
+    contains: "bgp bestpath as-path multipath-relax"
+    hint: Configure `bgp bestpath as-path multipath-relax` and `maximum-paths 2` on edge2.

@@ -1,0 +1,33 @@
+title: "A transit gateway and its route tables"
+duration: 30
+summary: Replace the peerings with a transit gateway, then split its single route table into two VRFs so the two spoke VPCs reach shared services but not each other - association and propagation, built with Linux VRFs and FRR route leaking.
+objectives:
+  - Explain what a transit gateway attachment is, and what association and propagation mean for its route tables
+  - Point each VPC's route table at the transit gateway and follow a packet through it
+  - Build two route tables as VRFs, leak routes between them with nexthop-vrf, and show the spokes are isolated from each other
+
+checks:
+  - name: "Task 1: VPC A's route table sends 10.0.0.0/8 to the transit gateway, and the peering route is gone"
+    node: vpca
+    via: sh
+    cmd: ip route show 10.0.0.0/8; [ -z "$(ip route show 10.2.0.0/16)" ] && echo no-peering-route
+    regex: "via 10\\.255\\.1\\.1[\\s\\S]*no-peering-route"
+    hint: On vpca, remove ip route 10.2.0.0/16 10.255.12.1 (the peering) and add ip route 10.0.0.0/8 10.255.1.1.
+  - name: "Task 1: VPC B's route table uses the transit gateway, with both peering routes gone"
+    node: vpcb
+    via: sh
+    cmd: ip route show 10.0.0.0/8; [ -z "$(ip route show 10.1.0.0/16; ip route show 10.3.0.0/16)" ] && echo no-peering-route
+    regex: "via 10\\.255\\.2\\.1[\\s\\S]*no-peering-route"
+    hint: On vpcb, remove the routes to 10.1.0.0/16 and 10.3.0.0/16 via the peerings and add ip route 10.0.0.0/8 10.255.2.1.
+  - name: "Task 1: a1 reaches c1 (shared services) through the transit gateway"
+    node: a1
+    via: sh
+    cmd: ping -c 2 -W 1 10.3.1.10
+    contains: " 0% packet loss"
+    hint: vpca and vpcc both need 10.0.0.0/8 via the transit gateway, and vpcc must no longer send 10.2.0.0/16 to the peering.
+  - name: "Task 2: a1 reaches shared services, but not VPC B"
+    node: a1
+    via: sh
+    cmd: "ping -c 2 -W 1 10.3.1.10 >/dev/null && (ping -c 2 -W 1 10.2.1.10 >/dev/null && echo b-reachable || echo b-isolated)"
+    contains: "b-isolated"
+    hint: On tgw, eth1 and eth2 belong in VRF rt-spokes and eth3 in rt-shared; rt-spokes needs only 10.3.0.0/16 (nexthop-vrf rt-shared), rt-shared needs all three VPC ranges.

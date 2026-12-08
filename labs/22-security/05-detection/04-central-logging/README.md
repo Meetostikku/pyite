@@ -1,0 +1,291 @@
+# Central logging with rsyslog
+
+## Scenario
+
+Suricata's alerts live in a file on ids, the firewall's drops on the firewall, the Remote Authentication
+Dial-In User Service (RADIUS) server's logins on the RADIUS server. In an incident you need all three, lined up by time, and you need them
+even if the attacker got onto one of those devices and deleted its logs. In this lab you turn `log`
+into a central collector and make ids send its alerts there as they happen.
+
+| Node | Role | Address |
+|---|---|---|
+| `ids` | Suricata, writes alerts to `/var/log/suricata/fast.log` | management `192.168.30.20` |
+| `log` | central log server, rsyslog | `192.168.40.10` |
+| `pc2` | staff laptop, compromised (runs the scan) | `192.168.10.20` |
+| `r1` | routes between the management networks | `192.168.30.1`, `192.168.40.1` |
+
+## Concepts for this lab
+
+### Why central
+
+| Problem with logs on each device | What a collector fixes |
+|---|---|
+| an attacker with root deletes or edits them | they've already left the device |
+| a crashed or wiped device loses them | the copy survives |
+| ten devices, ten places to search, ten clocks | one place, one search, timestamps side by side |
+| small disks rotate logs away in days | the collector keeps them for months |
+
+A collector is also the first step to a Security Information and Event Management (SIEM) system,
+which adds search, correlation and alerting on top of the stored logs.
+
+### Syslog on the wire
+
+**Syslog** is the oldest and most common way to send a log line: a priority (facility and
+severity), a timestamp, the sending host's name, a tag (usually the program), and the message.
+
+```figure
+type: header
+title: "A syslog message as sent (RFC 3164 style): <172>Dec  7 04:49:30 ids suricata: 12/07/2026-04:48:21 [**] [1:1000002:1] LAB SYN scan ..."
+fields:
+  - {name: Priority, short: PRI, bits: 16, value: "<172>", highlight: true, about: "facility × 8 + severity: local5 (21) × 8 + warning (4) = 172; a collector can file or filter by it"}
+  - {name: Timestamp, bits: 32, value: "Dec  7 04:49:30", about: "When the sender logged it, in the sender's clock"}
+  - {name: Hostname, bits: 24, value: "ids", highlight: true, about: "The sender's name; the collector's per-host file name comes from here"}
+  - {name: Tag, bits: 24, value: "suricata:", about: "The program, or the tag imfile was told to use"}
+  - {name: Message, bits: 64, value: "the alert line", about: "Free text"}
+```
+
+Three transports, each with a different promise:
+
+| Transport | Port | Promise |
+|---|---|---|
+| User Datagram Protocol (UDP) | 514 | none: a lost packet is a lost log line, silently |
+| Transmission Control Protocol (TCP) | 514 (by convention) | delivered in order while the connection is up; the sender can queue while it's down |
+| Transport Layer Security (TLS) over TCP | 6514 | as TCP, plus nobody on the path can read or change it (Request for Comments, RFC, 5425) |
+
+This lab uses TCP. Use TLS whenever logs cross a network you don't fully trust.
+
+```show
+title: A collector that's briefly down
+text: Simulated. Three log lines while log restarts, over UDP and over TCP.
+simulate:
+  - caption: Over UDP, ids sends each line and forgets it. While log restarts, the lines arrive at a closed port and are lost; nobody is told.
+    send:
+      - {path: [ids, r1, log], label: "UDP line 1", color: "#c92a2a", drop: "collector down: lost"}
+  - caption: Over TCP, the connection to log fails, so omfwd keeps the lines in its queue on ids and retries.
+    send:
+      - {path: [ids, r1, log], label: "TCP connect", color: "#e8590c", drop: "refused: queue and retry"}
+  - caption: log is back. The connection succeeds and the queued lines are delivered, in order.
+    send:
+      - {path: [ids, r1, log], label: "lines 1, 2, 3", color: "#2b8a3e"}
+```
+
+<details class="deeper"><summary>Going deeper: RFC 5424, severities, and framing over TCP</summary>
+
+The message in the figure uses the older RFC 3164 layout, which most devices still send. RFC 5424
+defines a stricter one: a header of `PRI`, `VERSION`, `TIMESTAMP`, `HOSTNAME`, `APP-NAME`, `PROCID`
+and `MSGID`, then `STRUCTURED-DATA` (named key-value elements, or `-` for none), then the free-text message. Its
+timestamp follows RFC 3339 with a required `T`, so it carries the date, the year and the time zone,
+which the 3164 `Dec  7 04:49:30` lacks. That makes events from devices in different time zones
+much easier to line up.
+
+The priority (`PRI`) is the facility number times 8 plus the severity. Facilities 16–23 are `local0`–`local7`, left
+for local use; severities run from most to least urgent:
+
+| 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|---|
+| Emergency | Alert | Critical | Error | Warning | Notice | Informational | Debug |
+
+Over TCP the receiver also has to know where one message ends. RFC 6587 describes two methods:
+**octet counting**, where each message is prefixed with its length, and **non-transparent framing**,
+where each ends with a trailer character, usually a line feed. The second is the traditional one,
+and it breaks on messages that contain a line feed, which the receiver reads as two messages.
+</details>
+
+### rsyslog: inputs, rulesets, actions
+
+rsyslog, the syslog daemon on most Linux systems, is a pipeline: **inputs** (`imtcp` listens on a
+port, `imfile` follows a file, `imuxsock` takes local programs' messages) feed **rulesets**, whose
+**actions** write them somewhere (`omfile` a file, `omfwd` another server). A **template** builds a
+file name or a line format from a message's properties, such as `%HOSTNAME%`.
+
+```mermaid
+flowchart LR
+  F[/var/log/suricata/fast.log/] --> IF[imfile on ids] --> RS1[ruleset to-collector] --> FWD[omfwd TCP to 192.168.40.10:514]
+  FWD --> IT[imtcp on log, port 514] --> RS2[ruleset remote] --> OF["omfile: /var/log/remote/%HOSTNAME%/messages.log"]
+```
+
+## Part 1 — The collector
+
+In this Part `log` becomes the place every device sends its log lines. Step through one line arriving and being filed:
+
+```show
+title: The collector files by host
+text: Simulated. One collector, a file per sender.
+simulate:
+  - caption: A device sends a syslog line over TCP to log:514. imtcp receives it and hands it to the remote ruleset.
+    send:
+      - {path: [ids, r1, log], label: "syslog: ids suricata ...", color: "#1c7ed6"}
+  - caption: The template takes the HOSTNAME field from the message, so the line is written to /var/log/remote/ids/messages.log.
+    send:
+      - {path: [srv1, r1, log], label: "syslog: srv1 ...", color: "#1c7ed6"}
+```
+
+**Predict.** The per-host file name comes from the HOSTNAME in each message. Where would a message
+go whose sender wrote a false host name?
+
+**Task 1.** Make `log` a collector: listen on TCP 514 and write each sender's messages to its own
+file.
+
+```bash on:log
+mkdir -p /etc/rsyslog.d /var/log/remote
+cat > /etc/rsyslog.d/collector.conf <<'CONF'
+module(load="imtcp")
+template(name="PerHost" type="string" string="/var/log/remote/%HOSTNAME%/messages.log")
+ruleset(name="remote") {
+  action(type="omfile" dynaFile="PerHost")
+}
+input(type="imtcp" port="514" ruleset="remote")
+CONF
+pkill -x rsyslogd; sleep 1; rm -f /var/run/rsyslogd.pid
+rsyslogd
+ss -ltn | grep 514
+```
+
+```vendors
+junos:
+  cmd: set system syslog host 192.168.40.10 any info
+  doc: https://www.juniper.net/documentation/us/en/software/junos/network-mgmt/topics/topic-map/system-logging-on-a-single-chassis-system.html
+```
+
+Send it a line by hand, the way any device would (busybox's `logger` can't send to a server, so
+`socat` carries a hand-written message):
+
+```bash on:log
+printf '<13>Dec  7 04:50:00 log labcheck: check 42\n' | socat -t1 - TCP:192.168.40.10:514
+sleep 1; grep -rh labcheck /var/log/remote/
+```
+
+```text
+LISTEN 0      25           0.0.0.0:514        0.0.0.0:*
+LISTEN 0      25              [::]:514           [::]:*
+2026-12-07T04:50:00+00:00 log labcheck: check 42
+```
+
+### What happened
+
+rsyslog parsed the hand-written message: priority `<13>` (user.notice), the timestamp, the host
+name `log`, the tag `labcheck`. The template put it in `/var/log/remote/log/messages.log`, named from
+the message's own HOSTNAME field. That answers the Predict: a sender can claim any name, so a false
+one lands in a file of that name. The source Internet Protocol (IP) address of the connection is the only part a sender
+can't choose; rsyslog has it as `%FROMHOST-IP%`, and a careful collector files by that, or at least
+records it.
+
+```quiz
+question: "Why does the collector use TCP rather than UDP for syslog here?"
+choices:
+  - text: "TCP delivers in order and tells the sender when the collector is unreachable, so it can queue; UDP loses lines silently"
+    correct: true
+    why: "Over UDP a lost datagram is gone without anyone knowing; over TCP the sender's queue holds messages until the connection is back."
+  - text: "UDP syslog is encrypted and needs certificates"
+    why: "Plain UDP syslog has no encryption at all; TLS syslog runs over TCP on port 6514."
+  - text: "rsyslog can't receive UDP"
+    why: "rsyslog's imudp module receives UDP; this lab just doesn't load it."
+```
+
+## Part 2 — Ship the alerts
+
+In this Part the sensor sends its alerts to `log` as well. Step through one alert leaving `ids`:
+
+```show
+title: Alerts leave the sensor as they're written
+text: Watch for real in Task 2, or step through it here.
+live: {link: "log:eth1", filter: "tcp port 514", label: "syslog", color: "#1c7ed6"}
+simulate:
+  - caption: pc2 scans srv1. Suricata, reading the mirror, writes a scan alert to fast.log on ids.
+    send:
+      - {path: [pc2, sw1, r1, srv1], label: "SYN ×12", color: "#c92a2a"}
+      - {from: sw1, to: ids, label: "copy", color: "#7048e8", at: 0.7}
+  - caption: imfile on ids notices the new line and hands it, tagged suricata, to the to-collector ruleset. omfwd sends it over TCP to log.
+    send:
+      - {path: [ids, r1, log], label: "suricata: [1:1000002:1] ...", color: "#1c7ed6", pdu: {proto: syslog over TCP, Destination: "192.168.40.10:514", PRI: "<172> local5.warning", Hostname: ids, Tag: suricata, Message: "[1:1000002:1] LAB SYN scan…"}}
+```
+
+**Predict.** If `log` is down when the scan happens, is the alert lost?
+
+**Task 2.** On ids, follow Suricata's fast.log and forward each new line to the collector over TCP,
+with a memory queue that keeps retrying:
+
+```bash on:ids
+mkdir -p /etc/rsyslog.d /var/spool/rsyslog
+cat > /etc/rsyslog.d/forward.conf <<'CONF'
+ruleset(name="to-collector") {
+  action(type="omfwd" target="192.168.40.10" port="514" protocol="tcp"
+         queue.type="LinkedList" queue.size="10000" action.resumeRetryCount="-1")
+}
+module(load="imfile" statefile.directory="/var/spool/rsyslog")
+input(type="imfile" File="/var/log/suricata/fast.log" Tag="suricata" Severity="warning"
+      Facility="local5" ruleset="to-collector")
+CONF
+pkill -x rsyslogd; sleep 1; rm -f /var/run/rsyslogd.pid
+rsyslogd
+```
+
+Run **pc2 scans srv1** in **Tests**, then **log: what the collector received**:
+
+```text
+/var/log/remote/log/messages.log
+/var/log/remote/ids/messages.log
+==> /var/log/remote/ids/messages.log <==
+2026-12-07T16:39:39+00:00 ids suricata 12/07/2026-16:39:39.485270  [**] [1:1000002:1] LAB SYN scan of the server network [**] [Classification: Attempted Information Leak] [Priority: 2] {TCP} 192.168.10.20:40002 -> 192.168.20.10:443
+```
+
+### What happened
+
+The alert line arrived on `log` inside a syslog message from host `ids`, tag `suricata`, in its own
+file. There are two timestamps now: the collector's (`16:39:39`, when rsyslog on ids read the line)
+and Suricata's own inside the message (`16:39:39.485270`, when the packet was seen). Here they agree
+to the second. The output above is trimmed to the scan alert: the first time `imfile` sees
+fast.log it reads it from the start, so the alerts from the earlier labs arrive too, each with the
+time it was shipped and, inside, the older time Suricata wrote it. In an investigation,
+use the event's own time, and keep every device's clock synchronised with the Network Time Protocol
+(NTP), or lining events up is guesswork.
+
+`imfile` remembers how far it has read in a state file (the `statefile.directory`), so a restart
+doesn't send the file again from the start. The answer to the Predict: not while ids keeps running.
+`omfwd` with a queue and `action.resumeRetryCount="-1"` holds messages in memory and retries for
+ever; a memory queue is lost if ids itself restarts, which is why production senders use a disk
+queue.
+
+```quiz
+question: "An attacker gets root on ids an hour after the scan and deletes /var/log/suricata. What evidence of the scan is left?"
+choices:
+  - text: "The copy on log, sent within seconds of the alert"
+    correct: true
+    why: "That's the point of shipping logs: the record left the device before the attacker arrived."
+  - text: "Nothing: the collector deletes its copy when the source file is deleted"
+    why: "rsyslog sends new lines; it never mirrors deletions to the collector."
+  - text: "The scan's packets, still stored on the sensor port"
+    why: "A sensor port stores nothing; only what Suricata wrote, and what was shipped, exists."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check security-detection-central-logging
+```
+
+## Security lens
+
+- The collector is the most valuable box for an attacker covering tracks. Accept only syslog on it,
+  allow only the senders you expect, and keep administrator access separate from the network's.
+- Plain TCP syslog can be read and forged on the path. Use TLS (port 6514) with certificates, so
+  the collector knows who's talking.
+- Watch for silence: a device that stops sending logs is an alert in itself.
+
+## Further consideration
+
+1. Which of this module's devices would you ship logs from first, and which single log line from each
+   would you most want in an incident?
+2. How long should you keep logs? Name one reason for months and one reason against.
+
+## Reference
+
+- [RFC 5424: The Syslog Protocol](https://www.rfc-editor.org/rfc/rfc5424): priority, facilities, severities, header fields, timestamp format (Concepts, fold)
+- [RFC 3164: The BSD syslog Protocol](https://www.rfc-editor.org/rfc/rfc3164): the older format most devices still send (Concepts)
+- [RFC 6587](https://www.rfc-editor.org/rfc/rfc6587): syslog over TCP, octet counting and non-transparent framing (fold)
+- [RFC 5425: TLS Transport Mapping for Syslog](https://www.rfc-editor.org/rfc/rfc5425): port 6514 (Concepts)
+- [rsyslog: imfile](https://www.rsyslog.com/doc/configuration/modules/imfile.html): following a file, state files (Part 2)
+- [rsyslog: omfwd](https://www.rsyslog.com/doc/configuration/modules/omfwd.html): forwarding, queues (Part 2)
+- [rsyslog: imtcp](https://www.rsyslog.com/doc/configuration/modules/imtcp.html): the TCP listener (Part 1)

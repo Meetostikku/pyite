@@ -1,0 +1,13 @@
+set / routing-policy prefix-set leak-l2 prefix 192.168.2.0/24 mask-length-range exact
+set / routing-policy prefix-set leak-l2 prefix 10.255.0.4/32 mask-length-range exact
+set / routing-policy policy l2-to-l1 statement 10 match protocol isis
+set / routing-policy policy l2-to-l1 statement 10 match isis level 2
+set / routing-policy policy l2-to-l1 statement 10 match prefix prefix-set leak-l2
+set / routing-policy policy l2-to-l1 statement 10 action policy-result accept
+set / routing-policy policy l2-to-l1 statement 10 action isis level 1
+set / routing-policy policy l2-to-l1 statement 20 match protocol isis
+set / routing-policy policy l2-to-l1 statement 20 match isis level 1
+set / routing-policy policy l2-to-l1 statement 20 action policy-result accept
+set / routing-policy policy l2-to-l1 statement 20 action isis level 2
+set / routing-policy policy l2-to-l1 default-action policy-result reject
+set / network-instance default protocols isis instance core export-policy l2-to-l1

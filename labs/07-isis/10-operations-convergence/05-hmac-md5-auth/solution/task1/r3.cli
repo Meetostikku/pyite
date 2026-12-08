@@ -1,0 +1,10 @@
+set / network-instance default protocols isis instance core authentication key crypto-algorithm hmac-md5
+set / network-instance default protocols isis instance core authentication key auth-password PyiteISIS
+set / network-instance default protocols isis instance core authentication hello-authentication generate true
+set / network-instance default protocols isis instance core authentication hello-authentication check-received strict
+set / network-instance default protocols isis instance core authentication lsp-authentication generate true
+set / network-instance default protocols isis instance core authentication lsp-authentication check-received strict
+set / network-instance default protocols isis instance core authentication csnp-authentication generate true
+set / network-instance default protocols isis instance core authentication csnp-authentication check-received strict
+set / network-instance default protocols isis instance core authentication psnp-authentication generate true
+set / network-instance default protocols isis instance core authentication psnp-authentication check-received strict

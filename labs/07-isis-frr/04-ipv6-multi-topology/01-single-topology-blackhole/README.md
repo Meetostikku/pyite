@@ -1,0 +1,412 @@
+# Single-topology IPv6 IS-IS (RFC 5308) and the broken return path
+
+## Scenario
+
+You are rolling out Internet Protocol version 6 (IPv6) across a four-router Level 2 Intermediate System to Intermediate System (IS-IS) diamond (`r1–r4`) serving dual-stack hosts `h1` and `h2`. All four routers run FRRouting (FRR). North transit router `r2` is **half-upgraded**: its loopback already has an IPv6 address in IS-IS, but its links are still **Internet Protocol version 4 (IPv4) only**, even though the north path (`r1–r2–r4`, metric `10 + 10 = 20`) is cheaper than the dual-stack south path (`r1–r3–r4`, metric `50 + 10 = 60`).
+
+At startup, IPv4 Level 2 IS-IS is converged across all four routers so IPv4 `h1 ↔ h2` crosses `r2`, and IPv6 addresses are configured on `h1`, `h2`, `r1`, `r3`, and `r4`. In this lab you enable single-topology IPv6 IS-IS and watch IPv6 break on a path that IPv4 uses happily.
+
+| Node | Platform | Role | Loopbacks | South / north transit links |
+|------|----------|------|-----------|-----------------------------|
+| `r1` | FRR | Dual-stack west | `10.255.0.1/32`, `2001:db8:ffff::1/128` | `eth1` → r2 (m10, IPv4), `eth2` → r3 (m50, dual-stack) |
+| `r2` | FRR | North, **IPv4-only links** | `10.255.0.2/32`, `2001:db8:ffff::2/128` | `eth1` → r1 (m10), `eth2` → r4 (m10) |
+| `r3` | FRR | Dual-stack south | `10.255.0.3/32`, `2001:db8:ffff::3/128` | `eth1` → r1 (m50), `eth2` → r4 (m10) |
+| `r4` | FRR | Dual-stack east | `10.255.0.4/32`, `2001:db8:ffff::4/128` | `eth1` → r2 (m10, IPv4), `eth2` → r3 (m10, dual-stack) |
+
+## Concepts for this lab
+
+This is the first lab in the IPv6 and Multi-Topology IS-IS series. For the complete deep dive on single-topology versus multi-topology IS-IS, see the reading lesson `isis-reading-ipv6-multi-topology`; everything you need for this lab is taught below.
+
+**How RFC 5308 adds IPv6 to IS-IS.** Because Open Shortest Path First (OSPF) rode inside IPv4 packets, adding IPv6 forced engineers to build a brand-new protocol (OSPFv3). Because IS-IS runs directly over Connectionless Network Service (CLNS) using extensible Type-Length-Value (TLV) blocks, **Request for Comments (RFC) 5308** added IPv6 to the exact same process and Link State Protocol Data Unit (LSP) by plugging in one protocol identifier and two TLVs:
+
+- **TLV 129 — Protocols Supported (RFC 5308 §4):** carries 1-byte Network Layer Protocol Identifiers (NLPIDs) inside both Intermediate System Hellos (IIHs) and LSPs — `0xcc` for IPv4 and `0x8e` for IPv6 (`Protocols Supported: IPv4, IPv6`) — so every neighbor knows which address families a router speaks. FRR adds `0x8e` as soon as any interface of the router has `ipv6 router isis`, even only its loopback.
+- **TLV 232 — IPv6 Interface Address (RFC 5308 §3):** plays a dual role. Inside **IIHs** it carries the interface's **link-local (`fe80::`)** address, which neighbors install directly as the IPv6 forwarding next hop (even if the transit link has no global `/127` configured); inside **LSPs** it carries global interface addresses (`IPv6 Interface Address: 2001:db8:ffff::4`).
+- **TLV 236 — IPv6 Reachability (RFC 5308 §2):** advertises attached IPv6 subnets with a 32-bit metric, three control flags (`U` Up/Down for L2→L1 loop prevention, `X` External, `S` Sub-TLV), prefix length (`0–128`), and the compressed prefix (`IPv6 Reachability: 2001:db8:2::/64 (Metric: 10)`).
+
+Step through what `r1` will learn on each of its two transit links once Task 1 is in:
+
+```show
+title: What r1 hears from r2 and from r3
+text: r3 is dual-stack; r2's links are IPv4 only, but its loopback runs IPv6 in IS-IS.
+simplifies: One Hello per neighbor; link-local addresses are examples.
+tables:
+  "r1's neighbors, IPv6 view":
+    columns: [neighbor, TLV 129 lists, IPv6 next hop (TLV 232)]
+    rows:
+      - [r2, "-", "-"]
+      - [r3, "-", "-"]
+simulate:
+  - caption: r3's Hello lists NLPIDs 0xcc and 0x8e in TLV 129 and its link-local address on eth1 in TLV 232. r1 now has an IPv6 next hop toward r3.
+    send: [{from: r3, to: r1, label: "IIH: 129 cc 8e, 232 fe80::", color: "#1c7ed6", pdu: {proto: IS-IS P2P IIH, Protocols: "IPv4, IPv6 (0xcc 0x8e)", IPv6 If Addr: "fe80:: (link-local)"}, tag: [Protocols]}]
+    tables: {"r1's neighbors, IPv6 view": {set: [[r3, "IPv4, IPv6", "fe80:: on eth2"]]}}
+  - caption: r2's Hello lists 0xcc and 0x8e in TLV 129, because FRR adds IPv6 as soon as any interface (here r2's loopback) runs IPv6 in IS-IS. But eth1 has no IPv6, so there is no TLV 232, and r1 has no IPv6 next hop toward r2.
+    send: [{from: r2, to: r1, label: "IIH: 129 cc 8e, no 232", color: "#1c7ed6", pdu: {proto: IS-IS P2P IIH, Protocols: "IPv4, IPv6 (0xcc 0x8e)", IPv6 If Addr: none}, tag: [Protocols, IPv6 If Addr]}]
+    tables: {"r1's neighbors, IPv6 view": {set: [[r2, "IPv4, IPv6 (loopback only)", "none"]]}}
+  - caption: r4's LSP, flooded through r3, carries TLV 236 with h2's subnet 2001:db8:2::/64. r1 now knows where the prefix lives; the question is which way it will route there.
+    send: [{path: [r4, r3, r1], label: "LSP r4: TLV 236 2001:db8:2::/64", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r4.00-00, IPv6 Reach: "2001:db8:2::/64 m10"}}]
+```
+
+```figure
+type: header
+title: "TLV 236 IPv6 Reachability (RFC 5308 §2), one prefix entry"
+fields:
+  - {name: "Type", bits: 8, value: "236"}
+  - {name: "Length", bits: 8, about: "Bytes of value that follow; the prefix entry below can repeat"}
+  - {name: "Metric", bits: 32, about: "Cost to reach the prefix"}
+  - {name: "Up/Down", short: "U", bits: 1, about: "Set when the prefix was leaked down from Level 2 into Level 1"}
+  - {name: "External Origin", short: "X", bits: 1, about: "Set when the prefix came from another routing protocol"}
+  - {name: "Sub-TLVs Present", short: "S", bits: 1, about: "Set when sub-TLVs follow the prefix"}
+  - {name: "Reserved", bits: 5, value: 0, about: "Unused, sent as zero"}
+  - {name: "Prefix Length", bits: 8, about: "Number of bits in the prefix"}
+  - {name: "Prefix", bytes: "0-16", about: "Just enough bytes to hold the prefix length"}
+  - {name: "Sub-TLVs Length", bits: 8, about: "Present only when Sub-TLVs Present is 1"}
+  - {name: "Sub-TLVs", bytes: var, about: "Optional extra attributes of the prefix"}
+```
+
+**The single-topology trap (congruent topologies).** Notice what RFC 5308 left out: a separate neighbor-link TLV for IPv6. In single-topology mode, IPv4 and IPv6 share **one Shortest Path First (SPF) tree** computed solely from TLV 22 (*Extended IS Reachability*). It is like planning an electric-car trip using only a gas-station map — the shortest route sends you onto a highway with no chargers even though a slightly longer road has chargers all the way.
+
+Single-topology silently requires **congruent topologies** (RFC 5308 never says so; the Abstract of RFC 5120 names IPv6 islands within the backbone as one problem Multi-Topology solves) — every router and link in the IPv4 graph must also forward IPv6. Walk through what a strict implementation on `r1` computes in our diamond:
+1. `r1` runs one SPF over TLV 22 and finds `r1 → r2 → r4` (`10 + 10 = 20`) beats `r1 → r3 → r4` (`50 + 10 = 60`).
+2. `r1` attaches both `r4`'s IPv4 prefixes (TLV 135) and IPv6 prefixes (TLV 236, `2001:db8:2::/64`) to vertex `r4` in that single tree.
+3. To install `2001:db8:2::/64`, `r1` looks for an IPv6 next hop toward `r2` on `eth1`. Because `r2`'s links are IPv4-only and its Hello carries no TLV 232 (`fe80::`), `r1` has no valid IPv6 next hop and drops `2001:db8:2::/64` completely: a blackhole.
+
+Step through those three SPF steps on `r1`:
+
+```show
+title: r1's one SPF tree, applied to both families
+text: The table is what r1 installs for h2's subnets.
+simplifies: The SPF run is shown as its result; costs are to r4 only. The last step is what a strict implementation does; FRR's own behavior comes next.
+start:
+  ports: {r2:eth1: {text: IPv4 only, tone: warn}, r2:eth2: {text: IPv4 only, tone: warn}}
+tables:
+  "r1's routes toward h2":
+    columns: [prefix, tree branch, installed]
+    rows:
+      - [192.168.2.0/24, "-", "-"]
+      - [2001:db8:2::/64, "-", "-"]
+simulate:
+  - caption: One SPF over TLV 22. Through r2 costs 10 + 10 = 20; through r3 costs 50 + 10 = 60. The tree reaches r4 through r2.
+    tables: {"r1's routes toward h2": {set: [[192.168.2.0/24, "r4 via r2", "-"], [2001:db8:2::/64, "r4 via r2", "-"]]}}
+  - caption: Both of r4's prefixes hang off vertex r4 in that single tree. For IPv4 the next hop on eth1 is r2's IPv4 address, so 192.168.2.0/24 is installed.
+    tables: {"r1's routes toward h2": {set: [[192.168.2.0/24, "r4 via r2", "yes, via r2"]]}}
+    send: [{path: [h1, r1, r2, r4, h2], label: "dst 192.168.2.10", color: "#e8590c"}]
+  - caption: For IPv6 r1 needs a link-local next hop on eth1, but r2 never sent one. A strict implementation drops the route rather than look for another branch, leaving a blackhole.
+    tables: {"r1's routes toward h2": {set: [[2001:db8:2::/64, "r4 via r2", "no: blackhole"]]}}
+    send: [{path: [h1, r1, r2], label: "dst 2001:db8:2::10", color: "#c92a2a", drop: "no IPv6 route"}]
+```
+
+**Why implementations fail differently.** Vendors disagree on how to handle a non-congruent topology. A strict one blackholes, as above. FRR 10.4 tries to help: its IPv6 SPF prunes routers that do not announce IPv6 in TLV 129. That works for a router with no IPv6 at all. But this lab's `r2` is half-upgraded: its loopback runs IPv6 in IS-IS, so it announces `0x8e` and stays in FRR's IPv6 tree even though none of its links can carry IPv6. Each router then picks the IPv6 next hop it can, and the result is a forwarding loop between `r3` and `r4` instead of a blackhole.
+
+Step through what FRR's choices add up to for one IPv6 ping from `h1`:
+
+```show
+title: FRR's single topology turns the reply into a loop
+text: h1 pings 2001:db8:2::10 after Task 1. The table is each router's IPv6 next hop for h1's subnet.
+simplifies: One echo request and its reply; the loop is drawn as two bounces, though it continues until the hop limit runs out.
+tables:
+  "IPv6 next hop for 2001:db8:1::/64":
+    columns: [router, single-tree path to r1, next hop it can use]
+    rows:
+      - [r4, "-", "-"]
+      - [r3, "-", "-"]
+simulate:
+  - caption: r1's only IPv6 neighbor is r3, so the echo request with destination address 2001:db8:2::10 goes south, and r3 and r4 deliver it to h2.
+    send: [{path: [h1, r1, r3, r4, h2], label: "echo request", color: "#e8590c"}]
+  - caption: h2 replies with destination address 2001:db8:1::10. r4's tree reaches r1 through r2 (10 + 10 = 20), but r4–r2 is IPv4 only, so r4 uses the IPv6 next hop it has, r3.
+    tables: {"IPv6 next hop for 2001:db8:1::/64": {set: [[r4, "via r2 (20)", "r3"]]}}
+    send: [{path: [h2, r4, r3], label: "echo reply", color: "#c2255c"}]
+  - caption: r3's own tree reaches r1 through r4 and r2 (10 + 10 + 10 = 30, against 50 direct), and r2 stays in FRR's IPv6 tree because it lists 0x8e. So r3 sends the reply back to r4.
+    tables: {"IPv6 next hop for 2001:db8:1::/64": {set: [[r3, "via r4, r2 (30)", "r4"]]}}
+    send: [{from: r3, to: r4, label: "echo reply (loop)", color: "#c92a2a"}]
+  - caption: r4 sends it to r3 again, and so on, until the hop limit runs out. The capture on r4 shows the same echo reply in and out of eth2 again and again.
+    send: [{from: r4, to: r3, label: "echo reply (loop)", color: "#c92a2a", drop: "hop limit exceeded"}]
+```
+
+In `show` output, this failure looks deceptively healthy at first glance: `show isis database detail` on `r4` displays `Protocols Supported: IPv4, IPv6`, TLV 232 (`IPv6 Interface Address`), and TLV 236 (`IPv6 Reachability`) cleanly on `r1`, `r3`, and `r4`, and even `r2.00-00` lists `IPv6`. Yet `h1`'s `ping -6 2001:db8:2::10` fails while IPv4 `ping 192.168.2.10` keeps working over `r2`.
+
+Even raising the IPv4 metric on `r1–r2` to force traffic south would be a poor workaround during a phased carrier rollout, because it would yank production IPv4 traffic off the primary north path just to keep IPv6 alive. That is why phased IPv6 rollouts require Multi-Topology IS-IS (next lab).
+
+Step through that workaround to see what it costs:
+
+```show
+title: The metric workaround moves both families
+text: Suppose r1–r2 were raised from 10 to 60 on both ends.
+simplifies: A what-if; LSP floods and SPF are squeezed into the first step.
+simulate:
+  - caption: With r1–r2 at 60, the north path costs 70 against 60 south, so the single SPF tree now reaches r4 through r3.
+    ports: {r1:eth1: {text: "60", tone: warn}, r2:eth1: {text: "60", tone: warn}}
+  - caption: IPv6 now finds a next hop on the r3 branch, so it works.
+    send: [{path: [h1, r1, r3, r4, h2], label: "dst 2001:db8:2::10", color: "#2b8a3e"}]
+  - caption: But IPv4 follows the same tree, so production IPv4 traffic also leaves the primary north path it was built for. You'd be moving every customer's traffic to fix a rollout gap.
+    send: [{path: [h1, r1, r3, r4, h2], label: "dst 192.168.2.10", color: "#c92a2a"}]
+```
+
+<details class="deeper"><summary>Going deeper: why one tree can't fall back, and why pruning by NLPID isn't a cure</summary>
+
+**Next hops are inherited.** In Dijkstra's SPF a router doesn't pick a next hop per destination; each
+vertex inherits the first hop of the path that reached it. Every router and prefix behind `r2` in
+`r1`'s tree inherits "next hop `r2`". Once that first hop has no IPv6 address, every IPv6 prefix in
+that branch loses its next hop at once. There is no second-best path to fall back on, because SPF
+kept only the best one.
+
+**What pruning does, and doesn't, fix.** Some implementations (FRR among them, as this lab shows)
+drop routers that don't list NLPID `0x8e` in TLV 129 before running the IPv6 part of SPF. In effect
+they compute a second tree without the IPv4-only routers, which is Multi-Topology by another name,
+without any signal on the wire. Two gaps remain:
+
+- **It is per router, not per link.** NLPID says what a *router* supports. A dual-stack router with
+  one IPv4-only interface still lists `0x8e`, so a pruning router keeps the IPv4-only link in its IPv6
+  tree and blackholes traffic over it. Only per-link information (Multi-Topology's TLV 222, sent only
+  where both ends run IPv6) catches that.
+- **Every router must agree.** Hop-by-hop forwarding works only if every router along the path
+  computes compatible trees. One router that prunes and one that doesn't produce a one-way failure (the SR Linux version of this lab shows it); here every router is FRR, and the loop you saw comes from the first gap.
+
+**What operators do.** Either run IPv6 on every router and every link before turning it on in IS-IS
+(true congruence), or use Multi-Topology from the start. 
+
+</details>
+
+## Before you start
+
+- `isis-reading-ipv6-multi-topology`: single-topology versus multi-topology IS-IS, TLVs 229, 222, 236 and 237.
+- `isis-fundamentals-wide-metrics-steering-frr`: Level 2 LSPs, TLV 22 and TLV 135 wide metrics, and point-to-point (P2P) peering.
+
+## Reproducing the single-topology IPv6 failure
+
+**Predict.** Before enabling single-topology IPv6 on `r1`, `r3`, and `r4`, predict which TLVs (`232` and `236`) will appear in `r4`'s Link-State Database (LSDB), which way `r3` and `r4` will send traffic for each other's hosts, and what `ping -6 2001:db8:2::10` from `h1` will return.
+
+**Task 1.** Enable **single-topology** IPv6 IS-IS (RFC 5308) on the links and loopbacks of `r1`, `r3` and `r4`, leaving `r2` untouched:
+
+```on:r1
+configure terminal
+interface lo
+ ipv6 router isis core
+exit
+interface eth2
+ ipv6 router isis core
+exit
+interface eth3
+ ipv6 router isis core
+exit
+end
+```
+
+```on:r3
+configure terminal
+interface lo
+ ipv6 router isis core
+exit
+interface eth1
+ ipv6 router isis core
+exit
+interface eth2
+ ipv6 router isis core
+exit
+end
+```
+
+```on:r4
+configure terminal
+interface lo
+ ipv6 router isis core
+exit
+interface eth2
+ ipv6 router isis core
+exit
+interface eth3
+ ipv6 router isis core
+exit
+end
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    interface GigabitEthernet2
+     ipv6 router isis core
+    router isis core
+     address-family ipv6
+      single-topology
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/configuration/xe-16/isis-xe-16-book.html
+eos:
+  cmd: |
+    interface Ethernet2
+     isis enable core
+    router isis core
+     address-family ipv6 unicast
+      single-topology
+  doc: https://www.arista.com/en/um-eos/eos-is-is
+```
+
+Give it about 20 seconds, then inspect the single-topology LSDB on `r4`, compare IPv6 routes on `r3` and `r4`, and test IPv6 from `h1`:
+
+```on:r4
+show isis database detail
+show ipv6 route isis
+```
+
+```on:r3
+show ipv6 route 2001:db8:1::/64
+```
+
+```on:r4
+show ipv6 route 2001:db8:1::/64
+```
+
+```bash on:h1
+ping -6 -c 2 -W 1 2001:db8:2::10
+```
+
+The ping fails. Watch where its packets go from `r4`'s shell while you ping again:
+
+```bash on:r4
+timeout 8 tcpdump -nni any -c 8 'icmp6 and (icmp6[0]==128 or icmp6[0]==129)'
+```
+
+```text
+eth2  In  IP6 2001:db8:1::10 > 2001:db8:2::10: ICMP6, echo request, id 524, seq 1, length 64
+eth3  Out IP6 2001:db8:1::10 > 2001:db8:2::10: ICMP6, echo request, id 524, seq 1, length 64
+eth3  In  IP6 2001:db8:2::10 > 2001:db8:1::10: ICMP6, echo reply, id 524, seq 1, length 64
+eth2  Out IP6 2001:db8:2::10 > 2001:db8:1::10: ICMP6, echo reply, id 524, seq 1, length 64
+eth2  In  IP6 2001:db8:2::10 > 2001:db8:1::10: ICMP6, echo reply, id 524, seq 1, length 64
+eth2  Out IP6 2001:db8:2::10 > 2001:db8:1::10: ICMP6, echo reply, id 524, seq 1, length 64
+```
+
+### What happened
+
+You reproduced the congruence failure that motivated RFC 5120. On `r4`, `r1.00-00`, `r3.00-00` and `r4.00-00` advertise `Protocols Supported: IPv4, IPv6`, `IPv6 Interface Address` (TLV 232) and `IPv6 Reachability` (TLV 236), and so does `r2.00-00`, because of its loopback.
+
+The request got through: `r1` sent it to `r3` (its only IPv6 neighbor), and `r3` and `r4` forwarded it to `h2`. The reply didn't.
+
+`r3` computes its single tree over TLV 22: its shortest way to `r1` is `r3 → r4 → r2 → r1` (`10 + 10 + 10 = 30`, against `50` direct), so it sends `2001:db8:1::/64` towards `r4`, at metric `40`. `r4` can't use its IPv4-only link to `r2`, so it sends the same prefix back to `r3`. The reply bounces between `r3` and `r4` until its hop limit runs out: in the capture, the same echo reply goes in and out of `r4`'s eth2 again and again.
+
+Step through both families side by side, as your pings saw them:
+
+```show
+title: Single-topology RFC 5308 and a half-upgraded r2
+text: IPv4 crosses r2 happily. IPv6 reaches h2 via r3, but h2's reply to 2001:db8:1::/64 bounces between r4 and r3, because each thinks the other is closer to r2's shortcut.
+simulate:
+  - caption: IPv4 works. The single SPF tree reaches r4 through r2 at 10 + 10 + 10 = 30, and every link on that path has IPv4, so h1's ping to 192.168.2.10 crosses r2.
+    send:
+      - {path: [h1, r1, r2, r4, h2], label: "IPv4 ok via r2 (cost 30)", color: "#2b8a3e", pdu: {proto: ICMP Echo Request, Source IP: 192.168.1.10, Destination IP: 192.168.2.10}}
+  - caption: The IPv6 echo request goes south. r1's only IPv6 neighbor is r3, so r1 uses it, and r3 and r4 deliver the request to h2.
+    send:
+      - {path: [h1, r1, r3, r4, h2], label: "IPv6 request via r3", color: "#e8590c", pdu: {proto: ICMPv6 Echo Request, Source IP: "2001:db8:1::10", Destination IP: "2001:db8:2::10"}}
+  - caption: The reply with destination address 2001:db8:1::10 goes wrong. r4's tree says go via r2, but r4–r2 has no IPv6, so r4 hands it to r3. r3's tree says go via r4 and r2 (30, against 50 direct), so r3 hands it back. It bounces until the hop limit runs out.
+    send:
+      - {path: [h2, r4, r3, r4, r3], label: "IPv6 reply loops", color: "#c92a2a", drop: "hop limit exceeded", pdu: {proto: ICMPv6 Echo Reply, Source IP: "2001:db8:2::10", Destination IP: "2001:db8:1::10"}}
+```
+
+### What if `r2` didn't speak IPv6 at all?
+
+**Predict:** take the IPv6 off `r2`'s loopback in IS-IS, so `r2` announces only IPv4. Does IPv6 get better or worse?
+
+```on:r2
+configure terminal
+interface lo
+ no ipv6 router isis core
+end
+```
+
+```bash on:h1
+ping -6 -c 2 -W 1 2001:db8:2::10
+```
+
+After about 20 seconds the ping works. FRR leaves a router whose TLV 129 lacks IPv6 out of its IPv6 SPF, so `r3` and `r4` now compute IPv6 paths that avoid `r2` entirely. That is FRR being kind; RFC 5308 doesn't promise it, and a stricter router would blackhole the prefixes behind `r2` instead. Either way the design depends on every router's IPv6 state matching its links.
+
+Step through why removing IPv6 from `r2` entirely helps on FRR:
+
+```show
+title: r2 leaves FRR's IPv6 tree
+text: r2's loopback stops running IPv6 in IS-IS, so r2 announces only IPv4 in TLV 129.
+simplifies: LSP floods and SPF runs squeezed into one step each.
+tables:
+  "IPv6 next hop for 2001:db8:1::/64":
+    columns: [router, next hop]
+    rows:
+      - [r4, r3]
+      - [r3, "r4 (loop)"]
+simulate:
+  - caption: r2 floods a new LSP whose TLV 129 lists only IPv4.
+    send:
+      - {from: r2, to: r4, label: "LSP r2: 129 cc only", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r2.00-00, Protocols: IPv4 (0xcc)}, new: [Protocols]}
+      - {from: r2, to: r1, label: "LSP r2: 129 cc only", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r2.00-00, Protocols: IPv4 (0xcc)}, new: [Protocols]}
+  - caption: FRR's IPv6 SPF leaves out routers that don't list IPv6, so r3's IPv6 tree now reaches r1 directly at 50. The loop is gone.
+    tables: {"IPv6 next hop for 2001:db8:1::/64": {set: [[r3, "r1 (direct, 50)"]]}}
+  - caption: The reply now goes r4, r3, r1, h1, and the ping works. RFC 5308 doesn't promise this pruning; a stricter router would blackhole instead.
+    send: [{path: [h2, r4, r3, r1, h1], label: "echo reply", color: "#c2255c"}]
+```
+
+Put `r2` back as it was, for the next lab:
+
+```on:r2
+configure terminal
+interface lo
+ ipv6 router isis core
+end
+```
+
+> **Think about it:** Suppose you tried to work around this failure by raising the IPv4 metric on `r1–r2` above `50` so both IPv4 and IPv6 crossed `r3`. Why is that unacceptable during a phased carrier IPv6 rollout?
+
+```quiz
+question: "After Task 1, why does h1's ping -6 2001:db8:2::10 fail while IPv4 to 192.168.2.10 works?"
+choices:
+  - text: "The request reaches h2, but the reply loops between r4 and r3 until its hop limit runs out"
+    correct: true
+    why: "Each router's single tree points at r2 for r1's side, but r2 has no IPv6 links, so r4 falls back to r3 and r3 points back at r4."
+  - text: "r4 doesn't advertise 2001:db8:2::/64"
+    why: "r4's LSP carries it in TLV 236, and the request does reach h2. The failure is on the way back."
+  - text: "r1 drops the request because it has no IPv6 route"
+    why: "On FRR, r1 sends the request to r3, its only IPv6 neighbor. A strict implementation would blackhole at r1; FRR loops instead."
+```
+
+```quiz
+question: "Why does r2 stay in FRR's IPv6 SPF even though none of its links carry IPv6?"
+choices:
+  - text: "Its loopback runs IPv6 in IS-IS, so its TLV 129 lists 0x8e"
+    correct: true
+    why: "FRR prunes only routers that don't list IPv6 at all. Announcing IPv6 for the loopback is enough to stay in the tree."
+  - text: "Single topology always includes every router for both families"
+    why: "Strict RFC 5308 does, but FRR prunes routers without 0x8e, as the what-if with r2's loopback shows."
+  - text: "r2's Hellos carry a link-local address in TLV 232"
+    why: "r2's links have no IPv6, so its Hellos carry no TLV 232. That's why nobody can use r2 as an IPv6 next hop."
+```
+
+```quiz
+question: "What does raising the r1–r2 metric above 50 do in single-topology mode?"
+choices:
+  - text: "Moves both IPv4 and IPv6 onto the r3 path, because they share one SPF tree"
+    correct: true
+    why: "IPv6 is fixed, but only by dragging IPv4 off its primary path too; the two can't be steered apart."
+  - text: "Moves only IPv6, leaving IPv4 on r2"
+    why: "That needs separate IPv6 metrics, which only Multi-Topology provides."
+  - text: "Nothing, since r2's links have no IPv6"
+    why: "The metric changes the one shared tree, so both families move."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check isis-ipv6-multi-topology-single-topology-blackhole-frr
+```
+
+Then continue with **Next lab ▶**.
+
+## Security lens
+
+- Under single-topology RFC 5308, one router that announces IPv6 (Network Layer Protocol Identifier, NLPID `0x8e`) without carrying it on its links, by mistake or on purpose, can break IPv6 across the backbone while IPv4 continues to pass health checks.
+- Because IPv6 next hops rely on link-local addresses inside TLV 232 of Hellos, a spoofed Hello on a shared segment can redirect IPv6 traffic without touching IPv4.
+- Notice it: `show isis database detail` shows which routers list `IPv6` under `Protocols Supported`, and `show ipv6 route` on two neighbors that point at each other for the same prefix is a loop.
+- Stop it: migrate to Multi-Topology IS-IS (RFC 5120, next lab) and authenticate Hellos and LSPs (RFC 5304).
+
+## Further consideration
+
+1. In a greenfield 100% dual-stack carrier core where every router and link runs IPv4 and IPv6 identically, when is single-topology (RFC 5308) preferred over Multi-Topology IS-IS?
+2. Why did FRR install link-local (`fe80::...`) IPv6 next hops from TLV 232 instead of global `/127` addresses, and what diagnostic drawback does that introduce for `traceroute -6`?
+
+## Reference
+
+- [RFC 5308 §2–§5](https://www.rfc-editor.org/rfc/rfc5308#section-2): Single-topology IPv6 IS-IS — TLV 236, TLV 232, NLPID `0x8e` (§2–§4), and SPF preference (§5); RFC 5308 does not discuss mixed support, and the congruent-topology problem is what Multi-Topology addresses ([RFC 5120, Abstract](https://www.rfc-editor.org/rfc/rfc5120))
+- [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): FRR `ipv6 router isis`

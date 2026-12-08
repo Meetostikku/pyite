@@ -1,0 +1,397 @@
+# Defending a network: threats, layers and zones
+
+Most of this course teaches how a network moves packets. This module teaches how to stop the
+packets that shouldn't move, and how to notice the ones that got through anyway. Before any
+firewall rule, a defender answers three plain questions: what am I protecting, from whom, and what
+would it look like if it went wrong? This lesson gives you a way to answer them, the vocabulary the
+rest of the module uses, and an honest picture of how real breaches move through a network.
+
+Everything you attack in this module is a lab node you started yourself, inside the lab. That is the
+only place to practise an attack: the same packet sent to a network you don't own is a crime in most
+countries.
+
+## What are we protecting?
+
+Start with the **assets**: the things that would hurt if they were stolen, changed or stopped. In a
+small company that's the customer database, the payroll system, the email, the file server, the
+building's cameras, and the network itself (if the core switch dies, everything else stops too).
+
+For each asset, ask which of three properties matters most:
+
+| Property | Means | Broken when | Example |
+|---|---|---|---|
+| **Confidentiality** | only the right people can read it | someone copies it | the customer database leaks |
+| **Integrity** | nobody can change it unnoticed | someone alters it | a payment's bank account is swapped |
+| **Availability** | it works when needed | someone stops it | the web shop is flooded offline |
+
+Network controls touch all three: a firewall rule keeps
+the database unreadable from the Internet (confidentiality), Media Access Control security (MACsec)
+stops a frame being changed on a cable (integrity), and a rate limit keeps a flood from filling a
+link (availability).
+
+## A threat model in four questions
+
+A **threat model** is a written answer to "what could go wrong, and what are we doing about it?".
+It doesn't need special software. Adam Shostack's four questions are the shortest useful method:
+
+1. **What are we working on?** Draw the network: zones, links, the servers that hold the assets,
+   where users and the Internet come in. A whiteboard sketch is fine.
+2. **What can go wrong?** Walk the drawing and ask, for each place data flows, what an attacker
+   could do there.
+3. **What are we going to do about it?** For each threat: prevent it, detect it, accept it, or
+   move it somewhere else (insurance, a provider).
+4. **Did we do a good job?** Test it: try the attack in a lab, review the rules, look for the
+   threat in the logs.
+
+For question 2, Microsoft's **STRIDE** mnemonic (Spoofing, Tampering, Repudiation, Information disclosure, Denial of
+service, Elevation of privilege) is a checklist so you don't forget a whole class
+of threat. Each letter is the opposite of a property you want:
+
+| Threat | Violates | On a network, for example | Where this module meets it |
+|---|---|---|---|
+| **S**poofing | who you are | a forged source address, a laptop pretending to be another | firewalls (anti-spoofing), 802.1X |
+| **T**ampering | integrity | changing a frame on a cable, a man in the middle | MACsec |
+| **R**epudiation | accountability | "I never connected to that server", and no log says otherwise | logging, central collector |
+| **I**nformation disclosure | confidentiality | reading the database from the guest network, sniffing a link | zones, MACsec |
+| **D**enial of service | availability | a flood, a scan that fills a firewall's tables | rate limits, conntrack |
+| **E**levation of privilege | authorization | a camera that reaches the payroll server | segmentation, default deny |
+
+A threat model is never finished. Rewrite it when the network changes: a new site, a cloud
+service, a merger.
+
+## How breaches actually move
+
+Films show attackers breaking straight into the crown jewels. Real breaches are slower and
+duller, and that's good news for defenders, because every step is a chance to stop or see them.
+The `ATT&CK` knowledge base (Adversarial Tactics, Techniques and Common Knowledge) names the
+steps from thousands of real incidents. Four of its tactics matter most to a network defender:
+
+| Tactic | What the attacker does | What the network can do |
+|---|---|---|
+| **Initial Access** | gets a foothold: a phished laptop, an unpatched Virtual Private Network (VPN) appliance, a plugged-in device | 802.1X on access ports, a firewall in front of everything published |
+| **Lateral Movement** | uses the foothold to reach the next machine, and the next | zones, default deny, host firewalls, isolated ports |
+| **Command and Control** | the compromised machine calls home for instructions | egress filtering, logging new outbound connections |
+| **Exfiltration** | copies the data out | egress policy, detection of unusual volumes |
+
+<details class="deeper"><summary>Going deeper: all fifteen tactics, and three breaches that followed them</summary>
+
+The `ATT&CK` Enterprise matrix (content version 20.1, December 2026) lists fifteen tactics, roughly in the order an intrusion
+uses them: Reconnaissance, Resource Development, Initial Access, Execution, Persistence, Privilege
+Escalation, Stealth, Defense Impairment, Credential Access, Discovery, Lateral Movement, Collection,
+Command and Control, Exfiltration and Impact. MITRE revises the list from time to time, so check the
+current matrix rather than an old poster. Under each tactic sit techniques, each with a numbered
+identifier that detection teams use to say which techniques their rules cover.
+
+Three public cases show the network-facing tactics at work:
+
+- **Target, 2013.** A U.S. Senate Commerce Committee staff report analysed, step by step, the
+  breach that exposed the financial and personal information of as many as 110 million consumers,
+  and the opportunities Target missed to stop it.
+- **NotPetya, 2017.** According to the U.S. Cybersecurity and Infrastructure Security Agency (CISA),
+  the outbreak was traced to a compromised update of M.E.Doc, a Ukrainian tax accounting package.
+  Inside each victim it spread by itself: first with Windows credentials stolen by a modified
+  Mimikatz and reused with remote administration tools, then with the EternalBlue and EternalRomance
+  exploits against the Server Message Block (SMB) version 1 file-sharing protocol.
+- **Colonial Pipeline, 2021.** The company's chief executive told a U.S. Senate committee that the
+  attackers entered through a legacy Virtual Private Network account that had only single-factor
+  authentication: a password, with no second factor.
+
+In each case initial access was ordinary, and the damage came from how far the attacker could move
+afterwards.
+</details>
+
+```show
+title: A breach, step by step, then the same breach against layered controls
+text: Step through how an attacker moves from one phished laptop to the database, then what each layer does.
+simplifies: Five machines stand for a whole company, and each step is one frame. Real attacks take days or months between steps and send thousands of packets.
+stage:
+  nodes:
+    attacker: {at: [40, 40], label: "attacker's server", kind: host}
+    fw: {at: [240, 40], label: "fw · edge firewall"}
+    laptop: {at: [40, 220], label: "laptop · phished", kind: host}
+    core: {at: [240, 220], label: "core switch", kind: switch}
+    db: {at: [460, 220], label: "db · customer data", kind: host}
+  links:
+    - attacker-fw
+    - fw-core
+    - laptop-core
+    - core-db
+simulate:
+  - caption: Initial access. A user opens a phishing attachment, and the laptop runs the attacker's program. No network control saw it; it arrived as an ordinary email.
+    ports: {laptop:core: {text: "compromised", tone: bad}}
+  - caption: Command and control. The program opens an outbound connection to the attacker's server. A flat network with an allow-all outbound rule lets it straight out.
+    send:
+      - {path: [laptop, core, fw, attacker], label: "HTTPS: any tasks?", color: "#c92a2a"}
+  - caption: Lateral movement. The attacker scans the internal network from the laptop and finds the database, which the laptop never needed to reach.
+    send:
+      - {path: [laptop, core, db], label: "SYN :5432", color: "#c92a2a"}
+      - {path: [db, core, laptop], label: "SYN-ACK", color: "#c2255c", at: 0.8}
+  - caption: Exfiltration. Data leaves through the same outbound path, a few megabytes at a time.
+    send:
+      - {path: [db, core, laptop], label: "rows", color: "#c2255c"}
+      - {path: [laptop, core, fw, attacker], label: "upload", color: "#c92a2a", at: 0.8}
+  - caption: Now with layers. Zones with default deny on the core. The staff zone has no reason to reach the database port, so the scan is dropped, and the drop is logged.
+    ports: {core:db: {text: "staff → db: deny", tone: ok}}
+    send:
+      - {path: [laptop, core, db], label: "SYN :5432", color: "#c92a2a", drop: "zone policy: deny, logged"}
+  - caption: Egress policy on fw lets staff reach the Internet only through the web proxy, so the direct call home fails, and a new outbound connection to an unknown server is an alert.
+    ports: {fw:attacker: {text: "egress: proxy only", tone: ok}}
+    send:
+      - {path: [laptop, core, fw], label: "HTTPS direct", color: "#c92a2a", drop: "egress deny, alert"}
+```
+
+Notice what the layers did *not* do: they didn't stop the phishing email. Initial access usually
+succeeds somewhere, so a design that only guards the perimeter has already lost when it happens.
+The goal is to make every *next* step hard and loud.
+
+## Defence in depth
+
+**Defence in depth** means several independent layers, so that one failure isn't a breach. A
+common picture is slices of Swiss cheese: every layer has holes, but the holes rarely line up.
+
+```mermaid
+flowchart LR
+  I[Internet] --> E[edge firewall: what may come in and go out]
+  E --> Z[zones and default deny: who may talk to whom]
+  Z --> A[port access control: which device is plugged in]
+  A --> H[host firewall: what this server accepts]
+  H --> S[the service: patched, logged in, least privilege]
+  M[monitoring: mirrored traffic, logs, alerts] -.watches.-> E & Z & A & H
+```
+
+Layers are only independent if they fail differently. Two firewalls from the same vendor with the
+same rule set are one layer twice. A network firewall and a host firewall are better: an attacker
+with root on the host can switch off the host's rules, but not the switch's.
+
+The United States National Institute of Standards and Technology (NIST) Cybersecurity Framework
+2.0 sorts the work into six functions: **Govern**, **Identify**, **Protect**, **Detect**,
+**Respond** and **Recover**. A network engineer mostly lives in Protect (firewalls, segmentation,
+access control, encryption) and Detect (logging, intrusion detection), and is called in for
+Respond (which port is the infected laptop on? block it now). The labs in this module follow that
+order: protect first, then detect.
+
+<details class="deeper"><summary>Going deeper: a threat model on one page</summary>
+
+A useful threat model for a small site fits in one table. Draw the data flows first, then fill one
+row per flow that crosses a zone boundary. (Ports are Transmission Control Protocol (TCP) ports;
+"same VLAN" means one broadcast domain of a Local Area Network (LAN), a Virtual LAN (VLAN); SSH is Secure Shell.)
+
+| Flow | Asset | STRIDE threats | Control today | Gap and owner |
+|---|---|---|---|---|
+| Internet → web server, TCP 443 | shop availability, customer data | D, I, T | edge firewall allows only 443; patched web server | no rate limit; network team |
+| staff laptop → database, TCP 5432 | customer data | I, E | none: same VLAN | move database to server zone; network team |
+| camera → recorder, video | camera footage | S, I | none | camera zone, default deny; facilities |
+| admin → switches, SSH | the network itself | S, E, R | passwords, no logging | central accounts and logs; network team |
+
+Three habits make it last. Rate each gap by likelihood and impact (a simple high/medium/low is
+enough) so the worst ones are fixed first. Give every row an owner, because a gap without one is
+never closed. And keep it next to the network diagrams, so a change to one prompts a change to the
+other. Keep the table current: an accurate one-page model is worth more than a detailed one that is
+never updated.
+</details>
+
+## Zones and default deny
+
+A **zone** is a group of machines that need the same access and share the same risk: staff
+laptops, servers, the demilitarized zone (DMZ) of published servers, guests, cameras and other
+Internet of Things (IoT) devices, the management network. Between zones, the rule is **default
+deny**: nothing crosses unless a rule says it may, and each rule names a reason.
+
+```mermaid
+flowchart TB
+  INET[Internet] -- "TCP 443 to the web server only" --> DMZ[DMZ: published web server]
+  STAFF[staff] -- "web, SSH to servers" --> SRV[servers]
+  STAFF -- "TCP 443" --> DMZ
+  IOT[cameras] -- "video to the recorder only" --> SRV
+  GUEST[guests] -- "Internet only" --> INET
+  MGMT[management] -- "SSH, SNMP to every device" --> SRV & DMZ
+```
+
+Two practical tips. First, write the policy as a table of zone pairs before writing a single rule:
+"staff to servers: web and Secure Shell (SSH); cameras to servers: video to the recorder only;
+everything else: deny". The rules are then a translation of the table, and a reviewer can check the
+table. Second, make zones match how people already think about the network. A zone nobody can name
+will collect exceptions until it means nothing.
+
+```show
+title: Default deny between zones
+text: Step through three flows meeting a zone policy on the core.
+simplifies: One router stands for the whole policy, and each flow is one packet. A real firewall tracks connections, so replies are allowed without rules of their own.
+stage:
+  nodes:
+    staff: {at: [40, 60], label: "staff laptop", kind: host}
+    cam: {at: [40, 220], label: "camera", kind: host}
+    core: {at: [250, 140], label: "core · zone policy"}
+    srv: {at: [460, 60], label: "web server", kind: host}
+    pay: {at: [460, 220], label: "payroll server", kind: host}
+  links:
+    - staff-core
+    - cam-core
+    - core-srv
+    - core-pay
+simulate:
+  - caption: A staff laptop opens the web server. The table says staff to servers, web, so the core accepts it.
+    send:
+      - {path: [staff, core, srv], label: "HTTPS", color: "#2b8a3e"}
+  - caption: The same laptop tries the payroll server's database port. No row allows it, so the default applies, and the attempt is dropped and logged.
+    send:
+      - {path: [staff, core], label: "SYN :5432", color: "#c92a2a", drop: "no rule: deny, logged"}
+  - caption: A camera tries the web server. Cameras may only send video to the recorder, so this is denied too, and in a quiet zone that log line is worth an alert.
+    send:
+      - {path: [cam, core], label: "SYN :443", color: "#c92a2a", drop: "cameras: recorder only"}
+```
+
+Default deny has a cost: everything that legitimately crosses must be found and written down,
+and the first week will break something. That's why the logging lab comes in the firewall series:
+the drop log is how you find what you missed.
+
+## Who is on the port, and what is on the wire
+
+Zones assume you know which zone a device belongs to. On most networks that is decided by which
+switch port it's plugged into, so anyone who can reach a network socket in a meeting room is
+inside. **802.1X** makes the port ask for credentials first, and a RADIUS (Remote Authentication
+Dial-In User Service) server decides. It can also tell the switch which Virtual LAN (VLAN), and so
+which zone, to put the device in.
+
+802.1X proves who connected; it doesn't protect the frames afterwards. Anyone who can tap the
+cable between two switches can read or change them. **MACsec** (Institute of Electrical and Electronics Engineers (IEEE) standard 802.1AE) encrypts and
+authenticates every frame on a link, hop by hop. It protects links you don't fully control: a
+riser through a shared building, a fibre to another site.
+
+## Seeing what happens
+
+Prevention fails sometimes. Detection is how you find out before the attacker finishes. Three
+sources, all built in the detection series:
+
+- **Firewall logs**: what was dropped, and what new connections were allowed.
+- **An intrusion detection system (IDS)** on a mirrored port: it reads copies of the traffic and
+  matches it against rules that describe attacks or policy violations.
+- **A central log collector**: every device sends its logs to one place the attacker can't erase,
+  so you can line up events from many devices by time.
+
+The best detections are about behaviour in *your* network: "a camera opened a connection to a
+server it never talks to" is a better alert than any generic signature, because in a segmented
+network it should never happen.
+
+<details class="deeper"><summary>Going deeper: how long attackers stay unnoticed</summary>
+
+The time between initial access and discovery is called **dwell time**. Mandiant's M-Trends 2025
+report put the global median at 11 days for 2024 (up from 10), and M-Trends 2026 at 14 days for 2025.
+The 2025 report also splits it by who found the intrusion: 26 days when an outside party told the
+victim, 10 days when the victim found it internally, and 5 days when the attacker announced itself,
+as ransomware does.
+
+Two lessons follow for a network team. Internal detection shortens dwell time, so logging and
+alerting decide how long an attacker has. And the network sees steps that endpoints can hide: a
+compromised host can disable its own logging, but not the switch's mirror port or the firewall's
+connection log. That's why the detection series sends copies to places the attacker doesn't control.
+</details>
+
+## Zero trust, briefly
+
+**Zero trust** is the idea that being on the inside of the network shouldn't grant trust by itself.
+NIST Special Publication 800-207 puts it as: access is decided per request, from the user's
+identity, the device's state and the resource asked for, not from the network location. A laptop
+in the head office gets the same checks as one in a café.
+
+Two candid points. Zero trust is an approach, not a product you can buy in one box, whatever the
+datasheet says. And it doesn't replace what this module teaches: segmentation, default deny,
+logging and patching are how zero trust is built on a real network. The zero trust reading near
+the end of the module goes further, including the product categories sold under its name.
+
+## What goes wrong
+
+- **A flat network.** Everything in one VLAN and one subnet. One foothold reaches everything.
+- **Rules without owners.** A rule nobody can explain stays forever. Record a reason and an owner
+  for each.
+- **Allow-all outbound.** Most firewalls are strict inbound and wide open outbound, which is the
+  direction command and control and exfiltration use.
+- **Logs that nobody reads**, or that live only on the device the attacker controls.
+- **Security that breaks the network.** A control that causes outages gets switched off. Test in a
+  lab first; that's what this module is for.
+
+## Check your understanding
+
+1. A hospital's infusion pumps sit in the same VLAN as staff laptops. Using STRIDE, name two threats
+   this creates and one network control for each.
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Elevation of privilege and tampering: a phished laptop can reach a pump's management interface
+   and change its settings. Put the pumps in their own zone with default deny, allowing only the
+   pump management server. Denial of service: a scan or flood from a laptop can knock pumps offline;
+   the same zone separation, and rate limits on the zone's gateway. Spoofing is also fair: a laptop
+   can pretend to be the management server; 802.1X and anti-spoofing filters help.
+
+   </details>
+
+2. Your edge firewall is strict inbound and allows all outbound traffic. Which steps of a breach does
+   that leave open?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Command and control and exfiltration, which both travel outbound from a compromised inside
+   machine. An egress policy (only the proxy and named services may go out) and logging of new
+   outbound connections close or reveal them.
+
+   </details>
+
+3. Why is a host firewall on each server *and* port isolation on the switch defence in depth, while
+   two identical firewalls in a row are not?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   The host firewall and the switch fail differently: root on the server can switch off its own rules,
+   but not the switch's. Two identical firewalls share the same mistakes and the same weaknesses, so
+   an attack that passes one passes both.
+
+   </details>
+
+```quiz
+question: "A vendor says its product makes your network zero trust, so you can remove the internal zones. What's the best answer?"
+choices:
+  - text: "Zero trust is an approach; segmentation, default deny and logging stay part of how you build it"
+    correct: true
+    why: "NIST SP 800-207 describes architectures and principles, not a product, and network segmentation is one of its deployment models."
+  - text: "Agree: with per-request checks, the network location no longer matters at all"
+    why: "Location no longer grants trust, but limiting what a compromised device can reach still matters."
+  - text: "Disagree: zero trust only applies to cloud services"
+    why: "Zero trust applies to any resource, on premises or in a cloud."
+```
+
+```quiz
+question: "Which breach step is the network best placed to make hard and loud, even when the phishing email gets through?"
+choices:
+  - text: "Lateral movement from the compromised laptop to other zones"
+    correct: true
+    why: "Zones, default deny and logged drops stop or reveal the scans and connections the attacker needs next."
+  - text: "Initial access through the email attachment"
+    why: "An attachment arrives over normal, allowed email; that step is for email filtering and the endpoint."
+  - text: "None: once a machine is compromised, the network can't help"
+    why: "Every later step crosses the network, which is exactly where segmentation and detection work."
+```
+
+## Where you'll see this
+
+- `security-firewalls-stateful` to `security-firewalls-logging`: a zone firewall with nftables,
+  connection tracking, default deny, a published server, and logged drops.
+- `security-segmentation-vlan-zones` to `security-segmentation-microsegmentation`: zones as VLANs
+  and Virtual Routing and Forwarding (VRF) instances, anti-spoofing, host firewalls and isolated
+  ports against lateral movement.
+- `security-access-control-dot1x` to `security-access-control-macsec`: 802.1X with a RADIUS server,
+  ending a session, and MACsec on an uplink.
+- The detection series: mirroring traffic to an IDS, writing and tuning a rule, and a central log
+  collector.
+- The zero trust reading near the end of the module.
+
+## Reference
+
+- [Adam Shostack: The Four Question Framework for threat modeling](https://shostack.org/resources/threat-modeling): the four questions
+- [Microsoft: Threat Modeling Tool threats (STRIDE)](https://learn.microsoft.com/en-us/azure/security/develop/threat-modeling-tool-threats): the STRIDE categories
+- [MITRE ATT&CK Enterprise tactics](https://attack.mitre.org/tactics/enterprise/): the fifteen tactics, including Initial Access, Lateral Movement, Command and Control, Exfiltration
+- [NIST Cybersecurity Framework 2.0](https://www.nist.gov/cyberframework): Govern, Identify, Protect, Detect, Respond, Recover
+- [U.S. Senate Commerce Committee: staff report on the 2013 Target breach](https://www.commerce.senate.gov/2014/3/rockefeller-staff-report-details-target-s-missed-opportunities-to-stop-massive-data-breach): as many as 110 million consumers, missed opportunities (fold)
+- [CISA alert: Petya ransomware (2017)](https://www.cisa.gov/news-events/alerts/2017/07/01/petya-ransomware): M.E.Doc, credential theft, EternalBlue and EternalRomance (fold)
+- [U.S. Senate HSGAC: Portman presses Colonial Pipeline CEO (June 2021)](https://www.hsgac.senate.gov/media/reps/portman-presses-president-and-ceo-of-colonial-pipeline-on-gaps-in-cybersecurity-practices/): the legacy VPN profile with single-factor authentication (fold)
+- [Mandiant M-Trends 2025](https://cloud.google.com/blog/topics/threat-intelligence/m-trends-2025/) and [M-Trends 2026](https://cloud.google.com/blog/topics/threat-intelligence/m-trends-2026): median dwell time (fold)
+- [NIST SP 800-207: Zero Trust Architecture](https://csrc.nist.gov/pubs/sp/800/207/final): trust per request, not per network location

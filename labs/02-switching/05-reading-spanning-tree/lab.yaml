@@ -1,0 +1,12 @@
+type: reading
+title: "Loops, spanning tree and RSTP"
+level: intermediate
+duration: 20
+tags: [switching, stp, rstp, 802.1d, 802.1w, bpdu, root-bridge, port-roles, bpdu-guard, root-guard, loop-guard]
+summary: Why Layer 2 loops cause broadcast storms, how STP elects a root and assigns port roles using BPDUs, how RSTP converges faster than STP with a proposal-and-agreement handshake instead of timers, and how edge ports and guards protect the tree.
+objectives:
+  - Explain why Ethernet loops trigger broadcast storms and MAC table flapping
+  - Trace the spanning tree election algorithm using bridge IDs, path costs and tie-breakers
+  - Read the fields and timers of a configuration BPDU and compare classic 802.1D states with RSTP states and roles
+  - Explain how RSTP proposal/agreement handshakes eliminate the 30-second forwarding delay
+  - Match edge ports, BPDU guard, root guard and loop guard to the failure or attack each prevents

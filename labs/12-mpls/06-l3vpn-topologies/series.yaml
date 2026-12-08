@@ -1,0 +1,184 @@
+title: "L3VPN topologies and RT policy"
+level: advanced
+tags: [mpls, l3vpn, rt, hub-and-spoke, extranet, shared-services, overlapping-ip, frr]
+summary: Engineer overlapping-IP isolation, two-VRF hub-and-spoke forwarding, and multi-tenant shared-services extranets using Route Target import/export policy.
+
+topology:
+  nodes:
+    h1:     {kind: host, config: h1.sh,      label: "Corp Spoke 1 · 192.168.1.10", pos: [60, 120]}
+    h3:     {kind: host, config: h3.sh,      label: "Cust-B S1 · 192.168.1.10",    pos: [60, 290]}
+    pe1:
+      kind: frr
+      config: pe1.conf
+      label: "PE1 · 10.255.0.1"
+      pos: [240, 200]
+      exec:
+        - ip link add corp type vrf table 100
+        - ip link set corp up
+        - ip link set eth2 master corp
+        - ip route add table 100 unreachable default metric 4278198272
+        - sysctl -qw net.mpls.conf.corp.input=1
+        - ip link add cust-b type vrf table 200
+        - ip link set cust-b up
+        - ip link set eth3 master cust-b
+        - ip route add table 200 unreachable default metric 4278198272
+        - sysctl -qw net.mpls.conf.cust-b.input=1
+    p1:     {kind: frr,  config: p1.conf,    label: "P1 · BGP-free",               pos: [430, 200]}
+    pe2:
+      kind: frr
+      config: pe2.conf
+      label: "PE2 · 10.255.0.3"
+      pos: [620, 290]
+      exec:
+        - ip link add corp type vrf table 100
+        - ip link set corp up
+        - ip link set eth2 master corp
+        - ip route add table 100 unreachable default metric 4278198272
+        - sysctl -qw net.mpls.conf.corp.input=1
+        - ip link add cust-b type vrf table 200
+        - ip link set cust-b up
+        - ip link set eth3 master cust-b
+        - ip route add table 200 unreachable default metric 4278198272
+        - sysctl -qw net.mpls.conf.cust-b.input=1
+    pe3:
+      kind: frr
+      config: pe3.conf
+      label: "PE3 · Hub & Shared"
+      pos: [620, 100]
+      exec:
+        - ip link add hub-in type vrf table 101
+        - ip link set hub-in up
+        - ip link set eth2 master hub-in
+        - ip route add table 101 unreachable default metric 4278198272
+        - sysctl -qw net.mpls.conf.hub-in.input=1
+        - ip link add hub-out type vrf table 102
+        - ip link set hub-out up
+        - ip link set eth3 master hub-out
+        - ip route add table 102 unreachable default metric 4278198272
+        - sysctl -qw net.mpls.conf.hub-out.input=1
+        - ip link add shared type vrf table 300
+        - ip link set shared up
+        - ip link set eth4 master shared
+        - ip route add table 300 unreachable default metric 4278198272
+        - sysctl -qw net.mpls.conf.shared.input=1
+    ce-hub: {kind: frr,  config: ce-hub.conf, label: "Hub CE · AS65200",           pos: [800, 60]}
+    srv:    {kind: host, config: srv.sh,      label: "Shared Svc · 172.16.100.10", pos: [800, 170]}
+    h2:     {kind: host, config: h2.sh,       label: "Corp Spoke 2 · 192.168.2.10", pos: [800, 260]}
+    h4:     {kind: host, config: h4.sh,       label: "Cust-B S2 · 192.168.20.10",  pos: [800, 360]}
+  links:
+    - h1:eth1 -- pe1:eth2
+    - h3:eth1 -- pe1:eth3
+    - pe1:eth1 -- p1:eth1
+    - p1:eth2 -- pe2:eth1
+    - p1:eth3 -- pe3:eth1
+    - pe2:eth2 -- h2:eth1
+    - pe2:eth3 -- h4:eth1
+    - pe3:eth2 -- ce-hub:eth1
+    - pe3:eth3 -- ce-hub:eth2
+    - pe3:eth4 -- srv:eth1
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: pe1 ↔ p1 core link
+    hosts:
+      - {ip: 10.0.1.0, node: pe1, iface: eth1}
+      - {ip: 10.0.1.1, node: p1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: p1 ↔ pe2 core link
+    hosts:
+      - {ip: 10.0.2.0, node: p1, iface: eth2}
+      - {ip: 10.0.2.1, node: pe2, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: p1 ↔ pe3 core link
+    hosts:
+      - {ip: 10.0.3.0, node: p1, iface: eth3}
+      - {ip: 10.0.3.1, node: pe3, iface: eth1}
+  - prefix: 10.0.13.0/31
+    use: p2p
+    description: pe3 (hub-in) ↔ ce-hub link
+    hosts:
+      - {ip: 10.0.13.0, node: pe3, iface: eth2}
+      - {ip: 10.0.13.1, node: ce-hub, iface: eth1}
+  - prefix: 10.0.14.0/31
+    use: p2p
+    description: pe3 (hub-out) ↔ ce-hub link
+    hosts:
+      - {ip: 10.0.14.0, node: pe3, iface: eth3}
+      - {ip: 10.0.14.1, node: ce-hub, iface: eth2}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Overlapping LAN — Corp Spoke 1 (h1) AND Cust-B Site 1 (h3)
+    hosts:
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+      - {ip: 192.168.1.1, node: pe1, iface: eth2}
+      - {ip: 192.168.1.10, node: h3, iface: eth1}
+      - {ip: 192.168.1.1, node: pe1, iface: eth3}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Corp Spoke 2 LAN (h2 ↔ pe2 corp)
+    hosts:
+      - {ip: 192.168.2.1, node: pe2, iface: eth2}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 192.168.10.1/32
+    use: loopback
+    description: Corp Hub CE loopback (ce-hub)
+    hosts:
+      - {ip: 192.168.10.1, node: ce-hub, iface: lo}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: Cust-B Site 2 LAN (h4 ↔ pe2 cust-b)
+    hosts:
+      - {ip: 192.168.20.1, node: pe2, iface: eth3}
+      - {ip: 192.168.20.10, node: h4, iface: eth1}
+  - prefix: 172.16.100.0/24
+    use: lan
+    description: Shared Services LAN (srv ↔ pe3 shared)
+    hosts:
+      - {ip: 172.16.100.1, node: pe3, iface: eth4}
+      - {ip: 172.16.100.10, node: srv, iface: eth1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: pe1 loopback
+    hosts:
+      - {ip: 10.255.0.1, node: pe1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: p1 loopback
+    hosts:
+      - {ip: 10.255.0.2, node: p1, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: pe2 loopback
+    hosts:
+      - {ip: 10.255.0.3, node: pe2, iface: lo}
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: pe3 loopback
+    hosts:
+      - {ip: 10.255.0.4, node: pe3, iface: lo}
+
+tests:
+  - name: "Traceroute Corp Spoke 1 → Spoke 2 (via Hub CE)"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+    description: Confirm Spoke 1 to Spoke 2 hairpins through ce-hub (10.0.13.1).
+  - name: "Ping Cust-B S1 → S2 (overlapping 192.168.1.10)"
+    node: h3
+    cmd: ping -c4 -W1 192.168.20.10
+    description: Verify Cust-B connectivity despite identical 192.168.1.0/24 space on pe1.
+  - name: "Ping Corp Spoke 1 → Shared Services"
+    node: h1
+    cmd: ping -c4 -W1 172.16.100.10
+    description: Verify Corp Spoke 1 reaches Shared Services (172.16.100.10).
+  - name: "Ping Cust-B S2 → Shared Services"
+    node: h4
+    cmd: ping -c4 -W1 172.16.100.10
+    description: Verify Cust-B Site 2 (non-overlapping 192.168.20.0/24) reaches Shared Services.
+  - name: "Isolation check Cust-B S2 → Corp Spoke 2 (expect fail)"
+    node: h4
+    cmd: ping -c2 -W1 192.168.2.10 || true
+    description: Confirm VRF shared does not transit traffic between cust-b and corp.

@@ -1,0 +1,29 @@
+title: "LSPs, TLVs, flooding, and Shortest Path First (SPF)"
+duration: 20
+summary: Close the four-router diamond on r4, trace LSP flooding and CSNP/PSNP synchronization, and read how SPF turns the database into routes and ECMP.
+objectives:
+  - Identify the key TLVs inside an IS-IS Link State PDU (TLV 137, TLV 22, TLV 135)
+  - Trace LSP flooding, PSNP acknowledgments, and periodic CSNPs across a four-router diamond
+  - Verify full loopback reachability and explain the path metrics and the equal-cost next hops
+
+checks:
+  - name: "Task 1: r4 has up Level 2 adjacencies with both r2 and r3"
+    node: r4
+    cmd: show isis neighbor json
+    jq: '[.areas[].circuits[] | select(.level==2 and .state=="Up") | .interface] | sort | join(",")'
+    equals: "eth1,eth2"
+    hint: Check `show isis neighbor` on r4 and verify both eth1 and eth2 are point-to-point.
+
+  - name: "Task 1: r1 holds all four routers' Level 2 LSPs in its LSDB"
+    node: r1
+    cmd: show isis database json
+    jq: '[.areas[].levels[] | select(.id==2) | .lsps[] | select(.lsp.id | test("\\.00-00$"))] | length'
+    equals: 4
+    hint: Check `show isis database` on r1; all four routers should advertise a non-pseudonode LSP.
+
+  - name: "Task 1: r1 reaches r4's loopback (10.255.0.4) across the IS-IS backbone"
+    node: r1
+    via: sh
+    cmd: ping -c3 -W1 -I 10.255.0.1 10.255.0.4
+    contains: " 0% packet loss"
+    hint: Adjacencies up but no routes? Check `show isis database detail` on r2 and r4 for Extended IP Reachability (metric-style wide).

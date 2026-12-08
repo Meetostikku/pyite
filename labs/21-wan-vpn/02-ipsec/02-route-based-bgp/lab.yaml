@@ -1,0 +1,32 @@
+title: "A route-based tunnel with BGP over it"
+duration: 25
+summary: Replace the policy-based tunnel with an XFRM interface that the routing table steers into, then run eBGP across it so each site learns the other's LAN dynamically.
+objectives:
+  - Explain the difference between a policy-based and a route-based VPN, and why routing protocols need a tunnel interface
+  - Bind an IKEv2 child SA to an XFRM interface with an interface ID and route traffic into it
+  - Run eBGP over the tunnel and read the learned routes pointing into ipsec0
+checks:
+  - name: "Task 1: hq's child SA is bound to interface ID 42 (ipsec0)"
+    node: hq
+    via: sh
+    cmd: swanctl --list-sas --ike branch-vti
+    regex: 'INSTALLED, TUNNEL(.|\n)*\(-\|0x0000002a\)'
+    hint: "swanctl --list-conns on hq: is branch-vti loaded? ip -d link show ipsec0: which if_id does the interface carry?"
+  - name: "Task 1: hq reaches branch's tunnel address 169.254.12.2"
+    node: hq
+    via: sh
+    cmd: ping -c3 -W1 169.254.12.2
+    contains: "bytes from 169.254.12.2"
+    hint: "ip -br addr show ipsec0 on both gateways, then swanctl --list-sas: are packets counted in and out?"
+  - name: "Task 2: hq's BGP session with branch is Established over the tunnel"
+    node: hq
+    cmd: show bgp neighbors 169.254.12.2 json
+    jq: '.["169.254.12.2"].bgpState'
+    equals: Established
+    hint: "show bgp summary on hq and branch: do the neighbor addresses and AS numbers match each other?"
+  - name: "Task 2: hq routes branch's LAN 10.2.0.0/24 into ipsec0"
+    node: hq
+    cmd: show ip route 10.2.0.0/24 json
+    jq: '.["10.2.0.0/24"][0].nexthops[0].interfaceName'
+    equals: ipsec0
+    hint: "show bgp ipv4 unicast on branch: does branch originate 10.2.0.0/24?"

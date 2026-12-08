@@ -1,0 +1,711 @@
+# Headers, encapsulation, ports and MTU
+
+Every time you load a web page, send a message or run a ping, your computer does not put raw text
+onto the wire. It wraps the data inside a stack of small, structured headers, one per layer, and
+hands the finished parcel to the network interface. This lesson walks through what sits inside each
+header, how routers rewrite the outer wrapper while leaving the inner one intact, how ports keep
+dozens of programs from colliding on one address, and what happens when a packet meets a link that
+is too narrow.
+
+## Encapsulation: wrapping data for the trip
+
+Picture mailing a contract from an office in London to a colleague in Tokyo. You write the contract
+(the application data), place it in an envelope marked with your colleague's department (the
+transport layer), put that inside an outer envelope with the Tokyo building's street address (the
+network layer), and drop it into a courier sack labelled only with the next sorting hub (the link
+layer).
+
+Networks do the same thing in bytes. As data moves down the sender's network stack, each layer
+prepends its own **header** — a fixed layout of fields that tells the matching layer on the far end
+what to do. Wrapping data in a header is **encapsulation**; stripping headers off on the way back
+up at the receiver is **decapsulation**.
+
+```mermaid
+block-beta
+  columns 5
+  EH["Ethernet<br/>14 B"] IH["IPv4<br/>20 B"] TH["TCP<br/>20 B"] D["Application data"] FCS["FCS<br/>4 B"]
+  F["Ethernet II frame (Layer 2)"]:5
+  space I["IPv4 packet (Layer 3)"]:3 space
+  space:2 T["TCP segment (Layer 4)"]:2 space
+```
+
+Each header includes a field that names the protocol riding directly inside it. An Ethernet header
+carries an **EtherType** (`0x0800` for Internet Protocol version 4, IPv4; `0x0806` for Address
+Resolution Protocol, ARP; `0x86DD` for IPv6). An IPv4 header carries a **Protocol** number (`1` for
+Internet Control Message Protocol, ICMP; `6` for Transmission Control Protocol, TCP; `17` for User
+Datagram Protocol, UDP). Without those tags, a receiver would see a stream of bits with no way to
+tell which parser to run next.
+
+```show
+title: Encapsulation down, decapsulation up
+text: The client wraps a web request; the web server unwraps it, each layer reading the field that names the next.
+simplifies: The two routers in between are left out here (the hop-by-hop card below shows them). Header sizes are without options.
+stage:
+  nodes:
+    client: {at: [60, 130], kind: host, label: 192.168.1.10}
+    web: {at: [440, 130], kind: host, label: 198.51.100.10}
+  links: [client-web]
+tables:
+  "web: unwrapping":
+    columns: [header, field read, value, hand to]
+    rows: []
+simulate:
+  - caption: "The client adds a TCP header (20 bytes), an IPv4 header (20 bytes) with Protocol 6, and an Ethernet header (14 bytes) with EtherType 0x0800, plus the 4-byte FCS."
+    send: [{from: client, to: web, label: "Eth | IPv4 | TCP | data | FCS", color: "#e8590c"}]
+  - caption: The web server's network card checks the FCS and strips the Ethernet header. Its EtherType says IPv4 is inside.
+    tables: {"web: unwrapping": {set: [[Ethernet, EtherType, "0x0800", IPv4]]}}
+  - caption: IPv4 sees its own destination address, strips its header and reads Protocol 6, so TCP gets the rest.
+    tables: {"web: unwrapping": {set: [[IPv4, Protocol, 6, TCP]]}}
+  - caption: TCP reads the destination port and hands the data to the program listening there.
+    tables: {"web: unwrapping": {set: [[TCP, dst port, 443, web server]]}}
+```
+
+```quiz
+question: "An Ethernet frame arrives with EtherType 0x0806. What does the receiver do with the payload?"
+choices:
+  - text: "Hands it to its ARP code: 0x0806 says the payload is an ARP message, not an IP packet"
+    correct: true
+    why: "The EtherType names the protocol riding inside. Without it the receiver couldn't tell which parser to run."
+  - text: "Treats it as IPv4 and reads the Protocol field"
+    why: "IPv4 is 0x0800. An ARP message has no IPv4 header and no Protocol field."
+  - text: "Discards it, because only IPv4 frames are valid"
+    why: "Ethernet carries many protocols: IPv4, IPv6 (0x86DD), ARP and others."
+```
+
+## The Ethernet II frame (Layer 2)
+
+On a local area network (LAN), devices exchange **frames**. Every Ethernet II frame defined by
+Institute of Electrical and Electronics Engineers (IEEE) 802.3 starts with a 14-byte header and
+ends with a 4-byte **Frame Check Sequence (FCS)**:
+
+```figure
+type: header
+title: Ethernet II frame (IEEE 802.3)
+fields:
+  - {name: Destination MAC, bytes: 6, value: "1a:5d:01:ff:00:01", about: "Hardware address of the next interface on this wire"}
+  - {name: Source MAC, bytes: 6, value: "aa:c1:ab:de:55:90", about: "Hardware address of the interface sending the frame"}
+  - {name: EtherType, bytes: 2, value: "0x0800", highlight: true, about: "Which protocol is inside: 0x0800 IPv4, 0x0806 ARP"}
+  - {name: Payload, bytes: "46-1500", about: "The packet carried; padded to 46 bytes if shorter"}
+  - {name: Frame Check Sequence, short: FCS, bytes: 4, about: "CRC-32 that lets the receiver detect bit errors"}
+```
+
+| Field | Size | Purpose | Example |
+|---|---|---|---|
+| Destination Media Access Control (MAC) | 6 bytes (48 bits) | Hardware address of the next interface on this wire | `1a:5d:01:ff:00:01` |
+| Source MAC | 6 bytes (48 bits) | Hardware address of the interface transmitting the frame | `aa:c1:ab:de:55:90` |
+| EtherType | 2 bytes (16 bits) | Identifies the Layer 3 payload protocol | `0x0800` (IPv4) |
+| Payload | 46 to 1,500 bytes | The encapsulated packet (padded with zeros if shorter than 46 bytes) | An 84-byte IPv4 ping |
+| Frame Check Sequence (FCS) | 4 bytes (32 bits) | Cyclic Redundancy Check (CRC-32) to detect bit errors on the wire | Checked and stripped by the network card |
+
+Notice two bounds. First, a standard Ethernet frame's payload must be at least 46 bytes so the whole
+frame is at least 64 bytes (14 + 46 + 4), a legacy rule from shared coaxial cables so collisions
+could be detected before transmission finished. Second, the standard maximum payload is 1,500
+bytes, giving a 1,518-byte frame (or 1,522 bytes with a 4-byte Virtual LAN tag). If the FCS check
+fails on arrival, the receiving hardware silently discards the frame.
+
+```show
+title: Padding a short frame, and a frame that fails its FCS
+text: Two frames cross the client's LAN link to r1.
+simplifies: Sizes only; the bytes themselves aren't drawn. A real network card checks the FCS in hardware, in nanoseconds.
+stage:
+  nodes:
+    client: {at: [60, 130], kind: host, label: 192.168.1.10}
+    r1: {at: [440, 130]}
+  links: [client-r1]
+tables:
+  "the frames":
+    columns: [frame, payload, padding, frame size, result]
+    rows: []
+simulate:
+  - caption: "An ARP message is only 28 bytes, below Ethernet's 46-byte minimum payload. The sender pads it with zeros to 46, so the frame is 14 + 46 + 4 = 64 bytes."
+    send: [{from: client, to: r1, label: "64-byte frame", color: "#1c7ed6"}]
+    tables: {"the frames": {set: [[ARP, 28, 18, 64, accepted]]}}
+  - caption: A full frame picks up noise on the cable and one bit flips. r1's network card recomputes the CRC-32, it doesn't match the FCS, and the frame is silently discarded. No error message is sent.
+    send: [{from: client, to: r1, label: "1518-byte frame", color: "#e8590c", drop: FCS mismatch}]
+    tables: {"the frames": {set: [[IPv4, 1500, 0, 1518, "dropped (FCS)"]]}}
+```
+
+```quiz
+question: "A frame's FCS check fails at the receiving network card. Who finds out?"
+choices:
+  - text: "Nobody is told: the card silently discards it, and a higher layer such as TCP later notices the missing data"
+    correct: true
+    why: "Ethernet only detects errors; it sends no error message. Recovery, if any, is up to TCP or the application."
+  - text: "The sender gets an ICMP error"
+    why: "ICMP is an IP-layer message. A frame with a bad FCS is thrown away before IP ever sees it."
+  - text: "The card repairs the flipped bit"
+    why: "CRC-32 detects errors but doesn't say which bit is wrong, so nothing can be repaired."
+```
+
+## The IPv4 header (Layer 3)
+
+Inside an Ethernet frame with EtherType `0x0800` sits an IPv4 packet (Request for Comments, RFC,
+791). Without options, its header is 20 bytes long, arranged in five 32-bit rows:
+
+```figure
+type: header
+title: IPv4 header without options (RFC 791)
+fields:
+  - {name: Version, bits: 4, value: 4, about: "IP version"}
+  - {name: Internet Header Length, short: IHL, bits: 4, value: 5, about: "Header size in 32-bit words: 5 means 20 bytes"}
+  - {name: Differentiated Services Code Point, short: DSCP, bits: 6, about: "Traffic priority marking for Quality of Service"}
+  - {name: Explicit Congestion Notification, short: ECN, bits: 2, about: "Lets routers signal congestion without dropping"}
+  - {name: Total Length, bits: 16, about: "Header plus payload, in bytes"}
+  - {name: Identification, bits: 16, about: "Shared by all fragments of one original packet"}
+  - {name: Reserved, short: Rsv, bits: 1, about: "Must be zero"}
+  - {name: Don't Fragment, short: DF, bits: 1, about: "Set: routers must drop rather than fragment"}
+  - {name: More Fragments, short: MF, bits: 1, about: "Set on every fragment except the last"}
+  - {name: Fragment Offset, bits: 13, about: "Where this fragment starts in the original packet"}
+  - {name: Time to Live, short: TTL, bits: 8, about: "Hop counter: each router subtracts 1"}
+  - {name: Protocol, bits: 8, about: "What is inside: 1 ICMP, 6 TCP, 17 UDP", highlight: true}
+  - {name: Header Checksum, bits: 16, about: "Protects the IPv4 header only"}
+  - {name: Source Address, bits: 32, about: "Sender's IPv4 address"}
+  - {name: Destination Address, bits: 32, about: "Final destination's IPv4 address"}
+```
+
+Every field has a concrete job when packets cross routers:
+
+- **Version (4 bits) and Internet Header Length, IHL (4 bits):** Version is `4` for IPv4. IHL counts
+  32-bit words in the header: `5` means 5 × 4 = 20 bytes (no options).
+- **Differentiated Services Code Point (DSCP) (6 bits) and Explicit Congestion Notification (ECN)
+  (2 bits):** Marks traffic priority for Quality of Service (QoS) and lets routers signal
+  congestion without dropping packets.
+- **Total Length (16 bits):** Size of the entire IPv4 packet (header plus payload) in bytes, up to
+  65,535 bytes. An Ethernet link caps this at 1,500 bytes unless fragmented.
+- **Identification (16 bits), Flags (3 bits) and Fragment Offset (13 bits):** Used when a packet is
+  split into fragments. Bit 1 of Flags is the **Don't Fragment (DF)** bit; bit 2 is **More Fragments
+  (MF)**. Every fragment of one original packet shares the same Identification number, and Fragment
+  Offset tells the receiver where each piece belongs (in 8-byte units).
+- **Time to Live (TTL) (8 bits):** A hop counter set by the sender — commonly `64` on Linux and
+  macOS, `128` on Windows, and `255` on many network devices. Each router decrements it by 1.
+- **Protocol (8 bits):** Names the next header (`1` = ICMP, `6` = TCP, `17` = UDP).
+- **Header Checksum (16 bits):** Protects only the IPv4 header, not the payload. Because every
+  router decrements TTL, every router must also recompute this checksum.
+- **Source and Destination IP Addresses (32 bits each):** Identify the original sender and the final
+  recipient, and stay unchanged from end to end (unless Network Address Translation, NAT, rewrites
+  them).
+
+```show
+title: A router reads the IPv4 header
+text: A packet for the web server arrives at r1. The table shows the header fields r1 uses, and the two it changes.
+simplifies: One packet and one router; the other fields (DSCP, ECN, fragment fields) are passed on unchanged and not shown.
+stage:
+  nodes:
+    client: {at: [40, 130], kind: host, label: 192.168.1.10}
+    r1: {at: [260, 130]}
+    r2: {at: [480, 130]}
+  links: [client-r1, r1-r2]
+tables:
+  "IPv4 header at r1":
+    columns: [field, value, r1's use]
+    rows:
+      - [Version / IHL, 4 / 5, "IPv4, 20-byte header"]
+      - [Protocol, 6, "TCP inside, not r1's business"]
+      - [Source, 192.168.1.10, unchanged]
+      - [Destination, 198.51.100.10, route lookup]
+      - [TTL, 64, "-"]
+      - [Header Checksum, valid, "-"]
+simulate:
+  - caption: The packet arrives at r1. IHL 5 tells r1 the header is 5 × 4 = 20 bytes, so it knows where the payload starts.
+    send: [{from: client, to: r1, label: "IPv4, TTL 64", color: "#e8590c"}]
+  - caption: r1 checks the header checksum, then takes 1 off the TTL. The header bytes have changed, so r1 must recompute the checksum.
+    tables: {"IPv4 header at r1": {set: [[TTL, 63, decremented], [Header Checksum, recomputed, "new value"]]}}
+  - caption: r1 looks up the destination address, sends the packet out toward r2, and leaves the source, destination and Protocol exactly as they were.
+    send: [{from: r1, to: r2, label: "IPv4, TTL 63", color: "#e8590c"}]
+```
+
+```quiz
+question: "Why must every IPv4 router recompute the header checksum?"
+choices:
+  - text: "It changes the TTL, which is part of the header the checksum covers"
+    correct: true
+    why: "The checksum protects the header only. Any change, like decrementing the TTL, makes the old value wrong."
+  - text: "The checksum covers the payload, which routers rewrite"
+    why: "The IPv4 checksum covers the header only, and routers don't rewrite the payload."
+  - text: "The source address changes at every hop"
+    why: "Source and destination addresses stay the same end to end (unless NAT rewrites them)."
+```
+
+## Hop by hop: what a router changes
+
+When a packet crosses a path with two routers — say from a client (`192.168.1.10`) through `r1` and
+`r2` to a web server (`198.51.100.10`) — the two layers play completely different roles.
+
+```mermaid
+sequenceDiagram
+  participant C as client
+  participant R1 as r1
+  participant R2 as r2
+  participant W as web
+  C->>R1: Dst MAC: r1 · IP .1.10→.100.10 · TTL 64
+  Note over R1: strip Ethernet, TTL 64→63,<br/>recompute checksum, new Ethernet
+  R1->>R2: Dst MAC: r2 · IP .1.10→.100.10 · TTL 63
+  Note over R2: strip Ethernet, TTL 63→62,<br/>recompute checksum, new Ethernet
+  R2->>W: Dst MAC: web · IP .1.10→.100.10 · TTL 62
+```
+
+At every hop, the router performs five steps:
+
+1. **Receive and validate:** Check the Ethernet FCS and verify the destination MAC matches its own
+   interface. Strip the Ethernet header.
+2. **Validate IPv4 and decrement TTL:** Verify the IPv4 header checksum. Subtract 1 from TTL. If TTL
+   hits 0, drop the packet and send an ICMP **Time Exceeded** (Type 11, Code 0) error back to the
+   source IP (RFC 1812 §5.3.1).
+3. **Route lookup:** Look up the destination IP in the forwarding table to pick the outgoing
+   interface and next-hop IP address.
+4. **Recompute checksum:** Update the IPv4 header checksum to match the new TTL.
+5. **Re-encapsulate:** Build a brand-new Ethernet header whose source MAC is the router's outgoing
+   interface and whose destination MAC is the next hop's MAC, then transmit.
+
+The rule to remember is simple: **IP addresses are end-to-end; MAC addresses are hop-by-hop.** If
+you capture on three links along a path, you see the exact same source and destination IP addresses
+on all three, three different pairs of MAC addresses, and a TTL that steps down by one on each leg.
+
+```show
+title: IP end to end, MAC hop by hop
+text: The client's request crosses r1 and r2. The table shows the headers on the link it just crossed.
+simplifies: MAC addresses are shortened to the device name; the reply is not shown.
+stage:
+  nodes:
+    client: {at: [40, 130], kind: host, label: 192.168.1.10}
+    r1: {at: [260, 130]}
+    r2: {at: [480, 130]}
+    web: {at: [700, 130], kind: host, label: 198.51.100.10}
+  links: [client-r1, r1-r2, r2-web]
+tables:
+  "headers on the last link":
+    columns: [link, src MAC, dst MAC, src IP, dst IP, TTL]
+    rows: []
+simulate:
+  - caption: The web server is far, so the client addresses the frame to its gateway r1's MAC. The IP addresses name the two ends.
+    send: [{from: client, to: r1, label: TTL 64, color: "#e8590c"}]
+    tables: {"headers on the last link": {set: [[client–r1, client, r1, 192.168.1.10, 198.51.100.10, 64]]}}
+  - caption: r1 strips the frame, takes the TTL to 63, recomputes the checksum and builds a new frame with its own MAC as source and r2's as destination.
+    send: [{from: r1, to: r2, label: TTL 63, color: "#e8590c"}]
+    tables: {"headers on the last link": {set: [[r1–r2, r1, r2, 192.168.1.10, 198.51.100.10, 63]]}}
+  - caption: r2 does the same for the last link. Three links, three MAC pairs, the same two IP addresses, and the TTL down by one per router.
+    send: [{from: r2, to: web, label: TTL 62, color: "#e8590c"}]
+    tables: {"headers on the last link": {set: [[r2–web, r2, web, 192.168.1.10, 198.51.100.10, 62]]}}
+```
+
+```quiz
+question: "You capture on the r1–r2 link. What is the destination MAC of the client's request there?"
+choices:
+  - text: "r2's MAC: the frame is addressed to the next hop on that link"
+    correct: true
+    why: "MAC addresses are hop by hop. r1 built this frame for r2, the next hop toward the web server."
+  - text: "The web server's MAC"
+    why: "The web server's MAC only appears on the last link, r2–web. r1 can't even learn it: ARP doesn't cross routers."
+  - text: "r1's MAC"
+    why: "r1's MAC is the source on this link, because r1 built the frame."
+```
+
+## Transport headers: TCP, UDP and ports (Layer 4)
+
+An IP address delivers a packet to the right machine, but one server can run a web server, a Secure
+Shell (SSH) daemon and a Domain Name System (DNS) server all at once, while a laptop can hold twenty
+browser tabs open to the same website. Layer 4 solves this with **port numbers** — 16-bit integers
+from `0` to `65535`.
+
+The Internet Assigned Numbers Authority (IANA, RFC 6335 §6) divides ports into three ranges:
+
+| Range | Name | How it is used |
+|---|---|---|
+| `0`–`1023` | Well-known (system) ports | Standard services: SSH (`22`), Simple Mail Transfer Protocol (`25`), DNS (`53`), Dynamic Host Configuration Protocol (`67`/`68`), Hypertext Transfer Protocol (`80`), HTTP Secure (`443`) |
+| `1024`–`49151` | Registered (user) ports | Assigned to specific applications and services (for example, `3306` for MySQL, `8080` for alternate HTTP) |
+| `49152`–`65535` | Dynamic / ephemeral ports | Temporary source ports chosen by clients for outbound conversations (Linux uses `32768`–`60999` by default) |
+
+Every TCP or UDP conversation is identified by a **4-tuple**: `(source IP, source port, destination
+IP, destination port)` — or a **5-tuple** when the transport protocol (TCP vs UDP) is included.
+Because each browser tab gets a distinct ephemeral source port, the server's replies return to the
+exact tab that asked for them.
+
+```show
+title: Two tabs, one server, two ephemeral ports
+text: Two browser tabs on the client open the same site. Each gets its own source port.
+simplifies: The routers are left out and each conversation is one request and one reply.
+stage:
+  nodes:
+    client: {at: [60, 130], kind: host, label: 192.168.1.10}
+    web: {at: [440, 130], kind: host, label: 198.51.100.10}
+  links: [client-web]
+tables:
+  "web server: conversations (4-tuples)":
+    columns: [src IP, src port, dst IP, dst port]
+    rows: []
+simulate:
+  - caption: Tab 1 sends with source port 51000, an ephemeral port the client picked, to destination port 443.
+    send: [{from: client, to: web, label: "51000 → 443", color: "#e8590c"}]
+    tables: {"web server: conversations (4-tuples)": {set: [[192.168.1.10, 51000, 198.51.100.10, 443]]}}
+  - caption: Tab 2 opens the same site. Same addresses and server port, but a different source port, 51001, so it's a different conversation.
+    send: [{from: client, to: web, label: "51001 → 443", color: "#e8590c"}]
+    tables: {"web server: conversations (4-tuples)": {set: [[192.168.1.10, 51001, 198.51.100.10, 443]]}}
+  - caption: The server answers each with source and destination ports swapped. The client's TCP reads the destination port and hands each reply to the tab that owns it.
+    send:
+      - {from: web, to: client, label: "443 → 51000 (tab 1)", color: "#c2255c"}
+      - {from: web, to: client, label: "443 → 51001 (tab 2)", color: "#c2255c", at: 0.6}
+```
+
+```quiz
+question: "Two tabs talk to the same server on port 443. What keeps their conversations apart?"
+choices:
+  - text: "Each tab uses a different ephemeral source port, so their 4-tuples differ"
+    correct: true
+    why: "Source IP, destination IP and destination port are the same; the source port is the one part that differs."
+  - text: "The server gives each tab a different IP address"
+    why: "Both tabs share the client's one IP address."
+  - text: "The server listens on a different port for each tab"
+    why: "The server listens on 443 for everyone. The client side picks a unique port per conversation."
+```
+
+### UDP vs TCP on the wire
+
+**UDP** (RFC 768) is the minimal transport. Its header is just 8 bytes: Source Port (16 bits),
+Destination Port (16 bits), Length (16 bits) and Checksum (16 bits). UDP does no handshake, keeps no
+connection state and never retransmits lost datagrams. That makes it fast and lightweight for single
+request-reply lookups (like DNS) and real-time voice or video where a late packet is useless anyway.
+
+```figure
+type: header
+title: UDP header (RFC 768)
+fields:
+  - {name: Source Port, bits: 16, highlight: true, about: "The sending program's port"}
+  - {name: Destination Port, bits: 16, highlight: true, about: "The receiving program's port"}
+  - {name: Length, bits: 16, about: "Header plus data, in bytes"}
+  - {name: Checksum, bits: 16, about: "Detects a corrupted datagram"}
+```
+
+**TCP** (RFC 9293) starts with a 20-byte header (plus optional fields like Maximum Segment Size,
+MSS) carrying Source and Destination Ports, a 32-bit **Sequence Number**, a 32-bit **Acknowledgement
+Number**, control **Flags** (Synchronise `SYN`, Acknowledgement `ACK`, Finish `FIN`, Reset `RST`),
+and a 16-bit **Receive Window**. Before sending application data, TCP runs a **three-way
+handshake**:
+
+1. Client sends `SYN` (picking its initial sequence number and advertising its MSS).
+2. Server replies `SYN, ACK` (acknowledging the client's SYN and sending its own).
+3. Client sends `ACK`. The connection is now open.
+
+If nothing is listening on the destination TCP port, the server's operating system immediately replies
+with a **RST** (reset) segment — the client sees "connection refused". If a firewall silently drops
+the `SYN` instead, the client retransmits several times and eventually times out. On UDP, a closed
+port triggers an ICMP **Port Unreachable** (Type 3, Code 3) error instead of a TCP RST.
+
+<details class="deeper"><summary>Going deeper: the whole TCP header, and what the handshake really agrees</summary>
+
+The plain idea: the TCP header is the bookkeeping for a reliable conversation. The ports say which
+conversation, the sequence and acknowledgement numbers say how far each side has got, and the flags
+say what this segment is for.
+
+| Field | Size | What it does |
+|---|---|---|
+| Source port, destination port | 16 bits each | the two programs |
+| Sequence number | 32 bits | the position, in the sender's byte stream, of this segment's first data byte |
+| Acknowledgement number | 32 bits | the next byte the sender expects from the other side ("I have everything before this") |
+| Data offset | 4 bits | header length in 32-bit words: 5 means 20 bytes, more means options |
+| Flags | 8 bits used | Congestion Window Reduced (CWR) and ECN-Echo (ECE), two congestion signals; urgent; ACK; push ("deliver now"); RST; SYN; FIN |
+| Window | 16 bits | how many more bytes the receiver can buffer right now |
+| Checksum | 16 bits | covers the header, the data, and a "pseudo-header" of the IP addresses and Protocol |
+| Urgent pointer | 16 bits | almost never used |
+| Options | 0–40 bytes | MSS, window scale, selective acknowledgement, timestamps |
+
+The handshake does more than say hello. Each side picks a random **initial sequence number** (the
+randomness stops an attacker guessing numbers and injecting data), and the `SYN` and `SYN, ACK` carry
+options both sides must agree on before any data flows: the **MSS** (the largest data each side
+can receive in one segment, 1,460 on Ethernet), the **window scale** (a multiplier that lets the
+16-bit window describe buffers larger than 64 kilobytes), and permission for selective acknowledgements.
+Options can only be negotiated in the handshake, which is why a middlebox that strips them hurts a
+connection for its whole life.
+
+Because the checksum includes the IP addresses through the pseudo-header, a NAT device that
+rewrites an address must fix the TCP or UDP checksum too, not just the IP one. When nobody answers a
+`SYN`, Linux sends it again several times (`tcp_syn_retries`, 6 by default). On the kernel these
+labs run on, the first retries come about a second apart and later ones wait longer each time
+(`tcp_syn_linear_timeouts`), so a silently filtered port takes many seconds to give up, while a
+refused one fails in a single round trip.
+
+</details>
+
+```show
+title: Handshake, refused, and a closed UDP port
+text: The client tries three ports on the web server.
+simplifies: The routers are left out; sequence numbers and the MSS option aren't shown.
+stage:
+  nodes:
+    client: {at: [60, 130], kind: host, label: 192.168.1.10}
+    web: {at: [440, 130], kind: host, label: 198.51.100.10}
+  links: [client-web]
+tables:
+  "client: results":
+    columns: [try, reply, meaning]
+    rows: []
+simulate:
+  - caption: "TCP port 443, where the web server listens. SYN, then SYN-ACK, then ACK: the three-way handshake opens the connection."
+    send:
+      - {from: client, to: web, label: SYN, color: "#1c7ed6"}
+      - {from: web, to: client, label: "SYN, ACK", color: "#1c7ed6", at: 0.8}
+      - {from: client, to: web, label: ACK, color: "#1c7ed6", at: 1.6}
+    tables: {"client: results": {set: [[TCP 443, "SYN, ACK", connected]]}}
+  - caption: TCP port 8080, where nothing listens. The server's operating system answers the SYN at once with a RST, and the client prints connection refused.
+    send:
+      - {from: client, to: web, label: "SYN :8080", color: "#1c7ed6"}
+      - {from: web, to: client, label: RST, color: "#c92a2a", at: 0.8}
+    tables: {"client: results": {set: [[TCP 8080, RST, refused]]}}
+  - caption: UDP port 9999, also closed. UDP has no RST, so the server sends an ICMP Port Unreachable (type 3, code 3) instead.
+    send:
+      - {from: client, to: web, label: "UDP :9999", color: "#e8590c"}
+      - {from: web, to: client, label: "ICMP port unreachable", color: "#c92a2a", at: 0.8}
+    tables: {"client: results": {set: [[UDP 9999, ICMP 3/3, closed port]]}}
+```
+
+```quiz
+question: "A connection attempt to TCP port 8080 fails instantly with connection refused. What does that tell you?"
+choices:
+  - text: "The SYN reached the server and nothing listens on 8080, so its operating system sent a RST"
+    correct: true
+    why: "A fast RST proves the network delivered the packet both ways. The problem is the service, not the path."
+  - text: "A firewall on the path dropped the SYN"
+    why: "A silent drop gives no reply at all; the client would retry and time out instead."
+  - text: "The route to the server is missing"
+    why: "With no route the SYN couldn't arrive, so no RST could come back."
+```
+
+## Maximum Transmission Unit (MTU) and Path MTU Discovery
+
+Every link imposes a **Maximum Transmission Unit (MTU)**: the largest IP packet (header plus
+payload) that fits inside one Layer 2 frame. Standard Ethernet has an MTU of **1,500 bytes**, which
+leaves room for headers before application data begins:
+
+| Protocol stack on a 1,500-byte Ethernet link | Header overhead | Largest payload in one packet |
+|---|---|---|
+| IPv4 (20 B) + ICMP (8 B) | 28 bytes | **1,472 bytes** |
+| IPv4 (20 B) + UDP (8 B) | 28 bytes | **1,472 bytes** |
+| IPv4 (20 B) + TCP (20 B) | 40 bytes | **1,460 bytes** (the default TCP MSS) |
+
+Now suppose a middle link — a tunnel, a Virtual Private Network (VPN) or a narrow wide area network (WAN) circuit — has
+an MTU of **1,400 bytes**. A worked example shows the new budget: 1,400 − 20 (IPv4) − 8 (ICMP) =
+**1,372 bytes** of ICMP payload, or 1,400 − 20 (IPv4) − 20 (TCP) = **1,360 bytes** of TCP data.
+
+When a 1,500-byte packet arrives at the router facing that 1,400-byte link, one of two things
+happens:
+
+- **DF bit clear (`0`):** The router splits the IPv4 packet into two smaller fragments, copies the
+  IPv4 header onto each, sets the More Fragments flag on the first and the Fragment Offset on the
+  second, and sends both. Reassembly is expensive and fragile — losing one fragment drops the entire
+  original packet.
+- **DF bit set (`1`):** The router drops the packet and returns an ICMP **Destination Unreachable —
+  Fragmentation Needed and DF Set** (Type 3, Code 4) message carrying the **Next-Hop MTU** (`1400`)
+  per RFC 1191. The sender caches `1400` for that destination and shrinks future packets to fit.
+  This is **Path MTU Discovery (PMTUD)**.
+
+<details class="deeper"><summary>Going deeper: fragmenting a 1,500-byte packet by hand</summary>
+
+The plain idea: fragmenting cuts the data, not the header. Each piece gets its own copy of the IP
+header, and each piece's data must be a multiple of 8 bytes (except the last), because the
+Fragment Offset field counts in 8-byte units.
+
+Take a 1,500-byte packet: a 20-byte header and 1,480 bytes of data, with Identification `0x1c46`.
+The next link's MTU is 1,400, so each fragment can carry at most 1,400 − 20 = 1,380 bytes of data,
+rounded down to a multiple of 8: **1,376**.
+
+| Fragment | Data bytes carried | Total Length | MF flag | Fragment Offset |
+|---|---|---|---|---|
+| 1 | 0–1,375 | 1,396 | 1 (more follow) | 0 |
+| 2 | 1,376–1,479 | 124 | 0 (last) | 172 (1,376 ÷ 8) |
+
+Both fragments carry Identification `0x1c46`, so the receiver knows they belong together. Only the
+final destination reassembles them; routers along the way forward each fragment on its own. Only
+the first fragment holds the TCP or UDP header, so a firewall that filters on ports can't classify
+the second one, which is one reason many networks drop fragments outright.
+
+Fragmentation costs more than it seems. The receiver must hold the first piece until the last
+arrives, and if any fragment is lost the whole packet is lost. RFC 8900 (2020) sums up the
+operational experience: fragmentation is fragile and should be avoided. That's why almost every
+modern sender sets DF and relies on PMTUD instead. IPv6 goes further: routers never fragment at
+all, only the sender may.
+
+</details>
+
+```show
+title: A 1,500-byte packet meets a 1,400-byte link
+text: The r1–r2 link has MTU 1,400. Two big packets arrive at r1, one with DF clear and one with DF set.
+simplifies: Only the first exchange of each case is shown; a real transfer then keeps sending at the new size.
+stage:
+  nodes:
+    client: {at: [40, 130], kind: host, label: 192.168.1.10}
+    r1: {at: [260, 130]}
+    r2: {at: [480, 130]}
+    web: {at: [700, 130], kind: host, label: 198.51.100.10}
+  links: [{client-r1: MTU 1500}, {r1-r2: MTU 1400}, {r2-web: MTU 1500}]
+tables:
+  "client: path MTU cache":
+    columns: [destination, MTU]
+    rows: [[198.51.100.10, "1500 (assumed)"]]
+simulate:
+  - caption: A 1,500-byte packet with DF clear (0). r1 cuts it into two fragments that fit, sharing one Identification number, and the web server reassembles them.
+    send:
+      - {from: client, to: r1, label: "1500, DF=0", color: "#e8590c"}
+      - {path: [r1, r2, web], label: fragment 1 (MF), color: "#e8590c", at: 0.8}
+      - {path: [r1, r2, web], label: fragment 2, color: "#e8590c", at: 1.2}
+    ports: {r1:r2: {text: MTU 1400, tone: warn}}
+  - caption: A 1,500-byte packet with DF set (1). r1 may not fragment it, so it drops it and returns ICMP Fragmentation Needed with Next-Hop MTU 1400.
+    send:
+      - {from: client, to: r1, label: "1500, DF=1", color: "#e8590c", drop: "too big, DF set"}
+      - {from: r1, to: client, label: "ICMP 3/4, MTU 1400", color: "#c92a2a", at: 0.8}
+  - caption: The client caches 1,400 for that destination and resends in smaller packets that fit the whole path. That's Path MTU Discovery.
+    tables: {"client: path MTU cache": {set: [[198.51.100.10, 1400]]}}
+    send: [{path: [client, r1, r2, web], label: "1400, DF=1", color: "#e8590c"}]
+```
+
+```quiz
+question: "A path's smallest link has MTU 1,400. How much TCP data fits in one packet, with no options?"
+choices:
+  - text: "1,360 bytes"
+    correct: true
+    why: "1,400 − 20 (IPv4) − 20 (TCP) = 1,360."
+  - text: "1,372 bytes"
+    why: "That's the ICMP budget: ICMP's header is 8 bytes, TCP's is 20."
+  - text: "1,460 bytes"
+    why: "That's for a 1,500-byte MTU. The smallest link on the path sets the limit."
+```
+
+## What goes wrong
+
+- **PMTUD black holes (RFC 2923):** If a firewall blocks all ICMP traffic, the router's Type 3 Code
+  4 "Fragmentation Needed" message never reaches the sender. Small packets (pings, TCP handshakes)
+  succeed, while large transfers silently stall.
+- **Refused vs timed out:** Receiving an instant TCP `RST` (or ICMP Port Unreachable for UDP) proves
+  the network delivered the packet and the service is not listening. A silent timeout points to a
+  routing break, a down host or a firewall dropping packets.
+- **Routing loops and TTL expiry:** If two routers point at each other for the same destination, a
+  packet bounces between them until TTL reaches zero and triggers ICMP Time Exceeded — loud in a
+  capture, and fatal to reachability.
+
+<details class="deeper"><summary>Going deeper: how operators live with PMTUD black holes</summary>
+
+Black holes are common enough that networks use three defences, usually together:
+
+1. **Let the message through.** Filtering all ICMP is the cause. RFC 4890 lists the ICMPv6 messages
+   a firewall must never drop, and the same reasoning applies to IPv4's Type 3, Code 4. Block echo
+   if you must, never "fragmentation needed".
+2. **Clamp the MSS.** A router at the narrow link rewrites the MSS option in every TCP `SYN` that
+   passes, for example from 1,460 down to 1,360 for a 1,400-byte tunnel. Both ends then send
+   segments that fit without ever needing PMTUD. Many home routers and VPN gateways do
+   this; it only helps TCP.
+3. **Probe from the sender.** Packetization Layer PMTUD (RFC 4821, RFC 8899) has the transport try
+   a larger size, watch whether it is acknowledged, and settle on what works, with no ICMP needed.
+   Linux can do this for TCP once it detects a black hole (`tcp_mtu_probing` = 1), and QUIC (originally Quick UDP Internet Connections) is
+   told to use it or classic PMTUD (RFC 9000 §14).
+
+The symptom to recognise: the TCP handshake and the first small exchanges work, then the
+connection stalls the moment a full-sized segment is sent. A capture on the sender shows the same
+large segment retransmitted again and again with no acknowledgement and no ICMP message.
+
+</details>
+
+Step through the first item on that list, a PMTUD black hole:
+
+```show
+title: A PMTUD black hole
+text: Same path, but a firewall rule on r2 drops every ICMP message. The client's DF-set packets are too big for the r1–r2 link.
+simplifies: The firewall is drawn on r2 and drops ICMP in both directions here; the black-hole effect only needs the Fragmentation Needed message to be lost on its way back.
+stage:
+  nodes:
+    client: {at: [40, 130], kind: host, label: 192.168.1.10}
+    r1: {at: [260, 130]}
+    r2: {at: [480, 130], label: r2 + firewall}
+    web: {at: [700, 130], kind: host, label: 198.51.100.10}
+  links: [{client-r1: MTU 1500}, {r1-r2: MTU 1400}, {r2-web: MTU 1500}]
+simulate:
+  - caption: The web server sends a big 1,500-byte reply with DF set. r2 can't fit it on the 1,400-byte link, so it drops it.
+    send: [{from: web, to: r2, label: "1500, DF=1", color: "#c2255c", drop: "too big, DF set"}]
+  - caption: r2 should tell the web server with ICMP Fragmentation Needed, but its own firewall blocks ICMP. The web server never learns the smaller MTU.
+    send: [{from: r2, to: web, label: "ICMP 3/4, MTU 1400", color: "#c92a2a", drop: ICMP blocked}]
+  - caption: The web server retransmits the same big packet, which is dropped again. Small packets like the handshake and pings work; large transfers stall forever.
+    send: [{from: web, to: r2, label: "1500, DF=1 (again)", color: "#c2255c", drop: "too big, DF set"}]
+```
+
+```quiz
+question: "SSH logs in fine, but listing a big directory hangs. Pings work. Which fault fits?"
+choices:
+  - text: "A PMTUD black hole: big DF-set packets are dropped and the ICMP Fragmentation Needed never gets back"
+    correct: true
+    why: "Small packets fit every link; only big ones hit the narrow link. Without the ICMP message the sender keeps resending the same too-big packet."
+  - text: "A routing loop"
+    why: "A loop would stop small packets too, with TTL expiry, so login and pings would fail."
+  - text: "Nothing is listening on the SSH port"
+    why: "Then login would be refused at once with a RST; here it works."
+```
+
+## Check your understanding
+
+1. A packet leaves a Linux host with TTL 64 and crosses three routers before reaching a server. What
+   TTL does the server see, and which fields in the Ethernet and IPv4 headers changed along the way?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   The server sees TTL 61 (64 − 3). On every hop, the Ethernet source and destination MAC addresses
+   were rewritten for the new link, and inside the IPv4 header only the TTL and the Header Checksum
+   changed. The source and destination IP addresses stayed the same end to end.
+
+   </details>
+
+2. A path has a bottleneck link with an MTU of 1,420 bytes. What is the largest ICMP payload and the
+   largest TCP payload (without IP or TCP options) that can cross it without fragmenting?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Subtract the headers from 1,420 bytes. For ICMP: 1,420 − 20 (IPv4) − 8 (ICMP) = 1,392 bytes. For
+   TCP: 1,420 − 20 (IPv4) − 20 (TCP) = 1,380 bytes.
+
+   </details>
+
+3. You try to connect to TCP port 8080 on a server. In test A the client immediately prints
+   "connection refused"; in test B it hangs for 30 seconds and times out. What happened on the wire
+   in each case?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   In test A, the server received the TCP SYN and replied immediately with a TCP RST because no
+   program was listening on port 8080. In test B, no reply ever came back — either the SYN was
+   dropped by a firewall or routing failed on the forward or return path.
+
+   </details>
+
+4. Why does Ethernet carry an EtherType field and IPv4 carry a Protocol field?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Each layer's header must tell the receiver which protocol is encapsulated inside its payload so
+   the receiver hands the bytes to the right parser — for example, `0x0800` tells Ethernet the
+   payload is IPv4, and Protocol `6` tells IPv4 the payload is TCP.
+
+   </details>
+
+## Where you'll see this
+
+- `basics-packets`: inspect Ethernet, IPv4, ICMP, TCP and UDP headers live, watch TTL step down
+  across two routers, trigger a TCP RST and measure a 1,400-byte bottleneck with PMTUD.
+- `basics-ethernet-arp`: examine the 14-byte Ethernet header, EtherType `0x0806` and MAC address
+  structure in detail.
+- `basics-ping-traceroute`: use TTL expiry (ICMP Type 11) and Port Unreachable (Type 3 Code 3) to
+  map a network path.
+- `tshoot-mtu-blackholes`: diagnose and fix a real PMTUD black hole.
+
+## Reference
+
+- [IEEE 802.3, Clause 3](https://standards.ieee.org/ieee/802.3/10422/): Ethernet frame format, length/type field, FCS.
+- [RFC 791 §3.1, §3.2](https://www.rfc-editor.org/rfc/rfc791#section-3.1): IPv4 header fields and fragmentation.
+- [RFC 1812 §5.3.1](https://www.rfc-editor.org/rfc/rfc1812#section-5.3.1): TTL decrement and ICMP Time Exceeded by routers.
+- [RFC 792](https://www.rfc-editor.org/rfc/rfc792): ICMP message types and codes (Destination Unreachable, Time Exceeded).
+- [RFC 768](https://www.rfc-editor.org/rfc/rfc768): the UDP header.
+- [RFC 9293 §3.1](https://www.rfc-editor.org/rfc/rfc9293#section-3.1): the TCP header format; §3.5 the three-way handshake; §3.10.7.1 RST for a closed port.
+- [RFC 6335 §6](https://www.rfc-editor.org/rfc/rfc6335#section-6): port number ranges.
+- [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191): Path MTU Discovery and the Next-Hop MTU field.
+- [RFC 2923](https://www.rfc-editor.org/rfc/rfc2923): TCP problems with PMTUD (black holes).
+- [RFC 8900](https://www.rfc-editor.org/rfc/rfc8900): IP fragmentation considered fragile.
+- [RFC 4821](https://www.rfc-editor.org/rfc/rfc4821) and [RFC 8899](https://www.rfc-editor.org/rfc/rfc8899): packetization-layer PMTUD.
+- [RFC 4890](https://www.rfc-editor.org/rfc/rfc4890): ICMPv6 messages firewalls should not filter.
+- [Linux ip-sysctl documentation](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_syn_retries` (default 6), `tcp_syn_linear_timeouts` (default 4) and `tcp_mtu_probing` (TCP header and black-hole folds).
+- [RFC 8200 §4.5](https://www.rfc-editor.org/rfc/rfc8200#section-4.5): in IPv6, fragmentation is performed only by the source (fragmentation fold).
+- [RFC 9000 §14](https://www.rfc-editor.org/rfc/rfc9000#section-14): QUIC datagram size, DPLPMTUD or PMTUD; [Roskind, QUIC: Quick UDP Internet Connections (2012–2013)](https://docs.google.com/document/d/1RNHkx_VvKWyWg6Lr8SZ-saqsQx7rFV-ev2jRFUoVD34/mobilebasic): the original name (black-hole fold).
+- [Cisco, Ethernet MTU and TCP MSS Adjustment Concept for PPPoE](https://www.cisco.com/c/en/us/support/docs/ip/transmission-control-protocol-tcp/200932-Ethernet-MTU-and-TCP-MSS-Adjustment-Conc.html): MSS clamping on a router (`ip tcp adjust-mss` on Cisco IOS) rewrites the MSS in passing SYNs (black-hole fold).

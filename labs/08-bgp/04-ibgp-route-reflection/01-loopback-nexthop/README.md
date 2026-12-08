@@ -1,0 +1,349 @@
+# Loopback iBGP sessions and the NEXT_HOP preservation rule
+
+## Scenario
+
+You operate transit backbone **Autonomous System (AS) 65000** running FRRouting (FRR) 10.4 across three Provider Edge (PE) routers (`pe1`, `pe2`, `pe3`) and one dedicated Route Reflector (RR) (`rr1`), with Customer Edge (CE) routers `ce1` (AS 65101) and `ce3` (AS 65103) already peering over External Border Gateway Protocol (eBGP). Intermediate System to Intermediate System (IS-IS) Level 2 is converged inside AS 65000 (metric `10` on `pe1–pe2–pe3`, metric `100` to `rr1`), but no Internal Border Gateway Protocol (iBGP) exists yet. Your job is to bring up loopback-sourced iBGP sessions to `rr1` and watch what happens to eBGP `NEXT_HOP` addresses.
+
+| Node | Role / AS | Loopback | Interfaces |
+|---|---|---|---|
+| `rr1` | Route reflector, AS 65000 | `10.255.0.10/32` | `eth1` `10.1.1.1/31` → `pe1`, `eth2` `10.1.2.1/31` → `pe2`, `eth3` `10.1.3.1/31` → `pe3` |
+| `pe1` | West PE, AS 65000 | `10.255.0.1/32` | `eth1` `10.1.1.0/31` → `rr1`, `eth2` `10.1.12.0/31` → `pe2`, `eth3` `172.31.1.0/31` → `ce1` |
+| `pe2` | Transit PE, AS 65000 | `10.255.0.2/32` | `eth1` `10.1.2.0/31` → `rr1`, `eth2` `10.1.12.1/31` → `pe1`, `eth3` `10.1.23.0/31` → `pe3` |
+| `pe3` | East PE, AS 65000 | `10.255.0.3/32` | `eth1` `10.1.3.0/31` → `rr1`, `eth2` `10.1.23.1/31` → `pe2`, `eth3` `172.31.3.0/31` → `ce3` |
+| `ce1`, `ce3` | Customers, AS 65101 / 65103 | `172.16.1.1/32`, `.3.1/32` | `eth1` `172.31.1.1/31` → `pe1`, `172.31.3.1/31` → `pe3` |
+
+## Concepts for this lab
+
+Inside a single Autonomous System (AS), networks split routing into two layers. An Interior Gateway Protocol (IGP) such as Intermediate System to Intermediate System (IS-IS) or Open Shortest Path First (OSPF) carries only internal links and `/32` router **loopbacks**, converging fast on topology changes. **Internal BGP (iBGP)** runs on top between those loopbacks to carry external customer and Internet prefixes across the AS.
+
+Why not simply redistribute external prefixes into IS-IS? Link-state IGPs flood every topology change to every router and recompute Shortest Path First (SPF) whenever a prefix flaps. Carrying hundreds of thousands of Internet routes inside IS-IS would overwhelm router Central Processing Units (CPUs) — and IGPs cannot carry BGP policy attributes such as `AS_PATH`, `LOCAL_PREF`, or communities. Keeping the IGP small and letting iBGP transport external prefixes solves both problems.
+
+Unlike External BGP (eBGP), whose Transmission Control Protocol (TCP) port `179` sessions normally cross a single physical link with Internet Protocol (IP) Time to Live (TTL) `1`, iBGP peers are routinely multiple hops apart (using a default TTL of `255`). Peering between `/32` loopbacks keeps the TCP session alive even if a physical link fails, because IS-IS reroutes loopback packets over another path. Both ends must configure `update-source lo` (on SR Linux, `transport local-address <lo-ip>`): without it, `pe1` stamps its outgoing physical interface IP (`10.1.1.0`) as the TCP source when connecting to `10.255.0.10`, and `rr1` — expecting `10.255.0.1` — refuses the connection, because it comes from an address that is not a configured neighbor. Unlike eBGP, iBGP does **not** enforce Request for Comments (RFC) 8212 default-deny, so peers exchange routes immediately without explicit policies.
+
+Two RFC 4271 rules interact to create the central surprise of this lab:
+
+- **`NEXT_HOP` preservation (RFC 4271 §5.1.3):** When a border router (`pe1`) advertises an eBGP-learned route (`172.16.1.1/32` from `ce1`) to an iBGP peer (`rr1`), it leaves `NEXT_HOP` set to the external peer's address (`172.31.1.1`). At the same time, because the update stays inside AS `65000`, `pe1` does **not** prepend `65000` to `AS_PATH` (it stays `[65101]`) and attaches the iBGP-only `LOCAL_PREF` attribute (default `100`).
+- **Phase 2 next-hop resolvability (RFC 4271 §9.1.2.1):** Before a route can compete in best-path selection, the receiving router must have a valid route to `NEXT_HOP` in its routing table. If `172.31.1.0/31` is absent from IS-IS, `rr1` cannot reach `172.31.1.1`, so it marks the route **`inaccessible`** (`invalid`) and excludes it from best-path selection.
+
+```mermaid
+sequenceDiagram
+  participant ce1 as ce1 (AS 65101)
+  participant pe1 as pe1 (AS 65000)
+  participant rr1 as rr1 (AS 65000)
+  ce1->>pe1: eBGP UPDATE 172.16.1.1/32<br/>AS=[65101] NH=172.31.1.1
+  pe1->>rr1: iBGP UPDATE 172.16.1.1/32<br/>AS=[65101] LP=100 NH=172.31.1.1
+  Note over rr1: Lookup 172.31.1.1 in IS-IS -> MISS<br/>Mark path inaccessible (no best path)
+```
+
+In `show bgp ipv4 unicast 172.16.1.1/32` on `rr1`, this failure is unmistakable: the header reports `Paths: (1 available, no best path)`, and the path line prints `172.31.1.1 (inaccessible, import-check enabled)` alongside `invalid, internal`. The route sits in `Adj-RIB-In` waiting for `172.31.1.1` to become reachable — or for `pe1` to rewrite the next hop.
+
+Why did RFC 4271 design `NEXT_HOP` preservation this way instead of rewriting it on every iBGP hop? On a multi-access broadcast segment — such as an Internet Exchange Point (IXP) Local Area Network (LAN) where an internal router and an external peer share the same subnet — preserving the external peer's `NEXT_HOP` lets internal routers forward packets **directly** to the external peer in one hop rather than taking an extra detour through the border router that advertised the route. On point-to-point customer links like `pe1–ce1`, however, no other router in AS `65000` sits on `172.31.1.0/31`, so preservation leaves internal peers unable to resolve the next hop until you either carry the `/31` passively in IS-IS or configure `next-hop-self` (the subject of the next lab).
+
+Notice also how iBGP interacts with the underlying IGP during forwarding: even when a `NEXT_HOP` *is* reachable, BGP only provides the **recursive** target (a loopback or peering IP). The router then consults IS-IS to find the actual outgoing physical interface and directly connected neighbor IP, and installs that resolved next hop into the Forwarding Information Base (FIB).
+
+On FRRouting (FRR), Zebra Next-Hop Tracking (NHT) would normally resolve unknown next hops through a container's default route (`0.0.0.0/0` on `eth0`), so the starting configs include `no ip nht resolve-via-default` to preserve realistic backbone behaviour. For the complete iBGP and route-reflection model, see `bgp-reading-ibgp-and-best-path`.
+
+## Before you start
+
+- `bgp-ebgp-fundamentals-import-rfc8212`: Border Gateway Protocol (BGP) sessions, Routing Information Bases (RIBs), and eBGP policies.
+- `isis-fundamentals-wide-metrics-steering`: IS-IS Level 2 reachability and metrics.
+
+## Loopback peering and `NEXT_HOP` preservation
+
+Inside an AS, routers are often several hops apart with redundant links. If two iBGP routers peered over a physical interface address, one link flap would tear down their Transmission Control Protocol (TCP) session even while an alternate path remained up.
+
+Instead, iBGP speakers peer between `/32` **loopbacks** kept reachable by the Interior Gateway Protocol (IGP — IS-IS here). It's like calling a mobile number instead of one desk phone: if one line fails, the call routes around it. You must still set `update-source lo`, or the router stamps its physical interface Internet Protocol (IP) as the TCP source and the peer refuses the session.
+
+Here is why the loopback helps, on this lab's routers. `pe1` normally reaches `rr1` on its direct link, and IS-IS also knows a longer way round through `pe2`:
+
+```show
+title: A loopback session rides out a link failure
+text: Simulated. What would happen to the pe1–rr1 session if the direct link failed after Task 1.
+start:
+  ports: {pe1:eth1: {text: "iBGP lo→lo", tone: ok}}
+simulate:
+  - caption: pe1's KEEPALIVEs have source address 10.255.0.1 and destination 10.255.0.10, both loopbacks. IS-IS sends them on the direct pe1–rr1 link.
+    send: [{from: pe1, to: rr1, label: "KEEPALIVE .1 → .10", color: "#1c7ed6"}]
+  - caption: The pe1–rr1 link fails. Neither loopback lived on that link, so both addresses still exist.
+    links: {pe1:eth1: down}
+    ports: {pe1:eth1: null}
+  - caption: IS-IS reconverges through pe2, well inside the BGP hold time, and the next KEEPALIVE takes the new path. The TCP session, and every route it carries, stays up.
+    send: [{path: [pe1, pe2, rr1], label: "KEEPALIVE .1 → .10", color: "#1c7ed6"}]
+    ports: {pe1:eth2: {text: "iBGP still up", tone: ok}}
+  - caption: Had the session been between interface addresses 10.1.1.0 and 10.1.1.1, those addresses would have gone with the link, and the session with them.
+    links: {pe1:eth1: up}
+```
+
+Once the session comes up, Request for Comments (RFC) 4271 §5.1.3 trips up almost every newcomer: when `pe1` passes an eBGP route (`172.16.1.1/32` from `ce1`) into iBGP, it **preserves `NEXT_HOP`** as `172.31.1.1` (`ce1`'s interface).
+
+```mermaid
+flowchart LR
+  CE1["ce1<br/>172.31.1.1"] -->|"eBGP: NH=172.31.1.1"| PE1["pe1"]
+  PE1 -->|"iBGP: NH stays 172.31.1.1"| RR1["rr1<br/>172.31.1.1 unknown<br/>in IS-IS → invalid"]
+```
+
+It's like a delivery slip saying "drop at Joe's loading dock": obvious to `pe1` next door to Joe, useless to `rr1` across town because `172.31.1.0/31` is not in AS 65000's IS-IS table. `rr1` marks the route **inaccessible** and excludes it from best-path selection (RFC 4271 §9.1.2.1).
+
+First confirm the starting state on `pe1`: IS-IS reaches `pe3` via `pe2` (`10.1.12.1`), and `pe1` holds `ce1`'s prefixes:
+
+```on:pe1
+show ip route isis
+show bgp ipv4 unicast
+```
+
+Step through what Task 1 will build: three loopback sessions to `rr1`, then the first UPDATE messages, whose `NEXT_HOP` `rr1` can't reach:
+
+```show
+title: Loopback iBGP session setup and eBGP UPDATE to rr1
+text: Simulate shows loopback-sourced iBGP sessions establishing between pe1/pe2/pe3 and rr1, followed by pe1 sending 172.16.1.1/32 with NEXT_HOP 172.31.1.1.
+live: {link: "pe1:eth1", filter: "tcp port 179", match: "OPEN|UPDATE|KEEPALIVE", label: "iBGP", color: "#1c7ed6"}
+simulate:
+  - caption: Each PE opens its session with source address on its own loopback (update-source lo) and destination address 10.255.0.10, rr1's loopback. IS-IS knows every loopback, so the OPENs reach rr1. All four routers are in AS 65000, so these are iBGP sessions.
+    send:
+      - {from: pe1, to: rr1, label: "iBGP OPEN (lo .1 → .10)", color: "#1c7ed6", pdu: {proto: BGP OPEN, Source IP: 10.255.0.1, Destination IP: 10.255.0.10, My AS: "65000"}}
+      - {from: pe2, to: rr1, label: "iBGP OPEN (lo .2 → .10)", color: "#1c7ed6", at: 0.2, pdu: {proto: BGP OPEN, Source IP: 10.255.0.2, Destination IP: 10.255.0.10, My AS: "65000"}}
+      - {from: pe3, to: rr1, label: "iBGP OPEN (lo .3 → .10)", color: "#1c7ed6", at: 0.4, pdu: {proto: BGP OPEN, Source IP: 10.255.0.3, Destination IP: 10.255.0.10, My AS: "65000"}}
+  - caption: pe1 passes ce1's route into iBGP. RFC 4271 says an iBGP speaker keeps NEXT_HOP as it is, so the UPDATE still names ce1's interface address 172.31.1.1.
+    send:
+      - {from: pe1, to: rr1, label: "UPDATE 172.16.1.1/32 NH=172.31.1.1", color: "#c92a2a", pdu: {proto: BGP UPDATE, NLRI: 172.16.1.1/32, AS_PATH: "65101", NEXT_HOP: 172.31.1.1}, tag: [NLRI, NEXT_HOP]}
+  - caption: pe3 does the same with ce3's route, NEXT_HOP 172.31.3.1.
+    send:
+      - {from: pe3, to: rr1, label: "UPDATE 172.16.3.1/32 NH=172.31.3.1", color: "#c92a2a", pdu: {proto: BGP UPDATE, NLRI: 172.16.3.1/32, AS_PATH: "65103", NEXT_HOP: 172.31.3.1}, tag: [NLRI, NEXT_HOP]}
+  - caption: rr1 looks each NEXT_HOP up in its routing table. The 172.31 links between PEs and CEs aren't in IS-IS, so both routes are marked inaccessible and can't be chosen as best.
+    ports:
+      rr1:eth1: {text: NH unreachable, tone: bad}
+      rr1:eth3: {text: NH unreachable, tone: bad}
+```
+
+**Predict:** Once the iBGP sessions come up without `next-hop-self`, what will `show bgp ipv4 unicast 172.16.1.1/32` display on `rr1`? Will `rr1` select a best path?
+
+**Task 1.** Configure loopback-sourced iBGP sessions (AS 65000, `update-source lo`) between `rr1` and all three PEs (`pe1`, `pe2`, `pe3`). Do **not** add `next-hop-self` or `route-reflector-client` yet:
+
+```on:rr1
+configure terminal
+router bgp 65000
+ neighbor CLIENTS peer-group
+ neighbor CLIENTS remote-as 65000
+ neighbor CLIENTS update-source lo
+ neighbor 10.255.0.1 peer-group CLIENTS
+ neighbor 10.255.0.2 peer-group CLIENTS
+ neighbor 10.255.0.3 peer-group CLIENTS
+exit
+end
+```
+
+Configure the matching `RR` peer-group on `pe1`, `pe2`, and `pe3`:
+
+```on:pe1
+configure terminal
+router bgp 65000
+ neighbor RR peer-group
+ neighbor RR remote-as 65000
+ neighbor RR update-source lo
+ neighbor 10.255.0.10 peer-group RR
+exit
+end
+```
+
+```on:pe2
+configure terminal
+router bgp 65000
+ neighbor RR peer-group
+ neighbor RR remote-as 65000
+ neighbor RR update-source lo
+ neighbor 10.255.0.10 peer-group RR
+exit
+end
+```
+
+```on:pe3
+configure terminal
+router bgp 65000
+ neighbor RR peer-group
+ neighbor RR remote-as 65000
+ neighbor RR update-source lo
+ neighbor 10.255.0.10 peer-group RR
+exit
+end
+```
+
+Inspect the iBGP sessions and `172.16.1.1/32` on `rr1`:
+
+```on:rr1
+show bgp ipv4 unicast summary
+show bgp ipv4 unicast 172.16.1.1/32
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    show bgp ipv4 unicast summary
+    show bgp ipv4 unicast 172.16.1.1/32
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
+junos:
+  cmd: |
+    show bgp summary
+    show route protocol bgp 172.16.1.1/32 detail
+  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+```
+
+All three sessions reach `Established`, yet `172.16.1.1/32` has **no best path**:
+
+```text
+BGP routing table entry for 172.16.1.1/32, version 1
+Paths: (1 available, no best path)
+  Not advertised to any peer
+  65101
+    172.31.1.1 (inaccessible, import-check enabled) from 10.255.0.1 (10.255.0.1)
+      Origin IGP, metric 0, localpref 100, invalid, internal
+```
+
+Read every line of that FRR entry: `version 1` is the RIB generation counter; `no best path` means zero candidates passed Phase 2; `65101` is the `AS_PATH`; `172.31.1.1 (inaccessible, import-check enabled)` shows the preserved eBGP `NEXT_HOP` failed IGP lookup (the `import-check enabled` part only reports that the instance's `bgp network import-check` setting is on, which FRR prints beside every inaccessible next hop; it isn't the cause); `from 10.255.0.1 (10.255.0.1)` is the sending iBGP peer's IP and Router ID; and `localpref 100, invalid, internal` confirms the route arrived via iBGP with default `LOCAL_PREF` (`100`) but was disqualified as `invalid`.
+
+### What happened
+
+`pe1` advertised `172.16.1.1/32` to `rr1` without any explicit policy because RFC 8212 default-deny applies only to eBGP, never iBGP. Per RFC 4271 §5.1.3, `pe1` left `NEXT_HOP` set to `172.31.1.1`. When `rr1` looked up `172.31.1.1` in IS-IS (RFC 4271 §9.1.2.1), the lookup failed, so `rr1` flagged the path `invalid` and `inaccessible`.
+
+```show
+title: Why rr1 has no best path for 172.16.1.1/32
+text: Simulated, in the order this lab produced it.
+tables:
+  "rr1: 172.16.1.1/32":
+    columns: [NEXT_HOP, IS-IS route, status]
+    rows: []
+simulate:
+  - caption: ce1 announces 172.16.1.1/32 over eBGP. eBGP sets NEXT_HOP to ce1's own address, 172.31.1.1.
+    send: [{from: ce1, to: pe1, label: "UPDATE NH 172.31.1.1", color: "#2b8a3e"}]
+  - caption: pe1 passes it to rr1 over iBGP. No policy is needed on iBGP, and NEXT_HOP stays 172.31.1.1.
+    send: [{from: pe1, to: rr1, label: "UPDATE NH 172.31.1.1", color: "#2b8a3e"}]
+  - caption: rr1 looks up 172.31.1.1 in its routing table. IS-IS doesn't carry the ce1–pe1 link, so there's no route, and the path is marked inaccessible before best-path starts.
+    ports: {rr1:eth1: {text: "NH inaccessible", tone: bad}}
+    tables: {"rr1: 172.16.1.1/32": {set: [["172.31.1.1", "no", "invalid, no best path"]]}}
+  - caption: With no best path, rr1 has nothing to advertise. pe2 and pe3 never hear of 172.16.1.1/32.
+    send: [{from: rr1, to: pe3, label: "172.16.1.1/32", color: "#c92a2a", drop: "no best path"}]
+```
+
+<details class="deeper"><summary>Going deeper: FRR Next-Hop Tracking and vendor syntax</summary>
+
+**FRR `no ip nht resolve-via-default`:** FRR 10.4 with `frr defaults traditional` enables Zebra Next-Hop Tracking (NHT) resolution through a default route (`ip nht resolve-via-default`). Because containers receive a Docker management default route (`0.0.0.0/0 via eth0`), FRR would falsely resolve `172.31.1.1` out `eth0` unless `no ip nht resolve-via-default` is configured (included in the starting configs). SR Linux avoids this by isolating management into a separate `mgmt` network-instance.
+
+**Loopback source syntax:** SR Linux uses `transport local-address <lo-ip>` instead of FRR's `update-source lo`.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: how FRR tracks and resolves BGP next hops</summary>
+
+FRR splits the work between two daemons. `bgpd` runs BGP; `zebra` owns the routing table and talks
+to the Linux kernel. `bgpd` doesn't look next hops up itself:
+
+1. **Register.** For every distinct `NEXT_HOP` it has received (`172.31.1.1`, later `10.255.0.1`),
+   `bgpd` asks `zebra` to *track* it. Hundreds of thousands of prefixes usually share a handful of
+   next hops, so this is a short list.
+2. **Resolve.** `zebra` finds the longest-prefix match for that address among routes from other
+   protocols (IS-IS, connected, static) and replies with the result: reachable or not, the IGP
+   metric, and the real outgoing interfaces.
+3. **Notify.** Whenever that answer changes (an IS-IS route appears, disappears, or its metric
+   moves) `zebra` tells `bgpd`, which re-evaluates every path using that next hop at once: valid or
+   `inaccessible`, and with which IGP cost for best-path step 7.
+
+`show bgp nexthop` on FRR lists the tracked next hops with their state and resolving interface.
+
+**Resolving through a default route.** By the RFC, any route that covers the next hop will do, a
+default route included. That is dangerous in a backbone: a default route would make *every* next
+hop look reachable, including ones that died, so traffic would be sent towards a dead exit. FRR
+therefore lets you forbid it (`no ip nht resolve-via-default`, used in this lab's starting configs
+because containers have a management default route).
+
+**Never resolve a next hop through BGP itself.** If the only route to `10.255.0.1` were a BGP route
+whose own next hop was `10.255.0.1`, resolution would chase its tail. That **recursive routing
+loop** can happen when a loopback is advertised into BGP and the BGP copy wins over the IGP copy
+in the routing table. Keep loopbacks in the IGP only.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: what changes, and what doesn't, when a route crosses iBGP</summary>
+
+When `pe1` passes `ce1`'s route to `rr1`, RFC 4271 fixes what happens to each attribute:
+
+| Attribute | On iBGP | Why |
+|---|---|---|
+| `AS_PATH` | unchanged, `65101` | the route hasn't left AS 65000 |
+| `NEXT_HOP` | unchanged, `172.31.1.1` | lets routers on a shared segment forward straight to the external router |
+| `LOCAL_PREF` | added (FRR default `100`) | iBGP is where the AS-wide preference travels; eBGP never carries it |
+| Multi-Exit Discriminator (MED) | passed on if received from `ce1` | so every router in the AS can compare the neighbor's request |
+| `ORIGIN` | unchanged | it records how the route first entered BGP |
+
+**Source address and TTL.** iBGP packets are sent with a normal Time to Live (FRR uses 255), since
+the peer is several hops away; eBGP needs `ebgp-multihop` to do the same. `update-source lo` chooses
+the source address of the TCP connection this router *opens*. A connection is accepted only if its
+source matches a configured neighbor, so with `update-source` on one side only, only the connections
+that side opens can succeed: the session comes up only when that side dials, and the other side's
+attempts are refused. Configure it on both ends so either direction works.
+
+</details>
+
+```quiz
+question: "On `rr1`, `172.16.1.1/32` shows `172.31.1.1 (inaccessible)` and `no best path`. What exactly is missing?"
+choices:
+  - text: "An import policy on `rr1` for iBGP routes"
+    why: "RFC 8212's default-deny applies only to eBGP. The route did arrive in `rr1`'s table; it's the next hop that fails."
+  - text: "A route to `172.31.1.1` in `rr1`'s routing table"
+    correct: true
+    why: "`pe1` kept ce1's NEXT_HOP, and IS-IS doesn't carry the ce1–pe1 link, so `rr1` can't resolve it and the path is invalid."
+  - text: "An eBGP session between `rr1` and `ce1`"
+    why: "`rr1` never needs to talk to `ce1`. It needs a reachable NEXT_HOP, which `next-hop-self` on `pe1` provides in the next lab."
+```
+
+```quiz
+question: "Why must each router set `update-source lo` for its loopback iBGP session?"
+choices:
+  - text: "Otherwise the TCP packets carry the egress interface's address, which doesn't match the neighbor address the peer expects"
+    correct: true
+    why: "`rr1` is configured with neighbor `10.255.0.1`. A connection whose source is `10.1.1.0` looks like a stranger, and `rr1` refuses it."
+  - text: "Otherwise IS-IS won't carry the loopback"
+    why: "IS-IS advertises the loopback regardless. update-source only chooses the source address of the BGP session's packets."
+  - text: "Loopbacks are the only interfaces that can run TCP"
+    why: "Any interface address can source TCP. The loopback is chosen because it doesn't depend on any one link."
+```
+
+```quiz
+question: "If the `pe1–rr1` link failed, what would happen to their loopback iBGP session?"
+choices:
+  - text: "It would drop at once and only return when the link is repaired"
+    why: "That's what happens to a session between interface addresses. Loopbacks don't belong to the failed link."
+  - text: "It would stay up: IS-IS would reroute the session's packets through `pe2`"
+    correct: true
+    why: "IS-IS converges much faster than the BGP hold time expires, so the session never notices."
+  - text: "It would move to `pe2`'s session instead"
+    why: "Sessions don't move between peers. The same TCP connection between `10.255.0.1` and `10.255.0.10` just takes a different path."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check bgp-ibgp-route-reflection-loopback-nexthop
+```
+
+## Security lens
+
+- Because iBGP sessions run across multiple internal hops, an attacker who compromises a transit link or injects a rogue route into the IGP can intercept or reset loopback-to-loopback TCP port 179 sessions.
+- Without authentication on iBGP, a rogue router inside the AS can inject bogus internal routes with high `LOCAL_PREF` and hijack traffic across the entire backbone.
+- Notice it: verify expected iBGP peers and uptime with `show bgp ipv4 unicast summary`.
+- Stop it: authenticate iBGP sessions with TCP Message Digest 5 (TCP-MD5) or TCP Authentication Option (TCP-AO) and protect the IGP with IS-IS cryptographic authentication.
+
+## Further consideration
+
+1. Another way to make `172.31.1.1` reachable is to add `pe1`'s customer-facing link `172.31.1.0/31` as a passive IS-IS interface. Why do large Internet Service Providers (ISPs) prefer `next-hop-self` over carrying every customer peering `/31` in their IGP?
+2. Why does RFC 8212 require explicit import and export policies on eBGP sessions but leave iBGP sessions open by default?
+
+## Reference
+
+- [RFC 4271 §5.1.3 & §9.1.2.1](https://www.rfc-editor.org/rfc/rfc4271#section-5.1.3): `NEXT_HOP` preservation across iBGP and route resolvability
+- [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `update-source`, `ip nht resolve-via-default`
+- [Nokia SR Linux 25.10 BGP Documentation](https://documentation.nokia.com/srlinux/): `transport local-address`
+- [FRR source, bgpd/bgp_route.c](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_route.c): `(inaccessible, import-check enabled)` output; [FRR BGP documentation, `bgp network import-check`](https://docs.frrouting.org/en/latest/bgp.html): on by default since 7.4
+- [FRR source, bgpd/bgpd.c and bgpd/bgpd.h](https://github.com/FRRouting/frr/tree/stable/10.4/bgpd): iBGP TTL 255 (`MAXTTL`), `BGP_DEFAULT_LOCAL_PREF 100` (Going deeper)
+- [FRR documentation: Next-Hop Tracking](https://docs.frrouting.org/en/latest/zebra.html): `ip nht resolve-via-default` and how zebra resolves next hops (Going deeper)
+- [RFC 4271 §5.1.2–5.1.5](https://www.rfc-editor.org/rfc/rfc4271#section-5.1.2): attribute handling on iBGP (Going deeper)

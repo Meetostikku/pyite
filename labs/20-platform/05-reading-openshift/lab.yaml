@@ -1,0 +1,12 @@
+type: reading
+title: "OpenShift networking"
+level: expert
+duration: 35
+tags: [openshift, kubernetes, ovn-kubernetes, ovn, open-vswitch, geneve, routes, haproxy, egress-ip, multus]
+summary: How Red Hat OpenShift builds its cluster network with OVN-Kubernetes and Open vSwitch, publishes applications with Routes, gives namespaces fixed egress IP addresses, and where it differs from the upstream Kubernetes you built in platform-kubernetes.
+objectives:
+  - Describe the OVN logical topology OVN-Kubernetes builds (node switches, cluster router, gateway routers) and the Open vSwitch bridges that carry it
+  - Trace a pod-to-pod packet across nodes through Geneve encapsulation and explain the 100-byte MTU overhead
+  - Explain how a Route is served by the HAProxy ingress controller and compare edge, passthrough and re-encrypt TLS termination
+  - Explain how an EgressIP and an EgressFirewall change the source address and the allowed destinations of pod traffic leaving the cluster
+  - List the networking differences between OpenShift and upstream Kubernetes and the oc commands that show each one

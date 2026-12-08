@@ -1,0 +1,478 @@
+# The handshake and what it agrees
+
+## Scenario
+
+The chat connection from the last lab is open. Before it carried a single byte, `client` and
+`server` exchanged three packets to set it up. In this lab you capture those three packets and read
+what the two ends agreed.
+
+## Concepts for this lab
+
+In `tcp-connections-sockets` you saw that each Transmission Control Protocol (TCP) conversation gets
+its own socket identified by a 4-tuple (for the full overview, see `tcp-primer`). Before any
+application byte can cross that socket, both endpoints must synchronise their byte counters and
+negotiate capabilities using the **three-way handshake** (Request for Comments (RFC) 9293 §3.5).
+
+### Why three packets, not two?
+
+A two-packet handshake ("hello" / "hello back") proves the client can reach the server, but does not
+prove to the server that the client received the server's reply — or that the client's address wasn't
+forged. The third packet (`ACK`) closes the loop:
+
+1. **Client sends `SYN` (`seq = x`):** moves from `CLOSED` to `SYN-SENT`, announcing its random
+   32-bit **Initial Sequence Number (ISN)** `x` and the TCP options it supports.
+2. **Server sends `SYN-ACK` (`seq = y, ack = x + 1`):** moves from `LISTEN` to `SYN-RECEIVED`,
+   confirming it heard `x` (the `SYN` flag consumes 1 sequence number, hence `x + 1`), announcing its
+   own random ISN `y`, and echoing only the options *both* sides support.
+3. **Client sends `ACK` (`seq = x + 1, ack = y + 1`):** moves to `ESTABLISHED`; when the server
+   receives this `ACK`, it also moves to `ESTABLISHED`.
+
+<details class="deeper"><summary>Going deeper: lost handshake packets, retry timers and the half-open entry</summary>
+
+Any of the three packets can be lost, and each loss is repaired by a different side.
+
+| Lost | Who notices | What happens (Linux defaults) |
+|---|---|---|
+| SYN | client: no SYN-ACK arrives | on this lab's kernel (6.8): resends the SYN 1 s apart `tcp_syn_linear_timeouts` = 4 times, then `tcp_syn_retries` = 6 more times with waits of 1, 2, 4, 8, 16 and 32 s, giving up about 131 s after the first try |
+| SYN-ACK | both: client hears nothing, server gets no ACK | client resends its SYN; server also resends the SYN-ACK on its own timer, `tcp_synack_retries` = 5 retries (about 63 s) |
+| final acknowledgement (ACK) | server: it stays in SYN-RECEIVED | client is already ESTABLISHED and may send data; the first data segment carries the same ACK number, so the server completes the handshake from that |
+
+The initial timeout of 1 second comes from RFC 6298 §2.1, because no round-trip time (RTT) sample
+exists yet. The handshake round trip then becomes the first RTT sample. That's also why a single
+lost SYN adds a full second before the connection opens.
+
+On the server, a connection in SYN-RECEIVED isn't a full socket. Linux stores it as a small
+**request socket** (`struct request_sock`, about 304 bytes according to the kernel's
+`tcp_max_syn_backlog` documentation) hanging off the listener; only when
+the final ACK arrives does it build the full socket with buffers and congestion state. That keeps a
+flood of SYNs cheap, up to a point the SYN-cookies lab explores.
+
+</details>
+
+The third packet also protects against an old, delayed `SYN` from a connection that no longer
+exists (RFC 9293 §3.5). The card plays that case.
+
+```show
+title: Why the client gets the last word
+text: Simulated. Step through an old duplicate SYN reaching server long after its connection ended.
+start:
+  ports: {server:eth1: {text: LISTEN, tone: info}}
+simulate:
+  - caption: A SYN client sent minutes ago, for a connection it has since abandoned, has been sitting in a queue somewhere. It finally reaches server, with an old ISN, call it z.
+    send:
+      - {path: [r2, server], label: "old SYN seq=z", color: "#868e96"}
+  - caption: server can't tell it is old, so it answers as usual with a SYN-ACK acknowledging z+1 and moves to SYN-RECEIVED.
+    send:
+      - {path: [server, r2, r1, client], label: "SYN-ACK ack=z+1", color: "#1c7ed6"}
+    ports: {server:eth1: {text: SYN-RECEIVED, tone: warn}}
+  - caption: client has no connection waiting on that number, so the SYN-ACK makes no sense to it. It answers with a RST instead of the ACK.
+    send:
+      - {path: [client, r1, r2, server], label: RST, color: "#c92a2a"}
+  - caption: server drops the half-open connection. With only two packets, server would have opened a connection nobody wanted; the third packet is the client confirming it really asked.
+    ports: {server:eth1: {text: LISTEN, tone: info}}
+```
+
+### Random Initial Sequence Numbers
+
+Every connection picks a cryptographic pseudo-random ISN (RFC 9293 §3.4.1, originally RFC 6528)
+rather than starting at 0. That serves two purposes: it prevents delayed duplicate packets from a
+previous connection on the same 4-tuple from falling inside the new connection's receive window, and
+it stops off-path attackers from guessing sequence numbers to hijack or inject data into a session.
+
+<details class="deeper"><summary>Going deeper: how random, and how blind an attacker is</summary>
+
+RFC 9293 §3.4.1 (from RFC 6528) builds the ISN from a clock that ticks every 4 microseconds plus a
+keyed hash of the 4-tuple. Linux uses a SipHash of the 4-tuple with a secret chosen at boot, plus a
+clock in 64-nanosecond ticks. The hash makes the number unpredictable to anyone without the secret;
+the clock makes two connections on the same 4-tuple start in increasing order, which helps the
+TIME-WAIT logic in the closing lab.
+
+To inject data, a blind attacker needs a sequence number inside the receive window. With a 64 kilobyte (KB)
+window, a random guess lands in the window about once in 65,536 tries (2³² / 2¹⁶), which is
+feasible on a fast link; that's why RFC 5961 later made a reset (RST) or SYN need an *exact*
+sequence number, as the closing lab shows. Knowing the client's ephemeral port is part of the
+puzzle too, which is why ports are randomised as well.
+
+</details>
+
+```show
+title: A stray segment from an earlier connection
+text: Simulated. Step through why a random ISN keeps old data out of a new connection on the same four numbers.
+tables:
+  "server: what it accepts":
+    columns: [connection, byte numbers it accepts]
+    rows: []
+simulate:
+  - caption: Connection A, client port 48234 to server port 7000, sends data near sequence 1,000,000. One segment is delayed in a queue and the connection closes without it.
+    send:
+      - {path: [client, r1, r2], label: "seq 1,000,500 (delayed)", color: "#868e96"}
+    ports: {r2:eth1: {text: 1 delayed, tone: warn}}
+  - caption: Later client reuses the same four numbers for connection B. Its ISN is random, 3,767,359,610 this time, so B's bytes are numbered in a completely different place.
+    send:
+      - {path: [client, r1, r2, server], label: "SYN seq=3,767,359,610", color: "#1c7ed6"}
+    tables: {"server: what it accepts": {set: [[B, "around 3,767,359,611"]]}}
+  - caption: The delayed segment from A finally arrives. Its sequence number is nowhere near B's receive window, so server discards it instead of mixing old bytes into B's stream.
+    send:
+      - {path: [r2, server], label: "seq 1,000,500", color: "#868e96", drop: outside window}
+    ports: {r2:eth1: null}
+```
+
+### TCP options negotiated in the handshake
+
+The base TCP header is 20 bytes; up to 40 additional bytes carry **options** encoded as
+Kind-Length-Value records (padded to 4-byte multiples with single-byte `nop` options). Options that
+change connection behaviour are negotiated **only in `SYN` and `SYN-ACK`** — if either side omits an
+option, it is disabled for the entire lifetime of the connection:
+
+```figure
+type: header
+title: Typical Linux TCP SYN options (20 bytes total)
+fields:
+  - {name: MSS Kind, bits: 8, value: 2, short: Kind, about: "Maximum Segment Size option (RFC 9293 §3.2)"}
+  - {name: Length, bits: 8, value: 4, short: Len, about: "Total option length in bytes"}
+  - {name: Maximum Segment Size, bits: 16, short: MSS, highlight: true, about: "Largest payload this side accepts"}
+  - {name: SACK-Permitted Kind, bits: 8, value: 4, short: Kind, about: "Selective Acknowledgement Permitted (RFC 2018 §2)"}
+  - {name: Length, bits: 8, value: 2, short: Len, about: "Total option length in bytes"}
+  - {name: Timestamps Kind, bits: 8, value: 8, short: Kind, about: "TCP Timestamps option (RFC 7323 §3.2)"}
+  - {name: Length, bits: 8, value: 10, short: Len, about: "Total option length in bytes"}
+  - {name: TSval, bits: 32, about: "Sender's current timestamp clock value"}
+  - {name: TSecr, bits: 32, value: 0, about: "Timestamp Echo Reply (0 in initial SYN)"}
+  - {name: NOP, bits: 8, value: 1, about: "No-Operation padding for 4-byte alignment"}
+  - {name: Window Scale Kind, bits: 8, value: 3, short: Kind, about: "Window Scale option (RFC 7323 §2.2)"}
+  - {name: Length, bits: 8, value: 3, short: Len, about: "Total option length in bytes"}
+  - {name: Shift Count, bits: 8, short: Shift, highlight: true, about: "Window scale multiplier 2^n (0–14)"}
+```
+
+| Option | Wire size | What it negotiates |
+|---|---|---|
+| **Maximum Segment Size (MSS)** (Kind 2) | 4 bytes | Largest payload per segment: local Maximum Transmission Unit (MTU) minus 20 B Internet Protocol (IP) and 20 B TCP headers (1,460 B on 1,500 B Ethernet). Each side advertises its own receive limit. |
+| **Selective Acknowledgement (SACK)** (`sackOK`, Kind 4) | 2 bytes | Permission to attach Selective Acknowledgement (SACK) blocks to future ACKs so the sender knows exact byte ranges received beyond a gap (RFC 2018 §2). |
+| **Timestamps** (`TS val`, `ecr`, Kind 8) | 10 B (+ 2 `nop` = 12 B) | Carries a millisecond clock (`TSval`) and echoes the peer's clock (`TSecr`) on every segment for exact round-trip time (RTT) measurement and Protection Against Wrapped Sequence numbers (PAWS) (RFC 7323 §3). Costs 12 bytes of payload on every segment, reducing effective MSS from 1,460 to 1,448 bytes. |
+| **Window Scale** (`wscale`, Kind 3) | 3 bytes | Shift count `n` (0–14) multiplying all future 16-bit window fields by 2ⁿ (RFC 7323 §2). The `SYN` and `SYN-ACK` window fields themselves are **not** scaled. |
+
+<details class="deeper"><summary>Going deeper: MSS rules the table doesn't show</summary>
+
+- **MSS is not negotiated, it is declared.** Each side announces the largest segment *it* will
+  accept, and each direction uses its own value. If client offers 1460 and server offers 1400, client
+  sends at most 1,400-byte segments and server at most 1,460.
+- **Missing MSS means small.** If a SYN carries no MSS option, the other side must assume 536 bytes
+  for IPv4 and 1,220 for IPv6 (RFC 9293 §3.7.1), from the minimum datagram sizes IPv4 and IPv6
+  guarantee.
+- **The sender takes the smaller of two numbers:** the peer's MSS and what its own path MTU allows.
+  Then it subtracts the bytes of options it puts on every segment. RFC 6691 makes clear that the
+  advertised MSS excludes options, which is why timestamps turn 1460 into 1448 in `ss`.
+- **A floor.** If a peer announces an MSS below `net.ipv4.tcp_min_snd_mss` (48 bytes), Linux
+  silently raises it to that floor. The setting arrived in June 2019 with the "SACK Panic" fixes: a
+  peer announcing a tiny MSS could make the sender cut its data into very many small segments,
+  wasting processor and network resources (CVE-2019-11479), and the same trick combined with crafted
+  SACKs overflowed a 16-bit segment counter and crashed the kernel (CVE-2019-11477).
+- **Routers change it.** A firewall or router may rewrite the MSS in SYNs passing through, "MSS
+  clamping", to fit a tunnel. The segments-and-latency series has a lab on it.
+
+</details>
+
+```show
+title: An option is on only if both sides offer it
+text: Simulated. Step through client offering SACK but not timestamps.
+tables:
+  "options for this connection":
+    columns: [option, client offers, server offers, result]
+    rows:
+      - [MSS, "1460", "-", "-"]
+      - [SACK, "yes", "-", "-"]
+      - [timestamps, "no", "-", "-"]
+simulate:
+  - caption: client's SYN lists the options it supports. This time it leaves timestamps out.
+    send:
+      - {path: [client, r1, r2, server], label: "SYN mss 1460 sackOK", color: "#1c7ed6"}
+  - caption: server supports timestamps, but may only echo options the SYN offered. Its SYN-ACK carries MSS and SACK, and no timestamps.
+    send:
+      - {path: [server, r2, r1, client], label: "SYN-ACK mss 1460 sackOK", color: "#c2255c"}
+    tables: {"options for this connection": {set: [[MSS, "1460", "1460", "1460 each way"], [SACK, "yes", "yes", "on"], [timestamps, "no", "(would)", "off"]]}}
+  - caption: The handshake completes. Timestamps stay off for the whole life of this connection; they can't be switched on later.
+    send:
+      - {path: [client, r1, r2, server], label: ACK, color: "#1c7ed6"}
+    ports: {client:eth1: {text: no TS · 1460 B, tone: info}, server:eth1: {text: no TS · 1460 B, tone: info}}
+```
+
+## Before you start
+
+- `tcp-connections-sockets`: sockets and the 4-tuple.
+
+## Three packets before any data
+
+| Step | Who | Says |
+|---|---|---|
+| **SYN** (synchronise) | client | "my bytes will start at number *x*" |
+| **SYN-ACK** | server | "got it (ACK, acknowledgement, of *x*+1); mine start at *y*" |
+| **ACK** | client | "got it (*y*+1)" |
+
+```mermaid
+sequenceDiagram
+  participant C as client
+  participant S as server
+  C->>S: SYN seq=x + options
+  S->>C: SYN-ACK seq=y ack=x+1 + options
+  C->>S: ACK ack=y+1
+  Note over C,S: both ESTABLISHED
+```
+
+Think of the options like two people agreeing on a language before a meeting: a feature is used only
+if *both* sides offer it, and it cannot be added halfway through.
+
+```show
+title: Three packets before any data
+text: "Simulated. Live: open any connection to port 7000 while the card runs."
+live:
+  link: r1:eth2
+  filter: tcp port 7000
+  match: SYN
+tables:
+  "what each side knows":
+    columns: [fact, client, server]
+    rows:
+      - [own ISN, x, "-"]
+      - [peer's ISN, "-", "-"]
+simulate:
+  - caption: client picks a random starting number, x, and sends a SYN with it, plus the options it wants to use.
+    send:
+      - path: [client, r1, r2, server]
+        label: "SYN seq=x + options"
+        color: "#1c7ed6"
+        pdu: {proto: TCP SYN, Ports: 48234 > 7000, Flags: SYN, Seq: x (3767359610), Window: 64240, Options: "MSS 1460, SACK, TS, WS 7"}
+        tag: [Seq, Window]
+    tables: {"what each side knows": {set: [[peer's ISN, "-", x]]}}
+  - caption: server picks its own number, y, acknowledges x+1 and answers with its own options.
+    send:
+      - path: [server, r2, r1, client]
+        label: "SYN-ACK seq=y ack=x+1"
+        color: "#c2255c"
+        pdu: {proto: TCP SYN-ACK, Ports: 7000 > 48234, Flags: SYN ACK, Seq: y (809586049), Ack: x+1 (3767359611), Window: 65160, Options: "MSS 1460, SACK, TS, WS 7"}
+        new: [Flags, Ack]
+        tag: [Seq, Ack]
+    tables: {"what each side knows": {set: [[own ISN, x, y], [peer's ISN, y, x]]}}
+  - caption: client acknowledges y+1. Both sides now know both starting numbers, and the options both offered are on.
+    send:
+      - path: [client, r1, r2, server]
+        label: "ACK ack=y+1"
+        color: "#1c7ed6"
+        pdu: {proto: TCP ACK, Ports: 48234 > 7000, Flags: ACK, Seq: x+1, Ack: y+1 (809586050), Window: 502 (x 128 = 64256)}
+        new: [Ack, Window]
+        tag: [Ack, Window]
+    ports: {client:eth1: {text: ESTABLISHED, tone: ok}, server:eth1: {text: ESTABLISHED, tone: ok}}
+```
+
+**Predict:** both hosts have a 1500-byte MTU, the largest packet their link carries. What MSS, the
+most data per packet, will each side offer?
+
+Capture a new connection. `-S` prints absolute 32-bit sequence numbers instead of relative ones, and
+`-c 3` stops after the three handshake packets:
+
+```bash on:client
+timeout 8 tcpdump -nS -i eth1 -c 3 'tcp port 7000' & sleep 1
+socat -T2 - TCP:192.168.2.10:7000 </dev/null; sleep 1
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    ! the router's own TCP sessions: state, MSS, window and sequence numbers
+    show tcp
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/ipapp/command/iap-cr-book/iap-s3.html
+```
+
+You can watch it in **Capture** too: pick the `r1`–`r2` link and type the filter `tcp port 7000`.
+
+### What happened
+
+```text
+192.168.1.10.48234 > 192.168.2.10.7000: Flags [S], seq 3767359610, win 64240,
+    options [mss 1460,sackOK,TS val 3030826635 ecr 0,nop,wscale 7]
+192.168.2.10.7000 > 192.168.1.10.48234: Flags [S.], seq 809586049, ack 3767359611, win 65160,
+    options [mss 1460,sackOK,TS val 664497402 ecr 3030826635,nop,wscale 7]
+192.168.1.10.48234 > 192.168.2.10.7000: Flags [.], ack 809586050, win 502, ...
+```
+
+Reading every field in those three lines:
+
+- `Flags [S]`, `[S.]`, `[.]`: `tcpdump` prints `S` for `SYN` and `.` for `ACK`.
+- `seq` and `ack`: the two ISNs (`3767359610` and `809586049`) are unrelated random 32-bit numbers,
+  and each `ack` is the peer's ISN plus 1 (`3767359611` and `809586050`).
+- `win`: in the `SYN` (`64240`) and `SYN-ACK` (`65160`) the window field is unscaled bytes. Once
+  `wscale 7` (2⁷ = 128) is agreed, the third packet switches to scaled units: `win 502` means
+  `502 × 128 = 64,256` bytes.
+- `options`: both sides offered `mss 1460` (`1500 − 20 IP − 20 TCP`), `sackOK`, `TS` (note `ecr 0`
+  in the `SYN` because the client has no server timestamp to echo yet, then `ecr 3030826635` in the
+  `SYN-ACK`), a 1-byte `nop` for 4-byte alignment, and `wscale 7`.
+
+```quiz
+question: "In the capture, client's SYN has `seq 3767359610` and server's SYN-ACK has `ack 3767359611`. Why one more?"
+choices:
+  - text: "The SYN flag consumes one sequence number, so the next byte server expects is ISN + 1"
+    correct: true
+    why: "Counting the SYN as a byte lets it be acknowledged like data, so client knows its SYN arrived."
+  - text: "server adds 1 to show the number is acknowledged rather than its own"
+    why: "server's own number is its seq field, 809586049. The ack field always names the next byte expected from the peer."
+  - text: "The handshake's first byte of data was 1 byte long"
+    why: "A SYN here carries no data; it's the SYN itself that takes one number."
+```
+
+```quiz
+question: "The third packet shows `win 502`, but the SYN said `win 64240`. Did client's receive buffer shrink?"
+choices:
+  - text: "Yes, to 502 bytes, because the handshake used up the rest"
+    why: "The handshake uses no buffer space. The number changed units, not size."
+  - text: "No: after the handshake, the window field is scaled by 2⁷, so 502 means 64,256 bytes"
+    correct: true
+    why: "Both sides offered wscale 7, so every window after the SYN and SYN-ACK is multiplied by 128. The SYN's own window is never scaled."
+  - text: "No: 502 is in segments, not bytes"
+    why: "TCP windows are always counted in bytes, scaled or not."
+```
+
+```quiz
+question: "Why does a two-packet handshake (SYN, then SYN-ACK) not suffice?"
+choices:
+  - text: "server would never learn that client got its SYN-ACK or really asked, so an old duplicate or forged SYN could open a connection"
+    correct: true
+    why: "The third packet acknowledges server's ISN; until it arrives server can't be sure the client is real and wants this connection."
+  - text: "Because the options need three packets to fit"
+    why: "Options fit in the SYN and SYN-ACK; the final ACK carries none of the negotiation."
+  - text: "Because client needs a third packet to choose its port"
+    why: "client chose its source port before sending the SYN."
+```
+
+## One side says no
+
+**Task 1.** Stop `client` offering timestamps, then open a new connection and look at both the
+capture and what the socket agreed:
+
+```bash on:client
+sysctl -w net.ipv4.tcp_timestamps=0
+timeout 8 tcpdump -n -i eth1 -c 2 'tcp port 7000' & sleep 1
+sleep 5 | socat - TCP:192.168.2.10:7000 & sleep 2
+ss -tni dst 192.168.2.10:7000
+```
+
+**Predict:** `server` still has timestamps switched on. Will its SYN-ACK carry them?
+
+### What happened
+
+`client`'s `SYN` no longer carries `TS`, and `server`'s `SYN-ACK` omits it too: per RFC 7323 §3.2,
+a receiver may send the timestamps option only if it received one in the `SYN`. `ss -tni` now lists
+two established connections to port 7000:
+
+- the hour-long connection from the last lab shows `mss:1448` (`1,460 − 12` bytes of timestamp
+  option on every data segment);
+- the new connection shows `mss:1460`, reclaiming those 12 bytes for payload.
+
+The `mss` value and the capture are the reliable signs: on these idle connections `ss` may print
+`cubic wscale:7,7 …` without naming the timestamp or SACK options at all.
+
+```show
+title: Timestamps off, 12 bytes back
+text: Simulated. Compare the two connections to port 7000 after Task 1.
+tables:
+  "client: two connections to port 7000":
+    columns: [connection, options in the SYN, mss]
+    rows:
+      - [old (last lab), "mss, sackOK, TS, wscale", "1448"]
+simulate:
+  - caption: The old chat connection was opened with timestamps, so every data segment spends 12 bytes on them and carries at most 1,448 bytes of data.
+    send:
+      - {path: [client, r1, r2, server], label: "1448 B + TS (12 B)", color: "#e8590c"}
+  - caption: The new connection's SYN had no timestamps, so neither side uses them. Each segment carries the full 1,460 bytes.
+    send:
+      - {path: [client, r1, r2, server], label: "1460 B, no TS", color: "#e8590c"}
+    tables: {"client: two connections to port 7000": {set: [[new (Task 1), "mss, sackOK, wscale", "1460"]]}}
+```
+
+This is why a middlebox that strips an option from a `SYN` — a badly configured firewall, for
+example — silently disables that feature for the entire connection. Neither endpoint logs an error.
+
+<details class="deeper"><summary>Going deeper: timestamps on Linux, and data in the SYN</summary>
+
+**The timestamp clock.** Linux's `TSval` ticks once per millisecond. Current kernels add a random
+offset derived from a keyed hash of the two addresses (`secure_tcp_ts_off()`), so `TSval` no longer
+reveals how long the host has been up. A counter that starts at zero at boot does: Nmap's "uptime
+guess" reads several timestamps and extrapolates back to the boot time. `net.ipv4.tcp_timestamps = 1` (the default) is "on, with random offsets",
+2 is "on, without offsets" and 0 is "off", the setting Task 1 uses. The receiver only echoes a
+`TSval`; it never interprets the other side's clock, so the two clocks don't have to agree.
+
+**TCP Fast Open (TFO, RFC 7413).** A handshake costs a full round trip before the first byte of
+data. TFO lets a returning client put data in its SYN. On the first visit the server hands out a
+cookie (an encrypted token of the client's address) in an option; on later visits the client sends
+the cookie and its request together in the SYN, and the server can pass the data to the application
+before the handshake finishes. The cost: a SYN with data can be replayed, so only idempotent
+requests are safe (RFC 7413 §2.1, §6.1). Linux enables the client side by default
+(`net.ipv4.tcp_fastopen = 1`; an application still has to ask for it), and the server side is off
+by default. Deployment has been patchy: Firefox removed its TFO support in version 87.
+
+</details>
+
+```quiz
+question: "A firewall between client and server deletes the SACK-permitted option from every SYN. What do client and server see?"
+choices:
+  - text: "A refused connection and an error in the logs"
+    why: "Missing options never fail the handshake. The connection opens normally."
+  - text: "A normal connection that never uses SACK, so losses are repaired less precisely, with no error anywhere"
+    correct: true
+    why: "server only enables an option it saw in the SYN. Neither end knows the option was removed, so nothing is logged."
+  - text: "server adds SACK back in its SYN-ACK, so the connection still uses it"
+    why: "A receiver may only answer with options the SYN offered; it can't switch one on for both."
+```
+
+```quiz
+question: "After Task 1, why does the new connection show `mss:1460` while the old one shows `mss:1448`?"
+choices:
+  - text: "The new connection's path has a bigger MTU"
+    why: "Both cross the same 1500-byte links; only the options differ."
+  - text: "Without timestamps, each segment has 12 more bytes free for data"
+    correct: true
+    why: "The timestamps option takes 10 bytes plus 2 bytes of padding in every segment, so switching it off returns those 12 bytes to the payload."
+  - text: "client advertised a bigger MSS in the new SYN"
+    why: "Both SYNs advertised MSS 1460; ss shows the payload left after options."
+```
+
+## Verify
+
+```console
+labctl check tcp-connections-handshake
+```
+
+## Security lens
+
+- Random ISNs are a defence. In 1985 Robert Morris showed that predictable ISNs let an attacker fake
+  a whole connection from someone else's address without ever seeing the replies.
+- Options give away the operating system: tools like `nmap -O` guess it from which options a SYN-ACK
+  offers and in what order.
+- Notice it: a capture of SYN-ACKs from your own servers shows what you're telling the world.
+- Stop it: keep ISNs random (every modern kernel does); a firewall that normalises options hides the
+  fingerprint, at the cost of the features it strips.
+
+## Further consideration
+
+1. Timestamps cost 12 bytes in every packet. What do you lose by switching them off, and on what
+   kind of link would you notice?
+2. A new option can only work if both ends and every box in between let it through. How would you
+   roll out a new TCP feature across the Internet?
+
+## Reference
+
+- [RFC 9293 §3.5](https://www.rfc-editor.org/rfc/rfc9293#section-3.5): the three-way handshake
+- [RFC 9293 §3.4.1](https://www.rfc-editor.org/rfc/rfc9293#section-3.4.1): initial sequence number selection
+- [RFC 9293 §3.7.1](https://www.rfc-editor.org/rfc/rfc9293#section-3.7.1): the MSS option
+- [RFC 7323](https://www.rfc-editor.org/rfc/rfc7323): window scale (§2) and timestamps (§3)
+- [RFC 2018 §2](https://www.rfc-editor.org/rfc/rfc2018#section-2): the SACK-permitted option
+- [RFC 6528](https://www.rfc-editor.org/rfc/rfc6528): defending against sequence number attacks, citing Morris's 1985 attack (Security lens); folded into RFC 9293 §3.4.1
+
+- [RFC 6298 §2](https://www.rfc-editor.org/rfc/rfc6298#section-2): the 1-second initial retransmission timeout
+- [RFC 6691](https://www.rfc-editor.org/rfc/rfc6691): the MSS excludes TCP and IP options
+- [RFC 7413](https://www.rfc-editor.org/rfc/rfc7413): TCP Fast Open
+- [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_syn_retries`, `tcp_synack_retries`, `tcp_timestamps`, `tcp_fastopen`, `tcp_min_snd_mss`
+- [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_syn_linear_timeouts` (SYN retry schedule, 131 s), `tcp_max_syn_backlog` (about 304 bytes per request socket)
+- [Linux `net/ipv4/tcp_timer.c`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp_timer.c?h=v6.8): SYN retransmissions add `tcp_syn_linear_timeouts` to `tcp_syn_retries` and back off only after the linear ones
+- [RFC 9293 §3.7.1](https://www.rfc-editor.org/rfc/rfc9293#section-3.7.1): the 536 and 1,220-byte default MSS
+- [Netflix advisory (oss-security, 17 June 2019)](https://seclists.org/oss-sec/2019/q2/182): SACK Panic (CVE-2019-11477) and low-MSS resource use (CVE-2019-11479), and `tcp_min_snd_mss`
+- [Linux `net/core/secure_seq.c`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/core/secure_seq.c?h=v6.8): `secure_tcp_seq()` and the per-address-pair timestamp offset `secure_tcp_ts_off()`
+- [Nmap Network Scanning: OS detection usage](https://nmap.org/book/osdetect-usage.html): the uptime guess from TCP timestamps
+- [Mozilla bug 1689604](https://bugzilla.mozilla.org/show_bug.cgi?id=1689604): "Remove TCP FastOpen", fixed in Firefox 87

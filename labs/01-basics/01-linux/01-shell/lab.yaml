@@ -1,0 +1,27 @@
+title: "The shell: commands, help and the file tree"
+duration: 30
+summary: Type your first commands on a Linux host, read a command's help, move around the file tree and make the folder every later lab writes its answers into.
+objectives:
+  - Read a shell prompt and type a command with options and arguments
+  - Find an option in a command's --help text
+  - Move around the file tree with pwd, ls and cd, and make and copy files
+
+checks:
+  - name: "Task 1: the folder /root/answers exists on h1"
+    node: h1
+    via: sh
+    cmd: '[ -d /root/answers ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run ls -l /root to see what is there, then make the folder with mkdir."
+  - name: "Task 2: you found ping's option for the number of packets"
+    node: h1
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/count-option 2>/dev/null)" = "-c" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Read ping --help and look for the word count. Write only the option, with its dash."
+  - name: "Task 3: /root/answers/hosts.copy is a copy of /etc/hosts"
+    node: h1
+    via: sh
+    cmd: 'cmp -s /etc/hosts /root/answers/hosts.copy && echo correct || echo "not yet"'
+    contains: correct
+    hint: "cp takes the source file first and the destination second. Check with ls -l /root/answers."

@@ -1,0 +1,11 @@
+type: reading
+title: "Carrier supporting carrier: a VPN for another provider"
+level: advanced
+duration: 20
+tags: [mpls, csc, carriers-carrier, l3vpn, labeled-unicast, vrf, frr]
+summary: How a backbone carrier sells an MPLS VPN to another carrier, why the customer carrier's routers need labels across the backbone VRF, how the three-label stack is built, and what FRR can't do today.
+objectives:
+  - Explain why a carrier's carrier keeps only the customer carrier's internal routes in its VRF
+  - Describe how labels are exchanged between the CSC-CE and the CSC-PE, with BGP labeled unicast or LDP in a VRF
+  - Follow the label stack of a customer carrier's VPN packet across the backbone
+  - State what FRR 10.4 refuses, and why this topic is a reading

@@ -1,0 +1,93 @@
+title: "Filtering traffic: ACLs"
+level: foundation
+duration: 60
+tags: [acl, filtering, stateless, stateful, nftables, conntrack, frr]
+summary: Write ordered permit and deny rules as stateless nftables lists on a Linux router, see the implicit deny and a shadowed rule, then find where a stateless list falls short and close the gap with a stateful filter.
+objectives:
+  - Build an ACL that matches on protocol, address and port, and explain first-match order and the implicit deny
+  - Choose the interface and direction to apply a filter, close to the traffic it stops
+  - Explain why a stateless filter can only guess at return traffic, and show a crafted packet slipping through
+  - Filter statefully with connection tracking, so only replies to real connections get in
+
+topology:
+  nodes:
+    pc1: {kind: host, config: pc1.sh, label: "pc1 · staff", pos: [60, 90]}
+    guest: {kind: host, config: guest.sh, label: "guest · visitor Wi-Fi", pos: [60, 290]}
+    r1: {kind: frr, config: r1.conf, label: "r1 · office router", pos: [250, 190], exec: ["ip route del default dev eth0"]}
+    r2: {kind: frr, config: r2.conf, label: "r2 · server-room router", pos: [450, 190], exec: ["ip route del default dev eth0"]}
+    srv: {kind: host, config: srv.sh, label: "srv · server", pos: [640, 190]}
+  links:
+    - pc1:eth1 -- r1:eth1
+    - r1:eth2 -- r2:eth1
+    - guest:eth1 -- r1:eth3
+    - r2:eth2 -- srv:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: staff LAN
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: pc1, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: guest Wi-Fi LAN
+    hosts:
+      - {ip: 192.168.3.1, node: r1, iface: eth3}
+      - {ip: 192.168.3.10, node: guest, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: server room
+    hosts:
+      - {ip: 192.168.2.1, node: r2, iface: eth2}
+      - {ip: 192.168.2.10, node: srv, iface: eth1}
+
+checks:
+  - name: "Task 1: guest reaches srv's web page, and nothing else on srv"
+    node: guest
+    via: sh
+    cmd: 'curl -s -m 3 http://192.168.2.10/ | grep -q "hello from srv" && ! timeout 3 bash -c "</dev/tcp/192.168.2.10/22" 2>/dev/null && ! ping -c1 -W1 192.168.2.10 >/dev/null && echo GUEST-POLICY-OK'
+    contains: GUEST-POLICY-OK
+    hint: "nft list chain inet acl guest-in on r1: read the rules top to bottom. What happens to a packet that matches none?"
+  - name: "Task 2: srv can't open a connection to pc1"
+    node: srv
+    via: sh
+    cmd: 'ping -c1 -W1 192.168.2.1 >/dev/null && ! timeout 3 bash -c "</dev/tcp/192.168.1.10/22" 2>/dev/null && echo BLOCKED'
+    contains: BLOCKED
+    hint: "Which interface of r1 does srv's connection attempt come in on, and is a filter applied there in that direction?"
+  - name: "Baseline: pc1 still reaches srv's web page"
+    node: pc1
+    via: sh
+    cmd: curl -s -m 3 http://192.168.2.10/
+    contains: hello from srv
+    hint: "A filter that drops the replies too is not the goal. Which packets come back from srv when pc1 opens a page?"
+  - name: "Task 3: a crafted lone ACK from srv no longer reaches pc1"
+    node: srv
+    via: sh
+    cmd: 'ping -c1 -W1 192.168.2.1 >/dev/null && fake-ack 192.168.1.10 22'
+    contains: no answer
+    hint: "nft list ruleset on r2: is anything there that remembers which connections exist?"
+
+tests:
+  - name: "guest tries web, SSH and ping to srv"
+    node: guest
+    cmd: 'curl -s -m 3 http://192.168.2.10/; timeout 3 bash -c "</dev/tcp/192.168.2.10/22" && echo "SSH port: open" || echo "SSH port: blocked"; ping -c1 -W1 192.168.2.10 >/dev/null && echo "ping: answered" || echo "ping: blocked"'
+    description: What may a visitor reach on the server?
+  - name: "srv tries to connect to pc1"
+    node: srv
+    cmd: 'timeout 3 bash -c "</dev/tcp/192.168.1.10/22" && echo "connected to pc1 port 22" || echo "blocked"'
+    description: A server starting a connection into the office.
+  - name: "srv sends a lone ACK to pc1"
+    node: srv
+    cmd: fake-ack 192.168.1.10 22
+    description: One crafted packet that looks like part of a connection. Does a filter let it through?
+  - name: "pc1 asks srv a UDP question (port 53)"
+    node: pc1
+    cmd: 'echo hello | nc -u -w2 192.168.2.10 53 || true; echo "(an answer line above means the reply got back)"'
+    description: A UDP request and its reply. Which filters let the reply back?

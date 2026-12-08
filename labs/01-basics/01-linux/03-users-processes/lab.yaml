@@ -1,0 +1,27 @@
+title: "Root, permissions, editing a file and processes"
+duration: 40
+summary: See who you are on a Linux host and what root may do, read file permissions, edit a file with vi, and find and stop a running process.
+objectives:
+  - Tell root from an ordinary user with id, and read a file's permission string
+  - Edit a text file with vi and save it
+  - Find a running process with ps and pgrep and stop it with kill
+
+checks:
+  - name: "Task 1: h1 has an ordinary user named learner"
+    node: h1
+    via: sh
+    cmd: 'u=$(id -u learner 2>/dev/null); [ -n "$u" ] && [ "$u" -ge 1000 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "id learner tells you whether the user exists. adduser makes one; -D leaves it without a password."
+  - name: "Task 2: on h1 the name web means h2's lab address 192.168.2.10"
+    node: h1
+    via: sh
+    cmd: 'ping -c1 -W1 web 2>&1 | grep -q "(192.168.2.10)" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "cat /etc/hosts shows the format: an address, spaces, then names. Add a line for web with vi, then ping web."
+  - name: "Task 3: the background pinger on h1 is stopped"
+    node: h1
+    via: sh
+    cmd: 'pgrep -f "ping -D -i [5]" >/dev/null && echo "still running" || echo stopped'
+    contains: stopped
+    hint: "ps shows every process with its PID. kill takes the PID."

@@ -1,0 +1,519 @@
+# gNMI get and set
+
+## Before you start
+
+- `auto-yang`: Yet Another Next Generation (YANG) trees, paths, `running` versus `state` datastores, and atomic transactions.
+- `auto-reading-gnmi-telemetry`: deeper dive into the gNMI protocol stack, `JSON_IETF` encoding rules, `SetRequest` execution order, and idempotence.
+- `auto-primer`: overview of gNMI operations (`Capabilities`, `Get`, `Set`, `Subscribe`).
+
+## Scenario
+
+An automation controller `ctrl` sits on the management Local Area Network (LAN) (`192.168.1.0/24`) connected to Nokia SR Linux router `r1`, which peers with `r2` over `10.0.1.0/31`. Both routers run SR Linux because it exposes its full Yet Another Next Generation (YANG) model over a built-in gRPC Network Management Interface (gNMI) server; Free Range Routing (FRR) does not ship a native gNMI server.
+
+Right now, `r1` has gNMI listening only on its out-of-band management instance, not on `network-instance default` where `ctrl` sits. In addition, `r1`'s loopback `lo0.0` carries a stale Internet Protocol (IP) version 4 (IPv4) address (`10.255.99.1/32`) left behind by a previous manual change alongside its intended address (`10.255.10.1/32`).
+
+In this lab you expose SR Linux's gNMI server to `ctrl`, discover its schemas with `Capabilities`, read configuration and state with `Get`, use `replace` to wipe out the stale address that `update` leaves behind, and create a new loopback atomically and idempotently with a single `Set`.
+
+| Node | Role | Loopback | Interfaces |
+|---|---|---|---|
+| `ctrl` | automation host (`gnmic`) | — | `eth1` `192.168.1.10/24` → `r1` |
+| `r1` | gNMI target (SR Linux) | `system0` `10.255.0.1/32`; `lo0` `10.255.10.1/32`, `10.255.99.1/32` (stale); `lo1` `10.255.20.1/32` (Task 3) | `e1-1` `192.168.1.1/24` → `ctrl`; `e1-2` `10.0.1.0/31` → `r2` |
+| `r2` | peer router (SR Linux) | `system0` `10.255.0.2/32` | `e1-1` `10.0.1.1/31` → `r1` |
+
+## Concepts for this lab
+
+### gNMI over gRPC: why not SSH and CLI?
+
+In `auto-yang` you walked SR Linux's YANG tree interactively in the Command-Line Interface (CLI). Driving that tree from external software over Secure Shell (SSH) still mixes human terminal framing with structured data. gNMI gives programs a dedicated Application Programming Interface (API) over the network, built on **gRPC** — a Remote Procedure Call (RPC) framework that carries binary Protocol Buffers over Hypertext Transfer Protocol (HTTP) version 2 encrypted with Transport Layer Security (TLS) over Transmission Control Protocol (TCP), commonly on port `57400`. For the full protocol walkthrough, see `auto-reading-gnmi-telemetry`.
+
+```mermaid
+block-beta
+  columns 1
+  A["gNMI RPCs (Capabilities · Get · Set · Subscribe)"]
+  B["gRPC + Protocol Buffers framing"]
+  C["HTTP/2 (multiplexed streams)"]
+  D["TLS (encryption + certificates)"]
+  E["TCP port 57400 / IP"]
+```
+
+Because HTTP/2 multiplexes many independent requests and streams over one long-lived TCP/TLS connection, a controller can send `Get`, `Set`, and streaming subscriptions without paying a new handshake every time. TLS encrypts both credentials and payloads; in production the client verifies the router's X.509 certificate against a Certificate Authority (CA), whereas in this isolated lab `--skip-verify` accepts the self-signed certificate while keeping encryption on.
+
+### Capabilities, Get, and JSON_IETF encoding
+
+gNMI defines four RPCs (OpenConfig gNMI specification §3):
+
+- **`Capabilities`** (§3.2): asks the target which gNMI version, YANG modules (with organization and revision), and value encodings it supports. On SR Linux 25.10, `Capabilities` reports gNMI `0.10.0`, its loaded `srl_nokia-*` and Internet Engineering Task Force (IETF) modules, and standard encodings `JSON_IETF`, `PROTO`, and `ASCII` (plus vendor-specific encoding IDs).
+- **`Get`** (§3.3): fetches one or more paths from a chosen view — `CONFIG` (running configuration only), `STATE` (read-only operational state), or `ALL` (both merged). On SR Linux, requesting a `config false` leaf directly under `CONFIG` fails with a gRPC `InvalidArgument` error; requesting a parent container under `CONFIG` omits `config false` children. (The specification also defines `OPERATIONAL`, a subset of `STATE`, and makes `ALL` the default when no type is given.)
+- **`Set`** (§3.4): modifies configuration in a single atomic transaction.
+- **`Subscribe`** (§3.5): streams telemetry updates (covered in `auto-telemetry`).
+
+Values in `Get` and `Set` travel in a chosen **encoding**. **`JSON_IETF`** follows Request for Comments (RFC) 7951 (*JSON Encoding of Data Modeled with YANG*): JavaScript Object Notation (JSON) objects whose keys match YANG names (with `module-name:` prefixes when crossing namespaces), YANG lists encoded as JSON arrays, and 64-bit integer counters encoded as JSON strings (RFC 7951 §6.1) so JavaScript parsers never lose precision.
+
+On the wire, gNMI does not send paths as raw text strings. Per OpenConfig gNMI specification §2.2.2, a `Path` is a structured Protocol Buffers message made of repeated `PathElem` entries, each holding a node `name` and an optional `key` map. For example, `/interface[name=lo0]/subinterface[index=0]/ipv4` travels as three elements: `interface` with key `name=lo0`, `subinterface` with key `index=0`, and `ipv4` with no keys. A request can also attach a shared `prefix` so multiple paths under the same subtree avoid repeating common ancestors.
+
+A `GetRequest` pairs one or more `Path` messages with a data `type` (`CONFIG`, `STATE`, or `ALL`) and an `encoding` (`JSON_IETF`). The router replies with a `GetResponse` containing `Notification` messages, each stamped with a 64-bit nanosecond `timestamp` from the router's own clock and an `Update` carrying the matched path and typed value. Requesting `/interface[name=ethernet-1/2]/oper-state` with `type: STATE` returns `"up"`, whereas requesting that same `config false` leaf with `type: CONFIG` fails with gRPC `InvalidArgument` because operational leaves do not exist in `running`.
+
+### Atomic Set: delete, replace, update, and idempotence
+
+A single gNMI `SetRequest` can bundle any combination of three operations (gNMI spec §3.4 and §3.4.1):
+
+1. **`delete`**: removes the listed paths first.
+2. **`replace`**: overwrites the entire subtree at each path — anything currently under that path that is absent from your payload is deleted.
+3. **`update`**: merges your leaves into the existing tree, leaving sibling entries untouched.
+
+No matter what order you list flags on the command line, the target **always** executes `delete`, then `replace`, then `update`, and commits all of them as one **atomic transaction**. If any operation violates the YANG schema (such as a broken `leafref`), the target rejects the entire `SetRequest` and rolls back every change in it.
+
+```mermaid
+flowchart LR
+  REQ["SetRequest<br/>(one RPC)"] --> D["1. delete"]
+  D --> R["2. replace"]
+  R --> U["3. update"]
+  U --> V{"YANG<br/>valid?"}
+  V -->|no| RB["Rollback all<br/>return error"]
+  V -->|yes| OK["Commit atomically<br/>return SetResponse"]
+```
+
+**Idempotence** means applying the same `SetRequest` once or ten times leaves the router in the exact same state. Because `replace` declares the complete desired subtree (and `update` with keyed paths upserts by key), a controller can safely retry a timed-out `Set` without creating duplicates or flapping interfaces.
+
+A concrete example makes the difference between `update` and `replace` unmistakable. Suppose `r1`'s `lo0.0` currently holds two IPv4 addresses: `10.255.10.1/32` (desired) and `10.255.99.1/32` (stale). Sending `update` to `/interface[name=lo0]/subinterface[index=0]/ipv4` with `10.255.10.1/32` merges into the existing list, so `10.255.99.1/32` stays configured. Sending `replace` to that same `ipv4` container tells `r1` to make the container match your payload exactly — deleting `10.255.99.1/32` while leaving sibling branches outside `ipv4` (such as `lo0`'s `description`) untouched.
+
+Behind the scenes, SR Linux executes every `SetRequest` inside its own private, exclusive candidate (named `gnmirpc-<n>`), so a Set fails if another session holds an exclusive candidate at that moment. If a multi-path `SetRequest` creates `/interface[name=lo1]` and binds a non-existent `/network-instance[name=default]/interface[name=lo9.0]`, the YANG `leafref` check fails and `r1` rolls back the entire RPC, leaving `lo1` uncreated.
+
+## Part 1 — Capabilities and Get over gRPC
+
+### Discovering what a router speaks before touching it
+
+A controller managing mixed hardware cannot guess which YANG modules or encodings a router supports. The `Capabilities` RPC answers that question cleanly: the client connects over TCP/TLS, sends an empty `CapabilityRequest`, and receives the exact gNMI version, supported encodings, and list of YANG models with their revisions.
+
+Once the client knows the target speaks `JSON_IETF`, `Get` reads any YANG path directly into structured JSON — no screen-scraping, no regexes, and an explicit choice between `--type config` and `--type state`.
+
+```show
+title: Capabilities and Get over gRPC (TCP 57400)
+text: "Live: gNMI traffic on ctrl–r1 (TCP 57400) once Task 1 enables the gNMI server on r1."
+live:
+  link: ctrl:eth1
+  filter: tcp port 57400
+  label: "gNMI (TLS/HTTP/2)"
+  color: "#1c7ed6"
+simulate:
+  - caption: "ctrl opens a TLS/HTTP/2 session to r1 on TCP port 57400 and sends a CapabilityRequest."
+    send:
+      - {from: ctrl, to: r1, label: "Capabilities", color: "#1c7ed6"}
+    ports: {r1:e1-1: {text: "gNMI :57400", tone: info}}
+  - caption: "r1 replies with gNMI 0.10.0, supported encodings (JSON_IETF, PROTO, ASCII), and its YANG models."
+    send:
+      - {from: r1, to: ctrl, label: "models + JSON_IETF", color: "#2b8a3e"}
+  - caption: "ctrl sends GetRequest for /interface[name=ethernet-1/2]/oper-state; r1 returns structured JSON."
+    send:
+      - {from: ctrl, to: r1, label: "Get oper-state", color: "#e8590c"}
+      - {from: r1, to: ctrl, label: "oper-state: up", color: "#c2255c", at: 0.7}
+    ports: {r1:e1-1: {text: "gNMI active", tone: ok}}
+```
+
+**Predict:** If you run `gnmic get --type config` versus `--type state` on `/interface[name=ethernet-1/2]/oper-state`, what will each request return?
+
+**Task 1.** On `r1`, enable a gRPC server named `default` bound to `network-instance default` on TCP port `57400`, serving `gnmi` with the container's `clab-profile` TLS profile.
+
+```on:r1
+enter candidate
+set / system grpc-server default admin-state enable
+set / system grpc-server default network-instance default
+set / system grpc-server default port 57400
+set / system grpc-server default services [ gnmi ]
+set / system grpc-server default tls-profile clab-profile
+commit now
+```
+
+Now query `r1` from `ctrl` using `gnmic` (the `--skip-verify` flag accepts the lab's self-signed TLS certificate while still encrypting the session), or run **gNMI Capabilities on r1** and **gNMI Get r1 ethernet-1/2 state** from **Tests**:
+
+```bash on:ctrl
+gnmic -a 192.168.1.1:57400 -u admin -p NokiaSrl1! --skip-verify capabilities | head -25
+gnmic -a 192.168.1.1:57400 -u admin -p NokiaSrl1! --skip-verify capabilities | grep -A 5 "supported encodings"
+gnmic -a 192.168.1.1:57400 -u admin -p NokiaSrl1! --skip-verify get \
+  --encoding json_ietf --type state \
+  --path /interface[name=ethernet-1/2]/oper-state
+```
+
+```vendors
+junos:
+  cmd: show interfaces ge-0/0/1 terse
+  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
+```
+
+Sample output from `capabilities` and `get`:
+
+```text
+gNMI version: 0.10.0
+supported models:
+  - urn:ietf:params:xml:ns:yang:ietf-netconf-monitoring:ietf-netconf-monitoring, IETF NETCONF (Network Configuration) Working Group, 2010-10-04
+  - urn:nokia.com:srlinux:aaa:aaa:srl_nokia-aaa, Nokia, 2025-10-31
+...
+supported encodings:
+  - JSON_IETF
+  - PROTO
+  - ASCII
+```
+
+```text
+[
+  {
+    "source": "192.168.1.1:57400",
+    "timestamp": 1796069457101037565,
+    "time": "2026-11-30T20:10:57.101037565Z",
+    "updates": [
+      {
+        "Path": "srl_nokia-interfaces:interface[name=ethernet-1/2]/oper-state",
+        "values": {
+          "srl_nokia-interfaces:interface/oper-state": "up"
+        }
+      }
+    ]
+  }
+]
+```
+
+Every field in that `GetResponse` has a specific role:
+
+| Field | Meaning |
+|---|---|
+| `source` | Target address (`192.168.1.1:57400`) that answered the RPC |
+| `timestamp` / `time` | Nanosecond epoch and ISO-8601 time stamped by `r1`'s clock when the value was read |
+| `updates[].Path` | Full YANG path including the `srl_nokia-interfaces:` module prefix (RFC 7951 §4) and list key `[name=ethernet-1/2]` |
+| `updates[].values` | The typed value (`"up"`) decoded from the target's `state` datastore |
+
+### What happened
+
+`gnmic capabilities` returned `gNMI version: 0.10.0`, the standard supported encodings (`JSON_IETF`, `PROTO`, `ASCII`, plus Nokia vendor-specific encoding IDs `42`–`47` and `52`), and SR Linux's loaded `srl_nokia-*` and IETF YANG models. Notice that `/interface[name=ethernet-1/2]/oper-state` is the exact same YANG path you inspected in `auto-yang`.
+
+With `--type state`, `r1` returned `"up"` with a nanosecond timestamp from the router's clock. If you request that exact `config false` path with `--type config`, SR Linux returns `rpc error: code = InvalidArgument desc = Path not valid - unknown element 'oper-state'` because `oper-state` does not exist in the `running` configuration datastore (querying the enclosing `/interface[name=ethernet-1/2]` container with `--type config` succeeds and omits all `config false` leaves). In **Capture** on `ctrl–r1`, TCP port `57400` shows a TLS handshake followed by encrypted application data — credentials and payloads never cross the wire in cleartext.
+
+<details class="deeper"><summary>Going deeper: what gnmic sends on TCP 57400, frame by frame</summary>
+
+**Capture** on `ctrl–r1` shows only encrypted TLS records, but the layers inside them are always
+the same, and knowing them explains most connection errors:
+
+1. **TCP handshake** to `192.168.1.1:57400`. A `connection refused` here means no gRPC server is
+   listening in that network instance, which was the state before Task 1.
+2. **TLS handshake.** `r1` sends the certificate from its `clab-profile` TLS profile. Both sides
+   agree on HTTP/2 through the TLS extension Application-Layer Protocol Negotiation (ALPN, value
+   `h2`). A certificate error appears here when you leave out `--skip-verify`.
+3. **HTTP/2 preface and SETTINGS.** The client sends a fixed 24-byte preface and both sides
+   exchange SETTINGS frames (window sizes, maximum frame size). Nothing gNMI-specific yet.
+4. **One stream per RPC.** A Get opens a new stream with a HEADERS frame carrying `:method POST`,
+   `:path /gnmi.gNMI/Get`, `content-type: application/grpc`, and the gRPC **metadata**
+   `username: admin` and `password: …`. That is why the password is protected only by TLS.
+5. **DATA.** The GetRequest follows as one length-prefixed protobuf message: 1 byte compressed
+   flag, 4 bytes length, then the message.
+6. **Reply and trailers.** `r1` answers with HEADERS, a DATA frame holding the GetResponse, and a
+   final HEADERS frame of **trailers** with `grpc-status` (0 for OK, 3 for `InvalidArgument`) and
+   `grpc-message`, the text you saw for the `--type config` error.
+
+A Subscribe is the same, except its stream stays open: the router keeps sending DATA frames on it
+until either side ends the call.
+
+</details>
+
+> **Think about it:** Why does `gnmic` distinguish `--skip-verify` (TLS enabled, server certificate not checked against a CA) from `--insecure` (no TLS at all)? Which one leaks the router password on the wire?
+
+```quiz
+question: "gnmic get --type config on /interface[name=ethernet-1/2]/oper-state returns InvalidArgument. Why?"
+choices:
+  - text: "oper-state is config false, so it doesn't exist in the running configuration datastore"
+    correct: true
+    why: "Ask with --type state for operational leaves."
+  - text: "gNMI isn't enabled on r1"
+    why: "The same path works with --type state over the same server."
+  - text: "The path needs a list key for oper-state"
+    why: "oper-state is a leaf; the path is fine, the datastore is wrong."
+```
+
+```quiz
+question: "What does gnmic capabilities tell a program before it sends any Get or Set?"
+choices:
+  - text: "The gNMI version, supported encodings, and which YANG models the router has loaded"
+    correct: true
+    why: "A program can choose paths and encodings that will work."
+  - text: "The router's running configuration"
+    why: "That's a Get; capabilities only describes what the server supports."
+  - text: "The list of active subscriptions"
+    why: "Capabilities is about models and encodings, not sessions."
+```
+
+## Part 2 — Atomic Set: update versus replace
+
+### Why merging leaves stale configuration behind
+
+Suppose `r1`'s loopback `lo0.0` is supposed to have only `10.255.10.1/32`, but an engineer added `10.255.99.1/32` during a test and forgot to remove it. Check `lo0.0` from `ctrl` right now:
+
+```bash on:ctrl
+gnmic -a 192.168.1.1:57400 -u admin -p NokiaSrl1! --skip-verify get \
+  --encoding json_ietf --type config \
+  --path /interface[name=lo0]/subinterface[index=0]/ipv4/address
+```
+
+You see both `10.255.10.1/32` and `10.255.99.1/32` inside the `address` JSON array. If your automation sends a gNMI **`update`** containing `10.255.10.1/32`, gNMI merges it into the existing list — leaving `10.255.99.1/32` alive forever. A **`replace`** on the `ipv4` container declares the complete desired subtree, so `r1` atomically removes any address not listed in the payload while leaving sibling branches (such as `lo0`'s description) untouched.
+
+```show
+title: Update merges stale state; replace enforces exact intent
+text: "Simulated. lo0.0 starts with two IPv4 addresses. Update keeps the stale one; replace removes it."
+tables:
+  "r1: lo0.0 ipv4 addresses":
+    columns: [prefix, status]
+    rows:
+      - [10.255.10.1/32, desired]
+      - [10.255.99.1/32, stale]
+simulate:
+  - caption: "What-if: ctrl sends gNMI Set (update) with only 10.255.10.1/32. Update merges, so 10.255.99.1/32 survives."
+    send:
+      - {from: ctrl, to: r1, label: "Set update 10.255.10.1/32", color: "#e8590c"}
+    ports: {r1:e1-1: {text: "stale IP remains", tone: warn}}
+  - caption: "Task 2: ctrl sends gNMI Set (replace) on lo0.0/ipv4 with only 10.255.10.1/32."
+    send:
+      - {from: ctrl, to: r1, label: "Set replace ipv4", color: "#2b8a3e"}
+    ports: {r1:e1-1: {text: "exact intent", tone: ok}}
+    tables:
+      "r1: lo0.0 ipv4 addresses":
+        del: [10.255.99.1/32]
+```
+
+### What if you send an update instead of a replace?
+
+Run the `update` first and see for yourself that `10.255.99.1/32` does not disappear:
+
+```bash on:ctrl
+gnmic -a 192.168.1.1:57400 -u admin -p NokiaSrl1! --skip-verify -e json_ietf \
+  set \
+  --update-path /interface[name=lo0]/subinterface[index=0]/ipv4 \
+  --update-value '{"admin-state":"enable","address":[{"ip-prefix":"10.255.10.1/32"}]}'
+
+gnmic -a 192.168.1.1:57400 -u admin -p NokiaSrl1! --skip-verify get \
+  --encoding json_ietf --type config \
+  --path /interface[name=lo0]/subinterface[index=0]/ipv4/address
+```
+
+Notice the `SetResponse` prints `"operation": "UPDATE"` and `r1`'s commit timestamp, yet the follow-up `get` still returns both `10.255.10.1/32` and `10.255.99.1/32`.
+
+**Predict:** Now that you saw `update` leave `10.255.99.1/32` intact, what will `lo0.0` contain if you send the exact same JSON payload using `--replace-path` instead of `--update-path`?
+
+**Task 2.** From `ctrl`, use `gnmic set --replace-path` to replace `/interface[name=lo0]/subinterface[index=0]/ipv4` on `r1` with only `10.255.10.1/32` (and `admin-state: enable`), removing `10.255.99.1/32`.
+
+```bash on:ctrl
+gnmic -a 192.168.1.1:57400 -u admin -p NokiaSrl1! --skip-verify -e json_ietf \
+  set \
+  --replace-path /interface[name=lo0]/subinterface[index=0]/ipv4 \
+  --replace-value '{"admin-state":"enable","address":[{"ip-prefix":"10.255.10.1/32"}]}'
+```
+
+Verify with `gnmic get` (or **gNMI Get r1 lo0 addresses** from **Tests**) and on `r1`:
+
+```on:r1
+info from running interface lo0 subinterface 0 ipv4 | as json
+```
+
+```vendors
+junos:
+  cmd: show interfaces lo0 terse
+  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
+```
+
+```text
+{
+  "admin-state": "enable",
+  "address": [
+    {
+      "ip-prefix": "10.255.10.1/32"
+    }
+  ]
+}
+```
+
+### What happened
+
+The `update` merged `10.255.10.1/32` into the existing list and left `10.255.99.1/32` untouched. Switching to `--replace-path` told `r1` to make `/interface[name=lo0]/subinterface[index=0]/ipv4` match the payload **exactly**, so `r1` deleted `10.255.99.1/32` and kept `10.255.10.1/32` in one atomic transaction.
+
+<details class="deeper"><summary>Going deeper: what SR Linux does with a SetRequest, and what the SetResponse tells you</summary>
+
+1. The gNMI server authenticates the RPC from the metadata and checks the user's role allows Set.
+2. It opens a private, exclusive candidate for this RPC only.
+3. It applies the operations in the specification's order: every `delete`, then every `replace`,
+   then every `update`. For a replace on the `ipv4` container, the container is first emptied and
+   then filled from your JSON; the specification (§3.4.4) says a replace of a list removes every
+   entry not in the payload.
+4. It commits the candidate through the same pipeline as `commit now` in the CLI: schema
+   validation, then the applications' own checks, then apply. A failure anywhere rolls back the
+   whole RPC.
+5. It answers with a **SetResponse**: a timestamp and one `UpdateResult` per operation, each
+   naming the path and the operation (`DELETE`, `REPLACE`, `UPDATE`) (specification §3.4.2). That is the
+   `"operation": "UPDATE"` gnmic printed. On failure, the error comes in the gRPC status instead.
+
+Because a gNMI Set goes through the normal commit, SR Linux records it the way it records CLI
+commits (the commit records in its `system` state carry the user and the session type), so auditing
+who changed what works the same way for people and programs.
+
+</details>
+
+This is why declarative automation prefers `replace` at the right scope (a subinterface's `ipv4` container, a peer group, a routing policy): the controller does not need to inspect what garbage an operator might have left behind before enforcing desired state.
+
+> **Think about it:** What happens if you run `--replace-path /interface[name=lo0]/subinterface[index=0]/ipv4` and forget to include `"admin-state":"enable"` in the JSON payload?
+
+```quiz
+question: "lo0.0 has 10.255.99.1/32 and 10.255.10.1/32. A replace on its ipv4 container sends only 10.255.10.1/32. What is left?"
+choices:
+  - text: "Only 10.255.10.1/32"
+    correct: true
+    why: "Replace makes the subtree exactly match the payload."
+  - text: "Both addresses"
+    why: "That's what update left."
+  - text: "Nothing, because replace deletes first and fails"
+    why: "The delete and add happen in one atomic transaction."
+```
+
+```quiz
+question: "Why does declarative automation prefer replace at a well-chosen scope?"
+choices:
+  - text: "It enforces desired state without first finding out what stale data someone left behind"
+    correct: true
+    why: "The controller sends what should be there, and anything else under that path disappears."
+  - text: "Replace is faster than update"
+    why: "Speed isn't the reason; drift removal is."
+  - text: "Replace at the root is always safe"
+    why: "Too wide a scope would delete everything you didn't send; scope matters."
+```
+
+## Part 3 — Multi-path atomic Set and idempotence
+
+### One transaction across multiple YANG branches
+
+Real network changes rarely touch a single leaf. Creating a new loopback `lo1.0` and routing it requires updating **two** branches of the YANG tree: `/interface[name=lo1]` and `/network-instance[name=default]/interface[name=lo1.0]`. If a script sent those as two separate requests and crashed in between, `lo1.0` would exist without being routed.
+
+gNMI solves this by carrying multiple paths in a single `SetRequest`. Inside `r1`, the gNMI server opens its own private candidate, stages both paths, validates every `leafref` (confirming `lo1.0` exists under `/interface[name=lo1]`), and commits them together. Notice why `--update-value '{}'` works for `/network-instance[name=default]/interface[name=lo1.0]`: the list entry's only required leaf is its key (`name`), which is already supplied in the path predicate `[name=lo1.0]`, so an empty JSON object creates the binding cleanly.
+
+Even better, because every path is keyed (`[name=lo1]`, `[index=0]`, `[ip-prefix=10.255.20.1/32]`), sending the exact same `SetRequest` again is **idempotent**: it succeeds cleanly and leaves `r1` in the identical state.
+
+```show
+title: One atomic Set creates and binds lo1.0 idempotently
+text: "Simulated. ctrl bundles two YANG paths in one SetRequest; re-running it produces the same state."
+tables:
+  "r1: lo1.0 state":
+    columns: [branch, value]
+    rows:
+      - ["/interface[name=lo1]", "(absent)"]
+      - ["/network-instance[name=default]/interface", "e1-1.0, e1-2.0, system0.0, lo0.0"]
+simulate:
+  - caption: "ctrl sends one SetRequest with two updates: /interface[name=lo1] and /network-instance[name=default]/interface[name=lo1.0]."
+    send:
+      - {from: ctrl, to: r1, label: "Set (lo1 + default)", color: "#1c7ed6"}
+    ports: {r1:e1-1: {text: "validating", tone: warn}}
+  - caption: "r1 validates the leafref and commits both branches atomically, replying with SetResponse OK."
+    send:
+      - {from: r1, to: ctrl, label: "SetResponse OK", color: "#2b8a3e"}
+    ports: {r1:e1-1: {text: "lo1.0 up", tone: ok}}
+    tables:
+      "r1: lo1.0 state":
+        set:
+          - ["/interface[name=lo1]", "10.255.20.1/32 (gnmi-managed)"]
+          - ["/network-instance[name=default]/interface", "e1-1.0, e1-2.0, system0.0, lo0.0, lo1.0"]
+  - caption: "Idempotence check: ctrl sends the exact same SetRequest a second time. r1 returns OK with zero drift."
+    send:
+      - {from: ctrl, to: r1, label: "Set (repeat)", color: "#1c7ed6"}
+      - {from: r1, to: ctrl, label: "SetResponse OK", color: "#2b8a3e", at: 0.7}
+```
+
+**Predict:** If you run the multi-path `gnmic set` command twice in a row, will `r1` reject the second call as a duplicate, add a second IP address, or return OK with identical state?
+
+**Task 3.** From `ctrl`, send a single `gnmic set` that creates `lo1` (`admin-state: enable`, description `gnmi-managed`, `subinterface 0` with IPv4 `10.255.20.1/32`) and binds `lo1.0` to `network-instance default`. Then run the exact same command a second time to confirm idempotence.
+
+```bash on:ctrl
+gnmic -a 192.168.1.1:57400 -u admin -p NokiaSrl1! --skip-verify -e json_ietf \
+  set \
+  --update-path /interface[name=lo1] \
+  --update-value '{"admin-state":"enable","description":"gnmi-managed","subinterface":[{"index":0,"ipv4":{"admin-state":"enable","address":[{"ip-prefix":"10.255.20.1/32"}]}}]}' \
+  --update-path /network-instance[name=default]/interface[name=lo1.0] \
+  --update-value '{}'
+```
+
+Run it a second time, then verify on `r1`:
+
+```on:r1
+info from state interface lo1 | as json
+info from state network-instance default interface lo1.0 | as json
+```
+
+```vendors
+junos:
+  cmd: show interfaces lo0 terse
+  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
+```
+
+### What happened
+
+Both `/interface[name=lo1]` and `/network-instance[name=default]/interface[name=lo1.0]` were applied in a single atomic transaction, and `lo1.0` came up immediately in `network-instance default` (`oper-state: "up"`). Running the identical `gnmic set` a second time returned `OK` without creating duplicates or flapping the interface.
+
+That combination — atomic multi-path `Set`, `replace` for drift-free subtrees, and idempotence — is what makes unattended network automation safe to retry.
+
+<details class="deeper"><summary>Going deeper: gNMI vs NETCONF and RESTCONF</summary>
+
+Three model-driven protocols share the same YANG models:
+- **Network Configuration Protocol (NETCONF)** (RFC 6241): runs over SSH (port 830) using Extensible Markup Language (XML); supports explicit candidate locking, `validate`, `confirmed-commit`, and rollback.
+- **RESTCONF** (RFC 8040): maps YANG paths onto standard HTTP or HTTP Secure (HTTPS) verbs (`GET`, `PUT`, `PATCH`, `DELETE`) with JSON or XML.
+- **gNMI**: runs over gRPC and HTTP/2 with Protocol Buffers and `JSON_IETF`; unifies configuration (`Get`/`Set`) and high-speed streaming telemetry (`Subscribe`) in one protocol.
+
+</details>
+
+```quiz
+question: "You run the same multi-path gnmic set twice. What does the second call do?"
+choices:
+  - text: "Returns OK and leaves r1 exactly as after the first call"
+    correct: true
+    why: "The Set describes desired values; applying them again changes nothing."
+  - text: "Fails as a duplicate"
+    why: "gNMI Set isn't a create-only operation; repeats are fine."
+  - text: "Adds a second address to lo1.0"
+    why: "The address is a keyed list entry, so the same key means the same entry."
+```
+
+```quiz
+question: "Why send lo1 and its network-instance binding in one Set?"
+choices:
+  - text: "They're applied as one transaction, so the leafref is satisfied and nothing is half-done"
+    correct: true
+    why: "Separately, the binding would fail before the subinterface existed."
+  - text: "gNMI allows only one Set per session"
+    why: "A session can send many Sets; one is chosen for atomicity."
+  - text: "It saves a TLS handshake"
+    why: "Both would share the connection anyway; atomicity is the point."
+```
+
+## Implementation notes
+
+- **SR Linux gNMI server per network-instance.** SR Linux separates management services by `network-instance`: containerlab enables `grpc-server mgmt` on `mgmt` by default, so reaching gNMI over a routed data interface (`e1-1` in `default`) requires adding a `grpc-server` bound to `network-instance default`.
+- **SR Linux 25.10 gNMI version and encodings.** SR Linux 25.10 advertises gNMI `0.10.0` and standard encodings `JSON_IETF`, `PROTO`, and `ASCII` (plus Nokia vendor-specific encoding IDs `42`–`47` and `52`). Plain `JSON` and `BYTES` are not advertised.
+- **SR Linux `JSON_IETF` keys.** When sending native SR Linux paths without an OpenConfig prefix, SR Linux accepts unprefixed `JSON_IETF` keys inside the target subtree (`{"admin-state":"enable", ...}`), while strictly enforcing RFC 7951 types (strings for 64-bit counters, booleans for flags, arrays for YANG lists).
+- **Replace scope.** Replacing a container (`/ipv4`) is portable across gNMI implementations; replacing a bare list path without a key behaves differently across vendors, so prefer targeting the enclosing container or keyed list entry.
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check auto-gnmi
+```
+
+## Further consideration
+
+1. A `SetRequest` contains a `--delete` for an old static route, a `--replace` for a prefix list, and an `--update` for a neighbor description. In what order does the gNMI server execute them, and why does the specification fix that order?
+2. Replacing `/interface[name=ethernet-1/2]` when you only meant to replace `/interface[name=ethernet-1/2]/subinterface[index=0]/ipv4` can wipe out the interface's description, Maximum Transmission Unit (MTU), and other subinterfaces. How do you choose the right replace boundary?
+3. Why is `--skip-verify` acceptable in a local lab but dangerous in production? What attack does proper TLS certificate verification prevent?
+4. Compare pushing a 50-router change with `gnmic set` (atomic per router) against a human pasting CLI commands over SSH. What failure modes does gNMI eliminate, and what failure modes remain across *multiple* routers?
+
+## Reference
+
+- [OpenConfig gNMI Specification §2.2.2, §2.5, §3.1–§3.4](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): `PathElem` wire encoding, `Capabilities`, `Get`, `Set`, operation ordering (`delete` → `replace` → `update`), and atomicity (Concepts, Parts 1–3).
+- [RFC 7951](https://www.rfc-editor.org/rfc/rfc7951): JSON Encoding of Data Modeled with YANG (`JSON_IETF`) (Concepts, Parts 1–2).
+- [Nokia SR Linux gNMI / gRPC Server Documentation](https://documentation.nokia.com/srlinux/): `system grpc-server` configuration per `network-instance` and `tls-profile` (Part 1).
+- [gnmi.proto](https://github.com/openconfig/gnmi/blob/master/proto/gnmi/gnmi.proto): `GetRequest.DataType` (`ALL` is value 0, the default), including `OPERATIONAL` (Part 1).
+- [Nokia SR Linux 25.7 System Management: gNMI](https://documentation.nokia.com/srlinux/25-7/books/system-mgmt/gnmi.html): Set as one transaction in a private exclusive candidate named `gnmirpc-<n>`, failing while another exclusive session is active (Part 3, Going deeper).
+- [Nokia SR Linux 21.11 data model reference: system](https://documentation.nokia.com/srlinux/21-11/Data_Model_Reference/srl_nokia-system.html): commit records with user and type (Going deeper).
+- [gRPC over HTTP2 protocol](https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-HTTP2.md): request headers (`:method POST`, `:path /<service>/<method>`, `content-type: application/grpc`), 5-byte message prefix, `grpc-status` trailers (Going deeper).
+- [RFC 9113 §3.2, §3.4](https://www.rfc-editor.org/rfc/rfc9113#section-3): HTTP/2 over TLS with ALPN `h2`, the 24-octet client connection preface (Going deeper).
+- [gnmic Command Reference](https://gnmic.openconfig.net/): `capabilities`, `get`, and `set` (`--update-path`, `--replace-path`, `--skip-verify`) (Parts 1–3).

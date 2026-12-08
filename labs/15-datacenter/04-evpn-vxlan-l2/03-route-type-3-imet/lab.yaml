@@ -1,0 +1,14 @@
+title: Route Type 3 (IMET) and ingress replication
+aliases: [dc-evpn-vxlan-l2-03-route-type-3-imet]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Attach BGP EVPN and Route Targets to tenant-a on leaf1 and observe EVPN Route Type 3 (IMET) auto-discovery on spine1.
+objectives:
+  - Explain how EVPN Route Type 3 (IMET) discovers remote VTEPs to build the VXLAN ingress-replication flood list
+  - Bind bgp-evpn and bgp-vpn with matching Route Targets on leaf1 and inspect the originated Type 3 route on spine1
+
+checks:
+  - name: "Task 1: leaf1 advertises EVPN Route Type 3 (IMET) for EVI 10 to spine1"
+    node: spine1
+    cmd: show network-instance default protocols bgp routes evpn route-type 3 summary
+    contains: "10.255.0.11"
+    hint: Check `show network-instance tenant-a protocols bgp-evpn` on leaf1 and `show network-instance default protocols bgp routes evpn route-type 3 summary` on spine1.

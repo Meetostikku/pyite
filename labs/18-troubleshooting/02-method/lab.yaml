@@ -1,0 +1,187 @@
+title: A method for troubleshooting networks
+level: advanced
+duration: 60
+tags: [troubleshooting, methodology, ospf, bgp, tcpdump, frr]
+summary: Work three independent tickets across an OSPF and eBGP network using hypothesis-driven troubleshooting, layer and path isolation, and packet captures.
+objectives:
+  - Define a fault precisely by contrasting what fails with what still works
+  - Isolate a fault by layer and by hop in both the forward and return directions
+  - Separate control-plane state from data-plane behaviour using captures and counters
+  - Verify a single targeted fix against the original symptom and write a root-cause summary
+
+topology:
+  nodes:
+    client:
+      kind: host
+      config: client.sh
+      label: "client · Office A"
+      pos: [80, 100]
+    branch:
+      kind: host
+      config: branch.sh
+      label: "branch · Office B"
+      pos: [80, 280]
+    r1:
+      kind: frr
+      config: r1.conf
+      label: "r1 · AS65001 edge"
+      pos: [240, 190]
+      exec:
+        - "ip route del default dev eth0 2>/dev/null || true"
+    r2:
+      kind: frr
+      config: r2.conf
+      label: "r2 · core"
+      pos: [400, 190]
+      exec:
+        - "ip route del default dev eth0 2>/dev/null || true"
+        - "nft add table inet filter"
+        - "nft add chain inet filter forward '{ type filter hook forward priority 0; policy accept; }'"
+        - "nft add rule inet filter forward ip saddr 192.168.1.0/24 ip daddr 192.168.2.10 tcp dport 80 counter drop"
+    r3:
+      kind: frr
+      config: r3.conf
+      label: "r3 · AS65001 border"
+      pos: [560, 190]
+      exec:
+        - "ip route del default dev eth0 2>/dev/null || true"
+    r4:
+      kind: frr
+      config: r4.conf
+      label: "r4 · AS65002 partner"
+      pos: [720, 190]
+      exec:
+        - "ip route del default dev eth0 2>/dev/null || true"
+    app:
+      kind: host
+      config: app.sh
+      label: "app · internal web"
+      pos: [560, 340]
+    partner:
+      kind: host
+      config: partner.sh
+      label: "partner · external web"
+      pos: [880, 190]
+  links:
+    - client:eth1 -- r1:eth1
+    - branch:eth1 -- r1:eth3
+    - r1:eth2 -- r2:eth1
+    - r2:eth2 -- r3:eth1
+    - r3:eth2 -- app:eth1
+    - r3:eth3 -- r4:eth1
+    - r4:eth2 -- partner:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Office A LAN
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: client, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: Office B LAN
+    hosts:
+      - {ip: 192.168.3.1, node: r1, iface: eth3}
+      - {ip: 192.168.3.10, node: branch, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Internal application LAN
+    hosts:
+      - {ip: 192.168.2.1, node: r3, iface: eth2}
+      - {ip: 192.168.2.10, node: app, iface: eth1}
+  - prefix: 192.168.4.0/24
+    use: lan
+    description: Partner service LAN
+    hosts:
+      - {ip: 192.168.4.1, node: r4, iface: eth2}
+      - {ip: 192.168.4.10, node: partner, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r2 ↔ r3
+    hosts:
+      - {ip: 10.0.2.0, node: r2, iface: eth2}
+      - {ip: 10.0.2.1, node: r3, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: r3 ↔ r4 (eBGP AS65001 ↔ AS65002)
+    hosts:
+      - {ip: 10.0.3.0, node: r3, iface: eth3}
+      - {ip: 10.0.3.1, node: r4, iface: eth1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback
+    hosts: [{ip: 10.255.0.1, node: r1, iface: lo}]
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback
+    hosts: [{ip: 10.255.0.2, node: r2, iface: lo}]
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 loopback
+    hosts: [{ip: 10.255.0.3, node: r3, iface: lo}]
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: r4 loopback
+    hosts: [{ip: 10.255.0.4, node: r4, iface: lo}]
+
+checks:
+  - name: "Task 1: client can fetch the internal web page on app"
+    node: client
+    via: sh
+    cmd: 'curl -s -o /dev/null -w "%{http_code}\n" -m 3 http://192.168.2.10/'
+    contains: "200"
+    hint: "Compare ping and HTTP from client to app, then capture on both interfaces of each transit router along the path."
+  - name: "Task 2: client can reach partner over ICMP and HTTP"
+    node: client
+    via: sh
+    cmd: 'ping -c3 -W1 192.168.4.10 >/dev/null && curl -s -o /dev/null -w "%{http_code}\n" -m 3 http://192.168.4.10/'
+    contains: "200"
+    hint: "Capture on partner while client pings it. Does the request arrive? If so, follow the return journey hop by hop."
+  - name: "Task 3: app can reach partner over ICMP and HTTP"
+    node: app
+    via: sh
+    cmd: 'ping -c3 -W1 192.168.4.10 >/dev/null && curl -s -o /dev/null -w "%{http_code}\n" -m 3 http://192.168.4.10/'
+    contains: "200"
+    hint: "Check whether traffic from app even reaches r3. Inspect app's own routing table and capture on app eth1."
+  - name: "Baseline: branch can reach app over HTTP"
+    node: branch
+    via: sh
+    cmd: 'curl -s -o /dev/null -w "%{http_code}\n" -m 3 http://192.168.2.10/'
+    contains: "200"
+    hint: "Keep Office B's working access to app intact while fixing the tickets."
+  - name: "Baseline: branch can reach partner over HTTP"
+    node: branch
+    via: sh
+    cmd: 'curl -s -o /dev/null -w "%{http_code}\n" -m 3 http://192.168.4.10/'
+    contains: "200"
+    hint: "Keep Office B's working access to partner intact while fixing the tickets."
+
+tests:
+  - name: "Ticket 1: client → app (ping + HTTP)"
+    node: client
+    cmd: 'ping -c2 -W1 192.168.2.10 && curl -v -m 3 http://192.168.2.10/'
+    description: "Reproduce Ticket 1: test ICMP and HTTP from Office A to the internal app."
+  - name: "Comparison: branch → app (HTTP)"
+    node: branch
+    cmd: 'curl -s -o /dev/null -w "HTTP %{http_code}\n" -m 3 http://192.168.2.10/'
+    description: "Working comparison from Office B to the internal app."
+  - name: "Ticket 2: client → partner (traceroute + ping)"
+    node: client
+    cmd: 'traceroute -n -q1 -w1 192.168.4.10; ping -c2 -W1 192.168.4.10'
+    trace: true
+    description: "Reproduce Ticket 2: trace and ping from Office A to partner."
+  - name: "Comparison: branch → partner (HTTP)"
+    node: branch
+    cmd: 'curl -s -o /dev/null -w "HTTP %{http_code}\n" -m 3 http://192.168.4.10/'
+    description: "Working comparison from Office B to partner."
+  - name: "Ticket 3: app → partner (ping + HTTP)"
+    node: app
+    cmd: 'ping -c2 -W1 192.168.4.10 && curl -s -o /dev/null -w "HTTP %{http_code}\n" -m 3 http://192.168.4.10/'
+    description: "Reproduce Ticket 3: test ICMP and HTTP from the internal app server to partner."

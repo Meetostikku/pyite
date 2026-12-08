@@ -1,0 +1,221 @@
+title: MPLS troubleshooting
+aliases: [mpls-04-troubleshooting]   # ids before ADR-0013; saved progress and links still work
+level: expert
+duration: 90
+tags: [mpls, ldp, l3vpn, troubleshooting, frr]
+summary: Diagnose and resolve four realistic production MPLS and L3VPN trouble tickets across a dual-path core using systematic layer-by-layer isolation.
+objectives:
+  - Restore primary core path selection across a redundant IS-IS and LDP backbone
+  - Diagnose and repair multi-VRF L3VPN control-plane and data-plane reachability outages
+  - Isolate and resolve bulk TCP transfer stalls across a multi-label MPLS core
+  - Apply structured underlay, overlay, and data-plane verification commands under exam conditions
+
+topology:
+  nodes:
+    h1:  {kind: host, config: h1.sh,    label: "Cust-A S1 · 192.168.1.10",  pos: [60, 120]}
+    h3:  {kind: host, config: h3.sh,    label: "Cust-B S1 · 192.168.11.10", pos: [60, 290]}
+    pe1:
+      kind: frr
+      config: pe1.conf
+      label: "PE1 · 10.255.0.1"
+      pos: [240, 200]
+      exec:
+        - ip link add cust-a type vrf table 100
+        - ip link set cust-a up
+        - ip link set eth3 master cust-a
+        - ip route add table 100 unreachable default metric 4278198272
+        - sysctl -qw net.mpls.conf.cust-a.input=1
+        - ip link add cust-b type vrf table 200
+        - ip link set cust-b up
+        - ip link set eth4 master cust-b
+        - ip route add table 200 unreachable default metric 4278198272
+        - sysctl -qw net.mpls.conf.cust-b.input=1
+    p1:
+      kind: frr
+      config: p1.conf
+      label: "P1 · Primary (North)"
+      pos: [430, 110]
+      exec:
+        - ip link set dev eth1 mtu 1500
+        - ip link set dev eth2 mtu 1500
+    p2:
+      kind: frr
+      config: p2.conf
+      label: "P2 · Backup (South)"
+      pos: [430, 290]
+      exec:
+        - ip link set dev eth1 mtu 1500
+        - ip link set dev eth2 mtu 1500
+    pe2:
+      kind: frr
+      config: pe2.conf
+      label: "PE2 · 10.255.0.4"
+      pos: [620, 200]
+      exec:
+        - ip link add cust-a type vrf table 100
+        - ip link set cust-a up
+        - ip link set eth3 master cust-a
+        - ip route add table 100 unreachable default metric 4278198272
+        - sysctl -qw net.mpls.conf.cust-a.input=1
+        - ip link add cust-b type vrf table 200
+        - ip link set cust-b up
+        - ip link set eth4 master cust-b
+        - ip route add table 200 unreachable default metric 4278198272
+        - sysctl -qw net.mpls.conf.cust-b.input=1
+    h2:  {kind: host, config: h2.sh,    label: "Cust-A S2 · 192.168.2.10",  pos: [800, 120]}
+    h4:  {kind: host, config: h4.sh,    label: "Cust-B S2 · 192.168.12.10", pos: [800, 290]}
+  links:
+    - h1:eth1 -- pe1:eth3
+    - h3:eth1 -- pe1:eth4
+    - pe1:eth1 -- p1:eth1
+    - p1:eth2 -- pe2:eth1
+    - pe1:eth2 -- p2:eth1
+    - p2:eth2 -- pe2:eth2
+    - pe2:eth3 -- h2:eth1
+    - pe2:eth4 -- h4:eth1
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: pe1 ↔ p1 (north primary)
+    hosts:
+      - {ip: 10.0.1.0, node: pe1, iface: eth1}
+      - {ip: 10.0.1.1, node: p1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: p1 ↔ pe2 (north primary)
+    hosts:
+      - {ip: 10.0.2.0, node: p1, iface: eth2}
+      - {ip: 10.0.2.1, node: pe2, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: pe1 ↔ p2 (south backup)
+    hosts:
+      - {ip: 10.0.3.0, node: pe1, iface: eth2}
+      - {ip: 10.0.3.1, node: p2, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: p2 ↔ pe2 (south backup)
+    hosts:
+      - {ip: 10.0.4.0, node: p2, iface: eth2}
+      - {ip: 10.0.4.1, node: pe2, iface: eth2}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Customer A Site 1 (h1 ↔ pe1 cust-a)
+    hosts:
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+      - {ip: 192.168.1.1, node: pe1, iface: eth3}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Customer A Site 2 (h2 ↔ pe2 cust-a)
+    hosts:
+      - {ip: 192.168.2.1, node: pe2, iface: eth3}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 192.168.11.0/24
+    use: lan
+    description: Customer B Site 1 (h3 ↔ pe1 cust-b)
+    hosts:
+      - {ip: 192.168.11.10, node: h3, iface: eth1}
+      - {ip: 192.168.11.1, node: pe1, iface: eth4}
+  - prefix: 192.168.12.0/24
+    use: lan
+    description: Customer B Site 2 (h4 ↔ pe2 cust-b)
+    hosts:
+      - {ip: 192.168.12.1, node: pe2, iface: eth4}
+      - {ip: 192.168.12.10, node: h4, iface: eth1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: pe1 loopback
+    hosts:
+      - {ip: 10.255.0.1, node: pe1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: p1 loopback
+    hosts:
+      - {ip: 10.255.0.2, node: p1, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: p2 loopback
+    hosts:
+      - {ip: 10.255.0.3, node: p2, iface: lo}
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: pe2 loopback
+    hosts:
+      - {ip: 10.255.0.4, node: pe2, iface: lo}
+
+checks:
+  - name: "Task 1: pe1 routes to pe2's loopback (10.255.0.4/32) via the primary north path (p1) at metric 30"
+    node: pe1
+    cmd: show ip route 10.255.0.4/32 json
+    jq: '(.["10.255.0.4/32"][0].nexthops[0].ip // "") + "|" + ((.["10.255.0.4/32"][0].metric // 0) | tostring)'
+    equals: "10.0.1.1|30"
+    hint: Compare IGP metrics, interface operational state, and MPLS control-plane sessions across pe1, p1, and pe2.
+
+  - name: "Task 1: pe1 has full underlay control-plane readiness on both core links"
+    node: pe1
+    cmd: show mpls ldp neighbor json
+    jq: '[.neighbors[] | select(.state=="OPERATIONAL") | .neighborId] | sort | join(",")'
+    equals: "10.255.0.2,10.255.0.3"
+    hint: Inspect core control-plane neighbor state on pe1, p1, and p2.
+
+  - name: "Task 1: core protection remains active and converged on pe1 eth1"
+    node: pe1
+    cmd: show isis mpls ldp-sync
+    # eth1's own State line only: a lazy (?s).*? ran on into eth2's "Sync achieved" and passed while eth1 was not synced
+    regex: "eth1\\s+LDP-IGP Synchronization enabled: yes\\s+holddown timer in seconds: \\d+\\s+State: Sync achieved"
+    hint: Verify core IGP interface state on pe1 and p1 without disabling configured protection features.
+
+  - name: "Task 2: pe1 installs Customer A's remote prefix (192.168.2.0/24) in VRF cust-a with a complete forwarding stack"
+    node: pe1
+    cmd: show ip route vrf cust-a 192.168.2.0/24 json
+    jq: '[.["192.168.2.0/24"][0].nexthops[] | select(.fib==true) | select((.labels | length) == 2 and (.labels[1] >= 16))] | length'
+    equals: 1
+    hint: Compare VRF cust-a routing entries, BGP VPNv4 details, and MPLS forwarding tables on both pe1 and pe2.
+
+  - name: "Task 2: Customer A Site 1 (h1) reaches Site 2 (h2, 192.168.2.10)"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Trace end-to-end forwarding for Customer A across pe1, p1, and pe2.
+
+  - name: "Task 3: pe2 installs Customer B's remote prefix (192.168.11.0/24) in VRF cust-b"
+    node: pe2
+    cmd: show ip route vrf cust-b json
+    jq: 'has("192.168.11.0/24")'
+    equals: "true"
+    hint: Compare received BGP VPNv4 entries against VRF cust-b routing tables on both pe1 and pe2.
+
+  - name: "Task 3: Customer B Site 1 (h3) reaches Site 2 (h4, 192.168.12.10)"
+    node: h3
+    via: sh
+    cmd: ping -c3 -W1 192.168.12.10
+    contains: " 0% packet loss"
+    hint: Verify bidirectional control-plane and VRF forwarding state for Customer B on pe1 and pe2.
+
+  - name: "Task 4: Customer B completes a bulk TCP transfer (h3 → h4) without stalling"
+    node: h3
+    via: sh
+    cmd: timeout 8 iperf3 -c 192.168.12.10 -b 10M -t 2 --json
+    jq: '(.end.sum_received.bytes // 0) > 1000000'
+    equals: "true"
+    hint: Compare host interface parameters and test varying packet sizes between Customer A (h1/h2) and Customer B (h3/h4).
+
+tests:
+  - name: "Ping Customer A (h1 → h2)"
+    node: h1
+    cmd: ping -c4 -W1 192.168.2.10
+    description: Test basic ICMP reachability between Customer A sites.
+  - name: "Bulk TCP test Customer A (h1 → h2)"
+    node: h1
+    cmd: timeout 8 iperf3 -c 192.168.2.10 -b 10M -t 2
+    description: Run a 2-second TCP throughput test between Customer A sites as a working reference.
+  - name: "Ping Customer B (h3 → h4)"
+    node: h3
+    cmd: ping -c4 -W1 192.168.12.10
+    description: Test basic ICMP reachability between Customer B sites.
+  - name: "Bulk TCP test Customer B (h3 → h4)"
+    node: h3
+    cmd: timeout 8 iperf3 -c 192.168.12.10 -b 10M -t 2
+    description: Reproduce and verify the Customer B bulk TCP transfer ticket.

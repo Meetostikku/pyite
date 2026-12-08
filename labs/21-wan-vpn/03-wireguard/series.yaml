@@ -1,0 +1,82 @@
+title: "WireGuard tunnels"
+level: intermediate
+tags: [wireguard, noise, cryptokey-routing, allowedips, roaming, vpn, frr]
+summary: Build WireGuard tunnels between an office and a branch, turn the office into a hub for a travelling laptop with AllowedIPs doing the routing, and watch the laptop roam between networks without the tunnel noticing.
+
+# hq, branch and laptop are FRR nodes with the `wg` tool; WireGuard itself is in the kernel.
+# isp is "the Internet": it routes only public addresses. laptop has two uplinks, home Wi-Fi
+# (eth1) and a phone hotspot (eth2), for the roaming lab.
+topology:
+  nodes:
+    pc1: {kind: host, config: pc1.sh, label: "pc1 · HQ LAN", pos: [60, 120]}
+    hq: {kind: frr, config: hq.conf, init: wg-init.sh, label: "hq · WireGuard hub", pos: [220, 120]}
+    isp: {kind: frr, config: isp.conf, label: "isp · the Internet", pos: [400, 200]}
+    branch: {kind: frr, config: branch.conf, init: wg-init.sh, label: "branch · WireGuard peer", pos: [580, 120]}
+    pc2: {kind: host, config: pc2.sh, label: "pc2 · branch LAN", pos: [740, 120]}
+    laptop: {kind: frr, config: laptop.conf, init: wg-init.sh, label: "laptop · travelling user", pos: [400, 380]}
+  links:
+    - pc1:eth1 -- hq:eth1
+    - hq:eth2 -- isp:eth1
+    - isp:eth2 -- branch:eth2
+    - branch:eth1 -- pc2:eth1
+    - isp:eth3 -- laptop:eth1
+    - isp:eth4 -- laptop:eth2
+
+ipam:
+  - prefix: 10.1.0.0/24
+    use: lan
+    description: HQ LAN
+    hosts:
+      - {ip: 10.1.0.1, node: hq, iface: eth1}
+      - {ip: 10.1.0.10, node: pc1, iface: eth1}
+  - prefix: 10.2.0.0/24
+    use: lan
+    description: branch LAN
+    hosts:
+      - {ip: 10.2.0.1, node: branch, iface: eth1}
+      - {ip: 10.2.0.10, node: pc2, iface: eth1}
+  - prefix: 198.51.100.0/30
+    use: p2p
+    description: HQ's Internet link
+    hosts:
+      - {ip: 198.51.100.1, node: isp, iface: eth1}
+      - {ip: 198.51.100.2, node: hq, iface: eth2}
+  - prefix: 203.0.113.0/30
+    use: p2p
+    description: branch's Internet link
+    hosts:
+      - {ip: 203.0.113.1, node: isp, iface: eth2}
+      - {ip: 203.0.113.2, node: branch, iface: eth2}
+  - prefix: 192.0.2.0/30
+    use: p2p
+    description: laptop on home Wi-Fi
+    hosts:
+      - {ip: 192.0.2.1, node: isp, iface: eth3}
+      - {ip: 192.0.2.2, node: laptop, iface: eth1}
+  - prefix: 192.0.2.4/30
+    use: p2p
+    description: laptop on a phone hotspot
+    hosts:
+      - {ip: 192.0.2.5, node: isp, iface: eth4}
+      - {ip: 192.0.2.6, node: laptop, iface: eth2}
+  - prefix: 10.99.0.0/24
+    use: p2p
+    description: WireGuard overlay (wg0 on every peer)
+    hosts:
+      - {ip: 10.99.0.1, node: hq, iface: wg0}
+      - {ip: 10.99.0.2, node: branch, iface: wg0}
+      - {ip: 10.99.0.3, node: laptop, iface: wg0}
+
+tests:
+  - name: "pc1 pings pc2 (HQ LAN to branch LAN)"
+    node: pc1
+    cmd: ping -c3 -W1 10.2.0.10
+    description: Crosses the hq–branch WireGuard tunnel once it routes the LANs.
+  - name: "laptop pings pc1 through the hub"
+    node: laptop
+    cmd: ping -c3 -W1 -I 10.99.0.3 10.1.0.10
+    description: The laptop's tunnel to hq, once it exists.
+  - name: "laptop pings pc2 through the hub"
+    node: laptop
+    cmd: ping -c3 -W1 -I 10.99.0.3 10.2.0.10
+    description: laptop → hq → branch, two WireGuard tunnels back to back.

@@ -1,0 +1,15 @@
+title: "The LFA gap: why a ring defeats classic fast reroute"
+duration: 25
+summary: Measure how long traffic stops when the r1–r2 link fails and the IGP has to reconverge, turn on classic loop-free alternates on r1, and see why they protect almost nothing on a ring.
+objectives:
+  - Measure an IGP convergence outage with a 20-pings-a-second probe
+  - Apply the loop-free alternate inequality (RFC 5286) to a neighbor and a destination
+  - Turn on classic LFA for IS-IS in FRR and read which routes it protects, and which it can't
+
+checks:
+  - name: "Task 1: r1 has a pre-installed backup next hop for the r3–r4 link 10.0.3.0/31"
+    node: r1
+    cmd: show ip route 10.0.3.0/31 json
+    jq: '.["10.0.3.0/31"][0].backupNexthops | length | tostring'
+    equals: "1"
+    hint: Run `show isis fast-reroute summary level-2` on r1. Classic LFA is switched on per interface, on the interface it protects (eth1, the link to r2), and per level.

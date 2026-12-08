@@ -1,0 +1,9 @@
+set / system aaa server-group noc type radius
+set / system aaa server-group noc server 192.168.2.10 network-instance default
+set / system aaa server-group noc server 192.168.2.10 radius secret-key lab-radius-secret
+set / system aaa authorization role viewer services [ cli ]
+set / system configuration role viewer rule / action read
+set / system aaa authentication authentication-method [ noc local ]
+set / system aaa authentication exit-on-reject true
+set / system aaa accounting accounting-method [ noc ]
+set / system aaa accounting event command record start-stop

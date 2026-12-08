@@ -1,0 +1,825 @@
+# IPv6 addressing and neighbor discovery
+
+## Before you start
+
+- `routing-static`: route tables, next hops and static routes.
+- `basics-ipv4-addressing`: prefixes and how Address Resolution Protocol (ARP) finds a Media Access Control (MAC) address. This lab is the Internet Protocol version 6 (IPv6) version of that story.
+
+## Scenario
+
+Your company is adding IPv6 to its two offices. The routers are cabled and the IPv6 protocol is
+switched on, but nobody has typed a single IPv6 address on the link between them yet, and the
+office hosts on each Local Area Network (LAN) have no address beyond the one every IPv6 interface makes for itself.
+
+`r1` in the west is Nokia SR Linux, `r2` in the east is FRRouting (FRR). Your job: address the
+`r1–r2` link, watch how two IPv6 neighbors find each other without ARP, and let each office's hosts build their own addresses from what their router announces.
+
+| Node | Role | Addresses |
+|---|---|---|
+| `h1` | west office host | eth1: link-local only; gets `2001:db8:1::10/64` in Task 3 |
+| `r1` | west router, SR Linux | e1-3 `2001:db8:1::1/64` (west LAN), e1-1 → r2: link-local only; `2001:db8:0:1::/127` in Task 1 |
+| `r2` | east router, FRR | eth2 `2001:db8:2::1/64` (east LAN), eth1 → r1: link-local only; `2001:db8:0:1::1/127` in Task 1 |
+| `h2` | east office host | eth1: link-local only; gets `2001:db8:2::10/64` in Task 2 |
+
+The static routes between the offices are already in place: `r1` sends `2001:db8:2::/64` to
+`2001:db8:0:1::1`, and `r2` sends `2001:db8:1::/64` to `2001:db8:0:1::`. They point at addresses
+that don't exist yet, so they do nothing until Task 1.
+
+## Concepts for this lab
+
+If you want the full background on IPv6 addressing, Neighbor Discovery, and path Maximum Transmission Unit (MTU), read `routing-reading-ipv6-nd-and-mtu`. Everything you need for this lab is taught here.
+
+### IPv6 address scopes and interface identifiers
+
+An IPv6 address is 128 bits written as eight 16-bit hexadecimal groups separated by colons (Request for Comments (RFC) 4291). Leading zeros in each group are dropped, and one contiguous run of all-zero groups is compressed to `::` (RFC 5952). Unlike IPv4, every IPv6 interface simultaneously holds multiple addresses with different **scopes**:
+
+- **Link-local (`fe80::/10`):** generated automatically on every IPv6-enabled interface before any configuration exists. Valid only on that single link; routers never forward link-local packets. Because every interface has an `fe80::` address, tools require a **zone identifier** (`%e1-1.0` or `%eth1`, RFC 4007) to specify which link to use.
+- **Global unicast (`2000::/3`):** routable across networks; assigned statically, via Stateless Address Autoconfiguration (SLAAC), or via Dynamic Host Configuration Protocol version 6 (DHCPv6). Standard LANs always use a `/64` prefix so the lower 64 bits form the **Interface Identifier (IID)** — built via modified Extended Unique Identifier (EUI-64, RFC 4291 Appendix A) from the MAC address, or via opaque/random privacy algorithms (RFC 7217, RFC 8981).
+- **Multicast (`ff00::/8`):** replaces broadcast entirely. Every IPv6 node joins `ff02::1` (all nodes on link), every router joins `ff02::2` (all routers on link), and every interface joins the **solicited-node multicast** group `ff02::1:ff00:0/104` plus the last 24 bits of each of its unicast addresses (mapped to Ethernet multicast `33:33:ff:xx:xx:xx`, RFC 2464 §7).
+
+### Neighbor Discovery (ND) messages and options
+
+IPv6 replaces IPv4 ARP, router discovery, and redirect with **Neighbor Discovery (ND)** (RFC 4861), carried inside Internet Control Message Protocol version 6 (ICMPv6, Next Header `58`). Every ND packet is sent with **Hop Limit = 255** and receivers silently discard any ND packet whose Hop Limit is not 255, preventing off-link attackers from forging neighbor messages.
+
+| ICMPv6 Type | Message | Purpose and key fields |
+|---|---|---|
+| 133 | **Router Solicitation (RS)** | Host → `ff02::2`: asks routers to send an RA immediately instead of waiting for the periodic timer. |
+| 134 | **Router Advertisement (RA)** | Router → `ff02::1` (or unicast to asker): carries Cur Hop Limit, `M` (Managed) and `O` (Other) flags, Router Lifetime (seconds; `0` means "not a default router"), Reachable/Retrans timers, and options such as Prefix Information (`L` On-link, `A` Autonomous, Valid/Preferred lifetimes) and Source Link-Layer Address (SLLA). |
+| 135 | **Neighbor Solicitation (NS)** | Node → solicited-node multicast (or unicast for NUD): carries 128-bit Target Address and (when source ≠ `::`) SLLA option. Used for address resolution, Neighbor Unreachability Detection (NUD), and Duplicate Address Detection (DAD). |
+| 136 | **Neighbor Advertisement (NA)** | Node → asker unicast (or `ff02::1` if unsolicited): carries Target Address, Target Link-Layer Address (TLLA) option, and three flags: **R** (sender is a router), **S** (solicited reply to an NS), and **O** (override existing cache entry). |
+
+```figure
+type: header
+title: ICMPv6 Neighbor Advertisement (RFC 4861 §4.4); a Neighbor Solicitation (§4.3) has the same layout with Type 135 and all 32 bits after the checksum reserved
+fields:
+  - {name: Type, bits: 8, value: 136, about: "Message type 136: Neighbor Advertisement"}
+  - {name: Code, bits: 8, value: 0, about: "Always 0"}
+  - {name: Checksum, bits: 16, about: "Covers the ICMPv6 message and an IPv6 pseudo-header"}
+  - {name: R, bits: 1, highlight: true, about: "Router flag: the sender is a router"}
+  - {name: S, bits: 1, highlight: true, about: "Solicited flag: this answers a Neighbor Solicitation"}
+  - {name: O, bits: 1, about: "Override flag: replace any cached link-layer address"}
+  - {name: Reserved, short: Rsv, bits: 29, about: "Reserved, must be 0"}
+  - {name: Target Address, short: Target, bits: 128, about: "For an advertisement, the address whose link-layer address is being given"}
+  - {name: Options, bits: var, about: "Usually a Target Link-Layer Address option: type 2, length 1, then the 6-byte MAC"}
+```
+```figure
+type: header
+title: ICMPv6 Router Advertisement (RFC 4861 §4.2)
+fields:
+  - {name: Type, bits: 8, value: 134, about: "Message type 134: Router Advertisement"}
+  - {name: Code, bits: 8, value: 0, about: "Always 0"}
+  - {name: Checksum, bits: 16, about: "Covers the ICMPv6 message and an IPv6 pseudo-header"}
+  - {name: Cur Hop Limit, short: Cur Hop, bits: 8, about: "Default Hop Limit hosts should put in outgoing packets (0 = unspecified)"}
+  - {name: M, bits: 1, highlight: true, about: "Managed flag: get addresses from DHCPv6"}
+  - {name: O, bits: 1, highlight: true, about: "Other flag: get other settings (such as DNS) from DHCPv6"}
+  - {name: Reserved, short: Rsv, bits: 6, about: "Reserved, must be 0"}
+  - {name: Router Lifetime, short: Lifetime, bits: 16, about: "Seconds this router may be used as a default gateway (0 = not a default router)"}
+  - {name: Reachable Time, short: Reachable, bits: 32, about: "Milliseconds a neighbor is considered reachable after confirmation"}
+  - {name: Retrans Timer, short: Retrans, bits: 32, about: "Milliseconds between Neighbor Solicitation retransmissions"}
+  - {name: Options, bits: var, about: "Zero or more options: Source Link-Layer Address, MTU, Prefix Information"}
+```
+
+The Prefix Information option, which carries the prefix hosts use for Stateless Address Autoconfiguration (SLAAC), is one of those options:
+
+```figure
+type: header
+title: Prefix Information option (RFC 4861 §4.6.2), carried inside a Router Advertisement
+fields:
+  - {name: Type, bits: 8, value: 3, about: "Option type 3: Prefix Information"}
+  - {name: Length, bits: 8, value: 4, about: "Option size in 8-byte units (4 = 32 bytes)"}
+  - {name: Prefix Length, short: Prefix Len, bits: 8, about: "How many leading bits of the prefix are meaningful (64 for SLAAC)"}
+  - {name: L, bits: 1, about: "On-link flag: addresses in this prefix are reachable directly on this link"}
+  - {name: A, bits: 1, about: "Autonomous flag: hosts may build their own address from this prefix (SLAAC)"}
+  - {name: Reserved1, short: Rsv1, bits: 6, about: "Reserved, must be 0"}
+  - {name: Valid Lifetime, short: Valid, bits: 32, about: "Seconds the prefix stays valid for on-link decisions"}
+  - {name: Preferred Lifetime, short: Preferred, bits: 32, about: "Seconds addresses built from this prefix stay preferred"}
+  - {name: Reserved2, short: Rsv2, bits: 32, about: "Reserved, must be 0"}
+  - {name: Prefix, bits: 128, about: "The IPv6 prefix being advertised"}
+```
+
+<details class="deeper"><summary>Going deeper: one Neighbor Solicitation, byte by byte</summary>
+
+Here is the solicitation `r1` sends in Task 1, laid out as it crosses the wire. It is 86 bytes on Ethernet.
+
+| Layer | Field | Value in this lab | Size |
+|---|---|---|---|
+| Ethernet | Destination MAC | `33:33:ff:00:00:01` (`33:33` + last 32 bits of the group) | 6 bytes |
+| | Source MAC | `r1`'s interface MAC | 6 bytes |
+| | EtherType | `0x86dd` (IPv6) | 2 bytes |
+| IPv6 | Version, Traffic Class, Flow Label | `6`, `0`, `0` | 4 bytes |
+| | Payload Length | `32` | 2 bytes |
+| | Next Header | `58` (ICMPv6) | 1 byte |
+| | Hop Limit | `255`, checked by the receiver | 1 byte |
+| | Source, Destination | `2001:db8:0:1::`, `ff02::1:ff00:1` | 16 + 16 bytes |
+| ICMPv6 | Type, Code, Checksum | `135`, `0`, computed over a pseudo-header | 1 + 1 + 2 bytes |
+| | Reserved | `0` | 4 bytes |
+| | Target Address | `2001:db8:0:1::1` | 16 bytes |
+| Option | Source Link-Layer Address | type `1`, length `1` (8 bytes), `r1`'s MAC | 8 bytes |
+
+The answer, the Neighbor Advertisement, has the same shape with Type `136`, the `R`, `S` and `O` flags in the first three bits of the reserved word, and a **Target Link-Layer Address** option (type `2`) instead. Unlike ARP, all of it is ordinary IPv6: it can be filtered, captured and secured with the same tools as any other IPv6 packet.
+
+Why does the receiver insist on Hop Limit 255? Every router lowers the Hop Limit by one, so a packet that arrives with 255 can only have been sent by a node on the same link (RFC 4861 §7.1.1). The ICMPv6 checksum also covers a pseudo-header of the source and destination addresses (RFC 4443 §2.3), so a message damaged in transit, or delivered to the wrong address, fails the check. It is error detection, not security: anyone can compute it.
+
+</details>
+
+### Neighbor Unreachability Detection (NUD)
+
+Unlike classic ARP (RFC 826), which caches a MAC address passively until a timer expires, ND continuously tracks whether each neighbor is still reachable (RFC 4861 §7.3):
+
+```mermaid
+stateDiagram-v2
+  [*] --> Incomplete: Neighbor Solicitation sent
+  Incomplete --> Reachable: solicited NA received
+  Reachable --> Stale: ReachableTime (~30 s) expires
+  Stale --> Delay: packet sent to neighbor
+  Delay --> Probe: 5 s passes with no upper-layer confirmation
+  Probe --> Reachable: unicast NS answered by NA
+  Probe --> [*]: 3 probes unanswered (entry deleted)
+```
+
+
+### SLAAC, DAD, and `/127` router links
+
+In **SLAAC** (RFC 4862), a host learns a `/64` prefix from an RA with the `A` (Autonomous) flag set, appends its 64-bit IID, and sets the RA's source link-local address as its default gateway. Before activating any unicast address (link-local or global), the host runs **DAD** (RFC 4862 §5.4): the address enters `tentative` state and the host sends an NS with source `::` (the unspecified address) to the address's solicited-node multicast group. If no NA arrives within `RetransTimer` (default 1 s), the address becomes active; if an NA arrives, it is marked `dadfailed` and never used.
+
+On point-to-point links between routers, RFC 6164 recommends `/127` prefixes (two addresses, one per end) instead of `/64`. Using a `/64` on a router link allows an off-link attacker to spray packets at millions of unused addresses in that `/64`, forcing the router to send Neighbor Solicitations and fill its neighbor cache (**Neighbor Cache Exhaustion**).
+
+### Reading the `show` output in this lab
+
+| Command / field | Meaning |
+|---|---|
+| `fe80::.../64 scope link` (`ip -6 addr`) | Auto-generated link-local address; valid only on this interface |
+| `2001:db8:2::10/64 scope global dynamic` (`ip -6 addr`) | Global address built from an RA; `valid_lft` and `preferred_lft` count down and refresh on each RA |
+| `dadfailed tentative` (`ip -6 addr`) | DAD received an NA claiming the address; kernel refuses to use it |
+| `default via fe80::... proto ra` (`ip -6 route`) | Default route installed from an RA; next hop is the router's link-local address |
+| `Current state: reachable / stale` (`show arpnd neighbors`) | NUD state of the neighbor entry on SR Linux |
+| `Is Router: true` (`show arpnd neighbors`) | Set because the neighbor's NA carried the `R` (Router) flag |
+| `Autonomous address conf.: Yes` (`rdisc6`) | The RA Prefix Information Option has the `A` flag set (hosts may use SLAAC) |
+| `Stateful address conf.` / `Stateful other conf.` (`rdisc6`) | The RA `M` (Managed DHCPv6) and `O` (Other DHCPv6 options) flags |
+
+## Part 1 — Two addresses on every interface
+
+### The idea
+
+An IPv6 address is 128 bits, written as eight groups of four hex digits. Two shortcuts keep it
+readable: leading zeros in a group are dropped, and one run of all-zero groups becomes `::`. So
+`2001:0db8:0000:0001:0000:0000:0000:0001` is written `2001:db8:0:1::1`. The first 64 bits usually
+name the network (the prefix); the last 64 name the interface.
+
+The bigger change from IPv4 is that an IPv6 interface normally has **several** addresses at once,
+each with a scope:
+
+| Address | Example from this lab | Reaches | Where it comes from |
+|---|---|---|---|
+| link-local | `fe80::a8c1:abff:fe94:14f6` | only this link, never routed | the interface makes it itself, at boot |
+| global | `2001:db8:2::10` | anywhere routes go | configured, or built from a router's announcement |
+| multicast | `ff02::1` (everyone on this link) | a group of listeners | joined automatically |
+
+Think of the link-local address as your name inside one room: everyone in the room can call it,
+nobody outside ever hears it, and you have it the moment you walk in. That's why IPv6 protocols
+that only talk to the next hop (routing protocols, router announcements, neighbor discovery) use
+link-local addresses: they work before anyone has planned a single prefix.
+
+### See it happen
+
+**Predict:** nobody has configured an IPv6 address on `r1 e1-1` or on `h2`. Will either have an
+IPv6 address? Can `r1` ping anything on the `r1–r2` link?
+
+```on:r1
+show interface ethernet-1/1
+ping6 ff02::1%e1-1.0 network-instance default -c 2
+```
+
+```bash on:h2
+ip -6 addr show dev eth1
+```
+
+### What happened
+
+Both already have an address starting `fe80::`, built from the interface's MAC address. In one run, `h2`'s MAC `aa:c1:ab:94:14:f6` became `fe80::a8c1:abff:fe94:14f6` (the lab gives each host interface a new random `aa:c1:ab:…` MAC when it starts, so yours will differ): the 48-bit MAC is split
+in half, `ff:fe` is inserted in the middle to reach 64 bits, and the 7th bit (the Universal/Local bit) of the first byte is flipped (`0xaa` = `10101010` → `10101000` = `0xa8`). This recipe is called
+modified EUI-64 (RFC 4291, Appendix A). Hosts that care about privacy use a random or opaque interface
+identifier instead (RFC 8981, RFC 7217), so don't expect to read a MAC out of every address.
+
+`ff02::1` means "every IPv6 node on this link". The first request got three answers, each from
+a link-local address: `r1`'s own, `r2`'s (the one starting `fe80::a8c1:abff:`), and one from an internal interface that the virtual SR Linux keeps inside the `r1` container (ping counts the extras as `+2 duplicates`). The `%e1-1.0` suffix (the **zone identifier**, RFC 4007) tells the kernel which link to transmit on, since `fe80::/10` exists on every interface. Two routers can already talk with zero
+configuration. What they can't do is route: a link-local address is useless as a destination for
+anyone further away.
+
+```show
+title: Link-local addresses work with zero configuration, but only on one link
+text: "Before Task 1. r1's e1-1 and r2's eth1 have only fe80:: addresses."
+tables:
+  "h2: eth1 addresses":
+    columns: [address, scope]
+    rows: [["fe80::a8c1:abff:fe94:14f6", link]]
+simulate:
+  - caption: h2 built its link-local address from its MAC aa:c1:ab:94:14:f6, by modified EUI-64. Insert ff:fe in the middle and flip the Universal/Local bit (aa becomes a8).
+  - caption: r1 pings ff02::1 with zone %e1-1.0, so the request egresses e1-1. Everyone on that link answers, r2 from its own link-local address.
+    send:
+      - {from: r1, to: r2, label: "dst ff02::1", color: "#e8590c", pdu: {proto: ICMPv6 Echo Request, Source IP: "fe80:: (r1 e1-1)", Destination IP: "ff02::1", Hop Limit: "64"}, tag: [Destination IP]}
+      - {from: r2, to: r1, label: "reply src fe80::", color: "#c2255c", at: 0.8}
+  - caption: "Nothing beyond r2 can use r2's fe80:: address as a destination. Routers never forward link-local packets, so the offices still can't reach each other."
+    send: [{path: [r1, r2, h2], label: "dst fe80:: of r1", color: "#c92a2a", drop: "link-local: not forwarded"}]
+```
+
+```quiz
+question: "Nobody configured IPv6 on r1's e1-1 or on h2, yet both have an fe80:: address. Why?"
+choices:
+  - text: "Every IPv6 interface makes its own link-local address as soon as it comes up"
+    correct: true
+    why: "That's what lets ND, RAs and routing protocols work before any prefix is planned."
+  - text: "The routers handed them out by DHCPv6"
+    why: "No DHCPv6 server runs here, and link-local addresses never come from one."
+  - text: "They were learned from an RA"
+    why: "RAs give global prefixes. Link-local addresses exist before any RA is heard."
+```
+
+```quiz
+question: "Why does r1's ping to ff02::1 need the zone %e1-1.0?"
+choices:
+  - text: "Link-local and link-scope multicast addresses exist on every interface, so the kernel needs to be told which link to send on"
+    correct: true
+    why: "The zone identifier (RFC 4007) picks the interface; the address alone is ambiguous."
+  - text: "It sets the hop limit for the ping"
+    why: "The zone chooses an interface; it has nothing to do with the hop limit."
+  - text: "It's the VLAN tag of the link"
+    why: "Zones are a host-side notion. Nothing about them appears on the wire."
+```
+
+<details class="deeper"><summary>Going deeper: how an interface chooses its link-local address</summary>
+
+The link-local address is made in three steps when IPv6 comes up on an interface (RFC 4862 §5.3):
+
+1. **Pick an interface identifier.** Modified EUI-64 from the MAC, as here, or a stable opaque value (RFC 7217) or a random one. On Linux the choice is `net.ipv6.conf.<interface>.addr_gen_mode`: `0` EUI-64 (the default), `1` none, `2` stable privacy (a hash of a secret, the prefix and the interface), `3` random.
+2. **Prepend `fe80::/64`** to make a tentative address.
+3. **Run Duplicate Address Detection** on it (Part 4), and only then use it.
+
+The zone identifier you typed (`%e1-1.0` on SR Linux, `%eth1` on Linux) is needed because every interface has an address in `fe80::/10`, so the destination address alone doesn't say which link to send on. Routing protocols lean on link-local addresses heavily: Open Shortest Path First (OSPF) for IPv6 sends its hellos from them, routers advertise them as next hops, and Border Gateway Protocol (BGP) "unnumbered" peering runs entirely over them. A route whose next hop is link-local always shows the interface too, because the address alone is ambiguous.
+
+</details>
+
+## Part 2 — Neighbor discovery: ARP without the broadcast
+
+### The idea
+
+Before `r1` can send a packet to `2001:db8:0:1::1`, it needs `r2`'s MAC address. IPv4 asks with
+ARP: a broadcast that every host on the LAN must receive and examine, even though only one of
+them is meant. On a LAN of a thousand hosts, every ARP interrupts a thousand machines.
+
+IPv6 replaced ARP with **Neighbor Discovery (ND)** (RFC 4861), carried in Internet Control Message
+Protocol version 6 (ICMPv6) messages:
+
+| Message | Sent to | Means |
+|---|---|---|
+| Neighbor Solicitation | the target's **solicited-node** multicast group | "who has `2001:db8:0:1::1`? my MAC is …" |
+| Neighbor Advertisement | the asker, unicast | "that's me, my MAC is `aa:c1:…`; and I'm a router" |
+
+The trick is the **solicited-node multicast address**: `ff02::1:ff` followed by the last 24 bits
+of the address being looked for. `2001:db8:0:1::1` maps to `ff02::1:ff00:1`. Each interface joins
+the group for each of its own addresses, and the network card filters multicast in hardware. So
+the question reaches the one machine (or the few) whose address ends the same way, and every
+other host's card drops it without waking the processor. It's like calling out only the people whose
+phone number ends in 0001, instead of shouting at the whole building.
+
+```mermaid
+sequenceDiagram
+  participant r1
+  participant r2
+  r1->>r2: Neighbor Solicitation to ff02::1:ff00:1<br/>"who has 2001:db8:0:1::1?"
+  r2->>r1: Neighbor Advertisement (unicast)<br/>"me: aa:c1:..., router flag set"
+  r1->>r2: the packet, to r2's MAC
+```
+
+```show
+title: Neighbor discovery on r1–r2
+text: After Task 1, ping r2 from r1 and watch the solicitation and advertisement cross the link.
+live:
+  link: r1:e1-1
+  filter: icmp6
+  match: neighbor
+simulate:
+  - caption: "r1 pings 2001:db8:0:1::1 but has no MAC for it yet. It sends a Neighbor Solicitation (NS) to the solicited-node multicast address ff02::1:ff00:1, which only r2's network card listens for."
+    send:
+      - from: r1
+        to: r2
+        label: "NS → ff02::1:ff00:1"
+        color: "#1c7ed6"
+        pdu: {proto: ICMPv6 Neighbor Solicitation, Source IP: "r1's fe80:: address", Destination IP: "ff02::1:ff00:1", Destination MAC: "33:33:ff:00:00:01", Target: "2001:db8:0:1::1", Source MAC opt: r1 e1-1's MAC}
+        tag: [Destination IP, Target]
+  - caption: "r2 answers with a Neighbor Advertisement (NA): its MAC, with the Router flag set because r2 forwards packets. r1 stores it in its neighbor table."
+    send:
+      - from: r2
+        to: r1
+        label: "NA: my MAC, router"
+        color: "#1c7ed6"
+        pdu: {proto: ICMPv6 Neighbor Advertisement, Target: "2001:db8:0:1::1", Target MAC: r2 eth1's MAC, Flags: "R (router), S (solicited)"}
+        tag: [Target MAC, Flags]
+  - caption: "Now r1 can address the echo request to r2's MAC, and the ping goes."
+    send:
+      - from: r1
+        to: r2
+        label: "echo request"
+        color: "#e8590c"
+        pdu: {proto: ICMPv6 Echo Request, Source IP: "2001:db8:0:1::", Destination IP: "2001:db8:0:1::1"}
+        tag: [Destination IP]
+  - caption: "r2 replies, but first it asks too. r1's NS came from r1's link-local address, so r2 learned the MAC for that address only. It sends its own NS for 2001:db8:0:1:: and holds the reply until r1 answers."
+    send:
+      - {from: r2, to: r1, label: "echo reply", color: "#c2255c"}
+```
+
+**Task 1.** Give the `r1–r2` link its global addresses: `2001:db8:0:1::/127` on `r1` and
+`2001:db8:0:1::1/127` on `r2`. A `/127` holds exactly two addresses, one per end (RFC 6164), which
+is the usual choice for router-to-router links.
+
+```on:r1
+enter candidate
+set / interface ethernet-1/1 subinterface 0 ipv6 address 2001:db8:0:1::/127
+commit now
+```
+
+```on:r2
+configure terminal
+interface eth1
+ ipv6 address 2001:db8:0:1::1/127
+exit
+end
+```
+
+**Predict:** the first ping from `r1` to `r2`'s new address: which address will the very first
+packet on the wire be sent to? Open **Capture** on `r1 e1-1` with the **ICMP** preset, then:
+
+```on:r1
+ping6 2001:db8:0:1::1 network-instance default -c 3
+show arpnd neighbors interface ethernet-1/1
+```
+
+```vendors
+ios-xe:
+  cmd: show ipv6 neighbors
+  doc: https://www.cisco.com/en/US/docs/ios-xml/ios/ipv6/command/ipv6-s4.html
+junos:
+  cmd: show ipv6 neighbors
+  doc: https://networkingdocs.hpe.com/documentation/en_US/junos13.1/topics/reference/command-summary/show-ipv6-neighbors.html
+```
+
+### What happened
+
+The first packet was not the ping. It was an ICMPv6 Type 135 `neighbor solicitation, who has 2001:db8:0:1::1`,
+sent from `r1`'s link-local (`fe80::`) address with Hop Limit 255 to `ff02::1:ff00:1` (Ethernet destination `33:33:ff:00:00:01`), and `r2` answered with a unicast Type 136 `neighbor advertisement` carrying the `R` (Router), `S` (Solicited), and `O` (Override) flags. Only then did
+the echo request go out. SR Linux's command name, `arpnd`, shows the two jobs sharing one table:
+the entry for `2001:db8:0:1::1` shows `Origin` (`dynamic`), `Link Layer Address` (`r2`'s MAC), and `Is Router: true`, because the
+advertisement carried the `R` flag. ARP has no such flag.
+
+The entry's `Current state` starts as `reachable` and turns `stale` about 30 seconds later (SR Linux's
+`reachable-time` defaults to 30 s; see it with `info from state interface ethernet-1/1 subinterface 0 ipv6 neighbor-discovery`).
+That's **Neighbor Unreachability Detection (NUD)** (RFC 4861 §7.3): ND doesn't just resolve an address once, it keeps
+checking. In the RFC, a `stale` entry is still used for forwarding, but the next packet sent to it moves the entry to
+`delay`; if nothing confirms the neighbor within 5 s, the entry moves to `probe` and the node sends up to three unicast
+solicitations, 1 s apart. If no answer comes, the entry is dropped and traffic stops going into a dead next hop.
+Classic ARP (RFC 826) has no such check, so a router that follows it keeps sending to a vanished MAC until the
+entry times out.
+
+The cleanest place to watch this cycle in this lab is `r2`, where the Linux kernel does neighbor discovery
+(its timers are `base_reachable_time_ms` 30000, `delay_first_probe_time` 5 and `ucast_solicit` 3 under
+`net.ipv6.neigh.eth1`). Wait until `r2`'s entry for `r1` shows `STALE`, then run **Ping h1 → h2 (IPv6)** in
+**Tests** and look again within a few seconds. The replies `r2` forwards to `r1` move the entry to `DELAY`, and
+about 5 s later it is `REACHABLE` again:
+
+```bash on:r2
+ip -6 neigh show dev eth1
+```
+
+With **Capture** open on `r2 eth1` (**ICMP** preset) you see why: `r2` sent a Neighbor Solicitation to `r1`'s own address
+`2001:db8:0:1::` and `r1`'s MAC, not to the solicited-node group, and `r1` answered. That is the `probe` step;
+it lasts only until the answer, so you rarely catch the word `PROBE` in the table.
+
+SR Linux doesn't show the cycle on the entry it forwards with. In this lab (SR Linux 25.10.1), `r1`'s entry
+for `2001:db8:0:1::1` stayed `stale`, with `Next state change` "3 hours from now", while pings went through it,
+both forwarded from `h1` and sent from `r1`'s own command-line interface (CLI). SR Linux keeps a stale entry for up to `stale-time`
+(default 14400 s, four hours), and its YANG (Yet Another Next Generation) data model notes that this limit is reached only if no traffic is sent
+towards the neighbor during that time. Its entry for `r2`'s link-local address did go to `delay` and back to
+`reachable`, right after `r1` answered `r2`'s probe. Implementations differ in when they probe; the states and
+the unicast probe are the same.
+
+```show
+title: NUD keeps checking r2's entry for r1
+text: "After Task 1, as seen live on r2 (Linux kernel). r2's neighbor entry for r1's address 2001:db8:0:1:: goes through the NUD states."
+simplifies: Timers compressed into steps.
+tables:
+  "r2: ip -6 neigh entry for 2001:db8:0:1::":
+    columns: [state, why]
+    rows: [[REACHABLE, "NA just received"]]
+simulate:
+  - caption: About 30 seconds with no confirmation. The entry turns STALE, but it's still used for forwarding.
+    tables: {"r2: ip -6 neigh entry for 2001:db8:0:1::": {set: [[STALE, "ReachableTime passed"]]}}
+  - caption: r2 forwards an echo reply from h2 using the stale entry, so it moves to DELAY and waits 5 seconds for something (a TCP ACK, say) to confirm r1 is alive.
+    send: [{from: r2, to: r1, label: "data", color: "#e8590c"}]
+    tables: {"r2: ip -6 neigh entry for 2001:db8:0:1::": {set: [[DELAY, "5 s grace"]]}}
+  - caption: Nothing confirms it, so r2 enters PROBE and sends a unicast Neighbor Solicitation (NS) to r1's address, with r1's MAC as the destination MAC. r1 answers, and the entry is REACHABLE again.
+    send:
+      - {from: r2, to: r1, label: "unicast NS", color: "#1c7ed6", pdu: {proto: ICMPv6 Neighbor Solicitation, Destination IP: "2001:db8:0:1::", Target: "2001:db8:0:1::", Hop Limit: "255"}, tag: [Destination IP]}
+      - {from: r1, to: r2, label: NA, color: "#2b8a3e", at: 0.8, pdu: {proto: ICMPv6 Neighbor Advertisement, Target: "2001:db8:0:1::", Flags: "S (solicited)"}, tag: [Flags]}
+    tables: {"r2: ip -6 neigh entry for 2001:db8:0:1::": {set: [[REACHABLE, "probe answered"]]}}
+```
+
+The static route on `r1` now has a next hop it can reach, so it's active. Check with
+`show network-instance default route-table ipv6-unicast summary`.
+
+```quiz
+question: "r1 pings 2001:db8:0:1::1 for the first time. What's the destination address of the very first packet on the wire?"
+choices:
+  - text: "ff02::1:ff00:1, the solicited-node group for addresses ending :00:01"
+    correct: true
+    why: "r1 has no MAC for r2 yet, so it sends a Neighbor Solicitation to that group before the echo request."
+  - text: "2001:db8:0:1::1, the echo request itself"
+    why: "The echo request can't be framed without r2's MAC, so ND goes first."
+  - text: "ff02::1, all nodes on the link"
+    why: "Solicitations target the one solicited-node group, not every node."
+```
+
+```quiz
+question: "SR Linux shows Is Router: true for r2's entry. Where does r1 learn that?"
+choices:
+  - text: "From the R flag in r2's Neighbor Advertisement"
+    correct: true
+    why: "ND tells hosts which neighbours are routers. ARP has no such flag."
+  - text: "From r2's static routes"
+    why: "Routes never cross the link; only ND messages do."
+  - text: "r1 guesses from the MAC address"
+    why: "Nothing in a MAC says router. The NA flag does."
+```
+
+```quiz
+question: "r1 dies after r2's entry for it went stale. What does NUD do differently from an ARP cache?"
+choices:
+  - text: "The next packet triggers delay and then unicast probes; when they go unanswered, the entry is deleted"
+    correct: true
+    why: "Classic ARP (RFC 826) has no such check: a sender keeps using the vanished MAC until the entry times out. Linux happens to run NUD for ARP entries too."
+  - text: "The stale entry blocks traffic at once"
+    why: "Stale entries are still used; NUD confirms in the background."
+  - text: "Nothing; IPv6 entries never expire"
+    why: "NUD exists precisely to keep checking that neighbours are alive."
+```
+
+<details class="deeper"><summary>Going deeper: what happens to the packet that triggered the solicitation</summary>
+
+When `r1` wants to forward a packet to `2001:db8:0:1::1` and has no neighbor entry, it creates one in `INCOMPLETE`, sends the multicast NS, and has to do something with the packet in hand. RFC 4861 §7.2.2 says to keep a small queue that holds at least one packet per neighbor, and the Linux kernel's queue is sized by `unres_qlen_bytes`. Other platforms may queue less, so whether the first packet to a new neighbor survives depends on the implementation. If three solicitations, one second apart, get no answer, the entry goes `FAILED`, the queued packets are dropped, and the sender of each gets an ICMPv6 Destination Unreachable, code 3 "address unreachable".
+
+Two NA flags change state beyond the cache entry. An NA with the **R** flag cleared from a neighbor that used to be a router makes hosts remove it from their default router list (RFC 4861 §7.2.5), which is how a router leaving the role is noticed. And an unsolicited NA with **O** set overrides the cached MAC at once; that's how a new MAC is announced after a failover, and also how ND spoofing works, the IPv6 twin of ARP spoofing.
+
+ND has one more message the lab doesn't use: **Redirect** (type 137). A router sends it when it forwards a packet out of the same interface it arrived on, telling the host a better first hop on the same link, just like the IPv4 ICMP Redirect.
+
+</details>
+
+## Part 3 — Routers announce themselves: SLAAC
+
+### The idea
+
+An IPv4 host needs someone to give it an address, a mask and a gateway, usually the Dynamic Host
+Configuration Protocol (DHCP) server. IPv6 lets the router simply announce what a host needs, and
+each host builds its own address. That's **Stateless Address Autoconfiguration (SLAAC)**
+(RFC 4862): "stateless" because nothing keeps a list of who has which address.
+
+Two more ND messages do it:
+
+| Message | Sent by | To | Says |
+|---|---|---|---|
+| Router Solicitation (RS) | a host, when its link comes up | `ff02::2` (all routers) | "any routers here?" |
+| Router Advertisement (RA) | a router, on request and every few minutes | `ff02::1` (everyone) | "I'm a router; the prefix here is `2001:db8:2::/64`; you may build addresses in it" |
+
+The host takes the advertised 64-bit prefix, appends its own 64-bit interface identifier, and has
+a global address. It also takes the RA's source, the router's **link-local** address, as its
+default gateway. A link-local gateway never changes when you renumber the network.
+
+```show
+title: A host configures itself
+text: h2 asks, r2 answers, h2 builds its address and checks nobody else has it.
+simulate:
+  - caption: "h2 comes up and doesn't want to wait for the next periodic advert, so it sends a Router Solicitation (RS) to ff02::2, every router on the link."
+    send:
+      - from: h2
+        to: r2
+        label: "RS → ff02::2"
+        color: "#1c7ed6"
+        pdu: {proto: ICMPv6 Router Solicitation, Source IP: "h2's fe80:: address", Destination IP: "ff02::2"}
+        tag: [Destination IP]
+  - caption: "r2 answers with a Router Advertisement (RA) from its link-local address: prefix 2001:db8:2::/64, autonomous flag set. h2 will build its address from the prefix and use r2's link-local address as its default gateway."
+    send:
+      - from: r2
+        to: h2
+        label: "RA: 2001:db8:2::/64"
+        color: "#2b8a3e"
+        pdu: {proto: ICMPv6 Router Advertisement, Source IP: "r2's fe80:: address", Prefix: "2001:db8:2::/64", A flag: 1}
+        tag: [Prefix, A flag]
+  - caption: "h2 appends its interface ID, ::10, to the prefix. Before using 2001:db8:2::10 it runs Duplicate Address Detection: an NS for that address, sent from ::. No answer means nobody else has it, and the address is h2's."
+    send:
+      - from: h2
+        to: r2
+        label: "NS for 2001:db8:2::10 (DAD)"
+        color: "#1c7ed6"
+        pdu: {proto: ICMPv6 Neighbor Solicitation, Source IP: "::", Destination IP: "ff02::1:ff00:10", Target: "2001:db8:2::10"}
+        tag: [Source IP, Target]
+```
+
+```show
+title: What h2 takes from one Router Advertisement
+text: After Task 2, r2 advertises on eth2.
+tables:
+  "h2: eth1":
+    columns: [item, value]
+    rows: [[address, "fe80::a8c1:abff:fe94:14f6 only"], [default route, none]]
+simulate:
+  - caption: h2 asks with a Router Solicitation, destination ff02::2 (all routers).
+    send: [{from: h2, to: r2, label: RS, color: "#1c7ed6", pdu: {proto: ICMPv6 Router Solicitation, Source IP: "fe80::a8c1:abff:fe94:14f6", Destination IP: "ff02::2", Type: "133"}, tag: [Destination IP]}]
+  - caption: r2 answers from its own link-local address with the prefix, the A flag and a router lifetime.
+    send: [{from: r2, to: h2, label: RA, color: "#2b8a3e", pdu: {proto: ICMPv6 Router Advertisement, Source IP: "fe80:: (r2 eth2)", Destination IP: "ff02::1", Router life: 1800 s, Flags: "M=0 O=0", Prefix: "2001:db8:2::/64", Prefix flags: "L=1 A=1"}, tag: [Prefix, Prefix flags]}]
+  - caption: h2 appends its interface ID ::10 to the prefix, and takes the RA's source address as its default gateway. Nothing was configured on h2.
+    tables: {"h2: eth1": {set: [[address, "2001:db8:2::10/64 (dynamic)"], [default route, "via fe80:: of r2, proto ra"]]}}
+```
+
+In this lab the hosts' interface identifier is fixed at `::10` (`ip token set ::10 dev eth1` in
+their start-up script), so the addresses are predictable. A real host would use its EUI-64 or a
+random identifier.
+
+**Predict:** `h2`'s interface has been up since the lab started, and `r2` already has an address on
+the east LAN. Why does `h2` still have no global address? Find out what `h2` hears when it asks:
+
+```bash on:h2
+rdisc6 eth1
+```
+
+FRR keeps quiet by default: `ipv6 nd suppress-ra` is on for every interface, so a router never
+starts advertising on a link by accident.
+
+**Task 2.** Make `r2` advertise the east office prefix on `eth2`:
+
+```on:r2
+configure terminal
+interface eth2
+ ipv6 nd prefix 2001:db8:2::/64
+ no ipv6 nd suppress-ra
+exit
+end
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    interface GigabitEthernet0/0/1
+     ipv6 nd prefix 2001:db8:2::/64
+  doc: https://www.cisco.com/en/US/docs/ios-xml/ios/ipv6/command/ipv6-i3.html
+```
+
+A few seconds later:
+
+```bash on:h2
+rdisc6 eth1
+ip -6 addr show dev eth1
+ip -6 route
+```
+
+### What happened
+
+`rdisc6` prints the RA field by field: the prefix `2001:db8:2::/64` with `On-link: Yes` and
+`Autonomous address conf.: Yes` (the A flag: "build an address from this"), a valid and a preferred
+lifetime, and a `Router lifetime` of 1800 seconds. It came `from fe80::…`, `r2`'s link-local
+address.
+
+`h2` now has `2001:db8:2::10/64 scope global dynamic`: "dynamic" because it lives only as long as
+the RA's lifetimes, renewed by each new RA. Its default route is `default via fe80::… dev eth1
+proto ra`. The kernel learned it from the advertisement, not from any configuration on `h2`.
+
+**Task 3.** Do the same on the west side with SR Linux, where advertising is a "router role" on
+the subinterface:
+
+```on:r1
+enter candidate
+set / interface ethernet-1/3 subinterface 0 ipv6 router-advertisement router-role admin-state enable
+set / interface ethernet-1/3 subinterface 0 ipv6 router-advertisement router-role prefix 2001:db8:1::/64
+commit now
+```
+
+Then test the whole path:
+
+```bash on:h1
+ip -6 addr show dev eth1
+ping -6 -c3 -W1 2001:db8:2::10
+traceroute -6 -n -q1 -w1 2001:db8:2::10
+```
+
+### What happened
+
+`h1` builds `2001:db8:1::10` the same way, from a different vendor's RA. The ping works, and the
+traceroute shows `2001:db8:1::1`, `2001:db8:0:1::1`, then `h2`. Every address on the path except
+the two LAN gateways was either built by its owner or typed once on a router link.
+
+Nobody configured a gateway on either host. In IPv4 that's the classic mistake; in IPv6 the
+router's announcement makes it unnecessary. The flip side is that any device that sends RAs
+becomes a gateway too, which is the Security lens below.
+
+```quiz
+question: "Before Task 2, h2's link was up and r2 had an address on the east LAN, yet h2 had no global address. Why?"
+choices:
+  - text: "FRR suppresses Router Advertisements by default, so h2's solicitations went unanswered"
+    correct: true
+    why: "ipv6 nd suppress-ra is on for every interface until you turn it off, so a router never starts advertising by accident."
+  - text: "h2 needs a DHCPv6 server first"
+    why: "SLAAC needs only an RA with the A flag; DHCPv6 isn't involved."
+  - text: "h2's link-local address was a duplicate"
+    why: "Its fe80:: address was fine; nothing announced a prefix."
+```
+
+```quiz
+question: "Where does h2's default gateway come from after Task 2?"
+choices:
+  - text: "The source address of r2's RA, which is r2's link-local address"
+    correct: true
+    why: "A link-local gateway never changes when the network is renumbered."
+  - text: "The first address of the advertised prefix, 2001:db8:2::1"
+    why: "The RA's source, not the prefix, names the router. h2's route says via fe80::."
+  - text: "DHCPv6"
+    why: "DHCPv6 has no gateway option at all. The gateway always comes from RAs."
+```
+
+<details class="deeper"><summary>Going deeper: on-link, off-link, and choosing between routers</summary>
+
+**On-link is a separate question from "has an address in the prefix".** In IPv4, a host with `192.168.1.10/24` assumes every address in `192.168.1.0/24` is on its link. IPv6 hosts don't assume that (RFC 5942). A prefix is on-link only if an RA says so, with the `L` flag in its Prefix Information option, or if it's configured. Otherwise the host sends even "neighbouring" addresses to its router. So a prefix advertised with `A` set and `L` clear gives hosts addresses but routes all their traffic through the router, a design used to keep hosts from talking directly.
+
+**Several routers on one LAN.** Each RA is a vote to be a default router, valid for its Router Lifetime. Hosts keep a default router list and pick among them, preferring routers whose neighbor entry is reachable. RFC 4191 adds a two-bit **Default Router Preference** (high, medium, low) so an operator can make one router the primary; a router can also say "I route, but not by default" with Router Lifetime `0`. Losing a default router costs a host until NUD notices: with RFC 4861's default timers that's from about 8 s to about 53 s (a `REACHABLE` entry can have up to 45 s left, then come 5 s in `DELAY` and three probes 1 s apart), unless the routers share a virtual address with the Virtual Router Redundancy Protocol (VRRP) version 3, which works for IPv6 too.
+
+**What an RA must not be trusted for.** A host accepts RAs from any link-local source with Hop Limit 255. That's enough to stop an attacker on another network, but not one on the same LAN, which is the Security lens below.
+
+</details>
+
+## Part 4 — Duplicate address detection, and when DHCPv6 wins
+
+### The idea
+
+If every host picks its own address, two could pick the same one. So before using a new address,
+a host runs **Duplicate Address Detection (DAD)** (RFC 4862 §5.4): the address starts in `tentative` state (it cannot send or receive normal traffic), and the host sends a Neighbor
+Solicitation for that address from the unspecified source `::` to the address's solicited-node multicast group (with no Source Link-Layer Address option, RFC 4861 §4.3), then waits `RetransTimer` (default 1 second). If
+anyone answers with a Neighbor Advertisement (sent to `ff02::1` because the asker had no unicast source), the address is taken and the host marks it `dadfailed` and refuses to use it. That's the third step of the
+show card in Part 3.
+
+```mermaid
+sequenceDiagram
+  participant N as new address owner
+  participant L as everyone else on the link
+  Note over N: address is "tentative"
+  N->>L: Neighbor Solicitation from ::<br/>"who has this address?"
+  alt nobody answers in about 1 s
+    Note over N: address becomes usable
+  else someone answers
+    Note over N: "dadfailed": never used
+  end
+```
+
+### What if someone takes the router's address?
+
+A colleague "helpfully" types `r2`'s address on `h2`. **Predict:** does `h2` steal `r2`'s
+traffic?
+
+```bash on:h2
+ip addr add 2001:db8:2::1/64 dev eth1
+sleep 2
+ip -6 addr show dev eth1
+ip addr del 2001:db8:2::1/64 dev eth1
+```
+
+The address shows up as `dadfailed tentative`. `h2`'s solicitation for `2001:db8:2::1` got an
+answer from `r2`, so the kernel never used the address: no traffic was stolen, and the clash is in
+plain sight in `ip addr`. The last line removes it again.
+
+```show
+title: DAD stops h2 using r2's address
+text: Someone types 2001:db8:2::1, r2's address, on h2.
+tables:
+  "h2: eth1":
+    columns: [address, state]
+    rows: [["2001:db8:2::10/64", preferred]]
+simulate:
+  - caption: The new address starts tentative. h2 sends an NS for it with the unspecified source address and destination ff02::1:ff00:1.
+    tables: {"h2: eth1": {set: [["2001:db8:2::1/64", tentative]]}}
+    send: [{from: h2, to: r2, label: "DAD NS", color: "#1c7ed6", pdu: {proto: ICMPv6 Neighbor Solicitation, Source IP: "::", Destination IP: "ff02::1:ff00:1", Target: "2001:db8:2::1", Src link-layer: none}, tag: [Source IP, Target]}]
+  - caption: r2 owns 2001:db8:2::1, so it answers. The asker has no address yet, so the NA goes to all nodes, ff02::1.
+    send: [{from: r2, to: h2, label: NA, color: "#c92a2a", pdu: {proto: ICMPv6 Neighbor Advertisement, Destination IP: "ff02::1", Target: "2001:db8:2::1", Flags: "R O"}, tag: [Destination IP, Target]}]
+  - caption: h2 marks the address dadfailed and never uses it. r2's traffic was never stolen.
+    tables: {"h2: eth1": {set: [["2001:db8:2::1/64", "dadfailed tentative"]]}}
+```
+
+### SLAAC or DHCPv6?
+
+SLAAC hands out addresses, but no record of who has which, and on its own it can't give a host
+options such as which time server to use. DHCPv6 (RFC 8415) does keep a record. Two flags in every RA tell
+hosts which to use:
+
+| RA flags | The host… | Typical use |
+|---|---|---|
+| neither (what you just built) | uses SLAAC only | labs, homes, many campus networks |
+| O ("other configuration") | uses SLAAC for its address, asks DHCPv6 for options | when you need options but not address records |
+| M ("managed") | asks DHCPv6 for its address too | enterprises that must log which device had which address |
+
+`rdisc6` showed both as `No`: `Stateful address conf.` is M, `Stateful other conf.` is O. Even
+with M set, the default gateway still comes only from RAs; DHCPv6 has no gateway option. Domain Name System (DNS)
+servers can come either way: RAs can carry them too (RFC 8106).
+
+```quiz
+question: "Why is a DAD Neighbor Solicitation sent with the unspecified source address ::?"
+choices:
+  - text: "The host may not use the tentative address yet, and if it's a duplicate, using it would confuse everyone's neighbour caches"
+    correct: true
+    why: "Until DAD passes, the address is tentative and can't be a source. That's also why the answer goes to ff02::1."
+  - text: "To hide the host's identity"
+    why: "The target field still names the address; privacy isn't the reason."
+  - text: "Because :: means all routers"
+    why: "All routers is ff02::2. :: means no address."
+```
+
+```quiz
+question: "An enterprise must log which device had which IPv6 address. Which RA flags should its routers send?"
+choices:
+  - text: "M = 1, so hosts get their addresses from a DHCPv6 server that keeps records"
+    correct: true
+    why: "M (managed) moves address assignment to DHCPv6. The gateway still comes from RAs."
+  - text: "O = 1 only"
+    why: "O asks DHCPv6 for options only; addresses stay SLAAC and unrecorded."
+  - text: "Neither flag; SLAAC already logs addresses"
+    why: "SLAAC is stateless: nothing keeps a record of who has what."
+```
+
+<details class="deeper"><summary>Going deeper: DAD's timing, its blind spots, and what DHCPv6 sends</summary>
+
+**Timing.** Before its first DAD probe a host waits a random 0–1 s, so hosts powered on together don't collide (RFC 4862 §5.4.2), and it sends `DupAddrDetectTransmits` probes, by default 1, one `RetransTimer` (1 s) apart. It also joins the address's solicited-node group first, so it hears a competing probe. If two hosts probe for the same tentative address at once, each hears the other's NS and both give up the address: DAD treats a simultaneous claim as a duplicate.
+
+**Waiting is expensive.** A tentative address can't be used, so DAD delays every new address by a second or more. **Optimistic DAD** (RFC 4429) lets a host use the address straight away with care, and Linux supports it per interface (`optimistic_dad`). Linux also lets you turn DAD off (`accept_dad = 0`), which is common on point-to-point and container interfaces.
+
+**What DAD can't see.** DAD only checks the link at that moment. Two hosts on two halves of a LAN that is split when they come up will both pass, and collide when the halves rejoin. A host also can't detect a duplicate created later by a static configuration that skipped DAD.
+
+**DHCPv6 in four messages.** When the M flag sends a host to DHCPv6 (RFC 8415), it multicasts a **Solicit** from its link-local address to `ff02::1:2` on User Datagram Protocol (UDP) port 547; servers or relays reply with an **Advertise** to port 546; the client sends a **Request**, and the chosen server confirms with a **Reply**. Clients and servers identify each other by a **DHCP Unique Identifier**, not by MAC address, which is why matching DHCPv6 leases to devices is harder than with IPv4.
+
+</details>
+
+## Security lens
+
+- **Anyone can be a router.** A host on the LAN that sends RAs (by mistake, or an attacker) becomes
+  a default gateway for every host that hears it, and can read or drop their traffic.
+- **How you'd notice:** `rdisc6 eth1` on a host prints one block per router that answers; two
+  answers on a LAN with one router is the alarm. `ip -6 route show default` shows the extra gateway.
+- **ND can be spoofed like ARP:** a forged Neighbor Advertisement can claim another host's address.
+  Compare `show arpnd neighbors` with the MACs you expect.
+- **How you'd stop it:** RA Guard on the access switch (RFC 6105) drops RAs from host ports, and
+  ND inspection binds addresses to ports, the IPv6 cousins of DHCP snooping and ARP inspection
+  (`switching-l2-security`).
+
+## Implementation notes
+
+- **Who advertises by default.** FRR suppresses RAs on every interface until told otherwise; SR
+  Linux sends none until the subinterface gets a `router-role`. A Linux host acting as a router
+  with `radvd` behaves the same way: advertising is always opt-in.
+- **Where the neighbor table is.** SR Linux shows ARP and ND together in `show arpnd`; FRR has no
+  ND table of its own, because the Linux kernel does ND, so use `ip -6 neigh` in `r2`'s shell.
+- **Link-local recipe.** SR Linux and the Alpine hosts here both use modified EUI-64 for link-local
+  addresses. Many desktops use stable random identifiers instead (RFC 7217).
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check routing-ipv6-nd
+```
+
+## Further consideration
+
+1. A /64 is the only prefix length SLAAC works with. Why did the designers fix the interface
+   identifier at 64 bits, and what does that cost on point-to-point links (hence the /127 here)?
+2. Your security team requires a record of which device used which IPv6 address last Tuesday.
+   SLAAC with random identifiers gives you none. Compare DHCPv6 with M set against logging the
+   routers' neighbor tables.
+3. A data-center LAN has 2,000 hosts and the router's neighbor table can hold 1,000 entries. What
+   happens when someone scans the /64, and why is IPv6 worse here than IPv4's /24?
+
+## Reference
+
+- [RFC 4291 §2.5.6 and Appendix A](https://www.rfc-editor.org/rfc/rfc4291#section-2.5.6): link-local addresses and modified EUI-64 (Part 1)
+- [RFC 5952](https://www.rfc-editor.org/rfc/rfc5952): canonical IPv6 address text representation and `::` compression (Concepts, Part 1)
+- [RFC 4007](https://www.rfc-editor.org/rfc/rfc4007): IPv6 scoped address architecture and `%zone` identifiers (Concepts, Part 1)
+- [RFC 2464 §7](https://www.rfc-editor.org/rfc/rfc2464#section-7): mapping IPv6 multicast addresses to Ethernet `33:33:xx:xx:xx:xx` (Concepts, Part 2)
+- [RFC 4291 §2.7.1](https://www.rfc-editor.org/rfc/rfc4291#section-2.7.1): ff02::1, ff02::2 and the solicited-node multicast address (Parts 1–2)
+- [RFC 4861 §4 and §7](https://www.rfc-editor.org/rfc/rfc4861#section-4): Router and Neighbor Solicitation and Advertisement, address resolution, Neighbor Unreachability Detection (Parts 2–3)
+- [RFC 4862 §5.4–5.5](https://www.rfc-editor.org/rfc/rfc4862#section-5.4): duplicate address detection and building an address from an RA prefix (Parts 3–4)
+- [RFC 6164](https://www.rfc-editor.org/rfc/rfc6164): /127 prefixes on router-to-router links (Task 1)
+- [RFC 8415](https://www.rfc-editor.org/rfc/rfc8415): DHCPv6, and [RFC 4861 §4.2](https://www.rfc-editor.org/rfc/rfc4861#section-4.2): the M and O flags (Part 4)
+- [RFC 8106](https://www.rfc-editor.org/rfc/rfc8106): DNS servers in RAs (Part 4)
+- [RFC 8981](https://www.rfc-editor.org/rfc/rfc8981) and [RFC 7217](https://www.rfc-editor.org/rfc/rfc7217): random and stable interface identifiers (Part 1, Implementation notes)
+- [RFC 6105](https://www.rfc-editor.org/rfc/rfc6105): RA Guard (Security lens)
+- [FRR: IPv6 support, Router Advertisement](https://docs.frrouting.org/en/latest/ipv6.html): `ipv6 nd prefix`, `ipv6 nd suppress-ra` (Task 2)
+- [SR Linux 25.10: interfaces, IPv6 router advertisement](https://documentation.nokia.com/srlinux/25-10/books/interfaces/subinterfaces.html): `router-advertisement router-role` (Task 3)
+- [RFC 4861 §4.3–§4.4, §4.6.1, §7.1.1, §7.2.2, §7.2.5, §10](https://www.rfc-editor.org/rfc/rfc4861#section-7.2.2): NS/NA layout and link-layer address options, Hop Limit 255 check, queueing and Address Unreachable after failed resolution, R and O flag handling, default timers (NS and NUD folds)
+- [RFC 4443 §2.3](https://www.rfc-editor.org/rfc/rfc4443#section-2.3): the ICMPv6 checksum and its pseudo-header (NS fold)
+- [RFC 4862 §5.3–§5.4](https://www.rfc-editor.org/rfc/rfc4862#section-5.3): link-local creation, DAD timing (random 0–1 s delay, one probe, 1 s apart) and simultaneous probes (link-local and DAD folds)
+- [Linux kernel: ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `addr_gen_mode` 0–3, `accept_dad`, `optimistic_dad`, neighbour `unres_qlen_bytes` (link-local, DAD and queueing folds)
+- [RFC 7217](https://www.rfc-editor.org/rfc/rfc7217) and [RFC 4429](https://www.rfc-editor.org/rfc/rfc4429): stable opaque interface identifiers; Optimistic DAD (link-local and DAD folds)
+- [RFC 5942](https://www.rfc-editor.org/rfc/rfc5942) and [RFC 4191](https://www.rfc-editor.org/rfc/rfc4191): the IPv6 on-link model; Default Router Preference (on-link fold)
+- [RFC 8415](https://www.rfc-editor.org/rfc/rfc8415): DHCPv6 Solicit/Advertise/Request/Reply, ports 546/547, `ff02::1:2`, DUID (DAD fold)

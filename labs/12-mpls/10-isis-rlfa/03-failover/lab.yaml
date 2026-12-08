@@ -1,0 +1,21 @@
+title: "Failover: protect both directions and measure"
+duration: 30
+summary: Find out why protecting r1 alone barely helps a ping, protect the reverse direction on r2 with its own PQ node, and measure the outage with the probe against the 2-second baseline.
+objectives:
+  - Explain why fast reroute must be configured at the PLR of each direction of a flow
+  - Work out r2's PQ node for the same link and give it a targeted LDP session
+  - Measure the failover with a 20-pings-a-second probe and explain what is left of the outage, and what happens after the IGP converges
+
+checks:
+  - name: "Task 1: r2 has an operational targeted LDP session with its PQ node r5"
+    node: r2
+    cmd: show mpls ldp neighbor json
+    jq: '[.neighbors[] | select(.neighborId == "10.255.0.5") | .state] | join(",")'
+    equals: OPERATIONAL
+    hint: Remote LFA has to be on r2's eth1 (with classic LFA), and the PQ node has to accept targeted hellos. Run `show mpls ldp discovery` on r2 to see where its targeted hellos go.
+  - name: "Task 1: r2's route to 192.168.1.0/24 has a backup next hop with two labels"
+    node: r2
+    cmd: show ip route 192.168.1.0/24 json
+    jq: '.["192.168.1.0/24"][0].backupNexthops[0].labels | length | tostring'
+    equals: "2"
+    hint: Run `show isis route level-2 backup` on r2. No backup at all means Remote LFA isn't on; a backup without labels means the targeted session to the PQ node isn't up.

@@ -1,0 +1,116 @@
+title: "Latency, jitter and loss: what each does to TCP"
+level: advanced
+duration: 60
+tags: [tcp, latency, jitter, loss, bdp, bufferbloat, rack, netem, frr]
+summary: Change delay, jitter, loss and link rate on a WAN link and read how each reshapes TCP's throughput, round trip, bytes in flight and retransmissions.
+objectives:
+  - Read a TCP baseline's data delivered, round trip, jitter, retransmissions and bytes in flight
+  - Predict and observe how latency and a small receive buffer shift a connection from link-limited to window-limited
+  - Tell jitter from reordering, and measure when RACK-TLP resends data that was only late
+  - Quantify how packet loss collapses throughput via the congestion window sawtooth and the Mathis approximation
+  - Observe bufferbloat from TCP's side behind a deep queue, and identify network conditions from metrics alone
+
+views:
+  - timeline: tcp
+  - conditions:
+      links: [r1:eth2, r2:eth1]
+      run: {node: client, cmd: "iperf3 -c 192.168.2.10 -t 8 -b 20M", label: "Run the upload (8 s)"}
+
+topology:
+  nodes:
+    client: {kind: host, config: client.sh, label: "client · office", pos: [80, 200]}
+    r1:
+      kind: frr
+      config: r1.conf
+      label: "r1 · office router"
+      pos: [260, 200]
+      exec:
+        - ip link set eth1 mtu 1500
+        - ip link set eth2 mtu 1500
+        - tc qdisc replace dev eth2 root netem delay 20ms rate 10mbit limit 200
+    r2:
+      kind: frr
+      config: r2.conf
+      label: "r2 · DC router"
+      pos: [450, 200]
+      exec:
+        - ip link set eth1 mtu 1500
+        - ip link set eth2 mtu 1500
+        - tc qdisc replace dev eth1 root netem delay 20ms rate 10mbit limit 200
+    server: {kind: host, config: server.sh, label: "server · backup target", pos: [630, 200]}
+  links:
+    - client:eth1 -- r1:eth1
+    - r1:eth2 -- r2:eth1
+    - r2:eth2 -- server:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: office LAN
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: client, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2, the WAN link (10 Mbit/s, 20 ms each way)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: data centre LAN
+    hosts:
+      - {ip: 192.168.2.1, node: r2, iface: eth2}
+      - {ip: 192.168.2.10, node: server, iface: eth1}
+
+checks:
+  - name: "Baseline: client reaches server across the WAN"
+    node: client
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    baseline: true
+    hint: Check addresses and default routes on client and server with ip addr and ip route.
+  - name: "Task 1: server's receive buffer autotuning ceiling is at least 2 MiB with window scaling on"
+    node: server
+    via: sh
+    cmd: sh -c 'rmax=$(sysctl -n net.ipv4.tcp_rmem | awk "{print \$3}"); ws=$(sysctl -n net.ipv4.tcp_window_scaling); [ "$rmax" -ge 2097152 ] && [ "$ws" -eq 1 ] && echo ok || echo "rmax=$rmax ws=$ws"'
+    contains: "ok"
+    hint: Check net.ipv4.tcp_rmem (third value) and net.ipv4.tcp_window_scaling on server.
+  - name: "Task 2: client has RACK-TLP loss detection enabled"
+    node: client
+    via: sh
+    cmd: sysctl -n net.ipv4.tcp_recovery
+    regex: "^1$"
+    hint: Check sysctl net.ipv4.tcp_recovery on client (1 enables RACK-TLP).
+  - name: "Task 3: client uses CUBIC congestion control"
+    node: client
+    via: sh
+    cmd: sysctl -n net.ipv4.tcp_congestion_control
+    regex: "^cubic$"
+    hint: Check sysctl net.ipv4.tcp_congestion_control on client.
+  - name: "Task 4: client requests ECN on outgoing TCP connections"
+    node: client
+    via: sh
+    cmd: sysctl -n net.ipv4.tcp_ecn
+    regex: "^1$"
+    hint: Check sysctl net.ipv4.tcp_ecn on client (2 is passive; 1 requests ECN on outgoing SYNs).
+
+tests:
+  - name: "Upload 8 s (client → server)"
+    node: client
+    cmd: iperf3 -c 192.168.2.10 -t 8 -b 20M
+    description: Upload across the WAN under the current Conditions settings.
+    record: 1m
+  - name: "client's live socket stats during an upload"
+    node: client
+    cmd: "iperf3 -c 192.168.2.10 -t 5 -b 20M >/dev/null & sleep 3; ss -tni dst 192.168.2.10:5201; wait"
+    description: Shows cwnd, rtt, minrtt, snd_wnd, rwnd_limited and retrans on the sender.
+  - name: "client's retransmission and recovery counters"
+    node: client
+    cmd: nstat -az TcpRetransSegs TcpExtTCPSackRecovery TcpExtTCPRenoRecovery TcpExtTCPFastRetrans TcpExtTCPDSACKUndo TcpExtTCPTimeouts
+    description: Running totals on client since the lab started.
+  - name: "WAN qdisc and drop counters on r1"
+    node: r1
+    cmd: tc -s qdisc show dev eth2
+    description: Shows active netem delay, jitter, loss, rate, queue limit and drops on r1:eth2.

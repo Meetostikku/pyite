@@ -1,0 +1,626 @@
+# SIDs, label blocks and IS-IS extensions
+
+Segment Routing over Multiprotocol Label Switching (SR-MPLS) runs on the exact same MPLS forwarding plane that Label Distribution Protocol (LDP) used. The difference is who hands out the labels and what those labels mean. Instead of running a separate label-distribution protocol on every link, the Interior Gateway Protocol (IGP) — here Intermediate System to Intermediate System (IS-IS) — floods Segment Identifiers (SIDs) inside its own link-state database. This lesson covers the data-plane header, the label arithmetic, the IS-IS encodings, and the failure modes behind the first series of labs.
+
+## The MPLS shim header and label stack
+
+Before a router can execute a segment list, it needs a place to carry it. In SR-MPLS, each segment is a 20-bit MPLS label packed into a 4-byte **shim header** (carrying the label, Traffic Class, Bottom of Stack, and Time to Live (TTL) fields) inserted between the Ethernet header and the Internet Protocol (IP) header (Request for Comments, RFC 3032).
+
+```figure
+type: header
+title: MPLS shim header, one label stack entry (RFC 3032 §2.1; TC renamed by RFC 5462)
+fields:
+  - {name: Label, bits: 20, highlight: true, about: "The segment: 0-15 reserved, Prefix-SIDs from the SRGB"}
+  - {name: Traffic Class, short: TC, bits: 3, about: "Queueing priority, formerly the EXP bits"}
+  - {name: Bottom of Stack, short: S, bits: 1, about: "1 on the last label before the IP packet"}
+  - {name: Time to Live, short: TTL, bits: 8, about: "Decremented at each MPLS hop"}
+```
+
+Every field in those 32 bits has a specific job on every hop:
+
+- **Label (20 bits):** The segment identifier, a number from `0` to `1,048,575`. Values `0` through `15` are reserved by the Internet Engineering Task Force (IETF) for special meanings such as Explicit-Null (`0` for IP version 4, `2` for IP version 6) and Implicit-Null (`3`).
+- **Traffic Class (TC, 3 bits):** Formerly called Experimental (EXP) bits. Routers map Differentiated Services Code Point (DSCP) priorities into these 3 bits so core queues can treat voice or trading traffic ahead of bulk transfers without inspecting the inner IP header.
+- **Bottom of Stack (S, 1 bit):** Set to `1` on the last (deepest) label before the IP payload, and `0` on every label above it. When a router pops a label with `S=0`, it knows another MPLS label follows; when it pops a label with `S=1`, it knows the next byte is the IP header.
+- **Time to Live (TTL), 8 bits:** Decremented by 1 at each MPLS hop, just like IP TTL, to prevent packets from looping forever during a routing fault.
+
+A **label stack** is simply two or more 4-byte shim headers placed back to back. The router only ever looks at the **top** (outermost) label. Adding a label adds 4 bytes to the frame size — so a two-label stack adds 8 bytes and reduces the available payload Maximum Transmission Unit (MTU) by 8 bytes.
+
+<details class="deeper"><summary>Going deeper: reserved labels, how a router knows a frame is MPLS, and TTL modes</summary>
+
+**How the receiver knows.** Nothing in the shim says "I am MPLS". The Ethernet header does: EtherType
+`0x8847` means an MPLS unicast frame follows (RFC 3032 §5) (`0x0800` would be IPv4). In a capture, the line
+`MPLS Label: 16005, Exp: 0, S: 1, TTL: 63` sits between Ethernet and IPv4 for exactly that reason.
+After the last label (S=1), the router guesses the payload from the first nibble of what follows:
+`4` for IPv4, `6` for IPv6. RFC 4928 describes what that guess does to non-IP payloads such as
+pseudowires: their flows can be hashed as if they were IP, and split or pinned wrongly.
+
+**Reserved labels you will meet** (RFC 3032 §2.1, registry updated by RFC 7274):
+
+| Label | Name | What it does |
+|---|---|---|
+| 0 | IPv4 Explicit Null | "Pop me, then route the IPv4 packet underneath", but keeps the TC bits on the last hop |
+| 1 | Router Alert | Hand the packet to a local software module on the router before forwarding it |
+| 2 | IPv6 Explicit Null | Same as 0, for IPv6 |
+| 3 | Implicit Null | Never sent on the wire: a router that advertises it asks its upstream neighbour to pop |
+| 7 | Entropy Label Indicator | The next label is an entropy label for load balancing (RFC 6790 §3) |
+| 13 | Generic Associated Channel Label | A management and diagnostics channel follows (RFC 5586) |
+
+**TTL modes** (RFC 3443). In the default **uniform** mode, the ingress copies the IP TTL into the
+label and the egress copies the label TTL back, so `traceroute` shows every core hop. In **pipe**
+mode the ingress writes a configured value into the label (255 in most implementations) and the IP
+TTL drops by two in total, once at the ingress and once at the egress, however many routers lie in
+between, so the core is invisible to customers. The Linux kernel, and so FRR, propagates TTL (uniform mode)
+by default; the sysctl `net.mpls.ip_ttl_propagate` turns it off.
+
+</details>
+
+Step through a two-label stack crossing the core: only the top label is read, the `S` bit marks the last label, and every hop costs one TTL.
+
+```show
+title: A label stack, top label first
+text: Step through r1 pushing two labels and the core reading only the outer one.
+simplifies: A uniform SRGB of 16000–23999 and an inner IP TTL of 64. Traffic Class bits are not shown; the TTL is copied into the label at the push.
+stage:
+  nodes:
+    h1: {at: [40, 140], kind: host}
+    r1: [180, 140]
+    r2: [360, 40]
+    r3: [560, 40]
+    r4: [460, 240]
+    r5: [720, 140]
+    h2: {at: [880, 140], kind: host}
+  links: [h1-r1, r1-r2, r1-r4, r2-r3, r3-r5, r4-r5, r5-h2]
+tables:
+  "Label stack on the wire":
+    columns: [entry, label, S, TTL]
+    rows: []
+simulate:
+  - caption: h1's IP packet arrives at r1 with TTL 64. r1 decrements it to 63 and pushes two shim headers, 8 extra bytes. Only the bottom one, 16005, has S=1.
+    send: [{from: h1, to: r1, label: "IP TTL 64", color: "#e8590c"}]
+    tables: {"Label stack on the wire": {set: [[top, "16003", "0", "63"], [bottom, "16005", "1", "63"]]}}
+  - caption: r2 looks only at the top label, 16003. r2 is the hop before r3, so it pops 16003. S was 0, so r2 knows another label follows rather than an IP header.
+    send: [{path: [r1, r2, r3], label: "16005 (S=1)", color: "#e8590c"}]
+    tables: {"Label stack on the wire": {del: [top], set: [[bottom, "16005", "1", "62"]]}}
+  - caption: r3 now reads 16005, decrements the TTL and, as the hop before r5, pops it. S was 1, so what follows is the IP header.
+    send: [{path: [r3, r5, h2], label: "IP", color: "#e8590c"}]
+    tables: {"Label stack on the wire": {del: [bottom]}}
+```
+
+```quiz
+question: "r2 pops a label whose Bottom of Stack bit is 0. What does r2 know about what is underneath?"
+choices:
+  - text: "Another MPLS label follows"
+    correct: true
+    why: "S=0 means this was not the last label. Only the deepest label, sitting directly above the IP header, has S=1."
+  - text: "The IP header follows"
+    why: "That is what S=1 says. With S=0 there is at least one more 4-byte label below."
+  - text: "Nothing: the S bit only matters at the egress router"
+    why: "Every router that pops a label uses S to know whether it is now looking at a label or an IP header."
+```
+
+```quiz
+question: "r1 pushes a three-label stack onto a 1500-byte IP packet. How big is the MPLS payload now?"
+choices:
+  - text: "1512 bytes: each label adds 4 bytes"
+    correct: true
+    why: "Each shim header is 32 bits. Three labels add 12 bytes, so links need room for them or large packets are dropped or fragmented."
+  - text: "1500 bytes: labels fit in the Ethernet header"
+    why: "The shim sits between the Ethernet and IP headers and adds 4 bytes per label."
+  - text: "1503 bytes: one byte per label"
+    why: "A label stack entry is 4 bytes: 20-bit label, 3-bit TC, 1-bit S and 8-bit TTL."
+```
+
+## Global vs local segments: Segment Routing Global Block (SRGB) and Segment Routing Local Block (SRLB)
+
+SR-MPLS divides all segments into two scopes (RFC 8402 §3–§4):
+
+- **Global segments** mean the same thing on every router in the domain. A **Prefix-SID** (and its `/32` loopback special case, a **Node-SID**) says: "forward this packet along the Equal-Cost Multi-Path (ECMP)-aware shortest path to this prefix."
+- **Local segments** have meaning only on the single router that advertised them. An **Adjacency-SID (Adj-SID)** says: "pop this label and transmit the packet out of this exact link to this specific neighbor, ignoring the shortest-path tree."
+
+Because a global segment must be understood everywhere, routers advertise a **Segment Routing Global Block (SRGB)**: a contiguous range of MPLS labels reserved for global SIDs, such as `16000–23999` (base `16000`, size `8000`). A Prefix-SID is not advertised as a raw label; it is advertised as a zero-based **index**. Every router computes its own incoming and outgoing labels from that index (RFC 8660 §2.4):
+
+- **Incoming label on router R** = `SRGB_base(R) + index`
+- **Outgoing label toward next hop** = `SRGB_base(next hop) + index`
+
+### Worked example: uniform vs non-uniform SRGB
+
+Suppose router `r5` advertises loopback `10.255.0.5/32` with Prefix-SID index `5`.
+
+When every router shares the same **uniform SRGB** (`16000–23999`), the arithmetic is identical everywhere: `r1` pushes `16000 + 5 = 16005`, `r2` expects `16005` and swaps `16005 → 16005` toward `r3`, and `r3` (directly attached to `r5`) pops it. The label never changes across the core.
+
+Now suppose during a multi-vendor migration, `r2` uses SRGB `30000–37999` while `r1` and `r3` use `16000–23999`. Forwarding still works because each router uses its next hop's SRGB base:
+
+| Router | Local SRGB | Incoming label for index 5 | Next hop | Next hop's SRGB | Outgoing label |
+|---|---|---|---|---|---|
+| `r1` (ingress) | `16000–23999` | — (IP lookup) | `r2` | `30000–37999` | Push `30005` |
+| `r2` (transit) | `30000–37999` | `30005` | `r3` | `16000–23999` | Swap `30005 → 16005` |
+| `r3` (penultimate) | `16000–23999` | `16005` | `r5` | originator | Pop (`implicit-null`) |
+
+Operators still standardize on a uniform SRGB whenever possible: reading `16005` on every link in a packet capture makes troubleshooting dramatically easier, and Traffic Engineering (TE) segment lists remain portable.
+
+Here is the non-uniform table played out hop by hop. Each router computes the outgoing label from its next hop's SRGB base.
+
+```show
+title: Index 5 across a non-uniform SRGB
+text: Step through r5's index 5 when r2's SRGB starts at 30000.
+simplifies: The same network as the table above; only the label arithmetic is shown.
+stage:
+  nodes:
+    h1: {at: [40, 140], kind: host}
+    r1: {at: [180, 140], label: SRGB 16000}
+    r2: {at: [360, 40], label: SRGB 30000}
+    r3: {at: [560, 40], label: SRGB 16000}
+    r4: [460, 240]
+    r5: [720, 140]
+  links: [h1-r1, r1-r2, r1-r4, r2-r3, r3-r5, r4-r5]
+tables:
+  "Index 5 (r5) at each hop":
+    columns: [router, ingress label, computed as, egress label]
+    rows: []
+simulate:
+  - caption: r1's next hop toward r5 is r2. r1 adds index 5 to r2's base, 30000, and pushes 30005.
+    send: [{path: [h1, r1, r2], label: "30005", color: "#e8590c"}]
+    tables: {"Index 5 (r5) at each hop": {set: [[r1, "(IP)", "30000 + 5", "30005"]]}}
+  - caption: r2 expects 30005, its own base plus 5. Its next hop, r3, uses base 16000, so r2 swaps 30005 for 16005.
+    send: [{path: [r2, r3], label: "16005", color: "#e8590c"}]
+    tables: {"Index 5 (r5) at each hop": {set: [[r2, "30005", "16000 + 5", "16005"]]}}
+  - caption: r3 receives 16005, its own base plus 5. It is the hop before r5, so it pops the label and r5 gets plain IP.
+    send: [{path: [r3, r5], label: "IP", color: "#e8590c"}]
+    tables: {"Index 5 (r5) at each hop": {set: [[r3, "16005", "PHP", "pop"]]}}
+```
+
+```quiz
+question: "r1 uses SRGB 16000–23999, r2 uses 30000–37999. Which label does r2 expect for index 5, and why?"
+choices:
+  - text: "30005, because a router's incoming label is its own SRGB base plus the index"
+    correct: true
+    why: "r2 installed 30005 in its LFIB from its own base. That is why r1 must compute the label from r2's base, not its own."
+  - text: "16005, because r1 pushed it"
+    why: "r1 does not push 16005 here: it computes the outgoing label from its next hop's base and pushes 30005."
+  - text: "5, the index itself"
+    why: "The index is never sent as a label; it is always added to a base."
+```
+
+Local segments live outside the SRGB. Routers reserve a **Segment Routing Local Block (SRLB)** (for example `15000–15999`) for manually configured or persistent local SIDs, and draw dynamic Adj-SIDs from a local label pool. Two neighbors `r1` and `r2` can both allocate label `15000` for their own Adj-SIDs with zero conflict, because `r1` only looks up `15000` when a packet arrives at `r1` with `15000` on top.
+
+<details class="deeper"><summary>Going deeper: where labels come from on a real router</summary>
+
+The plain idea: a router's 1,048,576 labels are a shared pool, and every protocol that hands out
+labels (LDP, segment routing, BGP for VPNs, static entries) must get its numbers from one label
+manager so two of them never reuse a value.
+
+- **FRR**: `zebra` runs the label manager. `isisd` reserves the SRGB (default `16000–23999`) and the
+  SRLB (default `15000–15999`) from it, and allocates Adj-SIDs from the SRLB: that is why the labs
+  show Adj-SIDs `15000` and `15001`. Other label users, such as Border Gateway Protocol (BGP) Virtual Private
+Network (VPN) routes and LDP, ask the same label manager for their labels. The kernel's MPLS table
+  (`ip -f mpls route`) is where they land, and the sysctl `net.mpls.platform_labels` sets how many
+  entries that table has.
+- **SR Linux** (for comparison; this module's labs run FRR): label blocks are named static and
+  dynamic label ranges under `system mpls label-ranges`. The SRGB points at a static range; dynamic
+  Adj-SIDs come from a dedicated dynamic range (the dynamic SRLB), and a static SRLB can point at a
+  static range. Everything references ranges by name, so an SRGB is only as big as the range it
+  points at.
+
+An SRGB descriptor is just "base and size". RFC 8667 §3.1 lets a router advertise several
+descriptors, which are joined end to end: with `16000+8000` and `40000+1000`, index 8000 maps to
+label 40000. Reordering the descriptors renumbers every label, so the RFC says to add new blocks at
+the end.
+
+</details>
+
+## The three data-plane operations
+
+RFC 8402 defines three abstract segment operations, and RFC 8660 §2.7 maps them directly to standard MPLS Label Forwarding Information Base (LFIB) actions:
+
+1. **Push:** The ingress Label Edge Router (LER) prepends one or more labels onto an IP packet (or onto an already-labeled packet). In a Border Gateway Protocol (BGP)-free core, the edge router resolves a BGP route's next hop (such as `10.255.0.5`) to the IGP Prefix-SID and pushes `16005` onto every customer IP packet.
+2. **Continue:** A transit Label Switching Router (LSR) matches the top label in its LFIB and swaps it to the next hop's label for the same segment (`16005 → 16005` under a uniform SRGB). The active segment is not finished yet.
+3. **Next:** The active segment is complete, so the router pops the top label and exposes whatever sits underneath — either the next SID in the stack (`S=0`) or the inner IP header (`S=1`). Every Adj-SID executes `Next` (pop and transmit out that exact interface); a Prefix-SID executes `Next` at the penultimate hop (or at the egress router if Penultimate Hop Popping (PHP) is disabled).
+
+```mermaid
+flowchart LR
+  H1["h1: IPv4"] --> R1["r1: PUSH 16005"]
+  R1 --> R2["r2: CONTINUE<br/>16005 → 16005"]
+  R2 --> R3["r3: NEXT<br/>POP (PHP)"]
+  R3 --> R5["r5: IPv4 lookup"]
+  R5 --> H2["h2: IPv4"]
+```
+
+Watch two different labels at once: a stack with r3's node SID on top of r5's, so the push, continue and next operations all appear.
+
+```show
+title: Push, continue and next
+text: Step through the stack 16003 · 16005 from r1, with the abstract operation at every router.
+simplifies: Uniform SRGB 16000–23999, with penultimate hop popping. TTL and TC are not shown.
+stage:
+  nodes:
+    h1: {at: [40, 140], kind: host}
+    r1: [180, 140]
+    r2: [360, 40]
+    r3: [560, 40]
+    r4: [460, 240]
+    r5: [720, 140]
+  links: [h1-r1, r1-r2, r1-r4, r2-r3, r3-r5, r4-r5]
+tables:
+  "Operations":
+    columns: [router, ingress top label, operation, LFIB action]
+    rows: []
+simulate:
+  - caption: r1, the ingress Label Edge Router, pushes two segments, r3 then r5.
+    send: [{path: [h1, r1, r2], label: "16003 · 16005", color: "#e8590c"}]
+    tables: {"Operations": {set: [[r1, "(IP)", push, "push 16003, 16005"]]}}
+  - caption: At r2 the active segment is r3's node SID. r2 is the hop before r3, so that segment is finished there; r2 pops it, exposing 16005.
+    send: [{path: [r2, r3], label: "16005", color: "#e8590c"}]
+    tables: {"Operations": {set: [[r2, "16003", next, "pop (PHP)"]]}}
+  - caption: Had the stack been for a router further away, r2 would have used continue, a swap to the same label. Here r3 pops 16005, the hop before r5, so r5 does one IP lookup.
+    send: [{path: [r3, r5], label: "IP", color: "#e8590c"}]
+    tables: {"Operations": {set: [[r3, "16005", next, "pop (PHP)"]]}}
+```
+
+```quiz
+question: "A packet arrives at r2 with 16005 on top and r2 is two hops away from r5. Which operation does r2 perform?"
+choices:
+  - text: "Continue: swap 16005 for the next hop's label for index 5"
+    correct: true
+    why: "The segment to r5 isn't finished at r2, so it continues: with a uniform SRGB the label stays 16005."
+  - text: "Next: pop the label"
+    why: "Next means the active segment is complete. Only the hop before r5 (with PHP) or r5 itself finishes it."
+  - text: "Push: add r5's label again"
+    why: "Push happens at the ingress router or a headend adding segments; a transit router acts on the existing top label."
+```
+
+## How IS-IS carries SR-MPLS
+
+IS-IS carries all SR-MPLS information as sub-Type-Length-Values (sub-TLVs) inside three existing Link State Protocol Data Unit (LSP) TLVs (RFC 8667). Because reachability and labels ride in the exact same LSP, there is no second protocol and no IGP–label synchronization race when a link flaps.
+
+```figure
+type: header
+title: IS-IS Prefix-SID sub-TLV 3 (RFC 8667 §2.1)
+fields:
+  - {name: Type, bits: 8, value: 3, about: "3 means Prefix-SID"}
+  - {name: Length, bits: 8, about: "Length of the rest in bytes"}
+  - {name: Re-advertisement, short: R, bits: 1, about: "Set when the prefix was leaked or redistributed"}
+  - {name: Node-SID, short: N, bits: 1, highlight: true, about: "Set when the SID identifies the router itself"}
+  - {name: No-PHP, short: P, bits: 1, about: "Set to ask the penultimate hop not to pop the label"}
+  - {name: Explicit-Null, short: E, bits: 1, about: "Set to ask for an explicit-null label instead of a pop"}
+  - {name: Value, short: V, bits: 1, about: "Set when the SID is a value, not an index"}
+  - {name: Local, short: L, bits: 1, about: "Set when the SID has local meaning only"}
+  - {name: Reserved flags, short: Rsv, bits: 2, about: "Sent as zero"}
+  - {name: Algorithm, bits: 8, value: 0, about: "0 means plain shortest path first"}
+  - {name: SID/Index, bits: 32, highlight: true, about: "With V and L clear, an index added to the SRGB base (a 3-byte label otherwise)"}
+```
+
+| IS-IS TLV | Sub-TLV | RFC 8667 | Key fields and purpose |
+|---|---|---|---|
+| TLV 242 (Router Capability) | Sub-TLV 2 (SR-Capabilities) | §3.1 | Flags (`I`: MPLS IPv4, `V`: MPLS IPv6) followed by one or more SRGB descriptors, each encoded as a 3-byte **Range** and a nested SID/Label sub-TLV holding the **Base** |
+| TLV 242 (Router Capability) | Sub-TLV 19 (SR-Algorithm) | §3.2 | List of 1-byte algorithm IDs the router supports (`0` = standard Shortest Path First, SPF; `128–255` = Flexible Algorithm) |
+| TLV 242 (Router Capability) | Sub-TLV 22 (SR Local Block) | §3.3 | Local label block (`Range` + `Base`) reserved for persistent local SIDs |
+| TLV 22 (Extended IS Reachability) | Sub-TLV 31 (Adj-SID) | §2.2.1 | 8-bit Flags (`F`, `B`, `V`, `L`, `S`, `P`), 8-bit Weight, and 20-bit local label (3 bytes when `V=1, L=1`) |
+| TLV 135 (Extended IP Reachability) | Sub-TLV 3 (Prefix-SID) | §2.1 | 8-bit Flags (`R`, `N`, `P`, `E`, `V`, `L`), 8-bit Algorithm, and 4-byte index (`V=0, L=0`) or 3-byte label (`V=1, L=1`) |
+
+Watch r5's SR state flood. The prefix and its SID travel in the same LSP, so no router can learn one without the other.
+
+```show
+title: r5's LSP carries its SRGB, Adj-SIDs and Prefix-SID
+text: Step through r5's re-originated LSP reaching r1 and what r1 installs from it.
+simplifies: One LSP flooding without acknowledgments. Adj-SID labels are examples of what r5 might allocate.
+stage:
+  nodes:
+    r1: [60, 140]
+    r2: [260, 40]
+    r3: [460, 40]
+    r4: [360, 240]
+    r5: [660, 140]
+  links: [r1-r2, r1-r4, r2-r3, r3-r5, r4-r5]
+tables:
+  "r1's copy of r5.00-00":
+    columns: [TLV, sub-TLV, value]
+    rows: []
+simulate:
+  - caption: r5 enables SR-MPLS and adds sub-TLVs to its existing LSP. TLV 242 carries its SRGB and SRLB, TLV 22 an Adj-SID per neighbour, TLV 135 the Prefix-SID index 5 for 10.255.0.5/32.
+    send:
+      - {from: r5, to: r3, label: "LSP r5 (SR)", color: "#1c7ed6"}
+      - {from: r5, to: r4, label: "LSP r5 (SR)", color: "#1c7ed6"}
+  - caption: r3 and r4 flood it on. r1 receives a copy and installs it in its LSDB.
+    send:
+      - {from: r3, to: r2, label: "LSP r5 (SR)", color: "#1c7ed6"}
+      - {from: r4, to: r1, label: "LSP r5 (SR)", color: "#1c7ed6"}
+    tables: {"r1's copy of r5.00-00": {set: [["242", "2 SR-Cap", "SRGB 16000 + 8000"], ["242", "22 SRLB", "15000 + 1000"], ["22 (to r3)", "31 Adj-SID", "15000, L=1"], ["135 10.255.0.5/32", "3 Prefix-SID", "index 5, N=1"]]}}
+  - caption: r1 runs SPF over the same LSDB and programs 16005 for r5 at once. The Adj-SIDs are stored but only r5 will ever act on them.
+```
+
+```quiz
+question: "Why is there no IGP–label synchronization problem in SR-MPLS?"
+choices:
+  - text: "The Prefix-SID rides in the same LSP as the prefix, so routes and labels update together"
+    correct: true
+    why: "A router can't have r5's route without r5's SID: both come from the same TLV 135 entry in the same LSP."
+  - text: "IS-IS waits for MPLS to be ready before installing routes"
+    why: "There is nothing to wait for; the label arrives with the route."
+  - text: "Adj-SIDs are synchronized by a separate protocol"
+    why: "There is no separate protocol: Adj-SIDs are sub-TLV 31 inside TLV 22 of the same LSP."
+```
+
+```quiz
+question: "Two routers, r3 and r4, both advertise an anycast loopback 10.255.0.99/32 with the same Prefix-SID. Which flag must they clear, and why?"
+choices:
+  - text: "N (Node-SID), because the prefix doesn't identify a single router"
+    correct: true
+    why: "N=1 tells path computation the prefix is one node. For an anycast prefix shared by r3 and r4 that would be wrong, so N must be 0."
+  - text: "P (No-PHP), so the label is kept to the end"
+    why: "P controls the last hop's pop, not whether the prefix names one router."
+  - text: "L (Local), because the SID is shared"
+    why: "L=1 would make it a local value; an anycast SID is still a global index, so L stays 0."
+```
+
+```quiz
+question: "An Adj-SID is advertised with B=1. What does that tell other routers?"
+choices:
+  - text: "The adjacency is protected by fast reroute, so traffic on it has a precomputed backup"
+    correct: true
+    why: "B is Backup: a protected adjacency. TI-LFA and similar mechanisms provide the backup."
+  - text: "The label is a backup label used only after failures"
+    why: "The SID itself is used normally; B describes protection of the adjacency."
+  - text: "The SID refers to a bundle of parallel links"
+    why: "That is the S (Set) flag, not B."
+```
+
+### Reading the Adj-SID flags (RFC 8667 §2.2.1)
+
+Every Adj-SID sub-TLV carries six defined flags:
+
+- **`F` (Address-Family):** `0` for IPv4, `1` for IPv6.
+- **`B` (Backup):** `1` if the adjacency is eligible for Fast Reroute protection (for example, Topology-Independent Loop-Free Alternate, TI-LFA); `0` if unprotected.
+- **`V` (Value) and `L` (Local):** Normally both set (`V=1, L=1`), meaning the SID field carries an absolute 20-bit local MPLS label rather than an index into a global block.
+- **`S` (Set):** `1` if the Adj-SID refers to a set of parallel adjacencies (load-balancing across a bundle); `0` for a single link.
+- **`P` (Persistent):** `1` if the label is guaranteed to stay the same across a router restart or an interface flap (typically a statically configured value); `0` if it may change, as dynamically allocated labels usually do.
+
+The 1-byte **Weight** after the flags lets a router spread traffic unevenly across parallel adjacencies that share an Adj-SID (`S=1`). A separate **LAN-Adj-SID** sub-TLV (32) carries the neighbour's System ID too, because on a broadcast segment one IS-IS adjacency (to the pseudonode) covers many neighbours (RFC 8667 §2.2.2).
+
+### Reading the Prefix-SID flags (RFC 8667 §2.1.1)
+
+Every Prefix-SID sub-TLV carries six flags:
+
+- **`R` (Re-advertisement):** Set to `1` when a router leaks or redistributes a prefix from another IS-IS level or protocol; `0` for a locally originated prefix.
+- **`N` (Node-SID):** Set to `1` when the prefix is a router's own `/32` (or `/128`) loopback identifying that node. Anycast loopbacks shared by multiple routers **must** clear `N=0` (RFC 8402 §3.3: an anycast segment "MUST NOT reference a particular node") so path computations do not assume the prefix belongs to a single physical router. RFC 8667 also lets a router set `N` only on a local `/32` or `/128`.
+- **`V` (Value) and `L` (Local):** Normally both `0` (`V=0, L=0`), meaning the 4-byte field is a global index into the SRGB.
+- **`P` (No-PHP) and `E` (Explicit-Null):** Control what the penultimate hop does on the final link to the prefix originator (RFC 8667 §2.1.1.3; RFC 8660 §2.10.2).
+
+<details class="deeper"><summary>Going deeper: r5's SR sub-TLVs, byte by byte</summary>
+
+Reading raw bytes once makes every decoder's output easier to trust. These are the sub-TLVs r5
+would send with SRGB `16000–23999` and index `5`.
+
+**Prefix-SID** (inside TLV 135 for `10.255.0.5/32`), 8 bytes: `03 06 40 00 00 00 00 05`
+
+| Bytes | Field | Value |
+|---|---|---|
+| `03` | Type | 3, Prefix-SID |
+| `06` | Length | 6: flags, algorithm and a 4-byte index |
+| `40` | Flags | binary `0100 0000`: only N is set (R=0, N=1, P=0, E=0, V=0, L=0) |
+| `00` | Algorithm | 0, plain SPF |
+| `00 00 00 05` | Index | 5 |
+
+**SR-Capabilities** (inside TLV 242), 11 bytes: `02 09 80 00 1F 40 01 03 00 3E 80`
+
+| Bytes | Field | Value |
+|---|---|---|
+| `02 09` | Type, Length | 2, then 9 bytes follow |
+| `80` | Flags | I=1: accepts SR-MPLS IPv4 on all interfaces |
+| `00 1F 40` | Range | 8000 labels |
+| `01 03` | SID/Label sub-TLV | type 1, length 3: a label, not an index |
+| `00 3E 80` | Base | 16000 (the low 20 bits) |
+
+With PHP on, the flags byte stays `40`. With `P=1, E=1` (Explicit-Null) it becomes `70`: N, P and
+E set. A packet decoder such as Wireshark shows the same byte as the flags value, `0x40`.
+
+</details>
+
+## Controlling the final hop: PHP, Explicit-Null and UHP
+
+By default, the router one hop before the destination pops the Prefix-SID so the egress router performs a single IP lookup instead of a label pop followed by an IP lookup. That default is **Penultimate Hop Popping (PHP)**, represented in MPLS forwarding tables as `implicit-null` (reserved label `3`, which is never put on the wire).
+
+Popping one hop early has a cost: removing the MPLS shim header erases its 3-bit Traffic Class field on the final link, breaking Differentiated Services (DiffServ) Pipe-model Quality of Service (QoS, RFC 3270) and hiding per-label traffic counters at the egress router. The prefix originator overrides PHP by setting `P` and `E` in its Prefix-SID sub-TLV:
+
+| `P` (No-PHP) | `E` (Explicit-Null) | Behavior on penultimate hop | Label on final link | Egress router LFIB |
+|---|---|---|---|---|
+| `0` | `0` (or `1`, ignored) | **PHP:** pop the label (`implicit-null`) | None (bare IP) | None needed |
+| `1` | `1` | **Explicit-Null:** swap Prefix-SID → label `0` (IPv4) or `2` (IPv6) | `0` or `2` (TC bits preserved) | None needed (router pops `0`/`2` automatically) |
+| `1` | `0` | **Ultimate-Hop Popping (UHP):** swap Prefix-SID → Prefix-SID | Original Node-SID (e.g., `16005`) | Must install local pop entry (`16005 → pop, IP lookup`) |
+
+Notice the rule when `P=0`: RFC 8667 §2.1.1.3 specifies that the `E` flag **must be ignored** whenever `P=0`. You only get Explicit-Null when both `P=1` and `E=1`. And notice the difference between Explicit-Null and UHP: Explicit-Null preserves the MPLS shim and TC bits without requiring per-prefix egress LFIB state, whereas UHP preserves the actual SID value on the wire — useful when one router advertises multiple SIDs (such as Algorithm 0 and a Flexible Algorithm) and wants per-algorithm egress counters.
+
+Compare the three final-hop behaviours for a packet with r5's SID arriving at r3, the penultimate hop.
+
+```show
+title: PHP, Explicit-Null and UHP on the last link
+text: Step through the same packet with three settings of P and E on r5's Prefix-SID.
+simplifies: Only the last link is shown, with a uniform SRGB. Label 0 is IPv4 Explicit-Null.
+stage:
+  nodes:
+    r2: [60, 120]
+    r3: {at: [300, 120], label: penultimate}
+    r5: {at: [540, 120], label: egress}
+    h2: {at: [760, 120], kind: host}
+  links: [r2-r3, r3-r5, r5-h2]
+tables:
+  "r5's Prefix-SID":
+    columns: [setting, P, E, last link carries, r5 must]
+    rows: []
+simulate:
+  - caption: P=0, so E is ignored. r3 pops 16005 (implicit-null). r5 gets bare IP and does a single lookup; the TC bits are gone.
+    tables: {"r5's Prefix-SID": {set: [[PHP, "0", "0 or 1", "bare IP", "IP lookup"]]}}
+    send: [{path: [r2, r3, r5, h2], label: "16005 → IP", color: "#e8590c"}]
+  - caption: P=1 and E=1. r3 swaps 16005 for label 0. The TC bits survive on the last link; r5 pops label 0 automatically.
+    tables: {"r5's Prefix-SID": {set: [[Explicit-Null, "1", "1", "label 0", "pop 0, IP lookup"]]}}
+    send: [{path: [r2, r3, r5], label: "label 0 + IP", color: "#e8590c"}]
+  - caption: P=1 and E=0, Ultimate-Hop Popping. r3 swaps 16005 for 16005, so r5 sees its own SID and needs an LFIB entry to pop it, which also gives per-SID counters.
+    tables: {"r5's Prefix-SID": {set: [[UHP, "1", "0", "16005", "pop 16005, IP lookup"]]}}
+    send: [{path: [r2, r3, r5], label: "16005 + IP", color: "#e8590c"}]
+```
+
+```quiz
+question: "r5 advertises its Prefix-SID with P=0 and E=1. What does r3, the penultimate hop, send on the last link?"
+choices:
+  - text: "Bare IP: with P=0 the E flag is ignored and r3 pops the label"
+    correct: true
+    why: "Explicit-Null needs both P=1 and E=1. With P=0, PHP applies whatever E says."
+  - text: "Label 0, because E=1 asks for Explicit-Null"
+    why: "E only counts when P=1; RFC 8667 says it must be ignored otherwise."
+  - text: "16005, kept to the end"
+    why: "Keeping the SID is UHP, which needs P=1 and E=0."
+```
+
+```quiz
+question: "The egress router r5 wants its core QoS marking (the TC bits) on the last link but no per-prefix LFIB entries. Which setting fits?"
+choices:
+  - text: "Explicit-Null (P=1, E=1)"
+    correct: true
+    why: "Label 0 carries the TC bits and r5 pops it without any per-prefix entry."
+  - text: "PHP (P=0)"
+    why: "PHP removes the shim, and the TC bits with it, before the last link."
+  - text: "UHP (P=1, E=0)"
+    why: "UHP keeps the TC bits too, but r5 then needs an LFIB entry for its own SID, which is what it wanted to avoid."
+```
+
+## What goes wrong and how you see it
+
+Two configuration mistakes break SR-MPLS label programming across an otherwise healthy IS-IS network:
+
+1. **Out-of-range SRGB (RFC 8660 §2.4):** Suppose `r5` advertises Node-SID index `5`, and `r2` is misconfigured with SRGB `16000–16003` (range `4`, covering only indexes `0–3`). When `r1` computes the outgoing label toward `r2`, index `5` exceeds `r2`'s range. `r1` cannot program an outgoing MPLS label for `10.255.0.5/32` — it leaves the Prefix-SID operation as a no-op. Bare IP pings between router loopbacks still succeed because IS-IS IP routes are fine, but any BGP service prefix resolving through `10.255.0.5` loses MPLS encapsulation and drops in the BGP-free core.
+2. **Incoming label collision (RFC 8660 §2.5):** Suppose two different routers (`r4` and `r6`) accidentally advertise the same Prefix-SID index `4` for two different `/32` loopbacks (`10.255.0.4/32` and `10.255.0.6/32`). If some routers installed `16004 → r4` and others installed `16004 → r6`, packets could loop indefinitely. Instead, every router runs the same deterministic tie-breaker (RFC 8660 §2.5.1) so **every router picks the exact same winning prefix**, and no router installs an outgoing SR label for the loser (§2.6). In the forwarding table, the losing router's Node-SID vanishes domain-wide.
+
+<details class="deeper"><summary>Going deeper: the RFC 8660 tie-breaker, step by step</summary>
+
+The plain idea: when two things claim the same incoming label, every router sorts the claimants
+the same way and keeps the first. The default order (RFC 8660 §2.5.1) is:
+
+1. **Administrative distance.** A statically configured label outside the SRGB beats anything
+   learned dynamically; by default an SR Policy's Binding SID loses to every other kind.
+2. **Forwarding Equivalence Class (FEC) type.** Prefix SIDs (type 120) beat adjacency SIDs (130),
+   parallel adjacencies (140), SR Policies (150) and mirror SIDs (160).
+3. **Address family.** IPv4 (100) beats IPv6 (110).
+4. **Smallest encoded value.** Each prefix is encoded as (prefix length, prefix,
+   routing instance, topology, algorithm), and the smallest value wins.
+
+For `10.255.0.4/32` against `10.255.0.6/32`, everything ties until step 4: same length, and
+`10.255.0.4` is the smaller address, so it keeps `16004`. RFC 8660 makes this a SHOULD and requires
+operators to run the same rule on every router in a flooding domain; a vendor may use different
+defaults, so a mixed network can still disagree.
+
+</details>
+
+```mermaid
+flowchart TD
+  A["Two prefixes claim index 4"] --> B["Deterministic tie-breaker<br/>(RFC 8660 §2.5.1)"]
+  B --> C["Winner: 10.255.0.4/32<br/>keeps label 16004"]
+  B --> D["Loser: 10.255.0.6/32<br/>label withheld domain-wide"]
+```
+
+Step through the out-of-range SRGB fault: loopback pings succeed, yet customer traffic dies.
+
+```show
+title: r2's SRGB is too small for index 5
+text: Step through r1 trying to compute a label for r5 when r2's SRGB is 16000–16003.
+simplifies: r1's shortest path to r5 runs through r2. BGP routes are drawn as already learned.
+stage:
+  nodes:
+    h1: {at: [40, 140], kind: host}
+    r1: [180, 140]
+    r2: {at: [360, 40], label: "SRGB 16000–16003"}
+    r3: [560, 40]
+    r4: [460, 240]
+    r5: [720, 140]
+  links: [h1-r1, r1-r2, r1-r4, r2-r3, r3-r5, r4-r5]
+tables:
+  "r1: 10.255.0.5/32":
+    columns: [field, value]
+    rows:
+      - [IS-IS route, "via r2"]
+      - [outgoing label, "?"]
+simulate:
+  - caption: r1 must compute r2's base plus index 5. r2's range covers only indexes 0 to 3, so no valid label exists and r1 programs none.
+    ports: {r2:r1: {text: index 5 out of range, tone: bad}}
+    tables: {"r1: 10.255.0.5/32": {set: [[outgoing label, "none"]]}}
+  - caption: A ping between loopbacks still works. Every core router has an IS-IS route for 10.255.0.5, so plain IP is fine.
+    send: [{path: [r1, r2, r3, r5], label: "IP 10.255.0.5", color: "#e8590c"}]
+  - caption: h1's packet for h2 resolves via BGP next hop 10.255.0.5, but there is no label to push. It enters the BGP-free core as plain IP, and r2 has no route for 192.168.2.10.
+    send: [{path: [h1, r1, r2, r3], label: "IP 192.168.2.10", color: "#e8590c", drop: "no route at r2"}]
+```
+
+```quiz
+question: "r2's SRGB is 16000–16003 and r5 has index 5. Why does `ping 10.255.0.5` succeed on r1 while h1 cannot reach h2?"
+choices:
+  - text: "Core routers have IS-IS routes for loopbacks, but customer traffic needs a label and r1 cannot compute one"
+    correct: true
+    why: "Loopback traffic routes as plain IP. Customer prefixes are only known at the edges, so without a label they are dropped in the core."
+  - text: "IS-IS drops the route to r5 when the SRGB is wrong"
+    why: "The IS-IS route is fine; only the label programming fails."
+  - text: "r2 drops every labelled packet"
+    why: "r2 forwards labels within its range normally; the problem is that r1 has no label for index 5 to push."
+```
+
+```quiz
+question: "r4 and r6 both claim index 4. What do the routers do?"
+choices:
+  - text: "Every router runs the same tie-breaker, picks the same winning prefix, and withholds the label for the loser"
+    correct: true
+    why: "A deterministic rule stops some routers sending 16004 one way and others the other way, which could loop. The losing prefix loses its label domain-wide."
+  - text: "Each router uses whichever advertisement it heard first"
+    why: "That could make routers disagree and loop packets; RFC 8660 §2.5.1 uses a deterministic tie-breaker instead."
+  - text: "Both prefixes share label 16004 with ECMP"
+    why: "They are different routers, not equal paths to one prefix; sharing would send traffic to the wrong place."
+```
+
+## Check your understanding
+
+1. Router `r1` has SRGB `16000–23999`, router `r2` has SRGB `20000–27999`, and `r5` advertises Node-SID index `5`. Which label does `r1` push onto a packet sent to `r2` for `r5`, and which label does `r2` expect to receive?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   `r1` pushes `20005` (`SRGB_base(r2) + 5`), and `r2` expects `20005` as its incoming label. Outgoing labels are always computed from the *next hop's* SRGB base.
+
+   </details>
+
+2. Why can `r1` and `r2` both advertise Adjacency-SID `15000` in the same IS-IS area without causing an incoming label collision?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   An Adjacency-SID has strictly local significance (`L=1`). Only `r1` looks up `r1`'s `15000`, and only `r2` looks up `r2`'s `15000`. Neither router ever expects the other to understand its local label.
+
+   </details>
+
+3. A prefix originator advertises Prefix-SID flags `P=0, E=1`. What does its penultimate hop send on the final link?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Bare IP (PHP). Per RFC 8667 §2.1.1.3, the `E` flag is ignored whenever `P=0`. Both `P=1` and `E=1` must be set to request Explicit-Null (label `0` for IPv4 or `2` for IPv6).
+
+   </details>
+
+4. Why does an out-of-range SRGB on a core router break host-to-host BGP traffic while leaving loopback-to-loopback pings working?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Core routers hold IS-IS routes to all loopbacks, so bare IP packets between loopbacks route normally. Core routers do not hold BGP customer prefixes, so customer traffic depends on MPLS encapsulation; when the outgoing label cannot be computed, customer packets enter the core as bare IP and are dropped.
+
+   </details>
+
+## Where you'll see this
+
+- `srmpls-segment-routing-srgb-adj-sids`: IS-IS TLV 242 SR-Capabilities, SRGB `16000–23999`, SRLB, and automatic local Adj-SIDs.
+- `srmpls-segment-routing-prefix-node-sids`: Prefix-SID sub-TLV 3, global Node-SID forwarding (`PUSH`, `CONTINUE`, `NEXT`), and BGP-free core traversal.
+- `srmpls-segment-routing-php-flags`: overriding PHP with `explicit-null` (`P=1, E=1`) and `no-php-flag` (`P=1, E=0`).
+- `srmpls-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+
+## Reference
+
+- [RFC 3032 §2.1, §5](https://www.rfc-editor.org/rfc/rfc3032#section-2.1): shim header fields, reserved labels 0–3, EtherType `0x8847`
+- [RFC 7274](https://www.rfc-editor.org/rfc/rfc7274): special-purpose MPLS label registry; [RFC 6790 §3](https://www.rfc-editor.org/rfc/rfc6790#section-3): Entropy Label Indicator 7; [RFC 5586](https://www.rfc-editor.org/rfc/rfc5586): Generic Associated Channel Label 13
+- [RFC 4928](https://www.rfc-editor.org/rfc/rfc4928): equal-cost multipath hashing on the first nibble after the label stack
+- [RFC 3443 §3](https://www.rfc-editor.org/rfc/rfc3443#section-3): Uniform, Short Pipe and Pipe TTL models
+- [Linux kernel: MPLS sysctls](https://docs.kernel.org/networking/mpls-sysctl.html): `platform_labels`, `ip_ttl_propagate` (default 1, Uniform model)
+- [FRR yang/frr-isisd.yang](https://github.com/FRRouting/frr/blob/master/yang/frr-isisd.yang): SRGB default 16000–23999, SRLB default 15000–15999; [FRR isisd/isis_sr.c](https://github.com/FRRouting/frr/blob/master/isisd/isis_sr.c): `sr_adj_sid_add_single()` takes Adj-SID labels from the SRLB
+- [Nokia SR Linux: SR-MPLS on the default network instance](https://documentation.nokia.com/srlinux/24-3/books/segment-routing/sr-mpls-configuration-default-network-instance.html) and [SR-MPLS on the IS-IS instance](https://documentation.nokia.com/srlinux/24-7/books/segment-routing/sr-mpls-configuration-is-is-instance.html): label ranges, SRGB, dynamic and static SRLB
+- [RFC 8667 §2.1, §2.1.1.2, §2.2.1–§2.2.2, §3.1](https://www.rfc-editor.org/rfc/rfc8667#section-2.1): Prefix-SID flags and N-Flag rules, Adj-SID and LAN-Adj-SID sub-TLVs, SR-Capabilities and multiple SRGB descriptors
+- [RFC 8402 §3.3](https://www.rfc-editor.org/rfc/rfc8402#section-3.3): an anycast segment must not reference a particular node
+- [RFC 8660 §2.5.1, §2.6](https://www.rfc-editor.org/rfc/rfc8660#section-2.5.1): incoming label collision tie-break and its effect on outgoing labels

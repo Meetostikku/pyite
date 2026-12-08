@@ -1,0 +1,421 @@
+# IPsec through NAT
+
+## Scenario
+
+An engineer works from home. Their home-office gateway `home` sits behind `nat`, an ordinary broadband router that does Network Address Translation (NAT): every device at home shares the one public address `192.0.2.2`. In this lab you connect `home` to the head office (`hq`) with Internet Protocol Security (IPsec), and watch the Internet Key Exchange version 2 (IKEv2) notice the NAT and change how it carries the encrypted packets.
+
+| Node | Role | Addresses |
+|---|---|---|
+| `home` | home-office Virtual Private Network (VPN) gateway | `eth1` `192.168.1.2/24` (private), home Local Area Network (LAN) `lan0` `10.3.0.1/24` |
+| `nat` | home broadband router | `eth1` `192.168.1.1/24`, `eth2` `192.0.2.2/30` (public), masquerades everything leaving `eth2` |
+| `hq` | head-office VPN gateway | `198.51.100.2` (public), headquarters (HQ) LAN `10.1.0.0/24` |
+
+The `hq`–`branch` tunnel from the earlier labs stays up; this lab adds a second, independent tunnel.
+
+## Concepts for this lab
+
+### What a NAT router does to a packet
+
+When `home` sends a packet with source `192.168.1.2`, `nat` rewrites the source address to `192.0.2.2` and remembers the mapping in its connection tracking table, so it can rewrite replies on the way back. For Transmission Control Protocol (TCP) and User Datagram Protocol (UDP) it keys that table on the **ports** too, which is how many devices share one address: if two of them use the same source port, `nat` changes one of them (port translation).
+
+### Why plain ESP breaks behind a NAT
+
+The Encapsulating Security Payload (ESP) is IP protocol 50. It has no ports, only a Security Parameter Index (SPI), so:
+
+- a NAT router that translates ports has nothing to translate, and with two home devices talking to the same gateway it can't tell their replies apart;
+- many cheap routers simply drop or mishandle protocol 50.
+
+The fix is **NAT traversal (NAT-T, Request for Comments (RFC) 3948)**: wrap each ESP packet in a UDP header, port 4500 to port 4500. Now it looks like any other UDP flow, and every NAT knows how to handle that.
+
+```figure
+type: stack
+title: A ping from 10.3.0.1 to pc1, as it leaves nat (ESP in UDP)
+layers:
+  - {name: Outer IPv4, bytes: 20, note: "192.0.2.2 → 198.51.100.2, after NAT"}
+  - {name: UDP, bytes: 8, note: "port 4500 → 4500", highlight: true}
+  - {name: ESP header, bytes: 8, note: "SPI, sequence number"}
+  - {name: Encrypted inner packet, bytes: var, note: "10.3.0.1 → 10.1.0.10", group: "encrypted"}
+  - {name: ICV, bytes: 16}
+```
+
+```figure
+type: header
+title: UDP-encapsulated ESP (RFC 3948 section 2.1)
+fields:
+  - {name: Source Port, bits: 16, value: 4500, about: "Port the NAT can translate"}
+  - {name: Destination Port, bits: 16, value: 4500, highlight: true, about: "IKE and ESP share port 4500"}
+  - {name: Length, bits: 16}
+  - {name: Checksum, bits: 16, value: 0, about: "Zero: ESP has its own integrity check"}
+  - {name: Security Parameter Index, short: SPI, bits: 32, about: "Never zero, so it can't be mistaken for an IKE packet"}
+  - {name: Sequence Number, bits: 32}
+```
+
+IKE itself moves to port 4500 as well. To share the port, IKE packets on 4500 start with four zero bytes (the "non-ESP marker"); an SPI is never zero, so the receiver can tell the two apart.
+
+### How IKEv2 detects a NAT
+
+In IKE_SA_INIT each side sends two notifications: `NAT_DETECTION_SOURCE_IP` and `NAT_DETECTION_DESTINATION_IP`. Each holds a hash (SHA-1) of the SPIs, the IP address and the port, **as the sender sees them**. The receiver hashes what actually arrived. If the hash of the source doesn't match, someone rewrote the source on the way: the peer is behind a NAT.
+
+```mermaid
+sequenceDiagram
+  participant home
+  participant nat
+  participant hq
+  home->>nat: IKE_SA_INIT from 192.168.1.2:500, NATD_S = hash(192.168.1.2:500)
+  nat->>hq: same packet, now from 192.0.2.2:500
+  Note over hq: hash(192.0.2.2:500) ≠ NATD_S → peer behind NAT
+  hq->>home: IKE_SA_INIT response (via nat)
+  home->>hq: IKE_AUTH on port 4500, ESP will be UDP-wrapped
+```
+
+<details class="deeper"><summary>Going deeper: the NAT detection hashes, and what each side does with them</summary>
+
+Each notification carries a 20-byte SHA-1 digest of four values glued together (RFC 7296 §2.23):
+
+`SHA-1( initiator IKE SPI | responder IKE SPI | IP address | port )`
+
+In the very first request the responder's SPI is still all zeros, so `home` hashes `c00c6517fc9f94dc`, eight zero bytes, `192.168.1.2` and `500` for the source, and `198.51.100.2`, `500` for the destination. Including the SPIs makes each hash unique to this negotiation, so an old one can't be replayed.
+
+The receiver compares two things, and each mismatch means something different:
+
+| Mismatch | Conclusion | Effect |
+|---|---|---|
+| `NAT_DETECTION_SOURCE_IP` ≠ hash of the source it saw | the *peer* is behind a NAT | `hq` logs "remote host is behind NAT" and should allow the peer's address to change (RFC 7296 §2.23) |
+| `NAT_DETECTION_DESTINATION_IP` ≠ hash of its own address | *this* side is behind a NAT | `home` should start sending NAT keepalives (RFC 7296 §2.23) |
+
+Once a NAT is detected, both sides must use UDP encapsulation for ESP and send from port 4500 (RFC 7296 §2.23). The side behind the NAT is the one that must keep the mapping open, which is why `home` sends keepalives. Because `hq` knows the peer is behind a NAT, it may update the peer's address from later authenticated packets, which is how a tunnel can survive a NAT rebinding.
+
+**Three kinds of packet on port 4500, told apart by their first bytes** (RFC 3948 §2):
+
+| First bytes | Packet |
+|---|---|
+| a single byte `0xFF`, nothing else | NAT-keepalive; the receiver should ignore it (§2.3) |
+| four zero bytes (the non-ESP marker), then the IKE header | IKE message |
+| any non-zero 4 bytes | ESP: those bytes are the SPI, which must never be zero (§2.1) |
+
+On Linux the kernel does the ESP-in-UDP work: `ip xfrm state` above shows `encap type espinudp`, the encapsulation type the kernel defines as `UDP_ENCAP_ESPINUDP` (`include/uapi/linux/udp.h`).
+
+</details>
+
+### Keepalives
+
+A NAT forgets a UDP mapping after an idle time set by the device (Linux connection tracking, for example, uses 30 s, or 120 s once it has detected a stream). If the tunnel is quiet for longer, `hq`'s next packet arrives at `nat` with no mapping and is dropped. So the side behind the NAT sends a tiny **NAT-T keepalive** (a single byte `0xFF` on port 4500) every 20 seconds by default in strongSwan, just to keep the mapping alive.
+
+<details class="deeper"><summary>Going deeper: NAT-T in production</summary>
+
+- **Overhead and Maximum Transmission Unit (MTU).** The UDP header adds 8 bytes to every ESP packet, on top of ESP's own overhead. Packets that just fitted without a NAT may no longer fit when a user moves behind one.
+- **Checksum.** The IPv4 UDP checksum should be sent as zero (RFC 3948 §2.1); ESP's integrity check protects the payload. In tunnel mode the inner packet is untouched by the NAT. Transport mode is harder: the NAT changed addresses that the inner TCP or UDP checksum covers, and the receiver must recompute it incrementally (RFC 3948 §3.1.2).
+- **Mapping timeouts.** Linux connection tracking's defaults are `nf_conntrack_udp_timeout` = 30 s and `nf_conntrack_udp_timeout_stream` = 120 s (the values this lab's virtual machine runs with). Other NAT devices use their own values. A keepalive interval shorter than the shortest timeout on the path is the requirement; strongSwan's `charon.keep_alive` (default 20 s) sets it.
+- **Forcing it.** Some networks pass UDP but drop protocol 50 even with no NAT in sight. strongSwan's `encap = yes` enforces UDP encapsulation by manipulating the NAT detection payloads, so both sides use UDP 4500 anyway.
+
+</details>
+
+### Who can start the tunnel
+
+`hq` can't send the first packet to `home`: it doesn't know which public address `home` will appear behind, and `nat` would drop an unsolicited packet anyway. So `home` is the **initiator** and `hq` the **responder**, which accepts a peer from any address (`remote_addrs = %any`) and recognises it by its identity, `home.example.net`.
+
+## Before you start
+
+- `wan-ipsec-route-based-bgp`: the IKEv2 configuration this lab builds on.
+- `services-nat`: source NAT and port translation.
+
+## Part 1: hq waits for the home office
+
+The home office has no fixed public address, so `hq` must accept it from wherever it appears, and still keep strangers out:
+
+```show
+title: A responder that accepts any address
+text: Step through what hq will do with the home office once Task 1 is loaded.
+simulate:
+  - caption: hq loads the home connection and waits. With remote_addrs = %any it does not know, or care, which address the home office will come from.
+    ports: {hq:eth2: {text: "home: %any", tone: info}}
+  - caption: home's IKE_SA_INIT leaves with source address 192.168.1.2. nat rewrites it to its own public address, 192.0.2.2, on the way out.
+    send:
+      - {path: [home, nat, isp, hq], label: "IKE_SA_INIT", color: "#1c7ed6"}
+  - caption: hq answers. Any address may get this far; nothing secret has been shown yet.
+    send:
+      - {path: [hq, isp, nat, home], label: "IKE_SA_INIT resp", color: "#1c7ed6"}
+  - caption: In IKE_AUTH the home office claims the identity home.example.net and proves it knows that identity's PSK. A peer that proves it with any other key is refused here.
+    send:
+      - {path: [home, nat, isp, hq], label: "IKE_AUTH (wrong key)", color: "#c92a2a", drop: "AUTH failed"}
+  - caption: With the right key, hq accepts and installs the child SA. The identity and key, not the address, decided.
+    send:
+      - {path: [home, nat, isp, hq], label: "IKE_AUTH", color: "#1c7ed6", pdu: {proto: "IKE_AUTH request", IDi: "home.example.net", Auth: "PSK", TSi: "10.3.0.0/24", TSr: "10.1.0.0/24"}}
+    ports: {hq:eth2: {text: "home: up", tone: ok}}
+```
+
+**Predict.** `hq` will accept the home office from *any* address. What stops an attacker on the Internet from connecting as the home office?
+
+**Task 1.** On `hq`, add a responder connection for the home office: any remote address, a policy-based child Security Association (SA) for `10.1.0.0/24` to `10.3.0.0/24`, and its own pre-shared key (a `secrets` section in a second file is merged with the first).
+
+```bash on:hq
+cat > /etc/swanctl/conf.d/home.conf <<'CONF'
+connections {
+  home {
+    version = 2
+    local_addrs = 198.51.100.2
+    remote_addrs = %any
+    proposals = aes256gcm16-prfsha256-ecp256
+    local {
+      auth = psk
+      id = hq.example.net
+    }
+    remote {
+      auth = psk
+      id = home.example.net
+    }
+    children {
+      home-lan {
+        local_ts = 10.1.0.0/24
+        remote_ts = 10.3.0.0/24
+        esp_proposals = aes256gcm16-ecp256
+      }
+    }
+  }
+}
+secrets {
+  ike-home {
+    id-1 = hq.example.net
+    id-2 = home.example.net
+    secret = "lab-only-psk-hq-home"
+  }
+}
+CONF
+swanctl --load-all
+swanctl --list-conns
+```
+
+```text
+branch-vti: IKEv2, no reauthentication, rekeying every 14400s
+  local:  198.51.100.2
+  remote: 203.0.113.2
+  local pre-shared key authentication:
+    id: hq.example.net
+  remote pre-shared key authentication:
+    id: branch.example.net
+  any: TUNNEL, rekeying every 3600s
+    local:  0.0.0.0/0
+    remote: 0.0.0.0/0
+home: IKEv2, no reauthentication, rekeying every 14400s
+  local:  198.51.100.2
+  remote: %any
+  local pre-shared key authentication:
+    id: hq.example.net
+  remote pre-shared key authentication:
+    id: home.example.net
+  home-lan: TUNNEL, rekeying every 3600s
+    local:  10.1.0.0/24
+    remote: 10.3.0.0/24
+```
+
+### What happened
+
+`branch-vti` from the last lab is still there; `home` is new. It is loaded but idle: with no `start_action`, `hq` only answers. The answer to the Predict is the identity and the key: anyone can send IKE_SA_INIT, but only a peer that proves it knows `lab-only-psk-hq-home` while claiming `home.example.net` gets through IKE_AUTH. That makes the key's strength the whole defence, which is why remote-access designs usually move to certificates or Extensible Authentication Protocol (EAP) logins per user.
+
+```quiz
+question: "hq accepts the home office from any address. What keeps a stranger from completing a tunnel?"
+choices:
+  - text: "Nothing: %any means anyone gets in"
+    why: "%any only means the address isn't checked; IKE_AUTH still demands proof of the identity's key."
+  - text: "The stranger can't prove it knows the pre-shared key for home.example.net in IKE_AUTH"
+    correct: true
+    why: "Authentication is by identity and key, not address, so the key's secrecy is the defence."
+  - text: "The NAT router blocks strangers"
+    why: "nat only sits in front of home; a stranger elsewhere on the Internet never passes through it."
+```
+
+## Part 2: home starts the tunnel through the NAT
+
+In this Part `home` starts the tunnel, and every packet it sends passes `nat` first. Step through how IKEv2 finds that out and moves to UDP:
+
+```show
+title: IKEv2 notices the NAT
+text: Simulated. nat rewrites the source of every packet; the NAT_DETECTION hashes give it away.
+start:
+  ports:
+    nat:eth2: {text: "masquerade", tone: warn}
+simulate:
+  - caption: home sends IKE_SA_INIT from 192.168.1.2 port 500, with a hash of that address and port inside.
+    send:
+      - {path: [home, nat], label: "IKE_SA_INIT 192.168.1.2:500", color: "#1c7ed6", pdu: {proto: "IKE_SA_INIT request", Src address: "192.168.1.2", Src port: "500", Dst address: "198.51.100.2", Dst port: "500", Payloads: "SA, KE, Nonce, NAT-D"}}
+  - caption: nat rewrites the source to 192.0.2.2 and records the mapping in its connection tracking table.
+    send:
+      - {path: [nat, isp, hq], label: "IKE_SA_INIT 192.0.2.2:500", color: "#1c7ed6", pdu: {proto: "IKE_SA_INIT request", Src address: "192.0.2.2", Dst address: "198.51.100.2", Dst port: "500", NAT D: "hashes no longer match"}}
+    ports:
+      nat:eth2: {text: "map 500 ↔ 500", tone: info}
+  - caption: hq hashes the address it actually sees. It doesn't match, so hq knows the peer is behind a NAT and says so in its reply.
+    send:
+      - {path: [hq, isp, nat, home], label: "IKE_SA_INIT resp", color: "#1c7ed6"}
+    ports:
+      hq:eth2: {text: "peer behind NAT", tone: warn}
+  - caption: home floats to port 4500 for IKE_AUTH. From now on, ESP is wrapped in UDP 4500 in both directions.
+    send:
+      - {path: [home, nat, isp, hq], label: "IKE_AUTH :4500", color: "#1c7ed6", pdu: {proto: "IKE_AUTH request", Dst port: "4500", Non ESP marker: "0x00000000", IDi: "home.example.net", Auth: "PSK"}}
+      - {path: [hq, isp, nat, home], label: "IKE_AUTH resp :4500", color: "#1c7ed6", at: 2.6, pdu: {proto: "IKE_AUTH response", Src port: "4500", Non ESP marker: "0x00000000", IDr: "hq.example.net", Auth: "PSK"}}
+    ports:
+      nat:eth2: {text: "map 4500 ↔ 4500", tone: info}
+  - caption: Every 20 s of silence, home sends a one-byte keepalive so nat keeps the mapping.
+    send:
+      - {path: [home, nat, isp, hq], label: "keepalive 0xFF", color: "#868e96", pdu: {proto: "NAT-T keepalive", Dst port: "4500", Payload: "0xFF (1 byte)", Interval: "20 s"}}
+```
+
+**Predict.** On `isp`, will you still see packets with IP protocol 50 for this tunnel? Which ports will the UDP packets use after `nat`?
+
+**Task 2.** On `home`, write the initiator side: `hq`'s public address, the mirror-image selectors and the same key, with `start_action = start`.
+
+```bash on:home
+cat > /etc/swanctl/conf.d/hq.conf <<'CONF'
+connections {
+  hq {
+    version = 2
+    remote_addrs = 198.51.100.2
+    proposals = aes256gcm16-prfsha256-ecp256
+    local {
+      auth = psk
+      id = home.example.net
+    }
+    remote {
+      auth = psk
+      id = hq.example.net
+    }
+    children {
+      home-lan {
+        local_ts = 10.3.0.0/24
+        remote_ts = 10.1.0.0/24
+        esp_proposals = aes256gcm16-ecp256
+        start_action = start
+      }
+    }
+  }
+}
+secrets {
+  ike-hq {
+    id-1 = home.example.net
+    id-2 = hq.example.net
+    secret = "lab-only-psk-hq-home"
+  }
+}
+CONF
+swanctl --load-all
+```
+
+Open **Capture** on `isp:eth3` (the link to `nat`) with the filter `udp port 500 or udp port 4500 or esp`, then send traffic from the home LAN:
+
+```bash on:home
+ping -c3 -W1 -I 10.3.0.1 10.1.0.10
+swanctl --list-sas
+```
+
+```vendors
+ios-xe:
+  cmd: show crypto ikev2 sa detailed
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/security/s1/sec-s1-cr-book/sec-cr-s3.html
+junos:
+  cmd: show security ike security-associations detail
+  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-security-ike-security-associations.html
+```
+
+```text
+hq: #1, ESTABLISHED, IKEv2, c00c6517fc9f94dc_i* 764ea48e41ad9c71_r
+  local  'home.example.net' @ 192.168.1.2[4500]
+  remote 'hq.example.net' @ 198.51.100.2[4500]
+  AES_GCM_16-256/PRF_HMAC_SHA2_256/ECP_256
+  home-lan: #1, reqid 1, INSTALLED, TUNNEL-in-UDP, ESP:AES_GCM_16-256
+    local  10.3.0.0/24
+    remote 10.1.0.0/24
+```
+
+```show
+title: ESP in UDP on the home link
+text: Live. Shows real packets on isp–nat once Task 2 is done; ping from home's LAN address.
+live: {link: "isp:eth3", filter: "udp port 4500", label: "UDP 4500", color: "#2b8a3e"}
+```
+
+Look at the same tunnel from `hq`'s side, and at `nat`'s mapping:
+
+```bash on:hq
+grep "behind NAT" /var/log/charon.log
+swanctl --list-sas --ike home | head -3
+ip xfrm state | grep -E "^src|proto esp|encap" | head -3
+```
+
+```text
+[IKE] remote host is behind NAT
+home: #4, ESTABLISHED, IKEv2, c00c6517fc9f94dc_i 764ea48e41ad9c71_r*
+  local  'hq.example.net' @ 198.51.100.2[4500]
+  remote 'home.example.net' @ 192.0.2.2[4500]
+src 198.51.100.2 dst 192.0.2.2
+	proto esp spi 0xcdc68155 reqid 2 mode tunnel
+	encap type espinudp sport 4500 dport 4500 addr 0.0.0.0
+```
+
+```bash on:nat
+conntrack -L -p udp
+```
+
+```text
+udp      17 22 src=192.168.1.2 dst=198.51.100.2 sport=500 dport=500 src=198.51.100.2 dst=192.0.2.2 sport=500 dport=500 mark=0 use=1
+udp      17 118 src=192.168.1.2 dst=198.51.100.2 sport=4500 dport=4500 src=198.51.100.2 dst=192.0.2.2 sport=4500 dport=4500 [ASSURED] mark=0 use=1
+```
+
+### What happened
+
+`home` thinks it is `192.168.1.2`; `hq` sees it as `192.0.2.2`. The `NAT_DETECTION` hashes exposed that difference in the very first exchange, so `hq` logged "remote host is behind NAT" and both sides switched the child SA to `TUNNEL-in-UDP`. In the kernel, the SA carries `encap type espinudp sport 4500 dport 4500`: the kernel adds and strips the UDP header itself.
+
+The answer to the Predict: no protocol 50 on `isp`, only UDP 4500. `nat` kept the source port 4500 because no other device was using it; with two home-office devices, the second would leave on a different source port, and `hq` would simply reply to whatever port it saw, which is the point of NAT-T. The connection tracking entry has a timeout (`118` seconds left above) that the keepalives and the tunnel traffic keep refreshing.
+
+> **Think about it:** if `nat` rebooted and handed out a new mapping, `home`'s packets would arrive from a new address or port. Which IKEv2 feature lets `hq` follow without rebuilding the tunnel? (Look at what the IKE_AUTH messages in `wan-ipsec-site-to-site` advertised.)
+
+```quiz
+question: "How did hq learn that home sits behind a NAT?"
+choices:
+  - text: "home's IKE_SA_INIT carried a hash of its own address and port that didn't match what arrived"
+    correct: true
+    why: "NAT_DETECTION_SOURCE_IP hashes 192.168.1.2:500, but the packet arrived from 192.0.2.2:500."
+  - text: "The source address 192.0.2.2 is a known NAT range"
+    why: "192.0.2.0/24 is just a documentation range; IKE has no list of NAT addresses."
+  - text: "The packet arrived on UDP port 4500"
+    why: "IKE_SA_INIT goes to port 500; the move to 4500 happens after the NAT is detected."
+```
+```quiz
+question: "Why must ESP be wrapped in UDP to cross nat?"
+choices:
+  - text: "ESP has no ports, so a port-translating NAT can't map replies back to the right inside host"
+    correct: true
+    why: "Connection tracking keys on ports; UDP 4500 gives it something to track and translate."
+  - text: "UDP is faster than ESP"
+    why: "The encrypted payload is the same; UDP adds 8 bytes and nothing else."
+  - text: "NAT routers can't change the IP header of ESP packets"
+    why: "They can rewrite the outer address; the problem is the missing ports, not the address."
+```
+
+## Verify
+
+```console
+labctl check wan-ipsec-nat-traversal
+```
+
+## Security lens
+
+- A responder with `remote_addrs = %any` is open to the whole Internet. Every IKE_SA_INIT costs it a Diffie-Hellman computation, so floods of them are a classic denial of service; IKEv2 answers with `COOKIE` challenges (RFC 7296 §2.6) once half-open SAs pile up. `swanctl --stats` shows the half-open count.
+- One pre-shared key for many home users means one leaked laptop compromises them all. Per-user identities with certificates or EAP let you revoke one user.
+- NAT-T makes the VPN look like ordinary UDP. That helps it through networks, and it also means a firewall that "blocks IPsec" by blocking protocol 50 doesn't.
+
+## Further consideration
+
+1. Both ends could be behind NATs (a home office and a branch on a carrier-grade NAT). What does that do to who can initiate, and what do mesh designs such as `wan-dmvpn` do about it?
+2. Why can't the Authentication Header (AH) work through a NAT at all, even with UDP encapsulation?
+
+## Reference
+
+- [RFC 3948 §2](https://www.rfc-editor.org/rfc/rfc3948#section-2): UDP encapsulation of ESP and the NAT-keepalive packet
+- [RFC 7296 §2.23](https://www.rfc-editor.org/rfc/rfc7296#section-2.23): NAT traversal in IKEv2, the NAT_DETECTION notifications and port 4500
+- [RFC 7296 §2.6](https://www.rfc-editor.org/rfc/rfc7296#section-2.6): COOKIE challenges against IKE_SA_INIT floods
+- [RFC 3948 §3.1.2](https://www.rfc-editor.org/rfc/rfc3948#section-3.1.2): checksum fix-ups in transport mode
+- [Linux nf_conntrack sysctls](https://docs.kernel.org/networking/nf_conntrack-sysctl.html): UDP timeouts
+- [strongSwan NAT traversal](https://docs.strongswan.org/docs/latest/features/natTraversal.html): keepalive interval and `encap`
+- [RFC 7296 §2.23](https://www.rfc-editor.org/rfc/rfc7296#section-2.23): NAT_DETECTION hash inputs, keepalives, port 4500, dynamic address update
+- [RFC 3948 §2.1–2.3](https://www.rfc-editor.org/rfc/rfc3948#section-2): zero checksum, non-zero SPI, non-ESP marker, NAT-keepalive
+- [strongSwan strongswan.conf](https://docs.strongswan.org/docs/latest/config/strongswanConf.html): `charon.keep_alive` default 20 s
+- [strongSwan swanctl.conf](https://docs.strongswan.org/docs/latest/swanctl/swanctlConf.html): `encap`
+- [Linux include/uapi/linux/udp.h](https://github.com/torvalds/linux/blob/v6.8/include/uapi/linux/udp.h): `UDP_ENCAP_ESPINUDP`

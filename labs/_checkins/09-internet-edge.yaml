@@ -1,0 +1,82 @@
+# Check-in for 09-internet-edge (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: 09-internet-edge
+ask: 8
+pass: 6
+questions:
+  - q: Another network starts announcing your customer's prefix. Why do routers on the Internet accept it?
+    options:
+      - BGP has no built-in check that an AS is allowed to originate a prefix
+      - BGP checks it, but only once a day
+      - Routers only accept it if the AS path is longer
+    lab: inet-rpki-rov
+    why: BGP trusts what its peers announce, which is why origin validation had to be added on top.
+  - q: What does a ROA (Route Origin Authorization) say?
+    options:
+      - Which AS may originate a prefix, and how long a prefix it may announce
+      - Which peers may send you a prefix
+      - The AS path a route must follow
+    lab: inet-rpki-rov
+    why: A ROA is a signed statement from the address holder naming the origin AS and maximum length.
+  - q: A ROA exists for a prefix, but a route for it arrives with a different origin AS. What is its validation state?
+    options:
+      - Invalid
+      - NotFound
+      - Valid, because a ROA exists
+    lab: inet-rpki-rov
+    why: A covering ROA that doesn't match the origin makes the route Invalid; NotFound means no ROA covers it.
+  - q: How does a router get the RPKI data it validates routes against?
+    options:
+      - A validator checks the signatures and sends the router a simple list over an RTR session
+      - The router downloads and checks every certificate itself
+      - Each BGP peer attaches the ROA to its UPDATE messages
+    lab: inet-rpki-rov
+    why: The validator does the crypto; the router just receives prefix, length and origin rows.
+  - q: What is a route leak?
+    options:
+      - A network passes routes learned from one provider or peer on to another provider or peer
+      - A router announces a prefix it doesn't own
+      - A BGP session drops and its routes are withdrawn
+    lab: inet-route-leaks
+    why: Leaks break the valley-free rule, sending traffic through a network that never agreed to carry it.
+  - q: A route arrives from one of your customers already carrying the OTC (Only to Customer) attribute. What should your router do?
+    options:
+      - Treat it as a leak and reject it
+      - Accept it and strip the attribute
+      - Accept it with a higher local preference
+    lab: inet-route-leaks
+    why: OTC marks a route that may only travel down to customers, so a customer sending it back up has leaked it.
+  - q: With GTSM on an eBGP session, why can't an attacker several hops away inject packets into it?
+    options:
+      - The router only accepts packets that arrive with TTL 255 or 254, and every hop lowers the TTL
+      - GTSM encrypts the session
+      - GTSM blocks every packet from outside the AS
+    lab: inet-session-hardening
+    why: Neighbors send with TTL 255; anything that crossed extra routers arrives too low and is dropped.
+  - q: An attacker learns a BGP session's ports and a valid sequence number. What can a forged packet do?
+    options:
+      - Reset the TCP connection, which drops the BGP session and its routes
+      - Nothing, because BGP checks every UPDATE's origin
+      - Change the router's AS number
+    lab: inet-session-hardening
+    why: A BGP session is just a TCP connection, so a forged reset kills it unless it's authenticated or filtered.
+  - q: A peer insists it is announcing a prefix, but you don't have it. Which BMP view settles it?
+    options:
+      - Pre-policy, which shows what the peer sent before your import filters
+      - Post-policy, which shows what you kept
+      - The router's FIB
+    lab: inet-bmp-monitoring
+    why: Pre-policy shows what arrived; if it's there and missing post-policy, your own filter dropped it.
+  - q: Which way does BMP send data?
+    options:
+      - One way, from the router to the collector
+      - Both ways; the collector can push routes back
+      - From the collector to the router, as policy
+    lab: inet-bmp-monitoring
+    why: "BMP is for watching: the router streams routes, events and stats, and the collector changes nothing."
+  - q: You fix the first of several tickets on an edge router. What should you do before moving on?
+    options:
+      - Check that the symptom is gone and look again at the whole router, because one fix can uncover the next fault
+      - Close the ticket as soon as the config is changed
+      - Reload the router so every change takes effect
+    lab: inet-troubleshooting
+    why: Verifying after each change keeps you from stacking guesses and shows what the next problem really is.

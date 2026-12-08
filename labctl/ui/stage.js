@@ -1,0 +1,409 @@
+// =====================================================================================
+// Stages (WORKBOOK_ICD §6.1 "Stages"): a `show` card with a `stage:` draws its own small topology,
+// declared in the block, and plays its captioned steps on it (sim.js) instead of on the lab's
+// topology. Reading lessons have no lab topology, so this is how they show a process step by step.
+//
+// STAGE (first half) is pure, no DOM, so it runs under node for the unit tests: it reads the
+// `stage:` YAML into nodes, links and link ends, checks it (the same rules as labctl validate), and
+// does the geometry (view box, where a port chip sits, where a dropped frame stops).
+// The second half draws it as hand-made SVG and plugs into sim.js as a drawing surface. A later
+// `engine:` (computed steps) would produce the same step list; nothing here needs to change for it.
+// =====================================================================================
+const STAGE = (() => {
+  const KINDS = ["router", "switch", "host"];
+  const LIMITS = {nodes: 16, links: 24, coord: 1000, gap: 36, label: 24, linkLabel: 12};
+  const ID_RE = /^[A-Za-z0-9_.]+(?:-[A-Za-z0-9_.]+)*$/;
+  const isNum = v => typeof v === "number" && isFinite(v);
+
+  // "r1-r2", {"r1-r2": 10} or {a: r1, b: r2, label: 10, a_if: eth1, b_if: eth2}. A name with a
+  // hyphen ("leaf-1") is split at the hyphen whose both sides are nodes.
+  function splitPair(s, ids) {
+    const parts = String(s).split("-");
+    for (let i = 1; i < parts.length; i++) {
+      const a = parts.slice(0, i).join("-"), b = parts.slice(i).join("-");
+      if (ids.has(a) && ids.has(b)) return [a, b];
+    }
+    return null;
+  }
+
+  // Read a `stage:` mapping. Never throws: {nodes, links, ends, errors}. `ends` maps the name of each
+  // link end ("<node>:<peer>", or "<node>:<interface>" when the link names its interfaces) to
+  // {link, node, other}. One name per end, so a chip set under one name can't be cleared under another.
+  function parse(stage) {
+    const errors = [], nodes = [], links = [], ends = {};
+    if (!stage || typeof stage !== "object" || Array.isArray(stage)) return {nodes, links, ends, errors: ["stage must be a mapping with nodes and links"]};
+    const extra = Object.keys(stage).filter(k => !["nodes", "links"].includes(k));
+    if (extra.length) errors.push(`stage: unknown key(s) ${extra.join(", ")}`);
+    const rawNodes = stage.nodes;
+    if (!rawNodes || typeof rawNodes !== "object" || Array.isArray(rawNodes) || !Object.keys(rawNodes).length)
+      return {nodes, links, ends, errors: errors.concat(["stage: nodes must map each node name to [x, y] or {at: [x, y], label, kind}"])};
+    for (const [id, v] of Object.entries(rawNodes)) {
+      const n = {id, x: 0, y: 0, label: "", kind: "router"};
+      const at = Array.isArray(v) ? v : v && typeof v === "object" ? v.at : null;
+      if (!ID_RE.test(id)) errors.push(`stage node '${id}': use letters, digits, '_', '.' and single '-'`);
+      if (!Array.isArray(at) || at.length !== 2 || !at.every(isNum)) errors.push(`stage node '${id}': needs a position [x, y]`);
+      else {
+        [n.x, n.y] = at;
+        if (at.some(c => c < 0 || c > LIMITS.coord)) errors.push(`stage node '${id}': position ${JSON.stringify(at)} is outside 0-${LIMITS.coord}`);
+      }
+      if (v && typeof v === "object" && !Array.isArray(v)) {
+        const bad = Object.keys(v).filter(k => !["at", "label", "kind"].includes(k));
+        if (bad.length) errors.push(`stage node '${id}': unknown key(s) ${bad.join(", ")}`);
+        if (v.label != null) n.label = String(v.label);
+        if (v.kind != null) {
+          if (KINDS.includes(v.kind)) n.kind = v.kind;
+          else errors.push(`stage node '${id}': kind '${v.kind}' is not one of ${KINDS.join(", ")}`);
+        }
+      }
+      if (n.label.length > LIMITS.label) errors.push(`stage node '${id}': label is over ${LIMITS.label} characters`);
+      nodes.push(n);
+    }
+    if (nodes.length > LIMITS.nodes) errors.push(`stage: ${nodes.length} nodes (at most ${LIMITS.nodes}); split the idea into two cards`);
+    for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
+      const a = nodes[i], b = nodes[j];
+      if (Math.hypot(a.x - b.x, a.y - b.y) < LIMITS.gap) errors.push(`stage: nodes '${a.id}' and '${b.id}' are closer than ${LIMITS.gap}`);
+    }
+    const ids = new Set(nodes.map(n => n.id)), pairs = new Set();
+    const rawLinks = stage.links == null ? [] : stage.links;
+    if (!Array.isArray(rawLinks)) errors.push("stage: links must be a list");
+    (Array.isArray(rawLinks) ? rawLinks : []).forEach((v, i) => {
+      const where = `stage link ${i + 1}`;
+      let a, b, label = null, aIf = null, bIf = null;
+      if (typeof v === "string") [a, b] = splitPair(v, ids) || [];
+      else if (v && typeof v === "object" && !Array.isArray(v) && "a" in v) {
+        ({a, b} = v); label = v.label ?? null; aIf = v.a_if ?? null; bIf = v.b_if ?? null;
+        const bad = Object.keys(v).filter(k => !["a", "b", "label", "a_if", "b_if"].includes(k));
+        if (bad.length) errors.push(`${where}: unknown key(s) ${bad.join(", ")}`);
+      } else if (v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 1) {
+        const k = Object.keys(v)[0];
+        [a, b] = splitPair(k, ids) || []; label = v[k];
+      }
+      if (!a || !b) { errors.push(`${where}: ${JSON.stringify(v)} is not "a-b" between two stage nodes`); return; }
+      if (!ids.has(a) || !ids.has(b)) { errors.push(`${where}: unknown node(s) ${[a, b].filter(x => !ids.has(x)).join(", ")}`); return; }
+      if (a === b) { errors.push(`${where}: a link needs two different nodes`); return; }
+      const pk = [a, b].sort().join(" ");
+      if (pairs.has(pk)) { errors.push(`${where}: ${a} and ${b} are already linked (one link per pair)`); return; }
+      pairs.add(pk);
+      if (label != null && String(label).length > LIMITS.linkLabel) errors.push(`${where}: label '${label}' is over ${LIMITS.linkLabel} characters`);
+      const l = {a, b, label: label == null ? "" : String(label), a_if: aIf == null ? null : String(aIf), b_if: bIf == null ? null : String(bIf)};
+      const li = links.push(l) - 1;
+      const name = (node, other, ifn) => {
+        const e = ifn ? `${node}:${ifn}` : `${node}:${other}`;   // one name per end, so step state keys match
+        if (ends[e] && ends[e].link !== li) errors.push(`${where}: end '${e}' already names another link`);
+        ends[e] = {link: li, node, other};
+      };
+      name(a, b, l.a_if); name(b, a, l.b_if);
+    });
+    if (links.length > LIMITS.links) errors.push(`stage: ${links.length} links (at most ${LIMITS.links})`);
+    return {nodes, links, ends, errors};
+  }
+
+  // Adjacency for frame checks: node -> set of linked nodes.
+  function adjacency(st) {
+    const adj = {};
+    for (const n of st.nodes) adj[n.id] = new Set();
+    for (const l of st.links) { adj[l.a].add(l.b); adj[l.b].add(l.a); }
+    return adj;
+  }
+
+  // Errors a stage card adds to the usual show checks (labctl validate makes the same ones).
+  function cardErrors(spec) {
+    const st = parse(spec.stage), errs = [...st.errors];
+    if (spec.live) errs.push("a stage card has no live: (there are no real packets to watch on a stage)");
+    if (!Array.isArray(spec.simulate) || !spec.simulate.some(s => s && s.caption != null)) errs.push("a stage card plays captioned steps (simulate: entries with caption)");
+    if (!spec.simplifies || typeof spec.simplifies !== "string") errs.push("a stage card says what it simplifies (simplifies: one sentence)");
+    if (spec.engine != null) errs.push("engine: is not built yet; write the steps (ICD §6.1)");
+    if (errs.length) return errs;
+    const ids = new Set(st.nodes.map(n => n.id)), adj = adjacency(st);
+    const endOk = e => !!st.ends[e];
+    const chk = (where, f) => {
+      const path = f.path || [f.from, f.to];
+      const bad = path.filter(n => !ids.has(n));
+      if (bad.length) return errs.push(`${where}: unknown node(s) ${bad.join(", ")}`);
+      for (let i = 1; i < path.length; i++) if (!adj[path[i - 1]].has(path[i])) errs.push(`${where}: ${path[i - 1]} and ${path[i]} are not linked`);
+    };
+    const keys = (where, d) => Object.keys(d || {}).forEach(e => endOk(e) || errs.push(`${where}: '${e}' is not a link end on the stage`));
+    keys("start ports", (spec.start || {}).ports); keys("start links", (spec.start || {}).links);
+    spec.simulate.forEach((s, j) => {
+      (s.send || []).forEach((f, k) => chk(`step ${j + 1} frame ${k + 1}`, f || {}));
+      keys(`step ${j + 1} ports`, s.ports); keys(`step ${j + 1} links`, s.links);
+    });
+    return errs;
+  }
+
+  // The drawing's view box: the nodes' extent plus room for labels and chips.
+  // Whether a node's name fits inside its shape: a circle holds 4 characters, a box up to 8.
+  const idInside = n => n.id.length <= (n.kind === "router" ? 4 : 8);
+  function viewBox(st) {
+    if (!st.nodes.length) return {x: 0, y: 0, w: 100, h: 60};
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const n of st.nodes) {
+      x0 = Math.min(x0, n.x - 48); x1 = Math.max(x1, n.x + 48); y0 = Math.min(y0, n.y - 34); y1 = Math.max(y1, n.y + 44);
+      const text = [idInside(n) ? "" : n.id, n.label].filter(Boolean).join(" · ");
+      if (!text) continue;
+      const w = text.length * 6.6 + 8, side = labelSide(st, n.id);
+      if (side === "right") x1 = Math.max(x1, n.x + 24 + w);
+      else if (side === "left") x0 = Math.min(x0, n.x - 24 - w);
+      else { x0 = Math.min(x0, n.x - w / 2); x1 = Math.max(x1, n.x + w / 2); }
+    }
+    return {x: x0, y: y0, w: x1 - x0, h: y1 - y0};
+  }
+  const node = (st, id) => st.nodes.find(n => n.id === id);
+  const lerp = (p, q, t) => ({x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t});
+  // A chip is a w x h box centred on its link, just clear of its node (radius R): how far along the
+  // link its centre sits depends on the link's angle.
+  const R = 17, CHIP_W = 72, CHIP_H = 17;
+  // How far a node's shape reaches along the direction p -> q: a circle's radius, or a box's
+  // half-extent (boxes grow to fit their name, as drawn).
+  const boxW = n => Math.max(n.kind === "switch" ? 34 : 28, idInside(n) ? n.id.length * 7.6 + 10 : 0);
+  const shapeReach = (n, q) => n.kind === "router" ? R : reach(n, q, boxW(n), n.kind === "switch" ? 26 : 22);
+  const reach = (p, q, w, h) => { const d = Math.hypot(q.x - p.x, q.y - p.y) || 1; return Math.abs(q.x - p.x) / d * w / 2 + Math.abs(q.y - p.y) / d * h / 2; };
+  // Where a port chip sits: on its link, near its own node (as sim.js does on the lab topology).
+  function chipAt(st, end, w = CHIP_W, h = CHIP_H) {
+    const e = st.ends[end]; if (!e) return null;
+    const p = node(st, e.node), q = node(st, e.other), d = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+    return lerp(p, q, Math.min(0.45, (shapeReach(p, q) + 3 + reach(p, q, w, h)) / d));
+  }
+  // Where a dropped frame stops: on the link just beyond the receiving node's chip (of a typical width).
+  function dropAt(st, from, to) {
+    const p = node(st, to), q = node(st, from), d = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+    return lerp(p, q, Math.min(0.7, (shapeReach(p, q) + 3 + 2 * reach(p, q, CHIP_W, CHIP_H) + 14) / d));
+  }
+  const ease = t => -(Math.cos(Math.PI * Math.max(0, Math.min(1, t))) - 1) / 2;
+  // A frame's position `ms` after it set off: {x, y, hop, done}. A dropped frame ends at dropAt().
+  function frameAt(st, f, ms) {
+    ms = Math.max(0, ms);   // a rAF timestamp can be a little older than the frame's start
+    const hops = f.path.length - 1, h = Math.min(hops - 1, Math.floor(ms / f.speed)), t = Math.min(1, ms / f.speed - h);
+    const a = node(st, f.path[h]), last = h === hops - 1;
+    const b = last && f.drop ? dropAt(st, f.path[h], f.path[h + 1]) : node(st, f.path[h + 1]);
+    return {...lerp(a, b, ease(t)), hop: h, done: ms >= hops * f.speed};
+  }
+  // Which side of a node its label goes: below unless a link (and the chip on it) leaves that way;
+  // then whichever of above, right and left is furthest from every link. Returns below|above|right|left.
+  function labelSide(st, id) {
+    const n = node(st, id);
+    const angles = st.links.filter(l => l.a === id || l.b === id).map(l => { const o = node(st, l.a === id ? l.b : l.a); return Math.atan2(o.y - n.y, o.x - n.x); });
+    const SIDES = [["below", Math.PI / 2], ["above", -Math.PI / 2], ["right", 0], ["left", Math.PI]];
+    const clear = a => Math.min(Math.PI, ...angles.map(b => { const d = Math.abs(a - b) % (2 * Math.PI); return Math.min(d, 2 * Math.PI - d); }));
+    if (clear(SIDES[0][1]) >= 5 * Math.PI / 12) return "below";
+    return SIDES.reduce((best, sd) => clear(sd[1]) > clear(best[1]) + 1e-9 ? sd : best)[0];
+  }
+  // ---- keeping labels apart (user, Dec 6, #100: cards showed a port chip on a node's caption, a link label
+  // on another). Every box is {x, y, w, h} in drawing units, estimated from the text the same way it is drawn.
+  const hit = (a, b) => a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5;
+  const textW = (s, px) => String(s).length * px * 0.6 + 10;
+  const LABEL_AT = {below: [0, 31, "middle"], above: [0, -24, "middle"], right: [24, 4, "start"], left: [-24, 4, "end"]};
+  const nodeText = n => [idInside(n) ? "" : n.id, n.label].filter(Boolean).join(" · ");
+  // What never moves: node shapes and their captions.
+  function nodeBoxes(st) {
+    const out = [];
+    for (const n of st.nodes) {
+      const [w, h] = n.kind === "router" ? [2 * R, 2 * R] : [boxW(n), n.kind === "switch" ? 26 : 22];
+      out.push({x: n.x - w / 2, y: n.y - h / 2, w, h});
+      const text = nodeText(n); if (!text) continue;
+      const side = labelSide(st, n.id), [dx, dy, anchor] = LABEL_AT[side], tw = text.length * 6.6;
+      const x = anchor === "middle" ? n.x + dx - tw / 2 : anchor === "start" ? n.x + dx : n.x + dx - tw;
+      out.push({x, y: n.y + dy - 10, w: tw, h: 13});
+    }
+    return out;
+  }
+  // The first of `spots` (centres) where a w x h box hits nothing in `taken`; if none is clear, the one
+  // that covers the least (a crowded short link).
+  const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+  function firstClear(spots, w, h, taken) {
+    let best = spots[0], least = Infinity;
+    for (const c of spots) {
+      const b = {x: c.x - w / 2, y: c.y - h / 2, w, h};
+      if (!taken.some(t => hit(b, t))) return c;
+      const o = taken.reduce((sum, t) => sum + overlap(b, t), 0);
+      if (o < least) { least = o; best = c; }
+    }
+    return best;
+  }
+  // Where each link label goes: its link's midpoint, or slid along the link (then just off it) until it
+  // is clear of the nodes, their captions and the labels already placed. [{x, y}] by link index.
+  function linkLabelSpots(st, taken = nodeBoxes(st)) {
+    taken = [...taken];
+    return st.links.map(l => {
+      if (!l.label) return null;
+      const p = node(st, l.a), q = node(st, l.b), d = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+      const nx = -(q.y - p.y) / d, ny = (q.x - p.x) / d, w = textW(l.label, 10), h = 16, spots = [];
+      for (const off of [0, 12, 24, 36]) for (const t of [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74]) {
+        const m = lerp(p, q, t);
+        spots.push(off ? [{x: m.x + nx * off, y: m.y + ny * off}, {x: m.x - nx * off, y: m.y - ny * off}] : [m]);
+      }
+      const c = firstClear(spots.flat(), w, h, taken);
+      taken.push({x: c.x - w / 2, y: c.y - h / 2, w, h});
+      return c;
+    });
+  }
+  // Where a port chip goes: chipAt(), or further along its link away from its node (never past the
+  // link's middle), then just off the link, until it is clear of everything in `taken`.
+  function chipSpot(st, end, w, h, taken) {
+    const e = st.ends[end]; if (!e) return null;
+    const p = node(st, e.node), q = node(st, e.other), d = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+    const t0 = Math.min(0.45, (shapeReach(p, q) + 3 + reach(p, q, w, h)) / d), tMax = Math.max(t0, 0.5 - reach(p, q, w, h) / d);
+    const nx = -(q.y - p.y) / d, ny = (q.x - p.x) / d, spots = [];
+    for (const off of [0, 14, -14, 26, -26, 38, -38]) for (let t = t0; t <= tMax + 1e-9; t += 4 / d) { const m = lerp(p, q, t); spots.push({x: m.x + nx * off, y: m.y + ny * off}); }
+    return firstClear(spots.length ? spots : [lerp(p, q, t0)], w, h, taken);
+  }
+  return {KINDS, LIMITS, parse, adjacency, cardErrors, idInside, boxW, viewBox, chipAt, dropAt, frameAt, ease, labelSide,
+    hit, textW, nodeBoxes, linkLabelSpots, chipSpot};
+})();
+if (typeof module !== "undefined") module.exports = STAGE;
+
+// ---------------------------------------------------------------- drawing (browser only)
+const STAGEDRAW = typeof window === "undefined" ? null : (() => {
+  const NS = "http://www.w3.org/2000/svg";
+  const e = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+  const tw = (s, px) => String(s).length * px * 0.6 + 10;
+  const NOTE = "Simulated, not real packets.";
+
+  // The card in the workbook: title, the stage, what it simplifies, controls, and the step area
+  // sim.js fills. `i` indexes SHOW_SPECS; `k` counts stage cards (for the large window).
+  function cardHtml(spec, i, k) {
+    const errs = STAGE.cardErrors(spec);
+    if (errs.length) return `<div class="show stagecard err"><div class="t">▶ ${e(spec.title || "Show in action")}</div>
+      <div class="muted">stage error: ${e(errs[0])}${errs.length > 1 ? ` (and ${errs.length - 1} more)` : ""}</div></div>`;
+    return `<div class="show stagecard" data-show="${i}" data-stage="${k}"><div class="t">▶ ${e(spec.title || "Show in action")}</div>
+      ${spec.text ? `<div class="muted">${e(spec.text)}</div>` : ""}
+      <div class="stagebox" role="img" aria-label="${e(spec.title || "stage")}"></div>
+      <div class="stagenote"><b>${NOTE}</b> ${e(spec.simplifies)}</div>
+      <div class="row"><button data-mode="sim">▶ Simulate</button><button data-mode="stop" disabled>■ Stop</button>
+        <button class="stagebig" title="Open this card in its own large window">⛶ Open large</button><span class="status"></span></div>
+      <div class="simsteps" hidden></div></div>`;
+  }
+
+  // A node's label on the side labelSide() picked.
+  const label = (n, text, side) => {
+    const [dx, dy, anchor] = {below: [0, 31, "middle"], above: [0, -24, "middle"], right: [24, 4, "start"], left: [-24, 4, "end"]}[side];
+    return `<text class="st-under" x="${n.x + dx}" y="${n.y + dy}" text-anchor="${anchor}">${e(text)}</text>`;
+  };
+  // The static drawing: links (with labels), nodes, and empty layers for chips and frames.
+  function svg(st) {
+    const vb = STAGE.viewBox(st), by = id => st.nodes.find(n => n.id === id), spots = layout(st).labels;
+    const links = st.links.map((l, i) => {
+      const p = by(l.a), q = by(l.b), m = spots[i] || {x: (p.x + q.x) / 2, y: (p.y + q.y) / 2};
+      return `<line class="st-link" data-l="${i}" x1="${p.x}" y1="${p.y}" x2="${q.x}" y2="${q.y}"/>`
+        + (l.label ? `<g class="st-llabel"><rect x="${m.x - tw(l.label, 10) / 2}" y="${m.y - 8}" width="${tw(l.label, 10)}" height="16" rx="3"/><text x="${m.x}" y="${m.y + 3.5}">${e(l.label)}</text></g>` : "");
+    }).join("");
+    const nodes = st.nodes.map(n => {
+      // a box grows to fit its name (up to 8 characters); a circle holds 4, longer names go beside it
+      const inside = STAGE.idInside(n), bw = w => Math.max(w, inside ? n.id.length * 7.6 + 10 : 0);
+      const shape = n.kind === "switch" ? `<rect x="${n.x - bw(34) / 2}" y="${n.y - 13}" width="${bw(34)}" height="26" rx="4"/>`
+        : n.kind === "host" ? `<rect x="${n.x - bw(28) / 2}" y="${n.y - 11}" width="${bw(28)}" height="22" rx="2"/>` : `<circle cx="${n.x}" cy="${n.y}" r="17"/>`;
+      const under = [inside ? "" : n.id, n.label].filter(Boolean).join(" · ");
+      return `<g class="st-node ${n.kind}" data-n="${e(n.id)}"><title>${e(n.id)}${n.label ? " · " + e(n.label) : ""}</title>${shape}`
+        + (inside ? `<text class="st-id" x="${n.x}" y="${n.y + 4}">${e(n.id)}</text>` : "")
+        + (under ? label(n, under, STAGE.labelSide(st, n.id)) : "") + "</g>";
+    }).join("");
+    return `<svg class="stage" xmlns="${NS}" viewBox="${vb.x} ${vb.y} ${vb.w} ${vb.h}" style="--stage-w:${vb.w}px">
+      <g class="st-links">${links}</g><g class="st-nodes">${nodes}</g><g class="st-chips"></g><g class="st-fx"></g></svg>`;
+  }
+
+  // What is fixed in a drawing (nodes, captions, link labels), worked out once per parsed stage.
+  function layout(st) {
+    if (!st._layout) {
+      const fixed = STAGE.nodeBoxes(st), labels = STAGE.linkLabelSpots(st, fixed);
+      st.links.forEach((l, i) => { const c = labels[i]; if (c) { const w = STAGE.textW(l.label, 10); fixed.push({x: c.x - w / 2, y: c.y - 8, w, h: 16}); } });
+      st._layout = {fixed, labels};
+    }
+    return st._layout;
+  }
+  // Port chips and link marks for one state (SIMSTEPS.stateAt). Chips in `changed` flash.
+  function drawState(box, st, state, changed) {
+    const svgEl = box.querySelector("svg"); if (!svgEl) return;
+    svgEl.querySelectorAll(".st-link").forEach(l => l.classList.remove("simdown", "simblock"));
+    for (const [end, v] of Object.entries(state.links)) {
+      const m = st.ends[end]; if (!m) continue;
+      const l = svgEl.querySelector(`.st-link[data-l="${m.link}"]`); if (l) l.classList.add(v === "down" ? "simdown" : "simblock");
+    }
+    const taken = [...layout(st).fixed];   // each chip keeps clear of these and of the chips before it
+    const chips = Object.entries(state.ports).map(([end, c]) => {
+      const w = tw(c.text, 9.5), p = STAGE.chipSpot(st, end, w, 17, taken); if (!p) return "";
+      taken.push({x: p.x - w / 2, y: p.y - 8.5, w, h: 17});
+      const fl = changed && changed.ports.includes(end) ? " flash" : "";
+      return `<g class="st-chip ${e(c.tone)}${fl}"><title>${e(end)}: ${e(c.text)}</title><rect x="${p.x - w / 2}" y="${p.y - 8.5}" width="${w}" height="17" rx="4"/><text x="${p.x}" y="${p.y + 3.5}">${e(c.text)}</text></g>`;
+    }).join("");
+    svgEl.querySelector(".st-chips").innerHTML = chips;
+  }
+  function clearFx(box) {
+    const s = box.querySelector("svg"); if (!s) return;
+    s.querySelector(".st-fx").innerHTML = "";
+    s.querySelectorAll(".st-link.path").forEach(l => l.classList.remove("path"));
+  }
+  // One frame along its path: a dot with its label, eased hop by hop; a dropped frame leaves a ✕.
+  function frame(box, st, f, sim) {
+    const s = box.querySelector("svg"); if (!s || f.path.length < 2) return;
+    const fx = s.querySelector(".st-fx");
+    const lines = [];
+    for (let i = 1; i < f.path.length; i++) {
+      const pk = [f.path[i - 1], f.path[i]].sort().join(" ");
+      const li = st.links.findIndex(l => [l.a, l.b].sort().join(" ") === pk);
+      const el = li >= 0 && s.querySelector(`.st-link[data-l="${li}"]`); if (el) { el.classList.add("path"); lines.push(el); }
+    }
+    const g = document.createElementNS(NS, "g");
+    g.setAttribute("class", "st-pkt");
+    if (f.color) g.style.setProperty("--pkt", f.color);
+    const tag = f.pdu && typeof PDU !== "undefined" ? PDU.tagText(f.pdu) : "";   // its key fields, under the dot (pdu.js)
+    g.innerHTML = `<circle r="6.5"/>${f.label ? `<text y="-11">${e(f.label)}</text>` : ""}`
+      + (tag ? `<g class="st-tag"><rect x="${-tw(tag, 9) / 2}" y="9" width="${tw(tag, 9)}" height="14" rx="3"/><text y="19.5">${e(tag)}</text></g>` : "");
+    fx.appendChild(g);
+    const t0 = performance.now(), total = (f.path.length - 1) * f.speed;
+    const tagEl = g.querySelector(".st-tag"), vb = STAGE.viewBox(st), half = tag ? tw(tag, 9) / 2 : 0;
+    const tick = now => {
+      if (!g.isConnected) return;
+      const ms = Math.min(total, now - t0), p = STAGE.frameAt(st, f, ms);
+      g.setAttribute("transform", `translate(${p.x.toFixed(1)},${p.y.toFixed(1)})`);
+      // keep the tag inside the drawing: near an edge it slides along under the dot instead of being cut
+      if (tagEl) tagEl.setAttribute("transform", `translate(${Math.max(vb.x + half - p.x, Math.min(vb.x + vb.w - half - p.x, 0)).toFixed(1)},0)`);
+      if (!p.done) return requestAnimationFrame(tick);
+      if (f.drop) {
+        g.remove(); lines.forEach(l => l.classList.remove("path"));
+        const x = document.createElementNS(NS, "g");
+        x.setAttribute("class", "st-drop"); x.setAttribute("transform", `translate(${p.x.toFixed(1)},${p.y.toFixed(1)})`);
+        x.innerHTML = `<circle r="7.5"/><text class="x" y="3.5">✕</text><text class="why" y="-12">${e(f.drop)}</text>`;
+        fx.appendChild(x);
+        return;
+      }
+      sim.timers.push(setTimeout(() => { g.remove(); if (!fx.querySelector(".st-pkt")) lines.forEach(l => l.classList.remove("path")); }, 250));
+    };
+    requestAnimationFrame(tick);
+  }
+
+  // The drawing surface sim.js plays a stage card's steps on (in place of the lab topology).
+  function surface(card, spec) {
+    const box = card.querySelector(".stagebox"), st = STAGE.parse(spec.stage);
+    return {
+      draw: (sim, state, changed) => drawState(box, st, state, changed),
+      frame: (sim, f) => frame(box, st, f, sim),
+      clear: () => clearFx(box),
+      stop: () => { clearFx(box); drawState(box, st, SIMSTEPS.stateAt(spec, 0).state, null); },
+    };
+  }
+
+  // Draw every stage card in `root` at rest (its start state) and wire "Open large".
+  function mountAll(root, specs, labId) {
+    root.querySelectorAll(".stagecard[data-show]").forEach(card => {
+      const spec = specs[+card.dataset.show], box = card.querySelector(".stagebox");
+      if (!spec || !box) return;
+      const st = STAGE.parse(spec.stage);
+      box.innerHTML = svg(st);
+      drawState(box, st, SIMSTEPS.stateAt(spec, 0).state, null);
+      const big = card.querySelector(".stagebig");
+      if (big) {
+        if (!labId) big.hidden = true;
+        else big.onclick = () => window.open(`/stage.html#${encodeURIComponent(labId)}/${card.dataset.stage}/${encodeURIComponent(spec.title || "")}`,
+          `pyite-stage-${labId}-${card.dataset.stage}`);
+      }
+    });
+  }
+  return {cardHtml, svg, drawState, surface, mountAll, NOTE};
+})();
+
+// A ```show card with a stage, for app.js's Markdown renderer (its own function, so the renderer
+// only needs one line). `specs` is SHOW_SPECS after this card was pushed.
+function stageCardHtml(spec, i, specs) {
+  const k = specs.slice(0, i).filter(s => s && s.stage).length;
+  return STAGEDRAW.cardHtml(spec, i, k);
+}

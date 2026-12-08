@@ -1,0 +1,16 @@
+title: Multi-chassis LAG without a peer link
+aliases: [dc-evpn-multihoming-01-mc-lag-no-peer-link]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Configure a multi-chassis LACP bond across leaf1 and leaf2 using a shared system-id-mac with no proprietary peer link.
+objectives:
+  - Explain how EVPN multihoming eliminates the proprietary MC-LAG peer link
+  - Configure LACP lag1 with a shared system-id-mac and admin-key on leaf1 and leaf2 so h1 bundles both uplinks
+
+checks:
+  - name: "Task 1: leaf1 and leaf2 bring up LACP lag1 with shared system-id-mac (h1 bond0 has 2 active slaves)"
+    node: h1
+    via: sh
+    cmd: cat /proc/net/bonding/bond0
+    contains: "00:00:00:00:01:01"
+    regex: 'Slave Interface: eth1[\s\S]*MII Status: up[\s\S]*Slave Interface: eth2[\s\S]*MII Status: up'
+    hint: Check `cat /proc/net/bonding/bond0` on h1 and `show lag lag1` on leaf1 and leaf2; both leaves must share system-id-mac 00:00:00:00:01:01 and admin-key 1.

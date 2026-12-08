@@ -1,0 +1,78 @@
+title: "Broadcast circuits and the DIS"
+level: intermediate
+tags: [isis, dis, broadcast, pseudonode, csnp, p2p, srlinux, frr]
+summary: Build a multi-access broadcast LAN across SR Linux and FRR, observe DIS election, pre-emption, pseudonode LSPs and periodic CSNPs, and convert a two-router link to point-to-point.
+
+topology:
+  nodes:
+    r1: {kind: srl, config: r1.cli, label: "SR Linux · L2", pos: [160, 120]}
+    r2: {kind: frr, config: r2.conf, label: "FRR · L2", pos: [360, 90]}
+    r3: {kind: frr, config: r3.conf, label: "FRR · L2", pos: [560, 120]}
+    sw1: {kind: host, config: sw1.sh, label: "L2 Bridge", pos: [360, 240]}
+    h1: {kind: host, config: h1.sh, label: "192.168.1.10", pos: [160, 340]}
+    h2: {kind: host, config: h2.sh, label: "192.168.2.10", pos: [560, 340]}
+  links:
+    - r1:e1-1 -- sw1:eth1
+    - r2:eth1 -- sw1:eth2
+    - r3:eth1 -- sw1:eth3
+    - r1:e1-2 -- r3:eth2
+    - r1:e1-3 -- h1:eth1
+    - r3:eth3 -- h2:eth1
+
+ipam:
+  - prefix: 10.0.10.0/24
+    use: lan
+    description: Shared broadcast LAN via sw1 (r1, r2, r3)
+    hosts:
+      - {ip: 10.0.10.1, node: r1, iface: e1-1}
+      - {ip: 10.0.10.2, node: r2, iface: eth1}
+      - {ip: 10.0.10.3, node: r3, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r1 ↔ r3 direct Ethernet transit link
+    hosts:
+      - {ip: 10.0.2.0, node: r1, iface: e1-2}
+      - {ip: 10.0.2.1, node: r3, iface: eth2}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: h1 access LAN behind r1
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: e1-3}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: h2 access LAN behind r3
+    hosts:
+      - {ip: 192.168.2.1, node: r3, iface: eth3}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback (NET 49.0001.0000.0000.0001.00)
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: system0}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback (NET 49.0001.0000.0000.0002.00)
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 loopback (NET 49.0001.0000.0000.0003.00)
+    hosts:
+      - {ip: 10.255.0.3, node: r3, iface: lo}
+
+tests:
+  - name: "Traceroute h1 → h2"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+    description: Trace h1 → h2 to verify traffic crosses the shared broadcast LAN (metric 10 via pseudonode) rather than the direct r1–r3 link (metric 20).
+  - name: "Traceroute h1 → r2 loopback"
+    node: h1
+    cmd: traceroute -n -q1 -w1 10.255.0.2
+    trace: true
+    description: Trace reachability from h1 to r2's loopback across the broadcast LAN.
+  - name: "Steady ping h1 → h2 (30 s)"
+    node: h1
+    cmd: ping -i0.2 -c150 192.168.2.10 | tail -3
+    description: Send continuous ICMP traffic from h1 to h2 while pre-empting the DIS or switching r1–r3 to point-to-point.

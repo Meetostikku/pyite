@@ -1,0 +1,12 @@
+type: reading
+title: "Network basics"
+level: foundation
+duration: 15
+tags: [subnet, gateway, arp, ports, udp, mtu, icmp, ttl, dhcp, dns]
+summary: The jobs a host does before and while it sends one packet, from "near or far?" to finding a MAC address, an IP address and a name, and the ideas this module's labs then show live.
+objectives:
+  - Explain how a host decides whether a destination is on its own subnet or behind the gateway
+  - Say what ARP does and why a host needs it before it can send on a LAN
+  - Tell TCP from UDP, and say what ports are for
+  - Explain what the MTU limits and what ICMP and the TTL tell you
+  - Describe how DHCP gives a host its settings and how DNS turns a name into an address

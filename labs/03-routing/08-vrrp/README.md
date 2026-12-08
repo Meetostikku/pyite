@@ -1,0 +1,831 @@
+# First-hop redundancy with VRRP
+
+## Before you start
+
+- `routing-static`: gateways, route tables and the Address Resolution Protocol (ARP).
+- `routing-bfd`: why a protocol's own hellos detect failures slowly. Virtual Router Redundancy Protocol (VRRP) has hellos too.
+
+## Scenario
+
+A small office has one Local Area Network (LAN) on the switch `sw1`, with the PC `h1` on it. Two
+routers sit on that LAN: `r1`, with the fast uplink to the core router `r3`, and `r2`, with a slower
+backup uplink. Behind `r3` is the server `h2`.
+
+Today every PC uses `r1`'s own address, `192.168.1.2`, as its gateway, so `r2` does nothing for
+them. Your job: make the gateway survive the loss of either router with VRRP, make sure the right router leads, and close the gap VRRP can't see by
+itself.
+
+| Node | Role | Addresses |
+|---|---|---|
+| `h1` | office PC | eth1 `192.168.1.10/24`, gateway `192.168.1.2` today |
+| `sw1` | office switch (a Linux bridge) | eth1 → h1, eth2 → r1, eth3 → r2 |
+| `r1` | gateway A, FRRouting (FRR) | eth1 `192.168.1.2/24` (LAN), eth2 `10.0.1.0/31` → r3 (cost 10), lo `10.255.0.1/32` |
+| `r2` | gateway B, FRR | eth1 `192.168.1.3/24` (LAN), eth2 `10.0.2.0/31` → r3 (cost 100), lo `10.255.0.2/32` |
+| `r3` | core router, FRR | eth1 `10.0.1.1/31`, eth2 `10.0.2.1/31`, eth3 `192.168.2.1/24`, lo `10.255.0.3/32` |
+| `h2` | server | eth1 `192.168.2.10/24`, gateway `.1` |
+
+The virtual gateway you'll build is `192.168.1.1`. The three routers run Open Shortest Path First
+(OSPF) between them. Here it's only a source of routes, which you'll meet properly in the OSPF
+module: each router tells the others which networks it can reach, and stops saying so when it can't.
+
+## Concepts for this lab
+
+If you want the full background on first-hop redundancy, route preference, and redistribution, read `routing-reading-gateway-and-route-choice`. Everything you need for this lab is taught here.
+
+### Why a single default gateway fails silently
+
+End hosts configure one default gateway Internet Protocol (IP) address—either statically or via Dynamic Host Configuration Protocol (DHCP)—and cache its Media Access Control (MAC) address through Address Resolution Protocol (ARP). A host only invalidates its gateway route if its *own* network interface goes down. Because the host plugs into a switch rather than directly into the router, a dead router leaves the host's link up, so the host keeps sending frames into a black hole until an operator intervenes.
+
+### Virtual router identity and packet format (VRRPv3)
+
+**Virtual Router Redundancy Protocol version 3 (VRRPv3)** (Request for Comments (RFC) 9568, obsoleting RFC 5798) solves this by letting multiple routers on a Local Area Network (LAN) share a single **virtual router** identity: a **Virtual Router ID (VRID, 1–255)**, a virtual IP address, and a deterministic **virtual MAC address** (RFC 9568 §7.3):
+
+- IPv4 virtual MAC: `00:00:5e:00:01:{VRID}` (for VRID 1: `00:00:5e:00:01:01`).
+- IPv6 virtual MAC: `00:00:5e:00:02:{VRID}`.
+
+Because the virtual IP and virtual MAC never change during a failover, hosts never need to reconfigure their gateway or flush their ARP cache. One router—the **Active Router** (called **Master** in FRRouting (FRR) and most Command-Line Interfaces (CLIs))—answers ARP for the virtual IP, sends periodic **Advertisement** packets, and forwards traffic. All other routers are **Backup** routers that listen passively.
+
+VRRPv3 advertisements travel inside IPv4 protocol **112** to multicast `224.0.0.18` (Ethernet `01:00:5e:00:00:12`) with **Time to Live (TTL) = 255**. RFC 9568 §7.1 requires receivers to discard any advertisement with `TTL ≠ 255`, preventing an off-link attacker from spoofing a higher-priority Master. Each packet carries Version (`3`), Type (`1`), VRID, Priority (`0–255`), Count IP, **Maximum Advertisement Interval** (a 12-bit field in **centiseconds**, default `100` cs = 1 second, allowing sub-second timers down to 10 ms unlike VRRPv2's 1-second minimum), and a pseudo-header checksum.
+
+```figure
+type: header
+title: VRRPv3 Advertisement (RFC 9568 §5.1), IPv4
+fields:
+  - {name: Version, bits: 4, value: 3, about: "VRRP version"}
+  - {name: Type, bits: 4, value: 1, about: "Message type: 1 is Advertisement"}
+  - {name: Virtual Router ID, short: VRID, bits: 8, about: "Which virtual router (1-255) this advertisement is for"}
+  - {name: Priority, bits: 8, about: "Higher wins the election (255 = owns the virtual IP, 0 = giving up)"}
+  - {name: Count IPvX Addr, short: Count IP, bits: 8, about: "How many virtual addresses follow"}
+  - {name: Rsvd, bits: 4, about: "Reserved, must be 0"}
+  - {name: Max Advertise Interval, short: Max Adv Int, bits: 12, highlight: true, about: "How often the Master advertises, in centiseconds (1/100 s)"}
+  - {name: Checksum, bits: 16, about: "Covers the whole VRRP message and a pseudo-header"}
+  - {name: Virtual IPv4 Addresses, short: Virtual IPs, bits: var, about: "The shared gateway address or addresses, 4 bytes each"}
+```
+
+### State machine, election, and timer math
+
+Every VRRP router runs a three-state machine (RFC 9568 §6.4):
+
+```mermaid
+stateDiagram-v2
+  [*] --> Initialize
+  Initialize --> Master: priority == 255 (address owner)
+  Initialize --> Backup: priority < 255
+  Backup --> Master: Master_Down_Interval expires or prio-0 advert
+  Master --> Backup: higher priority advert received (or equal prio + higher IP)
+  Backup --> Initialize: interface down / shutdown
+  Master --> Initialize: interface down / shutdown (sends prio-0 advert)
+```
+
+
+Election and failover follow exact rules (RFC 9568 §6.1, §6.4.2–§6.4.3):
+
+- **Priority (`0–255`, default `100`):** highest wins. `255` is reserved for the address owner (a router whose real interface IP equals the virtual IP). `0` is sent by a Master shutting down gracefully so a Backup takes over after only `Skew_Time` instead of waiting for three missed advertisements.
+- **Timers and Skew_Time:** `Skew_Time = ((256 − Priority) × Master_Adver_Interval) / 256` and `Master_Down_Interval = (3 × Master_Adver_Interval) + Skew_Time`.
+- **Preemption and tie-breaking:** with `preempt` enabled (the default), a higher-priority Backup ignores lower-priority advertisements and becomes Master once its `Master_Down_Interval` expires. An equal-priority Backup **never** preempts a working Master; if two equal-priority Masters hear each other (for example, after a switch partition heals), the router with the **higher primary IP address** stays Master.
+- **Gratuitous ARP:** the instant a Backup transitions to Master, it broadcasts a gratuitous ARP for the virtual IP, sourced from the virtual MAC (`00:00:5e:00:01:{VRID}`; RFC 9568 §6.4.2 calls it a broadcast gratuitous ARP message, and FRR's documentation says it sends gratuitous ARP requests), so every switch on the LAN immediately updates its MAC forwarding table to the new Master's port.
+
+**Worked example.** Suppose two Backup routers share VRID 10 with a 100 cs (1 s) advertisement interval: Router X has priority `150` and Router Y has priority `100`. Router X's `Skew_Time` is `((256 − 150) × 100) / 256 = 41.4` cs (~410 ms), giving a `Master_Down_Interval` of `3.41 s`. Router Y's `Skew_Time` is `((256 − 100) × 100) / 256 = 60.9` cs (truncated to `600 ms` in FRR), giving `3.60 s`. If the Master dies, Router X's timer expires ~190 ms earlier, so X claims Master and sends an advertisement before Y's timer finishes, avoiding a duplicate-Master collision.
+
+### Uplink blindness and anycast gateways
+
+VRRP only monitors advertisements on the LAN interface. If the Master loses its upstream link to the core network, it keeps sending LAN advertisements at full priority, stays Master, and black-holes every host's outbound traffic. Operators close this gap in two ways: **interface or object tracking** (automatically lowering the Master's VRRP priority when the uplink fails so the Backup preempts it), or a **backup route** across the LAN pointing at the peer router (which works even without changing Master, though packets cross the LAN twice). In modern data center fabrics running Ethernet Virtual Private Network (EVPN), **anycast gateways** (RFC 9135) replace active/standby VRRP entirely: every leaf switch shares the same gateway IP and MAC simultaneously while EVPN isolates local ARP replies per leaf.
+
+<details class="deeper"><summary>Going deeper: one advertisement, byte by byte</summary>
+
+The capture line in Part 2 says `length 46` for the frame and `length 12` for VRRP. Here is where every byte goes, with this lab's values:
+
+| Layer | Field | Value | Size |
+|---|---|---|---|
+| Ethernet | Destination MAC | `01:00:5e:00:00:12` (the multicast MAC for `224.0.0.18`) | 6 bytes |
+| | Source MAC | `00:00:5e:00:01:01`, the **virtual** MAC, not `r1`'s own | 6 bytes |
+| | EtherType | `0x0800` | 2 bytes |
+| IPv4 | Source address | `192.168.1.2`, the sender's **real** address | 20-byte header |
+| | Destination address | `224.0.0.18` | |
+| | Protocol, TTL | `112`, `255` | |
+| VRRP | Version, Type | `3`, `1` (Advertisement) | 1 byte |
+| | VRID | `1` | 1 byte |
+| | Priority | `100` | 1 byte |
+| | Count IPvX Addr | `1` | 1 byte |
+| | Reserved, Max Adver Int | `0`, `100` centiseconds (12 bits) | 2 bytes |
+| | Checksum | over the VRRP message (RFC 9568 §5.2.8 adds a pseudo-header only for IPv6; FRR also includes one for IPv4 by default, `checksum-with-ipv4-pseudoheader`) | 2 bytes |
+| | IPvX Address | `192.168.1.1` | 4 bytes |
+
+The two source fields answer different questions. The virtual source MAC keeps the switch's table pointing at the master's port for the virtual MAC, refreshed every second. The real source IP tells the backups *which* router is master, and is what the equal-priority tie-break compares. Because the TTL must be exactly 255 on arrival (RFC 9568 §7.1), an advertisement can't come from beyond the LAN, though anyone *on* the LAN can send one (Security lens).
+
+</details>
+
+### Reading the `show` output in this lab
+
+| Command / field | Meaning |
+|---|---|
+| `Status (v4) Master / Backup` (`show vrrp`) | Current VRRP state machine role for IPv4 |
+| `Master Down Interval (v4) 3600 ms` (`show vrrp`) | `3 × Master_Adver_Interval + Skew_Time` before this Backup takes over |
+| `vrid 1, prio 100, intvl 100cs` (`tcpdump`) | VRID, configured priority, and advertisement interval in centiseconds (100 cs = 1 s) |
+| `00:00:5e:00:01:01` (`ip neigh`) | Deterministic VRRPv3 IPv4 virtual MAC for VRID 1 |
+
+## Part 1 — One gateway is one point of failure
+
+### The idea
+
+A PC sends everything that isn't on its own LAN to one address: its gateway. It learns that address
+once, from its settings or from the Dynamic Host Configuration Protocol (DHCP), and then trusts it.
+It doesn't check whether the gateway is still alive, and it has no list of spares to try.
+
+So a second router on the LAN doesn't help by itself. It's like an office with two receptionists,
+where every visitor has been given one receptionist's name: if she's out, nobody thinks to ask the
+other one.
+
+### See it happen
+
+```bash on:h1
+ip route
+ping -c3 -W1 192.168.2.10
+```
+
+**Predict:** you unplug `r1` from the switch. `r2` is up and has its own path to `h2`. Does `h1`
+still reach `h2`?
+
+Start **Steady ping h1 → h2** in the **Tests** panel, then pull the cable from your own shell (or
+right-click the `sw1`–`r1` link and choose **Take link down**):
+
+```console
+labctl link routing-vrrp r1:eth1 down
+```
+
+Watch the ping for ten seconds, then put the cable back:
+
+```console
+labctl link routing-vrrp r1:eth1 up
+```
+
+### What happened
+
+Every ping failed until the cable came back. `h1`'s routes say `via 192.168.1.2`, and nothing else
+on the LAN answers for that address. `r2` was healthy the whole time, but no packet was ever sent
+to it.
+
+```mermaid
+flowchart TD
+  H["h1: gateway 192.168.1.2"] --> R1["r1 (cable pulled)"]
+  H -.->|never asked| R2["r2: healthy, idle"]
+```
+
+```show
+title: h1 keeps sending to a gateway that isn't there
+text: Before VRRP. h1's gateway is r1's own address, 192.168.1.2.
+tables:
+  "h1: neighbor cache":
+    columns: [ip, mac]
+    rows: [["192.168.1.2", "r1 eth1"]]
+simulate:
+  - caption: h1 frames every packet for 192.168.2.10 with r1's MAC as the destination MAC. sw1 sends them out eth2 toward r1.
+    send: [{path: [h1, sw1, r1, r3, h2], label: "dst MAC r1", color: "#e8590c"}]
+  - caption: The sw1–r1 cable is pulled. h1's own link is still up, so it keeps using the same route and the same MAC. sw1 has nowhere to send the frames.
+    links: {r1:eth1: down}
+    send: [{path: [h1, sw1], label: "dst MAC r1", color: "#c92a2a", drop: "r1 unreachable"}]
+  - caption: r2 sits on sw1's eth3 with a working path to h2, but no frame is ever addressed to it.
+    ports: {r2:eth1: {text: "idle", tone: muted}}
+```
+
+```quiz
+question: "Why does a second route on h1 toward r2, with a worse metric, not fix the outage?"
+choices:
+  - text: "h1 only drops a route when its own link goes down, and h1's link to sw1 stays up"
+    correct: true
+    why: "Hosts have no way to tell a dead gateway behind a switch. The fix has to keep the gateway address alive."
+  - text: "Linux doesn't allow two default routes"
+    why: "It allows them with different metrics; the better one just never gets withdrawn."
+  - text: "r2 has no route to h2"
+    why: "r2 does have its own path to h2 via r3. The problem is that h1 never sends to it."
+```
+
+You could give PCs a second route to `r2` with a worse metric. It doesn't work: a PC only drops a
+route when its own link goes down, and `h1`'s link to the switch never did. The fix has to be on the
+routers' side: the gateway **address** must survive, whichever router owns it.
+
+## Part 2 — A virtual router
+
+### The idea
+
+VRRP lets several routers on a LAN act as one **virtual router**. They share an Internet Protocol (IP) address and a
+Media Access Control (MAC) address that belong to no single box. One router, the **master**,
+answers for them and forwards the traffic. (Request for Comments (RFC) 9568, the standard, calls it the *Active Router*; FRR and most
+vendors still say master.) The others are **backups**: they listen, and one of them
+takes over if the master goes quiet.
+
+The PCs never notice. They keep sending to the same IP address and the same MAC address; only the
+switch port behind that MAC changes.
+
+### How it works
+
+The routers in a group share a Virtual Router ID (VRID), here `1`. VRRP version 3 is defined in RFC 9568.
+
+| Piece | Value here | What it's for |
+|---|---|---|
+| virtual IP address | `192.168.1.1` | the gateway the PCs are given |
+| virtual MAC | `00:00:5e:00:01:01` | `00:00:5e:00:01:` plus the VRID (RFC 9568 §7.3); the master answers ARP with it |
+| advertisement | every 1 s, to `224.0.0.18`, IP protocol 112 | the master saying "I'm still here, priority N" |
+| Master_Down_Interval | 3 × interval + skew time | how long backups wait before taking over |
+
+The **skew time** is `(256 − priority) / 256` of an interval, so a backup with a higher priority
+gives up waiting first. When a backup takes over, it sends a **gratuitous ARP**: an ARP message about
+the virtual IP that nobody asked for, broadcast from the virtual MAC, so the switch learns the MAC's new port at once.
+
+```show
+title: The master advertises; a backup takes over when it stops
+text: Adverts go to every router on the LAN. After three missed adverts (plus the skew time) r2 becomes master.
+simulate:
+  - caption: "r1 is master for VRID 1. Every second it multicasts an advertisement to 224.0.0.18 on the LAN; r2, the backup, hears it and stays quiet."
+    send:
+      - path: [r1, sw1, r2]
+        label: "advert vrid 1 prio 100"
+        color: "#1c7ed6"
+        pdu: {proto: VRRP Advertisement, Source IP: 192.168.1.2, Destination IP: 224.0.0.18, VRID: 1, Priority: 100, Virtual IP: 192.168.1.1}
+        tag: [VRID, Priority]
+      - {path: [r1, sw1, r2], label: "advert vrid 1 prio 100", color: "#1c7ed6", at: 1.4}
+  - caption: "r1's cable is pulled and the adverts stop. r2 doesn't jump at once: it waits three missed intervals plus its skew time, (256 − 100) / 256 of an interval."
+    links: {r1:eth1: down}
+    ports: {r2:eth1: {text: "waiting ~3.6 s", tone: warn}}
+  - caption: "r2 becomes master. It sends a gratuitous ARP saying 192.168.1.1 is at the virtual MAC 00:00:5e:00:01:01, so sw1 learns that MAC on r2's port, and starts advertising itself."
+    send:
+      - path: [r2, sw1, h1]
+        label: "gratuitous ARP .1"
+        color: "#2b8a3e"
+        pdu: {proto: ARP (gratuitous), Sender IP: 192.168.1.1, Sender MAC: "00:00:5e:00:01:01", Destination MAC: ff:ff:ff:ff:ff:ff}
+        tag: [Sender IP, Sender MAC]
+      - from: r2
+        to: sw1
+        label: "advert vrid 1 prio 100"
+        color: "#1c7ed6"
+        at: 0.6
+        pdu: {proto: VRRP Advertisement, Source IP: 192.168.1.3, Destination IP: 224.0.0.18, VRID: 1, Priority: 100, Virtual IP: 192.168.1.1}
+        tag: [Source IP]
+    ports: {r2:eth1: {text: master, tone: ok}}
+```
+
+```show
+title: One advertisement, field by field
+text: r1 is master of VRID 1 after Task 1.
+simulate:
+  - caption: r1 sends from the virtual MAC and its own IP address, destination 224.0.0.18 (MAC 01:00:5e:00:00:12), IP protocol 112, TTL 255. sw1 floods it.
+    send:
+      - {path: [r1, sw1, r2], label: "advert", color: "#1c7ed6", pdu: {proto: VRRPv3 Advertisement, Src MAC: "00:00:5e:00:01:01", Dst MAC: "01:00:5e:00:00:12", Source IP: "192.168.1.2", Destination IP: "224.0.0.18", IP protocol: "112", TTL: "255", VRID: "1", Priority: "100", Max Adv Int: 100 cs, Virtual IPs: "192.168.1.1"}, tag: [VRID, Priority]}
+      - {path: [r1, sw1, h1], label: "advert", color: "#1c7ed6"}
+  - caption: r2 hears it and restarts its Master_Down_Timer at 3,600 ms. h1 ignores it; it only cares that ARP for 192.168.1.1 returns 00:00:5e:00:01:01.
+    ports: {r2:eth1: {text: "Backup, timer 3.6 s", tone: info}, r1:eth1: {text: Master, tone: ok}}
+```
+
+FRR runs VRRP in its `vrrpd` daemon. On Linux, the virtual MAC lives on its own small interface,
+`vrrp4-1`, stacked on `eth1`. The lab created it on both routers at boot (see `exec` in
+`lab.yaml`), and `vrrpd` holds it down until that router is master.
+
+**Task 1.** Create VRRP group 1 with the address `192.168.1.1` on `r1`, then on `r2`, and point
+`h1` at the new gateway:
+
+```on:r1
+configure terminal
+interface eth1
+ vrrp 1 ip 192.168.1.1
+exit
+end
+```
+
+```on:r2
+configure terminal
+interface eth1
+ vrrp 1 ip 192.168.1.1
+exit
+end
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    interface GigabitEthernet0/0/0
+     vrrp 1 ip 192.168.1.1
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/ipapp_fhrp/configuration/xe-16-10/fhp-xe-16-10-book/fhp-vrrp.html
+```
+
+```bash on:h1
+ip route replace 10.0.0.0/8 via 192.168.1.1
+ip route replace 192.168.0.0/16 via 192.168.1.1
+```
+
+Give it five seconds, then look on both routers and on `h1`:
+
+```on:r1
+show vrrp
+```
+
+```vendors
+ios-xe:
+  cmd: show vrrp brief
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/ipapp_fhrp/configuration/xe-16-10/fhp-xe-16-10-book/fhp-vrrp.html
+junos:
+  cmd: show vrrp
+  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-vrrp.html
+```
+
+```bash on:h1
+ping -c3 -W1 192.168.2.10
+ip neigh show 192.168.1.1
+tcpdump -ni eth1 -e -c3 vrrp
+```
+
+### What happened
+
+`show vrrp` on `r1` says `Status (v4) Master`; on `r2` it says `Backup`. Both show
+`Master Down Interval (v4) 3600 ms`: three 1-second adverts plus a 600 ms skew for priority 100 (`((256 − 100) × 100 cs) / 256 = 60.9 cs`, truncated to `600 ms`).
+`h1`'s neighbor entry for `192.168.1.1` is `00:00:5e:00:01:01`, the virtual MAC, not either
+router's own.
+
+The capture shows the master's adverts, one a second:
+
+```text
+00:00:5e:00:01:01 > 01:00:5e:00:00:12, ethertype IPv4 (0x0800), length 46: 192.168.1.2 > 224.0.0.18: VRRPv3, Advertisement, vrid 1, prio 100, intvl 100cs, length 12
+```
+
+They come from the virtual MAC and from `r1`'s own IP address, so the backup knows who the master
+is. `intvl 100cs` is the interval in centiseconds: VRRPv3 can go below a second.
+
+`r1` became master because you configured it first. A backup with the **same** priority never takes
+over from a working master (RFC 9568 §6.4.2), so whoever starts first keeps the job.
+
+### Pull the master's cable
+
+**Predict:** you pull `r1`'s cable again. Who answers for `192.168.1.1`, and when `r1` comes back,
+does it take the job back?
+
+Run **Steady ping h1 → h2** again, then:
+
+```console
+labctl link routing-vrrp r1:eth1 down
+```
+
+```on:r2
+show vrrp summary
+```
+
+```console
+labctl link routing-vrrp r1:eth1 up
+```
+
+```on:r1
+show vrrp summary
+```
+
+`r2` becomes master and the ping keeps going. Open **Flows → History** and filter for VRRP: the
+last advert from `192.168.1.2` and the first from `192.168.1.3` are about 3.6 s apart, the
+Master_Down_Interval.
+
+When the cable is back, `r1` stays `Backup`. For a moment both routers were master: `r1` had heard
+nobody while its cable was out. When two masters with the same priority hear each other, the one
+with the higher primary IP address keeps the job (RFC 9568 §6.4.3), and `.3` beats `.2`.
+
+```show
+title: Two masters for a moment, then the address tie-break
+text: r1's cable comes back after r2 took over. Both have priority 100.
+start:
+  ports: {r1:eth1: {text: "Master (alone)", tone: warn}, r2:eth1: {text: Master, tone: ok}}
+simulate:
+  - caption: While its cable was out, r1 heard nobody and made itself master too. Now each hears the other's advert at equal priority.
+    send:
+      - {path: [r1, sw1, r2], label: "prio 100, src .2", color: "#1c7ed6"}
+      - {path: [r2, sw1, r1], label: "prio 100, src .3", color: "#1c7ed6", at: 0.3}
+  - caption: Equal priority, so the higher primary IP address wins. 192.168.1.3 beats 192.168.1.2, and r1 steps back to Backup.
+    ports: {r1:eth1: {text: Backup, tone: info}, r2:eth1: {text: Master, tone: ok}}
+    send: [{path: [h1, sw1, r2, r3, h2], label: "dst MAC 00:00:5e:00:01:01", color: "#e8590c"}]
+```
+
+> **Think about it:** a real backup only takes traffic once it's master. Why do you think the ping
+> here lost so little? (See Implementation notes.)
+
+```quiz
+question: "h1's neighbor entry for 192.168.1.1 shows 00:00:5e:00:01:01. Why is that the MAC, rather than r1's own?"
+choices:
+  - text: "The master answers ARP with the virtual MAC, so h1's cache stays right whichever router is master"
+    correct: true
+    why: "On failover only the switch has to learn a new port for the MAC; h1 changes nothing."
+  - text: "Because h1 learned it from DHCP"
+    why: "h1's route was set by hand; the MAC comes from ARP."
+  - text: "It's r1's burned-in MAC"
+    why: "00:00:5e:00:01:xx is the VRRP range; the last byte is the VRID."
+```
+
+```quiz
+question: "r1 was configured first and became master, both at priority 100. When r1's cable is pulled and returned, who is master afterwards?"
+choices:
+  - text: "r2, because two equal-priority masters keep the one with the higher IP address, 192.168.1.3"
+    correct: true
+    why: "r1 made itself master while isolated, then lost the tie-break when it heard r2."
+  - text: "r1, because it was master first"
+    why: "Who started first only matters until the tie-break between two masters."
+  - text: "Both stay master"
+    why: "They hear each other again, so one steps back."
+```
+
+```quiz
+question: "How long does r2 wait after r1's last advert before taking over, with priority 100 and a 1 s interval?"
+choices:
+  - text: "About 3.6 s: three intervals plus a 600 ms skew"
+    correct: true
+    why: "Skew is (256 − priority)/256 of an interval, so higher-priority backups give up waiting sooner."
+  - text: "Exactly 1 s, one missed advert"
+    why: "VRRP waits for three missed adverts plus skew, to ride out a single lost packet."
+  - text: "40 s, like OSPF's dead interval"
+    why: "VRRP's timers are its own and much faster."
+```
+
+<details class="deeper"><summary>Going deeper: the failover, step by step, and what happens when the cable returns</summary>
+
+**Master fails** (RFC 9568 §6.4.2):
+
+1. `r2`, as backup, restarts its Master_Down_Timer (3.6 s for priority 100) every time it hears an acceptable advertisement.
+2. `r1` goes silent. Nothing happens for up to 3.6 s: there's no other failure signal.
+3. The timer expires. `r2` sends an advertisement at once, broadcasts a gratuitous ARP for `192.168.1.1` from `00:00:5e:00:01:01`, and starts forwarding frames sent to the virtual MAC.
+4. `sw1` sees the virtual MAC arrive on `r2`'s port and moves its table entry there. `h1`'s ARP entry still says `00:00:5e:00:01:01`, so it never notices.
+
+The outage is the Master_Down_Interval plus the time the new master takes to send its gratuitous ARP and the switches take to relearn the virtual MAC, which is usually small next to it. A master that shuts its group down cleanly sends one advertisement with priority 0 first (RFC 9568 §6.4.3), and the backup then waits only its skew time, 0.6 s here.
+
+**Cable returns** (RFC 9568 §6.4.3): while cut off, `r1` heard nothing and made itself master too. Now each master receives the other's advertisements. A master that hears a *higher* priority, or an *equal* priority from a higher primary IP address, steps down to backup; otherwise it ignores the advertisement and sends its own. With equal priorities, `r1` (`.2`) hears `r2` (`.3`) and steps down; `r2` hears `r1`, discards the advertisement and immediately sends one of its own. The brief dual-master moment is harmless on a healed LAN, because the switch only ever has one port for the virtual MAC at a time.
+
+</details>
+
+## Part 3 — Choosing the master: priority and preemption
+
+### The idea
+
+The design says `r1` should lead: its uplink is the fast one. Right now `r2` leads, by accident of
+timing. VRRP lets you say which router you want with a **priority** from 1 to 254 (default 100).
+The highest priority wins. Two values are special: 255 means "I own this address" (it's one of my
+real addresses), and 0 means "I'm resigning, take over now".
+
+**Preemption** decides what a higher-priority backup does when a lower-priority master is working.
+With preempt on (the default), it ignores the master's adverts, its timer runs out, and it takes
+over. With preempt off, it waits for the master to fail.
+
+```mermaid
+flowchart TD
+  A["backup hears an advert"] --> B{"advert priority vs mine"}
+  B -->|"higher or equal"| C["stay backup, restart the timer"]
+  B -->|"lower, preempt on"| D["ignore it; timer runs out; become master"]
+  B -->|"lower, preempt off"| C
+```
+
+**Predict:** you set `r1`'s priority to 200. Does it take over at once, after a few seconds, or
+only when `r2` fails?
+
+```bash on:h1
+traceroute -n -q1 -w1 192.168.2.10
+```
+
+**Task 2.** Raise `r1`'s priority to 200:
+
+```on:r1
+configure terminal
+interface eth1
+ vrrp 1 priority 200
+exit
+end
+show vrrp summary
+```
+
+A few seconds later:
+
+```on:r1
+show vrrp summary
+```
+
+```bash on:h1
+traceroute -n -q1 -w1 192.168.2.10
+```
+
+### What happened
+
+If you pulled the cable in Part 2, hop 1 of the first traceroute was `192.168.1.3`: `r2` was
+forwarding, and `h1`'s traffic took the slow uplink. Hop 2 still read `10.0.1.1`, the `r3` end of the fast link, even though the probe reached `r3` over the slow one: `r3` sends its Time Exceeded from the interface the reply egresses, and its route back to `h1` goes through `r1`. About three seconds after the commit, `r1` shows `200 … Master` and
+hop 1 is `192.168.1.2`.
+
+It wasn't instant. As a backup with preempt on, `r1` simply stopped listening to `r2`'s lower-priority
+adverts, and waited out its own Master_Down_Interval: 3 s plus a skew of `(256 − 200)/256` s. Then it
+advertised priority 200, and `r2` stepped down.
+
+```show
+title: r1 preempts with priority 200
+text: Task 2. r2 is master at 100; r1 is backup and now has priority 200, preempt on.
+simulate:
+  - caption: r1 hears r2's priority-100 adverts but, with preempt on, ignores adverts with a lower priority than its own. Its Master_Down_Timer keeps running.
+    send: [{path: [r2, sw1, r1], label: "prio 100", color: "#1c7ed6", pdu: {proto: VRRPv3 Advertisement, Source IP: "192.168.1.3", VRID: "1", Priority: "100"}, tag: [Priority]}]
+    ports: {r1:eth1: {text: "Backup, ignoring", tone: warn}}
+  - caption: About 3.2 s later (3 s plus a skew of 56/256 s), r1's timer runs out. It becomes master and advertises 200, and r2 steps down.
+    send: [{path: [r1, sw1, r2], label: "prio 200", color: "#2b8a3e", pdu: {proto: VRRPv3 Advertisement, Source IP: "192.168.1.2", VRID: "1", Priority: "200"}, new: [Priority], tag: [Priority]}]
+    ports: {r1:eth1: {text: Master, tone: ok}, r2:eth1: {text: Backup, tone: info}}
+  - caption: h1's traffic now egresses sw1's eth2 toward r1 and its fast uplink. traceroute hop 1 is 192.168.1.2.
+    send: [{path: [h1, sw1, r1, r3, h2], label: "dst MAC 00:00:5e:00:01:01", color: "#e8590c"}]
+```
+
+Preemption is a trade-off. On, the network always returns to the design, but a router that keeps
+rebooting drags the gateway back and forth. Off, a recovered router waits quietly, but traffic stays
+on the wrong path until someone notices. Many networks keep it on and add a delay before preempting.
+
+```quiz
+question: "You raise r1's priority to 200 with preempt on. When does r1 take over?"
+choices:
+  - text: "After its own Master_Down_Interval, about 3.2 s, because it stops listening to r2's lower-priority adverts"
+    correct: true
+    why: "Preemption isn't instant: r1 waits out its timer, then advertises 200 and r2 steps down."
+  - text: "At once, the moment the priority is committed"
+    why: "r1 is still a backup and must let its timer expire first."
+  - text: "Only when r2 fails"
+    why: "That's preempt off."
+```
+
+```quiz
+question: "Why might an operator turn preemption off, or add a delay before preempting?"
+choices:
+  - text: "So a router that keeps rebooting doesn't drag the gateway back and forth each time it comes up"
+    correct: true
+    why: "The cost is that traffic stays on the less-preferred router until someone intervenes."
+  - text: "Because preemption causes two masters"
+    why: "Preemption causes a clean handover, not a split brain."
+  - text: "Because preemption requires authentication"
+    why: "VRRPv3 has no authentication; preemption is just a state machine rule."
+```
+
+<details class="deeper"><summary>Going deeper: priority 255, preemption delay, and how tracking must be sized</summary>
+
+**The address owner.** If a router's real interface address *is* the virtual IP, it has priority 255 automatically. It skips the backup state entirely at start-up (Initialize → Master), always preempts, and always answers packets addressed to the virtual IP. It's the simplest design for two routers, at the cost that the owner always takes the job back the instant it returns, even if its routing hasn't converged yet.
+
+**Preemption delay.** That last point is the problem preemption delay solves. A router that boots and immediately preempts may become master before its routing protocols have learned the network, and black-hole traffic for the seconds until they do. Vendors that offer a delay make the recovered router wait, as a backup, for a configured time before preempting. FRR doesn't, so a recovered `r1` preempts as soon as its Master_Down_Interval runs out.
+
+**Sizing a priority decrement.** Tracking (Part 4) works by lowering the master's priority, and the arithmetic must be right. With `r1` at 200 and `r2` at 100, a decrement of 50 leaves `r1` at 150, still above `r2`, and nothing moves; the decrement must take `r1` *below* 100. And tracking only moves the master if the backup has preemption on: a backup with preempt off never takes over from a working, lower-priority master.
+
+</details>
+
+## Part 4 — VRRP only watches the LAN
+
+### The idea
+
+VRRP asks one question: "can the backups hear the master's adverts on this LAN?" It knows nothing
+about the master's uplink. If `r1` loses its link to `r3`, it still advertises happily, stays
+master, and drops every packet the PCs send it.
+
+```mermaid
+flowchart TD
+  H["h1"] --> R1["r1: master, prio 200"]
+  R1 -.->|"adverts: fine"| R2["r2: backup"]
+  R1 -->|"uplink down"| X["r3 unreachable"]
+```
+
+### See it happen
+
+**Predict:** you pull `r1`'s uplink. What does `show vrrp summary` say on each router, and does `h1`
+still reach `h2`?
+
+```console
+labctl link routing-vrrp r1:eth2 down
+```
+
+```on:r1
+show vrrp summary
+show ip route 192.168.2.0/24
+```
+
+```bash on:h1
+ping -c3 -W1 192.168.2.10
+```
+
+### What happened
+
+`r1` is still master at priority 200, and `h1` loses every ping. `r1` has no route to
+`192.168.2.0/24` any more (`% Network not in table`): OSPF learned it over the link that just went.
+`r1` doesn't run OSPF towards the PCs' LAN, so it can't learn the route from `r2` that way.
+
+```show
+title: r1's uplink fails, and VRRP doesn't notice
+text: r1 is master at priority 200. The r1–r3 link (r1 eth2) goes down.
+simulate:
+  - caption: r1's LAN port is fine, so it keeps advertising priority 200 and r2 stays backup.
+    links: {r1:eth2: down}
+    send: [{path: [r1, sw1, r2], label: "prio 200", color: "#1c7ed6"}]
+  - caption: OSPF learned 192.168.2.0/24 over the dead link, so r1 has no route. Every packet h1 sends to the virtual MAC dies at r1.
+    send: [{path: [h1, sw1, r1], label: "dst 192.168.2.10", color: "#c92a2a", drop: "r1: no route"}]
+```
+
+There are two ways out:
+
+| Fix | How | Cost |
+|---|---|---|
+| **Tracking** | the master watches its uplink, or a route, and lowers its own priority when it fails, so a backup preempts | vendor feature; it must be set up per group |
+| **A way across the LAN** | the master keeps a backup route through the other router | one extra hop while the uplink is down |
+
+Most vendors have tracking (Cisco's `vrrp 1 track`, Juniper's `track interface`). FRR's `vrrpd` has
+none: its commands are only priority, preempt, interval, addresses, version and shutdown. So here
+you'll build the second fix: a floating static route, as in `routing-route-selection`.
+
+**Task 3.** Leave the uplink down. On `r1`, add a route to the server LAN through `r2`, with distance
+250 so OSPF (110) wins whenever it has a route:
+
+```on:r1
+configure terminal
+ip route 192.168.2.0/24 192.168.1.3 250
+end
+show ip route 192.168.2.0/24
+```
+
+```bash on:h1
+ping -c3 -W1 192.168.2.10
+traceroute -n -q1 -w1 192.168.2.10
+```
+
+Then put the uplink back and look again:
+
+```console
+labctl link routing-vrrp r1:eth2 up
+```
+
+```on:r1
+show ip route 192.168.2.0/24
+```
+
+### What happened
+
+With the uplink down, the static is `best` and `h1` reaches `h2` again. The traceroute shows the
+extra hop: `192.168.1.2` (`r1`), `192.168.1.3` (`r2`), `10.0.2.1` (`r3`), `h2`. The ping may print
+`Redirect Host(New nexthop: 192.168.1.3)`: `r1` noticed it was sending a packet back out of the
+interface it came in on, and used Internet Control Message Protocol (ICMP) to tell `h1` about the
+shorter way. `h1` ignores the hint; its gateway is still `192.168.1.1`.
+
+With the uplink back, OSPF's route (distance 110) is selected again and the static waits, unused.
+The return traffic needed nothing: when `r1`'s uplink failed, OSPF told `r3` that the office LAN
+was now only reachable through `r2`.
+
+```show
+title: The floating route borrows r2's uplink
+text: Task 3. r1 has 192.168.2.0/24 via 192.168.1.3 at distance 250; its uplink is still down.
+tables:
+  "r1: 192.168.2.0/24":
+    columns: [source, distance, best]
+    rows: [[OSPF, "110", "gone (uplink down)"], [static via 192.168.1.3, "250", "yes"]]
+simulate:
+  - caption: h1's packet arrives at r1, which forwards it back out eth1, the interface it came in on, toward r2.
+    send: [{path: [h1, sw1, r1, sw1, r2, r3, h2], label: "dst 192.168.2.10", color: "#e8590c"}]
+  - caption: Seeing a packet leave by its ingress interface, r1 sends h1 an ICMP Redirect suggesting 192.168.1.3. h1 ignores it; its gateway stays 192.168.1.1.
+    send: [{path: [r1, sw1, h1], label: Redirect, color: "#1c7ed6", pdu: {proto: ICMP Redirect, Type/Code: 5 / 1, Source IP: "192.168.1.2", Gateway: "192.168.1.3"}, tag: [Gateway]}]
+  - caption: The uplink returns. OSPF's route (110) wins again and the static waits unused.
+    links: {r1:eth2: up}
+    tables: {"r1: 192.168.2.0/24": {set: [[OSPF, "110", "yes"], [static via 192.168.1.3, "250", "no"]]}}
+```
+
+Tracking would have moved the gateway itself to `r2`, saving the extra hop. The floating route keeps
+`r1` as master and borrows `r2`'s uplink. Both fix the same blind spot: **a gateway must check that
+it can still reach the rest of the network, not only that its neighbors can hear it.**
+
+```quiz
+question: "r1's uplink is down but r1 stays VRRP master. Why?"
+choices:
+  - text: "VRRP only checks whether backups hear the master's adverts on the LAN, and they still do"
+    correct: true
+    why: "The uplink is invisible to VRRP. Tracking or a backup route is needed."
+  - text: "Because r1 has priority 200, and priority beats link state"
+    why: "Priority only matters among routers that are advertising; nothing here tells r1 to lower it."
+  - text: "Because OSPF keeps r1 as master"
+    why: "OSPF and VRRP don't talk to each other in FRR."
+```
+
+```quiz
+question: "Why does Task 3's static route use distance 250?"
+choices:
+  - text: "So OSPF's route (110) is preferred whenever it exists, and the static only takes over when OSPF's route is gone"
+    correct: true
+    why: "That's a floating static route: lower preference keeps it out of the FIB until needed."
+  - text: "Because static routes must have a distance above 200"
+    why: "Static routes default to 1. A high value is what makes it float."
+  - text: "So r2 prefers it"
+    why: "The route is on r1 and only affects r1's choice."
+```
+
+## Part 5 — Another design: anycast gateways
+
+### The idea
+
+VRRP has one active router per group, and everyone else waits. Data center fabrics often do the
+opposite: every switch the servers plug into owns the **same** gateway IP and MAC address, and all
+of them answer at once. That's an **anycast gateway**.
+
+**Predict:** why can't you do that on this office LAN, with `r1` and `r2` both answering for
+`192.168.1.1` with the same MAC?
+
+```mermaid
+flowchart TD
+  subgraph v ["VRRP: one master"]
+    A1["r1 master, answers .1"] --- L1["LAN"]
+    A2["r2 backup, silent"] --- L1
+  end
+  subgraph a ["anycast gateway: all answer"]
+    B1["leaf1 answers .1"] --- S1["server A"]
+    B2["leaf2 answers .1"] --- S2["server B"]
+  end
+```
+
+It works because the fabric's control plane, Ethernet Virtual Private Network (EVPN) in the data
+center module, tells every switch where each host is, so no two switches ever see each other's
+answers on one wire. There's nothing to elect and nothing to fail over: if a leaf dies, its servers
+lose their link anyway. On this office LAN, `r1` and `r2` share one switch. Both answering for
+one MAC would make `sw1` move that MAC between its ports with every frame, so VRRP picks one.
+
+```show
+title: Why two answering routers break a shared LAN
+text: Imagine r1 and r2 both answering for 192.168.1.1 with 00:00:5e:00:01:01 at once.
+simplifies: A thought experiment; this lab never configures it.
+tables:
+  "sw1: MAC table":
+    columns: [mac, port]
+    rows: [["00:00:5e:00:01:01", "eth2 (r1)"]]
+simulate:
+  - caption: r1 sends a frame with source MAC 00:00:5e:00:01:01. sw1 learns that MAC on eth2.
+    send: [{from: r1, to: sw1, label: "src 00:00:5e:00:01:01", color: "#e8590c"}]
+  - caption: A moment later r2 sends with the same source MAC, and sw1 moves the MAC to eth3. h1's next frames go to r2, then r1, then r2.
+    send: [{from: r2, to: sw1, label: "src 00:00:5e:00:01:01", color: "#c92a2a"}]
+    tables: {"sw1: MAC table": {set: [["00:00:5e:00:01:01", "eth3 (r2), flapping"]]}}
+  - caption: In an EVPN fabric each leaf owns the gateway MAC, but every server is on a different leaf's port, so no single switch ever sees two owners. That's what makes anycast gateways safe there.
+```
+
+```quiz
+question: "Why can a data-center fabric give every leaf the same gateway IP and MAC, when this office LAN can't?"
+choices:
+  - text: "The EVPN control plane keeps each leaf's answers on its own servers' ports, so no switch sees the MAC on two ports"
+    correct: true
+    why: "On this LAN, r1 and r2 share sw1, which would see the virtual MAC flapping between eth2 and eth3."
+  - text: "Data-center switches don't learn MAC addresses"
+    why: "They do learn them; EVPN just distributes the information so no conflict arises."
+  - text: "Because VRRP is not allowed in data centers"
+    why: "It's allowed; anycast gateways are simply a better fit for fabrics."
+```
+
+<details class="deeper"><summary>Going deeper: how an anycast gateway avoids the MAC problem</summary>
+
+On a shared switch, two routers using one MAC confuse the switch because it learns MAC addresses from source addresses: each frame from a different port moves the entry. In an EVPN fabric, each leaf switch's servers sit on their own access ports, and the leaves don't learn each other's MACs by flooding at all. Instead, each leaf tells the others, in Border Gateway Protocol (BGP) EVPN routes, which host MAC and IP addresses sit behind it. The shared gateway IP and MAC are configured identically on every leaf's integrated routing and bridging (IRB) interface (RFC 9135 §4.1, the recommended option), so each leaf treats the gateway MAC as its own local address rather than one learned behind another leaf.
+
+A host that moves from one leaf to another keeps its gateway's IP and MAC unchanged, because the new leaf answers for both. There's no election, no advertisements, and no failover time: the gateway is always the switch the host is plugged into. The cost is that every leaf must hold the gateway configuration and the routes for every subnet it serves.
+
+</details>
+
+## Security lens
+
+- **Anyone on the LAN can claim the gateway.** VRRPv3 has no authentication (RFC 9568 §9). A PC that
+  sends adverts for VRID 1 with priority 254 becomes master: it can read or drop everyone's traffic.
+- **How you'd notice:** a master you didn't expect in `show vrrp summary`, or adverts from an
+  unknown source in `tcpdump -ni eth1 -e vrrp` on any host on the LAN.
+- **How you'd stop it:** filter IP protocol 112 on the switch's user ports so only the routers'
+  ports carry adverts (access control lists, `services-acls`), and check the master's address in
+  monitoring.
+
+## Implementation notes
+
+- **How FRR builds the virtual router.** `vrrpd` needs a macvlan interface per group, carrying the
+  virtual MAC and address. It sets "protodown" on it while the router is a backup, so the interface
+  can't answer ARP. The lab also sets `arp_ignore=1` on `eth1`, or Linux would answer ARP for
+  `192.168.1.1` on `eth1` with the router's own MAC, even on the backup.
+- **Why so little loss in Part 2.** When the cable went, `sw1` forgot which port had the virtual
+  MAC and flooded `h1`'s frames to every port. Linux on `r2` accepted them on its macvlan and
+  forwarded them, even before it was master. Real routers drop frames for a virtual MAC they don't
+  own, so on real gear you'd lose about 3.6 s of traffic.
+- **SR Linux.** The SR Linux container image in this course has no VRRP in its models, so both
+  gateways here are FRR. SR Linux uses anycast gateways on its routed bridge interfaces instead
+  (`anycast-gw`), the Part 5 design.
+- **The pause before preempting.** Some vendors wait a configurable time before a higher-priority
+  router preempts, so its routing protocols can converge first. FRR preempts as soon as its timer
+  runs out.
+
+## Verify
+
+```console
+labctl check routing-vrrp
+```
+
+## Further consideration
+
+1. Detection here takes about 3.6 s. What would you change to make it faster: a shorter advert
+   interval, or Bidirectional Forwarding Detection (BFD) between the routers? What does each cost
+   on a LAN with 20 VRRP groups?
+2. Two VRRP groups on one LAN, each with a different master, can share the load: half the PCs use
+   one gateway and half the other. How would you hand out the two gateway addresses, and what
+   happens to the balance after a failure?
+3. Instead of a floating static, you could run OSPF on the LAN between `r1` and `r2`. What would it
+   fix, and why do many networks avoid running a routing protocol on a LAN full of user PCs?
+4. A switch fault splits the LAN in two, with `r1` and half the PCs on one side. Both routers become
+   master. Is that harmful? What happens when the switch is repaired?
+
+## Reference
+
+- [RFC 9568 §6](https://www.rfc-editor.org/rfc/rfc9568#section-6): VRRPv3 protocol state machine: priority, preemption, Skew_Time, Master_Down_Interval, and the address tie-break (Parts 2–3)
+- [RFC 9568 §7.3](https://www.rfc-editor.org/rfc/rfc9568#section-7.3): the virtual MAC address `00-00-5E-00-01-{VRID}` (Part 2)
+- [RFC 9568 §9](https://www.rfc-editor.org/rfc/rfc9568#section-9): security considerations: no authentication in VRRPv3 (Security lens)
+- [FRR: VRRP](https://docs.frrouting.org/en/latest/vrrp.html): `vrrpd` commands, the macvlan setup, protodown, and `show vrrp` (Parts 2–4, Implementation notes)
+- [RFC 9135](https://www.rfc-editor.org/rfc/rfc9135): EVPN integrated routing and bridging, the anycast gateway design (Part 5)
+- [RFC 9568 §5.2.8, §6.1, §6.4.1–§6.4.3, §7.1](https://www.rfc-editor.org/rfc/rfc9568#section-6.4.3): checksum, owner priority 255 and preemption, Backup and Active behaviour including priority-0 shutdown and the tie-break, receive checks (byte, failover and priority folds)
+- [FRR: VRRP](https://docs.frrouting.org/en/latest/vrrp.html): command list (no preemption delay), `checksum-with-ipv4-pseudoheader`, gratuitous ARP requests (failover and priority folds)
+- [RFC 9135 §4.1](https://www.rfc-editor.org/rfc/rfc9135#section-4.1): EVPN anycast gateway IP and MAC on every PE (anycast fold)
+- [Linux kernel: ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `icmp_errors_use_inbound_ifaddr` (default 0: ICMP errors use the address of the egress interface), why traceroute hop 2 shows `10.0.1.1` (Part 3)

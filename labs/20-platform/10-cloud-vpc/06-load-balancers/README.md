@@ -1,0 +1,279 @@
+# Load balancers: layer 4 and layer 7
+
+## Scenario
+
+The app runs on two servers in the private subnet, and the Internet must reach it at one public address. Clouds offer two kinds of load balancer for that, and they hand the backends very different packets. You build both in the Virtual Private Cloud (VPC) of this series: a layer 7 proxy with HAProxy on `lb` (elastic Internet Protocol (IP) address `198.51.100.30`), and a layer 4 pass-through load balancer inside `vrouter`, the cloud's fabric, at `10.20.1.100` (elastic IP `198.51.100.100`). `inet` plays the customer.
+
+| Node | Role | Address |
+|---|---|---|
+| `inet` | the client on the Internet | `203.0.113.10` |
+| `lb` | layer 7 load balancer (HAProxy), in `sg-web` | `10.20.1.30`, public `198.51.100.30` |
+| `vrouter` | layer 4 load balancer, in the Software-Defined Networking (SDN) fabric | `10.20.1.100`, public `198.51.100.100` |
+| `app1`, `app2` | backends; each answers with the source address and `X-Forwarded-For` it saw | `10.20.2.10`, `10.20.2.11`, port 8080 |
+
+## Concepts for this lab
+
+**Layer 7: a proxy.** A layer 7 load balancer (Amazon Web Services (AWS) Application Load Balancer, Azure Application Gateway, Google Cloud's Application Load Balancers) is a server. It accepts the client's Transmission Control Protocol (TCP) connection, reads the Hypertext Transfer Protocol (HTTP) request, picks a backend and opens a *new* connection with it. The backend sees the load balancer's address as the source. To keep the client's address, the proxy adds an `X-Forwarded-For` header; AWS says its Application Load Balancer "stores the IP address of the client in the X-Forwarded-For request header", and Google Cloud appends both the client's and the load balancer's address.
+
+**Layer 4: pass-through.** A layer 4 load balancer (AWS Network Load Balancer, Azure Load Balancer, Google Cloud passthrough Network Load Balancer) never ends the connection. It picks a backend per connection and rewrites only where the packets go. The backend sees the client's own address. Google Cloud's passthrough load balancer "preserves the source IP addresses of incoming packets", and its replies go "directly to the clients", known as direct server return.
+
+```mermaid
+sequenceDiagram
+  participant C as inet
+  participant L as lb (layer 7)
+  participant A as app1
+  C->>L: TCP connect, GET /
+  L->>A: new TCP connect, GET / + X-Forwarded-For
+  A->>L: 200
+  L->>C: 200
+```
+
+**Health checks.** A load balancer must stop sending to a backend that died. HAProxy's `check` sends a request every `inter 2s`; after `fall 2` failures the server is marked down, after `rise 2` successes it is marked up again. AWS target groups check every 30 seconds by default with a healthy threshold of 5 and an unhealthy one of 2 (the Network Load Balancer defaults). The bare nftables balancer you build in Part 2 has no health checks at all, which is the point of the What if.
+
+**Security rules follow the source address.** Behind a proxy, the backends' security group must allow the proxy. Behind a pass-through balancer, it must allow the clients, because they are the source. The same app needs different rules depending on which load balancer you choose.
+
+## Part 1 — A layer 7 load balancer
+
+**Predict.** Through HAProxy, what will `app1` report as `client=`, and what as `xff=`? Which security group rule from lab 4 lets HAProxy reach the app servers?
+
+```show
+title: A proxy makes two connections
+text: Simulated, step by step. The client's connection ends at lb.
+simulate:
+  - caption: inet connects to 198.51.100.30:8080. igw translates the destination to 10.20.1.30, lb's address.
+    send:
+      - {path: [inet, igw, vrouter, lb], label: "GET / src .113.10", color: "#e8590c"}
+  - caption: HAProxy accepts the connection, picks app1 and opens its own connection, from 10.20.1.30. It adds X-Forwarded-For with the client's address.
+    send:
+      - {path: [lb, vrouter, app1], label: "GET / XFF .113.10", color: "#e8590c"}
+    ports: {lb:eth1: {text: "2 connections", tone: info}}
+  - caption: app1 answers lb, its client. lb answers inet on the first connection.
+    send:
+      - {path: [app1, vrouter, lb], label: "200", color: "#c2255c"}
+      - {path: [lb, vrouter, igw, inet], label: "200", color: "#c2255c", at: 2.8}
+  - caption: Every 2 seconds HAProxy checks both servers itself. These health checks are what lets it skip a dead one.
+    send:
+      - {path: [lb, vrouter, app2], label: "health check", color: "#1c7ed6"}
+```
+
+**Task 1.** On `lb`, write HAProxy's configuration and start it: a frontend on port 8080 that adds `X-Forwarded-For`, and a round-robin backend of both app servers with HTTP health checks.
+
+```bash on:lb
+cat > /etc/haproxy/haproxy.cfg <<'CFG'
+global
+    stats socket /run/haproxy.sock mode 600 level admin
+defaults
+    mode http
+    timeout connect 2s
+    timeout client 10s
+    timeout server 10s
+frontend web
+    bind :8080
+    option forwardfor
+    default_backend app
+backend app
+    balance roundrobin
+    option httpchk GET /
+    server app1 10.20.2.10:8080 check inter 2s fall 2 rise 2
+    server app2 10.20.2.11:8080 check inter 2s fall 2 rise 2
+CFG
+haproxy -D -f /etc/haproxy/haproxy.cfg
+```
+
+```bash on:inet
+for i in 1 2 3 4; do curl -s http://198.51.100.30:8080/; done
+```
+
+```text
+server=app1 client=10.20.1.30:56034 xff=203.0.113.10
+server=app2 client=10.20.1.30:47344 xff=203.0.113.10
+server=app1 client=10.20.1.30:56044 xff=203.0.113.10
+server=app2 client=10.20.1.30:47354 xff=203.0.113.10
+```
+
+### What happened
+
+Round robin alternated the servers. Each saw `lb` (`10.20.1.30`) as its client, from a port `lb` chose, and the real client only in the header. That's why `sg-app` let it in: `lb` joined `sg-web` in lab 4. Logs, rate limits and allow lists on the backends must read `X-Forwarded-For` now, and trust it only when it comes from the proxy, because any client can send that header itself.
+
+```quiz
+question: "Behind the HAProxy load balancer, what does app1 see as the TCP connection's source address?"
+choices:
+  - text: "lb's 10.20.1.30, because the proxy opens its own connection; the client is only in X-Forwarded-For"
+    correct: true
+    why: "A layer 7 load balancer ends the client's connection and starts a new one from itself."
+  - text: "inet's 203.0.113.10, because load balancers preserve the client address"
+    why: "Only pass-through load balancers do; a proxy can only pass the client on in a header."
+  - text: "The elastic IP 198.51.100.30"
+    why: "The elastic IP is translated to 10.20.1.30 at igw on ingress, and lb then uses its own private address toward the backends."
+```
+
+## Part 2 — A layer 4 pass-through load balancer
+
+A cloud's layer 4 load balancer isn't a virtual machine (VM); it is a rule in the fabric. Here that's a destination Network Address Translation (NAT) rule on `vrouter` that picks a backend with `numgen inc mod 2`, an nftables counter that alternates 0 and 1 for each new connection. Connection tracking keeps every later packet of a connection on the backend it got.
+
+There is a catch you'd never see in a real cloud. The replies from `app1` arrive on `eth4`, whose route table `rt-private` sends everything outside the VPC to the NAT gateway. Replies to `inet` would leave through the NAT gateway `natgw`, translated a second time, and the client would drop them. A cloud's fabric sends them back the way they came. Here you mark each balanced connection (`ct mark set 100`), copy the mark onto its packets, and add a rule that looks those up in `rt-public`.
+
+**Predict.** Through the layer 4 load balancer, what will `app1` report as `client=`? Which security group change does that force?
+
+```show
+title: Pass-through rewrites only the destination
+text: Simulated, step by step. One connection, end to end, client address intact.
+simulate:
+  - caption: inet connects to 198.51.100.100:8080. igw translates the destination to 10.20.1.100.
+    send:
+      - {path: [inet, igw, vrouter], label: "dst 10.20.1.100", color: "#e8590c"}
+  - caption: vrouter's destination NAT rule picks app2, rewrites the destination to 10.20.2.11 and marks the connection. The source is still 203.0.113.10.
+    ports: {vrouter:eth5: {text: "ct mark 100", tone: info}}
+  - caption: Without a rule for clients, sg-app drops the packet at app2's port. Its source is not in sg-web.
+    send:
+      - {path: [vrouter, app2], label: "src .113.10", color: "#c92a2a", drop: "sg-app"}
+  - caption: With the rule, app2 answers 203.0.113.10. The mark sends the reply to rt-public, and conntrack puts back 10.20.1.100 as the source.
+    send:
+      - {path: [app2, vrouter, igw, inet], label: "200 src 10.20.1.100", color: "#c2255c"}
+```
+
+**Task 2.** Build the layer 4 load balancer on `vrouter`, open `sg-app` to clients on 8080, and give the load balancer its elastic IP on `igw`.
+
+```bash on:vrouter
+nft add table ip vpc_lb
+nft add chain ip vpc_lb prerouting '{ type nat hook prerouting priority dstnat; policy accept; }'
+nft add rule ip vpc_lb prerouting ip daddr 10.20.1.100 tcp dport 8080 ct mark set 100 counter dnat to numgen inc mod 2 map '{ 0 : 10.20.2.10, 1 : 10.20.2.11 }'
+nft add chain ip vpc_lb replies '{ type filter hook prerouting priority mangle; policy accept; }'
+nft add rule ip vpc_lb replies ct mark 100 meta mark set ct mark
+ip rule add pref 50 fwmark 100 lookup rt-public
+nft insert rule inet vpc sg_app_in tcp dport 8080 accept comment '"inbound: TCP 8080 from anywhere (pass-through load balancer)"'
+```
+
+```bash on:igw
+nft add element ip igw eip_in  '{ 198.51.100.100 : 10.20.1.100 }'
+nft add element ip igw eip_out '{ 10.20.1.100 : 198.51.100.100 }'
+```
+
+```bash on:inet
+for i in 1 2 3 4; do curl -s http://198.51.100.100:8080/; done
+```
+
+```text
+server=app1 client=203.0.113.10:41654 xff=-
+server=app2 client=203.0.113.10:41658 xff=-
+server=app1 client=203.0.113.10:41668 xff=-
+server=app2 client=203.0.113.10:41680 xff=-
+```
+
+```bash on:vrouter
+conntrack -L -p tcp --dport 8080 | grep 10.20.1.100
+```
+
+```text
+tcp      6 118 TIME_WAIT src=203.0.113.10 dst=10.20.1.100 sport=35828 dport=8080 src=10.20.2.10 dst=203.0.113.10 sport=8080 dport=35828 [ASSURED] mark=100 use=1
+tcp      6 118 TIME_WAIT src=203.0.113.10 dst=10.20.1.100 sport=35816 dport=8080 src=10.20.2.11 dst=203.0.113.10 sport=8080 dport=35816 [ASSURED] mark=100 use=1
+tcp      6 118 TIME_WAIT src=203.0.113.10 dst=10.20.1.100 sport=35814 dport=8080 src=10.20.2.10 dst=203.0.113.10 sport=8080 dport=35814 [ASSURED] mark=100 use=1
+tcp      6 118 TIME_WAIT src=203.0.113.10 dst=10.20.1.100 sport=35830 dport=8080 src=10.20.2.11 dst=203.0.113.10 sport=8080 dport=35830 [ASSURED] mark=100 use=1
+```
+
+### What happened
+
+The backends saw `inet`'s own address and port: the connection was never ended in the middle, only redirected. The `conntrack` entries show it, one per connection: the original direction is addressed to `10.20.1.100`, the reply comes from `10.20.2.10` or `10.20.2.11`, and `mark=100` steered the reply. The network access control list (ACL) let it in through rule 110, which allows every high port, including 8080, from anywhere (lab 5); `sg-app` needed the new rule. In AWS this is the Network Load Balancer with client IP preservation, enabled by default for instance targets; as with any pass-through design, the targets' security groups must then allow the clients' addresses.
+
+### What if a backend dies?
+
+Stop `app2`'s web server, wait five seconds, and ask both load balancers four times:
+
+```bash on:app2
+pkill -f whoami.py
+```
+
+```bash on:lb
+echo "show servers state app" | socat - UNIX:/run/haproxy.sock | awk 'NR>2 && NF>5 {print $4, "op_state=" $6}'
+```
+
+```text
+app1 op_state=2
+app2 op_state=0
+```
+
+```bash on:inet
+for i in 1 2 3 4; do curl -s -m 2 http://198.51.100.30:8080/ || echo L7 failed; done
+for i in 1 2 3 4; do curl -s -m 2 http://198.51.100.100:8080/ || echo L4 failed; done
+```
+
+HAProxy marked `app2` down (operational state `0`; `2` is running) after two failed checks, and all four requests went to `app1`. The nftables balancer kept sending every second connection to `app2`: two of its four requests printed `L4 failed`. Real layer 4 load balancers have health checks too; ours doesn't, and that's the difference between a rule and a service. Start the server again before you finish:
+
+```bash on:app2
+(python3 /usr/local/bin/whoami.py </dev/null >/dev/null 2>&1 &)
+```
+
+```quiz
+question: "Why did sg-app need a new rule for the layer 4 load balancer but not for HAProxy?"
+choices:
+  - text: "Pass-through keeps the client's address as the source, so the backend's group must allow the clients themselves"
+    correct: true
+    why: "Only the destination was rewritten; packets reached app1 with source 203.0.113.10, which is not in sg-web."
+  - text: "The layer 4 load balancer uses a different port"
+    why: "Both send to port 8080; the difference is the source address."
+  - text: "Destination NAT in nftables bypasses connection tracking"
+    why: "Destination NAT relies on conntrack; the drop came from the security group's source check."
+```
+
+## The real cloud against what we built
+
+| | AWS | Azure | Google Cloud | This lab |
+|---|---|---|---|---|
+| Layer 7 proxy | Application Load Balancer | Application Gateway, Front Door | Application Load Balancers (regional, global) | HAProxy on `lb` |
+| Client address at the backend (L7) | `X-Forwarded-For` (append by default) | `X-Forwarded-For` | `X-Forwarded-For`: client, then load balancer | `option forwardfor` |
+| Layer 4 pass-through | Network Load Balancer | Azure Load Balancer | passthrough Network Load Balancer (direct server return) | destination NAT in `vrouter` |
+| Client address at the backend (L4) | preserved (instance targets, default) | preserved | preserved; the packet still has the load balancer's address as destination | preserved |
+| Health checks | every 30 s; healthy 5, unhealthy 2 (Network Load Balancer defaults) | health probes | health checks | HAProxy: 2 s, fall 2, rise 2; none at L4 |
+| Where the replies go | back through the load balancer's fabric | the fabric | straight to the client | `ct mark` and an `ip rule` |
+
+<details class="deeper"><summary>Going deeper: how a Network Load Balancer decides a target is healthy, and what happens when none is</summary>
+
+The plain idea: a health check is a small probe repeated on a timer, and a target changes state only after several results in a row agree. AWS documents every knob for its Network Load Balancer:
+
+| Setting | Default | Range |
+|---|---|---|
+| Protocol | TCP; HTTP and HTTP Secure (HTTPS) are options | — |
+| Interval | 30 s | 5–300 s |
+| Timeout | 10 s for TCP and HTTPS, 6 s for HTTP | 2–120 s |
+| Healthy threshold | 5 consecutive successes | 2–10 |
+| Unhealthy threshold | 2 consecutive failures | 2–10 |
+| HTTP success codes | 200–399 | 200–599 |
+
+So with the defaults a dead target leaves the pool after two failed checks, roughly a minute, and a repaired one comes back only after five good ones, roughly two and a half minutes. AWS adds that the checks are distributed across the load balancer's nodes and decided by consensus, so a target receives more checks than the interval suggests.
+
+Three behaviours worth knowing before an incident:
+
+- **Unhealthy target, open connections.** When a target becomes unhealthy, the Network Load Balancer answers packets of client connections bound to it with a TCP reset (RST).
+- **Fail open.** If every target in every enabled Availability Zone fails at once, or the target group is empty, the load balancer *fails open* and sends traffic to all targets regardless of health. A health check that fails everywhere (a wrong path, a blocked port) therefore looks like "health checks are ignored".
+- **A whole zone unhealthy.** With no healthy target in one zone, AWS removes that zone's load balancer address from the Domain Name System (DNS) name.
+
+The bare nftables balancer of Part 2 has no checks, so it keeps sending to a dead backend forever.
+
+</details>
+
+## Verify
+
+```console
+labctl check platform-cloud-vpc-load-balancers
+```
+
+This is the last lab of the series. Leave `app2`'s server running.
+
+## Security lens
+
+- A layer 7 load balancer is an attack surface of its own (HTTP parsing, Transport Layer Security (TLS) termination) but also a place to filter: web application firewalls hang off it.
+- `X-Forwarded-For` is just a header. A client can send `X-Forwarded-For: 10.0.0.1` itself; trust only the last address your own proxy added.
+- Notice it: HAProxy's `show servers state` here, target health in a real cloud. A backend flapping between up and down often means its health check is too strict, not that it's broken.
+
+## Further consideration
+
+1. Google Cloud's passthrough load balancer delivers packets whose destination is still the load balancer's address. What must each backend VM do to accept them, and why doesn't our destination NAT version need that?
+2. A layer 4 load balancer picks a backend per connection, not per request. Your clients hold one long-lived connection each. What does that do to the balance between two backends?
+
+## Reference
+
+- AWS, *Elastic Load Balancing*: "Target groups for your Network Load Balancers" (client IP preservation), ["Health checks for Network Load Balancer target groups"](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/target-group-health-checks.html) (defaults and ranges, consensus checks, RST for an unhealthy target, fail open, DNS removal per zone), "HTTP headers and Application Load Balancers" (`X-Forwarded-For`)
+- Microsoft Learn, *What is Azure Load Balancer?* (pass-through, health probes), *What is Azure Application Gateway?*
+- Google Cloud, *External passthrough Network Load Balancer overview* (source IP preserved, direct server return) and *External Application Load Balancer overview* (`X-Forwarded-For`)
+- HAProxy 2.8 Configuration Manual: `option forwardfor`, `option httpchk`, `server … check inter fall rise`; Management Guide: `show servers state`
+- nft(8): `numgen`, `dnat`, `ct mark`, `meta mark`; ip-rule(8): `fwmark`

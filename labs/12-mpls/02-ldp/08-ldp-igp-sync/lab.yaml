@@ -1,0 +1,32 @@
+title: "LDP–IGP synchronization"
+duration: 15
+summary: Enable IS-IS LDP–IGP synchronization (RFC 5443) across the core so IS-IS advertises maximum link metric whenever LDP is not synchronized, preventing MPLS blackholes on link recovery.
+objectives:
+  - Explain the race condition between IGP convergence and LDP session establishment after a link recovers
+  - Enable `mpls ldp-sync` under IS-IS on all four core routers and verify `Sync achieved`
+  - Observe IS-IS raising a link's metric to 16777214 when LDP fails on that interface
+
+checks:
+  - name: "Task 1: pe1 has IS-IS LDP-IGP synchronization enabled"
+    node: pe1
+    cmd: show running-config isisd
+    contains: "mpls ldp-sync"
+    hint: Add `mpls ldp-sync` under `router isis core` on pe1.
+
+  - name: "Task 1: p1 reports IS-IS LDP-IGP Sync achieved"
+    node: p1
+    cmd: show isis mpls ldp-sync
+    contains: "State: Sync achieved"
+    hint: Add `mpls ldp-sync` under `router isis core` on p1 and check `show isis mpls ldp-sync`.
+
+  - name: "Task 1: p2 reports IS-IS LDP-IGP Sync achieved"
+    node: p2
+    cmd: show isis mpls ldp-sync
+    contains: "State: Sync achieved"
+    hint: Add `mpls ldp-sync` under `router isis core` on p2 and check `show isis mpls ldp-sync`.
+
+  - name: "Task 1: pe2 has IS-IS LDP-IGP synchronization enabled"
+    node: pe2
+    cmd: show running-config isisd
+    contains: "mpls ldp-sync"
+    hint: Add `mpls ldp-sync` under `router isis core` on pe2.

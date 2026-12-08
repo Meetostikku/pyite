@@ -1,0 +1,11 @@
+type: reading
+title: "RSVP-TE, and why segment routing replaced most of it"
+level: advanced
+duration: 25
+tags: [mpls, rsvp-te, traffic-engineering, cspf, fast-reroute, segment-routing, frr]
+summary: How RSVP-TE steers traffic off the shortest path with signalled, bandwidth-reserved label-switched paths and protects them with bypass tunnels, what all that state costs, and why most networks now do the same with segment routing.
+objectives:
+  - Explain why a provider steers traffic away from the IGP's shortest path
+  - Follow an RSVP-TE tunnel being signalled with PATH and RESV messages, and say where its labels come from
+  - Describe facility-backup fast reroute with a bypass tunnel
+  - Compare the state RSVP-TE and segment routing keep in the network, and say where RSVP-TE still makes sense

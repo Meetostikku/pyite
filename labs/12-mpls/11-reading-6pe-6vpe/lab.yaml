@@ -1,0 +1,11 @@
+type: reading
+title: "IPv6 over an IPv4 MPLS core: 6PE and 6VPE"
+level: advanced
+duration: 20
+tags: [mpls, ipv6, 6pe, 6vpe, labeled-unicast, vpnv6, ipv4-mapped, frr]
+summary: How a provider carries IPv6 customers across a core that only speaks IPv4 and MPLS, why the IPv6 route needs its own label and an IPv4-mapped next hop, and what FRR and Linux can and can't do with it today.
+objectives:
+  - Explain why 6PE adds a BGP label to every IPv6 route instead of relying on the LDP label alone
+  - Read an IPv4-mapped IPv6 next hop and say why 6PE and 6VPE need one
+  - Tell 6PE (global IPv6) and 6VPE (IPv6 in a VRF) apart
+  - State plainly why these labs can't forward 6PE traffic on Linux, and what the control plane still shows

@@ -1,0 +1,36 @@
+title: "Multi-Topology IS-IS (RFC 5120) on FRR"
+duration: 20
+summary: Migrate r1, r3 and r4 to Multi-Topology IPv6 (MT-ID 2, RFC 5120) so IPv4 stays north via r2 while IPv6 routes cleanly south via r3.
+objectives:
+  - Enable Multi-Topology IPv6 (MT-ID 2) on FRR and verify TLVs 229, 222 and 237
+  - Verify incongruent dual-stack forwarding (IPv4 north via r2, IPv6 south via r3)
+
+checks:
+  - name: "Task 1: r1 and r3 run Multi-Topology IPv6 (MT-ID 2)"
+    node: r1
+    via: sh
+    cmd: "for l in r1.00-00 r3.00-00; do vtysh -c \"show isis database detail $l\" | grep -q 'MT Router Info: ipv6-unicast' || echo \"$l not MT\"; done; echo checked"
+    contains: "checked"
+    not_contains: "not MT"
+    hint: Check `show isis database detail` on r1 for `MT Router Info` in r1's and r3's LSPs; add `topology ipv6-unicast` under `router isis core` on both.
+
+  - name: "Task 2: r4 advertises Multi-Topology IPv6 (TLVs 229/222/237)"
+    node: r4
+    cmd: show isis database detail r4.00-00
+    contains: "MT IPv6 Reachability"
+    hint: Check `show isis database detail r4.00-00` on r4; add `topology ipv6-unicast` under `router isis core`.
+
+  - name: "Task 2: IPv4 takes the north path (r2)"
+    baseline: true   # a guard: passes from the start, must still pass after the task
+    node: r1
+    cmd: show ip route 192.168.2.0/24 json
+    jq: '[.["192.168.2.0/24"][0].nexthops[] | select(.active) | .ip] | join(",")'
+    equals: "10.0.1.1"
+    hint: Check `show ip route 192.168.2.0/24` on r1; the r1–r3 metric should still be 50, so IPv4 stays on r2.
+
+  - name: "Task 2: h1 reaches h2 over both IPv4 (192.168.2.10) and IPv6 (2001:db8:2::10)"
+    node: h1
+    via: sh
+    cmd: ping -c2 -W1 192.168.2.10 >/dev/null && ping -6 -c2 -W1 2001:db8:2::10
+    contains: " 0% packet loss"
+    hint: Check `show ipv6 route isis` on r1, r3 and r4; every router on the IPv6 path needs `topology ipv6-unicast`.

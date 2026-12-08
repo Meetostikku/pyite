@@ -1,0 +1,131 @@
+title: Ping, traceroute and ICMP
+level: foundation
+duration: 50
+tags: [icmp, ping, traceroute, ttl, unreachable, asymmetric-routing, capture, frr]
+summary: See what ping really sends, how traceroute uses the TTL to find each router, why a trace shows stars, and what the network's error messages mean.
+objectives:
+  - Explain what ping sends and what each part of its output means
+  - Explain how traceroute uses the TTL and "time exceeded" messages to list the routers on a path
+  - Explain why a traceroute shows stars, and why the way back can differ from the way there
+  - Tell the ICMP unreachable messages apart and say which device sends each one
+
+topology:
+  nodes:
+    client: {kind: host, config: client.sh, label: "client", pos: [60, 200]}
+    # the routers drop the management network's default route: r1 uses its own default
+    # to r2, and a packet with no route is answered with "net unreachable" instead of
+    # leaking out of the lab
+    r1:
+      kind: frr
+      config: r1.conf
+      label: "r1 · gateway"
+      pos: [220, 200]
+      exec:
+        - ip route del default dev eth0
+    r2:
+      kind: frr
+      config: r2.conf
+      label: "r2"
+      pos: [390, 80]
+      exec: ["ip route del default dev eth0"]
+    r3:
+      kind: frr
+      config: r3.conf
+      label: "r3"
+      pos: [560, 200]
+      exec: ["ip route del default dev eth0"]
+    server: {kind: host, config: server.sh, label: "server", pos: [720, 200]}
+  links:
+    - client:eth1 -- r1:eth1
+    - r1:eth2 -- r2:eth1
+    - r2:eth2 -- r3:eth1
+    - r3:eth2 -- server:eth1
+    - r1:eth3 -- r3:eth3
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: client's LAN
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: client, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: server's LAN (192.168.2.99 is a printer that has been unplugged)
+    hosts:
+      - {ip: 192.168.2.1, node: r3, iface: eth2}
+      - {ip: 192.168.2.10, node: server, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2, the way there
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r2 ↔ r3, the way there
+    hosts:
+      - {ip: 10.0.2.0, node: r2, iface: eth2}
+      - {ip: 10.0.2.1, node: r3, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: r1 ↔ r3, the short way back
+    hosts:
+      - {ip: 10.0.3.0, node: r1, iface: eth3}
+      - {ip: 10.0.3.1, node: r3, iface: eth3}
+
+checks:
+  - name: "Baseline: client reaches its gateway r1"
+    node: client
+    via: sh
+    cmd: ping -c2 -W1 192.168.1.1
+    contains: " 0% packet loss"
+    hint: Wait for the lab to finish starting; r1 takes about a minute.
+  - name: "Task 1: you found the ICMP types of echo request and reply"
+    node: client
+    via: sh
+    cmd: '[ "$(tr -d " ,\n" < /root/answers/echo-types 2>/dev/null)" = 80 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Capture on client's link with the ICMP preset and Every layer, then ping r1. Write the request's type, then the reply's, into /root/answers/echo-types."
+  - name: "Task 2: you found the router at hop 2"
+    node: client
+    via: sh
+    cmd: 'a=$(tr -d " \n" < /root/answers/hop2 2>/dev/null); h=$(traceroute -n -q1 -w1 -m2 192.168.2.10 2>/dev/null | awk "\$1 == 2 {print \$2}"); [ -n "$a" ] && [ "$a" = "$h" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run traceroute -n to the server and write the address on line 2 into /root/answers/hop2."
+  - name: "Task 3: client reaches the server"
+    node: client
+    via: sh
+    cmd: ping -c2 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Trace from the server back towards the client, and read r3's routing table.
+  - name: "Task 4: you found who reports the unplugged printer"
+    node: client
+    via: sh
+    cmd: 'a=$(tr -d " \n" < /root/answers/unreachable 2>/dev/null); f=$(ping -c1 -W5 192.168.2.99 | awk "/^From/ {print \$2; exit}"); [ -n "$a" ] && [ "$a" = "$f" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Ping 192.168.2.99 from client and read the From line. If nothing comes back at all, finish Task 3 first."
+
+tests:
+  - name: "Ping the server"
+    node: client
+    cmd: ping -c3 -W1 192.168.2.10
+    description: Three ICMP echo requests from client to server.
+  - name: "Trace the path to the server"
+    node: client
+    cmd: traceroute -n -q1 -w1 -m8 192.168.2.10
+    trace: true
+    description: Lists each router on the way from client to server.
+  - name: "Trace the path back (from the server)"
+    node: server
+    cmd: traceroute -n -q1 -w1 -m8 192.168.1.10
+    trace: true
+    description: The same question asked from the other end.
+  - name: "Ping the unplugged printer"
+    node: client
+    cmd: ping -c2 -W5 192.168.2.99
+    description: 192.168.2.99 is on server's LAN, but nothing answers to it.
+  - name: "Ping a network nobody has a route to"
+    node: client
+    cmd: ping -c2 -W2 198.51.100.10
+    description: r1 sends it on by its default route. Who gives up?

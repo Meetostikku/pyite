@@ -1,0 +1,84 @@
+/* viewer-runs.css: the Runs tab (viewer-runs.js): the tab bar, the lever strip on top, measured runs per class */
+#vMain.views { grid-template-rows: auto 1fr auto minmax(calc(230px * var(--ui-scale, 1)), 36vh); }
+#vMain.views.runs { grid-template-rows: auto minmax(0, 1fr); }
+#vMain.runs > #vMap, #vMain.runs > #vControls, #vMain.runs > #vHop { display: none; }
+.vviews { display: flex; gap: 2px; padding: 6px 10px 0; border-bottom: 1px solid var(--line); }
+.vviews button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 5px 12px; color: var(--muted); }
+.vviews button.on { color: var(--ink); border-bottom-color: var(--accent); }
+#vViews .spacer { flex: 1; }
+#vViews .cv-side { font-size: .9em; color: var(--muted); white-space: nowrap; }
+body.vnoside .vw { grid-template-columns: 1fr; }
+body.vnoside #vSide { display: none; }
+#vRuns { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+#vRuns[hidden] { display: none; }
+#rvBody { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; }
+#rvStrip[hidden] { display: none; }
+#rvStrip { border-bottom: 1px solid var(--line); }
+/* the lever strip: one row, wrapping; Apply, Reset and Run at the end */
+.rv-strip { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 8px 10px 6px; }
+.rv-lev { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: .92em; }
+.rv-lev .l { color: var(--muted); }
+.rv-lev input[type=range] { width: 92px; }
+.rv-lev .v { min-width: 4.5em; font-variant-numeric: tabular-nums; }
+.rv-lev.changed .v { color: var(--accent); font-weight: 600; }
+.rv-lev select { max-width: 15em; }
+.rv-lev:has(:disabled) { opacity: .5; }
+.rv-btns { display: inline-flex; gap: 6px; margin-left: auto; }
+.rv-msg { font-size: .9em; max-width: 40em; }
+.rv-prog { display: inline-block; width: 80px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.rv-prog span { display: block; height: 100%; background: var(--accent); transition: width .9s linear; }
+.rv-sub { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; padding: 0 10px 6px; font-size: .88em; }
+.rv-cmds summary { cursor: pointer; color: var(--accent); }
+.rv-cmds pre { margin: 4px 0; white-space: pre-wrap; color: var(--muted); max-height: 12em; overflow: auto; }
+/* a run's results */
+.rv-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px 4px; }
+.rv-bar .spacer { flex: 1; }
+.rv-bar select { min-width: 0; max-width: 100%; }
+.rv-levs { display: flex; flex-wrap: wrap; gap: 4px 6px; padding: 4px 10px; font-size: .88em; }
+.rv-chip { border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; color: var(--muted); }
+.rv-chip b { color: var(--ink); font-weight: 600; }
+.rv-chip.diff { border-color: var(--accent); }
+.rv-table { border-collapse: collapse; margin: 6px 10px; width: calc(100% - 20px); font-size: .95em; }
+.rv-table th { text-align: left; color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--line); padding: 4px 10px 4px 0; }
+.rv-table td { vertical-align: top; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.rv-table td:first-child { min-width: 14em; }
+.rv-table .pin { color: var(--muted); font-size: .85em; }
+.rv-table .bad { color: var(--bad); }
+.small { font-size: .86em; }
+.k { display: inline-block; width: 16px; height: 0; border-top: 2px solid; margin-right: 5px; vertical-align: middle; }
+.k.rv-c0, .cv-line.rv-c0 { border-color: var(--ok); stroke: var(--ok); }
+.k.rv-c1, .cv-line.rv-c1 { border-color: var(--accent); stroke: var(--accent); }
+.k.rv-c2, .cv-line.rv-c2 { border-color: var(--warn); stroke: var(--warn); }
+.k.rv-c3, .cv-line.rv-c3 { border-color: #a371f7; stroke: #a371f7; }
+.k.rv-c4, .cv-line.rv-c4 { border-color: var(--bad); stroke: var(--bad); }
+.k.pin { border-color: var(--muted); border-top-style: dotted; }
+.cv-legend .k.span { border-top: 8px solid var(--line); opacity: .7; }
+.cv-chart .cv-grid { stroke: var(--line); stroke-dasharray: 2 4; }
+.cv-chart .cv-span { fill: var(--line); opacity: .35; }
+/* convergence runs: the event strip (lanes on a log time axis) and the event list */
+.rv-strip-wrap { padding: 4px 10px 0; }
+.rv-strip-svg { display: block; font-size: 11px; overflow: visible; }
+.rv-strip-svg .rv-lane { fill: var(--muted); }
+.rv-strip-svg .cv-tick { fill: var(--muted); }
+.rv-strip-svg .cv-grid { stroke: var(--line); stroke-dasharray: 2 4; }
+.rv-strip-svg .rv-lane-l { stroke: var(--line); }
+.rv-strip-svg .rv-out { fill: var(--bad); opacity: .55; }
+.rv-strip-svg .rv-out.pin { fill: var(--muted); opacity: .35; }
+.rv-strip-svg .rv-fault { stroke: var(--bad); stroke-width: 2; }
+.rv-strip-svg .rv-fault.pin { stroke: var(--muted); stroke-dasharray: 3 3; stroke-width: 1; }
+.rv-strip-svg .rv-ev { font-size: 15px; cursor: help; transition: opacity .3s, font-size .3s; }
+.rv-strip-svg .rv-ev.pin { fill: var(--muted); opacity: .55; font-size: 11px; }
+.rv-strip-svg .k-bfd, .rv-strip-svg .k-adj { fill: var(--bad); }
+.rv-strip-svg .k-flood, .rv-strip-svg .k-receipt { fill: var(--accent); }
+.rv-strip-svg .k-spf { fill: #a371f7; font-weight: 700; }
+.rv-strip-svg .k-route, .rv-strip-svg .k-back { fill: var(--ok); }
+.rv-strip-svg .rv-cursor { stroke: var(--ink); stroke-width: 1.5; opacity: .6; }
+.rv-strip-svg .dim { opacity: .12; }
+.rv-strip-svg .hot { font-size: 21px; }
+.cv-legend .k.rv-outk { border-top: 7px solid var(--bad); opacity: .55; }
+.rv-events { border-collapse: collapse; margin: 6px 10px; width: calc(100% - 20px); font-size: .92em; }
+.rv-events td { vertical-align: top; padding: 4px 10px 4px 0; border-bottom: 1px solid var(--line); }
+.rv-events td.t { white-space: nowrap; text-align: right; width: 6em; font-variant-numeric: tabular-nums; color: var(--muted); }
+.rv-events tr.hot td { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.rv-events tr.dim td { opacity: .35; }
+.rv-events tr.k-fault td:first-child, .rv-events tr.k-back td:first-child { color: var(--ink); font-weight: 600; }

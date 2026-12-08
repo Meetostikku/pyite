@@ -1,0 +1,13 @@
+set / routing-policy policy export-to-cust statement 10 match bgp community-set comm-cust
+set / routing-policy policy export-to-cust statement 10 action policy-result accept
+set / routing-policy policy export-to-cust statement 20 match bgp community-set comm-peer
+set / routing-policy policy export-to-cust statement 20 action policy-result accept
+set / routing-policy policy export-to-cust statement 30 match bgp community-set comm-transit
+set / routing-policy policy export-to-cust statement 30 action policy-result accept
+set / routing-policy policy export-to-cust default-action policy-result reject
+set / routing-policy policy export-to-peer statement 10 match bgp community-set comm-cust
+set / routing-policy policy export-to-peer statement 10 action policy-result accept
+set / routing-policy policy export-to-peer default-action policy-result reject
+set / routing-policy policy export-to-transit statement 10 match bgp community-set comm-cust
+set / routing-policy policy export-to-transit statement 10 action policy-result accept
+set / routing-policy policy export-to-transit default-action policy-result reject

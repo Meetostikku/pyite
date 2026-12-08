@@ -1,0 +1,125 @@
+title: "Fighting DDoS: remote triggered blackholing"
+aliases: [inet-09-ddos-rtbh]   # ids before ADR-0013; saved progress and links still work
+level: advanced
+duration: 60
+tags: [security, ddos, rtbh, blackhole, communities, urpf, flowspec, frr, srlinux]
+summary: Under attack, ask your upstream to drop the traffic before it reaches you, first by destination with the BLACKHOLE community, then by source so the target stays online.
+objectives:
+  - Explain why a volumetric attack can't be filtered on your own router
+  - Trigger destination-based blackholing at an upstream with the BLACKHOLE community, and keep it local with NO_EXPORT
+  - Explain why destination blackholing completes the attack for the address it protects
+  - Use source-based blackholing (a blackhole route plus loose uRPF) to drop an attacker's traffic while the target stays reachable
+  - Explain what FlowSpec adds, and why it isn't run in this lab
+
+topology:
+  nodes:
+    web: {kind: host, config: web.sh, label: "web · your shop", pos: [60, 130]}
+    mail: {kind: host, config: mail.sh, label: "mail · your mail server", pos: [60, 290]}
+    edge: {kind: frr, config: edge.conf, label: "edge · AS65001 (you)", pos: [230, 210]}
+    up: {kind: frr, config: up.conf, label: "up · AS65002 (your upstream)", pos: [420, 210], exec: ["sysctl -w net.ipv4.conf.eth2.rp_filter=2"]}
+    inet: {kind: srl, config: inet.cli, label: "inet · AS65010 (the Internet)", pos: [620, 210]}
+    bot: {kind: host, config: bot.sh, label: "bot · the attacker", pos: [800, 130]}
+    user: {kind: host, config: user.sh, label: "user · a real customer", pos: [800, 290]}
+  links:
+    - edge:eth2 -- web:eth1
+    - edge:eth3 -- mail:eth1
+    - edge:eth1 -- up:eth1
+    - up:eth2 -- inet:e1-1
+    - inet:e1-2 -- bot:eth1
+    - inet:e1-3 -- user:eth1
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: edge ↔ up (AS65001 ↔ AS65002)
+    hosts:
+      - {ip: 10.0.1.0, node: edge, iface: eth1}
+      - {ip: 10.0.1.1, node: up, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: up ↔ inet (AS65002 ↔ AS65010)
+    hosts:
+      - {ip: 10.0.2.0, node: up, iface: eth2}
+      - {ip: 10.0.2.1, node: inet, iface: e1-1}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: router loopbacks (edge .1, up .2, inet .10)
+    hosts:
+      - {ip: 10.255.0.1, node: edge, iface: lo}
+      - {ip: 10.255.0.2, node: up, iface: lo}
+      - {ip: 10.255.0.10, node: inet, iface: system0}
+  - prefix: 203.0.113.0/25
+    use: lan
+    description: your web server's LAN (part of your /24)
+    hosts:
+      - {ip: 203.0.113.1, node: edge, iface: eth2}
+      - {ip: 203.0.113.10, node: web, iface: eth1}
+  - prefix: 203.0.113.128/25
+    use: lan
+    description: your mail server's LAN (part of your /24)
+    hosts:
+      - {ip: 203.0.113.129, node: edge, iface: eth3}
+      - {ip: 203.0.113.130, node: mail, iface: eth1}
+  - prefix: 192.0.0.66/32
+    use: loopback
+    description: up's discard address, routed to a blackhole (not on any interface)
+  - prefix: 192.0.2.0/24
+    use: lan
+    description: the attacker's network
+    hosts:
+      - {ip: 192.0.2.1, node: inet, iface: e1-2}
+      - {ip: 192.0.2.66, node: bot, iface: eth1}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: a real customer of your shop
+    hosts:
+      - {ip: 198.51.100.1, node: inet, iface: e1-3}
+      - {ip: 198.51.100.10, node: user, iface: eth1}
+
+checks:
+  - name: "Task 1: up drops all traffic to mail (203.0.113.130/32 is a blackhole on up)"
+    node: up
+    cmd: show ip route 203.0.113.130 json
+    jq: '[.[][]? | select(.selected and .prefix == "203.0.113.130/32") | .nexthops[] | select(.fib) | .blackhole == true] | any'
+    equals: "true"
+    hint: Run "show bgp ipv4 unicast 203.0.113.130/32" on up. Did it arrive, and with which community?
+  - name: "Task 1: from the Internet, web still answers but mail does not"
+    node: user
+    via: sh
+    cmd: ping -c3 -W1 203.0.113.10 >/dev/null && ping -c3 -W1 203.0.113.130
+    contains: "100% packet loss"
+    hint: Run "show bgp ipv4 unicast neighbors 10.0.1.1 advertised-routes" on edge.
+  - name: "Task 2: up drops everything from bot (192.0.2.66/32 is a blackhole on up)"
+    node: up
+    cmd: show ip route 192.0.2.66 json
+    jq: '[.[][]? | select(.selected and .prefix == "192.0.2.66/32") | .nexthops[] | select(.fib) | .blackhole == true] | any'
+    equals: "true"
+    hint: Run "show ip route 192.0.2.66" on up.
+  - name: "Baseline: up runs loose uRPF on its link to inet"
+    node: up
+    via: sh
+    cmd: sysctl -n net.ipv4.conf.eth2.rp_filter
+    regex: '^2\s*$'
+    hint: Run "sysctl net.ipv4.conf.eth2.rp_filter" on up. It should be 2 (loose).
+  - name: "Baseline: user still reaches web"
+    node: user
+    via: sh
+    cmd: ping -c3 -W1 203.0.113.10
+    contains: " 0% packet loss"
+    hint: Is 203.0.113.10 blackholed somewhere? Run "show ip route 203.0.113.10" on up and edge.
+
+tests:
+  - name: "Attack: bot pings web 10 times a second (20 s)"
+    node: bot
+    cmd: ping -i 0.1 -c 200 -W1 203.0.113.10
+    description: Tiny lab-sized flood. Watch it arrive on edge's link from up.
+  - name: "Attack: bot pings mail 10 times a second (20 s)"
+    node: bot
+    cmd: ping -i 0.1 -c 200 -W1 203.0.113.130
+  - name: "user → web"
+    node: user
+    cmd: ping -c3 -W1 203.0.113.10
+    description: A real customer visiting your shop.
+  - name: "user → mail"
+    node: user
+    cmd: ping -c3 -W1 203.0.113.130

@@ -1,0 +1,168 @@
+title: "VRF-lite: several routing tables in one router"
+aliases: [routing-08-vrf-lite]   # ids before ADR-0013; saved progress and links still work
+level: intermediate
+duration: 60
+tags: [routing, vrf, vrf-lite, network-instance, route-leaking, overlapping-addresses, srlinux, frr]
+summary: Give two tenants with the same addresses their own routing tables on one pair of routers, carry them over one link, and leak one tenant into a shared service.
+objectives:
+  - Explain why one routing table can't hold two tenants that use the same addresses
+  - Create a VRF (an SR Linux ip-vrf network-instance) and show that the same address works in two VRFs at once
+  - Carry a VRF between routers with VRF-lite (one VLAN subinterface per VRF per link) and say why that doesn't scale
+  - Explain what a management VRF protects, using SR Linux's built-in mgmt network-instance
+  - Leak routes between a tenant VRF and a shared-services VRF, and show why overlapping addresses limit leaking
+
+topology:
+  nodes:
+    red1: {kind: host, config: red1.sh, label: "Red · building", pos: [60, 90]}
+    blue1: {kind: host, config: blue1.sh, label: "Blue · building", pos: [60, 310]}
+    r1: {kind: srl, config: r1.cli, label: "SR Linux · building router", pos: [230, 200]}
+    r2:
+      kind: frr
+      config: r2.conf
+      label: "FRR · data-center router"
+      pos: [430, 200]
+      exec:
+        - ip link add red type vrf table 10
+        - ip link add blue type vrf table 20
+        - ip link add shared type vrf table 30
+        - ip link add link eth1 name eth1.10 type vlan id 10
+        - ip link add link eth1 name eth1.20 type vlan id 20
+        - ip link set eth1.10 master red
+        - ip link set eth2 master red
+        - ip link set eth1.20 master blue
+        - ip link set eth3 master blue
+        - ip link set eth4 master shared
+        - sh -c 'for v in red blue shared eth1.10 eth1.20; do ip link set $v up; done'
+        - ip route add table 10 unreachable default metric 4278198272
+        - ip route add table 20 unreachable default metric 4278198272
+        - ip route add table 30 unreachable default metric 4278198272
+    red2: {kind: host, config: red2.sh, label: "Red · data center", pos: [620, 80]}
+    srv: {kind: host, config: srv.sh, label: "shared update server", pos: [620, 200]}
+    blue2: {kind: host, config: blue2.sh, label: "Blue · data center", pos: [620, 320]}
+  links:
+    - red1:eth1 -- r1:e1-1
+    - blue1:eth1 -- r1:e1-2
+    - r1:e1-3 -- r2:eth1
+    - r2:eth2 -- red2:eth1
+    - r2:eth3 -- blue2:eth1
+    - r2:eth4 -- srv:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: building LAN, used by BOTH Red (VRF red) and Blue (VRF blue)
+    note: true
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: e1-1}
+      - {ip: 192.168.1.10, node: red1, iface: eth1}
+      - {ip: 192.168.1.1, node: r1, iface: e1-2}
+      - {ip: 192.168.1.10, node: blue1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: data-center LAN, used by BOTH Red (VRF red) and Blue (VRF blue)
+    note: true
+    hosts:
+      - {ip: 192.168.2.1, node: r2, iface: eth2}
+      - {ip: 192.168.2.10, node: red2, iface: eth1}
+      - {ip: 192.168.2.1, node: r2, iface: eth3}
+      - {ip: 192.168.2.10, node: blue2, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: shared services LAN (VRF shared on r2)
+    hosts:
+      - {ip: 192.168.3.1, node: r2, iface: eth4}
+      - {ip: 192.168.3.10, node: srv, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 VLAN 10, VRF red
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: e1-3.10}
+      - {ip: 10.0.1.1, node: r2, iface: eth1.10}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r1 ↔ r2 VLAN 20, VRF blue (Task 2)
+    hosts:
+      - {ip: 10.0.2.0, node: r1, iface: e1-3.20}
+      - {ip: 10.0.2.1, node: r2, iface: eth1.20}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback (default network-instance)
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: system0}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback (default VRF)
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+
+checks:
+  - name: "Baseline: red1 reaches red2 and gets red2's page"
+    node: red1
+    via: sh
+    cmd: curl -s -m 3 http://192.168.2.10/
+    contains: "hello from red2"
+    hint: Red works from the start. Check `show network-instance red route-table` on r1.
+
+  - name: "Task 1: r1 has a network-instance blue (ip-vrf) that is up"
+    node: r1
+    cmd: info from state network-instance blue | as json
+    jq: '(.type | tostring | test("ip-vrf")) and .["oper-state"] == "up"'
+    equals: "true"
+    hint: Check `show network-instance summary` on r1.
+
+  - name: "Task 1: blue1 reaches its gateway 192.168.1.1"
+    node: blue1
+    via: sh
+    cmd: ping -c3 -W1 192.168.1.1
+    contains: " 0% packet loss"
+    hint: Check which network-instance ethernet-1/2.0 is in with `show network-instance blue interfaces` on r1.
+
+  - name: "Task 2: r1 has an active default route in VRF blue"
+    node: r1
+    cmd: show network-instance blue route-table ipv4-unicast prefix 0.0.0.0/0
+    contains: "ethernet-1/3.20"
+    hint: Check `show network-instance blue route-table` on r1.
+
+  - name: "Task 2: blue1 reaches blue2 (not red2) at 192.168.2.10"
+    node: blue1
+    via: sh
+    cmd: curl -s -m 3 http://192.168.2.10/
+    contains: "hello from blue2"
+    hint: Check that r1's VLAN 20 subinterface is up and in VRF blue, then `show ip route vrf blue` on r2.
+
+  - name: "Task 3: r2 VRF red has a route to the shared LAN 192.168.3.0/24"
+    node: r2
+    cmd: show ip route vrf red 192.168.3.0/24 json
+    jq: '[.["192.168.3.0/24"][]? | select(.selected)] | length > 0'
+    equals: "true"
+    hint: Check `show ip route vrf red` on r2.
+
+  - name: "Task 3: red1 reaches the shared server srv (192.168.3.10)"
+    node: red1
+    via: sh
+    cmd: curl -s -m 3 http://192.168.3.10/
+    contains: "hello from srv"
+    hint: Traffic needs a route both ways. Check `show ip route vrf shared` on r2 for the way back.
+
+tests:
+  - name: "red1 → 192.168.2.10 (which host answers?)"
+    node: red1
+    cmd: curl -s -m 3 http://192.168.2.10/
+    description: The same address exists in Red and Blue. The page says which host answered.
+  - name: "blue1 → 192.168.2.10 (which host answers?)"
+    node: blue1
+    cmd: curl -s -m 3 http://192.168.2.10/
+    description: Same address, other VRF.
+  - name: "Traceroute blue1 → blue2"
+    node: blue1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+    description: Blue's path through VLAN 20 on the r1–r2 link.
+  - name: "red1 → shared server"
+    node: red1
+    cmd: curl -s -m 3 http://192.168.3.10/
+    description: Works only once routes are leaked between VRF red and VRF shared.
+  - name: "blue1 → shared server"
+    node: blue1
+    cmd: curl -s -m 3 http://192.168.3.10/
+    description: Blue is not leaked, so this should fail.

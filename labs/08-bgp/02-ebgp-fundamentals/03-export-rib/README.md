@@ -1,0 +1,343 @@
+# Exporting prefixes and the BGP RIB model
+
+## Scenario
+
+Your External Border Gateway Protocol (eBGP) session between `r1` (Autonomous System (AS) 65001) and `r2` (AS 65002) is `established` with 3 s / 9 s timers, yet `[Rx/Active/Tx]` still reads `[0/0/0]`. Each router owns a `/32` loopback and a `/24` customer Local Area Network (LAN), and neither is advertising anything yet. In this lab you build a scoped export policy and watch prefixes move across the BGP routing tables.
+
+| Node | Platform | Role / AS | Loopback | Interfaces |
+|---|---|---|---|---|
+| `r1` | SR Linux | Border router, AS 65001 | `10.255.0.1/32` (`system0`) | `e1-1` `10.0.12.0/31` → `r2`, `e1-2` `192.168.1.1/24` → `h1` |
+| `r2` | SR Linux | Border router, AS 65002 | `10.255.0.2/32` (`system0`) | `e1-1` `10.0.12.1/31` → `r1`, `e1-2` `192.168.2.1/24` → `h2` |
+
+## Concepts for this lab
+
+Your eBGP session between `r1` and `r2` is `established` with negotiated 3 s / 9 s timers (`bgp-ebgp-fundamentals-timers-liveness`), yet zero routes are moving. Unlike Open Shortest Path First (OSPF) or Intermediate System to Intermediate System (IS-IS), Border Gateway Protocol (BGP) never advertises interfaces automatically; every prefix passes through a three-table **Routing Information Base (RIB)** pipeline gated by explicit policy (Request for Comments (RFC) 4271 §3.2):
+
+- **`Adj-RIB-In`:** raw routes received from one peer, before import policy runs.
+- **`Loc-RIB`:** routes that passed import policy and won best-path selection.
+- **`Adj-RIB-Out`:** routes permitted by export policy to be sent to one peer in `UPDATE` messages.
+
+On the wire, each **`UPDATE`** message (RFC 4271 §4.3) has three sections: **Withdrawn Routes**, **Path Attributes**, and **Network Layer Reachability Information (NLRI)** (the advertised prefixes). Because attributes appear once per `UPDATE`, BGP packs multiple prefixes that share identical attributes (`10.255.0.1/32` and `192.168.1.0/24`) into a single packet.
+
+```figure
+type: header
+title: BGP UPDATE message body (RFC 4271 §4.3)
+fields:
+  - {name: Withdrawn Routes Length, short: Withdrawn Len, bits: 16, about: "Length in bytes of the withdrawn routes"}
+  - {name: Withdrawn Routes, bits: var, about: "Prefixes that are no longer reachable"}
+  - {name: Total Path Attribute Length, short: Attr Len, bits: 16, about: "Length in bytes of the path attributes"}
+  - {name: Path Attributes, bits: var, about: "Properties shared by every prefix announced in this message", highlight: true}
+  - {name: Network Layer Reachability Information, short: NLRI, bits: var, about: "The prefixes being announced, as length and prefix pairs", highlight: true}
+```
+
+BGP classifies path attributes into four categories: **well-known mandatory** (must appear in every `UPDATE`), **well-known discretionary** (optional, understood by all), **optional transitive** (passed on even if unrecognized), and **optional non-transitive** (dropped if unrecognized). Every eBGP `UPDATE` carries the three well-known mandatory attributes (RFC 4271 §5.1): **`ORIGIN`** (`i` = Interior Gateway Protocol (IGP) / locally originated, `e` = legacy Exterior Gateway Protocol (EGP), `?` = incomplete), **`AS_PATH`** (the ASes traversed; seeing your own Autonomous System Number (ASN) drops the route as a loop, RFC 4271 §9), and **`NEXT_HOP`** (the Internet Protocol (IP) address to forward toward).
+
+Trace a concrete prefix through `r1` when `export-local` is attached:
+
+1. **Match:** `r1` checks its active route table against `export-local`. `10.255.0.1/32` and `192.168.1.0/24` match statement 10 (`exact`), while `10.0.12.0/31` falls through to `default-action reject`.
+2. **Stamp:** As the two routes leave AS `65001` across eBGP, `r1` sets `ORIGIN = i`, prepends `65001` to `AS_PATH`, and sets `NEXT_HOP = 10.0.12.0` (its own peering interface).
+3. **Pack and pace:** Because both prefixes share identical attributes, `r1` places them in `Adj-RIB-Out`, waits up to its Minimum Route Advertisement Interval (MRAI, default `5` s on SR Linux), and packs both NLRIs into a single `UPDATE`. If one prefix later carried a different Multi-Exit Discriminator (MED) or community, BGP would have to emit a second `UPDATE`.
+4. **Receive:** `r2` stores both routes in `Adj-RIB-In`.
+
+Under **RFC 8212 §4**, an eBGP peer without an explicit export policy advertises **nothing** into `Adj-RIB-Out`. On SR Linux, BGP `export-policy` evaluates directly against active routes in the network-instance route table — so matching a connected prefix in `export-local` originates it into BGP automatically (whereas FRRouting (FRR) requires `network` or `redistribute` first).
+
+In `show` output, `advertised-routes` displays `Adj-RIB-Out` (what `r1` sent, with `Next Hop 10.0.12.0` and `AsPath [65001]`), while `received-routes` displays `Adj-RIB-In` — where routes wait with blank `Status` flags (`0 used 0 valid`) until an import policy admits them. See `bgp-reading-sessions-and-ribs` for the full pipeline and attribute table.
+
+## Before you start
+
+- `bgp-ebgp-fundamentals-timers-liveness`: Border Gateway Protocol (BGP) keepalives and hold-time negotiation.
+
+## The BGP RIB model and outbound policy
+
+Unlike Open Shortest Path First (OSPF) or Intermediate System to Intermediate System (IS-IS), BGP does not advertise your interfaces just because a neighbor is up. A BGP router keeps three separate **Routing Information Bases (RIBs)** with policy gates between them (Request for Comments (RFC) 4271 §3.2):
+
+```mermaid
+flowchart TD
+  IN["Peer UPDATE"] --> ARI["Adj-RIB-In<br/>raw received routes"]
+  ARI -->|import policy| LOC["Loc-RIB<br/>best active routes"]
+  LOC -->|export policy| ARO["Adj-RIB-Out<br/>routes to advertise"]
+  ARO --> OUT["Peer UPDATE"]
+```
+
+- **Adj-RIB-In (Adjacent RIB In):** untouched routes received from one peer, before your import filter runs.
+- **Loc-RIB (Local RIB):** routes that passed import policy and won best-path selection.
+- **Adj-RIB-Out (Adjacent RIB Out):** routes allowed by export policy to be sent to one peer in `UPDATE` messages (RFC 4271 §4.3).
+
+Step through one prefix going through all three RIBs and both gates, using this lab's routers:
+
+```show
+title: A route passes three RIBs and two policy gates
+text: Simulated. 192.168.1.0/24 leaves r1 and lands in r2's Adj-RIB-In, as it will after Task 1.
+tables:
+  "192.168.1.0/24 on its way":
+    columns: [RIB, state]
+    rows:
+      - ["r1 Loc-RIB", "active (connected LAN)"]
+      - ["r1 Adj-RIB-Out", "-"]
+      - ["r2 Adj-RIB-In", "-"]
+      - ["r2 Loc-RIB", "-"]
+simulate:
+  - caption: With no export policy, RFC 8212 blocks every route at r1's export gate. Nothing reaches Adj-RIB-Out, so r1 sends no UPDATE for it.
+    ports: {r1:e1-1: {text: "export: none", tone: bad}}
+  - caption: export-local matches the LAN exactly, so the route enters Adj-RIB-Out with ORIGIN i, AS_PATH 65001 and NEXT_HOP 10.0.12.0.
+    ports: {r1:e1-1: {text: export-local, tone: ok}}
+    tables: {"192.168.1.0/24 on its way": {set: [["r1 Adj-RIB-Out", "AS_PATH 65001, NH 10.0.12.0"]]}}
+  - caption: r1 sends it in an UPDATE. r2 stores it untouched in its Adj-RIB-In for r1.
+    send: [{from: r1, to: r2, label: "UPDATE 192.168.1.0/24", color: "#2b8a3e"}]
+    tables: {"192.168.1.0/24 on its way": {set: [["r2 Adj-RIB-In", "received"]]}}
+  - caption: r2 has no import policy yet, so the second gate stays closed. The route never reaches r2's Loc-RIB, so r2 can't use it.
+    ports: {r2:e1-1: {text: "import: none", tone: bad}}
+    tables: {"192.168.1.0/24 on its way": {set: [["r2 Loc-RIB", "rejected (RFC 8212)"]]}}
+```
+
+Every prefix leaving `Adj-RIB-Out` carries three **well-known mandatory** path attributes (RFC 4271 §5.1). When `r1` advertises `192.168.1.0/24` to `r2`, those attributes are:
+
+- **`ORIGIN` = `i`:** how the route entered BGP (`i` for Interior Gateway Protocol (IGP) / locally originated, `e` for legacy Exterior Gateway Protocol (EGP), `?` for incomplete/redistributed).
+- **`AS_PATH` = `[65001]`:** the Autonomous Systems (ASes) traversed so far. `r1` prepends `65001` as the route leaves its AS; if `r1` ever receives a route containing `65001`, it rejects it (RFC 4271 §9).
+- **`NEXT_HOP` = `10.0.12.0`:** the Internet Protocol (IP) address `r2` should forward packets to in order to reach `192.168.1.0/24`.
+
+Why are zero routes in `Adj-RIB-Out` right now? **RFC 8212 §4** requires an eBGP speaker to advertise **nothing** until you attach an explicit export policy. Without one, SR Linux blocks every prefix from leaving the router.
+
+Step through the UPDATE messages that Task 1's export policy will let out, one in each direction:
+
+```show
+title: UPDATE messages advertising each AS's prefixes
+text: After Task 1 attaches export-local on r1 and r2, each router advertises only its loopback and customer LAN (never the transit /31).
+live: {link: "r1:e1-1", filter: "tcp port 179", match: UPDATE, label: "UPDATE", color: "#2b8a3e"}
+simulate:
+  - caption: export-local lets r1's loopback and LAN into Adj-RIB-Out, so r1 sends one UPDATE carrying both prefixes with the three mandatory attributes. The transit link 10.0.12.0/31 matches nothing in the policy and stays home.
+    send:
+      - {from: r1, to: r2, label: "UPDATE 10.255.0.1/32, 192.168.1.0/24", color: "#2b8a3e", pdu: {proto: BGP UPDATE, ORIGIN: "i (IGP)", AS_PATH: "65001", NEXT_HOP: 10.0.12.0, NLRI: "10.255.0.1/32, 192.168.1.0/24"}, tag: [NLRI, AS_PATH]}
+  - caption: r2 does the same with its own export policy, advertising its loopback and LAN with AS_PATH 65002 and NEXT_HOP 10.0.12.1.
+    send:
+      - {from: r2, to: r1, label: "UPDATE 10.255.0.2/32, 192.168.2.0/24", color: "#2b8a3e", pdu: {proto: BGP UPDATE, ORIGIN: "i (IGP)", AS_PATH: "65002", NEXT_HOP: 10.0.12.1, NLRI: "10.255.0.2/32, 192.168.2.0/24"}, tag: [NLRI, AS_PATH]}
+  - caption: Each router now holds the other's two routes in Adj-RIB-In. Without an import policy, though, RFC 8212 keeps them out of the BGP table, as the next lab shows.
+    ports:
+      r1:e1-1: {text: "import: none", tone: warn}
+      r2:e1-1: {text: "import: none", tone: warn}
+```
+
+**Predict:** Once both routers attach an **export** policy — while **neither** has an **import** policy yet — what will `r1` show in `advertised-routes` and `received-routes`? Will `r1` install `192.168.2.0/24` into its route table?
+
+**Task 1.** On `r1`, create prefix-set `local` matching only `10.255.0.1/32` and `192.168.1.0/24` (`exact`), wrap it in policy `export-local` with `default-action` `reject`, and attach it to peer-group `ebgp`:
+
+```on:r1
+enter candidate
+set / routing-policy prefix-set local prefix 10.255.0.1/32 mask-length-range exact
+set / routing-policy prefix-set local prefix 192.168.1.0/24 mask-length-range exact
+set / routing-policy policy export-local statement 10 match prefix prefix-set local
+set / routing-policy policy export-local statement 10 action policy-result accept
+set / routing-policy policy export-local default-action policy-result reject
+set / network-instance default protocols bgp group ebgp export-policy [ export-local ]
+commit now
+```
+
+Do the mirror image on `r2` with AS 65002's loopback and customer LAN:
+
+```on:r2
+enter candidate
+set / routing-policy prefix-set local prefix 10.255.0.2/32 mask-length-range exact
+set / routing-policy prefix-set local prefix 192.168.2.0/24 mask-length-range exact
+set / routing-policy policy export-local statement 10 match prefix prefix-set local
+set / routing-policy policy export-local statement 10 action policy-result accept
+set / routing-policy policy export-local default-action policy-result reject
+set / network-instance default protocols bgp group ebgp export-policy [ export-local ]
+commit now
+```
+
+Wait about 5 seconds (SR Linux's default Minimum Route Advertisement Interval (MRAI) is 5 s), then inspect `r1`'s `Adj-RIB-Out` (`advertised-routes`) and `Adj-RIB-In` (`received-routes`):
+
+```on:r1
+show network-instance default protocols bgp neighbor 10.0.12.1 advertised-routes ipv4
+show network-instance default protocols bgp neighbor 10.0.12.1 received-routes ipv4
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    show bgp ipv4 unicast neighbors 10.0.12.1 advertised-routes
+    show bgp ipv4 unicast neighbors 10.0.12.1 received-routes
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
+junos:
+  cmd: |
+    show route advertising-protocol bgp 10.0.12.1
+    show route receive-protocol bgp 10.0.12.1
+  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+```
+
+`r1` advertises its two exact prefixes with `Next Hop 10.0.12.0`, `AsPath [65001]`, `Origin i`, and receives `r2`'s two prefixes with **blank status flags** (`0 used 0 valid`):
+
+```text
+Status codes: u=used, *=valid, >=best, x=stale, b=backup, w=unused-weight-only
+Origin codes: i=IGP, e=EGP, ?=incomplete
++--------+----------------+---------+-----------+-----+---------+---------+--------+
+| Status | Network        | Path-id | Next Hop  | MED | LocPref | AsPath  | Origin |
++========+================+=========+===========+=====+=========+=========+========+
+|        | 10.255.0.2/32  | 0       | 10.0.12.1 | -   |         | [65002] | i      |
+|        | 192.168.2.0/24 | 0       | 10.0.12.1 | -   |         | [65002] | i      |
++--------+----------------+---------+-----------+-----+---------+---------+--------+
+2 received BGP routes : 0 used 0 valid
+```
+
+Reading the columns: `Status` is blank because neither route is valid (`*`), best (`>`), or used in the Forwarding Information Base (`u`); `Path-id` is `0` when `ADD-PATH` is not in use; `Next Hop` is `r2`'s peering IP (`10.0.12.1`); `MED` is `-` (none received) and `LocPref` is blank (not carried on eBGP); `AsPath` is `[65002]`; and `Origin` is `i` (IGP/locally originated).
+
+### What happened
+
+`export-local` matched `10.255.0.1/32` and `192.168.1.0/24` and placed them in `Adj-RIB-Out`, while `default-action reject` kept the peering link `10.0.12.0/31` out of BGP. `r2` did the mirror image, so both of AS 65002's prefixes arrived in `r1`'s `Adj-RIB-In`.
+
+The card below replays what the default-action did to the one route that policy didn't name.
+
+```show
+title: Only the named prefixes leave r1
+text: Simulated. export-local accepts two exact prefixes and rejects everything else.
+tables:
+  "r1: export-local result":
+    columns: [prefix, result]
+    rows:
+      - ["10.255.0.1/32", "-"]
+      - ["192.168.1.0/24", "-"]
+      - ["10.0.12.0/31", "-"]
+simulate:
+  - caption: Statement 10 matches the loopback and the LAN in prefix-set local, so both are accepted. They share every attribute, so one UPDATE carries both.
+    send: [{from: r1, to: r2, label: "UPDATE .1/32 + 192.168.1/24", color: "#2b8a3e"}]
+    tables: {"r1: export-local result": {set: [["10.255.0.1/32", "accept (stmt 10)"], ["192.168.1.0/24", "accept (stmt 10)"]]}}
+  - caption: The peering link 10.0.12.0/31 matches no statement, so default-action reject keeps it out of Adj-RIB-Out. r2 never hears of it.
+    send: [{from: r1, to: r2, label: "10.0.12.0/31", color: "#c92a2a", drop: "default-action reject"}]
+    tables: {"r1: export-local result": {set: [["10.0.12.0/31", "reject (default)"]]}}
+```
+
+Yet `r1` left their status flags blank: `0 used 0 valid`. The routes arrived safely, and then hit the inbound half of RFC 8212 — the subject of the next lab.
+
+<details class="deeper"><summary>Going deeper: `UPDATE` packing, MRAI, and SR Linux vs FRR origination</summary>
+
+A BGP `UPDATE` message separates path attributes from the list of prefixes, called **Network Layer Reachability Information (NLRI)** (RFC 4271 §4.3). Because `10.255.0.1/32` and `192.168.1.0/24` share the exact same `ORIGIN`, `AS_PATH`, and `NEXT_HOP`, `r1` packs both prefixes into a single `UPDATE` packet instead of sending two.
+
+**Prefix origination (SR Linux vs FRRouting (FRR)):** SR Linux evaluates BGP `export-policy` directly against active routes in the network-instance route table (similar to Junos), so matching `10.255.0.1/32` and `192.168.1.0/24` in `export-local` originates them into BGP with `ORIGIN i` without a separate `network` command. FRR requires routes to be explicitly originated via `network` or `redistribute` before outbound `route-map` policy runs.
+
+**Default MRAI:** RFC 4271 §10 recommends 30 s for eBGP peers; SR Linux 25.10 defaults `minimum-advertisement-interval` to `5` seconds.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: what each mandatory attribute really says on export</summary>
+
+**`ORIGIN`** is a one-byte code from BGP's early days: 0 (`i`, the route came from an interior
+protocol or a `network`-style origination), 1 (`e`, learned from the old EGP, now never seen) or 2
+(`?`, incomplete: redistributed from somewhere BGP can't vouch for). It means little today, but it
+still counts: best path prefers `i` over `e` over `?` when everything above it ties, so two copies
+of the same prefix originated in different ways can lose or win on it. SR Linux's export policy stamps `i` on routes it originates from the route table, as you saw; a policy action can set it to anything.
+
+**`AS_PATH`** grows only on eBGP. When r1 sends a route to r2, it puts its own ASN at the front
+(the *leftmost* position): r2 sees `65001`. If r2 passed the route to a third AS, that AS would
+see `65002 65001`. The rightmost ASN is always the **origin AS**, the network that first announced
+the prefix, and that is what route-origin validation checks in module 09. A route r1 originates
+itself has an empty `AS_PATH` inside AS 65001; SR Linux's `advertised-routes` shows the path as
+sent, `[65001]`, with the prepend already applied.
+
+**`NEXT_HOP`** on eBGP is normally the sender's own address on the session (RFC 4271 §5.1.3), here
+`10.0.12.0`. There is one exception worth knowing: if the route's real next hop is on the same
+subnet as the receiving peer, the sender may pass it on unchanged (**third-party next hop**). On a
+shared Internet exchange LAN, a route server must pass the `NEXT_HOP` on unmodified (RFC 7947
+§2.2.1), so you get the announcing member's router as next hop and traffic goes straight there
+instead of through the route server.
+
+**What goes out and what never does.** On eBGP, `LOCAL_PREF` is never sent, and a Multi-Exit
+Discriminator (MED) learned from another AS is never passed on to a third. A MED set by this
+router *is* sent to the direct eBGP neighbor; RFC 4451 §4.1 notes that speakers often derive it
+from their IGP metric to the next hop.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: export policy semantics, withdrawals and replacement</summary>
+
+**How SR Linux runs an export policy.** A `policy` is a list of numbered `statement`s, tried in
+order. The first statement whose `match` fits the route decides: `accept` or `reject` ends the
+evaluation (a statement can also just change attributes and let evaluation continue).
+A route that no statement matches gets the policy's `default-action`. A `prefix-set` entry is a
+prefix plus a `mask-length-range`: `exact` matches that one prefix and length only, while a range
+such as `24..32` also matches every more-specific prefix inside it up to /32. `exact` is what keeps
+a later, more-specific route (say, a `/25` carved out of the LAN) from leaking out under the same
+policy.
+
+**When you change a policy.** The router re-runs export policy and sends only the difference
+(you'll watch this in `bgp-policy-communities-valley-free`): new `UPDATE`s for routes that are now allowed, withdrawals for routes that no longer
+are. The session stays up.
+
+**Withdrawing and replacing.** To withdraw a route, a router lists just the prefix in the
+**Withdrawn Routes** field: no attributes are needed, because the receiver identifies the route by
+prefix and peer. To change a route's attributes it doesn't withdraw first: it simply sends a new
+`UPDATE` for the same prefix, and the receiver replaces the old copy (an **implicit withdraw**, RFC
+4271 §3.1). That is why one `UPDATE` can move traffic without a moment of "no route".
+
+**Packing, in practice.** Packing isn't free to achieve: the sender has to group prefixes by their
+exact attribute set before it can fill a message. FRR, for example, queues outgoing prefixes per
+update group under their shared attribute set (`struct bgp_advertise_attr` in its source), and a
+non-zero MRAI gives a router time to collect several prefixes for one message. A full table of about a million IPv4 routes travels in far
+fewer `UPDATE`s than prefixes, because many prefixes from the same origin share an attribute set.
+
+</details>
+
+```quiz
+question: "After Task 1, `r2`'s prefixes sit in `r1`'s `received-routes` with blank status flags. Where exactly are they stuck?"
+choices:
+  - text: "In `r2`'s Adj-RIB-Out, never sent"
+    why: "They were sent: they show up in `r1`'s `received-routes`, which is `r1`'s Adj-RIB-In for `r2`."
+  - text: "In `r1`'s Adj-RIB-In, because `r1` has no import policy"
+    correct: true
+    why: "RFC 8212 stops routes on an eBGP session with no import policy from entering Loc-RIB, so they're neither valid nor best."
+  - text: "In `r1`'s Loc-RIB, but not in its forwarding table"
+    why: "A route in Loc-RIB would show as valid and best (`*>`). Blank flags mean it never got past import."
+```
+
+```quiz
+question: "Why didn't `r1` advertise the peering link `10.0.12.0/31`, though it's a connected route?"
+choices:
+  - text: "BGP never advertises connected routes"
+    why: "It can: SR Linux's export policy originated the connected LAN `192.168.1.0/24` with ORIGIN i."
+  - text: "No statement in `export-local` matched it, so `default-action reject` kept it out"
+    correct: true
+    why: "The prefix-set names only the loopback and the LAN. Anything else falls through to the default action, reject."
+  - text: "`r2` filtered it on import"
+    why: "The prefix never reached `r2`: it isn't in `r1`'s `advertised-routes`, so it was stopped on `r1`'s side."
+```
+
+```quiz
+question: "When `r1` advertises `192.168.1.0/24` to `r2`, what does the AS_PATH contain, and why?"
+choices:
+  - text: "Empty, because the route starts in AS 65001"
+    why: "A route is empty only inside its own AS. Crossing eBGP, the sender adds its own ASN."
+  - text: "`65001`, added by `r1` as the route leaves its AS"
+    correct: true
+    why: "Each AS prepends its number on eBGP export. `r2` sees `[65002]` on its own routes in the same way."
+  - text: "`65001 65002`, both ends of the session"
+    why: "Only the ASes the route has crossed are listed. `r2` adds 65002 only if it passes the route on to another AS."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check bgp-ebgp-fundamentals-export-rib
+```
+
+## Security lens
+
+- An overly broad export policy (or redistributing connected routes without a prefix-set) leaks internal infrastructure prefixes like `10.0.12.0/31` — or worse, another provider's routes (a route leak).
+- Advertising point-to-point peering links exposes router interfaces directly to remote scanning and Distributed Denial of Service (DDoS) attacks.
+- Notice it: audit outbound announcements with `show network-instance default protocols bgp neighbor 10.0.12.1 advertised-routes ipv4`.
+- Stop it: always pair `export-policy` with explicit `exact` prefix-sets and `default-action policy-result reject` (and valley-free export policies in `bgp-policy-communities-valley-free`).
+
+## Further consideration
+
+1. Why did we explicitly exclude `10.0.12.0/31` from `export-local`? What happens to an Internet Service Provider's (ISP's) routing table and attack surface when operators advertise point-to-point peering links into BGP?
+2. How does packing multiple NLRIs into one `UPDATE` message depend on path attributes, and what happens to `UPDATE` packing when you attach a different community or Multi-Exit Discriminator (MED) to one prefix?
+
+## Reference
+
+- [RFC 4271 §3.2, §4.3, §5.1, §9](https://www.rfc-editor.org/rfc/rfc4271#section-3.2): BGP RIB model, UPDATE messages, well-known mandatory attributes, and loop detection
+- [RFC 8212 §4](https://www.rfc-editor.org/rfc/rfc8212#section-4): default eBGP export-reject behavior without explicit policy
+- [Nokia SR Linux 25.10 BGP & Routing Policy Documentation](https://documentation.nokia.com/srlinux/): `prefix-set`, `routing-policy`, and `export-policy` evaluation
+- [RFC 7947 §2.2.1](https://www.rfc-editor.org/rfc/rfc7947#section-2.2.1): route servers pass NEXT_HOP unmodified (Going deeper)
+- [RFC 4451 §4.1](https://www.rfc-editor.org/rfc/rfc4451#section-4.1): MED often derived from the IGP metric (Going deeper)
+- [FRR source, bgpd/bgp_advertise.h](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_advertise.h): outgoing advertisements grouped by attribute (Going deeper)
+- [RFC 4271 §3.1, §5.1.1–5.1.3](https://www.rfc-editor.org/rfc/rfc4271#section-5.1.1): implicit withdraw, ORIGIN, AS_PATH and NEXT_HOP rules on export (Going deeper)

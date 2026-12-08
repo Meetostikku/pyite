@@ -1,0 +1,28 @@
+title: "Pods: one network namespace, many containers"
+duration: 25
+summary: Find the pause container that holds a pod's network namespace, see two containers share it, follow the kubelet, containerd and the CNI plugin as they build it, and compare a pod that uses the node's own namespace.
+objectives:
+  - Show that a pod's containers share one network namespace held by the pause container
+  - Trace how the kubelet, containerd (through the CRI) and the CNI plugin create a pod's network, veth and address
+  - Contrast a hostNetwork pod with a normal pod
+
+checks:
+  - name: "Baseline: all three nodes are Ready"
+    node: cp
+    via: sh
+    cmd: kubectl get nodes --no-headers | awk '$2=="Ready"' | wc -l
+    regex: "^3$"
+    baseline: true
+    hint: k3s takes under a minute to start; read /var/log/k3s.log on cp, w1 and w2.
+  - name: "Task 1: pod duo's sidecar reaches its web container on 127.0.0.1"
+    node: cp
+    via: sh
+    cmd: kubectl exec duo -c sidecar -- wget -qO- -T2 http://127.0.0.1/
+    regex: "^duo"
+    hint: Create pod duo on w1 with two containers, web (httpd on port 80) and sidecar (sleep).
+  - name: "Task 2: pod hostnet on w1 has the node's own address"
+    node: cp
+    via: sh
+    cmd: "kubectl get pod hostnet -o jsonpath='{.spec.nodeName} {.status.podIP}'"
+    regex: "^w1 192\\.168\\.1\\.11$"
+    hint: Create pod hostnet on w1 with hostNetwork set to true.

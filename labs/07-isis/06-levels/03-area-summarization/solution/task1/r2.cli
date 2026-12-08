@@ -1,0 +1,1 @@
+set / network-instance default protocols isis instance core inter-level-propagation-policies level1-to-level2 summary-address 192.168.0.0/23

@@ -1,0 +1,20 @@
+title: "NAT and the firewall"
+duration: 25
+summary: Publish the DMZ web server on fw's public address with destination NAT, see that the filter only ever sees the translated packet, and forward a second port to SSH for one admin address.
+objectives:
+  - Place source NAT, destination NAT and the filter in the order a packet meets them
+  - Publish a DMZ server with a DNAT rule and allow it in the filter by its real (translated) address
+  - Read both directions of a translated connection in the conntrack table
+  - Explain why NAT is not a security control on its own
+
+checks:
+  - name: "Task 1: inet opens web's page on fw's public address"
+    node: inet
+    cmd: curl -s -m 3 http://203.0.113.1/
+    contains: "hello from web"
+    hint: Two pieces must agree, the DNAT rule in table ip fw_nat and an accept in the outside-to-DMZ chain. nft list ruleset on fw.
+  - name: "Task 2: inet reaches web's SSH on fw's port 2222"
+    node: inet
+    cmd: "timeout 3 bash -c 'cat </dev/tcp/203.0.113.1/2222' || echo 'no answer'"
+    contains: "web tcp/22"
+    hint: Look at conntrack -L on fw while you try. Does the DNAT happen, and does the filter accept the translated packet?

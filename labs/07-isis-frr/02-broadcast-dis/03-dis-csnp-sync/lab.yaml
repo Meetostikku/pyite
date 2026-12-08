@@ -1,0 +1,14 @@
+title: "How the DIS keeps the LAN in sync with CSNPs"
+duration: 15
+summary: Observe DIS-driven periodic CSNP flooding on the broadcast LAN and shorten r2's CSNP interval to 5 seconds.
+objectives:
+  - Explain why broadcast LANs replace per-LSP PSNP acknowledgments with periodic DIS CSNPs
+  - Tune the Level 2 CSNP interval on the DIS and verify non-DIS routers send zero CSNPs
+
+checks:
+  - name: "Task 1: r2 sends Level 2 CSNPs every 5 seconds on eth1"
+    node: r2
+    cmd: show isis interface eth1 json
+    jq: '.areas[0].circuits[] | select(.interface.name=="eth1") | .interface.levels[0]."cnsp-interval"'
+    equals: 5
+    hint: Check `show isis interface eth1` on r2; configure `isis csnp-interval 5 level-2` on eth1.

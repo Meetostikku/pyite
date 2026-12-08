@@ -1,0 +1,29 @@
+title: "Multi-tenant Extranet and the overlapping-prefix boundary"
+duration: 15
+summary: Add cust-b's non-overlapping Site 2 (192.168.20.0/24) to Shared Services while excluding its overlapping Site 1 (192.168.1.0/24), and verify strict tenant-to-tenant isolation.
+objectives:
+  - Explain why Route Distinguishers do not prevent overlapping-prefix collisions inside a single shared VRF
+  - Scope extranet RT export/import to pe2 VRF cust-b (192.168.20.0/24) only
+  - Verify h4 reaches Shared Services (172.16.100.10) while remaining completely isolated from tenant corp
+
+checks:
+  - name: "Task 1: h4 (cust-b site 2) reaches Shared Services (172.16.100.10)"
+    node: h4
+    via: sh
+    cmd: ping -c3 -W1 172.16.100.10
+    contains: " 0% packet loss"
+    hint: Check `show ip route vrf cust-b` on pe2 and `show ip route vrf shared` on pe3.
+
+  - name: "Task 1: pe3 VRF shared holds 192.168.1.0/24 (corp), 192.168.2.0/24 (corp), and 192.168.20.0/24 (cust-b)"
+    node: pe3
+    cmd: show ip route vrf shared json
+    jq: 'keys | map(select(startswith("192.168."))) | sort | join(",")'
+    equals: "192.168.1.0/24,192.168.2.0/24,192.168.20.0/24"
+    hint: Check `show ip route vrf shared` on pe3.
+
+  - name: "Task 1: pe2 VRF cust-b reaches Shared Services while staying isolated from corp (no 192.168.2.0/24)"
+    node: pe2
+    cmd: show ip route vrf cust-b json
+    jq: 'has("172.16.100.0/24") and (has("192.168.2.0/24") | not)'
+    equals: "true"
+    hint: Check `show ip route vrf cust-b` on pe2; VRF shared must only export 172.16.100.0/24 with RT 65000:900.

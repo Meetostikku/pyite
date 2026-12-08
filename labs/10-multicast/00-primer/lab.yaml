@@ -1,0 +1,12 @@
+type: reading
+title: "Multicast basics"
+level: intermediate
+duration: 15
+tags: [multicast, group-address, igmp, mld, pim, rpf, rendezvous-point, ssm, msdp]
+summary: Why one sender with many receivers needs its own kind of delivery, and the handful of ideas (groups, joining, trees, the RPF check, the rendezvous point) every lab in this module shows live.
+objectives:
+  - Explain why unicast and broadcast both fail for one sender and many receivers, and what multicast does instead
+  - Recognise IPv4 and IPv6 group addresses and how a group maps to an Ethernet MAC address
+  - Say what IGMP and MLD tell the local router, and how a router notices that the last receiver left
+  - Explain the RPF check and why multicast routing needs it to avoid loops
+  - Describe how PIM sparse mode builds a shared tree through a rendezvous point, then a shortest-path tree, and why source-specific multicast needs no rendezvous point

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Big-lab viewer · PYITE</title>
+<link rel="stylesheet" href="style.css?v=86">
+<link rel="stylesheet" href="viewer.css?v=14">
+<link rel="stylesheet" href="viewer-gen.css?v=1">
+<link rel="stylesheet" href="viewer-layers.css?v=2">
+<link rel="stylesheet" href="viewer-history.css?v=2">
+<link rel="stylesheet" href="viewer-runs.css?v=4">
+<link rel="stylesheet" href="viewer-timeline.css?v=6">
+<script src="prefs.js?v=43"></script>
+</head>
+<body class="viewer">
+<div class="vw">
+  <header>
+    <a class="home" href="/" title="PYITE home">PYITE</a>
+    <span class="lab-title" id="vTitle">loading…</span>
+    <span class="pill" id="vState">—</span>
+    <button class="pill" id="vReady" hidden title="Show the start-up checklist again"></button>
+    <span class="spacer"></span>
+    <span class="respill" id="vRes" title="VM resources: measuring…"></span>
+    <a id="vLabPage" class="btnlink" href="/" target="_blank" title="The lab page: workbook, terminals, checks">Lab page ↗</a>
+    <button class="icon" id="vDisplay" title="Display: theme and size">Aa</button>
+  </header>
+  <aside id="vSide">
+    <nav class="tabs" id="vTabs">
+      <button data-tab="startup">Start-up</button>
+      <button data-tab="flows">Flows</button>
+    </nav>
+    <div id="vSideBody"></div>
+  </aside>
+  <section id="vMain">
+    <div id="vMap">
+      <svg id="vSvg" xmlns="http://www.w3.org/2000/svg"><g id="vWorld"></g></svg>
+      <div class="maptools">
+        <button id="vFit" title="Fit the map (or the flow's path) to the window">Fit</button>
+        <button id="vOpenAll" title="Open every box">Open all</button>
+        <button id="vCloseAll" title="Close every box">Close all</button>
+        <button id="vLive" class="on" title="Show the links where the last capture saw this flow's real packets">Real path</button>
+      </div>
+      <div class="faultbar" id="vFaults" hidden></div>
+      <div class="fxcard" id="vFx" hidden></div>
+      <div class="tip" id="vTip" hidden></div>
+    </div>
+    <div class="controls" id="vControls">
+      <button id="vRestart" title="Back to the first hop (Home)">⏮</button>
+      <button id="vBack" title="Previous hop (←)">◀</button>
+      <button id="vPlay" class="primary" title="Capture this flow's real packets now and walk them hop by hop (L); click again to pause">● Live</button>
+      <button id="vFwd" title="Next hop (→)">▶|</button>
+      <span id="vHopLabel" class="muted"></span><span id="vSnap" class="muted"></span>
+      <span class="spacer"></span>
+      <label class="muted">Speed <select id="vSpeed"><option value="4">slow</option><option value="2.4" selected>normal</option><option value="1.4">fast</option></select></label>
+    </div>
+    <div id="vHop"></div>
+  </section>
+</div>
+<script src="viewer-gen.js?v=2"></script>
+<script src="viewer.js?v=26"></script>
+<script src="viewer-explain.js?v=5"></script>
+<script src="viewer-layers.js?v=2"></script>
+<script src="viewer-history.js?v=2"></script>
+<script src="viewer-runs.js?v=6"></script>
+<script src="viewer-timeline.js?v=12"></script>
+</body>
+</html>

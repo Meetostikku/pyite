@@ -1,0 +1,612 @@
+# Fast reroute: LFA, P-space, Q-space and TI-LFA
+
+When a backbone fiber is cut, a link-state Interior Gateway Protocol (IGP) such as Intermediate System to Intermediate System (IS-IS) must detect the outage, originate a new Link State Protocol Data Unit (LSP), flood it to every router in the area, run Shortest Path First (SPF) everywhere, and reprogram every Forwarding Information Base (FIB). Even on tuned routers, that network-wide loop takes hundreds of milliseconds — and if the link crosses an optical transponder that keeps physical carrier up, waiting for an IS-IS holdtime can take 30 seconds. **Internet Protocol (IP) Fast Reroute (IP-FRR)** solves this by letting the router directly next to the failed link — the **Point of Local Repair (PLR)** — pre-compute a loop-free backup path *before* anything breaks and switch to it locally the instant the failure is detected.
+
+## Why classic LFA fails on rings
+
+The simplest backup is a **Loop-Free Alternate (LFA, Request for Comments, RFC 5286)**: a directly connected neighbor `N` of the PLR `S` that can reach destination `D` without sending the packet back through `S`. RFC 5286 §3.1 expresses that requirement as a single distance check using the current IGP metrics:
+
+```text
+Distance(N, D)  <  Distance(N, S) + Distance(S, D)
+```
+
+Read it in plain English: neighbor `N`'s own shortest path to `D` must be strictly shorter than going from `N` back to `S` and then from `S` to `D`. If the inequality holds, `N` will never bounce the packet back to `S`, so `S` can safely forward to `N` during the failure window.
+
+### Worked example on an asymmetric ring
+
+Consider a six-router ring (`r1–r2–r3–r4–r5–r6–r1`) where every link has metric `10` except `r4–r5`, which has metric `100` to keep normal traffic on the north side (`r1–r2–r3`).
+
+Suppose link `r1–r2` fails and PLR `r1` wants a backup path to `r3`. Its only alternate neighbor is `r6`:
+
+- `Distance(r6, r1)` = `10` (direct link `r6–r1`)
+- `Distance(r1, r3)` = `20` (north path `r1–r2–r3`)
+- `Distance(r6, r3)` = `min(30 via r1–r2–r3, 120 via r5–r4–r3)` = `30`
+
+Plug those numbers into the LFA inequality: `30 < 10 + 20` → `30 < 30`, which is **false**. Because `r6` has not yet heard that `r1–r2` failed, `r6`'s shortest path to `r3` still goes through `r1`. If `r1` hands packets for `r3` to `r6`, `r6` hands them right back to `r1` — a forwarding **micro-loop**. On this ring, classic LFA gives **0% loopback coverage**.
+
+<details class="deeper"><summary>Going deeper: the other two LFA inequalities, and why LFA coverage depends on shape</summary>
+
+RFC 5286 defines three checks, each stricter than the last. `S` is the PLR, `N` the candidate
+neighbour, `E` the primary next hop, `D` the destination.
+
+| Check | Inequality | What it guarantees |
+|---|---|---|
+| Loop-free (§1, §3.1) | `D(N,D) < D(N,S) + D(S,D)` | `N` won't send the packet straight back to `S` |
+| Downstream path (§1) | `D(N,D) < D(S,D)` | `N` is strictly closer to `D`, so no chain of repairs can loop |
+| Node-protecting (§3.2) | `D(N,D) < D(N,E) + D(E,D)` | `N`'s path avoids the whole router `E`, not only the link |
+
+Worked example on a square `S–N–D–E–S`, metric 10 everywhere: `D(N,D)=10`, `D(N,S)=10`,
+`D(S,D)=20`. Loop-free: `10 < 30`, true. Node-protecting: `10 < D(N,E) + D(E,D) = 20 + 10`, true.
+On the asymmetric ring every inequality fails, because the only alternate neighbour's best path
+runs back through the PLR. RFC 6571 analyses where plain LFA is enough: common dual-homed access designs (triangle, full
+mesh, square) are protected in most cases, while coverage in the eleven real backbones it studied
+ranged from 67% to 99% of prefixes. Rings like this one are where plain LFA most visibly fails.
+
+</details>
+
+Step through the worked example: what happens if r1 hands its packets for r3 to r6 the moment r1–r2 fails.
+
+```show
+title: r6 fails the LFA test and bounces the packet back
+text: Step through the LFA inequality on the asymmetric ring, then the micro-loop it predicts.
+simplifies: Metric 10 everywhere except r4–r5 (100). Only r1 knows about the failure; the flood to the other routers has not happened yet.
+stage:
+  nodes:
+    r1: {at: [60, 130], label: PLR}
+    r2: [230, 30]
+    r3: {at: [450, 30], label: destination}
+    r4: [620, 130]
+    r5: [450, 230]
+    r6: [230, 230]
+  links:
+    - {r1-r2: "10"}
+    - {r2-r3: "10"}
+    - {r3-r4: "10"}
+    - {r4-r5: "100"}
+    - {r5-r6: "10"}
+    - {r6-r1: "10"}
+tables:
+  "LFA check for r6 (destination r3)":
+    columns: [term, cost]
+    rows: []
+simulate:
+  - caption: Before the failure r1 reaches r3 via r2 at cost 20. r1 precomputes whether its only other neighbour, r6, is a Loop-Free Alternate.
+    tables: {"LFA check for r6 (destination r3)": {set: [["Distance(r6, r3)", "30 (via r1)"], ["Distance(r6, r1) + Distance(r1, r3)", "10 + 20 = 30"], ["30 < 30?", "false: not an LFA"]]}}
+  - caption: The r1–r2 link fails. If r1 forwarded packets for r3 to r6 anyway, r6, which has not yet heard of the failure, would follow its own shortest path, back through r1.
+    links: {r1:r2: down}
+    ports: {r1:r2: {text: down, tone: muted}}
+    send: [{path: [r1, r6], label: "for r3", color: "#e8590c"}]
+  - caption: r6 sends it straight back out its link facing r1. The packet loops between r1 and r6 until its TTL runs out. Classic LFA gives 0% coverage here.
+    send: [{path: [r6, r1], label: "for r3", color: "#e8590c", drop: "micro-loop"}]
+```
+
+```quiz
+question: "With metric 10 on every link except r4–r5 (100), why does r6 fail the LFA inequality for destination r3?"
+choices:
+  - text: "r6's shortest path to r3 (30) is not strictly shorter than going via r1 (10 + 20 = 30); in fact it goes via r1"
+    correct: true
+    why: "The inequality is strict. A tie means r6 may route through r1, so r1 can't trust it not to send the packet back."
+  - text: "r6 is two hops from r3"
+    why: "Hop count doesn't matter; an LFA can be any number of hops from the destination, as long as its shortest path avoids the PLR."
+  - text: "r6 is not in Q-space because it is too far from r3"
+    why: "Being outside Q-space is the same finding, but the reason is the direction of r6's shortest path, not distance."
+```
+
+```quiz
+question: "If the r4–r5 metric were 10 instead of 100, would r6 become an LFA for r3?"
+choices:
+  - text: "Yes: the path via r5 and r4 becomes as cheap as going back through r1"
+    why: "As cheap is not enough. r6–r5–r4–r3 costs 30, equal to 10 + 20 via r1, and the inequality needs strictly shorter."
+  - text: "No: r6–r5–r4–r3 costs 30, which ties with going back through r1 (30), and an LFA needs a strictly shorter path"
+    correct: true
+    why: "A tie is not enough: with equal-cost paths r6 may still use r1. The ring would need fewer hops on the far side for r6 to qualify."
+  - text: "Yes: lowering any metric always creates an LFA"
+    why: "Coverage depends on the whole topology; in rings LFAs are often missing whatever the metrics."
+```
+
+## P-space, Extended P-space, Q-space and Remote LFA
+
+When no adjacent neighbor is loop-free, the PLR can tunnel packets deeper into the network to a router that *is* loop-free. Two sets of routers define where it is safe to tunnel (RFC 7490):
+
+- **P-space `P(S, link S–E)`:** Every router that PLR `S` can reach via its normal shortest paths *without* crossing the failed link `S–E`.
+- **Extended P-space `P'(S, link S–E)`:** P-space plus every router reachable by any neighbor `N` of `S` (other than `E`) without crossing `S–E`. Because `S` can simply hand a packet to neighbor `N` on the direct link `S–N`, any router in `N`'s P-space is reachable from `S` with one hop plus normal SPF.
+- **Q-space `Q(D, link S–E)`:** Every router whose own normal shortest path to destination `D` does *not* cross the failed link `S–E`. A router computes Q-space by running a **reverse SPF** rooted at `D` (walking edges backwards from `D` and stopping at `S–E`).
+
+Any router that belongs to **both** Extended P-space and Q-space is a **P-space and Q-space intersection (PQ) node** (`P' ∩ Q`). **Remote LFA (rLFA, RFC 7490)** builds one tunnel (a Label Distribution Protocol, LDP, path or a single Segment Routing Node Segment Identifier, SID) from `S` to a PQ node, which may be many hops away: the packet travels safely through P-space to the PQ node, emerges in Q-space, and follows normal shortest-path forwarding to `D`.
+
+On our asymmetric ring for `r1 → r3` with `r1–r2` failed:
+
+- `Extended-P(r1, r1–r2)` = `{r6, r5}` (`r6` reaches `r5` at cost `10`; `r5` does not reach `r4` over the metric-100 link because `r5 → r6 → r1 → r2 → r3 → r4` costs `50 < 100`).
+- `Q(r3, r1–r2)` = `{r2, r3, r4}` (`r4` reaches `r3` at cost `10`; `r5` does not, because `r5`'s pre-convergence path to `r3` goes north via `r6–r1–r2` at cost `40 < 110`).
+- Intersection `P' ∩ Q` = `{r6, r5} ∩ {r2, r3, r4}` = **empty (`∅`)**.
+
+Because P-space and Q-space do not overlap, no PQ node exists, and Remote LFA also gives **0% loopback coverage**.
+
+Step through the two computations on the same ring and see why they never meet.
+
+```show
+title: Extended P-space and Q-space don't meet
+text: Step through r1 building its Extended P-space, then the reverse SPF from r3.
+simplifies: Same ring and metrics. The sets are built in steps here; a router computes them inside its SPF runs.
+stage:
+  nodes:
+    r1: {at: [60, 130], label: PLR}
+    r2: [230, 30]
+    r3: {at: [450, 30], label: destination}
+    r4: [620, 130]
+    r5: [450, 230]
+    r6: [230, 230]
+  links:
+    - {r1-r2: "10"}
+    - {r2-r3: "10"}
+    - {r3-r4: "10"}
+    - {r4-r5: "100"}
+    - {r5-r6: "10"}
+    - {r6-r1: "10"}
+start:
+  ports: {r1:r2: {text: protected, tone: warn}}
+tables:
+  "Sets for link r1–r2, destination r3":
+    columns: [set, members]
+    rows: []
+simulate:
+  - caption: P-space holds the routers r1 reaches on shortest paths that avoid r1–r2. r6 costs 10, r5 costs 20. r4 is cheaper via r2 and r3 (30) than via r5 (120), so it is out.
+    tables: {"Sets for link r1–r2, destination r3": {set: [["P(r1)", "r6, r5"]]}}
+  - caption: Extended P-space adds what r1's other neighbour, r6, reaches without the link. r6's own path to r4 also runs through r1 and r2, so nothing new is added.
+    tables: {"Sets for link r1–r2, destination r3": {set: [["P'(r1)", "r6, r5"]]}}
+  - caption: Q-space comes from a reverse SPF rooted at r3. r2 and r4 reach r3 directly. r5's shortest path (40) runs via r6, r1 and r2, across the protected link, so it is out.
+    tables: {"Sets for link r1–r2, destination r3": {set: [["Q(r3)", "r2, r3, r4"]]}}
+  - caption: The intersection is empty, so there is no PQ node to tunnel to. Remote LFA has nothing to target, and coverage stays at 0%.
+    tables: {"Sets for link r1–r2, destination r3": {set: [["P' ∩ Q", "empty"]]}}
+```
+
+```quiz
+question: "Remote LFA tunnels packets to one PQ node. Why can't it protect r1–r2 for r3 on this ring?"
+choices:
+  - text: "No router is in both Extended P-space {r6, r5} and Q-space {r2, r3, r4}"
+    correct: true
+    why: "A PQ node must be reachable from r1 without the link and must reach r3 without it. Here the two sets don't overlap."
+  - text: "Remote LFA needs LDP, which isn't running"
+    why: "Remote LFA can use a Segment Routing Node-SID as its tunnel; the problem is the empty intersection."
+  - text: "r5 is a PQ node but too far away"
+    why: "r5 is in P-space but not Q-space: its shortest path to r3 crosses r1–r2."
+```
+
+```quiz
+question: "Q-space is computed with a reverse SPF rooted at the destination. Why reverse?"
+choices:
+  - text: "Q-space asks how each router reaches r3, so the tree must be built from r3 backwards along links into r3"
+    correct: true
+    why: "P-space is about paths out of the PLR; Q-space is about paths into the destination, so it uses the reverse direction of each link."
+  - text: "Because SPF can only run from the destination"
+    why: "SPF can run from any root; the PLR runs a forward one for P-space."
+  - text: "To save CPU"
+    why: "It's about which paths are being asked about, not cost."
+```
+
+## TI-LFA: bridging P-space to Q-space on the post-convergence path
+
+**Topology-Independent Loop-Free Alternate (TI-LFA, RFC 9855)** removes the topology limit completely using Segment Routing over Multiprotocol Label Switching (SR-MPLS). Instead of searching for an arbitrary loop-free detour, the PLR performs three steps (RFC 9855 §4–§6):
+
+1. **Compute the post-convergence shortest path:** Remove the failed link `r1–r2` from the Link-State Database (LSDB) and run SPF from `r1`. On our ring, the post-convergence path to `r3` is `r1 → r6 → r5 → r4 → r3`.
+2. **Locate the boundary between P-space and Q-space along that path:** Walk the post-convergence path forward from `r1`. The farthest router still in Extended P-space is `r5` (the **P-node**). The first router in Q-space is `r4` (the **Q-node**).
+3. **Encode a minimal repair list (RFC 9855 §5):**
+   - If a direct neighbor is already in Q-space: **0 extra SIDs** (classic LFA case, §5.1).
+   - If a single router is in both P-space and Q-space (a PQ node): **1 SID**, that PQ node's Node-SID (§5.2).
+   - If the P-node and Q-node are adjacent (`r5` and `r4`): **2 repair SIDs** — the P-node's Node-SID (`16005`) plus the P-node's local Adjacency-SID (`Adj-SID(r5→r4)`) across the bridge link (§5.3).
+   - Prepend that repair list ahead of the destination's active Node-SID (`16003`, §6.1). As the packet crosses `r6`, Penultimate Hop Popping (PHP) strips `16005` so `r5` immediately executes `Adj-SID(r5→r4)`.
+
+```mermaid
+flowchart LR
+  R1["r1 (PLR)<br/>PUSH 16005 · Adj · 16003"] --> R6["r6 (P-space)<br/>PHP 16005"]
+  R6 --> R5["r5 (P-node)<br/>POP Adj → eth1"]
+  R5 -->|"metric 100"| R4["r4 (Q-node)<br/>PHP 16003"]
+  R4 --> R3["r3 (Dest)<br/>IPv4 lookup"]
+```
+
+Step through the three-label repair stack on the ring, label by label.
+
+```show
+title: TI-LFA repairs r1–r2 with 16005 · Adj(r5→r4) · 16003
+text: Step through the repair path from the moment r1–r2 fails until IS-IS has converged.
+simplifies: Same ring and metrics, with SRGB base 16000. The Adj-SID is shown by name, since r5 picks its own value.
+stage:
+  nodes:
+    r1: {at: [60, 130], label: PLR}
+    r2: [230, 30]
+    r3: {at: [450, 30], label: destination}
+    r4: [620, 130]
+    r5: [450, 230]
+    r6: [230, 230]
+  links:
+    - {r1-r2: "10"}
+    - {r2-r3: "10"}
+    - {r3-r4: "10"}
+    - {r4-r5: "100"}
+    - {r5-r6: "10"}
+    - {r6-r1: "10"}
+start:
+  ports:
+    r1:r2: {text: primary, tone: ok}
+    r1:r6: {text: repair ready, tone: info}
+tables:
+  "Label stack (top first)":
+    columns: [label, meaning]
+    rows: []
+simulate:
+  - caption: The r1–r2 link fails. r1 installs no new computation; it pushes its precomputed repair stack ahead of 16003 and sends the packet out its link facing r6.
+    links: {r1:r2: down}
+    ports: {r1:r2: {text: down, tone: muted}, r1:r6: {text: repair in use, tone: ok}}
+    tables: {"Label stack (top first)": {set: [["16005", "P-node r5"], ["Adj(r5→r4)", "bridge to Q-node"], ["16003", "destination r3"]]}}
+    send: [{path: [r1, r6], label: "16005·Adj·16003", color: "#e8590c"}]
+  - caption: r6 is the penultimate hop for r5, so it pops 16005. r5 receives the packet with its own Adj-SID on top.
+    send: [{path: [r6, r5], label: "Adj·16003", color: "#e8590c"}]
+    tables: {"Label stack (top first)": {del: ["16005"]}}
+  - caption: r5 pops its Adj-SID and transmits out the metric-100 link facing r4, a link its own SPF would never choose.
+    send: [{path: [r5, r4], label: "16003", color: "#e8590c"}]
+    tables: {"Label stack (top first)": {del: ["Adj(r5→r4)"]}}
+  - caption: r4 is in Q-space and penultimate for r3, so it pops 16003. r3 receives plain IPv4.
+    send: [{path: [r4, r3], label: "IP", color: "#e8590c"}]
+    tables: {"Label stack (top first)": {del: ["16003"]}}
+  - caption: Once IS-IS converges, r1's normal path to r3 is this same path, so r1 just swaps the repair stack for plain 16003 on the same interface. Traffic never moves twice.
+    ports: {r1:r6: {text: "primary · 16003", tone: ok}}
+```
+
+```quiz
+question: "Why does the repair stack for r3 have 16005 on top rather than r4's Node-SID 16004?"
+choices:
+  - text: "A packet carrying 16004 would, at r6 and r5, still follow pre-failure paths to r4 that run through r1–r2"
+    correct: true
+    why: "Before they hear of the failure, r6 and r5 reach r4 the cheap way round, across the dead link. 16005 is safe because r5 is in P-space; the Adj-SID then forces the crossing."
+  - text: "16004 is outside the SRGB"
+    why: "16004 is r4's ordinary Node-SID inside the SRGB; the issue is the path it would follow."
+  - text: "r4 has no Adj-SID"
+    why: "The repair needs r5's Adj-SID, not r4's; and every router allocates Adj-SIDs."
+```
+
+```quiz
+question: "Which router removes 16005 from the repair stack?"
+choices:
+  - text: "r6, the penultimate hop for r5"
+    correct: true
+    why: "With default flags, PHP happens one hop before r5, so r5 receives the packet with its Adj-SID already on top."
+  - text: "r5, because it is r5's SID"
+    why: "That would be Ultimate-Hop Popping, which needs the no-PHP flag; by default r6 pops it."
+  - text: "r1, once the packet is sent"
+    why: "r1 pushes 16005; removing it there would make the repair pointless."
+```
+
+<details class="deeper"><summary>Going deeper: when P and Q are far apart, and how short the stack really stays</summary>
+
+The ring needs only one Adj-SID because the P-node `r5` and Q-node `r4` are neighbours. When they
+are not, RFC 9855 §5.4 tells the PLR to encode the explicit path between them, hop by hop, with
+Adj-SIDs or Node-SIDs that are safe on the post-convergence path.
+
+RFC 9855 §5 gives an example: a PLR `S` protects destination `D` against the failure of node `N1`.
+P-space meets the post-convergence path at `R1`, Q-space meets it at `R3`, and the path between
+them runs over two expensive links `R1–R2–R3`. The repair list is `<Node-SID(R1), Adj-SID(R1→R2),
+Adj-SID(R2→R3)>` plus the destination's SID.
+
+The RFC's Appendix B reports how long repair lists get across real networks: in most topologies
+the great majority of repairs need zero, one or two SIDs. Long stacks are rare, but a single long
+one is enough to break a hardware platform with a small Maximum SID Depth (MSD, the most labels it
+can push at once), so check the worst case, not the average.
+
+**Protecting an Adj-SID.** If the packet's active segment is itself an Adj-SID over the failed link
+(for example an SR Policy that pins `r1→r2`), RFC 9855 §6.2 says the PLR repairs it toward the
+neighbour at the far end of that link, then lets the rest of the stack carry on.
+
+</details>
+
+Notice the two huge advantages of TI-LFA:
+
+- **100% coverage in any symmetric or asymmetric topology**, because any connected graph with a post-convergence path can be bridged with at most a short stack of Node-SIDs and Adj-SIDs.
+- **Zero double-shift during convergence:** traffic moves immediately onto the exact path it will use *after* IS-IS finishes converging. When the rest of the network finally updates its FIBs, `r1` simply replaces the 3-label repair stack with the single normal label `16003` on the exact same interface (`eth2`).
+
+## Link protection vs node protection
+
+Link-protecting TI-LFA assumes only the cable `r1–r2` broke while router `r2` itself is still alive. If `r2` crashes or reboots, any repair path that still relies on `r2` fails. **Node protection** (RFC 9855 §4; RFC 5286 §3.2) removes the entire adjacent router `r2` and *all* of its links from both the post-convergence SPF and the Q-space computation.
+
+There is one unavoidable exception: `r2`'s own loopback (`10.255.0.2/32`) can never be protected against `r2` dying. If you enable strict node protection alone, `r2`'s loopback becomes **unprotected** even against a simple `r1–r2` cable cut. Pairing node protection with **`link-fallback`** instructs the PLR to compute a node-protecting repair stack for every prefix *beyond* `r2`, and fall back to link protection for `r2`'s own prefixes — preserving 100% coverage.
+
+Step through node protection with link-fallback when r1 must protect traffic for r3 and for r2's own loopback.
+
+```show
+title: Node protection, and the one prefix it can't cover
+text: Step through r2 crashing, then the fallback that still protects r2's loopback against a cable cut.
+simplifies: Same ring. Repair stacks are summarised by their path; the labels follow the TI-LFA card above.
+stage:
+  nodes:
+    r1: {at: [60, 130], label: PLR}
+    r2: [230, 30]
+    r3: {at: [450, 30], label: destination}
+    r4: [620, 130]
+    r5: [450, 230]
+    r6: [230, 230]
+  links:
+    - {r1-r2: "10"}
+    - {r2-r3: "10"}
+    - {r3-r4: "10"}
+    - {r4-r5: "100"}
+    - {r5-r6: "10"}
+    - {r6-r1: "10"}
+tables:
+  "r1 repairs (node-protection link-fallback)":
+    columns: [destination, repair avoids, path]
+    rows:
+      - ["r3 10.255.0.3", "all of r2", "r6, r5, r4, r3"]
+      - ["r2 10.255.0.2", "only the link", "r6, r5, r4, r3, r2"]
+simulate:
+  - caption: Router r2 itself crashes, taking both of its links down. A repair that assumed only the cable broke and still passed through r2 would fail.
+    links: {r1:r2: down, r2:r3: down}
+    ports: {r1:r2: {text: r2 dead, tone: bad}}
+  - caption: The node-protecting repair for r3 was computed with r2 and all its links removed, so it still works.
+    send: [{path: [r1, r6, r5, r4, r3], label: "repair to r3", color: "#2b8a3e"}]
+  - caption: Nothing can reach r2's own loopback if r2 is dead. Without link-fallback that prefix would be left unprotected even for a cable cut. With it, r1 keeps a link-protecting repair for 10.255.0.2, useful when only the cable fails.
+    links: {r2:r3: up}
+    ports: {r1:r2: {text: cable cut, tone: warn}}
+    send: [{path: [r1, r6, r5, r4, r3, r2], label: "repair to r2", color: "#2b8a3e"}]
+```
+
+```quiz
+question: "Why can node protection never protect r2's own loopback 10.255.0.2?"
+choices:
+  - text: "If r2 is dead, there is no path to its loopback at all"
+    correct: true
+    why: "Node protection assumes the whole router is gone, and a dead router's own address can't be reached. link-fallback covers the cable-cut case."
+  - text: "Loopbacks are never protected by TI-LFA"
+    why: "Loopbacks of non-adjacent routers, like r3's, are protected normally."
+  - text: "Because the repair stack would be too deep"
+    why: "Depth is not the problem; no path exists if r2 itself is dead."
+```
+
+## Triggering failover: BFD state machine and timers
+
+Pre-computing a repair stack only helps if the PLR detects the failure quickly. On links that pass through switches, optical transponders, or virtual bridges, a failure at the far end does not drop local physical carrier, so IS-IS waits for its holdtime (`Hello interval × Holddown count`, 30 seconds by default in Free Range Routing, FRR).
+
+**Bidirectional Forwarding Detection (BFD, RFC 5880)** solves this by exchanging small (24-byte) control packets in User Datagram Protocol (UDP) to port `3784`, at an interval both ends configure and negotiate (FRR's default is 300 ms). Single-hop BFD enforces **Generalized TTL Security Mechanism (GTSM, RFC 5881 §5)**: packets are sent with IP Time to Live (TTL) = `255` and any packet arriving with `TTL < 255` is dropped, preventing off-link spoofing.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Down
+  Down --> Init: Receive Down from peer
+  Init --> Up: Receive Init or Up from peer
+  Down --> Up: Receive Init from peer
+  Up --> Down: Detection timer expires<br/>or receive Down
+```
+
+Every BFD control packet carries the same 24-byte mandatory section (RFC 5880 §4.1). Both ends
+pick a **discriminator**, a random 32-bit session number, and echo the peer's back in **Your
+Discriminator**: that is how a router matches an incoming packet to a session.
+
+```figure
+type: header
+title: BFD Control packet, mandatory section (RFC 5880 §4.1)
+fields:
+  - {name: Version, short: Vers, bits: 3, value: 1, about: "BFD version 1"}
+  - {name: Diagnostic, short: Diag, bits: 5, about: "Why the session last went down, e.g. 1 = detection time expired"}
+  - {name: State, short: Sta, bits: 2, highlight: true, about: "0 AdminDown, 1 Down, 2 Init, 3 Up"}
+  - {name: Poll, short: P, bits: 1, about: "Asks the peer to confirm a parameter change"}
+  - {name: Final, short: F, bits: 1, about: "Answers a Poll"}
+  - {name: Control Plane Independent, short: C, bits: 1, about: "BFD doesn't share fate with the control plane, for example because it runs on line-card hardware"}
+  - {name: Authentication Present, short: A, bits: 1, about: "An authentication section follows"}
+  - {name: Demand, short: D, bits: 1, about: "Demand mode: stop periodic packets"}
+  - {name: Multipoint, short: M, bits: 1, about: "Reserved, sent as zero"}
+  - {name: Detect Mult, bits: 8, value: 3, highlight: true, about: "Missed packets before the peer declares the session down"}
+  - {name: Length, bits: 8, value: 24, about: "Packet length in bytes"}
+  - {name: My Discriminator, bits: 32, about: "This end's session ID"}
+  - {name: Your Discriminator, bits: 32, about: "The peer's session ID, 0 until learned"}
+  - {name: Desired Min TX Interval, bits: 32, highlight: true, about: "Microseconds"}
+  - {name: Required Min RX Interval, bits: 32, highlight: true, about: "Microseconds"}
+  - {name: Required Min Echo RX Interval, bits: 32, about: "0 if echo mode is not supported"}
+```
+
+Each router advertises three timer parameters (RFC 5880 §6.8):
+
+- **`Desired Min TX Interval`:** fastest transmit (TX) rate this router wants to send BFD packets (e.g., `100 ms`).
+- **`Required Min RX Interval`:** fastest receive (RX) rate this router is willing to receive BFD packets (e.g., `100 ms`).
+- **`Detect Mult`:** number of consecutive missed packets before declaring the peer dead (e.g., `3`).
+
+The actual sending interval from `r1` to `r2` is `max(r1.Desired_Min_TX, r2.Required_Min_RX)`, and `r2`'s **Detection Time** is `r1.Detect_Mult × max(r2.Required_Min_RX, r1.Desired_Min_TX)` (RFC 5880 §6.8.4). With `100 ms` TX/RX and multiplier `3` on both ends, either router detects a silent link cut in **300 ms** and immediately signals IS-IS and the forwarding plane to activate the TI-LFA backup stack.
+
+<details class="deeper"><summary>Going deeper: slow start, Poll/Final, diagnostics and echo mode</summary>
+
+**Slow until Up.** While a session is not Up, a router must send no faster than once per second
+(RFC 5880 §6.8.3). Only once both ends reach Up do the fast timers apply. That is why a new session
+takes a second or two to come up, and why "BFD up" in `show` output is the moment protection starts.
+
+**Changing timers safely.** A router that wants to change its intervals sets the **Poll** bit and
+keeps the old timers until the peer answers with **Final**. Nobody declares a false failure
+because the two ends briefly disagreed (RFC 5880 §6.5, §6.8.3).
+
+**Diagnostic codes** tell you why a session died, in the packet and in `show bfd peers`:
+
+| Code | Meaning | Typical cause |
+|---|---|---|
+| 0 | No Diagnostic | session is healthy |
+| 1 | Control Detection Time Expired | the peer went silent: link cut, peer's processor stalled |
+| 3 | Neighbor Signaled Session Down | the peer saw a problem and told us |
+| 7 | Administratively Down | someone shut the session |
+
+**Echo mode** (RFC 5880 §6.4; port 3785 in RFC 5881 §4): a router sends packets addressed to itself, and
+the neighbour simply forwards them back in its data plane, so the test doesn't depend on the
+neighbour's control-plane processor. FRR supports it on single-hop sessions.
+
+**Implementations.** Free Range Routing (FRR)'s `bfdd` (FRR BFD documentation, docs.frrouting.org) defaults to 300 ms transmit, 300 ms receive and a multiplier
+of 3, so 900 ms detection; IS-IS registers with `bfdd` and tears the adjacency down when the
+session goes Down. Software BFD on a busy processor can miss its own deadlines and declare a healthy
+neighbour down. How short an interval is safe depends on the platform: whether BFD runs in software
+on the main processor or is offloaded to line-card hardware, how loaded that processor is, and, for
+virtual routers, the hypervisor's scheduling. Vendors publish supported minimums per platform and
+software release; test before you shorten timers.
+
+</details>
+
+Step through a BFD session between r1 and r2 coming up, then detecting a silent failure.
+
+```show
+title: BFD three-way handshake and a 300 ms detection
+text: Step through the Down, Init and Up states, then three missed packets.
+simplifies: Two routers with 100 ms intervals and multiplier 3 on both ends. Periodic packets are drawn once per step.
+stage:
+  nodes:
+    r1: [60, 120]
+    r2: [400, 120]
+  links: [r1-r2]
+start:
+  ports: {r1:r2: {text: Down, tone: muted}, r2:r1: {text: Down, tone: muted}}
+simulate:
+  - caption: Both ends start Down and send BFD control packets on UDP port 3784 with TTL 255, saying State Down.
+    send:
+      - {from: r1, to: r2, label: "BFD Down", color: "#1c7ed6"}
+      - {from: r2, to: r1, label: "BFD Down", color: "#1c7ed6"}
+    ports: {r1:r2: {text: Init, tone: warn}, r2:r1: {text: Init, tone: warn}}
+  - caption: Each side has heard Down from its peer, so it moves to Init and says so. Hearing Init, each moves to Up.
+    send:
+      - {from: r1, to: r2, label: "BFD Init", color: "#1c7ed6"}
+      - {from: r2, to: r1, label: "BFD Init", color: "#1c7ed6"}
+    ports: {r1:r2: {text: Up, tone: ok}, r2:r1: {text: Up, tone: ok}}
+  - caption: The session is Up. Packets flow every 100 ms in each direction, and IS-IS registers with BFD for this neighbour.
+    send:
+      - {from: r1, to: r2, label: "BFD Up", color: "#2b8a3e"}
+      - {from: r2, to: r1, label: "BFD Up", color: "#2b8a3e"}
+  - caption: Something between them fails silently; carrier stays up. r2's packets stop arriving. After 3 × 100 ms = 300 ms without one, r1 declares the session Down.
+    send: [{from: r2, to: r1, label: "BFD Up", color: "#2b8a3e", drop: "lost"}]
+    ports: {r1:r2: {text: "Down · 300 ms", tone: bad}}
+  - caption: BFD tells IS-IS and the forwarding plane at once, and r1 switches to its TI-LFA repair, long before the 30-second IS-IS holdtime would have expired.
+```
+
+```quiz
+question: "r1 asks for 100 ms receive intervals; r2 wants to transmit every 200 ms, multiplier 3. How long until r1 notices r2 went silent?"
+choices:
+  - text: "600 ms: r2 sends every max(200, 100) = 200 ms, and r1 waits 3 intervals"
+    correct: true
+    why: "The sending interval is the slower of the sender's desired TX and the receiver's required RX. Detection time is the multiplier times that interval."
+  - text: "300 ms, because r1 configured 100 ms"
+    why: "r1 can't force r2 to send faster than r2 wants; the slower of the two values wins."
+  - text: "30 seconds, the IS-IS holdtime"
+    why: "That's what happens without BFD; BFD detects in hundreds of milliseconds."
+```
+
+```quiz
+question: "Why do single-hop BFD packets carry TTL 255, with anything lower dropped?"
+choices:
+  - text: "A packet with TTL 255 can only have come from a directly connected sender, so off-link spoofers can't fake BFD"
+    correct: true
+    why: "Every router hop decrements TTL. An attacker further away can't make a packet arrive with 255 (GTSM)."
+  - text: "To make sure BFD packets reach distant routers"
+    why: "Single-hop BFD is meant to go exactly one hop; the TTL check is a security measure."
+  - text: "Because BFD runs over MPLS"
+    why: "Single-hop BFD runs over UDP and IP directly on the link."
+```
+
+## What goes wrong and how you see it
+
+- **Maximum SID Depth (MSD) limits (RFC 8491):** Every platform can push only a limited number of MPLS labels, and it advertises that number as its Base MPLS Imposition MSD; the value depends on the hardware and software release, so read it from the advertisement rather than assuming one. If a TI-LFA repair stack plus service labels exceeds the router's MSD, the router cannot install the backup and marks the prefix `Unprotected` in its fast-reroute summary.
+- **Missing `link-fallback`:** Enabling node protection without `link-fallback` leaves every adjacent neighbor's loopback unprotected; the fast-reroute summary immediately drops below `100%`.
+- **Restoration micro-loops:** TI-LFA eliminates micro-loops when a link *fails*, because the repair stack forces packets onto the post-convergence path immediately. When the failed link *comes back up*, however, `r1` may switch traffic back to `r1–r2` before `r6` and `r5` finish updating their FIBs, causing a brief transient loop unless **Segment Routing micro-loop avoidance** (a short-lived explicit detour during restoration) is also enabled.
+
+Step through a restoration micro-loop: the failed link comes back, and two routers update their FIBs at different moments.
+
+```show
+title: A micro-loop when r1–r2 comes back up
+text: Step through r5 updating before r6 after the link is restored.
+simplifies: Same ring. FIB update order is chosen to show the loop; real update times differ by tens of milliseconds.
+stage:
+  nodes:
+    r1: {at: [60, 130], label: PLR}
+    r2: [230, 30]
+    r3: {at: [450, 30], label: destination}
+    r4: [620, 130]
+    r5: [450, 230]
+    r6: [230, 230]
+  links:
+    - {r1-r2: "10"}
+    - {r2-r3: "10"}
+    - {r3-r4: "10"}
+    - {r4-r5: "100"}
+    - {r5-r6: "10"}
+    - {r6-r1: "10"}
+start:
+  links: {r1:r2: down}
+  ports: {r1:r2: {text: down, tone: muted}}
+tables:
+  "Next hop for r3":
+    columns: [router, next hop]
+    rows:
+      - [r5, "r4 (cost 110)"]
+      - [r6, "r5 (cost 120)"]
+simulate:
+  - caption: The r1–r2 link is repaired and IS-IS floods the news. The best path for r5 and r6 is back around through r1 and r2.
+    links: {r1:r2: up}
+    ports: {r1:r2: {text: up, tone: ok}}
+  - caption: r5 finishes its SPF first and now sends packets for r3 out its link facing r6. r6 has not updated yet and still sends them out its link facing r5.
+    tables: {"Next hop for r3": {set: [[r5, "r6 (cost 40)"]]}}
+    send: [{path: [r5, r6, r5], label: "for r3", color: "#e8590c", drop: "loops until r6 updates"}]
+  - caption: When r6 updates too, the loop ends. SR micro-loop avoidance would have kept r5 on an explicit detour for a moment to stop this.
+    tables: {"Next hop for r3": {set: [[r6, "r1 (cost 30)"]]}}
+    send: [{path: [r5, r6, r1, r2, r3], label: "for r3", color: "#e8590c"}]
+```
+
+```quiz
+question: "A TI-LFA repair stack plus two service labels needs five labels, but r1's line card can push only three (its MSD). What happens?"
+choices:
+  - text: "r1 can't install the backup, and the prefix shows as Unprotected"
+    correct: true
+    why: "The Maximum SID Depth is a hardware limit. A repair that needs more labels than the card can push isn't installed."
+  - text: "r1 pushes the first three labels and drops the rest"
+    why: "A truncated stack would misroute traffic; routers refuse to install it instead."
+  - text: "r1 asks r6 to push the remaining labels"
+    why: "There is no such signalling; the headend must push the whole stack."
+```
+
+## Check your understanding
+
+1. On the six-router asymmetric ring, link `r1–r2` fails. Why is neighbor `r6` *not* a valid classic LFA for destination `r3`?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   `Distance(r6, r3) = 30`, `Distance(r6, r1) = 10`, and `Distance(r1, r3) = 20`. Because `30 < 10 + 20` is false, `r6`'s pre-convergence shortest path to `r3` goes back through `r1`, which would create an `r1 ↔ r6` micro-loop.
+
+   </details>
+
+2. Why does `r1`'s TI-LFA repair stack for `r4` need only two labels (`[16005, Adj(r5→r4)]`) while `r3` needs three (`[16005, Adj(r5→r4), 16003]`)?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   `Adj(r5→r4)` pops at `r5` and transmits the packet directly onto `r4`. For destination `r4`, the packet has already arrived; for destination `r3`, it still needs `16003` underneath so `r4` knows to forward it on to `r3`.
+
+   </details>
+
+3. Router `r1` sets `transmit-interval 100`, `receive-interval 100`, `detect-multiplier 3`; neighbor `r2` sets `transmit-interval 200`, `receive-interval 200`, `detect-multiplier 3`. How long does it take `r1` to detect that `r2` stopped sending?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   600 ms. `r2` sends at `max(200 ms, 100 ms) = 200 ms`, and `r1` declares the session down after `3 × 200 ms = 600 ms`.
+
+   </details>
+
+4. Why does `node-protection` without `link-fallback` drop coverage below `100%`?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   An adjacent neighbor's own loopback cannot be reached if that neighbor dies, so no node-protecting path exists for it. Without `link-fallback`, that loopback is left unprotected even against a simple link failure.
+
+   </details>
+
+## Where you'll see this
+
+- `srmpls-ti-lfa-ti-lfa-basics`: comparing classic LFA, Remote LFA, and TI-LFA on the asymmetric ring and reading 3-label repair stacks.
+- `srmpls-ti-lfa-node-protection`: upgrading to `node-protection link-fallback` and inspecting Zebra `backupNexthops`.
+- `srmpls-ti-lfa-bfd-failover`: pairing BFD (`100 ms × 3 = 300 ms`) with IS-IS TI-LFA and watching live failover during a link cut.
+
+## Reference
+
+- [RFC 5286 §1, §3.1–§3.2](https://www.rfc-editor.org/rfc/rfc5286#section-3.2): LFA inequalities 1–3 (loop-free, downstream path, node-protecting)
+- [RFC 6571](https://www.rfc-editor.org/rfc/rfc6571): LFA applicability and measured coverage in access and backbone topologies
+- [RFC 7490](https://www.rfc-editor.org/rfc/rfc7490): Remote LFA
+- [RFC 9855 §3–§6, Appendix B](https://www.rfc-editor.org/rfc/rfc9855#section-5.4): TI-LFA, Q-space cost (§4.3), distant P and Q nodes (§5.4), Adj-SID protection (§6.2), repair-list lengths (Appendix B)
+- [RFC 5880 §4.1, §6.4, §6.5, §6.8.2–§6.8.4](https://www.rfc-editor.org/rfc/rfc5880#section-4.1): BFD packet, diagnostic codes, echo, Poll/Final, slow start, timer negotiation and detection time
+- [RFC 5881 §4–§5](https://www.rfc-editor.org/rfc/rfc5881#section-4): UDP ports 3784 (control) and 3785 (echo), TTL 255 check
+- [FRR BFD documentation](https://docs.frrouting.org/en/latest/bfd.html): `bfdd` defaults (300 ms, multiplier 3) and echo mode on single-hop sessions only
+- [RFC 8491 §2](https://www.rfc-editor.org/rfc/rfc8491#section-2): Base MPLS Imposition MSD
