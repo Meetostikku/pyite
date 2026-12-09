@@ -19,7 +19,8 @@ Request for Comments (RFC) 4364 splits multi-tenant route distribution into thre
 
 ```figure
 type: header
-title: "VPNv4 route in MP_REACH_NLRI (RFC 4364 §4.3.4, RFC 8277 §2), as pe2 sends 192.168.2.0/24"
+title: "VPNv4 route in MP_REACH_NLRI, as pe2 sends 192.168.2.0/24"
+note: "Layout from RFC 4364 §4.3.4 and RFC 8277 §2."
 fields:
   - {name: "Length", bits: 8, value: 112, about: "length of everything after this byte, in bits: 24 label + 64 RD + prefix length"}
   - {name: "Label", bits: 20, value: 144, highlight: true, about: "VPN service label the egress PE uses to pick the VRF"}

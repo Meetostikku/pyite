@@ -891,6 +891,43 @@ choices:
     why: "The packet carries only the label; the rule comes from the flexible algorithm definition flooded in IS-IS."
 ```
 
+## Seen in a running lab
+
+In `srmpls-segment-routing-prefix-node-sids`, all five routers run IS-IS with segment routing.
+Each one advertises the same label blocks, and `r1` lists what it learned:
+
+```text
+r1# show isis segment-routing node
+Area core:
+ IS-IS L2 SR-Nodes:
+
+ System ID       SRGB           SRLB           Algorithm  MSD
+ --------------------------------------------------------------
+ 0000.0000.0001  16000 - 23999  15000 - 15999  SPF        0
+ 0000.0000.0002  16000 - 23999  15000 - 15999  SPF        0
+ 0000.0000.0003  16000 - 23999  15000 - 15999  SPF        0
+ 0000.0000.0004  16000 - 23999  15000 - 15999  SPF        0
+ 0000.0000.0005  16000 - 23999  15000 - 15999  SPF        0
+```
+
+One row per router (by IS-IS system ID): the same SRGB everywhere, so label `16000 + index` means the
+same router on every hop. The SRLB column is the block for local labels such as adjacency SIDs.
+
+The customer route `192.168.2.0/24` is learned by BGP with next hop `r5` (`10.255.0.5`). `r1`
+resolves that next hop through IS-IS and picks up `r5`'s node SID on the way:
+
+```text
+r1# show ip route 192.168.2.0/24
+Routing entry for 192.168.2.0/24
+  Known via "bgp", distance 200, metric 0, best
+...
+    10.255.0.5 (recursive), weight 1
+  *   10.0.1.1, via eth1, label 16005, weight 1
+```
+
+`label 16005` is index 5 plus base 16000: `r1` pushes it on every packet for `h2`'s subnet, and
+the core routers forward on that label alone, without a BGP route for `192.168.2.0/24`.
+
 ## Check your understanding
 
 1. The SRGB is `16000–23999` on every router, and r3's loopback has index 3. Which label does r1
@@ -947,7 +984,7 @@ choices:
 - `srmpls-flex-algo-definitions`: Flex-Algo definitions, participation and per-algorithm prefix SIDs.
 - `srmpls-flex-algo-constraints`: excluding a link from an algorithm with an affinity.
 - `srmpls-flex-algo-low-latency`: steering one service onto the low-latency algorithm.
-- `srmpls-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `srmpls-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 

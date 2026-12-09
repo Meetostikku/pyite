@@ -75,7 +75,7 @@ def cmd_validate(a):
         print(f"{mark:>12}  {lab.id}{size}")
         for e in errs:
             print(f"              - {e}")
-        for w in core.glossary_lint(lab, glossary):   # warnings: they don't fail the lab
+        for w in core.glossary_lint(lab, glossary) + core.restart_lint(lab):   # warnings: they don't fail the lab
             print(f"              {C['dim']}warn: {w}{C['x']}")
         bad += bool(errs)
     if not a.labs or any(x == "checkins" or x.startswith("checkin:") for x in a.labs):
@@ -117,14 +117,16 @@ def cmd_start(a):
     errs = [e for e in errs if not e.startswith("README")]
     if errs:
         raise LabError("lab file has errors:\n  " + "\n  ".join(errs))
+    from . import hostcheck   # settings a newer install.sh added, missing on this VM: warn, change nothing (#250)
+    for line in hostcheck.warnings():
+        print(line)
     others = core.running_labs() - {lab.clab_name}
-    if others and not a.keep:
-        for other in others:
-            print(f"stopping running lab {other} (use --keep to run several at once)")
-            try:
-                core.destroy(core.find_lab(other))
-            except LabError:
-                pass
+    if getattr(a, "exclusive", False):
+        for other in sorted(others):
+            print(f"stopping running lab {other} (--exclusive)")
+            _stop_running(other)
+    elif others:
+        make_room(lab, others)
     if lab.series and core.topo_up(lab):
         print(f"series {lab.series['id']} is up: moving to lab {lab.series['step']} ...")
     else:
@@ -140,8 +142,57 @@ def cmd_start(a):
     print("  web UI:    labctl ui  ->  http://localhost:8080")
 
 
+SPARE_MB = 512   # room left over after a new lab's estimated memory (the web UI's Start keeps the same)
+
+
+def _stop_running(name: str) -> None:
+    try:
+        core.destroy(core.find_lab(core.unscoped(name)))
+    except LabError:
+        pass
+
+
+def _mem_free_mb() -> int | None:
+    from . import resources
+    try:
+        return resources._meminfo()["MemAvailable"]
+    except (OSError, KeyError, ValueError):
+        return None
+
+
+def make_room(lab, others: set[str]) -> list[str]:
+    """Other labs keep running (Gitea #251). Only when the VM hasn't the memory for this lab are some of
+    them stopped, the largest first, until it fits; each is named, with the reason. Returns their names."""
+    from . import resources
+    free = _mem_free_mb()
+    if free is None or core.topo_up(lab):   # a series moving on deploys nothing new
+        return []
+    need = resources.estimate_mb(lab)
+    if need + SPARE_MB <= free:
+        return []
+    fp = resources._footprint()
+
+    def size(name):
+        try:
+            return resources.estimate_mb(core.find_lab(core.unscoped(name)), fp)
+        except LabError:
+            return 0
+    stopped = []
+    for other in sorted(others, key=lambda n: (-size(n), n)):
+        print(f"stopping running lab {other}: {lab.id} needs about {need} MB (+{SPARE_MB} MB spare) and the VM "
+              f"has {free} MB free (start it again later with: labctl start {other})")
+        _stop_running(other)
+        stopped.append(other)
+        free = _mem_free_mb() or 0
+        if need + SPARE_MB <= free:
+            break
+    else:
+        print(f"warning: the VM still has only {free} MB free for {lab.id} (about {need} MB): it may start slowly or fail")
+    return stopped
+
+
 def cmd_stop(a):
-    targets = [core.find_lab(x) for x in core.running_labs()] if a.all or not a.lab else [core.find_lab(a.lab)]
+    targets = [core.find_lab(core.unscoped(x)) for x in core.running_labs()] if a.all or not a.lab else [core.find_lab(a.lab)]
     if not targets:
         print("no labs running")
     for lab in targets:
@@ -152,20 +203,20 @@ def cmd_stop(a):
 def cmd_reset(a):
     lab = core.find_lab(a.lab)
     core.destroy(lab)
-    a.keep, a.solved = True, False
+    a.exclusive, a.solved = False, False
     cmd_start(a)
 
 
 def cmd_next(a):
     """Move a running series on to its next lab, without redeploying."""
-    ups = [core.current_lab(core.find_lab(r)) for r in core.running_labs()]
+    ups = [core.current_lab(core.find_lab(core.unscoped(r))) for r in core.running_labs()]
     ups = [l for l in ups if l.series and (not a.series or a.series in (l.series["id"], l.id))]
     if len(ups) != 1:
         raise LabError("no series running" if not ups else "several series running: name one (labctl next <series>)")
     lab = ups[0]
     if lab.series["step"] == len(lab.series["labs"]):
         raise LabError(f"{lab.id} is the last lab of {lab.series['id']}")
-    a.lab, a.at, a.keep, a.solved = lab.series["id"], lab.series["step"] + 1, True, False
+    a.lab, a.at, a.exclusive, a.solved = lab.series["id"], lab.series["step"] + 1, False, False
     cmd_start(a)
 
 
@@ -176,7 +227,7 @@ def cmd_status(a):
         return
     for rid in sorted(running):
         try:
-            lab = core.current_lab(core.find_lab(rid))
+            lab = core.current_lab(core.find_lab(core.unscoped(rid)))
         except LabError:
             print(f"{rid} (unknown lab)")
             continue
@@ -378,7 +429,11 @@ def cmd_prompt(a):
 
 
 def build_parser():
-    p = argparse.ArgumentParser(prog="labctl", description="PYITE lab controller")
+    p = argparse.ArgumentParser(
+        prog="labctl", description="PYITE lab controller",
+        epilog=f"{core.PREFIX_ENV}=<name> (1-12 lowercase letters/digits) runs labs under a per-session name "
+               f"(<name>--<lab>), so several sessions (agents, CI) can run the same lab at once; such a "
+               f"session sees and stops only its own labs. Unset: the usual names.")
     version = (core.REPO / "VERSION").read_text().strip() if (core.REPO / "VERSION").exists() else "unknown"
     p.add_argument("--version", action="version", version=f"PYITE {version}")
     sub = p.add_subparsers(dest="cmd")
@@ -388,13 +443,18 @@ def build_parser():
     s = sub.add_parser("validate", help="lint lab files"); s.add_argument("labs", nargs="*"); s.set_defaults(fn=cmd_validate)
     s = sub.add_parser("render", help="print the generated containerlab topology"); s.add_argument("lab"); s.set_defaults(fn=cmd_render)
 
-    s = sub.add_parser("start", help="deploy a lab (stops other running labs)")
+    s = sub.add_parser("start", help="deploy a lab (other running labs keep running unless memory is short)",
+                       description="Deploy a lab. Other running labs keep running; when the VM hasn't the memory "
+                                   "for this one, labctl stops some of them (largest first) and names each.")
     s.add_argument("lab"); s.add_argument("--solved", action="store_true", help="also apply the solution")
     s.add_argument("--at", type=int, help="for a series: start at lab N (earlier labs' solutions applied)")
-    s.add_argument("--keep", action="store_true", help="keep other labs running"); s.set_defaults(fn=cmd_start)
+    s.add_argument("--exclusive", action="store_true", help="stop every other running lab first")
+    s.add_argument("--keep", action="store_true",
+                   help="accepted for older scripts; does nothing (other labs are kept by default)")
+    s.set_defaults(fn=cmd_start)
     s = sub.add_parser("next", help="move a running series on to its next lab (no redeploy)")
     s.add_argument("series", nargs="?"); s.set_defaults(fn=cmd_next)
-    s = sub.add_parser("stop", help="destroy a lab (default: all running)")
+    s = sub.add_parser("stop", help="destroy a lab (default: all of this session's running labs)")
     s.add_argument("lab", nargs="?"); s.add_argument("--all", action="store_true"); s.set_defaults(fn=cmd_stop)
     s = sub.add_parser("reset", help="redeploy a lab from its starting configs"); s.add_argument("lab"); s.set_defaults(fn=cmd_reset)
     s = sub.add_parser("status", help="show running labs"); s.set_defaults(fn=cmd_status)
@@ -460,8 +520,10 @@ def main(argv=None):
         p.print_help()
         return 0
     if a.cmd not in NO_ROOT and os.geteuid() != 0:
-        # keep PYITE_PACKS, or a pack outside packs/ lists fine but can't be started
-        keep = ["--preserve-env=PYITE_PACKS"] if os.environ.get("PYITE_PACKS") else []
+        # keep PYITE_PACKS, or a pack outside packs/ lists fine but can't be started; PYITE_LAB_PREFIX, or
+        # a session's labs would start under the shared names (#252)
+        env = [k for k in ("PYITE_PACKS", core.PREFIX_ENV) if os.environ.get(k)]
+        keep = [f"--preserve-env={','.join(env)}"] if env else []
         os.execvp("sudo", ["sudo", *keep, sys.executable, os.path.realpath(sys.argv[0]), *sys.argv[1:]])
     try:
         return a.fn(a) or 0

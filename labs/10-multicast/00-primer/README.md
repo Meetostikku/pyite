@@ -718,6 +718,47 @@ choices:
     why: "MSDP announces sources; the data then follows (S,G) joins."
 ```
 
+## Seen in a running lab
+
+In `mcast-igmp-mld`, set-top box `h1` watches channel 1, IPv4 group `239.1.1.1`, and an IPv6 channel,
+`ff05::1:1`. Its network card has been told which multicast MAC addresses to accept:
+
+```text
+h1# ip maddr show dev eth1
+40077:	eth1
+	link  33:33:00:00:00:01
+	link  01:00:5e:00:00:01
+...
+	link  33:33:00:01:00:01
+	link  01:00:5e:01:01:01
+...
+	inet  239.1.1.1
+	inet  224.0.0.1
+	inet6 ff05::1:1
+...
+	inet6 ff02::1
+...
+```
+
+`239.1.1.1` maps to `01:00:5e:01:01:01`: the fixed `01:00:5e` prefix plus the group's low 23 bits.
+`ff05::1:1` maps to `33:33:00:01:00:01`: `33:33` plus the low 32 bits. `224.0.0.1` and `ff02::1`
+(all hosts, all nodes) are joined on every box. Once the lab's Task 1 turns on IGMP on router `r1`'s
+interface towards the boxes, `r1` knows which groups have members there:
+
+```text
+r1# show ip igmp groups
+Total IGMP groups: 2
+Watermark warn limit(Not Set): 0
+Interface        Group           Mode Timer    Srcs V Uptime
+eth2             239.1.1.2       ---- 00:01:04    1 2 00:00:05
+eth2             239.1.1.1       EXCL 00:01:06    1 3 00:00:03
+```
+
+Two groups on `eth2`: channel 1 from `h1`, which speaks IGMP version 3 (`V 3`), and channel 2 from
+the older box `h2`, version 2. `Timer` is how long `r1` keeps the group without hearing another
+report; each answer to the next query resets it. `r1` forwards a group onto that link only while it is
+in this table.
+
 ## Check your understanding
 
 1. A server streams to 50 receivers on five networks, ten on each. How many copies leave the server
@@ -768,7 +809,7 @@ choices:
   switch to the shortest-path tree.
 - `mcast-pim-ssm`: source lists in IGMP version 3, (S,G) joins and 232.0.0.0/8.
 - `mcast-anycast-rp-msdp`: anycast RP, MSDP Source-Active messages and finding the RP.
-- `mcast-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `mcast-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 

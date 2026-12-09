@@ -119,6 +119,78 @@ simulate:
       - {path: [laptop, pep], label: "GET hr.example", color: "#1c7ed6", drop: "device posture: failed"}
 ```
 
+## How the policy engine decides: the trust algorithm
+
+SP 800-207 §3.3 calls the policy engine's decision process the **trust algorithm**: "the brain" of
+the design. It takes five kinds of input:
+
+| Input | What it is | Example for alice |
+|---|---|---|
+| Access request | The resource asked for, plus facts about the requester: operating system version, application, patch level | the personnel application, from a browser on laptop-17 |
+| Subject database | Who is asking: accounts, attributes, privileges, and in some designs past behaviour | alice, personnel team, signed in with multi-factor authentication |
+| Asset database and observable status | The known state of each device, compared with what the device reports now | laptop-17 is company-owned, disk encrypted, last patched 3 days ago |
+| Resource requirements | The minimum the resource demands: authentication strength, location, data sensitivity | the personnel application needs multi-factor sign-in and a managed device |
+| Threat intelligence | Feeds about current threats and suspect behaviour, often from a service | no alerts for laptop-17 |
+
+**Two ways to combine them** (§3.3.1). A **criteria-based** algorithm is a checklist: access only if
+*every* condition the resource sets is met. A **score-based** algorithm gives each input a value and
+a weight, adds them into a confidence level, and grants access if the score is above the
+resource's threshold; below it, the request is denied *or given less*, for example read but not
+write. A worked example with made-up weights: multi-factor sign-in worth 40 points, managed device 30, patched within
+a week 20, usual country 10, threshold for the personnel application 80. Alice from her laptop at home scores 100. The same
+sign-in from an unpatched laptop scores 80 and still passes; from an unmanaged one, 70, and she gets
+read-only access instead. A checklist would simply have refused the unmanaged laptop.
+
+**Two ways to treat time.** A **singular** algorithm judges each request alone: fast, but an
+attacker with stolen credentials who stays inside the user's normal permissions is never noticed.
+A **contextual** algorithm remembers each subject's recent history, so a pattern that is unusual
+for *this* user (hundreds of records at 03:00, from a new country) can trigger a fresh
+authentication or a denial. SP 800-207 says a trust algorithm should ideally be contextual, but that
+this may not always be possible with the components an enterprise has.
+
+```show
+title: A contextual decision, with a stolen password
+text: Step through the same account making requests the policy engine judges against its history.
+simplifies: One proxy and one policy engine; each frame stands for a whole request. The history check is described, not computed.
+stage:
+  nodes:
+    laptop: {at: [40, 140], label: "alice's laptop", kind: host}
+    attacker: {at: [40, 280], label: "attacker's PC", kind: host}
+    pep: {at: [300, 200], label: "proxy · enforcement"}
+    pdp: {at: [300, 40], label: policy engine}
+    hr: {at: [600, 200], label: "HR application", kind: host}
+  links:
+    - laptop-pep
+    - attacker-pep
+    - pep-pdp
+    - pep-hr
+tables:
+  "policy engine: alice":
+    columns: [signal, value]
+    rows:
+      - [usual hours, "08:00-18:00"]
+      - [usual device, laptop-17]
+      - [records per day, about 40]
+simulate:
+  - caption: At 10:00 alice opens the HR application from laptop-17. Everything matches her history, so the request is allowed.
+    send:
+      - {path: [laptop, pep], label: "GET /records", color: "#1c7ed6"}
+      - {path: [pep, pdp], label: "alice, laptop-17?", color: "#1c7ed6", at: 0.7}
+      - {path: [pdp, pep], label: allow, color: "#2b8a3e", at: 1.4}
+  - caption: At 03:00 someone signs in as alice with her phished password and MFA approval, from an unknown PC. A singular check of password and MFA alone would say yes.
+    send:
+      - {path: [attacker, pep], label: "GET /records?all", color: "#c92a2a"}
+      - {path: [pep, pdp], label: "alice, unknown device?", color: "#1c7ed6", at: 0.7}
+  - caption: The contextual engine compares the request with alice's history, finds an unknown device, an unusual hour and a bulk request, and refuses it. A real product might ask for a fresh sign-in instead and raise an alert.
+    send:
+      - {path: [pdp, pep], label: deny + alert, color: "#c92a2a"}
+      - {path: [attacker, pep], label: "GET /records?all", color: "#c92a2a", at: 0.8, drop: "unusual for alice"}
+```
+
+The policy administrator then carries the result out (§3.3): it configures the enforcement points,
+can pause a session to authenticate it again, and issues the command to end a connection after a
+time-out, when the work is done, or because of a security alert.
+
 SP 800-207 describes three ways to deploy the idea, and real networks mix them:
 
 - **Enhanced identity governance**: decisions driven mainly by user and device identity (the proxy
@@ -127,6 +199,16 @@ SP 800-207 describes three ways to deploy the idea, and real networks mix them:
   (host firewalls, isolated ports, cloud security groups: the segmentation series).
 - **Network infrastructure and software-defined perimeters**: an overlay that only builds a path
   after the decision (the products called ZTNA below).
+
+Under those approaches, SP 800-207 §3.2 sketches four ways to place the enforcement point, and
+product categories map onto them:
+
+| Deployment model (§3.2) | Where the enforcement point sits | Typical product or lab |
+|---|---|---|
+| Device agent and gateway | An agent on each company device, a gateway directly in front of each resource | Zero Trust Network Access (ZTNA, below) with an endpoint agent; a host firewall per server |
+| Enclave | The gateway at the edge of a group of resources, such as a data centre of legacy systems that can't run an agent | A ZTNA connector in front of a server segment |
+| Resource portal | One gateway portal for a resource or a whole enclave; nothing installed on the client | A web access proxy, as in the first card above; good for personal devices and partners |
+| Application sandboxing | Vetted applications run in compartments (virtual machines, containers) on the device, protected from the rest of it | Managed browsers or workspaces |
 
 ## ZTNA, against a VPN
 
@@ -214,6 +296,32 @@ an encrypted tunnel, to the provider's nearest point of presence, inspected ther
 
 None of these make the products bad. They make them a design decision with costs, like any other.
 
+### What SP 800-207 itself warns about
+
+The standard has its own list of threats to a zero trust architecture (§5), and it reads like the
+candid part above written by the designers:
+
+- **Subversion of the decision process (§5.1).** The policy engine and administrator approve every
+  connection, so an administrator with access to their rules, or an attacker who compromises them,
+  can grant access the policy never meant to.
+- **Denial of service or network disruption (§5.2).** If the enforcement points or the policy engine
+  can't be reached (a DoS attack, a route hijack), nothing can connect. The mitigation it gives is
+  replication in several locations, and it notes this reduces the risk without removing it.
+- **Stolen credentials and insiders (§5.3).** Zero trust limits what a stolen account reaches; it
+  doesn't stop an attacker who stays within that account's normal access. That is the case for
+  contextual trust algorithms.
+- **Visibility (§5.4) and stored information (§5.5).** Encrypted traffic hides what a session
+  carries from network inspection, and the logs and policy the engine keeps become a valuable
+  target themselves.
+- **Proprietary formats (§5.6) and non-person entities (§5.7).** Components that only work with one
+  vendor's data create lock-in, and automated agents that make decisions on the network become
+  accounts to protect too.
+
+The United States Cybersecurity and Infrastructure Security Agency (CISA) publishes a Zero Trust
+Maturity Model (version 2.0) for measuring progress: five pillars, each moved through four stages,
+*traditional*, *initial*, *advanced* and *optimal*. It is a useful way to say "we are here and
+next we do this" without buying anything.
+
 ## Questions to ask before buying zero trust
 
 1. Which resources does it protect, and which traffic never passes through it (east-west, server to
@@ -234,6 +342,57 @@ Zero trust moves some decisions from addresses to identities. It doesn't remove 
 - **Port and link security**: 802.1X on access ports and MACsec on links you don't control.
 - **The paths to the enforcement points**: tunnels, connectors and their failover.
 - **Logs and detection**: the policy engine needs signals, and the incident team still needs evidence.
+
+## Seen in a running lab
+
+In `security-access-control-radius-policy`, alice is logged in on `pc1` through 802.1X. The run
+below changes the policy engine's mind and watches what the enforcement point does. First the
+FreeRADIUS users file is changed so alice is rejected (Task 1). `pc1` is unaffected:
+
+```text
+pc1$ wpa_cli -i eth1 status
+...
+Supplicant PAE state=AUTHENTICATED
+suppPortStatus=Authorized
+...
+pc1$ ping -c 2 -W 1 192.168.20.10
+...
+2 packets transmitted, 2 received, 0% packet loss, time 1039ms
+```
+
+The decision changed, but nothing told the enforcement point, so the session lives on. Then the
+server, acting as policy administrator, sends a Disconnect-Request to `sw1`:
+
+```text
+radius$ echo 'User-Name = "alice", Calling-Station-Id = "02-00-00-00-00-10"' | radclient -x 192.168.10.2:3799 disconnect lab-das-secret
+Sent Disconnect-Request Id 138 from 0.0.0.0:57727 to 192.168.10.2:3799 length 46
+	User-Name = "alice"
+	Calling-Station-Id = "02-00-00-00-00-10"
+Received Disconnect-ACK Id 138 from 192.168.10.2:3799 to 192.168.20.10:57727 length 44
+...
+sw1$ tail -3 /var/log/port-auth.log
+05:03:09 eth2 CTRL-EVENT-EAP-SUCCESS2 02:00:00:00:00:10
+05:03:09 eth2 AP-STA-CONNECTED 02:00:00:00:00:10
+05:03:39 eth2 AP-STA-DISCONNECTED 02:00:00:00:00:10
+
+pc1$ ping -c 3 -W 1 192.168.20.10
+...
+3 packets transmitted, 0 received, 100% packet loss, time 2031ms
+```
+
+`sw1` closed the port 30 seconds after the session began, and `pc1` lost the network. When
+`pc1` tried to log in again, the server's log recorded the new decision:
+
+```text
+radius$ grep -i alice /var/log/radius/radius.log
+Wed Dec  9 05:03:09 2026 : Auth: (7) Login OK: [alice] (from client sw1 port 0 cli 02-00-00-00-00-10)
+Wed Dec  9 05:03:45 2026 : Auth: (5)   Login incorrect: [alice] (from client sw1 port 0 via TLS tunnel)
+...
+```
+
+That is the per-session model in this lesson, and its catch: a decision only reaches a live
+session if the engine can push it to the enforcement point. Without the Disconnect-Request, alice
+would have stayed connected until her next login.
 
 ## Check your understanding
 
@@ -256,6 +415,28 @@ Zero trust moves some decisions from addresses to identities. It doesn't remove 
    The switch port is the policy enforcement point. The users file is the policy the policy engine
    (FreeRADIUS) reads. The Disconnect-Request is the policy administrator telling the enforcement
    point to end a session the policy no longer allows.
+
+   </details>
+
+3. A score-based trust algorithm gives a request 70 points against a threshold of 80. What can the
+   policy engine do besides deny it?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Grant less: SP 800-207 §3.3.1 gives the example of read access without write access. It could
+   also ask for a stronger sign-in that would raise the score. A criteria-based algorithm has no
+   such middle ground: a missed condition is a denial.
+
+   </details>
+
+4. Why does SP 800-207 list denial of service as a threat to zero trust in particular?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Every connection needs the policy engine's approval and passes an enforcement point. If an
+   attacker or an outage takes those away, nothing connects, even between resources that are
+   healthy. That is why enforcement points and the policy engine need redundancy, like any other
+   core service.
 
    </details>
 
@@ -295,7 +476,9 @@ choices:
 
 ## Reference
 
-- [NIST SP 800-207: Zero Trust Architecture](https://csrc.nist.gov/pubs/sp/800/207/final): tenets, policy engine, administrator and enforcement point, deployment approaches
+- [NIST SP 800-207: Zero Trust Architecture](https://csrc.nist.gov/pubs/sp/800/207/final) (published August 2020), abstract, §2.1 tenets, §3 policy engine, administrator and enforcement point, §3.1 deployment approaches, §3.2.1–3.2.4 deployment models, §3.3 trust algorithm inputs, §3.3.1 criteria- versus score-based and singular versus contextual, §5.1–5.7 threats
+- [Forrester, Kindervag, "No More Chewy Centers: Introducing the Zero Trust Model of Information Security" (September 2010)](https://www.forrester.com/report/No-More-Chewy-Centers/RES56682): the report that named zero trust
+- [Network World, "SSE is SASE minus the SD-WAN"](https://www.networkworld.com/article/3652568/sse-is-sase-minus-the-sd-wan.html) and [Secure access service edge (Wikipedia)](https://en.wikipedia.org/wiki/Secure_access_service_edge): Gartner described SASE in 2019 and split off SSE in its 2021 SASE roadmap
 - [Google: BeyondCorp, A New Approach to Enterprise Security (2014)](https://research.google/pubs/beyondcorp-a-new-approach-to-enterprise-security/): zero trust access without a VPN
-- [CISA: Zero Trust Maturity Model](https://www.cisa.gov/zero-trust-maturity-model): the five pillars and how organisations progress
+- [CISA: Zero Trust Maturity Model](https://www.cisa.gov/zero-trust-maturity-model): version 2.0, five pillars, stages traditional, initial, advanced and optimal
 - [NCSC: Zero trust architecture design principles](https://www.ncsc.gov.uk/collection/zero-trust-architecture): a practical, vendor-neutral guide

@@ -16,17 +16,19 @@ In the previous lab you built a routed Clos underlay where each spine runs its o
 
 ### Strict BGP multipath vs multipath relax
 
-By default, BGP installs only one best path (`ebgp maximum-paths 1`) into the Forwarding Information Base (FIB). Raising `maximum-paths` enables ECMP, allowing BGP to install multiple equal-cost next hops simultaneously.
+BGP picks one best path per prefix, and by default it installs only that one in the Forwarding Information Base (FIB). On SR Linux 25.10 the setting is `ebgp maximum-paths 1`: `info from state network-instance default protocols bgp afi-safi ipv4-unicast multipath` on a fresh `leaf1` prints `maximum-paths 1` for both `ebgp` and `ibgp`. Raising `maximum-paths` lets BGP install several equal paths at once: ECMP.
 
-Classic BGP multipath (still the default on FRRouting, Cisco, and Juniper) adds a strict constraint: two paths only join the ECMP group if their `AS_PATH` attributes match **ASN for ASN**, not just in length (Request for Comments (RFC) 7938 §6.2). On the public Internet that caution makes sense, because two routes through different transit ASNs usually have different latency, capacity, and policies. Inside a Clos fabric, however, every spine is equidistant with identical link speeds and hop count. Because `spine1` is `65001` and `spine2` is `65002`, `leaf1`'s two paths (`[65001, 65102]` and `[65002, 65102]`) have equal length (`2`) yet different first ASNs, so strict multipath rejects `spine2`.
+What counts as "equal"? Request for Comments (RFC) 7938 §6.1 says most implementations treat two paths as equal for ECMP if they tie on every step of the BGP decision process (RFC 4271 §9.1.2.2) up to and including step (e), the cost to reach the next hop.
 
-**Multipath relax** (`allow-multiple-as true` on SR Linux) relaxes that single check: paths with the **same `AS_PATH` length** qualify for ECMP even when their ASN sequences differ. Every other best-path criterion up to that step—Local Preference, `AS_PATH` length, Origin code, Multi-Exit Discriminator (MED), and Interior Gateway Protocol (IGP) metric to the next hop—must still tie identically before a candidate path can join the ECMP next-hop group.
+Classic multipath adds one more condition: the paths must come through the same neighbouring AS. FRRouting (FRR) documents it exactly so: without multipath relax, only "routes received from eBGP neighbours in the same AS are considered equal". On the public Internet that caution makes sense, because two routes through different transit ASNs usually have different latency, capacity, and policies. Inside a Clos fabric, however, every spine is equidistant with identical link speeds and hop count. Because `spine1` is `65001` and `spine2` is `65002`, `leaf1`'s two paths (`[65001, 65102]` and `[65002, 65102]`) have equal length (`2`) yet different first ASNs, so strict multipath rejects `spine2`.
+
+**Multipath relax** (`allow-multiple-as true` on SR Linux) relaxes that single check: paths with the **same `AS_PATH` length** qualify for ECMP even when their ASN sequences differ. RFC 7938 §6.2 asks for exactly this, under the names "multipath relax" or "multipath multiple-AS". Every other criterion up to step (e) must still tie: Local Preference, `AS_PATH` length, Origin code, Multi-Exit Discriminator (MED), and the Interior Gateway Protocol (IGP) cost to the next hop. Here there is no IGP, so that cost is the same for every path, as RFC 7938 §6.1 notes.
 
 <details class="deeper"><summary>Going deeper: what "as good as the best" means, and how the FIB stores an ECMP group</summary>
 
-A path joins the multipath set if it ties with the best path on every step of the decision process down to and including the IGP cost to the next hop. With multipath relax, "AS_PATH" in that list means only its length. Two details of that length matter in bigger designs: an AS_SET (left by route aggregation) counts as one AS however many it lists, and confederation segments (RFC 5065) don't count at all. `ebgp maximum-paths` and `ibgp maximum-paths` are separate settings on SR Linux, because eBGP and iBGP paths are never mixed in one ECMP group.
+A path joins the multipath set if it ties with the best path on every step of the decision process down to and including the IGP cost to the next hop. With multipath relax, "AS_PATH" in that list means only its length. Two details of that length matter in bigger designs: an AS_SET (left by route aggregation) "counts as 1, no matter how many ASes are in the set" (RFC 4271 §9.1.2.2), and confederation segments "SHOULD NOT be counted" (RFC 5065 §5.3). `ebgp maximum-paths` and `ibgp maximum-paths` are separate settings on SR Linux, because eBGP and iBGP paths are never mixed in one ECMP group.
 
-The forwarding table doesn't store "two next hops" separately in every route. It stores a **next-hop group**, a small object listing the members, and every prefix with the same set of paths points at the same group. SR Linux programs the group as a next-hop group in its FIB; `show network-instance default route-table` lists one row per member. When `spine2`'s link fails, the router edits that one group, and every prefix using it changes at once, whether the fabric carries ten prefixes or ten thousand. That's the idea behind **prefix-independent convergence**: failover time doesn't grow with the size of the table.
+The forwarding table doesn't store "two next hops" separately in every route. It stores a **next-hop group**, a small object listing the members, and every prefix with the same set of paths points at the same group. On SR Linux you can see it: `info from state network-instance default route-table ipv4-unicast route 192.168.2.0/24 id 0 route-type bgp route-owner bgp_mgr origin-network-instance default` on `leaf1` shows `next-hop-group 4069987459` (the number differs per deploy), and `show network-instance default route-table` lists one row per member. When `spine2`'s link fails, the router edits that one group, and every prefix using it changes at once, whether the fabric carries ten prefixes or ten thousand. That's the idea behind **prefix-independent convergence**: failover time doesn't grow with the size of the table.
 
 </details>
 
@@ -41,7 +43,7 @@ tables:
 start:
   ports: {leaf1:e1-1: {text: in FIB, tone: ok}, leaf1:e1-2: {text: idle, tone: muted}}
 simulate:
-  - caption: With maximum-paths 1, BGP installs exactly one best path, spine1's, chosen on the lower router ID.
+  - caption: "With maximum-paths 1, BGP installs exactly one best path. The two paths tie down to the final tie-breakers, and spine1 wins those: lower router ID (10.255.0.1) and lower peer address (10.0.1.1), RFC 4271 9.1.2.2 (f) and (g)."
   - caption: maximum-paths 2 with allow-multiple-as false. spine2's path, [65002, 65102], is the same length but not the same ASNs as [65001, 65102], so strict multipath still refuses it.
     ports: {leaf1:e1-2: {text: "refused · AS diff", tone: warn}}
   - caption: allow-multiple-as true. Equal length is enough, every other attribute ties, and spine2 joins the ECMP group.
@@ -51,14 +53,16 @@ simulate:
 
 ### How 5-tuple hashing preserves packet order
 
-Once both `spine1` and `spine2` enter the FIB, the leaf does not round-robin individual packets across them—that would deliver packets out of order whenever one spine's queue was slightly deeper than the other, triggering Transmission Control Protocol (TCP) fast retransmits and collapsing throughput. Instead, the leaf hashes each packet's **5-tuple** (source Internet Protocol (IP), destination IP, IP protocol, source port, destination port) modulo the number of active uplinks.
+Once both `spine1` and `spine2` enter the FIB, the leaf does not round-robin individual packets across them—that would deliver packets out of order whenever one spine's queue was slightly deeper than the other, triggering Transmission Control Protocol (TCP) fast retransmits and collapsing throughput. Instead, the leaf computes a hash of each packet's **5-tuple** (source Internet Protocol (IP), destination IP, IP protocol, source port, destination port) and uses it to pick one member of the group, so every packet of a flow picks the same one. SR Linux lists the fields it hashes on: `info from state system load-balancing` on `leaf1` shows `source-address`, `destination-address`, `protocol`, `source-port` and `destination-port` all `true` (plus `vlan` and `mpls-label-stack`; `ipv6-flow-label` is `false`).
 
-Consider two parallel `iperf3` flows from `h1` (`192.168.1.10`) to `h2` (`192.168.2.10`) on TCP port `5201`. Flow A uses ephemeral source port `50001` and hashes to bucket `0` (`ethernet-1/1.0` → `spine1`); Flow B uses source port `50002` and hashes to bucket `1` (`ethernet-1/2.0` → `spine2`). Every packet of Flow A arrives in order via `spine1`, while Flow B runs concurrently via `spine2`. In multi-stage fabrics, each switch also mixes a unique local **hash seed** into the calculation so downstream switches do not suffer **hash polarization**, where identical hash functions map every flow onto the same subset of links.
+Consider two parallel `iperf3` flows from `h1` (`192.168.1.10`) to `h2` (`192.168.2.10`) port `5201`, identical except for the source port: Flow A uses `50001`, Flow B `50002`. The two hashes differ, so the leaf may send A to one spine and B to the other (call them bucket `0` and bucket `1`). Every packet of Flow A then arrives in order via its spine, while Flow B runs concurrently via the other. "May" is the honest word: two different inputs can still hash to the same bucket, as the TCP test later in this lab shows.
+
+In multi-stage fabrics, operators also give each switch its own **hash seed**, a number mixed into the calculation, so that switches in a row don't make identical choices: **hash polarization**, where every switch maps the same flows onto the same subset of links. SR Linux has the knob, and it is `hash-seed 0` on every leaf until you set it (same `info from state system load-balancing`).
 
 <details class="deeper"><summary>Going deeper: the corner cases of flow hashing</summary>
 
 - **Fragments.** Only the first fragment of a fragmented packet carries the TCP or User Datagram Protocol (UDP) header. Later fragments have no ports, so a 5-tuple hash would put them somewhere else. Many implementations therefore hash fragments on the addresses only, and a flow that sends both fragmented and whole packets can be split across two paths.
-- **Internet Control Message Protocol (ICMP).** A ping has no ports, so it hashes on addresses and protocol: one path per source and destination pair. That's why `ping` can never prove both uplinks work; to test a specific spine you ping its link address instead.
+- **Internet Control Message Protocol (ICMP).** A ping has no ports, so the port fields can't spread it: in this lab's run all 100 echoes of one ping left by the same uplink. That's why `ping` can't prove both uplinks work; to test a specific spine you ping its link address instead.
 - **IPv6.** The IPv6 header has a 20-bit *flow label* set by the sender, meant exactly for this: a switch can hash on addresses plus flow label without parsing further headers.
 - **Return traffic.** Each switch hashes on its own. `leaf2` hashing h2's replies has its own seed and its own next-hop order, so the reply often takes the other spine. Traffic between two hosts is routinely asymmetric in a Clos fabric, which matters for any stateful device, such as a firewall, placed on one path only.
 - **Tunnels.** Once Virtual Extensible LAN (VXLAN) tunnels arrive in this module, every packet between two leaves shares the same outer addresses. The sending leaf puts a hash of the *inner* headers into the outer UDP source port (RFC 7348 §5), so the spines still see many different flows.
@@ -75,7 +79,7 @@ simulate:
     send: [{path: [h1, leaf1, spine2, leaf2, h2], label: "B · sport 50002 · b1", color: "#c2255c"}]
   - caption: Every later packet of Flow A carries the same 5-tuple, so it hashes the same way and arrives in order behind the others.
     send: [{path: [h1, leaf1, spine1, leaf2, h2], label: "A · next · b0", color: "#e8590c"}]
-  - caption: A ping has no ports, so all its packets share one hash and one spine. To see both uplinks busy, the test runs several TCP flows.
+  - caption: A ping has no ports, so all its packets share one hash and one spine. To see both uplinks busy, the test runs several UDP flows on fixed source ports.
     send: [{path: [h1, leaf1, spine1, leaf2, h2], label: "ICMP echo · b0", color: "#2b8a3e"}]
 ```
 
@@ -96,7 +100,7 @@ In `show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24
 | `Route Type` | Protocol that owns the active route (`bgp`) |
 | `Active` | `True` means programmed into the FIB for hardware/kernel forwarding |
 | `Pref` | Administrative preference (`170` for BGP on SR Linux; lower is preferred) |
-| `Next-hop (Type)` | Recursive BGP next hop (`10.0.1.0/31` and `10.0.2.0/31`, `indirect` because resolved via the connected `/31`) |
+| `Next-hop (Type)` | The route that resolves each BGP next hop and how. `10.0.1.0/31 (indirect/local)`: the BGP next hop `10.0.1.1` is not on a directly attached host route, so it is resolved (`indirect`) through the local connected `/31` |
 | `Next-hop Interface` | Outgoing physical subinterfaces (`ethernet-1/1.0` = `spine1`, `ethernet-1/2.0` = `spine2`); two rows confirm active ECMP |
 
 ## Before you start
@@ -131,7 +135,7 @@ flowchart TD
   R -->|Yes| TWO
 ```
 
-Once both next hops enter the FIB, a single Internet Control Message Protocol (ICMP) ping sticks to one spine, while multiple TCP flows with different source ports spread across both spines.
+Once both next hops enter the FIB, a single Internet Control Message Protocol (ICMP) ping sticks to one spine, while flows with different source ports can spread across both spines.
 
 ```show
 title: Active-active ECMP across both spines
@@ -163,7 +167,24 @@ commit now
 show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24
 ```
 
-Only `ethernet-1/1.0` (`spine1`) appears. Now turn `allow-multiple-as true` back on for `leaf1`, and configure both knobs on `leaf2`:
+```text
+| Prefix         | ID | Route Type | Route Owner | Active | Origin Network Instance | Metric | Pref | Next-hop (Type)            | Next-hop Interface |
+| 192.168.2.0/24 | 0  | bgp        | bgp_mgr     | True   | default                 | 0      | 170  | 10.0.1.0/31 (indirect/local) | ethernet-1/1.0   |
+```
+
+(Columns narrowed, backup columns cut.) Only `ethernet-1/1.0` (`spine1`) appears. The first command showed the defaults you started from: `allow-multiple-as true` and `maximum-paths 1`; you just turned the first off and the second up. BGP's own view is worth a look too:
+
+```on:leaf1
+show network-instance default protocols bgp routes ipv4 summary
+```
+
+```text
+Status codes: u=used, *=valid, >=best, x=stale, b=backup, w=unused-weight-only
+| u*>  | 192.168.2.0/24  | 10.0.1.1  |  |  |  i[65001, 65102] |
+| *>   | 192.168.2.0/24  | 10.0.2.1  |  |  |  i[65002, 65102] |
+```
+
+(Other prefixes cut.) Both paths carry `>`, but only `spine1`'s has `u` for used. In our run SR Linux 25.10 flagged both paths `Best` while multipath was strict, and only the used flag told them apart, so read the `u` column, not the `>`. Now turn `allow-multiple-as true` back on for `leaf1`, and configure both knobs on `leaf2`:
 
 ```on:leaf1
 enter candidate
@@ -194,25 +215,53 @@ show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24
 ```
 
 ```text
-| Prefix         | Route Type | Active | Pref | Next-hop (Type)        | Next-hop Interface |
-| 192.168.2.0/24 | bgp        | True   | 170  | 10.0.1.0/31 (indirect) | ethernet-1/1.0     |
-|                |            |        |      | 10.0.2.0/31 (indirect) | ethernet-1/2.0     |
+| Prefix         | ID | Route Type | Route Owner | Active | Origin Network Instance | Metric | Pref | Next-hop (Type)              | Next-hop Interface |
+| 192.168.2.0/24 | 0  | bgp        | bgp_mgr     | True   | default                 | 0      | 170  | 10.0.1.0/31 (indirect/local) | ethernet-1/1.0     |
+|                |    |            |             |        |                         |        |      | 10.0.2.0/31 (indirect/local) | ethernet-1/2.0     |
 ```
+
+(Columns narrowed.) Two members now. Run the test, four User Datagram Protocol (UDP) streams on source ports `50001` to `50004`:
 
 ```bash on:h1
-iperf3 -c 192.168.2.10 -b 5M -P 4 -t 5
+iperf3 -u -c 192.168.2.10 -b 5M -P 4 -t 5 --cport 50001
 ```
 
-Check `leaf1`'s uplink counters (the **Traffic statistics** table) to confirm both `ethernet-1/1` (`spine1`) and `ethernet-1/2` (`spine2`) forwarded packets:
+```show
+title: The test's datagrams on leaf1's uplink to spine2
+text: Live. Start the test while this card is active. Only the streams whose hash picked spine2 appear here; the others leave by ethernet-1/1.
+live:
+  link: leaf1:e1-2
+  filter: udp port 5201
+  label: iperf3 UDP
+  color: "#2b8a3e"
+```
+
+Read `leaf1`'s two uplink counters before and after it; `out-unicast-packets` counts what left each uplink:
 
 ```on:leaf1
-show interface ethernet-1/1 detail
-show interface ethernet-1/2 detail
+info from state interface ethernet-1/1 statistics out-unicast-packets
+info from state interface ethernet-1/2 statistics out-unicast-packets
 ```
+
+In our run the test sent `8632` datagrams; `ethernet-1/1` went up by `4224` and `ethernet-1/2` by `4333`, and a second run gave `4428` and `4318`. Two streams per spine, each stream on one spine only. (`show interface ethernet-1/1 detail` shows the same counter as `Unicast packets` `Tx` in its **Traffic statistics** table.)
+
+**What if you use TCP and let Linux pick the ports?** That is what most people try first: `iperf3 -c 192.168.2.10 -b 5M -P 4 -t 5`. In our run all of it left by one uplink: `ethernet-1/1` went from `19` to `8851`, `ethernet-1/2` stayed at `18`. Eight streams did the same. `ss -tn` on `h1` during the test shows why:
+
+```text
+ESTAB 0  0  192.168.1.10:44292 192.168.2.10:5201
+ESTAB 0  0  192.168.1.10:44330 192.168.2.10:5201
+ESTAB 0  0  192.168.1.10:44316 192.168.2.10:5201
+ESTAB 0  0  192.168.1.10:44300 192.168.2.10:5201
+ESTAB 0  0  192.168.1.10:44312 192.168.2.10:5201
+```
+
+Every source port is even. When a program calls `connect()` without choosing a port, Linux first tries ports of one parity, stepping by two (`__inet_hash_connect` in the kernel's `net/ipv4/inet_hashtables.c`: "In first pass we try ports of @low parity"), and leaves the other parity for programs that `bind()` a port. Only the source port differs between the streams, and on this leaf the hash put all the even ones on the same member: with fixed ports `40001` to `40004`, the odd ports left by `ethernet-1/2` and the even ones by `ethernet-1/1`. Your 5-tuples are not as random as they look. The test above therefore uses UDP with fixed ports of both parities (`--cport`); with TCP, `--cport` works once, but a re-run straight after failed with `Address in use`: the previous connections on those ports were still in TIME_WAIT on `h1`.
+
+**And a ping?** `ping -i0.2 -c100 192.168.2.10` from `h1` moved `ethernet-1/1` by `116` (the 100 echoes plus BGP traffic) and `ethernet-1/2` by `1`. A ping has no ports, so all its echoes hash alike and use one spine.
 
 ### What happened
 
-With `allow-multiple-as false`, `leaf1` stayed at one next hop (`ethernet-1/1.0`) even with `ebgp maximum-paths 2`, because `[65001, 65102]` and `[65002, 65102]` start with different ASNs. Enabling `allow-multiple-as true` installed both `ethernet-1/1.0` and `ethernet-1/2.0` into the FIB, and the 4-stream `iperf3` test hashed flows across both spines.
+With `allow-multiple-as false`, `leaf1` stayed at one next hop (`ethernet-1/1.0`) even with `ebgp maximum-paths 2`, because `[65001, 65102]` and `[65002, 65102]` start with different ASNs. Enabling `allow-multiple-as true` installed both `ethernet-1/1.0` and `ethernet-1/2.0` into the FIB. Four flows with different 5-tuples then split two and two across the spines, each flow staying on one spine, while flows whose 5-tuples differed only in an even source port all landed on the same spine.
 
 <details class="deeper"><summary>Going deeper: SR Linux vs classic BGP multipath-relax defaults</summary>
 
@@ -256,8 +305,8 @@ labctl check dc-leaf-spine-underlay-ecmp-multipath-relax
 
 - Because ECMP hashes flows by 5-tuple, a host can craft source ports that intentionally collide onto a single spine uplink, saturating one link while the other stays empty (a hash-collision attack; not the same thing as hash polarization, which is an accident of design).
 - With `allow-multiple-as` enabled, a rogue peer advertising a shorter or equal-length `AS_PATH` from another ASN can join the ECMP group and siphon half the traffic silently without replacing the legitimate path.
-- Notice it: `show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24` shows an unexpected next-hop interface, or `show interface ethernet-1/1 statistics` shows severe imbalance against `ethernet-1/2`.
-- Stop it: use per-switch hash seeds on hardware switches, and restrict which peers and ASNs can advertise prefixes with strict import policies.
+- Notice it: `show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24` shows an unexpected next-hop interface, or `info from state interface ethernet-1/1 statistics out-unicast-packets` grows far faster than the same counter on `ethernet-1/2`.
+- Stop it: set a per-switch `hash-seed` (it is `0` everywhere by default), and restrict which peers and ASNs can advertise prefixes with strict import policies.
 
 ## Further consideration
 
@@ -269,6 +318,12 @@ labctl check dc-leaf-spine-underlay-ecmp-multipath-relax
 - [RFC 7938 §6.2](https://www.rfc-editor.org/rfc/rfc7938#section-6.2): BGP ECMP over multiple ASNs and multipath relax
 - [Nokia SR Linux 25.10 BGP Configuration Guide](https://documentation.nokia.com/srlinux/): `allow-multiple-as` and `ebgp maximum-paths` syntax
 - [RFC 5065](https://www.rfc-editor.org/rfc/rfc5065): Autonomous System Confederations for BGP
-- [RFC 7348 §5](https://www.rfc-editor.org/rfc/rfc7348#section-5): Virtual eXtensible Local Area Network (VXLAN)
+- [RFC 7348 §5](https://www.rfc-editor.org/rfc/rfc7348#section-5): VXLAN puts a hash of the inner headers into the outer UDP source port
 - [SR Linux 25.10.3 YANG, srl_nokia-bgp.yang](https://raw.githubusercontent.com/nokia/srlinux-yang-models/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-bgp.yang): `multipath allow-multiple-as` default
 - [FRR 10.4 source, bgpd/bgp_vty.c](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_vty.c): `datacenter` profile defaults (no multipath-relax entry)
+- [RFC 7938 §6.1](https://www.rfc-editor.org/rfc/rfc7938#section-6.1): paths equal for ECMP if they tie up to step (e) of RFC 4271 §9.1.2.2; no IGP so equal next-hop cost
+- [RFC 4271 §9.1.2.2](https://www.rfc-editor.org/rfc/rfc4271#section-9.1.2.2): decision steps (a)-(g), AS_SET counts as 1, router ID and peer address tie-breakers
+- [RFC 5065 §5.3](https://www.rfc-editor.org/rfc/rfc5065#section-5.3): confederation segments not counted in AS_PATH length
+- [FRR documentation, BGP route selection](https://docs.frrouting.org/en/latest/bgp.html): the multi-path check, same-neighbour-AS rule without `bgp bestpath as-path multipath-relax`
+- [Linux 6.8 net/ipv4/inet_hashtables.c](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/inet_hashtables.c): `__inet_hash_connect` tries ephemeral ports of one parity first
+- Live output from this lab (SR Linux 25.10, h1 Linux 6.8, iperf 3.17.1): multipath and load-balancing defaults, the strict-mode route table and `u*>`/`*>` summary, the next-hop-group, uplink counters for the UDP test, TCP's even ports, and the ping

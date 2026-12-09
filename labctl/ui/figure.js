@@ -24,6 +24,23 @@
     for (let i = 1; i <= 4; i++) d += ` L${x + (i % 2 ? 5 : 0)},${y + h * i / 4}`;
     return d;
   };
+  // the outline of a shortened field (RFC style, like the "/ ... /" of RFC 791's options): a zigzag
+  // break in the middle of both side edges says rows are left out
+  const cutBox = (x, y, w, h) => {
+    const m = y + h / 2, z = (e, s) => `L${e},${m - 6 * s} L${e + 4 * s},${m - 2 * s} L${e - 4 * s},${m + 2 * s} L${e},${m + 6 * s}`;
+    return `M${x},${y} L${x + w},${y} ${z(x + w, 1)} L${x + w},${y + h} L${x},${y + h} ${z(x, -1)} Z`;
+  };
+  // a field's size as shown: bits when under a byte or not whole bytes, else bytes
+  const bytesText = bits => bits % 8 ? `${bits} bit${bits === 1 ? "" : "s"}` : `${bits / 8} byte${bits === 8 ? "" : "s"}`;
+  const SHOW_ROWS = 2;                      // a fixed field's whole-row part taller than this is drawn this tall
+  // title and the optional note: under it, small; returns [svg, height used]
+  const heading = (spec, PAD) => {
+    if (!spec.title) return ["", 0];
+    let svg = `<text class="fig-t fig-strong" x="${PAD}" y="15">${esc(spec.title)}</text>`;
+    if (spec.note) svg += `<text class="fig-m" x="${PAD}" y="30">${esc(spec.note)}</text>`;
+    return [svg, spec.note ? 37 : 22];
+  };
+  const noteW = (spec, PAD) => spec.title && spec.note ? textW(spec.note, SMALL) + PAD * 2 : 0;
 
   // ------------------------------------------------------------------ type: header (RFC bit grid)
   function header(spec) {
@@ -32,7 +49,8 @@
     const W = spec.width ?? 32;
     if (![8, 16, 32].includes(W)) throw new Error("header: width is 8, 16 or 32 bits per row");
     const B = Math.min(48, 512 / W), RH = 40, PAD = 6, RULER = 28;
-    const top = (spec.title ? 22 : 0) + RULER;
+    const [headSvg, headH] = heading(spec, PAD);
+    const top = headH + RULER;
     const out = [], callouts = [];
     let bit = 0, row = 0, tag = 0, fixed = 0, varFields = 0;
     const X = b => PAD + b * B, Y = r => top + r * RH;
@@ -40,9 +58,7 @@
       const where = `field ${i + 1}${f && f.name ? ` (${f.name})` : ""}`;
       if (!f || typeof f !== "object" || !f.name) throw new Error(`${where}: needs a name`);
       const s = size(f, where), cls = f.highlight ? "fig-f fig-hl" : "fig-f";
-      const valueLine = s.varLabel ? `${f.value != null ? f.value + ", " : ""}${s.varLabel}` : (f.value != null ? String(f.value) : "");
-      const title = tip(f.name, s.bits ? `${s.bits} bit${s.bits > 1 ? "s" : ""}` : s.varLabel, f.value != null && `value: ${f.value}`, f.about);
-      // segments: [x0bit, x1bit, row0, rows]
+      // segments: [x0bit, x1bit, row0, rows, cut]; cut marks a whole-row part drawn shorter than it is
       const segs = [];
       if (s.bits === null) {                   // variable: to the end of this row, ragged edge; next field starts a new row
         varFields++;
@@ -52,9 +68,18 @@
         fixed += s.bits;
         let left = s.bits;
         if (bit) { const n = Math.min(left, W - bit); segs.push([bit, bit + n, row, 1]); left -= n; bit += n; if (bit === W) { bit = 0; row++; } }
-        if (left >= W) { const rows = Math.floor(left / W); segs.push([0, W, row, rows]); row += rows; left -= rows * W; }
+        if (left >= W) {
+          const rows = Math.floor(left / W), cut = rows > SHOW_ROWS;
+          segs.push([0, W, row, cut ? SHOW_ROWS : rows, cut]);
+          row += cut ? SHOW_ROWS : rows; left -= rows * W;
+        }
         if (left) { segs.push([0, left, row, 1]); bit = left; }
       }
+      const cut = segs.some(sg => sg[4]);
+      const sizeText = s.bits ? bytesText(s.bits) : s.varLabel;
+      // every field shows its size under its name ("value · size" when it has a value)
+      const valueLine = `${f.value != null ? f.value + " · " : ""}${sizeText}`;
+      const title = tip(f.name, s.bits ? `${s.bits} bit${s.bits > 1 ? "s" : ""}${cut ? ` (${sizeText}), drawn shorter than to scale` : ""}` : s.varLabel, f.value != null && `value: ${f.value}`, f.about);
       // the label goes in the widest segment (the tallest on a tie); a name that won't fit gets `short` or a letter tag
       const best = segs.reduce((a, b) => ((b[1] - b[0]) * 100 + b[3] > (a[1] - a[0]) * 100 + a[3] ? b : a));
       const room = (best[1] - best[0]) * B - 6;
@@ -62,11 +87,12 @@
       if (textW(label, FONT) > room) {
         label = f.short && textW(f.short, FONT) <= room ? f.short : String.fromCharCode(97 + tag++);
         tagged = true;
-        callouts.push([label, f.name + (f.about ? `: ${f.about}` : "") + (f.value != null ? ` (${f.value})` : "")]);
+        callouts.push([label, `${f.name}, ${sizeText}` + (f.about ? `: ${f.about}` : "") + (f.value != null ? ` (${f.value})` : "")]);
       }
-      for (const [b0, b1, r0, rows] of segs) {
+      for (const [b0, b1, r0, rows, segCut] of segs) {
         const x = X(b0), y = Y(r0), w = (b1 - b0) * B, h = rows * RH;
-        if (s.bits === null) {
+        if (segCut) out.push(`<g>${title}<path class="${cls}" d="${cutBox(x, y, w, h)}"/></g>`);
+        else if (s.bits === null) {
           out.push(`<g>${title}<path class="${cls}" d="M${x + w},${y} L${x},${y} L${x},${y + h} L${x + w},${y + h}"/>` +
             `<path class="fig-f fig-open" d="${zigzag(x + w - 5, y, h)}"/></g>`);
         } else out.push(`<g>${title}<rect class="${cls}" x="${x}" y="${y}" width="${w}" height="${h}"/></g>`);
@@ -75,9 +101,14 @@
       for (const sg of segs) if (sg !== best && !tagged && (sg[1] - sg[0]) * B - 6 >= textW(label, SMALL))
         out.push(`<text class="fig-m" x="${X((sg[0] + sg[1]) / 2)}" y="${Y(sg[2]) + sg[3] * RH / 2 + 4}" text-anchor="middle">${esc(label)} (cont.)</text>`);
       const [b0, b1, r0, rows] = best, cx = X((b0 + b1) / 2), cy = Y(r0) + rows * RH / 2;
-      const showVal = valueLine && !tagged && textW(valueLine, SMALL) <= room;
+      // too narrow for "value · size": the value alone if it fits, and the size goes in the key under the
+      // figure (a tagged field is in the key already)
+      let line = valueLine;
+      if (textW(line, SMALL) > room) line = f.value != null && textW(String(f.value), SMALL) <= room ? String(f.value) : "";
+      const showVal = !!line;
+      if (line !== valueLine && !tagged) callouts.push([label, sizeText + (f.about ? `: ${f.about}` : "") + (f.value != null ? ` (${f.value})` : "")]);
       out.push(`<text class="fig-t${f.highlight ? " fig-strong" : ""}" x="${cx}" y="${cy + (showVal ? -3 : 4)}" text-anchor="middle">${esc(label)}</text>`);
-      if (showVal) out.push(`<text class="fig-m" x="${cx}" y="${cy + 12}" text-anchor="middle">${esc(valueLine)}</text>`);
+      if (showVal) out.push(`<text class="fig-m" x="${cx}" y="${cy + 12}" text-anchor="middle">${esc(line)}</text>`);
     });
     if (bit) row++;
     if (!varFields && fixed % 8) throw new Error(`header: the fields add up to ${fixed} bits, not whole bytes`);
@@ -93,16 +124,16 @@
     const total = `${fixed / 8} byte${fixed === 8 ? "" : "s"}${varFields ? " + variable" : ""}`;
     lines.push(`<text class="fig-m" x="${width - PAD}" y="${y}" text-anchor="end">${esc(total)}</text>`);
     for (const [t, text] of callouts) {
+      const KEY = Math.max(40, Math.ceil(textW(t, FONT) * 1.05) + 12);   // a letter, or a whole name that didn't fit its size line
       // wrap each callout to the figure's width
-      const maxc = Math.max(20, Math.floor((width - PAD * 2 - 40) / (SMALL * 0.6))), words = text.split(" ");
+      const maxc = Math.max(20, Math.floor((width - PAD * 2 - KEY) / (SMALL * 0.6))), words = text.split(" ");
       let line = "", first = true;
-      const flush = () => { y += 15; lines.push(`${first ? `<text class="fig-t fig-strong" x="${PAD}" y="${y}">${esc(t)}</text>` : ""}<text class="fig-m" x="${PAD + 40}" y="${y}">${esc(line)}</text>`); first = false; line = ""; };
+      const flush = () => { y += 15; lines.push(`${first ? `<text class="fig-t fig-strong" x="${PAD}" y="${y}">${esc(t)}</text>` : ""}<text class="fig-m" x="${PAD + KEY}" y="${y}">${esc(line)}</text>`); first = false; line = ""; };
       for (const w of words) { if (line && (line + " " + w).length > maxc) flush(); line = line ? line + " " + w : w; }
       flush();
     }
     const height = y + 8;
-    const titleSvg = spec.title ? `<text class="fig-t fig-strong" x="${PAD}" y="15">${esc(spec.title)}</text>` : "";
-    return wrap(width, height, spec.title, titleSvg + ruler.join("") + out.join("") + lines.join(""));
+    return wrap(Math.max(width, noteW(spec, PAD)), height, spec.title, headSvg + ruler.join("") + out.join("") + lines.join(""));
   }
 
   // ------------------------------------------------------------------ type: stack (encapsulation, optionally per hop)
@@ -135,7 +166,8 @@
     const width = x - GAP + PAD;
     const out = [];
     let y = PAD;
-    if (spec.title) { y += 12; out.push(`<text class="fig-t fig-strong" x="${PAD}" y="${y}">${esc(spec.title)}</text>`); y += 10; }
+    const [headSvg, headH] = heading(spec, PAD);
+    if (headSvg) { out.push(`<g transform="translate(0,${y - 3})">${headSvg}</g>`); y += headH; }
     const wire = `<text class="fig-m" x="${width - PAD}" y="${y + 2}" text-anchor="end">first on the wire →</text>`;
     out.push(wire); y += 8;
     const box = (i, y0, h, cls, lines, t) => {
@@ -188,7 +220,7 @@
       i = j + 1;
     }
     if (layers.some(l => l.group)) y += 30;
-    return wrap(width, y + PAD, spec.title, out.join(""));
+    return wrap(Math.max(width, noteW(spec, PAD)), y + PAD, spec.title, out.join(""));
   }
 
   const wrap = (w, h, title, body) =>

@@ -20,7 +20,8 @@ Every 32-bit MPLS shim header (Request for Comments (RFC) 3032 §2.1, updated by
 
 ```figure
 type: header
-title: "MPLS label stack entry with TC = 5 (RFC 3032 §2.1, RFC 5462)"
+title: "MPLS label stack entry with TC = 5"
+note: "Layout from RFC 3032 §2.1 and RFC 5462."
 fields:
   - {name: "Label", bits: 20, about: "20-bit MPLS forwarding label"}
   - {name: "Traffic Class", bits: 3, short: TC, value: 5, highlight: true, about: "3-bit QoS class (0-7); formerly EXP"}
@@ -39,7 +40,7 @@ simulate:
       - {from: ce1, to: pe1, label: "IPv4 DSCP EF", color: "#e8590c", pdu: {proto: IPv4, DSCP: "46 (EF)", destination: 192.168.2.10}}
   - caption: pe1 pushes the label stack and marks the outer label TC 5, the provider's class for voice.
     send:
-      - {from: pe1, to: p1, label: "[17 TC5|145]", color: "#e8590c", pdu: {proto: MPLS + IPv4, outer label: 17, outer TC: 5, inner label: 145, inner DSCP: "46 (unchanged)"}, tag: [outer TC]}
+      - {from: pe1, to: p1, label: "[17 TC5|80]", color: "#e8590c", pdu: {proto: MPLS + IPv4, outer label: 17, outer TC: 5, inner label: 80, inner DSCP: "46 (unchanged)"}, tag: [outer TC]}
   - caption: p1 never looks under the labels. It queues the packet by TC 5 in its priority queue and forwards it.
     send:
       - {from: p1, to: pe2, label: "queued as TC 5", color: "#2b8a3e"}
@@ -65,15 +66,15 @@ Because Linux's `mpls_router` writes `TC = 0` on pushed labels by default, Linux
 title: "Where act_mpls sits on pe1's egress"
 text: Simulated, Task 1. The kernel pushes the labels first; the clsact egress hook then rewrites the TC. Label numbers are from one run of the lab; yours may differ.
 simulate:
-  - caption: Without the filter, mpls_router pushes labels 17 and 145 with TC 0.
+  - caption: Without the filter, mpls_router pushes labels 17 and 80 with TC 0.
     send:
-      - {from: pe1, to: p1, label: "[17 TC0|145]", color: "#e8590c", pdu: {proto: MPLS + IPv4, EtherType: "0x8847", outer label: 17, TC: 0}}
+      - {from: pe1, to: p1, label: "[17 TC0|80]", color: "#e8590c", pdu: {proto: MPLS + IPv4, EtherType: "0x8847", outer label: 17, TC: 0}}
   - caption: With the clsact qdisc and the `action mpls modify tc 5` filter on eth1 egress, every mpls_uc frame has its top label's TC rewritten to 5 just before transmission.
     send:
-      - {from: pe1, to: p1, label: "[17 TC5|145]", color: "#2b8a3e", pdu: {proto: MPLS + IPv4, EtherType: "0x8847", outer label: 17, TC: 5}, new: [TC]}
+      - {from: pe1, to: p1, label: "[17 TC5|80]", color: "#2b8a3e", pdu: {proto: MPLS + IPv4, EtherType: "0x8847", outer label: 17, TC: 5}, new: [TC]}
   - caption: p1 pops 17 as the penultimate hop to pe2. The TC 5 marking goes with it, the trade-off from the PHP lab.
     send:
-      - {from: p1, to: pe2, label: "[145 TC0]", color: "#e8590c", pdu: {proto: MPLS + IPv4, label: 145, TC: "0 (inner label's)"}}
+      - {from: p1, to: pe2, label: "[80 TC0]", color: "#e8590c", pdu: {proto: MPLS + IPv4, label: 80, TC: "0 (inner label's)"}}
 ```
 
 <details class="deeper"><summary>Going deeper: E-LSPs and L-LSPs, and which label carries the class</summary>
@@ -106,7 +107,7 @@ simulate:
     ports: {pe1:eth1: {text: "egress: TC 5", tone: info}}
   - caption: p1 never opens the packet to read the customer's DSCP. It picks the queue from label 17's TC 5 alone, then pops the outer label and forwards the frame towards pe2.
     send:
-      - {from: p1, to: pe2, label: "p1 queues on TC=5", color: "#2b8a3e", pdu: {proto: MPLS + IPv4, label: "145, S=1"}}
+      - {from: p1, to: pe2, label: "p1 queues on TC=5", color: "#2b8a3e", pdu: {proto: MPLS + IPv4, label: "80, S=1"}}
 ```
 
 **Predict:** Before Task 1, every MPLS frame captured on `pe1–p1` shows `Exp: 0`. After you attach `tc filter ... protocol mpls_uc ... action mpls modify tc 5` on `pe1:eth1` egress, will `tc` rewrite the TC bits on MPLS frames leaving `pe1` toward `p1`, or on return frames arriving from `p1`?
@@ -148,9 +149,46 @@ filter protocol mpls_uc pref 1 matchall chain 0 handle 0x1
 
 Open **Capture** on `pe1–p1` with the **MPLS** preset (`mpls`) while pinging: each eastbound MPLS frame now displays `Exp: 5` (`MPLS Experimental Bits: 5`) instead of `0`.
 
+The counter counts whole frames, Ethernet header included: 306 bytes is 3 × 102, where 102 is
+14 bytes of Ethernet, one 4-byte label and the 84-byte IPv4 ping. A ping between loopbacks needs
+only the transport label (`ip route show 10.255.0.3` on `pe1`: `encap mpls 17`); customer traffic
+gets two (`ip route show vrf cust-a`: `encap mpls 17/80`) and makes 106-byte frames. The filter
+matches every `mpls_uc` frame either way, so pinging `h2` from `h1` adds to the same counter.
+
 ### What happened
 
 The Linux `clsact` egress hook intercepted every EtherType `0x8847` (`mpls_uc`) frame leaving `pe1:eth1` after `mpls_router` pushed the label stack, and `act_mpls` rewrote the 3-bit TC field in the topmost MPLS shim header from `0` to `5`. Core router `p1` can now classify and schedule that traffic into a priority queue without ever inspecting the inner IPv4 packet.
+
+**What crossed the wire.** `tcpdump -e` on `pe1:eth1` and on `p1:eth2` (towards `pe2`), with one
+ping from `h1` to `h2` and one from `pe1`'s loopback to `pe2`'s, before and after Task 1. The labels
+were 17 (transport to `pe2`) and 80 (VPN label of Virtual Routing and Forwarding (VRF) instance `cust-a`) in our run; yours may differ.
+
+| Frame | Before Task 1 | After Task 1 |
+|---|---|---|
+| `h1` → `h2` on `pe1:eth1` | `(label 17, tc 0) (label 80, tc 0, [S])` | `(label 17, tc 5) (label 80, tc 0, [S])` |
+| `h1` → `h2` on `p1:eth2` | `(label 80, tc 0, [S])` | `(label 80, tc 0, [S])` |
+| `pe1` → `pe2` loopback on `pe1:eth1` | `(label 17, tc 0, [S])` | `(label 17, tc 5, [S])` |
+| `pe1` → `pe2` loopback on `p1:eth2` | plain IPv4, no label | plain IPv4, no label |
+| `h2` → `h1` reply arriving on `pe1:eth1` | `(label 80, tc 0, [S])` | `(label 80, tc 0, [S])` |
+
+Three things to read from it. The action changes only the top label: label 80 underneath keeps
+TC 0. The marking lasts one hop: `p1` pops label 17 (Penultimate Hop Popping), so on the link to
+`pe2` the class is gone, and the loopback ping has no label left at all. And only frames *leaving*
+`eth1` are marked: the reply that arrives on it still reads TC 0, because the filter is on the
+egress hook.
+
+```figure
+type: stack
+title: h1's echo request after Task 1, labels and TC hop by hop (captured)
+layers:
+  - {name: Ethernet, bytes: 14}
+  - {name: Transport label, bytes: 4, highlight: true}
+  - {name: VPN label, bytes: 4}
+  - {name: IPv4 + ICMP, bytes: 84}
+hops:
+  - {at: "pe1 → p1", values: {Transport label: "17, TC 5", VPN label: "80, TC 0, S", IPv4 + ICMP: "192.168.1.10 → .2.10"}}
+  - {at: "p1 → pe2", values: {VPN label: "80, TC 0, S", IPv4 + ICMP: "192.168.1.10 → .2.10"}, drop: [Transport label]}
+```
 
 > **Think about it:** Earlier in `mpls-ldp-php-explicit-null`, you saw that Penultimate Hop Popping (PHP) strips the outer MPLS header on `p1–pe2`. If `pe2` needs to read `TC = 5` for egress customer queuing, which reserved label must `pe2` advertise to `p1` instead of Implicit Null?
 
@@ -204,4 +242,6 @@ labctl check mpls-l3vpn-tc-bits
 - [RFC 3270](https://www.rfc-editor.org/rfc/rfc3270): Multi-Protocol Label Switching (MPLS) Support of Differentiated Services
 - [Linux `tc-mpls(8)` manual](https://man7.org/linux/man-pages/man8/tc-mpls.8.html): `action mpls modify tc`
 - [RFC 4594 §2.3, Figure 3](https://www.rfc-editor.org/rfc/rfc4594#section-2.3): DSCP to service class recommendations (Concepts table)
+- [Linux net/mpls/mpls_iptunnel.c (v6.8)](https://github.com/torvalds/linux/blob/v6.8/net/mpls/mpls_iptunnel.c): labels pushed by the kernel are encoded with TC 0
+- Live output from this lab (FRR 10.4.1, kernel 6.8): `show mpls table` and `ip route show` on `pe1`, `tc -s filter show dev eth1 egress`, and `tcpdump -e` on `pe1:eth1` and `p1:eth2` before and after Task 1
 - [RFC 3270 §1.2–1.3](https://www.rfc-editor.org/rfc/rfc3270#section-1.2): E-LSPs and L-LSPs (Going deeper)

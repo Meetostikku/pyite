@@ -2,7 +2,9 @@
 
 ## Scenario
 
-All four routers now react to Link State Protocol Data Unit (LSP) changes in `50 ms` thanks to Request for Comments (RFC) 8405 Shortest Path First (SPF) backoff. However, if a silent Layer 2 failure drops frames on the active south path (`r1–r3–r4`) without dropping link carrier, Intermediate System to Intermediate System (IS-IS) still waits `27–30 seconds` for its Hello holdtime to expire. In this lab you bind Bidirectional Forwarding Detection (BFD) (`300 ms × 3 = 900 ms`) to IS-IS across `r1–r3` and `r3–r4`.
+All four routers now react to Link State Protocol Data Unit (LSP) changes in `50 ms` thanks to Request for Comments (RFC) 8405 Shortest Path First (SPF) backoff. However, if a silent Layer 2 failure drops frames on the active south path (`r1–r3–r4`) without dropping link carrier, Intermediate System to Intermediate System (IS-IS) still waits `27–30 seconds` for its Hello holdtime to expire. In this lab you bind Bidirectional Forwarding Detection (BFD) to IS-IS across `r1–r3` and `r3–r4`, asking for `300 ms × 3 = 900 ms`.
+
+The SR Linux routers here run BFD no faster than once a second, so detection in this lab is up to `3 s` (you'll see why under Task 1). Faster detection only helps if there is another path to move to: with `r2` still drained by Lab 1's overload bit, a south-path failure leaves `h1` and `h2` with no path at all, and the Explore part shows that run next to the ones where the north path is back in service.
 
 | Node | Platform | BFD-protected interfaces | BFD timer units |
 |------|----------|--------------------------|-----------------|
@@ -121,7 +123,8 @@ simulate:
 
 ```figure
 type: header
-title: "TLV 148 BFD-Enabled (RFC 6213 §2)"
+title: "TLV 148 BFD-Enabled"
+note: "Layout from RFC 6213 §2."
 fields:
   - {name: "Type", bits: 8, value: "148"}
   - {name: "Length", bits: 8, about: "Bytes of value that follow: 3 for every topology and protocol pair"}

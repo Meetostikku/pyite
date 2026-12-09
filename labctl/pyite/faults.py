@@ -244,13 +244,17 @@ def measure(lines: list[str], t_fault: float, t_end: float) -> dict:
     runs = [r for r in runs if r[1] > at_fault or r[0] > at_fault - 5]
     lost = sum(b - a + 1 for a, b in runs)
     out = {"sent": sent, "received": len(replies), "lost": lost, "runs": runs[:20],
-           "first_lost": runs[0][0] if runs else None, "t_fault": t_fault, "t_end": t_end, "back": back}
+           "first_lost": runs[0][0] if runs else None, "t_fault": t_fault, "t_end": t_end, "back": back,
+           "last_at": max(replies.values(), default=None)}
     if not back:
         out.update(down_s=round(t_end - t_fault, 2), back_at=None, stopped_at=replies.get(at_fault))
         return out
     longest = max(runs, key=lambda r: r[1] - r[0], default=None)
     if not longest or longest[1] - longest[0] + 1 < 3:   # a lost probe or two is not an outage
         out.update(down_s=0.0, back_at=None, stopped_at=None)
+        if longest:   # but say when the answers around the gap came, for those who count it (convergence.downtime)
+            a, b = longest
+            out["brief"] = {"probes": b - a + 1, "stopped_at": replies.get(a - 1), "back_at": replies.get(b + 1)}
     else:
         a, b = longest
         out.update(down_s=round((b - a + 1) * INTERVAL, 2), stopped_at=replies.get(a - 1),

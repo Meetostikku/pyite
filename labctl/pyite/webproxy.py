@@ -29,6 +29,7 @@ WebSocket upgrades (Grafana Live) relayed as raw bytes once both sides agree.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import socket
@@ -72,8 +73,25 @@ def declared(lab) -> list[dict]:
 
 
 def host_label(lab, node: str, port: int) -> str:
-    """The page's own host name label: one per topology (a series shares one), node and port."""
-    return f"{lab.clab_name}--{node}--{int(port)}".lower()
+    """The page's own host name label: one per topology (a series shares one), node and port. Building the
+    URL and looking a request up both go through here, so a shortened name (fit_label) is the page's name."""
+    return fit_label(f"{lab.clab_name}--{node}--{int(port)}".lower(), f"--{node}--{int(port)}".lower())
+
+
+MAX_LABEL = 63   # one DNS label (RFC 1035 §2.3.4)
+
+
+def fit_label(name: str, tail: str = "") -> str:
+    """`name` if it fits one DNS label, else a shorter one, the same every time: its head, a dash and 8 hex
+    digits of its SHA-1, then `tail` (the node and port) when that still leaves room for a readable head.
+    Only a session's prefix makes names this long (#317): `<prefix>--<topology>--<node>--<port>`."""
+    if len(name) <= MAX_LABEL:
+        return name
+    h = hashlib.sha1(name.encode()).hexdigest()[:8]
+    if tail and name.endswith(tail) and MAX_LABEL - len(tail) - 9 >= 12:
+        head = name[:MAX_LABEL - len(tail) - 9].rstrip("-")
+        return f"{head}-{h}{tail}"
+    return f"{name[:MAX_LABEL - 9].rstrip('-')}-{h}"
 
 
 def validate(lab) -> list[str]:
@@ -102,7 +120,9 @@ def validate(lab) -> list[str]:
         if not isinstance(path, str) or not path.startswith("/") or any(c in path for c in " \t\r\n#"):
             errs.append(f"{where}: path must start with / and have no spaces or #, not {path!r}")
         if node in lab.nodes and isinstance(port, int):
-            name = host_label(lab, node, port)
+            # the lab file's own name, without this session's PYITE_LAB_PREFIX (whose "--" would fail the
+            # count below, so every web: lab was refused under a prefix: Gitea #312)
+            name = f"{core.unscoped(lab.clab_name)}--{node}--{int(port)}".lower()
             if not LABEL.fullmatch(name) or name.count("--") != 2:
                 errs.append(f"{where}: {name}.localhost is not a usable host name (lowercase letters, digits and "
                             "single dashes in the lab and node names; 63 characters at most)")

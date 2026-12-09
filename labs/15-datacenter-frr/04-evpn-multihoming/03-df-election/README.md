@@ -277,6 +277,93 @@ filter protocol all pref 3 fw chain 0 handle 0x1
 
 Run the same on `leaf1`: it has no `pref 3` rule, so BUM from `leaf3` passes to `h1`.
 
+Read the three rules from the bottom up, the way a frame meets them. `pref 3` and `pref 2` sit in chain 0 and match on the firewall mark (`fw`, `handle 0x1` or `0x2`); they don't drop anything, they send the frame on to chain 10. Chain 10 holds one rule, `pref 1`: if the destination Media Access Control (MAC) address has its lowest first-octet bit set (`01:00:00:00:00:00/01:00:00:00:00:00`, the group bit that every broadcast and multicast address has), drop it. Unicast frames fall through chain 10 untouched. So `leaf2`, with both mark rules, drops BUM from `leaf1` (mark 2) and from `leaf3` (mark 1); `leaf1`, with only the mark-2 rule, drops only BUM from its segment peer.
+
+### Watch the filter work
+
+The counters prove it. Capture on both of `h1`'s bond members, then ping `h1` from `h2` with an empty ARP cache so that the first frame is a broadcast:
+
+```bash on:h1
+(timeout 6 tcpdump -lnni eth1 -e arp or icmp > /tmp/e1.txt 2>&1 &)
+(timeout 6 tcpdump -lnni eth2 -e arp or icmp > /tmp/e2.txt 2>&1 &)
+```
+
+```bash on:h2
+ip neigh flush all; ping -c3 -W1 192.168.10.10
+```
+
+```bash on:h1
+sleep 6; echo "== eth1 (leaf1)"; cat /tmp/e1.txt; echo "== eth2 (leaf2)"; cat /tmp/e2.txt
+```
+
+```text
+== eth1 (leaf1)
+aa:c1:ab:04:d2:50 > ff:ff:ff:ff:ff:ff, ethertype ARP (0x0806), length 42: Request who-has 192.168.10.10 tell 192.168.10.20, length 28
+aa:c1:ab:c3:93:93 > aa:c1:ab:04:d2:50, ethertype IPv4 (0x0800), length 98: 192.168.10.10 > 192.168.10.20: ICMP echo reply, id 2592, seq 1, length 64
+...
+== eth2 (leaf2)
+aa:c1:ab:c3:93:93 > aa:c1:ab:04:d2:50, ethertype ARP (0x0806), length 42: Reply 192.168.10.10 is-at aa:c1:ab:c3:93:93, length 28
+aa:c1:ab:04:d2:50 > aa:c1:ab:c3:93:93, ethertype IPv4 (0x0800), length 98: 192.168.10.20 > 192.168.10.10: ICMP echo request, id 2592, seq 1, length 64
+...
+```
+
+(Timestamps and capture summary lines cut; MAC addresses and ping ids differ per run.)
+
+- **The broadcast arrived once, on `eth1` from `leaf1`.** `leaf3` sent a VXLAN copy to both leaves; `leaf2`'s copy never reached `eth2`.
+- **Unicast used the non-DF freely.** In this run the echo requests came down through `leaf2` on `eth2`, and `h1` sent its ARP reply up `eth2` and its echo replies up `eth1`. `h1`'s bond hashes on addresses and ports (`Transmit Hash Policy: layer3+4` in `/proc/net/bonding/bond0`), and `leaf3` spreads unicast toward the segment across both leaves, so the split can differ in your run.
+
+Now look at the counters on `leaf2`:
+
+```bash on:leaf2
+tc -s filter show dev bond1 egress | grep -E 'pref|Sent'
+```
+
+```text
+filter protocol all pref 1 flower chain 10 handle 0x1
+	Sent 252 bytes 4 pkt (dropped 4, overlimits 0 requeues 0)
+filter protocol all pref 2 fw chain 0 handle 0x2
+	Sent 70 bytes 1 pkt (dropped 0, overlimits 0 requeues 0)
+filter protocol all pref 3 fw chain 0 handle 0x1
+	Sent 966 bytes 11 pkt (dropped 0, overlimits 0 requeues 0)
+```
+
+(The duplicate header lines without `handle` are cut.) Before the ping, `pref 1` read `dropped 2`; the ARP broadcast from `h2` added to it. `pref 3` counts every mark-1 frame it passed to chain 10, unicast included; only the BUM among them were dropped. On `leaf1` the same command shows `pref 1` at `dropped 0`: the DF delivers everything from `leaf3`.
+
+```show
+title: "The vote, then the filter"
+text: Simulated, after Task 1, from the outputs above.
+simplifies: Spines drawn as plain transit; which bond member and leaf carry each unicast frame depends on hashes and can differ per run.
+start:
+  ports:
+    leaf1:eth3: {text: DF · pref 200, tone: ok}
+    leaf2:eth3: {text: non-DF · pref 100, tone: muted}
+simulate:
+  - caption: Each leaf advertises a Type 4 route for the segment with its preference. The spines reflect it to every leaf. leaf3 holds the routes too (show bgp l2vpn evpn route type es) but has no local link on the segment, so it takes no part in the election.
+    send:
+      - {path: [leaf1, spine1, leaf2], label: "Type 4 · pref 200", color: "#1971c2", pdu: {proto: BGP EVPN Type 4, ESI: "00:11:..:11:01", Originator: 10.255.0.11, DF alg: 2 (preference), DF pref: 200, ES-Import RT: "11:11:11:11:11:11"}, tag: [DF pref]}
+      - {path: [leaf2, spine2, leaf1], label: "Type 4 · pref 100", color: "#1971c2", pdu: {proto: BGP EVPN Type 4, ESI: "00:11:..:11:01", Originator: 10.255.0.12, DF alg: 2 (preference), DF pref: 100, ES-Import RT: "11:11:11:11:11:11"}, tag: [DF pref]}
+  - caption: Both leaves run the same election on the same two routes. 200 beats 100, so leaf1 is DF and leaf2 adds the pref 3 rule that drops mark-1 BUM on bond1.
+    ports:
+      leaf1:eth3: {text: DF · forwards BUM, tone: ok}
+      leaf2:eth3: {text: "non-DF · pref 3 added", tone: bad}
+  - caption: h2 broadcasts an ARP request. leaf3 sends a VXLAN copy to each leaf; both arrive with mark 1. leaf1 delivers its copy; leaf2's pref 1 rule drops its copy.
+    send:
+      - {path: [h2, leaf3, spine1, leaf1, h1], label: "ARP · bcast", color: "#e8590c", pdu: {proto: ARP request, Destination MAC: "ff:ff:ff:ff:ff:ff", Sender IP: 192.168.10.20, Target IP: 192.168.10.10}, tag: [Destination MAC]}
+      - {path: [h2, leaf3, spine2, leaf2, h1], label: "ARP · bcast", color: "#e8590c", drop: "non-DF · tc pref 1"}
+  - caption: Unicast is never filtered. Here the echo request comes down through leaf2, the non-DF, and h1's reply goes up through leaf1.
+    send:
+      - {path: [h2, leaf3, spine2, leaf2, h1], label: "echo request", color: "#e8590c"}
+      - {path: [h1, leaf1, spine1, leaf3, h2], label: "echo reply", color: "#c2255c", at: 0.9}
+```
+
+```show
+title: Broadcasts on the DF's link to h1
+text: Live. Run h2's ping (after ip neigh flush all) while the card is active; the ARP request appears here and never on leaf2:eth3.
+live:
+  link: leaf1:eth3
+  filter: arp
+```
+
 ### What happened
 
 Both leaves advertised the DF Election extended community in their Route Type 4 with algorithm `2` (preference) and values `200` (`leaf1`) and `100` (`leaf2`) (RFC 9785). Both independently elected `leaf1` as DF for the segment and put `leaf2` in non-DF state, so `leaf2`'s `bond1` now drops BUM frames from other VTEPs while still carrying unicast. The outcome is the same DF as before, but it no longer depends on which leaf happens to have the lower address.

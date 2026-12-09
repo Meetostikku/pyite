@@ -19,6 +19,24 @@ Trace the exact cost math on `r1–r3` before and after Task 1:
 - **Before:** `r1.00-00` advertises `r3` at `Metric: 50` in **both** TLV 22 (MT-ID 0) and TLV 222 (MT-ID 2). `r1` reaches `2001:db8:2::/64` at `50 (r1→r3) + 10 (r3→r4) + 10 (r4 eth3) = 70`, while IPv4 crosses `r2` at `10 + 10 + 10 = 30`.
 - **After lowering `ipv6-unicast-metric` to `10` on both ends:** `r1.00-00` keeps `Extended Reachability: 0000.0000.0003.00 (Metric: 50)` in TLV 22, while updating `MT Reachability: 0000.0000.0003.00 (Metric: 10) ipv6-unicast` in TLV 222. Only the MT-ID 2 tree changes, dropping `r1`'s IPv6 cost to `10 + 10 + 10 = 30` while IPv4 stays pinned on `r2`.
 
+What makes this possible is one extra field. A TLV 222 entry is a TLV 22 neighbor entry with two bytes in front of it that name the topology (RFC 5120 §7.2): four reserved bits and a 12-bit MT-ID. Everything after those two bytes, the neighbor's system ID and its 24-bit metric, is laid out exactly as in TLV 22, so the same neighbor can appear in both TLVs with different metrics. Here is `r1`'s entry for `r3` after Task 1:
+
+```figure
+type: header
+title: r1's TLV 222 entry for r3 after Task 1, without sub-TLVs
+note: "Layout from RFC 5120 §7.2."
+fields:
+  - {name: Type, bits: 8, value: 222, about: "MT Intermediate Systems"}
+  - {name: Length, bits: 8, about: "Length of the value: 2 bytes of MT-ID, then 11 or more per neighbor"}
+  - {name: R, bits: 4, value: 0, about: "Reserved bits, sent as 0"}
+  - {name: MT-ID, bits: 12, value: 2, highlight: true, about: "Which topology: 2 is IPv6 unicast (RFC 5120 §7.5)"}
+  - {name: Neighbor ID, bytes: 7, value: 0000.0000.0003.00, about: "r3's system ID plus the pseudonode byte (00 on a point-to-point link)"}
+  - {name: Metric, bits: 24, value: 10, highlight: true, about: "The outbound cost for this topology only"}
+  - {name: Sub-TLV length, bits: 8, about: "Length of optional sub-TLVs that follow"}
+```
+
+TLV 22 has no MT-ID field: by definition it is MT-ID 0, the standard topology. That is why RFC 5120 says a TLV 222 carrying MT-ID 0 must be ignored.
+
 Step through the before and after. Each chip on `r1–r3` shows that end's two metrics:
 
 ```show
@@ -79,23 +97,24 @@ simulate:
 
 <details class="deeper"><summary>Going deeper: what per-topology metrics are used for, and what replaced them</summary>
 
-**Real uses.** Separate IPv4 and IPv6 metrics are most often temporary: during an IPv6 rollout an
-operator keeps IPv6 on the links whose hardware forwards it at line rate, or on the links where IPv6
-monitoring is in place, while IPv4 keeps its long-tuned paths. The other classic use is a separate
-**multicast topology** (MT-ID 3 for IPv4 multicast, RFC 5120 §7.5): Protocol Independent Multicast
-(PIM) checks the source of each multicast packet against a routing table, and a separate topology
-lets that check follow different links than unicast traffic.
+**Uses RFC 5120 names.** Besides IPv6 (MT-ID 2), the RFC reserves topologies for in-band
+management (MT-IDs 1 and 5) and for multicast (MT-IDs 3 and 4, §7.5). A topology doesn't even have to
+be used for forwarding: §8.3 gives the example of a multicast Reverse Path Forwarding (RPF) check,
+where Protocol Independent Multicast (PIM) checks each multicast packet's source against a routing
+table that can come from its own topology, following different links than unicast traffic. §8.2
+adds a special topology for the next-hop addresses of external Border Gateway Protocol (eBGP)
+routes.
 
 **The cost of two answers.** Two metrics on one link means two shortest-path trees to reason about:
-every traceroute, capacity plan and failure drill must be done once per family. Fast-reroute
-calculations (Loop-Free Alternates) are also computed per topology, so a link can be protected for
-IPv4 and not for IPv6.
+every traceroute, capacity plan and failure drill has to be checked once per family, as the two
+`show isis topology` sections above show.
 
 **What replaced it for traffic engineering.** Flexible Algorithm (RFC 9350) lets one IS-IS process
-compute extra trees, each with its own metric type (the normal Interior Gateway Protocol (IGP) metric, a measured delay, or a
-traffic-engineering metric) and its own link constraints, without a new topology per tree. Where
-Multi-Topology splits the network by *address family*, Flexible Algorithm splits it by *intent* (for
-example "lowest delay"). A common split: Multi-Topology for IPv6, Flexible Algorithm for steering.
+compute extra trees, each with its own metric type (RFC 9350 §5.1: the normal Interior Gateway
+Protocol (IGP) metric, the minimum unidirectional link delay, or the traffic-engineering default
+metric) and its own link constraints, without a new topology per tree. Where Multi-Topology splits
+the network by *address family*, Flexible Algorithm splits it by *intent* (for example "lowest
+delay").
 
 </details>
 
@@ -167,7 +186,49 @@ Look at `r1.00-00` in `show isis database detail` on `r4`:
   MT Reachability: 0000.0000.0003.00 (Metric: 10) ipv6-unicast
 ```
 
-On `r1`, `2001:db8:2::/64` now shows metric `30` (`10 + 10 + 10`) via `ethernet-1/2.0`, while `192.168.2.0/24` stays untouched at metric `30` via `10.0.1.1` (`r2`).
+On `r1`, `2001:db8:2::/64` now shows metric `30` (`10 + 10 + 10`) via `ethernet-1/2.0`, while `192.168.2.0/24` stays untouched at metric `30` via `10.0.1.1` (`r2`). Before Task 1 the IPv6 route read `70`.
+
+The whole of `r1.00-00`'s neighbor and prefix list, as `r4` saw it after Task 1 in one run, shows which lines moved:
+
+```text
+  Extended Reachability: 0000.0000.0003.00 (Metric: 50)
+  Extended Reachability: 0000.0000.0002.00 (Metric: 10)
+  MT Reachability: 0000.0000.0003.00 (Metric: 10) ipv6-unicast
+  Extended IP Reachability: 10.0.1.0/31 (Metric: 10)
+  Extended IP Reachability: 192.168.1.0/24 (Metric: 10)
+  Extended IP Reachability: 10.0.2.0/31 (Metric: 50)
+  Extended IP Reachability: 10.255.0.1/32 (Metric: 0)
+  MT IPv6 Reachability: 2001:db8:0:2::/127 (Metric: 10) ipv6-unicast
+  MT IPv6 Reachability: 2001:db8:1::/64 (Metric: 10) ipv6-unicast
+  MT IPv6 Reachability: 2001:db8:ffff::1/128 (Metric: 0) ipv6-unicast
+```
+
+Two lines changed from `50` to `10`: the TLV 222 neighbor entry for `r3`, and the TLV 237 entry for the link's own IPv6 subnet, `2001:db8:0:2::/127`. The IPv4 subnet of the same link, `10.0.2.0/31` in TLV 135, still says `50`: a link's subnet is advertised at that link's metric, per family.
+
+`show isis topology` on `r4` (FRR) prints the two SPF results one after the other. In that run they disagreed about how to reach `r1`, as they should:
+
+```text
+IS-IS paths to level-2 routers that speak IP
+ r1              TE-IS        20      r2        eth1       r2(4)
+IS-IS paths to level-2 routers that speak IPv6
+ r1                    TE-IS         20      r3        eth2       r3(4)
+```
+
+**What if only `metric` were set?** The first trap below is easy to try. Remove `r1`'s IPv6 metric on the link, leaving `metric 50`, and look at `r1.00-00` from `r4` again:
+
+```on:r1
+enter candidate
+delete / network-instance default protocols isis instance core interface ethernet-1/2.0 level 2 ipv6-unicast-metric
+commit now
+```
+
+In one run `r1`'s TLV 222 entry for `r3` read `Metric: 10`, SR Linux's default, while TLV 22 kept `50`. Put it back so the checks pass:
+
+```on:r1
+enter candidate
+set / network-instance default protocols isis instance core interface ethernet-1/2.0 level 2 ipv6-unicast-metric 10
+commit now
+```
 
 ### What happened
 
@@ -272,5 +333,8 @@ labctl check isis-ipv6-multi-topology-independent-ipv6-metrics
 - [RFC 5120 §7.2 & §7.4](https://www.rfc-editor.org/rfc/rfc5120#section-7.2): TLV 222 (MT Intermediate Systems) independent per-topology metrics and TLV 237 (MT IPv6 Reachability)
 - [Nokia SR Linux 25.10 IS-IS Configuration Guide](https://documentation.nokia.com/srlinux/): `ipv6-unicast-metric`
 - [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): `show isis database detail`
-- [RFC 9350](https://www.rfc-editor.org/rfc/rfc9350): IGP Flexible Algorithm (Going deeper fold)
+- [RFC 5305 §4](https://www.rfc-editor.org/rfc/rfc5305#section-4): TLV 135, extended IPv4 reachability (What happened)
+- [RFC 9350 §5.1](https://www.rfc-editor.org/rfc/rfc9350#section-5.1): IGP Flexible Algorithm metric types (Going deeper fold)
+- [RFC 5120 §8.2, §8.3](https://www.rfc-editor.org/rfc/rfc5120#section-8.3): topologies for eBGP next hops and for multicast RPF checks (Going deeper fold)
+- Live output from this lab (Dec 2026): `r1.00-00` before and after Task 1 as seen on `r4`, `r1`'s routes (70 then 30), `r4`'s `show isis topology`, and the default `ipv6-unicast-metric` 10 when only `metric` is set
 - [RFC 5120 §7.5](https://www.rfc-editor.org/rfc/rfc5120#section-7.5): reserved MT-ID values

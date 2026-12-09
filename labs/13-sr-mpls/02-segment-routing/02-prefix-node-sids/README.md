@@ -90,7 +90,8 @@ Once `r1` pushes `16005`, transit router `r2` switches purely on the outer label
 
 ```figure
 type: header
-title: "IS-IS Prefix-SID sub-TLV 3 (RFC 8667 §2.1), r5's Node-SID, index 5 (label 16005)"
+title: "IS-IS Prefix-SID sub-TLV 3, r5's Node-SID, index 5 (label 16005)"
+note: "Layout from RFC 8667 §2.1."
 fields:
   - {name: Type, bits: 8, value: 3, about: "3 means Prefix-SID"}
   - {name: Length, bits: 8, about: "Length of the rest in bytes"}

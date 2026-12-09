@@ -1166,7 +1166,7 @@ choices:
 
 - `basics-ipv4-addressing`: subnetting on a real network, and what a wrong mask breaks.
 - `basics-dhcp`: a server handing out the usable addresses of one subnet.
-- `basics-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `basics-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 - `routing-static`: routes to subnets of different sizes, `/31` links and summary routes.
 
 ## Reference

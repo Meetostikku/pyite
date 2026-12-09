@@ -17,7 +17,7 @@ In `ospf-multi-area-abr-summary` and `ospf-multi-area-summarization` you saw how
 
 ### Why a router touching Area 2 and Area 3 is not an ABR
 
-Under Request for Comments (RFC) 3509 (the modern ABR model used by FRR and Nokia SR Linux), a router is only an active ABR if it has an **active attachment to Area `0.0.0.0`**. Without Area 0, `r4` sits on Area 2 and Area 3 yet refuses to originate Type 3 Summary Link-State Advertisements (Summary-LSAs) between them, stranding `h2` (`192.168.2.0/24`). The same rule breaks a partitioned Area 0 if a backbone link fails and splits Area 0 into two islands.
+Under Request for Comments (RFC) 3509 (the ABR model FRR uses by default, its `cisco` ABR type; `r3` and `r4` here are FRR), a router is only an active ABR if it has an **active attachment to Area `0.0.0.0`**. Without Area 0, `r4` sits on Area 2 and Area 3 yet refuses to originate Type 3 Summary Link-State Advertisements (Summary-LSAs) between them, stranding `h2` (`192.168.2.0/24`). The same rule breaks a partitioned Area 0 if a backbone link fails and splits Area 0 into two islands.
 
 Step through how `h2`'s subnet gets stuck at `r4` today:
 
@@ -134,7 +134,7 @@ show ip ospf database
 <details class="deeper"><summary>Going deeper: DoNotAge LSAs, SR Linux interop, and FRR commands</summary>
 
 - **DoNotAge (DNA) LSAs (RFC 1793):** RFC 1793 §3.4 says a router that implements demand-circuit support always treats its virtual links as demand circuits, so LSAs sent over them can be marked `DoNotAge` and aren't refreshed every 30 minutes across the transit area. Demand-circuit support is optional; without it, RFC 2328 refreshes LSAs over a virtual link like any other. Virtual links cannot traverse a Stub or Not-So-Stubby Area (NSSA): RFC 2328 §15 requires a transit area that carries the full routing information.
-- **SR Linux 25.10 vs FRR 10.4:** SR Linux 25.10 does not implement virtual-link termination, reflecting modern practice to redesign Area 0 or use a Generic Routing Encapsulation (GRE) tunnel. However, SR Linux's Area 0 Shortest Path First (SPF) (`r2`) still traverses FRR's Type 4 Virtual Link records seamlessly.
+- **SR Linux 25.10 vs FRR 10.4:** SR Linux 25.10 cannot terminate a virtual link: its OSPF Yet Another Next Generation (YANG) data model (`srl_nokia-ospf.yang` in the 25.10.1 image this lab runs) has no virtual-link configuration at all. The word appears only as a Router-LSA link type it can decode and in a `bad-virtual-link` counter for packets that arrive for a virtual link that doesn't exist. That is why `r3` and `r4` are FRR. SR Linux's Area 0 Shortest Path First (SPF) run on `r2` still uses the Type 4 Virtual Link records in their Router-LSAs: in our run `r2`'s route to `192.168.2.0/24` went via `10.0.2.1` at cost 30.
 - **FRR show commands:** FRR 10.4 has no `show ip ospf virtual-links`; inspect virtual links as `VLINK0` under `show ip ospf interface` and `show ip ospf neighbor`.
 
 </details>
@@ -202,6 +202,58 @@ In `show ip ospf database router 10.255.0.3`, confirm both the Area 0 Virtual Li
 ```
 
 Open **Capture** on `r3:eth2` (**OSPF** preset) to see **unicast** `10.0.3.1 ↔ 10.0.3.0` OSPF Hellos carrying `Area ID: 0.0.0.0` alongside the multicast `224.0.0.5` Area 2 Hellos, and run **Ping h1 → h2** in **Tests**.
+
+### Measured: before and after the virtual link
+
+In this lab's run (Dec 2026), before Task 1:
+
+- `r4`'s LSDB held its own and `r3`'s Router-LSAs in Area 2, `r3`'s Summary-LSAs for the rest of the network, and a lone Router-LSA in Area 3. `r4` originated **no** Summary-LSA in either area. It still used `r3`'s summaries for its own routing table (`192.168.1.0/24 [110/46] via 10.0.3.0`), which RFC 3509 allows a router with no backbone attachment.
+- `traceroute -n -q1 -w1 192.168.2.10` on `h1` ended at its first hop: `1  192.168.1.1  2.189 ms !N`. `r1` had no route and sent back an Internet Control Message Protocol (ICMP) "network unreachable".
+
+The first virtual-link Hello left `r3` 40 ms after the command, because Area 2's SPF already had a route to `10.255.0.4`. A capture on `r3:eth2`, leaving out the multicast Area 2 Hellos:
+
+| Time | Packet |
+|---|---|
+| 0 s | Hellos `10.0.3.0 → 10.0.3.1` and back, 44 bytes, no neighbor listed yet |
+| +10.0 s | `r3`'s next Hello lists `10.255.0.4` (48 bytes); Database Description (DD) packets follow at once |
+| +10.0 s | LS Updates, the first with 8 Area 0 LSAs |
+
+So the virtual link waited one Hello interval to see itself in the peer's Hello, as any point-to-point link does. `show ip ospf neighbor` on `r3` then listed `10.255.0.4` twice: `Full/-` on `eth2` (Area 2) and `Full/DROther` on `VLINK0`.
+
+`r3`'s first virtual-link Hello, IPv4 header then OSPF header and Hello body:
+
+```text
+IP (tos 0xc0, ttl 100, id 34580, offset 0, flags [none], proto OSPF (89), length 64)
+    10.0.3.0 > 10.0.3.1: OSPFv2, Hello, length 44
+0x0010:            0201 002c 0aff 0003 0000 0000
+0x0020:  f09d 0000 0000 0000 0000 0000 0000 0000
+0x0030:  000a 0201 0000 0028 0000 0000 0000 0000
+```
+
+```figure
+type: header
+title: "OSPF header and Hello body on VLINK0, r3 to r4 (44 bytes)"
+fields:
+  - {name: Version, bits: 8, value: 2}
+  - {name: Type, bits: 8, value: 1, about: "Hello"}
+  - {name: Packet Length, bits: 16, value: 44}
+  - {name: Router ID, bits: 32, value: "10.255.0.3"}
+  - {name: Area ID, bits: 32, value: "0.0.0.0", highlight: true, about: "Backbone, though the packet crosses Area 2"}
+  - {name: Checksum, bits: 16, value: "0xf09d"}
+  - {name: AuType, bits: 16, value: 0}
+  - {name: Authentication, bits: 64, value: 0}
+  - {name: Network Mask, bits: 32, value: "0.0.0.0", highlight: true, about: "Always 0 on a virtual link (RFC 2328 §9.5)"}
+  - {name: HelloInterval, bits: 16, value: 10}
+  - {name: Options, bits: 8, value: "0x02", about: "E-bit"}
+  - {name: Rtr Pri, bits: 8, value: 1}
+  - {name: RouterDeadInterval, bits: 32, value: 40}
+  - {name: Designated Router, bits: 32, value: "0.0.0.0"}
+  - {name: Backup Designated Router, bits: 32, value: "0.0.0.0"}
+```
+
+Two more details show in the capture. The IP Time to Live (TTL) is **100**, not 1: FRR sends every virtual-link packet with `OSPF_VL_IP_TTL` (100) so it can cross several routers. That is why the Security lens asks for authentication. In the DD packets the Interface MTU field is `0000`, as RFC 2328 Appendix A.3.3 requires on a virtual link.
+
+After `Full`, `r4` originated Summary-LSAs in all three areas. Into Area 0 and Area 2 it sent `192.168.2.0/24` at metric 10 (plus `10.0.3.0` and its loopback into Area 0). Into Area 3 it sent nine summaries for the rest of the network, so `h2`'s side learnt routes too. `r2`'s route to `192.168.2.0/24` showed metric 30 via `10.0.2.1`, `r1`'s metric 40 via `10.0.1.1`, and the traceroute from `h1` went `192.168.1.1`, `10.0.1.1`, `10.0.2.1`, `10.0.3.1`, `192.168.2.10`: through Area 2's real link, as the data path always is.
 
 ### What happened
 
@@ -297,5 +349,10 @@ labctl check ospf-multi-area-virtual-links
 - [RFC 2328 §9.5](https://www.rfc-editor.org/rfc/rfc2328#section-9.5): Hellos on virtual links (unicast, Network Mask 0.0.0.0)
 - [RFC 2328 §15 & §16.3](https://www.rfc-editor.org/rfc/rfc2328#section-15): Virtual Links — unicast transport, Area 0 membership, Type 4 link, `V`-bit, and transit shortcutting
 - [RFC 3509](https://www.rfc-editor.org/rfc/rfc3509): Alternative Implementations of OSPF Area Border Routers
+- [RFC 2328 Appendix A.3.3](https://www.rfc-editor.org/rfc/rfc2328#appendix-A.3.3): Interface MTU is 0 in DD packets sent over virtual links
+- [FRR ospfd source, ospfd.h and ospf_packet.c](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_packet.c): `OSPF_VL_IP_TTL` (100) for virtual-link packets; DD Interface MTU written as 0 on a virtual link
+- Live output from this lab (Dec 2026): capture on `r3:eth2`, `show ip ospf` and `show ip ospf database` on `r3` and `r4`, route tables on `r1` and `r2`, traceroutes from `h1`
+- Nokia SR Linux 25.10.1 YANG models (`/opt/srlinux/models/srl_nokia/models/network-instance/srl_nokia-ospf.yang` and `srl_nokia-ospf-types.yang` in the `ghcr.io/nokia/srlinux:25.10.1` image): no virtual-link configuration node; `virtual-link` appears only as a Router-LSA link type and in a `bad-virtual-link` packet counter
+- [FRRouting 10.4 `ospf abr-type`](https://docs.frrouting.org/en/latest/ospfd.html): the `cisco` ABR type (RFC 3509 behaviour) is FRR's default
 - [RFC 1793](https://www.rfc-editor.org/rfc/rfc1793): Extending OSPF to Support Demand Circuits (`DNA` LSAs)
 - [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/latest/ospfd.html): `area virtual-link` and `VLINK0`

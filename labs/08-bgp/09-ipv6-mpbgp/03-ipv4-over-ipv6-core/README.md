@@ -18,7 +18,7 @@ Trace an IPv4 packet from `h1` (`192.168.1.10`) to `h2` (`192.168.2.10`) hop by 
 
 1. **`h1 → r1`:** `h1` sends an ordinary IPv4 packet to its default gateway `192.168.1.1`.
 2. **`r1 → r2`:** `r1` looks up `192.168.2.0/24` in its IPv4 Forwarding Information Base (FIB), finds IPv6 next hop `2001:db8:0:1::1` on `e1-1`, resolves `r2`'s Media Access Control (MAC) address via IPv6 Neighbor Discovery (ND), and transmits a plain Ethernet (`0x0800`) + IPv4 frame.
-3. **`r2 → r3`:** Linux/FRR accepts the incoming IPv4 packet on IPv6-only `eth1` automatically once `net.ipv4.ip_forward=1` is enabled (whereas SR Linux required `ipv4 unnumbered` in Lab 2). `r2`'s IPv4 FIB points `192.168.2.0/24` directly at `r3`'s RFC 2545 link-local next hop (`via inet6 fe80::... dev eth2`), resolves `r3`'s MAC via IPv6 ND, and forwards plain Ethernet + IPv4 to `r3`.
+3. **`r2 → r3`:** Linux/FRR accepts the incoming IPv4 packet on IPv6-only `eth1` automatically once `net.ipv4.ip_forward=1` is enabled (whereas SR Linux required `ipv4 unnumbered` in Lab 2). `r2`'s IPv4 FIB points `192.168.2.0/24` directly at `r3`'s RFC 2545 link-local next hop (`via inet6 fe80::... dev eth2`), resolves `r3`'s MAC via IPv6 ND, and forwards plain Ethernet + IPv4 to `r3`. The two neighbours name their next hops differently: FRR on `r3` sends a global and a link-local address and `r2` uses the link-local one, while SR Linux on `r1` sends only its global address, so `r2` reaches `192.168.1.0/24` `via inet6 2001:db8:0:1::`.
 4. **`r3 → h2`:** `r3` delivers the packet to `h2` over `192.168.2.0/24`.
 
 One subtle operational requirement shows up as soon as you run `traceroute` or encounter a smaller Maximum Transmission Unit (MTU): **Internet Control Message Protocol (ICMP) error sourcing**. Because `r2:eth1` and `r3:eth1` have no IPv4 addresses, when `r2` or `r3` must generate an ICMP Time Exceeded (for `traceroute`) or Fragmentation Needed (for Path MTU Discovery (PMTUD)), the router borrows its `/32` **IPv4 loopback** (`10.255.0.2`, `10.255.0.3`) as the ICMP source address. The router has to take that source from some other IPv4 address it owns, and the lab's traceroute shows it using the loopback. Giving every core router a `/32` loopback makes that source predictable for traceroute and PMTUD.
@@ -102,7 +102,37 @@ ping -c3 -W1 192.168.2.10
 traceroute -n -q1 -w1 192.168.2.10
 ```
 
-Look at `r2`'s route (`* fe80::..., via eth2`) and `h1`'s IPv4 traceroute:
+```text
+     Network          Next Hop            Metric LocPrf Weight Path
+ *>  192.168.1.0/24   2001:db8:0:1::                         0 65001 i
+ *>  192.168.2.0/24   fe80::a8c1:abff:fe8b:96a
+                                             0             0 65003 i
+...
+Routing entry for 192.168.2.0/24
+  Known via "bgp", distance 20, metric 0, best
+  * fe80::a8c1:abff:fe8b:96a, via eth2, weight 1
+```
+
+(Header lines cut; the link-local address is built from `r3`'s MAC, so yours differs.) Two IPv4 prefixes, two IPv6 next hops: `r1`'s global `2001:db8:0:1::` and `r3`'s link-local. `show bgp ipv4 unicast 192.168.2.0/24` shows that `r3` sent both kinds: `2001:db8:0:2::1 from 2001:db8:0:2::1` and on the next line `(fe80::a8c1:abff:fe8b:96a) (used)`. FRR prefers the link-local one when the peer is on the same link. `show bgp neighbors 2001:db8:0:2::1` confirms the negotiation with `Extended nexthop: advertised and received`. In the Linux FIB, as the check reads it:
+
+```bash on:r2
+ip route show 192.168.2.0/24
+ip nexthop show
+```
+
+```text
+192.168.2.0/24 nhid 21 via inet6 fe80::a8c1:abff:fe8b:96a dev eth2 proto bgp metric 20
+id 21 via fe80::a8c1:abff:fe8b:96a dev eth2 scope link proto zebra
+id 23 via 2001:db8:0:1:: dev eth1 scope link proto zebra
+```
+
+The route points at kernel next-hop object `21`, whose gateway is an IPv6 address. `r1`'s side resolves the same prefix over the IPv6 link:
+
+```text
+| 192.168.2.0/24 | 0 | bgp | bgp_mgr | True | default | 0 | 170 | 2001:db8:0:1::/127 (indirect/local) | ethernet-1/1.0 |
+```
+
+Then `h1`'s IPv4 traceroute:
 
 ```text
 traceroute to 192.168.2.10 (192.168.2.10), 30 hops max, 60 byte packets
@@ -134,6 +164,18 @@ simulate:
     send: [{path: [h1, r1, r2, r3, h2], label: "probe TTL 4", color: "#e8590c"}]
 ```
 
+```show
+title: IPv4 echoes on the IPv6-only r2–r3 link
+text: Live. Ping h2 from h1 with this card active. The frames are plain IPv4 (EtherType 0x0800) on a link with no IPv4 addresses.
+live:
+  link: r2:eth2
+  filter: icmp
+  label: IPv4 ICMP
+  color: "#e8590c"
+```
+
+**What if `r1` loses `ipv4 unnumbered`?** You set it in the previous lab. We deleted it on `r1` (`delete / interface ethernet-1/1 subinterface 0 ipv4 unnumbered`, then `commit now`) and pinged again: `3 packets transmitted, 0 received, 100% packet loss`, although `r1` still had its route for `192.168.2.0/24`. A capture on `r2:eth1` (filter `icmp`) at the same time showed all three echo requests going toward `r3` and all three replies coming back toward `r1`. So `r1` still forwarded IPv4 out of the unaddressed subinterface, but dropped the IPv4 replies arriving on it. Putting the two `unnumbered` lines back restored the ping. If you try it, restore them the same way.
+
 ### What happened
 
 `r3` advertised `192.168.2.0/24` to `r2` with its RFC 2545 IPv6 link-local next hop (`fe80::...`), and FRR programmed a Linux `via inet6` route (`192.168.2.0/24 via inet6 fe80::... dev eth2`). `r2` re-advertised `192.168.2.0/24` to `r1` with `2001:db8:0:1::1`, and SR Linux installed it over IPv6 link `2001:db8:0:1::/127`.
@@ -154,7 +196,7 @@ A normal IPv4 route names an IPv4 gateway, and Address Resolution Protocol (ARP)
 2. The kernel looks up `fe80::…` in the IPv6 neighbor table (Neighbor Discovery), not the ARP table, and gets `r3`'s MAC address.
 3. It decrements the IPv4 Time to Live (TTL), recomputes the IPv4 header checksum, and sends an Ethernet frame with EtherType `0x0800`. Nothing on the wire mentions IPv6.
 
-So `ip -6 neigh` on `r2` shows `r3`'s link-local entry, and `ip -4 neigh` (ARP) shows nothing for that link, even though IPv4 traffic flows across it.
+So `ip -6 neigh show dev eth2` on `r2` lists `r3`'s link-local address with its MAC. `ip -4 neigh` holds a surprise: `169.254.0.1 dev eth2 lladdr aa:c1:ab:8b:09:6a PERMANENT proto zebra`, `r3`'s MAC under a made-up IPv4 address. FRR's zebra adds that entry for a BGP peer's link-local address (`if_nbr_ipv6ll_to_ipv4ll_neigh_update` in `zebra/interface.c`); it is the gateway zebra writes when it installs an RFC 5549-style route as a plain route without a kernel next-hop object (`zebra/rt_netlink.c`, "used for all 5549 additions to the kernel"). Here the routes use next-hop objects with a real IPv6 gateway, so the entry sits unused. Nobody sent ARP for it: `proto zebra` means zebra wrote it.
 
 **ICMP errors.** By default Linux sends an ICMP error from the primary address of the exiting interface; the sysctl `net.ipv4.icmp_errors_use_inbound_ifaddr` switches that to the receiving interface (Linux ip-sysctl documentation). On an IPv6-only core link neither has an IPv4 address, and the lab's traceroute shows the routers' loopback addresses instead.
 
@@ -214,3 +256,6 @@ labctl check bgp-ipv6-mpbgp-ipv4-over-ipv6-core
 - [Linux ip-sysctl: icmp_errors_use_inbound_ifaddr](https://docs.kernel.org/networking/ip-sysctl.html): ICMP error source selection
 - [Kernel Newbies: Linux 5.2](https://kernelnewbies.org/Linux_5.2): IPv6 gateway with IPv4 routes
 - [RFC 8200 §3](https://www.rfc-editor.org/rfc/rfc8200#section-3): IPv6 header format (40 bytes)
+- [RFC 8950 §3, §6](https://www.rfc-editor.org/rfc/rfc8950): the Extended Next Hop Encoding capability, code 5
+- [FRR 10.4 source, zebra/interface.c and zebra/rt_netlink.c](https://github.com/FRRouting/frr/tree/stable/10.4/zebra): the 169.254.0.1 neighbour entry and the RFC 5549 gateway
+- Live output from this lab (SR Linux 25.10, FRR 10.4, Linux 6.8): r2's BGP table and FIB with a global and a link-local next hop, `ip nexthop show`, `Extended nexthop: advertised and received`, r1's route table, the traceroute, `ip -4 neigh` on r2, and the `ipv4 unnumbered` removal test with its capture

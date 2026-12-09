@@ -224,7 +224,8 @@ counter, **Segments Left**, that says which segment is active.
 
 ```figure
 type: header
-title: Segment Routing Header (RFC 8754 §2), first two list entries
+title: Segment Routing Header, first two list entries
+note: "Layout from RFC 8754 §2."
 fields:
   - {name: Next Header, bits: 8, about: "Type of the header that follows the SRH"}
   - {name: Hdr Ext Len, short: HEL, bits: 8, about: "SRH length in 8-byte units, not counting the first 8 bytes"}
@@ -497,6 +498,24 @@ Every segment in an SRH is 16 bytes, plus an 8-byte SRH header and the 40-byte o
 A five-segment path adds 128 bytes to every packet, which eats into the Maximum Transmission Unit
 (MTU) and into the hardware's ability to read deep into a packet. MPLS would have needed 20 bytes.
 
+```figure
+type: stack
+title: H.Encaps with a five-segment SRH, around a 1500-byte IPv4 packet
+layers:
+  - {name: Outer IPv6, bytes: 40, about: "Source is the ingress node, destination the active SID"}
+  - {name: SRH fixed part, bytes: 8, about: "Next Header, Hdr Ext Len, Routing Type 4, Segments Left, Last Entry, Flags, Tag"}
+  - {name: Segment List, bytes: 80, highlight: true, note: "5 SIDs × 16 bytes", about: "One 128-bit SID per segment"}
+  - {name: Customer IPv4 packet, bytes: 1500, group: payload}
+```
+
+Worked through: the customer's 1500-byte packet leaves the ingress node as 40 + 8 + 80 + 1500 =
+**1628 bytes**. Every core link on the path must carry at least that, or the packet is dropped
+(IPv6 routers never fragment packets in transit; only the source may, RFC 8200 §5). So a core
+that carries full-size customer packets this way needs links with an MTU above 1500, for example a
+jumbo MTU of 9000 bytes. The same path in MPLS is 1500 + 20 = 1520 bytes. Compression closes
+most of the gap: the next section packs several instructions into one 128-bit address, and with
+one address no SRH is needed at all, just the 40-byte outer header.
+
 ```quiz
 question: "An SRv6 path with five segments uses H.Encaps. How many bytes does it add to each packet?"
 choices:
@@ -573,6 +592,41 @@ choices:
     why: "Only one uSID is consumed per router; r4 still needs its own."
 ```
 
+## Seen in a running lab
+
+In `srv6-locators-sids-isis-sids`, every router owns a `/48` locator and IS-IS has handed out its
+SIDs. `r3`'s list:
+
+```text
+r3# show segment-routing srv6 sid
+ SID           Behavior    Context             Daemon/Instance    Locator    AllocationType
+ ------------------------  ------------------  -----------------  ---------  ----------------
+ fc00:0:3::    End         -                   isis(0)            MAIN       dynamic
+ fc00:0:3:1::  End.X       Interface 'eth3'    isis(0)            MAIN       dynamic
+ fc00:0:3:2::  End.X       Interface 'eth2'    isis(0)            MAIN       dynamic
+ fc00:0:3:3::  End.X       Interface 'eth1'    isis(0)            MAIN       dynamic
+```
+
+Each SID is an IPv6 address inside `r3`'s locator `fc00:0:3::/48`: `End` (function `0`) means
+"this router", and each `End.X` means "out of this interface". On `r1`, the kernel table shows both
+halves of the idea, `r1`'s own SIDs as instructions and the other routers' locators as plain routes
+learned from IS-IS:
+
+```text
+r1$ ip -6 route show | grep fc00
+fc00:0:1:: nhid 12  encap seg6local action End dev lo proto isis metric 20 pref medium
+fc00:0:1:1:: nhid 24  encap seg6local action End.X nh6 fe80::a8c1:abff:fec6:64ec dev eth1 proto isis metric 20 pref medium
+fc00:0:1:2:: nhid 26  encap seg6local action End.X nh6 fe80::a8c1:abff:fe7d:f418 dev eth2 proto isis metric 20 pref medium
+fc00:0:2::/48 nhid 29 via fe80::a8c1:abff:fec6:64ec dev eth1 proto isis metric 20 pref medium
+fc00:0:3::/48 nhid 30 via fe80::a8c1:abff:fe7d:f418 dev eth2 proto isis metric 20 pref medium
+fc00:0:4::/48 nhid 29 via fe80::a8c1:abff:fec6:64ec dev eth1 proto isis metric 20 pref medium
+```
+
+The `seg6local` routes are what `r1` does when a packet arrives addressed to one of its SIDs. The
+`/48` routes are ordinary IPv6 forwarding: a router between `r1` and `r3` needs nothing more than
+the `fc00:0:3::/48` route to carry a packet whose destination is one of `r3`'s SIDs. No labels and
+no second forwarding plane, just IPv6.
+
 ## Check your understanding
 
 1. A packet's destination is `fc00:0:4:1::`. A router that has never heard of SRv6 receives it.
@@ -633,10 +687,12 @@ choices:
 - `srv6-l3vpn-mpbgp-locator`, `srv6-l3vpn-end-dt4-dt6`, `srv6-l3vpn-end-dt46`: service SIDs in MP-BGP.
 - `srv6-reading-usid-compression`: deep dive on F3216 uSID containers, shift-and-forward, node and local ID blocks, and multi-carrier chaining.
 - `srv6-usid-f3216-locator`, `srv6-usid-udt6-decap`, `srv6-usid-shift-and-forward`: micro-SIDs.
-- `srv6-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `srv6-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 
+- [RFC 8754 §2](https://www.rfc-editor.org/rfc/rfc8754#section-2): SRH format, 8-byte fixed part and 128-bit Segment List entries
+- [RFC 8200 §5](https://www.rfc-editor.org/rfc/rfc8200#section-5): IPv6 packets are fragmented only by the source
 - [RFC 8754 §2, §2.1.2](https://www.rfc-editor.org/rfc/rfc8754#section-2): SRH fields (Last Entry, Flags), the list stored backwards, the HMAC TLV
 - [RFC 8986 §4.1](https://www.rfc-editor.org/rfc/rfc8986#section-4.1): the `End` pseudocode and its checks
 - [RFC 8986 §4.16, §5.1](https://www.rfc-editor.org/rfc/rfc8986#section-5.1): PSP, USP and USD flavours; `H.Encaps` and omitting the SRH for a single segment

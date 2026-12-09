@@ -5,7 +5,7 @@ tags: [troubleshooting, ipv4, dhcp, dns, gateway, mask]
 summary: Work four helpdesk tickets on a small office network, from "no network" to "the intranet won't open".
 objectives:
   - Work from a user's symptom to its cause, one layer at a time
-  - Tell an addressing fault from a gateway fault from a DNS fault by their symptoms
+  - Tell faults at different layers of the client stack apart by their symptoms
   - Use captures and the server's and relay's logs as evidence
   - Confirm each fix from the user's point of view
 

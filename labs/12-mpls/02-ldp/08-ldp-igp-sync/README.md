@@ -262,7 +262,8 @@ labctl check mpls-ldp-ldp-igp-sync
 - Without LDP–IGP sync, an attacker who disrupts only LDP (TCP/646) on a primary core link causes silent MPLS blackholing because IS-IS keeps routing traffic over the broken link.
 - Conversely, *with* LDP–IGP sync enabled, an attacker who resets TCP/646 on a link can force IS-IS to re-advertise max metric (`16777214`) and trigger core-wide SPF rerouting (traffic-engineering manipulation or link congestion on backup paths).
 - Notice it: `show isis mpls ldp-sync` reveals `Sync not achieved`, and `show isis database detail` exposes links stuck at metric `16777214`.
-- Stop it: pair `mpls ldp-sync` with LDP TCP authentication and the Generalized TTL Security Mechanism (GTSM) so off-link attackers can't reset the session, and alert on any link held at `16777214` for longer than a normal LDP start-up.
+- Stop it: authenticate the LDP TCP session so off-link attackers can't reset it (the TCP Message Digest 5 (MD5) signature, `neighbor A.B.C.D password` in FRR, or the TCP Authentication Option, RFC 5925), and alert on any link held at `16777214` for longer than a normal LDP start-up.
+- Check the Generalized TTL Security Mechanism (GTSM, RFC 6720) before you count on it here. FRR's `ldpd` negotiates it by default on IPv4 link sessions and then accepts only session packets that arrive straight from the neighbour. In this chain that is fine: every link is the only path, so the session always runs over the link itself. Where another path exists, a link held at `16777214` sends the new session between loopbacks the long way round, GTSM drops it, and the link never comes back: RFC 6720 §3 and §4 describe this case, and `mpls-l3vpn-ldp-igp-sync` measures it. There, the core routers turn GTSM off per neighbour (`neighbor A.B.C.D ttl-security disable`): FRR's LDP documentation lists `ttl-security disable` and `ttl-security hops` for neighbours that are not one hop away.
 
 ## Further consideration
 
@@ -273,6 +274,9 @@ labctl check mpls-ldp-ldp-igp-sync
 
 - [RFC 5443](https://www.rfc-editor.org/rfc/rfc5443): LDP IGP Synchronization (§2: holddown, max metric values)
 - [RFC 5919](https://www.rfc-editor.org/rfc/rfc5919): LDP End-of-LIB
+- [RFC 6720 §3–§4](https://www.rfc-editor.org/rfc/rfc6720): GTSM for LDP, and the multi-hop session between adjacent LSRs that it stops from forming
+- [RFC 5925](https://www.rfc-editor.org/rfc/rfc5925): TCP Authentication Option
+- [FRR LDP documentation](https://docs.frrouting.org/en/latest/ldpd.html): `neighbor A.B.C.D password`, `ttl-security disable` and multi-hop neighbours
 - [RFC 5305 §3](https://www.rfc-editor.org/rfc/rfc5305#section-3): IS-IS Extended Reachability wide metric (`16777214` maximum usable metric)
 - [FRR 10.4 IS-IS documentation](https://docs.frrouting.org/en/latest/isisd.html): `mpls ldp-sync` and `show isis mpls ldp-sync`
 - [RFC 5443 §2–§3](https://www.rfc-editor.org/rfc/rfc5443#section-2): maximum metrics, holddown, when LDP counts as operational (§2), broadcast links (§3)

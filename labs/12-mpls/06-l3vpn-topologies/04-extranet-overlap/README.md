@@ -174,9 +174,92 @@ show bgp ipv4 vpn 192.168.1.0/24
 
 ### What happened
 
-`h4 → srv` succeeded (`0% packet loss`), while `h4 → h2` and `h3 → srv` returned `Destination Net Unreachable` (hitting the Linux VRF unreachable default route).
+`h4 → srv` succeeded (`0% packet loss`), while `h4 → h2` and `h3 → srv` came back with errors from the PE (hitting the Linux VRF unreachable default route), and `h3 → h4` inside `cust-b` still works:
+
+```text
+h4 → 172.16.100.10:  2 packets transmitted, 2 received, 0% packet loss
+h4 → 192.168.2.10:   From 192.168.20.1 icmp_seq=1 Destination Host Unreachable
+h3 → 172.16.100.10:  From 192.168.1.1 icmp_seq=1 Destination Host Unreachable
+h3 → 192.168.20.10:  2 packets transmitted, 2 received, 0% packet loss
+```
+
+The errors come from each host's own gateway: `pe2`'s `cust-b` has no route to `192.168.2.0/24`, and `pe1`'s `cust-b` has none to `172.16.100.0/24`, so both lookups end at the `unreachable default`. The packet never enters the core.
 
 Notice why `pe2` did not leak `pe1`'s `192.168.1.0/24` (`cust-b`) into `vrf shared`: `export vpn` only exports locally originated or Customer Edge (CE)-learned routes from a VRF, never routes imported from VPNv4. Likewise, `pe3`'s `vrf shared` never re-exports `corp`'s routes with `RT:65000:900`, so `cust-b` and `corp` share `srv` with zero visibility into each other.
+
+```show
+title: "Task 1 result: who can reach whom"
+text: Simulated, from this lab's four pings after Task 1.
+simulate:
+  - caption: "h4 (cust-b, pe2) → srv: pe2's cust-b imported 172.16.100.0/24 with RT 65000:900, so the ping crosses to pe3's shared VRF and back."
+    send:
+      - {path: [h4, pe2, p1, pe3, srv], label: "→ srv", color: "#e8590c"}
+      - {path: [srv, pe3, p1, pe2, h4], label: "reply", color: "#c2255c", at: 1.4}
+  - caption: "h4 → h2 (corp): pe2's cust-b has no route to 192.168.2.0/24. shared never re-exports corp's routes, so the unreachable default answers."
+    send:
+      - {from: h4, to: pe2, label: "→ 192.168.2.10", color: "#e8590c", drop: "Host Unreachable"}
+  - caption: "h3 (cust-b, pe1) → srv: pe1's cust-b doesn't import 65000:900, so it has no route to srv either."
+    send:
+      - {from: h3, to: pe1, label: "→ 172.16.100.10", color: "#e8590c", drop: "Host Unreachable"}
+  - caption: "h3 → h4 inside cust-b still works over RT 65000:200: the extranet RTs were added next to it, not instead of it."
+    send:
+      - {path: [h3, pe1, p1, pe2, h4], label: "cust-b", color: "#2b8a3e"}
+```
+
+**What if `pe1`'s `cust-b` joined too? (the Think about it)** Add the same two RTs to `pe1`'s
+`cust-b`, the overlapping site, and look at `shared` on `pe3`:
+
+```on:pe1
+configure terminal
+router bgp 65000 vrf cust-b
+ address-family ipv4 unicast
+  rt vpn export 65000:200 65000:901
+  rt vpn import 65000:200 65000:900
+end
+```
+
+```on:pe3
+show bgp vrf shared ipv4 unicast 192.168.1.0/24
+```
+
+```text
+BGP routing table entry for 192.168.1.0/24, version 9
+Paths: (2 available, best #1, vrf shared)
+  Imported from 10.255.0.1:200:192.168.1.0/24
+    10.255.0.1 (metric 30) from 0.0.0.0 (10.255.0.4) vrf default(0) announce-nh-self
+      Origin incomplete, metric 0, localpref 100, valid, sourced, local, multipath, best (Nothing left to compare)
+      Extended Community: RT:65000:200 RT:65000:901
+      Remote label: 144
+  Imported from 10.255.0.1:100:192.168.1.0/24
+    10.255.0.1 (metric 30) from 0.0.0.0 (10.255.0.4) vrf default(0) announce-nh-self
+      Origin incomplete, metric 0, localpref 100, valid, sourced, local, multipath
+      Extended Community: RT:65000:101 RT:65000:901
+      Remote label: 145
+```
+
+(Some lines cut.) In the VPNv4 table the two routes were different prefixes, `10.255.0.1:200:...`
+and `10.255.0.1:100:...`. Imported into `shared`, the RD is gone and both are plain
+`192.168.1.0/24`: two paths to one destination. They are equal on everything BGP compares, same
+next hop `pe1`, same metric, so they even count as `multipath`, and `show ip route vrf shared
+192.168.1.0/24` lists both labels, `144` (`cust-b`) and `145` (`corp`). Nothing in a reply from
+`srv` to `192.168.1.10` says which tenant it is for. In our run `h1` (`corp`) kept getting answers
+and `h3`'s pings were lost without an error: the replies went to the other `192.168.1.10`. Which
+tenant wins can change with the run; that one of them loses doesn't.
+
+Undo it (`rt vpn export 65000:200` and `rt vpn import 65000:200` in the same place, each replacing
+its whole list); `shared` drops back to `1 available` and `h1` keeps working. Routing policy can't
+fix an overlap inside one table: one side has to appear under a different address, which is what
+the Network Address Translation (NAT) answer to the Think about it does.
+
+```show
+title: VPN traffic from pe3 towards pe1
+text: Live. Ping srv from h1 (and, in the what-if, from h3) while the card is active; the inner VPN label shows which tenant's VRF the reply is sent to.
+live:
+  link: p1:eth1
+  filter: mpls
+  label: "MPLS · VPN label"
+  color: "#c2255c"
+```
 
 > **Think about it:** What if `cust-b` Site 1 (`h3`, `192.168.1.10`) *also* had a business requirement to access `srv` (`172.16.100.10`) without renumbering either `corp` or `cust-b`? Where would you place stateful NAT, and why can't pure BGP RT policy solve an IP overlap inside a single shared VRF?
 
@@ -225,6 +308,8 @@ labctl check mpls-l3vpn-topologies-extranet-overlap
 2. **RT allocation at carrier scale:** At 10,000 VPNs and 50 extranets, how do 4-octet Autonomous System Number (ASN) extended communities (Request for Comments (RFC) 5668) and Route Target Constrain (RFC 4684) prevent human RT typos and control-plane bloat?
 
 ## Reference
+
+- Live output from this lab (FRR 10.4): the four pings after Task 1, `pe3`'s `shared` table, and the overlapping-site what-if (`show bgp vrf shared ipv4 unicast 192.168.1.0/24`, two multipath paths with labels 144 and 145)
 
 - [RFC 6598 §4](https://www.rfc-editor.org/rfc/rfc6598#section-4): Shared Address Space `100.64.0.0/10`, its intended uses and boundary rules (Going deeper)
 - [RFC 4364 §4.3.5](https://www.rfc-editor.org/rfc/rfc4364#section-4.3.5): Multi-tenant Extranet topologies and address-space uniqueness

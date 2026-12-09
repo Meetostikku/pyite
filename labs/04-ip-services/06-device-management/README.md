@@ -107,7 +107,8 @@ shape:
 
 ```figure
 type: header
-title: RADIUS packet (RFC 2865 §3)
+title: RADIUS packet
+note: "Layout from RFC 2865 §3."
 fields:
   - {name: Code, bytes: 1, about: "Packet type: 1 Access-Request, 2 Access-Accept, 3 Access-Reject"}
   - {name: Identifier, short: Id, bytes: 1, about: "Matches a reply to its request"}
@@ -120,7 +121,8 @@ Each attribute inside that last field has its own small header (RFC 2865 §5):
 
 ```figure
 type: header
-title: One RADIUS attribute (RFC 2865 §5)
+title: One RADIUS attribute
+note: "Layout from RFC 2865 §5."
 fields:
   - {name: Type, bytes: 1, about: "Which attribute: 1 User-Name, 2 User-Password, 26 vendor-specific"}
   - {name: Length, bytes: 1, about: "Whole attribute in bytes, including type and length"}
@@ -191,7 +193,8 @@ the same 48-byte header; the parts that matter here:
 
 ```figure
 type: header
-title: NTP header (RFC 5905 §7.3), 48 bytes
+title: NTP header, 48 bytes
+note: "Layout from RFC 5905 §7.3."
 fields:
   - {name: Leap indicator, short: LI, bits: 2, about: "Warns of a leap second at the end of the day"}
   - {name: Version, short: VN, bits: 3, about: "NTP version number"}

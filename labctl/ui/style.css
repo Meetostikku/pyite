@@ -282,10 +282,10 @@ table.ipam tr.sel td { background: var(--bg); box-shadow: inset 0 1px 0 var(--ac
 .dv-resize-container .dv-resize-handle-left:hover, .dv-resize-container .dv-resize-handle-right:hover {
   background: color-mix(in srgb, var(--accent) 45%, transparent); }
 
-/* ---------- hover hints */
-.nf-hint { position: fixed; z-index: 10000; display: none; max-width: 320px; padding: 5px 9px; border-radius: 6px;
+/* ---------- hover hints: the one tooltip for the whole UI (hints.js) */
+.nf-hint { position: fixed; z-index: 10000; display: none; max-width: 320px; padding: 5px 9px; border-radius: 6px; border: 1px solid var(--line);
   background: var(--ink); color: var(--panel); font: calc(12px * var(--ui-scale, 1))/1.4 ui-sans-serif, system-ui, sans-serif;
-  box-shadow: 0 4px 14px rgba(0,0,0,.25); pointer-events: none; }
+  box-shadow: 0 4px 14px rgba(0,0,0,.25); pointer-events: none; white-space: pre-line; }
 
 /* node window: header, tabs, then either the views (output + command box) or a full-size terminal */
 .panel.nodepanel { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
@@ -354,16 +354,6 @@ body.home header .sep { display: none; }
 #home .hcard b { font-size: calc(16px * var(--ui-scale, 1)); }
 #home a.btn { text-decoration: none; padding: 5px 14px; border-radius: 6px; }
 #home a.btn.primary { background: var(--accent); color: #fff; }
-#home .hmod { margin: 22px 0 0; }
-#home .hmod h3 { margin: 0; font-size: calc(13px * var(--ui-scale, 1)); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); min-width: 150px; }
-#home .bar { flex: 0 1 220px; height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
-#home .bar i { display: block; height: 100%; background: var(--ok); border-radius: 99px; }
-#home .hlabs { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin-top: 8px; }
-#home a.hlab { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
-  background: var(--panel); color: var(--ink); text-decoration: none; }
-#home a.hlab:hover { border-color: var(--accent); }
-#home a.hlab small { display: block; color: var(--muted); font-size: calc(12px * var(--ui-scale, 1)); }
-#home a.hlab.done { border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); }
 #home .dot, #drawer .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-left: 6px; vertical-align: middle; }
 .mk { display: inline-block; width: 1.3em; flex: none; text-align: center; font-weight: 700; color: var(--muted); }
 .mk.done { color: var(--ok); }
@@ -392,11 +382,6 @@ a.sdot:hover { color: var(--accent); }
 #drawer .dser .cnt { margin-left: auto; color: var(--muted); font-size: calc(12px * var(--ui-scale, 1)); }
 #drawer a.inser { padding-left: 28px; }
 #drawer a .step { display: inline-block; min-width: 1.4em; color: var(--muted); font-variant-numeric: tabular-nums; }
-#home .hser { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 8px 10px; margin-top: 8px;
-  border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
-#home .hser b { flex: 0 0 260px; }   /* fixed title column: circles start at the same x on every row */
-#home .hser .dots a { font-size: calc(16px * var(--ui-scale, 1)); }
-#home .hser .spacer { flex: 1; }
 .wbnext { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--line); margin-top: 24px; padding-top: 12px; }
 #drawer .dser a.sdot { display: inline; padding: 0; border: 0; background: none; }
 
@@ -522,22 +507,18 @@ body.reading header .group + .sep { display: none; }
 .readfoot { align-items: center; }
 .readfoot .ok { color: var(--ok); }
 .rd { margin-right: 4px; }
+/* a lab's kind (app.js kindIcon): one fixed-width column, so titles line up */
+.lk { display: inline-block; width: 1.6em; flex: none; text-align: center; margin-right: 4px; font-size: .95em; line-height: 1.35;
+  border-radius: 4px; background: color-mix(in srgb, var(--ink) 7%, transparent); }
+/* emoji are drawn for light backgrounds: a light tile keeps the darker ones (🔧, 📖) clear on the dark theme */
+:root[data-theme="dark"] .lk { background: color-mix(in srgb, var(--ink) 78%, transparent); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .lk { background: color-mix(in srgb, var(--ink) 78%, transparent); } }
 
 /* security track (docs/SECURITY_TRACK.md): attack tests and the safety line */
 .test.attack { border-left: 3px solid var(--attack); padding-left: 8px; }
 .test.attack .atag, .check .atag { color: var(--attack); font-weight: 600; font-size: .85em; margin-left: 6px; white-space: nowrap; }
 .test.attack button[data-t] { color: var(--attack); border-color: var(--attack); }
 .md .safety { border: 1px solid var(--attack); border-left-width: 4px; border-radius: 6px; padding: 8px 12px; margin: 0 0 14px; }
-/* subject areas (labs/areas.yaml): a heading per area; an area with a colour gets a tinted bar (the heading stays plain) */
-#home .harea { margin-top: 30px; }
-#home .harea > h2 { margin: 0; font-size: calc(17px * var(--ui-scale, 1)); }
-#home .harea > h2 .muted { font-size: .7em; font-weight: 400; margin-left: 10px; }
-#home .harea.tinted { border-left: 4px solid var(--area); padding: 10px 0 10px 14px; border-radius: 4px;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--area) 8%, transparent), transparent 60%); }
-#home .hafter { color: var(--muted); font-size: calc(12px * var(--ui-scale, 1)); white-space: nowrap; }
-#home .hafter.ok { color: var(--ok); }
-#home .hnudge { margin: 8px 0 0; padding: 6px 10px; border: 1px dashed var(--area, var(--accent)); border-radius: 6px; color: var(--area, var(--accent)); }
-#home .hnudge a { color: inherit; font-weight: 600; }
 #drawer .darea { margin: 14px 16px 0 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: calc(11px * var(--ui-scale, 1));
   font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ink); }
 /* ---------- step animations in show cards (sim.js, ICD §6.1 "Steps") */
@@ -583,6 +564,8 @@ svg.stage .st-chip.flash rect { stroke: var(--ink); stroke-width: 0; animation: 
 svg.stage .st-pkt circle { fill: var(--pkt, var(--flow)); stroke: var(--graph-bg); stroke-width: 1.5; }
 svg.stage .st-pkt text, svg.stage .st-drop .why { font-size: 10px; font-weight: 700; text-anchor: middle; fill: var(--ink);
   paint-order: stroke; stroke: var(--graph-bg); stroke-width: 3.5px; stroke-linejoin: round; }
+/* a frame's label and tag fade in and out rather than blink (#308) */
+svg.stage .st-pkt > text, svg.stage .st-pkt .st-tag { transition: opacity .2s; }
 svg.stage .st-drop circle { fill: var(--bad); }
 svg.stage .st-drop .x { font-size: 10px; font-weight: 700; fill: #fff; text-anchor: middle; }
 svg.stage .st-drop .why { fill: var(--bad); }
@@ -629,3 +612,80 @@ body.stagewin { margin: 0; background: var(--bg); color: var(--ink); font: calc(
 .fig .fig-strong { font-weight: 600; }
 .fig .fig-m { font-size: 10.5px; fill: var(--muted); }
 .fig .fig-r { font-size: 9px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------------------- Help: the user guide (app.js renderHelp) */
+.panel.help { padding: 0; overflow: hidden; container-type: inline-size; }
+.help .hgrid { display: flex; height: 100%; }
+.help .htoc { flex: none; width: 230px; overflow: auto; padding: 12px 10px 24px 14px; border-right: 1px solid var(--line);
+  background: var(--bg); font-size: calc(12.5px * var(--ui-scale, 1)); }
+.help .htoc .htitle { font-weight: 600; margin: 2px 0 8px; }
+.help .htoc ul { list-style: none; margin: 0; padding: 0; }
+.help .htoc li a { display: block; padding: 3px 6px; border-radius: 5px; color: var(--ink); text-decoration: none; border-left: 2px solid transparent; }
+.help .htoc li.l3 a { padding-left: 18px; color: var(--muted); }
+.help .htoc li a:hover { background: var(--panel); color: var(--accent); }
+.help .htoc li a.on { border-left-color: var(--accent); color: var(--accent); }
+.help .htoc .hback { margin-bottom: 10px; width: 100%; text-align: left; }
+.help .hbody { flex: 1; min-width: 0; overflow: auto; padding: 10px 22px 48px; }
+.help .hbody > * { max-width: 860px; }
+.help .hbody img { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+.help .hbody h1, .help .hbody h2, .help .hbody h3 { scroll-margin-top: 8px; }
+.help .hrepo { border-bottom: 1px dotted var(--muted); }
+.help .hbody a { color: var(--accent); }
+.help .htoc .htoggle { display: none; }
+/* a narrow panel: the guide's title and a Contents button above it, the contents folded until asked for */
+@container (max-width: 640px) {
+  .help .hgrid { flex-direction: column; }
+  .help .htoc { width: auto; flex: none; max-height: 55%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px;
+    padding: 6px 12px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .help .htoc .htitle { margin: 0; flex: 1; }
+  .help .htoc .hback { width: auto; margin: 0; }
+  .help .htoc .htoggle { display: inline-block; }
+  .help .htoc ul { display: none; width: 100%; max-height: 45vh; overflow: auto; }
+  .help .htoc.open ul { display: block; }
+  .help .hbody { flex: 1; min-height: 0; }
+}
+/* the Help window (help.html): the guide fills the window under its header */
+body.helpwin { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+.helpwin header { flex: none; }
+.helpwin main#helpMain { flex: 1; min-height: 0; padding: 0; }
+
+/* ---------- home dashboard (Gitea #298): stat tiles, continue card, one row per module, recent activity */
+#home .dash .htiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-bottom: 14px; }
+#home .htile { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; min-width: 0; }
+#home .htile .tl { font-size: calc(11px * var(--ui-scale, 1)); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+#home .htile .tv { font-size: calc(24px * var(--ui-scale, 1)); font-weight: 700; font-variant-numeric: tabular-nums; margin: 2px 0; }
+#home .htile .ts { font-size: calc(12px * var(--ui-scale, 1)); }
+#home .htile .bar2 { margin: 4px 0 2px; }
+#home .bar2 { display: flex; height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; min-width: 0; }
+#home .bar2 i { display: block; height: 100%; }
+#home .bar2 i.own { background: var(--ok); }
+#home .bar2 i.ast { background: color-mix(in srgb, var(--ok) 40%, var(--line)); }
+#home .hcont { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#home .hcont .spacer { flex: 1; }
+#home .mhead { display: flex; align-items: baseline; gap: 12px; margin: 22px 0 6px; }
+#home .mhead h3 { margin: 0; font-size: calc(13px * var(--ui-scale, 1)); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+#home .mhead .muted { font-size: calc(12px * var(--ui-scale, 1)); }
+#home .mlist { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 4px 0; }
+#home .marea { margin: 8px 14px 2px; padding-top: 8px; font-size: calc(11px * var(--ui-scale, 1)); font-weight: 700; letter-spacing: .08em;
+  text-transform: uppercase; color: var(--area, var(--ink)); }
+#home .marea:not(:first-child) { border-top: 1px solid var(--line); }
+#home .marea .muted { font-weight: 400; text-transform: none; letter-spacing: 0; margin-left: 10px; }
+#home .mrow { display: grid; grid-template-columns: minmax(180px, 250px) minmax(80px, 200px) 3.2em 1.2em minmax(0, 1fr) auto; align-items: center;
+  gap: 10px; padding: 3px 14px; min-height: calc(30px * var(--ui-scale, 1)); }
+#home .mlist.anon .mrow { grid-template-columns: minmax(180px, 250px) 6em 6em 0 minmax(0, 1fr) auto; }
+#home .mrow:hover { background: var(--bg); }
+#home .mname { background: none; border: 0; padding: 2px 0; text-align: left; color: var(--ink); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#home .mname:hover { color: var(--accent); }
+#home .mpct { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; font-size: calc(13px * var(--ui-scale, 1)); }
+#home .mdone { color: var(--ok); font-weight: 700; }
+#home .mnextc { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#home a.mnext { color: var(--accent); text-decoration: none; font-size: calc(13px * var(--ui-scale, 1)); }
+#home a.mnext:hover { text-decoration: underline; }
+#home .mck { display: flex; align-items: center; gap: 4px; white-space: nowrap; font-size: calc(12px * var(--ui-scale, 1)); }
+#home .mrow .ckin { padding: 0 8px; line-height: 1.6; }
+#home .mcount { font-size: calc(13px * var(--ui-scale, 1)); }
+#home .hrecent { margin-top: 16px; line-height: 1.8; }
+#home .hrecent .rev { white-space: nowrap; }
+#home .hrecent a { color: inherit; text-decoration: none; }
+#home .hrecent a:hover { color: var(--accent); text-decoration: underline; }
+#drawer .dmod.flash { background: color-mix(in srgb, var(--accent) 18%, transparent); transition: background .4s; }

@@ -64,7 +64,8 @@ simulate:
 
 ```figure
 type: header
-title: "TLV 135 Extended IP Reachability (RFC 5305 §4), a prefix leaked from Level 2 into Level 1"
+title: "TLV 135 Extended IP Reachability, a prefix leaked from Level 2 into Level 1"
+note: "Layout from RFC 5305 §4."
 fields:
   - {name: "Type", bits: 8, value: "135"}
   - {name: "Length", bits: 8, about: "Bytes of value that follow; the prefix entry below can repeat"}
@@ -203,6 +204,51 @@ traceroute -n -q1 -w1 192.168.2.10
 
 Longest-prefix match on `r1` chose the leaked `/24` over the ATT-bit `/0`, and L1 Shortest Path First (SPF) picked `r3` (`20 + 20 = 40`) over `r2` (`10 + 110 = 120`), while `0.0.0.0/0` stayed pointing at `r2`. Because both borders stamped `up-down: true` in TLV 135, RFC 5302 stopped either border from reflecting `192.168.2.0/24` back up into Level 2 on `r4`, and **Traceroute h1 → h2** flipped onto the symmetric south path `r1–r3–r4`.
 
+#### Measured: before and after on this lab
+
+Before Task 1, `r1` had no route for `192.168.2.0/24` at all, only the ATT-bit default (`0.0.0.0/0`, metric `10`, next hop `10.0.1.1` on `ethernet-1/1.0`, towards `r2`), and the traceroute went north:
+
+```text
+ 1  192.168.1.1  1.437 ms
+ 2  10.0.1.1  5.170 ms
+ 3  10.0.4.1  0.665 ms
+ 4  192.168.2.10  0.674 ms
+```
+
+We applied Task 1 with a capture on `r1:e1-2` (the `r1`–`r3` link). Within a second both borders flooded new Level 1 LSPs. `tcpdump` decodes the Up/Down bit as `Distribution`:
+
+```text
+L1 LSP, lsp-id: 0000.0000.0002.00-00, seq: 0x00000004, lifetime: 1200s
+  Flags: [ default ATT bit set, L2 IS ]
+  IPv4 prefix:        10.0.1.0/31, Distribution: up, Metric: 10
+  IPv4 prefix:     192.168.2.0/24, Distribution: down, Metric: 110, sub-TLVs present (3)
+        0x0000:  40
+  IPv4 prefix:      10.255.0.2/32, Distribution: up, Metric: 0
+  IPv4 prefix:      10.255.0.4/32, Distribution: down, Metric: 110, sub-TLVs present (3)
+L1 LSP, lsp-id: 0000.0000.0003.00-00, seq: 0x00000004, lifetime: 1200s
+  IPv4 prefix:     192.168.2.0/24, Distribution: down, Metric: 20, sub-TLVs present (3)
+```
+
+`Distribution: down` is Up/Down = 1, and the metrics are the borders' Level 2 costs, `110` from `r2` and `20` from `r3`, as the Concepts worked out. The three sub-TLV bytes on each leaked prefix are the RFC 7794 Prefix Attribute Flags sub-TLV (type 4, length 1) with value `0x40`: only the R flag (re-advertised) set. `r2`'s own prefixes carry no sub-TLV. The ATT bit stays set, so the default route remains for everything not leaked.
+
+`r1`'s table now has the `/24` via `r3` at metric `40` (`20` for the `r1`–`r3` link plus the `20` `r3` advertised), and `10.255.0.4/32` the same way:
+
+```text
+| 192.168.2.0/24 | 0 | isis | isis_mgr | True | default | 40 | 15 | 10.0.2.1 | ethernet-1/2.0 |
+```
+
+The traceroute moved south: hop 2 is `10.0.2.1` (`r3`) instead of `10.0.1.1`.
+
+On `r4`, the Level 2 LSPs of `r2` and `r3` (`show isis database detail`) list the area's prefixes, `192.168.1.0/24`, the `/31`s and the loopbacks, but neither `192.168.2.0/24` nor `10.255.0.4/32`. The leaked copies stayed in Level 1, which is the Up/Down rule at work: a border never propagates an Up/Down = 1 prefix back into Level 2.
+
+To see the LSPs yourself, keep this card active while you commit Task 1 on `r2` and `r3`:
+
+```show
+title: IS-IS on the r1–r3 link
+text: Live. Keep this card active, then commit Task 1 on r2 and r3. Expect new Level 1 LSPs from r2 and r3 carrying 192.168.2.0/24 with the Up/Down bit set, which tcpdump prints as Distribution down.
+live: {link: "r1:e1-2", filter: "isis", label: "r1–r3", color: "#2b8a3e"}
+```
+
 Step through the leak and the traffic it moves:
 
 ```show
@@ -309,3 +355,4 @@ Then continue with **Next lab ▶**.
 - [RFC 7794 §2.1](https://www.rfc-editor.org/rfc/rfc7794#section-2.1): IS-IS Prefix Attribute Flags sub-TLV (`readvertisement-flag` on leaked prefixes)
 - [Nokia SR Linux 25.10 IS-IS Configuration Guide](https://documentation.nokia.com/srlinux/): `export-policy` for L2→L1 route leaking
 - [RFC 5302 §3.2](https://www.rfc-editor.org/rfc/rfc5302#section-3.2): order of preference between Level 1, Level 2 and leaked routes
+- Live output from this lab (Dec 2026): `r1`'s route table and traceroute before and after Task 1, Level 1 LSPs captured on `r1:e1-2`, `show isis database detail` on `r4`

@@ -90,7 +90,8 @@ Every BGP message starts with the exact same **19-byte common header** (RFC 4271
 
 ```figure
 type: header
-title: BGP common header (RFC 4271 §4.1), the start of every BGP message
+title: BGP common header, the start of every BGP message
+note: "Layout from RFC 4271 §4.1."
 fields:
   - {name: Marker, bits: 128, value: "all ones", about: "Sixteen bytes of 1s, a framing marker kept from old authentication"}
   - {name: Length, bits: 16, about: "Total message length in bytes, header included", highlight: true}
@@ -113,7 +114,8 @@ Right after the TCP three-way handshake finishes, each peer sends an **`OPEN`** 
 
 ```figure
 type: header
-title: BGP OPEN message body (RFC 4271 §4.2), sent by r1
+title: BGP OPEN message body, sent by r1
+note: "Layout from RFC 4271 §4.2."
 fields:
   - {name: Version, bits: 8, value: 4, about: "BGP protocol version, always 4"}
   - {name: My Autonomous System, short: My AS, bits: 16, value: 65001, about: "The sender's AS number (23456 if it needs 4 bytes)"}
@@ -191,7 +193,8 @@ A BGP UPDATE message (**`UPDATE`**) (RFC 4271 §4.3) carries routing changes in 
 
 ```figure
 type: header
-title: BGP UPDATE message body (RFC 4271 §4.3)
+title: BGP UPDATE message body
+note: "Layout from RFC 4271 §4.3."
 fields:
   - {name: Withdrawn Routes Length, short: Withdrawn Len, bits: 16, about: "Length in bytes of the withdrawn routes"}
   - {name: Withdrawn Routes, bits: var, about: "Prefixes that are no longer reachable"}
@@ -709,6 +712,96 @@ choices:
     why: "Policy only matters once the session is Established."
 ```
 
+## Seen in a running lab
+
+The FRR version of the last fundamentals lab, `bgp-ebgp-fundamentals-import-rfc8212-frr`, starts
+with the session up and both routers exporting, but no inbound policy yet. On `r1` (AS 65001):
+
+```text
+r1# show bgp summary
+
+IPv4 Unicast Summary:
+BGP router identifier 10.255.0.1, local AS number 65001 VRF default vrf-id 0
+...
+Neighbor        V         AS   MsgRcvd   MsgSent   TblVer  InQ OutQ  Up/Down State/PfxRcd   PfxSnt Desc
+10.0.12.1       4      65002        26        25        4    0    0 00:00:38     (Policy)        2 N/A
+```
+
+`V 4` is the BGP version. When the session is up, the `State/PfxRcd` column counts accepted prefixes;
+FRR prints `(Policy)` instead when an eBGP neighbor has no inbound policy, the RFC 8212 default-deny.
+Outbound, the export policy lets 2 prefixes out (`PfxSnt`). The neighbor detail, trimmed:
+
+```text
+r1# show bgp neighbors 10.0.12.1
+BGP neighbor is 10.0.12.1, remote AS 65002, local AS 65001, external link
+...
+  BGP state = Established, up for 00:00:38
+  Last read 00:00:02, Last write 00:00:02
+  Hold time is 9 seconds, keepalive interval is 3 seconds
+  Configured hold time is 9 seconds, keepalive interval is 3 seconds
+...
+  Neighbor capabilities:
+    4 Byte AS: advertised and received
+...
+    Route refresh: advertised and received
+    Enhanced Route Refresh: advertised and received
+    Address Family IPv4 Unicast: advertised and received
+...
+  Message statistics:
+    Inq depth is 0
+    Outq depth is 0
+                         Sent       Rcvd
+    Opens:                  2          1
+    Notifications:          0          0
+    Updates:                7          9
+    Keepalives:            13         13
+    Route Refresh:          3          3
+    Capability:             0          0
+    Total:                 25         26
+...
+  Inbound updates discarded due to missing policy
+  0 accepted, 2 sent prefixes
+...
+Local host: 10.0.12.0, Local port: 179
+Foreign host: 10.0.12.1, Foreign port: 45366
+...
+```
+
+`Established` is the last FSM state. The 9 s hold time and 3 s keepalive were set in this series'
+timers lab; FRR's defaults are 180 s and 60 s. Each capability line says whether both OPENs carried
+it. The message table counts the four message types plus route refresh and the dynamic capability
+message. The TCP lines show this session's connection: r2 opened it from an ephemeral port to r1's
+port 179. `Inbound updates discarded due to missing policy` is RFC 8212 again. The routes did arrive:
+this peer group has soft reconfiguration on, so FRR keeps a copy of Adj-RIB-In before policy:
+
+```text
+r1# show bgp ipv4 unicast neighbors 10.0.12.1 received-routes
+...
+     Network          Next Hop            Metric LocPrf Weight Path
+ *> 10.255.0.2/32    10.0.12.1                0             0 65002 ?
+ *> 192.168.2.0/24   10.0.12.1                0             0 65002 ?
+
+Total number of prefixes 2
+```
+
+Neither is in the Loc-RIB (`show bgp ipv4 unicast`) yet. After Task 1 attaches route-map
+`import-as65002` inbound, the summary shows `2` instead of `(Policy)`, and both reach the Loc-RIB:
+
+```text
+r1# show bgp ipv4 unicast
+...
+     Network          Next Hop            Metric LocPrf Weight Path
+ *>  10.0.12.0/31     0.0.0.0                  0         32768 ?
+ *>  10.255.0.1/32    0.0.0.0                  0         32768 ?
+ *>  10.255.0.2/32    10.0.12.1                0             0 65002 ?
+...
+ *>  192.168.1.0/24   0.0.0.0                  0         32768 ?
+ *>  192.168.2.0/24   10.0.12.1                0             0 65002 ?
+```
+
+Next hop `0.0.0.0` with weight 32768 marks r1's own routes; the two from r2 carry AS path `65002`
+and origin `?` (incomplete), because r2 injects them by redistribution.
+
 ## Check your understanding
 
 1. Router `r1` proposes a Hold Time of `15` seconds in `OPEN`, and `r2` proposes `90` seconds. What
@@ -760,7 +853,7 @@ choices:
 - `bgp-ebgp-fundamentals-timers-liveness`: negotiating Hold Time and Keepalive Interval on one side only.
 - `bgp-ebgp-fundamentals-export-rib`: building `Adj-RIB-Out` with scoped export policies and observing `UPDATE` packing.
 - `bgp-ebgp-fundamentals-import-rfc8212`: lifting RFC 8212 inbound default-deny and moving routes from `Adj-RIB-In` into `Loc-RIB` and the FIB.
-- `bgp-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `bgp-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 - [FRR BGP documentation, `bgp ebgp-requires-policy`](https://docs.frrouting.org/en/latest/bgp.html): RFC 8212 default and the `(Policy)` marker
 - [FRR source, bgpd/bgp_vty.c](https://github.com/FRRouting/frr/blob/master/bgpd/bgp_vty.c): `BGP_EBGP_REQUIRES_POLICY` false before 7.4 and in `datacenter`
 - [SR Linux 25.10 YANG, srl_nokia-bgp.yang](https://github.com/nokia/srlinux-yang-models): `ebgp-default-policy` `import-reject-all`/`export-reject-all` default true

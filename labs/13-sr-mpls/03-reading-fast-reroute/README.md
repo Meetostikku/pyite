@@ -300,7 +300,7 @@ neighbour at the far end of that link, then lets the rest of the stack carry on.
 
 Notice the two huge advantages of TI-LFA:
 
-- **100% coverage in any symmetric or asymmetric topology**, because any connected graph with a post-convergence path can be bridged with at most a short stack of Node-SIDs and Adj-SIDs.
+- **100% coverage in any symmetric or asymmetric topology that stays connected after the failure**, because any connected graph with a post-convergence path can be bridged with at most a short stack of Node-SIDs and Adj-SIDs.
 - **Zero double-shift during convergence:** traffic moves immediately onto the exact path it will use *after* IS-IS finishes converging. When the rest of the network finally updates its FIBs, `r1` simply replaces the 3-label repair stack with the single normal label `16003` on the exact same interface (`eth2`).
 
 ## Link protection vs node protection
@@ -381,7 +381,8 @@ Discriminator**: that is how a router matches an incoming packet to a session.
 
 ```figure
 type: header
-title: BFD Control packet, mandatory section (RFC 5880 §4.1)
+title: BFD Control packet, mandatory section
+note: "Layout from RFC 5880 §4.1."
 fields:
   - {name: Version, short: Vers, bits: 3, value: 1, about: "BFD version 1"}
   - {name: Diagnostic, short: Diag, bits: 5, about: "Why the session last went down, e.g. 1 = detection time expired"}
@@ -499,6 +500,67 @@ choices:
   - text: "Because BFD runs over MPLS"
     why: "Single-hop BFD runs over UDP and IP directly on the link."
 ```
+
+## Seen in a running lab
+
+In `srmpls-ti-lfa-ti-lfa-basics`, after TI-LFA (link protection) is enabled on `r1`'s two ring
+interfaces, `r1` lists the repair stack it has ready for each loopback (link prefixes trimmed):
+
+```text
+r1# show isis route backup
+...
+ Prefix         Metric  Interface  Nexthop   Label(s)
+ ---------------------------------------------------------------
+...
+ 10.255.0.2/32  150     eth2       10.0.6.0  16005/15001/16002
+ 10.255.0.3/32  140     eth2       10.0.6.0  16005/15001/16003
+ 10.255.0.4/32  130     eth2       10.0.6.0  16005/15001
+ 10.255.0.5/32  140     eth1       10.0.1.1  16004/15001
+ 10.255.0.6/32  150     eth1       10.0.1.1  16004/15001/16006
+```
+
+Each row is the backup, not the normal route: `Metric` is the post-convergence cost, `Interface`
+and `Nexthop` are where the repaired packet leaves (`eth2` towards `r6` when `eth1` fails), and
+`Label(s)` is the stack, top first. The `r3` row is this lesson's repair list: `16005` (P-node `r5`),
+`15001`, which `r5`'s own LSP lists as its Adj-SID towards `r4`, and `16003` (the destination). `r4`
+needs no third label because it is the Q-node itself. Adj-SIDs are allocated dynamically, so the
+number for `r5→r4` can be `15000` in another run. `show isis fast-reroute summary` counts the
+result: all 5 loopbacks (`Medium`) and 6 links (`Low`) under `Topology Independent LFA`, 100.00%.
+
+In `srmpls-ti-lfa-bfd-failover`, `r1` uses `node-protection link-fallback` and a BFD profile on
+`eth1`. Two rows change, and the BFD session shows the negotiated timers:
+
+```text
+r1# show isis route backup
+...
+ 10.255.0.2/32  150     eth2       10.0.6.0  16005/15000/16002
+ 10.255.0.3/32  140     eth2       10.0.6.0  16005/15000/15000
+...
+r1# show bfd peers
+BFD Peers:
+	peer 10.0.1.1 local-address 10.0.1.0 vrf default interface eth1
+		ID: 1347584976
+		Remote ID: 2211485966
+...
+		Status: up
+...
+		Local timers:
+			Detect-multiplier: 3
+			Receive interval: 100ms
+			Transmission interval: 100ms
+...
+		Remote timers:
+			Detect-multiplier: 3
+			Receive interval: 100ms
+			Transmission interval: 100ms
+```
+
+In this run `r5`'s Adj-SID towards `r4` is `15000`, and so is `r4`'s towards `r3` (each router
+numbers its own). The `r3` stack now ends in `r4`'s Adj-SID instead of `16003`: with `r2` removed
+from the graph, `r1` steers the last hop explicitly. `r2`'s own loopback keeps the link-protection
+stack ending in `16002`, which is the link fallback. In the BFD output, `ID` and `Remote ID` are the
+My and Your Discriminators, and both ends ask for 100 ms with multiplier 3, so either side declares
+the session down after 3 × 100 ms = 300 ms of silence.
 
 ## What goes wrong and how you see it
 

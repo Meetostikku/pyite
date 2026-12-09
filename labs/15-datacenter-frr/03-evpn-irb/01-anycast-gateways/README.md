@@ -120,8 +120,8 @@ ip -d link show vxlan10010
 ```
 
 ```text
-23484: eth3@if23485: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 master br10 state forwarding priority 32 cost 2
-7: vxlan10010: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 master br10 state forwarding priority 32 cost 100
+17886: eth3@if17887: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 master br10 state forwarding priority 32 cost 2
+3: vxlan10010: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 master br10 state forwarding priority 32 cost 100
 ...
     vxlan id 10010 local 10.255.0.11 srcport 0 0 dstport 4789 ttl auto ageing 300 nolearning
 ```
@@ -186,7 +186,7 @@ ip route | grep 192.168
 ```
 
 ```text
-6: br10: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+2: br10: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
     link/ether 00:00:5e:00:01:01 brd ff:ff:ff:ff:ff:ff
     inet 192.168.10.1/24 scope global br10
        valid_lft forever preferred_lft forever
@@ -219,6 +219,57 @@ ip neigh show dev eth1
 2 packets transmitted, 2 received, 0% packet loss, time 1054ms
 192.168.10.1 lladdr 00:00:5e:00:01:01 REACHABLE
 ```
+
+Before the task, the same Internet Control Message Protocol (ICMP) ping failed and `h1`'s entry stayed `192.168.10.1 INCOMPLETE`: no interface answered ARP for that address. Step through what crosses the `h1`–`leaf1` link now, then watch it live.
+
+```show
+title: "One gateway MAC, answered on every leaf"
+text: Simulated, after Task 1. Values from captures on h1 and h2; host MACs differ per run.
+simulate:
+  - caption: h1 broadcasts an ARP request for 192.168.10.1. br10 owns that address now, so leaf1's kernel answers with br10's MAC, the anycast gateway MAC.
+    send:
+      - {from: h1, to: leaf1, label: ARP who-has .10.1, color: "#e8590c", pdu: {proto: ARP request, Destination MAC: "ff:ff:ff:ff:ff:ff", Sender IP: 192.168.10.10, Target IP: 192.168.10.1}, tag: [Target IP]}
+      - {from: leaf1, to: h1, label: ARP reply · gw MAC, color: "#c2255c", at: 0.8, pdu: {proto: ARP reply, Sender IP: 192.168.10.1, Sender MAC: "00:00:5e:00:01:01"}, new: [Sender MAC], tag: [Sender MAC]}
+  - caption: h2 does the same on leaf2 for 192.168.20.1 and gets the very same MAC. Two leaves, one gateway MAC; a host moved between leaves would keep a valid ARP entry.
+    send:
+      - {from: h2, to: leaf2, label: ARP who-has .20.1, color: "#e8590c", pdu: {proto: ARP request, Sender IP: 192.168.20.20, Target IP: 192.168.20.1}, tag: [Target IP]}
+      - {from: leaf2, to: h2, label: ARP reply · gw MAC, color: "#c2255c", at: 0.8, pdu: {proto: ARP reply, Sender IP: 192.168.20.1, Sender MAC: "00:00:5e:00:01:01"}, tag: [Sender MAC]}
+  - caption: h1's echo request to its gateway is addressed to 00:00:5e:00:01:01, so br10 hands it to leaf1's IP stack, which owns 192.168.10.1 and replies.
+    send:
+      - {from: h1, to: leaf1, label: "echo · dst .10.1", color: "#e8590c", pdu: {proto: ICMP Echo Request, Destination MAC: "00:00:5e:00:01:01", Source IP: 192.168.10.10, Destination IP: 192.168.10.1}, tag: [Destination MAC]}
+      - {from: leaf1, to: h1, label: "echo reply", color: "#c2255c", at: 0.8}
+  - caption: "h1 pings h2. leaf1's main table has no route for 192.168.20.0/24 (and no default route), so leaf1 answers Destination Unreachable, code 0 (net unreachable)."
+    send:
+      - {from: h1, to: leaf1, label: "echo · dst .20.20", color: "#e8590c", pdu: {proto: ICMP Echo Request, Source IP: 192.168.10.10, Destination IP: 192.168.20.20}, tag: [Destination IP]}
+      - {from: leaf1, to: h1, label: "net unreachable", color: "#c92a2a", at: 0.8, pdu: {proto: ICMP Dest Unreachable, Source IP: 192.168.10.1, Type/Code: 3/0 net unreachable}, tag: [Type/Code]}
+```
+
+```show
+title: Watch h1's ARP and pings on the leaf1–h1 link
+text: Live. Run the h1 ping commands above while the card is active.
+live:
+  link: leaf1:eth3
+  filter: icmp or arp
+```
+
+The same conversation as text, captured on `h1` while it clears its neighbor entry and pings its gateway and `h2`:
+
+```bash on:h1
+(timeout 4 tcpdump -lnni eth1 -e icmp or arp &) ; sleep 1
+ip neigh flush dev eth1
+ping -c1 -W1 192.168.10.1 ; ping -c1 -W1 192.168.20.20 ; sleep 3
+```
+
+```text
+aa:c1:ab:53:3d:c1 > ff:ff:ff:ff:ff:ff, ethertype ARP (0x0806), length 42: Request who-has 192.168.10.1 tell 192.168.10.10, length 28
+00:00:5e:00:01:01 > aa:c1:ab:53:3d:c1, ethertype ARP (0x0806), length 42: Reply 192.168.10.1 is-at 00:00:5e:00:01:01, length 28
+aa:c1:ab:53:3d:c1 > 00:00:5e:00:01:01, ethertype IPv4 (0x0800), length 98: 192.168.10.10 > 192.168.10.1: ICMP echo request, id 2309, seq 1, length 64
+00:00:5e:00:01:01 > aa:c1:ab:53:3d:c1, ethertype IPv4 (0x0800), length 98: 192.168.10.1 > 192.168.10.10: ICMP echo reply, id 2309, seq 1, length 64
+aa:c1:ab:53:3d:c1 > 00:00:5e:00:01:01, ethertype IPv4 (0x0800), length 98: 192.168.10.10 > 192.168.20.20: ICMP echo request, id 2310, seq 1, length 64
+00:00:5e:00:01:01 > aa:c1:ab:53:3d:c1, ethertype IPv4 (0x0800), length 126: 192.168.10.1 > 192.168.10.10: ICMP net 192.168.20.20 unreachable, length 92
+```
+
+Every frame `leaf1` sends carries the source MAC `00:00:5e:00:01:01`, the anycast MAC, because `br10` is the interface sending them. (Timestamps are cut; `h1`'s MAC and the ICMP ids differ per run.) The net unreachable is the main table's answer: the gateway is in the main table for now, and that table has no route for `192.168.20.0/24`.
 
 ### What happened
 

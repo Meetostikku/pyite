@@ -52,9 +52,13 @@ simulate:
   - caption: These packets still ride the same cables, but tenant routes only ever travel in the EVPN sessions, and the /31 sessions never carry EVPN.
 ```
 
-Loopback iBGP with dual spine Route Reflectors delivers three critical benefits. First, an iBGP Route Reflector reflects EVPN routes **without rewriting the BGP next hop** (RFC 4456 §10), so `leaf2` receives `leaf1`'s EVPN routes with next hop `10.255.0.11`—the exact VTEP loopback needed for VXLAN encapsulation. Second, each leaf peers with both RRs, so losing one spine (or one spine link) drops only the overlay session to that spine while the other RR still carries every route, and two RRs remove the need for a full `N×(N-1)/2` leaf-to-leaf mesh. The session to the failed spine does drop: with the shared spine ASN `65000`, the only path from `leaf1` to `spine1`'s loopback is the direct link, because a detour through `leaf2` would be a valley that the loop check forbids. Finally, RFC 8212 default-deny applies only to eBGP, so iBGP overlay sessions exchange EVPN routes without needing `accept-all` policies.
+Loopback iBGP with dual spine Route Reflectors delivers three critical benefits. First, an iBGP Route Reflector reflects EVPN routes **without rewriting the BGP next hop** (RFC 4456 §10), so `leaf2` receives `leaf1`'s EVPN routes with next hop `10.255.0.11`—the exact VTEP loopback needed for VXLAN encapsulation. Second, each leaf peers with both RRs, so losing one spine (or one spine link) drops only the overlay session to that spine while the other RR still carries every route, and two RRs remove the need for a full `N×(N-1)/2` leaf-to-leaf mesh.
+
+The session to the failed spine does drop: the only path from `leaf1` to `spine1`'s loopback is the direct link. A detour through `leaf2` would be a valley, and this lab blocks it twice: `leaf2`'s `export-local` policy advertises only its own loopback, and even if `leaf2` passed `spine1`'s loopback on, `spine2` would discard a route whose AS path already holds its own ASN `65000` (RFC 4271 §9.1.2). The session isn't torn down at once, though: nothing tells BGP the peer is gone, so it waits for the hold timer (measured below). Finally, RFC 8212 default-deny applies only to eBGP, so iBGP overlay sessions exchange EVPN routes without needing `accept-all` policies.
 
 To keep two Route Reflectors from looping reflected EVPN updates back and forth, RFC 4456 §8 adds two optional, non-transitive BGP path attributes: `ORIGINATOR_ID` (set to the originating leaf's Router ID, `10.255.0.11`, so `leaf1` discards any reflection of its own route) and `CLUSTER_LIST` (each RR prepends its Cluster ID so an RR drops any route already carrying its own Cluster ID). Meanwhile, SR Linux's per-group `local-as 65500` lets a single BGP process present `AS 65101` on `/31` underlay links while presenting `AS 65500` on loopback overlay sessions—preserving iBGP next-hop transparency without requiring a second BGP daemon.
+
+One more `local-as` setting matters here. By default SR Linux's `local-as` also has `prepend-global-as true`: "the global ASN value is prepended to the AS path in outbound routes" toward the group's peers (SR Linux 25.10 data model, `srl_nokia-bgp.yang`). On the spines that would put their global AS `65000` in front of every route they reflect, so `leaf2` would see `leaf1`'s routes with AS path `65000`, although a reflector "SHOULD NOT modify" the AS_PATH it reflects (RFC 4456 §10). That is why both the spines' and the leaves' `evpn-overlay` groups set `local-as prepend-global-as false`. We captured `spine1`'s reflected UPDATEs both ways in the border-leaf labs (`dc-border-leaf-external-ebgp-type-5`), whose spines use the same `evpn-overlay` group: AS_PATH `65000` with the default, empty with `false`, as it should be inside one AS. (Changing the setting resets the group's sessions, so it belongs in the first configuration, as here.)
 
 ```show
 title: A reflected route keeps leaf1 as next hop, and never loops back
@@ -71,7 +75,7 @@ simulate:
     tables: {"EVPN route from leaf1, as received": {set: [[leaf2, 10.255.0.11, 10.255.0.11]]}}
   - caption: If a copy of the route ever came back to leaf1, leaf1 would see its own router ID in ORIGINATOR_ID and discard it.
     send: [{from: spine2, to: leaf1, label: "reflected copy", color: "#c92a2a", drop: "ORIGINATOR_ID is me"}]
-  - caption: The leaf1–spine1 cable fails. 10.255.0.1 is now unreachable from leaf1 (a detour via spine2 and leaf2 would be a valley, blocked by the shared spine ASN), so that session drops. The session to spine2 stays up, and spine2 still reflects every route.
+  - caption: The leaf1–spine1 cable fails. 10.255.0.1 is now unreachable from leaf1 (a detour via leaf2 and spine2 would be a valley, blocked by the shared spine ASN), so that session drops when its 90-second hold timer runs out. The session to spine2 stays up, and spine2 still reflects every route.
     links: {leaf1:e1-1: down}
 ```
 
@@ -87,6 +91,8 @@ sequenceDiagram
   L->>S: KEEPALIVE
   S->>L: KEEPALIVE
   Note over L,S: Established (EVPN)
+  S->>L: UPDATE, empty MP_UNREACH_NLRI (End-of-RIB)
+  L->>S: UPDATE, empty MP_UNREACH_NLRI (End-of-RIB)
 ```
 
 <details class="deeper"><summary>Going deeper: how EVPN rides inside an ordinary BGP UPDATE</summary>
@@ -100,7 +106,7 @@ BGP's original UPDATE could only carry IPv4 prefixes. Multiprotocol BGP (RFC 476
 
 For EVPN the AFI is 25 and the SAFI 70, the next hop is the leaf's VTEP address (`10.255.0.11`, 4 bytes), and each route inside starts with its 1-byte EVPN route type and length (RFC 7432 §7). The other attributes, the BGP ORIGIN Path Attribute (ORIGIN), AS_PATH, LOCAL_PREF and the extended communities that carry Route Targets and the tunnel type, sit beside it in the same UPDATE as usual.
 
-**Capability negotiation.** Each side lists the families it supports in the Multiprotocol capability of its BGP OPEN Message (OPEN) (capability code 1, one entry per AFI/SAFI). A family is active only if *both* lists include it. If one leaf forgets to enable EVPN, the session can still come up, and EVPN simply never flows. On SR Linux the neighbor then shows `established` but with no `evpn` in its negotiated address families, and nothing is exchanged.
+**Capability negotiation.** Each side lists the families it supports in the Multiprotocol capability of its BGP OPEN Message (OPEN) (capability code 1, one entry per AFI/SAFI). A family is active only if *both* lists include it. What happens when the lists share nothing is up to the implementation, so we tried it on SR Linux 25.10: `leaf2`'s `evpn-overlay` group set to `ipv4-unicast` only, `spine1` still offering only EVPN. The session never came up. `leaf2` received `spine1`'s `OPEN`, acknowledged it, then closed the TCP connection (a finish (FIN) segment, then a reset (RST)) without sending a NOTIFICATION. `leaf2` reported `Last-state was opensent, last-event was parseError` and the neighbor sat in `active`. SR Linux also refuses to commit a group with every family disabled: `One of the address families must be enabled.`
 
 **Route reflection attributes.** When a spine reflects a route it adds ORIGINATOR_ID (type code 9, 4 bytes, the originating leaf's router ID) if it isn't already there, and prepends its cluster ID to CLUSTER_LIST (type code 10, a list of 4-byte IDs). Both are optional and non-transitive: they never leave the AS. A long CLUSTER_LIST also loses best-path selection, after the router-ID step, which is how a route that went through fewer reflectors is preferred.
 
@@ -115,7 +121,7 @@ When you run `show network-instance default protocols bgp neighbor` on `leaf1`, 
 | `10.0.1.1`, `10.0.2.1` | `spines` | `65000` | `ipv4-unicast` | Underlay `/31` eBGP sessions carrying VTEP loopbacks |
 | `10.255.0.1`, `10.255.0.2` | `evpn-overlay` | `65500` | `evpn` | Overlay loopback iBGP sessions carrying `AFI 25 / SAFI 70` routes |
 
-Check that `Session State` is `established` on all four rows and that `evpn` is active only on the loopback peers.
+Check that `State` is `established` on all four rows and that `evpn` is active only on the loopback peers. In this lab the overlay rows read `[0/0/0]` under `[Rx/Active/Tx]`: no leaf has a MAC-VRF yet, so there is no EVPN route to send. The sessions are up and empty; the next lab fills them.
 
 ## Before you start
 
@@ -159,7 +165,7 @@ simulate:
 
 **Predict.** Why do we disable `evpn` on the underlay `spines` peer group and disable `ipv4-unicast` on the overlay `evpn-overlay` peer group?
 
-**Task 1.** On `leaf1` and `leaf2`, enable the `evpn` address family and configure the `evpn-overlay` iBGP peer group (`local-as 65500`, `peer-as 65500`, loopback `local-address`) peering with `10.255.0.1` and `10.255.0.2`.
+**Task 1.** On `leaf1` and `leaf2`, enable the `evpn` address family and configure the `evpn-overlay` iBGP peer group (`local-as 65500` without the global AS prepend, `peer-as 65500`, loopback `local-address`) peering with `10.255.0.1` and `10.255.0.2`. The spines already have the same group.
 
 ```on:leaf1
 enter candidate
@@ -167,6 +173,7 @@ set / network-instance default protocols bgp afi-safi evpn admin-state enable
 set / network-instance default protocols bgp group spines afi-safi evpn admin-state disable
 set / network-instance default protocols bgp group evpn-overlay peer-as 65500
 set / network-instance default protocols bgp group evpn-overlay local-as as-number 65500
+set / network-instance default protocols bgp group evpn-overlay local-as prepend-global-as false
 set / network-instance default protocols bgp group evpn-overlay afi-safi ipv4-unicast admin-state disable
 set / network-instance default protocols bgp group evpn-overlay afi-safi evpn admin-state enable
 set / network-instance default protocols bgp group evpn-overlay transport local-address 10.255.0.11
@@ -181,6 +188,7 @@ set / network-instance default protocols bgp afi-safi evpn admin-state enable
 set / network-instance default protocols bgp group spines afi-safi evpn admin-state disable
 set / network-instance default protocols bgp group evpn-overlay peer-as 65500
 set / network-instance default protocols bgp group evpn-overlay local-as as-number 65500
+set / network-instance default protocols bgp group evpn-overlay local-as prepend-global-as false
 set / network-instance default protocols bgp group evpn-overlay afi-safi ipv4-unicast admin-state disable
 set / network-instance default protocols bgp group evpn-overlay afi-safi evpn admin-state enable
 set / network-instance default protocols bgp group evpn-overlay transport local-address 10.255.0.12
@@ -205,6 +213,41 @@ eos:
 
 Each leaf now runs two clean planes in parallel: `/31` eBGP (`spines`) advertises only `ipv4-unicast` loopbacks, while loopback iBGP (`evpn-overlay`) advertises only `evpn` routes. Notice we did not need an import or export policy on `evpn-overlay`—RFC 8212's default-deny applies only to eBGP, not iBGP.
 
+### What the overlay session looks like on the wire
+
+We applied Task 1, then reset `leaf1`'s session to `spine1` (neighbor `admin-state disable`, then `enable`) while capturing TCP port `179` on `leaf1`'s `e1-1`. Each side's `OPEN` was 49 bytes: the 19-byte BGP header, then these fields:
+
+```figure
+type: header
+title: "leaf1's OPEN to spine1, as captured on leaf1's e1-1"
+note: "Layout from RFC 4271 §4.2."
+fields:
+  - {name: Version, bits: 8, value: 4}
+  - {name: My Autonomous System, short: My AS, bits: 16, value: 65500, highlight: true, about: "The per-group local-as, not the underlay ASN 65101"}
+  - {name: Hold Time, bits: 16, value: "90 s"}
+  - {name: BGP Identifier, short: BGP ID, bits: 32, value: 10.255.0.11, about: "leaf1's router ID; a reflector copies it into ORIGINATOR_ID"}
+  - {name: Opt Param Len, bits: 8, value: 20}
+  - {name: "Optional Parameter header", short: "Param 2", bits: 16, value: "type 2 (Capabilities), length 18"}
+  - {name: Graceful Restart capability, short: "Cap 64", bits: 32, value: "restart time 300 s"}
+  - {name: Multiprotocol capability, short: "Cap 1", bits: 48, value: "AFI 25 / SAFI 70", highlight: true, about: "The only family offered: no IPv4 unicast entry"}
+  - {name: Route Refresh capability, short: "Cap 2", bits: 16, value: "(empty)"}
+  - {name: 4-octet AS capability, short: "Cap 65", bits: 48, value: 65500}
+```
+
+`spine1`'s `OPEN` was the same apart from `BGP ID 10.255.0.1`. There is exactly one Multiprotocol entry, so this session can carry EVPN and nothing else. The underlay sessions on the same cable never offer EVPN. After the `KEEPALIVE` messages, each side sent a 30-byte `UPDATE` holding only an empty `MP_UNREACH_NLRI` for AFI 25 / SAFI 70, a few seconds apart. That is the End-of-RIB marker for the EVPN family (RFC 4724 §2): "I have sent you everything, which is nothing yet."
+
+**Cutting the leaf1–spine1 cable.** We then set `interface ethernet-1/1 admin-state disable` on `leaf1`. Straight away `leaf1`'s route table lost `10.255.0.1/32` (only `10.255.0.2/32` and `10.255.0.12/32` stayed, both via `ethernet-1/2`), and `spine2` had no route for `10.255.0.1/32` either. A capture on `leaf1`'s `e1-2` saw no packet to `10.255.0.1` at all: with no route, the `KEEPALIVE` messages had nowhere to go. Yet the overlay session to `10.255.0.1` stayed `established` for between 82 and 87 seconds. Then it dropped to `connect`, and `leaf1` recorded `last-event was holdTime`: the 90-second hold time, counted from the last `KEEPALIVE` received before the cut. The session to `spine2` stayed up throughout. Re-enabling the interface brought the session back in a few seconds.
+
+```show
+title: BGP on the leaf1–spine1 cable
+text: Live. Both the underlay /31 session and the overlay loopback session to spine1 cross this link. Keep this card active while you apply Task 1 to see the EVPN OPENs, the KEEPALIVEs and the empty End-of-RIB UPDATEs.
+live:
+  link: leaf1:e1-1
+  filter: tcp port 179
+  label: BGP
+  color: "#1c7ed6"
+```
+
 <details class="deeper"><summary>Going deeper: overlay local-as in a single BGP instance</summary>
 
 Setting `local-as 65500` and `peer-as 65500` on `evpn-overlay` lets SR Linux run an iBGP EVPN overlay over an eBGP underlay inside one BGP instance. The alternative—running eBGP EVPN directly over `/31` links—requires disabling next-hop rewriting (`next-hop-unchanged`) on the spines so VTEP loopbacks stay intact as EVPN next hops.
@@ -227,12 +270,12 @@ choices:
 question: "You cut the leaf1–spine1 cable. What happens to leaf1's EVPN session with spine1 (10.255.0.1)?"
 choices:
   - text: "It stays up, because the loopbacks remain reachable over other links"
-    correct: true
-    why: "The iBGP session runs between loopbacks, and the underlay still has a path between them; only a /31 session rides that one cable."
+    why: "They don't. The only other path runs leaf1, spine2, leaf2, spine1, a valley: leaf2 exports only its own loopback, and spine2 would reject a path holding its own ASN 65000. leaf1 loses its route to 10.255.0.1."
   - text: "It drops at once, like the underlay eBGP session on that link"
-    why: "The /31 eBGP session drops because its addresses were on that link; the loopback session doesn't depend on any one link."
-  - text: "It drops after the 90-second hold timer"
-    why: "Nothing stops the KEEPALIVEs; they're simply routed another way."
+    why: "The /31 session's own interface went down. The loopback session has no interface of its own, so nothing tells it the peer is gone."
+  - text: "It stays established until the 90-second hold timer runs out, then drops"
+    correct: true
+    why: "In this lab it dropped 82–87 seconds after the cut, with last-event holdTime. The session to spine2 stayed up and carries every route."
 ```
 
 ```quiz
@@ -265,12 +308,16 @@ labctl check dc-evpn-vxlan-l2-evpn-overlay
 ## Further consideration
 
 1. This lab ran iBGP EVPN over an eBGP underlay so spine Route Reflectors preserve leaf VTEP next hops automatically. What extra knobs are needed if you instead run eBGP EVPN directly over the `/31` underlay links?
-2. Why does loopback-to-loopback peering survive a single spine-link failure when direct `/31` peering would drop the session immediately?
+2. In this lab the loopback session to `spine1` died with the `leaf1`–`spine1` cable, after the hold timer. What would have to change in the fabric for it to survive (think about where else `10.255.0.1` could be learned), and what could make it drop sooner than 90 seconds?
 
 ## Reference
 
 - [RFC 7432 §7](https://www.rfc-editor.org/rfc/rfc7432#section-7): BGP MPLS-Based EVPN NLRI (`AFI 25 / SAFI 70`)
-- [RFC 4456 §8, §10](https://www.rfc-editor.org/rfc/rfc4456#section-8): ORIGINATOR_ID and CLUSTER_LIST; a reflector does not modify NEXT_HOP, AS_PATH, LOCAL_PREF or MED
+- [RFC 4456 §8, §10](https://www.rfc-editor.org/rfc/rfc4456#section-8): ORIGINATOR_ID and CLUSTER_LIST; a reflector "SHOULD NOT modify" NEXT_HOP, AS_PATH, LOCAL_PREF or MED
 - [RFC 8212 §3](https://www.rfc-editor.org/rfc/rfc8212#section-3): Default eBGP policy behavior vs iBGP
 - [Nokia SR Linux 25.10 EVPN Configuration Guide](https://documentation.nokia.com/srlinux/): `afi-safi evpn` and `local-as` overlay peering
+- SR Linux 25.10 data model, `srl_nokia-bgp.yang` (`/opt/srlinux/models/srl_nokia/models/network-instance/` on any SR Linux node): `local-as prepend-global-as` and `prepend-local-as` descriptions
 - [RFC 4760](https://www.rfc-editor.org/rfc/rfc4760): Multiprotocol Extensions for BGP-4
+- [RFC 4271 §4.2, §9.1.2](https://www.rfc-editor.org/rfc/rfc4271#section-4.2): OPEN message format; a route whose AS path holds the local ASN is not considered
+- [RFC 4724 §2](https://www.rfc-editor.org/rfc/rfc4724#section-2): End-of-RIB marker (an `UPDATE` with an empty `MP_UNREACH_NLRI` for other families)
+- Measured in this lab (SR Linux 25.10): `tcpdump` on `leaf1`'s `e1-1` and `e1-2`, `show network-instance default protocols bgp neighbor 10.255.0.1 detail`, route tables on `leaf1` and `spine2`, and a mismatched-family test on `leaf2`

@@ -427,7 +427,8 @@ fixed 20-byte head and then **attributes**:
 
 ```figure
 type: header
-title: RADIUS packet (RFC 2865 §3)
+title: RADIUS packet
+note: "Layout from RFC 2865 §3."
 fields:
   - {name: Code, bits: 8, about: "Packet type (1 Access-Request, 2 Access-Accept, 3 Access-Reject, 4 Accounting-Request)"}
   - {name: Identifier, short: ID, bits: 8, about: "Pairs a reply with its request"}
@@ -438,7 +439,8 @@ fields:
 
 ```figure
 type: header
-title: RADIUS attribute format (RFC 2865 §5)
+title: RADIUS attribute format
+note: "Layout from RFC 2865 §5."
 fields:
   - {name: Type, bits: 8, about: "Attribute number (e.g. 1 User-Name, 2 User-Password, 26 Vendor-Specific)"}
   - {name: Length, bits: 8, about: "Attribute length in bytes, including Type and Length"}
@@ -990,6 +992,44 @@ choices:
   - text: "It replaces syslog"
     why: "Logs and telemetry are different jobs; gNMI streams state and counters."
 ```
+
+## Seen in a running lab
+
+In `services-logging-snmp`, the SR Linux router r1 sends its log to `nms` (`192.168.2.10`) and
+answers SNMP queries from it, once the lab's first two tasks are done. Pulling the pc1–r1 cable for
+five seconds and putting it back produces these lines in nms's log (trimmed to the matching lines),
+and three SNMP queries read r1's name, uptime and interface names:
+
+```text
+nms# grep -E "now (down|up)" /var/log/remote.log | tail -n 4
+04:45:14 from 192.168.2.1: <180>1 2026-12-09T04:45:14.585887+00:00 r1 sr_net_inst_mgr - - -  netinst|2819|2819|00042|W: The interface ethernet-1/1.0 in network-instance default is now down for reason: the subinterface is operationally down
+04:45:20 from 192.168.2.1: <181>1 2026-12-09T04:45:20.049838+00:00 r1 sr_chassis_mgr - - -  chassis|2981|2981|00130|N: Interface ethernet-1/1 is now up
+04:45:20 from 192.168.2.1: <181>1 2026-12-09T04:45:20.049871+00:00 r1 sr_chassis_mgr - - -  chassis|2981|2981|00131|N: The subinterface ethernet-1/1.0 is now up
+04:45:20 from 192.168.2.1: <181>1 2026-12-09T04:45:20.050096+00:00 r1 sr_net_inst_mgr - - -  netinst|2819|2819|00043|N: The interface ethernet-1/1.0 in network-instance default is now up
+nms# snmpget -v2c -c lab-ro 192.168.2.1 sysName.0 sysUpTime.0
+SNMPv2-MIB::sysName.0 = STRING: r1
+DISMAN-EVENT-MIB::sysUpTimeInstance = Timeticks: (3900) 0:00:39.00
+nms# snmpget -v2c -c lab-ro -On 192.168.2.1 sysName.0
+.1.3.6.1.2.1.1.5.0 = STRING: r1
+nms# snmpwalk -v2c -c lab-ro 192.168.2.1 IF-MIB::ifName | head -n 4
+IF-MIB::ifName.1 = STRING: ethernet-1/1.0
+IF-MIB::ifName.16382 = STRING: ethernet-1/1
+IF-MIB::ifName.32769 = STRING: ethernet-1/2.0
+IF-MIB::ifName.49150 = STRING: ethernet-1/2
+```
+
+Each log line starts with the time nms received it and the sender, then the message as r1 sent it.
+`<180>` is the PRI: 180 = 22 × 8 + 4, facility `local6`, severity warning, for the "down" message;
+the "up" messages are `<181>`, the same facility at severity notice (5). The `1` after the PRI is the
+syslog version (RFC 5424), followed by an exact timestamp, the host name `r1` and the program that
+wrote the message. SR Linux repeats the severity as a letter in its own text (`W:`, `N:`).
+
+The SNMP answers name each value by its object identifier. `sysName.0` is `.1.3.6.1.2.1.1.5.0` in
+numbers (`-On`); the `.0` marks the single instance of a scalar. `sysUpTime` counts in hundredths of a
+second: 3900 is 39 seconds, the time since r1's SNMP agent started when the lab's task turned it on.
+The walk shows that interface rows are indexed by `ifIndex`, a number the device chooses, not 1, 2,
+3: SR Linux gives the port `ethernet-1/1` index 16382 and its subinterface `ethernet-1/1.0` index 1.
+`-c lab-ro` is the community string, sent in clear text, which is the weakness SNMPv3 fixes.
 
 ## Check your understanding
 

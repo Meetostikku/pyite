@@ -90,7 +90,8 @@ fields:
 
 ```figure
 type: header
-title: "TLV 6, IS Neighbors (ISO/IEC 10589; RFC 1142)"
+title: "TLV 6, IS Neighbors"
+note: "Layout from ISO/IEC 10589 and RFC 1142."
 fields:
   - {name: "Type", bits: 8, value: "6"}
   - {name: "Length", bits: 8, about: "Bytes of value that follow: 6 for every neighbor listed"}
@@ -264,7 +265,7 @@ in its own LSP, in TLV 135, at its own interface metric.
 | **Non-DR/DIS peering** | Stops at `2-Way` | Full mesh of `Up` adjacencies |
 | **LAN representation** | Type 2 Network Link-State Advertisement (LSA) | Pseudonode LSP `<DIS>.<cid>-00` |
 
-Why could IS-IS skip a backup DIS and allow pre-emption without breaking the LAN? Because every router is *already* `Up` with every other router, and ISO/IEC 10589 §8.4.4 recommends that the DIS send LAN Hellos **three times faster** than non-DIS routers (for example, every `3 s` instead of `9 s`), so a dead DIS is detected rapidly and the next highest router steps in right away.
+Why could IS-IS skip a backup DIS and allow pre-emption without breaking the LAN? Because every router is *already* `Up` with every other router, and ISO/IEC 10589 §8.4.3 has the DIS send LAN Hellos on its own, shorter timer, **three times as often** as non-DIS routers by default (every `1 s` instead of every `3 s`), so a dead DIS is detected rapidly and the next highest router steps in right away.
 
 ### What happens during a DIS handover
 
@@ -273,7 +274,7 @@ When `r2` raises its priority to `100` and pre-empts `r3`:
 2. `r1` and `r3` immediately recognize `r2` as the new DIS.
 3. `r2` originates a brand-new pseudonode LSP (`r2.<cid>-00`) listing `r1`, `r2`, and `r3` at metric `0`.
 4. All three routers update their own `.00-00` LSPs so TLV 22 points to `r2.<cid>` instead of `r3.<old-cid>`.
-5. The old DIS (`r3`) **purges** its old pseudonode LSP by flooding `r3.<old-cid>-00` with `Remaining Lifetime = 0` and `Checksum = 0`. Every router holds that purged header in its LSDB for **ZeroAgeLifetime (`60 s`, RFC 1142 §7.3.16)** so a delayed copy floating around the network cannot accidentally resurrect it.
+5. The old DIS (`r3`) **purges** its old pseudonode LSP by flooding `r3.<old-cid>-00` with `Remaining Lifetime = 0` and no TLVs. ISO has every router hold that purged header in its LSDB for **ZeroAgeLifetime (`60 s`, RFC 1142 §7.3.16)** so a delayed copy floating around the network cannot accidentally resurrect it. FRR does; SR Linux 25.10 kept one for about 1,200 s (`isis-broadcast-dis-dis-election-preemption`).
 
 Step through those five steps, watching the LSDB they change:
 
@@ -478,6 +479,83 @@ choices:
     why: "Point-to-point links still exchange Hellos; they use a different Hello type with TLV 240."
 ```
 
+## Seen in a running lab
+
+In `isis-broadcast-dis-dis-election-preemption`, Task 1 raises `r2`'s priority on the LAN to 100 and
+it takes the DIS role from `r3`. About 90 seconds later, on `r3` (FRR):
+
+```text
+r3# show isis neighbor
+Area core:
+ System Id           Interface   L  State         Holdtime SNPA
+ r2                  eth1        2  Up            29       aac1.ab61.0731
+ r1                  eth1        2  Up            20       1a26.02ff.0001
+ r1                  eth2        2  Up            20       1a26.02ff.0002
+```
+
+On a LAN every router is `Up` with every other one: r3 lists both r2 and r1 on `eth1`. The SNPA
+(Subnetwork Point of Attachment) column now holds each neighbor's real MAC address, because LAN
+Hellos list neighbors by MAC (TLV 6). `eth2`, the direct r1–r3 cable, is still a broadcast circuit
+too, so it shows a MAC as well.
+
+```text
+r3# show isis interface detail
+Area core:
+  Interface: eth1, State: Up, Active, Circuit Id: 0x9d
+    Type: lan, Level: L2, SNPA: aac1.ab74.dae5
+    Level-2 Information:
+      Metric: 10, Active neighbors: 2
+      Hello interval: 3, Holddown count: 10, Padding: no
+      CNSP interval: 10, PSNP interval: 2
+      LAN Priority: 80, is not DIS
+...
+  Interface: eth2, State: Up, Active, Circuit Id: 0x9f
+    Type: lan, Level: L2, SNPA: aac1.abc1.147f
+    Level-2 Information:
+      Metric: 20, Active neighbors: 1
+      Hello interval: 3, Holddown count: 10, Padding: no
+      CNSP interval: 10, PSNP interval: 2
+      LAN Priority: 64, is DIS
+...
+```
+
+r3's own priority on the LAN is 80, below r2's 100, so it `is not DIS` there. On the two-router
+`eth2` link it is DIS, which is the waste the last section of this lesson removes with
+`point-to-point`. The `Circuit Id` is the byte r3 would use as the pseudonode ID on that circuit.
+(FRR spells the CSNP interval `CNSP` in this output.)
+
+```text
+r3# show isis database
+Area core:
+IS-IS Level-2 link-state database:
+LSP ID                  PduLen  SeqNumber   Chksum  Holdtime  ATT/P/OL
+r1.00-00                  133   0x00000006  0x0e8e    1105    0/0/0
+r2.00-00                   91   0x00000003  0xad73    1123    0/0/0
+r2.a3-00                   62   0x00000001  0x74a4    1094    0/0/0
+r3.00-00             *    119   0x00000002  0x4a32    1089    0/0/0
+r3.9d-00             *     27   0x00000002  0x97c2   (1104)   0/0/0
+r3.9f-00             *     51   0x00000001  0x29ff    1088    0/0/0
+    6 LSPs
+```
+
+Three LSPs have a non-zero pseudonode byte. `r2.a3-00` is the LAN's pseudonode now that r2 is DIS.
+`r3.9f-00` is r3's pseudonode for the `eth2` link (circuit `0x9f`). `r3.9d-00` is the LAN's old
+pseudonode from when r3 was DIS (circuit `0x9d`): 27 bytes, a bare header, because it has been
+purged. FRR prints a purged LSP's holding time in parentheses: its remaining lifetime is 0, and FRR
+keeps the header for one maximum lifetime before deleting it. The new pseudonode's contents:
+
+```text
+r3# show isis database detail r2.a3-00
+...
+r2.a3-00                   62   0x00000001  0x74a4    1093    0/0/0
+  Extended Reachability: 0000.0000.0002.00 (Metric: 0)
+  Extended Reachability: 0000.0000.0003.00 (Metric: 0)
+  Extended Reachability: 0000.0000.0001.00 (Metric: 0)
+```
+
+One edge to each router on the LAN, every one at metric 0, so the pseudonode adds nothing to a path's
+cost; the real cost is each router's own metric towards the pseudonode.
+
 ## Check your understanding
 
 1. Four routers share a broadcast LAN with default interface metric `10`. What is the total IS-IS path cost from `r1` to `r4` across the pseudonode, and why is it not `20`?
@@ -522,10 +600,11 @@ choices:
 ## Reference
 
 - [ISO/IEC 10589:2002](https://standards.iso.org/ittf/PubliclyAvailableStandards/c030932_ISO_IEC_10589_2002(E).zip): the IS-IS standard (free download from ISO)
-- [RFC 1142 §3.6.7, §7.3.15, §7.3.16, §8.4, §8.4.4](https://www.rfc-editor.org/rfc/rfc1142): OSI IS-IS Intra-domain Routing Protocol (the ISO/IEC 10589 text)
+- [RFC 1142 §3.6.7, §7.3.15, §7.3.16, §8.4, §8.4.3, §8.4.4](https://www.rfc-editor.org/rfc/rfc1142): OSI IS-IS Intra-domain Routing Protocol (the ISO/IEC 10589 text)
 - [RFC 5303](https://www.rfc-editor.org/rfc/rfc5303): Three-Way Handshake for IS-IS Point-to-Point Adjacencies
 - [RFC 5309](https://www.rfc-editor.org/rfc/rfc5309): Point-to-Point Operation over LAN in Link State Routing Protocols
-- [FRR isisd source, isis_lsp.c `lsp_purge()`](https://github.com/FRRouting/frr/blob/master/isisd/isis_lsp.c): FRR purges by clearing the LSP body and setting Remaining Lifetime and Checksum to 0
+- [FRR isisd source, isis_lsp.c `lsp_purge()`](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_lsp.c): FRR purges by clearing the LSP body and setting Remaining Lifetime to 0 (adding POI and hostname TLVs when `purge-originator` is on); `lsp_pack_pdu()` then computes a fresh checksum, so FRR purges carry a non-zero checksum
+- [FRR isisd source, isis_lsp.c `lsp_print_vty()` and `lsp_purge()`](https://github.com/FRRouting/frr/blob/frr-10.4.1/isisd/isis_lsp.c): `show isis database` prints an LSP whose Remaining Lifetime is 0 with its hold time in parentheses; FRR holds its own purged LSPs for `max-lsp-lifetime` before deleting them
 - [FRR isisd source, isis_constants.h](https://github.com/FRRouting/frr/blob/master/isisd/isis_constants.h): FRR defaults such as MaxAge 1200 s, ZeroAgeLifetime 60 s, LSP refresh 900 s, Hello 3 s × 10, priority 64
 - [Nokia SR Linux 25.7 Routing Protocols Guide: IS-IS](https://documentation.nokia.com/srlinux/25-7/books/routing-protocols/is-is.html): SR Linux IS-IS configuration and defaults
 - [FRR isisd source, isis_pdu.c and isis_dr.c](https://github.com/FRRouting/frr/blob/frr-10.4.1/isisd/isis_dr.c): FRR keeps its configured Hello interval and Holding Time while DIS, and a new DIS purges the previous DIS's pseudonode LSP

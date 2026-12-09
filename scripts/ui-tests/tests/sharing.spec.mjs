@@ -4,7 +4,7 @@ import { test, expect, STP, openLab } from "./fixtures.mjs";
 
 async function openImport(page) {
   await page.goto("/");
-  await expect(page.locator("#home section.hmod").first()).toBeVisible();
+  await expect(page.locator("#home .mrow").first()).toBeVisible();
   await page.locator("#btnLabs").click();
   await page.locator("#drawer a.import").click();
   await expect(page.locator(".imp")).toBeVisible();

@@ -48,7 +48,8 @@ The fields it can match on are:
 
 ```figure
 type: header
-title: TCP header (RFC 9293)
+title: TCP header
+note: "Layout from RFC 9293."
 fields:
   - {name: Source Port, bits: 16, highlight: true, about: "Sender's port; random high port on a client, service port on replies"}
   - {name: Destination Port, bits: 16, highlight: true, about: "Receiver's service port (e.g. 80 web, 443 HTTPS, 22 SSH)"}

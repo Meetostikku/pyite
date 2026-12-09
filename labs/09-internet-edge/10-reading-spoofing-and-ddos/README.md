@@ -486,7 +486,8 @@ Routing and Forwarding (VRF) instance (RFC 8955 §7).
 
 ```figure
 type: header
-title: BGP FlowSpec NLRI (RFC 8955 §4), drop UDP from port 53 to 203.0.113.10
+title: BGP FlowSpec NLRI, drop UDP from port 53 to 203.0.113.10
+note: "Layout from RFC 8955 §4."
 fields:
   - {name: NLRI Length, short: Len, bits: 8, about: "Length of the rule in bytes"}
   - {name: Component Type, short: Type, bits: 8, value: 1, about: "1 means Destination Prefix"}
@@ -502,7 +503,8 @@ fields:
 
 ```figure
 type: header
-title: Traffic-rate action, an Extended Community carried with the rule (RFC 8955 §7.3)
+title: Traffic-rate action, an Extended Community carried with the rule
+note: "Layout from RFC 8955 §7.3."
 fields:
   - {name: Type, bits: 8, value: "0x80", about: "Transitive experimental community"}
   - {name: Sub-Type, bits: 8, value: "0x06", about: "0x06 means traffic-rate"}
@@ -596,6 +598,102 @@ choices:
     why: "The genuine keepalives were dropped; nothing was forged."
 ```
 
+## Seen in a running lab
+
+Two labs put these defences on the upstream router `up`, a Linux router running FRR, so both the
+kernel's counters and BGP's view are visible.
+
+**Strict uRPF dropping a spoofed packet.** In `inet-anti-spoofing`, `up` looks up the route back to
+a packet's source and counts every packet whose source would be reached through another interface:
+
+```text
+up# ip route get 203.0.113.10
+203.0.113.10 via 10.0.2.0 dev eth1 src 10.0.2.1 uid 0
+    cache
+up# sysctl -w net.ipv4.conf.eth2.rp_filter=1
+net.ipv4.conf.eth2.rp_filter = 1
+up# nstat -az TcpExtIPReversePathFilter
+#kernel
+TcpExtIPReversePathFilter       0                  0.0
+
+server# ping -c3 -W1 192.0.2.10
+...
+3 packets transmitted, 0 received, 100% packet loss, time 2060ms
+
+up# nstat -az TcpExtIPReversePathFilter
+#kernel
+TcpExtIPReversePathFilter       3                  0.0
+```
+
+`ip route get` asks the kernel which way it would send to `cust`'s server: out `eth1`, through `pe`.
+But `server`'s packets arrive on `eth2`, `up`'s direct link to `cust`, so strict mode (`rp_filter=1`)
+drops all three. `nstat -az` prints the kernel counter (the first number is the total, the second a
+rate). It rose by exactly the three pings. Nothing here was forged: the multihomed customer's
+asymmetric path is enough to make strict uRPF drop its genuine traffic.
+
+**A blackholed destination.** In `inet-ddos-rtbh`, the victim's /32 tagged with the blackhole
+community arrives at `up`, and the route that follows points at nothing:
+
+```text
+up# show bgp ipv4 unicast 203.0.113.130/32
+BGP routing table entry for 203.0.113.130/32, version 4
+Paths: (1 available, best #1, table default, inform peer to blackhole prefix)
+  Not advertised to any peer
+  65001
+    192.0.0.66 from 10.0.1.0 (10.255.0.1)
+      Origin incomplete, metric 0, valid, external, best (First path received)
+      Community: blackhole no-export
+      Last update: Wed Dec  9 04:51:44 2026
+
+up# show ip route 203.0.113.130
+Routing entry for 203.0.113.130/32
+  Known via "bgp", distance 20, metric 0, best
+  Last update 00:00:11 ago
+    192.0.0.66 (recursive), weight 1
+  *   unreachable (blackhole), weight 1
+```
+
+`edge` sent the `/32` with the BLACKHOLE community; `up`'s import policy rewrote the next hop to its
+discard address `192.0.0.66` and added `no-export`. FRR recognises the community (`inform peer to
+blackhole prefix`), and `Not advertised to any peer` is `NO_EXPORT` at work: the `/32` stays in
+`up`'s AS. The route table shows the recursion: the next hop `192.0.0.66` resolves to a blackhole, so
+every packet to `203.0.113.130` is dropped right here. `Origin incomplete` is the redistributed
+static route that triggered it on `edge`.
+
+**A blackholed source.** For source RTBH, the attacker's address is blackholed, and loose uRPF
+turns that route into a drop for packets *from* it:
+
+```text
+up# sysctl net.ipv4.conf.eth2.rp_filter
+net.ipv4.conf.eth2.rp_filter = 2
+up# show ip route 192.0.2.66
+Routing entry for 192.0.2.66/32
+  Known via "static", distance 1, metric 0, best
+  Last update 00:00:06 ago
+  * unreachable (blackhole), weight 1
+up# nstat -az TcpExtIPReversePathFilter
+#kernel
+TcpExtIPReversePathFilter       0                  0.0
+
+bot# ping -c5 -W1 203.0.113.10
+...
+5 packets transmitted, 0 received, 100% packet loss, time 4118ms
+
+user# ping -c3 -W1 203.0.113.10
+...
+3 packets transmitted, 3 received, 0% packet loss, time 2032ms
+
+up# nstat -az TcpExtIPReversePathFilter
+#kernel
+TcpExtIPReversePathFilter       5                  0.0
+```
+
+`eth2`, `up`'s link to `inet`, already runs loose uRPF (`2`). The static blackhole for the attacker's
+`192.0.2.66/32` is a more specific route than anything `inet` announces, and a blackhole route does
+not count as a way back for the source check, so loose uRPF now fails for that one source. The
+counter rose by exactly `bot`'s five pings, while `user`, whose source still has a real route,
+reaches `web` as before.
+
 ## Check your understanding
 
 1. A router has a default route (`0.0.0.0/0`) in its FIB and runs **loose uRPF** on its
@@ -604,7 +702,7 @@ choices:
    <details class="deeper"><summary>Answer</summary>
 
    **None** (except addresses explicitly pointed to a blackhole/null route). Because `0.0.0.0/0`
-   matches every IPv4 address, every source has a route in the FIB (RFC 3704 §2.5).
+   matches every IPv4 address, every source has a route in the FIB (RFC 3704 §2.4).
 
    </details>
 
@@ -650,8 +748,8 @@ choices:
   multihomed customer with strict uRPF, and fix it with feasible-path-style filtering.
 - `inet-ddos-rtbh`: trigger destination RTBH with `65535:666`, stop an attacker with source RTBH
   and loose uRPF, and compare with FlowSpec.
-- `inet-troubleshooting-2`: diagnose a multihomed customer broken by strict uRPF and a blackhole
-  community that fails to drop an attack.
+- `inet-troubleshooting-2`: diagnose a multihomed customer's new site that can't reach you, and a
+  blackhole request that leaves an attack running.
 
 ## Reference
 

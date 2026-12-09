@@ -390,8 +390,9 @@ SSH version 2 (RFC 4251) runs over TCP port 22 and is built in three layers:
 
 1. **Transport (RFC 4253).** The two ends swap version strings (`SSH-2.0-OpenSSH_9.6`), list the
    algorithms they support, and run a **key exchange**, a Diffie-Hellman exchange such as
-   `curve25519-sha256` (recent OpenSSH prefers a hybrid with a post-quantum method,
-   `sntrup761x25519-sha512@openssh.com`). Both sides end up with the same secret without ever sending it.
+   `curve25519-sha256`. Recent OpenSSH prefers a hybrid with a post-quantum method:
+   `sntrup761x25519-sha512@openssh.com` in OpenSSH 9.0 to 9.9 (such as the 9.6 above), and
+   `mlkem768x25519-sha256` since OpenSSH 10.0. Both sides end up with the same secret without ever sending it.
    The server signs the exchange with its **host key**; the client checks that key against its
    `known_hosts` file. A changed host key is the warning `REMOTE HOST IDENTIFICATION HAS CHANGED`,
    which means either a rebuilt device or someone in the middle.
@@ -751,6 +752,31 @@ is never acknowledged; an **inform** (SNMPv2c and later) is a trap the manager m
 
 </details>
 
+## Seen in a running lab
+
+In `services-nat`, the office router `edge` translates the office network (`192.168.1.0/24`) to its one
+public address, `203.0.113.2`, once the lab's first task is done. The web server outside answers
+every request with the address and port it saw. pc1 (`192.168.1.10`) and pc2 (`192.168.1.11`) each
+fetch a page, and edge's connection tracking table then holds one row per conversation:
+
+```text
+pc1# curl -s -m 3 http://198.51.100.10:8000/
+you are 203.0.113.2 port 59030
+pc2# curl -s -m 3 http://198.51.100.10:8000/
+you are 203.0.113.2 port 51514
+edge# conntrack -L -p tcp
+tcp      6 119 TIME_WAIT src=192.168.1.11 dst=198.51.100.10 sport=51514 dport=8000 src=198.51.100.10 dst=203.0.113.2 sport=8000 dport=51514 [ASSURED] mark=0 use=1
+tcp      6 119 TIME_WAIT src=192.168.1.10 dst=198.51.100.10 sport=59030 dport=8000 src=198.51.100.10 dst=203.0.113.2 sport=8000 dport=59030 [ASSURED] mark=0 use=1
+conntrack v1.4.8 (conntrack-tools): 2 flow entries have been shown.
+```
+
+The server saw both PCs as the same address, `203.0.113.2`, told apart only by port. Each row holds
+the conversation twice: first as the PC sent it (`src=192.168.1.11 ... sport=51514`), then as edge
+expects the reply (`dst=203.0.113.2 ... dport=51514`). Here edge kept each PC's own source port,
+because no other conversation was using it; Linux rewrites the port only when two conversations
+would otherwise collide, as in the table above. `TIME_WAIT` and `119` say both connections have
+already closed and the rows will be forgotten in two minutes.
+
 ## Check your understanding
 
 1. Two laptops behind one public address both talk to the same web server, from the same client
@@ -801,7 +827,7 @@ is never acknowledged; an **inform** (SNMPv2c and later) is a trap the manager m
 - `services-logging-snmp`: syslog severities and facilities, central logging, SNMP get, walk and
   traps, MIBs and YANG.
 - `services-ptp`: precise time with the Precision Time Protocol (PTP), the grandmaster, the offset sums, and clocks in the path.
-- `services-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `services-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 
@@ -818,6 +844,7 @@ is never acknowledged; an **inform** (SNMPv2c and later) is a trap the manager m
 - [RFC 2866](https://www.rfc-editor.org/rfc/rfc2866): RADIUS accounting; [RFC 2865 §4.2](https://www.rfc-editor.org/rfc/rfc2865#section-4.2): replies with a bad Response Authenticator are silently discarded
 - [Cisco IOS, Configuring Authentication](https://www.cisco.com/en/US/docs/ios-xml/ios/sec_usr_aaa/configuration/15-0sy/sec-cfg-authentifcn.html): the next method is tried only when the previous one gives no response
 - [ssh_config(5)](https://man.openbsd.org/ssh_config): OpenSSH's default `KexAlgorithms` list
+- [OpenSSH 10.0 release notes](https://www.openssh.org/txt/release-10.0): `mlkem768x25519-sha256` becomes the default key agreement
 - [ntpd documentation](https://www.ntp.org/documentation/4.2.8-series/ntpd/) and [poll process](https://www.ntp.org/documentation/4.2.8-series/poll/): the 128 ms step threshold, 64 s and 1,024 s poll defaults
 - [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164): the BSD syslog format
 - [RFC 3416](https://www.rfc-editor.org/rfc/rfc3416) and [RFC 3417](https://www.rfc-editor.org/rfc/rfc3417): SNMP operations and UDP ports 161/162

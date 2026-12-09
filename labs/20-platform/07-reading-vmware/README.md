@@ -365,7 +365,8 @@ block-beta
 
 ```figure
 type: header
-title: Geneve base header (RFC 8926 §3.4) as NSX uses it
+title: Geneve base header as NSX uses it
+note: "Layout from RFC 8926 §3.4."
 fields:
   - {name: Version, short: Ver, bits: 2, value: 0, about: "Geneve version, currently 0"}
   - {name: Options Length, short: Opt Len, bits: 6, about: "Length of the options that follow, in 4-byte words; NSX carries metadata in options"}
@@ -617,6 +618,38 @@ choices:
   - text: "The underlay MTU"
     why: "MTU problems don't make MACs flap."
 ```
+
+## Seen in a running lab
+
+In `platform-linux-namespaces` (Task 3), a VLAN-filtering Linux bridge `br0` connects three namespaces,
+the way a vSwitch connects VMs: `ns1` and `ns2` on ports in VLAN 10, `ns3` on a port in VLAN 20, all
+three addressed in the same `10.20.0.0/24` subnet. Each port's VLAN setting plays the part of a port
+group with a VLAN ID:
+
+```text
+labhost# bridge vlan show
+port              vlan-id
+br0               1 PVID Egress Untagged
+veth-b1           10 PVID Egress Untagged
+veth-b2           10 PVID Egress Untagged
+veth-b3           20 PVID Egress Untagged
+labhost# ip netns exec ns1 ping -c1 -W1 10.20.0.2
+...
+1 packets transmitted, 1 received, 0% packet loss, time 0ms
+labhost# ip netns exec ns1 ping -c1 -W1 10.20.0.3
+...
+1 packets transmitted, 0 received, 100% packet loss, time 0ms
+labhost# bridge fdb show br br0 | grep -v permanent
+06:b1:7e:42:02:73 dev veth-b1 vlan 10 master br0
+f2:ae:97:88:75:bc dev veth-b2 vlan 10 master br0
+42:7f:6d:af:5d:fa dev veth-b3 vlan 20 master br0
+```
+
+`PVID Egress Untagged` on each namespace's port is the middle row of the table above: the bridge puts
+untagged frames from the namespace into that VLAN and strips the tag on the way back, so the guest
+never sees a tag. ns1 reaches ns2, on the same VLAN, but not ns3: the subnet is the same, yet ns1's
+ARP broadcast stays in VLAN 10 and never reaches ns3's port. The learned MAC addresses are filed per
+VLAN, as a vSwitch files them per port group.
 
 ## Check your understanding
 

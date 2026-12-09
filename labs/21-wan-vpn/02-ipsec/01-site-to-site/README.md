@@ -64,7 +64,8 @@ layers:
 
 ```figure
 type: header
-title: ESP header (RFC 4303 section 2)
+title: ESP header
+note: "Layout from RFC 4303 section 2."
 fields:
   - {name: Security Parameter Index, short: SPI, bits: 32, highlight: true, about: "Which SA (key and algorithm) the receiver must use"}
   - {name: Sequence Number, bits: 32, about: "Counts up per packet; the receiver rejects replays"}

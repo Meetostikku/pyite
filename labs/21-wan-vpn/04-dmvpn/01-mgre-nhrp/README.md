@@ -28,7 +28,7 @@ On a LAN, ARP maps an Internet Protocol (IP) address to a Media Access Control (
 A point-to-point GRE tunnel has a fixed remote address; to reach ten sites you need ten interfaces. A **multipoint GRE (mGRE)** interface has no remote address at all:
 
 ```text
-ip tunnel add gre1 mode gre key 42 ttl 64 dev eth2
+ip link add gre1 type gre key 42 ttl 64 dev eth2
 ```
 
 Each packet sent into `gre1` needs to be told its outer destination. The kernel treats `gre1` like an Ethernet segment with its own "ARP": a neighbour entry that maps the overlay next hop (`10.255.0.1`) to an NBMA address (`198.51.100.2`). `nhrpd` fills in those neighbour entries. The GRE key (42) marks packets as belonging to this overlay, so one router could run several.

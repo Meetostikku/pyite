@@ -148,7 +148,22 @@ flowchart TD
 ```
 
 This series turned offloads off on `client` and `server`, so every capture so far showed one
-segment per packet. `server` also runs a sink on TCP 9000 that reads anything you send it.
+segment per packet. `server` also runs a sink on TCP 9000 that reads anything you send it. Check
+`client`'s starting point:
+
+```bash on:client
+ethtool -k eth1 | grep -E '^(tx-checksumming|tcp-segmentation-offload|generic-segmentation-offload|generic-receive-offload):'
+```
+
+```text
+tx-checksumming: off
+tcp-segmentation-offload: off
+generic-segmentation-offload: off
+generic-receive-offload: off
+```
+
+Run the upload capture from Task 1 below *before* the `ethtool -K` line, and `client`'s capture
+reads like the wire: `2240 length 1348` and a handful of odd sizes, no multiples.
 
 **Predict:** you turn segmentation offload on and upload 3 megabytes (MB). What sizes will the capture on
 `client` show, and what will `r1` see on its tunnel interface?
@@ -174,21 +189,99 @@ The `timeout` matters: it stops only `tcpdump`, so the rest of the pipeline gets
 its counts. Stopping the whole pipeline with Ctrl-C or `kill` would stop `sort` too, before it
 prints anything.
 
+
+The `ethtool -K` line itself prints what the driver accepted:
+
+```text
+Actual changes:
+tx-checksum-ipv4: off [requested on]
+tx-checksum-ip-generic: on
+tx-checksum-ipv6: off [requested on]
+tx-generic-segmentation: on
+tx-tcp-segmentation: on
+...
+```
+
+`tx on` asks for every kind of transmit checksum offload; a virtual Ethernet (veth) interface can
+only do the protocol-independent kind (`tx-checksum-ip-generic`), so the IPv4- and IPv6-specific
+ones stay `off [requested on]`. One kind is enough for `tx-checksumming: on`, and that is what TSO
+needs.
+
+```show
+title: "Task 1: one upload, three views"
+text: Simulated, Task 1. Counts from one run of this lab; the mix of super-segment sizes changes every run.
+tables:
+  "packets per length":
+    columns: [where, what tcpdump counted]
+    rows:
+      - [client before, "2240 × 1348"]
+      - [client after, "-"]
+      - [r1 eth2 after, "-"]
+start:
+  ports: {client:eth1: {text: "TSO/GSO off", tone: muted}}
+simulate:
+  - caption: "Before Task 1, client's TCP segments are cut before tcpdump's tap, so its capture matches the wire: 1,348 bytes of data per packet."
+    send:
+      - {path: [client, r1, r2, server], label: "1348 B", color: "#e8590c"}
+  - caption: "ethtool -K eth1 tx on tso on gso on. Now client hands the driver super-segments, and its capture counts sizes that are all multiples of 1,348."
+    ports: {client:eth1: {text: "TSO/GSO on", tone: ok}}
+    tables: {"packets per length": {set: [[client after, "500 × 2696 · 169 × 4044 · 117 × 5392 · 38 × 6740"]]}}
+  - caption: "The super-segments are cut at the very bottom of client's stack. r1's eth2 counts 2222 packets of 1,348 bytes and a 316-byte tail: the wire is unchanged."
+    send:
+      - {path: [client, r1, r2, server], label: "1348 B", color: "#e8590c"}
+      - {path: [client, r1, r2, server], label: "1348 B", color: "#e8590c", at: 0.3}
+    tables: {"packets per length": {set: [[r1 eth2 after, "2222 × 1348 · 1 × 316"]]}}
+    ports: {r1:eth2: {text: "only 1348", tone: ok}}
+```
+
+```show
+title: The upload on the r1–r2 tunnel
+text: Live. Run the client upload while the card is active; every packet here is at most 1,348 bytes of data.
+live:
+  link: r1:eth2
+  filter: tcp dst port 9000
+  label: "1348 B"
+  color: "#e8590c"
+```
+
 ### What happened
 
 ```text
 client:                        r1, eth2:
-     52 length 1348                2223 length 1348
-     39 length 2696                   3 length 0
-     24 length 4044                   1 length 936
-     20 length 8088
-     17 length 64704
+    500 length 2696                2222 length 1348
+    169 length 4044                   3 length 0
+    117 length 5392                   2 length 316
+     51 length 1348
+     38 length 6740
 ```
 
 Every length in `client`'s capture is an exact integer multiple of `1,348` (`2× = 2,696`,
-`3× = 4,044`, `6× = 8,088`, up to `48× = 64,704`): `tcpdump` tapped the super-segments before
-GSO/TSO sliced them. The mix of sizes changes from run to run; the multiples don't. On `r1 eth2`, every single data packet on the wire was `1,348` bytes (plus one final
-`936`-byte tail segment and 3 zero-length control packets). Here `eth1` is a virtual Ethernet pair
+`3× = 4,044`, `4× = 5,392`, `5× = 6,740`): `tcpdump` tapped the super-segments before
+GSO/TSO sliced them. The mix of sizes changes from run to run: another run of this lab reached
+`48× = 64,704`, the 64 KB ceiling. The multiples never change. On `r1 eth2`, every data packet on
+the wire was `1,348` bytes (plus a short tail and 3 zero-length control packets). The two halves add
+up: `client`'s 3 MB left as 2,222 full segments either way, only the number of trips through
+`client`'s stack changed.
+
+`tcpdump -vv` on `client` shows two more traces of the late cut, on one 2,696-byte super-segment
+and the next:
+
+```text
+IP (tos 0x0, ttl 64, id 58018, offset 0, flags [DF], proto TCP (6), length 2748)
+    192.168.1.10.56018 > 192.168.2.10.9000: Flags [P.], cksum 0x8f13 (incorrect -> 0x13ca), seq 2028701609:2028704305, ... length 2696
+IP (tos 0x0, ttl 64, id 58020, offset 0, flags [DF], proto TCP (6), length 2748)
+    192.168.1.10.56018 > 192.168.2.10.9000: Flags [P.], cksum 0x8f13 (incorrect -> 0x0942), seq 2696:5392, ... length 2696
+```
+
+- **`cksum ... (incorrect -> ...)`**: with transmit checksum offload, the stack leaves only a
+  partial checksum (over the pseudo-header) in the field and the card, or the kernel at the cut,
+  fills in each segment's real one. `tcpdump` taps before that, so it flags every outgoing
+  checksum as wrong. The same packets captured on `r1` read `cksum 0x8aec (correct)`.
+- **`id 58018`, then `id 58020`**: the IP Identification jumps by 2, once per segment the
+  super-segment will become. The cut gives the first segment `58018` and the second `58019`.
+
+That is Further consideration 1 answered from your own capture: an "incorrect checksum" on a
+sending host is a capture artefact, not a fault. Here `eth1` is a virtual Ethernet pair
 so the kernel does the cutting, but the capture point is identical on physical hardware NICs.
 
 ```quiz
@@ -288,7 +381,9 @@ labctl check tcp-segments-latency-offloads
 
 ## Reference
 
-- [Linux segmentation offloads](https://docs.kernel.org/networking/segmentation-offloads.html): TSO, GSO and GRO
+- [Linux segmentation offloads](https://docs.kernel.org/networking/segmentation-offloads.html): TSO, GSO and GRO; TSO depends on partial checksum offload; IP ID increment per segment
+- [Linux checksum offloads](https://docs.kernel.org/networking/checksum-offloads.html): transmit checksum offload, the pseudo-header sum left in the checksum field
+- Live output from this lab (Linux 6.8 veth): `ethtool -k` before and after, the `Actual changes` list, packet-length counts on `client` and `r1`, and the `tcpdump -vv` checksum and IP ID lines
 - [ethtool(8)](https://man7.org/linux/man-pages/man8/ethtool.8.html): `-k` and `-K`
 - [Wireshark wiki: TCP checksum offload](https://wiki.wireshark.org/CaptureSetup/Offloading): why host captures show big packets and bad checksums
 

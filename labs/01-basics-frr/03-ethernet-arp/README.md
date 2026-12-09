@@ -44,7 +44,8 @@ a frame is unicast or broadcast and which protocol it carries.
 
 ```figure
 type: header
-title: Ethernet II frame (IEEE 802.3)
+title: Ethernet II frame
+note: "Layout from IEEE 802.3."
 fields:
   - {name: Destination MAC, bytes: 6, about: "Hardware address of the next interface on this wire"}
   - {name: Source MAC, bytes: 6, about: "Hardware address of the interface sending the frame"}
@@ -70,7 +71,8 @@ carries the same fields:
 
 ```figure
 type: header
-title: ARP message for IPv4 over Ethernet (RFC 826)
+title: ARP message for IPv4 over Ethernet
+note: "Layout from RFC 826."
 fields:
   - {name: Hardware Type, short: HTYPE, bits: 16, value: 1, about: "Kind of link: 1 is Ethernet"}
   - {name: Protocol Type, short: PTYPE, bits: 16, value: "0x0800", about: "Protocol being resolved: 0x0800 is IPv4"}
@@ -866,6 +868,41 @@ choices:
   - text: "sw1 drops the gratuitous ARP because it's a broadcast"
     why: "Switches flood broadcasts. Only a defence like ARP inspection, in the switching module, would filter it."
 ```
+
+## Explore: every ARP exchange as a ladder
+
+You found each ARP message with `tcpdump`, one link at a time. The lab also records every link at once,
+and the viewer draws each exchange as a ladder. On the lab page, click **⛶ Open the viewer**; it opens on
+its **Experiments** tab.
+
+1. Empty `pc1`'s cache and ask for `r1` once:
+
+   ```bash on:pc1
+   ip neigh flush dev eth1; ping -c1 192.168.10.1
+   ```
+
+   Within a few seconds the newest exchange is picked: **pc1: who has 192.168.10.1?**. It has two arrows,
+   the request and `r1`'s reply. The pills above the ladder say where each one was recorded: **request
+   on 4 links** (`sw1` flooded the broadcast out of every port) and **reply on 2 links** (`pc1`'s and
+   `r1`'s: `sw1` had learned which port `pc1` is on). That is Part 2's answer, for every link at once.
+   Beside `pc1`'s lane are its cache states: `INCOMPLETE` while it waits, `REACHABLE` once the
+   reply is in. In our runs `r1` (FRR on Linux) answered in 36 to 83 µs; the time varies from run to run.
+
+   About 5 seconds later a second exchange appears and becomes the newest: **r1: who has
+   192.168.10.11?**. `r1` learned `pc1`'s MAC from the request, sent its ping reply with it, and then
+   re-checked it (step 3 explains this kind of request). `r1`'s `delay_first_probe_time` is 5 seconds
+   (`cat /proc/sys/net/ipv4/neigh/eth1/delay_first_probe_time` on `r1`). To keep `pc1`'s exchange on
+   screen, pick it in the list above the ladder.
+
+2. Click a message. The right-hand side lists its fields, what it does, and every link it was recorded
+   on. **Full decode** shows the whole frame as Wireshark decodes it.
+
+3. A request that is not a broadcast is a re-check of an entry already in the cache: it is recorded on
+   2 links only, its Ethernet destination is the cached MAC, and, if the asker is a PC, its lane says `PROBE`
+   (the ladder shows cache states for the PCs only). Linux
+   sends these for an entry that has gone stale (Part 3). Leave the lab alone for a minute, then ping
+   `r1` again with `ping -c8 192.168.10.1`, and look for one. Whether you see one depends on what the
+   two ends did in that minute. In our run, `pc1` sent none in that minute, but `r1` (whose cache works like the PCs') re-checked `pc1` this way twice.
 
 ## Implementation notes
 

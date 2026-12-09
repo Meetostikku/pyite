@@ -35,6 +35,25 @@ the **default gateway**, the router that leads off the LAN.
 | to `192.168.20.10` | `192.168.20` differs | far: hand it to the gateway, `192.168.10.1` |
 | to `8.8.8.8` | `8.8.8` differs | far: the gateway again |
 
+How does a computer "compare the first 24 bits"? It writes both addresses in binary and keeps
+only the bits the mask covers, an operation called a bitwise AND: a mask bit of 1 keeps the address
+bit, a 0 clears it. A /24 mask is twenty-four 1s followed by eight 0s, written `255.255.255.0`.
+
+| | Dotted | Last two octets in binary |
+|---|---|---|
+| pc1 | `192.168.10.11` | `00001010.00001011` |
+| mask /24 | `255.255.255.0` | `11111111.00000000` |
+| pc1's network | `192.168.10.0` | `00001010.00000000` |
+| destination | `192.168.20.10` | `00010100.00001010` |
+| its network under pc1's mask | `192.168.20.0` | `00010100.00000000` |
+
+`192.168.10.0` and `192.168.20.0` differ, so the destination is far. The first two octets,
+`192.168`, are the same in both and drop out of the comparison, which is why the table shows only
+the last two. The mask doesn't have to end on a dot. With a /23 mask (`255.255.254.0`), the last
+bit of the third octet is cleared too: `192.168.10.11` and `192.168.11.5` both become `192.168.10.0`,
+so they are near each other, though their third numbers differ. The near-or-far test always works
+on bits, never on the dotted numbers you read.
+
 Think of an office building. A letter for a colleague on your floor you walk over yourself; a
 letter for anywhere else goes in the post room tray. A wrong mask is like a wrong idea of where
 your floor ends: you try to walk to a desk that's in another city, or you post a letter to the
@@ -148,6 +167,28 @@ packet. It's like shouting a question across an open-plan office once, then writ
 sticky note. Notice that a host never ARPs for a far destination: it ARPs for the gateway, and the
 gateway does the rest.
 
+That gives every packet a curious property on its way across several networks. The IP addresses in
+it, source pc1 and destination the server, stay the same from end to end. The Ethernet addresses
+around it are replaced at every router: each link gets a new frame, from the router's own MAC to the
+next hop's. And each router takes one off the Time to Live (TTL), a counter explained further down.
+Follow one packet from pc1 to the server:
+
+```figure
+type: stack
+title: One packet from pc1 to the server, hop by hop
+layers:
+  - {name: Ethernet, bytes: 14, about: "source and destination MAC: one link only"}
+  - {name: IPv4, bytes: 20, about: "source and destination IP: end to end"}
+  - {name: TCP, bytes: 20, about: "source and destination port: end to end"}
+hops:
+  - {at: "pc1 → r1", values: {Ethernet: "pc1 → r1 MAC", IPv4: "pc1 → server, TTL 64", TCP: "51000 → 443"}}
+  - {at: "r1 → r2", values: {Ethernet: "r1 → r2 MAC", IPv4: "pc1 → server, TTL 63", TCP: "51000 → 443"}}
+  - {at: "r2 → server", values: {Ethernet: "r2 → server MAC", IPv4: "pc1 → server, TTL 62", TCP: "51000 → 443"}}
+```
+
+The rule of thumb: IP addresses say where the packet is going in the end; MAC addresses say where it
+is going next.
+
 ```show
 title: ARP finds the gateway's MAC address
 text: pc1 has a packet for the far server, so it needs r1's MAC address. Its ARP cache is empty.
@@ -205,6 +246,13 @@ and answers, where asking again is cheaper than keeping a connection.
 | name lookups | UDP, TCP for big answers | 53 |
 | getting an address | UDP | 67 (server), 68 (client) |
 
+Which high port does a client pick? The Internet Assigned Numbers Authority (IANA) sets aside
+49152 to 65535 as the dynamic range, never assigned to any service (RFC 6335 §6). Operating
+systems choose their own range: Linux uses 32768 to 60999 by default (`ip_local_port_range`). Five
+values together name one conversation: the protocol, both addresses and both ports. Two browser tabs
+open to the same web server differ only in their client ports, say 51000 and 51001, and that is
+enough for both machines to keep the two conversations apart.
+
 TCP gets its own module later. For now, a phone call and a postcard: TCP calls first and checks the
 other side heard every word; UDP posts a card and hopes.
 
@@ -261,6 +309,11 @@ block-beta
 A packet too big for the next link has to be cut into pieces or dropped. Like a lorry and a low
 bridge, it's often the bridge in the middle of the journey that's lowest, not the one at either end.
 You'll measure this in `basics-packets`, and the routing module comes back to it.
+
+The MTU counts the IP packet only. On the cable, Ethernet wraps it in a 14-byte header (two MAC
+addresses and a type) and a 4-byte frame check sequence at the end, so a full 1,500-byte packet
+travels as a 1,518-byte frame. When someone quotes an MTU, ask which of the two numbers they mean:
+some equipment is configured with the frame size, some with the packet size.
 
 ```show
 title: The lowest bridge sets the limit
@@ -612,6 +665,26 @@ choices:
     why: "Everything works by address, only names fail, so the fault is in the name lookup."
 ```
 
+## Seen in a running lab
+
+In `basics-packets`, the client (`192.168.1.10/24`, gateway `192.168.1.1`) pings the web host at
+`198.51.100.10` through r1 and r2. That is far, so the client's neighbour table ends up holding the
+gateway's MAC address, not the web server's:
+
+```text
+client# ping -c1 198.51.100.10
+64 bytes from 198.51.100.10: icmp_seq=1 ttl=62 time=1.66 ms
+...
+client# ip neigh show dev eth1
+192.168.1.1 lladdr 1a:e5:01:ff:00:01 REACHABLE
+```
+
+The table holds one line: the gateway `192.168.1.1` with r1's MAC address after `lladdr`, in state
+`REACHABLE` (an answer came back moments ago). There is no line for `198.51.100.10` at all. The reply's
+`ttl=62` also tells you the reply crossed two routers: the web host sent it with TTL 64.
+
+The web host's address appears only inside the packets, never in the neighbour table.
+
 ## Check your understanding
 
 1. A host is `10.1.1.20/24`. Is `10.1.2.5` near or far, and whose MAC address does the host ARP
@@ -663,12 +736,15 @@ choices:
 - `basics-reading-dhcp-dns`: DHCP DORA, leases and relays, plus DNS hierarchy, records, reverse lookups and caching.
 - `basics-dhcp`: DORA, leases and a relay across a router.
 - `basics-dns`: resolvers, records, caching and reverse lookups.
-- `basics-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `basics-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 
 - [RFC 1122 §3.3.1](https://www.rfc-editor.org/rfc/rfc1122#section-3.3.1): how a host routes: local destination or gateway.
 - [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918): private address blocks.
+- [RFC 6335 §6](https://www.rfc-editor.org/rfc/rfc6335#section-6): port ranges, the dynamic range 49152–65535.
+- [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `ip_local_port_range`, default 32768–60999.
+- IEEE 802.3, clause 3: the Ethernet frame, 14-byte header and 4-byte frame check sequence around up to 1,500 bytes of data.
 - [RFC 826](https://www.rfc-editor.org/rfc/rfc826): the Address Resolution Protocol.
 - [RFC 792](https://www.rfc-editor.org/rfc/rfc792): ICMP types and codes; [RFC 1812 §4.3](https://www.rfc-editor.org/rfc/rfc1812#section-4.3): ICMP from routers, rate limiting.
 - [RFC 768](https://www.rfc-editor.org/rfc/rfc768) and [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293): UDP and TCP.

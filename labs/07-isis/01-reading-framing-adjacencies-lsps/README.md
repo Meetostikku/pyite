@@ -265,7 +265,8 @@ choices:
 
 ```figure
 type: header
-title: "TLV 240, point-to-point three-way adjacency (RFC 5303 §3.2)"
+title: "TLV 240, point-to-point three-way adjacency"
+note: "Layout from RFC 5303 §3.2."
 fields:
   - {name: "Type", bits: 8, value: "240"}
   - {name: "Length", bits: 8, about: "Bytes of value that follow; shorter while the neighbor fields are left out"}
@@ -430,7 +431,8 @@ Every LSP is identified by a 3-part **LSP ID** written `<System-ID>.<Pseudonode-
 
 ```figure
 type: header
-title: "IS-IS LSP header (ISO/IEC 10589; RFC 1142)"
+title: "IS-IS LSP header"
+note: "Layout from ISO/IEC 10589 and RFC 1142."
 fields:
   - {name: "Common Header", bytes: 8, about: "The 8 fixed bytes that start every IS-IS PDU: protocol discriminator 0x83, version, ID length, PDU type"}
   - {name: "PDU Length", bits: 16, about: "Size of the whole PDU in bytes"}
@@ -716,6 +718,27 @@ simulate:
     send: [{path: [r4, r3, r1], label: "dst r1 lo", color: "#c2255c"}]
 ```
 
+Now run `r1`'s SPF yourself on the same diamond, with `PATHS` and `TENT` beside it. Step through
+once, then click `r1–r2`, set the cost out of `r1` to `50` and run it again: `r2` first enters `TENT`
+at `50`, and later gets **cheaper** at `30` through `r4` (`10 + 10 + 10`), which replaces the `50`
+(ISO/IEC 10589 Annex C.2.4, Step 1d). Set the cost out of `r2` instead and nothing in `r1`'s tree moves:
+`r1` only ever adds the metrics pointing away from itself.
+
+```show
+title: "Try it: r1's SPF with PATHS and TENT"
+text: Step through r1's run, then click a link to change the metric out of either end, or fail it, and run SPF again.
+engine: spf
+simplifies: Level 1 routers on point-to-point links, no prefixes (TLV 135 leaves) and no Overload bit; every link passes the two-way check, and a failed link is down in both directions.
+spf: {root: r1, protocol: isis}
+stage:
+  nodes:
+    r1: [40, 130]
+    r2: {at: [250, 30], label: north}
+    r3: {at: [250, 230], label: south}
+    r4: [460, 130]
+  links: [{r1-r2: 10}, {r1-r3: 10}, {r2-r4: 10}, {r3-r4: 10}]
+```
+
 ```quiz
 question: "You raise the metric of the r1–r2 link to 50 on r1 only. Which traffic moves off the link?"
 choices:
@@ -727,6 +750,62 @@ choices:
   - text: "None, until r2 runs SPF again"
     why: "r1 reruns SPF with its own new metric straight away; r1's own outbound choice changes without waiting for r2."
 ```
+
+## Seen in a running lab
+
+In `isis-fundamentals-lsps-flooding-spf`, Task 1 starts IS-IS on `r4` (FRR). A few seconds later its
+LSP sits in `r2`'s database, and each line of the detail view is one TLV from the table above:
+
+```text
+r2# show isis database detail r4.00-00
+Area core:
+IS-IS Level-2 link-state database:
+LSP ID                  PduLen  SeqNumber   Chksum  Holdtime  ATT/P/OL
+r4.00-00                  112   0x00000002  0x75ea    1153    0/0/0
+  Protocols Supported: IPv4
+  Area Address: 49.0001
+  Hostname: r4
+  TE Router ID: 10.255.0.4
+  Router Capability: 10.255.0.4 , D:0, S:0
+  Extended Reachability: 0000.0000.0002.00 (Metric: 10)
+  Extended Reachability: 0000.0000.0003.00 (Metric: 10)
+  IPv4 Interface Address: 10.255.0.4
+  Extended IP Reachability: 10.0.3.0/31 (Metric: 10)
+  Extended IP Reachability: 10.255.0.4/32 (Metric: 10)
+  Extended IP Reachability: 10.0.4.0/31 (Metric: 10)
+```
+
+The header line repeats the LSP's identity: 112 bytes, sequence 2 (r4 has rebuilt its LSP once since
+starting), and 1153 s of its 1200 s lifetime left. `Protocols Supported` (TLV 129), `Area Address`
+(TLV 1), `Hostname` (TLV 137) and `IPv4 Interface Address` (TLV 132) describe r4 itself. The two
+`Extended Reachability` lines are TLV 22, the graph's edges: one per neighbor, by System ID
+(`...0002` is r2, `...0003` r3), each with r4's outbound metric. The `Extended IP Reachability` lines
+are TLV 135, the leaves: r4's loopback and its two link subnets. `TE Router ID` and `Router
+Capability` are extra TLVs FRR adds; this lesson doesn't use them.
+
+SPF turns those LSPs into routes. The end of `show isis route` on r2:
+
+```text
+r2# show isis route
+...
+IS-IS L2 IPv4 routing table:
+
+ Prefix         Metric  Interface  Nexthop   Label(s)
+ ------------------------------------------------------
+ 10.0.1.0/31    20      eth1       10.0.1.0  -
+ 10.0.2.0/31    20      eth1       10.0.1.0  -
+ 10.0.3.0/31    20      eth2       10.0.3.1  -
+ 10.0.4.0/31    20      eth2       10.0.3.1  -
+ 10.255.0.1/32  10      eth1       10.0.1.0  -
+ 10.255.0.2/32  0       -          -         -
+ 10.255.0.3/32  20      eth1       10.0.1.0  -
+                        eth2       10.0.3.1  -
+ 10.255.0.4/32  20      eth2       10.0.3.1  -
+```
+
+The metric is the sum of the link metrics along the path plus the prefix's own metric. r4's loopback
+costs 20: 10 for the r2–r4 link and 10 that r4 put on the prefix in TLV 135. r3's loopback costs 20
+both ways round the diamond, so r2 keeps two next hops.
 
 ## Check your understanding
 
@@ -768,7 +847,7 @@ choices:
 - `isis-fundamentals-interop-padding-timers`: hello padding against port MTU, EtherType `0x8870`, and asymmetric SR Linux ↔ FRR timers.
 - `isis-fundamentals-lsps-flooding-spf`: inspecting TLVs 22, 135, and 137 in the LSDB, CSNP/PSNP flooding, and vendor SPF and Equal-Cost Multi-Path (ECMP) defaults.
 - `isis-fundamentals-wide-metrics-steering`: symmetric path steering with RFC 5305 wide metrics.
-- `isis-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `isis-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 

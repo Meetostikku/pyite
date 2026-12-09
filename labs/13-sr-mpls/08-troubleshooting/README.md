@@ -26,9 +26,9 @@ There are **three independent faults** hidden in the network. Diagnose all three
 
 ## Before you start
 
-- `srmpls-reading-sids-and-igp`: SRGB label arithmetic, out-of-range SRGB handling, and incoming label collision tie-breaking.
+- `srmpls-reading-sids-and-igp`: SRGB label arithmetic, Prefix-SID indexes, and how each router turns them into labels.
 - `srmpls-reading-policies-and-flex-algo`: SR Policy validation, Binding SIDs, and BGP Color Extended Community steering.
-- `srmpls-traffic-engineering-color-steering`: IS-IS SR Type-Length-Value (TLV) encodings, MPLS Label Forwarding Information Bases (LFIBs), BGP color extended communities, and Free Range Routing (FRR) `pathd` SR-TE policy state.
+- `srmpls-traffic-engineering-color-steering`: IS-IS SR Type-Length-Value (TLV) encodings, MPLS Label Forwarding Information Bases (LFIBs), BGP color extended communities, and FRRouting (FRR) `pathd` SR-TE policy state.
 
 ## Concepts for this lab
 

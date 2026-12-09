@@ -50,7 +50,8 @@ IPv6 replaces IPv4 ARP, router discovery, and redirect with **Neighbor Discovery
 
 ```figure
 type: header
-title: ICMPv6 Neighbor Advertisement (RFC 4861 §4.4); a Neighbor Solicitation (§4.3) has the same layout with Type 135 and all 32 bits after the checksum reserved
+title: ICMPv6 Neighbor Advertisement; a Neighbor Solicitation has the same layout with Type 135 and all 32 bits after the checksum reserved
+note: "Layout from RFC 4861 §4.4 (Neighbor Solicitation: §4.3)."
 fields:
   - {name: Type, bits: 8, value: 136, about: "Message type 136: Neighbor Advertisement"}
   - {name: Code, bits: 8, value: 0, about: "Always 0"}
@@ -64,7 +65,8 @@ fields:
 ```
 ```figure
 type: header
-title: ICMPv6 Router Advertisement (RFC 4861 §4.2)
+title: ICMPv6 Router Advertisement
+note: "Layout from RFC 4861 §4.2."
 fields:
   - {name: Type, bits: 8, value: 134, about: "Message type 134: Router Advertisement"}
   - {name: Code, bits: 8, value: 0, about: "Always 0"}
@@ -83,7 +85,8 @@ The Prefix Information option, which carries the prefix hosts use for Stateless 
 
 ```figure
 type: header
-title: Prefix Information option (RFC 4861 §4.6.2), carried inside a Router Advertisement
+title: Prefix Information option, carried inside a Router Advertisement
+note: "Layout from RFC 4861 §4.6.2."
 fields:
   - {name: Type, bits: 8, value: 3, about: "Option type 3: Prefix Information"}
   - {name: Length, bits: 8, value: 4, about: "Option size in 8-byte units (4 = 32 bytes)"}

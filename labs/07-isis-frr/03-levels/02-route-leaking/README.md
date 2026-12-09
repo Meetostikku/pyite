@@ -67,7 +67,8 @@ simulate:
 
 ```figure
 type: header
-title: "TLV 135 Extended IP Reachability (RFC 5305 §4), a prefix leaked from Level 2 into Level 1"
+title: "TLV 135 Extended IP Reachability, a prefix leaked from Level 2 into Level 1"
+note: "Layout from RFC 5305 §4."
 fields:
   - {name: "Type", bits: 8, value: "135"}
   - {name: "Length", bits: 8, about: "Bytes of value that follow; the prefix entry below can repeat"}

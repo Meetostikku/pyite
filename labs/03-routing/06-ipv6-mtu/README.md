@@ -39,7 +39,8 @@ RFC 8200 §4.1 says extension headers SHOULD appear in this order: Hop-by-Hop Op
 
 ```figure
 type: header
-title: IPv6 base header (RFC 8200 §3), 40 bytes
+title: IPv6 base header, 40 bytes
+note: "Layout from RFC 8200 §3."
 fields:
   - {name: Version, bits: 4, value: 6, about: "IP version number"}
   - {name: Traffic Class, short: Traffic Cls, bits: 8, about: "Priority and congestion bits (DSCP and ECN)"}
@@ -82,7 +83,8 @@ Only the **first fragment** (`offset 0`) contains the upper-layer TCP, UDP, or I
 
 ```figure
 type: header
-title: IPv6 Fragment extension header (RFC 8200 §4.5), 8 bytes
+title: IPv6 Fragment extension header, 8 bytes
+note: "Layout from RFC 8200 §4.5."
 fields:
   - {name: Next Header, bits: 8, about: "What follows the fragment header (for example 6 TCP, 17 UDP, 58 ICMPv6)"}
   - {name: Reserved, bits: 8, about: "Must be 0"}
@@ -103,7 +105,8 @@ Every IPv6-capable link MUST support a minimum MTU of **1280 bytes** (RFC 8200 �
 
 ```figure
 type: header
-title: ICMPv6 Packet Too Big message (RFC 4443 §3.2)
+title: ICMPv6 Packet Too Big message
+note: "Layout from RFC 4443 §3.2."
 fields:
   - {name: Type, bits: 8, value: 2, about: "Message type 2: Packet Too Big"}
   - {name: Code, bits: 8, value: 0, about: "Always 0 for this message"}

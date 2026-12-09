@@ -100,7 +100,7 @@ if (typeof window !== "undefined") {
     {selector: "edge.link.simblock", style: {"line-color": css("--warn"), "line-style": "dotted", "width": 3 * s}},
     {selector: "node.simchip", style: {"shape": "round-rectangle", "width": "label", "height": "label", "padding": 3 * s,
       "label": "data(label)", "font-size": 8.5 * s, "font-weight": 700, "color": "#fff", "text-valign": "center", "text-halign": "center",
-      "background-color": css("--accent"), "border-width": 0, "events": "no", "z-index": 70}},
+      "text-margin-y": 0, "text-background-opacity": 0, "background-color": css("--accent"), "border-width": 0, "events": "no", "z-index": 70}},
     {selector: "node.simchip.ok", style: {"background-color": css("--ok")}},
     {selector: "node.simchip.warn", style: {"background-color": css("--warn")}},
     {selector: "node.simchip.bad", style: {"background-color": css("--bad")}},
@@ -110,6 +110,7 @@ if (typeof window !== "undefined") {
     {selector: "node.simdrop", style: {"shape": "ellipse", "width": 16 * s, "height": 16 * s, "background-color": css("--bad"),
       "label": "data(label)", "font-size": 10 * s, "font-weight": 700, "color": css("--bad"), "text-valign": "top", "text-margin-y": -3 * s,
       "text-background-color": css("--graph-bg"), "text-background-opacity": 0.9, "text-background-padding": 1, "events": "no", "z-index": 99}},
+    {selector: "node.simdrop.below", style: {"text-valign": "bottom", "text-margin-y": 3 * s}},   // placeAll: its reason under the dot
   ];
 }
 
@@ -119,35 +120,22 @@ function simLinkOf(end) {
   const l = lab.links.find(x => (x.a === node && x.a_if === ifname) || (x.b === node && x.b_if === ifname));
   return l ? {l, node} : null;
 }
-function simPlaceChips() {
-  if (!cy) return;
-  cy.nodes(".simchip").forEach(n => {
-    const me = cy.getElementById(n.data("end")), other = cy.getElementById(n.data("other"));
-    if (!me.length || !other.length) return;
-    const p = me.position(), q = other.position(), d = Math.hypot(q.x - p.x, q.y - p.y) || 1;
-    const t = Math.min(0.42, 62 * S() / d);
-    n.position({x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t});
-  });
-}
-// Draw a state on the topology: port chips and link styles. `changed` ports flash.
+// Draw a state on the topology: port chips and link styles. `changed` ports flash. Where each chip
+// goes is app.js's placement pass (placeAll): on its link near its node, clear of the other labels.
 function simDrawState(st, changed) {
   if (!cy) return;
-  if (cy.scratch("_simHooked") !== true) {
-    cy.scratch("_simHooked", true);
-    cy.on("position", "node", e => { if (!e.target.is(".simchip, .simdrop, .pkt, .peerchip")) simPlaceChips(); });
-  }
   cy.remove(".simchip");
   cy.edges(".link").removeClass("simdown simblock");
   for (const [end, c] of Object.entries(st.ports)) {
     const m = simLinkOf(end); if (!m) continue;
     const other = m.l.a === m.node ? m.l.b : m.l.a;
-    const n = cy.add({group: "nodes", data: {id: "simchip:" + end, label: c.text, end: m.node, other}, classes: `simchip ${c.tone}`});
+    const n = cy.add({group: "nodes", data: {id: "simchip:" + end, label: c.text, end: m.node, other, link: m.l.id}, classes: `simchip ${c.tone}`});
     if (changed && changed.ports.includes(end)) { n.addClass("flash"); simTimer(() => n.removed() || n.removeClass("flash"), 1500); }
   }
   for (const [end, v] of Object.entries(st.links)) {
     const m = simLinkOf(end); if (m) cy.getElementById(m.l.id).addClass(v === "down" ? "simdown" : "simblock");
   }
-  simPlaceChips();
+  if (typeof placeAll === "function") placeAll();
 }
 function simTimer(fn, ms) { if (show && show.sim) show.sim.timers.push(setTimeout(fn, ms)); }
 // One frame along a path. A dropped frame stops just short of its last node and leaves a red ✕
@@ -167,16 +155,23 @@ function simFrame(f) {
     if (!cy || dot.removed()) return;
     if (hop >= f.path.length) { simTimer(() => { cy.remove(dot); edges.forEach(e => e.removeClass("path")); }, 250); return; }
     const last = hop === f.path.length - 1;
-    let to = pos(f.path[hop]);
+    let to = pos(f.path[hop]), t = 0;
     if (last && f.drop) {   // stop just outside the port chip at the receiving end, so both stay readable
       const a = pos(f.path[hop - 1]), d = Math.hypot(a.x - to.x, a.y - to.y) || 1;
-      const t = Math.min(0.65, Math.min(0.42, 62 * S() / d) + 34 * S() / d);
+      t = Math.min(0.65, Math.min(0.42, 62 * S() / d) + 34 * S() / d);
       to = {x: to.x + (a.x - to.x) * t, y: to.y + (a.y - to.y) * t};
     }
+    dot.scratch("_hop", {a: {...dot.position()}, b: {...to}});   // placeMoving (app.js) plans the label for this hop
     dot.animate({position: to}, {duration: f.speed, easing: "ease-in-out-sine", complete: () => {
       if (last && f.drop) {
         cy.remove(dot); edges.forEach(e => e.removeClass("path"));
-        cy.add({group: "nodes", classes: "simdrop", data: {id: "simdrop" + (pktSeq++), label: `✕ ${f.drop}`}, position: to});
+        // where it stopped (placeAll slides the mark back along the link if it would cover another label);
+        // the same frame dropped twice at the same port is one mark with a count, not two marks on each other
+        const from = f.path[hop - 1], at = f.path[hop];
+        const same = cy.nodes(".simdrop").filter(x => x.data("why") === f.drop && x.data("from") === from && x.data("to") === at);
+        if (same.nonempty()) { const n = same[0].data("n") + 1; same[0].data({n, label: `✕ ${f.drop} ×${n}`}); }
+        else cy.add({group: "nodes", classes: "simdrop", data: {id: "simdrop" + (pktSeq++), label: `✕ ${f.drop}`, why: f.drop, n: 1, from, to: at, t}, position: to});
+        if (typeof placeAll === "function") placeAll();
         return;
       }
       hop++; step();
@@ -196,10 +191,10 @@ function simCardHtml(sim) {
       ${body || `<tr><td colspan="${t.columns.length}" class="muted">(empty)</td></tr>`}</table></div>`;
   }).join("");
   return `<div class="simbar">
-      <button data-sim="first" title="Back to step 1" ${k <= 1 ? "disabled" : ""}>|◀</button>
-      <button data-sim="prev" title="Previous step" ${k <= 1 ? "disabled" : ""}>◀</button>
+      <button data-sim="first" aria-label="Back to step 1" data-tip ${k <= 1 ? "disabled" : ""}>|◀</button>
+      <button data-sim="prev" aria-label="Previous step" data-tip ${k <= 1 ? "disabled" : ""}>◀</button>
       <button data-sim="play" title="${sim.playing ? "Pause" : "Play the rest"}">${sim.playing ? "⏸ Pause" : k >= n ? "↻ Replay" : "▶ Play"}</button>
-      <button data-sim="next" title="Next step" ${k >= n ? "disabled" : ""}>▶|</button>
+      <button data-sim="next" aria-label="Next step" data-tip ${k >= n ? "disabled" : ""}>▶|</button>
       <span class="simpos">step ${k} of ${n}</span>${ANIM.menu()}</div>
     <div class="simcap">${esc(sim.spec.simulate[k - 1].caption)}</div>${typeof pduStepHtml === "function" ? pduStepHtml(SIMSTEPS.pdus(sim.spec.simulate[k - 1]), sim.pduTab || 0) : ""}${tables}`;
 }
@@ -222,7 +217,7 @@ const SIM_ON_TOPOLOGY = {
   draw: (sim, st, changed) => simDrawState(st, changed),
   frame: (sim, f) => simFrame(f),
   clear: () => { if (cy) { cy.remove(".pkt, .pkttag, .simdrop"); cy.edges(".link").removeClass("path"); } },
-  stop: () => { if (cy) { cy.remove(".simchip"); cy.edges(".link").removeClass("simdown simblock"); } },
+  stop: () => { if (cy) { cy.remove(".simchip"); cy.edges(".link").removeClass("simdown simblock"); if (typeof placeAll === "function") placeAll(); } },
 };
 const simSurface = sim => sim.surface || SIM_ON_TOPOLOGY;
 function simClear(sim) {

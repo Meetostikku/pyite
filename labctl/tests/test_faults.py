@@ -34,6 +34,7 @@ def test_never_back():
 def test_scattered_losses_are_counted_but_are_no_outage():
     r = faults.measure(lines(ping(0.0, 300, {150, 170, 190}), 300), t_fault=1.0, t_end=3.0)
     assert r["lost"] == 3 and r["down_s"] == 0.0 and len(r["runs"]) == 3
+    assert r["brief"]["probes"] == 1 and r["brief"]["stopped_at"] < r["brief"]["back_at"]
 
 
 def test_probes_in_flight_at_the_deadline_are_not_lost():

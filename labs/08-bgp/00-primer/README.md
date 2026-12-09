@@ -254,10 +254,103 @@ choices:
     why: "Having no routes doesn't stop a session forming. It reaches Established and simply carries no UPDATEs."
   - text: "The TCP connection to port 179 can't be made: a wrong address, missing configuration on r2, or a blocked port"
     correct: true
-    why: "Active means BGP is waiting to retry TCP. Every OPEN rides on TCP, so if TCP never connects the session never gets past this point."
+    why: "In Active, BGP's attempt to connect has failed and it is listening for the peer to connect instead, until its retry timer fires (RFC 4271 §8.2.2). Every OPEN rides on TCP, so if TCP never connects the session never gets past this point."
   - text: "The two routers have different hold times"
     why: "Hold times are negotiated in the OPEN: each side uses the lower of the two, so a difference never blocks the session."
 ```
+
+### A real session, captured
+
+The card above is tidy. Here is what two SR Linux routers really sent, captured with tcpdump on
+r1's link to r2 in the eBGP series (`bgp-ebgp-fundamentals`, with its timers lab solved, so r1 asks
+for a 9-second hold time). r1's session to r2 was switched off and on again. The times are from one
+run and differ from run to run.
+
+```show
+title: A captured session restart between r1 and r2
+text: Step through what tcpdump saw on r1's link to r2 when r1's session was switched off and on again.
+simplifies: TCP acknowledgments, r2's first refused reconnection attempt and all but a few KEEPALIVEs are left out; the times are from one run.
+stage:
+  nodes:
+    r1: {at: [80, 120], label: "r1 AS 65001"}
+    r2: {at: [440, 120], label: "r2 AS 65002"}
+  links: [{r1-r2: TCP 179}]
+start:
+  ports: {r1:r2: {text: Established, tone: ok}, r2:r1: {text: Established, tone: ok}}
+tables:
+  "r1: routes from r2":
+    columns: [prefix, state]
+    rows:
+      - ["10.255.0.2/32", usable]
+      - ["192.168.2.0/24", usable]
+simulate:
+  - caption: "0.0 s: r1's neighbor is disabled. r1 sends a 21-byte NOTIFICATION that says why, then closes the TCP connection, and each side forgets the other's routes."
+    send:
+      - {from: r1, to: r2, label: NOTIFICATION, color: "#c92a2a", pdu: {proto: BGP NOTIFICATION, Length: 21 bytes, Error code: 6 (Cease), Subcode: 2 (Admin Shutdown)}}
+    ports: {r1:r2: {text: Idle, tone: bad}, r2:r1: {text: Idle, tone: bad}}
+    tables: {"r1: routes from r2": {del: ["10.255.0.2/32", "192.168.2.0/24"]}}
+  - caption: "29.6 s: the neighbor is enabled again and r2's next try gets through. r2 opens a TCP connection to destination port 179 on r1. Like every BGP packet in this capture, it leaves with TTL 1."
+    send:
+      - {from: r2, to: r1, label: "SYN :179", color: "#1c7ed6", pdu: {proto: TCP SYN, Source: "10.0.12.1:41067", Destination: "10.0.12.0:179", TTL: 1}}
+      - {from: r1, to: r2, label: SYN-ACK, color: "#1c7ed6", at: 0.6}
+    ports: {r1:r2: {text: Connect, tone: info}, r2:r1: {text: Connect, tone: info}}
+  - caption: "29.6 s: each side sends a 49-byte OPEN. r2 offers a 90-second hold time and r1 offers 9. That isn't an error: both use the smaller one, 9 seconds."
+    send:
+      - {from: r2, to: r1, label: "OPEN hold 90", color: "#1c7ed6", pdu: {proto: BGP OPEN, My AS: 65002, Hold time: 90 s, BGP ID: 10.255.0.2, Capabilities: "GR, MP IPv4, Refresh, 4-byte AS"}}
+      - {from: r1, to: r2, label: "OPEN hold 9", color: "#1c7ed6", at: 0.3, pdu: {proto: BGP OPEN, My AS: 65001, Hold time: 9 s, BGP ID: 10.255.0.1, Capabilities: "GR, MP IPv4, Refresh, 4-byte AS"}, new: [Hold time]}
+    ports: {r1:r2: {text: OpenConfirm, tone: info}, r2:r1: {text: OpenConfirm, tone: info}}
+  - caption: "29.6 s: a 19-byte KEEPALIVE each way accepts the other side's OPEN. The session is Established again."
+    send:
+      - {from: r2, to: r1, label: KEEPALIVE, color: "#2b8a3e", pdu: {proto: BGP KEEPALIVE, Length: 19 bytes}}
+      - {from: r1, to: r2, label: KEEPALIVE, color: "#2b8a3e", pdu: {proto: BGP KEEPALIVE, Length: 19 bytes}}
+    ports: {r1:r2: {text: Established, tone: ok}, r2:r1: {text: Established, tone: ok}}
+  - caption: "34.0 s: r1 sends one 52-byte UPDATE with both of its prefixes, then an empty 23-byte UPDATE, the End-of-RIB marker. r2 does the same 0.6 s later."
+    send:
+      - {from: r1, to: r2, label: UPDATE, color: "#2b8a3e", pdu: {proto: BGP UPDATE, ORIGIN: IGP, AS_PATH: 65001, NEXT_HOP: 10.0.12.0, NLRI: [10.255.0.1/32, 192.168.1.0/24]}}
+      - {from: r2, to: r1, label: UPDATE, color: "#2b8a3e", at: 0.6, pdu: {proto: BGP UPDATE, ORIGIN: IGP, AS_PATH: 65002, NEXT_HOP: 10.0.12.1, NLRI: [10.255.0.2/32, 192.168.2.0/24]}}
+    tables: {"r1: routes from r2": {set: [["10.255.0.2/32", usable], ["192.168.2.0/24", usable]]}}
+  - caption: "From then on the link carries only KEEPALIVEs, about 3 seconds apart in each direction: one third of the 9-second hold time."
+    send:
+      - {from: r1, to: r2, label: KEEPALIVE, color: "#2b8a3e"}
+      - {from: r2, to: r1, label: KEEPALIVE, color: "#2b8a3e", at: 0.5}
+```
+
+Four things in that capture are worth remembering. First, the session closed politely: r1's
+21-byte `NOTIFICATION` (the 19-byte header plus one byte of code and one of subcode) carried code 6,
+Cease, subcode 2, Administrative Shutdown, so r2 could log exactly why. Second, the two `OPEN`
+messages disagreed on the hold time and nothing failed: each side uses the smaller value, 9 seconds,
+and sends a `KEEPALIVE` about every 3 seconds, the one third that RFC 4271 §10 suggests. Third, each
+`OPEN` listed four capabilities: Graceful Restart, Multiprotocol Extensions for IPv4 unicast, Route
+Refresh and 4-octet AS numbers, so even this plain IPv4 session announces the 4-byte support from the
+box above. Fourth, the BGP packets left with an IP Time to Live (TTL) of 1, the eBGP habit described
+under eBGP and iBGP below.
+
+After the `KEEPALIVE`s each side sent a 52-byte `UPDATE` with its two prefixes and then a 23-byte
+`UPDATE` with nothing in it. The empty one is the **End-of-RIB** marker of RFC 4724 §2 (RIB is Routing Information Base, the table of routes): an `UPDATE`
+of the minimum length that means "that is everything I have for now". Here is r1's `UPDATE`, field by
+field, with the values from the capture:
+
+```figure
+type: header
+title: r1's UPDATE to r2 from the capture, 52 bytes
+note: "Layout from RFC 4271 §4.3."
+fields:
+  - {name: Marker, bytes: 16, value: "all ones", about: "16 bytes of 0xFF, kept for compatibility"}
+  - {name: Length, bits: 16, value: 52, about: "The whole message in bytes, header included"}
+  - {name: Type, bits: 8, value: 2, about: "2 is UPDATE"}
+  - {name: Withdrawn Routes Length, bits: 16, value: 0, short: "Wdr len", about: "Bytes of withdrawn prefixes that follow: none in this UPDATE"}
+  - {name: Total Path Attribute Length, bits: 16, value: 20, short: "Attr len", about: "Bytes of path attributes that follow"}
+  - {name: ORIGIN, bytes: 4, value: IGP, about: "Flags 0x40, type 1, length 1, value 0 (IGP)"}
+  - {name: AS_PATH, bytes: 9, value: "65001", about: "Flags 0x40, type 2, length 6: one AS_SEQUENCE segment holding one 4-byte ASN"}
+  - {name: NEXT_HOP, bytes: 7, value: "10.0.12.0", highlight: true, about: "Flags 0x40, type 3, length 4: r1's own address on the link"}
+  - {name: NLRI, bytes: 9, value: "10.255.0.1/32, 192.168.1.0/24", highlight: true, about: "Each prefix is its length in bits, then only the bytes that length needs: 5 bytes for the /32, 4 for the /24"}
+```
+
+The bytes add up: 19 of header, 2 and 2 of length fields, 20 of attributes and 9 of prefixes make
+52. Notice that the prefixes come last and share one set of attributes. Every prefix in one
+`UPDATE` has the same path; a prefix with a different `AS_PATH` or next hop needs an `UPDATE` of its
+own. Withdrawing a route is the same message used the other way round: the prefix goes in the
+Withdrawn Routes field and no attributes are needed, because a route that's gone has no path.
 
 ## eBGP and iBGP
 
@@ -306,7 +399,8 @@ touching every existing one. Two fixes exist:
 eBGP and iBGP also differ on the wire. Implementations commonly send eBGP packets with an IP Time to
 Live (TTL) of 1, because the peer is expected to be directly connected, and iBGP packets with a
 normal TTL, because iBGP peers are usually several hops apart, loopback to loopback. FRR, for
-example, uses TTL 1 for eBGP and 255 for iBGP unless you configure otherwise (FRR source).
+example, uses TTL 1 for eBGP and 255 for iBGP unless you configure otherwise (FRR source), and
+the SR Linux capture above shows TTL 1 on an eBGP session.
 
 </details>
 
@@ -385,9 +479,26 @@ a set of flags that tells a router what to do with an attribute it has never hea
 | optional transitive | no | communities, `AS4_PATH`, large communities | passed on unchanged, with the *partial* bit set |
 | optional non-transitive | no | `MULTI_EXIT_DISC` (MED), `ORIGINATOR_ID` | quietly dropped, not passed on |
 
-The transitive flag is what let communities and 4-byte paths spread across the Internet while old
-routers that knew nothing about them were still in service: an old router simply carries them
-through. `LOCAL_PREF` is listed as "well-known" but is only ever sent to iBGP peers; it is stripped
+The category is written into the first byte of every attribute, its flags:
+
+```figure
+type: header
+width: 8
+title: The Attribute Flags byte, as sent in r1's captured ORIGIN, 0x40
+note: "Layout from RFC 4271 §4.3."
+fields:
+  - {name: Optional, bits: 1, value: 0, short: O, about: "1 = optional, 0 = well-known"}
+  - {name: Transitive, bits: 1, value: 1, short: T, highlight: true, about: "1 = pass it on even if not understood; always 1 for well-known attributes"}
+  - {name: Partial, bits: 1, value: 0, short: P, about: "Set when some router on the way passed on an optional transitive attribute it didn't understand"}
+  - {name: Extended Length, bits: 1, value: 0, short: E, about: "1 = the attribute's length field is 2 bytes instead of 1"}
+  - {name: Unused, bits: 4, value: 0, about: "Sent as zero"}
+```
+
+All three attributes in r1's captured `UPDATE` had flags 0x40: well-known, so the transitive bit is
+set and the optional bit is clear. By the same rules a community is sent with 0xC0 (optional and
+transitive) and a MED with 0x80 (optional, not transitive). The transitive flag is what let
+communities and 4-byte paths spread across the Internet while old routers that knew nothing about
+them were still in service: an old router simply carries them through. `LOCAL_PREF` is listed as "well-known" but is only ever sent to iBGP peers; it is stripped
 on eBGP sessions, because one AS's preferences mean nothing to another.
 
 </details>
@@ -537,6 +648,11 @@ simulate:
       - {from: r1, to: peer, label: transit route, color: "#c92a2a", at: 0.7, drop: "not valley-free"}
 ```
 
+Here's the subtle bit: a router only *accepts* routes, *prefers* routes and *announces* routes
+according to policy, the filters you write. Modern routers following the standard that made this
+default (RFC 8212) won't accept or announce anything over eBGP until a policy
+says so. A new eBGP session that comes up with zero routes usually means "no policy yet".
+
 ```quiz
 question: "Your AS learns a route from a peer. Which neighbours should you announce it to?"
 choices:
@@ -560,11 +676,6 @@ choices:
   - text: "eBGP waits for the hold time to pass before sending UPDATEs"
     why: "The hold time is how long to wait for a message before giving up; it never delays UPDATEs."
 ```
-
-Here's the subtle bit: a router only *accepts* routes, *prefers* routes and *announces* routes
-according to policy, the filters you write. Modern routers following the standard that made this
-default (Request for Comments (RFC) 8212) won't accept or announce anything over eBGP until a policy
-says so. A new eBGP session that comes up with zero routes usually means "no policy yet".
 
 ## Choosing one route: best path
 
@@ -603,7 +714,9 @@ difference:
 10. If multipath is on and everything so far ties, the routes are shared over Equal-Cost Multi-Path (ECMP); the steps below
     then only pick which one is shown as "best".
 11. Older eBGP route (prefer the stable one), then lowest router ID, then shortest
-    `CLUSTER_LIST`, then lowest peer address.
+    `CLUSTER_LIST`, then lowest peer address. FRR's own documentation says "higher" for that last
+    step, but the 10.4 source (`bgp_route.c`, which compares the two addresses and keeps the
+    smaller) picks the lower, as RFC 4271 §9.1.2.2 says.
 
 SR Linux documents its own order: after validity it compares its route-table preference, then
 `LOCAL_PREF`, `AS_PATH` length, `ORIGIN`, MED, eBGP over iBGP, next-hop cost and a few
@@ -662,6 +775,69 @@ choices:
     why: "Prepending only lengthens AS_PATH, which counts for networks whose earlier steps tie. That's why it's called a polite request."
   - text: "Makes AS 65001 reject its own routes as loops"
     why: "Loop detection is done by the receiver, which looks for its own ASN. Seeing 65001 several times doesn't bother any other AS."
+```
+
+## Three tables: what a BGP router keeps
+
+RFC 4271 §3.2 splits what a BGP router knows into three parts, each a
+**RIB**. Most "where did my route go?" questions come down to which of the three a route reached.
+
+| Table | How many | What's in it |
+|---|---|---|
+| **Adj-RIB-In** | one per peer | every route that peer sent, before any of your policy |
+| **Loc-RIB** | one | the routes you picked, after import policy and best path; their next hop must be reachable |
+| **Adj-RIB-Out** | one per peer | what your export policy lets you send to that peer |
+
+A route can stop at each step. Import policy can reject it, so it never reaches the Loc-RIB. It can
+be accepted but lose the best-path comparison. It can be best and still be held back from one peer by
+export policy. And only the winner moves on: by default a BGP router tells each peer one route per
+prefix, its own best, not every option it heard. (An extension, Additional Paths (ADD-PATH) in RFC 7911, lets two
+routers agree to send more than one, but nothing in these labs uses it.) That is why a router far
+away never sees the backup paths your router holds: they stay in your Adj-RIB-In.
+
+```show
+title: One prefix through r1's three tables
+text: Step through 203.0.113.0/24 arriving from two peers and leaving toward one.
+simplifies: One prefix; import policy accepts everything and export policy toward y allows it; r1 doesn't send x's own route back to x.
+stage:
+  nodes:
+    x: {at: [60, 130], label: "x AS 65002"}
+    r1: {at: [270, 130], label: "r1 AS 65001"}
+    y: {at: [480, 130], label: "y AS 65003"}
+  links: [{x-r1: eBGP}, {r1-y: eBGP}]
+tables:
+  "r1: 203.0.113.0/24":
+    columns: [table, holds]
+    rows:
+      - [Adj-RIB-In from x, "-"]
+      - [Adj-RIB-In from y, "-"]
+      - [Loc-RIB, "-"]
+      - [Adj-RIB-Out to y, "-"]
+simulate:
+  - caption: x announces the prefix with AS_PATH 65002. It lands in r1's Adj-RIB-In for x, exactly as x sent it.
+    send: [{from: x, to: r1, label: "UPDATE path 65002", color: "#2b8a3e"}]
+    tables: {"r1: 203.0.113.0/24": {set: [[Adj-RIB-In from x, "path 65002"]]}}
+  - caption: Import policy accepts it, and with only one candidate it is the best path. It goes into the Loc-RIB, the table r1 actually uses.
+    ports: {r1:x: {text: import ok, tone: ok}}
+    tables: {"r1: 203.0.113.0/24": {set: [[Loc-RIB, "via x, path 65002"]]}}
+  - caption: Export policy toward y allows it. r1 adds its own ASN, records the route in its Adj-RIB-Out for y and sends it.
+    send: [{from: r1, to: y, label: "UPDATE path 65001 65002", color: "#2b8a3e"}]
+    tables: {"r1: 203.0.113.0/24": {set: [[Adj-RIB-Out to y, "path 65001 65002"]]}}
+  - caption: y announces the same prefix with a longer path. It sits in r1's Adj-RIB-In for y, loses best path on AS_PATH length, and nothing else changes. No peer of r1 ever hears about it.
+    send: [{from: y, to: r1, label: "UPDATE path 65003 65010 65020", color: "#1c7ed6"}]
+    tables: {"r1: 203.0.113.0/24": {set: [[Adj-RIB-In from y, "path 65003 65010 65020 (not best)"]]}}
+```
+
+```quiz
+question: "203.0.113.0/24 is in r1's Adj-RIB-In from x but not in its Loc-RIB. Which could explain it?"
+choices:
+  - text: "r1's export policy toward y blocks the prefix"
+    why: "Export policy decides what goes from the Loc-RIB into an Adj-RIB-Out. It can't keep a route out of the Loc-RIB."
+  - text: "r1's import policy from x rejects it, or its next hop is unreachable"
+    correct: true
+    why: "Between the Adj-RIB-In and the Loc-RIB sit import policy and the best-path decision, and a route whose next hop can't be reached can't be used."
+  - text: "The session to x isn't Established"
+    why: "Without an Established session x couldn't have sent the route, so it wouldn't be in the Adj-RIB-In at all."
 ```
 
 ## Communities: tags on routes
@@ -820,16 +996,19 @@ simulate:
 ## Where you'll see this
 
 - `bgp-ebgp-fundamentals-fsm-session` and `bgp-ebgp-fundamentals-timers-liveness`: the TCP session, the four messages, the FSM and the hold time.
-- `bgp-ebgp-fundamentals-import-rfc8212` and `bgp-ebgp-fundamentals-export-rib`: no routes without policy.
+- `bgp-ebgp-fundamentals-import-rfc8212` and `bgp-ebgp-fundamentals-export-rib`: no routes without policy, and the three RIBs.
 - `bgp-ibgp-route-reflection-next-hop-self` and `bgp-ibgp-route-reflection-route-reflection`: iBGP, the next hop, and route reflectors.
 - `bgp-best-path-decision-localpref`, `bgp-best-path-as-path-prepending` and `bgp-best-path-med-comparison`: the best-path steps.
 - `bgp-policy-communities-communities-localpref` and `bgp-policy-communities-valley-free`: communities, customers, peers and transit.
 - `bgp-ipv6-mpbgp-mpbgp-ipv6`: address families.
 
 ## Reference
+- [RFC 4271](https://www.rfc-editor.org/rfc/rfc4271): BGP-4: message formats (§4), the three RIBs (§3.2), Active state (§8.2.2), keepalive at one third of the hold time (§10)
+- [RFC 4724 §2](https://www.rfc-editor.org/rfc/rfc4724#section-2): the End-of-RIB marker
+- [RFC 7911](https://www.rfc-editor.org/rfc/rfc7911): ADD-PATH
 - [RFC 7606 §3](https://www.rfc-editor.org/rfc/rfc7606#section-3): treat-as-withdraw for a missing well-known mandatory attribute
 - [RFC 6793](https://www.rfc-editor.org/rfc/rfc6793) and [RFC 5396](https://www.rfc-editor.org/rfc/rfc5396): 4-octet ASNs, `AS_TRANS`, `AS4_PATH`, asplain and asdot
-- [FRR source, bgpd/bgpd.c and bgpd/bgp_route.c](https://github.com/FRRouting/frr/tree/stable/10.4/bgpd): TTL 1 for eBGP and 255 (`MAXTTL`) for iBGP; lowest peer address wins the last tie-break
+- [FRR source, bgpd/bgpd.c and bgpd/bgp_route.c](https://github.com/FRRouting/frr/tree/stable/10.4/bgpd): TTL 1 for eBGP and 255 (`MAXTTL`) for iBGP (bgpd.c); `bgp_path_info_cmp` keeps the lower peer address in the last tie-break (bgp_route.c, `sockunion_cmp`)
 - [FRR BGP documentation, Route Selection](https://docs.frrouting.org/en/latest/bgp.html): FRR's decision steps
 - [Nokia SR Linux 25.10 Routing Protocols Guide, BGP](https://documentation.nokia.com/srlinux/25-10/books/routing-protocols/bgp.html): SR Linux best-path order
 - [Cisco, Examine Border Gateway Protocol Case Studies, Weight Attribute](https://www.cisco.com/en/US/tech/tk365/technologies_tech_note09186a00800c95bb.shtml): weight is Cisco-originated and local

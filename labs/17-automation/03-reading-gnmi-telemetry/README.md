@@ -41,6 +41,40 @@ Each layer solves a specific operational problem:
 - **gRPC and Protocol Buffers**: define the exact binary message structures (`GetRequest`, `SetRequest`, `SubscribeResponse`) so clients in Go, Python, or Rust talk to any compliant router with zero text parsing.
 - **gNMI**: maps four network management RPCs onto that gRPC service (OpenConfig gNMI specification §3).
 
+Put together, one gNMI request is a set of nested envelopes. The Protocol Buffers message is the
+letter; gRPC puts a five-byte label on it; HTTP/2 carries it in a DATA frame on the stream it opened
+for this call; TLS encrypts the frame into a record; TCP and IP deliver the record:
+
+```figure
+type: stack
+title: "One GetRequest from a collector to r1, outermost header first"
+layers:
+  - {name: IPv4, bytes: 20, note: "collector → r1"}
+  - {name: TCP, bytes: 20, note: "destination port 57400"}
+  - {name: TLS record header, bytes: 5, about: "Content type, version, length (RFC 8446 §5.1); everything after it is encrypted"}
+  - {name: HTTP/2 frame header, bytes: 9, group: "inside the encryption", about: "Length, type DATA, flags, stream identifier (RFC 9113 §4.1)"}
+  - {name: gRPC message prefix, bytes: 5, group: "inside the encryption", highlight: true, about: "1-byte compressed flag, 4-byte message length"}
+  - {name: GetRequest (Protocol Buffers), bytes: var, group: "inside the encryption", about: "Path elements, type, encoding"}
+```
+
+The HTTP/2 stream also needs a HEADERS frame before the DATA: it names the call as
+`:path /gnmi.gNMI/Get` (the `gNMI` service in the `gnmi` package), with `content-type:
+application/grpc` and any username and password as metadata. The gRPC prefix in front of every
+message is just this:
+
+```figure
+type: header
+title: "gRPC Length-Prefixed-Message (gRPC over HTTP/2 protocol)"
+fields:
+  - {name: Compressed-Flag, short: "C", bits: 8, value: 0, about: "1 if the message is compressed with the encoding named in the headers"}
+  - {name: Message-Length, bits: 32, highlight: true, about: "Length of the message that follows, big-endian"}
+  - {name: Message, bytes: var, about: "The Protocol Buffers bytes of GetRequest, SubscribeResponse, ..."}
+```
+
+The prefix is why a long Subscribe works: the stream stays open, and each new SubscribeResponse is
+one more prefixed message on it. HTTP/2 DATA frames and gRPC messages don't have to line up; the
+receiver uses the four-byte length to find where each message ends.
+
 <details class="deeper"><summary>Going deeper: authentication, authorization and what TLS protects</summary>
 
 The gNMI specification (§3.1) requires TLS and forbids falling back to an unencrypted session;
@@ -315,6 +349,30 @@ A `SubscribeRequest` sets two levels of mode (gNMI spec §3.5.1.2 and §3.5.1.5)
    - **`ON_CHANGE`**: push an initial snapshot, send `sync_response`, and then stay completely silent until the leaf's value changes, pushing the new value as soon as the router notices it. Built for **state** (`oper-state`, Border Gateway Protocol (BGP) `session-state`).
    - **`TARGET_DEFINED`**: let the router pick the right mode per leaf — `ON_CHANGE` for state leaves and `SAMPLE` for counters.
 
+<details class="deeper"><summary>Going deeper: sample intervals, suppress_redundant and heartbeats</summary>
+
+The specification (§3.5.1.5.2) pins down the details a collector depends on:
+
+- **`sample_interval` is in nanoseconds**, an unsigned 64-bit number: 10 seconds is
+  `10000000000`. A target that can't sample that fast must refuse the subscription with
+  `InvalidArgument`, not quietly slow down. An interval of 0 asks for the fastest rate the target
+  supports.
+- **`suppress_redundant`** on a `SAMPLE` subscription tells the target not to send a leaf whose
+  value hasn't changed since the last update. It works per leaf: subscribe to `/a/b`, and if only
+  leaf `c` under it changed, only `c` is sent, not its unchanged sibling `d`.
+- **`heartbeat_interval`** forces a re-send even when nothing changed: once per heartbeat for an
+  `ON_CHANGE` subscription, or despite `suppress_redundant` for a sampled one. It is what makes a
+  quiet stream distinguishable from a dead one (see "What goes wrong" below).
+- **`TARGET_DEFINED`** leaves the interval to the target as well: a request that gives a
+  `sample_interval` with this mode should be refused.
+
+An `ON_CHANGE` subscription must start with updates for every matching path, which is the snapshot
+that `sync_response` closes. When something disappears (an interface deleted, a BGP neighbor
+removed), the router reports it in the notification's **delete** list rather than as a final value
+(specification §2.1).
+
+</details>
+
 ```mermaid
 sequenceDiagram
   participant C as collector
@@ -427,6 +485,102 @@ choices:
     why: "Snapshots come only at subscription start, unless you use heartbeats or sampling."
 ```
 
+## Seen in a running lab
+
+`auto-gnmi` and `auto-telemetry` run these RPCs from a Linux host against SR Linux router `r1` at
+`192.168.1.1:57400`, with the `gnmic` client.
+
+**Capabilities.** The version, encodings and models `r1` announces:
+
+```text
+ctrl# gnmic -a 192.168.1.1:57400 -u admin -p NokiaSrl1! --skip-verify capabilities
+gNMI version: 0.10.0
+supported models:
+  - urn:ietf:params:xml:ns:yang:ietf-netconf-monitoring:ietf-netconf-monitoring, IETF NETCONF (Network Configuration) Working Group, 2010-10-04
+  - urn:ietf:params:xml:ns:yang:ietf-yang-library:ietf-yang-library, IETF NETCONF (Network Configuration) Working Group, 2019-01-04
+  - urn:nokia.com:srlinux:aaa:aaa:srl_nokia-aaa, Nokia, 2025-10-31
+  - urn:nokia.com:srlinux:aaa:aaa-password:srl_nokia-aaa-password, Nokia, 2025-07-31
+  - urn:nokia.com:srlinux:aaa:aaa-types:srl_nokia-aaa-types, Nokia, 2023-03-31
+  - urn:nokia.com:srlinux:acl:acl:srl_nokia-acl, Nokia, 2025-10-31
+...
+supported encodings:
+  - JSON_IETF
+  - PROTO
+  - ASCII
+  - 52
+  - 42
+  - 43
+  - 45
+  - 44
+  - 46
+  - 47
+  - 48
+  - 49
+  - 50
+  - 53
+```
+
+The first line is the gNMI specification version the target implements. Each model line gives the
+module's namespace and name, its organization and its revision date; `r1` listed 294 of them, almost
+all `srl_nokia-*`. Of the encodings, `JSON_IETF`, `PROTO` and `ASCII` are names from the gNMI
+specification's `Encoding` enum. The numbers are values outside that enum, which `gnmic` can only
+print as numbers: Nokia's own encodings. Plain `JSON` and `BYTES` are absent, so a client asking for
+them would be refused.
+
+**The wrong data type.** The same `oper-state` path read as `CONFIG` and as `STATE`: the first
+returns `InvalidArgument`, the second the value:
+
+```text
+ctrl# gnmic -a 192.168.1.1:57400 -u admin -p NokiaSrl1! --skip-verify get --encoding json_ietf --type config --path "/interface[name=ethernet-1/2]/oper-state"
+target "192.168.1.1:57400" Get request failed: "192.168.1.1:57400" GetRequest failed: rpc error: code = InvalidArgument desc = Path not valid - unknown element 'oper-state'. Options are [breakout-mode, transceiver, ethernet, subinterface, sflow, lag, name, description, admin-state, mtu, loopback-mode, vlan-tagging, tpid]
+Error: one or more requests failed
+
+ctrl# gnmic -a 192.168.1.1:57400 -u admin -p NokiaSrl1! --skip-verify get --encoding json_ietf --type state --path "/interface[name=ethernet-1/2]/oper-state"
+[
+  {
+    "source": "192.168.1.1:57400",
+    "timestamp": 1796793281170818190,
+    "time": "2026-12-09T05:14:41.17081819Z",
+    "updates": [
+      {
+        "Path": "srl_nokia-interfaces:interface[name=ethernet-1/2]/oper-state",
+        "values": {
+          "srl_nokia-interfaces:interface/oper-state": "up"
+        }
+      }
+    ]
+  }
+]
+```
+
+With `--type config`, `r1` looks the path up among configuration leaves only, and `oper-state` is
+`config false`, so the gRPC status is `InvalidArgument`. The error lists the elements that do exist
+in the configuration tree at that point. With `--type state`, the same path returns its value. The
+`timestamp` is nanoseconds since 1970 (`gnmic` adds the readable `time`), and the path comes back
+module-qualified, `srl_nokia-interfaces:interface`, as JSON_IETF requires.
+
+**A subscription's first seconds.** Sampled counters every 3 s and the target-defined `oper-state`,
+with the initial snapshot and the `sync_response` marker visible in the event output:
+
+```text
+collector# rm -f /tmp/telemetry-stream.json; timeout 7 gnmic --config /etc/gnmic/telemetry.yaml subscribe || true
+received signal 'terminated'. terminating...
+collector# cat /tmp/telemetry-stream.json
+[{"name":"if-state","timestamp":1796793366857506523,"tags":{"interface_name":"ethernet-1/2","source":"r1","subscription-name":"if-state"},"values":{"/srl_nokia-interfaces:interface/oper-state":"up"}}]
+[{"name":"if-counters","timestamp":1796793366868394189,"tags":{"interface_name":"ethernet-1/2","source":"r1","subscription-name":"if-counters"},"values":{"/srl_nokia-interfaces:interface/statistics/carrier-transitions":"1",...,"/srl_nokia-interfaces:interface/statistics/in-packets":"16",...,"/srl_nokia-interfaces:interface/statistics/out-packets":"15",...}}]
+[{"name":"if-counters","timestamp":1796793369867904941,"tags":{"interface_name":"ethernet-1/2","source":"r1","subscription-name":"if-counters"},"values":{"/srl_nokia-interfaces:interface/statistics/carrier-transitions":"1",...,"/srl_nokia-interfaces:interface/statistics/in-packets":"16",...,"/srl_nokia-interfaces:interface/statistics/out-packets":"15",...}}]
+[{"name":"if-counters","timestamp":1796793372868787734,"tags":{"interface_name":"ethernet-1/2","source":"r1","subscription-name":"if-counters"},"values":{"/srl_nokia-interfaces:interface/statistics/carrier-transitions":"1",...,"/srl_nokia-interfaces:interface/statistics/in-packets":"17",...,"/srl_nokia-interfaces:interface/statistics/out-packets":"15",...}}]
+```
+
+Each line is one event, tagged with the subscription that produced it. `if-state` appears once: the
+initial snapshot of `oper-state`. Under `target-defined`, `r1` chose on-change for that leaf, and it
+didn't change in 7 seconds, so nothing followed. `if-counters` arrives every 3 seconds: read
+as seconds, the nanosecond timestamps are `...366.868`, `...369.868` and `...372.869`. Every sample carries all 18 counters under `statistics` (trimmed here to three), whether
+they changed or not, which is the cost of `sample` mode: between the second and third samples only
+`in-packets` (and `in-octets` and `in-discarded-packets`) moved. No line in this output marks the
+`sync_response`; the first event of each subscription is its initial snapshot, which that marker
+would close.
+
 ## Check your understanding
 
 1. A single gNMI `SetRequest` includes an `update` for a prefix list, a `delete` for a static route, and a `replace` for an interface container. In what order does the target execute them, and what happens if the final `update` fails YANG validation?
@@ -469,6 +623,11 @@ choices:
 
 ## Reference
 
+- [OpenConfig gNMI Specification §3.5.1.5.2](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): STREAM subscriptions: sample_interval in nanoseconds, InvalidArgument for unsupported intervals, 0 for the fastest rate, suppress_redundant per leaf, heartbeat_interval, TARGET_DEFINED.
+- [gRPC over HTTP/2 protocol](https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-HTTP2.md): request path `/Service/Method`, `content-type: application/grpc`, Length-Prefixed-Message (1-byte compressed flag, 4-byte big-endian length); DATA frames need not align with messages.
+- [gnmi.proto](https://github.com/openconfig/gnmi/blob/master/proto/gnmi/gnmi.proto): package `gnmi`, service `gNMI` with Capabilities, Get, Set and the bidirectional Subscribe.
+- [RFC 9113 §4.1](https://www.rfc-editor.org/rfc/rfc9113#section-4.1): every HTTP/2 frame starts with a 9-octet header.
+- [RFC 8446 §5.1](https://www.rfc-editor.org/rfc/rfc8446#section-5.1): the TLS record header: content type, legacy version, 16-bit length.
 - [OpenConfig gNMI Specification](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): §2.1 and §2.2.1 (timestamps), §2.2.2 (`PathElem`), §2.2.2.1 (`target`), §2.7 (`origin`), §3.1 (TLS required, no fallback to unencrypted sessions), §3.3.1 (Get data types), §3.4, §3.4.1, §3.4.3, §3.4.4, §3.4.6 (Set contents, order, transactions, replace of a list, `union_replace`, deletes of missing paths), §3.5.1.2 and §3.5.1.5 (Subscribe modes).
 - [gnmi.proto](https://github.com/openconfig/gnmi/blob/master/proto/gnmi/gnmi.proto): `GetRequest.DataType` (`ALL = 0`, `CONFIG`, `STATE`, `OPERATIONAL`), `Encoding`, `TypedValue`.
 - [gNMI authentication](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-authentication.md): username and password carried in the RPC metadata over the encrypted connection; authorization against the device's AAA.

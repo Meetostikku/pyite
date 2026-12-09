@@ -276,6 +276,31 @@ borders):
   router ID). Every RR prepends its own `CLUSTER_ID` when reflecting a route. If an RR sees its
   own `CLUSTER_ID` already in the list, it discards the route.
 
+On the wire, each path attribute starts with the same three-byte header (RFC 4271 §4.3): a flags
+byte, a type code and a length. The flags' top four bits are **O**ptional, **T**ransitive,
+**P**artial and **E**xtended length; both reflection attributes are optional and non-transitive,
+so their flags byte is `0x80`. In `bgp-ibgp-route-reflection-route-reflection`, a capture caught
+`rr1` (cluster ID `10.255.0.10`) reflecting `pe3`'s route back to `pe3` itself, with these two
+attributes:
+
+```figure
+type: header
+title: "ORIGINATOR_ID and CLUSTER_LIST as rr1 reflected pe3's route"
+note: "Layout from RFC 4271 §4.3 and RFC 4456 §8."
+fields:
+  - {name: Flags, bits: 8, value: "0x80", about: "Optional, not transitive, not partial, 1-byte length"}
+  - {name: Type, bits: 8, value: 9, about: "ORIGINATOR_ID"}
+  - {name: Length, bits: 8, value: 4}
+  - {name: Originator ID, bits: 32, value: "10.255.0.3", highlight: true, about: "pe3's router ID: pe3 sees itself and ignores the route"}
+  - {name: Flags, bits: 8, value: "0x80"}
+  - {name: Type, bits: 8, value: 10, about: "CLUSTER_LIST"}
+  - {name: Length, bits: 8, value: 4, about: "4 bytes per cluster ID: one reflection so far"}
+  - {name: Cluster ID, bits: 32, value: "10.255.0.10", about: "rr1's cluster ID, prepended as it reflected the route"}
+```
+
+That route goes nowhere: `pe3` finds its own router ID in `ORIGINATOR_ID` and ignores it, and
+`show bgp` on `pe3` still lists one path, from its customer.
+
 ```show
 title: ORIGINATOR_ID and CLUSTER_LIST stop a reflection loop
 text: Step through pe1's route bouncing between two route reflectors.
@@ -474,6 +499,28 @@ choices:
     why: "Both AS_PATHs have length 2, so step 3 ties. The numbers differ but only the length counts."
 ```
 
+Now check your answer in the waterfall itself. The card below runs the decision process on
+`edge2`'s two paths in FRR's order, one rule per row: a path a rule finds worse is crossed out, and the
+row where only one path is left decides. Use **What if** to give Path B a `LOCAL_PREF` of `100` and see
+rule 6 decide instead; then make Path A's `AS_PATH` longer (`65200 65200 65300`, a prepend) and see
+rule 3 decide before eBGP over iBGP is ever reached. The MED row stays "not compared": Path A's
+`AS_PATH` starts with AS `65200` and Path B's with AS `65100`, so their MEDs come from two different
+neighbors.
+
+```show
+title: "Try it: edge2's best path, rule by rule"
+text: Step through the rules, then change one attribute and see which rule decides.
+engine: bestpath
+simplifies: Only the attributes the worked example gives; multipath (step 8) is not shown, and rules are applied to both paths at once, which matches FRR's pairwise comparison for two paths.
+bestpath:
+  router: edge2
+  prefix: 198.51.100.0/24
+  what_if: [local_pref, as_path, med, weight, origin]
+  paths:
+    - {name: A, via: isp2, peer: ebgp, local_pref: 100, as_path: "65200 65300", origin: igp, med: 0}
+    - {name: B, via: edge1, peer: ibgp, local_pref: 200, as_path: "65100 65300", origin: igp, med: 0}
+```
+
 ## Outbound vs inbound steering, MED, and multipath
 
 - **Outbound steering (`LOCAL_PREF`):** Because `LOCAL_PREF` is Step 1 and travels to every router
@@ -555,6 +602,78 @@ choices:
   is off, so the router skips Step 5 and decides at a later step (eBGP over iBGP, IGP cost, or
   a tie-breaker).
 
+## Seen in a running lab
+
+The route-reflection labs show both mechanisms of this lesson in FRR's `show bgp` output.
+
+**A reflected path.** On `pe3`, the route `172.16.1.1/32` that `pe1` learned from its customer
+arrives from the reflector `rr1`
+(`10.255.0.10`) with its next hop untouched and the two reflection attributes added:
+
+```text
+pe3# show bgp ipv4 unicast 172.16.1.1/32
+BGP routing table entry for 172.16.1.1/32, version 3
+Paths: (1 available, best #1, table default)
+  Advertised to peers:
+  172.31.3.1
+  65101
+    10.255.0.1 (metric 30) from 10.255.0.10 (10.255.0.1)
+      Origin IGP, metric 0, localpref 100, valid, internal, best (First path received)
+      Originator: 10.255.0.1, Cluster list: 10.255.0.10
+      Last update: Wed Dec  9 04:44:09 2026
+```
+
+Read the path line left to right: next hop `10.255.0.1` (pe1's loopback, kept by the reflector),
+`(metric 30)` is pe3's IGP cost to that next hop, `from 10.255.0.10` is the peer that sent the
+update (rr1), and the bracket is the Router ID of the router that originated the route into iBGP. The
+AS path `65101` is ce1's AS alone, since iBGP adds nothing. `Originator` and `Cluster list` are the
+two attributes rr1 added; pe3 would drop the update if either named itself. With one path, it wins
+by default (`First path received`), and pe3 advertises it on to its customer ce3 (`172.31.3.1`).
+
+**A next hop nobody can reach.** Before `next-hop-self`, `rr1` keeps a path it can't use:
+
+```text
+rr1# show bgp ipv4 unicast 172.16.1.1/32
+BGP routing table entry for 172.16.1.1/32, version 0
+Paths: (1 available, no best path)
+  Not advertised to any peer
+  65101
+    172.31.1.1 (inaccessible, import-check enabled) from 10.255.0.1 (10.255.0.1)
+      Origin IGP, metric 0, localpref 100, invalid, internal
+      Last update: Wed Dec  9 04:42:46 2026
+```
+
+pe1 passed the route on with the next hop it got from ce1, `172.31.1.1`, an address on the pe1–ce1
+link that the IGP does not carry. rr1 has no route to it, so FRR marks it `inaccessible` and the path
+`invalid`: it stays in the table (`1 available`) but can't be best, isn't installed and isn't
+advertised to anyone.
+
+**The decision, named.** In the best-path labs, FRR prints the rule that decided next to the
+winning path. In `bgp-best-path-decision-localpref`, `edge1` sets `LOCAL_PREF 200` on
+`198.51.100.0/24` learned from `isp1`; FRR router `edge2` now has two paths to compare:
+
+```text
+edge2# show bgp ipv4 unicast 198.51.100.0/24
+BGP routing table entry for 198.51.100.0/24, version 6
+Paths: (2 available, best #1, table default)
+  Not advertised to any peer
+  65100 65300
+    10.255.0.1 (metric 10) from 10.255.0.1 (10.255.0.1)
+      Origin IGP, localpref 200, valid, internal, best (Local Pref)
+      Last update: Wed Dec  9 04:45:43 2026
+  65200 65300
+    10.0.4.1 from 10.0.4.1 (10.255.0.4)
+      Origin IGP, valid, external
+      Last update: Wed Dec  9 04:45:48 2026
+```
+
+The first path came over iBGP from edge1 (`internal`, next hop edge1's loopback at IGP cost 10)
+with `localpref 200`. The second came straight from isp2 over eBGP (`external`). It shows no
+localpref because LOCAL_PREF never crosses an AS border; FRR uses the default 100 for it. Step 1
+already separates them, so FRR names the reason `best (Local Pref)` and never reaches the
+eBGP-over-iBGP step that picked isp2 before. `Not advertised to any peer`: an iBGP-learned path is
+never sent back to iBGP peer edge1, and edge2's export policy towards isp2 lets out only `192.168.1.0/24`.
+
 ## Check your understanding
 
 1. `pe1` learns `172.16.1.1/32` from `ce1` (`172.31.1.1`) over eBGP and sends it to `rr1` over iBGP
@@ -611,6 +730,7 @@ choices:
 
 ## Reference
 
+- [RFC 4271 §4.3](https://www.rfc-editor.org/rfc/rfc4271#section-4.3): path attribute header: flags (Optional, Transitive, Partial, Extended Length), type code, length.
 - [RFC 1771 §3](https://www.rfc-editor.org/rfc/rfc1771#section-3): transit information in interior routers (the origin of synchronization)
 - [RFC 3345 §2.3](https://www.rfc-editor.org/rfc/rfc3345): workarounds for MED-induced route oscillation
 - [RFC 4451 §3.3, §4.1](https://www.rfc-editor.org/rfc/rfc4451): comparing MEDs between ASes

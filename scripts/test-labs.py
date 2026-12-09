@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Acceptance test for labs: deploy, expect EVERY check to fail, apply the solution, expect every check to pass.
 
-    sudo scripts/test-labs.sh [lab ...]      (inside the VM; run by scripts/test-labs.sh)
+    sudo scripts/test-labs.sh [--prefix] [lab ...]      (inside the VM; run by scripts/test-labs.sh)
 
-Each argument is a lab id, a prefix of one (`ospf-adjacencies` tests the whole series), an old id from
-`aliases:`, or a module folder (`06-ospf`). No argument tests every lab. A series runs end to end on one
+Each argument is a lab id, a series id (`ospf-adjacencies` tests the whole series), an old id from
+`aliases:`, or a module folder (`06-ospf`), matched exactly: `bgp-ebgp` does not also test
+`bgp-ebgp-frr` (Gitea #253). With --prefix, an argument also selects every lab, series or module whose
+name starts with it (the old behaviour; `ospf-` tests every OSPF lab). No argument tests every lab. A series runs end to end on one
 deploy: each of its labs must fail at its own start and pass after its own solution.
 
 Every check must fail before the solution, not just one: a check that already passes at the start
@@ -17,7 +19,9 @@ check must pass once it has converged.
 Before judging the start, the run waits up to a minute for the lab's baseline checks to pass, so a lab
 that is still converging isn't mistaken for one whose fault is missing.
 
-Labs start with --keep and only the lab under test is stopped, so several sessions can test at once.
+Only the lab under test is started and stopped; other running labs are left alone. Two sessions can test
+the same lab at once when each sets its own PYITE_LAB_PREFIX (e.g. `sudo -n env PYITE_LAB_PREFIX=fx1
+python3 scripts/test-labs.py <id>`): the lab then runs as fx1--<id> (Gitea #252).
 Environment: SETTLE seconds to wait after a deploy (20), WAIT seconds for checks after solving (180). A check that passes before the solution is looked at again for up to a minute, since a fault can take that long to show on a busy VM.
 
 Output (scripts/review-labs.py reads it): a "===== <id>" block per lab with the check results,
@@ -43,15 +47,16 @@ def labctl(*args: str, quiet: bool = False) -> int:
     return subprocess.run(["labctl", *args], stdout=out, stderr=out).returncode
 
 
-def selected(args: list[str]) -> list[tuple[str, list[core.Lab]]]:
-    """(what to start, its labs in order): a plain lab alone, or a series with its steps."""
+def selected(args: list[str], prefix: bool = False) -> list[tuple[str, list[core.Lab]]]:
+    """(what to start, its labs in order): a plain lab alone, or a series with its steps. An argument
+    names a lab, series, module or alias exactly; with prefix=True, anything starting with it."""
     groups: dict[str, list[core.Lab]] = {}
     for lab in core.all_labs():
         if lab.reading or lab.data.get("builder"):   # reading lessons and builder sandboxes have no tasks to test
             continue
         sid = lab.series["id"] if lab.series else None
         names = [lab.id, sid or "", lab.data.get("module", ""), *(lab.data.get("aliases") or [])]
-        if args and not any(n and n.startswith(a) for a in args for n in names):
+        if args and not any(n and (n.startswith(a) if prefix else n == a) for a in args for n in names):
             continue
         groups.setdefault(sid or lab.id, []).append(lab)
     return list(groups.items())
@@ -115,9 +120,13 @@ def test_one(target: str, lab: core.Lab, step: int | None, settle: int) -> str:
 
 def main() -> int:
     sys.stdout.reconfigure(line_buffering=True)   # keep our lines in order with labctl's own output
-    groups = selected(sys.argv[1:])
+    args = sys.argv[1:]
+    prefix = "--prefix" in args
+    args = [a for a in args if a != "--prefix"]
+    groups = selected(args, prefix)
     if not groups:
-        print(f"no lab matches {' '.join(sys.argv[1:])}")
+        hint = "" if prefix else " exactly (--prefix matches the start of ids)"
+        print(f"no lab matches {' '.join(args)}{hint}")
         return 1
     summary = []
     for target, labs in groups:

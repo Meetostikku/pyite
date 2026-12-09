@@ -24,13 +24,20 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import builder, checkins, conditions, conversations, core, faults, flows, history, levers, measure, packs, peers, progress, resources, runs
+from . import builder, checkins, conditions, conversations, core, exchanges, faults, flows, history, levers, measure, packs, peers, progress, resources, runs
 from .core import LabError
 from . import webproxy   # lab web pages (own listener, own origin)
 from . import pdu        # compact protocol fields of live packets (show cards)
 
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 STATIC = Path(__file__).resolve().parent.parent / "ui"
+# The in-app Help panel reads the guides in docs/: only docs/<name>.md and the images under docs/img and
+# docs/images are served, nothing else from the repository (see Handler._doc).
+DOCS = Path(__file__).resolve().parent.parent.parent / "docs"
+DOC_SEG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")   # no "..", no hidden files, no encoded slashes
+DOC_IMAGE_DIRS = ("img", "images")
+DOC_TYPES = {"md": "text/markdown; charset=utf-8", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg",
+             "gif": "image/gif", "webp": "image/webp", "svg": "image/svg+xml"}
 JOBS: dict[str, dict] = {}   # lab id -> {"action", "state", "log", "started"}
 LOCK = threading.Lock()
 MAX_BODY = 2 * 1024 * 1024   # largest JSON body accepted (a builder save with configs is ~tens of KB)
@@ -38,6 +45,25 @@ MAX_BODY = 2 * 1024 * 1024   # largest JSON body accepted (a builder save with c
 # any other Host are refused, which stops DNS rebinding; see Handler._guard.
 EXTRA_HOSTS = {h.strip().lower() for h in os.environ.get("PYITE_UI_HOSTS", "").split(",") if h.strip()}
 LOOPBACK_HOST = re.compile(r"(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?")   # any port: tunnels and forwards (#40)
+
+
+def doc_file(parts: list[str]) -> Path | None:
+    """The file a /docs/... request may read, or None: docs/<name>.md, or an image under docs/img or
+    docs/images (any depth). Every path segment is a plain name, and the resolved file (symlinks followed)
+    must still sit in that folder, so nothing outside it can be reached."""
+    if not parts or not all(DOC_SEG.fullmatch(p) for p in parts):
+        return None
+    ext = parts[-1].rsplit(".", 1)[-1].lower() if "." in parts[-1] else ""
+    if len(parts) == 1 and ext == "md":
+        base = DOCS.resolve()
+    elif len(parts) >= 2 and parts[0] in DOC_IMAGE_DIRS and ext in DOC_TYPES and ext != "md":
+        base = (DOCS / parts[0]).resolve()
+    else:
+        return None
+    f = DOCS.joinpath(*parts).resolve()
+    if base not in f.parents or not f.is_file():
+        return None
+    return f
 
 
 def _job(lab: core.Lab, action: str, fn):
@@ -72,7 +98,7 @@ def _host(ref: str | None = None) -> dict:
     except (OSError, ValueError):
         pass
     running = core.running_labs()
-    out = {"running": sorted(running), "mem_free_mb": mem.get("MemAvailable"), "mem_total_mb": mem.get("MemTotal"),
+    out = {"running": sorted(core.unscoped(r) for r in running), "mem_free_mb": mem.get("MemAvailable"), "mem_total_mb": mem.get("MemTotal"),
            "size": resources.vm_size(mem.get("MemTotal"))}
     if ref:
         lab = core.find_lab(ref)
@@ -91,15 +117,35 @@ def _internal(e: Exception) -> str:
 def _start(lab: core.Lab, solved: bool, pid: str | None = None, keep_others: bool = False):
     for other in set() if keep_others else core.running_labs() - {lab.clab_name}:
         try:
-            core.destroy(core.find_lab(other))
+            core.destroy(core.find_lab(core.unscoped(other)))
+            progress.run_stopped(other)
         except LabError:
             pass
     out = core.start(lab)
+    progress.run_started(pid, lab.id, lab.clab_name)   # lab time: running from now (progress.py)
     for lid in out:                       # a series moved past these labs by applying their solutions
         progress.passed(pid, lid)
     if solved:
         core.solve(lab)
     return out
+
+
+def _lab_list() -> list[dict]:
+    """Every lab's summary with its task count, in core.all_labs() order."""
+    return [{**l.summary(), "tasks": len(progress.lab_tasks(l.data.get("checks") or []))} for l in core.all_labs()]
+
+
+def _time_keeper():
+    """Lab time (progress.py): every minute, match the open runs against the topologies really up, so a
+    lab stopped outside the UI (labctl stop, a crash) stops counting. At start too: after a VM restart
+    nothing is up and every open run ends."""
+    while True:
+        try:
+            if progress.has_open():
+                progress.reconcile(core.running_labs())
+        except Exception as e:   # never let one bad pass stop the keeper
+            _internal(e)
+        time.sleep(60)
 
 
 def lab_detail(lab: core.Lab) -> dict:
@@ -110,6 +156,7 @@ def lab_detail(lab: core.Lab) -> dict:
         "readme": lab.readme(),
         "running": core.is_running(lab),
         "topo_up": core.topo_up(lab),
+        "container_prefix": f"{core.PREFIX}-{lab.clab_name}-",   # + node = its container (a series shares one, #255)
         "series_at": core.series_step(lab) if lab.series else None,
         "job": JOBS.get(lab.id),
         "nodes": [{"id": n, "kind": s["kind"], "label": s.get("label", ""), "level": s.get("level", 1),
@@ -201,6 +248,8 @@ class Handler(BaseHTTPRequestHandler):
         - POSTs must be JSON, which a plain HTML form cannot send.
         Command-line clients (curl) send no Origin and pass, as long as they use the right Host.
         """
+        if len(getattr(self.headers, "get_all", lambda _k: None)("Host") or []) > 1:   # RFC 9112 §3.2: more than one Host is a bad request
+            return "more than one Host header"
         host = (self.headers.get("Host") or "").strip().lower()
         if not self._host_ok(host):
             return f"host {host or '(none)'} not allowed"
@@ -240,8 +289,25 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _doc(self, parts: list[str]):
+        f = doc_file(parts)
+        if f is None:
+            return self._json({"error": "not found"}, 404)
+        body = f.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", DOC_TYPES[f.suffix[1:].lower()])
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        # opened on their own (an SVG in a tab), these files may not run scripts or load anything
+        self.send_header("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'")
+        self.end_headers()
+        self.wfile.write(body)
+
     def _body(self, limit: int = MAX_BODY) -> dict:
-        n = int(self.headers.get("Content-Length") or 0)
+        raw = (self.headers.get("Content-Length") or "0").strip()
+        if not raw.isdigit():   # negative or garbage: rfile.read(-1) would read until the client closes (Gitea #81)
+            raise LabError("bad Content-Length")
+        n = int(raw)
         if n > limit:
             raise LabError(f"request body over {limit // 1024} KB")
         return json.loads(self.rfile.read(n) or b"{}") if n else {}
@@ -358,7 +424,8 @@ class Handler(BaseHTTPRequestHandler):
     # ---- routing
     def _profiles(self, method, rest):
         """/api/profiles (GET list, POST {name} creates), /api/profiles/<id> (GET progress, POST {name}
-        renames, POST {lab_mode: mixed|frr} sets the lab versions shown), /api/profiles/<id>/delete, /api/profiles/<id>/labs/<lab> (POST {action: open|done|undone})."""
+        renames, POST {lab_mode: mixed|frr} sets the lab versions shown), /api/profiles/<id>/delete, /api/profiles/<id>/dashboard (GET: the home page's numbers),
+        /api/profiles/<id>/labs/<lab> (POST {action: open|done|undone}, or {action: beat, secs, tz})."""
         if not rest:
             if method == "GET":
                 return self._json(progress.listing())
@@ -371,17 +438,23 @@ class Handler(BaseHTTPRequestHandler):
             if "lab_mode" in b:
                 return self._json(progress.set_mode(pid, b["lab_mode"]))
             return self._json(progress.rename(pid, b.get("name")))
+        if method == "GET" and rest[1:] == ["dashboard"]:
+            mode = "frr" if "srl" in core.kinds_off() else None
+            return self._json(progress.dashboard(pid, _lab_list(), mode))
         if method == "POST" and rest[1:] == ["delete"]:
             return self._json(progress.delete(pid))
         if method == "POST" and len(rest) == 3 and rest[1] == "labs":
             progress.get(pid)                           # 400 for an unknown profile
             lab = core.find_lab(rest[2])
-            act = self._body().get("action")
+            b = self._body()
+            act = b.get("action")
             if act == "open":
                 return self._json(progress.opened(pid, lab.id) or {})
             if act in ("done", "undone"):
                 return self._json(progress.mark(pid, lab.id, act == "done") or {})
-            raise LabError("action must be open, done or undone")
+            if act == "beat":   # the lab page's active-time heartbeat
+                return self._json(progress.beat(pid, lab.id, b.get("secs"), b.get("tz")))
+            raise LabError("action must be open, done, undone or beat")
         return self._json({"error": "not found"}, 404)
 
     def _checkins(self, method, rest):
@@ -474,14 +547,18 @@ class Handler(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         parts = [p for p in u.path.split("/") if p]
         try:
+            if method == "GET" and parts and parts[0] == "docs":
+                return self._doc(parts[1:])
             if method == "GET" and (not parts or parts[0] != "api"):
                 return self._static("/".join(parts) or "index.html")
             if parts == ["api", "labs"]:
                 running, fp = core.running_labs(), resources._footprint()
-                return self._json([{**l.summary(), "running": core.is_running(l, running), **resources.lab_size(l, fp),
-                                    "tasks": len(progress.lab_tasks(l.data.get("checks") or []))} for l in core.all_labs()])
+                return self._json([{**l, "running": core.is_running(lab, running), **resources.lab_size(lab, fp)}
+                                   for lab, l in zip(core.all_labs(), _lab_list())])
             if parts == ["api", "install"] and method == "GET":   # what this install leaves out (--no-srlinux)
                 return self._json({"kinds_off": sorted(core.kinds_off())})
+            if parts == ["api", "docs"] and method == "GET":   # the guides the Help panel can show
+                return self._json(sorted(f.name for f in DOCS.glob("*.md") if doc_file([f.name])))
             if parts == ["api", "areas"]:
                 return self._json(core.areas())
             if parts[:2] == ["api", "profiles"]:
@@ -525,6 +602,7 @@ class Handler(BaseHTTPRequestHandler):
                 faults.clear(lab)
                 flows.stop(lab.id)
                 runs.stop_lab(lab.id)
+                progress.run_stopped(lab.clab_name)
                 _job(lab, "stop", lambda: core.destroy(lab))
                 return self._json({"ok": True})
             if method == "POST" and action == "reset":
@@ -535,6 +613,8 @@ class Handler(BaseHTTPRequestHandler):
                 runs.stop_lab(lab.id)
                 def work():
                     applied = core.reset(lab)
+                    if pid:
+                        progress.run_started(pid, lab.id, lab.clab_name)
                     for lid in applied:
                         progress.passed(pid, lid)
                     return "reapplied: " + ", ".join(applied) if applied else "redeployed"
@@ -627,6 +707,10 @@ class Handler(BaseHTTPRequestHandler):
                         return self._json(measure.start(lab, self._body().get("values") or {}))
                     except ValueError as e:
                         raise LabError(str(e))
+            if method == "GET" and action == "exchanges":   # a protocol's exchanges as a ladder (views: timeline: arp, …)
+                if core.topo_up(lab):
+                    history.ensure(lab)
+                return self._json(exchanges.exchanges(lab, q.get("proto") or "", int(q.get("window") or exchanges.WINDOW)))
             if method == "GET" and action == "connections":
                 if core.topo_up(lab):
                     history.ensure(lab)
@@ -709,6 +793,7 @@ def _reap_orphan_captures():
 def serve(host: str, port: int):
     core.require_root()
     _reap_orphan_captures()
+    threading.Thread(target=_time_keeper, daemon=True).start()
     httpd = ThreadingHTTPServer((host, port), Handler)
     httpd.daemon_threads = True
     print(f"PYITE UI on http://{host}:{port}  (from the Mac: http://localhost:{port})")

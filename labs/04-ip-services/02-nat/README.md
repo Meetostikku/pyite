@@ -45,7 +45,8 @@ conversation. A laptop opening a web page picks a random **ephemeral** source po
 
 ```figure
 type: header
-title: IPv4 header (RFC 791), with fields rewritten by NAT highlighted
+title: IPv4 header, with fields rewritten by NAT highlighted
+note: "Layout from RFC 791."
 fields:
   - {name: Version, short: Ver, bits: 4, value: 4, about: "IP version (4 for IPv4)"}
   - {name: Internet Header Length, short: IHL, bits: 4, about: "Header length in 32-bit words (5 = 20 bytes)"}
@@ -66,7 +67,8 @@ fields:
 
 ```figure
 type: header
-title: TCP header (RFC 9293), with fields rewritten by NAT highlighted
+title: TCP header, with fields rewritten by NAT highlighted
+note: "Layout from RFC 9293."
 fields:
   - {name: Source Port, bits: 16, highlight: true, about: "Sender's port; rewritten by PAT when needed"}
   - {name: Destination Port, bits: 16, highlight: true, about: "Receiver's port; rewritten by port forwarding"}
@@ -97,7 +99,7 @@ but a box that forgot would produce packets every receiver throws away.
 | Kind | Rewrites | Who starts the conversation | In this lab |
 |---|---|---|---|
 | Source NAT (SNAT) | the source address, as packets leave | inside | Task 1 |
-| Port Address Translation (PAT), also Network Address and Port Translation (NAPT), Request for Comments (RFC) 3022 §2.2 | the source address, and the port when it must | inside | Task 1 |
+| Port Address Translation (PAT), also Network Address Port Translation (NAPT), Request for Comments (RFC) 3022 §2.2 | the source address, and the port when it must | inside | Task 1 |
 | Destination NAT (DNAT) | the destination address, as packets arrive | outside | Task 2 |
 | Static NAT | both, one address for one address, always | either side | Task 2 |
 | Port forward | the destination address and port, for one port only | outside | Task 3 |

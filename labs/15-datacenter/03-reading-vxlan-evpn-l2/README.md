@@ -60,7 +60,8 @@ block-beta
 
 ```figure
 type: header
-title: VXLAN header (RFC 7348 §5), carrying VNI 10010
+title: VXLAN header, carrying VNI 10010
+note: "Layout from RFC 7348 §5."
 fields:
   - {name: Reserved flags, short: R, bits: 4, about: "Reserved flag bits, sent as zero"}
   - {name: I flag, short: I, bits: 1, value: 1, about: "Set to 1 when the VNI field is valid"}
@@ -350,7 +351,8 @@ sequenceDiagram
 
 ```figure
 type: header
-title: EVPN Route Type 3, Inclusive Multicast Ethernet Tag (RFC 7432 §7.3), from leaf1
+title: EVPN Route Type 3, Inclusive Multicast Ethernet Tag, from leaf1
+note: "Layout from RFC 7432 §7.3."
 fields:
   - {name: Route Type, bits: 8, value: 3, about: "Which kind of EVPN route this is"}
   - {name: Length, bits: 8, value: 17, about: "Size in bytes of the route-specific fields that follow"}
@@ -438,7 +440,8 @@ When `h1` sends that ARP request on `leaf1`, `leaf1` learns `h1`'s MAC address l
 
 ```figure
 type: header
-title: EVPN Route Type 2, MAC/IP Advertisement (RFC 7432 §7.2), from leaf1 for h1
+title: EVPN Route Type 2, MAC/IP Advertisement, from leaf1 for h1
+note: "Layout from RFC 7432 §7.2."
 fields:
   - {name: Route Type, bits: 8, value: 2, about: "Which kind of EVPN route this is"}
   - {name: Length, bits: 8, about: "Size in bytes of the route-specific fields that follow"}
@@ -568,6 +571,67 @@ choices:
     why: "A single-homed MAC has one location; sharing it across both would send half the traffic to the old rack."
 ```
 
+## Seen in a running lab
+
+In `dc-evpn-vxlan-l2-route-type-2-forwarding`, after `h1` (`192.168.10.10` on `leaf1`) pings `h2`
+(`192.168.10.20` on `leaf2`), a capture on `spine1`'s link to `leaf1` shows the echo request and
+reply in their VXLAN envelopes:
+
+```text
+$ labctl capture -c 2 dc-evpn-vxlan-l2-route-type-2-forwarding spine1 e1-1 "udp port 4789"
+...
+22:31:52.526792 1a:41:02:ff:00:01 > 1a:35:04:ff:00:01, ethertype IPv4 (0x0800), length 148: (tos 0x0, ttl 255, id 11, offset 0, flags [DF], proto UDP (17), length 134)
+    10.255.0.11.65509 > 10.255.0.12.4789: VXLAN, flags [I] (0x08), vni 10010
+aa:c1:ab:6d:d4:e3 > aa:c1:ab:19:17:7b, ethertype IPv4 (0x0800), length 98: (tos 0x0, ttl 64, id 64712, offset 0, flags [DF], proto ICMP (1), length 84)
+    192.168.10.10 > 192.168.10.20: ICMP echo request, id 5242, seq 1, length 64
+22:31:52.527201 1a:35:04:ff:00:01 > 1a:41:02:ff:00:01, ethertype IPv4 (0x0800), length 148: (tos 0x0, ttl 254, id 10, offset 0, flags [DF], proto UDP (17), length 134)
+    10.255.0.12.60261 > 10.255.0.11.4789: VXLAN, flags [I] (0x08), vni 10010
+aa:c1:ab:19:17:7b > aa:c1:ab:6d:d4:e3, ethertype IPv4 (0x0800), length 98: (tos 0x0, ttl 64, id 42268, offset 0, flags [none], proto ICMP (1), length 84)
+    192.168.10.20 > 192.168.10.10: ICMP echo reply, id 5242, seq 1, length 64
+```
+
+Each packet prints as two layers. The outer one runs between the VTEP loopbacks `10.255.0.11` and
+`10.255.0.12`, to UDP port `4789`, from a source port the sending leaf picked (`65509` one way,
+`60261` the other). `flags [I] (0x08), vni 10010` is the VXLAN header. Inside is `h1`'s untouched
+Ethernet frame, 98 bytes. The outer frame is 148 bytes: 98 + 14 + 20 + 8 + 8, the 50 bytes of
+overhead this lesson counts. Both packets crossed `spine1`; in this run neither went through `spine2`.
+
+On `leaf1`, the EVPN routes and the MAC table show where that forwarding came from (trimmed):
+
+```text
+A:leaf1# show network-instance default protocols bgp routes evpn route-type summary
+...
+Type 2 MAC-IP Advertisement Routes
+...
+| u*>   | 10.255.0.12:10   | 0         | AA:C1:AB:19:17:7 | 0.0.0.0          | 10.255.0.1       | 0     | 10.255.0.12      | 10010            | 00:00:00:00:00:00:00:00:00:00 | -                |
+|       |                  |           | B                |                  |                  |       |                  |                  |                               |                  |
+| *     | 10.255.0.12:10   | 0         | AA:C1:AB:19:17:7 | 0.0.0.0          | 10.255.0.2       | 0     | 10.255.0.12      | 10010            | 00:00:00:00:00:00:00:00:00:00 | -                |
+|       |                  |           | B                |                  |                  |       |                  |                  |                               |                  |
+...
+Type 3 Inclusive Multicast Ethernet Tag Routes
+...
+| u*>    | 10.255.0.12:10                                | 0          | 10.255.0.12         | 10.255.0.1                                    | 0      | 10.255.0.12                                   |
+| *      | 10.255.0.12:10                                | 0          | 10.255.0.12         | 10.255.0.2                                    | 0      | 10.255.0.12                                   |
+...
+A:leaf1# show network-instance tenant-a bridge-table mac-table all
+...
+| AA:C1:AB:19:17:7B  | vxlan-interface:vxlan1.10 vtep:10.255.0.12 vni:10010    | 8384148359 | evpn            | true    | N/A    | 2026-12-09T04:30:29.000Z                                |
+| AA:C1:AB:6D:D4:E3  | ethernet-1/3.0                                          | 5          | learnt          | true    | 300    | 2026-12-09T04:30:27.000Z                                |
+...
+A:leaf1# show tunnel-interface vxlan1 vxlan-interface bridge-table multicast-destinations destination
+...
+| 10.255.0.12  | 10010      | 8384148359        | BUM                  | up                 |
+```
+
+`leaf2` originated one Route Type 2 for `h2`'s MAC (RD `10.255.0.12:10`, next hop `10.255.0.12`,
+label `10010`, the VNI) and one Route Type 3. `leaf1` hears each twice, once through each spine
+(`neighbor 10.255.0.1` and `10.255.0.2`), and uses one (`u*>`). The IP column is `0.0.0.0`: this
+Layer 2-only service advertises the MAC without an IP. The all-zero ESI means a single-homed host.
+In the MAC table, `h1`'s MAC is `learnt` on the local port with a 300-second ageing timer, while `h2`'s is
+type `evpn`, installed from the route with no ageing (`N/A`) and pointing at the VTEP and VNI.
+The Route Type 3 built the flooding list: one ingress replication destination, `10.255.0.12`, for
+broadcast, unknown unicast and multicast (BUM) traffic.
+
 ## What goes wrong and how you'd see it
 
 | Symptom | Likely cause | What to check |
@@ -617,7 +681,7 @@ choices:
 - `dc-evpn-vxlan-l2-vxlan-mac-vrf`: building `vxlan1.10` (VNI `10010`) and `mac-vrf tenant-a`.
 - `dc-evpn-vxlan-l2-route-type-3-imet`: originating EVPN Route Type 3 (IMET) and inspecting the RD and Route Target.
 - `dc-evpn-vxlan-l2-route-type-2-forwarding`: populating the flood list, watching Route Type 2 MAC advertisements, and capturing VXLAN UDP/4789 packets.
-- `dc-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `dc-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 

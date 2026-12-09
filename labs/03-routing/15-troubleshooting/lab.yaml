@@ -6,7 +6,7 @@ summary: Work four tickets across a head office, its core and a branch joined by
 objectives:
   - Work from a symptom to the router and the setting behind it, one hop at a time
   - Read VRRP state on both gateways and say whether they agree who is master
-  - Explain why a route is in the table but not used, from its distance and its next hop
+  - Explain which route to a prefix a router uses, and why traffic takes the path it does
   - Find a path that carries small packets but not large ones, and fix it on the routers you manage
   - Confirm each fix from the user's point of view
 

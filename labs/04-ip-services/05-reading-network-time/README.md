@@ -239,6 +239,30 @@ NTP (Request for Comments, RFC, 5905) runs over the User Datagram Protocol (UDP)
 A lower stratum isn't necessarily more accurate, only closer to a reference; a nearby stratum 3
 server can beat a distant stratum 1.
 
+Every NTP message, request or reply, has the same 48-byte layout (RFC 5905 §7.3). The four
+timestamps of the exchange travel in the last four fields: a reply carries the client's t1 back in
+the Origin Timestamp, and adds t2 and t3. The fold below explains each field.
+
+```figure
+type: header
+title: NTP packet header, a server reply
+note: "Layout from RFC 5905 §7.3."
+fields:
+  - {name: Leap Indicator, short: LI, bits: 2, value: 0, about: "warns of a leap second at the end of today"}
+  - {name: Version, short: VN, bits: 3, value: 4}
+  - {name: Mode, bits: 3, value: 4, about: "3 client, 4 server"}
+  - {name: Stratum, bits: 8, value: 2, about: "the sender's distance from a reference clock"}
+  - {name: Poll, bits: 8, value: 6, about: "log2 of the poll interval: 6 is 64 s"}
+  - {name: Precision, bits: 8, about: "log2 of the sender's clock resolution"}
+  - {name: Root Delay, bits: 32, about: "round trip to the stratum 1 source"}
+  - {name: Root Dispersion, bits: 32, about: "error budget to the stratum 1 source"}
+  - {name: Reference ID, bits: 32, about: "the sender's own server, or a code such as GPS"}
+  - {name: Reference Timestamp, bits: 64, about: "when the sender's clock was last set"}
+  - {name: Origin Timestamp, bits: 64, highlight: true, about: "t1, echoed back from the request"}
+  - {name: Receive Timestamp, bits: 64, highlight: true, about: "t2, request arrived at the server"}
+  - {name: Transmit Timestamp, bits: 64, about: "t3, reply left the server"}
+```
+
 <details class="deeper"><summary>Going deeper: the 48-byte NTP packet</summary>
 
 Every NTP request and reply is the same 48-byte structure (RFC 5905 §7.3), sent over UDP port 123:
@@ -763,6 +787,111 @@ choices:
     why: "Every clock reruns the comparison on every Announce; there's no incumbency."
 ```
 
+## Seen in a running lab
+
+In `services-device-management`, r1 (SR Linux) takes its time from the NTP server on `noc`
+(`192.168.2.10`), which runs chrony. The server's view lists r1 as a client and counts its requests,
+r1's own state shows the server's stratum and poll interval, and a capture shows one request and its
+reply with the timestamps this lesson explains. Captured a minute after the lab's NTP task:
+
+```text
+noc# chronyc -n clients
+Hostname                      NTP   Drop Int IntL Last     Cmd   Drop Int  Last
+===============================================================================
+192.168.2.1                     4      0   1   -    53       0      0   -     -
+noc# chronyc tracking
+Reference ID    : 7F7F0101 ()
+Stratum         : 8
+...
+System time     : 0.000000000 seconds fast of NTP time
+...
+Root delay      : 0.000000000 seconds
+Root dispersion : 0.000000000 seconds
+...
+r1# info from state / system ntp
+    admin-state enable
+    oper-state up
+    synchronized 192.168.2.10
+    ...
+    server 192.168.2.10 {
+        iburst true
+        ...
+        stratum 8
+        ...
+        poll-interval 64
+    }
+noc# tcpdump -nni eth1 -vv udp port 123
+04:41:32.215364 IP (tos 0x88, ttl 64, id 35105, offset 0, flags [DF], proto UDP (17), length 76)
+    192.168.2.1.46392 > 192.168.2.10.123: [udp sum ok] NTPv4, Client, length 48
+	Leap indicator:  (0), Stratum 0 (unspecified), poll 6 (64s), precision 32
+	Root Delay: 0.000000, Root dispersion: 0.000000, Reference-ID: (unspec)
+	  Reference Timestamp:  0.000000000
+	  Originator Timestamp: 0.000000000
+	  Receive Timestamp:    0.000000000
+	  Transmit Timestamp:   556835758.443520219 (1917-08-24T20:35:58Z)
+	...
+04:41:32.215441 IP (tos 0x0, ttl 64, id 28812, offset 0, flags [DF], proto UDP (17), length 76)
+    192.168.2.10.123 > 192.168.2.1.46392: [udp sum ok] NTPv4, Server, length 48
+	Leap indicator:  (0), Stratum 8 (secondary reference), poll 6 (64s), precision -25
+	Root Delay: 0.000000, Root dispersion: 0.000000, Reference-ID: 0x7f7f0101
+	  Reference Timestamp:  4005780091.071050709 (2026-12-09T04:41:31Z)
+	  Originator Timestamp: 556835758.443520219 (1917-08-24T20:35:58Z)
+	  Receive Timestamp:    4005780092.215364390 (2026-12-09T04:41:32Z)
+	  Transmit Timestamp:   4005780092.215421879 (2026-12-09T04:41:32Z)
+	...
+```
+
+On noc, r1 (`192.168.2.1`, its address on this LAN) has sent 4 NTP packets, on average 2^1 = 2
+seconds apart (the `Int` column is a power of two): that is the `iburst` start, a quick burst
+instead of one packet per poll. noc itself isn't synchronised to any server. Its reference ID
+`7F7F0101` is `127.127.1.1` in hex, and it serves its own clock at stratum 8 (`local stratum 8` in its
+configuration), so its offset, root delay and root dispersion are all zero. r1 reports itself
+synchronised to noc at stratum 8, polling every 64 seconds.
+
+In the capture, the client request (mode Client) has stratum 0 and every timestamp zero except the
+Transmit Timestamp, and even that is no real time (it decodes to 1917). r1's NTP client, chrony,
+doesn't reveal its own clock in requests; it sends a random number there and remembers its real send
+time (t1) itself. The server copies that number into the reply's Originator Timestamp, which lets
+the client match reply to request. The reply's Receive Timestamp is t2 and its Transmit Timestamp
+t3: 57 microseconds apart (`.215364` to `.215421`), the time noc took to answer. The client notes
+t4 when the reply arrives, and has all four timestamps for the delay and offset sums.
+
+In `services-ptp`, `ptp4l` logs, for each Sync it uses, the offset it measured from its master and the
+mean path delay, the two outputs of the four-timestamp sum. Captured on c3 after the lab's Task 4,
+which makes c2 a boundary clock that c3 can follow:
+
+```text
+c3# cat /var/log/ptp4l.log
+ptp4l[84590.662]: port 1 (eth1): INITIALIZING to LISTENING on INIT_COMPLETE
+...
+ptp4l[84596.707]: selected local clock aac1ab.fffe.0049ee as best master
+ptp4l[84636.143]: port 1 (eth1): new foreign master aac1ab.fffe.975371-2
+ptp4l[84640.143]: selected best master clock aac1ab.fffe.6ed2b3
+ptp4l[84640.143]: foreign master not using PTP timescale
+ptp4l[84640.143]: port 1 (eth1): LISTENING to UNCALIBRATED on RS_SLAVE
+ptp4l[84641.142]: port 1 (eth1): UNCALIBRATED to SLAVE on MASTER_CLOCK_SELECTED
+ptp4l[84643.143]: master offset        458 s2 freq    +145 path delay       833
+ptp4l[84645.143]: master offset        344 s2 freq      +0 path delay       948
+ptp4l[84647.143]: master offset        448 s2 freq    +104 path delay      1052
+ptp4l[84649.143]: master offset        376 s2 freq     -41 path delay      1041
+ptp4l[84651.144]: master offset        407 s2 freq     +20 path delay      1051
+...
+```
+
+The state lines tell the story. c3's port starts `LISTENING`, and with no one else to hear, c3 picks
+its own clock as best master. Once c2 starts sending Announce messages, c3 hears a "foreign master"
+(c2's clock ID, port 2), runs the best master comparison and selects the grandmaster that c2 passes
+on (`...6ed2b3`, not c2's own ID: a boundary clock relays the grandmaster's identity). The port moves
+to `UNCALIBRATED` and, a second later, `SLAVE`.
+
+From then on each line is one measurement, here every
+two seconds: `master offset` in nanoseconds, the servo state (`s2`, locked), the frequency correction
+the servo asks for in parts per billion, and the mean `path delay` in nanoseconds, about one
+microsecond on this virtual cable. The offsets wander by hundreds of nanoseconds even though, as the
+lab's caveat says, every node shares one Linux clock and the true offset is zero: that wander is
+timestamping noise from software timestamps in containers, and because the clock is shared, ptp4l
+measures it but never corrects anything.
+
 ## Check your understanding
 
 1. t1 = 50.000, t2 = 50.020, t3 = 50.021, t4 = 50.011 (seconds, NTP-style). What are the delay
@@ -815,6 +944,7 @@ choices:
 
 ## Reference
 
+- [RFC 5905 §7.3](https://www.rfc-editor.org/rfc/rfc5905#section-7.3): the NTP packet header (figure)
 - [RFC 5905](https://www.rfc-editor.org/rfc/rfc5905): NTP version 4: strata, timestamps, the offset and delay (§8), poll intervals, clock filter and selection
 - [RFC 8915](https://www.rfc-editor.org/rfc/rfc8915): Network Time Security
 - [chrony documentation](https://chrony-project.org/doc/4.5/chrony.conf.html): `iburst`, `makestep`, slewing and stepping
@@ -829,5 +959,6 @@ choices:
 - [Google Public NTP, leap smear](https://developers.google.com/time/smear): the 24-hour linear smear
 - [LWN, Leaping seconds and looping servers](https://lwn.net/Articles/504744/) (2012): Linux busy loops after the June 2012 leap second
 - [ntpd documentation](https://www.ntp.org/documentation/4.2.8-series/ntpd/): 128 ms step threshold; [RFC 5905 §11.3](https://www.rfc-editor.org/rfc/rfc5905#section-11.3): the 1,000 s panic threshold
-- [chronyc(1)](https://chrony-project.org/doc/4.5/chronyc.html): `makestep`, source states
+- [chronyc(1)](https://chrony-project.org/doc/4.5/chronyc.html): `makestep`, source states; `clients` (the `Int` column is a power of two in seconds) and `tracking` (the reference ID of an IPv4 source is its address)
+- [chrony news, release 2.3](https://chrony-project.org/news.html): "Don't reveal local time and synchronisation state in client packets" (the random Transmit Timestamp in r1's requests)
 - [ptp4l(8)](https://linuxptp.nwtime.org/documentation/ptp4l/): servo and step-threshold options

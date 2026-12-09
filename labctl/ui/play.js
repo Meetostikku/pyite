@@ -118,12 +118,12 @@ async function playLab() {
   if (lab.troubleshooting) return alert("Troubleshooting labs aren't played: playing the fixes would give the tickets away.");
   const bar = document.createElement("div"); bar.id = "player";
   bar.innerHTML = `<div class="pcap" aria-live="polite"></div>
-    <div class="pctl"><button class="icon pprev" title="Previous step">◀◀</button><button class="icon ptog primary" title="Pause">❚❚</button>
-    <button class="icon pnext" title="Next step">▶▶</button><span class="pstep muted"></span>
+    <div class="pctl"><button class="icon pprev" aria-label="Previous step" data-tip>◀◀</button><button class="icon ptog primary" aria-label="Pause" data-tip>❚❚</button>
+    <button class="icon pnext" aria-label="Next step" data-tip>▶▶</button><span class="pstep muted"></span>
     <input class="pscrub" type="range" min="1" max="${steps.length}" value="1" title="Jump to a step">
     <select class="pspeed" title="Speed"><option value="0.85">0.85×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select>
-    <button class="icon pvoice" title="Mute (captions stay)">🔊</button><button class="icon pcc on" title="Captions">CC</button>
-    <button class="icon pclose" title="Stop playing">✕</button></div>`;
+    <button class="icon pvoice" aria-label="Mute (captions stay)" data-tip>🔊</button><button class="icon pcc on" aria-label="Captions on or off" aria-pressed="true" data-tip>CC</button>
+    <button class="icon pclose" aria-label="Stop playing" data-tip>✕</button></div>`;
   $(".app").appendChild(bar);
   const p = player = {steps, i: 0, playing: true, voice: true, speed: 1, cc: true, bar, gen: 0, timer: 0, done: new Set()};
   const cap = $(".pcap", bar);
@@ -134,8 +134,8 @@ async function playLab() {
   $(".pnext", bar).onclick = () => go(Math.min(steps.length - 1, p.i + 1));
   $(".pscrub", bar).oninput = e => go(+e.target.value - 1);
   $(".pspeed", bar).onchange = e => { p.speed = +e.target.value; restart(); };
-  $(".pvoice", bar).onclick = e => { p.voice = !p.voice; e.target.textContent = p.voice ? "🔊" : "🔇"; e.target.title = p.voice ? "Mute (captions stay)" : "Unmute"; restart(); };
-  $(".pcc", bar).onclick = e => { p.cc = !p.cc; e.target.classList.toggle("on", p.cc); caption(cap.textContent); };
+  $(".pvoice", bar).onclick = e => { p.voice = !p.voice; e.target.textContent = p.voice ? "🔊" : "🔇"; e.target.setAttribute("aria-label", p.voice ? "Mute (captions stay)" : "Unmute"); restart(); };
+  $(".pcc", bar).onclick = e => { p.cc = !p.cc; e.target.classList.toggle("on", p.cc); e.target.setAttribute("aria-pressed", String(p.cc)); caption(cap.textContent); };
   $(".pclose", bar).onclick = stopPlay;
   p.key = e => { if (e.key === "Escape" && !document.querySelector(".qover")) stopPlay(); };
   document.addEventListener("keydown", p.key);
@@ -152,8 +152,8 @@ async function playLab() {
   p.ready = true;
   run(p.gen);
 
-  function pause() { p.playing = false; p.gen++; hush(p); $(".ptog", bar).textContent = "▶"; $(".ptog", bar).title = "Play"; }
-  function resume() { p.playing = true; $(".ptog", bar).textContent = "❚❚"; $(".ptog", bar).title = "Pause"; run(++p.gen); }
+  function pause() { p.playing = false; p.gen++; hush(p); $(".ptog", bar).textContent = "▶"; $(".ptog", bar).setAttribute("aria-label", "Play"); }
+  function resume() { p.playing = true; $(".ptog", bar).textContent = "❚❚"; $(".ptog", bar).setAttribute("aria-label", "Pause"); run(++p.gen); }
   function restart() { if (p.playing) { p.gen++; hush(p); run(p.gen); } }
   function go(i) { p.gen++; hush(p); p.i = i; p.sent = 0; mark(); if (p.playing) run(p.gen); else caption(steps[i].title || ""); }
   function mark() { mark2(p); }

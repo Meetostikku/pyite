@@ -39,7 +39,8 @@ flowchart LR
 
 ```figure
 type: header
-title: SRv6 L3 Service TLV, Type 5 (RFC 9252 §2), inside the BGP Prefix-SID attribute (Type 40)
+title: SRv6 L3 Service TLV, Type 5, inside the BGP Prefix-SID attribute (Type 40)
+note: "Layout from RFC 9252 §2."
 fields:
   - {name: Type, bits: 8, value: 5, highlight: true, about: "5 means SRv6 L3 Service"}
   - {name: Length, bits: 16, about: "Length of the rest of the TLV in bytes"}

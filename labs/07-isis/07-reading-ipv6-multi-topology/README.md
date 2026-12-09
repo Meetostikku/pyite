@@ -55,7 +55,8 @@ choices:
 
 ```figure
 type: header
-title: "TLV 236 IPv6 Reachability (RFC 5308 §2), one prefix entry"
+title: "TLV 236 IPv6 Reachability, one prefix entry"
+note: "Layout from RFC 5308 §2."
 fields:
   - {name: "Type", bits: 8, value: "236"}
   - {name: "Length", bits: 8, about: "Bytes of value that follow; the prefix entry below can repeat"}
@@ -69,6 +70,10 @@ fields:
   - {name: "Sub-TLVs Length", bits: 8, about: "Present only when Sub-TLVs Present is 1"}
   - {name: "Sub-TLVs", bytes: var, about: "Optional extra attributes of the prefix"}
 ```
+
+**What a real single-topology Hello carries.** We captured the `r3`–`r4` link in `isis-ipv6-multi-topology-multi-topology-mt2` before its tasks, with `tcpdump -vvv` on `r4`'s `eth2`. FRR `r4`'s point-to-point Hello (89 bytes; the lab turns Hello padding off) carried, in this order: TLV 129 with `cc 8e` (IPv4 and IPv6), TLV 1 with area `49.0001`, TLV 240 (the point-to-point adjacency state, `Up`, with both circuit IDs), TLV 132 with its IPv4 address `10.0.4.1`, TLV 232 with exactly one address, its link-local `fe80::a8c1:abff:fe0d:be58`, and a TLV 233 holding `2001:db8:0:4::1`. TLV 233 is the IPv6 Global Interface Address from RFC 6119 §4.5, meant for IPv6 traffic engineering; the capture tool printed it as "unknown TLV". SR Linux `r3`'s Hello (71 bytes) carried the same TLVs in a different order, with its own link-local `fe80::18dc:4ff:feff:2` in TLV 232, and no TLV 233.
+
+Order doesn't matter in IS-IS: a receiver reads TLVs by type. In `r4`'s LSP (`show isis database detail r4.00-00`), the IPv6 prefixes appear as `IPv6 Reachability`, FRR's name for TLV 236 entries, next to the IPv4 `Extended IP Reachability` (TLV 135) entries, all hanging off the same two `Extended Reachability` (TLV 22) neighbors.
 
 <details class="deeper"><summary>Going deeper: the RFC 5308 TLVs, bit by bit</summary>
 
@@ -181,7 +186,8 @@ choices:
 
 ```figure
 type: header
-title: "TLV 222 MT Intermediate Systems (RFC 5120 §7.2), one neighbor entry"
+title: "TLV 222 MT Intermediate Systems, one neighbor entry"
+note: "Layout from RFC 5120 §7.2."
 fields:
   - {name: "Type", bits: 8, value: "222"}
   - {name: "Length", bits: 8, about: "Bytes of value that follow; the neighbor entry below can repeat"}
@@ -205,6 +211,16 @@ fields:
 Back in our diamond, once `r1`, `r3`, and `r4` enable MT-ID 2:
 - **MT-ID 0 SPF** sees all four routers (`r1–r2–r4` cost `20` vs `r1–r3–r4` cost `60`) and keeps IPv4 on the cheap north path via `r2`.
 - **MT-ID 2 SPF** sees only TLV 222 edges (`r1–r3–r4`). `r2` never advertises TLV 229 for MT-ID 2, so `r2` does not even exist in the IPv6 graph. IPv6 routes cleanly across `r3` with zero blackholes.
+
+**Watching the switch on the wire.** In the same lab we enabled Multi-Topology on SR Linux `r1`, then `r3`, then FRR `r4`, capturing on `r3`–`r4` the whole time. Every router that switched began each Hello and its LSP fragment 0 with TLV 229, length 4: two 2-byte entries, `IPv4 unicast Topology (0x000)` and `IPv6 unicast Topology (0x002)`, flags clear. Both implementations list MT-ID 0 explicitly, as RFC 5120 §7.1 requires of any router that sends TLV 229 at all. The LSPs then show the both-ends rule at work:
+
+| LSP (sequence) | TLV 22 neighbors | TLV 222 (MT-ID 2) neighbors | IPv6 prefixes in |
+|---|---|---|---|
+| `r1` (`0x00000005`), right after `r1` switched | `r3` (50), `r2` (10) | none yet: `r3`'s Hellos didn't list MT-ID 2 | TLV 237 |
+| `r3` (`0x00000006`), a second later | `r1` (50), `r4` (10) | `r1` (50) only: `r4` hadn't switched | TLV 237 |
+| `r4` (`0x00000005`), after `r4` switched | `r2` (10), `r3` (10) | `r3` (10) only: `r2` never announces MT-ID 2 | TLV 237, no TLV 236 left |
+
+Each TLV 222 here is 13 bytes: the 2-byte MT-ID field plus one 11-byte neighbor entry (7-byte neighbor ID, 3-byte metric, 1-byte sub-TLV length), exactly the layout above. `r4`'s LSP grew from 181 to 204 bytes. FRR switched `r4` cleanly from TLV 236 to TLV 237 with no transition period, which is why the order you migrate routers in matters (see the migration hazards below).
 
 Step through the same diamond with Multi-Topology turned on in `r1`, `r3` and `r4`:
 
@@ -293,8 +309,11 @@ MT-ID in TLV 229, valid only in LSP fragment 0. So a router can be overloaded fo
 IPv4, and a Level 1 router computes its IPv6 default from borders whose MT-2 A bit is set. Partition
 repair is not supported per topology.
 
-**Cost.** Each topology is a full SPF of its own. Two topologies roughly double SPF work, and each
-new topology adds its own TLV 222 and TLV 237 entries to every LSP.
+**Cost.** Each topology is a full SPF of its own, with its own trigger and its own count. FRR
+shows them side by side in `show isis summary`: after `r4` switched in the lab, its `IPv4 route
+computation` had run 13 times and its `IPv6 route computation` 11 times. How long each run takes depends on the
+size of the topology and the processor. Each new topology also adds its own TLV 222 and TLV 237
+entries to every LSP.
 
 </details>
 
@@ -390,5 +409,7 @@ choices:
 - [RFC 5120 Abstract, §2.1, §2.2, §4, §7.1, §7.2, §7.4, §7.5](https://www.rfc-editor.org/rfc/rfc5120): M-ISIS: Multi Topology Routing in IS-IS
 - [RFC 5302](https://www.rfc-editor.org/rfc/rfc5302): Domain-Wide Prefix Distribution with Two-Level IS-IS
 - [RFC 5308 §2, §3, §4, §5](https://www.rfc-editor.org/rfc/rfc5308): Routing IPv6 with IS-IS
+- [RFC 6119 §4.5](https://www.rfc-editor.org/rfc/rfc6119#section-4.5): TLV 233, IPv6 Global Interface Address, carried in Hellos for IPv6 traffic engineering
+- Live output from `isis-ipv6-multi-topology-multi-topology-mt2` (SR Linux 25.10.1, FRR 10.4.1): IS-IS captures on `r4` `eth2` before and while Multi-Topology was enabled on `r1`, `r3` and `r4`; `show isis database detail` and `show isis summary` on `r4`
 - [FRR isisd documentation](https://docs.frrouting.org/en/latest/isisd.html): FRR IS-IS commands
 - [Nokia SR Linux 25.7 Routing Protocols Guide: IS-IS](https://documentation.nokia.com/srlinux/25-7/books/routing-protocols/is-is.html): SR Linux IS-IS configuration and defaults

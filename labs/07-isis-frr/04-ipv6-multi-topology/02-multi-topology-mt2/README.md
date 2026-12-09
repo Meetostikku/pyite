@@ -85,7 +85,8 @@ simulate:
 
 ```figure
 type: header
-title: "TLV 222 MT Intermediate Systems (RFC 5120 §7.2), one neighbor entry"
+title: "TLV 222 MT Intermediate Systems, one neighbor entry"
+note: "Layout from RFC 5120 §7.2."
 fields:
   - {name: "Type", bits: 8, value: "222"}
   - {name: "Length", bits: 8, about: "Bytes of value that follow; the neighbor entry below can repeat"}

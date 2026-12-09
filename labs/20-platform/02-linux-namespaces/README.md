@@ -116,7 +116,7 @@ net.ipv4.ip_default_ttl = 42
 net.ipv4.ip_default_ttl = 64
 ```
 
-**What you just saw.** `ns1` sees only `lo`—not `labhost`'s `eth0` or `eth1`—and shows `UNKNOWN` operational state (normal for loopback, which has no physical carrier) with flags `LOOPBACK,UP,LOWER_UP`. Before `lo` was brought up, even `127.0.0.1` was unreachable inside `ns1`. You may also see `gre0`, `gretap0` and `erspan0`, all `DOWN`: when the VM's kernel has the Generic Routing Encapsulation (GRE) module loaded (any lab that uses GRE loads it), it creates these fallback tunnel devices in every new namespace, because `net.core.fb_tunnels_only_for_init_net` is `0` by default. They aren't connected to anything. When you changed `net.ipv4.ip_default_ttl` to `42` in `ns1`, `ns2` stayed at `64`, proving that `/proc/sys/net/ipv4/*` is instantiated per network namespace.
+**What you just saw.** `ns1` sees only `lo`—not `labhost`'s `eth0` or `eth1`—and shows `UNKNOWN` operational state (normal for loopback, which has no physical carrier) with flags `LOOPBACK,UP,LOWER_UP`. Before `lo` was brought up, even `127.0.0.1` was unreachable inside `ns1`. On a stock Linux host you might also see `gre0`, `gretap0` and `erspan0`, all `DOWN`: once the Generic Routing Encapsulation (GRE) module is loaded, the kernel creates these fallback tunnel devices in every new namespace, because `net.core.fb_tunnels_only_for_init_net` is `0` by default. PYITE's VM sets it to `1`, which keeps them in the VM's own (initial) namespace only, so `ns1` shows just `lo`. When you changed `net.ipv4.ip_default_ttl` to `42` in `ns1`, `ns2` stayed at `64`, proving that `/proc/sys/net/ipv4/*` is instantiated per network namespace.
 
 <details class="deeper"><summary>Going deeper: why a newly created netns can start with ip_forward=1</summary>
 
@@ -240,7 +240,7 @@ Expected output (trimmed):
 10.10.0.2 dev veth-ns1 lladdr ... REACHABLE
 ```
 
-**What you just saw.** Both ends of a `veth` pair must be administratively `UP` before carrier (`LOWER_UP`) appears—just like a physical cable plugged into a powered-off switch port. In `ip -d link`, `3: veth-ns1@if2` shows local `ifindex` 3 paired with peer `ifindex` 2 in `link-netns ns2` (the numbers depend on what else each namespace holds: with the fallback tunnels of Task 1 present, it's `6: veth-ns1@if5`), and `qdisc noqueue` reflects that `veth` hands packets straight to the peer without a hardware transmit ring. Even though no wire exists, `ns1` still ran ARP over the `veth` pair and populated its own `ip neigh` table before sending the Internet Control Message Protocol (ICMP) echo requests.
+**What you just saw.** Both ends of a `veth` pair must be administratively `UP` before carrier (`LOWER_UP`) appears—just like a physical cable plugged into a powered-off switch port. In `ip -d link`, `3: veth-ns1@if2` shows local `ifindex` 3 paired with peer `ifindex` 2 in `link-netns ns2` (the numbers depend on what else each namespace holds: in an earlier run, on a VM where the fallback tunnels of Task 1 appeared in every namespace, it was `6: veth-ns1@if5`), and `qdisc noqueue` reflects that `veth` hands packets straight to the peer without a hardware transmit ring. Even though no wire exists, `ns1` still ran ARP over the `veth` pair and populated its own `ip neigh` table before sending the Internet Control Message Protocol (ICMP) echo requests.
 
 ```show
 title: A veth pair is a cable with two plugs
@@ -910,7 +910,7 @@ labctl check platform-linux-namespaces
 - [ip-rule(8)](https://man7.org/linux/man-pages/man8/ip-rule.8.html): Routing Policy Database rules, default priorities and custom routing tables (Part 4).
 - [Linux Kernel VRF documentation](https://docs.kernel.org/networking/vrf.html): L3 master device (`l3mdev`) design, rule priority 1000 and per-VRF routing tables (Part 4).
 - [Linux Kernel IP Sysctl documentation](https://docs.kernel.org/networking/ip-sysctl.html): `net.ipv4.ip_forward` and `net.ipv4.ip_default_ttl` per-namespace behaviour (Parts 1 and 4).
-- [Linux kernel documentation: /proc/sys/net](https://docs.kernel.org/admin-guide/sysctl/net.html): `fb_tunnels_only_for_init_net`, fallback tunnels such as `gre0` in every namespace (Part 1).
+- [Linux kernel documentation: /proc/sys/net](https://docs.kernel.org/admin-guide/sysctl/net.html): `fb_tunnels_only_for_init_net`: `0` (default) creates fallback tunnels such as `gre0` in every namespace, `1` only in the initial namespace (PYITE's setting), `2` in none (Parts 1 and 2).
 - [nft(8)](https://man7.org/linux/man-pages/man8/nft.8.html) and [nftables Netfilter hooks](https://wiki.nftables.org/wiki-nftables/index.php/Netfilter_hooks): the five Netfilter hooks, chain priorities and `masquerade` NAT (Part 5).
 - [conntrack(8)](https://man7.org/linux/man-pages/man8/conntrack.8.html): inspecting stateful Netfilter connection tracking entries (Part 5).
 - [Containerlab networking manual](https://containerlab.dev/manual/network/): how containerlab creates namespaces and wires `veth` pairs between nodes (Part 6).

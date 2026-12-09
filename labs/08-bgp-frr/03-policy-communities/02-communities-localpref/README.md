@@ -173,13 +173,45 @@ The customer local area network (`192.168.1.0/24`) carries the customer tag and 
  *>  198.51.200.0/24  10.0.2.1                 0    150      0 65200 i
 ```
 
+**What crossed the wire.** Changing the policy changed the attributes of `isp`'s best routes, so `isp` sent fresh UPDATE messages to all three neighbours. A capture on `isp`'s `eth1` during the commit caught the ones to `cust`, three UPDATEs in one segment, one per community: `65001:100` for `192.168.1.0/24`, `198.51.100.0/24` and `198.51.101.0/24`; `65001:200` for `192.168.2.0/24` and `198.51.200.0/24`; `65001:300` for `203.0.113.0/24`. Each carried `ORIGIN`, `AS_PATH`, `NEXT_HOP` and `COMMUNITIES`, and nothing else: no `LOCAL_PREF`, because RFC 4271 §5.1.5 forbids sending it to an external peer. The four bytes of the community are the two 16-bit halves written one after the other:
+
+```figure
+type: header
+title: "COMMUNITIES attribute in isp's UPDATE to cust for 198.51.200.0/24"
+note: "Layout from RFC 4271 §4.3 and RFC 1997."
+fields:
+  - {name: Optional, short: O, bits: 1, value: 1, about: "Not every BGP speaker has to understand it"}
+  - {name: Transitive, short: T, bits: 1, value: 1, about: "Pass it on even if you don't understand it"}
+  - {name: Partial, short: P, bits: 1, value: 0}
+  - {name: Extended Length, short: E, bits: 1, value: 0, about: "Length fits in one byte"}
+  - {name: Unused, bits: 4, value: 0}
+  - {name: Type Code, bits: 8, value: "8 (COMMUNITIES)", highlight: true}
+  - {name: Length, bits: 8, value: 4, about: "One community, 4 bytes"}
+  - {name: ASN half, bits: 16, value: "65001 (0xfde9)", highlight: true}
+  - {name: Value half, bits: 16, value: "200 (0x00c8)", highlight: true}
+```
+
+The flag byte reads `0xc0`. On `cust`, `show bgp ipv4 unicast 198.51.200.0/24` shows `Community: 65001:200` and no `localpref` at all: the tag crossed the AS boundary, the preference stayed home. `show bgp neighbors 10.0.1.1` on `isp` says why the tag went out: `Community attribute sent to this neighbor(all)`, FRR's default.
+
+The same capture shows why scrubbing matters. `cust`, whose export is still wide open, sent `198.51.200.0/24` straight back to `isp` with `AS_PATH 65100 65001 65200` and `Community: 65001:200`, `isp`'s own peer tag, intact. Here `import-cust` drops it, because the prefix isn't in `cust-prefixes`. A route whose prefix *is* on the list would keep whatever `65001:*` tags it arrived with, next to the new `65001:100`.
+
+```show
+title: isp's UPDATEs to cust
+text: Live. Keep this card active while you commit Task 1 on isp; the re-advertised routes with their new communities cross here, and cust's echo comes back.
+live:
+  link: isp:eth1
+  filter: tcp port 179
+  label: BGP
+  color: "#1c7ed6"
+```
+
 ### What happened
 
 Every route entering AS 65001 now carries both its relationship tag (`65001:100`, `65001:200`, or `65001:300`) and its commercial preference. `isp` automatically sends `198.51.200.0/24` traffic over free peering instead of paid transit — and if `peer` fails, `transit`'s backup path (`LocalPref 100`) takes over seamlessly.
 
 ```show
 title: If the peer link fails, transit takes over
-text: Simulated. A what-if; this lab doesn't take the link down.
+text: Simulated from the measurement below; the lab's tasks don't take the link down.
 tables:
   "isp: 198.51.200.0/24":
     columns: [via, LOCAL_PREF, result]
@@ -199,6 +231,10 @@ simulate:
     links: {isp:eth2: up}
     tables: {"isp: 198.51.200.0/24": {set: [[peer, "150", best], [transit, "100", backup]]}}
 ```
+
+**We took the link down.** `ip link set eth2 down` on `isp`, then `show bgp ipv4 unicast 198.51.200.0/24` straight away: one path left, `transit`'s, `localpref 100, valid, external, best (First path received)`, and the kernel route already read `via 10.0.3.1 dev eth3`. FRR's `bgp fast-external-failover`, on by default, takes an eBGP session down as soon as its link fails, without waiting for the hold timer. With the link back up, the session was `Established` again within 8 seconds and `peer`'s path won on `Local Pref`.
+
+Then we repeated it with `peer`'s `LOCAL_PREF` set back to `100`, as it was before Task 1. Before the flap `peer` won on `Older Path`. After it, `transit` won on `Older Path`, with `peer`'s fresh path sitting beside it as `valid`, and it stayed that way: RFC 5004 prefers the older of two equal external paths precisely so that a returning path doesn't cause another change. That is the luck the lab started with, gone after one flap, and the reason the preference has to be written down. We set it back to `150`.
 
 <details class="deeper"><summary>Going deeper: RFC 1997 wire format and send-community defaults</summary>
 
@@ -316,6 +352,10 @@ labctl check bgp-policy-communities-communities-localpref-frr
 - [RFC 8195 §2](https://www.rfc-editor.org/rfc/rfc8195#section-2): informational and action communities, publishing their meaning
 - [RFC 7908 §3](https://www.rfc-editor.org/rfc/rfc7908#section-3): route-leak types
 - [FRR BGP documentation, route-map set commands](https://docs.frrouting.org/en/latest/bgp.html): `set community … additive` (replaces without `additive`), `set comm-list NAME delete`, `send-community` default enabled
-- [FRR source, bgpd/bgpd.h](https://github.com/FRRouting/frr/blob/master/bgpd/bgpd.h): `BGP_DEFAULT_LOCAL_PREF 100`
+- [FRR 10.4 source, bgpd/bgpd.h](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgpd.h): `BGP_DEFAULT_LOCAL_PREF 100`
+- [FRR BGP documentation, `bgp fast-external-failover`](https://docs.frrouting.org/en/latest/bgp.html): eBGP sessions dropped at once when the link fails, the default
+- [RFC 5004](https://www.rfc-editor.org/rfc/rfc5004): prefer the older of equal external paths (`Older Path`)
+- [RFC 4271 §4.3](https://www.rfc-editor.org/rfc/rfc4271#section-4.3): path attribute flags and type codes (the figure)
+- Live output from this lab (FRR 10.4.1): the UPDATEs to `cust` with their COMMUNITIES and no LOCAL_PREF, `cust`'s view and its echo of `65001:200`, the link-down failover, and the `Older Path` flap with equal preferences
 - [SR Linux 25.10 YANG, srl_nokia-bgp.yang and srl_nokia-routing-policy.yang](https://github.com/nokia/srlinux-yang-models): `local-preference` default 100, `send-community-type` sends all three types by default, communities `add`/`remove`/`replace`
 - [Cisco IOS IP Routing: BGP Command Reference, `neighbor send-community`](https://www.cisco.com/en/US/docs/ios/iproute_bgp/command/reference/irg_bgp3.html): Command Default, no communities sent

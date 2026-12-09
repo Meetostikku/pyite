@@ -1,5 +1,5 @@
 // Course-wide: one lab from every module opens without errors, and a module check-in runs end to end.
-import { test, expect } from "./fixtures.mjs";
+import { test, expect, api } from "./fixtures.mjs";
 
 // one lab from every module, as steps of one test (the lab list comes from the server, which the
 // runner starts after it has read the test files)
@@ -20,7 +20,10 @@ test("one lab from every module opens without errors", async ({ page, request })
   });
 });
 
-test("a module check-in runs to a result", async ({ page }) => {
+test("a module check-in runs to a result", async ({ page, request }) => {
+  // the dashboard offers a check-in on a learner's untouched modules (#298)
+  const who = await api.add(request, "Checker");
+  await page.addInitScript(id => localStorage.setItem("pyite-profile", id), who.id);
   await page.goto("/");
   const btn = page.locator("#home button.ckin").first();
   await btn.click();
@@ -36,4 +39,5 @@ test("a module check-in runs to a result", async ({ page }) => {
   await expect(quiz.locator(".qres")).toContainText(`/ ${total}`);
   await quiz.locator(".qdone").click();
   await expect(quiz).toHaveCount(0);
+  await api.remove(request, who.id);
 });

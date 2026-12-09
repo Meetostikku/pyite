@@ -148,7 +148,8 @@ take, and how many rules.
 
 ```figure
 type: header
-title: BGP FlowSpec NLRI (RFC 8955 §4) with a destination, protocol and source-port component
+title: BGP FlowSpec NLRI with a destination, protocol and source-port component
+note: "Layout from RFC 8955 §4."
 fields:
   - {name: NLRI Length, short: Len, bits: 8, about: "Length of the rule in bytes"}
   - {name: Component Type, short: Type, bits: 8, value: 1, about: "1 means Destination Prefix"}
@@ -164,7 +165,8 @@ fields:
 
 ```figure
 type: header
-title: Traffic-rate action, an Extended Community carried with the rule (RFC 8955 §7.3)
+title: Traffic-rate action, an Extended Community carried with the rule
+note: "Layout from RFC 8955 §7.3."
 fields:
   - {name: Type, bits: 8, value: "0x80", about: "Transitive experimental community"}
   - {name: Sub-Type, bits: 8, value: "0x06", about: "0x06 means traffic-rate"}

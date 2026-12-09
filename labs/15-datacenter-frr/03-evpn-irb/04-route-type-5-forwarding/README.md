@@ -23,7 +23,8 @@ In the interface-less model, the Ethernet Segment Identifier (ESI) and Gateway I
 
 ```figure
 type: header
-title: EVPN Route Type 5, IP Prefix (RFC 9136 §3.1), IPv4 variant, from leaf2
+title: EVPN Route Type 5, IP Prefix, IPv4 variant, from leaf2
+note: "Layout from RFC 9136 §3.1."
 fields:
   - {name: Route Type, bits: 8, value: 5, about: "Which kind of EVPN route this is"}
   - {name: Length, bits: 8, value: 34, about: "Size in bytes of the route-specific fields that follow"}

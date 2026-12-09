@@ -43,7 +43,8 @@ Convergence runs (06-ospf, 07-isis; convergence.py) add two things:
               - {value: hang, label: "Freeze r2", fault: hang, node: r2}                       # docker pause
           - id: bfd                      # a knob whose commands are typed into each node's own CLI
             label: BFD
-            role: bfd                    # optional, for the verdict: bfd, hello, spf, drain (its "on" choice drains) or restart
+            role: bfd                    # optional, for the verdict: bfd, hello, spf, drain (its "on" choice drains), restart,
+                                         # frr (fast reroute) or ldpsync (LDP-IGP synchronization, RFC 5443)
             default: "on"
             choices:
               - value: "on"
@@ -51,6 +52,20 @@ Convergence runs (06-ospf, 07-isis; convergence.py) add two things:
 
   A `cmd` that is a mapping of node to lines is typed into that node's CLI, as the workbook's `on:` blocks
   are (vtysh, sr_cli: `enter candidate … commit now`), one session per node for all levers together.
+
+  A lever with `role: ldpsync` (#316) may leave its commands to the engine: it lists the routers in `nodes:`
+  and has choices "on" and "off" with no `cmd`. Each choice then types FRR's own command on each of them
+  (isisd and ospfd, FRR 10.4): `mpls ldp-sync` (or `no mpls ldp-sync`) under `router isis <instance>` for
+  `protocol: isis` (the instance from the node's config file, or the lever's `instance:`), or under
+  `router ospf` for `protocol: ospf`. FRR routers only: PYITE's SR Linux (7220 IXR-D2L) has no LDP, so no
+  `ldp-synchronization` either (its CLI refuses both; checked on 25.10.1, Dec 8).
+
+          - id: sync
+            label: LDP–IGP sync on the core
+            role: ldpsync
+            nodes: [pe1, p1, p2, pe2]
+            default: "on"
+            choices: [{value: "on", label: "On"}, {value: "off", label: "Off"}]
 
 Commands are the lab's own text with `{id}` placeholders (`{v}` is the lever's own value, `{seconds}` a
 run's length). A value goes into a command only after it is checked: a number inside the lever's range
@@ -71,7 +86,9 @@ import re
 from . import conditions
 
 FAULTS = ("cut", "silent", "hang")
-ROLES = ("bfd", "hello", "spf", "drain", "restart")    # what a lever means to a convergence run's verdict
+ROLES = ("bfd", "hello", "spf", "drain", "restart", "frr", "ldpsync")   # what a lever means to a convergence run's verdict
+# frr: fast reroute (TI-LFA) on or off; ldpsync: LDP-IGP synchronization (RFC 5443) on or off
+ISIS_ROUTER = re.compile(r"^router isis (\S+)\s*$", re.M)
 CLI_ERROR = re.compile(r"^% |Parsing error|^Error:|Error: ", re.M)   # vtysh and sr_cli say so in their output
 ID = re.compile(r"[a-z][a-z0-9_]{0,31}")
 VALUE = re.compile(r"[a-z0-9][a-z0-9_.-]{0,31}")          # a choice's value
@@ -111,7 +128,11 @@ def spec(lab) -> dict | None:
                "workload": r.get("workload")}
         if r.get("workload") == "convergence":   # convergence.py: the Faults probe while a fault is in
             out.update(workload="convergence", protocol=r.get("protocol"), probe=r.get("probe"),
-                       seconds=r.get("seconds", 45), settle=r.get("settle", 5))
+                       seconds=r.get("seconds", 45), settle=r.get("settle", 5), after_repair=r.get("after_repair", 0),
+                       watch_routes=r.get("watch_routes") or [])
+            for l in levers:
+                if l.get("role") == "ldpsync" and l.get("nodes") is not None:
+                    _ldpsync_fill(lab, l, r.get("protocol"))
         return out
     c = conditions.spec(lab)
     if c is None:
@@ -126,6 +147,65 @@ def spec(lab) -> dict | None:
                "default": base.get(p) if base.get(p) is not None else (lo if p != "rate_mbit" else hi)}
               for p, lbl, lo, hi, st, unit, tip in NETEM]
     return {"form": "conditions", "note": None, "levers": levers, "classes": [], "run": c.get("run"), "seconds": None}
+
+
+# ---------------------------------------------------------------- LDP-IGP synchronization (#316)
+def isis_instance(lab, node: str) -> str | None:
+    """The IS-IS instance name in an FRR node's config file (`router isis core`), or None."""
+    try:
+        text = (lab.cfg_dir / f"{node}.conf").read_text()
+    except (AttributeError, OSError):
+        return None
+    m = ISIS_ROUTER.search(text)
+    return m.group(1) if m else None
+
+
+def ldpsync_lines(protocol: str, on: bool, instance: str | None = None) -> list[str]:
+    """FRR's lines (isisd, ospfd 10.4) that turn LDP-IGP synchronization on or off for the whole IGP instance:
+    every interface of it then waits for LDP (an interface's own `isis mpls ldp-sync` / `ip ospf mpls
+    ldp-sync` can opt out). Pure."""
+    router = f"router isis {instance}" if protocol == "isis" else "router ospf"
+    return ["configure terminal", router, f" {'' if on else 'no '}mpls ldp-sync", "end"]
+
+
+def _ldpsync_errors(lab, l: dict, protocol) -> list[str]:
+    where = f"views: runs lever {l.get('id')!r}"
+    nodes = l.get("nodes")
+    errs = []
+    if not isinstance(nodes, list) or not nodes or not all(isinstance(n, str) for n in nodes):
+        return [f"{where}: nodes must be a list of the routers to set"]
+    if protocol not in ("isis", "ospf"):
+        errs.append(f"{where}: role ldpsync types FRR's commands for protocol isis or ospf only")
+    for n in nodes:
+        kind = (lab.nodes.get(n) or {}).get("kind")
+        if kind == "srl":
+            errs.append(f"{where}: {n} is SR Linux: PYITE's SR Linux (7220 IXR-D2L) has no LDP, so role ldpsync "
+                        "cannot set it (FRR routers only)")
+        elif kind != "frr":
+            errs.append(f"{where}: nodes names {n!r}, which is no FRR router in the topology")
+        elif protocol == "isis" and not (l.get("instance") or isis_instance(lab, n)):
+            errs.append(f"{where}: no `router isis <name>` in {n}'s config file: give the lever instance: <name>")
+    ch = l.get("choices")
+    vals = sorted(c.get("value") for c in ch if isinstance(c, dict)) if isinstance(ch, list) else []
+    if vals != ["off", "on"]:
+        errs.append(f"{where}: role ldpsync with nodes needs exactly the choices \"on\" and \"off\"")
+    if not l.get("_auto") and (l.get("cmd") is not None or any(isinstance(c, dict) and c.get("cmd") is not None for c in ch or [])):
+        errs.append(f"{where}: role ldpsync with nodes types its own commands: leave cmd out")
+    if l.get("instance") is not None and not (isinstance(l["instance"], str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,32}", l["instance"])):
+        errs.append(f"{where}: instance must be an IS-IS instance name")
+    return errs
+
+
+def _ldpsync_fill(lab, l: dict, protocol):
+    """The engine's own commands on a role-ldpsync lever with nodes (each choice's cmd: node -> lines). A lever
+    that validate refuses is left as it is."""
+    if _ldpsync_errors(lab, l, protocol):
+        return
+    l["choices"] = [dict(c) for c in l["choices"]]
+    l["_auto"] = True
+    for c in l["choices"]:
+        on = c["value"] == "on"
+        c["cmd"] = {n: ldpsync_lines(protocol, on, l.get("instance") or isis_instance(lab, n)) for n in l["nodes"]}
 
 
 # ---------------------------------------------------------------- checking a declaration (labctl validate)
@@ -237,6 +317,10 @@ def validate(lab) -> list[str]:
             errs.append(f"{where}: kind must be netem, knob or fault")
         if "role" in l and l["role"] not in ROLES:
             errs.append(f"{where}: role must be one of {', '.join(ROLES)}")
+        if l.get("role") == "ldpsync" and l.get("nodes") is not None:
+            errs += _ldpsync_errors(lab, l, s.get("protocol"))
+        elif l.get("nodes") is not None:
+            errs.append(f"{where}: nodes is for role ldpsync (the engine types its commands)")
         w = l.get("when")
         if w is not None and not (isinstance(w, dict) and all(isinstance(v, list) for v in w.values())):
             errs.append(f"{where}: when must map a lever id to a list of its values")

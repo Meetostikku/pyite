@@ -12,3 +12,7 @@ checks:
     jq: '((.["10.0.12.0"].bgpTimerHoldTimeMsecs // 0) | tostring) + "|" + ((.["10.0.12.0"].bgpTimerKeepAliveIntervalMsecs // 0) | tostring)'
     equals: "9000|3000"
     hint: Check `show bgp neighbors 10.0.12.0` on r2 for the hold time and keepalive interval after setting `neighbor ebgp timers 3 9` on r1. A new hold time is offered only in a new OPEN.
+
+# the viewer's Experiments tab: every BGP session's messages as a ladder (D-ladder, docs/VISUALIZATION_PLAN.md §6b)
+views:
+  - timeline: bgp

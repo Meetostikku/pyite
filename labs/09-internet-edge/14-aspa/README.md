@@ -71,7 +71,8 @@ with generated AS-path filters.
 
 ```figure
 type: header
-title: RTR version 2 ASPA PDU (draft-ietf-sidrops-8210bis, ASPA PDU section)
+title: RTR version 2 ASPA PDU
+note: "Layout from draft-ietf-sidrops-8210bis, ASPA PDU section."
 fields:
   - {name: Protocol Version, short: Ver, bits: 8, value: 2, about: "RTR version 2 adds ASPA"}
   - {name: PDU Type, short: Type, bits: 8, value: 11, about: "11 means ASPA"}

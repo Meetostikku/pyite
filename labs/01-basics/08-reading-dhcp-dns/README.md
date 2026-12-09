@@ -105,7 +105,8 @@ and variable-length **Type-Length-Value (TLV) options** (RFC 2132):
 
 ```figure
 type: header
-title: DHCP message (RFC 2131, options RFC 2132)
+title: A DHCP message
+note: "Layout from RFC 2131 §2. The options are defined in RFC 2132."
 fields:
   - {name: Operation, short: op, bits: 8, about: "1 is a request from a client, 2 is a reply from a server"}
   - {name: Hardware Type, short: htype, bits: 8, value: 1, about: "Kind of link: 1 is Ethernet"}
@@ -473,7 +474,8 @@ datagram, the server sets the **Truncated** flag (`tc`) in the header and the cl
 
 ```figure
 type: header
-title: DNS message header (RFC 1035)
+title: DNS message header
+note: "Layout from RFC 1035."
 fields:
   - {name: Identification, short: ID, bits: 16, about: "Copied from query to answer so the client can match them"}
   - {name: Query/Response, short: QR, bits: 1, about: "0 is a query, 1 is a response"}
@@ -785,6 +787,88 @@ choices:
     why: "Reservations only fix which address a known MAC gets; ordinary clients use the pool."
 ```
 
+### Telling the faults apart
+
+Each fault in that list leaves a different trace, and the trace is what tells you which one you
+have. The quickest split is by the first step that fails: no address at all is a DHCP problem;
+an address but no names is a DNS problem; names that resolve to the wrong place are a records or
+caching problem.
+
+| Symptom | First evidence to collect | What it shows for each cause |
+|---|---|---|
+| no address, the client keeps retrying | a capture on the client's LAN, and the server's log | only `DHCPDISCOVER` repeating, nothing in the server log: the broadcast never reached a server (no relay); `DHCPOFFER` arriving: the client or the later steps are the problem |
+| an address, but a strange gateway or name server | the client's lease: Option 54 (server identifier), Option 3 (router), Option 6 (name servers) | a server identifier that isn't your server: another DHCP server answered first |
+| ping by address works, every name lookup times out | the stub resolver's configured server, then a query straight to it | no answer from that address at all: wrong or unreachable resolver |
+| names resolve, but to an old address | the answer's remaining TTL, and the same query to the authoritative server | the authoritative server already has the new address: a cache still holds the old one until its TTL runs out |
+| a new name exists on one name server but not another | the SOA serial on each server | the serials differ: the secondary hasn't transferred the zone, often because the serial wasn't increased |
+
+The common thread: ask the system that should know (the server's log, the authoritative server,
+each name server's serial) rather than the one that shows the symptom.
+
+## Seen in a running lab
+
+In `basics-dhcp`, pc3 sits on the same LAN as the DHCP server, so its exchange needs no relay, and
+the server, dnsmasq, logs each of the four DORA messages:
+
+```text
+pc3# udhcpc -i eth1 -n -q -t 3 -T 2
+udhcpc: started, v1.36.1
+udhcpc: broadcasting discover
+udhcpc: broadcasting discover
+udhcpc: broadcasting select for 192.168.20.138, server 192.168.20.5
+udhcpc: lease of 192.168.20.138 obtained from 192.168.20.5, lease time 600
+dhcp# tail -n 30 /var/log/dnsmasq.log
+... DHCPDISCOVER(eth1) aa:c1:ab:7a:69:df
+... DHCPOFFER(eth1) 192.168.20.138 aa:c1:ab:7a:69:df
+...
+... sent size:  4 option: 54 server-identifier  192.168.20.5
+... sent size:  4 option: 51 lease-time  10m
+... sent size:  4 option: 58 T1  5m
+... sent size:  4 option: 59 T2  8m45s
+... sent size:  4 option:  3 router  192.168.20.1
+...
+... DHCPREQUEST(eth1) 192.168.20.138 aa:c1:ab:7a:69:df
+... DHCPACK(eth1) 192.168.20.138 aa:c1:ab:7a:69:df
+```
+
+The four DORA messages are the four capitalised lines in the server's log, each with pc3's MAC
+(`aa:c1:ab:7a:69:df`); from the Offer on they also carry the address on offer, `192.168.20.138`.
+udhcpc calls its Request a "select" and broadcasts it, as the protocol requires. Here it broadcast the
+Discover twice before the Offer came back, because `-T 2` makes it wait only two seconds per try. The
+options under the Offer are the lease's contents: Option 54 names the server, Option 51 gives a
+10-minute lease, and T1 (renew at half the lease) and T2 (rebind at 87.5 %) follow from it.
+(The trimmed `...` at the start of each log line is the date and `dnsmasq-dhcp[57]: 1364762422`, the
+process ID and the transaction ID that ties all four messages together.)
+
+In `basics-dns`, `dig +trace` from the client, starting at the root server, performs the iterative walk from the root
+(`10.0.0.2`) through the `.lab` server (`10.0.0.3`) to the authoritative server (`10.0.0.4`),
+which is exactly what the resolver does on the client's behalf:
+
+Captured after the lab's Task 1, which points the client's stub resolver at the lab's resolver (dig
+needs it to look up the root server's own name, `a.root.lab`):
+
+```text
+client# dig +trace +nodnssec www.pyite.lab @10.0.0.2
+.			3600	IN	NS	a.root.lab.
+;; Received 67 bytes from 10.0.0.2#53(10.0.0.2) in 1 ms
+
+lab.			3600	IN	NS	ns.tld.lab.
+;; Received 79 bytes from 10.0.0.2#53(a.root.lab) in 1 ms
+
+pyite.lab.		3600	IN	NS	ns1.pyite.lab.
+;; Received 76 bytes from 10.0.0.3#53(ns.tld.lab) in 0 ms
+
+www.pyite.lab.		300	IN	A	10.0.0.80
+pyite.lab.		300	IN	NS	ns1.pyite.lab.
+;; Received 92 bytes from 10.0.0.4#53(ns1.pyite.lab) in 0 ms
+```
+
+Each block is one step, and its `Received ... from` line names the server that answered. The first
+block lists the root servers. The root (`10.0.0.2`) answers the real question with a referral, an `NS`
+record for `lab.`; the `.lab` server (`10.0.0.3`) refers on to `ns1.pyite.lab.`; and only `ns1`
+(`10.0.0.4`) returns the `A` record. The number after each name is its TTL in seconds: the delegations
+may be cached for an hour (3600), the web server's address for five minutes (300).
+
 ## Check your understanding
 
 1. Why does a DHCP client broadcast its `DHCPREQUEST` even after receiving a `DHCPOFFER` that tells
@@ -836,7 +920,7 @@ choices:
   with `giaddr`, create a MAC reservation and test a rogue DHCP server.
 - `basics-dns`: fix a broken stub resolver, walk a live delegation chain from root to authoritative,
   add `CNAME`, `MX`, `A` and `PTR` records, and watch resolver caching and `aa`/`ra` flags.
-- `basics-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `basics-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 

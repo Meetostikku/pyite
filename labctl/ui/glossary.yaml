@@ -413,6 +413,7 @@ OTC:
   see: [BGP, AS]
 RIR:
   expansion: 'Regional Internet Registry'
+  spelled: ['Regional Internet Registries']
   explain: 'One of five non-profit organisations (ARIN, RIPE NCC, APNIC, LACNIC, AFRINIC) that allocate IP addresses and AS numbers for their region and operate the RPKI trust anchors.'
   example: 'A European ISP gets its IPv4 and IPv6 blocks and publishes its ROAs through RIPE NCC, its RIR.'
   lab: 'inet-rpki-rov'
@@ -584,7 +585,8 @@ BPF:
   see: [UDP, TCP]
 CE:
   expansion: 'Customer Edge'
-  explain: 'The router on the customer side of a service-provider VPN link. A CE runs plain IP routing with the provider''s PE router and never needs to know about MPLS labels or VRFs.'
+  spelled: ['Congestion Experienced']   # ECN's CE (QoS, TCP, AI labs); explain covers both
+  explain: 'The router on the customer side of a service-provider VPN link. A CE runs plain IP routing with the provider''s PE router and never needs to know about MPLS labels or VRFs. (In Explicit Congestion Notification, CE means Congestion Experienced instead: the ECN code point 11 that a congested router sets on an ECN-capable packet in place of dropping it, RFC 3168 §5.)'
   example: 'A branch office router (ce1) peers with the carrier''s PE over eBGP to advertise the office LAN 192.168.1.0/24.'
   lab: 'mpls-l3vpn-vrf-pe-ce'
   see: [PE, L3VPN, VRF]
@@ -2466,6 +2468,12 @@ RTP:
   example: 'A desk phone sends a call as 50 RTP packets a second, each holding 20 ms of sound.'
   lab: 'qos-diffserv'
   see: [UDP]
+RTCP:
+  expansion: 'RTP Control Protocol'
+  explain: 'The companion to RTP that carries reports about a media session rather than the media itself: each side periodically sends counts of packets lost, interarrival jitter and timing, so the other side can see how the call is going (RFC 3550 §6). RFC 3550 §6.2 recommends keeping it to 5% of the session''s bandwidth.'
+  example: 'A softphone''s call statistics window shows the loss and jitter its peer reported in RTCP receiver reports.'
+  lab: 'wan-reading-sd-wan'
+  see: [RTP, UDP]
 EBS:
   expansion: 'Excess Burst Size'
   explain: 'The second token bucket of a single-rate three-colour marker (RFC 2697): bytes that exceed the committed burst but fit in this one are marked yellow instead of red.'
@@ -2479,6 +2487,12 @@ PIR:
   lab: 'qos-policing-shaping'
   see: [CIR, EBS]
 
+PBS:
+  expansion: 'Peak Burst Size'
+  explain: 'The size, in bytes, of the peak token bucket in a two-rate three-colour marker (RFC 2698 §2-3). That bucket refills at the PIR up to the PBS, and a packet that finds too few tokens in it is marked red.'
+  example: 'A policer with an 8 Mbit/s PIR and a PBS of 32,000 bytes lets a burst of about twenty full-size packets through at line rate before the peak bucket runs dry.'
+  lab: 'qos-reading-rates-and-queues'
+  see: [PIR, CBS, CIR]
 TCB:
   expansion: 'Transmission Control Block'
   explain: 'The kernel data structure that holds all state for a single TCP connection: its 4-tuple, connection state, sequence and acknowledgement numbers, send and receive buffers, congestion window, and active timers (RFC 9293 §3.3.1).'
@@ -3861,3 +3875,15 @@ PCI:
   example: 'In PXN, data crosses NVLink between GPUs, then leaves through a network card attached over PCI.'
   lab: 'ai-reading-collectives-and-rails'
   see: [PXN, NIC, GPU]
+IPPM:
+  expansion: 'IP Performance Metrics'
+  explain: 'The IETF working group, and the family of RFCs it writes, that define exactly how to measure delay, loss, delay variation and similar properties of an IP path, so two tools measuring "latency" mean the same thing. RFC 2330 is its framework.'
+  example: 'RFC 3393, the IPPM definition of IP packet delay variation, is what SD-WAN probes mean when they report jitter.'
+  lab: 'wan-reading-sd-wan'
+  see: [IETF, RFC]
+MFA:
+  expansion: 'Multi-Factor Authentication'
+  explain: 'Signing someone in with two or more different kinds of proof: something they know (a password), something they have (a phone or security key) or something they are (a fingerprint). NIST SP 800-63B describes these factors; a stolen password alone is then not enough.'
+  example: 'After typing her password, alice approves a prompt on her phone: two factors in one sign-in.'
+  lab: 'security-reading-zero-trust'
+  see: [RADIUS, ZTNA]

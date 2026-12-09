@@ -309,7 +309,8 @@ exactly **28 bytes** long for IPv4 over Ethernet:
 
 ```figure
 type: header
-title: ARP message for IPv4 over Ethernet (RFC 826)
+title: ARP message for IPv4 over Ethernet
+note: "Layout from RFC 826."
 fields:
   - {name: Hardware Type, short: HTYPE, bits: 16, value: 1, about: "Kind of link: 1 is Ethernet"}
   - {name: Protocol Type, short: PTYPE, bits: 16, value: "0x0800", about: "Protocol being resolved: 0x0800 is IPv4"}
@@ -608,6 +609,64 @@ choices:
     why: "A duplicate makes two hosts answer; here nobody answers at all."
 ```
 
+The mask-too-short case is the subtle one, because the host does exactly what its settings tell it
+and the symptom looks like a dead server:
+
+```show
+title: A /16 mask makes a far server look near
+text: pc1 should be 192.168.1.10/24 with gateway r1 (192.168.1.1), but is set to /16. It sends to a server at 192.168.20.10, behind r1.
+simplifies: One LAN, one router; the ARP retries are drawn as one request, and the gateway is never asked because pc1 never decides to use it.
+stage:
+  nodes:
+    pc1: {at: [40, 160], kind: host, label: "pc1 /16"}
+    sw1: {at: [300, 160], kind: switch}
+    r1: {at: [560, 160], label: "r1 .1.1 | .20.1"}
+    srv: {at: [860, 160], kind: host, label: "server 192.168.20.10"}
+  links: [pc1-sw1, sw1-r1, r1-srv]
+tables:
+  "pc1: near or far":
+    columns: [destination, "pc1's network", "destination's network", verdict]
+    rows: []
+simulate:
+  - caption: "With a /16 mask pc1 compares only the first 16 bits: 192.168 against 192.168. They match, so pc1 decides the server is near."
+    tables: {"pc1: near or far": {set: [[192.168.20.10, 192.168.0.0, 192.168.0.0, near (wrong)]]}}
+  - caption: pc1 broadcasts "who has 192.168.20.10?" on its LAN. r1 hears it but doesn't own that address, so it stays silent; the server is on another LAN and never hears it.
+    send: [{path: [pc1, sw1, r1], label: "ARP: who has .20.10?", color: "#1c7ed6", drop: no owner here}]
+  - caption: pc1's neighbour entry for 192.168.20.10 stays INCOMPLETE, then FAILED. The ping reports the host unreachable, though the server and r1 are fine. The fix is the mask, not anything on the path.
+    ports: {pc1:sw1: {text: ARP FAILED, tone: bad}}
+```
+
+## Seen in a running lab
+
+In `basics-ethernet-arp`, pc1, pc2 and pc3 share one LAN with r1. Pinging a neighbour once and
+then reading the neighbour table shows the entry as `REACHABLE`; reading it again after a minute
+of silence shows the same entry `STALE`, the states from the state machine above:
+
+Captured after the lab's tasks are done (so the table also holds the static entry for r1 that one task
+adds), with tcpdump running on pc1 during the ping:
+
+```text
+pc1# tcpdump -nni eth1 -e arp
+04:19:56.982281 aa:c1:ab:64:9f:bf > ff:ff:ff:ff:ff:ff, ethertype ARP (0x0806), length 42: Request who-has 192.168.10.12 tell 192.168.10.11, length 28
+04:19:56.982341 aa:c1:ab:67:83:ad > aa:c1:ab:64:9f:bf, ethertype ARP (0x0806), length 42: Reply 192.168.10.12 is-at aa:c1:ab:67:83:ad, length 28
+pc1# ping -c1 192.168.10.12
+64 bytes from 192.168.10.12: icmp_seq=1 ttl=64 time=0.136 ms
+...
+pc1# ip neigh show dev eth1
+192.168.10.12 lladdr aa:c1:ab:67:83:ad REACHABLE
+192.168.10.1 lladdr 1a:1d:03:ff:00:01 PERMANENT
+(about 60 seconds later)
+pc1# ip neigh show dev eth1
+192.168.10.12 lladdr aa:c1:ab:67:83:ad STALE
+192.168.10.1 lladdr 1a:1d:03:ff:00:01 PERMANENT
+```
+
+The request goes to `ff:ff:ff:ff:ff:ff`, the broadcast address, because pc1 doesn't know pc2's MAC
+yet; the reply comes straight back to pc1's own MAC (`aa:c1:ab:64:9f:bf`), a unicast. The `-e` flag
+prints those MAC addresses. In the table, pc2's entry moves from `REACHABLE` to `STALE` after a minute
+with no traffic: Linux keeps the MAC but will check it again before trusting it. The `PERMANENT` entry
+for r1 was typed in by hand and never ages.
+
 ## Check your understanding
 
 1. A host is configured with `10.40.12.75/26`. What are its network address, broadcast address and
@@ -659,7 +718,7 @@ choices:
   from ARP captures, and calculate a `/26` subnet by hand.
 - `basics-ethernet-arp`: decode Ethernet headers and MAC bits, compare broadcast vs unicast ARP,
   watch Linux neighbour states age, pin a `PERMANENT` entry, and fix a duplicate IP conflict.
-- `basics-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `basics-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 

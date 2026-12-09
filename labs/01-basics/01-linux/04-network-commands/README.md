@@ -47,7 +47,8 @@ So `ss -lntp` reads "listening, numeric, TCP, with processes", and `ss -nt` show
 
 ```figure
 type: header
-title: "ICMP echo request, as h1's ping sends it (RFC 792)"
+title: "ICMP echo request, as h1's ping sends it"
+note: "Layout from RFC 792."
 fields:
   - {name: Type, bits: 8, value: 8, highlight: true, about: "8 is echo request, 0 is echo reply"}
   - {name: Code, bits: 8, value: 0, about: "Always 0 for echo"}
@@ -96,7 +97,9 @@ eth1@if7304      UP             192.168.1.10/24 fe80::a8c1:abff:fe20:e841/64
 eth2@if7308      DOWN           
 ```
 
-Column by column: the interface name (`@if7304` is the number of the other end of the virtual cable inside the PYITE virtual machine (VM); ignore it), the state, then the MAC address (`ip -br link`) or the addresses (`ip -br addr`). The flags in `< >` say what the interface is doing: `UP` means an administrator turned it on, `LOWER_UP` means the cable has a signal. `eth2` has neither, and no address. `lo` is the **loopback**, an interface that only talks to the machine itself. `eth0` is the management network, as in lab 2. The `fe80::` addresses are IPv6 link-local addresses every interface gets by itself. If your list also shows `gre0`, `gretap0`, `erspan0` or `tunl0`, all `DOWN`, ignore them: once any lab on the VM has loaded the kernel's tunnel modules, the kernel adds these unused stand-in tunnel interfaces to every network namespace ([`fb_tunnels_only_for_init_net`](https://docs.kernel.org/admin-guide/sysctl/net.html)).
+Column by column: the interface name (`@if7304` is the number of the other end of the virtual cable inside the PYITE virtual machine (VM); ignore it), the state, then the MAC address (`ip -br link`) or the addresses (`ip -br addr`). The flags in `< >` say what the interface is doing: `UP` means an administrator turned it on, `LOWER_UP` means the cable has a signal. `eth2` has neither, and no address. `lo` is the **loopback**, an interface that only talks to the machine itself. `eth0` is the management network, as in lab 2. The `fe80::` addresses are IPv6 link-local addresses every interface gets by itself.
+
+On other Linux machines you may also see `gre0`, `gretap0`, `erspan0` or `tunl0`, all `DOWN`: once the kernel's tunnel modules are loaded, it adds these unused stand-in tunnel interfaces to every network namespace by default. PYITE's VM keeps them out of lab nodes by setting [`fb_tunnels_only_for_init_net`](https://docs.kernel.org/admin-guide/sysctl/net.html) to `1`.
 
 The full forms show more. `ip addr show dev eth1`:
 

@@ -935,6 +935,49 @@ choices:
     why: "A VRF-lite BGP session can carry any number of routes; the default is chosen for simplicity."
 ```
 
+## Seen in a running lab
+
+In `dc-border-leaf-default-route-injection`, `border1` runs a VRF-lite BGP session inside
+`tenant-a` to the external router `wan1`, which sends it a default route:
+
+```text
+A:border1# show network-instance tenant-a protocols bgp neighbor
+...
+|       Net-Inst       |              Peer              |        Group         | Flags  |  Peer-AS   |      State       |      Uptime      |    AFI/SAFI    |         [Rx/Active/Tx]         |
+...
+| tenant-a             | 10.0.100.1                     | external             | S      | 65200      | established      | 0d:0h:1m:17s     | ipv4-unicast   | [3/2/1]                        |
+...
+```
+
+The session lives in the tenant's own network instance, not in `default`: that is VRF-lite.
+`border1` re-advertises what it learns into the fabric as type 5 routes, and on `leaf1` they arrive
+in `tenant-a` (trimmed to the external routes):
+
+```text
+A:leaf1# show network-instance tenant-a route-table ipv4-unicast summary
+...
+| 0.0.0.0/0                  | 0     | bgp-evpn   | bgp_evpn_mgr         | True     | tenant-a | 0       | 170        | 10.255.0.12/32  |                 |                 |                 |
+|                            |       |            |                      |          |          |         |            | (indirect/vxlan |                 |                 |                 |
+|                            |       |            |                      |          |          |         |            | )               |                 |                 |                 |
+...
+| 203.0.113.0/24             | 0     | bgp-evpn   | bgp_evpn_mgr         | True     | tenant-a | 0       | 170        | 10.255.0.12/32  |                 |                 |                 |
+|                            |       |            |                      |          |          |         |            | (indirect/vxlan |                 |                 |                 |
+|                            |       |            |                      |          |          |         |            | )               |                 |                 |                 |
+...
+A:leaf1# show network-instance default protocols bgp routes evpn route-type summary
+...
+0 MAC-IP Advertisement routes 0 used, 0 valid, 0 stale
+...
+6 IP Prefix routes 3 used, 6 valid, 0 stale
+...
+```
+
+Both routes are of type `bgp-evpn` and point at `border1`'s VTEP address `10.255.0.12` through a
+VXLAN tunnel (`indirect/vxlan`). `leaf1` knows nothing about the outside except what `border1`
+sends it: here the default route and the one external subnet, with no Internet table. Every
+route is an IP Prefix route (type 5); each arrives twice, once through each spine, and one copy is
+used, hence 6 valid and 3 used.
+
 ## Check your understanding
 
 1. A fabric has 4 spines and 20 leaves. How many paths does leaf1 have to leaf9, and how many switches
@@ -996,7 +1039,7 @@ choices:
 - `dc-evpn-multihoming-mc-lag-no-peer-link`, `dc-evpn-multihoming-esi-type-4-type-1`: Ethernet Segments.
 - `dc-evpn-multihoming-df-election`, `dc-evpn-multihoming-aliasing-mass-withdraw`: DF, aliasing, mass withdraw.
 - `dc-border-leaf-vrf-lite-handoff`, `dc-border-leaf-external-ebgp-type-5`, `dc-border-leaf-default-route-injection`: the border leaf.
-- `dc-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `dc-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 

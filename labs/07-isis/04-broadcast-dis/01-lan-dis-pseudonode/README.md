@@ -122,7 +122,7 @@ tables:
       - [sw1 LAN 10.0.10.0/24, "-"]
       - [r1–r3 cable 10.0.2.0/31, "-"]
 simulate:
-  - caption: On the sw1 LAN, r1 and r3 exchange LAN Hellos and elect a DIS. r3 wins and originates a pseudonode LSP for the LAN, listing r1 and r3 at metric 0.
+  - caption: On the sw1 LAN, r1 and r3 exchange LAN Hellos and elect a DIS. r3 wins, because its starting configuration gives it priority 80 on eth1, above r1's default 64. It originates a pseudonode LSP for the LAN, listing r1 and r3 at metric 0.
     send:
       - {path: [r1, sw1, r3], label: "L2 LAN IIH", color: "#1c7ed6", pdu: {proto: "IS-IS L2 LAN IIH", "Source ID": "0000.0000.0001", "Holding Time": "27 s"}}
       - {path: [r3, sw1, r1], label: "L2 LAN IIH", color: "#1c7ed6", pdu: {proto: "IS-IS L2 LAN IIH", "Source ID": "0000.0000.0003", "Holding Time": "30 s"}}
@@ -151,7 +151,7 @@ learned from its Hello (TLV 132).
 
 1. `r1` and `r2` stop hearing `r3`. The standard has a DIS send Hellos three times as often so it is missed sooner; SR Linux does, but FRR 10.4 keeps its usual 3 s Hellos and 30 s Holding Time even as DIS, so here the survivors wait up to 30 s.
 2. When the hold runs out, each drops its adjacency with `r3`, reruns the election among the
-   survivors, and the winner originates a new pseudonode LSP under its own System ID and purges the dead DIS's one (ISO/IEC 10589 §8.4.4; FRR does this as it becomes DIS).
+   survivors, and the winner originates a new pseudonode LSP under its own System ID and purges the dead DIS's one (International Organization for Standardization (ISO) standard ISO/IEC 10589 §8.4.4; FRR does this as it becomes DIS).
 3. Each survivor reissues its own LSP pointing at the new pseudonode.
 4. Until that purge reaches everyone, the old `r3.93-00` does no harm: no live router lists it any more, so the two-way check keeps SPF away.
 
@@ -213,7 +213,7 @@ Institute of Electrical and Electronics Engineers (IEEE) 802.1D reserves `01:80:
 
 </details>
 
-**Predict.** Before configuring `r2`, predict how many `Up` adjacencies `r2` will form on `eth1`, what will change inside the shared LAN's pseudonode LSP, and why `r2` might already win DIS at default priority `64`.
+**Predict.** Before configuring `r2`, predict how many `Up` adjacencies `r2` will form on `eth1`, what will change inside the shared LAN's pseudonode LSP, and whether `r2`, at the default priority `64`, can take the DIS role from `r3` (priority `80`).
 
 **Task 1.** On `r2` (FRR), enable IS-IS Level 2 (`router isis core`) with NET `49.0001.0000.0000.0002.00`, `is-type level-2-only`, `metric-style wide`, passive `lo`, and `eth1` left at its default **broadcast** type with `no isis hello padding`:
 
@@ -306,7 +306,7 @@ tables:
       - [r1, "0"]
       - [r3, "0"]
 simulate:
-  - caption: The DIS floods the updated pseudonode LSP, which now lists r2 as well. It is drawn here as r3; in your lab the DIS is whichever router has the highest MAC address on sw1, which the next lab makes deterministic.
+  - caption: The DIS, r3, floods the updated pseudonode LSP, which now lists r2 as well. r2's priority 64 doesn't beat r3's 80, so the DIS doesn't change; the next lab raises r2 above it.
     send:
       - {path: [r3, sw1, r1], label: "pseudonode LSP", color: "#2b8a3e", pdu: {proto: "IS-IS L2 LSP", "LSP ID": "r3.<cid>-00"}}
       - {path: [r3, sw1, r2], label: "pseudonode LSP", color: "#2b8a3e", pdu: {proto: "IS-IS L2 LSP", "LSP ID": "r3.<cid>-00"}}
@@ -319,7 +319,7 @@ simulate:
       - {path: [r2, sw1, r3], label: "dst 10.255.0.3", color: "#e8590c"}
 ```
 
-> **Think about it:** Because IS-IS already maintains a full mesh of `Up` adjacencies on a LAN, what happens to `r1–r3` peering if the DIS (`r2`) suddenly crashes?
+> **Think about it:** Because IS-IS already maintains a full mesh of `Up` adjacencies on a LAN, what happens to `r1–r2` peering if the DIS (`r3`) suddenly crashes?
 
 ```quiz
 question: "After Task 1, how many Up adjacencies does r2 have on eth1?"

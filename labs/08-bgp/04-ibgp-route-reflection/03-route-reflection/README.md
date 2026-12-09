@@ -153,6 +153,65 @@ Paths: (1 available, best #1, table default)
 
 Read every clue in `pe3`'s entry: `Advertised to peers: 172.31.3.1` confirms `pe3` passed the route to `ce3`; `10.255.0.1 (metric 30)` proves `rr1` preserved `pe1`'s `NEXT_HOP` and `pe3` reaches it via `pe2` at IS-IS cost `30` (`10 + 10 + 10`) rather than `210` via `rr1`; `from 10.255.0.10 (10.255.0.1)` shows `rr1` sent the update on behalf of originator `pe1`; and `Originator` / `Cluster list` carry RFC 4456's loop-prevention tags.
 
+#### The reflected `UPDATE` on the wire
+
+To see the attributes as bytes, keep this card active and reset `pe3`'s session to `rr1` (`clear bgp 10.255.0.10` on `pe3`). The session comes back within a few seconds and `rr1` sends its routes again.
+
+```show
+title: BGP between rr1 and pe3
+text: Live. Keep this card active, then run clear bgp 10.255.0.10 on pe3. Expect OPEN, KEEPALIVE, then rr1's UPDATE messages and End-of-RIB.
+live: {link: "pe3:eth1", filter: "tcp port 179", label: "iBGP rr1–pe3", color: "#2b8a3e"}
+```
+
+This is the `UPDATE` we captured from `rr1` to `pe3` (`tcpdump -vv`, one value line per attribute kept):
+
+```text
+Update Message (2), length: 81
+  Origin (1), length: 1, Flags [T]: IGP
+  AS Path (2), length: 6, Flags [TE]: 65101
+  Next Hop (3), length: 4, Flags [T]: 10.255.0.1
+  Multi Exit Discriminator (4), length: 4, Flags [O]: 0
+  Local Preference (5), length: 4, Flags [T]: 100
+  Originator ID (9), length: 4, Flags [O]: 10.255.0.1
+  Cluster List (10), length: 4, Flags [O]: 10.255.0.10
+  Updated routes:
+    172.16.1.1/32
+    172.16.101.0/24
+```
+
+The 81 bytes add up: the 19-byte BGP header, 2 bytes of withdrawn-routes length (zero), 2 bytes of path-attribute length (`0x0031`, 49), 49 bytes of attributes, and 9 bytes of prefixes (`172.16.1.1/32` takes 1 + 4 bytes, `172.16.101.0/24` takes 1 + 3). Each attribute starts with a flags byte, a type byte and a length; `AS_PATH` here has the Extended Length flag (`E`), so its length takes 2 bytes. The two reflection attributes are the last 14 bytes before the prefixes:
+
+```figure
+type: header
+title: ORIGINATOR_ID and CLUSTER_LIST as captured (hex 80 09 04 0a ff 00 01 80 0a 04 0a ff 00 0a)
+fields:
+  - {name: Flags, bits: 8, value: "0x80", about: "Optional, non-transitive: only the Optional bit is set"}
+  - {name: Type, bits: 8, value: 9, about: "ORIGINATOR_ID"}
+  - {name: Length, bits: 8, value: 4, about: "One router ID"}
+  - {name: Originator, bits: 32, value: 10.255.0.1, highlight: true, about: "pe1's router ID, where the route entered AS 65000"}
+  - {name: Flags, bits: 8, value: "0x80", about: "Optional, non-transitive"}
+  - {name: Type, bits: 8, value: 10, about: "CLUSTER_LIST"}
+  - {name: Length, bits: 8, value: 4, about: "4 bytes per cluster ID; one reflector so far"}
+  - {name: Cluster ID, bits: 32, value: 10.255.0.10, highlight: true, about: "rr1's bgp cluster-id from Task 1"}
+```
+
+`rr1` sends `MED` and `LOCAL_PREF` exactly as `pe1` sent them, and `NEXT_HOP` is still `10.255.0.1`.
+
+**The loop check, live.** In the same capture `rr1` also sent `pe3`'s own routes back to `pe3`: `172.16.3.1/32` with `NEXT_HOP 10.255.0.3`, `Originator ID 10.255.0.3` and `Cluster List 10.255.0.10`. FRR's update groups send a reflected route to every client, including the one it came from. `pe3` sees its own router ID as the `ORIGINATOR_ID` and ignores the route, as RFC 4456 §8 says it should: `show bgp ipv4 unicast 172.16.3.1/32` on `pe3` still lists one path, from `ce3`, and `show bgp summary` counts 2 prefixes received from `rr1` (`ce1`'s two).
+
+**Across the eBGP border.** We also reset `pe3`'s session to `ce3` and captured what `pe3` sent:
+
+```text
+Update Message (2), length: 57
+  Origin (1), length: 1, Flags [T]: IGP
+  AS Path (2), length: 10, Flags [TE]: 65000 65101
+  Next Hop (3), length: 4, Flags [T]: 172.31.3.0
+    172.16.1.1/32
+    172.16.101.0/24
+```
+
+Only three attributes cross: `ORIGINATOR_ID`, `CLUSTER_LIST`, `LOCAL_PREF` and `MED` are all gone, `AS_PATH` has `65000` in front, and `NEXT_HOP` is `pe3`'s own address on the link. RFC 4271 §5.1.5 forbids sending `LOCAL_PREF` to an external peer.
+
 Now run **Traceroute ce1 → ce3 (loopback)** and **Steady ping ce1 → ce3 (60 s)** in **Tests** and watch **Flows**: Internet Control Message Protocol (ICMP) packets cross `ce1 → pe1 → pe2 → pe3 → ce3` (`172.31.1.0` → `10.1.12.1` → `10.1.23.1` → `172.16.3.1`) and never touch `rr1`.
 
 Step through the reflection of `172.16.1.1/32`, from `pe1` all the way to `ce3`:
@@ -257,7 +316,7 @@ choices:
     why: "Both attributes are non-transitive: they mean something only inside AS 65000. Between ASes, AS_PATH does the loop detection."
   - text: "No: `pe3` strips them at the eBGP border"
     correct: true
-    why: "RFC 4456 limits them to the AS where reflection happened, so `ce3` sees only AS_PATH `65000 65101`."
+    why: "They describe reflection inside AS 65000 (RFC 4456 §8: the originator \"in the local AS\"). The captured UPDATE from `pe3` to `ce3` carries only ORIGIN, AS_PATH `65000 65101` and NEXT_HOP."
   - text: "Only `CLUSTER_LIST`, because it's a list of AS-wide IDs"
     why: "Neither crosses an eBGP border; `CLUSTER_LIST` holds cluster IDs, which mean nothing outside AS 65000."
 ```
@@ -302,3 +361,5 @@ labctl check bgp-ibgp-route-reflection-route-reflection
 - [RFC 4456 §6, §8–§10](https://www.rfc-editor.org/rfc/rfc4456#section-6): BGP Route Reflection rules, `ORIGINATOR_ID`, `CLUSTER_LIST`, and `NEXT_HOP` preservation
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `route-reflector-client` and `bgp cluster-id`
 - [Nokia SR Linux 25.10 BGP Documentation](https://documentation.nokia.com/srlinux/): SR Linux `route-reflector`
+- [RFC 4271 §5.1.5](https://www.rfc-editor.org/rfc/rfc4271#section-5.1.5): LOCAL_PREF is not sent to external peers
+- Live output from this lab (Dec 2026): `rr1`'s `UPDATE` to `pe3` with hex, the reflected-back `172.16.3.1/32`, `pe3`'s `UPDATE` to `ce3`, and the `ce1`→`ce3` traceroute

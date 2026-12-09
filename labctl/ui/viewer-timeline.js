@@ -9,7 +9,8 @@
 const T = {on: false, body: null, data: null, sel: null, picked: false, seg: null, raw: false, timer: null,
   mode: "ladder", pinned: null};   // mode: ladder | perf (Results); pinned: another connection's perf, to compare with
 const ROW = 30, TOP = 46;
-const has = () => (V.lab.views || []).some(v => v === "timeline" || (v && typeof v === "object" && "timeline" in v));
+// the TCP ladder: `timeline: tcp` (or a bare timeline); other protocols' ladders are viewer-ladder.js
+const has = () => (V.lab.views || []).some(v => v === "timeline" || (v && typeof v === "object" && "timeline" in v && [].concat(v.timeline ?? "tcp").includes("tcp")));
 
 RUNS.providers.push({id: "tcp", active: has,
   start(body) { T.on = true; T.body = body; clearInterval(T.timer); render(); load(); T.timer = setInterval(() => { if (!document.hidden) load(); }, 2000); },

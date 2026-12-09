@@ -80,7 +80,8 @@ ends with a 4-byte **Frame Check Sequence (FCS)**:
 
 ```figure
 type: header
-title: Ethernet II frame (IEEE 802.3)
+title: Ethernet II frame
+note: "Layout from IEEE 802.3."
 fields:
   - {name: Destination MAC, bytes: 6, value: "1a:5d:01:ff:00:01", about: "Hardware address of the next interface on this wire"}
   - {name: Source MAC, bytes: 6, value: "aa:c1:ab:de:55:90", about: "Hardware address of the interface sending the frame"}
@@ -144,7 +145,8 @@ Inside an Ethernet frame with EtherType `0x0800` sits an IPv4 packet (Request fo
 
 ```figure
 type: header
-title: IPv4 header without options (RFC 791)
+title: IPv4 header without options
+note: "Layout from RFC 791."
 fields:
   - {name: Version, bits: 4, value: 4, about: "IP version"}
   - {name: Internet Header Length, short: IHL, bits: 4, value: 5, about: "Header size in 32-bit words: 5 means 20 bytes"}
@@ -184,6 +186,37 @@ Every field has a concrete job when packets cross routers:
 - **Source and Destination IP Addresses (32 bits each):** Identify the original sender and the final
   recipient, and stay unchanged from end to end (unless Network Address Translation, NAT, rewrites
   them).
+
+<details class="deeper"><summary>Going deeper: computing the header checksum by hand</summary>
+
+The checksum is simple enough to do on paper, which is why routers could afford it in 1981. Split
+the 20-byte header into ten 16-bit words, with the checksum field set to zero, add them up, fold any
+carry back into the low 16 bits, and invert every bit (the "ones' complement sum", RFC 791 §3.1, with
+the method in RFC 1071).
+
+Take a ping from `192.168.1.10` to `198.51.100.10`: an 84-byte packet, identification 0, Don't
+Fragment set, TTL 64, protocol 1 (ICMP).
+
+| Word | Fields | Value |
+|---|---|---|
+| 1 | version 4, header length 5, DSCP/ECN 0 | `0x4500` |
+| 2 | total length 84 | `0x0054` |
+| 3 | identification | `0x0000` |
+| 4 | flags (DF) and fragment offset | `0x4000` |
+| 5 | TTL 64, protocol 1 | `0x4001` |
+| 6 | checksum, zero while computing | `0x0000` |
+| 7–8 | source `192.168.1.10` | `0xc0a8`, `0x010a` |
+| 9–10 | destination `198.51.100.10` | `0xc633`, `0x640a` |
+
+The sum is `0x2b144`. Folding the carry: `0xb144 + 0x2 = 0xb146`. Inverting the bits gives the
+checksum, `0x4eb9`. A receiver adds all ten words *including* the checksum; for an intact header the
+folded result is `0xffff`.
+
+When r1 forwards the packet, the TTL drops to 63, so word 5 becomes `0x3f01`, 256 less. The
+checksum goes up by the same 256, to `0x4fb9`. Routers use exactly this shortcut, an incremental
+update (RFC 1624), instead of adding the whole header again.
+
+</details>
 
 ```show
 title: A router reads the IPv4 header
@@ -367,7 +400,8 @@ request-reply lookups (like DNS) and real-time voice or video where a late packe
 
 ```figure
 type: header
-title: UDP header (RFC 768)
+title: UDP header
+note: "Layout from RFC 768."
 fields:
   - {name: Source Port, bits: 16, highlight: true, about: "The sending program's port"}
   - {name: Destination Port, bits: 16, highlight: true, about: "The receiving program's port"}
@@ -636,6 +670,38 @@ choices:
     why: "Then login would be refused at once with a RST; here it works."
 ```
 
+## Seen in a running lab
+
+In `basics-packets`, the same ping is visible on both sides of a router. Captured on r2's two links,
+the IP addresses stay the same, while the MAC addresses, the TTL and the header checksum all
+change between the captures:
+
+```text
+r2# tcpdump -nni eth1 -e -vv -x icmp
+04:17:05.301592 1a:e3:01:ff:00:02 > aa:c1:ab:da:ab:7a, ethertype IPv4 (0x0800), length 98: (tos 0x0, ttl 63, id 19693, offset 0, flags [DF], proto ICMP (1), length 84)
+    192.168.1.10 > 198.51.100.10: ICMP echo request, id 5217, seq 1, length 64
+	0x0000:  4500 0054 4ced 4000 3f01 02cc c0a8 010a
+	0x0010:  c633 640a 0800 cdf0 1461 0001 41d6 186b
+...
+r2# tcpdump -nni eth2 -e -vv -x icmp
+04:17:05.301611 aa:c1:ab:ce:df:da > aa:c1:ab:a7:2b:5c, ethertype IPv4 (0x0800), length 98: (tos 0x0, ttl 62, id 19693, offset 0, flags [DF], proto ICMP (1), length 84)
+    192.168.1.10 > 198.51.100.10: ICMP echo request, id 5217, seq 1, length 64
+	0x0000:  4500 0054 4ced 4000 3e01 03cc c0a8 010a
+	0x0010:  c633 640a 0800 cdf0 1461 0001 41d6 186b
+...
+```
+
+Read the first line of each: the two MAC addresses before `ethertype` are the frame's source and
+destination, and they are different on each link (r1 to r2 on eth1, r2 to web on eth2). The IP addresses
+`192.168.1.10 > 198.51.100.10`, the `id 19693` and the ICMP payload are identical. The TTL went from 63
+to 62 because r2 forwarded the packet (the client sent it with 64, r1 made it 63).
+
+tcpdump prints the IPv4 header checksum only when it is wrong, so `-x` dumps the packet bytes to show it.
+The first 20 bytes are the IPv4 header; its ninth and tenth bytes (`3f01`, then `3e01`) are the TTL and protocol (1 =
+ICMP), and the next two (`02cc`, then `03cc`) are the header checksum. The TTL sits in the high byte of
+its 16-bit word, so lowering it by one lowers the sum by `0x0100`, and the ones' complement checksum rises
+by exactly `0x0100`: `0x02cc` + `0x0100` = `0x03cc`. That is the incremental update RFC 1624 describes.
+
 ## Check your understanding
 
 1. A packet leaves a Linux host with TTL 64 and crosses three routers before reaching a server. What
@@ -693,6 +759,7 @@ choices:
 
 ## Reference
 
+- [RFC 1071](https://www.rfc-editor.org/rfc/rfc1071) and [RFC 1624](https://www.rfc-editor.org/rfc/rfc1624): computing the Internet checksum, and updating it incrementally (checksum fold)
 - [IEEE 802.3, Clause 3](https://standards.ieee.org/ieee/802.3/10422/): Ethernet frame format, length/type field, FCS.
 - [RFC 791 §3.1, §3.2](https://www.rfc-editor.org/rfc/rfc791#section-3.1): IPv4 header fields and fragmentation.
 - [RFC 1812 §5.3.1](https://www.rfc-editor.org/rfc/rfc1812#section-5.3.1): TTL decrement and ICMP Time Exceeded by routers.

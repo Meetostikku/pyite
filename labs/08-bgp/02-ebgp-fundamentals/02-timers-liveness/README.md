@@ -20,7 +20,8 @@ If a fiber breaks behind an optical switch or a peer's routing daemon hangs, TCP
 
 ```figure
 type: header
-title: "BGP KEEPALIVE message (RFC 4271 §4.4): the common header and nothing else"
+title: "BGP KEEPALIVE message: the common header and nothing else"
+note: "Layout from RFC 4271 §4.4."
 fields:
   - {name: Marker, bits: 128, value: "all ones", about: "Sixteen bytes of 1s, a framing marker kept from old authentication"}
   - {name: Length, bits: 16, value: 19, about: "Total message length in bytes: the header alone"}
@@ -293,6 +294,27 @@ choices:
   - text: "Doubles its Hold Time to give `r2` another chance"
     why: "The Hold Time is fixed when the session opens. It only changes if the session is reset and a new OPEN negotiates a new value."
 ```
+
+## Explore: the reset and the new timers as a ladder
+
+The lab records every link, and the viewer draws each BGP connection as a ladder. On the lab page,
+click **⛶ Open the viewer**; it opens on its **Experiments** tab, with the newest connection picked.
+
+1. Pick the connection that was up before Task 1 (the list is newest last). It ends with a
+   `NOTIFICATION` from `r1`: **Cease: other configuration change**. That is SR Linux resetting the
+   peer by itself when you committed the new timers. If the list no longer reaches back that far,
+   commit any timer change on `r1` and put it back, and watch it happen.
+
+2. Pick the newest connection, the one whose pill says **Established**. Its two `OPEN`s carry
+   different hold times, `r1`'s **hold 9 s** and `r2`'s **hold 90 s**, and the pill says **hold time
+   9 s**: the smaller one, which both routers use. Below the End-of-RIB `UPDATE`s, a `KEEPALIVE` goes
+   each way every 3 seconds; click one and the right-hand side says how long it was since that
+   router's previous one. In our runs that was 2.95 to 3.01 s; it varies a little from message to message.
+
+3. You may also see a connection opened at the same moment that is **closed** with no session on it.
+   Both routers tried at once, and `r1` closed the one it had opened when `r2`'s `OPEN` arrived:
+   `r2`'s BGP identifier is the higher, so its connection is kept (RFC 4271 §6.8). In both of the
+   resets we recorded this happened; whether it does depends on timing.
 
 ## Verify
 

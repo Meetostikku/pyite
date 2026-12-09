@@ -16,7 +16,7 @@ All four tickets are independent faults somewhere in the fabric. Diagnose each s
 | `spine2` | Spine / EVPN RR | `65000` | `10.255.0.2/32` | Underlay + EVPN RR |
 | `leaf1` | Multihomed Leaf 1 | `65101` | `10.255.0.11/32` | `vlan10` (L2 VNI (VXLAN Network Identifier) `10010`), `irb0.10` (`192.168.10.1/24`), `tenant-a` (L3 VNI `50000`) |
 | `leaf2` | Multihomed Leaf 2 | `65102` | `10.255.0.12/32` | `vlan10` (L2 VNI `10010`), `irb0.10` (`192.168.10.1/24`), `tenant-a` (L3 VNI `50000`) |
-| `leaf3` | Compute Leaf 3 | `65103` | `10.255.0.13/32` | `vlan10` (L2 VNI `10010`), `vlan20` (L2 VNI `10020`), `irb0.20` (`192.168.20.1/24`), `tenant-a` (L3 VNI `50000`) |
+| `leaf3` | Compute Leaf 3 | `65103` | `10.255.0.13/32` | `vlan10` (L2 VNI `10010`), `vlan20` (L2 VNI `10020`), `irb0.10` (`192.168.10.1/24`), `irb0.20` (`192.168.20.1/24`), `tenant-a` (L3 VNI `50000`) |
 | `h1` | Dual-homed Server | — | — | `bond0` `192.168.10.10/24` (gw `192.168.10.1`) |
 | `h2` | Server (`vlan10`) | — | — | `eth1` `192.168.10.20/24` (gw `192.168.10.1`) |
 | `h3` | Server (`vlan20`) | — | — | `eth1` `192.168.20.30/24` (gw `192.168.20.1`) |
@@ -36,6 +36,8 @@ Every overlay service in a data center fabric rests on the layers beneath it, so
 **Layer 3 — Layer 2 Media Access Control Virtual Routing and Forwarding (MAC-VRF) and EVPN multihoming:** Each stretched Virtual LAN (VLAN) binds local access ports (or LACP Link Aggregation Groups (LAGs)) and a `bridged` VXLAN interface into a `mac-vrf`. Leaves discover remote flood-list peers via **Route Type 3 (Inclusive Multicast Ethernet Tag (IMET))** and exchange host Media Access Control (MAC) addresses via **Route Type 2 (MAC/IP)**. Multihomed leaves coordinate a shared access segment using **Route Type 4 (Ethernet Segment)** for Designated Forwarder (DF) election and **Route Type 1 (Ethernet Auto-Discovery (A-D))** for Aliasing and Mass Withdraw (RFC 7432 §8).
 
 **Layer 4 — Layer 3 Internet Protocol Virtual Routing and Forwarding (IP-VRF) and symmetric Integrated Routing and Bridging (IRB):** Distributed anycast gateways (`irb0.x`) bridge a `mac-vrf` to a tenant `ip-vrf` (RFC 9135 §3–§5), letting every host route at its directly attached leaf. Leaves exchange tenant subnets as **Route Type 5 (IP Prefix)** over a shared routed L3 VNI (`50000`, RFC 9136 §4.4), carrying each leaf's Router's MAC (RMAC) so the egress leaf performs a second IP lookup inside the tenant VRF.
+
+`vlan10` has its gateway `irb0.10` on all three leaves, so every leaf holds `192.168.10.0/24` as a local subnet. To still route straight to the leaf where a `vlan10` server sits, each leaf turns the servers it has learned by Address Resolution Protocol (ARP) into `/32` host routes (`arp host-route populate dynamic` on `irb0.10`) and advertises them as Route Type 5 too: `leaf3`'s `tenant-a` table shows `192.168.10.10/32` as a `bgp-evpn` route from `leaf1` or `leaf2` (whichever learned `h1`'s ARP entry; this varies per run).
 
 ### Comparing a working leaf against a failing leaf
 
@@ -190,7 +192,7 @@ Run `ping -c 3 -W 1 192.168.10.20` on `h1` and verify `leaf3`'s `multicast-desti
 
 ### Symptom
 
-Server `h3` (`192.168.20.30/24`, in `vlan20` on `leaf3`) cannot ping its own default gateway `192.168.20.1` or reach `h1` (`192.168.10.10`) in `vlan10`.
+Server `h3` (`192.168.20.30/24`, in `vlan20` on `leaf3`) cannot ping its own default gateway `192.168.20.1` or reach `h1` (`192.168.10.10`) in `vlan10`. `h2` (`192.168.10.20`, `vlan10`), on the same leaf as `h3`, cannot reach `h3` either.
 
 ```mermaid
 flowchart LR
@@ -208,11 +210,11 @@ show network-instance tenant-a route-table ipv4-unicast summary
 info network-instance tenant-a
 ```
 
-**Task 4.** Diagnose why `h3` cannot reach its gateway or route to `vlan10`, and restore full symmetric IRB connectivity between `h3` (`192.168.20.30`) and `h1` (`192.168.10.10`).
+**Task 4.** Diagnose why `h3` cannot reach its gateway or route to `vlan10`, and restore full symmetric IRB connectivity between `h3` (`192.168.20.30`) and `h1` (`192.168.10.10`), and routing between `h2` and `h3`.
 
 ### Verify your fix
 
-Run **Ticket 4 test: Ping h3 → h1 (vlan20 → vlan10 L3)** from **Tests**, and confirm `192.168.20.0/24` now appears in both `leaf3`'s and `leaf1`'s `tenant-a` route tables. Explain why `leaf1` learned zero Route Type 5 updates for `192.168.20.0/24` before your fix.
+Run **Ticket 4 test: Ping h3 → h1 (vlan20 → vlan10 L3)** and **Ticket 4 test: Ping h2 → h3 (vlan10 → vlan20 L3)** from **Tests**, and confirm `192.168.20.0/24` now appears in both `leaf3`'s and `leaf1`'s `tenant-a` route tables. Explain why `leaf1` learned zero Route Type 5 updates for `192.168.20.0/24` before your fix.
 
 ## Implementation notes
 

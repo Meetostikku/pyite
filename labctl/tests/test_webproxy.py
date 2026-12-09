@@ -56,6 +56,12 @@ def test_duplicate_and_host_name_rules():
     assert webproxy.validate(lab("grafana")) == ["web: must be a list of {node, port, label, path?}"]
 
 
+def test_session_prefix_does_not_invalidate(monkeypatch):
+    """Under PYITE_LAB_PREFIX the topology is fx--obs; the lab file itself is still valid (Gitea #312)."""
+    monkeypatch.setenv(core.PREFIX_ENV, "fx")
+    assert webproxy.validate(lab([{"node": "monitor", "port": 3000, "label": "Grafana"}], clab="fx--obs")) == []
+
+
 def test_workbook_links_must_be_declared(tmp_path):
     l = lab([{"node": "monitor", "port": 3000, "label": "Grafana"}], tmp=tmp_path,
             readme="[Open Grafana](web:monitor:3000) and [Prometheus](web:monitor:9090)")
@@ -70,6 +76,54 @@ def test_pages_for_the_ui():
     p = webproxy.pages(lab([{"node": "monitor", "port": 9090, "label": "Prometheus", "path": "/targets"}]))
     assert p == [{"node": "monitor", "port": 9090, "label": "Prometheus", "path": "/targets",
                   "url": f"http://obs--monitor--9090.localhost:{webproxy.PORT}/targets", "window": "pyite-web-obs--monitor--9090"}]
+
+
+# ---------------------------------------------------------------- long names (#317): one DNS label at most
+
+LONG = "fx--auto-observability-grafana-loki-dashboards-tour"   # a prefixed topology
+
+
+def test_names_that_fit_are_unchanged():
+    assert webproxy.fit_label("obs--monitor--3000", "--monitor--3000") == "obs--monitor--3000"
+    n = "a" * 63
+    assert webproxy.fit_label(n) == n
+
+
+def test_long_names_are_shortened_the_same_way_every_time():
+    full = f"{LONG}--monitor--3000"
+    assert len(full) > 63
+    a = webproxy.host_label(lab(None, clab=LONG), "monitor", 3000)
+    assert a == webproxy.host_label(lab(None, clab=LONG), "monitor", 3000)
+    assert len(a) <= 63 and webproxy.LABEL.fullmatch(a) and webproxy.HOST.fullmatch(f"{a}.localhost:8081")
+    assert a.startswith("fx--auto-observability") and a.endswith("--monitor--3000")   # readable: topology, node, port
+    assert a != webproxy.host_label(lab(None, clab=LONG + "x"), "monitor", 3000)     # a hash of the whole name
+    assert a != webproxy.host_label(lab(None, clab=LONG), "monitor", 3001)
+
+
+def test_long_node_name_still_fits():
+    a = webproxy.fit_label("fx--obs--" + "n" * 60 + "--3000", "--" + "n" * 60 + "--3000")
+    assert len(a) == 63 and webproxy.LABEL.fullmatch(a)
+
+
+def test_prefix_does_not_fail_validate(monkeypatch):
+    monkeypatch.setenv(core.PREFIX_ENV, "fx")
+    l = lab([{"node": "monitor", "port": 3000, "label": "Grafana"}], clab=core.scoped("auto-observability-grafana-dashboards"))
+    assert webproxy.validate(l) == []
+
+
+def test_long_name_is_routed(monkeypatch):
+    up = lab([{"node": "monitor", "port": 3000, "label": "Grafana"}], clab=LONG)
+    monkeypatch.setattr(core, "running_labs", lambda: {LONG})
+    monkeypatch.setattr(core, "all_labs", lambda: [up])
+    webproxy._ROUTES.update(t=0.0, map={})
+    try:
+        url = webproxy.pages(up)[0]["url"]
+        host = url.split("//", 1)[1].split("/", 1)[0]
+        assert len(host.split(".")[0]) <= 63
+        st, route = webproxy.guard("GET", {"Host": host})
+        assert st is None and route[1:] == ("monitor", 3000)
+    finally:
+        webproxy._ROUTES.update(t=0.0, map={})
 
 
 # ---------------------------------------------------------------- routes: declared pages of running labs only

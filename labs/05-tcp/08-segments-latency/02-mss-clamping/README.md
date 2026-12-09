@@ -187,6 +187,126 @@ Reading those lines together:
   and retransmission), and the egress `tc` filter dropped every single one before it reached
   `server`.
 
+**Where did the 17 come from?** Run the `report.bin` download again with a capture on `server`
+(`tcpdump -n -tt -i eth1 'tcp src port 80 and greater 1000'`). Cut to the sequence numbers and
+lengths, with the time since the first data packet:
+
+```text
+0.000  seq 1:1448         length 1448
+0.000  seq 1448:2896      length 1448
+  ...  (12 new segments in the first flight, up to seq 17376)
+0.298  seq 0:1448         length 1448
+0.746  seq 0:1448         length 1448
+1.649  seq 0:1448         length 1448
+3.441  seq 0:1448         length 1448
+7.026  seq 0:1448         length 1448
+```
+
+Twelve full-size segments (1,448 bytes of data, a 1,500-byte packet) went out at once, the opening
+flight of the congestion window. Then `server` heard nothing back, and resent only the first one, five
+times, each gap about twice the one before: about 0.45 s, 0.9 s, 1.8 s, 3.6 s. That doubling is the
+retransmission timeout backing off (RFC 6298 §5, rule 5.5). Twelve plus five is seventeen packets that `r2`
+refused, and seventeen ICMP messages the filter dropped. Timings are per run.
+
+`ss -tin sport = :80` on `server`, three seconds into the hang, shows the sender's side of it:
+
+```text
+ESTAB 0      108600  192.168.2.10:80   192.168.1.10:58284
+	 cubic wscale:7,7 rto:1776 backoff:3 rtt:21.174/7.959 ato:40 mss:1448 pmtu:1500 ... cwnd:1 ssthresh:7 ... unacked:12 retrans:1/3 lost:12 ...
+```
+
+- **`mss:1448 pmtu:1500`**: `server` still believes the path carries 1,500 bytes. Nothing has told
+  it otherwise; in the previous lab the ICMP message set `pmtu:1400` here.
+- **`backoff:3`, `rto:1776`**: three timeouts so far, and the next one is set at 1,776 ms.
+- **`cwnd:1`, `unacked:12`, `lost:12`**: after a timeout TCP shrinks its window to one segment and
+  marks the whole flight lost, so all it may do is resend the first segment.
+- **`Send-Q 108600`**: the rest of the 300,000-byte file waits in the socket buffer behind a packet
+  that can never arrive.
+
+```show
+title: "Task 1: the same 1,500 bytes, again and again"
+text: Simulated, Task 1. Counts and gaps from this lab's capture; timings vary per run.
+tables:
+  "server: socket (ss -tin)":
+    columns: [field, value]
+    rows:
+      - [pmtu, "1500"]
+      - [backoff, "0"]
+      - [cwnd, "10"]
+  "r2: ICMP filter":
+    columns: [counter, value]
+    rows:
+      - [dropped, "0"]
+start:
+  ports: {r2:eth2: {text: drops ICMP 3/4, tone: bad}}
+simulate:
+  - caption: "The handshake, the GET and the 205-byte HTTP header are small, so they cross. curl sees 200 and waits for the body."
+    send:
+      - {path: [client, r1, r2, server], label: "SYN · GET", color: "#1c7ed6"}
+      - {path: [server, r2, r1, client], label: "200 header (205 B)", color: "#c2255c", at: 2.1}
+  - caption: "server sends its first flight: 12 segments of 1,448 bytes of data, 1,500-byte packets with DF. r2's eth1 carries only 1,400, so r2 drops all 12 and answers each with ICMP fragmentation needed."
+    send:
+      - {path: [server, r2], label: "12 × 1500 B, DF", color: "#e8590c", drop: "need to frag (MTU 1400)", pdu: {proto: TCP, Length: "1448 data", Flags: "DF", Destination: 192.168.1.10}, tag: [Length]}
+  - caption: "Each ICMP message is addressed to server and leaves r2 through eth2, where the tc filter drops it. server never learns the path MTU."
+    send:
+      - {path: [r2, server], label: "ICMP 3/4 · mtu 1400", color: "#c92a2a", drop: "tc filter", pdu: {proto: ICMP, Type: "3 (unreachable)", Code: "4 (frag needed)", Next-hop MTU: "1400"}, tag: [Code, Next-hop MTU]}
+    tables: {"r2: ICMP filter": {set: [[dropped, "12"]]}}
+  - caption: "No ACK arrives. The retransmission timer fires, cwnd drops to 1, and server resends seq 0:1448, still 1,500 bytes, still pmtu 1500 in its socket."
+    send:
+      - {path: [server, r2], label: "retry 1500 B", color: "#e8590c", drop: "need to frag"}
+    tables: {"server: socket (ss -tin)": {set: [[backoff, "1"], [cwnd, "1"]]}, "r2: ICMP filter": {set: [[dropped, "13"]]}}
+  - caption: "Four more retries, each wait about twice the last. After 8 seconds curl gives up with 0 bytes: 12 + 5 = 17 packets refused, 17 ICMP messages dropped."
+    send:
+      - {path: [server, r2], label: "retry 1500 B", color: "#e8590c", drop: "need to frag"}
+    tables: {"server: socket (ss -tin)": {set: [[backoff, "5"]]}, "r2: ICMP filter": {set: [[dropped, "17"]]}}
+    ports: {client:eth1: {text: "0 bytes · timeout", tone: bad}}
+```
+
+```show
+title: server's full-size packets arriving at r2
+text: Live. Run the report.bin download while the card is active; the same 1,448-byte segment comes back with growing gaps.
+live:
+  link: r2:eth2
+  filter: tcp src port 80 and greater 1400
+  label: "1500 B, DF"
+  color: "#e8590c"
+```
+
+**What if the sender could find the size itself?** Linux's Packetization Layer PMTUD (the
+Concepts fold) needs no ICMP. Turn it on at `server`, keep `r2`'s filter, and download again:
+
+```bash on:server
+sysctl -w net.ipv4.tcp_mtu_probing=1
+ip route flush cache
+```
+
+```text
+200 300000 4.158508
+```
+
+All 300,000 bytes, in about 4 seconds instead of a hang. The capture on `server` shows how, data
+lengths in time order:
+
+```text
+0.000   15 × 1448     first flight, then timeouts
+3.478   1024          black hole suspected: drop to tcp_base_mss
+3.599   24 × 1024     carry on at 1,024
+3.773   1236          probe: acknowledged
+3.799   1342          next probe: acknowledged, new size
+3.826   1395          probe: too big, lost
+3.883   1368          probe: too big, lost
+3.942   1354          probe: too big, lost
+4.029   39 × 1347     settled
+```
+
+(Counts summarised.) After about 3.5 s of timeouts `server` falls back to `tcp_base_mss` (1,024),
+and the transfer moves at once. Then it probes upward, between what got through and what didn't:
+1,236 and 1,342 are acknowledged, 1,395, 1,368 and 1,354 vanish into the black hole, and it settles at
+1,347 bytes of data, one short of the real limit of 1,348 and within `tcp_probe_threshold`. `r2`'s
+filter dropped 36 ICMP messages this time; none were needed. Turn it off again before Task 2
+(`sysctl -w net.ipv4.tcp_mtu_probing=0`), so the fix you build next is the only thing that helps.
+Exact probe sizes and timings vary per run.
+
 ```quiz
 question: "With ICMP 'fragmentation needed' blocked, the 18-byte home page loaded but `report.bin` got 0 bytes. Why?"
 choices:
@@ -343,6 +463,8 @@ labctl check tcp-segments-latency-mss-clamping
 ## Reference
 
 - [RFC 2923 §2.1](https://www.rfc-editor.org/rfc/rfc2923#section-2.1): the PMTUD black hole
+- [RFC 6298 §5](https://www.rfc-editor.org/rfc/rfc6298#section-5): rule 5.5, the retransmission timer doubles after each timeout
+- Live output from this lab (Linux 6.8): the retransmission capture and `ss -tin` on `server` with the filter on, and the `tcp_mtu_probing=1` run with its probe sizes
 - [RFC 4821](https://www.rfc-editor.org/rfc/rfc4821): packetization layer path MTU discovery, without ICMP
 - [RFC 4890 §4.3.1](https://www.rfc-editor.org/rfc/rfc4890#section-4.3.1): ICMPv6 messages that must not be dropped
 - [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html): `advmss`

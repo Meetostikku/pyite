@@ -339,7 +339,7 @@
       <div class="vh-dhead">
         <b>Packet decode</b>
         <span class="muted vh-dmeta">${esc(sel.proto)} · ${esc(linkShort(sel.link))}, ${fmtAgo(d.now - sel.t)}</span>
-        <button class="icon dx" title="Close the decode">✕</button>
+        <button class="icon dx" aria-label="Close the decode" data-tip>✕</button>
       </div>
       <pre>${VH.playing ? "Pause the replay to decode a packet." : !sel.pk ? "This packet can't be decoded." : !dec ? "Decoding…" : esc(dec.err || dec.text)}</pre>
     </div>`;

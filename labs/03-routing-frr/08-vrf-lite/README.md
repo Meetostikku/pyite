@@ -71,7 +71,8 @@ A VRF exists only inside one router, and Internet Protocol (IP) headers carry no
 
 ```figure
 type: header
-title: 802.1Q tagged Ethernet frame (IEEE 802.1Q) on the r1-r2 trunk, carrying VLAN 20 (blue)
+title: 802.1Q tagged Ethernet frame on the r1-r2 trunk, carrying VLAN 20 (blue)
+note: "Layout from IEEE 802.1Q."
 fields:
   - {name: Destination MAC, short: Dst MAC, bits: 48, about: "MAC address of the next-hop receiver"}
   - {name: Source MAC, short: Src MAC, bits: 48, about: "MAC address of the sender"}

@@ -195,6 +195,56 @@ simulate:
     tables: {"Stack on the wire": {set: [["r6–r5", "none (IPv4)"]]}}
 ```
 
+#### The stack on the wire
+
+The kernel on `r1` holds the same entry as `show mpls table`. `proto 198` is the protocol number FRR's `zebra` gives SR-TE routes (`RTPROT_SRTE` in `zebra/rt_netlink.h`):
+
+```bash on:r1
+ip -f mpls route show 24001
+```
+
+```text
+24001 as to 16006/16005 via inet 10.0.2.1 dev eth2 proto 198
+```
+
+No traffic uses `24001` yet, because nothing is steered into the policy. To watch the stack anyway, you can make `r2` send labelled packets to `r1`: a temporary route on `r2` that pushes `24001` towards `r1`. It replaces `r2`'s route to `r5`'s loopback until you delete it. Keep the card active while you ping:
+
+```show
+title: The two-label stack leaving r1
+text: Live. Keep this card active and ping 10.255.0.5 from r2 with the temporary route in place. Each echo request crosses r1–r4 with 16006 over 16005.
+live: {link: "r1:eth2", filter: "mpls", label: "VIA-SOUTH", color: "#2b8a3e"}
+```
+
+```bash on:r2
+ip route replace 10.255.0.5/32 encap mpls 24001 via inet 10.0.1.0 dev eth1
+ping -c2 -I 10.255.0.2 10.255.0.5
+ip route del 10.255.0.5/32
+```
+
+We captured one echo request on each south link (the replies return by the normal IGP path, without labels). `ttl` is each label's Time to Live (TTL):
+
+| Link | What `tcpdump -e -v` showed |
+|---|---|
+| `r1`–`r4` | EtherType `0x8847`; `label 16006, tc 0, ttl 63`, then `label 16005, tc 0, [S], ttl 63`; IPv4 TTL 64 |
+| `r4`–`r6` | EtherType `0x8847`; `label 16005, tc 0, [S], ttl 63`; IPv4 TTL 64 |
+| `r6`–`r5` | EtherType `0x0800`, no label; IPv4 TTL 62 |
+
+`r1` received `24001` with TTL 64, swapped it for two labels and gave both TTL 63. `r4` popped `16006` and left `16005` exactly as `r1` wrote it, TTL included. `r6` popped the last label and wrote 62 into the IPv4 header: the packet crossed three label-switching hops (`r1`, `r4`, `r6`), but the TTL went down only twice. The `[S]` mark is the Bottom-of-Stack bit, set only on `16005`:
+
+```figure
+type: header
+title: The 8-byte label stack captured on r1–r4
+fields:
+  - {name: Label, bits: 20, value: 16006, highlight: true, about: "r6's Node-SID; r4 pops it"}
+  - {name: TC, bits: 3, value: 0, about: "Traffic Class"}
+  - {name: S, bits: 1, value: 0, highlight: true, about: "Another label follows"}
+  - {name: TTL, bits: 8, value: 63, about: "One less than 24001's 64"}
+  - {name: Label, bits: 20, value: 16005, about: "r5's Node-SID; r6 pops it"}
+  - {name: TC, bits: 3, value: 0, about: "Traffic Class"}
+  - {name: S, bits: 1, value: 1, highlight: true, about: "Bottom of stack: IPv4 follows"}
+  - {name: TTL, bits: 8, value: 63, about: "Unchanged until r6 pops it"}
+```
+
 <details class="deeper"><summary>Going deeper: failback, flapping, and what happens when every path is invalid</summary>
 
 **Selection reruns on every change.** RFC 9256 §2.9 says the headend must rerun selection whenever
@@ -285,3 +335,5 @@ labctl check srmpls-traffic-engineering-candidate-paths
 - [RFC 9256 §2.2, §2.7, §2.9, §6.2, §8.2](https://www.rfc-editor.org/rfc/rfc9256#section-2.2): SR Policy candidate paths, preference selection and re-selection, Binding SID stability, and drop-upon-invalid
 - [RFC 7880](https://www.rfc-editor.org/rfc/rfc7880): Seamless Bidirectional Forwarding Detection (S-BFD)
 - [FRR `pathd` SR-TE documentation](https://docs.frrouting.org/en/latest/pathd.html): `candidate-path preference ... explicit segment-list` and `show sr-te policy detail`
+- Live output from this lab (Dec 2026): `r1`'s kernel entry for `24001`, and an echo request labelled `24001` from `r2` captured on `r1`–`r4`, `r4`–`r6` and `r6`–`r5`
+- [FRR source, zebra/rt_netlink.h](https://github.com/FRRouting/frr/blob/stable/10.4/zebra/rt_netlink.h): `RTPROT_SRTE` 198

@@ -159,7 +159,8 @@ flowchart TD
 
 ```figure
 type: header
-title: SRv6 L3 Service TLV, Type 5 (RFC 9252 §2), inside the BGP Prefix-SID attribute (Type 40)
+title: SRv6 L3 Service TLV, Type 5, inside the BGP Prefix-SID attribute (Type 40)
+note: "Layout from RFC 9252 §2."
 fields:
   - {name: Type, bits: 8, value: 5, highlight: true, about: "5 means SRv6 L3 Service"}
   - {name: Length, bits: 16, about: "Length of the rest of the TLV in bytes"}
@@ -169,7 +170,8 @@ fields:
 
 ```figure
 type: header
-title: SRv6 SID Information sub-TLV, Type 1 (RFC 9252 §3.1), for pe2's service SID
+title: SRv6 SID Information sub-TLV, Type 1, for pe2's service SID
+note: "Layout from RFC 9252 §3.1."
 fields:
   - {name: Type, bits: 8, value: 1, about: "1 means SRv6 SID Information"}
   - {name: Length, bits: 16, about: "Length of the rest of the sub-TLV in bytes"}
@@ -183,7 +185,8 @@ fields:
 
 ```figure
 type: header
-title: SRv6 SID Structure sub-sub-TLV, Type 1 (RFC 9252 §3.2.1)
+title: SRv6 SID Structure sub-sub-TLV, Type 1
+note: "Layout from RFC 9252 §3.2.1."
 fields:
   - {name: Type, bits: 8, value: 1, about: "1 means SRv6 SID Structure"}
   - {name: Length, bits: 16, value: 6, about: "Length of the rest in bytes"}
@@ -372,6 +375,54 @@ choices:
     why: "It's a consistency guarantee, not a performance setting."
 ```
 
+## Seen in a running lab
+
+In `srv6-l3vpn-end-dt46`, `pe2` has given VRF `cust-a` one `End.DT46` SID from its locator, next to
+the `End` and `End.X` SIDs that IS-IS allocated:
+
+```text
+pe2# show segment-routing srv6 sid
+ SID           Behavior    Context             Daemon/Instance    Locator    AllocationType
+ ------------------------  ------------------  -----------------  ---------  ----------------
+ fc00:0:3::    End         -                   isis(0)            MAIN       dynamic
+ fc00:0:3:1::  End.DT46    VRF 'cust-a'        bgp(0)             MAIN       dynamic
+ fc00:0:3:2::  End.X       Interface 'eth1'    isis(0)            MAIN       dynamic
+
+pe2$ ip -6 route show | grep seg6local
+...
+fc00:0:3:1:: nhid 29  encap seg6local action End.DT46 vrftable 100 dev cust-a proto bgp metric 20 pref medium
+...
+```
+
+The SID `fc00:0:3:1::` is the locator `fc00:0:3::/48` plus function `1`. In the kernel it is a route
+whose action is `End.DT46` with `vrftable 100`: decapsulate, then look the inner packet up in
+`cust-a`'s table, IPv4 or IPv6 alike.
+
+On `pe1`, the VPNv4 route for `h2`'s subnet arrives with the SID split in two, as transposition
+allows:
+
+```text
+pe1# show bgp ipv4 vpn 192.168.2.0/24
+BGP routing table entry for 10.255.0.3:100:192.168.2.0/24, version 1
+...
+  65102
+    0.0.0.0 (metric 20) from 2001:db8:ffff::3 (10.255.0.3)
+      Origin IGP, metric 0, localpref 100, valid, internal, best (First path received)
+      Extended Community: RT:65000:100
+      Remote label: 16
+      Remote SID: fc00:0:3::
+...
+pe1$ ip route show vrf cust-a
+...
+192.168.2.0/24 nhid 44  encap seg6 mode encap segs 1 [ fc00:0:3:1:: ] via inet6 fe80::a8c1:abff:fe9d:e865 dev eth1 proto bgp metric 20
+```
+
+`10.255.0.3:100` is the Route Distinguisher that keeps the prefix unique among VRFs, and
+`RT:65000:100` is the Route Target that imports it into `cust-a`. `Remote SID` holds only the
+locator part; `Remote label: 16` is the NLRI's label field, which here carries the transposed
+function bits instead of an MPLS label. The kernel route shows the result: `pe1` rebuilt the full
+SID `fc00:0:3:1::` and encapsulates (`mode encap`, H.Encaps) with it as the only segment. The IPv6 route `2001:db8:2::/64` uses the same SID, the saving `End.DT46` brings.
+
 ## What goes wrong and how you'd see it
 
 - **Missing MP-BGP locator binding:** `pe1` and `pe2` establish iBGP and exchange VPN prefixes, yet no SRv6 SID is attached because BGP was never pointed at Zebra's locator. Customer routes appear in BGP without an SRv6 SID and cannot be installed for encapsulation.
@@ -463,7 +514,7 @@ choices:
 - `srv6-l3vpn-mpbgp-locator`: IPv6 MP-BGP carrying VPNv4/VPNv6 and binding BGP to Zebra's locator.
 - `srv6-l3vpn-end-dt4-dt6`: per-address-family `End.DT4` and `End.DT6` service SIDs with zero SRH.
 - `srv6-l3vpn-end-dt46`: consolidating both address families onto a single `End.DT46` SID per VRF.
-- `srv6-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `srv6-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 

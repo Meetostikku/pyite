@@ -80,7 +80,8 @@ every subsequent 16-bit Window field by `2^S` (up to 1 GiB).
 
 ```figure
 type: header
-title: TCP Window Scale option (RFC 7323 §2) with 1-byte NOP padding, negotiated in SYN and SYN-ACK
+title: TCP Window Scale option with 1-byte NOP padding, negotiated in SYN and SYN-ACK
+note: "Layout from RFC 7323 §2."
 width: 32
 fields:
   - {name: Kind, bits: 8, value: 3, about: "Option kind 3 = Window Scale"}

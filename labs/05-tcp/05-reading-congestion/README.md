@@ -170,7 +170,7 @@ choices:
 ```
 
 The last row is why window scaling and large socket buffers matter: an unscaled 64 KB window holds
-fewer than 45 segments, leaving a 10 Gbit/s transoceanic link 99.95% empty.
+about 45 segments (65,535 / 1,448), leaving a 10 Gbit/s transoceanic link 99.95% empty.
 
 ## Where delay comes from
 
@@ -824,6 +824,48 @@ simulate:
     ports: {s1:r1: {text: BBR · near link rate, tone: ok}}
 ```
 
+## Seen in a running lab
+
+In `tcp-congestion-control-slow-start`, client1 uploads for eight seconds across a 10 Mbit/s link
+with 20 ms of delay each way, through a router queue that holds 100 packets. The path's BDP is
+10,000,000 × 0.04 = 400,000 bits, about 50 KB or 35 segments of 1,448 bytes. The lab's `cwnd-log`
+helper samples the sender's congestion window (in segments), `ssthresh` and round-trip time every
+fifth of a second. At the lab's start client1 uses CUBIC (`net.ipv4.tcp_congestion_control` reads `cubic`):
+
+```text
+client1# iperf3 -c 192.168.2.10 -t 8 -b 20M | tail -4 &
+client1# cwnd-log 8
+ time  cwnd  ssthresh  rtt_ms
+  0.2    10         -  72.441
+  0.4    60        59  55.181
+  0.6    69        59  79.355
+  0.8    78        59  88.965
+...
+  1.9   121        59 138.857
+  2.1    86        86 136.032
+  2.3    89        86 104.012
+...
+  4.2   117        86 140.318
+  4.4    94        82  141.08
+  4.6    83        82  99.015
+...
+  7.8   100        82 121.101
+  8.0   100        82 120.976
+[  5]   0.00-8.00   sec  9.75 MBytes  10.2 Mbits/sec    9             sender
+[  5]   0.00-8.12   sec  9.12 MBytes  9.43 Mbits/sec                  receiver
+```
+
+The window starts at the initial 10 segments and is at 60 a fifth of a second later: slow start's
+doubling. Then `ssthresh` appears at 59 with no loss yet. That is HyStart: it saw the round trips
+growing and ended slow start, recording the window at that moment as `ssthresh`. From there the
+window grows more slowly, but it is already well past the 35 segments the link holds, so the extra
+packets wait in the router's queue and the round trip climbs from about 40 ms towards 140 ms.
+
+At 2.1 s the queue overflows and a packet is lost: CUBIC cuts the window from about 121 to 86, roughly
+0.7 times (Linux's CUBIC uses 717/1024), and sets `ssthresh` to match. The same happens again at
+4.4 s. iperf3 counts 9 retransmissions (`Retr` column) and 9.43 Mbit/s delivered: the link stayed
+full the whole time, and every segment beyond 35 bought only queueing delay.
+
 ## Check your understanding
 
 1. A backup runs over a 100 Mbit/s path with a 40 ms round trip. How much must be in flight to
@@ -889,6 +931,7 @@ simulate:
 
 ## Reference
 
+- [Linux net/ipv4/tcp_cubic.c](https://github.com/torvalds/linux/blob/master/net/ipv4/tcp_cubic.c): `beta = 717` (717/1024 ≈ 0.7) and HyStart setting `snd_ssthresh` to the current window when it exits slow start (Seen in a running lab)
 - Van Jacobson, ["Congestion Avoidance and Control"](https://ee.lbl.gov/papers/congavoid.pdf), SIGCOMM 1988: conservation of packets and self-clocking
 - Appenzeller, Keslassy and McKeown, ["Sizing Router Buffers"](https://dl.acm.org/doi/10.1145/1015467.1015499), SIGCOMM 2004: BDP ÷ √N for N long-lived flows
 - Mathis, Semke, Mahdavi and Ott, ["The Macroscopic Behavior of the TCP Congestion Avoidance Algorithm"](https://dl.acm.org/doi/10.1145/263932.264023), ACM CCR, 1997: throughput ≈ (MSS ÷ RTT) × C ÷ √p

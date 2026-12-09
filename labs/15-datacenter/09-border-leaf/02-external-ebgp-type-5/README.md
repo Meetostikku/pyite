@@ -37,7 +37,7 @@ simulate:
 
 `border1` acts as a two-way routing translator between external IPv4 eBGP and internal EVPN (RFC 9136 §4.4). In the inbound direction, `wan1` advertises `203.0.113.0/24` over IPv4 eBGP; `border1` accepts it via `import-wan` into `tenant-a`'s active route table, and `border1`'s `bgp-evpn` instance automatically **re-originates** it as an **EVPN Route Type 5** carrying Route Distinguisher `10.255.0.12:500`, Layer 3 Virtual Extensible LAN Network Identifier (L3 VNI) `50000`, Route Target `target:65500:50000`, `border1`'s Router's MAC (RMAC), and `border1`'s Virtual Extensible LAN Tunnel Endpoint (VTEP) loopback (`10.255.0.12`) as BGP next hop.
 
-In the outbound direction, `border1` already holds `192.168.10.0/24` inside `tenant-a` from `leaf1`'s EVPN Route Type 5. Because `export-tenant` permits `192.168.10.0/24`, `border1` advertises it to `wan1` as a standard IPv4 eBGP prefix (`Next Hop 10.0.100.0`, AS path `65102 65000`) with all EVPN and VXLAN attributes stripped. Neither `leaf1` nor `wan1` needs to know the other's routing protocol or address space.
+In the outbound direction, `border1` already holds `192.168.10.0/24` inside `tenant-a` from `leaf1`'s EVPN Route Type 5. Because `export-tenant` permits `192.168.10.0/24`, `border1` advertises it to `wan1` as a standard IPv4 eBGP prefix (`Next Hop 10.0.100.0`, AS path `65102`) with all EVPN and VXLAN attributes stripped. Neither `leaf1` nor `wan1` needs to know the other's routing protocol or address space.
 
 Notice why `leaf1` installs `203.0.113.0/24` with next hop `10.255.0.12` (`border1`'s VTEP loopback) instead of `10.0.100.1` (`wan1`'s link IP): the `default` underlay carries only fabric `/31` links and switch loopbacks, never external Wide Area Network (WAN) subnets. Rewriting the EVPN next hop to `10.255.0.12` lets `leaf1` resolve the route over its existing Equal-Cost Multi-Path (ECMP) underlay paths to `border1` cleanly.
 
@@ -58,7 +58,7 @@ simulate:
   - caption: border1 re-originates it as an EVPN Type 5, next hop its own VTEP 10.255.0.12, L3 VNI 50000, its RMAC. leaf1 can't reach 10.0.100.1 in the underlay, but it can reach 10.255.0.12.
     send: [{path: [border1, spine1, leaf1], label: "type 5 · NH 10.255.0.12", color: "#1c7ed6"}]
     tables: {"leaf1: tenant-a": {set: [[203.0.113.0/24, "10.255.0.12 · VNI 50000"]]}}
-  - caption: In the other direction, border1 turns leaf1's Type 5 for 192.168.10.0/24 into a plain eBGP route, next hop 10.0.100.0, AS path 65102 65000, EVPN attributes stripped.
+  - caption: In the other direction, border1 turns leaf1's Type 5 for 192.168.10.0/24 into a plain eBGP route, next hop 10.0.100.0, AS path 65102, EVPN attributes stripped.
     send: [{from: border1, to: wan1, label: "eBGP · 192.168.10.0/24", color: "#1c7ed6"}]
     tables: {"wan1: BGP table": {set: [[192.168.10.0/24, 10.0.100.0, "65102"]]}}
   - caption: h1 can now reach ext1, VXLAN as far as border1 and plain IPv4 after it.
@@ -76,7 +76,7 @@ A route never jumps straight from one protocol to the other: it lands in the ten
 | 3. Best path in the VRF | via `10.0.100.1` on the handoff link | via `10.255.0.11` over L3 VNI `50000` |
 | 4. Sent out by | the VRF's EVPN export: new RD, route target, RMAC, VNI, next hop `10.255.0.12` | the eBGP export policy (`export-tenant`), next hop `10.0.100.0` |
 
-Re-origination means `border1` builds a *new* route in step 4: the EVPN-only attributes (RD, route targets, RMAC, encapsulation community, label) are created fresh on the way in and dropped on the way out, and the next hop always becomes `border1`'s own address on the side it sends to. That is what lets each side resolve the next hop in its own table.
+Re-origination means `border1` builds a *new* route in step 4: the EVPN-only attributes (RD, route targets, RMAC, encapsulation community, label) are created fresh on the way in and dropped on the way out, and the next hop always becomes `border1`'s own address on the side it sends to. That is what lets each side resolve the next hop in its own table. The AS path is not reset, though: `leaf1` sees `203.0.113.0/24` with AS path `[65200]`, `wan1`'s AS still in it, and `wan1` sees `192.168.10.0/24` with `65102`, the AS of `border1`, the router that sent it over eBGP. Nothing inside the fabric adds to it: the overlay is iBGP in AS `65500`, and the spines reflect routes without changing their AS path (RFC 4456 §10; the overlay groups set `local-as prepend-global-as false`, see `dc-evpn-vxlan-l2-evpn-overlay`).
 
 **RFC 8212 §3 in one sentence:** with no import policy configured, an eBGP speaker treats every received route as rejected, and with no export policy, it advertises nothing. The session itself still comes up, which is why "Established but no prefixes" is the classic symptom.
 
@@ -91,7 +91,7 @@ Re-origination means `border1` builds a *new* route in step 4: the EVPN-only att
 
 ### Reading the `show` output in this lab
 
-On `wan1`, `show bgp ipv4 unicast` shows `*> 192.168.10.0/24` with `Next Hop 10.0.100.0` and `Path 65102 i`—ordinary IPv4 eBGP with no EVPN attributes exposed. On `leaf1`, `show network-instance tenant-a route-table ipv4-unicast summary` shows `203.0.113.0/24` with `Route Type: bgp-evpn` and `Next-hop (Type): 10.255.0.12/32 (indirect/vxlan)`. On `h1`, `traceroute -n -q1 -w1 203.0.113.10` shows `192.168.10.1` (`leaf1` Integrated Routing and Bridging (IRB)) → `10.0.100.1` (`wan1`) → `203.0.113.10` (`ext1`), while the spines remain invisible inside the VXLAN tunnel.
+On `wan1`, `show bgp ipv4 unicast` shows `*>  192.168.10.0/24  10.0.100.0 ... 65102 i`: next hop `border1`'s handoff address, AS path `65102` (`border1`'s tenant AS, added as the route leaves over eBGP; `border1` itself sees `leaf1`'s Type 5 with an empty AS path, because it never left the overlay AS), and origin `i`, Interior Gateway Protocol (IGP), carried over from `leaf1`'s route. It is ordinary IPv4 eBGP with no EVPN attributes exposed. On `leaf1`, `show network-instance tenant-a route-table ipv4-unicast summary` shows `203.0.113.0/24` with `Route Type: bgp-evpn` and `Next-hop (Type): 10.255.0.12/32 (indirect/vxlan)`. On `h1`, `traceroute -n -q1 -w1 203.0.113.10` shows only two hops: `192.168.10.1` (`leaf1` Integrated Routing and Bridging (IRB)) and then `203.0.113.10` (`ext1`). The spines are invisible because they route only the outer VXLAN packet; why `border1` and `wan1` are missing too is explained after Task 1.
 
 ## Before you start
 
@@ -120,7 +120,7 @@ simulate:
       - {path: [border1, spine1, leaf1], label: "EVPN Type 5: 203.0.113.0/24", color: "#2b8a3e", pdu: {proto: BGP UPDATE (EVPN), Route type: 5 (IP Prefix), Prefix: 203.0.113.0/24, VNI: "50000", RT: "target:65500:50000", Next hop: 10.255.0.12}, tag: [Prefix, Next hop]}
   - caption: In the other direction, border1 holds leaf1's Type 5 route for 192.168.10.0/24. export-tenant lets exactly that prefix out to wan1 as ordinary IPv4 eBGP.
     send:
-      - {from: border1, to: wan1, label: "eBGP UPDATE 192.168.10.0/24", color: "#1c7ed6", pdu: {proto: BGP UPDATE (IPv4), NLRI: 192.168.10.0/24, AS_PATH: "65102 65000", Next hop: 10.0.100.0}, tag: [NLRI, AS_PATH]}
+      - {from: border1, to: wan1, label: "eBGP UPDATE 192.168.10.0/24", color: "#1c7ed6", pdu: {proto: BGP UPDATE (IPv4), NLRI: 192.168.10.0/24, AS_PATH: "65102", Next hop: 10.0.100.0}, tag: [NLRI, AS_PATH]}
   - caption: h1 pings ext1. leaf1 routes it into VXLAN VNI 50000 toward border1; border1 decapsulates it and routes it as plain IPv4 out to wan1, which delivers it to ext1.
     send:
       - {path: [h1, leaf1, spine1, border1, wan1, ext1], label: "ICMP Echo, dst ext1", color: "#e8590c", pdu: {proto: ICMP echo request, source address: 192.168.10.10, destination: 203.0.113.10}, tag: [destination]}
@@ -174,9 +174,73 @@ ping -c 4 -W 1 203.0.113.10
 traceroute -n -q1 -w1 203.0.113.10
 ```
 
+```text
+traceroute to 203.0.113.10 (203.0.113.10), 30 hops max, 60 byte packets
+ 1  192.168.10.1  1.325 ms
+ 2  203.0.113.10  1.046 ms
+```
+
+Two hops, although the packet is routed by `leaf1`, `border1` and `wan1`. The Time to Live (TTL)
+shows why. `ping -c 1 -t 5 203.0.113.10` from `h1`, captured on the way (`tcpdump -v`):
+
+| Where | Outer (VXLAN) TTL | Inner TTL |
+|---|---|---|
+| leaves `h1` | — | `5` |
+| `leaf1` → `spine2` | `255` | `4` (`leaf1` routed it) |
+| `spine2` → `border1` | `254` | `4` |
+| `border1` → `wan1` | — | `253` |
+| `wan1` → `ext1` | — | `252` |
+
+`leaf1` decrements the inner TTL as a router should, then encapsulates with a fresh outer TTL of
+`255`. When `border1` decapsulates, the routed packet carries on with a TTL taken from the outer
+header (`254`, minus one for `border1`'s own routing): the `4` that `h1` and `leaf1` left in it is
+gone.
+
+So any probe that gets past `leaf1` reaches `wan1` with TTL `253`, whatever `h1` set: a probe
+sent with TTL 2 arrives at `wan1` with `253` too. `border1` and `wan1` never see a TTL run out, never
+send "time exceeded", and never appear in the trace. The same happens on the way back: `h1`'s ping
+replies arrive with `ttl=253`. This is SR Linux 25.10's behaviour in this lab, measured, not a
+standard: RFC 7348 doesn't say how a VTEP sets the TTL of a packet it routes out of a tunnel, and in the
+FRR (Linux kernel) version of this lab the same trace shows four hops, `border1` (`10.0.100.0`) and
+`wan1` (`10.0.100.1`) included.
+
 ### What happened
 
-`border1` bridged two routing worlds cleanly: `wan1` received `192.168.10.0/24` as ordinary IPv4 eBGP (AS path `65102 65000` in `wan1`'s table), while `leaf1` received `203.0.113.0/24` as an EVPN Route Type 5 pointing at `border1`'s VTEP (`10.255.0.12`, L3 VNI `50000`). Compute leaf `leaf1` never needs to know `wan1`'s IP address or ASN.
+`border1` bridged two routing worlds cleanly: `wan1` received `192.168.10.0/24` as ordinary IPv4 eBGP (AS path `65102` in `wan1`'s table), while `leaf1` received `203.0.113.0/24` as an EVPN Route Type 5 pointing at `border1`'s VTEP (`10.255.0.12`, L3 VNI `50000`). Compute leaf `leaf1` never needs to know `wan1`'s IP address or ASN.
+
+**First the session, then the policies (measured).** We tried Task 1 in two steps. With the session configured but no `import-policy` or `export-policy`, it reached `established` and `wan1`'s route arrived, but `info from state network-instance tenant-a protocols bgp neighbor 10.0.100.1 afi-safi ipv4-unicast` read `received-routes 1`, `active-routes 0`, `rejected-routes 1`: SR Linux's `ebgp-default-policy` has `import-reject-all true` and `export-reject-all true` by default, its RFC 8212 setting. Then we committed the two policies while capturing on `wan1`'s `eth1`. Only 19-byte KEEPALIVE messages crossed: no UPDATE and no route refresh request. `border1` had kept the rejected route and simply evaluated it again under `import-wan`; seconds later `203.0.113.0/24` was active in `tenant-a` and present on `leaf1`.
+
+**The UPDATEs on the wire.** To see the routes themselves cross, we reset the session from `wan1` (`clear bgp ipv4 unicast 10.0.100.0`) and captured again. Once the session was back up, `wan1` sent one UPDATE: origin IGP, AS_PATH `65200`, NEXT_HOP `10.0.100.1`, MULTI_EXIT_DISC `0`, prefix `203.0.113.0/24`, followed by an End-of-RIB marker (an UPDATE with nothing in it). `border1`'s UPDATE, 47 bytes:
+
+```figure
+type: header
+title: "border1's UPDATE to wan1, as captured on wan1's eth1"
+note: "Layout from RFC 4271 §4.3."
+fields:
+  - {name: Marker, bits: 128, value: "all ones"}
+  - {name: Length, bits: 16, value: 47}
+  - {name: Type, bits: 8, value: "2 (UPDATE)"}
+  - {name: Withdrawn Routes Length, short: Withdrawn Len, bits: 16, value: 0}
+  - {name: Total Path Attribute Length, short: Attr Len, bits: 16, value: 20}
+  - {name: "ORIGIN (flags 0x40, type 1, length 1)", short: ORIGIN, bits: 32, value: "0 (IGP)"}
+  - {name: "AS_PATH (flags 0x40, type 2, length 6)", short: AS_PATH, bits: 72, value: "AS_SEQUENCE: 65102", highlight: true, about: "Segment type, count, then four bytes per AS: only border1's tenant AS 65102"}
+  - {name: "NEXT_HOP (flags 0x40, type 3, length 4)", short: NEXT_HOP, bits: 56, value: 10.0.100.0, highlight: true, about: "border1's own handoff address, not leaf1's VTEP"}
+  - {name: NLRI, bits: 32, value: "/24 192.168.10", about: "One length byte, then only the 3 prefix bytes"}
+```
+
+No MP_REACH_NLRI, no extended communities, no label: nothing in it tells `wan1` that EVPN exists. Then `wan1` did something worth knowing: it advertised `192.168.10.0/24` straight back to `border1`, AS_PATH `65200 65102`. FRR doesn't hold a route back from a peer whose AS is already in the path; the receiver must drop it (RFC 4271 §9.1.2). `border1` lists it in `tenant-a`'s BGP table, unused, and counts it in `rejected-routes 1` (with `received-routes 2`, `active-routes 1`, `sent-routes 1`): `import-wan` doesn't match it, and its AS path holds `border1`'s own AS.
+
+**The Type 5 that leaf1 receives.** `show network-instance default protocols bgp routes evpn route-type 5 prefix 203.0.113.0/24 detail` on `leaf1` lists the route twice, once via each spine: Route Distinguisher `10.255.0.12:500`, label `50000` (the L3 VNI), BGP next hop `10.255.0.12`, AS path `[65200]`, communities `target:65500:50000`, `mac-nh:1a:2b:00:ff:00:00` (`border1`'s RMAC) and `bgp-tunnel-encap:VXLAN`, and `Originator-ID 10.255.0.12` with a cluster list of the spine it came through (the spines are route reflectors). The path via `spine1` is best; the other loses the tie-break on `peer-ip`.
+
+```show
+title: The eBGP session on the handoff link
+text: Live. Keep this card active, then reset the session on wan1 with clear bgp ipv4 unicast 10.0.100.0. The session setup, both UPDATEs, both End-of-RIB markers and wan1's echo of 192.168.10.0/24 cross here, then KEEPALIVEs every 3 seconds.
+live:
+  link: border1:e1-3
+  filter: tcp port 179
+  label: eBGP
+  color: "#1c7ed6"
+```
 
 <details class="deeper"><summary>Going deeper: SR Linux vs FRRouting Type 5 re-origination</summary>
 
@@ -201,7 +265,7 @@ question: "border1 brings up the eBGP session with wan1 but has not attached imp
 choices:
   - text: "It is rejected, so leaf1 never gets a Type 5 for it"
     correct: true
-    why: "RFC 8212 default deny blocks every route on an eBGP session until an import policy accepts it."
+    why: "RFC 8212 default deny blocks every route on an eBGP session until an import policy accepts it. Measured on border1: received-routes 1, active-routes 0, rejected-routes 1."
   - text: "It is accepted, since tenant-a is a separate VRF"
     why: "Being in a VRF doesn't exempt the session from RFC 8212's default deny."
   - text: "It is accepted but not re-originated into EVPN"
@@ -220,7 +284,7 @@ labctl check dc-border-leaf-external-ebgp-type-5
 
 - Without a strict `import-wan` prefix filter and maximum-prefix limit, a misconfigured or compromised Wide Area Network (WAN) peer could flood thousands of external prefixes—or a more-specific route matching `192.168.10.0/24`—straight into every compute leaf's EVPN table.
 - Notice it: `show network-instance tenant-a protocols bgp neighbor` on `border1` shows unexpected `received-routes` from `10.0.100.1`.
-- Stop it: filter inbound WAN routes with explicit prefix-sets (`import-wan`), enforce `max-prefix` limits, and reject internal tenant prefixes on inbound external sessions.
+- Stop it: filter inbound WAN routes with explicit prefix-sets (`import-wan`), enforce `max-prefix` limits (in this lab `max-received-routes` reads `4294967295` on the `wan1` session, which is no limit at all), and reject internal tenant prefixes on inbound external sessions.
 
 ## Further consideration
 
@@ -229,7 +293,12 @@ labctl check dc-border-leaf-external-ebgp-type-5
 
 ## Reference
 
+- Live output from this lab (SR Linux 25.10, FRR 10.4): the two-hop traceroute and the inner and outer TTLs captured on `leaf1`, `border1` and `wan1` (Gitea #213)
+
 - [RFC 9136 §4.4](https://www.rfc-editor.org/rfc/rfc9136#section-4.4): EVPN Route Type 5 re-origination from external IPv4 eBGP
 - [RFC 8212 §3](https://www.rfc-editor.org/rfc/rfc8212#section-3): Default eBGP policy requirements
+- [RFC 4271 §4.3, §5.1, §9.1.2](https://www.rfc-editor.org/rfc/rfc4271#section-4.3): UPDATE format and path attributes (the figure), and the receiver's AS-loop check
+- [RFC 4724 §2](https://www.rfc-editor.org/rfc/rfc4724#section-2): the End-of-RIB marker, an UPDATE with no routes
+- Live output from this lab (SR Linux 25.10.1, FRR 10.4.1): neighbor counters before and after the policies, `ebgp-default-policy`, BGP captures on `wan1` `eth1` during the policy commit and a session reset, `tenant-a`'s BGP table on `border1`, and the Type 5 detail on `leaf1`
 - [Nokia SR Linux 25.10 BGP Configuration Guide](https://documentation.nokia.com/srlinux/): Per-VRF eBGP peering and routing policy
 - [RFC 4486 §3](https://www.rfc-editor.org/rfc/rfc4486#section-3): Subcodes for BGP Cease Notification Message

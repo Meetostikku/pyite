@@ -32,7 +32,8 @@ a request. An attacker can therefore send unsolicited (**gratuitous**) ARP repli
 
 ```figure
 type: header
-title: ARP packet (RFC 826), forged reply from rogue claiming 192.168.1.1
+title: ARP packet, forged reply from rogue claiming 192.168.1.1
+note: "Layout from RFC 826."
 fields:
   - {name: Hardware Type, short: HTYPE, bits: 16, value: 1, about: "Link-layer type (1 = Ethernet)"}
   - {name: Protocol Type, short: PTYPE, bits: 16, value: "0x0800", about: "Network-layer protocol (0x0800 = IPv4)"}

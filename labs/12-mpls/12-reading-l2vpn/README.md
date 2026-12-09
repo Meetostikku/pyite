@@ -94,7 +94,7 @@ layers:
   - {name: "Transport label", bytes: 4}
   - {name: "PW label", bytes: 4}
   - {name: "Control word", bytes: 4, about: "Optional 4 bytes (RFC 4385) that keep core routers from mistaking the frame for an IP packet"}
-  - {name: "Customer frame", bytes: 18, note: "the whole frame from site A", about: "Customer MAC header and payload, without preamble or FCS"}
+  - {name: "Customer frame", bytes: var, note: "the whole frame from site A", about: "Customer MAC header and payload, without preamble or FCS"}
 hops:
   - {at: "site A → pe1", values: {"Customer frame": "from site A"}, drop: ["Link Ethernet", "Transport label", "PW label", "Control word"]}
   - {at: "pe1 → p1", values: {"Link Ethernet": "pe1 → p1", "Transport label": "30", "PW label": "2002", "Control word": "seq 0", "Customer frame": "unchanged"}}
@@ -103,6 +103,23 @@ hops:
 ```
 
 The **control word** deserves a sentence. Some core routers balance load by peeking under the labels: if the first 4 bits after the bottom label are 4, they assume an IPv4 packet and hash on its addresses. A customer frame whose destination MAC address starts with the digit 4 would be misread, and frames of one flow could be spread over several paths and arrive out of order. The control word starts with four zero bits, so nothing mistakes it for IP (and IPv6 packets, which start with the digit 6, are safe from the same confusion).
+
+```figure
+type: header
+title: The preferred pseudowire control word
+note: "Layout from RFC 4385 §3."
+fields:
+  - {name: First nibble, short: "0", bits: 4, value: "0000", highlight: true, about: "Always zero: an IPv4 packet starts with 4 and an IPv6 packet with 6, so nothing mistakes this for IP"}
+  - {name: Flags, bits: 4, about: "Per-payload signalling, defined by each pseudowire type"}
+  - {name: Fragmentation, short: FRG, bits: 2, about: "Used when a pseudowire payload is fragmented"}
+  - {name: Length, bits: 6, about: "Set only when the payload is under 64 bytes, so the egress PE can strip Ethernet padding added in the core; otherwise 0"}
+  - {name: Sequence Number, bits: 16, about: "Lets the egress PE detect frames lost or out of order (RFC 4385 §4)"}
+```
+
+The **Length** field solves a small, real problem: Ethernet pads any frame shorter than its
+64-byte minimum, so a tiny pseudowire packet can arrive at the egress PE with padding the ingress PE
+never sent. With the length in the control word, the egress PE knows where the customer's frame
+really ends. The **Sequence Number** lets it detect frames that were lost or arrived out of order.
 
 <details class="deeper"><summary>Going deeper: the Ethernet pseudowire encapsulation</summary>
 
@@ -298,8 +315,54 @@ choices:
     why: "The L3VPN and RLFA labs send MPLS over the same links every day."
 ```
 
+## Seen in a running lab
+
+No lab in this module builds a pseudowire, but `mpls-isis-rlfa-remote-lfa` opens the session a
+pseudowire would ride on: a targeted LDP session between two routers that aren't neighbours.
+`r1` and `r4` sit on opposite sides of a ring:
+
+```text
+r1# show mpls ldp discovery
+AF   ID              Type     Source           Holdtime
+ipv4 10.255.0.2      Link     eth1                   15
+ipv4 10.255.0.4      Targeted 10.255.0.4             45
+ipv4 10.255.0.6      Link     eth2                   15
+
+r1# show mpls ldp neighbor
+AF   ID              State       Remote Address    Uptime
+ipv4 10.255.0.2      OPERATIONAL 10.255.0.2      00:00:45
+ipv4 10.255.0.4      OPERATIONAL 10.255.0.4      00:00:43
+ipv4 10.255.0.6      OPERATIONAL 10.255.0.6      00:00:45
+
+r1# show mpls ldp binding 192.168.2.0/24
+AF   Destination          Nexthop         Local Label Remote Label  In Use
+ipv4 192.168.2.0/24       10.255.0.2      25          imp-null         yes
+ipv4 192.168.2.0/24       10.255.0.4      25          26                no
+ipv4 192.168.2.0/24       10.255.0.6      25          24                no
+```
+
+The two direct neighbours are found with link Hellos on an interface (15-second hold time); `r4`
+is found with Hellos sent to its loopback (`Type Targeted`, source `10.255.0.4`, 45 seconds, the
+defaults RFC 5036 §3.5.2 gives for the two kinds). Once the session is `OPERATIONAL`, `r4` sends
+`r1` label mappings like any neighbour: label `26` for `192.168.2.0/24`, learned across routers in
+between. A pseudowire uses exactly this channel, with a PW FEC instead of a prefix FEC, so the
+label `pe2` hands `pe1` is the PW label. Here the remote label is used differently, as the inner
+label of a repair path:
+
+```text
+r1# show ip route 192.168.2.0/24
+...
+  * 10.0.1.1, via eth1, label implicit-null, weight 1, backup 0
+      b 10.0.6.0, via eth2, label 22/26, weight 1
+```
+
+The backup (`b`) pushes `26`, `r4`'s label, under `22`, the label that carries the packet to `r4`:
+two labels, outer to reach the far router and inner that only the far router understands, the same
+shape as a pseudowire's tunnel label over PW label.
+
 ## Reference
 
+- [RFC 5036 §3.5.2](https://www.rfc-editor.org/rfc/rfc5036#section-3.5.2): Hello hold time defaults, 15 s for link Hellos and 45 s for targeted Hellos (Seen in a running lab)
 - [RFC 8077](https://www.rfc-editor.org/rfc/rfc8077): pseudowire setup with LDP, PWid FEC 128 and the MTU check (obsoletes RFC 4447)
 - [RFC 4448](https://www.rfc-editor.org/rfc/rfc4448): Ethernet over MPLS encapsulation, raw and tagged modes
 - [RFC 4385](https://www.rfc-editor.org/rfc/rfc4385): the pseudowire control word
@@ -308,15 +371,54 @@ choices:
 - [RFC 8214](https://www.rfc-editor.org/rfc/rfc8214): EVPN-VPWS
 - [FRR LDP documentation](https://docs.frrouting.org/en/latest/ldpd.html): `l2vpn` configuration
 - [RFC 4446 §3.2](https://www.rfc-editor.org/rfc/rfc4446#section-3.2): pseudowire type values `0x0004` and `0x0005` (Going deeper)
-- [RFC 4385 §2–3](https://www.rfc-editor.org/rfc/rfc4385#section-2): why PW packets must not start with 4 or 6, and the control word format (Concepts)
+- [RFC 4385 §2–4](https://www.rfc-editor.org/rfc/rfc4385#section-2): why PW packets must not start with 4 or 6, the preferred control word (Flags, FRG, Length under 64 bytes, Sequence Number) and sequencing
 
 
 ## Check your understanding
 
 1. A provider has 30 PEs in one VPLS instance. How many pseudowires does the full mesh need, and how many copies of one broadcast does the ingress PE send?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   30 × 29 ÷ 2 = 435 pseudowires. The ingress PE sends 29 copies onto pseudowires, one per other
+   PE, plus one on each of its other local ports in the instance. Split horizon means no other PE
+   copies it onwards.
+
+   </details>
+
 2. A pseudowire carries a customer's spanning tree frames. Is that what the customer wants? When might it not be?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Usually yes: the point of a pseudowire is to behave like a cable, so the two sites' switches see
+   each other and spanning tree can block a loop the customer built with a second link. It is less
+   welcome when the customer wanted two independent sites: one spanning tree domain now stretches
+   across the WAN, and a topology change at one site flushes MAC tables at the other.
+
+   </details>
+
 3. Why does EVPN multihoming need a Designated Forwarder, when an L3VPN site with two PEs doesn't?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Layer 2 floods. A broadcast arriving at both PEs of a multihomed site would be sent down to the
+   site twice, once by each PE, and the site would see duplicates or loop them back. The Designated
+   Forwarder election picks one PE to send broadcast and unknown traffic to the segment. An L3VPN
+   routes, and routing never floods a packet to every port, so the problem doesn't arise.
+
+   </details>
+
 4. Write the label stack of a frame on an EVPN over MPLS path between two PEs one core router apart, before and after the core router. Which label plays the part of the PW label?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Before the core router: the transport label for the egress PE's loopback on top, then the EVPN
+   label from the egress PE's route (bottom of stack), then the customer's Ethernet frame. After the
+   core router, with penultimate hop popping, only the EVPN label is left. The EVPN label, learned
+   from BGP rather than a targeted LDP session, plays the part of the PW label: it tells the egress
+   PE which instance the frame belongs to.
+
+   </details>
 
 ## Where you'll see this
 

@@ -152,7 +152,7 @@ nft add element inet fw zones '{ "eth3" . "eth2" : jump outside_to_dmz }'
 
 The DNAT rule matches three things: the packet came in on `eth3`, it's addressed to fw's public
 address `203.0.113.1`, and it's for TCP port 80. Leave out `ip daddr 203.0.113.1` and the rule would
-redirect a SYN for port 80 sent to *any* address behind fw (an inside host, say) to web as well, which
+redirect a TCP synchronise (SYN) packet for port 80 sent to *any* address behind fw (an inside host, say) to web as well, which
 publishes far more than you meant to.
 
 Run **inet fetches the published page**, then look at the entry on fw:

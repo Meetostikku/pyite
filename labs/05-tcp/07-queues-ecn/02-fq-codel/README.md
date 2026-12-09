@@ -3,8 +3,11 @@
 ## Scenario
 
 A 30-packet queue brought the ping down to about 48 ms during an upload, but it drops bursts and
-needs retuning whenever the link changes. In this lab you replace it with `fq_codel`, Linux's default
-queue on most interfaces, which manages the queue by *time* and gives each flow its own line.
+needs retuning whenever the link changes. In this lab you replace it with `fq_codel`, which manages the
+queue by *time* and gives each flow its own line. The kernel's built-in default is still
+`pfifo_fast`, but many distributions switch it: on the Ubuntu virtual machine (VM) these labs run in,
+`sysctl net.core.default_qdisc` answers `fq_codel`, set by `/etc/sysctl.d/10-bufferbloat.conf`
+from Ubuntu's `procps` package.
 
 ## Concepts for this lab
 
@@ -251,7 +254,47 @@ Reading every field of `tc -s qdisc show`:
   bulk flows — keeping ping RTT at **21.2 ms** (`mdev 0.39 ms`), indistinguishable from an idle
   link, while the upload still ran at `9.65 Mbits/sec`.
 - `ecn_mark 0`: no packets were marked instead of dropped because the sender hasn't enabled Explicit
-  Congestion Notification (ECN) yet (next lab).
+  Congestion Notification (ECN) yet (next lab). The `ecn` in the first line means `fq_codel` is ready
+  to mark: it's on by default. `client` has `net.ipv4.tcp_ecn = 2`, the Linux default, which accepts
+  ECN when the other side asks but never asks itself, so every upload packet arrived not ECN-capable
+  and CoDel had to drop.
+
+**Measured: one drop, one retransmission.** We ran Task 1 twice. Both runs gave `dropped 24` on
+`r1`, and both times `iperf3`'s `Retr` column on `client` read `24`: every packet CoDel dropped
+cost the upload exactly one retransmission, and nothing else was lost. The full `tc -s` output
+also shows `memory_limit 32Mb ecn drop_batch 64` on the first line and
+`new_flows_len 1 old_flows_len 1` at the end, the lengths of the two lists when the counters were read.
+
+We also repeated the measurement with two uploads at once (`iperf3 -P 2`), under both queues:
+
+| `r1`'s queue | Uploads | Ping average during upload | Upload rates |
+|---|---|---|---|
+| `pfifo limit 30` (before Task 1) | 1 | 48.6 ms | 9.86 Mbit/s, 12 retransmissions |
+| `fq_codel` | 1 | 21.3 ms | 9.65 Mbit/s, 24 retransmissions |
+| `pfifo limit 30` | 2 | 51.8 ms | 5.87 and 3.98 Mbit/s |
+| `fq_codel` | 2 | 21.5 ms | 5.03 and 5.03 Mbit/s |
+
+Idle, the ping averaged about 21 ms, the 10 ms of delay each way that `r2`'s `netem` adds. Under
+`fq_codel` the ping stays there whatever the uploads do, and the two uploads split the link
+exactly, one quantum each per round. Under the FIFO they split it however their losses happened
+to fall. `fq_codel` drops more than the 30-packet FIFO here, because it drops by waiting time long
+before the buffer is full; the FIFO only drops when it's full, which in this lab is about 36 ms of
+queue at 10 Mbit/s.
+
+**A trap when you measure again.** Running the same `tc qdisc replace ... fq_codel` a second time
+did *not* reset the counters: our second run read `dropped 48` and `new_flow_count 33`, the totals
+of both runs, because replacing a queue with an identical one leaves it in place. To start from zero,
+`tc qdisc del dev eth2 parent 1:10` first, or subtract.
+
+```show
+title: Pings leaving r1 during the upload
+text: Live. Keep this card active while client runs the upload and the ping; with fq_codel each echo request leaves r1 within a few milliseconds of arriving.
+live:
+  link: r1:eth2
+  filter: icmp
+  label: ICMP
+  color: "#1c7ed6"
+```
 
 ```show
 title: Task 1, the same upload under fq_codel
@@ -345,6 +388,9 @@ labctl check tcp-queues-ecn-fq-codel
 
 - [RFC 8289 §5](https://www.rfc-editor.org/rfc/rfc8289#section-5): CoDel's dequeue logic and control law
 - Floyd and Jacobson, "Random Early Detection Gateways for Congestion Avoidance", IEEE/ACM Transactions on Networking, 1993: RED
+- [Linux kernel ip-sysctl, `tcp_ecn`](https://docs.kernel.org/networking/ip-sysctl.html): 2 = accept ECN when requested, don't request it (the default)
+- Ubuntu `procps` package, `/etc/sysctl.d/10-bufferbloat.conf`: `net.core.default_qdisc = fq_codel`, its comment calling `pfifo_fast` the default it improves on; read in the lab VM (Ubuntu, kernel 6.8)
+- Live output from this lab: two Task 1 runs (`dropped 24`, `Retr 24`), the one- and two-upload comparison under `pfifo` and `fq_codel`, and the counters kept across `tc qdisc replace`
 - [tc-cake(8)](https://man7.org/linux/man-pages/man8/tc-cake.8.html): set-associative hashing and per-host fairness
 - [RFC 7567 §1](https://www.rfc-editor.org/rfc/rfc7567#section-1): replaces the earlier RED recommendation with a call for AQMs that need no tuning
 - [RFC 8290 §4.1–4.2](https://www.rfc-editor.org/rfc/rfc8290#section-4.1): FQ-CoDel enqueue (drop from the fattest queue when full) and dequeue (new and old lists)

@@ -16,7 +16,7 @@ In the first three labs of this series (`isis-broadcast-dis-dis-csnp-sync`, and 
 **Point-to-point over Ethernet (Request for Comments, RFC 5309).** Both SR Linux and FRR default every Ethernet interface to `broadcast` circuit type because an Ethernet Network Interface Card (NIC) cannot tell whether it is plugged into a multi-router switch or a single fiber to one neighbor. On the two-router `r1–r3` cable, that default forced Intermediate System to Intermediate System (IS-IS) to elect a second DIS and originate a **second pseudonode LSP** (`r3.<cid>-00`) just for one `/31` cable.
 
 **RFC 5309** recommends configuring `point-to-point` on every two-router Ethernet link for three concrete reasons:
-- **Smaller Link-State Database (LSDB) and faster Shortest Path First (SPF):** eliminates the fake pseudonode vertex and cuts LSP count cleanly — before conversion, `r1.00-00` points to `r3.<cid>-00` which points to `r3.00-00`; after conversion, `r1.00-00` lists `0000.0000.0003.00` directly at metric `20` and the redundant pseudonode LSP is purged (`Checksum: 0`).
+- **Smaller Link-State Database (LSDB) and faster Shortest Path First (SPF):** eliminates the fake pseudonode vertex and cuts LSP count cleanly — before conversion, `r1.00-00` points to `r3.<cid>-00` which points to `r3.00-00`; after conversion, `r1.00-00` lists `0000.0000.0003.00` directly at metric `20` and the redundant pseudonode LSP is purged (SR Linux `r1` lists the purged copy with checksum `0`).
 - **Instant reliable flooding:** replaces periodic DIS CSNPs (up to `10 s` recovery lag on a dropped frame) with immediate per-LSP Partial Sequence Numbers PDU (PSNP) acknowledgments.
 - **No DIS churn and RFC 5303 protection:** removes pre-emption and pseudonode purges on point-to-point trunks, and restores the RFC 5303 three-way handshake (Type-Length-Value, TLV 240) to catch unidirectional fiber cuts.
 
@@ -41,7 +41,7 @@ simulate:
       - {from: r1, to: r3, label: "P2P IIH TLV 240", color: "#1c7ed6", pdu: {proto: "IS-IS L2 P2P IIH", "Source ID": "0000.0000.0001", "Holding Time": "27 s"}}
       - {from: r3, to: r1, label: "P2P IIH TLV 240", color: "#1c7ed6", pdu: {proto: "IS-IS L2 P2P IIH", "Source ID": "0000.0000.0003", "Holding Time": "30 s"}}
     tables: {"SPF's walk across the r1–r3 cable": {set: [["1", r1.00-00, "→ r3.00 (direct)", "20"]], del: ["2"]}}
-  - caption: r3 no longer owns a pseudonode for the cable, so it purges r3.cid-00 with Checksum 0. One LSP and one SPF vertex fewer; lost LSPs on the cable are now resent after a missing PSNP instead of waiting for a CSNP.
+  - caption: r3 no longer owns a pseudonode for the cable, so it purges r3.cid-00, sending the header with Remaining Lifetime 0 and no TLVs. One LSP and one SPF vertex fewer; lost LSPs on the cable are now resent after a missing PSNP instead of waiting for a CSNP.
     send: [{from: r3, to: r1, label: "r3.cid-00 lifetime 0", color: "#c92a2a", pdu: {proto: "IS-IS L2 LSP", "LSP ID": "r3.cid-00", Lifetime: "0 s", TLVs: "none (header only)"}}]
 ```
 
@@ -126,8 +126,11 @@ connect *through* a switch rather than directly, losing the far router doesn't d
 so detection waits for the Holding Time either way; pair such links with Bidirectional Forwarding
 Detection (`isis-operations-convergence-bfd-for-isis`).
 
-**During the change.** The end you reconfigure resets its own adjacency at once; the far end keeps
-its old adjacency until the Holding Time it last received runs out, then drops it. So converting a
+**During the change.** The end you reconfigure resets its own adjacency at once. In this lab the
+far end let go at once too: as `r1` (SR Linux) switched, it sent one last LAN Hello with
+`holding time: 0s`, and `r3` removed the adjacency in the same second (measured below). A router that
+didn't send such a Hello would leave its neighbour holding the old adjacency until the last Holding
+Time it received ran out. So converting a
 live link costs one short outage per link. Operators do it one link at a time with traffic drained,
 for example with the overload bit (`isis-operations-convergence-overload-bit`).
 
@@ -140,7 +143,7 @@ for example with the overload bit (`isis-operations-convergence-overload-bit`).
 
 ## Converting r1–r3 to point-to-point
 
-**Predict.** Before switching `r1–r3` to `point-to-point`, predict how many active (non-zero checksum) pseudonode LSPs will remain in the LSDB, and which path `h1 → h2` will take — the shared LAN (`sw1`) or the direct `r1–r3` cable.
+**Predict.** Before switching `r1–r3` to `point-to-point`, predict how many active (not purged) pseudonode LSPs will remain in the LSDB, and which path `h1 → h2` will take — the shared LAN (`sw1`) or the direct `r1–r3` cable.
 
 **Task 1.** Convert the direct `r1–r3` link to `point-to-point` on **both** `r1` (`ethernet-1/2.0`) and `r3` (`eth2`):
 
@@ -198,7 +201,26 @@ Run **Traceroute h1 → h2** from **Tests** and open **Capture** on `r1–r3` wi
 
 ### What happened
 
-Converting `r1–r3` to `point-to-point` purged its redundant pseudonode LSP (`Checksum: 0`) and replaced it with a direct TLV 22 neighbor link (`0000.0000.0001.00 ↔ 0000.0000.0003.00`, metric `20`). Only one active pseudonode LSP remains — `r2.<cid>-00` for the true three-router LAN.
+Converting `r1–r3` to `point-to-point` purged its redundant pseudonode LSP (`r1` shows the purged copy with checksum `0`) and replaced it with a direct TLV 22 neighbor link (`0000.0000.0001.00 ↔ 0000.0000.0003.00`, metric `20`). Only one active pseudonode LSP remains — `r2.<cid>-00` for the true three-router LAN.
+
+#### Measured: the conversion, one end at a time
+
+We converted the link one end at a time with a capture on `r3:eth2`. Before Task 1, `r1`'s Level 2 database held five LSPs, two of them pseudonodes: `0000.0000.0002.6C-00` (the `sw1` LAN, `r2` is DIS) and `0000.0000.0003.6E-00` (this cable, `r3` is DIS; `show isis interface eth2` on `r3` said `Type: lan`, `is DIS`, `Circuit Id: 0x6e`).
+
+**`r1` first.** The moment `r1` committed, it sent a last LAN Hello to `01:80:c2:00:00:15` with `holding time: 0s`, and `r3` dropped the adjacency within the same second. From then on the two ends talked past each other: `r3` kept sending LAN Hellos to `01:80:c2:00:00:15` every 3 s, `r1` sent P2P Hellos to `09:00:2b:00:00:05` every 9 s (`holding time: 27s`), each carrying TLV 240 with `Adjacency State: Down`. Neither accepts the other's Hello type, so the link stayed down for as long as the ends disagreed, 80 s in our run. Traffic was unaffected only because the `sw1` LAN carries it anyway.
+
+**Then `r3`.** The three-way handshake (RFC 5303) finished in 50 ms:
+
+```text
+22:14:29.850737 r3 > 09:00:2b:00:00:05  P2P Hello  Adjacency State: Down (2)
+22:14:29.852451 r1 > 09:00:2b:00:00:05  P2P Hello  Adjacency State: Initializing (1), Neighbor System-ID: 0000.0000.0003
+22:14:29.897571 r3 > 09:00:2b:00:00:05  P2P Hello  Adjacency State: Up (0), Neighbor System-ID: 0000.0000.0001
+22:14:29.899582 r1 > 09:00:2b:00:00:05  P2P Hello  Adjacency State: Up (0), Neighbor System-ID: 0000.0000.0003
+```
+
+Each end says `Initializing` once it sees the other's Hello, and `Up` once it sees itself named in the other's TLV 240: proof that both directions work. Right away each end sent the other a complete CSNP listing all five LSPs, so the two databases were compared at once, without waiting for any timer. In those CSNPs `0000.0000.0003.6e-00` already had `lifetime: 0s`: `r3`, no longer DIS of anything on this cable, had purged its pseudonode.
+
+After Task 1, `r1`'s LSP (`show isis database detail 0000.0000.0001.00-00` on `r2`) has two IS neighbours, `0000.0000.0002.6c` (the LAN pseudonode, metric 10) and `0000.0000.0003.00` (`r3` directly, metric 20), instead of a second pseudonode. `r1`'s database still lists `0000.0000.0003.6E-00`, but with checksum `0`: the purged copy, no longer used by SPF.
 
 Step through the conversion on the wire:
 
@@ -307,4 +329,5 @@ labctl check isis-broadcast-dis-p2p-over-lan
 - [RFC 5309 §3–§4](https://www.rfc-editor.org/rfc/rfc5309#section-3): Point-to-point operation over LAN — eliminating DIS and pseudonode LSPs
 - [RFC 5303 §3](https://www.rfc-editor.org/rfc/rfc5303#section-3): Three-way handshake TLV 240 on point-to-point links
 - [Nokia SR Linux 25.10 IS-IS Configuration Guide](https://documentation.nokia.com/srlinux/): `circuit-type point-to-point`
+- Live output from this lab (Dec 2026): IS-IS Hellos, CSNPs, LSPs and PSNPs captured on `r3:eth2` while each end was converted; SR Linux and FRR LSDBs and `show isis interface eth2` on `r3` before and after
 - [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): `isis network point-to-point`

@@ -130,7 +130,7 @@ function createDv() {
     createRightHeaderActionComponent: () => {
       const element = document.createElement("div");
       element.className = "dv-actions";
-      element.innerHTML = `<button title="Float over the layout">▭</button><button title="Open in a new window (second monitor)">⧉</button>`;
+      element.innerHTML = `<button aria-label="Float over the layout" data-tip>▭</button><button aria-label="Open in a new window (second monitor)" data-tip>⧉</button>`;
       return {element, dispose() {}, init: ({group}) => {
         const [fl, po] = element.querySelectorAll("button");
         fl.onclick = () => group.activePanel && dv.addFloatingGroup(group.activePanel, {width: 520, height: 380});

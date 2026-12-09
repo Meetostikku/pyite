@@ -939,6 +939,32 @@ choices:
     why: "The switch can't see inside pc1. It needs its own record of who owns which address, which is what the snooping bindings give it."
 ```
 
+## Seen in a running lab
+
+In `switching-mac-learning`, sw2 is a Linux bridge with pc3 on `eth1` and the link to sw1 (where pc1
+sits) on `eth3`. Its table of learned addresses starts empty. One ping from pc1 to pc3 is enough to
+fill it, and `-s` adds each entry's timers:
+
+```text
+sw2# bridge fdb show br br0 dynamic
+sw2#
+pc1# ping -c 1 192.168.1.13
+64 bytes from 192.168.1.13: icmp_seq=1 ttl=64 time=0.140 ms
+(five seconds later)
+sw2# bridge -s fdb show br br0 dynamic
+02:00:00:00:00:11 dev eth3 used 5/5 master br0
+02:00:00:00:00:13 dev eth1 used 5/5 master br0
+sw2# ip -d link show br0 | grep -o "ageing_time [0-9]*"
+ageing_time 30000
+```
+
+The first command prints nothing: no learned entries yet. After the ping, sw2 has learned two
+addresses from the source MACs of the frames it saw. pc1 (`...:11`) sits behind `eth3`, because its
+frames arrive over the link from sw1, and pc3 (`...:13`) sits on `eth1`. `used 5/5` counts the
+seconds since the entry was last used to forward a frame and since it was last refreshed. The ageing
+time is shown in hundredths of a second: 30000 is the 300 seconds from above. If neither host talks
+for 300 seconds, both lines disappear.
+
 ## Check your understanding
 
 1. A switch has just been powered on. `pc1` sends a frame to `pc2`. What does the switch learn, and
@@ -1002,7 +1028,7 @@ choices:
   and storm control.
 - `switching-l2-security-port-security`, `switching-l2-security-dhcp-snooping`,
   `switching-l2-security-arp-inspection`: the attacks and their defences.
-- `switching-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `switching-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 

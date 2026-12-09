@@ -48,7 +48,8 @@ simulate:
 
 ```figure
 type: header
-title: "TLV 236 IPv6 Reachability (RFC 5308 §2), one prefix entry"
+title: "TLV 236 IPv6 Reachability, one prefix entry"
+note: "Layout from RFC 5308 §2."
 fields:
   - {name: "Type", bits: 8, value: "236"}
   - {name: "Length", bits: 8, about: "Bytes of value that follow; the prefix entry below can repeat"}

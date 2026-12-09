@@ -30,7 +30,8 @@ This section teaches every mechanism the tasks use so you can complete the lab e
 
 ```figure
 type: header
-title: The IP header's Differentiated Services byte (RFC 2474 §3, ECN bits from RFC 3168 §5)
+title: The IP header's Differentiated Services byte
+note: "Layout from RFC 2474 §3. ECN bits from RFC 3168 §5."
 fields:
   - {name: Differentiated Services Code Point, short: DSCP, bits: 6, about: "Traffic class: which queue the packet gets"}
   - {name: Explicit Congestion Notification, short: ECN, bits: 2, highlight: true, about: "00 Not-ECT, 10 ECT(0), 01 ECT(1), 11 CE (congestion experienced)"}

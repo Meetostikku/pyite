@@ -10,6 +10,28 @@ doesn't ship that image: `scripts/install.sh` pulls it from Nokia's registry und
 (see "Nokia SR Linux: terms of use" below).
 nmap was removed from the host image on 2026-11-24, because its licence (NPSL) isn't OSI-approved.
 
+## Thank you
+
+PYITE stands on open-source work. Thank you to the people behind:
+
+- [FRRouting](https://frrouting.org/): the open-source routing suite in every lab.
+- [Nokia SR Linux](https://learn.srlinux.dev/): free to use for learning (not open source), pulled
+  from Nokia's registry under Nokia's terms.
+- [containerlab](https://containerlab.dev/), [Docker](https://www.docker.com/) and the Linux kernel:
+  the networks themselves.
+- [Lima](https://lima-vm.io/) (with [QEMU](https://www.qemu.org/) on Linux) and
+  [Multipass](https://canonical.com/multipass): the VM on each OS, running
+  [Ubuntu](https://ubuntu.com/).
+- [Edgeshark](https://edgeshark.siemens.io/), [Wireshark and tshark](https://www.wireshark.org/) and
+  tcpdump: captures and decoding.
+- [Alpine Linux](https://alpinelinux.org/) and its packages in the lab images, including iperf3, scapy,
+  nftables, FreeRADIUS, Net-SNMP, chrony, linuxptp, strongSwan, WireGuard tools, dnsmasq, Unbound, NSD,
+  Suricata, hostapd, Prometheus, Grafana, Ansible, OpenTofu, k3s, MetalLB, Traefik, HAProxy, gNMIc
+  and StayRTR.
+- The web UI's libraries: xterm.js, dockview, Cytoscape.js, Mermaid, marked and js-yaml.
+
+The tables below list each component with its version and licence.
+
 ## Web UI (loaded from public CDNs, with pinned versions and integrity hashes)
 
 | Library | Version | Licence |

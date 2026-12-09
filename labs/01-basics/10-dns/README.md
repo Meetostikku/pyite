@@ -65,7 +65,8 @@ primary and secondary servers).
 
 ```figure
 type: header
-title: DNS message header (RFC 1035)
+title: DNS message header
+note: "Layout from RFC 1035."
 fields:
   - {name: Identification, short: ID, bits: 16, about: "Copied from query to answer so the client can match them"}
   - {name: Query/Response, short: QR, bits: 1, about: "0 is a query, 1 is a response"}
@@ -801,6 +802,42 @@ and `nscd` do, and so do browsers and many applications. When a changed record "
 address", check every cache between the program and the authoritative server, not just the resolver.
 
 </details>
+
+## Explore: every lookup as a ladder
+
+`dig +trace` did the resolver's walk for you, by hand. The lab also records every link at once, and
+the viewer draws each lookup as a ladder: one lane per server, one arrow per DNS message. On the lab
+page, click **⛶ Open the viewer**; it opens on its **Experiments** tab, with the newest lookup picked.
+
+1. Empty the resolver's cache by restarting unbound, then look a name up:
+
+   ```bash on:resolver
+   pkill unbound; sleep 1; unbound -c /etc/unbound/unbound.conf
+   ```
+
+   ```bash on:client
+   dig +short www.pyite.lab
+   ```
+
+   The ladder has five lanes, `client`, `resolver`, `root`, `tld` and `ns1`, and the pills say
+   **4 queries by the resolver**. Read it top to bottom. The first query, `NS <Root>`, is the
+   resolver checking its list of root servers (a priming query, RFC 8109). Then the root and `tld`
+   each send a **Referral**, and `ns1` sends the answer with the **authoritative** bit set. Only then
+   does the resolver answer `client`. Click any arrow to see its flags (Recursion Desired, Authoritative Answer, Recursion Available) and records on
+   the right. In our runs the whole walk took 0.8 to 3.9 ms; the time varies from run to run.
+
+2. Ask a second name in the same zone:
+
+   ```bash on:client
+   dig +short MX pyite.lab
+   ```
+
+   This ladder has three lanes: **1 query by the resolver**, straight to `ns1`. The resolver
+   still had the referrals for `lab.` and `pyite.lab.` in its cache, so it skipped `root` and `tld`.
+   In our runs it took 0.26 to 0.29 ms.
+
+3. Ask the first name again. The ladder has two lanes and the pill **from the resolver's cache**:
+   the resolver answered without asking anyone (0.33 ms in our run). That is Part 3's cache, drawn.
 
 ## Implementation notes
 

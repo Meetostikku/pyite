@@ -77,7 +77,8 @@ The link-local address comes from Router Advertisements. FRR's documentation say
 
 ```figure
 type: header
-title: Extended Next Hop Encoding capability, code 5 (RFC 8950 §4), one tuple for IPv4 unicast over an IPv6 next hop
+title: Extended Next Hop Encoding capability, code 5, one tuple for IPv4 unicast over an IPv6 next hop
+note: "Layout from RFC 8950 §4."
 fields:
   - {name: Capability Code, short: Code, bits: 8, value: 5, about: "5 means Extended Next Hop Encoding"}
   - {name: Capability Length, short: Length, bits: 8, value: 6, about: "6 bytes: one tuple of 6 bytes; a router may list several"}

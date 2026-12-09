@@ -135,6 +135,13 @@ checks:
     contains: " 0% packet loss"
     hint: Inspect irb0.20 operational state, vlan20, and tenant-a routing state on leaf3.
 
+  - name: "Task 4: h2 (192.168.10.20) routes to h3 (192.168.20.30), both on leaf3"
+    node: h2
+    via: sh
+    cmd: ping -c3 -W1 192.168.20.30
+    contains: " 0% packet loss"
+    hint: Inspect irb0.20 operational state, vlan20, and tenant-a routing state on leaf3.
+
 tests:
   - name: "Ticket 3 test: Ping h1 → h2 (vlan10 L2)"
     node: h1
@@ -148,3 +155,7 @@ tests:
     node: h3
     cmd: ping -c 3 -W 1 192.168.20.1
     description: Test whether h3 can reach its local anycast gateway on leaf3.
+  - name: "Ticket 4 test: Ping h2 → h3 (vlan10 → vlan20 L3)"
+    node: h2
+    cmd: ping -c 4 -W 1 192.168.20.30
+    description: Test routing between the two tenant subnets on leaf3, from h2 to h3.

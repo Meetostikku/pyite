@@ -28,7 +28,7 @@ simulate:
       - {from: pe1, to: p1, label: "[21] ping 10.255.0.4", color: "#e8590c", pdu: {proto: MPLS + ICMP echo, label: 21, destination: 10.255.0.4}}
       - {from: p1, to: p2, label: "ping 10.255.0.4", color: "#e8590c", pdu: {proto: ICMP echo request, label: none, destination: 10.255.0.4}, new: [label]}
       - {from: p2, to: pe2, label: "ping 10.255.0.4", color: "#e8590c"}
-  - caption: A customer's packet for 192.168.2.10 arrives at pe1 in its VRF. pe1 pushes the VPN label 80 and the transport label 21 for pe2.
+  - caption: A customer's packet for 192.168.2.10 arrives at pe1 in its Virtual Routing and Forwarding (VRF) table. pe1 pushes the VPN label 80 and the transport label 21 for pe2.
     send:
       - {from: pe1, to: p1, label: "[21|80] 192.168.2.10", color: "#e8590c", pdu: {proto: MPLS + IPv4, transport label: 21, VPN label: "80, S=1", destination: 192.168.2.10}}
   - caption: p1 has no outgoing label towards pe2, so it sends the packet on without the transport label. What is left, the VPN label 80 (or on some routers a bare customer address), means nothing to p2, and p2 drops it.
@@ -99,6 +99,25 @@ choices:
     why: "No priority is involved; the point is that 127/8 is never forwarded."
 ```
 
+<details class="deeper"><summary>Going deeper: which FEC are you testing?</summary>
+
+The Target FEC Stack is the heart of the request: it names the LSP, and the egress checks it. It is a list of sub-TLVs (small type-length-value (TLV) fields inside it), one per label in the stack being tested, outermost first, and each sub-TLV type is one kind of FEC (RFC 8029 §3.2). The ones an MPLS VPN operator meets:
+
+| Sub-TLV | FEC | Use it to test |
+|---|---|---|
+| 1 | LDP IPv4 prefix | the LDP LSP to a PE's loopback, as above |
+| 2 | LDP IPv6 prefix | the same for IPv6 |
+| 3 | RSVP IPv4 LSP | a Resource Reservation Protocol (RSVP) traffic-engineering tunnel |
+| 6 | VPN IPv4 prefix | a customer prefix in a VPN, with its Route Distinguisher |
+| 12 | BGP labeled IPv4 prefix | a labelled BGP route, such as an inter-AS LSP |
+| 16 | Nil FEC | a reserved label (Router Alert, Explicit Null) in the stack, which has no FEC to check |
+
+So "the LSP works" is always "this FEC's LSP works". To test a customer's path you send a request whose stack has two entries, the LDP FEC of the remote PE and the VPN IPv4 prefix under it, with the two labels the customer's packets get. The egress PE then checks both: that it ends the transport LSP, and that the VPN label it gave out really maps to that prefix in that customer's Virtual Routing and Forwarding (VRF) table.
+
+Three bits in the Global Flags change what the receiver does (§3): **V** asks it to validate the FEC stack at all; **T** asks it to answer only if the TTL expired at it (useful in traceroute); **R** asks it to validate the reverse path, for a bidirectional LSP.
+
+</details>
+
 <details class="deeper"><summary>Going deeper: inside an MPLS echo packet, and the return codes</summary>
 
 After the IP and UDP headers, an MPLS echo request or reply (RFC 8029 §3) has a fixed part:
@@ -123,6 +142,8 @@ Type-Length-Value (TLV) fields follow: the Target FEC Stack (type 1), the Downst
 | 9 | label switched but no MPLS forwarding | the hop has the label but can't send it on labelled |
 | 10 | mapping for this FEC is not the given label | the upstream router used a label this router didn't give it |
 | 11 | no label entry | the incoming label isn't in this router's label forwarding table at all |
+| 13 | premature termination, label stack shrank to a single label | the stack lost a label before the egress, for example a VPN label exposed too early |
+| 15 | label switched with FEC change | the hop changed the FEC, as a stitching point between two LSPs does |
 
 Why a whole range, 127.0.0.0/8, and not just 127.0.0.1? Because some core routers balance load by hashing on the IP addresses under the labels, and RFC 8029 §2.1 notes that the 16 million addresses in 127/8 give room to exercise those equal-cost paths. By choosing different 127/8 destination addresses, LSP traceroute can steer its probes down each equal-cost branch in turn and test every path, not just the one its first probe happened to hash onto (RFC 8029 §3.4 multipath information).
 
@@ -222,9 +243,22 @@ choices:
     why: "Core routers just switch them; only the ingress and egress take part in the session."
 ```
 
+<details class="deeper"><summary>Going deeper: the exact BFD-for-LSP bootstrap</summary>
+
+RFC 5884 pins down every address and port, and each choice repeats an idea from LSP ping:
+
+- **The bootstrap.** The ingress sends an MPLS echo request for the FEC with one extra TLV, the **BFD Discriminator** (type 15, 4 bytes): the ingress's own discriminator for the new session (§6.1).
+- **The egress's duty.** If the FEC validates, the egress must send a BFD Control packet to the ingress (§6, a MUST). An echo reply is optional; the BFD packet is what matters.
+- **The egress's packets.** If they are routed as IP, they go to the source address of the echo request, UDP destination port **4784**, the multihop BFD port. If the egress sends them in an MPLS label stack, they go to a random 127/8 address on port **3784** (§7).
+- **The ingress's packets.** UDP to port **3784**, a random 127/8 destination, IP TTL 1, inside the LSP's label stack (§7). The same trick as LSP ping: if the LSP breaks, the packet can't be routed on as IP and turn up at the egress by another way.
+
+How fast it detects is the BFD arithmetic from RFC 5880 §6.8.4: the receiver's detection time is the agreed transmit interval times the sender's detect multiplier. Both numbers are configured, and what a platform can sustain depends on whether BFD runs in software or in the forwarding hardware.
+
+</details>
+
 ## BGP PIC: converge without counting prefixes
 
-A PE in a large network may carry a million routes learned from BGP, the full Internet table plus VPN routes, almost all through a handful of BGP next hops, the other PEs' loopbacks. In a **flat** forwarding table, each of those million entries holds the full forwarding answer: outgoing interface, next-hop router, labels. When the IGP path to one remote PE changes, the router has to rewrite every one of the routes that use it, one by one. At, say, 10 microseconds each, a million routes take 10 seconds.
+A PE in a large network may carry a million routes learned from BGP, the full Internet table plus VPN routes, almost all through a handful of BGP next hops, the other PEs' loopbacks. In a **flat** forwarding table, each of those million entries holds the full forwarding answer: outgoing interface, next-hop router, labels. When the IGP path to one remote PE changes, the router has to rewrite every one of the routes that use it, one by one, so the outage grows with the number of routes. How long each rewrite takes depends on the platform (software or hardware forwarding table, processor, how updates are batched), so there is no single number; what matters is that the total is that time multiplied by a million.
 
 **Prefix Independent Convergence** builds the table in layers instead. Each BGP route points to a shared **BGP next-hop entry** ("via pe2"); that entry points to the IGP's path to pe2 (interface, neighbor, LDP label). When the IGP path to pe2 changes, the router rewrites **one** shared entry and all million routes follow at once. That is **PIC core**.
 
@@ -245,7 +279,9 @@ flowchart LR
   nh -. "backup" .-> igp2
 ```
 
-**PIC edge** goes one step further. The shared next-hop entry holds a **backup BGP next hop** as well, another PE that advertises the same routes (it needs BGP to deliver more than one path, with Advertisement of Multiple Paths (ADD-PATH) or with different Route Distinguishers in a VPN). If pe2 itself fails, the IGP soon removes the route to its loopback, or BFD reports it down, and the router flips the shared entry to pe3, before BGP has even noticed the session is gone.
+The design is written up in an Internet-Draft, *BGP Prefix Independent Convergence* (draft-ietf-rtgwg-bgp-pic, version 24 of November 2026, intended as Informational): not an RFC, because PIC changes nothing on the wire; it is a way of building one router's forwarding table. The draft rests it on "two pillars": a **shared hierarchical forwarding chain**, in which many prefixes reference common next-hop and path objects, and a **forwarding plane with several levels of indirection**, so that the hardware itself follows the chain instead of holding a flattened copy (§2). Its section on PIC core covers "a core link or node" failing while "the BGP next-hop remains reachable" (§6.1).
+
+**PIC edge** goes one step further, for the failure of the edge node or its link (§6.2). The shared next-hop entry holds a **backup BGP next hop** as well, another PE that advertises the same routes (it needs BGP to deliver more than one path, with Advertisement of Multiple Paths (ADD-PATH) or with different Route Distinguishers in a VPN). If pe2 itself fails, the IGP soon removes the route to its loopback, or BFD reports it down, and the router flips the shared entry to pe3, before BGP has even noticed the session is gone.
 
 ```show
 title: "PIC edge: one shared entry flips, a million routes follow"
@@ -295,7 +331,59 @@ choices:
 
 PYITE labs run FRRouting (FRR) 10.4 on the Linux kernel 6.8. A check on 2026-12-06 found **no LSP ping or LSP traceroute** in FRR: `vtysh` has no `ping mpls` or `traceroute mpls`, and there is no separate open-source tool in the lab images. FRR's BFD daemon runs BFD over IP, single-hop and multihop, but not RFC 5884 BFD for LSPs. That is why the OAM half is a reading. Plain IP traceroute through an LSP is in a lab, `mpls-ldp-ttl-traceroute`, and it shows the limits described here.
 
-BGP PIC was not tested for this reading, so it makes no claim about FRR's support. The idea behind it, a repair that doesn't wait for the slow part of convergence, is the same one you can measure in the `mpls-isis-rlfa-failover` lab.
+BGP PIC was not tested for this reading, so it makes no claim about FRR's support. You can see the first pillar's building block in the kernel, though: FRR's `zebra` installs next hops as Linux nexthop objects that many routes share. In the data center labs, `ip nexthop show` on a leaf lists a group such as `id 29 group 23/25` (`dc-evpn-multihoming-aliasing-mass-withdraw-frr`), one object that the routes to the other leaves' loopbacks all use. FRR's zebra documentation describes the commands that manage these groups (`zebra nexthop-group keep`, `show nexthop-group rib`). The idea behind it, a repair that doesn't wait for the slow part of convergence, is the same one you can measure in the `mpls-isis-rlfa-failover` lab.
+
+## Seen in a running lab
+
+In `mpls-ldp-ttl-traceroute`, LDP labels only the routers' `/32` loopbacks, with TTL propagation on
+(`net.mpls.ip_ttl_propagate = 1`, the default). Two traceroutes across the same core give very
+different pictures:
+
+```text
+h1$ traceroute -n 192.168.2.10
+traceroute to 192.168.2.10 (192.168.2.10), 30 hops max, 60 byte packets
+ 1  192.168.1.1  0.102 ms  0.008 ms  0.005 ms
+ 2  10.0.1.1  0.024 ms  0.007 ms  0.007 ms
+ 3  10.0.2.1  0.022 ms  0.010 ms  0.013 ms
+ 4  10.0.3.1  0.045 ms  0.018 ms  0.012 ms
+ 5  192.168.2.10  0.043 ms  0.015 ms  0.015 ms
+
+pe1$ traceroute -n -s 10.255.0.1 10.255.0.4
+traceroute to 10.255.0.4 (10.255.0.4) from 10.255.0.1, 30 hops max, 46 byte packets
+ 1  *  *  *
+ 2  *  *  *
+ 3  *  *  *
+ 4  10.255.0.4  0.004 ms  0.003 ms  0.003 ms
+```
+
+`h1`'s subnet has no label in this lab, so its probes cross the core as plain IP and every router
+answers. `pe1`'s probes to `pe2`'s loopback are labelled: they expire inside the LSP, and Linux drops
+an expired labelled packet without sending Time Exceeded, so the core shows only `*`. Both
+destinations reply, yet neither trace tests the label path hop by hop, which is the gap LSP ping
+and LSP traceroute fill.
+
+The same router shows the kernel object behind the first BGP PIC idea, a next hop shared by many
+routes:
+
+```text
+pe1$ ip route
+...
+10.0.2.0/31 nhid 21 via 10.0.1.1 dev eth1 proto isis metric 20
+10.0.3.0/31 nhid 21 via 10.0.1.1 dev eth1 proto isis metric 20
+...
+10.255.0.4 nhid 24  encap mpls  18 via 10.0.1.1 dev eth1 proto isis metric 20
+...
+192.168.2.0/24 nhid 21 via 10.0.1.1 dev eth1 proto isis metric 20
+pe1$ ip nexthop show
+id 21 via 10.0.1.1 dev eth1 scope link proto zebra
+id 22 via 10.0.1.1 dev eth1 scope link proto zebra
+id 23  encap mpls  17 via 10.0.1.1 dev eth1 scope link proto zebra
+id 24  encap mpls  18 via 10.0.1.1 dev eth1 scope link proto zebra
+```
+
+Three routes point at the same object, `nhid 21`. Changing that one object changes where all of
+them go, without rewriting each route: the shared, indirect next hop that PIC relies on. The
+labelled ones (`id 23`, `id 24`) carry the LDP label inside the next hop.
 
 ## Reference
 
@@ -303,7 +391,11 @@ BGP PIC was not tested for this reading, so it makes no claim about FRR's suppor
 - [RFC 5884](https://www.rfc-editor.org/rfc/rfc5884): BFD for MPLS LSPs
 - [RFC 5880](https://www.rfc-editor.org/rfc/rfc5880): Bidirectional Forwarding Detection
 - [RFC 7911](https://www.rfc-editor.org/rfc/rfc7911): ADD-PATH
-- [IETF draft: BGP Prefix Independent Convergence](https://datatracker.ietf.org/doc/draft-ietf-rtgwg-bgp-pic/): the layered forwarding table, PIC core and PIC edge
+- [IETF draft: BGP Prefix Independent Convergence](https://datatracker.ietf.org/doc/draft-ietf-rtgwg-bgp-pic/): version 24 (November 2026, Informational); §2 the two pillars, §6.1 PIC core, §6.2 PIC edge, §7.2 convergence independent of the number of prefixes
+- [RFC 8029 §3, §3.1, §3.2](https://www.rfc-editor.org/rfc/rfc8029#section-3): global flags V, T, R; return codes 13 and 15; Target FEC Stack sub-TLV types
+- [RFC 5884 §6, §6.1, §7](https://www.rfc-editor.org/rfc/rfc5884#section-6): BFD Discriminator TLV 15, the egress MUST send a BFD Control packet, ports 3784/4784 and 127/8 destinations
+- [RFC 5880 §6.8.4](https://www.rfc-editor.org/rfc/rfc5880#section-6.8.4): BFD detection time
+- [FRR zebra documentation](https://docs.frrouting.org/en/latest/zebra.html): nexthop groups (`zebra nexthop-group keep`, `show nexthop-group rib`)
 
 ## Check your understanding
 

@@ -617,6 +617,47 @@ choices:
     why: "Unnumbered is about addressing; fast detection is BFD's job."
 ```
 
+## Seen in a running lab
+
+In `ai-cluster-fabrics`, `srv1` has one front-end NIC and two back-end NICs, one per rail (the
+container's management interface trimmed):
+
+```text
+srv1$ ip -br addr
+...
+eth3@if39141     UP             192.168.3.10/24 fe80::a8c1:abff:fe74:2edd/64
+eth1@if39142     UP             192.168.11.10/24 fe80::a8c1:abff:fee0:18e2/64
+eth2@if39150     UP             192.168.1.10/24 fe80::a8c1:abff:feab:20b8/64
+srv1$ ip rule show
+0:	from all lookup local
+32764:	from 192.168.3.10 lookup 101
+32765:	from 192.168.1.10 lookup 100
+32766:	from all lookup main
+32767:	from all lookup default
+srv1$ ip route show table 100
+default via 192.168.1.1 dev eth2
+```
+
+`eth1` is the front end (`192.168.11.0/24`, towards `fe1`), `eth2` is GPU 0 on Rail 0 and `eth3`
+is GPU 1 on Rail 1. The main table's default route points at the front end, so the two rules keep
+back-end traffic on its own NIC: a packet from GPU 0's address uses table 100, whose default
+route is Rail 0's leaf. The two networks never meet:
+
+```text
+srv1$ traceroute -n 192.168.12.10
+...
+ 1  192.168.11.1  0.111 ms  0.012 ms  0.019 ms
+ 2  192.168.12.10  0.047 ms  0.007 ms  0.027 ms
+srv1$ traceroute -n -s 192.168.1.10 192.168.2.10
+...
+ 1  192.168.1.1  0.044 ms  0.014 ms  0.036 ms
+ 2  192.168.2.10  0.033 ms  0.012 ms  0.017 ms
+```
+
+Storage and management traffic to `srv2`'s front-end address goes through `fe1` (`192.168.11.1`).
+GPU 0 to GPU 0 on the other server crosses only `leaf1` (`192.168.1.1`), the Rail 0 leaf: one
+switch hop, no spine.
+
 ## Check your understanding
 
 1. A training job runs on 1,000 GPUs, and one leaf-to-spine link is running at half speed. Why can
@@ -668,7 +709,7 @@ choices:
 - `ai-reading-lossless-ethernet-ecn-dcqcn`: IP ECN codepoints, congestion feedback, early detection marking curves, DCQCN, and PFC trade-offs.
 - `ai-congestion-ecn`: ECN marking thresholds, DCQCN and what PFC trades away.
 - `ai-fabric-failover`: BGP unnumbered, BFD and what a failed link does to a collective.
-- `ai-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `ai-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 

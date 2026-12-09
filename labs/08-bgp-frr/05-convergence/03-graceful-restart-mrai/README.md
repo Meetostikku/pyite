@@ -7,7 +7,7 @@
 | Node | Platform | Role / AS | What you tune |
 |---|---|---|---|
 | `pe1` | FRR | West Provider Edge (PE), AS 65000 | `bgp graceful-restart` (`stalepath-time 180`) |
-| `rr1` | FRR | Route reflector, AS 65000 | `bgp graceful-restart` (`restart-time 120`) |
+| `rr1` | FRR | Route reflector, AS 65000 | `bgp graceful-restart` (`restart-time 120`, `preserve-fw-state`) |
 | `pe2` | FRR | North exit PE, AS 65000 | `advertisement-interval 1` toward `ce` (`10.0.6.1`) |
 
 ## Concepts for this lab
@@ -141,11 +141,11 @@ BGP neighbor is 10.255.0.10
         LLGR Stale Path Time(sec): 0
 ```
 
-Both ends are helpers. The `*` after `Helper` means the neighbor inherits the router-wide mode. The `End-of-RIB` lines show the marker that ends every initial table exchange, GR or not. `F bit: False` says that if `rr1` restarted, its forwarding state wouldn't be preserved; in this lab's containers the kernel FIB does survive a `bgpd` restart, but FRR only sets the bit when it's configured to (`bgp graceful-restart preserve-fw-state`). The default stale-path time is `360` s.
+Both ends are helpers. The `*` after `Helper` means the neighbor inherits the router-wide mode. The `End-of-RIB` lines show the marker that ends every initial table exchange, GR or not. `F bit: False` says that if `rr1` restarted, its forwarding state wouldn't be preserved; in this lab's containers the kernel FIB does survive a `bgpd` restart, but FRR only sets the bit when it's configured to (`bgp graceful-restart preserve-fw-state`). That matters: a helper that gets a restarted peer's `OPEN` with F = 0 for a family must delete that peer's stale routes at once (RFC 4724 §4.2), so the routes it kept through the restart are gone just when the session comes back. The default stale-path time is `360` s.
 
 **Predict:** After enabling Graceful Restart on both `pe1` and `rr1`, what will `pe1` report for `Local GR Mode` and `Remote GR Mode`, and will the session stay up while you configure it?
 
-**Task 1.** Switch `pe1` (with a `180` s stale-path time) and `rr1` (with a `120` s restart time) to Graceful Restart restart mode, and set a `1` s MRAI on `pe2` toward `ce`:
+**Task 1.** Switch `pe1` (with a `180` s stale-path time) and `rr1` (with a `120` s restart time) to Graceful Restart restart mode, have `rr1` set the F bit (`preserve-fw-state`), and set a `1` s MRAI on `pe2` toward `ce`:
 
 ```on:pe1
 configure terminal
@@ -161,6 +161,7 @@ configure terminal
 router bgp 65000
  bgp graceful-restart
  bgp graceful-restart restart-time 120
+ bgp graceful-restart preserve-fw-state
 exit
 end
 ```
@@ -204,18 +205,97 @@ BGP neighbor is 10.255.0.10
       Configured Restart Time(sec): 120
       Received Restart Time(sec): 120
     IPv4 Unicast:
-      F bit: False
+      F bit: True
       ...
       Timers:
         Configured Stale Path Time(sec): 180
         Configured Selection Deferral Time(sec): 360
 ```
 
-Both ends are now in restart mode, and `show bgp summary` shows the session's `Up/Down` timer restarted a few seconds ago: FRR reset it to send the new capability. `Selection Deferral Time` is new: after its own restart, a router in restart mode waits (up to `360` s) for End-of-RIB from its neighbors before running best-path selection, so it doesn't install a half-learned table. On `pe2`, `Minimum time between advertisement runs is 1 seconds`.
+Both ends are now in restart mode, and `show bgp summary` shows the session's `Up/Down` timer restarted a few seconds ago: FRR reset it to send the new capability. `F bit: True` is what `rr1` sent in its new `OPEN`: it promises its forwarding state survives a restart. The order in Task 1 matters here. `preserve-fw-state` on its own doesn't reset the session, so the bit only reaches `pe1` in the next `OPEN`; the mode change in the same block is what resets it. (Added later, it needs `clear bgp 10.255.0.1` on `rr1`; we saw `F bit: False` until then.) `Selection Deferral Time` is new: after its own restart, a router in restart mode waits (up to `360` s) for End-of-RIB from its neighbors before running best-path selection, so it doesn't install a half-learned table. On `pe2`, `Minimum time between advertisement runs is 1 seconds`.
 
 ### What happened
 
-Enabling Graceful Restart on `pe1` and `rr1` moved the session from helper to restart mode, and FRR reset it automatically to renegotiate Capability 64, confirming `rr1`'s 120 s restart time. Setting MRAI to `1` s on `pe2` toward `ce` makes `pe2` coalesce simultaneous changes into one update per second at most, instead of sending each change the moment it happens.
+Enabling Graceful Restart on `pe1` and `rr1` moved the session from helper to restart mode, and FRR reset it automatically to renegotiate Capability 64, confirming `rr1`'s 120 s restart time and, with `preserve-fw-state`, the F bit for IPv4 unicast. Setting MRAI to `1` s on `pe2` toward `ce` makes `pe2` coalesce simultaneous changes into one update per second at most, instead of sending each change the moment it happens.
+
+### Restart rr1's BGP process
+
+The checks only read configuration. To watch `pe1` help, restart `rr1`'s `bgpd` yourself. This part
+is optional and has no check.
+
+**1. Save `rr1`'s configuration.** FRR's `watchfrr` starts the new `bgpd` from the saved
+configuration, so without this the Task 1 lines are gone and the restart isn't graceful:
+
+```on:rr1
+write memory
+```
+
+**Predict:** while `rr1`'s `bgpd` is down, what does `pe1` show for `192.168.2.0/24`, and does the
+route ever leave `pe1`'s kernel table?
+
+**2. Restart it,** then run the `pe1` commands a few times over the next ten seconds:
+
+```bash on:rr1
+kill -TERM $(pidof bgpd)
+```
+
+```on:pe1
+show bgp ipv4 unicast
+show bgp summary
+```
+
+```bash on:pe1
+ip route show 192.168.2.0/24
+```
+
+### What happened
+
+In our run, `rr1`'s new `bgpd` was back about 6 s after the kill. Until then `show bgp summary` on
+`pe1` said `Idle`, then `Active`, and `rr1`'s routes stayed, marked `S` (stale):
+
+```text
+     Network          Next Hop            Metric LocPrf Weight Path
+ *>  192.168.1.0/24   0.0.0.0                  0         32768 i
+ S>i 192.168.2.0/24   10.255.0.2               0    100      0 65100 i
+ S=i                  10.255.0.3               0    100      0 65100 i
+ S>i 198.51.100.0/24  10.255.0.2               0    100      0 65100 i
+ S=i                  10.255.0.3               0    100      0 65100 i
+```
+
+`rr1`'s new `OPEN`, captured on `pe1:eth1` (Wireshark's decode):
+
+```text
+Type: Graceful Restart capability (64)
+Restart Timers: 0xc078, Restart state, Graceful notification
+    1... .... .... .... = Restart state: Yes
+    .... 0000 0111 1000 = Time: 120
+AFI: IPv4 (1)
+SAFI: Unicast (1)
+Flag: 0x80, Preserve forwarding state
+```
+
+`Restart state: Yes` is the R bit ("I restarted"), and the IPv4 unicast entry has F = 1, so `pe1`
+kept the stale routes through the new session. About 1.2 s after the `OPEN`, `rr1` re-sent the
+routes and ended with a 23-byte `UPDATE`, End-of-RIB, and `pe1` dropped the `S`. `192.168.2.0/24`
+stayed in `pe1`'s kernel table the whole time, at every one of our 50 looks over 30 s.
+
+We ran the same restart without `preserve-fw-state` first. `rr1`'s `OPEN` still listed IPv4 unicast,
+but with `Flag: 0x00` (F = 0). `pe1` kept the stale routes while `rr1` was down, then deleted them
+the moment the session came back, as RFC 4724 §4.2 requires: for about 1.2 s, until `rr1` re-sent
+them, `pe1` had no BGP route to `192.168.2.0/24` and it left the kernel table. Graceful Restart was
+negotiated both times; only the F bit decided whether the restart was hitless.
+
+```quiz
+question: "rr1 restarts with Graceful Restart negotiated, but its new OPEN has F = 0 for IPv4 unicast. What does pe1 do with the stale routes it kept?"
+choices:
+  - text: "Deletes them as soon as the OPEN arrives, before rr1 re-sends anything"
+    correct: true
+    why: "RFC 4724 §4.2: F = 0 says rr1's forwarding didn't survive, so the stale copies may point nowhere. We measured about 1.2 s with no route."
+  - text: "Keeps them until End-of-RIB, as with F = 1"
+    why: "That's what F = 1 buys. With F = 0 the helper can't trust the old routes."
+  - text: "Keeps them for the full 120 s Restart Time"
+    why: "The Restart Time only covers the time until the session is back."
+```
 
 <details class="deeper"><summary>Going deeper: Capability 64, F bit, and vendor defaults</summary>
 
@@ -307,6 +387,9 @@ labctl check bgp-convergence-graceful-restart-mrai-frr
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html#graceful-restart): Graceful Restart modes and `advertisement-interval`
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `bgp graceful-restart` and `advertisement-interval`
 - [RFC 4724 §2–4](https://www.rfc-editor.org/rfc/rfc4724): End-of-RIB, capability format, restarting and receiving speaker procedures
+- [RFC 4724 §4.2](https://www.rfc-editor.org/rfc/rfc4724#section-4.2): the receiving speaker deletes stale routes at once when the new `OPEN` omits the family or has F = 0; End-of-RIB clears the rest
+- [FRR BGP: Graceful Restart, BGP-GR Preserve-Forwarding State](https://docs.frrouting.org/en/latest/bgp.html#graceful-restart): `bgp graceful-restart preserve-fw-state` sets the F flag for every supported AFI/SAFI
+- Live output from this lab (Dec 2026): `rr1`'s `OPEN` captured on `pe1:eth1` with and without `preserve-fw-state`, `pe1`'s table and kernel route polled every 0.6 s through each restart
 - [RFC 8538 §3](https://www.rfc-editor.org/rfc/rfc8538): Hard Reset
 - [RFC 5882 §4.3](https://www.rfc-editor.org/rfc/rfc5882#section-4.3): BFD and Graceful Restart
 - [FRR BGP documentation](https://docs.frrouting.org/en/latest/bgp.html): `advertisement-interval` default 0

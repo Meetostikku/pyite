@@ -59,10 +59,10 @@ header by adding a 3-byte **Window Scale** option (Kind 3) to the handshake:
 - At the maximum shift `n = 14` (`2¹⁴ = 16,384`), the 16-bit field represents up to
   `65,535 × 16,384 ≈ 1.07 gigabytes (GB)`.
 - Each direction can pick its own shift count based on its own maximum receive buffer (`tcp_rmem`).
-- **Both sides must send the option** (RFC 7323 §2.3): if the client offers `wscale 7` but the
+- **Both sides must send the option** (RFC 7323 §2.2): if the client offers `wscale 7` but the
   server omits it in `SYN-ACK`, scaling is disabled in **both** directions (multiplier = 1).
-- The `SYN` and `SYN-ACK` window fields themselves are **never** scaled; scaling starts on the third
-  packet (`ACK`) and every segment after it.
+- The `SYN` and `SYN-ACK` window fields themselves are **never** scaled (RFC 7323 §2.2); scaling
+  starts on the third packet (`ACK`) and every segment after it.
 
 ```show
 title: One side leaves the option out
@@ -114,7 +114,8 @@ or `listen()`.
 
 ```figure
 type: header
-title: TCP Window Scale option (RFC 7323 §2.2)
+title: TCP Window Scale option
+note: "Layout from RFC 7323 §2.2."
 fields:
   - {name: Kind, bits: 8, value: 3, about: "Window Scale option kind (3)"}
   - {name: Length, bits: 8, value: 3, about: "Option length in bytes (always 3)"}
@@ -141,7 +142,18 @@ iperf3 -c 192.168.2.10 -t 6 -b 18M
 [  5]   0.00-6.00   sec  3.88 MBytes  5.42 Mbits/sec    0             sender
 ```
 
-Zero retransmissions (`0`), and a flat ceiling right at ~5.2–5.4 Mbit/s — matching `65,535 / 0.1 s`.
+Zero retransmissions (`0`), and a flat ceiling right at ~5.2–5.6 Mbit/s (it varies a little from
+run to run), matching `65,535 / 0.1 s`. Run `ss -tni dst 192.168.2.10:5201` on `client` while a
+backup is running and `ss` says the same thing in its own words. One run:
+
+```text
+cubic rto:304 rtt:103.57/1.756 ... cwnd:92 ... rwnd_limited:3278ms(91.1%) ... snd_wnd:65535
+```
+
+There is no `wscale:` at all, `snd_wnd` sits at exactly 65,535, the 16-bit maximum, and for 91% of
+the time the sender had data ready but was waiting for the receiver's window to open. `cwnd:92` is
+92 segments of 1,448 bytes, about 133,000 bytes: the congestion window would allow twice what the
+receiver does.
 
 ```quiz
 question: "The backup ran at about 5.4 Mbit/s with zero retransmissions on a 20 Mbit/s link. What limits it?"
@@ -189,16 +201,18 @@ iperf3 -c 192.168.2.10 -t 2 -b 1M >/dev/null; sleep 1
 ```
 
 ```text
-192.168.1.10.38142 > 192.168.2.10.5201: Flags [S], ... options [mss 1460,sackOK,TS val ... ,nop,wscale 7]
-192.168.2.10.5201 > 192.168.1.10.38142: Flags [S.], ... win 31856, options [mss 1460,sackOK,TS val ...]
+192.168.1.10.55106 > 192.168.2.10.5201: Flags [S], ... win 64240, options [mss 1460,sackOK,TS val ... ecr 0,nop,wscale 7]
+192.168.2.10.5201 > 192.168.1.10.55106: Flags [S.], ... win 65160, options [mss 1460,sackOK,TS val ... ecr ...]
 ```
 
-Notice `client`'s `SYN` carries `wscale 7`, while `server`'s `SYN-ACK` stops after `TS val ...` with
-no `wscale`. That single missing option disables scaling for the whole connection.
+Notice `client`'s `SYN` carries `wscale 7`, while `server`'s `SYN-ACK` stops after the timestamps
+with no `wscale`. That single missing option disables scaling for the whole connection. Both
+windows in the handshake, 64,240 and 65,160, fit in 16 bits: a `SYN` window is never scaled, so it
+can't offer more than 65,535 whatever the option says.
 
 ```show
 title: Agreeing a scale in the handshake
-text: "Simulated. Live: start a new backup while the card runs."
+text: "Simulated with this lab's values after Task 1. Live: start a new backup while the card runs."
 live:
   link: r1:eth2
   filter: tcp port 5201
@@ -214,13 +228,13 @@ simulate:
     send:
       - {path: [client, r1, r2, server], label: "SYN wscale 7", color: "#1c7ed6"}
     tables: {"window scaling": {set: [[client, wscale 7, "-"]]}}
-  - caption: server answers with a shift count of its own. Only if both SYNs carry the option is scaling on, for both directions.
+  - caption: Once Task 1 has turned scaling on, server answers with a shift count of its own, wscale 2, sized for its 128 KB buffer. Only because both SYNs carry the option is scaling on, for both directions, each with its own shift.
     send:
-      - {path: [server, r2, r1, client], label: "SYN-ACK wscale 7", color: "#c2255c"}
-    tables: {"window scaling": {set: [[client, wscale 7, "x128"], [server, wscale 7, "x128"]]}}
-  - caption: From now on the 16-bit window field is multiplied. A field of 1024 offers 131,072 bytes, not 1,024.
+      - {path: [server, r2, r1, client], label: "SYN-ACK wscale 2", color: "#c2255c"}
+    tables: {"window scaling": {set: [[client, wscale 7, "x128"], [server, wscale 2, "x4"]]}}
+  - caption: From now on server's 16-bit window field is multiplied by 4. An ACK captured in this lab said win 7955, which client reads as 31,820 bytes.
     send:
-      - {path: [server, r2, r1, client], label: "ACK win 1024 (x128)", color: "#c2255c"}
+      - {path: [server, r2, r1, client], label: "ACK win 7955 (x4)", color: "#c2255c"}
 ```
 
 **Task 1.** Turn window scaling on for `server`, then run the backup again and look at the data
@@ -251,7 +265,29 @@ ss -tni dst 192.168.2.10:5201; wait
 cubic wscale:2,7 ... cwnd:110 ... rwnd_limited:2173ms(83.9%) ... snd_wnd:77672
 ```
 
-Reading every metric from `ss -tni` on `client`:
+Those are one run's numbers; a second run gave 6.47 Mbit/s, `snd_wnd:77540`, `cwnd:109` and
+`rwnd_limited` 88.2%. The handshake now looks like this:
+
+```text
+192.168.2.10.5201 > 192.168.1.10.36962: Flags [S.], ... win 31856, options [mss 1460,sackOK,TS val ... ecr ...,nop,wscale 2]
+```
+
+Its options, in wire order: the Maximum Segment Size (MSS), Selective Acknowledgment (SACK)
+permitted, timestamps, one No-Operation (NOP) byte of padding, and the Window Scale option:
+
+```figure
+type: header
+title: The options of server's SYN-ACK after Task 1, 20 bytes as captured
+fields:
+  - {name: MSS, bits: 32, value: 1460, about: "Maximum Segment Size: kind 2, length 4"}
+  - {name: SACK permitted, bits: 16, short: "SACK ok", about: "Kind 4, length 2"}
+  - {name: Timestamps, bits: 80, value: "TS val, ecr", about: "Kind 8, length 10"}
+  - {name: NOP, bits: 8, about: "Kind 1, one byte of padding so the next option is aligned"}
+  - {name: Window Scale, bits: 24, value: "kind 3, len 3, shift 2", highlight: true, about: "The option Task 1 turned on: multiply server's windows by 2² = 4"}
+```
+
+Before Task 1 the same `SYN-ACK` stopped after the timestamps: 16 bytes of options, no Window
+Scale. Reading every metric from `ss -tni` on `client`:
 
 - `wscale:2,7`: scaling is now active — `server` (first number) scales by `2² = 4`, and `client`
   (second number) scales by `2⁷ = 128`.
@@ -349,11 +385,28 @@ labctl check tcp-flow-control-window-scaling
 
 1. A user in Sydney downloads from a server in London, 280 ms away, over a 1 Gbit/s path. Without
    window scaling, what's the best rate they can get? With a multiplier of 2⁷?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Without scaling: 65,535 bytes × 8 ÷ 0.28 s ≈ 1.9 Mbit/s. With 2⁷ the largest window is
+   65,535 × 128 ≈ 8.4 MB, so 8.4 MB × 8 ÷ 0.28 s ≈ 240 Mbit/s, if the receive buffer really is that
+   big. Neither comes near 1 Gbit/s, which needs a window of about 35 MB (1 Gbit/s × 0.28 s ÷ 8).
+
+   </details>
+
 2. Why is the multiplier agreed once in the handshake, and never changed during the connection?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Every window field the peer has already sent, and every one still in flight, would be read with
+   the wrong multiplier if it changed. There is also no way to send a new shift after the
+   handshake: RFC 7323 §2.2 says a Window Scale option in a segment without SYN must be ignored.
+
+   </details>
 
 ## Reference
 
-- [RFC 7323 §2](https://www.rfc-editor.org/rfc/rfc7323#section-2): the window scale option; §2.3 both sides must send it
+- [RFC 7323 §2](https://www.rfc-editor.org/rfc/rfc7323#section-2): the window scale option; §2.2 both sides must send it, it is ignored outside `SYN` segments, and `SYN` windows are never scaled
 - [RFC 9293 §3.8.6](https://www.rfc-editor.org/rfc/rfc9293#section-3.8.6): managing the window
 - [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_window_scaling`
 - [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html): `wscale`, `snd_wnd` and `rwnd_limited` in `-i`

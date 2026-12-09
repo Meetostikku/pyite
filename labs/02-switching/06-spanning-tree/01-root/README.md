@@ -41,7 +41,8 @@ address `01:80:c2:00:00:00`. Because bridges never forward frames addressed to
 
 ```figure
 type: header
-title: Configuration BPDU (IEEE 802.1D-2004 §9.3.1)
+title: Configuration BPDU
+note: "Layout from IEEE 802.1D-2004 §9.3.1."
 fields:
   - {name: Protocol Identifier, short: Proto ID, bits: 16, value: "0x0000", about: "Always 0x0000 for IEEE 802.1D Spanning Tree"}
   - {name: Protocol Version Identifier, short: Ver, bits: 8, value: "0x00", about: "0x00 = classic STP (802.1D)"}

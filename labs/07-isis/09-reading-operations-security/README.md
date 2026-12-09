@@ -93,12 +93,12 @@ Unlike OSPF Link-State Advertisements (LSAs) — which count *up* from `0` to `3
 flowchart LR
   O["Originate LSP<br/>Lifetime = 3600 s"] -->|"counts down 1800 s"| R["Refresh LSP<br/>Seq++, reset 3600 s"]
   R --> O
-  O -->|"withdraw early"| P["Purge: Lifetime = 0<br/>Checksum = 0 + TLV 13"]
+  O -->|"withdraw early"| P["Purge: Lifetime = 0<br/>+ TLV 13"]
   P -->|"ZeroAgeLifetime (60 s)"| D["Delete from LSDB"]
 ```
 
 - **Refresh interval:** Before an LSP approaches zero, its owner increments the Sequence Number and re-floods it every `lsp-refresh-interval` (default `900 s` on FRRouting, `600 s` on Nokia Service Router Linux). On large backbones, operators raise `max-lsp-lifetime` to **`3600 s`** (the 16-bit field allows up to 65,535 s) and `lsp-refresh-interval` to **`1800 s`** to cut background flooding by 3× while keeping a wide safety margin. Always keep `lsp-refresh` well below `max-lsp-lifetime` (at least `300 s` lower), or LSPs expire before refreshes arrive.
-- **Purges and ZeroAgeLifetime:** To withdraw an LSP early (for instance, an old pseudonode LSP after a Designated Intermediate System (DIS) handover), a router floods a **purge** (`Remaining Lifetime = 0`, `Checksum = 0`). Every router retains that purged header for **`ZeroAgeLifetime` (`60 s`)** before deleting it so a delayed copy cannot reinstall it.
+- **Purges and ZeroAgeLifetime:** To withdraw an LSP early (for instance, an old pseudonode LSP after a Designated Intermediate System (DIS) handover), a router floods a **purge**: the header with `Remaining Lifetime = 0` and no TLVs. SR Linux shows and re-floods purges with checksum `0`; FRR writes a computed checksum. Every router retains that purged header for **`ZeroAgeLifetime` (`60 s`)** before deleting it so a delayed copy cannot reinstall it. SR Linux 25.10 holds a received purge longer: in `isis-broadcast-dis-dis-election-preemption` it counted a purged pseudonode down from about 1,200 s, while FRR dropped it after 60 s.
 - **RFC 6232 Purge Originator Identification (POI):** Historically, a purge carried only the *victim's* LSP ID, never who sent it. If a buggy or rogue router purged someone else's LSP, operators had no idea which box caused the outage. **RFC 6232 §3** added **TLV 13 (*POI*)**, stamping the purging router's 6-byte System ID onto every `Remaining Lifetime = 0` purge so captures and LSDB logs name the culprit immediately.
 
 Step through one LSP's life with the bigger timers, and a purge that names its sender:
@@ -307,7 +307,8 @@ Without authentication, any host on an Ethernet segment can inject a spoofed Hel
 
 ```figure
 type: header
-title: "TLV 10 Authentication, HMAC-MD5 (RFC 5304 §2)"
+title: "TLV 10 Authentication, HMAC-MD5"
+note: "Layout from RFC 5304 §2."
 fields:
   - {name: "Type", bits: 8, value: "10"}
   - {name: "Length", bits: 8, value: "17", about: "Bytes that follow: 1 for the type plus 16 for the digest"}
@@ -398,6 +399,57 @@ routers can hold two keys during a change and roll over without a gap.
 
 </details>
 
+## Seen in a running lab
+
+In `isis-operations-convergence-overload-bit`, `r4` (FRR) reaches `h1`'s LAN `192.168.1.0/24`
+through `r2` at the start:
+
+```text
+r4# show ip route 192.168.1.0/24
+Routing entry for 192.168.1.0/24
+  Known via "isis", distance 115, metric 30, best
+  Last update 00:00:17 ago
+  * 10.0.3.0, via eth1, weight 1
+```
+
+Task 1 runs `set-overload-bit` on `r2`. Its LSP changes only in the flags byte, and r4's route moves:
+
+```text
+r4# show isis database
+Area core:
+IS-IS Level-2 link-state database:
+LSP ID                  PduLen  SeqNumber   Chksum  Holdtime  ATT/P/OL
+r1.00-00                  146   0x00000007  0x4353    1168    0/0/0
+r2.00-00                  112   0x00000003  0x2f3b     934    0/0/1
+r3.00-00                  134   0x00000005  0xbdc9     964    0/0/0
+r4.00-00             *    120   0x00000002  0xb713     950    0/0/0
+    4 LSPs
+
+r4# show ip route 192.168.1.0/24
+Routing entry for 192.168.1.0/24
+  Known via "isis", distance 115, metric 50, best
+  Last update 00:03:31 ago
+  * 10.0.4.0, via eth2, weight 1
+
+r4# show isis database detail r2.00-00
+...
+r2.00-00                  112   0x00000003  0x2f3b     933    0/0/1
+...
+  Extended Reachability: 0000.0000.0001.00 (Metric: 10)
+  Extended Reachability: 0000.0000.0004.00 (Metric: 10)
+  IPv4 Interface Address: 10.255.0.2
+  Extended IP Reachability: 10.0.1.0/31 (Metric: 10)
+  Extended IP Reachability: 10.255.0.2/32 (Metric: 10)
+  Extended IP Reachability: 10.0.3.0/31 (Metric: 10)
+```
+
+`r2.00-00` now shows `0/0/1`. Its TLV 22 links to r1 and r4 are still there at metric 10, so nothing
+about the topology changed; r4's SPF just won't continue through r2. The route to `192.168.1.0/24`
+moved to r3 (`10.0.4.0`) at metric 50 instead of 30, while r2's own loopback stays reachable. The
+same task configures on-boot overload (180 s) on `r1` (SR Linux). In our run, committing it also set
+`r1`'s overload bit at once (`instance-is-in-overload true`), and `r1.00-00` showed `0/0/1` until
+the 180 s had passed; the output above was taken after that.
+
 ## Check your understanding
 
 1. Transit router `r2` sets `OL = 1` for maintenance. Can an operator still SSH to `r2`'s loopback `10.255.0.2/32`, and what happens to transit traffic if `r2` is the *only* path to a remote subnet?
@@ -439,7 +491,7 @@ routers can hold two keys during a change and roll over without a gap.
 - `isis-operations-convergence-spf-backoff-throttling`: configuring RFC 8405 SPF backoff (`50 / 200 / 5000 ms`) and LSP generation throttling across SR Linux and FRR.
 - `isis-operations-convergence-bfd-for-isis`: binding `300 ms × 3` BFD sessions to IS-IS with RFC 6213 TLV 148.
 - `isis-operations-convergence-hmac-md5-auth`: enabling strict RFC 5304 HMAC-MD5 authentication (TLV 10 type 54) across all PDUs on SR Linux and FRR.
-- `isis-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `isis-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 
@@ -455,7 +507,7 @@ routers can hold two keys during a change and roll over without a gap.
 - [RFC 6232 §3](https://www.rfc-editor.org/rfc/rfc6232): Purge Originator Identification TLV for IS-IS
 - [RFC 6987](https://www.rfc-editor.org/rfc/rfc6987): OSPF Stub Router Advertisement
 - [RFC 8405 §5](https://www.rfc-editor.org/rfc/rfc8405): Shortest Path First Back-Off Delay Algorithm for Link-State IGPs
-- [FRR isisd source, isis_lsp.c `lsp_purge()`](https://github.com/FRRouting/frr/blob/master/isisd/isis_lsp.c): FRR purges by clearing the LSP body and setting Remaining Lifetime and Checksum to 0
+- [FRR isisd source, isis_lsp.c `lsp_purge()`](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_lsp.c): FRR purges by clearing the LSP body and setting Remaining Lifetime to 0 (adding POI and hostname TLVs when `purge-originator` is on); `lsp_pack_pdu()` then computes a fresh checksum, so FRR purges carry a non-zero checksum
 - [FRR isisd source, isis_constants.h](https://github.com/FRRouting/frr/blob/master/isisd/isis_constants.h): FRR defaults such as MaxAge 1200 s, ZeroAgeLifetime 60 s, LSP refresh 900 s, Hello 3 s × 10, priority 64
 - [FRR isisd documentation](https://docs.frrouting.org/en/latest/isisd.html): FRR IS-IS commands
 - [Nokia SR Linux 25.7 Routing Protocols Guide: IS-IS](https://documentation.nokia.com/srlinux/25-7/books/routing-protocols/is-is.html): SR Linux IS-IS configuration and defaults

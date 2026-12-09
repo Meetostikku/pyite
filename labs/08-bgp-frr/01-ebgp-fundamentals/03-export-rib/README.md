@@ -21,7 +21,8 @@ On the wire, each **`UPDATE`** message (RFC 4271 §4.3) has three sections: **Wi
 
 ```figure
 type: header
-title: BGP UPDATE message body (RFC 4271 §4.3)
+title: BGP UPDATE message body
+note: "Layout from RFC 4271 §4.3."
 fields:
   - {name: Withdrawn Routes Length, short: Withdrawn Len, bits: 16, about: "Length in bytes of the withdrawn routes"}
   - {name: Withdrawn Routes, bits: var, about: "Prefixes that are no longer reachable"}

@@ -3,6 +3,7 @@ duration: 15
 summary: Negotiate BGP Graceful Restart in restart mode between pe1 and route reflector rr1 on FRR, and set a 1-second Minimum Route Advertisement Interval (MRAI) toward the customer.
 objectives:
   - Negotiate BGP Graceful Restart (Capability 64) in restart mode on both ends of an iBGP session
+  - Set the Forwarding State (F) bit on the route reflector and watch a helper keep its routes through a restart
   - Compare FRR's MRAI defaults with RFC 4271's and set a 1-second MRAI toward an eBGP customer
 
 checks:
@@ -19,6 +20,12 @@ checks:
     jq: '.["10.255.0.10"].ipv4Unicast.timers.stalePathTimer'
     equals: 180
     hint: Configure `bgp graceful-restart stalepath-time 180` under `router bgp 65000` on pe1.
+
+  - name: "Task 1: rr1's OPEN sets the F bit for IPv4 unicast (forwarding state preserved)"
+    node: pe1
+    cmd: show bgp neighbors 10.255.0.10 graceful-restart json
+    jq: '.["10.255.0.10"].ipv4Unicast.fBit == true'
+    hint: Check `F bit` under IPv4 Unicast in `show bgp neighbors 10.255.0.10 graceful-restart` on pe1. Configure `bgp graceful-restart preserve-fw-state` on rr1; the bit only travels in a new OPEN.
 
   - name: "Task 1: pe2 configures advertisement-interval 1 s toward ce"
     node: pe2

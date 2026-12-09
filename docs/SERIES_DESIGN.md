@@ -72,7 +72,7 @@ labs/08-bgp/04-policy/           one directory per series: NN-<slug> inside its 
 - Lab ids stay globally unique (`<series id>-<slug>`, no numbers), so progress, links and the glossary
   keep working, even when labs are reordered.
 - `series.yaml` holds what labs share; a lab's `lab.yaml` holds only its own checks, tests and text.
-- Single labs that don't need a series (e.g. troubleshooting capstones) are a plain `NN-<slug>` lab folder in the module.
+- Single labs that don't need a series (e.g. a module's final troubleshooting lab) are a plain `NN-<slug>` lab folder in the module.
 
 ## Running a series
 

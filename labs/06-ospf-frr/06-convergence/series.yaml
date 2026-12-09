@@ -1,7 +1,7 @@
 title: "OSPF convergence and graceful operations"
 level: advanced
 tags: [ospf, convergence, bfd, spf-throttling, max-metric, stub-router, graceful-restart, frr]
-summary: Accelerate OSPF failure detection with BFD, tune exponential SPF and LSA throttling, drain transit traffic with RFC 6987 max-metric, and enable RFC 3623 Graceful Restart on FRR.
+summary: Accelerate OSPF failure detection with BFD, tune SPF backoff and LSA throttling, drain transit traffic with RFC 6987 max-metric, and enable RFC 3623 Graceful Restart on FRR.
 
 topology:
   nodes:

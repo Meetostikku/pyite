@@ -24,7 +24,7 @@ Different slices inside that block carry strict forwarding rules:
 | `224.0.0.0/24` | Local Network Control Block | Link-local only; routers must never forward these packets, even if Time to Live (TTL) > 1 (for example `224.0.0.1` all hosts, `224.0.0.2` all routers, `224.0.0.13` all Protocol Independent Multicast (PIM) routers, `224.0.0.22` all IGMPv3 routers) |
 | `224.0.1.0/24` | Internetwork Control Block | Routable control protocols (for example Network Time Protocol (NTP) or Precision Time Protocol (PTP)) |
 | `232.0.0.0/8` | Source-Specific Multicast (SSM) | Reserved for source-specific channels `(S,G)` with no rendezvous point (RFC 4607) |
-| `233.0.0.0/8` | Autonomous System (AS)-scoped | Embeds a 16-bit Autonomous System Number (ASN) in the middle two octets (RFC 3180) |
+| `233.0.0.0`–`233.251.255.255` | GLOP (Autonomous System (AS)-scoped) | Embeds a 16-bit Autonomous System Number (ASN) in the middle two octets (RFC 3180); the rest of 233/8, `233.252.0.0/14`, is the AD-HOC Block III (RFC 5771) |
 | `239.0.0.0/8` | Administratively Scoped | Private multicast for one organisation, analogous to RFC 1918 private unicast (RFC 2365) |
 
 Internet Protocol version 6 (IPv6) encodes the scope directly inside the address header (RFC 4291 §2.7).
@@ -33,7 +33,8 @@ field, leaving 112 bits for the group identifier.
 
 ```figure
 type: header
-title: "IPv6 multicast address (RFC 4291 §2.7)"
+title: "IPv6 multicast address"
+note: "Layout from RFC 4291 §2.7."
 fields:
   - {name: "Prefix", bits: 8, value: "0xff", about: "Fixed 11111111 prefix identifying an IPv6 multicast address"}
   - {name: "Reserved", short: "0", bits: 1, value: 0, about: "Reserved flag bit, must be 0"}
@@ -191,7 +192,8 @@ Three versions exist, and version 3 (RFC 3376) is the modern default:
 
 ```figure
 type: header
-title: "IGMPv3 Membership Query (RFC 3376 §4.1)"
+title: "IGMPv3 Membership Query"
+note: "Layout from RFC 3376 §4.1."
 fields:
   - {name: "Type", bits: 8, value: "0x11", about: "Membership Query (always 0x11)"}
   - {name: "Max Resp Code", short: "Max Resp", bits: 8, highlight: true, about: "Maximum time hosts have to reply (in 1/10 s units, or floating-point if >= 128)"}
@@ -693,6 +695,48 @@ choices:
   group leak traffic between two groups that share the low 23 bits (such as `239.1.1.1` and
   `239.129.1.1`).
 
+## Seen in a running lab
+
+In `mcast-igmp-mld`, Task 1 turns on IGMP on `r1`'s LAN interface `eth2` with a 30-second query
+interval. A capture on that interface during one query round shows both kinds of report:
+
+```text
+r1# tcpdump -lni eth2 -c3 -vv igmp
+...
+IP (tos 0xc0, ttl 1, id 0, offset 0, flags [DF], proto IGMP (2), length 40, options (RA))
+    192.168.2.10 > 224.0.0.22: igmp v3 report, 1 group record(s) [gaddr 239.1.1.1 is_ex { }]
+IP (tos 0xc0, ttl 1, id 0, offset 0, flags [DF], proto IGMP (2), length 32, options (RA))
+    192.168.2.11 > 239.1.1.2: igmp v2 report 239.1.1.2
+```
+
+Both reports have TTL 1 and the Router Alert IP option (`options (RA)`), and both are IP protocol 2.
+`h1` (`192.168.2.10`) answers in version 3, to `224.0.0.22`, with one group record: `is_ex { }` is
+MODE_IS_EXCLUDE with an empty source list, "any source". `h2` (`192.168.2.11`) answers in version 2,
+sent to the group itself, with no source information at all. (The first packet of the capture, a
+report from `r1`'s own kernel about the groups it listens on, is trimmed.) What `r1` keeps:
+
+```text
+r1# show ip igmp interface
+Interface         State          Address  V  Querier          QuerierIp  Query Timer    Uptime
+eth1               mtrc      192.168.1.1  3    other        192.168.1.1     --:--:--  00:00:27
+eth2                 up      192.168.2.1  3    local        192.168.2.1     00:00:01  00:00:06
+lo                 mtrc       10.255.0.1  3    other         10.255.0.1     --:--:--  00:00:27
+
+r1# show ip igmp groups
+Total IGMP groups: 2
+Watermark warn limit(Not Set): 0
+Interface        Group           Mode Timer    Srcs V Uptime
+eth2             239.1.1.2       ---- 00:01:04    1 2 00:00:05
+eth2             239.1.1.1       EXCL 00:01:06    1 3 00:00:03
+```
+
+On `eth2`, `r1` runs version 3 and is the querier (`local`); `Query Timer` counts down to its next
+general query. On the other interfaces IGMP is off; `mtrc` means FRR opened a socket there only to answer
+multicast traceroute (mtrace). In the group table, `239.1.1.1` is in
+exclude mode (`EXCL`) with version 3, while `239.1.1.2` has no filter mode (`----`) and `V 2`: one IGMPv2
+member puts that group, and only that group, into version 2 compatibility. Each `Timer` started at
+the group membership interval, 70 s with this query interval, and counts down until the next report.
+
 ## Check your understanding
 
 1. Which Ethernet MAC address does `239.130.5.10` map to, and name one other IPv4 group that maps to
@@ -752,10 +796,11 @@ choices:
 - `mcast-igmp-mld`: MAC mapping, IGMPv2/v3 compatibility, IGMP snooping on a Linux bridge, querier
   election, tuning leave latency, and MLDv2.
 - `mcast-pim-ssm`: IGMPv3 and MLDv2 `INCLUDE` source lists driving source-specific trees directly.
-- `mcast-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `mcast-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 
+- [RFC 5771 §3, §6, §9](https://www.rfc-editor.org/rfc/rfc5771#section-3): the GLOP block 233.0.0.0–233.251.255.255 and AD-HOC Block III 233.252.0.0/14
 - [RFC 3376 §4.1](https://www.rfc-editor.org/rfc/rfc3376#section-4.1): the version 3 query (Max Resp Code, S flag, QRV, QQIC, source list)
 - [RFC 3376 §7.2–7.3](https://www.rfc-editor.org/rfc/rfc3376#section-7.2): host and router compatibility, Older Version Host Present timer
 - [RFC 3376 §6.6.2](https://www.rfc-editor.org/rfc/rfc3376#section-6.6.2): querier election, lowest address wins
@@ -763,3 +808,4 @@ choices:
 - [RFC 4291 §2.7.1](https://www.rfc-editor.org/rfc/rfc4291#section-2.7.1): solicited-node multicast addresses
 - [RFC 4541 §2.1.1–2.1.2](https://www.rfc-editor.org/rfc/rfc4541#section-2.1.1): reports forwarded only to router ports; unregistered traffic and 224.0.0.0/24 flooding
 - [Juniper Junos, `immediate-leave` (IGMP snooping, QFX Series)](https://www.juniper.net/documentation/en_US/junos13.2/topics/reference/configuration-statement/immediate-leave-igmp-snooping-qfx-series.html): use only with one IGMPv2 host on the interface
+- [FRR source, pimd/pim_cmd_common.c](https://github.com/FRRouting/frr/blob/frr-10.4.1/pimd/pim_cmd_common.c): `show ip igmp interface` prints `mtrc` for an interface whose IGMP socket is mtrace-only

@@ -167,7 +167,7 @@ def row(t, mac, *, ip="", sta="", diag="", lsas=None, lsp=None):
     ty = ids = adv = seq = ""
     if lsas:
         ty, ids, adv, seq = (",".join(x[i] for x in lsas) for i in range(4))
-    vals = [str(t), mac, ip, sta, diag, "4" if lsas else "", ty, ids, adv, seq, lsp[0] if lsp else "", lsp[1] if lsp else ""]
+    vals = [str(t), mac, ip, sta, diag, "4" if lsas else "", ty, ids, adv, seq, lsp[0] if lsp else "", lsp[1] if lsp else "", "", ""]
     return "\x1f".join(vals)
 
 
@@ -295,10 +295,25 @@ def test_verdict_bfd_against_the_dead_interval():
 def test_verdict_carrier_throttling_and_no_way_back():
     v = verdict(crun(4, "carrier", 0.6, 600))
     assert v["head"] == "The routers knew at once: the interface went down 4.0 ms after r1–r2 goes silent. Traffic was back after 600 ms."
-    v = verdict(crun(4, "carrier", 6.1, 6100))                 # noticed at once, back six seconds later: the waits
-    assert v["head"] == ("The interface went down at once (4.0 ms), but traffic came back only 6.10 s after that: "
-                         "the new LSA reached every router in 2.0 ms, so the time went in waiting before SPF and the route change.")
+    v = verdict(crun(4, "carrier", 6.1, 6100))                 # noticed at once, back six seconds later, no route change seen
+    assert v["head"] == ("The interface went down at once (4.0 ms), but traffic came back only 6.10 s after that, though "
+                         "the new LSA reached every router in 2.0 ms. The run saw no route change on its routers, so it cannot say where the rest of the time went.")
     assert any("r2 waits 0 ms before an SPF" in w and "5000 ms between two copies" in w for w in v["why"])
+    late = crun(4, "carrier", 6.1, 6100, events=[{"t_ms": 0, "kind": "fault"}, {"t_ms": 6050, "kind": "route", "node": "r3"},
+                                                 {"t_ms": 6100, "kind": "back"}])
+    assert verdict(late)["head"] == ("The interface went down at once (4.0 ms), but the routes changed only at +6.05 s (r3 at +6.05 s) "
+                                     "and traffic came back at +6.10 s: most of the time went between noticing the failure and the route change.")
+
+
+def test_verdict_routes_changed_early_traffic_late():
+    """#222: TI-LFA, BFD on: the routes changed by +318 ms, traffic was back at +1.27 s. No waits before SPF to blame."""
+    run = crun(206, "bfd", 1.27, 1270, protocol="isis", events=[{"t_ms": 0, "kind": "fault"}, {"t_ms": 279, "kind": "route", "node": "r3"},
+                                                                {"t_ms": 318, "kind": "route", "node": "r1"}, {"t_ms": 1270, "kind": "back"}])
+    v = verdict(run)
+    assert v["head"] == ("BFD noticed the failure in 206 ms and routes changed by +318 ms (r3 at +279 ms, r1 at +318 ms), "
+                         "but traffic only came back at +1.27 s: 952 ms after that.")
+    assert "SPF" not in v["head"] and not any("waits 0 ms before an SPF" in w for w in v["why"])
+    assert any("do not show what held traffic up after +318 ms" in w for w in v["why"])
     run = crun(900, "bfd", 50, 0, protocol="isis")
     run["tiles"]["back"] = False
     run["levers"].append({"id": "ol", "label": "r2's overload bit", "role": "drain", "value": "on", "text": "Set"})
@@ -319,11 +334,477 @@ def test_a_router_that_keeps_no_log_has_noticed_by_its_first_new_lsa():
     assert not [e for e in out["events"] if e["kind"] in ("adj", "route", "spf")]   # nothing measured: nothing drawn
 
 
+def test_a_silent_failure_noticed_by_ldp_and_ldp_igp_sync():
+    """#329: no BFD, no adjacency-down log line, a new LSA long before the dead interval, and the faulted
+    interface "Sync not achieved" just before the repair: LDP noticed and synchronization moved the traffic."""
+    fault = {"label": "r1–r2 goes silent", "fault": "silent", "link": "r2:eth1", "link_id": "r1:e1-2--r2:eth1"}
+    cap = captured()
+    cap["r1:e1-2--r2:eth1"] = []                     # no BFD on the link
+    probe = {"down_s": 2.9, "lost": 290, "sent": 580, "back_at": T0 + 3.3}
+    args = (LINKD, fault, T0, T0 + 5.5, probe, {}, cap, MAC, {}, {})
+    tail = (["r1", "r2", "r3", "r4"], None, "192.168.2.10", "isis")
+    out = convergence.build(*args, {"r2": {"dead_s": 30, "ldp_hold_s": 15, "ldpsync": "held"}}, *tail)
+    assert out["detection"] == {"t_ms": 2759.4, "by": "ldpsync", "node": "r2", "seen": "lsa"}
+    for timers in ({"r2": {"dead_s": 30}}, {"r2": {"dead_s": 30, "ldpsync": "achieved"}},
+                   {"r2": {"dead_s": 3, "ldpsync": "held"}}):   # no sync, or the hold time could have run out by then
+        assert convergence.build(*args, timers, *tail)["detection"]["by"] == "timer"
+
+
+def test_ldp_sync_state_and_ldp_hold_from_frr():
+    assert convergence.parse_ldpsync("eth1\n  LDP-IGP Synchronization enabled: yes\n  holddown timer in seconds: 0\n"
+                                     "  State: Sync not achieved\n") == "held"
+    assert convergence.parse_ldpsync("  State: Sync achieved\n") == "achieved"
+    assert convergence.parse_ldpsync("  State: Sync not required\n") is None and convergence.parse_ldpsync("") is None
+    disc = """Local:
+  LSR Id: 10.255.0.1:0
+  Transport Address (IPv4): 10.255.0.1
+Discovery Sources:
+  Interfaces:
+    eth1: 
+      LSR Id: 10.255.0.2:0
+          Source address: 10.0.1.1
+          Transport address: 10.255.0.2
+          Hello hold time: 15 secs (due in 12 secs)
+          Dual-stack capability TLV: no
+    eth3: 
+      LSR Id: 10.255.0.6:0
+          Source address: 10.0.3.1
+          Transport address: 10.255.0.6
+          Hello hold time: 45 secs (due in 40 secs)
+  Targeted Hellos:
+"""
+    assert convergence.parse_ldp_hold(disc, "eth1") == 15 and convergence.parse_ldp_hold(disc, "eth3") == 45
+    assert convergence.parse_ldp_hold(disc, "eth2") is None
+    assert convergence.ldpsync_cmd("ospf", "eth1") == "show ip ospf mpls ldp-sync interface eth1"
+
+
+def test_verdict_credits_ldp_and_sync_not_the_hold_time():
+    run = crun(12057, "ldpsync", 13.2, 13197, protocol="isis",
+               timers={"r2": {"dead_s": 30, "ldp_hold_s": 15, "ldpsync": "held"}})
+    v = verdict(run)
+    assert v["head"] == ("LDP noticed the failure first: 12.1 s after it began, r2 advertised the link at its maximum metric, "
+                         "before IS-IS's own hold time (30 s) ran out. Traffic was lost for 13.2 s.")
+    assert any("Hello hold time is 15 s" in w and "Sync not achieved" in w for w in v["why"])
+    assert not any("heard no IS-IS Hello" in w for w in v["why"])
+
+
 def test_downtime_comes_from_the_answers_own_times():
     assert convergence.downtime({"down_s": 29.28, "stopped_at": 100.0, "back_at": 132.95}) == 32.95
     assert convergence.downtime({"down_s": 0.0, "stopped_at": None, "back_at": None}) == 0.0
+    # one probe lost (#228): not 0 ms, but the gap between the answers around it, or 10 ms a probe without them
+    assert convergence.downtime({"down_s": 0.0, "lost": 1, "brief": {"probes": 1, "stopped_at": 100.0, "back_at": 100.021}}) == 0.021
+    assert convergence.downtime({"down_s": 0.0, "lost": 2, "brief": {"probes": 2, "stopped_at": None, "back_at": None}}) == 0.02
 
 
 def test_isis_spf_runs_from_frrs_summary():
     j = {"vrfs": [{"vrf": "default", "areas": [{"area": "core", "levels": [{"id": 2, "last-run-elapsed": "00:00:20", "last-run-count": 7}]}]}]}
     assert convergence.isis_spf_runs(j) == 7 and convergence.isis_spf_runs({}) == 0
+
+
+# ---------------------------------------------------------------- a gateway's failover (VRRP)
+def vrow(t, ip, vrid, prio):
+    f = {k: "" for k in convergence.TSHARK_FIELDS}
+    f.update({"frame.time_epoch": str(t), "eth.src": "00:00:5e:00:01:01", "ip.src": ip, "vrrp.virt_rtr_id": str(vrid), "vrrp.prio": str(prio)})
+    return "\x1f".join(f[k] for k in convergence.TSHARK_FIELDS)
+
+
+def test_vrrp_new_master_by_source_address():
+    ips = {"192.168.1.2": "r1", "192.168.1.3": "r2"}
+    lan = convergence.parse_tshark("\n".join([vrow(T0 - 2, "192.168.1.2", 1, 200), vrow(T0 - 1, "192.168.1.2", 1, 200),
+                                             vrow(T0 + 3.4, "192.168.1.3", 1, 100), vrow(T0 + 4.4, "192.168.1.3", 1, 100)]))
+    assert lan[0]["vrrp"] == {"vrid": 1, "prio": 200}
+    [v] = convergence.vrrp_changes({"sw1:eth2--r1:eth1": lan}, ips, T0)
+    assert (v["kind"], v["node"], v["old"], round(v["t"] - T0, 1)) == ("master", "r2", "r1", 3.4)
+    fault = {"label": "r1's LAN port goes silent", "fault": "silent", "link": "r1:eth1", "link_id": "sw1:eth2--r1:eth1"}
+    links = {"sw1:eth2--r1:eth1": {"a": "sw1", "a_if": "eth2", "b": "r1", "b_if": "eth1"}}
+    out = convergence.build(links, fault, T0, T0 + 6, {"down_s": 3.5, "lost": 350, "sent": 600, "back_at": T0 + 3.5},
+                            {}, {"sw1:eth2--r1:eth1": lan}, {}, {}, {}, {}, ["r1", "r2"], "192.168.1.10", "192.168.2.10", "vrrp", ips)
+    assert out["detection"] == {"t_ms": 3400.0, "by": "masterdown", "node": "r2"}
+    assert any(e["kind"] == "vrrp" and "new master" in e["text"] for e in out["events"])
+    # the master resigning (priority 0): the backup waits only its skew time
+    lan2 = lan[:2] + convergence.parse_tshark(vrow(T0 + 0.01, "192.168.1.2", 1, 0) + "\n" + vrow(T0 + 0.62, "192.168.1.3", 1, 100))
+    out = convergence.build(links, fault, T0, T0 + 6, {"down_s": 0.7, "lost": 70, "sent": 600, "back_at": T0 + 0.7},
+                            {}, {"sw1:eth2--r1:eth1": lan2}, {}, {}, {}, {}, ["r1", "r2"], None, "192.168.2.10", "vrrp", ips)
+    assert out["detection"]["by"] == "resign" and [e["text"].split(" (")[0] for e in out["events"] if e["kind"] == "vrrp"] == \
+        ["r1 resigns as master of VRRP 1", "r2 is the new master of VRRP 1"]
+
+
+def test_vrrp_states_from_frr():
+    j = [{"vrid": 1, "priority": 100, "v4": {"status": "Backup", "addresses": ["192.168.1.1"]}, "v6": {"status": "Initialize", "addresses": []}}]
+    assert convergence.vrrp_states(j) == {(1, "v4"): "Backup"}
+
+
+def test_verdict_vrrp_takeover_and_the_tilfa_note():
+    run = {"kind": "convergence", "protocol": "vrrp", "seconds": 30, "fault": {"label": "r1 goes silent"},
+           "tiles": {"downtime_s": 3.62, "lost": 362, "sent": 600, "back": True, "detected_ms": 3580},
+           "detection": {"t_ms": 3580, "by": "masterdown", "node": "r2"}, "events": [{"t_ms": 3620, "kind": "back"}],
+           "timers": {"r2": {"vrrp": {"adver_ms": 1000, "master_down_ms": 3609, "skew_ms": 609, "priority": 100}}}, "levers": []}
+    v = verdict(run)
+    assert v["head"] == "r2 took over as master 3.58 s after r1 goes silent: it waited for its master down interval. Traffic was lost for 3.62 s."
+    assert any("advertisements every 1.00 s, master down interval 3.61 s (skew 609 ms), priority 100" in w for w in v["why"])
+    # silent master port: the takeover happens, but the way back still leads to the old master
+    silent = {**run, "tiles": {"downtime_s": 30.07, "lost": 2656, "sent": 2746, "back": False}, "events": [{"t_ms": 30069, "kind": "restore"}]}
+    assert verdict(silent)["head"] == "r2 took over as master 3.58 s after r1 goes silent, but traffic did not come back within 30 s."
+    # back only after the fault was taken away is no recovery
+    late = {**run, "tiles": {"downtime_s": 30.2, "back": True}, "events": [{"t_ms": 30128, "kind": "restore"}, {"t_ms": 30220, "kind": "back"}]}
+    assert "did not come back" in verdict(late)["head"]
+    # a pulled cable: traffic flowed on before the takeover
+    cut = {**run, "fault": {"label": "r1's cable is pulled"}, "tiles": {"downtime_s": 0.0, "lost": 1, "sent": 2753, "back": True},
+           "detection": {"t_ms": 2992, "by": "masterdown", "node": "r2"}, "events": [{"t_ms": 19.9, "kind": "route", "node": "r1"}]}
+    assert verdict(cut)["head"] == "Traffic kept flowing before r2 took over as master (2.99 s after r1's cable is pulled)."
+    cut1 = {**cut, "tiles": {"downtime_s": 0.021, "lost": 1, "sent": 2753, "back": True},   # #228: one probe lost is not 0 ms
+            "events": cut["events"] + [{"t_ms": 25.0, "kind": "back"}]}
+    assert verdict(cut1)["head"] == "Traffic was lost for 21 ms, and was back before r2 took over as master (2.99 s after r1's cable is pulled)."
+    r = crun(310, "bfd", 0.33, 330, spf={"r1": {"runs": 1}}, events=[{"t_ms": 0, "kind": "fault"}, {"t_ms": 330, "kind": "back"}, {"t_ms": 900, "kind": "spf", "node": "r1"}])
+    r["levers"].append({"id": "frr", "label": "Fast reroute on r1", "role": "frr", "value": "tilfa", "text": "TI-LFA (Lab 2)"})
+    v = verdict(r)
+    assert v["why"][0] == "Fast reroute on r1: TI-LFA (Lab 2). Traffic was back 20 ms after the failure was noticed, before any SPF run (the first at +900 ms): the repair path was already in place."
+
+
+def test_a_short_loss_ends_the_run_once_the_routers_can_have_noticed():   # #246
+    t0 = 1000.0
+    brief = {"brief": {"probes": 2, "stopped_at": t0 + 0.5, "back_at": t0 + 0.53}, "back_at": None, "down_s": 0.0}
+    floor = convergence.min_run(30, 3.6)                     # VRRP: master down 3.6 s, plus TAIL, under MIN_RUN
+    assert floor == convergence.MIN_RUN == 8.0
+    # traffic back after a short loss, still answering: not before the floor, then a few seconds after it
+    assert not convergence.finished({**brief, "last_at": t0 + 7.0}, t0 + 7.0, t0, 30, floor)
+    assert convergence.finished({**brief, "last_at": t0 + 8.1}, t0 + 8.1, t0, 30, floor)
+    # a new loss under way (no answer for a second): keep running
+    assert not convergence.finished({**brief, "last_at": t0 + 8.0}, t0 + 9.0, t0, 30, floor)
+    # SHORT_TAIL after the answers came back, even past the floor
+    late = {"brief": {"probes": 1, "back_at": t0 + 9.0}, "back_at": None, "last_at": t0 + 10.0}
+    assert not convergence.finished(late, t0 + 10.0, t0, 30, floor)
+    assert convergence.finished({**late, "last_at": t0 + 12.1}, t0 + 12.1, t0, 30, floor)
+    assert convergence.min_run(30, 9.0) == 11.0       # a slower detection (a 9 s master down) raises the floor
+    # an outage ends TAIL after traffic is back, as before
+    assert convergence.finished({"back_at": t0 + 3.0, "last_at": t0 + 5.0}, t0 + 5.0, t0, 30, floor)
+    assert convergence.finished({"back_at": None, "down_s": 0.0}, t0 + 30, t0, 30, floor)
+
+
+def test_a_run_that_loses_nothing_ends_at_the_floor():   # #272
+    t0 = 1000.0
+    floor = convergence.min_run(30, 3.6)
+    none = {"back": True, "lost": 0, "back_at": None, "down_s": 0.0}
+    assert convergence.no_loss({**none, "last_at": t0 + 5.0}, t0 + 5.2)
+    assert not convergence.no_loss({**none, "last_at": t0 + 1.0}, t0 + 2.0)   # an outage under way: none counted yet
+    assert not convergence.finished({**none, "last_at": t0 + 7.9}, t0 + 7.9, t0, 30, floor)
+    assert convergence.finished({**none, "last_at": t0 + 8.0}, t0 + 8.05, t0, 30, floor)
+    assert not convergence.finished({**none, "last_at": t0 + 7.0}, t0 + 8.05, t0, 30, floor)   # no answer for a second
+    # an unknown detection time keeps the whole window
+    assert not convergence.finished({**none, "last_at": t0 + 20}, t0 + 20, t0, 30, convergence.min_run(30, None))
+    # a probe or two lost, or traffic not back, is not "no loss"
+    assert not convergence.no_loss({**none, "lost": 2, "brief": {"probes": 2}, "last_at": t0 + 5}, t0 + 5)
+    assert not convergence.no_loss({"back": False, "lost": 0, "down_s": 3.0, "last_at": t0 + 5}, t0 + 5)
+    assert not convergence.finished({"back": False, "lost": 0, "down_s": 20.0, "last_at": t0 + 0.5}, t0 + 20, t0, 30, floor)
+
+
+def test_the_floor_is_the_slowest_detection_and_unknown_means_the_whole_window():   # #246
+    f = lambda kind: {"fault": kind, "link": "r2:eth1"}
+    assert convergence.detect_s(f("cut"), "ospf", {}, [("r1", None)]) == 0.0           # carrier: at once
+    assert convergence.detect_s(f("silent"), "ospf", {}, [("r1", 0.3), ("r2", 40)]) == 40
+    assert convergence.detect_s(f("silent"), "ospf", {}, [("r1", 0.3), ("r2", None)]) is None
+    assert convergence.detect_s({"fault": "hang", "node": "r2"}, "isis", {}, []) is None
+    vr = {"r2": {"vrrp": {"master_down_ms": 3609}}}
+    assert convergence.detect_s(f("cut"), "vrrp", vr, []) == pytest.approx(3.609)
+    assert convergence.min_run(30, None) == 30.0
+    assert convergence.min_run(30, 0.0) == convergence.MIN_RUN
+    assert convergence.min_run(30, 40) == 30.0                                         # the window caps it
+
+
+def test_measure_says_when_the_last_answer_came():
+    lines = [f"[{100 + q * 0.01:.3f}] 64 bytes from 192.168.2.10: icmp_seq={q} ttl=62 time=0.1 ms" for q in range(1, 51)]
+    assert faults.measure(lines, 100.1, 100.6)["last_at"] == pytest.approx(100.5)
+
+
+# ---------------------------------------------------------------- waiting for the network to settle (#274)
+SEP = convergence.SNAP_SEP
+OSPF_NBRS = json.dumps({"neighbors": {
+    "10.255.0.2": [{"nbrState": "Full/-", "ifaceName": "eth2:10.0.2.1"}],
+    "10.255.0.1": [{"nbrState": "ExStart/-", "ifaceName": "eth1:10.0.1.1"}],
+    "10.255.0.9": [{"nbrState": "2-Way/DROther", "ifaceName": "eth4:10.0.9.1"}]}})
+ISIS_NBRS = """Area 1:
+ System Id           Interface   L  State         Holdtime SNPA
+ r2                  eth1        2  Up            28       2020.2020.2020
+ r4                  eth3        2  Initializing  29       2020.2020.2020
+"""
+BGP_SUM = json.dumps({"default": {"ipv4Vpn": {"peers": {"10.255.0.2": {"state": "Established"}, "10.255.0.3": {"state": "Active"}}}},
+                      "cust-a": {"ipv4Unicast": {"peers": {"10.0.11.1": {"state": "Established"}}}}})
+LDP_NBRS = json.dumps({"neighbors": [{"neighborId": "10.255.0.2", "state": "OPERATIONAL"}, {"neighborId": "10.255.0.3", "state": "INITIALIZED"}]})
+VRRP_R1 = json.dumps([{"vrid": 1, "preemptMode": True, "priority": 200,
+                       "v4": {"status": "Backup", "effectivePriority": 200, "addresses": ["192.168.1.1"]},
+                       "v6": {"status": "Initialize", "effectivePriority": 200, "addresses": []}}])
+
+
+def snap_text(ospf="", isis="", bgp="", ldp="", vrrp="", routes=("192.168.2.10 via 10.0.1.1 dev eth2 src 10.0.1.0 uid 0", "192.168.1.10 dev eth1 src 192.168.1.2 uid 0")):
+    return "".join(f"{x}\n{SEP}\n" for x in (ospf, isis, bgp, ldp, vrrp, *routes))
+
+
+def test_a_routers_snapshot_lists_what_is_up_and_its_routes():
+    addrs = ["192.168.2.10", "192.168.1.10"]
+    assert "; ".join(["vtysh -c 'show ip ospf neighbor json' 2>/dev/null", f"echo {SEP}"]) in convergence.snap_script(addrs)
+    s = convergence.parse_snap(snap_text(OSPF_NBRS, ISIS_NBRS, BGP_SUM, LDP_NBRS, VRRP_R1), addrs)
+    assert s["adj"] == ["BGP session to 10.0.11.1 (ipv4Unicast, vrf cust-a)", "BGP session to 10.255.0.2 (ipv4Vpn)",
+                        "IS-IS neighbor r2 on eth1 (L2)", "LDP session to 10.255.0.2",
+                        "OSPF neighbor 10.255.0.2 on eth2", "OSPF neighbor 10.255.0.9 on eth4"]
+    assert s["vrrp"] == {"1/v4": {"status": "Backup", "priority": 200, "preempt": True}}
+    assert s["routes"] == {"192.168.2.10": "via 10.0.1.1 dev eth2", "192.168.1.10": "dev eth1"}
+    # a router that runs none of them, and an address with no route
+    s = convergence.parse_snap(snap_text(routes=("RTNETLINK answers: Network is unreachable", "")), addrs)
+    assert s["adj"] == [] and s["vrrp"] == {} and s["routes"]["192.168.1.10"] == ""
+
+
+def test_vrrp_is_settled_only_with_one_master_that_nobody_will_preempt():
+    g = lambda st, p, pre=True: {"1/v4": {"status": st, "priority": p, "preempt": pre}}
+    assert convergence.vrrp_unsettled({"r1": g("Master", 200), "r2": g("Backup", 100)}) is None
+    # the uplink is back: r1 has its 200 again, but r2 is master until r1's master down interval runs out
+    assert convergence.vrrp_unsettled({"r1": g("Backup", 200), "r2": g("Master", 100)}) == \
+        "VRRP 1 (v4): r1 (priority 200) is about to take over from r2 (100)"
+    assert convergence.vrrp_unsettled({"r1": g("Backup", 200, False), "r2": g("Master", 100)}) is None   # no pre-emption
+    assert convergence.vrrp_unsettled({"r1": g("Master", 200), "r2": g("Master", 100)}) == "VRRP 1 (v4) has 2 masters, not one"
+    assert convergence.vrrp_unsettled({"r1": {}, "r3": None}) is None
+
+
+def test_a_run_waits_until_the_network_is_back_as_the_last_run_saw_it():
+    base = {"r1": {"adj": ["OSPF neighbor 10.255.0.3 on eth2"], "routes": {"192.168.1.10": "dev eth1"},
+                   "vrrp": {"1/v4": {"status": "Master"}}},
+            "r3": {"adj": ["OSPF neighbor 10.255.0.1 on eth1", "OSPF neighbor 10.255.0.2 on eth2"],
+                   "routes": {"192.168.1.10": "via 10.0.1.0 dev eth1"}, "vrrp": {}}}
+    now = {"r1": {"adj": ["OSPF neighbor 10.255.0.3 on eth2"], "routes": {"192.168.1.10": "dev eth1"},
+                  "vrrp": {"1/v4": {"status": "Master"}}},
+           "r3": {"adj": ["OSPF neighbor 10.255.0.1 on eth1", "OSPF neighbor 10.255.0.2 on eth2"],
+                  "routes": {"192.168.1.10": "via 10.0.2.0 dev eth2"}, "vrrp": {}}}
+    # L2's case: r3 still reaches the office LAN through r2
+    assert convergence.not_back(now, base, True) == \
+        "r3's route toward 192.168.1.10 is not back yet (via 10.0.2.0 dev eth2, was via 10.0.1.0 dev eth1)"
+    assert convergence.not_back(now, base, False) is None          # other levers: routes may differ, adjacencies may not
+    now["r3"]["adj"] = ["OSPF neighbor 10.255.0.2 on eth2"]
+    assert convergence.not_back(now, base, False) == "OSPF neighbor 10.255.0.1 on eth1 on r3 is not up again yet"
+    now["r3"] = base["r3"]
+    now["r1"]["vrrp"] = {"1/v4": {"status": "Backup"}}
+    assert convergence.not_back(now, base, True) == "r1 is not the VRRP 1/v4 master again yet"
+    now["r1"]["vrrp"] = base["r1"]["vrrp"]
+    now["r3"] = {**base["r3"], "adj": base["r3"]["adj"] + ["BGP session to 10.9.9.9 (ipv4Unicast)"]}   # more is fine
+    assert convergence.not_back(now, base, True) is None
+    assert convergence.not_back(now, {}, True) is None              # no run yet: nothing to compare with
+
+
+def test_hold_times_come_from_the_hellos_each_end_sent():   # #273
+    link = {"a": "r3", "a_if": "e1-2", "b": "r4", "b_if": "eth2"}
+    macs = {("r3", "e1-2"): {"1a:00:00:00:00:01"}, ("r4", "eth2"): {"aa:c1:ab:00:00:02"}}
+    row = lambda t, mac, isis="", ospf="": "\x1f".join([str(t), mac, isis, ospf])
+    text = "\n".join([row(10.0, "1a:00:00:00:00:01", "27"), row(11.0, "aa:c1:ab:00:00:02", "30"),
+                      row(12.0, "1a:00:00:00:00:01", "9"), row(13.0, "02:00:00:00:00:99", "5"), "junk"])
+    h = convergence.parse_holds(text, link, macs)
+    assert h == {"a": {"isis": 9}, "b": {"isis": 30}}                  # the last Hello of each end; strangers ignored
+    # each end waits for the hold time its NEIGHBOUR advertised
+    assert convergence.hold_of(h, "a", "isis") == 30 and convergence.hold_of(h, "b", "isis") == 9
+    assert convergence.hold_of({}, "a", "isis") is None
+    o = convergence.parse_holds(row(5.0, "aa:c1:ab:00:00:02", "", "40"), link, macs)
+    assert convergence.hold_of(o, "b", "ospf") == 40 and convergence.hold_of(o, "a", "ospf") == 40
+    # with the hold time known, a silent IS-IS failure without BFD has a floor short of the window
+    assert convergence.min_run(45, convergence.detect_s({"fault": "silent", "link": "r4:eth2"}, "isis", {}, [("r3", 30), ("r4", 9)])) == 32.0
+
+
+def ping_lines(n, lost=(), t0=100.0, every=0.01, summary=True):
+    out = [f"[{t0 + q * every:.3f}] 64 bytes from 192.168.2.10: icmp_seq={q} ttl=62 time=0.1 ms" for q in range(1, n + 1) if q not in lost]
+    return out + ([f"{n} packets transmitted, {n - len(lost)} received, 1% packet loss"] if summary else [])
+
+
+def test_after_the_repair_the_probe_counts_what_it_loses_then():   # #275
+    # fault at 101.0 (seq 100), traffic back at 102.0 (seq 200); repair at 103.0 (seq 300); lost again
+    # 104.0-105.5 (seq 400-549), as a link coming back without LDP-IGP sync would; probe ends at 110.0
+    lines = ping_lines(1000, set(range(101, 201)) | set(range(400, 550)))
+    rl = convergence.restore_loss(lines, 103.0, 110.0)
+    assert rl["lost"] == 150 and rl["runs"] == [[400, 549]]
+    assert rl["stopped_at"] == pytest.approx(103.99) and rl["back_at"] == pytest.approx(105.50) and rl["down_s"] == pytest.approx(1.51)
+    assert rl["sent"] == 700
+    # nothing lost after the repair, and a probe or two is not an outage
+    clean = convergence.restore_loss(ping_lines(1000, set(range(101, 201)) | {500}), 103.0, 110.0)
+    assert clean["lost"] == 1 and clean["down_s"] == 0.0 and clean["stopped_at"] is None
+    # traffic never came back during the fault: the first answer after the repair is what the strip shows
+    nb = convergence.restore_loss(ping_lines(1000, set(range(101, 351))), 103.0, 110.0)
+    assert nb["first_answer"] == pytest.approx(103.51) and nb["lost"] == 50   # 301-350, sent after the repair
+    # the fault's part, cut where the probe used to stop, reads as before
+    cut = convergence.cut_lines(lines, 103.0)
+    assert cut[-1] == "300 packets transmitted, 200 received"
+    m = faults.measure(cut, 101.0, 103.0)
+    assert m["lost"] == 100 and m["back_at"] == pytest.approx(102.01)
+    assert convergence.seq_at({1: 100.0, 11: 101.0}, 100.5) == pytest.approx(6.0)
+
+
+def test_restore_events_after_the_repair():
+    logs = {"pe1": [{"t": 104.0, "proto": "isis", "neighbor": "p1", "old": "Initializing", "new": "Up", "down": False},
+                    {"t": 102.0, "proto": "isis", "neighbor": "p1", "old": "Up", "new": "Down", "down": True}]}
+    mons = {"pe1": [{"t": 104.5, "prefix": "192.168.2.0/24", "via": "10.0.1.1", "dev": "eth1", "deleted": False},
+                    {"t": 104.6, "prefix": "10.9.9.0/24", "via": "10.0.1.1", "dev": "eth1", "deleted": False}]}
+    rl = {"stopped_at": 104.5, "back_at": 106.0}
+    ev = convergence.restore_events(100.0, 103.0, logs, mons, rl, 108.0, "192.168.2.10", "192.168.1.10")
+    assert [(e["kind"], e["t_ms"]) for e in ev] == [("radj", 4000.0), ("rroute", 4500.0), ("rlost", 4500.0), ("rback", 6000.0), ("settled", 8000.0)]
+    assert ev[0]["text"] == "IS-IS neighbor p1 Initializing -> Up on pe1"
+
+
+def test_after_repair_is_validated():
+    lab = types.SimpleNamespace(nodes={"h1": {}})
+    base = {"protocol": "ospf", "probe": {"node": "h1", "dst": "192.168.2.10"}, "levers": [{"kind": "fault"}], "classes": []}
+    assert convergence.validate(lab, {**base, "after_repair": 40}) == []
+    assert convergence.validate(lab, {**base, "after_repair": 120}) == ["views: runs after_repair must be a whole number of seconds from 0 to 90"]
+
+
+def test_verdict_covers_what_came_after_the_repair():   # #275
+    r = crun(120, "bfd", 0.4, 520, fault_ms=8000.0,
+             restore={"after_s": 40, "probed_s": 21.5, "lost": 1450, "sent": 1980, "down_s": 14.6, "stopped_ms": 9100.0,
+                      "back_ms": 23700.0, "first_answer_ms": 8010.0, "settled_ms": 24500.0, "not_back": None})
+    v = verdict(r)
+    assert v["head"].endswith("After the repair, traffic was lost again for 14.6 s (from +9.10 s).")
+    assert v["why"][-1] == ("The fault was repaired at +8.00 s and the probe kept going for 21.5 s (at most 40 s): 1,450 of 1,980 probes "
+                            "sent after the repair got no answer, the longest gap 14.6 s, traffic back at +23.7 s. Every adjacency, "
+                            "session and route toward the probe's ends that the run saw before the fault was back at +24.5 s.")
+    quiet = crun(120, "bfd", 0.4, 520, fault_ms=8000.0, restore={"after_s": 40, "probed_s": 6.0, "lost": 0, "sent": 550, "down_s": 0.0,
+                                                                 "settled_ms": 9000.0, "not_back": None})
+    v2 = verdict(quiet, r)
+    assert v2["head"].endswith("After the repair, nothing was lost.")
+    assert v2["why"][-1] == "Against the pinned run, after the repair: 1,450 probes lost, 14.6 s → 0, no outage."
+    assert "After the repair" not in verdict(crun(120, "bfd", 0.4, 520))["head"]
+
+
+# ---------------------------------------------------------------- LDP-IGP sync and watched routes (#316)
+def sync_lab(tmp_path, protocol="isis", **lever):
+    (tmp_path / "r2.conf").write_text("hostname r2\nrouter isis core\n net 49.0001.0000.0000.0002.00\n")
+    (tmp_path / "r4.conf").write_text("hostname r4\nrouter isis core\n")
+    sync = {"id": "sync", "label": "LDP–IGP sync", "role": "ldpsync", "nodes": ["r2", "r4"], "default": "on",
+            "choices": [{"value": "on", "label": "On"}, {"value": "off", "label": "Off"}], **lever}
+    s = conv_spec(protocol=protocol, levers=[conv_spec()["levers"][0], sync])
+    lab = lab_with(s)
+    lab.cfg_dir = tmp_path
+    return lab
+
+
+def test_ldpsync_lever_types_frrs_own_commands(tmp_path):
+    lab = sync_lab(tmp_path)
+    assert levers.validate(lab) == []
+    s = levers.spec(lab)
+    on = ["configure terminal", "router isis core", " mpls ldp-sync", "end"]
+    assert levers.cli_blocks(lab, s, levers.resolve(s, {}, {})) == [("r2", on), ("r4", on)]
+    off = levers.cli_blocks(lab, s, levers.resolve(s, {"sync": "off"}, {}))
+    assert off[0] == ("r2", ["configure terminal", "router isis core", " no mpls ldp-sync", "end"])
+    lab = sync_lab(tmp_path, protocol="ospf")
+    s = levers.spec(lab)
+    assert levers.cli_blocks(lab, s, levers.resolve(s, {}, {}))[0] == ("r2", ["configure terminal", "router ospf", " mpls ldp-sync", "end"])
+    assert levers.public(lab, s, levers.resolve(s, {}, {}))[1]["role"] == "ldpsync"
+
+
+def test_ldpsync_lever_is_checked(tmp_path):
+    (tmp_path / "r4.conf").write_text("hostname r4\n")
+    errs = "\n".join(levers.validate(sync_lab(tmp_path)))
+    assert errs == ""                                               # sync_lab writes r4's router isis back
+    lab = sync_lab(tmp_path)
+    (tmp_path / "r4.conf").write_text("hostname r4\n")
+    assert "no `router isis <name>` in r4's config file" in "\n".join(levers.validate(lab))
+    lab.data["views"][0]["runs"]["levers"][1]["instance"] = "core"     # or say it
+    assert levers.validate(lab) == []
+    for bad, want in ((dict(nodes=["r1", "h1"]), "r1 is SR Linux: PYITE's SR Linux (7220 IXR-D2L) has no LDP"),
+                      (dict(nodes=["h1"]), "'h1', which is no FRR router"),
+                      (dict(choices=[{"value": "on"}, {"value": "yes"}], default="on"), "exactly the choices \"on\" and \"off\""),
+                      (dict(choices=[{"value": "on", "cmd": {"r2": ["x"]}}, {"value": "off"}]), "leave cmd out"),
+                      (dict(nodes="r2"), "nodes must be a list")):
+        assert want in "\n".join(levers.validate(sync_lab(tmp_path, **bad))), want
+    assert "protocol isis or ospf only" in "\n".join(levers.validate(sync_lab(tmp_path, protocol="vrrp")))
+    # nodes on another lever, and a role-ldpsync lever with the lab's own commands (no nodes) is fine
+    s = conv_spec()
+    s["levers"][1]["nodes"] = ["r2"]
+    assert "nodes is for role ldpsync" in "\n".join(levers.validate(lab_with(s)))
+    s = conv_spec()
+    s["levers"][1]["role"] = "ldpsync"
+    assert levers.validate(lab_with(s)) == []
+
+
+def test_watch_routes_are_checked():
+    ok = conv_spec(watch_routes=[{"node": "r2", "dst": "10.255.0.4"}, {"node": "r4", "dst": "10.255.0.0/24"}])
+    assert levers.validate(lab_with(ok)) == []
+    bad = conv_spec(watch_routes=[{"node": "r1", "dst": "10.255.0.4"}, {"node": "r2", "dst": "pe2"}, {"node": "r2", "dst": "1.1.1.1", "x": 1}])
+    errs = "\n".join(levers.validate(lab_with(bad)))
+    for want in ("#1: node must be an FRR router", "#2: dst must be an address or a prefix", "#3: must be {node, dst}"):
+        assert want in errs, want
+    assert "at most 8" in "\n".join(levers.validate(lab_with(conv_spec(watch_routes=[{"node": "r2", "dst": "1.1.1.1"}] * 9))))
+    assert convergence.watch_of(levers.spec(lab_with(ok))) == {"r2": ["10.255.0.4"], "r4": ["10.255.0.0/24"]}
+    assert convergence.watch_of(levers.spec(lab_with(conv_spec()))) == {}
+
+
+ROUTE = lambda metric, hops, sel=True: json.dumps({"10.255.0.3/32": [
+    {"prefix": "10.255.0.3/32", "protocol": "isis", "selected": sel, "distance": 115, "metric": metric, "installed": sel,
+     "nexthops": [{"ip": ip, "afi": "ipv4", "interfaceName": ifc, "active": True, **({"labels": [lbl]} if lbl else {})}
+                  for ip, ifc, lbl in hops]}]})
+
+
+def test_a_watched_route_in_one_line():
+    assert convergence.route_text(json.loads(ROUTE(30, [("10.0.1.1", "eth1", 16)]))) == "isis metric 30 via 10.0.1.1 eth1, labelled"
+    assert convergence.route_text(json.loads(ROUTE(30, [("10.0.1.1", "eth1", None)]))) == "isis metric 30 via 10.0.1.1 eth1, unlabelled"
+    assert convergence.route_text(json.loads(ROUTE(50, [("10.0.3.1", "eth3", 17), ("10.0.1.1", "eth1", None)]))) == \
+        "isis metric 50 via 10.0.1.1 eth1, via 10.0.3.1 eth3, unlabelled"
+    assert convergence.route_text(json.loads(ROUTE(30, [("10.0.1.1", "eth1", 16)], sel=False))) == ""
+    assert convergence.route_text({}) == "" and convergence.route_text(None) == ""
+
+
+def test_a_snapshot_reads_watched_routes_only_when_asked():
+    addrs = ["192.168.2.10", "192.168.1.10"]
+    assert "show ip route" not in convergence.snap_script(addrs)
+    assert convergence.snap_script(addrs, []) == convergence.snap_script(addrs)
+    assert f"vtysh -c 'show ip route 10.255.0.3 json' 2>/dev/null; echo {SEP}" in convergence.snap_script(addrs, ["10.255.0.3"])
+    assert "watch" not in convergence.parse_snap(snap_text(), addrs)
+    s = convergence.parse_snap(snap_text() + f"{ROUTE(30, [('10.0.1.1', 'eth1', 16)])}\n{SEP}\n", addrs, ["10.255.0.3"])
+    assert s["watch"] == {"10.255.0.3": "isis metric 30 via 10.0.1.1 eth1, labelled"}
+    assert s["routes"] == {"192.168.2.10": "via 10.0.1.1 dev eth2", "192.168.1.10": "dev eth1"}
+
+
+def test_not_back_until_a_watched_route_is_as_before():
+    was = "isis metric 30 via 10.0.1.1 eth1, labelled"
+    base = {"pe1": {"adj": [], "routes": {}, "vrrp": {}, "watch": {"10.255.0.3": was}}}
+    held = {"pe1": {"adj": [], "routes": {}, "vrrp": {}, "watch": {"10.255.0.3": "isis metric 50 via 10.0.3.1 eth3, labelled"}}}
+    assert convergence.not_back(held, base, True) == \
+        f"pe1's route toward 10.255.0.3 is not back yet (isis metric 50 via 10.0.3.1 eth3, labelled, was {was})"
+    assert convergence.not_back(held, base, False) is None          # other levers: routes may differ
+    assert convergence.not_back(base, base, True) is None
+    nolabel = {"pe1": {**base["pe1"], "watch": {"10.255.0.3": "isis metric 30 via 10.0.1.1 eth1, unlabelled"}}}
+    assert "is not back yet" in convergence.not_back(nolabel, base, True)
+    assert convergence.not_back(held, {"pe1": {"adj": [], "routes": {}}}, True) is None   # a base from before watch_routes
+
+
+def test_watched_routes_over_the_polls_and_in_the_strip():
+    was, held = "isis metric 30 via 10.0.1.1 eth1, labelled", "isis metric 50 via 10.0.3.1 eth3, labelled"
+    base = {"pe1": {"watch": {"10.255.0.3": was}}}
+    w = lambda x: {"pe1": {"watch": {"10.255.0.3": x}}}
+    polls = [(103.5, w(held)), (104.5, w(held)), (105.0, {}), (106.0, w(was)), (107.0, w(was))]
+    t = convergence.watch_track(polls, base, w(held), 100.0)
+    assert t == [{"node": "pe1", "dst": "10.255.0.3", "before": was, "at_repair": held,
+                  "changes": [{"t_ms": 6000.0, "text": was}], "back_ms": 6000.0}]
+    # sync off: straight back onto the link, unlabelled at first
+    off = convergence.watch_track([(103.5, w(was.replace("labelled", "unlabelled"))), (104.5, w(was))], base, w(held), 100.0)
+    assert [c["t_ms"] for c in off[0]["changes"]] == [3500.0, 4500.0] and off[0]["back_ms"] == 4500.0
+    # never back
+    assert convergence.watch_track([(103.5, w(held))], base, w(held), 100.0)[0]["back_ms"] is None
+    mons = {"pe1": [{"t": 105.9, "prefix": "10.255.0.3/32", "via": "10.0.1.1", "dev": "eth1", "deleted": False},
+                    {"t": 105.9, "prefix": "10.255.0.9/32", "via": "10.0.1.1", "dev": "eth1", "deleted": False}],
+            "p1": [{"t": 105.9, "prefix": "10.255.0.3/32", "via": "10.0.2.1", "dev": "eth2", "deleted": False}]}
+    ev = convergence.restore_events(100.0, 103.0, {}, mons, {}, 107.0, "192.168.2.10", "192.168.1.10", t)
+    assert [(e["kind"], e["node"] if "node" in e else "", e["t_ms"]) for e in ev] == \
+        [("rroute", "pe1", 5900.0), ("wroute", "pe1", 6000.0), ("settled", "", 7000.0)]
+    assert ev[1]["text"] == f"pe1: route toward 10.255.0.3: {was} (as before the fault)"
+    assert ev[-1]["src"].endswith(", and every route it watches")
+    assert "watches" not in convergence.restore_events(100.0, 103.0, {}, mons, {}, 107.0, "192.168.2.10", None)[-1]["src"]
+
+
+def test_verdict_says_when_watched_routes_were_back_and_what_sync_did():
+    was, held = "isis metric 30 via 10.0.1.1 eth1, labelled", "isis metric 50 via 10.0.3.1 eth3, labelled"
+    rst = {"after_s": 90, "probed_s": 12.0, "lost": 0, "sent": 1100, "down_s": 0.0, "settled_ms": 15000.0, "not_back": None,
+           "watch": [{"node": "pe1", "dst": "10.255.0.3", "before": was, "at_repair": held,
+                      "changes": [{"t_ms": 9800.0, "text": was}], "back_ms": 9800.0}]}
+    sync = lambda v: [{"id": "sync", "label": "LDP–IGP sync", "role": "ldpsync", "value": v, "text": "On" if v == "on" else "Off"}]
+    v = verdict(crun(120, "carrier", 0.4, 520, fault_ms=8000.0, restore=rst, levers=sync("on")))
+    assert v["head"].endswith("After the repair, nothing was lost.")
+    assert "and every route the run watches, that the run saw before the fault was back at +15.0 s." in v["why"][-3]
+    assert v["why"][-2] == (f"pe1's route toward 10.255.0.3: before the fault {was}; just before the repair {held}; "
+                            f"after the repair +9.80 s {was}. Back as before at +9.80 s (read about once a second).")
+    assert v["why"][-1].startswith("LDP–IGP sync: On. When the repaired link's adjacency came up, the IGP advertised it at its maximum metric")
+    assert v["why"][-1].endswith("the watched routes were back as before at +9.80 s.")
+    off = verdict(crun(120, "carrier", 0.4, 520, fault_ms=8000.0, restore=rst, levers=sync("off")))
+    assert off["why"][-1].startswith("LDP–IGP sync: off. The IGP used the repaired link at its normal metric")

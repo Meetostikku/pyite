@@ -327,12 +327,40 @@ iperf3 -c 192.168.2.10 -p 5202 -t 15 -b 20M | grep receiver
 ```
 
 ```text
-client1 (Reno):  5.42 Mbits/sec   receiver
-client2 (BBR):   4.03 Mbits/sec   receiver
+client1 (Reno):  5.20 Mbits/sec   receiver
+client2 (BBR):   4.23 Mbits/sec   receiver
 ```
 
-Roughly even, with Reno slightly ahead: Reno fills the deep 100-packet queue (~3× BDP), which makes
-BBR hit its `2 × BDP` inflight cap and settle at a modest share. Now try a shallow queue.
+Roughly even, with Reno slightly ahead. Another run of this lab gave 5.42 and 4.03; the split
+changes a little every time. To see why, look at both senders and at `r1`'s queue halfway through
+(seven seconds into the 15-second run):
+
+```bash on:r1
+tc -s qdisc show dev eth2
+```
+
+```text
+ Sent 8363498 bytes 5557 pkt (dropped 93, overlimits 0 requeues 0)
+ backlog 125662b 83p requeues 0
+```
+
+```text
+client1 (ss -tni):  reno ... rtt:115.656/1.423 ... cwnd:54
+client2 (ss -tni):  bbr:(bw:4700648bps,mrtt:42.866,pacing_gain:1,cwnd_gain:2) ... rtt:116.422/2.421 ... cwnd:46
+```
+
+(The data connections only; `ss` also lists `iperf3`'s control connections.) `backlog ... 83p`:
+`r1`'s netem holds 83 of its 100 packets (the delay line counts too), and a second later 96. Both senders see a round
+trip of about 116 ms, though the empty path is 40 ms: 76 ms of it is waiting in that queue, which
+Reno keeps full because loss is the only thing that slows it down. `dropped 93` counts every packet
+the queue has dropped since the lab started.
+
+Each sender gets roughly what is in flight divided by the round trip. Reno: 54 segments × 1,448
+bytes × 8 ÷ 0.1157 s ≈ 5.4 Mbit/s. BBR: 46 × 1,448 × 8 ÷ 0.1164 s ≈ 4.6 Mbit/s. BBR's `bw` already
+says `4.70` Mbit/s, its measured share, and its window is held near `cwnd_gain` × `bw` × `mrtt`, a
+cap built on the 42.9 ms empty-path RTT it remembers, not the 116 ms it actually sees. It never
+pushes the queue to find more, so it settles just below Reno. Your numbers will differ a little.
+Now try a shallow queue.
 
 ### What if: a shallow queue
 
@@ -344,18 +372,78 @@ tc qdisc change dev eth2 root netem delay 20ms rate 10mbit limit 15
 ```
 
 ```text
-client1 (Reno):  0.28 Mbits/sec   receiver
-client2 (BBR):   6.69 Mbits/sec   receiver
+client1 (Reno):  69.7 Kbits/sec   receiver
+client2 (BBR):   6.97 Mbits/sec   receiver
 ```
+
+That run; another gave Reno 0.28 Mbit/s and BBR 6.69. Halfway through:
+
+```text
+r1:       backlog 21196b 14p
+client1:  reno ... rtt:42.421/0.482 ... cwnd:1 ... retrans:1/60
+client2:  bbr:(bw:7794600bps,mrtt:41,pacing_gain:1,cwnd_gain:2) ... rtt:42.476/0.617 ... cwnd:66 ... retrans:5/468
+```
+
+The queue is full at 14 of its 15 packets, yet the round trip is only 42 ms, barely above the
+empty path's 40. netem's `limit` counts every packet it holds while doing the delay (tc-netem(8)),
+so the 20 ms delay line itself uses most of the 15, and almost nothing can wait beyond it. Reno's window is down to `1` segment, with 60 segments
+retransmitted so far. BBR has retransmitted 468, far more, but it doesn't treat loss as a reason
+to slow down: its `bw` says 7.79 Mbit/s and it keeps pacing at that.
 
 ```bash on:r1
 tc qdisc change dev eth2 root netem delay 20ms rate 10mbit limit 100
 ```
 
 With a shallow queue, drops happen constantly. Reno halves `cwnd` on every drop and collapses to
-0.28 Mbit/s; BBRv1 ignores the drops, keeps pacing at its measured rate, and claims the link.
+almost nothing; BBRv1 ignores the drops, keeps pacing at its measured rate, and claims the link.
 Neither buffer size produces guaranteed fairness between BBRv1 and loss-based flows without router
 flow isolation.
+
+```show
+title: "Reno and BBR on one bottleneck, deep and shallow queue"
+text: Simulated, Part 2. Numbers from one run of each experiment; the split varies a little per run.
+tables:
+  "r1 eth2 queue":
+    columns: [queue limit, backlog, RTT seen]
+    rows:
+      - [100 packets, "-", "-"]
+  "share of 10 Mbit/s":
+    columns: [sender, deep queue, shallow queue]
+    rows:
+      - [client1 · Reno, "-", "-"]
+      - [client2 · BBR, "-", "-"]
+start:
+  ports: {r1:eth2: {text: "limit 100", tone: info}}
+simulate:
+  - caption: "Both upload at once through r1's 100-packet queue. Reno grows its window until the queue overflows, so the queue sits 83 to 96 packets deep and both see a 116 ms round trip, 40 ms of path and 76 ms of waiting."
+    send:
+      - {path: [client1, r1, r2, server], label: "Reno · cwnd 54", color: "#1c7ed6"}
+      - {path: [client2, r1, r2, server], label: "BBR · cwnd 46", color: "#e8590c", at: 0.3}
+    ports: {r1:eth2: {text: "83p queued", tone: warn}}
+    tables: {"r1 eth2 queue": {set: [[100 packets, "83–96 packets", "116 ms"]]}}
+  - caption: "Each gets about window ÷ RTT: Reno 5.20 Mbit/s, BBR 4.23. BBR's cap is built on the 42.9 ms empty-path RTT, so it won't push the queue for more."
+    tables: {"share of 10 Mbit/s": {set: [[client1 · Reno, "5.20 Mbit/s", "-"], [client2 · BBR, "4.23 Mbit/s", "-"]]}}
+  - caption: "The queue is cut to 15 packets, hardly more than the 20 ms delay line itself. It overflows constantly: every few round trips both senders lose packets."
+    ports: {r1:eth2: {text: "limit 15 · full", tone: bad}}
+    send:
+      - {path: [client1, r1], label: "Reno segment", color: "#1c7ed6", drop: "queue full"}
+      - {path: [client2, r1], label: "BBR segment", color: "#e8590c", drop: "queue full", at: 0.3}
+    tables: {"r1 eth2 queue": {set: [[15 packets, "14 packets", "42 ms"]]}}
+  - caption: "Reno halves on each loss and ends with a window of 1 segment. BBRv1 retransmits (468 so far) but keeps pacing at its measured 7.79 Mbit/s."
+    send:
+      - {path: [client2, r1, r2, server], label: "BBR · paced", color: "#e8590c"}
+    tables: {"share of 10 Mbit/s": {set: [[client1 · Reno, "5.20 Mbit/s", "69.7 kbit/s"], [client2 · BBR, "4.23 Mbit/s", "6.97 Mbit/s"]]}}
+```
+
+```show
+title: Reno's upload on the WAN
+text: Live. Run both uploads while the card is active; compare with the BBR card in Part 1 (port 5202).
+live:
+  link: r1:eth2
+  filter: tcp port 5201
+  label: "Reno"
+  color: "#1c7ed6"
+```
 
 ```quiz
 question: "With r1's queue cut to 15 packets, Reno got 0.28 Mbit/s and BBR 6.69 Mbit/s. Why?"
@@ -411,6 +499,8 @@ labctl check tcp-congestion-control-bbr
 - [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html) and [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html): `tcp_congestion_control` and the `bbr:` fields
 
 - [Linux tcp_bbr.c](https://github.com/torvalds/linux/blob/master/net/ipv4/tcp_bbr.c): BBRv1 as shipped, recovery and the policer detector
+- Live output from this lab (Linux 6.8): `tc -s qdisc` backlog and `ss -tni` for both senders halfway through the deep- and shallow-queue runs, and the iperf3 results of each
+- [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): `limit` is the most packets the qdisc may hold when doing delay
 - [tc-fq(8)](https://man7.org/linux/man-pages/man8/tc-fq.8.html): the fair-queue scheduler that paces packets
 - Hock, Bless and Zitterbart, "Experimental Evaluation of BBR Congestion Control", IEEE ICNP 2017: v1's fairness and retransmissions
 - [Linux commit 218af599fa63, "tcp: internal implementation for pacing"](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=218af599fa635b107cfe10acf3249c4dfe5e4123), May 2017: TCP's own pacing timer when `fq` is absent

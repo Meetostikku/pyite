@@ -22,7 +22,8 @@ Headend `r1` now has an active SR-TE policy `<color 100, endpoint 10.255.0.5>` a
 
 ```figure
 type: header
-title: Color Extended Community (RFC 9012 §4.3; CO bits from RFC 9256 §8.8.1), color 100
+title: Color Extended Community, color 100
+note: "Layout from RFC 9012 §4.3. CO bits from RFC 9256 §8.8.1."
 fields:
   - {name: Type, bits: 8, value: "0x03", about: "Transitive opaque extended community"}
   - {name: Sub-Type, bits: 8, value: "0x0b", about: "0x0b means Color"}

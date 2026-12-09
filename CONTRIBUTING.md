@@ -18,7 +18,7 @@ take contributions. This page covers what to send, how to check it, and what a p
 
 ## Set up
 
-Install PYITE as the [README](README.md#install) describes. Labs run in the Lima VM; the unit tests
+Install PYITE as [docs/INSTALL.md](docs/INSTALL.md) describes. Labs run in the Lima VM; the unit tests
 and `labctl validate` run anywhere with Python 3.12 and PyYAML:
 
 ```bash
@@ -30,20 +30,52 @@ python3 -m pip install pyyaml pytest
 Read these first:
 
 - [docs/LAB_FORMAT.md](docs/LAB_FORMAT.md): the files a lab is made of, and the platform's known gotchas.
-- [docs/WORKBOOK_ICD.md](docs/WORKBOOK_ICD.md): the rules every workbook follows.
+- [docs/WORKBOOK_ICD.md](docs/WORKBOOK_ICD.md): how a workbook is written (the rules every lab follows).
 - [docs/SERIES_DESIGN.md](docs/SERIES_DESIGN.md): series, where several short steps share one network.
-- [ADR-0013](docs/adr/0013-lab-layout-and-packs.md): folder names, ids and order.
+- [ADR-0013](docs/adr/0013-lab-layout-and-packs.md): folder names, lab order and ids, and packs.
 
-Start with the UI's lab builder or `labctl new <NN-module>/<slug>`. Then:
+Start with the UI's lab builder or `labctl new <NN-module>/<slug>`; `labctl prompt` prints a prompt
+that has an LLM draft a lab. Then:
 
 - **Plain English.** Short sentences, one idea each. Spell out a term the first time it's used, as in
   "Border Gateway Protocol (BGP)"; `labctl validate` warns when a term isn't spelled out or isn't in the
   glossary (`labctl/ui/glossary.yaml`).
 - **Small traffic.** A ping or two proves the point; labs share one machine.
 - **Every check must fail before the solution and pass after it.** A check that passes from the start
-  proves nothing, unless it's a guard ("r1 still reaches r2"): mark those `baseline: true`.
+  proves nothing, unless it's a guard ("r1 still reaches r2"): mark those `baseline: true` or name them
+  `Baseline: …`. This is each lab's acceptance test: run it with `sudo scripts/test-labs.sh <lab>`
+  inside the VM (see below). `labctl validate` lints every lab: its files, its figures and quizzes, and
+  terms that aren't spelled out or aren't in the glossary.
 - **Troubleshooting labs never give their fault away:** not in the workbook, check names, hints or
   file names.
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `labs/` | the course, in order: `NN-module/NN-lab` (or `NN-series/NN-step`), each with `lab.yaml`, the `README.md` workbook, `configs/` and `solution/`; FRR versions in `NN-module-frr/`; check-ins in `labs/_checkins/`; subject areas in `labs/areas.yaml` |
+| `packs/` | your own labs (`packs/my/`) and labs you import from others ([packs/README.md](packs/README.md)) |
+| `labctl/` | the controller: the `labctl` CLI, the `pyite/` Python package (core, UI server, collectors), the `ui/` web UI and viewer, and `tests/` |
+| `images/`, `images.yaml` | the PYITE images (`frr`, `host`, `docker`, `kube`) and the list of node kinds |
+| `vm/` | the Lima VM definition, `up.sh` (macOS, Linux) and `up.ps1` (Windows) |
+| `scripts/` | the installer, lab test runners, review tools, the big-lab generator (`labgen/`) and the UI tests (`ui-tests/`) |
+| `security/` | the attack scripts the security labs run inside a lab |
+| `docs/` | design docs, decision records, screenshots |
+
+## Project docs
+
+For learners: [INSTALL](docs/INSTALL.md) · [User guide](docs/USER_GUIDE.md) · [CHANGELOG](CHANGELOG.md). For contributors:
+
+| Doc | About |
+|---|---|
+| [Decision records](docs/adr/README.md) | why PYITE is built the way it is |
+| [LAB_FORMAT](docs/LAB_FORMAT.md) · [WORKBOOK_ICD](docs/WORKBOOK_ICD.md) · [SERIES_DESIGN](docs/SERIES_DESIGN.md) | writing labs, workbooks and series |
+| [BIG_LABS](docs/BIG_LABS.md) | the big labs and the viewer |
+| [CHECKIN_DESIGN](docs/CHECKIN_DESIGN.md) | module check-ins |
+| [SECURITY](docs/SECURITY.md) · [SECURITY_TRACK](docs/SECURITY_TRACK.md) | the security model, and the security curriculum track |
+| [MACHINE_SIZES](docs/MACHINE_SIZES.md) | VM sizes and which labs fit |
+| [H1_REVIEW](docs/H1_REVIEW.md) | reviewing the course with us: install, pick a pack, report findings |
+| [THIRD_PARTY](docs/THIRD_PARTY.md) | third-party software, licences, SR Linux terms |
 
 ## Before you open a pull request
 
@@ -71,6 +103,11 @@ paste the summary line (`OK <lab-id> before=fails after=pass`) into the pull req
 limactl shell pyite -- sudo /pyite/scripts/test-labs.sh <lab-id>
 ```
 
+The id matches exactly (`--prefix` also tests every lab whose id starts with it). If someone else may be
+running the same lab in the VM, give your run its own lab names with `PYITE_LAB_PREFIX` (1-12 lowercase
+letters and digits): `limactl shell pyite -- sudo env PYITE_LAB_PREFIX=me /pyite/scripts/test-labs.sh <lab-id>`.
+The lab then runs as `me--<lab-id>`, and your session's `labctl` sees and stops only its own labs.
+
 For a UI change, add a screenshot. For a code change, add or update a unit test in `labctl/tests`
 (tests replay recorded router output from `labctl/tests/fixtures`, so they never need a running lab).
 
@@ -79,7 +116,7 @@ For a UI change, add a screenshot. For a code change, add or update a unit test 
 - One topic per pull request, with a short description of what changed and why.
 - Commit messages say what changed in the first line; the body says why.
 - CI runs on the project's own forge, not on GitHub. A maintainer
-  brings your pull request into Gitea, where the unit tests, `labctl validate`, the UI tests and the
+  brings your pull request into the project's own forge, where the unit tests, `labctl validate`, the UI tests and the
   sign-off check must pass, then reviews and merges. Run the same checks locally before you open it:
   `python -m pytest labctl/tests -q` and `python labctl/labctl validate`.
 - Work written with AI tools is welcome and goes through the same checks and review as anyone's.

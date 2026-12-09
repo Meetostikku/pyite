@@ -143,6 +143,42 @@ simulate:
 | **GRE + NHRP + IPsec** ("DMVPN-style") | Generic Routing Encapsulation (GRE) tunnels from every branch to a hub, the Next Hop Resolution Protocol (NHRP) to find other branches, IPsec to encrypt it | Many branches that also need to talk to each other directly | `wan-dmvpn-*` |
 | **SD-WAN** | Software-Defined Wide Area Network: several WAN links per site, tunnels over each, and software that picks a link per application | Branches with two or more links of different quality | `wan-reading-sd-wan`, `wan-sd-wan-by-hand` |
 
+### Three ways to wrap a packet
+
+The families differ in what the wrapper does, and the difference decides where each one fits.
+
+**GRE: a wrapper, nothing more.** Generic Routing Encapsulation (GRE, RFC 2784) puts a 4-byte
+header between the outer IP header and the original packet. Its only real job is the *Protocol
+Type* field, which says what is inside (0x0800 for IPv4), so GRE can carry IPv4, IPv6 or routing-protocol
+hellos sent to multicast addresses, and it gives the router an interface to run a routing protocol over. It encrypts
+nothing: a GRE packet on the Internet is as readable as the original. That is why DMVPN-style
+designs run GRE *inside* IPsec: GRE gives an interface that carries routing protocols, IPsec
+gives the privacy.
+
+```figure
+type: header
+title: The GRE header, carrying an IPv4 packet
+note: "Layout from RFC 2784 §2.1."
+fields:
+  - {name: Checksum present, short: C, bits: 1, value: 0, about: "1 adds the optional Checksum and Reserved1 fields (4 more bytes)"}
+  - {name: Reserved0, bits: 12, value: 0, about: "Must be zero; RFC 2890 later uses two of these bits for Key and Sequence Number"}
+  - {name: Version, short: Ver, bits: 3, value: 0, about: "Always 0"}
+  - {name: Protocol Type, bits: 16, value: "0x0800", highlight: true, about: "The EtherType of the packet inside: 0x0800 is IPv4"}
+```
+
+**IPsec: encryption with a negotiation.** IPsec adds the Encapsulating Security Payload (ESP)
+header and an integrity tag, and before any packet flows the two routers run the Internet Key
+Exchange (IKE) to prove who they are and agree keys. It is heavyweight, but it is a standard every
+vendor implements, which is why it is the default between two companies or a company and a cloud.
+
+**WireGuard: encryption with fixed choices.** WireGuard has one set of algorithms and no
+negotiation. Each peer is a public key plus a list of *AllowedIPs*, and that list does two jobs
+(the WireGuard paper calls it **cryptokey routing**): on the way out, the destination address picks
+which peer's key encrypts the packet; on the way in, a packet that decrypts with a peer's key is
+accepted only if its inner source address is in that peer's list. Its peer's address on the
+Internet is simply where the last authenticated packet came from, so a laptop can change networks
+without the tunnel noticing.
+
 ### Policy-based or route-based?
 
 You will meet two ways to decide which packets enter a tunnel. In a **policy-based** VPN the
@@ -154,11 +190,52 @@ of. Lab `wan-ipsec-site-to-site` builds the first kind and `wan-ipsec-route-base
 
 ### Hub and spoke, or full mesh?
 
-With three sites you can afford a tunnel between every pair. With 300 you cannot configure 44,850
-tunnels by hand. The usual design is **hub and spoke**: every branch (spoke) has one tunnel to HQ
+With three sites you can afford a tunnel between every pair. A full mesh of *n* sites needs
+*n* × (*n* − 1) ÷ 2 tunnels: 3 for three sites, 45 for ten, and with 300 you cannot configure
+44,850 tunnels by hand. The usual design is **hub and spoke**: every branch (spoke) has one tunnel to HQ
 (the hub), and branch-to-branch traffic goes through the hub. That doubles the distance for a
 phone call between two branches, so DMVPN-style designs let two spokes build a direct tunnel on
 demand and remove it when the call ends. The `wan-dmvpn-*` labs build exactly that.
+
+The trick that makes on-demand tunnels work is the Next Hop Resolution Protocol (NHRP, RFC 2332):
+the hub knows every spoke's public address, because each spoke registers it, and it can tell one
+spoke where another is. Step through the `wan-dmvpn-spoke-shortcuts` version:
+
+```show
+title: From hub and spoke to a direct shortcut
+text: Step through pc2's traffic to pc3 moving off the hub once the spokes learn about each other.
+simplifies: The Internet is one router and IPsec is shown as one step; in the lab the spoke-to-spoke IKE exchange runs before the Resolution Reply can be sent.
+stage:
+  nodes:
+    hub: {at: [500, 40], label: "HQ · 198.51.100.2"}
+    isp: {at: [500, 170], label: the Internet}
+    spoke1: {at: [120, 280], label: "203.0.113.2"}
+    spoke2: {at: [880, 280], label: "192.0.2.2"}
+  links:
+    - hub-isp
+    - spoke1-isp
+    - spoke2-isp
+start:
+  ports: {spoke1:isp: {text: tunnel to hub, tone: info}, spoke2:isp: {text: tunnel to hub, tone: info}}
+simulate:
+  - caption: pc2 behind spoke1 sends to pc3 (10.3.0.10) behind spoke2. spoke1 only has a tunnel to the hub, so the packet goes up to HQ and back down, crossing the Internet twice.
+    send:
+      - {path: [spoke1, isp, hub, isp, spoke2], label: "10.2.0.10 → 10.3.0.10", color: "#e8590c"}
+  - caption: The hub sees the packet come in from one spoke and go straight back out to another, and tells spoke1 there is a better way (an NHRP Traffic Indication).
+    send:
+      - {path: [hub, isp, spoke1], label: Traffic Indication, color: "#1c7ed6"}
+  - caption: spoke1 asks the hub where 10.3.0.10 lives. The hub forwards the question to spoke2, which owns it.
+    send:
+      - {path: [spoke1, isp, hub], label: Resolution Request, color: "#1c7ed6"}
+      - {path: [hub, isp, spoke2], label: Resolution Request, color: "#1c7ed6", at: 1.4}
+  - caption: spoke2 answers spoke1 directly, "10.3.0.0/24 is at 192.0.2.2", over a new IPsec tunnel between the two spokes.
+    send:
+      - {path: [spoke2, isp, spoke1], label: Resolution Reply, color: "#2b8a3e"}
+    ports: {spoke1:isp: {text: + direct to spoke2, tone: ok}, spoke2:isp: {text: + direct to spoke1, tone: ok}}
+  - caption: From now on pc2's packets cross the Internet once, spoke to spoke. The hub is out of the path.
+    send:
+      - {path: [spoke1, isp, spoke2], label: "10.2.0.10 → 10.3.0.10", color: "#e8590c"}
+```
 
 ## Many links per site: where SD-WAN comes in
 
@@ -182,6 +259,26 @@ practice than which cipher is used:
   tunnel carries the attacker to HQ unless firewall rules limit what branch addresses may reach.
 - **What it hides.** The outer header still shows who talks to whom, when and how much. A VPN hides
   content, not the fact of communication.
+
+## Seen in a running lab
+
+In `wan-ipsec-site-to-site`, `pc1` at HQ (`10.1.0.0/24`) pings `pc2` at the branch (`10.2.0.10`).
+`isp`, playing the Internet, routes only public addresses. A capture on its link to `hq`:
+
+```text
+$ labctl capture -c 4 wan-ipsec-site-to-site isp eth1
+...
+23:01:58.628940 aa:c1:ab:53:70:0e > aa:c1:ab:ac:a1:74, ethertype IPv4 (0x0800), length 154: (tos 0x0, ttl 64, id 0, offset 0, flags [DF], proto ESP (50), length 140)
+    198.51.100.2 > 203.0.113.2: ESP(spi=0xcd27290c,seq=0x4), length 120
+23:01:58.629024 aa:c1:ab:ac:a1:74 > aa:c1:ab:53:70:0e, ethertype IPv4 (0x0800), length 154: (tos 0x0, ttl 63, id 3917, offset 0, flags [none], proto ESP (50), length 140)
+    203.0.113.2 > 198.51.100.2: ESP(spi=0xcc191acb,seq=0x4), length 120
+...
+```
+
+This is the underlay's view of the overlay. The only addresses on the wire are the two gateways'
+public ones, `198.51.100.2` (`hq`) and `203.0.113.2` (`branch`); the private `10.x` addresses
+and the ping itself are inside the encrypted ESP payload. The 84-byte ping became 140 bytes, the
+price of the tunnel on every packet. The reply comes back the same way with the branch's own Security Parameter Index (SPI).
 
 ## Check your understanding
 
@@ -249,11 +346,13 @@ choices:
 - `wan-wireguard-point-to-point`, `wan-wireguard-hub-allowed-ips`, `wan-wireguard-roaming`: WireGuard from one tunnel to a hub with a travelling laptop.
 - `wan-dmvpn-mgre-nhrp`, `wan-dmvpn-ipsec-protection`, `wan-dmvpn-spoke-shortcuts`: hub and spoke with direct spoke-to-spoke tunnels.
 - `wan-reading-sd-wan` and `wan-sd-wan-by-hand`: two WAN links per site and per-application steering.
-- `wan-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `wan-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 
-- [RFC 2784 §2](https://www.rfc-editor.org/rfc/rfc2784#section-2): the 4-byte base GRE header
+- [RFC 2784 §2](https://www.rfc-editor.org/rfc/rfc2784#section-2): the 4-byte base GRE header, Checksum Present bit, Protocol Type
+- [RFC 2332](https://www.rfc-editor.org/rfc/rfc2332): NHRP; the Traffic Indication is described in the lab `wan-dmvpn-spoke-shortcuts` (draft-detienne-dmvpn)
+- [WireGuard whitepaper §2](https://www.wireguard.com/papers/wireguard.pdf): cryptokey routing on send and receive, endpoint updates (as cited in `wan-wireguard-hub-allowed-ips` and `wan-wireguard-roaming`)
 - [RFC 4303 §2](https://www.rfc-editor.org/rfc/rfc4303#section-2): ESP header, padding to a 4-byte boundary, pad length and next header
 - [RFC 4106 §3.1, §6](https://www.rfc-editor.org/rfc/rfc4106#section-3.1): 8-byte IV and 16-byte ICV for AES-GCM
 - [RFC 3948 §2.1](https://www.rfc-editor.org/rfc/rfc3948#section-2.1): the 8-byte UDP header of NAT traversal

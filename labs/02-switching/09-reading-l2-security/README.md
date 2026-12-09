@@ -176,7 +176,7 @@ address (`giaddr`). Everything else is an option (RFC 2132), and a few matter fo
 switch and port the request came from (the Circuit ID and Remote ID). The server can use it to hand
 out addresses per port. It is also a classic outage: the switch inserts option 82 but, not being a
 relay, leaves `giaddr` as zero, and some servers drop such requests as malformed. Everything looks
-right except that no client gets an address (Cisco's IOS DHCP server, for one, drops them).
+right except that no client gets an address (Cisco's IOS (Internetwork Operating System) DHCP server, for one, drops them).
 Vendors have a knob to stop inserting the option, or to make the next hop trust it.
 
 **DHCP starvation.** Instead of answering, an attacker can *ask*: thousands of Discovers, each with
@@ -273,7 +273,8 @@ frame is a lie.
 
 ```figure
 type: header
-title: ARP packet (RFC 826), forged reply claiming to be 192.168.1.1
+title: ARP packet, forged reply claiming to be 192.168.1.1
+note: "Layout from RFC 826."
 fields:
   - {name: Hardware Type, short: HTYPE, bits: 16, value: 1, about: "Link-layer type (1 = Ethernet)"}
   - {name: Protocol Type, short: PTYPE, bits: 16, value: "0x0800", about: "Network-layer protocol (0x0800 = IPv4)"}
@@ -532,6 +533,31 @@ choices:
     why: "Port security limits MACs per port by itself. MAC flooding is stopped."
 ```
 
+## Seen in a running lab
+
+In `switching-l2-security-port-security`, sw1 is a Linux bridge, and port security is built from
+two port flags: `locked`, which drops frames (other than link-local control frames) unless their source MAC already has an entry on that
+port, and `learning off`, which stops new entries being created. In the lab the attacker is called `rogue`, on sw1's `eth3`. With that port pinned to one
+static entry, the port's flags and the forwarding database show the lock:
+
+```text
+sw1# bridge -d link show dev eth3
+38619: eth3@if38618: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 master br0 state forwarding priority 32 cost 2
+    hairpin off guard off root_block off fastleave off learning off flood on ... isolated off locked on mab off ...
+sw1# bridge fdb show br br0 | grep eth3
+02:00:00:00:00:66 dev eth3 vlan 1 master br0 static
+02:00:00:00:00:66 dev eth3 master br0 static
+aa:c1:ab:b1:ef:4b dev eth3 vlan 1 master br0 permanent
+aa:c1:ab:b1:ef:4b dev eth3 master br0 permanent
+01:00:5e:00:00:01 dev eth3 self permanent
+```
+
+The port line shows the two flags, `learning off` and `locked on`. In the table, the only host MAC on
+`eth3` is rogue's own `02:00:00:00:00:66`, marked `static` because it was typed in; the `permanent`
+lines are sw1's own port address and a multicast group, not hosts. Then rogue sent five frames from a
+made-up source, `02:00:00:00:00:77`, and the table was read again: it was unchanged. The locked port
+dropped those frames on arrival, and with learning off nothing new was added.
+
 ## Check your understanding
 
 1. Why does locking a port to `rogue`'s real MAC address (port security) fail to stop a rogue DHCP
@@ -591,6 +617,7 @@ choices:
 
 ## Reference
 
+- [bridge(8)](https://man7.org/linux/man-pages/man8/bridge.8.html): the `locked` and `learning` port flags (Seen in a running lab)
 - [RFC 2131 §2](https://www.rfc-editor.org/rfc/rfc2131#section-2): the DHCP message format (`chaddr`, `yiaddr`, `giaddr`) (Going deeper: DHCP)
 - [RFC 2132 §3.5, §3.8, §9.2, §9.6, §9.7](https://www.rfc-editor.org/rfc/rfc2132): router, DNS, lease time, message type and server identifier options (Going deeper: DHCP)
 - [RFC 3046](https://www.rfc-editor.org/rfc/rfc3046): option 82, Circuit ID and Remote ID (Going deeper: DHCP)

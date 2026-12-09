@@ -27,6 +27,7 @@ body.vnoside #vSide { display: none; }
 .rv-msg { font-size: .9em; max-width: 40em; }
 .rv-prog { display: inline-block; width: 80px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .rv-prog span { display: block; height: 100%; background: var(--accent); transition: width .9s linear; }
+.rv-prog.wait span { opacity: .45; }   /* waiting for the network to settle, before the fault (#274) */
 .rv-sub { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; padding: 0 10px 6px; font-size: .88em; }
 .rv-cmds summary { cursor: pointer; color: var(--accent); }
 .rv-cmds pre { margin: 4px 0; white-space: pre-wrap; color: var(--muted); max-height: 12em; overflow: auto; }
@@ -82,3 +83,5 @@ body.vnoside #vSide { display: none; }
 .rv-events tr.hot td { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .rv-events tr.dim td { opacity: .35; }
 .rv-events tr.k-fault td:first-child, .rv-events tr.k-back td:first-child { color: var(--ink); font-weight: 600; }
+.rv-rst { stroke: var(--accent); stroke-dasharray: 3 3; opacity: .7; }   /* after_repair: where the fault was repaired (#275) */
+.rv-rst.pin { opacity: .3; }

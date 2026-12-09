@@ -4,7 +4,7 @@ Before two Open Shortest Path First (OSPF) routers ever trade a single route, th
 
 ## How OSPF rides on the wire
 
-OSPF does not use Transmission Control Protocol (TCP) or User Datagram Protocol (UDP). Instead, Open Shortest Path First version 2 (OSPFv2) sits directly inside Internet Protocol version 4 (IPv4) packets with **IP protocol number 89** (Request for Comments (RFC) 2328 §8.1). Because it has no transport layer beneath it, OSPF builds its own sequence numbers, acknowledgements, and retransmissions.
+OSPF does not use Transmission Control Protocol (TCP) or User Datagram Protocol (UDP). Instead, Open Shortest Path First version 2 (OSPFv2) sits directly inside Internet Protocol version 4 (IPv4) packets with **IP protocol number 89** (Request for Comments (RFC) 2328 §4.3, Appendix A.1). Because it has no transport layer beneath it, OSPF builds its own sequence numbers, acknowledgements, and retransmissions.
 
 Almost all OSPF packets on a normal link use **Time to Live (TTL) = 1** so they can never be forwarded off the local wire. On Ethernet and point-to-point links, OSPF uses two well-known link-local multicast addresses:
 
@@ -43,7 +43,8 @@ Every OSPF packet opens with the same **24-byte common header** (RFC 2328 Append
 
 ```figure
 type: header
-title: OSPFv2 common header (RFC 2328 Appendix A.3.1), from a Hello sent by r2
+title: OSPFv2 common header, from a Hello sent by r2
+note: "Layout from RFC 2328 Appendix A.3.1."
 fields:
   - {name: Version, bits: 8, value: 2, about: "OSPF version; 3 would be OSPFv3"}
   - {name: Type, bits: 8, value: 1, about: "Packet type: 1 is Hello"}
@@ -106,7 +107,8 @@ A **Hello** packet (Type 1, RFC 2328 Appendix A.3.2) is a continuous roll call. 
 
 ```figure
 type: header
-title: OSPFv2 Hello body (RFC 2328 Appendix A.3.2), after the 24-byte common header
+title: OSPFv2 Hello body, after the 24-byte common header
+note: "Layout from RFC 2328 Appendix A.3.2."
 fields:
   - {name: Network Mask, bits: 32, about: "The interface's subnet mask"}
   - {name: HelloInterval, short: Hello Int., bits: 16, highlight: true, about: "Seconds between Hellos; must match"}
@@ -559,7 +561,15 @@ Because each check lives at a specific stage of the state machine, the stuck sta
 - **Stuck in `Init`:** One-way traffic. One router hears Hellos, but its replies are lost (a broken fiber direction, an Access Control List (ACL), or a Layer 2 filter), so its Router ID never appears in the neighbor's Hello.
 - **Stuck in `2-Way`:** Healthy between two DROthers! Only a problem if *every* router on the LAN has `priority 0`, leaving no DR or BDR elected.
 - **Stuck in `ExStart` or `Exchange`:** Classic **Interface MTU mismatch**. The router with the smaller MTU drops the larger router's DD packets (`Bad MTUs` counter climbs), while the larger router accepts the smaller DD packet (`smaller <= larger`) yet cannot finish Leader/Follower negotiation and retransmits empty `I|M|M/S` DD packets every 5 seconds.
-- **`Full` adjacency, yet zero routes across the link:** Classic **network-type mismatch** (`broadcast` on one end, `point-to-point` on the other). Both use `10 s / 40 s` timers, so Hellos match and the adjacency reaches `Full` — yet the `broadcast` side describes the link as a Transit Network waiting for a Type 2 Network-LSA while the `point-to-point` side describes a Point-to-Point link to a Router ID. SPF cannot match the two halves of the edge, so it silently installs no routes.
+- **Network-type mismatch** (`broadcast` on one end, `point-to-point` on the other): `Full` with no routes across the link, or stuck part-way, depending on the implementations. The network type isn't a field in the Hello, and both types default to `10 s / 40 s` timers, so the Hellos are accepted either way. What happens next differs, and the module's point-to-point labs measured both (MTUs matched, `r1` and `r2` on a `/31`):
+
+| Pair | What the neighbor tables showed | Routes across the link |
+|---|---|---|
+| FRR ↔ FRR, `r1` broadcast, `r2` point-to-point | Both `Full` after about 75 s: `r1` showed `r2` as `Full/DR`, `r2` showed `r1` as `Full/-` | None: both loopback routes went via the other path |
+| SR Linux `r1` broadcast ↔ FRR `r2` point-to-point | `r1` elected `r2` as DR and sat in `two-way`, counting bad neighbor states; `r2` sat in `ExStart`, resending its DD packet | None: no adjacency |
+| SR Linux `r1` point-to-point ↔ FRR `r2` broadcast | `r2` elected itself DR and showed `r1` only as `Init/DROther`; `r1` listed no neighbor on the link | None: no adjacency |
+
+The FRR pair is the dangerous one, because monitoring sees a healthy `Full` adjacency. The broadcast side ran its election, chose the other router as DR (equal priorities, higher Router ID), and described the link in its Router-LSA as a **Type 2 (transit network)** link to the DR's address. But a point-to-point interface never acts as DR, so no Network-LSA for that address was ever originated. The point-to-point side described a **Type 1 (point-to-point)** link to the other Router ID. SPF's two-way check (RFC 2328 §16.1, step 2(b): the vertex's LSA must exist and link back) fails in both directions, so SPF uses no path across the link, while each router still reaches the link's own subnet through its stub or transit entry. Stuck or silently unused, the cure is the same: both ends the same type.
 
 Step through the two faults that leave a neighbor stuck part-way:
 
@@ -610,6 +620,86 @@ choices:
     why: "The LSDBs do synchronise; the problem is what the LSAs say, not whether they are sent."
 ```
 
+## Seen in a running lab
+
+The adjacency labs show every stage of this lesson in a capture and a neighbor table.
+
+**A Hello on the wire.** A capture of one Hello in `ospf-adjacencies-hellos`, with IP protocol 89,
+TTL 1, destination `224.0.0.5` and the must-match fields of the Hello body:
+
+```text
+r2# tcpdump -lni eth1 -c1 -vv 'proto ospf and src host 10.0.10.2'
+IP (tos 0xc0, ttl 1, id 54840, offset 0, flags [none], proto OSPF (89), length 68)
+    10.0.10.2 > 224.0.0.5: OSPFv2, Hello, length 48
+	Router-ID 10.255.0.2, Backbone Area, Authentication Type: none (0)
+	Options [External]
+	  Hello Timer 10s, Dead Timer 40s, Mask 255.255.255.0, Priority 50
+	  Designated Router 10.0.10.2
+	  Neighbor List:
+	    10.255.0.4
+```
+
+The first line is the IP header: TTL 1 keeps the Hello on this link, `proto OSPF (89)` means no TCP
+or UDP, and the destination is AllSPFRouters. Below it, `Backbone Area` (area 0), the 10 s / 40 s
+timers and the `/24` mask are the fields a neighbor must match. `Priority 50` and `Designated Router
+10.0.10.2` show r2 already acting as DR (no BDR line, so there is none yet), and the Neighbor List
+holds `10.255.0.4`: r2 hears r4, which is what moves r4 on to 2-Way when it reads this packet.
+
+**The neighbor table at Full and at 2-Way.** On a broadcast LAN in `ospf-adjacencies-dr-bdr`, FRR
+prints `<State>/<Role>`: `Full/DR` and `Full/Backup` towards the DR and BDR, `2-Way/DROther`
+between two routers that are neither:
+
+```text
+r4# show ip ospf neighbor
+
+Neighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL
+10.255.0.1      100 Full/Backup     39.254s           37.871s 10.0.10.1       eth1:10.0.10.4                       0     0     0
+10.255.0.2       50 Full/DR         48.038s           36.960s 10.0.10.2       eth1:10.0.10.4                       0     0     0
+10.255.0.3        0 2-Way/DROther   43.037s           37.438s 10.0.10.3       eth1:10.0.10.4                       0     0     0
+```
+
+r4 is a DROther (priority 0). It is `Full` with r2 (the DR, priority 50) and r1 (the BDR, priority
+100: it joined after r2 was already DR, and the election does not pre-empt). With r3, another DROther,
+it stops at `2-Way`: they see each other in Hellos but never exchange databases. `Dead Time` counts
+down from 40 s and jumps back each time a Hello arrives, so a value well below 30 s on a 10 s Hello
+link means Hellos are being lost. `RXmtL`, `RqstL` and `DBsmL` are the retransmit, request and
+database-summary list lengths, all 0 once the databases agree.
+
+**Stuck in ExStart.** In `ospf-adjacencies-mtu-exstart`, the side with the smaller MTU drops every
+DD and the adjacency never leaves ExStart:
+
+```text
+r2# show ip ospf neighbor
+
+Neighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL
+10.255.0.1      100 Full/Backup     1m23s             36.953s 10.0.10.1       eth1:10.0.10.2                       0     0     0
+10.255.0.3        0 Full/DROther    1m23s             36.526s 10.0.10.3       eth1:10.0.10.2                       0     0     0
+10.255.0.4        0 Full/DROther    1m28s             34.815s 10.0.10.4       eth1:10.0.10.2                       0     0     0
+10.255.0.1        1 ExStart/-       34.452s           35.953s 10.0.1.0        eth2:10.0.1.1                        0     0     0
+```
+
+```text
+r1# show network-instance default protocols ospf neighbor detail
+...
+Neighbor Rtr Id : 10.255.0.2 Interface: ethernet-1/2.0
+...
+Neighbor IP Addr : 10.0.1.1
+Local IF IP Addr : 10.0.1.0
+Area Id          : 0.0.0.0
+Designated Rtr   : 0.0.0.0
+Backup Desig Rtr : 0.0.0.0
+Neighbor State   : exstart
+...
+Bad MTUs         : 8
+...
+```
+
+r2 lists r1 twice: `Full/Backup` across the LAN, and `ExStart/-` on the point-to-point link `eth2`
+(the `-` means no DR role, as on any point-to-point link). The Hellos match, so the Dead Time stays
+fresh, but the database exchange never starts. r1's side gives the reason: `Bad MTUs` counts r2's DD
+packets that r1 dropped because they advertise a larger MTU (1500) than r1's own `ip-mtu` (1400). Read
+it again 14 seconds later and it was `11`: one more drop for every DD r2 retransmits.
+
 ## Check your understanding
 
 1. Two routers on an Ethernet link have `r1` at `Hello 10 / Dead 40` and `r2` at `Hello 5 / Dead 20`. Which state will each router show for the other?
@@ -636,11 +726,11 @@ choices:
 
    </details>
 
-4. Why does a `broadcast` ↔ `point-to-point` mismatch still reach `Full` yet fail to install routes?
+4. Why can a `broadcast` ↔ `point-to-point` mismatch reach `Full`, as it does between two FRR routers, yet install no routes across the link?
 
    <details class="deeper"><summary>Answer</summary>
 
-   Both network types default to `10 s` Hello and `40 s` Dead timers, so Hellos and DD packets succeed. Once `Full`, the `broadcast` router advertises a Transit Network link while the `point-to-point` router advertises a Point-to-Point link, so SPF cannot verify a two-way edge between them in the LSDB.
+   Both network types default to `10 s` Hello and `40 s` Dead timers, and the network type isn't in the Hello, so the Hellos are accepted. Whether DD exchange then finishes depends on the implementations: two FRR routers reached `Full` in `ospf-adjacencies-p2p-frr`, while SR Linux against FRR stalled in `two-way`/`ExStart` or `Init` in `ospf-adjacencies-p2p`. Once `Full`, the `broadcast` router advertises a Transit Network link to a DR whose Network-LSA nobody originates, while the `point-to-point` router advertises a Point-to-Point link, so SPF cannot verify a two-way edge between them in the LSDB (RFC 2328 §16.1).
 
    </details>
 
@@ -650,11 +740,13 @@ choices:
 - `ospf-adjacencies-dr-bdr`: non-preemptive DR/BDR election, `2-Way/DROther`, and multicast `224.0.0.5` vs `224.0.0.6`.
 - `ospf-adjacencies-p2p`: switching a `/31` transit link from `broadcast` to `point-to-point` to skip the Wait Timer and DR election.
 - `ospf-adjacencies-mtu-exstart`: diagnosing an Interface MTU mismatch stuck in `ExStart` from DD captures and `Bad MTUs` counters.
-- `ospf-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `ospf-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 
-- [RFC 2328](https://www.rfc-editor.org/rfc/rfc2328): Hello and Database Description formats (Appendix A.3.2, A.3.3), interface and neighbor state machines (§9.1–§9.3, §10.1–§10.3), DR election (§9.4), Hello sending on each network type (§9.5), DD exchange and retransmission (§10.6, §10.8), authentication (Appendix D), sample timer values (Appendix C.3).
+- [RFC 2328](https://www.rfc-editor.org/rfc/rfc2328): IP protocol 89 (§4.3, Appendix A.1), Hello and Database Description formats (Appendix A.3.2, A.3.3), interface and neighbor state machines (§9.1–§9.3, §10.1–§10.3), DR election (§9.4), Hello sending on each network type (§9.5), DD exchange and retransmission (§10.6, §10.8), authentication (Appendix D), sample timer values (Appendix C.3).
+- [RFC 2328 §16.1](https://www.rfc-editor.org/rfc/rfc2328#section-16.1): SPF step 2(b), the vertex's LSA must exist and link back
+- Live output from `ospf-adjacencies-p2p` (SR Linux 25.10.1 and FRR 10.4.1) and `ospf-adjacencies-p2p-frr` (FRR 10.4.1): both network-type mismatches, neighbor states, Router-LSAs and routes
 - [RFC 5709](https://www.rfc-editor.org/rfc/rfc5709) and [RFC 7474 §2](https://www.rfc-editor.org/rfc/rfc7474#section-2): HMAC-SHA authentication and the 64-bit sequence number (boot count plus counter).
 - [RFC 9454](https://www.rfc-editor.org/rfc/rfc9454): Leader/Follower replaces Master/Slave.
 - [FRR 10.4 OSPFv2 documentation](https://docs.frrouting.org/en/latest/ospfd.html): `ip ospf authentication`, `ip ospf authentication key-chain` (HMAC-SHA), `ip ospf network point-to-multipoint [non-broadcast]`; defaults in [`lib/libospf.h`](https://github.com/FRRouting/frr/blob/stable/10.4/lib/libospf.h).

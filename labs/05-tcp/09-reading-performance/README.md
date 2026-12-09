@@ -563,6 +563,49 @@ choices:
     why: "In this case ping did work; the problem is what it doesn't test."
 ```
 
+## Seen in a running lab
+
+In `tcp-network-conditions`, the office client uploads to the backup server across a 10 Mbit/s WAN
+link with 20 ms of delay each way, so the base round trip is about 40 ms and the bandwidth-delay
+product is 10,000,000 × 0.04 = 400,000 bits, 50 KB. While an upload runs, the sender's socket view
+shows the numbers this lesson reads: the round-trip time, the congestion window, the bytes in
+flight and the "limited" timers that say what held the sender back:
+
+Captured with the lab's starting levers, sampled at 2, 4 and 6 seconds into the 8-second upload
+(iperf3's control connection, an idle second row, is trimmed):
+
+```text
+client# iperf3 -c 192.168.2.10 -t 8 -b 20M
+client# ss -tni dst 192.168.2.10:5201
+...
+ESTAB 0      1540672  192.168.1.10:57174 192.168.2.10:5201
+	 reno wscale:3,7 rto:331 rtt:130.013/0.474 mss:1448 pmtu:1500 rcvmss:536 advmss:1448 cwnd:217 bytes_sent:2138733 bytes_acked:1983798 segs_out:1490 segs_in:778 data_segs_out:1488 send 19334436bps lastrcv:1794 pacing_rate 38668608bps delivery_rate 9629104bps delivered:1381 busy:1794ms rwnd_limited:1541ms(85.9%) unacked:108 rcv_space:14480 rcv_ssthresh:64088 notsent:1385736 minrtt:41.522 snd_wnd:155928 rcv_wnd:64256
+...
+ESTAB 0      1300304  192.168.1.10:57174 192.168.2.10:5201
+	 reno wscale:3,7 rto:331 rtt:130.603/0.357 mss:1448 pmtu:1500 rcvmss:536 advmss:1448 cwnd:217 bytes_sent:6941293 bytes_acked:6785366 segs_out:4831 segs_in:2705 data_segs_out:4829 send 19247092bps lastrcv:5811 pacing_rate 38494072bps delivery_rate 9642392bps delivered:4722 busy:5811ms rwnd_limited:5558ms(95.6%) unacked:108 rcv_space:14480 rcv_ssthresh:64088 notsent:1144376 minrtt:41.522 snd_wnd:155928 rcv_wnd:64256
+...
+[  5]   0.00-8.00   sec  10.1 MBytes  10.6 Mbits/sec    0             sender
+[  5]   0.00-8.13   sec  9.12 MBytes  9.42 Mbits/sec                  receiver
+```
+
+The fields to read, left to right: `reno` is the congestion control this lab's client is set to.
+`minrtt:41.522` is the path's base round trip, but `rtt:130` says each segment now waits about
+130 ms for its acknowledgement. `mss:1448` and `cwnd:217` give a congestion window of about 314 KB.
+`unacked:108` is the bytes in flight, in segments: 108 × 1,448 ≈ 156 KB, which matches `snd_wnd:155928`,
+the receive window the server advertises. `delivery_rate` (about 9.6 Mbit/s) is what is actually
+getting through, and `rwnd_limited` says that for 95.6 % of the time it was busy, the sender had
+filled the receive window and was waiting. `sndbuf_limited` doesn't appear at all, so the send buffer
+never held it back; `notsent` shows about 1.1 MB queued in it, waiting.
+
+Now compare with the 50 KB the path holds, the first step of the method above. The receive window,
+156 KB, is three times the bandwidth-delay product, so the window is big enough to fill the link,
+and it does: 9.6 Mbit/s delivered on a 10 Mbit/s link, 9.42 Mbit/s in iperf3's summary. The
+remaining 100 KB or so in flight can't be on the wire, so it waits in r1's queue, and that queue is
+where the extra 90 ms of round trip comes from (100 KB at 10 Mbit/s takes about 80 ms to drain).
+`rwnd_limited` is high here because the window is the last thing the sender waits for, not because
+it is too small: at the default settings the link is the real limit, and the oversized window turns
+into queueing delay.
+
 ## Check your understanding
 
 1. A download is slow. Socket statistics on the client show nothing unusual. What is the next thing
@@ -623,7 +666,7 @@ choices:
 - `tcp-reliability-fast-retransmit`: what loss looks like, and the counters that count it.
 - `tcp-segments-latency-mss-clamping`: a transfer that stalls on packet size.
 - `tcp-segments-latency-offloads`: why a host capture isn't the wire.
-- `tcp-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `tcp-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 

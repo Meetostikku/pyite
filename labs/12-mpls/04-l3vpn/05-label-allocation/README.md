@@ -152,6 +152,37 @@ And on `pe1`, `show bgp ipv4 vpn detail` shows **both** `10.255.0.5/32` and `192
 
 Switching to `per-nexthop` caused FRR `bgpd` to allocate one inbound label (`145`) for next hop `10.0.12.1` and re-advertise both of `ce2`'s prefixes with label `145`, while retaining per-VRF label `144` for local/connected VRF routes. Because both `192.168.2.0/24` and `10.255.0.5/32` share next hop `10.0.12.1`, they share a single per-nexthop label (`145`) rather than burning one LFIB slot per prefix.
 
+<details class="deeper"><summary>Going deeper: the BGP updates pe2 sends when you switch modes</summary>
+
+We captured `pe2`'s BGP session to `pe1` on `eth1` while switching `cust-a` to per-VRF and back to per-nexthop (`tcpdump -ni eth1 -vv "mpls and tcp port 179"`: the session runs between loopbacks, so its packets leave `pe2` inside an LDP label, and a plain `tcp port 179` filter misses them). In this run the labels were `80` (per-VRF) and `81` (per-nexthop), not 144 and 145.
+
+```text
+MPLS (label 16, tc 0, [S], ttl 255)
+	Update Message (2), length: 114
+	    nexthop: RD: 0:0 (= 0.0.0.0), 10.255.0.3, nh-length: 12, no SNPA
+	      RD: 10.255.0.3:100, 10.255.0.5/32, label:80 (bottom)
+	      RD: 10.255.0.3:100, 192.168.2.0/24, label:80 (bottom)
+...6.1 s later, the switch to per-nexthop...
+	Update Message (2), length: 61
+	  Multi-Protocol Unreach NLRI (15), length: 34, Flags [OE]:
+	      RD: 10.255.0.3:100, 10.255.0.5/32, label:524288 (BOGUS: Bottom of Stack NOT set!)
+	      RD: 10.255.0.3:100, 192.168.2.0/24, label:524288 (BOGUS: Bottom of Stack NOT set!)
+...50 ms later...
+	Update Message (2), length: 114
+	    nexthop: RD: 0:0 (= 0.0.0.0), 10.255.0.3, nh-length: 12, no SNPA
+	      RD: 10.255.0.3:100, 192.168.2.0/24, label:81 (bottom)
+	      RD: 10.255.0.3:100, 10.255.0.5/32, label:81 (bottom)
+```
+
+(Shortened.) What to read in it:
+
+- **Each route carries its label in the Network Layer Reachability Information (NLRI).** A labelled route's NLRI is a 3-byte label field, 20 bits of label, 3 reserved bits and the S bit, which "MUST be set to one", followed by the 8-byte Route Distinguisher and the prefix (RFC 8277 §2.2; a VPN-IPv4 address is "a 12-byte quantity", RFC 4364 §4.1). One `UPDATE` carries both of `ce2`'s prefixes because they share every attribute, label included.
+- **The next hop is 12 bytes too**: a Route Distinguisher of zero and `pe2`'s loopback, `10.255.0.3`.
+- **Going to per-VRF, `pe2` just re-advertised.** A new advertisement of the same route replaces the old one at `pe1`, label and all.
+- **Going to per-nexthop, `pe2` withdrew first.** The withdrawal names the routes in an `MP_UNREACH_NLRI` whose label field is `0x800000`, which tcpdump prints as `label:524288` and calls bogus because the S bit is clear. That value is correct: RFC 8277 §2.4 calls the field "Compatibility", says it "SHOULD be set to 0x800000" and "MUST be ignored" on receipt. 50 milliseconds later came the advertisement with label `81`. For those 50 ms, `pe1` had no route to `h2`'s network.
+
+</details>
+
 > **Think about it:** Suppose `pe2` had **three** CEs in VRF `cust-a` advertising 500 prefixes each (1,500 prefixes total). How many BGP LFIB entries would `pe2` allocate under per-VRF, per-nexthop, and per-prefix modes?
 
 ```quiz
@@ -203,3 +234,6 @@ labctl check mpls-l3vpn-label-allocation
 - [RFC 4364 §4.3.4 & §5](https://www.rfc-editor.org/rfc/rfc4364#section-4.3.4): VPN-IPv4 label binding granularity (per-route vs per-CE/interface vs per-VRF)
 - [FRR 10.4 BGP L3VPN documentation](https://docs.frrouting.org/en/latest/bgp.html#bgp-l3vpn): `label vpn export allocation-mode per-nexthop`
 - [FRR source, bgpd/bgp_mplsvpn.c (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_mplsvpn.c): fallback to the per-VRF label for blackhole, ECMP and interface-only `network` routes; no label while the next hop is unresolved (A label names an action)
+- [RFC 8277 §2.2 and §2.4](https://www.rfc-editor.org/rfc/rfc8277#section-2.2): the 3-byte label field with the S bit, and the 0x800000 Compatibility field in withdrawals
+- [RFC 4364 §4.1](https://www.rfc-editor.org/rfc/rfc4364#section-4.1): a VPN-IPv4 address is 12 bytes, an 8-byte RD and an IPv4 address
+- Live output from this lab (FRR 10.4): capture of `pe2`'s VPNv4 UPDATEs while switching between per-VRF and per-nexthop

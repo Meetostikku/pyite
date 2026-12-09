@@ -257,13 +257,13 @@ kubectl get node w2 -o jsonpath='{.metadata.annotations}' | jq . | grep flannel
 10.42.0.0/24 dev cni0 proto kernel scope link src 10.42.0.1
 10.42.1.0/24 via 10.42.1.0 dev flannel.1 onlink
 10.42.2.0/24 via 10.42.2.0 dev flannel.1 onlink
-5: flannel.1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9450 qdisc noqueue state UNKNOWN mode DEFAULT group default
+2: flannel.1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9450 qdisc noqueue state UNKNOWN mode DEFAULT group default
     vxlan id 1 local 192.168.1.10 dev eth1 srcport 0 0 dstport 8472 ttl auto ageing 300 nolearning …
-10.42.1.0 lladdr 6e:65:6b:50:12:c7 PERMANENT
-10.42.2.0 lladdr aa:1b:6c:c6:57:e1 PERMANENT
-aa:1b:6c:c6:57:e1 dst 192.168.2.12 self permanent
-6e:65:6b:50:12:c7 dst 192.168.1.11 self permanent
-  "flannel.alpha.coreos.com/backend-data": "{\"VNI\":1,\"VtepMAC\":\"aa:1b:6c:c6:57:e1\"}",
+10.42.1.0 lladdr 56:b8:d9:b8:c0:b1 PERMANENT
+10.42.2.0 lladdr c6:06:70:c1:b7:f8 PERMANENT
+c6:06:70:c1:b7:f8 dst 192.168.2.12 self permanent
+56:b8:d9:b8:c0:b1 dst 192.168.1.11 self permanent
+  "flannel.alpha.coreos.com/backend-data": "{\"VNI\":1,\"VtepMAC\":\"c6:06:70:c1:b7:f8\"}",
   "flannel.alpha.coreos.com/backend-type": "vxlan",
   "flannel.alpha.coreos.com/public-ip": "192.168.2.12",
 ```
@@ -286,7 +286,7 @@ simulate:
   - caption: The route lookup matches 10.42.2.0/24 via 10.42.2.0 dev flannel.1 onlink, w2's VTEP address.
     tables: {"cp: lookups": {set: [[route, 10.42.2.2, "via 10.42.2.0 flannel.1"]]}}
   - caption: The neighbour table gives the MAC address of 10.42.2.0, w2's VTEP, written by flannel; no ARP request is sent.
-    tables: {"cp: lookups": {set: [[neighbour, 10.42.2.0, "aa:1b:6c:c6:57:e1"]]}}
+    tables: {"cp: lookups": {set: [[neighbour, 10.42.2.0, "c6:06:70:c1:b7:f8"]]}}
   - caption: The forwarding database maps that MAC to node 192.168.2.12. flannel.1 adds the VXLAN, UDP and IP headers and sends the packet out of eth1.
     tables: {"cp: lookups": {set: [[fdb, VTEP MAC, "dst 192.168.2.12"]]}}
     send:

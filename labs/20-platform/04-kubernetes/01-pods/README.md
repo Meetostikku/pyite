@@ -98,7 +98,7 @@ A CNI plugin is a program, not a daemon. The runtime runs it once per operation,
 |---|---|---|
 | `CNI_COMMAND` | `ADD` | `ADD`, `DEL`, `CHECK` or `VERSION`; spec 1.1 adds `GC` and `STATUS` |
 | `CNI_CONTAINERID` | the sandbox ID | Identifies this attachment; host-local writes it into the lease file |
-| `CNI_NETNS` | `/run/netns/cni-2ba4…` | The namespace to wire up |
+| `CNI_NETNS` | `/run/netns/cni-c964…` | The namespace to wire up |
 | `CNI_IFNAME` | `eth0` | The interface name to create inside it |
 | `CNI_PATH` | k3s's plugin folder | Where to find the plugin binaries |
 
@@ -181,11 +181,11 @@ crictl inspectp $(crictl pods --name duo -q) | jq '.info.pid, .info.image, .info
 
 ```text
 POD ID              CREATED             STATE     NAME   NAMESPACE   ATTEMPT   RUNTIME
-c9292a59a25ee       5 seconds ago       Ready     duo    default     0         (default)
-CONTAINER           IMAGE               CREATED         STATE     NAME      ATTEMPT   POD ID          POD
-b3a456f13d785       b7c873bd97bdc       5 seconds ago   Running   sidecar   0         c9292a59a25ee   duo
-c5b22642a1df9       b7c873bd97bdc       5 seconds ago   Running   web       0         c9292a59a25ee   duo
-503
+a6645325e83f6       49 seconds ago      Ready     duo    default     0         (default)
+CONTAINER           IMAGE               CREATED          STATE     NAME      ATTEMPT   POD ID          POD
+d9caee68c9931       b7c873bd97bdc       49 seconds ago   Running   sidecar   0         a6645325e83f6   duo
+15e9ec7c7103a       b7c873bd97bdc       49 seconds ago   Running   web       0         a6645325e83f6   duo
+556
 "docker.io/rancher/mirrored-pause:3.6"
 [
   "/pause"
@@ -196,7 +196,7 @@ c5b22642a1df9       b7c873bd97bdc       5 seconds ago   Running   web       0   
 }
 ```
 
-One **pod** (the sandbox) and two **containers**. The sandbox is process 503 running `/pause` from
+One **pod** (the sandbox) and two **containers**. The sandbox is process 556 running `/pause` from
 the pause image, and the pod's address belongs to the sandbox, not to either container. Your IDs,
 process numbers and address will differ.
 
@@ -235,9 +235,9 @@ simulate:
       - {path: [cp, leaf1, w1], label: "watch event: duo", color: "#1c7ed6"}
     tables: {"w1: pod duo": {set: [[pod object, assigned to w1]]}}
   - caption: The kubelet calls RunPodSandbox. containerd creates a new network namespace and starts /pause inside it.
-    tables: {"w1: pod duo": {set: [[netns + pause, "cni-2ba4… / PID 503"]]}}
+    tables: {"w1: pod duo": {set: [[netns + pause, "cni-c964… / PID 556"]]}}
   - caption: containerd runs the CNI chain with ADD. The bridge plugin makes a veth pair, puts one end in the namespace as eth0 and plugs the other into cni0.
-    tables: {"w1: pod duo": {set: [[eth0 + veth, "eth0 ⇄ veth2cac7cd1 on cni0"]]}}
+    tables: {"w1: pod duo": {set: [[eth0 + veth, "eth0 ⇄ vethc263c570 on cni0"]]}}
   - caption: host-local IPAM hands out the next free address in w1's subnet and writes a lease file for it.
     tables: {"w1: pod duo": {set: [[address, "10.42.1.2/24, gw 10.42.1.1"]]}}
   - caption: The kubelet creates and starts web and sidecar inside the sandbox's namespaces, then reports the pod Running and its address to the API server.
@@ -257,14 +257,14 @@ for p in $P $(pgrep httpd) $(pgrep -f 'sleep infinity'); do echo "$p $(readlink 
 
 ```text
         NS TYPE NPROCS   PID USER     NETNSID NSFS                                                COMMAND
-4026532457 net       3   503 65535          2 /run/netns/cni-2ba43a7a-d0f9-f4f7-1ed2-17f8f2981d3e /pause
-4026537755 net      18     1 root  unassigned                                                     /sbin/tini -- /usr/local/bin/nf-services
-503 net:[4026532457] pause
-527 net:[4026532457] httpd
-555 net:[4026532457] sleep
+4026536425 net       3   556 65535          2 /run/netns/cni-c964afd4-c694-68a0-70ea-db3a11df6d82 /pause
+4026537358 net      18     1 root  unassigned                                                     /sbin/tini -- /usr/local/bin/nf-services
+556 net:[4026536425] pause
+581 net:[4026536425] httpd
+607 net:[4026536425] sleep
 ```
 
-Three processes (pause, httpd and sleep) share namespace `4026532457`, which containerd mounted at
+Three processes (pause, httpd and sleep) share namespace `4026536425`, which containerd mounted at
 `/run/netns/cni-…` so the CNI plugin could find it. Everything else, k3s included, is in w1's own
 namespace. (The loop also prints a few processes in w1's own namespace, trimmed above: w1's own `sleep infinity` that keeps the node container alive, the shell that runs `pgrep -f`, whose command line matches too, and after Task 2 the `hostnet` pod's `sleep`.)
 
@@ -280,19 +280,19 @@ ip addr show cni0
 ```
 
 ```text
-5: eth0@if7: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9450 qdisc noqueue state UP group default qlen 1000
-    link/ether 02:50:be:c1:77:b8 brd ff:ff:ff:ff:ff:ff link-netnsid 0
+2: eth0@if4: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9450 qdisc noqueue state UP group default qlen 1000
+    link/ether 92:b8:10:03:23:7d brd ff:ff:ff:ff:ff:ff link-netnsid 0
     inet 10.42.1.2/24 brd 10.42.1.255 scope global eth0
 default via 10.42.1.1 dev eth0
 10.42.0.0/16 via 10.42.1.1 dev eth0
 10.42.1.0/24 dev eth0 proto kernel scope link src 10.42.1.2
-7: veth2cac7cd1@if5: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9450 qdisc noqueue master cni0 state UP …
-    link/ether 6e:e3:aa:f5:82:1c brd ff:ff:ff:ff:ff:ff link-netns cni-2ba43a7a-d0f9-f4f7-1ed2-17f8f2981d3e
+4: vethc263c570@if2: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9450 qdisc noqueue master cni0 state UP …
+    link/ether 06:23:66:48:17:1a brd ff:ff:ff:ff:ff:ff link-netns cni-c964afd4-c694-68a0-70ea-db3a11df6d82
 ```
 
-Read the two ends against each other: the pod's `eth0@if7` says "my peer is interface 7 in the
-other namespace", and w1's interface 7, `veth2cac7cd1@if5`, says "my peer is interface 5", with
-`master cni0` and `link-netns cni-2ba4…`. That is the veth pair. The pod's default route points at
+Read the two ends against each other: the pod's `eth0@if4` says "my peer is interface 4 in the
+other namespace", and w1's interface 4, `vethc263c570@if2`, says "my peer is interface 2", with
+`master cni0` and `link-netns cni-c964…`. That is the veth pair. The pod's default route points at
 `10.42.1.1`, the address of `cni0`, so `cni0` is the pod's gateway, exactly as a router port is for
 a server. (The Maximum Transmission Unit (MTU) of 9450 is explained in `platform-kubernetes-pod-network`.)
 
@@ -313,7 +313,7 @@ FLANNEL_IPMASQ=true
 10.42.1.2
 last_reserved_ip.0
 lock
-c9292a59a25eeb5bce922432890d62497383b26a3cc381ee4856c5a6606b9ae5
+a6645325e83f6483b1188ffd2ae76ae6ff4b8df0b73649abb3e5903471d5a478
 eth0
 ```
 

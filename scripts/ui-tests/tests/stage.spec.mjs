@@ -1,6 +1,6 @@
 // Stage cards (ICD §6.1 "Stages"): a show card in a reading lesson draws its own small topology and
 // plays its captioned steps on it; "Open large" opens the same card in its own window.
-import { test, expect } from "./fixtures.mjs";
+import { test, expect, openLab } from "./fixtures.mjs";
 
 const LESSON = "ospf-reading-lsas-lsdb-and-spf";
 
@@ -72,6 +72,30 @@ for (const [lesson, title] of [["qos-primer", "The trust boundary at the edge ro
     expect(hits).toEqual([]);
   });
 }
+
+// A chip's text fits its pill, and the pill keeps off the node shapes (#223: "LOWERLAYERDOWN" ran past
+// its pill onto ns1, its width estimated from the letter count).
+test("a stage chip is as wide as its text and keeps off the nodes", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await openLab(page, "platform-linux-namespaces");
+  const card = page.locator(".panel.md .stagecard").filter({ has: page.locator(".t", { hasText: "A veth pair is a cable with two plugs" }) });
+  await card.locator("svg.stage").scrollIntoViewIfNeeded();
+  const bad = await card.evaluate(c => {
+    const spec = SHOW_SPECS[+c.dataset.show], box = c.querySelector(".stagebox"), st = STAGE.parse(spec.stage), out = [];
+    const ov = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+    const shapes = [...box.querySelectorAll(".st-node rect, .st-node circle")].map(e => e.getBoundingClientRect());
+    for (let k = 0; k <= spec.simulate.length; k++) {
+      STAGEDRAW.drawState(box, st, SIMSTEPS.stateAt(spec, k).state, null);
+      for (const g of box.querySelectorAll(".st-chip")) {
+        const r = g.querySelector("rect").getBoundingClientRect(), t = g.querySelector("text").getBoundingClientRect(), s = g.querySelector("text").textContent;
+        if (t.left < r.left || t.right > r.right) out.push(`step ${k}: ${s} is wider than its pill`);
+        if (shapes.some(n => ov(r, n))) out.push(`step ${k}: ${s} is on a node`);
+      }
+    }
+    return out;
+  });
+  expect(bad).toEqual([]);
+});
 
 test("a card started the moment the workbook loads keeps playing (#80)", async ({ page }) => {
   await page.goto(`/#${LESSON}`);

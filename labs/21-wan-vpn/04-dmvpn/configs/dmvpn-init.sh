@@ -6,7 +6,7 @@ ip -6 route del default dev eth0 2>/dev/null
 case "$(hostname)" in
   hub) tun=10.255.0.1 ;; spoke1) tun=10.255.0.2 ;; spoke2) tun=10.255.0.3 ;;
 esac
-ip tunnel add gre1 mode gre key 42 ttl 64 dev eth2 2>/dev/null
+ip link add gre1 type gre key 42 ttl 64 dev eth2 2>/dev/null
 ip addr replace $tun/32 dev gre1
 ip link set gre1 up
 # strongSwan: bypass-lan off (the gateways decide what to protect), a log file, then charon

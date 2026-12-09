@@ -1,0 +1,204 @@
+title: "LDP–IGP synchronization on a redundant L3VPN core"
+level: advanced
+duration: 45
+tags: [mpls, ldp, isis, l3vpn, ldp-igp-sync, convergence, frr]
+summary: Watch an L3VPN lose traffic when a core link comes back before LDP has labels on it, turn on LDP–IGP synchronization (RFC 5443) so IS-IS holds the link at maximum metric until LDP is ready, and compare measured runs with sync off and on.
+objectives:
+  - Explain why a link that IS-IS uses before LDP has labels on it drops L3VPN traffic, while plain IP traffic would still flow
+  - Enable IS-IS LDP–IGP synchronization on both ends of the primary link pe1–p1 and verify `Sync achieved`
+  - Enable it on the rest of the core (p2 and pe2) so every core link is protected the same way
+  - Measure the loss after a link repair with synchronization off and on, and explain the difference from the IS-IS, LDP and BGP events
+
+topology:
+  nodes:
+    h1:  {kind: host, config: h1.sh,    label: "Site 1 · 192.168.1.10", pos: [60, 200]}
+    ce1: {kind: frr,  config: ce1.conf, label: "CE1 · AS65100",         pos: [185, 200]}
+    pe1:
+      kind: frr
+      config: pe1.conf
+      label: "PE1 · AS65000"
+      pos: [320, 200]
+      exec:
+        - ip link add cust-a type vrf table 100
+        - ip link set cust-a up
+        - ip link set eth2 master cust-a
+        - ip route add table 100 unreachable default metric 4278198272
+        - sysctl -qw net.mpls.conf.cust-a.input=1
+    p1:  {kind: frr,  config: p1.conf,  label: "P1 · primary",          pos: [470, 100]}
+    p2:  {kind: frr,  config: p2.conf,  label: "P2 · backup",           pos: [470, 300]}
+    pe2:
+      kind: frr
+      config: pe2.conf
+      label: "PE2 · AS65000"
+      pos: [620, 200]
+      exec:
+        - ip link add cust-a type vrf table 100
+        - ip link set cust-a up
+        - ip link set eth2 master cust-a
+        - ip route add table 100 unreachable default metric 4278198272
+        - sysctl -qw net.mpls.conf.cust-a.input=1
+    ce2: {kind: frr,  config: ce2.conf, label: "CE2 · AS65100",         pos: [755, 200]}
+    h2:  {kind: host, config: h2.sh,    label: "Site 2 · 192.168.2.10", pos: [880, 200]}
+  links:
+    - h1:eth1 -- ce1:eth2
+    - ce1:eth1 -- pe1:eth2
+    - pe1:eth1 -- p1:eth1
+    - p1:eth2 -- pe2:eth1
+    - pe1:eth3 -- p2:eth1
+    - p2:eth2 -- pe2:eth3
+    - pe2:eth2 -- ce2:eth1
+    - ce2:eth2 -- h2:eth1
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Customer A Site 1 LAN (h1 ↔ ce1)
+    hosts:
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+      - {ip: 192.168.1.1, node: ce1, iface: eth2}
+  - prefix: 10.0.11.0/31
+    use: p2p
+    description: PE1 ↔ CE1 link (VRF cust-a)
+    hosts:
+      - {ip: 10.0.11.0, node: pe1, iface: eth2}
+      - {ip: 10.0.11.1, node: ce1, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: PE1 ↔ P1 primary core link (IS-IS metric 10)
+    hosts:
+      - {ip: 10.0.1.0, node: pe1, iface: eth1}
+      - {ip: 10.0.1.1, node: p1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: P1 ↔ PE2 primary core link (IS-IS metric 10)
+    hosts:
+      - {ip: 10.0.2.0, node: p1, iface: eth2}
+      - {ip: 10.0.2.1, node: pe2, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: PE1 ↔ P2 backup core link (IS-IS metric 20)
+    hosts:
+      - {ip: 10.0.3.0, node: pe1, iface: eth3}
+      - {ip: 10.0.3.1, node: p2, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: P2 ↔ PE2 backup core link (IS-IS metric 20)
+    hosts:
+      - {ip: 10.0.4.0, node: p2, iface: eth2}
+      - {ip: 10.0.4.1, node: pe2, iface: eth3}
+  - prefix: 10.0.12.0/31
+    use: p2p
+    description: PE2 ↔ CE2 link (VRF cust-a)
+    hosts:
+      - {ip: 10.0.12.0, node: pe2, iface: eth2}
+      - {ip: 10.0.12.1, node: ce2, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Customer A Site 2 LAN (ce2 ↔ h2)
+    hosts:
+      - {ip: 192.168.2.1, node: ce2, iface: eth2}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: pe1 loopback (IS-IS / LDP / MP-BGP)
+    hosts:
+      - {ip: 10.255.0.1, node: pe1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: p1 loopback (IS-IS / LDP)
+    hosts:
+      - {ip: 10.255.0.2, node: p1, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: pe2 loopback (IS-IS / LDP / MP-BGP)
+    hosts:
+      - {ip: 10.255.0.3, node: pe2, iface: lo}
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: ce1 loopback (AS 65100)
+    hosts:
+      - {ip: 10.255.0.4, node: ce1, iface: lo}
+  - prefix: 10.255.0.5/32
+    use: loopback
+    description: ce2 loopback (AS 65100)
+    hosts:
+      - {ip: 10.255.0.5, node: ce2, iface: lo}
+  - prefix: 10.255.0.6/32
+    use: loopback
+    description: p2 loopback (IS-IS / LDP)
+    hosts:
+      - {ip: 10.255.0.6, node: p2, iface: lo}
+
+checks:
+  - name: "Task 1: pe1 reports LDP–IGP Sync achieved on eth1 (toward p1)"
+    node: pe1
+    cmd: show isis mpls ldp-sync interface eth1
+    regex: "LDP-IGP Synchronization enabled: yes[\\s\\S]*State: Sync achieved"
+    hint: Run `show isis mpls ldp-sync` on pe1. `Sync not required` means `router isis core` has no `mpls ldp-sync` yet.
+  - name: "Task 1: p1 reports LDP–IGP Sync achieved on eth1 (toward pe1)"
+    node: p1
+    cmd: show isis mpls ldp-sync interface eth1
+    regex: "LDP-IGP Synchronization enabled: yes[\\s\\S]*State: Sync achieved"
+    hint: Run `show isis mpls ldp-sync` on p1; each end of a link advertises its own direction of it, so p1 needs it too.
+  - name: "Task 2: p2 reports LDP–IGP Sync achieved on eth1 (toward pe1)"
+    node: p2
+    cmd: show isis mpls ldp-sync interface eth1
+    regex: "LDP-IGP Synchronization enabled: yes[\\s\\S]*State: Sync achieved"
+    hint: Run `show isis mpls ldp-sync` on p2.
+  - name: "Task 2: pe2 reports LDP–IGP Sync achieved on eth1 (toward p1) and eth3 (toward p2)"
+    node: pe2
+    cmd: show isis mpls ldp-sync
+    regex: "(?s)^(?=.*eth1\\s+LDP-IGP Synchronization enabled: yes\\s+holddown timer in seconds: \\d+\\s+State: Sync achieved)(?=.*eth3\\s+LDP-IGP Synchronization enabled: yes\\s+holddown timer in seconds: \\d+\\s+State: Sync achieved)"
+    hint: "Run `show isis mpls ldp-sync` on pe2; both of its core interfaces should list `State: Sync achieved`."
+
+tests:
+  - name: "Ping h1 → h2 (Customer A L3VPN)"
+    node: h1
+    cmd: ping -c4 -W1 192.168.2.10
+    description: End-to-end Customer A reachability across the MPLS core.
+  - name: "Traceroute h1 → h2"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+    description: Trace h1 to h2. With every core link up, the VPN crosses pe1–p1–pe2.
+  - name: "Steady ping h1 → h2 (40 s)"
+    node: h1
+    cmd: ping -i0.2 -c200 -W1 192.168.2.10 | tail -3
+    description: Five pings a second for 40 seconds, then the loss count. Start it, then run Bounce pe1–p1 straight after.
+  - name: "Bounce pe1–p1 (down 10 s, then back up)"
+    node: pe1
+    cmd: "ip link set eth1 down && echo 'pe1 eth1 down (pe1–p1 cable pulled)...' && sleep 10; ip link set eth1 up; echo 'pe1 eth1 up again: watch IS-IS and LDP come back'"
+    description: Takes pe1's eth1 down for 10 seconds and brings it back, like pulling the pe1–p1 cable and plugging it in again (the runs in Part 4 pull it on pe1's side too). The failure moves traffic to p2; the repair is the moment this lab is about. Run it while Steady ping h1 → h2 is running.
+
+# the viewer's Experiments tab (D-12, docs/VISUALIZATION_PLAN.md §6b): loss after the repair, sync off against on
+views:
+  - runs:
+      workload: convergence
+      protocol: isis
+      note: "For Part 4, after Task 2: each run sets LDP–IGP synchronization on the four core routers from the lever, breaks pe1–p1 while h1 pings h2, repairs it once traffic is back on p2, and keeps probing after the repair until the network is back as it was. Reset puts back the finished design: synchronization on (Tasks 1 and 2)."
+      measured_on: "h1's probe to h2 (100 pings a second), the recorder's captures on every link, and every FRR router's log (IS-IS adjacencies), SPF counters, LDP and BGP sessions, routes toward h1 and h2, and pe1's and pe2's routes to each other's loopbacks (labelled or not)"
+      probe: {node: h1, dst: 192.168.2.10}
+      seconds: 45
+      settle: 6
+      after_repair: 90
+      watch_routes:
+        - {node: pe1, dst: 10.255.0.3}
+        - {node: pe2, dst: 10.255.0.1}
+      levers:
+        - id: fault
+          kind: fault
+          label: Failure
+          default: cut
+          tip: "What breaks a second into the run. It stays broken until traffic is back on the backup path through p2, then the run repairs it and keeps probing: the loss this lab is about comes after the repair."
+          choices:
+            - {value: cut, label: "Pull the pe1–p1 cable", fault: cut, link: "p1:eth1"}
+            - {value: silent, label: "pe1–p1 goes silent (carrier stays up)", fault: silent, link: "p1:eth1"}
+        - id: sync
+          label: LDP–IGP sync on the core
+          role: ldpsync
+          nodes: [pe1, p1, p2, pe2]
+          default: "on"
+          tip: "Tasks 1 and 2: `mpls ldp-sync` under `router isis core` on pe1, p1, p2 and pe2. On: when an IS-IS adjacency comes up, the router advertises that link at the maximum metric (16777214) until ldpd says label exchange on it is complete. Off: IS-IS uses the link at its normal metric as soon as the adjacency is up."
+          choices:
+            - {value: "on", label: "On (Tasks 1 and 2)"}
+            - {value: "off", label: "Off (the starting network)"}

@@ -174,7 +174,8 @@ Two classic IP tunneling protocols illustrate the design trade-off:
 
 ```figure
 type: stack
-title: A packet inside a GRE tunnel (RFC 2784), outermost header first
+title: A packet inside a GRE tunnel, outermost header first
+note: "Encapsulation from RFC 2784."
 layers:
   - {name: Outer IPv4, bytes: 20, note: "protocol 47", about: "Added by the tunnel entrance; source and destination are the tunnel endpoints"}
   - {name: GRE, bytes: 4, note: "Protocol Type 0x0800", about: "Generic Routing Encapsulation header: names the inner protocol"}
@@ -419,6 +420,76 @@ choices:
 - **Recursive tunnel loop:** adding a prefix that covers the tunnel's remote public IP causes tunnel transmit error/collision counters to climb and all tunnel traffic to stop immediately.
 - **PBR source spoofing:** because PBR trusts the packet's source IP, a host in Customer A spoofing Customer B's IP gains Customer B's exit unless ingress source-address filtering is enforced.
 
+## Seen in a running lab
+
+In `routing-vrf-lite`, r2 is an FRR router on Linux with one kernel VRF per tenant. The kernel
+shows the pieces from the Linux VRF fold: one VRF device per tenant, each bound to its own table,
+and a rule that sends lookups for VRF traffic to the `l3mdev` tables:
+
+```text
+r2# ip -d link show type vrf
+2: red: <NOARP,MASTER,UP,LOWER_UP> mtu 65575 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    ...
+    vrf table 10 addrgenmode eui64 ...
+3: blue: <NOARP,MASTER,UP,LOWER_UP> mtu 65575 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    ...
+    vrf table 20 addrgenmode eui64 ...
+4: shared: <NOARP,MASTER,UP,LOWER_UP> mtu 65575 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    ...
+    vrf table 30 addrgenmode eui64 ...
+r2# ip rule show
+0:	from all lookup local
+1000:	from all lookup [l3mdev-table]
+32766:	from all lookup main
+32767:	from all lookup default
+r2# show ip route vrf red
+...
+IPv4 unicast VRF red:
+K>* 0.0.0.0/0 [255/8192] unreachable (ICMP unreachable), weight 1, 00:00:35
+C>* 10.0.1.0/31 is directly connected, eth1.10, weight 1, 00:00:35
+L>* 10.0.1.1/32 is directly connected, eth1.10, weight 1, 00:00:35
+S>* 192.168.1.0/24 [1/0] via 10.0.1.0, eth1.10, weight 1, 00:00:35
+C>* 192.168.2.0/24 is directly connected, eth2, weight 1, 00:00:35
+L>* 192.168.2.1/32 is directly connected, eth2, weight 1, 00:00:35
+S>* 192.168.3.0/24 [1/0] is directly connected, eth4 (vrf shared), weight 1, 00:00:20
+r2# ip route show table 10
+unreachable default metric 4278198272
+...
+```
+
+Each VRF device names its table: red uses table 10, blue 20, shared 30. The rules are tried in order
+of their number, and the `l3mdev` rule at 1000 comes before `main` at 32766, so a packet that arrived
+on a VRF's interface is looked up in that VRF's table and never reaches `main`. In red's table the
+connected and static routes sit on red's own interfaces (`eth1.10`, `eth2`), and the last line is the
+route leaked in from VRF `shared` (`eth4 (vrf shared)`). The first line is the kernel's catch-all:
+an `unreachable` default, so a lookup that matches nothing in red is answered with an ICMP
+unreachable instead of falling through to another table. In the kernel it carries metric 4278198272,
+the value the kernel VRF documentation recommends; FRR reads that number's top byte as distance (255)
+and the rest as metric (8192), which is why it shows `[255/8192]`.
+
+In `routing-pbr`, the policy on r1 is a rule that runs before the main table. `ip rule show` lists
+it with its priority, its match and the table it points to:
+
+Captured after the lab's first task, which sends customer B (`192.168.3.0/24`, arriving on `eth2`)
+to the next hop `10.0.2.1`:
+
+```text
+r1# ip rule show
+0:	from all lookup local
+309:	from 192.168.3.0/24 iif eth2 lookup 10000 proto zebra
+32766:	from all lookup main
+32767:	from all lookup default
+r1# ip route show table 10000
+default nhid 31 via 10.0.2.1 dev eth4 proto 195 metric 20
+```
+
+FRR's PBR daemon turned the policy into one kernel rule at priority 309, between `local` (0) and
+`main` (32766), so it is tried first. It matches two things, the source prefix (`from 192.168.3.0/24`)
+and the ingress interface (`iif eth2`), and sends matching packets to table 10000, which FRR created
+for this policy and which holds a single default route via `10.0.2.1`. Packets from customer A, or
+from anywhere else, don't match the rule and fall through to `main`, the ordinary routing table.
+`proto zebra` marks the rule as installed by FRR.
+
 ## Check your understanding
 
 1. Two tenants both use `192.168.1.0/24` and connect through one router to a shared update server in VRF `shared`. Why does leaking both tenants into `shared` break connectivity?
@@ -458,11 +529,12 @@ choices:
 - `routing-vrf-lite`: creating VRFs, 802.1Q VRF-lite subinterfaces, management VRFs, and route leaking.
 - `routing-tunnels`: GRE for IPv4 and IPv6, IP-in-IP MTU comparison, and recursive routing failure.
 - `routing-pbr`: source-based and protocol-based PBR, tromboning, and next-hop tracking.
-- `routing-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `routing-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 
 - [Linux kernel: Virtual Routing and Forwarding (VRF)](https://docs.kernel.org/networking/vrf.html): VRF devices, the `l3mdev` rule (preference 1000, since 4.8), moving connected and local routes, the `unreachable default metric 4278198272` route; [VRF driver commit 193125dbd8eb](https://github.com/torvalds/linux/commit/193125dbd8eb) (v4.3).
+- [FRR zebra/rt_netlink.c](https://github.com/FRRouting/frr/blob/master/zebra/rt_netlink.c): for kernel routes, zebra takes the top byte of the kernel metric as the distance and the low 24 bits as the metric (Seen in a running lab).
 - [SR Linux: network instances](https://documentation.nokia.com/srlinux/25-7/books/config-basics/network-instances.html): `default`, `mgmt` and `ip-vrf` instances.
 - [RFC 4364 §4.1–§4.3](https://www.rfc-editor.org/rfc/rfc4364#section-4.1): Route Distinguishers and route targets.
 - [IEEE 802.1Q](https://standards.ieee.org/ieee/802.1Q/10323/): the VLAN tag (TPID `0x8100`, PCP, DEI, 12-bit VID).

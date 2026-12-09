@@ -126,6 +126,85 @@ simulate:
     send: [{from: ipv4, to: addr, label: "key: ip-prefix", color: "#2b8a3e"}]
 ```
 
+### What a module looks like on disk
+
+A YANG module is a text file, and reading one is easier than it looks: every statement is a keyword,
+a name and either a semicolon or a block in braces. Here is a cut-down module written for this lesson
+(not a real vendor model) that defines a list of ports:
+
+```text
+module example-ports {
+  yang-version 1.1;
+  namespace "urn:example:ports";
+  prefix ex;
+
+  import ietf-inet-types { prefix inet; }
+
+  revision 2026-12-08 { description "Written for this lesson."; }
+
+  typedef admin-state {
+    type enumeration { enum enable; enum disable; }
+  }
+
+  list port {
+    key "name";
+    leaf name { type string; }
+    leaf admin-state { type admin-state; default disable; }
+    leaf mtu { type uint16 { range "1500..9500"; } }
+    list address {
+      key "ip-prefix";
+      leaf ip-prefix { type inet:ipv4-prefix; }
+    }
+    leaf oper-state {
+      config false;
+      type enumeration { enum up; enum down; }
+    }
+  }
+}
+```
+
+Line by line, from the top:
+
+- **`namespace` and `prefix`** (RFC 7950 §7.1.3–7.1.4): the namespace is the module's globally
+  unique name; the prefix is the short form used inside files, so `ex:port` means "the `port`
+  defined by `example-ports`".
+- **`import`** (§7.1.5): borrows definitions from another module. Here it takes the type
+  `ipv4-prefix` from `ietf-inet-types`, so this module doesn't have to write its own pattern for
+  "a valid IPv4 prefix".
+- **`revision`** (§7.1.9): a dated version. A router lists the revision it implements, so a client
+  can tell which version of a model it is talking to.
+- **`typedef`** (§7.3): a named, reusable type. `admin-state` is defined once and used by any leaf.
+- **`list port` with `key "name"`**: one entry per port, named by `name`. Inside it, `mtu` only
+  accepts 1500 to 9500 (a commit with 1400 fails the range check), and the nested `address` list is
+  keyed by prefix, exactly like the path in the worked example above.
+- **`oper-state` with `config false`**: a value the router fills in; no client can write it.
+
+A path into this model reads `/ex:port[name=eth1]/address[ip-prefix=10.0.1.0/31]`: the same rules
+as the SR Linux path above, on a different module.
+
+<details class="deeper"><summary>Going deeper: grouping, augment, identity and deviation</summary>
+
+Real models are long because they reuse and extend each other. Four statements do most of that work.
+
+- **`grouping` and `uses`** (RFC 7950 §7.12–7.13): a grouping is a named block of nodes that holds no
+  data by itself; `uses` copies it in wherever it is needed. A model may define the counters once as
+  a grouping and use it under every kind of interface.
+- **`augment`** (§7.17): adds nodes into *another* module's tree from outside. This is how a module
+  for a protocol hangs its settings under a standard interface list without editing that module, and
+  why the JSON encoding prefixes augmented nodes with their own module name.
+- **`identity`** (§7.18): a value that other modules can extend. An enumeration is closed (only the
+  values listed), but a new module can derive a new identity from an existing base, the way new
+  interface types are added without changing the base model.
+- **`deviation`** (§7.20.3): a device's honest statement that it doesn't implement part of a model
+  as written: a node `not-supported`, a narrower range, a different default. It lives in a separate
+  module the device publishes, so clients can read it (see "how a client learns which models a
+  router has" below).
+
+There is also **`feature`** (§7.20.1): an optional part of a module that a server declares it
+supports or not, so a model can contain parts that not every device implements.
+
+</details>
+
 ```quiz
 question: "Which YANG node holds a single typed value?"
 choices:
@@ -251,6 +330,36 @@ Even after a commit succeeds, `intended` and `operational` (`state`) can differ 
 - **Protocol convergence.** You configure a BGP neighbor in `running`, but `operational` shows `session-state: active` until the remote peer completes the Transmission Control Protocol (TCP) handshake.
 
 That separation is why automation follows a strict two-step rule: **write to `running`, verify against `operational` (`state`)**.
+
+<details class="deeper"><summary>Going deeper: where each value in operational came from, and how the protocols name the datastores</summary>
+
+`operational` holds configuration from more than one source, so RFC 8342 §5.3.4 lets a server tag
+each configuration value with its **origin**. The standard origins are:
+
+| Origin | Meaning | Example |
+|---|---|---|
+| `intended` | from the configuration you committed | the description you set |
+| `dynamic` | from a dynamic configuration datastore | values written by a controller into a separate datastore |
+| `system` | supplied by the device itself | an always-present loopback, interfaces created for the hardware present |
+| `learned` | learned through a protocol | a value negotiated on the link, a setting received from the Dynamic Host Configuration Protocol (DHCP) |
+| `default` | the model's default, because nothing else set it | an MTU nobody configured |
+| `unknown` | the device can't tell | |
+
+That answers a question operators ask all the time: "is this value here because someone configured
+it, or because the box chose it?"
+
+The protocols name datastores explicitly. With the Network Configuration Protocol (NETCONF), RFC
+6241, a client edits `candidate` with `<edit-config>`, checks it with `<validate>`, and applies it
+with `<commit>`; `<lock>` (§7.5) gives one session the datastore alone, the exclusive-candidate idea
+from the next section. The NMDA update of NETCONF (RFC 8526 §3.1) adds `<get-data>` and
+`<edit-data>`, which take the name of any datastore, `operational` included for reads.
+
+One NETCONF feature is worth knowing for safe changes: the **confirmed commit** (RFC 6241 §8.4). The
+client commits with `<confirmed>`, and the server rolls the change back by itself unless a second,
+confirming commit arrives within the timeout, 600 seconds by default. If the change cuts off the
+management session, nobody can confirm, and the router undoes it.
+
+</details>
 
 ```show
 title: Intended says up, operational says down
@@ -416,6 +525,121 @@ choices:
     why: "config false leaves can't be in a candidate at all."
 ```
 
+## Seen in a running lab
+
+`auto-yang` shows each idea of this lesson on SR Linux router `r1`.
+
+**Running against state.** After Part 1's commit, the same interface read from two datastores: the
+`running` JSON holds only what was configured, while `state` adds the `config false` leaves the
+router fills in, such as `oper-state` and the statistics container:
+
+```text
+r1# info from running interface ethernet-1/1 | as json
+{
+  "name": "ethernet-1/1",
+  "description": "primary-to-r2",
+  "admin-state": "enable",
+  "subinterface": [
+    {
+      "index": 0,
+      "ipv4": {
+        "admin-state": "enable",
+        "address": [
+          {
+            "ip-prefix": "10.0.1.0/31"
+          }
+        ]
+      }
+    }
+  ]
+}
+```
+
+```text
+r1# info from state interface ethernet-1/1 | as json
+{
+  "name": "ethernet-1/1",
+  "description": "primary-to-r2",
+  "admin-state": "enable",
+  "mtu": 9232,
+  "loopback-mode": "none",
+  "ifindex": 16382,
+  "oper-state": "up",
+  "last-change": "2026-12-09T05:12:30.964Z (31 seconds ago)",
+...
+  "statistics": {
+    "in-packets": "10",
+    "in-octets": "953",
+...
+    "out-packets": "9",
+    "out-octets": "1035",
+...
+    "carrier-transitions": "1"
+  },
+...
+  "subinterface": [
+    {
+      "index": 0,
+      "type": "routed",
+      "admin-state": "enable",
+      "ip-mtu": 1500,
+      "name": "ethernet-1/1.0",
+      "ifindex": 1,
+      "oper-state": "up",
+...
+      "ipv4": {
+        "admin-state": "enable",
+        "allow-directed-broadcast": false,
+        "address": [
+          {
+            "ip-prefix": "10.0.1.0/31",
+            "origin": "static",
+            "primary": [null],
+            "status": "preferred"
+          }
+        ],
+...
+```
+
+`running` holds exactly what was configured: the new description, `admin-state`, and the one
+address, keyed by `ip-prefix`. The `state` reply for the same path was 196 lines long. It repeats
+those leaves and adds two kinds of others: configuration leaves at their default values, which
+nobody set (`mtu 9232`, `loopback-mode`, `ip-mtu 1500`), and `config false` leaves only the router
+can fill in: `ifindex`, `oper-state`, `last-change`, the `statistics` counters, and the address's
+`origin` and `status`. Numbers such as the counters come back as strings, because YANG's 64-bit
+integer types are encoded as strings in JSON.
+
+**A leafref refusing a commit.** Part 3's broken candidate, binding the missing `ethernet-1/9.0`,
+fails `commit validate` and names the path it couldn't resolve:
+
+```text
+r1# enter candidate
+r1# set / interface lo0 description will-not-commit
+r1# set / network-instance default interface ethernet-1/9.0
+r1# diff
+      network-instance default {
++         interface ethernet-1/9.0 {
++         }
++     }
++     interface lo0 {
++         description will-not-commit
+      }
+r1# commit validate
+At line 5: Error in /network-instance[name=default]/interface[name=ethernet-1/9.0]:
+    subinterface ethernet-1/9.0 not found
+Error: Validate failed
+r1# discard now
+All changes have been discarded. Leaving candidate mode.
+```
+
+`diff` compares the candidate with `running`: `+` lines are new. Both changes look harmless in the
+diff, because the diff is only text. `commit validate` runs the YANG checks on the whole candidate
+and the `leafref` from `network-instance` to an existing subinterface fails, so the transaction
+fails as a whole: `info from running interface lo0` afterwards returns nothing, though the
+description on its own was valid. We sent the six commands as one block, so
+`At line 5` points at the fifth line, `commit validate`. The candidate in this lab is shared: until `discard now`, the two
+uncommitted changes stay in it for the next session that enters candidate mode.
+
 ## Check your understanding
 
 1. A YANG list `address` holds IPv4 prefixes on a subinterface, with `ip-prefix` as its key. Why must every configuration list in YANG define a key?
@@ -463,5 +687,11 @@ choices:
 - [RFC 7950 §7.5.3, §7.21.5, §8.3.3, §9.9, §10.1.1, §10.3.1](https://www.rfc-editor.org/rfc/rfc7950): `must`, `when`, validation of the whole datastore, `leafref`, and the `current()` and `deref()` XPath functions.
 - [RFC 8342 §5.1.1–§5.1.4, §5.3](https://www.rfc-editor.org/rfc/rfc8342#section-5): NMDA datastores; `<intended>` is read-only; §5.3.2 missing resources.
 - [RFC 8525](https://www.rfc-editor.org/rfc/rfc8525): YANG library.
+- [RFC 7950 §7.1.3–7.1.9, §7.3, §7.12–7.13, §7.17, §7.18, §7.20.1, §7.20.3](https://www.rfc-editor.org/rfc/rfc7950#section-7): namespace, prefix, import, revision, typedef, grouping and uses, augment, identity, feature and deviation (What a module looks like).
+- [RFC 6991](https://www.rfc-editor.org/rfc/rfc6991): `ietf-inet-types`, home of the `ipv4-prefix` type used in the example module.
+- [RFC 8343](https://www.rfc-editor.org/rfc/rfc8343): `ietf-interfaces`; the interface `type` leaf is an `identityref` with base `interface-type`.
+- [RFC 8342 §5.3.4](https://www.rfc-editor.org/rfc/rfc8342#section-5.3.4): origin annotations in `<operational>`: intended, dynamic, system, learned, default, unknown.
+- [RFC 6241 §7.5, §8.3, §8.4](https://www.rfc-editor.org/rfc/rfc6241#section-8.4): NETCONF `<lock>`, the candidate capability with `<commit>`, and confirmed commit with its 600-second default timeout.
+- [RFC 8526 §3.1](https://www.rfc-editor.org/rfc/rfc8526#section-3.1): NMDA operations `<get-data>` and `<edit-data>`.
 - [OpenConfig gNMI Specification §3.2](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): Capabilities (supported models and encodings).
 - [SR Linux data center fabric blueprint: Fabric management (community guide, not Nokia documentation)](https://jerrodgerth.github.io/dc-blueprint/mgmt/mgmt-cli): YANG validation followed by application validation at commit.

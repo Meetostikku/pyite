@@ -67,7 +67,8 @@ simulate:
 
 ```figure
 type: header
-title: "TLV 10 Authentication, HMAC-MD5 (RFC 5304 §2)"
+title: "TLV 10 Authentication, HMAC-MD5"
+note: "Layout from RFC 5304 §2."
 fields:
   - {name: "Type", bits: 8, value: "10"}
   - {name: "Length", bits: 8, value: "17", about: "Bytes that follow: 1 for the type plus 16 for the digest"}

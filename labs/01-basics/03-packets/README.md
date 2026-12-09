@@ -39,7 +39,8 @@ inside it so the receiver knows how to decode the next layer:
 
 ```figure
 type: header
-title: Ethernet II frame (IEEE 802.3)
+title: Ethernet II frame
+note: "Layout from IEEE 802.3."
 fields:
   - {name: Destination MAC, bytes: 6, about: "Hardware address of the next interface on this wire"}
   - {name: Source MAC, bytes: 6, about: "Hardware address of the interface sending the frame"}
@@ -74,7 +75,8 @@ most in this lab:
 
 ```figure
 type: header
-title: IPv4 header without options (RFC 791)
+title: IPv4 header without options
+note: "Layout from RFC 791."
 fields:
   - {name: Version, bits: 4, value: 4, about: "IP version"}
   - {name: Internet Header Length, short: IHL, bits: 4, value: 5, about: "Header size in 32-bit words: 5 means 20 bytes"}
@@ -207,7 +209,8 @@ the protocol number everywhere.
 
 ```figure
 type: header
-title: IPv4 header without options (RFC 791)
+title: IPv4 header without options
+note: "Layout from RFC 791."
 fields:
   - {name: Version, bits: 4, value: 4, about: "IP version"}
   - {name: Internet Header Length, short: IHL, bits: 4, value: 5, about: "Header size in 32-bit words: 5 means 20 bytes"}
@@ -839,7 +842,7 @@ Some firewalls block all ICMP "to be safe". Then the big packet is dropped *and*
 explaining why is dropped too. Small things like pings and the TCP handshake work, but large
 transfers hang. This is a real, well-documented failure called a **PMTU black hole**: Request for Comments (RFC) 2923
 describes it, and it's a classic cause of "the website loads, but the download stalls" over Virtual Private Networks (VPNs).
-A later lab, `tshoot-mtu-blackholes`, breaks a network this way on purpose.
+A later lab, `tshoot-mtu-blackholes`, has you track down stalled transfers like these yourself.
 
 ```show
 title: The same path with ICMP blocked

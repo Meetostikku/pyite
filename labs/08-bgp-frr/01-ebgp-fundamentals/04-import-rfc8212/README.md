@@ -27,7 +27,7 @@ flowchart LR
 When you attach route-map `import-as65002` inbound on `r1`, follow what happens step by step to `192.168.2.0/24`:
 
 1. **In-memory re-evaluation:** Because `soft-reconfiguration inbound` (from the previous lab) keeps raw received routes in `Adj-RIB-In`, attaching a new inbound route-map re-evaluates them immediately without dropping Transmission Control Protocol (TCP) or requesting a `ROUTE-REFRESH` (RFC 2918) from `r2`. (Older routers that discarded rejected routes on arrival had to send `ROUTE-REFRESH` — or tear down TCP — to recover them.)
-2. **Sequence matching:** `192.168.2.0/24` matches sequence 10 (prefix-list `from-as65002`, an exact match) and is permitted. A more-specific `/25` or an unexpected prefix would miss it and hit the route-map's implicit deny.
+2. **Sequence matching:** `192.168.2.0/24` matches sequence 20 of prefix-list `from-as65002` (an exact match), so route-map sequence 10 permits it. A more-specific `/25` or an unexpected prefix would miss it and hit the route-map's implicit deny.
 3. **Best-path and `Loc-RIB`:** Accepted routes enter `Loc-RIB` and are marked `*>` (valid, best).
 4. **Route preference and next-hop resolution:** `Loc-RIB` submits `192.168.2.0/24` to the main route table, where FRR's `zebra` compares it against static and Interior Gateway Protocol (IGP) routes by **administrative distance**: `20` for eBGP and `200` for Internal BGP (iBGP) (SR Linux calls it route preference and uses `170` for both). Because `NEXT_HOP 10.0.12.1` resolves directly over `eth1`, `zebra` programs the route into the Linux kernel's Forwarding Information Base (FIB).
 
@@ -41,9 +41,11 @@ Remember that Border Gateway Protocol (BGP) is strictly a **control-plane** prot
 
 ## RFC 8212 default-deny and end-to-end forwarding
 
-For over twenty years, most routers defaulted to "accept and advertise everything" on External Border Gateway Protocol (eBGP) sessions with no policy attached. Missing inbound filters still cause major outages: on June 24, 2019, a small corporate network (AS 396531) leaked thousands of more-specific `/24` routes to Verizon (AS 701). Because Verizon did not filter them on ingress, it propagated them globally and pulled traffic for Cloudflare, Amazon, and other major services down a tiny corporate link for roughly two hours.
+Many routers have long sent and accepted every route on External Border Gateway Protocol (eBGP) sessions with no policy attached; RFC 8212 §1 traces the habit to "the early days of the Internet", when operators were permissive so that all networks could reach each other.
 
-**RFC 8212** changed the rule in 2017: on any eBGP session without an explicit import policy, routes in `Adj-RIB-In` **must not** enter `Loc-RIB`. Inspect `r1`'s route counters right now to see it in action:
+Missing inbound filters still cause major outages. On 24 June 2019 a Pennsylvania Internet provider, DQE Communications (AS 33154), ran a "BGP optimizer" that split routes it learned into more-specifics for internal traffic steering; Cloudflare's `104.20.0.0/20`, for example, became `104.20.0.0/21` and `104.20.8.0/21`. Those routes reached its customer Allegheny Technologies (AS 396531), which passed them to its other transit provider, Verizon (AS 701). Verizon accepted them and passed them on to the whole Internet. Because a more-specific route always wins in forwarding, traffic for services such as Amazon, Linode and Cloudflare was pulled toward those small networks; Cloudflare lost about 15% of its global traffic at the worst point. Filters on import at either of the two hops that accepted them would have stopped it.
+
+**RFC 8212** changed the rule in 2017. Its §3 adds to the BGP decision process: routes in an `Adj-RIB-In` from an eBGP peer "shall not be considered eligible in the Decision Process if no explicit Import Policy has been applied" (capitals in the original), so they never reach `Loc-RIB`. The same section says no routes go into an eBGP peer's `Adj-RIB-Out` without an explicit export policy, which is the half you met in the previous lab. Inspect `r1`'s route counters right now to see it in action:
 
 ```on:r1
 show bgp summary
@@ -56,7 +58,10 @@ Neighbor        V         AS   MsgRcvd   MsgSent   TblVer  InQ OutQ  Up/Down Sta
 ```
 
 Both prefixes arrived from `r2` (they're in `received-routes`), and FRR's default
-`bgp ebgp-requires-policy` blocked both before `Loc-RIB`: `(Policy)` instead of a count.
+`bgp ebgp-requires-policy` blocked both before `Loc-RIB`: `(Policy)` instead of a count. `r1`'s
+BGP table, `show bgp ipv4 unicast`, lists only its own four routes, and `show bgp neighbors
+10.0.12.1` sums it up as `0 accepted, 2 sent prefixes`: `r1` sends because it has an export policy
+from the previous lab, and accepts nothing because it has no import policy yet.
 
 Step through why the routes stop, and what the import policy you're about to write will change:
 
@@ -158,8 +163,10 @@ followed by the `ORIGIN` code. In the routing table, `B` is the source (BGP), `>
 selected route, and `*` means it's installed in the kernel's FIB; `[20/0]` is the administrative
 distance (`20` for eBGP) and the metric. `show bgp neighbors 10.0.12.1` now lists both
 `Route map for incoming advertisements is *import-as65002` and the outgoing `*export-local`, and
-its `Route Refresh` count hasn't moved: `r1` re-read its own `Adj-RIB-In` copy instead of asking
-`r2` to send everything again.
+its `Route Refresh` count hasn't moved (`3` sent, `3` received, left over from the lab's setup,
+before and after): `r1` re-read its own `Adj-RIB-In` copy instead of asking `r2` to send everything
+again. A capture on `r1`'s `eth1` across the commit agreed: nothing but `KEEPALIVE`s, one each way
+every 3 seconds, and no `UPDATE` or `ROUTE-REFRESH`.
 
 Now test end-to-end Internet Control Message Protocol (ICMP) forwarding from **Tests** (**Traceroute h1 → h2** and **Traceroute h2 → h1**), or directly on `h1`:
 
@@ -186,7 +193,34 @@ simulate:
 
 ### What happened
 
-Attaching `import-as65002` made FRR re-evaluate the routes already sitting in its `Adj-RIB-In` copy without dropping Transmission Control Protocol (TCP) or sending a `ROUTE_REFRESH`. Both prefixes matched sequence 10, entered `Loc-RIB` (`PfxRcd 2`), resolved `NEXT_HOP 10.0.12.1` to `eth1`, and were programmed into the kernel's Forwarding Information Base (FIB). Without `soft-reconfiguration inbound`, FRR would have sent `r2` a `ROUTE_REFRESH` to get the routes again.
+Attaching `import-as65002` made FRR re-evaluate the routes already sitting in its `Adj-RIB-In` copy without dropping Transmission Control Protocol (TCP) or sending a `ROUTE-REFRESH`. Both prefixes matched prefix-list `from-as65002` (sequences 10 and 20), so route-map sequence 10 permitted them; both entered `Loc-RIB` (`PfxRcd 2`), resolved `NEXT_HOP 10.0.12.1` to `eth1`, and were programmed into the kernel's Forwarding Information Base (FIB).
+
+**Without the stored copy.** We tried it on `r2`: `no neighbor ebgp soft-reconfiguration inbound`, then attached `import-as65001` while capturing on `r2`'s `eth1`. This time `r2` had nothing to re-read, so it asked. It sent one 23-byte `ROUTE-REFRESH` for IPv4 unicast, and `r1` answered at once with a `ROUTE-REFRESH` of subtype 1, its two `UPDATE`s (`10.255.0.1/32`, `192.168.1.0/24`), and a `ROUTE-REFRESH` of subtype 2. Those two are Enhanced Route Refresh markers (RFC 7313 §3.2), Beginning and End of Route Refresh: both routers advertise the capability (`Enhanced Route Refresh: advertised and received` in `show bgp neighbors`), so `r1` brackets the resend and `r2` can tell when it has everything. The session stayed up; only the routes were sent again.
+
+```figure
+type: header
+title: "ROUTE-REFRESH from r2 for IPv4 unicast, 23 bytes"
+note: "Layout from RFC 2918 §3 and RFC 7313 §3.2."
+fields:
+  - {name: Marker, bits: 128, value: "all ones", about: "Every BGP message starts with 16 bytes of 0xff"}
+  - {name: Length, bits: 16, value: 23, about: "The whole message, header included"}
+  - {name: Type, bits: 8, value: "5 (ROUTE-REFRESH)", highlight: true}
+  - {name: AFI, bits: 16, value: "1 (IPv4)"}
+  - {name: Subtype, bits: 8, value: "0 (request)", highlight: true, about: "RFC 2918's Reserved byte; RFC 7313 uses it: 1 = BoRR, 2 = EoRR"}
+  - {name: SAFI, bits: 8, value: "1 (unicast)"}
+```
+
+```show
+title: r1's BGP session to r2
+text: Live. Keep this card active while you attach the import policy on r1. With soft-reconfiguration inbound only KEEPALIVEs cross; on a router without it, you would see ROUTE-REFRESH and UPDATEs.
+live:
+  link: r1:eth1
+  filter: tcp port 179
+  label: BGP
+  color: "#1c7ed6"
+```
+
+**What the filter does to a surprise.** We then made `r2` advertise one more route, `192.168.2.128/25`, a more-specific inside its own LAN. On `r1`, `received-routes` listed three routes and ended `Total number of prefixes 3 (1 filtered)`; `show bgp ipv4 unicast neighbors 10.0.12.1 routes`, the accepted ones, listed two; `PfxRcd` stayed `2`; and `h1`'s traceroute to `h2` still went `192.168.1.1`, `10.0.12.1`, `192.168.2.10`. The `/25` matched neither sequence of `from-as65002`, an exact-match list, and fell to the route-map's implicit deny. In `received-routes` it still shows `*>`: that listing is the raw `Adj-RIB-In`, before policy, so the flags there don't mean it was used.
 
 BGP is strictly a control-plane protocol: it never encapsulates user packets. Once both routers resolved the remote LAN's `NEXT_HOP` into their FIBs, `h1`'s packets crossed `r1 → r2 → h2` and `h2`'s replies returned along `r2 → r1 → h1`.
 
@@ -265,7 +299,7 @@ question: "Why did `r1` not need to ask `r2` to resend its routes after you atta
 choices:
   - text: "`soft-reconfiguration inbound` kept an unfiltered copy of `r2`'s routes, so `r1` could re-run the policy locally"
     correct: true
-    why: "That's why the Route Refresh counter didn't move. Without the stored copy, FRR would send a ROUTE_REFRESH to get the routes again."
+    why: "That's why the Route Refresh counter didn't move. Without the stored copy, FRR would send a ROUTE-REFRESH to get the routes again."
   - text: "BGP resends every route every 60 seconds"
     why: "BGP never refreshes routes on a timer; it sends an UPDATE only when something changes."
   - text: "Attaching a route-map resets the session"
@@ -277,7 +311,7 @@ question: "Why is turning off `bgp ebgp-requires-policy` a poor fix at a real In
 choices:
   - text: "The router would accept whatever the neighbor sends, including leaked or hijacked routes"
     correct: true
-    why: "That's how the 2019 Verizon leak spread: no import filter, so thousands of bogus more-specific routes were accepted and passed on."
+    why: "That's how the 2019 Verizon leak spread: more-specific routes nobody should have accepted were accepted on import and passed on."
   - text: "The session would stop coming up"
     why: "The session is Established either way; the setting only decides whether routes are exchanged without a policy."
   - text: "It would only affect IPv6"
@@ -306,9 +340,12 @@ labctl check bgp-ebgp-fundamentals-import-rfc8212-frr
 
 ## Reference
 
-- [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212): Default External BGP (EBGP) Route Propagation Behavior without Policies
+- [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212): Default External BGP (EBGP) Route Propagation Behavior without Policies; §1 (history), §3 (import and export rules)
+- [RFC 2918 §3](https://www.rfc-editor.org/rfc/rfc2918#section-3) and [RFC 7313 §3.2](https://www.rfc-editor.org/rfc/rfc7313#section-3.2): the `ROUTE-REFRESH` message and its BoRR/EoRR subtypes (the figure)
+- [FRR 10.4 source, lib/frrdistance.h](https://github.com/FRRouting/frr/blob/stable/10.4/lib/frrdistance.h): default distances eBGP 20, iBGP 200
+- Live output from this lab (FRR 10.4.1): `(Policy)` and `0 accepted, 2 sent prefixes` before Task 1, the KEEPALIVE-only capture and Route Refresh counters, the refresh exchange without soft reconfiguration, and the filtered `/25`
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `bgp ebgp-requires-policy`, `soft-reconfiguration inbound` and route-maps
-- Cloudflare, [How Verizon and a BGP Optimizer Knocked Large Parts of the Internet Offline Today](https://blog.cloudflare.com/how-verizon-and-a-bgp-optimizer-knocked-large-parts-of-the-internet-offline-today/) (June 2019): missing inbound filter route leak incident
+- Cloudflare, [How Verizon and a BGP Optimizer Knocked Large Parts of the Internet Offline Today](https://blog.cloudflare.com/how-verizon-and-a-bgp-optimizer-knocked-large-parts-of-the-internet-offline-today/) (24 June 2019): AS 33154's optimizer more-specifics, leaked via AS 396531 to AS 701; Amazon, Linode, Cloudflare affected; about 15% of Cloudflare's traffic
 - [RFC 7454 §6.1.3](https://www.rfc-editor.org/rfc/rfc7454#section-6.1.3): BGP operations and security, prefix and AS-path filtering guidance, /24 and /48 practice (Going deeper)
 - [RFC 4271 §6.3](https://www.rfc-editor.org/rfc/rfc4271#section-6.3): optional first-AS check (Going deeper)
 - [FRR documentation: Next-Hop Tracking](https://docs.frrouting.org/en/latest/zebra.html): zebra tracks BGP next hops (Going deeper)

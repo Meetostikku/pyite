@@ -53,9 +53,13 @@ simulate:
 
 ### How 5-tuple hashing preserves packet order
 
-Once both `spine1` and `spine2` enter the FIB, the leaf does not round-robin individual packets across them—that would deliver packets out of order whenever one spine's queue was slightly deeper than the other, triggering Transmission Control Protocol (TCP) fast retransmits and collapsing throughput. Instead, the leaf hashes each packet's **5-tuple** (source Internet Protocol (IP), destination IP, IP protocol, source port, destination port) modulo the number of active uplinks.
+Once both `spine1` and `spine2` enter the FIB, the leaf does not round-robin individual packets across them—that would deliver packets out of order whenever one spine's queue was slightly deeper than the other, triggering Transmission Control Protocol (TCP) fast retransmits and collapsing throughput. Instead, the leaf computes a hash for each packet, a number that is the same for every packet of one flow, and uses it to pick one member of the group. The classic input is the packet's **5-tuple** (source Internet Protocol (IP), destination IP, IP protocol, source port, destination port).
 
-Consider two parallel `iperf3` flows from `h1` (`192.168.1.10`) to `h2` (`192.168.2.10`) on TCP port `5201`. Flow A uses ephemeral source port `50001` and hashes to bucket `0` (`eth1` → `spine1`); Flow B uses source port `50002` and hashes to bucket `1` (`eth2` → `spine2`). Every packet of Flow A arrives in order via `spine1`, while Flow B runs concurrently via `spine2`. In multi-stage fabrics, each switch also mixes a unique local **hash seed** into the calculation so downstream switches do not suffer **hash polarization**, where identical hash functions map every flow onto the same subset of links.
+Linux doesn't take the hash "modulo the number of uplinks". It uses **hash-threshold**: the 31-bit hash space is cut into one region per next hop, sized by weight, and a packet goes to the next hop whose region its hash falls in. With two next hops of `weight 1`, the lower half of the space is the first next hop and the upper half the second (`fib_rebalance` in `net/ipv4/fib_semantics.c` sets each next hop's upper bound; `nexthop_select_path_hthr` in `net/ipv4/nexthop.c` walks them). The benefit over modulo: when a next hop is removed, only the flows in its region move.
+
+Consider two parallel `iperf3` flows from `h1` (`192.168.1.10`) to `h2` (`192.168.2.10`) on TCP port `5201`, identical except for the source port: Flow A uses `50001`, Flow B `50002`. Their hashes differ, so the leaf may send A via `eth1` (`spine1`) and B via `eth2` (`spine2`). Every packet of Flow A then arrives in order via its spine, while Flow B runs concurrently via the other. "May" is the honest word: two different flows land on the same spine half the time.
+
+In multi-stage fabrics, operators also give each switch its own **hash seed**, a number mixed into the calculation, so that switches in a row don't make identical choices: **hash polarization**, where every switch maps the same flows onto the same subset of links. Linux mixes in a secret it picks at random once per boot (`hashrnd` in `net/core/flow_dissector.c`). Newer kernels let you set it with `net.ipv4.fib_multipath_hash_seed` (default `0`, random); the lab virtual machine's (VM's) kernel 6.8 has no such setting, and since every container shares that one kernel, all four FRR nodes here share one secret.
 
 <details class="deeper"><summary>Going deeper: the corner cases of flow hashing</summary>
 
@@ -67,7 +71,11 @@ Consider two parallel `iperf3` flows from `h1` (`192.168.1.10`) to `h2` (`192.16
 
 </details>
 
-FRR installs the routes; the Linux kernel forwards the packets and does the hashing. Out of the box Linux hashes on the **addresses only** (`net.ipv4.fib_multipath_hash_policy = 0`), so every flow between the same two hosts would pick the same spine. This lab's leaves start with policy `1`, which adds the protocol and ports: the 5-tuple hash described above.
+FRR installs the routes; the Linux kernel forwards the packets and does the hashing. Out of the box Linux hashes on the **addresses only** (`net.ipv4.fib_multipath_hash_policy = 0`, "Layer 3" in the kernel documentation), so every flow between the same two hosts would pick the same spine. This lab's leaves start with policy `1`, "Layer 4", set in `series.yaml` with `sysctl -w net.ipv4.fib_multipath_hash_policy=1`: `sysctl net.ipv4.fib_multipath_hash_policy` on `leaf1` prints `1`.
+
+Policy `1` has a shortcut worth knowing. For a packet being forwarded, the kernel first asks whether the packet already carries a layer 4 hash, and if it does, uses that instead of computing a 5-tuple hash ("short-circuit if we already have L4 hash present", `fib_multipath_hash` in `net/ipv4/route.c`). Packets from a local socket do carry one: the socket picks a random number when it is created (`sk_set_txhash`, `include/net/sock.h`) and stamps it on every packet it sends.
+
+Here `h1` is a container joined to `leaf1` by a virtual Ethernet (veth) pair on the same kernel, and the stamp survives the crossing. So in this lab each flow's spine is decided by the coin `h1`'s socket tossed, not by its ports: the same flow always uses the same spine, but which one is random. The stamp is the kernel's own note on the packet, not a header field, so it never crosses a real cable: a leaf with a physical link to its host hashes what it can read in the headers.
 
 ```show
 title: The kernel's hash policy decides how flows spread
@@ -78,19 +86,19 @@ simulate:
       - {path: [h1, leaf1, spine1, leaf2, h2], label: "A · addrs only", color: "#e8590c"}
       - {path: [h1, leaf1, spine1, leaf2, h2], label: "B · addrs only", color: "#c2255c", at: 0.4}
     ports: {leaf1:eth2: {text: idle, tone: warn}}
-  - caption: With policy 1, the leaves in this lab, the protocol and ports are hashed too. Source port 50001 lands in bucket 0, spine1.
+  - caption: With policy 1, the leaves in this lab, the protocol and ports are hashed too (or, for a packet that already carries a hash, that hash is used). Here, as an example, source port 50001 lands in the first half of the hash space, spine1.
     ports: {leaf1:eth2: null}
     send: [{path: [h1, leaf1, spine1, leaf2, h2], label: "A · sport 50001 · b0", color: "#e8590c"}]
-  - caption: Source port 50002 lands in bucket 1, spine2. Each flow stays on one path, in order, while the two flows use both spines.
+  - caption: Source port 50002 lands in the second half, spine2. Each flow stays on one path, in order, while the two flows use both spines.
     send: [{path: [h1, leaf1, spine2, leaf2, h2], label: "B · sport 50002 · b1", color: "#c2255c"}]
 ```
 
 ```mermaid
 flowchart TD
-  P["Packet 5-tuple<br/>src IP, dst IP, protocol,<br/>src port, dst port"] --> H["Hash function<br/>+ per-switch seed"]
-  H --> B["Hash mod 2"]
-  B -->|bucket 0| S1["spine1"]
-  B -->|bucket 1| S2["spine2"]
+  P["Packet 5-tuple<br/>src IP, dst IP, protocol,<br/>src port, dst port"] --> H["Hash function<br/>+ secret seed"]
+  H --> B["Which half of the<br/>hash space?"]
+  B -->|lower half| S1["spine1"]
+  B -->|upper half| S2["spine2"]
 ```
 
 ### Reading the `show` output in this lab
@@ -104,7 +112,7 @@ In `show ip route 192.168.2.0/24`:
 | `Known via "bgp"` | Protocol that owns the active route |
 | `distance 20` | Administrative distance (`20` for eBGP on FRR; lower is preferred when two protocols offer the same prefix) |
 | `* 10.0.1.1, via eth1` | One next hop: the neighbor address and outgoing interface; `*` means installed in the FIB |
-| `weight 1` | Share of the hash buckets this next hop gets; equal weights mean an even split |
+| `weight 1` | Share of the hash space this next hop gets; equal weights mean an even split of flows |
 
 Two `*` lines confirm active ECMP.
 
@@ -231,10 +239,10 @@ Routing entry for 192.168.2.0/24
   * 10.0.2.1, via eth2, weight 1
 ```
 
-`spine1` is still the `best` path (it is the one `leaf1` advertises onward), but both paths are now `multipath` and both reach the kernel. Run **Multi-flow ECMP test h1 → h2 (4 flows, 5 s)** from **Tests** (or below):
+`spine1` is still the `best` path (it is the one `leaf1` advertises onward), but both paths are now `multipath` and both reach the kernel. Run **Multi-flow ECMP test h1 → h2 (8 flows, 5 s)** from **Tests** (or below):
 
 ```bash on:h1
-iperf3 -c 192.168.2.10 -b 5M -P 4 -t 5
+iperf3 -c 192.168.2.10 -b 5M -P 8 -t 5
 ```
 
 Check `leaf1`'s uplink counters to confirm both `eth1` (`spine1`) and `eth2` (`spine2`) forwarded packets:
@@ -249,17 +257,34 @@ After the five-second test (trimmed to the transmit counters):
 ```text
 eth1: ... mtu 9500 ...
     TX:  bytes packets errors dropped carrier collsns
-       9510179    1057      0       0       0       0
+       9510101    1059      0       0       0       0
 eth2: ... mtu 9500 ...
     TX:  bytes packets errors dropped carrier collsns
-       3175448     388      0       0       0       0
+      15849013    1753      0       0       0       0
 ```
 
-Before the test both counters stood under 5,000 bytes, so both uplinks carried `iperf3` data. The split is rarely even: four flows into two hash buckets landed three on `spine1` and one on `spine2` in this run. ECMP balances flows, not bytes, so it evens out only with many flows.
+Both uplinks carried `iperf3` data in this run (three streams' worth on `eth1`, five on `eth2`), but don't expect an even split every time. We ran the test twenty times and counted the packets each uplink sent (the `TX` `packets` counter, read before and after). Each stream is about 340 packets: the leaves use a 9500-byte maximum transmission unit (MTU), so the packets are large.
+
+| Split `eth1` : `eth2` | Runs (of 20) | Example counters |
+|---|---|---|
+| 4 : 4 | 7 | `+1382` / `+1366` |
+| 5 : 3 or 3 : 5 | 12 | `+1023` / `+1721` |
+| 6 : 2 or 2 : 6 | 1 | `+2064` / `+684` |
+| 7 : 1, 8 : 0 or the reverse | 0 | |
+
+Each stream is a coin toss, so eight streams give an even split 70 times in 256, and all eight on one side only 2 times in 256 (with four streams it was 2 times in 16, which is why this test runs eight). If a run ever shows one uplink at about zero, run the test again; it is not a fault. ECMP balances flows, not bytes, and it evens out only with many flows. (The traffic budget allows eight `iperf3` streams only in tests that demonstrate ECMP, like this one; four elsewhere.)
+
+**Why not pick the ports?** On the SR Linux version of this lab, TCP's ephemeral source ports, which Linux hands out all-even first, made every stream hash to one spine, and fixed UDP ports cured it. Here neither matters, because of the policy `1` shortcut in Concepts: each stream's spine comes from its socket's random hash. Asking the kernel what it would do with a given 5-tuple shows the difference:
+
+```bash on:leaf1
+ip route get 192.168.2.10 from 192.168.1.10 iif eth3 ipproto udp sport 50001 dport 5201
+```
+
+`ip route get` asks about a made-up packet that carries no socket hash, so the kernel computes the 5-tuple hash. In our run it answered `dev eth2` for each of UDP ports `50001` to `50004`. Then `iperf3 -u -c 192.168.2.10 -b 5M -P 4 -t 5 --cport 50001` on `h1`, four UDP streams on exactly those ports, split `+664` / `+678` (2 : 2), and the same command straight after split `+332` / `+1010` (1 : 3). Same ports, different paths: the real packets carried their sockets' hashes. The answers from `ip route get` (and which spine wins) also change after a redeploy, because the order of next hops in the group can change.
 
 ### What happened
 
-With only `maximum-paths 2`, `leaf1` stayed at one next hop (`eth1`), because `65001 65102` and `65002 65102` start with different ASNs. Enabling `bgp bestpath as-path multipath-relax` marked both paths `multipath` and installed `eth1` and `eth2` into the FIB, and the 4-stream `iperf3` test hashed flows across both spines.
+With only `maximum-paths 2`, `leaf1` stayed at one next hop (`eth1`), because `65001 65102` and `65002 65102` start with different ASNs. Enabling `bgp bestpath as-path multipath-relax` marked both paths `multipath` and installed `eth1` and `eth2` into the FIB. The 8-stream `iperf3` test then put each stream on one spine, some on each in every one of our runs, with each stream's spine chosen by its socket's random hash.
 
 <details class="deeper"><summary>Going deeper: multipath-relax defaults across platforms</summary>
 
@@ -280,12 +305,12 @@ choices:
 ```
 
 ```quiz
-question: "Multipath relax is on, but every node used `fib_multipath_hash_policy = 0`. What would the 4-stream iperf3 test show?"
+question: "Multipath relax is on, but every node used `fib_multipath_hash_policy = 0`. What would the 8-stream iperf3 test show?"
 choices:
-  - text: "All four streams on one spine, because they share the same source and destination addresses"
+  - text: "All eight streams on one spine, because they share the same source and destination addresses"
     correct: true
-    why: "Policy 0 hashes addresses only, and all four streams run between h1 and h2."
-  - text: "Two streams on each spine"
+    why: "Policy 0 hashes addresses only, and all eight streams run between h1 and h2."
+  - text: "Four streams on each spine"
     why: "That needs ports in the hash, which is what policy 1 adds."
   - text: "Packets alternating between spines"
     why: "Linux never sprays one flow's packets; it hashes, whatever the policy."
@@ -308,15 +333,21 @@ labctl check dc-leaf-spine-underlay-ecmp-multipath-relax-frr
 
 ## Further consideration
 
-1. Suppose you ran a single 10 Mbit/s `iperf3` stream (`-P 1`) instead of four streams. Would its packets split 50/50 across `spine1` and `spine2`, or stick to one spine? Why?
+1. Suppose you ran a single 10 Mbit/s `iperf3` stream (`-P 1`) instead of eight streams. Would its packets split 50/50 across `spine1` and `spine2`, or stick to one spine? Why?
 2. Why does ECMP require Local Preference, Origin, and MED to tie even after multipath relax relaxes the `AS_PATH` comparison?
-3. With `fib_multipath_hash_policy = 0` (addresses only), what would the four `iperf3` streams have done, and why might an operator still prefer an address-only hash for some traffic?
+3. With `fib_multipath_hash_policy = 0` (addresses only), what would the eight `iperf3` streams have done, and why might an operator still prefer an address-only hash for some traffic?
 
 ## Reference
 
 - [RFC 7938 §6.2](https://www.rfc-editor.org/rfc/rfc7938#section-6.2): BGP ECMP over multiple ASNs and multipath relax
 - [FRR BGP documentation](https://docs.frrouting.org/en/latest/bgp.html): `maximum-paths` and `bgp bestpath as-path multipath-relax`
-- [Linux IP sysctl documentation](https://docs.kernel.org/networking/ip-sysctl.html): `fib_multipath_hash_policy`
+- [Linux IP sysctl documentation](https://docs.kernel.org/networking/ip-sysctl.html): `fib_multipath_hash_policy` (0 Layer 3, 1 Layer 4), `fib_multipath_hash_seed` (default 0, random)
+- [Linux 6.8 net/ipv4/route.c](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/route.c): `fib_multipath_hash`, policy 1 uses a forwarded packet's existing L4 hash ("short-circuit if we already have L4 hash present")
+- [Linux 6.8 include/net/sock.h](https://github.com/torvalds/linux/blob/v6.8/include/net/sock.h): `sk_set_txhash` (random per socket) and `skb_set_hash_from_sk`
+- [Linux 6.8 net/ipv4/fib_semantics.c](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/fib_semantics.c) and [net/ipv4/nexthop.c](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/nexthop.c): `fib_rebalance` upper bounds and `nexthop_select_path_hthr`, hash-threshold selection
+- [Linux 6.8 net/ipv4/inet_hashtables.c](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/inet_hashtables.c): `__inet_hash_connect` tries ephemeral ports of one parity first
+- [Linux 6.8 net/core/flow_dissector.c](https://github.com/torvalds/linux/blob/v6.8/net/core/flow_dissector.c): `hashrnd`, the random flow-hash secret set once per boot
+- Live output from this lab (FRR leaves on Linux 6.8, iperf 3.17.1): hash policy 1, nine runs of the 4-stream test and twenty of the 8-stream test, `ip route get` for UDP 50001-50004 and the two UDP runs on those ports
 - [RFC 5065](https://www.rfc-editor.org/rfc/rfc5065): Autonomous System Confederations for BGP
 - [RFC 7348 §5](https://www.rfc-editor.org/rfc/rfc7348#section-5): Virtual eXtensible Local Area Network (VXLAN)
 - [FRR 10.4 source, bgpd/bgp_vty.c](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_vty.c): `FRR_CFG_DEFAULT_*` entries for the `datacenter` profile (timers, log-neighbor-changes, deterministic-med, ebgp-requires-policy off; no multipath-relax entry)

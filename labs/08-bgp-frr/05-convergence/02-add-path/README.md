@@ -24,7 +24,8 @@ Why does a Route Reflector hide backup paths? In standard BGP (Request for Comme
 
 ```figure
 type: header
-title: One ADD-PATH NLRI entry (RFC 7911 §3)
+title: One ADD-PATH NLRI entry
+note: "Layout from RFC 7911 §3."
 fields:
   - {name: Path Identifier, bits: 32, highlight: true, about: "Number that tells apart several paths to the same prefix"}
   - {name: Length, bits: 8, about: "Prefix length in bits"}

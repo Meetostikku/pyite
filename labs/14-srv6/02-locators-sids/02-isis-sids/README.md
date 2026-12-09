@@ -28,7 +28,8 @@ Every router also echoes its locator in standard **IPv6 Reachability TLV 236** (
 
 ```figure
 type: header
-title: IS-IS SRv6 Locator TLV, Type 27 (RFC 9352 §7.1), one locator entry
+title: IS-IS SRv6 Locator TLV, Type 27, one locator entry
+note: "Layout from RFC 9352 §7.1."
 fields:
   - {name: Type, bits: 8, value: 27, about: "27 means SRv6 Locator"}
   - {name: Length, bits: 8, about: "Length of the rest of the TLV in bytes"}
@@ -46,7 +47,8 @@ fields:
 
 ```figure
 type: header
-title: SRv6 End SID sub-TLV, Type 5 (RFC 9352 §7.2)
+title: SRv6 End SID sub-TLV, Type 5
+note: "Layout from RFC 9352 §7.2."
 fields:
   - {name: Type, bits: 8, value: 5, about: "5 means SRv6 End SID"}
   - {name: Length, bits: 8, about: "Length of the rest in bytes"}
@@ -59,7 +61,8 @@ fields:
 
 ```figure
 type: header
-title: SRv6 SID Structure sub-sub-TLV, Type 1 (RFC 9352 §9)
+title: SRv6 SID Structure sub-sub-TLV, Type 1
+note: "Layout from RFC 9352 §9."
 fields:
   - {name: Type, bits: 8, value: 1, about: "1 means SID Structure"}
   - {name: Length, bits: 8, value: 4, about: "Length of the rest in bytes"}

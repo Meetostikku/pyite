@@ -46,8 +46,9 @@ the routing table. Forget either binding and inter-VLAN routing silently fails.
 
 **Gateway migration and ARP cache refresh.** Because `irb0.10` keeps the exact same IP address
 (`192.168.10.1`) that `r1` used, no PC needs its IP or default route changed. However, `pc1`'s ARP
-cache still maps `192.168.10.1` to `r1`'s old MAC until `pc1` probes it, gets no answer, and
-re-ARPs for `sw1`'s IRB MAC. Always remove the old gateway IP before bringing up the new one so
+cache still maps `192.168.10.1` to `r1`'s old MAC until something refreshes it. In this lab that
+something is `sw1`: when the address comes up on `irb0.10`, SR Linux broadcasts an ARP
+Announcement, and `pc1` overwrites its entry (the fold under What happened shows the capture). Always remove the old gateway IP before bringing up the new one so
 both devices don't answer ARP at once.
 
 ## Before you start
@@ -90,6 +91,16 @@ ip addr flush dev eth1.20
 ```
 
 Sales and Engineering are cut off from each other now.
+
+```show
+title: pc1's view of the gateway move
+text: Live. Keep this card active while you commit Task 2 on sw1, then ping pc2 from pc1; the probes, the announcements and the first echo to the new MAC cross here.
+live:
+  link: pc1:eth1
+  filter: arp or icmp
+  label: ARP and ICMP
+  color: "#1c7ed6"
+```
 
 **Task 2.** Create `irb0.10` and `irb0.20` on `sw1` with the gateway addresses, and attach each to
 its VLAN and to the default network instance:
@@ -152,7 +163,7 @@ simulate:
         pdu: {proto: ICMP Echo Reply, Source IP: 192.168.20.12, Destination IP: 192.168.10.11}
 ```
 
-Run **pc1 pings pc2 (Sales to Engineering)** (the first tries can fail for up to about a minute: `pc1` keeps sending to `r1`'s MAC until it re-checks its ARP entry for the gateway; run it again), then **pc1 traceroutes to pc2** and **pc1's routes and ARP table**.
+Run **pc1 pings pc2 (Sales to Engineering)** (the first tries can fail for a few seconds: `pc1` keeps sending to `r1`'s MAC until `sw1` announces its own, about 6 seconds after the commit in our runs; run it again), then **pc1 traceroutes to pc2** and **pc1's routes and ARP table**.
 
 ```text
  1  192.168.10.1  0.923 ms
@@ -178,21 +189,54 @@ the router used to:
 show arpnd arp-entries
 ```
 
-`192.168.10.11` sits on irb0.10 and `192.168.20.12` on irb0.20. In `vlan10`'s MAC table the IRB MAC
-shows as type `irb-interface`: the switch's own port into the VLAN.
+`192.168.10.11` sits on irb0.10 and `192.168.20.12` on irb0.20, each with an expiry of `3 hours from now`, the 4-hour default counting down. In `vlan10`'s MAC table (`show network-instance vlan10 bridge-table mac-table all`) the IRB MAC
+shows as type `irb-interface` with `Aging N/A`: the switch's own port into the VLAN, which never ages out. `r1`'s `02:00:00:00:01:01` is still listed beside it, learnt on `ethernet-1/3.10`, until it ages out.
+
+**Measured: the trunk before and after.** Before the tasks, a capture on `r1`'s `eth1` during one ping from `pc1` to `pc2` caught four 802.1Q-tagged frames: the request arriving in VLAN 10 and leaving in VLAN 20, the reply arriving in VLAN 20 and leaving in VLAN 10. That's the hairpin, every packet crossing the trunk twice. After Task 2, three pings caught nothing on that interface. `pc2` received the request with TTL 63 before, and `pc1`'s replies come back with TTL 63 after: one routing hop each way, first in `r1`, now in `sw1`.
 
 <details class="deeper"><summary>Going deeper: moving a gateway without waiting for ARP</summary>
 
-`pc1` found the new gateway MAC by itself here because Linux re-checks a stale ARP entry within
-seconds: it sends a few unicast ARP requests to the old MAC, gets no answer (`r1` no longer owns the
-address), marks the entry failed and broadcasts a fresh request, which `sw1`'s IRB answers. Other
-systems can keep a stale entry much longer: SR Linux's ARP timeout defaults to 4 hours.
+`pc1` didn't have to find the new gateway MAC by itself: `sw1` told it. A capture on `pc1`'s `eth1`
+from the moment of the commit showed this, the same in two runs:
 
-Real migrations don't wait. The new gateway sends a **gratuitous ARP**: an unsolicited ARP message
-announcing its own IP-to-MAC mapping, broadcast to the whole VLAN. Every host that already has an
-entry for that IP updates it on the spot (Request for Comments (RFC) 5227 §2.3 describes this announcement). First-hop
-redundancy protocols go further and keep a *virtual* MAC that moves with the gateway address, so
-hosts never see a new MAC at all.
+| Time after commit | Frame | Meaning |
+|---|---|---|
+| 0 to 6.3 s | six echo requests from `pc1` to `02:00:00:00:01:01` | `pc1` still sends to `r1`'s MAC; `r1` has no address, so nothing comes back |
+| 0.5, 1.9, 3.4 s | `who-has 192.168.10.1 tell 0.0.0.0`, broadcast from `sw1`'s IRB MAC | three **ARP Probes**: "is anyone already using this address?" Nobody answers |
+| 5.4, 7.4 s | `who-has 192.168.10.1 tell 192.168.10.1`, broadcast | two **ARP Announcements**, a form of gratuitous ARP: "this address is mine, at this MAC" |
+| 6.3 s | echo request to `1a:04:03:ff:00:41` | `pc1` updated its existing entry from the first announcement; the ping works |
+
+That is Request for Comments (RFC) 5227's address conflict detection, to the letter: `PROBE_NUM` 3 probes 1 to 2 seconds
+apart, `ANNOUNCE_WAIT` 2 seconds, then `ANNOUNCE_NUM` 2 announcements `ANNOUNCE_INTERVAL` 2 seconds
+apart. A probe carries sender IP `0.0.0.0` so it can't poison anyone's cache while the address
+might still belong to someone else; the announcement carries the address in both sender and target
+fields (RFC 5227 §2.3). Linux updates an entry it already has when such an announcement arrives,
+even with `arp_accept` at its default of 0, which is why `pc1` switched at once. Had `r1` still held
+`192.168.10.1`, it would have answered a probe, and `sw1` would have seen the conflict before
+claiming the address: one more reason Task 1 comes first.
+
+The ARP header inside the first announcement, read from the hex:
+
+```figure
+type: header
+title: "ARP Announcement from sw1's irb0.10"
+note: "Layout from RFC 826 and RFC 5227 §2.3."
+fields:
+  - {name: Hardware type, bits: 16, value: "1 (Ethernet)"}
+  - {name: Protocol type, bits: 16, value: "0x0800 (IPv4)"}
+  - {name: Hardware length, bits: 8, value: 6}
+  - {name: Protocol length, bits: 8, value: 4}
+  - {name: Operation, bits: 16, value: "1 (request)", about: "An announcement is a request nobody needs to answer"}
+  - {name: Sender MAC, bits: 48, value: "1a:04:03:ff:00:41", highlight: true}
+  - {name: Sender IP, bits: 32, value: "192.168.10.1", highlight: true, about: "0.0.0.0 in a probe"}
+  - {name: Target MAC, bits: 48, value: "00:00:00:00:00:00", about: "Ignored"}
+  - {name: Target IP, bits: 32, value: "192.168.10.1", highlight: true, about: "Same as sender IP: that is what makes it an announcement"}
+```
+
+Not every host updates on an announcement, and a host that missed it falls back on its own
+timers; `sw1` itself keeps ARP entries for 4 hours by default. First-hop redundancy protocols go
+further and keep a *virtual* MAC that moves with the gateway address, so hosts never see a new MAC
+at all.
 
 **Why the IRB MAC isn't `02:00:00:00:01:01`.** That MAC belonged to `r1`'s card. The gateway is
 now `sw1`'s `irb0`, which has a MAC of its own, so `pc1` has to learn a new one. Data-centre fabrics set
@@ -224,10 +268,10 @@ tables:
 simulate:
   - caption: pc1 still believes 192.168.10.1 is at r1's MAC. Its first echo request goes to that MAC, so sw1 bridges it up the trunk, and r1, with no addresses and no routes left, discards it. That is the first ping that can fail.
     send: [{path: [pc1, sw1, r1], label: "dst MAC r1", color: "#c92a2a", drop: "r1: no route"}]
-  - caption: Once the entry is no longer marked reachable (up to about 45 seconds after it was last confirmed), Linux checks it. Its unicast ARP requests to r1's MAC go unanswered, so it broadcasts a fresh request. This time sw1 answers for 192.168.10.1 with irb0.10's MAC, and pc1 updates its cache.
+  - caption: sw1 probes for 192.168.10.1 three times, then broadcasts an ARP Announcement saying 192.168.10.1 is at irb0.10's MAC. pc1 overwrites its existing entry on the spot, about 5 seconds after the commit in our runs.
     send:
-      - {from: pc1, to: sw1, label: "ARP: who has .10.1?", color: "#1c7ed6"}
-      - {from: sw1, to: pc1, label: "ARP reply: sw1's MAC", color: "#2b8a3e", at: 0.8}
+      - {from: sw1, to: pc1, label: "ARP probe: anyone at .10.1?", color: "#1c7ed6"}
+      - {from: sw1, to: pc1, label: "ARP announcement: .10.1 is sw1's MAC", color: "#2b8a3e", at: 0.8}
     tables: {"pc1: ARP cache": {set: [[192.168.10.1, "sw1's IRB MAC", reachable]]}}
   - caption: The next echo request is addressed to sw1's own MAC. sw1's VLAN 10 bridge sees its own address and hands the packet up to its routing table instead of out of a port.
     send: [{from: pc1, to: sw1, label: "dst MAC sw1", color: "#e8590c"}]
@@ -277,8 +321,9 @@ choices:
 - **Linux can do it too.** A Linux bridge with `vlan_filtering 1` routes between VLANs if you add
   VLAN interfaces on the bridge itself (`ip link add link br0 name br0.10 type vlan id 10`) and turn
   on forwarding. SR Linux keeps a separate mac-vrf per VLAN instead of one VLAN-aware bridge.
-- **Moving a gateway.** A host keeps the old gateway MAC until its ARP entry is refreshed. Linux
-  checks a stale entry within seconds; other systems may wait minutes. That's why gateways in real
+- **Moving a gateway.** A host keeps the old gateway MAC until its ARP entry is refreshed. Here
+  `sw1`'s ARP Announcement did that within seconds; a host that ignores announcements waits for
+  its own timers. That's why gateways in real
   networks move with a virtual MAC that stays the same (`routing-vrrp`).
 
 ## Verify
@@ -314,4 +359,6 @@ labctl check switching-inter-vlan-routing-irb
 - [RFC 826](https://www.rfc-editor.org/rfc/rfc826): ARP, and why a host keeps a cached MAC address
 - [Nokia SR Linux YANG models 25.10, `srl_nokia-interfaces-nbr.yang`](https://github.com/nokia/srlinux-yang-models/blob/v25.10.3/srlinux-yang-models/srl_nokia/models/interfaces/srl_nokia-interfaces-nbr.yang): ARP `timeout` default 14400 s (Going deeper: moving a gateway)
 - [RFC 5227 §2.3](https://www.rfc-editor.org/rfc/rfc5227#section-2.3): announcing an address with gratuitous ARP (Going deeper: moving a gateway)
+- [RFC 5227 §2.1.1, §2.3](https://www.rfc-editor.org/rfc/rfc5227#section-2.1.1): ARP Probe and Announcement timing constants (`PROBE_NUM`, `ANNOUNCE_WAIT`, `ANNOUNCE_NUM`, `ANNOUNCE_INTERVAL`)
+- Live output from this lab (SR Linux 25.10.1, Linux 6.8): the trunk capture before and after, the probe and announcement capture with hex on `pc1`, `sw1`'s MAC and ARP tables
 - [Linux ip-sysctl, `arp_accept`](https://docs.kernel.org/networking/ip-sysctl.html): existing entries are updated by gratuitous ARP (Going deeper: moving a gateway)

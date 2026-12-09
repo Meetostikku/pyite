@@ -10,6 +10,7 @@
 // `engine:` (computed steps) would produce the same step list; nothing here needs to change for it.
 // =====================================================================================
 const STAGE = (() => {
+  const PL = typeof PLACE !== "undefined" ? PLACE : require("./place.js");   // the shared placement pass
   const KINDS = ["router", "switch", "host"];
   const LIMITS = {nodes: 16, links: 24, coord: 1000, gap: 36, label: 24, linkLabel: 12};
   const ID_RE = /^[A-Za-z0-9_.]+(?:-[A-Za-z0-9_.]+)*$/;
@@ -142,8 +143,8 @@ const STAGE = (() => {
       const text = [idInside(n) ? "" : n.id, n.label].filter(Boolean).join(" · ");
       if (!text) continue;
       const w = text.length * 6.6 + 8, side = labelSide(st, n.id);
-      if (side === "right") x1 = Math.max(x1, n.x + 24 + w);
-      else if (side === "left") x0 = Math.min(x0, n.x - 24 - w);
+      if (side === "right") x1 = Math.max(x1, n.x + sideGap(n) + w);
+      else if (side === "left") x0 = Math.min(x0, n.x - sideGap(n) - w);
       else { x0 = Math.min(x0, n.x - w / 2); x1 = Math.max(x1, n.x + w / 2); }
     }
     return {x: x0, y: y0, w: x1 - x0, h: y1 - y0};
@@ -158,6 +159,15 @@ const STAGE = (() => {
   const boxW = n => Math.max(n.kind === "switch" ? 34 : 28, idInside(n) ? n.id.length * 7.6 + 10 : 0);
   const shapeReach = (n, q) => n.kind === "router" ? R : reach(n, q, boxW(n), n.kind === "switch" ? 26 : 22);
   const reach = (p, q, w, h) => { const d = Math.hypot(q.x - p.x, q.y - p.y) || 1; return Math.abs(q.x - p.x) / d * w / 2 + Math.abs(q.y - p.y) / d * h / 2; };
+  // How far a caption beside a node starts from its centre: past the shape's edge by 7 (a box grows
+  // with its name, so a fixed 24 put "sales .10" against the sales box, #123).
+  const sideGap = n => Math.max(24, (n.kind === "router" ? R : boxW(n) / 2) + 7);
+  // Where a node's caption goes, for the side labelSide() picked: [dx, dy, text-anchor].
+  const labelAt = (n, side) => side === "right" ? [sideGap(n), 4, "start"] : side === "left" ? [-sideGap(n), 4, "end"]
+    : side === "above" ? [0, -24, "middle"] : [0, 31, "middle"];
+  // The size of a node's name inside a circle: 12 px, smaller for a 4-letter name so it keeps clear of
+  // the circle's edge ("home" at 12 px touched it, #123).
+  const idFont = n => n.kind === "router" && n.id.length > 3 ? 10 : 12;
   // Where a port chip sits: on its link, near its own node (as sim.js does on the lab topology).
   function chipAt(st, end, w = CHIP_W, h = CHIP_H) {
     const e = st.ends[end]; if (!e) return null;
@@ -169,14 +179,55 @@ const STAGE = (() => {
     const p = node(st, to), q = node(st, from), d = Math.hypot(q.x - p.x, q.y - p.y) || 1;
     return lerp(p, q, Math.min(0.7, (shapeReach(p, q) + 3 + 2 * reach(p, q, CHIP_W, CHIP_H) + 14) / d));
   }
+  // Where a drop mark (a dot of radius 7.5, its reason above it) goes: dropAt(), or slid back along the
+  // link towards the sender, then a little off it, until it is clear of everything in `taken` (#118, #123).
+  const DROP_H = 30, DROP_CY = -7.25;   // the mark's box: from 22 above the dot's centre to 7.5 below
+  const dropW = why => Math.max(15, textW(why, 10));
+  function dropSpot(st, from, to, why, taken) {
+    const p = node(st, to), q = node(st, from), d = Math.hypot(q.x - p.x, q.y - p.y) || 1, a = dropAt(st, from, to);
+    const t0 = Math.hypot(a.x - p.x, a.y - p.y) / d;
+    const spots = PL.along(p, q, {t0, tMax: Math.max(t0, 0.8), step: 4, out: 10, outs: 2});
+    const c = PL.choose(spots, dropW(why), DROP_H, taken.map(toBox), {cy: DROP_CY, pad: -0.5});
+    return c ? {x: c.x, y: c.y} : a;
+  }
+  const dropBox = (c, why) => ({x: c.x - dropW(why) / 2, y: c.y + DROP_CY - DROP_H / 2, w: dropW(why), h: DROP_H});
+  // Where a moving frame's label and tag go, around the dot at c: each keeps its usual place (label above,
+  // tag below) while that covers nothing in `taken`, else the nearest clear spot around the dot (`last`
+  // first, so it doesn't flicker). Returns [{dx, dy, clear}] for the parts given as {w, h, by}.
+  function aroundDot(c, parts, taken, last = []) {
+    const tk = taken.map(toBox);
+    return parts.map((pt, i) => {
+      const offs = PL.around({by: pt.by, w: pt.w, h: pt.h, r: 6.5, step: 6, steps: 3});
+      if (last[i]) offs.unshift(last[i]);
+      const ch = PL.choose(offs.map(o => ({x: c.x + o.dx, y: c.y + o.dy, o})), pt.w, pt.h, tk, {cy: pt.by, pad: -0.5});
+      tk.push(ch.box);
+      return {dx: ch.o.dx, dy: ch.o.dy, clear: ch.clear};
+    });
+  }
+  // The same, planned once for a whole hop from a to b (#308): each part keeps one spot for the hop (at
+  // most one change, where its first spot would cover something for a sustained stretch), so it doesn't
+  // jump from side to side as the dot passes a chip or a caption. The tag keeps off the label as well.
+  // Returns a PLACE.plan per part; PLACE.planAt says which spot is in use how far along the hop.
+  function hopPlan(a, b, parts, taken) {
+    const tk = taken.map(toBox), samples = PL.samplesOf(a, b, 4), plans = [];
+    parts.forEach(pt => {
+      const offs = PL.around({by: pt.by, w: pt.w, h: pt.h, r: 6.5, step: 6, steps: 3});
+      const smp = !plans.length ? samples : samples.map((s, k) => ({...s, also: plans.map((pl, j) => {
+        const o = pl.spots[k < pl.at ? 0 : 1], q = parts[j];
+        return PL.box(s.x + o.dx, s.y + o.dy + q.by, q.w, q.h);
+      })}));
+      plans.push(PL.plan(smp, offs, pt.w, pt.h, tk, {cy: pt.by, pad: -0.5}));
+    });
+    return plans;
+  }
   const ease = t => -(Math.cos(Math.PI * Math.max(0, Math.min(1, t))) - 1) / 2;
   // A frame's position `ms` after it set off: {x, y, hop, done}. A dropped frame ends at dropAt().
   function frameAt(st, f, ms) {
     ms = Math.max(0, ms);   // a rAF timestamp can be a little older than the frame's start
     const hops = f.path.length - 1, h = Math.min(hops - 1, Math.floor(ms / f.speed)), t = Math.min(1, ms / f.speed - h);
     const a = node(st, f.path[h]), last = h === hops - 1;
-    const b = last && f.drop ? dropAt(st, f.path[h], f.path[h + 1]) : node(st, f.path[h + 1]);
-    return {...lerp(a, b, ease(t)), hop: h, done: ms >= hops * f.speed};
+    const b = last && f.drop ? (f.stop || dropAt(st, f.path[h], f.path[h + 1])) : node(st, f.path[h + 1]);
+    return {...lerp(a, b, ease(t)), hop: h, done: ms >= hops * f.speed, a: {x: a.x, y: a.y}, b: {x: b.x, y: b.y}};
   }
   // Which side of a node its label goes: below unless a link (and the chip on it) leaves that way;
   // then whichever of above, right and left is furthest from every link. Returns below|above|right|left.
@@ -192,7 +243,6 @@ const STAGE = (() => {
   // on another). Every box is {x, y, w, h} in drawing units, estimated from the text the same way it is drawn.
   const hit = (a, b) => a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5;
   const textW = (s, px) => String(s).length * px * 0.6 + 10;
-  const LABEL_AT = {below: [0, 31, "middle"], above: [0, -24, "middle"], right: [24, 4, "start"], left: [-24, 4, "end"]};
   const nodeText = n => [idInside(n) ? "" : n.id, n.label].filter(Boolean).join(" · ");
   // What never moves: node shapes and their captions.
   function nodeBoxes(st) {
@@ -201,7 +251,7 @@ const STAGE = (() => {
       const [w, h] = n.kind === "router" ? [2 * R, 2 * R] : [boxW(n), n.kind === "switch" ? 26 : 22];
       out.push({x: n.x - w / 2, y: n.y - h / 2, w, h});
       const text = nodeText(n); if (!text) continue;
-      const side = labelSide(st, n.id), [dx, dy, anchor] = LABEL_AT[side], tw = text.length * 6.6;
+      const side = labelSide(st, n.id), [dx, dy, anchor] = labelAt(n, side), tw = text.length * 6.6;
       const x = anchor === "middle" ? n.x + dx - tw / 2 : anchor === "start" ? n.x + dx : n.x + dx - tw;
       out.push({x, y: n.y + dy - 10, w: tw, h: 13});
     }
@@ -209,16 +259,11 @@ const STAGE = (() => {
   }
   // The first of `spots` (centres) where a w x h box hits nothing in `taken`; if none is clear, the one
   // that covers the least (a crowded short link).
-  const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+  const toBox = t => ({x1: t.x, y1: t.y, x2: t.x + t.w, y2: t.y + t.h});
+  const fromBox = b => ({x: b.x1, y: b.y1, w: b.x2 - b.x1, h: b.y2 - b.y1});
   function firstClear(spots, w, h, taken) {
-    let best = spots[0], least = Infinity;
-    for (const c of spots) {
-      const b = {x: c.x - w / 2, y: c.y - h / 2, w, h};
-      if (!taken.some(t => hit(b, t))) return c;
-      const o = taken.reduce((sum, t) => sum + overlap(b, t), 0);
-      if (o < least) { least = o; best = c; }
-    }
-    return best;
+    const c = PL.choose(spots, w, h, taken.map(toBox), {pad: -0.5});
+    return c ? {x: c.x, y: c.y} : spots[0];
   }
   // Where each link label goes: its link's midpoint, or slid along the link (then just off it) until it
   // is clear of the nodes, their captions and the labels already placed. [{x, y}] by link index.
@@ -247,8 +292,8 @@ const STAGE = (() => {
     for (const off of [0, 14, -14, 26, -26, 38, -38]) for (let t = t0; t <= tMax + 1e-9; t += 4 / d) { const m = lerp(p, q, t); spots.push({x: m.x + nx * off, y: m.y + ny * off}); }
     return firstClear(spots.length ? spots : [lerp(p, q, t0)], w, h, taken);
   }
-  return {KINDS, LIMITS, parse, adjacency, cardErrors, idInside, boxW, viewBox, chipAt, dropAt, frameAt, ease, labelSide,
-    hit, textW, nodeBoxes, linkLabelSpots, chipSpot};
+  return {KINDS, LIMITS, parse, adjacency, cardErrors, idInside, idFont, boxW, labelAt, viewBox, chipAt, dropAt, dropSpot, dropBox,
+    aroundDot, hopPlan, frameAt, ease, labelSide, hit, textW, nodeBoxes, linkLabelSpots, chipSpot};
 })();
 if (typeof module !== "undefined") module.exports = STAGE;
 
@@ -257,6 +302,21 @@ const STAGEDRAW = typeof window === "undefined" ? null : (() => {
   const NS = "http://www.w3.org/2000/svg";
   const e = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
   const tw = (s, px) => String(s).length * px * 0.6 + 10;
+  // A port chip's width from its text as drawn (bold 9.5 px in the drawing's font), measured, plus the
+  // same 10 of padding: the estimate above is short for capitals ("LOWERLAYERDOWN" ran past its pill
+  // onto ns1, #223). Falls back to the estimate where nothing can be measured.
+  const chipWs = new Map();
+  let ctx2d;
+  function chipW(svgEl, text) {
+    const font = `700 9.5px ${getComputedStyle(svgEl).fontFamily || "sans-serif"}`, key = font + "|" + text;
+    if (!chipWs.has(key)) {
+      ctx2d = ctx2d || document.createElement("canvas").getContext("2d");
+      let w = 0;
+      if (ctx2d) { ctx2d.font = font; w = ctx2d.measureText(String(text)).width; }
+      chipWs.set(key, w > 0 ? Math.max(w + 10, tw(text, 9.5)) : tw(text, 9.5));
+    }
+    return chipWs.get(key);
+  }
   const NOTE = "Simulated, not real packets.";
 
   // The card in the workbook: title, the stage, what it simplifies, controls, and the step area
@@ -276,7 +336,7 @@ const STAGEDRAW = typeof window === "undefined" ? null : (() => {
 
   // A node's label on the side labelSide() picked.
   const label = (n, text, side) => {
-    const [dx, dy, anchor] = {below: [0, 31, "middle"], above: [0, -24, "middle"], right: [24, 4, "start"], left: [-24, 4, "end"]}[side];
+    const [dx, dy, anchor] = STAGE.labelAt(n, side);
     return `<text class="st-under" x="${n.x + dx}" y="${n.y + dy}" text-anchor="${anchor}">${e(text)}</text>`;
   };
   // The static drawing: links (with labels), nodes, and empty layers for chips and frames.
@@ -294,7 +354,7 @@ const STAGEDRAW = typeof window === "undefined" ? null : (() => {
         : n.kind === "host" ? `<rect x="${n.x - bw(28) / 2}" y="${n.y - 11}" width="${bw(28)}" height="22" rx="2"/>` : `<circle cx="${n.x}" cy="${n.y}" r="17"/>`;
       const under = [inside ? "" : n.id, n.label].filter(Boolean).join(" · ");
       return `<g class="st-node ${n.kind}" data-n="${e(n.id)}"><title>${e(n.id)}${n.label ? " · " + e(n.label) : ""}</title>${shape}`
-        + (inside ? `<text class="st-id" x="${n.x}" y="${n.y + 4}">${e(n.id)}</text>` : "")
+        + (inside ? `<text class="st-id" x="${n.x}" y="${n.y + 4}"${STAGE.idFont(n) !== 12 ? ` style="font-size:${STAGE.idFont(n)}px"` : ""}>${e(n.id)}</text>` : "")
         + (under ? label(n, under, STAGE.labelSide(st, n.id)) : "") + "</g>";
     }).join("");
     return `<svg class="stage" xmlns="${NS}" viewBox="${vb.x} ${vb.y} ${vb.w} ${vb.h}" style="--stage-w:${vb.w}px">
@@ -319,17 +379,19 @@ const STAGEDRAW = typeof window === "undefined" ? null : (() => {
       const l = svgEl.querySelector(`.st-link[data-l="${m.link}"]`); if (l) l.classList.add(v === "down" ? "simdown" : "simblock");
     }
     const taken = [...layout(st).fixed];   // each chip keeps clear of these and of the chips before it
+    st._marks = taken;                      // and the frames and drop marks of this step keep clear of all of them
     const chips = Object.entries(state.ports).map(([end, c]) => {
-      const w = tw(c.text, 9.5), p = STAGE.chipSpot(st, end, w, 17, taken); if (!p) return "";
+      const w = chipW(svgEl, c.text), p = STAGE.chipSpot(st, end, w, 17, taken); if (!p) return "";
       taken.push({x: p.x - w / 2, y: p.y - 8.5, w, h: 17});
       const fl = changed && changed.ports.includes(end) ? " flash" : "";
       return `<g class="st-chip ${e(c.tone)}${fl}"><title>${e(end)}: ${e(c.text)}</title><rect x="${p.x - w / 2}" y="${p.y - 8.5}" width="${w}" height="17" rx="4"/><text x="${p.x}" y="${p.y + 3.5}">${e(c.text)}</text></g>`;
     }).join("");
     svgEl.querySelector(".st-chips").innerHTML = chips;
   }
-  function clearFx(box) {
+  function clearFx(box, st) {
     const s = box.querySelector("svg"); if (!s) return;
     s.querySelector(".st-fx").innerHTML = "";
+    if (st) st._drops = [];
     s.querySelectorAll(".st-link.path").forEach(l => l.classList.remove("path"));
   }
   // One frame along its path: a dot with its label, eased hop by hop; a dropped frame leaves a ✕.
@@ -350,13 +412,36 @@ const STAGEDRAW = typeof window === "undefined" ? null : (() => {
       + (tag ? `<g class="st-tag"><rect x="${-tw(tag, 9) / 2}" y="9" width="${tw(tag, 9)}" height="14" rx="3"/><text y="19.5">${e(tag)}</text></g>` : "");
     fx.appendChild(g);
     const t0 = performance.now(), total = (f.path.length - 1) * f.speed;
-    const tagEl = g.querySelector(".st-tag"), vb = STAGE.viewBox(st), half = tag ? tw(tag, 9) / 2 : 0;
+    const tagEl = g.querySelector(".st-tag"), lblEl = g.querySelector(":scope > text"), vb = STAGE.viewBox(st), half = tag ? tw(tag, 9) / 2 : 0;
+    // a dropped frame stops where its mark will fit (STAGE.dropSpot), clear of the labels, chips and marks
+    if (f.drop) {
+      const marks = [...(st._marks || []), ...(st._drops || [])];
+      f = {...f, stop: STAGE.dropSpot(st, f.path[f.path.length - 2], f.path[f.path.length - 1], f.drop, marks)};
+      (st._drops ||= []).push(STAGE.dropBox(f.stop, f.drop));
+    }
+    // its label (above the dot) and tag (below it) move around the dot to stay off names, chips and marks
+    const parts = [], els = [];
+    if (lblEl) { parts.push({w: tw(f.label, 10), h: 13, by: -14.5}); els.push(lblEl); }
+    if (tagEl) { parts.push({w: 2 * half, h: 14, by: 16}); els.push(tagEl); }
+    // each hop is planned once, as it starts (STAGE.hopPlan, #308); a part that changes spot (a new hop,
+    // or its plan's one change) glides there rather than jumping
+    let hop = -1, plans = [];
+    const cur = parts.map(() => ({at: null, from: null, to: null, t0: 0}));
     const tick = now => {
       if (!g.isConnected) return;
       const ms = Math.min(total, now - t0), p = STAGE.frameAt(st, f, ms);
       g.setAttribute("transform", `translate(${p.x.toFixed(1)},${p.y.toFixed(1)})`);
-      // keep the tag inside the drawing: near an edge it slides along under the dot instead of being cut
-      if (tagEl) tagEl.setAttribute("transform", `translate(${Math.max(vb.x + half - p.x, Math.min(vb.x + vb.w - half - p.x, 0)).toFixed(1)},0)`);
+      if (p.hop !== hop) { hop = p.hop; g.dataset.hop = hop; plans = parts.length ? STAGE.hopPlan(p.a, p.b, parts, [...(st._marks || []), ...(st._drops || [])]) : []; }
+      const along = PLACE.progress(p.a, p.b, p);
+      plans.forEach((pl, i) => {
+        const {o: want, clear} = PLACE.planAt(pl, along), c = cur[i];
+        if (want !== c.to) { c.from = c.at; c.to = want; c.t0 = now; }
+        const o = c.at = PLACE.glide(c.from, c.to, now - c.t0);
+        // keep the tag inside the drawing: near an edge it slides along instead of being cut
+        const dx = els[i] === tagEl ? Math.max(vb.x + half - p.x, Math.min(vb.x + vb.w - half - p.x, o.dx)) : o.dx;
+        els[i].setAttribute("transform", `translate(${dx.toFixed(1)},${o.dy.toFixed(1)})`);
+        els[i].style.opacity = clear ? "" : "0.3";   // nowhere clear (a crowded node): fade, so the names show through
+      });
       if (!p.done) return requestAnimationFrame(tick);
       if (f.drop) {
         g.remove(); lines.forEach(l => l.classList.remove("path"));
@@ -377,8 +462,8 @@ const STAGEDRAW = typeof window === "undefined" ? null : (() => {
     return {
       draw: (sim, state, changed) => drawState(box, st, state, changed),
       frame: (sim, f) => frame(box, st, f, sim),
-      clear: () => clearFx(box),
-      stop: () => { clearFx(box); drawState(box, st, SIMSTEPS.stateAt(spec, 0).state, null); },
+      clear: () => clearFx(box, st),
+      stop: () => { clearFx(box, st); drawState(box, st, SIMSTEPS.stateAt(spec, 0).state, null); },
     };
   }
 

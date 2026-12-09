@@ -98,6 +98,30 @@ simulate:
       - {path: [h1, pe1, p1, pe3, srv], label: "h1 → srv (172.16.100.10)", color: "#e8590c", pdu: {proto: ICMP echo request, Source IP: 192.168.1.10, Destination IP: 172.16.100.10}, tag: [Destination IP]}
 ```
 
+Before you change anything, see where `h1` stands. The spoke can reach the other spoke, the long way:
+
+```bash on:h1
+traceroute -n -w 1 -q 1 192.168.2.10
+ping -c 2 -W 1 172.16.100.10
+```
+
+```text
+ 1  192.168.1.1  0.079 ms
+ 2  *
+ 3  10.0.13.1  0.072 ms
+ 4  10.0.13.0  0.035 ms
+ 5  *
+ 6  192.168.2.10  0.069 ms
+From 192.168.1.1 icmp_seq=1 Destination Host Unreachable
+From 192.168.1.1 icmp_seq=2 Destination Host Unreachable
+```
+
+Six hops to `h2`: `pe1`, a silent hop (`p1`, a BGP-free core router with no route back to
+`192.168.1.10`, so its "time exceeded" reply goes nowhere), then
+`10.0.13.1` and `10.0.13.0`, the `pe3`–`ce-hub` link, where the traffic turns round at the hub. And
+`srv` is unreachable: `pe1`'s `corp` has no route to `172.16.100.0/24`, so the lookup ends at the
+VRF's `unreachable default` and `pe1` answers with an error.
+
 **Predict:** After adding `65000:901` (export) and `65000:900` (import) to `vrf corp` on `pe1` and `pe2`, will `h1 → h2` still hairpin through `ce-hub`? Why won't `pe1` import `pe2`'s `192.168.2.0/24` directly?
 
 **Task 1.** Configure `router bgp 65000 vrf shared` on `pe3` (Route Distinguisher (RD) `10.255.0.4:300`, export `65000:900`, import `65000:901`), and add the shared-services RTs to `vrf corp` on `pe1` and `pe2`:
@@ -167,6 +191,121 @@ ping -c 3 172.16.100.10
 ping -c 3 172.16.100.10
 ```
 
+After Task 1, the RTs on `pe1`'s spoke route and the tables on both ends:
+
+```on:pe1
+show bgp ipv4 vpn 192.168.1.0/24
+show ip route vrf corp
+```
+
+```text
+BGP routing table entry for 10.255.0.1:100:192.168.1.0/24, version 3
+      Extended Community: RT:65000:101 RT:65000:901
+      Remote label: 145
+BGP routing table entry for 10.255.0.1:200:192.168.1.0/24, version 3
+      Extended Community: RT:65000:200
+      Remote label: 144
+...
+IPv4 unicast VRF corp:
+K>* 0.0.0.0/0 [255/8192] unreachable (ICMP unreachable), weight 1, 00:03:24
+B>  172.16.100.0/24 [200/0] via 10.255.0.4 (vrf default) (recursive), label 145, weight 1, 00:00:13
+  *                           via 10.0.1.1, eth1 (vrf default), label 18/145, weight 1, 00:00:13
+B>  192.168.0.0/16 [200/0] via 10.255.0.4 (vrf default) (recursive), label 144, weight 1, 00:00:13
+  *                          via 10.0.1.1, eth1 (vrf default), label 18/144, weight 1, 00:00:13
+C>* 192.168.1.0/24 is directly connected, eth2, weight 1, 00:03:24
+```
+
+(Lines cut.) `pe1` holds two `192.168.1.0/24` routes, told apart by RD: `corp`'s now carries both
+`RT:65000:101` and `RT:65000:901`, `cust-b`'s only its own `65000:200`. In `corp`'s table, two
+routes lead to `pe3` (`10.255.0.4`) with two different labels: `172.16.100.0/24` with label `145`,
+`shared`'s, and the hub's `192.168.0.0/16` with label `144`, `hub-out`'s. The labels are what make
+`pe3` deliver one packet into `shared` and the other to `ce-hub`. On `pe3`, `show bgp vrf shared ipv4
+unicast` lists exactly three routes: its own `172.16.100.0/24` and the two spoke Local Area Networks (LANs), each with
+next hop `10.255.0.1@0` or `10.255.0.3@0` (the `@0` is the default VRF, where the VPN next hop lives).
+Label values are per run.
+
+```text
+h1$ traceroute -n -w 1 -q 1 172.16.100.10
+ 1  192.168.1.1  0.056 ms
+ 2  *
+ 3  172.16.100.10  0.449 ms
+h1$ traceroute -n -w 1 -q 1 192.168.2.10
+ ...
+ 3  10.0.13.1  0.224 ms
+ ...
+ 6  192.168.2.10  0.259 ms
+```
+
+Three hops to `srv`, straight through `pe3`; still six to `h2`, through `ce-hub`. Longest match
+decides per destination: `172.16.100.10` matches the `/24` from `shared`, `192.168.2.10` only
+the hub's `/16`.
+
+```show
+title: "Task 1: one RT added each way"
+text: Simulated, Task 1. RTs, routes and labels from this lab's outputs; label values vary per run.
+tables:
+  "pe1: corp table":
+    columns: [prefix, via, label]
+    rows:
+      - [192.168.0.0/16, "pe3 hub-out", "144"]
+  "pe3: shared table":
+    columns: [prefix, via]
+    rows:
+      - [172.16.100.0/24, "eth4 (srv)"]
+simulate:
+  - caption: "Before Task 1, h1 reaches h2 only through ce-hub (6 hops), and srv not at all: pe1's corp has no 172.16.100.0/24."
+    send:
+      - {from: h1, to: pe1, label: "→ 172.16.100.10", color: "#e8590c", drop: "unreachable default"}
+  - caption: "pe3's new shared VRF exports 172.16.100.0/24 with RD 10.255.0.4:300 and RT 65000:900. corp on pe1 and pe2 now import 65000:900."
+    send:
+      - {path: [pe3, p1, pe1], label: "172.16.100.0/24 RT :900", color: "#2b8a3e", pdu: {proto: BGP UPDATE (VPNv4), RD: "10.255.0.4:300", NLRI: 172.16.100.0/24, RT: "65000:900"}, tag: [RT]}
+      - {path: [pe3, p1, pe2], label: "172.16.100.0/24 RT :900", color: "#2b8a3e"}
+    tables: {"pe1: corp table": {set: [[172.16.100.0/24, "pe3 shared", "145"]]}}
+  - caption: "corp now exports with RT 65000:101 and 65000:901. shared imports 901, so it learns both spoke LANs; pe2's corp imports neither."
+    send:
+      - {path: [pe1, p1, pe3], label: "192.168.1.0/24 RT :101 :901", color: "#1c7ed6", pdu: {proto: BGP UPDATE (VPNv4), RD: "10.255.0.1:100", NLRI: 192.168.1.0/24, RT: "65000:101, 65000:901"}, tag: [RT]}
+      - {path: [pe2, p1, pe3], label: "192.168.2.0/24 RT :101 :901", color: "#1c7ed6"}
+    tables: {"pe3: shared table": {set: [[192.168.1.0/24, "pe1 corp"], [192.168.2.0/24, "pe2 corp"]]}}
+  - caption: "h1 → srv matches the /24 and goes direct, 3 hops. h1 → h2 still matches only the /16 and goes through ce-hub, 6 hops."
+    send:
+      - {path: [h1, pe1, p1, pe3, srv], label: "→ srv · 3 hops", color: "#e8590c"}
+      - {path: [h1, pe1, p1, pe3, ce-hub], label: "→ h2 via hub", color: "#c2255c", at: 0.6}
+```
+
+```show
+title: VPNv4 updates on the pe3–p1 link
+text: Live. Apply Task 1 (or clear BGP) while the card is active to see the shared VRF's routes leave pe3.
+live:
+  link: pe3:eth1
+  filter: tcp port 179
+  match: UPDATE
+```
+
+**What if a spoke imported `65000:901` too?** It looks harmless: one more RT for shared services.
+Try it on `pe2`, then trace from `h2` to `h1`:
+
+```on:pe2
+configure terminal
+router bgp 65000 vrf corp
+ address-family ipv4 unicast
+  rt vpn import 65000:100 65000:900 65000:901
+end
+```
+
+```text
+h2$ traceroute -n -w 1 -q 1 192.168.1.10
+ 1  192.168.2.1  0.542 ms
+ 2  *
+ 3  192.168.1.10  0.088 ms
+```
+
+Three hops: spoke to spoke, directly, past the hub and whatever it inspects. `show ip route vrf corp
+192.168.1.0/24` on `pe2` now shows `pe1`'s route via `10.255.0.1` with label `145`, imported
+because it carries `65000:901`. Every subscriber exports `65000:901`, so a subscriber that imports
+it learns every other subscriber. That's why only `shared` may import it. Put the list back
+(`rt vpn import 65000:100 65000:900`; the command replaces the whole list) and the trace returns to
+six hops.
+
 ### What happened
 
 `pe1` and `pe2` stamped their spoke routes with **two** RTs at once (`RT:65000:101 RT:65000:901`). `pe3`'s `hub-in` imported them via `65000:101`, `pe3`'s `shared` imported them via `65000:901`, and neither spoke Provider Edge (PE) imported the other's spoke route because both only import `65000:100` (Hub) and `65000:900` (Shared). A single route carrying multiple RTs participates cleanly in two completely different overlay topologies at once.
@@ -218,6 +357,8 @@ labctl check mpls-l3vpn-topologies-shared-services
 2. **VPN re-export split-horizon:** Why does RFC 4364 forbid `vrf shared` from re-exporting `192.168.1.0/24` (imported via `65000:901`) back out with `RT:65000:900`, and what would break if a PE violated that rule?
 
 ## Reference
+
+- Live output from this lab (FRR 10.4): traceroutes before and after Task 1, `pe1`'s RTs and VRF table, `pe3`'s `shared` BGP table, and the spoke-imports-901 what-if
 
 - [RFC 4364 §4.3.5](https://www.rfc-editor.org/rfc/rfc4364#section-4.3.5): Shared Services / Extranet VPNs with asymmetric Route Targets
 - [FRR 10.4 BGP L3VPN documentation](https://docs.frrouting.org/en/latest/bgp.html#bgp-l3vpn): Multi-RT `rt vpn export` and `rt vpn import`

@@ -122,3 +122,7 @@ tests:
     node: client
     cmd: ping -c2 -W2 198.51.100.10
     description: r1 sends it on by its default route. Who gives up?
+
+# the viewer's Experiments tab: every ping and traceroute as a ladder (D-ladder, docs/VISUALIZATION_PLAN.md §6b)
+views:
+  - timeline: icmp

@@ -129,7 +129,8 @@ IPv6, blocking Packet Too Big doesn't just slow PMTUD; it removes the only mecha
 
 ```figure
 type: header
-title: ICMP Destination Unreachable — Fragmentation Needed (RFC 1191 §4)
+title: ICMP Destination Unreachable — Fragmentation Needed
+note: "Layout from RFC 1191 §4."
 fields:
   - {name: Type, bits: 8, value: 3, about: "Destination Unreachable"}
   - {name: Code, bits: 8, value: 4, about: "Fragmentation Needed and DF Set"}

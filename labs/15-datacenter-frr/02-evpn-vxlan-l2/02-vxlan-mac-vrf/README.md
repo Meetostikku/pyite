@@ -42,7 +42,8 @@ simulate:
 
 ```figure
 type: header
-title: VXLAN header (RFC 7348 §5), carrying VNI 10010
+title: VXLAN header, carrying VNI 10010
+note: "Layout from RFC 7348 §5."
 fields:
   - {name: Reserved flags, short: R, bits: 4, about: "Reserved flag bits, sent as zero"}
   - {name: I flag, short: I, bits: 1, value: 1, about: "Set to 1 when the VNI field is valid"}
@@ -174,13 +175,13 @@ bridge fdb show dev vxlan10010
 ```
 
 ```text
-9: vxlan10010: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue master br10 state UNKNOWN mode DEFAULT group default qlen 1000
-    link/ether 32:4b:82:d2:df:51 brd ff:ff:ff:ff:ff:ff promiscuity 1 allmulti 1 minmtu 68 maxmtu 65535
+3: vxlan10010: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue master br10 state UNKNOWN mode DEFAULT group default qlen 1000
+    link/ether 82:ed:e2:eb:ca:e6 brd ff:ff:ff:ff:ff:ff promiscuity 1 allmulti 1 minmtu 68 maxmtu 65535
     vxlan id 10010 local 10.255.0.11 srcport 0 0 dstport 4789 ttl auto ageing 300 nolearning
     bridge_slave state forwarding priority 32 cost 100 hairpin off guard off root_block off fastleave off learning off flood on ...
 
-23593: eth3@if23592: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 master br10 state forwarding priority 32 cost 2
-9: vxlan10010: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 master br10 state forwarding priority 32 cost 100
+17912: eth3@if17913: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 master br10 state forwarding priority 32 cost 2
+3: vxlan10010: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 master br10 state forwarding priority 32 cost 100
 ```
 
 `bridge fdb show dev vxlan10010` prints only the bridge's own permanent entries: there is no `00:00:00:00:00:00 dst ...` line, so the VXLAN port has nowhere to send a flooded frame. `state UNKNOWN` on a VXLAN device is normal: a tunnel has no carrier to report, so the kernel shows `UNKNOWN`; the `UP,LOWER_UP` flags are what count.

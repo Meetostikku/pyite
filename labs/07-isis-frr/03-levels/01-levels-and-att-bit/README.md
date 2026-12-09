@@ -142,7 +142,8 @@ In `show` output on `r1`, `show isis database` displays `1/0/0` in the `ATT/P/OL
 
 ```figure
 type: header
-title: "LSP flags byte (ISO/IEC 10589), in the Level 1 LSPs of r2 and r3"
+title: "LSP flags byte, in the Level 1 LSPs of r2 and r3"
+note: "Layout from ISO/IEC 10589."
 width: 8
 fields:
   - {name: "Partition Repair", short: "P", bits: 1, about: "Whether the router supports repairing a partitioned Level 1 area"}

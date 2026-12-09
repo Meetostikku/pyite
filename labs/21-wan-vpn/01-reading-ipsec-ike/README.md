@@ -27,6 +27,14 @@ result. The eavesdropper has both public values but neither private number, and 
 out from public values alone is believed to be infeasible for the groups in use today. The paint
 analogy is the usual one: mixing is easy, un-mixing is not.
 
+**A worked example, with toy numbers.** Both sides agree in public on a prime, 23, and a base, 5.
+`hq` picks the private number 6 and sends 5⁶ mod 23 = 8. `branch` picks 15 and sends 5¹⁵ mod 23 =
+19. Now `hq` computes 19⁶ mod 23 = 2, and `branch` computes 8¹⁵ mod 23 = 2: the same secret, 2.
+The eavesdropper saw 23, 5, 8 and 19, and would have to find which power of 5 gives 8 (the
+*discrete logarithm*). With 23 that takes seconds by hand; with the 256-bit elliptic-curve group
+the labs use, no known method finishes in any useful time. Real groups replace "powers mod a
+prime" with point arithmetic on a curve, but the shape of the exchange is the same.
+
 **DH alone is not enough.** It agrees a key with *whoever is on the other end*. An attacker in the
 middle could run DH with `hq` and separately with `branch` and relay everything. That is why
 authentication comes next: each side proves, using the PSK or its certificate, that it was the one
@@ -196,7 +204,8 @@ layers:
 
 ```figure
 type: header
-title: ESP header (RFC 4303)
+title: ESP header
+note: "Layout from RFC 4303."
 fields:
   - {name: Security Parameters Index, short: SPI, bits: 32, value: "0xca35bbca", highlight: true, about: "Chosen by the receiver; tells it which SA and key to use"}
   - {name: Sequence Number, short: Seq, bits: 32, value: 1, about: "Counts up by one per packet; the receiver rejects repeats (anti-replay)"}
@@ -240,7 +249,8 @@ and wrap each ESP packet in a UDP header (**NAT-T**, NAT Traversal, RFC 3948).
 
 ```figure
 type: stack
-title: ESP behind a NAT (UDP-encapsulated, RFC 3948)
+title: ESP behind a NAT (UDP-encapsulated)
+note: "Encapsulation from RFC 3948."
 layers:
   - {name: Outer IPv4, bytes: 20, note: "NAT's public address → hq", about: "The NAT rewrote the source address"}
   - {name: UDP, bytes: 8, note: "port 4500", highlight: true, about: "Gives the NAT ports to track; IKE and ESP share it"}
@@ -251,6 +261,142 @@ layers:
 Because a NAT forgets idle UDP mappings, the peer behind it sends a one-byte **NAT-T keepalive**
 (`0xFF`) every 20 seconds by default in strongSwan. Lab `wan-ipsec-nat-traversal` captures all of
 this on a real NAT.
+
+## Rekeying and dead peers
+
+Keys don't live forever. RFC 7296 §2.8 says an SA's keys should be used for a limited time and a
+limited amount of data, and once its lifetime is over the SA must not be used. So a tunnel that runs
+for months is really a chain of child SAs, each replaced before it expires. This is
+**make-before-break**: the replacement is built first, traffic moves to it, and only then is the
+old one deleted (§2.8: "when the new one is established, delete the old one").
+
+A child SA rekey is one CREATE_CHILD_SA exchange inside the existing IKE SA (§1.3.3). The request
+carries a `REKEY_SA` notification naming the SPI of the SA it replaces, a fresh proposal and nonce,
+optionally a new Diffie-Hellman value (with it, the new keys have PFS), and the same traffic
+selectors. The new SA gets new SPIs in both directions, so in `swanctl --list-sas` a rekey shows up
+as new `in`/`out` numbers and a counter that starts again from zero.
+
+```show
+title: A child SA is rekeyed, make before break
+text: Step through hq replacing the child SA lans while traffic keeps flowing.
+simplifies: The Internet is one router. The new SPIs are made-up examples; real ones are random. Retransmissions and the rand_time jitter are not shown.
+stage:
+  nodes:
+    hq: {at: [60, 120], label: initiator}
+    isp: {at: [500, 120], label: the Internet}
+    branch: {at: [940, 120], label: responder}
+  links:
+    - hq-isp
+    - isp-branch
+tables:
+  "hq: child SAs":
+    columns: [SA, in SPI, out SPI, state]
+    rows:
+      - [old, c6d1bd4e, ca35bbca, INSTALLED]
+simulate:
+  - caption: Traffic flows in the old child SA. Its rekey time arrives (the soft limit, before the hard one).
+    send:
+      - {path: [hq, isp, branch], label: "ESP ca35bbca", color: "#e8590c"}
+  - caption: hq asks for a replacement inside the IKE SA, naming the SA it replaces. With a DH value in the request, the new keys owe nothing to the old ones.
+    send:
+      - {path: [hq, isp, branch], label: "CREATE_CHILD_SA req 🔒", color: "#1c7ed6", pdu: {proto: "CREATE_CHILD_SA request", Notify: "REKEY_SA (SPI c6d1bd4e)", Payloads: "SA, Ni, KEi, TSi, TSr", TSi: "10.1.0.0/24", TSr: "10.2.0.0/24"}}
+  - caption: branch accepts. Both kernels now hold the old and the new SA; nothing has been lost yet.
+    send:
+      - {path: [branch, isp, hq], label: "CREATE_CHILD_SA resp 🔒", color: "#1c7ed6", pdu: {proto: "CREATE_CHILD_SA response", Payloads: "SA, Nr, KEr, TSi, TSr"}}
+    tables: {"hq: child SAs": {set: [[new, c1111111, c2222222, INSTALLED]]}}
+  - caption: Outbound traffic moves to the new SA's SPI.
+    send:
+      - {path: [hq, isp, branch], label: "ESP c2222222", color: "#e8590c"}
+  - caption: hq deletes the old SA with an INFORMATIONAL exchange. The tunnel never stopped.
+    send:
+      - {path: [hq, isp, branch], label: "INFORMATIONAL: Delete 🔒", color: "#c92a2a"}
+      - {path: [branch, isp, hq], label: "INFORMATIONAL resp 🔒", color: "#1c7ed6"}
+    tables: {"hq: child SAs": {del: [old]}}
+```
+
+If both peers start the same rekey at once, each builds a new SA; RFC 7296 §2.8.1 has the side
+whose exchange used the lowest of the four nonces close its SA, so both keep the same one.
+strongSwan subtracts a random amount (`rand_time`) from the rekey time to make such collisions rare.
+
+**Dead peers.** ESP has no "connection": if `branch` loses power, `hq` keeps encrypting packets
+into a tunnel nobody decrypts. IKEv2's liveness check (RFC 7296 §2.4) is an empty, encrypted
+INFORMATIONAL request; every IKE request must be answered, so silence after the usual
+retransmissions means the peer is gone. strongSwan calls this Dead Peer Detection (DPD): after
+`dpd_delay` with nothing received it sends the probe, and `dpd_action` decides what happens when it
+fails (`clear`, `trap` or `restart`). Detection is not fast by IPsec standards: in
+`wan-ipsec-rekey-dpd`, with `dpd_delay = 5s` and shortened retransmissions, it takes about 29
+seconds. That is why tunnels that carry routing often run Bidirectional Forwarding Detection (BFD), a fast hello protocol, inside them as well.
+
+## Seen in a running lab
+
+In `wan-ipsec-site-to-site`, the `swanctl --list-sas` output near the top of this lesson came from
+`hq`. In a later run the SPIs were new (`in cc191acb`, `out cd27290c`), and the kernel showed the
+child SA they name (keys trimmed):
+
+```text
+hq$ ip xfrm state
+src 198.51.100.2 dst 203.0.113.2
+	proto esp spi 0xcd27290c reqid 1 mode tunnel
+	replay-window 0 flag af-unspec
+	aead rfc4106(gcm(aes)) ... 128
+...
+src 203.0.113.2 dst 198.51.100.2
+	proto esp spi 0xcc191acb reqid 1 mode tunnel
+	replay-window 32 flag af-unspec
+...
+hq$ ip xfrm policy
+src 10.1.0.0/24 dst 10.2.0.0/24
+	dir out priority 375423
+	tmpl src 198.51.100.2 dst 203.0.113.2
+		proto esp spi 0xcd27290c reqid 1 mode tunnel
+...
+```
+
+`ip xfrm state` is the Security Association Database: one entry per direction, the outbound one with the same SPI as `out` above.
+`rfc4106(gcm(aes))` with `128` is AES-GCM with a 128-bit (16-byte) ICV, and the inbound SA keeps a
+32-packet anti-replay window. `ip xfrm policy` is the Security Policy Database: traffic from `10.1.0.0/24` to
+`10.2.0.0/24` must leave as ESP between the two public addresses. Then `pc1` pings `pc2`
+(`10.2.0.10`), captured on the link from `hq` to `isp`:
+
+```text
+$ labctl capture -c 4 wan-ipsec-site-to-site isp eth1
+...
+23:01:58.628940 aa:c1:ab:53:70:0e > aa:c1:ab:ac:a1:74, ethertype IPv4 (0x0800), length 154: (tos 0x0, ttl 64, id 0, offset 0, flags [DF], proto ESP (50), length 140)
+    198.51.100.2 > 203.0.113.2: ESP(spi=0xcd27290c,seq=0x4), length 120
+23:01:58.629024 aa:c1:ab:ac:a1:74 > aa:c1:ab:53:70:0e, ethertype IPv4 (0x0800), length 154: (tos 0x0, ttl 63, id 3917, offset 0, flags [none], proto ESP (50), length 140)
+    203.0.113.2 > 198.51.100.2: ESP(spi=0xcc191acb,seq=0x4), length 120
+...
+```
+
+The Internet service provider (ISP) sees only the gateways' addresses, IP protocol 50, the SPI and a sequence number.
+The 84-byte ping became a 140-byte packet: 20 bytes of outer IP plus 120 of ESP, which is 4 SPI +
+4 sequence + 8 initialisation vector (IV) + 88 encrypted bytes (84 padded with the 2-byte trailer) + a 16-byte ICV.
+
+## What goes wrong and how you'd see it
+
+When IKE refuses something it says why, in a Notify payload with a type number from RFC 7296
+§3.10.1. strongSwan's log and `swanctl --initiate` print the name. The common ones:
+
+| Notify (type) | Meaning | Usual cause |
+|---|---|---|
+| `NO_PROPOSAL_CHOSEN` (14) | No proposal in the request was acceptable | The two sides' `proposals` or `esp_proposals` share no algorithm set |
+| `INVALID_KE_PAYLOAD` (17) | Right algorithms, wrong DH group in the key exchange payload | Not an error by itself: the initiator retries with the group named |
+| `AUTHENTICATION_FAILED` (24) | The `AUTH` payload didn't verify | PSK differs, wrong identity selected the wrong PSK, certificate not trusted |
+| `TS_UNACCEPTABLE` (38) | The responder won't accept those traffic selectors | `local_ts` on one side doesn't match `remote_ts` on the other |
+| `SINGLE_PAIR_REQUIRED` (34) | The responder accepts only selectors for a single pair of addresses (§2.9) | Rare: the RFC says responders should narrow wide selectors instead |
+
+Problems that IKE doesn't report:
+
+- **IKE up, no traffic.** The SAs exist but packets don't use them: a route points elsewhere, or
+  the traffic isn't covered by the selectors. The `in`/`out` byte counters in `swanctl --list-sas`
+  stay at zero on one side.
+- **Small packets fine, big ones lost.** ESP adds 56 bytes to the lesson's ping (with an IPv4 outer
+  header and AES-GCM), more with NAT-T. If the "packet too big" messages that would tell the sender
+  are filtered, large transfers hang: lower the tunnel's MTU or clamp the Transmission Control Protocol (TCP) maximum segment size.
+- **Replay drops with no attacker.** Heavy reordering in the underlay pushes packets out of the
+  anti-replay window (see the fold above).
+- **Works one way only behind NAT.** The NAT mapping expires because keepalives are off or blocked;
+  the side behind the NAT can still start traffic, the other can't.
 
 ## Security lens
 
@@ -274,8 +420,12 @@ this on a real NAT.
 - [RFC 3948](https://www.rfc-editor.org/rfc/rfc3948): UDP encapsulation of ESP (NAT-T)
 - [RFC 4555](https://www.rfc-editor.org/rfc/rfc4555): MOBIKE
 - [strongSwan swanctl.conf documentation](https://docs.strongswan.org/docs/latest/swanctl/swanctlConf.html): proposals, lifetimes, `replay_window`
+- [strongSwan strongswan.conf documentation](https://docs.strongswan.org/docs/latest/config/strongswanConf.html): `charon.keep_alive`, the NAT keepalive interval, default 20 s
+- [RFC 3948 §2.3](https://www.rfc-editor.org/rfc/rfc3948#section-2.3): the one-byte NAT-keepalive packet, value 0xFF
 - [RFC 7296 §2.14, §2.15, §2.17, §3.1](https://www.rfc-editor.org/rfc/rfc7296#section-2.14): SKEYSEED and the seven keys, AUTH with a shared key, child SA key material, header layout and exchange types
 - [RFC 7296 §1.2, §2.6](https://www.rfc-editor.org/rfc/rfc7296#section-2.6): INVALID_KE_PAYLOAD retry, COOKIE
+- [RFC 7296 §1.3.3, §2.4, §2.8, §2.8.1, §3.10.1](https://www.rfc-editor.org/rfc/rfc7296#section-2.8): child SA rekey with REKEY_SA, liveness checks, make-before-break, simultaneous rekey, Notify message types
+- Lab `wan-ipsec-rekey-dpd`: strongSwan `rand_time`, `dpd_delay`, `dpd_action` and the measured detection time of about 29 s
 - [RFC 4303 §2.2, §2.2.1, §3.4.3](https://www.rfc-editor.org/rfc/rfc4303#section-3.4.3): sequence numbers, ESN, anti-replay window size
 
 
@@ -355,4 +505,4 @@ choices:
 - `wan-ipsec-nat-traversal`: NAT detection, the float to 4500 and NAT-T keepalives.
 - `wan-ipsec-rekey-dpd`: CREATE_CHILD_SA with PFS, and DPD when a peer disappears.
 - `wan-dmvpn-ipsec-protection`: ESP in transport mode protecting GRE.
-- `wan-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `wan-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.

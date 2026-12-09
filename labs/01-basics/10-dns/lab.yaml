@@ -78,3 +78,7 @@ tests:
     node: client
     cmd: dig www.pyite.lab @10.0.0.4
     description: Compare the flags with the resolver's answer.
+
+# the viewer's Experiments tab: every DNS lookup as a ladder (D-ladder, docs/VISUALIZATION_PLAN.md §6b)
+views:
+  - timeline: dns

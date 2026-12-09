@@ -78,12 +78,11 @@ def test_a_good_stage_card_passes_and_checks_against_its_own_stage():
 
 
 def test_stage_cards_need_steps_a_simplifies_line_and_no_live():
-    out = core.stage_card_errors(card(simplifies="", live={"link": "r1:r2"}, engine="spf",
+    out = core.stage_card_errors(card(simplifies="", live={"link": "r1:r2"},
                                       simulate=[{"from": "r1", "to": "r2"}]))
     assert any("says what it simplifies" in e for e in out)
     assert any("has no live" in e for e in out)
     assert any("plays captioned steps" in e for e in out)
-    assert any("engine: is not built yet" in e for e in out)
 
 
 def test_reading_lessons_need_a_stage_on_every_show_card():
@@ -174,3 +173,49 @@ def test_chips_clear_wide_boxes():
     assert w == pytest.approx(5 * 7.6 + 10)
     assert 300 - at_box["x"] == pytest.approx(w / 2 + 3 + 36)     # half the box, a gap, half the chip
     assert at_circle["x"] - 40 == pytest.approx(17 + 3 + 36)      # radius, a gap, half the chip
+
+
+# ---- the shared placement pass (place.js) on stages (#118, #123)
+SUBNETS = {"nodes": {"r1": [300, 170], "sales": {"at": [100, 50], "kind": "host", "label": "sales .10"},
+                     "guest": {"at": [500, 50], "kind": "host", "label": "guest .200"}, "home": [300, 290]},
+           "links": [{"r1-sales": ".0/26"}, {"r1-guest": ".192/26"}, "r1-home"]}
+
+
+def test_a_drop_mark_keeps_clear_of_link_labels_and_captions():
+    r = run_stage(f"""(() => {{ const st = S.parse({json.dumps(SUBNETS)}), fixed = S.nodeBoxes(st), spots = S.linkLabelSpots(st, fixed);
+      st.links.forEach((l, i) => {{ const c = spots[i]; if (c) {{ const w = S.textW(l.label, 10); fixed.push({{x: c.x - w / 2, y: c.y - 8, w, h: 16}}); }} }});
+      const c = S.dropSpot(st, 'r1', 'sales', 'stays in sales', fixed), b = S.dropBox(c, 'stays in sales');
+      return {{plain: S.dropAt(st, 'r1', 'sales'), c, hits: fixed.filter(t => S.hit(b, t)).length}}; }})()""")
+    assert r["hits"] == 0
+    assert r["c"] != r["plain"]                                      # the plain spot covered the ".0/26" label
+
+
+def test_four_letter_ids_fit_their_circle_and_side_captions_keep_a_gap():
+    r = run_stage(f"""(() => {{ const st = S.parse({json.dumps(SUBNETS)}), n = id => st.nodes.find(x => x.id === id);
+      return [S.idFont(n('home')), S.idFont(n('r1')), S.labelAt(n('sales'), 'left'), S.boxW(n('sales')), S.labelAt(n('r1'), 'right')]; }})()""")
+    home, r1, left, w, right = r
+    assert home < 12 and r1 == 12
+    assert -left[0] >= w / 2 + 6                                    # "sales .10" ends clear of the sales box
+    assert right[0] == 24                                           # a router's caption stays where it was
+
+
+def test_a_frame_label_moves_off_a_caption_and_fades_only_when_nothing_is_clear():
+    r = run_stage(f"""(() => {{ const st = S.parse({json.dumps(SUBNETS)}), fixed = S.nodeBoxes(st), home = st.nodes.find(x => x.id === 'home');
+      const parts = [{{w: 40, h: 13, by: -14.5}}, {{w: 120, h: 14, by: 16}}];
+      return [S.aroundDot({{x: 300, y: 230}}, parts, fixed), S.aroundDot(home, parts, fixed), S.aroundDot(home, parts, [{{x: 0, y: 0, w: 900, h: 900}}])]; }})()""")
+    free, at_home, crowded = r
+    assert all(p["clear"] and p["dx"] == 0 and p["dy"] == 0 for p in free)      # mid-link: usual places
+    assert all(p["clear"] for p in at_home) and at_home[1] != {"dx": 0, "dy": 0, "clear": True}   # the tag leaves home's circle
+    assert not any(p["clear"] for p in crowded)
+
+
+def test_a_frame_label_is_planned_once_for_a_hop_past_a_host():
+    # pc1 -> r1 on the DHCP relay card (#308): the label used to step up twice as the dot left pc1 and
+    # reached r1; planned for the whole hop it takes the spot that is clear at both ends and stays there
+    stage = {"nodes": {"pc1": {"at": [40, 60], "kind": "host", "label": "client"}, "r1": {"at": [300, 60], "label": "relay agent"}},
+             "links": [{"pc1-r1": "LAN A"}]}
+    r = run_stage(f"""(() => {{ const st = S.parse({json.dumps(stage)}), fixed = S.nodeBoxes(st), P = require({json.dumps(str(STAGE_JS.parent / "place.js"))});
+      const [a, b] = st.nodes, pl = S.hopPlan(a, b, [{{w: 130, h: 13, by: -14.5}}], fixed)[0];
+      return {{spots: pl.spots, clear: pl.clear, mid: P.planAt(pl, 0.5)}}; }})()""")
+    assert len(r["spots"]) == 1 and r["spots"][0]["dy"] < 0          # one spot, above the dot, for the whole hop
+    assert all(r["clear"]) and r["mid"]["o"] == r["spots"][0]

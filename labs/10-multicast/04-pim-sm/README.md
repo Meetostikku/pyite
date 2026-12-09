@@ -55,7 +55,8 @@ PIM version 2 runs directly over Internet Protocol (IP) **protocol 103**; link-l
 
 ```figure
 type: header
-title: "PIMv2 common header (RFC 7761 §4.9)"
+title: "PIMv2 common header"
+note: "Layout from RFC 7761 §4.9."
 fields:
   - {name: "PIM Version", short: "Ver", bits: 4, value: 2, about: "Always 2 for PIMv2"}
   - {name: "Type", bits: 4, highlight: true, about: "Message type: 0 Hello, 1 Register, 2 Register-Stop, 3 Join/Prune, 5 Assert"}
@@ -657,7 +658,7 @@ router is an outage, so policies like this are best set before the first viewer 
 <details class="deeper"><summary>Going deeper: thresholds on other routers</summary>
 
 FRR offers two choices per group range: switch on the first packet (the default) or never. Some
-other routers also accept a rate: Cisco IOS's `ip pim spt-threshold` takes a value in kbit/s, and
+other routers also accept a rate: on Cisco IOS (Internetwork Operating System), `ip pim spt-threshold` takes a value in kbit/s, and
 the receiver's router then switches only when a source's traffic on the shared tree exceeds it
 (some Catalyst switches accept only 0 or `infinity`, because of hardware limits), so occasional low-rate sources
 stay on the shared tree and busy ones move to their own tree. Whatever the setting, the decision is

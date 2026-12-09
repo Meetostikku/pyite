@@ -211,7 +211,8 @@ version (`1` for RFC 8210, `2` for the draft adding ASPA), a 1-byte PDU type, a 
 
 ```figure
 type: header
-title: RTR IPv4 Prefix PDU (RFC 8210 §5.6), one VRP from the cache
+title: RTR IPv4 Prefix PDU, one VRP from the cache
+note: "Layout from RFC 8210 §5.6."
 fields:
   - {name: Protocol Version, short: Ver, bits: 8, value: 1, about: "RTR version; 1 for RFC 8210"}
   - {name: PDU Type, short: Type, bits: 8, value: 4, about: "4 means IPv4 Prefix"}
@@ -641,7 +642,8 @@ OTC still passes it onward unchanged.
 
 ```figure
 type: header
-title: Only to Customer (OTC) path attribute (RFC 9234 §5; flags from RFC 4271 §4.3)
+title: Only to Customer (OTC) path attribute
+note: "Layout from RFC 9234 §5. Flags from RFC 4271 §4.3."
 fields:
   - {name: Optional, short: O, bits: 1, value: 1, about: "Optional attribute: not every router must understand it"}
   - {name: Transitive, short: T, bits: 1, value: 1, about: "Passed on even by routers that don't understand it"}
@@ -827,6 +829,65 @@ choices:
     why: "Origin and length must both match; the length fails."
 ```
 
+## Seen in a running lab
+
+In `inet-rpki-rov`, Task 1 points FRR router `edge` at the lab's RTR cache (`rpki`, TCP port 323).
+A few seconds later the session is up and the VRPs are loaded:
+
+```text
+edge# show rpki cache-connection
+Connected to group 1
+rpki tcp cache 192.168.9.10 323 pref 1 (connected)
+
+edge# show rpki prefix-table
+RPKI/RTR prefix table
+Prefix                                   Prefix Length  Origin-AS
+203.0.113.0                                 24 -  24   65003
+198.51.100.0                                24 -  24   65002
+Number of IPv4 Prefixes: 2
+Number of IPv6 Prefixes: 0
+```
+
+Each row is one VRP: prefix, the range of lengths it covers (`24 - 24`: the prefix length up to the
+maxLength) and the AS allowed to originate it. With maxLength 24, even the bank's own AS may not
+announce a `/25` of its block. The route under attack, before any policy:
+
+```text
+edge# show bgp ipv4 unicast 203.0.113.0/24
+BGP routing table entry for 203.0.113.0/24, version 2
+Paths: (2 available, best #1, table default)
+  Advertised to peers:
+  10.0.1.1 10.0.3.1
+  65004
+    10.0.3.1 from 10.0.3.1 (10.255.0.4)
+      Origin IGP, metric 0, valid, external, best (AS Path), rpki validation-state: invalid
+      Last update: Wed Dec  9 04:52:57 2026
+  65002 65003
+    10.0.1.1 from 10.0.1.1 (10.255.0.2)
+      Origin IGP, valid, external, rpki validation-state: valid
+      Last update: Wed Dec  9 04:52:57 2026
+```
+
+Mind the two meanings of "valid": the first `valid` on each path is BGP's own (the next hop is
+reachable), and `rpki validation-state` is the ROV result. The hijack (origin 65004) is invalid yet
+`best (AS Path)`, one AS shorter than the real path. Task 2 adds route-map `FROM-PEERS` with `match
+rpki invalid` as a deny on both eBGP neighbors:
+
+```text
+edge# show bgp ipv4 unicast 203.0.113.0/24
+BGP routing table entry for 203.0.113.0/24, version 5
+Paths: (1 available, best #1, table default)
+  Advertised to peers:
+  10.0.1.1 10.0.3.1
+  65002 65003
+    10.0.1.1 from 10.0.1.1 (10.255.0.2)
+      Origin IGP, valid, external, best (First path received), rpki validation-state: valid
+      Last update: Wed Dec  9 04:54:02 2026
+```
+
+Only the bank's real path is left. The invalid route was not just ranked lower; it is gone from the
+table, so it can't come back as a fallback either.
+
 ## Check your understanding
 
 1. A ROA covers `198.51.100.0/22` with `maxLength 23` and origin `AS 65020`. What ROV state does a
@@ -879,7 +940,7 @@ choices:
   / Invalid / NotFound routes, drop Invalids, and test the forged-origin bypass.
 - `inet-route-leaks`: reproduce a Type 1 hairpin leak, stop it with RFC 9234 BGP roles and OTC, and
   trip a maximum-prefix limit with an internal static leak.
-- `inet-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `inet-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 - `inet-aspa`: close the forged-origin and unstamped-leak gaps that ROV and OTC leave behind.
 
 ## Reference

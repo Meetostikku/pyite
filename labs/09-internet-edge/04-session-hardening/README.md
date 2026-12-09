@@ -76,7 +76,8 @@ the legitimate peer.
 
 ```figure
 type: header
-title: TCP MD5 Signature option, kind 19 (RFC 2385 §3)
+title: TCP MD5 Signature option, kind 19
+note: "Layout from RFC 2385 §3."
 fields:
   - {name: Kind, bits: 8, value: 19, about: "19 means MD5 Signature"}
   - {name: Length, bits: 8, value: 18, about: "Whole option in bytes"}

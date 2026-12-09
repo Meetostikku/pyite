@@ -80,7 +80,8 @@ Because the Hold Time travels only in the `OPEN` message, a new value can't reac
 
 ```figure
 type: header
-title: BGP OPEN message (RFC 4271 §4.1, §4.2), showing the Hold Time
+title: BGP OPEN message, showing the Hold Time
+note: "Layout from RFC 4271 §4.1, §4.2."
 fields:
   - {name: Marker, bits: 128, about: "All ones; a fixed pattern that marks the start of every BGP message"}
   - {name: Length, bits: 16, about: "Total size of the message in bytes, header included"}

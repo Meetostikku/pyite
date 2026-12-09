@@ -21,7 +21,8 @@ Original Border Gateway Protocol version 4 (BGP-4, Request for Comments (RFC) 42
 
 ```figure
 type: header
-title: MP_REACH_NLRI attribute value (RFC 4760 §3), r1's IPv6 route
+title: MP_REACH_NLRI attribute value, r1's IPv6 route
+note: "Layout from RFC 4760 §3."
 fields:
   - {name: Address Family Identifier, short: AFI, bits: 16, value: 2, about: "Which network protocol the prefixes belong to (1 IPv4, 2 IPv6)"}
   - {name: Subsequent Address Family Identifier, short: SAFI, bits: 8, value: 1, about: "Which kind of routes within that family (1 unicast)"}

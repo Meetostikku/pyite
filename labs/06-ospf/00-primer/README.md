@@ -274,6 +274,84 @@ choices:
     why: "OSPF catches the mismatch during the database swap, before Full, precisely so this doesn't happen silently."
 ```
 
+<details class="deeper"><summary>Going deeper: what a Hello looks like on the wire</summary>
+
+Every OSPF packet, of any kind, is an IP packet with protocol number 89 that starts with the same
+24-byte header (RFC 2328 Appendix A.3.1):
+
+```figure
+type: header
+title: OSPFv2 packet header, on a Hello from Router ID 10.255.0.5
+note: "Layout from RFC 2328 A.3.1."
+fields:
+  - {name: Version, bits: 8, value: 2}
+  - {name: Type, bits: 8, value: 1, highlight: true, about: "1 Hello, 2 DB Description, 3 LS Request, 4 LS Update, 5 LS Ack"}
+  - {name: Packet length, bits: 16, value: 44, about: "bytes, this header included"}
+  - {name: Router ID, bits: 32, value: 10.255.0.5}
+  - {name: Area ID, bits: 32, value: 0.0.0.0}
+  - {name: Checksum, bits: 16, about: "standard IP checksum, authentication field excluded"}
+  - {name: AuType, bits: 16, value: 0, about: "0 none, 1 simple password, 2 cryptographic"}
+  - {name: Authentication, bits: 64, value: "0"}
+```
+
+The Type field names one of the five packets you met above: 1 Hello, 2 Database Description, 3 Link
+State Request, 4 Link State Update (which carries the descriptions themselves, next section) and 5 Link State Acknowledgment. The
+Router ID and Area ID in the header are how a receiver knows who sent it and checks that the area
+matches.
+
+A Hello adds 20 bytes of its own, then 4 bytes for each neighbor it has heard (Appendix A.3.2):
+
+```figure
+type: header
+title: Hello body, after the 24-byte header
+note: "Layout from RFC 2328 A.3.2."
+fields:
+  - {name: Network Mask, bits: 32, value: 255.255.255.254}
+  - {name: HelloInterval, bits: 16, value: 10, about: seconds}
+  - {name: Options, bits: 8, value: "0x02", about: "capability bits; 0x02 is E, external routes accepted"}
+  - {name: Rtr Pri, bits: 8, value: 1, about: "Router Priority for the DR election"}
+  - {name: RouterDeadInterval, bits: 32, value: 40, about: seconds}
+  - {name: Designated Router, bits: 32, value: 0.0.0.0}
+  - {name: Backup Designated Router, bits: 32, value: 0.0.0.0}
+  - {name: Neighbor, bits: 32, value: 10.255.0.3, highlight: true, about: "one per neighbor heard; repeats"}
+```
+
+The fields from the "must match" table are all here: the mask, the two intervals and, in the
+Options byte, the bits that say what kind of area the sender thinks it is in.
+
+This is what two real Hellos look like, captured with `tcpdump -nni eth2 -vvv proto 89` on one end of
+a point-to-point link in the `mpls-l3vpn-pe-ce-ospf` lab (FRR 10.4.1), ten seconds apart:
+
+```text
+IP (tos 0xc0, ttl 1, id 20010, offset 0, flags [none], proto OSPF (89), length 64)
+    10.0.12.1 > 224.0.0.5: OSPFv2, Hello, length 44
+	Router-ID 10.255.0.5, Backbone Area, Authentication Type: none (0)
+	Options [External]
+	  Hello Timer 10s, Dead Timer 40s, Mask 255.255.255.254, Priority 1
+IP (tos 0xc0, ttl 1, id 20011, offset 0, flags [none], proto OSPF (89), length 68)
+    10.0.12.1 > 224.0.0.5: OSPFv2, Hello, length 48
+	Router-ID 10.255.0.5, Backbone Area, Authentication Type: none (0)
+	Options [External]
+	  Hello Timer 10s, Dead Timer 40s, Mask 255.255.255.254, Priority 1
+	  Neighbor List:
+	    10.255.0.3
+```
+
+Read it against the figures. The first Hello is 44 bytes, 24 of header and 20 of body, with no
+neighbors heard yet: this router is in Init at best. The second is 48: the same plus one 4-byte
+Neighbor entry, `10.255.0.3`. When `10.255.0.3` sees its own Router ID in that list, it moves to
+2-Way. Around the OSPF packet, the IP header carries three things RFC 2328 asks for (Appendix A.1):
+destination `224.0.0.5` (AllSPFRouters), **Time to Live (TTL) 1** so the packet never leaves the link,
+and `tos 0xc0`, IP precedence 6, "Internetwork Control", so routers can favour it over data traffic.
+The IP length is 20 more than the OSPF length (64 and 68): the IPv4 header.
+
+The state diagram earlier leaves out one state. RFC 2328 §10.1 lists eight: Down, **Attempt**, Init,
+2-Way, ExStart, Exchange, Loading and Full. Attempt exists only on Non-Broadcast Multi-Access (NBMA)
+networks, where a router has to send Hellos to a configured neighbor that it has not heard from yet;
+on Ethernet and point-to-point links you never see it.
+
+</details>
+
 ## LSAs: the descriptions themselves
 
 Each description is a **Link-State Advertisement (LSA)**. The ones you'll meet most:
@@ -744,8 +822,9 @@ choices:
 ## Reacting fast
 
 When a link fails, OSPF only reacts once it knows. Waiting out a 40-second dead interval is slow, so
-labs add **Bidirectional Forwarding Detection (BFD)**, a tiny hello that notices a dead link in under
-a second. Routers also wait a moment before running SPF, so a burst of changes is handled in one go.
+labs add **Bidirectional Forwarding Detection (BFD)**, a tiny hello sent many times a second. It
+declares a link dead after a set number of missed packets, so its detection time is the packet
+interval times that multiplier: 300 milliseconds × 3 = 0.9 seconds with the values the labs use. Routers also wait a moment before running SPF, so a burst of changes is handled in one go.
 
 Step through the same failure noticed by the dead interval and by Bidirectional Forwarding Detection:
 
@@ -845,6 +924,7 @@ choices:
 
 ## Reference
 
-- [RFC 2328](https://www.rfc-editor.org/rfc/rfc2328) (April 1998): OSPF version 2; protocol 89 (Appendix A.1), the inactivity timer (§10), LSA comparison (§13.1), SPF (§16.1), the backbone rule for summaries (§12.4.3, §16.2), architectural constants (Appendix B).
+- [RFC 2328](https://www.rfc-editor.org/rfc/rfc2328) (April 1998): OSPF version 2; the packet header and Hello (Appendix A.3.1, A.3.2), AuType values (Appendix D), multicast, TTL 1 and Internetwork Control precedence (Appendix A.1), the eight neighbor states (§10.1); protocol 89 (Appendix A.1), the inactivity timer (§10), LSA comparison (§13.1), SPF (§16.1), the backbone rule for summaries (§12.4.3, §16.2), architectural constants (Appendix B).
 - [FRR 10.4 source, `lib/libospf.h`](https://github.com/FRRouting/frr/blob/stable/10.4/lib/libospf.h), [`ospfd/ospfd.h`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospfd.h) and [`ospfd/ospf_interface.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_interface.c): RFC constants, `OSPF_LS_REFRESH_JITTER`, default reference bandwidth (100000, divided by the interface speed in Mbit/s by `ospf_if_get_output_cost()`).
 - [Nokia SR Linux 25.10 YANG, `srl_nokia-ospf.yang`](https://github.com/nokia/srlinux-yang-models/blob/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-ospf.yang): `reference-bandwidth` default `400000000` kbps.
+- Live capture from the `mpls-l3vpn-pe-ce-ospf` lab (FRR 10.4.1): two Hellos on a point-to-point link (Going deeper: what a Hello looks like on the wire)

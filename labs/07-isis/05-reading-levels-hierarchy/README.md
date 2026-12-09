@@ -122,7 +122,8 @@ How, then, does `r1` reach destinations outside Area `49.0001`? International Or
 
 ```figure
 type: header
-title: "LSP flags byte (ISO/IEC 10589), in a Level 1 LSP from an attached router"
+title: "LSP flags byte, in a Level 1 LSP from an attached router"
+note: "Layout from ISO/IEC 10589."
 width: 8
 fields:
   - {name: "Partition Repair", short: "P", bits: 1, about: "Whether the router supports repairing a partitioned Level 1 area"}
@@ -342,7 +343,8 @@ choices:
 
 ```figure
 type: header
-title: "TLV 135 Extended IP Reachability (RFC 5305 §4), one prefix entry"
+title: "TLV 135 Extended IP Reachability, one prefix entry"
+note: "Layout from RFC 5305 §4."
 fields:
   - {name: "Type", bits: 8, value: "135"}
   - {name: "Length", bits: 8, about: "Bytes of value that follow; the prefix entry below can repeat"}
@@ -395,7 +397,7 @@ The main reason to run Level 1 areas in the first place is to hide local subnet 
 
 **L1→L2 summarization** (RFC 1195 §3.2) configures an aggregate prefix (for example, `192.168.0.0/23`) on the L1/L2 border routers:
 - As long as at least one matching component prefix (`192.168.1.0/24`) exists in the L1 LSDB, the border suppresses the individual `/24`s in L2 and advertises only `192.168.0.0/23`.
-- The summary inherits the **lowest L1 metric** among its active component prefixes (`20` on `r2`, `30` on `r3`).
+- RFC 1195 §3.2 has the summary's L2 metric configured by hand along with the address. SR Linux in this module's labs instead gives the summary the **lowest L1 metric** among its active component prefixes (`20` on `r2`, `30` on `r3`), so check what your platform does.
 - Backbone router `r4` compares `100 + 20 = 120` via `r2` against `10 + 30 = 40` via `r3` and still chooses the optimal path.
 
 Step through a summary on both borders. Here `r1` has `192.168.1.0/24` attached:
@@ -470,6 +472,54 @@ choices:
 - **Unallocated space loops:** If traffic arrives at `r2` for an unused address inside `192.168.0.0/23` (say `192.168.0.55`) and `r2` does not install a **discard (null) route** for the summary, `r2` can bounce packets back onto a default route until Time to Live (TTL) expires.
 - **Partitioned L1 area:** If an L1 area splits into two disconnected halves behind `r2` and `r3` (with no direct L1 link between them), both borders may still advertise the same summary `192.168.0.0/23` into L2 — causing backbone routers to blackhole traffic sent to the wrong half. Production designs always interconnect redundant L1/L2 borders inside L1.
 
+## Seen in a running lab
+
+The FRR version of the first levels lab, `isis-levels-levels-and-att-bit-frr`, has the same topology
+as `isis-levels-levels-and-att-bit` with FRR on every router. After both tasks, border router `r2`
+holds two separate databases, one per level:
+
+```text
+r2# show isis database
+Area core:
+IS-IS Level-1 link-state database:
+LSP ID                  PduLen  SeqNumber   Chksum  Holdtime  ATT/P/OL
+r1.00-00                  120   0x00000002  0x16b9    1170    0/0/0
+r2.00-00             *    101   0x00000002  0xb471    1167    1/0/0
+r3.00-00                  101   0x00000002  0xb9aa    1174    1/0/0
+    3 LSPs
+
+IS-IS Level-2 link-state database:
+LSP ID                  PduLen  SeqNumber   Chksum  Holdtime  ATT/P/OL
+r2.00-00             *    101   0x00000002  0xd9f6    1155    0/0/0
+r3.00-00                  101   0x00000002  0x93df    1121    0/0/0
+r4.00-00                  120   0x00000002  0xc153    1130    0/0/0
+    3 LSPs
+```
+
+r2 originates an LSP in each level (`r2.00-00` twice, with different checksums because the contents
+differ). Its L1 LSP has ATT = 1: r2 reaches another area (r4's `49.0002`) through Level 2, and so does
+r3. r4 appears only in the Level 2 database, so `r1` never learns r4's topology. What r1 does with
+the ATT bits:
+
+```text
+r1# show ip route isis
+...
+IPv4 unicast VRF default:
+I>* 0.0.0.0/0 [115/10] via 10.0.1.1, eth1, weight 1, 00:00:24
+I   10.0.1.0/31 [115/20] via 10.0.1.1, eth1 inactive, weight 1, 00:00:25
+I   10.0.2.0/31 [115/40] via 10.0.2.1, eth2 inactive, weight 1, 00:00:25
+I>* 10.0.3.0/31 [115/110] via 10.0.1.1, eth1, weight 1, 00:00:25
+I>* 10.0.4.0/31 [115/30] via 10.0.2.1, eth2, weight 1, 00:00:25
+I>* 10.255.0.2/32 [115/20] via 10.0.1.1, eth1, weight 1, 00:00:25
+I>* 10.255.0.3/32 [115/30] via 10.0.2.1, eth2, weight 1, 00:00:25
+```
+
+No backbone prefix is here: no `192.168.2.0/24`, no `10.255.0.4/32`. Instead r1 installs a default
+route towards the nearest router with ATT set. r2 is 10 away and r3 is 20, so the default goes
+through r2, which then crosses its metric-100 WAN link to r4. That is the suboptimal exit the
+leaking section of this lesson fixes. `[115/10]` is FRR's administrative distance for IS-IS, then the
+metric. The two `inactive` routes are r1's own connected links, which win over IS-IS.
+
 ## Check your understanding
 
 1. Router `r1` is `L1` in Area `49.0001`, `r2` is `L1/L2` in Area `49.0001`, and `r4` is `L2` in Area `49.0002`. Which level(s) of adjacency form on `r1–r2`, `r2–r4`, and what would happen if `r1` were accidentally placed in Area `49.0002`?
@@ -509,13 +559,13 @@ choices:
 - `isis-levels-levels-and-att-bit`: configuring L1/L2 borders, verifying the ATT-bit default route, and observing the suboptimal north exit.
 - `isis-levels-route-leaking`: RFC 5302 L2→L1 leaking with `up-down true` and verifying loop prevention on the backbone.
 - `isis-levels-area-summarization`: L1→L2 summarization into `192.168.0.0/23` on both borders.
-- `isis-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `isis-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 
 - [ISO/IEC 10589:2002](https://standards.iso.org/ittf/PubliclyAvailableStandards/c030932_ISO_IEC_10589_2002(E).zip): the IS-IS standard (free download from ISO)
 - [RFC 1142 §7.2.9](https://www.rfc-editor.org/rfc/rfc1142): OSI IS-IS Intra-domain Routing Protocol (the ISO/IEC 10589 text)
-- [RFC 1195 §3.2](https://www.rfc-editor.org/rfc/rfc1195): Use of OSI IS-IS for routing in TCP/IP and dual environments
+- [RFC 1195 §3.2](https://www.rfc-editor.org/rfc/rfc1195): Use of OSI IS-IS for routing in TCP/IP and dual environments; manually configured summary addresses and their metrics
 - [RFC 5302 §2, §3.2](https://www.rfc-editor.org/rfc/rfc5302): Domain-Wide Prefix Distribution with Two-Level IS-IS
 - [RFC 5305 §4](https://www.rfc-editor.org/rfc/rfc5305): IS-IS Extensions for Traffic Engineering
 - [RFC 7794](https://www.rfc-editor.org/rfc/rfc7794): IS-IS Prefix Attributes for Extended IPv4 and IPv6 Reachability

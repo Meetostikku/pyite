@@ -157,7 +157,8 @@ simulate:
 
 ```figure
 type: header
-title: Geneve base header (RFC 8926 §3.4) as OVN-Kubernetes uses it
+title: Geneve base header as OVN-Kubernetes uses it
+note: "Layout from RFC 8926 §3.4."
 fields:
   - {name: Version, short: Ver, bits: 2, value: 0, about: "Geneve version, currently 0"}
   - {name: Options Length, short: Opt Len, bits: 6, about: "Length of the options that follow, in 4-byte words"}
@@ -392,7 +393,7 @@ A **gratuitous ARP** is an ARP message a host sends about its own address withou
 
 <details class="deeper"><summary>Going deeper: EgressIP failover and EgressIP in a public cloud</summary>
 
-The upstream OVN-Kubernetes documentation describes how an egress node is judged reachable: the control plane probes each egress-candidate node's management address (`ovn-k8s-mp0`) every 5 seconds, either with a gRPC health check on a configured port (9107 in the example) or, without one, by expecting a "port unreachable" answer on TCP port 9. A node that doesn't answer within the total timeout (`egressIPTotalTimeout`, default 1 second) has its egress IPs revalidated and moved to another usable node. A shorter timeout moves the address sooner after a real failure but also moves it on a brief hiccup.
+The upstream OVN-Kubernetes documentation describes how an egress node is judged reachable: the control plane probes each egress-candidate node's management address (`ovn-k8s-mp0`) at a regular interval, either with a gRPC health check on a configured port (9107 in the example) or, without one, by expecting a "port unreachable" answer on TCP port 9. A node that doesn't answer within the total timeout (`egressIPTotalTimeout`, default 1 second) has its egress IPs revalidated and moved to another usable node. A shorter timeout moves the address sooner after a real failure but also moves it on a brief hiccup.
 
 In Amazon Web Services (AWS), Azure and Google Cloud the ARP step doesn't work: the cloud network delivers to an address only if the cloud has it registered on a virtual machine's network interface (see `platform-reading-cloud`). OpenShift therefore assigns egress IPs there through the cloud's API (the cloud-network-config-controller), and the cloud's per-node address limit caps them: OpenShift reports each node's remaining capacity in its `cloud.network.openshift.io/egress-ipconfig` annotation, and Red Hat's example is a provider limit of 10 addresses per node across 8 nodes, 80 egress IPs in all.
 
@@ -550,6 +551,36 @@ choices:
     why: "EgressIP affects traffic leaving the cluster."
 ```
 
+## Seen in a running lab
+
+No lab here runs OpenShift, but `platform-kubernetes-pod-network` shows the same pattern with
+flannel's VXLAN overlay instead of Geneve: a pod-to-pod packet across nodes, wrapped in UDP between
+the node addresses. The k3s nodes cp (`192.168.1.10`) and w2 (`192.168.2.12`) sit on different leaves
+of a routed fabric. After the lab's first task, pod `cli` (`10.42.0.3`, on cp) fetches a page from a
+web pod (`10.42.1.2`, on w2), captured on the spine's link to cp's leaf:
+
+```text
+spine1# tcpdump -nni eth1 -v udp port 8472
+04:57:38.149091 IP (tos 0x0, ttl 63, id 6394, offset 0, flags [none], proto UDP (17), length 110)
+    192.168.1.10.53889 > 192.168.2.12.8472: OTV, flags [I] (0x08), overlay 0, instance 1
+IP (tos 0x0, ttl 63, id 59208, offset 0, flags [DF], proto TCP (6), length 60)
+    10.42.0.3.53442 > 10.42.1.2.80: Flags [S], cksum 0x64d5 (correct), seq 1580512895, win 56460, options [mss 9410,sackOK,TS val 1904835303 ecr 0,nop,wscale 7], length 0
+04:57:38.149175 IP (tos 0x0, ttl 62, id 51189, offset 0, flags [none], proto UDP (17), length 110)
+    192.168.2.12.40600 > 192.168.1.10.8472: OTV, flags [I] (0x08), overlay 0, instance 1
+IP (tos 0x0, ttl 63, id 0, offset 0, flags [DF], proto TCP (6), length 60)
+    10.42.1.2.80 > 10.42.0.3.53442: Flags [S.], cksum 0x434d (correct), seq 38041897, ack 1580512896, win 56388, options [mss 9410,sackOK,TS val 2477789857 ecr 1904835303,nop,wscale 7], length 0
+...
+```
+
+Each packet prints twice: the outer header first, then, indented, the pod's own packet inside it. The
+outer addresses are the two nodes, with UDP destination port 8472 (flannel's VXLAN port; tcpdump
+labels it OTV, for Overlay Transport Virtualization, an older protocol) and `instance 1`, the VXLAN network identifier. The inner addresses are the two pods,
+and they appear nowhere in the fabric's routing tables. The outer packet is 110 bytes for a 60-byte
+inner packet: 50 bytes of VXLAN overhead, against the 100 bytes OpenShift budgets for Geneve. The
+outer source ports differ, 53889 one way and 40600 the other: RFC 7348 §5 recommends taking the
+VXLAN source port from a hash of the inner packet's headers, the same idea RFC 8926 applies to
+Geneve, so the fabric's ECMP can spread tunnelled flows.
+
 ## Check your understanding
 
 1. Pod A on node1 sends a packet with destination address of pod B on node2. Which device performs the routing decision, and where does it run?
@@ -602,6 +633,7 @@ choices:
 
 ## Reference
 
+- [RFC 7348 §5](https://www.rfc-editor.org/rfc/rfc7348#section-5): the VXLAN header, and the outer UDP source port taken from a hash of the inner packet (Seen in a running lab)
 - [OpenShift Container Platform 4 documentation, Networking: About the OVN-Kubernetes network plugin](https://docs.redhat.com/en/documentation/openshift_container_platform/): architecture, interconnect mode, MTU (hardware MTU minus 100), gateway modes
 - OpenShift documentation, *Configuring an egress IP address* and *Configuring an egress firewall for a project*: EgressIP, the `egress-assignable` label, EgressFirewall rules
 - OpenShift documentation, *Configuring Routes* and *Ingress Operator*: Route termination types, router sharding, ingress-to-route conversion

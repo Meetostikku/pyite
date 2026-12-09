@@ -270,8 +270,8 @@ reset or ignore customer MEDs unless you agree on it in advance.
 
 MED looks simple, but four details decide what it really does.
 
-- **A missing MED counts as 0**, the best possible value: RFC 4271 §9.1.2.2 says "the lowest value
-  is assumed". A provider that sees MED 10 on one link and no MED on the other prefers the one with
+- **A missing MED counts as 0**, the best possible value: RFC 4271 §9.1.2.2 says routes without it
+  "are considered to have the lowest possible MULTI_EXIT_DISC value". A provider that sees MED 10 on one link and no MED on the other prefers the one with
   none. FRR, for example, offers `bgp bestpath med missing-as-worst` to reverse that.
 - **Only between routes from the same neighbouring AS.** `always-compare-med` compares MEDs from
   different ASes too. It only makes sense if every neighbour uses the same scale, which is rare.
@@ -435,7 +435,8 @@ code `32`, optional transitive) divided into three 32-bit unsigned integers:
 
 ```figure
 type: header
-title: BGP Large Community (RFC 8092 §3), 65100:0:4200000005
+title: BGP Large Community, 65100:0:4200000005
+note: "Layout from RFC 8092 §3."
 fields:
   - {name: Global Administrator, bits: 32, value: 65100, about: "The AS that defines the meaning: the route server's AS"}
   - {name: Local Data Part 1, bits: 32, value: 0, highlight: true, about: "The function, here 0: do not announce to"}
@@ -707,6 +708,38 @@ choices:
     why: "Nothing crashes; B simply lacks a route back to you through the IXP."
 ```
 
+## Seen in a running lab
+
+In `inet-ixp-route-servers`, `edge` (AS 65001) peers bilaterally with `cdn` (Task 1) and then with the
+exchange's route server `rs` (AS 65100, Task 2, including `no neighbor 192.168.1.100
+enforce-first-as`). On `edge`:
+
+```text
+edge# show bgp summary
+...
+Neighbor        V         AS   MsgRcvd   MsgSent   TblVer  InQ OutQ  Up/Down State/PfxRcd   PfxSnt Desc
+192.168.1.4     4      65004         4         4        4    0    0 00:00:19            1        1 cdn (bilateral)
+192.168.1.100   4      65100        11         7        4    0    0 00:00:19            3        1 IXP route server
+
+edge# show bgp ipv4 unicast
+...
+     Network          Next Hop            Metric LocPrf Weight Path
+ *>  192.0.2.0/24     192.168.1.5              0             0 4200000005 i
+ *>  198.51.100.0/24  192.168.1.4              0             0 65004 i
+ *                    192.168.1.4              0             0 65004 i
+ *>  198.51.100.0/25  192.168.1.5              0             0 4200000005 i
+ *>  203.0.113.0/24   0.0.0.0                  0         32768 i
+```
+
+One session to `rs` brings routes from every member: 3 prefixes, against 1 from the bilateral
+session with cdn. The route server is transparent. No path contains its AS 65100, and the next hops
+are the members' own addresses on the peering LAN: `192.168.1.5` for `isp`, `192.168.1.4` for cdn.
+Traffic goes straight from member to member across the exchange LAN; `rs` only handles the BGP.
+cdn's `/24` arrives twice, over the bilateral session and through `rs`, with identical next hop and
+AS path. The `/25` from `isp` is a leak: isp has no right to announce part of cdn's block, and as a
+more specific route it pulls half of cdn's traffic through isp. Filtering it once, on the route
+server, is the lab's Part 3.
+
 ## Check your understanding
 
 1. Your network is multihomed to Provider A (3 AS hops from a popular destination) and Provider B
@@ -762,7 +795,8 @@ choices:
   first-AS enforcement, filter a member's leak, and steer announcements with large communities.
 - `inet-ipv6-edge`: apply multihoming and edge filtering to IPv6, where Network Address Translation (NAT) cannot rescue a failed
   provider.
-- `inet-troubleshooting-2`: diagnose why prepending was ignored by an upstream's `LOCAL_PREF`.
+- `inet-troubleshooting-2`: diagnose why a backup link still carries traffic although it is
+  prepended three times.
 
 ## Reference
 

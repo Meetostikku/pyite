@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Version | 1.19 (2026-12-06) |
+| Version | 1.25 (2026-12-08) |
 | Applies to | every directory under `labs/` |
 | Consumers | the PYITE web UI (workbook, topology, show-in-action, Tests, Checks, IPAM), `labctl` (start, check, solve, validate), `scripts/test-labs.sh` |
 | Companion | [LAB_FORMAT.md](LAB_FORMAT.md) is the full `lab.yaml` field reference; this document is the contract for writing a lab *as a workbook* |
@@ -341,6 +341,15 @@ The block is typed into the node's **CLI terminal** (sr_cli, vtysh) or, for host
 * One block = one node. Repeating a change on a second node is a second block (pinned to it) or the
   instruction "Do the mirror image on r2", followed by the values that differ.
 * Sample output uses ` ```text ` and SHOULD be trimmed to the lines that matter.
+* **Restart steps.** FRR starts a restarted daemon from the saved configuration, so anything the learner
+  typed since the last `write memory` is gone after a step that stops or restarts a routing daemon
+  (`kill`, `pkill` or `killall` naming an FRR daemon such as `ospfd`, `bgpd` or `isisd` and letting
+  `watchfrr` start it again; `systemctl`, `service` or `frrinit.sh` on `frr`). Such a step MUST remind the
+  learner to save first: a `write memory` block on that node, or the words `write memory` in the
+  sentence before it. `labctl validate` warns (it does not fail) when a runnable block, or inline code in
+  the prose, restarts a daemon with no `write memory` (or `copy running-config startup-config`) in the
+  40 lines before it. Signals that don't end the daemon (`-HUP`, `-USR1`, `-USR2`, `-STOP`, `-CONT`)
+  and ` ```text ` output are not restart steps. The platform never saves for the learner.
 
 ### 5.4 Other vendors (` ```vendors ` blocks)
 
@@ -534,11 +543,104 @@ simulate:
 * In a **lab** workbook a stage card is checked against its stage, not the lab topology; use one when
   the lab's own topology can't show the idea. In a **reading lesson** every `show` card MUST have a
   stage (there is no topology to play on).
-* `engine:` (steps computed by a tested function: SPF, best path, token bucket; VISUALIZATION_PLAN F2)
-  is reserved for later; `labctl validate` rejects it until it exists.
+* `engine:` (steps computed by a tested function instead of written ones) makes an **engine card**:
+  see "Engine cards" below.
 * `labctl validate` checks the stage (keys, positions, spacing, sizes, kinds, labels, links between
   known nodes) and then the card's steps against it. Look at the card in the Workbook too: chips that
   cover a link label mean the nodes need more room.
+
+#### Engine cards: computed steps and "what if"
+
+**Status: built 2026-12-08 (`labctl/ui/engine-card.js`; engines `spf.js`, `bestpath.js`).** A `show` card with
+**`engine:`** doesn't play written steps: a small, unit-tested engine computes them from the card's
+inputs, and the learner can **change an input and run it again** (VISUALIZATION_PLAN A2, A3; Q4 option
+b). The card shows **"Simulated, not real packets:"** with the card's `simplifies:`, step controls
+(|◀ ◀ ▶ ▶|) and **⟲ Reset**, which puts every input back as the lesson wrote it. After a change, a
+**"What changed"** table compares the result with the lesson's own.
+
+* **Reading lessons only.** A what-if next to a running lab, or in a troubleshooting lab, would hand
+  out a computed right answer; `labctl validate` rejects an engine card in a lab's workbook.
+* An engine card has no `simulate`, `start`, `tables` or `live`: the engine makes the steps. It MUST
+  have `title` and `simplifies:` (what the engine leaves out).
+* The lesson text around the card MUST agree with what the engine computes for the card as written;
+  the module's tests run the lessons' cards through the engine (`labctl/tests/test_spf.py`,
+  `test_bestpath.py`).
+
+**`engine: spf`**: Dijkstra's shortest-path tree on the card's stage, one vertex per step (RFC 2328
+§16.1, ISO/IEC 10589 Annex C.2): the root at cost 0; each vertex added to the tree offers its neighbours
+to the candidate list at its cost plus its link's cost out; a cheaper offer replaces the entry, an equal
+one adds its next hops (ECMP), a dearer one changes nothing; the cheapest candidate moves into the tree,
+a network before a router at equal cost; next hops per RFC 2328 §16.1.1. The stage shows the tree, the
+candidates (the next one marked) and each vertex's cost; beside it, the tree and the candidate list as
+tables with next hops. Clicking a link opens its costs (one per direction) and **failed**; **Run SPF
+again** recomputes and restarts at step 1. Open large works as for stages.
+
+```yaml
+title: "Try it: r1's SPF, then change a cost"
+text: Step through r1's Dijkstra run, then click a link to change its cost or fail it.
+engine: spf
+simplifies: Phase 1 only (routers and one transit network, no stub prefixes); every link passes the two-way check.
+spf:
+  root: r1                 # required: the router that runs SPF
+  protocol: ospf           # ospf (default): "SPF tree", "Candidate List", costs 1-65535
+                           # isis: "PATHS", "TENT", "pseudonode", costs 1-16777214
+stage:                     # the stage rules above, plus:
+  nodes:
+    r1: {at: [40, 140], label: root}
+    r2: [230, 40]
+    lan: {at: [440, 240], kind: switch}   # kind switch: a transit network (OSPF) or pseudonode (IS-IS)
+    r3: [230, 240]
+  links:                   # the label is the cost, and every link needs one:
+    - {r1-r2: 10}          #   both directions 10
+    - {r1-r3: "10/40"}     #   out of r1 10, out of r3 40 (drawn as a chip at each end)
+    - {r3-lan: 10}         #   to a network: the router's cost into it; out of a network is 0 (RFC 2328 A.4.3)
+```
+
+* Nodes are routers (the default kind) and networks (`kind: switch`); no hosts. Two networks are never
+  linked directly. Costs are whole numbers from 1 (RFC 2328 Appendix C.3: greater than 0).
+* The engine leaves out stub networks and prefixes (Phase 2), the two-way check (a failed link is down
+  both ways), areas and the Overload bit: say which of these matter in `simplifies:`.
+
+**`engine: bestpath`**: one router's paths for one prefix, run through the BGP decision process in
+FRR's order (FRR 10.4 docs "Route Selection"; `bgpd/bgp_route.c`), numbered as the 08-bgp lessons
+number it: 0 Weight, 1 `LOCAL_PREF`, 2 locally originated, 3 `AS_PATH` length, 4 `ORIGIN`, 5 MED
+(only between paths whose `AS_PATH` starts with the same AS, unless `always_compare_med`), 6 eBGP over
+iBGP, 7 IGP cost, 9a the oldest eBGP path (unless `compare_routerid`), 9b Router ID (the
+`ORIGINATOR_ID` if set), 9c `CLUSTER_LIST` length, 9d peer address (lower, as FRR's code decides). A
+table has one row per rule and one column per path: a path a rule finds worse is crossed out, the row
+that leaves one path "decides" and later rows are greyed. The steps walk the rules one at a time; under
+the table, **What if [path] had [attribute] [value]?** answers at once, and changes add up until **⟲
+Reset**. The winner line gives FRR's own name for the reason (`Local Pref`, `Peer Type`, …), as
+`show bgp` prints it.
+
+```yaml
+title: "Try it: edge2's best path, rule by rule"
+engine: bestpath
+simplifies: Only the attributes the worked example gives; multipath (step 8) is not shown.
+bestpath:
+  router: edge2                  # required, shown in the heading
+  prefix: 198.51.100.0/24        # required
+  what_if: [local_pref, as_path, med]   # optional: weight, local_pref, as_path, origin, med, igp_cost, peer
+  always_compare_med: false      # optional (bgp always-compare-med)
+  compare_routerid: false        # optional (bgp bestpath compare-routerid: skips 9a)
+  paths:                         # 2-4 paths
+    - name: A                    # required, 12 characters
+      via: isp2                  # optional: the neighbor it came from (16 characters)
+      peer: ebgp                 # ebgp (default), ibgp or local (originated on this router)
+      local_pref: 100            # default 100
+      as_path: "65200 65300"     # an eBGP path's starts with the neighbor's AS; {65301 65302} is a set (counts 1)
+      origin: igp                # igp (default), egp, incomplete
+      med: 0                     # leave out for "no MED" (compared as 0)
+      # weight (default 0; 32768 for local), igp_cost, oldest: true, router_id, originator_id,
+      # cluster_list (a length, default 0), peer_address (IPv4)
+```
+
+* Give only what the lesson gives. If the paths, as written, would need a value the card leaves out
+  (IGP cost, which path came first, router IDs, peer addresses), `labctl validate` says which; in a
+  learner's what-if the card stops at that rule and says it isn't given, instead of guessing.
+* The engine applies each rule to all remaining paths at once; FRR compares two at a time in arrival
+  order. They agree except with MEDs from different neighbor ASes among three or more paths (what
+  `bgp deterministic-med` addresses): say so in `simplifies:` if a card has such paths.
 
 #### Protocol fields: what a packet carries
 
@@ -741,7 +843,8 @@ variable-length parts.
 ````markdown
 ```figure
 type: header
-title: 802.1Q tag (IEEE 802.1Q), carrying VLAN 20
+title: 802.1Q tag, carrying VLAN 20
+note: "Layout from IEEE 802.1Q."
 fields:
   - {name: TPID, bits: 16, value: "0x8100", about: "Tag Protocol Identifier: where the EtherType was"}
   - {name: PCP, bits: 3, value: 0, about: Priority Code Point}
@@ -752,14 +855,31 @@ fields:
 
 | Key | Meaning |
 |---|---|
-| `title` | MUST. Names the figure (also read by screen readers). Say which header and, if it shows one, which packet. |
+| `title` | MUST. Names the figure (also read by screen readers). Say which header and, if it shows one, which packet. Plain words: no RFC numbers in the title, they go in `note`. |
+| `note` | Optional (headers and stacks): one short line drawn small under the title. Use it for the source: `"Layout from RFC 791 §3.1."`, `"Layout from RFC 2131 §2. The options are defined in RFC 2132."` (stacks: `"Encapsulation from RFC 2784."`). Quote it. |
 | `width` | Bits per row: 32 (default), 16 or 8. Use 8 to blow up a flags byte. |
 | `fields` | In wire order. Each has `name` and exactly one of `bits` or `bytes`. |
-| `bits` / `bytes` | A whole number, `var` (variable length), or a range in quotes such as `"46-1500"`. A variable field ends its row with a ragged edge and the next field starts a new row. |
-| `value` | Optional: the value in this packet, shown under the name. Quote hex (`"0x8100"`): unquoted, YAML turns it into a decimal number (the lint catches it). |
+| `bits` / `bytes` | A whole number, `var` (variable length), or a range in quotes such as `"46-1500"`. A variable field ends its row with a ragged edge and the next field starts a new row. A long fixed field is drawn shortened (below). |
+| `value` | Optional: the value in this packet, shown under the name with the size (`0x63825363 · 4 bytes`). Quote hex (`"0x8100"`): unquoted, YAML turns it into a decimal number (the lint catches it). |
 | `short` | Optional: a shorter label when the name doesn't fit its box (`TTL` for Time to Live). A name that doesn't fit and has no `short` gets a letter (a, b, c…). Either way a key under the figure spells it out. |
 | `about` | Optional: one plain phrase. Shown when you hover the field, and in the key under the figure for shortened names. |
 | `highlight` | Optional: `true` picks out the field the text is about. One or two per figure. |
+
+**Every field shows its size** under its name: in bits when it is under a byte or not whole bytes
+(`4 bits`, `1 bit`, `20 bits`), else in bytes (`1 byte`, `2 bytes`, `4 bytes`); a variable field shows
+`variable` or its range. With a `value` the line is `value · size`. A field too narrow for that line
+shows its value alone if that fits, and its size goes in the key under the figure (`B  Broadcast, 1 bit:
+…`); a lettered or `short` field's key entry always gives the size. The hover tooltip gives it too.
+Authors write nothing for this: it comes from `bits`/`bytes`.
+
+**Long fields are shortened.** Fields are drawn to scale, except that a fixed-size field whose
+whole-row part is more than 2 rows tall (more than 64 bits at 32 bits a row) is drawn 2 rows high, with
+an RFC-style zigzag break on both side edges and its real size under its name (`64 bytes`). Hovering
+still gives the full size, the byte total under the figure is the true total, and the rows after it stay
+aligned. A long field that starts part-way through a row, or ends part-way through one, keeps those
+partial rows; only its whole rows in the middle are shortened. This happens by itself: there is no key
+for it. (The DHCP message's `sname`, 64 bytes, and `file`, 128 bytes, are drawn this way; so are the
+16-byte IPv6 addresses.)
 
 **Stacks** show headers in wire order, outermost first. Give `hops` to show how they change along
 a path: each hop is a row, a value that changed since the previous hop is highlighted, and a layer
@@ -783,6 +903,7 @@ hops:
 
 | Key | Meaning |
 |---|---|
+| `title`, `note` | As for headers. |
 | `layers` | Each has `name`; optional `bits`/`bytes` (as for headers), `note` (one short line, shown without hops), `about` (hover), `highlight`, and `group`: consecutive layers with the same group get a bracket labelled with it ("the original frame from h1"). |
 | `hops` | Optional. Each has `at` (where on the path: `"r1 → r2"`), `values` (layer name → what to show there) and `drop` (layers not present there). |
 
@@ -898,7 +1019,8 @@ run, and the lab is done when every task is. `Baseline: …` checks never count.
 ### 7.3 Tests (one-click traffic)
 
 `tests:` entries appear in the **Tests** panel as buttons. Each has `name`, `node`, `cmd` and
-optional `description` and `trace: true` (highlight a traceroute path on the topology). Use them
+optional `description`, `trace: true` (highlight a traceroute path on the topology) and `ecmp: true`
+(an ECMP or aliasing demonstration, allowed 8 `iperf3` streams instead of 4, §8.6). Use them
 for anything the README asks the learner to *run and watch*: traceroutes, steady pings while
 breaking something, iperf, `nf-traffic mix`, `nf-srv6 ping`. Long-running tests SHOULD have a
 bounded duration (`-c`, `-t`, `timeout 60 …`); the learner can stop any run from the panel.
@@ -969,11 +1091,27 @@ Mbit/s just as clearly as at line rate, and floods starve every other lab's cont
 
 | Generator | MUST |
 |---|---|
-| `iperf3` / `iperf` client | pass an explicit `-b` of at most `20M` per stream (`-b 0` means unlimited and is not allowed); `-P` at most 4 |
+| `iperf3` / `iperf` client | pass an explicit `-b` of at most `20M` per stream (`-b 0` means unlimited and is not allowed); `-P` at most 4, or at most 8 (and `-b` × `-P` at most `40M`) in an ECMP or aliasing demonstration (below) |
 | duration | `-t` at most 10 s in `checks:` and `tests:` (they repeat under `--wait`), at most 60 s in the README |
 | `ping` | no `-f`; `-i` no smaller than `0.05` (20 packets/s) |
 | `nf-traffic` | rate at most `20M` (its defaults are already within budget) |
 | `hping3`, `scapy` loops | no flood modes; send counted, paced packets |
+
+**ECMP and aliasing demonstrations.** Linux hashes each TCP socket onto one next hop at random, so a
+split of a few flows across equal-cost paths (ECMP) or across the VTEPs of an Ethernet segment
+(EVPN aliasing) is a set of coin tosses: with four flows every one of them lands on the same path in
+one run of eight, and the demonstration looks broken. A test or check whose purpose is to show flows
+spread across equal paths MAY run up to 8 streams: mark it `ecmp: true` (§7.3). A README code block
+MAY run up to 8 streams only when its command is exactly that of a test or check marked `ecmp: true`
+in the same lab or its series ("Run *X* from Tests (or below)"). Nothing else gets the exception.
+
+``` yaml
+tests:
+  - name: "Multi-flow ECMP test h1 → h2 (8 flows, 5 s)"
+    node: h1
+    cmd: iperf3 -c 192.168.2.10 -b 5M -P 8 -t 5
+    ecmp: true
+```
 
 Grade outcomes, not performance: a check asserts that data arrived (`.end.sum_received.bytes` above
 a threshold), that loss is below a bound, or that a counter moved, never a throughput figure or
@@ -1078,6 +1216,44 @@ checks:
 workbook doesn't repeat it: *"For this lab only. The attacks here run inside your lab and nowhere
 else. Using them on a network you don't own, or aren't allowed to test, is illegal."*
 
+### 8.11 Runs: levers and convergence runs
+
+A lab's Runs tab comes from `views: - runs:` (the full declaration is in the docstrings of
+`labctl/pyite/levers.py` and `convergence.py`; `labctl validate` checks it). Two things a convergence run
+(`workload: convergence`) can add (#316):
+
+* **`role:` on a lever** tells the verdict what the lever means: `bfd`, `hello`, `spf`, `drain`, `restart`,
+  `frr` (fast reroute) or `ldpsync` (LDP–IGP synchronization, RFC 5443). A role-`ldpsync` lever MAY leave
+  its commands to the engine: list the routers in `nodes:` and give the choices `"on"` and `"off"` with no
+  `cmd`. Each choice then types FRR's `mpls ldp-sync` / `no mpls ldp-sync` under `router isis <instance>`
+  (the instance from the node's config file, or the lever's `instance:`) or under `router ospf`, by the
+  run's `protocol`. FRR routers only: PYITE's SR Linux (7220 IXR-D2L) has no LDP.
+* **`watch_routes:`** (optional, at most 8 `{node, dst}`, FRR routers) adds core routes to "back as
+  before": each is read with `show ip route <dst> json` (protocol, metric, next hops, labelled or not)
+  before the fault, just before the repair and about once a second after it. With `after_repair:` the run
+  keeps probing until each is as it was, and the verdict says when each came back. Use it where the probe's
+  own ends don't show the recovery: the routes between the PEs' loopbacks while the IGP holds a repaired
+  link at its maximum metric. Runs without it behave as before.
+
+```yaml
+views:
+  - runs:
+      workload: convergence
+      protocol: isis
+      probe: {node: h1, dst: 192.168.2.10}
+      after_repair: 90
+      watch_routes:
+        - {node: pe1, dst: 10.255.0.3}     # pe2's loopback, seen from pe1
+      levers:
+        - {id: fault, kind: fault, default: cut, choices: [{value: cut, label: "Pull pe1–p1", fault: cut, link: "p1:eth1"}]}
+        - id: sync
+          label: LDP–IGP sync on the core
+          role: ldpsync
+          nodes: [pe1, p1, p2, pe2]
+          default: "on"
+          choices: [{value: "on", label: "On"}, {value: "off", label: "Off"}]
+```
+
 ## 9. Curriculum placement
 
 | Module id | Topic |
@@ -1099,7 +1275,7 @@ else. Using them on a network you don't own, or aren't allowed to test, is illeg
 | `15-datacenter` | leaf-spine, EVPN-VXLAN, multihoming, border leaf |
 | `16-ai-networking` | GPU fabrics, rail-optimized designs, ECMP and congestion signalling |
 | `17-automation` | YANG, gNMI, streaming telemetry, configuration as code |
-| `18-troubleshooting` | troubleshooting method and a multi-protocol capstone |
+| `18-troubleshooting` | troubleshooting method and a final multi-protocol incident |
 | `90-my-labs` | labs made in the builder |
 
 A lab SHOULD say which earlier labs it assumes under `## Before you start`.
@@ -1235,3 +1411,9 @@ labctl check <id>
 | 1.17 | 2026-12-06 | §6.1 stages: a `show` card with `stage:` draws its own small topology (reading lessons), with `simplifies:` and an Open large window; §2.2 reading lessons use them |
 | 1.19 | 2026-12-06 | §6.1 protocol fields: `pdu:` (with `new:`, `tag:`) on simulated frames puts a tag under the moving packet and header tables on step cards; live cards decode the same compact fields (`detail=pdu`) |
 | 1.18 | 2026-12-06 | §6.7 quiz cards: ```` ```quiz ```` "Check your understanding" closing each Part (§4.2 step 9), each choice explains why; checked by `labctl validate`, gaps warned by the review lint; none in troubleshooting labs |
+| 1.20 | 2026-12-08 | §6.1 engine cards: `engine: spf` computes Dijkstra's steps on a stage, with what-if (change a cost, fail a link) in reading lessons only |
+| 1.21 | 2026-12-08 | §6.1 engine cards: `engine: bestpath`, the BGP decision process in FRR's order, one row per rule, with a what-if selector |
+| 1.22 | 2026-12-08 | §8.6 traffic budget: tests and checks marked `ecmp: true` (ECMP and aliasing demonstrations), and README blocks running their command, may use 8 `iperf3` streams, 40M in all |
+| 1.23 | 2026-12-08 | §5.3 restart steps: a step that restarts an FRR daemon reminds the learner to `write memory` first; `labctl validate` warns when it doesn't |
+| 1.24 | 2026-12-08 | §6.6 figures: optional `note:` under the title (RFC sources move there, out of titles); long fixed header fields are drawn 2 rows high with break marks and their size |
+| 1.25 | 2026-12-08 | §6.6 header figures show every field's size under its name (`value · size` with a value); a field too narrow for it has the size in the key |

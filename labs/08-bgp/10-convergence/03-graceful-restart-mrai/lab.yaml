@@ -14,6 +14,12 @@ checks:
     equals: "BILATERAL|120"
     hint: Check `info from state network-instance default protocols bgp neighbor 10.255.0.10 graceful-restart` on pe1; enable GR on both pe1 and rr1.
 
+  - name: "Task 1: rr1's OPEN says its IPv4 unicast forwarding state is preserved (F bit)"
+    node: pe1
+    cmd: info from state network-instance default protocols bgp neighbor 10.255.0.10 graceful-restart | as json
+    jq: '[.["neighbor-capability"]["afi-safi"][]? | select(.name == "ipv4-unicast") | .["forwarding-preserved"]] == [true]'
+    hint: Look at neighbor-capability in `info from state network-instance default protocols bgp neighbor 10.255.0.10 graceful-restart` on pe1. Configure `bgp graceful-restart preserve-fw-state` on rr1; the bit only travels in a new OPEN.
+
   - name: "Task 1: pe1 lowers MRAI to 1 s toward rr1"
     node: pe1
     cmd: info from state network-instance default protocols bgp neighbor 10.255.0.10 timers | as json

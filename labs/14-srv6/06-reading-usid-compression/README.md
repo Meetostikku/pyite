@@ -349,6 +349,53 @@ choices:
     why: "Classic SRv6 would need eight full SIDs; two carriers are much smaller."
 ```
 
+## Seen in a running lab
+
+In `srv6-usid-shift-and-forward`, `h1` encapsulates traffic for `h2` with a single uSID carrier and
+`encap.red`, so no SRH is added:
+
+```text
+h1$ ip -6 route show 2001:db8:2::10
+2001:db8:2::10  encap seg6 mode encap.red segs 1 [ fc00:0:2:3:5:fe06:: ] dev eth1 metric 1024 pref medium
+```
+
+`r2`'s micro-node SID is a `/48` with the `next-csid` flavor and the F3216 sizes (32-bit block,
+16-bit node), and `r5`'s `uDT6` is a `/64`:
+
+```text
+r2$ ip -6 route show | grep seg6local
+...
+fc00:0:2::/48 nhid 14  encap seg6local action End flavors next-csid lblen 32 nflen 16 dev lo proto isis metric 20 pref medium
+
+r5# show segment-routing srv6 sid
+ SID              Behavior    Context             Daemon/Instance    Locator    AllocationType
+ ---------------------------  ------------------  -----------------  ---------  ----------------
+ fc00:0:5::       uN          -                   isis(0)            MAIN       dynamic
+ fc00:0:5:fe06::  uDT6        VRF 'default'       static(0)          MAIN       explicit
+...
+```
+
+One ping from `h1`, captured on `r2` and on `r3` at the same time:
+
+```text
+r2$ tcpdump -ni any -c 2 ip6 proto 41
+...
+04:26:48.048362 eth1  In  IP6 2001:db8:1::10 > fc00:0:2:3:5:fe06::: IP6 2001:db8:1::10 > 2001:db8:2::10: ICMP6, echo request, id 5234, seq 1, length 64
+04:26:48.048404 eth2  Out IP6 2001:db8:1::10 > fc00:0:3:5:fe06::: IP6 2001:db8:1::10 > 2001:db8:2::10: ICMP6, echo request, id 5234, seq 1, length 64
+
+r3$ tcpdump -ni any -c 2 ip6 proto 41
+...
+04:26:48.048405 eth1  In  IP6 2001:db8:1::10 > fc00:0:3:5:fe06::: IP6 2001:db8:1::10 > 2001:db8:2::10: ICMP6, echo request, id 5234, seq 1, length 64
+04:26:48.048444 eth2  Out IP6 2001:db8:1::10 > fc00:0:5:fe06::: IP6 2001:db8:1::10 > 2001:db8:2::10: ICMP6, echo request, id 5234, seq 1, length 64
+```
+
+Each line shows the outer header first, then the inner packet. Only the outer destination
+changes: `r2` removes its own `0002` and shifts the rest left by 16 bits, `r3` does the same with
+`0003`, and `r5` receives `fc00:0:5:fe06::`, which its `/64` uDT6 route matches before the `/48`
+uN route. The capture matched `ip6 proto 41` (IPv6 directly inside IPv6). With `-v`, the outer header read
+`next-header IPv6 (41) payload length: 104`: the 40-byte inner header plus 64 bytes of ICMPv6,
+with no SRH in between.
+
 ## What goes wrong and how you'd see it
 
 - **Missing `/64` local decapsulation SID on the egress router:** the packet arrives at `r5` as `fc00:0:5:fe06::`, matches `fc00:0:5::/48` (`uN`) instead, shifts to `fc00:0:fe06::`, finds no route for `fc00:0:fe06::/48`, and drops.

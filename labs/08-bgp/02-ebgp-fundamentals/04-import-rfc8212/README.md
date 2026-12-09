@@ -41,9 +41,11 @@ Remember that Border Gateway Protocol (BGP) is strictly a **control-plane** prot
 
 ## RFC 8212 default-deny and end-to-end forwarding
 
-For over twenty years, most routers defaulted to "accept and advertise everything" on External Border Gateway Protocol (eBGP) sessions with no policy attached. Missing inbound filters still cause major outages: on June 24, 2019, a small corporate network (AS 396531) leaked thousands of more-specific `/24` routes to Verizon (AS 701). Because Verizon did not filter them on ingress, it propagated them globally and pulled traffic for Cloudflare, Amazon, and other major services down a tiny corporate link for roughly two hours.
+For most of the Internet's history, BGP speakers sent and accepted every route on an External Border Gateway Protocol (eBGP) session that had no policy attached. RFC 8212 §1 says the practice "dates back to the early days of the Internet", when operators were permissive so that all networks could reach each other.
 
-**RFC 8212** changed the rule in 2017: on any eBGP session without an explicit import policy, routes in `Adj-RIB-In` **must not** enter `Loc-RIB`. Inspect `r1`'s route counters right now to see it in action:
+Missing inbound filters still cause major outages. On 24 June 2019 a Pennsylvania Internet provider, DQE Communications (AS 33154), ran a "BGP optimizer" that split routes it learned into more-specifics for internal traffic steering; Cloudflare's `104.20.0.0/20`, for example, became `104.20.0.0/21` and `104.20.8.0/21`. Those routes reached its customer Allegheny Technologies (AS 396531), which passed them to its other transit provider, Verizon (AS 701). Verizon accepted them and passed them on to the whole Internet. Because a more-specific route always wins in forwarding, traffic for services such as Amazon, Linode and Cloudflare was pulled toward those small networks; Cloudflare lost about 15% of its global traffic at the worst point. Filters on import at either of the two hops that accepted them would have stopped it.
+
+**RFC 8212** changed the rule in 2017. Its §3 adds to the BGP decision process: routes in an `Adj-RIB-In` from an eBGP peer "shall not be considered eligible in the Decision Process if no explicit Import Policy has been applied" (capitals in the original), so they never reach `Loc-RIB`. The same section says no routes go into an eBGP peer's `Adj-RIB-Out` without an explicit export policy, which is the half you met in the previous lab. Inspect `r1`'s route counters right now to see it in action:
 
 ```on:r1
 info from state network-instance default protocols bgp neighbor 10.0.12.1 afi-safi ipv4-unicast
@@ -56,7 +58,26 @@ info from state network-instance default protocols bgp neighbor 10.0.12.1 afi-sa
     rejected-routes 2
 ```
 
-Both prefixes arrived from `r2` (`received-routes 2`), and SR Linux's default `ebgp-default-policy import-reject-all true` blocked both before `Loc-RIB` (`active-routes 0`, `rejected-routes 2`).
+Both prefixes arrived from `r2` (`received-routes 2`), and SR Linux's default blocked both before `Loc-RIB` (`active-routes 0`, `rejected-routes 2`). That default is visible in state:
+
+```on:r1
+info from state network-instance default protocols bgp ebgp-default-policy
+show network-instance default protocols bgp routes ipv4 summary
+```
+
+```text
+    import-reject-all true
+    export-reject-all true
+...
+| Status | Network        | Next Hop  | MED | LocPref | Path Val  |
+| u*>    | 10.0.12.0/31   | 0.0.0.0   |     |         |  i        |
+| u*>    | 10.255.0.1/32  | 0.0.0.0   |     |         |  i        |
+|        | 10.255.0.2/32  | 10.0.12.1 |     |         |  i[65002] |
+| u*>    | 192.168.1.0/24 | 0.0.0.0   |     |         |  i        |
+|        | 192.168.2.0/24 | 10.0.12.1 |     |         |  i[65002] |
+```
+
+(Columns narrowed.) Both switches are on: no import and no export without a policy, the two halves of RFC 8212 §3. The rejected routes are still listed, with an empty `Status`: not used, not valid, not best. `r1` keeps them so that a later policy can be run on them. Your own three routes (`0.0.0.0` next hop) are `u*>`.
 
 Step through why the routes stop, and what the import policy you're about to write will change:
 
@@ -111,6 +132,8 @@ set / network-instance default protocols bgp group ebgp import-policy [ import-a
 commit now
 ```
 
+**Try it half done.** Before you configure `r2`, ping `h2` from `h1` (`ping -c3 -W1 192.168.2.10`). In our run, with only `r1`'s policy in place and `active-routes 2` on `r1`, it gave `3 packets transmitted, 0 received, 100% packet loss`. The echo requests reached `h2`; the replies had no route back, because `r2` was still rejecting `192.168.1.0/24`. Then do `r2`.
+
 Inspect `r1`'s BGP `Loc-RIB` and active route table:
 
 ```on:r1
@@ -150,7 +173,26 @@ traceroute -n -q1 -w1 192.168.2.10
 ping -c3 -W1 192.168.2.10
 ```
 
-You should see three hops (`192.168.1.1` → `10.0.12.1` → `192.168.2.10`) and `0% packet loss`. Start **Steady ping h1 → h2 (60 s)** and open **Flows** to watch bidirectional packets cross `h1–r1–r2–h2`.
+```text
+traceroute to 192.168.2.10 (192.168.2.10), 30 hops max, 60 byte packets
+ 1  192.168.1.1  0.919 ms
+ 2  10.0.12.1  1.244 ms
+ 3  192.168.2.10  0.579 ms
+3 packets transmitted, 3 received, 0% packet loss, time 2064ms
+```
+
+Three hops (`r1`'s LAN address, `r2`'s link address, `h2`), and `0% packet loss`. Times differ per run.
+
+```show
+title: h1's pings crossing the AS boundary
+text: Live. Ping h2 from h1 with this card active. Before r2 has its policy you see only echo requests here; after, replies too.
+live:
+  link: r1:e1-1
+  filter: icmp
+  label: ICMP
+  color: "#e8590c"
+```
+ Start **Steady ping h1 → h2 (60 s)** and open **Flows** to watch bidirectional packets cross `h1–r1–r2–h2`.
 
 Step through one ping and its reply, as the traceroutes showed them:
 
@@ -168,7 +210,7 @@ simulate:
 
 ### What happened
 
-Attaching `import-as65002` made SR Linux re-evaluate the routes already sitting in `Adj-RIB-In` without dropping Transmission Control Protocol (TCP) or sending a `ROUTE_REFRESH`. Both prefixes matched statement 10, entered `Loc-RIB` (`active-routes 2`, `rejected-routes 0`), resolved `NEXT_HOP 10.0.12.1` to `ethernet-1/1.0`, and were programmed into the Forwarding Information Base (FIB).
+Attaching `import-as65002` made SR Linux re-evaluate the routes already sitting in `Adj-RIB-In` without dropping Transmission Control Protocol (TCP) or sending a `ROUTE_REFRESH`. We checked with a capture on `r1`'s link (`tcp port 179`) across both commits: in 16 seconds the only BGP messages either way were `KEEPALIVE`s, three seconds apart. No `UPDATE`, no `ROUTE-REFRESH` (message type 5, RFC 2918): the change was entirely local. Both prefixes matched statement 10, entered `Loc-RIB` (`active-routes 2`, `rejected-routes 0`), resolved `NEXT_HOP 10.0.12.1` to `ethernet-1/1.0`, and were programmed into the Forwarding Information Base (FIB).
 
 BGP is strictly a control-plane protocol: it never encapsulates user packets. Once both routers resolved the remote LAN's `NEXT_HOP` into their FIBs, `h1`'s packets crossed `r1 → r2 → h2` and `h2`'s replies returned along `r2 → r1 → h1`.
 
@@ -176,7 +218,7 @@ BGP is strictly a control-plane protocol: it never encapsulates user packets. On
 
 **RFC 8212 defaults:** SR Linux 25.10 enables `ebgp-default-policy import-reject-all true` and `export-reject-all true` by default. FRRouting (FRR) 10.4 with `frr defaults traditional` likewise enforces RFC 8212 (`bgp ebgp-requires-policy` on by default), whereas `frr defaults datacenter` disables it.
 
-**Route preference / administrative distance:** SR Linux installs BGP routes in the route table with preference `170` for both eBGP and Internal Border Gateway Protocol (iBGP), whereas FRR uses Cisco-style administrative distances (`20` for eBGP, `200` for iBGP).
+**Route preference / administrative distance:** SR Linux installs BGP routes in the route table with preference `170` (the `Pref` column of `r1`'s route table above) for both eBGP and Internal Border Gateway Protocol (iBGP), whereas FRR uses administrative distances `20` for eBGP and `200` for iBGP (`ZEBRA_EBGP_DISTANCE_DEFAULT` and `ZEBRA_IBGP_DISTANCE_DEFAULT` in FRR 10.4's `lib/frrdistance.h`; `show ip route` on an FRR router prints `distance 20` for an eBGP route).
 
 </details>
 
@@ -259,7 +301,7 @@ question: "Why is turning off `import-reject-all` a poor fix at a real Internet 
 choices:
   - text: "It would accept whatever the neighbor sends, including leaked or hijacked routes"
     correct: true
-    why: "That's how the 2019 Verizon leak spread: no import filter, so thousands of bogus more-specific routes were accepted and passed on."
+    why: "That's how the 2019 Verizon leak spread: more-specific routes nobody should have accepted were accepted on import and passed on."
   - text: "It would stop the session coming up"
     why: "The session is already Established; the setting only decides which routes enter Loc-RIB."
   - text: "It would stop `r1` advertising its own routes"
@@ -291,10 +333,14 @@ labctl check bgp-ebgp-fundamentals-import-rfc8212
 - [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212): Default External BGP (EBGP) Route Propagation Behavior without Policies
 - [Nokia SR Linux 25.10 BGP & Routing Policy Documentation](https://documentation.nokia.com/srlinux/): `ebgp-default-policy` and `import-policy`
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `bgp ebgp-requires-policy`
-- Cloudflare, [How Verizon and a BGP Optimizer Knocked Large Parts of the Internet Offline Today](https://blog.cloudflare.com/how-verizon-and-a-bgp-optimizer-knocked-large-parts-of-the-internet-offline-today/) (June 2019): missing inbound filter route leak incident
+- Cloudflare, [How Verizon and a BGP Optimizer Knocked Large Parts of the Internet Offline Today](https://blog.cloudflare.com/how-verizon-and-a-bgp-optimizer-knocked-large-parts-of-the-internet-offline-today/) (24 June 2019): AS 33154's optimizer more-specifics, leaked via AS 396531 to AS 701; Amazon, Linode, Cloudflare affected; about 15% of Cloudflare's traffic
 - [RFC 7454 §6.1.3](https://www.rfc-editor.org/rfc/rfc7454#section-6.1.3): BGP operations and security, prefix and AS-path filtering guidance, /24 and /48 practice (Going deeper)
 - [RFC 4271 §6.3](https://www.rfc-editor.org/rfc/rfc4271#section-6.3): optional first-AS check (Going deeper)
 - [FRR documentation: Next-Hop Tracking](https://docs.frrouting.org/en/latest/zebra.html): zebra tracks BGP next hops (Going deeper)
 - [RFC 6890](https://www.rfc-editor.org/rfc/rfc6890): special-purpose IP address registries (bogons) (Going deeper)
 - [SR Linux 25.10 YANG, srl_nokia-bgp.yang](https://github.com/nokia/srlinux-yang-models): `prefix-limit-received`, `max-received-routes`, `prevent-teardown`, `prefix-limit-restart-timer` (Going deeper)
 - [Mutually Agreed Norms for Routing Security](https://manrs.org/): routing security norms for network operators (Going deeper)
+- [RFC 8212 §1, §3](https://www.rfc-editor.org/rfc/rfc8212#section-3): the permissive history; "SHALL NOT be considered eligible in the Decision Process" without an import policy, and no Adj-RIB-Out without an export policy
+- [RFC 2918](https://www.rfc-editor.org/rfc/rfc2918): ROUTE-REFRESH, BGP message type 5
+- [FRR 10.4 source, lib/frrdistance.h](https://github.com/FRRouting/frr/blob/stable/10.4/lib/frrdistance.h): default distances eBGP 20, iBGP 200
+- Live output from this lab (SR Linux 25.10): `ebgp-default-policy` state, the rejected routes with empty status, counters before and after, the half-done ping, the traceroute, and the capture showing only KEEPALIVEs while the policies were attached

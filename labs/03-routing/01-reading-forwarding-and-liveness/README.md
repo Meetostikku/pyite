@@ -27,7 +27,8 @@ flowchart TD
 
 ```figure
 type: header
-title: IPv4 header (RFC 791 §3.1), the fields a router reads and changes
+title: IPv4 header, the fields a router reads and changes
+note: "Layout from RFC 791 §3.1."
 fields:
   - {name: Version, bits: 4, value: 4, about: "IP version number"}
   - {name: IHL, bits: 4, about: "Internet Header Length: header size in 32-bit words (5 = 20 bytes)"}
@@ -391,7 +392,7 @@ That's what this module's labs run.
 speakers' loopbacks. It uses UDP port 4784. Its packets lose TTL on the way, so the TTL 255 check
 can't apply; RFC 5883 §6 says implementations should use BFD's cryptographic authentication
 instead, and FRR also offers an optional `minimum-ttl` check for multihop peers. The Echo function
-must not be used multihop (RFC 5883 §2).
+must not be used multihop (RFC 5883 §3).
 
 **BFD on LAG members** (micro-BFD, RFC 7130) runs one session on each member link of a Link
 Aggregation Group, on UDP port 6784, so one dead member can be taken out of the bundle.
@@ -413,7 +414,8 @@ A BFD Control packet is a fixed 24-byte header (RFC 5880 §4.1):
 
 ```figure
 type: header
-title: BFD Control packet (RFC 5880 §4.1)
+title: BFD Control packet
+note: "Layout from RFC 5880 §4.1."
 fields:
   - {name: Version, short: Vers, bits: 3, value: 1, about: "BFD version"}
   - {name: Diagnostic, short: Diag, bits: 5, highlight: true, about: "Why the session last left Up"}
@@ -569,6 +571,60 @@ choices:
     why: "That causes imbalance between links, not unreachability."
 ```
 
+## Seen in a running lab
+
+In `routing-bfd`, r2 (FRR) and r1 (SR Linux) run BFD for the static route between them. Once the
+session is up, FRR's peer view shows each field this lesson describes: the two discriminators, the
+state, the negotiated transmit and receive intervals and the detect multiplier:
+
+Captured after the lab's Task 1 (r1 configured for 100 ms intervals, r2 on FRR's defaults):
+
+```text
+r2# show bfd peers
+BFD Peers:
+	peer 10.0.1.0 vrf default
+		ID: 1513816097
+		Remote ID: 16385
+		Active mode
+		Status: up
+		Uptime: 48 second(s)
+		Diagnostics: ok
+		Remote diagnostics: ok
+		...
+		Local timers:
+			Detect-multiplier: 3
+			Receive interval: 300ms
+			Transmission interval: 300ms
+			...
+		Remote timers:
+			Detect-multiplier: 3
+			Receive interval: 1000ms
+			Transmission interval: 1000ms
+			...
+r1# info from state / bfd
+    ...
+        peer 16385 {
+            ...
+            remote-discriminator 1513816097
+            session-state UP
+            remote-session-state UP
+            ...
+            remote-minimum-receive-interval 300000
+            active-transmit-interval 1000000
+            active-receive-interval 1000000
+            remote-multiplier 3
+```
+
+`ID` is r2's own discriminator and `Remote ID` is r1's: r1 shows the same two numbers the other way
+round (`peer 16385`, `remote-discriminator 1513816097`). The local timers are FRR's defaults, 300 ms
+each way with multiplier 3. The remote timers are what r1 advertises in its packets, and they show
+1000 ms, not the 100 ms configured: this virtual SR Linux holds BFD at a 1,000 ms floor, which the
+`routing-bfd` workbook covers (SR Linux shows intervals in microseconds, so `1000000` is 1 s).
+
+The time r2 waits before declaring r1 down is r1's detect multiplier times the agreed interval at
+which r1 sends: the larger of r1's desired transmit interval and r2's required receive interval
+(RFC 5880 §6.8.4). Here that is 3 × max(1000 ms, 300 ms) = 3 seconds.
+
 ## Check your understanding
 
 1. A router has `10.20.0.0/16` (static, distance 1) and `10.20.5.0/24` (OSPF, distance 110). Which route does a packet to `10.20.5.9` take, and why?
@@ -608,7 +664,7 @@ choices:
 - `routing-static`: RIB vs FIB, ARP vs ND, longest-prefix match, recursive next hops, floating statics and ECMP.
 - `routing-bfd`: BFD three-way handshake, asymmetric timers, static-route failover and Echo mode.
 - `routing-route-selection`: administrative distance and vendor defaults across SR Linux and FRR.
-- `routing-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `routing-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 
@@ -625,6 +681,6 @@ choices:
 - [FRR: zebra](https://docs.frrouting.org/en/latest/zebra.html) and [FRR source, `lib/route_types.pl`](https://github.com/FRRouting/frr/blob/stable/10.4/lib/route_types.pl): `>` selected, `*` FIB route; [`zebra/rt_netlink.h`](https://github.com/FRRouting/frr/blob/stable/10.4/zebra/rt_netlink.h) `RTPROT_ZSTATIC 196`; [`zebra/rt.h`](https://github.com/FRRouting/frr/blob/stable/10.4/zebra/rt.h) kernel metric 20.
 - [SR Linux applications](https://documentation.nokia.com/srlinux/25-7/books/config-basics/sr-linux-applications.html): `fib_mgr`, `static_route_mgr` and the other managers.
 - [RFC 5880 §4.1, §6.2, §6.8.3, §6.8.7](https://www.rfc-editor.org/rfc/rfc5880#section-6.2): BFD fields, diagnostics, state machine, timer rules and jitter (10–25% when Detect Mult is 1).
-- [RFC 5881](https://www.rfc-editor.org/rfc/rfc5881), [RFC 5883 §2, §5–§6](https://www.rfc-editor.org/rfc/rfc5883#section-5) and [RFC 7130](https://www.rfc-editor.org/rfc/rfc7130): single-hop (3784), multihop (4784, no Echo) and micro-BFD (6784).
+- [RFC 5881](https://www.rfc-editor.org/rfc/rfc5881), [RFC 5883 §3, §5–§6](https://www.rfc-editor.org/rfc/rfc5883#section-5) and [RFC 7130](https://www.rfc-editor.org/rfc/rfc7130): single-hop (3784), multihop (4784, no Echo) and micro-BFD (6784).
 - [RFC 5882 §3.2](https://www.rfc-editor.org/rfc/rfc5882#section-3.2): how clients treat AdminDown.
 - [FRR: BFD](https://docs.frrouting.org/en/latest/bfd.html): `bfdd` defaults (300 ms, multiplier 3) and `minimum-ttl`.

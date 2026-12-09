@@ -64,7 +64,8 @@ simulate:
 
 ```figure
 type: header
-title: TCP SACK option with 2-byte NOP alignment (RFC 2018 §3)
+title: TCP SACK option with 2-byte NOP alignment
+note: "Layout from RFC 2018 §3."
 fields:
   - {name: NOP, bits: 8, value: 1, about: "No-Operation padding to align 32-bit edges"}
   - {name: NOP, bits: 8, value: 1, about: "No-Operation padding to align 32-bit edges"}

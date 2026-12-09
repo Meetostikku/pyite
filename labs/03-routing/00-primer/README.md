@@ -696,6 +696,47 @@ Finally, **redistribution** copies routes from one source into another, static r
 for example. Done in both directions between two protocols, it can loop routes round forever, so
 routes are marked with **tags** to say where they came from.
 
+## Seen in a running lab
+
+In `routing-static`, the SR Linux router r1 has two static routes towards the east office after the
+lab's first two tasks: the whole `192.168.2.0/24` through r2 (north), and the single host
+`192.168.2.10/32` through r3 (south). That is the longest-match rule from above, on a real router.
+r1's route table, trimmed to those two rows and to the left-hand columns:
+
+```text
+r1# show network-instance default route-table ipv4-unicast summary
+...
+|           Prefix           |  ID   | Route Type |     Route Owner      |  Active  |  Origin  | Metric  |    Pref    | Next-hop (Type) |    Next-hop     |...
+|                            |       |            |                      |          | Network  |         |            |                 |    Interface    |...
+|                            |       |            |                      |          | Instance |         |            |                 |                 |...
++============================+=======+============+======================+==========+==========+=========+============+=================+=================+...
+| 192.168.2.0/24             | 0     | static     | static_route_mgr     | True     | default  | 1       | 5          | 10.0.1.0/31 (in | ethernet-1/1.0  |...
+|                            |       |            |                      |          |          |         |            | direct/local)   |                 |...
+| 192.168.2.10/32            | 0     | static     | static_route_mgr     | True     | default  | 1       | 20         | 10.0.2.0/31 (in | ethernet-1/2.0  |...
+|                            |       |            |                      |          |          |         |            | direct/local)   |                 |...
+...
+h1# traceroute -n 192.168.2.10
+traceroute to 192.168.2.10 (192.168.2.10), 30 hops max, 60 byte packets
+ 1  192.168.1.1  2.427 ms  2.397 ms  2.386 ms
+ 2  10.0.2.1  2.070 ms  2.078 ms  2.078 ms
+ 3  10.0.3.1  2.087 ms  2.087 ms  2.085 ms
+ 4  192.168.2.10  2.087 ms  2.086 ms  2.079 ms
+h1# traceroute -n 192.168.2.1
+traceroute to 192.168.2.1 (192.168.2.1), 30 hops max, 60 byte packets
+ 1  192.168.1.1  0.560 ms  0.515 ms  0.487 ms
+ 2  10.0.1.1  0.356 ms  0.362 ms  0.360 ms
+ 3  192.168.2.1  0.373 ms  0.376 ms  0.375 ms
+```
+
+Both rows are `Active`: different prefixes never compete, they simply both sit in the table. `Pref`
+is SR Linux's word for distance (5 is its default for static routes; the lab gave the /32 a
+preference of 20), and the next-hop column names the connected subnet each next hop is reached
+through, wrapped onto a second line by the table's width (`indirect/local`). The two traceroutes then show r1 choosing per packet. To
+`192.168.2.10` the /32 is the longest match, so hop 2 is r3 (`10.0.2.1`). To `192.168.2.1`, r4's own
+address on the east LAN, only the /24 matches, so hop 2 is r2 (`10.0.1.1`). (Hop 3 of the first
+trace is r4 answering from `10.0.3.1`, its address towards r2: r4 sends its reply by its own route
+back to h1, which goes north.)
+
 ## Check your understanding
 
 1. A router has `10.0.0.0/8`, `10.20.0.0/16` and `0.0.0.0/0`. Which row does a packet for
@@ -757,7 +798,7 @@ And the hands-on labs:
 - `routing-vrf-lite`: several routing tables, and leaking between them.
 - `routing-tunnels`: GRE, the MTU cost and recursive routing.
 - `routing-pbr`: routing on the source and the protocol.
-- `routing-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `routing-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 

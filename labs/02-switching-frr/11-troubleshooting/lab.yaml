@@ -7,7 +7,7 @@ objectives:
   - Work from a user's symptom to the switch setting behind it, one hop at a time
   - Read access port VLANs, trunk VLAN lists and MAC tables to find where a frame stops
   - Use LACP state on both ends to find a link that is up but not carrying traffic
-  - Check a gateway's VLAN interface against the subnet its hosts use
+  - Follow a host's traffic to its gateway and confirm the gateway answers it
   - Confirm each fix from the user's point of view
 
 topology:

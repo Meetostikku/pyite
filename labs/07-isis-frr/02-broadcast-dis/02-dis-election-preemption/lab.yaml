@@ -13,9 +13,8 @@ checks:
     equals: "100|yes"
     hint: Check `show isis interface eth1` on r2; set `isis priority 100 level-2` on eth1.
 
-  - name: "Task 1: r1 holds r2's active pseudonode LSP in its Level 2 LSDB"
+  - name: "Task 1: r1 sees r2's priority 100 and agrees r2 is the Level 2 DIS"
     node: r1
-    cmd: show isis database json
-    jq: '[.areas[].levels[] | select(.id==2) | .lsps[] | select(.pduLen > 27 and (.lsp.id | test("^r2\\.[0-9a-f]{2}-00$")) and (.lsp.id | test("\\.00-00$") | not))] | length'
-    equals: 1
-    hint: Check `show isis database` on r1 for a pseudonode LSP (not .00-00) originated by r2 that is not purged (PduLen above 27, no countdown in parentheses).
+    cmd: show isis neighbor 0000.0000.0002
+    regex: 'LAN Priority: 100, is DIS'
+    hint: Check `show isis neighbor` on r1. Before Task 1, r3 is DIS with priority 80; r2 takes over only once its Hellos announce priority 100.

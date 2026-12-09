@@ -68,7 +68,8 @@ Alert** option (RFC 2113) so routers inspect every message in the control plane.
 
 ```figure
 type: header
-title: "IGMPv3 Membership Query (RFC 3376 §4.1)"
+title: "IGMPv3 Membership Query"
+note: "Layout from RFC 3376 §4.1."
 fields:
   - {name: "Type", bits: 8, value: "0x11", about: "Membership Query (always 0x11)"}
   - {name: "Max Resp Code", short: "Max Resp", bits: 8, highlight: true, about: "Maximum time hosts have to reply (in 1/10 s units, or floating-point if >= 128)"}

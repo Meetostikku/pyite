@@ -655,6 +655,47 @@ choices:
     why: "Resending the same config doesn't help if you can't reach the router."
 ```
 
+## Seen in a running lab
+
+In `auto-yang`, SR Linux router `r1` shows its configuration as the model's tree. After Task 1 sets a
+description on `ethernet-1/1`, the flat view prints every configured leaf as one full path:
+
+```text
+r1# info flat from running interface ethernet-1/1
+set / interface ethernet-1/1 description primary-to-r2
+set / interface ethernet-1/1 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 address 10.0.1.0/31
+```
+
+Read each line left to right as a walk down the tree: the `interface` list, the entry whose key is
+`ethernet-1/1`, then a leaf (`description`), or further down through `subinterface 0` and the `ipv4`
+container to a leaf or a list entry. A script can send exactly these paths; nothing depends on how a
+screen is laid out. The schema itself, the tree every interface follows:
+
+```text
+r1# tree /interface
+interface
++-- description
++-- admin-state
++-- mtu
++-- loopback-mode
++-- vlan-tagging
++-- tpid
++-- breakout-mode
+|  +-- num-breakout-ports
+|  +-- breakout-port-speed
+...
+```
+
+`running` holds only what was configured. Whether the port is actually up is state, read from the
+other datastore with the same path:
+
+```text
+r1# info flat from state interface ethernet-1/1 oper-state
+/ interface ethernet-1/1 oper-state up
+```
+
 ## Check your understanding
 
 1. A script reads the third column of a CLI table to find each interface's state. After an upgrade it

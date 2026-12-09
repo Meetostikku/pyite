@@ -47,7 +47,8 @@ simulate:
 
 ```figure
 type: header
-title: OSPFv2 Options byte (RFC 2328 A.2, with RFC 3101 §2.5 and later extensions), as in an NSSA Hello
+title: OSPFv2 Options byte, as in an NSSA Hello
+note: "Layout from RFC 2328 A.2, with RFC 3101 §2.5 and later extensions."
 width: 8
 fields:
   - {name: DN, bits: 1, about: "Down bit, loop prevention for VPN routes (RFC 4576)"}

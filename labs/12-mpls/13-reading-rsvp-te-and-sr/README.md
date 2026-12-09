@@ -65,8 +65,8 @@ choices:
 An RSVP-TE tunnel is a label-switched path from a **head-end** router to a **tail-end**, along a path the head-end chooses, with bandwidth reserved at every hop.
 
 1. **The head-end computes the path.** The IGP's TE extensions (RFC 5305 for IS-IS) flood each link's capacity, its unreserved bandwidth and its administrative colours. The head-end runs **Constrained Shortest Path First (CSPF)**: SPF after removing every link that doesn't meet the tunnel's constraints, such as "needs 6 Gbit/s" or "avoid red links".
-2. **Path messages go downstream.** The head-end sends an RSVP Path message towards the tail-end with an **Explicit Route Object (ERO)**, the list of hops to follow, and the bandwidth wanted. Each router checks it has the bandwidth, records the request and passes it on.
-3. **Resv messages come back upstream.** The tail-end answers with a Resv message carrying a **Label object**: its label for this tunnel. Each router on the way back reserves the bandwidth, picks its own label for the tunnel, installs "swap my label for the downstream label" and sends its label upstream. When the Resv reaches the head-end, the tunnel is up.
+2. **Path messages go downstream.** The head-end sends an RSVP Path message towards the tail-end with an **Explicit Route Object (ERO)**, the list of hops to follow, and the bandwidth wanted. Each router records the request, its *path state*, and passes it on. Nothing is booked yet.
+3. **Resv messages come back upstream.** The tail-end answers with a Resv message carrying a **Label object**: its label for this tunnel. Each router on the way back hands the request to admission control, which books the bandwidth on the link or refuses it with an error (RFC 2205 §1), then picks its own label for the tunnel, installs "swap my label for the downstream label" and sends its label upstream. When the Resv reaches the head-end, the tunnel is up.
 
 ```mermaid
 sequenceDiagram
@@ -85,6 +85,49 @@ sequenceDiagram
 
 Labels are therefore allocated **per tunnel**, downstream-assigned like LDP's, but only along the tunnel's own path.
 
+### CSPF sees bookings, not traffic
+
+The bandwidth CSPF prunes on is the *unreserved* bandwidth the IGP floods: what RSVP-TE has booked
+on each link, not what is actually flowing (RFC 5305 §3.6). That has two consequences that surprise
+people. A link full of plain IGP traffic that isn't in any tunnel still looks empty to CSPF, so a new
+tunnel may be placed right on top of it. And a tunnel that booked 6 Gbit/s but carries 1 still holds
+all 6 on every link of its path, so other tunnels are kept off. RSVP-TE only steers well when the
+traffic that matters is inside tunnels and the bookings are kept close to the real rates. In the
+example, flow A therefore gets a tunnel of its own too:
+
+```show
+title: "CSPF at r1: prune what doesn't fit, then run SPF on the rest"
+text: r1 computes a path for flow B's tunnel, 6 Gbit/s, after flow A's 6 Gbit/s tunnel was placed on r1–r2–r5.
+simplifies: One priority level and no colours; all links 10 Gbit/s with metric 10.
+stage:
+  nodes:
+    r1: {at: [60, 150], kind: router, label: "head-end"}
+    r2: {at: [330, 40], kind: router}
+    r3: {at: [250, 260], kind: router}
+    r4: {at: [430, 260], kind: router}
+    r5: {at: [620, 150], kind: router, label: "tail-end"}
+  links: [r1-r2, r2-r5, r1-r3, r3-r4, r4-r5]
+tables:
+  "r1's TE database":
+    columns: [link, unreserved, for 6G]
+    rows:
+      - [r1–r2, "10G", "-"]
+      - [r2–r5, "10G", "-"]
+      - [r1–r3, "10G", "-"]
+      - [r3–r4, "10G", "-"]
+      - [r4–r5, "10G", "-"]
+simulate:
+  - caption: Flow A's tunnel books 6 Gbit/s on r1–r2 and r2–r5. r1 and r2 flood the new unreserved bandwidth, 4 Gbit/s, in their IGP link-state packets, so every head-end sees it.
+    ports: {r1:r2: {text: "4G free", tone: info}, r2:r5: {text: "4G free", tone: info}}
+    tables: {"r1's TE database": {set: [[r1–r2, "4G", "-"], [r2–r5, "4G", "-"]]}}
+  - caption: For flow B's 6 Gbit/s tunnel, CSPF first removes every link with less than 6 Gbit/s unreserved. r1–r2 and r2–r5 drop out of the graph.
+    links: {r1:r2: down, r2:r5: down}
+    tables: {"r1's TE database": {set: [[r1–r2, "4G", "pruned"], [r2–r5, "4G", "pruned"], [r1–r3, "10G", "kept"], [r3–r4, "10G", "kept"], [r4–r5, "10G", "kept"]]}}
+  - caption: Ordinary SPF on what is left finds r1–r3–r4–r5, cost 30. That becomes the explicit route in the Path message. The pruned links are only gone from this calculation; they still carry traffic.
+    send:
+      - {path: [r1, r3, r4, r5], label: "ERO r3, r4, r5", color: "#1c7ed6"}
+```
+
 <details class="deeper"><summary>Going deeper: what the IGP floods and what the RSVP messages carry</summary>
 
 For CSPF to work, every head-end needs the same picture of every link. IS-IS carries it as sub-TLVs (Type-Length-Value fields) of the Extended IS Reachability TLV 22 (RFC 5305 §3):
@@ -97,7 +140,26 @@ For CSPF to work, every head-end needs the same picture of every link. IS-IS car
 | 11 | Unreserved bandwidth | eight values, one per priority 0–7: what is still free |
 | 18 | TE default metric | a separate metric for TE paths, so TE can prefer, say, low latency while the IGP prefers capacity |
 
-Each reservation changes sub-TLV 11 on every link it crosses, so in a busy RSVP-TE network bandwidth changes keep triggering new advertisements; how often a router re-floods them is up to the implementation.
+Each reservation changes sub-TLV 11 on every link it crosses, so in a busy RSVP-TE network bandwidth changes keep triggering new advertisements. RFC 5305 §3.6 says rapid changes SHOULD NOT cause rapid flooding, and leaves how to damp them to the implementation. The eight values are 32-bit floating-point numbers in bytes per second, not bits.
+
+The ERO is a list of subobjects, one per hop. The common one names a hop by its IPv4 address:
+
+```figure
+type: header
+title: One ERO subobject, type 1 IPv4 prefix, for the strict hop r3
+note: "Layout from RFC 3209 §4.3.3.2."
+fields:
+  - {name: L, bits: 1, value: 0, about: "1 = loose hop; 0 = strict: only the previous hop and r3 may be on the path between them"}
+  - {name: Type, bits: 7, value: 1, about: "1 = IPv4 prefix"}
+  - {name: Length, bits: 8, value: 8, about: "The subobject's length in bytes"}
+  - {name: IPv4 address, bits: 32, value: "r3's address", highlight: true}
+  - {name: Prefix Length, bits: 8, value: 32, short: "Pfx len"}
+  - {name: Resvd, bits: 8, value: 0, about: "Reserved, sent as zero"}
+```
+
+A **strict** hop must follow the previous one directly; a **loose** hop (L = 1) may be reached by
+any path, which the router before it fills in from its own routing (RFC 3209 §4.3.3.1). Each router
+takes itself off the front of the list before passing Path on.
 
 The RSVP Path message (RFC 3209 §4) carries, among others: `SESSION` (tail-end address and tunnel ID), `SENDER_TEMPLATE` (head-end and LSP ID), the ERO, a `SENDER_TSPEC` with the bandwidth, a `LABEL_REQUEST`, and a `SESSION_ATTRIBUTE` with **setup and hold priorities** (0 is highest). A new tunnel with a better setup priority than an existing tunnel's hold priority may **preempt** it, taking its bandwidth. The Resv carries the `LABEL` and a `RECORD_ROUTE` object listing the hops actually used.
 
@@ -126,17 +188,17 @@ tables:
       - [r4, "—", "—", "—"]
       - [r5, "—", "—", "—"]
 simulate:
-  - caption: "r1 runs CSPF: r1–r2 hasn't 6 Gbit/s left, so the constrained shortest path is r1–r3–r4–r5. It sends a Path message with ERO {r3, r4, r5} and 6 Gbit/s."
+  - caption: "r1 has run CSPF: flow A's tunnel leaves only 4 Gbit/s unreserved on r1–r2, so the constrained shortest path is r1–r3–r4–r5. r1 sends a Path message with ERO {r3, r4, r5} and 6 Gbit/s."
     send:
       - {from: r1, to: r3, label: "Path ERO r3,r4,r5 6G", color: "#1c7ed6", pdu: {proto: RSVP Path, session: "tunnel r1 → r5", ERO: "r3, r4, r5", bandwidth: 6 Gbit/s, label request: "yes"}, tag: [ERO, bandwidth]}
-  - caption: r3 and r4 each check they can give 6 Gbit/s, keep a record of the request (the path state) and pass Path on along the ERO.
+  - caption: r3 and r4 each keep a record of the request (the path state), take themselves off the front of the ERO and pass Path on. Nothing is booked yet.
     send:
-      - {path: [r3, r4, r5], label: "Path 6G", color: "#1c7ed6", pdu: {proto: RSVP Path, ERO: "r4, r5 (then r5)", bandwidth: 6 Gbit/s}}
+      - {path: [r3, r4, r5], label: "Path 6G", color: "#1c7ed6", pdu: {proto: RSVP Path, ERO: "r4, r5", bandwidth: 6 Gbit/s}}
   - caption: r5, the tail-end, answers with Resv and label 3, implicit null, asking r4 to pop.
     send:
       - {from: r5, to: r4, label: "Resv label 3", color: "#2b8a3e", pdu: {proto: RSVP Resv, label: "3 (implicit null)", bandwidth: 6 Gbit/s}}
     tables: {"tunnel state per router": {set: [[r5, "—", "3 (implicit null)", "—"], [r4, "6G", "—", "pop"]]}}
-  - caption: r4 reserves 6 Gbit/s towards r5, picks label 300 for the tunnel and sends it upstream. r3 does the same with label 200.
+  - caption: r4 books 6 Gbit/s towards r5 (admission control said yes), picks label 300 for the tunnel and sends it upstream. r3 does the same with label 200.
     send:
       - {from: r4, to: r3, label: "Resv label 300", color: "#2b8a3e", pdu: {proto: RSVP Resv, label: 300, bandwidth: 6 Gbit/s}, new: [label]}
       - {from: r3, to: r1, label: "Resv label 200", color: "#2b8a3e", pdu: {proto: RSVP Resv, label: 200, bandwidth: 6 Gbit/s}, new: [label]}
@@ -166,7 +228,9 @@ choices:
 
 RSVP-TE brought fast reroute to MPLS long before loop-free alternates were widespread (RFC 4090). In **facility backup**, each router along a protected tunnel, a Point of Local Repair (PLR), pre-signals a **bypass tunnel** around its next link or next router. When the link fails, the PLR pushes the bypass tunnel's label **on top of** the label the next-next hop expects, and the packet rejoins the original tunnel downstream. The head-end is told afterwards and re-signals a new path at leisure.
 
-Why "on top of"? The PLR doesn't know where the bypass will rejoin in label terms unless it knows the label the *merge point* expects for this tunnel, which it learns from the record route object, where each hop can record its label. One bypass tunnel can therefore protect every tunnel that crosses the same link: the PLR keeps each tunnel's own inner label and only adds the bypass label on top. RFC 4090 also defines **one-to-one backup**, a separate detour per protected tunnel, which needs state per protected tunnel.
+Why "on top of"? The **merge point**, where the bypass rejoins the tunnel, must still tell which tunnel each packet belongs to. So the PLR first swaps to the label the merge point expects for that tunnel, then pushes the bypass label (RFC 4090 §3.2). With link protection the merge point is the next hop, `r4` below, and that is the label `r3` uses anyway. With node protection the bypass skips the next router and rejoins one further on, whose label `r3` would not otherwise know. It reads it from the Record Route object, because the head-end of a protected tunnel must ask every hop to record its label there (RFC 4090 §5).
+
+One bypass tunnel can therefore protect every tunnel that crosses the same link: the PLR keeps each tunnel's own inner label and only adds the bypass label on top. RFC 4090 also defines **one-to-one backup**, a separate detour per protected tunnel, which needs state per protected tunnel.
 
 ```show
 title: "Facility backup: r3 protects its link to r4 with a bypass through r6"
@@ -199,7 +263,24 @@ simulate:
       - {from: r4, to: r5, label: "IP", color: "#e8590c"}
   - caption: r3 tells r1 with a PathErr. r1 computes and signals a new path, and moves traffic over to it without a loss (make-before-break).
     send:
-      - {from: r3, to: r1, label: "PathErr: protected", color: "#1c7ed6", pdu: {proto: RSVP PathErr, error: "tunnel locally repaired", PLR: r3}}
+      - {from: r3, to: r1, label: "PathErr: protected", color: "#1c7ed6", pdu: {proto: RSVP PathErr, error: "Notify (25), sub-code 3", meaning: tunnel locally repaired, PLR: r3}}
+```
+
+The same repair as a label stack, hop by hop. Only `r3` does anything new; `r6` treats the packet
+like any other on the bypass, and `r4` sees the label it always expects:
+
+```figure
+type: stack
+title: A packet of the protected tunnel while r3–r4 is down, hop by hop
+layers:
+  - {name: Bypass label, bytes: 4}
+  - {name: Tunnel label, bytes: 4}
+  - {name: IP packet, bytes: var}
+hops:
+  - {at: "r1 → r3", values: {Tunnel label: "200", IP packet: "flow B"}, drop: [Bypass label]}
+  - {at: "r3 → r6", values: {Bypass label: "900", Tunnel label: "300", IP packet: "flow B"}}
+  - {at: "r6 → r4", values: {Tunnel label: "300", IP packet: "flow B"}, drop: [Bypass label]}
+  - {at: "r4 → r5", values: {IP packet: "flow B"}, drop: [Bypass label, Tunnel label]}
 ```
 
 ```quiz
@@ -282,21 +363,99 @@ choices:
 
 FRRouting (FRR) 10.4, which PYITE labs run, has **no RSVP-TE**. There is no RSVP daemon, and Linux has no RSVP either. FRR does have the IGP pieces TE needs (IS-IS and OSPF TE extensions), segment routing for IS-IS and OSPF, TI-LFA, and SR policies with the Path Computation Element Communication Protocol (PCEP) in its `pathd` daemon. So RSVP-TE is a reading here, and its successor is in labs, in the SR-MPLS track.
 
+## Seen in a running lab
+
+With no RSVP-TE in FRR, the closest lab is `mpls-isis-rlfa-failover`: Remote LFA on an LDP ring,
+another way for a Point of Local Repair to keep a pre-built detour. Before any failure, `r1` holds a
+backup for `h2`'s subnet next to the primary path:
+
+```text
+r1# show ip route 192.168.2.0/24
+Routing entry for 192.168.2.0/24
+  Known via "isis", distance 115, metric 20, best
+...
+  * 10.0.1.1, via eth1, label implicit-null, weight 1, backup 0
+      b 10.0.6.0, via eth2, label 23/25, weight 1
+
+r1# show mpls ldp binding 192.168.2.0/24
+AF   Destination          Nexthop         Local Label Remote Label  In Use
+ipv4 192.168.2.0/24       10.255.0.2      25          imp-null         yes
+ipv4 192.168.2.0/24       10.255.0.4      25          25                no
+ipv4 192.168.2.0/24       10.255.0.6      25          25                no
+```
+
+The backup (`b`) leaves the other way round the ring with two labels. `23` on top is `r6`'s label
+for the loopback of `r4`, the router where the detour rejoins the normal path; `25` underneath is
+`r4`'s own label for the prefix, learned over a targeted LDP session (the `10.255.0.4` row). That is
+the facility-backup shape from this lesson: a tunnel label pushed on top of the label the merge
+point expects. With the same kind of backup on `r2` for the return path, a probe of 20 pings a
+second from `h1` to `h2` while `labctl link mpls-isis-rlfa-failover r1:eth1 down` cut the `r1–r2`
+link:
+
+```text
+h1$ ping -D -O -i 0.05 -c 400 192.168.2.10
+...
+[1796792081.103944] no answer yet for icmp_seq=153
+...
+400 packets transmitted, 399 received, 0.25% packet loss, time 21060ms
+```
+
+One reply lost, a gap of about 50 ms, because both routers next to the cut switched to a detour
+they had already installed. IS-IS still reconverged on its own timers afterwards; nobody waited for it. An RSVP-TE
+bypass tunnel buys the same thing, at the cost of signalling and state per tunnel.
+
 ## Reference
 
 - [RFC 3209](https://www.rfc-editor.org/rfc/rfc3209): RSVP-TE, Path and Resv objects (§4), ERO, RRO, label binding
-- [RFC 2205 §3](https://www.rfc-editor.org/rfc/rfc2205#section-3): RSVP soft state; suggested 30-second default refresh period
+- [RFC 2205](https://www.rfc-editor.org/rfc/rfc2205): RSVP; admission control on the reservation (§1); soft state and the suggested 30-second default refresh period (§3)
 - [RFC 2961](https://www.rfc-editor.org/rfc/rfc2961): RSVP refresh reduction
-- [RFC 4090](https://www.rfc-editor.org/rfc/rfc4090): fast reroute, facility and one-to-one backup
-- [RFC 5305 §3](https://www.rfc-editor.org/rfc/rfc5305#section-3): IS-IS TE sub-TLVs
+- [RFC 4090](https://www.rfc-editor.org/rfc/rfc4090): fast reroute, facility and one-to-one backup (§3), label recording by the head-end (§5), PathErr "Tunnel locally repaired" (§6.5.1)
+- [RFC 5305 §3](https://www.rfc-editor.org/rfc/rfc5305#section-3): IS-IS TE sub-TLVs; unreserved bandwidth in bytes per second, eight priorities (§3.6)
 - [RFC 8402](https://www.rfc-editor.org/rfc/rfc8402): segment routing architecture
 
 ## Check your understanding
 
 1. A head-end needs a tunnel of 4 Gbit/s that avoids links coloured red. Which part of RSVP-TE uses the colour, and which part of the network has to know the link colours?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   CSPF on the head-end uses it: it prunes every red link and every link with less than 4 Gbit/s
+   unreserved before running SPF. So every head-end must know every link's colours, which is why
+   the IGP floods them (administrative group, sub-TLV 3). The midpoints only follow the ERO.
+
+   </details>
+
 2. A midpoint reboots. With RSVP-TE, which tunnels are affected and who re-signals them? With segment routing, what happens to the steered paths that crossed it?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   With RSVP-TE every tunnel through it loses its state there. The router before it repairs onto a
+   bypass if the tunnel is protected and tells the head-end, and each head-end signals a new path
+   (make-before-break). With SR nothing was stored in the midpoint: once the IGP converges the
+   other routers forward the same segments around it, unless the rebooted router was itself one of
+   the segments in the list, in which case the head-end must change the list.
+
+   </details>
+
 3. Why is the bypass tunnel in facility backup able to protect many RSVP-TE tunnels at once?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   The PLR keeps each tunnel's own label, the one the merge point expects, underneath and pushes
+   the same bypass label on top for all of them. The bypass carries the packets without knowing
+   which tunnel they belong to, so it needs no state per protected tunnel.
+
+   </details>
+
 4. Segment routing doesn't reserve bandwidth. Name two ways a provider can still make sure a steered path isn't overloaded.
+
+   <details class="deeper"><summary>Answer</summary>
+
+   A controller, the PCE, can keep the books: it knows what it has placed on each link and computes
+   segment lists that fit. And the provider can watch the real link load and move or re-weight
+   steered paths before a link fills, which uses what is actually flowing rather than bookings.
+
+   </details>
 
 ## Where you'll see this
 

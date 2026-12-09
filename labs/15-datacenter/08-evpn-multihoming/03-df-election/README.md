@@ -169,6 +169,95 @@ Network-instances:
 show system network-instance ethernet-segments detail
 ```
 
+Both leaves print the same candidate line, `10.255.0.11 (DF), 10.255.0.12`: each runs the election on its own, from the same Type 4 routes, and they agree. Before the task the line was the same, with `DF Election: default`: the modulo rule had already picked `leaf1`. Task 1 doesn't change the winner here; it makes the choice an explicit, configured one that a third leaf or a reboot won't reshuffle.
+
+See what `leaf1` learned from `leaf2`, the Type 4 (Ethernet Segment) route that carries the vote:
+
+```on:leaf1
+show network-instance default protocols bgp routes evpn route-type 4 detail
+```
+
+```text
+Route Distinguisher: 10.255.0.12:0
+ESI                : 00:11:11:11:11:11:11:11:11:01
+Originating Router : 10.255.0.12
+neighbor           : 10.255.0.1
+  Path 1: <Best,Valid,Used,>
+    BGP next-hop      : 10.255.0.12
+    Communities       : [df-election::DF-Type:Preference/DP:0/DF-Preference:100/AC:1, target:11:11:11:11:11:11]
+```
+
+(Output shortened; a second copy arrives through `spine2`.)
+
+- **`df-election::DF-Type:Preference/.../DF-Preference:100`** is the DF Election Extended Community of RFC 8584, with the algorithm and the 2-octet preference that RFC 9785 adds. `leaf2` says "preference algorithm, my value is 100"; `leaf1` says 200, so `leaf1` wins. Equal values would be broken first by the Don't Preempt bit, then by the lowest IP address (RFC 9785 §4.1).
+- **`DP:0`** is the "Don't Preempt" capability (RFC 9785) switched off: if `leaf1` fails and comes back, it takes the DF role back.
+- **`AC:1`** is the attachment-circuit capability bit of RFC 8584, which turns on the attachment-circuit-influenced election: a leaf whose `lag1` is down is left out of the election.
+- **`target:11:11:11:11:11:11`** is the ES-Import Route Target, built from the high-order 6 octets of the ESI value `11:11:11:11:11:11:11:11:01` (RFC 7432 §7.6). Only leaves attached to that segment import it: `leaf3` holds no Type 4 routes at all.
+
+Now watch it work. Start a capture on both of `h1`'s bond members, then ping `h1` from `h2` with an empty ARP cache:
+
+```bash on:h1
+(timeout 5 tcpdump -lnni eth1 -e arp or icmp > /tmp/e1.txt 2>&1 &)
+(timeout 5 tcpdump -lnni eth2 -e arp or icmp > /tmp/e2.txt 2>&1 &)
+```
+
+```bash on:h2
+ip neigh flush all; ping -c3 -W1 192.168.10.10
+```
+
+```bash on:h1
+sleep 5; echo "== eth1 (leaf1)"; cat /tmp/e1.txt; echo "== eth2 (leaf2)"; cat /tmp/e2.txt
+```
+
+```text
+== eth1 (leaf1)
+aa:c1:ab:97:bb:90 > ff:ff:ff:ff:ff:ff, ethertype ARP (0x0806), length 60: Request who-has 192.168.10.10 tell 192.168.10.20, length 46
+aa:c1:ab:97:bb:90 > aa:c1:ab:1b:32:93, ethertype IPv4 (0x0800), length 98: 192.168.10.20 > 192.168.10.10: ICMP echo request, id 2499, seq 1, length 64
+aa:c1:ab:1b:32:93 > aa:c1:ab:97:bb:90, ethertype IPv4 (0x0800), length 98: 192.168.10.10 > 192.168.10.20: ICMP echo reply, id 2499, seq 1, length 64
+... (seq 2 and 3 the same)
+== eth2 (leaf2)
+aa:c1:ab:1b:32:93 > aa:c1:ab:97:bb:90, ethertype ARP (0x0806), length 42: Reply 192.168.10.10 is-at aa:c1:ab:1b:32:93, length 28
+```
+
+(Timestamps and the capture summary lines cut; Media Access Control (MAC) addresses and ping ids differ per run.)
+
+- **The broadcast came down once, through `leaf1`.** `leaf3` sent a copy to each leaf; only the DF passed its copy down the segment. `eth2` saw no request at all.
+- **Unicast doesn't care about the DF.** `h1`'s ARP reply left through `eth2` toward `leaf2`, a non-DF, and was delivered: the bond's hash put that frame on `eth2` and the echo replies on `eth1`. In all-active mode both leaves carry unicast in both directions.
+
+```show
+title: "One broadcast in, one copy down the segment"
+text: Simulated, after Task 1, from the capture above.
+simplifies: Spines drawn as plain transit; the bond's choice of member link for each of h1's frames comes from its hash and can differ per run.
+start:
+  ports:
+    leaf1:e1-3: {text: DF · pref 200, tone: ok}
+    leaf2:e1-3: {text: non-DF · pref 100, tone: muted}
+simulate:
+  - caption: h2 broadcasts an ARP request for 192.168.10.10. leaf3 replicates it, one VXLAN copy to each VTEP in its flood list.
+    send:
+      - {path: [h2, leaf3, spine1, leaf1], label: "ARP · bcast", color: "#e8590c", pdu: {proto: ARP request, Destination MAC: "ff:ff:ff:ff:ff:ff", Sender IP: 192.168.10.20, Target IP: 192.168.10.10}, tag: [Target IP]}
+      - {path: [h2, leaf3, spine2, leaf2], label: "ARP · bcast", color: "#e8590c"}
+  - caption: leaf1, the DF, sends its copy down lag1 to h1. leaf2, the non-DF, drops its copy before lag1. h1 sees the request once, on eth1.
+    send:
+      - {from: leaf1, to: h1, label: "ARP · bcast", color: "#e8590c"}
+      - {from: leaf2, to: h1, label: "ARP · bcast", color: "#e8590c", drop: "non-DF: no BUM to ES"}
+  - caption: h1's unicast ARP reply hashes onto eth2, toward the non-DF leaf2, which forwards it normally to leaf3 and h2.
+    send:
+      - {path: [h1, leaf2, spine2, leaf3, h2], label: "ARP reply", color: "#c2255c", pdu: {proto: ARP reply, Sender IP: 192.168.10.10, Destination MAC: "h2's MAC"}, tag: [Sender IP]}
+  - caption: The echo requests and replies are unicast too and use whichever member and leaf the hashes pick; in this run, eth1 and leaf1.
+    send:
+      - {path: [h2, leaf3, spine1, leaf1, h1], label: "echo request", color: "#e8590c"}
+      - {path: [h1, leaf1, spine1, leaf3, h2], label: "echo reply", color: "#c2255c", at: 0.9}
+```
+
+```show
+title: Broadcasts on the DF's link to h1
+text: Live. Run h2's ping (after ip neigh flush all) while the card is active; compare with leaf2's link, which carries no broadcast copies.
+live:
+  link: leaf1:e1-3
+  filter: arp
+```
+
 ### What happened
 
 Both leaves advertised the DF Election Extended Community inside their Route Type 4 updates carrying `alg = preference` and values `200` (`leaf1`) vs `100` (`leaf2`) (RFC 9785). Both independently elected `leaf1` (`10.255.0.11`) as DF for EVI `10` and placed `leaf2` in non-DF state for BUM—stopping duplicate broadcasts to `h1` while keeping both links active for unicast.

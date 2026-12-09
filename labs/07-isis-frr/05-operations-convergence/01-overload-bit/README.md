@@ -48,7 +48,8 @@ simulate:
 
 ```figure
 type: header
-title: "LSP flags byte (ISO/IEC 10589), with the overload bit set on r2"
+title: "LSP flags byte, with the overload bit set on r2"
+note: "Layout from ISO/IEC 10589."
 width: 8
 fields:
   - {name: "Partition Repair", short: "P", bits: 1, about: "Whether the router supports repairing a partitioned Level 1 area"}

@@ -191,7 +191,46 @@ You should see `ce-hub` (`10.0.13.1`) and `pe3` `hub-in` (`10.0.13.0`) right in 
  6  192.168.2.10  0.043 ms
 ```
 
-Read the trace against the steps above. Hop 1 is `pe1`. Hops 2 and 5 are `p1`, once on the way in and once on the way out; as a Linux router it drops expired labelled probes without answering, so they show `*`. Hop 3 is `ce-hub` and hop 4 is `pe3`'s `hub-in` side: the proof that the packet was hairpinned. The egress PEs (`pe3` `hub-out` and `pe2`) don't show up as their own lines in this lab; what matters is that `ce-hub` sits in the middle.
+Read the trace against the steps above. Hop 1 is `pe1`. Hops 2 and 5 are `p1`, once on the way in and once on the way out; as a Linux router it drops expired labelled probes without answering, so they show `*`. Hop 3 is `ce-hub` and hop 4 is `pe3`'s `hub-in` side: the proof that the packet was hairpinned. The egress PEs (`pe3` `hub-out` and `pe2`) don't show up as their own lines; the next section shows why from captures.
+
+#### Measured: the routes and labels behind the trace
+
+We ran Task 1 in this lab and read the tables. `pe1`'s `corp` VRF holds no `/24` for spoke 2, only the hub's routes, each with a two-label stack:
+
+```text
+B>  192.168.0.0/16 [200/0] via 10.255.0.4 (vrf default) (recursive), label 80, weight 1
+  *                          via 10.0.1.1, eth1 (vrf default), label 18/80, weight 1
+B>  192.168.10.1/32 [200/0] via 10.255.0.4 (vrf default) (recursive), label 80, weight 1
+  *                           via 10.0.1.1, eth1 (vrf default), label 18/80, weight 1
+```
+
+`80` is `hub-out`'s VPN label (`Remote label: 80` in `show bgp ipv4 vpn 192.168.0.0/16`, with `Extended Community: RT:65000:100`), and `18` is `p1`'s LDP label for `pe3`'s loopback `10.255.0.4`. The `/32` is `ce-hub`'s own router ID, `192.168.10.1`, which `ce-hub` advertises next to the summary. In the kernel of `pe3` the VPN label is one line, `80 dev hub-out`: pop the label and look the packet up in VRF `hub-out`.
+
+`pe3`'s two VRFs hold exactly the two halves:
+
+```text
+hub-in:   C>* 10.0.13.0/31 is directly connected, eth2
+          B>  192.168.1.0/24 [200/0] via 10.255.0.1 (vrf default) (recursive), label 16
+          B>  192.168.2.0/24 [200/0] via 10.255.0.3 (vrf default) (recursive), label 16
+hub-out:  C>* 10.0.14.0/31 is directly connected, eth3
+          B>* 192.168.0.0/16 [20/0] via 10.0.14.1, eth3
+          B>* 192.168.10.1/32 [20/0] via 10.0.14.1, eth3
+```
+
+Both spokes chose VPN label `16` for `corp`. That is no conflict: a VPN label only means something to the PE that allocated it, and the next hop (`10.255.0.1` or `10.255.0.3`) says whose label it is. On `ce-hub`, both spoke routes point back at `hub-in` (`via 10.0.13.0 dev eth1`), and the summary exists locally as `blackhole 192.168.0.0/16`: the static discard route `ip route 192.168.0.0/16 Null0` in `ce-hub`'s configuration, which gives BGP a `/16` to announce and drops anything inside it that has no more specific route.
+
+#### Measured: why `pe3` (`hub-out`) and `pe2` never answer the traceroute
+
+We captured the traceroute probes on `pe1:eth1`, `p1:eth3` and `pe3`'s three ports. `pe1` copies the Time To Live (TTL) from the probe's IPv4 header, after its own decrement, into **both** labels it pushes:
+
+```text
+probe sent with TTL 2:  MPLS (label 18, ttl 1) (label 80, [S], ttl 1)
+probe sent with TTL 3:  MPLS (label 18, ttl 2) (label 80, [S], ttl 2)
+```
+
+`p1` receives the first with TTL 1 and drops it without an answer: hop 2 is `*`. It takes the LDP label off the second (penultimate hop popping) and sends it to `pe3` with the VPN label as `pe1` wrote it, `label 80, ttl 2`. Nothing from `p1`'s decrement survives. `pe3` pops label 80, decrements to 1 and sends the probe out of `eth3` towards `ce-hub` with IPv4 TTL 1, where it expires: hop 3 is `ce-hub`.
+
+So `pe3` on the way in only ever sees a TTL that `p1` saw too. A probe that would expire at `pe3` has already expired at `p1`, silently. The same happens on the way out: `hub-in` pushes `17/16` with the IPv4 TTL in both labels, `p1` drops the probe with TTL 1 (hop 5, `*`), and `pe2` gets nothing it could expire. These are measurements of this lab's Linux MPLS data plane; other implementations handle the TTL of the exposed label in their own way.
 
 ```show
 title: Hub-and-Spoke asymmetric RTs and data-plane hairpin through ce-hub
@@ -267,4 +306,5 @@ labctl check mpls-l3vpn-topologies-hub-and-spoke
 ## Reference
 
 - [RFC 4364 §4.3.5](https://www.rfc-editor.org/rfc/rfc4364#section-4.3.5): Building Hub-and-Spoke VPN topologies with asymmetric Route Targets
+- Live output from this lab (Dec 2026): `show ip route vrf corp` on `pe1`, `pe3`'s VRF tables and `ip -f mpls route`, `ce-hub`'s kernel routes, traceroute probes captured on `pe1:eth1`, `p1:eth3` and `pe3` `eth1`/`eth2`/`eth3`
 - [FRR 10.4 BGP L3VPN documentation](https://docs.frrouting.org/en/latest/bgp.html#bgp-l3vpn): `rt vpn export` and `rt vpn import`

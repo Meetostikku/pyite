@@ -459,7 +459,8 @@ A BGP session stays alive by exchanging periodic `KEEPALIVE` messages (RFC 4271 
 
 ```figure
 type: header
-title: BGP OPEN message (RFC 4271 §4.1, §4.2)
+title: BGP OPEN message
+note: "Layout from RFC 4271 §4.1, §4.2."
 fields:
   - {name: Marker, bits: 128, about: "All ones; a fixed pattern that marks the start of every BGP message"}
   - {name: Length, bits: 16, about: "Total size of the message in bytes, header included"}
@@ -549,6 +550,59 @@ choices:
     why: "Missing one keepalive never drops a session; and here the interface itself goes down first."
 ```
 
+## Seen in a running lab
+
+In `dc-leaf-spine-underlay-ecmp-multipath-relax`, the spines use different ASNs (`65001`,
+`65002`), so `leaf1` needs both knobs from this lesson:
+
+```text
+A:leaf1# info network-instance default protocols bgp afi-safi ipv4-unicast
+    admin-state enable
+    multipath {
+        allow-multiple-as true
+        ebgp {
+            maximum-paths 2
+        }
+    }
+```
+
+With them set, both paths to `leaf2`'s server subnet are used:
+
+```text
+A:leaf1# show network-instance default protocols bgp routes ipv4 prefix 192.168.2.0/24
+...
+Network: 192.168.2.0/24
+Received Paths: 2
+  Path 1: <Best,Valid,Used,>
+    Route source    : neighbor 10.0.1.1
+    Route Preference: MED is -, No LocalPref
+    BGP next-hop    : 10.0.1.1
+    Path            :  i [65001, 65102]
+    Communities     : None
+  Path 2: <Best,Valid,Used,>
+    Route source    : neighbor 10.0.2.1
+    Route Preference: MED is -, No LocalPref
+    BGP next-hop    : 10.0.2.1
+    Path            :  i [65002, 65102]
+    Communities     : None
+...
+A:leaf1# show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24
+...
+| 192.168.2.0/24             | 0     | bgp        | bgp_mgr              | True     | default  | 0       | 170        | 10.0.1.0/31 (in | ethernet-1/1.0  |                 |                 |
+|                            |       |            |                      |          |          |         |            | direct/local)   | ethernet-1/2.0  |                 |                 |
+|                            |       |            |                      |          |          |         |            | 10.0.2.0/31 (in |                 |                 |                 |
+|                            |       |            |                      |          |          |         |            | direct/local)   |                 |                 |                 |
+...
+```
+
+The two AS paths have the same length but different first ASNs, exactly the worked example above;
+`Used` on both means both joined the ECMP group. The route table confirms it: one BGP route
+(preference `170`, which `info from state network-instance default protocols bgp preference`
+shows as this leaf's value for both eBGP and iBGP) with two next hops, resolved over the two directly
+connected `/31` uplinks `ethernet-1/1.0` and `ethernet-1/2.0`. The same lab's neighbor detail shows
+the default timers this lesson warns about, `keepalive-interval 30` and `hold-time 90`, both
+configured and negotiated.
+
 ## What goes wrong and how you'd see it
 
 | Symptom | Likely cause | What to check |
@@ -599,7 +653,7 @@ choices:
 - `dc-leaf-spine-underlay-ecmp-multipath-relax`: observing strict BGP multipath reject different spine ASNs, then enabling `allow-multiple-as` and testing 5-tuple hashing.
 - `dc-leaf-spine-underlay-valley-routes`: inspecting a live 3-hop valley route on `spine2` and eliminating it with `export-local`.
 - `dc-leaf-spine-underlay-fast-failover`: negotiating `3 s / 9 s` BGP timers and running a spine link failure drill.
-- `dc-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `dc-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 

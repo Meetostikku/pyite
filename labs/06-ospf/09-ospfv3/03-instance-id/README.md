@@ -161,6 +161,75 @@ Net  0.0.9.90       10.255.0.3        7 80000001                     10.255.0.4
 INP  0.0.9.90       10.255.0.3        7 80000001              2001:db8:0:3::/64
 ```
 
+### Measured: the mismatch and the fix on the wire
+
+In this lab's run (Dec 2026), before Task 1, a capture on `r3:eth2` showed both routers sending Hellos every 10 s to `ff02::5` with an IPv6 Hop Limit of 1. `r4`'s Hello, from the IPv6 header's end onwards:
+
+```text
+fe80::a8c1:abff:fec9:4537 > ff02::5: OSPFv3, Hello, length 36
+	Router-ID 10.255.0.4, Backbone Area, Instance 10
+	Options [V6, External, Router]
+	  Hello Timer 10s, Dead Timer 40s, Interface-ID 0.0.103.182, Priority 50
+0x0030:                 0301 0024 0aff 0004 0000
+0x0040:  0000 b713 0a00 0000 67b6 3200 0013 000a
+0x0050:  0028 0000 0000 0000 0000
+```
+
+```figure
+type: header
+title: "OSPFv3 header and Hello body, r4 eth1 before Task 1 (36 bytes)"
+fields:
+  - {name: Version, bits: 8, value: 3}
+  - {name: Type, bits: 8, value: 1, about: "Hello"}
+  - {name: Packet Length, bits: 16, value: 36}
+  - {name: Router ID, bits: 32, value: "10.255.0.4"}
+  - {name: Area ID, bits: 32, value: "0.0.0.0"}
+  - {name: Checksum, bits: 16, value: "0xb713"}
+  - {name: Instance ID, bits: 8, value: 10, highlight: true, about: "0x0a; r3's Hellos carry 0x00 here"}
+  - {name: Reserved, bits: 8, value: 0}
+  - {name: Interface ID, bits: 32, value: 26550, about: "0x000067b6, shown as 0.0.103.182"}
+  - {name: Rtr Priority, bits: 8, value: 50}
+  - {name: Options, bits: 24, value: "0x000013", about: "V6, E and R bits"}
+  - {name: HelloInterval, bits: 16, value: 10}
+  - {name: RouterDeadInterval, bits: 16, value: 40}
+  - {name: Designated Router, bits: 32, value: "0.0.0.0"}
+  - {name: Backup Designated Router, bits: 32, value: "0.0.0.0"}
+```
+
+The OSPFv3 header is 16 bytes and the Hello body 20, with no Neighbor ID yet, so 36 bytes. `r3`'s Hello was the same shape with `0a` replaced by `00` and Priority `0x64` (100). Each router heard the other's Hellos and threw every one away. With a log file configured, `r3`'s `ospf6d` wrote, every 10 s:
+
+```text
+OSPF6: [JEH45-H937H] VRF default: I/F eth2 (null, Router-ID: 10.255.0.4) Instance-ID mismatch (my 0, rcvd 10)
+```
+
+`null` is the neighbor name: `r3` has no neighbor entry for `10.255.0.4`. In FRR's source this is a warning, not a debug message, raised in `ospf6_rxpacket_examin()` right after the Area ID check and before the duplicate Router ID check. You see it only if logging goes somewhere: the lab's routers have no log target, which is why the mismatch is silent.
+
+Neither router waited forever. After the 40 s Wait timer each one elected itself DR of a segment with nobody else on it: the Hellos changed to `Designated Router 10.255.0.4` and `Designated Router 10.255.0.3`. With no `Full` neighbor there was no Network-LSA, so each router treated `2001:db8:0:3::/64` as a stub link and listed it in its own Intra-Area-Prefix-LSA (Link State ID `0.0.0.0`, referencing its Router-LSA), as RFC 5340 §4.4.3.9 describes for stub links. `r3`'s routing table had no route to `2001:db8:2::/64`, and `r4`'s held only its connected prefixes.
+
+**After Task 1.** The command took effect at once, but `r3` sent no extra Hello; it waited for its next scheduled one, 7.6 s later. The timeline on `r3:eth2`:
+
+| Time | Packet |
+|---|---|
+| 0 s | `r4` Hello, Instance 10, DR `10.255.0.4`, no neighbors (36 bytes). `r3` now accepts it |
+| +0.38 s | `r3` Hello, Instance 10, DR `10.255.0.3`, Neighbor `10.255.0.4` (40 bytes: one Neighbor ID added) |
+| +0.38 s | Database Description (DD) exchange, unicast between the link-local addresses (Hop Limit 64). `r4` became Master because its Router ID is larger (RFC 2328 §10.6, which RFC 5340 Appendix A.3.3 reuses) |
+| +0.38 s | LS Requests and LS Updates both ways, all within 1 ms |
+| +3 s | LS Acknowledgments |
+| +10 s | Hellos from both list DR `10.255.0.3` and Backup Designated Router (BDR) `10.255.0.4` |
+
+There was no second 40 s wait, because both interfaces had already left the Waiting state. Two routers that each thought they were DR met, and the election went to `r3` on priority (100 against 50). `show ipv6 ospf6 neighbor` on `r3` then showed `10.255.0.4  50 ... Full/BDR ... eth2[DR]`.
+
+The database changed in exactly the way the DR section above describes:
+
+| LSA | Before Task 1 | After Task 1 |
+|---|---|---|
+| `r3` Intra-Area-Prefix-LSA `0.0.0.0` (references its Router-LSA) | 4 prefixes, including `2001:db8:0:3::/64` | 3 prefixes: the `/64` is gone |
+| `r4` Intra-Area-Prefix-LSA `0.0.0.0` | 3 prefixes, including `2001:db8:0:3::/64` | 2 prefixes: the `/64` is gone |
+| `r3` Network-LSA `0.0.103.181` | none | Attached Router `10.255.0.3`, `10.255.0.4`, Length 32 |
+| `r3` Intra-Area-Prefix-LSA `0.0.103.181` (references the Network-LSA) | none | `2001:db8:0:3::/64`, Metric 0, Length 44 |
+
+The new prefix LSA is 44 bytes: the 20-byte LSA header, 12 bytes naming the referenced LSA (prefix count, Referenced LS Type, Link State ID and Advertising Router), then 4 bytes of prefix length, options and metric and 8 bytes for the 64-bit prefix (RFC 5340 Appendix A.4.10). The DR sets the metric to 0, as §4.4.3.9 requires; the cost to reach the segment comes from the Router-LSA links to the Network-LSA. `r3`'s Router-LSA gained a transit link to `10.255.0.3/0.0.103.181`, the DR's Router ID and Interface ID. `h1` then pinged `h2` with no loss, and the traceroute went `2001:db8:1::1`, `2001:db8:0:1::1`, `2001:db8:0:2::1`, `2001:db8:0:3::4`, `2001:db8:2::10`.
+
 ### What happened
 
 Setting `instance-id 10` on `r3 eth2` let `r3` and `r4` accept each other's Hellos while `r3 eth1` kept speaking `instance-id 0` to `r2`. Because `r3–r4` is a broadcast link, the DR (`r3`) originated a prefix-free `Network-LSA` (`Net`) listing attached routers plus a DR `Intra-Area-Prefix-LSA` (`INP`) carrying `2001:db8:0:3::/64`.
@@ -259,3 +328,7 @@ labctl check ospf-ospfv3-instance-id
 - [RFC 5340 §4.4.3.3 and §4.4.3.9](https://www.rfc-editor.org/rfc/rfc5340#section-4.4.3.3): Network-LSAs and the DR's Intra-Area-Prefix-LSA
 - [RFC 5838 §2.1](https://www.rfc-editor.org/rfc/rfc5838#section-2.1): Support of Address Families in OSPFv3 — Instance ID allocations
 - [FRRouting 10.4 OSPFv3 (`ospf6d`) Documentation](https://docs.frrouting.org/en/latest/ospf6d.html): `ipv6 ospf6 instance-id` and `show ipv6 ospf6 database`
+- [RFC 5340 Appendix A.3.1, A.3.2 and A.4.10](https://www.rfc-editor.org/rfc/rfc5340#appendix-A.3.1): OSPFv3 packet header, Hello packet and Intra-Area-Prefix-LSA formats (field sizes in the figure and the 44-byte LSA)
+- [RFC 2328 §10.6](https://www.rfc-editor.org/rfc/rfc2328#section-10.6): the neighbor with the larger Router ID becomes Master in the database exchange (RFC 5340 Appendix A.3.3 points here)
+- [FRR ospf6d source, ospf6_message.c (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/ospf6d/ospf6_message.c): `ospf6_rxpacket_examin()` checks Area ID, then Instance ID (warning `Instance-ID mismatch (my N, rcvd M)`), then duplicate Router ID
+- Live output from this lab (Dec 2026): capture on `r3:eth2`, `ospf6d` log on `r3`, `show ipv6 ospf6 neighbor`/`database`/`interface` on `r3` and `r4`, ping and traceroute from `h1`

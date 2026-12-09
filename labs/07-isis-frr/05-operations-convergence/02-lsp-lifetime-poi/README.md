@@ -73,7 +73,8 @@ simulate:
 
 ```figure
 type: header
-title: "TLV 13 Purge Originator Identification (RFC 6232 §3)"
+title: "TLV 13 Purge Originator Identification"
+note: "Layout from RFC 6232 §3."
 fields:
   - {name: "Type", bits: 8, value: "13"}
   - {name: "Length", bits: 8, about: "Bytes of value that follow: 7 with one System ID, 13 with two"}
@@ -300,6 +301,6 @@ Then continue with **Next lab ▶**.
 - [RFC 6232 §3](https://www.rfc-editor.org/rfc/rfc6232#section-3): Purge Originator Identification (POI) TLV 13 format and generation rules
 - [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): `max-lsp-lifetime`, `lsp-refresh-interval`, and `purge-originator`
 - [RFC 6233](https://www.rfc-editor.org/rfc/rfc6233): POI and hostname TLVs allowed in authenticated purges
-- [FRR isisd source, isis_lsp.c `lsp_purge()`](https://github.com/FRRouting/frr/blob/master/isisd/isis_lsp.c): FRR purges by clearing the LSP body and setting Remaining Lifetime and Checksum to 0
+- [FRR isisd source, isis_lsp.c `lsp_purge()`](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_lsp.c): FRR purges by clearing the LSP body and setting Remaining Lifetime to 0 (adding POI and hostname TLVs when `purge-originator` is on); `lsp_pack_pdu()` then computes a fresh checksum, so FRR purges carry a non-zero checksum
 - [FRR isisd source, isis_constants.h](https://github.com/FRRouting/frr/blob/master/isisd/isis_constants.h): FRR defaults: MaxAge 1200 s, ZeroAgeLifetime 60 s, LSP refresh 900 s
 - [FRR 10.4.1 frr-isisd.yang](https://github.com/FRRouting/frr/blob/frr-10.4.1/yang/frr-isisd.yang): defaults: Hello padding `always`, LSP refresh 900 s, max-lsp-lifetime 1200 s and at least refresh + 300 s, lsp-gen-interval 30 s, spf-interval 1 s

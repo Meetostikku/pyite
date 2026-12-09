@@ -144,7 +144,7 @@
     legendLast = key;
     elBox.classList.toggle("folded", !on);
     elBox.innerHTML = on
-      ? `<div class="lhead"><b>Legend</b><button class="icon lx" title="Hide the legend (Layers ▸ Legend brings it back)">✕</button></div>${html}`
+      ? `<div class="lhead"><b>Legend</b><button class="icon lx" aria-label="Hide the legend (Layers ▸ Legend brings it back)" data-tip>✕</button></div>${html}`
       : `<button class="icon lopen" title="Show what the colours, dots and lines mean">ⓘ Legend</button>`;
     const set = v => {
       LAYERS.legend = v;

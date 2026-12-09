@@ -183,7 +183,7 @@ Every field in that `GetResponse` has a specific role:
 
 ### What happened
 
-`gnmic capabilities` returned `gNMI version: 0.10.0`, the standard supported encodings (`JSON_IETF`, `PROTO`, `ASCII`, plus Nokia vendor-specific encoding IDs `42`–`47` and `52`), and SR Linux's loaded `srl_nokia-*` and IETF YANG models. Notice that `/interface[name=ethernet-1/2]/oper-state` is the exact same YANG path you inspected in `auto-yang`.
+`gnmic capabilities` returned `gNMI version: 0.10.0`, the standard supported encodings (`JSON_IETF`, `PROTO`, `ASCII`, plus Nokia vendor-specific encoding IDs `42`–`50`, `52` and `53`), and SR Linux's loaded `srl_nokia-*` and IETF YANG models. Notice that `/interface[name=ethernet-1/2]/oper-state` is the exact same YANG path you inspected in `auto-yang`.
 
 With `--type state`, `r1` returned `"up"` with a nanosecond timestamp from the router's clock. If you request that exact `config false` path with `--type config`, SR Linux returns `rpc error: code = InvalidArgument desc = Path not valid - unknown element 'oper-state'` because `oper-state` does not exist in the `running` configuration datastore (querying the enclosing `/interface[name=ethernet-1/2]` container with `--type config` succeeds and omits all `config false` leaves). In **Capture** on `ctrl–r1`, TCP port `57400` shows a TLS handshake followed by encrypted application data — credentials and payloads never cross the wire in cleartext.
 
@@ -487,7 +487,7 @@ choices:
 ## Implementation notes
 
 - **SR Linux gNMI server per network-instance.** SR Linux separates management services by `network-instance`: containerlab enables `grpc-server mgmt` on `mgmt` by default, so reaching gNMI over a routed data interface (`e1-1` in `default`) requires adding a `grpc-server` bound to `network-instance default`.
-- **SR Linux 25.10 gNMI version and encodings.** SR Linux 25.10 advertises gNMI `0.10.0` and standard encodings `JSON_IETF`, `PROTO`, and `ASCII` (plus Nokia vendor-specific encoding IDs `42`–`47` and `52`). Plain `JSON` and `BYTES` are not advertised.
+- **SR Linux 25.10 gNMI version and encodings.** SR Linux 25.10 advertises gNMI `0.10.0` and standard encodings `JSON_IETF`, `PROTO`, and `ASCII` (plus Nokia vendor-specific encoding IDs `42`–`50`, `52` and `53`). Plain `JSON` and `BYTES` are not advertised.
 - **SR Linux `JSON_IETF` keys.** When sending native SR Linux paths without an OpenConfig prefix, SR Linux accepts unprefixed `JSON_IETF` keys inside the target subtree (`{"admin-state":"enable", ...}`), while strictly enforcing RFC 7951 types (strings for 64-bit counters, booleans for flags, arrays for YANG lists).
 - **Replace scope.** Replacing a container (`/ipv4`) is portable across gNMI implementations; replacing a bare list path without a key behaves differently across vendors, so prefer targeting the enclosing container or keyed list entry.
 

@@ -47,7 +47,7 @@ simulate:
 
 Path hunting is what any path-vector protocol does when a prefix disappears and stale alternatives remain. Each router that still holds a backup promotes it and tells its neighbours, who may promote *their* backups, until the last withdrawal arrives and everyone agrees the prefix is gone. With *n* leaves all leaking, a spine can try up to *n − 1* alternatives in turn.
 
-Two things set the price of each round. Processing and sending a BGP UPDATE message takes time that depends on the router's processor, the table size and the implementation. On top of that, BGP may wait the **Minimum Route Advertisement Interval (MRAI)** between two UPDATEs for the same prefix to the same neighbour: RFC 4271 §9.2.1.1 defines it and §10 suggests 30 seconds on eBGP. Data center implementations run with a far smaller value, but the principle stands: announcements of new paths can be rate-limited, while the first withdrawals after an event are commonly sent without waiting (RFC 7938 §7.2; RFC 4271 itself allows MRAI on withdrawals too). A fabric with no valley paths only ever sends withdrawals when a leaf dies, so it converges in one round.
+Two things set the price of each round. Processing and sending a BGP UPDATE message takes time that depends on the router's processor, the table size and the implementation. On top of that, BGP may wait the **Minimum Route Advertisement Interval (MRAI)** between two UPDATEs for the same prefix to the same neighbour: RFC 4271 §9.2.1.1 defines it and §10 suggests 30 seconds on eBGP. FRR's default is 0 for every peer (FRR BGP documentation, `advertisement-interval`), and `show bgp neighbors 10.0.2.0` on `spine2` in this lab says `Minimum time between advertisement runs is 0 seconds`. Other implementations differ, but the principle stands: announcements of new paths can be rate-limited, while the first withdrawals after an event are commonly sent without waiting (RFC 7938 §7.2; RFC 4271 itself allows MRAI on withdrawals too). A fabric with no valley paths only ever sends withdrawals when a leaf dies, so it converges in one round.
 
 While the hunt runs, packets follow the stale path: `spine2` sends them to `leaf1`, `leaf1` (which by now may have no route, or a route back via a spine) drops or bounces them. Those are the transient micro-loops RFC 7938 §7.5 describes.
 
@@ -160,6 +160,45 @@ Total number of prefixes 6
 
 Only two of those six belong to `leaf1`. `Next Hop 0.0.0.0` means "me": on eBGP `leaf1` puts its own link address in the `NEXT_HOP` when it sends the route. The `Path` column is the `AS_PATH` as `leaf1` holds it, before it prepends `65101`.
 
+Two of the six even go back to the spine they came from: `10.255.0.1/32` is `spine1`'s own loopback, with `spine1`'s ASN `65001` in the path. `spine1` throws it away on receipt (its own ASN is in the path), but `leaf1` still sends it. FRR checks for AS path loops only on the receiving side unless you configure `neighbor <peer> sender-as-path-loop-detection`, which the FRR documentation says "is disabled by default".
+
+#### Measured: what the valley path does when a link fails
+
+We tried both failure orders in this lab before the fix, with a capture of BGP on `spine2:eth1` (the `spine2`–`leaf1` link). Keep this card active and do the same: take a link down with the **link** control on the topology, or `labctl link dc-leaf-spine-underlay-valley-routes-frr leaf2:eth2 down` from a terminal, and `up` afterwards.
+
+```show
+title: BGP on the spine2–leaf1 link
+text: Live. Keep this card active, then take leaf2:eth2 down (the leaf2–spine2 link). Expect spine2 to send leaf1 an UPDATE for 192.168.2.0/24 with four ASNs in the AS path.
+live: {link: "spine2:eth1", filter: "tcp port 179", label: "spine2–leaf1", color: "#c92a2a"}
+```
+
+**Only the `leaf2`–`spine2` link fails.** Within a second `spine2`'s table held one path, the valley path, now best:
+
+```text
+Paths: (1 available, best #1, table default)
+  65101 65001 65102
+    10.0.2.0 from 10.0.2.0 (10.255.0.11)
+      Origin IGP, valid, external, best (First path received)
+```
+
+`spine2` then told `leaf1` about its new best path, `UPDATE` with `AS Path 65002 65101 65001 65102`, next hop `10.0.2.1`. `leaf1` found its own `65101` in it and dropped it, as the first simulation shows. The path was not stale this time: `leaf2` was still up behind `spine1`, so the valley really worked. A traceroute from `spine2`'s loopback shows rack transit through `leaf1`:
+
+```text
+traceroute to 192.168.2.10 (192.168.2.10) from 10.255.0.2, 30 hops max, 46 byte packets
+ 1  10.0.2.0  0.005 ms
+ 2  10.0.1.1  0.002 ms
+ 3  10.0.3.0  0.002 ms
+ 4  192.168.2.10  0.003 ms
+```
+
+Hop 1 is `leaf1`, hop 2 `spine1`, hop 3 `leaf2`. With both links up the same traceroute has two hops, `10.0.4.0` (`leaf2`) and `192.168.2.10`. Every packet `spine2` has for `leaf2`'s rack now crosses `leaf1`'s two uplinks: the first failure in the Concepts.
+
+**Then `leaf2`'s other link fails too.** About 0.2 s after `labctl link` returned, `leaf1` withdrew `10.255.0.12/32` and `192.168.2.0/24` from `spine2`, and 60 ms later `spine2` withdrew them from `leaf1`. `spine2` had nothing left: `% Network not in table`.
+
+**Both at once, `leaf2:eth1` first.** In our first try `spine1` lost `leaf2` first. `leaf1` switched to `spine2`'s path and sent it straight back up, `AS Path 65101 65002 65102`, which `spine2` dropped (its own ASN); a moment later `spine2` lost its direct path too and withdrew. No stale path was ever best.
+
+So what the valley path costs depends on which session drops first and how fast each router reacts. In a two-leaf fabric it is one extra round; RFC 7938 §5.1 and §7.2 describe how it grows with more leaves. Timings here are from one run on this lab's virtual machine and change from run to run.
+
 ```mermaid
 flowchart LR
   S2["spine2 (65002)"] -.->|"valley 65101 65001 65102"| L1["leaf1 (65101)"]
@@ -235,7 +274,7 @@ Total number of prefixes 2
 
 ### What happened
 
-The moment `export-local` replaced `accept-all`, FRR re-ran the outbound policy for every route and sent BGP `UPDATE` withdrawals to `spine2` for `192.168.2.0/24`, `10.255.0.12/32`, and `10.255.0.1/32` (and likewise to `spine1`). `spine2` now holds only the direct 1-hop route to `192.168.2.0/24` from `leaf2` (`best (First path received)`: with one path left there's nothing to compare), and each leaf advertises exactly `2` prefixes per spine.
+The moment `export-local` replaced `accept-all`, FRR re-ran the outbound policy for every route and sent `spine2` one BGP `UPDATE` withdrawing four routes: `10.255.0.1/32`, `10.255.0.2/32` (`spine2`'s own loopback, which `spine2` had already dropped on receipt), `10.255.0.12/32` and `192.168.2.0/24`. It did the same towards `spine1`. `spine2` now holds only the direct 1-hop route to `192.168.2.0/24` from `leaf2` (`best (First path received)`: with one path left there's nothing to compare), and each leaf advertises exactly `2` prefixes per spine.
 
 Step through the leak and its withdrawal as `spine2` saw them.
 
@@ -248,11 +287,43 @@ simulate:
       - {path: [leaf2, spine1, leaf1, spine2], label: "Valley leak 65101 65001 65102", color: "#c92a2a", pdu: {proto: BGP UPDATE, NLRI: 192.168.2.0/24, AS_PATH: 65101 65001 65102, Next hop: 10.0.2.0}, tag: [NLRI, AS_PATH]}
   - caption: export-local replaces accept-all on the way out. 192.168.2.0/24 is not in prefix-list local, so leaf1 withdraws it from spine2, along with every other route it learned from a spine.
     send:
-      - {from: leaf1, to: spine2, label: "WITHDRAW 192.168.2.0/24", color: "#2b8a3e", pdu: {proto: BGP UPDATE, Withdrawn: "192.168.2.0/24 + 2 more"}, tag: [Withdrawn]}
+      - {from: leaf1, to: spine2, label: "WITHDRAW 192.168.2.0/24", color: "#2b8a3e", pdu: {proto: BGP UPDATE, Withdrawn: "192.168.2.0/24 + 3 more"}, tag: [Withdrawn]}
   - caption: spine2 is left with one path to 192.168.2.0/24, the direct one from leaf2. If leaf2 now fails, spine2 has nothing to hunt through and withdraws the route at once.
     send:
       - {from: leaf2, to: spine2, label: "Direct 65102 only", color: "#1c7ed6", pdu: {proto: BGP UPDATE, NLRI: 192.168.2.0/24, AS_PATH: "65102", Next hop: 10.0.4.0}, tag: [NLRI, AS_PATH]}
 ```
+
+#### On the wire: one UPDATE, four withdrawals
+
+We captured the fix on `spine2:eth1` (the live card above shows it if you keep it active while you apply Task 1). `leaf1` sent this 42-byte `UPDATE`:
+
+```text
+Update Message (2), length: 42
+  Withdrawn routes:
+    10.255.0.1/32
+    10.255.0.2/32
+    10.255.0.12/32
+    192.168.2.0/24
+0x0030:  .... .... ffff ffff ffff ffff ffff ffff
+0x0040:  ffff ffff 002a 0200 1320 0aff 0001 200a
+0x0050:  ff00 0220 0aff 000c 18c0 a802 0000
+```
+
+`tcpdump` also prints `End-of-Rib Marker (empty NLRI)` under it. Ignore that: the message carries withdrawals, and for IPv4 unicast an End-of-RIB marker is an `UPDATE` of the minimum length (RFC 4724 §2), 23 bytes with nothing after the two zero length fields. Read the bytes after the 16 `ff` marker bytes (RFC 4271 §4.3):
+
+```figure
+type: header
+title: leaf1's withdrawal UPDATE to spine2 (42 bytes)
+fields:
+  - {name: Marker, bits: 128, value: "all ff", about: "Always all ones"}
+  - {name: Length, bits: 16, value: 42, about: "0x002a: the whole message"}
+  - {name: Type, bits: 8, value: 2, about: "UPDATE"}
+  - {name: Withdrawn Routes Length, bits: 16, value: 19, highlight: true, about: "0x0013: four prefixes in 5+5+5+4 bytes"}
+  - {name: Withdrawn Routes, bits: 152, value: "20 0aff0001 · 20 0aff0002 · 20 0aff000c · 18 c0a802", highlight: true, about: "Each prefix is a length byte (0x20 = /32, 0x18 = /24) and only the bytes that length needs"}
+  - {name: Total Path Attribute Length, bits: 16, value: 0, about: "Nothing announced, so no attributes and no NLRI"}
+```
+
+16 + 2 + 1 + 2 + 19 + 2 = 42 bytes. A /24 costs 4 bytes in the list and a /32 costs 5, because BGP sends only as many address bytes as the prefix length needs. 50 ms later `spine2` sent `leaf1` a 28-byte `UPDATE` withdrawing `10.255.0.1/32`: `spine2` had learned `spine1`'s loopback only through the leaves, so with the leaks gone it has no route to it. Nothing in this lab needs spine-to-spine reachability, and `show bgp summary` on `spine2` now shows `2` received from each leaf.
 
 <details class="deeper"><summary>Going deeper: one route-map per direction, and why the withdrawals came at once</summary>
 
@@ -338,6 +409,10 @@ labctl check dc-leaf-spine-underlay-valley-routes-frr
 - [RFC 7938 §7.2](https://www.rfc-editor.org/rfc/rfc7938#section-7.2): event propagation timing during convergence
 - [FRR BGP documentation](https://docs.frrouting.org/en/latest/bgp.html): neighbor route-maps and advertised-routes
 - [FRR route-map documentation](https://docs.frrouting.org/en/latest/routemap.html): route-maps and prefix-lists
+- [FRR BGP documentation, Peer Filtering and Configuring Peers](https://docs.frrouting.org/en/latest/bgp.html): `sender-as-path-loop-detection` ("disabled by default"), `advertisement-interval` (default 0)
+- [RFC 4271 §4.3](https://www.rfc-editor.org/rfc/rfc4271#section-4.3): UPDATE message format, Withdrawn Routes encoding
+- [RFC 4724 §2](https://www.rfc-editor.org/rfc/rfc4724#section-2): End-of-RIB marker
+- Live output from this lab (Dec 2026): `spine2` paths and traceroute with `leaf2:eth2` down, BGP UPDATEs captured on `spine2:eth1` during both failure orders and during Task 1
 - [RFC 2918](https://www.rfc-editor.org/rfc/rfc2918): Route Refresh Capability for BGP-4
 - [RFC 7938 §7.5](https://www.rfc-editor.org/rfc/rfc7938#section-7.5): Use of BGP for Routing in Large-Scale Data Centers
 - [RFC 4271 §10](https://www.rfc-editor.org/rfc/rfc4271#section-10): A Border Gateway Protocol 4 (BGP-4), BGP timers and suggested defaults

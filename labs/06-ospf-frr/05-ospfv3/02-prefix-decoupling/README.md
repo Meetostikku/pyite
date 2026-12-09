@@ -2,7 +2,7 @@
 
 ## Scenario
 
-In the last lab you brought up multi-area Open Shortest Path First version 3 (OSPFv3) on `r2`, connecting Area 1 (`r1–r2`) to Area 0 (`r2–r3`). In this lab you add a new Internet Protocol version 6 (IPv6) stub prefix (`2001:db8:100::/64`) on `r1` and prove that OSPFv3 updates only the **Intra-Area-Prefix Link-State Advertisement (LSA)** without touching `r1`'s Router-LSA or triggering a full Shortest Path First (SPF) tree recalculation.
+In the last lab you brought up multi-area Open Shortest Path First version 3 (OSPFv3) on `r2`, connecting Area 1 (`r1–r2`) to Area 0 (`r2–r3`). In this lab you add a new Internet Protocol version 6 (IPv6) stub prefix (`2001:db8:100::/64`) on `r1` and prove that OSPFv3 updates only the **Intra-Area-Prefix Link-State Advertisement (LSA)** without touching `r1`'s Router-LSA or making the other routers rerun the full Shortest Path First (SPF) calculation.
 
 | Node | Platform | Role | New Stub Prefix |
 |------|----------|------|-----------------|
@@ -26,7 +26,8 @@ Every `Intra-Area-Prefix-LSA` begins with three reference fields that point at t
 
 ```figure
 type: header
-title: OSPFv3 Intra-Area-Prefix-LSA body (RFC 5340 Appendix A.4.10), after the 20-byte LSA header
+title: OSPFv3 Intra-Area-Prefix-LSA body, after the 20-byte LSA header
+note: "Layout from RFC 5340 Appendix A.4.10."
 fields:
   - {name: Number of Prefixes, short: Count, bits: 16, about: "How many prefixes follow"}
   - {name: Referenced LS Type, short: Ref. LS Type, bits: 16, highlight: true, about: "LSA type the prefixes attach to: 0x2001 router or 0x2002 network"}
@@ -54,7 +55,7 @@ simulate:
     tables: {"r2: Area 1 routes": {set: [["2001:db8:1::/64", r1, "10 + metric"], ["2001:db8:ffff::1/128", r1, "10 + metric"]]}}
 ```
 
-When an edge router hosting 200 customer subnets adds or loses one `/64` prefix, only its `Intra-Area-Prefix-LSA` (`0x2009`) increments its sequence number and floods. Receiving routers see that `Router-LSA` (`0x2001`) did **not** change, can skip the Dijkstra phase, and run a lightweight **Partial Route Calculation (PRC)** — updating only the leaf prefixes attached to that already-computed vertex. How much time that saves depends on the area's size, the router's processor and the implementation. Across area borders, the Area Border Router (ABR) translates each new `0x2009` prefix into an **`Inter-Area-Prefix-LSA` (`0x2003`)** for Area 0 without touching any Area 0 Router-LSA either.
+When an edge router hosting 200 customer subnets adds or loses one `/64` prefix, only its `Intra-Area-Prefix-LSA` (`0x2009`) increments its sequence number and floods. Receiving routers see that `Router-LSA` (`0x2001`) did **not** change, so they can skip the Dijkstra phase and run a **Partial Route Calculation (PRC)** — updating only the leaf prefixes attached to that already-computed vertex. FRR's `ospf6d` does exactly that: a changed Intra-Area-Prefix-LSA goes to `ospf6_intra_prefix_lsa_add()`, which recomputes that LSA's prefixes, and only Router-, Network- and Link-LSA changes schedule SPF (measured below). How much time that saves depends on the area's size, the router's processor and the implementation. Across area borders, the Area Border Router (ABR) translates each new `0x2009` prefix into an **`Inter-Area-Prefix-LSA` (`0x2003`)** for Area 0 without touching any Area 0 Router-LSA either.
 
 <details class="deeper"><summary>Going deeper: which change re-floods which LSA, and what receivers must recompute</summary>
 
@@ -86,8 +87,8 @@ In `show ipv6 ospf6 database self-originated` on `r1`, compare the `SeqNum` and 
 
 ```mermaid
 flowchart LR
-  S["Add stub prefix<br/>2001:db8:100::/64"] --> INP["Intra-Area-Prefix-LSA<br/>Seq +1 → fast PRC"]
-  S -. "unchanged!" .-> RTR["Router-LSA (0x2001)<br/>Seq same → no full SPF"]
+  S["Add stub prefix<br/>2001:db8:100::/64"] --> INP["Intra-Area-Prefix-LSA<br/>Seq +1 → prefix update (PRC)"]
+  S -. "unchanged!" .-> RTR["Router-LSA (0x2001)<br/>Seq same → neighbors run no SPF"]
 ```
 
 Before making any change, record the `SeqNum` of `r1`'s own `Rtr` (Router-LSA) and `INP` (Intra-Area-Prefix-LSA) entries in Area `0.0.0.1`:
@@ -161,7 +162,47 @@ INP  0.0.0.0        10.255.0.1        9 80000005           2001:db8:ffff::1/128
 
 Adding `2001:db8:100::/64` bumped only `r1`'s `INP` (Intra-Area-Prefix-LSA) (`0x80000004 → 0x80000005`, age reset). `r1`'s `Rtr` (Router-LSA) stayed untouched: same sequence number `0x80000002`, and its age kept ticking from 8 to 17 instead of resetting. The new prefix shows up as one more line of the same `INP` LSA (`LSId 0.0.0.0`): FRR lists each prefix it carries on its own row.
 
-ABR `r2` updated its Area 1 prefixes without needing a full Dijkstra SPF, since no topology LSA changed, and injected a new `Inter-Area-Prefix-LSA` (`IAP`) into Area 0 so `r3` installed `2001:db8:100::/64` via `r2`'s link-local address.
+ABR `r2` updated its Area 1 prefixes without running SPF, since no topology LSA changed, and injected a new `Inter-Area-Prefix-LSA` (`IAP`) into Area 0 so `r3` installed `2001:db8:100::/64` via `r2`'s link-local address, `metric 30`.
+
+**What crossed the wire.** A capture on `r2`'s `eth1` (the link to `r1`) during Task 1 caught one LS Update from `r1`: Intra-Area-Prefix LSA, LSA-ID `0.0.0.0`, sequence `0x80000005`, 96 bytes, now listing five prefixes. About three seconds later `r2` acknowledged it with an LS Acknowledgment, a delayed acknowledgment (RFC 2328 §13.5). No Router-LSA crossed. The body of `r1`'s new LSA:
+
+```figure
+type: header
+title: "r1's Intra-Area-Prefix-LSA body, sequence 0x80000005, with the new prefix entry"
+note: "Layout from RFC 5340 Appendix A.4.10."
+fields:
+  - {name: Number of Prefixes, short: Count, bits: 16, value: 5, highlight: true, about: "Was 4"}
+  - {name: Referenced LS Type, short: Ref. LS Type, bits: 16, value: "0x2001 (Router-LSA)", about: "The prefixes hang off r1's router vertex"}
+  - {name: Referenced Link State ID, short: Ref. LS ID, bits: 32, value: 0.0.0.0}
+  - {name: Referenced Advertising Router, short: Ref. Adv. Router, bits: 32, value: 10.255.0.1}
+  - {name: "… four unchanged prefix entries …", bits: var}
+  - {name: PrefixLength, bits: 8, value: 64, highlight: true}
+  - {name: PrefixOptions, bits: 8, value: 0, about: "No LA bit: a subnet, not one of r1's own /128 addresses"}
+  - {name: Metric, bits: 16, value: 10, about: "lo0's OSPFv3 cost"}
+  - {name: Address Prefix, bits: 64, value: "2001:db8:100::", highlight: true, about: "Only the 64 prefix bits are sent"}
+```
+
+At the same moment a capture on `r3`'s `eth1` caught `r2`'s LS Update into Area 0, 180 bytes. It carried the new Inter-Area-Prefix LSA (LSA-ID `0.0.0.6`, sequence `0x80000001`, metric `20`: the prefix's `10` plus `r2`'s link to `r1`) and, freshly re-originated beside it (age 1 s, sequence `0x80000002`), `r2`'s three existing Inter-Area-Prefix LSAs for `r1`'s other prefixes, with unchanged contents. `r3`'s route metric `30` adds its own link to `r2`.
+
+**Measured: who ran SPF.** FRR prints when SPF last ran and why (`show ipv6 ospf6`, `SPF algorithm last executed … ago, reason …`). We read it on all four routers before and after Task 1, then removed `lo0` from OSPFv3 and added it back:
+
+| Change on `r1` | `r1`'s Router-LSA | `r1` | `r2`, `r3`, `r4` |
+|---|---|---|---|
+| Task 1, add `lo0` | `0x80000002`, unchanged | ran SPF, reason `L+` | no SPF run |
+| remove `lo0` from OSPFv3 | unchanged | ran SPF, reason `L-` | no SPF run |
+| add it back | unchanged (`Intra-Area-Prefix` now `0x80000007`) | ran SPF, reason `L+` | no SPF run |
+
+The neighbors never ran SPF: they took the partial path every time. `r1` itself did run one, and the reason code says why: `L+` and `L-` mean a Link-LSA (`0x0008`) was added or removed (`ospf6_spf.c`). Putting `lo0` into OSPFv3 makes `r1` originate a Link-LSA for that interface (`show ipv6 ospf6 database link` lists a new `Lnk` with LSId `0.0.0.2`), and `ospf6d` schedules SPF for every Link-LSA change (`ospf6_interface.c`). That LSA has link-local scope and `lo0` has no neighbors, so nobody else ever sees it. The SR Linux version of this lab measures the opposite trade-off: there the ABR runs a full SPF in both areas on every prefix change.
+
+```show
+title: r1's LSAs crossing to r2
+text: Live. Keep this card active while you configure Task 1 on r1; the Intra-Area-Prefix LS Update and r2's acknowledgment cross here, along with Hellos every 10 seconds.
+live:
+  link: r2:eth1
+  filter: ip6 proto 89
+  label: OSPFv3
+  color: "#2b8a3e"
+```
 
 > **Think about it:** On an access router hosting 500 customer IPv6 subnets, how does decoupling prefixes from Router-LSAs change Central Processing Unit (CPU) load when a single access Virtual LAN (VLAN) flaps?
 
@@ -183,9 +224,9 @@ simulate:
   - caption: r1 re-originates its Intra-Area-Prefix-LSA with the new /64, sequence 0x80000005, and floods it into Area 1.
     send: [{from: r1, to: r2, label: "0x2009 seq 0x…05", pdu: {proto: OSPFv3 LS Update, Router ID: 10.255.0.1, LSA: Intra-Area-Prefix (0x2009), Seq: "0x80000005", Added prefix: "2001:db8:100::/64"}, tag: [Seq, Added prefix], new: [Seq, Added prefix], color: "#2b8a3e"}]
     tables: {"r1's LSAs (Adv Rtr 10.255.0.1)": {set: [[0x2009 Intra-Area-Prefix (INP), "0x80000005"]]}}
-  - caption: r2 sees the topology LSAs are unchanged, so it skips the full SPF and runs a Partial Route Calculation, adding one leaf under r1.
-    ports: {r2:eth1: {text: PRC only, tone: ok}}
-  - caption: As ABR, r2 originates an Inter-Area-Prefix-LSA (0x2003) for 2001:db8:100::/64 into Area 0. r3 and r4 also run only a partial calculation.
+  - caption: r2 sees the topology LSAs are unchanged, so it runs no SPF and only recomputes r1's prefixes, adding one leaf under r1 (show ipv6 ospf6's last-SPF time doesn't move).
+    ports: {r2:eth1: {text: no SPF · prefixes only, tone: ok}}
+  - caption: As ABR, r2 originates an Inter-Area-Prefix-LSA (0x2003) for 2001:db8:100::/64 into Area 0. r3 and r4 install the route without running SPF either.
     send: [{path: [r2, r3, r4], label: "0x2003 · 2001:db8:100::/64", pdu: {proto: OSPFv3 LS Update, LSA: Inter-Area-Prefix (0x2003), Adv Router: 10.255.0.2, Area: 0.0.0.0, Prefix: "2001:db8:100::/64"}, tag: [LSA, Prefix], color: "#2b8a3e"}]
 ```
 
@@ -208,7 +249,7 @@ choices:
     why: "A full SPF is only needed when topology LSAs (0x2001 or 0x2002) change. Here none did."
   - text: "Only the prefixes attached to r1's vertex (a Partial Route Calculation)"
     correct: true
-    why: "The tree of paths to r1 is unchanged, so r2 only adds the new leaf and re-advertises it into Area 0 as a 0x2003."
+    why: "The tree of paths to r1 is unchanged, so r2 only adds the new leaf and re-advertises it into Area 0 as a 0x2003. Measured: FRR r2, r3 and r4 ran no SPF at all. Taking the shortcut is optional; SR Linux, in the other version of this lab, runs a full SPF anyway."
   - text: "Nothing, until r1's Router-LSA also changes"
     why: "r2 did install the new /64 and advertised it into Area 0; it just did it cheaply."
 ```
@@ -223,7 +264,7 @@ labctl check ospf-ospfv3-prefix-decoupling-frr
 
 ## Security lens
 
-- Decoupling prefixes from Router-LSAs reduces the CPU impact of flapping stub subnets, making it harder for an attacker on a customer access link to trigger full-SPF Denial of Service across the core — though flooding thousands of forged `Intra-Area-Prefix-LSAs` can still exhaust routing table memory.
+- Decoupling prefixes from Router-LSAs lets an implementation that takes the shortcut (FRR here) avoid SPF runs for flapping stub subnets on other routers, making it harder for an attacker on a customer access link to trigger full-SPF Denial of Service across the core — though flooding thousands of forged `Intra-Area-Prefix-LSAs` can still exhaust routing table memory.
 - Notice it: `show ipv6 ospf6 database intra-prefix` shows every router's originated prefixes and sequence churn.
 - Stop it: summarize prefixes at ABR boundaries, cap the database where the implementation offers a limit, and keep customer-facing interfaces passive.
 
@@ -235,6 +276,10 @@ labctl check ospf-ospfv3-prefix-decoupling-frr
 ## Reference
 
 - [RFC 5340 §4.4.3.9](https://www.rfc-editor.org/rfc/rfc5340#section-4.4.3.9): Intra-Area-Prefix-LSA (`0x2009`)
+- [RFC 5340 Appendix A.4.1.1, A.4.10](https://www.rfc-editor.org/rfc/rfc5340#appendix-A.4.10): prefix options (LA bit) and the Intra-Area-Prefix-LSA layout (the figure)
+- [RFC 2328 §13.5](https://www.rfc-editor.org/rfc/rfc2328#section-13.5): delayed acknowledgments
+- [FRR `ospf6d` source](https://github.com/FRRouting/frr/tree/stable/10.4/ospf6d): `ospf6_area.c` (`ospf6_area_lsdb_hook_add()`: only Router- and Network-LSAs schedule SPF; Intra-Area-Prefix-LSAs go to `ospf6_intra_prefix_lsa_add()`), `ospf6_interface.c` (a Link-LSA change schedules SPF), `ospf6_spf.c` (reason codes `R+`, `L+`, `L-`)
+- Live output from this lab (FRR 10.4.1): LS Update captures on `r2` `eth1` and `r3` `eth1`, `SPF algorithm last executed` on `r1`–`r4` across three changes, `show ipv6 ospf6 database link` on `r1`
 - [RFC 8362](https://www.rfc-editor.org/rfc/rfc8362): OSPFv3 Link State Advertisement Extendibility
 - [FRRouting 10.4 OSPFv3 (`ospf6d`) Documentation](https://docs.frrouting.org/en/latest/ospf6d.html): `show ipv6 ospf6 database inter-prefix`
 

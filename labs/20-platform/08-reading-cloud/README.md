@@ -595,6 +595,49 @@ choices:
     why: "ARP doesn't decide internet access in a cloud."
 ```
 
+## Seen in a running lab
+
+`platform-cloud-vpc-route-tables` builds an AWS-style VPC out of Linux: a router, `vrouter`, plays the
+cloud's software-defined network, each subnet route table is a Linux routing table, and associating
+a table with a subnet is an `ip rule` matching the ingress interface (the VM's port). After the lab's
+first task, the public subnet's ports (`eth1` to `eth3`) use `rt-public`, and the private subnet's
+ports (`eth4`, `eth5`) still use `rt-main`, which is empty:
+
+```text
+vrouter# ip rule
+0:	from all lookup local
+10:	from all to 10.20.0.0/16 lookup main
+101:	from all iif eth1 lookup rt-public
+102:	from all iif eth2 lookup rt-public
+103:	from all iif eth3 lookup rt-public
+104:	from all iif eth4 lookup rt-main
+105:	from all iif eth5 lookup rt-main
+901:	from all iif eth1 blackhole
+...
+905:	from all iif eth5 blackhole
+32766:	from all lookup main
+32767:	from all lookup default
+vrouter# ip route show table rt-public
+default via 10.20.255.1 dev eth6
+vrouter# ip route get 203.0.113.10 iif eth1 from 10.20.1.10
+203.0.113.10 from 10.20.1.10 via 10.20.255.1 dev eth6 table rt-public
+    cache iif eth1
+web1# ping -c1 -W2 203.0.113.10
+...
+1 packets transmitted, 1 received, 0% packet loss, time 0ms
+app1# ping -c1 -W2 203.0.113.10
+...
+1 packets transmitted, 0 received, 100% packet loss, time 0ms
+```
+
+Read the rules top down, as the kernel does. Rule 10 is the cloud's `local` route: anything for the
+VPC's own `10.20.0.0/16` is looked up in `main` first, so no table can send VPC traffic elsewhere.
+Rules 101 to 105 are the associations, one per VM port. Rules 901 to 905 catch whatever a VM's table
+had no route for and drop it, instead of letting it fall through to `main`. `rt-public` holds a
+single route, `0.0.0.0/0` to the internet gateway (`10.20.255.1`): that one route is what makes the
+subnet public. `ip route get` confirms that web1's packet for the internet server is decided by
+`rt-public`. web1 gets its answer; app1, in the private subnet with an empty table, gets nothing.
+
 ## Check your understanding
 
 1. An on-premises active/standby firewall pair uses VRRP to move `10.20.1.5` between its members. Why does that fail in a cloud, and what are two replacements?

@@ -152,6 +152,52 @@ simulate:
       - {path: [h1, edge1, isp2, dst], label: "dst 198.51.101.0", color: "#e8590c", pdu: {proto: ICMP Echo Request, Source IP: 192.168.1.10, Destination IP: 198.51.101.0}}
 ```
 
+### Measured: the UPDATE, the timing, and the three paths
+
+In this lab's run (Dec 2026), before Task 1, `edge1` held **three** paths for `198.51.101.0/24`, not two. Each `Tie Break Reason` names the step where that path lost:
+
+| Path | `Path` | `Tie Break Reason` | Step that decided |
+|---|---|---|---|
+| `isp1` `10.0.1.1` | `i [65100, 65300]` | `none` (best) | |
+| `isp2` `10.0.2.1` | `i [65200, 65300]` | `peer-router-id` | RFC 4271 §9.1.2.2(f): lowest BGP Identifier. `isp1`'s is `10.255.0.3`, `isp2`'s `10.255.0.4` |
+| `edge2` `10.255.0.2` (iBGP) | `i [65200, 65300]` | `ebgp-route` | §9.1.2.2(d): a path learned over eBGP beats one learned over iBGP |
+
+`traceroute -n -q1 -w1 -m5 198.51.101.1` from `h1` went `192.168.1.1` (`edge1`), then `10.0.1.1` (`isp1`), then stars: `dst` routes the `/24` to a blackhole, so nothing answers beyond the provider.
+
+**The UPDATE.** FRR did not send anything the moment Task 1's route-map changed. The first BGP message left `isp1` exactly **5.0 s** after the command: FRR waits `bgp route-map delay-timer` seconds (default 5, `RMAP_DEFAULT_UPDATE_TIMER` in `bgpd.h`) so that several route-map edits are applied together. It then re-sent its whole table to `edge1`: five UPDATE messages packed into one 279-byte Transmission Control Protocol (TCP) segment, one per group of prefixes sharing the same attributes. The one for `198.51.101.0/24`:
+
+```text
+Update Message (2), length: 60
+  Origin (1), length: 1, Flags [T]: IGP
+  AS Path (2), length: 18, Flags [TE]: 65100 65100 65100 65300
+    0x0000:  0204 0000 fe4c 0000 fe4c 0000 fe4c 0000
+    0x0010:  ff14
+  Next Hop (3), length: 4, Flags [T]: 10.0.1.1
+  Updated routes:
+    198.51.101.0/24
+```
+
+```figure
+type: header
+title: "The AS_PATH attribute isp1 sent for 198.51.101.0/24 after Task 1 (22 bytes)"
+fields:
+  - {name: Attr Flags, bits: 8, value: "0x50", about: "Transitive + Extended Length"}
+  - {name: Attr Type, bits: 8, value: 2, about: "AS_PATH"}
+  - {name: Attr Length, bits: 16, value: 18, about: "Two bytes because Extended Length is set"}
+  - {name: Segment Type, bits: 8, value: 2, about: "AS_SEQUENCE"}
+  - {name: Segment Length, bits: 8, value: 4, highlight: true, about: "Number of ASNs, not bytes"}
+  - {name: ASN 1, bits: 32, value: 65100, highlight: true, about: "0x0000fe4c, prepended"}
+  - {name: ASN 2, bits: 32, value: 65100, highlight: true, about: "prepended"}
+  - {name: ASN 3, bits: 32, value: 65100, about: "isp1's normal eBGP hop"}
+  - {name: ASN 4, bits: 32, value: 65300, about: "0x0000ff14, the origin AS"}
+```
+
+Each AS number takes 4 bytes even though `65100` would fit in 2, because both ends advertised four-octet AS support, and between two such speakers every AS_PATH entry is four octets (RFC 6793 §3). Before Task 1 the same attribute was `0202 0000 fe4c 0000 ff14`, 10 bytes. So each prepend adds 4 bytes to every UPDATE that carries the route. The whole message grew from 52 to 60 bytes: the 19-byte header, 2 + 2 length fields, 33 bytes of attributes and 4 bytes of prefix (`18 c6 33 65`: length 24, then `198.51.101`).
+
+**AS loop detection, live.** The same burst carried `192.168.1.0/24` with AS_PATH `65100 65001`: `isp1` advertised `edge1`'s own prefix straight back to it. `edge1` listed it under `received-routes` without the `*` valid flag (`6 received BGP routes : 3 used 5 valid`), because its own AS `65001` is in the path and RFC 4271 §9.1.2 excludes such a route from selection. That is exactly what happens to a route if you prepend somebody else's AS: that AS discards it.
+
+**After.** `edge1`'s detail showed `isp1`'s path `<Valid,>` with `Tie Break Reason : as-path-length`, `isp2`'s `<Best,Valid,Used,>`, and `edge2`'s iBGP path still losing on `ebgp-route`. The route table entry for `198.51.101.0/24` moved to `ethernet-1/2.0`, resolved through `10.0.2.0/31`, and the traceroute's second hop became `10.0.2.1` (`isp2`). About 4 s after `isp1`'s UPDATE, `edge2`'s copy from `edge1` (`show bgp ipv4 unicast 198.51.101.0/24`) changed to `65200 65300`. `edge2` itself was unaffected: it already preferred its own eBGP path from `isp2` (`best (Peer Type)`).
+
 ### What happened
 
 `isp1` sent an incremental eBGP `UPDATE` carrying the 4-hop `AS_PATH` (`65100` once normally, twice prepended, plus `65300`). `edge1` re-ran best-path selection, saw length `2 < 4` at Step 3, demoted `isp1` (`Tie Break Reason : as-path-length`), promoted `isp2`, and replaced its Internal Border Gateway Protocol (iBGP) advertisement to `edge2`.
@@ -266,9 +312,14 @@ labctl check bgp-best-path-as-path-prepending
 2. Why can `AS_PATH` prepending fail to shift inbound traffic even when your backup path is 4 hops longer than your primary path?
 
 ## Reference
-- [RFC 8195 §4](https://www.rfc-editor.org/rfc/rfc8195): action communities for selective prepending, selective NO_EXPORT and LOCAL_PREF changes (Going deeper)
 
+- [RFC 8195 §4](https://www.rfc-editor.org/rfc/rfc8195): action communities for selective prepending, selective NO_EXPORT and LOCAL_PREF changes (Going deeper)
 - [RFC 4271 §9.1.2.2(a–b)](https://www.rfc-editor.org/rfc/rfc4271#section-9.1.2.2): `AS_PATH` length and `ORIGIN` tie-breakers
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `set as-path prepend`
 - [Nokia SR Linux 25.10 BGP Documentation](https://documentation.nokia.com/srlinux/): BGP route detail and `Tie Break Reason`
 - [RFC 4271 §9.2.2.2](https://www.rfc-editor.org/rfc/rfc4271#section-9.2.2.2): AS_SET and ORIGIN of aggregated routes (Going deeper)
+- [RFC 4271 §9.1.2 and §9.1.2.2(d), (f)](https://www.rfc-editor.org/rfc/rfc4271#section-9.1.2): routes with an AS loop are excluded; eBGP over iBGP; lowest BGP Identifier
+- [RFC 4271 §4.3](https://www.rfc-editor.org/rfc/rfc4271#section-4.3): UPDATE format, attribute flags (Transitive, Extended Length) and AS_PATH segments
+- [RFC 6793 §3](https://www.rfc-editor.org/rfc/rfc6793#section-3): four-octet AS numbers in AS_PATH between speakers that both support them
+- [FRR bgpd source, bgpd.h and bgp_vty.c (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgpd.h): `RMAP_DEFAULT_UPDATE_TIMER 5` and `bgp route-map delay-timer (0-600)`
+- Live output from this lab (Dec 2026): capture on `isp1:eth1` during Task 1; route detail, `received-routes` and route table on `edge1`; `show bgp ipv4 unicast 198.51.101.0/24` on `edge2`; traceroutes from `h1`

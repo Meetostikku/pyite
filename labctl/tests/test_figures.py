@@ -70,3 +70,83 @@ try {{ F.svg({{type:"header",title:"t",fields:[{{name:"A",bits:3}}]}}); process.
 console.log("ok")"""
     r = subprocess.run(["node", "-e", js], capture_output=True, text=True)
     assert r.returncode == 0 and r.stdout.strip() == "ok", r.stderr
+
+
+def test_note_key_passes_the_lint():
+    assert figure_errors('type: header\ntitle: A DHCP message\nnote: "Layout from RFC 2131 §2."\nfields: [{name: A, bits: 8}]\n') == []
+    assert figure_errors('type: stack\ntitle: t\nnote: "Encapsulation from RFC 2784."\nlayers: [{name: A}]\n') == []
+
+
+def _node(js: str) -> str:
+    r = subprocess.run(["node", "-e", f"const F=require({json.dumps(str(UI))});\n{js}"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    return r.stdout
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+def test_long_fields_are_drawn_short_and_later_rows_stay_aligned():
+    # 4 bytes, then a 64-byte field (16 whole rows), then a 4-byte field: the big one is drawn 2 rows
+    # high with break marks and its size, so the last field sits on row 3 (rows 0, 1-2, 3)
+    out = json.loads(_node("""
+const spec = {type: "header", title: "t", fields: [
+  {name: "First", bits: 32}, {name: "Server Host Name", short: "sname", bytes: 64}, {name: "After", bits: 32}]};
+const svg = F.svg(spec);
+const rects = [...svg.matchAll(/<rect class="fig-f" x="([\\d.]+)" y="([\\d.]+)" width="([\\d.]+)" height="([\\d.]+)"/g)].map(m => m.slice(1).map(Number));
+const cut = [...svg.matchAll(/<path class="fig-f" d="(M[^"]*Z)"/g)].map(m => m[1]);
+console.log(JSON.stringify({svg, rects, cut}));"""))
+    svg, rects, cut = out["svg"], out["rects"], out["cut"]
+    assert len(rects) == 2 and len(cut) == 1, svg
+    (x0, y0, _, h0), (_, y2, _, h2) = rects
+    assert h0 == h2 == 40                            # one row each
+    ys = [float(v) for v in __import__("re").findall(r"[ML][\d.]+,([\d.]+)", cut[0])]
+    assert min(ys) == y0 + 40 and max(ys) == y0 + 120  # the big field: rows 1 and 2 only
+    assert y2 == y0 + 120                            # the next field starts on row 3, not row 17
+    assert ">64 bytes<" in svg                       # its real size, under its name
+    assert "512 bits (64 bytes), drawn shorter than to scale" in svg   # and in the tooltip
+    assert ">72 bytes<" in svg                       # the total is still the true total
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+def test_only_the_whole_rows_of_an_unaligned_long_field_are_shortened():
+    # a 16-bit field, then 18 bytes: 2 bytes finish row 0, 16 bytes (4 whole rows) are cut to 2, nothing after
+    out = json.loads(_node("""
+const svg = F.svg({type: "header", title: "t", fields: [{name: "A", bits: 16}, {name: "Big", bytes: 18}, {name: "Z", bits: 16}, {name: "End", bits: 16}]});
+const rects = [...svg.matchAll(/<rect class="fig-f" x="([\\d.]+)" y="([\\d.]+)" width="([\\d.]+)" height="([\\d.]+)"/g)].map(m => m.slice(1).map(Number));
+console.log(JSON.stringify({svg, rects, cuts: (svg.match(/Z"\\/>/g) || []).length}));"""))
+    rects, svg = out["rects"], out["svg"]
+    assert out["cuts"] == 1, svg
+    a, big_head, z, end = rects                      # A and Big's first part share row 0; Z and End share row 3
+    assert a[1] == big_head[1] and big_head[0] > a[0]
+    assert z[1] == end[1] == a[1] + 3 * 40
+    # a field of exactly 2 whole rows is not shortened
+    assert "Z\"/>" not in _node('console.log(F.svg({type: "header", title: "t", fields: [{name: "A", bytes: 8}]}))')
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+def test_note_is_drawn_small_under_the_title():
+    for kind in ("header", "stack"):
+        svg = _node(f"""const s = {{type: "{kind}", title: "A DHCP message", note: "Layout from RFC 2131 §2.",
+  fields: [{{name: "A", bits: 32}}], layers: [{{name: "A"}}]}};
+console.log(F.svg(s))""")
+        t = svg.index(">A DHCP message<")
+        n = svg.index('class="fig-m"', t)
+        assert svg.index(">Layout from RFC 2131 §2.<") > n > t, svg
+    # without a note, nothing changes
+    plain = _node('console.log(F.svg({type: "header", title: "t", fields: [{name: "A", bits: 32}]}))')
+    assert 'y="50"' in plain                         # the row starts where it always did (title 22 + ruler 28)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+def test_every_field_shows_its_size():
+    svg = _node("""console.log(F.svg({type: "header", title: "t", fields: [
+  {name: "Version", bits: 4, value: 6, about: "IP version"}, {name: "Traffic Class", bits: 8}, {name: "Flow Label", bits: 20},
+  {name: "Source Address", bytes: 4, value: "10.0.0.1"},
+  {name: "Hops", bits: 8}, {name: "Broadcast", short: "B", bits: 1, about: "reply by broadcast"}, {name: "Rest", bits: 23},
+  {name: "Options", bytes: "var"}]}))""")
+    assert ">1 byte<" in svg and ">20 bits<" in svg and ">23 bits<" in svg        # bits only when not whole bytes
+    assert ">10.0.0.1 · 4 bytes<" in svg                                           # value · size
+    assert ">variable<" in svg
+    # Version's box (4 bits, 64 px) is too narrow for "6 · 4 bits": the value stays, the size goes in the key
+    assert ">6<" in svg and ">4 bits: IP version (6)<" in svg
+    # a 1-bit flag gets a short label and its size in the key, never in the box
+    assert ">Broadcast, 1 bit: reply by broadcast<" in svg and ">1 bit<" not in svg

@@ -1,13 +1,13 @@
-title: "Capstone: a multi-protocol incident"
+title: "Putting it together: a multi-protocol incident"
 level: expert
 duration: 90
-tags: [troubleshooting, capstone, ospf, bgp, gre, overlay, mtu, ecmp, frr]
+tags: [troubleshooting, multi-protocol, ospf, bgp, gre, overlay, mtu, ecmp, frr]
 summary: Resolve a multi-protocol outage spanning an OSPF underlay, iBGP/eBGP edge routing, a GRE overlay tunnel, and data-plane MTU—working from symptoms to root cause with nothing given away.
 objectives:
   - Triage a multi-layer outage by isolating underlay IGP, BGP control plane, overlay encapsulation, and data-plane MTU in order
-  - Diagnose OSPF adjacency failures that prevent underlay loopback reachability and ECMP convergence
-  - Resolve BGP next-hop reachability across an iBGP/eBGP border
-  - Verify overlay tunnel endpoints and restore Path MTU Discovery across a constrained core
+  - Confirm from OSPF state that the underlay reaches every loopback over both core paths
+  - Follow an external route through the route reflectors and check it is usable where it lands
+  - Verify a GRE overlay end to end, up to the largest packet it must carry across a constrained core
 
 topology:
   nodes:
@@ -26,7 +26,7 @@ topology:
         - "ip link set eth1 mtu 1500"
         - "ip link set eth2 mtu 1500"
         - "ip link set eth3 mtu 1500"
-        - "ip tunnel add gre1 mode gre local 10.255.0.1 remote 10.255.0.4 ttl 64"
+        - "ip link add gre1 type gre local 10.255.0.1 remote 10.255.0.4 ttl 64"
         - "ip addr add 10.0.10.0/31 dev gre1"
         - "ip link set gre1 mtu 1476 up"
         - "nft add table ip filter"
@@ -63,7 +63,7 @@ topology:
         - "ip link set eth2 mtu 1420"
         - "ip link set eth3 mtu 1500"
         - "ip link set eth4 mtu 1500"
-        - "ip tunnel add gre1 mode gre local 10.255.0.4 remote 10.255.0.2 ttl 64"
+        - "ip link add gre1 type gre local 10.255.0.4 remote 10.255.0.2 ttl 64"
         - "ip addr add 10.0.10.1/31 dev gre1"
         - "ip link set gre1 mtu 1476 up"
     isp:

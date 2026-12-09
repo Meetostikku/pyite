@@ -157,13 +157,22 @@ The partner identity a host compares is what the other end sends as its *Actor* 
 Look at `h1`'s bond before you start. `h1` is sending LACPDUs, but nobody answers: `eth3` on the leaves is a plain interface, not in a bond.
 
 ```bash on:h1
-grep -E "Number of ports|Partner Mac" /proc/net/bonding/bond0
+grep -E "Number of ports|Partner Mac|Aggregator ID|port state" /proc/net/bonding/bond0
 ```
 
 ```text
+	Aggregator ID: 1
 	Number of ports: 1
 	Partner Mac Address: 00:00:00:00:00:00
+Aggregator ID: 1
+    port state: 79
+    port state: 0
+Aggregator ID: 2
+    port state: 71
+    port state: 0
 ```
+
+The two slaves (`eth1` first, then `eth2`) sit in separate aggregators, and the bond uses one with one port. Under each slave the first `port state` is `h1`'s own, the second the partner's: `0`, nothing heard. Decode `h1`'s with the flag table in the Concepts fold: `71` is 64 + 4 + 2 + 1, Defaulted, Aggregation, Timeout (fast) and Activity; `79` adds 8, Synchronization, on the slave whose aggregator is in use. Which slave that is differs per deploy.
 
 ## Why EVPN multihoming replaced proprietary MC-LAG
 
@@ -212,6 +221,36 @@ ip link set eth3 up
 ip link set bond1 up
 ```
 
+```show
+title: "Task 1: two Linux bonds answer as one switch"
+text: Simulated, Task 1. Values from this lab's outputs; h1's MAC address is per deploy.
+tables:
+  "h1: bond0 slaves":
+    columns: [slave, partner, aggregator, state]
+    rows:
+      - [eth1, "00:00:00:00:00:00", "1", "79 · defaulted"]
+      - [eth2, "00:00:00:00:00:00", "2", "71 · defaulted"]
+start:
+  ports: {h1:eth1: {text: "agg 1 · no partner", tone: muted}, h1:eth2: {text: "agg 2 · no partner", tone: muted}}
+simulate:
+  - caption: "Before Task 1, h1 sends an LACPDU every second on both links. eth3 on each leaf is a plain bridge port, so nothing answers and each slave has its own aggregator."
+    send:
+      - {from: h1, to: leaf1, label: "LACPDU · actor h1", color: "#1c7ed6", drop: "eth3 not in a bond", pdu: {proto: LACPDU, Actor system: "aa:c1:ab:4e:4f:ca", Actor priority: "65535", Actor key: "15"}, tag: [Actor system]}
+      - {from: h1, to: leaf2, label: "LACPDU · actor h1", color: "#1c7ed6", drop: "eth3 not in a bond"}
+  - caption: "leaf1's new bond1 (ad_actor_system 00:00:00:00:01:01, ad_actor_sys_prio 100) answers. Its key 15 comes from the port's speed and duplex."
+    send:
+      - {from: leaf1, to: h1, label: "LACPDU · sys ..01:01 key 15", color: "#1c7ed6", pdu: {proto: LACPDU, Actor system: "00:00:00:00:01:01", Actor priority: "100", Actor key: "15", Actor port: "1", Partner system: "aa:c1:ab:4e:4f:ca"}, tag: [Actor system, Actor key]}
+    tables: {"h1: bond0 slaves": {set: [[eth1, "00:00:00:00:01:01", "1", "63 · up"]]}}
+    ports: {h1:eth1: {text: "agg 1 · up", tone: ok}}
+  - caption: "leaf2's bond1 sends the same system, priority and key, and also port 1. h1 sees one partner, so eth2 joins aggregator 1."
+    send:
+      - {from: leaf2, to: h1, label: "LACPDU · sys ..01:01 key 15", color: "#1c7ed6", pdu: {proto: LACPDU, Actor system: "00:00:00:00:01:01", Actor priority: "100", Actor key: "15", Actor port: "1"}, tag: [Actor system]}
+    tables: {"h1: bond0 slaves": {set: [[eth2, "00:00:00:00:01:01", "1", "63 · up"]]}}
+    ports: {h1:eth2: {text: "agg 1 · up", tone: ok}}
+  - caption: "h1's bond0 has one aggregator with 2 ports. Each leaf's bond1 still has 1 port: the two leaves know nothing of each other."
+    ports: {leaf1:eth3: {text: "bond1 · 1 port", tone: info}, leaf2:eth3: {text: "bond1 · 1 port", tone: info}}
+```
+
 Inspect `h1`'s bond status (or run **Inspect h1 LACP bond0 status** in **Tests**):
 
 ```bash on:h1
@@ -248,13 +287,62 @@ System MAC address: 00:00:00:00:01:01
 	Partner Mac Address: aa:c1:ab:eb:d4:8b
 ```
 
+On the wire, a capture on `leaf1`'s `eth3` with filter `ether proto 0x8809` (the Slow Protocols EtherType) shows `leaf1`'s LACPDU:
+
+```text
+aa:c1:ab:f8:a9:a6 > 01:80:c2:00:00:02, ethertype Slow Protocols (0x8809), length 124: LACPv1, length 110
+	Actor Information TLV (0x01), length 20
+	  System 00:00:00:00:01:01, System Priority 100, Key 15, Port 1, Port Priority 255
+	  State Flags [Activity, Timeout, Aggregation, Synchronization, Collecting, Distributing]
+	Partner Information TLV (0x02), length 20
+	  System aa:c1:ab:4e:4f:ca, System Priority 65535, Key 15, Port 1, Port Priority 255
+	  State Flags [Activity, Timeout, Aggregation, Synchronization, Collecting, Distributing]
+```
+
+(Collector and Terminator Type-Length-Value (TLV) fields cut.) The frame's source is `eth3`'s own MAC, but the Actor System inside is the shared `00:00:00:00:01:01`; only the Actor fields count for aggregation. The six state flags are the `63` from `h1`'s output, written out.
+
+```show
+title: LACPDUs on the leaf1–h1 link
+text: Live. One LACPDU each way every second (lacp_rate fast); h1 sends even before Task 1.
+live:
+  link: leaf1:eth3
+  filter: ether proto 0x8809
+  label: LACPDU
+  color: "#1c7ed6"
+```
+
+**One host, two leaves, one MAC.** Ping `h2` from `h1` and capture on `h1` (`tcpdump -nei any "arp or icmp"`):
+
+```text
+eth2  Out aa:c1:ab:4e:4f:ca ethertype ARP (0x0806), length 48: Request who-has 192.168.10.20 tell 192.168.10.10, length 28
+eth1  B   aa:c1:ab:4e:4f:ca ethertype ARP (0x0806), length 48: Request who-has 192.168.10.20 tell 192.168.10.10, length 28
+eth1  In  aa:c1:ab:cf:a6:34 ethertype ARP (0x0806), length 48: Reply 192.168.10.20 is-at aa:c1:ab:cf:a6:34, length 28
+eth2  Out aa:c1:ab:4e:4f:ca ethertype IPv4 (0x0800), length 104: 192.168.10.10 > 192.168.10.20: ICMP echo request, id 2714, seq 1, length 64
+eth1  In  aa:c1:ab:cf:a6:34 ethertype IPv4 (0x0800), length 104: 192.168.10.20 > 192.168.10.10: ICMP echo reply, id 2714, seq 1, length 64
+```
+
+(Timestamps and `bond0` copies cut.) Two problems in five lines. The second line is `h1`'s own ARP broadcast coming back in on `eth1`: `leaf2` flooded it into VNI 10010, `leaf1` received a copy and flooded it down its `bond1`, back to the host that sent it. And the replies arrive on `eth1` while the requests leave on `eth2`, so `leaf1` and `leaf2` both see `h1`'s MAC as a source and both advertise it. On `leaf3`:
+
+```on:leaf3
+show evpn mac vni 10010
+```
+
+```text
+MAC               Type   Flags Intf/Remote ES/VTEP            VLAN  Seq #'s
+00:60:08:69:97:ef remote       10.255.0.12                          0/1
+aa:c1:ab:4e:4f:ca remote       10.255.0.11                          1/12
+aa:c1:ab:cf:a6:34 local        eth3                                 0/0
+```
+
+`aa:c1:ab:4e:4f:ca` is `h1`'s bond MAC. `Seq #'s` is the local/remote MAC Mobility sequence (RFC 7432 §15): the remote one reached `12` within a minute of Task 1, one step per move between `10.255.0.11` and `10.255.0.12`. `show bgp l2vpn evpn route type macip` shows the same as `MM:` in the extended communities. `show evpn` on `leaf3` reads `Duplicate address detection: Disable` in this lab, so FRR keeps following the moves instead of freezing the MAC as RFC 7432 §15.1 describes. Your MACs and sequence numbers will differ.
+
 ### What happened
 
-Both leaves sent identical LACP system MACs (`00:00:00:00:01:01`), priorities and keys, so `h1` placed both `eth1` and `eth2` into the same active aggregator. Each leaf's own `bond1` has just one port: neither leaf knows about the other. Right now `leaf1` and `leaf2` do not know they share a dual-homed host; without an EVPN Ethernet Segment, `h1`'s frames cause MAC moves and duplicate broadcasts. We wire up the Ethernet Segment next.
+Both leaves sent identical LACP system MACs (`00:00:00:00:01:01`), priorities and keys, so `h1` placed both `eth1` and `eth2` into the same active aggregator. Each leaf's own `bond1` has just one port: neither leaf knows about the other. Right now `leaf1` and `leaf2` do not know they share a dual-homed host, and the capture proved both costs: `h1` hears its own broadcast back, and its MAC moves between the leaves on every change of uplink. The next lab gives both `bond1`s the same Ethernet Segment Identifier: a leaf then drops a flooded frame from the other leaf instead of sending it down the shared segment (split horizon, which VXLAN does by the outer source address: RFC 8365 §8.3.1 "Local Bias") and advertise the MAC with the same non-zero ESI, which RFC 7432 §15 does not count as a move.
 
 <details class="deeper"><summary>Going deeper: two "switches" with the same port number</summary>
 
-Look at `details partner lacp pdu` under each slave on `h1`: both leaves report `port number: 1`, because each Linux bond numbers its own first member 1. Real switches pairing up for a multi-chassis LAG usually offset their port numbers so the host sees distinct ports on one partner. LACP on `h1` does not require it, and the Linux bond is content, but it is one of the small differences between two independent Linux bonds and a vendor's built-in multi-chassis LAG.
+Look at `details partner lacp pdu` under each slave on `h1`: both leaves report `port number: 1`, because each Linux bond numbers its own first member 1. To `h1` that is one partner system with two ports both called 1. The Linux bond on `h1` aggregates them anyway, as the output shows: it compares the partner's system, priority and key, not its port numbers. A host or switch that did check would see a strange partner; the Linux bond here does not.
 
 </details>
 
@@ -305,6 +393,9 @@ labctl check dc-evpn-multihoming-mc-lag-no-peer-link-frr
 ## Reference
 
 - [RFC 7432 §8](https://www.rfc-editor.org/rfc/rfc7432#section-8): EVPN All-Active multihoming overview
+- [RFC 8365 §8.3.1](https://www.rfc-editor.org/rfc/rfc8365#section-8.3.1): split horizon for VXLAN by the tunnel source address, "Local Bias"
+- [RFC 7432 §15 and §15.1](https://www.rfc-editor.org/rfc/rfc7432#section-15): MAC Mobility sequence numbers, the same-ESI exception, duplicate-MAC detection
+- Live output from this lab (FRR 10.4, Linux bonding): bond0 before and after Task 1, the LACPDU decode, the reflected ARP broadcast, `show evpn mac vni 10010` sequence numbers and `show evpn` duplicate detection state
 - [Linux kernel documentation: bonding](https://docs.kernel.org/networking/bonding.html): `802.3ad` mode, `ad_actor_system`, `ad_actor_sys_prio`, `lacp_rate`
 - [FRR 10.4 user guide: EVPN multihoming](https://docs.frrouting.org/en/latest/evpn.html#evpn-multihoming): how FRR uses Linux bonds as Ethernet Segments
 - [Linux `include/uapi/linux/if_bonding.h`](https://github.com/torvalds/linux/blob/master/include/uapi/linux/if_bonding.h): `LACP_STATE_*` flag bits; [`include/net/bond_3ad.h`](https://github.com/torvalds/linux/blob/master/include/net/bond_3ad.h): the 110-byte `lacpdu` structure

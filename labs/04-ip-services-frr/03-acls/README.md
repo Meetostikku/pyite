@@ -49,7 +49,8 @@ The fields it can match on are:
 
 ```figure
 type: header
-title: TCP header (RFC 9293 §3.1), the fields an ACL can match
+title: TCP header, the fields an ACL can match
+note: "Layout from RFC 9293 §3.1."
 fields:
   - {name: Source Port, bits: 16, about: "The client's random high port on requests"}
   - {name: Destination Port, bits: 16, highlight: true, about: "Which service the packet is for: 80 web, 22 SSH"}

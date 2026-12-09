@@ -40,7 +40,8 @@ layers:
 
 ```figure
 type: header
-title: UDP-encapsulated ESP (RFC 3948 section 2.1)
+title: UDP-encapsulated ESP
+note: "Layout from RFC 3948 section 2.1."
 fields:
   - {name: Source Port, bits: 16, value: 4500, about: "Port the NAT can translate"}
   - {name: Destination Port, bits: 16, value: 4500, highlight: true, about: "IKE and ESP share port 4500"}

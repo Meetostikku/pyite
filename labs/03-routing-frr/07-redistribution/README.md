@@ -45,7 +45,8 @@ An **E2** (External Type 2) route keeps its seed metric unchanged across the ent
 
 ```figure
 type: header
-title: OSPF AS-External LSA, type 5 (RFC 2328 §A.4.5)
+title: OSPF AS-External LSA, type 5
+note: "Layout from RFC 2328 §A.4.5."
 fields:
   - {name: LSA Header, bits: 160, about: "The 20-byte header shared by all LSAs (age, options, type 5, link state ID, advertising router, sequence number, checksum, length)"}
   - {name: Network Mask, bits: 32, about: "Mask of the external route's prefix"}

@@ -43,9 +43,11 @@ its *own* transmitted traffic; `sw2`'s `xmit_hash_policy` does not affect `sw1`.
 which policy you choose, a single flow (one IP+port 5-tuple) can never exceed the bandwidth of one
 physical member cable.
 
-**Fast failover on member loss.** When a cable loses physical carrier, both switches notice the link is
-down within one check interval (`miimon 100` checks every 100 ms on Linux) and re-hash flows onto
-the surviving member. Only frames already sent onto the failed member, or hashed to it before the
+**Fast failover on member loss.** When a cable loses physical carrier, both switches take the member
+out of their hash and re-hash its flows onto the survivor. On Linux the bond rebuilds its list of
+usable members as soon as the kernel reports the member down (`bond_slave_netdev_event()` in
+`drivers/net/bonding/bond_main.c`); the `miimon 100` link check, every 100 ms, is the fallback for
+drivers that don't report carrier changes. Only frames already sent onto the failed member, or hashed to it before the
 check, are lost; in this lab's failover test, with one ping a second, none is. If a link fails silently while carrier stays up, LACP fast mode
 removes the dead member after **3 missed Link Aggregation Control Protocol Data Units (LACPDUs, 3 seconds)** — ten times faster than classic
 802.1D spanning tree's 30-second wait.
@@ -126,7 +128,24 @@ or not.
 **`layer3+4`.** Start from the 32-bit word holding the TCP or UDP source and destination ports,
 mix in the source and destination IP addresses with `^`, fold the high bits down (`hash ^= hash >> 16`,
 then `hash ^= hash >> 8`), drop the lowest bit (`hash >> 1`, because port numbers are often all even
-or all odd) and take the result modulo the number of members. The eight flows differ
+or all odd) and take the result modulo the number of members.
+
+Worked through for the flow from port 6001, as the kernel on this lab's little-endian virtual
+machine does it. The kernel copies the 4 bytes of source and destination port (`17 71 13 88`:
+6001 and 5000) into a 32-bit number, which reads them backwards as `0x88137117`. The two IP
+addresses differ only in their last byte, `0x0c ^ 0x0b = 0x07`, which lands in the top byte:
+
+| Step | Value |
+|---|---|
+| ports | `0x88137117` |
+| `^` the two addresses | `0x88137117 ^ 0x07000000 = 0x8f137117` |
+| `^= hash >> 16` | `0x8f13fe04` |
+| `^= hash >> 8` | `0x8f9cedfa` |
+| `>> 1` | `0x47ce76fd`, odd |
+| modulo 2 | 1: the second member, eth2 |
+
+Port 6002 (`0x1772`) changes one byte and gives `0x47ce777c`, even, so member 0, eth1. Both match
+the capture. The eight flows differ
 in their source port, so the low bits of the hash differ and the flows split roughly evenly. For a
 fragmented packet the ports aren't in every fragment, so Linux hashes the IP addresses alone. (The
 bonding documentation warns that one conversation mixing fragmented and whole packets can then be
@@ -161,7 +180,17 @@ eth2 tx packets: 177       eth2 tx packets: 198
 ### What happened
 
 The eight flows split, about half on each cable: their source ports differ, so their hashes do.
-Each flow still stuck to one cable. The catch: a single big flow, one backup copy between two
+Each flow still stuck to one cable. A capture of what `sw2` *sends* on each member
+(`tcpdump -Q out -ni eth1 udp port 5000`, and the same on eth2) while `pc2` sent one packet from
+each port showed exactly which flow went where:
+
+```text
+eth1: 6002  6003  6006  6007
+eth2: 6001  6004  6005  6008
+```
+
+Four and four. Eight flows on two members won't always split evenly; it happens to here. The
+hash is deterministic, so you get the same split every time you run it. The catch: a single big flow, one backup copy between two
 servers, can never use more than one member. A LAG of two 10 Gbit/s cables is 20 Gbit/s for many
 flows, and 10 for one.
 
@@ -175,13 +204,13 @@ tables:
     columns: [flow, IPs and ports, member]
     rows: []
 simulate:
-  - caption: The flow from source port 6001 hashes on 192.168.1.12 → 192.168.1.11, ports 6001 → its destination port, and lands on eth1.
+  - caption: The flow from source port 6001 hashes on 192.168.1.12 → 192.168.1.11, ports 6001 → 5000, and lands on eth2.
     send: [{path: [pc2, sw2, sw1], label: "UDP :6001", color: "#e8590c"}]
-    tables: {"sw2: hashing pc2's UDP flows (layer3+4)": {set: [[":6001", "ports differ", eth1]]}}
-  - caption: Port 6002 gives a different hash and lands on eth2. Over eight flows the split comes out about half and half, which is what your counters showed.
+    tables: {"sw2: hashing pc2's UDP flows (layer3+4)": {set: [[":6001", "ports differ", eth2]]}}
+  - caption: Port 6002 gives a different hash and lands on eth1. Over eight flows the split came out four and four, which is what your counters showed.
     send: [{path: [pc2, sw2, sw1], label: "UDP :6002", color: "#c2255c"}]
-    tables: {"sw2: hashing pc2's UDP flows (layer3+4)": {set: [[":6002", "ports differ", eth2]]}}
-  - caption: Every later packet of the 6001 flow has the same addresses and ports, so it always takes eth1. The packets of one flow stay in order.
+    tables: {"sw2: hashing pc2's UDP flows (layer3+4)": {set: [[":6002", "ports differ", eth1]]}}
+  - caption: Every later packet of the 6001 flow has the same addresses and ports, so it always takes eth2. The packets of one flow stay in order.
     send: [{path: [pc2, sw2, sw1], label: "UDP :6001 again", color: "#e8590c"}]
   - caption: A single backup copy is one flow, one set of addresses and ports, so it lands on one member and can never go faster than that one cable.
     send: [{path: [pc2, sw2, sw1, pc1], label: "one big flow", color: "#2b8a3e"}]
@@ -226,6 +255,39 @@ missed messages, three seconds. Compare the 30 seconds classic spanning tree too
 ```console
 labctl link switching-lacp-lldp-hashing sw2:eth2 up
 ```
+
+How fast is "at once"? We tested the worst case: with `layer2` hashing, every frame from `pc2` to
+`pc1` leaves `sw2` on eth2, the member being pulled. With `pc2` pinging every 10 ms
+(`ping -i 0.01 -c 500`), pulling eth2 lost none of the 500 pings, in two runs. The bond doesn't wait
+for its 100 ms `miimon` check: the kernel reports the member down and the bond rebuilds its member
+list straight away. Real hardware adds the time the network card takes to notice lost light or
+signal, which depends on the card and the medium.
+
+The silent-failure case rests on the Link Aggregation Control Protocol Data Units (LACPDUs). Both
+ends here run the fast rate: `/proc/net/bonding/bond0` on `sw2` shows `LACP rate: fast`, and a
+capture of `ether proto 0x8809` on one member shows one LACPDU each way about every second. Linux
+calls those constants `AD_FAST_PERIODIC_TIME` (1 s) and `AD_SHORT_TIMEOUT_TIME` (3 × 1 s). Each
+LACPDU carries the sender's state as one byte of flags; in `/proc/net/bonding/bond0` it reads
+`port state: 63` for every healthy member on both sides:
+
+```figure
+type: header
+title: "LACP actor state byte, port state 63"
+note: "Layout from IEEE 802.1AX and Linux if_bonding.h."
+width: 8
+fields:
+  - {name: Expired, short: Exp, bits: 1, value: 0}
+  - {name: Defaulted, short: Def, bits: 1, value: 0, about: "1 = no LACPDU from the partner, using defaults"}
+  - {name: Distributing, short: Dist, bits: 1, value: 1, highlight: true, about: "Sending frames on this member"}
+  - {name: Collecting, short: Col, bits: 1, value: 1, highlight: true, about: "Accepting frames from this member"}
+  - {name: Synchronization, short: Sync, bits: 1, value: 1, about: "Member is in the right aggregator"}
+  - {name: Aggregation, short: Agg, bits: 1, value: 1, about: "Member may be aggregated"}
+  - {name: LACP Timeout, short: T, bits: 1, value: 1, about: "1 = short timeout: expect a LACPDU every second"}
+  - {name: LACP Activity, short: A, bits: 1, value: 1, about: "1 = active: sends LACPDUs without waiting to hear one"}
+```
+
+`0b00111111` is 63. A member that stops collecting and distributing has stopped carrying traffic
+even if its link is up.
 
 Here is what both switches did when you pulled the cable.
 
@@ -315,4 +377,7 @@ labctl check switching-lacp-lldp-hashing
 - [Linux kernel: bonding driver](https://docs.kernel.org/networking/bonding.html):
   `xmit_hash_policy` (`layer2`, `layer3+4`)
 - [Linux bonding documentation, `xmit_hash_policy`](https://docs.kernel.org/networking/bonding.html): the `layer2` and `layer3+4` formulas (Going deeper: the bond's hash)
+- [Linux `include/uapi/linux/if_bonding.h` and `drivers/net/bonding/bond_3ad.c` (v6.8)](https://github.com/torvalds/linux/blob/v6.8/include/uapi/linux/if_bonding.h): `LACP_STATE_*` bits, `AD_FAST_PERIODIC_TIME` 1 s, `AD_SHORT_TIMEOUT_TIME` 3 s
+- [Linux `drivers/net/bonding/bond_main.c` (v6.8)](https://github.com/torvalds/linux/blob/v6.8/drivers/net/bonding/bond_main.c): `bond_slave_netdev_event()` refreshes the usable-member list on `NETDEV_DOWN`/`NETDEV_CHANGE`; `__bond_xmit_hash()` and `bond_ip_hash()` for the worked layer3+4 example; `hash % count` picks the member
+- Live output from this lab (kernel 6.8): `/proc/net/bonding/bond0` on `sw2`, the tx counters, `tcpdump -Q out` on `sw2`'s eth1 and eth2, an LACPDU capture, and `ping -i 0.01` through two pulls of eth2
 - [Linux kernel `drivers/net/bonding/bond_main.c`, `bond_eth_hash()` and `bond_ip_hash()`](https://github.com/torvalds/linux/blob/master/drivers/net/bonding/bond_main.c): the hash as the kernel computes it (Going deeper: the bond's hash)

@@ -70,7 +70,8 @@ Unit (PDU)** with an 8-byte common header (version, PDU type, Session ID, and le
 
 ```figure
 type: header
-title: RTR IPv4 Prefix PDU (RFC 8210 §5.6), one VRP from the cache
+title: RTR IPv4 Prefix PDU, one VRP from the cache
+note: "Layout from RFC 8210 §5.6."
 fields:
   - {name: Protocol Version, short: Ver, bits: 8, value: 1, about: "RTR version; 1 for RFC 8210"}
   - {name: PDU Type, short: Type, bits: 8, value: 4, about: "4 means IPv4 Prefix"}
@@ -318,7 +319,7 @@ In production the file `stayrtr` reads is written by a validator, not by hand.
 Operators commonly run more than one validator, in different places, and point every router at
 several caches with different `preference` values (RFC 8210 §10). RTR has no authentication of
 its own (RFC 8210 §9), so a cache across an untrusted network should be reached over a protected
-transport (the RFC lists TCP-AO, Secure Shell (SSH), Transport Layer Security (TLS) and IPsec), and
+transport (the RFC lists the TCP Authentication Option (TCP-AO), Secure Shell (SSH), Transport Layer Security (TLS) and IPsec), and
 plain TCP is only for a cache on the same trusted network.
 
 A new ROA doesn't reach routers at once: it waits for the holder's publication point, then every

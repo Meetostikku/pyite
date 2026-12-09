@@ -15,6 +15,24 @@ In the previous lab (`isis-ipv6-multi-topology-multi-topology-mt2-frr`, and read
 
 **Independent TLV 22 vs TLV 222 link metrics, in the protocol.** Under single-topology RFC 5308, IPv4 and IPv6 shared one TLV 22 metric per link — you could never prefer a link for IPv6 while keeping IPv4 off it. RFC 5120 §7.2 gives MT-ID 2 its own **TLV 222 (*MT Intermediate Systems*)** neighbor entry with its own 24-bit metric. So the protocol *can* carry a different cost for IPv6 than for IPv4 on the same link, and implementations that expose it (the vendor tabs below show two) let you set, say, IPv6 to `10` while IPv4 stays at `50`. Then only MT-ID 2 reruns SPF: `r1`'s IPv6 cost to `2001:db8:2::/64` would drop from `50 (r1→r3) + 10 (r3→r4) + 10 (r4's eth3) = 70` to `30`, while IPv4 stays pinned on `r2`.
 
+The extra field that makes this possible is small. A TLV 222 entry is a TLV 22 neighbor entry with two bytes in front that name the topology (RFC 5120 §7.2): four reserved bits and a 12-bit MT-ID. After them, the neighbor's system ID and its 24-bit metric are laid out exactly as in TLV 22, so nothing in the format stops the two entries carrying different numbers. Here is `r1`'s entry for `r3` before Task 1:
+
+```figure
+type: header
+title: r1's TLV 222 entry for r3 before Task 1, without sub-TLVs
+note: "Layout from RFC 5120 §7.2."
+fields:
+  - {name: Type, bits: 8, value: 222, about: "MT Intermediate Systems"}
+  - {name: Length, bits: 8, about: "Length of the value: 2 bytes of MT-ID, then 11 or more per neighbor"}
+  - {name: R, bits: 4, value: 0, about: "Reserved bits, sent as 0"}
+  - {name: MT-ID, bits: 12, value: 2, highlight: true, about: "Which topology: 2 is IPv6 unicast (RFC 5120 §7.5)"}
+  - {name: Neighbor ID, bytes: 7, value: 0000.0000.0003.00, about: "r3's system ID plus the pseudonode byte (00 on a point-to-point link)"}
+  - {name: Metric, bits: 24, value: 50, highlight: true, about: "The outbound cost for this topology"}
+  - {name: Sub-TLV length, bits: 8, about: "Length of optional sub-TLVs that follow"}
+```
+
+TLV 22 has no MT-ID field: it is MT-ID 0, the standard topology, by definition, and RFC 5120 says a TLV 222 carrying MT-ID 0 must be ignored.
+
 Step through what a separate IPv6 metric would do on a router that offers one (a "what if": FRR 10.4
 doesn't, as the next paragraph explains):
 
@@ -91,29 +109,31 @@ simulate:
       - {path: [h1, r1, r3, r4, h2], label: "dst 192.168.2.10", color: "#e8590c", at: 0.2}
   - caption: Return traffic toward h1 crosses r3's end of the link, which still says 50. r4 sees 70 south against 30 north and sends every reply through r2. Half the flows now return by a different path than they came.
     send: [{path: [h2, r4, r2, r1, h1], label: "dst 192.168.1.10", color: "#c2255c"}]
-  - caption: Setting r3 eth1 to 10 as well, as Task 1 does, makes both directions agree.
+  - caption: Setting r3 eth1 to 10 as well, as Task 1 does, makes both directions agree. (In one run with only r1 changed, r1 had two next hops for 192.168.2.0/24 and r4 had one, via r2, for 192.168.1.0/24, both at metric 30.)
     ports: {r3:eth1: {text: "10", tone: ok}}
 ```
 
 <details class="deeper"><summary>Going deeper: what per-topology metrics are used for, and what replaced them</summary>
 
-**Real uses.** Separate IPv4 and IPv6 metrics are most often temporary: during an IPv6 rollout an
-operator keeps IPv6 on the links whose hardware forwards it at line rate, or on the links where IPv6
-monitoring is in place, while IPv4 keeps its long-tuned paths. The other classic use is a separate
-**multicast topology** (MT-ID 3 for IPv4 multicast, RFC 5120 §7.5): Protocol Independent Multicast
-(PIM) checks the source of each multicast packet against a routing table, and a separate topology
-lets that check follow different links than unicast traffic.
+**Uses RFC 5120 names.** Besides IPv6 (MT-ID 2), the RFC reserves topologies for in-band
+management (MT-IDs 1 and 5) and for multicast (MT-IDs 3 and 4, §7.5). A topology doesn't even have to
+be used for forwarding: §8.3 gives the example of a multicast Reverse Path Forwarding (RPF) check,
+where Protocol Independent Multicast (PIM) checks each multicast packet's source against a routing
+table that can come from its own topology, following different links than unicast traffic. §8.2
+adds a special topology for the next-hop addresses of external Border Gateway Protocol (eBGP)
+routes. On FRR 10.4, with one metric per link, those topologies differ by which routers and links
+they contain, as in this lab.
 
-**The cost of two answers.** Two metrics on one link means two shortest-path trees to reason about:
-every traceroute, capacity plan and failure drill must be done once per family. Fast-reroute
-calculations (Loop-Free Alternates) are also computed per topology, so a link can be protected for
-IPv4 and not for IPv6.
+**The cost of two answers.** Two topologies mean two shortest-path trees to reason about: every
+traceroute, capacity plan and failure drill has to be checked once per family.
 
 **What replaced it for traffic engineering.** Flexible Algorithm (RFC 9350) lets one IS-IS process
-compute extra trees, each with its own metric type (the normal Interior Gateway Protocol (IGP) metric, a measured delay, or a
-traffic-engineering metric) and its own link constraints, without a new topology per tree. Where
-Multi-Topology splits the network by *address family*, Flexible Algorithm splits it by *intent* (for
-example "lowest delay"). A common split: Multi-Topology for IPv6, Flexible Algorithm for steering.
+compute extra trees, each with its own metric type (RFC 9350 §5.1: the normal Interior Gateway
+Protocol (IGP) metric, the minimum unidirectional link delay, or the traffic-engineering default
+metric) and its own link constraints, without a new topology per tree. FRR 10.4 has it
+(`flex-algo` with `metric-type [igp|te|delay]` in its IS-IS documentation). Where Multi-Topology
+splits the network by *address family*, Flexible Algorithm splits it by *intent* (for example
+"lowest delay").
 
 </details>
 
@@ -194,6 +214,18 @@ show ipv6 route 2001:db8:2::/64
   Known via "isis", distance 115, metric 30, best
   * fe80::a8c1:abff:fea5:74ca, via eth2, weight 1
 ```
+
+In one run, `r1.00-00` as `r4` saw it afterwards:
+
+```text
+  Extended Reachability: 0000.0000.0002.00 (Metric: 10)
+  Extended Reachability: 0000.0000.0003.00 (Metric: 10)
+  MT Reachability: 0000.0000.0003.00 (Metric: 10) ipv6-unicast
+  Extended IP Reachability: 10.0.2.0/31 (Metric: 10)
+  MT IPv6 Reachability: 2001:db8:0:2::/127 (Metric: 10) ipv6-unicast
+```
+
+(Other prefixes cut.) The link's own subnets moved with it: `10.0.2.0/31` and `2001:db8:0:2::/127` are advertised at the link's metric, one per family.
 
 ### What happened
 
@@ -313,5 +345,7 @@ labctl check isis-ipv6-multi-topology-independent-ipv6-metrics-frr
 
 - [RFC 5120 §7.2 & §7.4](https://www.rfc-editor.org/rfc/rfc5120#section-7.2): TLV 222 (MT Intermediate Systems) with its own per-topology metric field, and TLV 237 (MT IPv6 Reachability)
 - [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): `isis metric` (one circuit metric per level) and `show isis database detail`
-- [RFC 9350](https://www.rfc-editor.org/rfc/rfc9350): IGP Flexible Algorithm (Going deeper fold)
+- [RFC 9350 §5.1](https://www.rfc-editor.org/rfc/rfc9350#section-5.1): IGP Flexible Algorithm metric types (Going deeper fold)
+- [RFC 5120 §8.2, §8.3](https://www.rfc-editor.org/rfc/rfc5120#section-8.3): topologies for eBGP next hops and for multicast RPF checks (Going deeper fold)
+- Live output from this lab (Dec 2026): `r1.00-00` after Task 1 as seen on `r4`, `r1`'s ECMP and IPv6 routes, and the one-end-only run (`r4`'s reply route via `r2` only)
 - [RFC 5120 §7.5](https://www.rfc-editor.org/rfc/rfc5120#section-7.5): reserved MT-ID values

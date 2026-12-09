@@ -116,7 +116,8 @@ the `ALL-PIM-ROUTERS` multicast address: `224.0.0.13` in IPv4 and `ff02::d` in I
 
 ```figure
 type: header
-title: "PIMv2 common header (RFC 7761 §4.9)"
+title: "PIMv2 common header"
+note: "Layout from RFC 7761 §4.9."
 fields:
   - {name: "PIM Version", short: "Ver", bits: 4, value: 2, about: "Always 2 for PIMv2"}
   - {name: "Type", bits: 4, highlight: true, about: "Message type: 0 Hello, 1 Register, 2 Register-Stop, 3 Join/Prune, 4 Bootstrap, 5 Assert, 8 C-RP-Adv"}
@@ -288,6 +289,28 @@ pruned sources. Each source is encoded with three flags: **S** (always set in PI
 shared tree). So `(*,G)` is the RP's address with `SWR`, `(S,G)` is the source with `S`, and
 `(S,G,rpt)` is the source with `SR`. A router refreshing hundreds of groups sends them together in a
 few messages every 60 s.
+
+Each source in those lists is written in the **Encoded-Source** format (RFC 7761 §4.9.1), eight
+bytes for IPv4. Here is the `(*,G)` entry the last-hop router sends for `239.1.1.1`: the address is
+the RP's, and the flags say "any source, on the shared tree":
+
+```figure
+type: header
+title: "Encoded-Source address of a (*,G) join: the RP 10.255.0.2 with S, W and R set"
+note: "Layout from RFC 7761 §4.9.1."
+fields:
+  - {name: Addr Family, short: "AF", bits: 8, value: 1, about: "1 = IPv4 (2 for IPv6)"}
+  - {name: Encoding Type, short: "Enc", bits: 8, value: 0, about: "0 = native encoding"}
+  - {name: Reserved, short: "Rsv", bits: 5, value: 0}
+  - {name: S, bits: 1, value: 1, about: "Sparse: always 1 in PIM-SM"}
+  - {name: W, bits: 1, value: 1, highlight: true, about: "Wildcard: the address is an RP and the entry means any source"}
+  - {name: R, bits: 1, value: 1, highlight: true, about: "RPT: the entry is about the shared tree; W set requires R set"}
+  - {name: Mask Len, bits: 8, value: 32, about: "Must be 32 for IPv4 (128 for IPv6); other lengths should be ignored"}
+  - {name: Source Address, bits: 32, value: "10.255.0.2"}
+```
+
+For an `(S,G)` join the same eight bytes carry `192.168.1.10` with only S set; for an
+`(S,G,rpt)` prune, `192.168.1.10` with S and R.
 
 A **Register** (RFC 7761 §4.9.3) is an 8-byte PIM header and flags followed by the source's whole
 original IP packet. The **N** flag marks a Null-Register, which carries only the inner IP header and
@@ -572,7 +595,7 @@ receives a `(*,G)` join for one ignores it. So one router with the wrong SSM ran
 silently.
 
 Older receivers that only speak IGMP version 2 can still use SSM through **SSM mapping**, a vendor
-feature outside the standards (Cisco IOS, for example): the receiver's router holds a table, configured by hand or
+feature outside the standards (Cisco IOS, the Internetwork Operating System, for example): the receiver's router holds a table, configured by hand or
 looked up in the Domain Name System (DNS), that turns a version 2 report for a group into `(S,G)`
 joins for the listed sources.
 
@@ -682,6 +705,106 @@ choices:
     why: "Nothing about the receiver LAN changed; the break is on the path toward the source."
 ```
 
+## Seen in a running lab
+
+`mcast-pim-sm` builds this lesson's trees on FRR routers: `r1` is the source's router, `r2`
+the RP, `r3` the receiver's router.
+
+**The shared tree, then the shortest path.** On `r3`, the multicast routing table first holds
+`(*,G)` with the incoming interface towards the RP. This is Part 1, once every router knows the RP
+(Task 1) and `src` is sending:
+
+```text
+r3# show ip mroute
+IP Multicast Routing Table
+Flags: S - Sparse, D - Dense, C - Connected, P - Pruned
+       R - SGRpt Pruned, F - Register flag, T - SPT-bit set
+ Source  Group      Flags  Proto  Input  Output  TTL  Uptime
+ *       239.1.1.1  SC     IGMP   eth1   pimreg  1    00:02:06
+                           IGMP          eth3    1
+ *       239.2.2.2  SC     IGMP   eth1   pimreg  1    00:02:06
+                           IGMP          eth3    1
+
+r3# show ip pim upstream
+ Iif      Source        Group      State  Uptime    JoinTimer  RSTimer   KATimer   RefCnt
+ eth1     *             239.1.1.1  J      00:02:06  00:00:22   --:--:--  --:--:--  1
+ Unknown  192.168.1.10  239.1.1.1  NotJ   00:01:02  --:--:--   --:--:--  00:02:27  1
+ eth1     *             239.2.2.2  J      00:02:06  00:00:22   --:--:--  --:--:--  1
+ Unknown  192.168.1.10  239.2.2.2  NotJ   00:01:01  --:--:--   --:--:--  00:02:28  1
+```
+
+Each `(*,G)` comes in on `eth1`, the link to the RP `r2`. `SC` is sparse mode with a connected
+receiver (IGMP on `eth3`, `h1`'s LAN); `pimreg` is FRR's register interface. The upstream table shows
+the shared-tree joins as `J` (joined), with the join timer counting down to the next periodic join.
+`r3` already wants to switch to the source (the `(S,G)` rows), but its RPF interface towards
+`192.168.1.10` is the direct link to `r1`, where PIM is off. With no PIM neighbor there, the incoming
+interface is `Unknown` and the entry stays `NotJ`. After Task 2 enables PIM on that link:
+
+```text
+r3# show ip mroute
+...
+ Source        Group      Flags  Proto  Input  Output  TTL  Uptime
+ *             239.1.1.1  SC     IGMP   eth1   pimreg  1    00:02:53
+                                 IGMP          eth3    1
+ 192.168.1.10  239.1.1.1  ST     STAR   eth2   eth3    1    00:00:41
+...
+
+r3# show ip pim upstream
+ Iif   Source        Group      State  Uptime    JoinTimer  RSTimer   KATimer   RefCnt
+ eth1  *             239.1.1.1  J      00:02:53  00:00:35   --:--:--  --:--:--  1
+ eth2  192.168.1.10  239.1.1.1  J      00:00:41  00:00:19   --:--:--  00:03:15  2
+...
+```
+
+The `(S,G)` entry now enters on `eth2`, towards the source, and is joined. `T` means the SPT bit is
+set: packets are arriving on the shortest-path tree. `STAR` in the Proto column means its outgoing
+interface (`eth3`) was inherited from the `(*,G)` entry. `KATimer` is the keepalive timer that keeps
+`(S,G)` alive while the source sends.
+
+**The RPF check.** The interface `r3` accepts the source's packets on, after Task 2:
+
+```text
+r3# show ip rpf 192.168.1.10
+(192.168.1.10, *) --- Nexthop 10.0.3.0 Interface eth2
+```
+
+It is the unicast route's next hop (`r1`, `10.0.3.0` on `eth2`, learned by OSPF). Before Task 2 the
+same command answered `Nexthop Lookup failed, no usable routes returned`: FRR's lookup found no
+next hop it could use for PIM.
+
+**Registers stop.** On the RP, the `(S,G)` state learned by register, during Part 1:
+
+```text
+r2# show ip mroute 239.1.1.1
+...
+ Source        Group      Flags  Proto  Input  Output  TTL  Uptime
+ *             239.1.1.1  S      PIM    lo     eth2    1    00:02:05
+ 192.168.1.10  239.1.1.1  ST     STAR   eth1   eth2    1    00:01:02
+
+r2# show ip pim join
+ Interface  Address   Source  Group      State  Uptime    Expire  Prune
+ eth2       10.0.2.0  *       239.1.1.1  JOIN   00:02:05  02:53   --:--
+ eth2       10.0.2.0  *       239.2.2.2  JOIN   00:02:05  02:53   --:--
+```
+
+`(*,G)` enters on `lo`: the RP is the root of the shared tree. The `(S,G)` enters on `eth1` from
+`r1` with the `T` bit set, so native packets are arriving, not only registers. `show ip pim join`
+lists the joins `r2` received: the `(*,G)` joins from `r3` on `eth2`, each held for the 210 s
+holdtime (`Expire`). `r2`'s own `(S,G)` join goes upstream, so it shows on `r1`, the source's router,
+where the register state has changed:
+
+```text
+r1# show ip pim upstream
+ Iif   Source        Group      State   Uptime    JoinTimer  RSTimer   KATimer   RefCnt
+ eth1  192.168.1.10  239.1.1.1  J,RegP  00:00:58  --:--:--   00:00:56  00:03:05  2
+ eth1  192.168.1.10  239.2.2.2  J,RegP  00:00:57  --:--:--   00:00:43  00:02:59  2
+```
+
+`RegP` is register-prune: `r2` sent a Register-Stop, so `r1` sends packets natively and no longer
+wraps them. `RSTimer` is the Register-Suppression Timer: five seconds before it expires, `r1` sends
+a Null-Register to ask whether the RP still wants them stopped. (In our run the first registers took about a minute to get through:
+`r1` had built its `(S,G)` state before Task 1 gave it an RP.)
+
 ## Check your understanding
 
 1. A router receives a multicast packet from `192.168.1.10` on `eth1`, while its unicast routing table
@@ -736,7 +859,7 @@ choices:
 - `mcast-pim-ssm`: building RP-free `(S,G)` trees in IPv4 and IPv6, customising the SSM prefix list, and
   verifying that a rogue sender is dropped.
 - `mcast-anycast-rp-msdp`: making the ASM rendezvous point redundant across multiple routers.
-- `mcast-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `mcast-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 

@@ -87,7 +87,8 @@ In EVPN, the set of links connecting a multihomed server (or access switch) to t
 
 ```figure
 type: header
-title: Ethernet Segment Identifier, Type 0 (RFC 7432 §5)
+title: Ethernet Segment Identifier, Type 0
+note: "Layout from RFC 7432 §5."
 fields:
   - {name: ESI Type, bits: 8, value: "0x00", about: "How the value was made: 0 means an operator-configured value"}
   - {name: Operator-assigned Value, bytes: 9, highlight: true, about: "Any 9 bytes the operator picks; the same on every leaf attached to the server"}
@@ -157,7 +158,8 @@ Each multihomed leaf also originates **Route Type 1** in two distinct flavors, b
 
 ```figure
 type: header
-title: EVPN Route Type 1, Ethernet Auto-discovery (RFC 7432 §7.1)
+title: EVPN Route Type 1, Ethernet Auto-discovery
+note: "Layout from RFC 7432 §7.1."
 fields:
   - {name: Route Type, bits: 8, value: 1, about: "Which kind of EVPN route this is"}
   - {name: Length, bits: 8, value: 25, about: "Size in bytes of the route-specific fields that follow"}
@@ -440,6 +442,80 @@ choices:
     why: "DF election only governs BUM traffic toward the segment; unicast next hops follow Type 1 and Type 2 routes."
 ```
 
+## Seen in a running lab
+
+In `dc-evpn-multihoming-aliasing-mass-withdraw`, `h1` is dual-homed to `leaf1` and `leaf2` over
+`lag1`, and both leaves configure ESI `00:11:11:11:11:11:11:11:11:01` with preference-based DF
+election (`leaf1` preference 200). `leaf1` reports the segment and the election result:
+
+```text
+A:leaf1# show system network-instance ethernet-segments detail
+...
+Name                 : es-h1
+Admin State          : enable              Oper State        : up
+ESI                  : 00:11:11:11:11:11:11:11:11:01
+Multi-homing         : all-active          Oper Multi-homing : all-active
+Interface            : lag1
+...
+ES Activation Timer  : 3
+DF Election          : preference          Oper DF Election  : preference
+...
+DF Candidates
+...
+Network-instances:
+    tenant-a
+     Candidates : 10.255.0.11 (DF), 10.255.0.12
+     Interface : lag1.0
+...
+A:leaf1# show network-instance default protocols bgp routes evpn route-type 4 detail
+...
+Route Distinguisher: 10.255.0.12:0
+ESI                : 00:11:11:11:11:11:11:11:11:01
+Originating Router : 10.255.0.12
+...
+    Communities       : [df-election::DF-Type:Preference/DP:0/DF-Preference:100/AC:1, target:11:11:11:11:11:11]
+...
+```
+
+`ES Activation Timer : 3` is SR Linux's per-segment activation timer, 3 seconds by default in its
+YANG (Yet Another Next Generation) data model, the same length as the RFC's DF Wait timer. The candidate list holds both
+VTEPs, and `10.255.0.11` (`leaf1`) is DF because its preference 200 beats the 100 that `leaf2`
+advertises in its Type 4 route's DF Election community. Its other community, `target:11:11:11:11:11:11`, is the
+ES-Import RT; SR Linux built it from bytes 1–6 of the ESI.
+
+On remote `leaf3` (no Type 4 routes, as expected), the Type 1 routes and the MAC table show
+aliasing:
+
+```text
+A:leaf3# show network-instance default protocols bgp routes evpn route-type 1 summary
+...
+| u*>    | 10.255.0.11:10                 | 00:11:11:11:11:11:11:11:11:01  | 0          | 10.255.0.1                     | 0      | 10.255.0.11                    | 10010                          |
+| *      | 10.255.0.11:10                 | 00:11:11:11:11:11:11:11:11:01  | 0          | 10.255.0.2                     | 0      | 10.255.0.11                    | 10010                          |
+| u*>    | 10.255.0.11:10                 | 00:11:11:11:11:11:11:11:11:01  | 4294967295 | 10.255.0.1                     | 0      | 10.255.0.11                    | -                              |
+| *      | 10.255.0.11:10                 | 00:11:11:11:11:11:11:11:11:01  | 4294967295 | 10.255.0.2                     | 0      | 10.255.0.11                    | -                              |
+| u*>    | 10.255.0.12:10                 | 00:11:11:11:11:11:11:11:11:01  | 0          | 10.255.0.1                     | 0      | 10.255.0.12                    | 10010                          |
+...
+| u*>    | 10.255.0.12:10                 | 00:11:11:11:11:11:11:11:11:01  | 4294967295 | 10.255.0.1                     | 0      | 10.255.0.12                    | -                              |
+...
+A:leaf3# show network-instance tenant-a bridge-table mac-table all
+...
+| AA:C1:AB:7F:14:9E  | vxlan-interface:vxlan1.10                               | 8418278931 | evpn            | true    | N/A    | 2026-12-09T04:37:06.000Z                                |
+|                    | esi:00:11:11:11:11:11:11:11:11:01                       |            |                 |         |        |                                                         |
+...
+A:leaf3# show tunnel-interface vxlan1 vxlan-interface 10 bridge-table unicast-destinations destination
+...
+| 00:11:11:11:11:11:11:11:11:01 | 8418278931        | 8418278931 | 10.255.0.11  | 10010      | up                 | 1(1/0)                      |
+|                               |                   | 8418278929 | 10.255.0.12  | 10010      | up                 |                             |
+...
+```
+
+Each leaf sends two kinds of Type 1 route: per-EVI (Tag-ID `0`, with the VNI `10010` as label) and
+per-ES (Tag-ID `4294967295`, which is `0xFFFFFFFF`, the `MAX-ET` value). `leaf3` hears each one
+through both route reflectors. `h1`'s MAC points at the ESI, not at a VTEP, and the ESI resolves
+to both `10.255.0.11` and `10.255.0.12`: that is aliasing, both leaves used for `h1` even if only one
+of them advertised the MAC. If one leaf's per-ES route is withdrawn, its VTEP leaves this list for
+every MAC on the segment at once, which is mass withdraw.
+
 ## What goes wrong and how you'd see it
 
 | Symptom | Likely cause | What to check |
@@ -489,7 +565,7 @@ choices:
 - `dc-evpn-multihoming-esi-type-4-type-1`: binding `es-h1` to a 10-byte ESI and inspecting Route Type 4 and Route Type 1.
 - `dc-evpn-multihoming-df-election`: configuring RFC 9785 preference-based DF election (`200` vs `100`) and inspecting DF candidates.
 - `dc-evpn-multihoming-aliasing-mass-withdraw`: enabling `ecmp 2` aliasing on `leaf3` and running a Mass Withdraw failover drill.
-- `dc-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `dc-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 

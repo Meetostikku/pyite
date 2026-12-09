@@ -174,7 +174,84 @@ A probe run while writing this lab, with `ping -D -O` to timestamp each request:
 
 ### What happened
 
-41 echo requests got no reply, from sequence 41 to 81: 2.05 seconds without traffic. That is the SPF delay plus a little for flooding and installing routes. The two "errors" are Internet Control Message Protocol (ICMP) error messages that came back instead of replies, most likely destination unreachable from `r1` in the moment after the carrier loss. Tuning the SPF delay down to 50 ms would shrink the gap, but not to zero, and on a large network a fast SPF on every flap is its own danger. That is why providers want a repair that doesn't wait for SPF at all.
+41 echo requests got no reply, from sequence 41 to 81: 2.05 seconds without traffic. That is the SPF delay plus a little for flooding and installing routes. The two "errors" are Internet Control Message Protocol (ICMP) error messages that came back instead of replies. A second run printed them: `From 192.168.1.1 icmp_seq=62 Destination Net Unreachable`, and the same for 63. For a moment after the carrier loss `r1`'s route via `eth1` was gone and the new one not yet computed, so `r1` itself answered. Tuning the SPF delay down to 50 ms would shrink the gap, but not to zero, and on a large network a fast SPF on every flap is its own danger. That is why providers want a repair that doesn't wait for SPF at all.
+
+You can watch the wait itself. Run this on `r1` while the cut is fresh, once within a second and
+again a few seconds later:
+
+```on:r1
+show isis spf-delay-ietf
+```
+
+```text
+    SPF delay status: Pending, due in 1534 msec
+    Current state:     SHORT_WAIT
+    First event:       UTC Tue 2026-12-08 15:21:13.632600
+    Last event:        UTC Tue 2026-12-08 15:21:13.639731
+```
+
+```text
+    SPF delay status: Not scheduled
+    Current state:     LONG_WAIT
+```
+
+(Other lines cut.) Before the cut the state was `QUIET` with `Init timer: 2000 msec`. The first
+event, `r1`'s own LSP change, moved it to `SHORT_WAIT` with the SPF run due 2 seconds later: half a
+second on, 1,534 ms were still to go. A second event arrived seven milliseconds after the first, and it joined the same pending run
+instead of starting another. Once `TimeToLearn` (500 ms) had passed with the state still busy, it moved on to
+`LONG_WAIT`, the RFC 8405 state for an unstable network; it returns to `QUIET` after the 10-second
+`Holddown` with no new events. Afterwards `show ip route 192.168.2.0/24` reads `metric 60`, `via
+10.0.6.0, eth2, label 26`: the long way, with `r6`'s label. Timestamps are per run.
+
+```show
+title: "Part 1: the probe across the cut"
+text: Simulated, Part 1. Sequence numbers and times from one run of the probe; yours will differ by a few packets.
+tables:
+  "h1: probe (50 ms apart)":
+    columns: [what, seq]
+    rows:
+      - [last reply before the cut, "61"]
+  "r1: SPF back-off":
+    columns: [state, SPF]
+    rows:
+      - [QUIET, "not scheduled"]
+start:
+  ports: {r1:eth1: {text: "primary", tone: ok}}
+simulate:
+  - caption: "Echo requests every 50 ms take the direct r1–r2 link. Replies 1 to 61 come back."
+    send:
+      - {path: [h1, r1, r2, h2], label: "echo", color: "#e8590c"}
+  - caption: "The cable is pulled. r1 loses its route via eth1 at once and, with nothing computed yet, answers h1 itself: Destination Net Unreachable for seq 62 and 63, the two errors."
+    links: {r1:eth1: down}
+    ports: {r1:eth1: {text: "down", tone: bad}}
+    send:
+      - {from: h1, to: r1, label: "echo 62", color: "#e8590c"}
+      - {from: r1, to: h1, label: "Net Unreachable", color: "#c92a2a", at: 0.7, pdu: {proto: ICMP, Type: "3 (unreachable)", Code: "0 (net)", Source: 192.168.1.1}, tag: [Code]}
+    tables: {"h1: probe (50 ms apart)": {set: [[errors, "62, 63"]]}}
+  - caption: "The topology change starts r1's back-off: SHORT_WAIT, SPF due in 2,000 ms. A second event 7 ms later (LSPs keep arriving round the ring) joins the same run."
+    send:
+      - {path: [r2, r3, r4, r5, r6, r1], label: "LSPs", color: "#1c7ed6"}
+    tables: {"r1: SPF back-off": {set: [[SHORT_WAIT, "due in 2,000 ms"]]}}
+  - caption: "For about 1.8 more seconds every request is dropped silently: 'no answer yet' for seq 64 to 99."
+    send:
+      - {from: h1, to: r1, label: "echo 64…99", color: "#e8590c", drop: "no route"}
+    tables: {"h1: probe (50 ms apart)": {set: [[no answer, "62 … 99"]]}, "r1: SPF back-off": {set: [[LONG_WAIT, "ran once"]]}}
+  - caption: "SPF runs. r1 installs 192.168.2.0/24 via r6 with label 26, metric 60, and replies return from seq 100 on: 200 sent, 162 received, 19% loss."
+    ports: {r1:eth2: {text: "new primary", tone: ok}}
+    send:
+      - {path: [h1, r1, r6, r5, r4, r3, r2, h2], label: "echo · label 26", color: "#2b8a3e"}
+    tables: {"h1: probe (50 ms apart)": {set: [[first reply after, "100"]]}}
+```
+
+```show
+title: The probe moving to the long way round
+text: Live. Start the probe, then pull the r1–r2 link; labelled echo requests appear on r1–r6 once SPF has run, about 2 s after the cut.
+live:
+  link: r1:eth2
+  filter: mpls
+  label: "echo · via r6"
+  color: "#2b8a3e"
+```
 
 ```quiz
 question: "In the probe, which phase took most of the 2 seconds of outage?"
@@ -309,4 +386,5 @@ labctl check mpls-isis-rlfa-lfa-gap
 - [RFC 6571](https://www.rfc-editor.org/rfc/rfc6571): Loop-Free Alternate (LFA) Applicability in Service Provider (SP) Networks, coverage on rings (Part 2)
 - [RFC 8405](https://www.rfc-editor.org/rfc/rfc8405): SPF back-off delay algorithm for link-state IGPs, the `spf-delay-ietf` timers (Scenario, Part 1)
 - [FRR IS-IS documentation](https://docs.frrouting.org/en/latest/isisd.html): `isis fast-reroute lfa`, `show isis fast-reroute summary` (Part 2)
+- Live output from this lab (FRR 10.4): a second probe run with its Destination Net Unreachable errors and sequence numbers, `show isis spf-delay-ietf` during the wait, `r1`'s route after convergence
 - [RFC 8405 §5–6](https://www.rfc-editor.org/rfc/rfc8405#section-6): QUIET, SHORT_WAIT and LONG_WAIT states, and the suggested default values (Going deeper)

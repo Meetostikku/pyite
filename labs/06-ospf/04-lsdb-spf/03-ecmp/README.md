@@ -7,7 +7,7 @@ In the last lab you aligned Open Shortest Path First (OSPF) costs across the Are
 | Node | Platform | Default ECMP | Target `max-ecmp-paths` | Equal-Cost Next Hops |
 |------|----------|--------------|-------------------------|----------------------|
 | `r1` | SR Linux | `1` | `2` | `10.0.1.1` (`e1-1.0`), `10.0.2.1` (`e1-2.0`) → `r4` |
-| `r3` | SR Linux | `1` | `2` | parallel paths when tied |
+| `r3` | SR Linux | `1` | `2` | none: no destination ties from `r3` in this diamond |
 | `r4` | FRR | `64` | default (`64`) | `10.0.3.0` (`eth1`), `10.0.4.1` (`eth2`) → `r1` |
 
 ## Concepts for this lab
@@ -16,10 +16,21 @@ In `ospf-lsdb-spf-spf-costs` you aligned link costs so both north (`r1–r2–r4
 
 ### SPF parent tracking vs FIB programming
 
-Request for Comments (RFC) 2328 §16.1 requires SPF to record **every** equal-cost parent next hop when two paths tie on total cost. However, SPF only builds OSPF's internal Routing Information Base (RIB); how many of those parallel next hops are programmed into the router's **Forwarding Information Base (FIB)** is a local implementation limit:
+In Request for Comments (RFC) 2328's SPF algorithm (§16.1, step 2(d)), when a second path reaches a vertex at exactly the same total cost as the one already found, the next hops of the new path "should be added" to the ones already recorded. So a tie doesn't pick a winner: it grows the set. RFC 2328 §16.8 then leaves the size of that set to the implementation: "There is no requirement that a router running OSPF keep track of all possible equal-cost routes", and a router "may choose to keep only a fixed number". How many are programmed into the router's **Forwarding Information Base (FIB)**, the table the forwarding engine reads, is a local limit:
 
-- **FRR 10.4** installs equal-cost OSPF next hops automatically (up to `64` paths), so `r4` immediately forwarded across both `eth1` and `eth2`.
-- **SR Linux 25.10** defaults to **`max-ecmp-paths 1`**, installing only a single best next hop (`10.0.1.1`) and leaving the equal-cost south path (`10.0.2.1`) idle until you raise the cap.
+- **FRR 10.4** installs equal-cost OSPF next hops without any configuration. `show zebra` on `r4` reports `ECMP Maximum 64`, the most this build can install for one route.
+- **SR Linux 25.10** defaults to **`max-ecmp-paths 1`** (`info from state network-instance default protocols ospf instance main max-ecmp-paths` on `r1` reads `1` at the start), installing only a single next hop (`10.0.1.1`) and leaving the equal-cost south path (`10.0.2.1`) idle until you raise the cap.
+
+At the start of this lab, `r4` shows both next hops:
+
+```text
+Routing entry for 10.255.0.1/32
+  Known via "ospf", distance 110, metric 30, best
+  * 10.0.3.0, via eth1, weight 1
+  * 10.0.4.1, via eth2, weight 1
+```
+
+If you look within the first minute, `r4` shows only `10.0.3.0`. The south path crosses the `r3`–`r4` broadcast segment, and on a broadcast network a router waits before electing a Designated Router (DR). That Wait Timer is RouterDeadInterval long (RFC 2328 §9), 40 seconds here, so the adjacency on `eth2` reaches `Full` and the second path appears about 50 seconds after the lab starts. `r1` and `r4` reach each other at cost 30 both ways: north is 10 + 20 (`r1`–`r2`, then `r2`–`r4`), south is 15 + 15 (`r1`–`r3`, then `r3`–`r4`).
 
 Step through where the second path goes missing on `r1` today:
 
@@ -48,7 +59,7 @@ simulate:
     tables: {"Next hops, cost 30": {set: [[r1, "10.0.1.1, 10.0.2.1", "10.0.1.1 only"]]}}
 ```
 
-Because ECMP only changes how many already-computed SPF next hops are installed locally, raising `max-ecmp-paths` floods **zero** Link-State Advertisements (LSAs) and leaves the Link-State Database (LSDB) untouched.
+Because ECMP only changes how many equal-cost next hops are installed locally, raising `max-ecmp-paths` floods **zero** Link-State Advertisements (LSAs) and leaves the Link-State Database (LSDB) untouched.
 
 ```mermaid
 flowchart LR
@@ -61,9 +72,11 @@ flowchart LR
 
 Once two equal-cost next hops sit in the FIB, the forwarding engine must pick one for each packet. Sending packets round-robin (packet 1 north, packet 2 south) would look balanced, but if the south path is even 2 milliseconds slower, packets of a single TCP connection arrive out of order — triggering duplicate acknowledgments, false fast-retransmits, and a collapse in throughput.
 
-Instead, routers hash the **5-tuple** — Source Internet Protocol (IP) address, Destination IP address, IP Protocol, Source Port, and Destination Port — into a bucket that maps to one next hop. For example, a web session from `10.1.1.1:50000 → 10.2.2.2:443` always hashes to the north path, while a second connection from `10.1.1.1:50001 → 10.2.2.2:443` hashes to the south path. Every flow stays strictly in order, while aggregate traffic spreads across both paths.
+Instead, routers hash the **5-tuple** — Source Internet Protocol (IP) address, Destination IP address, IP Protocol, Source Port, and Destination Port — into a bucket that maps to one next hop. A web session from `10.1.1.1:50000` to `10.2.2.2:443` might hash to the north path, and a second connection from source port `50001` to the south path; whichever it is, every packet of one connection gets the same answer. Every flow stays strictly in order, while aggregate traffic spreads across both paths.
 
-Which fields go into the hash is a forwarding-plane setting, and the defaults differ. The Linux kernel that forwards for FRR on `r4` hashes IPv4 on **source and destination address only** by default (`net.ipv4.fib_multipath_hash_policy = 0`); policy `1` adds protocol and ports. So on `r4`, two TCP connections between the same pair of hosts take the same path unless the policy is changed, while connections from different hosts spread out. SR Linux hashes with its own configurable hash options. OSPF has no say in any of this: it only hands the FIB a set of equal next hops.
+Which fields go into the hash is a forwarding-plane setting, and the defaults differ. The Linux kernel that forwards for FRR on `r4` hashes IPv4 on **source and destination address only** by default (`sysctl net.ipv4.fib_multipath_hash_policy` on `r4` reads `0`); policy `1` adds protocol and ports. You can ask the kernel which way it would send a packet with `ip route get`. On `r4`, sixteen made-up sources `10.9.9.1` to `10.9.9.16`, as if arriving on `eth2`, split 10 to `eth1` and 6 to `eth2`. Eight TCP connections from `r4`'s own loopback, source ports `40001` to `40008`, all went to `eth2`: under policy `0` the ports don't count. With the policy set to `1` for a moment, the same eight split 6 to `eth1` and 2 to `eth2`. Neither split is even; a hash spreads flows well only when there are many of them.
+
+SR Linux hashes with its own options. `info from state system load-balancing` on `r1` shows the defaults: source and destination address, protocol, source and destination port, virtual LAN (VLAN) tag and Multiprotocol Label Switching (MPLS) label stack all `true`, IPv6 flow label `false`, and `hash-seed 0`. OSPF has no say in any of this: it only hands the FIB a set of equal next hops.
 
 Compare spraying packets with hashing flows:
 
@@ -92,21 +105,24 @@ simulate:
 
 ### Reading SR Linux and FRR multipath route output
 
-In SR Linux `show network-instance default route-table ipv4-unicast prefix 10.255.0.4/32`, `ospfv2` is the protocol, `True` means the route is active in the FIB, `30` is the OSPF metric, `10` is SR Linux's internal OSPF route preference, and each indented `Next-hop` / `Interface` line (`10.0.1.1` on `ethernet-1/1.0`, `10.0.2.1` on `ethernet-1/2.0`) is an active ECMP path. On FRR, `show ip route 10.255.0.1/32` marks active installed next hops with `*` next to each `via <next-hop>, <interface>` line.
+In SR Linux `show network-instance default route-table ipv4-unicast prefix 10.255.0.4/32`, `ospfv2` is the protocol, `True` means the route is active in the FIB, `30` is the OSPF metric, `10` is SR Linux's OSPF route preference (`preference 10` in the OSPF instance state), and the `Next-hop` column lists every active ECMP next hop, each followed by `(direct)`, with the `Next-hop Interface` column listing their interfaces in the same order (`10.0.1.1` on `ethernet-1/1.0`, `10.0.2.1` on `ethernet-1/2.0`). On FRR, `show ip route 10.255.0.1/32` marks active installed next hops with `*` next to each `via <next-hop>, <interface>` line.
 
 <details class="deeper"><summary>Going deeper: how the hash picks a path, and what breaks in production</summary>
 
 **From hash to next hop.** The router computes a hash of the chosen header fields and maps it to one
 of the N next hops. The naive mapping is *modulo-N*: `hash mod N`. Its weakness shows when a path
 fails: N changes, almost every flow is remapped, and even flows on the healthy paths move (and may
-reorder briefly). RFC 2992 analyses a widely used alternative, **hash-threshold**: the hash
-space is cut into N equal regions, one per next hop, so removing one next hop disturbs only the flows
-on it and the neighboring region boundaries. Newer hardware and Linux "resilient" next-hop groups go
-further, with a fixed table of buckets so only the failed path's flows move.
+reorder briefly). RFC 2992 works out the numbers: modulo-N moves (N-1)/N of all flows when a next
+hop is added or removed. Its alternative, **hash-threshold**, cuts the hash space into N equal
+regions, one per next hop; when one goes, the others grow and shift to fill the space, which moves
+between 1/4 and 1/2 of the flows depending on which region was removed. Newer hardware and Linux
+"resilient" next-hop groups go further, with a fixed table of buckets so only the failed path's
+flows move.
 
 **Polarization.** If every router in a chain uses the same hash function on the same fields, the
 second router receives only flows that already hashed one way, and hashes them all the same way
-again: half its paths sit idle. Vendors add a per-router seed to the hash to break this.
+again: half its paths sit idle. Vendors add a per-router seed to the hash to break this; on SR
+Linux it is `system load-balancing hash-options hash-seed`, `0` on every router in this lab.
 
 **Elephant flows.** Per-flow hashing balances *flows*, not bytes. One backup job of 8 Gbit/s on a
 pair of 10 Gbit/s links leaves one link nearly full and the other light, whatever the cap says.
@@ -115,10 +131,11 @@ pair of 10 Gbit/s links leaves one link nearly full and the other light, whateve
 onto it, so pings from one source may all succeed while a customer's application fails. Testing
 every path means varying the hashed fields (for example the source port of a probe).
 
-**The cap in OSPF terms.** RFC 2328 §16.1 keeps every equal-cost next hop; it sets no maximum and
-says nothing about how to split traffic. `max-ecmp-paths` (SR Linux) and `maximum-paths` (FRR, capped by the
-compile-time `MULTIPATH_NUM`: 64 in the official FRR container image these labs build on, 16 if FRR is
-built without `--enable-multipath`) only limit how many of them are installed.
+**The cap in OSPF terms.** RFC 2328 §16.1 adds every equal-cost next hop it finds, and §16.8 lets an
+implementation keep only a fixed number; the RFC says nothing about how to split traffic between them.
+`max-ecmp-paths` (SR Linux) and `maximum-paths` (FRR, capped by the compile-time `MULTIPATH_NUM`,
+reported as `ECMP Maximum` by `show zebra`: 64 in the FRR container image these labs build on, 16 if
+FRR is built without `--enable-multipath`) limit how many of them are installed.
 
 </details>
 
@@ -166,16 +183,32 @@ show network-instance default route-table ipv4-unicast prefix 10.255.104.4/32
 show ip route 10.255.0.1/32
 ```
 
-`r1` now installs **both** equal-cost next hops (`10.0.1.1` on `ethernet-1/1.0` and `10.0.2.1` on `ethernet-1/2.0`) at `Metric 30`:
+`r1` now installs **both** equal-cost next hops (`10.0.1.1` on `ethernet-1/1.0` and `10.0.2.1` on `ethernet-1/2.0`) at metric `30`. In the table, read the next hops down their own column; the interfaces are listed in theirs, in the same order:
 
 ```text
-| 10.255.0.4/32   | 0 | ospfv2 | ospf_mgr | True | default | 30 | 10 | 10.0.1.1 (direct) | ethernet-1/1.0 |
-|                 |   |        |          |      |         |    |    | 10.0.2.1 (direct) | ethernet-1/2.0 |
+| 10.255.0.4/32  | 0 | ospfv2 | ospf_mgr | True | default | 30 | 10 | 10.0.1.1  | ethernet-1/1.0 |
+|                |   |        |          |      |         |    |    | (direct)  | ethernet-1/2.0 |
+|                |   |        |          |      |         |    |    | 10.0.2.1  |                |
+|                |   |        |          |      |         |    |    | (direct)  |                |
+```
+
+The route table summary (`show network-instance default route-table ipv4-unicast summary`) counts them: `IPv4 prefixes with active ECMP routes: 2` on `r1`, for `10.255.0.4/32` and `10.255.104.4/32`. On `r3` it stays `0` even with the cap at `2`: from `r3` nothing ties. Its best way to `r2` costs 25 through `r1`, against 35 through `r4`.
+
+Which path does a flow take? We pinged each of `r4`'s loopbacks 20 times from `r1` and read `out-unicast-packets` on both interfaces before and after. The pings to `10.255.0.4` all left on `ethernet-1/1` (north), and those to `10.255.104.4` all on `ethernet-1/2` (south): two flows with different destinations, one per path, each kept together. Ten more of each with the Tests panel's command, sourced from `10.255.0.1`, split the same way.
+
+```show
+title: r1's south path
+text: Live. Keep this card active and run the Tests panel ping to 10.255.104.4; its echo requests cross r1's e1-2 to r3. Pings to 10.255.0.4 don't, because they hash north.
+live:
+  link: r1:e1-2
+  filter: icmp
+  label: ICMP
+  color: "#2b8a3e"
 ```
 
 ### What happened
 
-Raising `max-ecmp-paths` from `1` to `2` caused zero LSA flooding and zero Link-State Database (LSDB) changes. `r1`'s SPF had already computed both equal-cost next hops in the previous lab; raising the cap simply let SR Linux program both into its FIB, matching FRR.
+Raising `max-ecmp-paths` from `1` to `2` caused zero LSA flooding and zero Link-State Database (LSDB) changes. We compared `show ip ospf database` on `r2` before and after both commits: every LSA had the same sequence number and checksum (`r1`'s Router-LSA stayed `0x8000000a`); only the ages had grown. On `r1` itself, the counter `new-lsas-originated` stayed at `2`, while `spf full-spf-runs` went from `7` to `8`: SR Linux reran SPF on its own database to apply the new cap, and programmed both next hops into its FIB, matching FRR.
 
 Step through two flows crossing the diamond before and after Task 1:
 
@@ -207,10 +240,10 @@ simulate:
 question: "Before Task 1, `r1`'s SPF had two equal-cost next hops for `10.255.0.4/32`. Why did it forward on only one?"
 choices:
   - text: "The south path wasn't really equal; it cost more"
-    why: "Both cost exactly 30 after the previous lab. SPF kept both next hops."
+    why: "Both cost exactly 30 after the previous lab: 10 + 20 north, 15 + 15 south."
   - text: "SR Linux's `max-ecmp-paths 1` let only one next hop into the FIB"
     correct: true
-    why: "SPF computes every equal-cost next hop; how many are installed for forwarding is a local cap, 1 by default on SR Linux."
+    why: "Both paths are in the database at the same cost; how many next hops are installed for forwarding is a local cap, 1 by default on SR Linux."
   - text: "`r3` hadn't flooded its Router-LSA yet"
     why: "If r3's LSA were missing, SPF wouldn't have found the south path at all. It did, so the database was complete."
 ```
@@ -260,9 +293,10 @@ labctl check ospf-lsdb-spf-ecmp
 
 ## Reference
 
-- [RFC 2328 §16.1](https://www.rfc-editor.org/rfc/rfc2328#section-16.1): Equal-cost parent tracking in Dijkstra's SPF
+- [RFC 2328 §16.1](https://www.rfc-editor.org/rfc/rfc2328#section-16.1): equal-cost next hops added in step 2(d); [§16.8](https://www.rfc-editor.org/rfc/rfc2328#section-16.8): no requirement to keep them all; §9: the Wait Timer
+- Live output from this lab (SR Linux 25.10.1, FRR 10.4.1): r4's next hops and `show zebra`, `ip route get` splits under hash policy 0 and 1, r1's hash options, LSDB sequence numbers before and after, SPF and LSA counters, ECMP route counts, and the ping counters per interface
 - [FRR installation guide, `--enable-multipath`](https://docs.frrouting.org/en/latest/installation.html) and [FRR `alpine/APKBUILD.in`](https://github.com/FRRouting/frr/blob/stable/10.4/alpine/APKBUILD.in): ECMP width fixed at build time (16 by default, 64 in the container build)
-- [RFC 2991](https://www.rfc-editor.org/rfc/rfc2991) and [RFC 2992](https://www.rfc-editor.org/rfc/rfc2992): multipath issues, per-flow hashing and the hash-threshold method
+- [RFC 2991](https://www.rfc-editor.org/rfc/rfc2991) and [RFC 2992](https://www.rfc-editor.org/rfc/rfc2992): multipath issues, per-flow hashing, and (RFC 2992 §2.2, §3) the disruption of hash-threshold and modulo-N
 - [Linux kernel ip-sysctl, `fib_multipath_hash_policy`](https://docs.kernel.org/networking/ip-sysctl.html): default Layer 3 hash for IPv4 multipath routes
 - [Nokia SR Linux 25.10 OSPF Configuration Guide](https://documentation.nokia.com/srlinux/): `max-ecmp-paths`
 - [Nokia SR Linux 25.10 YANG, `srl_nokia-ospf.yang`](https://github.com/nokia/srlinux-yang-models/blob/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-ospf.yang): `max-ecmp-paths` default `1`

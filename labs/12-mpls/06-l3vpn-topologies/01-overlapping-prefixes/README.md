@@ -39,6 +39,20 @@ flowchart LR
   c2["pe1 VRF cust-b<br/>192.168.1.0/24"] -->|"RD 10.255.0.1:200<br/>RT 65000:200 · L81"| bgp
 ```
 
+The RD is the first 8 bytes of every VPN-IPv4 address BGP carries. `10.255.0.1:200` is a Type 1 RD,
+an IP address and a 2-byte number:
+
+```figure
+type: header
+title: "VPN-IPv4 address: cust-b's 192.168.1.0 from pe1"
+note: "Layout from RFC 4364 §4.2."
+fields:
+  - {name: RD Type, bits: 16, value: 1, about: "Type 1: an IPv4 address and a 2-byte number follow"}
+  - {name: Administrator, bits: 32, value: 10.255.0.1, about: "pe1's loopback"}
+  - {name: Assigned Number, short: Number, bits: 16, value: 200, highlight: true, about: "Chosen per VRF on pe1: 200 for cust-b, 100 for corp"}
+  - {name: IPv4 prefix, bits: 32, value: 192.168.1.0, about: "The customer's own address, identical in both VRFs"}
+```
+
 ```show
 title: "Two 192.168.1.0/24s on one PE, kept apart three ways"
 text: Simulated, with this lab's values after Task 1.
@@ -166,7 +180,135 @@ ping -c 3 192.168.20.10
 
 `pe1` exported `192.168.1.0/24` from VRF `cust-b` with RD `10.255.0.1:200`, RT `65000:200`, and a per-VRF BGP label of its own (`144 BGP cust-b` in `show mpls table` on `pe1`). `corp` has no BGP instance at all yet, so nothing of `corp`'s reaches the VPNv4 table. `pe2`'s `vrf cust-b` matched `RT:65000:200` and installed `192.168.1.0/24` with a two-label stack pointing back to `pe1`'s `cust-b` label — while `pe1`'s `vrf corp` (`h1`, also `192.168.1.10`) stayed completely isolated.
 
-> **Think about it:** If an operator accidentally configured `rd vpn export 10.255.0.1:100` on **both** `corp` and `cust-b` on `pe1`, what would happen inside `pe1`'s VPNv4 table when both VRFs export `192.168.1.0/24`?
+Here is that route on `pe1`, and the label that goes with it:
+
+```on:pe1
+show bgp ipv4 vpn 192.168.1.0/24
+show mpls table
+```
+
+```text
+BGP routing table entry for 10.255.0.1:200:192.168.1.0/24, version 1
+Paths: (1 available, best #1)
+  Advertised to peers:
+  10.255.0.3 10.255.0.4
+  Local
+    0.0.0.0 from 0.0.0.0 (10.255.0.1) vrf cust-b(3) announce-nh-self
+      Origin incomplete, metric 0, weight 32768, valid, sourced, local, best (First path received)
+      Extended Community: RT:65000:200
+      Remote label: 144
+ Inbound Label  Type  Nexthop   Outbound Label
+ -----------------------------------------------
+ 16             LDP   10.0.1.1  implicit-null
+ 17             LDP   10.0.1.1  17
+ 18             LDP   10.0.1.1  18
+ 144            BGP   cust-b    -
+```
+
+(Some lines cut.) The entry's key is the whole VPN-IPv4 prefix, RD first: `10.255.0.1:200:192.168.1.0/24`.
+`vrf cust-b(3)` says which VRF it came from, `RT:65000:200` is what `pe2` and `pe3` import on, and
+`Remote label: 144` is the label `pe1` asks everyone to put on packets for it. In `pe1`'s MPLS
+table, inbound label `144` has no outbound label: it points at the VRF `cust-b` itself. The kernel
+holds the same as `144 dev cust-b proto bgp` in `ip -f mpls route`. Label values are allocated
+per run and per router; in our run `pe2` also picked `144` for its own `cust-b`, a coincidence, since
+each PE's labels mean something only to that PE.
+
+`pe2` installs the route with both labels, the LDP label towards `pe1` outside the VPN label:
+
+```on:pe2
+show ip route vrf cust-b
+```
+
+```text
+B>  192.168.1.0/24 [200/0] via 10.255.0.1 (vrf default) (recursive), label 144, weight 1, 00:00:16
+  *                          via 10.0.2.0, eth1 (vrf default), label 16/144, weight 1, 00:00:16
+C>* 192.168.20.0/24 is directly connected, eth3, weight 1, 00:00:55
+```
+
+A capture on the core links during `h3`'s ping shows the stack shrink on the way:
+
+```text
+pe1 eth1 → p1 (request):  MPLS (label 17, tc 0, ttl 63) (label 144, tc 0, [S], ttl 63) 192.168.1.10 > 192.168.20.10: ICMP echo request
+p1 → pe2 eth1 (request):  MPLS (label 144, tc 0, [S], ttl 63) 192.168.1.10 > 192.168.20.10: ICMP echo request
+pe2 eth1 → p1 (reply):    MPLS (label 16, tc 0, ttl 63) (label 144, tc 0, [S], ttl 63) 192.168.20.10 > 192.168.1.10: ICMP echo reply
+p1 → pe1 eth1 (reply):    MPLS (label 144, tc 0, [S], ttl 63) 192.168.20.10 > 192.168.1.10: ICMP echo reply
+```
+
+`[S]` marks the bottom of the stack. `p1` popped the outer LDP label (penultimate hop popping), so
+each PE received only its own VPN label, `144`, and its MPLS table sent the packet into `cust-b`.
+
+```figure
+type: stack
+title: h4's reply to 192.168.1.10, hop by hop
+layers:
+  - {name: LDP label, bytes: 4}
+  - {name: VPN label, bytes: 4}
+  - {name: IPv4, bytes: 20}
+hops:
+  - {at: "h4 → pe2", values: {IPv4: "→ 192.168.1.10"}, drop: [LDP label, VPN label]}
+  - {at: "pe2 → p1", values: {LDP label: "16", VPN label: "144 (pe1 cust-b)", IPv4: "→ 192.168.1.10"}}
+  - {at: "p1 → pe1", values: {VPN label: "144 (pe1 cust-b)", IPv4: "→ 192.168.1.10"}, drop: [LDP label]}
+  - {at: "pe1 → h3", values: {IPv4: "→ 192.168.1.10"}, drop: [LDP label, VPN label]}
+```
+
+`h1`, the other `192.168.1.10`, gets nowhere: `ping 192.168.20.10` from `h1` prints
+`From 192.168.1.1 icmp_seq=1 Destination Host Unreachable`. `corp` has no route to
+`192.168.20.0/24`, so the lookup in table `100` falls to its `unreachable default` and `pe1`
+answers with an Internet Control Message Protocol (ICMP) error instead of leaking the packet into the main table.
+
+```show
+title: h3's ping on the pe1–p1 link
+text: Live. Ping h4 from h3 while the card is active; requests leave with two labels, replies arrive with one.
+live:
+  link: pe1:eth1
+  filter: mpls
+  label: "MPLS · VPN 144"
+  color: "#e8590c"
+```
+
+**What if both VRFs used the same RD? (the Think about it)** Give `corp` a BGP instance on `pe1`
+with `cust-b`'s RD but its own RT, as an operator copying a config block might:
+
+```on:pe1
+configure terminal
+router bgp 65000 vrf corp
+ bgp router-id 10.255.0.1
+ address-family ipv4 unicast
+  redistribute connected
+  label vpn export auto
+  rd vpn export 10.255.0.1:200
+  rt vpn both 65000:101
+  export vpn
+  import vpn
+ exit-address-family
+end
+show bgp ipv4 vpn 192.168.1.0/24
+```
+
+```text
+BGP routing table entry for 10.255.0.1:200:192.168.1.0/24, version 2
+Paths: (2 available, best #1)
+  Advertised to peers:
+  10.255.0.3 10.255.0.4
+  Local
+    0.0.0.0 from 0.0.0.0 (10.255.0.1) vrf cust-b(3) announce-nh-self
+      Origin incomplete, metric 0, weight 32768, valid, sourced, local, multipath, best (Locally configured route)
+      Extended Community: RT:65000:200
+      Remote label: 144
+  Local
+    0.0.0.0 from 0.0.0.0 (10.255.0.1) vrf corp(2) announce-nh-self
+      Origin incomplete, metric 0, weight 32768, valid, sourced, local, multipath
+      Extended Community: RT:65000:101
+      Remote label: 145
+```
+
+One prefix with two paths: `corp`'s route now has the same 12-byte key as `cust-b`'s, so BGP treats
+them as two ways to reach one destination and picks a best. Only the best is advertised (RFC 4271
+§9.1.3), so `pe2` and `pe3` hear `cust-b`'s path and nothing of `corp`'s: `show bgp ipv4 vpn
+192.168.1.0/24` on `pe2` lists `1 available`, with `RT:65000:200` and label `144`. `corp` got its
+own label (`145`) and its RT is different, but neither matters, because its route never leaves
+`pe1`. Which path wins is down to the tie-break; in our run it was `cust-b`'s. Remove the instance
+again (`no router bgp 65000 vrf corp` in `configure terminal`) before you check the lab.
 
 ```quiz
 question: "What would happen if corp and cust-b on pe1 exported 192.168.1.0/24 with the same RD?"
@@ -215,5 +357,8 @@ labctl check mpls-l3vpn-topologies-overlapping-prefixes
 ## Reference
 
 - [RFC 4364 §4.1–§4.3](https://www.rfc-editor.org/rfc/rfc4364#section-4.1): Overlapping address spaces, Route Distinguishers, and Route Targets
+- [RFC 4364 §4.2](https://www.rfc-editor.org/rfc/rfc4364#section-4.2): RD Type 0, 1 and 2 encodings (the figure)
+- [RFC 4271 §9.1.3](https://www.rfc-editor.org/rfc/rfc4271#section-9.1.3): only the selected best route is advertised (the same-RD what-if)
+- Live output from this lab (FRR 10.4, Linux 6.8 MPLS): `show bgp ipv4 vpn`, `show mpls table`, `ip -f mpls route`, `pe2`'s VRF route, the label captures on the core links, and the same-RD what-if
 - [RFC 4360 §4](https://www.rfc-editor.org/rfc/rfc4360#section-4): Route Target Extended Community (`0x0002`)
 - [FRR 10.4 BGP L3VPN documentation](https://docs.frrouting.org/en/latest/bgp.html#bgp-l3vpn): Multi-VRF `rd vpn export` and `rt vpn`

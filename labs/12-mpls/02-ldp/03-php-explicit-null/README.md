@@ -49,9 +49,9 @@ flowchart TD
 title: "Explicit null keeps the shim to the last hop"
 text: Simulated with this lab's labels after Task 1.
 simulate:
-  - caption: pe2 replaces its implicit-null mappings with explicit null, label 0, for its own prefixes. The session stays up; only the bindings change.
+  - caption: pe2 first withdraws the old label 3 from every prefix at once (a wildcard withdraw), then sends a fresh Label Mapping with label 0 for each of its own prefixes. The session stays up; only the bindings change.
     send:
-      - {from: pe2, to: p2, label: "Label Mapping → 0", color: "#1c7ed6", pdu: {proto: LDP Label Mapping, LDP ID: "10.255.0.4:0", FEC: 192.168.2.0/24, label: "0 (exp-null)"}, new: [label]}
+      - {from: pe2, to: p2, label: "Withdraw 3, Map → 0", color: "#1c7ed6", pdu: {proto: LDP Label Mapping, LDP ID: "10.255.0.4:0", FEC: 192.168.2.0/24, label: "0 (exp-null)"}, new: [label]}
   - caption: p2's LFIB entry changes from pop to "swap 21 for 0". The packet keeps a 4-byte shim, and its TC, on the last link.
     send:
       - {from: p2, to: pe2, label: "[0 TC5] IPv4", color: "#2b8a3e", pdu: {proto: MPLS + IPv4, label: 0, TC: 5, S: 1, frame: 102 bytes}, tag: [label, TC]}
@@ -59,6 +59,30 @@ simulate:
     send:
       - {from: pe2, to: h2, label: "IPv4", color: "#2b8a3e", pdu: {proto: IPv4, destination: 192.168.2.10, queued as: "TC 5"}}
 ```
+
+### What Linux does with label 0
+
+Two facts about the Linux MPLS code (`net/mpls`, kernel 6.8 in this lab) shape what you will see:
+
+- **Label 0 needs no configuration on `pe2`.** When `net.mpls.platform_labels` is set, the kernel pre-installs a route for label `0` that pops the label and hands the IPv4 packet to the loopback device, so the normal IP stack routes it (`af_mpls.c`, the "predefined labels" block). FRR only has to *advertise* `0`; nothing new appears in `pe2`'s own `ip -f mpls route`.
+- **Linux always writes Traffic Class 0.** Both the ingress push (`mpls_iptunnel.c`) and every swap (`af_mpls.c`) call `mpls_entry_encode(label, ttl, 0, bos)`, and that third argument is the TC. So every capture in this lab shows `tc 0` / `Exp: 0`. The lab shows *where* the shim, and its TC field, survives; it cannot show a real voice marking. The TC 5 in the cards above is simulated for that reason.
+
+```figure
+type: stack
+title: h1's echo request after Task 1, hop by hop (TTLs from a live capture)
+layers:
+  - {name: MPLS label, bytes: 4}
+  - {name: IPv4, bytes: 20}
+  - {name: ICMP echo, bytes: 64}
+hops:
+  - {at: "h1 → pe1", values: {IPv4: "TTL 64", ICMP echo: "request"}, drop: [MPLS label]}
+  - {at: "pe1 → p1", values: {MPLS label: "21, TTL 63", IPv4: "TTL 63", ICMP echo: "request"}}
+  - {at: "p1 → p2", values: {MPLS label: "21, TTL 62", IPv4: "TTL 63", ICMP echo: "request"}}
+  - {at: "p2 → pe2", values: {MPLS label: "0, TTL 61", IPv4: "TTL 63", ICMP echo: "request"}}
+  - {at: "pe2 → h2", values: {IPv4: "TTL 59", ICMP echo: "request"}, drop: [MPLS label]}
+```
+
+Notice that the inner IPv4 Time to Live (TTL) stays at `63` across the core: the routers only decrement the label's TTL. When `pe2` pops label `0`, the kernel copies the label's decremented TTL (`60`) into the IPv4 header (`mpls_egress()` in `af_mpls.c`, because `net.mpls.ip_ttl_propagate` defaults to on). The IP stack then forwards the packet to `h2` and takes one more off, so `h2` receives TTL `59`. Under PHP it received `60`: `p2` popped, and `pe2` made only the IP decrement. That second decrement is why the traceroute later in this lab grows by one hop.
 
 <details class="deeper"><summary>Going deeper: DiffServ Pipe models, RFC 4182, and Linux Time to Live (TTL) hops</summary>
 
@@ -112,6 +136,27 @@ simulate:
 
 **Predict:** If you enable Explicit Null only on `pe2` (leaving `pe1` at default PHP), what will `p2`'s `show mpls table` display for `10.255.0.4/32` and `192.168.2.0/24`, and how will frame sizes on `p2–pe2` differ from `pe1–p1`?
 
+Look at the starting point first. On `p2`, `show mpls table` lists both of `pe2`'s prefixes with outbound label `implicit-null`, and the kernel's view (`ip -f mpls route` in a `p2` shell) shows what that means: no outgoing label at all.
+
+```text
+ 19             LDP   10.0.3.1  implicit-null
+ 21             LDP   10.0.3.1  implicit-null
+
+19 via inet 10.0.3.1 dev eth2 proto 193
+21 via inet 10.0.3.1 dev eth2 proto 193
+```
+
+A Capture on `p2–pe2` agrees. `h1`'s echo request crosses that link as a plain 98-byte IPv4 frame with IP TTL `61`. `h2`'s reply goes the other way as a 102-byte MPLS frame, because `pe2` pushes label `20` for `pe1`'s local area network (LAN):
+
+```text
+aa:c1:ab:a3:e8:6d > aa:c1:ab:20:c2:4b, ethertype IPv4 (0x0800), length 98: (tos 0x0, ttl 61, ...)
+    192.168.1.10 > 192.168.2.10: ICMP echo request, id 2861, seq 1, length 64
+aa:c1:ab:20:c2:4b > aa:c1:ab:a3:e8:6d, ethertype MPLS unicast (0x8847), length 102: MPLS (label 20, tc 0, [S], ttl 63)
+    192.168.2.10 > 192.168.1.10: ICMP echo reply, id 2861, seq 1, length 64
+```
+
+The four missing bytes are the shim header that `p2` popped, and with it the Traffic Class field. The traceroutes at this point are both 5 hops (`192.168.1.1`, `*`, `*`, `10.0.3.1`, `192.168.2.10` eastbound).
+
 **Task 1.** Configure `pe2` to advertise IPv4 Explicit Null (`label local advertise explicit-null`) under `mpls ldp` `address-family ipv4`:
 
 ```on:pe2
@@ -143,11 +188,59 @@ show mpls table
  Inbound Label  Type  Nexthop   Outbound Label
  ---------------------------------------------------
  16             LDP   10.0.2.0  implicit-null
- 17             LDP   10.0.2.0  16
+ 17             LDP   10.0.2.0  17
  18             LDP   10.0.2.0  implicit-null
  19             LDP   10.0.3.1  IPv4 Explicit Null
- 20             LDP   10.0.2.0  17
+ 20             LDP   10.0.2.0  19
  21             LDP   10.0.3.1  IPv4 Explicit Null
+```
+
+The binding list on `p2` shows where that came from: for every prefix `pe2` owns, the remote label from `10.255.0.4` is now `exp-null`. Only the `In Use yes` rows reach the LFIB:
+
+```text
+ipv4 10.0.3.0/31          10.255.0.4      imp-null    exp-null          no
+ipv4 10.255.0.4/32        10.255.0.4      19          exp-null         yes
+ipv4 172.20.20.0/24       10.255.0.4      imp-null    exp-null          no
+ipv4 192.168.2.0/24       10.255.0.4      21          exp-null         yes
+```
+
+How did `p2` learn this without the session flapping? A capture of LDP (Transmission Control Protocol (TCP) port 646) on `p2–pe2` at the moment of the change shows three steps:
+
+```show
+title: "What pe2 sent when you typed explicit-null"
+text: Steps from a live capture on p2:eth2 (tcp port 646). Message IDs vary per run.
+simulate:
+  - caption: "pe2 sends two Label Withdraw messages, each with a Wildcard FEC: withdraw label 3 from every prefix it is bound to, then the same for label 0. RFC 5036 §3.5.10.1: a wildcard with a Label TLV withdraws that label from all FECs."
+    send:
+      - {from: pe2, to: p2, label: "Withdraw * label 3", color: "#c92a2a", pdu: {proto: LDP Label Withdraw, LDP ID: "10.255.0.4:0", FEC: "Wildcard", label: 3}, tag: [FEC, label]}
+  - caption: "p2 must answer every Withdraw with a Label Release (RFC 5036 §3.5.11.1), echoing the same wildcard and label. It has now forgotten pe2's old bindings."
+    send:
+      - {from: p2, to: pe2, label: "Release * label 3", color: "#868e96", pdu: {proto: LDP Label Release, LDP ID: "10.255.0.3:0", FEC: "Wildcard", label: 3}}
+  - caption: "pe2 sends one Label Mapping per prefix it owns, all with label 0: 10.0.3.0/31, 10.255.0.4/32, 172.20.20.0/24 (the lab's management network) and 192.168.2.0/24. p2 installs 'swap to 0' for the two it uses."
+    send:
+      - {from: pe2, to: p2, label: "Map 192.168.2.0/24 → 0", color: "#1c7ed6", pdu: {proto: LDP Label Mapping, FEC: 192.168.2.0/24, label: 0}, new: [label]}
+    ports: {p2:eth2: {text: as to 0, tone: ok}}
+```
+
+The decoded Mapping for `pe2`'s LAN, from that capture:
+
+```text
+LDP, Label-Space-ID: 10.255.0.4:0, pdu-length: 33
+  Label Mapping Message (0x0400), length: 23, Message ID: 0x00000033
+    FEC TLV (0x0100), length: 7
+      Prefix FEC (0x02): IPv4 prefix 192.168.2.0/24
+    Generic Label TLV (0x0200), length: 4
+      Label: 0
+```
+
+```show
+title: LDP on p2–pe2
+text: Live. Start the card, then toggle explicit-null on pe2 (add it, or remove it with "no label local advertise explicit-null") and watch the Withdraw, Release and Mapping messages go by.
+live:
+  link: p2:eth2
+  filter: tcp port 646
+  label: "LDP"
+  color: "#1c7ed6"
 ```
 
 Start **Steady ping h1 → h2 (30 s)** in **Tests** and open **Capture** on `p2–pe2` with the **MPLS** preset (`mpls`). Both requests *and* replies are now 102-byte MPLS frames, and the forward request carries Label `0`:
@@ -162,15 +255,76 @@ MultiProtocol Label Switching Header, Label: 0 (IPv4 Explicit-Null), Exp: 0, S: 
 Internet Protocol Version 4, Src: 192.168.1.10, Dst: 192.168.2.10
 ```
 
-Run **Traceroute h1 → h2 (Explicit Null)** and **Traceroute h2 → h1 (PHP)** in **Tests** and compare the Time to Live (TTL) hop counts.
+The same capture at the other links tells the rest: on `p1–p2` the request still carries label `21` with TTL `62`, and on `p2–pe2` it carries label `0` with TTL `61`. The inner IPv4 TTL reads `63` on both, as the stack figure in Concepts showed.
+
+Run **Traceroute h1 → h2 (Explicit Null)** and **Traceroute h2 → h1 (PHP)** in **Tests** and compare the Time to Live (TTL) hop counts. One run gave:
+
+```text
+traceroute to 192.168.2.10 (192.168.2.10), 30 hops max, 60 byte packets
+ 1  192.168.1.1  0.078 ms
+ 2  *
+ 3  *
+ 4  *
+ 5  10.0.3.1  0.032 ms
+ 6  192.168.2.10  0.044 ms
+traceroute to 192.168.1.10 (192.168.1.10), 30 hops max, 60 byte packets
+ 1  192.168.2.1  0.050 ms
+ 2  *
+ 3  *
+ 4  10.0.1.0  0.041 ms
+ 5  192.168.1.10  0.039 ms
+```
+
+| Probe TTL (h1 → h2) | Where it dies | What you see |
+|---|---|---|
+| 1 | `pe1`, an IP decrement | `192.168.1.1` |
+| 2, 3 | `p1`, `p2`: label TTL reaches 1 | `*`: Linux drops expired MPLS frames without an error (`af_mpls.c`: `if (dec.ttl <= 1) goto err;`) |
+| 4 | `pe2`, while it processes label `0` | `*`, the same silent MPLS drop. Before Task 1 this probe reached `pe2` as plain IPv4 and got an answer |
+| 5 | `pe2` again, in IP forwarding after the pop | `10.0.3.1` |
+| 6 | `h2` | `192.168.2.10` |
 
 ### What happened
 
-Enabling `explicit-null` on `pe2` sent updated Label Mapping messages for its local prefixes (`10.255.0.4/32`, `192.168.2.0/24`, `10.0.3.0/31`), replacing `3` with `0` without dropping the LDP session. `p2` updated its LFIB (`21 as to 0 via inet 10.0.3.1 dev eth2`).
+Enabling `explicit-null` on `pe2` sent wildcard Label Withdraws for labels `3` and `0`, which `p2` released, then fresh Label Mappings with label `0` for each of `pe2`'s own prefixes (`10.0.3.0/31`, `10.255.0.4/32`, `172.20.20.0/24`, `192.168.2.0/24`). The LDP session never went down. `p2` updated its LFIB (`21 as to 0 via inet 10.0.3.1 dev eth2`).
 
-On `p2–pe2`, eastbound packets now carry a 4-byte MPLS header (`Label: 0, S: 1`) preserving TC bits all the way to `pe2`, while westbound packets on `pe1–p1` are still popped early by `p1`.
+On `p2–pe2`, eastbound packets now carry a 4-byte MPLS header (`Label: 0, S: 1`) that carries the TC field all the way to `pe2` (always `0` here, because Linux writes `0`), while westbound packets on `pe1–p1` are still popped early by `p1`.
 
-> **Think about it:** In the two traceroutes, `h1 → h2` (Explicit Null) takes **6 hops** while `h2 → h1` (PHP) takes **5 hops**. Why did keeping Label `0` on the last hop add an extra Time to Live (TTL) decrement on Linux?
+> **Think about it:** `h2 → h1` still takes 5 hops because `pe1` advertises implicit null. If `pe1` also advertised explicit null, how many hops would it take, and which line of `p1`'s `show mpls table` would change?
+
+**What if `pe1` advertises explicit null too?** Run the same command on `pe1`:
+
+```on:pe1
+configure terminal
+mpls ldp
+ address-family ipv4
+  label local advertise explicit-null
+ exit-address-family
+exit
+end
+```
+
+On `p1`, the two entries that pointed at `pe1` (`10.0.1.0`) change from `implicit-null` to `IPv4 Explicit Null`; the entries towards `p2` keep their labels:
+
+```text
+ 17             LDP   10.0.1.0  IPv4 Explicit Null
+ 19             LDP   10.0.1.0  IPv4 Explicit Null
+ 20             LDP   10.0.2.1  19
+ 21             LDP   10.0.2.1  21
+```
+
+The reverse traceroute grows to six lines, with the extra `*` at hop 4, now on `pe1`:
+
+```text
+traceroute to 192.168.1.10 (192.168.1.10), 30 hops max, 60 byte packets
+ 1  192.168.2.1  0.052 ms
+ 2  *
+ 3  *
+ 4  *
+ 5  10.0.1.0  0.047 ms
+ 6  192.168.1.10  0.062 ms
+```
+
+Undo it with `no label local advertise explicit-null` on `pe1`, so the check and the comparison above stay as the lab expects.
 
 ```quiz
 question: "What is the difference on the wire between implicit null (3) and explicit null (0)?"
@@ -191,7 +345,7 @@ choices:
     why: "That is what PHP does. Explicit null costs the egress router an extra label lookup."
   - text: "So that the egress router still sees the TC marking the core used, without touching the customer's DSCP"
     correct: true
-    why: "With PHP the TC disappears one hop early; with label 0 the egress PE can queue on it (the Pipe and Short-Pipe models)."
+    why: "With PHP the TC disappears one hop early; with label 0 the egress PE can still queue on it. RFC 3270's Pipe model needs exactly that."
   - text: "Because Linux can't forward PHP-popped packets"
     why: "Linux pops and forwards fine; this lab's westbound traffic uses PHP all the time."
 ```

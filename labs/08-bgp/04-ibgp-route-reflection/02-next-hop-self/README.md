@@ -82,6 +82,28 @@ simulate:
     send: [{path: [pe1, pe2, pe3], label: "iBGP session 3", color: "#1c7ed6"}]
 ```
 
+Before Task 1, `rr1`'s copy of the route reads like this (from a fresh start of the lab):
+
+```text
+Paths: (1 available, no best path)
+  Not advertised to any peer
+  65101
+    172.31.1.1 (inaccessible, import-check enabled) from 10.255.0.1 (10.255.0.1)
+      Origin IGP, metric 0, localpref 100, invalid, internal
+```
+
+`invalid` and `no best path`: a route whose next hop can't be resolved can't be used, and RFC 4271 §9.1.2.1 says so. `show isis route` on `rr1` lists `10.255.0.1/32` at metric 110 but nothing for `172.31.1.0/31`.
+
+```show
+title: What rr1 hears, and what it says
+text: Live. Keep this card active while you commit Task 1 on the PEs; pe1's re-sent UPDATE arrives here, and nothing but KEEPALIVEs goes back.
+live:
+  link: rr1:eth1
+  filter: tcp port 179
+  label: BGP
+  color: "#1c7ed6"
+```
+
 **Predict:** After enabling `next-hop-self` on the PEs, what will `rr1` show for `172.16.1.1/32` — and what will `pe3` show for the same prefix?
 
 **Task 1.** On `pe1`, `pe2`, and `pe3`, enable `next-hop-self` for the `RR` peer-group under `address-family ipv4 unicast` (Internet Protocol version 4 (IPv4)):
@@ -172,7 +194,26 @@ simulate:
 
 ### What happened
 
-`next-hop-self` fixed next-hop resolution: `rr1` resolved `10.255.0.1` via IS-IS (`metric 110`: link cost `100` plus `pe1`'s loopback cost `10`) and promoted `172.16.1.1/32` to `best`. Yet `rr1` sent zero updates to `pe2` or `pe3` because RFC 4271 §9.2 forbids an ordinary iBGP speaker from re-advertising an iBGP route to another iBGP peer.
+`next-hop-self` fixed next-hop resolution: `rr1` resolved `10.255.0.1` via IS-IS (`metric 110`: link cost `100` plus `pe1`'s loopback cost `10`, both visible in `show isis interface detail` on `pe1`) and promoted `172.16.1.1/32` to `best`. Yet `rr1` sent zero updates to `pe2` or `pe3` because RFC 4271 §9.2 forbids an ordinary iBGP speaker from re-advertising an iBGP route to another iBGP peer.
+
+**What crossed the wire.** A capture on all of `rr1`'s interfaces during Task 1 caught two UPDATE messages, both arriving: from `pe1` on `eth1` and, 76 ms later, from `pe3` on `eth3`. `pe1`'s carried `172.16.1.1/32` and `172.16.101.0/24` with `ORIGIN IGP`, `AS_PATH 65101`, `NEXT_HOP 10.255.0.1`, `MULTI_EXIT_DISC 0` and `LOCAL_PREF 100`; `pe3`'s the same for `172.16.3.1/32` and `172.16.103.0/24` with `NEXT_HOP 10.255.0.3`. In the following ten seconds `rr1` sent only KEEPALIVEs, and `show bgp summary` on `rr1` still shows `PfxSnt 0` for all three PEs. The only attribute `next-hop-self` changed:
+
+```figure
+type: header
+title: "NEXT_HOP attribute in pe1's UPDATE to rr1 after Task 1"
+note: "Layout from RFC 4271 §4.3, §5.1.3."
+fields:
+  - {name: Optional, short: O, bits: 1, value: 0, about: "Well-known: every BGP speaker must understand it"}
+  - {name: Transitive, short: T, bits: 1, value: 1}
+  - {name: Partial, short: P, bits: 1, value: 0}
+  - {name: Extended Length, short: E, bits: 1, value: 0}
+  - {name: Unused, bits: 4, value: 0}
+  - {name: Type Code, bits: 8, value: "3 (NEXT_HOP)"}
+  - {name: Length, bits: 8, value: 4}
+  - {name: Next hop, bits: 32, value: "10.255.0.1 (was 172.31.1.1)", highlight: true, about: "pe1's loopback, the session's source address"}
+```
+
+The flag byte is `0x40`: well-known, so every router must understand it, and mandatory in every UPDATE that carries IPv4 routes (RFC 4271 §5). `LOCAL_PREF 100` rides along because this is an iBGP session; on the eBGP session to `ce1` it would be absent.
 
 <details class="deeper"><summary>Going deeper: next-hop-self vs next-hop-self force across vendors</summary>
 
@@ -289,6 +330,8 @@ labctl check bgp-ibgp-route-reflection-next-hop-self
 - [SR Linux 25.10 YANG, srl_nokia-bgp.yang](https://github.com/nokia/srlinux-yang-models): `next-hop-self` (all routes to iBGP peers, any origin) and `next-hop-self-route-reflector` (VPN-IPv4/IPv6 and EVPN)
 - [FRR BGP documentation, `next-hop-self [force]`](https://docs.frrouting.org/en/latest/bgp.html): eBGP-learned routes only unless `force`
 
+- [RFC 4271 §4.3, §5](https://www.rfc-editor.org/rfc/rfc4271#section-4.3): attribute flags and type codes, NEXT_HOP well-known mandatory (the figure)
+- Live output from this lab (FRR 10.4.1): `rr1`'s route before and after, `show isis route`, the capture of the two UPDATE messages and the silence after them, `PfxSnt 0`
 - [RFC 4271 §5.1.3, §9.1.2.1, §9.2](https://www.rfc-editor.org/rfc/rfc4271#section-9.2): `NEXT_HOP` resolvability and the iBGP split-horizon rule
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `next-hop-self` and `next-hop-self force`
 - [Nokia SR Linux 25.10 BGP Documentation](https://documentation.nokia.com/srlinux/): `next-hop-self` behavior

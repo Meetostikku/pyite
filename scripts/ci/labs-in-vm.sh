@@ -11,7 +11,9 @@
 # Writes <out-dir>/test-labs.log and <out-dir>/junit-labs.xml. Env: PYITE_VM (pyite), LAB_SLOTS (1: lab
 # runs from CI at once in the VM; a run waits for a free slot), MIN_FREE_GB, SETTLE, WAIT,
 # PYITE_CI_SRC=worktree to copy the working tree instead of HEAD (trying it out by hand).
-# The VM is shared with people and agents: accept.py skips any lab that is running there now.
+# The VM is shared with people and agents, so CI runs its labs under its own lab prefix (PYITE_LAB_PREFIX=ci,
+# Gitea #271): lab <id> runs as ci--<id>, next to anyone's own copy of the same lab, and CI's stops touch
+# only ci-- labs. accept.py skips a lab only when another CI run has it up (SKIP-BUSY).
 set -euo pipefail
 out="${1:?usage: labs-in-vm.sh <out-dir> [accept.py args...]}"; shift
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -38,7 +40,7 @@ trap cleanup EXIT
 slots="${LAB_SLOTS:-1}"
 set +e
 # shellcheck disable=SC2016  # the script runs in the VM: its $ expand there
-limactl shell "$vm" -- sudo env "SETTLE=${SETTLE:-20}" "WAIT=${WAIT:-180}" "MIN_FREE_GB=${MIN_FREE_GB:-6}" \
+limactl shell "$vm" -- sudo env PYITE_LAB_PREFIX=ci "SETTLE=${SETTLE:-20}" "WAIT=${WAIT:-180}" "MIN_FREE_GB=${MIN_FREE_GB:-6}" \
   "PATH=$dir/labctl:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" bash -c '
     dir=$0 slots=$1; shift
     slot=""

@@ -18,7 +18,7 @@ In lab 1 you brought up LACP `lag1` across `leaf1` and `leaf2` (`dc-reading-evpn
 
 Every multihomed access link receives a globally unique 10-byte **ESI** (Request for Comments (RFC) 7432 §5): a 1-byte ESI Type followed by 9 identifier bytes. Here we configure a manual Type `0` ESI (`00:11:11:11:11:11:11:11:11:01`, where leading `00` means operator-assigned; Type `1` auto-derives from LACP System Media Access Control (MAC) address and Key, while all zeros indicates a single-homed port). Binding `lag1` to `es-h1` in `all-active` mode triggers two EVPN route types that coordinate the multihomed pair and all remote leaves (RFC 7432 §8).
 
-**EVPN Route Type 4 — Ethernet Segment (ES) Route** (RFC 7432 §8.1) is tagged with an **ES-Import Route Target (RT)** auto-derived from bytes 1–6 of the ESI (`11:11:11:11:11:11`). Because **only** leaves attached to that exact ESI import that ES-Import RT, `leaf1` and `leaf2` auto-discover each other for Designated Forwarder (DF) election and **Local Bias** split horizon (RFC 8365 §8.3.1, where `leaf2` drops any Broadcast, Unknown Unicast, and Multicast (BUM) Virtual Extensible LAN (VXLAN) packet arriving from peer VXLAN Tunnel Endpoint (VTEP) `10.255.0.11` so `h1`'s own broadcasts never loop back down `lag1`), while `leaf3` ignores Type 4 completely.
+**EVPN Route Type 4 — Ethernet Segment (ES) Route** (RFC 7432 §8.1) is tagged with an **ES-Import Route Target (RT)** built from the high-order 6 bytes of the 9-byte ESI value (`11:11:11:11:11:11`). RFC 7432 §7.6 makes that derivation automatic for ESI types 1, 2 and 3; for this Type 0 ESI, SR Linux derives it the same way (measured below: `target:11:11:11:11:11:11`). Because **only** leaves attached to that exact ESI import that ES-Import RT, `leaf1` and `leaf2` auto-discover each other for Designated Forwarder (DF) election and **Local Bias** split horizon (RFC 8365 §8.3.1, where `leaf2` drops any Broadcast, Unknown Unicast, and Multicast (BUM) Virtual Extensible LAN (VXLAN) packet arriving from peer VXLAN Tunnel Endpoint (VTEP) `10.255.0.11` so `h1`'s own broadcasts never loop back down `lag1`), while `leaf3` ignores Type 4 completely.
 
 **EVPN Route Type 1 — Ethernet Auto-Discovery (A-D) Route** (RFC 7432 §8.2, §8.4) is imported by remote leaves like `leaf3` in two distinct flavors. **A-D per-ES** (`Ethernet Tag = 0xFFFFFFFF` / `MAX-ET`) carries the ESI Label Extended Community with the Single-Active bit set to `0` (`all-active`) and enables **Mass Withdraw**: withdrawing this single route invalidates every Media Access Control (MAC) address behind `es-h1` in one shot. **A-D per-EVI** (one per EVPN Instance (EVI); `Ethernet Tag = 0`, VXLAN Network Identifier (VNI) `10010`) tells `leaf3` that both `leaf1` and `leaf2` can reach `es-h1` inside `tenant-a`, enabling **Aliasing** in lab 4.
 
@@ -46,7 +46,8 @@ simulate:
 
 ```figure
 type: header
-title: EVPN Route Type 1, Ethernet Auto-discovery (RFC 7432 §7.1)
+title: EVPN Route Type 1, Ethernet Auto-discovery
+note: "Layout from RFC 7432 §7.1."
 fields:
   - {name: Route Type, bits: 8, value: 1, about: "Which kind of EVPN route this is"}
   - {name: Length, bits: 8, value: 25, about: "Size in bytes of the route-specific fields that follow"}
@@ -170,6 +171,58 @@ ping -c 4 -W 1 192.168.10.20
 
 Both `leaf1` and `leaf2` originated Route Type 4 (ES) and Route Type 1 (A-D) for `00:11:11:11:11:11:11:11:11:01`. Only `leaf1` and `leaf2` imported each other's Type 4 routes (matching the ES-Import RT), while `leaf3` imported both leaves' Type 1 A-D routes into `tenant-a`. When `h1` pinged `h2`, its Type 2 MAC route carried `ESI 00:11:11:11:11:11:11:11:11:01` instead of all zeros—telling `leaf3` that `h1` is multihomed.
 
+#### Measured: the routes after Task 1
+
+We ran Task 1 in this lab. To watch the BGP messages yourself, keep this card active while you commit on `leaf1` and `leaf2`:
+
+```show
+title: BGP towards leaf3
+text: Live. Keep this card active, then commit es-h1 on leaf1 and leaf2. Expect UPDATEs on spine1's link to leaf3 as the Type 1 and Type 2 routes arrive.
+live: {link: "spine1:e1-3", filter: "tcp port 179", label: "spine1–leaf3", color: "#1c7ed6"}
+```
+
+`spine1` reflects one Type 4 route from each leaf, same ESI, different originator:
+
+```text
+| Status | Route-distinguisher | ESI                           | originating-router | neighbor    | Next-Hop    |
+| *>     | 10.255.0.11:0       | 00:11:11:11:11:11:11:11:11:01 | 10.255.0.11        | 10.255.0.11 | 10.255.0.11 |
+| *>     | 10.255.0.12:0       | 00:11:11:11:11:11:11:11:11:01 | 10.255.0.12        | 10.255.0.12 | 10.255.0.12 |
+2 Ethernet Segment routes 0 used, 2 valid, 0 stale
+```
+
+(Columns trimmed for width.) `0 used`: a route reflector passes Type 4 routes on, it has no segment to use them for. The detail view of `leaf1`'s route shows the two extended communities it carries:
+
+```text
+Communities       : [df-election::DF-Type:Auto/DP:0/DF-Preference:0/AC:1, target:11:11:11:11:11:11]
+```
+
+`target:11:11:11:11:11:11` is the ES-Import Route Target, the ESI's bytes after the type byte, first six. The `df-election` community is the DF Election Extended Community of RFC 8584 §2.2, which a leaf attaches to its Type 4 route to say which election algorithm and capabilities it wants; `AC:1` sets the capability bit that RFC 8584 §2.2 defines for a DF election influenced by the attachment circuits. `leaf1`'s segment detail (`show system network-instance ethernet-segments es-h1 detail`) shows the outcome, `Oper DF Election : default` and `Candidates : 10.255.0.11 (DF), 10.255.0.12`. The next lab is about that election.
+
+`spine1` lists `10.255.0.13` among the peers it advertised the Type 4 route to, yet `leaf3`'s own `route-type 4 summary` is empty: `leaf3` has no segment with that ES-Import Route Target, so it keeps nothing.
+
+`leaf3` holds four Type 1 routes, each once from each spine (8 paths, 4 used):
+
+```text
+| Status | Route-distinguisher | ESI                           | Tag-ID     | neighbor   | Next-hop    | Label |
+| u*>    | 10.255.0.11:10      | 00:11:11:11:11:11:11:11:11:01 | 0          | 10.255.0.1 | 10.255.0.11 | 10010 |
+| u*>    | 10.255.0.11:10      | 00:11:11:11:11:11:11:11:11:01 | 4294967295 | 10.255.0.1 | 10.255.0.11 | -     |
+| u*>    | 10.255.0.12:10      | 00:11:11:11:11:11:11:11:11:01 | 0          | 10.255.0.1 | 10.255.0.12 | 10010 |
+| u*>    | 10.255.0.12:10      | 00:11:11:11:11:11:11:11:11:01 | 4294967295 | 10.255.0.1 | 10.255.0.12 | -     |
+```
+
+(Only the paths via `spine1` shown.) The per-EVI routes (`Tag-ID 0`) carry the VNI `10010` as their label; the per-ES routes (`4294967295`) carry no label and, in the detail view, the community `esi-label:0/All-Active`: the ESI Label extended community with the Single-Active bit clear and label 0. All of them carry the tenant's `target:65500:10010`, which is why `leaf3` imports them while it ignored Type 4.
+
+Both route types use Type 1 Route Distinguishers, a leaf address followed by a number, as RFC 7432 §8.1.1 and §8.2.1 require: `:0` on the Type 4 routes, and `:10`, the same RD as the leaf's other `tenant-a` routes, on the Type 1 routes.
+
+After a ping from `h1`, `leaf3` has `h1`'s MAC address against the segment, not against one VTEP:
+
+```text
+| AA:C1:AB:F1:0B:73  | vxlan-interface:vxlan1.10            | 5983860531 | evpn | true | N/A |
+|                    | esi:00:11:11:11:11:11:11:11:11:01    |            |      |      |     |
+```
+
+Both `leaf1` and `leaf2` list the same MAC as `learnt` on `lag1.0`, and `leaf3` received a Type 2 route for it from each, both with `ESI : 00:11:11:11:11:11:11:11:11:01`. Neither leaf points the MAC at the other over VXLAN.
+
 <details class="deeper"><summary>Going deeper: system bgp-vpn instance and VXLAN Local Bias split horizon</summary>
 
 SR Linux requires `system network-instance protocols bgp-vpn bgp-instance 1` to exist before referencing `bgp-instance 1` under `ethernet-segments` because Yet Another Next Generation (YANG) leafref validation checks the reference at commit time.
@@ -235,3 +288,6 @@ labctl check dc-evpn-multihoming-esi-type-4-type-1
 - [RFC 7432 §8.3](https://www.rfc-editor.org/rfc/rfc7432#section-8.3): BGP MPLS-Based Ethernet VPN
 - [RFC 8365 §5.1.3](https://www.rfc-editor.org/rfc/rfc8365#section-5.1.3): A Network Virtualization Overlay Solution Using Ethernet VPN (EVPN)
 - [RFC 7432 §7.1](https://www.rfc-editor.org/rfc/rfc7432#section-7.1): BGP MPLS-Based Ethernet VPN, Ethernet Auto-discovery route
+- [RFC 7432 §8.1.1, §8.2.1](https://www.rfc-editor.org/rfc/rfc7432#section-8.1.1): Type 1 RD on the Ethernet Segment and per-ES A-D routes
+- [RFC 8584 §2.2](https://www.rfc-editor.org/rfc/rfc8584#section-2.2): DF Election Extended Community, DF algorithm and the attachment-circuit capability bit
+- Live output from this lab (Dec 2026): route-type 4 summary and detail on `spine1` and `leaf3`, route-type 1 and 2 detail on `leaf3`, MAC tables on all three leaves, `es-h1` detail on `leaf1`

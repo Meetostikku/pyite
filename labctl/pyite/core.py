@@ -21,6 +21,12 @@ REPO = Path(__file__).resolve().parents[2]
 LABS_DIR = REPO / "labs"
 RUN_DIR = REPO / ".run"
 PREFIX = "nf"
+# A per-session lab-name prefix (Gitea #252): with PYITE_LAB_PREFIX=ci, lab bgp-ebgp runs as the containerlab
+# topology "ci--bgp-ebgp" (containers nf-ci--bgp-ebgp-<node>, .run/ci--bgp-ebgp/), so two sessions (agents,
+# CI, a learner) can run the same lab at once. Each session sees only its own labs: running_labs() goes by the
+# pyite-prefix label render() puts on every node. Unset (learners, the web UI) = today's names.
+PREFIX_ENV, PREFIX_LABEL, PREFIX_SEP = "PYITE_LAB_PREFIX", "pyite-prefix", "--"
+_PREFIX_RE = re.compile(r"^[a-z0-9]{1,12}$")
 
 LINK_RE = re.compile(r"^\s*([\w.-]+):([\w./-]+)\s+(?:--\s+)?([\w.-]+):([\w./-]+)\s*$")
 LEVELS = ["foundation", "intermediate", "advanced", "expert"]
@@ -28,6 +34,26 @@ LEVELS = ["foundation", "intermediate", "advanced", "expert"]
 
 class LabError(Exception):
     pass
+
+
+def lab_prefix() -> str:
+    """This session's lab-name prefix ("" when PYITE_LAB_PREFIX is unset)."""
+    p = os.environ.get(PREFIX_ENV, "").strip()
+    if p and not _PREFIX_RE.match(p):
+        raise LabError(f"{PREFIX_ENV}={p!r}: use 1-12 lowercase letters and digits, e.g. {PREFIX_ENV}=ci")
+    return p
+
+
+def scoped(name: str) -> str:
+    """A topology name as this session runs it: bgp-ebgp, or ci--bgp-ebgp with PYITE_LAB_PREFIX=ci."""
+    p = lab_prefix()
+    return f"{p}{PREFIX_SEP}{name}" if p else name
+
+
+def unscoped(name: str) -> str:
+    """A running topology's name (running_labs()) back to the lab or series id it runs."""
+    p = lab_prefix()
+    return name[len(p) + len(PREFIX_SEP):] if p and name.startswith(p + PREFIX_SEP) else name
 
 
 _FAST = getattr(yaml, "CSafeLoader", yaml.SafeLoader)   # libyaml when installed: ~10x faster on 150+ lab files
@@ -127,8 +153,9 @@ class Lab:
 
     @property
     def clab_name(self) -> str:
-        """Containers are per topology: every lab of a series shares its series' running topology."""
-        return self.series["id"] if self.series else self.id
+        """Containers are per topology: every lab of a series shares its series' running topology. With
+        PYITE_LAB_PREFIX the name carries the session's prefix (#252)."""
+        return scoped(self.series["id"] if self.series else self.id)
 
     @property
     def run_dir(self) -> Path:
@@ -172,6 +199,7 @@ class Lab:
             "summary": d.get("summary", ""),
             "has_solution": (self.path / "solution").is_dir(),
             "troubleshooting": is_troubleshooting(self),   # the UI's guards (play, Experiments) ask this (#73)
+            "track": d.get("_track"),   # the module's track: "big" marks a big lab (the Labs menu's kind icons)
             # lab versions (MACHINE_SIZES decision 7): which labs the Mixed and FRR-only modes list
             "needs_srl": any(n.get("kind") == "srl" for n in self.nodes.values()),
             "variant_of": d.get("variant_of"),
@@ -269,10 +297,12 @@ def _derive(data: dict, path: Path, ctx: dict, parent: tuple[str, float] | None 
         data.update(variant=sfx.lstrip("-"), variant_of=want.removesuffix(sfx))
     if ctx.get("module_title"):
         data["module_title"] = ctx["module_title"]
+    data["_track"] = ctx.get("track")   # the module's track ("big": a big lab), for the UI's lab-kind icon
     ids = [a["id"] for a in areas()]
     data["area"], data["after"] = ctx.get("area") or (ids[0] if ids else None), ctx.get("after")
     if ids and data["area"] not in ids:
         probs.append(f"module.yaml: area '{data['area']}' is not in labs/areas.yaml ({', '.join(ids)})")
+    data["_track"] = ctx.get("track")   # the lab kind icons: "big" marks a big lab
     data["_rank"] = (*ctx["rank"], f"{order:09.3f}")
     data["_layout"] = probs
 
@@ -569,13 +599,23 @@ def validate(lab: Lab) -> list[str]:
     from . import traffic   # crafted flows (ADR-0015): caps and fields
     errs += traffic.validate(lab)
     # the viewer's views for this lab, beside the hop path (user, 2026-12-06): `timeline: tcp` keeps whole
-    # TCP connections for the ladder; control and meters are planned
+    # TCP connections for the ladder, `timeline: arp` (dhcp, dns, icmp, bgp, or a list) draws that protocol's
+    # exchanges from the control-plane ring (D-ladder, Dec 8); control and meters are planned
     for v in d.get("views") or []:
         kind = next(iter(v)) if isinstance(v, dict) and len(v) == 1 else v if isinstance(v, str) else None
         if kind not in VIEW_TYPES:
             errs.append(f"views: unknown view {v!r} (use {', '.join(sorted(VIEW_TYPES))})")
-        elif kind == "timeline" and isinstance(v, dict) and v[kind] not in ("tcp", None):
-            errs.append(f"views: timeline takes 'tcp' for now, not {v[kind]!r}")
+        elif kind == "timeline" and isinstance(v, dict):
+            # `tcp` is the TCP ladder (conversations.py); the others are exchange ladders (exchanges.py)
+            ok = ("tcp", "arp", "dhcp", "dns", "icmp", "bgp")
+            w = v[kind]
+            for p in (w if isinstance(w, list) else [w]):
+                if p not in ok and p is not None:
+                    errs.append(f"views: timeline takes {', '.join(ok)} (or a list of them), not {p!r}")
+            if isinstance(w, list) and "tcp" in w and len(w) > 1:
+                errs.append("views: timeline: tcp is a ladder of its own; list it alone")
+            if w not in ("tcp", None) and is_troubleshooting(lab):
+                errs.append("views: a troubleshooting lab gets no exchange ladder (it would show the fault)")
     from . import conditions   # the network conditions panel (opt-in): its links and run command
     errs += conditions.validate(lab)
     from . import levers   # the Runs tab's levers and measured runs (opt-in): commands, ranges, classes
@@ -656,7 +696,10 @@ def validate(lab: Lab) -> list[str]:
                 errs.append(f"solution/{f.relative_to(sol)}: no node named '{f.stem}'")
     for kind in ("checks", "tests"):
         for c in d.get(kind) or []:
-            errs += [f"{kind[:-1]} '{c.get('name')}': {e}" for e in traffic_errors(str(c.get("cmd", "")), max_secs=10)]
+            if "ecmp" in c and not isinstance(c["ecmp"], bool):
+                errs.append(f"{kind[:-1]} '{c.get('name')}': ecmp must be true or false (ICD §8.6)")
+            mark = {_norm(str(c.get("cmd", "")))} if c.get("ecmp") is True else frozenset()
+            errs += [f"{kind[:-1]} '{c.get('name')}': {e}" for e in traffic_errors(str(c.get("cmd", "")), max_secs=10, ecmp=mark)]
     errs += validate_workbook(lab)
     return errs
 
@@ -665,6 +708,11 @@ def validate(lab: Lab) -> list[str]:
 # generator is capped. Use the least traffic that makes the mechanism visible.
 MAX_RATE_BPS = 20e6      # per iperf stream
 MAX_STREAMS = 4
+# ECMP and aliasing demonstrations (ICD §8.6, Gitea #247): a test or check marked `ecmp: true`, and README
+# blocks that run its very command, may use up to 8 streams, 40M in all. Linux hashes each TCP socket to a
+# next hop at random, so with 4 flows all of them take one path in 1 run of 8; with 8 flows, 1 in 128.
+MAX_ECMP_STREAMS = 8
+MAX_ECMP_TOTAL_BPS = 40e6
 MIN_PING_INTERVAL = 0.05  # 20 packets/s
 _UNITS = {"": 1, "k": 1e3, "m": 1e6, "g": 1e9}
 
@@ -686,8 +734,19 @@ def _opt(argv: list[str], *names: str) -> str | None:
     return None
 
 
-def traffic_errors(cmd: str, max_secs: int = 60) -> list[str]:
-    """Flag traffic generators in a shell command line that exceed the traffic budget."""
+def _norm(cmd: str) -> str:
+    return " ".join(cmd.split())
+
+
+def ecmp_cmds(lab) -> set[str]:
+    """Commands of the lab's tests and checks marked `ecmp: true` (an ECMP or aliasing demonstration)."""
+    return {_norm(str(c.get("cmd", ""))) for k in ("checks", "tests") for c in lab.data.get(k) or []
+            if isinstance(c, dict) and c.get("ecmp") is True}
+
+
+def traffic_errors(cmd: str, max_secs: int = 60, ecmp: set[str] | frozenset = frozenset()) -> list[str]:
+    """Flag traffic generators in a shell command line that exceed the traffic budget. `ecmp`: commands
+    (as _norm writes them) of tests and checks marked `ecmp: true`, which may run up to 8 iperf streams."""
     errs = []
     for seg in re.split(r"[;&|\n]+|\$\(|`", cmd):
         argv = seg.replace("'", " ").replace('"', " ").split()
@@ -704,8 +763,12 @@ def traffic_errors(cmd: str, max_secs: int = 60) -> list[str]:
             elif r is None or r == 0 or r > MAX_RATE_BPS:
                 errs.append(f"`{seg.strip()}`: -b {b} exceeds the 20M per-stream budget (0 means unlimited)")
             par = _opt(argv, "-P", "--parallel")
-            if par and par.isdigit() and int(par) > MAX_STREAMS:
-                errs.append(f"`{seg.strip()}`: -P {par} exceeds {MAX_STREAMS} streams")
+            demo = _norm(seg) in ecmp
+            if par and par.isdigit() and int(par) > (MAX_ECMP_STREAMS if demo else MAX_STREAMS):
+                errs.append(f"`{seg.strip()}`: -P {par} exceeds {MAX_ECMP_STREAMS if demo else MAX_STREAMS} streams"
+                            + ("" if demo else f" ({MAX_ECMP_STREAMS} only in a test or check marked `ecmp: true`, ICD §8.6)"))
+            elif demo and par and par.isdigit() and int(par) > MAX_STREAMS and r and r * int(par) > MAX_ECMP_TOTAL_BPS:
+                errs.append(f"`{seg.strip()}`: {par} streams of {b} exceed 40M in all (ICD §8.6)")
             t = _opt(argv, "-t", "--time")
             if t and re.fullmatch(r"[\d.]+", t) and (float(t) == 0 or float(t) > max_secs):
                 errs.append(f"`{seg.strip()}`: -t {t} exceeds {max_secs}s here")
@@ -861,23 +924,25 @@ def stage_card_errors(sb: dict) -> list[str]:
         errs.append(f"show '{title}': a stage card plays captioned steps (simulate: entries with caption)")
     if not isinstance(sb.get("simplifies"), str) or not sb["simplifies"].strip():
         errs.append(f"show '{title}': a stage card says what it simplifies (simplifies: one sentence)")
-    if "engine" in sb:
-        errs.append(f"show '{title}': engine: is not built yet; write the steps (ICD §6.1)")
     if serrs:
         return errs
     return errs + show_errors({k: v for k, v in sb.items() if k not in ("stage", "simplifies")}, nodes, adj, ends)
 
 
-def show_block_errors(sb, nodes: set, adj: dict, ends: set) -> list[str]:
-    """One parsed ```show block: a stage card checks against its own stage, others against the lab."""
+def show_block_errors(sb, nodes: set, adj: dict, ends: set, reading: bool = False) -> list[str]:
+    """One parsed ```show block: an engine card checks its engine's inputs (reading lessons only), a stage
+    card against its own stage, others against the lab."""
     if not isinstance(sb, dict):
         return ["show block must be a YAML mapping"]
+    if "engine" in sb:
+        from .engines import engine_card_errors   # engines.py imports core
+        return engine_card_errors(sb, reading)
     if "stage" in sb:
         return stage_card_errors(sb)
     return show_errors(sb, nodes, adj, ends)
 
 
-def show_lint(text: str, nodes: set, adj: dict, ends: set) -> list[str]:
+def show_lint(text: str, nodes: set, adj: dict, ends: set, reading: bool = False) -> list[str]:
     """Every ```show block in a README (used for reading lessons, which have no topology)."""
     errs = []
     for fm in FENCE_RE.finditer(text):
@@ -888,10 +953,10 @@ def show_lint(text: str, nodes: set, adj: dict, ends: set) -> list[str]:
         except yaml.YAMLError as e:
             errs.append(f"README: show block is not valid YAML: {str(e).splitlines()[0]}")
             continue
-        if not nodes and isinstance(sb, dict) and "stage" not in sb:
+        if not nodes and isinstance(sb, dict) and "stage" not in sb and "engine" not in sb:
             errs.append(f"README: show '{sb.get('title') or '(untitled)'}': a reading lesson has no topology, so a show card needs a stage: (ICD §6.1)")
             continue
-        errs += [f"README: {e}" for e in show_block_errors(sb, nodes, adj, ends)]
+        errs += [f"README: {e}" for e in show_block_errors(sb, nodes, adj, ends, reading)]
         errs += pdu_lint(sb, text, fm)
     return errs
 
@@ -1139,6 +1204,61 @@ NOT_TERMS = {"FRR", "NSD", "BIND", "SRL", "SR", "ID", "IT", "PC", "OK", "IETF", 
 FIELD_WORDS = {"IS", "II", "LS"}
 
 
+# Restart steps (ICD §5.3, Gitea #249): FRR starts a restarted daemon from the saved configuration, so a
+# workbook step that restarts one loses whatever the learner typed since the last `write memory`. The
+# lint looks for commands that stop or restart an FRR daemon (kill/pkill/killall naming one, except
+# signals that don't end it; systemctl/service/frrinit.sh on frr) in runnable code blocks and inline code,
+# and wants a save reminder (`write memory` or `copy running-config startup-config`) in the
+# RESTART_WINDOW lines before it, or in the block itself.
+FRR_DAEMONS = ("zebra", "mgmtd", "staticd", "bgpd", "ospfd", "ospf6d", "isisd", "fabricd", "ldpd", "pimd",
+               "pim6d", "ripd", "ripngd", "bfdd", "vrrpd", "pathd", "eigrpd", "babeld", "nhrpd", "pbrd", "watchfrr")
+_DAEMON = r"\b(?:" + "|".join(FRR_DAEMONS) + r")\b"
+_KEEP_SIG = r"\s(?:-s\s*|--signal[ =]|-)(?:SIG)?(?:0|HUP|1|USR1|10|USR2|12|STOP|19|CONT|18|TSTP|20)\b"   # don't end it
+RESTART_RE = re.compile(
+    r"(?:^|[\s;&|'\"(])(?:kill|pkill|killall)\b(?![^;&|]*" + _KEEP_SIG + r")[^;&|]*" + _DAEMON
+    + r"|\b(?:systemctl|service)\s+(?:\S+\s+)?(?:restart|stop|start|reload-or-restart)\b.*\bfrr\b"
+    + r"|\bservice\s+frr\s+(?:restart|stop|start)\b|frrinit\.sh\s+(?:restart|stop|start)\b", re.I)
+SAVE_RE = re.compile(r"\bwrite\s+(?:memory|mem|file)\b|\bcopy\s+running-config\s+startup-config\b", re.I)
+RESTART_WINDOW = 40
+_RESTART_SKIP = NO_PASTE - {"console"} | {"figure", "quiz", "mermaid", "play"}
+
+
+def restart_lint(lab: Lab) -> list[str]:
+    """Warnings, not errors: a step that restarts an FRR daemon with no `write memory` reminder near it."""
+    readme = lab.path / "README.md"
+    if not readme.exists():
+        return []
+    text = readme.read_text()
+    lines = text.splitlines()
+    hits = []      # (line number of the command, end line of its block, command)
+    fences = []
+    for m in FENCE_RE.finditer(text):
+        start = text.count("\n", 0, m.start())
+        end = start + m.group(0).count("\n")
+        fences.append((start, end))
+        lang = (m.group(1).split() or [""])[0]
+        if lang in _RESTART_SKIP or lang == "text":
+            continue
+        for i, ln in enumerate(m.group(2).splitlines()):
+            cmd = ln.strip().lstrip("$# ").strip()
+            if RESTART_RE.search(cmd):
+                hits.append((start + 1 + i, end, cmd))
+    inside = lambda n: any(a <= n <= b for a, b in fences)
+    for n, ln in enumerate(lines):
+        if inside(n):
+            continue
+        for code in re.findall(r"`([^`\n]+)`", ln):
+            if RESTART_RE.search(code.strip()):
+                hits.append((n, n, code.strip()))
+    out = []
+    for n, end, cmd in hits:
+        near = "\n".join(lines[max(0, n - RESTART_WINDOW):end + 1])
+        if not SAVE_RE.search(near):
+            out.append(f"README line {n + 1}: `{cmd}` restarts an FRR daemon, and nothing in the {RESTART_WINDOW} "
+                       f"lines before it says `write memory` first: config typed since the last save is lost (ICD §5.3)")
+    return out
+
+
 def glossary_lint(lab: Lab, glossary: dict | None = None) -> list[str]:
     """Warnings, not errors: acronyms missing from the glossary (ICD §6.4) or not spelled out near first use (§1.2)."""
     readme = lab.path / "README.md"
@@ -1148,6 +1268,7 @@ def glossary_lint(lab: Lab, glossary: dict | None = None) -> list[str]:
         glossary = yaml.load(GLOSSARY.read_text(), Loader=_FAST) or {}
     body = re.sub(r"```.*?```", "", readme.read_text(), flags=re.S)
     body = re.sub(r"`[^`]*`", "", body)
+    body = re.sub(r"<!--.*?-->", "", body, flags=re.S)   # author notes (MEASURE: …) aren't shown to learners
     body = re.sub(r"\A#\s.*\n", "", body)        # the title: acronyms there are spelled out in the text
     body = re.split(r"^## Reference\b", body, flags=re.M)[0]
     # a hyphenated acronym (IS-IS, RSVP-TE, SR-MPLS) counts as one term
@@ -1193,7 +1314,7 @@ def validate_reading(lab: Lab) -> list[str]:
     if not readme.exists():
         return errs + ["README.md (the lesson) is missing"]
     text = readme.read_text()
-    errs += mermaid_lint(text) + figure_lint(text) + quiz_lint(text) + show_lint(text, set(), {}, set())
+    errs += mermaid_lint(text) + figure_lint(text) + quiz_lint(text) + show_lint(text, set(), {}, set(), reading=True)
     prose = FENCE_RE.sub("", text)
     if len(re.findall(r"^# (.+)$", prose, re.M)) != 1:
         errs.append("README: needs exactly one '# Title' line")
@@ -1235,7 +1356,7 @@ def mermaid_lint(text: str) -> list[str]:
 
 # ```figure blocks (ICD §6.6), drawn by labctl/ui/figure.js; these are the same checks it makes,
 # so a mistake shows in `labctl validate` and not first as a red box in the Workbook
-FIG_KEYS = {"header": {"type", "title", "width", "fields"}, "stack": {"type", "title", "layers", "hops"}}
+FIG_KEYS = {"header": {"type", "title", "note", "width", "fields"}, "stack": {"type", "title", "note", "layers", "hops"}}
 FIG_FIELD_KEYS = {"name", "short", "bits", "bytes", "value", "about", "highlight"}
 FIG_LAYER_KEYS = {"name", "bits", "bytes", "note", "about", "group", "highlight"}
 
@@ -1463,7 +1584,7 @@ def validate_workbook(lab: Lab) -> list[str]:
                 errs.append(f"README: mermaid diagram type '{first.split()[0]}' is not one of {', '.join(MERMAID_TYPES)} (ICD §6.3)")
             continue
         if info.split()[:1] != ["show"]:
-            errs += [f"README: {e}" for e in traffic_errors(body, max_secs=60)]
+            errs += [f"README: {e}" for e in traffic_errors(body, max_secs=60, ecmp=ecmp_cmds(lab))]
         m = PIN_RE.search(" " + info)
         if m and m.group(1) not in lab.nodes:
             errs.append(f"README: code block pinned to unknown node '{m.group(1)}' ({info})")
@@ -1509,6 +1630,8 @@ def render(lab: Lab) -> Path:
         if k.get("type"):
             node["type"] = k["type"]
         node["labels"] = {"graph-level": spec.get("level", 1), "nf-kind": spec["kind"]}
+        if lab_prefix():   # whose session the lab belongs to: running_labs() goes by it (#252)
+            node["labels"][PREFIX_LABEL] = lab_prefix()
         cfg = spec.get("config")
         cfg_path = str(cfg_dir / cfg) if cfg else None
         if cfg_path and k["clab_kind"] == "nokia_srlinux":
@@ -1568,9 +1691,25 @@ def sh(cmd: list[str], timeout: int = 600, check: bool = False, input: str | Non
     return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=check, input=input)
 
 
-def running_labs() -> set[str]:
-    r = sh(["docker", "ps", "--format", "{{.Label \"containerlab\"}}"])
-    return {x for x in r.stdout.split() if x}
+def running_labs(every_session: bool = False) -> set[str]:
+    """The running topologies (containerlab names) of this session: those whose nodes carry this session's
+    PYITE_LAB_PREFIX label, or, with no prefix, those without one, so a learner's labs and the web UI never
+    see (or stop) a prefixed session's labs (#252). every_session: all of them."""
+    r = sh(["docker", "ps", "--format", '{{.Label "containerlab"}}\t{{.Label "pyite-prefix"}}'])
+    return parse_running(r.stdout, None if every_session else lab_prefix())
+
+
+def parse_running(out: str, prefix: str | None) -> set[str]:
+    labels: dict[str, set] = {}
+    for line in out.splitlines():
+        name, _, p = line.partition("\t")
+        if name.strip():
+            labels.setdefault(name.strip(), set()).add(p.strip())
+    if prefix is None:
+        return set(labels)
+    if prefix:
+        return {n for n, ps in labels.items() if prefix in ps}
+    return {n for n, ps in labels.items() if ps <= {""}}   # a helper container without labels doesn't count
 
 
 KERNEL_NEEDS = {   # what a lab's Linux nodes configure -> the kernel modules it needs (Gitea #13)
@@ -1765,6 +1904,7 @@ def destroy(lab: Lab) -> str:
     r = sh(["containerlab", "destroy", "-t", str(lab.topo_file), "--cleanup"], timeout=300)
     (lab.run_dir / "step").unlink(missing_ok=True)
     (RUN_DIR / "levers" / f"{lab.id}.json").unlink(missing_ok=True)   # the Runs tab's lever values: back to the lab's own
+    (RUN_DIR / "measure" / f"{lab.clab_name}.ready.json").unlink(missing_ok=True)   # what the last run saw (convergence.py)
     left = clock_reset()
     note = f"\nreset the VM clock frequency this lab left at {left:+.1f} ppm" if left else ""
     return r.stdout + r.stderr + note

@@ -46,6 +46,31 @@ and expects ordinary untagged Ethernet frames. A switch port facing an end host 
 - **Egress (`Egress Untagged`):** when a frame in this VLAN leaves the port toward the PC, the
   switch strips any internal VLAN tag so the PC receives a standard Ethernet frame.
 
+**What a tag looks like, when there is one.** Inside a switch the VLAN is just a number attached
+to the frame. On a cable that carries several VLANs (a **trunk**, the next lab) the switch writes it
+into the frame as a 4-byte **802.1Q tag**, inserted right after the source MAC address:
+
+```figure
+type: header
+title: 802.1Q tag on pc1's ARP broadcast, carrying VLAN 10
+note: "Layout from IEEE 802.1Q."
+fields:
+  - {name: TPID, bits: 16, value: "0x8100", about: "Tag Protocol Identifier: where the EtherType was"}
+  - {name: PCP, bits: 3, value: 0, about: Priority Code Point}
+  - {name: DEI, bits: 1, value: 0, about: Drop Eligible Indicator}
+  - {name: VID, bits: 12, value: 10, highlight: true, about: VLAN Identifier}
+```
+
+The **Tag Protocol Identifier (TPID)**, `0x8100`, sits where the EtherType would be and says "a tag
+follows". The **Priority Code Point (PCP)** is a priority from 0 to 7 for quality of service (QoS).
+The **Drop Eligible Indicator (DEI)** marks a frame as eligible to be dropped first under
+congestion. The **VLAN Identifier (VID)** is the VLAN itself; 12 bits give 0 to 4095.
+
+After the tag comes the frame's real EtherType (`0x0806` for ARP, `0x0800` for IPv4). The Linux
+kernel spells out the same layout: `ETH_P_8021Q 0x8100` in `if_ether.h`, and `VLAN_PRIO_MASK
+0xe000`, `VLAN_CFI_MASK 0x1000` and `VLAN_VID_MASK 0x0fff` in `if_vlan.h` (`VLAN_HLEN 4`). On an
+access port the tag never appears on the wire: the PC sends and receives plain frames.
+
 **One VLAN, one IP subnet.** Because hosts in different VLANs cannot reach each other directly at
 Layer 2, each VLAN maps 1-to-1 to its own IP subnet (here, VLAN 10 = `192.168.10.0/24` for Sales,
 VLAN 20 = `192.168.20.0/24` for Engineering).
@@ -142,6 +167,44 @@ The ping fails, and that's expected. sw1 sends pc1's frames to sw2 over eth3, bu
 cable only carries VLAN 1, so sw2 drops them. Every port a VLAN must cross has to be in that VLAN,
 including the ones between switches. That's the next lab.
 
+Here is the evidence, from a run of this lab. First sw2 after Task 1 (`bridge vlan show`):
+
+```text
+port              vlan-id
+eth3              1 PVID Egress Untagged
+eth1              10 PVID Egress Untagged
+eth2              20 PVID Egress Untagged
+br0               1 PVID Egress Untagged
+```
+
+(`br0` is the bridge's own interface, the switch itself; it also sits in VLAN 1.) Then three
+captures running at once while pc1 sent its two ARP broadcasts. On sw1's `eth3`, the cable to sw2
+(`tcpdump -nnei eth3 arp`):
+
+```text
+02:00:00:00:00:11 > ff:ff:ff:ff:ff:ff, ethertype 802.1Q (0x8100), length 46: vlan 10, p 0, ethertype ARP (0x0806), Request who-has 192.168.10.99 (ff:ff:ff:ff:ff:ff) tell 192.168.10.11, length 28
+```
+
+Every field of the tag is there: `ethertype 802.1Q (0x8100)` is the TPID, `vlan 10` the VID, `p 0`
+the PCP, then the real EtherType, ARP. The frame is 46 bytes: 14 of Ethernet header, 4 of tag and
+the 28-byte ARP message. Captures on pc2's link and on sw2's `eth1` (pc3's port) caught `0 packets`
+in the same seconds. And `bridge -s vlan show dev eth3` on sw2 still read `RX: 0 bytes 0 packets`
+for VLAN 1 afterwards: the tagged frames were not counted in any VLAN of that port, because they
+were dropped before they belonged to one.
+
+The MAC table shows the per-VLAN learning: `bridge fdb show br br0` on sw1 lists
+`02:00:00:00:00:11 dev eth1 vlan 10 master br0`, pc1's MAC learned *in VLAN 10*.
+
+```show
+title: The tagged broadcast on sw1's uplink
+text: Live. Run "pc1 sends an ARP broadcast". Each request crosses here with an 802.1Q tag, VID 10; sw2 drops it on arrival until its eth3 joins VLAN 10 in the next lab.
+live:
+  link: sw1:eth3
+  filter: vlan and arp
+  label: ARP · VID 10
+  color: "#1c7ed6"
+```
+
 <details class="deeper"><summary>Going deeper: what the Linux bridge does with your four commands</summary>
 
 A Linux bridge only looks at VLANs once **VLAN filtering** is switched on for it (the lab's start-up
@@ -169,11 +232,11 @@ every port ends up in VLAN 1 by default.
 <details class="deeper"><summary>Going deeper: VLAN numbers, scale and shared learning</summary>
 
 **Numbers.** 1–4094 are usable. VLAN 1 is the default, which is one reason to keep users out of
-it. Some vendors reserve ranges for internal use (Cisco IOS keeps 1002–1005 for legacy Token Ring
+it. Some vendors reserve ranges for internal use (Cisco Internetwork Operating System (IOS) keeps 1002–1005 for legacy Token Ring
 and Fiber Distributed Data Interface (FDDI) media), so a network-wide VLAN plan avoids them.
 
 **Scale.** A data centre with thousands of tenants can run out of 4094 VLANs, which is why
-Virtual Extensible LAN (VXLAN, RFC 7348) has a 24-bit identifier (about 16 million segments).
+Virtual Extensible LAN (VXLAN, Request for Comments (RFC) 7348) has a 24-bit identifier (about 16 million segments).
 
 **Independent or shared learning.** 802.1Q allows two models. In **Independent VLAN Learning
 (IVL)**, which the Linux bridge uses, each VLAN has its own FDB, keyed by (MAC, VLAN). In **Shared VLAN Learning (SVL)**, several VLANs share one table, so a MAC learned in
@@ -266,4 +329,6 @@ labctl check switching-vlans-access
 - [ip-link(8), `vlan_filtering` and `vlan_default_pvid`](https://man7.org/linux/man-pages/man8/ip-link.8.html): VLAN filtering on a Linux bridge and the default PVID 1 (Going deeper: four commands)
 - [Linux kernel `net/bridge/br_fdb.c`](https://github.com/torvalds/linux/blob/master/net/bridge/br_fdb.c): FDB entries keyed by (MAC, VLAN) (Going deeper: VLAN numbers)
 - [RFC 7348 §5](https://www.rfc-editor.org/rfc/rfc7348#section-5): VXLAN's 24-bit network identifier (Going deeper: VLAN numbers)
+- [Linux kernel `include/linux/if_vlan.h`](https://github.com/torvalds/linux/blob/master/include/linux/if_vlan.h) and [`include/uapi/linux/if_ether.h`](https://github.com/torvalds/linux/blob/master/include/uapi/linux/if_ether.h): the 4-byte tag, TPID `0x8100`, PCP/DEI/VID masks (Concepts)
+- Live output from this lab (kernel 6.8): `bridge vlan show` and `bridge -s vlan show` on sw2, `tcpdump -e` on sw1 eth3, pc2 and sw2 eth1 during the ARP test, `bridge fdb show` on sw1
 - [Cisco Catalyst 9000 VLAN configuration guide](https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide/configure-vlan.html): VLANs 1002–1005 reserved for Token Ring and FDDI (Going deeper: VLAN numbers)

@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """CI wrapper around scripts/test-labs.py, run as root inside the lab VM on a copy of the commit.
 
-    python3 accept.py --junit out.xml <lab|series|prefix ...>     # the labs a push changed
+    python3 accept.py --junit out.xml <lab|series ...>            # the labs a push changed (exact ids)
+    python3 accept.py --junit out.xml --prefix ospf-              # every lab whose id starts with ospf-
     python3 accept.py --junit out.xml --all --shard 2/4           # nightly: every 4th group, from the 2nd
 
 It adds what CI needs and test-labs.py doesn't do:
-- skips (SKIP-BUSY) a lab or series that is already running in the VM: the VM is shared with people and
-  agents, and testing a lab someone has up would redeploy and then stop theirs;
+- runs under the lab prefix ci (labs-in-vm.sh sets PYITE_LAB_PREFIX=ci, Gitea #271): lab <id> runs as
+  ci--<id>, so a lab someone has up in the shared VM is tested next to theirs, and CI's starts and stops only
+  ever touch ci-- labs; it skips (SKIP-BUSY) a lab or series only when another CI run has it up;
 - waits for memory (MIN_FREE_GB, default 6) before starting, and skips (SKIP-MEM) if it never frees up;
 - shards the full course for the nightly run;
 - writes a JUnit file: one test case per lab, failed for BAD/DEPLOY-FAIL, skipped for SKIP-*.
@@ -61,19 +63,23 @@ def junit(path: Path, cases: list[dict], seconds: float) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("targets", nargs="*", help="lab ids, series ids or prefixes, as test-labs.sh takes them")
+    ap.add_argument("targets", nargs="*", help="lab ids, series ids or module folders, matched exactly as test-labs.sh does")
+    ap.add_argument("--prefix", action="store_true", help="a target also selects every lab whose id starts with it")
     ap.add_argument("--all", action="store_true", help="every lab (the nightly run)")
     ap.add_argument("--shard", default="1/1", help="i/N: run every Nth group starting at the i-th (1-based)")
     ap.add_argument("--junit", type=Path, required=True)
     ap.add_argument("--max-groups", type=int, default=0,
                     help="test at most this many labs/series, skip the rest (SKIP-CAP; the nightly run has them)")
     a = ap.parse_args()
+    if not core.lab_prefix():   # without a prefix, test-labs.py would redeploy and stop someone's unprefixed lab
+        print("accept.py runs under a lab prefix: set PYITE_LAB_PREFIX (labs-in-vm.sh sets ci)")
+        return 2
     if not a.targets and not a.all:
         print("no labs to test")
         junit(a.junit, [], 0)
         return 0
     i, n = (int(x) for x in a.shard.split("/"))
-    groups = tl.selected([] if a.all else a.targets)
+    groups = tl.selected([] if a.all else a.targets, a.prefix)
     groups = sorted(groups, key=lambda g: g[0])[i - 1::n]
     cases: list[dict] = []
     t0 = time.time()
@@ -99,7 +105,7 @@ def main() -> int:
         if a.max_groups and len(todo) >= a.max_groups:
             skip(target, labs, f"SKIP-CAP (over {a.max_groups} per push; the nightly run tests it)")
         elif any(l.clab_name in running for l in labs):
-            skip(target, labs, "SKIP-BUSY (running in the VM now)")
+            skip(target, labs, f"SKIP-BUSY (another {core.lab_prefix()}-- run has it up in the VM now)")
         else:
             todo.append((target, labs))
 
@@ -116,8 +122,9 @@ def main() -> int:
 
     tl.test_one = timed
 
-    # The VM is shared and a shard runs for an hour or more: check again right before each group, so a lab
-    # someone started after this run began is skipped too, not redeployed under them (Gitea #162).
+    # A shard runs for an hour or more: check again right before each group, so a lab another CI run (same
+    # prefix) started after this run began is skipped too, not redeployed under it (Gitea #162). running_labs()
+    # sees only this prefix's labs: anyone else's (unprefixed or another prefix) never counts (#271).
     late: set[str] = set()
 
     class Todo:
@@ -127,12 +134,12 @@ def main() -> int:
         def __iter__(self):
             for target, labs in todo:
                 if any(l.clab_name in core.running_labs() for l in labs):
-                    skip(target, labs, "SKIP-BUSY (started in the VM while this run was going)")
+                    skip(target, labs, f"SKIP-BUSY (another {core.lab_prefix()}-- run started it while this run was going)")
                     late.add(target)
                     continue
                 yield target, labs
 
-    tl.selected = lambda args: Todo()
+    tl.selected = lambda *args, **kw: Todo()
     rc = 0
     if todo:
         # test-labs.py prints one summary line per lab at the end; capture them from its return path

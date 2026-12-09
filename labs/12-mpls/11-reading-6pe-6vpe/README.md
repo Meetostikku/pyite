@@ -22,7 +22,27 @@ flowchart LR
 
 The PEs exchange IPv6 routes over Multiprotocol Border Gateway Protocol (MP-BGP), on the same internal BGP (iBGP) sessions over IPv4 loopbacks they already use. RFC 4798 uses the address family for IPv6 with labels: Address Family Identifier (AFI) 2, IPv6, with Subsequent Address Family Identifier (SAFI) 4, labelled unicast. Every route therefore says three things: "this IPv6 prefix", "reach it through this next hop", and "push this label".
 
-Two of those deserve a closer look.
+Two of those deserve a closer look. First, where the three things sit in the UPDATE message. The route travels in the `MP_REACH_NLRI` attribute (RFC 4760 §3), whose fields for the example route in this lesson, `2001:db8:2::/64` from `pe2` with label 2001, are:
+
+```figure
+type: header
+title: "MP_REACH_NLRI value for one 6PE route; example values"
+note: "Layout from RFC 4760 §3 and RFC 8277 §2.2."
+width: 32
+fields:
+  - {name: AFI, bits: 16, value: "2 (IPv6)"}
+  - {name: SAFI, bits: 8, value: "4 (labelled unicast)"}
+  - {name: Next hop length, bits: 8, value: 16, about: "Bytes; 32 if a link-local address follows"}
+  - {name: Next hop, bits: 128, value: "::ffff:10.255.0.3", highlight: true, about: "IPv4-mapped, see below"}
+  - {name: Reserved, bits: 8, value: 0}
+  - {name: NLRI length, bits: 8, value: 88, about: "Bits: 20 label + 3 reserved + 1 S + 64 prefix"}
+  - {name: Label, bits: 20, value: 2001, highlight: true, about: "The 6PE label pe1 must push"}
+  - {name: Rsrv, bits: 3, value: 0}
+  - {name: S, bits: 1, value: 1, about: "Bottom of stack: one label"}
+  - {name: Prefix, bits: 64, value: "2001:db8:2::", about: "Only the prefix bits are sent"}
+```
+
+The three bytes of label, reserved bits and S bit read `00 7d 11`: 2001 is `0x7d1`, shifted left four bits, with S set.
 
 ### The next hop is an IPv4 address dressed as IPv6
 
@@ -30,7 +50,8 @@ BGP insists that the next hop of an IPv6 route is an IPv6 address. But `pe2` is 
 
 ```figure
 type: header
-title: "IPv4-mapped IPv6 next hop for pe2's loopback 10.255.0.3 (RFC 4291 §2.5.5.2)"
+title: "IPv4-mapped IPv6 next hop for pe2's loopback 10.255.0.3"
+note: "Layout from RFC 4291 §2.5.5.2."
 width: 32
 fields:
   - {name: "Zeros", bits: 80, value: 0, about: "The first 80 bits are all zero"}
@@ -65,7 +86,9 @@ simulate:
 
 ### Why the IPv6 route needs its own label
 
-The obvious design would push just one label, the LDP label for `pe2`. It fails at the last core hop. With Penultimate Hop Popping (PHP), the router just before `pe2` removes the outer label and sends what is underneath. If that were a bare IPv6 packet, an IPv4-only core router would have to put IPv6 on a link it doesn't route IPv6 on, and it may simply drop it. So 6PE has the egress PE advertise a label with each IPv6 route, and the ingress PE pushes two labels: LDP's on the outside, the 6PE label inside. After PHP, `pe2` receives a packet that still carries its own label, and it knows that label means "IPv6".
+The obvious design would push just one label, the LDP label for `pe2`. It fails at the last core hop. With Penultimate Hop Popping (PHP), the router just before `pe2` removes the outer label and sends what is underneath. If that were a bare IPv6 packet, an IPv4-only core router would have to put IPv6 on a link it doesn't route IPv6 on, and it may simply drop it. So 6PE has the egress PE advertise a label with each IPv6 route, and the ingress PE pushes two labels: LDP's on the outside, the 6PE label inside.
+
+RFC 4798 §3 makes this a "MUST", and gives a second reason besides PHP: an LDP path that ends with IPv4 explicit null (label 0) on the last hop can't carry a bare IPv6 packet underneath, because label 0 means "IPv4 follows" (RFC 3032 §2.1), but it can carry a labelled one. After PHP, `pe2` receives a packet that still carries its own label, and it knows that label means "IPv6".
 
 ```show
 title: "6PE: one IPv6 packet across an IPv4-only core"
@@ -123,6 +146,8 @@ RFC 4798 §3 lets the egress PE choose what label to advertise with its IPv6 rou
 
 Either way the point is the same: the penultimate router never has to send a bare IPv6 packet.
 
+**The extra label costs bytes.** Two labels add 8 bytes to every IPv6 packet. IPv6 requires every link to carry at least 1,280 bytes, so RFC 4798 §3 asks that core links used for 6PE carry at least 1,280 plus the label overhead, 1,288 bytes with two labels; and because routers don't fragment IPv6 in flight, a larger host packet that doesn't fit relies on Path Maximum Transmission Unit (MTU) Discovery.
+
 </details>
 
 ## 6VPE: the same trick inside a VRF
@@ -172,7 +197,7 @@ simulate:
       - {from: pe1, to: cea, label: "IPv6", color: "#e8590c"}
 ```
 
-On the wire, a VPN-IPv6 next hop is 24 bytes: an all-zero 8-byte RD followed by the 16-byte IPv4-mapped address (RFC 4659 §3.2.1.2). The zero RD is there only because the VPN-IPv6 family defines every address as "RD + IPv6"; it has no meaning for a next hop.
+On the wire, a VPN-IPv6 next hop is 24 bytes: an all-zero 8-byte RD followed by the 16-byte IPv4-mapped address (RFC 4659 §3.2.1.2, which says the speaker `SHALL` advertise it this way when the traffic is to reach it over IPv4 tunnels such as IPv4 MPLS paths). The zero RD is there only because the VPN-IPv6 family defines every address as "RD + IPv6"; it has no meaning for a next hop.
 
 The 6VPE label plays the same part as the 6PE label, and one more: it tells the egress PE which VRF to look in. That is why 6VPE was never "6PE with a VRF bolted on" but a VPN family of its own.
 
@@ -195,6 +220,8 @@ PYITE labs run FRRouting (FRR) 10.4 on the Linux kernel 6.8. A trial on 2026-12-
 - **The control plane works.** FRR accepts IPv6 labelled unicast and VPN-IPv6 routes between PEs over IPv4 sessions. A route is valid when the PE has an IPv6 address configured and a route-map sets the IPv4-mapped next hop (`::ffff:…`) on the advertising side; `show bgp ipv6 labeled-unicast` then shows it as best, with its label.
 - **The data plane doesn't.** The Linux kernel refuses an IPv6 route whose next hop is an IPv4 address. FRR therefore never installs the route, and no IPv6 packet is forwarded. The only form the kernel accepts is an IPv6 route through an IPv6 link-local next hop on a directly connected interface, which is not 6PE.
 
+We repeated the kernel half on 2026-12-08, in a scratch network namespace on the lab virtual machine's (VM's) kernel (6.8.0, with the `mpls_router` module loaded). `ip -6 route add 2001:db8:2::/64 via inet 10.0.0.1 dev v0` failed with `Error: IPv6 does not support RTA_VIA attribute.`, and so did the full 6PE form with the two labels, `ip -6 route add 2001:db8:2::/64 encap mpls 17/2001 via inet 10.0.0.1 dev v0`. Writing the next hop as the mapped address, `via ::ffff:10.0.0.1`, got `No route to host`: the kernel treats it as an ordinary IPv6 gateway, which isn't on the link. The opposite direction works: `ip route add 10.9.9.0/24 via inet6 2001:db8:9::2 dev v0`, an IPv4 route through an IPv6 next hop (RFC 8950), was accepted and shows as `via inet6 2001:db8:9::2`. So Linux can carry IPv4 over IPv6 next hops, but not IPv6 over IPv4 ones, and 6PE needs the second.
+
 So the labs can show the routes, labels and mapped next hops, but not a working ping. That is why this topic is a reading. Nokia SR Linux supports both functions in its documentation; a PYITE lab will be built on it once that is confirmed on SR Linux 25.10.
 
 ```quiz
@@ -209,12 +236,48 @@ choices:
     why: "BGP accepts it and marks the route valid; the problem is only in the kernel's forwarding table."
 ```
 
+## Seen in a running lab
+
+No lab in this module carries IPv6 over the MPLS core, but `mpls-inter-as-option-c` uses the same
+machinery 6PE builds on: BGP labeled unicast (SAFI 4), only with AFI 1 (IPv4) where 6PE uses AFI 2
+(IPv6). The capability shows up in the session between the two border routers:
+
+```text
+asbr1# show bgp neighbor 10.0.3.1
+...
+  Neighbor capabilities:
+...
+    Address Family IPv4 Labeled Unicast: advertised and received
+...
+    End-of-RIB send: IPv4 Labeled Unicast
+    End-of-RIB received: IPv4 Labeled Unicast
+...
+asbr1# show bgp ipv4 labeled-unicast 10.255.0.6/32
+BGP routing table entry for 10.255.0.6/32, version 4
+Local label: 147
+...
+    10.0.3.1 from 10.0.3.1 (10.255.0.4)
+...
+      Remote label: 146
+```
+
+Both ends advertised the labeled-unicast family when the session came up, so routes in it carry
+a label in the Network Layer Reachability Information (NLRI): `asbr2` attached `146` to the loopback `10.255.0.6/32`, and `asbr1` gives its own peers
+`147`. A 6PE PE does the same for an IPv6 prefix, with its IPv4 loopback as next hop, and the
+label it advertises becomes the inner label under the IPv4 core's LDP label. The same lab's
+`show bgp ipv4 vpn` shows the VPNv4 family (SAFI 128) that 6VPE mirrors for IPv6.
+
 ## Reference
 
 - [RFC 4798](https://www.rfc-editor.org/rfc/rfc4798): 6PE, IPv4-mapped next hop (§2) and label advertisement (§3)
 - [RFC 4659](https://www.rfc-editor.org/rfc/rfc4659): BGP-MPLS IP VPN extension for IPv6 VPN (6VPE), next-hop encoding (§3.2.1)
 - [RFC 4291 §2.5.5.2](https://www.rfc-editor.org/rfc/rfc4291#section-2.5.5.2): IPv4-mapped IPv6 addresses
 - [RFC 8277](https://www.rfc-editor.org/rfc/rfc8277): carrying labels in BGP (SAFI 4)
+- [RFC 4760 §3](https://www.rfc-editor.org/rfc/rfc4760#section-3): the `MP_REACH_NLRI` attribute (the figure)
+- [RFC 8277 §2.2](https://www.rfc-editor.org/rfc/rfc8277#section-2.2): NLRI with one label, Length in bits (the figure)
+- [RFC 4798 §3](https://www.rfc-editor.org/rfc/rfc4798#section-3): why a second label MUST be used (PHP, IPv4 explicit null), and the 1,280-byte MTU plus overhead
+- [RFC 8950](https://www.rfc-editor.org/rfc/rfc8950): IPv4 routes with an IPv6 next hop, the direction Linux does support
+- Kernel test on the lab VM (Linux 6.8.0, 2026-12-08): the `ip route` commands and their errors quoted above
 - [RFC 3032 §2.1](https://www.rfc-editor.org/rfc/rfc3032#section-2.1): reserved labels 0 and 2
 
 ## Check your understanding

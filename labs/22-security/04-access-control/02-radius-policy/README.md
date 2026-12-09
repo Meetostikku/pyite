@@ -27,7 +27,8 @@ type, a length and a value.
 
 ```figure
 type: header
-title: A RADIUS packet (RFC 2865 §3, §5)
+title: A RADIUS packet
+note: "Layout from RFC 2865 §3, §5."
 fields:
   - {name: Code, bits: 8, highlight: true, about: "1 Access-Request, 2 Access-Accept, 3 Access-Reject, 11 Access-Challenge, 40 Disconnect-Request, 41 Disconnect-ACK, 42 Disconnect-NAK, 43 CoA-Request"}
   - {name: Identifier, short: Id, bits: 8, about: "Matches a reply to its request"}

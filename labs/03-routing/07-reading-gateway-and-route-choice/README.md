@@ -42,7 +42,8 @@ The Master sends periodic VRRP **Advertisement** packets to multicast address `2
 
 ```figure
 type: header
-title: VRRPv3 Advertisement (RFC 9568 §5.1), IPv4
+title: VRRPv3 Advertisement, IPv4
+note: "Layout from RFC 9568 §5.1."
 fields:
   - {name: Version, bits: 4, value: 3, about: "VRRP version"}
   - {name: Type, bits: 4, value: 1, about: "Message type: 1 is Advertisement"}
@@ -295,6 +296,49 @@ choices:
     why: "Equal-cost multipath only spreads across routes from the same source with the same metric."
 ```
 
+### Distance only settles ties between identical prefixes
+
+Administrative distance compares routes for the *same* prefix, the same network and the same mask.
+It never compares a `/8` with a `/16`. The two questions happen at different times:
+
+1. **When routes are learned**, the routing table keeps, for each prefix, the route from the source
+   with the lowest distance (and, within one protocol, the lowest metric; equal ones may share the traffic as
+   equal-cost multipath, ECMP). The winners go into the forwarding table.
+2. **When a packet arrives**, the router looks up its destination address and picks the **longest
+   matching prefix** in the forwarding table (RFC 1812 §5.2.4.3, "Longest Match"). Distance plays no
+   part at this point.
+
+So a static route for `10.0.0.0/8` (distance 1 on FRR) and an OSPF route for `10.1.0.0/16` (distance
+110) both stay in the table: they are different prefixes and never compete. A packet for
+`10.1.2.3` matches both and follows the OSPF `/16`, because it is longer. A packet for `10.9.9.9`
+matches only the `/8` and follows the static route. Engineers who expect "static always wins" are
+surprised by exactly this.
+
+```show
+title: Longest match first, distance never asked
+text: r1 has a static 10.0.0.0/8 towards r2 and an OSPF 10.1.0.0/16 towards r3. Two packets arrive.
+simplifies: Two routes and two packets; FRR distances. The OSPF adjacency itself is not shown.
+stage:
+  nodes:
+    pc: {at: [40, 160], kind: host, label: sender}
+    r1: {at: [300, 160]}
+    r2: {at: [600, 50], label: "static /8 via r2"}
+    r3: {at: [600, 270], label: "OSPF /16 via r3"}
+  links: [pc-r1, r1-r2, r1-r3]
+tables:
+  "r1: forwarding table":
+    columns: [prefix, source, distance, next hop]
+    rows:
+      - [10.0.0.0/8, static, 1, r2]
+      - [10.1.0.0/16, OSPF, 110, r3]
+simulate:
+  - caption: "Both routes are installed: they are different prefixes, so distance never compared them."
+  - caption: "A packet for 10.1.2.3 matches both. The /16 is longer, so it goes to r3, though the static route has the lower distance."
+    send: [{path: [pc, r1, r3], label: "dst 10.1.2.3", color: "#e8590c"}]
+  - caption: "A packet for 10.9.9.9 matches only the /8, so it goes to r2."
+    send: [{path: [pc, r1, r2], label: "dst 10.9.9.9", color: "#e8590c"}]
+```
+
 <details class="deeper"><summary>Going deeper: why the vendors chose these numbers</summary>
 
 The values look arbitrary but encode a design opinion about which source knows best.
@@ -474,6 +518,43 @@ choices:
     why: "Preemption only matters when a router hears a lower-priority master. It doesn't create two masters."
 ```
 
+## Seen in a running lab
+
+In `routing-route-selection`, the east edge r4 (FRR) and the west edge r1 (SR Linux) each learn the
+other office's prefix from both OSPF and eBGP. FRR shows each source with its distance and metric
+in square brackets, `[distance/metric]`, and marks the one it selected; SR Linux shows its
+preference in the route table:
+
+```text
+r4# show ip route
+...
+B>* 192.168.1.0/24 [20/0] via 10.0.4.0, eth2, weight 1, 00:00:27
+O   192.168.1.0/24 [110/36] via 10.0.3.0, eth1, weight 1, 00:00:39
+...
+r1# show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24
+...
++----------------------------+-------+------------+----------------------+----------+----------+---------+------------+-----------------+-----------------+...
+|           Prefix           |  ID   | Route Type |     Route Owner      |  Active  |  Origin  | Metric  |    Pref    | Next-hop (Type) |    Next-hop     |...
+|                            |       |            |                      |          | Network  |         |            |                 |    Interface    |...
+|                            |       |            |                      |          | Instance |         |            |                 |                 |...
++============================+=======+============+======================+==========+==========+=========+============+=================+=================+...
+| 192.168.2.0/24             | 0     | ospfv2     | ospf_mgr             | True     | default  | 36      | 10         | 10.0.1.1        | ethernet-1/1.0  |...
+|                            |       |            |                      |          |          |         |            | (direct)        |                 |...
++----------------------------+-------+------------+----------------------+----------+----------+---------+------------+-----------------+-----------------+...
+...
+```
+
+On r4 (FRR) the prefix appears twice. The BGP line `B>*` has `[20/0]`: distance 20 (eBGP), metric 0;
+`>` means selected and `*` means installed in the forwarding table. The OSPF line has `[110/36]`:
+distance 110, OSPF cost 36, and no marks, because 20 beats 110. On r1 (SR Linux) the route table
+holds the OSPF route (`ospfv2`, owner `ospf_mgr`) as `Active`, with preference 10 and the same cost
+36 as its metric. r1 learns the prefix over eBGP too, but at preference 170 that path stays in BGP's
+own table and is never installed. The table's right-hand columns (backup next hops) are trimmed.
+
+So r4 sends traffic for the west office over eBGP, through r3 (`10.0.4.0`, the south path), while r1
+sends traffic for the east office over OSPF, through r2 (`10.0.1.1`, the north path): the two edges chose opposite protocols, exactly the
+asymmetric path the distance table above predicts.
+
 ## Check your understanding
 
 1. Two routers run VRRPv3 (VRID `5`, interval `100` cs) with priorities `200` and `100`. What is the virtual MAC address, and roughly how long does the priority-`200` router wait when preempting?
@@ -513,7 +594,7 @@ choices:
 - `routing-vrrp`: VRRPv3 election, `Master_Down_Interval`, preemption, the uplink blind spot, and anycast gateways.
 - `routing-route-selection`: multi-vendor AD/preference mismatches, floating statics, and multi-source fallback.
 - `routing-redistribution`: OSPF Type 5 LSAs, mutual redistribution loops, route tags, and external AD.
-- `routing-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `routing-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 

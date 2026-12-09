@@ -60,7 +60,8 @@ simulate:
 
 ```figure
 type: header
-title: A MACsec frame (IEEE 802.1AE-2018 §9)
+title: A MACsec frame
+note: "Layout from IEEE 802.1AE-2018 §9."
 fields:
   - {name: Destination MAC, short: Dst, bits: 48, about: "In the clear: switches need it"}
   - {name: Source MAC, short: Src, bits: 48, about: "In the clear"}

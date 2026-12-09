@@ -59,7 +59,7 @@ Each series lists where it sits in the curriculum (its prerequisite module).
 | S4 | **Routing protocol attacks** | 06-ospf, 07-isis | Rogue OSPF neighbour injects a route → passive interfaces + authentication · LSA/LSP forgery → keyed authentication · route flooding → max-LSA / overload |
 | S5 | **BGP security** | 08-bgp | Prefix hijack (more-specific) → prefix filters · route leak → roles / Only-To-Customer (RFC 9234) · RPKI origin validation · session reset by spoofed TCP → TCP-AO / GTSM (TTL security) |
 | S6 | **Control-plane protection** | 08-bgp | Flooding a router's CPU → control-plane policing · BFD and protocol timers under load · rate limits and their trade-offs |
-| S7 | **Detection and logging** | S1–S5 | Central syslog of every lab event · flow export (IPFIX) and spotting a scan · correlating a hijack from logs alone · capstone: find the attacker in a busy lab (troubleshooting style, no hints) |
+| S7 | **Detection and logging** | S1–S5 | Central syslog of every lab event · flow export (IPFIX) and spotting a scan · correlating a hijack from logs alone · final lab: find the attacker in a busy lab (troubleshooting style, no hints) |
 
 That's about 25 short labs. S1, S3 and S5 carry most of the value and could ship first.
 

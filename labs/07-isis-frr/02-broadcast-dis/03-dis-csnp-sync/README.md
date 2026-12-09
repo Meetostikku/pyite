@@ -97,7 +97,8 @@ fields:
 
 ```figure
 type: header
-title: "TLV 9, LSP Entries (ISO/IEC 10589; RFC 1142), one entry"
+title: "TLV 9, LSP Entries, one entry"
+note: "Layout from ISO/IEC 10589 and RFC 1142."
 fields:
   - {name: "Type", bits: 8, value: "9"}
   - {name: "Length", bits: 8, about: "Bytes of value that follow: 16 for every LSP listed"}

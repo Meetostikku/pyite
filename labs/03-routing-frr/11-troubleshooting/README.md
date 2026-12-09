@@ -48,7 +48,7 @@ branch's public address through the ISP, and the branch LAN through the tunnel.
 
 ## Concepts for this lab
 
-This capstone brings together the core routing mechanisms from this module. Rather than guessing from configuration files, apply the **follow-the-packet** method at every hop, separating control-plane state from data-plane forwarding.
+This final lab brings together the core routing mechanisms from this module. Rather than guessing from configuration files, apply the **follow-the-packet** method at every hop, separating control-plane state from data-plane forwarding.
 
 ### 1. Structured troubleshooting methodology
 

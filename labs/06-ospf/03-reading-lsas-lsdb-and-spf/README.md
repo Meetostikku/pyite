@@ -58,7 +58,8 @@ Every LSA in Open Shortest Path First version 2 (OSPFv2) starts with the same **
 
 ```figure
 type: header
-title: OSPFv2 LSA header (RFC 2328 Appendix A.4.1), for the Router-LSA of r4
+title: OSPFv2 LSA header, for the Router-LSA of r4
+note: "Layout from RFC 2328 Appendix A.4.1."
 fields:
   - {name: LS Age, bits: 16, value: 29, about: "Seconds since the LSA was originated"}
   - {name: "DN", bits: 1, value: 0, about: "Down bit: loop prevention for VPN routes"}
@@ -184,6 +185,24 @@ Inside a single area, just two LSA types build the entire topology graph:
 | # links | 16 bits | how many link entries follow |
 | each link | 12 bytes | Link ID (4), Link Data (4), Type (1), number of type-of-service metrics (1, always 0), Metric (2) |
 
+One link entry, `r4`'s loopback as a stub network:
+
+```figure
+type: header
+title: "One Router-LSA link entry: r4's loopback 10.255.0.4/32 as a stub"
+note: "Layout from RFC 2328 Appendix A.4.2."
+fields:
+  - {name: Link ID, bits: 32, value: "10.255.0.4", highlight: true, about: "For a stub: the network's IP address. For point-to-point: the neighbor's Router ID. For transit: the DR's interface address"}
+  - {name: Link Data, bits: 32, value: "255.255.255.255", about: "For a stub: the network mask. For point-to-point and transit: this router's own interface address"}
+  - {name: Type, bits: 8, value: 3, about: "1 point-to-point, 2 transit, 3 stub, 4 virtual link"}
+  - {name: "# TOS", short: "#TOS", bits: 8, value: 0, about: "Number of extra type-of-service metrics: 0"}
+  - {name: Metric, bits: 16, about: "The cost of using this link, 1 to 65,535"}
+```
+
+The meaning of Link ID and Link Data changes with Type, which is why FRR's `show ip ospf database
+router` labels them per type: "(Link ID) Net" and "(Link Data) Network Mask" for a stub
+(`link_id_desc` and `link_data_desc` in `ospfd/ospf_vty.c`).
+
 So a Router-LSA is 24 + 12 × (number of links) bytes. The header figure above, `r4`'s Router-LSA at
 72 bytes, carries (72 − 24) ÷ 12 = **4 links**: for example its loopback stub, a transit link to the
 LAN, and a point-to-point link plus the stub for its `/31`. Count the entries in the lab's LSDB
@@ -248,7 +267,7 @@ simulate:
 Because OSPF runs directly over IP protocol 89, **RFC 2328 §13** builds hop-by-hop reliability into flooding itself:
 
 1. **Originate and send:** When a router adds a loopback or loses a link, it builds a new LSA (`Seq + 1`, `Age = 0`), installs it in its own LSDB, and wraps it in a **Link State Update (LSU)** sent out every `Full` interface in that area (`224.0.0.5` on point-to-point, `224.0.0.6` from a DROther to the DR).
-2. **Flood onward and acknowledge:** Each neighbor compares the incoming LSA against its LSDB. If it is newer, the neighbor installs it, adds it to its own outgoing flood queues on all *other* interfaces (never back out the interface it arrived on), and schedules a **delayed Link State Acknowledgment (LSAck)** roughly `1` second later (RFC 2328 §13.5) so multiple LSAs can be acknowledged in one packet.
+2. **Flood onward and acknowledge:** Each neighbor compares the incoming LSA against its LSDB. If it is newer, the neighbor installs it, adds it to its own outgoing flood queues on all *other* interfaces (never back out the interface it arrived on), and schedules a **delayed Link State Acknowledgment (LSAck)** so multiple LSAs can be acknowledged in one packet. RFC 2328 §13.5 only asks that the delay be shorter than `RxmtInterval`; FRR waits `1` second by default.
 3. **Retransmit if lost:** Until an LSAck comes back, the sender keeps the LSA on that neighbor's **Link State Retransmission List** and resends it every `RxmtInterval` (`5` seconds by default).
 4. **Stop loops on rings:** In a diamond or ring, a router receives the same LSA from two paths milliseconds apart. Because the second copy has an **equal** sequence number, the router sends a direct acknowledgment (if needed) and **does not re-flood it**. Flooding terminates cleanly in one pass.
 
@@ -514,9 +533,12 @@ SPF computes a **next hop** for every vertex, not just a cost (RFC 2328 §16.1.1
 
 Some changes don't need the whole graph rebuilt. RFC 2328 §16.5 allows an **incremental** update
 when only a summary (type 3/4) or external (type 5) LSA changes: those are leaves hung off the tree,
-so the router just recomputes that one route. Implementations also skip SPF entirely when an LSA is
-merely refreshed with identical contents. Changes to Router- or Network-LSAs always need the full
-Phase 1 run.
+so the router just recomputes that one route. Taking that shortcut is optional, and FRR 10.4's `ospfd`
+takes it only for external LSAs: a changed type 5 or type 7 LSA goes to `ospf_ase_incremental_update()`,
+while a changed type 3 or type 4 LSA schedules a full SPF run (`SPF_FLAG_SUMMARY_LSA_INSTALL` in
+`ospf_lsa.c`). An LSA merely refreshed with identical contents triggers no recalculation at all: RFC 2328
+§13.2 asks for one only when the contents differ, and `ospfd` checks exactly that
+(`ospf_lsa_different()`). Changes to Router- or Network-LSAs always need the full Phase 1 run.
 
 Ties between different kinds of route don't arise inside SPF: the shortest-path tree only holds
 intra-area paths. The order intra-area → inter-area → external route preference is applied later,
@@ -524,7 +546,36 @@ when routes are built from the tree and the summary and external LSAs (§16.2–
 
 </details>
 
-In Phase 2, `r4`'s stub loopback (`cost 0`) attaches at cost `30` with **both** next hops (`r2` and `r3`). Whether a router actually installs both into its **Forwarding Information Base (FIB)** is a local policy knob: FRR installs up to `64` equal-cost paths by default, whereas SR Linux defaults to `max-ecmp-paths 1` and installs only one until you raise the limit. Changing `max-ecmp-paths` is purely local and floods zero LSAs.
+In Phase 2, `r4`'s stub loopback (`cost 0`) attaches at cost `30` with **both** next hops (`r2` and `r3`). Whether a router actually installs both into its **Forwarding Information Base (FIB)** is a local policy knob: FRR installs as many equal-cost paths as it was built for (`64` in the container build these labs use, `16` in a default source build), whereas SR Linux defaults to `max-ecmp-paths 1` and installs only one until you raise the limit. Changing `max-ecmp-paths` is purely local and floods zero LSAs.
+
+Now run SPF yourself on a bigger area. This card computes each step with the rules above, so you can
+change the costs and watch the tree move. Two rules from RFC 2328 §16.1 show up here that the diamond
+didn't need: when two candidates cost the same, a **network vertex goes first** ("in order to
+necessarily find all equal-cost paths", step 3), and a candidate reached at a **higher** cost than it
+already has is simply left alone (step 2d). Try it: step through, then click the `r4–r5` link and fail
+it, or set `r1–r2` to `30`, and compare the table of what changed.
+
+```show
+title: "Try it: r1's SPF, then change a cost"
+text: Step through r1's Dijkstra run, then click a link to change its cost or fail it and run SPF again.
+engine: spf
+simplifies: Phase 1 only (routers and one transit network, no stub prefixes); every link passes the two-way check, and a failed link is down in both directions.
+spf: {root: r1, protocol: ospf}
+stage:
+  nodes:
+    r1: {at: [40, 140], label: root}
+    r2: [230, 40]
+    r3: [230, 240]
+    r4: [440, 40]
+    lan: {at: [440, 240], kind: switch}
+    r5: [650, 40]
+    r6: [650, 240]
+  links: [{r1-r2: 10}, {r1-r3: 10}, {r2-r3: 20}, {r2-r4: 10}, {r3-lan: 10}, {r6-lan: 10}, {r4-r5: 10}, {r6-r5: 10}]
+```
+
+The numbers on links to `lan` are each router's own output cost into the LAN; the way out of the LAN
+to any router attached to it costs `0`, because a Network-LSA carries no metric (RFC 2328 Appendix
+A.4.3). That's why `r6` ends up at `10 + 10 + 0 = 20` from `r1`.
 
 ```quiz
 question: "In the diamond above, why does `r1` end up with two next hops for `r4`'s loopback?"
@@ -589,6 +640,130 @@ choices:
     why: "OSPF cleans up on its own: neighbors notice within the dead interval and old LSAs age out at MaxAge."
 ```
 
+## Seen in a running lab
+
+`ospf-lsdb-spf-lsa-flooding` shows the database this lesson describes on real routers.
+
+**One Router-LSA in full.** `r4`'s own LSA from an FRR router's database: the header fields from
+the figure above and one entry per link, whose count matches the Length field:
+
+```text
+r2# show ip ospf database router 10.255.0.4
+...
+  LS age: 30
+  Options: 0x2  : *|-|-|-|-|-|E|-
+  LS Flags: 0x6
+  Flags: 0x0
+  LS Type: router-LSA
+  Link State ID: 10.255.0.4
+  Advertising Router: 10.255.0.4
+  LS Seq Number: 80000008
+  Checksum: 0xbb4f
+  Length: 84
+
+   Number of Links: 5
+
+    Link connected to: Stub Network
+     (Link ID) Net: 10.255.0.4
+     (Link Data) Network Mask: 255.255.255.255
+      Number of TOS metrics: 0
+       TOS 0 Metric: 0
+
+    Link connected to: another Router (point-to-point)
+     (Link ID) Neighboring Router ID: 10.255.0.2
+     (Link Data) Router Interface address: 10.0.3.1
+      Number of TOS metrics: 0
+       TOS 0 Metric: 10
+
+    Link connected to: Stub Network
+     (Link ID) Net: 10.0.3.0
+     (Link Data) Network Mask: 255.255.255.254
+      Number of TOS metrics: 0
+       TOS 0 Metric: 10
+
+    Link connected to: a Transit Network
+     (Link ID) Designated Router address: 10.0.4.1
+     (Link Data) Router Interface address: 10.0.4.2
+      Number of TOS metrics: 0
+       TOS 0 Metric: 10
+
+    Link connected to: Stub Network
+     (Link ID) Net: 10.255.104.4
+     (Link Data) Network Mask: 255.255.255.255
+      Number of TOS metrics: 0
+       TOS 0 Metric: 0
+```
+
+This is r4's LSA as r2 stores it, after Task 1 added `10.255.104.4/32`. The header is the 20-byte LSA
+header: age in seconds, the `E` option bit (this area accepts external routes), type, Link State ID
+and Advertising Router (both r4's Router ID for a Router-LSA), sequence number and checksum. `Length:
+84` is the 20-byte header, 4 bytes of flags and link count, and 5 links of 12 bytes each. The five
+links show every kind a Router-LSA carries: stubs for the loopbacks and for the `/31` to r2 (Link ID
+is the network, Link Data its mask), a point-to-point link to r2's Router ID (Link Data is r4's own
+interface address) and a transit link to the r3–r4 LAN, named by the DR's address `10.0.4.1`. The
+`/30` of that LAN has no stub entry: the Network-LSA below carries its mask.
+
+**The LAN's Network-LSA.** The DR's LSA listing every attached router, and no metric:
+
+```text
+r2# show ip ospf database network
+...
+  LS age: 32
+  Options: 0x2  : *|-|-|-|-|-|E|-
+  LS Flags: 0x6
+  LS Type: network-LSA
+  Link State ID: 10.0.4.1 (address of Designated Router)
+  Advertising Router: 10.255.0.3
+  LS Seq Number: 80000001
+  Checksum: 0x55d0
+  Length: 32
+
+  Network Mask: /30
+        Attached Router: 10.255.0.3
+
+        Attached Router: 10.255.0.4
+```
+
+r3 is the DR on the r3–r4 LAN, so it originates this LSA (`Advertising Router: 10.255.0.3`) and names
+it after its own interface address on the LAN, `10.0.4.1`. The body is just the mask and the Router
+IDs of every router `Full` with the DR, r3 itself included: 20 header bytes, 4 for the mask, 4 per
+attached router, 32 in all. There is no metric field; SPF counts the hop from the LAN back to each
+router as cost 0.
+
+**SPF's result.** The routes FRR router `r4` computed in `ospf-lsdb-spf-ecmp`, with costs and
+equal-cost next hops:
+
+```text
+r4# show ip ospf route
+============ OSPF network routing table ============
+N    10.0.1.0/31           [30] area: 0.0.0.0
+                           via 10.0.3.0, eth1
+N    10.0.2.0/31           [30] area: 0.0.0.0
+                           via 10.0.4.1, eth2
+N    10.0.3.0/31           [20] area: 0.0.0.0
+                           directly attached to eth1
+N    10.0.4.0/30           [15] area: 0.0.0.0
+                           directly attached to eth2
+N    10.255.0.1/32         [30] area: 0.0.0.0
+                           via 10.0.3.0, eth1
+                           via 10.0.4.1, eth2
+N    10.255.0.2/32         [20] area: 0.0.0.0
+                           via 10.0.3.0, eth1
+N    10.255.0.3/32         [15] area: 0.0.0.0
+                           via 10.0.4.1, eth2
+N    10.255.0.4/32         [0] area: 0.0.0.0
+                           directly attached to lo
+...
+============ OSPF router routing table =============
+
+============ OSPF external routing table ===========
+```
+
+`N` marks an intra-area network route; the number in brackets is the total SPF cost from r4. The
+series' previous step set per-link costs (r4's `eth1` costs 20, `eth2` 15), so they are not all 10. `10.255.0.1/32`, r1's loopback, costs 30 both ways round the diamond, so SPF keeps both
+next hops: r2 (`10.0.3.0` on `eth1`) and r3 (`10.0.4.1` on `eth2`). The router and external tables
+are empty because this single-area lab has no ABR or ASBR.
+
 ## Check your understanding
 
 1. Router `r1` holds `r4`'s Type 1 Router-LSA with `Seq = 0x80000005`, `Age = 120 s`. A new copy arrives with `Seq = 0x80000006`, `Age = 1 s`. What does `r1` do?
@@ -628,11 +803,15 @@ choices:
 - `ospf-lsdb-spf-lsa-flooding`: inspecting synchronized Router and Network LSAs across SR Linux and FRR and watching delayed LSAcks during flooding.
 - `ospf-lsdb-spf-spf-costs`: aligning reference bandwidth across vendors and verifying Dijkstra's two-phase SPF table by hand.
 - `ospf-lsdb-spf-ecmp`: comparing FRR and SR Linux ECMP defaults and enabling symmetric multipath forwarding.
-- `ospf-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `ospf-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 
-- [RFC 2328](https://www.rfc-editor.org/rfc/rfc2328): LSA age, checksum and sequence space (§12.1.6, §12.1.7, §13.1), flooding and receive procedure (§13, §13.3–§13.5), premature aging (§14.1), SPF and next hops (§16.1, §16.1.1), incremental updates (§16.5), Router- and Network-LSA formats (Appendix A.4.2, A.4.3), constants (Appendix B), interface cost (Appendix C.3).
+- [FRR 10.4 `ospfd/ospf_vty.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_vty.c): `link_id_desc` and `link_data_desc`, the per-type labels for Router-LSA links.
+- [RFC 2328](https://www.rfc-editor.org/rfc/rfc2328): LSA age, checksum and sequence space (§12.1.6, §12.1.7, §13.1), flooding and receive procedure (§13, §13.3–§13.5), premature aging (§14.1), SPF and next hops (§16.1, §16.1.1), incremental updates (§16.5), when an installed LSA needs a recalculation (§13.2), Router- and Network-LSA formats (Appendix A.4.2, A.4.3), constants (Appendix B), interface cost (Appendix C.3).
+- [FRR source, lib/libospf.h](https://github.com/FRRouting/frr/blob/stable/10.4/lib/libospf.h): `OSPF_ACK_DELAY_DEFAULT 1` (seconds)
+- [FRR installation guide, `--enable-multipath`](https://docs.frrouting.org/en/latest/installation.html) and [FRR `alpine/APKBUILD.in`](https://github.com/FRRouting/frr/blob/stable/10.4/alpine/APKBUILD.in): ECMP width fixed at build time (16 by default, 64 in the container build)
 - [Cisco IOS IP Routing: OSPF Command Reference, `auto-cost`](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_ospf/command/iro-cr-book/ospf-a1.html): reference bandwidth default 100 Mbps.
+- [FRR 10.4 source, `ospfd/ospf_lsa.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_lsa.c): `ospf_summary_lsa_install()` schedules a full SPF, `ospf_external_lsa_install()` calls `ospf_ase_incremental_update()`, and `ospf_lsa_install()` sets `rt_recalc` only when `ospf_lsa_different()` finds a change.
 - [FRR 10.4 source, `lib/libospf.h` and `ospfd/ospf_interface.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_interface.c): default reference bandwidth, default interface speed (10000 Mbps) and rounding in `ospf_if_get_output_cost()`.
 - [Nokia SR Linux 25.10 YANG, `srl_nokia-ospf.yang`](https://github.com/nokia/srlinux-yang-models/blob/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-ospf.yang): `reference-bandwidth` default `400000000` kbps, `max-ecmp-paths` default `1`.

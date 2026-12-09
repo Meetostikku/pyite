@@ -43,7 +43,7 @@ FRR provides two distinct filters under `mpls ldp` → `address-family ipv4` (Re
 
 | Filter | FRR command | What it stops |
 |---|---|---|
-| **Local allocation filter** | `label local allocate host-routes` | Never allocates a local label for non-`/32` prefixes at all; shrinks both LIB and LFIB |
+| **Local allocation filter** | `label local allocate host-routes` | Never allocates a local label for non-`/32` prefixes at all; shrinks the LIB, and no new LFIB entries are made for them |
 | **Outbound advertisement filter** | `label local advertise to <peer-acl> for <prefix-acl>` | Still allocates local labels, but advertises matching prefixes only to matching LDP peers |
 
 ```mermaid
@@ -104,7 +104,7 @@ simulate:
     tables: {"pe2: LIB entries": {set: [[10.0.3.0/31, "no", "no"], [192.168.2.0/24, "no", "no"]]}}
   - caption: "Task 2, advertisement filter: pe2 still allocates labels for what is left, but only sends the ones in LOOPBACKS, and only to peers in LDP-PEERS (p2, 10.255.0.3)."
     send:
-      - {from: pe2, to: p2, label: "Label Mapping", color: "#1c7ed6", pdu: {proto: LDP Label Mapping, LDP ID: "10.255.0.4:0", FEC: 10.255.0.4/32, label: "imp-null (3)"}}
+      - {from: pe2, to: p2, label: "Label Mapping", color: "#1c7ed6", pdu: {proto: LDP Label Mapping, LDP ID: "10.255.0.4:0", FEC: 10.255.0.4/32, label: "exp-null (0)"}}
     tables: {"pe2: LIB entries": {set: [[10.255.0.4/32, "yes", "yes (in LOOPBACKS)"]]}}
 ```
 
@@ -114,7 +114,28 @@ simulate:
 
 ## LDP label allocation and advertisement filtering
 
-Before changing anything, inspect `show mpls ldp ipv4 binding` on `p1`. Even in this tiny four-router lab, `p1` holds bindings for `/31` core links (`10.0.1.0/31`, `10.0.2.0/31`, `10.0.3.0/31`), `/24` LANs (`192.168.1.0/24`, `192.168.2.0/24`), and `/32` loopbacks. Restricting allocation to host routes strips the table down to the four `/32` loopbacks (`10.255.0.1/32`–`10.255.0.4/32`).
+Before changing anything, inspect the LIB on `p1`:
+
+```on:p1
+show mpls ldp ipv4 binding
+```
+
+```text
+AF   Destination          Nexthop         Local Label Remote Label  In Use
+ipv4 10.0.1.0/31          10.255.0.1      imp-null    imp-null          no
+ipv4 10.0.2.0/31          10.255.0.3      imp-null    imp-null          no
+ipv4 10.0.3.0/31          10.255.0.3      16          imp-null         yes
+ipv4 10.255.0.1/32        10.255.0.1      17          imp-null         yes
+ipv4 10.255.0.2/32        0.0.0.0         imp-null    -                 no
+ipv4 10.255.0.3/32        10.255.0.3      18          imp-null         yes
+ipv4 10.255.0.4/32        10.255.0.3      19          19               yes
+ipv4 172.20.20.0/24       10.255.0.1      imp-null    imp-null          no
+ipv4 172.20.20.0/24       10.255.0.3      imp-null    imp-null          no
+ipv4 192.168.1.0/24       10.255.0.1      20          imp-null         yes
+ipv4 192.168.2.0/24       10.255.0.3      21          21               yes
+```
+
+Even in this tiny four-router lab, `p1` holds bindings for `/31` core links, `/24` LANs, and `/32` loopbacks. One row is a surprise: `172.20.20.0/24` is the lab's management network on every node's `eth0`. It is a connected route on every router, so each one gives it implicit null and advertises it, and nothing in LDP knows it isn't part of the core. That is exactly the kind of prefix an allocation filter is for. `Local Label` is the label `p1` gave the FEC and told its peers; `Remote Label` is what the peer in `Nexthop` (shown by its LDP router ID) gave it; `In Use` says whether the binding came from the IGP next hop and is programmed. Restricting allocation to host routes strips the table down to the four `/32` loopbacks (`10.255.0.1/32`–`10.255.0.4/32`).
 
 ```show
 title: Host-route allocation shrinks LDP bindings to PE/P loopbacks only
@@ -194,11 +215,69 @@ show mpls ldp ipv4 binding
 
 ```text
 AF   Destination          Nexthop         Local Label Remote Label  In Use
-ipv4 10.255.0.1/32        10.255.0.1      16          imp-null         yes
+ipv4 10.255.0.1/32        10.255.0.1      17          imp-null         yes
 ipv4 10.255.0.2/32        0.0.0.0         imp-null    -                 no
-ipv4 10.255.0.3/32        10.255.0.3      19          imp-null         yes
-ipv4 10.255.0.4/32        10.255.0.3      20          19               yes
+ipv4 10.255.0.3/32        10.255.0.3      18          imp-null         yes
+ipv4 10.255.0.4/32        10.255.0.3      19          19               yes
 ```
+
+Four rows, and the loopback labels kept their numbers. A capture of LDP on `pe2`'s `eth1` (filter `tcp port 646`) showed what `pe2`'s commit sent: one Transmission Control Protocol (TCP) segment carrying six Label Withdraw messages, for `10.0.1.0/31`, `10.0.2.0/31`, `10.0.3.0/31`, `172.20.20.0/24`, `192.168.1.0/24` and `192.168.2.0/24`, each naming the label being withdrawn. Decoded by `tcpdump -v`, one of them reads:
+
+```text
+LDP, Label-Space-ID: 10.255.0.4:0, pdu-length: 34
+  Label Withdraw Message (0x0402), length: 24, Message ID: 0x00000019
+    FEC TLV (0x0100), length: 8
+      Prefix FEC (0x02): IPv4 prefix 10.0.1.0/31
+    Generic Label TLV (0x0200), length: 4
+      Label: 18
+```
+
+```figure
+type: header
+title: LDP Label Withdraw from pe2 for 10.0.1.0/31
+note: "Layout from RFC 5036 §3.5.10, §3.4.1, §3.4.2.1."
+fields:
+  - {name: U, bits: 1, value: 0, about: "Unknown-message bit: 0 means a receiver that doesn't know the type returns an error"}
+  - {name: Message Type, bits: 15, value: "0x0402", highlight: true, about: "Label Withdraw"}
+  - {name: Message Length, bits: 16, value: 24, about: "Bytes after this field"}
+  - {name: Message ID, bits: 32, value: "0x00000019", about: "Sender's number for this message"}
+  - {name: U F, short: UF, bits: 2, value: "0 0", about: "Unknown and forward bits of the TLV"}
+  - {name: FEC TLV type, bits: 14, value: "0x0100", about: "Forwarding Equivalence Class TLV"}
+  - {name: FEC TLV length, bits: 16, value: 8}
+  - {name: Element type, bits: 8, value: "2 (Prefix)"}
+  - {name: Address family, bits: 16, value: "1 (IPv4)"}
+  - {name: PreLen, bits: 8, value: 31, about: "Prefix length in bits"}
+  - {name: Prefix, bits: 32, value: 10.0.1.0, highlight: true}
+  - {name: U F, short: UF, bits: 2, value: "0 0"}
+  - {name: Label TLV type, bits: 14, value: "0x0200", about: "Generic Label TLV"}
+  - {name: Label TLV length, bits: 16, value: 4}
+  - {name: Label, bits: 32, value: 18, about: "The 20-bit label in the low bits; optional in a withdraw, here pe2 names the one it gave"}
+```
+
+`pe2`'s labels for these FECs ranged from `0` (its explicit null for its own connected prefixes) to `21`.
+
+```show
+title: pe2's LDP messages to p2
+text: Live. Keep this card active while you commit Task 1 on pe2; the Label Withdraw segment crosses here. KEEPALIVEs show in between.
+live:
+  link: pe2:eth1
+  filter: tcp port 646
+  label: LDP
+  color: "#c92a2a"
+```
+
+**The LFIB didn't follow.** `show mpls table` on `p1` after all four commits, and again 20 seconds later:
+
+```text
+ Inbound Label  Type  Nexthop   Outbound Label
+ 16             LDP   10.0.2.1  implicit-null
+ 17             LDP   10.0.1.0  implicit-null
+ 18             LDP   10.0.2.1  implicit-null
+ 19             LDP   10.0.2.1  19
+ 21             LDP   10.0.2.1  21
+```
+
+Labels `16` and `21` were `10.0.3.0/31` and `192.168.2.0/24`; the LIB no longer has them, yet FRR 10.4's forwarding table kept them, and `clear mpls ldp neighbor` didn't remove them. `pe1` and `pe2` kept stale entries too; `p2`, configured last, didn't. They are harmless, since no neighbour was told those labels any more, but they show that the LIB and the LFIB are separate tables, and that "shrinks the LFIB" is a claim to check, not assume.
 
 **Task 2.** On `pe2`, add an outbound LDP advertisement filter using two standard ACLs — `LOOPBACKS` (`10.255.0.0/24`) and `LDP-PEERS` (`10.255.0.3/32`, matching `p2`) — so `pe2` advertises loopback labels only to `p2`:
 
@@ -224,9 +303,27 @@ show running-config ldpd
 show mpls ldp ipv4 binding 10.255.0.4/32
 ```
 
+```text
+AF   Destination          Nexthop         Local Label Remote Label  In Use
+ipv4 10.255.0.4/32        10.255.0.4      19          exp-null         yes
+```
+
+`pe2` still tells `p2` its explicit null for its own loopback: `p2` is in `LDP-PEERS` and `10.255.0.4/32` is inside `LOOPBACKS`.
+
+**What if the peer ACL is wrong?** We changed `LDP-PEERS` on `pe2` to permit `10.255.0.99/32`, an address no peer has, and looked again a few seconds later. On `p2`, `10.255.0.4/32` now showed `Remote Label -` and `In Use no`, and label `19` was gone from `p2`'s `show mpls table`. Upstream, nothing changed: `p1` still held `19` from `p2` and still swapped `19` to `19`, and `pe1` still pushed `19` (`ip route show 10.255.0.4/32` on `pe1`: `encap mpls 19`).
+
+With ordered control `p2` was not allowed to *start* advertising without a downstream label (RFC 5036 §2.6.1.2), but it had advertised long before and, in FRR 10.4, didn't withdraw. The result was a black hole: `ping -c3 -W1 -I 10.255.0.1 10.255.0.4` on `pe1` lost all three, while Intermediate System to Intermediate System (IS-IS) still showed a perfect route and `h1` could still ping `h2` over plain IPv4. Putting `10.255.0.3/32` back restored it. An advertisement filter is a sharp tool: a typo in it breaks label switching without touching routing.
+
 ### What happened
 
-Enabling `label local allocate host-routes` withdrew every `/31` and `/24` label binding across all four routers, shrinking `p1`'s LIB to just the four `/32` loopbacks (`10.255.0.1/32`–`10.255.0.4/32`). On `pe1`, `ip route show 10.255.0.4/32` still carries `encap mpls` (so loopback-to-loopback LSPs remain intact for BGP next-hop recursion), while `192.168.2.0/24` is now plain Internet Protocol version 4 (IPv4) in Intermediate System to Intermediate System (IS-IS).
+Enabling `label local allocate host-routes` withdrew every `/31` and `/24` label binding across all four routers, shrinking `p1`'s LIB to just the four `/32` loopbacks (`10.255.0.1/32`–`10.255.0.4/32`). On `pe1`, the kernel routes show the difference:
+
+```text
+10.255.0.4 nhid 25  encap mpls  19 via 10.0.1.1 dev eth1 proto isis metric 20
+192.168.2.0/24 nhid 21 via 10.0.1.1 dev eth1 proto isis metric 20
+```
+
+Before Task 1 the second line read `encap mpls  21`. Loopback-to-loopback LSPs remain intact for BGP next-hop recursion, while `192.168.2.0/24` is now plain Internet Protocol version 4 (IPv4) in IS-IS.
 
 On `pe2`, `label local advertise to LDP-PEERS for LOOPBACKS` ensured that only prefixes matching `10.255.0.0/24` are advertised, and only to peer `10.255.0.3` (`p2`).
 
@@ -282,3 +379,5 @@ labctl check mpls-ldp-label-filtering
 - [Junos: configuring the prefixes advertised into LDP](https://juniper.net/documentation/en_US/junos13.2/topics/usage-guidelines/mpls-configuring-the-prefixes-advertised-into-ldp-from-the-routing-table.html): by default only the loopback address is advertised
 - [Cisco IOS: MPLS LDP Local Label Allocation Filtering](https://www.cisco.com/en/US/docs/ios/mpls/configuration/guide/mp_ldp_alloc_filter.html): default allocation for all IGP routes, `allocate global host-routes`
 - [FRR 10.4 LDP documentation](https://docs.frrouting.org/en/latest/ldpd.html): `label local allocate host-routes` and `label local advertise to <acl> for <acl>`
+- [RFC 5036 §2.6.1.2](https://www.rfc-editor.org/rfc/rfc5036#section-2.6.1.2): ordered control, when an LSR may initiate a mapping; §3.4.1, §3.4.2.1, §3.5.10: FEC TLV, Generic Label TLV, Label Withdraw (the figure)
+- Live output from this lab (FRR 10.4): p1's LIB before and after (including 172.20.20.0/24), the six Label Withdraws in one segment, stale LFIB entries (PYITE #232), pe1's kernel routes, p2's binding after Task 2, and the wrong-ACL black hole

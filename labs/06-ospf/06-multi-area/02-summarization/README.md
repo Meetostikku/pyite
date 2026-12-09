@@ -50,6 +50,20 @@ simulate:
   - caption: Only if every component went down would r2 flush the summary with LS Age 3600 (MaxAge).
 ```
 
+The summary itself is an ordinary Type 3 Summary-LSA. Its header names the prefix (Link State ID `172.16.0.0`) and the ABR that made it (Advertising Router `10.255.0.2`); its body carries only a mask and one metric (RFC 2328 §A.4.4). These are the values `r3` showed for `r2`'s summary after Task 1:
+
+```figure
+type: header
+title: Body of r2's Summary-LSA for 172.16.0.0/22 after Task 1
+note: "Layout from RFC 2328 A.4.4."
+fields:
+  - {name: Network Mask, bits: 32, value: 255.255.252.0, highlight: true, about: "The /22: together with the Link State ID 172.16.0.0 in the header, the prefix"}
+  - {name: "0", bits: 8, value: 0, about: "Unused, always 0"}
+  - {name: Metric, bits: 24, value: 10, about: "The cost from the ABR to the range: the largest cost among its components"}
+```
+
+The metric is 24 bits wide, larger than a router link's 16-bit cost, because it sums whole paths across an area. Its largest value, `0xffffff`, is LSInfinity: "unreachable".
+
 <details class="deeper"><summary>Going deeper: how an ABR applies a range, step by step (RFC 2328 §12.4.3)</summary>
 
 An area range is a list entry on the ABR: an address, a mask and a flag, *advertise* or *do not
@@ -129,7 +143,7 @@ Look at `r3`'s Area 0 Link-State Database (LSDB) right now: `r2` injected **thre
 
 **Predict.** When you summarize Area 1 into `172.16.0.0/22` on `r2`, what happens to the three old `/24` Type 3 LSAs in `r3`'s database, and what happens to a ping from `r3` to `172.16.0.99`?
 
-**Task 1.** On ABR `r2`, summarize Area `0.0.0.1` into `172.16.0.0/22` (`advertise true`) and enable `blackhole-aggregate true`:
+**Task 1.** On ABR `r2`, summarize Area `0.0.0.1` into `172.16.0.0/22` (`advertise true`). The discard route depends on the area's `blackhole-aggregate` setting, which SR Linux 25.10 already has on: `r2`'s state read `blackhole-aggregate true` before anything was configured. The task sets it anyway, so the intent is written down where the next engineer will read it:
 
 ```on:r2
 enter candidate
@@ -170,7 +184,7 @@ Test both paths in **Tests**: **Ping r3 → summarized prefix (172.16.1.1)** suc
 
 ### What happened
 
-`r2` flushed the three `/24` Type 3 LSAs with `MaxAge = 3600` and originated one `172.16.0.0/22` Type 3 Summary-LSA (`Metric: 10`), shrinking both Area 0 and Area 2 LSDBs. Enabling `blackhole-aggregate true` installed the `/22` discard route at preference `255` (lowest priority, yet more specific than `0.0.0.0/0`), closing any potential summary loop.
+`r2` flushed the three `/24` Type 3 LSAs with `MaxAge = 3600` and originated one `172.16.0.0/22` Type 3 Summary-LSA (`Metric: 10`), shrinking both Area 0 and Area 2 LSDBs. Because `blackhole-aggregate` is on, the range also installed the `/22` discard route at preference `255` (the weakest, yet more specific than `0.0.0.0/0`), closing any potential summary loop.
 
 Step through the new summary and the two pings from the **Tests** panel:
 
@@ -189,11 +203,58 @@ simulate:
       - {from: r3, to: r2, label: "172.16.0.99 (matches /22)", color: "#c92a2a", drop: "/22 discard route", pdu: {proto: ICMP Echo request, Dst address: 172.16.0.99}}
 ```
 
+### What if: no discard route, and a default route pointing back
+
+The loop in Concepts needs two things this lab doesn't have: no discard route on `r2`, and a default route on `r2` that points back at `r3`. Without a default route, `r2` simply has no match: in one run, a ping from `r3` to `172.16.0.99` with the discard route off came back `Destination Net Unreachable` from `10.0.2.0` (`r2`). Build the dangerous case on purpose, watch it, then undo it.
+
+Turn the discard route off and give `r2` a static default via `r3`:
+
+```on:r2
+enter candidate
+set / network-instance default protocols ospf instance main area 0.0.0.1 blackhole-aggregate false
+set / network-instance default next-hop-groups group up nexthop 1 ip-address 10.0.2.1
+set / network-instance default static-routes route 0.0.0.0/0 next-hop-group up
+commit now
+```
+
+Start this card, then ping `172.16.0.99` once from `h2` (`ping -c1 172.16.0.99`). Every dot is the same packet, going round again:
+
+```show
+title: ICMP on the r2–r3 link
+text: Live. With the discard route off and r2's default pointing at r3, one ping from h2 to 172.16.0.99 bounces until its TTL runs out.
+live:
+  link: r3:eth1
+  filter: icmp
+  label: "dst 172.16.0.99"
+  color: "#c92a2a"
+```
+
+A capture on `r3`'s `eth1` in one run counted **62 copies** of that one echo request, the Internet Protocol (IP) Time to Live going `62, 61, 60 …` down to `1`:
+
+```text
+15:52:12.578806 IP (tos 0x0, ttl 62, id 24822, ... proto ICMP (1), length 84)
+15:52:12.578959 IP (tos 0x0, ttl 61, id 24822, ... proto ICMP (1), length 84)
+15:52:12.578965 IP (tos 0x0, ttl 60, id 24822, ... proto ICMP (1), length 84)
+...
+15:52:12.580492 IP (tos 0x0, ttl 2, id 24822, ... proto ICMP (1), length 84)
+15:52:12.580520 IP (tos 0x0, ttl 1, id 24822, ... proto ICMP (1), length 84)
+```
+
+`h2` sent it with TTL 64; `r4` and `r3` took two off before it first reached the link, and each router in the loop takes one more. All 62 trips took under 2 milliseconds. With `blackhole-aggregate` back on, the same ping crossed the link once and stopped at `r2`. Put it back:
+
+```on:r2
+enter candidate
+set / network-instance default protocols ospf instance main area 0.0.0.1 blackhole-aggregate true
+delete / network-instance default static-routes
+delete / network-instance default next-hop-groups
+commit now
+```
+
 <details class="deeper"><summary>Going deeper: SR Linux vs FRR blackhole defaults and overlapping Link State IDs</summary>
 
-- **Blackhole aggregate defaults:** FRR installs a local `blackhole` discard route automatically with `area range`; SR Linux requires enabling `blackhole-aggregate true` explicitly (`Pref 255`, `blackholed [discard]`).
+- **Discard-route defaults:** both platforms in this series install it without being asked. FRR adds a `blackhole` route for every active `area range`; SR Linux adds one when the area's `blackhole-aggregate` is `true`, which is its default (`Pref 255`, `blackholed`). The what-if below turns it off to show what it protects against.
 - **Why the discard route is local only:** neither implementation advertises the discard route. It exists in `r2`'s routing table to catch what the summary attracts; other routers see only the Type 3. Remove the range and the discard route goes with it.
-- **Overlapping Link State IDs on FRR 10.4:** Notice `r1` originates `172.16.1–3.0/24` (leaving `172.16.0.0/24` unassigned). Replacing a live `172.16.0.0/24` Type 3 LSA with `172.16.0.0/22` shares `Link State ID 172.16.0.0` (RFC 2328 Appendix E) and triggered an `ospfd` restart on FRR 10.4 during testing; leaving `.0.0/24` unassigned avoids that collision and lets you test the discard route directly.
+- **Overlapping Link State IDs:** a Summary-LSA is named by its network address, so a `/22` and a `/24` that both start at `172.16.0.0` would want the same Link State ID. RFC 2328 Appendix E resolves it by giving the more specific one an ID with its host bits set. In one run of the FRR version of this lab with an extra `172.16.0.1/24` on `r1` and no range, `r2` advertised that `/24` as Link State ID `172.16.0.255` next to a `/22` at `172.16.0.0`. This lab leaves `172.16.0.0/24` unassigned, so the discard route has a real gap to catch.
 
 </details>
 
@@ -243,7 +304,7 @@ labctl check ospf-multi-area-summarization
 
 ## Security lens
 
-- Without a local blackhole discard route on a summarizing ABR, an attacker can scan unassigned addresses inside `172.16.0.0/22` to trigger a TTL-exhaustion forwarding loop between the ABR and backbone, amplifying traffic by up to 64x (a routing-loop Denial of Service).
+- Without a local blackhole discard route on a summarizing ABR, an attacker can scan unassigned addresses inside `172.16.0.0/22` to trigger a forwarding loop between the ABR and the backbone when the ABR also has a default route pointing back: in the what-if below one echo request crossed the `r2`–`r3` link 62 times before its Time to Live (TTL) ran out (a routing-loop Denial of Service).
 - Notice it: `show network-instance default route-table ipv4-unicast prefix 172.16.0.0/22` (SR Linux) or `show ip route 172.16.0.0/22` (FRR) should show a local `blackholed` / `blackhole` discard route.
 - Stop it: always keep `blackhole-aggregate true` (or automatic discard routes) enabled whenever summarizing on an ABR.
 
@@ -257,5 +318,8 @@ labctl check ospf-multi-area-summarization
 - [RFC 2328 §3.5 & §12.4.3](https://www.rfc-editor.org/rfc/rfc2328#section-3.5): Area address ranges and summary metric rules
 - [RFC 2178 Appendix G.7](https://www.rfc-editor.org/rfc/rfc2178#appendix-G.7): changes from RFC 1583, including the maximum summary-cost rule
 - [RFC 2328 Appendix E](https://www.rfc-editor.org/rfc/rfc2328#appendix-E): Overlapping Link State IDs for different prefix lengths
+- [RFC 2328 §A.4.4](https://www.rfc-editor.org/rfc/rfc2328#appendix-A.4.4): Summary-LSA body (mask, 24-bit metric); LSInfinity
+- [FRR source ospfd/ospf_abr.c (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_abr.c): range cost = largest component, `cost` override, `OSPF_STUB_MAX_METRIC_SUMMARY_COST` in max-metric mode
+- Live output from this lab (Dec 2026): `r3`'s LSDB before and after, `r2`'s discard route and `blackhole-aggregate` state, the Net Unreachable and the 62-copy loop in the what-if
 - [Nokia SR Linux 25.10 OSPF Configuration Guide](https://documentation.nokia.com/srlinux/): `area-range` and `blackhole-aggregate`
 - [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/latest/ospfd.html): `area range` and automatic discard routes

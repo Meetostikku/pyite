@@ -23,7 +23,8 @@ Each Route Type 2 Network Layer Reachability Information (NLRI) carries the leaf
 
 ```figure
 type: header
-title: EVPN Route Type 2, MAC/IP Advertisement (RFC 7432 §7.2), from leaf1 for h1
+title: EVPN Route Type 2, MAC/IP Advertisement, from leaf1 for h1
+note: "Layout from RFC 7432 §7.2."
 fields:
   - {name: Route Type, bits: 8, value: 2, about: "Which kind of EVPN route this is"}
   - {name: Length, bits: 8, about: "Size in bytes of the route-specific fields that follow"}

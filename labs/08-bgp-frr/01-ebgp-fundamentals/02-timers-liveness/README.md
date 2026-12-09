@@ -20,7 +20,8 @@ If a fiber breaks behind an optical switch or a peer's routing daemon hangs, TCP
 
 ```figure
 type: header
-title: "BGP KEEPALIVE message (RFC 4271 §4.4): the common header and nothing else"
+title: "BGP KEEPALIVE message: the common header and nothing else"
+note: "Layout from RFC 4271 §4.4."
 fields:
   - {name: Marker, bits: 128, value: "all ones", about: "Sixteen bytes of 1s, a framing marker kept from old authentication"}
   - {name: Length, bits: 16, value: 19, about: "Total message length in bytes: the header alone"}
@@ -300,6 +301,42 @@ choices:
   - text: "Doubles its Hold Time to give `r2` another chance"
     why: "The Hold Time is fixed when the session opens. It only changes if the session is reset (as `clear bgp` did) and a new OPEN negotiates a new value."
 ```
+
+## Explore: watch the hold timer run out
+
+The lab records every link, and the viewer draws each BGP connection as a ladder. On the lab page,
+click **⛶ Open the viewer**; it opens on its **Experiments** tab, with the newest connection picked.
+
+1. After Task 1, the newest connection is the one your `clear bgp` opened. Its two `OPEN`s carry
+   different hold times, `r1`'s **hold 9 s** and `r2`'s **hold 180 s**, and the pill above the ladder
+   says **hold time 9 s**: the smaller one, as both routers agreed. Below the End-of-RIB `UPDATE`s, a
+   `KEEPALIVE` goes each way every 3 seconds.
+
+2. Now make `r2` deaf to BGP without taking anything down. This drops every TCP segment to or from
+   port 179 as it arrives at `r2`; the link, `r2`'s interfaces and `r2`'s own sending are untouched:
+
+   ```bash on:r2
+   nft add table inet lab
+   nft add chain inet lab in '{ type filter hook input priority 0; }'
+   nft add rule inet lab in tcp dport 179 drop
+   nft add rule inet lab in tcp sport 179 drop
+   ```
+
+   Watch the ladder. `r1`'s `KEEPALIVE`s are still recorded on the link, but `r2` throws them away
+   on arrival. Within 9 seconds, `r2` sends **NOTIFICATION · Hold timer expired** and both lanes say
+   **Idle**. Click it, note its time, and find the last `KEEPALIVE` from `r1` sent 9 s or more
+   before it: that is the last one `r2` heard. In our two runs the NOTIFICATION came 7.6 and 9.0 s
+   after the drop rule went in. Anything from 6 to 9 s is expected, depending on how long ago the last
+   `KEEPALIVE` arrived. The `TCP FIN`s after it repeat: TCP sends them again while `r2` is still
+   dropping `r1`'s segments.
+
+3. Take the rule away, and the session comes back by itself:
+
+   ```bash on:r2
+   nft delete table inet lab
+   ```
+
+   A new connection appears in the list and reaches **Established** within a few seconds.
 
 ## Verify
 

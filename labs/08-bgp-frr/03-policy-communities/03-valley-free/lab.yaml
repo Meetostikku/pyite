@@ -2,7 +2,7 @@ title: Valley-free export policies (stopping the route leak)
 duration: 15
 summary: Replace permissive outbound policies with community-driven valley-free exports so peer and transit routes never leak to each other.
 objectives:
-  - Explain the Gao–Rexford valley-free propagation rule and RFC 7908 Type 1 route leaks
+  - Explain the Gao–Rexford valley-free propagation rule and the RFC 7908 Type 3 and Type 4 route leaks this lab stops
   - Build community-driven export policies that isolate peer and transit while preserving customer reachability
 
 checks:

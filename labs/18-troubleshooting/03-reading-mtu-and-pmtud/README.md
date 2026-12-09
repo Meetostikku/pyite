@@ -161,7 +161,8 @@ MTU field from RFC 1191 section 4):
 
 ```figure
 type: header
-title: ICMP Destination Unreachable, code 4 (RFC 792, RFC 1191), reporting a 1460-byte next hop
+title: ICMP Destination Unreachable, code 4, reporting a 1460-byte next hop
+note: "Layout from RFC 792 and RFC 1191."
 fields:
   - {name: Type, bits: 8, value: 3, about: "Destination Unreachable"}
   - {name: Code, bits: 8, value: 4, about: "Fragmentation needed and Don't Fragment set"}
@@ -176,7 +177,8 @@ wide:
 
 ```figure
 type: header
-title: ICMPv6 Packet Too Big (RFC 4443), reporting a 1460-byte next hop
+title: ICMPv6 Packet Too Big, reporting a 1460-byte next hop
+note: "Layout from RFC 4443."
 fields:
   - {name: Type, bits: 8, value: 2, about: "Packet Too Big"}
   - {name: Code, bits: 8, value: 0, about: "Always 0; set by the sender, ignored by the receiver"}
@@ -275,6 +277,25 @@ layer detects repeated black-holed retransmissions and probes downward with smal
 acknowledgements return. PLPMTUD is a valuable safety net, but it is slow to react, disabled by
 default on many hosts, and still no substitute for working ICMP or proper MTU engineering.
 
+<details class="deeper"><summary>Going deeper: PLPMTUD in the Linux TCP stack</summary>
+
+Linux controls TCP's packetization-layer probing with `tcp_mtu_probing`, which takes three values:
+0 turns it off, 1 leaves it off until the stack detects an ICMP black hole, and 2 always uses it.
+The upstream kernel leaves it at 0. With probing on, a connection whose full-size segments keep
+timing out turns probing on at the first timeout; at each further timeout it halves the low end of
+its search, never starting higher than `tcp_base_mss` (1,024 bytes by default), and then searches
+upward from there, testing larger segments and keeping the largest size that is acknowledged. Once settled it
+re-probes every 10 minutes by default (`tcp_probe_interval`, following RFC 4821), in case the path
+has grown.
+
+What it means in practice: on a default Linux host a black hole stalls the transfer as described
+above. With `tcp_mtu_probing = 1`, the same transfer stalls for a few retransmission timeouts, then
+resumes with smaller segments, which looks like a slow start to a download rather than a hang. A
+capture tells the two apart: segments that shrink after a run of retransmissions, then grow again
+in steps, are PLPMTUD at work.
+
+</details>
+
 ```show
 title: When the ICMP error never arrives
 text: The same path as before, but something on the way back discards the ICMP error.
@@ -340,6 +361,25 @@ block-beta
   MTU.
 - Subtract inner IPv4 (20 B) + TCP (20 B) headers: `1,476 − 40 = 1,436` bytes maximum TCP payload
   (MSS).
+
+Follow one full-size segment through the tunnel and the budget is visible hop by hop. On the client's
+LAN it is a plain packet. At the tunnel head-end two headers are added in front; at the far end they
+are removed again.
+
+```figure
+type: stack
+title: One largest-possible TCP segment crossing a GRE tunnel over a 1,500-byte underlay
+layers:
+  - {name: Outer IPv4, bytes: 20, group: added by the tunnel}
+  - {name: GRE, bytes: 4, group: added by the tunnel}
+  - {name: Inner IPv4, bytes: 20}
+  - {name: TCP, bytes: 20}
+  - {name: Data, bytes: 1436, highlight: true}
+hops:
+  - {at: "client → tunnel edge", values: {Inner IPv4: "1,476 B total", Data: "1,436 B"}, drop: [Outer IPv4, GRE]}
+  - {at: "tunnel edge → far end", values: {Outer IPv4: "1,500 B total", GRE: "proto 0x0800", Inner IPv4: "1,476 B total", Data: "1,436 B"}}
+  - {at: "far end → server", values: {Inner IPv4: "1,476 B total", Data: "1,436 B"}, drop: [Outer IPv4, GRE]}
+```
 
 If the underlay itself has a smaller MTU—say a WAN link narrower than 1,500 bytes—you start the
 subtraction from **that** underlay MTU, not 1,500. And if the tunnel interface's configured MTU is
@@ -422,6 +462,73 @@ When a ticket says "pings work and logins connect, but transfers hang":
    from the smallest underlay MTU, check the tunnel interface MTU, and inspect the `mss` option in
    captured `SYN` and `SYN-ACK` frames.
 
+Step 1 deserves a picture, because the arithmetic trips people up. The probe's payload is not the
+packet: an IPv4 ping adds 20 bytes of IPv4 header and 8 of ICMP header, so a 1,472-byte payload makes
+a 1,500-byte packet. Halving the gap between the largest size that worked and the smallest that
+failed finds the exact limit in about a dozen probes.
+
+```show
+title: Finding a path MTU with Don't Fragment pings
+text: The same path as the earlier cards, with a 1,460-byte link in the middle. Halve the gap until it closes.
+simplifies: Generic stage; only a few of the halving steps are drawn, and each probe stands for one ping with the Don't Fragment bit set.
+stage:
+  nodes:
+    snd: {at: [60, 160], kind: host, label: sender}
+    rtr: {at: [460, 160], label: bottleneck router}
+    rcv: {at: [860, 160], kind: host, label: receiver}
+  links: [{snd-rtr: 1500 B}, {rtr-rcv: 1460 B}]
+tables:
+  "probes (payload → packet)":
+    columns: [payload, packet, result]
+    rows: []
+simulate:
+  - caption: "A 1,472-byte payload makes a 1,500-byte packet. It is too big for the 1,460-byte link: the router drops it and reports Fragmentation Needed."
+    send: [{path: [snd, rtr, rcv], label: "1,500 B, DF", color: "#e8590c", drop: "1,500 > 1,460"}]
+    tables: {"probes (payload → packet)": {set: [["1,472", "1,500", fails]]}}
+  - caption: "Try halfway down: 1,400 bytes of payload, a 1,428-byte packet. It fits, and the reply comes back."
+    send:
+      - {path: [snd, rtr, rcv], label: "1,428 B, DF", color: "#e8590c"}
+      - {path: [rcv, rtr, snd], label: "reply", color: "#2b8a3e", at: 0.6}
+    tables: {"probes (payload → packet)": {set: [["1,400", "1,428", works]]}}
+  - caption: "Halve the gap again and again. 1,432 bytes of payload (1,460-byte packet) works; 1,433 (1,461) fails. The gap has closed."
+    tables: {"probes (payload → packet)": {set: [["1,432", "1,460", works], ["1,433", "1,461", fails]]}}
+  - caption: "The largest working payload plus 28 bytes of headers is the path MTU: 1,432 + 28 = 1,460 bytes."
+    ports: {rtr:rcv: {text: path MTU 1460, tone: ok}}
+```
+
+## Seen in a running lab
+
+The `tcp-segments-latency-pmtud` lab has a 1,400-byte WAN link between r1 and r2, with 1,500-byte
+LANs on either side, so the same search ends at a different number there:
+
+```text
+client# ping -c1 -M do -s 1372 192.168.2.10
+PING 192.168.2.10 (192.168.2.10) 1372(1400) bytes of data.
+1380 bytes from 192.168.2.10: icmp_seq=1 ttl=62 time=41.2 ms
+...
+client# ping -c1 -M do -s 1373 192.168.2.10
+PING 192.168.2.10 (192.168.2.10) 1373(1401) bytes of data.
+From 192.168.1.1 icmp_seq=1 Frag needed and DF set (mtu = 1400)
+...
+client# ip route get 192.168.2.10
+192.168.2.10 via 192.168.1.1 dev eth1 src 192.168.1.10 uid 0
+    cache expires 600sec mtu 1400
+client# ping -c1 -M do -s 1373 192.168.2.10
+PING 192.168.2.10 (192.168.2.10) 1373(1401) bytes of data.
+ping: local error: message too long, mtu=1400
+...
+```
+
+ping prints both sizes: `1372(1400)` is the payload and the whole IPv4 packet. The 1,400-byte packet
+gets an answer (`1380 bytes` is the reply's ICMP part: the payload plus the 8-byte ICMP header). The
+1,401-byte packet doesn't fit r1's WAN link, so r1 (`192.168.1.1`) drops it and sends back
+Fragmentation Needed carrying the next-hop MTU, 1400. The client's kernel stores that in its route
+cache for this destination (`mtu 1400`, kept for 600 seconds, then forgotten and probed again).
+Now the client knows: a second 1,401-byte ping never leaves the host, and fails locally with
+`message too long`.
+
+So 1,372 bytes of payload plus 28 bytes of headers is 1,400, the WAN link's MTU.
+
 ```quiz
 question: "Don't Fragment pings from an IPv4 host succeed with a 1,252-byte payload and fail with 1,253. What is the path MTU?"
 choices:
@@ -480,10 +587,10 @@ choices:
 
 ## Where you'll see this
 
-- `tshoot-mtu-blackholes`: isolating broken IPv4 PMTUD, broken IPv6 Packet Too Big, and a GRE
-  overlay black hole behind a locked-down firewall.
-- `tshoot-capstone`: diagnosing an overlay MTU black hole layered on top of a constrained core
-  after repairing the underlay and tunnel.
+- `tshoot-mtu-blackholes`: three tickets where small packets get through and bulk transfers stall,
+  over IPv4, over IPv6 and through a GRE overlay.
+- `tshoot-capstone`: the final lab, a multi-protocol outage across an OSPF underlay, BGP edge
+  routing and a GRE overlay, where packet size is one of the things you may need to rule in or out.
 
 ## Reference
 
@@ -496,6 +603,9 @@ choices:
 - [RFC 4963](https://www.rfc-editor.org/rfc/rfc4963): IPv4 reassembly errors at high data rates
 - [RFC 5927](https://www.rfc-editor.org/rfc/rfc5927): ICMP attacks against TCP, and validating ICMP errors
 - [RFC 6691](https://www.rfc-editor.org/rfc/rfc6691): TCP options and the MSS
-- [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `ipfrag_time`, `min_pmtu`, `mtu_expires`, `tcp_mtu_probing`
+- [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `ipfrag_time`, `min_pmtu`, `mtu_expires`, `tcp_mtu_probing`, `tcp_base_mss`, `tcp_probe_interval`
+- [Linux net/ipv4/tcp_timer.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp_timer.c): `tcp_mtu_probing()`, black-hole detection on retransmission timeouts
+- [Linux net/ipv4/tcp_ipv4.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp_ipv4.c) and [include/net/tcp.h](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/tcp.h): `tcp_sk_init()` sets `tcp_base_mss` to `TCP_BASE_MSS` (1024) and leaves `tcp_mtu_probing` at 0
+- [RFC 2784](https://www.rfc-editor.org/rfc/rfc2784): the 4-byte GRE header without checksum, key or sequence number
 - [Juniper, Media MTU](https://www.juniper.net/documentation/us/en/software/junos/interfaces-fundamentals/topics/topic-map/media-mtu.html): a 1,514-byte media MTU for a 1,500-byte IP MTU
 - [DNS Flag Day 2020](https://www.dnsflagday.net/2020/): the 1,232-byte default buffer size

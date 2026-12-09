@@ -12,11 +12,12 @@
 <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js" integrity="sha384-f/1U6Z9wM4D71a5eRXEZnyOTMOvjqxr2XLwh+Go1OvIl3L3tOcvUrzudnhbECwl4" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js" integrity="sha384-txoiwu4RR2GD3qySbaj+BbzibkLbSJRcfqGYMu6z1EqHil4A2dyBiBW5dlacG6OR" crossorigin="anonymous"></script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css" integrity="sha384-n2n7twoohnW+d3myBKaUgl7DSiwidw6MkQy9oesGzkPpMjejKRR3XlnD+5yCdtBD" crossorigin="anonymous">
-<link rel="stylesheet" href="style.css?v=89">
+<link rel="stylesheet" href="style.css?v=93">
 <link rel="stylesheet" href="pdu.css?v=2">
 <link rel="stylesheet" href="quiz.css?v=2">
+<link rel="stylesheet" href="engines.css?v=2">
 <script src="prefs.js?v=43"></script>
-<script src="hints.js?v=40"></script>
+<script src="hints.js?v=41"></script>
 </head>
 <body>
 <div class="app">
@@ -41,19 +42,24 @@
     <button class="respill" id="resPill" title="VM resources">CPU …</button>
     <button class="icon" id="btnLayout" title="Layout presets">Layout ▾</button>
     <button class="icon" id="btnPanels" title="Open a panel">Panels ▾</button>
-    <button class="icon" id="btnDisplay" title="Display: theme, size and live refresh">Aa</button>
+    <button class="icon" id="btnHelp" aria-label="Help: the user guide" data-tip>?</button>
+    <button class="icon" id="btnDisplay" aria-label="Display: theme, size and live refresh" data-tip>Aa</button>
     <button class="icon" id="btnProfile" title="Who's learning: switch, add, rename or delete a learner">👤</button>
   </header>
   <nav id="drawer"></nav>
   <div id="dv"></div>
   <main id="home" hidden></main>
 </div>
-<script src="figure.js?v=1"></script>
+<script src="place.js?v=2"></script>
+<script src="figure.js?v=3"></script>
 <script src="quiz.js?v=2"></script>
-<script src="app.js?v=126"></script>
+<script src="app.js?v=136"></script>
 <script src="pdu.js?v=1"></script>
-<script src="sim.js?v=7"></script>
-<script src="stage.js?v=9"></script>
-<script src="play.js?v=9b"></script>
+<script src="sim.js?v=11"></script>
+<script src="stage.js?v=13"></script>
+<script src="engine-card.js?v=1"></script>
+<script src="spf.js?v=2"></script>
+<script src="bestpath.js?v=2"></script>
+<script src="play.js?v=10"></script>
 </body>
 </html>

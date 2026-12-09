@@ -102,7 +102,8 @@ tests:
     node: h1
     cmd: cat /proc/net/bonding/bond0
     description: Verify both eth1 (leaf1) and eth2 (leaf2) are active 802.3ad slaves sharing one partner System MAC.
-  - name: "Multi-flow aliasing test h2 → h1 (4 flows, 5 s)"
+  - name: "Multi-flow aliasing test h2 → h1 (8 flows, 5 s)"
     node: h2
-    cmd: iperf3 -c 192.168.10.10 -b 5M -P 4 -t 5
-    description: Send four parallel flows from h2 to h1 so leaf3 aliases traffic across both leaf1 and leaf2.
+    cmd: iperf3 -c 192.168.10.10 -b 5M -P 8 -t 5
+    ecmp: true
+    description: Send eight parallel TCP flows from h2 to h1 so leaf3 aliases them across leaf1 and leaf2 (the traffic budget's ECMP allowance). Each flow's VTEP comes from its socket's random hash; in 20 measured runs both leaves always carried some. All eight on one leaf is 2 chances in 256; run it again then.

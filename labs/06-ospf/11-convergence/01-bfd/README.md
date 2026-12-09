@@ -26,7 +26,8 @@ Cranking OSPF Hello timers down to `100 ms` is a classic operational trap: OSPF 
 
 ```figure
 type: header
-title: BFD control packet (RFC 5880 §4.1), as sent on the r2–r4 session
+title: BFD control packet, as sent on the r2–r4 session
+note: "Layout from RFC 5880 §4.1."
 fields:
   - {name: Version, short: Vers, bits: 3, value: 1, about: "BFD protocol version"}
   - {name: Diagnostic, short: Diag, bits: 5, about: "Why the sender last changed state"}

@@ -21,7 +21,8 @@ Every LSP header carries three fields that let routers tell old from new: a 32-b
 
 ```figure
 type: header
-title: "IS-IS LSP header (ISO/IEC 10589; RFC 1142)"
+title: "IS-IS LSP header"
+note: "Layout from ISO/IEC 10589 and RFC 1142."
 fields:
   - {name: "Common Header", bytes: 8, about: "The 8 fixed bytes that start every IS-IS PDU: protocol discriminator 0x83, version, ID length, PDU type"}
   - {name: "PDU Length", bits: 16, about: "Size of the whole PDU in bytes"}
@@ -305,7 +306,7 @@ How to read every column of `show isis database`:
 - **`LSP ID`:** `<hostname>.<pseudonode>-<fragment>`. The `*` next to `r4.00-00` marks the router's own self-originated LSP; `.00` means non-pseudonode (router LSP) and `-00` is fragment 0.
 - **`PduLen`:** total LSP length in bytes (SR Linux is slightly larger because it advertises IPv6 in TLV 129 by default).
 - **`SeqNumber`:** 32-bit version counter (`0x00000003`); increments by 1 on every regeneration. Higher wins.
-- **`Chksum`:** 16-bit Fletcher checksum verifying LSP integrity (`0x0000` means purged).
+- **`Chksum`:** 16-bit Fletcher checksum verifying LSP integrity . FRR keeps a real checksum even on a purge: a purged LSP shows as a 27-byte header with a bracketed `Holdtime`.
 - **`Holdtime`:** remaining lifetime counting **down** from `1200 s` toward `0`.
 - **`ATT/P/OL`:** the three LSP header flags — Attached (L1/L2 border), Partition Repair (unused), and Overload (transit drain). `0/0/0` is normal flat L2 operation.
 

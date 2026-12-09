@@ -10,8 +10,8 @@ fighting floods. This lesson comes first: the ideas and words the labs assume, w
 
 When a neighbour announces "I can reach 203.0.113.0/24", plain BGP has no way to check. It takes the
 word of whoever sent it, applies your policy, and if the route looks best, uses it. That worked when
-the Internet was a few hundred universities who knew each other. With some 75,000 Autonomous Systems
-(ASes), it means one mistake, or one liar, can pull other people's traffic to the wrong place.
+the Internet was a few hundred universities who knew each other. With some 80,000 Autonomous Systems
+(ASes) in today's routing table (CIDR Report), it means one mistake, or one liar, can pull other people's traffic to the wrong place.
 
 Two kinds of false route matter most, and much of this module is about catching them:
 
@@ -599,6 +599,32 @@ choices:
     why: "Bogons are addresses that should never appear, such as 2001:db8::/32. A /64 is a normal subnet, just too small to route globally."
 ```
 
+## Seen in a running lab
+
+In `inet-rpki-rov`, the impostor `rogue` (AS 65004) announces the bank's `203.0.113.0/24`. Once Task 1
+connects `edge` (FRR) to an RPKI cache, every route gets a validation result in the first column:
+
+```text
+edge# show bgp ipv4 unicast
+...
+RPKI validation codes: V valid, I invalid, N Not found
+
+     Network          Next Hop            Metric LocPrf Weight Path
+N*>  192.168.1.0/24   0.0.0.0                  0         32768 i
+V*>  198.51.100.0/24  10.0.1.1                 0             0 65002 i
+N*>  198.51.101.0/24  10.0.1.1                 0             0 65002 i
+I*>  203.0.113.0/24   10.0.3.1                 0             0 65004 i
+V*                    10.0.1.1                               0 65002 65003 i
+
+Displayed 4 routes and 5 total paths
+```
+
+`203.0.113.0/24` has two paths. The real one ends in the bank's AS 65003 and is `V` (valid): a ROA
+says 65003 may originate it. The hijack ends in 65004 and is `I` (invalid). Prefixes no ROA covers are
+`N` (not found). Look at the `>`: the invalid path is still the best, because its AS path is shorter.
+Validation only labels routes; until a policy drops the invalid ones (the lab's Task 2), traffic for
+the bank still goes to `rogue`.
+
 ## Check your understanding
 
 1. A ROA says "198.51.100.0/22, up to /22, AS 65020". A route arrives for 198.51.100.0/24 with origin
@@ -658,6 +684,7 @@ choices:
 ## Reference
 
 - [RFC 4271 §9.1](https://www.rfc-editor.org/rfc/rfc4271#section-9.1): BGP's decision process
+- [CIDR Report](https://www.cidr-report.org/as2.0/): number of ASes in the routing system (80,138 in December 2026)
 - [FRR BGP documentation: route selection](https://docs.frrouting.org/en/latest/bgp.html#route-selection): FRR's best-path order
 - [RFC 6811](https://www.rfc-editor.org/rfc/rfc6811) and [RFC 9582](https://www.rfc-editor.org/rfc/rfc9582): ROV and ROAs
 - [RFC 9234](https://www.rfc-editor.org/rfc/rfc9234): BGP roles and OTC

@@ -101,7 +101,8 @@ communities (RFC 1997, two 16-bit halves) cannot encode 4-byte ASNs above `65535
 
 ```figure
 type: header
-title: BGP Large Community (RFC 8092 §3), 65100:0:4200000005
+title: BGP Large Community, 65100:0:4200000005
+note: "Layout from RFC 8092 §3."
 fields:
   - {name: Global Administrator, bits: 32, value: 65100, about: "The AS that defines the meaning: the route server's AS"}
   - {name: Local Data Part 1, bits: 32, value: 0, highlight: true, about: "The function, here 0: do not announce to"}
@@ -619,7 +620,8 @@ three 32-bit numbers, written `a:b:c`.
 
 ```figure
 type: header
-title: BGP Large Community (RFC 8092 §3), 65100:0:4200000005
+title: BGP Large Community, 65100:0:4200000005
+note: "Layout from RFC 8092 §3."
 fields:
   - {name: Global Administrator, bits: 32, value: 65100, about: "The AS that defines the meaning: the route server's AS"}
   - {name: Local Data Part 1, bits: 32, value: 0, highlight: true, about: "The function, here 0: do not announce to"}

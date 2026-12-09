@@ -68,7 +68,8 @@ Request for Comments (RFC) 3168 §5 uses the **two least-significant bits** of t
 
 ```figure
 type: header
-title: The IP header's Differentiated Services byte (RFC 2474 §3, ECN bits from RFC 3168 §5)
+title: The IP header's Differentiated Services byte
+note: "Layout from RFC 2474 §3. ECN bits from RFC 3168 §5."
 fields:
   - {name: Differentiated Services Code Point, short: DSCP, bits: 6, about: "Traffic class: which queue the packet gets"}
   - {name: Explicit Congestion Notification, short: ECN, bits: 2, highlight: true, about: "00 Not-ECT, 10 ECT(0), 01 ECT(1), 11 CE (congestion experienced)"}
@@ -514,6 +515,32 @@ choices:
     why: "Incast is the many-to-one burst that fills the buffer in the first place."
 ```
 
+## Seen in a running lab
+
+The lab `ai-congestion-ecn` sends 8 Mbit/s of TCP from `gpu1` into a 6 Mbit/s egress on `leaf1`.
+With a plain 100-packet tail-drop queue, `tc -s qdisc show dev eth3 parent 1:10` shows drops:
+
+```text
+qdisc pfifo 10: parent 1:10 limit 100p
+ Sent 3254585 bytes 2177 pkt (dropped 6, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+```
+
+With RED marking ECN-capable packets (`min 6000b max 18000b`, the lab's `Kmin` and `Kmax`) and ECN
+turned on in the hosts' TCP, the same load gives:
+
+```text
+qdisc red 13: parent 1:10 limit 60000b min 6000b max 18000b ecn 
+ Sent 3770440 bytes 2510 pkt (dropped 1, overlimits 103 requeues 0) 
+ backlog 0b 0p requeues 0
+  marked 102 early 1 pdrop 0 other 0 
+```
+
+`marked 102` is 102 packets rewritten to Congestion Experienced and *forwarded*; `pdrop 0` says the queue never
+overflowed. The lab measured the queueing delay falling from about 200 ms to about 13–25 ms, with no
+TCP retransmissions. This is TCP's ECN rather than DCQCN, but the switch's half of the job, marking
+between `Kmin` and `Kmax` instead of dropping, is the same.
+
 ## What goes wrong and how you'd see it
 
 - **ECN disabled on endpoints (`Not-ECT`):** Even with RED + ECN configured on the switch, the switch cannot mark `00` packets — it must drop them. Queue counters show rising `early` drops while `marked` stays at `0`, and senders see TCP retransmits.
@@ -569,7 +596,7 @@ choices:
 ## Where you'll see this
 
 - `ai-congestion-ecn`: watch tail-drop bufferbloat, enable `tcp_ecn=1` on GPU hosts, configure RED with `Kmin`/`Kmax`/`Pmax` and `ecn` on the bottleneck leaf, and observe zero-drop `CE` marking under a two-GPU incast.
-- `ai-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `ai-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 

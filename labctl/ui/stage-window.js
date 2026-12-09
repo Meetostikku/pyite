@@ -46,6 +46,12 @@ async function stageWindowBoot() {
     const spec = specs.find(s => s.title === title) || specs[+k];
     if (!spec) throw new Error("this card is no longer in the lesson");
     document.title = `${spec.title} · PYITE`;
+    if (spec.engine) {   // an engine card (engine-card.js): it draws and steps itself, nothing plays through
+      main.innerHTML = engineCardHtml(spec, 0, [spec]);
+      main.firstElementChild.classList.add("big");
+      engineCardsMount(main, [spec], null);
+      return;
+    }
     main.innerHTML = STAGEDRAW.cardHtml(spec, 0, 0);
     STAGEDRAW.mountAll(main, [spec], null);
     const card = main.querySelector(".stagecard");

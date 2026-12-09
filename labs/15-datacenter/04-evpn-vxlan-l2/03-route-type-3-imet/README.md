@@ -46,7 +46,7 @@ Two BGP identifiers keep multi-tenant EVPN routes distinct and properly scoped. 
 
 Two additional BGP attributes tell remote leaves *how* to encapsulate BUM frames. The **Provider Multicast Service Interface (PMSI) Tunnel Attribute** carries tunnel type `6` (**Ingress Replication**) and encodes VNI `10010` in its Multiprotocol Label Switching (MPLS) label field (RFC 8365 §5.1.3), while the **BGP Encapsulation Extended Community** carries Tunnel Type `8` (`VXLAN`, RFC 8365 §5.1.3, RFC 9012).
 
-Understanding how RD and RT fail is equally important for troubleshooting. An RD collision bites when two leaves advertise routes that are otherwise identical, such as the same MAC in a Type 2 route or the same prefix in a Type 5 route: with equal RDs the spine Route Reflector sees one route with two paths and reflects only the best, hiding the other leaf. A Type 3 route is safer, because the Originating Router IP is part of its key, so two leaves' Type 3 routes stay distinct even with equal RDs. If `import-rt` on a remote leaf does not match `export-rt`, the Type 3 route arrives in the leaf's BGP table yet never enters `multicast-destinations`.
+Understanding how RD and RT fail is equally important for troubleshooting. An RD collision bites when two leaves advertise routes that are otherwise identical, such as the same MAC in a Type 2 route or the same prefix in a Type 5 route: with equal RDs the spine Route Reflector sees one route with two paths and reflects only the best, hiding the other leaf. A Type 3 route is safer, because the Originating Router IP is part of its key, so two leaves' Type 3 routes stay distinct even with equal RDs. If `import-rt` on a remote leaf does not match `export-rt`, the Type 3 route still arrives at the leaf, but SR Linux does not store it (the BGP neighbor shows `Received routes : None`, measured below), so it never enters `multicast-destinations`.
 
 ```show
 title: The two classic Route Type 3 failures
@@ -58,7 +58,7 @@ tables:
 simulate:
   - caption: leaf1 advertises its type 3 route with RD 10.255.0.11:10 and RT target:65500:10010, and spine1 reflects it.
     send: [{path: [leaf1, spine1, leaf2], label: "type 3 · RT 65500:10010", color: "#1c7ed6"}]
-  - caption: If leaf2's import-rt were 65500:10011, the route would sit in leaf2's BGP table but never be imported into tenant-a, so its flood list stays empty.
+  - caption: If leaf2's import-rt were 65500:10011, nothing on leaf2 would import the route. SR Linux then doesn't even keep it in its BGP table (measured below), and the flood list stays empty.
     ports: {leaf2:e1-1: {text: "RT mismatch", tone: bad}}
   - caption: With matching RTs it is imported and 10.255.0.11 joins leaf2's flood list.
     ports: {leaf2:e1-1: {text: imported, tone: ok}}
@@ -71,7 +71,8 @@ simulate:
 
 ```figure
 type: header
-title: EVPN Route Type 3, Inclusive Multicast Ethernet Tag (RFC 7432 §7.3), from leaf1
+title: EVPN Route Type 3, Inclusive Multicast Ethernet Tag, from leaf1
+note: "Layout from RFC 7432 §7.3."
 fields:
   - {name: Route Type, bits: 8, value: 3, about: "Which kind of EVPN route this is"}
   - {name: Length, bits: 8, value: 17, about: "Size in bytes of the route-specific fields that follow"}
@@ -176,6 +177,34 @@ Type 3 Inclusive Multicast Ethernet Tag Routes
 | *>     | 10.255.0.11:10      | 0      | 10.255.0.11   | 10.255.0.11 | 10.255.0.11 |
 ```
 
+### Measured: the UPDATE on the wire
+
+Keep this card active, then commit Task 1 on `leaf1`:
+
+```show
+title: BGP on leaf1's uplink to spine1
+text: Live. Expect two EVPN UPDATEs from 10.255.0.11 a few seconds after the commit, a Type 2 for h1's MAC and the Type 3.
+live: {link: "leaf1:e1-1", filter: "tcp port 179", label: "leaf1–spine1", color: "#1c7ed6"}
+```
+
+In this lab's run (Dec 2026), `leaf1` sent its routes to `spine1` 2.6 s after the commit, in two UPDATE messages. The first was a Type 2 route for `h1`'s MAC address `aa:c1:ab:20:71:dc`, which `leaf1` had already learnt on `ethernet-1/3.0`; that is the subject of the next lab. The second, 100 bytes, was the Type 3. Its route, as bytes after the Address Family Identifier (AFI) 25 (L2VPN, Layer 2 Virtual Private Network) and Subsequent Address Family Identifier (SAFI) 70 (EVPN) and next hop `0aff000b`:
+
+```text
+03 11 | 0001 0aff000b 000a | 00000000 | 20 | 0aff000b
+```
+
+That is Route Type 3, length 17, an RD of type 1 (`10.255.0.11:10`), Ethernet Tag 0, an address length of 32 bits and the Originating Router's IP, field for field as in the figure above. The attributes that followed:
+
+| Attribute | Bytes | Meaning |
+|---|---|---|
+| Extended Community | `0002 ffdc 0000271a` | Route Target `65500:10010` (`0xffdc` = 65500, `0x271a` = 10010) |
+| Extended Community | `030c 0000 0000 0008` | Encapsulation, Tunnel Type 8, VXLAN (RFC 9012) |
+| PMSI Tunnel (type 22) | `00 06 00271a 0aff000b` | Flags 0, Tunnel Type 6 Ingress Replication, VNI 10010, endpoint `10.255.0.11` |
+
+tcpdump prints that PMSI label as `MPLS Label 625`. It reads the 3 bytes as an MPLS label, the top 20 bits only, and `0x00271` is 625. RFC 8365 §5.1.3 puts the whole 24-bit VNI in that field, so `0x00271a` is 10010.
+
+`spine1` passed it to `leaf2` 4.6 s later, with two attributes added for reflection: `Originator ID 10.255.0.11` and `Cluster List 10.255.0.1` (RFC 4456 §8). The next hop was still `10.255.0.11`. A capture on `leaf2:e1-1` shows it arriving, yet `leaf2` keeps nothing: its Type 3 table is empty, and `show network-instance default protocols bgp neighbor 10.255.0.1 detail` on `leaf2` counts `Updates` received but `Received routes : None`. With no network-instance importing `target:65500:10010`, `leaf2` does not store the route. On `leaf1`, `show tunnel-interface vxlan1 vxlan-interface 10 bridge-table multicast-destinations destination` reports `0 multicast-destinations`.
+
 ### What happened
 
 Enabling `bgp-evpn` caused `leaf1` to derive its RD `10.255.0.11:10` from its loopback and `evi 10`, and immediately advertise a Route Type 3 IMET update tagged with `target:65500:10010` to both spine Route Reflectors. Because `leaf2` has not enabled `bgp-evpn` yet, `leaf1`'s flood list is still empty—we complete the pair in the next lab.
@@ -194,7 +223,7 @@ simulate:
     send:
       - {from: leaf1, to: spine1, label: "type 3 · 10.255.0.11", color: "#1c7ed6"}
       - {from: leaf1, to: spine2, label: "type 3 · 10.255.0.11", color: "#1c7ed6"}
-  - caption: The spines reflect it to leaf2. leaf2's tenant-a has no bgp-vpn import-rt yet, so nothing imports it.
+  - caption: The spines reflect it to leaf2. leaf2's tenant-a has no bgp-vpn import-rt yet, so nothing imports it and leaf2 drops the route on arrival.
     send: [{from: spine1, to: leaf2, label: "type 3 · NH .11", color: "#1c7ed6"}]
     ports: {leaf2:e1-1: {text: not imported, tone: warn}}
   - caption: leaf2 has sent no type 3 route of its own, so leaf1's list stays empty too. Each leaf's flood list holds only the VTEPs it heard from.
@@ -256,4 +285,6 @@ labctl check dc-evpn-vxlan-l2-route-type-3-imet
 - [RFC 8365 §5.1.3](https://www.rfc-editor.org/rfc/rfc8365#section-5.1.3): VXLAN encapsulation extended community (Tunnel Type 8) and ingress replication
 - [RFC 9012 §3.1](https://www.rfc-editor.org/rfc/rfc9012#section-3.1): BGP Tunnel Encapsulation Attribute and Tunnel Type registry
 - [Nokia SR Linux 25.10 EVPN Configuration Guide](https://documentation.nokia.com/srlinux/): `bgp-evpn` and `bgp-vpn` syntax
+- [RFC 4456 §8](https://www.rfc-editor.org/rfc/rfc4456#section-8): ORIGINATOR_ID and CLUSTER_LIST added by a route reflector
+- Live output from this lab (Dec 2026): captures on `spine1:e1-1` and `leaf2:e1-1`, `show` output on `spine1`, `leaf1` and `leaf2`
 - [RFC 6514 §5](https://www.rfc-editor.org/rfc/rfc6514#section-5): BGP Encodings and Procedures for Multicast in MPLS/BGP IP VPNs

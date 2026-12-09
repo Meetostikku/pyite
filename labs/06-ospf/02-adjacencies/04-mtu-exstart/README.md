@@ -21,7 +21,8 @@ RFC 2178 (1997, carried into **RFC 2328 §10.6**) added a 16-bit **Interface MTU
 
 ```figure
 type: header
-title: OSPFv2 Database Description body (RFC 2328 Appendix A.3.3), as sent in ExStart
+title: OSPFv2 Database Description body, as sent in ExStart
+note: "Layout from RFC 2328 Appendix A.3.3."
 fields:
   - {name: Interface MTU, bits: 16, highlight: true, about: "Largest packet the sender's interface can carry without fragmenting"}
   - {name: DN, bits: 1, about: "Down bit: loop prevention for VPN routes"}

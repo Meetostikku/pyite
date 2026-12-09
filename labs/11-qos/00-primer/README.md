@@ -148,7 +148,8 @@ same byte belong to **Explicit Congestion Notification (ECN)**, met at the end o
 
 ```figure
 type: header
-title: The DS byte, the second byte of the IPv4 header (RFC 2474 §3, RFC 3168 §5)
+title: The DS byte, the second byte of the IPv4 header
+note: "Layout from RFC 2474 §3 and RFC 3168 §5."
 width: 8
 fields:
   - {name: DSCP, bits: 6, highlight: true, about: "Differentiated Services Code Point: the traffic class"}
@@ -325,7 +326,7 @@ the limit and loses again, a sawtooth that often averages well below the rate yo
 adds a little delay but delivers a smooth stream at the rate. Providers often police what comes in;
 customers shape what they send, so the policer never fires.
 
-The burst size matters too. A bucket smaller than one round trip's worth of a TCP connection's data
+The burst size matters too. A bucket too small for the bursts a TCP connection sends (up to a window of data at a time)
 drops packets from every burst, and the connection never reaches the rate it's allowed.
 
 ```show
@@ -557,6 +558,47 @@ slowed, and nothing was retransmitted.
 
 </details>
 
+## Seen in a running lab
+
+`qos-diffserv` builds the busy link from this primer: `r1`'s link to `r2` is held to 4 Mbit/s, and
+`r2` adds 10 ms of delay each way. `phone` pings `server` ten times, first on an idle line, then while
+`pc` uploads at 10 Mbit/s, more than the line can carry:
+
+```text
+phone# ping -c 10 -i 0.3 192.168.2.10 | tail -2
+10 packets transmitted, 10 received, 0% packet loss, time 2742ms
+rtt min/avg/max/mdev = 21.139/25.197/30.030/3.055 ms
+
+phone# ping -c 10 -i 0.3 192.168.2.10 | tail -2
+10 packets transmitted, 10 received, 0% packet loss, time 2717ms
+rtt min/avg/max/mdev = 176.087/240.778/308.469/42.798 ms
+```
+
+No ping was lost, but each one waited behind the upload's packets in `r1`'s queue: the average went
+from 25 ms to 241 ms, and it varied by tens of milliseconds (`mdev`), which is what breaks a call.
+The lab then marks the phone's packets EF and gives that class its own queue at `r1`, which is
+always served first. The same upload again, with the pings in that queue:
+
+```text
+phone# ping -c 10 -i 0.3 192.168.2.10 | tail -2
+10 packets transmitted, 10 received, 0% packet loss, time 2731ms
+rtt min/avg/max/mdev = 20.666/22.069/23.521/1.026 ms
+
+r1# tc -s class show dev eth2
+...
+class prio 10:1 parent 10: leaf 101:
+ Sent 980 bytes 10 pkt (dropped 0, overlimits 0 requeues 0)
+...
+class prio 10:2 parent 10: leaf 102:
+ Sent 10532605 bytes 7039 pkt (dropped 16, overlimits 0 requeues 0)
+...
+```
+
+The pings are back to the idle-line delay, and the upload still reached 3.77 Mbit/s at the receiver.
+The queue counters show why: the ten pings went through band `10:1` and found it empty, while the
+upload's thousands of packets shared band `10:2` (counted over both runs) and lost 16 when that queue
+was full. Nothing made the line faster; only the order in which packets leave changed.
+
 ## Check your understanding
 
 1. A link is 10 percent busy and calls on it still sound choppy. Will adding QoS on that link help?
@@ -602,7 +644,7 @@ slowed, and nothing was retransmitted.
 - `qos-policing-shaping`: the token bucket, policer versus shaper, burst sizes and what each does to TCP.
 - `qos-queuing-aqm`: strict priority and weighted scheduling, bufferbloat, RED, CoDel and fq_codel,
   and a first look at ECN.
-- `qos-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `qos-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 - `ai-congestion-ecn`: ECN marking in an AI cluster fabric.
 
 ## Reference

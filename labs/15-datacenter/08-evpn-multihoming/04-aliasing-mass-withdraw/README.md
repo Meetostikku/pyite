@@ -64,7 +64,7 @@ simulate:
     send: [{path: [leaf1, spine1, leaf3], label: "WITHDRAW type 2 · h1", color: "#c92a2a"}]
 ```
 
-In the data plane, aliasing works hand in hand with VXLAN underlay ECMP. When `h2` opens four parallel `iperf3` Transmission Control Protocol (TCP) streams toward `h1`, `leaf3` hashes each flow across its two-VTEP aliasing ECMP group (`10.255.0.11` and `10.255.0.12`) so roughly half the streams go to `leaf1` and half to `leaf2`, while each VXLAN packet's outer User Datagram Protocol (UDP) source port spreads traffic across both spines simultaneously.
+In the data plane, aliasing works hand in hand with VXLAN underlay ECMP. When `h2` sends four parallel flows toward `h1`, `leaf3` hashes each flow across its two-VTEP aliasing ECMP group (`10.255.0.11` and `10.255.0.12`), while each VXLAN packet's outer User Datagram Protocol (UDP) source port spreads traffic across both spines. Whether the four flows really split depends on what differs between them, and in this lab that turned out to matter (see "Four flows, one leaf" below).
 
 <details class="deeper"><summary>Going deeper: which routes build the aliasing set, and how flows are spread</summary>
 
@@ -75,7 +75,7 @@ The remote leaf needs two kinds of proof before it sends a leaf traffic for a se
 
 So the aliasing set for `h1`'s MAC is: the VTEPs with a per-EVI route for this VNI and segment, minus any whose per-ES route has gone. The Type 2 route only says which segment the MAC is behind; it does not limit which VTEPs may be used.
 
-**Spreading flows.** The remote leaf picks a VTEP per flow, not per packet (in the FRR version you can see the kernel nexthop group doing this), so one TCP stream stays on one leaf and never arrives out of order. It then builds the outer header. RFC 7348 §5 recommends that the outer UDP source port be a hash of the inner packet's headers, in the range 49152–65535, so each flow also gets its own path through the spines. Four `iperf3` streams are four flows: with two VTEPs and a good hash, about two go to each leaf, but with so few flows an uneven split such as 3:1 is normal.
+**Spreading flows.** The remote leaf picks a VTEP per flow, not per packet (in the FRR version you can see the kernel nexthop group doing this), so one Transmission Control Protocol (TCP) stream stays on one leaf and never arrives out of order. It then builds the outer header. RFC 7348 §5 recommends that the outer UDP source port be a hash of the inner packet's headers, in the range 49152–65535, so each flow also gets its own path through the spines. Four `iperf3` streams are four flows: with two VTEPs and a good hash, about two go to each leaf, but with so few flows an uneven split such as 3:1 is normal, and 4:0 happens when the flows differ only in fields that hash alike, as "Four flows, one leaf" below shows.
 
 **What still converges per MAC.** Mass withdraw fixes known unicast. When the last link to a segment fails on every leaf, or a MAC really moves, the per-MAC Type 2 routes still have to be withdrawn or updated one by one. Broadcast is handled separately by the DF election, which reruns when the failed leaf withdraws its Type 4 route.
 
@@ -91,7 +91,7 @@ In `show network-instance tenant-a bridge-table mac-table all` on `leaf3`:
 | `Type` | `learnt` (local port) | `evpn` (resolves via ESI ECMP group across both `10.255.0.11` and `10.255.0.12`) |
 | `Aging` | `240` (local timer) | `N/A` (Border Gateway Protocol (BGP)-controlled) |
 
-Seeing `esi:00:11:...01` instead of a single `vtep:10.255.0.11` is the direct proof that `leaf3` is forwarding via the aliased Ethernet Segment.
+Seeing `esi:00:11:...01` instead of a single `vtep:10.255.0.11` shows that `leaf3` points the MAC at the Ethernet Segment. It is not yet proof of aliasing: the MAC table shows the ESI with `ecmp 1` too. How many VTEPs stand behind the ESI is in the unicast destinations table, below.
 
 ## Before you start
 
@@ -166,7 +166,52 @@ Notice `h1`'s MAC on `leaf3` resolves to **`esi:00:11:11:11:11:11:11:11:11:01`**
 |                   | esi:00:11:11:11:11:11:11:11:11:01                       |        |       |
 ```
 
-Optional mass-withdraw drill: start a ping from `h2` to `h1`, take `leaf1:e1-3` down (`labctl link dc-evpn-multihoming leaf1:e1-3 down`), watch `leaf1` withdraw its Route Type 1 routes for the segment (the A-D per-ES route is the mass withdraw) while `h2 → h1` moves to `leaf2`. Expect a short gap in the ping first (about 6 seconds in our run on SR Linux) while the failure is detected and the withdrawals reach `leaf3`. Then bring `leaf1:e1-3` back up before checking your work.
+It looked exactly like that before Task 1 as well. The difference is one level down, in the table of what each ESI destination resolves to:
+
+```on:leaf3
+show tunnel-interface vxlan1 vxlan-interface 10 bridge-table unicast-destinations destination
+```
+
+Before Task 1, with `ecmp 1`:
+
+```text
+|              ESI              | Destination-index |  Next-Hop  | VTEP Address | Egress VNI | NextHop Oper-State | Number MACs (Active/Failed) |
+| 00:11:11:11:11:11:11:11:11:01 | 4413038333        | 4413038333 | 10.255.0.11  | 10010      | up                 | 1(1/0)                      |
+```
+
+After Task 1, with `ecmp 2`, the same destination has a second next hop:
+
+```text
+| 00:11:11:11:11:11:11:11:11:01 | 4413038333        | 4413038333 | 10.255.0.11  | 10010      | up                 | 1(1/0)                      |
+|                               |                   | 4413038331 | 10.255.0.12  | 10010      | up                 |                             |
+```
+
+The routes behind it, from `show network-instance default protocols bgp routes evpn route-type 1 summary` on `leaf3`, are four Type 1 routes, each received twice, once from each spine: from `10.255.0.11` and from `10.255.0.12`, a per-EVI route with `Tag-ID 0` and label `10010` and a per-ES route with `Tag-ID 4294967295` (`0xFFFFFFFF`) and no label. In this run `leaf3` also had a Type 2 route for `h1`'s MAC from *both* leaves: `h1`'s bond had sent frames on both links. The lab only *may* leave one leaf silent; aliasing is what covers the case when it does.
+
+**Four flows, one leaf.** We ran the Tests panel's original command, four TCP streams with `iperf3 -P 4`, and counted packets received on `h1`'s two bond members. `eth1` (from `leaf1`) gained 7 and `eth2` (from `leaf2`) 8,778: all four flows went to `leaf2`. Their source ports were `48814`, `48828`, `48832` and `48838`, all even. The Linux kernel picks ephemeral ports of one parity first when it connects (`__inet_hash_connect` in `net/ipv4/inet_hashtables.c`), and here every stream hashed to the same VTEP. With fixed consecutive ports (`--cport 50001`, ports 50001 to 50004, UDP) the split was 4,326 to 4,339; TCP on ports 40001 to 40004 gave 4,400 to 4,383. The Tests panel now runs the UDP version. The lesson for a real network: a test with few flows proves aliasing only if the flows differ in the fields the hash uses.
+
+Optional mass-withdraw drill: start a ping from `h2` to `h1`, take `leaf1:e1-3` down (`labctl link dc-evpn-multihoming leaf1:e1-3 down`), watch `leaf1` withdraw its Route Type 1 routes for the segment (the A-D per-ES route is the mass withdraw) while `h2 → h1` moves to `leaf2`. Expect a short gap in the ping first while the withdrawals reach `leaf3`. Then bring `leaf1:e1-3` back up before checking your work.
+
+**What we measured.** `labctl link … down` sets `h1`'s end of the cable down; `leaf1` saw its own port and `lag1` go down in the same instant (`last-change` 17:30:56.18, `oper-down-reason no-active-links`). With `ping -i 0.2` from `h2`, 29 replies in a row were missing, about 6 seconds, then everything came back through `leaf2`. Captures on `leaf1`'s and `leaf3`'s spine links on a second run showed where the time went, counted from the moment of the link-down:
+
+| When | What |
+|---|---|
+| +0 s | `leaf1`'s port and `lag1` go down |
+| +3.5 s | `leaf1` sends `spine1` one 109-byte `UPDATE` with a single `MP_UNREACH_NLRI` for the EVPN family |
+| +4.7 s | `spine2` reflects it to `leaf3` |
+| +7.2 s | `spine1` reflects it to `leaf3` |
+
+Decoded by hand, that `MP_UNREACH_NLRI` withdraws exactly three routes: `leaf1`'s Type 4 Ethernet Segment route, its Type 1 per-ES route (Ethernet Tag `0xFFFFFFFF`) and its Type 1 per-EVI route (Ethernet Tag `0`), all for ESI `00:11:11:11:11:11:11:11:11:01`. No Type 2 route is in it: `h1`'s MAC didn't need withdrawing to move the traffic. The unicast destinations table on `leaf3` dropped from two VTEPs to one between +5 and +6 seconds. Afterwards `leaf1`'s own MAC table showed `h1`'s MAC as `evpn`, behind the same ESI: `leaf1` now reaches `h1` through `leaf2`.
+
+```show
+title: The withdraw reaching leaf3
+text: Live. Keep this card active while you take leaf1:e1-3 down; the UPDATE carrying the mass withdraw arrives here a few seconds later, from spine1. KEEPALIVEs show in between.
+live:
+  link: leaf3:e1-1
+  filter: tcp port 179
+  label: BGP
+  color: "#c92a2a"
+```
 
 ### What happened
 
@@ -227,3 +272,6 @@ labctl check dc-evpn-multihoming-aliasing-mass-withdraw
 - [RFC 7432 §8.2 & §8.4](https://www.rfc-editor.org/rfc/rfc7432#section-8.2): EVPN Mass Withdraw (Route Type 1 per-ES) and Aliasing (Route Type 1 per-EVI)
 - [Nokia SR Linux 25.10 EVPN Multihoming Guide](https://documentation.nokia.com/srlinux/): `bgp-evpn ecmp` aliasing configuration
 - [RFC 7348 §5](https://www.rfc-editor.org/rfc/rfc7348#section-5): Virtual eXtensible Local Area Network (VXLAN)
+- [RFC 7432 §7.1, §7.4](https://www.rfc-editor.org/rfc/rfc7432#section-7.1): Type 1 and Type 4 route formats, used to decode the withdraw
+- [Linux net/ipv4/inet_hashtables.c](https://github.com/torvalds/linux/blob/master/net/ipv4/inet_hashtables.c): `__inet_hash_connect`, ephemeral ports of one parity first
+- Live output from this lab (SR Linux 25.10.1): unicast destinations before and after Task 1, the Type 1 routes, the per-leaf packet counts for TCP and UDP flows (PYITE #233), the ping gap, and the captured withdraw with its timing

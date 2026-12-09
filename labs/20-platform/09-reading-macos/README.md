@@ -515,6 +515,36 @@ choices:
     why: "That file is for DNS, and apps don't even read it."
 ```
 
+## Seen in a running lab
+
+macOS keeps one scoped default route per interface; Linux reaches a similar result with policy
+routing. In `platform-linux-namespaces` (Task 4), the `rtr` namespace has a rule that sends traffic
+from `10.30.1.0/24` to its own table 100, ahead of the main table. The same destination then gets
+two different answers, depending on the source:
+
+```text
+labhost# ip netns exec rtr ip rule
+0:	from all lookup local
+200:	from 10.30.1.0/24 lookup 100
+1000:	from all lookup [l3mdev-table]
+32766:	from all lookup main
+32767:	from all lookup default
+labhost# ip netns exec rtr ip route show table 100
+10.30.2.0/24 dev rtr-b scope link
+labhost# ip netns exec rtr ip route get 10.30.2.2 from 10.30.1.2 iif rtr-a
+10.30.2.2 from 10.30.1.2 dev rtr-b table 100
+    cache iif rtr-a
+labhost# ip netns exec rtr ip route get 10.30.2.2
+10.30.2.2 dev rtr-b src 10.30.2.1 uid 0
+    cache
+```
+
+The rules are tried in order of their number. A packet arriving from `10.30.1.2` matches rule 200 and
+is routed by table 100 (`table 100` in the answer); a packet `rtr` sends itself matches nothing until
+`main`. On a Mac, the choice is made by the interface a socket is bound to rather than by a rule, and
+`netstat -rn` shows the scoped routes with the `I` flag; on Linux, `ip rule` is where to look. (The
+`l3mdev` rule at 1000 comes from the lab's virtual routing and forwarding (VRF) instance, also built in Task 4.)
+
 ## Check your understanding
 
 1. You need the macOS equivalents of `ip route get 8.8.8.8`, `ss -tlnp` and `resolvectl status`. What are they?

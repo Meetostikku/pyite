@@ -50,6 +50,20 @@ simulate:
   - caption: Only if every component went down would r2 flush the summary with LS Age 3600 (MaxAge).
 ```
 
+The summary itself is an ordinary Type 3 Summary-LSA. Its header names the prefix (Link State ID `172.16.0.0`) and the ABR that made it (Advertising Router `10.255.0.2`); its body carries only a mask and one metric (RFC 2328 §A.4.4). These are the values `r3` showed for `r2`'s summary after Task 1:
+
+```figure
+type: header
+title: Body of r2's Summary-LSA for 172.16.0.0/22 after Task 1
+note: "Layout from RFC 2328 A.4.4."
+fields:
+  - {name: Network Mask, bits: 32, value: 255.255.252.0, highlight: true, about: "The /22: together with the Link State ID 172.16.0.0 in the header, the prefix"}
+  - {name: "0", bits: 8, value: 0, about: "Unused, always 0"}
+  - {name: Metric, bits: 24, value: 20, about: "The cost from the ABR to the range: the largest cost among its components"}
+```
+
+The metric is 24 bits wide, larger than a router link's 16-bit cost, because it sums whole paths across an area. Its largest value, `0xffffff`, is LSInfinity: "unreachable".
+
 <details class="deeper"><summary>Going deeper: how an ABR applies a range, step by step (RFC 2328 §12.4.3)</summary>
 
 An area range is a list entry on the ABR: an address, a mask and a flag, *advertise* or *do not
@@ -193,11 +207,60 @@ simulate:
       - {from: r3, to: r2, label: "172.16.0.99 (matches /22)", color: "#c92a2a", drop: "/22 discard route", pdu: {proto: ICMP Echo request, Dst address: 172.16.0.99}}
 ```
 
+### What if: choose the summary's cost, or hide the range
+
+FRR lets you override the largest-component rule. Give the range a fixed cost and look at `r3`:
+
+```on:r2
+configure terminal
+router ospf
+ area 0.0.0.1 range 172.16.0.0/22 cost 50
+end
+```
+
+```on:r3
+show ip ospf database summary 172.16.0.0
+show ip route 172.16.0.0/22
+```
+
+In one run `r2`'s Summary-LSA came back with `Metric: 50` (a new sequence number, `80000003`), `r3`'s own summary of it into Area 2 with `Metric: 60`, and `r3`'s route with `metric 60`. A fixed cost is how operators make several ABRs advertise the same summary at deliberately different costs.
+
+Now replace it with `not-advertise`, which turns the range into a filter:
+
+```on:r2
+configure terminal
+router ospf
+ area 0.0.0.1 range 172.16.0.0/22 not-advertise
+end
+```
+
+`r3` now has no `172.16` route at all, and `r2` has no discard route either. Restore the lab's range, so the checks stay as the lab expects:
+
+```on:r2
+configure terminal
+router ospf
+ no area 0.0.0.1 range 172.16.0.0/22
+ area 0.0.0.1 range 172.16.0.0/22
+end
+```
+
+With the range back, a ping from `h2` to `172.16.0.99` crossed the `r2`–`r3` link exactly once, in one run, and stopped silently at `r2`'s discard route. Watch it yourself with this card while you ping:
+
+```show
+title: ICMP on the r2–r3 link
+text: Live. Ping 172.16.0.99 from h2 (it stops at r2) and 172.16.1.1 (it carries on to r1).
+live:
+  link: r3:eth1
+  filter: icmp
+  label: "ICMP"
+  color: "#e8590c"
+```
+
 <details class="deeper"><summary>Going deeper: discard-route defaults and overlapping Link State IDs</summary>
 
-- **Discard-route defaults:** FRR installs the local `blackhole` route automatically for every active `area range` (metric `0`, distance `110`). Not every platform does: Nokia routers need `blackhole-aggregate true`, and on Cisco it is the `discard-route` default you can turn off. Check before you rely on it.
+- **Discard-route defaults:** FRR installs the local `blackhole` route automatically for every active `area range` (metric `0`, distance `110`), and FRR 10.4 has no setting to turn it off. SR Linux 25.10 does the same by default, through its `blackhole-aggregate` setting (see the SR Linux version of this lab). With `not-advertise`, nothing is advertised and no discard route is installed: in one run, `show ip route 172.16.0.0/22` on `r2` then answered `% Network not in table`.
 - **Why the discard route is local only:** FRR does not advertise the discard route. It exists in `r2`'s routing table to catch what the summary attracts; other routers see only the Type 3. Remove the range and the discard route goes with it.
-- **Overlapping Link State IDs on FRR 10.4:** Notice `r1` originates `172.16.1–3.0/24` (leaving `172.16.0.0/24` unassigned). Replacing a live `172.16.0.0/24` Type 3 LSA with `172.16.0.0/22` shares `Link State ID 172.16.0.0` (RFC 2328 Appendix E) and triggered an `ospfd` restart on FRR 10.4 during testing; leaving `.0.0/24` unassigned avoids that collision and lets you test the discard route directly.
+- **Overlapping Link State IDs:** a Summary-LSA is named by its network address, so a `/22` and a `/24` that both start at `172.16.0.0` would want the same Link State ID. RFC 2328 Appendix E resolves it by giving the more specific one an ID with its host bits set. In one run of the FRR version of this lab with an extra `172.16.0.1/24` on `r1` and no range, `r2` advertised that `/24` as Link State ID `172.16.0.255` next to a `/22` at `172.16.0.0`. This lab leaves `172.16.0.0/24` unassigned, so the discard route has a real gap to catch.
 
 </details>
 
@@ -247,7 +310,7 @@ labctl check ospf-multi-area-summarization-frr
 
 ## Security lens
 
-- Without a local blackhole discard route on a summarizing ABR, an attacker can scan unassigned addresses inside `172.16.0.0/22` to trigger a TTL-exhaustion forwarding loop between the ABR and backbone, amplifying traffic by up to 64x (a routing-loop Denial of Service).
+- Without a local blackhole discard route on a summarizing ABR, an attacker can scan unassigned addresses inside `172.16.0.0/22` to trigger a forwarding loop between the ABR and the backbone when the ABR also has a default route pointing back: in the what-if below one echo request crossed the `r2`–`r3` link 62 times before its Time to Live (TTL) ran out (a routing-loop Denial of Service).
 - Notice it: `show ip route 172.16.0.0/22` on the ABR should show a local `blackhole` discard route.
 - Stop it: keep a discard route for every summary an ABR advertises. FRR adds it automatically; on platforms that don't (Nokia's `blackhole-aggregate`, in the vendor tabs), turn it on.
 
@@ -261,4 +324,8 @@ labctl check ospf-multi-area-summarization-frr
 - [RFC 2328 §3.5 & §12.4.3](https://www.rfc-editor.org/rfc/rfc2328#section-3.5): Area address ranges and summary metric rules
 - [RFC 2178 Appendix G.7](https://www.rfc-editor.org/rfc/rfc2178#appendix-G.7): changes from RFC 1583, including the maximum summary-cost rule
 - [RFC 2328 Appendix E](https://www.rfc-editor.org/rfc/rfc2328#appendix-E): Overlapping Link State IDs for different prefix lengths
+- [RFC 2328 §A.4.4](https://www.rfc-editor.org/rfc/rfc2328#appendix-A.4.4): Summary-LSA body (mask, 24-bit metric); LSInfinity
+- [FRR source ospfd/ospf_abr.c (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_abr.c): range cost = largest component, `cost` override, `OSPF_STUB_MAX_METRIC_SUMMARY_COST` in max-metric mode
+- [FRR source ospfd/ospf_zebra.c and ospf_vty.c (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_zebra.c): `ospf_zebra_add_discard()` installs the blackhole route; no CLI command turns it off
+- Live output from this lab (Dec 2026): `r3`'s LSDB and routes, `r2`'s discard route, the `cost 50` and `not-advertise` runs, the single-crossing ping, the overlapping Link State ID run
 - [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/latest/ospfd.html): `area range` and automatic discard routes

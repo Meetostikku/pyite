@@ -544,22 +544,22 @@ simulate:
         pdu: {proto: SNMPv2c GetNextRequest, OID: IF-MIB::ifName}
       - {path: [r1, nms], label: "ifName.1 = lo", color: "#2b8a3e", at: 0.8}
     tables: {"nms: walk result": {set: [[ifName.1, lo]]}}
-  - caption: "GetNext ifName.1, then .2 and on: the kernel's own tunnel devices, gre0 up to tunl0 (ifName.5)."
+  - caption: "GetNext ifName.1: the next row is ifName.17714, eth0. The host has numbered many interfaces before r1's."
     send:
       - {path: [nms, r1], label: "GetNext ifName.1", color: "#1c7ed6"}
-      - {path: [r1, nms], label: "ifName.2 = gre0", color: "#2b8a3e", at: 0.8}
-    tables: {"nms: walk result": {set: [[ifName.2 … .5, "gre0 … tunl0"]]}}
-  - caption: "After .5 the next row is ifName.16348, eth0: the host has numbered many interfaces before r1's. Then eth1 (16351) and eth2 (16352)."
+      - {path: [r1, nms], label: "ifName.17714 = eth0", color: "#2b8a3e", at: 0.8}
+    tables: {"nms: walk result": {set: [[ifName.17714, eth0]]}}
+  - caption: "GetNext ifName.17714, then again: eth1 (17716) and eth2 (17718)."
     send:
       - path: [nms, r1]
-        label: "GetNext ifName.16348"
+        label: "GetNext ifName.17714"
         color: "#1c7ed6"
-        pdu: {proto: SNMPv2c GetNextRequest, OID: IF-MIB::ifName.16348}
-      - {path: [r1, nms], label: "ifName.16351 = eth1", color: "#2b8a3e", at: 0.8}
-    tables: {"nms: walk result": {set: [[ifName.16348, eth0], [ifName.16351, eth1], [ifName.16352, eth2]]}}
-  - caption: "The next answer is outside ifName, so the walk stops: eight rows."
+        pdu: {proto: SNMPv2c GetNextRequest, OID: IF-MIB::ifName.17714}
+      - {path: [r1, nms], label: "ifName.17716 = eth1", color: "#2b8a3e", at: 0.8}
+    tables: {"nms: walk result": {set: [[ifName.17716, eth1], [ifName.17718, eth2]]}}
+  - caption: "The next answer is outside ifName, so the walk stops: four rows."
     send:
-      - {path: [nms, r1], label: "GetNext ifName.16352", color: "#1c7ed6"}
+      - {path: [nms, r1], label: "GetNext ifName.17718", color: "#1c7ed6"}
       - {path: [r1, nms], label: "next branch: stop", color: "#868e96", at: 0.8}
 ```
 
@@ -570,7 +570,7 @@ sequenceDiagram
   N->>R: GetNext ifName
   R->>N: ifName.1 = lo
   N->>R: GetNext ifName.1
-  R->>N: ifName.2 = gre0
+  R->>N: ifName.17714 = eth0
   Note over N,R: … until the next OID is outside ifName
 ```
 
@@ -658,18 +658,14 @@ snmpwalk -v2c -c lab-ro 192.168.2.1 IF-MIB::ifHCInOctets
 
 ```text
 SNMPv2-MIB::sysName.0 = STRING: r1
-DISMAN-EVENT-MIB::sysUpTimeInstance = Timeticks: (416) 0:00:04.16
+DISMAN-EVENT-MIB::sysUpTimeInstance = Timeticks: (405) 0:00:04.05
 SNMPv2-MIB::sysDescr.0 = STRING: Linux r1 6.8.0-151-generic #151-Ubuntu SMP PREEMPT_DYNAMIC … aarch64
 SNMPv2-MIB::sysLocation.0 = STRING: comms room
 .1.3.6.1.2.1.1.5.0 = STRING: r1
 IF-MIB::ifName.1 = STRING: lo
-IF-MIB::ifName.2 = STRING: gre0
-IF-MIB::ifName.3 = STRING: gretap0
-IF-MIB::ifName.4 = STRING: erspan0
-IF-MIB::ifName.5 = STRING: tunl0
-IF-MIB::ifName.16348 = STRING: eth0
-IF-MIB::ifName.16351 = STRING: eth1
-IF-MIB::ifName.16352 = STRING: eth2
+IF-MIB::ifName.17714 = STRING: eth0
+IF-MIB::ifName.17716 = STRING: eth1
+IF-MIB::ifName.17718 = STRING: eth2
 ```
 
 ### What happened
@@ -679,19 +675,19 @@ names because it has the MIB files; r1 only ever sent numbers. `sysUpTime` count
 second since the agent started: 4 seconds, because you just restarted it. `sysDescr` is the Linux
 kernel's own description (`uname -a`).
 
-The walk has eight rows, not two. On Linux, `ifIndex` is the kernel's interface number, the one
-`ip link` prints first. `lo` is always 1. Rows 2 to 5 are tunnel devices the kernel creates on its
-own. `eth0` to `eth2` have large numbers because the kernel numbers interfaces across the whole
+The walk has four rows, not two: `lo` and the management interface `eth0` count too. On Linux,
+`ifIndex` is the kernel's interface number, the one `ip link` prints first. `lo` is always 1.
+`eth0` to `eth2` have large numbers because the kernel numbers interfaces across the whole
 machine, and the lab's host has made many interfaces before these. That count grows every time a
-lab starts, so your numbers differ from the ones here (eth1 was `16351` in this run and `9904` in
-another). Check one on `r1`:
+lab starts, so your numbers differ from the ones here (eth1 was `17716` in this run, `16351` in the
+run the trap samples further down come from, and `9904` in another). Check one on `r1`:
 
 ```bash on:r1
 cat /sys/class/net/eth1/ifindex
 ip -s link show eth1
 ```
 
-`16351` in this run (yours is likely different), and the `RX: bytes` under it is the number SNMP returns as `ifHCInOctets.16351`: the agent
+`17716` in this run (yours is likely different), and the `RX: bytes` under it is the number SNMP returns as `ifHCInOctets.17716`: the agent
 reads the kernel's own counter. That 64-bit byte counter is what an NMS asks for twice, subtracts,
 and divides by the interval to draw a traffic graph.
 
@@ -737,25 +733,25 @@ simulate:
 ```
 
 ```quiz
-question: "snmpwalk IF-MIB::ifName returns eight rows, from ifName.1 (lo) to ifName.16352 (eth2). How did nms get them?"
+question: "snmpwalk IF-MIB::ifName returns four rows, from ifName.1 (lo) to ifName.17718 (eth2). How did nms get them?"
 choices:
   - text: "With repeated GetNext requests, each asking for the OID after the last answer, until one fell outside ifName"
     correct: true
     why: "A walk is a chain of GetNexts; the manager doesn't need to know the indexes in advance."
   - text: "With one GetRequest for the whole table"
-    why: "A Get names exact OIDs; the manager doesn't know 16351 exists until a GetNext reveals it."
+    why: "A Get names exact OIDs; the manager doesn't know 17716 exists until a GetNext reveals it."
   - text: "r1 pushed the table after Task 2"
     why: "Agents only push traps; table reads are always the manager asking."
 ```
 
 ```quiz
-question: "On r1, eth1's ifIndex is 16351. Where does that number come from?"
+question: "In the walk above, eth1's ifIndex is 17716. Where does that number come from?"
 choices:
   - text: "The Linux kernel's own interface number, the one ip link prints and /sys/class/net/eth1/ifindex holds"
     correct: true
     why: "net-snmp reads the kernel's table; the host had numbered many interfaces before these."
   - text: "snmpd numbers interfaces from 16000 upward"
-    why: "lo is 1 and the tunnels are 2 to 5; the agent just reports the kernel's numbers."
+    why: "lo is 1 and eth0 to eth2 got whatever the kernel handed out; the agent just reports the kernel's numbers."
   - text: "FRR assigns it"
     why: "FRR uses the kernel's interfaces; neither FRR nor snmpd chooses the index."
 ```
@@ -864,7 +860,7 @@ lines: the agent asks itself questions, as the user `internalUser`. The one line
 | `monitor -r 5 -S -e linkDownTrap "link down" ifOperStatus != 1` | every 5 seconds (`-r 5`), check `ifOperStatus` on every interface; when it stops being `up(1)`, fire `linkDownTrap` |
 
 `-S` skips the very first check when the agent starts, so you don't get a trap for every interface
-that was already down at start-up (the tunnel devices always are). `!= 1` rather than `== 2`
+that was already down at start-up. `!= 1` rather than `== 2`
 matters on Linux: when the far end of a cable goes, the near end can report `lowerLayerDown(7)`
 instead of `down(2)`, and both are failures.
 

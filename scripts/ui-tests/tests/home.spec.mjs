@@ -3,14 +3,14 @@ import { test, expect, STP } from "./fixtures.mjs";
 
 test("home page lists the course module by module", async ({ page, request }) => {
   const labs = await (await request.get("/api/labs")).json();
-  const modules = [...new Set(labs.map(l => l.module))];
+  // the dashboard (#298): one row per course module (your own labs and demos stay in the Labs menu)
+  const modules = [...new Set(labs.filter(l => l.module !== "90-my-labs" && !l.id.startsWith("demo-")).map(l => l.module))];
   await page.goto("/");
   await expect(page.locator("#home")).toBeVisible();
   await expect(page.locator("#home h2").first()).toHaveText("Welcome to PYITE");
   await expect(page.locator("#home .hcard").first()).toContainText("Pick who's learning");
-  // every module with labs gets a section (my-labs modules too)
-  await expect(page.locator("#home section.hmod")).toHaveCount(modules.length);
-  await expect(page.locator("#home section.hmod h3").first()).toHaveText(modules[0]);
+  await expect(page.locator("#home .mrow")).toHaveCount(modules.length);
+  await expect(page.locator("#home .mrow").first()).toHaveAttribute("data-m", modules[0]);
 });
 
 test("Start here opens the first lab", async ({ page, request }) => {
@@ -25,7 +25,7 @@ test("Start here opens the first lab", async ({ page, request }) => {
 // the first render of the home page closes the drawer, so wait for it before opening the drawer
 async function homeLoaded(page) {
   await page.goto("/");
-  await expect(page.locator("#home section.hmod").first()).toBeVisible();
+  await expect(page.locator("#home .mrow").first()).toBeVisible();
 }
 
 test("the Labs drawer filters and opens a lab", async ({ page }) => {

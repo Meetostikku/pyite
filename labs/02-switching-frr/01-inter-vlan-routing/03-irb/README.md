@@ -188,7 +188,7 @@ bridge's own MAC shows as `permanent` in VLANs 10 and 20: the switch's own port 
 `pc1` found the new gateway MAC by itself here because Linux re-checks a stale ARP entry within
 seconds: it sends a few unicast ARP requests to the old MAC, gets no answer (`r1` no longer owns the
 address), marks the entry failed and broadcasts a fresh request, which `sw1`'s IRB answers. A
-router can keep a stale entry far longer: Cisco IOS's default ARP timeout is 4 hours.
+router can keep a stale entry far longer: on Cisco IOS (Internetwork Operating System) the default ARP timeout is 4 hours.
 
 Real migrations don't wait. The new gateway sends a **gratuitous ARP**: an unsolicited ARP message
 announcing its own IP-to-MAC mapping, broadcast to the whole VLAN. Every host that already has an

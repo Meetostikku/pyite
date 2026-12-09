@@ -160,6 +160,39 @@ A **meter** uses buckets to give each packet a colour:
 What happens to each colour is policy: usually green is sent, yellow is sent remarked to a higher
 drop precedence (`AF41` to `AF42`), and red is dropped.
 
+<details class="deeper"><summary>Going deeper: the two three-colour meters, rule by rule</summary>
+
+Both RFCs describe the meter as buckets of byte tokens that start full, plus a few lines of rules.
+The rules decide the colour from whole packets: a packet takes tokens only if the bucket holds enough
+for all of it.
+
+**Single rate (RFC 2697 §3).** Two buckets, C (size CBS) and E (size EBS), share one rate, the CIR.
+Each new token goes into C; only when C is full does it go into E. A packet of B bytes is green if
+C holds B tokens (take them from C), else yellow if E holds B (take them from E), else red (take
+nothing). E therefore fills only from tokens the traffic *didn't* use: a quiet spell earns the right
+to a larger burst later, but only at the same long-term rate.
+
+**Two rate (RFC 2698 §3).** Two buckets with their own rates: P fills at the PIR up to the Peak Burst Size (PBS), C at
+the CIR up to CBS. The packet is checked against P first: red if P lacks B tokens; otherwise yellow
+if C lacks B (take B from P only); otherwise green (take B from both).
+
+A worked trTCM example, CIR 2 Mbit/s (250 bytes per millisecond), PIR 4 Mbit/s (500 bytes per ms),
+CBS = PBS = 3,000 bytes, packets of 1,500 bytes:
+
+| Time | Packet | P before | C before | Colour | P after | C after |
+|---|---|---|---|---|---|---|
+| 0 ms | 1 | 3,000 | 3,000 | green | 1,500 | 1,500 |
+| 0 ms | 2 | 1,500 | 1,500 | green | 0 | 0 |
+| 0 ms | 3 | 0 | 0 | red | 0 | 0 |
+| 3 ms | 4 | 1,500 | 750 | yellow | 0 | 750 |
+| 6 ms | 5 | 1,500 | 1,500 | green | 0 | 0 |
+
+Both RFCs also define a **colour-aware** mode, where a packet that arrives already marked yellow
+can't be promoted to green, so a second meter downstream respects the first. And both say an
+implementation only has to behave like these rules, not be built from them.
+
+</details>
+
 ```show
 title: A two-rate three-colour meter
 text: Step through three packets against a CIR of 2 Mbit/s and a PIR of 4 Mbit/s.
@@ -225,9 +258,11 @@ flowchart LR
 congestion and cuts its window, with CUBIC to 0.7 of what it was (RFC 9438 §4.6). Then it grows
 back, overshoots the bucket, loses a burst, and cuts again: the familiar saw-tooth, and throughput
 well below the policed rate if the burst is too small. A shaper delays instead of dropping, so TCP
-sees a rising round-trip time and settles smoothly near the rate. A policer's burst should cover at
-least a round trip's worth of traffic at the rate; one vendor rule of thumb is rate × 1.5 × the typical
-round-trip time.
+sees a rising round-trip time and settles smoothly near the rate. So a policer's burst must not be
+too small. There is no standard size, and vendors give their own guidance: Juniper's Junos
+documentation, for example, says the burst should allow at least 5 ms of traffic at the policed
+interface's full line rate, and never be less than 10 times the Maximum Transmission Unit (MTU) of
+the policed traffic.
 
 ```show
 title: The same bucket, two tools, two TCP stories
@@ -513,6 +548,29 @@ choices:
     why: "They can; length just doesn't say how long anyone waits."
 ```
 
+<details class="deeper"><summary>Going deeper: fq_codel as Linux ships it</summary>
+
+On Linux, fq_codel is a queuing discipline set with `tc`, and its manual page lists the defaults a
+lab starts from:
+
+| Parameter | Default | What it does |
+|---|---|---|
+| `flows` | 1,024 | hash buckets that flows are sorted into; two flows can share one |
+| `quantum` | 1,514 bytes | each flow queue's DRR quantum: an Ethernet MTU plus the 14-byte header |
+| `target` | 5 ms | CoDel's target, per flow queue |
+| `interval` | 100 ms | CoDel's interval; should be about the worst round trip through the bottleneck |
+| `limit` | 10,240 packets | hard limit for the whole qdisc; beyond it, arrivals are dropped |
+| `memory_limit` | 32 MB | byte limit; whichever of the two limits is lower applies |
+| `ecn` | on | mark packets that are capable of Explicit Congestion Notification (ECN) instead of dropping them (plain `codel` defaults to off) |
+
+Two details follow from the table. Because each flow has its own queue served in turn, a sparse
+flow like a voice call or a ping doesn't wait behind a bulk upload's queue, only for its own turn
+in the round.
+And newer flows are served before older ones, so a flow that has just started sending gets its
+first packets out quickly.
+
+</details>
+
 <details class="deeper"><summary>Going deeper: CoDel's control law and RED's knobs, step by step</summary>
 
 **CoDel (RFC 8289).** For every packet, CoDel measures the **sojourn time**: how long it sat in the
@@ -663,6 +721,96 @@ choices:
     why: "Policers drop rather than mark; ECN isn't involved."
 ```
 
+## Seen in a running lab
+
+The two labs that follow this lesson run every mechanism with Linux traffic control (`tc`), whose
+counters show the ideas above as numbers.
+
+**A policer's verdicts.** In `qos-policing-shaping`, `r2` polices an upload to 4 Mbit/s with a
+4-kilobyte burst; its counters show how much conformed and how much was dropped:
+
+```text
+pc# iperf3 -c 192.168.2.10 -t 8 -b 10M | grep -E 'sender|receiver'
+[  5]   0.00-8.00   sec   896 KBytes   917 Kbits/sec  127             sender
+[  5]   0.00-8.02   sec   768 KBytes   784 Kbits/sec                  receiver
+
+r2# tc -s filter show dev eth1 ingress
+filter protocol all pref 10 matchall chain 0
+filter protocol all pref 10 matchall chain 0 handle 0x1
+  not_in_hw (rule hit 778)
+	action order 1:  police 0x1 rate 4Mbit burst 4Kb mtu 2Kb action drop overhead 0b
+	ref 1 bind 1  installed 9 sec used 0 sec firstused 8 sec
+	Action statistics:
+	Sent 1135667 bytes 778 pkt (dropped 128, overlimits 128 requeues 0)
+	backlog 0b 0p requeues 0
+```
+
+The `police` line is the token bucket: refill rate 4 Mbit/s, bucket size 4 KB, and `action drop` for
+packets that find it empty. `Sent` counts every packet the policer saw; 128 of the 778 were over the
+limit (`overlimits`) and dropped. The upload reached 0.78 Mbit/s at the receiver, far below the
+4 Mbit/s contract, and TCP had to retransmit 127 segments (`Retr`). Part 2 makes the bucket 16 KB:
+
+```text
+pc# iperf3 -c 192.168.2.10 -t 8 -b 10M | grep -E 'sender|receiver'
+[  5]   0.00-8.00   sec  3.62 MBytes  3.80 Mbits/sec  121             sender
+[  5]   0.00-8.02   sec  3.50 MBytes  3.66 Mbits/sec                  receiver
+
+r2# tc -s filter show dev eth1 ingress
+...
+	action order 1:  police 0x2 rate 4Mbit burst 16Kb mtu 2Kb action drop overhead 0b
+...
+	Sent 4065477 bytes 2730 pkt (dropped 122, overlimits 122 requeues 0)
+...
+```
+
+Same rate, four times the burst, and the upload jumps to 3.66 Mbit/s. The drop count hardly changed
+(122 against 128): TCP still probes until it loses a packet, and the policer is what tells it where
+the limit is. What changed is that most of TCP's bursts now fit in the bucket.
+
+**fq_codel at work.** In `qos-queuing-aqm`, Part 4 suggests replacing the best-effort class's RED
+with `fq_codel` (`tc qdisc replace dev eth2 parent 10:3 handle 15: fq_codel`). Then `pc` pings
+`server` during its own upload:
+
+```text
+pc# iperf3 -c 192.168.2.10 -t 8 -b 10M | grep -E "sender|receiver" & sleep 3; ping -c 10 -i 0.3 192.168.2.10 | tail -1; wait
+rtt min/avg/max/mdev = 20.890/22.470/27.021/1.655 ms
+[  5]   0.00-8.00   sec  3.88 MBytes  4.06 Mbits/sec   29             sender
+[  5]   0.00-8.02   sec  3.50 MBytes  3.66 Mbits/sec                  receiver
+
+r1# tc -s qdisc show dev eth2 parent 10:3
+qdisc fq_codel 15: parent 10:3 limit 10240p flows 1024 quantum 1514 target 5ms interval 100ms memory_limit 32Mb ecn drop_batch 64
+ Sent 3984770 bytes 2662 pkt (dropped 30, overlimits 0 requeues 0)
+ backlog 0b 0p requeues 0
+  maxpacket 1514 drop_overlimit 0 new_flow_count 19 ecn_mark 0
+  new_flows_len 1 old_flows_len 1
+```
+
+The first line shows the defaults: 1,024 flow queues, a 1,514-byte quantum, CoDel's 5 ms target and
+100 ms interval, and `ecn` (mark rather than drop when the flow supports it). `pc` doesn't ask for
+ECN here (`net.ipv4.tcp_ecn = 2`, Linux's default: accept ECN when the other end asks, never ask),
+so CoDel dropped 30 packets and TCP retransmitted 29. `drop_overlimit 0` means none of those were
+overflow drops; all were CoDel's. The ping kept close to the idle 20 ms because it hashed to its own
+flow queue. `new_flow_count` counts how often a queue entered the new-flows list, which the ping's
+sparse packets do again and again. With `net.ipv4.tcp_ecn=1` on `pc` (and a fresh `fq_codel`, so the
+counters start at zero):
+
+```text
+pc# iperf3 -c 192.168.2.10 -t 8 -b 10M | grep -E "sender|receiver" & sleep 3; ping -c 10 -i 0.3 192.168.2.10 | tail -1; wait
+rtt min/avg/max/mdev = 21.810/22.844/24.103/0.778 ms
+[  5]   0.00-8.00   sec  3.62 MBytes  3.80 Mbits/sec    0             sender
+[  5]   0.00-8.02   sec  3.62 MBytes  3.79 Mbits/sec                  receiver
+
+r1# tc -s qdisc show dev eth2 parent 10:3
+...
+ Sent 4013836 bytes 2680 pkt (dropped 0, overlimits 0 requeues 0)
+...
+  maxpacket 1514 drop_overlimit 0 new_flow_count 18 ecn_mark 30
+...
+```
+
+The same 30 congestion signals now arrive as `ecn_mark 30` instead of drops: nothing was dropped,
+TCP retransmitted nothing, and the upload delivered slightly more.
+
 ## Check your understanding
 
 1. A token bucket has a rate of 2 Mbit/s and a burst of 50,000 bytes. What's the most that can
@@ -720,7 +868,10 @@ choices:
 ## Reference
 
 - [RFC 2697](https://www.rfc-editor.org/rfc/rfc2697) and [RFC 2698](https://www.rfc-editor.org/rfc/rfc2698): single-rate and two-rate three-colour markers
+- [RFC 2697 §3](https://www.rfc-editor.org/rfc/rfc2697#section-3) and [RFC 2698 §3](https://www.rfc-editor.org/rfc/rfc2698#section-3): the metering rules, colour-blind and colour-aware, buckets starting full (Going deeper: the two three-colour meters)
+- [tc-fq_codel(8)](https://man7.org/linux/man-pages/man8/tc-fq_codel.8.html): defaults for limit, memory_limit, flows, target, interval, quantum; ECN on by default; newer flows served first (Going deeper: fq_codel as Linux ships it)
 - [RFC 3246](https://www.rfc-editor.org/rfc/rfc3246): Expedited Forwarding, and policing it (§2.10)
+- [Juniper Junos, "Determining Proper Burst Size for Traffic Policers"](https://www.juniper.net/documentation/us/en/software/junos/routing-policy/topics/concept/policer-mx-m120-m320-burstsize-determining.html): at least 5 ms at line rate, at least 10 × MTU (TCP and policers)
 - [RFC 9438](https://www.rfc-editor.org/rfc/rfc9438): CUBIC, the multiplicative decrease (§4.6)
 - [RFC 7567](https://www.rfc-editor.org/rfc/rfc7567): the IETF's AQM recommendations
 - [RFC 8289](https://www.rfc-editor.org/rfc/rfc8289): CoDel

@@ -65,7 +65,8 @@ it will look for an RP instead of forwarding the `(S,G)` Join:
 
 ```figure
 type: header
-title: "IPv6 SSM address (RFC 3306 §6, RFC 4607 §1)"
+title: "IPv6 SSM address"
+note: "Layout from RFC 3306 §6 and RFC 4607 §1."
 fields:
   - {name: "Prefix", bits: 8, value: "0xff", about: "Fixed 11111111 prefix identifying an IPv6 multicast address"}
   - {name: "Reserved", short: "0", bits: 1, value: 0, about: "Reserved flag bit, must be 0"}
@@ -499,7 +500,7 @@ tree's path, could inject packets that pass every RPF check on the way to `h1`.
 SSM doesn't limit how much state receivers can create. A box that asks for thousands of (S,G)
 channels makes every router on the paths to those sources hold an entry for each, and an IGMP report
 costs the box almost nothing. Routers therefore offer limits per interface (FRR's `ip igmp max-groups` and
-`ip igmp max-sources`, Cisco IOS's `ip igmp limit`), or a filter of permitted (S,G) channels, much as
+`ip igmp max-sources`; `ip igmp limit` on Cisco IOS, the Internetwork Operating System), or a filter of permitted (S,G) channels, much as
 operators limit groups per port in any-source multicast.
 
 </details>

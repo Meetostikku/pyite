@@ -449,6 +449,57 @@ choices:
     why: "Neither path contains the leaf's own ASN, so both are valid; only one is used."
 ```
 
+## Seen in a running lab
+
+In `ai-cluster-fabrics`, once all three tasks are done, compare a same-rail and a cross-rail path
+from `srv1`'s GPU 0 (`192.168.1.10`, Rail 0):
+
+```text
+srv1$ traceroute -n -s 192.168.1.10 192.168.2.10
+...
+ 1  192.168.1.1  0.044 ms  0.014 ms  0.036 ms
+ 2  192.168.2.10  0.033 ms  0.012 ms  0.017 ms
+srv1$ traceroute -n -q 1 -z 1.1 -s 192.168.1.10 192.168.4.10
+...
+ 1  192.168.1.1  0.053 ms
+ 2  10.0.2.1  0.066 ms
+ 3  10.0.4.0  0.089 ms
+ 4  192.168.4.10  0.107 ms
+```
+
+GPU 0 to GPU 0 on `srv2` stays on Rail 0's leaf, as this lesson's rail design intends. GPU 0 to
+`srv2`'s GPU 1 (Rail 1) climbs to a spine (`10.0.2.1`, `spine2`) and comes down through `leaf2`
+(`10.0.4.0`): two extra switch hops. The second trace sends one probe per hop (`-q 1`), 1.1 s
+apart (`-z 1.1`). In a plain run, with many probes in flight at once, several hops showed `*`:
+Linux rate-limits the Internet Control Message Protocol (ICMP) Destination Unreachable replies traceroute relies on, and `srv2` has
+`net.ipv4.icmp_ratelimit = 1000` (milliseconds) with Destination Unreachable in its `icmp_ratemask`. Here the probe went via `spine2`; another flow may hash to `spine1`, because `leaf1` holds
+both:
+
+```text
+leaf1# show bgp ipv4 unicast 192.168.4.0/24
+BGP routing table entry for 192.168.4.0/24, version 6
+Paths: (2 available, best #1, table default)
+...
+  65100 65002
+    10.0.1.1 from 10.0.1.1 (10.255.0.101)
+      Origin IGP, valid, external, multipath, best (Older Path)
+...
+  65100 65002
+    10.0.2.1 from 10.0.2.1 (10.255.0.102)
+      Origin IGP, valid, external, multipath
+...
+leaf1# show ip route 192.168.4.0/24
+Routing entry for 192.168.4.0/24
+  Known via "bgp", distance 20, metric 0, best
+...
+  * 10.0.1.1, via eth1, weight 1
+  * 10.0.2.1, via eth2, weight 1
+```
+
+Both spines share AS 65100, so the two paths have the identical `AS_PATH` `65100 65002` and are
+both marked `multipath` with no relax knob needed. `best (Older Path)` only names the path BGP would
+pick alone; the route table installs both spines as equal next hops.
+
 ## What goes wrong and how you'd see it
 
 - **Front-end route leakage:** A GPU server missing per-NIC policy routing sends back-end packets to its front-end default gateway. Pings sourced from a GPU address time out silently (the front-end router has no return route to the GPU subnet), and traces show the front-end router instead of the rail leaf.
@@ -526,7 +577,7 @@ choices:
 - `ai-cluster-fabrics`: build front-end/back-end isolation with host policy routing, bring up an eBGP rail-optimized Clos fabric, and unlock 1:1 non-blocking ECMP.
 - `ai-ecmp-elephant-flows`: see how `multipath-relax` unlocks a 4-spine fabric with two spine ASNs, and why static hashing still collides flows.
 - `ai-fabric-failover`: see what happens to cross-rail capacity when a spine link fails mid-collective.
-- `ai-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `ai-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 
@@ -537,6 +588,7 @@ choices:
 - [NVIDIA GB200 NVL72](https://www.nvidia.com/en-us/data-center/gb200-nvl72/): a 72-GPU NVLink domain (three networks)
 - [UALink (Wikipedia)](https://en.wikipedia.org/wiki/UALink): an open specification, up to 1,024 accelerators per pod (three networks)
 - [UALink Consortium, "UALink Consortium Releases the Ultra Accelerator Link 200G 1.0 Specification" (press release, 8 April 2025)](https://www.businesswire.com/news/home/20250408050548/en/UALink-Consortium-Releases-the-Ultra-Accelerator-Link-200G-1.0-Specification): version 1.0 and its 1,024-accelerator pod (three networks)
+- [Linux kernel ip-sysctl documentation](https://docs.kernel.org/networking/ip-sysctl.html): `icmp_ratelimit` and `icmp_ratemask` (traceroute in Seen in a running lab)
 - [Linux net/core/fib_rules.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/core/fib_rules.c): `fib_default_rule_pref()`, the priority given to a rule added without one (policy routing fold)
 - [RFC 7938 §5.2.1, §6.2](https://www.rfc-editor.org/rfc/rfc7938#section-5.2.1): ASN plan for a Clos fabric; ECMP over multiple ASNs, "multipath relax" (eBGP Clos)
 - [RFC 7938 §3.2.2–3.2.3](https://www.rfc-editor.org/rfc/rfc7938#section-3.2.2): oversubscription as downlinks over uplinks (non-blocking capacity)

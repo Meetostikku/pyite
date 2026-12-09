@@ -48,11 +48,14 @@ Two BGP identifiers keep multi-tenant EVPN routes distinct and properly scoped. 
 
 Two additional BGP attributes tell remote leaves *how* to encapsulate BUM frames. The **Provider Multicast Service Interface (PMSI) Tunnel Attribute** carries tunnel type `6` (**Ingress Replication**) and encodes VNI `10010` in its Multiprotocol Label Switching (MPLS) label field (RFC 8365 §5.1.3), while the **BGP Encapsulation Extended Community** carries Tunnel Type `8` (`VXLAN`, RFC 8365 §5.1.3, RFC 9012). FRR prints them as `PMSI Tunnel Type: Ingress Replication, label: 10010` and `ET:8`.
 
-Understanding how RD and RT fail is equally important for troubleshooting. An RD collision bites when two leaves advertise routes that are otherwise identical, such as the same MAC in a Type 2 route or the same prefix in a Type 5 route: with equal RDs the spine Route Reflector sees one route with two paths and reflects only the best, hiding the other leaf. A Type 3 route is safer, because the Originating Router IP is part of its key, so two leaves' Type 3 routes stay distinct even with equal RDs. If the import RT on a remote leaf does not match the export RT, the Type 3 route arrives in the leaf's BGP table yet never reaches its flood list.
+Understanding how RD and RT fail is equally important for troubleshooting. An RD collision bites when two leaves advertise routes that are otherwise identical, such as the same MAC in a Type 2 route or the same prefix in a Type 5 route: with equal RDs the spine Route Reflector sees one route with two paths and reflects only the best, hiding the other leaf. A Type 3 route is safer, because the Originating Router IP is part of its key, so two leaves' Type 3 routes stay distinct even with equal RDs. If the import RT on a remote leaf does not match the export RT, FRR keeps the Type 3 route in its global EVPN table but does not import it into the VNI, so it never reaches the flood list.
+
+Measured in this lab (Dec 2026) with `leaf2` importing `65500:99999` instead: `show bgp l2vpn evpn route type multicast` on `leaf2` still listed `leaf1`'s `[3]:[0]:[32]:[10.255.0.11]` twice (once from each spine), but `show bgp vni 10010` held only `leaf2`'s own routes and `show evpn vni 10010` said `No remote VTEPs known for this VNI`.
 
 ```figure
 type: header
-title: EVPN Route Type 3, Inclusive Multicast Ethernet Tag (RFC 7432 §7.3), from leaf1
+title: EVPN Route Type 3, Inclusive Multicast Ethernet Tag, from leaf1
+note: "Layout from RFC 7432 §7.3."
 fields:
   - {name: Route Type, bits: 8, value: 3, about: "Which kind of EVPN route this is"}
   - {name: Length, bits: 8, value: 17, about: "Size in bytes of the route-specific fields that follow"}
@@ -323,6 +326,7 @@ labctl check dc-evpn-vxlan-l2-route-type-3-imet-frr
 - [RFC 8365 §5.1.3](https://www.rfc-editor.org/rfc/rfc8365#section-5.1.3): VXLAN encapsulation extended community (Tunnel Type 8), ingress replication, and auto-derived RTs
 - [RFC 9012 §3.1](https://www.rfc-editor.org/rfc/rfc9012#section-3.1): BGP Tunnel Encapsulation Attribute and Tunnel Type registry
 - [FRR EVPN documentation](https://docs.frrouting.org/en/latest/evpn.html): `advertise-all-vni`, per-VNI `rd` and `route-target`
+- Live output from this lab (Dec 2026): `leaf2` with import RT `65500:99999`, `show bgp l2vpn evpn route type multicast`, `show bgp vni 10010` and `show evpn vni 10010`
 - [RFC 6514 §5](https://www.rfc-editor.org/rfc/rfc6514#section-5): BGP Encodings and Procedures for Multicast in MPLS/BGP IP VPNs
 - [RFC 8365 §5.1.2.1](https://www.rfc-editor.org/rfc/rfc8365#section-5.1.2.1): A Network Virtualization Overlay Solution Using Ethernet VPN (EVPN), auto-derived RT format (2-octet AS only)
 - [FRR 10.4 source, bgpd/bgp_evpn.c](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_evpn.c): `form_auto_rt` builds `<AS>:<VNI>`; `map_vni_to_rt` and `mask_ecom_global_admin` match automatic RTs on the local-admin (VNI) part only

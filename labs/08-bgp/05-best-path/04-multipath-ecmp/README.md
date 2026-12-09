@@ -71,7 +71,7 @@ simulate:
   - caption: Flow A, h1's traffic for 192.168.2.10, hashes to the first next hop. edge1 forwards it out egress interface e1-1 to isp1, and every packet of that flow follows the same link.
     send:
       - {path: [h1, edge1, isp1, dst, h2], label: "Flow A (via isp1)", color: "#e8590c", pdu: {proto: ICMP Echo Request, Source IP: 192.168.1.10, Destination IP: 192.168.2.10}}
-  - caption: Flow B, from another source address on h1's LAN, hashes to the second next hop and leaves through e1-2 to isp2. With many flows, both links carry traffic for the same prefix at once.
+  - caption: Flow B, a UDP flow from h1 with a different source port, hashes to the second next hop and leaves through e1-2 to isp2. With many flows, both links carry traffic for the same prefix at once.
     send:
       - {path: [h1, edge1, isp2, dst, h2], label: "Flow B (via isp2)", color: "#1c7ed6"}
 ```
@@ -118,19 +118,37 @@ junos:
 Both `10.0.1.1` (`[65100, 65300]`) and `10.0.2.1` (`[65200, 65300]`) are marked `u*>` in BGP, and the route table installs both `ethernet-1/1.0` and `ethernet-1/2.0`:
 
 ```text
-+----------------+----+------------+-------------+--------+--------+--------+------+-----------------+----------------+
-| Prefix         | ID | Route Type | Route Owner | Active | Origin | Metric | Pref | Next-hop (Type) | Next-hop Iface |
-+================+====+============+=============+========+========+========+======+=================+================+
-| 192.168.2.0/24 | 0  | bgp        | bgp_mgr     | True   | default| 0      | 170  | 10.0.1.0/31     | ethernet-1/1.0 |
-|                |    |            |             |        |        |        |      | 10.0.2.0/31     | ethernet-1/2.0 |
-+----------------+----+------------+-------------+--------+--------+--------+------+-----------------+----------------+
++------------------+----+------------+-------------+--------+----------+--------+------+-------------------------------+-----------------+
+|      Prefix      | ID | Route Type | Route Owner | Active |  Origin  | Metric | Pref | Next-hop (Type)               | Next-hop        |
+|                  |    |            |             |        | Network  |        |      |                               | Interface       |
+|                  |    |            |             |        | Instance |        |      |                               |                 |
++==================+====+============+=============+========+==========+========+======+===============================+=================+
+| 192.168.2.0/24   | 0  | bgp        | bgp_mgr     | True   | default  | 0      | 170  | 10.0.1.0/31 (indirect/local)  | ethernet-1/1.0  |
+|                  |    |            |             |        |          |        |      | 10.0.2.0/31 (indirect/local)  | ethernet-1/2.0  |
++------------------+----+------------+-------------+--------+----------+--------+------+-------------------------------+-----------------+
 ```
 
-In SR Linux's route table, `Route Type` (`bgp`) and `Route Owner` (`bgp_mgr`) show the daemon that installed the route; `Active: True` confirms it won over any other protocol; `Pref: 170` is SR Linux's default BGP route preference; and the two rows under `Next-hop (Type)` / `Next-hop Iface` (`ethernet-1/1.0` and `ethernet-1/2.0`) prove both upstream links are programmed as active ECMP next hops.
+(Captured from this lab after Task 1, with the two empty backup next-hop columns removed and the wrapped `Next-hop (Type)` cells joined.)
 
-Run **Traceroute h1 → h2** and **Steady ping h1 → h2 (60 s)** from **Tests** to confirm end-to-end Internet Control Message Protocol (ICMP) forwarding.
+In SR Linux's route table, `Route Type` (`bgp`) and `Route Owner` (`bgp_mgr`) show the daemon that installed the route; `Active: True` confirms it won over any other protocol; `Pref: 170` is SR Linux's default BGP route preference; and the two rows under `Next-hop (Type)` / `Next-hop Interface` (`ethernet-1/1.0` and `ethernet-1/2.0`) prove both upstream links are programmed as active ECMP next hops. The next hop shows as a subnet, `10.0.1.0/31 (indirect/local)`, because SR Linux resolves the BGP next hop `10.0.1.1` through the connected route for that link.
+
+Run **Traceroute h1 → h2** and **Steady ping h1 → h2 (60 s)** from **Tests** to confirm end-to-end Internet Control Message Protocol (ICMP) forwarding. A steady ping is a single flow, so expect every echo request to take the same link; one flow can't show ECMP.
+
+```show
+title: h1's traffic to h2 leaving edge1 for isp2
+text: Live. Before Task 1 this link carries nothing toward h2. After it, some flows from h1 hash onto isp2 and appear here; the rest stay on e1-1 toward isp1.
+live:
+  link: edge1:e1-2
+  filter: dst host 192.168.2.10
+  label: to h2 via isp2
+  color: "#1c7ed6"
+```
 
 ### What happened
+
+**Measured in this lab.** Before Task 1, `edge1` already had `allow-multiple-as true` in its state, with `ebgp maximum-paths 1` and `ibgp maximum-paths 1`. It held three paths for `192.168.2.0/24`: `isp1` (`Best,Valid,Used`), `isp2` (`Valid`, `Tie Break Reason: peer-router-id`), and `edge2`'s iBGP copy (`Valid`, `Tie Break Reason: ebgp-route`). The router IDs explain the second one: `isp1` is `10.255.0.3` and `isp2` is `10.255.0.4`, and the lower one wins. After Task 1 the `isp2` path became `Best,Valid,Used` too, and the summary showed two `u*>` rows; the iBGP path stayed `*` only. On `edge2`, after its half of Task 1, FRR still listed two paths, `65200 65300` via `10.0.4.1` marked `best (Peer Type)` and `edge1`'s `65100 65300` (local preference 100, internal), and `show ip route 192.168.2.0/24` had a single next hop, `10.0.4.1` via `eth2`. `edge1` advertised only its `isp1` path, as described below.
+
+To see the hash, we sent 3 User Datagram Protocol (UDP) packets from each of 20 source ports on `h1` (40001 to 40020) to `192.168.2.10`, and captured on `isp1`'s and `isp2`'s links to `edge1`. Every flow's 3 packets went the same way. Ten flows went through `isp1` and ten through `isp2` (in this run, the odd source ports through `isp1`, the even ones through `isp2`); a 3-packet ping in the same run went through `isp1`. `info from state system load-balancing` on `edge1` shows what the hash covers: `source-address`, `destination-address`, `protocol`, `source-port`, `destination-port`, `vlan` and `mpls-label-stack` all `true`, `ipv6-flow-label false`, and `hash-seed 0`.
 
 `192.168.2.0/24` tied on every step through IGP cost on `edge1`, differing only in the ISP AS number (`65100` vs `65200`). With `allow-multiple-as true` and `ebgp maximum-paths 2`, SR Linux installed both paths as 2-way ECMP while still advertising only its single overall best path (`isp1`) to `edge2` (advertising multiple paths requires `ADD-PATH`, covered in `bgp-convergence-add-path`).
 
@@ -173,7 +191,8 @@ hosts then shares one link: a single big backup between two servers can never us
 path. The Linux kernel, which forwards for FRR, defaults to the address-only hash
 (`net.ipv4.fib_multipath_hash_policy = 0`); setting it to 1 adds the ports. Hardware platforms
 have their own defaults for the hash fields and often a per-router **seed**; check the platform's
-documentation.
+documentation. SR Linux keeps them under `system load-balancing hash-options`; in this lab every
+field except the IPv6 flow label is on, and the seed is `0`.
 
 **Polarization.** If every router in a chain uses the same hash function with the same seed, the
 flows that the first router sent left all hash the same way on the next router too, and half of the
@@ -266,8 +285,8 @@ labctl check bgp-best-path-multipath-ecmp
 2. Standard BGP multipath splits flows 50/50 even if `isp1` is 100 Gigabits per second (Gbps) and `isp2` is 10 Gbps. How does the BGP Link Bandwidth Extended Community enable weighted Unequal-Cost Multi-Path (UCMP)?
 
 ## Reference
-- [ip-nexthop(8)](https://man7.org/linux/man-pages/man8/ip-nexthop.8.html): resilient next-hop groups (Going deeper)
 
+- [ip-nexthop(8)](https://man7.org/linux/man-pages/man8/ip-nexthop.8.html): resilient next-hop groups (Going deeper)
 - [Request for Comments (RFC) 4271 §9.1](https://www.rfc-editor.org/rfc/rfc4271#section-9.1): BGP Decision Process
 - [Nokia SR Linux 25.10 BGP Documentation](https://documentation.nokia.com/srlinux/): `multipath allow-multiple-as` and `ebgp maximum-paths`
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `bgp bestpath as-path multipath-relax` and `maximum-paths`
@@ -275,3 +294,4 @@ labctl check bgp-best-path-multipath-ecmp
 - [FRR BGP documentation, route selection step 9 (multi-path check)](https://docs.frrouting.org/en/latest/bgp.html): same neighboring AS for eBGP, identical AS_PATH for iBGP
 - [Cisco, Select BGP Best-path Algorithm, section BGP Multipath](https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/13753-25.html): attributes that must match; default of 1 path
 - [SR Linux 25.10 YANG, srl_nokia-bgp.yang](https://github.com/nokia/srlinux-yang-models): `allow-multiple-as` default true
+- Measured in this lab (SR Linux 25.10, FRR 10.4): `edge1` BGP route detail before and after Task 1, route table, `info from state system load-balancing`, `edge2` `show bgp ipv4 unicast 192.168.2.0/24`, and a 20-flow UDP test from `h1` captured on `isp1` and `isp2`

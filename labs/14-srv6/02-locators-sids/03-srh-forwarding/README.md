@@ -24,7 +24,8 @@ Why reverse order? RFC 8200 §4.4 requires every IPv6 Routing Header to count `S
 
 ```figure
 type: header
-title: Segment Routing Header (RFC 8754 §2) as h1 sends it, three segments
+title: Segment Routing Header as h1 sends it, three segments
+note: "Layout from RFC 8754 §2."
 fields:
   - {name: Next Header, bits: 8, value: 58, about: "58 means ICMPv6 follows"}
   - {name: Hdr Ext Len, short: HEL, bits: 8, value: 6, about: "SRH length in 8-byte units, not counting the first 8 bytes"}

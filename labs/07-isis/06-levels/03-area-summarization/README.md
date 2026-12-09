@@ -100,7 +100,7 @@ In `show` output on `r4`, `show ip route isis` shows `192.168.0.0/23 [115/40] vi
 
 <details class="deeper"><summary>Going deeper: summary metrics, discard routes, and what you must never summarize</summary>
 
-**Which metric a summary gets is a choice.** No RFC fixes it. Nokia Service Router Operating System (SR OS), for one, documents the smallest metric among the more specific routes, and this lab shows the same on SR Linux. The alternative is a fixed metric set by hand, as the FRR version of this lab does. Each has a cost. "Lowest" means the summary's metric changes
+**Which metric a summary gets is a choice.** RFC 1195 §3.2, which introduced summary addresses, has the metric configured by hand along with the address. Implementations since offer other choices: Nokia Service Router Operating System (SR OS), for one, documents the smallest metric among the more specific routes, and this lab shows the same on SR Linux (`20` from `r2`, `30` from `r3`, with no metric configured). The alternative is a fixed metric set by hand, as the FRR version of this lab does. Each has a cost. "Lowest" means the summary's metric changes
 whenever the cheapest component comes or goes, so a flap can still cause a Level 2 LSP update (only
 the metric changes, but it is still an update). A fixed metric hides every flap but can no longer
 tell the backbone which border is really closer.
@@ -182,7 +182,34 @@ ping -c 3 192.168.2.10
 traceroute -n -q1 -w1 192.168.2.10
 ```
 
-On `r4`, `192.168.1.0/24` disappears and is replaced by `192.168.0.0/23 [115/40] via 10.0.4.0, eth2` (`r3`), while both `r2.00-00` and `r3.00-00` in Level 2 advertise `Extended IP Reachability: 192.168.0.0/23` (`Metric: 20` on `r2`, `Metric: 30` on `r3`). Both **Traceroute h1 → h2** and **Traceroute h2 → h1** traverse `r1–r3–r4` symmetrically.
+On `r4`, `192.168.1.0/24 [115/40]` disappears and is replaced by `192.168.0.0/23 [115/40] via 10.0.4.0, eth2` (`r3`), while both `r2.00-00` and `r3.00-00` in Level 2 advertise `Extended IP Reachability: 192.168.0.0/23` (`Metric: 20` on `r2`, `Metric: 30` on `r3`). Both **Traceroute h1 → h2** and **Traceroute h2 → h1** traverse `r1–r3–r4` symmetrically. From `show isis database detail` on `r4`, filtered to the LSP headers and the `192.168` lines:
+
+```text
+r2.00-00                  152   0x00000005  0xe878    1190    0/0/0
+  Extended IP Reachability: 192.168.0.0/23 (Metric: 20)
+r3.00-00                  152   0x00000005  0x48a8    1191    0/0/0
+  Extended IP Reachability: 192.168.0.0/23 (Metric: 30)
+r4.00-00             *    120   0x00000002  0x898b    1136    0/0/0
+  Extended IP Reachability: 192.168.2.0/24 (Metric: 10)
+```
+
+**The discard route is already there.** On SR Linux you don't add it yourself. Right after the commit, `show network-instance default route-table ipv4-unicast prefix 192.168.0.0/23` on `r2` and on `r3` showed:
+
+```text
+| 192.168.0.0/23 | 2048 | isis | isis_mgr | True | default | 1 | 255 | blackholed | blackholed |
+```
+
+An IS-IS route with preference `255`, the worst possible, and next hop `blackholed`: any real route for an address inside the `/23` wins by longest match, and only addresses nobody owns fall through to it. We tested it with `traceroute -n -q1 -w1 -m8 192.168.0.1` from `h2`, an address inside the summary that no router has: hop 1 `192.168.2.1`, hop 2 `10.0.4.0` (`r3`), then nothing. `r3` dropped the probes silently, with no loop back toward `r4`.
+
+```show
+title: The summary arriving at r4
+text: Live. Keep this card active while you commit the summary on r3; its new Level 2 LSP, with 192.168.0.0/23 in place of 192.168.1.0/24, crosses here.
+live:
+  link: r4:eth2
+  filter: isis
+  label: IS-IS
+  color: "#2b8a3e"
+```
 
 ### What happened
 
@@ -205,6 +232,8 @@ simulate:
 ```
 
 > **Think about it:** Suppose `r1–r3` fails while `r1` is still reachable via `r2`. Because `r2` and `r3` have no direct L1 link between them, what happens to `r3`'s summary `192.168.0.0/23`, and why do real designs place a direct L1/L2 link between redundant border routers?
+
+We tried it: `labctl link isis-levels-area-summarization r1:e1-2 down`. Within 10 seconds `r3.00-00` no longer carried any `192.168` prefix, `r4` showed `192.168.0.0/23 [115/120] via 10.0.3.0, eth1` (through `r2`), and `h2`'s traceroute to `h1` went `192.168.2.1`, `10.0.3.0`, `10.0.1.0`, `192.168.1.10`. `r3`'s blackhole route went with its summary: `r3` itself now reached the `/23` through `r4`, at metric 130. Bringing the link back restored the original picture.
 
 Step through that failure, then a busier area where it goes wrong:
 
@@ -271,7 +300,7 @@ labctl check isis-levels-area-summarization
 - If an L1/L2 border summarizes `192.168.0.0/23` without installing a discard (null) route for unused portions (`192.168.0.0/24`), packets sent to unallocated addresses inside the summary can loop back and forth between the L1 border and its default route.
 - Conversely, an attacker or misconfigured border that advertises a more-specific `/24` while other borders advertise `/23` will silently attract all backbone traffic to itself by longest-prefix match.
 - Notice it: `show ip route isis` on `r4` shows both `192.168.0.0/23` and an unexpected `192.168.1.0/24`, or traceroutes to `192.168.0.1` bounce between borders until Time to Live (TTL) expires.
-- Stop it: configure identical summaries on every border of an area, ensure each border installs a blackhole/discard route for the summary, and authenticate L2 LSPs.
+- Stop it: configure identical summaries on every border of an area, ensure each border installs a blackhole/discard route for the summary (SR Linux does it on its own, as `show network-instance default route-table` shows; check yours), and authenticate L2 LSPs.
 
 ## Further consideration
 
@@ -280,7 +309,8 @@ labctl check isis-levels-area-summarization
 
 ## Reference
 
-- [RFC 1195 §3.2](https://www.rfc-editor.org/rfc/rfc1195#section-3.2): Hierarchical summarization from Level 1 into Level 2
+- [RFC 1195 §3.2](https://www.rfc-editor.org/rfc/rfc1195#section-3.2): Hierarchical summarization from Level 1 into Level 2; summaries announced only while at least one component is reachable, metric configured by hand
+- Live output from this lab (SR Linux 25.10.1, FRR 10.4.1): r4's routes before and after, the Level 2 LSPs, the automatic blackhole route and the traceroute into unused space, and the r1–r3 failure
 - [Nokia SR Linux 25.10 IS-IS Configuration Guide](https://documentation.nokia.com/srlinux/): `inter-level-propagation-policies level1-to-level2 summary-address`
 - [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): `show ip route isis` and `show isis database detail`
 - [RFC 5036 §3.5.7.1](https://www.rfc-editor.org/rfc/rfc5036#section-3.5.7.1): LDP uses a label only for an exact routing-table match (why loopbacks stay unsummarized)

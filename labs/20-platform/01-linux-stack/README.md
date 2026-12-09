@@ -256,7 +256,7 @@ wait
 
 ### What happened
 
-With `tso on` and `gso on`, `client`'s TCP layer builds multi-MSS super-skbs (lengths like `2896`, `5792`, `37648`, `39096` — exact multiples of the 1,448-byte MSS):
+With `tso on` and `gso on`, `client`'s TCP layer builds multi-MSS super-skbs. Most lengths are whole multiples of the 1,448-byte MSS (`2896` is 2 × 1,448, `39096` is 27 × 1,448), but not all: `13784` below is 9 × 1,448 plus 752 bytes:
 
 ```text
     105 length 39096
@@ -289,6 +289,16 @@ simulate:
 ```
 
 Because `tcpdump` taps `AF_PACKET` *before* anything slices the super-skb into 1,500-byte Maximum Transmission Unit (MTU) frames, you see the super-skbs themselves. A `veth` link doesn't slice them either: it hands the super-skb to `r1` whole, so `tcpdump` on `r1 eth1` shows the same lengths, and only `r1 eth2`, after `r1` forwards it, shows 1,448-byte segments. The exact lengths change from run to run. Each super-skb amortizes `struct sk_buff` allocation, routing lookup, and header construction across several segments at once.
+
+<details class="deeper"><summary>Going deeper: why most super-skb lengths are multiples of the MSS, and some aren't</summary>
+
+TCP decides how big a super-skb may be in whole segments. When the application writes, `tcp_sendmsg` fills skbs up to a *size goal*, and when it transmits, `tcp_tso_autosize()` picks how many MSS-sized segments one skb should carry: enough for about a millisecond of data at the connection's pacing rate (the rate shifted right by `sk_pacing_shift`, 10 by default, so 1/1,024 of a second), at least `tcp_min_tso_segs` (2 by default), at most the device's GSO maximum (64 KB). So a full super-skb is `MSS × segments`: `27512` is 19 × 1,448.
+
+The exception is the end of the data TCP has. `tcp_mss_split_point()` sends what is ready: when the skb is the last one in the write queue, or the receive window ends inside it, the super-skb stops there, and its last segment can be shorter than an MSS. This upload is limited to 15 Mbit/s by `iperf3 -b`, so the send queue often runs dry, and lengths such as `3648` (2 × 1,448 + 752) and `13784` (9 × 1,448 + 752) appear. The 752 most likely comes from the application: iperf3 writes 128 KB blocks by default, and 131,072 bytes is 90 segments of 1,448 plus 752. In three runs measured for this lab, about 4 % to 27 % of `client`'s super-skbs were not whole multiples. On the wire, r1 cuts each one into 1,448-byte segments plus one short one, which is why short segments such as `752` show up in `r1 eth2`'s capture.
+
+GRO on the receive side behaves the same way from the other end: it merges full-size segments of a flow, and a segment shorter than the MSS ends the merge and is included in it (`tcp_gro_receive()` flushes when `len < mss`), so a coalesced skb is usually a multiple of 1,448 with, now and then, a short tail.
+
+</details>
 
 ---
 
@@ -506,7 +516,7 @@ iperf3 -c 192.168.2.10 -b 15M -t 3 >/dev/null
 
 `/proc/net/softnet_stat` shows one line per CPU of the Lima VM (12 on the VM used to check this lab; yours depends on how the VM was sized), with `processed` counts in the hundreds of thousands or more, `dropped` at or near `0`, and small `time_squeeze` counts; `/proc/interrupts` shows the VM's `virtio0-input.0` (RX) and `virtio0-output.0` (TX) hardware interrupts on `CPU0`. Meanwhile, `client` → `server` traffic crossed `veth` pairs without firing a single hardware IRQ.
 
-With `gro on`, `server`'s capture shows coalesced super-skbs (exact multiples of 1,448 bytes such as `2896`, `4344`, `5792`, `7240`) even though `r1` delivered 1,448-byte segments on the wire:
+With `gro on`, `server`'s capture shows coalesced super-skbs (mostly multiples of 1,448 bytes such as `2896`, `4344`, `5792`, `7240`) even though `r1` delivered 1,448-byte segments on the wire:
 
 ```text
     596 length 5792
@@ -712,6 +722,8 @@ labctl check platform-linux-stack
 
 ## Reference
 
+- [Linux ip-sysctl: `tcp_min_tso_segs`](https://docs.kernel.org/networking/ip-sysctl.html) (TSO autosizing since 3.12, default 2); [`net/core/sock.c`](https://github.com/torvalds/linux/blob/master/net/core/sock.c) (`sk_pacing_shift` 10); [iperf3(1)](https://github.com/esnet/iperf/blob/master/src/iperf3.1) (`-l`: 128 KB default buffer for TCP) (Part 2)
+- Linux [`net/ipv4/tcp_output.c`](https://github.com/torvalds/linux/blob/master/net/ipv4/tcp_output.c) (`tcp_tso_autosize()`, `tcp_mss_split_point()`), [`net/ipv4/tcp.c`](https://github.com/torvalds/linux/blob/master/net/ipv4/tcp.c) (`tcp_xmit_size_goal()`) and [`net/ipv4/tcp_offload.c`](https://github.com/torvalds/linux/blob/master/net/ipv4/tcp_offload.c) (`tcp_gro_receive()`): how super-skb sizes are chosen and where GRO stops merging (Part 2 and Part 4)
 - [Linux kernel networking: `sk_buff` (skbuff.rst)](https://docs.kernel.org/networking/skbuff.html): `sk_buff` pointers, headroom, page fragments, cloning and `truesize` (Part 2)
 - [Linux 6.8 `net/ipv4/tcp_output.c`, `tcp_small_queue_check()`](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/tcp_output.c) and [`include/net/sock.h`, `enum sk_pacing`](https://github.com/torvalds/linux/blob/v6.8/include/net/sock.h): the TSQ limit and the pacing exception (Going deeper).
 - [Linux 6.8 `drivers/net/veth.c`](https://github.com/torvalds/linux/blob/v6.8/drivers/net/veth.c): `__netif_rx()` without NAPI, `VETH_RING_SIZE` 256 (Going deeper).

@@ -132,7 +132,7 @@ sysctl net.mpls.ip_ttl_propagate
 traceroute -n -q1 -w1 -s 10.255.0.1 10.255.0.4
 ```
 
-You see **4 hops** (hops `1–3` print `*` because Linux silently drops MPLS TTL=0 frames on `p1`, `p2`, and `pe2`'s Explicit Null pop):
+You see **4 hops** (hops `1–3` print `*` because Linux silently drops a labelled frame whose TTL would reach 0: on `p1`, on `p2`, and on `pe2` as it pops the Explicit Null label):
 
 ```text
  1  *
@@ -180,9 +180,42 @@ traceroute to 10.255.0.4 (10.255.0.4) from 10.255.0.1, 30 hops max, 46 byte pack
 
 ### What happened
 
-With `net.mpls.ip_ttl_propagate = 0`, `pe1` pushed label `20` (`ip route show 10.255.0.4` shows `encap mpls 20`) with MPLS TTL `255` instead of copying the probe's IP TTL (`1`). `p1` and `p2` decremented only the MPLS TTL (`255 → 254 → 253`), so the probe crossed the entire core without expiring and reached `pe2` (`10.255.0.4`) on **hop 1**.
+With `net.mpls.ip_ttl_propagate = 0`, `pe1` pushed label `18` (`ip route show 10.255.0.4` shows `encap mpls 18` in our run; yours may differ) with MPLS TTL `255` instead of copying the probe's IP TTL (`1`). `p1` and `p2` decremented only the MPLS TTL (`255 → 254 → 253`), so the probe crossed the entire core without expiring and reached `pe2` (`10.255.0.4`) on **hop 1**.
 
 Because Linux's `mpls_router` does not emit RFC 4950 ICMP Time Exceeded messages when MPLS TTL hits `0`, turning off propagation also eliminated the three `*` timeouts from the trace.
+
+**What crossed the wire.** Captures on `p1`'s `eth1` (ingress from `pe1`) and `p2`'s `eth2` (egress towards `pe2`) during both traceroutes show every step. The labels come from `show mpls table`: `pe1` pushes `18`, `p1` swaps `18 → 18`, and `p2`, the penultimate hop, swaps to label `0` (IPv4 Explicit Null) because `pe2` asked for it.
+
+| Probe (IP TTL) | Label TTL arriving at `p1` | Label TTL leaving `p2` | What happened |
+|---|---|---|---|
+| Uniform, 1 | 1 | — | `p1` dropped it, no ICMP: hop 1 `*` |
+| Uniform, 2 | 2 | — | `p2` dropped it: hop 2 `*` |
+| Uniform, 3 | 3 | 1 (label `0`) | `pe2` dropped it before popping: hop 3 `*` |
+| Uniform, 4 | 4 | 2 (label `0`) | `pe2` popped, copied the label TTL into the IP header (1) and answered with Port Unreachable: hop 4 |
+| Pipe, 1 | **255** | **253** (label `0`) | `pe2` popped, lowered the IP TTL 1 → 0, delivered it locally and answered: hop 1 |
+
+Two Linux details explain the table. First, an LSR checks the TTL *before* it forwards: `mpls_forward()` drops any labelled packet that arrives with TTL `1` or less (`if (dec.ttl <= 1) goto err`), since forwarding it would make it 0. Explicit Null is a real label, so `pe2` runs the same check on it, and that is why hop 3 is a `*` too. Second, `pe2`'s Port Unreachable quotes the probe it received. In uniform mode the quoted IP header reads `ttl 1`, the label's TTL copied in. In pipe mode `tcpdump` prints no `ttl` at all, because it leaves the field out when it is `0`: `pe2` really did lower it to zero, and delivered the probe anyway because it was addressed to `pe2` itself. A probe for a host behind `pe2` would have died there.
+
+```figure
+type: header
+title: "MPLS label stack entry on p1's eth1, pipe mode"
+note: "Layout from RFC 3032 §2.1 and RFC 5462."
+fields:
+  - {name: Label, bits: 20, value: 18, about: "LDP label p1 advertised for pe2's loopback 10.255.0.4/32"}
+  - {name: Traffic Class, short: TC, bits: 3, value: 0, about: "Was called EXP until RFC 5462"}
+  - {name: Bottom of Stack, short: S, bits: 1, value: 1, about: "The only label, so also the last"}
+  - {name: Time to Live, short: TTL, bits: 8, value: 255, highlight: true, about: "net.mpls.default_ttl, because ip_ttl_propagate is 0; uniform mode copies the IP TTL here"}
+```
+
+```show
+title: Labelled probes entering the core
+text: Live. Keep this card active and run the traceroute on pe1, once with ip_ttl_propagate 1 and once with 0. Each probe crosses here with its label TTL.
+live:
+  link: p1:eth1
+  filter: mpls
+  label: MPLS
+  color: "#e8590c"
+```
 
 > **Think about it:** Hiding the core protects internal addressing from customer `traceroute` probes, but what operational visibility do your own engineers lose when troubleshooting packet loss inside the core? How do carriers separate `propagate-ttl forwarded` (customer traffic) from `propagate-ttl local` (router-originated probes)?
 
@@ -240,4 +273,8 @@ labctl check mpls-ldp-ttl-traceroute
 - [Linux MPLS sysctls](https://docs.kernel.org/networking/mpls-sysctl.html): `ip_ttl_propagate` (default 1, Uniform), `default_ttl` (default 255)
 - [RFC 3032 §2.3.2](https://www.rfc-editor.org/rfc/rfc3032#section-2.3.2): sending ICMP along the LSP
 - [RFC 4950](https://www.rfc-editor.org/rfc/rfc4950): ICMP extensions for MPLS (the label stack object)
-- [Linux net/mpls/af_mpls.c](https://github.com/torvalds/linux/blob/v6.8/net/mpls/af_mpls.c): TTL-expired and too-big labelled packets are dropped and counted, no ICMP
+- [Linux net/mpls/af_mpls.c](https://github.com/torvalds/linux/blob/v6.8/net/mpls/af_mpls.c): TTL-expired and too-big labelled packets are dropped and counted, no ICMP; `mpls_forward()` drops at `dec.ttl <= 1`; `mpls_egress()` copies or decrements the IP TTL on the last pop
+- [Linux net/mpls/mpls_iptunnel.c](https://github.com/torvalds/linux/blob/v6.8/net/mpls/mpls_iptunnel.c): the ingress label TTL is the IP TTL, or `net.mpls.default_ttl` when propagation is off
+- [RFC 3032 §2.1](https://www.rfc-editor.org/rfc/rfc3032#section-2.1) and [RFC 5462](https://www.rfc-editor.org/rfc/rfc5462): label stack entry layout; EXP renamed Traffic Class
+- [tcpdump print-ip.c](https://github.com/the-tcpdump-group/tcpdump/blob/master/print-ip.c): `ttl` is printed only when it is 1 or more
+- Live output from this lab (FRR 10.4.1, kernel 6.8): `show mpls table` on every router, `ip route show 10.255.0.4` on `pe1`, both traceroutes, and `tcpdump -v mpls` on `p1:eth1` and `p2:eth2`

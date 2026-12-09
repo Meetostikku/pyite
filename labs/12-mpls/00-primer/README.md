@@ -33,7 +33,8 @@ The label's layout is fixed by Request for Comments (RFC) 3032, the MPLS encodin
 
 ```figure
 type: header
-title: "MPLS label stack entry (RFC 3032 §2.1)"
+title: "MPLS label stack entry"
+note: "Layout from RFC 3032 §2.1."
 fields:
   - {name: "Label", bits: 20, highlight: true, about: "the number routers forward on; 0 to 15 are reserved"}
   - {name: "Traffic Class", bits: 3, short: TC, about: "priority for quality of service (called Experimental before RFC 5462)"}
@@ -126,9 +127,21 @@ A router keeps two label tables, and the labs show both.
 - The **Label Forwarding Information Base (LFIB)** holds only what it uses: "label 22 in, swap to
   30, send out of eth2 to p2". It's built from the LIB plus the routing table's best next hop.
 
-An example. p1 has heard two labels for `10.255.0.4/32`: 30 from p2 and 41 from pe1. The routing table
-says the best next hop for `10.255.0.4` is p2, so only p2's 30 goes into the LFIB: "22 in, swap to 30,
-out to p2". pe1's 41 stays in the LIB, unused, ready in case the routing protocol ever moves the path through pe1.
+An example, from the `mpls-ldp` labs (four routers in a line: pe1, p1, p2, pe2). p1 has heard two
+labels for pe2's loopback `10.255.0.4/32`: 19 from p2 and 20 from pe1. The routing table says the best
+next hop is p2, so only p2's 19 goes into the LFIB. p1 picked 19 as its *own* label for the same
+destination, so its LFIB line reads "19 in, swap to 19, out to p2". The two 19s are a coincidence:
+each router counts up from 16 by itself. pe1's 20 stays in the LIB, unused, ready in case the routing
+protocol ever moves the path through pe1. p1's `show mpls ldp binding` shows both, one marked `In Use`:
+
+```text
+AF   Destination          Nexthop         Local Label Remote Label  In Use
+ipv4 10.255.0.4/32        10.255.0.1      19          20                no
+ipv4 10.255.0.4/32        10.255.0.3      19          19               yes
+```
+
+The `Nexthop` column names the neighbour by its router ID, its loopback (`10.255.0.1` is pe1,
+`10.255.0.3` is p2).
 Keeping the unused bindings is called **liberal label retention**, and it's why MPLS can switch paths
 as fast as the routing protocol does: the new label is already known.
 
@@ -155,7 +168,59 @@ The steps, with FRR's defaults (RFC 5036; FRR `ldpd/ldp.h`):
    unsolicited** distribution.
 
 The labs show each step: the session states in `mpls-ldp-discovery`, the mappings in
-`mpls-ldp-lib-lfib`.
+`mpls-ldp-lib-lfib`. A capture on p1's link to pe1 confirms the defaults: a Hello from each side
+every 5 seconds, sent with IP Time to Live 1 (it must never leave the link), `Hold Time: 15s`, and an
+IPv4 Transport Address TLV (type-length-value field) carrying the sender's loopback. p1's TCP
+sessions (`ss -tn`) show the rule in step 2: towards pe1 (`10.255.0.1`), p1 (`10.255.0.2`) has the
+higher address and opened the connection from a random port to pe1's 646; towards p2
+(`10.255.0.3`), p2 opened it to p1's 646.
+
+Every LDP message travels inside a **PDU** (protocol data unit) with a 10-byte header (RFC 5036 §3.1).
+pe1's Hello:
+
+```figure
+type: header
+title: "LDP PDU header of pe1's Hello"
+note: "Layout from RFC 5036 §3.1."
+fields:
+  - {name: Version, bits: 16, value: 1}
+  - {name: PDU Length, bits: 16, value: 38, about: "Bytes after this field: the LDP Identifier and one Hello message"}
+  - {name: LSR ID, bits: 32, value: 10.255.0.1, highlight: true, about: "The router's ID, its loopback"}
+  - {name: Label Space, bits: 16, value: 0, about: "0 = one label space for the whole router (platform-wide)"}
+```
+
+`tcpdump` prints the last two fields together as `Label-Space-ID: 10.255.0.1:0`, the form the `show`
+commands use too.
+
+```show
+title: "Labels for pe2's loopback, handed upstream"
+text: Step through downstream unsolicited distribution for 10.255.0.4/32, with the labels from the mpls-ldp lab.
+simplifies: Only the mappings for one destination are drawn; every router also advertises its other routes, to every LDP neighbour.
+stage:
+  nodes:
+    pe1: {at: [40, 120], label: "pe1"}
+    p1: {at: [240, 120], label: "p1"}
+    p2: {at: [440, 120], label: "p2"}
+    pe2: {at: [640, 120], label: "pe2 (10.255.0.4)"}
+  links: [pe1-p1, p1-p2, p2-pe2]
+tables:
+  "p1: bindings for 10.255.0.4/32":
+    columns: [from, label, in use]
+    rows: []
+simulate:
+  - caption: "pe2 owns 10.255.0.4. It tells p2: send me label 3, implicit null, meaning send me no label at all."
+    send: [{from: pe2, to: p2, label: "10.255.0.4 → 3 (imp-null)", color: "#2b8a3e"}]
+  - caption: "p2 picks its own label, 19, and advertises it to p1 without being asked: downstream unsolicited."
+    send: [{from: p2, to: p1, label: "10.255.0.4 → 19", color: "#2b8a3e"}]
+    tables: {"p1: bindings for 10.255.0.4/32": {set: [[p2, "19", "yes (IGP next hop)"]]}}
+  - caption: "p1 picks its own label, also 19 by chance, and advertises it to both neighbours. pe1 will push 19."
+    send:
+      - {from: p1, to: pe1, label: "10.255.0.4 → 19", color: "#2b8a3e"}
+      - {from: p1, to: p2, label: "10.255.0.4 → 19", color: "#868e96"}
+  - caption: "pe1 advertises its label too, 20, even though it is upstream. p1 keeps it unused: liberal label retention."
+    send: [{from: pe1, to: p1, label: "10.255.0.4 → 20", color: "#868e96"}]
+    tables: {"p1: bindings for 10.255.0.4/32": {set: [[pe1, "20", "no (kept)"]]}}
+```
 
 LDP doesn't choose paths. The Interior Gateway Protocol (IGP), here Intermediate System to
 Intermediate System (IS-IS), has already chosen them. LDP only attaches labels to the paths the IGP
@@ -181,6 +246,36 @@ Look at the last hop in the diagram above. pe2 asks p2 for label 3, which is a r
 That's **Penultimate Hop Popping (PHP)**: the router before the last one pops the label. The exit
 PE then does a single IP lookup instead of a label lookup followed by an IP lookup. Saving one
 lookup mattered on older hardware, and it's still the default.
+
+In the `mpls-ldp` lab, one ping from pe1's loopback to pe2's crosses the core like this. Captures
+on p2's two links show label 19 arriving from p1 and a plain IP packet leaving towards pe2.
+
+```show
+title: "One ping across the core, as captured"
+text: Step through pe1's echo request to 10.255.0.4 with the labels and TTLs captured in the mpls-ldp lab.
+simplifies: The reply takes its own LSP back, with labels of its own (pe2 pushes 17).
+stage:
+  nodes:
+    pe1: {at: [40, 120], label: "pe1"}
+    p1: {at: [240, 120], label: "p1"}
+    p2: {at: [440, 120], label: "p2"}
+    pe2: {at: [640, 120], label: "pe2 (10.255.0.4)"}
+  links: [pe1-p1, p1-p2, p2-pe2]
+tables:
+  "label operation":
+    columns: [router, in, out]
+    rows: []
+simulate:
+  - caption: "pe1's route for 10.255.0.4 says encap mpls 19: push 19 and send to p1. The label TTL starts at 64, the ping's IP TTL."
+    send: [{from: pe1, to: p1, label: "[19] TTL 64", color: "#1c7ed6", pdu: {proto: MPLS + IPv4, label: 19, label TTL: 64, destination: 10.255.0.4}, tag: [label]}]
+    tables: {"label operation": {set: [[pe1, "IP packet", "push 19"]]}}
+  - caption: "p1's LFIB: 19 in, swap to 19, out to p2. It lowers the label TTL to 63 and never reads the IP header."
+    send: [{from: p1, to: p2, label: "[19] TTL 63", color: "#1c7ed6", pdu: {proto: MPLS + IPv4, label: 19, label TTL: 63}, tag: [label]}]
+    tables: {"label operation": {set: [[p1, "19", "swap 19"]]}}
+  - caption: "p2's LFIB: 19 in, implicit-null out. p2 is the penultimate hop, so it pops the label and sends plain IP."
+    send: [{from: p2, to: pe2, label: "IPv4, no label", color: "#2b8a3e", pdu: {proto: IPv4, destination: 10.255.0.4}}]
+    tables: {"label operation": {set: [[p2, "19", "pop (implicit-null)"], [pe2, "IP packet", "deliver locally"]]}}
+```
 
 The cost is that the priority bits in the label go with it. If the exit PE needs them, it can ask
 for **explicit null**, label 0 for IPv4 (2 for IPv6): the label stays on, carrying its TC bits, and
@@ -302,8 +397,41 @@ lab measures it.
 - [RFC 8277 §2](https://www.rfc-editor.org/rfc/rfc8277#section-2): the 3-byte label field in labelled NLRI
 - [IANA Special-Purpose MPLS Label Values](https://www.iana.org/assignments/mpls-label-values/mpls-label-values.xhtml): labels 0–15 and their RFCs
 - [RFC 3032 §2.1, §2.4, §5](https://www.rfc-editor.org/rfc/rfc3032#section-2.1): label stack entry, reserved labels, TTL at push and pop, EtherType 0x8847
+- [RFC 5036 §2.5.2, §3.1](https://www.rfc-editor.org/rfc/rfc5036#section-3.1): the higher transport address plays the active role; the 10-byte PDU header, PDU Length excluding Version and itself
+- Live output from the `mpls-ldp` lab at `mpls-ldp-lib-lfib` (FRR 10.4.1, kernel 6.8): `show mpls ldp binding` and `show mpls table` on every router, `ss -tn` on p1, `tcpdump -v udp port 646` on p1's eth1, and a captured ping on p2's eth1 and eth2
 - [FRR source ldpd/ldp.h (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/ldpd/ldp.h): Hello interval 5 s, link hold time 15 s, session KeepAlive 180 s
 - [Nokia SR Linux: Configuring LDP](https://documentation.nokia.com/srlinux/24-7/books/mpls/configuring-ldp.html): LDP uses a configured dynamic label block
+
+## Seen in a running lab
+
+In `mpls-ldp-lib-lfib`, LDP runs on `pe1`, `p1`, `p2` and `pe2`, and every router has a label for
+`h2`'s subnet `192.168.2.0/24`. Follow one packet's labels from `pe1` to `pe2`:
+
+```text
+pe1# show ip route 192.168.2.0/24
+Routing entry for 192.168.2.0/24
+  Known via "isis", distance 115, metric 40, best
+...
+  * 10.0.1.1, via eth1, label 21, weight 1
+
+p1# show mpls table
+ Inbound Label  Type  Nexthop   Outbound Label
+ -----------------------------------------------
+...
+ 21             LDP   10.0.2.1  19
+
+p2# show mpls table
+ Inbound Label  Type  Nexthop   Outbound Label
+ -----------------------------------------------
+...
+ 19             LDP   10.0.3.1  implicit-null
+```
+
+`pe1` learns the route from the IGP (IS-IS here) and adds `label 21`: that is the push. `p1` reads
+only the label: a packet arriving with `21` leaves towards `p2` (`10.0.2.1`) with `19`, the swap.
+`p2` is the hop before `pe2`, which asked for implicit null, so `p2` pops the label and `pe2`
+receives a plain IP packet. Each router picked its own number: `21` means `192.168.2.0/24` only
+on `p1`, and the numbers can differ in your run.
 
 ## Check your understanding
 
@@ -351,5 +479,5 @@ lab measures it.
 - `mpls-ldp-discovery` (and the `mpls-ldp` series): labels, push, swap and pop, the LIB and LFIB, LDP sessions, PHP, explicit null, label filtering, TTL propagation, MTU, and LDP–IGP sync.
 - `mpls-l3vpn-bgp-free-core` (and the `mpls-l3vpn` series): VRFs, the RD and RT, MP-BGP VPN routes, the two-label stack, per-nexthop labels, PE–CE OSPF, local VRF leaking, and MPLS TC bits.
 - `mpls-l3vpn-topologies-overlapping-prefixes` (and the `mpls-l3vpn-topologies` series): Route Target policy for overlapping prefixes, hub-and-spoke, extranet and shared services.
-- `mpls-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `mpls-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 - `srmpls-segment-routing-prefix-node-sids`: the same labels, handed out without LDP.

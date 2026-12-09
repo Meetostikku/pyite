@@ -50,7 +50,8 @@ simulate:
 
 ```figure
 type: header
-title: EVPN Route Type 1, Ethernet Auto-discovery (RFC 7432 §7.1)
+title: EVPN Route Type 1, Ethernet Auto-discovery
+note: "Layout from RFC 7432 §7.1."
 fields:
   - {name: Route Type, bits: 8, value: 1, about: "Which kind of EVPN route this is"}
   - {name: Length, bits: 8, value: 25, about: "Size in bytes of the route-specific fields that follow"}

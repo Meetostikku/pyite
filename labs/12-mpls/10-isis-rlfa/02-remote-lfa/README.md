@@ -92,7 +92,21 @@ Tunnelling to `r4` gets the packet to `r4`, but `r4` must then know what to do w
 
 `r1` and `r4` aren't neighbors, so `r1` doesn't know `r4`'s labels. It asks: RLFA starts a **targeted LDP session** to the PQ node. Targeted hellos are sent unicast with User Datagram Protocol (UDP) port 646 to the remote loopback instead of multicast on a link; once both sides agree, they open the usual Transmission Control Protocol (TCP) session on port 646 and exchange all their label bindings. A router only answers targeted hellos it has been told to accept, since anyone who can route to its loopback could otherwise make it hold a session.
 
-The targeted session is ordinary LDP in every other respect (RFC 5036 §2.4.2): the hello hold time defaults to 45 seconds instead of 15, and once the session is OPERATIONAL, `r4` sends `r1` a Label Mapping for every FEC (Forwarding Equivalence Class) it has, just as it would to a direct neighbor. `r1` keeps them in its Label Information Base (LIB) under peer `10.255.0.4`, where IS-IS's RLFA code can look up "`r4`'s label for 192.168.2.0/24".
+The targeted session is ordinary LDP in every other respect (RFC 5036 §2.4.2): the hello hold time defaults to 45 seconds instead of 15 (§3.5.2: "15 seconds for Link Hellos and 45 seconds for Targeted Hellos"), and once the session is OPERATIONAL, `r4` sends `r1` a Label Mapping for every FEC (Forwarding Equivalence Class) it has, just as it would to a direct neighbor. `r1` keeps them in its Label Information Base (LIB) under peer `10.255.0.4`, where IS-IS's RLFA code can look up "`r4`'s label for 192.168.2.0/24".
+
+<details class="deeper"><summary>Going deeper: the targeted Hello's fields, and who opens the session</summary>
+
+A targeted Hello is the same LDP Hello message as a link Hello, in the same Common Hello Parameters type-length-value (TLV) field, with two flag bits doing the work (RFC 5036 §3.5.2):
+
+- **T (Targeted)**: `1` means this Hello is targeted, `0` a link Hello.
+- **R (Request)**: `1` "requests the receiver to send periodic Targeted Hellos to the source of this Hello". A receiver that isn't configured for it "ignores the request".
+- **Hold Time**: how long the sender keeps the adjacency without hearing a Hello. Each side proposes one, and "the hold time used is the minimum" of the two. RFC 5036 §3.5.2.1 recommends sending Hellos at most every third of the hold time.
+
+Whether a router answers at all is local policy: a targeted Hello is "acceptable" if the router is configured to accept targeted Hellos, or is itself configured to send them to that source (§3.5.2.1). Otherwise it ignores it, silently: no error goes back. That is why `r1` shows `(no adjacencies)` and nothing else.
+
+Once both sides hear each other, one of them opens the TCP connection. RFC 5036 §2.5.2 settles which by comparing the two transport addresses "as unsigned integers": the higher one plays the **active** role and connects, the other listens on port 646. Between `r1` (10.255.0.1) and `r4` (10.255.0.4), `r4` connects.
+
+</details>
 
 <details class="deeper"><summary>Going deeper: what Remote LFA still can't do</summary>
 
@@ -149,6 +163,51 @@ Discovery Sources:
     ...
   Targeted Hellos:
     10.255.0.1 -> 10.255.0.4: (no adjacencies)
+```
+
+`r1` is sending them. A capture on `r1` shows one every 5 seconds, and shows something surprising about the path they take:
+
+```bash on:r1
+tcpdump -ni eth1 -vv "mpls and udp port 646"
+```
+
+```text
+18:13:33.962879 MPLS (label 22, tc 0, [S], ttl 64)
+	IP (tos 0xc0, ttl 64, id 12405, offset 0, flags [DF], proto UDP (17), length 70)
+    10.255.0.1.646 > 10.255.0.4.646: [udp sum ok]
+	LDP, Label-Space-ID: 10.255.0.1:0, pdu-length: 38
+	  Hello Message (0x0100), length: 28, Message ID: 0x0000008f, Flags: [ignore if unknown]
+	    Common Hello Parameters TLV (0x0400), length: 4, Flags: [ignore and don't forward if unknown]
+	      Hold Time: 45s, Flags: [Targeted Hello, Request for targeted Hellos]
+	    IPv4 Transport Address TLV (0x0401), length: 4, Flags: [ignore and don't forward if unknown]
+	      IPv4 Transport Address: 10.255.0.1
+18:13:38.976758 MPLS (label 22, tc 0, [S], ttl 64)
+	IP (tos 0xc0, ttl 64, id 12614, offset 0, flags [DF], proto UDP (17), length 70)
+    10.255.0.1.646 > 10.255.0.4.646: [udp sum ok]
+```
+
+(Shortened.) Read it from the top:
+
+- **`MPLS (label 22 …)`, captured on `eth1`.** The Hello is an ordinary IP packet to `r4`'s loopback, so it follows `r1`'s ordinary route to 10.255.0.4. That route has two equal next hops (`r4` is 30 away both ways round the ring; `ip route show 10.255.0.4` on `r1` lists `via 10.0.6.0 dev eth2` and `via 10.0.1.1 dev eth1`), and the kernel's hash put this flow on `eth1`, the very link the tunnel is meant to protect. Label 22 is `r2`'s LDP label for 10.255.0.4/32 in this run. A plain `udp port 646` filter misses these packets: the label sits in front of the IP header, which is why the filter starts with `mpls`.
+- **`Hold Time: 45s`** and the two flags **Targeted Hello** and **Request for targeted Hellos**: the T and R bits described above.
+- **5 seconds apart** (`18:13:33.96`, `18:13:38.98`): a third of the hold time or less, as RFC 5036 recommends.
+
+Does it matter that the session rides the protected link? Not for the repair. The backup is already in the forwarding table when the link fails. The session's Hellos and TCP segments are then rerouted by the next SPF, which this lab delays by 2 seconds, well inside the 45-second hold time.
+
+```show
+title: "Task 1 as measured: r1 asks, r4 ignores"
+text: Simulated from this lab's capture and log. Only r1 and r4 take part; the routers between just forward labelled packets.
+simulate:
+  - caption: "IS-IS on r1 runs its extra SPFs for a failure of eth1, finds 10.255.0.4 in both sets, and registers 192.168.2.0/24@10.255.0.4 with LDP."
+    ports: {r4:eth1: {text: "PQ node", tone: ok}}
+  - caption: "LDP on r1 starts targeted Hellos to 10.255.0.4. Its route to r4 is an equal-cost pair, and this flow hashed onto eth1, so the Hello leaves with r2's label 22 for r4's loopback."
+    send:
+      - {path: [r1, r2, r3, r4], label: "targeted Hello · label 22", color: "#1c7ed6", pdu: {proto: MPLS + LDP Hello, label: "22", source address: 10.255.0.1, destination: 10.255.0.4, port: UDP 646, flags: "T=1, R=1", hold time: 45 s}, tag: [label, flags]}
+  - caption: "r4 is not configured to accept targeted Hellos, so the Hello is not acceptable and r4 ignores it. Nothing goes back."
+    send:
+      - {path: [r1, r2, r3, r4], label: "targeted Hello", color: "#1c7ed6", drop: "ignored"}
+  - caption: "r1 repeats every 5 seconds. With no session, it has no label from r4 for 192.168.2.0/24, so IS-IS installs no backup."
+    ports: {r1:eth1: {text: "no backup", tone: warn}}
 ```
 
 ```on:r1
@@ -213,6 +272,21 @@ ipv4 10.255.0.2      OPERATIONAL 10.255.0.2      00:00:50
 ipv4 10.255.0.4      OPERATIONAL 10.255.0.4      00:00:48
 ipv4 10.255.0.6      OPERATIONAL 10.255.0.6      00:09:50
 ```
+
+The session came up quickly. In our run `r4` accepted at 18:15:01, `r1`'s next Hello left at 18:15:04.123, and 1 millisecond later `r1` was answering `r4`'s TCP connection (`r1`'s `SYN-ACK` at 18:15:04.124, source port 646): `r4`, with the higher transport address, opened it. Within another 3 milliseconds both sides had sent their label mappings, and 2 seconds after the accept `r1`'s backup route was in place. `r4` lists the new adjacency next to its two link ones:
+
+```on:r4
+show mpls ldp discovery
+```
+
+```text
+AF   ID              Type     Source           Holdtime
+ipv4 10.255.0.1      Targeted 10.255.0.1             45
+ipv4 10.255.0.3      Link     eth1                   15
+ipv4 10.255.0.5      Link     eth2                   15
+```
+
+Taking the accept away works just as fast: with `no discovery targeted-hello accept` on `r4`, the session to 10.255.0.4 was gone from `r1`'s `show mpls ldp neighbor` within 5 seconds, and with it every Remote LFA backup.
 
 ```on:r1
 show isis route level-2 backup
@@ -359,6 +433,9 @@ labctl check mpls-isis-rlfa-remote-lfa
 - [RFC 8102](https://www.rfc-editor.org/rfc/rfc8102): Remote-LFA node protection and manageability
 - [RFC 7490](https://www.rfc-editor.org/rfc/rfc7490): Remote Loop-Free Alternate (LFA) Fast Reroute, §4.2 (P-space, extended P-space, Q-space) and §4.3 (the PQ node) (Concepts, Part 1)
 - [RFC 5036 §2.4.2](https://www.rfc-editor.org/rfc/rfc5036#section-2.4.2): LDP extended discovery with targeted hellos (Concepts, Part 2)
+- [RFC 5036 §3.5.2 and §3.5.2.1](https://www.rfc-editor.org/rfc/rfc5036#section-3.5.2): Hello T and R bits, hold time defaults 15/45 s and the minimum rule, acceptable targeted Hellos, Hello interval at most a third of the hold time
+- [RFC 5036 §2.5.2](https://www.rfc-editor.org/rfc/rfc5036#section-2.5.2): the higher transport address plays the active role
+- Live output from this lab (FRR 10.4): targeted Hello capture on `r1`'s `eth1`, `r1`'s ECMP route to 10.255.0.4, the session bring-up and teardown timing, `r4`'s discovery table
 - [FRR IS-IS documentation](https://docs.frrouting.org/en/latest/isisd.html): `isis fast-reroute remote-lfa tunnel mpls-ldp`, `show isis route backup` (Part 1)
 - [FRR LDP documentation](https://docs.frrouting.org/en/latest/ldpd.html): `discovery targeted-hello accept` (Part 2)
 - [RFC 7490 §5.2.2](https://www.rfc-editor.org/rfc/rfc7490#section-5.2.2): selecting the repair tunnel endpoint, closest PQ node (Going deeper)

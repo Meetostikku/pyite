@@ -2,11 +2,11 @@ title: Asymmetric paths and ECMP
 level: advanced
 duration: 60
 tags: [troubleshooting, ecmp, asymmetry, traceroute, stateful-firewall, hashing, ospf, frr]
-summary: Diagnose three multipath and asymmetry tickets on a diamond OSPF topology—a single-leg ECMP black hole, a stateful firewall broken by asymmetric routing, and L3-only ECMP hash imbalance.
+summary: Work three multipath and asymmetry tickets on a diamond OSPF topology with two equal-cost paths through a pair of firewalls.
 objectives:
   - Explain why classic traceroute produces misleading hops across Equal-Cost Multi-Path (ECMP) links and how constant-flow probing avoids it
   - Isolate a fault affecting only one leg of an ECMP group using per-flow probing and per-link captures
-  - Diagnose a stateful firewall dropping traffic due to asymmetric return routing and restore symmetry without weakening the firewall
+  - Find why a stateful firewall pair drops a flow, and restore service without weakening the firewall
   - Distinguish Layer 3 from Layer 4 ECMP hashing and verify per-flow load distribution across parallel paths
 
 topology:

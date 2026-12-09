@@ -75,7 +75,7 @@ steps from thousands of real incidents. Four of its tactics matter most to a net
 
 <details class="deeper"><summary>Going deeper: all fifteen tactics, and three breaches that followed them</summary>
 
-The `ATT&CK` Enterprise matrix (content version 20.1, December 2026) lists fifteen tactics, roughly in the order an intrusion
+The `ATT&CK` Enterprise matrix (content version 20.1, released November 2026) lists fifteen tactics, roughly in the order an intrusion
 uses them: Reconnaissance, Resource Development, Initial Access, Execution, Persistence, Privilege
 Escalation, Stealth, Defense Impairment, Credential Access, Discovery, Lateral Movement, Collection,
 Command and Control, Exfiltration and Impact. MITRE revises the list from time to time, so check the
@@ -298,6 +298,76 @@ Two candid points. Zero trust is an approach, not a product you can buy in one b
 datasheet says. And it doesn't replace what this module teaches: segmentation, default deny,
 logging and patching are how zero trust is built on a real network. The zero trust reading near
 the end of the module goes further, including the product categories sold under its name.
+
+## Seen in a running lab
+
+In `security-firewalls-logging`, the Linux router `fw` joins three zones: inside (`eth1`, `pc1`),
+the DMZ (`eth2`, the `web` server) and outside (`eth3`, `inet`). Its forwarding policy is the zone
+table from this lesson written in nftables (the other tables trimmed):
+
+```text
+fw$ nft list ruleset
+...
+table inet fw {
+	set web_ports {
+		type inet_service
+		elements = { 80, 443 }
+	}
+
+	map zones {
+		type ifname . ifname : verdict
+		elements = { "eth1" . "eth2" : jump inside_to_dmz,
+			     "eth3" . "eth2" : jump outside_to_dmz,
+			     "eth1" . "eth3" : jump inside_to_outside,
+			     "eth2" . "eth3" : jump dmz_to_outside }
+	}
+
+	chain inside_to_outside {
+		tcp dport @web_ports accept
+		icmp type echo-request accept
+	}
+
+	chain inside_to_dmz {
+		tcp dport { 22, 80 } accept
+		icmp type echo-request accept
+	}
+
+	chain dmz_to_outside {
+		tcp dport @web_ports accept
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		ct state invalid counter packets 0 bytes 0 drop
+		ct state established,related accept
+		iifname . oifname vmap @zones
+		limit rate 10/minute burst 5 packets counter packets 0 bytes 0 log prefix "fw-drop " group 1
+	}
+...
+```
+
+Start with the `forward` chain: `policy drop` is default deny. The `zones` map is the
+zone-pair table: the ingress and egress interfaces pick one chain per pair, and each chain lists
+the only services allowed for that pair, the reason for each rule. A pair with no entry, such as
+DMZ to inside, has no rules at all. Replies pass on `ct state established,related`, so no
+rule is needed for return traffic. Anything that falls through is logged, at most 10 a minute,
+and then dropped by the policy.
+
+Then three tries: `pc1` fetches `http://192.168.2.10/` (allowed, Hypertext Transfer Protocol (HTTP) status `200`), `pc1` tries
+Telnet port 23 on `web`, and `web` tries SSH to `inet`. The drop log, read from netfilter log (NFLOG) group 1:
+
+```text
+fw$ tcpdump -ni nflog:1 -c 3
+04:43:48.480976 IP 192.168.1.10.44847 > 192.168.2.10.23: Flags [S], seq 405044633, win 56760, options [mss 9460,sackOK,TS val 3808450836 ecr 0,nop,wscale 7], length 0
+04:43:49.503393 IP 192.168.1.10.44847 > 192.168.2.10.23: Flags [S], seq 405044633, win 56760, options [mss 9460,sackOK,TS val 3808451858 ecr 0,nop,wscale 7], length 0
+04:43:51.361324 IP 192.168.2.10.33653 > 203.0.113.10.22: Flags [S], seq 2817742567, win 56760, options [mss 9460,sackOK,TS val 148991520 ecr 0,nop,wscale 7], length 0
+...
+```
+
+The allowed web request never appears; only what the policy refused does. Each refused connection
+shows up as its opening synchronize (SYN) segment (`Flags [S]`), repeated when the client retransmits. The second line is
+`pc1` trying again after one second. This is the "what did we miss?" list this lesson describes:
+a real service that appears here is one the zone table forgot.
 
 ## What goes wrong
 

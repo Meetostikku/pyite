@@ -317,7 +317,8 @@ routers forward them untouched):
 
 ```figure
 type: header
-title: "Standard community (RFC 1997): 4 bytes, written 65001:100"
+title: "Standard community: 4 bytes, written 65001:100"
+note: "Layout from RFC 1997."
 fields:
   - {name: Autonomous System, short: ASN, bits: 16, value: 65001, about: "The AS that defines the tag"}
   - {name: Value, bits: 16, value: 100, about: "What that AS means by the tag"}
@@ -325,7 +326,8 @@ fields:
 
 ```figure
 type: header
-title: "Extended community (RFC 4360 §2): 8 bytes"
+title: "Extended community: 8 bytes"
+note: "Layout from RFC 4360 §2."
 fields:
   - {name: Type (high-order), short: Type, bits: 8, about: "Community family and whether it is transitive"}
   - {name: Sub-Type (low-order), short: Sub-Type, bits: 8, about: "Which community within that family, such as route target"}
@@ -334,7 +336,8 @@ fields:
 
 ```figure
 type: header
-title: "Large community (RFC 8092 §3): 12 bytes, written 65001:1:65300"
+title: "Large community: 12 bytes, written 65001:1:65300"
+note: "Layout from RFC 8092 §3."
 fields:
   - {name: Global Administrator, bits: 32, value: 65001, about: "The AS number that defines the tag, up to 4 bytes"}
   - {name: Local Data Part 1, bits: 32, value: 1, highlight: true, about: "First number the administrator defines, here the action"}
@@ -408,6 +411,72 @@ the session drops, and `ACCEPT_OWN` (`65535:1`, RFC 7611) is used in VPN route r
 
 </details>
 
+### What the lab's communities look like on the wire
+
+The `bgp-policy-communities` labs use exactly these attributes, and a capture on `cust`'s link to
+`isp` after `bgp-policy-communities-customer-signaling` shows them byte for byte. `tcpdump -vvv`
+decodes each attribute and prints its raw value underneath. Three of `cust`'s `UPDATE` messages,
+shortened:
+
+```text
+Update Message (2), length: 70
+  AS Path (2), length: 6, Flags [TE]: 65100
+  Large Community (32), length: 12, Flags [OT]:
+    65001:1:65300
+  Updated routes:
+    198.51.100.0/24
+Update Message (2), length: 62
+  AS Path (2), length: 6, Flags [TE]: 65100
+  Community (8), length: 4, Flags [OT]:  NO_EXPORT
+    0x0000:  ffff ff01
+  Updated routes:
+    198.51.101.0/24
+Update Message (2), length: 63
+  AS Path (2), length: 14, Flags [TE]: 65100 65001 65300
+  Community (8), length: 4, Flags [OT]: 65001:300
+    0x0000:  fde9 012c
+  Updated routes:
+    203.0.113.0/24
+```
+
+Read them one at a time:
+
+- Each attribute's flags read `[OT]`: **optional** (a router may not understand it) and
+  **transitive** (pass it on anyway). That pair is what lets a community cross networks that have
+  never heard of it.
+- `65001:300` is just two 16-bit numbers side by side: `0xfde9` is 65001 and `0x012c` is 300.
+  `NO_EXPORT` is `0xffffff01`, a value in the range RFC 1997 reserves, which is why `tcpdump` prints
+  its name instead of `65535:65281`.
+- The large community is 12 bytes, three 32-bit numbers, and `198.51.100.0/24` is the only route in
+  its `UPDATE`. Routes that share every attribute share one `UPDATE`; a different community means a
+  different attribute set, so each signalled prefix travels in a message of its own.
+- The third message is a route `cust` learned *from* `isp` and is offering back, with `isp`'s own
+  path in it. `isp` discards it on arrival because its own AS number, 65001, is in the path
+  (RFC 4271 §9.1.2). But look at what it carries: `65001:300`, the tag `isp` put on its transit
+  routes. `isp` sent its internal tag to its customer, and the customer echoed it back.
+
+```figure
+type: header
+title: "COMMUNITIES attribute as cust sent it, carrying 65001:300"
+note: "Layout from RFC 4271 §4.3 and RFC 1997."
+fields:
+  - {name: Optional, short: O, bits: 1, value: 1}
+  - {name: Transitive, short: T, bits: 1, value: 1}
+  - {name: Partial, short: P, bits: 1, value: 0, about: "Set when a router passed on an optional attribute it didn't understand"}
+  - {name: Extended Length, short: E, bits: 1, value: 0}
+  - {name: Unused, bits: 4, value: 0}
+  - {name: Type Code, bits: 8, value: "8 (COMMUNITIES)"}
+  - {name: Length, bits: 8, value: 4, about: "4 bytes per community; one community here"}
+  - {name: ASN, bits: 16, value: "65001 (0xfde9)", highlight: true}
+  - {name: Value, bits: 16, value: "300 (0x012c)", highlight: true}
+```
+
+What the neighbours ended up with confirms the policies. `peer` received `198.51.100.0/24` with
+`Community: 65001:100` and `Large Community: 65001:1:65300` still attached (`show bgp ipv4 unicast
+198.51.100.0/24`), while `transit` never received it. Neither `peer` nor `transit` received
+`198.51.101.0/24`: on `isp` it carries `Communities: 65001:100, no-export`, and `isp` acted on
+`no-export` with no policy written for it.
+
 ### Well-known standard communities
 
 RFC 1997 reserves the top of the 32-bit space (`0xFFFF0000`–`0xFFFFFFFF`) for **well-known
@@ -460,6 +529,11 @@ choices:
   your export policy into leaking it to transit. **Fix:** scrub all inbound communities matching
   your own ASN (`65001:*`) at every eBGP edge before stamping your own tags, preserving only
   explicitly documented customer-signaling codes.
+- **Your own tags leak out.** The capture above shows it: `isp` sends `65001:100`, `65001:200` and
+  `65001:300` to every neighbour, because nothing on `isp` removes them on export. `peer` and
+  `cust` now know how `isp` classifies every route, and a neighbour that copies one of those tags
+  onto its own routes is attempting exactly the spoofing below. Strip your internal communities on
+  eBGP egress as well as scrubbing them on ingress (RFC 7454 §11).
 - **Overwriting instead of adding:** Attaching a community without the `additive` option wipes out
   existing communities (such as a customer's `no-export` or `65001:1:65300`), silently breaking
   signaling.
@@ -563,4 +637,7 @@ choices:
 - [RFC 7454 §11](https://www.rfc-editor.org/rfc/rfc7454#section-11): community scrubbing
 - [RFC 8326](https://www.rfc-editor.org/rfc/rfc8326) and [RFC 7611](https://www.rfc-editor.org/rfc/rfc7611): GRACEFUL_SHUTDOWN and ACCEPT_OWN
 - [RFC 9234](https://www.rfc-editor.org/rfc/rfc9234): BGP roles and Only-to-Customer
+- [RFC 1997](https://www.rfc-editor.org/rfc/rfc1997): COMMUNITIES attribute, type 8, optional transitive; reserved range and NO_EXPORT 0xFFFFFF01
+- [RFC 4271 §4.3, §9.1.2](https://www.rfc-editor.org/rfc/rfc4271#section-4.3): attribute flags; AS loop detection on receipt
+- Live output from `bgp-policy-communities-customer-signaling` (SR Linux 25.10.1 `isp`, FRR 10.4.1 neighbours): `tcpdump -vvv` of `cust`'s `UPDATE` messages on `cust:eth1`, `show bgp ipv4 unicast` on `cust`, `peer` and `transit`, and `isp`'s route detail for `198.51.101.0/24`
 - [RFC 7908 §3](https://www.rfc-editor.org/rfc/rfc7908#section-3): route-leak types 1–6

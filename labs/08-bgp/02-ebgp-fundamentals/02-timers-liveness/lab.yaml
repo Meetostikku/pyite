@@ -13,3 +13,7 @@ checks:
     jq: '((.["negotiated-hold-time"] // 0) | tostring) + "|" + ((.["negotiated-keepalive-interval"] // 0) | tostring)'
     equals: "9|3"
     hint: Check `info from state network-instance default protocols bgp neighbor 10.0.12.0 timers` on r2 after setting keepalive-interval 3 and hold-time 9 on r1.
+
+# the viewer's Experiments tab: every BGP session's messages as a ladder (D-ladder, docs/VISUALIZATION_PLAN.md §6b)
+views:
+  - timeline: bgp

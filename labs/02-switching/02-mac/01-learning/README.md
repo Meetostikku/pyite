@@ -30,7 +30,8 @@ processing it.
 
 ```figure
 type: header
-title: Ethernet II frame (IEEE 802.3)
+title: Ethernet II frame
+note: "Layout from IEEE 802.3."
 fields:
   - {name: Destination MAC, short: Dst MAC, bits: 48, about: "6-byte MAC address of the next-hop receiver; switches look this up in the FDB"}
   - {name: Source MAC, short: Src MAC, bits: 48, highlight: true, about: "6-byte MAC address of the sender; switches learn (MAC → ingress port) from this field"}

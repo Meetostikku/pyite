@@ -72,7 +72,8 @@ tagged `L=1`—which is how a monitoring system diffs what was offered against w
 
 ```figure
 type: header
-title: BMP Common Header and Per-Peer Header (RFC 7854 §4.1 and §4.2), Route Monitoring from edge
+title: BMP Common Header and Per-Peer Header, Route Monitoring from edge
+note: "Layout from RFC 7854 §4.1 and §4.2."
 fields:
   - {name: Version, short: Ver, bits: 8, value: 3, about: "BMP version 3"}
   - {name: Message Length, bits: 32, about: "Whole BMP message in bytes"}

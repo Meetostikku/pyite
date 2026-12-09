@@ -122,7 +122,8 @@ simulate:
 
 ```figure
 type: header
-title: "TLV 148 BFD-Enabled (RFC 6213 §2)"
+title: "TLV 148 BFD-Enabled"
+note: "Layout from RFC 6213 §2."
 fields:
   - {name: "Type", bits: 8, value: "148"}
   - {name: "Length", bits: 8, about: "Bytes of value that follow: 3 for every topology and protocol pair"}

@@ -87,7 +87,8 @@ RFC 9234 detects leaks in the protocol itself with two pieces:
 
 ```figure
 type: header
-title: Only to Customer (OTC) path attribute (RFC 9234 §5; flags from RFC 4271 §4.3)
+title: Only to Customer (OTC) path attribute
+note: "Layout from RFC 9234 §5. Flags from RFC 4271 §4.3."
 fields:
   - {name: Optional, short: O, bits: 1, value: 1, about: "Optional attribute: not every router must understand it"}
   - {name: Transitive, short: T, bits: 1, value: 1, about: "Passed on even by routers that don't understand it"}

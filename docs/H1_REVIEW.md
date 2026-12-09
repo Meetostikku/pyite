@@ -6,11 +6,11 @@ into packs so each reviewer takes one or two and nobody repeats work.
 
 ## 1. Install
 
-Follow the README's **Install** section for your system: [macOS](../README.md#macos),
-[Linux](../README.md#linux) or [Windows 11](../README.md#windows-11). It sets up a Linux VM with
+Follow [INSTALL.md](INSTALL.md) for your system: [macOS](INSTALL.md#macos), or the previews for
+[Linux](INSTALL.md#linux) and [Windows 11](INSTALL.md#windows-11). It sets up a Linux VM with
 everything inside; nothing touches your own network, and you never turn off a security feature.
 
-- **16 GB of RAM or less?** Choose *FRR only* ([README, "FRR only, sizes and updates"](../README.md#frr-only-sizes-and-updates))
+- **16 GB of RAM or less?** Choose *FRR only* ([INSTALL.md, "FRR only, sizes and updates"](INSTALL.md#frr-only-sizes-and-updates))
   and take pack F below. SR Linux labs need about 2.5 GB per router.
 - Open `http://localhost:8080` (Windows: the address `vm\up.ps1` prints), add yourself under
   **Who's learning**, and you're ready.

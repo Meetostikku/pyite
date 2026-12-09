@@ -3,7 +3,7 @@
 One recorder process per lab (recorder.py) reads every link through raw sockets.
 
 Control plane (always on): from the lab's start it records protocol traffic
-(ARP, STP, LLDP, OSPF, IS-IS, BGP, LDP, BFD, PIM, IGMP, VRRP, DHCP, DNS, NTP, ICMP) into a small
+(ARP, STP, LLDP, OSPF, IS-IS, BGP, LDP, BFD, PIM, IGMP, VRRP, DHCP, DNS, NTP, ICMP, traceroute's UDP probes) into a small
 ring of pcap files. These packets are small and rare, so this is cheap. Reads return the last
 WINDOW seconds.
 
@@ -42,6 +42,7 @@ CP_FILTER = " or ".join([
     "ip proto 89", "ip6 proto 89", "ip proto 103", "ip6 proto 103", "igmp", "ip proto 112", "ip proto 46",
     "tcp port 179", "port 646", "udp port 3784", "udp port 3785", "udp port 4784",
     "udp port 67", "udp port 68", "port 53", "udp port 123", "icmp", "icmp6",
+    "udp dst portrange 33434-33534",   # traceroute's probes, for the ICMP ladder (exchanges.py)
 ])
 FIELDS = ["frame.time_epoch", "frame.number", *flows.FIELDS, "_ws.col.Info"]
 
@@ -62,9 +63,21 @@ def view_kinds(lab: core.Lab) -> set[str]:
     return out
 
 
+def tcp_timeline(lab: core.Lab) -> bool:
+    """`timeline: tcp` (or a bare `timeline`): the TCP ladder. Other protocols' ladders read the cp ring."""
+    for v in lab.data.get("views") or []:
+        if v == "timeline":
+            return True
+        if isinstance(v, dict) and "timeline" in v:
+            w = v["timeline"]
+            if w in (None, "tcp") or (isinstance(w, list) and "tcp" in w):
+                return True
+    return False
+
+
 def conv_links(lab: core.Lab) -> list:
     """The links the connection recorder watches: those with a host at one end."""
-    if "timeline" not in view_kinds(lab):
+    if not tcp_timeline(lab):
         return []
     hosts = {n for n, sp in lab.nodes.items() if sp.get("kind") == "host"}
     return [l for l in lab.links if l.a in hosts or l.b in hosts]
@@ -86,6 +99,8 @@ def _spawn_recorder(lab: core.Lab):
     d = _dir(lab)
     d.mkdir(parents=True, exist_ok=True)
     argv = [sys.executable, str(Path(__file__).with_name("recorder.py")), lab.id]
+    if core.lab_prefix():   # the session's copy of the lab (#252): its containers, and recorder_pids tells them apart
+        argv.append(core.lab_prefix())
     p = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=(d / "recorder.log").open("ab"),
                          start_new_session=True)
     (d / "recorder.pid").write_text(str(p.pid))
@@ -129,10 +144,36 @@ def recording_until(lab: core.Lab) -> float:
     return until if until > time.time() else 0.0
 
 
+def recorder_pids(lab_id: str, proc: Path = Path("/proc"), prefix: str | None = None) -> list[int]:
+    """Every recorder.py process for this lab id, whichever checkout started it (#226): another
+    checkout's recorder has its PID file under that checkout's .run, out of this one's sight. Only this
+    session's (PYITE_LAB_PREFIX, #252): another session's copy of the same lab keeps its recorder."""
+    want = [lab_id] + ([p] if (p := core.lab_prefix() if prefix is None else prefix) else [])
+    out = []
+    for d in proc.glob("[0-9]*"):
+        try:
+            argv = (d / "cmdline").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        argv = [a.decode(errors="replace") for a in argv if a]
+        at = [i for i, a in enumerate(argv) if Path(a).name == "recorder.py"]
+        if at and argv[at[-1] + 1:] == want:
+            out.append(int(d.name))
+    return out
+
+
 def stop(lab: core.Lab):
     """Stop every recorder of a lab (on destroy). The files stay until the next start."""
     for pidfile in [_dir(lab) / "recorder.pid", *_dir(lab).glob("*/*.pid")]:
         _kill(pidfile)
+    for pid in recorder_pids(lab.id):
+        try:
+            if os.getpgid(pid) == pid:      # its own session (_spawn_recorder): stop its group
+                os.killpg(pid, signal.SIGTERM)
+            else:
+                os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
     (_dir(lab) / "data.until").unlink(missing_ok=True)
 
 

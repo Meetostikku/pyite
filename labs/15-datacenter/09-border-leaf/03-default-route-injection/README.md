@@ -18,7 +18,7 @@ In lab 2 `border1` re-originated `203.0.113.0/24` from `wan1` into EVPN Route Ty
 
 A production Internet or enterprise WAN edge router can hold a full Internet table, hundreds of thousands of IPv4 prefixes and growing every year, whereas a top-of-rack compute leaf's Longest Prefix Match (LPM) Forwarding Information Base (FIB) capacity depends on its model and forwarding profile and is often far smaller. Flooding every external prefix into every compute leaf exhausts switch memory and forces every rack switch to reprogram its hardware table whenever an external Internet route flaps, even though every external packet exits through the exact same border leaf anyway.
 
-Dynamic default-route injection solves both scale and churn cleanly. On `wan1`, `neighbor 10.0.100.0 default-originate` advertises a single **`0.0.0.0/0`** prefix over External Border Gateway Protocol (eBGP) even when `wan1`'s own Routing Information Base (RIB) has no default route. Because `border1` enforces Request for Comments (RFC) 8212 §3 default-deny on eBGP and its `wan-prefixes` prefix-set currently matches only `203.0.113.0/24`, `border1` rejects `0.0.0.0/0` until you explicitly add `0.0.0.0/0 mask-length-range exact` to `wan-prefixes`.
+Dynamic default-route injection solves both scale and churn cleanly. On `wan1`, `neighbor 10.0.100.0 default-originate` advertises a single **`0.0.0.0/0`** prefix over External Border Gateway Protocol (eBGP) even when `wan1`'s own Routing Information Base (RIB) has no default route. `border1`'s import policy `import-wan` accepts only what `prefix-set wan-prefixes` lists, currently `203.0.113.0/24`, and rejects everything else (`default-action policy-result reject`): the explicit-policy stance that Request for Comments (RFC) 8212 asks of every eBGP session. So `border1` rejects `0.0.0.0/0` until you add `0.0.0.0/0 mask-length-range exact` to `wan-prefixes`.
 
 Once `import-wan` accepts `0.0.0.0/0` into `tenant-a`'s active route table, `border1` automatically re-originates `0.0.0.0/0` as a single **EVPN Route Type 5** (RFC 9136 §4.4) over Layer 3 Virtual Extensible LAN Network Identifier (L3 VNI) `50000` with BGP next hop `10.255.0.12`. Compute leaf `leaf1` installs one FIB entry covering all unknown external destinations (including `198.51.100.1/32`).
 
@@ -124,6 +124,29 @@ eos:
   doc: https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp
 ```
 
+Before you change `border1`, look at what it did with `wan1`'s offer. Run this after the `wan1` step and before the `border1` step:
+
+```on:border1
+show network-instance tenant-a protocols bgp neighbor 10.0.100.1 received-routes ipv4
+```
+
+```text
+|  Status             Network                     Path-id                Next Hop               MED                                LocPref                              AsPath             Origin     |
++=====================================================================================================================================================================================================+
+|            0.0.0.0/0                   0                           10.0.100.1                  -                                                                 [65200]                    i       |
+|            192.168.10.0/24             0                           10.0.100.1                  -                                                                 [65200, 65102]             i       |
+|   u*>      203.0.113.0/24              0                           10.0.100.1                  -                                                                 [65200]                    i       |
+3 received BGP routes : 1 used 1 valid
+```
+
+Three routes arrived and one is used:
+
+- **`0.0.0.0/0`** arrived, AS path `[65200]`, with no status flags: `import-wan` rejected it. Its only statement matches `prefix-set wan-prefixes`, which lists `203.0.113.0/24` only, and its `default-action` is `reject`. `wan1` sent it although its own routing table has no default route: with `default-originate`, the FRR manual says, the default is advertised "irrespective of whether a default route exists in the BGP table". `show bgp ipv4 unicast neighbors 10.0.100.0 advertised-routes` on `wan1` prints `Originating default network 0.0.0.0/0`.
+- **`192.168.10.0/24`** is the tenant's own subnet coming back from `wan1`. Its AS path already holds `65102`, `border1`'s own AS, so eBGP loop prevention throws it away (RFC 4271 §9.1.2).
+- **`203.0.113.0/24`** is the partner prefix from the last lab: `u*>`, used, valid, best.
+
+The neighbor summary says the same in numbers: `[Rx/Active/Tx]` read `[3/1/1]`.
+
 ```on:border1
 enter candidate
 set / routing-policy prefix-set wan-prefixes prefix 0.0.0.0/0 mask-length-range exact
@@ -140,13 +163,87 @@ show network-instance tenant-a route-table ipv4-unicast prefix 0.0.0.0/0
 ping -c 4 -W 1 198.51.100.1
 ```
 
+
+After the change the summary reads `[3/2/1]`: the default became active without resetting the session. Follow it to `leaf1`:
+
+```on:leaf1
+show network-instance default protocols bgp routes evpn route-type 5 prefix 0.0.0.0/0 detail
+```
+
+```text
+Route Distinguisher: 10.255.0.12:500
+ip-prefix-len      : 0
+ip-prefix          : 0.0.0.0/0
+neighbor           : 10.255.0.1
+  Path 1: <Best,Valid,Used,>
+    Label             : 50000
+    BGP next-hop      : 10.255.0.12
+    AS Path           :  i [65200]
+    Communities       : [target:65500:50000, mac-nh:1a:c5:00:ff:00:00, bgp-tunnel-encap:VXLAN]
+    RR Attributes     : Originator-ID 10.255.0.12, Cluster-List is [10.255.0.1]
+...
+neighbor           : 10.255.0.2
+  Path 1: <Valid,>
+    Tie Break Reason  : peer-ip
+```
+
+(Output shortened.) Each line is part of the RFC 9136 Type 5 route:
+
+- **`ip-prefix-len 0`, `ip-prefix 0.0.0.0/0`**: the default is an ordinary Type 5 route with prefix length 0.
+- **`Label 50000`**: for VXLAN this field carries the VNI, here the L3 VNI of `tenant-a`.
+- **`BGP next-hop 10.255.0.12`**: `border1`'s VXLAN Tunnel Endpoint (VTEP) loopback, the outer destination address of every packet that uses this route.
+- **`target:65500:50000`** is the tenant's Route Target, which is why `leaf1` imports it into `tenant-a`; **`mac-nh:1a:c5:00:ff:00:00`** is `border1`'s Router's Media Access Control (MAC) address, the inner destination MAC; **`bgp-tunnel-encap:VXLAN`** says which encapsulation to use. The Router's MAC is per deploy: yours will differ.
+- **Two copies**, one reflected by each spine (`Cluster-List` names the reflector). They are identical, so `leaf1` picks one by the lowest peer address (`Tie Break Reason: peer-ip`).
+
+```text
+4 packets transmitted, 4 received, 0% packet loss, time 3065ms
+```
+
+```show
+title: "One default route, from wan1 to leaf1's tenant table"
+text: Simulated, Task 1. Values from this lab's outputs; the Router's MAC and the spine a packet takes differ per run.
+tables:
+  "border1: tenant-a 0.0.0.0/0":
+    columns: [state, route]
+    rows:
+      - [received, "not used (import-wan)"]
+  "leaf1: tenant-a 0.0.0.0/0":
+    columns: [state, route]
+    rows: []
+simulate:
+  - caption: "default-originate makes wan1 send 0.0.0.0/0 although its own routing table has no default. border1's import-wan matches only prefix-set wan-prefixes, 203.0.113.0/24, so the default-action reject drops it."
+    send:
+      - {from: wan1, to: border1, label: "UPDATE 0.0.0.0/0", color: "#1c7ed6", drop: "import-wan reject", pdu: {proto: BGP UPDATE, NLRI: 0.0.0.0/0, AS_PATH: "65200", NEXT_HOP: 10.0.100.1}, tag: [NLRI]}
+  - caption: "0.0.0.0/0 joins wan-prefixes. border1 runs the route it already received through import-wan again, without a session reset, and installs it in tenant-a with next hop 10.0.100.1."
+    tables: {"border1: tenant-a 0.0.0.0/0": {set: [[received, "active · bgp via 10.0.100.1"]]}}
+    ports: {border1:e1-3: {text: "[3/2/1]", tone: ok}}
+  - caption: "border1 re-originates the default into EVPN as a Type 5 route: VNI 50000, next hop its VTEP 10.255.0.12, the tenant's Route Target and its Router's MAC. Both spines reflect it to leaf1."
+    send:
+      - {path: [border1, spine1, leaf1], label: "Type 5 0.0.0.0/0", color: "#2b8a3e", pdu: {proto: BGP UPDATE EVPN, Route: "Type 5 0.0.0.0/0", RD: "10.255.0.12:500", Label (VNI): "50000", Next hop: 10.255.0.12, RT: "65500:50000", Router MAC: "1a:c5:00:ff:00:00"}, tag: [Route, Label (VNI)]}
+      - {path: [border1, spine2, leaf1], label: "Type 5 0.0.0.0/0", color: "#2b8a3e"}
+  - caption: "leaf1 imports it into tenant-a as a bgp-evpn route to 10.255.0.12 (indirect/vxlan). It is the only route for destinations with no longer match."
+    tables: {"leaf1: tenant-a 0.0.0.0/0": {set: [[active, "bgp-evpn via 10.255.0.12 · vxlan"]]}}
+  - caption: "h1 pings 198.51.100.1. leaf1 matches the default and sends the packet in VNI 50000 to border1, which routes it in tenant-a out of ethernet-1/3 to wan1."
+    send:
+      - {path: [h1, leaf1, spine1, border1, wan1], label: "echo · dst 198.51.100.1", color: "#e8590c", pdu: {proto: ICMP Echo Request, Source IP: 192.168.10.10, Destination IP: 198.51.100.1}, tag: [Destination IP]}
+```
+
+```show
+title: wan1's UPDATE with the default on the border1–wan1 link
+text: Live. Turn on default-originate on wan1 (or clear the session) while the card is active.
+live:
+  link: border1:e1-3
+  filter: tcp port 179
+  match: UPDATE
+```
+
 ### What happened
 
-Because `border1` enforces RFC 8212 default-deny on eBGP, `wan1`'s `0.0.0.0/0` was rejected until `0.0.0.0/0` joined `wan-prefixes`. Once accepted into `tenant-a`, `border1` immediately advertised `0.0.0.0/0` as an EVPN Route Type 5 prefix over L3 VNI `50000`, giving `leaf1` full external reachability (`198.51.100.1`) at the cost of a single FIB entry.
+Because `import-wan` rejects whatever `wan-prefixes` doesn't list, `wan1`'s `0.0.0.0/0` sat unused in `border1`'s received routes until `0.0.0.0/0` joined `wan-prefixes`. Once accepted into `tenant-a`, `border1` immediately advertised `0.0.0.0/0` as an EVPN Route Type 5 prefix over L3 VNI `50000`, giving `leaf1` full external reachability (`198.51.100.1`) at the cost of a single FIB entry.
 
 <details class="deeper"><summary>Going deeper: FRRouting default-originate without a local default route</summary>
 
-In FRRouting, `neighbor 10.0.100.0 default-originate` advertises `0.0.0.0/0` unconditionally even when `wan1`'s own Routing Information Base (RIB) has no `0.0.0.0/0` entry. In dual-WAN designs, operators often attach a `route-map` condition so `wan1` only originates `0.0.0.0/0` while its own upstream provider session is healthy.
+In FRRouting, `neighbor 10.0.100.0 default-originate` advertises `0.0.0.0/0` unconditionally even when `wan1`'s own Routing Information Base (RIB) has no `0.0.0.0/0` entry; in this lab `show ip route 0.0.0.0/0` on `wan1` finds nothing. With a route map that has `match` clauses, FRR originates the default only while the match succeeds (FRR BGP manual, `neighbor PEER default-originate`). In dual-WAN designs, operators often attach a `route-map` condition so `wan1` only originates `0.0.0.0/0` while its own upstream provider session is healthy.
 
 </details>
 
@@ -155,7 +252,7 @@ question: "wan1 sends 0.0.0.0/0 but border1's wan-prefixes still lists only 203.
 choices:
   - text: "Rejects the default, because import-wan doesn't match it and eBGP is default-deny"
     correct: true
-    why: "A prefix-set match with `exact` covers only 203.0.113.0/24; RFC 8212 drops everything not explicitly accepted."
+    why: "A prefix-set match with `exact` covers only 203.0.113.0/24, and import-wan's default action rejects everything else."
   - text: "Accepts it, because 0.0.0.0/0 covers 203.0.113.0/24"
     why: "Prefix-set matching asks whether the route equals an entry (with its mask range), not whether it covers one."
   - text: "Accepts it but doesn't re-originate it"
@@ -196,6 +293,9 @@ labctl check dc-border-leaf-default-route-injection
 ## Reference
 
 - [RFC 9136 §4.4](https://www.rfc-editor.org/rfc/rfc9136#section-4.4): EVPN Route Type 5 default-route propagation
-- [RFC 8212 §3](https://www.rfc-editor.org/rfc/rfc8212#section-3): Default eBGP filtering on border leaf sessions
+- [RFC 8212 §3](https://www.rfc-editor.org/rfc/rfc8212#section-3): explicit import and export policy on every eBGP session
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `default-originate` configuration
-- [RFC 9136 §3.1](https://www.rfc-editor.org/rfc/rfc9136#section-3.1): IP Prefix Advertisement in Ethernet VPN (EVPN)
+- [RFC 9136 §3.1](https://www.rfc-editor.org/rfc/rfc9136#section-3.1): IP Prefix Advertisement in Ethernet VPN (EVPN); the MPLS Label field carries the VNI for VXLAN (Part "Follow it to leaf1")
+- [RFC 4271 §9.1.2 and §9.1.2.2 (g)](https://www.rfc-editor.org/rfc/rfc4271#section-9.1.2): routes with an AS loop are excluded; ties broken by the lowest peer address
+- [RFC 9135 §8.1](https://www.rfc-editor.org/rfc/rfc9135#section-8.1): the Router's MAC extended community (`mac-nh` in SR Linux output)
+- [FRR BGP manual, `neighbor PEER default-originate`](https://docs.frrouting.org/en/latest/bgp.html): advertised "irrespective of whether a default route exists in the BGP table"; route maps with match clauses make it conditional

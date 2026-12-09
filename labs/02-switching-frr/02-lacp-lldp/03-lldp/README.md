@@ -35,7 +35,8 @@ Chassis ID, Port ID, and Time to Live (TTL) — and end with Type 0 (End of LLDP
 
 ```figure
 type: stack
-title: LLDPDU TLV sequence (IEEE 802.1AB-2016 §8.2)
+title: LLDPDU TLV sequence
+note: "Layout from IEEE 802.1AB-2016 §8.2."
 layers:
   - {name: Chassis ID TLV, note: "Type 1 · mandatory", highlight: true, about: "Uniquely identifies the neighbour device (usually its base MAC)"}
   - {name: Port ID TLV, note: "Type 2 · mandatory", highlight: true, about: "Identifies the exact far-end port (ifname or port MAC)"}
@@ -47,7 +48,8 @@ layers:
 ```figure
 type: header
 width: 16
-title: LLDP TLV format (IEEE 802.1AB-2016 §8.4.1)
+title: LLDP TLV format
+note: "Layout from IEEE 802.1AB-2016 §8.4.1."
 fields:
   - {name: TLV Type, short: Type, bits: 7, highlight: true, about: "Identifies the TLV (0 = End, 1 = Chassis ID, 2 = Port ID, 3 = TTL, 4–8 = optional)"}
   - {name: TLV Information String Length, short: Length, bits: 9, about: "Length of the value field in bytes (0–511)"}

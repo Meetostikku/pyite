@@ -116,7 +116,7 @@ spf-wait     { spf-max-wait 10000 spf-initial-wait 1000  spf-second-wait 1000 }
 lsa-arrival 1000
 ```
 
-SR Linux waits **5,000 ms (5 seconds)** just to re-originate a changed LSA (`MinLSInterval`) and another **1,000 ms** before running SPF. FRR (`show ip ospf`) starts SPF immediately (`0 ms`), yet still defaults to a **5,000 ms** `LSA minimum interval`.
+SR Linux waits **5,000 ms (5 seconds)** just to re-originate a changed LSA (`MinLSInterval`) and another **1,000 ms** before running SPF. FRR (`show ip ospf`) starts SPF immediately (`0 ms`), yet still shows a **5,000 ms** `LSA minimum interval`, which FRR 10.4 applies only to opaque LSAs: its Router-LSAs go out as soon as they change (measured in `ospf-convergence-throttling-frr`).
 
 ```mermaid
 flowchart LR
@@ -199,7 +199,7 @@ show ip ospf
 
 ### What happened
 
-All four routers now react to a single topology change in `50 ms` instead of sitting idle for `1,000–5,000 ms`, while automatically backing off to `5,000 ms` if a link flaps continuously. Notice the platform difference: FRR's `timers throttle lsa all 50` sets a fixed minimum LSA generation interval (`50 ms`), whereas SR Linux's `lsa-generate` uses a full three-stage exponential backoff (`50 / 200 / 5000 ms`).
+All four routers now react to a single topology change in `50 ms` instead of sitting idle for `1,000–5,000 ms`, while automatically backing off to `5,000 ms` if a link flaps continuously. Notice the platform difference: FRR's `timers throttle lsa all 50` sets a fixed minimum LSA generation interval (`50 ms`, which FRR 10.4 checks only for opaque LSAs), whereas SR Linux's `lsa-generate` uses a full three-stage exponential backoff (`50 / 200 / 5000 ms`).
 
 Step through `r1`'s waits after Task 1 as the `r1`–`r2` link flaps:
 

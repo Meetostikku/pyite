@@ -151,6 +151,86 @@ eos:
   doc: https://www.arista.com/en/um-eos/eos-ethernet-vpn-evpn
 ```
 
+Before the task, `h1`'s ping to `192.168.10.1` got nothing back and its neighbor entry stayed `192.168.10.1 INCOMPLETE`: an IRB whose Layer 3 side belongs to no network instance doesn't answer ARP at all. After the task, the same ping works. Watch the three conversations on the `h1`–`leaf1` link, first as steps, then live while you ping again.
+
+```show
+title: "h1 meets its gateway, then asks for a subnet tenant-a doesn't know"
+text: Simulated, after Task 1. Values from a capture on h1's eth1; h1's MAC differs per run.
+simulate:
+  - caption: h1 doesn't know its gateway's MAC yet, so it broadcasts an ARP request for 192.168.10.1 on vlan10.
+    send:
+      - from: h1
+        to: leaf1
+        label: ARP who-has .10.1
+        color: "#e8590c"
+        pdu: {proto: ARP request, Source MAC: "aa:c1:ab:2d:e5:07", Destination MAC: "ff:ff:ff:ff:ff:ff", Sender IP: 192.168.10.10, Target IP: 192.168.10.1}
+        tag: [Target IP]
+  - caption: irb0.10 now has its Layer 3 side in tenant-a, so leaf1 answers with the anycast gateway MAC that every leaf shares.
+    send:
+      - from: leaf1
+        to: h1
+        label: ARP reply · gw MAC
+        color: "#c2255c"
+        pdu: {proto: ARP reply, Source MAC: "00:00:5e:00:01:01", Sender IP: 192.168.10.1, Sender MAC: "00:00:5e:00:01:01"}
+        new: [Sender MAC]
+        tag: [Sender MAC]
+  - caption: The echo request to 192.168.10.1 matches tenant-a's host route for the gateway's own address, so leaf1 answers it itself.
+    send:
+      - {from: h1, to: leaf1, label: "echo · dst .10.1", color: "#e8590c", pdu: {proto: ICMP Echo Request, Destination MAC: "00:00:5e:00:01:01", Source IP: 192.168.10.10, Destination IP: 192.168.10.1, TTL: 64}, tag: [Destination IP]}
+      - {from: leaf1, to: h1, label: "echo reply", color: "#c2255c", at: 0.8, pdu: {proto: ICMP Echo Reply, Source MAC: "00:00:5e:00:01:01", Source IP: 192.168.10.1, Destination IP: 192.168.10.10}, tag: [Source IP]}
+  - caption: h1 pings h2. The frame still goes to the gateway MAC, but tenant-a has no route for 192.168.20.20, so leaf1 returns Destination Unreachable, code 0 (net unreachable), carrying h1's original packet.
+    send:
+      - {from: h1, to: leaf1, label: "echo · dst .20.20", color: "#e8590c", pdu: {proto: ICMP Echo Request, Destination MAC: "00:00:5e:00:01:01", Source IP: 192.168.10.10, Destination IP: 192.168.20.20}, tag: [Destination IP]}
+      - {from: leaf1, to: h1, label: "net unreachable", color: "#c92a2a", at: 0.8, pdu: {proto: ICMP Dest Unreachable, Source IP: 192.168.10.1, Destination IP: 192.168.10.10, Type/Code: 3/0 net unreachable, Inside: "echo .10.10 → .20.20"}, new: [Type/Code], tag: [Type/Code]}
+```
+
+```show
+title: Watch h1's ARP and pings on the leaf1–h1 link
+text: Live. Run the h1 ping commands above while the card is active.
+live:
+  link: leaf1:e1-3
+  filter: icmp or arp
+```
+
+To see the same thing as text, capture on `h1` while you clear its neighbor entry and ping both addresses:
+
+```bash on:h1
+(timeout 4 tcpdump -lnni eth1 -e -v icmp or arp &) ; sleep 1
+ip neigh flush dev eth1
+ping -c1 -W1 192.168.10.1 ; ping -c1 -W1 192.168.20.20 ; sleep 3
+```
+
+```text
+aa:c1:ab:2d:e5:07 > ff:ff:ff:ff:ff:ff, ethertype ARP (0x0806), length 42: ... Request who-has 192.168.10.1 tell 192.168.10.10, length 28
+00:00:5e:00:01:01 > aa:c1:ab:2d:e5:07, ethertype ARP (0x0806), length 60: ... Reply 192.168.10.1 is-at 00:00:5e:00:01:01, length 46
+aa:c1:ab:2d:e5:07 > 00:00:5e:00:01:01, ethertype IPv4 (0x0800), length 98: (tos 0x0, ttl 64, id 38842, offset 0, flags [DF], proto ICMP (1), length 84)
+    192.168.10.10 > 192.168.10.1: ICMP echo request, id 2233, seq 1, length 64
+00:00:5e:00:01:01 > aa:c1:ab:2d:e5:07, ethertype IPv4 (0x0800), length 98: (tos 0x0, ttl 64, id 63412, offset 0, flags [none], proto ICMP (1), length 84)
+    192.168.10.1 > 192.168.10.10: ICMP echo reply, id 2233, seq 1, length 64
+aa:c1:ab:2d:e5:07 > 00:00:5e:00:01:01, ethertype IPv4 (0x0800), length 98: (tos 0x0, ttl 64, id 47933, offset 0, flags [DF], proto ICMP (1), length 84)
+    192.168.10.10 > 192.168.20.20: ICMP echo request, id 2234, seq 1, length 64
+00:00:5e:00:01:01 > aa:c1:ab:2d:e5:07, ethertype IPv4 (0x0800), length 126: (tos 0x0, ttl 64, id 3, offset 0, flags [none], proto ICMP (1), length 112)
+    192.168.10.1 > 192.168.10.10: ICMP net 192.168.20.20 unreachable, length 92
+	(tos 0x0, ttl 64, id 47933, offset 0, flags [DF], proto ICMP (1), length 84)
+    192.168.10.10 > 192.168.20.20: ICMP echo request, id 2234, seq 1, length 64
+```
+
+Three details in that last error are worth a closer look:
+
+- **The source is `192.168.10.1`.** A router sends an ICMP error from an address of the interface it leaves by (RFC 1812 §4.3.2.4), here `irb0.10`, the gateway `h1` already knows.
+- **It carries `h1`'s whole request.** The indented lines are the original packet, same `id 47933`. The original ICMP specification asked for the IP header plus the first 64 bits of data (RFC 792); RFC 1812 §4.3.2.3 says a router SHOULD return as much of the original as fits in 576 bytes, and `leaf1` returns all 84 bytes (20 + 8 + 84 = the 112-byte error).
+- **The code is "net unreachable"**, code 0: `leaf1` has no route at all for the destination's network inside `tenant-a`. It does not try the `default` table, which does have routes, because a lookup for a packet that arrived on `irb0.10` only ever happens in `tenant-a`.
+
+On `leaf1`, the same isolation shows in the ARP table: `h1`'s entry lives on `irb0.10`, inside the tenant.
+
+```on:leaf1
+show arpnd arp-entries interface irb0
+```
+
+```text
+| irb0               |                 10 |   192.168.10.10 |            dynamic | AA:C1:AB:2D:E5:07                     | 3 hours from now   |
+```
+
 ### What happened
 
 Binding `irb0.10` to `ip-vrf tenant-a` turned the IRB interface into a working gateway. `h1` resolved `192.168.10.1` to `leaf1`'s anycast MAC address (`00:00:5e:00:01:01`) and received replies, while the `default` underlay table stayed untouched. Still, `leaf1`'s `tenant-a` table holds only `192.168.10.0/24` and its two host routes—it knows nothing about `192.168.20.0/24` on `leaf2`.

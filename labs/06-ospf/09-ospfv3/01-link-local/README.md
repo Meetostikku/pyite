@@ -22,7 +22,8 @@ In OSPFv3, routers talk strictly **per link** using IPv6 **link-local addresses*
 
 ```figure
 type: header
-title: OSPFv3 common header (RFC 5340 Appendix A.3.1)
+title: OSPFv3 common header
+note: "Layout from RFC 5340 Appendix A.3.1."
 fields:
   - {name: Version, bits: 8, value: 3, about: "OSPF version; 2 is OSPFv2"}
   - {name: Type, bits: 8, about: "Packet type: 1 Hello, 2 Database Description, 3 Link State Request, 4 Link State Update, 5 Link State Acknowledgment"}

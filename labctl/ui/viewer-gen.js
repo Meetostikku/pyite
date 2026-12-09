@@ -50,7 +50,7 @@ function genPicker() {
   return `<label class="vs-h" for="vFlow">Flow</label>
     <div class="row gen-row"><select id="vFlow">${f ? "" : `<option value="" selected>Pick a flow…</option>`}
       ${mine ? `<optgroup label="This lab's flows">${mine}</optgroup>` : ""}${cap}</select>
-      ${running ? `<button id="vGenLook" title="Look at the links again: the flows the capture sees now">⟳</button>` : ""}</div>${note ? `<div>${note}</div>` : ""}`;
+      ${running ? `<button id="vGenLook" aria-label="Look at the links again: the flows the capture sees now" data-tip>⟳</button>` : ""}</div>${note ? `<div>${note}</div>` : ""}`;
 }
 
 // under the summary: what a generated flow is, and its YAML for lab.yaml

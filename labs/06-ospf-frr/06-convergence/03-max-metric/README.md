@@ -37,7 +37,7 @@ Step through what changes inside `r2`'s Router-LSA when the switch is turned on:
 ```show
 title: Transit links go to 65535, stub links stay put
 text: r2's Router-LSA has two point-to-point links (r1, r4) and three stub links. The operator turns on max-metric router-lsa administrative.
-simplifies: The sequence numbers are made up; the r1-side and r4-side floods are shown together.
+simplifies: The r1-side and r4-side floods are shown together; the sequence number is from one run.
 tables:
   "r2's Router-LSA links":
     columns: [link, type, metric]
@@ -51,18 +51,34 @@ simulate:
   - caption: r2 rewrites its own Router-LSA. Only the two point-to-point links, the ones other routers cross to go through r2, jump to 65535 (MaxLinkMetric, the largest 16-bit link metric).
     tables: {"r2's Router-LSA links": {set: [[r1 10.255.0.1, point-to-point, 65535], [r4 10.255.0.4, point-to-point, 65535]]}}
     ports: {r2:eth1: {text: max-metric, tone: warn}, r2:eth2: {text: max-metric, tone: warn}}
-  - caption: It floods the new copy with a higher sequence number. Nothing else changes; the adjacencies stay Full and r2 keeps forwarding.
+  - caption: It floods the new copy with the next sequence number (0x80000007 became 0x80000008 in one run). Nothing else changes; the adjacencies stay Full and r2 keeps forwarding.
     send:
       - from: r2
         to: r1
         label: "LSU · r2 Router-LSA"
         color: "#2b8a3e"
-        pdu: {proto: OSPF LS Update, Router ID: 10.255.0.2, LSA: Router-LSA 10.255.0.2, Seq: "0x80000007", P2P metric: 65535, Stub metric: unchanged}
+        pdu: {proto: OSPF LS Update, Router ID: 10.255.0.2, LSA: Router-LSA 10.255.0.2, Seq: "0x80000008", P2P metric: 65535, Stub metric: unchanged}
         new: [Seq, P2P metric]
         tag: [P2P metric]
       - {from: r2, to: r4, label: "LSU · r2 Router-LSA", color: "#2b8a3e", pdu: {proto: OSPF LS Update, LSA: Router-LSA 10.255.0.2, P2P metric: 65535}, tag: [P2P metric]}
   - caption: The stub links, including the loopback 10.255.0.2/32 at cost 0, are left alone.
 ```
+
+Each of those links is a 12-byte record inside the Router-LSA (RFC 2328 §A.4.2). This is the record for the link to `r1`, decoded from the Link State Update (LSU) `r2` sent in one run. Only the last two bytes changed:
+
+```figure
+type: header
+title: One link record in r2's Router-LSA during the drain
+note: "Layout from RFC 2328 A.4.2."
+fields:
+  - {name: Link ID, bits: 32, value: 10.255.0.1, about: "For a point-to-point link: the neighbor's Router ID"}
+  - {name: Link Data, bits: 32, value: 10.0.1.1, about: "For a point-to-point link: r2's own interface address"}
+  - {name: Type, bits: 8, value: 1, about: "1 point-to-point, 2 transit network, 3 stub network, 4 virtual link"}
+  - {name: "# TOS", bits: 8, value: 0, short: TOS, about: "Number of extra Type of Service metrics: always 0 today"}
+  - {name: Metric, bits: 16, value: "0xffff (65535)", highlight: true, about: "The link's cost; MaxLinkMetric during the drain, 10 before it"}
+```
+
+The metric field is 16 bits, so `0xffff` is the largest cost a router link can carry. The `Type` byte is what RFC 6987 keys on: every record whose type is not `3` (stub) gets `0xffff`; the type-3 records for the two `/31`s and the loopback keep `10`, `10` and `0`.
 
 <details class="deeper"><summary>Going deeper: what RFC 6987 actually says, and what it can't do</summary>
 
@@ -70,7 +86,9 @@ RFC 6987 §2 sets two goals: make other routers route around the stub router, an
 
 Because `65535` is only a large cost, the router stays usable as a last resort, which the next card shows. RFC 8770 adds a stronger option for OSPFv2, the Router-LSA **H-bit**: an H-bit router must not be used for transit at all, and the bit takes effect only when every router in the area announces support for it. For OSPFv3, RFC 6987 §2.1 points to the Router-LSA's R-bit as a similar control.
 
-The drain moves traffic while `r2` still forwards, so no packets are lost to a dead link. Packets can still be lost for a moment while routers recompute at slightly different times (micro-loops, RFC 5715); this lab's runs show whether any probes were lost here.
+The drain moves traffic while `r2` still forwards, so no packets are lost to a dead link. Packets can still be lost for a moment while routers recompute at slightly different times (micro-loops, RFC 5715); in one run of this lab a ping at five packets a second lost none of its packets across the drain (Task 1).
+
+Two more details from the RFCs. First, very old OSPF routers (RFC 1247) discarded link records with cost `0xffff` instead of using them; RFC 6987 §4 notes that mixing them with modern ones causes no loops, only a difference in the last-resort case. Second, `0xffff` does nothing for a stub router's own **Type 2** external routes, because a Type 2 external metric counts before the path cost. RFC 8770 §6 therefore updates RFC 6987: a stub router advertises the Type 2 metric of its self-originated external LSAs as `LSInfinity - 1`.
 
 </details>
 
@@ -78,7 +96,7 @@ The drain moves traffic while `r2` still forwards, so no packets are lost to a d
 
 Think of putting a *"Local Traffic Only — Through Traffic Use Detour"* sign at the edge of town. From `r1`, any **through** traffic to `r4` via `r2` must cross `r2`'s outgoing `65535` transit link (`10 + 65535 = 65545`), so `r1` shifts `h1 ↔ h2` onto the south path (`20 + 20 = 40`). Meanwhile, Secure Shell (SSH) or ping to `r2`'s own loopback (`10.255.0.2/32`) enters `r2` via `r1`'s cost-`10` link and attaches to `r2`'s stub loopback (`0`) — total cost **`10`**, never touching a `65535` link!
 
-Notice the key distinction from **`LSInfinity` (`0xffffff`, `16,777,215`)** used in 24-bit summary and external LSAs (which marks a prefix unreachable): `MaxLinkMetric` (`65535`) is **still usable as a last resort** if the south path fails during maintenance. Operators also pair this mechanism with boot-time timers (`max-metric router-lsa on-startup` in FRR) so a rebooting core router avoids attracting transit traffic until Border Gateway Protocol (BGP) has finished converging.
+Notice the key distinction from **`LSInfinity` (`0xffffff`, `16,777,215`)** used in 24-bit summary and external LSAs (which marks a prefix unreachable): `MaxLinkMetric` (`65535`) is **still usable as a last resort** if the south path fails during maintenance. Operators also pair this mechanism with a boot-time timer (`max-metric router-lsa on-startup` in FRR), so a rebooting core router stays out of the transit path for a set time, ideally long enough for Border Gateway Protocol (BGP) to converge (see the fold below).
 
 Step through the "last resort" case: the south path fails while `r2` is still draining:
 
@@ -109,9 +127,11 @@ In `show ip ospf database router 10.255.0.2`, compare the two link types inside 
 
 ## Graceful maintenance with stub-router `max-metric`
 
-<details class="deeper"><summary>Going deeper: RFC 6987 on startup and after BGP</summary>
+<details class="deeper"><summary>Going deeper: max-metric at boot and before a shutdown</summary>
 
-When a core router reboots, OSPF often converges seconds before Border Gateway Protocol (BGP) finishes receiving its full routing table — causing OSPF to attract transit traffic into a router whose BGP table is still empty (a classic transit black hole). FRR solves this with boot-time stub-router advertisement: `max-metric router-lsa on-startup <seconds>` advertises `65535` automatically for that long after `ospfd` starts, and `max-metric router-lsa on-shutdown <seconds>` drains the router before a planned stop. Other vendors offer similar boot-time options; check their documentation for the exact form.
+A router that has just booted can be a bad transit hop even with all its adjacencies `Full`. If it also runs Border Gateway Protocol (BGP), its BGP table may still be filling, and traffic routed through it towards destinations learned by BGP has nowhere to go yet. The cure is to advertise itself as a stub for a while after it starts.
+
+FRR's `max-metric router-lsa on-startup <5-86400>` does that for a fixed number of seconds after `ospfd` starts, and `max-metric router-lsa on-shutdown <5-100>` drains the router for a few seconds before `ospfd` stops (FRR 10.4 OSPFv2 documentation). The FRR timer is not tied to BGP: set it longer than your BGP convergence takes.
 
 </details>
 
@@ -128,7 +148,7 @@ simulate:
     send:
       - {from: r2, to: r1, label: "Router-LSA (transit cost 65535)", color: "#2b8a3e", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.2, LSA: Router-LSA 10.255.0.2, P2P metric: 65535, Stub metric: unchanged}, tag: [P2P metric]}
       - {from: r2, to: r4, label: "Router-LSA (transit cost 65535)", color: "#2b8a3e", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.2, LSA: Router-LSA 10.255.0.2, P2P metric: 65535, Stub metric: unchanged}, tag: [P2P metric]}
-  - caption: "r1 runs SPF. Through r2, h2's subnet now costs 10 + 65535 + 10 = 65555; through r3 it costs 50. The south path wins, and h1's traffic drains off r2 without a single lost packet."
+  - caption: "r1 runs SPF. Through r2, h2's subnet now costs 10 + 65535 + 10 = 65555; through r3 it costs 50. The south path wins, and h1's traffic drains off r2 while r2 keeps forwarding, so nothing is sent into a dead link."
     send:
       - {path: [h1, r1, r3, r4, h2], label: "h1 → h2 drains via r3 (cost 50)", color: "#e8590c"}
 ```
@@ -209,11 +229,64 @@ In `show ip ospf database router 10.255.0.2`, notice `65535` on both point-to-po
 
 Run **Traceroute h1 → h2** and **Ping h1 → r2 loopback (10.255.0.2)** in the **Tests** panel.
 
+### What one run showed
+
+A capture on the `r1`–`r2` link (`proto ospf`) at the moment of the change held one LSU from `r2` and, a second later, `r1`'s Link State Acknowledgment. The LSU, decoded by `tcpdump -vv`:
+
+```text
+10.0.1.1 > 224.0.0.5: OSPFv2, LS-Update, length 112
+  Advertising Router 10.255.0.2, seq 0x80000008, age 1s, length 64
+    Router LSA (1), LSA-ID: 10.255.0.2
+      Stub Network: 10.255.0.2, Mask: 255.255.255.255
+        topology default (0), metric 0
+      Neighbor Router-ID: 10.255.0.1, Interface Address: 10.0.1.1
+        topology default (0), metric 65535
+      Stub Network: 10.0.1.0, Mask: 255.255.255.254
+        topology default (0), metric 10
+      Neighbor Router-ID: 10.255.0.4, Interface Address: 10.0.3.0
+        topology default (0), metric 65535
+      Stub Network: 10.0.3.0, Mask: 255.255.255.254
+        topology default (0), metric 10
+```
+
+(Some header lines cut; the sequence number depends on how often `r2` has re-originated its LSA, and the link order can differ between runs.)
+A ping from `h1` to `h2` running through the change, five packets a second, reported `40 packets transmitted, 40 received, 0% packet loss`. `r1`'s routes afterwards:
+
+```text
+r1# show ip route 192.168.2.0/24
+  Known via "ospf", distance 110, metric 50, best
+  * 10.0.2.1, via eth3, weight 1
+r1# show ip route 10.255.0.2/32
+  Known via "ospf", distance 110, metric 10, best
+  * 10.0.1.1, via eth2, weight 1
+```
+
+Before Task 1 the first route read `metric 30` via `10.0.1.1`. `show ip ospf route` on `r1` also lists `10.0.3.0/31 [20] via 10.0.1.1`: the `r2`–`r4` link's own subnet is a stub link of `r2`, so it is still reached through `r2` at `10 + 10`.
+
+The traceroute now goes south:
+
+```text
+traceroute to 192.168.2.10 (192.168.2.10), 30 hops max, 60 byte packets
+ 1  192.168.1.1  0.474 ms
+ 2  10.0.2.1  0.050 ms
+ 3  10.0.4.1  0.027 ms
+ 4  192.168.2.10  0.028 ms
+```
+
+**What if the south path fails during the drain?** Right-click the `r3`–`r4` link and choose **Take link down**, then check `r1`'s route again:
+
+```on:r1
+show ip route 192.168.2.0/24
+```
+
+In our run the route moved back to `10.0.1.1` at metric `65555` (`10 + 65535 + 10`), and `h1` still reached `h2` through `r2`: the last resort the cards above described. Bring the link back up; the route returns to the south path at `50`.
+
+
 ### What happened
 
 Because `r2` flooded its new Router-LSA while all adjacencies stayed `Full`, `r1` and `r4` shifted `h1 ↔ h2` onto the south path (`10.0.2.1` / `10.0.4.1`, cost `40` to `r4`) while `r2` kept forwarding, so no traffic was sent into a dead link.
 
-`show ip route 192.168.2.0/24` on `r1` now reads `metric 50` via `10.0.2.1`: the south path's `40` plus `r4`'s `10` for the `h2` subnet. Meanwhile, `r2`'s stub loopback `10.255.0.2/32` stayed at cost `0`, so `r1` reached `r2` directly at total cost `10` (`r1 → r2`). If the south path ever failed during maintenance, `r1` could even still fall back across `r2` at cost `65545` as a last resort.
+`show ip route 192.168.2.0/24` on `r1` now reads `metric 50` via `10.0.2.1`: the south path's `40` plus `r4`'s `10` for the `h2` subnet. Meanwhile, `r2`'s stub loopback `10.255.0.2/32` stayed at cost `0`, so `r1` reached `r2` directly at total cost `10` (`r1 → r2`). If the south path ever failed during maintenance, `r1` could still fall back across `r2` as a last resort, at `65545` to `r4` and `65555` to the `h2` subnet, as the what-if above showed.
 
 Step through the drain on `r1`'s routing table, and the rollback:
 
@@ -297,12 +370,16 @@ labctl check ospf-convergence-max-metric-frr
 ## Further consideration
 
 1. Why does RFC 6987 use 16-bit `MaxLinkMetric` (`65535`) for transit links instead of simply removing the transit links from the Router-LSA?
-2. How does `max-metric router-lsa on-startup` prevent a BGP transit black hole after a core router reboots?
+2. `max-metric router-lsa on-startup` uses a fixed timer, not a signal from BGP. How would you choose its length for a core router that carries a full Internet table, and what goes wrong if it is too short?
 
 ## Reference
 
 - [RFC 6987](https://www.rfc-editor.org/rfc/rfc6987): OSPF Stub Router Advertisement (`0xffff` / `65535` transit link metric)
 - [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/latest/ospfd.html): `max-metric router-lsa`
 - [RFC 6987 §2–§3](https://www.rfc-editor.org/rfc/rfc6987#section-2): non-stub links at MaxLinkMetric; OSPFv3 R-bit alternative
-- [RFC 8770](https://www.rfc-editor.org/rfc/rfc8770): Host Router (H-bit) support for OSPFv2
+- [RFC 6987 §4](https://www.rfc-editor.org/rfc/rfc6987#section-4): RFC 1247 routers discard MaxLinkMetric links
+- [RFC 8770 §5, §6](https://www.rfc-editor.org/rfc/rfc8770#section-6): Host Router (H-bit) for OSPFv2, only when every router supports it; Type 2 external metric LSInfinity - 1
+- [RFC 2328 §A.4.2](https://www.rfc-editor.org/rfc/rfc2328#appendix-A.4.2): Router-LSA link record (Link ID, Link Data, Type, metric)
+- [FRR 10.4 OSPFv2: max-metric](https://docs.frrouting.org/en/stable-10.4/ospfd.html): `administrative`, `on-startup (5-86400)`, `on-shutdown (5-100)`
+- Live output from this lab (Dec 2026): `r2`'s LSU and `r1`'s acknowledgment, `r1`'s routes before and after, the lossless ping, the traceroute, and the `r3`–`r4` failure during the drain
 - [RFC 5715](https://www.rfc-editor.org/rfc/rfc5715): micro-loops during convergence

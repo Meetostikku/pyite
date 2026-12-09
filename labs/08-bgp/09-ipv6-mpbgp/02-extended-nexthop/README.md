@@ -177,6 +177,39 @@ simulate:
 
 `r1` and `r2` reset their single IPv6 Transmission Control Protocol (TCP) session to renegotiate `OPEN` with Capability 5 (`EXT_NH_ENCODING`) and `(AFI=1, SAFI=1)`. Both IPv6 and IPv4 unicast routes now ride over that one IPv6 BGP session, and `r1` advertised `192.168.1.0/24` with its IPv6 link address `2001:db8:0:1::`.
 
+**The resets, measured.** We captured `r2`'s `eth1` while applying Task 1. The session went down twice. Committing on `r1` made `r1` send a `NOTIFICATION`, Cease, subcode 6 "Other Configuration Change" (RFC 4486 §3), and open again with a 63-byte `OPEN` that now listed IPv4 unicast and capability 5. `r2`, not yet configured, answered with its old 99-byte `OPEN`; when `r2`'s own configuration landed a moment later, `r2` sent the same Cease subcode 6 and reopened with a 133-byte `OPEN` carrying IPv4 unicast and capability 5 too. In both `OPEN` messages capability 5 has length 6 and one tuple, `00 01 00 01 00 02`: IPv4 (Address Family Identifier, AFI, 1), unicast (Subsequent Address Family Identifier, SAFI, 1), next hop IPv6 (AFI 2). `r1`'s `received-capabilities` afterwards reads `ROUTE_REFRESH`, `EXT_NH_ENCODING`, `4-OCTET_ASN`, `MP_BGP`, `GRACEFUL_RESTART`, `ADD_PATH`.
+
+**r1's `UPDATE`.** Five seconds after the reopen, `r1` sent its IPv4 route, a 65-byte `UPDATE` with no NEXT_HOP attribute and nothing in the classic NLRI field; everything sits in `MP_REACH_NLRI`:
+
+```figure
+type: header
+title: "MP_REACH_NLRI in r1's UPDATE, as captured on r2's eth1"
+note: "Layout from RFC 4760 §3 and RFC 8950 §3."
+fields:
+  - {name: Address Family Identifier, short: AFI, bits: 16, value: "1 (IPv4)", highlight: true, about: "The family of the routes, not of the next hop"}
+  - {name: Subsequent AFI, short: SAFI, bits: 8, value: "1 (unicast)"}
+  - {name: Length of Next Hop, short: NH Len, bits: 8, value: 16, highlight: true, about: "16 means one IPv6 global address; 32 would add a link-local"}
+  - {name: Next Hop, bits: 128, value: "2001:db8:0:1::", highlight: true, about: "r1's own address on the link"}
+  - {name: Reserved, bits: 8, value: 0}
+  - {name: NLRI, bits: 32, value: "/24 192.168.1", about: "One length byte, then 3 prefix bytes"}
+```
+
+The attribute is 25 bytes long: 2 + 1 + 1 + 16 + 1 + 4. `r2` then advertised `192.168.1.0/24` back to `r1` (AS path `65002 65001`), and FRR used the other form: next-hop length 32, its global `2001:db8:0:1::1` followed by its link-local `fe80::a8c1:abff:fe66:83db`. RFC 8950 §3 allows both lengths. `r1` doesn't install that copy: its import policy accepts only `192.168.2.0/24`, and the AS path holds its own AS.
+
+**r2's forwarding.** In the Linux kernel on `r2` the route reads `192.168.1.0/24 nhid 23 via inet6 2001:db8:0:1:: dev eth1 proto bgp metric 20`: an IPv4 route whose gateway is an IPv6 address. A ping from `r2` to `192.168.1.10`, captured on `eth1` after flushing `r2`'s neighbor table, shows the whole mechanism in three frames: a Neighbor Solicitation for `2001:db8:0:1::`, `r1`'s Neighbor Advertisement with MAC `1a:2b:02:ff:00:01`, then the echo request in an ordinary Ethernet frame, EtherType `0x0800`, destination MAC `1a:2b:02:ff:00:01`, source address `10.255.0.2`. No ARP at all. (That echo gets no reply, because nothing in this step advertises `r2`'s loopback `10.255.0.2` to `r1`; `h1`'s IPv4 traffic only gets a full path once IPv4 is carried end to end.) On `r1`, `show interface ethernet-1/1.0 detail` shows what makes the packet acceptable: `IPv4 addr: 10.255.0.1 (unnumbered, using system0.0)`.
+
+**A side effect of FRR's Extended Next Hop.** The same capture shows `r2` sending ICMPv6 Router Advertisements on `eth1`, and `show interface eth1` on `r2` reports `ND router advertisements are sent every 10 seconds`. FRR does this on purpose: for a peer with the Extended Next Hop capability, `bgpd` asks zebra to start Router Advertisements on the interfaces toward it (`bgp_zebra_initiate_radv()` in `bgp_zebra.c`, interval `BGP_UNNUM_DEFAULT_RA_INTERVAL`, 10 seconds), which is how BGP unnumbered peers learn each other's link-local addresses. `no bgp ipv6-auto-ra` turns it off (`bgp_vty.c`).
+
+```show
+title: The BGP session on r1–r2
+text: Live. Keep this card active while you apply Task 1; the Cease NOTIFICATIONs, the new OPENs with capability 5 and the MP_REACH_NLRI updates cross here.
+live:
+  link: r2:eth1
+  filter: tcp port 179
+  label: BGP
+  color: "#1c7ed6"
+```
+
 <details class="deeper"><summary>Going deeper: RFC 8950 Capability Code 5 and vendor differences</summary>
 
 In `OPEN`, peers advertise Extended Next Hop Encoding (Capability Code `5`) mapping `(NLRI AFI=1, SAFI=1)` → `(Next Hop AFI=2)`. Once negotiated, IPv4 prefixes travel inside `MP_REACH_NLRI (AFI=1, SAFI=1)` with a 16- or 32-octet IPv6 next hop.
@@ -250,6 +283,7 @@ labctl check bgp-ipv6-mpbgp-extended-nexthop
 
 - Carrying both IPv4 and IPv6 over one BGP session creates fate sharing: a single session reset, max-prefix trip, or TCP attack knocks down both address families at once.
 - Because IPv4 forwarding now relies on IPv6 ND to resolve next-hop MAC addresses, an on-link IPv6 ND spoofing attack can hijack IPv4 transit traffic too.
+- FRR starts sending Router Advertisements toward an Extended Next Hop peer (measured on `r2`'s `eth1`); on a link where hosts could listen, that is a router announcing itself. `no bgp ipv6-auto-ra` stops it where it isn't wanted.
 - Notice it: inspect IPv4-over-IPv6 capabilities with `info from state network-instance default protocols bgp neighbor 2001:db8:0:1::1 received-capabilities`.
 - Stop it: apply per-AFI max-prefix limits, harden the single TCP session (`inet-session-hardening`), and secure transit links against Layer 2 ND spoofing.
 
@@ -265,5 +299,9 @@ labctl check bgp-ipv6-mpbgp-extended-nexthop
 - [Nokia SR Linux 25.10 BGP Documentation](https://documentation.nokia.com/srlinux/): `advertise-ipv6-next-hops`, `receive-ipv6-next-hops`, `ipv4 unnumbered`
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `capability extended-nexthop`
 - [RFC 2545 §3](https://www.rfc-editor.org/rfc/rfc2545#section-3): IPv6 global and link-local next hops
-- [RFC 8950 §4](https://www.rfc-editor.org/rfc/rfc8950#section-4): Extended Next Hop capability
+- [RFC 8950 §3, §4](https://www.rfc-editor.org/rfc/rfc8950#section-3): IPv4 NLRI with a 16- or 32-byte IPv6 next hop; the Extended Next Hop capability
+- [RFC 4760 §3](https://www.rfc-editor.org/rfc/rfc4760#section-3): MP_REACH_NLRI layout (the figure)
+- [RFC 4486 §3](https://www.rfc-editor.org/rfc/rfc4486#section-3): Cease subcode 6, Other Configuration Change
+- [FRR 10.4 source, bgpd/bgp_zebra.c and bgpd.h](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_zebra.c): `bgp_zebra_initiate_radv()` starts Router Advertisements for Extended Next Hop peers, `BGP_UNNUM_DEFAULT_RA_INTERVAL` 10; `bgp_vty.c`: `[no] bgp ipv6-auto-ra`
+- Live output from this lab (SR Linux 25.10.1, FRR 10.4.1): BGP capture on `r2` `eth1` during Task 1, `received-capabilities` on `r1`, `ip route` and a ping capture on `r2`, `show interface eth1` on `r2`, `show interface ethernet-1/1.0 detail` on `r1`
 - [FRR BGP documentation](https://docs.frrouting.org/en/latest/bgp.html) and [FRR route-map documentation, `set ipv6 next-hop prefer-global`](https://docs.frrouting.org/en/latest/routemap.html): link-local installed by default, route-map override

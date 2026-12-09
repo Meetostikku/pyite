@@ -39,7 +39,8 @@ User Datagram Protocol header). Every ICMP message begins with a 4-byte common h
 
 ```figure
 type: header
-title: ICMP message (RFC 792)
+title: ICMP message
+note: "Layout from RFC 792."
 fields:
   - {name: Type, bits: 8, highlight: true, about: "Kind of message: 8 Echo Request, 0 Echo Reply, 3 Unreachable, 11 Time Exceeded"}
   - {name: Code, bits: 8, highlight: true, about: "Reason within the type"}
@@ -783,6 +784,35 @@ look as if it reached a host with nothing listening. `--reject-with icmp-admin-p
 code 13 instead, which is clearer for whoever is tracing.
 
 </details>
+
+## Explore: ping and traceroute as a ladder
+
+You read every probe and answer from text output. The lab also records every link at once, and the
+viewer draws each ping and each traceroute as a ladder, one lane per node. On the lab page, click
+**⛶ Open the viewer**; it opens on its **Experiments** tab.
+
+1. Trace the server, then ping it:
+
+   ```bash on:client
+   traceroute -n 192.168.2.10; ping -c3 192.168.2.10
+   ```
+
+2. Pick **traceroute client → server**. The lanes are `client`, then each router in the order of the TTL
+   it answered for, then `server`. Each blue arrow is a probe, drawn to the node where its TTL ran out;
+   each green arrow is that node's answer. Three probes per TTL leave at once, so they cross: in our runs
+   `r2` and `r3` answered first, and `r1` (SR Linux) last, about a millisecond after its probes.
+3. Click a probe with TTL 3, then `r3`'s answer to it. The probe was recorded on 3 links (`client`–`r1`,
+   `r1`–`r2`, `r2`–`r3`); the answer on 2 (`r1`–`r3`, `client`–`r1`). That is Part 3's way back, for one
+   packet: the answer's source, 10.0.3.1, is `r3`'s address on the `r1`–`r3` link.
+4. The pills count **probes past the destination**: probes with a TTL larger than the path, sent before
+   the first answer from `server` came back. In both of our runs `server` answered exactly 6 probes and
+   then no more, Linux's burst of ICMP errors before its rate limit (Part 3). traceroute has stopped by then.
+5. Pick **ping client → server**: request and reply per sequence number, and the round trip measured on
+   `client`'s link (366 µs in our run; it varies from run to run). Then ping the unplugged printer,
+   `ping -c1 192.168.2.99`: its ladder ends at `r3`, which sent **host unreachable** about 3 s later (3.07
+   s in both of our runs), the time it spent asking for 192.168.2.99 with ARP (Part 4).
+
+Click any message for its fields and what it does; **Full decode** shows it as Wireshark decodes it.
 
 ## Implementation notes
 

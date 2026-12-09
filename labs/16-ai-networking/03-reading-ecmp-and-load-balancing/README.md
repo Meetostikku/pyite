@@ -396,6 +396,40 @@ choices:
     why: "That fixes polarization of static hashing; spraying doesn't rely on a hash."
 ```
 
+## Seen in a running lab
+
+The lab `ai-ecmp-elephant-flows` asks Linux which spine it would pick for four flows that differ
+only in their TCP source port. `ip route get` runs the same lookup a forwarded packet would get
+(`iif eth5` makes it a packet arriving from `gpu1`, not one `leaf1` sends itself). With the
+kernel's default hash policy, `net.ipv4.fib_multipath_hash_policy = 0`, the ports are ignored:
+
+```text
+net.ipv4.fib_multipath_hash_policy = 0
+192.168.2.10 from 192.168.1.10 via 10.0.1.1 dev eth1 
+    cache iif eth5 
+192.168.2.10 from 192.168.1.10 via 10.0.1.1 dev eth1 
+    cache iif eth5 
+192.168.2.10 from 192.168.1.10 via 10.0.1.1 dev eth1 
+    cache iif eth5 
+192.168.2.10 from 192.168.1.10 via 10.0.1.1 dev eth1 
+    cache iif eth5 
+```
+
+Every flow lands on `spine1`: that is Layer 3 hashing. After switching to policy 1 (the 5-tuple)
+and letting the Border Gateway Protocol (BGP) install all four spines, twelve source ports spread like this in one run:
+
+```text
+      2 10.0.1.1
+      3 10.0.2.1
+      6 10.0.3.1
+      1 10.0.4.1
+```
+
+Twelve flows over four uplinks would be three each if hashing were perfectly even; the run gave
+six to one spine and one to another. That is the elephant-flow problem in miniature: with few
+flows, a fair hash still produces an unfair split. The exact counts change with the kernel's hash
+seed, so your run will differ.
+
 ## What goes wrong and how you'd see it
 
 - **L3-only hashing left enabled:** Parallel streams between the same pair of GPU IPs all hit a single spine uplink. Route-lookup probes with varying TCP source ports all return the exact same `via` nexthop, and one spine uplink counter climbs while the others stay at zero.
@@ -451,7 +485,7 @@ choices:
 ## Where you'll see this
 
 - `ai-ecmp-elephant-flows`: watch L3 hashing collapse parallel GPU flows onto one spine, enable 5-tuple hashing, unlock 4 spines with `multipath-relax`, and observe real elephant collisions.
-- `ai-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `ai-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 

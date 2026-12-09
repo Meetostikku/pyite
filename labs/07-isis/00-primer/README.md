@@ -153,8 +153,8 @@ Put together: `49.0001.1921.6800.1001.00`. A common habit is to build the system
 router's loopback address: 192.168.0.1 becomes 192.168.000.001, regrouped as 1921.6800.0001.
 
 The NET is like a postal address: the area is the town, the system ID is the house. Two routers with
-the **same system ID** confuse every other router's map, which is why a duplicate is one of the
-troubleshooting lab's faults.
+the **same system ID** confuse every other router's map, which is why every router in the domain
+needs its own.
 
 <details class="deeper"><summary>Going deeper: how long a NET can be, and why a router can have three</summary>
 
@@ -794,6 +794,43 @@ choices:
     why: "There's no way to reach r2's own address without arriving at r2; SPF still uses the direct link."
 ```
 
+## Seen in a running lab
+
+In `isis-fundamentals-lsps-flooding-spf`, after Task 1 brings `r4` up, FRR router `r2` has two
+neighbors (`r1`, SR Linux, and `r4`, FRR) and the whole Level 2 map:
+
+```text
+r2# show isis neighbor
+Area core:
+ System Id           Interface   L  State         Holdtime SNPA
+ r1                  eth1        2  Up            20       2020.2020.2020
+ r4                  eth2        2  Up            30       2020.2020.2020
+```
+
+Neighbors are listed by name, not address: the System ID from each router's NET, shown as the
+hostname the router advertises. `L 2` is the level and `Up` the end of the three-way handshake.
+`Holdtime` counts down the seconds left before the neighbor is dropped and starts again with each
+Hello. These links are point-to-point, which have no MAC-address neighbor to record, so the SNPA
+(Subnetwork Point of Attachment, the Layer 2 address) column holds FRR's placeholder
+`2020.2020.2020`: six bytes of `0x20`, the code for a space character.
+
+```text
+r2# show isis database
+Area core:
+IS-IS Level-2 link-state database:
+LSP ID                  PduLen  SeqNumber   Chksum  Holdtime  ATT/P/OL
+r1.00-00                  134   0x00000003  0x5b6b    1157    0/0/0
+r2.00-00             *    112   0x00000002  0x2d42    1176    0/0/0
+r3.00-00                  134   0x00000003  0xdfd1    1158    0/0/0
+r4.00-00                  112   0x00000002  0x75ea    1154    0/0/0
+    4 LSPs
+```
+
+One LSP per router, the `*` marking r2's own. The LSP ID is the System ID, a pseudonode byte (`00`:
+a real router) and a fragment number (`-00`). `Holdtime` here is the remaining lifetime, counting
+down from 1200 s. `ATT/P/OL` are the attached, partition-repair and overload bits, all clear in a
+single-level network that is not in maintenance.
+
 ## Check your understanding
 
 1. A router's NET is `49.0002.1921.6800.0007.00`. What's its area, and what's its system ID?
@@ -853,4 +890,5 @@ Five concept lessons go deeper on each cluster right before the labs that use th
 - [RFC 5305 §3, §4](https://www.rfc-editor.org/rfc/rfc5305): IS-IS Extensions for Traffic Engineering
 - [FRR isisd source, isis_constants.h](https://github.com/FRRouting/frr/blob/master/isisd/isis_constants.h): FRR defaults such as MaxAge 1200 s, ZeroAgeLifetime 60 s, LSP refresh 900 s, Hello 3 s × 10, priority 64
 - [FRR isisd documentation](https://docs.frrouting.org/en/latest/isisd.html): FRR IS-IS commands
+- [FRR isisd source, isis_adjacency.c](https://github.com/FRRouting/frr/blob/frr-10.4.1/isisd/isis_adjacency.c): a point-to-point adjacency has no SNPA; FRR fills it with spaces, printed as `2020.2020.2020`
 - [Nokia SR Linux 25.7 Routing Protocols Guide: IS-IS](https://documentation.nokia.com/srlinux/25-7/books/routing-protocols/is-is.html): SR Linux IS-IS configuration and defaults

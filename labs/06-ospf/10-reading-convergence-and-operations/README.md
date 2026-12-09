@@ -12,17 +12,17 @@ flowchart LR
 ```
 
 1. **Failure detection:** noticing the neighbor is unreachable. With default OSPF timers on a silent failure (say a switch or optical transport drops frames while Ethernet carrier stays up), this takes up to **`40` seconds** (`RouterDeadInterval`).
-2. **LSA origination:** waiting before generating a new Type 1 Router Link-State Advertisement (Router-LSA) without the failed link. Legacy Request for Comments (RFC) 2328 `MinLSInterval` defaults to **`5` seconds**.
+2. **LSA origination:** building a new Type 1 Router Link-State Advertisement (Router-LSA) without the failed link. Request for Comments (RFC) 2328 only limits how *often* this can happen: `MinLSInterval`, **`5` seconds**, is the minimum time between two versions of the same LSA (§12.4). A first change after a quiet period is originated at once; a second change within 5 seconds of the last one waits for the rest of that interval.
 3. **LSA flooding:** propagating the Link State Update (LSU) across the area. The time per hop depends on link latency, how busy each router's processor is, and any pacing the implementation applies.
 4. **SPF calculation:** waiting for the Shortest Path First (SPF) schedule delay, then running Dijkstra's algorithm. The delay is a setting, and defaults differ by vendor and release: this lesson's example uses `1` second, while FRR 10.4 starts with `0` ms and a `50` ms hold (`OSPF_SPF_DELAY_DEFAULT` and `OSPF_SPF_HOLDTIME_DEFAULT` in its `lib/libospf.h`). The run itself takes longer the bigger the area and the slower the processor.
 5. **Forwarding Information Base (FIB) update:** programming the new next hops into the kernel or hardware forwarding plane.
 
-With those example timers (the 40-second dead interval, the 5-second MinLSInterval and a 1-second SPF delay), stages 1, 2, and 4 add up to **40+ seconds** of avoidable waiting; stages 3 and 5 are not timers but work, and how long they take is platform-dependent. Stage 5 in particular ranges from a kernel route update on a software router to reprogramming hardware tables on a large chassis, where it can grow with the number of routes that change. Tuning convergence means shrinking stages 1, 2, and 4 safely — without destabilizing the network during a flap storm.
+With those example timers (the 40-second dead interval and a 1-second SPF delay), stages 1 and 4 add up to about **41 seconds** of avoidable waiting for a single failure, and MinLSInterval adds up to 5 seconds more to every *further* change that follows within 5 seconds, which is exactly what a flapping link produces; stages 3 and 5 are not timers but work, and how long they take is platform-dependent. Stage 5 in particular ranges from a kernel route update on a software router to reprogramming hardware tables on a large chassis, where it can grow with the number of routes that change. Tuning convergence means shrinking stages 1, 2 and 4 safely — without destabilizing the network during a flap storm.
 
 Step through one silent failure with default timers and watch the clock:
 
 ```show
-title: Five stages, 46 seconds of loss with default timers
+title: Five stages, about 41 seconds of loss with default timers
 text: The r1–r2 primary link stops passing frames, but its Ethernet carrier stays up. r3 is the backup path.
 simplifies: Default timers from the text; flooding and FIB programming take milliseconds and are shown as single steps.
 stage:
@@ -44,13 +44,13 @@ simulate:
     send: [{path: [h1, r1, r2], label: "dst h2", color: "#e8590c", drop: dead link}]
   - caption: "Stage 1, detection: no carrier loss, so r1 only notices when r2's Hellos stop for the dead interval."
     tables: {"Clock since the failure": {set: [[1 detection, 40 s, 40 s]]}}
-  - caption: "Stage 2, origination: r1 waits up to MinLSInterval before building a Router-LSA without the r2 link."
-    tables: {"Clock since the failure": {set: [[2 origination, 5 s, 45 s]]}}
+  - caption: "Stage 2, origination: r1's last Router-LSA is long past, so MinLSInterval (5 s between two versions of the same LSA) doesn't hold it back. r1 builds a Router-LSA without the r2 link at once."
+    tables: {"Clock since the failure": {set: [[2 origination, 0 s, 40 s]]}}
   - caption: "Stage 3, flooding: the new LSA crosses the area in milliseconds."
     send: [{path: [r1, r3, r4], label: "LSU r1 · no r2 link", pdu: {proto: OSPF LS Update, LSA: Router-LSA of r1, Removed: link to r2}, tag: [Removed], color: "#1c7ed6"}]
-    tables: {"Clock since the failure": {set: [[3 flooding, ms, 45 s]]}}
-  - caption: "Stages 4 and 5: each router waits about a second for its SPF schedule, runs SPF and programs the FIB. Traffic finally moves to r3, after about 46 seconds of loss."
-    tables: {"Clock since the failure": {set: [[4–5 SPF + FIB, ~1 s, ~46 s]]}}
+    tables: {"Clock since the failure": {set: [[3 flooding, ms, 40 s]]}}
+  - caption: "Stages 4 and 5: each router waits about a second for its SPF schedule, runs SPF and programs the FIB. Traffic finally moves to r3, after about 41 seconds of loss."
+    tables: {"Clock since the failure": {set: [[4–5 SPF + FIB, ~1 s, ~41 s]]}}
     send: [{path: [h1, r1, r3, r4, h2], label: "dst h2", color: "#e8590c"}]
 ```
 
@@ -138,7 +138,7 @@ choices:
 
 ## Stages 2 and 4: Exponential SPF and LSA throttling
 
-Once BFD notifies OSPF in milliseconds, waiting `5,000 ms` (`MinLSInterval`) to originate a Router-LSA or `1,000 ms` to run SPF throws away the speed gain. Yet setting both delays to `0 ms` creates the opposite hazard: a faulty optic flapping 50 times per second would melt router CPUs across the entire area.
+Once BFD notifies OSPF in milliseconds, a `1,000 ms` SPF delay throws away the speed gain, and so does a `5,000 ms` `MinLSInterval` as soon as a second change follows the first within 5 seconds, as it does on a flapping link. Yet setting both delays to `0 ms` creates the opposite hazard: a faulty optic flapping 50 times per second would melt router CPUs across the entire area.
 
 Modern OSPF solves both problems with **three-stage exponential throttling**:
 
@@ -296,6 +296,39 @@ sequenceDiagram
   Note over R1: Exits Helper Mode cleanly
 ```
 
+<details class="deeper"><summary>Going deeper: inside the Grace-LSA (RFC 3623 Appendix A)</summary>
+
+The Grace-LSA is an ordinary 20-byte LSA header followed by Type-Length-Value fields. In the header,
+LS type `9` makes it link-local (it never leaves the link it was sent on), and the 32-bit Link State
+ID is split into Opaque Type `3` (grace) and Opaque ID `0`. LS age starts at 0, and that age is the
+clock: the grace period ends when the LS age passes the Grace Period value, or when the restarting
+router flushes the LSA. For the same reason, the DoNotAge bit is never set on it.
+
+The body, on a broadcast link such as Ethernet:
+
+```figure
+type: header
+title: "Grace-LSA body on a broadcast link: three TLVs"
+note: "Layout from RFC 3623 Appendix A."
+fields:
+  - {name: Type, bits: 16, value: 1}
+  - {name: Length, bits: 16, value: 4}
+  - {name: Grace Period, bits: 32, highlight: true, about: "Seconds the helpers keep the router Full; RFC 3623 says it should not exceed 1800"}
+  - {name: Type, bits: 16, value: 2}
+  - {name: Length, bits: 16, value: 1}
+  - {name: Reason, bits: 8, about: "0 unknown, 1 software restart, 2 software reload/upgrade, 3 switch to redundant control processor"}
+  - {name: Padding, bits: 24, value: 0, about: "TLVs are padded to 4-byte alignment; the padding isn't counted in Length"}
+  - {name: Type, bits: 16, value: 3}
+  - {name: Length, bits: 16, value: 4}
+  - {name: IP interface address, short: "Interface address", bits: 32, about: "Required on broadcast, NBMA and point-to-multipoint links: helpers identify the restarting router by it"}
+```
+
+Types 1 and 2 must always be present. Type 3 is needed only on links where several routers share a
+subnet, because there a helper knows its neighbors by interface address rather than by Router ID.
+A helper that doesn't recognise a TLV type ignores it.
+
+</details>
+
 Step through a graceful restart, and one that strict LSA checking aborts:
 
 ```show
@@ -348,7 +381,7 @@ choices:
 
 - **Unexpectedly slow BFD failover:** One peer enforces a higher minimum interval (for example, a software BFD that only accepts `1000 ms`), so negotiated detection time is `3 s` instead of `900 ms`. Inspect both local and remote negotiated timers in BFD peer state.
 - **LSA arrival drops during failover:** `lsa-arrival` is higher than a neighbor's `lsa-second-wait`, causing legitimate rapid updates to be discarded until the next 5-second retransmission.
-- **Forgotten `max-metric` after maintenance:** Traffic stays pinned on lower-capacity backup paths long after an upgrade finishes. Inspect the router's Type 1 Router-LSA for `TOS 0 Metric: 65535`.
+- **Forgotten `max-metric` after maintenance:** Traffic stays pinned on lower-capacity backup paths long after an upgrade finishes. Inspect the router's Type 1 Router-LSA for `TOS 0 Metric: 65535` (TOS, Type of Service: the TOS 0 metric is the link's required metric, RFC 2328 A.4.2; per-TOS metrics survive only for backward compatibility, §12.3).
 - **Graceful Restart aborted or ignored:** Missing `capability opaque` (RFC 5250) prevents Grace-LSAs from being exchanged; or an unrelated link flap triggers Strict LSA Checking and aborts Helper Mode immediately.
 
 Step through the `lsa-arrival` trap from the list above:
@@ -372,6 +405,163 @@ simulate:
     send: [{from: r2, to: r1, label: "LSU · retransmit (5 s)", pdu: {proto: OSPF LS Update, LSA: Router-LSA of r2, Seq: "0x80000007", Kind: retransmission}, tag: [Seq, Kind], color: "#1c7ed6"}]
     ports: {r1:r2: {text: up to date, tone: ok}}
 ```
+
+## Seen in a running lab
+
+The four convergence labs show each tool's state in a few `show` commands.
+
+**BFD's negotiated timers.** On an FRR router in `ospf-convergence-bfd`, the BFD peer table gives
+the local and remote intervals and the detection time the slower side imposed:
+
+```text
+r4# show bfd peers
+BFD Peers:
+	peer 10.0.3.0 vrf default interface eth1
+		ID: 4179953423
+		Remote ID: 1889814722
+		Active mode
+		Status: up
+		Uptime: 44 second(s)
+		Diagnostics: ok
+		Remote diagnostics: ok
+		Peer Type: dynamic
+		RTT min/avg/max: 0/0/0 usec
+		Local timers:
+			Detect-multiplier: 3
+			Receive interval: 300ms
+			Transmission interval: 300ms
+			Echo receive interval: 50ms
+			Echo transmission interval: disabled
+		Remote timers:
+			Detect-multiplier: 3
+			Receive interval: 300ms
+			Transmission interval: 300ms
+			Echo receive interval: 50ms
+```
+
+This is r4's session with r2 (`10.0.3.0`), both FRR. `ID` and `Remote ID` are the two
+discriminators: r4's own, and the one r2 chose, which r4 echoes in every packet. `Peer Type:
+dynamic` means OSPF asked for the session (`ip ospf bfd` on the interface) rather than a static
+`peer` line. Both sides run FRR's defaults, 300 ms with multiplier 3, so neither has to slow the
+other down and each declares the link dead after 3 × 300 ms = 900 ms of silence. `Diagnostics: ok`
+is the diagnostic code of the last state change; after a failure it names the cause, such as
+control detection time expired.
+
+**A drained router's Router-LSA.** In `ospf-convergence-max-metric`, `r2`'s own Router-LSA with
+transit links at `65535` and its loopback still at its normal cost:
+
+```text
+r4# show ip ospf database router 10.255.0.2
+...
+  LS Seq Number: 80000006
+  Checksum: 0xfc94
+  Length: 84
+
+   Number of Links: 5
+
+    Link connected to: another Router (point-to-point)
+     (Link ID) Neighboring Router ID: 10.255.0.1
+     (Link Data) Router Interface address: 10.0.1.1
+      Number of TOS metrics: 0
+       TOS 0 Metric: 65535
+
+    Link connected to: Stub Network
+     (Link ID) Net: 10.0.1.0
+     (Link Data) Network Mask: 255.255.255.254
+      Number of TOS metrics: 0
+       TOS 0 Metric: 10
+
+    Link connected to: another Router (point-to-point)
+     (Link ID) Neighboring Router ID: 10.255.0.4
+     (Link Data) Router Interface address: 10.0.3.0
+      Number of TOS metrics: 0
+       TOS 0 Metric: 65535
+
+    Link connected to: Stub Network
+     (Link ID) Net: 10.0.3.0
+     (Link Data) Network Mask: 255.255.255.254
+      Number of TOS metrics: 0
+       TOS 0 Metric: 10
+
+    Link connected to: Stub Network
+     (Link ID) Net: 10.255.0.2
+     (Link Data) Network Mask: 255.255.255.255
+      Number of TOS metrics: 0
+       TOS 0 Metric: 0
+```
+
+r4 reads r2's LSA after `max-metric router-lsa administrative`. Only the two point-to-point links,
+the ones other routers would cross to go through r2, carry `65535`. Every stub keeps its cost: the
+two `/31` link subnets at 10 and the loopback `10.255.0.2/32` at 0, so r2 itself stays reachable at
+its normal cost.
+
+**A Grace-LSA in the database.** During the graceful restart in `ospf-convergence-graceful-restart`,
+a helper's database briefly holds the Type 9 opaque LSA with the grace period and reason. This is
+`r4` a few seconds after `r2` ran `graceful-restart prepare ip ospf` and its `ospfd` stopped:
+
+```text
+r4# show ip ospf database opaque-link
+...
+                Link-Local Opaque-LSA (Area 0.0.0.0)
+
+  LS age: 4
+  Options: 0x42 : *|O|-|-|-|-|E|-
+  LS Flags: 0x6
+  LS Type: Link-Local Opaque-LSA
+  Link State ID: 3.0.0.0 (Link-Local Opaque-Type/ID)
+  Advertising Router: 10.255.0.2
+  LS Seq Number: 80000002
+  Checksum: 0xd9a3
+  Length: 36
+
+  Opaque-Type 3 (Grace-LSA)
+  Opaque-ID   0x0
+  Opaque-Info: 16 octets of data
+  TLV info:
+   Grace period:120
+   Restart reason:Software restart
+```
+
+For an opaque LSA the Link State ID is split in two: the first byte is the Opaque Type (3, Grace-LSA)
+and the other three the Opaque ID (0), which FRR prints as `3.0.0.0`. The `O` in Options is the opaque
+capability bit. The 16 bytes of data are the two TLVs: a 120 s grace period and reason 1, software
+restart.
+
+**The helper at work.** Whether `r4` then actually helps is a separate decision. Here is `r4` about
+15 s into the same kind of restart:
+
+```text
+r4# show ip ospf graceful-restart helper detail
+
+       OSPF Router with ID (10.255.0.4)
+
+ Graceful restart helper support enabled.
+ Strict LSA check is enabled.
+ Helper supported for Planned and Unplanned Restarts.
+ Supported Graceful restart interval: 1800(in seconds).
+ Last Helper exit Reason :Topology Change
+ Number of Active neighbours in graceful restart: 1
+ Neighbour 1 :
+   Address  : 10.0.3.0
+   Routerid : 10.255.0.2
+   Received Grace period : 120(in seconds).
+   Actual Grace period : 120(in seconds)
+   Remaining GraceTime:104(in seconds).
+   Graceful Restart reason: Software restart.
+```
+
+`r4` is helping one neighbour, `r2`, and is counting down the 120 s grace period that `r2` asked for.
+`Supported Graceful restart interval: 1800` is the longest grace period `r4` would accept. Its
+`show ip ospf neighbor` still listed `r2` as `Full` with an uptime of 3m12s, so the adjacency was
+never torn down. `Last Helper exit Reason` is about the *previous* helper session: an earlier try
+of ours had ended with `Topology Change`. After `r2`'s new `ospfd` came back and flushed its
+Grace-LSA, the same line read `Successful graceful restart`.
+
+That earlier failure is worth knowing about. In that try, BFD was still bound to OSPF on `r2`'s
+links. Right after the Grace-LSA, `r2` lost its BFD session to `r1` and dropped `r1`
+(`Full -> Deleted (InactivityTimer)`). `r2` then flooded a Router-LSA without the `r1` link, and
+strict LSA checking on `r4` treated that changed Router-LSA as a topology change. Graceful restart
+and BFD have to be planned together; the lab removes BFD before its restart.
 
 ## Check your understanding
 
@@ -420,6 +610,7 @@ simulate:
 - [RFC 9355](https://www.rfc-editor.org/rfc/rfc9355): OSPF BFD strict mode.
 - [RFC 8405](https://www.rfc-editor.org/rfc/rfc8405) and [RFC 5715](https://www.rfc-editor.org/rfc/rfc5715): SPF back-off algorithm; micro-loops.
 - [RFC 6987](https://www.rfc-editor.org/rfc/rfc6987) and [RFC 8770](https://www.rfc-editor.org/rfc/rfc8770): stub-router MaxLinkMetric; the H-bit.
-- [RFC 3623](https://www.rfc-editor.org/rfc/rfc3623): graceful restart, Grace-LSA, grace period not above 1800 s.
+- [RFC 3623](https://www.rfc-editor.org/rfc/rfc3623): graceful restart, Grace-LSA, grace period not above 1800 s; Appendix A: Opaque Type 3, LS age as the grace clock, never DoNotAge, the three TLVs and 4-byte padding.
+- [RFC 2328 §12.4 and Appendix B](https://www.rfc-editor.org/rfc/rfc2328#section-12.4): MinLSInterval is the minimum time between two originations of the same LSA, 5 seconds.
 - [FRR 10.4 source, `lib/libospf.h`](https://github.com/FRRouting/frr/blob/stable/10.4/lib/libospf.h), [`ospfd/ospf_spf.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_spf.c) and [`ospfd/ospf_bfd.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_bfd.c): SPF and LSA timer defaults, linear hold growth, BFD session start at 2-Way.
 - [Nokia SR Linux 25.10 YANG, `srl_nokia-ospf.yang`](https://github.com/nokia/srlinux-yang-models/blob/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-ospf.yang): `timers spf-wait` and `lsa-generate` defaults, `lsa-arrival`, `overload` and `overload-on-boot`.

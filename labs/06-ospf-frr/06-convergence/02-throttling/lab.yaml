@@ -1,8 +1,8 @@
-title: "Exponential SPF and LSA throttling"
+title: "SPF backoff and LSA throttling"
 duration: 15
-summary: Replace 1–5 second default OSPF origination and SPF delays with three-stage exponential throttling (50/200/5000 ms) and 100 ms LSA arrival on all four routers.
+summary: Replace 1–5 second default OSPF origination and SPF delays with a three-stage SPF backoff (50/200/5000 ms), a 50 ms LSA interval and 100 ms LSA arrival on all four routers.
 objectives:
-  - Explain how three-stage exponential backoff balances sub-second convergence against flap-storm CPU protection
+  - Explain how a three-stage SPF backoff balances sub-second convergence against flap-storm CPU protection
   - Tune SPF and LSA throttle timers on FRR
 
 checks:

@@ -69,7 +69,7 @@ let restoring = false;
 function groupActions() {
   const element = document.createElement("div");
   element.className = "dv-actions";
-  element.innerHTML = `<button title="Float over the layout">▭</button><button title="Open in a new window (second monitor)">⧉</button>`;
+  element.innerHTML = `<button aria-label="Float over the layout" data-tip>▭</button><button aria-label="Open in a new window (second monitor)" data-tip>⧉</button>`;
   return {
     element,
     init: ({group}) => {
@@ -268,8 +268,10 @@ $("#btnPanels").onclick = e => {
     {label: "Tests", fn: () => openPanel("tests", "tests", "Tests", {}, ...WORK)},
     {label: "Checks", fn: () => openPanel("checks", "checks", "Checks", {}, ...WORK)},
     {label: "IPAM — allocated prefixes", fn: () => openPanel("ipam", "ipam", "IPAM", {}, ...WORK)},
-    "-", {label: "Edit in lab builder", fn: () => location.href = `builder.html#${lab.id}`},
-    {label: lab.series ? "Export this series (share as a file)" : "Export this lab (share as a file)", fn: () => location.href = `/api/labs/${lab.id}/export`},
+    {label: "Help — the user guide", fn: openHelp},
+    // not for a troubleshooting lab: its lab.yaml can hold the faults, so no builder and no export (#297)
+    ...(lab.troubleshooting ? [] : ["-", {label: "Edit in lab builder", fn: () => location.href = `builder.html#${lab.id}`},
+      {label: lab.series ? "Export this series (share as a file)" : "Export this lab (share as a file)", fn: () => location.href = `/api/labs/${lab.id}/export`}]),
     "-", {hdr: "Node pages and terminals"},
     ...lab.nodes.map(n => ({label: `${n.id} — node window`, fn: () => openNode(n.id, lab.running ? "__cli" : null)})),
   ]);
@@ -377,6 +379,11 @@ async function loadNav() {
   if (homeShown()) renderHome();
   return labs;
 }
+// What kind of lab this is, as one icon in a fixed-width column (Labs drawer, home dashboard, check-in review list); the
+// kind comes from the lab's own fields: type, troubleshooting, and the module's track ("big": 19-big-labs).
+const LAB_KINDS = {reading: ["📖", "Reading lesson"], tshoot: ["🚨", "Troubleshooting lab"], big: ["🏗", "Big lab"], lab: ["🔧", "Hands-on lab"]};
+const labKind = l => l.type === "reading" ? "reading" : l.troubleshooting ? "tshoot" : l.track === "big" ? "big" : "lab";
+const kindIcon = l => { if (!l) return ""; const [icon, what] = LAB_KINDS[labKind(l)]; return `<span class="lk" role="img" aria-label="${what}" data-tip>${icon}</span>`; };
 function renderNav() {
   navShell();
   const labs = LABS || [], q = navFilter, cur = lab && !homeShown() ? lab.id : null;
@@ -398,7 +405,7 @@ function renderNav() {
       html += fold(mk, mOpen, "dmod", `<h3>${esc(mod)}${running}${PROFILE ? `<span class="cnt">${done}/${all.length}</span>` : ""}<span class="dur">${fmtDur(mins(all))}</span></h3>`);
       if (!mOpen) continue;
       const item = (l, n) => { const st = labStatus(l);
-        return `<a href="#${l.id}" data-id="${l.id}" class="${n ? "inser " : ""}${l.id === cur ? "active" : ""}">${PROFILE ? `<span class="mk ${st.k}" title="${esc(st.text || "not started")}">${st.mark}</span>` : ""}${n ? `<span class="step">${n}</span>` : ""}${l.type === "reading" ? '<span class="rd" title="Reading lesson">📖</span>' : ""}${esc(l.title)}${sizeBadge(l)}${l.running ? '<span class="dot"></span>' : ""}<small>${esc(l.id)} · ${l.type === "reading" ? "reading" : esc(l.level)}${l.duration ? " · " + l.duration + "m" : ""}${PROFILE && st.text ? " · " + esc(st.text) : ""}</small></a>`; };
+        return `<a href="#${l.id}" data-id="${l.id}" class="${n ? "inser " : ""}${l.id === cur ? "active" : ""}">${PROFILE ? `<span class="mk ${st.k}" title="${esc(st.text || "not started")}">${st.mark}</span>` : ""}${n ? `<span class="step">${n}</span>` : ""}${kindIcon(l)}${esc(l.title)}${sizeBadge(l)}${l.running ? '<span class="dot"></span>' : ""}<small>${esc(l.id)} · ${l.type === "reading" ? "reading" : esc(l.level)}${l.duration ? " · " + l.duration + "m" : ""}${PROFILE && st.text ? " · " + esc(st.text) : ""}</small></a>`; };
       for (const r of seriesRows(ls)) {
         if (r.lab) { html += item(r.lab); continue; }
         const s = r.series, full = all.filter(l => l.series && l.series.id === s.id), sk = "s:" + s.id;
@@ -453,8 +460,7 @@ async function sizeOk(l) {
 }
 const fmtDur = m => !m ? "" : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`;
 const seriesDots = s => s.labs.map((l, i) => { const st = labStatus(l);
-  return `<a class="sdot ${st.k}" href="#${l.id}" title="${i + 1}. ${esc(l.title)}${st.text ? " · " + esc(st.text) : ""}">${DOT[st.k]}</a>`; }).join("");
-const seriesNext = s => s.labs.find(l => !finished(l));
+  return `<a class="sdot ${st.k}" href="#${l.id}" aria-label="${i + 1}. ${esc(l.title)}${st.text ? " · " + esc(st.text) : ""}" data-tip>${DOT[st.k]}</a>`; }).join("");
 const modules = labs => { const m = new Map(); labs.forEach(l => { if (!m.has(l.module)) m.set(l.module, []); m.get(l.module).push(l); }); return m; };
 // Subject areas from labs/areas.yaml (loaded with the labs): modules grouped in the areas' order.
 let AREAS = [];
@@ -555,54 +561,136 @@ function showHome() {
   if (LABS.length) renderNav();
 }
 function hideHome() { $("#home").hidden = true; document.body.classList.remove("home"); }
+// The home page is a dashboard (Gitea #298): course progress in tasks, lab time, the lab to continue,
+// one compact row per module (its labs are in the Labs menu) and recent activity. The numbers come
+// from the server (progress.dashboard), which weighs each lab by its tasks and keeps assisted work apart.
+let DASH = null, DASH_SEQ = 0;
+// "(3% assisted)", "(2% skipped)" or "(5% assisted or skipped)" after the course's task count
+const lightNote = c => !(c.assisted || c.skipped) ? "" : ` (${c.light_pct || "<1"}% ${c.assisted && c.skipped ? "assisted or skipped" : c.assisted ? "assisted" : "skipped"})`;
+const fmtHM = s => { const m = Math.round((s || 0) / 60); return m < 60 ? `${m} m` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} m`; };
+const modName = (mod, ls) => { const n = (mod.match(/^(?:[\w-]+\.)?(\d+)-/) || [])[1], t = (ls && ls[0] && ls[0].module_title) || "";
+  return t ? `${n ? n + " " : ""}${t}` : mod; };
+// a lab that counts in full for the course: done, the solution used, a reading lesson opened, or its module skipped
+const credited = l => { const r = labRec(l.id);
+  return !!(r.done || r.seen || (l.type === "reading" && r.opened) || (PROGRESS.modules[l.module] || {}).skipped); };
+const dayName = t => { const d = new Date(t * 1000), now = new Date(), days = Math.round((new Date(now.toDateString()) - new Date(d.toDateString())) / 864e5);
+  return days === 0 ? "today" : days === 1 ? "yesterday" : days < 7 ? d.toLocaleDateString(undefined, {weekday: "short"}) : d.toLocaleDateString(undefined, {month: "short", day: "numeric"}); };
+// open the Labs menu at one module: filter cleared, the module unfolded and scrolled into view
+function showModuleInNav(mod) {
+  navFilter = ""; navShell(); $("#navq").value = "";
+  navFold["m:" + mod] = true;
+  try { localStorage.setItem(NAV_KEY, JSON.stringify(navFold)); } catch {}
+  renderNav();
+  $("#drawer").classList.add("open");
+  const f = $$("#navlist .dmod").find(x => x.dataset.k === "m:" + mod);
+  if (f) { f.scrollIntoView({block: "start"}); f.classList.add("flash"); setTimeout(() => f.classList.remove("flash"), 1600); }
+}
 function renderHome() {
+  drawHome();
+  if (!PROFILE) { DASH = null; return; }
+  const seq = ++DASH_SEQ, pid = PROFILE.id;
+  api(`/profiles/${pid}/dashboard`).then(d => { if (seq === DASH_SEQ && PROFILE && PROFILE.id === pid) { DASH = d; if (homeShown()) drawHome(); } }).catch(() => {});
+}
+function drawHome() {
   const learn = LABS.filter(l => l.module !== "90-my-labs" && !l.id.startsWith("demo-"));
+  const dash = PROFILE && DASH && DASH.mode === labMode() ? DASH : null;
   const recent = learn.filter(l => labRec(l.id).opened).sort((a, b) => labRec(b.id).opened - labRec(a.id).opened);
-  const cont = recent.find(l => !finished(l));
-  const next = cont || learn.find(l => !finished(l));
-  const card = next ? `<div class="hcard">
-      <div class="muted">${cont ? "Continue where you left off" : PROFILE && recent.length ? "Up next" : "Start here"}</div>
-      <div class="hrow"><b>${esc(next.title)}</b><span class="muted">${esc(next.module)}${labStatus(next).text ? " · " + esc(labStatus(next).text) : ""}${next.running ? " · running" : ""}</span>
-      <span class="spacer"></span><a class="btn primary" href="#${next.id}">Open ▶</a></div></div>`
+  const cont = PROFILE && recent.find(l => !credited(l));
+  const next = cont || learn.find(l => !credited(l));
+  // ---- stat tiles
+  const bar = (pct, ast, cls = "") => `<div class="bar2 ${cls}" role="img" aria-label="${pct}% done${ast ? `, ${ast}% with the solution` : ""}"><i class="own" style="width:${pct - ast}%"></i><i class="ast" style="width:${ast}%"></i></div>`;
+  const tile = (label, big, sub, tip, extra = "") => `<div class="htile"${tip ? ` title="${esc(tip)}"` : ""}><div class="tl">${label}</div><div class="tv">${big}</div>${extra}<div class="ts muted">${sub}</div></div>`;
+  let tiles;
+  if (PROFILE) {
+    const c = dash ? dash.course : null, t = dash ? dash.time : null;
+    tiles = c ? [
+      tile("Course", `${c.pct}%`, `${c.own + c.assisted + c.skipped} of ${c.tasks} tasks${lightNote(c)}`,
+        `Tasks done across the course: ${c.own + c.assisted + c.skipped} of ${c.tasks}. Each lab counts its tasks; a reading lesson counts once read.`
+        + (c.assisted ? ` ${c.assisted} came from Start solved or Apply solution (assisted).` : "")
+        + (c.skipped ? ` ${c.skipped} are in modules you skipped with a passed check-in.` : "")
+        + (c.assisted || c.skipped ? " They are the lighter part of the bars." : ""), bar(c.pct, c.light_pct)),
+      tile("Labs done", `${c.labs_done} / ${c.labs}`, [c.labs_assisted && `${c.labs_assisted} with the solution`, c.labs_skipped && `${c.labs_skipped} skipped`].filter(Boolean).join(", ") || "labs and reading lessons",
+        "Labs and reading lessons finished, in the lab versions you're using"),
+      tile("Lab time", fmtHM(t.run), `running · active ${fmtHM(t.active)}`,
+        "Running: how long your labs ran after you started them. Active: how long you had a lab's page in front of you and in use."),
+      tile("This week", fmtHM(t.week_run), `running · active ${fmtHM(t.week_active)}`, "Since Monday: running and active lab time"),
+    ].join("") : tile("Course", "…", "loading");
+  } else {
+    const tasks = learn.reduce((a, l) => a + (l.type === "reading" ? 1 : Math.max(1, l.tasks || 0)), 0);
+    tiles = [
+      tile("Course", `${learn.length} labs`, `${tasks} tasks · ${learn.filter(l => l.type === "reading").length} reading lessons`, "Every lab and reading lesson in the lab versions shown"),
+      tile("Modules", `${modules(learn).size}`, "from the basics up", ""),
+      tile("Time to work through", fmtHM(mins(learn) * 60), "the labs' own estimates", "The sum of the labs' estimated durations"),
+    ].join("");
+  }
+  // ---- continue card
+  const st = next && labStatus(next), rec = next ? labRec(next.id) : {}, total = next ? (rec.total ?? next.tasks ?? 0) : 0;
+  const taskAt = next && next.type !== "reading" && total && st.k === "part" ? ` · Task ${Math.min((rec.tasks || []).length + 1, total)}/${total}` : "";
+  const card = next ? `<div class="hcard hcont"><span class="muted">${cont ? "Continue:" : PROFILE && recent.length ? "Up next:" : "Start here:"}</span>
+      ${kindIcon(next)}<b>${esc(next.title)}</b><span class="muted">(${esc(next.module)})${taskAt}${next.running ? " · running" : ""}</span>
+      <span class="spacer"></span><a class="btn primary" href="#${next.id}">Open ▶</a></div>`
     : `<div class="hcard"><b>Every lab is done. 🎉</b></div>`;
-  const who = PROFILE ? "" : `<div class="hcard"><div class="hrow">Pick who's learning to keep track of your progress.<span class="spacer"></span><button class="primary who">👤 Choose</button></div></div>`;
-  // Subject areas (labs/areas.yaml: Networking, Cybersecurity, later Linux, automation...). A module
-  // can name the module to do first (`after:`): a guide with a tick when done, never a lock.
-  const groups = areaGroups(modules(LABS)), modLabs = new Map(modules(LABS));
-  const modDone = m => { const ls = modLabs.get(m) || [];
-    return !!ls.length && ((PROGRESS.modules[m] || {}).skipped || ls.every(l => labStatus(l).k === "done")); };
-  const afterTag = ls => { const a = ls[0].after; if (!a) return "";
-    const pre = modLabs.get(a) || [], d = pre.filter(l => labStatus(l).k === "done").length, ok = modDone(a);
-    return `<span class="hafter${ok ? " ok" : ""}" title="Builds on ${esc(a)}: best done after it, but you can start any time">after ${esc(a)}${PROFILE ? (ok ? " ✓" : ` (${d}/${pre.length})`) : ""}</span>`; };
-  // under a finished module: the modules of other areas that build on it and aren't started yet
-  const nudge = mod => { if (!PROFILE || !modDone(mod)) return "";
-    return [...modLabs].filter(([, ls]) => ls[0].after === mod && ls.every(l => labStatus(l).k === "todo")).map(([m, ls]) => { const ar = areaOf(ls);
-      return `<div class="hnudge" style="${areaStyle(ar)}">Next${ar.title ? ` on the ${esc(ar.title.toLowerCase())} track` : ""}: <a href="#${ls[0].id}">${esc(ls[0].module_title || m)} ▶</a></div>`; }).join(""); };
-  const modHtml = ([mod, ls]) => {
-    const done = ls.filter(l => labStatus(l).k === "done").length, pct = Math.round(100 * done / ls.length);
-    const mrec = PROGRESS.modules[mod] || {}, ck = mrec.checkin;
-    const ckin = !CHECKINS[mod] ? "" : mrec.skipped
-      ? `<span class="muted ckdone">⤼ skipped${ck ? ` · check-in ${ck.score}/${ck.of}` : ""}</span><button class="link unskip" data-m="${esc(mod)}" title="Show this module's labs as not done again">undo</button>`
-      : done === ls.length ? "" : `<button class="ckin" data-m="${esc(mod)}" title="${CHECKINS[mod].ask} quick questions: pass ${CHECKINS[mod].pass} to skip this module">Know this already? Check-in</button>`;
-    return `<section class="hmod"><div class="hrow"><h3>${esc(mod)}</h3>${afterTag(ls)}
-      ${PROFILE ? `<div class="bar"><i style="width:${pct}%"></i></div><span class="muted">${done}/${ls.length}${done === ls.length ? " · ✓ done" : ""}</span>` : `<span class="muted">${ls.length} labs</span>`}<span class="muted">${fmtDur(mins(ls)) ? "· " + fmtDur(mins(ls)) : ""}</span><span class="spacer"></span>${ckin}</div>
-      ${seriesRows(ls).filter(r => r.series).map(({series: s}) => { const done = s.labs.filter(l => labStatus(l).k === "done").length, nx = seriesNext(s);
-        return `<div class="hser"><b>${esc(s.title)}</b><span class="dots">${seriesDots(s)}</span>
-          <span class="muted">${PROFILE ? `${done}/${s.labs.length}${done === s.labs.length ? " ✓" : ""}` : `${s.labs.length} short labs`}${fmtDur(mins(s.labs)) ? " · " + fmtDur(mins(s.labs)) : ""}${s.labs.some(l => l.running) ? " · running" : ""}</span>
-          <span class="spacer"></span>${nx ? `<a class="btn primary" href="#${nx.id}">${done || labStatus(nx).k !== "todo" ? "Continue" : "Start"}: ${esc(nx.title)} ▶</a>` : ""}</div>`; }).join("")}
-      <div class="hlabs">${ls.filter(l => !l.series).map(l => { const st = labStatus(l);
-        return `<a class="hlab ${st.k}" href="#${l.id}" title="${esc(l.id)}">${PROFILE ? `<span class="mk ${st.k}">${st.mark}</span>` : ""}<span>${l.type === "reading" ? "📖 " : ""}${esc(l.title)}${sizeBadge(l)}${l.running ? '<span class="dot"></span>' : ""}<small>${l.type === "reading" ? "reading" : esc(l.level)}${l.duration ? " · " + l.duration + "m" : ""}${PROFILE && st.text ? " · " + esc(st.text) : ""}</small></span></a>`; }).join("")}</div>${nudge(mod)}</section>`;
+  const who = PROFILE ? "" : `<div class="hcard"><div class="hrow">Pick who's learning to keep track of your progress and lab time.<span class="spacer"></span><button class="primary who">👤 Choose</button></div></div>`;
+  // ---- module rows, lightly grouped by subject area
+  const groups = areaGroups(modules(learn));
+  const modRow = ([mod, ls]) => {
+    const m = dash && dash.modules[mod], mrec = PROGRESS.modules[mod] || {}, ck = mrec.checkin;
+    const nx = ls.find(l => !credited(l));
+    const tip = [`${modName(mod, ls)}: ${ls.length} labs${fmtDur(mins(ls)) ? ", about " + fmtDur(mins(ls)) : ""}`];
+    if (m) tip.push(`${m.labs_done}/${m.labs} labs done, ${m.own + m.assisted + m.skipped}/${m.tasks} tasks${m.assisted ? `, ${m.assisted} assisted` : ""}${m.skipped ? `, ${m.skipped} skipped` : ""}`,
+      `Lab time: running ${fmtHM(m.time.run)}, active ${fmtHM(m.time.active)}; this week ${fmtHM(m.time.week_run)} / ${fmtHM(m.time.week_active)}`);
+    if (ls[0].after) tip.push(`Builds on ${ls[0].after}: best done after it`);
+    tip.push("Click to see its labs in the Labs menu");
+    const done = m && m.pct === 100;
+    const ckin = !PROFILE || !CHECKINS[mod] ? "" : mrec.skipped
+      ? `<span class="muted ckdone">⤼ skipped${ck ? ` · ${ck.score}/${ck.of}` : ""}</span><button class="link unskip" data-m="${esc(mod)}" title="Show this module's labs as not done again">undo</button>`
+      : m && !m.own && !m.assisted ? `<button class="ckin" data-m="${esc(mod)}" title="Know this already? ${CHECKINS[mod].ask} quick questions: pass ${CHECKINS[mod].pass} to skip this module">Check-in?</button>` : "";
+    const nextLink = nx && !mrec.skipped ? `<a class="mnext" href="#${nx.id}" title="${esc(nx.title)}">${PROFILE && m && (m.own || m.assisted) ? "Next" : "Start"}: ${kindIcon(nx)}${esc(nx.title)} ▶</a>` : "";
+    return `<div class="mrow${done ? " done" : ""}" data-m="${esc(mod)}" title="${esc(tip.join("\n"))}">
+      <button class="mname" data-m="${esc(mod)}">${esc(modName(mod, ls))}${ls.some(l => l.running) ? '<span class="dot"></span>' : ""}</button>
+      ${PROFILE ? (m ? bar(m.pct, m.light_pct) + `<span class="mpct">${m.pct}%</span><span class="mdone">${done ? "✓" : ""}</span>`
+                     : `<div class="bar2"></div><span class="mpct"></span><span class="mdone"></span>`)
+                : `<span class="mcount muted">${ls.length} labs</span><span class="mpct muted">${fmtDur(mins(ls))}</span><span class="mdone"></span>`}
+      <span class="mnextc">${nextLink}</span><span class="mck">${ckin}</span></div>`;
   };
-  const mods = groups.length > 1
-    ? groups.map(({area: a, mods: ms}) => `<section class="harea${a.color ? " tinted" : ""}" style="${areaStyle(a)}"><h2>${esc(a.title)}${a.note ? `<span class="muted">${esc(a.note)}</span>` : ""}</h2>${ms.map(modHtml).join("")}</section>`).join("")
-    : groups.flatMap(g => g.mods).map(modHtml).join("");
-  $("#home").innerHTML = `<div class="hwrap"><h2>${PROFILE ? `Welcome back, ${esc(PROFILE.name)}` : "Welcome to PYITE"}</h2>${who}${card}${mods}</div>`;
+  const mods = groups.map(({area: a, mods: ms}) => `${groups.length > 1 ? `<div class="marea" style="${areaStyle(a)}">${esc(a.title)}${a.note ? `<span class="muted">${esc(a.note)}</span>` : ""}</div>` : ""}${ms.map(modRow).join("")}`).join("");
+  // ---- recent activity
+  const ev = dash ? dash.recent.map(e => { const l = ALL_LABS.find(x => x.id === e.lab) || {};
+    return e.kind === "done" ? `<span class="rev">✓ ${kindIcon(l.id ? l : null)}<a href="#${esc(e.lab)}">${esc(l.title || e.lab)}</a> <span class="muted">(${dayName(e.t)})</span></span>`
+      : `<span class="rev">check-in ${esc(modName(e.module, modules(ALL_LABS).get(e.module)))} ${e.score}/${e.of}${e.passed ? " ⤼ skipped" : ""} <span class="muted">(${dayName(e.t)})</span></span>`; }) : [];
+  const recentHtml = PROFILE && dash ? `<div class="hrecent"><span class="muted">Recent:</span> ${ev.length ? ev.join('<span class="muted"> · </span>') : '<span class="muted">nothing yet: finish a lab or try a check-in</span>'}</div>` : "";
+  $("#home").innerHTML = `<div class="hwrap dash"><h2>${PROFILE ? `Welcome back, ${esc(PROFILE.name)}` : "Welcome to PYITE"}</h2>${who}
+    <div class="htiles">${tiles}</div>${card}
+    <div class="mhead"><h3>Modules</h3><span class="muted">click a module to see its labs</span></div><div class="mlist${PROFILE ? "" : " anon"}">${mods}</div>${recentHtml}</div>`;
   const w = $(".who", $("#home")); if (w) w.onclick = e => { e.stopPropagation(); profileMenu(); };
+  $$("#home .mname").forEach(b => b.onclick = e => { e.stopPropagation(); showModuleInNav(b.dataset.m); });
   $$("#home .ckin").forEach(b => b.onclick = () => runCheckin(b.dataset.m));
   $$("#home .unskip").forEach(b => b.onclick = async () => {
     await post(`/checkins/${encodeURIComponent(b.dataset.m)}/unskip`, withProfile()).catch(e => alert(e.message));
     await loadProgress(); refreshProgressViews(); });
 }
+
+// Active lab time (Gitea #299): while a lab's page is in front and used in the last 5 minutes, count the
+// time; every 30 s (and when the page is hidden or another lab opens) report it to the server.
+const ACTIVE = {input: Date.now(), tick: Date.now(), ms: 0, lab: null};
+["pointerdown", "pointermove", "keydown", "wheel", "touchstart"].forEach(ev => addEventListener(ev, () => { ACTIVE.input = Date.now(); }, {passive: true, capture: true}));
+setInterval(() => {
+  const now = Date.now(), dt = Math.min(now - ACTIVE.tick, 10000); ACTIVE.tick = now;
+  const id = lab && !homeShown() && PROFILE ? lab.id : null;
+  if (id !== ACTIVE.lab) { sendBeat(); ACTIVE.lab = id; }
+  // focus, not just visible: the viewer window counts its own time, and only one window has focus at a time
+  if (id && document.visibilityState === "visible" && document.hasFocus() && now - ACTIVE.input < 5 * 60e3) ACTIVE.ms += dt;
+}, 5000);
+function sendBeat(keepalive = false) {
+  const secs = Math.round(ACTIVE.ms / 1000), id = ACTIVE.lab;
+  if (!secs || !id || !PROFILE) { if (!id) ACTIVE.ms = 0; return; }
+  ACTIVE.ms = 0;
+  fetch(`/api/profiles/${PROFILE.id}/labs/${encodeURIComponent(id)}`, {method: "POST", headers: {"Content-Type": "application/json"}, keepalive,
+    body: JSON.stringify({action: "beat", secs, tz: -new Date().getTimezoneOffset()})}).catch(() => {});
+}
+setInterval(sendBeat, 30000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") sendBeat(true); });
+addEventListener("pagehide", () => sendBeat(true));
 
 // =====================================================================================
 // Module check-in: a short quiz in a modal (docs/CHECKIN_DESIGN.md). The server grades each answer.
@@ -617,7 +705,7 @@ async function runCheckin(mod) {
   const esc_ = e => { if (e.key === "Escape") close(); };
   document.addEventListener("keydown", esc_);
   let n = 0, right = 0;
-  const head = () => `<div class="qhead"><b>Check-in: ${esc(mod)}</b><span class="muted">${Math.min(n + 1, quiz.questions.length)} / ${quiz.questions.length}</span><button class="icon qx" title="Close">✕</button></div>`;
+  const head = () => `<div class="qhead"><b>Check-in: ${esc(mod)}</b><span class="muted">${Math.min(n + 1, quiz.questions.length)} / ${quiz.questions.length}</span><button class="icon qx" aria-label="Close" data-tip>✕</button></div>`;
   const wire = () => { $(".qx", box).onclick = close; };
   const ask = () => {
     const q = quiz.questions[n];
@@ -641,7 +729,8 @@ async function runCheckin(mod) {
   };
   const finish = async () => {
     let r; try { r = await post("/checkins/finish", withProfile({token: quiz.token})); } catch (e) { return alert(e.message); }
-    const titles = r.review.map(id => `<li><a href="#${esc(id)}" class="qlab">${esc(KNOWN_LABS.get(id) || id)}</a></li>`).join("");
+    const titles = r.review.map(id => { const l = LABS.find(x => x.id === id);
+      return `<li>${l ? kindIcon(l) : ""}<a href="#${esc(id)}" class="qlab">${esc(KNOWN_LABS.get(id) || id)}</a></li>`; }).join("");
     box.innerHTML = head() + `<h3 class="qres">${r.score} / ${r.of} ${r.passed ? "— passed" : ""}</h3>
       <p>${r.passed ? `You know this module. It's marked <b>skipped</b>${PROFILE ? "" : " (pick who's learning to keep that)"}; its labs stay open whenever you want them.`
         : `You need ${quiz.pass} to skip ahead. Working through the module is the quickest way there.`}</p>
@@ -739,7 +828,7 @@ const nextLabBtn = () => nextLabId() ? `<button class="primary nextlab" title="O
 function choose(title, html, buttons) {
   return new Promise(done => {
     const ov = document.createElement("div"); ov.className = "qover";
-    ov.innerHTML = `<div class="quiz" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="qhead"><b>${esc(title)}</b><button class="icon qx" title="Cancel">✕</button></div>
+    ov.innerHTML = `<div class="quiz" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="qhead"><b>${esc(title)}</b><button class="icon qx" aria-label="Cancel" data-tip>✕</button></div>
       <div class="qbody">${html}</div><div class="qfoot"><span class="spacer"></span>${buttons.map((b, i) => `<button data-i="${i}" class="${b.primary ? "primary" : ""}" title="${esc(b.title || "")}">${esc(b.label)}</button>`).join("")}</div></div>`;
     document.body.appendChild(ov);
     const end = v => { ov.remove(); document.removeEventListener("keydown", key); done(v); };
@@ -766,7 +855,7 @@ async function importDialog() {
   const key = e => { if (e.key === "Escape") close(); };
   document.addEventListener("keydown", key);
   ov.onclick = e => { if (e.target === ov) close(); };
-  const head = t => `<div class="qhead"><b>${esc(t)}</b><button class="icon qx" title="Close">✕</button></div>`;
+  const head = t => `<div class="qhead"><b>${esc(t)}</b><button class="icon qx" aria-label="Close" data-tip>✕</button></div>`;
   const wire = () => { $(".qx", box).onclick = close; };
   const start = async (msg = "") => {
     staged = null;
@@ -992,7 +1081,7 @@ $("#btnSolve").onclick = async () => {
 // =====================================================================================
 components.ipam = (params, el) => {
   el.innerHTML = `<div class="panel"><div class="row"><b>IPAM</b><span class="muted src"></span><span class="spacer" style="flex:1"></span>
-    <input class="q" placeholder="filter" size="12"><button class="icon re">↻</button></div><div class="tbl"></div></div>`;
+    <input class="q" placeholder="filter" size="12"><button class="icon re" aria-label="Reload the prefixes" data-tip>↻</button></div><div class="tbl"></div></div>`;
   const load = async () => {
     $(".tbl", el).innerHTML = '<div class="muted">loading…</div>';
     try { render(await api(`/labs/${lab.id}/ipam`)); } catch (e) { $(".tbl", el).textContent = e.message; }
@@ -1082,7 +1171,7 @@ components.topology = (params, el, api) => {
       drawnIn = box.ownerDocument; drawGraph(box); prevCounters = null; overlayTick();
       return;
     }
-    cy.resize(); cy.fit(cy.nodes().not(".pkt, .peerchip"), 50);
+    cy.resize(); cy.fit(cy.nodes().not(LBL_ITEMS), 50); placeFlowbox();
   };
   watch();
   const moved = api && api.onDidLocationChange ? api.onDidLocationChange(() => setTimeout(() => { watch(); fit(); }, 50)) : null;
@@ -1136,7 +1225,12 @@ function layersMenuHtml() {
 const ovlMode = () => LAYERS.links;
 const showCp = () => LAYERS.cp;
 const showPeers = () => Object.values(LAYERS.peer).some(Boolean);
-const applyIfNames = () => cy && cy.edges(".link").toggleClass("hideif", !LAYERS.ifnames);
+const applyIfNames = () => {
+  if (!cy) return;
+  const was = cy.edges(".link.hideif").length;
+  cy.edges(".link").toggleClass("hideif", !LAYERS.ifnames);
+  if (cy.edges(".link.hideif").length !== was) placeAll();   // port names on or off: the other labels can use their room
+};
 
 // Graph styles read theme colors and the UI size at call time, so a Display change can re-apply them.
 function graphStyle() {
@@ -1192,10 +1286,11 @@ function graphStyle() {
       // live peering state (ROADMAP): a chip at each router's end of a link, coloured by the worst state on it
       {selector: "node.peerchip", style: {"shape": "round-rectangle", "width": "label", "height": "label", "padding": 3 * s,
         "label": "data(label)", "font-size": 8.5 * s, "font-weight": 700, "color": "#fff", "text-valign": "center", "text-halign": "center",
-        "text-wrap": "wrap", "line-height": 1.2, "background-color": css("--muted"), "border-width": 0, "events": "no", "z-index": 60}},
+        "text-margin-y": 0, "text-background-opacity": 0, "text-wrap": "wrap", "line-height": 1.2, "background-color": css("--muted"), "border-width": 0, "events": "no", "z-index": 60}},
       {selector: "node.peerchip.up", style: {"background-color": css("--ok")}},
       {selector: "node.peerchip.steady", style: {"background-color": css("--accent")}},
       {selector: "node.peerchip.progress", style: {"background-color": css("--warn")}},
+      {selector: "node.peerchip.simhid", style: {"display": "none"}},   // a step card's chip is on this port (placeAll)
       {selector: "node.peerchip.flash", style: {"border-width": 3 * s, "border-color": css("--ink"), "underlay-color": css("--warn"), "underlay-opacity": 0.35, "underlay-padding": 6 * s}},
       {selector: "edge.sess", style: {"curve-style": "unbundled-bezier", "control-point-distances": e => e.data("bow") ?? 40 * s, "control-point-weights": 0.5,
         "width": 2 * s, "line-style": "dashed", "line-dash-pattern": [3, 4], "line-color": css("--muted"), "events": "no",
@@ -1229,8 +1324,11 @@ function drawGraph(container) {
   });
   cy.on("tap", "node", e => !e.target.hasClass("pkt") && !e.target.hasClass("peerchip") && openNode(e.target.id()));
   wireHover(); legendLast = null; drawLegend();
-  cy.on("position", "node", e => { if (!e.target.hasClass("peerchip") && !e.target.hasClass("pkt")) { placeChips(); placeLabels(); } });
-  placeLabels();
+  cy.on("position", "node", e => { if (!e.target.is(LBL_ITEMS)) { placeLabels(); schedulePlace(); } });
+  cy.on("position", "node.pkt", e => placeMoving(e.target));             // a frame's label and tag (placeMoving)
+  cy.on("remove", "node.pkt", e => LBL.moving.delete(e.target.id()));
+  cy.on("viewport", () => { if (!LBL.vq) { LBL.vq = true; requestAnimationFrame(() => { LBL.vq = false; placeFlowbox(); }); } });
+  placeLabels(); placeAll();
   cy.on("tap", "edge.link", e => openCapture(e.target.id()));
   cy.on("cxttap", "edge.link", e => {
     const r = cy.container().getBoundingClientRect(), p = e.renderedPosition;
@@ -1255,7 +1353,7 @@ function applySwitchStates(sw) {
   if (!cy) return;
   const colors = STP_COLORS(), changed = [];
   cy.edges(".link").forEach(e => { e.removeData("sp tp spn tpn"); e.removeClass("stpblock"); });
-  cy.nodes().not(".pkt, .peerchip").forEach(n => {
+  cy.nodes().not(LBL_ITEMS).forEach(n => {
     const s = SWITCHES[n.id()]; n.toggleClass("stproot", !!s?.bridges?.some(b => b.stp && b.is_root));
     const base = n.data("label0") ?? n.data("label"); n.data("label0", base);
     n.data("label", n.hasClass("stproot") ? `👑 ${base}` : base);
@@ -1273,6 +1371,7 @@ function applySwitchStates(sw) {
   for (const e of changed) { e.addClass("stppulse"); setTimeout(() => e.removeClass("stppulse"), 900); }
   applyVlans();
   switchViews.forEach(v => v());
+  schedulePlace();   // a crown widens the root bridge's caption
 }
 // ---------------------------------------------------------------- legend and hover notes
 // The legend lists everything this lab's diagram can show while it runs (node kinds, link states,
@@ -1331,7 +1430,7 @@ function drawLegend() {
   const on = LAYERS.legend === true, html = on ? legendHtml() : "";
   const key = on + html; if (key === legendLast && el.firstChild) return; legendLast = key;
   el.classList.toggle("folded", !on);
-  el.innerHTML = on ? `<div class="lhead"><b>Legend</b><button class="icon lx" title="Hide the legend (Layers ▸ Legend brings it back)">✕</button></div>${html}`
+  el.innerHTML = on ? `<div class="lhead"><b>Legend</b><button class="icon lx" aria-label="Hide the legend (Layers ▸ Legend brings it back)" data-tip>✕</button></div>${html}`
     : `<button class="icon lopen" title="Show what the colours, dots and lines mean">ⓘ Legend</button>`;
   const set = v => { LAYERS.legend = v; saveLayers(); legendLast = null; drawLegend();
     const box = topoEl && $('.menu.layers input[data-k="legend"]', topoEl); if (box) box.checked = v; };
@@ -1605,18 +1704,14 @@ function drawPeers(pd) {
     e.data({sl: v.sl, tl: v.tl, bow: (v.n % 2 ? -1 : 1) * 40 * (1 + Math.floor(v.n / 2)) * S()}); const lvl = worst(v.lv); ["up", "progress"].forEach(c => e.toggleClass(c, c === lvl));
   }
   cy.edges(".sess").forEach(e => { if (!sess[e.id()]) e.remove(); });
-  placeChips();
+  placeAll();
 }
-// a chip sits a little way along its link from the router it belongs to, and off to one side of the link:
-// the link's a-end chip on one side, its b-end chip on the other, so the two can't cover each other however
-// short the link is (Gitea #117; user, Dec 7: "always two, staggered"). "One side" is above the link where
-// it can be (left of a vertical one), so the pairs read the same way across the topology.
 // Each node's label goes below it, unless a link leaves that way: then right, left or above, whichever
 // is furthest from its links (below wins a tie, so most labels stay where people expect them).
 const LABEL_SIDES = [["bottom", Math.PI / 2], ["right", 0], ["left", Math.PI], ["top", -Math.PI / 2]];
 function placeLabels() {
   if (!cy) return;
-  cy.nodes().not(".pkt, .peerchip, .simchip, .simdrop").forEach(n => {
+  cy.nodes().not(LBL_ITEMS).forEach(n => {
     const p = n.position();
     const angles = n.connectedEdges(".link").map(e => { const o = (e.source() === n ? e.target() : e.source()).position();
       return Math.atan2(o.y - p.y, o.x - p.x); });
@@ -1626,36 +1721,189 @@ function placeLabels() {
     for (const [s] of LABEL_SIDES) n.toggleClass("lbl-" + s, s === best[0] && s !== "bottom");
   });
 }
-function placeChips() {
-  if (!cy) return;
-  const placed = [], solid = cy.nodes().filter(x => !x.hasClass("peerchip") && !x.hasClass("pkt") && !x.isParent() && x.visible())
-    .map(x => x.boundingBox({includeLabels: true, includeOverlays: false}));
-  cy.nodes(".peerchip").forEach(n => {
+// ---------------------------------------------------------------- label placement (place.js)
+// Every label that can move goes through one pass (PLACE.settle) after anything on the topology changes
+// (a node moves, the peering chips or a step card's chips and drops change), against the boxes that never
+// move: the node bodies, their captions and the links' own labels. In order, so the earlier keep the better
+// spots: port names, a step card's port chips, live peering chips, session labels, drop marks. Each slides
+// along its own link (the chips and drop marks may also step a little off it) to the nearest spot that
+// covers nothing (user, Dec 8; #100 did this for stage cards). Port names are "soft": a later label may
+// sit on one when nothing else is free, never on a node or its caption. A frame's label and tag find their
+// spot around the moving dot as it goes (placeMoving). cytoscape keeps each label's last drawn box in
+// _private.labelBounds; that is what is measured here (labelBox).
+const LBL = {taken: {hard: [], soft: []}, moving: new Map(), queued: false};
+const LBL_ITEMS = ".pkt, .pkttag, .peerchip, .simchip, .simdrop";
+function labelBox(el, which = "main") {
+  el.boundingBox();   // fills _private.labelBounds
+  const lb = el._private.labelBounds && el._private.labelBounds[which];
+  return lb && lb.w > 0 ? {x1: lb.x1, y1: lb.y1, x2: lb.x2, y2: lb.y2} : null;
+}
+const bbox = el => { const b = el.boundingBox(); return {x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2}; };
+const midOf = b => ({x: (b.x1 + b.x2) / 2, y: (b.y1 + b.y2) / 2});
+function schedulePlace() {
+  if (LBL.queued) return;
+  LBL.queued = true;
+  requestAnimationFrame(() => { LBL.queued = false; placeAll(); });
+}
+// What never moves: node bodies and captions, and link labels (VLAN trunks, hop numbers, link load).
+function fixedBoxes() {
+  const out = [];
+  cy.nodes().not(LBL_ITEMS).forEach(n => {
+    if (n.isParent() || !n.visible()) return;
+    const b = n.boundingBox({includeLabels: false}); out.push({x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2});
+    if (String(n.style("label") || "")) { const c = labelBox(n); if (c) out.push(c); }
+  });
+  cy.edges(".link").forEach(e => { if (e.visible() && e.pstyle("label").strValue) { const c = labelBox(e); if (c) out.push(c); } });
+  return out;
+}
+// A port name (an edge's source or target label) slides along its link, away from its node, by changing
+// its text offset: from where the style puts it to just short of the link's middle; failing that, a few
+// pixels up or down as well (a wide caption beside a short link).
+function endLabelItem(e, end) {
+  const prop = end + "-text-offset", my = end + "-text-margin-y";
+  e.removeStyle(prop + " " + my);
+  if (!e.pstyle(end + "-label").strValue) return null;
+  const b0 = labelBox(e, end); if (!b0) return null;
+  const d0 = e.pstyle(prop).pfValue, c0 = midOf(b0), w = b0.x2 - b0.x1, h = b0.y2 - b0.y1;
+  const from = end === "source" ? e.sourceEndpoint() : e.targetEndpoint(), m = e.midpoint();
+  const len = Math.hypot(m.x - from.x, m.y - from.y) || 1, ux = (m.x - from.x) / len, uy = (m.y - from.y) / len;
+  const room = Math.max(d0, len - Math.abs(ux) * w / 2 - Math.abs(uy) * h / 2 - 2), step = 4 * S(), spots = [];
+  for (let d = d0; d <= room + 1e-9; d += step)
+    for (const dy of [0, 5, -5, 10, -10].map(v => v * S()))
+      spots.push({x: c0.x + ux * (d - d0), y: c0.y + uy * (d - d0) + dy, d, dy, cost: d - d0 + 1.5 * Math.abs(dy)});
+  spots.sort((p, q) => p.cost - q.cost);
+  return {w, h, spots, soft: true, set: s => { if (s.d !== d0) e.style(prop, s.d); if (s.dy) e.style(my, s.dy); }};
+}
+// A chip (a step card's or a live peering chip) on its link, near the router it belongs to.
+function chipItem(n, me, other, {off0 = 0, normal = null, flip = true, out = null, outs = 2} = {}) {
+  if (!me.length || !other.length) return null;
+  const p = me.position(), q = other.position(), d = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+  const t0 = Math.min(0.42, 62 * S() / d);
+  n.position({x: p.x + (q.x - p.x) * t0, y: p.y + (q.y - p.y) * t0});
+  const b = bbox(n), w = b.x2 - b.x1, h = b.y2 - b.y1, c = midOf(b), np = n.position();
+  const spots = PLACE.along(p, q, {t0, tMax: 0.5, step: 4 * S(), off0, n: normal, out: out ?? (h / 2 + 3 * S()), outs, flip});
+  return {w, h, cx: c.x - np.x, cy: c.y - np.y, spots, set: s => n.position({x: s.x, y: s.y})};
+}
+function placeAll() {
+  if (!cy || !lab) return;
+  const s = S(), fixed = fixedBoxes(), items = [];
+  cy.edges(".link").forEach(e => { if (e.visible()) items.push(endLabelItem(e, "source"), endLabelItem(e, "target")); });
+  const drops = [];   // placed last: the chips keep their spots, the marks fit around them
+  cy.nodes(".simchip").forEach(n => items.push(chipItem(n, cy.getElementById(n.data("end")), cy.getElementById(n.data("other")))));
+  // a live peering chip keeps to its side of the link: the a-end chip on one side, the b-end chip on the
+  // other, so the two can't cover each other however short the link is (#117; user, Dec 7: "always two,
+  // staggered"). "One side" is above the link where it can be (left of a vertical one).
+  // while a step card shows a chip on a port, that port's live chip steps aside (#119): the card is
+  // telling the story of that port, and two chips on one port end can't both be read
+  const stepEnds = new Set(cy.nodes(".simchip").map(n => n.data("link") + "|" + n.data("end")));
+  cy.nodes(".peerchip").forEach(n => n.toggleClass("simhid", stepEnds.has(n.data("link") + "|" + n.data("end"))));
+  cy.nodes(".peerchip").not(".simhid").forEach(n => {
     const l = lab.links.find(x => x.id === n.data("link")); if (!l) return;
-    const me = cy.getElementById(n.data("end")), other = cy.getElementById(l.a === n.data("end") ? l.b : l.a);
-    if (!me.length || !other.length) return;
-    const p = me.position(), q = other.position(), d = Math.hypot(q.x - p.x, q.y - p.y) || 1;
-    const t0 = Math.min(0.42, 62 * S() / d);
-    // unit normal of the link a→b, turned to point up (or left when the link is vertical)
     const A = cy.getElementById(l.a).position(), B = cy.getElementById(l.b).position();
     let nx = -(B.y - A.y), ny = B.x - A.x; const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
     if (ny > 0 || (ny === 0 && nx > 0)) { nx = -nx; ny = -ny; }
-    const side = l.a === n.data("end") ? 1 : -1, off0 = (n.outerHeight() || 14 * S()) / 2 + 3 * S();
-    const put = (t, off) => n.position({x: p.x + (q.x - p.x) * t + nx * off * side, y: p.y + (q.y - p.y) * t + ny * off * side});
-    // a chip with several protocol lines is tall enough to reach the router names under the nodes: slide it
-    // along its own link towards the middle, then at most 12 px further out, until it clears every router
-    // (body and name) and the chips already placed. It never leaves its link (#141); if nothing is clear,
-    // it keeps its first place.
-    let ok = false;
-    for (let k = 0; k <= 3 && !ok; k++)
-      for (let t = t0; t <= 0.5 + 1e-9 && !ok; t += 0.04) { put(t, off0 + 4 * S() * k); ok = !hits(n, placed, solid); }
-    if (!ok) put(t0, off0);
-    placed.push(n);
+    const side = l.a === n.data("end") ? 1 : -1, off0 = ((n.outerHeight() || 14 * s) / 2 + 3 * s) * side;
+    items.push(chipItem(n, cy.getElementById(n.data("end")), cy.getElementById(l.a === n.data("end") ? l.b : l.a),
+      {off0, normal: {x: nx, y: ny}, out: 4 * s, outs: 5}));
+  });
+  cy.edges(".sess").forEach(e => items.push(endLabelItem(e, "source"), endLabelItem(e, "target")));
+  // a drop mark (the red dot where a frame stopped, its reason above it) slides back towards the sender,
+  // its reason going above or below the dot, and only then a little off the link. Only when none of those
+  // is free (a chip holds a short link, #223): between the chip and the receiving node, then further off
+  // the link (up to 64 px)
+  cy.nodes(".simdrop").forEach(n => {
+    const to = cy.getElementById(n.data("to")), from = cy.getElementById(n.data("from"));
+    if (!to.length || !from.length) return;
+    const p = to.position(), q = from.position();
+    n.removeClass("below");
+    n.position({x: p.x + (q.x - p.x) * n.data("t"), y: p.y + (q.y - p.y) * n.data("t")});
+    const np = n.position(), dot = n.boundingBox({includeLabels: false}), lb = labelBox(n) || {x1: np.x, y1: np.y, x2: np.x, y2: np.y};
+    const dotPart = {cx: 0, cy: 0, w: dot.w, h: dot.h}, lw = lb.x2 - lb.x1, lh = lb.y2 - lb.y1, lx = midOf(lb).x - np.x, ly = midOf(lb).y - np.y;
+    const spots = [];
+    // its reason above the dot, or mirrored under it; on the link first, then a little off it
+    const add = (sp, extra) => { for (const below of [false, true]) spots.push({...sp, below, cost: sp.cost + extra + (below ? 2 : 0) + (sp.off ? 60 : 0),
+      parts: [dotPart, {cx: lx, cy: below ? -ly : ly, w: lw, h: lh}]}); };
+    for (const sp of PLACE.along(p, q, {t0: n.data("t"), tMax: Math.max(n.data("t"), 0.65), step: 4 * s, out: 8 * s, outs: 8}))
+      add(sp, Math.abs(sp.off) > 24.5 * s ? 2e4 : 0);
+    for (const sp of PLACE.along(p, q, {t0: n.data("t"), tMax: Math.min(n.data("t"), 0.1), step: 4 * s, out: 8 * s, outs: 3}))
+      if (sp.t < n.data("t")) add(sp, 1e4);
+    spots.sort((u, v) => u.cost - v.cost);
+    drops.push({w: dot.w, h: dot.h, spots, set: sp => { n.position({x: sp.x, y: sp.y}); n.toggleClass("below", sp.below); }});
+  });
+  LBL.taken = PLACE.settle([...items, ...drops], fixed, 1);
+  cy.nodes(".pkt").forEach(placeMoving);
+}
+// A moving frame's label (above its dot) and its tag (pdu.js, under the dot): each keeps its usual place
+// while that covers nothing, else moves around the dot (further out, to the other side, or beside it);
+// where nothing is clear (a crowded node) it fades, so the names under it stay readable (#135).
+// The spot is planned once per hop (PLACE.plan over points along the hop, #308): re-choosing it on every
+// animation frame made the label and tag jump from side to side as the dot passed chips and captions. A
+// part moves mid-hop at most once, and then glides; it glides to the next hop's spot as well. The hop is
+// what sendPacket()/simFrame() put in the dot's scratch ("_hop": {a, b}) before they animate it.
+function movingParts(dot) {
+  let m = LBL.moving.get(dot.id());
+  if (m) return m;
+  const parts = [], p = dot.position(), r = dot.outerWidth() / 2 || 6;
+  const part = (el, my0) => {
+    const b = labelBox(el); if (!b) return;
+    const w = b.x2 - b.x1, h = b.y2 - b.y1, c = midOf(b), by = c.y - p.y;
+    parts.push({el, my0, w, h, cx: c.x - p.x, cy: by, at: null, from: null, to: null, t0: 0,
+      offs: PLACE.around({by, w, h, r: r + 2 * S(), step: 6 * S(), steps: 3})});
+  };
+  part(dot, dot.pstyle("text-margin-y").pfValue);
+  const tag = cy.getElementById("pkttag:" + dot.id());
+  if (tag.nonempty()) part(tag, tag.pstyle("text-margin-y").pfValue);
+  m = {parts, hop: null, plans: []}; LBL.moving.set(dot.id(), m);
+  return m;
+}
+// Plan each part's spot for the hop a -> b, against the labels that stay put (LBL.taken). The tag keeps
+// off the label too.
+function planHop(m, a, b) {
+  const samples = PLACE.samplesOf(a, b, 4 * S());
+  m.plans = [];
+  m.parts.forEach(pt => {
+    const prev = m.plans.map((pl, j) => [pl, m.parts[j]]);
+    const smp = !prev.length ? samples : samples.map((s, k) => ({...s, also: prev.map(([pl, q]) => {
+      const o = pl.spots[k < pl.at ? 0 : 1];
+      return PLACE.box(s.x + o.dx + q.cx, s.y + o.dy + q.cy, q.w, q.h);
+    })}));
+    m.plans.push(PLACE.plan(smp, pt.offs, pt.w, pt.h, LBL.taken.hard, {cx: pt.cx, cy: pt.cy, pad: 1, soft: LBL.taken.soft}));
   });
 }
-function hits(n, placed, solid) {
-  const a = n.boundingBox(), ov = b => a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2;
-  return solid.some(b => ov(b)) || placed.some(c => ov(c.boundingBox()));
+function placeMoving(dot) {
+  if (!cy || dot.removed() || !dot.hasClass("pkt")) return;
+  const m = movingParts(dot), p = dot.position(), now = performance.now();
+  const hop = dot.scratch("_hop") || m.still || (m.still = {a: {...p}, b: {...p}});   // no hop given: plan where it is
+  if (m.hop !== hop) { m.hop = hop; planHop(m, hop.a, hop.b); }
+  const along = PLACE.progress(hop.a, hop.b, p);
+  m.parts.forEach((pt, i) => {
+    if (pt.el.removed() || !m.plans[i]) return;
+    const {o: want, clear} = PLACE.planAt(m.plans[i], along);
+    if (want !== pt.to) { pt.from = pt.at; pt.to = want; pt.t0 = now; }
+    const o = PLACE.glide(pt.from, pt.to, now - pt.t0);
+    if (!pt.at || o.dx !== pt.at.dx || o.dy !== pt.at.dy) pt.el.style({"text-margin-x": o.dx, "text-margin-y": pt.my0 + o.dy});
+    pt.at = o;
+    const fade = clear ? 1 : 0.3;
+    if (pt.fade !== fade) { pt.fade = fade; pt.el.style({"text-opacity": fade, "text-background-opacity": 0.9 * fade, "text-border-opacity": 0.9 * fade}); }
+  });
+}
+// The Top flows box goes in a corner of the topology where it covers no node, caption or chip (#161):
+// top left as before, else top right (under the toolbar), bottom right, or bottom left (above the legend).
+function placeFlowbox() {
+  const box = T(".flowbox");
+  if (!cy || !box || box.style.display === "none" || !cy.container()) return;
+  const cr = cy.container().getBoundingClientRect(), W = cr.width, H = cr.height, w = box.offsetWidth, h = box.offsetHeight;
+  if (!W || !H || !w) return;
+  const rel = el => { if (!el || el.hidden || el.style.display === "none" || !el.offsetWidth) return null;
+    const r = el.getBoundingClientRect(); return {x1: r.left - cr.left, y1: r.top - cr.top, x2: r.right - cr.left, y2: r.bottom - cr.top}; };
+  const taken = [];
+  cy.nodes().not(".pkt, .pkttag").forEach(n => { if (n.visible() && !n.isParent()) { const b = n.renderedBoundingBox(); taken.push({x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2}); } });
+  const bar = rel(T(".toolbar")), leg = rel(T(".legend")), vleg = rel(T(".vlegend"));
+  [bar, leg, vleg].forEach(b => b && taken.push(b));
+  const m = 8, spots = [{x: m, y: m}, {x: W - m - w, y: (bar ? bar.y2 : 0) + 6}, {x: W - m - w, y: H - m - h},
+    {x: m, y: (leg ? leg.y1 : H) - 6 - h}].map(c => ({x: c.x + w / 2, y: c.y + h / 2, left: c.x, top: c.y}));
+  const c = PLACE.choose(spots, w, h, taken, {pad: 2});
+  if (c) { box.style.left = c.left + "px"; box.style.top = Math.max(m, c.top) + "px"; }
 }
 function drawFlows() {
   if (!cy || !lab) return;
@@ -1668,6 +1916,7 @@ function drawFlows() {
     `<div class="flowrow ${selectedFlow === f.id ? "sel" : ""}" data-id="${esc(f.id)}"><span class="sw" style="background:${flowColor(f)}"></span><span class="lbl" title="${esc(f.label)}">${esc(f.label)}</span><span class="pps">${f.pps} pps</span></div>`).join("")
     : `<div class="muted">No ${showCp() ? "" : "data-plane "}traffic right now.</div>`);
   $$(".flowrow", box).forEach(r => r.onclick = () => selectFlow(r.dataset.id));
+  placeFlowbox();
   const perLink = {};
   vis.slice(0, TOP_LANES).forEach(f => {
     const color = flowColor(f);
@@ -1794,7 +2043,7 @@ components.flows = (params, el) => {
         + (open ? evs.slice(a, b + 1).map((e, j) => row(e, a + j, " member")).join("") : "");
     }).join("");
     const dec = sel && HIST.dec && HIST.dec.pk === sel.pk ? HIST.dec : null;
-    const decode = !sel ? "" : `<div class="decode"><div class="row"><b>Packet decode</b><span class="muted">${esc(sel.proto)} on ${esc(linkShort(sel.link))}, ${fmtAgo(d.now - sel.t)}</span><span class="spacer"></span><button class="icon dx" title="Close the decode">✕</button></div>
+    const decode = !sel ? "" : `<div class="decode"><div class="row"><b>Packet decode</b><span class="muted">${esc(sel.proto)} on ${esc(linkShort(sel.link))}, ${fmtAgo(d.now - sel.t)}</span><span class="spacer"></span><button class="icon dx" aria-label="Close the decode" data-tip>✕</button></div>
       <pre>${HIST.playing ? "Pause the replay to decode a packet." : !sel.pk ? "This packet can't be decoded." : !dec ? "Decoding…" : esc(dec.err || dec.text)}</pre></div>`;
     el.innerHTML = `<div class="panel hist${sel ? " has-dec" : ""}">${header()}
       <div class="tlwrap"><svg class="timeline" viewBox="0 0 1000 32" preserveAspectRatio="none"><rect x="0" y="0" width="1000" height="32" fill="var(--code)"/>${ticks}${cursor}<rect class="zr" x="0" y="0" width="0" height="32"/></svg></div>
@@ -2106,7 +2355,7 @@ components.capture = (params, el) => {
   const l = linkById(params.link);
   if (!l) { el.innerHTML = '<div class="empty">This link is not in the current lab.</div>'; return; }
   const ep = (n, i) => `<option value="${esc(n)}|${esc(i)}" ${params.side === n ? "selected" : ""}>${esc(n)} ${esc(i)}</option>`;
-  const ws = "packetflix:ws://localhost:5001/capture?container=" + encodeURIComponent(JSON.stringify({"network-interfaces": [l.a_if], name: `nf-${lab.id}-${l.a}`, type: "docker", prefix: ""})) + "&nif=" + encodeURIComponent(l.a_if);
+  const ws = "packetflix:ws://localhost:5001/capture?container=" + encodeURIComponent(JSON.stringify({"network-interfaces": [l.a_if], name: `${lab.container_prefix || `nf-${lab.id}-`}${l.a}`, type: "docker", prefix: ""})) + "&nif=" + encodeURIComponent(l.a_if);
   el.innerHTML = `<div class="panel" style="display:flex;flex-direction:column">
     <div class="row" style="margin-top:0"><b>${esc(l.a)}:${esc(l.a_if)} ⟷ ${esc(l.b)}:${esc(l.b_if)}</b>
       <span style="flex:1"></span>on <select class="ep">${ep(l.a, l.a_if)}${ep(l.b, l.b_if)}</select>
@@ -2402,6 +2651,7 @@ marked.use({renderer: {code(code, info) {
   if (lang === "show") {
     let spec; try { spec = jsyaml.load(code) || {}; } catch (e) { return `<pre>show block error: ${esc(e.message)}</pre>`; }
     const i = SHOW_SPECS.push(spec) - 1;
+    if (spec.engine) return engineCardHtml(spec, i, SHOW_SPECS);   // computed steps and what-if (engine-card.js)
     if (spec.stage) return stageCardHtml(spec, i, SHOW_SPECS);   // its own small topology (stage.js)
     return `<div class="show" data-show="${i}"><div class="t">▶ ${esc(spec.title || "Show in action")}</div>
       ${spec.text ? `<div class="muted">${esc(spec.text)}</div>` : ""}
@@ -2459,7 +2709,7 @@ const glossaryReady = fetch("glossary.yaml?v=2").then(r => r.ok ? r.text() : "")
   const terms = Object.keys(GLOSSARY).sort((a, b) => b.length - a.length).map(x => x.replace(/[-.]/g, "\\$&"));
   if (terms.length) GLOSSARY_RE = new RegExp(`(?<![\\w-])(${terms.join("|")})(s?)(?![\\w-])`, "g");
 }).catch(() => {});
-const GLOSSARY_SKIP = "pre, code, a, h1, h2, h3, h4, .diagram, .figure, .show, .run, abbr, button, select, textarea";
+const GLOSSARY_SKIP = "pre, code, a, h1, h2, h3, h4, .diagram, .figure, .show, .engcard, .run, abbr, button, select, textarea";
 const glossarize = root => {
   if (!GLOSSARY_RE) return;
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {acceptNode: n =>
@@ -2532,7 +2782,7 @@ components.workbook = (params, el) => {
   const ids = lab.nodes.map(n => n.id);
   const nodeRe = new RegExp(`\\b(${ids.map(x => x.replace(/[-.]/g, "\\$&")).join("|")})\\b`, "g");
   $$(".codeblock", el).forEach(cb => {
-    if (cb.dataset.nopaste) return;
+    if (cb.dataset.nopaste || !lab.nodes.length) return;   // a reading lesson has no nodes to paste into (#331)
     let guess = cb.dataset.pin;
     for (let p = cb.previousElementSibling, k = 0; !guess && p && k < 3; p = p.previousElementSibling, k++) {
       const m = (p.textContent || "").match(nodeRe); if (m) guess = m[m.length - 1];
@@ -2569,6 +2819,7 @@ components.workbook = (params, el) => {
   const webState = wireWeb(el); webHooks.add(webState);
   pairOutputs(el);
   STAGEDRAW.mountAll(el, SHOW_SPECS, lab.id);   // stage cards draw at rest (stage.js)
+  engineCardsMount(el, SHOW_SPECS, lab.type === "reading" ? lab.id : null);   // engine cards (engine-card.js)
   return {dispose: () => { stopShow(); prefsHooks.delete(redraw); progressHooks.delete(readFoot); webHooks.delete(webState); }};
 };
 
@@ -2653,7 +2904,9 @@ function sendPacket(path, label, color, speed = 700, tag = "") {   // tag: the p
       setTimeout(() => { if (!cy) return; cy.remove(dot); if (!cy.nodes(".pkt").nonempty()) cy.edges(".link").removeClass("path"); }, 250);
       return;
     }
-    dot.animate({position: {...cy.getElementById(path[hop]).position()}}, {duration: speed * ANIM.k, easing: "ease-in-out-sine", complete: () => { hop++; step(); }});
+    const to = {...cy.getElementById(path[hop]).position()};
+    dot.scratch("_hop", {a: {...dot.position()}, b: to});   // placeMoving plans the label for this hop
+    dot.animate({position: to}, {duration: speed * ANIM.k, easing: "ease-in-out-sine", complete: () => { hop++; step(); }});
   };
   step();
 }
@@ -2715,12 +2968,27 @@ async function showLive(card, spec) {
 }
 
 // =====================================================================================
+// Help: the learner's user guide in its own window (help.html, help.js), like the stage card's "Open large"
+// =====================================================================================
+// One Help window: opening it again brings the open one forward instead of opening (or reloading) another.
+let helpWin = null;
+function openHelp() {
+  if (!helpWin || helpWin.closed) {
+    helpWin = window.open("", "pyite-help", "popup,width=1180,height=860");
+    if (!helpWin) return alert("Could not open the Help window: allow pop-ups for this page.");
+    try { if (helpWin.location.href === "about:blank") helpWin.location.href = "/help.html"; } catch { helpWin.location.href = "/help.html"; }
+  }
+  helpWin.focus();
+}
+$("#btnHelp").onclick = openHelp;
+
+// =====================================================================================
 // boot
 // =====================================================================================
 createDv();
 NF_PREFS.onChange(() => {
   dv.updateOptions({theme: dark() ? DV.themeDark : DV.themeLight});
-  if (cy) { cy.style(graphStyle()); cy.resize(); }
+  if (cy) { cy.style(graphStyle()); cy.resize(); placeAll(); }
   prefsHooks.forEach(fn => fn());
 });
 $("#btnDisplay").onclick = e => { const r = e.target.getBoundingClientRect(); NF_PREFS.menu(r.left, r.bottom + 4); };

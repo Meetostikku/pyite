@@ -1360,7 +1360,7 @@ function renderFx() {
   }
   C.classList.toggle("min", !!fx.min);
   C.innerHTML = `<div class="fxhead"><b>${esc(fx.title)}</b>${flow ? ` <span class="muted">· ${esc(flow.title)}</span>` : ""}
-    <button class="x" id="vFxMin" title="${fx.min ? "Show the result" : "Make it small, to see the map"}">${fx.min ? "▴" : "▾"}</button><button class="x" id="vFxClose" title="Close (a fault stays until Restore)">×</button></div>${body}`;
+    <button class="x" id="vFxMin" aria-label="${fx.min ? "Show the result" : "Make it small, to see the map"}" data-tip>${fx.min ? "▴" : "▾"}</button><button class="x" id="vFxClose" aria-label="Close (a fault stays until Restore)" data-tip>×</button></div>${body}`;
   $("#vFxMin").onclick = () => { fx.min = !fx.min; renderFx(); };
   $("#vFxClose").onclick = () => { V.fx = null; renderFx(); drawMap(); };
   const h = $("#vFxHop"); if (h) h.onclick = () => { stop(); goHop(hopI0(fx)); };
@@ -1421,5 +1421,25 @@ async function boot() {
   // pulled cables and lost nodes stay until Restore: say so before the learner walks away
   addEventListener("beforeunload", e => { if (V.faults.length) { e.preventDefault(); e.returnValue = ""; } });
 }
+// Active lab time (Gitea #299), as on the lab page (app.js): the viewer is where a big lab is worked, so
+// while this window has focus and was used in the last 5 minutes, its time counts for the lab.
+(function activeTime() {
+  const A = {input: Date.now(), tick: Date.now(), ms: 0};
+  ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"].forEach(ev => addEventListener(ev, () => { A.input = Date.now(); }, {passive: true, capture: true}));
+  const beat = (keepalive = false) => {
+    const pid = store.get("pyite-profile", null), secs = Math.round(A.ms / 1000);
+    if (!pid || !secs || !LAB_ID) return;
+    A.ms = 0;
+    fetch(`/api/profiles/${encodeURIComponent(pid)}/labs/${encodeURIComponent(LAB_ID)}`, {method: "POST", headers: {"Content-Type": "application/json"}, keepalive,
+      body: JSON.stringify({action: "beat", secs, tz: -new Date().getTimezoneOffset()})}).catch(() => {});
+  };
+  setInterval(() => {
+    const now = Date.now(), dt = Math.min(now - A.tick, 10000); A.tick = now;
+    if (document.hasFocus() && now - A.input < 5 * 60e3) A.ms += dt;
+  }, 5000);
+  setInterval(beat, 30000);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") beat(true); });
+  addEventListener("pagehide", () => beat(true));
+})();
 window.VIEWER = {V, packetsOf, matchReal, selectFlow, goHop, boxStates, routeBlocks, routeDiff, orderedPath, divergence, runFault};
 boot();

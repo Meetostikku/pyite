@@ -39,7 +39,8 @@ Single-hop BFD for Internet Protocol (IP) (RFC 5881) carries a fixed 24-byte Con
 
 ```figure
 type: header
-title: BFD Control packet (RFC 5880 §4.1)
+title: BFD Control packet
+note: "Layout from RFC 5880 §4.1."
 fields:
   - {name: Version, short: Vers, bits: 3, value: 1, about: "BFD version"}
   - {name: Diagnostic, short: Diag, bits: 5, highlight: true, about: "Why the session last left Up"}

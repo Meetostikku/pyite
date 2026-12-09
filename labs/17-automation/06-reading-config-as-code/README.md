@@ -179,6 +179,28 @@ stateDiagram-v2
 
 Notice an important protocol detail: the core gNMI `Set` (OpenConfig gNMI spec §3.4) commits immediately and has **no** confirmed-commit timer of its own. OpenConfig later defined an optional commit-confirmed extension to gNMI, and vendors support it unevenly. Production gNMI pipelines therefore take a pre-change checkpoint before calling `Set` (so the pipeline can roll back if post-change checks fail), use the extension where the router supports it, or fall back to NETCONF or the router's own CLI for risky management-plane edits.
 
+<details class="deeper"><summary>Going deeper: the gNMI commit-confirmed extension, version 0.1.0</summary>
+
+OpenConfig's extension (dated September 2023) adds confirmed commit to gNMI without a new Remote Procedure Call (RPC): a
+`Commit` message rides in the `extension` field of an ordinary `SetRequest`. It deliberately keeps
+only part of NETCONF's behaviour, because its clients are expected to be programs:
+
+- **One commit at a time.** The server has a single pending commit. Each carries an `id` chosen by
+  the client, and the confirm or cancel must quote the same `id` (a wrong one is `INVALID_ARGUMENT`).
+- **Four actions:** `commit` starts the window, with `rollback_duration` (10 minutes if left out);
+  `confirm` keeps the change; `cancel` reverts it now; `set_rollback_duration` replaces the
+  remaining time with a new value (it doesn't add to it).
+- **The window blocks other writes.** While a commit is pending, a second `commit`, or any `Set`
+  without the extension, fails with `FAILED_PRECONDITION`. Other automation can't slip a change into
+  the rollback window, which is the same protection NETCONF gets by asking for a lock.
+- **No amending.** The client sends its full change with the commit; unlike NETCONF, a follow-up
+  commit can't add more changes to the pending one.
+
+The extension leaves out NETCONF's revert when the client's session drops: the timer alone decides.
+As the main text says, check that your router supports the extension before relying on it.
+
+</details>
+
 ```quiz
 question: "Standard gNMI Set has no confirmed-commit timer. How do gNMI pipelines protect risky changes?"
 choices:
@@ -262,6 +284,35 @@ Moving from one router to two hundred introduces a new risk: a bug in a shared t
 - **Canary waves**: roll out to one non-critical router or rack first, wait and verify telemetry, then expand to one row, and only then to the full fleet.
 - **Automated telemetry gates**: watch live streaming telemetry (`on-change` session states and `sample` drop counters) during each wave, and halt the rollout automatically if error counters spike or adjacencies flap.
 
+```show
+title: A canary wave stops a bad template early
+text: A template change rolls out in waves; the second wave trips the telemetry gate.
+simplifies: Three waves of one, four and many routers; the gate is one check per wave.
+stage:
+  nodes:
+    pipe: {at: [100, 200], kind: host, label: pipeline}
+    canary: {at: [400, 60], label: "wave 1: 1 router"}
+    row: {at: [400, 200], label: "wave 2: 1 row"}
+    fleet: {at: [400, 340], label: "wave 3: the rest"}
+    gate: {at: [760, 200], kind: host, label: telemetry gate}
+  links: [pipe-canary, pipe-row, pipe-fleet, canary-gate, row-gate, fleet-gate]
+simulate:
+  - caption: The change is pushed to one non-critical router. Its sessions stay up and its drop counters stay flat, so the gate passes.
+    send:
+      - {path: [pipe, canary], label: Set, color: "#e8590c"}
+      - {path: [canary, gate], label: "sessions up", color: "#2b8a3e", at: 0.5}
+    ports: {gate:canary: {text: pass, tone: ok}}
+  - caption: Wave 2 goes to one row. A case the canary didn't have shows up, and an adjacency starts flapping.
+    send:
+      - {path: [pipe, row], label: Set, color: "#e8590c"}
+      - {path: [row, gate], label: "adjacency down", color: "#c92a2a", at: 0.5}
+    ports: {gate:row: {text: fail, tone: bad}}
+  - caption: The gate halts the rollout and the row is rolled back to its checkpoint. Wave 3 never starts, so the rest of the fleet never sees the bug.
+    send:
+      - {path: [pipe, row], label: rollback, color: "#1c7ed6"}
+    ports: {pipe:fleet: {text: not started, tone: muted}}
+```
+
 ```quiz
 question: "A shared template bug passes validation on all 200 routers. What limits the damage?"
 choices:
@@ -280,6 +331,81 @@ choices:
 - **Overwriting an emergency hotfix.** Blindly running automated drift reconciliation erases a 3 a.m. fix that was still protecting production traffic. Review the diff before pushing, and adopt legitimate fixes into version control first.
 - **Valid YANG breaking live traffic.** A typo in an intent file sets `admin-state: "disable"` on a loopback or transit interface. `Set` returns OK and `diff` shows zero drift, yet post-change `state` validation catches `oper-state: "down"` immediately.
 - **Locking yourself out without a timer.** Pushing an Access Control List (ACL) or routing change that blocks the automation runner's subnet leaves no way to send a fix over the network. A `commit confirmed` timer guarantees the router reverts itself even when unreachable.
+
+## Seen in a running lab
+
+`auto-config-as-code` runs each safety net on SR Linux router `r1`.
+
+**A drift diff.** After the lab's simulated 3 a.m. edit, the canonicalized diff between `running`
+and the intent file:
+
+```text
+ci# /opt/netops/diff.sh || true
+--- /dev/fd/63
++++ /dev/fd/62
+@@ -1,6 +1,6 @@
+ {
+   "admin-state": "enable",
+-  "description": "temp-3am-hotfix",
++  "description": "prod-loopback",
+   "subinterface": [
+     {
+       "index": 0,
+@@ -8,9 +8,6 @@
+         "address": [
+           {
+             "ip-prefix": "10.255.10.1/32"
+-          },
+-          {
+-            "ip-prefix": "10.255.99.1/32"
+           }
+         ],
+         "admin-state": "enable"
+DRIFT_DETECTED
+```
+
+The script feeds two sorted JSON documents to `diff -u`, so the file names are just the shell's
+pipes (`/dev/fd/63` is `r1`'s live `config`, `/dev/fd/62` the intent file). Each `@@` header gives
+the line ranges of a hunk; lines starting with a space are context, `-` lines exist only on the
+router and `+` lines only in the intent. Exactly two things drifted: the description and the extra
+`10.255.99.1/32`. Because both sides were sorted (`jq -S`) and read as `config`, nothing else shows:
+no counters, no key order, no `oper-state`.
+
+**A rollback by timer.** `commit confirmed timeout 10` with no accept, and `r1` reverting itself:
+
+```text
+r1# info from running interface ethernet-1/2 description
+    description to-r2
+r1# enter candidate
+r1# set / interface ethernet-1/2 description broken-change
+r1# commit confirmed timeout 10
+Commit confirmed (automatic rollback in 10 seconds)
+All changes have been committed. Leaving candidate mode.
+r1# info from running interface ethernet-1/2 description
+    description broken-change
+```
+
+Thirteen seconds later, with no `commit confirmed accept`:
+
+```text
+r1# info from running interface ethernet-1/2 description
+    description to-r2
+r1# info from state system configuration commit *
+...
+    commit 3 {
+        type shared
+        name default
+        status failed
+        username root
+        started "2026-12-09T05:17:31.618Z (18 seconds ago)"
+        ended "2026-12-09T05:17:41.632Z (8 seconds ago)"
+        persist-id ""
+    }
+```
+
+The change was live at once (`broken-change` in `running`), and reverted by itself when the timer ran
+out. SR Linux's commit history records the confirmed commit as `failed`, ending exactly 10 seconds
+after it started: the router keeps an audit trail of the rollback, not just the restored value.
 
 ## Check your understanding
 
@@ -328,4 +454,5 @@ choices:
 - [Juniper: Commit the candidate configuration only after confirmation using NETCONF](https://www.juniper.net/documentation/us/en/software/junos/netconf/topics/task/netconf-configuration-committing-with-confirmation.html) and [Junos CLI: activating a configuration after confirming it](https://juniper.net/documentation/en_US/junos12.3/topics/task/configuration/junos-cli-configuration-activating-after-confirming.html): Junos confirmed commit, default 10 minutes (600 seconds), confirmed by a plain commit.
 - [Nokia SR Linux 26.7 System Management: CLI interface](https://documentation.nokia.com/srlinux/26-7/books/system-mgmt/cli-interface.html): `commit confirmed [timeout]`, `commit confirmed accept|reject`, default 600 seconds; [Nokia SR Linux 25.10 Configuration management](https://documentation.nokia.com/srlinux/25-10/books/config-basics/configuration-management.html): `tools system configuration confirmed-accept` and `confirmed-reject`.
 - [Nokia SR Linux 25.7 System Management: gNMI](https://documentation.nokia.com/srlinux/25-7/books/system-mgmt/gnmi.html): SR Linux supports v0.1.0 of the gNMI commit-confirmed extension.
+- [OpenConfig gNMI Commit Confirmed Extension, version 0.1.0](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-commit-confirmed.md): a `Commit` message in the SetRequest extension; commit, confirm, cancel and set_rollback_duration; one pending commit identified by `id`; 10-minute default; FAILED_PRECONDITION for other Sets during the window; no amending.
 - [Meta Engineering: More details about the October 4 outage (2021)](https://engineering.fb.com/2021/10/05/networking-traffic/outage-details/): the backbone command, DNS servers withdrawing BGP advertisements, and recovery on site.

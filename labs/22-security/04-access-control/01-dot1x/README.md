@@ -54,7 +54,8 @@ requests and responses that can carry many methods. Two protocols carry EAP:
 
 ```figure
 type: header
-title: An EAPOL frame carrying an EAP packet (IEEE 802.1X-2010 §11.3, RFC 3748 §4)
+title: An EAPOL frame carrying an EAP packet
+note: "Layout from IEEE 802.1X-2010 §11.3 and RFC 3748 §4."
 fields:
   - {name: Destination MAC, short: Dst, bits: 48, value: "01:80:C2:00:00:03", about: "The Port Access Entity (PAE) group address. Bridges don't forward it, so EAPOL stays on one link"}
   - {name: Source MAC, short: Src, bits: 48, value: "02:00:00:00:00:10", highlight: true, about: "pc1's MAC address: the one the port will open for"}

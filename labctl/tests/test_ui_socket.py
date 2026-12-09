@@ -233,7 +233,6 @@ def test_bad_json_refused(server):
     assert status == 400 and calls["run"] == []
 
 
-@pytest.mark.xfail(strict=True, reason="Gitea #81: a negative Content-Length skips the size check and reads to EOF")
 def test_negative_content_length_refused(server):
     # the client keeps the connection open, as a browser would: the server must answer, not wait for EOF
     port, calls = server
@@ -243,7 +242,6 @@ def test_negative_content_length_refused(server):
     assert status == 400 and calls["run"] == []
 
 
-@pytest.mark.xfail(strict=True, reason="Gitea #81: two Host headers must be refused (RFC 9112 §3.2); the first one wins today")
 def test_duplicate_host_refused(server):
     port, _ = server
     status, _, _ = raw(port, f"GET /api/areas HTTP/1.1\nHost: localhost:{port}\nHost: evil.example\nConnection: close")

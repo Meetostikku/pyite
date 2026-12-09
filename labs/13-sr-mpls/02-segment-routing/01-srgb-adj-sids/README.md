@@ -32,7 +32,8 @@ The core routers (`r2`, `r3`, `r4`) run no Border Gateway Protocol (BGP) and hav
 
 ```figure
 type: header
-title: MPLS shim header, one label stack entry (RFC 3032 §2.1; TC renamed by RFC 5462)
+title: MPLS shim header, one label stack entry
+note: "Layout from RFC 3032 §2.1. TC renamed by RFC 5462."
 fields:
   - {name: Label, bits: 20, highlight: true, about: "The segment: 0-15 reserved, Prefix-SIDs from the SRGB"}
   - {name: Traffic Class, short: TC, bits: 3, about: "Queueing priority, formerly the EXP bits"}

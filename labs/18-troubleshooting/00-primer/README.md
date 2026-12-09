@@ -64,7 +64,7 @@ whom, to where, and since when. A few questions get you there:
 | Who is affected: one host, one site, everyone? | the fault is where the affected share something |
 | To where: one destination, or all of them? | the same, on the far side |
 | Does anything similar still work? | the difference between working and failing is a clue |
-| Since when, and what changed then? | most faults follow a change |
+| Since when, and what changed then? | a fault that starts at a known time often lines up with a change made then |
 | All the time, or now and then? | now and then suggests load, timers or one of several paths |
 
 Compare two statements. "The Internet is broken" leaves everything open. "Since 09:40, hosts in the
@@ -209,7 +209,10 @@ ask three questions:
 
 The first device where the answer turns from yes to no holds the fault, or the link just before it.
 On a long path, don't walk it from one end: test from the middle, and halve the stretch each time,
-like looking up a word in a dictionary.
+like looking up a word in a dictionary. The saving grows with the path. Walking 16 devices from one
+end can take 16 checks; halving takes at most 4, because each check rules out half of what is left
+(16, 8, 4, 2, 1). The same halving works on anything you can split: a list of recent changes, a long
+configuration, a range of packet sizes, the hours of a log.
 
 ```mermaid
 flowchart TD
@@ -429,11 +432,104 @@ choices:
     why: "Ten agreeing results only make a hypothesis likely; one contradicting result kills it. Look for the test that could disprove it."
 ```
 
+How do you pick which hypothesis to test first? Rank them by three things: how well each explains
+*every* row of the "is / is not" table, how cheap its test is, and how safe. A test that only reads
+(a table, a counter, a capture) is safe to run on a live network; a test that changes something is
+not, and comes later. Between two equally likely candidates, test the cheap one first: ruling it out
+in one minute is worth more than a perfect test that takes an hour to arrange.
+
+```show
+title: One test that tells two hypotheses apart
+text: The office can't reach the server. Two hypotheses fit. Pick the test whose result differs between them.
+simplifies: Generic stage. Each ping is drawn one way; the reply it waits for is implied.
+stage:
+  nodes:
+    ofc: {at: [40, 160], kind: host, label: office host}
+    r2: {at: [300, 160], label: router 2}
+    r3: {at: [560, 160], label: router 3}
+    srv: {at: [860, 160], kind: host, label: server}
+  links: [ofc-r2, r2-r3, r3-srv]
+tables:
+  "hypotheses":
+    columns: [hypothesis, predicts, status]
+    rows:
+      - ["A: router 3 has no route back to the office", "router 3 can't ping the office", open]
+      - ["B: the server is down", "router 3 can't ping the server", open]
+simulate:
+  - caption: Pinging the server from the office fails, but it would fail under both A and B. That test can't choose between them.
+    send: [{path: [ofc, r2, r3, srv], label: "ping server", color: "#e8590c", drop: no reply}]
+  - caption: Router 3 pings the server, one hop away. It answers, so B's prediction is false and B is ruled out.
+    send: [{from: r3, to: srv, label: "ping server", color: "#2b8a3e"}]
+    tables: {"hypotheses": {set: [["B: the server is down", "router 3 can't ping the server", ruled out]]}}
+  - caption: Router 3 pings an office host and gets nothing back, as A predicted. A survives; its next test is router 3's routing table.
+    send: [{path: [r3, r2, ofc], label: "ping office", color: "#e8590c"}]
+    tables: {"hypotheses": {set: [["A: router 3 has no route back to the office", "router 3 can't ping the office", survives]]}}
+```
+
+<details class="deeper"><summary>Going deeper: why one contradiction outweighs ten agreements</summary>
+
+Suppose a hypothesis predicts five things and you check them one by one. Each agreement makes it a
+little more likely, but every other hypothesis that makes the same predictions gets the same boost:
+the agreements don't separate them. A single result the hypothesis forbids does separate them,
+because it is impossible if the hypothesis is true.
+
+In practice that shapes how you write the test. Before you run it, say out loud what result would
+prove you wrong. If you can't name one, the test can't tell you anything new. And when a result
+surprises you, believe the result, not the hypothesis: the moment you start explaining away
+evidence ("that counter is probably wrong") is the moment confirmation bias takes over. Check the
+odd result once more, by a different means, and if it stands, the hypothesis falls.
+
+</details>
+
 ## Fix one thing, then verify
 
 When the evidence leaves one explanation, change **one** thing, and know how to undo it before you
 start. Then verify against the original problem statement, not a proxy for it: can the hosts in that
 office open web sites by name now? Finally check that nothing that worked before has stopped.
+
+
+Before the change, write down three things: what you will change, how you will know it worked, and
+how you will undo it. The undo matters most when the fix is wrong. A change made in a hurry on a
+broken network is the classic way one outage becomes two, and a written way back turns a bad guess
+into a short detour. Save the device's configuration before touching it, so "undo" means restoring a
+known file rather than remembering what it said.
+
+Then verify in the same order you diagnosed: first the original symptom, from where the user sits
+(the office host, not the router next to the change); then the evidence that pointed at the cause
+(the counter stops moving, the table now has the entry); then something that worked before, to make
+sure it still does.
+
+```show
+title: Fix one thing, then verify three ways
+text: The office's hosts are being handed an old name-server address. One change, then three checks.
+simplifies: Generic stage; the change is shown as a table edit, and each check as one message.
+stage:
+  nodes:
+    off2: {at: [40, 100], kind: host, label: office 2 host}
+    off1: {at: [40, 280], kind: host, label: office 1 host}
+    dhcp: {at: [300, 100], kind: host, label: office 2 DHCP}
+    gw: {at: [300, 280], label: gateway}
+    dns: {at: [620, 280], kind: host, label: name server}
+  links: [off2-dhcp, off2-gw, off1-gw, gw-dns]
+tables:
+  "change record":
+    columns: [item, value]
+    rows:
+      - [change, "office 2 DHCP: name server = new address"]
+      - [undo, restore saved config]
+simulate:
+  - caption: One change, written down with its undo. The office 2 DHCP server now hands out the name server's new address.
+    tables: {"change record": {set: [[status, applied]]}}
+  - caption: "Check 1, the original symptom, from the user's side: an office 2 host renews its lease, then opens a web site by name."
+    send:
+      - {from: dhcp, to: off2, label: "lease: new address", color: "#2b8a3e"}
+      - {path: [off2, gw, dns], label: "name?", color: "#1c7ed6", at: 0.6}
+    ports: {off2:gw: {text: "by name ✓", tone: ok}}
+  - caption: "Check 2, something that worked before still works: office 1 still resolves names as it did."
+    send: [{path: [off1, gw, dns], label: "name?", color: "#1c7ed6"}]
+    ports: {off1:gw: {text: "still ✓", tone: ok}}
+    tables: {"change record": {set: [[verified, "symptom gone, office 1 fine"]]}}
+```
 
 ```quiz
 question: "You changed one setting and a ping that failed now works. Are you done?"
@@ -498,6 +594,71 @@ choices:
     correct: true
     why: "Asking why until the answer is a process gives the prevention: fix the procedure, and the next move won't break anything."
 ```
+
+## The whole loop, once through
+
+Here is the method on the name-lookup complaint from earlier, start to finish. Every step is one of
+the boxes in the loop.
+
+**09:55, define.** The helpdesk ticket says "web is down in office 2". Five minutes of questions
+turn it into: "Since about 09:40, every host in 10.1.2.0/24 fails to open web sites by name; by
+address works; offices 1 and 3 are fine." The "is / is not" table now points at something office 2
+uses for names and the others don't.
+
+**10:00, gather.** Office 1 resolves names through the same gateway, so the gateway and the name
+server itself are working. An office 2 host's own settings show which name-server address it was
+given: an address that isn't the one office 1 uses.
+
+**10:05, hypothesise and test.** Hypothesis: office 2's hosts are sending lookups to an address
+where nothing answers. Prediction: a lookup sent to that address gets no reply, and one sent from
+the same host to office 1's name-server address works. Both come out as predicted. Something that
+would have disproved it, a reply from the old address, didn't happen.
+
+**10:10, find the source.** The address came from office 2's Dynamic Host Configuration Protocol
+(DHCP) server, which still lists the old name server. The change log shows the name server moved
+at 09:30, and office 2's leases began renewing with the stale address soon after.
+
+**10:15, fix one thing and verify.** One change, the DHCP setting, with the old setting saved. A
+host renews its lease and opens a web site by name; office 1 still works.
+
+**10:30, write up.** Trigger: the move at 09:30. Root cause: the move procedure has no step for the
+offices that point at the server. Prevention: add that step, and a test that resolves a name from
+every office after any name-server change.
+
+Thirty-five minutes, no restarts, no guesses, and a report that stops it happening again. Most of
+the time went on defining the problem and gathering evidence, and that is normal: a sharp problem
+statement is usually most of the answer.
+
+## Seen in a running lab
+
+In `tshoot-method`, Office B (`branch`, `192.168.3.10`) reaches the internal app server at
+`192.168.2.10` through r1, r2 and r3, and the tickets agree that this path works. Here are three
+views of it, from belief to behaviour: what r1's routing protocol chose, what r1's kernel will do
+with a packet from branch, and what packets from branch actually did:
+
+```text
+r1# show ip route 192.168.2.0/24
+Routing entry for 192.168.2.0/24
+  Known via "ospf", distance 110, metric 30, best
+  Last update 00:00:31 ago
+  * 10.0.1.1, via eth2, weight 1
+r1# ip route get 192.168.2.10 from 192.168.3.10 iif eth3
+192.168.2.10 from 192.168.3.10 via 10.0.1.1 dev eth2
+    cache iif eth3
+branch# traceroute -n 192.168.2.10
+traceroute to 192.168.2.10 (192.168.2.10), 30 hops max, 60 byte packets
+ 1  192.168.3.1  0.102 ms  0.034 ms  0.017 ms
+ 2  10.0.1.1  0.032 ms  0.015 ms  0.006 ms
+ 3  10.0.2.1  0.032 ms  0.016 ms  0.011 ms
+ 4  192.168.2.10  0.076 ms  0.027 ms  0.012 ms
+```
+
+The first command is the control plane: FRR learned the subnet from Open Shortest Path First (OSPF) and chose next hop
+`10.0.1.1` (r2); the `*` says the route was handed to the forwarding table. The second asks the
+kernel's forwarding table directly, for a packet arriving on `eth3` from branch: same next hop, same
+interface. The third is the data plane itself: real probes went r1, then r2 (`10.0.1.1`), then r3
+(`10.0.2.1`), then the server. Here all three agree. When a ticket says traffic fails, collect the
+same three views for the failing path, and look for the first place where they stop agreeing.
 
 ## Check your understanding
 

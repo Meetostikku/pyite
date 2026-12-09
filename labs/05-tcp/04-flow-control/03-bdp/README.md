@@ -168,6 +168,19 @@ The three numbers are the minimum (4 KB), initial default (64 KB), and **maximum
 modern Linux default maximum is 6 MB (`6291456`); `server`'s old image caps it at 128 KB, less than
 half the BDP.
 
+Run the backup once before changing anything, and read `client`'s side of it with
+`ss -tni dst 192.168.2.10:5201` while it runs. One run gave:
+
+```text
+[  5]   0.00-8.00   sec  5.88 MBytes  6.16 Mbits/sec    0             sender
+cubic wscale:2,7 ... rwnd_limited:3220ms(90.5%) ... minrtt:101.28 snd_wnd:77540
+```
+
+No retransmissions, the sender held back by the receive window 90% of the time, and a window of
+77,540 bytes. The arithmetic agrees with the measurement: 77,540 bytes × 8 ÷ 0.101 s ≈ 6.1 Mbit/s.
+`minrtt` also confirms the round trip the BDP was computed from: 101 ms, the two 50 ms `netem`
+delays plus a little.
+
 ```mermaid
 flowchart TD
   A["connection starts<br/>64 KB buffer"] --> B{"data filled the<br/>window last RTT?"}
@@ -237,7 +250,53 @@ Reading every number in that output:
 - `snd_wnd:625952`: autotuning grew `server`'s advertised receive window to 626 KB — more than double
   the 250 KB BDP.
 - `rwnd_limited:425ms(11.9%)`: dropped from 84% to 12%, occurring only during the first second while
-  autotuning was still ramping the receive buffer up from its 128 KB starting size.
+  autotuning was still ramping the receive buffer up from its starting size. (Runs differ a little:
+  ours gave 90.5% before and 13.0% after.)
+
+**Where `wscale:5` comes from.** Linux picks its shift once, in `tcp_select_initial_window()`
+(`net/ipv4/tcp_output.c`), from the largest the buffer could ever become: the bigger of
+`tcp_rmem`'s maximum and `net.core.rmem_max` (212,992 on this lab's virtual machine). The shift is
+`log2` of that, rounded down, minus 15, so that the biggest window still fits in the 16-bit field:
+
+| | Largest buffer | log2, rounded down | Shift |
+|---|---|---|---|
+| Before Task 1 | max(131,072, 212,992) = 212,992 | 17 | 2 |
+| After Task 1 | max(1,048,576, 212,992) = 1,048,576 | 20 | 5 |
+| `client` (6 MB maximum) | 6,291,456 | 22 | 7 |
+
+That is why the shift changed only for new connections: it travels only in the handshake's synchronize (SYN) segments and can't
+change for the life of a connection. The capture of the SYN-ACK after Task 1 shows it:
+
+```text
+192.168.2.10.5201 > 192.168.1.10.57888: Flags [S.], ... win 65160, options [mss 1460,sackOK,TS val 1711616968 ecr 2131842905,nop,wscale 5], length 0
+```
+
+```figure
+type: header
+title: "Window Scale option in server's SYN-ACK after Task 1"
+note: "Layout from RFC 7323 §2.2."
+width: 8
+fields:
+  - {name: Kind, bits: 8, value: 3}
+  - {name: Length, bits: 8, value: 3, about: "Bytes, including Kind and Length"}
+  - {name: Shift count, bits: 8, value: 5, highlight: true, about: "Multiply every later window from server by 2^5 = 32"}
+```
+
+The `win 65160` in that same SYN-ACK is *not* scaled: RFC 7323 §2.2 forbids scaling the window in a
+segment with SYN set. Scaling starts with the next segment.
+
+**Watching autotuning grow the buffer.** Sampling `ss -tmi` on `server` every half second during
+the upload shows the data socket's buffer (`rb`) and advertised window (`rcv_wnd`) grow:
+
+| Sample | `rb` (buffer) | `rcv_space` (bytes read last RTT) | `rcv_wnd` |
+|---|---|---|---|
+| ~1.0 s | 588,739 | 53,576 | 321,536 |
+| ~1.5 s | 1,048,576 (the cap) | 428,608 | 625,248 |
+| ~2.0 s onwards | 1,048,576 | ~624,000 | ~626,000 |
+
+Within about a second and a half the buffer hit `tcp_rmem`'s maximum and stayed there. The window
+settled at 59.7% of the buffer (625,952 ÷ 1,048,576), the same share as before Task 1
+(77,584 ÷ 131,072 = 59.2%): the advertised share depends on the traffic, not on the cap.
 
 ```show
 title: Task 1, with a 1 MB ceiling
@@ -336,4 +395,7 @@ labctl check tcp-flow-control-bdp
 - [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_adv_win_scale`, obsolete since Linux 6.6
 - Fisk and Feng, "Dynamic Right-Sizing in TCP", Los Alamos National Laboratory, 2001: the algorithm behind receive autotuning
 - [Linux `tcp_input.c` v6.8](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp_input.c?h=v6.8): `tcp_rcv_space_adjust()` (autotuning from bytes copied per RTT, capped at `tcp_rmem[2]`, skipped when `SO_RCVBUF` is set) and `tcp_measure_rcv_mss()` (updates `scaling_ratio`)
+- [Linux `tcp_output.c` v6.8](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/tcp_output.c): `tcp_select_initial_window()`, shift = ilog2(max(tcp_rmem[2], rmem_max)) − 15, clamped to 0–14
+- [RFC 7323 §2.2](https://www.rfc-editor.org/rfc/rfc7323#section-2.2): Window Scale option layout; the window in a SYN segment is never scaled
+- Live output from this lab (kernel 6.8): `iperf3` and `ss -tni` on `client` before and after Task 1, `ss -tmi` on `server` every 0.5 s, the SYN-ACK capture on `server:eth1`, `net.core.rmem_max` on the virtual machine
 - [Linux `tcp.h` v6.8](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/tcp.h?h=v6.8): `__tcp_win_from_space()`, the share of the buffer advertised as window

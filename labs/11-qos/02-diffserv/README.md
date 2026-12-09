@@ -223,7 +223,8 @@ belong to Explicit Congestion Notification (ECN), so a marker must leave them al
 
 ```figure
 type: header
-title: The first 32 bits of the IPv4 header (RFC 791 §3.1, RFC 2474 §3, RFC 3168 §5)
+title: The first 32 bits of the IPv4 header
+note: "Layout from RFC 791 §3.1, RFC 2474 §3 and RFC 3168 §5."
 fields:
   - {name: Version, bits: 4, value: 4, about: "IP version"}
   - {name: IHL, bits: 4, short: IHL, about: "Internet Header Length, in 32-bit words"}

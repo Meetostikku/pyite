@@ -9,6 +9,14 @@ Reports go to reviews/<module>-<date>.md, with one line per run appended to revi
 Reviews take a lock, so only one runs at a time however many modules finish together.
 Set NO_TEST=1 to skip the live acceptance test (static checks only). --stdout prints the report
 instead of writing it: agents use `NO_TEST=1 ... --stdout --module self <id>` to check their own work.
+
+From a worktree copy (Gitea #245): the default lock, .run/review.lock, sits in the folder `sudo labctl`
+creates as root, so a non-root run can't open it. Give the lock another path:
+    NO_TEST=1 python3 scripts/review-labs.py --stdout --module self <id>          # static: no lock, no root
+    sudo -n python3 scripts/review-labs.py --lock ./review.lock --module m <id>   # live (test-labs needs root)
+Reviews running from different copies only queue behind each other when they share a lock path.
+On the Mac, the system python3 has no PyYAML: run it with the repo's venv, `.venv/bin/python
+scripts/review-labs.py ...` (static checks only; live tests run inside the VM).
 """
 from __future__ import annotations
 
@@ -215,12 +223,16 @@ def main():
     ap.add_argument("--module", required=True)
     ap.add_argument("labs", nargs="+", help="lab ids, or prefixes ending in '-'")
     ap.add_argument("--stdout", action="store_true", help="print the report instead of writing reviews/ (agents' self-check)")
+    ap.add_argument("--lock", type=Path, default=REPO / ".run" / "review.lock",
+                    help="lock file live reviews queue on (default .run/review.lock; another path lets a "
+                         "worktree copy run without root's .run/)")
     a = ap.parse_args()
-    REVIEWS.mkdir(exist_ok=True)
-    (REPO / ".run").mkdir(exist_ok=True)
+    if not a.stdout:
+        REVIEWS.mkdir(exist_ok=True)
     if os.environ.get("NO_TEST"):        # static checks deploy nothing: no need to queue behind live reviews
         return run(a.module, lab_ids(a.labs), a.stdout)
-    with open(REPO / ".run" / "review.lock", "w") as lock:
+    a.lock.parent.mkdir(parents=True, exist_ok=True)
+    with open(a.lock, "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)     # one live review at a time
         run(a.module, lab_ids(a.labs), a.stdout)
 

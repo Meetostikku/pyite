@@ -62,7 +62,7 @@ simulate:
 
 If `leaf1–h1` fails on a switch hosting thousands of virtual machines, withdrawing each Route Type 2 MAC one by one takes time that grows with the number of MACs (and depends on the router's processor and BGP update packing), and leaves `leaf3` blackholing traffic until every withdrawal arrives. With **mass withdraw** (RFC 7432 §8.2), the moment `bond1` on `leaf1` goes down, `leaf1` withdraws its **single Route Type 1 (A-D per-ES)** (Ethernet Tag `4294967295`) for the segment. As soon as `leaf3` receives that one Border Gateway Protocol (BGP) withdrawal, zebra removes `10.255.0.11` from the segment's nexthop group: one kernel update that moves every MAC behind the segment onto `leaf2` at once, before any per-MAC Route Type 2 change arrives. In this lab the Type 2 route for `h1` does not change at all: it still names the segment, and the segment now has one member.
 
-In the data plane, aliasing works with underlay ECMP. When `h2` opens four parallel `iperf3` Transmission Control Protocol (TCP) streams toward `h1`, `leaf3` hashes each flow onto one of the two VTEPs in the group, and each VXLAN packet's outer User Datagram Protocol (UDP) source port spreads traffic across both spines too.
+In the data plane, aliasing works with underlay ECMP. When `h2` opens eight parallel `iperf3` Transmission Control Protocol (TCP) streams toward `h1`, `leaf3` hashes each flow onto one of the two VTEPs in the group, and each VXLAN packet's outer User Datagram Protocol (UDP) source port spreads traffic across both spines too.
 
 <details class="deeper"><summary>Going deeper: which routes build the aliasing set, and how flows are spread</summary>
 
@@ -73,7 +73,9 @@ The remote leaf needs two kinds of proof before it sends a leaf traffic for a se
 
 So the aliasing set for `h1`'s MAC is: the VTEPs with a per-EVI route for this VNI and segment, minus any whose per-ES route has gone. The Type 2 route only says which segment the MAC is behind; it does not limit which VTEPs may be used.
 
-**Spreading flows.** The remote leaf picks a VTEP per flow, not per packet (in the FRR version you can see the kernel nexthop group doing this), so one TCP stream stays on one leaf and never arrives out of order. It then builds the outer header. RFC 7348 §5 recommends that the outer UDP source port be a hash of the inner packet's headers, in the range 49152–65535, so each flow also gets its own path through the spines. Four `iperf3` streams are four flows: with two VTEPs and a good hash, about two go to each leaf, but with so few flows an uneven split such as 3:1 is normal.
+**Spreading flows.** The remote leaf picks a VTEP per flow, not per packet (in the FRR version you can see the kernel nexthop group doing this), so one TCP stream stays on one leaf and never arrives out of order. It then builds the outer header. RFC 7348 §5 recommends that the outer UDP source port be a hash of the inner packet's headers, in the range 49152–65535, so each flow also gets its own path through the spines. Eight `iperf3` streams are eight flows: with two VTEPs and a good hash, about four go to each leaf, but with so few flows an uneven split such as 5:3 is normal.
+
+**What FRR's kernel hashes.** The VXLAN driver picks the member of the nexthop group with the packet's flow hash, `skb_get_hash(skb)` (`vxlan_xmit_nh` in `drivers/net/vxlan/vxlan_core.c`). If the packet carries no hash yet, the kernel computes one from the inner addresses and ports, keyed with a secret chosen at random once per boot (`__skb_get_hash` and `hashrnd` in `net/core/flow_dissector.c`). If it already carries one, that one is used, and a packet from a local socket carries the socket's own random number (`sk_set_txhash` in `include/net/sock.h`). In this lab `h2` is a container on the same kernel as `leaf3`, joined by a virtual Ethernet (veth) pair, so each stream's VTEP is decided by its socket's random number, not by its ports.
 
 **What still converges per MAC.** Mass withdraw fixes known unicast. When the last link to a segment fails on every leaf, or a MAC really moves, the per-MAC Type 2 routes still have to be withdrawn or updated one by one. Broadcast is handled separately by the DF election, which reruns when the failed leaf withdraws its Type 4 route.
 
@@ -157,7 +159,32 @@ id 268435459 via 10.255.0.12 scope link fdb
 id 536870913 group 268435458/268435459 fdb
 ```
 
-Ids `23`, `25` and `29` are the underlay: the two spines and their ECMP group for the routes to the other loopbacks. The `fdb` ones are the overlay: one per remote VTEP and the segment's group of both. Run **Multi-flow aliasing test h2 → h1 (4 flows, 5 s)** from **Tests** to send four flows through it.
+Ids `23`, `25` and `29` are the underlay: the two spines and their ECMP group for the routes to the other loopbacks. The `fdb` ones are the overlay: one per remote VTEP and the segment's group of both. Run **Multi-flow aliasing test h2 → h1 (8 flows, 5 s)** from **Tests** to send eight flows through it, and while it runs, watch which VTEP each flow is sent to:
+
+```bash on:leaf3
+tcpdump -ni any -c 20 "udp port 4789"
+```
+
+```text
+18:01:42.343295 eth2  Out IP 10.255.0.13.57148 > 10.255.0.11.4789: VXLAN, flags [I] (0x08), vni 10010
+IP 192.168.10.20.50510 > 192.168.10.10.5201: Flags [.], seq 4182148733:4182150181, ack 3055186896, win 444, options [nop,nop,TS val 3005702692 ecr 27265606], length 1448
+```
+
+Each packet prints twice: the outer header (`leaf3`'s loopback `10.255.0.13` to a VTEP, UDP port `4789`, VXLAN Network Identifier `10010`), then the inner TCP segment. The inner source port names the stream, the outer destination the leaf it went to. In one run, for example, ports `51624`, `51630`, `51644` and `51664` went to `10.255.0.11` and `51610`, `51648`, `51674` and `51682` to `10.255.0.12` (a ninth port, with a handful of packets, is `iperf3`'s control connection). Within a run every packet of a stream went to the same VTEP; between runs the pattern changed.
+
+The counters on `h1`'s bond tell the same story without a capture: each stream is about 2,190 packets, so the packets `leaf1`'s and `leaf2`'s links to `h1` (`eth3` on each) send during a run count the streams that went through each leaf. We ran the test twenty times:
+
+| Streams via `leaf1` : `leaf2` | Runs (of 20) | Example counters |
+|---|---|---|
+| 4 : 4 | 3 | `+8775` / `+8762` |
+| 5 : 3 or 3 : 5 | 11 | `+10966` / `+6573` |
+| 6 : 2 or 2 : 6 | 4 | `+13139` / `+4400` |
+| 7 : 1 or 1 : 7 | 2 | `+15352` / `+2195` |
+| 8 : 0 or 0 : 8 | 0 | |
+
+Both leaves carried traffic in every run. That is eight coin tosses: all eight streams pick the same leaf only 2 times in 256 (with four streams it was 2 times in 16, which is why this test runs eight). If a run ever shows one link at about zero, run the test again; the group itself, two members in `ip nexthop show`, is the proof that `leaf3` can use both.
+
+**Not the SR Linux problem.** On the SR Linux version of this lab, the four TCP streams' ephemeral source ports were all even, and SR Linux's hash sent every one of them to the same VTEP, so its test now uses UDP on fixed ports. That fix doesn't apply here: the kernel doesn't look at the ports when the packet already carries its socket's hash. The source ports in the runs above were all even too, and they still split.
 
 **Predict.** If `leaf1`'s link to `h1` goes down, which single EVPN route does `leaf1` withdraw? What happens to `h1`'s MAC entry on `leaf3`: is it withdrawn, re-advertised, or left alone? What changes in `ip nexthop show` on `leaf3`?
 
@@ -339,6 +366,10 @@ labctl check dc-evpn-multihoming-aliasing-mass-withdraw-frr
 
 ## Reference
 
+- [Linux 6.8 drivers/net/vxlan/vxlan_core.c](https://github.com/torvalds/linux/blob/v6.8/drivers/net/vxlan/vxlan_core.c): `vxlan_xmit_nh` picks the fdb nexthop with `skb_get_hash(skb)`
+- [Linux 6.8 net/core/flow_dissector.c](https://github.com/torvalds/linux/blob/v6.8/net/core/flow_dissector.c): `__skb_get_hash`, addresses and ports keyed with the random `hashrnd`
+- [Linux 6.8 include/net/sock.h](https://github.com/torvalds/linux/blob/v6.8/include/net/sock.h): `sk_set_txhash` (random per socket) and `skb_set_hash_from_sk`
+- Live output from this lab (FRR on Linux 6.8, iperf 3.17.1): `tcpdump` on `leaf3` during eight runs of the 4-stream test, and `leaf1`/`leaf2` `eth3` transmit counters; twenty runs of the 8-stream test, one with `tcpdump`
 - [RFC 7432 §8.2 & §8.4](https://www.rfc-editor.org/rfc/rfc7432#section-8.2): EVPN Mass Withdraw (Route Type 1 per-ES) and Aliasing (Route Type 1 per-EVI)
 - [FRR 10.4 user guide: EVPN multihoming](https://docs.frrouting.org/en/latest/evpn.html#evpn-multihoming): Ethernet Segment nexthop groups and uplink tracking
 - [Linux `ip-nexthop` manual](https://man7.org/linux/man-pages/man8/ip-nexthop.8.html): nexthop objects and groups, including `fdb` nexthops

@@ -305,7 +305,8 @@ IPv4 headers vary from 20 to 60 bytes because optional fields sit inside the mai
 
 ```figure
 type: header
-title: IPv6 base header (RFC 8200 §3), 40 bytes
+title: IPv6 base header, 40 bytes
+note: "Layout from RFC 8200 §3."
 fields:
   - {name: Version, bits: 4, value: 6, about: "IP version number"}
   - {name: Traffic Class, short: Traffic Cls, bits: 8, about: "Priority and congestion bits (DSCP and ECN)"}
@@ -327,7 +328,8 @@ IPv6 forbids routers from fragmenting (RFC 8200 §5). **Only the original sender
 
 ```figure
 type: header
-title: IPv6 Fragment extension header (RFC 8200 §4.5), 8 bytes
+title: IPv6 Fragment extension header, 8 bytes
+note: "Layout from RFC 8200 §4.5."
 fields:
   - {name: Next Header, bits: 8, about: "What follows the fragment header (for example 6 TCP, 17 UDP, 58 ICMPv6)"}
   - {name: Reserved, bits: 8, about: "Must be 0"}
@@ -437,6 +439,55 @@ choices:
     why: "Then the host wouldn't use the address at all, and the pings would fail too."
 ```
 
+## Seen in a running lab
+
+In `routing-ipv6-nd`, host h2 builds its own addresses and joins the matching multicast groups.
+Its multicast list shows one solicited-node group per address, each ending in the last 24 bits of
+an address it owns, plus the all-nodes group `ff02::1`; its neighbour table shows the routers it
+has resolved and their Neighbor Unreachability Detection states:
+
+Captured once r2 advertises the `2001:db8:2::/64` prefix (the lab's Task 2) and h2 has pinged r2.
+The lab fixes h2's interface identifier at `::10` with `ip token`, so its global address is predictable
+instead of being built from its MAC:
+
+```text
+h2# ip -6 addr show dev eth1
+38742: eth1@if38743: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP group default  link-netnsid 1
+    inet6 2001:db8:2::10/64 scope global dynamic mngtmpaddr proto kernel_ra
+       valid_lft 2591989sec preferred_lft 604789sec
+    inet6 fe80::a8c1:abff:fec5:7daa/64 scope link proto kernel_ll
+       valid_lft forever preferred_lft forever
+h2# ip maddr show dev eth1
+38742:	eth1
+	link  33:33:00:00:00:01
+	link  01:00:5e:00:00:01
+	link  33:33:ff:c5:7d:aa
+	...
+	link  33:33:ff:00:00:10
+	inet  224.0.0.1
+	inet6 ff02::1:ff00:10
+	inet6 ff02::1:ffc5:7daa
+	inet6 ff02::1
+	inet6 ff01::1
+h2# ip -6 neigh show dev eth1
+2001:db8:2::1 lladdr aa:c1:ab:c0:25:8c router REACHABLE
+fe80::a8c1:abff:fec0:258c lladdr aa:c1:ab:c0:25:8c router STALE
+```
+
+h2 has two addresses: the global `2001:db8:2::10`, learned from r2's Router Advertisement
+(`proto kernel_ra`, with the valid and preferred lifetimes the RA gave), and the link-local
+`fe80::a8c1:abff:fec5:7daa`, which it made itself. Each has its solicited-node group: `::10` ends in
+`00:00:10`, so it joins `ff02::1:ff00:10`, listened for at the Ethernet address `33:33:ff:00:00:10`;
+the link-local ends in `c5:7daa`, giving `ff02::1:ffc5:7daa` and `33:33:ff:c5:7d:aa`. The
+`33:33` prefix plus the group's last 32 bits makes each Ethernet multicast address, and
+`33:33:00:00:00:01` is the all-nodes group `ff02::1`. (The `ip -6 maddr` form lists only the `inet6`
+lines; plain `ip maddr` shows both.) In the neighbour table, both of r2's addresses carry the
+`router` flag, learned from the RA. The global one is `REACHABLE` after the ping; the link-local,
+which h2 uses as its default gateway, has gone `STALE` since it was last confirmed.
+
+Match each `ff02::1:ff…` group to the address whose last 24 bits it carries, as in the worked
+example above.
+
 ## Check your understanding
 
 1. What is the solicited-node multicast address—and Ethernet multicast MAC—for `2001:db8:2::10`?
@@ -476,7 +527,7 @@ choices:
 - `routing-ipv6-nd`: link-local EUI-64, solicited-node NS/NA, NUD states, SLAAC with FRR and SR Linux, DAD, and M/O flags.
 - `routing-ipv6-mtu`: the IPv6 header chain, Fragment headers, 1,280-byte floor, PMTUD black holes, and RFC 4890 ICMPv6 filtering.
 - `routing-tunnels`: how tunnel encapsulation shrinks path MTU and triggers PMTUD.
-- `routing-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `routing-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 

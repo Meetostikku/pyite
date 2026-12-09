@@ -82,14 +82,15 @@ OSPFv3 shrinks the common packet header from 24 bytes down to **16 bytes** (RFC 
 
 ```figure
 type: header
-title: OSPFv3 common header (RFC 5340 Appendix A.3.1), from a Hello sent by r2
+title: OSPFv3 common header, from a Hello sent by r2 in ospf-ospfv3-link-local
+note: "Layout from RFC 5340 Appendix A.3.1."
 fields:
   - {name: Version, bits: 8, value: 3, about: "OSPF version; 2 is OSPFv2"}
   - {name: Type, bits: 8, value: 1, about: "Packet type: 1 Hello, 2 Database Description, 3 Link State Request, 4 Link State Update, 5 Link State Acknowledgment"}
   - {name: Packet Length, short: Length, bits: 16, value: 40, about: "Whole OSPF packet in bytes, including this header"}
   - {name: Router ID, bits: 32, value: "10.255.0.2", about: "The sender's unique 32-bit identity"}
   - {name: Area ID, bits: 32, value: "0.0.0.0", about: "The area this link belongs to"}
-  - {name: Checksum, bits: 16, value: "0x8c12", about: "Internet checksum over the packet and an IPv6 pseudo-header"}
+  - {name: Checksum, bits: 16, value: "0xcc54", about: "Internet checksum over the packet and an IPv6 pseudo-header"}
   - {name: Instance ID, bits: 8, value: 0, highlight: true, about: "Separates independent OSPF topologies sharing one link"}
   - {name: Reserved, short: Rsv, bits: 8, value: 0, about: "Unused, always zero"}
 ```
@@ -101,7 +102,7 @@ fields:
 | Packet Length | 16 bits | `40` | Total OSPF packet bytes |
 | Router ID | 32 bits | `10.255.0.2` | Still 32-bit dotted-quad |
 | Area ID | 32 bits | `0.0.0.0` | Same 32-bit area identifier |
-| Checksum | 16 bits | `0x8c12` | Computed using an IPv6 pseudo-header (like User Datagram Protocol (UDP) and Transmission Control Protocol (TCP)) |
+| Checksum | 16 bits | `0xcc54` | Computed using an IPv6 pseudo-header (like User Datagram Protocol (UDP) and Transmission Control Protocol (TCP)) |
 | **Instance ID** | 8 bits | `0` | New! Multiplexes separate OSPF topologies on one physical link |
 | Zero | 8 bits | `0` | Reserved |
 
@@ -222,18 +223,18 @@ In OSPFv3, the **road map** (`Router-LSA` + `Network-LSA`) is completely separat
 
 1. Only the `Intra-Area-Prefix-LSA` (`0x2009`) increments its sequence number and floods.
 2. The `Router-LSA` (`0x2001`) stays **completely untouched** (same sequence number, same checksum, age keeps ticking).
-3. Receiving routers already know the shortest-path tree to every router, so they can run a lightweight **Partial Route Calculation (PRC)** — updating only the affected IPv6 prefix leaves without rebuilding the SPF tree. RFC 5340 makes this possible; how much work an implementation actually saves is up to its code. Some OSPFv2 implementations also do a partial calculation for stub-link changes, but they have to compare the old and new Router-LSA to find out that only a stub link changed.
+3. Receiving routers already know the shortest-path tree to every router, so they can run a lightweight **Partial Route Calculation (PRC)** — updating only the affected IPv6 prefix leaves without rebuilding the SPF tree. RFC 5340 makes this possible; whether an implementation takes the shortcut is up to its code, and the two in these labs differ. In `ospf-ospfv3-prefix-decoupling`, FRR 10.4.1 routers installed a new `/64` without running SPF at all (`ospf6d` hands a changed Intra-Area-Prefix-LSA to `ospf6_intra_prefix_lsa_add()`, which recomputes only that LSA's prefixes), while SR Linux 25.10.1 counted one more `full-spf-runs` in each of its areas for every prefix change. Both end up with the same routes; only the work differs. Some OSPFv2 implementations also do a partial calculation for stub-link changes, but they have to compare the old and new Router-LSA to find out that only a stub link changed.
 
 ```mermaid
 flowchart LR
-  C["Stub IPv6 prefix added<br/>(2001:db8:100::/64)"] --> INP["Intra-Area-Prefix-LSA (0x2009)<br/>Seq +1 -> lightweight PRC"]
-  C -. "unchanged!" .-> RTR["Router-LSA (0x2001)<br/>Same Seq -> no full SPF"]
+  C["Stub IPv6 prefix added<br/>(2001:db8:100::/64)"] --> INP["Intra-Area-Prefix-LSA (0x2009)<br/>Seq +1 -> PRC is enough"]
+  C -. "unchanged!" .-> RTR["Router-LSA (0x2001)<br/>Same Seq -> full SPF not needed"]
 ```
 
 Step through a new loopback on `r1` in OSPFv2 and in OSPFv3:
 
 ```show
-title: A new prefix, a full SPF in OSPFv2, a partial one in OSPFv3
+title: A new prefix, a full SPF in OSPFv2, a partial one enough in OSPFv3
 text: r1 adds loopback 2001:db8:100::1/64 (or its IPv4 equivalent). No cable changes.
 simplifies: Three routers in a line; the SPF and PRC work is shown as each router's last step.
 stage:
@@ -244,18 +245,18 @@ stage:
   links: [r1-r2, r2-r3]
 tables:
   "What changes":
-    columns: [protocol, LSA re-flooded, receivers run]
+    columns: [protocol, LSA re-flooded, receivers need]
     rows: []
 simulate:
   - caption: In OSPFv2, the loopback is a stub link inside r1's Router-LSA, so r1 re-floods its Router-LSA and every router rebuilds its whole shortest-path tree.
-    send: [{path: [r1, r2, r3], label: "v2 Router-LSA seq+1", pdu: {proto: OSPFv2 LS Update, LSA: Router-LSA of r1, Change: new stub link, Receivers run: full SPF}, tag: [Change, Receivers run], color: "#c92a2a"}]
+    send: [{path: [r1, r2, r3], label: "v2 Router-LSA seq+1", pdu: {proto: OSPFv2 LS Update, LSA: Router-LSA of r1, Change: new stub link, Receivers need: full SPF}, tag: [Change, Receivers need], color: "#c92a2a"}]
     tables: {"What changes": {set: [[OSPFv2, "Type 1 Router-LSA", full SPF]]}}
   - caption: In OSPFv3, r1's Router-LSA (0x2001) holds no prefixes, so it stays exactly as it was, same sequence number and checksum.
     ports: {r1:r2: {text: 0x2001 unchanged, tone: ok}}
   - caption: Only r1's Intra-Area-Prefix-LSA (0x2009) gets a new sequence number and floods.
-    send: [{path: [r1, r2, r3], label: "0x2009 seq+1", pdu: {proto: OSPFv3 LS Update, LSA: Intra-Area-Prefix (0x2009), Change: "+2001:db8:100::/64", Receivers run: partial (PRC)}, tag: [Change, Receivers run], color: "#2b8a3e"}]
-  - caption: The tree of router-to-router paths didn't change, so r2 and r3 run a Partial Route Calculation, hanging the new prefix off the tree they already have.
-    tables: {"What changes": {set: [[OSPFv3, "0x2009 Intra-Area-Prefix only", partial (PRC)]]}}
+    send: [{path: [r1, r2, r3], label: "0x2009 seq+1", pdu: {proto: OSPFv3 LS Update, LSA: Intra-Area-Prefix (0x2009), Change: "+2001:db8:100::/64", Receivers need: partial (PRC)}, tag: [Change, Receivers need], color: "#2b8a3e"}]
+  - caption: The tree of router-to-router paths didn't change, so r2 and r3 can run a Partial Route Calculation, hanging the new prefix off the tree they already have. FRR does exactly that; SR Linux 25.10 runs a full SPF anyway and gets the same routes.
+    tables: {"What changes": {set: [[OSPFv3, "0x2009 Intra-Area-Prefix only", "partial (PRC) is enough"]]}}
 ```
 
 On a broadcast LAN, the DR similarly splits its job in two: it originates a prefix-free **Network-LSA (`0x2002`)** listing the attached routers, and a matching **Intra-Area-Prefix-LSA (`0x2009`)** (built by combining the prefixes reported in each attached router's Link-LSA) carrying the LAN's `/64` prefix.
@@ -287,11 +288,77 @@ question: "On an OSPFv3 router, a customer /64 flaps many times a minute. Why is
 choices:
   - text: "OSPFv3 doesn't flood stub prefixes at all"
     why: "It does flood them, in the Intra-Area-Prefix-LSA. What changes is what the receivers must recompute."
-  - text: "Only the Intra-Area-Prefix-LSA changes, so receivers run a Partial Route Calculation instead of a full SPF"
+  - text: "Only the Intra-Area-Prefix-LSA changes, so receivers can run a Partial Route Calculation instead of a full SPF"
     correct: true
-    why: "The Router-LSA, the road map, is untouched, so routers just update one prefix leaf on the tree they already have."
+    why: "The Router-LSA, the road map, is untouched, so routers only need to update one prefix leaf on the tree they already have. FRR takes that shortcut; SR Linux 25.10 measurably runs a full SPF anyway, so the saving depends on the implementation."
   - text: "OSPFv3 waits for the flapping to stop before flooding"
     why: "Throttling exists in both versions. The real saving is the split between topology LSAs and prefix LSAs."
+```
+
+## Seen in a running lab
+
+Everything above can be checked in `ospf-ospfv3-link-local`. The outputs below come from that lab after its Task 1 (Dec 2026): `r2` is SR Linux 25.10, `r3` and `r4` run FRR 10.4.
+
+**A Hello on the r2–r3 link.** This is `r2`'s Hello as `r3` received it, the packet the header figure above was taken from:
+
+```text
+IP6 (class 0xc0, hlim 1, next-header OSPF (89) payload length: 40)
+  fe80::182c:3ff:feff:2 > ff02::5: OSPFv3, Hello, length 40
+0x0020:                           0301 0028 0aff 0002
+0x0030:  0000 0000 cc54 0000 0000 0003 0100 0013
+0x0040:  000a 0028 0000 0000 0000 0000 0aff 0003
+```
+
+The IPv6 header has a Hop Limit of 1 and Next Header 89, with the link-local source and `ff02::5` as destination, as described at the start of this lesson. Traffic class `0xc0` is the Differentiated Services Code Point (DSCP) value CS6, the class RFC 4594 recommends for routing traffic. After the 16-byte common header, the Hello body:
+
+```figure
+type: header
+title: "Body of r2's OSPFv3 Hello on the r2–r3 link (24 bytes)"
+fields:
+  - {name: Interface ID, bits: 32, value: 3, highlight: true, about: "SR Linux numbers this interface 3; FRR's r3 sends 26466 (0.0.103.98), its Linux ifindex"}
+  - {name: Rtr Priority, bits: 8, value: 1}
+  - {name: Options, bits: 24, value: "0x000013", about: "V6 (0x01), E (0x02) and R (0x10)"}
+  - {name: HelloInterval, bits: 16, value: 10}
+  - {name: RouterDeadInterval, bits: 16, value: 40, about: "2 bytes, not 4 as in OSPFv2"}
+  - {name: Designated Router ID, bits: 32, value: "0.0.0.0", about: "Point-to-point link: no DR"}
+  - {name: Backup Designated Router ID, bits: 32, value: "0.0.0.0"}
+  - {name: Neighbor ID, bits: 32, value: "10.255.0.3", about: "r3's Router ID: r2 has heard r3"}
+```
+
+There is no network mask anywhere. The link has global addresses (`2001:db8:0:2::/127`), but they appear only in LSAs, never in the Hello.
+
+**The Instance ID at work.** In this lab `r4`'s `eth1` starts at Instance ID 10, so it doesn't peer with `r3` until `ospf-ospfv3-instance-id`. Their Hellos cross the same wire. `r3`'s header ends `51c8 0000` (checksum, Instance ID 0, reserved), `r4`'s ends `3220 0a00` (Instance ID 10). Each ignores the other's Hello. Both Hellos list no neighbors, each router names itself DR, and `show ipv6 ospf6 neighbor` on `r4` is empty.
+
+**The LSDB, by scope.** `show ipv6 ospf6 database` on `r3` groups LSAs by flooding scope, exactly the S2 S1 bits: an `Area Scoped` table, one `I/F Scoped` table per interface for Link-LSAs, and an `AS Scoped` table (empty here, no external routes):
+
+```text
+        Area Scoped Link State Database (Area 0.0.0.0)
+Type LSId           AdvRouter       Age   SeqNum                        Payload
+Rtr  0.0.0.0        10.255.0.2       62 80000001          10.255.0.3/0.0.103.98
+Rtr  0.0.0.0        10.255.0.3       61 80000002             10.255.0.2/0.0.0.3
+IAP  0.0.0.2        10.255.0.2       65 80000001                2001:db8:1::/64
+INP  0.0.0.0        10.255.0.3       61 80000004              2001:db8:0:3::/64
+        I/F Scoped Link State Database (I/F eth1 in Area 0.0.0.0)
+Lnk  0.0.0.3        10.255.0.2       61 80000002          fe80::182c:3ff:feff:2
+```
+
+(Shortened: `r2` and `r3` each had more IAP and INP entries.) In FRR's labels, `IAP` is an Inter-Area-Prefix-LSA, which ABR `r2` builds for Area 1's prefixes, and `INP` is an Intra-Area-Prefix-LSA. The Router-LSAs carry no prefixes at all. Their payload, `10.255.0.3/0.0.103.98`, is the neighbor's Router ID and the neighbor's Interface ID. The `detail` view of `r3`'s Router-LSA shows one point-to-point link: `Interface ID: 0.0.103.98`, `Neighbor Interface ID: 0.0.0.3`, `Neighbor Router ID: 10.255.0.2`, 40 bytes in all.
+
+**Where the prefixes went.** `r3`'s Intra-Area-Prefix-LSA (104 bytes) carries its four prefixes and references its Router-LSA (`Reference: Router Id: 0.0.0.0 Adv: 10.255.0.3`):
+
+| Prefix | Prefix Options | Metric |
+|---|---|---|
+| `2001:db8:0:2::/127` | none | 10 |
+| `2001:db8:0:2::1/128` | `LA` | 0 |
+| `2001:db8:0:3::/64` | none | 10 |
+| `2001:db8:ffff::3/128` | `LA` | 0 |
+
+The two `/128` entries with the LA bit are `r3`'s own addresses. `2001:db8:0:3::/64` is the `r3–r4` LAN. With no neighbor there, it is advertised as a plain stub prefix and no Network-LSA exists for it. The prefix encoding shows in the sizes: `r2`'s Inter-Area-Prefix-LSA for a `/128` is 44 bytes and for a `/64` 36 bytes. That is a 20-byte LSA header, 4 bytes holding the metric, 4 for prefix length and options, then 16 or 8 bytes of address.
+
+**The next hop.** `r2`'s Link-LSA on `eth1` gives its link-local address `fe80::182c:3ff:feff:2` and the link's prefix `2001:db8:0:2::/127`. `r3`'s kernel routes to Area 1 all use that address:
+
+```text
+2001:db8:1::/64 nhid 23 via fe80::182c:3ff:feff:2 dev eth1 proto ospf metric 20 pref medium
 ```
 
 ## What goes wrong and how you see it
@@ -340,7 +407,7 @@ simulate:
 
    <details class="deeper"><summary>Answer</summary>
 
-   Only the **Intra-Area-Prefix-LSA (`0x2009`)** increments its sequence number. The **Router-LSA (`0x2001`)** carries no IPv6 prefixes and stays completely untouched, letting neighbors run Partial Route Calculation (PRC) instead of full SPF.
+   Only the **Intra-Area-Prefix-LSA (`0x2009`)** increments its sequence number. The **Router-LSA (`0x2001`)** carries no IPv6 prefixes and stays completely untouched, so neighbors can run a Partial Route Calculation (PRC) instead of a full SPF (FRR does; SR Linux 25.10 runs a full SPF anyway).
 
    </details>
 
@@ -369,7 +436,11 @@ simulate:
 ## Reference
 
 - [RFC 5340](https://www.rfc-editor.org/rfc/rfc5340): differences from OSPFv2 (§2), Link-LSA, Intra-Area-Prefix-LSA and next hops (§4.4.3.8, §4.4.3.9, §4.8.2), Hello format (Appendix A.3.2), Options (Appendix A.2), prefix encoding and PrefixOptions (Appendix A.4.1), LS type encoding (Appendix A.4.2.1).
+- [RFC 4594 §3.2](https://www.rfc-editor.org/rfc/rfc4594#section-3.2): CS6 for network control traffic such as routing protocols.
 - [RFC 5838](https://www.rfc-editor.org/rfc/rfc5838): address families in OSPFv3 and the AF-bit.
 - [RFC 7166](https://www.rfc-editor.org/rfc/rfc7166): OSPFv3 Authentication Trailer and the AT-bit.
 - [RFC 8362](https://www.rfc-editor.org/rfc/rfc8362): OSPFv3 Extended LSAs.
+- [FRR `ospf6d/ospf6_area.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospf6d/ospf6_area.c) (`ospf6_area_lsdb_hook_add()`): only Router- and Network-LSA changes schedule SPF; an Intra-Area-Prefix-LSA goes to `ospf6_intra_prefix_lsa_add()` in [`ospf6_intra.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospf6d/ospf6_intra.c).
+- Live output from `ospf-ospfv3-link-local` (Dec 2026): Hellos captured on `r3`'s `eth1` and `eth2`, `show ipv6 ospf6 database` and its `detail` views on `r3`, `ip -6 route` on `r3`.
+- Live output from `ospf-ospfv3-prefix-decoupling` (SR Linux 25.10.1 `full-spf-runs`, FRR 10.4.1 `SPF algorithm last executed`) across three prefix changes on `r1`.
 - [FRR `ospf6d` documentation, "Authentication trailer support"](https://docs.frrouting.org/en/latest/ospf6d.html) and [`ospf6d/ospf6_message.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospf6d/ospf6_message.c): trailer configuration; the Hello's Interface ID is the Linux ifindex.

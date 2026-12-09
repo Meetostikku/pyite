@@ -52,7 +52,8 @@ The initial lease exchange uses four messages (**Discover, Offer, Request, Ackno
 
 ```figure
 type: header
-title: DHCP message (RFC 2131, options RFC 2132)
+title: A DHCP message
+note: "Layout from RFC 2131 §2. The options are defined in RFC 2132."
 fields:
   - {name: Operation, short: op, bits: 8, about: "1 is a request from a client, 2 is a reply from a server"}
   - {name: Hardware Type, short: htype, bits: 8, value: 1, about: "Kind of link: 1 is Ethernet"}
@@ -344,30 +345,31 @@ simulate:
       - path: [pc1, sw1, r1]
         label: "DISCOVER (broadcast)"
         color: "#1c7ed6"
-        pdu: {proto: DHCP DISCOVER, Source IP: 0.0.0.0, Destination IP: 255.255.255.255, Client MAC: pc1's MAC, giaddr: 0.0.0.0}
-        tag: [Destination IP, giaddr]
+        pdu: {proto: DHCP DISCOVER, Source IP: 0.0.0.0, Destination IP: 255.255.255.255, Client MAC: pc1's MAC, "Relay (giaddr)": 0.0.0.0}
+        tag: [Destination IP, "Relay (giaddr)"]
   - caption: "r1 is a relay. It writes its own LAN A address, 192.168.10.1, into giaddr and sends the DISCOVER as a unicast to the DHCP server, 192.168.20.5, out of its egress interface e1-2."
     send:
       - path: [r1, sw2, dhcp]
         label: "DISCOVER (unicast · giaddr .10.1)"
         color: "#1c7ed6"
-        pdu: {proto: DHCP DISCOVER (relayed), Source IP: 192.168.10.1, Destination IP: 192.168.20.5, Client MAC: pc1's MAC, giaddr: 192.168.10.1, Hops: 1}
-        new: [Source IP, Destination IP, giaddr, Hops]
-        tag: [Destination IP, giaddr]
+        pdu: {proto: DHCP DISCOVER (relayed), Source IP: 192.168.10.1, Destination IP: 192.168.20.5, Client MAC: pc1's MAC, "Relay (giaddr)": 192.168.10.1, Hops: 1}
+        new: [Source IP, Destination IP, "Relay (giaddr)", Hops]
+        tag: [Destination IP, "Relay (giaddr)"]
   - caption: "dhcp reads giaddr 192.168.10.1, so it picks from LAN A's pool, not its own LAN's. It offers 192.168.10.101 with gateway 192.168.10.1 and sends the OFFER back to the relay's address."
     send:
       - path: [dhcp, sw2, r1]
         label: "OFFER .10.101 (unicast)"
         color: "#2b8a3e"
-        pdu: {proto: DHCP OFFER, Source IP: 192.168.20.5, Destination IP: 192.168.10.1, yiaddr: 192.168.10.101, Mask: 255.255.255.0, Router: 192.168.10.1, Lease: 600 s, Server ID: 192.168.20.5}
-        tag: [yiaddr, Router, Lease]
-  - caption: "r1 passes the OFFER onto LAN A for pc1. The REQUEST and ACK that finish the lease take the same two-leg route through the relay."
+        pdu: {proto: DHCP OFFER, Source IP: 192.168.20.5, Destination IP: 192.168.10.1, "Your IP (yiaddr)": 192.168.10.101, "Mask (opt 1)": 255.255.255.0, "Router (opt 3)": 192.168.10.1, "Lease (opt 51)": 600 s, "Server ID (54)": 192.168.20.5}
+        tag: ["Your IP (yiaddr)", "Router (opt 3)", "Lease (opt 51)"]
+  - caption: "r1 passes the OFFER onto LAN A for pc1. pc1 left the broadcast flag clear, so r1 sends it as a unicast: to the offered address and pc1's MAC. The REQUEST and ACK that finish the lease take the same two-leg route through the relay."
     send:
       - path: [r1, sw1, pc1]
-        label: "OFFER .10.101"
+        label: "OFFER .10.101 (unicast)"
         color: "#2b8a3e"
-        pdu: {proto: DHCP OFFER, Source IP: 192.168.10.1, yiaddr: 192.168.10.101, Mask: 255.255.255.0, Router: 192.168.10.1, Lease: 600 s, Server ID: 192.168.20.5}
-        tag: [yiaddr, Lease]
+        pdu: {proto: DHCP OFFER, Source IP: 192.168.10.1, Destination IP: 192.168.10.101, Destination MAC: pc1's MAC, "Your IP (yiaddr)": 192.168.10.101, "Mask (opt 1)": 255.255.255.0, "Router (opt 3)": 192.168.10.1, "Lease (opt 51)": 600 s, "Server ID (54)": 192.168.20.5}
+        new: [Source IP, Destination IP, Destination MAC]
+        tag: [Destination IP, "Your IP (yiaddr)"]
 ```
 
 **Task 2.** Configure `r1` as a DHCP relay on its LAN A interface, sending to `192.168.20.5`, then
@@ -462,6 +464,14 @@ RFC 1542 §4.1 turns "pass it on" into a handful of precise rules:
 - **The reply.** The server sends its answer to `giaddr`, port 67. The relay then delivers it to the
   client on port 68: unicast to `yiaddr` and `chaddr`, or broadcast if the client set the Broadcast
   flag.
+
+**What `hops` does on the way back, in this lab.** The rules above only say what a relay does with
+`hops` on requests (RFC 1542 §4.1.1: increment it); §4.1.2, on replies, doesn't mention `hops` at all.
+RFC 2131 §4.3 (Table 3) says a server's replies carry `hops` 0. Captured in this lab after Task 2,
+neither part follows that exactly. dnsmasq on `dhcp` copies the request's value into its reply, so
+its DHCPOFFER to `r1` carries `hops 1`; then `r1`, SR Linux, adds 1 again on the way back, and the DHCPOFFER
+pc1 receives says `hops 2`. Nothing here depends on it, since clients ignore `hops`, but it means the
+number in a reply captured on a client's LAN is not a count of relays. Read `hops` on requests only.
 
 The server uses `giaddr` to choose a pool, so the giaddr must sit inside the client subnet's range.
 When a relay has to send from a different address, a sub-option of Option 82 called Link Selection
@@ -617,6 +627,46 @@ can need configuring before snooping is switched on.
 
 </details>
 
+## Explore: every DHCP exchange as a ladder
+
+You followed DORA with `tcpdump`, one link at a time. The lab also records every link at once, and
+the viewer draws each DHCP transaction as a ladder: one lane per device, one arrow per message. On the
+lab page, click **⛶ Open the viewer**; it opens on its **Experiments** tab, with the newest transaction
+picked.
+
+1. Ask for an address on `pc3`, on the server's own LAN:
+
+   ```bash on:pc3
+   udhcpc -i eth1 -n -q
+   ```
+
+   The ladder has two lanes, `pc3` and `dhcp`, and four arrows: `DHCPDISCOVER`, `DHCPOFFER`, `DHCPREQUEST`, `DHCPACK`. Beside
+   `pc3`'s lane are its client states from RFC 2131: `SELECTING` after the `DHCPDISCOVER`, `REQUESTING`
+   after the `DHCPREQUEST`, `BOUND` after the `DHCPACK`. The pills say which address was bound and how long it
+   took. In our runs it took 11 to 40 ms when `pc3` already had a lease; the time varies from run to run.
+
+2. Click the DISCOVER. Its fields are on the right, and below them, every link it was recorded on:
+   3 links, because `sw2` flooded the broadcast. Now click the ACK: it was recorded on 2 links only,
+   `dhcp`'s and `pc3`'s.
+
+3. Ask on `pc1`, across the relay:
+
+   ```bash on:pc1
+   udhcpc -i eth1 -n -q
+   ```
+
+   This ladder has three lanes, `pc1`, `r1` and `dhcp`, and a pill **through a relay
+   (192.168.10.1)**. Each message crosses twice: `pc1`'s broadcast DISCOVER reaches `r1`, and `r1`
+   sends it on to the server as a unicast packet with its own LAN A address in **Relay agent
+   (giaddr)**. The server answers `r1`, and `r1` passes the answer on to `pc1`. That is Part 2, in one
+   picture. In two of our runs the ACK reached `pc1` 13 and 15 ms after its DISCOVER; the time varies from run to run.
+
+4. Pick an older transaction from the list. If the lab has just started, you may find one where
+   `pc1` sent several DISCOVERs before anything came back, or where the server's `DHCPOFFER` came about a
+   second after the DISCOVER. The second one is dnsmasq checking that a new address is free before
+   offering it (Implementation notes): in our run, the recorder caught `dhcp` asking by ARP who had
+   `192.168.20.121`, with no answer, just before the `DHCPOFFER`.
+
 ## Implementation notes
 
 - The DHCP server is dnsmasq, and the client is BusyBox `udhcpc`. Windows (`ipconfig /renew`) and
@@ -657,6 +707,7 @@ labctl check basics-dhcp
 - [dnsmasq manual](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html): `dhcp-range`, `dhcp-host`, `dhcp-option`
 - [RFC 2131 §4.3.2](https://www.rfc-editor.org/rfc/rfc2131#section-4.3.2): which fields a `DHCPREQUEST` carries in each client state (Part 1)
 - [RFC 1542 §4.1](https://www.rfc-editor.org/rfc/rfc1542#section-4.1): relay agent rules, giaddr and the hops limit (Part 2)
+- [RFC 2131 §4.3](https://www.rfc-editor.org/rfc/rfc2131#section-4.3), Table 3: a server sets `hops` to 0 in DHCPOFFER, DHCPACK and DHCPNAK (Part 2, the hops note)
 - [RFC 3046](https://www.rfc-editor.org/rfc/rfc3046) and [RFC 3527](https://www.rfc-editor.org/rfc/rfc3527): Relay Agent Information (Option 82) and Link Selection (Part 2)
 - [BusyBox udhcpc](https://busybox.net/downloads/BusyBox.html#udhcpc): `-n`, `-q`, `-t`, `-T` (Part 1); `udhcpc --help` on the lab hosts shows the defaults, 3 discovers and 5 seconds
 - [dnsmasq(8)](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html): addresses chosen from a hash of the client's MAC, `--no-ping`, the lease file and `dhcp-host` (Part 3 fold)

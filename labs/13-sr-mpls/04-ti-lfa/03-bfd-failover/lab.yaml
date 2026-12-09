@@ -1,10 +1,12 @@
 title: "Fast failure detection with BFD and live failover"
 aliases: [srmpls-ti-lfa-03-bfd-failover]   # ids before ADR-0013; saved progress and links still work
-duration: 20
-summary: Pair 100 ms BFD timers with IS-IS TI-LFA on the north path (r1–r2–r3), silence r1–r2 with its carrier up, and watch live failover along the post-convergence path.
+duration: 25
+summary: Pair 100 ms BFD timers with IS-IS TI-LFA on the north path (r1–r2–r3), give r2 TI-LFA too, silence r1–r2 with its carrier up, measure live failover along the post-convergence path, then give every router RFC 8405's SPF back-off timers and measure again.
 objectives:
   - Configure a 100 ms / multiplier 3 BFD profile and bind it to IS-IS on r1–r2 and r2–r3
+  - Enable TI-LFA node protection with link fallback on r2 so the replies toward h1 are protected too
   - Trigger a live link cut on r1–r2 and verify sub-second failover onto the post-convergence path r1–r6–r5–r4–r3
+  - Apply RFC 8405's SPF back-off timers on all six routers and measure how much of the silent-failure outage was SPF scheduling
 
 checks:
   - name: "Task 1: BFD session on r1–r2 is Up with 100 ms timers and detect-multiplier 3"
@@ -21,10 +23,125 @@ checks:
     equals: 1
     hint: Run `show bfd peers` on r2 and r3; both sides need `isis bfd` and the `fast` BFD profile on the r2–r3 link.
 
+  - name: "Task 2: r2 enables TI-LFA node-protection with link-fallback on eth1 and eth2"
+    node: r2
+    cmd: show running-config
+    regex: "(?s)interface eth1.*?isis fast-reroute ti-lfa node-protection link-fallback.*?interface eth2.*?isis fast-reroute ti-lfa node-protection link-fallback"
+    hint: Check `show running-config` on r2 for `isis fast-reroute ti-lfa node-protection link-fallback` under eth1 and eth2.
+
+  - name: "Task 3: r1 runs SPF with RFC 8405 back-off (50 / 200 / 5000 ms, holddown 10000 ms, time-to-learn 500 ms)"
+    node: r1
+    cmd: show isis spf-delay-ietf
+    regex: "(?s)Init timer:\\s+50 msec.*Short timer:\\s+200 msec.*Long timer:\\s+5000 msec.*Holddown timer:\\s+10000 msec.*TimeToLearn timer:\\s+500 msec"
+    hint: Run `show isis spf-delay-ietf` on r1; it needs `spf-delay-ietf init-delay 50 short-delay 200 long-delay 5000 holddown 10000 time-to-learn 500` under `router isis core`.
+
+  - name: "Task 3: r2 runs SPF with RFC 8405 back-off (50 / 200 / 5000 ms, holddown 10000 ms, time-to-learn 500 ms)"
+    node: r2
+    cmd: show isis spf-delay-ietf
+    regex: "(?s)Init timer:\\s+50 msec.*Short timer:\\s+200 msec.*Long timer:\\s+5000 msec.*Holddown timer:\\s+10000 msec.*TimeToLearn timer:\\s+500 msec"
+    hint: Run `show isis spf-delay-ietf` on r2; it needs `spf-delay-ietf init-delay 50 short-delay 200 long-delay 5000 holddown 10000 time-to-learn 500` under `router isis core`.
+
+  - name: "Task 3: r3 runs SPF with RFC 8405 back-off (50 / 200 / 5000 ms, holddown 10000 ms, time-to-learn 500 ms)"
+    node: r3
+    cmd: show isis spf-delay-ietf
+    regex: "(?s)Init timer:\\s+50 msec.*Short timer:\\s+200 msec.*Long timer:\\s+5000 msec.*Holddown timer:\\s+10000 msec.*TimeToLearn timer:\\s+500 msec"
+    hint: Run `show isis spf-delay-ietf` on r3; it needs `spf-delay-ietf init-delay 50 short-delay 200 long-delay 5000 holddown 10000 time-to-learn 500` under `router isis core`.
+
+  - name: "Task 3: r4 runs SPF with RFC 8405 back-off (50 / 200 / 5000 ms, holddown 10000 ms, time-to-learn 500 ms)"
+    node: r4
+    cmd: show isis spf-delay-ietf
+    regex: "(?s)Init timer:\\s+50 msec.*Short timer:\\s+200 msec.*Long timer:\\s+5000 msec.*Holddown timer:\\s+10000 msec.*TimeToLearn timer:\\s+500 msec"
+    hint: Run `show isis spf-delay-ietf` on r4; it needs `spf-delay-ietf init-delay 50 short-delay 200 long-delay 5000 holddown 10000 time-to-learn 500` under `router isis core`.
+
+  - name: "Task 3: r5 runs SPF with RFC 8405 back-off (50 / 200 / 5000 ms, holddown 10000 ms, time-to-learn 500 ms)"
+    node: r5
+    cmd: show isis spf-delay-ietf
+    regex: "(?s)Init timer:\\s+50 msec.*Short timer:\\s+200 msec.*Long timer:\\s+5000 msec.*Holddown timer:\\s+10000 msec.*TimeToLearn timer:\\s+500 msec"
+    hint: Run `show isis spf-delay-ietf` on r5; it needs `spf-delay-ietf init-delay 50 short-delay 200 long-delay 5000 holddown 10000 time-to-learn 500` under `router isis core`.
+
+  - name: "Task 3: r6 runs SPF with RFC 8405 back-off (50 / 200 / 5000 ms, holddown 10000 ms, time-to-learn 500 ms)"
+    node: r6
+    cmd: show isis spf-delay-ietf
+    regex: "(?s)Init timer:\\s+50 msec.*Short timer:\\s+200 msec.*Long timer:\\s+5000 msec.*Holddown timer:\\s+10000 msec.*TimeToLearn timer:\\s+500 msec"
+    hint: Run `show isis spf-delay-ietf` on r6; it needs `spf-delay-ietf init-delay 50 short-delay 200 long-delay 5000 holddown 10000 time-to-learn 500` under `router isis core`.
+
 tests:
   # r1-r2 is a direct veth pair, so the series' Bounce test drops r1's carrier and r1 reacts to that, not
   # to BFD (Gitea #148). This one keeps the link up and drops everything r2:eth1 sends and receives.
+  # clsact filters, not a root qdisc: the viewer's silent fault leaves a clsact qdisc on eth1, and adding an
+  # ingress qdisc next to it fails (Gitea #262).
   - name: "Silence r1–r2 (5 s, carrier stays up)"
     node: r2
-    cmd: "tc qdisc add dev eth1 root handle 1: prio && tc filter add dev eth1 parent 1: matchall action drop && tc qdisc add dev eth1 ingress && tc filter add dev eth1 ingress matchall action drop && echo 'r2:eth1 silent (link still up), watching failover...' && sleep 5; tc qdisc del dev eth1 root; tc qdisc del dev eth1 ingress; echo 'r2:eth1 talking again'"
+    cmd: "tc qdisc add dev eth1 clsact 2>/dev/null; tc filter add dev eth1 egress pref 1 matchall action drop && tc filter add dev eth1 ingress pref 1 matchall action drop && echo 'r2:eth1 silent (link still up), watching failover...' && sleep 5; tc filter del dev eth1 egress pref 1 2>/dev/null; tc filter del dev eth1 ingress pref 1 2>/dev/null; echo 'r2:eth1 talking again'"
     description: r2 drops every packet on eth1 in both directions for 5 seconds while the link and r1's carrier stay up, as a hung neighbour or a switch in between would. Only BFD can notice. Run it while Steady ping h1 → h2 is running.
+
+# the viewer's Experiments tab (D-13, docs/VISUALIZATION_PLAN.md §6b): measured failovers on r1–r2
+views:
+  - runs:
+      workload: convergence
+      protocol: isis
+      note: "For the Explore part, after Task 3: each run sets fast reroute on r1 and r2, BFD on r1–r2–r3 and the SPF timers on every router from these settings, then breaks r1–r2 while h1 pings h2. Reset puts back the finished design: TI-LFA with node protection on r1 and r2, BFD on, RFC 8405 SPF timers on every router (Task 3)."
+      measured_on: "h1's probe to h2 (100 pings a second), the recorder's captures on every link, and every router's FRR log, SPF counters and routes"
+      probe: {node: h1, dst: 192.168.2.10}
+      seconds: 45
+      settle: 12          # longer than RFC 8405's 10 s holddown: the spf lever's back-off is quiet again at the fault
+      levers:
+        - id: fault
+          kind: fault
+          label: Failure
+          default: silent
+          tip: "What breaks a second into the run. A silent failure keeps both interfaces up, as a hung r2 or a switch between r1 and r2 would: only BFD or the IS-IS hold time can notice."
+          choices:
+            - {value: silent, label: "r1–r2 goes silent (carrier stays up)", fault: silent, link: "r2:eth1"}
+            - {value: cut, label: "Pull the r1–r2 cable", fault: cut, link: "r2:eth1"}
+        - id: frr
+          label: Fast reroute
+          role: frr
+          default: both
+          tip: "Lab 2's design, plus Task 2: r1 and r2 each precompute a TI-LFA repair path for both of their core links and switch to it as soon as they know a link is down. r1 repairs h1's pings toward h2; r2 repairs h2's replies toward h1. Off: each router waits for IS-IS to run SPF and install the new route."
+          choices:
+            - value: both
+              label: "TI-LFA on r1 and r2 (Task 2)"
+              cmd:
+                r1: ["configure terminal", "interface eth1", " isis fast-reroute ti-lfa node-protection link-fallback", "exit", "interface eth2", " isis fast-reroute ti-lfa node-protection link-fallback", "end"]
+                r2: ["configure terminal", "interface eth1", " isis fast-reroute ti-lfa node-protection link-fallback", "exit", "interface eth2", " isis fast-reroute ti-lfa node-protection link-fallback", "end"]
+            - value: tilfa
+              label: "TI-LFA on r1 only (Lab 2)"
+              cmd:
+                r1: ["configure terminal", "interface eth1", " isis fast-reroute ti-lfa node-protection link-fallback", "exit", "interface eth2", " isis fast-reroute ti-lfa node-protection link-fallback", "end"]
+                r2: ["configure terminal", "interface eth1", " no isis fast-reroute ti-lfa", "exit", "interface eth2", " no isis fast-reroute ti-lfa", "end"]
+            - value: "off"
+              label: "Off"
+              cmd:
+                r1: ["configure terminal", "interface eth1", " no isis fast-reroute ti-lfa", "exit", "interface eth2", " no isis fast-reroute ti-lfa", "end"]
+                r2: ["configure terminal", "interface eth1", " no isis fast-reroute ti-lfa", "exit", "interface eth2", " no isis fast-reroute ti-lfa", "end"]
+        - id: bfd
+          label: BFD on r1–r2–r3
+          role: bfd
+          default: "on"
+          tip: "Task 1: IS-IS registers its neighbours with BFD (profile fast, 100 ms × 3) on r1 eth1, r2 eth1 and eth2, and r3 eth1"
+          choices:
+            - value: "on"
+              label: "On (100 ms × 3)"
+              cmd:
+                r1: ["configure terminal", "bfd", " profile fast", "  detect-multiplier 3", "  transmit-interval 100", "  receive-interval 100", " exit", "exit", "interface eth1", " isis bfd", " isis bfd profile fast", "end"]
+                r2: ["configure terminal", "bfd", " profile fast", "  detect-multiplier 3", "  transmit-interval 100", "  receive-interval 100", " exit", "exit", "interface eth1", " isis bfd", " isis bfd profile fast", "exit", "interface eth2", " isis bfd", " isis bfd profile fast", "end"]
+                r3: ["configure terminal", "bfd", " profile fast", "  detect-multiplier 3", "  transmit-interval 100", "  receive-interval 100", " exit", "exit", "interface eth1", " isis bfd", " isis bfd profile fast", "end"]
+            - value: "off"
+              label: "Off"
+              cmd:
+                r1: ["configure terminal", "interface eth1", " no isis bfd profile fast", " no isis bfd", "end"]
+                r2: ["configure terminal", "interface eth1", " no isis bfd profile fast", " no isis bfd", "exit", "interface eth2", " no isis bfd profile fast", " no isis bfd", "end"]
+                r3: ["configure terminal", "interface eth1", " no isis bfd profile fast", " no isis bfd", "end"]
+        - id: spf
+          label: SPF timers on every router
+          role: spf
+          default: ietf
+          tip: "When each router runs SPF after a change. FRR's default (the routers before Task 3) runs the first SPF at once but waits at least 1 s before the next one. RFC 8405's back-off with the values of RFC 8405 §6 (Task 3) waits 50 ms before the first SPF and 200 ms between quick repeats, the same on every router."
+          choices:
+            - value: legacy
+              label: "FRR default (1 s between SPF runs, before Task 3)"
+              cmd: {r1: ["configure terminal", "router isis core", " no spf-delay-ietf", "end"], r2: ["configure terminal", "router isis core", " no spf-delay-ietf", "end"], r3: ["configure terminal", "router isis core", " no spf-delay-ietf", "end"], r4: ["configure terminal", "router isis core", " no spf-delay-ietf", "end"], r5: ["configure terminal", "router isis core", " no spf-delay-ietf", "end"], r6: ["configure terminal", "router isis core", " no spf-delay-ietf", "end"]}
+            - value: ietf
+              label: "RFC 8405 back-off (50 ms, 200 ms, Task 3)"
+              cmd: {r1: ["configure terminal", "router isis core", " spf-delay-ietf init-delay 50 short-delay 200 long-delay 5000 holddown 10000 time-to-learn 500", "end"], r2: ["configure terminal", "router isis core", " spf-delay-ietf init-delay 50 short-delay 200 long-delay 5000 holddown 10000 time-to-learn 500", "end"], r3: ["configure terminal", "router isis core", " spf-delay-ietf init-delay 50 short-delay 200 long-delay 5000 holddown 10000 time-to-learn 500", "end"], r4: ["configure terminal", "router isis core", " spf-delay-ietf init-delay 50 short-delay 200 long-delay 5000 holddown 10000 time-to-learn 500", "end"], r5: ["configure terminal", "router isis core", " spf-delay-ietf init-delay 50 short-delay 200 long-delay 5000 holddown 10000 time-to-learn 500", "end"], r6: ["configure terminal", "router isis core", " spf-delay-ietf init-delay 50 short-delay 200 long-delay 5000 holddown 10000 time-to-learn 500", "end"]}

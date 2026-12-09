@@ -2,7 +2,7 @@
 
 ## Scenario
 
-Both `r1` and `r3` now have `100.00%` Topology-Independent Loop-Free Alternate (TI-LFA) node-protection coverage pre-computed in Intermediate System to Intermediate System (IS-IS) and Zebra. However, a backup stack is useless until the router notices the primary link has failed. In this lab you pair Bidirectional Forwarding Detection (BFD) with IS-IS along the north path (`r1–r2–r3`) and silence `r1–r2`, with its carrier still up, to watch live failover onto `r1–r6–r5–r4–r3`.
+Both `r1` and `r3` now have `100.00%` Topology-Independent Loop-Free Alternate (TI-LFA) node-protection coverage pre-computed in Intermediate System to Intermediate System (IS-IS) and Zebra. However, a backup stack is useless until the router notices the primary link has failed. In this lab you pair Bidirectional Forwarding Detection (BFD) with IS-IS along the north path (`r1–r2–r3`), give `r2` TI-LFA too so that the replies coming back toward `h1` are protected as well, and silence `r1–r2`, with its carrier still up, to watch live failover onto `r1–r6–r5–r4–r3`. Finally you give all six routers the same Shortest Path First (SPF) timers, the back-off from Request for Comments (RFC) 8405, and measure the outage again.
 
 | Link | Endpoints | BFD profile | Timers | Detection time |
 |------|-----------|-------------|--------|----------------|
@@ -90,7 +90,11 @@ simulate:
     tables: {"r1: BFD to r2": {set: [["0 ms", "Down (300 ms)"]]}}
 ```
 
-**From BFD Down to live failover and `show bfd peers`.** When `r2:eth1` stops sending, `bfdd` on `r1` expires its `300 ms` timer, moves `Up → Down`, and notifies `isisd` and `zebra`, which immediately switches traffic onto `r1–r6–r5–r4–r3`. When IS-IS subsequently floods new Link State Protocol Data Units (LSPs) and converges, packets stay on that exact same south path (now with single label `16003` instead of the 3-label repair stack) with zero second reroute. In `show bfd peers`, verify `ID` / `Remote ID` (the 32-bit discriminators), `Status: up`, `Diagnostics: ok`, `Peer Type: dynamic` (registered automatically by IS-IS), and `Local timers` / `Remote timers` (`100ms` TX/RX, multiplier `3`, Echo disabled).
+**From BFD Down to live failover and `show bfd peers`.** When `r2:eth1` stops sending, `bfdd` on `r1` expires its `300 ms` timer, moves `Up → Down`, and tells `isisd`. `isisd` drops the adjacency and at once switches every IS-IS route and label that used `r2` onto its precomputed repair stack out `eth2` (`isis_adj_state_change` in `isisd/isis_adjacency.c` starts the fast reroute on any adjacency leaving Up). It then floods new Link State Protocol Data Units (LSPs), runs Shortest Path First (SPF), and replaces the 3-label repair stack with the single label `16003` on the same south path, so labelled traffic does not move a second time.
+
+One thing the repair does not cover by itself, as we measured: `h1`'s pings follow `r1`'s Border Gateway Protocol (BGP) route for `192.168.2.0/24` (next hop `r3`'s loopback), and in our runs that route changed 70 to 120 ms after `r1`'s adjacency went down, with TI-LFA or without it, straight to the post-convergence path (label `16003`), never to the repair stack. The Explore part shows what that does to the outage.
+
+In `show bfd peers`, verify `ID` / `Remote ID` (the 32-bit discriminators), `Status: up`, `Diagnostics: ok`, `Peer Type: dynamic` (registered automatically by IS-IS), and `Local timers` / `Remote timers` (`100ms` TX/RX, multiplier `3`, Echo disabled).
 
 ## Triggering TI-LFA in 300 ms
 
@@ -110,10 +114,12 @@ simulate:
       - {from: r2, to: r1, label: "BFD (missed ×3)", color: "#c92a2a", drop: "300 ms, nothing heard", pdu: {proto: BFD Control, State: Up}}
     links: {r1:eth1: down}
     ports: {r1:eth1: {text: "BFD Down", tone: bad}}
-  - caption: zebra activates the precomputed TI-LFA backup at once. h1's traffic for h2 leaves r1 out eth2 with the repair stack and follows the south path r6, r5, r4 to r3.
+  - caption: isisd switches r1's IS-IS routes and labels to the precomputed repair stack at once. Toward r3's loopback that stack is 16005, Adj r5→r4, Adj r4→r3, out eth2 along the south path r6, r5, r4.
     send:
-      - {path: [h1, r1, r6, r5, r4, r3, h2], label: "TI-LFA / post-conv path", color: "#2b8a3e", pdu: {proto: MPLS + IPv4, labels at r1: "16005, Adj r5→r4, 16003", destination: 192.168.2.10}, tag: [labels at r1]}
-  - caption: IS-IS floods the change and reconverges on the same south path, now with the single label 16003. Because TI-LFA repaired onto the post-convergence path, traffic does not move a second time.
+      - {path: [r1, r6, r5, r4, r3], label: "repair stack", color: "#2b8a3e", pdu: {proto: MPLS, labels at r1: "16005, Adj r5→r4, Adj r4→r3", destination: "10.255.0.3 (r3)"}, tag: [labels at r1]}
+  - caption: IS-IS floods the change and reconverges on the same south path, now with the single label 16003. h1's pings to h2 follow r1's BGP route via r3's loopback; in our runs it moved 70 to 120 ms after the adjacency went down, straight to 16003 on this path.
+    send:
+      - {path: [h1, r1, r6, r5, r4, r3, h2], label: "16003 + IP", color: "#e8590c", pdu: {proto: MPLS + IPv4, labels at r1: "16003", destination: 192.168.2.10}, tag: [labels at r1]}
 ```
 
 **Predict.** When **Silence r1–r2** cuts `r2:eth1` off while `h1` pings `h2`, how will the Internet Control Message Protocol (ICMP) reply Time to Live (TTL) change as traffic shifts from the 2-transit-hop north path (`r1–r2–r3`) to the 4-transit-hop south path (`r1–r6–r5–r4–r3`)?
@@ -217,18 +223,60 @@ BFD Peers:
 
 Key fields to check: **`ID` / `Remote ID`** are the local and peer 32-bit BFD discriminators; **`Status: up`** and **`Diagnostics: ok`** confirm bidirectional liveness; **`Peer Type: dynamic`** shows IS-IS registered the peer automatically; and **`Local timers` / `Remote timers`** confirm both ends agreed on `100 ms` TX/RX with multiplier `3` (`300 ms` detection, async mode with Echo disabled).
 
+**Task 2.** Fast reroute protects only what the router that has it forwards. `r1`'s repair carries `h1`'s pings toward `h2`, but `h2`'s replies come back `r3 → r2 → r1`, and when `r1–r2` fails it is `r2` that holds those packets. Give `r2` the same protection as `r1` and `r3` (TI-LFA with node protection and link fallback) on both of its core interfaces:
+
+```on:r2
+configure terminal
+interface eth1
+ isis fast-reroute ti-lfa node-protection link-fallback
+exit
+interface eth2
+ isis fast-reroute ti-lfa node-protection link-fallback
+exit
+end
+```
+
+Check that `r2` now covers every destination, and look at its repair for `r1`'s Node Segment Identifier (Node-SID) `16001`:
+
+```on:r2
+show isis fast-reroute summary
+show mpls table 16001
+```
+
+```text
+Area core:
+ IS-IS L2 IPv4 Fast ReRoute summary:
+
+ Protection \ Priority     Critical  High      Medium    Low       Total
+ ---------------------------------------------------------------------------
+ Classic LFA               0         0         0         0         0
+ Remote LFA                0         0         0         0         0
+ Topology Independent LFA  0         0         5         6         11
+ ECMP                      0         0         0         0         0
+ Unprotected               0         0         0         0         0
+ Protection coverage       0.00%     0.00%     100.00%   100.00%   100.00%
+
+Local label: 16001 (installed)
+ type: SR (IS-IS) remote label: 3 distance: 150
+  via 10.0.1.0 dev eth1 (installed)
+   [backup 0] type: SR (IS-IS) remote label: 16004/15000/16001 distance: 150
+     via 10.0.2.1 dev eth2 (backup)
+```
+
+The primary path to `r1` is straight out `eth1` (remote label `3`, Implicit Null: `r1` is the next hop). The backup goes the other way round the ring: out `eth2` to `r3`, Node-SID `16004` to `r4`, `r4`'s Adjacency SID (Adj-SID) `15000` across the metric-100 link to `r5` (check it in `show isis database detail r4.00-00`; the Adj-SID numbers can differ after a restart), then `16001` to `r1`. `r1` itself is the destination here, so node protection can't avoid it: this is the link-fallback repair.
+
 Now watch failover live:
 
 1. In **Tests**, start **Steady ping h1 → h2 (30 s)** and open the **Flows** panel.
 2. While pings cross `r1–r2–r3`, click **Silence r1–r2 (5 s, carrier stays up)** in **Tests**. For 5 seconds `r2` drops every packet that `eth1` sends or receives; the link itself stays up. Run `ip link show eth1` on `r1` during the cut: no `NO-CARRIER`, so only BFD can tell that `r2` is gone.
-3. Watch the flow shift onto `r1–r6–r5–r4–r3` and return to `r1–r2–r3` once `r2` talks again. In the ping output, ICMP TTL drops from `61` (three routers: `r1`, `r2`, `r3` → `64 - 3 = 61`) to `59` (five routers: `r1`, `r6`, `r5`, `r4`, `r3` → `64 - 5 = 59`) during the cut, and returns to `61` a few seconds after it (about 2–3 seconds in our runs). Each cut lost about one second of pings in our runs (5 or 6 at 0.2 s; it varies from run to run): `r1` moves its traffic 300 ms after `r2`'s last BFD packet, but `h2`'s replies cross `r2`, which has no TI-LFA and must notice the failure (by BFD too) and recompute its own routes.
+3. Watch the flow shift onto `r1–r6–r5–r4–r3` and return to `r1–r2–r3` once `r2` talks again. In the ping output, ICMP TTL drops from `61` (three routers: `r1`, `r2`, `r3` → `64 - 3 = 61`) to `59` (five routers: `r1`, `r6`, `r5`, `r4`, `r3` → `64 - 5 = 59`) during the cut, and returns to `61` a couple of seconds after it (2.0 to 2.4 s in our three runs). Each of our three cuts, after Task 2, lost 6 pings at 0.2 s, about 1.2 s, although BFD noticed in 300 ms and both `r1` and `r2` had a repair ready. Task 3 below takes most of that second away, and the Explore part shows where it went.
 4. For comparison, run **Bounce r1–r2 link (down 5 s, then up)**. It shuts `r2:eth1`, and because `r1–r2` is a direct virtual Ethernet pair, `r1`'s `eth1` shows `NO-CARRIER` at once: `r1` reacts to the lost carrier without waiting for BFD.
 
 The routers in this lab set `lsp-gen-interval 1` under `router isis core`. FRR's default is 30 seconds between two builds of the same LSP, so a link that came back within 30 seconds of failing would wait that long to be announced, and traffic would stay on the south path.
 
 ### What happened
 
-When `r2` went silent, `r1:eth1` kept its carrier. BFD on `r1` heard nothing for 300 ms, declared the session Down, and told IS-IS and zebra, which shifted traffic immediately onto `r1–r6–r5–r4–r3` — the exact post-convergence path TI-LFA had pre-computed. Once `r1` and `r2` flooded updated Link State Protocol Data Units (LSPs) and the ring converged, packets stayed on `r1–r6–r5–r4–r3` (now with a single label `16003` instead of the 3-label repair stack) with zero second reroute. Without BFD the same silence would have lasted until the 30-second IS-IS hold time; the Bounce test, which drops the carrier, needs no BFD at all.
+When `r2` went silent, `r1:eth1` kept its carrier. BFD on `r1` heard nothing for 300 ms, declared the session Down, and told IS-IS, which switched its own routes and labels onto the repair stacks along `r1–r6–r5–r4–r3`, the post-convergence path TI-LFA had precomputed; `r2` did the same for traffic toward `r1`. Once `r1` and `r2` flooded updated Link State Protocol Data Units (LSPs) and the ring converged, labelled traffic stayed on `r1–r6–r5–r4–r3`, now with a single label instead of the 3-label repair stack. The pings still lost about a second: Task 3 and the Explore part show that the other routers' SPF timing, not the repair, set that time. Without BFD the same silence would have lasted until the 30-second IS-IS hold time; the Bounce test, which drops the carrier, needs no BFD at all.
 
 Step through the cut you just ran, from the silence to the recovery, with the reply TTL you saw.
 
@@ -247,12 +295,12 @@ simulate:
   - caption: r2:eth1 goes silent. r1's carrier stays up, but BFD hears nothing for 300 ms and declares r2 down.
     links: {r1:eth1: down}
     ports: {r1:eth1: {text: "BFD Down", tone: bad}}
-  - caption: zebra activates the precomputed backup at once. Packets leave eth2 with the repair stack on the south path.
+  - caption: isisd switches r1's IS-IS routes and labels to the precomputed repair stacks at once, out eth2 on the south path. r2 does the same for traffic toward r1.
     ports: {r1:eth2: {text: backup active, tone: ok}}
-    send: [{path: [h1, r1, r6, r5, r4, r3, h2], label: "16005·Adj·16003", color: "#2b8a3e"}]
+    send: [{path: [r1, r6, r5, r4, r3], label: "16005·Adj·Adj", color: "#2b8a3e"}]
+  - caption: IS-IS floods the change and converges. The best path is now this same south path, so r1 pushes 16003 for h1's pings. In our runs the replies came back about 1.2 s after the silence began, once every router on the ring had run SPF.
+    send: [{path: [h1, r1, r6, r5, r4, r3, h2], label: "16003 + IP", color: "#e8590c"}]
     tables: {"h1's ping replies": {set: [[during, "r1–r6–r5–r4–r3", "59"]]}}
-  - caption: IS-IS floods the change and converges. The best path is now this same south path, so r1 just pushes 16003. Traffic does not move again.
-    send: [{path: [r1, r6, r5, r4, r3], label: "16003", color: "#e8590c"}]
   - caption: After 5 seconds r2:eth1 talks again. BFD and IS-IS come up again, and traffic returns to the north path.
     links: {r1:eth1: up}
     ports: {r1:eth1: {text: "BFD Up", tone: ok}, r1:eth2: null}
@@ -270,7 +318,9 @@ part is not free.
    registered this peer when you typed `isis bfd`, which is why `show bfd peers` says
    `Peer Type: dynamic`.
 3. **Adjacency down.** `isisd` drops the `r1–r2` adjacency at once instead of waiting 30 s, and
-   switches the affected routes to their precomputed TI-LFA backups before any new Shortest Path First (SPF) run.
+   switches the affected IS-IS routes to their precomputed TI-LFA backups before any new Shortest Path First (SPF) run.
+   In one run we traced, `r1`'s routes to the loopbacks took their repair stacks within a millisecond of each other,
+   about 50 ms before SPF replaced them; `r1`'s BGP route toward `h2` changed only with the SPF result.
 4. **Programming.** `zebra` writes the new next hops and label stacks into the Linux kernel. The
    time grows with the number of routes that must be rewritten one by one and depends on the
    platform; this lab has a handful. Rewriting every Border Gateway Protocol (BGP) route on its own is what BGP Prefix Independent Convergence (PIC) and hierarchical
@@ -324,6 +374,186 @@ choices:
     why: "BFD always negotiates the slower rate so neither router is overwhelmed."
 ```
 
+## Task 3: the same SPF timers on every router
+
+BFD noticed the silence in 0.3 s, and `r1` and `r2` had their repairs ready, yet the pings lost more than a second. The rest is Shortest Path First (SPF) scheduling. With FRR's default, `isisd` runs SPF as soon as something changes, unless it ran one less than a second ago; then it waits out the rest of that second (`show isis summary` shows `minimum interval  : 1`). A failure changes several LSPs a few milliseconds apart (`r1`'s and `r2`'s, each without the other), so a router that ran SPF on the first one can sit out most of a second before it acts on the next. Until it does, it still forwards along the old picture of the ring: in one of our runs `r4` kept sending `r1`'s Node-SID `16001` back toward `r3` for 1.3 s (the Explore part has the details).
+
+Request for Comments (RFC) 8405 describes an SPF back-off algorithm meant to be used with the same values on every router, so that they all recompute at about the same time (RFC 8405 §1).
+
+A router starts in **`QUIET`**. The first change schedules an SPF after `INITIAL_SPF_DELAY` (50 ms), moves the router to **`SHORT_WAIT`** and starts two more timers, `TIME_TO_LEARN_INTERVAL` (500 ms) and `HOLDDOWN_INTERVAL` (10000 ms). In `SHORT_WAIT` a further change gets an SPF after `SHORT_SPF_DELAY` (200 ms), unless one is already scheduled. When the 500 ms learning time runs out, the router moves to **`LONG_WAIT`**, where a change waits `LONG_SPF_DELAY` (5000 ms): changes still coming after half a second look like an unstable network. Every change restarts the 10-second holddown, and when it runs out with nothing new, the router is back in `QUIET` (RFC 8405 §5).
+
+These five numbers are the default values RFC 8405 §6 gives. §7 adds the catch: the algorithm only helps against micro-loops when every router in the area uses the same values; a partial roll-out can make them worse. So set it on all six routers, not only on the ones at the failure.
+
+```show
+title: RFC 8405 back-off on one router
+text: Step through the states as a failure changes several LSPs and the network calms down again.
+simplifies: Only the state and the next delay are shown; times are the RFC 8405 §6 defaults this task sets.
+tables:
+  "r4: SPF back-off":
+    columns: [field, value]
+    rows:
+      - [State, QUIET]
+      - [Next SPF after a change, "50 ms (INITIAL_SPF_DELAY)"]
+simulate:
+  - caption: Nothing has changed for a while, so r4 is QUIET. The next change gets an SPF 50 ms later, long enough for the LSPs from both ends of a failed link to arrive.
+  - caption: r1's and r2's new LSPs arrive a few milliseconds apart. r4 starts the 500 ms learning timer and moves to SHORT_WAIT; one SPF 50 ms after the first LSP covers both.
+    send:
+      - {from: r5, to: r4, label: "r1's LSP", color: "#1c7ed6"}
+      - {from: r3, to: r4, label: "r2's LSP", color: "#1c7ed6"}
+    tables: {"r4: SPF back-off": {set: [[State, SHORT_WAIT], [Next SPF after a change, "200 ms (SHORT_SPF_DELAY)"]]}}
+  - caption: A change inside the first 500 ms gets an SPF 200 ms later. When the 500 ms run out, r4 moves to LONG_WAIT, and from then on a change waits 5 s, so a flapping link can't keep the CPU busy.
+    tables: {"r4: SPF back-off": {set: [[State, LONG_WAIT], [Next SPF after a change, "5000 ms (LONG_SPF_DELAY)"]]}}
+  - caption: Ten seconds after the last change (HOLDDOWN_INTERVAL) r4 is QUIET again, ready to react to the next failure within 50 ms. Every router follows the same timers, so they reach the new path at about the same time.
+    tables: {"r4: SPF back-off": {set: [[State, QUIET], [Next SPF after a change, "50 ms (INITIAL_SPF_DELAY)"]]}}
+```
+
+**Task 3.** On all six routers, switch IS-IS to the RFC 8405 back-off with the RFC's default values:
+
+```on:r1
+configure terminal
+router isis core
+ spf-delay-ietf init-delay 50 short-delay 200 long-delay 5000 holddown 10000 time-to-learn 500
+end
+```
+
+```on:r2
+configure terminal
+router isis core
+ spf-delay-ietf init-delay 50 short-delay 200 long-delay 5000 holddown 10000 time-to-learn 500
+end
+```
+
+```on:r3
+configure terminal
+router isis core
+ spf-delay-ietf init-delay 50 short-delay 200 long-delay 5000 holddown 10000 time-to-learn 500
+end
+```
+
+```on:r4
+configure terminal
+router isis core
+ spf-delay-ietf init-delay 50 short-delay 200 long-delay 5000 holddown 10000 time-to-learn 500
+end
+```
+
+```on:r5
+configure terminal
+router isis core
+ spf-delay-ietf init-delay 50 short-delay 200 long-delay 5000 holddown 10000 time-to-learn 500
+end
+```
+
+```on:r6
+configure terminal
+router isis core
+ spf-delay-ietf init-delay 50 short-delay 200 long-delay 5000 holddown 10000 time-to-learn 500
+end
+```
+
+Check one router; every router should print the same timers:
+
+```on:r4
+show isis spf-delay-ietf
+```
+
+```text
+vrf    : default
+Area core:
+  Level-2:
+    SPF delay status: Not scheduled
+    Using draft-ietf-rtgwg-backoff-algo-04
+    Current state:     QUIET
+    Init timer:        50 msec
+    Short timer:       200 msec
+    Long timer:        5000 msec
+    Holddown timer:    10000 msec
+                       Inactive
+    TimeToLearn timer: 500 msec
+                       Inactive
+    First event:       (never)
+    Last event:        (never)
+```
+
+`Using draft-ietf-rtgwg-backoff-algo-04` is FRR's name for the algorithm: the Internet-Draft that became RFC 8405. Before the task the same command says `Using legacy backoff algo`, and `show isis summary` now prints `minimum interval  : 1 (not used, IETF SPF delay activated)`.
+
+Now run the same experiment again: start **Steady ping h1 → h2 (30 s)** and, while it runs, **Silence r1–r2 (5 s, carrier stays up)**. In our three runs after Task 3 the ping lost 1, 2 and 2 replies instead of 6 (FRR default, measured on the same lab the same evening: 6, 6, 6). With a probe sending 100 pings a second, the longest gap in the replies was:
+
+| SPF timers on every router | Longest gap in h1's replies, three runs |
+|---|---|
+| FRR default (after Task 2) | 1.32 s, 1.37 s, 1.28 s |
+| RFC 8405 back-off (after Task 3) | 0.38 s, 0.33 s, 0.37 s |
+
+Values vary from run to run. What is left is mostly BFD's 0.3 s detection. Look closely at the reply TTL in a fast probe and you may catch a few replies, in our runs the first four or five after the gap, with TTL `57`: seven routers. Those are `h2`'s replies taking `r2`'s repair. `r3` still sends them to `r2`, and `r2` sends them back out `eth2` on its repair stack, through `r3` again and round the south path to `r1` (`r3`, `r2`, `r3`, `r4`, `r5`, `r6`, `r1`: `64 - 7 = 57`). A moment later `r3` has run its own SPF and sends them south directly, TTL `59`.
+
+```quiz
+question: "Only r1 and r2, the routers at the failure, get the RFC 8405 timers; r3 to r6 keep FRR's default. What does RFC 8405 say about that?"
+choices:
+  - text: "It can make micro-loops more frequent or longer; all routers in the area should use the same values"
+    correct: true
+    why: "RFC 8405 §7: the algorithm helps only when every router in the area runs it with the same parameters. The routers that keep the old timing still decide when the ring has a consistent picture."
+  - text: "It's enough, because only the routers at the failure run SPF"
+    why: "Every router that receives the new LSPs runs SPF. In our runs it was r4, in the middle of the south path, that kept the old route longest."
+  - text: "It makes no difference, because TI-LFA covers the gap"
+    why: "TI-LFA repairs traffic on r1 and r2 only; the other routers still forward on their old routes until their own SPF runs."
+```
+
+## Explore: measure the failover
+
+The viewer can repeat the failure as a measured run while `h1` pings `h2` 100 times a second, with
+the failure, fast reroute, BFD and the SPF timers as levers. On the lab page, click **⛶ Open the viewer**;
+it opens on its **Experiments** tab. Pick the levers and click **▶ Run**. Each run shows the
+downtime, when the failure was noticed and how, and the events behind it (adjacency down, Link
+State PDU flooding, `r1`'s and `r3`'s route change toward the probe), each with where it was measured.
+**Reset** puts the lab's design back: TI-LFA on `r1` and `r2`, BFD on, RFC 8405 SPF timers on every router (Task 3).
+
+The SPF timers lever sets the same thing on all six routers. **FRR default** is what the routers ran
+before Task 3: `isisd` runs SPF as soon as something changes, unless it ran one less than a second ago,
+in which case it waits out the rest of that second (`show isis summary` shows `minimum interval: 1`).
+**RFC 8405 back-off** is Task 3's setting, the IETF's SPF back-off algorithm with the default values of RFC 8405 §6: wait
+50 ms before the first SPF after a quiet spell, 200 ms before each SPF in the next 500 ms, 5 s before
+each one after that while changes keep coming, and quiet again after 10 s without a change (RFC 8405 §5, §6). The RFC's point is that every router in the area uses the same delays,
+so they all recompute at about the same time.
+
+These are our runs. Values vary from run to run.
+
+| Failure | Fast reroute | BFD | SPF timers | Noticed after | Downtime |
+|---|---|---|---|---|---|
+| `r1–r2` goes silent | TI-LFA on `r1` and `r2` | on | FRR default | 0.23–0.24 s | 1.29 s, 1.31 s, 1.29 s |
+| `r1–r2` goes silent | off | on | FRR default | 0.25–0.30 s | 1.33 s, 1.28 s, 1.28 s |
+| `r1–r2` goes silent | TI-LFA on `r1` and `r2` | on | RFC 8405 | 0.22–0.24 s | 0.52 s, 0.39 s, 0.39 s |
+| `r1–r2` goes silent | TI-LFA on `r1` only | on | RFC 8405 | 0.24–0.27 s | 0.38 s, 0.33 s, 0.36 s |
+| `r1–r2` goes silent | off | on | RFC 8405 | 0.23–0.26 s | 0.38 s, 0.39 s, 0.36 s |
+| `r1–r2` goes silent | TI-LFA on `r1` and `r2` | off | RFC 8405 | 29.2 s (hold time) | 29.7 s |
+| Pull the `r1–r2` cable | TI-LFA on `r1` and `r2` | on | RFC 8405 | 0.005–0.007 s (interface down) | 0.08 s, 0.09 s, 0.09 s |
+| Pull the `r1–r2` cable | TI-LFA on `r1` only | on | RFC 8405 | 0.005 s | 0.19 s, 0.19 s |
+| Pull the `r1–r2` cable | off | on | RFC 8405 | 0.004–0.009 s | 0.243 s, 0.245 s, 0.238 s |
+| Pull the `r1–r2` cable | TI-LFA on `r1` and `r2` | on | FRR default | 0.005–0.006 s | 0.08 s, 0.09 s, 1.02 s |
+| Pull the `r1–r2` cable | TI-LFA on `r1` only | on | FRR default | 0.007–0.009 s | 0.95 s, 0.96 s |
+| Pull the `r1–r2` cable | off | on | FRR default | 0.005–0.006 s | 0.19 s, 1.14 s |
+
+What the runs show:
+
+- **BFD is what makes a silent failure fast.** With BFD on, a router at the failure noticed it after
+  0.22 to 0.30 s: three missed 100 ms packets. With BFD off, nothing noticed until the IS-IS hold time
+  ran out, 29.2 s into the run, and the probe was down for 29.7 s.
+- **With FRR's default SPF timing, a silent failure cost about 1.3 s whatever fast reroute did.** In
+  those runs `r1`'s route toward `h2` changed 0.07 s after `r1` noticed, yet traffic came back about a
+  second later. The routers that were still wrong are the ones in the middle of the south path: in one
+  run we watched `r4`'s label table, and its entry for `r1`'s Node-SID `16001` kept pointing back
+  toward `r3` until 1.30 s: any reply that reached `r4` before then was sent back the way it came,
+  a micro-loop, until `r4` caught up. Changing only the SPF timers to RFC 8405's brought the same failure down to
+  0.33 to 0.52 s, so the waiting was SPF scheduling, not detection and not the repair.
+- **For a silent failure, TI-LFA made no measurable difference here,** on `r1`, on both, or off. What is
+  left after BFD's 0.3 s is under 0.2 s, and the probe's pings use BGP routes (`192.168.2.0/24` via
+  `r3`'s loopback, and back via `r1`'s). In every run `r1`'s route moved 70 to 120 ms after `r1`'s
+  adjacency went down, straight onto the new path, with TI-LFA or without it.
+- **With a pulled cable, TI-LFA's benefit shows.** With RFC 8405 timers, TI-LFA on `r1` and `r2` cut the
+  outage from about 0.24 s to 0.08 to 0.09 s. On `r1` alone it was 0.19 s: `h1`'s pings were repaired, but
+  `h2`'s replies waited at `r2` for SPF, which is why Task 2 gives `r2` the same protection. With FRR's
+  default timers the same runs swung between under 0.1 s and about 1 s, depending on whether a router's
+  next SPF fell inside its one-second wait.
+
 ## Verify
 
 From the **Checks** panel, or in a terminal:
@@ -351,4 +581,7 @@ labctl check srmpls-ti-lfa-bfd-failover
 - [RFC 9855 §4](https://www.rfc-editor.org/rfc/rfc9855#section-4): TI-LFA post-convergence path selection
 - [FRR BFD documentation](https://docs.frrouting.org/en/latest/bfd.html): `bfd`, `profile`, `transmit-interval`, `receive-interval`, `detect-multiplier`, and `show bfd peers`
 - [FRR BFD documentation](https://docs.frrouting.org/en/latest/bfd.html): `bfdd` timer defaults and profiles
+- [RFC 8405 §5, §6](https://www.rfc-editor.org/rfc/rfc8405#section-6): SPF back-off algorithm states and the recommended values (50 ms, 200 ms, 5000 ms, 500 ms, 10000 ms); same delays on every router to reduce micro-loops (§1, §7, §8)
+- [FRR isisd/isis_spf.c](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_spf.c): `_isis_spf_schedule`, legacy minimum SPF interval versus `spf-delay-ietf` back-off
+- [FRR isisd/isis_adjacency.c](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_adjacency.c): `isis_adj_state_change` starts fast reroute (`isis_adj_route_switchover`) when an adjacency leaves Up
 - [FRR isisd/isis_constants.h](https://github.com/FRRouting/frr/blob/master/isisd/isis_constants.h): `DEFAULT_LSP_LIFETIME` 1200, `DEFAULT_HELLO_INTERVAL` 3, `DEFAULT_HELLO_MULTIPLIER` 10 (IS-IS hold time)

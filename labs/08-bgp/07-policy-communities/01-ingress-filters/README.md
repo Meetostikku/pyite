@@ -84,6 +84,14 @@ show bgp ipv4 unicast
 
 `peer` holds `198.18.99.0/24` and `203.0.113.0/24` via `isp`, while `transit` holds `192.168.2.0/24` and `198.51.201.0/24` (`65001 65200 65999`) via `isp`.
 
+On `isp`, `show network-instance default protocols bgp neighbor` sums up each session as
+`[Rx/Active/Tx]`. Before Task 1, one run read `[12/4/8]` for `cust`, `[12/3/9]` for `peer` and
+`[12/1/11]` for `transit`. Each neighbor sends `isp` 12 routes, but most of them are `isp`'s own
+routes coming back: an FRR neighbor re-advertises everything it learned to every eBGP peer,
+including the one it learned it from, with `65001` in the path. `isp` refuses those as AS-path
+loops (RFC 4271 §9.1.2), which is why only 4, 3 and 1 routes are active. Rx counts what arrived,
+not what was usable.
+
 **Predict:** Once `import-cust` and `import-peer` switch to `default-action reject`, what will `isp`'s route table and BGP `detail` view show for `198.18.99.0/24` and `198.51.201.0/24`?
 
 **Task 1.** On `isp` (SR Linux), define `prefix-set cust-prefixes` (`192.168.1.0/24`, `198.51.100.0/24`, `198.51.101.0/24`, `exact`) and `as-path-set peer-only` (`^65200$`), and enforce them in `import-cust` and `import-peer` with `default-action policy-result reject`:
@@ -150,7 +158,52 @@ simulate:
 
 ### What happened
 
-`isp` re-evaluated `Adj-RIB-In` (Adjacent Routing Information Base In) without dropping either Transmission Control Protocol (TCP) session. `198.18.99.0/24` missed `cust-prefixes` and hit `default-action reject`, while `198.51.201.0/24` failed `^65200$` because `65999` followed `65200`. Both routes left `Loc-RIB` (Local RIB) and the Forwarding Information Base (FIB) and were withdrawn from `isp`'s other neighbors.
+`isp` re-evaluated `Adj-RIB-In` (Adjacent Routing Information Base In) without dropping either Transmission Control Protocol (TCP) session: the neighbor table's `Uptime` kept counting through the commit, and captures on `peer` and `transit` show no new `OPEN`. `198.18.99.0/24` missed `cust-prefixes` and hit `default-action reject`, while `198.51.201.0/24` failed `^65200$` because `65999` followed `65200`. Both routes left `Loc-RIB` (Local RIB) and the Forwarding Information Base (FIB) and were withdrawn from `isp`'s other neighbors.
+
+The detail view for the leaked route, after Task 1:
+
+```text
+Network: 198.51.201.0/24
+Received Paths: 1
+  Path 1: <>
+    Route source      : neighbor 10.0.2.1
+    Route Preference  : MED is -, No LocalPref
+    BGP next-hop      : 10.0.2.1
+    Path              :  i [65200, 65999]
+    ...
+    Invalid Reason    : Rejected_Route
+```
+
+`Path 1: <>` is empty where an accepted route shows flags such as `<Best,Valid,Used,>`: the path is
+stored, but nothing about it is used. `No LocalPref` follows from that, because the import policy
+that would have set one rejected it. The route table (`route-table ipv4-unicast summary`) keeps six
+BGP routes, every one with preference `170`, SR Linux's default for eBGP routes.
+
+**What crossed the wire.** Captures on `peer:eth1` and `transit:eth1` during the commit caught
+exactly two `UPDATE` messages from `isp`, two seconds apart in our run: to `peer`, a withdrawal of
+`198.18.99.0/24`; to `transit`, a withdrawal of `198.51.201.0/24` and `198.18.99.0/24` together.
+About 50 milliseconds after each, the neighbor sent `isp` a withdrawal of its own for the same
+prefixes: the echoed copies it had been offering back, which it could no longer offer once it had
+lost its own route.
+
+A pure withdrawal is the smallest `UPDATE` there is. The one to `peer` is 27 bytes:
+
+```figure
+type: header
+title: "UPDATE from isp to peer withdrawing 198.18.99.0/24"
+note: "Layout from RFC 4271 §4.1, §4.3."
+fields:
+  - {name: Marker, bits: 128, value: "all ones", about: "16 bytes of 0xff in every BGP message"}
+  - {name: Length, bits: 16, value: 27, about: "Whole message in bytes, header included"}
+  - {name: Type, bits: 8, value: "2 (UPDATE)"}
+  - {name: Withdrawn Routes Length, bits: 16, value: 4}
+  - {name: Prefix length, bits: 8, value: 24, highlight: true}
+  - {name: Prefix, bits: 24, value: "198.18.99", highlight: true, about: "Only as many bytes as the prefix length needs"}
+  - {name: Total Path Attribute Length, bits: 16, value: 0, about: "No attributes and no new routes: a withdrawal only"}
+```
+
+The one to `transit` is 31 bytes: the same 23 bytes of header and empty attributes, plus two
+4-byte withdrawn prefixes.
 
 ```show
 title: Rejected at import means withdrawn everywhere
@@ -273,6 +326,8 @@ labctl check bgp-policy-communities-ingress-filters
 
 - [RFC 7454](https://www.rfc-editor.org/rfc/rfc7454): BGP Operations and Security — ingress prefix and AS-path filtering
 - [Nokia SR Linux 25.10 Routing Policy Documentation](https://documentation.nokia.com/srlinux/): `prefix-set` and `as-path-set`
+- [RFC 4271 §4.1, §4.3, §9.1.2](https://www.rfc-editor.org/rfc/rfc4271#section-4.3): message header, `UPDATE` layout with Withdrawn Routes, AS-path loop detection
+- Live output from this lab (SR Linux 25.10.1 `isp`, FRR 10.4.1 neighbors): `show bgp ipv4 unicast` on `peer` and `transit`, `isp`'s neighbor table, route-table summary and route detail before and after Task 1, and `tcpdump` on `peer:eth1` and `transit:eth1` during the commit
 - [RFC 7454 §6](https://www.rfc-editor.org/rfc/rfc7454#section-6): prefix filtering guidance (Going deeper)
 - [FRR source, bgpd/bgp_regex.c](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_regex.c): what FRR's `_` matches
 - [SR Linux 25.10 YANG, srl_nokia-routing-policy.yang](https://github.com/nokia/srlinux-yang-models): `as-path-set` `regex-mode` (`asn` default, `character`); srl_nokia-rib-bgp.yang `rejected-route`

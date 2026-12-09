@@ -74,6 +74,8 @@ simulate:
 
 Because `border1`'s overlay sessions to `spine1` and `spine2` are already up, `border1` *already receives* `leaf1`'s Type 5 route for `192.168.10.0/24` (route target `65500:50000`, `leaf1`'s RMAC, next hop `10.255.0.11`). It just has nowhere to put it. The moment a VRF imports `65500:50000`, FRR installs `192.168.10.0/24` into `tenant-a` as a BGP route via `10.255.0.11` on `br50000`.
 
+We checked this on the lab. Before Task 1, `show bgp l2vpn evpn route type prefix` on `border1` already lists `[5]:[0]:[24]:[192.168.10.0]` twice, one path per spine, each with `RT:65500:50000` and `Rmac:02:00:0a:ff:00:0b`, although no VRF on `border1` imports that route target yet: FRR kept the route in its global EVPN table anyway. After Task 1 the route was in `tenant-a` within seconds, and on both overlay sessions the count of route refresh requests sent stayed at `0` and the count of update messages received stayed at `4` (`routeRefreshSent` and `updatesRecv` under `messageStats` in `show bgp neighbor 10.255.0.1 json`): FRR imported from the copy it already held. Not every implementation keeps routes no local VRF wants; SR Linux, in this lab's SR Linux version, behaves differently.
+
 The route targets are explicit for the same reason as in the IRB series: FRR's automatic route target is *own ASN*:*VNI*, so `leaf1` (AS `65101`) would export `65101:50000` and `border1` (AS `65102`) would import only `65102:50000`.
 
 ### The north-south data path
@@ -382,6 +384,7 @@ labctl check dc-border-leaf-vrf-lite-handoff-frr
 
 ## Reference
 
+- Live output from this lab (FRR 10.4.1): `show bgp l2vpn evpn route type prefix` on `border1` before Task 1, and `messageStats` from `show bgp neighbor … json` for both overlay sessions before and after it
 - [RFC 9136 §3 & §4.4](https://www.rfc-editor.org/rfc/rfc9136#section-4.4): Interface-less IP-VRF-to-IP-VRF forwarding in EVPN
 - [FRR 10.4 user guide: EVPN](https://docs.frrouting.org/en/latest/evpn.html): L3 VNIs, `vrf` / `vni`, and `advertise ipv4 unicast`
 - [Linux kernel documentation: Virtual Routing and Forwarding (VRF)](https://docs.kernel.org/networking/vrf.html): VRF devices, enslaving interfaces, and table lookups

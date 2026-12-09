@@ -26,7 +26,32 @@ Compared to MPLS Inter-AS Option B—where the WAN router itself must speak EVPN
 
 Configuring `vxlan1.500` (`type routed`, L3 VNI `50000`), `ip-vrf tenant-a`, `bgp-evpn` (`evi 500`), and `bgp-vpn` (`target:65500:50000`) joins `border1` into `tenant-a`'s Request for Comments (RFC) 9136 §4.4.1 Interface-less IP-VRF-to-IP-VRF domain. Notice that `border1` does not host `vlan10`, `irb0.10`, or any local servers in `tenant-a`—it participates purely at Layer 3 using the shared L3 VNI `50000`.
 
-Because `border1`'s loopback Internal Border Gateway Protocol (iBGP) EVPN sessions to `spine1` and `spine2` are already established, `border1` already receives `leaf1`'s EVPN Route Type 5 for `192.168.10.0/24` (tagged with Route Target `target:65500:50000`, L3 VNI `50000`, `leaf1`'s Router's MAC (RMAC), and BGP Next Hop `10.255.0.11`). The moment `ip-vrf tenant-a` configures matching `import-rt target:65500:50000`, SR Linux installs `192.168.10.0/24` into `border1`'s `tenant-a` routing table as `indirect/vxlan`, while keeping the WAN link `10.0.100.0/31` strictly inside `tenant-a` and completely isolated from the `default` underlay table.
+`border1`'s loopback Internal Border Gateway Protocol (iBGP) EVPN sessions to `spine1` and `spine2` are already established, and the spines already send it `leaf1`'s EVPN routes, including the Route Type 5 for `192.168.10.0/24` (tagged with Route Target `target:65500:50000`, L3 VNI `50000`, `leaf1`'s Media Access Control (MAC) address for routed traffic, the Router's MAC (RMAC), and BGP Next Hop `10.255.0.11`). But before Task 1 `border1` **keeps none of them**. We measured it: `show network-instance default protocols bgp neighbor` on `border1` lists both EVPN sessions as `[0/0/0]` (received/active/sent), while `spine1` lists `[0/0/4]` toward `border1`, and the neighbor detail on `border1` counts `4` UPDATE messages received but `Received routes: None`. No local IP-VRF or MAC-VRF imports `target:65500:50000`, so SR Linux drops the routes as they arrive instead of storing them.
+
+That has a consequence the moment Task 1 adds `import-rt target:65500:50000`: `border1` no longer has the routes it now wants. So it asks for them again. A capture on `border1` during the commit shows it sending a BGP **`ROUTE-REFRESH`** (message type 5, RFC 2918) for Address Family Identifier (AFI) 25 / Subsequent Address Family Identifier (SAFI) 70, which RFC 7432 §7 assigns to EVPN, to both spines a few seconds after the commit, and each spine answering at once with UPDATEs. SR Linux then installs `192.168.10.0/24` into `border1`'s `tenant-a` routing table as `indirect/vxlan`, while keeping the WAN link `10.0.100.0/31` strictly inside `tenant-a` and completely isolated from the `default` underlay table.
+
+```text
+10.255.0.12.35659 > 10.255.0.1.179: ... length 23: BGP
+	Route Refresh Message (5), length: 23
+	  AFI VPLS (25), SAFI EVPN (70)
+10.255.0.1.179 > 10.255.0.12.35659: ... length 424: BGP
+	Update Message (2), length: 171
+	  Multi-Protocol Reach NLRI (14), length: 83, Flags [OE]:
+	    AFI: VPLS (25), SAFI: EVPN (70)
+```
+
+(`tcpdump` names AFI 25 `VPLS`; RFC 7432 calls it Layer 2 Virtual Private Network (L2VPN), the family EVPN shares with Virtual Private Local Area Network (LAN) Service.)
+
+```show
+title: The route refresh after Task 1
+text: Live. Keep this card active while you commit Task 1 on border1. A few seconds later border1 sends a route refresh request over its EVPN session through spine1, and spine1 replies with the EVPN routes as UPDATEs. Afterwards only KEEPALIVEs cross.
+live:
+  link: border1:e1-1
+  filter: tcp port 179
+  match: "REFRESH|UPDATE"
+  label: EVPN
+  color: "#1c7ed6"
+```
 
 Once external routing comes up in lab 2, every north-south packet follows a two-stage data-plane path: `leaf1` routes `h1`'s packet inside `ip-vrf tenant-a` and encapsulates it in VXLAN L3 VNI `50000` (outer destination `10.255.0.12`, inner destination `border1`'s RMAC); the spines route the outer IPv4 packet to `border1`; and `border1` strips VXLAN, performs a Layer 3 lookup inside `tenant-a`, and transmits a plain unencapsulated Ethernet and IPv4 packet out `ethernet-1/3.0` to `wan1`.
 
@@ -66,6 +91,49 @@ VRF-lite is Option A. Each tenant's border VRF meets a matching VRF (or a separa
 
 </details>
 
+### The Type 5 route, field by field
+
+After Task 1, `show network-instance default protocols bgp routes evpn route-type 5 prefix 192.168.10.0/24 detail` on `border1` prints one copy per spine (both reflect it). The best one, trimmed:
+
+```text
+Route Distinguisher: 10.255.0.11:500
+Tag-ID             : 0
+ip-prefix-len      : 24
+ip-prefix          : 192.168.10.0/24
+neighbor           : 10.255.0.1
+Gateway IP         : 0.0.0.0
+  Path 1: <Best,Valid,Used,>
+    ESI               : 00:00:00:00:00:00:00:00:00:00
+    Label             : 50000
+    BGP next-hop      : 10.255.0.11
+    Communities       : [target:65500:50000, mac-nh:1a:a5:03:ff:00:00, bgp-tunnel-encap:VXLAN]
+    RR Attributes     : Originator-ID 10.255.0.11, Cluster-List is [10.255.0.1]
+```
+
+The route's Network Layer Reachability Information (NLRI) for IPv4 is always 34 bytes (RFC 9136 §3.1), and the output shows every field of it:
+
+| Field | Size | Here | Meaning |
+|---|---|---|---|
+| Route Distinguisher (RD) | 8 bytes | `10.255.0.11:500` | `leaf1`'s loopback and the EVPN Instance (EVI) number; makes the prefix unique per VRF |
+| Ethernet Segment Identifier (ESI) | 10 bytes | all zero | no multihomed segment is used as an overlay index |
+| Ethernet Tag ID | 4 bytes | `0` | always 0 in the interface-less model (RFC 9136 §4.4.1) |
+| IP prefix length, IP prefix | 1 + 4 bytes | `24`, `192.168.10.0` | the subnet itself |
+| Gateway IP address | 4 bytes | `0.0.0.0` | no gateway overlay index |
+| MPLS Label | 3 bytes | `50000` | in VXLAN, this field carries the L3 VNI |
+
+Three extended communities ride along, as RFC 9136 §4.4.1 lists them: the **Route Target** that decides which VRFs import it; **`mac-nh`**, the EVPN Router's MAC extended community (RFC 9135), carrying `leaf1`'s RMAC `1a:a5:03:ff:00:00`; and **`bgp-tunnel-encap:VXLAN`**, the encapsulation extended community (RFC 9012) saying "send it in VXLAN". `Originator-ID` and `Cluster-List` show the spines reflected it without changing it.
+
+It works the other way too. `border1` now exports its own `tenant-a` routes, so `leaf1`'s `tenant-a` table gains the WAN link: `10.0.100.0/31 | bgp-evpn | ... | 170 | 10.255.0.12/32` (preference 170 is what SR Linux gives `bgp-evpn` routes here). `h1` can already ping `border1`'s WAN address `10.0.100.0`, and a capture on `border1`'s `e1-1` shows that ping crossing the fabric in VXLAN:
+
+```text
+1a:69:04:ff:00:02 > ...: 10.255.0.11.61195 > 10.255.0.12.4789: VXLAN, flags [I] (0x08), vni 50000
+1a:a5:03:ff:00:00 > 1a:f2:00:ff:00:00, ethertype IPv4 (0x0800), length 98: 192.168.10.10 > 10.0.100.0: ICMP echo request
+10.255.0.12.62203 > 10.255.0.11.4789: VXLAN, flags [I] (0x08), vni 50000
+1a:f2:00:ff:00:00 > 1a:a5:03:ff:00:00, ethertype IPv4 (0x0800), length 98: 10.0.100.0 > 192.168.10.10: ICMP echo reply
+```
+
+The outer packet goes from VXLAN Tunnel Endpoint (VTEP) `10.255.0.11` (`leaf1`) to `10.255.0.12` (`border1`) on UDP port 4789 with VNI `50000`. The inner Ethernet frame is addressed MAC to MAC between the two routers: source `leaf1`'s RMAC `1a:a5:03:ff:00:00` (the value in `mac-nh`), destination `border1`'s RMAC `1a:f2:00:ff:00:00`. That is symmetric IRB: neither side needs `h1`'s or the WAN's MAC, only the other router's.
+
 ### Reading the `show` output in this lab
 
 In `show network-instance tenant-a route-table ipv4-unicast summary` on `border1`:
@@ -73,7 +141,9 @@ In `show network-instance tenant-a route-table ipv4-unicast summary` on `border1
 | Prefix | `Route Type` | `Next-hop (Type)` | Meaning |
 |---|---|---|---|
 | `10.0.100.0/31` | `local` | `ethernet-1/3.0 (direct)` | VRF-lite handoff link to `wan1`, isolated from `default` |
-| `192.168.10.0/24` | `bgp-evpn` | `10.255.0.11/32 (indirect/vxlan)` | Tenant A's subnet learned via EVPN Type 5 over L3 VNI `50000` |
+| `192.168.10.0/24` | `bgp-evpn` | `10.255.0.11/32 (indirect/vxlan)` | Tenant A's subnet learned via EVPN Type 5 over L3 VNI `50000`; preference `170` |
+
+The table also lists `10.0.100.0/32` as a `host` route: `border1`'s own address on the link, which it answers itself.
 
 ## Before you start
 
@@ -125,7 +195,7 @@ eos:
 
 ### What happened
 
-Because `border1`'s `ip-vrf tenant-a` imports `target:65500:50000`, it immediately installed `leaf1`'s EVPN Route Type 5 for `192.168.10.0/24` (`indirect/vxlan` via `10.255.0.11`). Meanwhile, `ethernet-1/3.0` (`10.0.100.0/31`) lives strictly inside `tenant-a`—completely isolated from the fabric underlay in `default`.
+Because `border1`'s `ip-vrf tenant-a` imports `target:65500:50000`, it asked the spines for the EVPN routes again (route refresh) and, seconds later, installed `leaf1`'s EVPN Route Type 5 for `192.168.10.0/24` (`indirect/vxlan` via `10.255.0.11`). Meanwhile, `ethernet-1/3.0` (`10.0.100.0/31`) lives strictly inside `tenant-a`—completely isolated from the fabric underlay in `default`.
 
 ```show
 title: border1 joins tenant-a and learns leaf1's subnet
@@ -138,8 +208,8 @@ simulate:
   - caption: Task 1 attaches ethernet-1/3.0 and vxlan1.500 to ip-vrf tenant-a. The WAN link's /31 appears as a local route in tenant-a, not in default.
     tables: {"border1: tenant-a route table": {set: [[10.0.100.0/31, local, ethernet-1/3.0]]}}
     ports: {border1:e1-3: {text: tenant-a, tone: info}}
-  - caption: border1's EVPN sessions were already up, so leaf1's Type 5 for 192.168.10.0/24 was already in its BGP table. The new import-rt target:65500:50000 lets it into tenant-a.
-    send: [{path: [leaf1, spine2, border1], label: "type 5 · 192.168.10.0/24", color: "#1c7ed6"}]
+  - caption: border1's EVPN sessions were already up, but it had discarded leaf1's Type 5 for 192.168.10.0/24 because no VRF imported its route target. The new import-rt target:65500:50000 makes border1 send a route refresh request; the spines send the routes again, and this time the Type 5 enters tenant-a.
+    send: [{path: [border1, spine1], label: "route refresh (EVPN)", color: "#868e96"}, {path: [leaf1, spine1, border1], label: "type 5 · 192.168.10.0/24", color: "#1c7ed6", at: 0.8}]
     tables: {"border1: tenant-a route table": {set: [[192.168.10.0/24, bgp-evpn, "10.255.0.11 (vxlan)"]]}}
   - caption: border1 has no vlan10 and no servers. It takes part in tenant-a purely at layer 3, through L3 VNI 50000.
 ```
@@ -193,3 +263,9 @@ labctl check dc-border-leaf-vrf-lite-handoff
 - [Nokia SR Linux 25.10 EVPN Configuration Guide](https://documentation.nokia.com/srlinux/): Border leaf `ip-vrf` and `vxlan-interface` configuration
 - [RFC 4364 §10](https://www.rfc-editor.org/rfc/rfc4364#section-10): BGP/MPLS IP Virtual Private Networks (VPNs)
 - [RFC 7348 §4.3](https://www.rfc-editor.org/rfc/rfc7348#section-4.3): Virtual eXtensible Local Area Network (VXLAN)
+- [RFC 9136 §3.1](https://www.rfc-editor.org/rfc/rfc9136#section-3.1): the 34-byte IPv4 IP Prefix route and its fields; §4.4.1 the communities sent with it
+- [RFC 9135 §8.1](https://www.rfc-editor.org/rfc/rfc9135#section-8.1): EVPN Router's MAC extended community
+- [RFC 9012](https://www.rfc-editor.org/rfc/rfc9012): the encapsulation extended community
+- [RFC 2918](https://www.rfc-editor.org/rfc/rfc2918): BGP route refresh, message type 5
+- [RFC 7432 §7](https://www.rfc-editor.org/rfc/rfc7432#section-7): EVPN NLRI, AFI 25 (L2VPN) and SAFI 70
+- Live output from this lab (SR Linux 25.10.1): BGP neighbor counters on `border1` and `spine1` before Task 1, a `tcpdump` of `border1`'s BGP sessions during the commit, the Type 5 detail and both route tables after, and a VXLAN capture of `h1`'s ping

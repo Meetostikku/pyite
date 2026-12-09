@@ -56,7 +56,9 @@ simulate:
 
 ### The missing catch-all: why a VRF table needs an `unreachable` default
 
-There is one trap. If the lookup in table `1001` finds *nothing*, the kernel does not stop: it carries on with the next rule, `32766: from all lookup main`. The main table on these leaves has a default route to the management network on `eth0`, so a tenant packet for an unknown destination would leave the leaf through the management port, outside the tenant and outside the fabric. That is a leak from the tenant into the underlay's world, the very thing a VRF is meant to prevent.
+There is one trap. If the lookup in table `1001` finds *nothing*, the kernel does not stop: it carries on with the next rule, `32766: from all lookup main`. The main table on these leaves is the underlay's: it routes to every VXLAN Tunnel Endpoint (VTEP) loopback (`10.255.0.x`) through the spines, and to the management subnet `172.20.20.0/24` on `eth0`. So a tenant packet addressed to `10.255.0.12` would be forwarded into the underlay toward `leaf2`'s loopback, outside the tenant. That is a leak from the tenant into the fabric's own world, the very thing a VRF is meant to prevent.
+
+The main table here has no default route: PYITE deletes the default Docker gives every node's management port `eth0`. A miss for an unknown tenant prefix such as `192.168.20.20` therefore still fails, but in the main table, as "net unreachable". On a switch whose main table has a default route, that same miss would follow the default out of the box.
 
 The fix, recommended by the kernel's VRF documentation and by every Linux network operating system, is a last-resort route in each VRF table:
 
@@ -68,20 +70,21 @@ ip route add unreachable default metric 4278198272 vrf tenant-a
 
 ```show
 title: The fall-through leak, and the catch-all that stops it
-text: Simulated. h1 pings 192.168.20.20 while table 1001 knows only 192.168.10.0/24.
+text: Simulated. A tenant server on br10 sends to 10.255.0.12, leaf2's VTEP loopback, while table 1001 knows only 192.168.10.0/24. (h1 itself only routes 192.168.0.0/16 to its gateway.)
 tables:
-  "Lookup for 192.168.20.20":
+  "Lookup for 10.255.0.12":
     columns: [rule, table, result]
     rows: []
 simulate:
-  - caption: Rule 1000 sends the lookup to table 1001. Nothing matches 192.168.20.20.
-    send: [{from: h1, to: leaf1, label: "echo · dst .20.20", color: "#e8590c"}]
-    tables: {"Lookup for 192.168.20.20": {set: [["1000 l3mdev", "1001", "no match"]]}}
-  - caption: Without a catch-all, the kernel carries on to rule 32766, the main table, whose default points at the management network on eth0. The tenant packet would leave the leaf through the management port.
-    tables: {"Lookup for 192.168.20.20": {set: [["32766 main", "254", "default via eth0!"]]}}
+  - caption: The packet arrives on br10, a member of tenant-a, so rule 1000 (l3mdev) sends the lookup to table 1001. Nothing matches 10.255.0.12.
+    send: [{from: h1, to: leaf1, label: "dst 10.255.0.12", color: "#e8590c"}]
+    tables: {"Lookup for 10.255.0.12": {set: [["1000 l3mdev", "1001", "no match"]]}}
+  - caption: Without a catch-all, the kernel carries on to rule 32766, the main table, which routes 10.255.0.12 through the spines. The tenant's packet enters the underlay.
+    tables: {"Lookup for 10.255.0.12": {set: [["32766 main", "254", "via 10.0.2.1 eth2!"]]}}
+    send: [{from: leaf1, to: spine2, label: "dst 10.255.0.12", color: "#c92a2a"}]
     ports: {leaf1:eth3: {text: leak!, tone: bad}}
-  - caption: With unreachable default metric 4278198272 in table 1001, the lookup ends there. leaf1 drops the packet and sends ICMP unreachable back to h1. The main table is never consulted.
-    tables: {"Lookup for 192.168.20.20": {del: ["32766 main"], set: [["1000 l3mdev", "1001", "unreachable default"]]}}
+  - caption: With unreachable default metric 4278198272 in table 1001, the lookup ends there. leaf1 drops the packet and sends ICMP unreachable back to the sender. The main table is never consulted.
+    tables: {"Lookup for 10.255.0.12": {del: ["32766 main"], set: [["1000 l3mdev", "1001", "unreachable default"]]}}
     ports: {leaf1:eth3: {text: tenant-a, tone: ok}}
     send: [{from: leaf1, to: h1, label: "ICMP unreachable", color: "#c92a2a"}]
 ```
@@ -209,22 +212,93 @@ From 192.168.10.1 icmp_seq=1 Destination Host Unreachable
 From 192.168.10.1 icmp_seq=2 Destination Host Unreachable
 ```
 
-> **Try the leak (optional).** On `leaf1`, delete the catch-all with `ip route del unreachable default metric 4278198272 vrf tenant-a`, then run `ip route get 192.168.20.20 vrf tenant-a`. The answer is `via 172.20.20.1 dev eth0`: the tenant packet would leave through the management network. Put the route back before you go on.
+Step through what crossed the `h1`–`leaf1` link, then watch it live while you run the pings again.
+
+```show
+title: "The gateway answers; the catch-all refuses the far subnet"
+text: Simulated, after Task 1. Values from a capture on h1's eth1; h1's MAC differs per run.
+simulate:
+  - caption: h1 broadcasts an ARP request for its gateway 192.168.10.1 on vlan10 (br10).
+    send:
+      - {from: h1, to: leaf1, label: ARP who-has .10.1, color: "#e8590c", pdu: {proto: ARP request, Destination MAC: "ff:ff:ff:ff:ff:ff", Sender IP: 192.168.10.10, Target IP: 192.168.10.1}, tag: [Target IP]}
+  - caption: br10 answers from VRF tenant-a's neighbor table with the anycast gateway MAC.
+    send:
+      - {from: leaf1, to: h1, label: ARP reply · gw MAC, color: "#c2255c", pdu: {proto: ARP reply, Sender IP: 192.168.10.1, Sender MAC: "00:00:5e:00:01:01"}, new: [Sender MAC], tag: [Sender MAC]}
+  - caption: The echo request arrives on br10, a VRF member, so rule 1000 sends the lookup to table 1001, which finds the local address 192.168.10.1 and replies.
+    send:
+      - {from: h1, to: leaf1, label: "echo · dst .10.1", color: "#e8590c", pdu: {proto: ICMP Echo Request, Source IP: 192.168.10.10, Destination IP: 192.168.10.1, lookup: table 1001}, tag: [lookup]}
+      - {from: leaf1, to: h1, label: "echo reply", color: "#c2255c", at: 0.8}
+  - caption: "h1 pings h2. Table 1001's only match for 192.168.20.20 is the catch-all, so leaf1 answers Destination Unreachable, code 1 (host unreachable), from 192.168.10.1, with h1's whole request inside."
+    send:
+      - {from: h1, to: leaf1, label: "echo · dst .20.20", color: "#e8590c", pdu: {proto: ICMP Echo Request, Source IP: 192.168.10.10, Destination IP: 192.168.20.20, lookup: table 1001}, tag: [Destination IP]}
+      - {from: leaf1, to: h1, label: "host unreachable", color: "#c92a2a", at: 0.8, pdu: {proto: ICMP Dest Unreachable, Source IP: 192.168.10.1, Destination IP: 192.168.10.10, Type/Code: 3/1 host unreachable, Inside: "echo .10.10 → .20.20"}, new: [Type/Code], tag: [Type/Code]}
+```
+
+```show
+title: Watch h1's ARP and pings on the leaf1–h1 link
+text: Live. Run the h1 ping commands above while the card is active.
+live:
+  link: leaf1:eth3
+  filter: icmp or arp
+```
+
+The error, captured on `h1`:
+
+```bash on:h1
+(timeout 3 tcpdump -lnni eth1 -v icmp &) ; sleep 1
+ping -c1 -W1 192.168.20.20 ; sleep 2
+```
+
+```text
+IP (tos 0x0, ttl 64, id 31943, offset 0, flags [DF], proto ICMP (1), length 84)
+    192.168.10.10 > 192.168.20.20: ICMP echo request, id 2297, seq 1, length 64
+IP (tos 0xc0, ttl 64, id 4124, offset 0, flags [none], proto ICMP (1), length 112)
+    192.168.10.1 > 192.168.10.10: ICMP host 192.168.20.20 unreachable, length 92
+	IP (tos 0x0, ttl 64, id 31943, offset 0, flags [DF], proto ICMP (1), length 84)
+    192.168.10.10 > 192.168.20.20: ICMP echo request, id 2297, seq 1, length 64
+```
+
+- **Source `192.168.10.1`:** a router sends an ICMP error from an address of the interface it leaves by (RFC 1812 §4.3.2.4), here `br10`.
+- **The whole request is inside** (same `id 31943`): RFC 1812 §4.3.2.3 asks a router to return as much of the original as fits in 576 bytes, and the 84-byte request fits (20 + 8 + 84 = 112).
+- **The code is "host unreachable" (1).** RFC 1812 §5.2.7.1 reserves code 1 for a host on a directly connected network that doesn't answer ARP, and code 0 (net unreachable) for "no route", which is the better match here. Linux's `unreachable` route answers with code 1 anyway; SR Linux, in this lab's twin, answers code 0. Both tell `h1` the same thing: give up now.
+
+**Try the leak (optional).** On `leaf1`, delete the catch-all and ask the tenant table about three addresses:
+
+```bash on:leaf1
+ip route del unreachable default metric 4278198272 vrf tenant-a
+ip route get 192.168.20.20 vrf tenant-a
+ip route get 10.255.0.12 vrf tenant-a
+ip route get 172.20.20.1 vrf tenant-a
+```
+
+```text
+RTNETLINK answers: Network unreachable
+10.255.0.12 via 10.0.2.1 dev eth2 src 192.168.10.1 uid 0
+    cache
+172.20.20.1 dev eth0 src 192.168.10.1 uid 0
+    cache
+```
+
+`192.168.20.20` still fails, but now in the main table, and `h1`'s ping turns into `Destination Net Unreachable` instead of `Destination Host Unreachable`: a different rule answered. The other two are the leak: from inside `tenant-a`, `leaf1` would forward to a fabric loopback through the spines (`eth2` toward `10.0.2.1`; the spine can differ, both are equal-cost) and to the management subnet on `eth0`. Put the catch-all back before you go on:
+
+```bash on:leaf1
+ip route replace unreachable default metric 4278198272 vrf tenant-a
+```
 
 ### What happened
 
 `ip link set br10 master tenant-a` moved the gateway's connected and local routes from the main table to table `1001`, and its address stayed. The gateway still works because `h1`'s packets arrive on `br10`, a VRF member, so the kernel looks them up in the tenant table. The catch-all turns every miss into an ICMP unreachable at the tenant's own gateway instead of a lookup in the main table. Still, `leaf1`'s tenant table knows nothing about `192.168.20.0/24` on `leaf2`: that takes an L3 VXLAN Network Identifier (VNI) and EVPN, the next two labs.
 
 ```quiz
-question: "br10 is in VRF tenant-a but table 1001 has no catch-all. Where does leaf1 send h1's packet for 192.168.20.20?"
+question: "br10 is in VRF tenant-a but table 1001 has no catch-all. A tenant server sends a packet to 10.255.0.12, leaf2's VTEP loopback. What does leaf1 do?"
 choices:
-  - text: "Out the management network on eth0, via the main table's default route"
+  - text: "Routes it into the underlay through a spine, using the main table's route"
     correct: true
-    why: "A miss in the VRF table falls through to the next rule, the main table, whose default points at eth0."
-  - text: "Back to h1 as ICMP unreachable"
-    why: "That needs the `unreachable` default in table 1001; without it the kernel keeps looking."
-  - text: "Into the fabric toward leaf2"
-    why: "Nothing in any table points 192.168.20.0/24 at leaf2 yet; that takes EVPN Type 5 routes."
+    why: "A miss in the VRF table falls through to the next rule, the main table, which knows every VTEP loopback."
+  - text: "Sends ICMP unreachable back to the server"
+    why: "That needs the `unreachable` default in table 1001; without it the kernel keeps looking in the main table."
+  - text: "Drops it silently, because VRFs never share routes"
+    why: "The VRF table doesn't share routes, but the policy rules after it still apply: the lookup continues in main."
 ```
 
 ```quiz
@@ -249,7 +323,7 @@ labctl check dc-evpn-irb-tenant-ip-vrf-frr
 
 ## Security lens
 
-- A tenant gateway left in the main table, or a VRF table without a catch-all, lets tenant packets reach the underlay and the management network (here, out of `eth0`).
+- A tenant gateway left in the main table, or a VRF table without a catch-all, lets tenant packets reach the underlay and the management network (here, the `10.255.0.x` loopbacks through the spines and `172.20.20.0/24` on `eth0`).
 - Notice it: `ip route | grep 192.168` shows a tenant subnet in the main table, or `ip route get <unknown address> vrf tenant-a` answers with a next hop instead of `unreachable`.
 - Stop it: build every tenant gateway inside its VRF, give every VRF table an `unreachable default metric 4278198272`, and check both with automation.
 
@@ -261,6 +335,7 @@ labctl check dc-evpn-irb-tenant-ip-vrf-frr
 ## Reference
 
 - [RFC 9135 §3](https://www.rfc-editor.org/rfc/rfc9135#section-3): IP-VRF architecture for EVPN IRB
-- [Linux kernel documentation: Virtual Routing and Forwarding (VRF)](https://docs.kernel.org/networking/vrf.html): VRF devices, the l3mdev rule, and the unreachable default
+- [Linux kernel documentation: Virtual Routing and Forwarding (VRF)](https://docs.kernel.org/networking/vrf.html): VRF devices, the l3mdev rule at preference 1000, and the unreachable default ("Setup")
+- [RFC 1812 §4.3.2.3–4.3.2.4](https://www.rfc-editor.org/rfc/rfc1812#section-4.3.2.3): what an ICMP error from a router carries, and its source address
 - [FRR 10.4 user guide: zebra VRF support](https://docs.frrouting.org/en/latest/zebra.html): how FRR reads Linux VRFs
 - [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918): Address Allocation for Private Internets

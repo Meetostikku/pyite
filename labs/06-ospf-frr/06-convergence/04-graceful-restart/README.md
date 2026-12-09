@@ -6,7 +6,7 @@ In the last lab you drained transit traffic off `r2` with `max-metric` for a ful
 
 | Node | Platform | Graceful Restart Role |
 |------|----------|-----------------------|
-| `r1`, `r3` | FRR | Helper Mode + strict LSA checking |
+| `r1`, `r3` | FRR | Helper Mode + strict LSA checking + Opaque capability |
 | `r2`, `r4` | FRR | Restarting Router + Helper Mode + strict LSA checking + Opaque capability |
 
 ## Concepts for this lab
@@ -59,7 +59,8 @@ Each of those three TLVs has the same layout: a type, a length, then a value pad
 
 ```figure
 type: header
-title: One TLV inside the Grace-LSA body (RFC 3623 Appendix A)
+title: One TLV inside the Grace-LSA body
+note: "Layout from RFC 3623 Appendix A."
 fields:
   - {name: Type, bits: 16, highlight: true, about: "Which TLV: 1 Grace Period, 2 Restart Reason, 3 IP Interface Address"}
   - {name: Length, bits: 16, about: "Bytes in the Value, not counting padding"}
@@ -129,11 +130,12 @@ sequenceDiagram
 
 **Predict.** If `r2` enters Graceful Restart and another link (`r3–r4`) goes down 10 seconds later, what will Helper `r1` do with `strict-lsa-checking` enabled — and why?
 
-**Task 1.** Enable RFC 3623 Graceful Restart Helper Mode with strict LSA checking on `r1` and `r3`, and enable Opaque LSA capability, Graceful Restart, and Helper Mode with strict LSA checking on `r2` and `r4`:
+**Task 1.** Enable Opaque LSA capability and RFC 3623 Graceful Restart Helper Mode with strict LSA checking on `r1` and `r3`, and enable Opaque LSA capability, Graceful Restart, and Helper Mode with strict LSA checking on `r2` and `r4`:
 
 ```on:r1
 configure terminal
 router ospf
+ capability opaque
  graceful-restart helper enable
  graceful-restart helper strict-lsa-checking
 exit
@@ -143,6 +145,7 @@ end
 ```on:r3
 configure terminal
 router ospf
+ capability opaque
  graceful-restart helper enable
  graceful-restart helper strict-lsa-checking
 exit
@@ -204,13 +207,110 @@ Before Task 1, `r4` reports `Graceful restart helper support disabled.` Notice t
 
 ### What happened
 
-Every router in the diamond can now act as an RFC 3623 Helper with strict LSA checking, and `r2` and `r4` also have both Opaque LSA capability and Graceful Restart enabled so they can originate Type 9 Grace-LSAs on a planned restart. Notice how Graceful Restart and RFC 6987 `max-metric` serve complementary goals: `max-metric` moves traffic *off* a router cleanly before touching hardware, whereas Graceful Restart keeps traffic *on* a router while only its control-plane daemon reloads.
+Every router in the diamond can now act as an RFC 3623 Helper with strict LSA checking, and all four have Opaque LSA capability. `r1` and `r3` need it to *receive* the Grace-LSA: we left it off `r1` once, and `r2`'s Grace-LSA never appeared on the `r1`–`r2` link, so `r1` dropped and re-formed the adjacency instead of helping. `r2` and `r4` also have Graceful Restart enabled so they can originate Type 9 Grace-LSAs on a planned restart. Notice how Graceful Restart and RFC 6987 `max-metric` serve complementary goals: `max-metric` moves traffic *off* a router cleanly before touching hardware, whereas Graceful Restart keeps traffic *on* a router while only its control-plane daemon reloads.
 
 <details class="deeper"><summary>Going deeper: restarting router versus helper</summary>
 
-RFC 3623 gives a router two separate roles. A **restarting router** (`graceful-restart` in FRR) announces its restart with a Type 9 Grace-LSA, an opaque LSA, so it needs `capability opaque`. A **helper** (`graceful-restart helper enable`) keeps advertising the restarting neighbor as if nothing happened for the grace period. FRR 10.4 can do both; some platforms only help (Nokia SR Linux 25.10 implements Helper Mode only). This lab mirrors such a mixed network: `r1` and `r3` are configured as helpers only. With strict LSA checking, a helper aborts the grace period as soon as a topology change would change what it floods to the restarting router, because the restarting router's frozen forwarding table may then be wrong.
+RFC 3623 gives a router two separate roles. A **restarting router** (`graceful-restart` in FRR) announces its restart with a Type 9 Grace-LSA, an opaque LSA, so it needs `capability opaque`. A **helper** (`graceful-restart helper enable`, plus `capability opaque` so it receives the Grace-LSA) keeps advertising the restarting neighbor as if nothing happened for the grace period. FRR 10.4 can do both; some platforms only help (Nokia SR Linux 25.10 implements Helper Mode only). This lab mirrors such a mixed network: `r1` and `r3` are configured as helpers only. With strict LSA checking, a helper aborts the grace period as soon as a topology change would change what it floods to the restarting router, because the restarting router's frozen forwarding table may then be wrong.
 
 </details>
+
+### Try it: a planned restart of `r2`
+
+The checks only read configuration. To see Graceful Restart work, restart `r2`'s OSPF daemon yourself. This part is optional and has no check.
+
+**1. Send traffic through `r2`, and save its configuration.** If you did the previous lab, `r2` still has `max-metric router-lsa administrative`, so `h1`→`h2` goes south through `r3`. Remove it, then save: FRR's `watchfrr` starts the new `ospfd` from the saved configuration. In our first try we skipped `write memory`, and the new `ospfd` came back without the Task 1 lines (no `graceful-restart`, no `capability opaque`), so that restart wasn't graceful.
+
+```on:r2
+configure terminal
+router ospf
+ no max-metric router-lsa administrative
+exit
+end
+write memory
+```
+
+```bash on:h1
+traceroute -n -q1 -w1 192.168.2.10
+```
+
+The second and third hops should be `10.0.1.1` (`r2`) and `10.0.3.1` (`r4`).
+
+**2. Keep this card active:**
+
+```show
+title: Grace-LSA on the r2–r4 link
+text: Live. Keep this card active, then announce the restart and stop ospfd on r2. Expect r2's LS Update with the Grace-LSA, r4's LS Acknowledge, the database exchange when the new ospfd starts, and the flush with age 3600.
+live: {link: "r4:eth1", filter: "proto 89", match: "LS Update|LS Acknowledge|DB Description", label: "Grace-LSA", color: "#2b8a3e"}
+```
+
+**3. Announce the restart, then stop `ospfd` within the 120 s grace period.** `graceful-restart prepare ip ospf` sends the Grace-LSAs; the FRR documentation says `ospfd` must then be restarted within the grace period, or the graceful restart fails.
+
+```on:r2
+graceful-restart prepare ip ospf
+```
+
+```bash on:r2
+kill -TERM $(pidof ospfd)
+```
+
+**4. Within a few seconds, look at the helper on `r4`:**
+
+```on:r4
+show ip ospf graceful-restart helper detail
+```
+
+This is what we captured on `r4:eth1` in one run (sequence numbers differ in yours). The first packet is `r2`'s Grace-LSA:
+
+```text
+10.0.3.0 > 224.0.0.5: OSPFv2, LS-Update, length 64
+  Router-ID 10.255.0.2, Backbone Area, Authentication Type: none (0), 1 LSA
+  Advertising Router 10.255.0.2, seq 0x80000004, age 1s, length 16
+    Link Local Opaque LSA (9), Opaque-Type Graceful restart LSA (3), Opaque-ID 0
+    Options: [External, Opaque]
+    Grace Period TLV (1), length 4, value: 120s
+    Graceful restart Reason TLV (2), length 1, value: Software Restart (1)
+```
+
+The OSPF packet is 64 bytes: the 24-byte OSPF header, a 4-byte LSA count, and one 36-byte LSA. `tcpdump`'s `length 16` is the LSA body after its 20-byte header: two TLVs of 8 bytes each. RFC 3623 Appendix A defines reason `1` as software restart. RFC 5250 §3 floods opaque LSAs only to opaque-capable neighbours, and a neighbour is opaque-capable only if it sets the O-bit in its Database Description packets. So a helper needs opaque capability too, or the Grace-LSA never reaches it.
+
+```figure
+type: header
+title: The Grace-LSA body we captured from r2 (16 bytes)
+fields:
+  - {name: Type, bits: 16, value: 1, about: "Grace Period TLV"}
+  - {name: Length, bits: 16, value: 4, about: "4 bytes of value"}
+  - {name: Grace Period, bits: 32, value: 120, highlight: true, about: "Seconds, counted from the LSA's age 0; FRR's default"}
+  - {name: Type, bits: 16, value: 2, about: "Restart Reason TLV"}
+  - {name: Length, bits: 16, value: 1, about: "1 byte of value"}
+  - {name: Reason, bits: 8, value: 1, highlight: true, about: "1 = software restart (planned)"}
+  - {name: Padding, bits: 24, value: 0, about: "Pads the value to a multiple of 4 bytes"}
+```
+
+About 10 s after the Grace-LSA, `r4` was helping:
+
+```text
+ Number of Active neighbours in graceful restart: 1
+ Neighbour 1 :
+   Address  : 10.0.3.0
+   Routerid : 10.255.0.2
+   Received Grace period : 120(in seconds).
+   Actual Grace period : 120(in seconds)
+   Remaining GraceTime:109(in seconds).
+   Graceful restart reason: Software restart.
+```
+
+Times from the capture, measured from the Grace-LSA:
+
+| Time | What happened |
+|---|---|
+| 0 s | `r2` floods the Grace-LSA above, age 1 s |
+| 1.0 s | `r4` acknowledges it with an LS Acknowledge. We stopped `ospfd` about now. |
+| 6.4 s | The new `ospfd` sends Hellos and the two routers exchange Database Description packets. `r2` sends an LS Request that includes its own Grace-LSA: it re-learns what it advertised before the restart from its neighbour. |
+| 12.0 s | `r2` floods the Grace-LSA again with age 3600 (MaxAge): the flush |
+| next reading | `r4`: `Last Helper exit Reason :Successful graceful restart` |
+
+How long the new `ospfd` took to start varied: about 5 s in that run and about 15 s in another. A ping from `h1` to `h2` every 0.1 s through `r2` lost 0 of 400 during a restart. On its own that doesn't prove much: this diamond has a second path through `r3`, so traffic could survive a restart without a helper. The helper's own report above is the evidence.
 
 > **Think about it:** What happens if a router restarts **with Bidirectional Forwarding Detection (BFD) enabled** on its OSPF links? Look up the BFD **Control Plane Independent (`C`) bit** in RFC 5880 §4.1 and how software vs hardware BFD interacts with OSPF Graceful Restart.
 
@@ -252,13 +352,13 @@ choices:
 ```
 
 ```quiz
-question: "Why must `r2` and `r4` have `capability opaque` but `r1` and `r3` don't need `graceful-restart`?"
+question: "Why do `r2` and `r4` need `graceful-restart` but `r1` and `r3` don't?"
 choices:
-  - text: "The Grace-LSA is a Type 9 opaque LSA, which only the restarting router originates"
+  - text: "Only a restarting router originates the Grace-LSA; a helper only has to receive it"
     correct: true
-    why: "Restarting needs opaque LSAs to announce the grace period. Helping only needs graceful-restart helper enable."
+    why: "graceful-restart lets a router announce its own restart. Helping needs graceful-restart helper enable, plus capability opaque so the opaque Grace-LSA is flooded to it at all (RFC 5250 §3)."
   - text: "Opaque capability is what makes a router a helper"
-    why: "Helper Mode is its own switch. Opaque capability is about originating the Grace-LSA."
+    why: "Helper Mode is its own switch. Opaque capability only lets the router send and receive opaque LSAs such as the Grace-LSA."
   - text: "r1 and r3 are ABRs, which can't restart gracefully"
     why: "This lab is a single area; r1 and r3 are simply configured as helpers only, like platforms that only help."
 ```
@@ -301,3 +401,6 @@ labctl check ospf-convergence-graceful-restart-frr
 - [RFC 5880 §4.1](https://www.rfc-editor.org/rfc/rfc5880#section-4.1): BFD Control Plane Independent (`C`) bit
 - [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/latest/ospfd.html): `graceful-restart` and `capability opaque`
 - [RFC 3623 §2–§5 and Appendix A](https://www.rfc-editor.org/rfc/rfc3623#section-3.1): helper entry and exit rules, Grace-LSA TLVs, unplanned restarts
+- [RFC 5250 §3](https://www.rfc-editor.org/rfc/rfc5250#section-3): opaque LSAs are flooded only to neighbours that set the O-bit in their Database Description packets
+- [FRR OSPFv2: `graceful-restart prepare ip ospf`](https://docs.frrouting.org/en/latest/ospfd.html): restart `ospfd` within the grace period; default grace period 120 s
+- Live output from this lab series (Dec 2026): `r2`'s Grace-LSA captured on `r4:eth1`, `r4`'s helper detail during and after the restart, the 0-of-400 ping, and the missing `write memory` try

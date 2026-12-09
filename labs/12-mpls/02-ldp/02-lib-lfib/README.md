@@ -23,7 +23,8 @@ When a packet enters the MPLS core at `pe1`, the router inserts a 4-byte **shim 
 
 ```figure
 type: header
-title: "MPLS label stack entry, as pe1 pushes it (RFC 3032 §2.1, RFC 5462)"
+title: "MPLS label stack entry, as pe1 pushes it"
+note: "Layout from RFC 3032 §2.1 and RFC 5462."
 fields:
   - {name: "Label", bits: 20, highlight: true, about: "the number routers forward on; 0 to 15 are reserved"}
   - {name: "Traffic Class", bits: 3, short: TC, about: "priority for quality of service (called Experimental before RFC 5462)"}

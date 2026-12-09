@@ -277,6 +277,40 @@ traceroute to 198.51.100.1 (198.51.100.1), 30 hops max, 60 byte packets
 
 Three hops this time: `198.51.100.1` is an address on `wan1` itself.
 
+Step through the whole chain, from `wan1`'s first offer to `h1`'s ping, with the values from the outputs above:
+
+```show
+title: "One default route, from wan1 to every tenant table"
+text: Simulated, Task 1. Values from this lab's outputs; ages and the spine a packet takes differ per run.
+tables:
+  "border1: tenant-a 0.0.0.0/0":
+    columns: [source, route]
+    rows:
+      - [kernel, "unreachable [255/8192]"]
+  "leaf1: tenant-a 0.0.0.0/0":
+    columns: [source, route]
+    rows:
+      - [kernel, "unreachable [255/8192]"]
+simulate:
+  - caption: "default-originate makes wan1 send 0.0.0.0/0 to border1 although wan1 has no default route itself. border1's import-wan route map only permits what prefix list wan-prefixes lists, 203.0.113.0/24 so far, so the default is dropped."
+    send:
+      - {from: wan1, to: border1, label: "UPDATE 0.0.0.0/0", color: "#1c7ed6", drop: "import-wan", pdu: {proto: BGP UPDATE, NLRI: 0.0.0.0/0, AS_PATH: "65200", NEXT_HOP: 10.0.100.1}, tag: [NLRI]}
+  - caption: "seq 20 adds 0.0.0.0/0 to wan-prefixes. After its route-map delay, border1 asks wan1 for its routes again (route refresh) and runs them through import-wan: now the default is accepted, an eBGP route at distance 20."
+    send:
+      - {from: border1, to: wan1, label: ROUTE-REFRESH, color: "#1c7ed6", pdu: {proto: BGP ROUTE-REFRESH, AFI/SAFI: IPv4 unicast}}
+      - {from: wan1, to: border1, label: "UPDATE 0.0.0.0/0", color: "#2b8a3e", at: 0.9, pdu: {proto: BGP UPDATE, NLRI: 0.0.0.0/0, AS_PATH: "65200", NEXT_HOP: 10.0.100.1}, tag: [NLRI]}
+    tables: {"border1: tenant-a 0.0.0.0/0": {set: [[bgp, "B>* [20/0] via 10.0.100.1 eth3"]]}}
+  - caption: "border1 re-originates it into EVPN as a Type 5 route with the tenant's Route Target, its Router's MAC and itself (10.255.0.12) as next hop. Both spines reflect it to leaf1."
+    send:
+      - {path: [border1, spine1, leaf1], label: "Type 5 0.0.0.0/0", color: "#2b8a3e", pdu: {proto: BGP UPDATE EVPN, Route: "[5]:[0]:[0]:[0.0.0.0]", Next hop: 10.255.0.12, RT: "65500:50000", Router MAC: "02:00:0a:ff:00:0c"}, tag: [Route, Router MAC]}
+      - {path: [border1, spine2, leaf1], label: "Type 5 0.0.0.0/0", color: "#2b8a3e"}
+  - caption: "leaf1 installs the default in tenant-a through L3 VNI 50000 (via 10.255.0.12, br50000 onlink). Its metric is far lower than the unreachable catch-all's, so the catch-all stays only as a backup."
+    tables: {"leaf1: tenant-a 0.0.0.0/0": {set: [[bgp, "B>* [200/0] via 10.255.0.12 br50000"]]}}
+  - caption: "h1 pings 198.51.100.1. leaf1 matches the default, routes it in VXLAN VNI 50000 to border1, which decapsulates it into tenant-a and forwards it to wan1."
+    send:
+      - {path: [h1, leaf1, spine1, border1, wan1], label: "echo · dst 198.51.100.1", color: "#e8590c", pdu: {proto: ICMP Echo Request, Source IP: 192.168.10.10, Destination IP: 198.51.100.1}, tag: [Destination IP]}
+```
+
 ### What happened
 
 `wan1` advertised `0.0.0.0/0`, but `border1`'s `import-wan` route-map dropped it until `wan-prefixes` permitted it. Once accepted into `tenant-a`, `advertise ipv4 unicast` re-originated it as a Type 5 route over L3 VNI `50000`, and `leaf1` installed it with distance `200`, in front of the unreachable default (`255`), which stays as the safety net. `h1` now reaches `198.51.100.1` at the cost of one more route on `leaf1`.

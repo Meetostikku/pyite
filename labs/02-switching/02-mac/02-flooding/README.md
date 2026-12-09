@@ -32,6 +32,37 @@ distinct ways (Institute of Electrical and Electronics Engineers (IEEE) 802.1Q �
 - **Known unicast:** a destination MAC present in the FDB. The switch forwards the frame out of
   that single egress port only.
 
+**How the switch tells them apart: one bit.** The switch doesn't need a list of special addresses.
+The lowest bit of a MAC address's first byte is the **Group bit**: 0 means the address names one
+interface (unicast), 1 means a group (multicast); the all-ones broadcast address is simply the group
+that means "everyone" (Request for Comments (RFC) 7042 §2.1). The next bit up is the **Local bit**, set when the address was
+assigned locally rather than burned in by a manufacturer. This lab's PCs use `02:00:00:00:00:1x`:
+first byte `0x02` = binary `0000 0010`, Group bit 0 (unicast), Local bit 1 (set by hand in the lab's
+startup scripts).
+
+The Linux bridge that plays `sw1` and `sw2` makes the decision in `br_handle_frame_finish()`
+(`net/bridge/br_input.c`), in this order for every frame that arrives:
+
+```mermaid
+flowchart TD
+  A["Frame arrives on a port"] --> B["Learn: source MAC → this port<br/>(if learning is on)"]
+  B --> C{"Group bit set?"}
+  C -->|"yes, all ones"| D["Broadcast: flood"]
+  C -->|"yes, other"| E["Multicast: flood,<br/>or snooped group ports"]
+  C -->|"no"| F{"Destination MAC<br/>in the FDB?"}
+  F -->|"yes"| G["Known unicast:<br/>one egress port"]
+  F -->|"no"| H["Unknown unicast: flood"]
+```
+
+Learning comes first, so the frame that makes a switch flood also teaches it where its *sender*
+is. Flooding never goes back out of the ingress port, and each port has three separate switches
+for it, all on by default (`br_if.c` sets them when a port joins): `flood` (unknown unicast),
+`mcast_flood` and `bcast_flood`. `bridge -d link show dev eth1` on `sw2` prints them:
+
+```text
+    hairpin off guard off root_block off fastleave off learning on flood on mcast_flood on bcast_flood on ...
+```
+
 **Why quiet hosts leak traffic.** Because a switch only learns from *source* MAC addresses, a
 receive-only host — such as a User Datagram Protocol (UDP) syslog collector, a passive monitoring
 appliance, or a one-way backup receiver — never transmits frames. Its MAC never enters the FDB, so
@@ -109,6 +140,43 @@ Look at the fields in that capture line: `192.168.1.13 → 192.168.1.14` confirm
 is `pc4`, not `pc1` and not a broadcast; `Syslog` is UDP port 514; `62` is the captured frame length
 in bytes; and `USER.INFO: pc3: log line 1` is the cleartext syslog message payload.
 
+The same frames with their Ethernet header, from `tcpdump -nnei eth1 udp port 514` on `pc1`:
+
+```text
+02:00:00:00:00:13 > 02:00:00:00:00:14, ethertype IPv4 (0x0800), length 62: 192.168.1.13.38987 > 192.168.1.14.514: SYSLOG user.info, length: 20
+02:00:00:00:00:13 > 02:00:00:00:00:14, ethertype IPv4 (0x0800), length 62: 192.168.1.13.46250 > 192.168.1.14.514: SYSLOG user.info, length: 20
+```
+
+The destination MAC is pc4's, `02:00:00:00:00:14`, a unicast address (first byte `0x02`, Group bit
+0). Nothing in the frame is addressed to pc1. The 62 bytes are a 14-byte Ethernet header, a 20-byte
+IPv4 header, an 8-byte UDP header and the 20-byte message `<14>pc3: log line 1` plus its newline;
+the `<14>` is the syslog priority, facility 1 (user) times 8 plus severity 6 (info), which is why
+the capture says `user.info` (RFC 5424 §6.2.1). The source port changes on every line because
+the test opens a new UDP socket for each one.
+
+At the same moment the two MAC tables (`bridge -s fdb show br br0 | grep -v permanent`) hold one
+learned entry each, pc3's, and nothing for pc4:
+
+```text
+sw2: 02:00:00:00:00:13 dev eth1 used 3/1 master br0
+sw1: 02:00:00:00:00:13 dev eth3 used 3/1 master br0
+```
+
+`used 3/1` is seconds since the entry was last used to forward a frame / last refreshed by a frame
+from that source. A learned entry that goes unrefreshed for the bridge's ageing time is deleted:
+`/sys/class/net/br0/bridge/ageing_time` on `sw2` reads `30000`, in hundredths of a second, so 300
+seconds, the kernel's default (`BR_DEFAULT_AGEING_TIME` is `300 * HZ` in `br_private.h`).
+
+```show
+title: Log lines on pc1's cable
+text: Live. Run the test "pc3 sends five log lines to the recorder". Before Task 1 every line crosses here although none is addressed to pc1; after Task 1 nothing does.
+live:
+  link: pc1:eth1
+  filter: udp port 514
+  label: syslog → …:14
+  color: "#e8590c"
+```
+
 pc1 receives logs addressed to pc4 (pick a packet to see its Ethernet header). pc1's network card
 throws them away, but they crossed pc1's cable, so anyone capturing there can read them. Real
 networks hit this with backup servers and monitoring tools that only receive.
@@ -132,7 +200,17 @@ eos:
 In the command, `replace` adds the entry or overwrites one that exists (so it is safe to run
 twice), `dev eth2` is the port, `master` puts the entry in the bridge's table rather than the
 network card's own, and `static` makes it permanent until deleted. `bridge fdb show br br0` now
-lists it with the word `static` and no age.
+lists it with the word `static` and no age. In this lab it lists it twice:
+
+```text
+02:00:00:00:00:14 dev eth2 vlan 1 master br0 static
+02:00:00:00:00:14 dev eth2 master br0 static
+```
+
+That isn't a mistake. Every Linux bridge port belongs to VLAN 1 by default (`default_pvid` is `1`),
+even with VLAN filtering off, and when you add an entry without naming a VLAN the kernel adds it
+for every VLAN on the port as well as one with no VLAN (`br_fdb_add()` in `br_fdb.c`: "To be nice,
+add/update entry for every vlan on this port").
 
 <details class="deeper"><summary>Going deeper: static, sticky, and how Linux differs from the standard</summary>
 
@@ -160,7 +238,7 @@ routing. Picture two Layer 3 switches, A and B, that both route into a server's 
 default gateway is A, so the server's frames go only toward A; B's switching chip saw the server's
 MAC once, in an ARP reply, and ages it out after its MAC ageing time (300 s is a common default). But
 B routes the *inbound* traffic into the VLAN, and B's ARP entry for the server lasts much longer
-(4 hours by default on Cisco IOS). So B keeps addressing frames to a MAC its own table no longer
+(4 hours by default on Cisco Internetwork Operating System (IOS)). So B keeps addressing frames to a MAC its own table no longer
 knows, and floods every inbound packet to every port and trunk in the VLAN.
 
 The fix Cisco's guide *Unicast Flooding in Switched Campus Networks* gives is to bring the
@@ -174,7 +252,10 @@ Run the log test again with the capture still open, then **What the recorder rec
 ### What happened
 
 The capture stays empty, and the recorder still got all ten lines. sw2 now finds
-`02:00:00:00:00:14` on eth2 and sends each frame out of that one port. sw1 never sees them.
+`02:00:00:00:00:14` on eth2 and sends each frame out of that one port. sw1 never sees them. We
+checked both sides at once while sending three lines: a capture on `pc1`'s `eth1` caught `0
+packets`, one on `sw2`'s `eth2` caught all 3, and `pc4`'s `/var/log/recorder.log` ended with
+`log line 1` to `log line 3`.
 
 Step through the same log line before and after your static entry, and then the cost of that entry.
 
@@ -295,4 +376,8 @@ simulate:
 - [UNH-IOL Bridge Functions FDB test suite, test FD.1.2.8](https://www.iol.unh.edu/sites/default/files/testsuites/bfc/fdb.op.test.suite.pdf): "New Entry Prevented due to Static Filtering Entry" (Going deeper: static and sticky)
 - [Linux kernel `net/bridge/br_fdb.c`, `__fdb_update()`](https://github.com/torvalds/linux/blob/master/net/bridge/br_fdb.c): learning moves any non-sticky entry, static included (Going deeper: static and sticky)
 - [Cisco: Unicast Flooding in Switched Campus Networks](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-6000-series-switches/23563-143.html): asymmetric routing and the ARP/MAC timer fix (Going deeper: asymmetric routing)
+- [RFC 7042 §2.1](https://www.rfc-editor.org/rfc/rfc7042#section-2.1): the Group and Local bits of a MAC address (Concepts)
+- [Linux kernel `net/bridge/`](https://github.com/torvalds/linux/tree/master/net/bridge): `br_input.c` `br_handle_frame_finish()` (learn, classify, look up, flood), `br_forward.c` `br_flood_port()` (the three flood flags), `br_if.c` (flags on by default), `br_private.h` (`BR_DEFAULT_AGEING_TIME` 300 s), `br_fdb.c` `br_fdb_add()` (one entry per VLAN)
+- [RFC 5424 §6.2.1](https://www.rfc-editor.org/rfc/rfc5424#section-6.2.1): syslog priority = facility × 8 + severity
+- Live output from this lab (kernel 6.8): `tcpdump -e` on pc1, `bridge -s fdb show`, `bridge -d link show`, `ageing_time`, before and after Task 1
 - [Cisco: ARP timeout Q&A](https://www.cisco.com/c/en/us/support/docs/ip/address-resolution-protocol-arp/117398-qanda-arp-timeout-00.html): the 4-hour default ARP timeout (Going deeper: asymmetric routing)

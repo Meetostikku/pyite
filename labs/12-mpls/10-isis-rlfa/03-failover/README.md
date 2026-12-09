@@ -79,7 +79,17 @@ simulate:
 
 The repair path is a stopgap. Two seconds later SPF runs everywhere, every router learns the link is gone, and `r1` replaces the backup with its new shortest path: out `eth2` to `r6`, with `r6`'s own LDP label for 192.168.2.0/24. One label now, not two, because the new path goes round the ring anyway, with no need to tunnel past anyone. The backup for the dead link is gone, and protection for the new primary path is computed afresh.
 
-That moment is delicate. If `r1` installs its new route before `r6` has run SPF, `r1` sends packets to `r6` with `r6`'s label for 192.168.2.0/24, and `r6`, still using its old route, switches them straight back to `r1`: a **micro-loop** until `r6` catches up. Request for Comments (RFC) 8333 avoids it by making the PLR wait a little longer than everyone else before moving off its repair path, since the repair is safe to keep. In this lab every router has the same SPF delay, so they converge within milliseconds of each other.
+That moment is delicate. If `r1` installs its new route before `r6` has run SPF, `r1` sends packets to `r6` with `r6`'s label for 192.168.2.0/24, and `r6`, still using its old route, switches them straight back to `r1`: a **micro-loop** until `r6` catches up. Request for Comments (RFC) 8333 avoids it by making the PLR wait a little longer than everyone else before moving off its repair path, since the repair is safe to keep.
+
+This lab doesn't configure it, and every router has the same SPF delay, but equal delays don't mean equal finishing times. In one run, a capture on `r1`'s `eth2` caught a micro-loop for real, around the moment SPF ran: one TCP acknowledgment from `r5` to `r2`'s loopback (part of the targeted LDP session you build in Task 1), with `r6`'s label `21` for `10.255.0.2`, crossed the `r1`–`r6` link 186 times in about 0.6 seconds, its Time to Live (TTL) counting down:
+
+```text
+16:00:28.892593 MPLS (label 21, tc 0, [S], ttl 62) IP 10.255.0.5.57201 > 10.255.0.2.646: Flags [.], ack 304, ...
+16:00:28.892594 MPLS (label 21, tc 0, [S], ttl 60) IP 10.255.0.5.57201 > 10.255.0.2.646: Flags [.], ack 304, ...
+...
+```
+
+The probe's own packets weren't caught in that run, but nothing guarantees it. That is the gap RFC 8333 closes.
 
 ```show
 title: "From repair path to the post-convergence path"
@@ -113,7 +123,7 @@ simulate:
 
 ### Who flips to the backup, and what triggers it
 
-The repair is only as fast as the trigger. In FRR, IS-IS computes the backups, but the switch itself is done by `zebra`, the process that programs the kernel. `zebra` keeps each route's backup next hop alongside the primary. When the kernel reports `eth1` down, `zebra` reprograms every route whose primary used `eth1` onto its backup at once, without waiting for IS-IS to flood, delay or run SPF. That's why the switch happens as soon as the kernel reports the failure, while reconvergence still waits for the 2,000 ms SPF delay this lab configures.
+The repair is only as fast as the trigger. In FRR, IS-IS computes the backups, but the switch itself is done by `zebra`, the process that programs the kernel (`zebra_nhg.c` keeps a backup nexthop group per route and can install only the backups when no primary is usable). `zebra` keeps each route's backup next hop alongside the primary. When the kernel reports `eth1` down, `zebra` reprograms every route whose primary used `eth1` onto its backup at once, without waiting for IS-IS to flood, delay or run SPF. That's why the switch happens as soon as the kernel reports the failure, while reconvergence still waits for the 2,000 ms SPF delay this lab configures.
 
 The trigger in this lab is **loss of carrier**: pulling the cable takes the interface down on both ends. Many real failures don't: a fault in a transmission system between two routers can leave both interfaces up while no traffic passes. Then nothing tells `zebra`, and the backup sits unused until the IS-IS hold time expires (hello interval × hello multiplier). That's what **Bidirectional Forwarding Detection (BFD)** is for: lightweight hellos at an interval you set independently of the routing protocol, which declare the path down and give fast reroute a trigger (`srmpls-ti-lfa-bfd-failover` combines the two).
 
@@ -127,17 +137,18 @@ The outage splits into detection and the local switch, and neither has a fixed v
 
 ## Part 1 — Protect the replies
 
-**Predict.** With only `r1` protected, the requests are repaired and only the replies die. Will the probe lose about half of the 41 replies (2.05 seconds) you measured in the first lab, or all 41 again?
+**Predict.** With only `r1` protected, the requests are repaired and only the replies die. Will the probe lose about half as many replies as in the first lab (41 there, 2.05 seconds), or about as many again?
 
 You can test the first half: start **Probe: 20 pings a second for 20 s** in **Tests**, take the `r1–r2` link down while it runs (right-click it, or `labctl link mpls-isis-rlfa-failover r1:eth1 down`), then bring it back up and wait 10 seconds. A run while writing this lab:
 
 ```text
-[1796620182.797744] no answer yet for icmp_seq=62
-[1796620184.856635] no answer yet for icmp_seq=102
-200 packets transmitted, 159 received, 20.5% packet loss, time 10215ms
+no answer yet for icmp_seq=87
+...
+no answer yet for icmp_seq=123
+400 packets transmitted, 363 received, 9.25% packet loss, time 22127ms
 ```
 
-41 lost, exactly as with no protection at all: the requests were repaired and the replies died at `r2`.
+37 lost, sequence numbers 87 to 123 in a row: about the same as with no protection at all (the count varies by a few from run to run; the first lab's run lost 41). The requests were repaired and the replies died at `r2`.
 
 **Task 1.** Protect the reverse direction. On `r2`, enable classic LFA and Remote LFA on `eth1`, its link to `r1`. On `r2`'s PQ node, accept targeted LDP hellos.
 
@@ -192,6 +203,51 @@ ipv4 192.168.1.0/24       10.255.0.4      25          25                no
 ipv4 192.168.1.0/24       10.255.0.6      25          25               yes
 ```
 
+How did `r2` get that second label? Step through what Task 1 set off:
+
+```show
+title: "r2 builds its repair tunnel to r5"
+text: Simulated, with the labels from one run. The targeted session is what lets r2 learn r5's own label for h1's network.
+simplifies: Hello timers, the session's Initialization and KeepAlive messages and every other label mapping are left out. r5 has two equal-cost paths to r2 (via r4 and via r6, metric 40); its packets are drawn on one.
+start:
+  ports:
+    r2:eth1: {text: "no backup", tone: warn}
+simulate:
+  - caption: "With remote-lfa on eth1, r2 runs the PQ computation and picks r5. It sends a targeted LDP Hello, unicast to r5's loopback 10.255.0.5 (UDP port 646), instead of the usual multicast on a link. It travels inside r3's label 23 for r5."
+    send:
+      - {path: [r2, r3, r4, r5], label: "targeted Hello", color: "#1c7ed6", pdu: {proto: LDP Targeted Hello, source: 10.255.0.2, destination: 10.255.0.5, port: "UDP 646", carried in: "label 23"}, tag: [destination, carried in]}
+  - caption: "r5 accepts targeted hellos (Task 1's other half) and answers. The two routers open an LDP session over TCP port 646, loopback to loopback, though they share no link."
+    send:
+      - {path: [r5, r4, r3, r2], label: "Hello + TCP 646", color: "#1c7ed6"}
+    ports: {r5:eth1: {text: "tLDP to r2", tone: ok}}
+  - caption: "Over that session r5 sends its own label for 192.168.1.0/24: 25. Before, r2 had only its neighbors' labels; r5's label is what lets a packet that reaches r5 carry on towards h1."
+    send:
+      - {path: [r5, r4, r3, r2], label: "Mapping 192.168.1.0/24 → 25", color: "#2b8a3e", pdu: {proto: LDP Label Mapping, LDP ID: "10.255.0.5:0", FEC: 192.168.1.0/24, label: 25}, tag: [FEC, label]}
+  - caption: "r2 installs the backup next hop for 192.168.1.0/24: out eth2 to r3 with labels 23/25. 23 takes the packet to r5, 25 tells r5 where it goes next."
+    ports: {r2:eth1: {text: "backup 23/25", tone: ok}}
+```
+
+Here is one echo reply on that backup path, hop by hop, with the labels from this run's forwarding tables (`ip -f mpls route` on each router). Every router that switches it uses the label its next hop asked for, so the numbers repeat or vanish rather than change:
+
+```figure
+type: stack
+title: h2's echo reply on r2's repair path while the r1–r2 link is down
+layers:
+  - {name: Outer label, bytes: 4, about: "The tunnel to the PQ node r5"}
+  - {name: Inner label, bytes: 4, about: "r5's label for 192.168.1.0/24, learned over the targeted session"}
+  - {name: IPv4, bytes: 20}
+  - {name: ICMP echo reply, bytes: 64}
+hops:
+  - {at: "h2 → r2", values: {IPv4: "to 192.168.1.10"}, drop: [Outer label, Inner label]}
+  - {at: "r2 → r3", values: {Outer label: "23", Inner label: "25", IPv4: "to 192.168.1.10"}}
+  - {at: "r3 → r4", values: {Outer label: "23 (r4's)", Inner label: "25", IPv4: "to 192.168.1.10"}}
+  - {at: "r4 → r5", values: {Inner label: "25", IPv4: "to 192.168.1.10"}, drop: [Outer label]}
+  - {at: "r5 → r6", values: {Inner label: "25 (r6's)", IPv4: "to 192.168.1.10"}, drop: [Outer label]}
+  - {at: "r6 → r1", values: {IPv4: "to 192.168.1.10"}, drop: [Outer label, Inner label]}
+```
+
+`r3` swaps 23 for `r4`'s label for `r5`, which happens to be 23 too; `r4` is the hop before `r5`, so it pops the outer label (Penultimate Hop Popping); `r5` swaps 25 for `r6`'s label for `192.168.1.0/24`, also 25; and `r6` pops the last label because `r1`, the next hop, owns the network. The repair costs four extra hops and 8 bytes of labels, for about 2 seconds.
+
 ### What happened
 
 `r2`'s route to `h1`'s network now has a `b` line: out `eth2` to `r3` (10.0.2.1), labels `23/25`. 23 is `r3`'s label for `r5`'s loopback, the outer tunnel label; 25 is `r5`'s own label for 192.168.1.0/24, learned over the new targeted session to 10.255.0.5. It is the exact mirror of `r1`'s `23/26` through `r4`. That the two outer labels are both 23 is a coincidence of the order in which the routers allocated labels; each router picks its own numbers, and in your run they can differ (another run gave `r1` the stack `22/26`).
@@ -212,17 +268,19 @@ choices:
 
 **Predict.** With both ends protected, how many of the 200 echo requests will go unanswered when you pull the cable? And when IS-IS has converged, will `r1`'s route for 192.168.2.0/24 still have two labels?
 
-**Try it.** Run the probe again and take the `r1–r2` link down while it runs. Before you bring the link back up, look at `r1`'s route and a traceroute. A run while writing this lab, with `tcpdump -nl -i eth2 mpls` running on `r1`:
+**Try it.** Run the probe again and take the `r1–r2` link down while it runs. Before you bring the link back up, look at `r1`'s route and a traceroute. A run while writing this lab, with `tcpdump -nl -i eth2 mpls` running on `r1` and on `r2`:
 
 ```text
-200 packets transmitted, 200 received, 0% packet loss, time 10210ms
-rtt min/avg/max/mdev = 0.050/0.103/0.188/0.025 ms
+400 packets transmitted, 400 received, 0% packet loss, time 21717ms
+rtt min/avg/max/mdev = 0.030/0.115/0.500/0.095 ms
 ```
 
 ```text
-MPLS (label 23, tc 0, ttl 63) (label 26, tc 0, [S], ttl 63) IP 192.168.1.10 > 192.168.2.10: ICMP echo request, id 645, seq 56, length 64
-MPLS (label 23, tc 0, ttl 63) (label 26, tc 0, [S], ttl 63) IP 192.168.1.10 > 192.168.2.10: ICMP echo request, id 645, seq 57, length 64
+r1: 16:00:28.716406 MPLS (label 23, tc 0, ttl 63) (label 26, tc 0, [S], ttl 63) IP 192.168.1.10 > 192.168.2.10: ICMP echo request, id 2919, seq 93, length 64
+r2: 16:00:28.716444 MPLS (label 23, tc 0, ttl 63) (label 25, tc 0, [S], ttl 63) IP 192.168.2.10 > 192.168.1.10: ICMP echo reply, id 2919, seq 93, length 64
 ```
+
+The same ping, `seq 93`, on both repair paths 38 microseconds apart: the request in `r1`'s tunnel to `r4`, the reply in `r2`'s tunnel to `r5`.
 
 ```on:r1
 show ip route 192.168.2.0/24
@@ -277,11 +335,11 @@ simulate:
 
 ### What happened
 
-Not a single echo request went unanswered: 200 sent, 200 received (an earlier run lost 1, a 50 ms gap). The 2.05-second outage from the first lab is gone, although the IS-IS timers are unchanged. Both ends switched to their pre-installed backups the moment they lost carrier, and the capture on `r1`'s `eth2` shows the repair packets with the stack predicted in the last lab: label 23 on top, label 26 with the Bottom of Stack bit `[S]` under it.
+Not a single echo request went unanswered: 400 sent, 400 received (an earlier run lost 1, a 50 ms gap). The 2.05-second outage from the first lab is gone, although the IS-IS timers are unchanged. Both ends switched to their pre-installed backups the moment they lost carrier, and the capture on `r1`'s `eth2` shows the repair packets with the stack predicted in the last lab: label 23 on top, label 26 with the Bottom of Stack bit `[S]` under it.
 
 By the time the route was read, about ten seconds after the cut, `r1`'s route was the post-convergence one: metric 60, via `r6`, a single label 26 (`r6`'s label for 192.168.2.0/24). The repair tunnel was only needed for the 2 seconds between the cut and SPF.
 
-The traceroute has four silent hops in the middle. `r6`, `r5`, `r4` and `r3` are switching labels there, and when a labelled packet's Time to Live (TTL) expires, the Linux MPLS data plane drops it without sending an Internet Control Message Protocol (ICMP) time-exceeded message. Only `r1` (routing IP) and `r2`'s egress side answer. Hardware routers usually do answer, by building the ICMP message and sending it on along the label-switched path.
+The traceroute has four silent hops in the middle. `r6`, `r5`, `r4` and `r3` are switching labels there, and when a labelled packet's Time to Live (TTL) expires, the Linux MPLS data plane drops it without sending an Internet Control Message Protocol (ICMP) time-exceeded message. Only `r1` (routing IP) and `r2`'s egress side answer. RFC 3032 §2.3.2 describes how a label-switching router can answer anyway: build the ICMP message, give it the expired packet's label stack, and send it on along the label-switched path until it pops out somewhere that can route it back. Whether a router does that is an implementation choice.
 
 ```quiz
 question: "The probe lost no replies with both ends protected, yet the IGP still took about 2 seconds to converge. How?"
@@ -333,6 +391,9 @@ labctl check mpls-isis-rlfa-failover
 - [RFC 7490](https://www.rfc-editor.org/rfc/rfc7490): Remote Loop-Free Alternate (LFA) Fast Reroute, the PQ node and the repair tunnel (Concepts, Part 1)
 - [RFC 5714](https://www.rfc-editor.org/rfc/rfc5714): IP Fast Reroute Framework, micro-loops during convergence (Concepts)
 - [RFC 8333](https://www.rfc-editor.org/rfc/rfc8333): Micro-loop Prevention by Introducing a Local Convergence Delay (Concepts)
+- [RFC 3032 §2.3.2](https://www.rfc-editor.org/rfc/rfc3032#section-2.3.2): sending ICMP from inside an LSP by copying the label stack (Part 2)
+- [FRR source zebra/zebra_nhg.c (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/zebra/zebra_nhg.c): backup nexthop groups; routes with only backups installed (Concepts)
+- Live output from this lab (Dec 2026): the 400-ping probes before and after Task 1, the repair captures on `r1` and `r2`, `ip -f mpls route` on `r3`–`r6`, the micro-loop capture on `r1`'s `eth2`
 - [RFC 4950](https://www.rfc-editor.org/rfc/rfc4950): ICMP extensions for MPLS, how label-switching routers answer traceroute (Part 2)
 - [FRR IS-IS documentation](https://docs.frrouting.org/en/latest/isisd.html): `isis fast-reroute remote-lfa`, `show isis route backup` (Part 1)
 - [RFC 7347 §1](https://www.rfc-editor.org/rfc/rfc7347#section-1): protection-switching time generally required to be under 50 ms for voice and private line (Going deeper)

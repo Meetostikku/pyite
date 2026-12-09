@@ -2,12 +2,12 @@ title: MTU black holes
 level: advanced
 duration: 60
 tags: [troubleshooting, mtu, pmtud, mss-clamping, gre, ipv6, icmp, frr]
-summary: Diagnose and fix three MTU black holes across a constrained WAN link—covering IPv4 PMTUD, IPv6 Packet Too Big, and TCP MSS clamping over a GRE overlay.
+summary: Diagnose and fix three MTU black holes across a constrained WAN link, where an IPv4 upload, an IPv6 upload and a download over a GRE overlay all stall.
 objectives:
   - Recognise the signature of an MTU black hole where small packets and TCP handshakes succeed while bulk transfers stall
   - Measure the true Path MTU along a path with Don't Fragment pings and packet captures
-  - Diagnose broken IPv4 and IPv6 Path MTU Discovery when ICMP error messages are filtered
-  - Calculate overlay encapsulation overhead and apply TCP MSS clamping where PMTUD cannot be restored
+  - Follow IPv4 and IPv6 Path MTU Discovery hop by hop and find where it stops working
+  - Calculate overlay encapsulation overhead and choose a fix that still works when Path MTU Discovery can't
 
 topology:
   nodes:
@@ -25,7 +25,7 @@ topology:
         - "ip route del default dev eth0 2>/dev/null || true"
         - "ip link set eth1 mtu 1500"
         - "ip link set eth2 mtu 1500"
-        - "ip tunnel add gre1 mode gre local 10.255.0.1 remote 10.255.0.3 ttl 64"
+        - "ip link add gre1 type gre local 10.255.0.1 remote 10.255.0.3 ttl 64"
         - "ip addr add 10.0.10.0/31 dev gre1"
         - "ip link set gre1 mtu 1476 up"
         - "nft add table ip filter"
@@ -53,7 +53,7 @@ topology:
         - "ip link set eth1 mtu 1400"
         - "ip link set eth2 mtu 1500"
         - "ip link set eth3 mtu 1500"
-        - "ip tunnel add gre1 mode gre local 10.255.0.3 remote 10.255.0.1 ttl 64"
+        - "ip link add gre1 type gre local 10.255.0.3 remote 10.255.0.1 ttl 64"
         - "ip addr add 10.0.10.1/31 dev gre1"
         - "ip link set gre1 mtu 1476 up"
         # Only files' replies to the branch ride gre1; web's replies stay on the native OSPF path (#181).

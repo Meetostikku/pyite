@@ -65,6 +65,88 @@ choices:
     why: "Per-flow hashing spreads flows, not bytes; one big flow can still load one path more than the other."
 ```
 
+## Inside the hash: from header fields to a next hop
+
+A hash function turns a handful of header fields into one number, the same number every time for
+the same input. The router then needs a rule that turns that number into one of its N next hops.
+The rule matters more than it looks, because it decides how many flows move when a next hop comes
+or goes.
+
+RFC 2992 describes the rule most routers use, **hash-threshold**. Picture the hash's whole range of
+values as a ruler, cut into N equal regions, one per next hop. A packet goes to the next hop whose
+region its hash value falls in. With equal regions and a hash whose output is spread evenly, each
+next hop gets about 1/N of the flows.
+
+A worked example with a toy 8-bit hash (values 0 to 255) and four next hops, nh1 to nh4: the
+regions are 0–63, 64–127, 128–191 and 192–255. A client at 10.0.1.10, source port 50001, opens a
+connection to 192.168.2.10 port 443. Suppose its five header fields hash to 141. That falls in
+128–191, so every packet of that connection leaves through nh3. A second connection from the same
+client on source port 50002 hashes to some other value, say 40, and leaves through nh1. Real
+hashes are wider: the Linux kernel spreads a 31-bit hash value over its next hops this way, each
+next hop owning the range up to an upper bound, and a next hop given a larger `weight` in
+`ip route` owns a proportionally larger range (unequal-cost multipath).
+
+Now nh2 fails. The three survivors stretch to cover the ruler: nh1 0–85, nh3 86–170, nh4 171–255.
+Flows that were on nh2 must move, since their link is gone. But the boundaries moved too: a flow
+that hashed to 180 was on nh3 and is now on nh4, although nh3 is fine. In this example a third of
+all flows change path when one next hop of four disappears. RFC 2992 §2.2 shows the share always
+lies between a quarter and a half, depending on which region is removed.
+
+```show
+title: Hash-threshold before and after one next hop fails
+text: Step through five flows across four next hops, then lose nh2.
+simplifies: A toy 8-bit hash with made-up hash values; real routers use a wider hash, but the regions behave the same way (RFC 2992 §2.2).
+stage:
+  nodes:
+    edge: {at: [80, 160], label: edge router}
+    nh1: {at: [420, 20]}
+    nh2: {at: [420, 120]}
+    nh3: {at: [420, 220]}
+    nh4: {at: [420, 320]}
+  links: [edge-nh1, edge-nh2, edge-nh3, edge-nh4]
+tables:
+  "edge router: regions":
+    columns: [next hop, hash values]
+    rows:
+      - [nh1, 0–63]
+      - [nh2, 64–127]
+      - [nh3, 128–191]
+      - [nh4, 192–255]
+  "flows":
+    columns: [flow, hash, next hop]
+    rows:
+      - [A, 40, nh1]
+      - [B, 100, nh2]
+      - [C, 141, nh3]
+      - [D, 180, nh3]
+      - [E, 230, nh4]
+simulate:
+  - caption: Each flow's hash falls in one region, so each flow has one next hop. Flows C and D share nh3.
+    send:
+      - {from: edge, to: nh1, label: A}
+      - {from: edge, to: nh2, label: B, at: 0.1}
+      - {from: edge, to: nh3, label: "C, D", at: 0.2}
+      - {from: edge, to: nh4, label: E, at: 0.3}
+  - caption: The link to nh2 fails. Flow B has nowhere to go, so it has to move.
+    links: {edge:nh2: down}
+    ports: {edge:nh2: {text: down, tone: bad}}
+  - caption: The three surviving next hops split the range again, each now a third of it. The boundaries shift.
+    tables:
+      "edge router: regions": {set: [[nh1, 0–85], [nh3, 86–170], [nh4, 171–255]], del: [nh2]}
+  - caption: Flow B moves to nh3, as it must. Flow D moves too, from nh3 to nh4, although nh3 never failed. A, C and E stay put.
+    send:
+      - {from: edge, to: nh1, label: A}
+      - {from: edge, to: nh3, label: "B, C", at: 0.1}
+      - {from: edge, to: nh4, label: "D, E", at: 0.2}
+    tables:
+      "flows": {set: [[B, 100, nh3], [D, 180, nh4]]}
+```
+
+The simplest rule of all, the hash **modulo N**, is worse: change N and almost every flow lands on
+a different next hop, (N−1)/N of them (RFC 2992 §3). For a plain router that costs some reordered
+packets. For anything that keeps state per flow, it breaks connections that were never on the failed
+link. The fold below covers the rules built to move fewer flows.
+
 ## Layer 3 versus Layer 4 hashing
 
 Which header fields go into the hash changes how traffic spreads across parallel links:
@@ -88,20 +170,22 @@ same hash function and seed** on the exact same 5-tuple, every flow that hashed 
 also hashes to "odd" at stage 2—leaving half the downstream links unused. Real switches avoid this
 **ECMP polarization** by mixing a per-device random hash seed into the calculation at each hop.
 
-<details class="deeper"><summary>Going deeper: what happens to flows when a path is added or lost</summary>
+<details class="deeper"><summary>Going deeper: moving fewer flows when a path is added or lost</summary>
 
-The simplest mapping takes the hash modulo N, the number of next hops. It spreads flows well, but
-when N changes almost every flow lands on a different link: going from 4 to 3 next hops keeps only
-about a quarter of flows where they were. For plain routing that costs a few reordered packets. For
-anything that keeps state per flow, such as a load balancer or a firewall pair, it breaks
-connections that were never on the failed link.
+Three rules, from most to least disruptive, as RFC 2992 §3 compares them. **Modulo-N** moves
+(N−1)/N of the flows whenever N changes. **Hash-threshold** moves between a quarter and a half: the
+fewest when the removed region sits in the middle of the range, the most (half) when it is the
+first or the last, which is why the RFC recommends adding new regions in the middle. **Highest
+random weight (HRW)** hashes the flow together with each next hop and picks the highest result; a
+change then moves only the 1/N of flows that belonged to the lost (or gain to the new) next hop,
+at the cost of N hash computations per packet instead of one.
 
-RFC 2992 compares modulo-N with **hash-threshold**, where the hash space is split into N
-contiguous regions, one per next hop. Removing one next hop then moves its own flows and some of its neighbours' as the boundaries
-shift: between a quarter and a half of all flows, against (N−1)/N for modulo-N (RFC 2992 §4). **Resilient hashing** goes further: the router keeps a fixed table of many
-buckets, each pointing at a next hop, and on a failure rewrites only the buckets that pointed at the
-lost link. Linux offers this as a next-hop group of `type resilient` (kernel 5.13 and later), and
-most data-centre switches have an equivalent.
+**Resilient hashing** reaches the same 1/N with one lookup. The router keeps a fixed table of many
+buckets, each pointing at a next hop, and hashes each flow to a bucket. On a failure it rewrites
+only the buckets that pointed at the lost link, so no other flow moves. Linux offers this as a
+next-hop group of `type resilient` (kernel 5.13 and later), and most data-centre switches have an
+equivalent. It matters most in front of stateful devices: load balancers, firewall clusters and
+anything else that would drop a flow it sees arrive mid-stream.
 
 </details>
 
@@ -156,6 +240,23 @@ Classic User Datagram Protocol (UDP) traceroute increments the destination port 
 `33436`, …) on every single probe so it can match each returning Internet Control Message Protocol
 (ICMP) Time Exceeded message to the probe that triggered it.
 
+Why the port? A router that drops a probe because its Time to Live ran out sends back an ICMP Time
+Exceeded message quoting the dropped packet: its IP header plus the first 64 bits, 8 bytes, of what
+followed it (RFC 792). For a UDP probe those 8 bytes are exactly the UDP header: source port,
+destination port, length and checksum. Whatever traceroute uses to tell its probes apart has to sit
+in those few fields, and the classic tool picked the destination port.
+
+```figure
+type: header
+title: UDP header of a classic traceroute probe, the 8 bytes an ICMP Time Exceeded quotes back
+note: "Layout from RFC 768."
+fields:
+  - {name: Source port, bits: 16, about: "chosen by the system; part of the flow"}
+  - {name: Destination port, bits: 16, value: 33435, highlight: true, about: "classic traceroute adds one per probe, which changes the flow"}
+  - {name: Length, bits: 16, value: 40, about: "UDP header plus payload: 40 for the Linux tool's default 60-byte IPv4 probe"}
+  - {name: Checksum, bits: 16, highlight: true, about: "not part of the flow; Paris traceroute varies this instead"}
+```
+
 Under Layer 4 ECMP hashing, changing the UDP destination port changes the 5-tuple on every probe:
 
 - Probe 1 (Time to Live (TTL) 2, port `33434`) hashes onto the **upper** router.
@@ -175,13 +276,28 @@ flowchart TD
   U -. "phantom link<br/>(never exists!)" .-> L
 ```
 
-**Paris traceroute** fixes this by holding all five flow-identifying fields (source IP, destination
-IP, protocol, source port, destination port) constant across every probe, varying only fields that
-ECMP routers ignore (such as the UDP payload checksum or ICMP sequence number). Even without Paris
-traceroute, you can apply the same principle when troubleshooting: **pin the source port** of your
-test client so the 5-tuple stays fixed. A "50% random failure" where one ECMP leg is broken then
-becomes a 100% reproducible test: one pinned source port always succeeds, another always fails,
-and captures on the parallel links immediately name the broken leg.
+Classic traceroute fails in a second way too: with three probes per hop and a two-way split, there
+is a fair chance all three go the same way and one leg is never seen. The Paris traceroute authors
+put it at 0.5³ × 2 = 0.25 for purely random splitting across two next hops.
+
+**Paris traceroute** fixes both by holding every field a load balancer might hash constant across
+all probes to one destination, and telling probes apart with fields that sit in the quoted bytes but
+that load balancers don't hash. Its authors found that routers hash the IP addresses and protocol,
+the Type of Service byte, and the first four bytes after the IP header (both ports for UDP and TCP,
+the type, code and checksum for ICMP). So Paris traceroute varies, per probe type:
+
+| Probe | Held constant | Varied to identify the probe |
+|---|---|---|
+| UDP | both ports | the UDP checksum, by adjusting the payload so the checksum still verifies |
+| ICMP Echo | type, code and checksum | the identifier and sequence number, chosen so the checksum stays the same |
+| TCP | both ports | the sequence number |
+
+Even without Paris traceroute, you can apply the same principle when troubleshooting: **fix the
+5-tuple**. The Linux `traceroute` tool can keep the destination port constant (`-U` for UDP to one
+port, 53 by default; `-T` for TCP synchronise (SYN) probes, whose `-p` port is constant), and `--sport` fixes the
+source port as well, so every probe is the same flow. For a test client, pin its source port. A "50%
+random failure" where one ECMP leg is broken then becomes a 100% reproducible test: one pinned source
+port always succeeds, another always fails, and captures on the parallel links name the broken leg.
 
 <details class="deeper"><summary>Going deeper: where the entropy comes from in tunnels and IPv6</summary>
 
@@ -241,6 +357,56 @@ choices:
     why: "More random flows still spread across both legs; you learn the rate, not the leg."
 ```
 
+## Where asymmetric paths come from
+
+A path is a chain of independent decisions. Each router looks only at the destination address and
+its own table, so the route from A to B and the route from B to A are chosen by different routers
+using different entries. Nothing in IP routing makes them mirror each other. Asymmetry is the
+normal case unless someone designs it away. Four common causes:
+
+1. **Link costs are per direction.** An Open Shortest Path First (OSPF) cost is "the cost of
+   sending a data packet on the interface" (RFC 2328 Appendix C.3), set on each router's own
+   outgoing interface. If r1 sets 10 towards the upper path and 20 towards the lower, while r2 sets
+   20 towards the upper and 10 towards the lower, traffic goes up and comes back down.
+2. **ECMP is decided again at each end.** The far edge router hashes the reply with its own hash
+   function, its own seed and its own list of next hops. The reply's 5-tuple is the request's with
+   source and destination swapped. Unless the hash is built to give the same answer both ways and both
+   ends list their next hops alike, the reply can take the other leg.
+3. **Hot-potato routing between networks.** When a Border Gateway Protocol (BGP) router has several
+   equally good exits to another network, it prefers the exit with the lowest interior cost to the
+   next hop (RFC 4271 §9.1.2.2, rule e): each network hands traffic off as early as it can. Two
+   networks that both do this hand traffic to each other at different places in each direction.
+4. **Redundant pairs that are both active.** Two firewalls, two Network Address Translation (NAT)
+   gateways or two internet links that each carry traffic will, sooner or later, carry the two halves
+   of one conversation.
+
+```show
+title: Per-direction costs send the reply another way
+text: Step through a request and its reply when the two edge routers set their costs differently.
+simplifies: Two edge routers running one link-state protocol; each cost is set on the sending router's interface, as in OSPF. Host routes and the SPF run itself are not shown.
+stage:
+  nodes:
+    a: {at: [40, 150], kind: host, label: Host A}
+    r1: {at: [220, 150], label: r1}
+    up: {at: [480, 30], label: upper}
+    lo: {at: [480, 270], label: lower}
+    r2: {at: [740, 150], label: r2}
+    b: {at: [920, 150], kind: host, label: Server B}
+  links: [a-r1, r1-up, r1-lo, up-r2, lo-r2, r2-b]
+start:
+  ports:
+    r1:up: {text: cost 10, tone: ok}
+    r1:lo: {text: cost 20, tone: muted}
+    r2:up: {text: cost 20, tone: muted}
+    r2:lo: {text: cost 10, tone: ok}
+simulate:
+  - caption: r1's cheapest way to Server B is out its cost-10 interface, towards the upper router. The request goes up.
+    send: [{path: [a, r1, up, r2, b], label: request, color: "#e8590c"}]
+  - caption: r2 makes its own choice for the reply. Its cost-10 interface faces the lower router, so the reply comes back the other way.
+    send: [{path: [b, r2, lo, r1, a], label: reply, color: "#c2255c"}]
+  - caption: Both routers did exactly what their tables say. A stateless router on either leg sees only half of the conversation and doesn't care; a stateful device would.
+```
+
 ## Asymmetric routing and stateful firewalls
 
 Stateless IP routers make each forwarding decision independently based on the destination IP
@@ -297,6 +463,27 @@ which is the normal case for return traffic on an asymmetric path. Linux impleme
 `rp_filter = 1`.
 
 </details>
+<details class="deeper"><summary>Going deeper: redundant stateful firewalls without asymmetry</summary>
+
+A pair of stateful firewalls has to answer one question: which box holds the state for a given
+connection? The conntrack-tools manual, which documents Linux's state-synchronisation daemon
+`conntrackd`, describes three answers.
+
+- **Active-backup.** One firewall filters everything; the other receives a copy of its connection
+  table and takes over on failure (with a failover manager such as keepalived). Paths are symmetric
+  because only one box is in the path.
+- **Active-active, symmetric.** Both filter, but each flow always crosses the same one, for example
+  by giving each firewall its own virtual address as next hop for half the traffic in both directions.
+- **Active-active, asymmetric.** Packets of one flow may cross either firewall, so every state change
+  has to reach both before the next packet does. The manual calls this setup hard, because state
+  synchronisation and packet forwarding race each other, and notes it goes against the design of
+  stateful firewalls, whose policy is about flows, not packets.
+
+The practical rule follows: design the routing so that both directions of a flow cross the same
+stateful device, and use synchronisation for failover, not as a cure for asymmetry.
+
+</details>
+
 
 ```show
 title: The firewall never sees the SYN, ACK
@@ -362,6 +549,34 @@ choices:
     why: "Per-packet splitting would put every connection partly on the bad leg, so nearly all of them would suffer, not a fixed quarter."
 ```
 
+## Seen in a running lab
+
+In the `tshoot-asymmetry-ecmp` lab, the campus edge router r1 reaches the api service subnet, 192.168.3.0/24, over two
+equal-cost OSPF paths, through fw1 and fw2. A multipath route shows up in the kernel's table as one
+destination with several `nexthop` lines, one per leg, each with its own `weight`:
+
+```text
+r1# ip route show 192.168.3.0/24
+192.168.3.0/24 nhid 41 proto ospf metric 20
+	nexthop via 10.0.1.1 dev eth2 weight 1
+	nexthop via 10.0.2.1 dev eth3 weight 1
+r1# show ip route 192.168.3.0/24
+Routing entry for 192.168.3.0/24
+  Known via "ospf", distance 110, metric 30, best
+  Last update 00:00:28 ago
+  * 10.0.1.1, via eth2, weight 1
+  * 10.0.2.1, via eth3, weight 1
+```
+
+The kernel holds one route with two `nexthop` lines: `10.0.1.1` is fw1's address towards r1 (out of
+r1's `eth2`) and `10.0.2.1` is fw2's (out of `eth3`). `proto ospf` says FRR installed it, and `nhid
+41` is the kernel's ID for the group of next hops. The `metric 20` in the kernel is not the OSPF cost:
+FRR installs every route with kernel metric 20, and the cost, 30, appears in FRR's own view
+(`metric 30`), where the `*` on both lines means both next hops are in the forwarding table.
+
+Two equal weights mean two equal halves of the hash range. Which half a given connection lands in
+is what the pinned-port tests in that lab let you control.
+
 ## Check your understanding
 
 1. Why do routers avoid per-packet round-robin load balancing across equal-cost paths?
@@ -411,14 +626,15 @@ choices:
 
 ## Where you'll see this
 
-- `tshoot-asymmetry-ecmp`: diagnosing a single-leg ECMP black hole, a stateful firewall broken by
-  asymmetric return routing, and Layer 3 versus Layer 4 ECMP hash imbalance.
+- `tshoot-asymmetry-ecmp`: three tickets on a network with two equal-cost paths, where some flows fail,
+  return traffic breaks, or the load isn't shared the way it should be.
 - `tshoot-capstone`: verifying dual-path OSPF ECMP across a redundant core as the foundation for
   Border Gateway Protocol (BGP) and an overlay tunnel.
 
 ## Reference
 
-- [RFC 2991](https://www.rfc-editor.org/rfc/rfc2991) and [RFC 2992](https://www.rfc-editor.org/rfc/rfc2992): multipath issues, and modulo-N vs hash-threshold
+- [FRR zebra/rt.h](https://github.com/FRRouting/frr/blob/master/zebra/rt.h): `ROUTE_INSTALLATION_METRIC 20`, the kernel metric zebra gives the routes it installs (Seen in a running lab)
+- [RFC 2991](https://www.rfc-editor.org/rfc/rfc2991) and [RFC 2992](https://www.rfc-editor.org/rfc/rfc2992): multipath issues, and modulo-N vs hash-threshold (RFC 2992 §2.2 disruption, §3 comparison)
 - [RFC 3704 §2.2](https://www.rfc-editor.org/rfc/rfc3704#section-2.2): strict reverse-path forwarding
 - [RFC 6437](https://www.rfc-editor.org/rfc/rfc6437) and [RFC 6438](https://www.rfc-editor.org/rfc/rfc6438): the IPv6 flow label, and its use for ECMP in tunnels
 - [RFC 6790](https://www.rfc-editor.org/rfc/rfc6790): MPLS entropy labels
@@ -427,4 +643,13 @@ choices:
 - Augustin et al., [Avoiding traceroute anomalies with Paris traceroute](https://paris-traceroute.net/), IMC 2006
 - [Linux nf_conntrack sysctl](https://docs.kernel.org/networking/nf_conntrack-sysctl.html): TCP timeouts and `nf_conntrack_tcp_loose`
 - [ip-nexthop(8)](https://man7.org/linux/man-pages/man8/ip-nexthop.8.html): next-hop groups, including `type resilient`
+- [RFC 768](https://www.rfc-editor.org/rfc/rfc768): the UDP header
+- [RFC 792](https://www.rfc-editor.org/rfc/rfc792): Time Exceeded quotes the IP header plus the first 64 bits of the original datagram
+- [RFC 2328 Appendix C.3](https://www.rfc-editor.org/rfc/rfc2328#appendix-C.3): OSPF interface output cost, per sending interface
+- [RFC 4271 §9.1.2.2](https://www.rfc-editor.org/rfc/rfc4271#section-9.1.2.2): BGP tie-breaking, rule (e) lowest interior cost to the next hop
+- [Linux net/ipv4/fib_semantics.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/fib_semantics.c): `fib_rebalance()` and `fib_select_multipath()`, hash-threshold over a 31-bit hash with per-next-hop weights
+- [Linux resilient next-hop groups](https://docs.kernel.org/networking/nexthop-group-resilient.html): buckets, idle timer and migration
+- [traceroute(8)](https://man7.org/linux/man-pages/man8/traceroute.8.html): the default method (port 33434 and up), `-U`, `-T`, `-p`, `--sport`, default 60-byte IPv4 probe
+- [Paris traceroute: About](https://paris-traceroute.net/about/): fields load balancers hash, missing nodes and false links, which fields Paris varies per probe type
+- [conntrack-tools user manual](https://conntrack-tools.netfilter.org/manual.html), "Active-Backup setups" and "Active-Active setups": state synchronisation for firewall pairs
 - [Linux nf_conntrack_proto_tcp.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/netfilter/nf_conntrack_proto_tcp.c): the TCP state table, including an original-direction ACK in `SYN_SENT` as invalid

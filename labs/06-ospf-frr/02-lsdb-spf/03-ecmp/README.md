@@ -2,12 +2,12 @@
 
 ## Scenario
 
-In the last lab you aligned Open Shortest Path First (OSPF) costs across the Area 0 diamond so both north (`r1–r2–r4`) and south (`r1–r3–r4`) paths have exact cost **`30`**. `r4` immediately installed both equal-cost next hops to `r1`, while `r1` installed only one. All four routers run FRRouting (FRR); the difference is one line that a cautious template put on `r1` and `r3`: `maximum-paths 1`. In this lab you raise it so every router load-balances across the diamond.
+In the last lab you aligned Open Shortest Path First (OSPF) costs across the Area 0 diamond so both north (`r1–r2–r4`) and south (`r1–r3–r4`) paths have exact cost **`30`**. `r4` installed both equal-cost next hops to `r1`, while `r1` installed only one. All four routers run FRRouting (FRR); the difference is one line that a cautious template put on `r1` and `r3`: `maximum-paths 1`. In this lab you raise it so every router load-balances across the diamond.
 
 | Node | Platform | `maximum-paths` now | Target | Equal-Cost Next Hops |
 |------|----------|---------------------|--------|----------------------|
 | `r1` | FRR | `1` | `2` | `10.0.1.1` (`eth1`), `10.0.2.1` (`eth2`) → `r4` |
-| `r3` | FRR | `1` | `2` | parallel paths when tied |
+| `r3` | FRR | `1` | `2` | none: nothing ties from `r3` in this diamond |
 | `r4` | FRR | default (`64`) | default | `10.0.3.0` (`eth1`), `10.0.4.1` (`eth2`) → `r1` |
 
 ## Concepts for this lab
@@ -19,7 +19,7 @@ In `ospf-lsdb-spf-spf-costs-frr` you aligned link costs so both north (`r1–r2�
 Request for Comments (RFC) 2328 §16.1 requires SPF to record **every** equal-cost parent next hop when two paths tie on total cost. However, SPF only builds OSPF's internal Routing Information Base (RIB); how many of those parallel next hops are programmed into the router's **Forwarding Information Base (FIB)** is a local implementation limit:
 
 - **FRR 10.4** installs up to `64` equal-cost OSPF next hops by default (`maximum-paths`, 1–64, under `router ospf`), so `r4` immediately forwarded across both `eth1` and `eth2`.
-- **`maximum-paths 1`** (on `r1` and `r3` here) keeps only one of the tied next hops (`10.0.1.1` on `r1`) and leaves the equal-cost south path (`10.0.2.1`) idle until you raise the cap. Some platforms ship with a single path as their default (Nokia SR Linux uses `max-ecmp-paths 1`), and operators set it on purpose when a stateful device such as a firewall must see both directions of every flow.
+- **`maximum-paths 1`** (on `r1` and `r3` here) installs only one of the tied next hops (`10.0.1.1` on `r1`) and leaves the equal-cost south path (`10.0.2.1`) idle until you raise the cap. Some platforms ship with a single path as their default (Nokia SR Linux uses `max-ecmp-paths 1`), and operators set it on purpose when a stateful device such as a firewall must see both directions of every flow.
 
 Step through where the second path goes missing on `r1` today:
 
@@ -40,7 +40,7 @@ simulate:
       - {path: [r4, r2, r1], label: "flow · eth1", color: "#c2255c"}
       - {path: [r4, r3, r1], label: "flow · eth2", color: "#c2255c", at: 0.3}
     tables: {"Next hops, cost 30": {set: [[r4, "10.0.3.0, 10.0.4.1", "both"]]}}
-  - caption: r1 has maximum-paths 1, so ospfd keeps only 10.0.1.1 and only that reaches the FIB. Every flow r1 sends towards r4 leaves on eth1, and eth2 carries none.
+  - caption: r1 has maximum-paths 1. ospfd's own route table still lists both, but it hands only 10.0.1.1 to zebra, so only that reaches the FIB. Every flow r1 sends towards r4 leaves on eth1, and eth2 carries none.
     send:
       - {path: [r1, r2, r4], label: "flow A · eth1", color: "#e8590c"}
       - {path: [r1, r2, r4], label: "flow B · eth1", color: "#e8590c", at: 0.4}
@@ -61,9 +61,11 @@ flowchart LR
 
 Once two equal-cost next hops sit in the FIB, the forwarding engine must pick one for each packet. Sending packets round-robin (packet 1 north, packet 2 south) would look balanced, but if the south path is even 2 milliseconds slower, packets of a single TCP connection arrive out of order — triggering duplicate acknowledgments, false fast-retransmits, and a collapse in throughput.
 
-Instead, routers hash the **5-tuple** — Source Internet Protocol (IP) address, Destination IP address, IP Protocol, Source Port, and Destination Port — into a bucket that maps to one next hop. For example, a web session from `10.1.1.1:50000 → 10.2.2.2:443` always hashes to the north path, while a second connection from `10.1.1.1:50001 → 10.2.2.2:443` hashes to the south path. Every flow stays strictly in order, while aggregate traffic spreads across both paths.
+Instead, routers hash the **5-tuple** — Source Internet Protocol (IP) address, Destination IP address, IP Protocol, Source Port, and Destination Port — into a bucket that maps to one next hop. For example, a web session from `10.1.1.1:50000 → 10.2.2.2:443` might hash to the north path and a second connection from source port `50001` to the south path; whichever it is, every packet of one connection gets the same answer. Every flow stays strictly in order, while aggregate traffic spreads across both paths.
 
 Which fields go into the hash is a forwarding-plane setting, not an OSPF one. FRR hands the equal next hops to zebra, which installs them in the Linux kernel, and the kernel does the hashing. Its IPv4 default is **source and destination address only** (`net.ipv4.fib_multipath_hash_policy = 0`); policy `1` adds protocol and ports, the 5-tuple in the example above. So on these routers two TCP connections between the same pair of hosts take the same path unless the policy is changed, while connections from different hosts spread out.
+
+We asked `r1`'s kernel with `ip route get` after Task 1 (`sysctl net.ipv4.fib_multipath_hash_policy` reads `0`). Both of `r4`'s loopbacks, `10.255.0.4` and `10.255.104.4`, from source `10.255.0.1`: `dev eth2` for both. Eight TCP connections to `10.255.0.4` port 443 from source ports `40001` to `40008`: all eight `eth2`, because under policy `0` the ports don't count. With the policy set to `1` for a moment, the same eight split 6 to `eth1` and 2 to `eth2`. Real traffic agreed: 20 pings to each loopback from `10.255.0.1` raised `eth2`'s transmit counter by 20 each time and left `eth1`'s where it was. So in this lab, the Tests panel's ping and anything else from `r1`'s loopback goes south; it takes other sources, or policy `1`, to see the north path used. A hash spreads traffic well only when there are many flows.
 
 Compare spraying packets with hashing flows:
 
@@ -92,16 +94,19 @@ simulate:
 
 ### Reading FRR multipath route output
 
-In `show ip route 10.255.0.4/32` on `r1`, `Known via "ospf"` is the source protocol, `distance 110` is OSPF's administrative distance, `metric 30` is the SPF cost, and `best` means this route won the Routing Information Base (RIB) selection. Each line below it is one next hop: the leading **`*`** means it is installed in the FIB, followed by the next-hop address and `via <interface>`. Two `*` lines (`10.0.1.1, via eth1` and `10.0.2.1, via eth2`) mean ECMP is active. FRR applies the `maximum-paths` cap while it builds its OSPF route table, so with `maximum-paths 1` even `show ip ospf route` lists a single `via` line for `10.255.0.4/32` (cost `30`, via `10.0.1.1` only): the cap hides the tie everywhere, which is why the hand calculation in the previous lab is the best way to spot it.
+In `show ip route 10.255.0.4/32` on `r1`, `Known via "ospf"` is the source protocol, `distance 110` is OSPF's administrative distance, `metric 30` is the SPF cost, and `best` means this route won the Routing Information Base (RIB) selection. Each line below it is one next hop: the leading **`*`** means it is installed in the FIB, followed by the next-hop address and `via <interface>`. Two `*` lines (`10.0.1.1, via eth1` and `10.0.2.1, via eth2`) mean ECMP is active.
+
+FRR applies the `maximum-paths` cap only when `ospfd` sends a route to zebra (`ospf_zebra.c` stops adding next hops once it has `max_multipath` of them). Its own OSPF route table keeps the whole tie: before Task 1, `show ip ospf route` on `r1` lists `10.255.0.4/32 [30]` with two lines, `via 10.0.1.1, eth1` and `via 10.0.2.1, eth2`, while `show ip route` shows one. So `show ip ospf route` is where to spot a tie that the cap hides, and `show ip ospf` tells you the cap: `Maximum multiple paths(ECMP) supported 1`.
 
 <details class="deeper"><summary>Going deeper: how the hash picks a path, and what breaks in production</summary>
 
 **From hash to next hop.** The router computes a hash of the chosen header fields and maps it to one
 of the N next hops. The naive mapping is *modulo-N*: `hash mod N`. Its weakness shows when a path
-fails: N changes, almost every flow is remapped, and even flows on the healthy paths move (and may
-reorder briefly). RFC 2992 analyses a widely used alternative, **hash-threshold**: the hash
-space is cut into N equal regions, one per next hop, so removing one next hop disturbs only the flows
-on it and the neighboring region boundaries. Newer hardware and Linux "resilient" next-hop groups go
+fails: N changes and (N-1)/N of all flows are remapped (RFC 2992 §3), including flows on the healthy
+paths, which may reorder briefly. RFC 2992 analyses a widely used alternative, **hash-threshold**:
+the hash space is cut into N equal regions, one per next hop. When one goes, the others grow and
+shift to fill its space, which moves its flows plus a slice of the others': 3/10 of all flows when
+the middle of five regions goes, and between 1/4 and 1/2 in general (RFC 2992 §2.2, §3). Newer hardware and Linux "resilient" next-hop groups go
 further, with a fixed table of buckets so only the failed path's flows move.
 
 **Polarization.** If every router in a chain uses the same hash function on the same fields, the
@@ -115,8 +120,8 @@ pair of 10 Gbit/s links leaves one link nearly full and the other light, whateve
 onto it, so pings from one source may all succeed while a customer's application fails. Testing
 every path means varying the hashed fields (for example the source port of a probe).
 
-**The cap in OSPF terms.** RFC 2328 §16.1 keeps every equal-cost next hop; it sets no maximum and
-says nothing about how to split traffic. `max-ecmp-paths` (SR Linux) and `maximum-paths` (FRR, capped by the
+**The cap in OSPF terms.** RFC 2328 §16.1 adds every equal-cost next hop it finds, and §16.8 lets an
+implementation "keep only a fixed number of routes"; the RFC says nothing about how to split traffic. `max-ecmp-paths` (SR Linux) and `maximum-paths` (FRR, capped by the
 compile-time `MULTIPATH_NUM`: 64 in the official FRR container image these labs build on, 16 if FRR is
 built without `--enable-multipath`) only limit how many of them are installed.
 
@@ -180,11 +185,25 @@ Routing entry for 10.255.0.4/32
   * 10.0.2.1, via eth2, weight 1
 ```
 
-In `r1`'s Linux shell, `ip route show 10.255.0.4` shows the same pair as one kernel route with two `nexthop` lines; the kernel hashes each flow onto one of them.
+In `r1`'s Linux shell, `ip route show 10.255.0.4` shows the same pair as one kernel route with two `nexthop` lines (`nexthop via 10.0.1.1 dev eth1 weight 1`, `nexthop via 10.0.2.1 dev eth2 weight 1`); the kernel hashes each flow onto one of them. The `metric 20` on that route isn't the OSPF cost: zebra installs every route into the kernel with metric 20 (`ROUTE_INSTALLATION_METRIC` in `zebra/rt.h`).
+
+`r4` had both next hops from the start, but not from the first second. Polling `show ip route 10.255.0.1/32` on `r4` every 3 seconds after the lab started: no route for 12 seconds, one next hop (`10.0.3.0`, north) from then on, and the second, `10.0.4.1`, about 47 seconds after the start. The south path crosses the `r3`–`r4` broadcast segment, and on a broadcast network a router waits before electing a Designated Router (DR); `show ip ospf interface eth2` on `r4` shows that `Wait 40s`, which is RouterDeadInterval (RFC 2328 §9).
 
 ### What happened
 
-Raising `maximum-paths` from `1` to `2` caused zero LSA flooding and zero Link-State Database (LSDB) changes. `r1`'s SPF had already found both equal-cost parents in the previous lab; raising the cap simply let `ospfd` keep both next hops in its route table and hand them to zebra, which programmed them into the kernel FIB, matching `r4`.
+Raising `maximum-paths` from `1` to `2` caused zero LSA flooding and zero Link-State Database (LSDB) changes. `r1`'s SPF had already found both equal-cost parents, and its OSPF route table already listed both; raising the cap let `ospfd` hand both to zebra, which programmed them into the kernel FIB, matching `r4`.
+
+We checked. `show ip ospf database` on `r2` before and after the commits: the same five LSAs with the same sequence numbers and checksums (`r1`'s Router-LSA `0x80000005`, `0x98e1`), only older. A capture on all of `r1`'s interfaces for seven seconds around the commit, Hellos filtered out, caught no OSPF packet at all. `show ip ospf` on `r1` did change: `SPF algorithm executed 9 times` became 10, and `Maximum multiple paths(ECMP) supported` went from 1 to 2. In FRR's source, setting `maximum-paths` withdraws `ospfd`'s routes from zebra and reruns SPF on the unchanged database to re-send them (`ospf_maxpath_set()` calls `ospf_restart_spf()` in `ospf_vty.c`).
+
+```show
+title: r1's south path
+text: Live. Keep this card active and run the Tests panel ping to 10.255.104.4; from r1's loopback it hashes onto eth2, towards r3.
+live:
+  link: r1:eth2
+  filter: icmp
+  label: ICMP
+  color: "#2b8a3e"
+```
 
 Step through two flows crossing the diamond before and after Task 1:
 
@@ -272,5 +291,8 @@ labctl check ospf-lsdb-spf-ecmp-frr
 - [FRR installation guide, `--enable-multipath`](https://docs.frrouting.org/en/latest/installation.html) and [FRR `alpine/APKBUILD.in`](https://github.com/FRRouting/frr/blob/stable/10.4/alpine/APKBUILD.in): ECMP width fixed at build time (16 by default, 64 in the container build)
 - [RFC 2991](https://www.rfc-editor.org/rfc/rfc2991) and [RFC 2992](https://www.rfc-editor.org/rfc/rfc2992): multipath issues, per-flow hashing and the hash-threshold method
 - [Linux kernel ip-sysctl, `fib_multipath_hash_policy`](https://docs.kernel.org/networking/ip-sysctl.html): default Layer 3 hash for IPv4 multipath routes
-- [RFC 2328 §16.1](https://www.rfc-editor.org/rfc/rfc2328#section-16.1): Equal-cost parent tracking in Dijkstra's SPF
+- [RFC 2328 §16.1](https://www.rfc-editor.org/rfc/rfc2328#section-16.1): Equal-cost parent tracking in Dijkstra's SPF; [§16.8](https://www.rfc-editor.org/rfc/rfc2328#section-16.8): an implementation may keep a fixed number of routes; §9: the Wait Timer
+- [FRR 10.4 source, ospfd/ospf_zebra.c and ospf_vty.c](https://github.com/FRRouting/frr/tree/stable/10.4/ospfd): next hops cut at `max_multipath` when sent to zebra; `ospf_maxpath_set()` restarts SPF
+- [FRR 10.4 source, zebra/rt.h](https://github.com/FRRouting/frr/blob/stable/10.4/zebra/rt.h): `ROUTE_INSTALLATION_METRIC 20`
+- Live output from this lab (FRR 10.4.1, Linux 6.8): `show ip ospf route` with both next hops at `maximum-paths 1`, `r4`'s next hops over the first minute, LSDB and SPF counters before and after, the capture, `ip route get` under hash policy 0 and 1, and the per-interface packet counters
 - [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/latest/ospfd.html): `maximum-paths` and FRR's default OSPF multipath behavior

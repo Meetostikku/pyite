@@ -171,7 +171,7 @@ What if a merger or link cut leaves Area 3 attached only to Area 2, with no phys
 - Both endpoints add a **Link Type 4 (Virtual Link)** inside their Area 0 Router-LSAs and set the **`V`-bit** (`VL-endpoint`) in their transit-area Router-LSAs.
 - Because the remote border router now has an active Area 0 adjacency, it promotes into a real ABR and floods Area 3's Type 3 Summary-LSAs into Area 0.
 
-Virtual links are always treated as temporary band-aids: they cannot cross Stub or NSSA areas, they rely on transit-area reachability, and modern routers such as SR Linux do not terminate them (though SR Linux's Area 0 SPF traverses them transparently).
+Virtual links are always treated as temporary band-aids: they cannot cross Stub or NSSA areas, they rely on transit-area reachability, and some routers don't terminate them at all: SR Linux 25.10's OSPF data model has no virtual-link configuration (`srl_nokia-ospf.yang` in the 25.10.1 image), though its Area 0 SPF still uses the virtual-link records in other routers' Router-LSAs (measured in `ospf-multi-area-virtual-links`).
 
 Step through Area 3 stranded behind Area 2, and the virtual link that repairs it:
 
@@ -223,7 +223,8 @@ To bridge that gap, every ABR originates a **Type 4 ASBR-Summary LSA** (RFC 2328
 
 ```figure
 type: header
-title: Type 5 AS-External LSA body (RFC 2328 Appendix A.4.5), after the 20-byte LSA header
+title: Type 5 AS-External LSA body, after the 20-byte LSA header
+note: "Layout from RFC 2328 Appendix A.4.5."
 fields:
   - {name: Network Mask, bits: 32, about: "Mask of the external destination"}
   - {name: E, bits: 1, highlight: true, about: "External metric type: 1 means E2 (cost outside OSPF only), 0 means E1"}
@@ -469,6 +470,67 @@ simulate:
     tables: {"r1": {set: [[198.18.0.0/24 in routing table, absent]]}}
 ```
 
+## Seen in a running lab
+
+In `ospf-external-stub-nssa-asbr-external`, Task 1 makes `r3` (Area 0) an ASBR: it redistributes
+`203.0.113.0/24` as E2 and `198.51.100.0/24` as E1, both with metric 50. `r5` sits in Area 2, two
+areas' worth of hops away, behind ABR `r4`:
+
+```text
+r5# show ip ospf route
+============ OSPF network routing table ============
+N IA 10.0.1.0/31           [40] area: 0.0.0.2
+                           via 10.0.4.0, eth1
+...
+N    10.0.4.0/31           [10] area: 0.0.0.2
+                           directly attached to eth1
+...
+N IA 192.168.1.0/24        [56] area: 0.0.0.2
+                           via 10.0.4.0, eth1
+
+============ OSPF router routing table =============
+R    10.255.0.3         IA [20] area: 0.0.0.2, ASBR
+                           via 10.0.4.0, eth1
+R    10.255.0.4            [10] area: 0.0.0.2, ABR
+                           via 10.0.4.0, eth1
+
+============ OSPF external routing table ===========
+N E1 198.51.100.0/24       [70] tag: 0
+                           via 10.0.4.0, eth1
+N E2 203.0.113.0/24        [20/50] tag: 0
+                           via 10.0.4.0, eth1
+```
+
+The three tables follow the three kinds of route this lesson covers. `N` without `IA` is r5's own
+area; `N IA` routes came from Type 3 Summary-LSAs that r4 built. The router table lists the border
+routers r5 can reach: r4 as its own area's ABR, and r3 as an ASBR in another area (`IA`), which r5
+only knows through r4's Type 4 LSA. In the external table, the E1 route's 70 is the internal cost to
+the ASBR (20) plus the external metric (50); the E2 route shows both numbers, `[20/50]`, and is
+ranked on the 50 alone. The Type 4 LSA itself:
+
+```text
+r5# show ip ospf database asbr-summary
+...
+                ASBR-Summary Link States (Area 0.0.0.2)
+
+  LS age: 47
+  Options: 0x2  : *|-|-|-|-|-|E|-
+  LS Flags: 0x6
+  LS Type: summary-LSA
+  Link State ID: 10.255.0.3 (AS Boundary Router address)
+  Advertising Router: 10.255.0.4
+  LS Seq Number: 80000001
+  Checksum: 0xae88
+  Length: 28
+
+  Network Mask: /0
+        TOS: 0  Metric: 10
+```
+
+The Link State ID is the ASBR's Router ID, the Advertising Router is the ABR that re-originated it
+into Area 2, and the metric is r4's own cost to r3 (10). r5 adds its 10 to reach r4, which gives the
+20 in the router table.
+
 ## Check your understanding
 
 1. ABR `r2` summarizes `172.16.1.0/24` (cost 10), `172.16.2.0/24` (cost 20), and `172.16.3.0/24` (cost 30) into `172.16.0.0/22`. What metric does `r2` advertise in the Type 3 Summary-LSA per RFC 2328 §12.4.3, and why does `r2` need a local discard route for `172.16.0.0/22`?
@@ -511,7 +573,7 @@ simulate:
 - `ospf-external-stub-nssa-asbr-external`: ASBR redistribution, Type 4/5 LSAs, and comparing E1 vs E2 metrics.
 - `ospf-external-stub-nssa-totally-stubby`: shrinking an area's LSDB down to 3 LSAs with a Totally Stubby area.
 - `ospf-external-stub-nssa-nssa`: NSSA Type 7 origination, Type 7 → Type 5 translation, and recursive Forwarding Address resolution.
-- `ospf-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `ospf-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 

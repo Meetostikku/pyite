@@ -110,7 +110,8 @@ address, switches never flood BPDUs — they process them locally and generate t
 
 ```figure
 type: header
-title: Configuration BPDU (IEEE 802.1D-2004 §9.3.1)
+title: Configuration BPDU
+note: "Layout from IEEE 802.1D-2004 §9.3.1."
 fields:
   - {name: Protocol Identifier, short: Proto ID, bits: 16, value: "0x0000", about: "Always 0x0000 for IEEE 802.1D Spanning Tree"}
   - {name: Protocol Version Identifier, short: Ver, bits: 8, value: "0x00", about: "0x00 = classic STP (802.1D), 0x02 = RSTP"}
@@ -164,7 +165,7 @@ Sender Port ID.**
 1. **Elect one Root Bridge.** At boot, every switch claims to be the root. Whenever a switch hears
    a BPDU with a lower Root Bridge ID than its own, it yields and adopts that root. Eventually
    every switch agrees on the single switch with the lowest Bridge ID. Because default priorities
-   tie at 32768, leaving defaults lets the *oldest* switch (lowest MAC address) become root — often
+   tie at 32768, leaving defaults lets the switch with the lowest MAC address become root (frequently an older one) — often
    an underpowered access switch in a wiring closet. Always set the core switch's priority to 4096
    and the backup core's to 8192.
 2. **Pick one Root Port per non-root switch.** Each non-root switch picks the single port that
@@ -650,6 +651,69 @@ odd VLANs can use one uplink and even VLANs another, at the cost of CPU and BPDU
 VLAN. The IEEE standard **Multiple Spanning Tree Protocol (MSTP, IEEE 802.1Q §13)** is the middle
 ground: map hundreds of VLANs onto a small number of spanning tree instances (for example two
 instances for two uplinks).
+
+## Seen in a running lab
+
+In `switching-spanning-tree-root`, three Linux bridges run classic 802.1D spanning tree in a
+triangle, like the worked example. Before any priority is changed, the root is whichever bridge has
+the lowest MAC address, and `brctl showstp` on each switch shows the election's result: the
+designated root, this bridge's own ID, the root path cost and each port's state.
+
+The links are sw1 `eth1` to sw2 `eth1`, sw1 `eth2` to sw3 `eth1`, and sw2 `eth2` to sw3 `eth2`; each
+switch's `eth3` (where it has one) goes to a PC. Captured 30 seconds after the start, trimmed to the
+election's lines:
+
+```text
+sw3# brctl showstp br0
+br0
+ bridge id		8000.020000000b01
+ designated root	8000.020000000b01
+ root port		   0			path cost		   0
+...
+eth1 (1)
+ port id		8001			state		     forwarding
+ designated bridge	8000.020000000b01	...
+eth2 (2)
+ port id		8002			state		     forwarding
+ designated bridge	8000.020000000b01	...
+
+sw2# brctl showstp br0
+br0
+ bridge id		8000.020000000b02
+ designated root	8000.020000000b01
+ root port		   2			path cost		   2
+...
+eth1 (1)
+ port id		8001			state		     forwarding
+ designated bridge	8000.020000000b02	...
+eth2 (2)
+ port id		8002			state		     forwarding
+ designated bridge	8000.020000000b01	...
+
+sw1# brctl showstp br0
+br0
+ bridge id		8000.020000000b03
+ designated root	8000.020000000b01
+ root port		   2			path cost		   2
+...
+eth1 (1)
+ port id		8001			state		       blocking
+ designated bridge	8000.020000000b02	...
+eth2 (2)
+ port id		8002			state		     forwarding
+ designated bridge	8000.020000000b01	...
+```
+
+A bridge ID is the priority in hex (`8000` = 32768, the default) followed by the MAC address. All three
+switches share the default priority, so the MAC decides: sw3's `02:00:00:00:0b:01` is the lowest, and
+every switch names `8000.020000000b01` as the designated root. sw3 reports root port 0 and path cost 0
+because it is the root. sw1 and sw2 each reach it directly over their `eth2` (root port 2, root path cost 2:
+one link, and every port in this lab has a path cost of 2, as the full per-port lines show). On the sw1–sw2 link both offer the same cost 2 to the root, so the lower
+bridge ID wins: sw2 (`...0b02`) is the designated bridge there, which is why sw1's `eth1` lists sw2 as
+its designated bridge and is `blocking`.
+
+Compare the three outputs with the four tie-break steps: every switch reports the same designated
+root, the root reports a path cost of 0, and exactly one port in the triangle is blocking.
 
 ## Check your understanding
 

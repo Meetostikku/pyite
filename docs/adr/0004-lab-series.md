@@ -9,7 +9,7 @@ Early labs were one long lab per topic: slow to finish, hard to resume, hard to 
 ## Decision
 A topic is a series (`series.yaml`) of short step labs that share one topology; the containerlab name
 is the series id, so moving to the next step reuses the running topology. Each module ends with a
-troubleshooting capstone. Every lab has an acceptance test: it fails before the solution and passes after.
+final troubleshooting lab. Every lab has an acceptance test: it fails before the solution and passes after.
 
 ## Alternatives considered
 - One lab per topic (the old format): converted away from.

@@ -37,7 +37,8 @@ the Internet Protocol (IP) header instead of discarding the packet. It spans bot
 
 ```figure
 type: header
-title: IPv4 Differentiated Services / ECN byte (RFC 3168 §5)
+title: IPv4 Differentiated Services / ECN byte
+note: "Layout from RFC 3168 §5."
 width: 8
 fields:
   - {name: DSCP, bits: 6, about: "Differentiated Services Code Point (traffic class)"}
@@ -46,7 +47,8 @@ fields:
 
 ```figure
 type: header
-title: TCP flags byte with ECN bits (RFC 3168 §6.1, RFC 9293 §3.1)
+title: TCP flags byte with ECN bits
+note: "Layout from RFC 3168 §6.1 and RFC 9293 §3.1."
 width: 8
 fields:
   - {name: CWR, bits: 1, highlight: true, about: "Congestion Window Reduced: sender cut cwnd"}

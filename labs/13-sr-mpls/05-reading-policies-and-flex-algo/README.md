@@ -211,7 +211,8 @@ An SR Policy by itself carries no traffic; something must steer customer routes 
 
 ```figure
 type: header
-title: Color Extended Community (RFC 9012 §4.3; CO bits from RFC 9256 §8.8.1), color 100
+title: Color Extended Community, color 100
+note: "Layout from RFC 9012 §4.3. CO bits from RFC 9256 §8.8.1."
 fields:
   - {name: Type, bits: 8, value: "0x03", about: "Transitive opaque extended community"}
   - {name: Sub-Type, bits: 8, value: "0x0b", about: "0x0b means Color"}
@@ -507,6 +508,82 @@ choices:
     why: "Pinning exact hops is what explicit policies do; Flex-Algo applies a topology-wide rule."
 ```
 
+## Seen in a running lab
+
+In `srmpls-traffic-engineering-color-steering`, `r1` holds one policy towards `r5` with two
+candidate paths, and `r5` tags the Gold prefix with color 100:
+
+```text
+r1# show sr-te policy detail
+
+Endpoint: 10.255.0.5  Color: 100  Name:   BSID: 24001  Status: Active
+    Preference: 100  Name: BACKUP  Type: explicit  Segment-List: VIA-NORTH  Protocol-Origin: Local
+  * Preference: 200  Name: PRIMARY  Type: explicit  Segment-List: VIA-SOUTH  Protocol-Origin: Local
+
+r1# show bgp ipv4 unicast 192.168.3.0/24
+...
+    10.255.0.5 (metric 40) from 10.255.0.5 (10.255.0.5)
+      Origin IGP, metric 0, localpref 100, valid, internal, best (First path received)
+      Extended Community: Color:00:100
+...
+r1# show ip route 192.168.3.0/24
+...
+  *   10.0.2.1, via eth2, label 16006/16005, weight 1
+
+r1# show ip route 192.168.2.0/24
+...
+  *   10.0.1.1, via eth1, label 16005, weight 1
+
+r1# show mpls table
+...
+ 24001          SR-TE       10.0.2.1  16006/16005
+```
+
+The policy is keyed by `<color 100, endpoint 10.255.0.5>`; the `*` marks the active candidate path,
+`PRIMARY`, chosen for its higher preference. `Color:00:100` is the Color Extended Community: CO
+bits `00`, color `100`. The Gold route matches the policy and leaves on `eth2` (south, towards `r4`),
+while uncolored Bulk follows the IGP's best path north with the single label `16005`. `VIA-SOUTH` is
+configured as `16004, 16006, 16005`, yet only `16006/16005` is pushed: `16004` is the neighbour
+`r4`'s node SID, which `r4`'s own PHP would remove at once, so `r1` drops it and sends the packet
+to `r4` directly. The BSID `24001` sits in the label table with the same stack.
+
+In `srmpls-flex-algo-low-latency`, algorithm 128 excludes links carrying the `HIGH-DELAY` affinity
+(bit 0, set on the delayed `r2–r3` link), and `r5` advertises a second prefix SID for it:
+
+```text
+r1# show isis database detail r5.00-00
+...
+  Extended IP Reachability: 10.255.0.5/32 (Metric: 10)
+    Subtlvs:
+      SR Prefix-SID Index: 5, Algorithm: 0, Flags: NODE PHP
+      SR Prefix-SID Index: 105, Algorithm: 128, Flags: NODE PHP
+...
+r1# show isis flex-algo
+Area core: Algorithm 128
+...
+ Elected and running Flexible-Algorithm Definition:
+  Source: 0000.0000.0001
+  Priority: 200
+...
+  Metric type: igp
+...
+  Exclude-any admin-group: 0x00000001
+            Bit positions: 0
+...
+r1# show mpls table
+...
+ 16005          SR (IS-IS)  10.0.1.1  16005
+...
+ 16105          SR (IS-IS)  10.0.2.1  16105
+...
+```
+
+One loopback, two SIDs: index 5 for the default algorithm and index 105 for algorithm 128. `r1`
+won the Flexible Algorithm Definition election (it is the `Source`, priority 200). Label `16005`
+follows the IGP metric north, while `16105` leaves south via `10.0.2.1`, because algorithm 128's
+tree is computed without the excluded `r2–r3` link. In this lab the Gold route resolves to
+`label 16105` through an SR policy whose segment list is just that one SID.
+
 ## What goes wrong and how you see it
 
 - **Headend-only validation blind spot:** An explicit SR-TE candidate path stays `Active` as long as its *first* segment resolves on the headend. If a downstream link breaks while the first hop stays up, traffic can blackhole unless **Seamless Bidirectional Forwarding Detection (BFD) (S-BFD, RFC 7880)** monitors end-to-end policy liveness.
@@ -598,7 +675,7 @@ choices:
 - `srmpls-flex-algo-definitions`: FAD advertisement, election, participation, and per-algorithm Prefix-SIDs.
 - `srmpls-flex-algo-constraints`: tagging links with Extended Admin Groups in ASLA and pruning links in algorithm `128`.
 - `srmpls-flex-algo-low-latency`: steering Gold onto a single-label Flex-Algo SID and testing failure fallback.
-- `srmpls-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `srmpls-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 

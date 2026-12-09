@@ -59,7 +59,8 @@ neighbour.
 
 ```figure
 type: header
-title: MP_REACH_NLRI attribute value for IPv6 unicast (RFC 4760 §3; two next hops per RFC 2545 §3)
+title: MP_REACH_NLRI attribute value for IPv6 unicast
+note: "Layout from RFC 4760 §3. Two next hops per RFC 2545 §3."
 fields:
   - {name: Address Family Identifier, short: AFI, bits: 16, value: 2, about: "2 means IPv6"}
   - {name: Subsequent AFI, short: SAFI, bits: 8, value: 1, about: "1 means unicast"}

@@ -405,6 +405,39 @@ choices:
     why: "Ping already works, so the VLAN is right."
 ```
 
+## Seen in a running lab
+
+Large Send Offload is the Windows name for what Linux calls TCP Segmentation Offload, and
+`platform-linux-stack` shows its effect (Task 2). With the offloads turned on for `client`'s `eth1`, a
+capture on `client` sees the large buffers its TCP layer hands down, while a capture on r1's link
+towards the server sees ordinary segments. Each list counts the TCP payload lengths during a short
+upload (one upload for each capture), most frequent first:
+
+```text
+client# ethtool -k eth1 | grep -E "^(tx-checksumming|tcp-segmentation-offload|generic-segmentation-offload):"
+tx-checksumming: on
+tcp-segmentation-offload: on
+generic-segmentation-offload: on
+client# timeout 4 tcpdump -l -n -i eth1 "tcp dst port 5201 and greater 200" 2>/dev/null | grep -o "length [0-9]*" | sort | uniq -c | sort -rn | head -5
+    103 length 27512
+     71 length 10136
+     25 length 16416
+     21 length 26064
+     19 length 2896
+r1# timeout 4 tcpdump -l -n -i eth2 "tcp dst port 5201 and greater 200" 2>/dev/null | grep -o "length [0-9]*" | sort | uniq -c | sort -rn | head -5
+   2608 length 1448
+     28 length 568
+     27 length 184
+      2 length 752
+      1 length 880
+```
+
+On `client`, tcpdump sees the buffer before it is cut up, so the "packets" carry up to 27,512 bytes of
+payload, far more than a 1,500-byte link can carry. On r1's egress interface the same upload appears
+as ordinary segments of at most one MSS, 1,448 bytes. The capture point on the sender sits above the
+step that cuts the buffer into segments. Wireshark's documentation warns of the same effect on Linux
+and Windows hosts with segmentation offload: captured packets larger than the link's MTU.
+
 ## Check your understanding
 
 1. You see a reply in a capture with TTL 125. What operating system most likely sent it, and how many routers did it cross?
@@ -457,6 +490,7 @@ choices:
 
 ## Reference
 
+- [Wireshark wiki: Offloading](https://wiki.wireshark.org/CaptureSetup/Offloading): segmentation offload shows up in captures as packets larger than the MTU, on Linux and Windows (Seen in a running lab)
 - [Microsoft Learn: NDIS driver types and architecture](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/): miniport, protocol and filter drivers; `NET_BUFFER_LIST`; DPCs and NDIS poll mode
 - Microsoft Learn, *Windows Filtering Platform*: layers, filters and callouts; the firewall built on WFP
 - Microsoft Learn, *Introduction to Receive Side Scaling* and *Receive Segment Coalescing*: Toeplitz hash, indirection table, RSC

@@ -26,3 +26,7 @@ checks:
     jq: '.["10.0.12.0"].bgpState'
     equals: Established
     hint: Check `show bgp summary` on r2; r2's remote-as for 10.0.12.0 must match r1's local AS (65001).
+
+# the viewer's Experiments tab: every BGP session's messages as a ladder (D-ladder, docs/VISUALIZATION_PLAN.md §6b)
+views:
+  - timeline: bgp

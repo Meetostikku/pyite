@@ -35,7 +35,8 @@ severity), a timestamp, the sending host's name, a tag (usually the program), an
 
 ```figure
 type: header
-title: "A syslog message as sent (RFC 3164 style): <172>Dec  7 04:49:30 ids suricata: 12/07/2026-04:48:21 [**] [1:1000002:1] LAB SYN scan ..."
+title: "A syslog message as sent: <172>Dec  7 04:49:30 ids suricata: 12/07/2026-04:48:21 [**] [1:1000002:1] LAB SYN scan ..."
+note: "Format in the style of RFC 3164."
 fields:
   - {name: Priority, short: PRI, bits: 16, value: "<172>", highlight: true, about: "facility × 8 + severity: local5 (21) × 8 + warning (4) = 172; a collector can file or filter by it"}
   - {name: Timestamp, bits: 32, value: "Dec  7 04:49:30", about: "When the sender logged it, in the sender's clock"}

@@ -169,7 +169,8 @@ simulate:
 
 ```figure
 type: header
-title: "TLV 240, point-to-point three-way adjacency (RFC 5303 §3.2)"
+title: "TLV 240, point-to-point three-way adjacency"
+note: "Layout from RFC 5303 §3.2."
 fields:
   - {name: "Type", bits: 8, value: "240"}
   - {name: "Length", bits: 8, value: "15", about: "Bytes of value that follow: 1 + 4 + 6 + 4"}

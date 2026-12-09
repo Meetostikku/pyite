@@ -53,6 +53,27 @@ show bgp ipv4 unicast 198.51.102.0/24
 
 Because `65100 != 65200`, `edge1` skipped Step 5 when comparing `isp1` with `isp2` and fell through to Router ID (`10.255.0.3 < 10.255.0.4`), picking `isp1` despite its higher `MED`. Notice that `MED 50` also arrived over iBGP from `edge2`: `edge2` passes the `MED` it received from `isp2` on to `edge1` unchanged, which is how every border router in an AS sees the same value. `edge2` is in the same position, choosing its direct `isp2` path over `edge1`'s `isp1` path at Step 6 (`eBGP > iBGP`), not because of `MED`.
 
+**Why Router ID, and not FRR's usual tie-breaker.** Left to its defaults, FRR settles a tie between two external paths by keeping the one it received first and labels it `Older Path` (step 12 in `bgpd/bgp_route.c`, after RFC 5004), so that a newer path can't displace a working one. This lab's routers carry `bgp bestpath compare-routerid` in `show running-config bgpd`, which skips that step and goes straight to the lowest router ID. With it, the answer no longer depends on which UPDATE message arrived first. The running config also shows `frr defaults traditional`, under which `bgp deterministic-med` is off (`FRR_CFG_DEFAULT_BOOL(BGP_DETERMINISTIC_MED, ...)` in `bgpd/bgp_vty.c`: on only for the `datacenter` profile).
+
+**What the `MED` looks like on the wire.** We asked `isp2` to resend its routes (`clear bgp ipv4 unicast 10.0.2.1 soft in`, which sends a `ROUTE-REFRESH` message) and captured on `edge1`. `198.51.102.0/24` came in an UPDATE of its own, because its attributes differ from `isp2`'s other prefixes by exactly one attribute: `Multi Exit Discriminator (4), length: 4, Flags [O]: 50`. The other four prefixes in the same segment arrived with no `MED` at all.
+
+```figure
+type: header
+title: "MULTI_EXIT_DISC attribute in isp2's UPDATE for 198.51.102.0/24"
+note: "Layout from RFC 4271 §4.3, §5.1.4."
+fields:
+  - {name: Optional, short: O, bits: 1, value: 1, about: "Not every BGP speaker has to understand it"}
+  - {name: Transitive, short: T, bits: 1, value: 0, highlight: true, about: "Non-transitive: never passed on to a third AS"}
+  - {name: Partial, short: P, bits: 1, value: 0}
+  - {name: Extended Length, short: E, bits: 1, value: 0, about: "Length fits in one byte"}
+  - {name: Unused, bits: 4, value: 0}
+  - {name: Type Code, bits: 8, value: "4 (MULTI_EXIT_DISC)", highlight: true}
+  - {name: Length, bits: 8, value: 4}
+  - {name: Metric, bits: 32, value: "50 (0x00000032)", highlight: true, about: "Four-octet unsigned; lower is preferred"}
+```
+
+The flag byte is `0x80`: optional, and unlike `COMMUNITIES` not transitive. The same capture shows `edge1`'s own UPDATE to `isp2` for `192.168.1.0/24` carrying `Flags [O]: 0`: `edge1` sends a `MED` of its own (the `metric 0` in its entry for that locally originated prefix), and nothing it received from `isp1` or `isp2` goes the other way, because `export-ebgp` only lets `192.168.1.0/24` out.
+
 Step through why the lower MED lost:
 
 ```show
@@ -156,6 +177,10 @@ Routing entry for 198.51.102.0/24
 ```
 
 `isp1`'s path (`metric 200`) dropped to the bottom; `isp2` (`metric 50`) won the `MED` comparison and then beat `edge2`'s iBGP copy at Step 6. The routing table even carries the `MED` as its route `metric 50`. On `edge2`, `show bgp ipv4 unicast 198.51.102.0/24` now lists `edge1`'s iBGP path as `65200 65300` with `metric 50`, since `edge1`'s new best path also goes through `isp2`.
+
+**What we measured.** We enabled the command on `edge1` alone first. Within 0.2 seconds of the change, `edge1` sent `edge2` one iBGP UPDATE for `198.51.102.0/24` with `AS_PATH 65200 65300`, `Multi Exit Discriminator: 50` and `Local Preference: 100`: on iBGP the `MED` rides along unchanged (RFC 4271 §5.1.4 allows it) and `LOCAL_PREF` is added, which never happens on an eBGP session. `edge2` then held two paths from AS 65200, both `metric 50`, and kept its own with `best (Peer Type)`.
+
+Adding the command to `edge2` changed nothing it chose. In this small topology `edge2` only ever hears AS 65100's path through `edge1`, so a mismatch stays invisible here; the reason to configure both is that the rule must hold wherever an AS 65100 path and an AS 65200 path meet, as the fold below explains. A capture on `isp2` while `h1` pinged `198.51.102.1` showed the echo requests arriving on `isp2`'s `eth1`, the link to `edge1`, and none on `eth2`, the link to `edge2`.
 
 ### What happened
 
@@ -303,3 +328,8 @@ labctl check bgp-best-path-med-comparison-frr
 - [RFC 4451](https://www.rfc-editor.org/rfc/rfc4451): BGP MULTI_EXIT_DISC (MED) Considerations
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `bgp always-compare-med`
 - [RFC 3345](https://www.rfc-editor.org/rfc/rfc3345): persistent route oscillation caused by MED (Going deeper)
+- [RFC 4271 §4.3](https://www.rfc-editor.org/rfc/rfc4271#section-4.3): path attribute flags and type codes (the figure)
+- [RFC 5004](https://www.rfc-editor.org/rfc/rfc5004): prefer the older of equal external paths
+- [FRR 10.4 source, bgpd/bgp_route.c](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_route.c): step 12 oldest external path skipped under `compare-routerid`; missing `MED` read as 0 unless `missing-as-worst`
+- [FRR 10.4 source, bgpd/bgp_vty.c](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_vty.c): `deterministic-med` default on only in the `datacenter` profile
+- Live output from this lab (FRR 10.4.1): the captured UPDATEs with and without `MED`, `edge1`'s iBGP UPDATE to `edge2` after the change, both routers' tables, and the `isp2` capture of `h1`'s traffic

@@ -8,7 +8,7 @@ It writes the same ring files the per-link tcpdumps used to write (history.py re
                                             has asked for it (until the time in data.until)
 
 One process with a socket per link costs about 30 MB; a tcpdump per link cost about 7 MB each.
-Run detached by history.ensure():  python3 .../pyite/recorder.py <lab id>
+Run detached by history.ensure():  python3 .../pyite/recorder.py <lab id> [<PYITE_LAB_PREFIX>]
 """
 from __future__ import annotations
 
@@ -180,7 +180,11 @@ class Recorder:
         self._close(lambda k: True)
 
 
-def main(lab_id: str):
+def main(lab_id: str, prefix: str = ""):
+    if prefix:   # the session's copy of the lab (#252)
+        os.environ[core.PREFIX_ENV] = prefix
+    else:
+        os.environ.pop(core.PREFIX_ENV, None)
     lab = core.find_lab(lab_id)
     rec = Recorder(lab)
 
@@ -192,4 +196,4 @@ def main(lab_id: str):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(*sys.argv[1:3])

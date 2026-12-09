@@ -55,7 +55,8 @@ address listens passively (§11). Messages use Type-Length-Value (TLV) framing (
 
 ```figure
 type: header
-title: "MSDP IPv4 Source-Active TLV (RFC 3618 §12.2.1)"
+title: "MSDP IPv4 Source-Active TLV"
+note: "Layout from RFC 3618 §12.2.1."
 fields:
   - {name: "Type", bits: 8, value: 1, about: "1 = IPv4 Source-Active (SA) TLV"}
   - {name: "Length", bits: 16, about: "Total TLV length in bytes, including Type and Length"}
@@ -94,7 +95,7 @@ fields:
    the elected BSR floods the RP-set in a BSM to `224.0.0.13` with Time to Live (TTL) `1`. Each router
    runs an RPF check toward the BSR, accepting only the copy from its RPF neighbor and copying it out
    of all other PIM interfaces.
-4. **RP selection (RFC 7761 §4.7.2):** Each router maps group `G` using longest matching prefix →
+4. **RP selection (RFC 7761 §4.7.1):** Each router maps group `G` using longest matching prefix →
    **lowest** C-RP priority → highest hash (using the BSM's **Hash Mask Length**, default `30`) →
    highest IP. In Free Range Routing (FRR), a static RP beats BSR for the same prefix, allowing clean
    migration.

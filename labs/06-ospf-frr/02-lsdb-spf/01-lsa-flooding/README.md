@@ -23,7 +23,8 @@ Every LSA begins with a **20-byte header** (Request for Comments (RFC) 2328 §12
 
 ```figure
 type: header
-title: OSPFv2 LSA header (RFC 2328 Appendix A.4.1)
+title: OSPFv2 LSA header
+note: "Layout from RFC 2328 Appendix A.4.1."
 fields:
   - {name: LS Age, bits: 16, about: "Seconds since the LSA was originated"}
   - {name: "DN", bits: 1, about: "Down bit: loop prevention for VPN routes"}

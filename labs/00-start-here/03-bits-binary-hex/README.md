@@ -380,6 +380,20 @@ block-beta
 The top row is how people write `192.168.10.12`; the bottom row is the same four bytes as the
 computer holds them.
 
+Laid out as the 32 bits a router reads, one row from bit 0 on the left to bit 31 on the right, the
+address splits into two parts once you know its prefix length. With `/24`, explained under "Masks"
+below, the first 24 bits name the network and the last 8 name one host on it:
+
+```figure
+type: header
+title: The IPv4 address 192.168.10.12/24 as 32 bits, network part and host part
+fields:
+  - {name: First octet, bits: 8, value: "192 = 11000000", about: "part of the network"}
+  - {name: Second octet, bits: 8, value: "168 = 10101000", about: "part of the network"}
+  - {name: Third octet, bits: 8, value: "10 = 00001010", about: "the last 8 of the 24 network bits"}
+  - {name: Fourth octet, bits: 8, value: "12 = 00001100", highlight: true, about: "the host part: which device on the network"}
+```
+
 ### IPv6 addresses (128 bits)
 
 IPv4's 32 bits give about 4.3 billion addresses, which ran out as the Internet grew. **IPv6** uses

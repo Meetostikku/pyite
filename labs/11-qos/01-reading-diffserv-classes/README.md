@@ -134,15 +134,77 @@ had three lives:
 
 ```figure
 type: header
-title: The DS field, one byte (RFC 2474 §3, RFC 3168 §5)
+title: The DS field, one byte
+note: "Layout from RFC 2474 §3 and RFC 3168 §5."
 width: 8
 fields:
   - {name: DSCP, bits: 6, highlight: true, about: "Differentiated Services Code Point: the traffic class. Its top three bits line up with the old IP Precedence field (RFC 2474 §4.2.2.2)"}
   - {name: ECN, bits: 2, about: "Explicit Congestion Notification"}
 ```
 
+Where does that byte sit? In IPv4 it is the second byte of the header, right after the version and
+header length; in IPv6 it is the Traffic Class, split across the first two bytes. Either way it is
+in the first 32 bits, so a router finds it without parsing anything else:
+
+```figure
+type: header
+title: "First 32 bits of the IPv4 header of a voice packet marked EF"
+note: "Layout from RFC 791, RFC 2474 and RFC 3168."
+fields:
+  - {name: Version, bits: 4, value: 4}
+  - {name: IHL, bits: 4, value: 5, about: "Internet Header Length in 32-bit words: 5 means 20 bytes, no options"}
+  - {name: DSCP, bits: 6, value: 46, highlight: true, about: "Expedited Forwarding, binary 101110"}
+  - {name: ECN, bits: 2, value: "00", about: "Not ECN-capable"}
+  - {name: Total Length, bits: 16, about: "Header plus payload, in bytes"}
+```
+
+```figure
+type: header
+title: "First 32 bits of the IPv6 header: the Traffic Class carries the same DS field"
+note: "Layout from RFC 8200 §3 and RFC 2474 §3."
+fields:
+  - {name: Version, bits: 4, value: 6}
+  - {name: Traffic Class, short: "DSCP + ECN", bits: 8, value: "0xb8", highlight: true, about: "Same layout as IPv4: six DSCP bits, then two ECN bits"}
+  - {name: Flow Label, bits: 20}
+```
+
 The top three bits of the DSCP are the old Precedence field, which is why the class selectors
 `CS0` to `CS7` still sort the same way.
+
+A DSCP is easiest to read in binary, split three bits and three bits. `EF` is `101 110`: the first
+three bits, `101`, are the class-selector part (5), the last three refine it. `AF41` (Assured
+Forwarding class 4, low drop precedence, explained below) is `100 010`,
+`AF42` `100 100`, `AF43` `100 110`: the class number sits in the first three bits, and the drop
+precedence in the next two. A class selector always ends in `000`: `CS6` is `110 000`.
+
+<details class="deeper"><summary>Going deeper: the 64 codepoints, unknown marks and the two ECN bits</summary>
+
+RFC 2474 §6 splits the 64 values into three pools by their last bits. **Pool 1**, the 32 values
+ending in `0`, is for standard assignments: all the class selectors, `AF` and `EF` live there.
+**Pool 2**, the 16 ending in `11`, is for experiments and local use, so a network may give them any
+meaning it likes. **Pool 3**, the 16 ending in `01`, started as local use too but may be taken for
+standards; `LE` (`000001`) was the first. RFC 8622 §12 explains the choice: a value from Pool 3 can't
+be produced by accident when an old device clears only the top three bits of a standard mark
+(every Pool 1 value ends in `0`, and so does what is left of it).
+
+A router that receives a DSCP it has no rule for **should forward the packet as Default** and leave
+the mark unchanged (RFC 2474 §3), so the next domain can still act on it. RFC 8622 §8 asks the same for
+`LE`: a domain that doesn't support it should treat it as best effort without rewriting it to 0.
+
+The last two bits belong to Explicit Congestion Notification (RFC 3168 §5): `00` means the sender
+doesn't use ECN, `10` and `01` (ECN-Capable Transport, ECT(0) and ECT(1)) mean it does, and a router that is congested may
+set `11`, Congestion Experienced, instead of dropping the packet. That's why the `tos` byte has to
+be divided by four: the ECN bits can change on the way for reasons that have nothing to do with
+the class, and treating the whole byte as the class would split one flow across classes.
+
+</details>
+
+| AF class | Low drop (`AFx1`) | Medium drop (`AFx2`) | High drop (`AFx3`) |
+|---|---|---|---|
+| 1 | `001 010` = 10 | `001 100` = 12 | `001 110` = 14 |
+| 2 | `010 010` = 18 | `010 100` = 20 | `010 110` = 22 |
+| 3 | `011 010` = 26 | `011 100` = 28 | `011 110` = 30 |
+| 4 | `100 010` = 34 | `100 100` = 36 | `100 110` = 38 |
 
 Tools still often print the whole byte as `tos`. To read the DSCP, divide by four: `tos 0xb8` is 184,
 DSCP 46. To go the other way, multiply by four.
@@ -509,6 +571,39 @@ choices:
     why: "Only the inner header is hidden; the branch's queue and a copied outer mark still work."
 ```
 
+## Seen in a running lab
+
+`qos-diffserv` puts the marks on real packets: `server` (192.168.2.10) pings `phone`
+(192.168.1.10), and the phone's replies cross `r1`, the edge, then `r2`. Two captures show the field
+from this lesson.
+
+**Before marking.** At `server`, the replies arrive as best effort, `tos 0x0`:
+
+```text
+server# timeout 4 tcpdump -lni eth1 -c1 -v "icmp and src host 192.168.1.10" & sleep 0.5; ping -c2 -W1 192.168.1.10 >/dev/null; wait
+IP (tos 0x0, ttl 62, id 52188, offset 0, flags [none], proto ICMP (1), length 84)
+    192.168.1.10 > 192.168.2.10: ICMP echo reply, id 5330, seq 1, length 64
+```
+
+`tos 0x0` is the whole second byte of the IPv4 header: DSCP 0 (default, best effort) in the top six
+bits and ECN 0 in the bottom two. The Time to Live (TTL), `ttl 62`, shows two routers on the way (`phone` sent it with 64).
+
+**After marking.** The same capture after Part 1 shows `tos 0xb8`: DSCP 46, `EF`, written once by
+the edge router and carried unchanged by `r2`:
+
+```text
+server# timeout 4 tcpdump -lni eth1 -c1 -v -X "icmp and src host 192.168.1.10" & sleep 0.5; ping -c2 -W1 192.168.1.10 >/dev/null; wait
+IP (tos 0xb8, ttl 62, id 56628, offset 0, flags [none], proto ICMP (1), length 84)
+    192.168.1.10 > 192.168.2.10: ICMP echo reply, id 5332, seq 1, length 64
+	0x0000:  45b8 0054 dd34 0000 3e01 1a58 c0a8 010a  E..T.4..>..X....
+...
+```
+
+The first two header bytes are `45 b8`: `4` is the version, `5` the header length in 32-bit words,
+and `b8` the DS field. `0xb8` is `1011 1000` in binary: the top six bits, `101110`, are 46 (EF), and
+the last two, ECN, are 0. The rest of the packet is unchanged; the TTL is still 62, so the mark added no
+hop, it only rewrote one byte (and the header checksum) on `r1`.
+
 ## Check your understanding
 
 1. `tcpdump` shows `tos 0x88`. What's the DSCP, and which service class does RFC 4594 give it?
@@ -576,4 +671,9 @@ choices:
 - [RFC 3246 §2, §3](https://www.rfc-editor.org/rfc/rfc3246): EF served at a configured rate over any interval; policing EF at the domain edge (Going deeper: EF and AF)
 - [RFC 2597 §2](https://www.rfc-editor.org/rfc/rfc2597#section-2): AF classes forwarded independently; no reordering within a class whatever the drop precedence (Going deeper: EF and AF)
 - [RFC 2474 §4.2.2.2](https://www.rfc-editor.org/rfc/rfc2474#section-4.2.2.2): a higher class selector gets treatment no worse than a lower one (Going deeper: EF and AF)
+- [RFC 2474 §3, §6](https://www.rfc-editor.org/rfc/rfc2474#section-6): unrecognised codepoints forwarded as Default and not changed; the three codepoint pools (Going deeper: the 64 codepoints)
+- [RFC 2597 §6](https://www.rfc-editor.org/rfc/rfc2597#section-6): the twelve AF codepoints in binary
+- [RFC 8622 §8, §12](https://www.rfc-editor.org/rfc/rfc8622#section-12): LE from Pool 3 to avoid accidental re-marking by partial bleaching; don't bleach LE to 0
+- [RFC 3168 §5](https://www.rfc-editor.org/rfc/rfc3168#section-5): the ECN codepoints Not-ECT, ECT(1), ECT(0) and CE
+- [RFC 8200 §3](https://www.rfc-editor.org/rfc/rfc8200#section-3): the IPv6 header: Version, Traffic Class, Flow Label
 - [RFC 8325 §2.3](https://www.rfc-editor.org/rfc/rfc8325#section-2.3): the three most significant DSCP bits as the default Layer 2 mapping (Going deeper: 64 values onto 8)

@@ -48,7 +48,8 @@ simulate:
 
 ```figure
 type: header
-title: Inner Ethernet header (IEEE 802.3) in a symmetric IRB packet, leaf1 to leaf2
+title: Inner Ethernet header in a symmetric IRB packet, leaf1 to leaf2
+note: "Layout from IEEE 802.3."
 fields:
   - {name: Destination MAC, bytes: 6, value: "leaf2 RMAC", highlight: true, about: "Router's MAC (RMAC) of the egress leaf: tells it to route, not bridge"}
   - {name: Source MAC, bytes: 6, value: "leaf1 RMAC", about: "Router's MAC (RMAC) of the ingress leaf"}
@@ -236,6 +237,41 @@ br50000          UP             02:00:0a:ff:00:0b <BROADCAST,MULTICAST,UP,LOWER_
 ```
 
 Run `show evpn vni 50000` on `leaf2` too: its `Router MAC` is different, `02:00:0a:ff:00:0c`, the MAC you gave its `br50000`.
+
+Each leaf knows its own RMAC now, but not the other's, and nothing routes across yet:
+
+```on:leaf1
+show evpn rmac vni all
+show bgp l2vpn evpn route type prefix
+```
+
+```text
+No EVPN prefixes (of requested type) exist
+```
+
+`show evpn rmac vni all` prints nothing: `leaf1` has learned no other leaf's Router MAC, because no route from another leaf has arrived for this VRF. And there are no Type 5 (prefix) routes. `h1`'s ping to `h2` still gets `Destination Host Unreachable` from `192.168.10.1`, the catch-all from the last lab.
+
+```show
+title: "The L3 VNI is built, but nothing travels on it yet"
+text: Simulated, Task 1 on both leaves, then h1 pings h2 (tried in the lab after the task).
+start:
+  ports:
+    leaf1:eth3: {text: br10 · tenant-a, tone: info}
+    leaf2:eth3: {text: br20 · tenant-a, tone: info}
+tables:
+  "leaf1: remote RMACs (show evpn rmac)":
+    columns: [VTEP, RMAC]
+    rows: []
+simulate:
+  - caption: "leaf1 builds vxlan50000 in br50000, puts br50000 in tenant-a, and maps VNI 50000 to the VRF. Its own Router MAC is br50000's MAC, 02:00:0a:ff:00:0b."
+    ports: {leaf1:eth1: {text: "VNI 50000 → route", tone: ok}}
+  - caption: "leaf2 does the same with the same VNI; its Router MAC is 02:00:0a:ff:00:0c. The VNI number is a fabric-wide agreement, never negotiated."
+    ports: {leaf2:eth1: {text: "VNI 50000 → route", tone: ok}}
+  - caption: "h1 pings h2. tenant-a on leaf1 has no route for 192.168.20.0/24 and no remote RMAC, because no BGP instance advertises the VRF yet (next lab). The catch-all answers."
+    send:
+      - {from: h1, to: leaf1, label: "echo · dst .20.20", color: "#e8590c", pdu: {proto: ICMP Echo Request, Source IP: 192.168.10.10, Destination IP: 192.168.20.20}, tag: [Destination IP]}
+      - {from: leaf1, to: h1, label: "host unreachable", color: "#c92a2a", at: 0.8, pdu: {proto: ICMP Dest Unreachable, Source IP: 192.168.10.1, Type/Code: 3/1 host unreachable}, tag: [Type/Code]}
+```
 
 ### What happened
 

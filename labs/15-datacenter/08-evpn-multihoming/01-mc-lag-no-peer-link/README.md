@@ -50,7 +50,9 @@ simulate:
       - {from: h1, to: leaf2, label: "flow B", color: "#c2255c"}
 ```
 
-Notice, however, that LACP alone is only the access-layer half of multihoming. Until we bind `lag1` to a shared EVPN Ethernet Segment in the next lab, `leaf1` and `leaf2` have no control-plane awareness that they share `h1`. If `h1` hashes Flow A up `leaf1` and Flow B up `leaf2`, both leaves advertise `h1`'s MAC in EVPN Route Type 2 with an all-zero Ethernet Segment Identifier (ESI), causing remote `leaf3` to flap `h1`'s MAC back and forth between `10.255.0.11` and `10.255.0.12`, triggering duplicate-MAC protection, and causing `leaf1` and `leaf2` to deliver duplicate copies of every broadcast from `h2` down to `h1`.
+Notice, however, that LACP alone is only the access-layer half of multihoming. Until we bind `lag1` to a shared EVPN Ethernet Segment in the next lab, `leaf1` and `leaf2` have no control-plane awareness that they share `h1`. If `h1` hashes Flow A up `leaf1` and Flow B up `leaf2`, both leaves advertise `h1`'s MAC in EVPN Route Type 2 with an all-zero Ethernet Segment Identifier (ESI).
+
+To the fabric that looks like a host moving between two single-homed ports. RFC 7432 §15 handles a move with a **MAC Mobility** sequence number: the leaf that learns the MAC newly advertises it with a sequence one higher than the route it heard, and everyone, including the old leaf, follows the higher number. So remote `leaf3` flips `h1`'s MAC between `10.255.0.11` and `10.255.0.12`, and the sequence climbs with every flip. RFC 7432 §15.1 treats a MAC that moves N times within M seconds (defaults 5 and 180) as a duplicate MAC and stops advertising it until an operator steps in. On top of that, both leaves can forward the same broadcast from `h2` down to `h1`. You will see the moves for real after Task 1.
 
 ```show
 title: LACP without an Ethernet Segment, MAC flaps and duplicates
@@ -113,6 +115,11 @@ When you inspect `/proc/net/bonding/bond0` on `h1`:
 | `MII Status: up` | Physical link carrier is up on that member (`eth1`, `eth2`) |
 | `Aggregator ID` | Must be **identical** on both `eth1` and `eth2` (proving both links are bundled active-active) |
 | `Partner Mac Address` | Must show `00:00:00:00:01:01` on both links (matching `system-id-mac` on `leaf1` and `leaf2`) |
+| `details actor lacp pdu` | What `h1` itself sends on that port: its own system priority (`65535`), MAC, key (`15`), port number and `port state` |
+| `details partner lacp pdu` | What `h1` last heard from the leaf on that port. All zeros means it has heard nothing yet. |
+| `port state` | The LACP state flags as one decimal number; the table in the fold below decodes it (`63` = fully up at the fast rate) |
+
+On the leaves, `show lag lag1 lacp-state` prints one row per member: `Oper state`, the `Activity` and `Timeout` the leaf sends, a `State` column that packs four flags as `synchronization/aggregatable/collecting/distributing` (`IN_SYNC/True/True/True` when the link carries traffic; the names come from `info from state interface lag1 lag member ethernet-1/3`), the leaf's own `System Id` and `Oper key`, and what it heard from `h1` (`Partner Id`, `Partner Key`, port numbers).
 
 <details class="deeper"><summary>Going deeper: LACP state flags and how a Linux bond picks its aggregator</summary>
 
@@ -152,6 +159,31 @@ flowchart TD
   L1 ---|"eth1"| H1
   L2 ---|"eth2"| H1
 ```
+
+Look at `h1`'s bond before you start. `h1` sends LACPDUs on both links, but `ethernet-1/3` on each leaf is a plain port that doesn't speak LACP:
+
+```bash on:h1
+grep -E "Slave Interface|Aggregator ID|Number of ports|port state|system mac" /proc/net/bonding/bond0
+```
+
+```text
+	Aggregator ID: 2
+	Number of ports: 1
+Slave Interface: eth1
+Aggregator ID: 1
+    system mac address: aa:c1:ab:a9:8a:7d
+    port state: 71
+    system mac address: 00:00:00:00:00:00
+    port state: 0
+Slave Interface: eth2
+Aggregator ID: 2
+    system mac address: aa:c1:ab:a9:8a:7d
+    port state: 79
+    system mac address: 00:00:00:00:00:00
+    port state: 0
+```
+
+Each slave has its own aggregator (`1` and `2`), and the bond uses one of them, with one port. The partner is all zeros with state `0`: nothing heard. Decode `h1`'s own state with the flag table in the Concepts fold: `71` is 64 + 4 + 2 + 1, Defaulted, Aggregation, Timeout (fast) and Activity. `79` adds 8, Synchronization, on `eth2`, the port of the aggregator in use. Defaulted means no LACPDU has arrived. Your MAC addresses and which aggregator is active will differ.
 
 **Predict.** If you gave `leaf1` and `leaf2` different `system-id-mac` values on `lag1`, how many links would `h1` place into the active aggregator of `bond0`?
 
@@ -201,15 +233,154 @@ set / network-instance tenant-a interface lag1.0
 commit now
 ```
 
+```show
+title: "Task 1: two leaves answer as one switch"
+text: Simulated, Task 1. Values from this lab's outputs; h1's MAC address is per deploy.
+tables:
+  "h1: bond0 slaves":
+    columns: [slave, partner, aggregator, state]
+    rows:
+      - [eth1, "00:00:00:00:00:00", "1", "71 · defaulted"]
+      - [eth2, "00:00:00:00:00:00", "2", "79 · defaulted"]
+start:
+  ports: {h1:eth1: {text: "agg 1 · no partner", tone: muted}, h1:eth2: {text: "agg 2 · no partner", tone: muted}}
+simulate:
+  - caption: "Before Task 1, h1 sends an LACPDU every second on both links. The leaves' ethernet-1/3 ports don't run LACP, so the partner stays all zeros and each slave sits in its own aggregator."
+    send:
+      - {from: h1, to: leaf1, label: "LACPDU · actor h1", color: "#1c7ed6", drop: "no LACP on e1-3", pdu: {proto: LACPDU, Actor system: "aa:c1:ab:a9:8a:7d", Actor priority: "65535", Actor key: "15"}, tag: [Actor system]}
+      - {from: h1, to: leaf2, label: "LACPDU · actor h1", color: "#1c7ed6", drop: "no LACP on e1-3"}
+  - caption: "Task 1 puts ethernet-1/3 into lag1 on leaf1. leaf1 answers as actor with system 00:00:00:00:01:01, priority 100, key 1, and echoes h1's values as partner."
+    send:
+      - {from: leaf1, to: h1, label: "LACPDU · sys ..01:01 key 1", color: "#1c7ed6", pdu: {proto: LACPDU, Actor system: "00:00:00:00:01:01", Actor priority: "100", Actor key: "1", Actor port: "1", Partner system: "aa:c1:ab:a9:8a:7d"}, tag: [Actor system, Actor key]}
+    tables: {"h1: bond0 slaves": {set: [[eth1, "00:00:00:00:01:01", "1", "63 · up"]]}}
+    ports: {h1:eth1: {text: "agg 1 · up", tone: ok}}
+  - caption: "leaf2 sends exactly the same actor values, even the same port number 1. h1 sees one partner on both links, so eth2 moves into aggregator 1."
+    send:
+      - {from: leaf2, to: h1, label: "LACPDU · sys ..01:01 key 1", color: "#1c7ed6", pdu: {proto: LACPDU, Actor system: "00:00:00:00:01:01", Actor priority: "100", Actor key: "1", Actor port: "1"}, tag: [Actor system, Actor key]}
+    tables: {"h1: bond0 slaves": {set: [[eth2, "00:00:00:00:01:01", "1", "63 · up"]]}}
+    ports: {h1:eth2: {text: "agg 1 · up", tone: ok}}
+  - caption: "bond0 now has one aggregator with 2 ports. Each leaf's own lag1 still has one member: neither leaf knows the other exists."
+    ports: {leaf1:e1-3: {text: "lag1 · 1 member", tone: info}, leaf2:e1-3: {text: "lag1 · 1 member", tone: info}}
+```
+
 Inspect `h1`'s bond status (or run **Inspect h1 LACP bond0 status** in **Tests**):
 
 ```bash on:h1
 cat /proc/net/bonding/bond0 | grep -E "Interface|MII Status|Partner Mac|Aggregator ID"
 ```
 
+```text
+MII Status: up
+	Aggregator ID: 1
+	Partner Mac Address: 00:00:00:00:01:01
+Slave Interface: eth1
+MII Status: up
+Aggregator ID: 1
+Slave Interface: eth2
+MII Status: up
+Aggregator ID: 1
+```
+
+Both slaves in aggregator `1`, one partner, `00:00:00:00:01:01`. Further down, `details partner lacp pdu` on each slave shows `system priority: 100`, `oper key: 1`, `port number: 1` and `port state: 63` from both leaves. Now the leaf's side:
+
+```on:leaf1
+show lag lag1 lacp-state
+```
+
+```text
+Lag Id         : lag1
+Interval       : FAST
+Mode           : ACTIVE
+System Id      : 00:00:00:00:01:01
+System Priority: 100
++---------------+-------------+----------+---------+-----------------+-----------------+----------+-----------------+-------------+---------+-----------------+
+|    Members    | Oper state  | Activity | Timeout |      State      |    System Id    | Oper key |   Partner Id    | Partner Key | Port No | Partner Port No |
++===============+=============+==========+=========+=================+=================+==========+=================+=============+=========+=================+
+| ethernet-1/3  | up          | ACTIVE   | SHORT   | IN_SYNC/True/Tr | 00:00:00:00:01: | 1        | AA:C1:AB:A9:8A: | 15          | 1       | 1               |
+|               |             |          |         | ue/True         | 01              |          | 7D              |             |         |                 |
++---------------+-------------+----------+---------+-----------------+-----------------+----------+-----------------+-------------+---------+-----------------+
+```
+
+(Columns narrowed.) `leaf1` sees `h1` as its partner (`AA:C1:AB:A9:8A:7D`, key `15`) and its member is in sync, collecting and distributing. On the wire, a capture on `leaf1`'s `e1-3` with filter `ether proto 0x8809` (the Slow Protocols EtherType) decodes `leaf1`'s LACPDU like this:
+
+```text
+1a:6f:02:ff:00:03 > 01:80:c2:00:00:02, ethertype Slow Protocols (0x8809), length 124: LACPv1, length 110
+	Actor Information TLV (0x01), length 20
+	  System 00:00:00:00:01:01, System Priority 100, Key 1, Port 1, Port Priority 32768
+	  State Flags [Activity, Timeout, Aggregation, Synchronization, Collecting, Distributing]
+	Partner Information TLV (0x02), length 20
+	  System aa:c1:ab:a9:8a:7d, System Priority 65535, Key 15, Port 1, Port Priority 255
+	  State Flags [Activity, Timeout, Aggregation, Synchronization, Collecting, Distributing]
+	Collector Information TLV (0x03), length 16
+	  Max Delay 0
+	Terminator TLV (0x00), length 0
+```
+
+The source is `leaf1`'s own port MAC, but the Actor System inside is the shared `00:00:00:00:01:01`: the frame's source address plays no part in aggregation. The six state flags are the `63` from `h1`'s output, written out.
+
+```show
+title: LACPDUs on the leaf1–h1 link
+text: Live. One LACPDU each way every second (interval FAST); works before and after Task 1.
+live:
+  link: leaf1:e1-3
+  filter: ether proto 0x8809
+  label: LACPDU
+  color: "#1c7ed6"
+```
+
+**What if the leaves disagree? (the Predict)** Give `leaf2` a different system MAC for a moment:
+
+```on:leaf2
+enter candidate
+set / interface lag1 lag lacp system-id-mac 00:00:00:00:02:02
+commit now
+```
+
+```text
+	Aggregator ID: 1
+	Number of ports: 1
+	Partner Mac Address: 00:00:00:00:01:01
+Slave Interface: eth1
+Aggregator ID: 1
+    port state: 63
+    system mac address: 00:00:00:00:01:01
+    port state: 63
+Slave Interface: eth2
+Aggregator ID: 2
+    port state: 7
+    system mac address: 00:00:00:00:02:02
+    port state: 15
+```
+
+That is `h1`'s bond a few seconds later (same `grep` as before): `eth2` now sees a different partner, so it moved to its own aggregator `2`. The bond keeps aggregator `1` (`ad_select stable` sticks with the current one) with `1` port. `eth2`'s own state `7` is Activity, Timeout and Aggregation, without Synchronization, Collecting or Distributing: it negotiates, but carries nothing. `leaf2` shows the same from its side: `show lag lag1 lacp-state` reads `down(lacp-down)` with state `IN_SYNC/True/False/False`. The ping to `h2` still works, over `leaf1` alone. Put it back with `system-id-mac 00:00:00:00:01:01` and both slaves return to aggregator `1` within seconds.
+
+**One host, two leaves, one MAC.** Ping `h2` and capture on `h1` (`tcpdump -nei any "arp or icmp"`):
+
+```text
+eth1  Out aa:c1:ab:a9:8a:7d ethertype ARP (0x0806), length 48: Request who-has 192.168.10.20 tell 192.168.10.10, length 28
+eth1  In  aa:c1:ab:c4:c6:45 ethertype ARP (0x0806), length 66: Reply 192.168.10.20 is-at aa:c1:ab:c4:c6:45, length 46
+eth2  Out aa:c1:ab:a9:8a:7d ethertype IPv4 (0x0800), length 104: 192.168.10.10 > 192.168.10.20: ICMP echo request, id 2666, seq 1, length 64
+eth1  In  aa:c1:ab:c4:c6:45 ethertype IPv4 (0x0800), length 104: 192.168.10.20 > 192.168.10.10: ICMP echo reply, id 2666, seq 1, length 64
+```
+
+(Timestamps and the `bond0` copies cut.) `h1`'s bond hashes the ARP request out `eth1` and the echo request out `eth2`. Its policy is `layer3+4` (`Transmit Hash Policy` in `/proc/net/bonding/bond0`), which hashes IP packets on their addresses (plus User Datagram Protocol (UDP) and TCP ports) but non-IP frames such as ARP on their MAC addresses, like the `layer2` policy (kernel bonding documentation), so the two land on different links. `leaf1` learns `h1`'s MAC from the first, `leaf2` from the second, and each advertises it in a Type 2 route with ESI 0. On `leaf3`:
+
+```on:leaf3
+show network-instance default protocols bgp routes evpn route-type 2 summary
+```
+
+```text
+| u*>   | 10.255.0.11:10   | 0         | AA:C1:AB:A9:8A:7 | 0.0.0.0          | 10.255.0.1       | 0     | 10.255.0.11      | 10010            | 00:00:00:00:00:00:00:00:00:00 | Seq:6            |
+| u*>   | 10.255.0.12:10   | 0         | AA:C1:AB:A9:8A:7 | 0.0.0.0          | 10.255.0.1       | 0     | 10.255.0.12      | 10010            | 00:00:00:00:00:00:00:00:00:00 | Seq:5            |
+```
+
+(Header and the copies from `spine2` cut.) Two Type 2 routes for one MAC, from both leaves, both with ESI all zeros, and MAC Mobility sequence numbers `5` and `6` a couple of minutes after Task 1: each is a move as RFC 7432 §15 defines it. `leaf3`'s MAC table follows the higher sequence, so the MAC points at `vtep:10.255.0.11` now and `10.255.0.12` a moment later, and its `Last Update` time keeps changing. In our run `Total Duplicate Macs` stayed `0`; how quickly a leaf declares a duplicate depends on its duplicate-detection settings. Sequence numbers and times are per run.
+
 ### What happened
 
-Because both leaves sent identical LACP System MACs (`00:00:00:00:01:01`) and keys, `h1` placed both `eth1` and `eth2` into the same active aggregator. Right now, however, `leaf1` and `leaf2` do not know they share a dual-homed host—without an EVPN Ethernet Segment, `h1`'s frames would cause MAC flapping and duplicate broadcasts. We wire up the Ethernet Segment next.
+Because both leaves sent identical LACP System MACs (`00:00:00:00:01:01`), priorities and keys, `h1` placed both `eth1` and `eth2` into the same active aggregator. A different system MAC on one leaf was enough to split them. LACP only ever compares what the partner *says*; it cannot tell two switches from one.
+
+The leaves themselves don't know they share a dual-homed host. Each one learns `h1`'s MAC on its own `lag1.0`, advertises it with ESI 0, and the fabric treats every change of uplink as a MAC move, with the sequence numbers to prove it. The next lab gives `lag1` an Ethernet Segment Identifier on both leaves, so their Type 2 routes carry the same non-zero ESI and RFC 7432 §15 no longer counts them as moves.
 
 ```quiz
 question: "leaf1 sends system-id-mac 00:00:00:00:01:01 and leaf2 sends 00:00:00:00:02:02 on lag1. How many links does h1 put in its active aggregator?"
@@ -258,8 +429,10 @@ labctl check dc-evpn-multihoming-mc-lag-no-peer-link
 ## Reference
 
 - [RFC 7432 §8](https://www.rfc-editor.org/rfc/rfc7432#section-8): EVPN All-Active multihoming overview
+- [RFC 7432 §15 and §15.1](https://www.rfc-editor.org/rfc/rfc7432#section-15): MAC Mobility sequence numbers, the same-ESI exception, duplicate-MAC detection with defaults N = 5 moves in M = 180 s
+- Live output from this lab (SR Linux 25.10, Linux bonding on `h1`): bond0 before and after Task 1, `show lag lag1 lacp-state`, the LACPDU decode, the `system-id-mac` what-if, the ARP/ICMP split across `eth1`/`eth2` and the `Seq:` values on `leaf3`
 - [Nokia SR Linux 25.10 EVPN Multihoming Guide](https://documentation.nokia.com/srlinux/): `lag1` LACP `system-id-mac` and `admin-key` configuration
-- [Linux kernel documentation: bonding](https://docs.kernel.org/networking/bonding.html): `802.3ad` mode, `ad_select`, `lacp_rate`
+- [Linux kernel documentation: bonding](https://docs.kernel.org/networking/bonding.html): `802.3ad` mode, `ad_select`, `lacp_rate`; `xmit_hash_policy layer3+4` hashes non-IP traffic like `layer2`
 - [Linux `include/uapi/linux/if_bonding.h`](https://github.com/torvalds/linux/blob/master/include/uapi/linux/if_bonding.h): `LACP_STATE_*` flag bits; [`include/net/bond_3ad.h`](https://github.com/torvalds/linux/blob/master/include/net/bond_3ad.h): the 110-byte `lacpdu` structure
 - [Extreme Networks SLX-OS 20.5.1 Layer 2 Configuration Guide, "Configuring the LACP timeout period"](https://documentation.extremenetworks.com/slxos/sw/20xx/20.5.1/l2config/GUID-67DF739B-2115-4055-92BE-D1DB02F72B70.shtml): short timeout 3 s (1 s PDUs), long timeout 90 s (30 s PDUs), as in IEEE 802.1AX
 - [Linux kernel bonding documentation](https://docs.kernel.org/networking/bonding.html): `lacp_rate` asks the link partner to send LACPDUs every 30 s (slow, the default) or every 1 s (fast)

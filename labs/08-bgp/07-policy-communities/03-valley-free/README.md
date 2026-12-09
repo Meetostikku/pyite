@@ -150,6 +150,59 @@ junos:
 
 `peer` no longer has `203.0.113.0/24` (or any `10.0.x.0/31` link), `transit` no longer has `192.168.2.0/24`, and `cust` still has both `192.168.2.0/24` and `203.0.113.0/24`.
 
+#### Measured: the tables before and after, and the withdrawals
+
+We ran Task 1 in this lab with a capture on `peer:eth1` and `transit:eth1`. Before the commit, `peer` held eleven routes. Five came from `isp` but belong to nobody `isp` is paid by: `isp`'s three link `/31`s, its loopback `10.255.0.1/32`, and `transit`'s `203.0.113.0/24`:
+
+```text
+     Network          Next Hop            Metric LocPrf Weight Path
+ *>  10.0.1.0/31      10.0.2.0                               0 65001 i
+ *>  10.0.2.0/31      10.0.2.0                               0 65001 i
+ *>  10.0.3.0/31      10.0.2.0                               0 65001 i
+ *>  10.255.0.1/32    10.0.2.0                               0 65001 i
+ *>  192.168.1.0/24   10.0.2.0                               0 65001 65100 i
+ *>  192.168.2.0/24   0.0.0.0                  0         32768 i
+ *>  198.51.100.0/24  10.0.2.0                               0 65001 65100 i
+ *>  198.51.101.0/24  10.0.2.0                               0 65001 65100 i
+ *>  198.51.200.0/24  0.0.0.0                  0         32768 i
+ *>  198.51.201.0/24  0.0.0.0                  0         32768 i
+ *>  203.0.113.0/24   10.0.2.0                               0 65001 65300 i
+```
+
+`transit` had the same five `isp` routes, plus `peer`'s `192.168.2.0/24` and a second path to `198.51.200.0/24` with `AS_PATH 65001 65200`: the Type 4 leak.
+
+About 0.4 s after the commit returned, `peer` received one `UPDATE` withdrawing all five at once:
+
+```text
+Update Message (2), length: 47
+  Withdrawn routes:
+    10.255.0.1/32
+    10.0.2.0/31
+    10.0.3.0/31
+    10.0.1.0/31
+    203.0.113.0/24
+```
+
+The withdrawal for `transit` came about 4 s later than `peer`'s (51 bytes: the same four `isp` routes plus `198.51.200.0/24` and `192.168.2.0/24`). Both arrived inside the 5-second MRAI, but don't read the gap as a fixed figure; it is one run. The byte count checks out: 19-byte header, 2-byte Withdrawn Routes Length, 24 bytes of prefixes (four of 5 bytes for the `/32` and `/31`s, which need all 4 address bytes, and 4 bytes for the `/24`), and a 2-byte Total Path Attribute Length of 0. `tcpdump` also prints `End-of-Rib Marker (empty NLRI)` under it; that is a misprint, as there are withdrawals in the message.
+
+```figure
+type: header
+title: isp's withdrawal UPDATE to peer (47 bytes)
+fields:
+  - {name: Marker, bits: 128, value: "all ff", about: "BGP header, always all ones"}
+  - {name: Length, bits: 16, value: 47, about: "Whole message"}
+  - {name: Type, bits: 8, value: 2, about: "UPDATE"}
+  - {name: Withdrawn Routes Length, bits: 16, value: 24, highlight: true, about: "4 × 5 bytes + 1 × 4 bytes"}
+  - {name: Withdrawn Routes, bits: 192, value: "/32, 3 × /31, 203.0.113.0/24", highlight: true, about: "Length byte, then only the prefix bytes that length needs"}
+  - {name: Total Path Attribute Length, bits: 16, value: 0, about: "No attributes, no new routes"}
+```
+
+50 ms after each withdrawal, `peer` and `transit` (both FRR) each sent `isp` a withdrawal of their own for the same prefixes. FRR had been advertising them back to `isp`, which drops them on receipt because its own `65001` is in the path; with the routes gone, FRR withdraws those copies too.
+
+After the commit `peer` holds six routes (`192.168.1.0/24`, `198.51.100.0/24` and `198.51.101.0/24` from `cust`, plus its own three) and `transit` five. `transit` now has no route at all to `h2`: `ip route get 192.168.2.10` on `transit` answers `Network unreachable`. A ping from `h1` to `192.168.2.10` still gets both replies.
+
+One more thing the capture shows: `peer`'s copy of `192.168.1.0/24` arrives with `Community: 65001:100`. `isp`'s relationship tag is an internal label, but nothing in this lab removes it on export, so `peer` can read how `isp` classifies the route. Whether to strip internal communities on export is a policy decision each network makes.
+
 ### What happened
 
 `isp` re-ran each peer's export policy against `Loc-RIB` (Local Routing Information Base) and sent BGP `UPDATE` withdrawals for every route that no longer matched. `peer` and `transit` are now isolated from each other across AS 65001 (valley-free), while `h1 ↔ h2` stays up because customer (`65001:100`) ↔ peer (`65001:200`) is a valid path.
@@ -256,5 +309,6 @@ labctl check bgp-policy-communities-valley-free
 - [Nokia SR Linux 25.10 Routing Policy Documentation](https://documentation.nokia.com/srlinux/): matching `community-set` in export policies
 - [RFC 4271 §4.3, §9.2.1.1](https://www.rfc-editor.org/rfc/rfc4271#section-9.2.1.1): withdrawals and MRAI
 - [RFC 2918](https://www.rfc-editor.org/rfc/rfc2918): Route Refresh
+- Live output from this lab (Dec 2026): `show bgp ipv4 unicast` on `peer`, `transit` and `cust` before and after Task 1; withdrawal UPDATEs captured on `peer:eth1` and `transit:eth1`; `ip route get` on `transit`
 - [Center for Applied Internet Data Analysis: AS relationships](https://www.caida.org/catalog/datasets/as-relationships/): inferred customer/peer/provider links
 - [SR Linux 25.10 YANG, srl_nokia-bgp.yang](https://github.com/nokia/srlinux-yang-models): `minimum-advertisement-interval` default 5, `rapid-withdrawal` default false

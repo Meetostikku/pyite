@@ -2,7 +2,7 @@
 
 ## Scenario
 
-The Clos fabric's External Border Gateway Protocol (eBGP) underlay and Internal Border Gateway Protocol (iBGP) Ethernet Virtual Private Network (EVPN) overlay are up. Tenant A now has two separate subnets on two different leaves: `h1` (`192.168.10.10/24`) sits in `mac-vrf vlan10` on `leaf1` only, and `h2` (`192.168.20.20/24`) sits in `mac-vrf vlan20` on `leaf2` only. Neither host has a default gateway yet; in this lab you create distributed anycast gateways on both leaves.
+The Clos fabric's External Border Gateway Protocol (eBGP) underlay and Internal Border Gateway Protocol (iBGP) Ethernet Virtual Private Network (EVPN) overlay are up. Tenant A now has two separate subnets on two different leaves: `h1` (`192.168.10.10/24`) sits in `mac-vrf vlan10` on `leaf1` only, and `h2` (`192.168.20.20/24`) sits in `mac-vrf vlan20` on `leaf2` only. Each host already points at a gateway that doesn't exist yet: `h1`'s routing table sends `192.168.0.0/16` via `192.168.10.1`, and `h2`'s via `192.168.20.1`, but no leaf owns those addresses. In this lab you create them as distributed anycast gateways on both leaves.
 
 | Node | Local Media Access Control Virtual Routing and Forwarding (MAC-VRF) | Anycast gateway | Host |
 |------|---------------|-----------------|------|
@@ -66,9 +66,13 @@ When you run `show interface irb0.10 detail` on `leaf1`, check these fields:
 
 | Field | Meaning |
 |---|---|
-| `Network-instance` | The network-instances that hold `irb0.10`: after Task 1 only `vlan10`, the `mac-vrf` |
+| `Network-instance` | The network-instances that hold `irb0.10`: after Task 1 only `vlan10`, the `mac-vrf`; after the next lab `vlan10, tenant-a` |
 | `Oper state` | `up` as soon as the subinterface is configured, but it answers no ARP until an `ip-vrf` holds it too |
+| `IPv4 addr` | `192.168.10.1/24 (static, None, anycast)`: configured by hand, and marked as an anycast gateway address |
+| `Virtual Router Id` | `1`, the default; it becomes the last byte of the MAC below |
 | `Anycast GW MAC` | The shared virtual MAC (`00:00:5E:00:01:01`) that `h1` will learn via ARP |
+| `Anycast GW MAC Origin` | `vrid-auto-derived`: built from the virtual router ID rather than typed in |
+| `Traffic statistics` `Packets` | Packets the IRB itself received (`Rx`) and sent (`Tx`); `0 0` after Task 1 even while `h1` is asking for its gateway |
 
 <details class="deeper"><summary>Going deeper: the anycast gateway's MAC, ARP and IPv6</summary>
 
@@ -143,6 +147,38 @@ show interface irb0.10 detail
 
 `irb0.10` exists and carries `192.168.10.1/24` with `anycast-gw true`, yet it cannot route packets until its Layer 3 side is attached to an `ip-vrf`. Until both halves (`mac-vrf` and `ip-vrf`) are bound, `h1` still cannot ping `192.168.10.1`.
 
+**What we measured after Task 1.** `show interface irb0.10 detail` on `leaf1` reads `Network-instance: vlan10`, `Oper state: up`, `Virtual Router Id: 1`, `Anycast GW MAC: 00:00:5E:00:01:01` with origin `vrid-auto-derived`. Then `ping -c 3 192.168.10.1` on `h1` lost all three packets. A capture on `h1`'s `eth1` shows why: three ARP requests one second apart, `aa:c1:ab:87:e9:50 > ff:ff:ff:ff:ff:ff ... Request who-has 192.168.10.1 tell 192.168.10.10`, and no reply. `ip neigh` on `h1` then shows `192.168.10.1 dev eth1 FAILED`. On `leaf1` the IRB's packet counters stayed at `0` received, `0` sent: the requests were flooded in `vlan10` but never handed to `irb0.10`. And `vlan10`'s MAC table (`show network-instance vlan10 bridge-table mac-table all`) holds only `h1`'s MAC, learnt on `ethernet-1/3.0`; its `Total Irb anycast Macs` line reads `0`. The gateway MAC isn't in the bridge table yet, so no frame can be addressed to it.
+
+**A look ahead.** To see the difference, we added the next lab's three commands on `leaf1` (an `ip-vrf` `tenant-a` holding `irb0.10`) and took them out again afterwards. At once the MAC table gained two entries pointing at `irb-interface`: `00:00:5E:00:01:01` (type `irb-interface-anycast`, `Total Irb anycast Macs: 1`) and the IRB's own MAC `1A:13:02:FF:00:41` (type `irb-interface`). `h1`'s next ARP request got a reply, sent with source MAC `00:00:5e:00:01:01`, both pings succeeded, `h1`'s entry became `lladdr 00:00:5e:00:01:01 REACHABLE`, and the IRB counted `2` packets each way. The reply, as captured on `h1`:
+
+```figure
+type: header
+title: "leaf1's ARP reply to h1, inside an Ethernet frame from 00:00:5e:00:01:01 to aa:c1:ab:87:e9:50"
+note: "Layout from RFC 826."
+fields:
+  - {name: Hardware Type, short: HTYPE, bits: 16, value: 1, about: "Ethernet"}
+  - {name: Protocol Type, short: PTYPE, bits: 16, value: "0x0800", about: "IPv4"}
+  - {name: Hardware Address Length, short: HLEN, bits: 8, value: 6}
+  - {name: Protocol Address Length, short: PLEN, bits: 8, value: 4}
+  - {name: Operation, short: Op, bits: 16, value: "2 (reply)", about: "h1's request carried 1"}
+  - {name: Sender Hardware Address, short: Sender MAC, bits: 48, value: "00:00:5e:00:01:01", highlight: true, about: "The anycast gateway MAC, not leaf1's own IRB MAC 1a:13:02:ff:00:41"}
+  - {name: Sender Protocol Address, short: Sender IP, bits: 32, value: 192.168.10.1, highlight: true}
+  - {name: Target Hardware Address, short: Target MAC, bits: 48, value: "aa:c1:ab:87:e9:50", about: "h1, copied from its request"}
+  - {name: Target Protocol Address, short: Target IP, bits: 32, value: 192.168.10.10}
+```
+
+The request was 42 bytes as `h1` sent it (14-byte Ethernet header plus the 28-byte ARP message); the reply is 60 bytes because `leaf1` padded it with 18 zero bytes: Ethernet's data field must be at least 46 bytes long (RFC 894). The same capture sees `h1`'s own request without any padding.
+
+```show
+title: h1 asking for its gateway
+text: Live. Keep this card active while h1 pings 192.168.10.1. After Task 1 only requests cross here; once the next lab attaches an ip-vrf, replies from 00:00:5e:00:01:01 appear.
+live:
+  link: leaf1:e1-3
+  filter: arp
+  label: ARP
+  color: "#e8590c"
+```
+
 ```show
 title: Half a gateway answers nothing
 text: Simulated. After Task 1, irb0.10 is in mac-vrf vlan10 but no ip-vrf yet.
@@ -165,7 +201,7 @@ question: "After Task 1, irb0.10 has 192.168.10.1/24 and is in mac-vrf vlan10. W
 choices:
   - text: "Its layer 3 face isn't attached to an ip-vrf, so irb0.10 answers no ARP"
     correct: true
-    why: "irb0.10 shows oper state up, but it needs both a mac-vrf and an ip-vrf before it answers ARP; h1's ARP entry for 192.168.10.1 stays INCOMPLETE."
+    why: "irb0.10 shows oper state up, but it needs both a mac-vrf and an ip-vrf before it answers ARP. In this lab h1 sent three ARP requests, got no reply, and its entry for 192.168.10.1 ended FAILED."
   - text: "h1 has the wrong default gateway"
     why: "h1 uses 192.168.10.1, which is exactly what irb0.10 holds; the gateway just isn't routing yet."
   - text: "leaf2 must configure irb0.10 too"
@@ -205,6 +241,9 @@ labctl check dc-evpn-irb-anycast-gateways
 
 ## Reference
 
+- Live output from this lab (SR Linux 25.10.1): `show interface irb0.10 detail`, `vlan10`'s MAC table, `ip neigh` and an ARP capture on `h1` after Task 1, and again with the next lab's `ip-vrf` added for a moment
+- [RFC 826](https://www.rfc-editor.org/rfc/rfc826): ARP packet format and the reply (the figure)
+- [RFC 894](https://www.rfc-editor.org/rfc/rfc894): the 46-byte minimum Ethernet data field and its zero padding
 - [RFC 9135 §4](https://www.rfc-editor.org/rfc/rfc9135#section-4): Distributed anycast gateway and virtual MAC design
 - [RFC 9568 §7.3](https://www.rfc-editor.org/rfc/rfc9568#section-7.3): VRRP virtual MAC address format (`00:00:5e:00:01:<VRID>`)
 - [Nokia SR Linux 25.10 EVPN IRB Configuration Guide](https://documentation.nokia.com/srlinux/): `irb0` and `anycast-gw` configuration

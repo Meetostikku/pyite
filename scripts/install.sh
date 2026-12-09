@@ -61,31 +61,13 @@ EOF
 fi
 
 log "Kernel modules and sysctls for MPLS, SRv6 and VRFs"
-cat >/etc/modules-load.d/pyite.conf <<'EOF'
-mpls_router
-mpls_iptunnel
-mpls_gso
-vrf
-EOF
-for m in mpls_router mpls_iptunnel mpls_gso vrf; do
+# The lists live in scripts/host/ (one place: labctl start reads them too and warns when this VM differs)
+install -m 644 "$REPO/scripts/host/pyite-modules.conf" /etc/modules-load.d/pyite.conf
+while read -r m; do
+  case "$m" in ''|\#*) continue ;; esac
   modprobe "$m" 2>/dev/null || echo "WARNING: kernel module $m unavailable for $(uname -r): install linux-modules-extra-$(uname -r)" >&2
-done
-cat >/etc/sysctl.d/90-pyite.conf <<'EOF'
-fs.inotify.max_user_instances = 8192
-fs.inotify.max_user_watches = 1048576
-net.ipv4.ip_forward = 1
-net.ipv6.conf.all.forwarding = 1
-net.ipv6.conf.all.seg6_enabled = 1
-net.mpls.platform_labels = 1048575
-# Neighbour (ARP/NDP) tables are shared by every lab namespace in the VM; above gc_thresh1 the kernel drops
-# idle entries, and an EVPN leaf then withdraws a quiet host's Type-2 route (#43). Big labs pass 128 easily.
-net.ipv4.neigh.default.gc_thresh1 = 8192
-net.ipv4.neigh.default.gc_thresh2 = 16384
-net.ipv4.neigh.default.gc_thresh3 = 32768
-net.ipv6.neigh.default.gc_thresh1 = 8192
-net.ipv6.neigh.default.gc_thresh2 = 16384
-net.ipv6.neigh.default.gc_thresh3 = 32768
-EOF
+done < "$REPO/scripts/host/pyite-modules.conf"
+install -m 644 "$REPO/scripts/host/90-pyite.conf" /etc/sysctl.d/90-pyite.conf
 sysctl -q --system || true
 
 if ! command -v containerlab >/dev/null || ! command -v docker >/dev/null; then

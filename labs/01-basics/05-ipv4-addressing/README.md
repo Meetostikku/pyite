@@ -372,6 +372,74 @@ aa:c1:ab:5e:37:36 > ff:ff:ff:ff:ff:ff, ARP, Request who-has 192.168.10.254 tell 
 `INCOMPLETE`. The near traffic worked because it never needs the gateway. So "my neighbours work
 but nothing else does" points straight at the gateway.
 
+#### Measured: how long a host keeps asking
+
+We timed it in this lab (Dec 2026) with one `ping -c1 -W6 192.168.20.10` on `pc1`, the gateway still wrong. Linux sent exactly **three** ARP requests for `192.168.10.254`, about 1.02 s apart. `ip neigh` showed the entry `INCOMPLETE` the whole time. About 3 s after the ping started, the entry turned `FAILED` and `ping` printed:
+
+```text
+From 192.168.10.11 icmp_seq=1 Destination Host Unreachable
+```
+
+Look at who it's from: `192.168.10.11`, `pc1` itself. No router sent that message. When the ARP attempts run out, the kernel drops the packets it was holding for that neighbour and reports "host unreachable" back to the sending program (`arp_error_report()` in `net/ipv4/arp.c` calls the route's link-failure handler, which sends an Internet Control Message Protocol (ICMP) Destination Unreachable, code Host Unreachable). The three tries and the 1 s spacing are two per-interface settings, both at their defaults here:
+
+| Setting | `pc1`'s value | Meaning (arp(7)) |
+|---|---|---|
+| `net.ipv4.neigh.eth1.mcast_solicit` | `3` | broadcast ARP requests before the entry is marked unreachable |
+| `net.ipv4.neigh.eth1.retrans_time_ms` | `1000` | wait between requests |
+
+So a wrong gateway costs each new conversation 3 s before the program hears anything. On Linux, `Destination Host Unreachable` *from the host's own address* points at ARP on its own LAN.
+
+Step through that measured timeline. Live mode shows whatever ARP crosses `pc1`'s link while you ping.
+
+```show
+title: "pc1's ARP for a gateway that isn't there"
+text: "Simulate replays one ping with the gateway still set to 192.168.10.254, timed as we measured it. Live shows ARP on pc1's link."
+live: {link: "pc1:eth1", filter: "arp", label: "ARP", color: "#1c7ed6"}
+tables:
+  "pc1: ip neigh 192.168.10.254":
+    columns: [time, state]
+    rows: []
+simulate:
+  - caption: "ping queues its packet and asks ARP for the gateway's MAC. First request, broadcast to all of LAN A."
+    send: [{path: [pc1, sw1, r1], label: "who has .10.254? (1)", color: "#1c7ed6", drop: "nobody owns .254", pdu: {proto: ARP Request, Destination MAC: "ff:ff:ff:ff:ff:ff", Sender IP: 192.168.10.11, Target IP: 192.168.10.254}, tag: [Target IP]}]
+    tables: {"pc1: ip neigh 192.168.10.254": {set: [["0 s", INCOMPLETE]]}}
+  - caption: "No answer after retrans_time_ms (1000 ms), so a second request."
+    send: [{path: [pc1, sw1, r1], label: "who has .10.254? (2)", color: "#1c7ed6", drop: "no answer"}]
+    tables: {"pc1: ip neigh 192.168.10.254": {set: [["1 s", INCOMPLETE]]}}
+  - caption: "A third, the last one mcast_solicit (3) allows."
+    send: [{path: [pc1, sw1, r1], label: "who has .10.254? (3)", color: "#1c7ed6", drop: "no answer"}]
+    tables: {"pc1: ip neigh 192.168.10.254": {set: [["2 s", INCOMPLETE]]}}
+  - caption: "About 3 s in, the entry turns FAILED. The kernel drops the queued echo request and ping prints Destination Host Unreachable, from pc1's own address."
+    ports: {pc1:eth1: {text: "Host Unreachable", tone: bad}}
+    tables: {"pc1: ip neigh 192.168.10.254": {set: [["3 s", FAILED]]}}
+```
+
+Every one of those requests had the same 28 bytes after the 14-byte Ethernet header:
+
+```text
+0x0000:  ffff ffff ffff aac1 aba7 9567 0806 0001
+0x0010:  0800 0604 0001 aac1 aba7 9567 c0a8 0a0b
+0x0020:  0000 0000 0000 c0a8 0afe
+```
+
+```figure
+type: header
+title: "pc1's ARP request for its gateway, as captured (28 bytes after the Ethernet header)"
+fields:
+  - {name: Hardware Type, bits: 16, value: 1, about: "Ethernet"}
+  - {name: Protocol Type, bits: 16, value: "0x0800", about: "IPv4, the same number as Ethernet's EtherType for IPv4"}
+  - {name: HW Addr Length, bits: 8, value: 6}
+  - {name: Proto Addr Length, bits: 8, value: 4}
+  - {name: Operation, bits: 16, value: 1, highlight: true, about: "1 = request, 2 = reply"}
+  - {name: Sender MAC, bits: 48, value: "aa:c1:ab:a7:95:67", about: "pc1"}
+  - {name: Sender IP, bits: 32, value: "192.168.10.11", about: "c0a8 0a0b"}
+  - {name: Target MAC, bits: 48, value: "00:00:00:00:00:00", about: "Unknown: that's the question"}
+  - {name: Target IP, bits: 32, value: "192.168.10.254", highlight: true, about: "c0a8 0afe, the wrong gateway"}
+```
+
+After Task 2 the same capture showed the request for `192.168.10.1` and, 2 ms later, `r1`'s reply: Operation `2`, Sender `1a:aa:04:ff:00:01` / `192.168.10.1`, Target `pc1`'s MAC and address. The reply arrived as a 60-byte frame, not 42: the 28-byte ARP message plus 18 zero bytes of padding, up to Ethernet's 46-byte minimum payload (RFC 894). `pc1`'s requests show up as 42 bytes because the capture runs on `pc1` itself, before anything pads them. The first echo reply came back with `ttl=63`: the server sent it with 64 and `r1` subtracted 1, one router on the way.
+
+
 ```show
 title: pc1's gateway before and after Task 2
 text: pc1 pings the server, first with its gateway set to 192.168.10.254, then with 192.168.10.1.
@@ -460,6 +528,15 @@ aa:c1:ab:c3:30:e1 > ff:ff:ff:ff:ff:ff, ARP, Request who-has 192.168.20.10 tell 1
 The server is on a different LAN, so it never heard the question. Compare the two captures: `pc1`
 asked for its **gateway** and got no answer, `pc2` asked for the **server** and got no answer.
 That one difference tells you which setting is wrong.
+
+`ip route get` shows the same decision without sending anything. On `pc2`, before and after Task 3:
+
+```text
+192.168.20.10 dev eth1 src 192.168.10.12
+192.168.20.10 via 192.168.10.1 dev eth1 src 192.168.10.12
+```
+
+The first line, with `/16`, has no `via`: the kernel treats the server as being on the wire. The second, with `/24`, hands it to the gateway. With `/16`, `ping` printed `Destination Host Unreachable` from `192.168.10.12`, `pc2` itself, and `ip neigh` then listed `192.168.20.10 FAILED`. A neighbour entry for an address on another LAN is the giveaway.
 
 <details class="deeper"><summary>Going deeper: a mask that's too long</summary>
 
@@ -758,4 +835,9 @@ labctl check basics-ipv4-addressing
 - [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html): `ip route get`, `onlink`, `src` (Part 1)
 - [RFC 5227 §1.1, §2](https://www.rfc-editor.org/rfc/rfc5227#section-1.1): Address Conflict Detection constants and the probe, announce and defend steps (Part 4 fold)
 - [dnsmasq(8), `--no-ping`](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html): dnsmasq pings an address before offering it, by default (Part 4)
+- [arp(7)](https://man7.org/linux/man-pages/man7/arp.7.html): `mcast_solicit` (default 3) and `retrans_time_ms` (default 1000) (Part 2)
+- [Linux `net/ipv4/arp.c` and `net/ipv4/route.c`](https://github.com/torvalds/linux/blob/master/net/ipv4/arp.c): `arp_error_report()` calls `dst_link_failure()`; `ipv4_link_failure()` sends ICMP Host Unreachable to the local sender (Part 2)
+- [RFC 826](https://www.rfc-editor.org/rfc/rfc826): ARP packet fields and opcodes 1 (request) and 2 (reply) (Part 2 figure)
+- [RFC 894](https://www.rfc-editor.org/rfc/rfc894): Ethernet data padded with zero octets to the 46-octet minimum (Part 2)
+- Live output from this lab (Dec 2026): ARP and ICMP captures on `pc1:eth1` before and after Task 2; `ip neigh` every 0.5 s during a ping; neighbour sysctls on `pc1`; `ip route get` and ping on `pc2` before and after Task 3
 - [RFC 1122 §3.2.2.2](https://www.rfc-editor.org/rfc/rfc1122#section-3.2.2.2): ICMP Redirect received by hosts (mask fold)

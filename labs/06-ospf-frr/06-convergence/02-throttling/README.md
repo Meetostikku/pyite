@@ -1,4 +1,4 @@
-# Exponential SPF and LSA throttling
+# SPF backoff and LSA throttling
 
 ## Scenario
 
@@ -10,7 +10,7 @@ In the last lab you bound Bidirectional Forwarding Detection (BFD) to Open Short
 
 ## Concepts for this lab
 
-In `ospf-convergence-bfd-frr` you shrank failure detection from `40 s` down to under a second; for the full five-stage convergence budget, read `ospf-reading-convergence-and-operations`. This lab tunes stages 2 and 4 — **LSA origination**, **LSA arrival**, and **SPF scheduling** — using **exponential throttling**.
+In `ospf-convergence-bfd-frr` you shrank failure detection from `40 s` down to under a second; for the full five-stage convergence budget, read `ospf-reading-convergence-and-operations`. This lab tunes stages 2 and 4 — **LSA origination**, **LSA arrival**, and **SPF scheduling** — using **throttle timers**.
 
 ### Why legacy RFC 2328 timers bottleneck failover
 
@@ -22,7 +22,7 @@ Setting every timer to `0 ms` is equally dangerous: a faulty optic flapping 50 t
 2. **Second rapid event:** waits **`initial-hold` (`200 ms`)**.
 3. **Continued flapping:** each further trigger inside the hold adds one more `initial-hold` step to the hold (`400 → 600 → 800 …` ms) up to **`max-hold` (`5000 ms`)**, shielding the CPU until the link stabilizes. Once the topology stays quiet past the hold window, the timer automatically resets to `delay` (`50 ms`) so the next clean outage is fast again.
 
-For LSA origination FRR uses one fixed number instead of a backoff: `timers throttle lsa all <ms>` is the minimum time between two originations of the same LSA (`MinLSInterval`), and `timers lsa min-arrival <ms>` is the receive-side limit (`MinLSArrival`).
+For LSAs FRR has two fixed numbers instead of a backoff. `timers lsa min-arrival <ms>` is the receive-side limit (`MinLSArrival`), and it works exactly as RFC 2328 describes. `timers throttle lsa all <ms>` sets FRR's `MinLSInterval`, the minimum time between two originations of the same LSA, but in FRR 10.4 only opaque LSAs check it: the function that applies it, `ospf_lsa_refresh_delay()`, is called only from `ospfd/ospf_opaque.c`, and the Router-LSA path never calls it. We measured it in this lab (below): with the default `5000 ms` showing, `r1` re-originated its Router-LSA 264 ms after the previous one.
 
 ```mermaid
 flowchart LR
@@ -34,8 +34,8 @@ The waits are for repeated SPF triggers while the topology keeps changing: each 
 Step through a second change on `r1` under the legacy `5000 ms` minimum LSA interval:
 
 ```show
-title: MinLSInterval holds a changed LSA back
-text: r1 originated its Router-LSA a moment ago. Now the r1–r2 link fails, so that LSA must change again.
+title: What RFC 2328's MinLSInterval does to a changed LSA
+text: Simulated, the RFC 2328 rule with its 5000 ms constant. r1 originated its Router-LSA a moment ago. Now the r1–r2 link fails, so that LSA must change again.
 simplifies: Detection is instant here (BFD from the previous lab); acknowledgments are left out.
 start:
   ports:
@@ -55,11 +55,12 @@ simulate:
         tag: [LSA, Removed]
     ports: {r1:eth2: {text: LSA sent, tone: ok}}
   - caption: Setting every timer to 0 ms isn't the answer either. A flapping optic would then flood an LSA and trigger an SPF on every bounce, so modern timers back off instead.
+  - caption: FRR 10.4 doesn't hold a Router-LSA like this, whatever LSA minimum interval it shows. In this lab r1 sent the changed Router-LSA about 1.3 s after the previous one, as soon as the link went down.
 ```
 
 ### Why the arrival limit must stay below your neighbor's origination interval
 
-The **`min-arrival`** timer (`MinLSArrival`) is a receiver-side rate limit: if a neighbor sends two updates for the same LSA faster than your arrival window, your router discards the second update! For example, if `r2` sends a second legitimate Router-LSA `200 ms` after the first while `r1` still uses the legacy `1000 ms` arrival limit, `r1` drops it, and `r1` keeps the stale copy until `r2` retransmits after its **`RxmtInterval` (`5 s`)**. Keeping **`min-arrival` (`100 ms`)** at or below the fastest rate your neighbors originate the same LSA prevents that 5-second stall. (FRR's own origination interval here is `50 ms`; two changes that close together are batched by the SPF delay anyway.)
+The **`min-arrival`** timer (`MinLSArrival`) is a receiver-side rate limit: if a neighbor sends two updates for the same LSA faster than your arrival window, your router discards the second update! For example, if `r2` sends a second legitimate Router-LSA `200 ms` after the first while `r1` still uses the legacy `1000 ms` arrival limit, `r1` drops it, and `r1` keeps the stale copy until `r2` retransmits after its **`RxmtInterval` (`5 s`)**. Keeping **`min-arrival` (`100 ms`)** at or below the fastest rate your neighbors originate the same LSA prevents that 5-second stall. (FRR itself doesn't hold a changed Router-LSA back at all, as measured below, so on FRR `min-arrival` is the only LSA pacing in play.)
 
 Step through `r2` sending two real changes `200 ms` apart while `r1` still uses the `1000 ms` arrival limit:
 
@@ -106,6 +107,8 @@ simulate:
 
 **MinLSArrival (acceptance).** RFC 2328 §13 step 5(a): if the database copy of an LSA was installed less than MinLSArrival ago (1 s in the RFC), a newer instance received by flooding is discarded **without an acknowledgment**. That missing acknowledgment is what makes the sender retransmit after its RxmtInterval (5 s by default), the stall you just stepped through. The check stops one LSA that changes too fast from flooding the area with every intermediate version.
 
+**FRR and MinLSInterval.** FRR keeps the setting (`timers throttle lsa all`, shown as `LSA minimum interval`), but in 10.4 only opaque LSAs are delayed by it (`ospf_lsa_refresh_delay()`, called from `ospf_opaque.c`). Router-LSA changes are refreshed at once (`ospf_router_lsa_update_area()` → `ospf_lsa_refresh()`), so on FRR the receivers' `MinLSArrival` and the SPF backoff do the pacing.
+
 **SPF scheduling.** RFC 2328 says only that a changed LSA "may cause the routing table calculation to be scheduled". How long to wait is left to the implementation. FRR 10.4's `timers throttle spf <delay> <initial-hold> <max-hold>` (defaults `0`, `50`, `5000` ms in `lib/libospf.h`) runs the first SPF after `delay`; an event that arrives within the hold time of the last SPF waits out the rest of that hold, and each such event lengthens the hold by one more `initial-hold` step (50, 100, 150 ms …) up to `max-hold`, while an event after a quiet hold resets it (`ospf_spf_calculate_schedule()` in FRR's `ospfd/ospf_spf.c`). That growth is linear, not doubling; other vendors use similar three-value schemes under other names. RFC 8405 defines a standard SPF back-off so that routers from different vendors in one area wait the same way.
 
 **Why the whole area should agree.** If one router recomputes after 50 ms and its neighbor after 1 s, packets can loop between them in that window (a micro-loop, RFC 5715). Matching values on every router keep the routers' views changing together.
@@ -114,13 +117,13 @@ simulate:
 
 ### Reading `show ip ospf` timers on FRR
 
-`show ip ospf` reports the SPF throttle as `Initial SPF scheduling delay` (the `delay`), `Minimum hold time between consecutive SPFs` (the `initial-hold`), `Maximum hold time between consecutive SPFs` (the `max-hold`), and `Hold time multiplier is currently N` (how far the backoff has doubled right now; `1` or `2` when quiet). `LSA minimum interval` and `LSA minimum arrival` are the two LSA timers. `SPF algorithm last executed ... ago` and `Last SPF duration` show when SPF last ran and how long it took (microseconds on a lab this size).
+`show ip ospf` reports the SPF throttle as `Initial SPF scheduling delay` (the `delay`), `Minimum hold time between consecutive SPFs` (the `initial-hold`), `Maximum hold time between consecutive SPFs` (the `max-hold`), and `Hold time multiplier is currently N` (the backoff's current step: the hold grows by one `initial-hold` per step; `1` or `2` when quiet). `LSA minimum interval` and `LSA minimum arrival` are the two LSA timers. `SPF algorithm last executed ... ago` and `Last SPF duration` show when SPF last ran and how long it took (microseconds on a lab this size).
 
 ## Before you start
 
 - `ospf-convergence-bfd-frr`: fast failure detection with BFD.
 
-## Exponential SPF and LSA throttling
+## SPF backoff and LSA throttling
 
 Inspect `r1`'s default OSPF timers right now:
 
@@ -148,7 +151,7 @@ show ip ospf
  Maximum multiple paths(ECMP) supported 64
 ```
 
-FRR starts SPF immediately (`0 ms` delay) but then holds off further runs, and it will not re-originate the same LSA more often than every **5,000 ms** (`MinLSInterval` from Request for Comments (RFC) 2328 Appendix B). It also ignores a new copy of an LSA that arrives within **1,000 ms** of the last (`MinLSArrival`). Other implementations pick other defaults (Nokia waits `1000 ms` before SPF; Cisco throttles SPF and LSAs exponentially), so mixed networks converge unevenly until you align them.
+FRR starts SPF immediately (`0 ms` delay) but then holds off further runs. It shows an `LSA minimum interval` of **5,000 ms**, the `MinLSInterval` of Request for Comments (RFC) 2328 Appendix B, but as explained in the Concepts it applies that only to opaque LSAs; Router-LSAs go out as soon as they change. It also ignores a new copy of an LSA that arrives within **1,000 ms** of the last (`MinLSArrival`). Other implementations pick other defaults (Nokia waits `1000 ms` before SPF; Cisco throttles SPF and LSAs exponentially), so mixed networks converge unevenly until you align them.
 
 ```mermaid
 flowchart LR
@@ -227,9 +230,9 @@ show ip ospf
 
 ### What happened
 
-All four routers now re-originate a changed LSA after `50 ms` instead of waiting up to `5,000 ms`, accept a fresh copy of an LSA after `100 ms` instead of `1,000 ms`, and still back off SPF to `5,000 ms` if a link flaps continuously. `show ip ospf` on `r1` now reports `Initial SPF scheduling delay 50`, `Minimum hold time ... 200`, `LSA minimum interval 50 msecs` and `LSA minimum arrival 100 msecs`.
+All four routers now accept a fresh copy of an LSA after `100 ms` instead of `1,000 ms`, and still back off SPF to `5,000 ms` if a link flaps continuously. `show ip ospf` on `r1` now reports `Initial SPF scheduling delay 50`, `Minimum hold time ... 200`, `LSA minimum interval 50 msecs` and `LSA minimum arrival 100 msecs`.
 
-Notice what FRR does and doesn't throttle: `timers throttle spf` is a real three-stage exponential backoff (`50 / 200 / 5000 ms`), but `timers throttle lsa all 50` sets one fixed minimum interval between two originations of the same LSA. Some vendors back off LSA generation exponentially too (Nokia's `lsa-generate 50 200 5000`, in the vendor tabs); in FRR the SPF backoff is what protects the CPU during a flap storm.
+Notice what FRR does and doesn't throttle: `timers throttle spf` is a real three-stage backoff (`50 / 200 / 5000 ms`, growing in equal steps), but `timers throttle lsa all 50` sets one fixed minimum interval that FRR 10.4 checks only for opaque LSAs. Some vendors back off LSA generation exponentially too (Nokia's `lsa-generate 50 200 5000`, in the vendor tabs); in FRR the SPF backoff is what protects the CPU during a flap storm.
 
 Step through `r1`'s SPF waits after Task 1 as the `r1`–`r2` link flaps:
 
@@ -258,6 +261,37 @@ simulate:
     ports: {r1:eth2: {text: stable · reset, tone: ok}}
 ```
 
+#### Measured: what the timers really did in this lab
+
+We changed `r1`'s cost on `eth1` (any change to `r1`'s Router-LSA would do) and captured on `r1:eth3`, the link to `r3`, and read `r3`'s OSPF debug log.
+
+**Origination, before Task 1** (`LSA minimum interval 5000 msecs`). Two cost changes about 200 ms apart went out as two Router-LSAs 264 ms apart, `seq 0x8000000f` and `seq 0x80000010`. A cost change followed 1 s later by `r1:eth2` going down gave two originations 1.3 s apart. Nothing waited 5 s.
+
+**Arrival, before Task 1** (`r3`'s `LSA minimum arrival 1000 msecs`). `r3` acknowledged the first instance and discarded the second one, which had arrived 264 ms later, without an acknowledgment. `r1` retransmitted it 5.0 s later, one `RxmtInterval`:
+
+```text
+22:04:23.334614  10.0.2.0 > 224.0.0.5: LS-Update  Advertising Router 10.255.0.1, seq 0x8000000f
+22:04:23.598587  10.0.2.0 > 224.0.0.5: LS-Update  Advertising Router 10.255.0.1, seq 0x80000010
+22:04:24.338628  10.0.2.1 > 224.0.0.5: LS-Ack     Advertising Router 10.255.0.1, seq 0x8000000f
+22:04:28.606260  10.0.2.0 > 224.0.0.5: LS-Update  Advertising Router 10.255.0.1, seq 0x80000010, age 6s
+22:04:29.616739  10.0.2.1 > 224.0.0.5: LS-Ack     Advertising Router 10.255.0.1, seq 0x80000010
+```
+
+That is the second simulation above, measured: `r3` ran on the old copy for 5 s. Note also the `LS-Ack`s about 1 s after each update: FRR delays its acknowledgments by 1 s to batch them.
+
+**Arrival, after Task 1** (`100 msecs`). The same test, two instances 250 ms apart: `r3` accepted both and acknowledged them together in one `LS-Ack` a second later. No retransmission.
+
+**SPF, after Task 1.** Eight cost changes 100 ms apart on `r1`. `r3`'s log (`debug ospf event`) printed the wait it chose before each SPF run:
+
+```text
+SPF: calculation timer delay = 50 msec
+SPF: calculation timer delay = 113 msec
+SPF: calculation timer delay = 356 msec
+SPF: calculation timer delay = 511 msec
+```
+
+The first change after a quiet period waits the 50 ms `delay`. The next ones wait whatever is left of a hold that grows by 200 ms each time (200, 400, 600 ms), so the measured waits are shorter than the holds. Changes that arrived while a run was already scheduled (`calculation timer is already scheduled` in the log) joined that run: eight changes cost four SPF runs.
+
 ```quiz
 question: "After Task 1 the `r1`–`r2` link fails once, after a long quiet period. How long does `r1` wait before running SPF?"
 choices:
@@ -277,7 +311,7 @@ choices:
     why: "It accepts them. The problem is what happens when a link misbehaves."
   - text: "A flapping link would trigger nonstop floods and back-to-back SPF runs, starving the CPU"
     correct: true
-    why: "Exponential backoff gives fast reaction to the first change and protection when changes keep coming."
+    why: "A backoff gives fast reaction to the first change and protection when changes keep coming."
   - text: "Zero timers break the adjacency"
     why: "Throttle timers don't touch Hellos or adjacencies. They only pace LSAs and SPF."
 ```
@@ -304,7 +338,7 @@ labctl check ospf-convergence-throttling-frr
 
 ## Security lens
 
-- Without exponential backoff (or if `max-wait` is set too low), a compromised router or flapping access port can flood rapid LSA updates and force every router in the area into a continuous SPF CPU exhaustion attack.
+- Without an SPF backoff (or if `max-wait` is set too low), a compromised router or flapping access port can flood rapid LSA updates and force every router in the area into a continuous SPF CPU exhaustion attack.
 - Notice it: `show ip ospf` reports total `SPF algorithm executed` counts — a rapidly climbing counter signals a flap storm or flooding attack.
 - Stop it: keep a reasonable SPF `max-wait` (`5000 ms`), keep `timers lsa min-arrival` short (`100 ms`) so a real failover update is never ignored for long, and mark host-facing interfaces `passive` so user ports cannot trigger OSPF topology churn.
 
@@ -318,6 +352,8 @@ labctl check ospf-convergence-throttling-frr
 - [RFC 2328 Appendix B](https://www.rfc-editor.org/rfc/rfc2328#appendix-B): Original `MinLSInterval` (`5 s`) and `MinLSArrival` (`1 s`) defaults
 - [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/latest/ospfd.html): `timers throttle spf`, `timers throttle lsa all`, and `timers lsa min-arrival`
 - [RFC 2328 §12.4, §13 and Appendix B](https://www.rfc-editor.org/rfc/rfc2328#section-13): MinLSInterval and MinLSArrival
+- [FRR `ospfd/ospf_lsa.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_lsa.c) and [`ospfd/ospf_flood.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_flood.c): `ospf_lsa_refresh_delay()` reads `min_ls_interval` (called from `ospf_opaque.c` only); the Router-LSA refresh path; `ospf_flood()` discards an LSA received within `min_ls_arrival`
+- Live output from this lab (Dec 2026): LS Updates and LS Acks captured on `r1:eth3` before and after Task 1, `r3`'s `debug ospf event` log, `show ip ospf` on `r1`
 - [RFC 8405](https://www.rfc-editor.org/rfc/rfc8405): SPF back-off delay algorithm
 - [RFC 5715](https://www.rfc-editor.org/rfc/rfc5715): framework for loop-free convergence (micro-loops)
 - [FRR `ospfd/ospf_spf.c` and `lib/libospf.h`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_spf.c): `ospf_spf_calculate_schedule()` hold growth and default timers

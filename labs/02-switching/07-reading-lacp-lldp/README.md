@@ -107,7 +107,8 @@ the far end (**Partner**) using Type-Length-Value (TLV) blocks:
 
 ```figure
 type: stack
-title: LACPDU frame layout (IEEE 802.1AX §6.4.2.2)
+title: LACPDU frame layout
+note: "Layout from IEEE 802.1AX §6.4.2.2."
 layers:
   - {name: Subtype & Ver, bytes: 2, note: "0x01 · 0x01", about: "Slow Protocols Subtype (0x01 = LACP) and Version Number (0x01)"}
   - {name: Actor TLV, bytes: 20, note: "Type 0x01", highlight: true, about: "Sending switch's own System ID, Key, Port and State"}
@@ -118,7 +119,8 @@ layers:
 
 ```figure
 type: header
-title: LACPDU Actor Information TLV (IEEE 802.1AX §6.4.2.2), healthy fast active member
+title: LACPDU Actor Information TLV, healthy fast active member
+note: "Layout from IEEE 802.1AX §6.4.2.2."
 fields:
   - {name: TLV Type, short: Type, bits: 8, value: "0x01", about: "0x01 = Actor Information (0x02 = Partner Information, identical layout)"}
   - {name: Actor Information Length, short: Len, bits: 8, value: 20, about: "Length of this TLV in bytes (always 20)"}
@@ -443,7 +445,8 @@ a 7-bit **Type** and a 9-bit **Length** (in bytes), followed by the **Value**:
 
 ```figure
 type: stack
-title: LLDPDU TLV sequence (IEEE 802.1AB-2016 §8.2)
+title: LLDPDU TLV sequence
+note: "Layout from IEEE 802.1AB-2016 §8.2."
 layers:
   - {name: Chassis ID TLV, note: "Type 1 · mandatory", highlight: true, about: "Uniquely identifies the neighbour device (usually its base MAC)"}
   - {name: Port ID TLV, note: "Type 2 · mandatory", highlight: true, about: "Identifies the exact far-end port (e.g. eth2 or port MAC)"}
@@ -455,7 +458,8 @@ layers:
 ```figure
 type: header
 width: 16
-title: LLDP TLV format (IEEE 802.1AB-2016 §8.4.1)
+title: LLDP TLV format
+note: "Layout from IEEE 802.1AB-2016 §8.4.1."
 fields:
   - {name: TLV Type, short: Type, bits: 7, highlight: true, about: "Identifies the TLV (0 = End, 1 = Chassis ID, 2 = Port ID, 3 = TTL, 4–8 = optional)"}
   - {name: TLV Information String Length, short: Length, bits: 9, about: "Length of the value field in bytes (0–511)"}
@@ -568,6 +572,101 @@ choices:
     why: "PCs simply ignore LLDP or record it. The reason is what the frames reveal, not harm to the PC."
 ```
 
+## Seen in a running lab
+
+In `switching-lacp-lldp-lag`, sw2 is a Linux switch whose bond driver runs LACP against the SR
+Linux switch sw1. Once the bond is up, the kernel's bonding status file lists, for each member, the
+Actor and Partner fields from the LACPDU figures above: system priority, system MAC, key, port
+priority, port number and the state bits.
+
+```text
+sw2# cat /proc/net/bonding/bond0
+Bonding Mode: IEEE 802.3ad Dynamic link aggregation
+Transmit Hash Policy: layer2 (0)
+...
+802.3ad info
+LACP active: on
+LACP rate: fast
+...
+System priority: 65535
+System MAC address: 02:00:00:00:0b:21
+Active Aggregator Info:
+	Aggregator ID: 1
+	Number of ports: 2
+	Actor Key: 15
+	Partner Key: 32768
+	Partner Mac Address: 1a:d7:02:ff:00:00
+
+Slave Interface: eth1
+...
+Aggregator ID: 1
+...
+details actor lacp pdu:
+    system priority: 65535
+    system mac address: 02:00:00:00:0b:21
+    port key: 15
+    port priority: 255
+    port number: 1
+    port state: 63
+details partner lacp pdu:
+    system priority: 32768
+    system mac address: 1a:d7:02:ff:00:00
+    oper key: 32768
+    port priority: 32768
+    port number: 2
+    port state: 63
+...
+```
+
+The top block is the bond as a whole: `LACP rate: fast` (LACPDUs every second), and one aggregator
+(ID 1) holding both ports, with sw1 (`1a:d7:02:ff:00:00`) as its partner. Each member then shows the two
+halves of the LACPDU it exchanges. The actor is sw2 itself: system priority 65535 (Linux's default) and
+key 15, which Linux computes from the link's speed and duplex. The partner is sw1: priority 32768 and
+key 32768. sw2's `eth1` is sw1's port 2: the cables cross, which LACP doesn't mind, since it matches
+ports by system and key, not by number. Both state values are 63.
+
+Read each member's state value bit by bit with the state field of the Actor Information figure: a healthy fast, active,
+in-sync, collecting and distributing member has all of Activity, Timeout, Aggregation,
+Synchronization, Collecting and Distributing set, and Defaulted and Expired clear.
+
+In `switching-lacp-lldp-lldp`, the same two switches announce themselves with LLDP, and lldpd on
+sw2 shows what each port has heard:
+
+```text
+sw2# lldpcli show neighbors
+-------------------------------------------------------------------------------
+LLDP neighbors:
+-------------------------------------------------------------------------------
+Interface:    eth2, via: LLDP, RID: 1, Time: 0 day, 00:00:40
+  Chassis:
+    ChassisID:    mac 1a:e4:02:ff:00:00
+    SysName:      sw1
+    SysDescr:     SRLinux-v25.10.1-399-g90c1dbe35ef sw1 6.8.0-151-generic ...
+    Capability:   Router, on
+  Port:
+    PortID:       ifname ethernet-1/1
+    PortDescr:    sw2 eth2
+    TTL:          120
+-------------------------------------------------------------------------------
+Interface:    eth1, via: LLDP, RID: 1, Time: 0 day, 00:00:40
+  Chassis:
+    ChassisID:    mac 1a:e4:02:ff:00:00
+    SysName:      sw1
+    ...
+  Port:
+    PortID:       ifname ethernet-1/2
+    PortDescr:    sw2 eth1
+    TTL:          120
+-------------------------------------------------------------------------------
+```
+
+Each block is what one of sw2's ports heard. Both name the same chassis (`ChassisID`, sw1's MAC, and
+`SysName: sw1`), and `RID: 1` is lldpd's number for that neighbour, so sw2 knows both cables reach one
+switch. The `PortID` is sw1's port name at the far end of each cable: `eth1` lands on `ethernet-1/2` and
+`eth2` on `ethernet-1/1`, the crossed cabling the LACP output above implied. `PortDescr` is the
+description configured on sw1's port. `TTL: 120` tells sw2 to drop the entry if 120 seconds pass with no
+new LLDP frame from that port.
+
 ## Check your understanding
 
 1. Two switches are connected by two cables. `sw1` is configured for LACP **Passive**, and `sw2`
@@ -623,7 +722,7 @@ choices:
   `layer3+4` to spread eight UDP flows, and pulling a cable to check that no ping is lost.
 - `switching-lacp-lldp-lldp`: running `lldpd` to catch crossed cables inside a working LAG and
   correcting port descriptions.
-- `switching-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `switching-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 

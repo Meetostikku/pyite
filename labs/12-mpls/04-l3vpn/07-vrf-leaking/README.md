@@ -21,7 +21,7 @@ There are two ways to move routes between VRFs on a PE:
 
 | Mechanism | Scope | Requires MPLS / RD / RT? | How packets cross VRFs |
 |---|---|---|---|
-| **Local `import vrf`** | One router (`pe1`) only | No — pure local Border Gateway Protocol (BGP) table import | Kernel routes directly into the target VRF device (`dev shared` / `dev blue`) |
+| **Local `import vrf`** | One router (`pe1`) only | None you configure: a local Border Gateway Protocol (BGP) import; FRR derives an RD and RT internally | Kernel routes directly into the target VRF device (`dev shared` / `dev blue`) |
 | **RT-based VPNv4 leaking** | Across the entire MPLS backbone (`pe1`–`pe2`–`pe3`) | Yes — RD, export/import RTs, and VPN labels | Two-label MPLS stack across P routers (explored in `mpls-l3vpn-topologies-shared-services`) |
 
 ```mermaid
@@ -161,9 +161,123 @@ L>* 172.16.10.1/32 is directly connected, dum1, weight 1
 B>* 172.16.100.0/24 [20/0] is directly connected, shared (vrf shared), weight 1
 ```
 
+Ask the kernel which way it would send that ping. `ip route get` does one lookup, the same one the packet gets:
+
+```bash on:pe1
+ip route get vrf blue 172.16.100.1
+```
+
+```text
+172.16.100.1 dev shared table 201 src 172.16.10.1 uid 0
+    cache
+```
+
+Read it left to right: the lookup happened in `table 201` (VRF `blue`), and the answer is "out of device `shared`", the VRF device itself, not `dum0`. Handing a packet to a VRF device starts a second lookup in that VRF's table (`200`), which finds `172.16.100.1` on `dum0`. The card below walks one request and its reply through both tables.
+
+```show
+title: "One ping, two lookups in each direction"
+text: Simulated, after Task 1. All of it happens inside pe1; the two VRFs are drawn as separate boxes.
+simplifies: The two VRF tables and the two dummy interfaces are drawn as nodes; inside pe1 nothing crosses a wire, and the kernel's local delivery is folded into one hop.
+stage:
+  nodes:
+    dum1: {at: [60, 130], kind: host, label: "dum1 172.16.10.1"}
+    blue: {at: [330, 30], kind: router, label: "VRF blue · table 201"}
+    shared: {at: [330, 230], kind: router, label: "VRF shared · table 200"}
+    dum0: {at: [600, 130], kind: host, label: "dum0 172.16.100.1"}
+  links: [dum1-blue, blue-shared, shared-dum0]
+tables:
+  "table 201 (blue)":
+    columns: [prefix, route]
+    rows:
+      - [172.16.10.0/24, dev dum1]
+      - [172.16.100.0/24, dev shared (leaked)]
+      - [default, unreachable]
+  "table 200 (shared)":
+    columns: [prefix, route]
+    rows:
+      - [172.16.100.0/24, dev dum0]
+      - [172.16.10.0/24, dev blue (leaked)]
+      - [default, unreachable]
+simulate:
+  - caption: "The echo request starts in VRF blue. Table 201's best match for 172.16.100.1 is the leaked route, whose egress interface is the VRF device `shared`."
+    send:
+      - {path: [dum1, blue], label: "echo request", color: "#e8590c", pdu: {proto: ICMP echo request, Source IP: 172.16.10.1, Destination IP: 172.16.100.1, lookup: table 201}, tag: [lookup]}
+  - caption: "Sent into device `shared`, the packet is looked up again, now in table 200. 172.16.100.1 is pe1's own address on dum0, so it is delivered."
+    send:
+      - {path: [blue, shared, dum0], label: "echo request", color: "#e8590c", pdu: {proto: ICMP echo request, Source IP: 172.16.10.1, Destination IP: 172.16.100.1, lookup: table 200}, new: [lookup], tag: [lookup]}
+  - caption: "The reply starts in VRF shared. Table 200 needs a route back to 172.16.10.1: the mirror leak `172.16.10.0/24 dev blue` hands it to blue, where dum1 owns the address."
+    send:
+      - {path: [dum0, shared, blue, dum1], label: "echo reply", color: "#c2255c", pdu: {proto: ICMP echo reply, Source IP: 172.16.100.1, Destination IP: 172.16.10.1, lookup: "table 200, then 201"}, tag: [lookup]}
+  - caption: "Remove `import vrf blue` from VRF shared and the mirror route is gone. The request still arrives, but the reply's only match in table 200 is the unreachable default, so it dies there."
+    tables: {"table 200 (shared)": {del: [172.16.10.0/24]}}
+    send:
+      - {path: [dum0, shared, blue], label: "echo reply", color: "#c92a2a", drop: "unreachable default", pdu: {proto: ICMP echo reply, Source IP: 172.16.100.1, Destination IP: 172.16.10.1, lookup: table 200}, tag: [lookup]}
+```
+
+FRR builds this through its VPN machinery even though no VPN peer is involved. The FRR manual calls `import vrf` a "shortcut syntax" that leaks "using the VPN RIB as intermediary" (RIB: Routing Information Base, a BGP table), with the RD and RT derived automatically. You can see the intermediary in the lab:
+
+```on:pe1
+show bgp vrf blue ipv4 unicast 172.16.100.0/24
+show bgp ipv4 vpn
+```
+
+```text
+BGP routing table entry for 172.16.100.0/24, version 1
+Paths: (1 available, best #1, vrf blue)
+  Not advertised to any peer
+  Imported from 10.255.0.1:3:172.16.100.0/24
+  Local
+    0.0.0.0 from 0.0.0.0 (10.255.0.1) vrf shared(3) announce-nh-self
+      Origin incomplete, metric 0, weight 32768, valid, sourced, local, best (First path received)
+...
+Route Distinguisher: 10.255.0.1:3
+ *>  172.16.100.0/24  0.0.0.0@3<               0         32768 ?
+    UN=0.0.0.0 EC{10.255.0.1:3} label=VRF2VRF type=bgp, subtype=5
+Route Distinguisher: 10.255.0.1:4
+ *>  172.16.10.0/24   0.0.0.0@5<               0         32768 ?
+```
+
+- **`Imported from 10.255.0.1:3:172.16.100.0/24`**: the route came into `blue` from a VPN route with RD `10.255.0.1:3`, pe1's router ID plus a number FRR picked. Nobody configured that RD.
+- **`vrf shared(3)`** and **`0.0.0.0@3<`**: the next hop lives in VRF id 3 (`shared`); the table's legend reads `@NNN` as "nexthop's vrf id" and `<` as "announce-nh-self".
+- **`EC{10.255.0.1:3}`**: the auto-derived Route Target, and **`label=VRF2VRF`**: no MPLS label, because the route never leaves the router.
+- The numbers after the colon belong to this run of the lab: your RDs may differ.
+
+This is why the FRR 10.4 fold above holds: `import vrf` and explicit `import vpn`/`export vpn` share the same VPN table, and the CLI refuses to mix them in one VRF.
+
+**What if: leak one direction only.** Take the leak out of VRF `shared` and ping again:
+
+```on:pe1
+configure terminal
+router bgp 65000 vrf shared
+ address-family ipv4 unicast
+  no import vrf blue
+end
+```
+
+```bash on:pe1
+ip vrf exec blue ping -c2 -W1 -I 172.16.10.1 172.16.100.1
+ip route get vrf shared 172.16.10.1
+```
+
+```text
+2 packets transmitted, 0 received, 100% packet loss, time 1060ms
+
+RTNETLINK answers: Host is unreachable
+```
+
+`blue` still has its route to `172.16.100.0/24`, so the requests are delivered. The replies are not: table 200 has nothing for `172.16.10.1` except the `unreachable default` route. Every VRF in this lab gets that catch-all: the Linux VRF documentation ("Setup") recommends it as the VRF's default route, with a metric so high that any routing-protocol route overrides it. With nothing better in table 200, the reply is refused. Put the leak back before you go on, or the Task 1 checks fail:
+
+```on:pe1
+configure terminal
+router bgp 65000 vrf shared
+ address-family ipv4 unicast
+  import vrf blue
+end
+```
+
 ### What happened
 
-FRR's `import vrf` copied BGP routes directly between `pe1`'s local VRF Routing Information Bases (RIBs) and programmed cross-VRF kernel routes (`dev shared` / `dev blue`). No Route Distinguisher, Route Target or MPLS label ever left `pe1`, and no label is used to forward the packet. `ip vrf exec blue ping -I 172.16.10.1 172.16.100.1` succeeded with `0% packet loss` because both VRFs had symmetric leaked routes for each other's subnet.
+FRR's `import vrf` copied BGP routes between `pe1`'s local VRF RIBs, passing them through its own VPN table with an RD and RT it derived itself, and programmed cross-VRF kernel routes (`dev shared` / `dev blue`). None of that RD, RT or VPN route was advertised to any peer (`Not advertised to any peer`), and no label is used to forward the packet: each packet simply gets a second lookup in the other VRF's table. `ip vrf exec blue ping -I 172.16.10.1 172.16.100.1` succeeded with `0% packet loss` because both VRFs had symmetric leaked routes for each other's subnet.
 
 > **Think about it:** Local `import vrf` only works on one router (`pe1`). If a second branch of `blue` sits behind `pe2`, why do you need RT-based VPNv4 leaking (`mpls-l3vpn-topologies-shared-services`) instead?
 
@@ -171,12 +285,24 @@ FRR's `import vrf` copied BGP routes directly between `pe1`'s local VRF Routing 
 question: "What does local `import vrf` on pe1 need?"
 choices:
   - text: "A Route Distinguisher and Route Targets"
-    why: "import vrf works without either; it copies routes between local BGP tables directly."
-  - text: "Nothing beyond BGP on the one router: no RD, RT or MPLS label"
+    why: "You configure neither. FRR derives an RD and RT internally for its own VPN table, and they never leave pe1."
+  - text: "Nothing beyond BGP on the one router: no RD, RT or MPLS label for you to configure"
     correct: true
     why: "It is a local copy between VRFs on pe1; RT-based leaking is what you need across PEs."
   - text: "An LDP session between the VRFs"
     why: "LDP runs in the global table only; VRFs on one router don't need labels to reach each other."
+```
+
+```quiz
+question: "`ip route get vrf blue 172.16.100.1` answers `dev shared table 201`. What does pe1 do with the packet next?"
+choices:
+  - text: "Looks it up again in table 200, VRF shared's table, and finds 172.16.100.1 on dum0"
+    correct: true
+    why: "Sending a packet into a VRF device starts a second lookup in that VRF's table; that is the whole doorway."
+  - text: "Pushes an MPLS label and sends it to p1"
+    why: "No label is involved: the leaked route's next hop is the local VRF device, and FRR marks it VRF2VRF."
+  - text: "Drops it, because a route can't leave its own VRF"
+    why: "A route can't name another VRF's ordinary interface, but it can name the other VRF's device, which is exactly what import vrf installs."
 ```
 
 ```quiz
@@ -213,8 +339,8 @@ labctl check mpls-l3vpn-vrf-leaking
 
 ## Reference
 
-- [FRR 10.4 BGP VRF route leaking documentation](https://docs.frrouting.org/en/latest/bgp.html#bgp-vrf-route-leaking): `import vrf` and `import vrf route-map`
-- [Linux kernel VRF documentation](https://docs.kernel.org/networking/vrf.html): VRF devices, `l3mdev` rules, routes through another VRF's device
+- [FRR 10.4 BGP VRF route leaking documentation](https://docs.frrouting.org/en/latest/bgp.html#bgp-vrf-route-leaking): `import vrf` ("shortcut syntax", "using the VPN RIB as intermediary", RD and RT auto-derived) and `import vrf route-map`
+- [Linux kernel VRF documentation](https://docs.kernel.org/networking/vrf.html): VRF devices, the `l3mdev` rule at preference 1000, the `unreachable default metric 4278198272` route ("Setup"), `ip route get vrf`
 - [RFC 4364 §4.3.5](https://www.rfc-editor.org/rfc/rfc4364#section-4.3.5): Extranet / shared-services VPN topologies
 - [FRR BGP documentation, `import vrf`](https://docs.frrouting.org/en/latest/bgp.html#bgp-l3vpn): RD and RT auto-derived; not compatible with explicit `import vpn`/`export vpn` (What FRR copies)
 - [FRR source, bgpd/bgp_vty.c (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_vty.c): the "Please unconfigure vpn to vrf commands" error

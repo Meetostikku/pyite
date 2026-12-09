@@ -179,6 +179,71 @@ In `r1`'s `Neighbor capabilities`, the extended next hop is now negotiated for I
 
 `show bgp ipv4 unicast 192.168.1.0/24` on `r2` lists both next hops, as for IPv6: the global `2001:db8:0:1::` first, then the link-local one marked `(used)`.
 
+#### On the wire: the capability, the route and a packet
+
+Keep this card active and reset the session on `r1` (`clear bgp 2001:db8:0:1::1`), then send a ping from `r2` (`ping -c2 -I 10.255.0.2 192.168.1.10` in `r2`'s shell):
+
+```show
+title: BGP and IPv4 on the IPv6-only link
+text: Live. Keep this card active, reset the session on r1, then ping from r2. Expect two OPENs, the UPDATEs, then IPv4 echo requests on a link with no IPv4 subnet.
+live: {link: "r1:eth1", filter: "tcp port 179 or icmp", label: "r1–r2", color: "#2b8a3e"}
+```
+
+We captured this on `r1:eth1`. Both `OPEN` messages carry the capability as three 2-byte numbers, `0001 0001 0002`: NLRI Address Family Identifier (AFI) 1 (IPv4), NLRI Subsequent Address Family Identifier (SAFI) 1 (unicast), next-hop AFI 2 (IPv6). `tcpdump` 4.99 has no decoder for it:
+
+```text
+Option Capabilities Advertisement (2), length: 8
+  Extended Next Hop Encoding (5), length: 6
+    no decoder for Capability 5
+    0x0000:  0001 0001 0002
+```
+
+`r1`'s `UPDATE` for its IPv4 LAN has no `NEXT_HOP` attribute (type 3) at all. Everything is in `MP_REACH_NLRI`:
+
+```text
+Update Message (2), length: 89
+  Multi-Protocol Reach NLRI (14), length: 41, Flags [OE]:
+    AFI: IPv4 (1), SAFI: Unicast (1)
+    nexthop: 32.1.13.184, 0.0.0.1, 0.0.0.0, 0.0.0.0, 254.128.0.0, 0.0.0.0, 168.193.171.255, 254.35.203.102, nh-length: 32, no SNPA
+      192.168.1.0/24
+    0x0000:  0001 0120 2001 0db8 0000 0001 0000 0000
+    0x0010:  0000 0000 fe80 0000 0000 0000 a8c1 abff
+    0x0020:  fe23 cb66 0018 c0a8 01
+```
+
+The `nexthop` line looks broken because `tcpdump` prints the next hop in the address format of the AFI, IPv4, four bytes at a time. The hex shows what it really is: `2001:0db8:0000:0001::` (`32.1.13.184` is `20 01 0d b8`) and then `fe80::a8c1:abff:fe23:cb66`, `r1`'s link-local address. That is 32 bytes, the same global-plus-link-local pair RFC 2545 uses for IPv6 routes.
+
+```figure
+type: header
+title: r1's MP_REACH_NLRI value for 192.168.1.0/24 (41 bytes)
+fields:
+  - {name: AFI, bits: 16, value: 1, about: "IPv4: the family of the routes, not of the next hop"}
+  - {name: SAFI, bits: 8, value: 1, about: "Unicast"}
+  - {name: NH Length, bits: 8, value: 32, highlight: true, about: "Two IPv6 addresses; an IPv4 next hop would be 4"}
+  - {name: Global NH, bits: 128, value: "2001:db8:0:1::", highlight: true, about: "r1's address on the r1–r2 link"}
+  - {name: Link-local NH, bits: 128, value: "fe80::a8c1:abff:fe23:cb66", about: "r1's eth1 link-local; the one r2 installs"}
+  - {name: Reserved, bits: 8, value: 0, about: "Was the SNPA count; always 0"}
+  - {name: NLRI, bits: 32, value: "/24 192.168.1", about: "Prefix length byte 0x18, then the 3 bytes a /24 needs"}
+```
+
+The `UPDATE`'s 89 bytes: the 19-byte header, 2 + 2 length bytes, then 66 bytes of attributes: `MP_REACH_NLRI` 45 (a 4-byte attribute header because of the Extended Length flag, plus the 41 above), `ORIGIN` 4, `AS_PATH` 10 and `MED` 7. There are no prefixes after the attributes: the IPv4 route lives entirely inside `MP_REACH_NLRI`.
+
+In `r2`'s kernel the route has a next hop from the other address family:
+
+```text
+192.168.1.0/24 nhid 23 via inet6 fe80::a8c1:abff:fe23:cb66 dev eth1 proto bgp metric 20
+```
+
+And the ping from `r2` left as an ordinary IPv4 frame. It went to `r1`'s MAC address (`aa:c1:ab:23:cb:66`, from `r2`'s IPv6 neighbour table), with EtherType `0x0800` and an IPv4 header (`45 00 ...`) straight after the Ethernet header:
+
+```text
+aa:c1:ab:6c:73:b3 > aa:c1:ab:23:cb:66, ethertype IPv4 (0x0800), length 98:
+  10.255.0.2 > 192.168.1.10: ICMP echo request, id 3188, seq 1, length 64
+  0x0000:  4500 0054 fcf6 4000 4001 70ff 0aff 0002
+```
+
+No replies came back: `r1` has no route to `r2`'s loopback `10.255.0.2`, because nothing in this lab advertises it. The request crossing the link is what matters here.
+
 Step through the messages that produced that entry:
 
 ```show
@@ -295,3 +360,4 @@ labctl check bgp-ipv6-mpbgp-extended-nexthop-frr
 - [RFC 2545 §3](https://www.rfc-editor.org/rfc/rfc2545#section-3): IPv6 global and link-local next hops
 - [RFC 8950 §4](https://www.rfc-editor.org/rfc/rfc8950#section-4): Extended Next Hop capability
 - [FRR BGP documentation](https://docs.frrouting.org/en/latest/bgp.html) and [FRR route-map documentation, `set ipv6 next-hop prefer-global`](https://docs.frrouting.org/en/latest/routemap.html): link-local installed by default, route-map override
+- Live output from this lab (Dec 2026): both `OPEN` capabilities, `r1`'s IPv4 `UPDATE` with hex, `r2`'s kernel route and the IPv4 echo request captured on `r1:eth1`

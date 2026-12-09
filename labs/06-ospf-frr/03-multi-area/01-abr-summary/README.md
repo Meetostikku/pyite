@@ -66,7 +66,8 @@ simulate:
 
 ```figure
 type: header
-title: Type 3 Summary-LSA body (RFC 2328 Appendix A.4.3), for 172.16.1.0/24 advertised by r3
+title: Type 3 Summary-LSA body, for 172.16.1.0/24 advertised by r3
+note: "Layout from RFC 2328 Appendix A.4.3."
 fields:
   - {name: Network Mask, bits: 32, value: "255.255.255.0", about: "Mask of the destination prefix; the prefix itself is the Link State ID in the LSA header"}
   - {name: TOS, bits: 8, value: 0, about: "Type of Service; always 0 in practice"}

@@ -318,6 +318,33 @@ fc00:0:2::/48 nhid 28 encap seg6local action End flavors next-csid lblen 32 nfle
 
 `r2`'s `uN` route is a **`/48`** (not a `/128`) because the bottom 80 bits of the incoming packet's IPv6 destination carry the **remaining** uSIDs (`0003:0005:fe06::`). A `/128` match would fail on `fc00:0:2:3:5:fe06::`, whereas `/48` matches *any* uSID carrier whose active 16-bit slot is `0002`, triggers `flavors next-csid lblen 32 nflen 16`, shifts the address left by 16 bits, and forwards on.
 
+**What IS-IS now carries (measured).** Read on `r1`, `show isis database detail r2.00-00` grew from 168 to 286 bytes once `r2`'s new Link State PDU (LSP) arrived (sequence `0x00000003`). It now holds `SRv6 Locator: fc00:0:2::/48 (Metric: 0)` with an End SID sub-TLV, `Endpoint Behavior: uN, SID value: fc00:0:2::`, and the structure `Locator Block length: 32, Locator Node length: 16, Function length: 16, Argument length: 0`. The same `/48` also appears as an ordinary `IPv6 Reachability: fc00:0:2::/48 (Metric: 0)` entry (TLV 236), as RFC 9352 §5 recommends so that routers without SRv6 still route toward it.
+
+There is also something Task 1 didn't ask for: two `SRv6 End.X SID` entries, `fc00:0:2:e000::` and `fc00:0:2:e001::`, behavior `uA`. FRR gave each of `r2`'s two IS-IS adjacencies a micro-adjacency SID (End.X with NEXT-C-SID: "leave through this particular link"), numbered from the Local ID Block that starts at `0xE000`. Every router does this for its own adjacencies and installs them as `/64` routes on itself; on `r1`, `ip -6 route` lists its own `fc00:0:1:e000::/64 ... action End.X nh6 fe80::… flavors next-csid lblen 32 nflen 16 dev eth2` and the same for `e001` on `eth1`.
+
+Meanwhile `r1` installs `r2`'s locator as a plain route, `fc00:0:2::/48 nhid 25 via fe80::a8c1:abff:fe91:7573 dev eth1 proto isis metric 20`: no `seg6local`, exactly the RFC 9352 §5 rule.
+
+**The shift on the wire (measured).** No router sends traffic to a uSID carrier yet; the next lab builds that. To watch the shift now, we added a temporary route on `r1` for `h2` alone, `ip -6 route add 2001:db8:2::10/128 encap seg6 mode encap.red segs fc00:0:2:3:5:: dev eth1` (`encap.red` omits the SRH when there is a single segment), pinged `h2` from `h1`, captured one echo on four links, and deleted the route again:
+
+| Captured on | Outer destination | Outer Hop Limit | Outer next header |
+|---|---|---|---|
+| `r1` `eth1` (leaving `r1`) | `fc00:0:2:3:5::` | 63 | 41 (IPv6), no SRH |
+| `r2` `eth2` (leaving `r2`) | `fc00:0:3:5::` | 62 | 41 |
+| `r3` `eth2` (leaving `r3`) | `fc00:0:5::` | 61 | 41 |
+| `r5` `eth1` (arriving) | `fc00:0:5::` | 61 | 41 |
+
+Each owner of the active uSID shifted it away and decremented the Hop Limit; the outer source stayed `2001:db8:ffff::1` and the payload length stayed 104 bytes (the 40-byte inner header plus the 64-byte echo). The packet also took the north path, although `h2`'s ordinary route on `r1` goes south through `r4` (metric 10 against 30): the carrier, not the Interior Gateway Protocol (IGP) route, chose the path. At `r5` the carrier ends with nothing after `0005`; no function there decapsulates it yet, so the echo went no further. The next lab adds the `fe06` decapsulation uSID.
+
+```show
+title: r2's locator LSP reaching r1
+text: Live. Keep this card active while you configure Task 1; r2's LSP with Locator TLV 27 and its uA SIDs crosses here, along with Hellos and CSNPs.
+live:
+  link: r1:eth1
+  filter: isis
+  label: IS-IS
+  color: "#1971c2"
+```
+
 ```quiz
 question: "A packet with destination fc00:0:2:3:5:fe06:: leaves r2. What is its new destination address?"
 choices:
@@ -381,4 +408,5 @@ labctl check srv6-usid-f3216-locator
 - [FRRouting 10.4 Zebra SRv6 uSID Documentation](https://docs.frrouting.org/en/latest/zebra.html#segment-routing-ipv6): `format usid-f3216` and `behavior usid`
 - [FRR 10.4 source, `isisd/isis_srv6.c`](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_srv6.c): SID Structure lengths copied from the locator
 - [FRRouting 10.4 GIB default, `zebra/zebra_srv6.h`](https://github.com/FRRouting/frr/blob/stable/10.4/zebra/zebra_srv6.h): `usid-f3216` Local ID Block starts at `0xE000`
-- [ip-route(8)](https://github.com/iproute2/iproute2/blob/main/man/man8/ip-route.8.in): `seg6local action End flavors next-csid lblen nflen` and their defaults
+- [ip-route(8)](https://github.com/iproute2/iproute2/blob/main/man/man8/ip-route.8.in): `seg6local action End flavors next-csid lblen nflen` and their defaults; `encap seg6 mode encap.red`
+- Live output from this lab (FRR 10.4.1, Linux 6.8): `show isis database detail r2.00-00` on `r1` before and after Task 1, `ip -6 route` on `r1` and `r2`, and captures of one echo on `r1`, `r2`, `r3` and `r5` with a temporary `encap.red` route on `r1`

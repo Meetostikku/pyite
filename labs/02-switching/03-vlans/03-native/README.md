@@ -23,6 +23,36 @@ a 4-byte tag: the **native VLAN** (in Institute of Electrical and Electronics En
 exists for backward compatibility with older devices (such as hubs or legacy management tools)
 that transmit untagged frames. By default on almost every switch, **VLAN 1** is the native VLAN.
 
+**What the tag looks like.** The 4-byte tag sits between the source Media Access Control (MAC) address and the
+EtherType. Its first two bytes, the Tag Protocol Identifier (TPID), are `0x8100`, the value that
+says "a VLAN tag follows". The next two bytes, the Tag Control Information, hold a 3-bit priority
+(Priority Code Point, PCP, 0 to 7), a 1-bit Drop Eligible Indicator (DEI, the Canonical Format Indicator
+bit before 802.1Q-2011) and the 12-bit VLAN ID. This is pc2's Address Resolution Protocol (ARP) request on the trunk, as we captured it in
+this lab:
+
+```text
+02:00:00:00:00:12 > ff:ff:ff:ff:ff:ff, ethertype 802.1Q (0x8100), length 46: vlan 20, p 0, ethertype ARP (0x0806)
+0x0000:  ffff ffff ffff 0200 0000 0012 8100 0014
+0x0010:  0806 0001 0800 0604 0001 0200 0000 0012
+```
+
+```figure
+type: header
+title: The 802.1Q tag in pc2's ARP request (bytes 12-15 of the frame)
+fields:
+  - {name: TPID, bits: 16, value: "0x8100", about: "Where the EtherType would be: 'a VLAN tag follows'"}
+  - {name: PCP, bits: 3, value: 0, about: "Priority 0 to 7; tcpdump prints it as p 0"}
+  - {name: DEI, bits: 1, value: 0, about: "Drop Eligible Indicator"}
+  - {name: VID, bits: 12, value: 20, highlight: true, about: "0x014 = VLAN 20, Engineering"}
+  - {name: EtherType, bits: 16, value: "0x0806", about: "The real payload type, ARP, pushed 4 bytes later"}
+```
+
+The frame is 4 bytes longer than the untagged ARP frame (46 against 42 bytes; `tcpdump` counts
+without the frame check sequence, and these virtual links don't pad short frames to the 60-byte
+Ethernet minimum). An untagged frame has nothing between the source MAC and `0806`, so nothing
+names its VLAN: the receiving port supplies one, its PVID. The Linux kernel documents the bridge
+default PVID as the "VLAN ID applied to untagged and priority-tagged incoming packets".
+
 **Why both ends must agree.** Because an untagged frame carries no VLAN Identifier (VID) on the
 wire, the receiving switch has no way to know which VLAN the sender meant — it blindly assigns
 every incoming untagged frame to its *own* local PVID. If `sw2` treats VLAN 20 as native (sending
@@ -105,8 +135,36 @@ sequenceDiagram
   Note over sw1: pc2 is in VLAN 20
 ```
 
+We ran this with a capture on `sw1:eth3`. The bytes show the difference: the request has
+`8100 0014` after the source MAC, the reply goes straight to the ARP EtherType.
+
+```text
+request: ffff ffff ffff 0200 0000 0012 8100 0014 0806 ...
+reply:   0200 0000 0012 0200 0000 0014 0806 0001 ...
+```
+
+sw2's port list explains why. Adding VLAN 20 with `pvid untagged` moved the PVID from VLAN 1 to
+VLAN 20, but VLAN 1 is still a member and still `Egress Untagged`, so sw2's trunk now sends two
+VLANs untagged:
+
+```text
+port              vlan-id
+eth3              1 Egress Untagged
+                  10
+                  20 PVID Egress Untagged
+```
+
+To watch it yourself, keep this card active and run the Engineering ping again:
+
+```show
+title: ARP on the sw1–sw2 trunk
+text: Live. Keep this card active, then run pc2 pings pc4. With VLAN 20 native on sw2 only, expect the request with vlan 20 and the reply with no 802.1Q tag.
+live: {link: "sw1:eth3", filter: "arp", label: "sw1–sw2 trunk", color: "#e8590c"}
+```
+
 sw2 sends VLAN 20 untagged, because that's its native VLAN. sw1 files the untagged frame in *its*
-native VLAN, 1: its MAC table shows pc4 in **VLAN 1**, and the reply never reaches pc2, so pc2 asks
+native VLAN, 1: its MAC table shows pc4 in **VLAN 1** (`bridge fdb show br br0` on sw1 lists
+`02:00:00:00:00:14 dev eth3 vlan 1`, next to `02:00:00:00:00:12 dev eth2 vlan 20`), and the reply never reaches pc2, so pc2 asks
 again and the ping never starts. Engineering
 traffic has landed in the wrong local area network (LAN), a leak between VLANs that nobody configured.
 
@@ -140,6 +198,12 @@ Put VLAN 20 back to tagged before you go on:
 ```bash on:sw2
 bridge vlan add dev eth3 vid 20
 ```
+
+That makes VLAN 20 tagged again, but it doesn't give VLAN 1 its PVID back. When we ran it,
+`bridge vlan show dev eth3` on sw2 showed `1 Egress Untagged` with no `PVID` anywhere on the port.
+A port without a PVID doesn't accept untagged frames at all (the kernel documentation says the same
+of a bridge whose default PVID is 0), so sw2 now drops what sw1 sends untagged in VLAN 1. The
+tagged departments don't notice. Task 1 sets a PVID on both ends.
 
 ### An unused native VLAN
 
@@ -186,7 +250,19 @@ Run both ping tests again.
 
 ### What happened
 
-Both pings still work: all user traffic crosses the trunk tagged. Only one VLAN can be a port's PVID,
+Both pings still work: all user traffic crosses the trunk tagged. We captured the Engineering
+ping's ARP exchange on `sw1:eth3` after Task 1: both the request and the reply are now
+`ethertype 802.1Q (0x8100), length 46: vlan 20`, and sw1's MAC table lists pc4 in VLAN 20
+(`02:00:00:00:00:14 dev eth3 vlan 20`). The VLAN 1 entries learned during the mismatch were gone
+as soon as VLAN 1 was removed from the port. sw1's trunk port now reads:
+
+```text
+port              vlan-id
+eth3              10
+                  20
+                  99 PVID Egress Untagged
+```
+ Only one VLAN can be a port's PVID,
 so adding 99 as PVID took that role from VLAN 1, and removing VLAN 1 took it off the trunk. If one
 end were still on VLAN 1 by mistake, nothing would break now.
 
@@ -248,7 +324,7 @@ counter, no state change. Real networks add a cross-check, because the mistake i
   turning a silent leak into a visible outage.
 
 **Tagging the native VLAN too.** Many vendors can tag every VLAN on a trunk, native included (on
-Cisco IOS, `vlan dot1q tag native`), and drop untagged data frames that arrive. That kills double tagging outright, because the first switch
+Cisco IOS (Internetwork Operating System), `vlan dot1q tag native`), and drop untagged data frames that arrive. That kills double tagging outright, because the first switch
 never strips a tag. What breaks: anything that sends untagged frames onto the trunk on purpose, such
 as a server's management port or an IP phone's PC passthrough expecting an untagged data VLAN.
 
@@ -287,7 +363,9 @@ labctl check switching-vlans-native
 - [IEEE 802.1Q-2022](https://standards.ieee.org/ieee/802.1Q/10323/): PVID and untagged frames on a
   VLAN-aware bridge
 - [bridge(8)](https://man7.org/linux/man-pages/man8/bridge.8.html): `pvid` and `untagged`
-- [Wireshark: VLAN](https://wiki.wireshark.org/VLAN): reading 802.1Q tags in a capture
+- [Wireshark: VLAN](https://wiki.wireshark.org/VLAN): reading 802.1Q tags in a capture; tag layout (TPID 0x8100, 3-bit priority, CFI/DEI, 12-bit ID)
+- [Linux kernel: Ethernet Bridging, Bridge netlink attributes](https://docs.kernel.org/networking/bridge.html): `IFLA_BR_VLAN_DEFAULT_PVID` ("applied to untagged and priority-tagged incoming packets"; 0 means ports "will not accept VLAN-untagged traffic")
+- Live output from this lab (Dec 2026): ARP frames with hex captured on `sw1:eth3` during the mismatch and after Task 1, `bridge vlan show` and `bridge fdb show` on both switches
 - [lldpd `src/daemon/lldp-tlv.h`](https://github.com/lldpd/lldpd/blob/master/src/daemon/lldp-tlv.h): IEEE 802.1 organisation TLV, subtype 1 Port VLAN ID (Going deeper: noticing a mismatch)
 - [Cisco: Spanning Tree PVID- and Type-Inconsistencies](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/24063-pvid-inconsistency-24063.html): PVST+ PVID TLV and the PVID-inconsistent state (Going deeper: noticing a mismatch)
 - [VLAN hopping](https://en.wikipedia.org/wiki/VLAN_hopping): `vlan dot1q tag native` against double tagging (Going deeper: noticing a mismatch)

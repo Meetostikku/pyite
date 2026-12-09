@@ -20,7 +20,7 @@ All Layer 1 and Layer 2 links are up and every directly connected pair of router
 
 ## Concepts for this lab
 
-This capstone draws on every OSPF mechanism taught in `ospf-reading-adjacencies-and-network-types`, `ospf-reading-lsas-lsdb-and-spf`, and `ospf-reading-areas-external-and-stubs`. Rather than guessing at configuration lines, isolate every incident using OSPF's **four-stage pipeline** — checking each stage in order from the wire up to the Forwarding Information Base (FIB).
+This final lab draws on every OSPF mechanism taught in `ospf-reading-adjacencies-and-network-types`, `ospf-reading-lsas-lsdb-and-spf`, and `ospf-reading-areas-external-and-stubs`. Rather than guessing at configuration lines, isolate every incident using OSPF's **four-stage pipeline** — checking each stage in order from the wire up to the Forwarding Information Base (FIB).
 
 ### Why OSPF troubleshooting is a four-stage funnel
 
@@ -45,7 +45,7 @@ In a multi-area OSPF domain, Area `0.0.0.0` (the backbone) is the central hub co
 
 ## Before you start
 
-Finish the `ospf-adjacencies-frr` through `ospf-convergence-frr` series (`ospf-adjacencies-hellos-frr` through `ospf-convergence-graceful-restart-frr`); this capstone pulls together OSPF neighbor formation, LSDB inspection, multi-area summaries, and area design on FRR.
+Finish the `ospf-adjacencies-frr` through `ospf-convergence-frr` series (`ospf-adjacencies-hellos-frr` through `ospf-convergence-graceful-restart-frr`); this final lab pulls together OSPF neighbor formation, LSDB inspection, multi-area summaries, and area design on FRR.
 
 ## Diagnostic method
 

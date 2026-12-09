@@ -41,7 +41,7 @@ simulate:
     tables: {"r2's copy of r1.00-00": {set: [[Remaining Lifetime, "if 0: purged, routes lost"]]}}
 ```
 
-**Purges, ZeroAgeLifetime, and RFC 6232 POI (Type-Length-Value, TLV 13).** When a router withdraws an LSP early (for example, after a pseudonode handover or interface removal) or an LSP's countdown expires, it floods a **purge** — just the LSP header with `Remaining Lifetime = 0` and `Checksum = 0`. Every neighbor retains that zero-lifetime header for **`ZeroAgeLifetime` (`60 s`)** before deleting it from the Link-State Database (LSDB), preventing stale copies still in flight from reinstalling the dead LSP.
+**Purges, ZeroAgeLifetime, and RFC 6232 POI (Type-Length-Value, TLV 13).** When a router withdraws an LSP early (for example, after a pseudonode handover or interface removal) or an LSP's countdown expires, it floods a **purge** — just the LSP header with `Remaining Lifetime = 0` and no TLVs (with POI, TLV 13 and the hostname). SR Linux shows and re-floods purges with checksum `0`; FRR writes a computed checksum. Every neighbor retains that zero-lifetime header for **`ZeroAgeLifetime` (`60 s`)** before deleting it from the Link-State Database (LSDB), preventing stale copies still in flight from reinstalling the dead LSP. SR Linux 25.10 holds a received purge longer: in `isis-broadcast-dis-dis-election-preemption` it counted a purged pseudonode down from about 1,200 s, while FRR dropped it after 60 s.
 
 Historically, ISO 10589 purges never identified who sent them: if a buggy or compromised router purged *another* router's LSP, the entire domain dropped routes while logs showed no culprit. **RFC 6232 §3** closed that gap with **TLV 13 (*Purge Originator Identification, POI*)**, stamping the purging router's 6-byte System ID (and optionally the forwarding neighbor's System ID) onto every `Remaining Lifetime = 0` purge.
 
@@ -58,7 +58,7 @@ tables:
       - [without POI, "-", "-"]
       - [with POI, "-", "-"]
 simulate:
-  - caption: Without POI, the purge is just r4.00-00's header with Remaining Lifetime 0 and Checksum 0. r1 drops r4's routes and holds the header for 60 s, but nothing in the frame says that r3 sent it.
+  - caption: Without POI, the purge is just r4.00-00's header with Remaining Lifetime 0 and no TLVs. r1 drops r4's routes and keeps the purged header, but nothing in the frame says that r3 sent it.
     send: [{from: r3, to: r1, label: "purge r4.00-00", color: "#c92a2a", pdu: {proto: IS-IS L2 LSP, LSP ID: r4.00-00, Lifetime: 0 s, Checksum: "0", TLVs: none}, tag: [LSP ID, Lifetime]}]
     tables: {"What r1 can tell from the purge": {set: [[without POI, r4.00-00, unknown]]}}
   - caption: With POI enabled (poi-tlv on SR Linux, purge-originator on FRR), the purge carries TLV 13 with r3's System ID, and r1 floods it on toward r2 unchanged. (A router that relays a purge without TLV 13 adds one with its own System ID and the neighbor it came through.)
@@ -74,7 +74,8 @@ simulate:
 
 ```figure
 type: header
-title: "TLV 13 Purge Originator Identification (RFC 6232 §3)"
+title: "TLV 13 Purge Originator Identification"
+note: "Layout from RFC 6232 §3."
 fields:
   - {name: "Type", bits: 8, value: "13"}
   - {name: "Length", bits: 8, about: "Bytes of value that follow: 7 with one System ID, 13 with two"}
@@ -124,7 +125,7 @@ per router, which is why the change matters most on very large flat Level 2 doma
 flowchart LR
   O["Originate LSP<br/>Lifetime = 3600 s"] -->|"counts down 1800 s"| R["Refresh LSP<br/>Seq++, reset to 3600 s"]
   R -->|"normal operation"| O
-  O -->|"explicit withdrawal"| P["Flood Purge<br/>Lifetime=0, Checksum=0<br/>+ TLV 13 (POI)"]
+  O -->|"explicit withdrawal"| P["Flood Purge<br/>Lifetime=0<br/>+ TLV 13 (POI)"]
   P -->|"60 s ZeroAgeLifetime"| D["Delete from LSDB"]
 ```
 
@@ -221,6 +222,29 @@ simulate:
     send: [{from: r1, to: r2, label: "LSP r1 refresh", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r1.00-00, Sequence: +1, Lifetime: 3600 s}, new: [Sequence]}]
 ```
 
+#### Measured: Task 1 in this lab
+
+Before Task 1, `r1`'s summary read `LSP Lifetime 1200` and `LSP Refresh 600`, and every `Holdtime` in `r2`'s database sat a little under `1200`. After Task 1 all four routers regenerated their own LSPs with a new sequence number, and `r2`'s database looked like this a few seconds later:
+
+```text
+LSP ID                  PduLen  SeqNumber   Chksum  Holdtime  ATT/P/OL
+r1.00-00                  146   0x0000000f  0x335b    3594    0/0/0
+r2.00-00             *    112   0x00000006  0x293e    3441    0/0/1
+r3.00-00                  134   0x00000013  0xe791    3593    0/0/0
+r4.00-00                  120   0x00000007  0x7550    3358    0/0/0
+```
+
+The two vendors start the countdown differently:
+
+| Router | Starts its own LSP at | Why |
+|---|---|---|
+| `r1`, `r3` (SR Linux) | exactly `3600` | the configured `lsp-lifetime` |
+| `r2`, `r4` (FRR) | between `3420` and `3600` | `lsp_rem_lifetime()` subtracts a random jitter of up to 5% (`MAX_AGE_JITTER`) so that LSPs do not all expire together |
+
+So an FRR `Holdtime` a little below the SR Linux ones is normal, not a sign of a lost refresh.
+
+**A side effect on SR Linux.** On SR Linux 25.10.1, committing a new `timers lsp-lifetime` reset every IS-IS adjacency on that router. In one run the commit on `r1` finished at 23:28:24.90 and both of `r1`'s adjacencies show `Last transition` 23:28:24.900Z. `r2` (FRR) saw it too: `show isis neighbor detail` reported the `r1` adjacency's last flap 10 s before, while its adjacency to `r4` was untouched. Committing only `lsp-refresh interval` or `poi-tlv` did not reset anything. While `r3` (on the `h1` to `h2` path) took the same lifetime change, a ping from `h1` to `h2` every 50 ms got 160 replies out of 200, about 2 s of loss while the routes were recomputed. We did not find this documented by Nokia; it is what this lab shows. On a production SR Linux network, change `lsp-lifetime` in a maintenance window. On FRR, `max-lsp-lifetime` did not reset `r2`'s or `r4`'s adjacencies.
+
 ```quiz
 question: "Why must lsp-refresh-interval stay well below max-lsp-lifetime?"
 choices:
@@ -271,7 +295,7 @@ Then continue with **Next lab ▶**.
 
 - Without RFC 6232 POI and cryptographic authentication, any compromised router can forge a `Remaining Lifetime = 0` purge for another router's LSP, briefly tearing down that router's routes across the entire domain while leaving no trace of who sent the purge.
 - Setting `lsp-refresh-interval` close to or above `max-lsp-lifetime` causes legitimate LSPs to expire out of neighbors' LSDBs before refresh arrives, triggering periodic domain-wide outages.
-- Notice it: `show isis database` shows `Chksum 0x0000` purges for active routers, or `show isis database detail` / captures reveal TLV 13 naming an unexpected purge originator.
+- Notice it: `show isis database` lists a purged copy (`Holdtime` 0) of an active router's LSP, or `show isis database detail` / captures reveal TLV 13 naming an unexpected purge originator. Do not rely on `Chksum 0x0000` alone: FRR recomputes the checksum when it packs a purge, so FRR purges carry a non-zero checksum.
 - Stop it: enable RFC 6232 POI across all routers, keep `lsp-refresh` at half of `lsp-lifetime`, and authenticate all LSPs (RFC 5304).
 
 ## Further consideration
@@ -286,8 +310,10 @@ Then continue with **Next lab ▶**.
 - [Nokia SR Linux 25.10 IS-IS Configuration Guide](https://documentation.nokia.com/srlinux/): `poi-tlv`, `lsp-lifetime`, and `lsp-refresh`
 - [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): `max-lsp-lifetime`, `lsp-refresh-interval`, and `purge-originator`
 - [RFC 6233](https://www.rfc-editor.org/rfc/rfc6233): POI and hostname TLVs allowed in authenticated purges
-- [FRR isisd source, isis_lsp.c `lsp_purge()`](https://github.com/FRRouting/frr/blob/master/isisd/isis_lsp.c): FRR purges by clearing the LSP body and setting Remaining Lifetime and Checksum to 0
+- [FRR isisd source, isis_lsp.c `lsp_purge()`](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_lsp.c): FRR purges by clearing the LSP body and setting Remaining Lifetime to 0 (adding POI and hostname TLVs when `purge-originator` is on); `lsp_pack_pdu()` then computes a fresh checksum, so FRR purges carry a non-zero checksum
 - [Nokia SR Linux 25.7 Routing Protocols Guide: IS-IS](https://documentation.nokia.com/srlinux/25-7/books/routing-protocols/is-is.html): SR Linux defaults LSP lifetime 1200 s, LSP refresh 600 s with half-lifetime
+- [FRR isisd source, isis_lsp.c `lsp_rem_lifetime()`](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_lsp.c) and [isis_misc.c `isis_jitter()`](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_misc.c): FRR starts its own LSPs up to `MAX_AGE_JITTER` (5%) below `max-lsp-lifetime`; `lsp_pack_pdu()` recomputes the checksum, so purges are not zero-checksum
+- Live output from this lab (Dec 2026): `r2`'s `show isis database` before and after Task 1, SR Linux `show network-instance default protocols isis adjacency` and FRR `show isis neighbor detail` around an `lsp-lifetime` commit, and a 50 ms ping from `h1` to `h2` during the change on `r3`
 - [FRR isisd source, isis_constants.h](https://github.com/FRRouting/frr/blob/master/isisd/isis_constants.h): FRR defaults: MaxAge 1200 s, ZeroAgeLifetime 60 s, LSP refresh 900 s
 - [FRR 10.4.1 frr-isisd.yang](https://github.com/FRRouting/frr/blob/frr-10.4.1/yang/frr-isisd.yang): defaults: Hello padding `always`, LSP refresh 900 s, max-lsp-lifetime 1200 s and at least refresh + 300 s, lsp-gen-interval 30 s, spf-interval 1 s
 - [SR Linux 25.10.1 YANG, srl_nokia-isis.yang](https://github.com/nokia/srlinux-yang-models/blob/v25.10.1/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-isis.yang): defaults: Hello interval 9 s (3 s while DIS), multiplier 3, route preference L1/L2 internal 15/18 and external 160/165, LSP refresh = half the 1200 s lifetime (600 s), Hello padding disabled

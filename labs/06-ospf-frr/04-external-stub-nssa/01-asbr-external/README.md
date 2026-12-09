@@ -58,7 +58,8 @@ flowchart LR
 
 ```figure
 type: header
-title: Type 5 AS-External LSA body (RFC 2328 Appendix A.4.5), after the 20-byte LSA header
+title: Type 5 AS-External LSA body, after the 20-byte LSA header
+note: "Layout from RFC 2328 Appendix A.4.5."
 fields:
   - {name: Network Mask, bits: 32, about: "Mask of the external destination"}
   - {name: E, bits: 1, highlight: true, about: "External metric type: 1 means E2 (cost outside OSPF only), 0 means E1"}

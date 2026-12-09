@@ -16,6 +16,10 @@ const views = () => V.lab.views || [];
 const viewHas = k => views().some(v => v === k || (v && typeof v === "object" && k in v));
 const hasLevers = () => viewHas("conditions") || viewHas("runs");
 const has = () => hasLevers() || viewHas("timeline");
+// what the ladder mode draws: every TCP connection, or a protocol's exchanges (viewer-ladder.js)
+const ladderOf = () => { const v = views().find(v => v === "timeline" || (v && typeof v === "object" && "timeline" in v)); if (!v) return "";
+  const p = v === "timeline" ? ["tcp"] : [].concat(v.timeline ?? "tcp");
+  return p.includes("tcp") ? "every TCP connection" : `every ${p.map(x => x.toUpperCase()).join(", ")} exchange`; };
 const trouble = () => !!(V.lab && V.lab.troubleshooting);   // core.is_troubleshooting (#73)
 
 // ---------------------------------------------------------------- the tab
@@ -24,7 +28,7 @@ EXT.boot.push(() => {
   const M = $("#vMain");
   M.classList.add("views");
   M.insertAdjacentHTML("afterbegin", `<nav class="vviews" id="vViews">
-    <button data-v="runs" title="Levers, runs and their results${viewHas("timeline") ? ", and every TCP connection as a ladder" : ""}">Experiments</button>
+    <button data-v="runs" title="${esc(hasLevers() ? `Levers, runs and their results${ladderOf() ? `, and ${ladderOf()} as a ladder` : ""}` : `${ladderOf()[0].toUpperCase()}${ladderOf().slice(1)} as a ladder`)}">Experiments</button>
     <button data-v="path" title="The map, and a flow followed hop by hop">Packet walk</button>
     <span class="spacer"></span><button id="vSideBtn" class="cv-side" title="Start-up, flows and history: the Packet walk tab's sidebar">Sidebar ›</button></nav>`);
   M.insertAdjacentHTML("beforeend", `<div id="vRuns" hidden><div id="rvStrip"></div><div id="rvBody"></div></div>`);
@@ -58,6 +62,8 @@ async function loadLevers() {
   try { R.lev = await api(`/labs/${LID()}/levers`); RUNS.levers = R.lev; }
   catch (e) { R.lev = {error: e.message, levers: []}; }
   strip();
+  // the empty state's words depend on the workload (#221): draw it again once the levers are known
+  if (!(RUNS.results || []).length) RUNS.rerender();
 }
 const levVal = l => R.want[l.id] !== undefined ? R.want[l.id] : l.value;
 const fmtNum = v => v == null ? "–" : Math.abs(v) >= 100 ? String(Math.round(v)) : String(+(+v).toFixed(2));
@@ -80,8 +86,8 @@ function strip() {
   if (!L) { S.innerHTML = `<div class="rv-strip"><span class="muted">Reading the levers…</span></div>`; return; }
   if (L.error) { S.innerHTML = `<div class="rv-strip"><span class="muted">Levers: ${esc(L.error)}</span></div>`; return; }
   const run = L.run, running = V.startup ? V.startup.running : !!V.lab.running;
-  const j = R.job, prog = j && (j.state === "applying" || j.state === "running")
-    ? `<span class="rv-prog"><span style="width:${Math.min(100, Math.round(100 * (j.elapsed || 0) / (j.seconds || 10)))}%"></span></span>` : "";
+  const j = R.job, settling = j && j.settling != null, prog = j && (j.state === "applying" || j.state === "running")
+    ? `<span class="rv-prog${settling ? " wait" : ""}" title="${settling ? "Waiting for the network to settle before the fault (at most " + j.settle_max + " s)" : ""}"><span style="width:${Math.min(100, Math.round(100 * (settling ? j.settling / (j.settle_max || 90) : (j.elapsed || 0) / (j.seconds || 10))))}%"></span></span>` : "";
   S.innerHTML = `<div class="rv-strip">
       ${L.levers.map(leverHtml).join("")}
       <span class="rv-btns">
@@ -135,7 +141,9 @@ async function pollJob() {
   R.job = d.job;
   const j = d.job || {};
   if (j.state === "applying" || j.state === "running") {
-    R.msg = j.state === "applying" ? "applying the levers…" : j.note ? `${j.note}${j.t0 ? ` · ${Math.round(j.elapsed || 0)} s` : ""}`
+    R.msg = j.state === "applying" ? "applying the levers…"
+      : j.settling != null ? `${j.note} · ${j.settling} s (the run starts when it has, at most ${j.settle_max} s)`   // #274
+      : j.note ? `${j.note}${j.t0 ? ` · ${Math.round(j.elapsed || 0)} s` : ""}`
       : `running: ${Math.round(j.elapsed || 0)} s of ${Math.round(j.seconds || 0) || "?"}`;
     if (j.commands && !R.cmds) R.cmds = j.commands;
     strip(); return;
@@ -319,19 +327,55 @@ function body() {
 // pinned run drawn grey under each lane. ▶ Replay walks a cursor along it and lights each event in turn.
 const tms = v => v == null ? "–" : Math.abs(v) < 1 ? `${v.toFixed(2)} ms` : Math.abs(v) < 10 ? `${v.toFixed(1)} ms`
   : Math.abs(v) < 1000 ? `${Math.round(v)} ms` : Math.abs(v) < 10000 ? `${(v / 1000).toFixed(2)} s` : `${(v / 1000).toFixed(1)} s`;
-const HOW = {bfd: "BFD", timer: "dead interval", carrier: "interface down"};
+const HOW = {bfd: "BFD", timer: "dead interval", carrier: "interface down", masterdown: "master down interval", resign: "the master resigned",
+  ldpsync: "LDP with LDP–IGP sync"};
 const howText = (r, how) => how === "timer" && r.protocol === "isis" ? "hold time" : HOW[how] || how;
 const backMs = r => { const e = (r.events || []).find(e => e.kind === "back"); return e ? e.t_ms : null; };
 const evOf = (r, k) => (r.events || []).filter(e => e.kind === k);
 const roleLev = (r, role) => (r.levers || []).find(l => l.role === role);
 
 RUNS.convVerdict = function convVerdict(run, pinned) {
+  const v = run.protocol === "vrrp" ? vrrpVerdict(run, pinned) : igpVerdict(run, pinned);
+  return run.restore ? withRestore(run, pinned, v) : v;
+};
+
+// after_repair (#275): what the probe saw after the fault was repaired, added to the fault's own verdict
+function withRestore(run, pinned, v) {
+  const r = run.restore, R0 = run.fault_ms, rel = x => `+${tms(x)}`;
+  const lost = r.down_s > 0, why = [];
+  const head = lost ? `After the repair, traffic was lost again for ${tms(r.down_s * 1000)}${r.stopped_ms != null ? ` (from ${rel(r.stopped_ms)})` : ""}.`
+    : `After the repair, ${r.lost ? `the probe lost ${r.lost === 1 ? "one probe" : `${r.lost} probes`}, no outage` : "nothing was lost"}.`;
+  why.push(`The fault was repaired at ${rel(R0)} and the probe kept going for ${tms(r.probed_s * 1000)} (at most ${r.after_s} s): ${num(r.lost)} of ${num(r.sent)} probes sent after the repair got no answer${lost ? `, the longest gap ${tms(r.down_s * 1000)}${r.back_ms != null ? `, traffic back at ${rel(r.back_ms)}` : ", not back when the probe stopped"}` : ""}.`
+    + (r.settled_ms != null ? ` Every adjacency, session and route toward the probe's ends${(r.watch || []).length ? ", and every route the run watches," : ""} that the run saw before the fault was back at ${rel(r.settled_ms)}.`
+      : r.not_back ? ` When the probe stopped, the network was not back as before the fault: ${r.not_back}.` : ""));
+  // watch_routes (#316): each core route the run watches, before the fault, at the repair, and when it was back
+  (r.watch || []).forEach(w => {
+    const seen = (w.changes || []).map(c => `${rel(c.t_ms)} ${c.text || "no route"}`).join("; then ");
+    why.push(`${w.node}'s route toward ${w.dst}: before the fault ${w.before || "none"}`
+      + (w.at_repair != null ? `; just before the repair ${w.at_repair || "none"}` : "")
+      + (seen ? `; after the repair ${seen}` : "; no change after the repair")
+      + (w.back_ms != null ? `. Back as before at ${rel(w.back_ms)} (read about once a second).` : ". Not back as before when the probe stopped."));
+  });
+  const syncL = roleLev(run, "ldpsync");
+  if (syncL) {
+    const late = (r.watch || []).filter(w => w.back_ms != null).map(w => w.back_ms).sort((a, b) => b - a)[0];
+    why.push(syncL.value === "off"
+      ? `${syncL.label}: off. The IGP used the repaired link at its normal metric as soon as its adjacency was up, whether or not LDP had exchanged labels over it yet.`
+      : `${syncL.label}: ${syncL.text}. When the repaired link's adjacency came up, the IGP advertised it at its maximum metric until LDP reported label exchange on it complete (RFC 5443), so paths moved back onto it only then${late != null ? `: the watched routes were back as before at ${rel(late)}` : ""}.`);
+  }
+  const pr = pinned && pinned.restore;
+  if (pr) why.push(`Against the pinned run, after the repair: ${num(pr.lost)} probes lost, ${pr.down_s > 0 ? tms(pr.down_s * 1000) : "no outage"} → ${num(r.lost)}, ${lost ? tms(r.down_s * 1000) : "no outage"}.`);
+  return {head: `${v.head} ${head}`, why: [...v.why, ...why]};
+}
+
+function igpVerdict(run, pinned) {
   const t = run.tiles || {}, det = run.detection, why = [], P = run.protocol === "isis" ? "IS-IS" : "OSPF";
   const back = backMs(run), down = t.downtime_s != null ? t.downtime_s * 1000 : null;
   const fault = (run.fault || {}).label || "the failure";
   const drain = roleLev(run, "drain"), bfdL = roleLev(run, "bfd");
   const timers = run.timers || {}, bfdT = Object.entries(timers).find(([, x]) => x.bfd);
-  const deadT = Object.entries(timers).find(([, x]) => x.dead_s);
+  const deadT = (det && timers[det.node] && timers[det.node].dead_s ? [det.node, timers[det.node]] : null)
+    || Object.entries(timers).find(([, x]) => x.dead_s);   // IS-IS: each end waits for the hold time its neighbour advertised (#273)
   const pd = pinned && pinned.detection, pt = pinned && pinned.tiles || {};
   let head;
   if (!t.back) {
@@ -346,12 +390,16 @@ RUNS.convVerdict = function convVerdict(run, pinned) {
   } else if (det && det.by === "timer") {
     const dead = deadT ? deadT[1].dead_s : null;
     head = `The ${howText(run, "timer")} noticed the failure: ${tms(det.t_ms)} after it began. Traffic was lost for ${tms(down)}.`;
-    why.push(`${det.node} heard no ${P === "OSPF" ? "Hello" : "IS-IS Hello"} from its neighbour for ${dead ? `its dead interval (${dead} s)` : "its hold time"} and only then declared it down: the interfaces stayed up, so nothing else told it.${bfdL && bfdL.value === "off" ? " BFD was off." : ""}`);
+    why.push(`${det.node} heard no ${P === "OSPF" ? "Hello" : "IS-IS Hello"} from its neighbour for ${dead ? (P === "OSPF" ? `its dead interval (${dead} s)` : `the hold time that neighbour advertises (${dead} s)`) : (P === "OSPF" ? "its dead interval" : "its hold time")} and only then declared it down: the interfaces stayed up, so nothing else told it.${bfdL && bfdL.value === "off" ? " BFD was off." : ""}`);
     if (pd && pd.by === "bfd") why.push(`With BFD (the pinned run) the same failure was noticed in ${tms(pd.t_ms)}.`);
+  } else if (det && det.by === "ldpsync") {   // #329: LDP lost the link first, and synchronization raised its metric
+    const dt = timers[det.node] || {}, dead = dt.dead_s || (deadT ? deadT[1].dead_s : null), lh = dt.ldp_hold_s;
+    head = `LDP noticed the failure first: ${tms(det.t_ms)} after it began, ${det.node} advertised the link at its maximum metric, before ${P}'s own ${howText(run, "timer")}${dead ? ` (${dead} s)` : ""} ran out. Traffic was lost for ${tms(down)}.`;
+    why.push(`The interfaces stayed up, so only missing packets told. ${det.node}'s LDP Hello adjacency on the link timed out first${lh ? ` (its Hello hold time is ${lh} s)` : ""}, and with LDP–IGP synchronization on (RFC 5443) ${P} then advertised the link at its maximum metric until LDP is back on it: just before the repair, ${det.node} still showed the link as "Sync not achieved". ${P}'s adjacency itself was still up.`);
   } else if (det && det.by === "bfd") {
     head = `BFD noticed the failure in ${tms(det.t_ms)}${pd && pd.by === "timer" ? `; without it the ${howText(run, "timer")} took ${tms(pd.t_ms)}` : `; traffic was back after ${tms(down)}`}.`;
     if (bfdT) { const [n, x] = bfdT; const b = x.bfd;
-      why.push(`On ${n}, BFD declares the session down after ${b.remote_mult} missed packets at the slower side's pace (${b.remote_tx_ms} ms): ${tms(b.detect_ms)} at most. It told ${P} at once, without waiting for the ${deadT ? `${deadT[1].dead_s} s ` : ""}dead interval.`); }
+      why.push(`On ${n}, BFD declares the session down after ${b.remote_mult} missed packets at the slower side's pace (${b.remote_tx_ms} ms): ${tms(b.detect_ms)} at most. It told ${P} at once, without waiting for the ${deadT ? `${deadT[1].dead_s} s ` : ""}${howText(run, "timer")}.`); }
     else why.push(`BFD declared the session down after three missed packets and told ${P} at once.`);
   } else if (det && det.by === "carrier") {
     head = `The routers knew at once: the interface went down ${tms(det.t_ms)} after ${fault}. Traffic was back after ${tms(down)}.`;
@@ -360,15 +408,35 @@ RUNS.convVerdict = function convVerdict(run, pinned) {
     head = `Traffic was lost for ${tms(down)}.`;
     why.push("No FRR router on the failed link logged its adjacency going down, so the run cannot say how the failure was noticed.");
   }
-  if (t.back && det && back != null && down > 0) {   // noticed quickly, traffic back late: the routers waited
+  if (t.back && det && back != null && down > 0) {   // noticed quickly, traffic back late: say where the time went
     const gap = back - det.t_ms, spf = Object.entries(run.spf || {});
     if (gap > Math.max(1000, 0.5 * back)) {
       const noticed = det.by === "carrier" ? `The interface went down at once (${tms(det.t_ms)})`
-        : det.by === "bfd" ? `BFD noticed the failure in ${tms(det.t_ms)}` : `The ${howText(run, det.by)} noticed the failure after ${tms(det.t_ms)}`;
-      head = `${noticed}, but traffic came back only ${tms(gap)} after that: ${run.flooded ? `the new ${run.protocol === "isis" ? "LSP" : "LSA"} reached every router in ${tms(run.flooded.ms)}, so the time went in waiting before SPF and the route change` : "the routers waited before flooding and running SPF"}.`;
+        : det.by === "bfd" ? `BFD noticed the failure in ${tms(det.t_ms)}`
+        : det.by === "ldpsync" ? `LDP noticed the failure after ${tms(det.t_ms)}` : `The ${howText(run, det.by)} noticed the failure after ${tms(det.t_ms)}`;
+      const routes = evOf(run, "route").filter(e => e.t_ms >= det.t_ms && e.t_ms <= back).sort((a, b) => a.t_ms - b.t_ms);
+      const last = routes.length ? routes[routes.length - 1].t_ms : null;
+      const onAt = routes.map(e => `${e.node} at +${tms(e.t_ms)}`).join(", ");
+      const fl = run.flooded ? `the new ${run.protocol === "isis" ? "LSP" : "LSA"} reached every router in ${tms(run.flooded.ms)}` : "";
       const waits = spf.filter(([, x]) => x.delay_ms != null).map(([n, x]) => `${n} waits ${x.delay_ms} ms before an SPF (${x.hold_min_ms}–${x.hold_max_ms} ms when they come quickly) and ${x.lsa_min_ms} ms between two copies of its own LSA`);
-      why.push(`Noticing the failure is only the first stage: the routers then originate a new LSA, flood it, run SPF and update their routes. ${waits.length ? waits.join("; ") + "." : ""} Long waits (SR Linux's defaults are 1 s before SPF and 5 s before a new LSA) protect the CPU in a storm, and cost seconds in a single failure.`);
+      const stages = `Noticing the failure is only the first stage: the routers then originate a new LSA, flood it, run SPF and update their routes. ${waits.length ? waits.join("; ") + "." : ""} Long waits (SR Linux's defaults are 1 s before SPF and 5 s before a new LSA) protect the CPU in a storm, and cost seconds in a single failure.`;
+      if (last != null && back - last >= last - det.t_ms) {   // the routes changed early: the rest came after them
+        head = `${noticed} and ${routes.length > 1 ? "routes" : "a route"} changed by +${tms(last)} (${onAt}), but traffic only came back at +${tms(back)}: ${tms(back - last)} after that.`;
+        why.push(`Most of the outage came after ${routes.length > 1 ? "the route changes, not before them" : "the route change, not before it"}${fl ? ` (${fl})` : ""}. This run's events do not show what held traffic up after +${tms(last)}. The probe is a round trip: its answers need a working path back from the destination as well.`);
+      } else if (last != null) {   // the routes changed late: the time went before them
+        head = `${noticed}, but the routes changed only at +${tms(last)} (${onAt}) and traffic came back at +${tms(back)}: most of the time went between noticing the failure and the route change.`;
+        why.push(stages);
+      } else {   // no route change this run can see
+        head = `${noticed}, but traffic came back only ${tms(gap)} after that${fl ? `, though ${fl}` : ""}. The run saw no route change on its routers, so it cannot say where the rest of the time went.`;
+        why.push(stages);
+      }
     }
+  }
+  const frrL = roleLev(run, "frr");
+  if (frrL && t.back && det && back != null) {   // fast reroute: did traffic come back before SPF and the route change?
+    const after = back - det.t_ms, firstSpf = evOf(run, "spf").map(e => e.t_ms).sort((a, b) => a - b)[0];
+    if (frrL.value !== "off") why.unshift(`${frrL.label}: ${frrL.text}. Traffic was back ${tms(after)} after the failure was noticed${firstSpf != null && back < firstSpf ? `, before any SPF run (the first at +${tms(firstSpf)}): the repair path was already in place` : ""}.`);
+    else why.unshift(`${frrL.label}: off. Traffic came back only when the routers had run SPF and installed new routes, ${tms(after)} after the failure was noticed.`);
   }
   const f0 = (run.floods || [])[0];
   if (f0) why.push(`${f0.label} (sequence ${f0.seq}) reached ${f0.receipts.map(x => `${x.node} at +${tms(x.t_ms - f0.t_ms)}`).join(", ")}${f0.missing && f0.missing.length ? `; ${f0.missing.join(", ")} never got it during the run` : ""}. Flooding is fast; the waits before and after it are what cost time.`);
@@ -381,7 +449,44 @@ RUNS.convVerdict = function convVerdict(run, pinned) {
     why.push(`Against the pinned run${changed.length ? ` (${changed.join("; ")})` : " (the same levers)"}: detection ${tms(pd ? pd.t_ms : null)} → ${tms(det ? det.t_ms : null)}, downtime ${pt.back === false ? "not back" : d0} → ${t.back ? tms(down) : "not back"}.`);
   }
   return {head, why};
-};
+}
+
+// a gateway's failover (VRRP, RFC 5798): the backup takes over when the master's advertisements stop
+function vrrpVerdict(run, pinned) {
+  const t = run.tiles || {}, det = run.detection, why = [], fault = (run.fault || {}).label || "the failure", rst = (evOf(run, "restore")[0] || {}).t_ms;
+  let back = backMs(run) ?? (t.back ? 0 : null);
+  if (back != null && rst != null && back >= rst) back = null;     // back only once the fault was taken away: not a recovery
+  const down = t.downtime_s != null ? t.downtime_s * 1000 : null, pd = pinned && pinned.detection, pt = pinned && pinned.tiles || {};
+  const tm = Object.entries(run.timers || {}).find(([, x]) => x.vrrp);
+  let head;
+  const notBack = !t.back || back == null;
+  const lostTxt = down ? `Traffic was lost for ${tms(down)}.` : "No traffic was lost: the old master kept forwarding what reached it.";
+  if (notBack && det) {
+    head = `${det.node} took over as master ${tms(det.t_ms)} after ${fault}, but traffic did not come back within ${run.seconds} s.`;
+    why.push("VRRP moves only the first hop: the packets from the LAN now reach the new master. Traffic coming back to the LAN follows routing, and routing still points at the old master while its LAN interface stays up (a silent port or a hung router). Look up the LAN's prefix on the routers upstream.");
+  } else if (notBack) { head = `Traffic did not come back within ${run.seconds} s of ${fault}.`; why.push("No new master's advertisement was recorded: no other router took over the virtual router's address in time."); }
+  else if (!det) { head = `Traffic was lost for ${tms(down)}.`; why.push("No new master's advertisement was recorded, so the run cannot say how the failover went."); }
+  else if (back != null && back < det.t_ms) {
+    head = `${down ? `Traffic was lost for ${tms(down)}, and was back` : "Traffic kept flowing"} before ${det.node} took over as master (${tms(det.t_ms)} after ${fault}).`;
+    why.push(`The probe did not wait for VRRP: its packets for the virtual MAC still reached a router that forwarded them, and the way back moved when the routers saw the link go down${evOf(run, "route").length ? ` (the first route change at +${tms(evOf(run, "route").map(e => e.t_ms).sort((a, b) => a - b)[0])})` : ""}. The backup still took over only when its master down interval ran out: three advertisement intervals plus its skew time (RFC 5798 §6.1).`);
+  }
+  else if (det.by === "resign") {
+    head = `${det.node} took over ${tms(det.t_ms)} after ${fault}: the old master resigned. ${lostTxt}`;
+    why.push("A master that is shut down sends one last advertisement with priority 0. A backup that hears it waits only its skew time, not the whole master down interval, before it takes over (RFC 5798 §6.4.2).");
+  } else {
+    head = `${det.node} took over as master ${tms(det.t_ms)} after ${fault}: it waited for its master down interval. ${lostTxt}`;
+    why.push("A backup takes over only when it has heard no advertisement for its master down interval: three advertisement intervals, plus a skew time that is shorter the higher its priority (RFC 5798 §6.1). Nothing else tells it: the hosts, the switch and its own interface all stay up.");
+  }
+  if (tm) { const [n, x] = tm, v = x.vrrp;
+    if (v.adver_ms) why.push(`On ${n}, before the run: advertisements every ${tms(v.adver_ms)}${v.master_down_ms ? `, master down interval ${tms(v.master_down_ms)}` : ""}${v.skew_ms != null ? ` (skew ${tms(v.skew_ms)})` : ""}${v.priority != null ? `, priority ${v.priority}` : ""}.`); }
+  if (t.back && det && down != null && down - det.t_ms > 50) why.push(`Traffic came back ${tms(down - det.t_ms)} after the new master's first advertisement: its gratuitous ARP moves the virtual MAC to its port on the switch, and the probe's next packets follow it.`);
+  if (pinned && pinned.tiles) {
+    const changed = (run.levers || []).filter(l => { const p = (pinned.levers || []).find(x => x.id === l.id); return p && p.text !== l.text; })
+      .map(l => `${l.label}: ${(pinned.levers.find(x => x.id === l.id) || {}).text} → ${l.text}`);
+    why.push(`Against the pinned run${changed.length ? ` (${changed.join("; ")})` : " (the same levers)"}: takeover ${tms(pd ? pd.t_ms : null)} → ${tms(det ? det.t_ms : null)}, downtime ${pt.back === false ? "not back" : pt.downtime_s != null ? tms(pt.downtime_s * 1000) : "–"} → ${t.back ? tms(down) : "not back"}.`);
+  }
+  return {head, why};
+}
 
 const LANE_H = 30, STRIP_L = 92;
 function stripSvg(run, q, W) {
@@ -403,14 +508,19 @@ function stripSvg(run, q, W) {
     let s = "";
     const off = pin ? 10 : 0, cls = pin ? "pin" : "";
     const b = backMs(r), stop = r.tiles && r.tiles.back === false ? (r.fault_ms || xmax) : b;
+    const rs = r.restore;
+    if (rs) s += `<line class="rv-rst ${cls}" x1="${X(r.fault_ms).toFixed(1)}" y1="8" x2="${X(r.fault_ms).toFixed(1)}" y2="${H - 22}"><title>${pin ? "pinned: " : ""}+${tms(r.fault_ms)} fault repaired</title></line>`;
+    if (rs && rs.down_s > 0 && rs.stopped_ms != null) { const e = Math.min(rs.back_ms != null ? rs.back_ms : xmax, xmax);
+      s += `<rect class="rv-out ${cls}" x="${X(rs.stopped_ms).toFixed(1)}" y="${Y(0) + 3 + off}" width="${Math.max(2, X(e) - X(rs.stopped_ms)).toFixed(1)}" height="7"><title>${pin ? "pinned: " : ""}after the repair: no answers for ${tms(rs.down_s * 1000)} (${rs.lost} probes lost)</title></rect>`; }
     if (stop) s += `<rect class="rv-out ${cls}" x="${X(0)}" y="${Y(0) + 3 + off}" width="${Math.max(2, X(Math.min(stop, xmax)) - X(0)).toFixed(1)}" height="7"><title>${pin ? "pinned: " : ""}no answers to the probe for ${tms(r.tiles.downtime_s * 1000)} (${r.tiles.lost} probes lost)</title></rect>`;
     s += `<line class="rv-fault ${cls}" x1="${X(0)}" y1="8" x2="${X(0)}" y2="${H - 22}"/>`;
     (r.events || []).forEach((e, k) => {
       if (e.kind === "fault" || e.kind === "restore") return;
-      const i = e.kind === "back" ? 0 : lanes.indexOf(e.node);
+      const i = ["back", "rlost", "rback", "settled"].includes(e.kind) ? 0 : lanes.indexOf(e.node);
       if (i < 0) return;
       const x = X(e.t_ms).toFixed(1), y = Y(i) + 9 + off;
-      const sym = {bfd: "◆", adj: "■", flood: "▲", receipt: "●", spf: "Σ", route: "➜", back: "✔"}[e.kind] || "•";
+      const sym = {bfd: "◆", adj: "■", flood: "▲", receipt: "●", spf: "Σ", route: "➜", back: "✔", vrrp: "★",
+        radj: "□", rroute: "➜", wroute: "◇", rlost: "✖", rback: "✔", settled: "≡"}[e.kind] || "•";
       s += `<text class="rv-ev k-${e.kind} ${cls}" data-k="${pin ? "" : k}" x="${x}" y="${y + 4}" text-anchor="middle"><title>${pin ? "pinned: " : ""}+${tms(e.t_ms)} ${esc(e.text)} (${esc(e.src)})</title>${sym}</text>`;
     });
     return s;
@@ -446,7 +556,7 @@ function convBody(B, run, q, list) {
   const detTxt = r => r.detection ? tms(r.detection.t_ms) : "–";
   const flTxt = r => r.flooded ? tms(r.flooded.ms) + (r.flooded.all ? "" : " (not all)") : "–";
   const tile = (label, val, sub, tip, pin) => `<div class="cv-tile" title="${esc(tip)}"><div class="l">${label}</div><div class="v">${val}</div>${sub ? `<div class="muted small">${sub}</div>` : ""}${q ? `<div class="pin">pinned: ${pin}</div>` : ""}</div>`;
-  const det = run.detection;
+  const det = run.detection, vrrp = run.protocol === "vrrp";
   const strip = stripSvg(run, q, W);
   B.innerHTML = `<div class="rv-bar">
       <select id="rvPick" title="Runs kept for this lab, newest last">${list.map((r, i) => `<option value="${r.id}" ${r.id === run.id ? "selected" : ""}>${esc(runName(r, i))}${r.fault ? " · " + esc(r.fault.label) : ""}${R.pinned && R.pinned.id === r.id ? " · pinned" : ""}</option>`).join("")}</select>
@@ -457,16 +567,17 @@ function convBody(B, run, q, list) {
     <div class="rv-levs">${levs}</div>
     <div class="cv-tiles">
       ${tile("Downtime", down(run), run.probe ? `source ${esc(run.probe.node)}, destination ${esc(run.probe.dst)}` : "", `The longest stretch with no answers to the probe (100 pings a second${run.probe ? `, source ${run.probe.node}` : ""}): how long traffic was lost`, q ? down(q) : "")}
-      ${tile("Detected in", detTxt(run), det ? `${esc(howText(run, det.by))} on ${esc(det.node)}${det.seen === "lsa" ? ` (its new ${run.protocol === "isis" ? "LSP" : "LSA"} shows it)` : ""}` : "not measured", "From the fault to the first router declaring its neighbour down: its FRR log line, its first BFD packet saying Down, or (SR Linux, which keeps no log the run can read) the first new LSA it sent, which it can only send once it has noticed", q ? detTxt(q) + (q.detection ? ` (${howText(q, q.detection.by)})` : "") : "")}
-      ${tile("Flooded to all", flTxt(run), run.flooded ? esc(run.flooded.of) : "no new LSA seen", "From the first copy of the new LSA (or LSP) on any link to the last router receiving it, matched by its sequence number in the recorder's captures", q ? flTxt(q) : "")}
+      ${tile(vrrp ? "Taken over in" : "Detected in", detTxt(run), det ? `${esc(howText(run, det.by))} on ${esc(det.node)}${det.seen === "lsa" ? ` (its new ${run.protocol === "isis" ? "LSP" : "LSA"} shows it)` : ""}` : "not measured", "From the fault to the first router declaring its neighbour down: its FRR log line, its first BFD packet saying Down, or (SR Linux, which keeps no log the run can read) the first new LSA it sent, which it can only send once it has noticed", q ? detTxt(q) + (q.detection ? ` (${howText(q, q.detection.by)})` : "") : "")}
+      ${vrrp ? tile("New master", det ? esc(det.node) : "–", det ? `at +${tms(det.t_ms)}` : "no takeover seen", "The router whose first advertisement after the fault the recorder kept: it now owns the gateway's address and virtual MAC", q ? (q.detection ? esc(q.detection.node) : "–") : "")
+        : tile("Flooded to all", flTxt(run), run.flooded ? esc(run.flooded.of) : "no new LSA seen", "From the first copy of the new LSA (or LSP) on any link to the last router receiving it, matched by its sequence number in the recorder's captures", q ? flTxt(q) : "")}
       ${tile("Probes lost", num(t.lost), t.sent ? `of ${num(t.sent)} sent` : "", "Pings that got no answer. The probe sends about 100 a second, so each one is about 10 ms of lost traffic", q ? num(pt.lost) : "")}
     </div>
     ${v ? `<details class="cv-why" ${R.whyOpen ? "open" : ""}><summary><b>${esc(v.head)}</b> <span class="cv-whyl">Why</span></summary>${v.why.map(x => `<p>${esc(x)}</p>`).join("")}</details>` : ""}
     <div class="rv-strip-wrap">${strip.svg}
-      <div class="cv-legend small"><span>◆ BFD down</span><span>■ adjacency down</span><span>▲ new LSA${run.protocol === "isis" ? "/LSP" : ""} sent</span><span>● a router has it</span><span>Σ SPF</span><span>➜ route changed</span><span>✔ traffic back</span><span><span class="k rv-outk"></span>no answers</span>${q ? `<span><span class="k pin"></span>pinned run (grey, under each lane)</span>` : ""}</div>
+      <div class="cv-legend small">${vrrp ? `<span>★ new master's first advertisement</span>` : `<span>◆ BFD down</span><span>■ adjacency down</span><span>▲ new LSA${run.protocol === "isis" ? "/LSP" : ""} sent</span><span>● a router has it</span><span>Σ SPF</span><span>➜ route changed</span>`}<span>✔ traffic back</span><span><span class="k rv-outk"></span>no answers</span>${run.restore ? `<span>┆ fault repaired</span><span>□ adjacency change after it</span><span>✖ lost again</span>${(run.restore.watch || []).length ? `<span>◇ a watched route changed</span>` : ""}<span>≡ back as before the fault</span>` : ""}${q ? `<span><span class="k pin"></span>pinned run (grey, under each lane)</span>` : ""}</div>
     </div>
     <table class="rv-events">${eventRows(run)}</table>
-    <p class="muted small">Measured on ${esc(run.measured_on || "the lab")}. Each event says where it comes from. Flood times are the first ${run.protocol === "isis" ? "LSP" : "LS Update"} per router carrying the new instance, matched by its sequence number. SR Linux routers show their flood receipts only: their logs, SPF runs and routes are out of the run's reach, so they are left out rather than guessed. A silent failure drops every packet on the link, the BFD packets saying Down too, so detection there comes from FRR's log.</p>`;
+    <p class="muted small">Measured on ${esc(run.measured_on || "the lab")}. Each event says where it comes from.${vrrp ? " The new master is the first router whose advertisement for the virtual router the recorder kept after the fault; its sender is found by its source address, since every advertisement carries the virtual MAC." : ` Flood times are the first ${run.protocol === "isis" ? "LSP" : "LS Update"} per router carrying the new instance, matched by its sequence number. SR Linux routers show their flood receipts only: their logs, SPF runs and routes are out of the run's reach, so they are left out rather than guessed. A silent failure drops every packet on the link, the BFD packets saying Down too, so detection there comes from FRR's log.`}</p>`;
   $("#rvPick").onchange = e => { R.sel = +e.target.value; R.picked = true; body(); };
   const w = $("#rvBody .cv-why"); if (w) w.ontoggle = () => { R.whyOpen = w.open; };
   $("#rvPin").onclick = () => { R.pinned = run; store.set("pyite-viewer-runpin:" + LAB_ID, JSON.stringify(run)); body(); };

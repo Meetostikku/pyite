@@ -86,6 +86,15 @@ ipam:
     use: loopback
     description: r5 loopback
     hosts: [{ip: "2001:db8:ffff::5", node: r5, iface: lo}]
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: IPv4 router IDs on the loopbacks (not routed; pins IS-IS's TE Router ID and IPv4 interface address off the management network)
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+      - {ip: 10.255.0.3, node: r3, iface: lo}
+      - {ip: 10.255.0.4, node: r4, iface: lo}
+      - {ip: 10.255.0.5, node: r5, iface: lo}
   - prefix: fc00:0:1::/48
     use: srv6-locator
     description: r1 uSID locator (block fc00:0::/32, node 0001)

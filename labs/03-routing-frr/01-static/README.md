@@ -37,7 +37,8 @@ Because decrementing TTL alters the IPv4 header, the router updates the 16-bit h
 
 ```figure
 type: header
-title: IPv4 header (RFC 791 §3.1), the fields a router reads and changes
+title: IPv4 header, the fields a router reads and changes
+note: "Layout from RFC 791 §3.1."
 fields:
   - {name: Version, bits: 4, value: 4, about: "IP version number"}
   - {name: IHL, bits: 4, about: "Internet Header Length: header size in 32-bit words (5 = 20 bytes)"}

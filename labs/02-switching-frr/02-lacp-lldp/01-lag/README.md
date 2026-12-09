@@ -35,7 +35,8 @@ carries **Actor** (this switch) and **Partner** (what it last heard from the pee
 
 ```figure
 type: stack
-title: LACPDU frame layout (IEEE 802.1AX §6.4.2.2)
+title: LACPDU frame layout
+note: "Layout from IEEE 802.1AX §6.4.2.2."
 layers:
   - {name: Subtype & Ver, bytes: 2, note: "0x01 · 0x01", about: "Slow Protocols Subtype (0x01 = LACP) and Version Number (0x01)"}
   - {name: Actor TLV, bytes: 20, note: "Type 0x01", highlight: true, about: "This switch's System ID, Key, Port and State"}
@@ -46,7 +47,8 @@ layers:
 
 ```figure
 type: header
-title: LACPDU Actor Information TLV (IEEE 802.1AX §6.4.2.2), fast active member
+title: LACPDU Actor Information TLV, fast active member
+note: "Layout from IEEE 802.1AX §6.4.2.2."
 fields:
   - {name: TLV Type, short: Type, bits: 8, value: "0x01", about: "0x01 = Actor Information (0x02 = Partner Information, identical layout)"}
   - {name: Actor Information Length, short: Len, bits: 8, value: 20, about: "Length of this TLV in bytes (always 20)"}

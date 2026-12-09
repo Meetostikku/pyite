@@ -21,7 +21,8 @@ Every BGP message begins with the same **19-byte common header** (RFC 4271 §4.1
 
 ```figure
 type: header
-title: BGP common header (RFC 4271 §4.1), the start of every BGP message
+title: BGP common header, the start of every BGP message
+note: "Layout from RFC 4271 §4.1."
 fields:
   - {name: Marker, bits: 128, value: "all ones", about: "Sixteen bytes of 1s, a framing marker kept from old authentication"}
   - {name: Length, bits: 16, about: "Total message length in bytes, header included"}
@@ -29,7 +30,8 @@ fields:
 ```
 ```figure
 type: header
-title: BGP OPEN message body (RFC 4271 §4.2), sent by r1
+title: BGP OPEN message body, sent by r1
+note: "Layout from RFC 4271 §4.2."
 fields:
   - {name: Version, bits: 8, value: 4, about: "BGP protocol version, always 4"}
   - {name: My Autonomous System, short: My AS, bits: 16, value: 65001, about: "The sender's AS number (23456 if it needs 4 bytes)", highlight: true}
@@ -348,6 +350,39 @@ choices:
   - text: "The session would come up but carry no routes"
     why: "A session that comes up with no routes points at missing policy (RFC 8212). A wrong AS stops the session before Established."
 ```
+
+## Explore: every session as a ladder
+
+Capture showed you one link's packets. The lab also records every link at once, and the viewer
+draws each BGP connection as a ladder: the TCP handshake, every BGP message, and each router's FSM
+state beside its lane. On the lab page, click **⛶ Open the viewer**; it opens on its
+**Experiments** tab, with the newest connection picked.
+
+1. Reset the session from `r1`:
+
+   ```on:r1
+   tools network-instance default protocols bgp neighbor 10.0.12.1 reset-peer
+   ```
+
+   The connection that was up ends with a `NOTIFICATION` **Cease: hard reset** from `r1`. Within a few
+   seconds the list has new connections, and the one whose pill says **Established** is the new
+   session. Read its ladder top to bottom: `TCP SYN`, `SYN-ACK`, an `OPEN` each way, a `KEEPALIVE`
+   each way, then an empty `UPDATE` each way, the **End-of-RIB** markers (RFC 4724). The states beside
+   the lanes follow the diagram above: **Connect**, **OpenSent**, **OpenConfirm**, **Established**. In
+   our runs the session was Established about 20 ms after the `SYN`, and the End-of-RIB markers
+   followed 3.5 to 5.1 s later; the times vary from run to run.
+
+2. Click the first `OPEN`. The right-hand side shows **My AS**, **Hold time** (90 s, SR Linux's
+   default) and **BGP identifier**; **Full decode** shows the capabilities too.
+
+3. Look for a connection opened at the same moment that is **closed** with no session on it. In two
+   of our three resets both routers opened a connection within a few milliseconds. In each, `r1`
+   closed the one it had opened with a `TCP FIN` as soon as `r2`'s `OPEN` arrived on it, and the
+   session ran on the connection `r2` opened. `r2`'s BGP identifier (`10.255.0.2`) is the higher, so
+   its connection is kept (RFC 4271 §6.8). Whether both routers try at once depends on timing.
+
+4. Leave the viewer open on the Established session. A `KEEPALIVE` goes each way about every 30 s:
+   a third of the 90 s hold time.
 
 ## Verify
 

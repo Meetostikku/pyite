@@ -104,5 +104,5 @@ tests:
     description: Verify both eth1 (leaf1) and eth2 (leaf2) are active 802.3ad slaves sharing one partner System MAC.
   - name: "Multi-flow aliasing test h2 → h1 (4 flows, 5 s)"
     node: h2
-    cmd: iperf3 -c 192.168.10.10 -b 5M -P 4 -t 5
-    description: Send four parallel flows from h2 to h1 so leaf3 aliases traffic across both leaf1 and leaf2.
+    cmd: iperf3 -u -c 192.168.10.10 -b 5M -P 4 -t 5 --cport 50001
+    description: Send four parallel UDP flows from h2 to h1 on source ports 50001-50004 (5 Mbit/s each, within traffic budget) so leaf3 aliases them across both leaf1 and leaf2. Fixed ports of both parities; TCP's ephemeral ports are all even and land on one leaf.

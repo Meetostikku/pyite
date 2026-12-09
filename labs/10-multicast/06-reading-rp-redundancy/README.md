@@ -113,6 +113,42 @@ Anycast RPs therefore need a way to share their active source lists. There are t
 received PIM Register packets to the other RPs in the anycast set, supporting both IPv4 and IPv6).
 Because Free Range Routing (FRR) implements MSDP, this module uses MSDP.
 
+The two answers differ in what they copy. MSDP copies a *summary*: "source S is sending to group G".
+The other RP then has to build its own tree towards S before any data arrives. PIM Anycast RP copies
+the *Register itself*, data packet included, so the other RPs can send that packet down their shared
+trees at once. MSDP was built first, for sharing sources between separate domains, and anycast RP
+borrowed it; PIM Anycast RP was written later for this one job inside a domain.
+
+<details class="deeper"><summary>Going deeper: PIM Anycast RP (RFC 4610) step by step</summary>
+
+PIM Anycast RP needs no second protocol: each RP in the set is configured with the unique addresses
+of all the others, and the only new rule is about copying Registers (RFC 4610 §3). Take three RPs,
+RP1 to RP3, all owning the anycast address, and a source S1 next to RP1:
+
+1. S1's designated router (DR) sends its Register to the anycast address. Unicast routing delivers
+   it to the nearest RP, RP1.
+2. RP1 decapsulates the packet and sends it down its own shared tree, as any RP does.
+3. RP1 checks who sent the Register. The source address isn't one of the RPs in its anycast set, so
+   the Register came from a DR. RP1 sends a copy to RP2 and RP3, with **its own unique address as
+   the source** of the copy.
+4. RP1 must create (S1,G) state and may join the source tree; it sends a Register-Stop to the DR.
+5. RP2 and RP3 receive the copy. Its source *is* in their anycast set, so they don't copy it
+   further: that one rule is the loop prevention. Each sends the packet down its own shared tree if
+   it has receivers, creates (S1,G) state so a later receiver can join quickly, and answers RP1
+   with a Register-Stop.
+
+Some details matter in production (RFC 4610 §4). Null-Registers, the keepalives a DR sends during
+register suppression, must also be copied to every RP, or the other RPs' source state would time out.
+A copied Register keeps the Time to Live (TTL) of the original, so a mistake in one RP's list of peers can't make
+copies circulate forever. And the RFC itself points out a gap: the first RP sends its Register-Stop
+at the same moment it sends the copies, so if a copy is lost, the other RPs miss the source until
+the DR's suppression timer runs out and it registers again.
+
+RFC 4610 works for IPv6 as well as IPv4, which MSDP doesn't. Because each RP copies data packets to
+every other RP, the RFC advises keeping the anycast set small.
+
+</details>
+
 ```show
 title: Split brain, and MSDP to the rescue
 text: Step through each RP knowing half the story.
@@ -169,12 +205,43 @@ their unique loopback addresses (RFC 3618 §11). To avoid two simultaneous conne
 - The peer with the **lower IPv4 address** is **active** and initiates the TCP connection.
 - The peer with the **higher IPv4 address** is **passive** and listens on TCP port 639.
 
+The price of this rule, as RFC 3618 §11 itself says, is that only the active side can bring the
+session up. If `10.255.0.2` is slow to retry, `10.255.0.3` can do nothing but wait.
+
+### The peer state machine
+
+Each MSDP router keeps one small state machine per peer (RFC 3618 §11). A peer starts **Disabled**.
+Once peering is configured it compares the two addresses and becomes **Inactive** for a moment, then
+picks its role: the lower address goes to **Connecting** and opens TCP to port 639, the higher one goes
+to **Listen** and waits. When the TCP connection completes, both sides go to **Established**, send a
+KeepAlive at once and start their timers.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Disabled
+  Disabled --> Inactive: peering configured
+  Inactive --> Connecting: own address lower
+  Inactive --> Listen: own address higher
+  Connecting --> Inactive: ConnectRetry timer (30 s) expires
+  Connecting --> Established: TCP up (active side)
+  Listen --> Established: TCP up (passive side)
+  Established --> Disabled: hold timer expires, format error, peering removed
+```
+
+In Established, three things happen per peer. The KeepAlive timer sends a KeepAlive whenever 60 s pass
+without anything sent. Any KeepAlive or SA *received* resets the hold timer to 75 s. And each SA
+received runs the Peer-RPF check below, is stored in the SA cache and is handed to PIM. If the hold
+timer runs out, or a peer sends a badly formed TLV, the session closes and drops back to Disabled; the
+active side then starts again. Only Established peers count in the Peer-RPF check, so a peer that is
+down can't be anyone's RPF peer.
+
 Every MSDP message uses a simple **Type-Length-Value (TLV)** header: a 1-byte `Type` field and a
 2-byte `Length` field (RFC 3618 §12.2):
 
 ```figure
 type: header
-title: "MSDP IPv4 Source-Active TLV (RFC 3618 §12.2.1)"
+title: "MSDP IPv4 Source-Active TLV"
+note: "Layout from RFC 3618 §12.2.1."
 fields:
   - {name: "Type", bits: 8, value: 1, about: "1 = IPv4 Source-Active (SA) TLV"}
   - {name: "Length", bits: 16, about: "Total TLV length in bytes, including Type and Length"}
@@ -316,6 +383,26 @@ never the shared anycast address** (RFC 3446 §3.1.3). If `RP-A` put `10.255.0.1
 would look up `10.255.0.100`, see that *it owns that address locally*, conclude the SA could not have
 come from the RPF peer toward `10.255.0.100`, and silently drop it.
 
+<details class="deeper"><summary>Going deeper: the five Peer-RPF rules</summary>
+
+"The best unicast path toward X" is a simplification. RFC 3618 §10.1.3 gives an ordered list, and
+the first rule that matches picks the one peer, N, from which an SA originated by RP R is accepted:
+
+1. N is R itself: the receiving router peers directly with the originating RP.
+2. N is the external BGP (eBGP) next hop of the route towards R.
+3. N is the internal BGP (iBGP) peer that advertised the route towards R, or, for a route learned
+   by a link-state IGP such as OSPF or IS-IS, the IGP next hop towards R.
+4. N is in the closest Autonomous System (AS) on the best path towards R; if several MSDP peers are
+   in that AS, the one with the highest address.
+5. N is configured as the static RPF peer for R.
+
+Peers that aren't Established are skipped. Inside one anycast set, rule 1 does almost all the work:
+RP-B peers with `10.255.0.2` directly, so an SA naming `10.255.0.2` is accepted from it. The rules
+that use BGP come from MSDP's original job between ASes, where SAs travel across chains of peers and
+must not loop.
+
+</details>
+
 When three or more RPs form a full mesh of MSDP sessions, operators place them in an **MSDP mesh
 group** (RFC 3618 §10.2): an SA received from a mesh-group member is accepted without a Peer-RPF check
 and is never re-flooded to other members of the same mesh group, avoiding redundant SA copies.
@@ -405,10 +492,10 @@ extensions).
    installs the RP-set, and forwards the BSM out of all other PIM interfaces with TTL 1. If no BSM
    arrives for **130 seconds** (`BS_Timeout`), routers declare the E-BSR dead and elect a backup C-BSR.
 4. **Deterministic RP selection:** Given the RP-set, every router independently maps any group `G` to
-   the exact same RP address using four ordered rules (RFC 7761 §4.7.2):
+   the exact same RP address using four ordered rules (RFC 7761 §4.7.1, with the hash and its tie-break in §4.7.2):
    - **Longest matching group prefix** (for example `239.2.0.0/16` beats `239.0.0.0/8`).
    - **Lowest RP priority** (note the inversion: *highest* priority wins BSR election, *lowest* priority
-     wins C-RP selection).
+     wins C-RP selection: in the RP-set a Priority of 0 is the best, RFC 5059 §4.1–4.2).
    - **Highest PIM hash value**, computed from `G` masked by the BSM's **Hash Mask Length** (default
      `30` for IPv4, so blocks of 4 consecutive groups hash to the same RP) and the RP's IP address.
    - **Highest RP IP address** to break any remaining tie.
@@ -427,6 +514,40 @@ flowchart TD
 | `C_RP_Adv_Period` | `60 s` | How often a C-RP unicasts its advertisement to the E-BSR |
 | `RP_Holdtime` | `150 s` (`2.5 × 60 s`) | Expiry time of a C-RP entry in the RP-set |
 | Hash Mask Length | `30` (IPv4) / `126` (IPv6) | Masks group `G` before hashing across equal-priority C-RPs |
+
+The hash step is what spreads groups across RPs that tie on prefix and priority. It is a fixed
+formula, so every router gets the same answer without talking to the others, and the mask makes
+neighbouring groups land on the same RP.
+
+<details class="deeper"><summary>Going deeper: the RP hash, worked</summary>
+
+RFC 7761 §4.7.2 defines the value every router computes for group G, hash mask M and each candidate
+RP address C:
+
+`Value(G, M, C) = (1103515245 × ((1103515245 × (G AND M) + 12345) XOR C) + 12345) mod 2^31`
+
+The addresses are used as 32-bit numbers. The RP with the **highest** value wins; if two values tie,
+the highest RP address wins. (IPv6 addresses are first folded to 32 bits by XOR-ing their four
+32-bit words together.)
+
+Suppose `10.255.0.4` and `10.255.0.5` both advertised `239.2.0.0/16` with the *same* priority, and
+the mask length is the default 30. Working the formula through for a few groups gives:
+
+| Group | Value for `10.255.0.4` | Value for `10.255.0.5` | RP |
+|---|---|---|---|
+| `239.2.2.0` | 54075954 | 1098044357 | `10.255.0.5` |
+| `239.2.2.3` | 54075954 | 1098044357 | `10.255.0.5` |
+| `239.2.2.4` | 1246173294 | 142658049 | `10.255.0.4` |
+| `239.2.2.8` | 1102706042 | 2146674445 | `10.255.0.5` |
+| `239.2.2.12` | 1892150198 | 788634953 | `10.255.0.4` |
+
+`239.2.2.0` to `239.2.2.3` give identical values, because a /30 mask makes them the same number
+before hashing: a block of four groups always shares an RP. The next block, from `239.2.2.4`, may
+land elsewhere. Which RP gets how many blocks is whatever the formula gives: nothing makes the split
+exactly even. A mask length of 32 spreads single groups instead of blocks of four. (The values above were computed from
+the RFC's formula for this lesson; they are not router output.)
+
+</details>
 
 <details class="deeper"><summary>Going deeper: BSR start-up, scope zones and the alternatives</summary>
 
@@ -512,7 +633,7 @@ question: "Which priority wins BSR election, and which wins C-RP selection?"
 choices:
   - text: "Highest priority wins BSR election; lowest priority wins C-RP selection"
     correct: true
-    why: "The two rules run in opposite directions (RFC 5059 §3.1, RFC 7761 §4.7.2)."
+    why: "The two rules run in opposite directions (RFC 5059 §3.1 for the BSR, RFC 5059 §4.2 and RFC 7761 §4.7.1 for C-RPs)."
   - text: "Highest wins both"
     why: "C-RP selection prefers the lowest priority value."
   - text: "Lowest wins both"
@@ -543,7 +664,7 @@ choices:
   domain's C-BSR with a higher priority can hijack the RP-set for your entire network.
 - **Static RP overriding BSR:** During migration from static RPs to BSR, FRR routers that still carry
   a static RP entry for the same group range keep using it instead of the BSR's choice, hiding
-  whether BSR actually works. (Other vendors differ: Cisco IOS prefers a dynamically learned RP
+  whether BSR actually works. (Other vendors differ: Cisco IOS, the Internetwork Operating System, prefers a dynamically learned RP
   unless the static entry has the `override` keyword.)
 
 ```show
@@ -601,6 +722,86 @@ choices:
     why: "BSR works for IPv4 and IPv6."
 ```
 
+## Seen in a running lab
+
+Everything in this lesson can be watched in `mcast-anycast-rp-msdp`: `r2` and `r3` are the two
+anycast RPs sharing `10.255.0.100`, `r1` is the source's router and `r4` the viewer's. Three outputs
+tie the lesson to the routers.
+
+**The MSDP session.** On `r3`, the session to `r2` shows the two unique loopbacks, the state from
+the state machine above and the number of SAs learned:
+
+```text
+r2# show ip msdp peer
+Peer                       Local        State    Uptime   SaCnt
+10.255.0.3            10.255.0.2  established  00:00:30       0
+
+r3# show ip msdp peer
+Peer                       Local        State    Uptime   SaCnt
+10.255.0.2            10.255.0.3  established  00:00:31       2
+```
+
+Each side names the other's unique loopback as `Peer` and its own as `Local`; the shared anycast
+address never appears. `SaCnt` counts the SAs learned from that peer: `r3` holds 2, one per channel
+`src` sends, because both sources registered at `r2`; `r2` has learned none from `r3`. The table
+doesn't say which side opened the TCP connection; by the rule above it was `r2`, the lower address.
+
+**The SA cache.** On `r3`, the source registered at `r2` appears with `r2`'s unique loopback in
+the RP column, the `originator-id` the Peer-RPF check needs:
+
+```text
+r3# show ip msdp sa
+Source                     Group               RP  Local  SPT    Uptime
+192.168.1.10           239.1.1.1       10.255.0.2      n    y  00:00:31
+192.168.1.10           239.1.1.5       10.255.0.2      n    n  00:00:31
+
+r2# show ip msdp sa
+Source                     Group               RP  Local  SPT    Uptime
+192.168.1.10           239.1.1.1                -      y    -  00:01:00
+192.168.1.10           239.1.1.5                -      y    -  00:01:00
+```
+
+On `r3` both entries came from `r2` (`Local n`) and carry `RP 10.255.0.2`, the `originator-id` that
+passes the Peer-RPF check. `SPT y` on channel 1 means `r3` has joined towards the source, because
+`r4`, whose viewer watches channel 1, sent its joins to `r3`; nobody wants channel 2, so it is only
+cached. On `r2` the same two
+sources are local (`Local y`, RP `-`): they registered there, and `r2` originates the SAs.
+
+**The BSR's RP-set.** On a router that isn't the BSR, the elected BSR, its priority and the RP-set
+it learned:
+
+```text
+r4# show ip pim bsr
+PIMv2 Bootstrap Router information
+Current preferred BSR address: 10.255.0.2
+Priority        Fragment-Tag       State           UpTime
+  20              19058           ACCEPT_PREFERRED    00:01:26
+Last BSM seen: 00:00:15
+
+r4# show ip pim bsr rp-info
+BSR Address  10.255.0.2
+Group Address 239.0.0.0/8
+--------------------------
+ Rp Address    priority  Holdtime  Hash
+ (ACTIVE)
+ 10.255.0.100  192       151       1196563922
+
+(PENDING)
+Pending RP count :0
+Partial List is empty
+
+r4# show ip pim rp-info
+ RP address    group/prefix-list  OIF   I am RP  Source  Group-Type
+ 10.255.0.100  239.0.0.0/8        eth2  no       BSR     ASM
+```
+
+`r2` (BSR priority 20) beat `r3` (10), and `r4` is in `ACCEPT_PREFERRED`: it accepts bootstrap
+messages from that BSR. The RP-set for `239.0.0.0/8` has a single row, because both candidate RPs
+advertise the same anycast address `10.255.0.100`. The row carries the candidate's priority (lower is
+preferred), the holdtime after which the entry expires unless a new bootstrap refreshes it, and the
+hash value used to pick among equal-priority RPs. `rp-info` now lists the RP with `Source BSR`, after
+the static lines were removed.
+
 ## Check your understanding
 
 1. Two Anycast RPs share `10.255.0.100/32` and have unique loopbacks `10.255.0.2` and `10.255.0.3`.
@@ -640,7 +841,7 @@ choices:
    <details class="deeper"><summary>Answer</summary>
 
    They are opposite: the **highest** priority wins C-BSR election (RFC 5059 §3.1), while the
-   **lowest** priority wins C-RP selection for a group (RFC 7761 §4.7.2).
+   **lowest** priority value wins C-RP selection for a group (RFC 5059 §4.2: "The highest priority is '0'"; RFC 7761 §4.7.1 applies it).
 
    </details>
 
@@ -658,11 +859,13 @@ choices:
 
 - `mcast-anycast-rp-msdp`: adding a second Anycast RP, observing split-brain registration, peering the
   RPs with MSDP, testing RP failover, and migrating from static RPs to BSR.
-- `mcast-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `mcast-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 
 - [RFC 5059 §3.5, §4.1.1](https://www.rfc-editor.org/rfc/rfc5059#section-3.5): Bootstrap messages to new neighbours (No-Forward, or optionally unicast); semantic fragmentation
+- [RFC 5059 §4.1–4.2](https://www.rfc-editor.org/rfc/rfc5059#section-4.2): the C-RP Priority field, where 0 is the highest priority
+- [RFC 7761 §4.7.1–4.7.2](https://www.rfc-editor.org/rfc/rfc7761#section-4.7.1): group-to-RP mapping (longest match, priority, hash) and the hash function with its highest-address tie-break
 - [RFC 5059 §5](https://www.rfc-editor.org/rfc/rfc5059#section-5): C-RP holdtime 150 s (2.5 × the 60 s advertisement period), BS_Period 60 s, BS_Timeout 130 s
 - [RFC 7761 §4.4.1, §4.5.4](https://www.rfc-editor.org/rfc/rfc7761#section-4.4.1): register suppression and null-registers; (\*,G) joins when the RPF neighbour changes
 - [RFC 3618 §5.2, §10.1.3, §12.2.1](https://www.rfc-editor.org/rfc/rfc3618#section-12.2.1): spreading periodic SAs, peer-RPF forwarding rules, and the IPv4-only Source-Active TLV

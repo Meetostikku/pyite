@@ -35,7 +35,8 @@ Block (SRGB) is 16000–23999. Border Gateway Protocol (BGP) runs r1–r5; r5 ta
 
 ```figure
 type: header
-title: IS-IS Flexible Algorithm Definition sub-TLV 26 (RFC 9350 §5.1), inside Router Capability TLV 242
+title: IS-IS Flexible Algorithm Definition sub-TLV 26, inside Router Capability TLV 242
+note: "Layout from RFC 9350 §5.1."
 fields:
   - {name: Type, bits: 8, value: 26, about: "26 means FAD"}
   - {name: Length, bits: 8, about: "Length of the rest in bytes"}

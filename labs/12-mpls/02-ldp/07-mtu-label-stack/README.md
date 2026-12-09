@@ -48,7 +48,7 @@ The ingress, here `pe1`, knows the route pushes one label, so it can refuse the 
 
 <details class="deeper"><summary>Going deeper: PMTUD black holes, and what Linux does in transit</summary>
 
-Linux's MPLS forwarding (`net/mpls/af_mpls.c`) checks the outgoing MTU, minus the new label stack, on a swap and **drops** a labelled packet that is too big, counting a transmit error and sending no ICMP. So on a Linux LSR an undersized link in the middle of the path is a silent **PMTUD black hole**: the Transmission Control Protocol (TCP) handshake (small packets) completes, the first full-sized data segment vanishes, and the sender keeps retransmitting it at the same size. Users see "the connection opens and then hangs".
+Linux's MPLS forwarding (`net/mpls/af_mpls.c`) checks the outgoing MTU, minus the new label stack, on a swap and **drops** a labelled packet that is too big, counting a transmit error and sending no ICMP. Measured in this lab: with `pe1:eth1` and `p1:eth1` at 1520 and `p1:eth2` left at 1500, three 1500-byte pings from `pe1` left `pe1` labelled and got no answer of any kind, and `ip -s link afstats dev eth2` on `p1` showed the MPLS `TX errors` counter go from 0 to 3. So on a Linux LSR an undersized link in the middle of the path is a silent **PMTUD black hole**: the Transmission Control Protocol (TCP) handshake (small packets) completes, the first full-sized data segment vanishes, and the sender keeps retransmitting it at the same size. Users see "the connection opens and then hangs".
 
 Black holes happen on any platform whenever the ICMP message never reaches the sender: RFC 8899 lists rate limiting, firewalls, tunnel misconfiguration and asymmetric routing. The common mitigations:
 
@@ -72,11 +72,11 @@ simulate:
   - caption: pe1 would push one 4-byte label, making 1504 bytes, more than eth1's 1500. With DF set it can't fragment, so it drops the packet (Linux enforces 1500 − 4 = 1496 for the IPv4 inside).
     send:
       - {from: pe1, to: p1, label: "1504 B", color: "#c92a2a", drop: "exceeds MTU", pdu: {proto: MPLS + IPv4, label stack: "1 label, 4 bytes", total: 1504 bytes, link MTU: 1500}}
-  - caption: Task 1 raises every core interface to 1520 bytes. The labelled packet now fits with 16 bytes to spare, room for four more labels.
+  - caption: Task 1 raises every core interface to 1520 bytes. The labelled packet now fits with 16 bytes to spare, room for four more labels. pe2 still asks for Explicit Null from the earlier lab, so even the last hop carries a label.
     ports: {pe1:eth1: {text: "MTU 1520", tone: ok}}
     send:
       - {path: [pe1, p1, p2], label: "1504 B", color: "#2b8a3e", pdu: {proto: MPLS + IPv4, total: 1504 bytes, link MTU: 1520}, new: [link MTU]}
-      - {from: p2, to: pe2, label: "1500 B (PHP)", color: "#2b8a3e"}
+      - {from: p2, to: pe2, label: "1504 B (label 0)", color: "#2b8a3e", pdu: {proto: MPLS + IPv4, label: "0 (IPv4 Explicit Null)", total: 1504 bytes}}
 ```
 
 ## Before you start
@@ -151,6 +151,49 @@ ping -c2 -W1 -I 10.255.0.1 -M do -s 1472 10.255.0.4
 
 You should see `2 received, 0% packet loss`.
 
+### Measured: where the boundary sits, byte by byte
+
+Keep this card active while you send the pings, before and after Task 1:
+
+```show
+title: Labelled frames on p1–p2
+text: Live. Each echo request from pe1 crosses here with one label. Before Task 1 the largest is 1514 bytes; after it, 1518.
+live: {link: "p1:eth2", filter: "mpls", label: "p1–p2", color: "#1c7ed6"}
+```
+
+In this lab's run (Dec 2026), with every core link at 1500:
+
+| Ping from `pe1` (`-M do`) | IPv4 size | Result |
+|---|---|---|
+| `-s 1468` | 1496 | `2 received` |
+| `-s 1469` | 1497 | `local error: message too long, mtu=1496` |
+| `-s 1472` | 1500 | `local error: message too long, mtu=1496` |
+
+The largest echo request that got through, captured on `p1:eth2`:
+
+```text
+ethertype MPLS unicast (0x8847), length 1514: MPLS (label 17, tc 0, [S], ttl 254)
+  10.255.0.1 > 10.255.0.4: ICMP echo request, length 1476
+0x0000:  0001 11fe 4500 05d8 0000 4000 4001 1f23
+```
+
+1514 bytes is the 14-byte Ethernet header, 4 bytes of label and the 1496-byte IPv4 packet (`05d8`). The first 4 bytes are the label stack entry:
+
+```figure
+type: header
+title: "The label stack entry p1 sent toward p2: 00 01 11 fe"
+note: "Layout from RFC 3032 §2.1."
+fields:
+  - {name: "Label", bits: 20, value: 17, highlight: true, about: "The label p2 advertised for 10.255.0.4/32; p1 swapped the incoming label for it"}
+  - {name: "Traffic Class", bits: 3, short: TC, value: 0}
+  - {name: "Bottom of Stack", bits: 1, short: S, value: 1, about: "The only label"}
+  - {name: "Time to Live", bits: 8, short: TTL, value: 254, about: "pe1 wrote 255 because ip_ttl_propagate is 0; p1 took one off. The IPv4 TTL inside stays 64"}
+```
+
+After Task 1, a 1500-byte ping crosses as a **1518-byte** frame on `p1:eth2`. On `p2:eth2` it is still labelled: `MPLS (label 0, tc 0, [S], ttl 253)`, 1518 bytes. Label 0 is IPv4 Explicit Null (RFC 3032 §2.1), which `pe2` still advertises from `mpls-ldp-php-explicit-null` (`label local advertise explicit-null`). So the last hop carries the label too, and `pe2:eth1` needs the larger MTU as well.
+
+The new ceiling is just as exact: `-s 1488` (1516 bytes of IPv4 plus 4 = 1520) got replies, and `-s 1489` failed with `mtu=1516`.
+
 ### What happened
 
 Because `pe1`'s route to `10.255.0.4/32` pushes one 4-byte MPLS label (`encap mpls`), Linux subtracted 4 bytes from `eth1`'s 1500-byte MTU and enforced an effective IPv4 MTU of `1496` bytes. Raising every core link along the LSP to `1520` bytes gave 20 bytes of label-stack headroom (enough for up to five labels), so full 1500-byte IPv4 packets with `DF=1` crossed `pe1 → p1 → p2 → pe2` with zero loss.
@@ -207,5 +250,6 @@ labctl check mpls-ldp-mtu-label-stack
 - [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191): Path MTU Discovery
 - [RFC 4821](https://www.rfc-editor.org/rfc/rfc4821) and [RFC 8899](https://www.rfc-editor.org/rfc/rfc8899): Packetization Layer Path MTU Discovery
 - [FRR 10.4 MPLS documentation](https://docs.frrouting.org/en/latest/zebra.html#mpls): Linux MPLS forwarding and interface configuration
+- Live output from this lab (Dec 2026): pings at each size from `pe1`, captures on `pe1:eth1`, `p1:eth2` and `p2:eth2`, `ip -s link afstats` on `p1`
 - [Linux net/mpls/af_mpls.c](https://github.com/torvalds/linux/blob/v6.8/net/mpls/af_mpls.c): too-big labelled packets dropped and counted, no ICMP
 - [iptables-extensions(8), TCPMSS](https://man7.org/linux/man-pages/man8/iptables-extensions.8.html): MSS clamping

@@ -17,7 +17,8 @@ sequence number.
 
 ```figure
 type: header
-title: ICMP Echo Request header (RFC 792), as sent by ping
+title: ICMP Echo Request header, as sent by ping
+note: "Layout from RFC 792."
 fields:
   - {name: Type, bits: 8, value: 8, highlight: true, about: "Message kind: 8 is Echo Request, 0 is Echo Reply"}
   - {name: Code, bits: 8, value: 0, about: "Subtype of the message; always 0 for echo"}
@@ -149,6 +150,43 @@ intermediate router's interface IP address. If that router lacks a route back to
 Exceeded message dies on the way back and prints stars even if Host A's packet sailed straight
 through to Server B.
 
+What comes back is worth reading closely in a capture. A Time Exceeded message is a new IPv4 packet
+whose source is the router that dropped the probe and whose destination is Host A. Inside, after the
+8-byte ICMP header (Type 11, Code 0, a checksum and four unused bytes), it quotes the expired
+probe's own IPv4 header and the first 8 bytes after it (RFC 792). For a UDP probe that is the whole
+UDP header, so the quoted destination port tells traceroute which probe this answer belongs to. A
+capture tool decodes the quoted part too, which is how one Time Exceeded can show two sets of
+addresses.
+
+```figure
+type: stack
+title: An ICMP Time Exceeded message from Router Y, answering Host A's TTL 2 probe
+layers:
+  - {name: IPv4 header, bytes: 20, note: "source Router Y, destination Host A"}
+  - {name: ICMP header, bytes: 8, note: "type 11, code 0, checksum, 4 unused bytes"}
+  - {name: Quoted IPv4 header, bytes: 20, group: quoted from the expired probe, note: "source Host A, destination Server B"}
+  - {name: Quoted UDP header, bytes: 8, group: quoted from the expired probe, highlight: true, note: "the probe's ports: identifies which probe expired"}
+```
+
+<details class="deeper"><summary>Going deeper: why a router may print stars even when it is fine</summary>
+
+Routers limit how fast they generate ICMP errors, so a flood of expiring probes can't overload them.
+The Linux kernel does it per destination with a small token bucket: by default it lets a short
+burst through, then one message per second to the same destination (`icmp_ratelimit`, 1,000 ms),
+plus a host-wide cap (`icmp_msgs_per_sec`, 10,000). In the kernel source the burst is six intervals'
+worth of tokens. The limit applies to the message types in `icmp_ratemask`, which by default are
+Destination Unreachable, Source Quench, Time Exceeded and Parameter Problem, not Echo Reply.
+
+The Linux `traceroute` tool sends up to 16 probes at once by default (its `-N` option), three per
+hop. When many of them expire at the same router in the same moment, the router answers the first
+few and stays silent for the rest, and those print as stars. So scattered stars at one hop, with
+later hops answering, are usually rate limiting, not loss. Slow the probes down (`-N 1`, or a wait
+between probes) and the stars often disappear; the `traceroute` manual itself warns that too many
+simultaneous probes can lose responses to routers that throttle ICMP. Other router platforms have
+their own, vendor-specific limits on generating ICMP.
+
+</details>
+
 <details class="deeper"><summary>Going deeper: traceroute's three probe types, and multipath</summary>
 
 Classic Unix traceroute sends **UDP** probes to destination ports starting at 33434, one port higher
@@ -160,8 +198,9 @@ web server get through", since the probes look like that traffic.
 Varying the port per probe has a side effect on networks with equal-cost multipath: routers hash on
 the ports, so successive probes can take different paths, and the printed "path" mixes hops from
 several real paths, sometimes showing links that don't exist. **Paris traceroute** keeps every
-field the hash uses constant and varies something the hash ignores (the UDP checksum, or the ICMP
-sequence number), so all probes follow one path; it can also enumerate every path by varying the
+field the hash uses constant and varies something the hash ignores (the UDP checksum for UDP probes;
+the ICMP identifier and sequence number together, chosen so the ICMP checksum stays the same, for
+ICMP probes), so all probes follow one path; it can also enumerate every path by varying the
 flow on purpose.
 
 </details>
@@ -229,14 +268,14 @@ seconds:
 
 | What the capture shows at the client | What it means | Where to look next |
 |---|---|---|
-| Repeated `SYN` (1 s, 2 s, 4 s apart) with **no reply** | Silent drop on the forward path, silent drop on the return path, or a host sending to a dead gateway | Capture on the server and at intermediate hops to see where `SYN` disappears |
+| Repeated `SYN` with **no reply** (on the lab's Linux: 1 s apart a few times, then 2 s, 4 s…) | Silent drop on the forward path, silent drop on the return path, or a host sending to a dead gateway | Capture on the server and at intermediate hops to see where `SYN` disappears |
 | `SYN` followed immediately by `RST, ACK` (Reset) | Packet reached the server (or a rejecting firewall), but nothing is listening on that port—or a policy actively rejected it | Check the listening service on the server or a reject rule on the path |
 | `SYN`, `SYN-ACK`, `ACK` succeed, then data stalls | Handshake works, but larger packets or post-handshake packets are dropped | Suspect an MTU black hole, a stateful device missing one direction, or an application stall |
 | `SYN`, `SYN-ACK`, `ACK`, `HTTP GET`, then HTTP `403` / `500` | The network delivered the request and the reply cleanly | The fault is in the application or its configuration, not the network |
 
 A silent timeout and an active Reset are opposites. A Reset proves two-way network reachability:
-your packet arrived, and a reply came all the way back. Repeated SYNs with exponential backoff
-(roughly 1, 2, 4, 8 seconds on Linux) mean packets are vanishing into a black hole—either a drop
+your packet arrived, and a reply came all the way back. Repeated SYNs with growing gaps (on current
+Linux 1 s apart five times, then 2, 4, 8 seconds; the fold below explains why) mean packets are vanishing into a black hole—either a drop
 rule, a missing route, or a failed Layer 2 lookup.
 
 <details class="deeper"><summary>Going deeper: how long TCP keeps trying, and what the retries tell you</summary>
@@ -473,6 +512,87 @@ from a reboot three days ago, or interface counters that stopped incrementing ho
 you what is normal so you do not waste twenty minutes "fixing" a symptom that has nothing to do
 with the ticket.
 
+Some things look wrong on every healthy network, and are worth recognising on sight:
+
+- **`STALE` neighbour entries.** Normal for any neighbour that hasn't been talked to recently (see
+  the neighbour-state fold above). Only `INCOMPLETE` that never resolves, or `FAILED`, is a problem.
+- **Stars at one hop of a traceroute** while later hops answer: ICMP rate limiting or a router that
+  doesn't answer from that address, as the stars table explains.
+- **A large error or drop counter** that doesn't move while you test: history, not the fault.
+- **A routing protocol log full of old neighbour flaps** from a maintenance window last week.
+- **A higher round-trip time to one router** than to the router after it: the router is slow to
+  *generate* replies, not to forward.
+
+The test for each is the same: does it differ between the failing case and the working one, and
+does it change while you reproduce the fault? If it is the same on the healthy host, or doesn't move
+during the test, set it aside.
+
+```show
+title: Compare with a baseline before you chase anything
+text: Host A fails, Host C works. Line up what each one shows and keep only the differences.
+simplifies: Generic stage; each check is one row in the table, not a real command's output.
+stage:
+  nodes:
+    hosta: {at: [60, 80], kind: host, label: Host A (fails)}
+    hostc: {at: [60, 260], kind: host, label: Host C (works)}
+    rx: {at: [400, 170], label: Router X}
+    srvb: {at: [760, 170], kind: host, label: Server B}
+  links: [hosta-rx, hostc-rx, rx-srvb]
+tables:
+  "Host A vs Host C":
+    columns: [check, Host A, Host C]
+    rows:
+      - [gateway neighbour entry, STALE, STALE]
+      - [interface error counter, 12, 9]
+simulate:
+  - caption: Both hosts show a STALE entry for the gateway and a few old interface errors. These look odd, but they are the same on the healthy host, so they are noise.
+  - caption: Both hosts ping Server B by address and get replies. Same again, so the route there and back is not the difference.
+    send:
+      - {path: [hosta, rx, srvb], label: ping, color: "#e8590c"}
+      - {path: [hostc, rx, srvb], label: ping, color: "#e8590c", at: 0.3}
+    tables: {"Host A vs Host C": {set: [[ping by address, replies, replies]]}}
+  - caption: Each host looks up server-b's address. The answers differ. That is the one row that differs, and it is where to dig.
+    tables: {"Host A vs Host C": {set: [[server-b resolves to, other address, Server B]]}}
+```
+
+## Seen in a running lab
+
+In the `tshoot-method` lab, a traceroute from the client towards the app server crosses r1, r2 and
+r3. A capture on the client while it runs shows each hop's Time Exceeded message, with the quoted
+probe inside it:
+
+```text
+client# traceroute -n 192.168.2.10
+traceroute to 192.168.2.10 (192.168.2.10), 30 hops max, 60 byte packets
+ 1  192.168.1.1  0.273 ms  0.010 ms  0.007 ms
+ 2  10.0.1.1  0.046 ms  0.011 ms  0.008 ms
+ 3  10.0.2.1  0.050 ms  0.014 ms  0.012 ms
+ 4  192.168.2.10  0.097 ms  0.027 ms  0.016 ms
+client# tcpdump -nni eth1 -vv icmp
+...
+04:50:25.241757 IP (tos 0xc0, ttl 63, id 52907, offset 0, flags [none], proto ICMP (1), length 88)
+    10.0.1.1 > 192.168.1.10: ICMP time exceeded in-transit, length 68
+	IP (tos 0x0, ttl 1, id 21094, offset 0, flags [none], proto UDP (17), length 60)
+    192.168.1.10.39232 > 192.168.2.10.33437: [udp sum ok] UDP, length 32
+...
+    192.168.2.10 > 192.168.1.10: ICMP 192.168.2.10 udp port 33443 unreachable, length 68
+	IP (tos 0x0, ttl 1, id 37160, offset 0, flags [none], proto UDP (17), length 60)
+    192.168.1.10.59998 > 192.168.2.10.33443: [udp sum ok] UDP, length 32
+...
+```
+
+Linux traceroute sends three UDP probes per hop, to destination ports counting up from 33434, and
+the first hop's three probes use 33434 to 33436. The Time Exceeded shown is the first probe for hop
+2: its outer source, `10.0.1.1`, is r2's address towards r1, which traceroute prints as hop 2. The
+indented lines are the quote: the start of the probe that expired, with `ttl 1` (it arrived at r2
+with one hop left) and destination port 33437, which tells traceroute which probe this answer
+belongs to. The outer `ttl 63` says the reply itself crossed one router, r1, on its way back. At hop
+4 the probe reaches the app server, which has no program on that port, so it answers Port
+Unreachable instead, and traceroute stops.
+
+Read the outer source address to learn the hop, and the quoted destination port to match it to its
+probe.
+
 ## Check your understanding
 
 1. Host A cannot ping Server B, and traceroute from Host A prints `* * *` starting at hop 2. Does
@@ -525,8 +645,8 @@ with the ticket.
   routing checks across an OSPF and eBGP network.
 - `tshoot-mtu-blackholes`: capturing ICMP errors hop by hop to separate control-plane routing from
   data-plane MTU drops.
-- `tshoot-asymmetry-ecmp`: comparing captures across parallel links when a single router's data
-  plane or return route breaks only part of the traffic.
+- `tshoot-asymmetry-ecmp`: comparing captures across parallel links when only part of the traffic
+  fails, or the return path differs from the forward one.
 - `tshoot-capstone`: triaging a multi-layer incident from underlay to overlay using captures and
   state tables in dependency order.
 
@@ -541,4 +661,7 @@ with the ticket.
 - [Paris traceroute](https://paris-traceroute.net/): traceroute that keeps the flow identifier constant
 - [curl, CURLOPT_CONNECTTIMEOUT](https://curl.se/libcurl/c/CURLOPT_CONNECTTIMEOUT.html): the 300-second default connect timeout
 - [traceroute(8)](https://man7.org/linux/man-pages/man8/traceroute.8.html): UDP probes from port 33434, ICMP and TCP methods
+- [Linux ip-sysctl, ICMP](https://docs.kernel.org/networking/ip-sysctl.html): `icmp_ratelimit` (default 1000 ms), `icmp_msgs_per_sec` (10000), `icmp_ratemask` (default: Destination Unreachable, Source Quench, Time Exceeded, Parameter Problem)
+- [Linux net/ipv4/inetpeer.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/inetpeer.c): `inet_peer_xrlim_allow()`, the per-destination token bucket with a burst of six intervals (`XRLIM_BURST_FACTOR`)
+- [Paris traceroute: About](https://paris-traceroute.net/about/): which header fields Paris varies per probe type
 - [ip-neighbour(8)](https://man7.org/linux/man-pages/man8/ip-neighbour.8.html): Linux neighbour states, including `failed` and `permanent`

@@ -78,7 +78,7 @@ and Layer 7. A Transmission Control Protocol (TCP, RFC 9293 §3.5) connection op
 handshake: **Synchronize (SYN)**, **Synchronize-Acknowledgement (SYN-ACK)**, and **Acknowledgement
 (ACK)**. Watching those three frames in a capture distinguishes three different failures at once:
 
-- **Repeated `SYN` with no reply** (retransmitted roughly 1 s, 2 s, 4 s apart): silent drop on the
+- **Repeated `SYN` with no reply** (current Linux resends it about 1 s apart a few times, then backs off to 2 s, 4 s, 8 s): silent drop on the
   forward or return path, or a failed Layer 2 lookup.
 - **`SYN` answered by `RST, ACK` (Reset):** packets reached a host or rejecting device and came
   back, but nothing is listening on that port or a rule actively rejected the connection.

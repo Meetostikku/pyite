@@ -277,7 +277,8 @@ ping -c1 192.168.2.10
 
 ```figure
 type: header
-title: "Ethernet II header, the part tcpdump -e prints (IEEE 802.3)"
+title: "Ethernet II header, the part tcpdump -e prints"
+note: "Layout from IEEE 802.3."
 fields:
   - {name: Destination MAC, bytes: 6, about: "Who on this link should take the frame; printed after the >"}
   - {name: Source MAC, bytes: 6, highlight: true, about: "Which interface on this link sent it; printed first"}

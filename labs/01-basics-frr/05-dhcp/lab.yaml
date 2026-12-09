@@ -92,3 +92,7 @@ tests:
     node: relay
     cmd: tail -n 30 /var/log/dnsmasq.log
     description: What the DHCP relay on LAN A heard and passed on.
+
+# the viewer's Experiments tab: every DHCP exchange as a ladder (D-ladder, docs/VISUALIZATION_PLAN.md §6b)
+views:
+  - timeline: dhcp

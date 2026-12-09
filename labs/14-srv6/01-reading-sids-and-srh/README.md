@@ -257,7 +257,8 @@ An IPv6 header holds only one 128-bit destination address. To carry an explicit 
 
 ```figure
 type: header
-title: Segment Routing Header (RFC 8754 §2) with a segment list and optional TLVs
+title: Segment Routing Header with a segment list and optional TLVs
+note: "Layout from RFC 8754 §2."
 fields:
   - {name: Next Header, bits: 8, about: "Type of the header that follows the SRH"}
   - {name: Hdr Ext Len, short: HEL, bits: 8, about: "SRH length in 8-byte units, not counting the first 8 bytes"}
@@ -478,6 +479,23 @@ choices:
     why: "It's the reverse: H.Insert only works for IPv6."
 ```
 
+## Seen in a running lab
+
+In `srv6-locators-sids-srh-forwarding`, `h1` sends a ping with the segment list `fc00:0:3::`,
+`fc00:0:4::`. `tcpdump -ni any -c 4 ip6 proto 43` on `r3` (43 is the IPv6 Routing header) caught
+the same packet arriving and leaving:
+
+```text
+eth1 In  IP6 2001:db8:1::10 > fc00:0:3::: RT6 (len=6, type=4, segleft=2, last-entry=2, tag=0, [0]2001:db8:2::10, [1]fc00:0:4::, [2]fc00:0:3::) ICMP6, echo request
+eth2 Out IP6 2001:db8:1::10 > fc00:0:4::: RT6 (len=6, type=4, segleft=1, last-entry=2, tag=0, [0]2001:db8:2::10, [1]fc00:0:4::, [2]fc00:0:3::) ICMP6, echo request
+```
+
+Read it against the header: `type=4` is the SRH's Routing Type; `len=6` is Hdr Ext Len, 6 units of
+8 bytes after the first 8, so 8 + 48 = 56 bytes, which is the 8-byte fixed part plus three 16-byte
+SIDs; `last-entry=2` is the index of the last element. The list is stored backwards (`[0]` is the
+final destination). On the way through `r3`, its `End` behaviour decremented `segleft` from 2 to 1
+and copied `[1]` into the destination address. Nothing else in the SRH changed.
+
 ## What goes wrong and how you'd see it
 
 - **Locator defined locally but not advertised in the Interior Gateway Protocol (IGP):** the router shows its own locator `Up`, yet remote routers have no `/48` route for it. Packets destined to that router's SIDs drop at the first transit hop with ICMPv6 Destination Unreachable.
@@ -563,7 +581,7 @@ choices:
 - `srv6-locators-sids-srh-forwarding`: capturing the SRH on the wire as `Segments Left` counts down `2 → 1 → 0`.
 - `srv6-host-steering-h-insert`: symmetric `H.Insert` from Linux hosts.
 - `srv6-host-steering-h-encaps-dt6` and `srv6-host-steering-h-encaps-dx4`: `H.Encaps` wrapping unrouted IPv6 and IPv4 packets.
-- `srv6-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `srv6-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 

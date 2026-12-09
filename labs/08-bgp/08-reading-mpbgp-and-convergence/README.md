@@ -28,7 +28,8 @@ three wire elements:
 
 ```figure
 type: header
-title: MP_REACH_NLRI attribute value (RFC 4760 §3)
+title: MP_REACH_NLRI attribute value
+note: "Layout from RFC 4760 §3."
 fields:
   - {name: Address Family Identifier, short: AFI, bits: 16, about: "Which network protocol the prefixes belong to (1 IPv4, 2 IPv6)"}
   - {name: Subsequent Address Family Identifier, short: SAFI, bits: 8, about: "Which kind of routes within that family (1 unicast)"}
@@ -278,7 +279,8 @@ recompute best path, and flood a new `UPDATE` — and clients can never run Equa
 
 ```figure
 type: header
-title: One ADD-PATH NLRI entry (RFC 7911 §3)
+title: One ADD-PATH NLRI entry
+note: "Layout from RFC 7911 §3."
 fields:
   - {name: Path Identifier, bits: 32, highlight: true, about: "Number that tells apart several paths to the same prefix"}
   - {name: Length, bits: 8, about: "Prefix length in bits"}
@@ -549,6 +551,46 @@ Two details from RFC 2439 §4: the figure of merit is kept per route as received
   Provider Edge (PE) routers advertise the prefix to the RR — `ADD-PATH` is not negotiated.
 - **Healthy prefix blackholed after a single outage:** Legacy RFD (`suppress 2000`) damped path
   exploration; check `dampened-paths`.
+
+## Seen in a running lab
+
+In `bgp-ipv6-mpbgp-mpbgp-ipv6-frr` (the FRR version of `bgp-ipv6-mpbgp-mpbgp-ipv6`), `r1` and `r2`
+peer over an IPv6-only link with only the IPv6 unicast family active. After the lab's Task 1, on `r1`:
+
+```text
+r1# show bgp ipv6 unicast summary
+BGP router identifier 10.255.0.1, local AS number 65001 VRF default vrf-id 0
+...
+Neighbor        V         AS   MsgRcvd   MsgSent   TblVer  InQ OutQ  Up/Down State/PfxRcd   PfxSnt Desc
+2001:db8:0:1::1 4      65002        12        10        5    0    0 00:00:30            3        2 r2
+```
+
+The session runs over IPv6 TCP, but the Router ID is still a 32-bit number written like an IPv4
+address, `10.255.0.1`. The neighbor's capability list includes `Address Family IPv6 Unicast:
+advertised and received`: both routers' Open messages carried the Multiprotocol capability for AFI 2 / SAFI 1. One
+of the three prefixes received, `h2`'s subnet:
+
+```text
+r1# show bgp ipv6 unicast 2001:db8:2::/64
+BGP routing table entry for 2001:db8:2::/64, version 4
+Paths: (1 available, best #1, table default)
+  Not advertised to any peer
+  65002 65003
+    2001:db8:0:1::1 from 2001:db8:0:1::1 (10.255.0.2)
+    (fe80::a8c1:abff:fe74:237d) (used)
+      Origin IGP, valid, external, best (First path received)
+      Last update: Wed Dec  9 04:48:12 2026
+
+r1# show ipv6 route 2001:db8:2::/64
+Routing entry for 2001:db8:2::/64
+  Known via "bgp", distance 20, metric 0, best
+  Last update 00:00:30 ago
+  * fe80::a8c1:abff:fe74:237d, via eth1, weight 1
+```
+
+The path carries the 32-byte next hop from RFC 2545: r2's global address `2001:db8:0:1::1` on the
+first line, its link-local `fe80::` address in brackets on the second. `(used)` marks the one FRR
+installs, and the kernel route confirms it: next hop the link-local address, out `eth1`.
 
 ## Check your understanding
 

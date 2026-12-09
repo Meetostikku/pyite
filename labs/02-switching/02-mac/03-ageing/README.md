@@ -26,9 +26,10 @@ new port triggers an immediate **MAC move** (overwriting the old port). If it st
 moving, however, stale entries would keep forwarding its traffic to the old, empty port until the
 entry expires.
 
-**The 300-second default and independent per-switch timers.** Institute of Electrical and
-Electronics Engineers (IEEE) 802.1Q (§8.8.3) sets the default **ageing time** to **300 seconds**
-(5 minutes). Every switch maintains its own independent FDB and its own ageing timer: shortening
+**The 300-second default and independent per-switch timers.** The recommended default **ageing
+time** is **300 seconds** (5 minutes): the Institute of Electrical and Electronics Engineers (IEEE)
+802.1D-1998 standard set it, as the bridge management information base (Request for Comments (RFC) 4188) records, and a new
+Linux bridge starts at 300 seconds too (sw2 in this lab shows `30000`). Every switch maintains its own independent FDB and its own ageing timer: shortening
 `sw1`'s ageing time to 60 seconds has zero effect on `sw2`, which still remembers idle hosts for
 300 seconds. Static entries (like `pc4` on `sw2`) never age out at all.
 
@@ -41,14 +42,31 @@ prints two counters on every dynamic entry in the form `used <A>/<B>`:
 | `updated` (second number) | Seconds since the bridge last saw a frame **from** this MAC | A frame arrives *from* this source MAC | **Yes** — entry expires when `updated` reaches `ageing_time` |
 
 Because ageing tracks `updated` (source traffic), a host that only *receives* traffic still ages
-out even though `used` stays near zero. In Linux, `ageing_time` is configured in **centiseconds**
+out even though `used` stays near zero. In the Linux source the split is plain: forwarding a frame
+to a known destination sets that entry's `used` (`net/bridge/br_input.c`), learning from a source
+sets `updated`, and an entry counts as expired once `updated` plus the ageing time has passed
+(`has_expired()` in `net/bridge/br_fdb.c`). Each frame carries both addresses, and each address
+feeds a different timer:
+
+```figure
+type: header
+title: The Ethernet header of pc1's echo request to pc3, as captured
+note: "Layout from IEEE 802.3."
+fields:
+  - {name: Destination MAC, bits: 48, value: "02:00:00:00:00:13", about: "Looked up to forward the frame; a hit resets that entry's used timer"}
+  - {name: Source MAC, bits: 48, value: "02:00:00:00:00:11", highlight: true, about: "Learned or refreshed on the ingress port; resets updated, the timer ageing goes by"}
+  - {name: EtherType, bits: 16, value: "0x0800", about: "IPv4 follows"}
+```
+ In Linux, `ageing_time` is configured in **centiseconds**
 (hundredths of a second), so `30000` = 300 seconds and `6000` = 60 seconds.
 
 **The ARP-vs-MAC ageing trap.** A host or router's Address Resolution Protocol (ARP) cache often
-outlives a switch's 300-second MAC table (many routers default to 4 hours). If a server stops
+outlives a switch's 300-second MAC table (Cisco's router software defaults to 14,400 seconds, 4 hours). If a server stops
 transmitting for 5 minutes while a router keeps sending it unicast traffic, the switch ages out the
 server's MAC while the router never re-ARPs — turning steady unicast traffic into continuous
-unknown-unicast flooding until the server speaks again.
+unknown-unicast flooding until the server speaks again. A Linux host is less patient: its ARP entry
+stays `REACHABLE` for a random 15 to 45 seconds without confirmation (arp(7), `base_reachable_time`
+30 s), then goes `STALE`, and the host checks it again the next time it sends.
 
 ## Before you start
 
@@ -57,7 +75,7 @@ unknown-unicast flooding until the server speaks again.
 ## Ageing
 
 A switch doesn't keep an entry forever. If it hasn't heard from a MAC address for a while (300
-seconds by default in 802.1Q §8.8, the Institute of Electrical and Electronics Engineers (IEEE) standard), it deletes it. This is called **ageing**.
+seconds is the recommended default), it deletes it. This is called **ageing**.
 
 Think about a laptop that moves. If it's unplugged in room A and plugged in in room B, its first
 frame from room B updates the tables straight away. If it moves and stays *silent*, the old entry
@@ -144,19 +162,34 @@ every 20 seconds or so). Watch sw2's too.
 
 ### What happened
 
-About a minute after the last ping, pc1 and pc3 vanish from sw1's table. sw2 still has them: each
-switch keeps its own table and its own timers, and sw2's is still 300 seconds. The static entry for
-pc4 never ages.
+Here is one run, with sw1's table read every 5 seconds after a two-ping burst (your seconds will
+differ a little):
 
-The next ping still works. If pc1 still has pc3's MAC in its Address Resolution Protocol (ARP) cache, it sends the ping straight
-away. sw1 doesn't know pc3 any more, so it floods the frame, and learns again from the reply.
-Forgetting never breaks connectivity; it costs a little flooding until the switch learns again.
+| Seconds after the ping | sw1: pc1 and pc3 | sw2: pc1 and pc3 | pc1's ARP entry for pc3 |
+|---|---|---|---|
+| 0 | `used 0/0` | `used 0/0` | `REACHABLE` |
+| 25 | `used 25/25` | `used 25/25` | `STALE` |
+| 60 | `used 60/60 … stale` | `used 60/60` | `STALE` |
+| 65 | gone | `used 65/65` | `STALE` |
+| 96 | gone | `used 96/96` | `STALE` |
 
-Step through your experiment with sw1's 60-second timer and sw2's 300-second timer side by side.
+At 60 seconds the entries were still listed but marked `stale`: the kernel reports an entry whose
+`updated` has passed the ageing time that way (`fdb_to_nud()` in `br_fdb.c`) until its cleanup job
+runs and deletes it, which had happened by the next reading. sw2 still had both: each switch keeps
+its own table and its own timers, and sw2's is still 300 seconds. The static entry for pc4 never
+ages; its timers just keep counting.
+
+The next ping still works. pc1 still had pc3's MAC in its Address Resolution Protocol (ARP) cache,
+`STALE` but usable, so it sent the ping straight away. sw1 didn't know pc3 any more, so it flooded the
+frame, and pc2 really received a copy addressed to pc3's MAC (a tcpdump on pc2 caught it). The reply
+taught sw1 again. Forgetting never breaks connectivity; it costs a little flooding until the switch
+learns again.
+
+Step through the same run with sw1's 60-second timer and sw2's 300-second timer side by side.
 
 ```show
 title: Two switches, two timers
-text: Simulated. sw1 now ages entries after 60 seconds; sw2 still after 300.
+text: One measured run. sw1 now ages entries after 60 seconds; sw2 still after 300.
 tables:
   "sw1: MAC table":
     columns: [MAC, port, updated]
@@ -172,13 +205,17 @@ simulate:
     tables:
       "sw1: MAC table": {set: [["02:…:11", eth1, "0 s"], ["02:…:13", eth3, "0 s"]]}
       "sw2: MAC table": {set: [["02:…:11", eth3, "0 s"], ["02:…:13", eth1, "0 s"]]}
-  - caption: Sixty seconds of silence. updated reaches sw1's ageing time, and sw1 deletes both entries. sw2's entries are only 60 seconds old against its 300-second limit, so they stay, and the static entry for pc4 never ages.
+  - caption: Sixty seconds of silence. updated reaches sw1's ageing time, and bridge marks both entries stale. sw2's are only 60 seconds old against its 300-second limit.
+    tables:
+      "sw1: MAC table": {set: [["02:…:11", eth1, "60 s, stale"], ["02:…:13", eth3, "60 s, stale"]]}
+      "sw2: MAC table": {set: [["02:…:11", eth3, "60 s"], ["02:…:13", eth1, "60 s"]]}
+  - caption: By 65 seconds sw1's cleanup job has deleted both entries. sw2 keeps its own, and the static entry for pc4 never ages.
     tables:
       "sw1: MAC table": {del: ["02:…:11", "02:…:13"]}
-      "sw2: MAC table": {set: [["02:…:11", eth3, "60 s"], ["02:…:13", eth1, "60 s"]]}
-  - caption: pc1 pings again, using pc3's MAC from its ARP cache. sw1 learns pc1 again from the source, but doesn't know pc3, so it floods the request out of eth2 and eth3. sw2 still knows pc3 and sends it out of eth1 alone.
+      "sw2: MAC table": {set: [["02:…:11", eth3, "65 s"], ["02:…:13", eth1, "65 s"]]}
+  - caption: About 100 seconds in, pc1 pings again, using pc3's MAC from its stale ARP entry. sw1 learns pc1 again from the source, but doesn't know pc3, so it floods the request out of eth2 and eth3. pc2 receives a frame addressed to someone else. sw2 still knows pc3 and sends it out of eth1 alone.
     send:
-      - {path: [pc1, sw1, pc2], label: "ICMP echo (flooded)", color: "#e8590c"}
+      - {path: [pc1, sw1, pc2], label: "ICMP echo (flooded)", color: "#e8590c", pdu: {proto: Ethernet / ICMP echo, Source MAC: "02:00:00:00:00:11", Destination MAC: "02:00:00:00:00:13", Source: 192.168.1.11, Destination: 192.168.1.13}, tag: [Destination MAC]}
       - {path: [pc1, sw1, sw2, pc3], label: "ICMP echo", color: "#e8590c"}
     tables: {"sw1: MAC table": {set: [["02:…:11", eth1, "0 s"]]}}
   - caption: pc3's reply teaches sw1 where pc3 is again. The ping never failed; forgetting cost one flooded frame.
@@ -292,7 +329,10 @@ labctl check switching-mac-ageing
 - [ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html): the bridge's `ageing_time`
 - [bridge(8)](https://man7.org/linux/man-pages/man8/bridge.8.html): the `used`/`updated` timers,
   `bridge monitor fdb`
+- [Cisco IP addressing command reference, `arp timeout`](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/ipaddr/command/ipaddr-cr-book/ipaddr-a1.html): default 14,400 seconds (4 hours) (Concepts)
+- [arp(7)](https://man7.org/linux/man-pages/man7/arp.7.html): `base_reachable_time`, 30 s, valid for a random half to one and a half times that (Concepts)
+- [Linux kernel `net/bridge/br_input.c`](https://github.com/torvalds/linux/blob/v6.8/net/bridge/br_input.c): forwarding to a known destination sets `used` (Concepts)
 - [RFC 4188, `dot1dTpAgingTime`](https://www.rfc-editor.org/rfc/rfc4188): 10–1,000,000 s, 802.1D-1998 recommends 300 s (Going deeper: the ageing timer)
-- [Linux kernel `net/bridge/br_fdb.c`](https://github.com/torvalds/linux/blob/master/net/bridge/br_fdb.c): `hold_time()` (forward delay during a topology change), no learning at ageing time 0, the cleanup job (Going deeper: the ageing timer)
+- [Linux kernel `net/bridge/br_fdb.c`](https://github.com/torvalds/linux/blob/v6.8/net/bridge/br_fdb.c): `has_expired()` and `fdb_to_nud()` (an expired entry shows as `stale` until the cleanup job deletes it), `hold_time()` (forward delay during a topology change), no learning at ageing time 0, the cleanup job (Going deeper: the ageing timer)
 - [QEMU `announce-self` and migration RARP (Red Hat bug 2024300)](https://bugzilla.redhat.com/show_bug.cgi?id=2024300): QEMU sends RARP packets when a migrated machine resumes (Going deeper: the ageing timer)
 - [bridge(8), `sticky`](https://man7.org/linux/man-pages/man8/bridge.8.html): an entry that learning cannot move (Stop it)

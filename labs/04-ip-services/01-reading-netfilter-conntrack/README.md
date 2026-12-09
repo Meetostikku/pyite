@@ -473,6 +473,28 @@ follows from the row.
 | `masquerade` | postrouting | the same, using whatever address the outgoing interface has |
 | `dnat to 192.168.1.20` | prerouting | replies will come from `192.168.1.20`; rewrite their source to the public address |
 
+Follow one connection through `snat to 203.0.113.2` on edge and both directions are visible.
+Only the inside address changes; the ports here stay as pc1 chose them (port preservation,
+below). On the way back, conntrack finds the row from the reply tuple and undoes the rewrite, with
+no `nat` rule consulted again:
+
+```figure
+type: stack
+title: One TCP connection through source NAT on edge, both directions
+layers:
+  - {name: IPv4, bytes: 20, about: "source and destination address"}
+  - {name: TCP, bytes: 20, about: "source and destination port"}
+hops:
+  - {at: "pc1 → edge", values: {IPv4: "192.168.1.10 → 198.51.100.10", TCP: "40000 → 8000"}}
+  - {at: "edge → web", values: {IPv4: "203.0.113.2 → 198.51.100.10", TCP: "40000 → 8000"}}
+  - {at: "web → edge", values: {IPv4: "198.51.100.10 → 203.0.113.2", TCP: "8000 → 40000"}}
+  - {at: "edge → pc1", values: {IPv4: "198.51.100.10 → 192.168.1.10", TCP: "8000 → 40000"}}
+```
+
+The conntrack row for it holds two tuples: the original direction as pc1 sent it
+(`192.168.1.10:40000 → 198.51.100.10:8000`) and the reply direction as web will send it
+(`198.51.100.10:8000 → 203.0.113.2:40000`). The difference between the two is the translation.
+
 **Port Address Translation** (PAT) falls out of the reply tuple too. Two inside hosts using the
 same source port to the same server would produce identical reply tuples. Conntrack refuses to
 make two rows with the same reply tuple, so the second connection gets another source port. Linux
@@ -612,6 +634,29 @@ choices:
     why: "A loop would break existing traffic too, and says nothing about a full table."
 ```
 
+## Seen in a running lab
+
+In `services-nat`, once edge translates the office's source addresses to its public `203.0.113.2`
+(the lab's first task, an SNAT rule), the conntrack row for a connection from pc1 to
+web shows both tuples, with the translated address in the reply tuple:
+
+```text
+pc1# curl -s -m 3 http://198.51.100.10:8000/
+you are 203.0.113.2 port 34208
+edge# conntrack -L -p tcp
+tcp      6 119 TIME_WAIT src=192.168.1.10 dst=198.51.100.10 sport=34208 dport=8000 src=198.51.100.10 dst=203.0.113.2 sport=8000 dport=34208 [ASSURED] mark=0 use=1
+conntrack v1.4.8 (conntrack-tools): 1 flow entries have been shown.
+```
+
+The web server reports the address it saw, `203.0.113.2`: the translation worked. The row reads left
+to right: protocol `tcp` (number 6), 119 seconds left on its timer, and the TCP state `TIME_WAIT`,
+because curl's short connection had already closed (the 120-second `TIME_WAIT` timer from the table
+above, one second in). Then come the two tuples. The original tuple is the packet as pc1 sent it,
+from `192.168.1.10`. The reply tuple is what edge expects back: from the web server to `203.0.113.2`,
+edge's public address, on the same port 34208. That difference between the tuples is the NAT. edge kept
+the source port, since nothing else was using it. `[ASSURED]` shows traffic was seen in both
+directions.
+
 ## Check your understanding
 
 1. You add a DNAT rule in a chain hooked to postrouting. Will it work? Why or why not?
@@ -674,7 +719,7 @@ choices:
 - `services-nat`: source NAT, PAT and port preservation, static NAT, a port forward, and reading
   conntrack rows.
 - `services-acls`: a stateless list against a stateful nftables filter, and the crafted ACK.
-- `services-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `services-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 - `tshoot-asymmetry-ecmp`: two firewalls, two paths.
 
 ## Reference

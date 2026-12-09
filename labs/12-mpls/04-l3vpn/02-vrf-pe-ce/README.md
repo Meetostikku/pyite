@@ -58,6 +58,14 @@ How does a packet arriving on `eth2` end up in table `100`? Step by step:
 
 1. `eth2` is **enslaved** to the VRF device `cust-a` (`ip link set eth2 master cust-a`). The kernel now treats any packet received on `eth2` as belonging to `cust-a`.
 2. The kernel's policy routing rules (`ip rule`) contain an `l3mdev` rule (priority 1000) that says "if the packet belongs to a VRF, look it up in that VRF's table". A packet from `ce1` for `192.168.2.10` is looked up in table `100`.
+   On `pe1` (lab start, `ip rule show`) the whole chain is four rules. The VRF driver adds the `l3mdev` rule itself, at priority 1000, when the first VRF device is created (kernel `vrf.rst`, `drivers/net/vrf.c`):
+
+   ```text
+   0:	from all lookup local
+   1000:	from all lookup [l3mdev-table]
+   32766:	from all lookup main
+   32767:	from all lookup default
+   ```
 3. If table `100` has no matching route, the rule lookup *continues* to the next rules, ending in the global `main` table. That would let customer packets use the provider's routes. To stop it, this lab installs a catch-all `unreachable default` route in table `100` with a very high metric (`4278198272`), so any miss ends there with an Internet Control Message Protocol (ICMP) unreachable.
 
 In FRR, `router bgp 65000 vrf cust-a` runs a separate BGP instance inside that VRF, so PE–CE external BGP (eBGP) routes install only into table `100`. The instance uses the same AS number (`65000`) as the global instance but has its own neighbors, its own table and its own best paths.
@@ -154,13 +162,80 @@ show ip route
 IPv4 unicast VRF cust-a:
 K>* 0.0.0.0/0 [255/8192] unreachable (ICMP unreachable), weight 1
 C>* 10.0.11.0/31 is directly connected, eth2, weight 1
+L>* 10.0.11.0/32 is directly connected, eth2, weight 1
 B>* 10.255.0.4/32 [20/0] via 10.0.11.1, eth2, weight 1
 B>* 192.168.1.0/24 [20/0] via 10.0.11.1, eth2, weight 1
 ```
 
 ### What happened
 
-FRR bound `router bgp 65000 vrf cust-a` to Linux VRF device `cust-a` (table `100`), accepted `ce1`'s eBGP session over `eth2`, and installed `192.168.1.0/24` strictly into table `100`. Meanwhile `pe1`'s `ipv4 vpn` table is still empty because we have not yet told FRR how to tag and export VRF `cust-a` routes into MP-BGP VPNv4.
+FRR bound `router bgp 65000 vrf cust-a` to Linux VRF device `cust-a` (table `100`), accepted `ce1`'s eBGP session over `eth2`, and installed `192.168.1.0/24` strictly into table `100`. Meanwhile `pe1`'s `ipv4 vpn` table is still empty (`show bgp ipv4 vpn`: `No BGP prefixes displayed, 0 exist`) because we have not yet told FRR how to tag and export VRF `cust-a` routes into MP-BGP VPNv4.
+
+`L>* 10.0.11.0/32` is a **local** route: `pe1`'s own address on `eth2`, which FRR 10 lists separately from the connected `/31`. The kernel view agrees. `ip route show table 100` on `pe1` lists the BGP routes as `proto bgp metric 20` (zebra writes the administrative distance into the kernel metric), and the kernel answers the three lookups this lab is about like this:
+
+```text
+$ ip route get 192.168.1.10 vrf cust-a
+192.168.1.10 via 10.0.11.1 dev eth2 table 100 src 10.0.11.0
+$ ip route get 192.168.2.10 vrf cust-a
+RTNETLINK answers: Host is unreachable
+$ ip route get 192.168.1.10
+RTNETLINK answers: Network unreachable
+```
+
+The second is the `unreachable default` catching the miss inside the VRF. The third asks the global table, which has never heard of the customer.
+
+**What crossed the wire.** A capture on `pe1`'s `eth2` (`tcp port 179`) while Task 1 was applied caught the whole session start in about 1.2 seconds:
+
+1. `pe1` opened the Transmission Control Protocol (TCP) connection from an ephemeral port to `ce1`'s port 179. Every packet `pe1` sent had IP Time to Live (TTL) 1: an eBGP peer is expected one hop away unless you configure `ebgp-multihop`.
+2. Both sides sent an `OPEN` (`pe1`: `my AS 65000`, `ID 10.255.0.1`; `ce1`: `my AS 65100`, `ID 10.255.0.4`, Hold Time 180 s). The Multiprotocol Extensions capability on this session lists only Address Family Identifier (AFI) 1 with Subsequent Address Family Identifier (SAFI) 1, IPv4 unicast: the PE–CE session never carries VPNv4. That family lives on the `pe1`–`pe2` session in the default VRF.
+3. `KEEPALIVE` messages confirmed the `OPEN`s, then `ce1` sent one `UPDATE`: `ORIGIN IGP`, `AS_PATH 65100`, `NEXT_HOP 10.0.11.1`, `MULTI_EXIT_DISC 0`, with `10.255.0.4/32` and `192.168.1.0/24`, followed by an End-of-RIB marker.
+4. About 60 ms later `pe1` sent the same two prefixes **back** to `ce1`, with `AS_PATH 65000 65100`, `NEXT_HOP 10.0.11.0` and no `MULTI_EXIT_DISC` (RFC 4271 §5.1.4: a MED received from a neighbouring AS must not be passed on to other ASes).
+
+Step 4 is not a bug. FRR's `neighbor PEER sender-as-path-loop-detection` would filter those routes before sending, and it is disabled by default. The receiver discards them instead: RFC 4271 §9.1.2 says a route whose AS path contains the receiver's own AS should be excluded. `show bgp neighbors 10.0.11.0` on `ce1` counts them:
+
+```text
+    AS-PATH loop: 2
+  0 accepted, 2 sent prefixes
+```
+
+The same rule will matter in `mpls-l3vpn-as-override-dataplane`: both customer sites use AS `65100`, so `ce2` will drop `ce1`'s routes for exactly this reason.
+
+```figure
+type: header
+title: "AS_PATH attribute in pe1's UPDATE message to ce1"
+note: "Layout from RFC 4271 §4.3 and RFC 6793 §4.1."
+fields:
+  - {name: Optional, short: O, bits: 1, value: 0, about: "Well-known attribute"}
+  - {name: Transitive, short: T, bits: 1, value: 1}
+  - {name: Partial, short: P, bits: 1, value: 0}
+  - {name: Extended Length, short: E, bits: 1, value: 1, about: "Length field is 2 bytes instead of 1"}
+  - {name: Unused, bits: 4, value: 0}
+  - {name: Type Code, bits: 8, value: "2 (AS_PATH)"}
+  - {name: Attribute Length, bits: 16, value: 10}
+  - {name: Segment Type, bits: 8, value: "2 (AS_SEQUENCE)"}
+  - {name: Segment Length, bits: 8, value: "2 (ASes)"}
+  - {name: AS 1, bits: 32, value: 65000, highlight: true, about: "Prepended by pe1 when sending to an eBGP peer"}
+  - {name: AS 2, bits: 32, value: 65100, highlight: true, about: "ce1's own AS: the loop ce1 detects"}
+```
+
+Each AS number is 4 bytes because both sides advertised the 4-octet AS capability (`32-Bit AS Number (65)` in both `OPEN` messages), and RFC 6793 §4.1 then requires 4-byte AS numbers in `AS_PATH`. The capture shows FRR setting the Extended Length flag (`Flags [TE]`) even though 10 bytes would fit a 1-byte length; RFC 4271 §4.3 allows either.
+
+**Testing `ebgp-requires-policy`.** Re-enabling `bgp ebgp-requires-policy` in `pe2`'s VRF instance and clearing the session gave this line in `show bgp vrf cust-a summary`; the session stays `Established`, but no route moves either way:
+
+```text
+Neighbor        V         AS   MsgRcvd   MsgSent   TblVer  InQ OutQ  Up/Down State/PfxRcd   PfxSnt Desc
+10.0.12.1       4      65100         9         9        4    0    0 00:00:09     (Policy) (Policy) N/A
+```
+
+```show
+title: PE–CE BGP on pe1's customer port
+text: Live. Keep this card active, then run `clear bgp vrf cust-a *` on pe1 to watch the session restart, ce1's routes arriving and pe1's copy going back with 65000 prepended.
+live:
+  link: pe1:eth2
+  filter: tcp port 179
+  label: BGP
+  color: "#1c7ed6"
+```
 
 > **Think about it:** Why did we add `ip route add table 100 unreachable default metric 4278198272` when creating the Linux VRF? What happens in the Linux Internet Protocol version 4 (IPv4) routing rule chain (`ip rule show`) if a VRF table has no matching route and no fallback unreachable entry?
 
@@ -216,4 +291,9 @@ labctl check mpls-l3vpn-vrf-pe-ce
 - [FRR 10.4 BGP VRF documentation](https://docs.frrouting.org/en/latest/bgp.html#bgp-l3vpn): `router bgp <asn> vrf <name>`
 - [Linux VRF documentation](https://docs.kernel.org/networking/vrf.html): `unreachable default metric 4278198272`, the l3mdev rule
 - [Linux net/core/fib_rules.c](https://github.com/torvalds/linux/blob/v6.8/net/core/fib_rules.c): a miss in one table moves on to the next rule
+- [RFC 4271 §4.3, §5.1.4, §9.1.2](https://www.rfc-editor.org/rfc/rfc4271#section-9.1.2): AS_PATH encoding and Extended Length flag, MED not passed to other ASes, AS loop exclusion
+- [RFC 6793 §4.1](https://www.rfc-editor.org/rfc/rfc6793#section-4.1): 4-byte AS numbers in AS_PATH once both sides advertise the capability
+- [FRR 10.4 user docs, bgp.rst](https://github.com/FRRouting/frr/blob/stable/10.4/doc/user/bgp.rst): `sender-as-path-loop-detection` disabled by default; `(Policy)` in `show bgp summary` when `ebgp-requires-policy` finds no filter
+- Live output from this lab (FRR 10.4.1, kernel 6.8): `ip rule show`, `ip route show table 100`, `ip route get`, the `tcp port 179` capture on `pe1:eth2`, `ce1`'s `AS-PATH loop: 2`, and the `(Policy)` test on `pe2`
+- [Linux drivers/net/vrf.c (v6.8)](https://github.com/torvalds/linux/blob/v6.8/drivers/net/vrf.c): `FIB_RULE_PREF 1000`, the l3mdev rule added with the first VRF device
 - [FRR source zebra/rt_netlink.c (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/zebra/rt_netlink.c): distance = metric >> 24, metric = low 24 bits

@@ -1,9 +1,9 @@
-# Capstone: a multi-protocol incident
+# Putting it together: a multi-protocol incident
 
 ## Before you start
 
 Finish `tshoot-method`, `tshoot-mtu-blackholes`, and `tshoot-asymmetry-ecmp` first (along with
-their reading lessons). This capstone combines an Interior Gateway Protocol (IGP) underlay,
+their reading lessons). This final lab combines an Interior Gateway Protocol (IGP) underlay,
 Internal and External Border Gateway Protocol (iBGP and eBGP) routing, a Generic Routing
 Encapsulation (GRE) overlay, and a constrained Maximum Transmission Unit (MTU) core in one
 incident—with nothing given away.

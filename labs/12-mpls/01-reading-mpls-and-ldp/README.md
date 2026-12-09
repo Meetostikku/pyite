@@ -10,7 +10,8 @@ MPLS sits between Layer 2 (such as Ethernet) and Layer 3 (such as Internet Proto
 
 ```figure
 type: header
-title: "MPLS label stack entry (RFC 3032 §2.1, RFC 5462), one label pushed on the ping"
+title: "MPLS label stack entry, one label pushed on the ping"
+note: "Layout from RFC 3032 §2.1 and RFC 5462."
 fields:
   - {name: "Label", bits: 20, value: 21, highlight: true, about: "the number routers forward on; 0 to 15 are reserved"}
   - {name: "Traffic Class", bits: 3, short: TC, value: 0, about: "priority for quality of service (called Experimental before RFC 5462)"}
@@ -62,6 +63,51 @@ To connect IP routing to label switching, RFC 3031 §3.10–§3.15 defines three
 | **Label Forwarding Information Base (LFIB)** | Active data-plane label entries, mapping an **Incoming Label Map (ILM)** (inbound label) to a **Next Hop Label Forwarding Entry (NHLFE)** (action: swap or pop, outgoing interface, next-hop IP). | Used by transit LSRs and egress LERs to forward arriving MPLS frames at line rate without reading the IP header. |
 
 The **Label Switched Path (LSP)** is the unidirectional chain of push, swap, and pop entries from ingress LER to egress LER. Notice the opposite directions of control and data: **labels propagate upstream** (from egress toward ingress), while **packets flow downstream** (from ingress toward egress).
+
+Step through both directions on the `mpls-ldp` series topology. The label values are the ones the
+`mpls-ldp-lib-lfib` lab measured for `192.168.2.0/24`: `pe1` pushed `21`, `p1` swapped `21 → 21`,
+and `p2` popped because `pe2` had advertised implicit null.
+
+```show
+title: Labels flow upstream, packets flow downstream
+text: Step through the bindings for 192.168.2.0/24 travelling from pe2 back to pe1, then h1's packet using them.
+simplifies: One FEC only, and each Label Mapping drawn as one frame. Real routers advertise a binding for every FEC to every LDP peer, and the numbers above 15 depend on allocation order.
+stage:
+  nodes:
+    h1: {at: [30, 140], kind: host, label: 192.168.1.10}
+    pe1: {at: [210, 140], label: "LER · .1"}
+    p1: {at: [400, 140], label: "LSR · .2"}
+    p2: {at: [590, 140], label: "LSR · .3"}
+    pe2: {at: [780, 140], label: "LER · .4"}
+    h2: {at: [960, 140], kind: host, label: 192.168.2.10}
+  links: [h1-pe1, pe1-p1, p1-p2, p2-pe2, pe2-h2]
+tables:
+  "192.168.2.0/24: bindings":
+    columns: [router, local label, action out]
+    rows: []
+simulate:
+  - caption: pe2 owns 192.168.2.0/24, so it advertises implicit null (label 3) to p2. "Don't put a label on it; I'll do the IP lookup."
+    send:
+      - {from: pe2, to: p2, label: "Mapping: imp-null", color: "#1c7ed6", pdu: {proto: LDP Label Mapping, FEC: 192.168.2.0/24, Label: "3 (implicit null)"}}
+    tables: {"192.168.2.0/24: bindings": {set: [[pe2, "imp-null", "IP lookup"]]}}
+  - caption: p2 picks its own local label, 21, and advertises it to p1. Its LFIB entry is "in 21, pop, out to pe2", because pe2 asked for no label.
+    send:
+      - {from: p2, to: p1, label: "Mapping: 21", color: "#1c7ed6", pdu: {proto: LDP Label Mapping, FEC: 192.168.2.0/24, Label: "21"}}
+    tables: {"192.168.2.0/24: bindings": {set: [[p2, "21", "pop → pe2"]]}}
+  - caption: p1 picks its own local label, also 21 by coincidence, and advertises it to pe1. Its LFIB entry is "in 21, swap to 21, out to p2".
+    send:
+      - {from: p1, to: pe1, label: "Mapping: 21", color: "#1c7ed6", pdu: {proto: LDP Label Mapping, FEC: 192.168.2.0/24, Label: "21"}}
+    tables: {"192.168.2.0/24: bindings": {set: [[p1, "21", "swap 21 → p2"]]}}
+  - caption: pe1 installs its FTN entry, "IP route 192.168.2.0/24, push 21, out to p1". The LSP is complete, built from the egress back to the ingress.
+    tables: {"192.168.2.0/24: bindings": {set: [[pe1, "-", "push 21 → p1"]]}}
+  - caption: Now data, the other way. h1 pings h2. pe1 does the only IP lookup, pushes 21 and sends it to p1.
+    send:
+      - {path: [h1, pe1, p1], label: "push 21", color: "#e8590c", pdu: {proto: MPLS + IPv4, Label: "21", S: "1", TTL: "63", Inner dst: 192.168.2.10}}
+  - caption: p1 looks only at the label, swaps 21 for 21 (p2's label) and forwards. p2 pops, since pe2 asked for implicit null, and sends plain IPv4.
+    send:
+      - {path: [p1, p2], label: "swap → 21", color: "#e8590c"}
+      - {path: [p2, pe2, h2], label: "IPv4", color: "#e8590c", at: 0.9}
+```
 
 ## How LDP discovers neighbours and builds a session
 
@@ -166,6 +212,20 @@ RFC 5036 §2.6 defines three independent design choices that govern how an LSR a
 | **Label Retention** | **Liberal:** keep every remote binding in the LIB, even from peers that are not the current IGP next hop. | **Conservative:** keep only the binding from the current IGP next hop; discard all others. | **Liberal** (fast failover when IGP reconverges) |
 | **Label Distribution Control** | **Independent:** advertise a local label for any IGP prefix immediately, without waiting for a downstream label. | **Ordered:** advertise a local label only if this router is the egress for the FEC, *or* already holds a downstream next-hop binding. | **Independent** (FRR, Cisco Internetwork Operating System (IOS)); **Ordered** (Junos, optional in FRR) |
 
+This is `p1`'s real LIB entry for the `p2–pe2` link prefix in `mpls-ldp-lib-lfib`: two bindings
+kept, one used.
+
+```mermaid
+flowchart LR
+  subgraph LIB["p1's LIB for 10.0.3.0/31 (liberal retention)"]
+    b1["from p2 (10.255.0.3): imp-null · In Use yes"]
+    b2["from pe1 (10.255.0.1): 17 · In Use no"]
+  end
+  RIB["IS-IS: 10.0.3.0/31 via 10.0.2.1 (p2)"] --> b1
+  b1 --> LFIB["p1's LFIB: in 18 → pop, via 10.0.2.1"]
+  b2 -. "kept, ready if the IGP next hop changes to pe1" .-> LFIB
+```
+
 Liberal retention uses slightly more memory in the LIB, but the payoff is immediate convergence: if the primary link fails and IS-IS switches to a backup neighbour, the backup neighbour's label is already sitting in the LIB (`In Use = no`) and can be promoted into the LFIB without waiting for a new LDP exchange.
 
 <details class="deeper"><summary>Going deeper: the lifecycle of one binding (Mapping, Withdraw, Release)</summary>
@@ -186,7 +246,80 @@ When an egress LER (`pe2`) owns a directly connected prefix, it has to perform a
 
 PHP has one drawback: popping the outer MPLS header one hop early also destroys its **3-bit TC (QoS) field** before the egress PE sees it. In provider cores running the DiffServ **Pipe** model (RFC 3270) — where core QoS markings live in MPLS TC bits rather than overwriting the customer's inner IP Differentiated Services Code Point (DSCP), and the egress PE queues on those TC bits towards the customer — losing TC one hop early breaks the design. (The **Short-Pipe** model avoids the problem by having the egress PE queue on the customer's DSCP instead, which is why it pairs naturally with PHP.)
 
+```show
+title: Penultimate hop popping, then explicit null
+text: Step through the last two hops of a packet marked TC 5, first with implicit null, then with explicit null.
+simplifies: One label and the last two routers only. TC 5 is an example marking; the queueing at pe2 is described, not shown.
+stage:
+  nodes:
+    p1: {at: [60, 120], label: "LSR · .2"}
+    p2: {at: [380, 120], label: "penultimate · .3"}
+    pe2: {at: [700, 120], label: "egress · .4"}
+    h2: {at: [940, 120], kind: host, label: 192.168.2.10}
+  links: [p1-p2, p2-pe2, pe2-h2]
+simulate:
+  - caption: A packet arrives at p2 with label 21 and Traffic Class 5, the core's marking for a priority class.
+    send:
+      - {path: [p1, p2], label: "21 · TC 5", color: "#e8590c", pdu: {proto: MPLS, Label: "21", TC: "5", S: "1"}}
+  - caption: With implicit null, p2 pops the label and sends plain IPv4. pe2 does one IP lookup, but the TC 5 marking was thrown away one hop early.
+    send:
+      - {path: [p2, pe2], label: "IPv4 (no TC)", color: "#e8590c", pdu: {proto: IPv4, Dst address: 192.168.2.10, MPLS TC: "gone"}}
+    ports: {pe2:p2: {text: "no TC to read", tone: warn}}
+  - caption: With explicit null, pe2 advertised label 0. p2 swaps 21 for 0 and keeps the TC bits.
+    send:
+      - {path: [p2, pe2], label: "0 · TC 5", color: "#e8590c", pdu: {proto: MPLS, Label: "0 (IPv4 explicit null)", TC: "5", S: "1"}}
+    ports: {pe2:p2: {text: "reads TC 5", tone: ok}}
+  - caption: pe2 reads TC 5 for its queueing towards the customer, pops label 0 and forwards the IPv4 packet. The cost is a second lookup and 4 bytes on the last link.
+    send:
+      - {path: [pe2, h2], label: "IPv4", color: "#e8590c"}
+```
+
 **Explicit Null (Label 0 for IPv4, Label 2 for IPv6)** solves this: `pe2` advertises Label `0`, `p2` swaps the top label to `0` while copying the TC bits, and `pe2` reads TC, pops Label `0`, and forwards. Originally RFC 3032 allowed Explicit Null only at the bottom of the stack (`S=1`), which blocked its use over L3VPNs; **RFC 4182** removed that restriction so Label `0` can sit on top of an inner VPN label (`S=0`).
+
+## Seen in a running lab
+
+In `mpls-ldp-lib-lfib`, `p1` has found its two LDP neighbours with Hellos and opened a session to
+each:
+
+```text
+p1# show mpls ldp discovery
+AF   ID              Type     Source           Holdtime
+ipv4 10.255.0.1      Link     eth1                   15
+ipv4 10.255.0.3      Link     eth2                   15
+
+p1# show mpls ldp neighbor
+AF   ID              State       Remote Address    Uptime
+ipv4 10.255.0.1      OPERATIONAL 10.255.0.1      00:00:23
+ipv4 10.255.0.3      OPERATIONAL 10.255.0.3      00:00:22
+```
+
+Both are link Hellos (`Type Link`) with the 15-second hold time, and both sessions are
+`OPERATIONAL`, with the LDP router ID as transport address. The LIB and the LFIB for `h2`'s subnet
+then show liberal retention at work:
+
+```text
+p1# show mpls ldp binding 192.168.2.0/24
+AF   Destination          Nexthop         Local Label Remote Label  In Use
+ipv4 192.168.2.0/24       10.255.0.1      21          21                no
+ipv4 192.168.2.0/24       10.255.0.3      21          19               yes
+
+p1# show mpls table
+ Inbound Label  Type  Nexthop   Outbound Label
+ -----------------------------------------------
+...
+ 21             LDP   10.0.2.1  19
+
+p1$ ip -f mpls route
+...
+21 as to 19 via inet 10.0.2.1 dev eth2 proto 193
+```
+
+The binding table is the LIB: `p1`'s own label `21` for the prefix, and one remote label from
+each neighbour, `pe1`'s `21` and `p2`'s `19`. Only `p2` is the IS-IS next hop, so only its
+binding is `In Use`; `pe1`'s is kept in case the IGP ever moves the next hop there. The LFIB
+(`show mpls table`, and the kernel's MPLS table under it) holds just the used one: in `21`, out `19`.
+In this run `p1` swaps `21 → 19`, not `21 → 21` as in the step-through above: label numbers depend
+on the order each router allocated them.
 
 ## What goes wrong: LDP–IGP desynchronization
 
@@ -195,6 +328,42 @@ Because LDP follows the IGP, the most notorious MPLS core outage happens when **
 The same blackhole happens if an engineer forgets to enable LDP on one side of a core link: IS-IS stays `Up` with a low metric, attracts all traffic onto that link, and drops every VPN packet.
 
 **LDP–IGP Synchronization (RFC 5443)** closes this window by letting LDP hold the IGP back. Until an interface's LDP session reaches `Operational` and finishes exchanging bindings, IS-IS advertises that link with the **maximum wide metric `16,777,214` (`0xFFFFFE`)** (RFC 5305 §3 — one less than `0xFFFFFF`, which means unreachable). Transit traffic therefore rides any healthy backup path instead of blackholing, and only shifts onto the link once LDP is synchronized. If you ever see a core link suddenly carrying metric `16,777,214` in your IGP while the link and IS-IS adjacency are `Up`, LDP–IGP Synchronization is doing its job: look for why LDP failed to reach `Operational` on that link rather than disabling synchronization.
+
+```show
+title: A link comes back, and LDP-IGP sync holds traffic off it
+text: Step through p1's direct link to pe2 recovering, with synchronization on.
+simplifies: A small example ring, not a lab topology; metrics are example values and each step stands for seconds of protocol exchanges.
+stage:
+  nodes:
+    pe1: {at: [60, 140], label: ingress}
+    p1: {at: [300, 140]}
+    p2: {at: [560, 260]}
+    pe2: {at: [820, 140], label: egress}
+  links:
+    - pe1-p1
+    - {p1-pe2: metric 10}
+    - {p1-p2: metric 10}
+    - {p2-pe2: metric 10}
+start:
+  links: {p1:pe2: down}
+simulate:
+  - caption: The p1-pe2 link is down, so VPN traffic takes the longer path through p2, labelled all the way.
+    send:
+      - {path: [pe1, p1, p2, pe2], label: "labelled", color: "#e8590c"}
+  - caption: The link comes back. IS-IS forms its adjacency within moments, but LDP still needs Hellos, a TCP session and label exchange. Sync makes IS-IS advertise the link at metric 16,777,214.
+    links: {p1:pe2: up}
+    ports: {p1:pe2: {text: "metric 16777214", tone: warn}}
+    send:
+      - {from: p1, to: pe2, label: IS-IS Hello, color: "#1c7ed6"}
+  - caption: Traffic stays on the path through p2. Without sync, the cheaper link would attract it now and p1 would have no label for pe2, dropping VPN packets.
+    send:
+      - {path: [pe1, p1, p2, pe2], label: "labelled", color: "#e8590c"}
+  - caption: LDP reaches Operational and the bindings arrive. IS-IS restores metric 10, and traffic moves onto the direct link, labelled.
+    send:
+      - {from: pe2, to: p1, label: "Label Mapping", color: "#1c7ed6"}
+      - {path: [pe1, p1, pe2], label: "labelled", color: "#e8590c", at: 1}
+    ports: {p1:pe2: {text: "metric 10", tone: ok}}
+```
 
 ## Reference
 
@@ -252,5 +421,5 @@ The same blackhole happens if an engineer forgets to enable LDP on one side of a
 
 - `mpls-ldp-discovery` (and the `mpls-ldp` series): LDP discovery and Active/Passive FSM, LIB vs LFIB, push/swap/pop, PHP vs Explicit Null, Ordered Control, label filtering, TTL propagation, MTU, and LDP–IGP sync.
 - `mpls-l3vpn-bgp-free-core` (and the `mpls-l3vpn` series): loopback-only LDP transport LSPs (`host-routes`) carrying two-label L3VPN stacks across a BGP-free core.
-- `mpls-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `mpls-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 - `srmpls-segment-routing-srgb-adj-sids`: replacing LDP with Segment Routing labels advertised directly inside IS-IS.

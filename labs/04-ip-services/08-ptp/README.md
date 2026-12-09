@@ -69,7 +69,8 @@ identity plus a port number) and a sequence number.
 
 ```figure
 type: header
-title: PTP version 2 common header (IEEE 1588-2008 §13.3), 34 bytes
+title: PTP version 2 common header, 34 bytes
+note: "Layout from IEEE 1588-2008 §13.3."
 fields:
   - {name: Transport specific, short: TS, bits: 4, about: "Lets a profile mark its transport (0 for the default profile)"}
   - {name: Message type, short: Type, bits: 4, highlight: true, about: "Sync, Delay_Req, Follow_Up, Announce and the others"}

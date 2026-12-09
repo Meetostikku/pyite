@@ -24,7 +24,8 @@ Every OSPF packet starts with a **24-byte common header** carrying Version (`2`)
 
 ```figure
 type: header
-title: OSPFv2 Hello packet (RFC 2328 Appendix A.3.1 and A.3.2), common header then Hello body
+title: OSPFv2 Hello packet, common header then Hello body
+note: "Layout from RFC 2328 Appendix A.3.1 and A.3.2."
 fields:
   - {name: Version, bits: 8, value: 2, about: "OSPF version"}
   - {name: Type, bits: 8, value: 1, about: "Packet type: 1 is Hello"}

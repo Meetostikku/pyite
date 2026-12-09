@@ -13,7 +13,7 @@ All four routers now run standardized `3600 s` Link State Protocol Data Unit (LS
 
 In the previous labs (`isis-operations-convergence-lsp-lifetime-poi`, and reading lesson `isis-reading-operations-security`), you drained transit traffic with `OL = 1` and extended LSP lifetimes. This lab tunes how fast routers react to topology changes without melting down during link flaps.
 
-**Fast single-cut reaction vs flap protection.** When a single fiber cuts, every millisecond waiting to run Dijkstra is another millisecond of dropped voice or video packets — SR Linux's default `initial-wait 1000 ms` sits idle for a full second before even starting SPF. Yet dropping the delay to `0 ms` backfires too: on a single cut, *both* ends of the link flood updated LSPs a few milliseconds apart, so a `0 ms` router runs SPF twice instead of coalescing them into one clean run. Worse, if a dying optic flaps 20 times in 5 seconds, running full Dijkstra 20 times burns 100% Central Processing Unit (CPU) and thrashes the Forwarding Information Base (FIB).
+**Fast single-cut reaction vs flap protection.** When a single fiber cuts, every millisecond waiting to run Dijkstra is another millisecond of dropped voice or video packets — SR Linux's default `initial-wait 1000 ms` sits idle for a full second before even starting SPF. Yet dropping the delay to `0 ms` backfires too: on a single cut, *both* ends of the link flood updated LSPs a few milliseconds apart, so a `0 ms` router runs SPF twice instead of coalescing them into one clean run. Worse, if a dying optic flaps 20 times in 5 seconds, running full Dijkstra 20 times keeps the Central Processing Unit (CPU) busy recomputing and rewrites the Forwarding Information Base (FIB) after every run.
 
 Step through one fiber cut on `r3–r4` and what each SPF delay does with it:
 
@@ -41,7 +41,7 @@ simulate:
 **RFC 8405 three-state backoff vs exponential backoff.** **RFC 8405** (*SPF Back-Off Delay Algorithm*, implemented by FRR's `spf-delay-ietf`) solves both cases with a deterministic three-state machine:
 1. **`QUIET` → `SHORT_WAIT` (`50 ms`):** The first topology event schedules SPF in `INITIAL_SPF_DELAY` (`50 ms` — fast for a single cut, yet long enough to coalesce LSPs from both ends of the link) and starts `TIME_TO_LEARN` (`500 ms`).
 2. **`SHORT_WAIT` (`200 ms`):** Additional events arriving before `TIME_TO_LEARN` expires wait `SHORT_SPF_DELAY` (`200 ms`), absorbing multi-link Shared Risk Link Group (SRLG) conduit cuts cleanly.
-3. **`LONG_WAIT` (`5000 ms`):** Once `TIME_TO_LEARN` has expired with the network still changing, the router backs off to `LONG_SPF_DELAY` (`5000 ms`) to protect the CPU, returning to `QUIET` only after `HOLDDOWN` (`10000 ms`) of complete calm.
+3. **`LONG_WAIT` (`5000 ms`):** When `TIME_TO_LEARN` expires, 500 ms after the first event, the router moves to `LONG_WAIT` whether or not more events came (RFC 8405 §5.4, transition 3); any further event now backs off to `LONG_SPF_DELAY` (`5000 ms`) to protect the CPU, returning to `QUIET` only after `HOLDDOWN` (`10000 ms`) of complete calm, counted from the last event.
 
 Step through the three states on `r4`, which runs FRR's `spf-delay-ietf`, as a dying optic on `r3–r4` starts flapping:
 
@@ -62,7 +62,7 @@ simulate:
   - caption: More events inside time-to-learn wait 200 ms each (short-delay). Several links cut in one conduit are handled in a few quick runs.
     links: {r4:eth2: up}
     tables: {"r4 SPF backoff": {set: [[SHORT_WAIT, "200 ms"]]}}
-  - caption: Events still arriving after time-to-learn mean a real flap. r4 moves to LONG_WAIT and runs SPF at most every 5000 ms, so its processor and forwarding table get a rest.
+  - caption: Half a second after the first event, time-to-learn expires and r4 moves to LONG_WAIT, whatever happens next. Every further event, like this flap, now waits 5000 ms for SPF, so the processor and forwarding table get a rest.
     links: {r4:eth2: down}
     ports: {r4:eth2: {text: flapping, tone: bad}}
     tables: {"r4 SPF backoff": {del: [SHORT_WAIT], set: [[LONG_WAIT, "5000 ms"]]}}
@@ -72,14 +72,16 @@ simulate:
     tables: {"r4 SPF backoff": {del: [LONG_WAIT], set: [[QUIET, "50 ms for the next first event"]]}}
 ```
 
-SR Linux's `timers spf initial-wait / second-wait / max-wait` uses classic exponential backoff (`50 → 200 → 400 → … → 5000 ms`) rather than RFC 8405's fixed three-step table, achieving the same fast-first / slow-flap curve. **LSP generation throttling** (`10 / 100 / 5000 ms` on SR Linux; `lsp-gen-interval 1` on FRR) applies the same dampening *before* originating and flooding new LSPs, stopping a flapping local port from flooding the domain before neighbors even start their SPF backoff timers.
+SR Linux's `timers spf` has three values instead of RFC 8405's state machine. Its data model, written in the Yet Another Next Generation (YANG) modeling language (`srl_nokia-isis.yang`, on every SR Linux node under `/opt/srlinux/models`), defines them as: `initial-wait`, the time between detecting a topology change and running SPF; `second-wait`, the time between the first and second SPF run; and `max-wait`, the longest interval between two consecutive runs. The model doesn't say how the waits grow from `second-wait` to `max-wait`.
 
-Step through the exponential curve SR Linux uses on `r1` and `r3` instead:
+Nokia's other router operating system, Service Router Operating System (SR OS), which uses the same three timers, documents doubling: each later run waits twice the previous one until it reaches the maximum, and the wait drops back to the initial value after a full maximum interval with no SPF runs (SR OS Intermediate System to Intermediate System (IS-IS) command reference, `spf-wait`). Either way the curve is the same idea as RFC 8405: fast first, slow under flapping. **LSP generation throttling** (`10 / 100 / 5000 ms` on SR Linux; `lsp-gen-interval 1` on FRR) applies the same dampening *before* originating and flooding new LSPs, stopping a flapping local port from flooding the domain before neighbors even start their SPF backoff timers.
+
+Step through that curve on `r1`, with the doubling as SR OS documents it:
 
 ```show
 title: Exponential SPF backoff on r1 (SR Linux)
 text: After Task 1, r1 uses initial-wait 50, second-wait 200 and max-wait 5000 ms.
-simplifies: One event per step; the exact doubling between 200 and 5000 ms is shown as a few examples.
+simplifies: One event per step. The doubling between 200 and 5000 ms is SR OS's documented behaviour; SR Linux's model defines only the first, second and maximum waits.
 tables:
   "r1 SPF waits":
     columns: [event, wait before SPF]
@@ -89,10 +91,10 @@ simulate:
   - caption: The first event after a calm period waits initial-wait, 50 ms, the same fast start as RFC 8405.
     links: {r1:e1-2: down}
     tables: {"r1 SPF waits": {set: [[first, "50 ms"]]}}
-  - caption: The next event waits second-wait, 200 ms, and every event after that doubles the wait, 400, 800, 1600 ms and so on.
+  - caption: The next run waits second-wait, 200 ms. In SR OS's documented scheme each later run doubles the wait, 400, 800, 1600 ms and so on.
     links: {r1:e1-2: up}
     tables: {"r1 SPF waits": {set: [[second, "200 ms"], [third, "400 ms"], [fourth, "800 ms"]]}}
-  - caption: The doubling stops at max-wait, 5000 ms. Once the network stays calm, the wait drops back to 50 ms. Different curve, same idea as RFC 8405, fast first and slow under flapping.
+  - caption: The doubling stops at max-wait, 5000 ms. Once the network stays calm, the wait drops back to the initial wait. Different curve, same idea as RFC 8405, fast first and slow under flapping.
     links: {r1:e1-2: down}
     ports: {r1:e1-2: {text: flapping, tone: bad}}
     tables: {"r1 SPF waits": {set: [[later, "5000 ms (cap)"]]}}
@@ -145,8 +147,17 @@ second after the first event, anything still changing is treated as instability.
 + flooding + SPF delay + SPF run + routing table and forwarding table update. How long the SPF run takes depends on the number of routers and links and on the processor. How long the update takes depends on the number of prefixes and on where they go: a Linux kernel table on FRR, hardware forwarding tables on a hardware router. That is why carriers prioritize loopbacks (see the fold below): the routes that matter most are installed first.
 
 **Full SPF and Partial Route Calculation.** If only prefixes changed (a Type-Length-Value (TLV) 135 entry added or
-removed) and no TLV 22 link did, the tree is unchanged, so a router only needs to recompute routes
+removed) and no TLV 22 link did, the tree is unchanged, so in principle a router only needs to recompute routes
 for the prefixes that moved: a **Partial Route Calculation (PRC)**. A link change always needs full SPF.
+Whether a router takes that shortcut is up to the implementation, and neither router type in this lab does
+for a single new prefix. We added `10.255.9.5/32` to `r4`'s loopback (one new TLV 135 entry in
+`r4.00-00`, sequence `0x00000004`), then removed it. Each time, SR Linux `r1` and `r3` counted one more
+`spf-runs` while `partial-spf-runs` stayed `0`
+(`info from state network-instance default protocols isis instance core`), and FRR `r2` and `r4` counted one more
+`run count` under `IPv4 route computation` (`show isis summary`). FRR 10.4's `isisd` has no partial
+calculation at all: every changed LSP schedules a full SPF run (`isis_spf_schedule()` in `isis_lsp.c`).
+So in this lab a flapping customer prefix costs the same SPF work as a flapping link, and the backoff timers
+you tune below are what protect the CPU.
 
 **Micro-loops remain.** Even with identical timers, routers finish updating their forwarding tables at different moments, so for a moment two routers can point at each other. RFC 8405 §8 says the standard back-off only makes this rarer and shorter; preventing it takes heavier mechanisms such as ordered forwarding-table updates (RFC 6976) or the tunnel and synchronized-update approaches of RFC 5715.
 
@@ -169,9 +180,9 @@ stateDiagram-v2
   LONG_WAIT --> QUIET: Quiet for holddown (10 s)
 ```
 
-<details class="deeper"><summary>Going deeper: prefix prioritization during Partial Route Calculation</summary>
+<details class="deeper"><summary>Going deeper: prefix prioritization while routes are installed</summary>
 
-Large carriers also use **prefix prioritization** — programming `/32` Provider Edge (PE) loopbacks ahead of customer prefixes during Partial Route Calculation (PRC) so Border Gateway Protocol (BGP) Virtual Private Network (VPN) next hops recover first. FRR has a Command-Line Interface (CLI) knob for it, `spf prefix-priority [critical | high | medium] WORD` (WORD names an access list; by default loopback prefixes get medium priority and the rest low), documented with its fast-reroute settings; this lab doesn't configure prefix priorities on either platform, so SPF/LSP backoff and Bidirectional Forwarding Detection (BFD) are the convergence controls here.
+Large carriers also use **prefix prioritization** — programming `/32` Provider Edge (PE) loopbacks ahead of customer prefixes when the results of a route calculation are installed, so Border Gateway Protocol (BGP) Virtual Private Network (VPN) next hops recover first. FRR has a Command-Line Interface (CLI) knob for it, `spf prefix-priority [critical | high | medium] WORD` (WORD names an access list; by default loopback prefixes get medium priority and the rest low), documented with its fast-reroute settings; this lab doesn't configure prefix priorities on either platform, so SPF/LSP backoff and Bidirectional Forwarding Detection (BFD) are the convergence controls here.
 
 </details>
 
@@ -243,7 +254,69 @@ show network-instance default protocols isis summary
 show isis summary
 ```
 
-On `r1`, `SPF initial wait: 50`, `second wait: 200`, `max wait: 5000`; on `r4`, `SPF minimum interval: 1 (not used, IETF SPF delay activated)`.
+On `r1`, `SPF initial wait: 50`, `second wait: 200`, `max wait: 5000`; on `r4`, `SPF minimum interval: 1 (not used, IETF SPF delay activated)`. Before the task `r1` showed SR Linux's defaults, `initial-wait 1000`, `second-wait 1000`, `max-wait 10000`.
+
+One detail the summary doesn't show: SR Linux's YANG model says these timers have a granularity of 100 ms and that configured values are "rounded down to the nearest granularity" (its example: 550 ms runs as 500 ms). The model gives no example below 100 ms, so how SR Linux runs `initial-wait 50` (or the `lsp-generation initial-wait 10` default) isn't documented there; the summary only echoes the configured value. FRR's `spf-delay-ietf` takes milliseconds as given.
+
+**Watch the state machine react.** `r4` runs FRR, so you can watch RFC 8405 at work. Fail the `r3`–`r4` link and bring it back while you read `r4`'s state machine. Right-click the link for **Take link down (pull the cable)**, or from a terminal:
+
+```console
+labctl link isis-operations-convergence-spf-backoff-throttling r3:e1-2 down
+```
+
+```on:r4
+show isis spf-delay-ietf
+show isis summary
+```
+
+Run the two commands at once, after a second, then bring the link up (`... r3:e1-2 up`) and run them every few seconds. One run gave this (times differ per run):
+
+| When | State | SPF delay status | Holddown left | Time-to-learn left | SPF run count |
+|---|---|---|---|---|---|
+| before | `QUIET` | Not scheduled | Inactive | Inactive | 11 |
+| link down, at once | `SHORT_WAIT` | Not scheduled | 9730 ms | 146 ms | 13 |
+| 1 s later | `LONG_WAIT` | Not scheduled | 8031 ms | Inactive | 13 |
+| link up, at once | `LONG_WAIT` | Pending, due in 4693 msec | 9793 ms | Inactive | 13 |
+| 2 s later | `LONG_WAIT` | Pending, due in 1948 msec | 8974 ms | Inactive | 13 |
+| 6 s later | `LONG_WAIT` | Not scheduled | 6862 ms | Inactive | 14 |
+| 18 s later | `QUIET` | Not scheduled | Inactive | Inactive | 14 |
+
+Read it against RFC 8405 §5.4:
+
+- **Two quick runs for one failure.** The count went from 11 to 13 within about 350 ms. The first event got the 50 ms initial delay; another LSP change arrived while `r4` was in `SHORT_WAIT` and got the 200 ms short delay. That is the `SHORT_WAIT` state doing its job: a failure that needs several LSPs is absorbed in a few fast runs.
+- **`LONG_WAIT` comes from the clock.** One second later, with no new failure, the state was `LONG_WAIT`: time-to-learn expired 500 ms after the first event (transition 3).
+- **The repair waits the long delay.** Bringing the link up is an event in `LONG_WAIT`, so SPF is scheduled 5000 ms out (`due in 4693 msec`). For those seconds `r4` routes around a link that is already back: the price of flap protection.
+- **Holddown restarts with every event**, so `QUIET` returns only ten calm seconds after the last one.
+
+```show
+title: "r4's state machine through one failure and one repair"
+text: Simulated from the table above, after Task 1. The table is r4's spf-delay-ietf state.
+simplifies: Times squeezed into steps; LSP floods are drawn as one LSP from r3, and the second fast run is folded into step 1.
+tables:
+  "r4 spf-delay-ietf":
+    columns: [item, value]
+    rows:
+      - [state, QUIET]
+      - [SPF, not scheduled]
+      - [run count, "11"]
+simulate:
+  - caption: The r3–r4 link fails. The first LSP change is an event in QUIET, so SPF runs after 50 ms; a further change inside SHORT_WAIT runs it again after 200 ms. Time-to-learn (500 ms) and holddown (10 s) are running.
+    links: {r3:e1-2: down}
+    send: [{path: [r3, r1, r2, r4], label: "LSP r3 (no r4)", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r3.00-00}}]
+    tables: {"r4 spf-delay-ietf": {set: [[state, SHORT_WAIT], [SPF, "ran at 50, then 200 ms"], [run count, "13"]]}}
+  - caption: Nothing else happens, but 500 ms after the first event time-to-learn expires and r4 moves to LONG_WAIT.
+    tables: {"r4 spf-delay-ietf": {set: [[state, LONG_WAIT], [SPF, not scheduled]]}}
+  - caption: The link comes back. That event arrives in LONG_WAIT, so SPF is scheduled 5000 ms out and holddown restarts. Meanwhile r4 keeps routing around the link.
+    links: {r3:e1-2: up}
+    send: [{from: r3, to: r4, label: "LSP r3 (r4 back)", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r3.00-00}}]
+    tables: {"r4 spf-delay-ietf": {set: [[SPF, "pending, due in ~5 s"]]}}
+  - caption: About five seconds later SPF runs and the r3–r4 link is used again.
+    tables: {"r4 spf-delay-ietf": {set: [[SPF, not scheduled], [run count, "14"]]}}
+  - caption: Ten calm seconds after the last event, holddown expires and r4 is back in QUIET, ready to react in 50 ms.
+    tables: {"r4 spf-delay-ietf": {set: [[state, QUIET]]}}
+```
+
+Leave the link up when you finish.
 
 ### What happened
 
@@ -297,7 +370,7 @@ Then continue with **Next lab ▶**.
 
 ## Security lens
 
-- Without SPF backoff and LSP generation throttling, an attacker (or a flapping access port) that triggers rapid LSP updates can pin router CPUs at 100% and cause control-plane starvation (denial of service).
+- Without SPF backoff and LSP generation throttling, an attacker (or a flapping access port) that triggers rapid LSP updates can keep router CPUs busy with back-to-back SPF runs and starve the rest of the control plane (denial of service).
 - Conversely, an attacker who triggers continuous tiny topology flaps can push every router into `LONG_WAIT` (`5000 ms`), slowing convergence for real link failures by 100×.
 - Notice it: `show isis summary` on FRR or `show network-instance default protocols isis summary` on SR Linux shows SPF run counts climbing rapidly or the backoff state stuck in `LONG_WAIT`.
 - Stop it: enable RFC 8405 backoff, mark non-transit interfaces `passive`, and authenticate LSPs (RFC 5304).
@@ -310,7 +383,11 @@ Then continue with **Next lab ▶**.
 ## Reference
 
 - [RFC 8405 §3 & §6](https://www.rfc-editor.org/rfc/rfc8405#section-3): SPF Back-Off Delay Algorithm (`INITIAL_SPF_DELAY`, `SHORT_SPF_DELAY`, `LONG_SPF_DELAY`)
-- [Nokia SR Linux 25.10 IS-IS Configuration Guide](https://documentation.nokia.com/srlinux/): `timers spf` and `timers lsp-generation`
+- [Nokia SR Linux 25.10 Intermediate System to Intermediate System (IS-IS) Configuration Guide](https://documentation.nokia.com/srlinux/): `timers spf` and `timers lsp-generation`
+- SR Linux 25.10.1 YANG model `srl_nokia-isis.yang` (on the node under `/opt/srlinux/models/srl_nokia/models/network-instance/`): `timers spf` and `lsp-generation` leaf descriptions, defaults (1000 / 1000 / 10000 ms) and the 100 ms granularity
+- [Nokia SR OS IS-IS command reference, `spf-wait`](https://documentation.nokia.com/html/0_add-h-f/93-0074-HTML/7750_SR_OS_Routing_Protols_Guide/ISIS-CLI.html): SR OS doubles the wait after the second run up to the maximum (SR OS, not SR Linux)
 - [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): `spf-delay-ietf` and `lsp-gen-interval`
-- [RFC 8405 §5, §6, §8](https://www.rfc-editor.org/rfc/rfc8405#section-5): the back-off state machine, its default timers, and its effect on micro-loops
+- [RFC 8405 §5, §6, §8](https://www.rfc-editor.org/rfc/rfc8405#section-5): the back-off state machine (§5.4 transitions 1-3: time-to-learn expiry alone moves SHORT_WAIT to LONG_WAIT; holddown restarts on every event), its default timers, and its effect on micro-loops
 - [FRR isisd source, isis_cli.c](https://github.com/FRRouting/frr/blob/frr-10.4.1/isisd/isis_cli.c): `spf-delay-ietf init-delay … short-delay … long-delay … holddown … time-to-learn …` exists in FRR 10.4.1 although the documentation page omits it; `spf prefix-priority` takes an access list
+- [FRR isisd source, isis_lsp.c](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_lsp.c): every LSP install or update calls `isis_spf_schedule()`; `isisd` has no partial route calculation
+- Live output from this lab (SR Linux 25.10.1, FRR 10.4.1): `spf-runs` / `partial-spf-runs` on `r1` and `r3` and `show isis summary` run counts on `r2` and `r4` while `10.255.9.5/32` was added to and removed from `r4`'s loopback

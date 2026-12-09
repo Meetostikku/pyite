@@ -18,7 +18,8 @@ With valley-free routing in place (`bgp-policy-communities-valley-free`), `isp` 
 
 ```figure
 type: header
-title: "Standard community (RFC 1997): 4 bytes, written 65001:100"
+title: "Standard community: 4 bytes, written 65001:100"
+note: "Layout from RFC 1997."
 fields:
   - {name: Autonomous System, short: ASN, bits: 16, value: 65001, about: "The AS that defines the tag"}
   - {name: Value, bits: 16, value: 100, about: "What that AS means by the tag"}
@@ -26,7 +27,8 @@ fields:
 
 ```figure
 type: header
-title: "Extended community (RFC 4360 §2): 8 bytes"
+title: "Extended community: 8 bytes"
+note: "Layout from RFC 4360 §2."
 fields:
   - {name: Type (high-order), short: Type, bits: 8, about: "Community family and whether it is transitive"}
   - {name: Sub-Type (low-order), short: Sub-Type, bits: 8, about: "Which community within that family, such as route target"}
@@ -35,7 +37,8 @@ fields:
 
 ```figure
 type: header
-title: "Large community (RFC 8092 §3): 12 bytes, written 65001:1:65300"
+title: "Large community: 12 bytes, written 65001:1:65300"
+note: "Layout from RFC 8092 §3."
 fields:
   - {name: Global Administrator, bits: 32, value: 65001, about: "The AS number that defines the tag, up to 4 bytes"}
   - {name: Local Data Part 1, bits: 32, value: 1, highlight: true, about: "First number the administrator defines, here the action"}

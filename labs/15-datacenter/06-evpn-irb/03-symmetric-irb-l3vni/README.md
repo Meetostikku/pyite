@@ -64,7 +64,8 @@ simulate:
 
 ```figure
 type: header
-title: Inner Ethernet header (IEEE 802.3) in a symmetric IRB packet, leaf1 to leaf2
+title: Inner Ethernet header in a symmetric IRB packet, leaf1 to leaf2
+note: "Layout from IEEE 802.3."
 fields:
   - {name: Destination MAC, bytes: 6, value: "leaf2 RMAC", highlight: true, about: "Router's MAC (RMAC) of the egress leaf: tells it to route, not bridge"}
   - {name: Source MAC, bytes: 6, value: "leaf1 RMAC", about: "Router's MAC (RMAC) of the ingress leaf"}
@@ -141,6 +142,115 @@ Confirm both `bridged` (L2 VNI) and `routed` (L3 VNI `50000`) tunnel interfaces 
 show tunnel-interface vxlan1 vxlan-interface brief
 ```
 
+```text
++------------------+-----------------+---------+-------------+------------------+
+| Tunnel Interface | VxLAN Interface |  Type   | Ingress VNI | Egress source-ip |
++==================+=================+=========+=============+==================+
+| vxlan1           | vxlan1.10       | bridged | 10010       | 10.255.0.11/32   |
+| vxlan1           | vxlan1.500      | routed  | 50000       | 10.255.0.11/32   |
++------------------+-----------------+---------+-------------+------------------+
+  1 tunnel-interfaces, 2 vxlan interfaces
+  0 vxlan-destinations, 0 unicast, 0 es, 0 multicast, 0 ip
+```
+
+Both interfaces share one tunnel, `vxlan1`, and one outer source address, `leaf1`'s system loopback `10.255.0.11`: a leaf is one VXLAN Tunnel Endpoint (VTEP) however many VNIs it serves. The VNI, not the tunnel, decides what happens after decapsulation. Note `0 vxlan-destinations`: `leaf1` knows no remote VTEP for either VNI yet. `leaf2` has no `vlan10`, so nothing shares L2 VNI `10010`, and nothing advertises into L3 VNI `50000` until the next lab.
+
+The routed interface also knows which inner source MAC it will put on routed packets. Ask the state tree:
+
+```on:leaf1
+info from state /tunnel-interface vxlan1 vxlan-interface 500
+info from state /platform chassis hw-mac-address
+```
+
+```text
+    type routed
+    oper-state up
+    ingress {
+        vni 50000
+    }
+    egress {
+        source-ip use-system-ipv4-address
+        inner-ethernet-header {
+            used-source-mac 1A:81:02:FF:00:00
+        }
+    }
+    hw-mac-address 1A:81:02:FF:00:00
+```
+
+`used-source-mac` is `leaf1`'s Router's MAC, and it is the chassis MAC (`hw-mac-address`). On `leaf2` the chassis MAC in the same run was `1A:22:03:FF:00:00`. These values come from this deploy; yours may differ.
+
+The EVPN sessions say the same from the BGP side. On `leaf1`:
+
+```on:leaf1
+show network-instance default protocols bgp neighbor
+```
+
+```text
+| default              | 10.255.0.1                     | evpn-overlay         | S      | 65500      | established      | 0d:0h:0m:56s     | evpn           | [0/0/3]                        |
+| default              | 10.255.0.2                     | evpn-overlay         | S      | 65500      | established      | 0d:0h:0m:56s     | evpn           | [0/0/3]                        |
+```
+
+(The two EVPN rows only.) `[Rx/Active/Tx]` reads `[0/0/3]`: `leaf1` sends its three routes for
+`vlan10` (two Type 2 and one Type 3, Route Target `65500:10010`) and keeps nothing from the route
+reflectors. They do send: `spine1` shows `[3/0/3]` towards each leaf, so `leaf2`'s three routes,
+with Route Target `65500:10020`, reach `leaf1`. But no network instance on `leaf1` imports
+`65500:10020`, and SR Linux drops such routes on arrival unless `keep-all-routes` is set under
+`afi-safi evpn`; it is `false` here (`info detail network-instance default protocols bgp afi-safi
+evpn`). So `received-routes 0` is not a broken session. In the next lab `tenant-a` joins EVPN with
+Route Target `65500:50000` on both leaves, and the count becomes `[1/1/5]`: `leaf2`'s Type 5 route
+is imported. Uptimes and counts are from one run.
+
+```show
+title: "The L3 VNI is built, but nothing travels on it yet"
+text: Simulated, Task 1 on both leaves, then h1 pings h2 (tried in the lab after the task).
+start:
+  ports:
+    leaf1:e1-3: {text: vlan10 · tenant-a, tone: info}
+    leaf2:e1-3: {text: vlan20 · tenant-a, tone: info}
+tables:
+  "leaf1: tenant-a routes":
+    columns: [prefix, type, via]
+    rows:
+      - [192.168.10.0/24, local, irb0.10]
+      - [192.168.10.1/32, host, "-"]
+simulate:
+  - caption: leaf1 commits vxlan1.500, type routed, ingress VNI 50000, and binds it to tenant-a. A VNI 50000 packet arriving at leaf1 would now go straight to an IP lookup in tenant-a.
+    ports: {leaf1:e1-1: {text: "VNI 50000 → route", tone: ok}}
+  - caption: leaf2 does the same, with the same VNI. The number is a fabric-wide agreement; it is never negotiated.
+    ports: {leaf2:e1-1: {text: "VNI 50000 → route", tone: ok}}
+  - caption: h1 pings h2. tenant-a on leaf1 still has no route for 192.168.20.0/24, because no leaf advertises tenant prefixes yet (EVPN Type 5, next lab), so leaf1 answers net unreachable, as before.
+    send:
+      - {from: h1, to: leaf1, label: "echo · dst .20.20", color: "#e8590c", pdu: {proto: ICMP Echo Request, Source IP: 192.168.10.10, Destination IP: 192.168.20.20}, tag: [Destination IP]}
+      - {from: leaf1, to: h1, label: "net unreachable", color: "#c92a2a", at: 0.8, pdu: {proto: ICMP Dest Unreachable, Source IP: 192.168.10.1, Type/Code: 3/0 net unreachable}, tag: [Type/Code]}
+```
+
+```bash on:h1
+ping -c1 -W1 192.168.20.20
+```
+
+```text
+From 192.168.10.1 icmp_seq=1 Destination Net Unreachable
+```
+
+**What if: a bridged interface in an IP-VRF.** Try to bind a `bridged` VXLAN interface to `tenant-a`. SR Linux refuses the commit, and `discard now` throws the attempt away:
+
+```on:leaf1
+enter candidate
+set / tunnel-interface vxlan1 vxlan-interface 501 type bridged
+set / tunnel-interface vxlan1 vxlan-interface 501 ingress vni 50001
+set / network-instance tenant-a vxlan-interface vxlan1.501
+commit now
+discard now
+```
+
+```text
+At line 5: Error in /tunnel-interface[name=vxlan1]/vxlan-interface[index=501]:
+    Type mismatch with .network-instance{.name=="tenant-a"}
+Error: Commit failed
+```
+
+The check runs at commit time, before anything reaches the forwarding plane: a `bridged` interface needs a MAC table to deliver into, and an `ip-vrf` has none.
+
 ### What happened
 
 Each leaf now has a routed VXLAN tunnel endpoint (`vxlan1.500`, L3 VNI `50000`) wired directly into `ip-vrf tenant-a`. Unlike `vxlan1.10`, a `routed` VXLAN interface has no bridge table or MAC-VRF—every packet arriving with VNI `50000` goes straight to IP routing inside `tenant-a`.
@@ -195,6 +305,8 @@ labctl check dc-evpn-irb-symmetric-irb-l3vni
 2. Why can't `leaf1` just put `h2`'s MAC address in the inner Ethernet header when encapsulating into L3 VNI `50000`?
 
 ## Reference
+
+- Live output from this lab (SR Linux 25.10): EVPN `[Rx/Active/Tx]` on `leaf1` and `spine1`, the Route Targets of each leaf's routes, `keep-all-routes false` (Gitea #214)
 
 - [RFC 9135 §5 & §8.1](https://www.rfc-editor.org/rfc/rfc9135#section-5): Asymmetric vs symmetric IRB and the EVPN Router's MAC Extended Community
 - [RFC 7348 §5](https://www.rfc-editor.org/rfc/rfc7348#section-5): VXLAN inner Ethernet frame encapsulation

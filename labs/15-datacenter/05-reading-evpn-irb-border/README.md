@@ -254,7 +254,8 @@ Under the RFC 9136 §4.4.1 **Interface-less IP-VRF-to-IP-VRF** model used in VXL
 
 ```figure
 type: header
-title: EVPN Route Type 5, IP Prefix (RFC 9136 §3.1), IPv4 variant, from leaf2
+title: EVPN Route Type 5, IP Prefix, IPv4 variant, from leaf2
+note: "Layout from RFC 9136 §3.1."
 fields:
   - {name: Route Type, bits: 8, value: 5, about: "Which kind of EVPN route this is"}
   - {name: Length, bits: 8, value: 34, about: "Size in bytes of the route-specific fields that follow"}
@@ -403,6 +404,63 @@ choices:
 
 </details>
 
+## Seen in a running lab
+
+In `dc-evpn-irb-route-type-5-forwarding`, `leaf2` advertises its subnet `192.168.20.0/24` as a
+Route Type 5. `leaf1` receives it from both route reflectors; the one it uses (trimmed):
+
+```text
+A:leaf1# show network-instance default protocols bgp routes evpn route-type 5 detail
+...
+Route Distinguisher: 10.255.0.12:500
+Tag-ID             : 0
+ip-prefix-len      : 24
+ip-prefix          : 192.168.20.0/24
+neighbor           : 10.255.0.1
+path-id            : 0
+Gateway IP         : 0.0.0.0
+Received paths     : 1
+  Path 1: <Best,Valid,Used,>
+    ESI               : 00:00:00:00:00:00:00:00:00:00
+    Label             : 50000
+...
+    BGP next-hop      : 10.255.0.12
+...
+    Communities       : [target:65500:50000, mac-nh:1a:e5:03:ff:00:00, bgp-tunnel-encap:VXLAN]
+    RR Attributes     : Originator-ID 10.255.0.12, Cluster-List is [10.255.0.1]
+...
+A:leaf2# info from state /platform chassis hw-mac-address
+    hw-mac-address 1A:E5:03:FF:00:00
+```
+
+The prefix and its length are in the route itself, and `Gateway IP 0.0.0.0` with an all-zero ESI
+means "route straight to the next hop", the interface-less model. `Label 50000` is the L3 VNI.
+`mac-nh` is SR Linux's name for the Router's MAC community, and its value is `leaf2`'s chassis
+MAC. `target:65500:50000` imports the route into `tenant-a`, and `bgp-tunnel-encap:VXLAN` says
+the tunnel type. In `tenant-a` the prefix becomes a `bgp-evpn` route to `10.255.0.12/32`
+`(indirect/vxlan)`.
+
+Then `h1` pings `h2`. `h1`'s gateway is the anycast address, and a capture on `spine1`'s link to
+`leaf1` shows the routed packet:
+
+```text
+h1$ ip neigh
+192.168.10.1 dev eth1 lladdr 00:00:5e:00:01:01 REACHABLE
+
+$ labctl capture -c 1 dc-evpn-irb-route-type-5-forwarding spine1 e1-1 "udp port 4789"
+...
+22:34:57.550828 1a:98:02:ff:00:02 > 1a:9b:05:ff:00:01, ethertype IPv4 (0x0800), length 148: (tos 0x0, ttl 255, id 8, offset 0, flags [DF], proto UDP (17), length 134)
+    10.255.0.11.49210 > 10.255.0.12.4789: VXLAN, flags [I] (0x08), vni 50000
+1a:98:02:ff:00:00 > 1a:e5:03:ff:00:00, ethertype IPv4 (0x0800), length 98: (tos 0x0, ttl 63, id 59110, offset 0, flags [DF], proto ICMP (1), length 84)
+    192.168.10.10 > 192.168.20.20: ICMP echo request, id 5249, seq 1, length 64
+```
+
+This is the trace from this lesson, measured. `h1` resolved its gateway to the shared virtual MAC
+`00:00:5e:00:01:01`. On the wire the packet travels in VNI `50000`, not a VLAN's VNI. The inner
+frame runs from `leaf1`'s chassis MAC (`1a:98:02:ff:00:00`, which the same `hw-mac-address` command
+shows on `leaf1`) to `leaf2`'s Router's MAC from the
+route above, and the inner TTL is `63`: `leaf1` has already routed it once.
+
 ## What goes wrong and how you'd see it
 
 | Symptom | Likely cause | What to check |
@@ -453,7 +511,7 @@ choices:
 - `dc-evpn-irb-symmetric-irb-l3vni`: attaching routed `vxlan1.500` (L3 VNI `50000`) to `ip-vrf tenant-a`.
 - `dc-evpn-irb-route-type-5-forwarding`: exchanging EVPN Route Type 5 prefixes and capturing L3 VNI `50000` with Router's MACs.
 - `dc-border-leaf-vrf-lite-handoff`, `dc-border-leaf-external-ebgp-type-5`, `dc-border-leaf-default-route-injection`: terminating `tenant-a` on `border1`, peering over VRF-lite eBGP with `wan1`, and injecting `0.0.0.0/0`.
-- `dc-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `dc-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 

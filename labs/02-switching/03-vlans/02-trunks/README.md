@@ -37,7 +37,8 @@ source Media Access Control (MAC) address (Institute of Electrical and Electroni
 
 ```figure
 type: header
-title: 802.1Q tag (IEEE 802.1Q), carrying Engineering (VLAN 20)
+title: 802.1Q tag, carrying Engineering (VLAN 20)
+note: "Layout from IEEE 802.1Q."
 fields:
   - {name: Tag Protocol Identifier, short: TPID, bits: 16, value: "0x8100", about: "Signals that the next 2 bytes are an 802.1Q tag, not the EtherType"}
   - {name: Priority Code Point, short: PCP, bits: 3, value: 0, about: "Layer 2 class-of-service priority (0–7)"}
@@ -71,13 +72,16 @@ Institute of Electrical and Electronics Engineers (IEEE) in 802.1Q (§9). It's 4
 the Ethernet frame right after the source Media Access Control (MAC) address:
 
 ```figure
-type: header
-title: 802.1Q tag fields (IEEE 802.1Q §9.6)
-fields:
-  - {name: Tag Protocol Identifier, short: TPID, bits: 16, value: "0x8100", about: "Marks the next 2 bytes as an 802.1Q tag"}
-  - {name: Priority Code Point, short: PCP, bits: 3, about: "Layer 2 class-of-service priority (0–7)"}
-  - {name: Drop Eligible Indicator, short: DEI, bits: 1, about: "Marks frames that may be dropped first under congestion"}
-  - {name: VLAN Identifier, short: VID, bits: 12, highlight: true, about: "Identifies the VLAN (1–4094; 0 and 4095 reserved)"}
+type: stack
+title: pc2's echo request to pc4, cable by cable (sizes from this lab's captures, FCS not counted)
+layers:
+  - {name: Ethernet, bytes: 14, about: "Destination MAC, source MAC, EtherType"}
+  - {name: 802.1Q tag, bytes: 4, highlight: true}
+  - {name: IPv4 + ICMP, bytes: 84}
+hops:
+  - {at: "pc2 → sw1", values: {Ethernet: "98 B frame", IPv4 + ICMP: "192.168.20.12 → .14"}, drop: [802.1Q tag]}
+  - {at: "sw1 → sw2", values: {Ethernet: "102 B frame", 802.1Q tag: "VID 20", IPv4 + ICMP: "192.168.20.12 → .14"}}
+  - {at: "sw2 → pc4", values: {Ethernet: "98 B frame", IPv4 + ICMP: "192.168.20.12 → .14"}, drop: [802.1Q tag]}
 ```
 
 The VLAN ID is 12 bits, so a network can have up to 4094 VLANs (0 and 4095 are reserved). The
@@ -109,6 +113,14 @@ simulate:
         pdu: {proto: Ethernet broadcast, Destination MAC: ff:ff:ff:ff:ff:ff, 802.1Q VLAN: 20 (on the trunk only)}
         tag: [802.1Q VLAN]
 ```
+
+**Before Task 1.** sw1's eth3 already carries VLANs 10 and 20 tagged, but sw2's eth3 is only in VLAN 1 (`bridge vlan show` on sw2: `eth3  1 PVID Egress Untagged`). Run **pc2 pings pc4 (Engineering)** now and capture on both of sw2's ports. pc2 first needs pc4's MAC address, so it broadcasts an Address Resolution Protocol (ARP) request. On sw2's eth3 the request arrives, already tagged:
+
+```text
+02:00:00:00:00:12 > ff:ff:ff:ff:ff:ff, ethertype 802.1Q (0x8100), length 46: vlan 20, p 0, ethertype ARP (0x0806), Request who-has 192.168.20.14 tell 192.168.20.12, length 28
+```
+
+On sw2's eth2, towards pc4, nothing at all. sw2 receives the frame and discards it at once. This is **ingress filtering**: a VLAN-aware bridge accepts a tagged frame only on a port that is a member of the frame's VLAN. In the Linux bridge the check is `br_allowed_ingress()` (`net/bridge/br_vlan.c`), which drops the frame when the port has no entry for VLAN 20. No error is sent back to anyone; pc2 just never gets an ARP reply.
 
 **Predict.** Once the trunk is up, where will you find a tag: on the sw1–sw2 cable, on pc2's cable,
 or both?
@@ -152,7 +164,14 @@ pings pc4 (Engineering)** and click a packet:
     Type: IPv4 (0x0800)
 ```
 
-Read those three Wireshark lines: `PRI: 0` is the 3-bit PCP field (default priority); `DEI: 0` is
+The same four bytes in the raw frame, from `tcpdump -xx` on sw2's eth3, sit right after the two 6-byte MAC addresses:
+
+```text
+0x0000:  0200 0000 0014 0200 0000 0012 8100 0014
+0x0010:  0800 4500 ...
+```
+
+`8100` is the TPID, `0014` is the Tag Control Information (PCP `000`, DEI `0`, VID `0000 0001 0100` = 20), and `0800` is the IPv4 EtherType pushed back by the tag. Read those three Wireshark lines: `PRI: 0` is the 3-bit PCP field (default priority); `DEI: 0` is
 the 1-bit Drop Eligible Indicator; `ID: 20` (`0000 0001 0100` in binary, `0x014` in hex) is the
 12-bit VID; and `Type: IPv4 (0x0800)` is the original EtherType that follows the 4-byte tag.
 
@@ -167,7 +186,18 @@ pc2's cable and 102 bytes on the trunk: the 4 extra bytes are the tag. (Captures
 Both pings work. sw1 tags pc2's frame with ID 20 as it leaves eth3. sw2 accepts it, because eth3 is
 now in VLAN 20, and strips the tag as the frame leaves eth2 for pc4. The MAC tables in the **Switch**
 views now show a VLAN for every entry: each VLAN has its own table, so one MAC address could appear
-in two VLANs on two different ports.
+in two VLANs on two different ports. On sw2, `bridge fdb show br br0` (the learned entries only)
+reads like this after the Engineering ping:
+
+```text
+02:00:00:00:00:12 dev eth3 vlan 20 master br0
+aa:c1:ab:02:06:c7 dev eth3 vlan 1 master br0
+02:00:00:00:00:14 dev eth2 vlan 20 master br0
+```
+
+pc2 (`…:12`) was learned on the trunk in VLAN 20 and pc4 (`…:14`) on its access port in VLAN 20.
+The VLAN 1 entry is sw1's own bridge address (br0 borrows eth3's MAC), heard untagged in VLAN 1 over the trunk. The lab gives
+the PCs locally administered MACs (`02:` first byte) so they are easy to tell apart.
 
 Step through pc2's ping to pc4 again, watching where the tag appears and disappears, and how sw2
 files what it learns.
@@ -239,7 +269,7 @@ Trunks fail in a handful of well-known ways, and each looks different from the s
   dropped by ingress filtering at the far end, silently. You saw exactly this in the last lab: a
   VLAN that works on each switch but not across. Compare both ends' VLAN lists.
 - **Maximum Transmission Unit (MTU) on the path.** A 1500-byte packet becomes a 1522-byte frame once tagged. IEEE 802.3 has
-  allowed that size since 1998, but a device in the middle that only allows 1518 drops full-size
+  allowed that size since 802.3ac (1998), but a device in the middle that only allows 1518 drops full-size
   tagged frames while small pings pass. The symptom:
   ping works, file copies hang.
 - **Trunk negotiation.** Cisco's Dynamic Trunking Protocol (DTP) lets a port become a trunk if the
@@ -253,7 +283,8 @@ Trunks fail in a handful of well-known ways, and each looks different from the s
 
 **Why a capture on Linux still shows the tag.** Linux network cards (and veth pairs) often hand the
 tag to the kernel as metadata rather than leaving it in the bytes, so the packet data the bridge
-works on has no tag in it. The capture library rebuilds the tag from that metadata, which is why
+works on has no tag in it. sw1's trunk port has both directions of this offload on
+(`ethtool -k eth3`: `rx-vlan-offload: on`, `tx-vlan-offload: on`). The capture library rebuilds the tag from that metadata, which is why
 Wireshark still shows the 802.1Q line on the trunk.
 
 </details>
@@ -285,6 +316,9 @@ labctl check switching-vlans-trunks
 
 - [IEEE 802.1Q-2022](https://standards.ieee.org/ieee/802.1Q/10323/): §9 the tag format
 - [bridge(8)](https://man7.org/linux/man-pages/man8/bridge.8.html): tagged VLANs on a port
+- [Linux net/bridge/br_vlan.c (v6.8)](https://github.com/torvalds/linux/blob/v6.8/net/bridge/br_vlan.c): `br_allowed_ingress()`, a tagged frame for a VLAN the port isn't in is dropped
+- [IEEE 802.3, Wikipedia standards table](https://en.wikipedia.org/wiki/IEEE_802.3): 802.3ac (1998-09), maximum frame size extended to 1522 bytes for the Q-tag
+- Live output from this lab: `bridge vlan show` and `bridge fdb show` on sw2, `tcpdump -e` and `-xx` on sw2's eth3 and eth2 before and after Task 1, `ethtool -k eth3` on sw1
 - [Wireshark: VLAN](https://wiki.wireshark.org/VLAN): capturing and reading 802.1Q tags
 - [VLAN hopping](https://en.wikipedia.org/wiki/VLAN_hopping): switch spoofing through DTP and the `switchport nonegotiate` fix (Going deeper: trunks in production)
 - [libpcap `pcap-linux.c`](https://github.com/the-tcpdump-group/libpcap/blob/master/pcap-linux.c): rebuilding the VLAN tag from `PACKET_AUXDATA` metadata (Going deeper: trunks in production)

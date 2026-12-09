@@ -7,5 +7,5 @@ summary: Why IPv6 prompted a clean-sheet redesign in RFC 5340 — link-local adj
 objectives:
   - Explain why OSPFv3 runs per link over IPv6 link-local addresses (fe80::) and multicast ff02::5 and ff02::6
   - Decode the 16-bit OSPFv3 LS Type field (U, S2, S1 bits and Function Code) and map Link, Router, Network, Intra-Area-Prefix, and Inter-Area-Prefix LSAs
-  - Explain how separating prefixes from Router-LSAs lets OSPFv3 run Partial Route Calculation instead of full SPF on stub changes
+  - Explain how separating prefixes from Router-LSAs lets an OSPFv3 router run Partial Route Calculation instead of a full SPF on stub changes, and why not every implementation does
   - Explain how the 8-bit Instance ID multiplexes independent topologies and address families (RFC 5838) on one link

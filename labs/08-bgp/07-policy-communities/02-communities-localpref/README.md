@@ -139,13 +139,47 @@ On `198.51.200.0/24`, `peer` (`10.0.2.1`) wins with `LocalPref is 150` and `Comm
 
 In SR Linux's `detail` view, `Route Preference` displays both `MED` (`-` when absent) and `LocalPref` (`150` vs `100`), `Communities` confirms the relationship tag stamped at ingress, and `Tie Break Reason : local-pref` on `Path 3` proves `transit` stays valid as a backup while losing to `peer` at Step 1 of the decision process.
 
+**Before Task 1, `peer` was already winning, but for a different reason.** With no policy setting a value, all three paths showed `No LocalPref`, and `transit`'s path carried `Tie Break Reason : peer-router-id`. Everything else was equal (same `AS_PATH` length, no Multi-Exit Discriminator (MED)), so SR Linux fell through to the last steps of RFC 4271 §9.1.2.2 and picked the lower BGP Identifier: `peer` is `10.255.0.3`, `transit` is `10.255.0.4`. The right answer by accident. We flapped `peer`'s link in that state and `peer` won again on `peer-router-id` once its session came back, so on SR Linux the accident is at least stable; on FRR, the same flap hands the route to `transit` (see the FRR version of this lab). Task 1 replaces the accident with a business rule.
+
+**What crossed the wire.** Changing the policy changed the attributes of `isp`'s best routes, so `isp` sent fresh UPDATE messages. A capture on `cust`'s `eth1` during the commit caught two UPDATEs from `isp` in one segment: `65001:200` on `192.168.2.0/24` and `198.51.200.0/24`, `65001:300` on `203.0.113.0/24`. `isp` didn't send `cust`'s own prefixes back to it, so `65001:100` never appeared on this link. Each UPDATE carried `ORIGIN`, `AS_PATH`, `NEXT_HOP` and `COMMUNITIES`, and nothing else: no `LOCAL_PREF`, because RFC 4271 §5.1.5 forbids sending it to an external peer. The four bytes of the community are the two 16-bit halves one after the other (`fde9 00c8` in the capture):
+
+```figure
+type: header
+title: "COMMUNITIES attribute in isp's UPDATE to cust for 198.51.200.0/24"
+note: "Layout from RFC 4271 §4.3 and RFC 1997."
+fields:
+  - {name: Optional, short: O, bits: 1, value: 1, about: "Not every BGP speaker has to understand it"}
+  - {name: Transitive, short: T, bits: 1, value: 1, about: "Pass it on even if you don't understand it"}
+  - {name: Partial, short: P, bits: 1, value: 0}
+  - {name: Extended Length, short: E, bits: 1, value: 0, about: "Length fits in one byte"}
+  - {name: Unused, bits: 4, value: 0}
+  - {name: Type Code, bits: 8, value: "8 (COMMUNITIES)", highlight: true}
+  - {name: Length, bits: 8, value: 4, about: "One community, 4 bytes"}
+  - {name: ASN half, bits: 16, value: "65001 (0xfde9)", highlight: true}
+  - {name: Value half, bits: 16, value: "200 (0x00c8)", highlight: true}
+```
+
+On `cust` (FRR), `show bgp ipv4 unicast 198.51.200.0/24` shows `Community: 65001:200` and no `localpref`: the tag crossed the AS boundary, the preference stayed home. On `isp`, `info from state network-instance default protocols bgp neighbor 10.0.1.1` lists `send-community-type [ standard extended large ]`, the default, which is why the tag went out with no extra configuration.
+
+About 50 milliseconds later `cust`, whose export is still wide open, sent the same two UPDATEs straight back with `AS_PATH 65100 65001 65200` and `isp`'s own `65001:200` tag intact. `isp` keeps such paths in its table but never uses them: `Path 1` above shows `Invalid Reason : Rejected_Route As_Loop`, because `65001` is in the path. The output for `192.168.1.0/24` shows the scrubbing problem from the Security lens in the flesh. `transit` echoes `cust`'s route back with `cust`'s tag on it, and because `import-transit` *adds*, that path reads `Communities : 65001:300, 65001:100`: a transit-learned path carrying the customer tag. Only the AS loop keeps it out of use here; a route that never passed through AS 65001 would keep a spoofed `65001:100` just the same.
+
+```show
+title: isp's UPDATEs to cust
+text: Live. Keep this card active while you commit Task 1 on isp; the re-advertised routes with their new communities cross here, and cust's echo comes back.
+live:
+  link: isp:e1-1
+  filter: tcp port 179
+  label: BGP
+  color: "#1c7ed6"
+```
+
 ### What happened
 
 Every route entering AS 65001 now carries both its relationship tag (`65001:100`, `65001:200`, or `65001:300`) and its commercial preference. `isp` automatically sends `198.51.200.0/24` traffic over free peering instead of paid transit — and if `peer` fails, `transit`'s backup path (`LocalPref 100`) takes over seamlessly.
 
 ```show
 title: If the peer link fails, transit takes over
-text: Simulated. A what-if; this lab doesn't take the link down.
+text: Simulated from the measurement below; the lab's tasks don't take the link down.
 tables:
   "isp: 198.51.200.0/24":
     columns: [via, LOCAL_PREF, result]
@@ -165,6 +199,8 @@ simulate:
     links: {isp:e1-2: up}
     tables: {"isp: 198.51.200.0/24": {set: [[peer, "150", best], [transit, "100", backup]]}}
 ```
+
+**We took the link down.** With Task 1 in place, `ip link set eth1 down` on `peer` put `isp`'s `ethernet-1/2` into `down, reason lower-layer-down`, and the first `show` we ran, under half a second later, already had `transit`'s path as `<Best,Valid,Used,>` and the route table pointing `198.51.200.0/24` out of `ethernet-1/3.0`. SR Linux's `failure-detection fast-failover`, `true` by default, takes an eBGP session down as soon as its interface fails instead of waiting out the 90-second negotiated hold time. With the link back up, the session took about 32 seconds to return to `established` in our run; then `peer`'s path won again on `LocalPref is 150`, with `Tie Break Reason : local-pref` back on `transit`'s path.
 
 <details class="deeper"><summary>Going deeper: RFC 1997 wire format and send-community defaults</summary>
 
@@ -284,4 +320,8 @@ labctl check bgp-policy-communities-communities-localpref
 - [FRR BGP documentation, route-map set commands](https://docs.frrouting.org/en/latest/bgp.html): `set community … additive` (replaces without `additive`), `set comm-list NAME delete`, `send-community` default enabled
 - [FRR source, bgpd/bgpd.h](https://github.com/FRRouting/frr/blob/master/bgpd/bgpd.h): `BGP_DEFAULT_LOCAL_PREF 100`
 - [SR Linux 25.10 YANG, srl_nokia-bgp.yang and srl_nokia-routing-policy.yang](https://github.com/nokia/srlinux-yang-models): `local-preference` default 100, `send-community-type` sends all three types by default, communities `add`/`remove`/`replace`
+- [RFC 4271 §4.3](https://www.rfc-editor.org/rfc/rfc4271#section-4.3): path attribute flags and type codes (the figure)
+- [RFC 4271 §9.1.2.2](https://www.rfc-editor.org/rfc/rfc4271#section-9.1.2.2): breaking ties, lowest BGP Identifier last
+- [SR Linux 25.10 YANG, srl_nokia-bgp.yang](https://github.com/nokia/srlinux-yang-models): `failure-detection fast-failover`, default `true`
+- Live output from this lab (SR Linux 25.10.1, FRR 10.4.1): the `peer-router-id` tie before Task 1 and after a flap, the UPDATEs to `cust` with COMMUNITIES and no LOCAL_PREF, `cust`'s echo, the `65001:300, 65001:100` path, and the link-down failover
 - [Cisco IOS IP Routing: BGP Command Reference, `neighbor send-community`](https://www.cisco.com/en/US/docs/ios/iproute_bgp/command/reference/irg_bgp3.html): Command Default, no communities sent

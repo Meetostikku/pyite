@@ -5,9 +5,9 @@ tags: [qos, troubleshooting, trust-boundary, policing, strict-priority, ets, dsc
 summary: Work three tickets on a branch office's quality of service, where every queue and mark looks configured and something still quietly does the wrong thing.
 objectives:
   - Work from a user's symptom to a cause with captures, tc counters and controlled tests
-  - Find where marks are trusted and rewritten, and whether that happens before the busy queue
-  - Tell a policer that is doing its job from one sized for the wrong traffic
-  - Recognise starvation in a scheduler's counters and fix it without taking away a class's protection
+  - Follow a packet's marking from the host to the busy queue and check which class it lands in
+  - Read policer and queue counters to see which traffic each one drops, and why
+  - Read a scheduler's counters to see which class gets the link, and fix it without taking away any class's protection
 
 topology:
   nodes:

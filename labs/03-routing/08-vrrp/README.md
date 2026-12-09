@@ -49,7 +49,8 @@ VRRPv3 advertisements travel inside IPv4 protocol **112** to multicast `224.0.0.
 
 ```figure
 type: header
-title: VRRPv3 Advertisement (RFC 9568 §5.1), IPv4
+title: VRRPv3 Advertisement, IPv4
+note: "Layout from RFC 9568 §5.1."
 fields:
   - {name: Version, bits: 4, value: 3, about: "VRRP version"}
   - {name: Type, bits: 4, value: 1, about: "Message type: 1 is Advertisement"}
@@ -621,8 +622,9 @@ There are two ways out:
 | **A way across the LAN** | the master keeps a backup route through the other router | one extra hop while the uplink is down |
 
 Most vendors have tracking (Cisco's `vrrp 1 track`, Juniper's `track interface`). FRR's `vrrpd` has
-none: its commands are only priority, preempt, interval, addresses, version and shutdown. So here
-you'll build the second fix: a floating static route, as in `routing-route-selection`.
+none: its commands are only priority, preempt, interval, addresses, version and shutdown. So you'll
+build the second fix first, a floating static route as in `routing-route-selection`, and then add
+tracking with a small helper this lab installs on both routers (Task 4).
 
 **Task 3.** Leave the uplink down. On `r1`, add a route to the server LAN through `r2`, with distance
 250 so OSPF (110) wins whenever it has a route:
@@ -706,6 +708,139 @@ choices:
     why: "The route is on r1 and only affects r1's choice."
 ```
 
+### Track the uplink
+
+The floating route keeps `r1` as the gateway and sends every packet across the LAN twice while the
+uplink is down. Tracking moves the gateway instead. Vendors build it into VRRP: Cisco tracks an
+object and lowers the group's priority by a **decrement**, Juniper lowers it by a **priority cost**
+per tracked interface. FRR has no such command, so this lab gives `r1` and `r2` a helper,
+`vrrp-track`, that does the same job from the router's Linux shell: it watches an interface and,
+while it's down, sets the group's priority to the configured one minus the decrement, through
+`vtysh`, so you see the change in `show vrrp` and `show running-config`. It's a short script
+(`cat /usr/local/bin/vrrp-track`); real routers do this inside the VRRP process.
+
+The decrement must be sized (Part 3, "Going deeper"): `r1` runs at 200 and `r2` at 100, so it has
+to take `r1` below 100.
+
+**Predict:** `r1` tracks `eth2` with a decrement of 150 and you pull the uplink. `r1`'s adverts
+drop to priority 50 at once. Does `r2` take over at once too, or does it wait? And with Task 3's
+static still in place, how much of `h1`'s ping is lost?
+
+**Task 4.** On `r1`, track the uplink `eth2` for VRRP group 1 with a decrement of 150:
+
+```bash on:r1
+vrrp-track eth2 1 150
+```
+
+Start **Steady ping h1 → h2** and **Watch VRRP adverts on the LAN**, then pull the uplink:
+
+```console
+labctl link routing-vrrp r1:eth2 down
+```
+
+```on:r1
+show vrrp summary
+```
+
+```bash on:r1
+vrrp-track
+```
+
+Wait ten seconds, then put the uplink back and watch who is master:
+
+```console
+labctl link routing-vrrp r1:eth2 up
+```
+
+```on:r2
+show vrrp summary
+```
+
+### What happened
+
+`vrrp-track` set `r1`'s priority to 50 as soon as `eth2` lost carrier, and `r1`'s next advert said
+`prio 50`. `r2` didn't move yet. One of our runs, on `h1`'s capture (MAC addresses left out; the
+uplink was pulled at 23:35:36.04, between the first two lines):
+
+```text
+23:35:35.444135  192.168.1.2 > 224.0.0.18: VRRPv3, Advertisement, vrid 1, prio 200
+23:35:36.444191  192.168.1.2 > 224.0.0.18: VRRPv3, Advertisement, vrid 1, prio 50
+23:35:37.444251  192.168.1.2 > 224.0.0.18: VRRPv3, Advertisement, vrid 1, prio 50
+23:35:38.444326  192.168.1.2 > 224.0.0.18: VRRPv3, Advertisement, vrid 1, prio 50
+23:35:39.046287  192.168.1.3 > 224.0.0.18: VRRPv3, Advertisement, vrid 1, prio 100
+```
+
+`r2` became master 3.60 s after `r1`'s last priority-200 advert: exactly its master down interval.
+A backup with preemption on **discards** an advert whose priority is lower than its own (RFC 9568
+§6.4.2), so the `prio 50` adverts don't reset its timer, and nothing makes it act sooner: it takes
+over when the timer runs out. When `r1` hears `r2`'s higher priority it steps down to backup
+(§6.4.3), and `show vrrp summary` on `r1` shows `Backup` at priority 50.
+
+How much traffic that wait costs depends on Task 3. These are our runs, with the ping at 100 a
+second; values vary from run to run:
+
+| `r1`'s uplink pulled, with | Who forwards in the first seconds | Probes lost |
+|---|---|---|
+| the floating route only (Task 3) | `r1`, across the LAN to `r2` | 2 |
+| tracking only | `r1`, which has no route: the packets die | 236 (gap 2.66 s) |
+| both (Tasks 3 and 4) | `r1` across the LAN, then `r2` directly | 2 |
+
+Tracking alone loses traffic until `r2` takes over: up to one master down interval, less when the
+failure comes just before one of `r1`'s adverts was due. With both, the floating route carries the
+packets while `r2` waits, and after the takeover `h1`'s packets go straight to `r2`, without the
+extra hop.
+
+When the uplink came back, `vrrp-track` put `r1` back at 200. `r2`'s priority-100 adverts were now
+lower than `r1`'s, so `r1`, a backup with preemption on, discarded them and became master when its
+own master down timer ran out (RFC 9568 §6.4.2): in our runs 4.1 s and 4.3 s after the uplink
+returned, with no probe lost. Preemption is on by default (`Preempt Mode Yes` in `show vrrp`).
+
+```show
+title: Tracking moves the gateway to r2
+text: Task 4. r1 tracks eth2 with a decrement of 150 and keeps Task 3's floating route. Its uplink fails.
+start:
+  ports: {r1:eth1: {text: "Master 200", tone: ok}, r2:eth1: {text: "Backup 100", tone: info}}
+simulate:
+  - caption: eth2 loses carrier and vrrp-track sets r1's priority to 200 − 150 = 50. r1 is still master and keeps advertising, now at 50.
+    links: {r1:eth2: down}
+    ports: {r1:eth1: {text: "Master 50", tone: warn}}
+    send: [{path: [r1, sw1, r2], label: "prio 50", color: "#1c7ed6"}]
+  - caption: r2 has preemption on, and 50 is below its own 100, so it discards each advert (RFC 9568 §6.4.2). Meanwhile the floating route carries h1's packets across the LAN to r2.
+    send: [{path: [h1, sw1, r1, sw1, r2, r3, h2], label: "dst 192.168.2.10", color: "#e8590c"}]
+  - caption: 3.6 s after r1's last priority-200 advert, r2's master down timer runs out. r2 becomes master and advertises at 100; r1 hears a higher priority and steps down.
+    ports: {r1:eth1: {text: "Backup 50", tone: info}, r2:eth1: {text: "Master 100", tone: ok}}
+    send: [{path: [r2, sw1, r1], label: "prio 100", color: "#1c7ed6"}]
+  - caption: h1's packets now go straight to r2, without the extra hop.
+    send: [{path: [h1, sw1, r2, r3, h2], label: "dst MAC 00:00:5e:00:01:01", color: "#e8590c"}]
+```
+
+```quiz
+question: "r1 tracks its uplink with a decrement of 150 and the uplink fails. Why does r2 wait about 3.6 s before taking over, even though r1's adverts already say priority 50?"
+choices:
+  - text: "A backup with preempt on discards adverts with a lower priority than its own, so it takes over only when its master down timer runs out"
+    correct: true
+    why: "RFC 9568 §6.4.2: a lower-priority advert neither resets the timer nor triggers a takeover. A priority-0 advert would have cut the wait to the skew time."
+  - text: "r2 needs three adverts at priority 50 before it believes them"
+    why: "r2 doesn't count them; it discards each one and waits for its timer."
+  - text: "OSPF has to converge first"
+    why: "VRRP doesn't wait for OSPF; the 3.6 s is r2's master down interval."
+```
+
+```quiz
+question: "With tracking on, why keep Task 3's floating route as well?"
+choices:
+  - text: "It carries the traffic during the seconds before the backup takes over; tracking alone lost about 2.4 s of pings in our run"
+    correct: true
+    why: "With both, the measured loss was 2 probes: the floating route covers the wait, tracking removes the extra hop afterwards."
+  - text: "Tracking doesn't work without a static route"
+    why: "It works; r2 took over in the tracking-only run too. It just took a master down interval."
+  - text: "So r2 can reach h2"
+    why: "r2 has its own uplink and OSPF route to the server LAN."
+```
+
+Neither fix helps if `r1`'s **LAN** port fails while its link light stays on: there's nothing wrong
+with the uplink to track. The Explore part measures that case.
+
 ## Part 5 — Another design: anycast gateways
 
 ### The idea
@@ -772,6 +907,64 @@ A host that moves from one leaf to another keeps its gateway's IP and MAC unchan
 
 </details>
 
+## Explore: measure the failover
+
+You pulled `r1`'s cable once and watched `r2` take over. The viewer can repeat that as a measured
+run while `h1` pings `h2` 100 times a second, with the failure and the advertisement interval as
+levers. On the lab page, click **⛶ Open the viewer**; it opens on its **Experiments** tab. Pick a
+**Failure** and an **Advertisement interval**, then click **▶ Run**. A run takes about 40 seconds.
+Each one shows the downtime, when the new master sent its first advertisement (**Taken over in**),
+and the events behind it, each with where it was measured.
+
+These are our runs. Values vary from run to run.
+
+| Failure | Advertisement interval | r2's master down interval | Taken over in | Probes lost |
+|---|---|---|---|---|
+| Pull `r1`'s LAN cable | 1 s | 3.6 s | 2.71 s, 2.99 s | 1, 2 |
+| Pull `r1`'s LAN cable | 100 ms | 0.36 s | 0.29 s | 1 |
+| Pull `r1`'s uplink (Task 4's tracking on) | 1 s | 3.6 s | 3.53 s, 2.65 s | 1, 2 |
+| `r1`'s LAN port goes silent | 1 s | 3.6 s | 3.30 s, 2.82 s, 2.71 s (tracking on) | all, until the fault was removed |
+| `r1`'s LAN port goes silent | 300 ms | 1.08 s | 0.82 s | all, until the fault was removed |
+| `r1`'s LAN port goes silent | 100 ms | 0.36 s | 0.36 s | all, until the fault was removed |
+| `r1` hangs | 1 s | 3.6 s | 3.54 s | 0 |
+
+What the runs show:
+
+- **The takeover follows the master down interval.** `r2` takes over when it has heard nothing
+  for its master down interval: three advertisement intervals plus its skew time. The verdict lists
+  the values `r2` reported before the run (`show vrrp`: 3,600 ms with 1 s advertisements, skew
+  600 ms). The measured time is a little shorter because the clock starts at the fault, and `r1`'s
+  last advertisement went out up to one interval before it. Faster advertisements make the takeover
+  faster, in the same proportion.
+- **A pulled uplink, with tracking, loses almost nothing.** The floating route (Task 3) took over
+  15 ms after the fault in one of our runs (the route changes in the event list), and `r2` became master when its master
+  down interval ran out, as in Task 4. The verdict's **Taken over in** is `r2`'s first
+  advertisement.
+- **A silent port loses everything, even after the takeover, and tracking doesn't change that.**
+  `r2` became master within its master down interval every time, but the probe never came back.
+  Even when the pings reach `r2`, the replies can't come back: `r3` reaches `192.168.1.0/24`
+  through `r1`, because the `r2`–`r3` link costs 100 (`show ip ospf route` on `r3`). `r1`'s LAN
+  interface is still up, so OSPF still advertises the LAN through it, and the replies are lost
+  there. `r1`'s uplink is fine, so Task 4's tracking never fires: `r1` sees nothing wrong at all.
+  VRRP only moves the first hop; the way back is the routing protocol's job. This is Part 4's
+  lesson from the other direction.
+- **After an uplink run, the next run waits for the network to settle.** Restoring the uplink
+  brings `r1` back as master only when `r2`'s master down interval runs out, and `r3` moves the way
+  back to `r1` only after the `r1`–`r3` adjacency is `Full` and SPF has run. A run started inside
+  that window measures the last run's recovery, not its own failure: in one of our runs a silent port
+  started while `r3` still reached the office LAN through `r2`, and the probe came back at the
+  takeover (2.89 s). So a run now waits, and says "waiting for the network to settle" with the
+  reason, until every VRRP group has the master its priorities choose and every adjacency and route
+  is back as it was before the last run's failure. In three runs straight after an uplink run, the
+  failure went in 9 to 16 s after the run began.
+- **A pulled cable loses almost nothing.** `r1`'s interface goes down, so OSPF moves the way back to
+  `r2` within about 20 ms (the route changes in the event list). The way out kept working before
+  `r2` took over, for the reason in the Implementation notes: `sw1` flooded the frames for the virtual
+  MAC, and Linux on `r2` forwarded them.
+- **"r1 hangs" lost nothing.** The run freezes `r1`'s processes (`docker pause`), so its VRRP stops
+  and `r2` takes over, but `r1`'s Linux kernel keeps forwarding packets in both directions. On a real
+  router, a hang can stop the forwarding too.
+
 ## Security lens
 
 - **Anyone on the LAN can claim the gateway.** VRRPv3 has no authentication (RFC 9568 §9). A PC that
@@ -795,6 +988,11 @@ A host that moves from one leaf to another keeps its gateway's IP and MAC unchan
 - **SR Linux.** The SR Linux container image in this course has no VRRP in its models, so both
   gateways here are FRR. SR Linux uses anycast gateways on its routed bridge interfaces instead
   (`anycast-gw`), the Part 5 design.
+- **`vrrp-track` is this lab's, not FRR's.** FRR 10.4's `vrrpd` has no tracking command (`vrrp 1 ?`
+  lists only advertisement-interval, checksum, ip, ipv6, preempt, priority, shutdown and version).
+  The helper watches the interface with `ip monitor link` and changes `vrrp 1 priority` through
+  `vtysh`; its log is `/var/log/vrrp-track.log`. Because it rewrites the configured priority,
+  `show running-config` shows `vrrp 1 priority 50` while the uplink is down.
 - **The pause before preempting.** Some vendors wait a configurable time before a higher-priority
   router preempts, so its routing protocols can converge first. FRR preempts as soon as its timer
   runs out.
@@ -815,7 +1013,10 @@ labctl check routing-vrrp
    happens to the balance after a failure?
 3. Instead of a floating static, you could run OSPF on the LAN between `r1` and `r2`. What would it
    fix, and why do many networks avoid running a routing protocol on a LAN full of user PCs?
-4. A switch fault splits the LAN in two, with `r1` and half the PCs on one side. Both routers become
+4. The silent LAN port defeats both of Part 4's fixes, because the way back runs through `r1`.
+   What could `r1` watch to notice it (hint: can it still reach `192.168.1.3`?), and what would it
+   have to change so that `r3` sends the replies to `r2`?
+5. A switch fault splits the LAN in two, with `r1` and half the PCs on one side. Both routers become
    master. Is that harmful? What happens when the switch is repaired?
 
 ## Reference
@@ -824,6 +1025,9 @@ labctl check routing-vrrp
 - [RFC 9568 §7.3](https://www.rfc-editor.org/rfc/rfc9568#section-7.3): the virtual MAC address `00-00-5E-00-01-{VRID}` (Part 2)
 - [RFC 9568 §9](https://www.rfc-editor.org/rfc/rfc9568#section-9): security considerations: no authentication in VRRPv3 (Security lens)
 - [FRR: VRRP](https://docs.frrouting.org/en/latest/vrrp.html): `vrrpd` commands, the macvlan setup, protodown, and `show vrrp` (Parts 2–4, Implementation notes)
+- [RFC 9568 §6.4.2–§6.4.3](https://www.rfc-editor.org/rfc/rfc9568#section-6.4.2): a backup with preemption on discards lower-priority adverts and takes over only when its down timer expires; a priority-0 advert cuts the wait to the skew time; an active router hearing a higher priority steps down (Task 4)
+- [Cisco: VRRPv3 Object Tracking Integration](https://www.cisco.com/en/US/docs/ios-xml/ios/ipapp_fhrp/configuration/15-s/fhrp-vrrpv3-obj-trk.html): Cisco IOS VRRPv3 tracking an object and lowering the group's priority by a decrement (Task 4)
+- [Juniper: Configuring a Logical Interface to Be Tracked for a VRRP Group](https://www.juniper.net/documentation/us/en/software/junos/high-availability/topics/task/vrrp-logical-interface-tracking.html): Junos `track interface` with a `priority-cost` (Task 4)
 - [RFC 9135](https://www.rfc-editor.org/rfc/rfc9135): EVPN integrated routing and bridging, the anycast gateway design (Part 5)
 - [RFC 9568 §5.2.8, §6.1, §6.4.1–§6.4.3, §7.1](https://www.rfc-editor.org/rfc/rfc9568#section-6.4.3): checksum, owner priority 255 and preemption, Backup and Active behaviour including priority-0 shutdown and the tie-break, receive checks (byte, failover and priority folds)
 - [FRR: VRRP](https://docs.frrouting.org/en/latest/vrrp.html): command list (no preemption delay), `checksum-with-ipv4-pseudoheader`, gratuitous ARP requests (failover and priority folds)

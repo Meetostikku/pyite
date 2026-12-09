@@ -54,7 +54,8 @@ Both GRE and IP-in-IP are **stateless**: they have no built-in handshake or keep
 
 ```figure
 type: header
-title: GRE header (RFC 2784 §2, with the RFC 2890 key and sequence extensions)
+title: GRE header
+note: "Layout from RFC 2784 §2, with the RFC 2890 key and sequence extensions."
 fields:
   - {name: C, bits: 1, highlight: true, about: "Checksum Present: Checksum and Reserved1 fields are included"}
   - {name: Reserved, short: Rsv, bits: 1, about: "Must be 0"}
@@ -70,7 +71,8 @@ fields:
 ```
 ```figure
 type: stack
-title: An IPv4 packet inside IP-in-IP (RFC 2003), outermost header first
+title: An IPv4 packet inside IP-in-IP, outermost header first
+note: "Encapsulation from RFC 2003."
 layers:
   - {name: Outer IPv4, bytes: 20, note: "protocol 4", about: "Added by the tunnel entrance; protocol 4 means another IPv4 header follows"}
   - {name: Inner IPv4, bytes: 20, note: "the original header", about: "The IPv4 header of the packet that entered the tunnel", highlight: true}
@@ -83,9 +85,16 @@ When a protocol-47 packet arrives at `r3`, the kernel's GRE receive code has to 
 
 1. Outer source = the tunnel's `remote` **and** outer destination = its `local` (and, if the tunnel has a `key`, the same key). `gre1` on `r3` matches packets from `10.0.1.0` to `10.0.2.1`.
 2. Tunnels with only a `local` or only a `remote` set, which accept a wider range of peers.
-3. The fallback device `gre0`. It's down, so the packet is dropped.
+3. A fallback device `gre0`, if one exists and is up. PYITE's virtual machine (VM) creates no fallback devices inside lab nodes (`net.core.fb_tunnels_only_for_init_net = 1`), so here there is none.
 
-If nothing matches, the inner packet never appears anywhere: no tunnel counter moves, and only a capture on the physical interface shows it arriving. That's the classic symptom of a tunnel whose two ends disagree about the addresses, for instance after one office's public address changes.
+If nothing matches, the kernel drops the packet and sends the outer source an Internet Control Message Protocol (ICMP) "port unreachable". The inner packet never appears anywhere: no tunnel counter moves, and only a capture on the physical interface shows it arriving, with the ICMP error going back. Sent from `r1` with a key `r3`'s `gre1` doesn't expect, a capture on `r3` showed:
+
+```text
+eth1  In  IP 10.0.1.0 > 10.0.2.1: GREv0, key=0x5, length 92: IP 192.0.2.1 > 192.0.2.2: ICMP echo request, id 2149, seq 1, length 64
+eth1  Out IP 10.0.2.1 > 10.0.1.0: ICMP 10.0.2.1 protocol 47 port 2048 unreachable, length 120
+```
+
+That's the classic symptom of a tunnel whose two ends disagree about the addresses, for instance after one office's public address changes.
 
 The opposite trap is the interface's state. GRE and IP-in-IP send nothing of their own, so Linux keeps `gre1` up as long as it exists and has been set up. A dead far end, or an ISP that drops protocol 47, leaves it `UP` and its routes installed: traffic is black-holed. Three common fixes:
 
@@ -515,7 +524,7 @@ IPv6 still shows `GREv0`.
 Four bytes rarely decide anything. The real lesson is that every tunnel shrinks the path, and
 tunnels stack: GRE inside IPsec inside a carrier's MPLS can eat over 100 bytes. Tunnel routers
 often also rewrite TCP's Maximum Segment Size (MSS) in passing connections, so hosts never need
-the "too big" message at all (`tshoot-mtu-blackholes`).
+the "too big" message at all (`tshoot-reading-mtu-and-pmtud` explains how).
 
 ```show
 title: IP-in-IP saves the 4-byte GRE header
@@ -686,9 +695,11 @@ that can't see what's inside.
 - **Linux makes tunnels, FRR routes over them.** FRR has no command to create a GRE or IP-in-IP
   interface; on FRR routers the kernel does it (`ip link add … type gre`) and FRR treats it as any
   other interface. Cisco and Juniper do both in one configuration.
-- **The kernel's own tunnels.** Creating the first GRE and IP-in-IP tunnels also created `gre0`,
-  `gretap0` and `tunl0` (see `ip -br link`). They catch packets for tunnels nobody configured and
-  stay down; ignore them.
+- **The kernel's own tunnels.** Loading the GRE and IP-in-IP modules makes the kernel create
+  fallback devices (`gre0`, `gretap0`, `erspan0`, `tunl0`). PYITE's VM keeps them out of lab nodes
+  with `net.core.fb_tunnels_only_for_init_net = 1`, so `ip -br link` on `r1` lists only `lo`,
+  `gre1`, `ipip1` and the `eth` interfaces. On a Linux host with the default `0` you'd see them in
+  every namespace, down; ignore them.
 - **TTL.** `ttl 64` gives the outer packets a fixed TTL of their own instead of copying the inner
   packet's (`ip-link(8)`), so the ISP's hops never touch the inner TTL.
 - **MTU is computed once.** Linux set 1476 and 1480 from the route to the remote endpoint when you
@@ -724,6 +735,7 @@ labctl check routing-tunnels
 - [Cisco: tunnel mode, source, destination](https://www.cisco.com/en/US/docs/ios-xml/ios/interface/command/ir-t2.html): GRE tunnel interfaces (vendor tabs)
 - [Juniper: GRE tunnel key support](https://networkingdocs.hpe.com/documentation/us/en/software/junos/interfaces-security-devices/topics/concept/gre-key-support.html): gr-0/0/0 tunnel source and destination (vendor tabs)
 - [RFC 6040](https://www.rfc-editor.org/rfc/rfc6040): tunnelling of ECN (header-fields fold)
+- [Linux source, `net/ipv4/ip_gre.c`](https://github.com/torvalds/linux/blob/master/net/ipv4/ip_gre.c): `gre_rcv` sends ICMP port unreachable when no tunnel takes a GRE packet (matching fold); [kernel docs, /proc/sys/net](https://docs.kernel.org/admin-guide/sysctl/net.html): `fb_tunnels_only_for_init_net` (0: fallback tunnels in every namespace, 1: only the initial one, 2: none) (matching fold, implementation notes)
 - [Linux source, `net/ipv4/ip_tunnel.c`](https://github.com/torvalds/linux/blob/master/net/ipv4/ip_tunnel.c): tunnel lookup order (exact, remote only, local only, key only, fallback device if up) and the recursion check that counts `collisions` and drops (matching and recursion folds); [`include/linux/netdevice.h`](https://github.com/torvalds/linux/blob/master/include/linux/netdevice.h): `XMIT_RECURSION_LIMIT`
 - [ip-tunnel(8)](https://man7.org/linux/man-pages/man8/ip-tunnel.8.html) and [ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html): TTL default `inherit`, TOS default `00`, `pmtudisc` on by default (header-fields fold)
 - [RFC 2003 §3.1](https://www.rfc-editor.org/rfc/rfc2003#section-3.1) and [RFC 4459 §3](https://www.rfc-editor.org/rfc/rfc4459#section-3): outer TTL; tunnel MTU approaches (header-fields fold)

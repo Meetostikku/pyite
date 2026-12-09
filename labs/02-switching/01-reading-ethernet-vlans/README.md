@@ -19,7 +19,8 @@ dropped before they pollute the network.
 
 ```figure
 type: header
-title: Ethernet II frame (IEEE 802.3)
+title: Ethernet II frame
+note: "Layout from IEEE 802.3."
 fields:
   - {name: Destination MAC, short: Dst MAC, bits: 48, about: "6-byte MAC address of the next-hop receiver (or ff:ff:ff:ff:ff:ff for broadcast)"}
   - {name: Source MAC, short: Src MAC, bits: 48, highlight: true, about: "6-byte MAC address of the sender; switches learn from this field"}
@@ -394,7 +395,8 @@ Each field of the 4-byte tag (IEEE 802.1Q-2022 §9.6) has a specific job:
 
 ```figure
 type: header
-title: 802.1Q tag (IEEE 802.1Q), carrying VLAN 20
+title: 802.1Q tag, carrying VLAN 20
+note: "Layout from IEEE 802.1Q."
 fields:
   - {name: TPID, bits: 16, value: "0x8100", about: "Tag Protocol Identifier: sits where the EtherType would be"}
   - {name: PCP, bits: 3, value: 0, about: Priority Code Point}
@@ -670,6 +672,58 @@ choices:
     why: "Hosts still send far traffic to a gateway; with IRB the gateway address simply lives on the switch."
 ```
 
+## Seen in a running lab
+
+In `switching-mac-learning`, two Linux bridges, sw1 and sw2, connect four PCs. After pc1 pings
+pc3, sw2's forwarding database holds a learned entry for each of the two hosts, pc1's on the port
+towards sw1 and pc3's on its access port, next to the bridge's own permanent entries:
+
+```text
+pc1# ping -c 2 192.168.1.13
+...
+sw2# bridge fdb show br br0
+33:33:00:00:00:01 dev br0 self permanent
+01:00:5e:00:00:6a dev br0 self permanent
+...
+02:00:00:00:00:11 dev eth3 master br0
+aa:c1:ab:39:63:54 dev eth3 master br0
+aa:c1:ab:5f:e0:36 dev eth3 vlan 1 master br0 permanent
+aa:c1:ab:5f:e0:36 dev eth3 master br0 permanent
+...
+02:00:00:00:00:13 dev eth1 master br0
+aa:c1:ab:39:39:c5 dev eth1 vlan 1 master br0 permanent
+aa:c1:ab:39:39:c5 dev eth1 master br0 permanent
+...
+```
+
+Each line is one MAC address and the port it sits on. The learned entries are the ones without
+`permanent`: pc1 (`02:00:00:00:00:11`) on `eth3`, the link to sw1, because pc1's frames arrive through
+sw1, and pc3 (`02:00:00:00:00:13`) on its access port `eth1`. A third learned entry on `eth3`,
+`aa:c1:ab:39:63:54`, is sw1's own bridge address: sw1 sends a few frames of its own too. The
+`permanent` lines are sw2's own port addresses, which never age out, and the multicast groups
+(`33:33:...`, `01:00:5e:...`) that the bridge listens to itself.
+
+In `switching-vlans-trunks`, the same bridges are VLAN-aware, and `bridge vlan show` on sw2 lists
+each port's VLANs with the flags from the three port rules above (`PVID`, `Egress Untagged`):
+
+```text
+sw2# bridge vlan show
+port              vlan-id
+eth3              1 PVID Egress Untagged
+                  10
+                  20
+eth1              10 PVID Egress Untagged
+eth2              20 PVID Egress Untagged
+br0               1 PVID Egress Untagged
+```
+
+The access ports each carry one VLAN, marked `PVID` (untagged frames arriving here join this VLAN)
+and `Egress Untagged` (frames leave without a tag): `eth1` is in VLAN 10, `eth2` in VLAN 20. The trunk
+`eth3` lists 10 and 20 with no flags, so frames of those VLANs cross it tagged. It also still carries
+VLAN 1 as its untagged native VLAN: that is the default every port gets when the bridge turns on VLAN
+filtering, and the lab's trunk task only added 10 and 20. `br0` is the bridge's own port towards the
+switch itself.
+
 ## Check your understanding
 
 1. A switch receives a unicast frame on port 2 whose source MAC is `02:00:00:00:00:11` and whose
@@ -737,7 +791,7 @@ choices:
 - `switching-inter-vlan-routing-gateway`, `switching-inter-vlan-routing-router-on-a-stick`,
   `switching-inter-vlan-routing-irb`: adding host gateways, building 802.1Q router subinterfaces,
   and moving inter-VLAN routing into Nokia SR Linux IRB interfaces.
-- `switching-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `switching-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 

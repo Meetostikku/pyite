@@ -19,9 +19,9 @@ Two subtle RFC rules govern how `MED` is compared:
 
 - **Same-neighbor-AS guard (RFC 4271 §9.1.2.2(c)):** By default, a router compares `MED` **only** between paths learned from the same neighboring AS, because two independent ASes can derive `MED` from completely incompatible scales (one from Interior Gateway Protocol (IGP) cost, another from latency). On `198.51.102.0/24`, `isp1` (AS `65100`) sends `MED 200` and `isp2` (AS `65200`) sends `MED 50`; because `65100 != 65200`, `edge1` skips Step 5 entirely and falls through to Router ID (`10.255.0.3 < 10.255.0.4`), picking `isp1`.
 - **`always-compare-med` and oscillation risk:** Enabling **`always-compare-med`** lifts that guard so `edge1` compares `50 < 200` directly across AS `65100` and AS `65200`. However, every router in your AS **must** use the same setting: if `edge1` compares cross-AS `MED` while `edge2` does not, the two routers can choose different exits for the same prefix and bounce packets between them. (The default per-AS rule has its own hazard, non-transitive preference, which the fold below works through.)
-- **Missing `MED`:** By default, a route arriving with no `MED` attribute is treated as `MED = 0` (the best possible value), unless `bgp bestpath med missing-as-worst` is enabled to treat missing `MED` as infinity (`4294967295`).
+- **Missing `MED`:** RFC 4271 §9.1.2.2(c) says a route with no `MED` attribute is "considered to have the lowest possible" value, `0`, the best. FRR can turn that around with `bgp bestpath med missing-as-worst`, which treats a missing `MED` as the worst value instead.
 
-In SR Linux's `show network-instance default protocols bgp routes ipv4 prefix 198.51.102.0/24 detail`, watch `Tie Break Reason` on `isp1`'s path: before Task 1, `isp1` is `<Best,Valid,Used,>` and `isp2` loses on Router ID; after enabling `always-compare-med`, `isp2` becomes `<Best,Valid,Used,>` and `isp1` reports `Tie Break Reason : med`. Note also a display quirk across platforms: SR Linux prints `-` when no `MED` was received on an eBGP route (and shows the IGP metric in the `MED` column for locally redistributed IGP routes), whereas FRR prints a blank `Metric` column when `MED` is absent. For the full decision waterfall, see `bgp-reading-ibgp-and-best-path`.
+In SR Linux's `show network-instance default protocols bgp routes ipv4 prefix 198.51.102.0/24 detail`, every losing path carries a `Tie Break Reason`: the step at which it lost to the best path (`none` on the best path itself). `edge1` holds three paths for this prefix, not two: `isp1`'s, `isp2`'s, and `edge2`'s copy of `isp2`'s over Internal BGP (iBGP). Before Task 1 `isp2`'s path reads `Tie Break Reason : peer-router-id` and `edge2`'s reads `ebgp-route` (eBGP beats iBGP). After `always-compare-med`, `isp2` becomes `<Best,Valid,Used,>` and `isp1` reports `Tie Break Reason : med`. On `MED` display: SR Linux's detail view prints `MED is 200` or `MED is -` when none was received, and its summary table leaves the `MED` column blank for those; FRR prints `metric 50` in `show bgp ipv4 unicast <prefix>` and nothing when `MED` is absent. For the full decision waterfall, see `bgp-reading-ibgp-and-best-path`.
 
 ## Before you start
 
@@ -39,7 +39,43 @@ Inspect `198.51.102.0/24` on `edge1` right now:
 show network-instance default protocols bgp routes ipv4 prefix 198.51.102.0/24 detail
 ```
 
-Because `65100 != 65200`, SR Linux skipped Step 5 completely and fell through to Router ID (`10.255.0.3 < 10.255.0.4`), picking `isp1` despite its higher `MED`.
+```text
+Network: 198.51.102.0/24
+Received Paths: 3
+  Path 1: <Best,Valid,Used,>
+    Route source      : neighbor 10.0.1.1
+    Route Preference  : MED is 200, No LocalPref
+    Path              :  i [65100, 65300]
+    Tie Break Reason  : none
+  Path 2: <Valid,>
+    Route source      : neighbor 10.0.2.1
+    Route Preference  : MED is 50, No LocalPref
+    Path              :  i [65200, 65300]
+    Tie Break Reason  : peer-router-id
+  Path 3: <Valid,>
+    Route source      : neighbor 10.255.0.2
+    Route Preference  : MED is 50, LocalPref is 100
+    Path              :  i [65200, 65300]
+    Tie Break Reason  : ebgp-route
+Path 1 was advertised to: 
+[ 10.255.0.2 ]
+```
+
+(Lines cut.) Because `65100 != 65200`, SR Linux skipped Step 5 completely and fell through to the peer's router ID (`10.255.0.3 < 10.255.0.4`), picking `isp1` despite its higher `MED`: `isp2`'s path says it lost at `peer-router-id`. Path 3 is `edge2`'s iBGP copy of `isp2`'s route; it lost earlier, at Step 6, because `edge1` prefers its own eBGP paths. Note that it arrived with `MED is 50`: `edge2` passed `isp2`'s `MED` on over iBGP, as RFC 4271 §5.1.4 allows. `edge1` does the same in the other direction, and on `edge2` (`show bgp ipv4 unicast 198.51.102.0/24`) the path from `edge1` reads `metric 200`.
+
+A traceroute shows where `h1`'s packets leave AS 65001 (hop 2 is the provider's address):
+
+```bash on:h1
+traceroute -n -q1 -w1 -m3 198.51.102.1
+```
+
+```text
+ 1  192.168.1.1  0.802 ms
+ 2  10.0.1.1  0.751 ms
+ 3  *
+```
+
+Hop 2 is `isp1`. Hop 3 never answers: on `dst` the four test prefixes are only `blackhole` routes, there to be announced, so `dst` discards the probes. The test prefixes exist for path selection, not for reaching a host.
 
 Step through why the lower MED lost:
 
@@ -125,6 +161,38 @@ junos:
   doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
+```text
+  Path 1: <Valid,>
+    Route source      : neighbor 10.0.1.1
+    Route Preference  : MED is 200, No LocalPref
+    Tie Break Reason  : med
+  Path 2: <Best,Valid,Used,>
+    Route source      : neighbor 10.0.2.1
+    Route Preference  : MED is 50, No LocalPref
+    Tie Break Reason  : none
+  Path 3: <Valid,>
+    Route source      : neighbor 10.255.0.2
+    Route Preference  : MED is 50, LocalPref is 100
+    Tie Break Reason  : ebgp-route
+...
+| 198.51.102.0/24 | 0 | bgp | bgp_mgr | True | default | 0 | 170 | 10.0.2.0/31 (indirect/local) | ethernet-1/2.0 |
+```
+
+(Lines cut, route table columns narrowed.) `isp1` now loses at `med`. Run the traceroute again: hop 2 is `10.0.2.1`, `isp2`.
+
+```show
+title: h1's traceroute probes on edge1's link to isp2
+text: Live. Run the traceroute from h1 with this card active; after Task 1 its probes for 198.51.102.1 leave by this link.
+live:
+  link: edge1:e1-2
+  filter: udp and dst net 198.51.102.0/24
+  label: traceroute probe
+  color: "#e8590c"
+```
+
+On `edge2` nothing visible changes, and that is worth understanding. `edge2` has two paths: `isp2`'s over eBGP and `edge1`'s over iBGP. Before Task 1 `edge1`'s path came from AS 65100 with `MED 200`; different neighbour AS, so `MED` was skipped and `edge2` chose its eBGP path (`best (Peer Type)`). After `edge1` switched, its iBGP path comes from AS 65200 with `MED 50` too, so the two tie on `MED` and eBGP still wins. In this small topology the knob on `edge2` is about rule consistency, not about today's answer.
+
+
 ### What happened
 
 `always-compare-med` lifted RFC 4271 §9.1.2.2(c)'s same-neighbor-AS guard, so `edge1` compared `MED 50` (AS 65200) directly against `MED 200` (AS 65100), flipped `198.51.102.0/24` to `isp2`, and sent the new best path to `edge2` over Internal Border Gateway Protocol (iBGP). Enabling the same knob on `edge2` keeps both border routers using one consistent rule set so they cannot disagree or loop packets.
@@ -144,8 +212,8 @@ simulate:
   - caption: edge1 sends its new best path to edge2 over iBGP, so both border routers agree on how AS 65001 leaves for this prefix.
     send: [{from: edge1, to: edge2, label: "iBGP: best via isp2", color: "#2b8a3e"}]
     tables: {"198.51.102.0/24 best path": {set: [[edge2, isp2, "same rule as edge1"]]}}
-  - caption: h1's traffic for 198.51.102.0/24 now leaves AS 65001 through isp2, the entry AS 65200 asked for with the lower MED.
-    send: [{path: [h1, edge1, isp2, dst], label: "dst 198.51.102.1", color: "#e8590c"}]
+  - caption: "h1's traffic for 198.51.102.0/24 now leaves AS 65001 through isp2, the entry AS 65200 asked for with the lower MED (traceroute hop 2 is 10.0.2.1). dst discards it: the test prefix is only a blackhole route there."
+    send: [{path: [h1, edge1, isp2, dst], label: "dst 198.51.102.1", color: "#e8590c", drop: "blackhole on dst"}]
 ```
 
 <details class="deeper"><summary>Going deeper: cross-AS MED oscillation and SR Linux MED display</summary>
@@ -177,7 +245,7 @@ missing `MED` counts as 0, so C wins). Neither is a cure-all: RFC 4451 §3.3 and
 and for the reflector case RFC 3345 §2.3 prefers IGP metrics that keep intra-cluster links cheaper
 than inter-cluster ones, calling always-compare-med "probably a bad idea".
 
-**SR Linux MED display:** On SR Linux, locally learned Interior Gateway Protocol (IGP) routes shown in `show ... bgp routes ipv4 summary` display their IGP metric in the `MED` column (`10.255.0.2/32` shows `20`), whereas External Border Gateway Protocol (eBGP) routes without a received `MED` show `-`.
+**SR Linux MED display:** In `show network-instance default protocols bgp routes ipv4 summary` on `edge1`, `10.255.0.2/32`, `edge2`'s loopback learnt through Intermediate System to Intermediate System (IS-IS), shows `20` in the `MED` column: its IS-IS metric. External Border Gateway Protocol (eBGP) routes that arrived without a `MED` leave the column blank there, and the detail view prints `MED is -`.
 
 </details>
 
@@ -272,3 +340,5 @@ labctl check bgp-best-path-med-comparison
 - [Nokia SR Linux 25.10 BGP Documentation](https://documentation.nokia.com/srlinux/): `best-path-selection always-compare-med`
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `bgp always-compare-med`
 - [RFC 3345](https://www.rfc-editor.org/rfc/rfc3345): persistent route oscillation caused by MED (Going deeper)
+- [RFC 4271 §9.1.2.2(c)](https://www.rfc-editor.org/rfc/rfc4271#section-9.1.2.2): a route without MED has the lowest possible value, 0
+- Live output from this lab (SR Linux 25.10, FRR 10.4): the three paths and their `Tie Break Reason` before and after, `MED is 50` on the iBGP path, edge2's `metric 200`/`metric 50` and `best (Peer Type)`, the traceroutes, and dst's blackhole routes

@@ -781,7 +781,8 @@ throughout the module.
 
 ```figure
 type: header
-title: TCP header (RFC 9293 §3.1)
+title: TCP header
+note: "Layout from RFC 9293 §3.1."
 fields:
   - {name: Source Port, bits: 16, about: "Sending application's socket port (0–65535)"}
   - {name: Destination Port, bits: 16, about: "Receiving service or client socket port (0–65535)"}
@@ -958,6 +959,38 @@ simulate:
   - caption: After its last retry client gives up with a timeout, more than a minute later on Linux's defaults. A RST means you reached a host with nothing listening; silence means something in the path ate the packet.
     ports: {client:r1: {text: timed out, tone: bad}}
 ```
+
+## Seen in a running lab
+
+In `tcp-connections-handshake`, the client (`192.168.1.10`) fetches a small web page from the server
+(`192.168.2.10`, port 80) across a link with 20 ms of delay each way. Captured on the client, with
+`-S` so tcpdump prints the real sequence numbers instead of counting from zero:
+
+```text
+client# tcpdump -nni eth1 -S tcp port 80
+04:47:42.914300 IP 192.168.1.10.60572 > 192.168.2.10.80: Flags [S], seq 887250379, win 64240, options [mss 1460,sackOK,TS val 2617388855 ecr 0,nop,wscale 7], length 0
+04:47:42.956997 IP 192.168.2.10.80 > 192.168.1.10.60572: Flags [S.], seq 2580427303, ack 887250380, win 65160, options [mss 1460,sackOK,TS val 1042488008 ecr 2617388855,nop,wscale 7], length 0
+04:47:42.957140 IP 192.168.1.10.60572 > 192.168.2.10.80: Flags [.], ack 2580427304, win 502, options [nop,nop,TS val 2617388898 ecr 1042488008], length 0
+04:47:42.957273 IP 192.168.1.10.60572 > 192.168.2.10.80: Flags [P.], seq 887250380:887250456, ack 2580427304, win 502, options [nop,nop,TS val 2617388898 ecr 1042488008], length 76: HTTP: GET / HTTP/1.1
+04:47:43.002869 IP 192.168.2.10.80 > 192.168.1.10.60572: Flags [.], ack 887250456, win 509, options [nop,nop,TS val 1042488053 ecr 2617388898], length 0
+04:47:43.003681 IP 192.168.2.10.80 > 192.168.1.10.60572: Flags [P.], seq 2580427304:2580427490, ack 887250456, win 509, options [nop,nop,TS val 1042488054 ecr 2617388898], length 186: HTTP: HTTP/1.0 200 OK
+04:47:43.003716 IP 192.168.1.10.60572 > 192.168.2.10.80: Flags [.], ack 2580427490, win 501, options [nop,nop,TS val 2617388945 ecr 1042488054], length 0
+04:47:43.003721 IP 192.168.2.10.80 > 192.168.1.10.60572: Flags [FP.], seq 2580427490:2580427508, ack 887250456, win 509, options [nop,nop,TS val 1042488054 ecr 2617388898], length 18: HTTP
+04:47:43.003870 IP 192.168.1.10.60572 > 192.168.2.10.80: Flags [F.], seq 887250456, ack 2580427509, win 501, options [nop,nop,TS val 2617388945 ecr 1042488054], length 0
+04:47:43.053168 IP 192.168.2.10.80 > 192.168.1.10.60572: Flags [.], ack 887250457, win 509, options [nop,nop,TS val 1042488096 ecr 2617388945], length 0
+```
+
+The first three lines are the handshake. The client's SYN (`[S]`) picks a random starting sequence
+number, 887250379, and ephemeral port 60572; the server's SYN-ACK (`[S.]`, the dot is the ACK flag)
+picks its own, 2580427303, and acknowledges 887250380, one more than the client's, because a SYN
+counts as one byte. Both offer an MSS of 1,460 and a window scale of 7. From the third line on, `win`
+is shown unscaled: 502 × 2^7 = 64,256 bytes of receive window. 
+
+The request then carries bytes
+887250380 to 887250455 (`length 76`), and the server's ACK of 887250456 means "everything up to here,
+send the next one". The server sends its answer in two pieces, the last with `F` (FIN): it has nothing
+more to say. The client acknowledges the FIN (`ack 2580427509`, again one more than the last byte) and
+sends its own FIN, which the server acknowledges in the last line.
 
 ## Check your understanding
 

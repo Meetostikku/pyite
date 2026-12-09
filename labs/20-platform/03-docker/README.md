@@ -47,7 +47,7 @@ flowchart TB
   E1 --- CL["client 192.168.50.100"]
 ```
 
-Two numbers matter all the way through. The **`ifindex`** is an interface's number inside its namespace, and a `veth` or `macvlan` interface also stores its peer's or parent's number as **`iflink`**; `ip link` prints it as `eth0@if6`. That pair is how you find which host-side interface belongs to which container. The second is the **connection tracking (`conntrack`)** entry: every NAT rule Docker writes only rewrites the first packet of a flow, and `conntrack` remembers the translation for the rest, in both directions.
+Two numbers matter all the way through. The **`ifindex`** is an interface's number inside its namespace, and a `veth` or `macvlan` interface also stores its peer's or parent's number as **`iflink`**; `ip link` prints it as `eth0@if4`. That pair is how you find which host-side interface belongs to which container. The second is the **connection tracking (`conntrack`)** entry: every NAT rule Docker writes only rewrites the first packet of a flow, and `conntrack` remembers the translation for the rest, in both directions.
 
 ### Containers versus virtual machines
 
@@ -151,11 +151,11 @@ docker inspect -f '{{.NetworkSettings.SandboxKey}}' web1
 
 ```text
 lo               UNKNOWN        127.0.0.1/8 ::1/128
-eth0@if6         UP             172.17.0.2/16
+eth0@if4         UP             172.17.0.2/16
 default via 172.17.0.1 dev eth0
 172.17.0.0/16 dev eth0 proto kernel scope link src 172.17.0.2
-veth3f88f8c@if5  UP             16:97:b8:e6:1e:bf <BROADCAST,MULTICAST,UP,LOWER_UP>
-/var/run/docker/netns/163d1cf1d7a2
+veth7c6166d@if3  UP             02:3b:3c:70:d5:14 <BROADCAST,MULTICAST,UP,LOWER_UP>
+/var/run/docker/netns/094d3d1537e0
 ```
 
 Now let the bridge learn the container's MAC address and read its forwarding database (FDB):
@@ -168,7 +168,7 @@ ip neigh show dev docker0
 
 ```text
 2 packets transmitted, 2 received, 0% packet loss, time 1010ms
-02:42:ac:11:00:02 dev veth3f88f8c master docker0
+02:42:ac:11:00:02 dev veth7c6166d master docker0
 172.17.0.2 lladdr 02:42:ac:11:00:02 REACHABLE
 ```
 
@@ -184,14 +184,14 @@ tables:
     rows: []
 simulate:
   - caption: docker0 has no ports, so it has no carrier and shows DOWN even though it is administratively up.
-  - caption: Docker plugs veth3f88f8c into docker0. The bridge gets carrier and the port goes to forwarding.
-    tables: {"docker0 ports": {set: [[veth3f88f8c, forwarding]]}}
-  - caption: dockerhost pings 172.17.0.2. Its ARP request, a broadcast, enters docker0 and is flooded out every port, here just veth3f88f8c.
+  - caption: Docker plugs veth7c6166d into docker0. The bridge gets carrier and the port goes to forwarding.
+    tables: {"docker0 ports": {set: [[veth7c6166d, forwarding]]}}
+  - caption: dockerhost pings 172.17.0.2. Its ARP request, a broadcast, enters docker0 and is flooded out every port, here just veth7c6166d.
   - caption: web1 answers with source MAC 02:42:ac:11:00:02. The bridge records that MAC on the ingress port, so the next frames go straight there.
-    tables: {"docker0 FDB": {set: [["02:42:ac:11:00:02", veth3f88f8c]]}}
+    tables: {"docker0 FDB": {set: [["02:42:ac:11:00:02", veth7c6166d]]}}
 ```
 
-**What you just saw.** `web1`'s `eth0` is interface 5 in its namespace and says its peer is interface 6 (`@if6`); on `dockerhost`, `veth3f88f8c` is interface 6 and says its peer is 5 (`@if5`). Your numbers may differ, and if the VM's kernel has the Generic Routing Encapsulation (GRE) module loaded you'll also see `gre0`, `gretap0` and `erspan0`, all `DOWN` (Part 1 of `platform-linux-namespaces` explains them); what matters is that the two numbers point at each other. That is the same `ifindex`/`iflink` match you traced in `platform-linux-namespaces`, and it is the reliable way to tie a `vethXXXX` to a container when a host has hundreds. The bridge learned `02:42:ac:11:00:02` on that port, and the MAC is the IP address `172.17.0.2` in hexadecimal (`ac.11.00.02`). The namespace file lives under `/var/run/docker/netns/`, which is why `ip netns list` can't see Docker's containers but `nsenter` can.
+**What you just saw.** `web1`'s `eth0` is interface 3 in its namespace and says its peer is interface 4 (`@if4`); on `dockerhost`, `veth7c6166d` is interface 4 and says its peer is 3 (`@if3`). Your `veth` name will differ; what matters is that the two numbers point at each other. That is the same `ifindex`/`iflink` match you traced in `platform-linux-namespaces`, and it is the reliable way to tie a `vethXXXX` to a container when a host has hundreds. The bridge learned `02:42:ac:11:00:02` on that port, and the MAC is the IP address `172.17.0.2` in hexadecimal (`ac.11.00.02`). The namespace file lives under `/var/run/docker/netns/`, which is why `ip netns list` can't see Docker's containers but `nsenter` can.
 
 ### A container is a process
 
@@ -763,7 +763,7 @@ One rule surprises everyone: in `macvlan` bridge mode the **host itself can't re
 ```mermaid
 flowchart TB
   subgraph DH["dockerhost"]
-    E1["eth1 aa:c1:ab:a5:e7:14"]
+    E1["eth1 aa:c1:ab:80:bc:3f"]
     E160["eth1.60 (made by Docker)"]
     MV["mv eth0 192.168.50.20<br/>own MAC 02:42:c0:a8:32:14"]
     IV["iv eth0 192.168.60.20<br/>shares eth1's MAC"]
@@ -797,12 +797,12 @@ ping -c 1 -W 1 192.168.50.20
 
 ```text
     vlan protocol 802.1Q id 60 <REORDER_HDR> addrgenmode eui64 ...
-7160
-17: eth0@if7160: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default
+17966
+15: eth0@if17966: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default
     link/ether 02:42:c0:a8:32:14 brd ff:ff:ff:ff:ff:ff link-netnsid 0 ...
     macvlan mode bridge bcqueuelen 1000 usedbcqueuelen 1000 ...
-19: eth0@if18: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UNKNOWN mode DEFAULT group default
-    link/ether aa:c1:ab:a5:e7:14 brd ff:ff:ff:ff:ff:ff link-netnsid 0 ...
+17: eth0@if16: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UNKNOWN mode DEFAULT group default
+    link/ether aa:c1:ab:80:bc:3f brd ff:ff:ff:ff:ff:ff link-netnsid 0 ...
     ipvlan  mode l2 bridge ...
 1 packets transmitted, 0 received, 100% packet loss, time 0ms
 ```
@@ -818,9 +818,9 @@ ip neigh show dev eth1.60
 ```
 
 ```text
+192.168.50.10 lladdr aa:c1:ab:80:bc:3f REACHABLE
 192.168.50.20 lladdr 02:42:c0:a8:32:14 REACHABLE
-192.168.50.10 lladdr aa:c1:ab:a5:e7:14 REACHABLE
-192.168.60.20 lladdr aa:c1:ab:a5:e7:14 REACHABLE
+192.168.60.20 lladdr aa:c1:ab:80:bc:3f REACHABLE
 ```
 
 ```show
@@ -834,7 +834,7 @@ tables:
   "client: neighbours":
     columns: [address, MAC]
     rows:
-      - [192.168.50.10, "aa:c1:ab:a5:e7:14"]
+      - [192.168.50.10, "aa:c1:ab:80:bc:3f"]
 simulate:
   - caption: client pings mv at 192.168.50.20 and first broadcasts an ARP request. On dockerhost, eth1 passes the broadcast to its macvlan child mv; no bridge, veth or NAT is involved.
     send:
@@ -847,7 +847,7 @@ simulate:
     send:
       - {from: client, to: dockerhost, label: "ARP who-has .60.20 VLAN 60", color: "#1c7ed6"}
   - caption: iv has no MAC of its own. It answers with eth1's MAC, so two addresses in client's table share one MAC.
-    tables: {"client: neighbours": {set: [[192.168.60.20, "aa:c1:ab:a5:e7:14"]]}}
+    tables: {"client: neighbours": {set: [[192.168.60.20, "aa:c1:ab:80:bc:3f"]]}}
     send:
       - {from: dockerhost, to: client, label: "ARP reply eth1 MAC", color: "#2b8a3e"}
   - caption: dockerhost itself pings mv. The request leaves the parent eth1 toward the wire and is never looped back up into the macvlan child, so dockerhost gets no reply.
@@ -864,10 +864,10 @@ layers:
   - {name: ICMP, bytes: 8}
 hops:
   - {at: "mv → client (macvlan)", values: {Ethernet src MAC: "02:42:c0:a8:32:14", IPv4 src: "192.168.50.20", ICMP: "Echo reply"}, drop: [802.1Q tag]}
-  - {at: "iv → client (ipvlan)", values: {Ethernet src MAC: "aa:c1:ab:a5:e7:14", 802.1Q tag: "VID 60", IPv4 src: "192.168.60.20", ICMP: "Echo reply"}}
+  - {at: "iv → client (ipvlan)", values: {Ethernet src MAC: "aa:c1:ab:80:bc:3f", 802.1Q tag: "VID 60", IPv4 src: "192.168.60.20", ICMP: "Echo reply"}}
 ```
 
-**What you just saw.** `mv`'s `eth0@if7160` names its parent by index: 7160 is `dockerhost`'s `eth1` (the numbers and the MAC address of `eth1` change with every start of the lab). Its MAC `02:42:c0:a8:32:14` is `192.168.50.20` in hexadecimal, a new station on the LAN. `iv`'s `eth0` carries `aa:c1:ab:a5:e7:14`, the same MAC as `dockerhost`'s `eth1`, and its parent is interface 18, the `eth1.60` that Docker created. So `client`'s neighbour table maps two different IP addresses, `192.168.50.10` and `192.168.60.20`, to one MAC. Both containers inherit `eth1`'s Maximum Transmission Unit (MTU) of 9500. And `dockerhost` could not ping `mv` even though `client` could: the parent never delivers its own transmitted frames to a `macvlan` child.
+**What you just saw.** `mv`'s `eth0@if17966` names its parent by index: 17966 is `dockerhost`'s `eth1` (the numbers and the MAC address of `eth1` change with every start of the lab). Its MAC `02:42:c0:a8:32:14` is `192.168.50.20` in hexadecimal, a new station on the LAN. `iv`'s `eth0` carries `aa:c1:ab:80:bc:3f`, the same MAC as `dockerhost`'s `eth1`, and its parent is interface 16, the `eth1.60` that Docker created. So `client`'s neighbour table maps two different IP addresses, `192.168.50.10` and `192.168.60.20`, to one MAC. Both containers inherit `eth1`'s Maximum Transmission Unit (MTU) of 9500. And `dockerhost` could not ping `mv` even though `client` could: the parent never delivers its own transmitted frames to a `macvlan` child.
 
 ```quiz
 question: "In client's neighbour table, which two entries share a MAC address?"

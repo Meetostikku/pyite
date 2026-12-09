@@ -104,3 +104,26 @@ test("Tests and Checks panels list the lab's scenarios and checks", async ({ pag
   await page.locator(".dv-tab", { hasText: "Checks" }).first().click();
   await expect(page.getByText(lab.checks[0].name, { exact: false }).first()).toBeVisible();
 });
+
+test("the Labs menu shows each lab's kind as an icon (#300)", async ({ page }) => {
+  await openLab(page, STP);
+  await page.locator("#btnLabs").click();
+  const kinds = page.locator("#drawer .lk");
+  await expect(kinds.first()).toBeVisible();
+  const labels = await kinds.evaluateAll(els => [...new Set(els.map(e => e.getAttribute("aria-label")))]);
+  for (const l of labels) expect(["Reading lesson", "Hands-on lab", "Troubleshooting lab", "Big lab"]).toContain(l);
+});
+
+test("a troubleshooting lab offers neither the lab builder nor an export: its lab.yaml can hold the faults (#297)", async ({ page }) => {
+  await page.goto("/#tshoot-mtu-blackholes");
+  await expect(page.locator("#labTitle")).not.toHaveText("Pick a lab");
+  await page.locator("#btnPanels").click();
+  await expect(page.locator("#ctxmenu .item", { hasText: "Workbook" })).toBeVisible();
+  await expect(page.locator("#ctxmenu .item", { hasText: "Edit in lab builder" })).toHaveCount(0);
+  await expect(page.locator("#ctxmenu .item", { hasText: "Export this" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.goto(`/#${STP}`);
+  await page.locator("#btnPanels").click();
+  await expect(page.locator("#ctxmenu .item", { hasText: "Edit in lab builder" })).toHaveCount(1);
+  await expect(page.locator("#ctxmenu .item", { hasText: "Export this" })).toHaveCount(1);
+});

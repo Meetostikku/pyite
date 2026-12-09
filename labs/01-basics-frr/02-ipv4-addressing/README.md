@@ -372,6 +372,85 @@ aa:c1:ab:5e:37:36 > ff:ff:ff:ff:ff:ff, ARP, Request who-has 192.168.10.254 tell 
 `INCOMPLETE`. The near traffic worked because it never needs the gateway. So "my neighbours work
 but nothing else does" points straight at the gateway.
 
+#### Measured: how long a host keeps asking
+
+The retry count and timing below are set by `pc1`'s Linux kernel, not by the router: nobody answers, so `r1` never gets a say. We timed it in the SR Linux version of this lab (Dec 2026), where `pc1` is the same Linux host with the same configuration as here, with one `ping -c1 -W6 192.168.20.10` on `pc1`, the gateway still wrong. Linux sent exactly **three** ARP requests for `192.168.10.254`, about 1.02 s apart. `ip neigh` showed the entry `INCOMPLETE` the whole time. About 3 s after the ping started, the entry turned `FAILED` and `ping` printed:
+
+```text
+From 192.168.10.11 icmp_seq=1 Destination Host Unreachable
+```
+
+Look at who it's from: `192.168.10.11`, `pc1` itself. No router sent that message. When the ARP attempts run out, the kernel drops the packets it was holding for that neighbour and reports "host unreachable" back to the sending program (`arp_error_report()` in `net/ipv4/arp.c` calls the route's link-failure handler, which sends an Internet Control Message Protocol (ICMP) Destination Unreachable, code Host Unreachable). The three tries and the 1 s spacing are two per-interface settings, both at their defaults here:
+
+| Setting | `pc1`'s value | Meaning (arp(7)) |
+|---|---|---|
+| `net.ipv4.neigh.eth1.mcast_solicit` | `3` | broadcast ARP requests before the entry is marked unreachable |
+| `net.ipv4.neigh.eth1.retrans_time_ms` | `1000` | wait between requests |
+
+So a wrong gateway costs each new conversation 3 s before the program hears anything. On Linux, `Destination Host Unreachable` *from the host's own address* points at ARP on its own LAN.
+
+Step through that measured timeline. Live mode shows whatever ARP crosses `pc1`'s link while you ping.
+
+```show
+title: "pc1's ARP for a gateway that isn't there"
+text: "Simulate replays one ping with the gateway still set to 192.168.10.254, timed as we measured it. Live shows ARP on pc1's link."
+live: {link: "pc1:eth1", filter: "arp", label: "ARP", color: "#1c7ed6"}
+tables:
+  "pc1: ip neigh 192.168.10.254":
+    columns: [time, state]
+    rows: []
+simulate:
+  - caption: "ping queues its packet and asks ARP for the gateway's MAC. First request, broadcast to all of LAN A."
+    send: [{path: [pc1, sw1, r1], label: "who has .10.254? (1)", color: "#1c7ed6", drop: "nobody owns .254", pdu: {proto: ARP Request, Destination MAC: "ff:ff:ff:ff:ff:ff", Sender IP: 192.168.10.11, Target IP: 192.168.10.254}, tag: [Target IP]}]
+    tables: {"pc1: ip neigh 192.168.10.254": {set: [["0 s", INCOMPLETE]]}}
+  - caption: "No answer after retrans_time_ms (1000 ms), so a second request."
+    send: [{path: [pc1, sw1, r1], label: "who has .10.254? (2)", color: "#1c7ed6", drop: "no answer"}]
+    tables: {"pc1: ip neigh 192.168.10.254": {set: [["1 s", INCOMPLETE]]}}
+  - caption: "A third, the last one mcast_solicit (3) allows."
+    send: [{path: [pc1, sw1, r1], label: "who has .10.254? (3)", color: "#1c7ed6", drop: "no answer"}]
+    tables: {"pc1: ip neigh 192.168.10.254": {set: [["2 s", INCOMPLETE]]}}
+  - caption: "About 3 s in, the entry turns FAILED. The kernel drops the queued echo request and ping prints Destination Host Unreachable, from pc1's own address."
+    ports: {pc1:eth1: {text: "Host Unreachable", tone: bad}}
+    tables: {"pc1: ip neigh 192.168.10.254": {set: [["3 s", FAILED]]}}
+```
+
+Every one of those requests had the same 28 bytes after the 14-byte Ethernet header (recorded in that same run; the source MAC `aa:c1:ab:a7:95:67` is `pc1`'s from that deployment, and yours will differ, since the container's MAC changes from one deployment to the next):
+
+```text
+0x0000:  ffff ffff ffff aac1 aba7 9567 0806 0001
+0x0010:  0800 0604 0001 aac1 aba7 9567 c0a8 0a0b
+0x0020:  0000 0000 0000 c0a8 0afe
+```
+
+```figure
+type: header
+title: "pc1's ARP request for its gateway, as captured (28 bytes after the Ethernet header)"
+fields:
+  - {name: Hardware Type, bits: 16, value: 1, about: "Ethernet"}
+  - {name: Protocol Type, bits: 16, value: "0x0800", about: "IPv4, the same number as Ethernet's EtherType for IPv4"}
+  - {name: HW Addr Length, bits: 8, value: 6}
+  - {name: Proto Addr Length, bits: 8, value: 4}
+  - {name: Operation, bits: 16, value: 1, highlight: true, about: "1 = request, 2 = reply"}
+  - {name: Sender MAC, bits: 48, value: "aa:c1:ab:a7:95:67", about: "pc1"}
+  - {name: Sender IP, bits: 32, value: "192.168.10.11", about: "c0a8 0a0b"}
+  - {name: Target MAC, bits: 48, value: "00:00:00:00:00:00", about: "Unknown: that's the question"}
+  - {name: Target IP, bits: 32, value: "192.168.10.254", highlight: true, about: "c0a8 0afe, the wrong gateway"}
+```
+
+After Task 2, the same capture shows the request for `192.168.10.1` and then `r1`'s reply: Operation `2` (reply), Sender `r1`'s `eth1` MAC and `192.168.10.1`, Target `pc1`'s MAC and address. Measured in this lab (your MAC addresses will differ, since they are assigned at each start), with `ping -c1 192.168.20.10` on `pc1` and the capture running on `pc1`'s `eth1`:
+
+```
+pc1# tcpdump -lnni eth1 -e arp or icmp
+04:24:25.887030 aa:c1:ab:88:72:fa > ff:ff:ff:ff:ff:ff, ethertype ARP (0x0806), length 42: Request who-has 192.168.10.1 tell 192.168.10.11, length 28
+04:24:25.887093 aa:c1:ab:ce:c1:46 > aa:c1:ab:88:72:fa, ethertype ARP (0x0806), length 42: Reply 192.168.10.1 is-at aa:c1:ab:ce:c1:46, length 28
+04:24:25.887096 aa:c1:ab:88:72:fa > aa:c1:ab:ce:c1:46, ethertype IPv4 (0x0800), length 98: 192.168.10.11 > 192.168.20.10: ICMP echo request, id 5231, seq 1, length 64
+04:24:25.887152 aa:c1:ab:ce:c1:46 > aa:c1:ab:88:72:fa, ethertype IPv4 (0x0800), length 98: 192.168.20.10 > 192.168.10.11: ICMP echo reply, id 5231, seq 1, length 64
+pc1# ping -c1 192.168.20.10
+64 bytes from 192.168.20.10: icmp_seq=1 ttl=63 time=0.154 ms
+```
+
+`r1`'s reply came back 63 microseconds after the request (`.887030` to `.887093`), from `r1`'s `eth1` MAC `aa:c1:ab:ce:c1:46`, and the echo request went to that MAC straight after. Ethernet requires at least 46 bytes of payload, and the 28-byte ARP message is shorter, so a sender on a real wire pads the frame with zero bytes (RFC 894). On this lab's virtual links nothing pads it: both the request and `r1`'s reply show as bare 42-byte frames (14 bytes of Ethernet header plus 28 of ARP; the capture leaves out the 4-byte frame check sequence). The echo reply's `ttl=63` is the server's 64 minus one for `r1`, the single router on the path.
+
 ```show
 title: pc1's gateway before and after Task 2
 text: pc1 pings the server, first with its gateway set to 192.168.10.254, then with 192.168.10.1.
@@ -758,6 +837,9 @@ labctl check basics-ipv4-addressing-frr
 - [RFC 4862 §5.4](https://www.rfc-editor.org/rfc/rfc4862#section-5.4): IPv6 Duplicate Address Detection (Part 4)
 - [RFC 1812 §5.2.7.2](https://www.rfc-editor.org/rfc/rfc1812#section-5.2.7.2): when a router sends ICMP Redirect (Part 3)
 - [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html): `ip route get`, `onlink`, `src` (Part 1)
+- [arp(7)](https://man7.org/linux/man-pages/man7/arp.7.html): `mcast_solicit` (default 3) and `retrans_time_ms` (default 1000) (Part 2)
+- [Linux `net/ipv4/arp.c` and `net/ipv4/route.c`](https://github.com/torvalds/linux/blob/master/net/ipv4/arp.c): `arp_error_report()` calls `dst_link_failure()`; `ipv4_link_failure()` sends ICMP Host Unreachable to the local sender (Part 2)
+- [RFC 894](https://www.rfc-editor.org/rfc/rfc894): Ethernet data padded with zero octets to the 46-octet minimum (Part 2)
 - [RFC 5227 §1.1, §2](https://www.rfc-editor.org/rfc/rfc5227#section-1.1): Address Conflict Detection constants and the probe, announce and defend steps (Part 4 fold)
 - [dnsmasq(8), `--no-ping`](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html): dnsmasq pings an address before offering it, by default (Part 4)
 - [RFC 1122 §3.2.2.2](https://www.rfc-editor.org/rfc/rfc1122#section-3.2.2.2): ICMP Redirect received by hosts (mask fold)

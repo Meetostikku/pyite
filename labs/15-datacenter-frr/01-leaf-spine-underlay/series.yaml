@@ -97,10 +97,11 @@ tests:
     cmd: traceroute -n -q1 -w1 192.168.2.10
     trace: true
     description: Trace a single flow from h1 to h2 across the leaf-spine fabric.
-  - name: "Multi-flow ECMP test h1 → h2 (4 flows, 5 s)"
+  - name: "Multi-flow ECMP test h1 → h2 (8 flows, 5 s)"
     node: h1
-    cmd: iperf3 -c 192.168.2.10 -b 5M -P 4 -t 5
-    description: Send four parallel TCP flows from h1 to h2 (within traffic budget) so ECMP hashes flows across both spines.
+    cmd: iperf3 -c 192.168.2.10 -b 5M -P 8 -t 5
+    ecmp: true
+    description: Send eight parallel TCP flows from h1 to h2 (the traffic budget's ECMP allowance). Each flow takes one spine, chosen by its socket's random hash; in 20 measured runs both spines always carried some (4:4 seven times, 5:3 or 3:5 twelve, 6:2 once). All eight on one spine is 2 chances in 256; run it again then.
   - name: "Steady ping h1 → h2 (20 s)"
     node: h1
     cmd: ping -i0.2 -c100 192.168.2.10 | tail -3

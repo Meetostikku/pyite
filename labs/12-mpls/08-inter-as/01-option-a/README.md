@@ -60,7 +60,8 @@ An MPLS label is a 4-byte shim header placed between the Ethernet header and the
 
 ```figure
 type: header
-title: One MPLS label stack entry (RFC 3032 §2.1)
+title: One MPLS label stack entry
+note: "Layout from RFC 3032 §2.1."
 fields:
   - {name: Label, bits: 20, highlight: true, about: "The number the next router looks up"}
   - {name: Traffic Class, short: TC, bits: 3, about: "Quality of service marking"}

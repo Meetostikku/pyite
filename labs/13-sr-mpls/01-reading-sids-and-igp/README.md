@@ -8,7 +8,8 @@ Before a router can execute a segment list, it needs a place to carry it. In SR-
 
 ```figure
 type: header
-title: MPLS shim header, one label stack entry (RFC 3032 §2.1; TC renamed by RFC 5462)
+title: MPLS shim header, one label stack entry
+note: "Layout from RFC 3032 §2.1. TC renamed by RFC 5462."
 fields:
   - {name: Label, bits: 20, highlight: true, about: "The segment: 0-15 reserved, Prefix-SIDs from the SRGB"}
   - {name: Traffic Class, short: TC, bits: 3, about: "Queueing priority, formerly the EXP bits"}
@@ -274,7 +275,8 @@ IS-IS carries all SR-MPLS information as sub-Type-Length-Values (sub-TLVs) insid
 
 ```figure
 type: header
-title: IS-IS Prefix-SID sub-TLV 3 (RFC 8667 §2.1)
+title: IS-IS Prefix-SID sub-TLV 3
+note: "Layout from RFC 8667 §2.1."
 fields:
   - {name: Type, bits: 8, value: 3, about: "3 means Prefix-SID"}
   - {name: Length, bits: 8, about: "Length of the rest in bytes"}
@@ -482,6 +484,61 @@ choices:
     why: "UHP keeps the TC bits too, but r5 then needs an LFIB entry for its own SID, which is what it wanted to avoid."
 ```
 
+## Seen in a running lab
+
+In `srmpls-segment-routing-prefix-node-sids`, once every router has its Prefix-SID, `r5`'s own
+link-state packet (LSP) carries all the pieces this lesson describes (lines trimmed):
+
+```text
+r1# show isis database detail r5.00-00
+...
+  Router Capability: 10.255.0.5 , D:0, S:0
+    Segment Routing: I:1 V:1, Global Block Base: 16000 Range: 8000
+    SR Local Block Base: 15000 Range: 1000
+    SR Algorithm:
+      0: SPF
+  Extended Reachability: 0000.0000.0003.00 (Metric: 10)
+    Adjacency-SID: 15000, Weight: 0, Flags: F:0 B:0, V:1, L:1, S:0, P:0
+  Extended Reachability: 0000.0000.0004.00 (Metric: 20)
+    Adjacency-SID: 15001, Weight: 0, Flags: F:0 B:0, V:1, L:1, S:0, P:0
+...
+  Extended IP Reachability: 10.255.0.5/32 (Metric: 10)
+    Subtlvs:
+      SR Prefix-SID Index: 5, Algorithm: 0, Flags: NODE PHP
+```
+
+The Router Capability TLV holds the SR-Capabilities: SRGB base `16000` with range `8000` (labels
+`16000–23999`) and the SRLB `15000–15999`. Each adjacency carries a local Adj-SID with `V:1, L:1`
+(a label value, locally significant), and `r5`'s two neighbours both get labels from its SRLB.
+The loopback carries index `5`, not a label; `NODE` is the N flag and `PHP` means the P flag is clear,
+so the hop before `r5` pops.
+
+`r1` turns those indexes into its label table, and `r3`, the hop before `r5`, shows the pop:
+
+```text
+r1# show mpls table
+ Inbound Label  Type        Nexthop   Outbound Label
+ -----------------------------------------------------
+ 15000          SR (IS-IS)  10.0.1.1  implicit-null
+ 15001          SR (IS-IS)  10.0.2.1  implicit-null
+ 16002          SR (IS-IS)  10.0.1.1  implicit-null
+ 16003          SR (IS-IS)  10.0.1.1  16003
+ 16004          SR (IS-IS)  10.0.1.1  16004
+ 16005          SR (IS-IS)  10.0.1.1  16005
+
+r3# show mpls table
+...
+ 16005          SR (IS-IS)  10.0.4.1  implicit-null
+```
+
+Read each row as "a packet arriving with this label leaves towards this next hop with that label".
+`16005 → 16005` on `r1` is Continue under a uniform SRGB; `implicit-null` (label 3) means pop, so
+`r3` performs Next for `r5`'s segment and `r1` does the same for its direct neighbour `r2`
+(`16002`). The two `15000`-range rows are `r1`'s own Adj-SIDs: pop and send out that link. `r1`'s
+label table has no row for its own index `1`, because with PHP nobody sends `r1` label `16001`.
+In this run `r1`'s shortest path to `r5` (metric 40) runs through `r2`, so every
+outbound row except `15001` uses `10.0.1.1`.
+
 ## What goes wrong and how you see it
 
 Two configuration mistakes break SR-MPLS label programming across an otherwise healthy IS-IS network:
@@ -610,7 +667,7 @@ choices:
 - `srmpls-segment-routing-srgb-adj-sids`: IS-IS TLV 242 SR-Capabilities, SRGB `16000–23999`, SRLB, and automatic local Adj-SIDs.
 - `srmpls-segment-routing-prefix-node-sids`: Prefix-SID sub-TLV 3, global Node-SID forwarding (`PUSH`, `CONTINUE`, `NEXT`), and BGP-free core traversal.
 - `srmpls-segment-routing-php-flags`: overriding PHP with `explicit-null` (`P=1, E=1`) and `no-php-flag` (`P=1, E=0`).
-- `srmpls-troubleshooting`: the module's troubleshooting capstone, where you find faults with these tools yourself.
+- `srmpls-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
 ## Reference
 
