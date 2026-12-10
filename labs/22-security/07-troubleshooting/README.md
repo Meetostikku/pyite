@@ -146,7 +146,7 @@ simulate:
       - {path: [pc1, sw1, fw, srv1], label: "SYN :80", color: "#e8590c"}
   - caption: srv1's SYN-ACK enters fw on eth2 and leaves on eth1. Which rule decides this packet?
     send:
-      - {path: [srv1, fw], label: "SYN-ACK", color: "#c2255c", drop: "which rule?"}
+      - {path: [srv1, fw], label: "SYN-ACK: which rule?", color: "#c2255c"}
 ```
 
 Watch fw while pc1 tries: the counters in **fw: ruleset with counters** before and after one

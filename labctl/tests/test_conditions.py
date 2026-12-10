@@ -17,13 +17,19 @@ def test_parse_tc_output_and_command_lines():
 
 def test_command_is_built_from_checked_numbers():
     assert cd.command("eth2", {"delay_ms": 40, "jitter_ms": 10, "loss_pct": 1.5, "rate_mbit": 10}, 200) == \
-        "tc qdisc replace dev eth2 root netem delay 40ms 10ms loss 1.5% rate 10mbit limit 200"
-    assert cd.command("eth1", {"delay_ms": 0}, None) == "tc qdisc replace dev eth1 root netem delay 0ms limit 1000"
+        "tc qdisc replace dev eth2 root netem delay 40ms 10ms loss 1.5% rate 10mbit reorder 0% corrupt 0% duplicate 0% limit 200"
+    assert cd.command("eth1", {"delay_ms": 0}, None) == "tc qdisc replace dev eth1 root netem delay 0ms rate 0mbit reorder 0% corrupt 0% duplicate 0% limit 1000"
     for bad in ({"loss_pct": 80}, {"delay_ms": -1}, {"jitter_ms": "5; reboot"}):
         with pytest.raises(ValueError):
             cd.command("eth2", bad, 200)
     with pytest.raises(ValueError):
         cd.command("eth2; reboot", {"delay_ms": 1}, 200)
+
+
+def test_command_clears_what_netem_replace_would_keep():
+    """#550: tc qdisc replace keeps reorder, corrupt and rate it isn't sent, so each is sent as 0."""
+    c = cd.command("eth2", {"delay_ms": 20}, None)
+    assert "rate 0mbit" in c and "reorder 0%" in c and "corrupt 0%" in c and "duplicate 0%" in c
 
 
 def test_validate_the_declaration():

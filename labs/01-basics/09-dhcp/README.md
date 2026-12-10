@@ -232,6 +232,34 @@ A **lease** is what makes DHCP work for laptops that come and go. A laptop that 
 saying goodbye simply stops renewing, and its address goes back into the pool when the lease runs
 out.
 
+```show
+title: pc3's DORA on LAN B, field by field
+text: Step through Task 1's four messages. The table shows the addresses each one carried.
+simplifies: The server's ARP check before offering, and every option except the address and gateway, are left out.
+tables:
+  "the four messages":
+    columns: [message, source IP, destination IP, yiaddr]
+    rows: []
+simulate:
+  - caption: "pc3 has no address and doesn't know where dhcp is, so it broadcasts a DISCOVER: source 0.0.0.0 port 68, destination 255.255.255.255 port 67, its MAC in chaddr and a random xid. sw2 floods it, so dhcp hears it."
+    send: [{path: [pc3, sw2, dhcp], label: DISCOVER, color: "#1c7ed6"}]
+    tables: {"the four messages": {set: [[DISCOVER, "0.0.0.0", 255.255.255.255, "-"]]}}
+  - caption: dhcp picks a free address from LAN B's pool and offers it, with the same xid so pc3 knows the answer is for it.
+    send: [{path: [dhcp, sw2, pc3], label: "OFFER .20.140", color: "#2b8a3e"}]
+    tables: {"the four messages": {set: [[OFFER, 192.168.20.5, "pc3 (by MAC)", 192.168.20.140]]}}
+  - caption: pc3 broadcasts a REQUEST for .140, naming dhcp as the server it chose. Any other server that had made an offer would hear it and free its address.
+    send: [{path: [pc3, sw2, dhcp], label: "REQUEST .20.140", color: "#1c7ed6"}]
+    tables: {"the four messages": {set: [[REQUEST, "0.0.0.0", 255.255.255.255, "-"]]}}
+  - caption: dhcp commits the lease with an ACK carrying the mask, router 192.168.20.1, lease 10 minutes, T1 and T2. pc3 configures them and starts its timers.
+    send: [{path: [dhcp, sw2, pc3], label: "ACK, router .20.1", color: "#2b8a3e"}]
+    tables: {"the four messages": {set: [[ACK, 192.168.20.5, "pc3 (by MAC)", 192.168.20.140]]}}
+    ports: {pc3:eth1: {text: 192.168.20.140/24, tone: ok}}
+  - caption: At T1, 5 minutes in, pc3 now has an address and knows the server, so it renews with a quiet unicast REQUEST and gets a new ACK. Nobody else on LAN B is disturbed.
+    send:
+      - {path: [pc3, sw2, dhcp], label: "REQUEST (unicast renew)", color: "#1c7ed6"}
+      - {path: [dhcp, sw2, pc3], label: ACK, color: "#2b8a3e", at: 1.4}
+```
+
 <details class="deeper"><summary>Going deeper: options, and where DHCP came from</summary>
 
 DHCP carries settings as numbered **options**: 1 is the subnet mask, 3 the router, 6 the Domain Name System (DNS)
@@ -523,6 +551,26 @@ udhcpc -i eth1 -n -q
 `pc2` got `.50`, outside the `.100`–`.150` pool. A reservation doesn't need to be inside the pool,
 and keeping reservations outside it means the pool can never hand them to anyone else.
 
+```show
+title: The server recognises pc2 by its MAC
+text: After Task 3, pc2 asks for an address. dhcp checks chaddr against its reservation list before touching the pool.
+simplifies: Request and ACK are left out; the relay works exactly as in Part 2.
+tables:
+  "dhcp: decision":
+    columns: [chaddr, reserved, offered]
+    rows: []
+simulate:
+  - caption: pc2 broadcasts a DISCOVER with its own MAC in chaddr, and r1 relays it with giaddr 192.168.10.1.
+    send:
+      - {path: [pc2, sw1, r1], label: "DISCOVER chaddr pc2", color: "#1c7ed6"}
+      - {path: [r1, sw2, dhcp], label: "DISCOVER giaddr .10.1", color: "#1c7ed6", at: 1.4}
+  - caption: dhcp finds pc2's MAC in its dhcp-host list, so it offers the reserved 192.168.10.50, even though that's outside the .100–.150 pool.
+    tables: {"dhcp: decision": {set: [[pc2's MAC, "yes: .50", 192.168.10.50]]}}
+    send: [{path: [dhcp, sw2, r1, sw1, pc2], label: "OFFER .10.50", color: "#2b8a3e"}]
+  - caption: pc1's MAC isn't on the list, so pc1 still gets whatever is free in the pool.
+    tables: {"dhcp: decision": {set: [[pc1's MAC, "no", from .100–.150]]}}
+```
+
 <details class="deeper"><summary>Going deeper: how dnsmasq picks and remembers addresses</summary>
 
 A pool is a range, but the server still has to choose one address from it. dnsmasq starts its search
@@ -564,6 +612,22 @@ default via 192.168.10.66 dev eth1
 `pc1` trusted the impostor and lost the network. A *malicious* rogue would name itself as the
 gateway and quietly read everything passing through. Switches defend against this with **DHCP
 snooping**: only ports you mark as trusted may send DHCP offers (`switching-l2-security`).
+
+```show
+title: The rogue on pc2 answers first
+text: pc2 runs a second DHCP server that hands out gateway 192.168.10.66. pc1 asks for a lease.
+simplifies: The Request and ACK are left out, and so is the real offer's trip back through r1.
+simulate:
+  - caption: pc1 broadcasts a DISCOVER. sw1 floods it, so the rogue on pc2 hears it directly, and r1 relays a copy toward the real server on LAN B.
+    send:
+      - {path: [pc1, sw1, pc2], label: DISCOVER, color: "#1c7ed6"}
+      - {path: [pc1, sw1, r1], label: DISCOVER, color: "#1c7ed6"}
+  - caption: The rogue is on LAN A, so its offer arrives first. udhcpc takes the first offer, so pc1 gets an address from the rogue's .200–.210 range with gateway .66, an address nobody owns.
+    send: [{path: [pc2, sw1, pc1], label: "OFFER, gw .66", color: "#c92a2a"}]
+    ports: {pc1:eth1: {text: "gw .66", tone: bad}}
+  - caption: pc1 tries the server on LAN B through its new gateway. Nobody answers ARP for .66, so the packets never leave LAN A.
+    send: [{path: [pc1, sw1, r1], label: "ARP who has .66?", color: "#1c7ed6", drop: nobody owns .66}]
+```
 
 Clean up, and get the real lease back:
 

@@ -120,7 +120,7 @@ ios-xe:
     route-map TO-EDGE1 permit 15
      match ip address prefix-list PFX-PREPEND
      set as-path prepend 65100 65100
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/configuration/xe-16-9/irg-xe-16-9-book/irg-neighbor-options.html
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-neighbor-0.html
 ```
 
 Inspect `198.51.101.0/24` (and compare with `198.51.103.0/24`, where `ORIGIN` broke the tie) on `edge1`, along with the routing-table entry:
@@ -191,6 +191,36 @@ simulate:
     10.0.1.1 from 10.0.1.1 (10.255.0.3)
       Origin incomplete, valid, external
 ```
+
+**The UPDATE, measured.** `isp1` is the same FRR router with the same Task 1 in both versions of this lab, so this capture from the SR Linux version's run (Dec 2026) shows what `isp1` sends here too. FRR did not send anything the moment Task 1's route-map changed. The first BGP message left `isp1` exactly **5.0 s** after the command: FRR waits `bgp route-map delay-timer` seconds (default 5, `RMAP_DEFAULT_UPDATE_TIMER` in `bgpd.h`) so that several route-map edits are applied together. It then re-sent its whole table to `edge1`: five UPDATE messages packed into one 279-byte Transmission Control Protocol (TCP) segment, one per group of prefixes sharing the same attributes. The one for `198.51.101.0/24`:
+
+```text
+Update Message (2), length: 60
+  Origin (1), length: 1, Flags [T]: IGP
+  AS Path (2), length: 18, Flags [TE]: 65100 65100 65100 65300
+    0x0000:  0204 0000 fe4c 0000 fe4c 0000 fe4c 0000
+    0x0010:  ff14
+  Next Hop (3), length: 4, Flags [T]: 10.0.1.1
+  Updated routes:
+    198.51.101.0/24
+```
+
+```figure
+type: header
+title: "The AS_PATH attribute isp1 sent for 198.51.101.0/24 after Task 1 (22 bytes)"
+fields:
+  - {name: Attr Flags, bits: 8, value: "0x50", about: "Transitive + Extended Length"}
+  - {name: Attr Type, bits: 8, value: 2, about: "AS_PATH"}
+  - {name: Attr Length, bits: 16, value: 18, about: "Two bytes because Extended Length is set"}
+  - {name: Segment Type, bits: 8, value: 2, about: "AS_SEQUENCE"}
+  - {name: Segment Length, bits: 8, value: 4, highlight: true, about: "Number of ASNs, not bytes"}
+  - {name: ASN 1, bits: 32, value: 65100, highlight: true, about: "0x0000fe4c, prepended"}
+  - {name: ASN 2, bits: 32, value: 65100, highlight: true, about: "prepended"}
+  - {name: ASN 3, bits: 32, value: 65100, about: "isp1's normal eBGP hop"}
+  - {name: ASN 4, bits: 32, value: 65300, about: "0x0000ff14, the origin AS"}
+```
+
+Each AS number takes 4 bytes even though `65100` would fit in 2, because both ends advertised four-octet AS support, and between two such speakers every AS_PATH entry is four octets (RFC 6793 §3). Before Task 1 the same attribute was `0202 0000 fe4c 0000 ff14`, 10 bytes. So each prepend adds 4 bytes to every UPDATE that carries the route. The whole message grew from 52 to 60 bytes: the 19-byte header, 2 + 2 length fields, 33 bytes of attributes and 4 bytes of prefix (`18 c6 33 65`: length 24, then `198.51.101`).
 
 ### What happened
 
@@ -306,6 +336,8 @@ labctl check bgp-best-path-as-path-prepending-frr
 2. Why can `AS_PATH` prepending fail to shift inbound traffic even when your backup path is 4 hops longer than your primary path?
 
 ## Reference
+- [RFC 4271 §4.3](https://www.rfc-editor.org/rfc/rfc4271#section-4.3): UPDATE format, attribute flags (Transitive, Extended Length) and AS_PATH segments; [RFC 6793 §3](https://www.rfc-editor.org/rfc/rfc6793#section-3): four-octet AS numbers in AS_PATH
+- [FRR source, `bgpd/bgpd.h`](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgpd.h): `RMAP_DEFAULT_UPDATE_TIMER` 5 s, the `bgp route-map delay-timer` default
 - [RFC 8195 §4](https://www.rfc-editor.org/rfc/rfc8195): action communities for selective prepending, selective NO_EXPORT and LOCAL_PREF changes (Going deeper)
 
 - [RFC 4271 §9.1.2.2(a–b)](https://www.rfc-editor.org/rfc/rfc4271#section-9.1.2.2): `AS_PATH` length and `ORIGIN` tie-breakers

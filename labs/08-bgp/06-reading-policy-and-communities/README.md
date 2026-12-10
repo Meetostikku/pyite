@@ -6,10 +6,66 @@ transit bridge for someone else. This lesson explains the tools operators use to
 at scale: prefix filters, Autonomous System (AS)-path regular expressions, Gao–Rexford economics,
 and BGP communities.
 
+## Where a policy acts
+
+A BGP router keeps routes in three kinds of table (Request for Comments (RFC) 4271 §3.2). Each neighbour has an
+**Adj-RIB-In**, the routes that neighbour sent; the router has one **Loc-RIB**, the routes it chose
+to use; and each neighbour has an **Adj-RIB-Out**, the routes it will send that neighbour. (RIB is
+Routing Information Base.) A policy is a gate between two of those tables. An **import policy**
+sits between a neighbour's Adj-RIB-In and the Loc-RIB: a route it rejects never competes in best-path
+selection. An **export policy** sits between the Loc-RIB and one neighbour's Adj-RIB-Out: a route it
+rejects is still used by this router, it just isn't offered to that neighbour.
+`bgp-reading-sessions-and-ribs` draws the pipeline table by table.
+
+RFC 4271 §9.1 calls the whole process the **Decision Process** and splits it into three phases.
+Phase 1 gives every received route a degree of preference, or marks it ineligible; that is where
+import policy acts. Phase 2 picks the best route for each prefix and puts it in the Loc-RIB.
+Phase 3 copies Loc-RIB routes into each Adj-RIB-Out "according to configured policy", which is
+where export policy acts. One rule in Phase 1 matters for policy writers: the preference given to
+a route may not depend on the existence or attributes of other routes. An import policy judges one
+route at a time.
+
+Take `isp` (AS 65001) in the `bgp-policy-communities` labs. `cust` (AS 65100) announces
+`198.51.100.0/24`. The route lands in the Adj-RIB-In for `cust`; `isp`'s import policy for `cust`
+checks it against the allowlist and stamps a community; the route wins in the Loc-RIB because it is
+the only path; then three export policies decide, separately, whether `cust`, `peer` and `transit`
+get a copy in an UPDATE message. Four policies touched one route, and each could have stopped it at a different place.
+
+```show
+title: One route, four policy gates
+text: Step through cust's route crossing isp's import policy and its three export policies.
+simplifies: The tables are drawn as a list of where the route is; real routers share one copy of a route between tables (RFC 4271 §3.2 allows that).
+stage:
+  nodes:
+    cust: {at: [40, 150], label: "cust AS 65100"}
+    isp: {at: [250, 150], label: "isp AS 65001"}
+    peer: {at: [460, 50], label: "peer AS 65200"}
+    transit: {at: [460, 250], label: "transit AS 65300"}
+  links: [cust-isp, isp-peer, isp-transit]
+tables:
+  "isp: where 198.51.100.0/24 is":
+    columns: [table, state]
+    rows: []
+simulate:
+  - caption: cust announces 198.51.100.0/24. isp stores it, as received, in the Adj-RIB-In for cust.
+    send: [{from: cust, to: isp, label: "198.51.100.0/24", color: "#2b8a3e"}]
+    tables: {"isp: where 198.51.100.0/24 is": {set: [[Adj-RIB-In cust, received]]}}
+  - caption: The import policy for cust runs (Decision Process phase 1). The prefix is on the allowlist, so the route is accepted and tagged as a customer route.
+    ports: {isp:cust: {text: "import: accept", tone: ok}}
+    tables: {"isp: where 198.51.100.0/24 is": {set: [[Adj-RIB-In cust, "accepted, tagged"]]}}
+  - caption: With no other path to compare, the route is best and goes into the Loc-RIB (phase 2). isp now forwards traffic for 198.51.100.0/24 toward cust.
+    tables: {"isp: where 198.51.100.0/24 is": {set: [[Loc-RIB, best]]}}
+  - caption: Phase 3 runs each export policy. Customer routes may go everywhere, so peer and transit both get a copy in their Adj-RIB-Out and an UPDATE.
+    send:
+      - {from: isp, to: peer, label: "198.51.100.0/24", color: "#2b8a3e"}
+      - {from: isp, to: transit, label: "198.51.100.0/24", color: "#2b8a3e"}
+    tables: {"isp: where 198.51.100.0/24 is": {set: [[Adj-RIB-Out peer, sent], [Adj-RIB-Out transit, sent]]}}
+```
+
 ## Filtering at ingress: prefix-sets and AS-path regex
 
 Before you decide how much you like a route, you must decide whether the neighbor is allowed to
-announce it at all (Request for Comments (RFC) 7454). Operators combine two complementary checks
+announce it at all (RFC 7454). Operators combine two complementary checks
 on External BGP (eBGP) ingress:
 
 - **Prefix-sets (allowlists by Internet Protocol (IP) range):** Each prefix entry names a base
@@ -68,6 +124,66 @@ such as `bgpq4` expands it into every prefix registered to those ASNs. Path filt
 for peers, whose prefixes change too often to list, and as a second, independent check.
 
 </details>
+
+### What a prefix-set entry really matches
+
+A prefix-set entry has two parts: a base prefix, which says which leading bits must match, and a
+**mask-length range**, which says how long the announced prefix may be. A route matches when its
+first bits equal the base prefix's bits and its length falls inside the range. With no range, the
+length must be exactly the base length: FRR's documentation says that for a prefix-list without
+`le` or `ge`, "the prefix length must match exactly". SR Linux writes the same idea as
+`mask-length-range exact`, which is what the lab's `cust-prefixes` set uses for each of `cust`'s
+three /24s.
+
+Work one range through. The entry `198.51.100.0/22`, lengths 22 to 24, fixes the first 22 bits, so
+the third octet must be 100, 101, 102 or 103. It matches `198.51.100.0/22` itself,
+`198.51.102.0/23` and `198.51.101.0/24`. It does not match `198.51.104.0/24` (the third octet is
+outside the /22) or `198.51.100.128/25` (right bits, but 25 is longer than the range allows). In
+FRR the same entry is `198.51.100.0/22 le 24`; `ge` sets the shortest length accepted and `le` the
+longest.
+
+Why allow a range at all? A customer that holds a /22 may announce more-specific /23s or /24s to
+steer its incoming traffic. The upper limit matters too: RFC 7454 §6.1.3 notes that, by the RIPE
+Réseaux IP Européens (RIPE) community's documented practice at the time, IPv4 prefixes longer than /24 and IPv6 prefixes longer
+than /48 were generally neither announced nor accepted on the Internet. A range that ends at 24
+follows that practice.
+
+### The safety net: a maximum-prefix limit
+
+Filters check each route. A **maximum-prefix limit** checks the count: if a neighbour sends more
+routes than the configured number, the router closes the session. RFC 7454 §8 recommends a limit
+on every peering: below the size of the full Internet table for a peer, so a peer that suddenly
+leaks the whole table is cut off, and above it for an upstream that sends the full table, to
+protect the router's memory. When a router closes a session for this reason, RFC 4486 §4 says it
+MUST send a NOTIFICATION with error code Cease and subcode 1, "Maximum Number of Prefixes Reached",
+optionally carrying the limit in the data field.
+
+The limit is a blunt tool, and FRR's own documentation says so: tearing the session down is "far
+more destructive than merely rejecting undesired prefixes", which is why the prefix filter comes
+first and the limit sits behind it. By default FRR counts only the routes that passed the import
+policy; with `neighbor PEER maximum-prefix NUMBER force` it counts every route received, which
+needs `soft-reconfiguration inbound` so that the rejected routes are kept to be counted.
+
+### How a policy is evaluated, statement by statement
+
+A routing policy is an ordered list of **statements** (FRR calls them route-map **entries**, each
+with a sequence number). Each statement has match conditions and actions. The router tries the
+statements in order; the first statement whose conditions all match decides, and later statements
+are never looked at. A statement with no match conditions matches every route.
+
+FRR's route-map documentation spells out what each outcome does. A `permit` entry that matches
+applies its `set` actions and permits the route; a `deny` entry that matches denies it at once.
+An entry can change that with an **exit policy**: `on-match next` carries on with the following
+entry after the set actions run, and `on-match goto N` jumps forward to entry N. Jumping backward
+is not allowed, so a route-map can't loop. When no entry matches, the route is denied: a route-map
+"essentially has as its last entry an empty deny entry". SR Linux makes the same choice explicit
+with each policy's `default-action`, which the `bgp-policy-communities-ingress-filters` solution
+sets to `reject` on the imports from `cust` and `peer`.
+
+`on-match next` lets one FRR route-map both tag and filter. For example, entry 10 matches a
+customer prefix-list, sets `LOCAL_PREF` 200 and a customer community, and says `on-match next`;
+entry 20 then checks the AS path. Without `on-match next`, entry 10 would permit the route and stop,
+and entry 20 would never see it.
 
 Step through a peer's three announcements hitting both checks in turn:
 
@@ -248,6 +364,85 @@ choices:
   - text: "A hijack, because isp doesn't own the prefix"
     why: "A hijack falsely claims origin. Here the AS_PATH is honest; the route is just sent somewhere it shouldn't go."
 ```
+
+### Routers that know the relationship: BGP roles
+
+Everything above is configuration the operator writes by hand, and a forgotten export statement is
+enough to leak. RFC 9234 moves the relationship into the protocol. Each side of an eBGP session
+configures its **role**: Provider, Customer, Peer, or the route-server and route-server-client pair
+used at Internet exchanges. The role travels in the BGP OPEN message as the BGP Role capability (capability
+code 9, one byte). The two roles must be a valid pair (Provider with Customer, Peer with Peer, route
+server with its client); if they aren't, the router rejects the session with an OPEN error, subcode 11,
+Role Mismatch (RFC 9234 §4.2).
+
+With the roles known, RFC 9234 §5 adds an optional transitive attribute, **Only to Customer (OTC)**,
+type code 35, holding an AS number. A route that crosses a session going "down" or sideways gets an
+OTC naming the AS where that happened, and a route that carries an OTC may afterwards be sent only
+to customers. In FRR the role is `neighbor PEER local-role <provider|customer|peer|rs-server|rs-client>`,
+and FRR applies the OTC rules by itself once it is set.
+
+```show
+title: The Only-to-Customer attribute stops a Type 3 leak
+text: Step through RFC 9234's ingress and egress rules on isp, with a role configured on every session.
+simplifies: One router per AS. isp's export policy has been forgotten on purpose, to show that the role rules alone stop the leak.
+stage:
+  nodes:
+    transit: {at: [250, 30], label: "transit AS 65300"}
+    isp: {at: [250, 150], label: "isp AS 65001"}
+    peer: {at: [470, 150], label: "peer AS 65200"}
+    cust: {at: [250, 270], label: "cust AS 65100"}
+  links: [transit-isp, isp-peer, isp-cust]
+start:
+  ports:
+    isp:transit: {text: "role customer", tone: info}
+    isp:peer: {text: "role peer", tone: info}
+    isp:cust: {text: "role provider", tone: info}
+tables:
+  "isp: OTC on 192.0.2.0/24":
+    columns: [where, OTC]
+    rows: []
+simulate:
+  - caption: transit sends 192.0.2.0/24 with no OTC. The route arrived from isp's provider, so the ingress rule adds OTC 65300, the provider's AS number.
+    send: [{from: transit, to: isp, label: "192.0.2.0/24", color: "#1c7ed6"}]
+    tables: {"isp: OTC on 192.0.2.0/24": {set: [[received from transit, "65300 (added)"]]}}
+  - caption: Sending it down to cust is allowed. A route with an OTC may always go to a customer.
+    send: [{from: isp, to: cust, label: "192.0.2.0/24 OTC 65300", color: "#2b8a3e"}]
+  - caption: The egress rule forbids sending a route that carries an OTC to a provider, a peer or a route server. The Type 3 leak to peer is stopped even though no export policy says so.
+    send: [{from: isp, to: peer, label: "192.0.2.0/24 OTC 65300", color: "#c92a2a", drop: "has OTC: customers only"}]
+```
+
+<details class="deeper"><summary>Going deeper: the OTC rules exactly as RFC 9234 §5 gives them</summary>
+
+The rules are short enough to read in full. They apply to IPv4 and IPv6 unicast routes only
+(Address Family Identifier, AFI, 1 and 2 with Subsequent Address Family Identifier, SAFI, 1), and an operator may not change them.
+
+**On receipt (ingress):**
+
+1. A route with an OTC that arrives from a Customer or a route-server client is a leak and is ineligible
+   (the customer is sending back up something that was only meant to go down).
+2. A route with an OTC that arrives from a Peer is a leak if the OTC value is not that peer's own
+   AS number.
+3. A route without an OTC that arrives from a Provider, a Peer or a route server gets one, set to the
+   neighbour's AS number.
+
+**On sending (egress):**
+
+1. A route sent to a Customer, a Peer or (from a route server) a route-server client gets an OTC equal to
+   the local AS number if it has none yet.
+2. A route that already carries an OTC is never sent to a Provider, a Peer or a route server.
+
+Rule 2 on receipt is why the value is an AS number and not just a flag: a peer may legitimately
+send its own customers' routes, which it has just marked with its own AS on egress, but a route
+marked by some other AS has been down or sideways once already. Because the attribute is
+transitive, an AS several hops away can detect a leak made by a network that doesn't run RFC 9234
+itself, provided some AS before the leak set the OTC.
+
+**Strict mode.** For backward compatibility, a router that sends the Role capability and gets none
+back SHOULD carry on and use its own configured role (RFC 9234 §4.2). In "strict mode" it
+rejects the session instead with the same Role Mismatch error; FRR's form is
+`neighbor PEER local-role ROLE strict-mode`.
+
+</details>
 
 ## BGP Communities: tagging routes once at ingress
 
@@ -522,6 +717,38 @@ choices:
     why: "Routes are never sent back as an echo of themselves; and `NO_EXPORT` forbids every eBGP peer."
 ```
 
+## Changing a policy on a running session
+
+Editing a policy doesn't change any route by itself. Routes already in the Loc-RIB were judged by
+the old policy, and BGP sends updates only when something changes. The router has to run the routes
+through the new policy, and for an import policy that needs the routes the neighbour sent, as
+received, before any policy touched them.
+
+There are two ways to get them. **Soft reconfiguration inbound** keeps an unmodified copy of every
+route each neighbour sent, at the cost of the memory RFC 2918 §1 describes, and re-runs the import
+policy over that copy. **Route refresh** (RFC 2918) keeps nothing extra: the router asks the
+neighbour to send its whole Adj-RIB-Out again with a `ROUTE-REFRESH` message, BGP message type 5,
+naming one address family. A router may send one only if the neighbour advertised the Route Refresh
+capability (code 2, length 0) in its OPEN message (RFC 2918 §2, §4). In FRR, `clear bgp ipv4 unicast PEER
+soft in` re-applies the import policy and `soft out` re-sends to a neighbour through the export
+policy, both without closing the session (FRR's command reference calls them clearing the peer
+"using soft reconfiguration").
+
+```figure
+type: header
+title: "ROUTE-REFRESH message body, asking for IPv4 unicast again"
+note: "Layout from RFC 2918 §3. AFI 1 is IPv4 and SAFI 1 is unicast (RFC 9234 §5, RFC 4760 §6)."
+fields:
+  - {name: Address Family Identifier, short: AFI, bits: 16, value: 1, about: "1 is IPv4"}
+  - {name: Reserved, short: Res., bits: 8, value: 0, about: "Sent as 0, ignored on receipt"}
+  - {name: Subsequent Address Family Identifier, short: SAFI, bits: 8, value: 1, about: "1 is unicast"}
+```
+
+The export side needs no help from the neighbour. When a new export policy excludes a route that
+was already sent, RFC 4271 §9.1.3 says the previously advertised route "MUST be withdrawn", so the
+neighbour gets a withdrawal in an UPDATE. That is how a fixed export policy cleans up a leak: the
+moment it is applied and the routes are re-evaluated, the leaked routes are withdrawn.
+
 ## What goes wrong and how you see it
 
 - **Community spoofing on ingress:** Because communities are optional transitive, an external peer
@@ -641,3 +868,12 @@ choices:
 - [RFC 4271 §4.3, §9.1.2](https://www.rfc-editor.org/rfc/rfc4271#section-4.3): attribute flags; AS loop detection on receipt
 - Live output from `bgp-policy-communities-customer-signaling` (SR Linux 25.10.1 `isp`, FRR 10.4.1 neighbours): `tcpdump -vvv` of `cust`'s `UPDATE` messages on `cust:eth1`, `show bgp ipv4 unicast` on `cust`, `peer` and `transit`, and `isp`'s route detail for `198.51.101.0/24`
 - [RFC 7908 §3](https://www.rfc-editor.org/rfc/rfc7908#section-3): route-leak types 1–6
+- [RFC 4271 §3.2, §9.1](https://www.rfc-editor.org/rfc/rfc4271#section-9.1): the three RIBs; the Decision Process phases, phase 1's one-route-at-a-time rule, and the withdrawal of routes an export policy now excludes (§9.1.3)
+- [RFC 7454 §6.1.3, §8](https://www.rfc-editor.org/rfc/rfc7454#section-8): too-specific prefixes (/24, /48 by RIPE practice); maximum-prefix recommendations
+- [RFC 4486 §3, §4](https://www.rfc-editor.org/rfc/rfc4486#section-4): Cease subcode 1, Maximum Number of Prefixes Reached
+- [RFC 2918](https://www.rfc-editor.org/rfc/rfc2918): soft reconfiguration's cost, the Route Refresh capability (code 2) and the ROUTE-REFRESH message (type 5)
+- [RFC 4760 §6](https://www.rfc-editor.org/rfc/rfc4760#section-6): SAFI 1, unicast
+- [RFC 9234 §4, §5](https://www.rfc-editor.org/rfc/rfc9234#section-5): role capability code 9 and values, Role Mismatch (OPEN error subcode 11), strict mode, the OTC attribute (type 35) and its ingress and egress rules
+- [FRR 10.4, Route Maps](https://docs.frrouting.org/en/stable-10.4/routemap.html): permit and deny entries, `on-match next` and `goto`, `call`, the implicit deny at the end
+- [FRR 10.4, Filtering](https://docs.frrouting.org/en/stable-10.4/filter.html): prefix-list `ge` and `le`, exact length without them
+- [FRR 10.4, BGP](https://docs.frrouting.org/en/stable-10.4/bgp.html): `maximum-prefix` and `force`, `set community … additive`, `local-role` and `strict-mode`, `clear bgp … soft in|out`

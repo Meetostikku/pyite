@@ -161,6 +161,84 @@ choices:
     why: "There is no negotiation; the values must match, and many vendors offer a knob to ignore the check."
 ```
 
+### What the Label Mapping carries, and how a pseudowire reports a fault
+
+The PW label travels in an ordinary LDP Label Mapping message. What makes it a pseudowire is the
+Forwarding Equivalence Class (FEC) element in it: instead of a prefix, it names the pseudowire. The
+**PWid FEC element**, type `0x80` (the "FEC 128" above), has this layout (RFC 8077 §6.1):
+
+```figure
+type: header
+title: "PWid FEC element (type 0x80) for PW ID 100, Ethernet, control word on"
+note: "Layout from RFC 8077 §6.1; the PW type value from RFC 4446 §3.2. Values are an example."
+fields:
+  - {name: FEC type, bits: 8, value: "0x80", about: "PWid FEC element"}
+  - {name: C, bits: 1, value: 1, highlight: true, about: "Control word: 1 means this PE will send and expects the control word"}
+  - {name: PW type, bits: 15, value: "0x0005", about: "Ethernet (raw mode); 0x0004 is Ethernet tagged mode"}
+  - {name: PW info length, bits: 8, about: "Bytes of PW ID plus interface parameters"}
+  - {name: Group ID, bits: 32, about: "A grouping, typically per port, so one message can withdraw or report all of a port's pseudowires"}
+  - {name: PW ID, bits: 32, value: 100, highlight: true, about: "Non-zero; must be the same, with the same PW type, at both ends"}
+  - {name: Interface parameters, bits: 32, about: "Sub-TLVs, for example the attachment circuit's MTU; variable length"}
+```
+
+Each PE sends its own Label Mapping, so a pseudowire is really **two one-way label switched paths**,
+one in each direction. A PE binds the label it received and the label it sent into one pseudowire
+when both carry the same PW ID and the same PW type (RFC 8077 §6.1). The interface parameters are
+part of the FEC, and LDP can't change a FEC once it is advertised, so they can only carry what never
+changes during the pseudowire's life, such as the MTU.
+
+That rules out using them for status, so how does `pe1` learn that `pe2`'s customer port went down?
+RFC 8077 §6.3 makes PEs send their Label Mappings as soon as the pseudowire is configured, whatever
+the attachment circuit's state, and keep the label in place. A fault is reported with an LDP
+**Notification** message carrying a **PW Status TLV** (a Type-Length-Value element) (type `0x096A`): a 4-byte bit field in which
+each bit is one kind of fault, so several can be signalled at once. Clearing a bit in a later
+Notification clears that fault (RFC 8077 §6.3.2). The older method, withdrawing the label when the
+port goes down, is still allowed as a legacy option; either way, a pseudowire without both labels is
+down.
+
+```show
+title: A pseudowire reports a failed customer port
+text: Step through pe2's customer port failing and recovering while the targeted LDP session stays up.
+simplifies: One pseudowire; the status bits are named rather than drawn as a 32-bit field.
+stage:
+  nodes:
+    siteA: {at: [40, 140], kind: host, label: site A}
+    pe1: {at: [240, 140], kind: router, label: "pe1 10.255.0.1"}
+    p1: {at: [460, 140], kind: router, label: p1}
+    pe2: {at: [680, 140], kind: router, label: "pe2 10.255.0.2"}
+    siteB: {at: [880, 140], kind: host, label: site B}
+  links: [siteA-pe1, pe1-p1, p1-pe2, pe2-siteB]
+tables:
+  "pe1: pseudowire 100":
+    columns: [labels, far end status, state]
+    rows: [["out 2002, in 1001", "no fault", up]]
+simulate:
+  - caption: The pseudowire is up. Both Label Mappings are in place and frames flow in both directions.
+    send:
+      - {path: [siteA, pe1, p1, pe2, siteB], label: frame, color: "#2b8a3e"}
+  - caption: Site B's link to pe2 fails. pe2 keeps its label and sends pe1 an LDP Notification with a PW Status TLV whose bits say the attachment circuit is down.
+    send:
+      - {path: [pe2, p1, pe1], label: "Notification: PW Status", color: "#e8590c", pdu: {proto: LDP Notification, TLV: "PW Status 0x096A", PW ID: "100", status: attachment circuit fault}}
+    tables: {"pe1: pseudowire 100": {set: [["out 2002, in 1001", attachment circuit fault, down]]}}
+    ports: {pe2:siteB: {text: link down, tone: warn}}
+  - caption: Site B's link comes back. pe2 sends another Notification with the bit cleared. No label was withdrawn, so nothing is re-signalled and the pseudowire is up again at once.
+    send:
+      - {path: [pe2, p1, pe1], label: "Notification: cleared", color: "#2b8a3e", pdu: {proto: LDP Notification, TLV: "PW Status 0x096A", PW ID: "100", status: no fault}}
+    tables: {"pe1: pseudowire 100": {set: [["out 2002, in 1001", "no fault", up]]}}
+```
+
+```quiz
+question: "pe2's customer port fails. How does an RFC 8077 pseudowire tell pe1?"
+choices:
+  - text: "pe2 keeps its PW label in place and sends an LDP Notification with a PW Status TLV whose bits name the fault"
+    correct: true
+    why: "Labels stay advertised for as long as the pseudowire is configured; status travels separately (RFC 8077 §6.3)."
+  - text: "pe2 changes the MTU in the FEC's interface parameters"
+    why: "The interface parameters are part of the FEC and can't change once advertised."
+  - text: "pe2 tears down the targeted LDP session"
+    why: "That would drop every pseudowire between the two PEs, not just this one."
+```
+
 ## VPLS: many pseudowires make a switch
 
 VPWS joins exactly two ports. A customer with ten sites who wants them all on one Ethernet segment needs a **switch**, and VPLS builds one out of pseudowires. Each PE that has a site in the VPLS instance runs a **virtual switch** for it, a bridge with its local attachment circuits and a pseudowire to **every other PE** in the instance, a full mesh. The virtual switch then does what any Ethernet switch does:
@@ -219,6 +297,15 @@ simulate:
 ```
 
 The full mesh is VPLS's weakness. With N PEs there are N × (N − 1) / 2 pseudowires, and each PE has to copy every broadcast once per pseudowire: with 100 PEs that is 99 copies of every Address Resolution Protocol (ARP) request, sent by the ingress PE alone. Hierarchical VPLS (H-VPLS) adds a spoke layer to cut the mesh, and BGP-signalled VPLS (RFC 4761) at least finds the members automatically. Neither fixes the deeper limits: MAC learning only happens from data, so a PE knows nothing about a MAC address until a frame from it has been flooded, and a site attached to two PEs needs extra machinery to avoid loops.
+
+Learning from data also makes VPLS slow to forget. Picture a customer switch attached to `pe1` and,
+as a backup, to `pe2`. While the `pe1` link is in use, every other PE has learned the customer's MAC
+addresses behind `pe1`. When that link fails and the switch moves to `pe2`, those entries are wrong,
+and frames keep going to `pe1` until the entries age out of the PEs' MAC tables. RFC
+4762 §6.2 lets a PE speed that up: it sends an LDP **Address Withdraw** message carrying a **MAC
+List TLV**, the MAC addresses to forget, to every other PE in the instance. When the list would be
+long, a withdraw with an *empty* list is allowed instead, and means "flush what you learned from
+me". The next frame for each address is flooded, answered, and learned again in the right place.
 
 ```quiz
 question: "Why does VPLS need split horizon on pseudowires?"
@@ -292,6 +379,97 @@ choices:
     why: "VPLS learns from data, like any switch; it only floods unknown and broadcast frames."
   - text: "EVPN only works with VXLAN, and VPLS only with MPLS"
     why: "EVPN runs over MPLS or VXLAN. VPLS is the MPLS-only one."
+```
+
+### Inside a MAC/IP Advertisement route
+
+A Route Type 2 is a BGP route like any VPN route, only its "prefix" is a MAC address, optionally
+with the IP address that goes with it (RFC 7432 §7.2):
+
+```figure
+type: header
+title: "EVPN Route Type 2 NLRI: host 00:00:5e:00:53:01 with 192.168.10.11"
+note: "Layout from RFC 7432 §7.2; field widths in bits, values an example."
+fields:
+  - {name: Route Distinguisher, short: RD, bits: 64, about: "Makes the route unique per PE and instance, as in an L3VPN"}
+  - {name: Ethernet Segment Identifier, short: ESI, bits: 80, value: 0, about: "Which Ethernet Segment the MAC is behind; 0 for a single-homed site"}
+  - {name: Ethernet Tag ID, bits: 32, value: 0, about: "Identifies the broadcast domain (for example a VLAN) inside the instance"}
+  - {name: MAC Address Length, bits: 8, value: 48, about: "In bits"}
+  - {name: MAC Address, bits: 48, value: "00:00:5e:00:53:01", highlight: true}
+  - {name: IP Address Length, bits: 8, value: 32, about: "0, 32 or 128 bits"}
+  - {name: IP Address, bits: 32, value: 192.168.10.11, about: "Optional: lets other PEs answer ARP for this host"}
+  - {name: MPLS Label1, bits: 24, highlight: true, about: "The label other PEs push to send frames to this MAC: the EVPN counterpart of the PW label"}
+```
+
+Only the Ethernet Tag ID, the two lengths and the two addresses are the route's key. The Ethernet Segment Identifier (ESI) and the
+labels are attributes, so a new label or a new segment for the same MAC is an update to one route,
+not a second route (RFC 7432 §7.2). An optional second label, MPLS Label2, may follow
+Label1.
+
+### When a MAC address moves
+
+Hosts move: a virtual machine migrates, or a laptop is plugged in at another site. After the move,
+the new PE learns the MAC locally and advertises it, while the old PE's advertisement is still in
+BGP. Which one is right? RFC 7432 §15 answers with a **sequence number** in a **MAC Mobility extended
+community** attached to the route:
+
+- A MAC advertised for the first time carries no MAC Mobility community, which counts as sequence 0.
+- A PE that learns locally a MAC it had received from another PE advertises it with a sequence
+  number one higher than the one it received. (For a multihomed site, only a route from a
+  *different* Ethernet Segment counts as a move, so the two PEs of one site don't trigger it.)
+- A PE that receives a route for its own MAC with a higher sequence number and a different segment
+  withdraws its own advertisement.
+- If two PEs advertise the same sequence number for different segments, every PE picks the route
+  from the PE with the lowest IP address.
+
+Two hosts misconfigured with the same MAC would make the number climb forever, each PE "winning"
+in turn. So a PE that sees a move starts a timer, M seconds long, and if it counts N moves before
+it expires it declares a **duplicate MAC**: it alerts the operator and stops sending and processing
+routes for that MAC. The defaults are N = 5 moves in M = 180 seconds, and both must be configurable
+(RFC 7432 §15.1).
+
+```show
+title: "A virtual machine moves from pe1 to pe3: MAC mobility"
+text: Step through the MAC/IP routes for one virtual machine before and after it moves.
+simplifies: One EVPN instance; both sites are single-homed (ESI 0); labels and route reflectors left out.
+stage:
+  nodes:
+    vm1: {at: [40, 60], kind: host, label: "vm 00:00:5e:00:53:01"}
+    pe1: {at: [250, 60], kind: router, label: pe1}
+    pe2: {at: [470, 160], kind: router, label: pe2}
+    pe3: {at: [250, 260], kind: router, label: pe3}
+    vm2: {at: [40, 260], kind: host, label: "vm, after the move"}
+  links: [vm1-pe1, pe1-pe2, pe2-pe3, pe1-pe3, vm2-pe3]
+tables:
+  "pe2: MAC 00:00:5e:00:53:01":
+    columns: [via, sequence, best]
+    rows: []
+simulate:
+  - caption: pe1 learns the virtual machine's MAC from a frame and advertises a Route Type 2 with no MAC Mobility community, sequence 0.
+    send:
+      - {path: [pe1, pe2], label: "RT-2, seq 0", color: "#1c7ed6", pdu: {proto: BGP UPDATE (EVPN), route: "Type 2", MAC: "00:00:5e:00:53:01", MAC Mobility: none (0)}}
+    tables: {"pe2: MAC 00:00:5e:00:53:01": {set: [[pe1, "0", "yes"]]}}
+  - caption: The virtual machine migrates behind pe3. pe3 learns its MAC locally, sees it already has a route for it from pe1, and advertises it with sequence 1.
+    send:
+      - {path: [pe3, pe2], label: "RT-2, seq 1", color: "#2b8a3e", pdu: {proto: BGP UPDATE (EVPN), route: "Type 2", MAC: "00:00:5e:00:53:01", MAC Mobility: "sequence 1"}, new: [MAC Mobility]}
+      - {path: [pe3, pe1], label: "RT-2, seq 1", color: "#2b8a3e", at: 0.2}
+    tables: {"pe2: MAC 00:00:5e:00:53:01": {set: [[pe1, "0", "no"], [pe3, "1", "yes"]]}}
+  - caption: pe1 receives a route for its MAC with a higher sequence number, so it withdraws its own. Every PE now sends the virtual machine's frames to pe3.
+    send:
+      - {path: [pe1, pe2], label: "withdraw RT-2", color: "#868e96", pdu: {proto: BGP UPDATE (EVPN), withdrawn: "Type 2 00:00:5e:00:53:01 from pe1"}}
+    tables: {"pe2: MAC 00:00:5e:00:53:01": {set: [[pe3, "1", "yes"]]}}
+```
+
+```quiz
+question: "pe1 advertised a MAC with no MAC Mobility community. The host moves and pe3 learns it locally. What does pe3 advertise?"
+choices:
+  - text: "The MAC with a MAC Mobility community, sequence 1: one more than the 0 implied by pe1's route"
+    correct: true
+    why: "A route with no community counts as sequence 0, and the PE that sees a move adds one (RFC 7432 §15)."
+  - text: "The MAC with no community; the route with the lower IP address wins"
+    why: "The lowest-address rule only breaks ties between equal sequence numbers."
+  - text: "Nothing until pe1's route ages out"
+    why: "That is VPLS's problem; EVPN signals the move at once."
 ```
 
 ## What FRR and Linux can do with this
@@ -372,6 +550,11 @@ shape as a pseudowire's tunnel label over PW label.
 - [FRR LDP documentation](https://docs.frrouting.org/en/latest/ldpd.html): `l2vpn` configuration
 - [RFC 4446 §3.2](https://www.rfc-editor.org/rfc/rfc4446#section-3.2): pseudowire type values `0x0004` and `0x0005` (Going deeper)
 - [RFC 4385 §2–4](https://www.rfc-editor.org/rfc/rfc4385#section-2): why PW packets must not start with 4 or 6, the preferred control word (Flags, FRG, Length under 64 bytes, Sequence Number) and sequencing
+- [RFC 8077 §6.1](https://www.rfc-editor.org/rfc/rfc8077#section-6.1): the PWid FEC element (type 0x80, C bit, PW type, Group ID, PW ID, interface parameters); two one-way LSPs bound by PW ID and type
+- [RFC 8077 §6.3](https://www.rfc-editor.org/rfc/rfc8077#section-6.3): Label Mappings sent regardless of attachment circuit state; the PW Status TLV (0x096A) in LDP Notifications; label withdraw as the legacy method
+- [RFC 4762 §6.2](https://www.rfc-editor.org/rfc/rfc4762#section-6.2): MAC Address Withdrawal with the MAC List TLV, and the empty list
+- [RFC 7432 §7.2](https://www.rfc-editor.org/rfc/rfc7432#section-7.2): the MAC/IP Advertisement route's fields and which of them form the route key
+- [RFC 7432 §15, §15.1](https://www.rfc-editor.org/rfc/rfc7432#section-15): MAC mobility sequence numbers, the lowest-IP tie-break, duplicate MAC detection (N = 5 moves in M = 180 s)
 
 
 ## Check your understanding

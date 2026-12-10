@@ -3,7 +3,7 @@ level: advanced
 tags: [dmvpn, nhrp, mgre, gre, ipsec, ikev2, strongswan, bgp, frr]
 summary: Build a dynamic multipoint VPN the open-source way, with one multipoint GRE interface per router, FRR's NHRP daemon to map overlay addresses to Internet addresses, strongSwan to encrypt every GRE packet, and NHRP shortcuts that let two spokes talk directly.
 
-# hub, spoke1 and spoke2 are FRR nodes running nhrpd (started by the init script) and strongSwan's
+# hub, spoke1 and spoke2 are FRR nodes running nhrpd (started by FRR) and strongSwan's
 # charon. Each has one multipoint GRE interface, gre1, with no fixed remote end. isp is "the
 # Internet": it routes only the public addresses.
 topology:

@@ -15,7 +15,7 @@ In `ospf-convergence-bfd` you shrank failure detection from `40 s` down to sub-s
 
 ### Why legacy RFC 2328 timers bottleneck failover
 
-Fast detection is only step one of convergence: **detection + LSA origination + flooding + SPF calculation + Forwarding Information Base (FIB) update**. Legacy Request for Comments (RFC) 2328 Appendix B defaults (`MinLSInterval = 5000 ms`, `MinLSArrival = 1000 ms`) were written in the 1990s for slow Central Processing Units (CPUs); today they force routers to sit idle for seconds before re-originating a changed LSA or accepting a rapid update.
+Fast detection is only step one of convergence: **detection + LSA origination + flooding + SPF calculation + Forwarding Information Base (FIB) update**. Legacy Request for Comments (RFC) 2328 Appendix B defaults (`MinLSInterval = 5000 ms`, `MinLSArrival = 1000 ms`) were written in the 1990s for slow Central Processing Units (CPUs); today they hold back a second change to the same LSA for seconds, and make a receiver discard a rapid update.
 
 Setting every timer to `0 ms` is equally dangerous: a faulty optic flapping 50 times per second would flood nonstop LSAs and lock the CPU in back-to-back SPF runs. Modern OSPF solves both problems at once using **three-stage exponential throttling** (`initial-wait`, `second-wait`, `max-wait`):
 
@@ -39,15 +39,15 @@ simplifies: Detection is instant (the interface goes down); acknowledgments and 
 simulate:
   - caption: The r1–r2 link goes down. r1 knows within milliseconds, and its Router-LSA should now drop the r2 link.
     links: {r1:e1-2: down}
-  - caption: r1 waits its lsa-initial-wait before it may originate the changed Router-LSA. With the 5000 ms default, r3 and r4 go on believing in a dead link for seconds.
-    ports: {r1:e1-2: {text: LSA held, tone: warn}}
-  - caption: Separately, r1 waits spf-initial-wait, 1000 ms, before it recomputes its own routes. Until then h1's traffic still heads for the dead link.
-    send: [{path: [h1, r1], label: "dst 192.168.2.10", color: "#e8590c", drop: "route not moved yet"}]
-  - caption: Only then does r1 flood the new Router-LSA and move to r3. Detection took milliseconds; the waits took seconds.
+  - caption: "r1 originates the changed Router-LSA at once: in our captures it left about 125 ms after the pull, with these defaults and with Task 1's alike. lsa-initial-wait (5000 ms by default) is the hold before r1 may originate the next change, so a link that comes back soon after waits seconds to be advertised."
     send:
       - {from: r1, to: r3, label: "LSU · r1 Router-LSA", color: "#1c7ed6", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.1, LSA: Router-LSA 10.255.0.1, Removed: r2 link}, tag: [Removed]}
-      - {path: [h1, r1, r3, r4, h2], label: "dst 192.168.2.10", color: "#e8590c", at: 0.6}
     ports: {r1:e1-2: {text: LSA sent, tone: ok}}
+  - caption: Separately, r1 waits spf-initial-wait, 1000 ms, before it recomputes its own routes. Until then h1's traffic still heads for the dead link.
+    send: [{path: [h1, r1], label: "dst 192.168.2.10", color: "#e8590c", drop: "route not moved yet"}]
+  - caption: Only then does r1 move h1's traffic to r3. Detection and flooding took milliseconds; r1's SPF wait took a second.
+    send:
+      - {path: [h1, r1, r3, r4, h2], label: "dst 192.168.2.10", color: "#e8590c"}
   - caption: Setting every wait to 0 ms isn't the answer either. A flapping optic would then flood an LSA and trigger an SPF on every bounce, so modern timers back off instead.
 ```
 
@@ -116,7 +116,7 @@ spf-wait     { spf-max-wait 10000 spf-initial-wait 1000  spf-second-wait 1000 }
 lsa-arrival 1000
 ```
 
-SR Linux waits **5,000 ms (5 seconds)** just to re-originate a changed LSA (`MinLSInterval`) and another **1,000 ms** before running SPF. FRR (`show ip ospf`) starts SPF immediately (`0 ms`), yet still shows a **5,000 ms** `LSA minimum interval`, which FRR 10.4 applies only to opaque LSAs: its Router-LSAs go out as soon as they change (measured in `ospf-convergence-throttling-frr`).
+SR Linux waits **1,000 ms** before running SPF. It sends the first changed LSA at once (about 125 ms after a cable pull in our captures), but holds the *next* change to the same LSA until **5,000 ms** after it (`lsa-initial-wait`, the role of RFC 2328's `MinLSInterval`): in a flap test with these defaults, `r1`'s second Router-LSA followed its first by 5.8 s. FRR (`show ip ospf`) starts SPF immediately (`0 ms`), yet still shows a **5,000 ms** `LSA minimum interval`, which FRR 10.4 applies only to opaque LSAs: its Router-LSAs go out as soon as they change (measured in `ospf-convergence-throttling-frr`).
 
 ```mermaid
 flowchart LR
@@ -199,49 +199,49 @@ show ip ospf
 
 ### What happened
 
-All four routers now react to a single topology change in `50 ms` instead of sitting idle for `1,000–5,000 ms`, while automatically backing off to `5,000 ms` if a link flaps continuously. Notice the platform difference: FRR's `timers throttle lsa all 50` sets a fixed minimum LSA generation interval (`50 ms`, which FRR 10.4 checks only for opaque LSAs), whereas SR Linux's `lsa-generate` uses a full three-stage exponential backoff (`50 / 200 / 5000 ms`).
+All four routers now run SPF `50 ms` after a single topology change instead of SR Linux's `1,000 ms`, and SR Linux may advertise a second change `50 ms` after the first instead of `5,000 ms` (in a flap test `r1`'s second Router-LSA followed its first by 77–89 ms), while automatically backing off to `5,000 ms` if a link flaps continuously. Notice the platform difference: FRR's `timers throttle lsa all 50` sets a fixed minimum LSA generation interval (`50 ms`, which FRR 10.4 checks only for opaque LSAs), whereas SR Linux's `lsa-generate` uses a full three-stage exponential backoff (`50 / 200 / 5000 ms`).
 
 Step through `r1`'s waits after Task 1 as the `r1`–`r2` link flaps:
 
 ```show
 title: 50 ms once, then doubling to 5 s, then back
-text: Waits are now 50 / 200 / 5000 ms. On SR Linux r1 the same backoff paces both its LSA generation and its SPF.
+text: "SPF waits are now 50 / 200 / 5000 ms. On SR Linux r1 lsa-generate backs off LSA origination the same way, one step behind: the first changed LSA goes out at once, the next no sooner than lsa-initial-wait (50 ms) after it."
 simplifies: Each flap is one step; the 800, 1600 and 3200 ms steps are folded together.
 tables:
-  "r1: wait before LSA and SPF":
+  "r1: wait before SPF":
     columns: [trigger, wait]
     rows: []
 simulate:
-  - caption: First change after a quiet period. r1 waits only initial-wait, 50 ms, which gathers changes arriving together, then originates and runs SPF.
+  - caption: First change after a quiet period. r1 floods its new Router-LSA at once and runs SPF after spf-initial-wait, 50 ms, which gathers changes arriving together into one run.
     links: {r1:e1-2: down}
-    tables: {"r1: wait before LSA and SPF": {set: [[1st change, 50 ms]]}}
+    tables: {"r1: wait before SPF": {set: [[1st change, 50 ms]]}}
     send:
-      - {from: r1, to: r3, label: "LSU · after 50 ms", color: "#1c7ed6", pdu: {proto: OSPF LS Update, LSA: Router-LSA 10.255.0.1, Wait before: 50 ms}, tag: [Wait before]}
-  - caption: The link comes back almost at once. A second change inside the hold window waits second-wait, 200 ms.
+      - {from: r1, to: r3, label: "LSU · at once", color: "#1c7ed6", pdu: {proto: OSPF LS Update, LSA: Router-LSA 10.255.0.1, Wait before: none (~125 ms to detect)}, tag: [Wait before]}
+  - caption: The link comes back almost at once. A second change inside the hold window waits spf-second-wait, 200 ms, for its SPF; its LSA may go 50 ms after the first one (77–89 ms in our flap test).
     links: {r1:e1-2: up}
-    tables: {"r1: wait before LSA and SPF": {set: [[2nd change, 200 ms]]}}
+    tables: {"r1: wait before SPF": {set: [[2nd change, 200 ms]]}}
     send:
-      - {from: r1, to: r3, label: "LSU · after 200 ms", color: "#1c7ed6", pdu: {proto: OSPF LS Update, LSA: Router-LSA 10.255.0.1, Wait before: 200 ms}, new: [Wait before], tag: [Wait before]}
+      - {from: r1, to: r3, label: "LSU · 50 ms after the first", color: "#1c7ed6", pdu: {proto: OSPF LS Update, LSA: Router-LSA 10.255.0.1, Wait before: 50 ms after the last}, new: [Wait before], tag: [Wait before]}
   - caption: It keeps flapping. Each new change doubles the wait, 400, 800, 1600, 3200 ms, until max-wait caps it at 5000 ms. Fewer LSAs and SPF runs, however hard it flaps.
     links: {r1:e1-2: down}
-    tables: {"r1: wait before LSA and SPF": {set: [[3rd change, 400 ms], [4th to 7th, "800 → 3200 ms"], [8th change on, 5000 ms cap]]}}
+    tables: {"r1: wait before SPF": {set: [[3rd change, 400 ms], [4th to 7th, "800 → 3200 ms"], [8th change on, 5000 ms cap]]}}
     ports: {r1:e1-2: {text: flapping · 5 s waits, tone: warn}}
   - caption: The link settles. After a quiet period the backoff resets, so the next clean failure is handled in 50 ms again.
     links: {r1:e1-2: up}
-    tables: {"r1: wait before LSA and SPF": {set: [[next clean change, 50 ms]]}}
+    tables: {"r1: wait before SPF": {set: [[next clean change, 50 ms]]}}
     ports: {r1:e1-2: {text: stable · reset, tone: ok}}
 ```
 
 ```quiz
-question: "After Task 1, the `r1`–`r2` cable is pulled once after a long quiet period. How long does `r1` wait before originating its new Router-LSA?"
+question: "After Task 1, the `r1`–`r2` cable is pulled once after a long quiet period. How long does `r1` wait before running SPF?"
 choices:
   - text: "50 ms, the initial wait"
     correct: true
-    why: "The first change after a quiet period waits only initial-wait, long enough to gather changes that arrive together."
+    why: "The first change after a quiet period waits only spf-initial-wait, long enough to gather changes that arrive together. (The new Router-LSA itself goes out at once.)"
   - text: "200 ms, the second wait"
-    why: "second-wait applies to a further change while the backoff is active, not the first one."
-  - text: "5000 ms, as before Task 1"
-    why: "That was SR Linux's default lsa-initial-wait. Task 1 lowered it to 50 ms."
+    why: "spf-second-wait applies to a further change while the backoff is active, not the first one."
+  - text: "1000 ms, as before Task 1"
+    why: "That was SR Linux's default spf-initial-wait. Task 1 lowered it to 50 ms."
 ```
 
 ```quiz
@@ -263,7 +263,7 @@ choices:
     correct: true
     why: "SR Linux doubles its LSA wait up to 5000 ms; FRR keeps one fixed 50 ms minimum and relies on its SPF backoff."
   - text: "It speeds up the first LSA after a quiet period"
-    why: "Both wait 50 ms for the first change after Task 1."
+    why: "Neither delays the first changed Router-LSA: SR Linux sent it about 125 ms after the pull with or without Task 1, and FRR checks its minimum only for opaque LSAs."
   - text: "It changes how long received LSAs are kept"
     why: "Neither command affects LSA lifetime; that's MaxAge, 3600 s."
 ```
@@ -405,6 +405,7 @@ labctl check ospf-convergence-throttling
 
 ## Reference
 
+- Live captures from this lab (SR Linux 25.10.1, FRR 10.4.1, Dec 9 2026): `r1`'s LS Updates on `e1-3` after `r2`'s `eth1` went down, 125–134 ms with SR Linux defaults and with Task 1's timers (3 runs each); in flap tests `r1`'s second Router-LSA followed its first by 5.8 s (defaults) and 77–89 ms (Task 1); SR Linux YANG `srl_nokia-ospf.yang` defaults `lsa-initial-wait 5000`, `spf-initial-wait 1000`, `lsa-arrival 1000`
 - [RFC 2328 Appendix B](https://www.rfc-editor.org/rfc/rfc2328#appendix-B): Original `MinLSInterval` (`5 s`) and `MinLSArrival` (`1 s`) defaults
 - [Nokia SR Linux 25.10 OSPF Configuration Guide](https://documentation.nokia.com/srlinux/): `timers spf-wait`, `lsa-generate`, and `lsa-arrival`
 - [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/latest/ospfd.html): `timers throttle spf`, `timers throttle lsa all`, and `timers lsa min-arrival`

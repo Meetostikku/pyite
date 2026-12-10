@@ -51,6 +51,33 @@ simulate:
 
 Follow one Echo Request across the backbone. `h1` wraps `2001:db8:1::10 → 2001:db8:2::10` in outer destination `fc00:0:2:3:5:fe06::`. `r1` is not in the carrier, so it simply matches `fc00:0:2::/48` and forwards to `r2`. `r2` matches its `/48` `uN` route, copies the bits after its own uSID (bits 48–127) 16 bits to the left, zero-fills the last 16 bits, which gives **`fc00:0:3:5:fe06::`**, decrements the Hop Limit and forwards to `r3`. `r3` repeats the 16-bit shift to **`fc00:0:5:fe06::`** and forwards to `r5`. Finally, `r5` matches `fc00:0:5:fe06::/64` (`uDT6`), strips the 40-byte outer header, and delivers the untouched inner packet to `h2`. Because `h2` has no steering policy, its Echo Reply returns unsteered along the cheaper south path (`r5–r4–r1`).
 
+<details class="deeper"><summary>Going deeper: the carrier at r2, bit by bit (RFC 9800 §4.1.1)</summary>
+
+RFC 9800 calls the uSID carrier a *compressed SID container*. It is an ordinary 128-bit IPv6 address with three parts: the Locator-Block shared by every router, the active uSID (the Locator-Node and Function), and an Argument holding the rest of the path. With F3216 the Locator-Block is 32 bits and each uSID is 16 bits, so the Argument is `128 − 32 − 16 = 80` bits. That is room for `floor((128 − 32) / 16) = 6` uSIDs per carrier, counting the active one.
+
+```figure
+type: header
+title: "The destination address r2 receives, fc00:0:2:3:5:fe06::"
+note: "Container layout from RFC 9800 §4.1 (NEXT-C-SID flavor), with F3216 lengths; values from this lab's tcpdump on r2."
+fields:
+  - {name: Locator-Block, bits: 32, value: "fc00:0000", about: "32 bits: the same for every router in this SRv6 domain"}
+  - {name: Active uSID (Locator-Node and Function), short: Active uSID, bits: 16, value: "0002", highlight: true, about: "r2's uN: the /48 route fc00:0:2::/48 matches here"}
+  - {name: Argument, bits: 80, value: "0003 0005 fe06 0000 0000", about: "the rest of the path, in the order it will be used; zeros pad the end"}
+```
+
+What `r2` does with it follows the RFC's pseudocode for End with the NEXT-C-SID flavor, lines `N01` to `N08`:
+
+1. **`N01`:** the Argument (bits 48–127) is `0003 0005 fe06 0000 0000`, not zero, so there is a next uSID in this carrier.
+2. **`N02`–`N03`:** if the Hop Limit were 1 or less, `r2` would discard the packet and send an Internet Control Message Protocol (ICMP) Time Exceeded to the outer source, `h1`. That is the check a `traceroute` over uSIDs relies on.
+3. **`N05`–`N06`:** copy the 80-bit Argument into bits 32–111, right after the Locator-Block, and set bits 112–127 to zero. `0002` is overwritten, everything moves left by one uSID, and the address becomes `fc00:0000:0003:0005:fe06:0000:0000:0000`, written `fc00:0:3:5:fe06::`.
+4. **`N07`–`N08`:** decrement the Hop Limit and look the new destination up in the IPv6 Forwarding Information Base (FIB). `fc00:0:3::/48` points to `r3`.
+
+When the Argument is zero, the carrier is used up; that is the End-of-Container case above, and only then does the router read the SRH. While the Argument is non-zero, `Segments Left` in any SRH stays as it is (the RFC's note under `N09`). The RFC also requires every implementation to support exactly this 32-bit block and 16-bit uSID combination; other lengths are optional.
+
+At `r5` the shifts have left `fc00:0:5:fe06::`. Both `fc00:0:5::/48` (`r5`'s uN) and `fc00:0:5:fe06::/64` (its uDT6) match, and longest-prefix match picks the `/64`. So `fe06` is read as `r5`'s decapsulation function, not as one more node to shift to.
+
+</details>
+
 What if a Traffic Engineering (TE) path needs **more than 6** micro-SIDs? The headend places Carrier 1 in the outer IPv6 destination and puts Carrier 2 (and any further carriers) inside an SRH. The router that owns Carrier 1's last uSID receives an address with only zeros after its own uSID: the **end of the container**. With nothing to shift, it runs plain `End` (RFC 9800 §4.1): it decrements `Segments Left` and copies Carrier 2 into the destination address. Routers before it never read the SRH.
 
 Step through two carriers on this lab's north path. The path is short enough for one carrier, so the split here is made up to show the handover.
@@ -133,7 +160,7 @@ ios-xr:
      segment-list NORTH-USID
       srv6
        index 10 sid fc00:0:2:3:5:fe06::
-  doc: https://www.cisco.com/c/en/us/td/docs/routers/iosxr/cisco8000/segment-routing/b-sr-v6-config-guide-cisco8000.html
+  doc: https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/segment-routing-v6/srv6-config-guide-cisco8000.html
 ```
 
 Watch shift-and-forward live on `r2` and `r3` while running **Steady ping h1 → h2 (15 s, uSID capture)** in **Tests**:
@@ -243,6 +270,7 @@ labctl check srv6-usid-shift-and-forward
 2. Six 16-bit uSIDs inside a bare 40-byte IPv6 header cost 40 bytes total (versus 24 bytes for six 4-byte Multiprotocol Label Switching, MPLS, labels, or 144 bytes for six uncompressed 128-bit SRv6 SIDs). At what stack depth does uSID become competitive with MPLS on Maximum Transmission Unit (MTU) and parser cost?
 
 ## Reference
+- [RFC 9800 §4.1, §4.1.1](https://www.rfc-editor.org/rfc/rfc9800#section-4.1.1): NEXT-C-SID container structure, `floor((128 − block) / uSID length)` uSIDs per container, End with NEXT-C-SID pseudocode `N01`–`N08`, mandatory 32-bit block and 16-bit CSID support (Going deeper: the carrier at r2)
 
 - [RFC 8986 §5.1, §5.2](https://www.rfc-editor.org/rfc/rfc8986#section-5.2): `H.Encaps` (SRH may be omitted for one segment) and reduced encapsulation `H.Encaps.Red`
 - [RFC 9800 §4.1, §4.1.1](https://www.rfc-editor.org/rfc/rfc9800#section-4.1): NEXT-C-SID shift-and-forward, Hop Limit decrement, fallback to `End` when the argument is zero

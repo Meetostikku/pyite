@@ -220,7 +220,7 @@ Run **Ticket 4 test: Ping h3 → h1 (vlan20 → vlan10 L3)** and **Ticket 4 test
 
 | Diagnostic area | SR Linux 25.10 command | What it tells you |
 |---|---|---|
-| **Underlay ECMP** | `show network-instance default route-table ipv4-unicast prefix <ip/32>` | Whether both spine uplinks (`e1-1.0`, `e1-2.0`) are active in the FIB |
+| **Underlay ECMP** | `show network-instance default route-table ipv4-unicast prefix <ip/32>` | Whether both spine uplinks (`ethernet-1/1.0`, `ethernet-1/2.0`) are active in the FIB |
 | **Multihoming / DF** | `show system network-instance ethernet-segments detail` | Operational redundancy mode, DF algorithm, and which VTEPs are DF candidates |
 | **L2 VXLAN flood list** | `show tunnel-interface vxlan1 vxlan-interface bridge-table multicast-destinations destination` | Whether Route Type 3 IMET routes were imported from remote VTEPs |
 | **IRB & L3 VRF** | `show interface irb0.<id>` and `show network-instance tenant-a route-table ipv4-unicast summary` | Operational state of the IRB and active local plus `bgp-evpn` Type 5 routes |

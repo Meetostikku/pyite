@@ -122,7 +122,8 @@ def _frr(node, p: dict) -> list:
     try:
         for rid, lst in (_json(p.get("OSPF"), {}).get("neighbors") or {}).items():
             for n in lst:
-                st, _, role = (n.get("nbrState") or "").partition("/"); role = {"Backup": "BDR"}.get(role, role)
+                st, _, role = (n.get("nbrState") or "").partition("/")
+                role = {"Backup": "BDR", "-": ""}.get(role, role)   # "Full/-": point-to-point, no DR/BDR (#342)
                 ends.append({"node": node, "if": (n.get("ifaceName") or "").split(":")[0], "proto": "ospf",
                              "peer": rid, "addr": n.get("ifaceAddress"), "state": st, "role": role})
     except (AttributeError, TypeError):

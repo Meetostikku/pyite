@@ -208,7 +208,7 @@ live:
 
 ### What happened
 
-Raising `max-ecmp-paths` from `1` to `2` caused zero LSA flooding and zero Link-State Database (LSDB) changes. We compared `show ip ospf database` on `r2` before and after both commits: every LSA had the same sequence number and checksum (`r1`'s Router-LSA stayed `0x8000000a`); only the ages had grown. On `r1` itself, the counter `new-lsas-originated` stayed at `2`, while `spf full-spf-runs` went from `7` to `8`: SR Linux reran SPF on its own database to apply the new cap, and programmed both next hops into its FIB, matching FRR.
+Raising `max-ecmp-paths` from `1` to `2` caused zero LSA flooding and zero Link-State Database (LSDB) changes. We compared `show ip ospf database` on `r2` before and after both commits: every LSA had the same sequence number and checksum (`r1`'s Router-LSA stayed at `0x8000000a` in one run and `0x8000000d` in another: the value depends on how often `r1` re-originated since boot); only the ages had grown. On `r1` itself, the counter `new-lsas-originated` stayed the same (`2`), while `spf full-spf-runs` went up by exactly one (`7` to `8` in one run, `20` to `21` in another): SR Linux reran SPF on its own database to apply the new cap, and programmed both next hops into its FIB, matching FRR.
 
 Step through two flows crossing the diamond before and after Task 1:
 

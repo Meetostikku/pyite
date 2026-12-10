@@ -300,8 +300,9 @@ flowchart LR
 
 Inspect both ends of the bundle. On each switch, `/proc/net/bonding/bond0` shows the bond's
 `Number of ports`, and for each slave its `Aggregator ID`, `Actor Churn State`, and
-`Partner Mac Address`. `ip -br link` shows every port's state and, through `master`, which bond or
-bridge (if any) it belongs to.
+`Partner Mac Address`. `ip -d link show <port>` shows the port's state and, through `master`, which
+bond or bridge (if any) it belongs to; a bond member also gets a `bond_slave` line with its LACP
+state.
 
 ```bash on:sw2
 cat /proc/net/bonding/bond0

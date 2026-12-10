@@ -68,3 +68,53 @@ test("the Display menu switches the theme", async ({ page }) => {
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");   // kept across a reload
 });
+
+// the global button hover is a fallback: a component's own border colour (a red danger button, a quiz
+// card's right/wrong) stays while the pointer is on it (#77)
+test("hovering a button keeps its component's border colour", async ({ page }) => {
+  await homeLoaded(page);
+  const colour = await page.evaluate(() => {
+    const b = document.createElement("button");
+    b.className = "danger"; b.id = "hov77"; b.textContent = "Delete"; b.style.cssText = "position:fixed;left:20px;top:20px;z-index:99999";
+    document.body.append(b);
+    const probe = document.createElement("span"); probe.style.color = "var(--bad)"; document.body.append(probe);
+    const bad = getComputedStyle(probe).color; probe.remove();
+    return bad;
+  });
+  await page.locator("#hov77").hover();
+  await expect(page.locator("#hov77")).toHaveCSS("border-top-color", colour);
+});
+
+// Lab versions = Mixed (the default): a link to an FRR version opens the SR Linux one, and says so (#349)
+test("a link to an FRR version notes that Mixed opened the SR Linux one", async ({ page, request }) => {
+  const labs = await (await request.get("/api/labs")).json();
+  const frr = labs.find(l => l.variant_of && l.type !== "reading");
+  const orig = labs.find(l => l.id === frr.variant_of);
+  await page.goto(`/#${frr.id}`);
+  await expect(page).toHaveURL(new RegExp(`#${orig.id}$`));
+  await expect(page.locator("#labTitle")).toHaveText(orig.title);
+  const note = page.locator(".md .vnote");
+  await expect(note).toContainText("Opened the SR Linux version of this lab");
+  await expect(note).toContainText("Mixed");
+  // its link opens the FRR version as linked, without the note
+  await note.locator("a.vother").click();
+  await expect(page).toHaveURL(new RegExp(`#${frr.id}$`));
+  await expect(page.locator("#labTitle")).toContainText("FRR version");
+  await expect(page.locator(".md .vnote")).toHaveCount(0);
+  // opening the SR Linux lab directly shows no note
+  await page.goto(`/#${orig.id}`);
+  await expect(page.locator("#labTitle")).toHaveText(orig.title);
+  await expect(page.locator(".panel.md").first()).toBeVisible();
+  await expect(page.locator(".md .vnote")).toHaveCount(0);
+});
+
+test("the Lab versions note can be hidden", async ({ page, request }) => {
+  const labs = await (await request.get("/api/labs")).json();
+  const frr = labs.find(l => l.variant_of && l.type !== "reading");
+  await page.goto(`/#${frr.id}`);
+  await expect(page).toHaveURL(new RegExp(`#${frr.variant_of}$`));
+  const note = page.locator(".md .vnote");
+  await expect(note).toBeVisible();
+  await note.locator("button.vx").click();
+  await expect(page.locator(".md .vnote")).toHaveCount(0);
+});

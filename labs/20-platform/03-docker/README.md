@@ -191,7 +191,9 @@ simulate:
     tables: {"docker0 FDB": {set: [["02:42:ac:11:00:02", veth7c6166d]]}}
 ```
 
-**What you just saw.** `web1`'s `eth0` is interface 3 in its namespace and says its peer is interface 4 (`@if4`); on `dockerhost`, `veth7c6166d` is interface 4 and says its peer is 3 (`@if3`). Your `veth` name will differ; what matters is that the two numbers point at each other. That is the same `ifindex`/`iflink` match you traced in `platform-linux-namespaces`, and it is the reliable way to tie a `vethXXXX` to a container when a host has hundreds. The bridge learned `02:42:ac:11:00:02` on that port, and the MAC is the IP address `172.17.0.2` in hexadecimal (`ac.11.00.02`). The namespace file lives under `/var/run/docker/netns/`, which is why `ip netns list` can't see Docker's containers but `nsenter` can.
+### What happened
+
+`web1`'s `eth0` is interface 3 in its namespace and says its peer is interface 4 (`@if4`); on `dockerhost`, `veth7c6166d` is interface 4 and says its peer is 3 (`@if3`). Your `veth` name will differ; what matters is that the two numbers point at each other. That is the same `ifindex`/`iflink` match you traced in `platform-linux-namespaces`, and it is the reliable way to tie a `vethXXXX` to a container when a host has hundreds. The bridge learned `02:42:ac:11:00:02` on that port, and the MAC is the IP address `172.17.0.2` in hexadecimal (`ac.11.00.02`). The namespace file lives under `/var/run/docker/netns/`, which is why `ip netns list` can't see Docker's containers but `nsenter` can.
 
 ### A container is a process
 
@@ -395,7 +397,9 @@ nslookup: write to '127.0.0.11': Connection refused
 -A DOCKER-ISOLATION-STAGE-2 -j RETURN
 ```
 
-**What you just saw.** The socket `ss` shows belongs to process `dockerd`, yet it sits inside `app`'s namespace: `dockerd` entered the namespace to open it. Only the NAT rules make `127.0.0.11:53` reach it. In `web1`, nothing listens at `127.0.0.11`, so the query was refused. The ping failed for a different reason: routing would carry it (`dockerhost` has both bridges connected), but the two isolation chains drop any packet whose ingress interface is one Docker bridge and whose egress interface is another. Docker networks are separate segments by design; a container joins a second network with `docker network connect` when it must talk across.
+### What happened
+
+The socket `ss` shows belongs to process `dockerd`, yet it sits inside `app`'s namespace: `dockerd` entered the namespace to open it. Only the NAT rules make `127.0.0.11:53` reach it. In `web1`, nothing listens at `127.0.0.11`, so the query was refused. The ping failed for a different reason: routing would carry it (`dockerhost` has both bridges connected), but the two isolation chains drop any packet whose ingress interface is one Docker bridge and whose egress interface is another. Docker networks are separate segments by design; a container joins a second network with `docker network connect` when it must talk across.
 
 ```quiz
 question: "After Task 2, which works: app resolving web, web1 resolving web, or web1 pinging 10.88.0.2?"
@@ -554,7 +558,9 @@ simulate:
       - {from: client, to: dockerhost, label: "dst 10.99.0.2", color: "#c2255c", at: 1}
 ```
 
-**What you just saw.** `iptables -t nat -S POSTROUTING` gained no rule for `10.99.0.0/24`: that is all "masquerade off" means. Compare the `conntrack` entries. For `app`, the expected reply has destination address `192.168.50.10` (translated); for `probe`, it has destination `10.99.0.2` (untouched). The first `probe` attempt sits `[UNREPLIED]`, because the reply never came back through `dockerhost`. Once `client` had a route, the packets crossed unchanged, and `client`'s `tcpdump` would show source address `10.99.0.2`. Docker 27 also lets `client` open connections straight to `10.99.0.2:80` now that the route exists; `curl http://10.99.0.2/` on `client` answers `probe`.
+### What happened
+
+`iptables -t nat -S POSTROUTING` gained no rule for `10.99.0.0/24`: that is all "masquerade off" means. Compare the `conntrack` entries. For `app`, the expected reply has destination address `192.168.50.10` (translated); for `probe`, it has destination `10.99.0.2` (untouched). The first `probe` attempt sits `[UNREPLIED]`, because the reply never came back through `dockerhost`. Once `client` had a route, the packets crossed unchanged, and `client`'s `tcpdump` would show source address `10.99.0.2`. Docker 27 also lets `client` open connections straight to `10.99.0.2:80` now that the route exists; `curl http://10.99.0.2/` on `client` answers `probe`.
 
 ```quiz
 question: "probe (10.99.0.2) on network direct, with masquerade off, pings client. What does client see?"
@@ -707,7 +713,9 @@ hops:
   - {at: "br-0971908831d8 → shop eth0", values: {Ethernet: "bridge → shop", IPv4 src: "192.168.50.100", IPv4 dst: "10.88.0.4", TCP dst port: "80"}}
 ```
 
-**What you just saw.** The `conntrack` entry's first half is what `client` sent (destination `192.168.50.10:8080`), and its second half is the reply `dockerhost` expects: source `10.88.0.4:80`, destination `192.168.50.100`. So `shop` saw the real client address `192.168.50.100`: only the destination was rewritten, which is why web servers behind published ports can log real client addresses. The `! -i br-0971908831d8` in both rules excludes traffic that starts on the same bridge; containers on `appnet` talk to `shop` directly at `10.88.0.4:80`. The `docker-proxy` listeners are why `curl http://127.0.0.1:8080/` also works on `dockerhost`.
+### What happened
+
+The `conntrack` entry's first half is what `client` sent (destination `192.168.50.10:8080`), and its second half is the reply `dockerhost` expects: source `10.88.0.4:80`, destination `192.168.50.100`. So `shop` saw the real client address `192.168.50.100`: only the destination was rewritten, which is why web servers behind published ports can log real client addresses. The `! -i br-0971908831d8` in both rules excludes traffic that starts on the same bridge; containers on `appnet` talk to `shop` directly at `10.88.0.4:80`. The `docker-proxy` listeners are why `curl http://127.0.0.1:8080/` also works on `dockerhost`.
 
 ```quiz
 question: "client connects to 192.168.50.10:8080, published to shop. Which source address does shop see?"
@@ -867,7 +875,9 @@ hops:
   - {at: "iv → client (ipvlan)", values: {Ethernet src MAC: "aa:c1:ab:80:bc:3f", 802.1Q tag: "VID 60", IPv4 src: "192.168.60.20", ICMP: "Echo reply"}}
 ```
 
-**What you just saw.** `mv`'s `eth0@if17966` names its parent by index: 17966 is `dockerhost`'s `eth1` (the numbers and the MAC address of `eth1` change with every start of the lab). Its MAC `02:42:c0:a8:32:14` is `192.168.50.20` in hexadecimal, a new station on the LAN. `iv`'s `eth0` carries `aa:c1:ab:80:bc:3f`, the same MAC as `dockerhost`'s `eth1`, and its parent is interface 16, the `eth1.60` that Docker created. So `client`'s neighbour table maps two different IP addresses, `192.168.50.10` and `192.168.60.20`, to one MAC. Both containers inherit `eth1`'s Maximum Transmission Unit (MTU) of 9500. And `dockerhost` could not ping `mv` even though `client` could: the parent never delivers its own transmitted frames to a `macvlan` child.
+### What happened
+
+`mv`'s `eth0@if17966` names its parent by index: 17966 is `dockerhost`'s `eth1` (the numbers and the MAC address of `eth1` change with every start of the lab). Its MAC `02:42:c0:a8:32:14` is `192.168.50.20` in hexadecimal, a new station on the LAN. `iv`'s `eth0` carries `aa:c1:ab:80:bc:3f`, the same MAC as `dockerhost`'s `eth1`, and its parent is interface 16, the `eth1.60` that Docker created. So `client`'s neighbour table maps two different IP addresses, `192.168.50.10` and `192.168.60.20`, to one MAC. Both containers inherit `eth1`'s Maximum Transmission Unit (MTU) of 9500. And `dockerhost` could not ping `mv` even though `client` could: the parent never delivers its own transmitted frames to a `macvlan` child.
 
 ```quiz
 question: "In client's neighbour table, which two entries share a MAC address?"
@@ -985,7 +995,9 @@ simulate:
       - {from: dockerhost, to: client, label: "page: dockerhost", color: "#2f9e44"}
 ```
 
-**What you just saw.** `hostweb`'s network namespace is the same inode as `dockerhost`'s own (`4026532771`), while its hostname namespace is its own, which is why its page says `dockerhost`: Docker copied the host's name in. The second container hit `Address in use` on port 80, because there's only one port 80 when you share a stack. `client` reached port 8081 with no DNAT rule, no `conntrack` translation and no `docker-proxy`.
+### What happened
+
+`hostweb`'s network namespace is the same inode as `dockerhost`'s own (`4026532771` in that run; namespace inode numbers change with every start of the lab, which is why Part 1's sample, from another run, shows `dockerhost` at `4026532691`), while its hostname namespace is its own, which is why its page says `dockerhost`: Docker copied the host's name in. The second container hit `Address in use` on port 80, because there's only one port 80 when you share a stack. `client` reached port 8081 with no DNAT rule, no `conntrack` translation and no `docker-proxy`.
 
 Now look at the Docker that runs this lab. Containerlab starts every PYITE node as a Docker container attached to a user-defined bridge network called `clab`, the management network behind every node's `eth0`. These commands run on the PYITE Virtual Machine (VM) itself, not in a lab node: open a shell there (`limactl shell pyite` on macOS and Linux) and run them read-only, changing nothing:
 
@@ -1065,7 +1077,7 @@ labctl check platform-docker
 - [Docker: Macvlan network driver](https://docs.docker.com/engine/network/drivers/macvlan/) and [IPvlan network driver](https://docs.docker.com/engine/network/drivers/ipvlan/): default modes (`bridge`, `l2`), L3 mode drops broadcast and multicast and needs routes upstream, host can't reach its macvlan containers directly (Going deeper).
 - [Linux kernel documentation: IPVLAN driver](https://docs.kernel.org/networking/ipvlan.html): children share the parent's MAC address; when to choose ipvlan over macvlan (Going deeper).
 - [Docker: Networking overview, DNS services](https://docs.docker.com/engine/network/): embedded server at `127.0.0.11`, names and aliases on user-defined networks, forwarding to the host's servers, `--dns` forwarded from the container's namespace (Going deeper).
-- [moby `libnetwork/resolvconf`](https://github.com/moby/moby/tree/master/libnetwork/internal/resolvconf): a sole `127.0.0.53` nameserver means systemd-resolved, so `/run/systemd/resolve/resolv.conf` is read instead (Going deeper).
+- [moby `daemon/libnetwork/internal/resolvconf`](https://github.com/moby/moby/tree/master/daemon/libnetwork/internal/resolvconf): a sole `127.0.0.53` nameserver means systemd-resolved, so `/run/systemd/resolve/resolv.conf` is read instead (Going deeper).
 - [moby v27.5.1 `setup_ip_tables_linux.go`](https://github.com/moby/moby/blob/v27.5.1/libnetwork/drivers/bridge/setup_ip_tables_linux.go): per-bridge FORWARD rules; with the userland proxy disabled, the `--src-type LOCAL -o <bridge> -j MASQUERADE` hairpin rule ([moby issue 45610](https://github.com/moby/moby/issues/45610): `route_localnet=1` on Docker's bridges) (Going deeper).
 - [Docker bridge network driver](https://docs.docker.com/engine/network/drivers/bridge/): default versus user-defined bridges, `enable_ip_masquerade` and the other driver options (Parts 1–3).
 - [Docker packet filtering and firewalls](https://docs.docker.com/engine/network/packet-filtering-firewalls/): the `DOCKER`, `DOCKER-USER` and isolation chains, and direct routing changes in Docker 28 (Parts 2–4).
@@ -1073,5 +1085,5 @@ labctl check platform-docker
 - [Docker macvlan](https://docs.docker.com/engine/network/drivers/macvlan/) and [ipvlan](https://docs.docker.com/engine/network/drivers/ipvlan/) drivers: parents, 802.1Q sub-interfaces and modes (Part 5).
 - [Docker host network driver](https://docs.docker.com/engine/network/drivers/host/): sharing the host's network namespace (Part 6).
 - [Linux kernel macvlan and ipvlan documentation](https://docs.kernel.org/networking/ipvlan.html): how ipvlan selects a child by address and why it shares the parent's MAC (Part 5).
-- [nsenter(1)](https://man7.org/linux/man-pages/man1/nsenter.1.html) and [conntrack(8)](https://man7.org/linux/man-pages/man8/conntrack.8.html): entering container namespaces and reading NAT translations (Parts 1, 3, 4).
+- [nsenter(1)](https://man7.org/linux/man-pages/man1/nsenter.1.html) and [conntrack(8)](https://manpages.debian.org/stable/conntrack/conntrack.8.en.html): entering container namespaces and reading NAT translations (Parts 1, 3, 4).
 - [Containerlab management network](https://containerlab.dev/manual/network/#management-network): the `clab` Docker network behind every node's `eth0` (Part 6).

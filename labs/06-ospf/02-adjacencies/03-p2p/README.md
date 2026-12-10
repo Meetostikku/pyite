@@ -78,7 +78,7 @@ Either way no adjacency formed, and `r2` reached `10.255.0.1` only across the LA
 
 ### Reading `show ip ospf neighbor` and `interface` on point-to-point links
 
-On a point-to-point link, FRR `show ip ospf neighbor` prints **`-`** for the DR/BDR role (for example `ExStart/-` or `Full/-`), and `RXmtL` / `RqstL` / `DBsmL` report how many LSAs sit on the retransmission, request, and database-summary lists. In `show ip ospf interface eth2`, look for `Network Type POINTOPOINT`, `State Point-To-Point`, and `No backup designated router`. On SR Linux, `show network-instance default protocols ospf neighbor` prints lowercase state (`exstart`, `full`) and `show ... ospf interface` confirms `Interface Type: point-to-point`.
+On a point-to-point link, FRR `show ip ospf neighbor` prints **`-`** for the DR/BDR role (for example `ExStart/-` or `Full/-`), and `RXmtL` / `RqstL` / `DBsmL` report how many LSAs sit on the retransmission, request, and database-summary lists. In `show ip ospf interface eth2`, look for `Network Type POINTOPOINT`, `State Point-To-Point`, and `No backup designated router`. On SR Linux, `show network-instance default protocols ospf neighbor` prints lowercase state (`exstart`, `full`) and `show network-instance default protocols ospf interface` shows `PToP` in the `Oper` column (the `detail` view for `ethernet-1/2.0` prints `Oper State : point-to-point` and `IF Type : point-to-point`).
 
 <details class="deeper"><summary>Going deeper: point-to-point over Ethernet, and when it goes wrong</summary>
 

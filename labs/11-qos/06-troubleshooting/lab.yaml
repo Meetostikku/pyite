@@ -1,7 +1,7 @@
 title: "QoS troubleshooting"
 level: expert
 duration: 75
-tags: [qos, troubleshooting, trust-boundary, policing, strict-priority, ets, dscp, tc, frr]
+tags: [qos, troubleshooting, frr]
 summary: Work three tickets on a branch office's quality of service, where every queue and mark looks configured and something still quietly does the wrong thing.
 objectives:
   - Work from a user's symptom to a cause with captures, tc counters and controlled tests
@@ -73,19 +73,19 @@ ipam:
       - {ip: 192.168.2.10, node: server, iface: eth1}
 
 checks:
-  - name: "Task 1: r1 handles the data LAN's traffic as the design says"
+  - name: "Ticket 1: r1 handles the data LAN's traffic as the design says"
     node: r1
     via: sh
     cmd: '{ tc -j filter show dev eth3 ingress | jq -r ".[].options.actions[]?.kind"; nft list ruleset 2>/dev/null | grep -o "dscp set"; } 2>/dev/null'
     regex: 'pedit|dscp set'
     hint: "Follow one backup packet from pc to server. What mark does it carry at each hop, and which queue does it meet before that changes?"
-  - name: "Task 2: a call from phone loses under 2% of its packets"
+  - name: "Ticket 2: a call from phone loses under 2% of its packets"
     node: phone
     via: sh
     cmd: 'iperf3 -u -c 192.168.2.10 -p 5203 -b 100k -l 200 -t 4 -J | jq ".end.sum.lost_percent < 2"'
     contains: "true"
     hint: "Run A call from phone with nothing else running, then compare the call's rate with r1's counters for the class it travels in."
-  - name: "Task 3: a best-effort transfer still moves while 5 Mbit/s of video runs"
+  - name: "Ticket 3: a best-effort transfer still moves while 5 Mbit/s of video runs"
     node: cam
     via: sh
     cmd: 'iperf3 -u -c 192.168.2.10 -p 5202 -b 5M -t 8 --dscp AF41 >/dev/null 2>&1 & sleep 1; timeout 6 iperf3 -c 192.168.2.10 -t 4 -b 10M -J | jq ".end.sum_received.bytes"; wait'

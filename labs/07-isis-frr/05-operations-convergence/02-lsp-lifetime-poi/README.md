@@ -182,7 +182,7 @@ ios-xe:
     router isis core
      max-lsp-lifetime 3600
      lsp-refresh-interval 1800
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/iri-cr-book/iri-m1.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-cr-book/irs-l1.html
 eos:
   cmd: |
     router isis core

@@ -262,7 +262,7 @@ tables:
       - [state, inactive]
       - [pager, "0 lines"]
 simulate:
-  - caption: "03:46:18. r3 shuts the session and sends r1 a NOTIFICATION (Cease, administrative shutdown)."
+  - caption: "03:46:18. r3 shuts the session and sends r1 a NOTIFICATION: Cease, subcode Hard Reset, with the reason, administrative shutdown, inside."
     send:
       - {from: r3, to: r1, label: "NOTIFICATION Cease", color: "#c92a2a"}
     ports: {r1:eth2: {text: "BGP down", tone: bad}}
@@ -353,7 +353,9 @@ BGPPeerDown  2026-12-07 03:46:44 UTC  r1 has no BGP session to 10.255.0.3  activ
 
 ### What happened
 
-The shutdown went in at 03:46:18. `r3` sent `r1` a BGP NOTIFICATION (Cease, administrative shutdown) and `r1` dropped the session (`Active`: it keeps trying to reconnect). The next scrape of `r1`'s exporter saw `frr_bgp_peer_up{peer="10.255.0.3"} 0`, and the next rule evaluation made the alert **pending** at 03:46:24. It stayed pending for the 20 seconds of `for:`, turned **firing** at 03:46:44 (Alertmanager's "Starts At"), and after `group_wait` (5 s) Alertmanager posted it: the pager logged it at 03:46:49, 31 seconds after the fault. The message carries every label of the series, so it names the router and the peer, and the `summary` annotation filled its `{{ $labels.… }}` placeholders. Note who raised it: `r1`, the router that *lost* the session, through the only exporter you run. `r2` lost nothing, and nobody scrapes `r3`'s FRR.
+The shutdown went in at 03:46:18. `r3` sent `r1` a BGP NOTIFICATION and `r1` dropped the session (`Active`: it keeps trying to reconnect). The next scrape of `r1`'s exporter saw `frr_bgp_peer_up{peer="10.255.0.3"} 0`, and the next rule evaluation made the alert **pending** at 03:46:24. It stayed pending for the 20 seconds of `for:`, turned **firing** at 03:46:44 (Alertmanager's "Starts At"), and after `group_wait` (5 s) Alertmanager posted it: the pager logged it at 03:46:49, 31 seconds after the fault. The message carries every label of the series, so it names the router and the peer, and the `summary` annotation filled its `{{ $labels.… }}` placeholders. Note who raised it: `r1`, the router that *lost* the session, through the only exporter you run. `r2` lost nothing, and nobody scrapes `r3`'s FRR.
+
+The NOTIFICATION itself, captured on `r1`, is 23 bytes: the 19-byte BGP header, then `06 09 06 02`. Code `6` is Cease and subcode `9` is **Hard Reset** (Request for Comments, RFC, 8538 §3.1); the data carries the real reason, Cease subcode `2`, Administrative Shutdown. Hard Reset tells a peer that supports graceful restart not to keep the routes as stale, and RFC 8538 §5.1 suggests it for an administrative shutdown. That is why `r1` prints `Cease/Administrative Shutdown/Hard Reset`.
 
 ```quiz
 question: "The fault happened at 03:46:18 and the pager logged at 03:46:49. Which delays add up to those 31 seconds?"
@@ -554,4 +556,6 @@ labctl check auto-observability-alerts
 - [Alertmanager: configuration](https://prometheus.io/docs/alerting/latest/configuration/): route, `group_by`, `group_wait`, `group_interval`, `repeat_interval`, webhook receiver and `send_resolved` (Task 1, Part 3)
 - [Prometheus: alerting best practices](https://prometheus.io/docs/practices/alerting/): alert on symptoms, avoid flapping pages (Concepts)
 - [RFC 4271 §6.7](https://www.rfc-editor.org/rfc/rfc4271#section-6.7) and [RFC 4486](https://www.rfc-editor.org/rfc/rfc4486): the Cease NOTIFICATION and its administrative shutdown subcode (Part 2)
+- [RFC 8538 §3.1, §5.1, §8](https://www.rfc-editor.org/rfc/rfc8538): the Hard Reset Cease subcode (9), its data carrying the inner code and subcode, and the suggestion to use it for administrative shutdown (Part 2)
+- Live capture from this lab (FRR 10.4, Dec 2026): `r3`'s NOTIFICATION on `r1`, `03 06 09 06 02` after the marker and length (Part 2)
 - [FRR: BGP](https://docs.frrouting.org/en/latest/bgp.html): `neighbor … shutdown` (Task 2)

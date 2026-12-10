@@ -137,7 +137,9 @@ live: {link: "isp:eth4", filter: "udp port 51820", label: "WireGuard", color: "#
 
 ### What happened
 
-The first authenticated packet from `192.0.2.6:33861` moved the laptop's endpoint on `hq`; no handshake was needed, so `latest-handshakes` kept its old timestamp (seconds since 1970). The port stayed 33861 because the laptop's `wg0` socket keeps its port; only the address changed, because routing picked a different egress interface. The pings never failed. Had there been a Network Address Translation (NAT) in front of the hotspot, the port `hq` saw could have changed too, and `hq` would have followed that just the same.
+The first authenticated packet from `192.0.2.6:33861` moved the laptop's endpoint on `hq`; no handshake was needed, so the move itself didn't change `latest-handshakes` (seconds since 1970). The port stayed 33861 because the laptop's `wg0` socket keeps its port; only the address changed, because routing picked a different egress interface. The pings never failed. Had there been a Network Address Translation (NAT) in front of the hotspot, the port `hq` saw could have changed too, and `hq` would have followed that just the same.
+
+The timestamp still moves on its own: the laptop's keepalives keep the session in use, so it renews the keys about every two minutes (`REKEY_AFTER_TIME`, 120 s: each keepalive is an empty data packet, and sending one runs the Linux driver's `keep_key_fresh()` check). In a test run it advanced every 125 to 135 seconds. If yours changed, check whether that happened at the moment of the move or on the two-minute rhythm.
 
 Leave the laptop on the hotspot until you have run the checks under **Verify**: they look for it there. Then bring the Wi-Fi back (`labctl link wan-wireguard-roaming isp:eth3 up`, or `ip link set eth1 up` on the laptop) and, within one keepalive interval, `hq` shows the endpoint back at `192.0.2.2:33861`.
 
@@ -150,7 +152,7 @@ choices:
     correct: true
     why: "WireGuard updates a peer's endpoint from the source of each packet that authenticates."
   - text: "A new handshake with a new key"
-    why: "latest-handshakes kept its old timestamp: the session continued unchanged."
+    why: "The move caused no handshake: the session continued with the same keys, and only the regular two-minute rekey changes latest-handshakes."
   - text: "A configuration change on hq with the new endpoint"
     why: "Nothing changed on hq; roaming is automatic."
 ```
@@ -185,6 +187,7 @@ labctl check wan-wireguard-roaming
 ## Reference
 
 - [WireGuard whitepaper §2.1](https://www.wireguard.com/papers/wireguard.pdf): built-in roaming and endpoint updates
+- [Linux drivers/net/wireguard/send.c](https://github.com/torvalds/linux/blob/v6.8/drivers/net/wireguard/send.c): `wg_packet_send_keepalive()` and `keep_key_fresh()`, the rekey check every sent data packet, keepalives included, passes through
 - [WireGuard: Quick start](https://www.wireguard.com/quickstart/): persistent keepalive and NAT
 - [Linux WireGuard source: drivers/net/wireguard/receive.c, socket.c](https://github.com/torvalds/linux/tree/v6.8/drivers/net/wireguard): order of checks before the endpoint update, source caching
 - [RFC 4555](https://www.rfc-editor.org/rfc/rfc4555): MOBIKE, IPsec's way of handling the same problem

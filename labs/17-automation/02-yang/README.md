@@ -41,7 +41,45 @@ Every value in the tree has an unambiguous **path** from the root, with brackets
 
 RFC 7951 (*JSON Encoding of Data Modeled with YANG*) defines the exact mechanical mapping from that YANG tree into JSON. Each container becomes a JSON object (`"ipv4": { ... }`), each list becomes a JSON array of objects (`"address": [ { "ip-prefix": "10.0.1.0/31" } ]`) even when it holds a single entry, and each leaf becomes a key-value pair typed by the schema.
 
-One RFC 7951 rule catches almost every newcomer off guard: 64-bit integers (`int64` and `uint64`, used for high-speed packet and byte counters) are encoded as **JSON strings** such as `"in-packets": "6"` (RFC 7951 §6.1). Standard JavaScript parsers store JSON numbers as Institute of Electrical and Electronics Engineers (IEEE) 754 double-precision floats, which lose exact integer precision above $2^{53} - 1$; quoting 64-bit counters keeps every bit intact across languages.
+One RFC 7951 rule catches almost every newcomer off guard: 64-bit integers (`int64` and `uint64`, used for high-speed packet and byte counters) and `decimal64` values are encoded as **JSON strings** such as `"in-packets": "6"` (RFC 7951 §6.1). Standard JavaScript parsers store JSON numbers as Institute of Electrical and Electronics Engineers (IEEE) 754 double-precision floats, which lose exact integer precision above $2^{53} - 1$; quoting 64-bit counters keeps every bit intact across languages.
+
+<details class="deeper"><summary>Going deeper: from YANG text to JSON, rule by rule</summary>
+
+A YANG module is plain text. A list of addresses keyed by prefix, written the way RFC 7950 §7.8
+shows lists, looks like this (a simplified sketch for teaching, not SR Linux's own module text):
+
+```text
+list address {
+  key "ip-prefix";
+  leaf ip-prefix { type string; }
+  leaf primary   { type empty; }
+}
+```
+
+RFC 7951 then fixes how each piece of an instance is written in JSON, type by type (the leaf names
+in the examples are illustrations, not all from this lab's models):
+
+| YANG | JSON | Example | RFC 7951 |
+|---|---|---|---|
+| `list` | an array of objects, even with one entry | `"address": [ {"ip-prefix": "10.0.1.0/31"} ]` | §5.4 |
+| `uint32` and smaller integers | a JSON number | `"index": 0` | §6.1 |
+| `int64`, `uint64`, `decimal64` | a JSON *string* | `"in-packets": "6"` | §6.1 |
+| `enumeration` | a string holding the enum's name | `"admin-state": "enable"` | §6.4 |
+| `boolean` | the literal `true` or `false` | `"enabled": true` | §6.3 |
+| `empty` (a flag with no value) | `[null]`, an array holding one null | `"primary": [null]` | §6.9 |
+
+The odd `[null]` exists because many languages treat a member whose value is `null` as absent; an
+array with one null survives the round trip (RFC 7951 §6.9).
+
+**Names carry their module, sometimes.** A JSON member name is either simple (`ipv4`) or prefixed
+with the name of the module that defines it (`srl_nokia-interfaces:interface`). The prefix is
+required for every member of a top-level object, and wherever a node comes from a different module
+than its parent, as when one module **augments** (adds nodes to) another's tree (RFC 7951 §4).
+Inside one module, the simple form is required. The `as json` output in Part 1 starts at the
+interface entry rather than at the root, and its names are all simple. Code that sends JSON to a
+router as a whole document, from the root, has to apply the prefix rule itself.
+
+</details>
 
 ```mermaid
 flowchart TD
@@ -58,7 +96,7 @@ flowchart TD
 YANG also encodes validation rules that act like database foreign keys before any change touches forwarding:
 
 - **`leafref`** (RFC 7950 §9.9): requires a leaf's value to point to an entry that actually exists elsewhere in the tree. Binding `ethernet-1/2.0` to `network-instance default` only validates if `ethernet-1/2` and its `subinterface 0` exist in the candidate.
-- **`must`** (RFC 7950 §7.5.3): enforces cross-field logic via XPath expressions, such as refusing overlapping subnets on two subinterfaces.
+- **`must`** (RFC 7950 §7.5.3): enforces cross-field logic via XPath expressions. RFC 7950's own example (§7.5.4.3) refuses an interface whose type is `ethernet` unless its MTU (maximum transmission unit) is 1500: `must 'ifType != "ethernet" or ifMTU = 1500'`.
 - **`when`** (RFC 7950 §7.21.5): makes a branch valid only when another leaf has a specific value (for example, Virtual LAN (VLAN) tagging leaves).
 
 ### NMDA datastores and atomic transactions
@@ -67,7 +105,7 @@ RFC 8342 defines the Network Management Datastore Architecture (NMDA), separatin
 
 - **`candidate`** (RFC 8342 §5.1.2): a private or shared draft where you stage additions and deletions without affecting forwarding.
 - **`running`** (RFC 8342 §5.1.3): the active configuration the router has accepted.
-- **`intended`** (RFC 8342 §5.1.4): the running configuration after system expansion (such as templates applied or inactive nodes removed); SR Linux folds this into `running` and `state`.
+- **`intended`** (RFC 8342 §5.1.4): the running configuration after system expansion (such as templates applied or inactive nodes removed). This lab reads only `candidate`, `running` and `state`.
 - **`operational` / `state`** (RFC 8342 §5.3): a read-only tree combining applied configuration with live hardware and protocol state (link status, counters, learned neighbors, routes).
 
 ```mermaid
@@ -292,7 +330,7 @@ Read those fields together:
 
 - `admin-state: "disable"` is the applied configuration from `running`.
 - `oper-state: "down"` is the live operational truth, and `oper-down-reason: "port-admin-disabled"` tells an operator or script *why* it is down (as opposed to a lost signal or a missing transceiver).
-- `in-discarded-packets` counts frames arriving from `r2` that `r1` drops while the port is administratively disabled, while `out-packets` stays `"0"` because `r1` transmits nothing.
+- `in-discarded-packets` counts frames arriving from `r2` that `r1` drops while the port is administratively disabled, while `out-packets` stays `"0"` because `r1` transmits nothing. Both are cumulative since the port came up, so your numbers will differ: `6` and `5` in one deploy, `8` and `7` (5 broadcast and 3 multicast frames from `r2`) in another, half a minute after start.
 
 <details class="deeper"><summary>Going deeper: how oper-state is decided, and the standard's richer states</summary>
 
@@ -592,6 +630,8 @@ labctl check auto-yang
 
 - [RFC 7950 §7.5–7.8, §7.5.3, §7.6.1, §7.21.1, §7.21.5, §9.9](https://www.rfc-editor.org/rfc/rfc7950): YANG 1.1 `container`, `leaf`, `leaf-list`, `list`, `key`, `must`, `config`, `when`, and `leafref` definitions (Concepts, Parts 1–3).
 - [RFC 7951 §6.1](https://www.rfc-editor.org/rfc/rfc7951#section-6.1): JSON encoding of 64-bit integer leaves as strings (Part 1).
+- [RFC 7951 §4, §5.4, §6.3, §6.4 and §6.9](https://www.rfc-editor.org/rfc/rfc7951#section-4): module-qualified member names, lists as arrays, booleans, enumerations, `empty` as `[null]` (Concepts fold)
+- [RFC 7950 §7.8](https://www.rfc-editor.org/rfc/rfc7950#section-7.8): the `list` statement and its `key` (Concepts fold)
 - [RFC 8343 §5](https://www.rfc-editor.org/rfc/rfc8343#section-5): `oper-status` values of the IETF interface model (Part 2).
 - [RFC 6243 §3](https://www.rfc-editor.org/rfc/rfc6243#section-3): with-defaults retrieval modes (Part 1).
 - [OpenConfig interfaces model, `oper-status`](https://github.com/openconfig/public/blob/master/release/models/interfaces/openconfig-interfaces.yang): the same seven operational states as RFC 8343 (Part 2).

@@ -177,7 +177,7 @@ sysctl -w net.ipv4.fib_multipath_hash_policy=1
 ```vendors
 ios-xe:
   cmd: ip cef load-sharing algorithm include-ports source destination
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/ipswitch_cef/command/isw-cef-cr-book/isw-cef-cr-book_chapter_01.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/ipswitch/command/isw-cr-book/isw-i1.html
 ```
 
 Re-run **Two elephant flows, 8 Mbit/s each (6 s)** in **Tests** and inspect **leaf1 spine uplink byte counters**.
@@ -322,7 +322,7 @@ ios-xe:
      bgp bestpath as-path multipath-relax
      address-family ipv4 unicast
       maximum-paths 4
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/configuration/xe-16-9/irg-xe-16-9-book/irg-neighbor-options.html
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-neighbor-0.html
 eos:
   cmd: |
     router bgp 65001
@@ -557,7 +557,7 @@ labctl check ai-ecmp-elephant-flows
 - [RFC 7938 §6.2](https://www.rfc-editor.org/rfc/rfc7938#section-6.2): BGP ECMP over multiple ASNs, "multipath relax" (Part 2)
 - [Linux Kernel IP Sysctl Documentation](https://www.kernel.org/doc/html/latest/networking/ip-sysctl.html): `fib_multipath_hash_policy`, `fib_multipath_hash_fields` and `fib_multipath_hash_seed` (Part 1)
 - [FRRouting BGP documentation](https://docs.frrouting.org/en/latest/bgp.html): `maximum-paths` and `bgp bestpath as-path multipath-relax` (Part 2)
-- [Cisco IOS-XE CEF Command Reference](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/ipswitch_cef/command/isw-cef-cr-book/isw-cef-cr-book_chapter_01.html): `ip cef load-sharing algorithm` (Part 1)
+- [Cisco IOS-XE CEF Command Reference](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/ipswitch/command/isw-cr-book/isw-i1.html): `ip cef load-sharing algorithm` (Part 1)
 - [Cisco IOS-XE BGP Command Reference](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html): `show bgp ipv4 unicast` (Part 2)
 - [Juniper Junos Route Command Reference](https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route.html): `show route` (Part 2)
 - [Arista EOS BGP User Manual](https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp): `maximum-paths` and `multipath-relax` (Part 2)

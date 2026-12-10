@@ -34,8 +34,5 @@ charon {
 CONF
 pgrep -x charon >/dev/null || (setsid /usr/lib/strongswan/charon >/dev/null 2>&1 &)
 for i in 1 2 3 4 5 6 7 8 9 10; do [ -S /var/run/charon.vici ] && break; sleep 0.5; done
-# nhrpd is not in the image's daemon list, so start it here, then hand it its part of the
-# startup config (the gre1 stanza) by applying frr.conf again
-pgrep -x nhrpd >/dev/null || /usr/lib/frr/nhrpd -d -A 127.0.0.1
-for i in 1 2 3 4 5 6 7 8 9 10; do [ -S /var/run/frr/nhrpd.vty ] && break; sleep 0.5; done
-vtysh -f /etc/frr/frr.conf >/dev/null 2>&1
+# nhrpd itself is started by FRR with the other daemons: labctl turns it on for any router whose
+# config has nhrp lines (core.FRR_DAEMONS, #94), and FRR hands it the gre1 stanza from frr.conf

@@ -253,6 +253,85 @@ The DF Election Extended Community (RFC 8584 §2.2) on the Type 4 route carries 
 
 </details>
 
+### Modulo by hand, and where it goes wrong
+
+Modulo is easy to compute yourself, which is the best way to see its two weaknesses. Each leaf sorts
+the candidates by VTEP address and numbers them from 0; the DF for a VNI is the candidate whose
+number is the VNI modulo N, the number of candidates.
+
+**Uneven VNIs.** On `es-h1` there are two candidates: `leaf1` (`10.255.0.11`) is 0 and `leaf2`
+(`10.255.0.12`) is 1. If the segment carries VNIs 10100, 10200 and 10300, every one of them is even,
+so every VNI mod 2 is 0 and `leaf1` is DF for all three; `leaf2` never forwards a broadcast. RFC
+8584 §1.3.1 lists exactly this as the first problem with modulo: when the tags are all even, or all
+odd, one of two Provider Edge routers (PEs, leaves here) is DF for every VLAN.
+
+**Needless moves.** Now picture a segment on three leaves, `10.255.0.11`, `.12` and `.13`, numbered
+0, 1 and 2, carrying VNIs 10100, 10101 and 10102. Modulo 3 gives 2, 0 and 1: one VNI each. If `.13`
+fails, N drops to 2 and the results become 10100 mod 2 = 0, 10101 mod 2 = 1, 10102 mod 2 = 0. VNI
+10100 had to move, since its DF died, but 10101 and 10102 also swap leaves although both their DFs
+are still up. Every move is a short gap in broadcast delivery while the DF Wait timer runs. That is
+RFC 8584 §1.3.1's third problem, and the reason HRW exists.
+
+```show
+title: Modulo election on three leaves, before and after one fails
+text: Step through the DF for three VNIs on a segment multihomed to three leaves, then remove one leaf.
+simplifies: "A stage of its own: a segment on three leaves, not the lesson's lab. Only the DF result per VNI is shown; the DF Wait timer is left out."
+stage:
+  nodes:
+    srv: {at: [380, 250], kind: host, label: multihomed server}
+    l1: {at: [130, 70], kind: router, label: "leaf 10.255.0.11"}
+    l2: {at: [380, 70], kind: router, label: "leaf 10.255.0.12"}
+    l3: {at: [630, 70], kind: router, label: "leaf 10.255.0.13"}
+  links: [srv-l1, srv-l2, srv-l3]
+tables:
+  "DF per VNI":
+    columns: [VNI, "N = 3", "N = 2 (.13 gone)"]
+    rows: []
+simulate:
+  - caption: The three leaves sort their VTEP addresses and number themselves 0, 1 and 2. N = 3.
+    ports: {l1:srv: {text: "index 0", tone: info}, l2:srv: {text: "index 1", tone: info}, l3:srv: {text: "index 2", tone: info}}
+  - caption: 10100 mod 3 = 2, 10101 mod 3 = 0, 10102 mod 3 = 1. Each leaf is DF for one VNI.
+    tables: {"DF per VNI": {set: [["10100", ".13", "-"], ["10101", ".11", "-"], ["10102", ".12", "-"]]}}
+  - caption: Leaf .13 fails and its Type 4 route is withdrawn. The two survivors renumber, 0 and 1, and N = 2.
+    ports: {l3:srv: {text: failed, tone: warn}}
+  - caption: 10100 mod 2 = 0, 10101 mod 2 = 1, 10102 mod 2 = 0. VNI 10100 had to move, but 10101 and 10102 swap leaves too, though both their DFs are still up.
+    tables: {"DF per VNI": {set: [["10100", ".13", ".11"], ["10101", ".11", ".12 (moved)"], ["10102", ".12", ".11 (moved)"]]}}
+```
+
+```quiz
+question: "Two leaves share a segment that carries VNIs 10100, 10200 and 10300. With modulo election, which leaf is DF?"
+choices:
+  - text: "The leaf with the lower VTEP address, for all three: every VNI is even, so VNI mod 2 is always 0"
+    correct: true
+    why: "RFC 8584 §1.3.1 names this case: with all-even tags, one of two PEs is DF for every VLAN."
+  - text: "Each leaf for some of them, spread evenly"
+    why: "Modulo spreads evenly only when the VNIs themselves are spread over the remainders."
+  - text: "Both, for redundancy"
+    why: "Exactly one DF per VNI per segment; two would duplicate every broadcast."
+```
+
+<details class="deeper"><summary>Going deeper: the HRW weight, step by step</summary>
+
+HRW gives every candidate a pseudorandom **weight** for each Ethernet Tag and picks the highest. RFC
+8584 §3.2 specifies the function so that every PE computes the same answer:
+
+1. Concatenate the 4-byte Ethernet Tag V (the VNI, for VXLAN) and the 10-byte ESI, in network byte
+   order: 14 bytes.
+2. Take their CRC-32 and drop the most significant bit: a 31-bit digest D(V, Es).
+3. For each candidate's IP address Si (only its low-order 31 bits matter), compute
+   `Wrand = (1103515245 × ((1103515245 × Si + 12345) XOR D) + 12345) mod 2^31`, where `XOR` is
+   bitwise exclusive or.
+4. The highest weight is the DF; ties go to the numerically lowest address. The second highest is the
+   Backup DF, the leaf that takes over if the DF fails.
+
+Two properties follow. A leaf's weight for a VNI doesn't depend on which other leaves exist, so when a
+leaf that was neither DF nor Backup DF for a VNI fails, nothing moves for that VNI; when the DF fails, the
+Backup DF, already known, takes over. And because the ESI is part of the digest, two segments on the same
+pair of leaves don't end up with the same DF for the same VLANs (RFC 8584 §3.2). The algorithm also
+works when some PEs have IPv4 and others IPv6 addresses, which modulo's ordered list can't handle.
+
+</details>
+
 ```show
 title: One copy for h1, chosen by DF election
 text: h2 on leaf3 sends an ARP broadcast in VNI 10010.
@@ -590,3 +669,5 @@ every MAC on the segment at once, which is mass withdraw.
 - [Linux kernel documentation: bonding](https://docs.kernel.org/networking/bonding.html): `802.3ad` mode, `ad_select`, `lacp_rate`
 - [Linux `include/uapi/linux/if_bonding.h`](https://github.com/torvalds/linux/blob/master/include/uapi/linux/if_bonding.h): `LACP_STATE_*` flag bits; [`include/net/bond_3ad.h`](https://github.com/torvalds/linux/blob/master/include/net/bond_3ad.h): the 110-byte `lacpdu` structure
 - [RFC 7432 §7.1](https://www.rfc-editor.org/rfc/rfc7432#section-7.1): BGP MPLS-Based Ethernet VPN, Ethernet Auto-discovery route
+- [RFC 8584 §1.3.1](https://www.rfc-editor.org/rfc/rfc8584#section-1.3.1): modulo's problems: all-even or all-odd tags give one PE every VLAN; a PE failure recomputes the DF for every VLAN (Modulo by hand)
+- [RFC 8584 §3.2](https://www.rfc-editor.org/rfc/rfc8584#section-3.2): the HRW weight function (CRC-32 digest of Ethernet Tag and ESI, Wrand), lowest-address tie-break, Backup DF, mixed IPv4 and IPv6 PEs

@@ -374,6 +374,147 @@ choices:
     why: "TTL has nothing to do with queuing priority; it is purely an anti-spoofing check here."
 ```
 
+## Explore: break r1–r2 and measure it
+
+### Change one thing, run, compare
+
+You enabled BFD by hand. Now measure what it buys. Open the **Viewer** and its **Experiments** tab. Along
+the top is a strip of levers for this lab:
+
+| Lever | What it sets | The commands it types |
+|---|---|---|
+| **Failure** | What breaks a second into the run: `r1–r2` *goes silent* (every frame dropped, both interfaces stay up, as when a switch or optical box in the middle fails), or the cable is pulled (both interfaces go down) | nothing: the run puts it in and repairs it |
+| **BFD on r1–r2–r4** | Task 1's BFD for OSPF, on or off | `r1`: the `bfd` profile `north` and, under `interface eth2`, `ip ospf bfd`, `ip ospf bfd profile north`; `r2`, `r4`: `ip ospf bfd` (or the `no` forms) |
+| **Hello / dead on r1–r2** | OSPF's own timers on both ends of `r1–r2`: 10 s / 40 s (the default), 3 s / 12 s or 1 s / 4 s | `r1` (`interface eth2`) and `r2` (`interface eth1`): `ip ospf hello-interval 1`, `ip ospf dead-interval 4` (or the `no` forms) |
+
+**▶ Run** sets the levers, waits until the `r1–r2` adjacency and its BFD session are up again, then
+starts a probe: `h1` pings `h2` about 100 times a second. A second later the failure goes in, and the run
+follows OSPF until traffic is back, then repairs the link. **Commands run** shows every line it typed.
+**Reset** puts back Task 1's design: BFD on, 10 s / 40 s.
+
+A run gives four tiles: **Downtime** (from the last answer before the gap to the first one after it),
+**Detected in** (from the failure to the first router declaring its neighbour down), **Flooded to all**
+(from the first copy of the new Router-LSA on any link to the last router receiving it, matched by its
+sequence number) and **Probes lost**. Under them is a verdict in plain words (open **Why**).
+
+Then comes the **event strip**: one lane for the probe and one per router, on a time axis that grows by tens (1 ms,
+10 ms, 100 ms, 1 s, 10 s) so a 1 ms flood and a 40 s timer fit on one line. ■ is an adjacency going down,
+▲ a new LSA sent, ● a router receiving it, Σ an SPF run, ➜ a route changing, ✔ traffic back. The list
+under the strip gives each event's time and where it was measured: each router's FRR log, SPF counters
+and routes, and the recorder's captures on every link. **▶ Replay** walks through them in order.
+**Pin this run** keeps a run: the next one is drawn grey under it, and every tile says "pinned: …".
+
+```show
+title: BFD against the dead interval, on a silent failure
+text: "Simulated, with the numbers of one measured run of each kind below: r1–r2 stops carrying frames while both interfaces stay up."
+start:
+  ports:
+    r1:eth2: {text: "BFD up", tone: ok}
+    r2:eth1: {text: "BFD up", tone: ok}
+tables:
+  "Runs":
+    columns: [run, detected in, downtime, probes lost]
+    rows:
+      - [BFD on, "–", "–", "–"]
+      - [BFD off, "–", "–", "–"]
+simulate:
+  - caption: h1's probe crosses the north path, r1–r2–r4. BFD packets cross r1–r2 every 300 ms in each direction, and OSPF Hellos every 10 seconds.
+    send:
+      - {path: [h1, r1, r2, r4, h2], label: "probe", color: "#e8590c"}
+      - {from: r1, to: r2, label: "BFD Up", pdu: {proto: BFD Control, State: Up, Desired Min TX: 300 ms, Required Min RX: 300 ms, Detect Mult: 3}, tag: [State, Desired Min TX], color: "#1c7ed6", at: 0.3}
+      - {from: r2, to: r1, label: "BFD Up", pdu: {proto: BFD Control, State: Up, Desired Min TX: 300 ms, Required Min RX: 300 ms, Detect Mult: 3}, tag: [State, Desired Min TX], color: "#1c7ed6", at: 0.6}
+  - caption: Something between r1 and r2 starts dropping every frame. Both interfaces stay up, so neither router is told; the probe's packets are lost.
+    links: {r1:eth2: blocked}
+    send:
+      - {path: [h1, r1, r2], label: "probe", color: "#e8590c", drop: "silent link"}
+      - {from: r2, to: r1, label: "BFD Up", pdu: {proto: BFD Control, State: Up, Desired Min TX: 300 ms, Detect Mult: 3}, tag: [State], color: "#1c7ed6", at: 0.4, drop: "silent link"}
+  - caption: Three BFD packets in a row never arrive. BFD declares the session down and tells OSPF at once, which deletes the neighbour. In this run r2 logged it 0.66 s after the failure.
+    ports: {r1:eth2: {text: "BFD down", tone: bad}, r2:eth1: {text: "BFD down", tone: bad}}
+    tables: {"Runs": {set: [[BFD on, "0.66 s", "…", "…"]]}}
+  - caption: r2 floods a new Router-LSA without the r1–r2 link. r4, r3 and r1 all have it within 0.5 ms.
+    send:
+      - {from: r2, to: r4, label: "LSU r2", pdu: {proto: OSPF LS Update, LSA: Router-LSA 10.255.0.2, Adv Router: 10.255.0.2, Removed: r1 link}, tag: [LSA, Removed], color: "#1c7ed6"}
+      - {from: r4, to: r3, label: "LSU r2", pdu: {proto: OSPF LS Update, LSA: Router-LSA 10.255.0.2, Adv Router: 10.255.0.2, Removed: r1 link}, tag: [LSA, Removed], color: "#1c7ed6", at: 0.4}
+      - {from: r3, to: r1, label: "LSU r2", pdu: {proto: OSPF LS Update, LSA: Router-LSA 10.255.0.2, Adv Router: 10.255.0.2, Removed: r1 link}, tag: [LSA, Removed], color: "#1c7ed6", at: 0.8}
+  - caption: The routers run SPF and move to the south path; r1, r4 and r2 change their routes about 11 ms after the flood. Traffic is back 0.68 s after the failure.
+    send:
+      - {path: [h1, r1, r3, r4, h2], label: "probe", color: "#2b8a3e"}
+    tables: {"Runs": {set: [[BFD on, "0.66 s", "0.68 s", "54"]]}}
+  - caption: BFD off. Now only the Hellos can tell. r2 waits its whole 40 s dead interval from the last Hello it heard, 30.5 s after the failure in this run, and only then floods and reroutes.
+    ports: {r1:eth2: {text: "dead 40 s", tone: warn}, r2:eth1: {text: "dead 40 s", tone: warn}}
+    tables: {"Runs": {set: [[BFD off, "30.5 s", "30.6 s", "2,280"]]}}
+```
+
+**Predict:** with BFD off, how long will traffic be lost on a silent failure? And when the cable is
+pulled instead, does BFD matter at all?
+
+1. **Reset**, then **▶ Run**: the finished design on a silent failure. **Pin this run**.
+2. **BFD on r1–r2–r4** Off, **▶ Run**. (It takes about 40 seconds.)
+3. Still with BFD off, **Hello / dead on r1–r2** 1 s / 4 s, **▶ Run**.
+4. **BFD** On, **Hello / dead** 10 s / 40 s, **Failure** Pull the r1–r2 cable, **▶ Run**.
+
+Pick any earlier run from the list to read it again, and pin a different one to compare against.
+**Reset** when you're done, so the checks see the finished design.
+
+### What happened
+
+Each row below is several runs on the PYITE virtual machine (the last column says how many), given as
+the lowest and highest value measured. Yours will land somewhere near them, not on them.
+
+| Run | Levers | Detected in | Flooded to all | Downtime | Probes lost | Runs |
+|---|---|---|---|---|---|---|
+| 1 | Silent, BFD on, 10 s / 40 s | 0.66–0.76 s (BFD) | 0.4–1.0 ms | 0.68–0.78 s | 54–64 | 6 |
+| 2 | Silent, BFD off | 30.5–36.6 s (dead interval, `r2`) | 0.4–2.2 ms | 30.6–36.6 s | 2,280–2,839 | 4 |
+| 3 | Silent, BFD off, 1 s / 4 s | 3.07–3.97 s (dead interval) | 0.3–1.5 ms | 3.09–4.00 s | 233–351 | 6 |
+| 4 | Cable pulled, BFD on | 2.9–30 ms (interface down, `r1`) | 0.2–0.6 ms | 23–145 ms | 1–12 | 6 |
+
+Run 1 against run 2 is this lab in one line: BFD noticed the failure in under 0.8 s; without it the dead
+interval took over 30 s. The dead interval counts from the last Hello heard, so it ran out 30.5 to 36.6 s
+after the failure, not 40: the last Hello had come 3 to 10 s before it.
+
+BFD itself took 0.66 to 0.76 s, less than Task 1's `300 ms × 3 = 900 ms`. That is because the 900 ms
+also count from the last packet heard, and the last BFD packet arrived up to 300 ms before the failure.
+Here both ends of `r1–r2` run `bfdd` at 300 ms, so either side may notice first: `r1` in some runs,
+`r2` in others. After that everything was quick: the flood took about a millisecond, the routes moved
+about 10 ms later, and traffic was back within 20 ms of detection.
+
+Run 3 shows the other way to detect faster: 1 s Hellos and a 4 s dead interval cut detection to
+between 3 and 4 s (3.07 to 3.97 s in six runs: the 4 s less the time since the last Hello, which can be anything up to a second). It costs a Hello every
+second on every link, handled by the routing process itself, which is why the Concepts call fast Hellos
+risky.
+
+Run 4 is the cable pull. Both interfaces lost carrier, so `r1` knew in a few milliseconds whatever BFD
+was doing, and in five of six runs traffic was lost for 23 to 36 ms, one or two probes. In one run `r1` saw its interface go down only 30 ms after the cut and its route moved at 168 ms, so that run lost 145 ms (12 probes). FRR runs its first SPF without
+waiting (`show ip ospf` reports `Initial SPF scheduling delay 0 millisec(s)`), so there was little left
+to wait for. The next lab looks at those waits.
+
+In every run the flood took a couple of milliseconds at most. Detection is what BFD changes; flooding was
+never the slow part.
+
+```quiz
+question: "Task 1 sets 300 ms × 3 = 900 ms, yet BFD noticed the silent failure in 0.66 to 0.76 s. Why less than 900 ms?"
+choices:
+  - text: "The 900 ms count from the last BFD packet heard, which arrived up to 300 ms before the failure"
+    correct: true
+    why: "Detection is three missed intervals after the last packet received, so it lands between 600 and 900 ms after the failure itself."
+  - text: "bfdd runs faster than the profile asks"
+    why: "The profile's 300 ms is what both ends negotiated; show bfd peers shows it."
+  - text: "OSPF's Hellos noticed first"
+    why: "The Hellos still come every 10 s with a 40 s dead interval; run 2 shows how long they take."
+```
+
+```quiz
+question: "Run 2 (BFD off, silent failure) detected in 30.5 to 36.6 s, not 40 s. Why?"
+choices:
+  - text: "The dead interval counts from the last Hello heard, which arrived 3 to 10 s before the failure"
+    correct: true
+    why: "Hellos come every 10 s, so when the failure hits, part of the 40 s dead interval has already passed."
+  - text: "FRR shortens the dead interval when a link looks idle"
+    why: "The dead interval is fixed at 40 s here; only its starting point varies."
+  - text: "r1 noticed first and told r2"
+    why: "Nothing crosses a silent link. Each side waits out its own timer."
+```
+
 ## Verify
 
 From the **Checks** panel, or in a terminal:

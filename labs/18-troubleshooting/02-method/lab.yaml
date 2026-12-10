@@ -1,7 +1,7 @@
 title: A method for troubleshooting networks
 level: advanced
 duration: 60
-tags: [troubleshooting, methodology, ospf, bgp, tcpdump, frr]
+tags: [troubleshooting, methodology, tcpdump, frr]
 summary: Work three independent tickets across an OSPF and eBGP network using hypothesis-driven troubleshooting, layer and path isolation, and packet captures.
 objectives:
   - Define a fault precisely by contrasting what fails with what still works
@@ -132,19 +132,19 @@ ipam:
     hosts: [{ip: 10.255.0.4, node: r4, iface: lo}]
 
 checks:
-  - name: "Task 1: client can fetch the internal web page on app"
+  - name: "Ticket 1: client can fetch the internal web page on app"
     node: client
     via: sh
     cmd: 'curl -s -o /dev/null -w "%{http_code}\n" -m 3 http://192.168.2.10/'
     contains: "200"
     hint: "Compare ping and HTTP from client to app, then capture on both interfaces of each transit router along the path."
-  - name: "Task 2: client can reach partner over ICMP and HTTP"
+  - name: "Ticket 2: client can reach partner over ICMP and HTTP"
     node: client
     via: sh
     cmd: 'ping -c3 -W1 192.168.4.10 >/dev/null && curl -s -o /dev/null -w "%{http_code}\n" -m 3 http://192.168.4.10/'
     contains: "200"
     hint: "Capture on partner while client pings it. Does the request arrive? If so, follow the return journey hop by hop."
-  - name: "Task 3: app can reach partner over ICMP and HTTP"
+  - name: "Ticket 3: app can reach partner over ICMP and HTTP"
     node: app
     via: sh
     cmd: 'ping -c3 -W1 192.168.4.10 >/dev/null && curl -s -o /dev/null -w "%{http_code}\n" -m 3 http://192.168.4.10/'

@@ -642,8 +642,8 @@ def validate(lab: Lab) -> list[str]:
         if "role" in spec and (spec["role"] != "attacker" or spec["kind"] != "host"):
             errs.append(f"node {name}: role can only be 'attacker', on a host node (docs/SECURITY_TRACK.md)")
     for where, v in [("daemons", d.get("daemons")), *((f"node {n}: daemons", s.get("daemons")) for n, s in lab.nodes.items())]:
-        if v is not None and v not in ("all", "auto") and not (isinstance(v, list) and set(v) <= set(FRR_DAEMONS)):
-            errs.append(f"{where} must be all, auto or a list of {', '.join(FRR_DAEMONS)} (#61)")
+        if v is not None and v not in ("all", "auto") and not (isinstance(v, list) and set(v) <= set(frr_daemon_names())):
+            errs.append(f"{where} must be all, auto or a list of {', '.join(frr_daemon_names())} (#61, #347)")
     used = set()
     for l in lab.links:
         for n, i in ((l.a, l.a_if), (l.b, l.b_if)):
@@ -1204,15 +1204,31 @@ NOT_TERMS = {"FRR", "NSD", "BIND", "SRL", "SR", "ID", "IT", "PC", "OK", "IETF", 
 FIELD_WORDS = {"IS", "II", "LS"}
 
 
+# FRR daemon names (Gitea #347): images/frr/daemons lists every daemon the image can start (`bgpd=yes`,
+# `ripd=no`, ...), so it is the one list of what a lab's `daemons:` may name. zebra, mgmtd and watchfrr
+# always run and are not in it.
+FRR_DAEMONS_FILE = REPO / "images/frr/daemons"
+FRR_CORE_DAEMONS = ("zebra", "mgmtd", "watchfrr")
+_FRR_NAMES: tuple[str, ...] | None = None
+
+
+def frr_daemon_names() -> tuple[str, ...]:
+    """The daemons named in images/frr/daemons, in file order (empty if the file is missing)."""
+    global _FRR_NAMES
+    if _FRR_NAMES is None:
+        text = FRR_DAEMONS_FILE.read_text() if FRR_DAEMONS_FILE.is_file() else ""
+        _FRR_NAMES = tuple(re.findall(r"^(\w+d)=(?:yes|no)\s*$", text, re.M))
+    return _FRR_NAMES
+
+
 # Restart steps (ICD §5.3, Gitea #249): FRR starts a restarted daemon from the saved configuration, so a
 # workbook step that restarts one loses whatever the learner typed since the last `write memory`. The
 # lint looks for commands that stop or restart an FRR daemon (kill/pkill/killall naming one, except
 # signals that don't end it; systemctl/service/frrinit.sh on frr) in runnable code blocks and inline code,
 # and wants a save reminder (`write memory` or `copy running-config startup-config`) in the
 # RESTART_WINDOW lines before it, or in the block itself.
-FRR_DAEMONS = ("zebra", "mgmtd", "staticd", "bgpd", "ospfd", "ospf6d", "isisd", "fabricd", "ldpd", "pimd",
-               "pim6d", "ripd", "ripngd", "bfdd", "vrrpd", "pathd", "eigrpd", "babeld", "nhrpd", "pbrd", "watchfrr")
-_DAEMON = r"\b(?:" + "|".join(FRR_DAEMONS) + r")\b"
+# The daemon names come from images/frr/daemons (frr_daemon_names), plus the ones FRR always runs.
+_DAEMON = r"\b(?:" + "|".join(FRR_CORE_DAEMONS + frr_daemon_names()) + r")\b"
 _KEEP_SIG = r"\s(?:-s\s*|--signal[ =]|-)(?:SIG)?(?:0|HUP|1|USR1|10|USR2|12|STOP|19|CONT|18|TSTP|20)\b"   # don't end it
 RESTART_RE = re.compile(
     r"(?:^|[\s;&|'\"(])(?:kill|pkill|killall)\b(?![^;&|]*" + _KEEP_SIG + r")[^;&|]*" + _DAEMON
@@ -2286,7 +2302,7 @@ def lab_features(lab: Lab) -> dict:
 # zebra, mgmtd, staticd and watchfrr always run. The patterns are case-sensitive on purpose: config and
 # commands are lower case, prose says "BGP" or "OSPF". Matching too much costs only CPU; matching too
 # little breaks a solution, so they lean wide.
-FRR_DAEMONS = {
+FRR_DAEMON_PATTERNS = {   # auto-detect only; the daemons that exist are frr_daemon_names() (#347)
     "bgpd": r"\bbgp\b|\brpki\b",
     "ospfd": r"\brouter ospf\b|\bip ospf\b",
     "ospf6d": r"\bospf6\b|\bipv6 ospf\b",
@@ -2299,13 +2315,14 @@ FRR_DAEMONS = {
     "bfdd": r"\bbfd\b",
     "vrrpd": r"\bvrrp\b",
     "pathd": r"\btraffic-eng\b|\bsr-te\b|\bpcep\b",
+    "nhrpd": r"\bnhrp\b|\btunnel protection\b",   # DMVPN (#94): ip nhrp ..., nhrp nflog-group, show ip nhrp
 }
 FRR_ALWAYS = {"staticd"}
 _ON_BLOCK = re.compile(r"^```on:([^\n`]*)\n(.*?)^```", re.M | re.S)
 
 
 def _daemons_in(text: str) -> set[str]:
-    return {d for d, rx in FRR_DAEMONS.items() if re.search(rx, text)}
+    return {d for d, rx in FRR_DAEMON_PATTERNS.items() if re.search(rx, text)}
 
 
 def frr_daemons(lab: Lab) -> dict[str, set[str] | None]:
@@ -2478,6 +2495,8 @@ DECODE = {"tcp port 179": "bgp", "isis": "isis", "proto 89": "ospf", "ether prot
           "tcp port 11019": "bmp", "tcp port 323": "rpkirtr"}
 # ports that tshark doesn't decode by default (BMP has no IANA port; PYITE labs use 11019)
 DECODE_AS = ["tcp.port==11019,bmp"]
+# protocol names a capture filter can say outright, decoded in full when it does
+DECODE_NAMED = ("bgp", "isis", "ospf", "lldp", "bfd", "arp", "icmp", "icmpv6", "vxlan", "mpls", "ipv6")
 
 
 def tshark_argv(lab: Lab, node: str, iface: str, bpf: str = "", detail: str = "auto") -> list[str]:
@@ -2488,9 +2507,10 @@ def tshark_argv(lab: Lab, node: str, iface: str, bpf: str = "", detail: str = "a
     if detail == "full":
         argv.append("-V")
     elif detail != "summary":
-        proto = DECODE.get(bpf.strip()) or next((p for p in ("bgp", "isis", "ospf", "lldp", "bfd", "icmp", "icmpv6",
-                                                             "vxlan", "mpls", "ipv6") if p in bpf.split()), None)
-        argv += ["-O", proto or "ip,ipv6,icmp,icmpv6,tcp,udp,mpls,ipv6.routing"]
+        # the protocols the filter names (all of them: "arp or icmp" decodes both, #339), else the usual layers
+        words = bpf.split()
+        proto = DECODE.get(bpf.strip()) or ",".join(p for p in DECODE_NAMED if p in words)
+        argv += ["-O", proto or "arp,ip,ipv6,icmp,icmpv6,tcp,udp,mpls,ipv6.routing"]
     if bpf:
         argv += ["-f", bpf]
     return argv

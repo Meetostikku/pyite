@@ -161,6 +161,28 @@ choices:
     why: "Requests to 192.168.3.10 route fine. It's the return path that collides."
 ```
 
+<details class="deeper"><summary>Going deeper: how FRR leaks a route between VRFs</summary>
+
+There are two ways to leak a route in FRR, one per protocol.
+
+**A static route with a next hop in another VRF.** FRR's `ip route` command takes `vrf NAME` for the
+table the route goes into and `nexthop-vrf NAME` for the table where its next hop lives (FRR static
+routing documentation). In `routing-vrf-lite`, `ip route 192.168.3.0/24 eth4 nexthop-vrf shared`, typed inside
+`vrf red`, puts a route for the shared service's subnet into red, pointing out of `eth4`, which
+belongs to `shared`. That's the `S>* 192.168.3.0/24 … eth4 (vrf shared)` line in the lab output
+below. The return routes are static routes inside `vrf shared`, each with `nexthop-vrf red`.
+
+**BGP's VPN machinery inside one router.** `import vrf red` under `router bgp … vrf shared` leaks
+every BGP route of `red` into `shared`. FRR does it by exporting through its VPN table, the same
+table an L3VPN uses, with the route distinguisher and route targets derived automatically (FRR BGP
+documentation, VRF Route Leaking). That scales to many routes and keeps itself up to date, where a
+static route must be edited by hand.
+
+Neither way changes the overlap limit above. Each leaked route is still one prefix in the target
+VRF's table, so two tenants' identical prefixes still collide there.
+
+</details>
+
 ## Tunnels: encapsulation across an unaware core
 
 Sometimes two sites need to exchange private IPv4—or IPv6—packets across an Internet Service Provider (ISP) that only forwards public IPv4. A **tunnel** solves this by **encapsulation**: the ingress tunnel endpoint wraps the entire original packet inside a new **outer** IP packet addressed from the local endpoint's public IP to the remote endpoint's public IP. Transit routers read only the outer header and forward it normally. The egress endpoint strips the outer header and forwards the original **inner** packet.
@@ -298,6 +320,88 @@ choices:
   - text: "It's allowed, and gives faster failover"
     why: "It causes recursive routing; Linux drops the packets."
 ```
+
+### Living with a smaller MTU: tunnel MTU and clamping the segment size
+
+The tunnel itself is an interface with its own MTU, and the router uses it the same way it uses any
+link's MTU. A GRE tunnel over a 1,500-byte path should have an MTU of 1,476. A 1,500-byte inner packet
+that arrives for the tunnel is then too big *before* it is encapsulated, so the router does what any
+router does with a packet too big for its egress interface: it fragments it if the Don't Fragment (DF)
+bit is clear, or drops it and sends ICMP Fragmentation Needed with the next-hop MTU of 1,476 if DF
+is set. The sender's PMTUD learns 1,476 from that message, which comes from the tunnel router itself,
+so no ISP filter can eat it. On Linux, PMTUD on a tunnel is on by default, and a tunnel with a fixed
+`ttl` always does it (ip-tunnel(8), `nopmtudisc`).
+
+That still leaves hosts whose own PMTUD is broken by a firewall somewhere else, and so most networks
+also **clamp the TCP Maximum Segment Size (MSS)**. The MSS is the largest amount of TCP data a host
+will accept in one segment, and each side announces it in the MSS option of its Synchronise (SYN) segment, the first
+segment of the connection; it may appear in no other segment (RFC 9293 §3.1, §3.7.1). A host on
+Ethernet announces 1,500 − 20 (IPv4 header) − 20 (TCP header) = **1,460**. A router that forwards the
+SYN into a GRE tunnel can rewrite the option down to 1,476 − 40 = **1,436**. Both ends then send
+segments that fit the tunnel, and no ICMP message is ever needed.
+
+```show
+title: Clamping the MSS of a SYN entering a GRE tunnel
+text: Step through a TCP connection set up across a GRE tunnel whose MTU is 1,476 bytes.
+simplifies: Only the SYN and one full-size data segment are drawn; the reply SYN is clamped the same way on its way back.
+stage:
+  nodes:
+    pc: {at: [40, 140], kind: host, label: "pc 192.168.1.10"}
+    r1: {at: [250, 140], kind: router, label: "r1 (gre1 MTU 1476)"}
+    isp: {at: [470, 140], kind: router, label: ISP}
+    r2: {at: [680, 140], kind: router, label: r2}
+    srv: {at: [880, 140], kind: host, label: "server"}
+  links: [pc-r1, r1-isp, isp-r2, r2-srv]
+tables:
+  "MSS arithmetic":
+    columns: [link, MTU, "MSS = MTU - 40"]
+    rows: []
+simulate:
+  - caption: The pc is on 1,500-byte Ethernet, so its SYN announces MSS 1460, 1500 minus 20 bytes of IPv4 header and 20 of TCP header.
+    send:
+      - {path: [pc, r1], label: "SYN MSS 1460", color: "#1c7ed6", pdu: {proto: TCP SYN, MSS option: "1460"}}
+    tables: {"MSS arithmetic": {set: [[Ethernet, "1500", "1460"]]}}
+  - caption: r1 routes the SYN into gre1, whose MTU is 1476. Its clamping rule rewrites the option to 1436 and fixes the TCP checksum. The SYN crosses the ISP inside GRE.
+    send:
+      - {path: [r1, isp, r2, srv], label: "SYN MSS 1436", color: "#2b8a3e", pdu: {proto: TCP SYN (inside GRE), MSS option: "1436"}, new: [MSS option]}
+    tables: {"MSS arithmetic": {set: [[gre1, "1476", "1436"]]}}
+    ports: {r1:isp: {text: MSS clamped, tone: info}}
+  - caption: The server now sends at most 1436 bytes of data per segment, a 1476-byte IP packet. With 24 bytes of GRE and outer IPv4 it is exactly 1500 on the ISP links, so nothing needs fragmenting and no ICMP message is needed.
+    send:
+      - {path: [srv, r2, isp, r1, pc], label: "1436 data bytes", color: "#2b8a3e", pdu: {proto: TCP, IP length: "1476", outer length: "1500"}}
+  - caption: Clamping only helps TCP, and only connections whose SYN crossed the clamping router. UDP and ICMP still depend on fragmentation or a working PMTUD.
+    ports: {r1:isp: {text: "TCP only", tone: warn}}
+```
+
+```quiz
+question: "A GRE tunnel's MTU is 1,476 bytes. To what MSS should a router clamp IPv4 TCP SYNs entering it?"
+choices:
+  - text: "1,436: the tunnel MTU minus 20 bytes of IPv4 header and 20 bytes of TCP header"
+    correct: true
+    why: "The MSS counts only TCP data, so both headers come off the tunnel MTU."
+  - text: "1,452: the tunnel MTU minus the 24 bytes of GRE overhead"
+    why: "The 24 bytes are already out of the tunnel MTU (1,500 − 24 = 1,476); what's left to subtract is the inner IPv4 and TCP headers."
+  - text: "1,460: the MSS doesn't depend on the tunnel"
+    why: "1,460 fits a 1,500-byte link, not a 1,476-byte tunnel; that mismatch is the whole problem."
+```
+
+<details class="deeper"><summary>Going deeper: MSS clamping and tunnel loops on Linux</summary>
+
+Linux clamps with the `TCPMSS` target of iptables in the `mangle` table, applied to forwarded SYNs:
+`--clamp-mss-to-pmtu` sets the MSS to the path MTU minus 40 for IPv4 or 60 for IPv6, and
+`--set-mss` sets a fixed value. Since Linux 2.6.25 neither will *raise* an MSS that is already
+lower (iptables-extensions(8)). The man page warns that `--clamp-mss-to-pmtu` uses the MTU of the
+path the router itself would use, which can be wrong where routes are asymmetric. FRR and SR Linux
+don't change this: on an FRR router clamping is a kernel firewall rule, not routing configuration.
+
+The recursive-routing failure has a precise signature on Linux. When the kernel encapsulates a packet
+for an IPv4 tunnel, it looks up the route to the outer destination; if that route leads out of the
+tunnel device itself, it drops the packet, adds one to the tunnel device's `collisions` counter and
+counts a transmit error (`net/ipv4/ip_tunnel.c`). So `ip -s link show gre1` shows the collisions
+climbing while nothing gets through: that's the "kernel detects the loop" behaviour from the list
+above.
+
+</details>
 
 ## Policy-Based Routing (PBR): overriding the routing table
 
@@ -543,3 +647,8 @@ from anywhere else, don't match the rule and fall through to `main`, the ordinar
 - [Cisco: How GRE Keepalives Work](https://www.cisco.com/c/en/us/support/docs/ip/generic-routing-encapsulation-gre/63760-gre-keepalives-63760.html): keepalives off by default; without them the tunnel stays up when the far end is unreachable.
 - [ip-tunnel(8)](https://man7.org/linux/man-pages/man8/ip-tunnel.8.html): IPv4 tunnel TTL defaults to `inherit`.
 - [ip-rule(8)](https://man7.org/linux/man-pages/man8/ip-rule.8.html): the routing policy database and its three default rules; [FRR: PBR](https://docs.frrouting.org/en/latest/pbr.html): PBR maps become `ip rule` entries pointing at tables of 10000 and up.
+- [RFC 9293 §3.1, §3.7.1](https://www.rfc-editor.org/rfc/rfc9293#section-3.7.1): the MSS option is sent only in SYN segments; effective send MSS (MSS clamping)
+- [iptables-extensions(8), TCPMSS](https://man7.org/linux/man-pages/man8/iptables-extensions.8.html): `--clamp-mss-to-pmtu` (path MTU minus 40 or 60), `--set-mss`, never raising a lower MSS
+- [ip-tunnel(8)](https://man7.org/linux/man-pages/man8/ip-tunnel.8.html): PMTUD on by default (`nopmtudisc`), always on with a fixed `ttl`
+- [Linux net/ipv4/ip_tunnel.c](https://github.com/torvalds/linux/blob/master/net/ipv4/ip_tunnel.c): a route for the outer destination through the tunnel itself is dropped and counted in `collisions`
+- [FRR static routing](https://docs.frrouting.org/en/latest/static.html): `ip route … nexthop-vrf VRFNAME`; [FRR BGP, VRF Route Leaking](https://docs.frrouting.org/en/latest/bgp.html): `import vrf VRFNAME` through the VPN RIB with automatic RD and RT

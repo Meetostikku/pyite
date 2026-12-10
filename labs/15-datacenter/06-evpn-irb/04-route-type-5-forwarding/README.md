@@ -195,7 +195,7 @@ ping -c 4 -W 1 192.168.20.20
 traceroute -n -q1 -w1 192.168.20.20
 ```
 
-Open **Capture** on `leaf1–spine1` with the **VXLAN** preset (`udp port 4789`) while pinging `h2`. Confirm the VXLAN header carries **`vni 50000`** and the inner Ethernet source and destination MACs are `leaf1` and `leaf2`'s Router's MACs (`1a:05:... > 1a:0d:...`), with inner Time to Live (`ttl`) `63`:
+Open **Capture** on `leaf1–spine1` with the **VXLAN** preset (`udp port 4789`) while pinging `h2`. Confirm the VXLAN header carries **`vni 50000`** and the inner Ethernet source and destination MACs are `leaf1` and `leaf2`'s Router's MACs (`1a:05:... > 1a:0d:...` in one run; they change with every deploy), with inner Time to Live (`ttl`) `63`:
 
 ```text
 10.255.0.11.49210 > 10.255.0.12.4789: VXLAN, flags [I] (0x08), vni 50000

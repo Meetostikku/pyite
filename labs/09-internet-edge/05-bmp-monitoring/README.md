@@ -355,7 +355,7 @@ ios-xe:
      neighbor 10.0.2.1 bmp-activate server 1
     !
     show ip bgp bmp server 1
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/configuration/xe-16-6/irg-xe-16-6-book/irg-bmp.html
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_bgp_monitoring_protocol.html
 ```
 
 ```bash on:mon

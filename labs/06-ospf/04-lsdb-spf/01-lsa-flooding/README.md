@@ -258,7 +258,7 @@ info from state network-instance default protocols ospf instance main area 0.0.0
 show network-instance default route-table ipv4-unicast prefix 10.255.104.4/32
 ```
 
-In **Capture** on `r1:e1-1`, notice `r1`'s delayed `LS Acknowledge` arriving ~`0.95 s` after the `LS Update`:
+In **Capture** on `r1:e1-1`, notice `r1`'s delayed `LS Acknowledge` arriving about a second after the `LS Update` (0.95 s in this sample; 0.76–1.05 s across 13 floods we captured):
 
 ```text
     1 0.000000000     10.0.1.1 → 224.0.0.5    OSPF 146 LS Update
@@ -283,7 +283,7 @@ title: "Reliable flooding of r4's updated Router-LSA around the diamond"
 text: "Live mode on r1:e1-1 shows the real LS Update and LS Acknowledge. Simulate steps through r4's new Router-LSA reaching r1 by both halves of the diamond, and the delayed acknowledgments."
 live: {link: "r1:e1-1", filter: "proto 89", match: "LS Update|LS Acknowledge", label: "LSU / LSAck", color: "#2b8a3e"}
 simulate:
-  - caption: "You add 10.255.104.4/32 to r4's loopback, a new stub link in r4's Router-LSA. r4 re-originates it with sequence 0x80000009 and LS Age 0 and floods it out eth1 and eth2. It keeps the LSA on r2's and r3's retransmission lists until each one acknowledges it."
+  - caption: "You add 10.255.104.4/32 to r4's loopback, a new stub link in r4's Router-LSA. r4 re-originates it with the next sequence number (0x80000009 in this example; yours is one more than the Sequence you noted) and LS Age 0 and floods it out eth1 and eth2. It keeps the LSA on r2's and r3's retransmission lists until each one acknowledges it."
     send:
       - {from: r4, to: r2, label: "LSU (r4 Seq+1, Age 0)", color: "#2b8a3e", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.4, LSA: Router-LSA 10.255.0.4, Seq: "0x80000009", LS Age: 0}, tag: [Seq, LS Age]}
       - {from: r4, to: r3, label: "LSU (r4 Seq+1, Age 0)", color: "#2b8a3e", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.4, LSA: Router-LSA 10.255.0.4, Seq: "0x80000009", LS Age: 0}, tag: [Seq, LS Age]}
@@ -354,7 +354,7 @@ acknowledgment names an exact version, so a stale ack can never clear a newer LS
 retransmission list.
 
 Both implementations here batch: FRR's delayed-acknowledgment timer is 1 second by default, and SR
-Linux sent its acknowledgment 0.95 s after the update in the capture above. On a LAN, a DROther sends its acknowledgments with destination address
+Linux sent its acknowledgment 0.95 s after the update in the capture above (0.76–1.05 s in our repeated runs). On a LAN, a DROther sends its acknowledgments with destination address
 `224.0.0.6`; the DR and BDR send theirs to `224.0.0.5` (RFC 2328 §13.5).
 
 </details>

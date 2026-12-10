@@ -1,7 +1,7 @@
 title: "Network security troubleshooting"
 level: advanced
 duration: 75
-tags: [security, troubleshooting, 802.1x, radius, freeradius, hostapd, suricata, ids, nftables, conntrack, frr]
+tags: [security, troubleshooting, frr]
 summary: Work three tickets on a small office secured the way this module built it, an 802.1X port, an IDS on a mirrored uplink and a zone firewall, from the symptom to the cause.
 objectives:
   - Follow an 802.1X login across the supplicant, the switch and the RADIUS server, and find the device that stops answering
@@ -47,7 +47,7 @@ ipam:
       - {ip: 192.168.20.10, node: srv1, iface: eth1}
 
 checks:
-  - name: "Task 1: pc1 logs in, and sw1 opens its port for pc1 only"
+  - name: "Ticket 1: pc1 logs in, and sw1 opens its port for pc1 only"
     node: sw1
     cmd: "hostapd_cli -i eth2 all_sta 2>&1 | grep -E 'flags|UserName'; bridge fdb show dev eth2 | grep static"
     regex: "flags=\\[AUTHORIZED\\][\\s\\S]*dot1xAuthSessionUserName=alice[\\s\\S]*02:00:00:00:00:10 .*static"
@@ -58,14 +58,14 @@ checks:
     cmd: "bridge -d -j link show dev eth2 | jq -r '.[0] | \"locked=\\(.locked) learning=\\(.learning)\"'"
     contains: "locked=true learning=false"
     hint: The port must stay locked; open it by logging in, not by unlocking it.
-  - name: "Task 2: the pentest scan raises the scan alert"
+  - name: "Ticket 2: the pentest scan raises the scan alert"
     node: ids
     attack: "Pentest: SYN scan of srv1"
     pause: 4
     cmd: "grep '1:1000002:' /var/log/suricata/fast.log | grep '192.168.10.10:' | tail -1"
     regex: "\\[1:1000002:\\d+\\][\\s\\S]*192\\.168\\.10\\.10:\\d+ -> 192\\.168\\.20\\.10"
     hint: First prove ids receives the scan's packets (tcpdump on its eth1), then read the rule the way Suricata matches it.
-  - name: "Task 3: pc1 gets srv1's web page"
+  - name: "Ticket 3: pc1 gets srv1's web page"
     node: pc1
     cmd: curl -s -m 4 -o /dev/null -w 'HTTP %{http_code}\n' http://192.168.20.10/
     regex: "HTTP [2-4]\\d\\d"

@@ -155,7 +155,7 @@ ios-xe:
   cmd: |
     router bgp 65001
      neighbor 10.0.12.1 timers 3 9
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/configuration/xe-16-9/irg-xe-16-9-book/irg-neighbor-options.html
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-neighbor-0.html
 ```
 
 Wait a few seconds for the session to re-establish, then inspect `timers` on `r2` (the side you did **not** change):
@@ -300,6 +300,37 @@ choices:
 The lab records every link, and the viewer draws each BGP connection as a ladder. On the lab page,
 click **⛶ Open the viewer**; it opens on its **Experiments** tab, with the newest connection picked.
 
+Timers are only exchanged in the `OPEN`, so a running session can't pick up new ones: the session
+has to restart. SR Linux does that for you at `commit`, and it says why in the `NOTIFICATION`: error
+code 6 (Cease), subcode 6, **Other Configuration Change** (RFC 4486 §3, §4). Step through the
+ladder you are about to read:
+
+```show
+title: Committing new timers resets and renegotiates the session
+text: Simulated from our recorded runs and RFC 4271 §4.2; your timings will differ.
+start:
+  ports: {r1:e1-1: {text: "Established, hold 90 s", tone: ok}, r2:e1-1: {text: "Established, hold 90 s", tone: ok}}
+simulate:
+  - caption: You commit keepalive 3 s and hold time 9 s on r1. The running session still uses the 90 s hold time it agreed in its OPENs, so SR Linux resets it with NOTIFICATION code 6 (Cease), subcode 6 (Other Configuration Change). Both routers go to Idle.
+    send:
+      - {from: r1, to: r2, label: "NOTIFICATION 6/6", color: "#c92a2a", pdu: {proto: BGP NOTIFICATION, Error code: 6 (Cease), Subcode: 6 (Other Configuration Change)}}
+    ports: {r1:e1-1: {text: Idle, tone: muted}, r2:e1-1: {text: Idle, tone: muted}}
+  - caption: A new TCP connection opens and each router sends an OPEN with its own configured hold time, r1's 9 s and r2's 90 s. Neither OPEN is wrong; a value of 0 or at least 3 s is valid.
+    send:
+      - {from: r1, to: r2, label: "OPEN hold 9", color: "#1c7ed6", pdu: {proto: BGP OPEN, My AS: "65001", Hold time: 9 s, BGP ID: 10.255.0.1}}
+      - {from: r2, to: r1, label: "OPEN hold 90", color: "#1c7ed6", at: 0.3, pdu: {proto: BGP OPEN, My AS: "65002", Hold time: 90 s, BGP ID: 10.255.0.2}}
+    ports: {r1:e1-1: {text: OpenSent, tone: warn}, r2:e1-1: {text: OpenSent, tone: warn}}
+  - caption: Each router takes the smaller of its own hold time and the one in the received OPEN, so both settle on 9 s. r2 changed nothing, yet it now uses 9 s too.
+    send:
+      - {from: r1, to: r2, label: KEEPALIVE, color: "#2b8a3e"}
+      - {from: r2, to: r1, label: KEEPALIVE, color: "#2b8a3e", at: 0.2}
+    ports: {r1:e1-1: {text: "Established, hold 9 s", tone: ok}, r2:e1-1: {text: "Established, hold 9 s", tone: ok}}
+  - caption: Each router sends a KEEPALIVE every 3 s, a third of the negotiated 9 s, so one or two can be lost before the peer's hold timer runs out.
+    send:
+      - {from: r1, to: r2, label: "KEEPALIVE (3 s)", color: "#2b8a3e", pdu: {proto: BGP KEEPALIVE, Length: 19 bytes}}
+      - {from: r2, to: r1, label: "KEEPALIVE (3 s)", color: "#2b8a3e", at: 0.3, pdu: {proto: BGP KEEPALIVE, Length: 19 bytes}}
+```
+
 1. Pick the connection that was up before Task 1 (the list is newest last). It ends with a
    `NOTIFICATION` from `r1`: **Cease: other configuration change**. That is SR Linux resetting the
    peer by itself when you committed the new timers. If the list no longer reaches back that far,
@@ -309,7 +340,7 @@ click **⛶ Open the viewer**; it opens on its **Experiments** tab, with the new
    different hold times, `r1`'s **hold 9 s** and `r2`'s **hold 90 s**, and the pill says **hold time
    9 s**: the smaller one, which both routers use. Below the End-of-RIB `UPDATE`s, a `KEEPALIVE` goes
    each way every 3 seconds; click one and the right-hand side says how long it was since that
-   router's previous one. In our runs that was 2.95 to 3.01 s; it varies a little from message to message.
+   router's previous one. In our runs that was 2.90 to 3.01 s; it varies a little from message to message.
 
 3. You may also see a connection opened at the same moment that is **closed** with no session on it.
    Both routers tried at once, and `r1` closed the one it had opened when `r2`'s `OPEN` arrived:
@@ -341,6 +372,7 @@ labctl check bgp-ebgp-fundamentals-timers-liveness
 - [RFC 4271 §4.2, §4.4, §10](https://www.rfc-editor.org/rfc/rfc4271#section-4.2): Hold Time negotiation, KEEPALIVE format, and suggested timer defaults
 - [Nokia SR Linux 25.10 BGP Documentation](https://documentation.nokia.com/srlinux/): BGP `timers` and session renegotiation
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): default profile timers
+- [RFC 4486 §3, §4](https://www.rfc-editor.org/rfc/rfc4486#section-3): Cease subcode 6, Other Configuration Change, sent when a configuration change resets a session
 - [RFC 9687 §4–6, §9](https://www.rfc-editor.org/rfc/rfc9687): the BGP Send Hold Timer, its default (the greater of 8 minutes or twice the hold time) and error code 8 (Going deeper)
 - [RFC 4271 §4.2, §4.4, §10](https://www.rfc-editor.org/rfc/rfc4271#section-10): hold-time rules, keepalive rate limits, jitter (Going deeper)
 - [FRR source, bgpd/bgp_packet.c](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_packet.c) and [SR Linux 25.10 YANG, srl_nokia-bgp.yang](https://github.com/nokia/srlinux-yang-models): keepalive = the smaller of the configured value and a third of the hold time (Going deeper)

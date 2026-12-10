@@ -41,8 +41,8 @@ Spoofing powers **reflection attacks**: an attacker (`198.51.100.10`) sends stat
 as Internet Control Message Protocol (ICMP) pings, Domain Name System (DNS) queries, or Network
 Time Protocol (NTP) queries—to public servers (`192.0.2.10`) with the victim's IP (`203.0.113.10`)
 as the source. Every public server obediently replies to the victim, hiding the attacker's real
-address. When a small User Datagram Protocol (UDP) request triggers a much larger reply (for
-example, a 60-byte DNS query producing a 3,000-byte response), reflection becomes
+address. When a small User Datagram Protocol (UDP) request triggers a much larger reply (US-CERT
+measured DNS replies at 28 to 54 times the size of the query), reflection becomes
 **amplification**, multiplying the attacker's bandwidth dozens of times over.
 
 <details class="deeper"><summary>Going deeper: amplification factors and real attacks</summary>
@@ -252,6 +252,34 @@ python3 -c "from scapy.all import *; send(IP(src='203.0.113.10', dst='192.0.2.10
 requests. `reflector` did nothing wrong: it answered a ping. `pe` did nothing wrong by today's rules
 either: it routes packets by their *destination* and never looked at the source. That's the gap.
 The **Tests** panel has both steps as buttons.
+
+Here is the header Scapy built, as `pe` receives it from `attacker`. Every field is just bytes the
+sender chose:
+
+```figure
+type: header
+title: IPv4 header of attacker's forged echo request
+note: "Layout from RFC 791 §3.1; values from the Scapy line above (Scapy's default TTL is 64)."
+fields:
+  - {name: Version, short: Ver, bits: 4, value: 4}
+  - {name: Internet Header Length, short: IHL, bits: 4, value: 5}
+  - {name: Type of Service, short: ToS, bits: 8, value: 0}
+  - {name: Total Length, bits: 16}
+  - {name: Identification, bits: 16}
+  - {name: Flags, bits: 3}
+  - {name: Fragment Offset, bits: 13}
+  - {name: Time to Live, short: TTL, bits: 8, value: 64}
+  - {name: Protocol, short: Proto, bits: 8, value: 1, about: ICMP}
+  - {name: Header Checksum, bits: 16, about: "computed by Scapy over the forged header, so it is valid"}
+  - {name: Source Address, bits: 32, value: 203.0.113.10, highlight: true, about: "server's address, written by attacker"}
+  - {name: Destination Address, bits: 32, value: 192.0.2.10, about: "reflector: the only field pe's route lookup reads"}
+```
+
+The Header Checksum doesn't help. RFC 791 defines it as a checksum on the header only, recomputed
+at every router because fields such as the Time to Live (TTL) change on the way, so a sender that forges the
+source simply computes it over the forged header. Nothing in IPv4 authenticates the source; a check
+has to come from the network, using what it knows about which addresses belong on which link.
+That is the rest of this lab.
 
 ```show
 title: What pe looked at, and what it didn't
@@ -740,6 +768,8 @@ labctl check inet-anti-spoofing-frr
 
 ## Reference
 
+- [RFC 791 §3.1](https://www.rfc-editor.org/rfc/rfc791#section-3.1): IPv4 header; the header checksum covers the header only and is recomputed where the header changes (Part 1)
+- [Scapy `scapy/layers/inet.py`](https://github.com/secdev/scapy/blob/master/scapy/layers/inet.py): IP defaults, TTL 64, checksum computed when the packet is built (Part 1)
 - [RFC 2827 §3](https://www.rfc-editor.org/rfc/rfc2827#section-3) (BCP 38): ingress filtering, allowing only the downstream network's own sources (Part 2)
 - [RFC 3704 §2](https://www.rfc-editor.org/rfc/rfc3704#section-2) (BCP 84): ingress filtering methods: strict (§2.2), feasible path (§2.3), loose (§2.4), loose ignoring default routes (§2.5) (Parts 3–4)
 - [RFC 3704 §4](https://www.rfc-editor.org/rfc/rfc3704#section-4): ingress filtering with multihoming (Part 3)

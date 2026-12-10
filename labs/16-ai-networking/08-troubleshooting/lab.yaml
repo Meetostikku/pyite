@@ -1,7 +1,7 @@
 title: "AI fabric troubleshooting"
 level: expert
 duration: 75
-tags: [ai, troubleshooting, bgp-unnumbered, bfd, ecmp, hashing, mtu, ecn, frr]
+tags: [ai, troubleshooting, frr]
 summary: Diagnose and fix four hidden faults on a production AI leaf-spine fabric using systematic routing, forwarding, path-size, and queue diagnostics.
 objectives:
   - Isolate and restore degraded fabric redundancy and failover protection
@@ -82,31 +82,31 @@ ipam:
       - {ip: 192.168.2.10, node: gpu2, iface: eth1}
 
 checks:
-  - name: "Task 1: leaf1 has both fabric BGP sessions Established"
+  - name: "Ticket 1: leaf1 has both fabric BGP sessions Established"
     node: leaf1
     cmd: show bgp ipv4 unicast summary json
     jq: '[.peers[] | select(.state == "Established")] | length == 2'
     equals: "true"
     hint: "Inspect show bgp ipv4 unicast summary and interface state on both ends of each fabric link."
-  - name: "Task 1: leaf1 has both fabric BFD sessions Up"
+  - name: "Ticket 1: leaf1 has both fabric BFD sessions Up"
     node: leaf1
     cmd: show bfd peers json
     jq: '[.[] | select(.status == "up")] | length == 2'
     equals: "true"
     hint: "Check show bfd peers brief on the leaves and spines."
-  - name: "Task 2: Parallel flows from gpu1 to gpu2 spread across both spines on leaf1"
+  - name: "Ticket 2: Parallel flows from gpu1 to gpu2 spread across both spines on leaf1"
     node: leaf1
     via: sh
     cmd: 'for p in 41001 41002 41003 41004 41005 41006 41007 41008 41009 41010; do ip route get 192.168.2.10 from 192.168.1.10 iif eth3 ipproto tcp sport $p dport 5201; done | awk "{for(i=1;i<=NF;i++) if(\$i==\"dev\") print \$(i+1)}" | sort -u | wc -l'
     regex: '^2$'
     hint: "Test ip route get with varying source ports on leaf1 and inspect its multipath hashing settings."
-  - name: "Task 3: Full-size 1500-byte unfragmented frames reach gpu2 from gpu1"
+  - name: "Ticket 3: Full-size 1500-byte unfragmented frames reach gpu2 from gpu1"
     node: gpu1
     via: sh
     cmd: ip route flush cache; ping -c3 -W1 -M do -s 1472 192.168.2.10
     contains: " 0% packet loss"
     hint: "Compare interface parameters along every hop between gpu1 and gpu2."
-  - name: "Task 4: Egress queue toward gpu2 signals congestion without early drops"
+  - name: "Ticket 4: Egress queue toward gpu2 signals congestion without early drops"
     node: leaf2
     via: sh
     cmd: tc qdisc show dev eth3 parent 1:10

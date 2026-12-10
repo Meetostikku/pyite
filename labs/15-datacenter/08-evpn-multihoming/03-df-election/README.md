@@ -262,6 +262,24 @@ live:
 
 Both leaves advertised the DF Election Extended Community inside their Route Type 4 updates carrying `alg = preference` and values `200` (`leaf1`) vs `100` (`leaf2`) (RFC 9785). Both independently elected `leaf1` (`10.255.0.11`) as DF for EVI `10` and placed `leaf2` in non-DF state for BUM—stopping duplicate broadcasts to `h1` while keeping both links active for unicast.
 
+The whole vote is 8 bytes. Here is the DF Election extended community on `leaf1`'s Route Type 4 after Task 1:
+
+```figure
+type: header
+title: DF Election extended community on leaf1's Type 4 route after Task 1
+note: "Layout from RFC 9785 §3 (extending RFC 8584 §2.2)."
+fields:
+  - {name: Type, bits: 8, value: "0x06", about: "EVPN extended community"}
+  - {name: Sub-Type, bits: 8, value: "0x06", about: "DF Election"}
+  - {name: Reserved, short: RSV, bits: 3, value: 0}
+  - {name: DF Alg, short: Alg, bits: 5, value: 2, highlight: true, about: "0 modulo, 1 HRW, 2 highest preference, 3 lowest preference"}
+  - {name: Bitmap, bits: 16, value: 0, about: "capabilities: bit 0 Don't Preempt, bit 1 AC-influenced election"}
+  - {name: Reserved, bits: 8, value: 0}
+  - {name: DF Preference, bits: 16, value: 200, highlight: true, about: "0-65535, default 32767; with Alg 2 the highest wins"}
+```
+
+In bytes that is `06 06 02 00 00 00 00 c8`; `leaf2`'s differs only in the last two, `00 64` (100). RFC 9785 put the preference in the last two bytes, which RFC 8584 had left reserved, so the community keeps its size and layout. What protects a mixed segment is the agreement rule: if even one leaf's Type 4 route arrives without the same DF Alg and Bitmap, or without the community at all, every leaf must fall back to modulo (RFC 8584 §2.2). That is why both leaves must be configured for the preference algorithm, not just the one you want to win.
+
 <details class="deeper"><summary>Going deeper: DF election algorithms in SR Linux</summary>
 
 SR Linux defaults to RFC 7432 / RFC 8365 modulo election and supports RFC 8584 `hrw` (Highest Random Weight) and RFC 9785 `preference`. If two peers accidentally configure *different* DF election algorithms, RFC 8584 requires both sides to fall back to modulo election so they agree rather than electing two DFs.
@@ -313,6 +331,8 @@ labctl check dc-evpn-multihoming-df-election
 
 ## Reference
 
+- [RFC 9785 §3](https://www.rfc-editor.org/rfc/rfc9785#section-3): DF Election extended community with the 2-octet DF Preference in the last two octets, algorithms 2 and 3, Don't Preempt bit, default preference 32767 (What happened)
+- [RFC 8584 §2.2](https://www.rfc-editor.org/rfc/rfc8584#section-2.2): the DF Election extended community (type 0x06, sub-type 0x06); every leaf falls back to modulo unless all Type 4 routes carry the same DF Alg and Bitmap (What happened)
 - [RFC 7432 §8.5](https://www.rfc-editor.org/rfc/rfc7432#section-8.5): Designated Forwarder election in EVPN
 - [RFC 8365 §8.1.5](https://www.rfc-editor.org/rfc/rfc8365#section-8.1.5): DF election runs per VNI for VXLAN, so modulo becomes `VNI mod N`
 - [RFC 8584 §2–§4](https://www.rfc-editor.org/rfc/rfc8584#section-2): DF election state machine (§2.1), DF Election Extended Community (§2.2) and Highest Random Weight (HRW, §3)

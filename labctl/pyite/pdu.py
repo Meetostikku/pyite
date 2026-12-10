@@ -83,15 +83,26 @@ IFACE_RE = re.compile(r"^[A-Za-z0-9_.@-]{1,32}$")
 
 
 def iface_mac(nsenter_pid: int, iface: str) -> str:
-    """The captured interface's MAC, so each packet can say whether this interface sent it."""
+    """The captured interface's MAC, so each packet can say whether this interface sent it.
+    Asked over netlink (`ip link`) inside the node's namespace: /sys stays the VM's own sysfs under
+    `nsenter -n`, so reading /sys/class/net there never finds the node's interface (#337)."""
     if not IFACE_RE.match(iface):
         return ""
     try:
-        r = subprocess.run(["nsenter", "-t", str(nsenter_pid), "-n", "cat", f"/sys/class/net/{iface}/address"],
+        r = subprocess.run(["nsenter", "-t", str(nsenter_pid), "-n", "ip", "-o", "link", "show", "dev", iface],
                            capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.TimeoutExpired):
         return ""
-    return r.stdout.strip().lower() if r.returncode == 0 else ""
+    return link_mac(r.stdout) if r.returncode == 0 else ""
+
+
+MAC_RE = re.compile(r"\blink/ether\s+([0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5})\b")
+
+
+def link_mac(ip_link: str) -> str:
+    """The MAC in one `ip -o link show` line, lower case; "" when the line has none."""
+    m = MAC_RE.search(ip_link)
+    return m.group(1).lower() if m else ""
 
 
 # ---------------------------------------------------------------- helpers

@@ -24,22 +24,39 @@ note: "Layout from RFC 4364 §4.3.4 and RFC 8277 §2."
 fields:
   - {name: "Length", bits: 8, value: 112, about: "length of everything after this byte, in bits: 24 label + 64 RD + prefix length"}
   - {name: "Label", bits: 20, value: 144, highlight: true, about: "VPN service label the egress PE uses to pick the VRF"}
-  - {name: "Reserved", bits: 3, value: 0, short: Rsv, about: "reserved bits, sent as zero (the Traffic Class field in RFC 3107)"}
+  - {name: "Reserved", bits: 3, value: 1, short: Rsv, about: "RFC 8277 says send zero and ignore on receipt; FRR 10.4 sends 001, its internal valid-label bit"}
   - {name: "Bottom of Stack", bits: 1, value: 1, short: S, about: "1 because this is the last label"}
   - {name: "RD Type", bits: 16, value: 1, short: Type, about: "Route Distinguisher format; 1 means IPv4 address plus number"}
   - {name: "RD Value", bits: 48, value: "10.255.0.3:100", highlight: true, about: "Route Distinguisher: makes identical customer prefixes unique in BGP"}
   - {name: "IPv4 Prefix", bits: "0-32", value: "192.168.2.0/24", about: "customer prefix; only as many bits as the prefix length"}
 ```
 
+On the wire the label takes three bytes. We captured `pe1`'s VPNv4 `UPDATE` on `p1:eth2`; its route `10.255.0.1:100:192.168.1.0/24` starts `70 00 09 03`: length `0x70` (112 bits), then `00 09 03`. The top 20 bits, `0x00090`, are label 144. The last four bits are `0011`: the three reserved bits read `001`, and S is `1`. RFC 8277 §2.2 says a sender should set the reserved bits to zero and a receiver must ignore them, so this is harmless, but it surprises anyone decoding by hand. FRR uses that bit internally to mark a label as valid (`bgp_set_valid_label()` in `bgpd/bgp_label.h`), and it goes out with the label.
+
 - **Route Distinguisher (RD) — uniqueness only (RFC 4364 §4.1–§4.2):** An 8-byte value prepended to the 4-byte Internet Protocol version 4 (IPv4) prefix to create a **12-byte VPN-IPv4 Network Layer Reachability Information (NLRI)** prefix (e.g., `10.255.0.3:100:192.168.2.0/24`). Best practice: **unique per PE per VRF** (`<loopback>:<vrf-id>`) so a Route Reflector (RR) never hides dual-homed paths. An RD never decides which VRF imports a route.
 - **Route Target (RT) — import/export policy (RFC 4360 §4, RFC 4364 §4.3):** An 8-byte BGP Extended Community (`0x0002` for Two-Octet Autonomous System (AS)-Specific RT, e.g., `RT:65000:100`). Export RTs stamp outgoing routes; import RTs decide which remote routes enter a local VRF.
-- **VPN service label (RFC 8277 §2):** A 20-bit Multiprotocol Label Switching (MPLS) label advertised with the VPNv4 route. FRRouting (FRR)'s `label vpn export auto` allocates one **per-VRF** inbound label (such as `144`) and installs `144 dev cust-a proto bgp` in the egress PE's Label Forwarding Information Base (LFIB). Why 144? `zebra` hands each daemon its own blocks of labels, in the order the daemons ask for them. In the run shown here `ldpd` held 16–143 and `bgpd`'s block started at 144; the order can change from one lab start to the next, so your VPN label may be a different number (`show debugging label-table` on a PE lists the blocks). The examples in this series use 144.
+- **VPN service label (RFC 8277 §2):** A 20-bit Multiprotocol Label Switching (MPLS) label advertised with the VPNv4 route. FRRouting (FRR)'s `label vpn export auto` allocates one **per-VRF** inbound label (such as `144`) and installs `144 dev cust-a proto bgp` in the egress PE's Label Forwarding Information Base (LFIB). Why 144? `zebra` hands each daemon its own blocks of labels, in the order the daemons ask for them (`show debugging label-table` on a PE lists the blocks). In our runs `ldpd` took `16`–`79` at start and a second block, `80`–`143`, about a minute later. Working through the series, you configure the VRF labels after that, so `bgpd` gets `144`–`271` and `cust-a` gets `144`. If `bgpd` asks before LDP's second block, for example when the solution is applied within a minute of the lab starting, its block starts at `80` and so does the VPN label. The examples in this series use 144.
 
 | Field | Wire encoding | Job | In this lab |
 |---|---|---|---|
 | **RD** | 8-byte prefix + 4-byte IPv4 → 12-byte VPNv4 NLRI | Keeps overlapping prefixes unique in BGP | `10.255.0.1:100` (`pe1`), `10.255.0.3:100` (`pe2`) |
 | **RT** | 8-byte BGP Extended Community (`0x0002`) | Controls which VRFs import/export a route | `65000:100` (both PEs) |
 | **VPN label** | 3 bytes in front of the RD in the NLRI | Tells the egress PE which VRF a packet is for | one per VRF, chosen by each PE (`144` on `pe2` in the examples) |
+
+The RT doesn't travel in the NLRI at all. It is one 8-byte entry in a separate path attribute, EXTENDED_COMMUNITIES (type code 16, RFC 4360 §2), which can hold many entries, so one route can carry several RTs and other extended communities side by side:
+
+```figure
+type: header
+title: "Route Target 65000:100, one entry in pe2's EXTENDED_COMMUNITIES attribute"
+note: "Layout from RFC 4360 §3.1; Route Target sub-type from RFC 4360 §4."
+fields:
+  - {name: Type high, bits: 8, value: "0x00", about: "two-octet AS specific; I and T bits 0, so IANA-assigned and transitive"}
+  - {name: Sub-Type, bits: 8, value: "0x02", highlight: true, about: "Route Target"}
+  - {name: Global Administrator, bits: 16, value: 65000, about: "an AS number"}
+  - {name: Local Administrator, bits: 32, value: 100, about: "a number the owner of AS 65000 assigns"}
+```
+
+The first byte also carries the **T** (Transitive) bit: `0` here, so the RT survives crossing an AS boundary, which inter-AS VPNs rely on. The format puts a 2-byte AS number next to a 4-byte local number. RFC 4360 §4 allows two other first bytes for a Route Target: `0x01`, where the Global Administrator is an IPv4 address (§3.2), and `0x02`. The sub-type is always `0x02`. So `RT:65000:100` and `RT:10.255.0.3:100` are different RTs that never match each other, even if an operator meant them to.
 
 ### How FRR moves a route from a VRF into VPNv4 and back
 
@@ -232,8 +249,12 @@ labctl check mpls-l3vpn-rd-rt-labels
 
 ## Reference
 
+- [RFC 4360 §2, §3.1, §3.2, §4](https://www.rfc-editor.org/rfc/rfc4360#section-3.1): EXTENDED_COMMUNITIES attribute (type code 16), the I and T bits, the two-octet AS specific layout, and the Route Target sub-type 0x02 with type high octet 0x00, 0x01 or 0x02
 - [RFC 4364 §4.1–§4.3](https://www.rfc-editor.org/rfc/rfc4364#section-4.1): VPN-IPv4 prefixes, Route Distinguishers, and Route Targets
 - [RFC 4360 §4](https://www.rfc-editor.org/rfc/rfc4360#section-4): Two-Octet AS-Specific Route Target Extended Community (`0x0002`)
 - [RFC 8277 §2](https://www.rfc-editor.org/rfc/rfc8277#section-2): Using BGP to Bind MPLS Labels to Address Prefixes
+- [RFC 8277 §2.2](https://www.rfc-editor.org/rfc/rfc8277#section-2.2): the 3-bit Rsrv field, zero on transmission and ignored on reception
+- [FRR 10.4 `bgpd/bgp_label.h`](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_label.h): `bgp_set_valid_label()` sets bit `0x02` of the label's third byte
+- Live capture from this lab (Dec 2026, FRR 10.4): `pe1`'s VPNv4 `UPDATE` on `p1:eth2` and `show debugging label-table` on both PEs (series run in order: label blocks ldp `16`–`79` and `80`–`143`, bgp `144`–`271`; the NLRI starts `70 00 09 03`)
 - [FRR 10.4 BGP L3VPN documentation](https://docs.frrouting.org/en/latest/bgp.html#bgp-l3vpn): `rd vpn export`, `rt vpn`, `label vpn export auto`, `import vpn`, `export vpn`
 - [FRR BGP documentation, `label vpn export`](https://docs.frrouting.org/en/latest/bgp.html#bgp-l3vpn): `auto` takes a label from zebra's pool; without the command, route export is blocked (How FRR moves a route)

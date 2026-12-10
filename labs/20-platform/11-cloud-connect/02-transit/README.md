@@ -243,6 +243,8 @@ S>* 10.2.0.0/16 [1/0] via 10.255.2.0, eth2, weight 1, 00:00:01
 S>* 10.3.0.0/16 [1/0] via 10.255.3.0, eth3 (vrf rt-shared), weight 1, 00:00:44
 ```
 
+If you paste the whole block at once, the `show` may still list only `10.3.0.0/16`: FRR's static route daemon hands the new route to zebra a moment after `end`. Run `show ip route vrf rt-spokes static` again. The last column is each route's age, so your times will differ.
+
 **Predict.** `rt-spokes` now knows VPC B. Does `a1` reach `b1`?
 
 ```bash on:a1
@@ -268,6 +270,8 @@ S>* 10.1.0.0/16 [1/0] via 10.255.1.0, eth1, weight 1, 00:00:01
 S>* 10.2.0.0/16 [1/0] via 10.255.2.0, eth2, weight 1, 00:00:06
 S>* 10.3.0.0/16 [1/0] via 10.255.3.0, eth3 (vrf rt-shared), weight 1, 00:00:49
 ```
+
+Again, if `10.1.0.0/16` is missing, run the `show` a second time.
 
 ```bash on:a1
 ping -c 2 -W 1 10.2.1.10

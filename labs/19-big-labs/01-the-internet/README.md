@@ -10,7 +10,7 @@ packets next, and tells the others what it can reach using one protocol: the Bor
 (BGP).
 
 This lab is a small copy of that Internet, deployed on your laptop: 14 networks (autonomous systems,
-or ASes), 70 routers and 28 servers, every one running real software. Each network is built the way
+or ASes), 70 routers and 27 servers, every one running real software. Each network is built the way
 real ones of its kind are, smaller than life but not simpler:
 
 - **Three tier-1 providers** (T1-A, T1-B, T1-C) sell transit to the world and pay no one. Each carries
@@ -46,7 +46,7 @@ of one network's operators, come in a later release.
 ### What this lab can and can't show
 
 A real tier-1 has far more routers and carries the full Internet routing table; here each has eight
-and the whole Internet has about fifty prefixes. All addresses come from ranges set aside for documentation and
+and the whole Internet has 29 prefixes. All addresses come from ranges set aside for documentation and
 testing (in the Request for Comments (RFC) series: RFC 5737, RFC 2544 and RFC 3849), and the AS numbers from the documentation range (RFC 5398).
 The lab has no DNS root servers: resolvers know where `shop.example`'s servers are. The RPKI
 validator is given its list of route origin authorizations (ROAs); a real one downloads and checks
@@ -283,7 +283,7 @@ The lab carries seventeen flows (`lab.yaml`, `flows:`), each the life of one pac
 | `studio-msdp-sa` | register, then MSDP Source-Active messages, inside Regional 1 and across to ISP 1 |
 | `studio-spt` | the switch to the shortest-path tree, and the RP-bit prune |
 | `inter-as-join` | a home in ISP 1 joins Regional 1's channel: MSDP and MBGP |
-| `game-isp3` | online game 1: three friends in three ISPs play on one server; this one has a public address, 11 routers through T1-B's SR core |
+| `game-isp3` | online game 1: three friends in three ISPs play on one server; this one has a public address, 10 routers through T1-B's SR core |
 | `game-isp1` | online game 2: the friend behind ISP 1's CGNAT; the answers come back by a shorter path |
 | `game-isp2` | online game 3: the friend in ISP 2, in and out of T1-B on one router |
 
@@ -303,8 +303,10 @@ traceroute -n -q 1 -w 1 192.0.2.80
 
 Answer each from the live network. The command is a starting point, not the whole answer.
 
-1. **Why do ISP 1's users land on PoP 1 and not PoP 2, which is on the same IXP?**
-   `show bgp ipv4 unicast 192.0.2.0/24` on `isp1-border1` and on `ixp1-rs1`.
+1. **Which cache do ISP 1's users reach: PoP 1's, PoP 2's, or both? Both PoPs are on IXP-1.**
+   `show bgp ipv4 unicast 192.0.2.0/24` on `isp1-border1`, `ixp1-rs1` and `ixp1-rs2`, then `show ip route 192.0.2.80`
+   on `isp1-border1`. Each route server has the prefix from both PoPs and keeps one by a tie-break (the
+   older path, or the lower router ID), so the answer can change from one start of the lab to the next.
 2. **What does T1-A send Regional 1, and what does Regional 1 send T1-B?** `show bgp ipv4 neighbors
    198.19.0.12 advertised-routes` on `t1a-pe1`; find Regional 1's session on `t1b-pe1`. Check the
    communities with `show bgp ipv4 unicast 203.0.113.0/24` on `reg1-r1`.

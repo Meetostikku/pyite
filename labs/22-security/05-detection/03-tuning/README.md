@@ -159,7 +159,8 @@ new_http=3 new_alerts=0
 
 ### What happened
 
-Three health checks in 16 seconds, three http events, no alerts. The answer to the Predict: yes,
+Three health checks in 16 seconds, three http events, no alerts. pc1 checks every 5 seconds, so a
+16-second window holds 3 or 4 of them (three test runs gave 3, 4 and 3); `new_alerts` is 0 every time. The answer to the Predict: yes,
 suppression stops only the alert. The record of pc1's requests is still there if anyone ever needs
 it, and the rule is unchanged for every other source, so pc2's next request alerts as before.
 

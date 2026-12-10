@@ -87,7 +87,7 @@ Three transit links fail to reach `Full` state. Work from west to east so the ba
 
 **Task 2.** Ticket 2 (`r2–r3`, Area 0): `r2` and `r3` discover each other across `10.0.2.0/31`, yet the adjacency stalls before reaching `Full` and no routes cross between `r2` and `r3`. Inspect neighbor detail counters on `r2` and packet captures on `r2–r3`, fix the underlying cause without masking it, and verify `r2–r3` reaches `Full`.
 
-**Task 3.** Ticket 3 (`r3–r4`, Area 0): `r3` and `r4` can ping across `10.0.3.0/31`, yet neither router lists the other as an OSPF neighbor. Compare OSPF interface parameters and captured packets on both ends of `r3–r4`, restore standard values, and verify `r3–r4` reaches `Full`.
+**Task 3.** Ticket 3 (`r3–r4`, Area 0): `r3` and `r4` can ping across `10.0.3.0/31`, yet neither router lists the other as an OSPF neighbor. Compare OSPF interface parameters and captured packets on both ends of `r3–r4`, find the cause, and verify `r3–r4` reaches `Full`.
 
 Once Tasks 1–3 are resolved, verify that `r1`, `r2`, `r3`, and `r4` form a continuous `Full` chain across Area 1 and Area 0. Explain to yourself *which* RFC 2328 packet check rejected each of the three links (`Hello` validation in §10.5 vs `Database Description` validation in §10.6) and why each produced a different symptom in `show ... neighbor`.
 
@@ -104,9 +104,9 @@ flowchart LR
 
 **Task 4.** Ticket 4 (`r4–r5`, Area 2): Check `show ip ospf neighbor` on `r4` and `r5` — the adjacency already shows `Full`, yet `r4` has **no OSPF route** to `h2` (`192.168.2.0/24`) or `r5`'s loopback (`10.255.0.5/32`)! Inspect the Area 2 LSDB (`show ip ospf database router`) and OSPF interface state on both routers, find why SPF rejects the link, and fix it so `r4` installs Area 2's routes.
 
-**Task 5.** Ticket 5 (`r3–r6`, Area 0 branch): `h3` (`192.168.3.10`) is isolated from the rest of the network and `r3` shows no adjacency on `eth3` (`10.0.5.0/31`). Inspect the OSPF process state and captured Hello headers on `r3` and `r6`, fix `r6`, and confirm `r3` learns `192.168.3.0/24`.
+**Task 5.** Ticket 5 (`r3–r6`, Area 0 branch): `h3` (`192.168.3.10`) is isolated from the rest of the network and `r3` shows no adjacency on `eth3` (`10.0.5.0/31`). Inspect the OSPF process state and captured Hello headers on `r3` and `r6`, find the cause, and confirm `r3` learns `192.168.3.0/24`.
 
-**Task 6.** Ticket 6 (Service prefixes `172.16.1.1` and `172.16.2.1`): Once Tickets 1–5 are fixed, run **Traceroute h3 → 172.16.2.1 (Area 1 service)** and **Traceroute h3 → 172.16.1.1 (Area 2 service)** from the **Tests** panel. Notice that `172.16.2.1` lives on `r1` in Area 1, yet packets from `h3` never reach `r1`! Inspect the Area 0 Type 3 Summary-LSAs (Link-State Advertisements) and the routing tables on ABRs `r2` and `r4`, resolve the forwarding failure while keeping clean non-overlapping inter-area routing, and confirm both service prefixes and all three hosts (`h1`, `h2`, `h3`) reach one another.
+**Task 6.** Ticket 6 (Service prefixes `172.16.1.1` and `172.16.2.1`): Once Tickets 1–5 are fixed, run **Traceroute h3 → 172.16.2.1 (Area 1 service)** and **Traceroute h3 → 172.16.1.1 (Area 2 service)** from the **Tests** panel. Notice that `172.16.2.1` lives on `r1` in Area 1, yet packets from `h3` never reach `r1`! Inspect the Area 0 Type 3 Summary-LSAs (Link-State Advertisements) and the routing tables on ABRs `r2` and `r4`, find where the packets stop and why, fix the cause without breaking reachability elsewhere, and confirm both service prefixes and all three hosts (`h1`, `h2`, `h3`) reach one another.
 
 ### What happened
 

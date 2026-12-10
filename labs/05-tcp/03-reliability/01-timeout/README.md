@@ -336,7 +336,10 @@ Look at both the timestamps and the `nstat` counters:
 - `TcpExtTCPLossProbes`: counts the first resend at `+0.25 s` — a **Tail Loss Probe** trying to
   elicit an ACK before declaring a full timeout.
 - `TcpExtTCPTimeouts`: counts the real RTO expirations that followed, each waiting **twice** as long
-  as the one before (`0.25 s → 0.5 s → 1.0 s → 2.0 s`).
+  as the one before (`0.25 s → 0.5 s → 1.0 s → 2.0 s`, then `4.0 s`). The capture stops before the
+  last one: about 4 s after the `+2.0 s` resend, with the link back by then, a fifth timeout resends
+  `31:37` once more and this copy gets through. So `nstat` reads `TcpExtTCPLossProbes 1` and
+  `TcpExtTCPTimeouts 5` (our run: resends 0.25, 0.25, 0.49, 0.98, 1.98 and 3.91 s apart).
 
 While `seq 31:37` remained unacknowledged, every new `hello\n` line piled up in `client`'s send
 buffer because TCP guarantees in-order delivery. The moment `r1` restored the link, the next resend
@@ -366,8 +369,9 @@ simulate:
       - {path: [client, r1], label: RTO resend, color: "#c92a2a", drop: loss 100%}
     ports: {client:eth1: {text: send buffer grows, tone: warn}}
     tables: {"client: nstat": {set: [[TcpExtTCPTimeouts, "4"]]}}
-  - caption: r1's loss rule is removed. The next resend crosses, server acknowledges it, the RTO resets to about 242 ms, and the queued lines flush in one burst.
+  - caption: r1's loss rule is removed during the next wait, 4 seconds. The fifth timeout's resend crosses, server acknowledges it, the RTO resets to about 242 ms, and the queued lines flush in one burst.
     links: {r1:eth2: up}
+    tables: {"client: nstat": {set: [[TcpExtTCPTimeouts, "5"]]}}
     send:
       - {path: [client, r1, r2, server], label: "seq 31:… (queued)", color: "#e8590c"}
       - {path: [server, r2, r1, client], label: ACK, color: "#c2255c", at: 2.1}

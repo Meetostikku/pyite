@@ -69,14 +69,14 @@ flowchart TD
 
 **Predict:** Before running any commands, decide which single command on `r4` will tell you whether the `r4–r5` link is already healthy at Stage 2 (adjacency) and Stage 3 (LSDB), and how many neighbors you expect to see on `r4` at startup.
 
-Start with one concrete example of what healthy state looks like on a working link (`r4–r5` is already healthy at startup so you can compare against it). On `r4`, check its current adjacencies and database:
+Start with one concrete example of what a healthy adjacency looks like on a working link (the `r4–r5` adjacency is already `Up` at startup so you can compare against it). On `r4`, check its current adjacencies and database:
 
 ```on:r4
 show isis neighbor
 show isis database
 ```
 
-Notice `r4` already has an `Up` Level 2 adjacency to `r5` (`eth2`). In `show isis neighbor`, verify `System Id`, `Interface`, `L` (level `1`, `2`, or `12`), `State` (`Up` vs `Init`), `Holdtime` (counting down from the peer's advertised Holding Time), and `SNPA` (`P2P` on point-to-point links). In `show isis database`, check `LSP ID` (`*` marks the local router), `SeqNumber` (stable, not racing upward), `Chksum` (non-zero for active LSPs), `Holdtime` (counting down), and `ATT/P/OL` (flags byte). Every other broken link and route in this lab deviates from that clean baseline in a specific, observable way.
+Notice `r4` already has an `Up` Level 2 adjacency to `r5` (`eth2`). In `show isis neighbor`, verify `System Id`, `Interface`, `L` (level `1`, `2`, or `12`), `State` (`Up` vs `Init`), `Holdtime` (counting down from the peer's advertised Holding Time), and `SNPA` (FRR 10.4 prints the placeholder `2020.2020.2020` on these point-to-point links, not a real MAC address). In `show isis database`, learn the columns: `LSP ID` (`*` marks the local router), `SeqNumber` (stable, not racing upward), `Chksum` (non-zero for active LSPs), `Holdtime` (counting down), and `ATT/P/OL` (flags byte). The database is not yet a clean baseline: with most backbone links down, `r4` holds only a few LSPs, and they may not all look calm. Note what you see and come back to it in Part 3. Every broken link and route in this lab deviates from a healthy state in a specific, observable way.
 
 <details class="deeper"><summary>Going deeper: side-by-side diagnostic commands on SR Linux and FRR</summary>
 
@@ -181,6 +181,12 @@ flowchart LR
 ```on:r2
 show network-instance default protocols isis database
 show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24
+```
+
+On SR Linux 25.10 the `Attributes` column of that database table can stay blank even when an LSP carries a flag. To read the header flags themselves, list the full Level 2 LSPs and look at each one's `flags`:
+
+```on:r2
+info from state network-instance default protocols isis instance core level 2 link-state-database
 ```
 
 **Task 6.** **Ticket 6 — Unstable backbone database and unreachable branch (`r6`):** Check the Level 2 LSDB on `r2` and try pinging `h2` (`192.168.2.10`) and `r6` (`10.255.0.6`) from `h1`. Even with `r4–r6` physically up, `r2` does not hold five clean, stable Level 2 LSPs for `r2`–`r6` and one LSP's sequence number keeps climbing rapidly. Diagnose the conflict between the affected routers, fix it, and confirm end-to-end reachability from `h1` to both `h2` and `r6`.

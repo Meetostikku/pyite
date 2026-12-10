@@ -176,6 +176,42 @@ def test_loss_shows_and_gives_no_round_trip():
     assert p["stats"]["rtt_max_ms"] < 41.5             # Karn: the resent segment's long wait is not a round trip
 
 
+def windowed(window_segs, n=400, gap=0.002, prop=0.040):
+    """A client upload that always keeps the server's whole window out, through a bottleneck that passes
+    one segment per `gap`: each segment is ACKed `prop` after it leaves the bottleneck. A window under
+    the pipe (prop / gap segments) sets the rate; one over it fills the bottleneck's queue instead."""
+    segs = handshake_and_close()[:3]
+    win = -(-window_segs * 1448 // 512)              # the server's window scale is 9
+    sends, acks, ev, free = [], [], [], 100.1
+    for k in range(n):
+        t = 100.1 if k < window_segs else acks[k - window_segs]      # room again once a window-old one is ACKed
+        sends.append(t)
+        free = max(free, t) + gap                    # leaves the bottleneck
+        acks.append(free + prop)
+        ev.append((t, C, S, ISN_C + 1 + 1448 * k, ISN_S + 1, 1448, 502))
+        ev.append((acks[k], S, C, ISN_S + 1, ISN_C + 1 + 1448 * (k + 1), 0, win))
+    ev.sort(key=lambda e: e[0])
+    return segs + [(t, cv.tcp_segment(frame(a, b, ["ACK"], sq, ak, w, pl))) for t, a, b, sq, ak, pl, w in ev]
+
+
+def test_full_window_under_the_pipe_sets_the_rate():
+    """#551: a window smaller than rate × round trip is what holds the sender back."""
+    st = cv.build({"client-link": windowed(10)})[0]["perf"]["stats"]
+    assert st["window_limited"] > 0.9
+    assert 0.8 < st["rwnd_limited_avg"] / st["pipe_bytes"] < 1.3     # in flight = window = the pipe at this rate
+    assert st["goodput_mbit"] < 3.5                                    # 10 segments per ~42 ms, not the 5.8 line rate
+
+
+def test_full_window_over_the_pipe_only_fills_the_queue():
+    """#551 (tcp-network-conditions Part 1): Linux calls it rwnd-limited, but the link runs at its rate and
+    the rest of the window waits in the queue, so the round trip grows and the window is 3× the pipe."""
+    st = cv.build({"client-link": windowed(60)})[0]["perf"]["stats"]
+    assert st["window_limited"] > 0.8                                 # all but the last window draining
+    assert st["rwnd_limited_avg"] > 1.5 * st["pipe_bytes"]
+    assert 5.5 < st["goodput_mbit"] < 6.0                              # 1448 B per 2 ms: the bottleneck's rate
+    assert st["rtt_max_ms"] > 100 and st["rtt_min_ms"] < 45
+
+
 def test_performance_from_the_link_nearest_the_sender():
     """The ladder comes from the link that saw the connection first; the series from the link nearest the
     data's sender. Here the server's link (20 ms away) also recorded the upload: the series stay on the

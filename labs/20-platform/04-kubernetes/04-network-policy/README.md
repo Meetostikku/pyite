@@ -159,8 +159,10 @@ timeout 20 tcpdump -nni nflog:100
 
 ```text
 listening on nflog:100, link-type NFLOG (Linux netfilter log messages), snapshot length 262144 bytes
-04:14:21.723696 IP 10.42.0.3.37828 > 10.42.2.3.80: Flags [S], seq 3008171723, win 56460, options [mss 9410,…], length 0
-04:14:21.723859 IP 10.42.0.3.37828 > 10.42.2.3.80: Flags [S], seq 3008171723, win 56460, options [mss 9410,…], length 0
+01:58:20.001926 IP 10.42.0.3.55600 > 10.42.2.3.80: Flags [S], seq 3438906783, win 56460, options [mss 9410,…], length 0
+01:58:20.002094 IP 10.42.0.3.55600 > 10.42.2.3.80: Flags [S], seq 3438906783, win 56460, options [mss 9410,…], length 0
+01:58:21.024246 IP 10.42.0.3.55600 > 10.42.2.3.80: Flags [S], seq 3438906783, win 56460, options [mss 9410,…], length 0
+01:58:21.024281 IP 10.42.0.3.55600 > 10.42.2.3.80: Flags [S], seq 3438906783, win 56460, options [mss 9410,…], length 0
 ```
 
 ```show
@@ -176,7 +178,7 @@ simulate:
   - caption: On w2 the SYN is forwarded towards db's veth. KUBE-ROUTER-FORWARD sends it into db's pod chain, which runs the db-allow-frontend chain.
   - caption: The source 10.42.0.3 is not in the policy's source ipset (only fe's 10.42.1.4 is), so no rule marks it. The pod chain logs it to NFLOG group 100 and rejects it.
     ports: {w2:eth1: {text: "db: REJECT", tone: bad}}
-  - caption: REJECT answers with an ICMP port unreachable, which travels back through the overlay; wget reports "Connection refused" at once instead of waiting for a timeout.
+  - caption: REJECT answers with an ICMP port unreachable, which travels back through the overlay. cli's SYN is sent once more about a second later and rejected the same way; then wget reports "Connection refused" instead of waiting for its 2-second timeout.
     send:
       - {path: [w2, leaf2, spine1, leaf1, cp], label: "ICMP port unreachable", color: "#c92a2a"}
   - caption: fe's SYN has source 10.42.1.4, which is in the source ipset, and port 80, so the policy chain marks it allowed and it reaches db. The reply is let through as an established connection.
@@ -216,8 +218,12 @@ matched three things: source in ipset `KUBE-SRC-…` (the frontend pods: `10.42.
 in `KUBE-DST-…` (the db pods: `10.42.2.3`), and TCP port 80. Only then does it set the "allowed"
 mark. Everything unmarked is logged (at most 10 a minute, so logging can't flood the node) and
 rejected with an Internet Control Message Protocol (ICMP) port unreachable, which is why `wget`
-says "Connection refused" instead of hanging. The SYN appears twice in the log because two rules
-log it, the policy's chain and the pod's chain.
+says "Connection refused" instead of hanging.
+
+Each SYN appears twice in the log because two rules log it, the policy's chain and the pod's
+chain. And there are two SYNs, with the same sequence number about one second apart: in every
+attempt checked for this lab, cli sent its SYN once more although the first unreachable had
+reached it, and `wget` gave up after the second one, about a second after it started.
 
 `fe` passed because its address is in the source ipset. Delete `fe` and start another pod labelled
 `role: frontend`, and kube-router adds the new address to the ipset within a second or two: the
@@ -271,7 +277,10 @@ kubectl exec fe -- nslookup -timeout=2 db
 ```text
 wget: bad address 'db'
 command terminated with exit code 1
+;; connection timed out; no servers could be reached
+
 nslookup: write to '10.43.0.10': Connection refused
+command terminated with exit code 1
 ```
 
 The connection to `db` would be allowed, but `fe` never gets that far: it can't resolve the name.
@@ -377,9 +386,10 @@ Every policy engine has to turn "pods with this label" into something every pack
 
 ## Implementation notes
 
-- kube-router lets a few ICMP types through every pod chain (`KUBE-NWPLCY-DEFAULT`: echo request,
-  destination unreachable, time exceeded), so `ping` to a locked-down pod still works. Calico and
-  Cilium don't do this by default: ICMP is denied unless a policy allows it.
+- kube-router's `KUBE-NWPLCY-DEFAULT` chain accepts three ICMP types (echo request, destination
+  unreachable, time exceeded) and marks everything else allowed, but a pod chain runs it only for a
+  direction no policy covers. `db` is selected for ingress, so `ping 10.42.2.3` gets no answer, even
+  from `fe`; `ping` to a `web` pod, which no policy selects, still works.
 - The nodes use the nf_tables back end of iptables. `iptables -L` on a chain kube-router wrote with
   newer match types can answer "incompatible, use 'nft' tool"; `iptables-save` and
   `nft list ruleset` both work.

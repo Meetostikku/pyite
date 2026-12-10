@@ -86,6 +86,7 @@ line.lk.bundle { stroke-width: calc(2.4px * var(--k)); }
 line.lk.live { stroke: var(--ok); stroke-width: calc(5px * var(--k)); opacity: .55; }
 .nd circle { stroke: var(--panel); stroke-width: calc(1.5px * var(--k)); }
 .nd.frr circle { fill: var(--frr); }
+.nd.srl circle { fill: var(--srl); }   /* SR Linux blue, as on the lab page and in the legend (#342) */
 .nd.host circle { fill: var(--host); }
 .nd.down circle { opacity: .35; }
 .nd text { font-size: calc(11px * var(--k)); fill: var(--muted); }

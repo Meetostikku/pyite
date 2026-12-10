@@ -164,6 +164,26 @@ Congestion Notification (ECN, 1 bit) in the lowest 6 bits of the `TSval` echo. W
 a cookie connection loses window scaling and SACK — which is why Linux's default
 `net.ipv4.tcp_syncookies = 1` activates cookies **only when the SYN queue is full**.
 
+Here is that trick in the cookie `SYN-ACK`'s Timestamps option. The server sends its current
+timestamp, rounded down so the low 6 bits are free, and writes the client's options into them
+(`cookie_init_timestamp()`). The client must echo the value back unchanged in the Timestamp Echo
+Reply of its final `ACK` (RFC 7323 §3), and the server reads the options from there:
+
+```figure
+type: header
+title: TSval in server's cookie SYN-ACK, with the client's options in the low 6 bits
+note: "Timestamps option from RFC 7323 §3; bit layout from Linux net/ipv4/syncookies.c (TSBITS, TS_OPT_*)."
+fields:
+  - {name: Timestamp, bits: 26, about: "server's clock, rounded down to a multiple of 64"}
+  - {name: ECN, bits: 1, about: "set if the client asked for ECN"}
+  - {name: SACK, bits: 1, highlight: true, about: "set if the client offered SACK"}
+  - {name: Window scale, short: WS, bits: 4, highlight: true, about: "the client's shift count; 15 (all ones) means it sent none"}
+```
+
+The client's own window scale fits because a shift count is at most 14 (RFC 7323 §2.2), so
+`1111` is free to mean "none". If adding the option bits would put the value ahead of the current
+clock, Linux subtracts one more step of 64, so the timestamp it sends is never in the future.
+
 ## Before you start
 
 - `tcp-connections-handshake`: the three-way handshake.
@@ -381,6 +401,8 @@ labctl check tcp-connections-syn-cookies
 
 ## Reference
 
+- [RFC 7323 §2.2, §3](https://www.rfc-editor.org/rfc/rfc7323#section-3): window scale exponent at most 14; the Timestamps option and its echo
+- [Linux `net/ipv4/syncookies.c`](https://github.com/torvalds/linux/blob/master/net/ipv4/syncookies.c): `cookie_init_timestamp()`, `TSBITS` 6, `TS_OPT_WSCALE_MASK` 0xf, `TS_OPT_SACK`, `TS_OPT_ECN`
 - [RFC 4987 §2](https://www.rfc-editor.org/rfc/rfc4987#section-2): the SYN flooding attack, including the 1996 attacks
 - [RFC 4987 §3.6](https://www.rfc-editor.org/rfc/rfc4987#section-3.6) and Appendix A: SYN cookies
 - [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_syncookies`, `tcp_synack_retries`

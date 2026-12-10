@@ -57,6 +57,37 @@ flowchart TD
   CheckE -->|"E = 0"| UHP["Penultimate SWAP -> Node-SID<br/>(UHP: egress pops via lo)"]
 ```
 
+The two bits sit in one flags byte inside the Prefix-SID sub-TLV, which rides inside `r5`'s TLV 135 entry for `10.255.0.5/32` (RFC 8667 §2.1). Here is that sub-TLV after Task 1, then its flags byte blown up:
+
+```figure
+type: header
+title: Prefix-SID sub-TLV that r5 attaches to 10.255.0.5/32 after Task 1
+note: "Layout from RFC 8667 §2.1."
+fields:
+  - {name: Type, bits: 8, value: 3}
+  - {name: Length, bits: 8, value: 6, about: "6 with a 4-byte index, 5 with a 3-byte label"}
+  - {name: Flags, bits: 8, value: "0x70", highlight: true, about: "R N P E V L and two unused bits"}
+  - {name: Algorithm, bits: 8, value: 0, about: "0 is plain shortest path"}
+  - {name: SID/Index, bits: 32, value: 5, about: "an index: each router adds its own SRGB base, 16000 + 5 = 16005"}
+```
+
+```figure
+type: header
+title: The Prefix-SID flags byte, as r5 sends it with explicit-null
+note: "Flags from RFC 8667 §2.1."
+width: 8
+fields:
+  - {name: R, bits: 1, value: 0, about: "Re-advertisement: set when the prefix was leaked between levels or redistributed"}
+  - {name: N, bits: 1, value: 1, about: "Node-SID: this SID names the router itself"}
+  - {name: P, bits: 1, value: 1, highlight: true, about: "No-PHP: the penultimate hop must not pop"}
+  - {name: E, bits: 1, value: 1, highlight: true, about: "Explicit-Null: swap to label 0 (IPv4) or 2 (IPv6)"}
+  - {name: V, bits: 1, value: 0, about: "Value: 1 if the field carries a label, 0 for an index"}
+  - {name: L, bits: 1, value: 0, about: "Local: 1 if the value only means something on this router"}
+  - {name: unused, bits: 2, value: 0}
+```
+
+Read the byte left to right: `0 1 1 1 0 0 0 0` is `0x70`. Before Task 1 only the N bit was set, `0x40`; with `no-php-flag` instead of `explicit-null` it would be `0x60`. The flags are the *originator's* instruction to everyone else: `r5` never changes its own forwarding, it only tells its upstream neighbours what to put on the last link. That is also why a router that leaks the prefix into another level (and sets R) must set P and clear E on the copy it sends on (RFC 8667 §2.1.1.3): packets then reach the leaking router still carrying the Prefix-SID, and it can stitch them into the path toward the real originator.
+
 | `P` (No-PHP) | `E` (Explicit-Null) | Free Range Routing (FRR) keyword | Penultimate hop (`r3` / `r2`) action | Egress Label Forwarding Information Base (LFIB) |
 |--------------|---------------------|----------------------------------|--------------------------------------|-------------------------------------------------|
 | `0` | `0` (or `1`, ignored) | *(default)* | **Pop** (`implicit-null`, reserved label `3`, never sent on wire) | None needed — receives bare IP |
@@ -295,7 +326,7 @@ labctl check srmpls-segment-routing-php-flags
 
 ## Reference
 
-- [RFC 8667 §2.1.1.3](https://www.rfc-editor.org/rfc/rfc8667#section-2.1.1.3): IS-IS Prefix-SID `P` (No-PHP) and `E` (Explicit-Null) flags
+- [RFC 8667 §2.1, §2.1.1.3](https://www.rfc-editor.org/rfc/rfc8667#section-2.1): Prefix-SID sub-TLV layout and flags byte; IS-IS Prefix-SID `P` (No-PHP) and `E` (Explicit-Null) flags
 - [RFC 8660 §2.10.2](https://www.rfc-editor.org/rfc/rfc8660#section-2.10.2): Outgoing label for the NEXT operation on Global SIDs (PHP, Explicit-Null, and Ultimate-Hop Popping)
 - [RFC 3032 §2.1](https://www.rfc-editor.org/rfc/rfc3032#section-2.1): IPv4 Explicit-Null reserved label `0`
 - [RFC 3270 §2.6](https://www.rfc-editor.org/rfc/rfc3270#section-2.6): DiffServ tunneling models over MPLS; Pipe needs no PHP (§2.6.2), Short Pipe works with PHP (§2.6.2.1), Uniform (§2.6.3)

@@ -139,11 +139,15 @@ iperf3 -c 192.168.2.10 -t 6 -b 18M
 ```
 
 ```text
-[  5]   0.00-6.00   sec  3.88 MBytes  5.42 Mbits/sec    0             sender
+[  5]   0.00-6.00   sec  4.00 MBytes  5.59 Mbits/sec    0             sender
+[  5]   0.00-6.10   sec  3.50 MBytes  4.81 Mbits/sec                  receiver
 ```
 
-Zero retransmissions (`0`), and a flat ceiling right at ~5.2–5.6 Mbit/s (it varies a little from
-run to run), matching `65,535 / 0.1 s`. Run `ss -tni dst 192.168.2.10:5201` on `client` while a
+Zero retransmissions (`0`), and a flat ceiling near `65,535 / 0.1 s ≈ 5.2 Mbit/s`. That's a sample
+run; the sender line read 5.4–5.8 Mbit/s in ours. It reads a little above the ceiling because it
+counts what `iperf3` handed to its socket, and some of that was still queued unsent when the timer
+stopped (`ss` shows it as `notsent`). The receiver line, what really arrived, read 4.81 Mbit/s in
+every run, a little below the ceiling because the first round trips are still in slow start. Run `ss -tni dst 192.168.2.10:5201` on `client` while a
 backup is running and `ss` says the same thing in its own words. One run:
 
 ```text
@@ -156,7 +160,7 @@ the time the sender had data ready but was waiting for the receiver's window to 
 receiver does.
 
 ```quiz
-question: "The backup ran at about 5.4 Mbit/s with zero retransmissions on a 20 Mbit/s link. What limits it?"
+question: "The backup ran at about 5.6 Mbit/s with zero retransmissions on a 20 Mbit/s link. What limits it?"
 choices:
   - text: "Packet loss on the WAN"
     why: "There were no retransmissions, so nothing was lost."
@@ -202,12 +206,12 @@ iperf3 -c 192.168.2.10 -t 2 -b 1M >/dev/null; sleep 1
 
 ```text
 192.168.1.10.55106 > 192.168.2.10.5201: Flags [S], ... win 64240, options [mss 1460,sackOK,TS val ... ecr 0,nop,wscale 7]
-192.168.2.10.5201 > 192.168.1.10.55106: Flags [S.], ... win 65160, options [mss 1460,sackOK,TS val ... ecr ...]
+192.168.2.10.5201 > 192.168.1.10.55106: Flags [S.], ... win 31856, options [mss 1460,sackOK,TS val ... ecr ...]
 ```
 
 Notice `client`'s `SYN` carries `wscale 7`, while `server`'s `SYN-ACK` stops after the timestamps
 with no `wscale`. That single missing option disables scaling for the whole connection. Both
-windows in the handshake, 64,240 and 65,160, fit in 16 bits: a `SYN` window is never scaled, so it
+windows in the handshake, 64,240 and 31,856, fit in 16 bits: a `SYN` window is never scaled, so it
 can't offer more than 65,535 whatever the option says.
 
 ```show
@@ -265,8 +269,8 @@ ss -tni dst 192.168.2.10:5201; wait
 cubic wscale:2,7 ... cwnd:110 ... rwnd_limited:2173ms(83.9%) ... snd_wnd:77672
 ```
 
-Those are one run's numbers; a second run gave 6.47 Mbit/s, `snd_wnd:77540`, `cwnd:109` and
-`rwnd_limited` 88.2%. The handshake now looks like this:
+Those are one run's numbers; across our runs the sender line read 6.46–6.82 Mbit/s, `snd_wnd`
+77,420–77,672, `cwnd` 108–110 and `rwnd_limited` 84–89%. The handshake now looks like this:
 
 ```text
 192.168.2.10.5201 > 192.168.1.10.36962: Flags [S.], ... win 31856, options [mss 1460,sackOK,TS val ... ecr ...,nop,wscale 2]
@@ -292,10 +296,10 @@ Scale. Reading every metric from `ss -tni` on `client`:
 - `wscale:2,7`: scaling is now active — `server` (first number) scales by `2² = 4`, and `client`
   (second number) scales by `2⁷ = 128`.
 - `snd_wnd:77672`: `server`'s advertised receive window climbed past the 65,535-byte ceiling to
-  77,672 bytes, raising throughput from 5.4 Mbit/s to ~6.5 Mbit/s (`77,672 / 0.1 s ≈ 6.2 Mbit/s`).
+  77,672 bytes, raising the sender line from about 5.6 Mbit/s to about 6.5 Mbit/s (`77,672 / 0.1 s ≈ 6.2 Mbit/s`).
 - `cwnd:110`: `client`'s congestion window (~159 KB) is already twice as large as `snd_wnd`, proving
   the network is not the bottleneck.
-- `rwnd_limited:2173ms(83.9%)`: for 84% of the transfer, `client` was still waiting on `server`'s
+- `rwnd_limited:2173ms(83.9%)`: for 84% of the transfer (84–89% in our runs), `client` was still waiting on `server`'s
   receive window.
 
 ```show
@@ -317,7 +321,7 @@ simulate:
     send:
       - {path: [server, r2, r1, client], label: "ACK win 19418 (×4)", color: "#c2255c"}
     tables: {"client: ss -tni": {set: [[snd_wnd, "77,672"]]}}
-  - caption: client sends a bigger window per round trip, about 6.5 Mbit/s, but is still rwnd-limited 84% of the time. Its cwnd is twice as big; server's buffer is the next ceiling.
+  - caption: client sends a bigger window per round trip, about 6.5 Mbit/s, but is still rwnd-limited 84–89% of the time. Its cwnd is twice as big; server's buffer is the next ceiling.
     send:
       - {path: [client, r1, r2, server], label: "~76 KB per RTT", color: "#e8590c"}
     ports: {client:eth1: {text: still rwnd-limited, tone: warn}}
@@ -417,5 +421,5 @@ labctl check tcp-flow-control-window-scaling
 - [RFC 7323 §2.3](https://www.rfc-editor.org/rfc/rfc7323#section-2.3): a shift above 14 is logged (SHOULD) and treated as 14
 - [Linux `tcp_output.c` v6.8](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp_output.c?h=v6.8): `tcp_select_initial_window()` picks the shift from the largest of the socket buffer, `tcp_rmem[2]` and `rmem_max`; `__tcp_select_window()` rounds the free space up to the scale step
 - [Linux `tcp.h` v6.8](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/tcp.h?h=v6.8): `TCP_MAX_WSCALE` is 14
-- [Microsoft KB 934430](https://support.microsoft.com/kb/934430): Windows Vista behind a firewall device that mishandles Receive Window Auto-Tuning; `autotuninglevel=disabled` workaround
+- [Microsoft Learn (archived blog): Windows Vista won't connect to the network](https://learn.microsoft.com/en-us/archive/blogs/steve_lamb/windows-vista-wont-connect-to-the-network-how-to-fix-the-problem-by-making-vista-less-aggressive-on-the-network): old routers that don't quite follow the standards; `autotuninglevel=disabled` workaround (Microsoft's KB 934430 on firewalls that mishandle auto-tuning has been retired)
 - [Microsoft KB 947239](https://support.microsoft.com/kb/947239): some routers do not support Receive Window Auto-Tuning

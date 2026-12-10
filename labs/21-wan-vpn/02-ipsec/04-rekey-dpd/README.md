@@ -132,7 +132,7 @@ junos:
     out ce320817 (-|0x0000002a),      0 bytes,     0 packets
 ```
 
-Changing a loaded connection makes `charon` rebuild its SAs, so the tunnel restarts once now. Wait a minute, keep a slow ping running from `pc1` if you like (`ping -i 0.5 10.2.0.10`), then look again:
+Changing a loaded connection makes `charon` rebuild its SAs, so the tunnel restarts once now. The `#` numbers count every SA `hq` has built since it started, so they depend on what you did earlier in the series: in one test run in series order the new child SA was `#6`, not `#5`. The SPIs are random. Wait a minute, keep a slow ping running from `pc1` if you like (`ping -i 0.5 10.2.0.10`), then look again:
 
 ```bash on:hq
 grep -E "rekey job|CREATE_CHILD_SA|established with SPIs|closing CHILD_SA" /var/log/charon.log | tail -6
@@ -156,7 +156,9 @@ swanctl --list-sas --ike branch-vti
 
 ### What happened
 
-The kernel itself started the rekey: when the SA reached its soft lifetime it sent `charon` an event ("creating rekey job"). `charon` ran one CREATE_CHILD_SA exchange and got a new child SA, `#6`, with new SPIs, before closing `#5`. The `reqid` stayed `1`, which is how the kernel's policies keep pointing at "the current SA" across rekeys. The algorithm line grew `/ECP_256`: this child SA's keys came from its own elliptic-curve DH exchange (the `KE` payload in the log), which is PFS at work. The first child SA had no such suffix because it borrowed the IKE SA's DH result. The ping never noticed.
+The kernel itself started the rekey: when the SA reached its soft lifetime it sent `charon` an event ("creating rekey job"). `charon` ran one CREATE_CHILD_SA exchange and got a new child SA with the next number (`#6` in the sample) and new SPIs, before closing the old one. The kernel sends a soft-expiry event for each of the two SAs, the `in` and the `out` one; whichever comes first starts the rekey, and the second, a few seconds later, finds nothing left to do, so the SPI in your "creating rekey job" line may be either.
+
+The `reqid` stayed `1`, which is how the kernel's policies keep pointing at "the current SA" across rekeys. The algorithm line grew `/ECP_256`: this child SA's keys came from its own elliptic-curve DH exchange (the `KE` payload in the log), which is PFS at work. The first child SA had no such suffix because it borrowed the IKE SA's DH result. The ping never noticed.
 
 ```quiz
 question: "During a child SA rekey, when is the old SA deleted?"
@@ -276,7 +278,7 @@ grep -E "DPD|retransmit|giving up|restarting|initiating" /var/log/charon.log | t
 
 ### What happened
 
-The probe went out 5 seconds after the last sign of life, the three retransmissions followed at 2, 5.6 and 12.1 seconds, and `hq` gave up 23 seconds after the probe: 2 + 3.6 + 6.5 + 11.7 seconds of waiting. With the defaults (4 s, ×1.8, 5 tries) the same sum is about 165 seconds. `dpd_action = restart` started a new IKE SA immediately, and because `keyingtries = 0` the failed attempts didn't make `hq` give up for good; as soon as the cable was back, an attempt got through.
+The probe went out 5 seconds after the last sign of life, the three retransmissions followed at 2, 5.6 and 12.1 seconds, and `hq` gave up about 24 seconds after the probe: 2 + 3.6 + 6.5 + 11.7 = 23.8 seconds of waiting. The log prints whole seconds, so in another test run the same steps read +2, +6, +13 and +24 seconds. With the defaults (4 s, ×1.8, 5 tries) the same sum is about 165 seconds. `dpd_action = restart` started a new IKE SA immediately, and because `keyingtries = 0` the failed attempts didn't make `hq` give up for good; as soon as the cable was back, an attempt got through.
 
 BGP never dropped (`show bgp summary` kept counting `Up/Down`): its 180-second hold timer was longer than the outage. That is the answer to the second half of the Predict, and a real design point. DPD repairs the IPsec state, but a routing protocol over the tunnel still needs its own fast failure detection, usually Bidirectional Forwarding Detection (BFD) on `ipsec0`, if a backup path is to take over quickly. `wan-sd-wan-by-hand` builds exactly that.
 

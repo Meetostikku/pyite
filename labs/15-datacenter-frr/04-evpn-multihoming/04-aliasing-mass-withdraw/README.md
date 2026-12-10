@@ -315,6 +315,23 @@ Notice that `leaf1`'s per-EVI route (`10.255.0.11:2`) is still there. FRR treats
 
 > **Restore it (optional).** `ip link set eth3 up` on `leaf1` brings the link back. Within a few seconds `bond1` and the Link Aggregation Control Protocol (LACP) recover, `leaf1` re-advertises its per-ES route, and `ip nexthop show` on `leaf3` lists both VTEPs in the group again. The **Checks** panel expects the failed state, so run it first.
 
+The route that does all this is small. Here is `leaf1`'s Type 1 per-ES route, the one whose withdrawal is the mass withdraw, as an EVPN Network Layer Reachability Information (NLRI) entry (RFC 7432 §7.1):
+
+```figure
+type: header
+title: leaf1's Ethernet A-D per-ES route (Route Type 1) for the segment to h1
+note: "Layout from RFC 7432 §7 and §7.1; per-ES values from §8.2.1."
+fields:
+  - {name: Route Type, short: Type, bits: 8, value: 1, about: "Ethernet Auto-Discovery"}
+  - {name: Length, bits: 8, value: 25, about: "bytes that follow: 8 + 10 + 4 + 3"}
+  - {name: Route Distinguisher, short: RD, bytes: 8, value: "10.255.0.11:3", about: "a Type 1 RD: leaf1's address and a number"}
+  - {name: Ethernet Segment Identifier, short: ESI, bytes: 10, value: "00:11:11:11:11:11:11:11:11:01", highlight: true}
+  - {name: Ethernet Tag ID, bits: 32, value: "0xFFFFFFFF", highlight: true, about: "MAX-ET: this route is per segment, not per EVI"}
+  - {name: MPLS Label, bits: 24, value: 0, about: "must be 0 in a per-ES route"}
+```
+
+Only the ESI and the Ethernet Tag form the route's key (RFC 7432 §7.1); the RD keeps `leaf1`'s and `leaf2`'s copies apart in BGP. The Ethernet Tag `0xFFFFFFFF` (`4294967295`, called `MAX-ET`) is what marks this as the per-ES route rather than a per-EVI one, whose tag is `0` here. §8.2.1 also requires the route to carry the ESI Label extended community, whose Single-Active flag is `0` on an all-active segment like this one. In the output above it shows as `[1]:[4294967295]:[00:11:11:11:11:11:11:11:11:01]:...` under RD `10.255.0.11:3`.
+
 <details class="deeper"><summary>Going deeper: what FRR does on the failed leaf</summary>
 
 On `leaf1`, `show evpn es` still lists the segment (`bond1` exists), but its bond is down, so it advertises no per-ES route and takes no part in DF election; `leaf2` is now the segment's only member and DF. If instead `leaf1` had lost both *uplinks* (`eth1` and `eth2`, marked `evpn mh uplink`), zebra would have put `bond1` into protodown itself, so `h1` would stop sending to an isolated leaf.
@@ -366,6 +383,7 @@ labctl check dc-evpn-multihoming-aliasing-mass-withdraw-frr
 
 ## Reference
 
+- [RFC 7432 §7, §7.1, §8.2.1](https://www.rfc-editor.org/rfc/rfc7432#section-7.1): EVPN NLRI Route Type and Length, the Ethernet A-D route layout and route key, per-ES values (MAX-ET, label 0, ESI Label extended community) (What happened)
 - [Linux 6.8 drivers/net/vxlan/vxlan_core.c](https://github.com/torvalds/linux/blob/v6.8/drivers/net/vxlan/vxlan_core.c): `vxlan_xmit_nh` picks the fdb nexthop with `skb_get_hash(skb)`
 - [Linux 6.8 net/core/flow_dissector.c](https://github.com/torvalds/linux/blob/v6.8/net/core/flow_dissector.c): `__skb_get_hash`, addresses and ports keyed with the random `hashrnd`
 - [Linux 6.8 include/net/sock.h](https://github.com/torvalds/linux/blob/v6.8/include/net/sock.h): `sk_set_txhash` (random per socket) and `skb_set_hash_from_sk`

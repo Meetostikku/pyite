@@ -2,7 +2,7 @@ title: Data center fabric troubleshooting
 aliases: [dc-06-troubleshooting]   # ids before ADR-0013; saved progress and links still work
 level: expert
 duration: 90
-tags: [datacenter, evpn, vxlan, troubleshooting, clos, ecmp, multihoming, irb]
+tags: [datacenter, troubleshooting, srlinux]
 summary: Diagnose and resolve four independent hidden faults across an EVPN-VXLAN leaf-spine fabric covering underlay ECMP, All-Active multihoming, Layer 2 overlays, and symmetric IRB.
 objectives:
   - Isolate and restore symmetric underlay load sharing across both spines on a leaf switch
@@ -109,33 +109,33 @@ ipam:
       - {ip: 192.168.20.30, node: h3, iface: eth1}
 
 checks:
-  - name: "Task 1: leaf3 installs two underlay ECMP next hops to leaf1's loopback (10.255.0.11/32)"
+  - name: "Ticket 1: leaf3 installs two underlay ECMP next hops to leaf1's loopback (10.255.0.11/32)"
     node: leaf3
     cmd: show network-instance default route-table ipv4-unicast prefix 10.255.0.11/32
     regex: 'ethernet-1/1\.0[\s\S]*ethernet-1/2\.0'
     hint: Inspect the default route table and BGP configuration on leaf3.
 
-  - name: "Task 2: leaf1 and leaf2 share one EVPN Ethernet Segment and elect a single DF for h1"
+  - name: "Ticket 2: leaf1 and leaf2 share one EVPN Ethernet Segment and elect a single DF for h1"
     node: leaf1
     cmd: show system network-instance ethernet-segments detail
     contains: "10.255.0.12"
     hint: Compare the Ethernet Segment state and EVPN Route Type 4 entries on leaf1, leaf2, and spine1.
 
-  - name: "Task 3: h1 reaches h2 across the stretched vlan10 Layer 2 overlay"
+  - name: "Ticket 3: h1 reaches h2 across the stretched vlan10 Layer 2 overlay"
     node: h1
     via: sh
     cmd: ping -c3 -W1 192.168.10.20
     contains: " 0% packet loss"
     hint: Check the VXLAN flood list, MAC table, and EVPN service parameters for vlan10 across all three leaves.
 
-  - name: "Task 4: h3 reaches its gateway (192.168.20.1) and routes to h1 (192.168.10.10)"
+  - name: "Ticket 4: h3 reaches its gateway (192.168.20.1) and routes to h1 (192.168.10.10)"
     node: h3
     via: sh
     cmd: ping -c3 -W1 192.168.10.10
     contains: " 0% packet loss"
     hint: Inspect irb0.20 operational state, vlan20, and tenant-a routing state on leaf3.
 
-  - name: "Task 4: h2 (192.168.10.20) routes to h3 (192.168.20.30), both on leaf3"
+  - name: "Ticket 4: h2 (192.168.10.20) routes to h3 (192.168.20.30), both on leaf3"
     node: h2
     via: sh
     cmd: ping -c3 -W1 192.168.20.30

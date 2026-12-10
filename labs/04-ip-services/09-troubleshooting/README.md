@@ -159,7 +159,7 @@ flowchart TD
 |---|---|---|
 | Which address does the far end see? | any host | `curl -s http://203.0.113.10:8000/` |
 | What did edge translate, and how? | `edge` | `nft -a list table ip edge`, `conntrack -L` |
-| What does the guest filter say? | `r1` | `info / acl acl-filter guest-in` |
+| What does the guest filter say? | `r1` | `info / acl acl-filter guest-in type ipv4` |
 | What did RADIUS answer? | `noc` | `tail /var/log/radius/radius.log` |
 | How are logins set up? | `r1` | `info / system aaa authentication` |
 | What does PTP measure? | `tick` | `pmc -u -b 0 'GET CURRENT_DATA_SET'`, `/var/log/ptp4l.log` |
@@ -248,7 +248,7 @@ live:
 each one matched?
 
 ```on:r1
-info / acl acl-filter guest-in
+info / acl acl-filter guest-in type ipv4
 info / acl interface ethernet-1/3.0
 ```
 
@@ -362,8 +362,9 @@ PTP correct this by itself, however long it runs?
 ## Implementation notes
 
 - **One shared clock.** All the nodes run on one Linux kernel. `ptp4l` is a wrapper that measures
-  and never steers the clock (`services-ptp` explains it). On a healthy path, tick's offset is a
-  few tens of microseconds of software timestamp noise.
+  and never steers the clock (`services-ptp` explains it). On a healthy path, tick's offset is
+  software timestamp noise: usually a few microseconds, with an occasional spike of a few tens (in
+  one run, 20 readings ranged from 0.2 to 41 µs).
 - **Logins.** `try-login` on pc1 makes one non-interactive password login. In a terminal, just
   type `ssh emergency@192.168.1.1`.
 - **SR Linux filter counters** stay at zero in the container, so judge the filter by what gets

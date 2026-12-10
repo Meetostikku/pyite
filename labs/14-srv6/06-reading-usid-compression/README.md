@@ -349,6 +349,114 @@ choices:
     why: "Classic SRv6 would need eight full SIDs; two carriers are much smaller."
 ```
 
+## How the headend knows the sizes: the SID structure
+
+A headend can only pack C-SIDs into a container if it knows where each SID's block, node, function
+and argument start and end; nothing in the 128 bits says so. So RFC 9800 §8 makes advertising the
+**SRv6 SID Structure** REQUIRED for every compressible SID. In IS-IS it is a sub-sub-TLV of the SID's
+own advertisement, 4 bytes of payload, one length in bits each (RFC 9352 §9):
+
+```figure
+type: header
+title: "IS-IS SRv6 SID Structure sub-sub-TLV for r5's uDT6 SID fc00:0:5:fe06::"
+note: "Layout from RFC 9352 §9; lengths per RFC 9800 §8 for a combined global and local SID."
+fields:
+  - {name: Type, bits: 8, value: 1}
+  - {name: Length, bits: 8, value: 4, about: "Four one-byte lengths follow"}
+  - {name: LB Length, bits: 8, value: 32, highlight: true, about: "Locator Block: fc00:0000"}
+  - {name: LN Length, bits: 8, value: 16, highlight: true, about: "Locator Node: 0005, r5's global C-SID"}
+  - {name: Fun. Length, bits: 8, value: 16, highlight: true, about: "Function: fe06, r5's local C-SID"}
+  - {name: Arg. Length, bits: 8, value: 64, about: "128 − 32 − 16 − 16: room for the rest of the program"}
+```
+
+r5's plain `uN` SID, `fc00:0:5::`, is advertised with lengths 32, 16, 0 and 80. A combined
+Global + Local SID such as the `uDT6` above is advertised with the global C-SID as its node, the
+local C-SID as its function, and an argument of 128 minus the rest; the argument bits themselves
+are always advertised as 0 (RFC 9800 §8). Before compressing, the headend checks each structure:
+the block and the node-plus-function lengths must be non-zero, and the argument length must equal
+128 minus the other three. A SID that fails is treated as unknown and simply isn't compressed
+(RFC 9800 §6.1).
+
+### uA: a micro-SID for one link
+
+A `uN` sends the packet on along the shortest path to whatever the next C-SID names. Traffic
+engineering sometimes needs more: "leave `r2` over *this* link". That is **End.X with the NEXT-C-SID
+flavor**, which FRR calls **uA** (micro-adjacency). It runs exactly the `uN` steps, the check, the
+shift and the Hop Limit decrement, with one change: instead of a FIB lookup of the new destination,
+the packet is sent to the neighbour of the adjacency the SID belongs to (RFC 9800 §4.1.2, replacing
+line `N08`).
+
+Take a uA on `r2` for its link to `r3`, and suppose, as an example, that its local C-SID is `e001`,
+advertised combined with `r2`'s node C-SID as `fc00:0:2:e001::`, a `/64`. The
+carrier for "leave `r2` towards `r3` over that link, then go to `r5` and decapsulate" is
+`fc00:0:2:e001:5:fe06::`. At `r2` the `/64` matches; the node and function, 32 bits together, are
+shifted out at once, leaving `fc00:0:5:fe06::`, and the packet leaves on the link to `r3` whatever
+`r2`'s own shortest path to `r5` is. From there, ordinary longest-prefix match on `fc00:0:5::/48`
+carries it to `r5`.
+
+```show
+title: "uA at r2: shift once, leave on a chosen link"
+text: "Step through the carrier fc00:0:2:e001:5:fe06:: crossing r2, whose shortest path to r5 is via r4, not r3."
+simplifies: "A stage of its own, not the lesson's lab topology: here r2 also links to r4, and its shortest path to r5 runs via r4. The uA's local C-SID e001 is an example value."
+stage:
+  nodes:
+    r1: {at: [40, 140], kind: router, label: r1}
+    r2: {at: [260, 140], kind: router, label: r2}
+    r3: {at: [480, 50], kind: router, label: r3}
+    r4: {at: [480, 230], kind: router, label: r4}
+    r5: {at: [700, 140], kind: router, label: r5}
+  links: [r1-r2, r2-r3, r2-r4, r3-r5, r4-r5]
+tables:
+  "destination address":
+    columns: [where, DA, matched]
+    rows: []
+simulate:
+  - caption: r1 forwards by plain longest-prefix match on fc00:0:2::/48. It knows nothing about micro-SIDs.
+    send:
+      - {path: [r1, r2], label: "fc00:0:2:e001:5:fe06::", color: "#1c7ed6", pdu: {proto: IPv6, DA: "fc00:0:2:e001:5:fe06::", SRH: none}}
+    tables: {"destination address": {set: [[r1, "fc00:0:2:e001:5:fe06::", "fc00:0:2::/48 route"]]}}
+  - caption: At r2 the /64 uA entry fc00:0:2:e001::/64 beats the /48 uN. r2 shifts out 32 bits, 0002 and e001 together, and decrements the Hop Limit.
+    tables: {"destination address": {set: [[r2, "fc00:0:5:fe06::", "fc00:0:2:e001::/64 uA"]]}}
+    ports: {r2:r3: {text: "uA: out this link", tone: info}}
+  - caption: "Instead of looking up fc00:0:5:fe06:: (which would choose r4), r2 sends the packet to the uA's neighbour, r3."
+    send:
+      - {path: [r2, r3], label: "fc00:0:5:fe06::", color: "#2b8a3e", pdu: {proto: IPv6, DA: "fc00:0:5:fe06::"}, new: [DA]}
+  - caption: r3 isn't in the program. It matches fc00:0:5::/48 like any route and forwards to r5, where the /64 uDT6 decapsulates.
+    send:
+      - {path: [r3, r5], label: "fc00:0:5:fe06::", color: "#2b8a3e"}
+    tables: {"destination address": {set: [[r5, "fc00:0:5:fe06::", "fc00:0:5:fe06::/64 uDT6"]]}}
+```
+
+```quiz
+question: "How does a uA (End.X with NEXT-C-SID) differ from a uN (End with NEXT-C-SID)?"
+choices:
+  - text: "It shifts the container the same way, but sends the packet to the adjacency's neighbour instead of looking up the new destination"
+    correct: true
+    why: "RFC 9800 §4.1.2 changes only the last forwarding step of the uN pseudocode."
+  - text: "It doesn't shift; it adds a new SID"
+    why: "Every NEXT-C-SID behaviour consumes its own C-SID by shifting."
+  - text: "It needs an SRH to name the link"
+    why: "The link is named by the uA's own C-SID inside the container."
+```
+
+<details class="deeper"><summary>Going deeper: ICMP errors and crossing into another block</summary>
+
+**ICMP errors.** A router that drops a packet sends an Internet Control Message Protocol (ICMPv6) error back to the source with a copy
+of the packet. With a compressed path, the copy's destination address is only the program *as it
+stood* when the error happened, not the packet's real destination. RFC 9800 §9.4 tells the headend
+how to recover it: as long as the destination matches a known SID, apply that SID's behaviour to
+the copy, and repeat until the next step would be the upper-layer header. The headend built the
+list, so it can replay it. This is also why the shift itself checks the Hop Limit first and sends
+ICMP Time Exceeded if it is 1 or less (RFC 9800 §4.1.1, lines `N02`–`N03`).
+
+**Different blocks.** All C-SIDs in one container share one Locator Block. A path that crosses into
+another domain using a different block would need a new container, so RFC 9800 §7 adds two
+behaviours for the border: `End.LBS` (Locator-Block Swap) and `End.XLBS` (with an L3
+cross-connect), which change the block for the next C-SID in the sequence so one container can
+cover both domains.
+
+</details>
+
 ## Seen in a running lab
 
 In `srv6-usid-shift-and-forward`, `h1` encapsulates traffic for `h2` with a single uSID carrier and
@@ -494,3 +602,7 @@ choices:
 - [FRR 10.4 source, `zebra/zebra_srv6.h` and `zebra/zebra_srv6.c`](https://github.com/FRRouting/frr/blob/stable/10.4/zebra/zebra_srv6.h): `usid-f3216` defaults (LIB from `0xE000`, ELIB `0xFE00–0xFEFF`, W-LIB `0xFFF0–0xFFF7`); explicit SIDs must fall in the ELIB
 - [FRRouting 10.4 Zebra documentation, SRv6](https://docs.frrouting.org/en/latest/zebra.html#segment-routing-ipv6): `format usid-f3216`, `behavior usid`, `compressed usid` and the `local-id-block` commands
 - [ip-route(8)](https://github.com/iproute2/iproute2/blob/main/man/man8/ip-route.8.in): Linux `flavors next-csid` with `lblen` / `nflen`
+- [RFC 9800 §4.1.2](https://www.rfc-editor.org/rfc/rfc9800#section-4.1.2): End.X with NEXT-CSID (uA): line N08 replaced by transmission via the adjacency
+- [RFC 9800 §6.1, §8](https://www.rfc-editor.org/rfc/rfc9800#section-8): SID structure validation before compression; the SID Structure is REQUIRED; argument advertised as 0; combined global and local SID advertisement
+- [RFC 9352 §9](https://www.rfc-editor.org/rfc/rfc9352#section-9): the IS-IS SRv6 SID Structure sub-sub-TLV (LB, LN, Function and Argument lengths)
+- [RFC 9800 §7, §9.4](https://www.rfc-editor.org/rfc/rfc9800#section-9.4): `End.LBS` and `End.XLBS` for different Locator-Blocks; finding the ultimate destination of an ICMP error's invoking packet

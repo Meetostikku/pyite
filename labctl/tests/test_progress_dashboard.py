@@ -42,11 +42,11 @@ def test_credit_rules():
     assert c({"seen": True, "tasks": [1]}, 3, False) == (3, 1, 2)
     assert c({"seen": True, "done": "manual"}, 3, False) == (3, 0, 3)
     assert c({"seen": True, "done": "checks", "tasks": [1, 2, 3]}, 3, False) == (3, 3, 0)
-    # a lab without checks weighs 1 and needs a done mark; a reading lesson counts once opened
+    # a lab without checks weighs 1 and needs a done mark; a reading lesson counts once marked read, not once opened (#341)
     assert c({"opened": 1}, 0, False) == (1, 0, 0)
     assert c({"done": "manual"}, 0, False) == (1, 1, 0)
     assert c({}, 0, True) == (1, 0, 0)
-    assert c({"opened": 1}, 0, True) == (1, 1, 0)
+    assert c({"opened": 1}, 0, True) == (1, 0, 0)
     assert c({"done": "manual"}, 0, True) == (1, 1, 0)
     # tasks recorded beyond the lab's current count (a lab that lost a task) never exceed the weight
     assert c({"tasks": [1, 2, 3, 4]}, 3, False) == (3, 3, 0)
@@ -65,7 +65,7 @@ def test_dashboard_percentages(prog):
     d["profiles"][pid]["labs"] = {
         "ospf-a": {"tasks": [1], "seen": True},             # 1 own + 2 assisted
         "ospf-b": {"tasks": [1, 2], "done": "checks"},      # 2 own
-        "ospf-read": {"opened": 1},                          # 1 own
+        "ospf-read": {"opened": 1, "done": "manual"},       # 1 own
     }
     prog._save(d)
     mixed = prog.dashboard(pid, _labs(), "mixed", now=T(8))
@@ -79,6 +79,17 @@ def test_dashboard_percentages(prog):
     frr = prog.dashboard(pid, _labs(), "frr", now=T(8))
     assert frr["modules"]["06-ospf"]["tasks"] == 6 and frr["modules"]["06-ospf"]["pct"] == 100
     assert frr["course"]["pct"] == int(100 * 6 / 7)
+
+
+def test_reading_lesson_opened_is_not_read(prog):
+    """Opening a reading lesson doesn't count it; Mark as read does, like the Labs menu (#341)."""
+    pid = prog.create("Fluffhead")["id"]
+    prog.opened(pid, "ospf-read")
+    m = prog.dashboard(pid, _labs(), "mixed", now=T(8))["modules"]["06-ospf"]
+    assert (m["own"], m["labs_done"]) == (0, 0)
+    prog.mark(pid, "ospf-read", True)
+    m = prog.dashboard(pid, _labs(), "mixed", now=T(8))["modules"]["06-ospf"]
+    assert (m["own"], m["labs_done"]) == (1, 1)
 
 
 def test_skipped_module_counts_lighter(prog):
@@ -126,3 +137,13 @@ def test_older_checkins_show_in_recent(prog):
     prog._save(d)
     ev = prog.dashboard(pid, _labs(), "mixed")["recent"]
     assert ev == [{"t": T(7), "kind": "checkin", "module": "07-isis", "score": 3, "of": 5, "passed": False}]
+
+
+def test_ticket_checks_group_like_tasks():
+    """Troubleshooting labs name their checks "Ticket N: …": two checks of one ticket are one task (#477)."""
+    checks = [{"name": "Baseline: all up"}, {"name": "Ticket 1: pc1 gets an address"},
+              {"name": "Ticket 2: pc2 reaches the server room"}, {"name": "Ticket 4: intranet from pc2"},
+              {"name": "Ticket 4: intranet from pc1"}]
+    assert progress.lab_tasks(checks) == [1, 2, 4]
+    assert progress.task_of("ticket 3: lower case", 0) == 3
+    assert progress.task_of("Tickets are fun", 7) == 1007

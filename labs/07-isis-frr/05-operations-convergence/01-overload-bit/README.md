@@ -25,7 +25,7 @@ Step through the reload problem the third point describes, on this lab's diamond
 ```show
 title: A reloaded router attracts traffic before it is ready
 text: A what-if, with r2 rebooting while it carries BGP routes that IS-IS doesn't.
-simplifies: BGP is only a label here; this lab runs no BGP. Times are typical, not measured.
+simplifies: BGP is only a label here; this lab runs no BGP.
 tables:
   "r2 after the reload":
     columns: [protocol, state]
@@ -38,13 +38,13 @@ simulate:
       - {from: r2, to: r1, label: "LSP r2, OL=0", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r2.00-00, ATT/P/OL: 0/0/0}, tag: [ATT/P/OL]}
       - {from: r2, to: r4, label: "LSP r2, OL=0", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r2.00-00, ATT/P/OL: 0/0/0}, tag: [ATT/P/OL]}
     tables: {"r2 after the reload": {set: [[IS-IS, "Up after seconds"]]}}
-  - caption: BGP needs 30 to 180 s more to relearn its table. Meanwhile transit traffic arrives at r2 for destinations r2 doesn't know yet, and r2 drops it.
+  - caption: BGP takes longer to relearn its table; how long depends on the number of peers and prefixes and on the platform. Meanwhile transit traffic arrives at r2 for destinations r2 doesn't know yet, and r2 drops it.
     send: [{path: [h1, r1, r2], label: "dst outside the IGP", color: "#c92a2a", drop: "r2: BGP table not loaded"}]
-    tables: {"r2 after the reload": {set: [[BGP table, "loading (30-180 s)"]]}}
+    tables: {"r2 after the reload": {set: [[BGP table, "still loading"]]}}
   - caption: Setting OL = 1 for those first minutes keeps neighbors from sending transit traffic through r2 until it is ready; that is the on-startup guard you configure on r1 in Task 1.
 ```
 
-**How `OL = 1` works in Shortest Path First (SPF).** International Organization for Standardization (ISO) standard ISO/IEC 10589 §9.8 places the **Overload (OL) bit** (bit 2, mask `0x04`) in the 8-bit flags byte of every non-pseudonode Link State Protocol Data Unit (LSP) header (`ATT/P/OL = 0/0/1` in FRR's `show isis database`). Think of it as closing a highway through-lane for roadwork while keeping the local town exit open: through-traffic detours around the town, yet service crews can still drive straight in.
+**How `OL = 1` works in Shortest Path First (SPF).** International Organization for Standardization (ISO) standard ISO/IEC 10589 §9.8 places the **Overload (OL) bit** (bit 3 of 8 in the standard's numbering, mask `0x04`) in the 8-bit flags byte of every non-pseudonode Link State Protocol Data Unit (LSP) header (`ATT/P/OL = 0/0/1` in FRR's `show isis database`). Think of it as closing a highway through-lane for roadwork while keeping the local town exit open: through-traffic detours around the town, yet service crews can still drive straight in.
 
 ```figure
 type: header
@@ -60,6 +60,29 @@ fields:
   - {name: "LSP Database Overload", short: "OL", bits: 1, value: 1, highlight: true, about: "Overload: other routers must not send transit traffic through this router"}
   - {name: "IS Type", bits: 2, about: "Level of the originating router: 1 means Level 1, 3 means Level 2"}
 ```
+
+<details class="deeper"><summary>Going deeper: r2's LSP header, byte by byte</summary>
+
+The flags byte sits at the end of a fixed LSP header, right before the first Type-Length-Value (TLV) field. RFC 1142 §9.8 (the text of ISO/IEC 10589) gives the fields after the common IS-IS header; this is `r2`'s LSP as captured on `r1` just after `set-overload-bit`:
+
+```figure
+type: header
+title: r2.00-00 after set-overload-bit, as captured
+note: "Field layout from RFC 1142 §9.8 (ISO/IEC 10589). Values from tcpdump on r1 in a run of this lab; lifetime, sequence number and checksum differ in every run."
+fields:
+  - {name: PDU Length, bits: 16, value: 112, about: "whole PDU in bytes, header included"}
+  - {name: Remaining Lifetime, bits: 16, value: "1181 s", about: "counts down; at 0 the LSP has expired"}
+  - {name: LSP ID, bits: 64, value: "0000.0000.0002.00-00", about: "system ID, pseudonode ID 00 (a router, not a LAN), fragment 00"}
+  - {name: Sequence Number, bits: 32, value: "0x00000002", about: "a higher number replaces the older copy everywhere"}
+  - {name: Checksum, bits: 16, value: "0x313a", about: "covers the LSP from the LSP ID to the end, not the lifetime"}
+  - {name: P / ATT / OL / IS Type, short: Flags, bits: 8, value: "0x07", highlight: true, about: "P 0, ATT 0000, OL 1, IS Type 3 (Level 2)"}
+```
+
+The bytes were `00 70 04 9d 00 00 00 00 00 02 00 00 00 00 00 02 31 3a 07`. Read the last one bit by bit: the standard numbers the bits 8 (high) to 1 (low). Bit 8 is P, bits 7 to 4 are the four ATT bits, bit 3 is "LSP Database Overload" (the overload bit, mask `0x04`), and bits 1–2 are the IS Type, `3` for a Level 2 router. Before the change `r2` sent `0x03`; overload adds `0x04`, giving `0x07`. `tcpdump` decodes it as `Flags: [ Overload bit set, L2 IS ]`, and `show isis database` prints the same three bits as `ATT/P/OL 0/0/1`.
+
+The LSP's contents didn't change otherwise: the same TLV 22 neighbors (`r1` and `r4` at metric 10) and TLV 135 prefixes are still in it. That is the point of the bit. `r2` keeps describing its links honestly, and each receiver's SPF decides not to use them for transit.
+
+</details>
 
 Walk through what happens step by step when `r2` runs `set-overload-bit` (RFC 3787 §4):
 1. `r2` increments its LSP sequence number and floods `r2.00-00` with `OL = 1` to `r1` and `r4`.
@@ -210,7 +233,7 @@ ios-xe:
     router isis core
      set-overload-bit
      set-overload-bit on-startup 180
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-book/irs_s1.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-cr-book/irs-l1.html
 eos:
   cmd: |
     router isis core
@@ -322,6 +345,8 @@ Then continue with **Next lab ▶**.
 ## Reference
 
 - [RFC 3277](https://www.rfc-editor.org/rfc/rfc3277): IS-IS Transient Blackhole Avoidance — overload bit on startup
+- [RFC 1142 §9.8](https://www.rfc-editor.org/rfc/rfc1142) (the ISO/IEC 10589 text): LSP header fields, P/ATT/overload/IS Type bit numbering (Going deeper: r2's LSP header)
+- Packet capture of this lab (tcpdump on `r1`, December 2026): `r2.00-00` with flags `0x07` after `set-overload-bit` (Going deeper: r2's LSP header)
 - [RFC 3787 §4](https://www.rfc-editor.org/rfc/rfc3787#section-4): Operational recommendations for the overload bit
 - [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): `set-overload-bit`
 - [RFC 5120 §4](https://www.rfc-editor.org/rfc/rfc5120#section-4): per-topology overload (O) bit

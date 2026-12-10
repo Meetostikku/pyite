@@ -116,7 +116,9 @@ net.ipv4.ip_default_ttl = 42
 net.ipv4.ip_default_ttl = 64
 ```
 
-**What you just saw.** `ns1` sees only `lo`—not `labhost`'s `eth0` or `eth1`—and shows `UNKNOWN` operational state (normal for loopback, which has no physical carrier) with flags `LOOPBACK,UP,LOWER_UP`. Before `lo` was brought up, even `127.0.0.1` was unreachable inside `ns1`. On a stock Linux host you might also see `gre0`, `gretap0` and `erspan0`, all `DOWN`: once the Generic Routing Encapsulation (GRE) module is loaded, the kernel creates these fallback tunnel devices in every new namespace, because `net.core.fb_tunnels_only_for_init_net` is `0` by default. PYITE's VM sets it to `1`, which keeps them in the VM's own (initial) namespace only, so `ns1` shows just `lo`. When you changed `net.ipv4.ip_default_ttl` to `42` in `ns1`, `ns2` stayed at `64`, proving that `/proc/sys/net/ipv4/*` is instantiated per network namespace.
+### What happened
+
+`ns1` sees only `lo`—not `labhost`'s `eth0` or `eth1`—and shows `UNKNOWN` operational state (normal for loopback, which has no physical carrier) with flags `LOOPBACK,UP,LOWER_UP`. Before `lo` was brought up, even `127.0.0.1` was unreachable inside `ns1`. On a stock Linux host you might also see `gre0`, `gretap0` and `erspan0`, all `DOWN`: once the Generic Routing Encapsulation (GRE) module is loaded, the kernel creates these fallback tunnel devices in every new namespace, because `net.core.fb_tunnels_only_for_init_net` is `0` by default. PYITE's VM sets it to `1`, which keeps them in the VM's own (initial) namespace only, so `ns1` shows just `lo`. When you changed `net.ipv4.ip_default_ttl` to `42` in `ns1`, `ns2` stayed at `64`, proving that `/proc/sys/net/ipv4/*` is instantiated per network namespace.
 
 <details class="deeper"><summary>Going deeper: why a newly created netns can start with ip_forward=1</summary>
 
@@ -240,7 +242,9 @@ Expected output (trimmed):
 10.10.0.2 dev veth-ns1 lladdr ... REACHABLE
 ```
 
-**What you just saw.** Both ends of a `veth` pair must be administratively `UP` before carrier (`LOWER_UP`) appears—just like a physical cable plugged into a powered-off switch port. In `ip -d link`, `3: veth-ns1@if2` shows local `ifindex` 3 paired with peer `ifindex` 2 in `link-netns ns2` (the numbers depend on what else each namespace holds: in an earlier run, on a VM where the fallback tunnels of Task 1 appeared in every namespace, it was `6: veth-ns1@if5`), and `qdisc noqueue` reflects that `veth` hands packets straight to the peer without a hardware transmit ring. Even though no wire exists, `ns1` still ran ARP over the `veth` pair and populated its own `ip neigh` table before sending the Internet Control Message Protocol (ICMP) echo requests.
+### What happened
+
+Both ends of a `veth` pair must be administratively `UP` before carrier (`LOWER_UP`) appears—just like a physical cable plugged into a powered-off switch port. In `ip -d link`, `3: veth-ns1@if2` shows local `ifindex` 3 paired with peer `ifindex` 2 in `link-netns ns2` (the numbers depend on what else each namespace holds: in an earlier run, on a VM where the fallback tunnels of Task 1 appeared in every namespace, it was `6: veth-ns1@if5`), and `qdisc noqueue` reflects that `veth` hands packets straight to the peer without a hardware transmit ring. Even though no wire exists, `ns1` still ran ARP over the `veth` pair and populated its own `ip neigh` table before sending the Internet Control Message Protocol (ICMP) echo requests.
 
 ```show
 title: A veth pair is a cable with two plugs
@@ -359,7 +363,9 @@ b6:b8:38:6a:a2:d4 dev veth-b1 vlan 10 master br0
 46:b5:e8:7b:1f:f2 dev veth-b2 vlan 10 master br0
 ```
 
-**What you just saw.** `ns1` reached `ns2` immediately and `br0` learned both MAC addresses under `vlan 10` in the FDB. Even though `ns3` has an IP in the same `10.20.0.0/24` subnet, `ns1`'s ARP broadcast entered `veth-b1` in VLAN 10 and `br0` refused to flood it out `veth-b3` (VLAN 20), so the ping suffered 100% loss. Checking `/sys/class/net/veth-b1/ifindex` and `iflink` also showed how the host side identifies the exact peer interface inside `ns1`—the same kernel mechanism you use to find which host-side `veth` belongs to which container.
+### What happened
+
+`ns1` reached `ns2` immediately and `br0` learned both MAC addresses under `vlan 10` in the FDB. Even though `ns3` has an IP in the same `10.20.0.0/24` subnet, `ns1`'s ARP broadcast entered `veth-b1` in VLAN 10 and `br0` refused to flood it out `veth-b3` (VLAN 20), so the ping suffered 100% loss. Checking `/sys/class/net/veth-b1/ifindex` and `iflink` also showed how the host side identifies the exact peer interface inside `ns1`—the same kernel mechanism you use to find which host-side `veth` belongs to which container.
 
 <details class="deeper"><summary>Going deeper: inside the Linux bridge, and the 802.1Q tag</summary>
 
@@ -518,7 +524,9 @@ Expected output:
 10.99.0.0/24 dev dum-red proto kernel scope link src 10.99.0.1
 ```
 
-**What you just saw.** `rtr` forwarded packets between `ns1` and `ns3` using rule `200` and table `100` before ever reaching `main`. Creating `vrf-red` automatically inserted rule `1000: from all lookup [l3mdev-table]`, and enslaving `dum-red` isolated `10.99.0.0/24` inside table `200`—completely invisible to `ip -n rtr route show` (`main`). This is the exact kernel machinery FRR uses under the hood whenever you configure `vrf` in a routing lab.
+### What happened
+
+`rtr` forwarded packets between `ns1` and `ns3` using rule `200` and table `100` before ever reaching `main`. Creating `vrf-red` automatically inserted rule `1000: from all lookup [l3mdev-table]`, and enslaving `dum-red` isolated `10.99.0.0/24` inside table `200`—completely invisible to `ip -n rtr route show` (`main`). This is the exact kernel machinery FRR uses under the hood whenever you configure `vrf` in a routing lab.
 
 <details class="deeper"><summary>Going deeper: how a VRF changes lookups, sockets and the local table</summary>
 
@@ -719,7 +727,9 @@ table ip lab_nat {
 icmp     1 29 src=10.50.0.2 dst=192.168.20.10 type=8 code=0 id=715 src=192.168.20.10 dst=192.168.10.10 type=0 code=0 id=715 mark=0 use=1
 ```
 
-**What you just saw.** Without the `masquerade` rule, `labhost` forwarded the echo request to `gw` with source address `10.50.0.2`; `gw` had no route back to `10.50.0.0/24`, so the reply never returned. Once `postrouting` masqueraded egress traffic on `eth1`, `conntrack -L` recorded both directions in one entry: original source `10.50.0.2` → destination `192.168.20.10`, and expected reply source `192.168.20.10` → destination `192.168.10.10`. That single stateful entry is how `labhost` knew to translate the returning reply back to `10.50.0.2` and deliver it down `veth-nat`.
+### What happened
+
+Without the `masquerade` rule, `labhost` forwarded the echo request to `gw` with source address `10.50.0.2`; `gw` had no route back to `10.50.0.0/24`, so the reply never returned. Once `postrouting` masqueraded egress traffic on `eth1`, `conntrack -L` recorded both directions in one entry: original source `10.50.0.2` → destination `192.168.20.10`, and expected reply source `192.168.20.10` → destination `192.168.10.10`. That single stateful entry is how `labhost` knew to translate the returning reply back to `10.50.0.2` and deliver it down `veth-nat`.
 
 ```quiz
 question: "Before the masquerade rule, ns-nat (10.50.0.2) pings 192.168.20.10. Why is there no reply?"
@@ -828,7 +838,9 @@ Sample output from the running lab:
 │                                      │ pyite/host:latest │         │ 3fff:172:20:20::4 │
 ```
 
-**What you just saw.** Both `clab-r1` and `clab-h1` hold an interface named `eth1` with zero naming conflict because interface names are scoped to each network namespace. Look at the `@ifN` numbers in `ip -br addr`: `clab-r1`'s `eth1@if17` points straight to `clab-h1`'s `eth1`, and `clab-h1`'s `eth1@if18` points straight back to `clab-r1`. That is the exact same topology containerlab assembled for `nf-platform-linux-namespaces-labhost`, `gw` and `ext`—plus a management `eth0` (`172.20.20.0/24`) attached to a Docker bridge, which you will dissect next in `platform-docker`.
+### What happened
+
+Both `clab-r1` and `clab-h1` hold an interface named `eth1` with zero naming conflict because interface names are scoped to each network namespace. Look at the `@ifN` numbers in `ip -br addr`: `clab-r1`'s `eth1@if17` points straight to `clab-h1`'s `eth1`, and `clab-h1`'s `eth1@if18` points straight back to `clab-r1`. That is the exact same topology containerlab assembled for `nf-platform-linux-namespaces-labhost`, `gw` and `ext`—plus a management `eth0` (`172.20.20.0/24`) attached to a Docker bridge, which you will dissect next in `platform-docker`.
 
 > **Think about it:** Containerlab connects every node's `eth0` to a shared management bridge (`172.20.20.0/24`), while its data-plane links (`eth1`, `eth2`) are point-to-point `veth` pairs directly between containers. Why doesn't a broadcast storm on `eth1` ever take down `eth0`?
 
@@ -911,6 +923,6 @@ labctl check platform-linux-namespaces
 - [Linux Kernel VRF documentation](https://docs.kernel.org/networking/vrf.html): L3 master device (`l3mdev`) design, rule priority 1000 and per-VRF routing tables (Part 4).
 - [Linux Kernel IP Sysctl documentation](https://docs.kernel.org/networking/ip-sysctl.html): `net.ipv4.ip_forward` and `net.ipv4.ip_default_ttl` per-namespace behaviour (Parts 1 and 4).
 - [Linux kernel documentation: /proc/sys/net](https://docs.kernel.org/admin-guide/sysctl/net.html): `fb_tunnels_only_for_init_net`: `0` (default) creates fallback tunnels such as `gre0` in every namespace, `1` only in the initial namespace (PYITE's setting), `2` in none (Parts 1 and 2).
-- [nft(8)](https://man7.org/linux/man-pages/man8/nft.8.html) and [nftables Netfilter hooks](https://wiki.nftables.org/wiki-nftables/index.php/Netfilter_hooks): the five Netfilter hooks, chain priorities and `masquerade` NAT (Part 5).
-- [conntrack(8)](https://man7.org/linux/man-pages/man8/conntrack.8.html): inspecting stateful Netfilter connection tracking entries (Part 5).
+- [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html) and [nftables Netfilter hooks](https://wiki.nftables.org/wiki-nftables/index.php/Netfilter_hooks): the five Netfilter hooks, chain priorities and `masquerade` NAT (Part 5).
+- [conntrack(8)](https://manpages.debian.org/stable/conntrack/conntrack.8.en.html): inspecting stateful Netfilter connection tracking entries (Part 5).
 - [Containerlab networking manual](https://containerlab.dev/manual/network/): how containerlab creates namespaces and wires `veth` pairs between nodes (Part 6).

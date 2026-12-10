@@ -846,8 +846,9 @@ page, click **⛶ Open the viewer**; it opens on its **Experiments** tab, with t
 - `root`'s address comes from unbound's **root hints**, a file every resolver ships with. On the
   Internet it lists the 13 root server names, `a.root-servers.net` to `m.root-servers.net`, served
   by many copies around the world through anycast (root-servers.org lists them).
-- DNS Security Extensions (DNSSEC, signed answers) is turned off to keep the lab simple. On the Internet most resolvers
-  validate it.
+- DNS Security Extensions (DNSSEC, signed answers) is turned off to keep the lab simple. On the Internet, the Asia Pacific
+  Network Information Centre (APNIC) measured about 40% of users behind a validating resolver in
+  October 2026.
 - The resolver remembers "no such name" for at most 10 seconds (`cache-max-negative-ttl`), so a
   record you've just added shows up quickly. Per RFC 2308 §5, real resolvers use the smaller of the
   SOA's `MINIMUM` field and the SOA record's own TTL (capped by the resolver's max negative TTL).
@@ -891,3 +892,4 @@ labctl check basics-dns
 - [RFC 8601 §3](https://www.rfc-editor.org/rfc/rfc8601#section-3): the `iprev` check, forward-confirmed reverse DNS for mail (Part 3 fold)
 - [unbound.conf(5)](https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound.conf.html): `cache-max-ttl` 86400, `cache-min-ttl` 0, `cache-max-negative-ttl` 3600, `serve-expired` off by default (Part 3 fold)
 - [NSD](https://nsd.docs.nlnetlabs.nl/) and [Unbound](https://unbound.docs.nlnetlabs.nl/) documentation
+- [Geoff Huston, APNIC Blog: Rolling the root key: what happened? (October 2026)](https://blog.apnic.net/2026/10/21/rolling-the-root-key-what-happened/): global DNSSEC validation rate 39.7% before the key roll, 40.6% after (Part 3)

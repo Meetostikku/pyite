@@ -55,7 +55,7 @@ by default; the sysctl `net.mpls.ip_ttl_propagate` turns it off.
 
 </details>
 
-Step through a two-label stack crossing the core: only the top label is read, the `S` bit marks the last label, and every hop costs one TTL.
+Step through a two-label stack crossing the core: only the top label is read, the `S` bit marks the last label, and by RFC 3032 every hop costs one TTL. Linux, which runs these labs, skips the cost at a pop that leaves another label on top (step 2).
 
 ```show
 title: A label stack, top label first
@@ -79,7 +79,7 @@ simulate:
   - caption: h1's IP packet arrives at r1 with TTL 64. r1 decrements it to 63 and pushes two shim headers, 8 extra bytes. Only the bottom one, 16005, has S=1.
     send: [{from: h1, to: r1, label: "IP TTL 64", color: "#e8590c"}]
     tables: {"Label stack on the wire": {set: [[top, "16003", "0", "63"], [bottom, "16005", "1", "63"]]}}
-  - caption: r2 looks only at the top label, 16003. r2 is the hop before r3, so it pops 16003. S was 0, so r2 knows another label follows rather than an IP header.
+  - caption: r2 looks only at the top label, 16003. r2 is the hop before r3, so it pops 16003. S was 0, so r2 knows another label follows rather than an IP header. RFC 3032 §2.4.2 has r2 write its outgoing TTL, 62, into 16005. Linux leaves 16005 at 63, so a capture in these labs shows 63 here.
     send: [{path: [r1, r2, r3], label: "16005 (S=1)", color: "#e8590c"}]
     tables: {"Label stack on the wire": {del: [top], set: [[bottom, "16005", "1", "62"]]}}
   - caption: r3 now reads 16005, decrements the TTL and, as the hop before r5, pops it. S was 1, so what follows is the IP header.
@@ -676,6 +676,8 @@ choices:
 - [RFC 4928](https://www.rfc-editor.org/rfc/rfc4928): equal-cost multipath hashing on the first nibble after the label stack
 - [RFC 3443 §3](https://www.rfc-editor.org/rfc/rfc3443#section-3): Uniform, Short Pipe and Pipe TTL models
 - [Linux kernel: MPLS sysctls](https://docs.kernel.org/networking/mpls-sysctl.html): `platform_labels`, `ip_ttl_propagate` (default 1, Uniform model)
+- [RFC 3032 §2.4.2](https://www.rfc-editor.org/rfc/rfc3032#section-2.4.2): the outgoing TTL goes into the top label whether labels are pushed or popped
+- [Linux net/mpls/af_mpls.c (v6.8)](https://github.com/torvalds/linux/blob/v6.8/net/mpls/af_mpls.c): `mpls_forward()` decrements only the top label's TTL and writes nothing on a pop that exposes another label; `mpls_egress()` sets the IP TTL on the last pop
 - [FRR yang/frr-isisd.yang](https://github.com/FRRouting/frr/blob/master/yang/frr-isisd.yang): SRGB default 16000–23999, SRLB default 15000–15999; [FRR isisd/isis_sr.c](https://github.com/FRRouting/frr/blob/master/isisd/isis_sr.c): `sr_adj_sid_add_single()` takes Adj-SID labels from the SRLB
 - [Nokia SR Linux: SR-MPLS on the default network instance](https://documentation.nokia.com/srlinux/24-3/books/segment-routing/sr-mpls-configuration-default-network-instance.html) and [SR-MPLS on the IS-IS instance](https://documentation.nokia.com/srlinux/24-7/books/segment-routing/sr-mpls-configuration-is-is-instance.html): label ranges, SRGB, dynamic and static SRLB
 - [RFC 8667 §2.1, §2.1.1.2, §2.2.1–§2.2.2, §3.1](https://www.rfc-editor.org/rfc/rfc8667#section-2.1): Prefix-SID flags and N-Flag rules, Adj-SID and LAN-Adj-SID sub-TLVs, SR-Capabilities and multiple SRGB descriptors

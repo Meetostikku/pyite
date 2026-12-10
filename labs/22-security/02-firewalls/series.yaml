@@ -60,10 +60,14 @@ tests:
   - name: "Crafted SYN to pc1"
     node: inet
     attack: true
+    # A random sequence number: only pc1's answer to this SYN counts, not SYN-ACK retransmissions
+    # for an earlier one (they can still leave for about a minute after Task 1).
     cmd: >-
-      python3 -c "from scapy.all import *; conf.verb=0;
-      r=srp1(Ether(dst=getmacbyip('203.0.113.1'))/IP(src='203.0.113.10',dst='192.168.1.10')/TCP(sport=80,dport=22,flags='S'),iface='eth1',timeout=2);
-      print('REACHED pc1: it answered with flags '+r.sprintf('%TCP.flags%') if r and TCP in r else 'BLOCKED: no answer')"
+      python3 -c "import random, time; from scapy.all import *; conf.verb=0; s=random.randint(1,2**31);
+      t=AsyncSniffer(iface='eth1',filter='tcp and src host 192.168.1.10 and src port 22'); t.start(); time.sleep(0.5);
+      sendp(Ether(dst=getmacbyip('203.0.113.1'))/IP(src='203.0.113.10',dst='192.168.1.10')/TCP(sport=80,dport=22,flags='S',seq=s),iface='eth1');
+      time.sleep(2); a=[x for x in t.stop() if TCP in x and (x[TCP].flags == 'A' or x[TCP].ack == s+1)];
+      print('REACHED pc1: it answered with flags '+a[0].sprintf('%TCP.flags%') if a else 'BLOCKED: no answer')"
     description: One TCP SYN to pc1's port 22 that pretends to come from a web server (source port 80).
   - name: "Crafted SYN-ACK to pc1"
     node: inet

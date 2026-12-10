@@ -111,19 +111,19 @@ simulate:
 
 <details class="deeper"><summary>Going deeper: r4's Router-LSA, entry by entry</summary>
 
-`r4` has three interfaces in Area 0, and they produce four link entries today (RFC 2328 §12.4.1):
+`r4` has three interfaces in Area 0, and they produce four link entries today (RFC 2328 §12.4.1), in the order FRR writes them (`show ip ospf database router 10.255.0.4`, and a capture of the LSA):
 
 | Entry | Type | Link ID | Link Data | From |
 |---|---|---|---|---|
-| 1 | 1, point-to-point | `10.255.0.2` (r2's Router ID) | `10.0.3.1` (r4's address) | `eth1` |
-| 2 | 3, stub | `10.0.3.0` | `255.255.255.254` | `eth1`'s `/31` |
-| 3 | 2, transit | `10.0.4.1` (the DR's address) | `10.0.4.2` (r4's address) | `eth2`, broadcast |
-| 4 | 3, stub | `10.255.0.4` | `255.255.255.255` | `lo` |
+| 1 | 3, stub | `10.255.0.4` | `255.255.255.255` | `lo` |
+| 2 | 1, point-to-point | `10.255.0.2` (r2's Router ID) | `10.0.3.1` (r4's address) | `eth1` |
+| 3 | 3, stub | `10.0.3.0` | `255.255.255.254` | `eth1`'s `/31` |
+| 4 | 2, transit | `10.0.4.1` (the DR's address) | `10.0.4.2` (r4's address) | `eth2`, broadcast |
 
 Notice what is *not* there: no stub for `10.0.4.0/30`. A broadcast segment with a DR is described
 once, by the Network-LSA (its mask is in there), so the routers on it list only a transit link.
 Four entries give a length of 24 + 4 × 12 = **72 bytes**. Task 1 adds a fifth entry, a stub for
-`10.255.104.4/32`, so the new copy is 84 bytes.
+`10.255.104.4/32`, at the end of the list, so the new copy is 84 bytes.
 
 </details>
 

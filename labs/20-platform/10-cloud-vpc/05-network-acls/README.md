@@ -64,15 +64,15 @@ simulate:
   - caption: web1 sends a request with destination port 8080. Inbound rule 100 allows TCP 8080 from 10.20.1.0/24, and sg-app allows it too.
     send:
       - {path: [web1, vrouter, app1], label: "→ :8080", color: "#e8590c"}
-  - caption: app1 replies with destination port 40000-something. Outbound rule 100 is about destination port 8080, so no rule matches until rule *.
+  - caption: app1 replies with destination port web1's ephemeral port, somewhere in 32768-60999. Outbound rule 100 is about destination port 8080, so no rule matches until rule *.
     send:
-      - {path: [app1, vrouter], label: "8080 → :4xxxx", color: "#c92a2a", drop: "rule *"}
+      - {path: [app1, vrouter], label: "8080 → :ephemeral", color: "#c92a2a", drop: "rule *"}
   - caption: web1 waits and retransmits. The request keeps getting in; the reply never gets out. The connection times out.
     send:
       - {path: [web1, vrouter, app1], label: "→ :8080 again", color: "#e8590c"}
   - caption: After Task 2, outbound rule 110 allows destination ports 1024-65535, and the reply leaves.
     send:
-      - {path: [app1, vrouter, web1], label: "8080 → :4xxxx", color: "#c2255c"}
+      - {path: [app1, vrouter, web1], label: "8080 → :ephemeral", color: "#c2255c"}
     ports: {vrouter:eth4: {text: "rule 110 added", tone: ok}}
 ```
 
@@ -162,19 +162,19 @@ simulate:
   - caption: Before Task 2. web1's request has destination port 8080, so inbound rule 100 accepts it.
     send:
       - {path: [web1, vrouter, app1], label: "dport 8080", color: "#e8590c"}
-  - caption: app1's reply has destination port 4xxxx (web1's ephemeral port). Outbound rule 100 only knows 8080, so rule * drops it.
+  - caption: app1's reply has web1's ephemeral port (32768-60999) as its destination port. Outbound rule 100 only knows 8080, so rule * drops it.
     send:
-      - {path: [app1, vrouter], label: "dport 4xxxx", color: "#c92a2a", drop: "out: rule *"}
-  - caption: The same happens the other way round. app1's request, destination inet on port 8080, may leave under outbound rule 100, but inet's reply has destination port 4xxxx, and inbound rule * drops it.
+      - {path: [app1, vrouter], label: "dport ephemeral", color: "#c92a2a", drop: "out: rule *"}
+  - caption: The same happens the other way round. app1's request, destination inet on port 8080, may leave under outbound rule 100, but inet's reply has an ephemeral destination port, and inbound rule * drops it.
     send:
       - {path: [app1, vrouter, natgw], label: "dport 8080", color: "#e8590c"}
-      - {path: [natgw, vrouter], label: "dport 4xxxx", color: "#c92a2a", drop: "in: rule *"}
+      - {path: [natgw, vrouter], label: "dport ephemeral", color: "#c92a2a", drop: "in: rule *"}
   - caption: Task 2 inserts rule 110, destination ports 1024-65535, before rule * in both lists.
     ports: {vrouter:eth4: {text: "in: 100, 110, *  out: 100, 110, *", tone: ok}}
   - caption: Both replies now match rule 110 and pass.
     send:
-      - {path: [app1, vrouter, web1], label: "dport 4xxxx", color: "#c2255c"}
-      - {path: [natgw, vrouter, app1], label: "dport 4xxxx", color: "#c2255c"}
+      - {path: [app1, vrouter, web1], label: "dport ephemeral", color: "#c2255c"}
+      - {path: [natgw, vrouter, app1], label: "dport ephemeral", color: "#c2255c"}
   - caption: The price. Rule 110 doesn't know it was meant for replies, so a new connection with any destination port in that range gets past the network ACL too. Only sg-app still drops it.
     send:
       - {path: [web1, vrouter, app1], label: "dport 5000, new", color: "#c92a2a", drop: "sg-app: no rule"}
@@ -203,6 +203,8 @@ curl -s http://203.0.113.10:8080/
 server=app1 client=10.20.1.10:59372 xff=-
 server=inet client=198.51.100.20:53538 xff=-
 ```
+
+The client ports are ephemeral, picked anew for each connection from the range above, so yours will differ.
 
 ### What happened
 

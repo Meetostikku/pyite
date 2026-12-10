@@ -22,10 +22,14 @@ checks:
     hint: Run nft list chain inet fw forward on fw. Is there still a rule that matches on tcp sport?
   - name: "Task 1: a crafted SYN from inet no longer reaches pc1"
     node: inet
+    # A random sequence number, and only a SYN-ACK for it or pc1's challenge ACK counts as reaching
+    # pc1: SYN-ACK retransmissions for an earlier crafted SYN can still leave for about a minute.
     cmd: >-
-      python3 -c "from scapy.all import *; conf.verb=0;
-      r=srp1(Ether(dst=getmacbyip('203.0.113.1'))/IP(src='203.0.113.10',dst='192.168.1.10')/TCP(sport=80,dport=22,flags='S'),iface='eth1',timeout=2);
-      print('REACHED' if r and TCP in r else 'BLOCKED')"
+      python3 -c "import random, time; from scapy.all import *; conf.verb=0; s=random.randint(1,2**31);
+      t=AsyncSniffer(iface='eth1',filter='tcp and src host 192.168.1.10 and src port 22'); t.start(); time.sleep(0.5);
+      sendp(Ether(dst=getmacbyip('203.0.113.1'))/IP(src='203.0.113.10',dst='192.168.1.10')/TCP(sport=80,dport=22,flags='S',seq=s),iface='eth1');
+      time.sleep(2); p=t.stop();
+      print('REACHED' if any(TCP in x and (x[TCP].flags == 'A' or x[TCP].ack == s+1) for x in p) else 'BLOCKED')"
     contains: "BLOCKED"
     hint: Run the Crafted SYN to pc1 test, then nft list chain inet fw forward on fw.
   - name: "Task 2: fw counts and drops invalid packets, before anything else"

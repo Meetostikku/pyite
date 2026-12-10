@@ -163,7 +163,7 @@ ios-xr:
        segment-routing srv6 alloc mode per-vrf
       address-family ipv6 unicast
        segment-routing srv6 alloc mode per-vrf
-  doc: https://www.cisco.com/c/en/us/td/docs/routers/iosxr/cisco8000/segment-routing/b-sr-v6-config-guide-cisco8000.html
+  doc: https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/segment-routing-v6/srv6-config-guide-cisco8000.html
 ```
 
 ```on:pe2

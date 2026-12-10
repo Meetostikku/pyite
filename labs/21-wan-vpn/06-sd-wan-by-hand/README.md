@@ -188,8 +188,11 @@ ip route get 10.9.0.10 from 10.1.0.10 iif eth1 ipproto tcp dport 5201
     cache iif eth1
 ```
 
-Both landed on `wgm`. With the default address-only hash they must agree: they have the same
-source and destination. Another pair of hosts could land on `wgi`. Nobody chose.
+Both landed on `wgm` in this sample. With the default address-only hash they must agree: they
+have the same source and destination. Which tunnel that pair lands on is chance, not design: the
+kernel seeds the hash with a random value once per boot (`flow_hash_from_keys()`), so on another
+boot of the lab virtual machine both could land on `wgi`. Another pair of hosts could too: in one
+test run `10.1.0.12` and `10.1.0.16` hashed onto `wgi`. Nobody chose.
 
 **Predict.** After Task 1, a packet to TCP port 443 is matched by neither rule. Which table will
 `edge1` look it up in, and which tunnel will it take?
@@ -264,7 +267,8 @@ iperf3 -c 10.9.0.10 -p 5201 -b 1M -t 2
 `ip rule show` lists the rules in the order the kernel tries them: `local` (the router's own
 addresses) at 0, your two at 100 and 200, then `main`. The `table 100` and `table 200` in the `ip
 route get` answers show which rule matched. Port 443 matched neither and fell through to `main`,
-where the ECMP hash put it on `wgm`; that answers the Predict. On the wire, the voice packet and its
+where the ECMP hash put it on the same tunnel as the other two (`wgm` in the sample); that answers
+the Predict. On the wire, the voice packet and its
 echo both crossed `wgm`, and every packet of the bulk transfer, both directions, crossed `wgi`.
 
 This is application identification at its simplest: by protocol and port. It is also fixed: the
@@ -364,7 +368,7 @@ Leave it in place until you have run Verify:
 tc qdisc replace dev eth2 root netem delay 150ms
 ```
 
-Watch `edge1` decide, every couple of seconds:
+Watch `edge1` decide; the status file is rewritten about once a second:
 
 ```bash on:edge1
 cat /run/sla-steer/status
@@ -405,11 +409,16 @@ rtt min/avg/max/mdev = 150.320/151.050/152.458/0.995 ms
 
 ### What happened
 
-The average rose over three status updates, about five seconds: 31 ms, 92 ms, then 153 ms, past
-voice's 100 ms limit. That is the Predict's answer. A window of five probes means one slow probe
+Each new probe added about 30 ms to the five-probe average. In two test runs it read about 32,
+64, 96 and then 128 ms, and voice moved at 128 ms, the first average past its 100 ms limit, 3 to 4
+seconds after the delay started; the sample above caught three of those updates. That is the
+Predict's answer. A window of five probes means one slow probe
 cannot move the traffic, which also means a real problem takes a few seconds to act on; any
-probe-based design makes the same trade-off with its own window. Voice and its echo now cross `wgi`,
-with the echo under 4 ms. The ping, which no rule matches, still hashed onto `wgm` and took 150 ms:
+probe-based design makes the same trade-off with its own window.
+
+Voice and its echo now cross `wgi`,
+with the echo under 4 ms. The ping, which no rule matches, still hashed onto whichever tunnel the hash picks for this pair,
+`wgm` in the sample, and took 150 ms (on a boot where the hash picks `wgi` it stays fast, by luck):
 traffic without a class gets no protection. BGP never noticed anything.
 
 If you try loss instead of delay later (`netem loss 40%`), you will see a flaw in this script:
@@ -432,7 +441,7 @@ choices:
 ```quiz
 question: "During the brownout, pc1's plain ping to srv still took 150 ms. Why?"
 choices:
-  - text: "ICMP matches neither rule, so it uses table main, where the ECMP hash put it on wgm"
+  - text: "ICMP matches neither rule, so it uses table main, where the ECMP hash put it on wgm (in this sample run)"
     correct: true
     why: "Only classified traffic is steered. Everything else follows BGP's routes, which don't measure delay."
   - text: "sla-steer only moves traffic every five minutes"
@@ -589,8 +598,8 @@ iperf3 -c 10.9.0.10 -p 5201 -b 1M -t 2
 
 ```text
 05:22:23
-path wgm: rtt 150.6 ms, loss 0%
-path wgi: rtt 0.2 ms, loss 80%
+path wgm: rtt 155.6 ms, loss 0%
+path wgi: rtt 0.0 ms, loss 100%
 class voice (table 100, SLA 100 ms / 5%): via wgm
 class bulk (table 200, SLA 1000 ms / 50%): via wgm
 [  5]   0.00-2.00   sec   256 KBytes  1.05 Mbits/sec    0             sender
@@ -693,6 +702,7 @@ tc qdisc del dev eth2 root
 - [FRR: BFD](https://docs.frrouting.org/en/latest/bfd.html): `bfdd` and BGP integration
 - [WireGuard](https://www.wireguard.com/): cryptokey routing and AllowedIPs
 - [RFC 5880 §6.8.4](https://www.rfc-editor.org/rfc/rfc5880#section-6.8.4): BFD detection time (Concepts)
+- [Linux net/core/flow_dissector.c (v6.8)](https://github.com/torvalds/linux/blob/v6.8/net/core/flow_dissector.c): `flow_hash_from_keys()` seeds the hash with `hashrnd`, set once by `net_get_random_once()`; [net/ipv4/route.c](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/route.c) `fib_multipath_hash()` policy 0 uses it (Part 1)
 - [Linux kernel ip-sysctl documentation, `fib_multipath_hash_policy`](https://docs.kernel.org/networking/ip-sysctl.html): multipath hash policies 0–3, default Layer 3 (Going deeper)
 - [FRR source, bgpd/bgpd.h (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgpd.h): `BGP_DEFAULT_HOLDTIME` 180 s; [bgpd/bgp_vty.h](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_vty.h) uses it for every profile but `datacenter` (9 s) (Concepts)
 - FRR BFD documentation (above): `receive-interval` and `transmit-interval` default 300 ms, `detect-multiplier` default 3, `bfd strict hold-time`

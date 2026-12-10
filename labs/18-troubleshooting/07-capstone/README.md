@@ -81,7 +81,7 @@ flowchart TD
 Know what each tool tells you at every layer on FRRouting (FRR) and Linux:
 
 - **Underlay:** `show ip ospf neighbor` (State `Full/-` means converged), `show ip ospf interface
-  brief` (shows area, state, cost, and neighbor counts per interface), and `show ip route <prefix>`
+  [<name>]` (shows area, network type, state, cost, MTU and neighbor counts per interface), and `show ip route <prefix>`
   (checks whether multiple `*` ECMP next hops are installed in the kernel FIB).
 - **BGP:** `show bgp ipv4 unicast summary` (`State/PfxRcd` numeric means `Established`) and `show
   bgp ipv4 unicast <prefix>` (inspects `AS_PATH`, `NEXT_HOP`, and whether the prefix is marked
@@ -127,7 +127,7 @@ junos:
   doc: https://www.juniper.net/documentation/us/en/software/junos/ospf/topics/ref/command/show-ospf-ospf3-neighbor.html
 sros:
   cmd: show router ospf neighbor
-  doc: https://infocenter.nokia.com/public/7750SR160R4A/topic/com.sr.unicast/html/ospf_show_cli.html
+  doc: https://documentation.nokia.com/sr/24-10/7750-sr/cli-books/clear-monitor-show-tools-commands/cmst-n-commands.html#ai9j784lwf
 ```
 
 ```on:pe1
@@ -137,10 +137,10 @@ show ip route
 ```vendors
 ios-xe:
   cmd: show ip route
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xe/iprouting/command/reference/ios-xe-ip-routing-cr-book/iproute_s.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_pi/command/iri-cr-book/iri-cr-s1.html
 ```
 
-## Part 1 — Triage the IGP underlay
+## Part 1 — HQ can reach neither the partner nor the data center
 
 ### Why you start at the underlay
 
@@ -185,7 +185,7 @@ Checking the underlay first avoided chasing downstream BGP and GRE alarms that c
 without loopback reachability. Comparing OSPF interface state across both ends of the broken core
 links isolated each adjacency mismatch and restored redundant ECMP paths across `p1` and `p2`.
 
-## Part 2 — Restore BGP edge connectivity
+## Part 2 — HQ still can't reach the partner server
 
 ### Why BGP sessions can be Established while routes stay unusable
 
@@ -241,7 +241,7 @@ an `inaccessible` next hop, so they reflected nothing. Fixing the BGP
 next-hop handling at the AS border allowed `pe1`, `p1`, and `p2` to resolve the route through OSPF
 and restored headquarters access to `ext`.
 
-## Part 3 — Restore the GRE overlay
+## Part 3 — HQ still can't ping the data center
 
 ### Why an overlay can fail over a healthy underlay
 
@@ -283,7 +283,7 @@ Because GRE has no keepalive or session handshake, an overlay interface can appe
 silently discarding traffic. Comparing tunnel configuration and `proto 47` captures across both
 head-ends against the underlay loopback plan isolated the overlay fault immediately.
 
-## Part 4 — Clear the overlay MTU black hole
+## Part 4 — Pings to the data center work, but bulk transfers stall
 
 ### Why ping works while bulk transfers still stall
 
@@ -355,11 +355,10 @@ The **Baseline** check must remain green alongside Tasks 1–4.
 
 ## Further consideration
 
-1. In a production outage with four simultaneous faults across OSPF, BGP, GRE, and MTU, what
-   automated pre-change and post-change verification checks would have caught each fault before
-   maintenance closed?
-2. Why is rewriting the BGP next hop at AS border routers generally preferred over advertising
-   external peering `/31` subnets into the IGP?
+1. For each fault you found, what automated pre-change and post-change verification check would
+   have caught it before the maintenance window closed?
+2. The fault in Part 2 had more than one possible fix. Which fixes did you consider, and why is the
+   one you chose generally preferred in a production AS?
 3. If `pe1` and `pe2` ran an IGP or BFD inside `gre1`, how would that change both fault detection
    and the risk of recursive routing loops?
 4. When a post-incident review finds four independent mistakes from one maintenance window, what

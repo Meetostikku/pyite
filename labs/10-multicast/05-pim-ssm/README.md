@@ -225,6 +225,43 @@ is_in, 1 source(s)]`: "my current state for this group is `INCLUDE` this one sou
 group in `INCL` mode with one source, and every router from `r3` to `r1` has a single (S,G) entry
 and no (\*,G). The first packet took the shortest path; there was no tree to switch from.
 
+That capture line is one **group record** of an IGMPv3 Membership Report. `h1` sends the report to
+`224.0.0.22`, the address every IGMPv3 router listens on, with an IP Time to Live (TTL) of 1 and
+the Router Alert option, so it never leaves the LAN (RFC 3376 §4). The report itself is a short
+header followed by one record per group:
+
+```figure
+type: header
+title: IGMPv3 Membership Report from h1 to 224.0.0.22
+note: "Layout from RFC 3376 §4.2."
+fields:
+  - {name: Type, bits: 8, value: "0x22", about: "Version 3 Membership Report"}
+  - {name: Reserved, bits: 8, value: 0}
+  - {name: Checksum, bits: 16}
+  - {name: Reserved, bits: 16, value: 0}
+  - {name: Number of Group Records, short: "Records (M)", bits: 16, about: "one record per group h1 has joined"}
+  - {name: Group Records, bytes: var, highlight: true, about: "each record below is 8 bytes plus 4 per source"}
+```
+
+```figure
+type: header
+title: The group record for 232.1.1.1 in that report
+note: "Layout from RFC 3376 §4.2.4–4.2.12."
+fields:
+  - {name: Record Type, short: Type, bits: 8, value: 1, highlight: true, about: "MODE_IS_INCLUDE: the current state is INCLUDE these sources (is_in)"}
+  - {name: Aux Data Len, short: Aux, bits: 8, value: 0, about: "no auxiliary data"}
+  - {name: Number of Sources (N), short: Sources, bits: 16, value: 1}
+  - {name: Multicast Address, bits: 32, value: 232.1.1.1}
+  - {name: "Source Address [1]", bits: 32, value: 192.168.1.10, highlight: true, about: "the source h1 wants; this is what makes an (S,G) join possible"}
+```
+
+The record type is what an SSM router checks. Types 1 (`MODE_IS_INCLUDE`, a current-state answer
+to a query, `is_in` in the capture) and 5 (`ALLOW_NEW_SOURCES`, sent when the host adds a source)
+carry an `INCLUDE` list, which maps straight onto (S,G) joins. A record in `EXCLUDE` mode means
+"everything except these sources"; RFC 4604 says `EXCLUDE` "does not apply to SSM addresses", and
+a router should ignore such a record for an SSM group (§3.1). An IGMPv2 report has no source list
+at all, and a router should ignore it too (§3.5).
+
 `r2` also has an entry for `rogue`, `192.168.2.66`, because packets arrive from it. But its output
 is `none` and it is pruned (`P`): nobody joined `rogue`'s tree, so its packets die at `r2`. Run **Who
 reaches h1 on 232.1.1.1?**: every packet is from `192.168.1.10`.
@@ -605,6 +642,8 @@ labctl check mcast-pim-ssm
 
 - [RFC 4607 §1, §3](https://www.rfc-editor.org/rfc/rfc4607): source-specific multicast, channels (S,G), the 232/8 and ff3x::/96 ranges (Parts 1–3)
 - [RFC 4604 §2](https://www.rfc-editor.org/rfc/rfc4604#section-2): IGMP version 3 and MLD version 2 for SSM (Part 1)
+- [RFC 4604 §3.1, §3.5](https://www.rfc-editor.org/rfc/rfc4604#section-3.1): routers ignore EXCLUDE records and IGMPv1/v2 reports for SSM groups (Part 1)
+- [RFC 3376 §4, §4.2](https://www.rfc-editor.org/rfc/rfc3376#section-4.2): reports to 224.0.0.22 with TTL 1 and Router Alert; report and group record layout; record types 1 and 5 (Part 1)
 - [RFC 3376 §4.2.12](https://www.rfc-editor.org/rfc/rfc3376#section-4.2.12): IGMP version 3 group record types, `is_in` (Part 1)
 - [RFC 7761 §4.8](https://www.rfc-editor.org/rfc/rfc7761#section-4.8): PIM sparse mode for SSM: no (\*,G), no RP, no register (Part 1)
 - [RFC 3306 §6](https://www.rfc-editor.org/rfc/rfc3306#section-6): unicast-prefix-based IPv6 groups and the SSM range (Part 3)

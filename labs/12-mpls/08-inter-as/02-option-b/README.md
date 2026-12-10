@@ -23,6 +23,27 @@ In option B (RFC 4364 §10 (b)) the ASBRs speak Multiprotocol BGP (MP-BGP) with 
 
 That changes the state on the ASBR from "one VRF, one VLAN and one session per customer" to "one session, one VPNv4 route per customer prefix, and a label per remote next hop and label".
 
+On the wire, the label travels inside the route itself. Each VPNv4 entry in the `MP_REACH_NLRI` attribute is a labelled prefix: a length, the label, the RD, then the IPv4 prefix. This is the entry `asbr2` sends `asbr1` for `pe2`'s subnet, with the label from the run shown in Part 1:
+
+```figure
+type: header
+title: "VPNv4 NLRI asbr2 sends: 65002:1:192.168.2.0/24, label 144"
+note: "Layout from RFC 8277 §2.2 (one label) and RFC 4364 §4.2 (RD type 0). Label from one run of this lab; yours may differ."
+fields:
+  - {name: Length, bits: 8, value: "112", about: "bits that follow: 24 for the label field, 64 for the RD, 24 for the prefix"}
+  - {name: Label, bits: 20, value: 144, highlight: true, about: "asbr2's own label, bound to this prefix at asbr2"}
+  - {name: Reserved, short: Rsrv, bits: 3, value: 0}
+  - {name: Bottom of stack, short: S, bits: 1, value: 1, about: "set: only one label is bound"}
+  - {name: RD Type, bits: 16, value: 0, about: "type 0: a 2-byte AS number and a 4-byte assigned number follow"}
+  - {name: RD Administrator, bits: 16, value: 65002}
+  - {name: RD Assigned Number, bits: 32, value: 1}
+  - {name: Prefix, bits: 24, value: "192.168.2", about: "the /24, padded to whole bytes"}
+```
+
+The whole entry is 15 bytes: `70 00 09 01 00 00 FD EA 00 00 00 01 C0 A8 02`. The label field `00 09 01` is 144 shifted left by 4 bits, with the S bit as the last bit. The next hop in the same attribute is a VPN-IPv4 address with an RD of zero (RFC 4364 §4.3.2): `asbr2`'s `10.0.3.1` sent as 12 bytes.
+
+RFC 8277 §3.2.2 states the rule `asbr2` follows: if a router changes the next hop before passing a labelled route on, the label it advertises must be one bound to the prefix **at the new next hop**, that is, a label from its own space. That is the rule the next section explains.
+
 ### Why the ASBR must swap the label
 
 A VPN label only means something to the router that allocated it. `pe2` allocated label 80 for 192.168.2.0/24, so only `pe2` knows "80 means VRF cust-a". When `asbr2` advertises the route to `asbr1`, eBGP makes `asbr2` the next hop. Packets for that prefix will now arrive at `asbr2`, not at `pe2`, so `asbr2` must hand out a label of its **own** and install a swap in its Label Forwarding Information Base (LFIB): "my label in, pe2's label 80 out, toward pe2". `asbr1` does the same again when it sets itself as next hop toward its route reflector.
@@ -176,6 +197,12 @@ Route Distinguisher: 65002:1
  145            BGP   10.0.3.1  144
 ```
 
+These numbers are from a run in series order. The ASBRs' BGP label block was handed out in
+option A, after LDP's two blocks (`16`–`79`, `80`–`143`), so their labels start at `144`. The PEs'
+VPN label is `80`: the lab gives their VRF its VPN label only after `ldpd` holds `16`–`79` (option A,
+"Your label numbers"). `show debugging label-table`
+lists a router's blocks; `mpls-l3vpn-rd-rt-labels` explains them ("Why 144?").
+
 ### What happened
 
 `asbr1`'s VPNv4 table now holds both customer routes, under the RDs their PEs chose, and `show bgp vrf cust-a …` answers `% BGP instance not found`: no VRF anywhere on the ASBR. The **nexthop label bind** cache shows FRR's mechanism: for each next hop plus remote label pair (`10.0.3.1`, label 144), `asbr1` allocated one local label (145) and installed a swap. Toward `pe1` the swap is `144 → implicit-null/80`: push `pe1`'s VPN label 80, with no LDP label on top because `pe1` is one hop away.
@@ -313,6 +340,8 @@ labctl check mpls-inter-as-option-b
 - [RFC 4364 §10](https://www.rfc-editor.org/rfc/rfc4364#section-10): option (b), EBGP redistribution of labelled VPN-IPv4 routes between ASBRs (whole lab)
 - [RFC 4364 §4.3.1](https://www.rfc-editor.org/rfc/rfc4364#section-4.3.1): how a PE uses RTs to choose VRFs on import (Part 2)
 - [RFC 4684](https://www.rfc-editor.org/rfc/rfc4684): Route Target Constrain (Further consideration)
+- [RFC 8277 §2.2, §3.2.2](https://www.rfc-editor.org/rfc/rfc8277#section-2.2): labelled NLRI with one label (Length, Label, Rsrv, S), and the new label required when the next hop changes (Concepts)
+- [RFC 4364 §4.2, §4.3.2](https://www.rfc-editor.org/rfc/rfc4364#section-4.2): RD type 0 layout; the BGP next hop encoded as a VPN-IPv4 address with an RD of 0 (Concepts)
 - [FRR BGP documentation, L3VPN](https://docs.frrouting.org/en/latest/bgp.html#l3vpn-vrfs): `mpls bgp forwarding`, `mpls bgp l3vpn-multi-domain-switching`, `show bgp mplsvpn-nh-label-bind` (Part 1)
 - [RFC 4364 §4.3.2–4.3.3](https://www.rfc-editor.org/rfc/rfc4364#section-4.3.2): automatic RT filtering, and why route reflectors and ASBRs keep routes no VRF imports (Going deeper)
 - [FRR BGP documentation, L3VPN VRFs](https://docs.frrouting.org/en/latest/bgp.html#l3vpn-vrfs): `bgp retain route-target all`, on by default (Going deeper)

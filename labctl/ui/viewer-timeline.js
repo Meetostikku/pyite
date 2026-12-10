@@ -160,12 +160,25 @@ function verdict(p) {
   const s = p.stats, why = [];
   let head;
   const lossy = p.retransmissions_ms.length > 0, queued = s.rtt_min_ms != null && s.rtt_max_ms - s.rtt_min_ms > Math.max(5, s.rtt_min_ms * 0.5);
-  if (s.window_limited != null && s.window_limited >= 0.5) {
+  // A full window out (Linux's tcpi_rwnd_limited; RFC 9293 §3.8.6: never more than the offered window
+  // unacknowledged) is not the same as the window setting the rate (#551). In flight = rate × round trip
+  // (Little's law), so when the window was more than 1.5× what the path holds at the rate achieved
+  // (pipe_bytes: rate × lowest round trip, the bandwidth-delay product of RFC 7323 §1.1), the rest sat in
+  // the bottleneck's queue and a bigger window would only lengthen it: the link sets the pace. 1.5 is the
+  // same line as `queued` (round trip grown by half the lowest); a truly window-bound flow sits near 1
+  // (headers, which goodput leaves out, and delayed ACKs add a few percent). The queue must show, too: a
+  // receiver that reads slowly leaves the rate low with no queue, and there the window does set the pace.
+  const full = s.window_limited != null && s.window_limited >= 0.5;
+  const overPipe = full && queued && s.pipe_bytes && s.rwnd_limited_avg != null && s.rwnd_limited_avg > 1.5 * s.pipe_bytes;
+  if (full && !overPipe) {
     head = "The receiver's window holds this connection back.";
     why.push(`For ${Math.round(s.window_limited * 100)}% of the time the ${p.side} had a full window of data out and had to wait for acknowledgments before sending more. The window (up to ${KB(s.rwnd_max)}) is ${s.bdp_bytes && s.rwnd_max < s.bdp_bytes ? `smaller than the window this path needs (${KB(s.bdp_bytes)}, its speed × its round trip): a bigger window, or window scaling, would carry more` : "what sets the pace"}.`);
   } else if (lossy) {
     head = queued ? "Loss and queueing hold this connection back." : "Loss holds this connection back.";
     why.push(`${p.retransmissions_ms.length} segment${p.retransmissions_ms.length > 1 ? "s were" : " was"} lost and sent again. After each loss the ${p.side}'s congestion control cuts how much data it keeps out at once, so the "sent, not yet acknowledged" line drops and climbs again: TCP's sawtooth.`);
+  } else if (overPipe) {
+    head = "The path's speed and its queue set the pace.";
+    why.push(`For ${Math.round(s.window_limited * 100)}% of the time the ${p.side} had the receiver's whole window out (Linux counts this as rwnd_limited), but that window (about ${KB(s.rwnd_limited_avg)}) is more than the path holds at this speed (${KB(s.pipe_bytes)}: the data rate × the lowest round trip). The other ${KB(s.rwnd_limited_avg - s.pipe_bytes)} waited in a router's queue, so a bigger window would only make the queue longer: the narrowest link sets the pace, and nothing was lost.`);
   } else {
     head = queued ? "The path's speed and its queue set the pace." : "The path's speed sets the pace.";
     why.push(`The ${p.side} never filled the receiver's window and nothing was lost: it sent as fast as the narrowest link allowed.`);

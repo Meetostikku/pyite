@@ -44,6 +44,33 @@ Under Ordered Control the rule (RFC 5036 §2.6.1.2) has two halves, and each rou
 
 So for a FEC three hops away, labels appear in a strict wave: `pe2`, then `p2`, then `p1`, then `pe1` can push. The cost is time: each hop waits for the one below it, so on a long path the LSP takes slightly longer to come up after a change. The gain is that whenever `pe1` holds a label for `10.255.0.4/32`, every router on the way has one too.
 
+Each step of that wave is one **Label Mapping** message (RFC 5036 §3.5.7) on the Transmission Control Protocol (TCP) session between two neighbours. It carries two things: *which* traffic (a FEC Type-Length-Value (TLV) field holding the prefix) and *which label* to put on it (a Label TLV). Here is the first message of the wave, `pe2` telling `p2` about its own loopback:
+
+```figure
+type: header
+title: LDP Label Mapping from pe2 to p2 for 10.255.0.4/32
+note: "Layout from RFC 5036 §3.5.7 (message), §3.4.1 (FEC TLV) and §3.4.2.1 (Generic Label TLV)."
+fields:
+  - {name: U, bits: 1, value: 0, about: "Unknown-message bit"}
+  - {name: Message Type, bits: 15, value: "0x0400", highlight: true, about: "Label Mapping"}
+  - {name: Message Length, bits: 16, value: 24, about: "bytes after this field"}
+  - {name: Message ID, bits: 32, about: "pe2's number for this message"}
+  - {name: U F, short: UF, bits: 2, value: "0 0", about: "Unknown and forward bits of the TLV"}
+  - {name: FEC TLV type, bits: 14, value: "0x0100"}
+  - {name: FEC TLV length, bits: 16, value: 8}
+  - {name: Element type, bits: 8, value: "2 (Prefix)"}
+  - {name: Address family, bits: 16, value: "1 (IPv4)"}
+  - {name: PreLen, bits: 8, value: 32, about: "prefix length in bits"}
+  - {name: Prefix, bits: 32, value: 10.255.0.4, highlight: true, about: "padded to a whole byte"}
+  - {name: U F, short: UF, bits: 2, value: "0 0"}
+  - {name: Label TLV type, bits: 14, value: "0x0200", about: "Generic Label"}
+  - {name: Label TLV length, bits: 16, value: 4}
+  - {name: Label, bits: 20, highlight: true, about: "the label p2 must put on packets for this FEC when sending them to pe2"}
+  - {name: Unused, bits: 12, value: 0}
+```
+
+Read the label from the receiver's side: it is the label `p2` must *push or swap to* when it sends a packet for `10.255.0.4/32` to `pe2`. Under ordered control, the arrival of this message is the event that lets `p2` allocate its own label for the FEC and send its own Label Mapping to `p1`, carrying a label `p2` chose itself. The message types that undo a binding have the same shape: a **Label Withdraw** (type `0x0402`) sent downstream-to-upstream says "stop using my label for this FEC", and the **Label Release** (type `0x0403`) sent back says "done, I no longer hold it" (RFC 5036 §3.5.10, §3.5.11).
+
 ### What happens on a break: Withdraw and Release
 
 Ordered Control also runs in reverse. If `p2` loses `pe2`'s binding (the session drops, or `pe2` withdraws it), `p2` no longer satisfies the rule, so it sends a **Label Withdraw** for the FEC to `p1`. `p1` removes the binding, answers with a **Label Release**, and since *its* downstream binding is now gone, it withdraws from `pe1` in turn. Within a few messages, no router upstream of the break holds a label for that FEC. That is the protocol as written; in this lab FRR 10.4 carries out only the first step (`p2` withdraws from `p1`, but `p1` keeps its label advertised to `pe1`), which you will see for yourself after Task 1.
@@ -278,6 +305,7 @@ labctl check mpls-ldp-ordered-control
 
 ## Reference
 
+- [RFC 5036 §3.4.1, §3.4.2.1, §3.5.7, §3.5.10, §3.5.11](https://www.rfc-editor.org/rfc/rfc5036#section-3.5.7): FEC and Generic Label TLVs, Label Mapping, Label Withdraw and Label Release message layouts
 - [RFC 5036 §2.6.1](https://www.rfc-editor.org/rfc/rfc5036#section-2.6.1): Label Distribution Control Mode (Independent vs Ordered)
 - [RFC 5036 §3.5.10–§3.5.11](https://www.rfc-editor.org/rfc/rfc5036#section-3.5.10): Label Withdraw and Label Release messages
 - [FRR 10.4 LDP documentation](https://docs.frrouting.org/en/latest/ldpd.html): `ordered-control` and `show mpls ldp ipv4 binding`

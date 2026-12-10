@@ -40,16 +40,41 @@ Every BGP message starts with the same 19-byte header: a 16-byte Marker of all o
 
 **OPEN** (RFC 4271 §4.2) adds Version (4), My Autonomous System (2 bytes), Hold Time (2 bytes), BGP Identifier (the router ID, 4 bytes) and Optional Parameters. The parameters carry **capabilities** (RFC 5492), the features each side supports. The ones you'll see on this fabric: Multiprotocol Extensions (code 1), naming the address families such as IPv4 unicast or, later, Ethernet VPN (EVPN); Route Refresh (code 2), so a peer can ask for routes again after a policy change; and four-octet AS numbers (code 65, RFC 6793), which carries the real ASN when it doesn't fit in the 2-byte field. Only address families *both* sides list become active.
 
-**UPDATE** (RFC 4271 §4.3) has three parts: withdrawn routes (prefixes no longer reachable), path attributes, and Network Layer Reachability Information (NLRI), the prefixes that share those attributes. leaf1's first UPDATE to spine1 carries, among others, the BGP ORIGIN Path Attribute (ORIGIN), AS_PATH and NEXT_HOP:
+**UPDATE** (RFC 4271 §4.3) has three parts: withdrawn routes (prefixes no longer reachable), path attributes, and Network Layer Reachability Information (NLRI), the prefixes that share those attributes. leaf1's first UPDATE to spine1 carries three path attributes, the BGP ORIGIN Path Attribute (ORIGIN), AS_PATH and NEXT_HOP. These are the values captured on spine1's `e1-1` after Task 1:
 
 | Attribute | Type code | Value on leaf1 → spine1 |
 |---|---|---|
-| ORIGIN | 1 | `i` (IGP): the route was injected locally, not redistributed from an older protocol |
+| ORIGIN | 1 | `i` (IGP, value `0`): SR Linux sets it for the local routes its export policy advertises |
 | AS_PATH | 2 | `65101` |
 | NEXT_HOP | 3 | `10.0.1.0`, leaf1's end of the link |
-| NLRI | — | `192.168.1.0/24`, `10.255.0.11/32` |
+| NLRI | — | `10.255.0.11/32`, `10.0.1.0/31`, `10.0.2.0/31`, `192.168.1.0/24` |
 
-One UPDATE can carry many prefixes, as long as they share the same attributes, which is how BGP sends a full table quickly.
+One UPDATE can carry many prefixes, as long as they share the same attributes, which is how BGP sends a full table quickly. Here four prefixes share one set: the loopback, both uplink `/31`s and the server subnet, because `accept-all` exports every local route in the default network instance (see "What `accept-all` exports on SR Linux" below). The whole message is 62 bytes.
+
+Here is that UPDATE laid out after its 19-byte header. Each prefix in the NLRI is one length byte
+(in bits) followed by only as many bytes as the prefix needs (RFC 4271 §4.3), so a `/24` costs 4
+bytes on the wire and a `/32` or `/31` costs 5. The prefixes are in the order they were captured, and the sizes add up: 2 + 2 + 20 bytes of attributes + 19 bytes of NLRI after the 19-byte header is the 62-byte message:
+
+```figure
+type: header
+title: leaf1's UPDATE to spine1, after the 19-byte header
+note: "Layout from RFC 4271 §4.3; prefix encoding <length, prefix> from the same section."
+fields:
+  - {name: Withdrawn Routes Length, short: Withdrawn Length, bits: 16, value: 0, about: "nothing withdrawn in a first UPDATE"}
+  - {name: Total Path Attribute Length, short: Attribute Length, bits: 16, value: 20, about: "bytes of path attributes that follow"}
+  - {name: Path Attributes, bytes: 20, value: "ORIGIN i (0), AS_PATH 65101, NEXT_HOP 10.0.1.0", about: "each one flags, type code, length, value"}
+  - {name: NLRI prefix 1 length, short: Len, bits: 8, value: 32}
+  - {name: NLRI prefix 1, short: Prefix, bits: 32, value: 10.255.0.11, about: "a /32 needs all 4 bytes"}
+  - {name: NLRI prefix 2 length, short: Len, bits: 8, value: 31}
+  - {name: NLRI prefix 2, short: Prefix, bits: 32, value: 10.0.1.0, about: "a /31 still needs 4 bytes"}
+  - {name: NLRI prefix 3 length, short: Len, bits: 8, value: 31}
+  - {name: NLRI prefix 3, short: Prefix, bits: 32, value: 10.0.2.0}
+  - {name: NLRI prefix 4 length, short: Len, bits: 8, value: 24, highlight: true, about: "prefix length in bits"}
+  - {name: NLRI prefix 4, short: Prefix, bits: 24, value: "192.168.1", highlight: true, about: "3 bytes: c0 a8 01; the final .0 isn't sent"}
+```
+
+There's no count of prefixes: the receiver knows where the NLRI ends because the message length in
+the header, minus everything before it, is what's left (RFC 4271 §4.3).
 
 </details>
 
@@ -71,10 +96,10 @@ tables:
 simulate:
   - caption: The TCP session and OPEN exchange succeed and KEEPALIVEs flow. Without an export policy, leaf1 is not allowed to advertise anything, so spine1 receives nothing.
     send: [{from: leaf1, to: spine1, label: KEEPALIVE, color: "#1c7ed6"}]
-  - caption: Task 1 attaches accept-all as import and export policy. leaf1 now advertises its loopback and server subnet in an UPDATE.
-    send: [{from: leaf1, to: spine1, label: "UPDATE 192.168.1.0/24, .11/32", color: "#2b8a3e"}]
+  - caption: Task 1 attaches accept-all as import and export policy. leaf1 now advertises its local routes in one UPDATE, its loopback, both uplink /31s and the server subnet.
+    send: [{from: leaf1, to: spine1, label: "UPDATE 4 prefixes", color: "#2b8a3e"}]
     ports: {leaf1:e1-1: {text: accept-all, tone: ok}}
-    tables: {"spine1: neighbor 10.0.1.0 (leaf1)": {set: [[received routes, "2"]]}}
+    tables: {"spine1: neighbor 10.0.1.0 (leaf1)": {set: [[received routes, "4"]]}}
 ```
 
 When `leaf1` learns `192.168.2.0/24` through both `spine1` (`AS_PATH [65001, 65102]`) and `spine2` (`AS_PATH [65002, 65102]`), it runs the BGP decision process (RFC 4271 §9.1.2.2) in order: highest Local Preference (both default `100`), shortest `AS_PATH` (both length `2`), lowest Origin (`i` on both), lowest Multi-Exit Discriminator (MED), eBGP over Internal BGP (iBGP), and lowest IGP cost to the next hop (both directly connected). Every attribute ties until the router-ID step (RFC 4271 calls it the BGP Identifier), where `spine1`'s BGP Router ID (`10.255.0.1`) beats `spine2`'s (`10.255.0.2`). Because BGP installs only **one** best path by default (`ebgp maximum-paths 1`), `leaf1` programs only `spine1` into its Forwarding Information Base (FIB) and leaves `spine2` idle.
@@ -115,7 +140,7 @@ sequenceDiagram
   L->>S: KEEPALIVE
   S->>L: KEEPALIVE
   Note over L,S: Established
-  L->>S: UPDATE 192.168.1.0/24, 10.255.0.11/32
+  L->>S: UPDATE 10.255.0.11/32, 10.0.1.0/31, 10.0.2.0/31, 192.168.1.0/24
 ```
 
 ### Reading the `show` output in this lab
@@ -365,6 +390,8 @@ labctl check dc-leaf-spine-underlay-ebgp-underlay
 2. This lab configured `/31` Internet Protocol version 4 (IPv4) addresses on every leaf-spine link. How does BGP unnumbered (RFC 5549 / RFC 8950) eliminate `/31` link addressing using Internet Protocol version 6 (IPv6) link-local Router Advertisements, and what changes when you run `traceroute`?
 
 ## Reference
+
+- [RFC 4271 §4.3](https://www.rfc-editor.org/rfc/rfc4271#section-4.3): UPDATE layout, NLRI as <length, prefix> with the prefix padded only to a byte boundary, NLRI length derived from the message length (Going deeper: byte by byte)
 
 - [RFC 7938 §3.2 & §4.3](https://www.rfc-editor.org/rfc/rfc7938#section-3.2): Clos topology scaling and eBGP-only data center underlay
 - [RFC 4271 §4](https://www.rfc-editor.org/rfc/rfc4271#section-4): message formats (OPEN, UPDATE, KEEPALIVE) and path attributes

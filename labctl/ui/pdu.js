@@ -48,7 +48,24 @@ const PDU = (() => {
     if (!s.startsWith("{")) return null;
     try { const o = JSON.parse(s); return o && typeof o === "object" ? o : null; } catch { return null; }
   }
-  return {LIMITS, norm, live, tagText, parseLive};
+  // Which end of the captured link sent a live packet (#337): the capture runs on `node`'s interface,
+  // whose other end is `peer`, so every frame it sees runs along that link, one way or the other.
+  // `egress` (the captured interface's MAC is the frame's source MAC) says it outright. Without it,
+  // the node that owns the source address (`addrs`: IP -> {node}) sent it if that is `node`; any other
+  // owner (a host behind a switch, a router on a shared LAN) is reached through `peer`, so the frame
+  // came in from there. Unknown source: a frame to an address of `node` came in, else `node` sent it.
+  // Returns [from, to].
+  function ends(o, node, peer, addrs = {}) {
+    const own = a => (addrs && a && addrs[a] && addrs[a].node) || "";
+    let from;
+    if (o && typeof o.egress === "boolean") from = o.egress ? node : peer;
+    else {
+      const s = own(o && o.src);
+      from = s === node ? node : s ? peer : own(o && o.dst) === node ? peer : node;
+    }
+    return [from, from === node ? peer : node];
+  }
+  return {LIMITS, norm, live, tagText, parseLive, ends};
 })();
 if (typeof module !== "undefined") module.exports = PDU;
 

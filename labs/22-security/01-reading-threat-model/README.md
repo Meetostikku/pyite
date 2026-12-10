@@ -75,7 +75,7 @@ steps from thousands of real incidents. Four of its tactics matter most to a net
 
 <details class="deeper"><summary>Going deeper: all fifteen tactics, and three breaches that followed them</summary>
 
-The `ATT&CK` Enterprise matrix (content version 20.1, released November 2026) lists fifteen tactics, roughly in the order an intrusion
+The `ATT&CK` Enterprise matrix (content version 20.1, released October 2026) lists fifteen tactics, roughly in the order an intrusion
 uses them: Reconnaissance, Resource Development, Initial Access, Execution, Persistence, Privilege
 Escalation, Stealth, Defense Impairment, Credential Access, Discovery, Lateral Movement, Collection,
 Command and Control, Exfiltration and Impact. MITRE revises the list from time to time, so check the
@@ -277,7 +277,7 @@ network it should never happen.
 
 The time between initial access and discovery is called **dwell time**. Mandiant's M-Trends 2025
 report put the global median at 11 days for 2024 (up from 10), and M-Trends 2026 at 14 days for 2025.
-The 2025 report also splits it by who found the intrusion: 26 days when an outside party told the
+The 2025 report also splits the 2024 figure by who found the intrusion: 26 days when an outside party told the
 victim, 10 days when the victim found it internally, and 5 days when the attacker announced itself,
 as ransomware does.
 
@@ -458,7 +458,8 @@ choices:
 
 - [Adam Shostack: The Four Question Framework for threat modeling](https://shostack.org/resources/threat-modeling): the four questions
 - [Microsoft: Threat Modeling Tool threats (STRIDE)](https://learn.microsoft.com/en-us/azure/security/develop/threat-modeling-tool-threats): the STRIDE categories
-- [MITRE ATT&CK Enterprise tactics](https://attack.mitre.org/tactics/enterprise/): the fifteen tactics, including Initial Access, Lateral Movement, Command and Control, Exfiltration
+- [MITRE ATT&CK versions](https://attack.mitre.org/resources/versions/): v20.1, released October 13, 2026 (fold)
+[MITRE ATT&CK Enterprise tactics](https://attack.mitre.org/tactics/enterprise/): the fifteen tactics, including Initial Access, Lateral Movement, Command and Control, Exfiltration
 - [NIST Cybersecurity Framework 2.0](https://www.nist.gov/cyberframework): Govern, Identify, Protect, Detect, Respond, Recover
 - [U.S. Senate Commerce Committee: staff report on the 2013 Target breach](https://www.commerce.senate.gov/2014/3/rockefeller-staff-report-details-target-s-missed-opportunities-to-stop-massive-data-breach): as many as 110 million consumers, missed opportunities (fold)
 - [CISA alert: Petya ransomware (2017)](https://www.cisa.gov/news-events/alerts/2017/07/01/petya-ransomware): M.E.Doc, credential theft, EternalBlue and EternalRomance (fold)

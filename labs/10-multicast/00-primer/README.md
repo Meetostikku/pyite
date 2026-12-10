@@ -834,5 +834,5 @@ in this table.
 - [RFC 4541 §2.1.2](https://www.rfc-editor.org/rfc/rfc4541#section-2.1.2): snooping switches flood 224.0.0.0/24
 - [RFC 7761 §4.11](https://www.rfc-editor.org/rfc/rfc7761#section-4.11): PIM-SM timer defaults
 - [RFC 5059 §3.1, §3.2, §3.5](https://www.rfc-editor.org/rfc/rfc5059#section-3.1): bootstrap election, unicast Candidate-RP-Advertisements, and Bootstrap messages to new neighbours (No-Forward, or optionally unicast)
-- [Cisco IOS, "IP Multicast Load Splitting across Equal-Cost Paths"](https://www.cisco.com/en/US/docs/ios-xml/ios/ipmulti_optim/configuration/15-sy/imc_load_splt_ecmp.html): highest-address PIM neighbour by default; `ip multicast multipath`
+- [Cisco IOS, "Load Splitting IP Multicast Traffic over ECMP"](https://www.cisco.com/en/US/docs/ios/12_4t/ip_mcast/configuration/guide/mctlsplt.html): highest-address PIM neighbour by default; `ip multicast multipath`
 - [FRR PIM documentation](https://docs.frrouting.org/en/latest/pim.html): `ecmp` (otherwise the first next hop found), `spt-switchover infinity-and-beyond`, SSM default range 232.0.0.0/8

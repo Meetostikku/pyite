@@ -33,7 +33,7 @@ simulate:
     send: [{path: [r3, r4], label: "dst 2001:db8:20::10", color: "#e8590c", drop: "no route at r3"}]
 ```
 
-**`H.Encaps`** (Request for Comments, RFC 8986 §5.1) solves this by keeping the core completely unaware of tenant subnets — the IPv6 equivalent of a Border Gateway Protocol (BGP)-free core. When `app1`'s packet (`2001:db8:10::10 → 2001:db8:20::10`) arrives at `h1`, Linux matches `2001:db8:20::/64 encap seg6 mode encap`, decrements the inner Hop Limit by 1, and wraps the entire inner IPv6 packet inside a fresh 40-byte outer IPv6 header (`Next Header = 43`) plus a 40-byte SRH (`Next Header = 41`, IPv6-in-IPv6 per RFC 2473). The final segment in the SRH is `h2`'s core-routable decapsulation SID **`fc00:0:20::d6`**, inside `fc00:0:20::/48`, which Intermediate System to Intermediate System (IS-IS) already carries.
+**`H.Encaps`** (Request for Comments, RFC 8986 §5.1) solves this by keeping the core completely unaware of tenant subnets — the IPv6 equivalent of a Border Gateway Protocol (BGP)-free core. When `app1`'s packet (`2001:db8:10::10 → 2001:db8:20::10`) arrives at `h1`, Linux matches `2001:db8:20::/64 encap seg6 mode encap` and wraps the entire inner IPv6 packet, Hop Limit untouched (see "Inner versus outer Hop Limit" below), inside a fresh 40-byte outer IPv6 header (`Next Header = 43`) plus a 40-byte SRH (`Next Header = 41`, IPv6-in-IPv6 per RFC 2473). The final segment in the SRH is `h2`'s core-routable decapsulation SID **`fc00:0:20::d6`**, inside `fc00:0:20::/48`, which Intermediate System to Intermediate System (IS-IS) already carries.
 
 ```mermaid
 flowchart LR
@@ -42,6 +42,26 @@ flowchart LR
   R3 --> H2["h2 (End.DT6)<br/>Strip 80 B<br/>Lookup table 254"]
   H2 --> B["app2<br/>Inner IPv6"]
 ```
+
+Here is one of `app1`'s echo requests along the whole path, as captured in this lab (inner Hop Limits from `tcpdump -v`). Only the outer header and the SRH change in the core; the inner packet rides through untouched:
+
+```figure
+type: stack
+title: app1's ping to app2, hop by hop through the SRv6 tunnel
+note: "Encapsulation from RFC 8986 §5.1 and §4.6; values from a capture in this lab."
+layers:
+  - {name: Outer IPv6, bytes: 40, group: added by h1}
+  - {name: SRH, bytes: 40, group: added by h1, about: "8 fixed bytes plus two 16-byte SIDs"}
+  - {name: Inner IPv6, bytes: 40, group: app1's packet}
+  - {name: ICMPv6 echo, bytes: 64, group: app1's packet}
+hops:
+  - {at: "app1 → h1", values: {Inner IPv6: "hlim 64"}, drop: [Outer IPv6, SRH]}
+  - {at: "h1 → r1 → r3", values: {Outer IPv6: "dst fc00:0:3::", SRH: "SL 1", Inner IPv6: "hlim 64"}}
+  - {at: "r3 → r4 → h2", values: {Outer IPv6: "dst fc00:0:20::d6", SRH: "SL 0", Inner IPv6: "hlim 64"}}
+  - {at: "h2 → app2", values: {Inner IPv6: "hlim 63"}, drop: [Outer IPv6, SRH]}
+```
+
+The capture also shows the outer header's Flow Label equal to the inner one (`0x011ec` in one run): with `net.ipv6.seg6_flowlabel` at its default, Linux copies it from the inner packet (Going deeper below).
 
 ### How `End.DT6` decapsulates (RFC 8986 §4.6)
 
@@ -62,6 +82,7 @@ describe; set the outer Next Header; decrement the inner Hop Limit (or IPv4 Time
 | Source | `2001:db8:1::10` | `h1`'s interface address (no `tunsrc` set) |
 | Destination | `fc00:0:3::` | first SID, `Segment List[1]` |
 | Next Header | 43 | the SRH follows |
+| Hop Limit | 62 | copied from the inner packet's 64, then one off on `h1` and one on `r1` |
 | SRH Next Header | 41 | an IPv6 packet follows |
 | Payload Length | SRH + inner packet | the outer header's own 40 bytes are not counted |
 
@@ -106,6 +127,26 @@ simulate:
 ### Inner versus outer Hop Limit and reading `tcpdump`
 
 Because `H.Encaps` creates an outer tunnel (the "pipe" model in RFC 2473), core routers (`r1`, `r3`, `r4`) decrement only the **outer** IPv6 Hop Limit. RFC 8986 §5.1 also has the headend decrement the **inner** Hop Limit, and the decapsulating node decrements it again when it forwards the inner packet. In this lab only the second happens: Linux on the headend leaves the inner Hop Limit alone (a capture of `app1`'s request on `h2` `eth1` shows the inner header still at `hlim 64`), and the decapsulating host takes one off. So `app1` sees `ttl=63` on replies (`64 - 1`), even though the packet crossed six physical hops.
+
+Where does the outer Hop Limit start? For an IPv6 packet, Linux copies the inner Hop Limit into the
+outer header (`seg6_do_srh_encap()` in `net/ipv6/seg6_iptunnel.c`: `hdr->hop_limit =
+inner_hdr->hop_limit`). The encapsulation runs as the packet comes in, before forwarding, so `h1` then
+forwards the new outer packet like any router and takes one off it. A ping from `app1` with `-t 40`
+makes both counters easy to tell apart. We captured it on every link:
+
+| Link | Outer Hop Limit | Inner Hop Limit |
+|---|---|---|
+| `app1` → `h1` | (no outer header) | 40 |
+| `h1` → `r1` | 39 | 40 |
+| `r1` → `r3` | 38 | 40 |
+| `r3` → `r4` | 37 | 40 |
+| `r4` → `h2` | 36 | 40 |
+| `h2` → `app2` | (no outer header) | 39 |
+
+With the usual 64, the outer header reaches `r3` with 62: 64 copied, one off on `h1`, one off on
+`r1`. Decapsulation doesn't write the outer value back into the inner header; `h2` only forwards the
+inner packet and takes one off. A packet that `h1` originates itself, such as `ping` run on `h1`,
+takes the output path instead and leaves `h1` with an outer Hop Limit of 64.
 
 In `tcpdump`, compare `H.Encaps` against `H.Insert`: immediately after `RT6 (len=4, type=4, segleft=..., [0]fc00:0:20::d6, [1]fc00:0:3::)` you now see a **second** `IP6 2001:db8:10::10 > 2001:db8:20::10` header before `ICMP6, echo request`, proving the inner packet rides inside an IPv6-in-IPv6 tunnel.
 
@@ -166,7 +207,7 @@ ios-xr:
      vrf TENANT-A
       address-family ipv6 unicast
        segment-routing srv6 locator MAIN alloc mode per-vrf
-  doc: https://www.cisco.com/c/en/us/td/docs/routers/iosxr/cisco8000/segment-routing/b-sr-v6-config-guide-cisco8000.html
+  doc: https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/segment-routing-v6/srv6-config-guide-cisco8000.html
 ```
 
 ```bash on:h2
@@ -221,7 +262,7 @@ simulate:
         pdu: {proto: IPv6 + SRH + IPv6, Outer Dst: "fc00:0:20::d6", Segments Left: 0, Inner Dst: "2001:db8:20::10"}
         new: [Outer Dst, Segments Left]
         tag: [Outer Dst, Segments Left]
-  - caption: h2 runs End.DT6, strips 80 bytes and forwards the inner packet to app2, decrementing the inner Hop Limit once more.
+  - caption: h2 runs End.DT6, strips 80 bytes and forwards the inner packet to app2, decrementing the inner Hop Limit from 64 to 63.
     send:
       - path: [h2, app2]
         label: "inner only"
@@ -292,3 +333,4 @@ labctl check srv6-host-steering-h-encaps-dt6
 - [RFC 8986 §4.6, §5.1–§5.2](https://www.rfc-editor.org/rfc/rfc8986#section-4.6): `End.DT6`, `H.Encaps`, and `H.Encaps.Red` behaviors
 - [Linux Kernel SRv6 Documentation](https://docs.kernel.org/networking/seg6-sysctl.html): `encap seg6 mode encap` and `seg6local action End.DT6`
 - [RFC 8986 §4.6, §5.1](https://www.rfc-editor.org/rfc/rfc8986#section-5.1): End.DT6 pseudocode and the H.Encaps steps (Going deeper)
+- [Linux net/ipv6/seg6_iptunnel.c (v6.8)](https://github.com/torvalds/linux/blob/v6.8/net/ipv6/seg6_iptunnel.c): `seg6_do_srh_encap()` copies the inner Hop Limit into the outer header (IPv6) or uses `ip6_dst_hoplimit()` (IPv4); `seg6_input()` encapsulates before forwarding

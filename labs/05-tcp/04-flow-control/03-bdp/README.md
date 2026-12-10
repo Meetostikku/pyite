@@ -177,7 +177,10 @@ cubic wscale:2,7 ... rwnd_limited:3220ms(90.5%) ... minrtt:101.28 snd_wnd:77540
 ```
 
 No retransmissions, the sender held back by the receive window 90% of the time, and a window of
-77,540 bytes. The arithmetic agrees with the measurement: 77,540 bytes × 8 ÷ 0.101 s ≈ 6.1 Mbit/s.
+77,540 bytes. The arithmetic agrees with the measurement: 77,540 bytes × 8 ÷ 0.101 s ≈ 6.1 Mbit/s. That's a
+sample run; ours read 6.16–6.55 Mbit/s and 90.5–91.5%. The sender line can sit a little above the
+arithmetic because it counts what `iperf3` handed to its socket, some of it still unsent when the
+timer stopped.
 `minrtt` also confirms the round trip the BDP was computed from: 101 ms, the two 50 ms `netem`
 delays plus a little.
 
@@ -249,9 +252,9 @@ Reading every number in that output:
   larger shift (`2⁵ = 32` instead of `2² = 4`) in the handshake.
 - `snd_wnd:625952`: autotuning grew `server`'s advertised receive window to 626 KB — more than double
   the 250 KB BDP.
-- `rwnd_limited:425ms(11.9%)`: dropped from 84% to 12%, occurring only during the first second while
-  autotuning was still ramping the receive buffer up from its starting size. (Runs differ a little:
-  ours gave 90.5% before and 13.0% after.)
+- `rwnd_limited:425ms(11.9%)`: dropped from about 90% to 12%, occurring only during the first second while
+  autotuning was still ramping the receive buffer up from its starting size. (Runs differ: ours gave
+  90.5–91.5% before and 8.0–13.0% after.)
 
 **Where `wscale:5` comes from.** Linux picks its shift once, in `tcp_select_initial_window()`
 (`net/ipv4/tcp_output.c`), from the largest the buffer could ever become: the bigger of
@@ -294,7 +297,7 @@ the upload shows the data socket's buffer (`rb`) and advertised window (`rcv_wnd
 | ~1.5 s | 1,048,576 (the cap) | 428,608 | 625,248 |
 | ~2.0 s onwards | 1,048,576 | ~624,000 | ~626,000 |
 
-Within about a second and a half the buffer hit `tcp_rmem`'s maximum and stayed there. The window
+Within about a second and a half (about one second in another of our runs) the buffer hit `tcp_rmem`'s maximum and stayed there. The window
 settled at 59.7% of the buffer (625,952 ÷ 1,048,576), the same share as before Task 1
 (77,584 ÷ 131,072 = 59.2%): the advertised share depends on the traffic, not on the cap.
 
@@ -317,7 +320,7 @@ simulate:
   - caption: For the first second autotuning ramps server's buffer up from 128 KB, and client is still sometimes rwnd-limited.
     send:
       - {path: [server, r2, r1, client], label: "ACK win growing", color: "#c2255c"}
-  - caption: The window passes 626 KB, over twice the 250 KB BDP. client sends 18 Mbit/s with no gaps, and rwnd_limited ends at only 12%.
+  - caption: The window passes 626 KB, over twice the 250 KB BDP. client sends 18 Mbit/s with no gaps, and rwnd_limited ends at only about 8–13%.
     send:
       - {path: [client, r1, r2, server], label: "18 Mbit/s, no gaps", color: "#2b8a3e"}
     tables: {"client: ss -tni": {set: [[snd_wnd, "625,952"], [rwnd_limited, "425 ms (11.9%)"]]}}

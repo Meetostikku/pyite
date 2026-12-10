@@ -2,7 +2,7 @@ title: MPLS troubleshooting
 aliases: [mpls-04-troubleshooting]   # ids before ADR-0013; saved progress and links still work
 level: expert
 duration: 90
-tags: [mpls, ldp, l3vpn, troubleshooting, frr]
+tags: [mpls, troubleshooting, frr]
 summary: Diagnose and resolve four realistic production MPLS and L3VPN trouble tickets across a dual-path core using systematic layer-by-layer isolation.
 objectives:
   - Restore primary core path selection across a redundant IS-IS and LDP backbone
@@ -145,56 +145,56 @@ ipam:
       - {ip: 10.255.0.4, node: pe2, iface: lo}
 
 checks:
-  - name: "Task 1: pe1 routes to pe2's loopback (10.255.0.4/32) via the primary north path (p1) at metric 30"
+  - name: "Ticket 1: pe1 routes to pe2's loopback (10.255.0.4/32) via the primary north path (p1) at metric 30"
     node: pe1
     cmd: show ip route 10.255.0.4/32 json
     jq: '(.["10.255.0.4/32"][0].nexthops[0].ip // "") + "|" + ((.["10.255.0.4/32"][0].metric // 0) | tostring)'
     equals: "10.0.1.1|30"
     hint: Compare IGP metrics, interface operational state, and MPLS control-plane sessions across pe1, p1, and pe2.
 
-  - name: "Task 1: pe1 has full underlay control-plane readiness on both core links"
+  - name: "Ticket 1: pe1 has full underlay control-plane readiness on both core links"
     node: pe1
     cmd: show mpls ldp neighbor json
     jq: '[.neighbors[] | select(.state=="OPERATIONAL") | .neighborId] | sort | join(",")'
     equals: "10.255.0.2,10.255.0.3"
     hint: Inspect core control-plane neighbor state on pe1, p1, and p2.
 
-  - name: "Task 1: core protection remains active and converged on pe1 eth1"
+  - name: "Ticket 1: core protection remains active and converged on pe1 eth1"
     node: pe1
     cmd: show isis mpls ldp-sync
     # eth1's own State line only: a lazy (?s).*? ran on into eth2's "Sync achieved" and passed while eth1 was not synced
     regex: "eth1\\s+LDP-IGP Synchronization enabled: yes\\s+holddown timer in seconds: \\d+\\s+State: Sync achieved"
     hint: Verify core IGP interface state on pe1 and p1 without disabling configured protection features.
 
-  - name: "Task 2: pe1 installs Customer A's remote prefix (192.168.2.0/24) in VRF cust-a with a complete forwarding stack"
+  - name: "Ticket 2: pe1 installs Customer A's remote prefix (192.168.2.0/24) in VRF cust-a with a complete forwarding stack"
     node: pe1
     cmd: show ip route vrf cust-a 192.168.2.0/24 json
     jq: '[.["192.168.2.0/24"][0].nexthops[] | select(.fib==true) | select((.labels | length) == 2 and (.labels[1] >= 16))] | length'
     equals: 1
     hint: Compare VRF cust-a routing entries, BGP VPNv4 details, and MPLS forwarding tables on both pe1 and pe2.
 
-  - name: "Task 2: Customer A Site 1 (h1) reaches Site 2 (h2, 192.168.2.10)"
+  - name: "Ticket 2: Customer A Site 1 (h1) reaches Site 2 (h2, 192.168.2.10)"
     node: h1
     via: sh
     cmd: ping -c3 -W1 192.168.2.10
     contains: " 0% packet loss"
     hint: Trace end-to-end forwarding for Customer A across pe1, p1, and pe2.
 
-  - name: "Task 3: pe2 installs Customer B's remote prefix (192.168.11.0/24) in VRF cust-b"
+  - name: "Ticket 3: pe2 installs Customer B's remote prefix (192.168.11.0/24) in VRF cust-b"
     node: pe2
     cmd: show ip route vrf cust-b json
     jq: 'has("192.168.11.0/24")'
     equals: "true"
     hint: Compare received BGP VPNv4 entries against VRF cust-b routing tables on both pe1 and pe2.
 
-  - name: "Task 3: Customer B Site 1 (h3) reaches Site 2 (h4, 192.168.12.10)"
+  - name: "Ticket 3: Customer B Site 1 (h3) reaches Site 2 (h4, 192.168.12.10)"
     node: h3
     via: sh
     cmd: ping -c3 -W1 192.168.12.10
     contains: " 0% packet loss"
     hint: Verify bidirectional control-plane and VRF forwarding state for Customer B on pe1 and pe2.
 
-  - name: "Task 4: Customer B completes a bulk TCP transfer (h3 → h4) without stalling"
+  - name: "Ticket 4: Customer B completes a bulk TCP transfer (h3 → h4) without stalling"
     node: h3
     via: sh
     cmd: timeout 8 iperf3 -c 192.168.12.10 -b 10M -t 2 --json

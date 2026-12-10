@@ -27,8 +27,9 @@ back with that address as its source. How the packets get there is the Container
 (CNI) plugin's job. This cluster's plugin is **flannel**.
 
 **Each node owns a pod subnet.** The cluster has one pod range, the cluster Classless
-Inter-Domain Routing (CIDR) block `10.42.0.0/16`. The control plane cuts it into one `/24` per node
-and writes it into the node object (`spec.podCIDR`). Every pod on w2 gets an address in w2's `/24`,
+Inter-Domain Routing (CIDR) block `10.42.0.0/16`. It is cut into one `/24` per node, written into
+the node object (`spec.podCIDR`): by the controller manager in a default cluster, by name in this lab
+(Lab 1). Every pod on w2 gets an address in w2's `/24`,
 so "which node is `10.42.2.2` on?" has one answer: the node that owns `10.42.2.0/24`. Routing pods
 then means routing a few `/24`s, one per node.
 

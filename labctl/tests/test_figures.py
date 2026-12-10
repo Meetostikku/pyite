@@ -143,10 +143,19 @@ def test_every_field_shows_its_size():
   {name: "Source Address", bytes: 4, value: "10.0.0.1"},
   {name: "Hops", bits: 8}, {name: "Broadcast", short: "B", bits: 1, about: "reply by broadcast"}, {name: "Rest", bits: 23},
   {name: "Options", bytes: "var"}]}))""")
-    assert ">1 byte<" in svg and ">20 bits<" in svg and ">23 bits<" in svg        # bits only when not whole bytes
-    assert ">10.0.0.1 · 4 bytes<" in svg                                           # value · size
+    assert ">8 bits<" in svg and ">20 bits<" in svg and ">23 bits<" in svg        # bits for every field up to 32 bits
+    assert ">10.0.0.1 · 32 bits<" in svg                                           # value · size
+    assert "byte<" not in svg                                                      # no field up to 32 bits says bytes
     assert ">variable<" in svg
     # Version's box (4 bits, 64 px) is too narrow for "6 · 4 bits": the value stays, the size goes in the key
     assert ">6<" in svg and ">4 bits: IP version (6)<" in svg
     # a 1-bit flag gets a short label and its size in the key, never in the box
     assert ">Broadcast, 1 bit: reply by broadcast<" in svg and ">1 bit<" not in svg
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+def test_sizes_in_bits_up_to_32_then_bytes():
+    svg = _node("""console.log(F.svg({type: "header", title: "t", fields: [
+  {name: "Destination MAC", bytes: 6}, {name: "EtherType", bits: 16, value: "0x0800"}, {name: "Sequence Number", bytes: 4}]}))""")
+    assert ">0x0800 · 16 bits<" in svg and ">32 bits<" in svg                      # 16 and 32 bits: in bits
+    assert ">6 bytes<" in svg                                                       # over 32 bits: in bytes

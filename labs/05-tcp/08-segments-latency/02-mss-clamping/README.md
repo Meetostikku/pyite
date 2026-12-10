@@ -194,7 +194,7 @@ lengths, with the time since the first data packet:
 ```text
 0.000  seq 1:1448         length 1448
 0.000  seq 1448:2896      length 1448
-  ...  (12 new segments in the first flight, up to seq 17376)
+  ...  (12 new segments in the first flight, up to seq 17376: 9 at 0.000, the rest by 0.063)
 0.298  seq 0:1448         length 1448
 0.746  seq 0:1448         length 1448
 1.649  seq 0:1448         length 1448
@@ -202,8 +202,8 @@ lengths, with the time since the first data packet:
 7.026  seq 0:1448         length 1448
 ```
 
-Twelve full-size segments (1,448 bytes of data, a 1,500-byte packet) went out at once, the opening
-flight of the congestion window. Then `server` heard nothing back, and resent only the first one, five
+Twelve full-size segments (1,448 bytes of data, a 1,500-byte packet) went out in the first 63 ms,
+nine of them at once: the opening flight of the congestion window. Then `server` heard nothing back, and resent only the first one, five
 times, each gap about twice the one before: about 0.45 s, 0.9 s, 1.8 s, 3.6 s. That doubling is the
 retransmission timeout backing off (RFC 6298 §5, rule 5.5). Twelve plus five is seventeen packets that `r2`
 refused, and seventeen ICMP messages the filter dropped. Timings are per run.
@@ -281,29 +281,29 @@ ip route flush cache
 ```
 
 ```text
-200 300000 4.158508
+200 300000 3.994122
 ```
 
-All 300,000 bytes, in about 4 seconds instead of a hang. The capture on `server` shows how, data
-lengths in time order:
+All 300,000 bytes, in about 4 seconds instead of a hang (3.99 and 4.02 s in our two runs). The
+capture on `server` shows how, data lengths in time order (one run; the other was within 40 ms):
 
 ```text
 0.000   15 × 1448     first flight, then timeouts
-3.478   1024          black hole suspected: drop to tcp_base_mss
-3.599   24 × 1024     carry on at 1,024
-3.773   1236          probe: acknowledged
-3.799   1342          next probe: acknowledged, new size
-3.826   1395          probe: too big, lost
-3.883   1368          probe: too big, lost
-3.942   1354          probe: too big, lost
-4.029   39 × 1347     settled
+3.438   63 × 1024     black hole suspected: drop to tcp_base_mss and carry on at 1,024
+3.684   1236          probe: acknowledged
+3.705   1342          next probe: acknowledged, new size
+3.725   1395          probe: too big, lost
+3.767   1368          probe: too big, lost
+3.808   1354          probe: too big, lost
+3.869   66 × 1347     settled
 ```
 
 (Counts summarised.) After about 3.5 s of timeouts `server` falls back to `tcp_base_mss` (1,024),
 and the transfer moves at once. Then it probes upward, between what got through and what didn't:
 1,236 and 1,342 are acknowledged, 1,395, 1,368 and 1,354 vanish into the black hole, and it settles at
 1,347 bytes of data, one short of the real limit of 1,348 and within `tcp_probe_threshold`. `r2`'s
-filter dropped 36 ICMP messages this time; none were needed. Turn it off again before Task 2
+filter dropped another 18 or 19 ICMP messages this time (its counter keeps the first hang's 17, so it
+reads about 36); none were needed. Turn it off again before Task 2
 (`sysctl -w net.ipv4.tcp_mtu_probing=0`), so the fix you build next is the only thing that helps.
 Exact probe sizes and timings vary per run.
 

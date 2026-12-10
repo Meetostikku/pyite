@@ -180,7 +180,7 @@ ios-xe:
     router bgp 65000
      bgp graceful-restart
      bgp graceful-restart restart-time 120
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/configuration/xe-16-9/irg-xe-16-9-book/irg-neighbor-options.html
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-neighbor-0.html
 ```
 
 Inspect Graceful Restart on `pe1` and the update timer on `pe2`:
@@ -309,6 +309,27 @@ Graceful Restart uses **Capability Code `64`** in `OPEN`, carrying a 12-bit `Res
 
 The Graceful Restart capability (code `64`, RFC 4724 §3) carries 4 flag bits, a 12-bit Restart Time (so at most 4095 seconds), then one 4-byte entry per address family: AFI (2 bytes), SAFI (1 byte) and a flags byte whose top bit is F, "I kept forwarding state for this family".
 
+```figure
+type: header
+title: rr1's Graceful Restart capability in the OPEN it sends after restarting, with Task 1 applied
+note: "Capability header from RFC 5492 §4; value from RFC 4724 §3; the N bit from RFC 8538 §2."
+fields:
+  - {name: Capability Code, short: Code, bits: 8, value: 64}
+  - {name: Capability Length, short: Length, bits: 8, value: 6, about: "2 bytes of flags and time, plus one 4-byte family entry"}
+  - {name: Restart State, short: R, bits: 1, value: 1, highlight: true, about: "I have restarted: don't wait for my End-of-RIB before sending me routes"}
+  - {name: Graceful Notification, short: N, bits: 1, value: 1, about: "Graceful Restart also covers a session closed by a NOTIFICATION"}
+  - {name: Reserved, short: Rsv, bits: 2, value: 0}
+  - {name: Restart Time, bits: 12, value: "120 (0x078)", about: "seconds the helper waits for the session to return; 12 bits, so at most 4095"}
+  - {name: Address Family Identifier, short: AFI, bits: 16, value: "1 (IPv4)"}
+  - {name: Subsequent AFI, short: SAFI, bits: 8, value: "1 (unicast)"}
+  - {name: Forwarding State, short: F, bits: 1, value: 1, highlight: true, about: "set by preserve-fw-state: forwarding for this family survived"}
+  - {name: Reserved, short: Rsv, bits: 7, value: 0}
+```
+
+The first two fields are the header every BGP capability has (RFC 5492 §4). A capability with no
+family entry at all, length 2, means "I can help a restarting neighbour, but I can't keep my own
+forwarding state" (RFC 4724 §3).
+
 What the helper does when the restarting router's session drops:
 
 1. Keep the routes, mark them `stale`, and start a timer of the peer's Restart Time. If the session isn't back before it runs out, delete the stale routes.
@@ -381,6 +402,9 @@ labctl check bgp-convergence-graceful-restart-mrai-frr
 2. Why do some route-server operators pair Graceful Restart with Long-Lived Graceful Restart (LLGR, RFC 9494), and when is keeping stale routes worse than withdrawing them?
 
 ## Reference
+
+- [RFC 5492 §4](https://www.rfc-editor.org/rfc/rfc5492#section-4): capability code, length and value (Going deeper: Graceful Restart step by step)
+- [RFC 4724 §3](https://www.rfc-editor.org/rfc/rfc4724#section-3) and [RFC 8538 §2](https://www.rfc-editor.org/rfc/rfc8538#section-2): the R and N bits, Restart Time, the per-family F bit, and a capability with no families (Going deeper: Graceful Restart step by step)
 
 - [RFC 4724](https://www.rfc-editor.org/rfc/rfc4724): Graceful Restart Mechanism for BGP (Capability Code 64, End-of-RIB)
 - [RFC 4271 §9.2.1.1 & §10](https://www.rfc-editor.org/rfc/rfc4271#section-9.2.1.1): Minimum Route Advertisement Interval (MRAI)

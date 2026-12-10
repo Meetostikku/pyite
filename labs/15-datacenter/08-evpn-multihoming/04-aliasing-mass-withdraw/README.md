@@ -217,6 +217,23 @@ live:
 
 Setting `ecmp 2` on `leaf3` activated RFC 7432 aliasing: `h1`'s MAC entry on `leaf3` now resolves to the Ethernet Segment destination backed by both `10.255.0.11` (`leaf1`) and `10.255.0.12` (`leaf2`) via their Route Type 1 per-EVI advertisements. When `leaf1`'s access port drops, `leaf1` withdraws its single Route Type 1 per-ES (**Mass Withdraw**, RFC 7432 §8.2), letting `leaf3` move every MAC on `es-h1` onto `leaf2` in one update instead of withdrawing MACs one by one.
 
+The route that does all this is small. Here is `leaf1`'s Type 1 per-ES route, the one whose withdrawal is the mass withdraw, as an EVPN Network Layer Reachability Information (NLRI) entry (RFC 7432 §7.1):
+
+```figure
+type: header
+title: leaf1's Ethernet A-D per-ES route (Route Type 1) for the segment to h1
+note: "Layout from RFC 7432 §7 and §7.1; per-ES values from §8.2.1."
+fields:
+  - {name: Route Type, short: Type, bits: 8, value: 1, about: "Ethernet Auto-Discovery"}
+  - {name: Length, bits: 8, value: 25, about: "bytes that follow: 8 + 10 + 4 + 3"}
+  - {name: Route Distinguisher, short: RD, bytes: 8, about: "a Type 1 RD: leaf1's address and a number"}
+  - {name: Ethernet Segment Identifier, short: ESI, bytes: 10, value: "00:11:11:11:11:11:11:11:11:01", highlight: true}
+  - {name: Ethernet Tag ID, bits: 32, value: "0xFFFFFFFF", highlight: true, about: "MAX-ET: this route is per segment, not per EVI"}
+  - {name: MPLS Label, bits: 24, value: 0, about: "must be 0 in a per-ES route"}
+```
+
+Only the ESI and the Ethernet Tag form the route's key (RFC 7432 §7.1); the Route Distinguisher (RD) keeps `leaf1`'s and `leaf2`'s copies apart in BGP. The Ethernet Tag `0xFFFFFFFF` (`4294967295`, called `MAX-ET`) is what marks this as the per-ES route rather than a per-EVI one, whose tag is `0` here. §8.2.1 also requires the route to carry the ESI Label extended community, whose Single-Active flag is `0` on an all-active segment like this one.
+
 <details class="deeper"><summary>Going deeper: SR Linux aliasing default</summary>
 
 In SR Linux, `bgp-evpn bgp-instance 1 ecmp` defaults to `1` (aliasing disabled). Raising `ecmp` to match the maximum number of leaves per Ethernet Segment (such as `2` or `4`) lets remote leaves install multi-VTEP ECMP next hops from Route Type 1 per-EVI updates.
@@ -269,6 +286,7 @@ labctl check dc-evpn-multihoming-aliasing-mass-withdraw
 
 ## Reference
 
+- [RFC 7432 §7, §7.1, §8.2.1](https://www.rfc-editor.org/rfc/rfc7432#section-7.1): EVPN NLRI Route Type and Length, the Ethernet A-D route layout and route key, per-ES values (MAX-ET, label 0, ESI Label extended community) (What happened)
 - [RFC 7432 §8.2 & §8.4](https://www.rfc-editor.org/rfc/rfc7432#section-8.2): EVPN Mass Withdraw (Route Type 1 per-ES) and Aliasing (Route Type 1 per-EVI)
 - [Nokia SR Linux 25.10 EVPN Multihoming Guide](https://documentation.nokia.com/srlinux/): `bgp-evpn ecmp` aliasing configuration
 - [RFC 7348 §5](https://www.rfc-editor.org/rfc/rfc7348#section-5): Virtual eXtensible Local Area Network (VXLAN)

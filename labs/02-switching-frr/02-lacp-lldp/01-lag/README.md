@@ -377,4 +377,4 @@ labctl check switching-lacp-lldp-lag-frr
   labelling ports in FRR's configuration
 - [Linux bonding documentation](https://docs.kernel.org/networking/bonding.html): `lacp_rate` asks the partner's rate, `miimon`, `ad_select stable`, `ad_actor_sys_prio` default 65535, `ad_actor_system` defaults to the bond's MAC (Task notes; Going deeper: /proc/net/bonding)
 - [Linux kernel `drivers/net/bonding/bond_3ad.c`](https://github.com/torvalds/linux/blob/master/drivers/net/bonding/bond_3ad.c): operational key from speed and duplex, 60 s churn detection, port state bits (Going deeper: /proc/net/bonding)
-- [Cisco: Troubleshoot EtherChannels on Catalyst 9000 Switches](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-2950-series-switches/24042-158.html): LACP system priority 32768 in Cisco output (System ID)
+- [Cisco: Troubleshoot EtherChannels on Catalyst 9000 Switches](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-9300-series-switches/220367-troubleshoot-etherchannels-on-catalyst-9.html): LACP system priority 32768 in Cisco output (System ID)

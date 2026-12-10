@@ -1,7 +1,7 @@
 title: Internet edge troubleshooting
 level: expert
 duration: 90
-tags: [bgp, rpki, rov, gtsm, route-leaks, maximum-prefix, troubleshooting, frr]
+tags: [bgp, internet-edge, troubleshooting, frr]
 summary: Work three customer tickets on an ISP edge router, where each fix can uncover the next problem.
 objectives:
   - Work from a customer's symptom to the cause using BGP state, received routes and RPKI validation

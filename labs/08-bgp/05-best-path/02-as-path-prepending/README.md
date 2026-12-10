@@ -100,7 +100,7 @@ ios-xe:
     route-map TO-EDGE1 permit 15
      match ip address prefix-list PFX-PREPEND
      set as-path prepend 65100 65100
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/configuration/xe-16-9/irg-xe-16-9-book/irg-neighbor-options.html
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-neighbor-0.html
 ```
 
 Inspect `198.51.101.0/24` (and compare with `198.51.103.0/24`, where `ORIGIN` broke the tie) on `edge1`:

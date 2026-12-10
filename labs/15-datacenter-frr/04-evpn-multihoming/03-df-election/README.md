@@ -368,6 +368,24 @@ live:
 
 Both leaves advertised the DF Election extended community in their Route Type 4 with algorithm `2` (preference) and values `200` (`leaf1`) and `100` (`leaf2`) (RFC 9785). Both independently elected `leaf1` as DF for the segment and put `leaf2` in non-DF state, so `leaf2`'s `bond1` now drops BUM frames from other VTEPs while still carrying unicast. The outcome is the same DF as before, but it no longer depends on which leaf happens to have the lower address.
 
+The whole vote is 8 bytes. Here is the DF Election extended community on `leaf1`'s Route Type 4 after Task 1:
+
+```figure
+type: header
+title: DF Election extended community on leaf1's Type 4 route after Task 1
+note: "Layout from RFC 9785 §3 (extending RFC 8584 §2.2)."
+fields:
+  - {name: Type, bits: 8, value: "0x06", about: "EVPN extended community"}
+  - {name: Sub-Type, bits: 8, value: "0x06", about: "DF Election"}
+  - {name: Reserved, short: RSV, bits: 3, value: 0}
+  - {name: DF Alg, short: Alg, bits: 5, value: 2, highlight: true, about: "0 modulo, 1 HRW, 2 highest preference, 3 lowest preference"}
+  - {name: Bitmap, bits: 16, value: 0, about: "capabilities: bit 0 Don't Preempt, bit 1 AC-influenced election"}
+  - {name: Reserved, bits: 8, value: 0}
+  - {name: DF Preference, bits: 16, value: 200, highlight: true, about: "0-65535, default 32767; with Alg 2 the highest wins"}
+```
+
+In bytes that is `06 06 02 00 00 00 00 c8`; `leaf2`'s differs only in the last two, `00 64` (100). RFC 9785 put the preference in the last two bytes, which RFC 8584 had left reserved, so the community keeps its size and layout. What protects a mixed segment is the agreement rule: if even one leaf's Type 4 route arrives without the same DF Alg and Bitmap, or without the community at all, every leaf must fall back to modulo (RFC 8584 §2.2). FRR always advertises algorithm `2`, so two FRR leaves always agree; on a segment shared with a leaf from another implementation that is set to modulo or HRW, every leaf would fall back to modulo.
+
 <details class="deeper"><summary>Going deeper: DF election in FRR and on other platforms</summary>
 
 FRR documents only the preference algorithm (`evpn mh es-df-pref`); it offers no modulo or HRW option. SR Linux defaults to modulo and also offers `hrw` and `preference`. In a mixed fabric, every leaf on a segment must use the same algorithm, or RFC 8584 makes them all fall back to modulo, which FRR does not document, so pair FRR segments with peers configured for preference.
@@ -419,6 +437,8 @@ labctl check dc-evpn-multihoming-df-election-frr
 
 ## Reference
 
+- [RFC 9785 §3](https://www.rfc-editor.org/rfc/rfc9785#section-3): DF Election extended community with the 2-octet DF Preference in the last two octets, algorithms 2 and 3, Don't Preempt bit, default preference 32767 (What happened)
+- [RFC 8584 §2.2](https://www.rfc-editor.org/rfc/rfc8584#section-2.2): the DF Election extended community (type 0x06, sub-type 0x06); every leaf falls back to modulo unless all Type 4 routes carry the same DF Alg and Bitmap (What happened)
 - [RFC 7432 §8.5](https://www.rfc-editor.org/rfc/rfc7432#section-8.5): Designated Forwarder election in EVPN
 - [RFC 8365 §8.1.5](https://www.rfc-editor.org/rfc/rfc8365#section-8.1.5): DF election runs per VNI for VXLAN, so modulo becomes `VNI mod N`
 - [RFC 8584 §2–§4](https://www.rfc-editor.org/rfc/rfc8584#section-2): DF election state machine (§2.1), DF Election extended community (§2.2) and Highest Random Weight (HRW, §3)

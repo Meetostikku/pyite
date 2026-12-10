@@ -49,6 +49,8 @@ server=app1 client=10.20.1.10:54012 xff=-
 app1 tcp/22
 ```
 
+The client port after `10.20.1.10:` is an ephemeral port, new for every connection, so the ports in this lab's samples are examples; yours will differ.
+
 **Predict.** After Task 1, `web1` still reaches port 8080. Will `web1`'s ping of `app1` work? Will `app2` reach `app1` on 8080, though both are in the same subnet and the same group? And `app1`'s own connection to `inet` through the Network Address Translation (NAT) gateway: is any inbound rule needed for its replies?
 
 ```show
@@ -110,6 +112,8 @@ server=app1 client=10.20.1.10:54024 xff=-
 2026/12/07 03:59:32 socat[100] E connecting to AF=2 10.20.2.10:22: Operation timed out
 1 packets transmitted, 0 received, 100% packet loss, time 0ms
 ```
+
+`socat` starts its error line with the date, the time and its own process ID, which will be different on yours.
 
 ```bash on:app1
 curl -s http://203.0.113.10:8080/

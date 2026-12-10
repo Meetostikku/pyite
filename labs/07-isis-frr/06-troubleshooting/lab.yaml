@@ -1,7 +1,7 @@
 title: IS-IS troubleshooting
 level: expert
 duration: 75
-tags: [isis, troubleshooting, frr, multi-area, operations]
+tags: [isis, troubleshooting, frr]
 summary: Diagnose and repair six independent IS-IS faults across a multi-area FRR network using live state tables, counters, and packet captures.
 objectives:
   - Isolate and repair IS-IS adjacency failures across Level 1 and Level 2 boundaries
@@ -114,53 +114,53 @@ ipam:
       - {ip: 10.255.0.6, node: r6, iface: lo}
 
 checks:
-  - name: "Task 1: r1 and r2 have an Up Level 1 adjacency on the west access link"
+  - name: "Ticket 1: r1 and r2 have an Up Level 1 adjacency on the west access link"
     node: r1
     cmd: show isis neighbor json
     jq: '[.areas[].circuits[] | select(.interface=="eth1" and .level==1 and .state=="Up") | .adj] | join(",")'
     equals: "r2"
     hint: Compare `show isis summary` and `show isis neighbor` on r1 and r2.
 
-  - name: "Task 2: r2 and r3 have an Up Level 2 adjacency on the north-west backbone link"
+  - name: "Ticket 2: r2 and r3 have an Up Level 2 adjacency on the north-west backbone link"
     node: r2
     cmd: show isis neighbor json
     jq: '[.areas[].circuits[] | select(.interface=="eth2" and .level==2 and .state=="Up") | .adj] | join(",")'
     equals: "r3"
     hint: Compare `show isis summary` and `show isis interface` on both ends of r2–r3.
 
-  - name: "Task 3: r3 and r5 have an Up Level 2 adjacency on the north-east backbone link"
+  - name: "Ticket 3: r3 and r5 have an Up Level 2 adjacency on the north-east backbone link"
     node: r5
     cmd: show isis neighbor json
     jq: '[.areas[].circuits[] | select(.interface=="eth1" and .level==2 and .state=="Up")] | length'
     equals: 1
     hint: Compare `show isis summary` counters and `show running-config isisd` on both ends of r3–r5.
 
-  - name: "Task 4: r2 and r4 have an Up Level 2 adjacency on the south-west backbone link"
+  - name: "Ticket 4: r2 and r4 have an Up Level 2 adjacency on the south-west backbone link"
     node: r2
     cmd: show isis neighbor json
     jq: '[.areas[].circuits[] | select(.interface=="eth3" and .level==2 and .state=="Up") | .adj] | join(",")'
     equals: "r4"
     hint: Compare `show isis neighbor` on both ends of r2–r4, then capture on the link and compare what each side sends.
 
-  - name: "Task 5: r2 routes 192.168.2.0/24 over the intended primary north path (r3)"
+  - name: "Ticket 5: r2 routes 192.168.2.0/24 over the intended primary north path (r3)"
     node: r2
     cmd: show ip route 192.168.2.0/24 json
     jq: '[.["192.168.2.0/24"][]? | select(.protocol=="isis") | .nexthops[].ip] | sort | join(",")'
     equals: "10.0.2.1"
     hint: Read the Level 2 LSP headers in `show isis database` on r2, router by router.
 
-  - name: "Task 6: r2's Level 2 LSDB is complete and stable (r2–r6)"
+  - name: "Ticket 6: r2's Level 2 LSDB is complete and stable (r2–r6)"
     node: r2
     cmd: show isis database json
     jq: '[.areas[].levels[] | select(.id==2) | .lsps[] | select(.pduLen > 27 and (.lsp.id | test("\\.00-00$"))) | .lsp.id] | sort | join(",")'
     equals: "r2.00-00,r3.00-00,r4.00-00,r5.00-00,r6.00-00"
     hint: Run `show isis database` on r2 several times and compare the output, then compare `show isis summary` across the routers.
 
-  - name: "Task 6: h1 reaches both h2 (192.168.2.10) and r6 (10.255.0.6) end to end"
+  - name: "Ticket 6: h1 reaches both h2 (192.168.2.10) and r6 (10.255.0.6) end to end"
     node: h1
     via: sh
-    cmd: ping -c2 -W1 192.168.2.10 && ping -c2 -W1 10.255.0.6
-    contains: " 0% packet loss"
+    cmd: ping -c2 -W1 192.168.2.10 && ping -c2 -W1 10.255.0.6 && echo BOTH_OK
+    contains: "BOTH_OK"
     hint: Run `traceroute -n -q1 -w1 192.168.2.10` and `traceroute -n -q1 -w1 10.255.0.6` from h1 to isolate where packets stop.
 
 tests:

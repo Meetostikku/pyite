@@ -23,6 +23,7 @@ server:
   use-syslog: no
   logfile: /var/log/unbound.log
   verbosity: 1
+  log-queries: yes
   cache-max-ttl: 60
 stub-zone:
   name: "shop.example."

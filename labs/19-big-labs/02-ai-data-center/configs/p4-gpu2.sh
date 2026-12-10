@@ -11,6 +11,7 @@ ip addr add 10.1.4.12/24 dev eth2
 ip link set eth2 up
 ip route add 10.1.0.0/16 via 10.1.4.1 dev eth2
 ip rule add from 10.1.4.12 table 101
+ip route add 10.1.4.0/24 dev eth2 src 10.1.4.12 table 101
 ip route add default via 10.1.4.1 dev eth2 table 101
 # rail 2: this NIC reaches rail 2 everywhere; anything sent from its address leaves on it
 ip link set eth3 mtu 1500
@@ -18,6 +19,7 @@ ip addr add 10.2.4.12/24 dev eth3
 ip link set eth3 up
 ip route add 10.2.0.0/16 via 10.2.4.1 dev eth3
 ip rule add from 10.2.4.12 table 102
+ip route add 10.2.4.0/24 dev eth3 src 10.2.4.12 table 102
 ip route add default via 10.2.4.1 dev eth3 table 102
 # rail 3: this NIC reaches rail 3 everywhere; anything sent from its address leaves on it
 ip link set eth4 mtu 1500
@@ -25,6 +27,7 @@ ip addr add 10.3.4.12/24 dev eth4
 ip link set eth4 up
 ip route add 10.3.0.0/16 via 10.3.4.1 dev eth4
 ip rule add from 10.3.4.12 table 103
+ip route add 10.3.4.0/24 dev eth4 src 10.3.4.12 table 103
 ip route add default via 10.3.4.1 dev eth4 table 103
 # rail 4: this NIC reaches rail 4 everywhere; anything sent from its address leaves on it
 ip link set eth5 mtu 1500
@@ -32,6 +35,7 @@ ip addr add 10.4.4.12/24 dev eth5
 ip link set eth5 up
 ip route add 10.4.0.0/16 via 10.4.4.1 dev eth5
 ip rule add from 10.4.4.12 table 104
+ip route add 10.4.4.0/24 dev eth5 src 10.4.4.12 table 104
 ip route add default via 10.4.4.1 dev eth5 table 104
 # rail 5: this NIC reaches rail 5 everywhere; anything sent from its address leaves on it
 ip link set eth6 mtu 1500
@@ -39,6 +43,7 @@ ip addr add 10.5.4.12/24 dev eth6
 ip link set eth6 up
 ip route add 10.5.0.0/16 via 10.5.4.1 dev eth6
 ip rule add from 10.5.4.12 table 105
+ip route add 10.5.4.0/24 dev eth6 src 10.5.4.12 table 105
 ip route add default via 10.5.4.1 dev eth6 table 105
 # rail 6: this NIC reaches rail 6 everywhere; anything sent from its address leaves on it
 ip link set eth7 mtu 1500
@@ -46,6 +51,7 @@ ip addr add 10.6.4.12/24 dev eth7
 ip link set eth7 up
 ip route add 10.6.0.0/16 via 10.6.4.1 dev eth7
 ip rule add from 10.6.4.12 table 106
+ip route add 10.6.4.0/24 dev eth7 src 10.6.4.12 table 106
 ip route add default via 10.6.4.1 dev eth7 table 106
 # rail 7: this NIC reaches rail 7 everywhere; anything sent from its address leaves on it
 ip link set eth8 mtu 1500
@@ -53,6 +59,7 @@ ip addr add 10.7.4.12/24 dev eth8
 ip link set eth8 up
 ip route add 10.7.0.0/16 via 10.7.4.1 dev eth8
 ip rule add from 10.7.4.12 table 107
+ip route add 10.7.4.0/24 dev eth8 src 10.7.4.12 table 107
 ip route add default via 10.7.4.1 dev eth8 table 107
 # rail 8: this NIC reaches rail 8 everywhere; anything sent from its address leaves on it
 ip link set eth9 mtu 1500
@@ -60,6 +67,7 @@ ip addr add 10.8.4.12/24 dev eth9
 ip link set eth9 up
 ip route add 10.8.0.0/16 via 10.8.4.1 dev eth9
 ip rule add from 10.8.4.12 table 108
+ip route add 10.8.4.0/24 dev eth9 src 10.8.4.12 table 108
 ip route add default via 10.8.4.1 dev eth9 table 108
 # the training job: a ring all-reduce on every rail (nf-collective), next in the ring: p4-gpu3
 cat > /usr/local/bin/nf-collective <<'PY'

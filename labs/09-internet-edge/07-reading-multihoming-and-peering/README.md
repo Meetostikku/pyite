@@ -207,8 +207,9 @@ losing to Upstream 1's 3 hops.
 `LOCAL_PREF` to direct customer routes (say `200`) than to routes learned from peers (`100`).
 Upstream 2 itself — and any customer of Upstream 2 — compares `LOCAL_PREF` at Step 2 and never
 even reaches Step 4. You could prepend ten times and Upstream 2 would still send traffic straight
-down your backup link. Worse, excessive prepending (more than 3–5 copies) rarely shifts extra
-traffic and makes your prefix easier to hijack with a shorter forged path.
+down your backup link. Worse, excessive prepending rarely shifts extra traffic (the IETF GROW working group's draft on
+prepending observes that more than 5 copies rarely helps) and makes your prefix easier to hijack
+with a shorter forged path.
 
 ```show
 title: Prepending, and the upstream that ignores it

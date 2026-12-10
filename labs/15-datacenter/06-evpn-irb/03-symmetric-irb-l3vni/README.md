@@ -190,10 +190,17 @@ show network-instance default protocols bgp neighbor
 | default              | 10.255.0.2                     | evpn-overlay         | S      | 65500      | established      | 0d:0h:0m:56s     | evpn           | [0/0/3]                        |
 ```
 
-(The two EVPN rows only.) `[Rx/Active/Tx]` reads `[0/0/3]`: `leaf1` sends its three routes for
-`vlan10` (two Type 2 and one Type 3, Route Target `65500:10010`) and keeps nothing from the route
-reflectors. They do send: `spine1` shows `[3/0/3]` towards each leaf, so `leaf2`'s three routes,
-with Route Target `65500:10020`, reach `leaf1`. But no network instance on `leaf1` imports
+(The two EVPN rows only.) `[Rx/Active/Tx]` reads `[0/0/3]` here: `leaf1` sends its routes for
+`vlan10` (Route Target `65500:10010`) and keeps nothing from the route reflectors. The Tx count
+depends on what `leaf1` has learnt. In another run it was `[0/0/4]`:
+`show network-instance default protocols bgp neighbor 10.255.0.1 advertised-routes evpn` listed a
+Type 2 for the anycast gateway (`00:00:5E:00:01:01`, `192.168.10.1`), a Type 2 for the IRB's own MAC,
+a Type 2 for `h1`'s MAC and the Type 3. `h1`'s route is there only while `leaf1` has `h1`'s MAC
+learnt, and that entry ages out 300 s after `h1` last sent a frame. The reflectors do send: `spine1`
+shows the same count in both directions (`[3/0/3]` or `[4/0/4]`), so `leaf2`'s routes, with Route
+Target `65500:10020`, reach `leaf1`.
+
+But no network instance on `leaf1` imports
 `65500:10020`, and SR Linux drops such routes on arrival unless `keep-all-routes` is set under
 `afi-safi evpn`; it is `false` here (`info detail network-instance default protocols bgp afi-safi
 evpn`). So `received-routes 0` is not a broken session. In the next lab `tenant-a` joins EVPN with
@@ -244,12 +251,20 @@ discard now
 ```
 
 ```text
-At line 5: Error in /tunnel-interface[name=vxlan1]/vxlan-interface[index=501]:
+At line 5: Error in /network-instance[name=tenant-a]:
+    Too many elements of vxlan-interface, 2 present but requires at most 1
+Error: Commit failed
+```
+
+That is the first rule the commit hit: an `ip-vrf` takes at most one VXLAN interface, and `tenant-a` already holds `vxlan1.500` from Task 1. To reach the type rule, we also removed `vxlan1.500` from `tenant-a` in the same candidate (`delete / network-instance tenant-a vxlan-interface vxlan1.500` before the three `set` lines). Then the commit failed on the type:
+
+```text
+At line 6: Error in /tunnel-interface[name=vxlan1]/vxlan-interface[index=501]:
     Type mismatch with .network-instance{.name=="tenant-a"}
 Error: Commit failed
 ```
 
-The check runs at commit time, before anything reaches the forwarding plane: a `bridged` interface needs a MAC table to deliver into, and an `ip-vrf` has none.
+Both checks run at commit time, before anything reaches the forwarding plane: a `bridged` interface needs a MAC table to deliver into, and an `ip-vrf` has none.
 
 ### What happened
 

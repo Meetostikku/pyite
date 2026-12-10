@@ -301,6 +301,16 @@ Things that surprised lab authors; check here before you blame your config.
   without VXLAN): it applies FRR's DF election and split horizon with tc, and installs the remote-ES
   MAC entries and synced neighbors that the kernel rejects from zebra. Without it, flooded and unicast
   traffic to a dual-homed host arrives twice and routed replies through the non-learning leaf are lost.
+- A static PIM RP (`rp <addr> ...` under `router pim`) can lose zebra's next-hop tracking while FRR
+  10.4 starts: rp-info shows OIF Unknown and (*,G) stays NotJoined. Every FRR node runs
+  `images/frr/pyite-rp-nht.sh` (the frr kind's `exec:`, Gitea #346), which re-applies the startup
+  config's static RPs when `show ip nht` lacks them, so a lab needs no workaround of its own. IPv4,
+  default VRF; it exits at once on a node without a static RP.
+- pim6d can't add an interface whose index is above 65535 as an IPv6 multicast interface (the kernel's
+  `struct mif6ctl` holds the index in 16 bits), and a VM that has made many labs numbers every new veth
+  above that. Every FRR node runs `images/frr/pyite-ifindex.sh` before FRR starts (the frr kind's
+  `cmd:` and first `exec:`, Gitea #555), which gives such interfaces a low index. A lab that sets its
+  own `cmd:` on an FRR node loses this.
 
 **SR Linux 25.10**
 

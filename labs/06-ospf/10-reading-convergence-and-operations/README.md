@@ -142,9 +142,11 @@ Once BFD notifies OSPF in milliseconds, a `1,000 ms` SPF delay throws away the s
 
 Modern OSPF solves both problems with **three-stage exponential throttling**:
 
-- **`initial-wait` (e.g., `50 ms`):** delay before reacting to the **first** event after a quiet period — it adds only 50 ms to a real link cut, while still catching the other events the same failure causes.
+- **`initial-wait` (e.g., `50 ms`):** for SPF, the delay before reacting to the **first** event after a quiet period — it adds only 50 ms to a real link cut, while still catching the other events the same failure causes.
 - **`second-wait` (e.g., `200 ms`):** delay if a **second** event arrives before the hold timer resets.
 - **`max-wait` (e.g., `5000 ms`):** each additional rapid flap doubles the wait (`400 → 800 → 1600 …`) up to this ceiling, shielding the CPU during a storm.
+
+The LSA side doesn't always use the first wait the same way. On SR Linux 25.10 `lsa-generate`'s `lsa-initial-wait` is the "first waiting period between" two originations (the description in its YANG (Yet Another Next Generation) data model), not a delay before the first one. Measured in `ospf-convergence-throttling`: after a link pull, `r1` sent its new Router-LSA 125–134 ms later both with the default `lsa-initial-wait 5000` and with `50` (three runs each). What the wait changed was the *next* Router-LSA on a flapping link: about 5.8 s after the first with the default, 77–89 ms after it with `50`. FRR 10.4 doesn't hold a changed Router-LSA at all (measured in `ospf-convergence-throttling-frr`). So in these labs the LSA throttle (SR Linux only) paces a flapping link, and on both platforms a single failure waits for the SPF throttle.
 
 ```mermaid
 flowchart LR
@@ -155,8 +157,8 @@ Step through a flapping link with `50 / 200 / 5000 ms` throttling:
 
 ```show
 title: Fast for the first event, patient during a storm
-text: r2's link to r4 flaps again and again. Watch how long r2 waits before each new Router-LSA.
-simplifies: Each flap is one step; the waits are r2's LSA throttle, and the SPF throttle on every router follows the same pattern.
+text: r2's link to r4 flaps again and again. r2 floods a Router-LSA for each change; watch how long r1 waits before each SPF run.
+simplifies: Each flap is one step and the waits are r1's SPF throttle; every router throttles its SPF runs the same way. How the LSA throttle spaces r2's floods varies by platform (see the text above).
 stage:
   nodes:
     r1: {at: [40, 130], label: west}
@@ -165,24 +167,24 @@ stage:
     r4: {at: [460, 130], label: east}
   links: [r1-r2, r1-r3, r2-r4, r3-r4]
 tables:
-  "r2's LSA throttle":
-    columns: [event, wait before new LSA]
+  "r1's SPF throttle":
+    columns: [event, wait before SPF]
     rows: []
 simulate:
-  - caption: After a quiet period, the link goes down. r2 waits only initial-wait, 50 ms, then floods. A real link cut converges in well under a second.
+  - caption: After a quiet period, the link goes down. r2 floods its new Router-LSA, and r1 waits only initial-wait, 50 ms, before its SPF. A real link cut converges in well under a second.
     links: {r2:r4: down}
-    send: [{from: r2, to: r1, label: "LSU r2 · 50 ms", pdu: {proto: OSPF LS Update, LSA: Router-LSA of r2, Wait before: 50 ms (initial)}, tag: [Wait before], color: "#1c7ed6"}]
-    tables: {"r2's LSA throttle": {set: [[1st change, 50 ms]]}}
-  - caption: It comes back before the hold timer resets. A second event waits second-wait, 200 ms.
+    send: [{from: r2, to: r1, label: "LSU r2 · link down", pdu: {proto: OSPF LS Update, LSA: Router-LSA of r2}, color: "#1c7ed6"}]
+    tables: {"r1's SPF throttle": {set: [[1st change, 50 ms]]}}
+  - caption: It comes back before the hold timer resets. r1's SPF for this second event waits second-wait, 200 ms.
     links: {r2:r4: up}
-    send: [{from: r2, to: r1, label: "LSU r2 · 200 ms", pdu: {proto: OSPF LS Update, LSA: Router-LSA of r2, Wait before: 200 ms (second)}, tag: [Wait before], new: [Wait before], color: "#1c7ed6"}]
-    tables: {"r2's LSA throttle": {set: [[2nd change, 200 ms]]}}
-  - caption: Each further flap doubles the wait, 400 ms, then 800 ms, so a storm produces fewer and fewer LSAs and SPF runs.
+    send: [{from: r2, to: r1, label: "LSU r2 · link up", pdu: {proto: OSPF LS Update, LSA: Router-LSA of r2}, color: "#1c7ed6"}]
+    tables: {"r1's SPF throttle": {set: [[2nd change, 200 ms]]}}
+  - caption: Each further flap doubles the wait, 400 ms, then 800 ms, so a storm produces fewer and fewer SPF runs.
     links: {r2:r4: down}
-    send: [{from: r2, to: r1, label: "LSU r2 · 400 ms", pdu: {proto: OSPF LS Update, LSA: Router-LSA of r2, Wait before: 400 ms (doubled)}, tag: [Wait before], new: [Wait before], color: "#1c7ed6"}]
-    tables: {"r2's LSA throttle": {set: [[3rd change, 400 ms], [4th change, 800 ms]]}}
+    send: [{from: r2, to: r1, label: "LSU r2 · link down", pdu: {proto: OSPF LS Update, LSA: Router-LSA of r2}, color: "#1c7ed6"}]
+    tables: {"r1's SPF throttle": {set: [[3rd change, 400 ms], [4th change, 800 ms]]}}
   - caption: The wait stops growing at max-wait, 5000 ms, protecting every CPU in the area. Once the link stays quiet long enough, the next event is back to 50 ms.
-    tables: {"r2's LSA throttle": {set: [[storm, 5000 ms (cap)]]}}
+    tables: {"r1's SPF throttle": {set: [[storm, 5000 ms (cap)]]}}
 ```
 
 Pair throttling with a matching **`lsa-arrival` (`MinLSArrival`, e.g., `100 ms`)** — the minimum spacing between accepted copies of the same LSA. Keep `lsa-arrival` **less than or equal to** your neighbor's `second-wait` (`100 ms <= 200 ms`): if a neighbor legitimately sends a second update at `200 ms` while your `lsa-arrival` is still `1000 ms`, you will silently drop its second update!
@@ -191,14 +193,14 @@ Pair throttling with a matching **`lsa-arrival` (`MinLSArrival`, e.g., `100 ms`)
 
 Vendors implement the "fast first, slow under storm" idea differently. The three-value scheme above (initial, second, maximum wait, doubling in between) is common. RFC 8405 standardizes an SPF back-off for interoperability inside one area: a state machine with `QUIET`, `SHORT_WAIT` and `LONG_WAIT` states, a short delay for the first events, a long delay once events keep coming (`TIME_TO_LEARN`), and a `HOLDDOWN` timer that must expire quietly before the router returns to `QUIET`. Routers that use the same algorithm and values compute at the same moments, which shortens micro-loops.
 
-FRR 10.4 uses `timers throttle spf <delay> <initial-hold> <max-hold>`, defaults `0`, `50` and `5000` ms: runs the first SPF after `delay`; an event that arrives within the hold time of the last SPF waits out the rest of that hold, and each such event lengthens the hold by one more `initial-hold` step (50, 100, 150 ms …) up to `max-hold`, while an event after a quiet hold resets it (`ospf_spf_calculate_schedule()` in FRR's `ospfd/ospf_spf.c`). That growth is linear, not doubling. LSA origination is limited separately by MinLSInterval (`5000` ms by default in FRR, `OSPF_MIN_LS_INTERVAL`) and acceptance by MinLSArrival (`timers lsa min-arrival`, `1000` ms by default, `OSPF_MIN_LS_ARRIVAL`).
+FRR 10.4 uses `timers throttle spf <delay> <initial-hold> <max-hold>`, defaults `0`, `50` and `5000` ms: runs the first SPF after `delay`; an event that arrives within the hold time of the last SPF waits out the rest of that hold, and each such event lengthens the hold by one more `initial-hold` step (50, 100, 150 ms …) up to `max-hold`, while an event after a quiet hold resets it (`ospf_spf_calculate_schedule()` in FRR's `ospfd/ospf_spf.c`). That growth is linear, not doubling. FRR shows a MinLSInterval of `5000` ms (`OSPF_MIN_LS_INTERVAL`, `timers throttle lsa all`), but FRR 10.4 checks it only for opaque LSAs (`ospf_lsa_refresh_delay()` is called only from `ospfd/ospf_opaque.c`), so its Router-LSAs go out as soon as they change. Acceptance is limited by MinLSArrival (`timers lsa min-arrival`, `1000` ms by default, `OSPF_MIN_LS_ARRIVAL`).
 
 A **micro-loop** is a short forwarding loop while routers update at different moments: a router that has already switched sends traffic to a neighbor that still points back at it. Faster, aligned timers shrink the window; RFC 5715 describes the problem and the main ways to avoid it.
 
 </details>
 
 ```quiz
-question: "A link has been stable for an hour and then fails once. With `50 / 200 / 5000 ms` throttling, how long does the router wait before originating its new LSA?"
+question: "A link has been stable for an hour and then fails once. With `50 / 200 / 5000 ms` SPF throttling, how long does a router wait before running SPF?"
 choices:
   - text: "5000 ms, to be safe"
     why: "max-wait is only reached during a storm of repeated events. A first event after a quiet period gets initial-wait."
@@ -612,5 +614,6 @@ and BFD have to be planned together; the lab removes BFD before its restart.
 - [RFC 6987](https://www.rfc-editor.org/rfc/rfc6987) and [RFC 8770](https://www.rfc-editor.org/rfc/rfc8770): stub-router MaxLinkMetric; the H-bit.
 - [RFC 3623](https://www.rfc-editor.org/rfc/rfc3623): graceful restart, Grace-LSA, grace period not above 1800 s; Appendix A: Opaque Type 3, LS age as the grace clock, never DoNotAge, the three TLVs and 4-byte padding.
 - [RFC 2328 §12.4 and Appendix B](https://www.rfc-editor.org/rfc/rfc2328#section-12.4): MinLSInterval is the minimum time between two originations of the same LSA, 5 seconds.
+- [FRR 10.4 source, `ospfd/ospf_opaque.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_opaque.c): the only caller of `ospf_lsa_refresh_delay()`, so MinLSInterval holds only opaque LSAs.
 - [FRR 10.4 source, `lib/libospf.h`](https://github.com/FRRouting/frr/blob/stable/10.4/lib/libospf.h), [`ospfd/ospf_spf.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_spf.c) and [`ospfd/ospf_bfd.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_bfd.c): SPF and LSA timer defaults, linear hold growth, BFD session start at 2-Way.
 - [Nokia SR Linux 25.10 YANG, `srl_nokia-ospf.yang`](https://github.com/nokia/srlinux-yang-models/blob/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-ospf.yang): `timers spf-wait` and `lsa-generate` defaults, `lsa-arrival`, `overload` and `overload-on-boot`.

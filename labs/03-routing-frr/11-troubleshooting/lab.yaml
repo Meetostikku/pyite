@@ -1,7 +1,7 @@
 title: "Routing troubleshooting"
 level: intermediate
 duration: 60
-tags: [troubleshooting, routing, vrrp, static, administrative-distance, ospf, gre, mtu, frr]
+tags: [troubleshooting, routing, frr]
 summary: Work four tickets across a head office, its core and a branch joined by a tunnel, using gateway state, route tables and path tests as evidence.
 objectives:
   - Work from a symptom to the router and the setting behind it, one hop at a time
@@ -162,26 +162,26 @@ checks:
     contains: " 0% packet loss"
     hint: Check h1's gateway with `ip route` and `ip neigh`.
 
-  - name: "Task 1: the head office has one master gateway, and r2 is its backup"
+  - name: "Ticket 1: the head office has one master gateway, and r2 is its backup"
     node: r2
     cmd: show vrrp 1 json
     jq: '.[0].v4.status == "Backup"'
     hint: Run `show vrrp` on both gateways and compare every line, not only the state.
 
-  - name: "Task 2: r1 sends head office traffic for the server straight to the core"
+  - name: "Ticket 2: r1 sends head office traffic for the server straight to the core"
     node: r1
     cmd: show ip route 192.168.2.0/24 json
     jq: '[.["192.168.2.0/24"][] | select(.selected) | .nexthops[].ip] == ["10.0.13.1"]'
     hint: Run `show ip route 192.168.2.0/24` on r1. Which entry is selected, and why that one?
 
-  - name: "Task 3: h1 reaches the branch PC h3"
+  - name: "Ticket 3: h1 reaches the branch PC h3"
     node: h1
     via: sh
     cmd: ping -c3 -W1 192.168.3.10
     contains: " 0% packet loss"
     hint: Follow the packet from h1 towards h3 with traceroute. On the last router that answers, how does it plan to reach the next one?
 
-  - name: "Task 4: h3 downloads the whole 200 kB file from the server"
+  - name: "Ticket 4: h3 downloads the whole 200 kB file from the server"
     node: h3
     via: sh
     cmd: curl -s -m8 -o /dev/null -w 'bytes=%{size_download}\n' http://192.168.2.10/big

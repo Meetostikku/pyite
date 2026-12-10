@@ -1,7 +1,7 @@
 title: "TCP troubleshooting"
 level: expert
 duration: 60
-tags: [troubleshooting, tcp, ss, tcpdump, nstat, tc, frr]
+tags: [troubleshooting, tcp, ss, tcpdump, nstat, frr]
 summary: Work four tickets from an office whose PCs share one WAN link to a data centre server, using ss, captures, counters and queue statistics as evidence.
 objectives:
   - Work from a user's symptom to the host or router setting behind it
@@ -90,25 +90,25 @@ checks:
     cmd: ping -c3 -W1 192.168.20.10
     contains: " 0% packet loss"
     hint: Check client1's address and default route with ip addr and ip route.
-  - name: "Task 1: client1 downloads data.bin from server at over 12 Mbit/s"
+  - name: "Ticket 1: client1 downloads data.bin from server at over 12 Mbit/s"
     node: client1
     via: sh
     cmd: curl -s -m 20 -o /dev/null -w '%{speed_download}\n' http://192.168.20.10/data.bin | awk '{print ($1*8/1e6>12)?"fast":"slow"}'
     contains: "fast"
     hint: Download data.bin on client1 and, while it runs, read ss -ti for the connection. What limits it?
-  - name: "Task 2: client2 downloads data.bin from server at over 12 Mbit/s"
+  - name: "Ticket 2: client2 downloads data.bin from server at over 12 Mbit/s"
     node: client2
     via: sh
     cmd: curl -s -m 30 -o /dev/null -w '%{speed_download}\n' http://192.168.20.10/data.bin | awk '{print ($1*8/1e6>12)?"fast":"slow"}'
     contains: "fast"
     hint: Download data.bin on client2 and compare ss -ti and nstat with a PC that's fast. Then follow the path one hop at a time.
-  - name: "Task 3: client3 uploads 4 MB to server"
+  - name: "Ticket 3: client3 uploads 4 MB to server"
     node: client3
     via: sh
     cmd: timeout 15 iperf3 -c 192.168.20.10 -n 4M -b 20M | awk '/sender/ {print $5, $6}'
     contains: "4.00 MBytes"
     hint: Upload from client3 and from a PC whose uploads work, and compare what each one sends, on the PC and at r1.
-  - name: "Task 4: client4 downloads data.bin from server at over 12 Mbit/s"
+  - name: "Ticket 4: client4 downloads data.bin from server at over 12 Mbit/s"
     node: client4
     via: sh
     cmd: curl -s -m 20 -o /dev/null -w '%{speed_download}\n' http://192.168.20.10/data.bin | awk '{print ($1*8/1e6>12)?"fast":"slow"}'

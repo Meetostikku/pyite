@@ -205,8 +205,9 @@ simulate:
 
 **Predict.** pc1 listens on TCP 22 (Secure Shell, SSH). Will the crafted SYN get an answer? What would the answer prove?
 
-Run **Crafted SYN to pc1** in **Tests** (it's red: it runs on the attacker). Its script is one line of
-scapy you can read in the test's command.
+Run **Crafted SYN to pc1** in **Tests** (it's red: it runs on the attacker). Its script is a few lines of
+scapy you can read in the test's command. It picks a random sequence number for each SYN and counts
+only pc1's answer to that SYN.
 
 ```text
 REACHED pc1: it answered with flags SA
@@ -214,6 +215,9 @@ REACHED pc1: it answered with flags SA
 
 `SA` is SYN-ACK: pc1's SSH server said "yes, let's talk" to the Internet. An attacker who can get a
 SYN-ACK back can map every open port inside, and with a full connection reach the service itself.
+Run it again within a minute and it prints `flags A` instead: pc1 still holds the half-open
+connection from the first SYN, so it answers a SYN with a different sequence number with a bare ACK
+for the old one. That is still pc1 answering through the firewall.
 Now look at fw's table:
 
 ```bash on:fw
@@ -272,6 +276,13 @@ eth1 no rule accepts a new flow, so the policy drops it:
 ```text
 BLOCKED: no answer
 ```
+
+If you ran the attack less than about a minute ago, pc1 is still retransmitting its SYN-ACK to that
+first SYN (`net.ipv4.tcp_synack_retries` is 5: after about 1, 3, 7, 15 and 31 seconds). A capture on
+fw's eth3 shows those SYN-ACKs still leaving: after `conntrack -D` they belong to no flow, so they are
+`invalid`, and the rule `iifname "eth1" oifname "eth3" tcp dport { 80, 443 } accept` doesn't ask
+about state, only about the destination port, which is 80. Part 2 closes that gap. The test ignores
+them because their acknowledgement number doesn't match its new SYN.
 
 The firewall now asks "did someone inside start this?" instead of "does this look like a reply?".
 The answer comes from the kernel's own record, which the attacker can't write.
@@ -414,9 +425,11 @@ choices:
 <details class="deeper"><summary>Going deeper: the conntrack table under load</summary>
 
 The table is a hash table in kernel memory. `nf_conntrack_buckets` sets the number of hash buckets;
-unless set when the module loads, it is the machine's memory divided by 16384, between 1024 and
-262144. `net.netfilter.nf_conntrack_max` caps the number of entries and defaults to the bucket
-count. Both scale with memory, so two firewalls with different memory have different limits.
+unless set when the module loads, the kernel divides the memory in bytes by 16384 and then by the
+size of one bucket pointer (8 bytes on a 64-bit machine), uses 65536 on a machine with more than
+1 gigabyte (GB) and 262144 with more than 4 GB, and never goes below 1024 (`nf_conntrack_init_start()`). The
+kernel's sysctl documentation leaves out the pointer size. `net.netfilter.nf_conntrack_max` caps the
+number of entries and defaults to the bucket count; the lab's virtual machine shows 262144 for both. Both scale with memory, so two firewalls with different memory have different limits.
 
 When the table is full, new flows can't get an entry and are dropped, with the kernel's "table full"
 log line (Security lens). That's why a flood of spoofed SYNs is dangerous to a stateful firewall
@@ -466,4 +479,6 @@ labctl check security-firewalls-stateful
 - [Linux kernel: nf_conntrack sysctl](https://docs.kernel.org/networking/nf_conntrack-sysctl.html): `nf_conntrack_tcp_loose`, timeouts, `nf_conntrack_max` (Part 2, Security lens)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): named priorities and their values, `synproxy`, `notrack` (folds)
 - [netfilter hooks and priorities, nftables wiki](https://wiki.nftables.org/wiki-nftables/index.php/Netfilter_hooks): hook order and named priorities (Concepts fold)
+- [Linux net/netfilter/nf_conntrack_core.c (v6.8)](https://github.com/torvalds/linux/blob/v6.8/net/netfilter/nf_conntrack_core.c): `nf_conntrack_init_start()`, default bucket count and `nf_conntrack_max` (conntrack fold)
+- [Linux kernel: IP sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_synack_retries`, default 5 (Part 1)
 - [RFC 9293 §3.5](https://www.rfc-editor.org/rfc/rfc9293#section-3.5): the three-way handshake (Part 2)

@@ -221,7 +221,13 @@ ipv4 10.255.0.3/32        10.255.0.3      18          imp-null         yes
 ipv4 10.255.0.4/32        10.255.0.3      19          19               yes
 ```
 
-Four rows, and the loopback labels kept their numbers. A capture of LDP on `pe2`'s `eth1` (filter `tcp port 646`) showed what `pe2`'s commit sent: one Transmission Control Protocol (TCP) segment carrying six Label Withdraw messages, for `10.0.1.0/31`, `10.0.2.0/31`, `10.0.3.0/31`, `172.20.20.0/24`, `192.168.1.0/24` and `192.168.2.0/24`, each naming the label being withdrawn. Decoded by `tcpdump -v`, one of them reads:
+Four loopbacks, and their labels kept their numbers. Your table may have an extra row or two: in
+another of our runs, played in series order, `p2` had also advertised its own labels for
+`10.255.0.1/32` and `10.255.0.2/32` back to `p1`, so those FECs showed a second row from
+`10.255.0.3` with `In Use` `no`. Only the row from the IGP next hop is programmed. The same run's
+LIB before Task 1 had such second rows for `10.0.1.0/31` and `192.168.1.0/24` too.
+
+A capture of LDP on `pe2`'s `eth1` (filter `tcp port 646`) showed what `pe2`'s commit sent: one Transmission Control Protocol (TCP) segment carrying six Label Withdraw messages, for `10.0.1.0/31`, `10.0.2.0/31`, `10.0.3.0/31`, `172.20.20.0/24`, `192.168.1.0/24` and `192.168.2.0/24`, each naming the label being withdrawn. Decoded by `tcpdump -v`, one of them reads:
 
 ```text
 LDP, Label-Space-ID: 10.255.0.4:0, pdu-length: 34

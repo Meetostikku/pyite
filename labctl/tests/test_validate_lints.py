@@ -63,3 +63,13 @@ def test_a_restart_step_needs_a_write_memory_reminder_near_it(tmp_path):   # #24
     assert len(core.restart_lint(_readme(tmp_path, "We killed it (`kill -9 $(pidof bgpd)`).\n"))) == 1
     out = "```text\nkill -9 $(pidof bgpd)\n```\n\n```bash on:h1\nkill -HUP $(cat /run/sshd.pid)\n```\n"
     assert core.restart_lint(_readme(tmp_path, out)) == []
+
+
+def test_module_titles_start_with_a_capital():
+    # #342: the dashboard showed "01 how networks move data": module titles are shown as written
+    import yaml
+    from pathlib import Path
+    labs = Path(__file__).resolve().parents[2] / "labs"
+    low = [str(f.relative_to(labs)) for f in sorted(labs.glob("*/module.yaml"))
+           if str((yaml.safe_load(f.read_text()) or {}).get("title") or "X")[:1].islower()]
+    assert low == []

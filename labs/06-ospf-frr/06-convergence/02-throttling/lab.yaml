@@ -24,3 +24,42 @@ checks:
     jq: '"\(.spfScheduleDelayMsecs)/\(.holdtimeMaxMsecs)|\(.lsaMinIntervalMsecs)|\(.lsaMinArrivalMsecs)"'
     equals: "50/5000|50|100"
     hint: Check `show ip ospf` on r2 and r4 for SPF scheduling delay and LSA minimum interval/arrival.
+
+views:
+  - runs:
+      workload: convergence
+      protocol: ospf
+      note: "For the Explore part, after Task 1: each run sets the SPF and LSA waits on all four routers from these settings, then breaks r1–r2 while h1 pings h2. Reset puts back Task 1's 50/200/5000 ms design."
+      measured_on: "h1's probe to h2 (100 pings a second), the recorder's captures on every link, and every router's FRR logs, SPF counters and routes"
+      probe: {node: h1, dst: 192.168.2.10}
+      seconds: 30
+      settle: 5
+      levers:
+        - id: fault
+          kind: fault
+          label: Failure
+          default: cut
+          tip: "What breaks a second into the run. Pulling the cable takes carrier away, so detection is immediate and the waits after it are all that is left."
+          choices:
+            - {value: cut, label: "Pull the r1–r2 cable", fault: cut, link: "r2:eth1"}
+            - {value: silent, label: "r1–r2 goes silent (BFD notices)", fault: silent, link: "r2:eth1"}
+        - id: waits
+          label: SPF and LSA waits
+          role: spf
+          default: tuned
+          tip: "Task 1's exponential throttling on all four routers, or FRR's defaults (SPF at once, then 50 ms to 5 s between SPF runs; 5 s between two copies of an LSA; 1 s minimum arrival)"
+          choices:
+            - value: tuned
+              label: "50 / 200 / 5000 ms (Task 1)"
+              cmd:
+                r1: ["configure terminal", "router ospf", " timers throttle spf 50 200 5000", " timers throttle lsa all 50", " timers lsa min-arrival 100", "end"]
+                r2: ["configure terminal", "router ospf", " timers throttle spf 50 200 5000", " timers throttle lsa all 50", " timers lsa min-arrival 100", "end"]
+                r3: ["configure terminal", "router ospf", " timers throttle spf 50 200 5000", " timers throttle lsa all 50", " timers lsa min-arrival 100", "end"]
+                r4: ["configure terminal", "router ospf", " timers throttle spf 50 200 5000", " timers throttle lsa all 50", " timers lsa min-arrival 100", "end"]
+            - value: legacy
+              label: "Defaults (before Task 1)"
+              cmd:
+                r1: ["configure terminal", "router ospf", " no timers throttle spf", " no timers throttle lsa all", " no timers lsa min-arrival", "end"]
+                r2: ["configure terminal", "router ospf", " no timers throttle spf", " no timers throttle lsa all", " no timers lsa min-arrival", "end"]
+                r3: ["configure terminal", "router ospf", " no timers throttle spf", " no timers throttle lsa all", " no timers lsa min-arrival", "end"]
+                r4: ["configure terminal", "router ospf", " no timers throttle spf", " no timers throttle lsa all", " no timers lsa min-arrival", "end"]

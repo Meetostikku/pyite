@@ -682,16 +682,27 @@ Watch it. In **Capture**, capture on the r1–sw1 link with the filter `igmp`, t
 **h2 tunes to channel 1 for 5 s, then leaves**:
 
 ```text
-192.168.2.11 > 239.1.1.1: igmp v2 report 239.1.1.1
-192.168.2.11 > 224.0.0.2: igmp leave 239.1.1.1
-192.168.2.1 > 239.1.1.1: igmp query v3 [max resp time 1.0s] [gaddr 239.1.1.1]
-192.168.2.2 > 239.1.1.1: igmp query v3 [max resp time 1.0s] [gaddr 239.1.1.1]
-192.168.2.10 > 224.0.0.22: igmp v3 report, 1 group record(s)
-192.168.2.1 > 239.1.1.1: igmp query v3 [max resp time 1.0s] [gaddr 239.1.1.1]
+23.533 192.168.2.11 > 224.0.0.2: igmp leave 239.1.1.1
+23.533 192.168.2.1 > 239.1.1.1: igmp query v3 [max resp time 1.0s] [gaddr 239.1.1.1, 1 source(s)]
+23.533 192.168.2.2 > 239.1.1.1: igmp query v3 [max resp time 1.0s] [gaddr 239.1.1.1, 1 source(s)]
+23.533 192.168.2.1 > 239.1.1.1: igmp query v3 [max resp time 1.0s] [gaddr 239.1.1.1]
+23.533 192.168.2.2 > 239.1.1.1: igmp query v3 [max resp time 1.0s] [gaddr 239.1.1.1]
+23.743 192.168.2.10 > 224.0.0.22: igmp v3 report, 1 group record(s)
+24.533 192.168.2.1 > 239.1.1.1: igmp query v3 [max resp time 1.0s] [gaddr 239.1.1.1]
+24.533 192.168.2.2 > 239.1.1.1: igmp query v3 [max resp time 1.0s] [gaddr 239.1.1.1]
+24.767 192.168.2.10 > 224.0.0.22: igmp v3 report, 1 group record(s)
+25.534 192.168.2.2 > 239.1.1.1: igmp query v3 [max resp time 1.0s] [gaddr 239.1.1.1]
+25.534 192.168.2.1 > 239.1.1.1: igmp query v3 [max resp time 1.0s] [gaddr 239.1.1.1]
+25.593 192.168.2.10 > 224.0.0.22: igmp v3 report, 1 group record(s)
 ```
 
-`h2` speaks version 2, so it sends an explicit *leave* to `224.0.0.2`, all routers. `r1` asks twice,
-a second apart, and `h1`, still watching channel 1, answers both times, so channel 1 stays. A
+(Seconds trimmed to the minute; `h2`'s join reports come before the leave.) `h2` speaks version 2,
+so it sends an explicit *leave* to `224.0.0.2`, all routers. `r1` asks about that one group
+straight away and then a second and two seconds later: in our runs FRR sent three group-specific
+queries (`[gaddr 239.1.1.1]`), plus one group-and-source-specific query (`1 source(s)`) with the
+first. `h1`, still watching channel 1, answers each time, so channel 1 stays. When nobody answers,
+FRR stops after two rounds: we joined and left a group only `h2` watched, `r1` queried at 0 and
+1 s, and the group left `show ip igmp groups` about 2 s after the leave. A
 version 3 box doesn't send a separate leave message: its report says "change to include no sources"
 for the group, which means the same.
 

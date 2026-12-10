@@ -147,6 +147,33 @@ DRIFT_DETECTED
 
 Lines prefixed with `-` exist on `r1` right now (`temp-3am-hotfix`, the second address) and will be removed or replaced; lines prefixed with `+` come from the intent file and will be applied. The `"enabled": true` line is drift too: the intent says it explicitly, and `r1`'s configuration doesn't. (`diff` lines up the two lists by text, which is why the removed address shows up as a split `prefix-length` block.)
 
+<details class="deeper"><summary>Going deeper: reading the diff line by line</summary>
+
+`diff -u` prints the unified format (diffutils manual, "Detailed Description of Unified Format"):
+
+- **`---` and `+++`** name the first and second file. `diff.sh` doesn't write either document to
+  disk: it hands `diff` two process substitutions, `<(printf … "$LIVE")` and `<(printf … "$WANT")`,
+  which Bash passes as open files under `/dev/fd/`. Without `--label`, the header would print those
+  names (`/dev/fd/63`, as in the SR Linux version of this lab); `--label "r1 running" --label "intent"`
+  replaces them with readable ones.
+- **`@@ -1,13 +1,10 @@`** starts a hunk, one area where the files differ. `-1,13` means "line 1 of
+  the first file, 13 lines"; `+1,10` means "line 1 of the second file, 10 lines". Count them above: 8
+  context lines appear on both sides, 5 lines are only in `running` (the old description and the
+  split block of `10.255.99.1`), and 2 only in the intent (the new description and `"enabled": true`).
+  8 + 5 = 13 and 8 + 2 = 10.
+
+- **The other lines** start with one character: a space for a context line, the same in both files;
+  `-` for a line only in the first file; `+` for a line only in the second. With `-u`, `diff` shows
+  three lines of context around each change, which is why unchanged neighbours such as `"frr-zebra:zebra"`
+  or `"ipv4-addrs"` appear at all.
+
+Two practical points follow. Because the intent file is the *second* file, `-` always means "on the
+router, not wanted" and `+` "wanted, not on the router"; swap the two arguments and every sign flips.
+And the line numbers count lines of the *normalized* JSON, not of anything on the router: they only
+help you find the spot in the two documents the script built.
+
+</details>
+
 `/opt/netops/validate.sh`, which you will use in Part 3, already fails for the same reason:
 
 ```text
@@ -587,6 +614,8 @@ labctl check auto-config-as-code-frr
 
 ## Reference
 
+- [diffutils manual: Detailed Description of Unified Format](https://www.gnu.org/software/diffutils/manual/html_node/Detailed-Unified.html) and [Unified Format](https://www.gnu.org/software/diffutils/manual/html_node/Unified-Format.html): `---`/`+++` header, `--label`, hunk `@@ -start,count +start,count @@` (Going deeper: the diff); `diff --help` in diffutils 3.10: `-u` shows 3 lines of context by default
+- [Bash manual: Process Substitution](https://www.gnu.org/software/bash/manual/html_node/Process-Substitution.html): `<(list)` passed as a file name, by named pipe or `/dev/fd` (Going deeper: the diff)
 - [RFC 6241 §8.4](https://www.rfc-editor.org/rfc/rfc6241#section-8.4): NETCONF Confirmed Commit Capability and automatic rollback semantics (Concepts, Part 2).
 - [RFC 6241 §8.4.1](https://www.rfc-editor.org/rfc/rfc6241#section-8.4): session loss reverts unless `<persist>`, reboot reverts, follow-up commit resets the timer, locking advised (Going deeper).
 - [Juniper: Commit the candidate configuration only after confirmation using NETCONF](https://www.juniper.net/documentation/us/en/software/junos/netconf/topics/task/netconf-configuration-committing-with-confirmation.html): Junos confirmed commit, default 600 seconds; [Nokia SR Linux 26.7 CLI interface](https://documentation.nokia.com/srlinux/26-7/books/system-mgmt/cli-interface.html): `commit confirmed`, default 600 seconds (Going deeper).

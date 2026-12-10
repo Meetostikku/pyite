@@ -201,7 +201,7 @@ tcpdump -c 4 -nni eth4 ip proto 50
 
 ### What happened
 
-`ESTABLISHED` is the IKE security association; `INSTALLED` is the child security association, with an inbound and an outbound SPI. After each SPI, `(-|0x0000002a)` reads as mark, then interface ID: no mark (`-`), and interface ID `0x2a` (42).
+`#2` is the number `charon` gave this IKE security association; it counts every IKE SA since `charon` started, so yours may read `#1`. `ESTABLISHED` is the IKE security association; `INSTALLED` is the child security association, with an inbound and an outbound SPI. After each SPI, `(-|0x0000002a)` reads as mark, then interface ID: no mark (`-`), and interface ID `0x2a` (42).
 
 Read the rest of the output top to bottom. `174d0381cf586696_i` and `417041e717019571_r` are the two 8-byte IKE SPIs, the initiator's and the responder's; `onprem` is the initiator because of its `start_action = start`. `[4500]` is the port after the MOBIKE switch. `AES_CBC-256/HMAC_SHA2_256_128/PRF_HMAC_SHA2_256/MODP_2048` is the proposal both sides accepted: encryption, integrity (HMAC-SHA-256 truncated to 128 bits), the pseudo-random function that derives keys (full 256-bit output), and a 2048-bit Diffie-Hellman group.
 
@@ -298,8 +298,12 @@ show ip route vrf rt-spokes
 
 ```text
 IPv4 unicast VRF rt-spokes:
-S>* 10.3.0.0/16 [1/0] via 10.255.3.0, eth3 (vrf rt-shared), weight 1, 00:00:27
-B>* 10.50.0.0/16 [20/0] via 169.254.10.2, ipsec0 (vrf rt-shared), weight 1, 00:00:09
+S>* 10.3.0.0/16 [1/0] via 10.255.3.0, eth3 (vrf rt-shared), weight 1, 00:03:42
+B>* 10.50.0.0/16 [20/0] via 169.254.10.2, ipsec0 (vrf rt-shared), weight 1, 00:02:07
+C>* 10.255.1.0/31 is directly connected, eth1, weight 1, 00:03:42
+L>* 10.255.1.1/32 is directly connected, eth1, weight 1, 00:03:42
+C>* 10.255.2.0/31 is directly connected, eth2, weight 1, 00:03:42
+L>* 10.255.2.1/32 is directly connected, eth2, weight 1, 00:03:42
 ```
 
 ```bash on:o1
@@ -309,7 +313,7 @@ ping -c 1 10.3.1.10
 
 ### What happened
 
-Read the summary line first. `3` under `State/PfxRcd` is the number of prefixes received from `tgw` on an Established session (the check reads the same two values, state and count, from the JavaScript Object Notation (JSON) form of this command); `MsgRcvd` and `MsgSent` count BGP messages; `PfxSnt` counts prefixes sent. In the routes, `B` is BGP and `[20/0]` is administrative distance 20, what FRR gives an external BGP (eBGP) route, with metric 0. `onprem` learned three prefixes over `ipsec0`, so the kernel routes the VPC ranges into the tunnel and XFRM encrypts them.
+Read the summary line first; the message counts and the `Up/Down` age depend on timing, so yours may differ by a message or two. `3` under `State/PfxRcd` is the number of prefixes received from `tgw` on an Established session (the check reads the same two values, state and count, from the JavaScript Object Notation (JSON) form of this command); `MsgRcvd` and `MsgSent` count BGP messages; `PfxSnt` counts prefixes sent. In the routes, `B` is BGP and `[20/0]` is administrative distance 20, what FRR gives an external BGP (eBGP) route, with metric 0. `onprem` learned three prefixes over `ipsec0`, so the kernel routes the VPC ranges into the tunnel and XFRM encrypts them.
 
 `PfxSnt 4` is `onprem` sending its own range plus the three it learned back toward AS 64512. FRR doesn't hold those back by default (its sender-side check, `neighbor … sender-as-path-loop-detection`, is off), so the receiver does the work: a route whose AS path already contains the receiver's own AS is a loop and is excluded from best-path selection (RFC 4271 §9.1.2). `no bgp ebgp-requires-policy` is there because under `frr defaults traditional` FRR follows RFC 8212 and, without it, accepts and announces nothing on an eBGP session that has no inbound and outbound policy.
 

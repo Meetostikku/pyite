@@ -552,3 +552,19 @@ test("faults: a crafted flow's own numbered packets are counted exactly, beside 
   await expect(page.locator("#vFx")).toContainText("#412–413");
   await expect(page.locator("#vFx")).toContainText("Probe: Down 210 ms · 19 of 611 probes lost");
 });
+
+test("the viewer draws SR Linux routers in the lab page's SR Linux blue (#342)", async ({ page, request }) => {
+  const id = "ospf-adjacencies-hellos";   // r1 and r2 SR Linux, r3 and r4 FRR
+  const lab = await (await request.get(`/api/labs/${id}`)).json();
+  const srl = lab.nodes.filter(n => n.kind === "srl").map(n => n.id).sort();
+  expect(srl.length).toBeGreaterThan(0);
+  await page.goto(`/viewer.html#${id}`);
+  await expect(page.locator(".nd")).toHaveCount(lab.nodes.length);
+  expect((await page.locator(".nd.srl").evaluateAll(gs => gs.map(g => g.dataset.n))).sort()).toEqual(srl);
+  const [fill, want] = await page.evaluate(() => {
+    const probe = document.createElement("div"); probe.style.color = "var(--srl)"; document.body.append(probe);
+    const w = getComputedStyle(probe).color; probe.remove();
+    return [getComputedStyle(document.querySelector(".nd.srl circle")).fill, w];
+  });
+  expect(fill).toBe(want);
+});

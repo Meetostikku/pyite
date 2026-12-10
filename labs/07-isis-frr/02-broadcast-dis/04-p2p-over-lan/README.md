@@ -133,6 +133,91 @@ for example with the overload bit (`isis-operations-convergence-overload-bit`).
 
 </details>
 
+<details class="deeper"><summary>Going deeper: the two Hellos byte by byte, and the three-way handshake</summary>
+
+Both Hellos start with the same 8-byte IS-IS common header; only the PDU Type in it differs (16 for
+a Level 2 LAN Hello, 17 for a point-to-point Hello). What follows that header is where broadcast
+and point-to-point really part ways. A LAN Hello carries the election: a priority and the LAN ID,
+the name of the elected DIS.
+
+```figure
+type: header
+title: Level 2 LAN Hello, the part after the 8-byte common header
+note: "Layout from RFC 1142 §9.5 (ISO 10589 LAN IIH)."
+fields:
+  - {name: Circuit Type, bits: 8, about: "1 Level 1, 2 Level 2 only, 3 both"}
+  - {name: Source ID, bytes: 6, about: "the sender's System ID"}
+  - {name: Holding Time, bits: 16, about: "seconds the receiver keeps the adjacency without another Hello"}
+  - {name: PDU Length, bits: 16}
+  - {name: R, bits: 1, about: reserved}
+  - {name: Priority, bits: 7, highlight: true, about: "DIS election priority, higher wins"}
+  - {name: LAN ID, bytes: 7, highlight: true, about: "the DIS's System ID plus its circuit ID"}
+  - {name: TLVs, bytes: var, about: "TLV 6 lists the MAC addresses heard on the LAN"}
+```
+
+A point-to-point Hello drops both election fields. In their place is one byte, the Local Circuit ID,
+the sender's own number for this interface:
+
+```figure
+type: header
+title: Point-to-point Hello, the part after the 8-byte common header
+note: "Layout from RFC 1142 §9.7 (ISO 10589 point-to-point IIH)."
+fields:
+  - {name: Circuit Type, bits: 8}
+  - {name: Source ID, bytes: 6, about: "the sender's System ID"}
+  - {name: Holding Time, bits: 16}
+  - {name: PDU Length, bits: 16}
+  - {name: Local Circuit ID, short: Circuit ID, bits: 8, highlight: true, about: "the sender's own one-byte number for this interface"}
+  - {name: TLVs, bytes: var, about: "TLV 240 carries the three-way handshake"}
+```
+
+The original point-to-point Hello has a weakness: it says who *sent* it, but not who the sender has
+*heard*. Each side declares the other reachable as soon as it hears a Hello. If one fibre of a pair
+breaks, only the router that stops hearing Hellos notices; the other keeps its adjacency Up. Two
+parallel links between the same routers make that dangerous: SPF still finds a path through the
+healthy link, and the router that missed the failure keeps sending traffic down the broken
+direction (RFC 5303 §1). RFC 5303 fixes this with TLV 240, the Point-to-Point Three-Way Adjacency
+option:
+
+```figure
+type: header
+title: TLV 240, three-way adjacency, as r1 sends it once it has heard r3
+note: "Layout from RFC 5303 §3.1."
+fields:
+  - {name: Type, bits: 8, value: 240}
+  - {name: Length, bits: 8, about: "1 to 17 bytes of value"}
+  - {name: Adjacency Three-Way State, short: State, bits: 8, value: "0 (Up)", highlight: true, about: "0 Up, 1 Initializing, 2 Down"}
+  - {name: Extended Local Circuit ID, short: Ext Circuit ID, bits: 32, about: "r1's own 4-byte number for this interface"}
+  - {name: Neighbor System ID, bytes: 6, value: 0000.0000.0003, highlight: true, about: "who r1 has heard"}
+  - {name: Neighbor Extended Local Circuit ID, short: Nbr Ext Circuit ID, bits: 32, about: "r3's number for its end of the link"}
+```
+
+The handshake is a small table (RFC 5303 §3.2). Each router keeps a three-way state for the
+adjacency and reacts to the state the neighbor reports:
+
+| My state ↓ / neighbor reports → | Down | Initializing | Up |
+|---|---|---|---|
+| Down | go to Initializing | go Up | go Down (the neighbor restarted) |
+| Initializing | stay Initializing | go Up | go Up |
+| Up | go to Initializing | stay Up | stay Up |
+
+On `r1–r3` after Task 1, that plays out in three Hellos:
+
+1. `r1` has heard nothing yet, so it sends TLV 240 with state **Down** and no neighbor fields.
+2. `r3` receives it. `r3` is Down and hears Down, so it moves to **Initializing** and sends its
+   next Hello with state Initializing and Neighbor System ID `0000.0000.0001`.
+3. `r1` receives that. `r1` checks the Neighbor System ID is its own (a Hello naming anyone else is
+   thrown away), sees Initializing, and goes **Up**. Its next Hello says Up and names
+   `0000.0000.0003`, and `r3` goes Up too.
+
+The Neighbor System ID check is what catches a one-way fibre and a misplug: a router only goes Up
+when the neighbor's Hello names it. It is also why a point-to-point interface on a three-router LAN
+flaps, as the card above showed: TLV 240 has room for exactly one neighbor. The extended circuit ID
+is 4 bytes because the 1-byte Local Circuit ID in the header runs out at 256 interfaces (RFC 5303
+§2.2).
+
+</details>
+
 ## Before you start
 
 - `isis-reading-broadcast-dis`: why RFC 5309 recommends point-to-point over two-router Ethernet links.
@@ -165,7 +250,7 @@ ios-xe:
   cmd: |
     interface GigabitEthernet2
      isis network point-to-point
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/iri-cr-book/iri_i1.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-cr-book/irs-a1.html
 eos:
   cmd: |
     interface Ethernet2
@@ -344,5 +429,6 @@ labctl check isis-broadcast-dis-p2p-over-lan-frr
 ## Reference
 
 - [RFC 5309 §3–§4](https://www.rfc-editor.org/rfc/rfc5309#section-3): Point-to-point operation over LAN — eliminating DIS and pseudonode LSPs
-- [RFC 5303 §3](https://www.rfc-editor.org/rfc/rfc5303#section-3): Three-way handshake TLV 240 on point-to-point links
+- [RFC 5303 §1, §2.2, §3](https://www.rfc-editor.org/rfc/rfc5303#section-3): why a two-way Hello misses one-way failures, TLV 240 format and the three-way state table
+- [RFC 1142 §9.5, §9.7](https://www.rfc-editor.org/rfc/rfc1142): LAN and point-to-point IS-IS Hello layouts (the ISO 10589 text as published by the IETF)
 - [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): `isis network point-to-point`

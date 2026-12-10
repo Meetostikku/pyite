@@ -359,6 +359,8 @@ Run **sw1: what the port filters dropped**:
 	Sent 4600 bytes 100 pkt (dropped 69, overlimits 69 requeues 0)
 ```
 
+### What happened
+
 Read those `tc -s filter show` counters: `100 pkt` is the total number of broadcast frames matched
 by the rule (`4600 bytes` = 100 × 46 bytes: on ingress, tc counts each frame from just after its
 14-byte Ethernet header); `overlimits 69` is how many packets exceeded

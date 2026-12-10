@@ -123,7 +123,12 @@ conntrack -L -p tcp --dport 80 | grep 10.43
 -A KUBE-SVC-LOLE4ISW44XBNF3G -m comment --comment "default/web -> 10.42.2.2:80" -j KUBE-SEP-7YDD5GITEQOMMY7E
 tcp      6 119 TIME_WAIT src=10.42.0.3 dst=10.43.198.167 sport=41986 dport=80 src=10.42.2.2 dst=10.42.0.3 sport=80 dport=41986 [ASSURED] mark=0 use=1
 tcp      6 119 TIME_WAIT src=10.42.0.3 dst=10.43.198.167 sport=42024 dport=80 src=10.42.1.3 dst=10.42.0.3 sport=80 dport=42024 [ASSURED] mark=0 use=1
+conntrack v1.4.8 (conntrack-tools): 6 flow entries have been shown.
 ```
+
+(Trimmed to two of the six conntrack entries: there is one per `wget`, since each is its own TCP
+connection, and each stays in `TIME_WAIT` for 120 seconds. The ports and the pod each connection
+went to differ in every run.)
 
 ```show
 title: cli calls the ClusterIP
@@ -224,14 +229,25 @@ Address: 10.43.198.167
 
 ** server can't find web.svc.cluster.local: NXDOMAIN
 
+command terminated with exit code 1
+Server:		10.43.0.10
+Address:	10.43.0.10:53
+
+** server can't find web-headless.cluster.local: NXDOMAIN
+
+** server can't find web-headless.svc.cluster.local: NXDOMAIN
+
 Name:	web-headless.default.svc.cluster.local
 Address: 10.42.2.2
 Name:	web-headless.default.svc.cluster.local
 Address: 10.42.1.3
+command terminated with exit code 1
 ```
 
-(Trimmed: BusyBox's `nslookup` also prints each NXDOMAIN twice, once for the IPv4 and once for the
-IPv6 question.)
+(Trimmed: BusyBox's `nslookup` prints each NXDOMAIN twice, once for the IPv4 and once for the IPv6
+question. The NXDOMAIN answers also make it exit with code 1, although the name it wanted was found.
+The two `web-headless` addresses come back in either order: the Corefile below has the `loadbalance`
+plugin, which shuffles A records in every answer.)
 
 ```show
 title: One short name, three questions
@@ -348,7 +364,11 @@ conntrack -L -p tcp --dport 30080
 -A KUBE-NODEPORTS -p tcp -m comment --comment "default/web-np" -m tcp --dport 30080 -j KUBE-EXT-4UDSYVHJNXWHWIRT
 tcp      6 119 TIME_WAIT src=192.168.20.100 dst=192.168.1.10 sport=40560 dport=30080 src=10.42.2.2 dst=10.42.0.0 sport=80 dport=58684 [ASSURED] mark=0 use=1
 tcp      6 119 TIME_WAIT src=192.168.20.100 dst=192.168.1.10 sport=40544 dport=30080 src=10.42.1.3 dst=10.42.0.0 sport=80 dport=49547 [ASSURED] mark=0 use=1
+conntrack v1.4.8 (conntrack-tools): 3 flow entries have been shown.
 ```
+
+(Trimmed to two of the three entries, one per `curl`. Which pod each went to, and the ports, differ
+from run to run.)
 
 ```show
 title: Two translations on cp
@@ -456,4 +476,5 @@ labctl check platform-kubernetes-services
 - [Kubernetes: Virtual IPs and service proxies](https://kubernetes.io/docs/reference/networking/virtual-ips/): kube-proxy modes, iptables chains (Part 1)
 - [Kubernetes: DNS for Services and Pods](https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/): names, search list, ndots (Part 2)
 - [CoreDNS kubernetes plugin](https://coredns.io/plugins/kubernetes/): how CoreDNS answers for cluster.local (Part 2)
-- [conntrack(8)](https://man7.org/linux/man-pages/man8/conntrack.8.html): reading original and reply tuples (Parts 1, 3)
+- [CoreDNS loadbalance plugin](https://coredns.io/plugins/loadbalance/): shuffles the order of A records in each answer (Part 2)
+- [conntrack(8)](https://manpages.debian.org/stable/conntrack/conntrack.8.en.html): reading original and reply tuples (Parts 1, 3)

@@ -453,6 +453,9 @@ rtt min/avg/max/mdev = 502.320/541.713/594.014/33.043 ms, pipe 2      cam's ping
 [  5]   0.00-10.26  sec  1.75 MBytes  1.43 Mbits/sec                  receiver   the upload
 ```
 
+`cam`'s pings waited about half a second in this run; in our other runs they waited 0.65 to 1 s,
+depending on when the pings started. Either way they sit behind the flood.
+
 ```show
 title: A ceiling on the strict band
 text: "Simulated. After Task 3, EF passes a 500 kbit/s policer before it's queued."
@@ -508,7 +511,7 @@ simulate:
   - caption: A broken phone floods 3 Mbit/s. r1 marks it EF on ingress interface eth1, and the filter sends it to the strict band.
     send:
       - {path: [phone, r1], label: "EF flood", color: "#c92a2a", pdu: {proto: IPv4 UDP, Source: 192.168.1.10, Destination: 192.168.2.10, DSCP: 46 (EF)}}
-  - caption: With no cap the flood takes 3 of the 4 Mbit/s first. cam's pings wait half a second, and the upload gets what's left.
+  - caption: With no cap the flood takes 3 of the 4 Mbit/s first. cam's pings wait half a second to a second, and the upload gets what's left.
     send:
       - {path: [r1, r2, server], label: flood, color: "#c92a2a"}
     tables: {"what each got": {set: [[the flood, 2.99 Mbit/s, "-"], [the upload, 1.43 Mbit/s, "-"]]}}
@@ -642,20 +645,59 @@ the default (`2`).
 ### What happened
 
 ```text
-rtt min/avg/max/mdev = 25.468/34.251/40.440/4.643 ms
-  marked 0 early 72 pdrop 0 other 0                       pc without ECN
-[  5]   0.00-8.00   sec  3.75 MBytes  3.93 Mbits/sec    0             sender
-  marked 78 early 72 pdrop 0 other 0                      after the ECN run
+rtt min/avg/max/mdev = 28.625/33.668/41.506/3.704 ms
+  marked 0 early 40 pdrop 0 other 0                       pc without ECN
+[  5]   0.00-8.00   sec  3.62 MBytes  3.80 Mbits/sec    0             sender
+  marked 79 early 40 pdrop 0 other 0                      after the ECN run
 ```
 
-The ping fell from 270 ms to 34, and the upload still ran at the full line rate. RED's 72 `early`
+The ping fell from 270 ms to 34, and the upload still ran at the full line rate. RED's 40 `early`
 drops, spread over eight seconds, kept TCP's window just big enough to fill the line without
-filling the queue. With ECN, the same signals arrived as 78 marks and TCP retransmitted nothing.
+filling the queue. With ECN, the signals arrived as 79 marks instead and TCP retransmitted nothing.
+Your counts will differ a little: in our runs the run without ECN got 40 to 49 early drops and the
+ECN run 75 to 79 marks.
 
 Each class now has the behaviour its traffic needs: a short, capped strict lane for voice, a
 guaranteed share for video, and a best-effort lane that shares what's left and keeps its queue short.
 Try `fq_codel` in place of RED (`tc qdisc replace dev eth2 parent 10:3 handle 15: fq_codel`): the ping
 during the upload drops to about 23 ms, because pings get their own flow queue.
+
+<details class="deeper"><summary>Going deeper: what RED's counters count, and the bits a mark flips</summary>
+
+The four numbers in `tc -s qdisc show` come straight from the kernel's RED code (`net/sched/sch_red.c`,
+`red_dump_stats()`):
+
+| Counter | Counts | In this lab |
+|---|---|---|
+| `marked` | packets RED set to Congestion Experienced instead of dropping, between `min` and `max` or above `max` | 79, all from the ECN run |
+| `early` | packets RED itself dropped: the random drops between `min` and `max`, plus forced drops above `max` | 40, all from the run without ECN |
+| `pdrop` | packets the queue under RED refused because its `limit` (60,000 bytes) was full | 0: RED kept the queue far below it |
+| `other` | not filled in by the current kernel's RED | always 0 |
+
+The counters run from the moment the qdisc was created, which is why the second line still shows the
+first run's 40 `early` drops.
+
+With `ecn` set, RED marks only a packet whose sender said it can take a mark; any other packet chosen
+for a "mark" is dropped and counted in `early`. That is why the run with `tcp_ecn = 2` got 40 drops and
+no marks: `pc` didn't ask for ECN, so its packets carried `00` in the ECN bits. With `tcp_ecn = 1`, Linux
+TCP sends its data packets as ECT(0), and a mark changes only the two low bits of the DS field
+(RFC 3168 §5). Here is one of the 79 marked upload packets as it leaves `r1`:
+
+```figure
+type: header
+title: DS field of a marked upload packet from pc
+note: "Layout from RFC 2474 §3 and RFC 3168 §5; ECT(0) as Linux TCP sets it (INET_ECN_xmit())."
+width: 8
+fields:
+  - {name: DSCP, bits: 6, value: 0, about: "best effort: neither EF nor AF41, so band 10:3"}
+  - {name: ECN, bits: 2, value: "11", highlight: true, about: "was 10, ECT(0); RED set Congestion Experienced"}
+```
+
+The kernel sets the bits with `IP_ECN_set_ce()` (`include/net/inet_ecn.h`), which also patches the
+IPv4 header checksum in place, because the DS field is covered by it. A packet that arrives already
+marked Congestion Experienced by an earlier router passes unchanged and is counted as a mark.
+
+</details>
 
 ```show
 title: RED drops a few early, or marks with ECN
@@ -668,7 +710,7 @@ simulate:
   - caption: The average queue passes min, 6,000 bytes. RED drops a few arriving packets at random, so TCP slows down while the queue is still short.
     send:
       - {path: [pc, r1], label: upload, color: "#c92a2a", drop: RED early drop}
-    tables: {"10:3 RED counters": {set: [[pc without ECN, "72", "0", 34 ms]]}}
+    tables: {"10:3 RED counters": {set: [[pc without ECN, "40", "0", 34 ms]]}}
   - caption: pc now asks for ECN in the TCP handshake, so its data carries ECT(0).
     send:
       - {path: [pc, r1], label: "upload ECT(0)", color: "#1c7ed6", pdu: {proto: IPv4 TCP, Source: 192.168.3.10, Destination: 192.168.2.10, Dst port: "5201", ECN: 10 (ECT 0)}}
@@ -676,7 +718,7 @@ simulate:
     send:
       - {path: [r1, r2, server], label: "upload CE", color: "#f08c00", pdu: {proto: IPv4 TCP, Source: 192.168.3.10, Destination: 192.168.2.10, ECN: 11 (CE)}, new: [ECN]}
       - {path: [server, r2, r1, pc], label: ACK ECE, color: "#2b8a3e", at: 1.2, pdu: {proto: TCP, Flags: ACK ECE}}
-    tables: {"10:3 RED counters": {set: [[pc with ECN, "72", "78", 34 ms]]}}
+    tables: {"10:3 RED counters": {set: [[pc with ECN, "40", "79", 34 ms]]}}
   - caption: With fq_codel instead, the ping gets its own flow queue and waits about 23 ms.
     send:
       - {path: [pc, r1, r2, server], label: ping, color: "#2b8a3e"}
@@ -965,6 +1007,10 @@ labctl check qos-queuing-aqm
 
 ## Reference
 
+- [Linux `net/sched/sch_red.c`](https://github.com/torvalds/linux/blob/master/net/sched/sch_red.c): `red_enqueue()` (mark only ECT packets, otherwise drop; `harddrop` above `max`) and `red_dump_stats()` (`marked`, `early`, `pdrop`) (Going deeper: RED's counters)
+- [Linux `include/net/inet_ecn.h`](https://github.com/torvalds/linux/blob/master/include/net/inet_ecn.h): `INET_ECN_xmit()` sets ECT(0); `IP_ECN_set_ce()` sets Congestion Experienced and updates the IPv4 checksum (Going deeper: RED's counters)
+- [RFC 3168 §5](https://www.rfc-editor.org/rfc/rfc3168#section-5): the ECN field codepoints, ECT(0), ECT(1) and CE (Going deeper: RED's counters)
+- [RFC 2474 §3](https://www.rfc-editor.org/rfc/rfc2474#section-3): the DS field and its 6-bit DSCP (Going deeper: RED's counters)
 - [RFC 3246 §2.10, §3](https://www.rfc-editor.org/rfc/rfc3246#section-2.10): EF in a priority queue must be rate-limited (Concepts, Part 3)
 - [RFC 8289](https://www.rfc-editor.org/rfc/rfc8289) and [RFC 8290](https://www.rfc-editor.org/rfc/rfc8290): CoDel's target and interval, fq_codel's flow queues (Concepts)
 - [RFC 3168 §5](https://www.rfc-editor.org/rfc/rfc3168#section-5): ECN codepoints in the IP header (Concepts)

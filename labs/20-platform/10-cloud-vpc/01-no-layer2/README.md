@@ -74,9 +74,10 @@ blackhole 10.20.0.0/16
 10.20.1.20 dev eth2 scope link
 10.20.1.30 dev eth3 scope link
 10.20.255.0/31 dev eth6 proto kernel scope link src 10.20.255.0
+172.20.20.0/24 dev eth0 proto kernel scope link src 172.20.20.15
 ```
 
-`blackhole 10.20.0.0/16` is the VPC's catch-all: an address inside the VPC that no VM holds is dropped, never sent anywhere else.
+`blackhole 10.20.0.0/16` is the VPC's catch-all: an address inside the VPC that no VM holds is dropped, never sent anywhere else. The last line is PYITE's management network on `eth0`, not part of the VPC; its address differs per lab. So does the number after `@if`, the index of the other end of each cable, which changes every time the lab starts.
 
 ```show
 title: app1 asks for app2, and the router answers
@@ -131,7 +132,7 @@ ip neigh
 
 ### What happened
 
-TTL 63, not 64: the ping crossed a router, though both VMs sit in the same `/24`. The neighbour entry for `app2` carries `02:00:00:00:fe:04`, which is `vrouter`'s `eth4`; ping the gateway `10.20.2.1` and its entry will carry the same MAC. `app1` never learned `app2`'s real MAC and never needs to. Every frame `app1` sends goes to one place, the router, which decides by IP address alone.
+TTL 63, not 64 (the times differ on every run): the ping crossed a router, though both VMs sit in the same `/24`. The neighbour entry for `app2` carries `02:00:00:00:fe:04`, which is `vrouter`'s `eth4`; ping the gateway `10.20.2.1` and its entry will carry the same MAC. `app1` never learned `app2`'s real MAC and never needs to. Every frame `app1` sends goes to one place, the router, which decides by IP address alone.
 
 Real clouds hide the router better. Ping uses the Internet Control Message Protocol (ICMP). Google Cloud's documentation says its "virtual gateways do not respond to ICMP traffic or decrement IP TTL headers", so a real VM still sees TTL 64. The mechanism is the same: no shared wire, and an answer to ARP from the provider's software.
 
@@ -215,6 +216,8 @@ curl -s http://10.20.2.50:8080/
 ```text
 server=app2 client=10.20.2.10:41024 xff=-
 ```
+
+The client port, here `41024`, is an ephemeral port that `app1`'s kernel picks for each connection, so yours will differ.
 
 ### What happened
 

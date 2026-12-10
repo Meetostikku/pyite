@@ -43,7 +43,43 @@ That path also shows **augmentation** (RFC 7950 §7.17): the `frr-interface` mod
 
 RFC 7951 (*JSON Encoding of Data Modeled with YANG*) defines the exact mechanical mapping from that YANG tree into JSON. Each container becomes a JSON object (`"state": { ... }`), each list becomes a JSON array of objects (`"ipv4-addrs": [ { "ip": "10.0.1.0", "prefix-length": 31 } ]`) even when it holds a single entry, and each leaf becomes a key-value pair typed by the schema. The first object in a tree, and any node from a different module than its parent, carries a module prefix (`"frr-zebra:zebra"`).
 
-One RFC 7951 rule catches almost every newcomer off guard: 64-bit integers (`int64` and `uint64`, used for high-speed packet and byte counters) are encoded as **JSON strings** such as `"in-packets": "6"` (RFC 7951 §6.1). Standard JavaScript parsers store JSON numbers as Institute of Electrical and Electronics Engineers (IEEE) 754 double-precision floats, which lose exact integer precision above $2^{53} - 1$; quoting 64-bit counters keeps every bit intact across languages. The FRR counters you read in this lab are 16- and 32-bit, so they stay plain numbers.
+One RFC 7951 rule catches almost every newcomer off guard: 64-bit integers (`int64` and `uint64`, used for high-speed packet and byte counters) and `decimal64` values are encoded as **JSON strings** such as `"in-packets": "6"` (RFC 7951 §6.1). Standard JavaScript parsers store JSON numbers as Institute of Electrical and Electronics Engineers (IEEE) 754 double-precision floats, which lose exact integer precision above $2^{53} - 1$; quoting 64-bit counters keeps every bit intact across languages. The FRR counters you read in this lab are 16- and 32-bit, so they stay plain numbers.
+
+<details class="deeper"><summary>Going deeper: from YANG text to JSON, rule by rule</summary>
+
+A YANG module is plain text. A list of addresses, written the way RFC 7950 §7.8 shows lists, looks
+like this (a simplified sketch for teaching, not FRR's own module text):
+
+```text
+list ipv4-addrs {
+  key "ip prefix-length";
+  leaf ip            { type string; }
+  leaf prefix-length { type uint8; }
+}
+```
+
+RFC 7951 then fixes how each piece of an instance is written in JSON, type by type (the leaf names
+in the examples are illustrations, not all from this lab's models):
+
+| YANG | JSON | Example | RFC 7951 |
+|---|---|---|---|
+| `list` | an array of objects, even with one entry | `"ipv4-addrs": [ {"ip": "10.0.1.0", "prefix-length": 31} ]` | §5.4 |
+| `uint32` and smaller integers | a JSON number | `"prefix-length": 31` | §6.1 |
+| `int64`, `uint64`, `decimal64` | a JSON *string* | `"in-packets": "6"` | §6.1 |
+| `enumeration` | a string holding the enum's name | `"oper-status": "up"` | §6.4 |
+| `boolean` | the literal `true` or `false` | `"enabled": true` | §6.3 |
+| `empty` (a flag with no value) | `[null]`, an array holding one null | `"shutdown": [null]` | §6.9 |
+
+The odd `[null]` exists because many languages treat a member whose value is `null` as absent; an
+array with one null survives the round trip (RFC 7951 §6.9).
+
+**Names carry their module, sometimes.** A JSON member name is either simple (`zebra`) or prefixed
+with the name of the module that defines it (`frr-zebra:zebra`). The prefix is required for every
+member of a top-level object, and wherever a node comes from a different module than its parent, as
+when one module **augments** (adds nodes to) another's tree; inside one module the simple form is
+required (RFC 7951 §4). That's the rule behind the `"frr-zebra:zebra"` you'll see in Part 1.
+
+</details>
 
 ```mermaid
 flowchart TD
@@ -329,7 +365,7 @@ Slot Commit-ID               Commit-Record-Time
 | `state.mtu` / `mtu6` | Active Maximum Transmission Unit (MTU) for IPv4 and IPv6 (this lab sets `1500`) |
 | `state.speed` | Link speed in megabits per second, as the kernel reports it |
 | `state.phy-address` | The interface's Media Access Control (MAC) address |
-| `frr-zebra:zebra.state.up-count` / `down-count` | How many times zebra has seen the link come up and go down |
+| `frr-zebra:zebra.state.up-count` / `down-count` | How many times zebra has seen the link come up and go down since it started. Starting the lab's containers already bounces each link a few times, so your counts will differ from the samples here |
 | `frr-zebra:zebra.state.zif-type` | What kind of interface zebra thinks it is (`zif-veth`: a container virtual Ethernet pair) |
 
 <details class="deeper"><summary>Going deeper: defaults, and why mtu shows in operational but not in running</summary>
@@ -569,7 +605,7 @@ ping -c3 -W1 10.0.2.1
 
 ### What happened
 
-Once `r1` committed `no shutdown`, the `enabled` leaf in running became `true` and zebra set the kernel interface up. `operationalStatus: "up"` appears because the far end (`r2`) is up and the virtual cable has carrier; `linkUps` went from `2` to `3`. The address `10.0.2.0/31` added a connected route, so Internet Control Message Protocol (ICMP) pings to `10.0.2.1` now succeed.
+Once `r1` committed `no shutdown`, the `enabled` leaf in running became `true` and zebra set the kernel interface up. `operationalStatus: "up"` appears because the far end (`r2`) is up and the virtual cable has carrier; `linkUps` went up by one (from `2` to `3` in our runs; the starting counts vary per deploy). The address `10.0.2.0/31` added a connected route, so Internet Control Message Protocol (ICMP) pings to `10.0.2.1` now succeed.
 
 Notice the automation pattern: you write to `running` (`enabled`, `ipv4-addrs`), and you verify against live state (operational status, routes, counters). If you had left out the address, the interface would still be `up`, but the ping would fail with `Network unreachable`: a correct commit, a working link, and still no service.
 
@@ -867,6 +903,10 @@ labctl check auto-yang-frr
 4. Why does RFC 8342 keep `intended` separate from `operational` even when no templates are used? Think about a line card that is configured before it is physically plugged in.
 
 ## Reference
+
+- [RFC 7951 §4, §5.4, §6.3, §6.4 and §6.9](https://www.rfc-editor.org/rfc/rfc7951#section-4): module-qualified member names, lists as arrays, booleans, enumerations, `empty` as `[null]` (Concepts fold)
+- [RFC 7950 §7.8](https://www.rfc-editor.org/rfc/rfc7950#section-7.8): the `list` statement and its `key` (Concepts fold)
+- Live output from this lab (FRR 10.4, two deploys, Dec 2026): `up-count`/`down-count` and `linkUps`/`linkDowns` started at different values in each deploy (eth2: 2/6 and 2/3) and each rose by one after Task 2
 
 - [RFC 7950](https://www.rfc-editor.org/rfc/rfc7950): YANG 1.1 `container`, `leaf`, `leaf-list`, `list`, `key`, `augment`, `must`, `config`, `when`, and `leafref` definitions (Concepts, Parts 1–3).
 - [RFC 7951 §6.1](https://www.rfc-editor.org/rfc/rfc7951#section-6.1): JSON encoding of 64-bit integer leaves as strings (Concepts).

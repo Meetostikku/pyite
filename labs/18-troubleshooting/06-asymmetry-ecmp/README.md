@@ -151,7 +151,7 @@ show ip route 192.168.3.0/24
 ```vendors
 ios-xe:
   cmd: show ip route 192.168.3.0 255.255.255.0
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xe/iprouting/command/reference/ios-xe-ip-routing-cr-book/iproute_s.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_pi/command/iri-cr-book/iri-cr-s1.html
 ```
 
 ```on:r1
@@ -167,7 +167,7 @@ junos:
   doc: https://www.juniper.net/documentation/us/en/software/junos/ospf/topics/ref/command/show-ospf-ospf3-neighbor.html
 sros:
   cmd: show router ospf neighbor
-  doc: https://infocenter.nokia.com/public/7750SR160R4A/topic/com.sr.unicast/html/ospf_show_cli.html
+  doc: https://documentation.nokia.com/sr/24-10/7750-sr/cli-books/clear-monitor-show-tools-commands/cmst-n-commands.html#ai9j784lwf
 ```
 
 ```on:r1
@@ -177,7 +177,7 @@ show ip route
 ```vendors
 ios-xe:
   cmd: show ip route
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xe/iprouting/command/reference/ios-xe-ip-routing-cr-book/iproute_s.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_pi/command/iri-cr-book/iri-cr-s1.html
 ```
 
 ## Part 1 — Ticket 1: Some of client's requests to api time out
@@ -186,8 +186,8 @@ ios-xe:
 
 When `r1` hashes flows across `fw1` and `fw2`, any data-plane fault affecting only one transit
 router breaks every new connection that hashes onto that router while leaving the rest completely
-healthy. With two legs that is half on average, but a dozen ephemeral ports rarely split evenly: in
-test runs of this lab between 2 and 4 of the 12 flows failed.
+healthy. With two legs you might expect half, but a dozen ephemeral ports rarely split evenly: in
+test runs of this lab between 2 and 5 of the 12 flows failed, about one in four overall.
 Because each browser refresh or `curl` invocation picks a new ephemeral source port, the symptom
 looks random until you hold the 5-tuple constant and inspect each parallel leg separately.
 
@@ -228,7 +228,7 @@ ip route 192.168.3.0/24` on `r1` still shows both next hops.
 
 Classic UDP `traceroute` varied the destination port on every probe, bouncing between `fw1` and
 `fw2` and hiding which leg was broken. Holding the 5-tuple constant and pairing captures across
-both legs turned a "50% random failure" into a deterministic reproducer that isolated the exact
+both legs turned an apparently random failure into a deterministic reproducer that isolated the exact
 transit router dropping TCP port 80.
 
 ## Part 2 — Ticket 2: corp can ping web, but HTTP hangs
@@ -307,15 +307,17 @@ for i in 1 2 3 4 5 6 7 8; do
 done
 ```
 
-**Predict:** If a router's multipath hash reads only Layer 3 addresses rather than Layer 4 ports,
-why do all 8 flows from `192.168.3.10` to `192.168.1.10` pick the exact same next hop even though
-every flow uses a different TCP source port?
+**Predict:** `r2` has two equal-cost next hops, yet all 8 flows from `192.168.3.10` to
+`192.168.1.10` pick the same one even though every flow uses a different TCP source port. Which
+header fields could a hash be reading for that to happen, and how could you test it without
+sending a packet?
 
-Verify that both equal-cost next hops are present in `r2`'s routing table and kernel FIB, then
-inspect how the kernel's IPv4 multipath hashing is configured on `r2` compared with `r1`.
+Verify that both equal-cost next hops are present in `r2`'s routing table and kernel FIB, then ask
+the kernel which leg each flow takes (`ip route get` with the whole 5-tuple, see **Going deeper**)
+on `r2` and on `r1`, and compare the two routers.
 
-**Task 3.** Configure `r2` so ECMP flows between `api` and `client` spread across both `fw1` and
-`fw2` based on Layer 4 ports.
+**Task 3.** Find why return flows from `api` to `client` all ride one transit router, and fix it so
+flows on different ports spread across both `fw1` and `fw2`.
 
 Verify by re-running **Ticket 3: 8 flows api → client (port sweep)** while capturing on `fw1`
 `eth2` and `fw2` `eth2` to confirm that flows now land on both links.

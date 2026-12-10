@@ -81,10 +81,10 @@ A router originates one Link-LSA per link that has at least one other router on 
 |-------|------|----------------------|
 | Router Priority, Options | 1 + 3 bytes | the interface's priority and the router's option bits |
 | Link-local Interface Address | 16 bytes | `r2`'s `fe80::` address |
-| Number of prefixes | 4 bytes | 0 or 1 |
-| Prefixes | 4 bytes + address words each | `2001:db8:0:2::/127` takes 4 + 16 bytes |
+| Number of prefixes | 4 bytes | `1` from SR Linux's `r2`, `2` from FRR (see below) |
+| Prefixes | 4 bytes + address words each | `2001:db8:0:2::/127` takes 4 + 16 bytes, a `/64` 4 + 8 |
 
-So a Link-LSA is 44 bytes with no prefixes (20-byte header plus 24) and 64 bytes with this lab's /127. On a Local Area Network (LAN) the prefixes matter: the Designated Router (DR) copies them out of every Link-LSA into the LAN's Intra-Area-Prefix-LSA. On a point-to-point link they are informational.
+So a Link-LSA is 44 bytes with no prefixes (20-byte header plus 24). Each prefix adds 4 bytes plus the address rounded up to whole 32-bit words (RFC 5340 A.4.1): 16 bytes for a `/127` or `/128`, 8 for a `/64`. FRR 10.4 lists two prefixes on `r2`–`r3`: the `/127` and its own interface address as a `/128` with the local-address bit (`LA` in FRR's output), which RFC 5340 A.4.1.1 defines as "this prefix is an interface address of the advertising router". `show ipv6 ospf6 database link detail` on `r3` shows `Number of Prefix: 2` and `Length: 84` (20 + 24 + 2 × 20) for an FRR router's Link-LSA on that link, and `Length: 56` for `r3`'s on its `/64` toward `r4`. SR Linux's `r2` lists one, the `/127` without the `/128`: on `r3`, its Link-LSA shows `Number of Prefix: 1` and `Length: 64` (20 + 24 + 20). On a Local Area Network (LAN) the prefixes matter: the Designated Router (DR) copies them out of every Link-LSA into the LAN's Intra-Area-Prefix-LSA. On a point-to-point link they are informational.
 
 The next-hop rule itself (§4.8.2): when SPF reaches a router that shares a link with you, the next hop is the link-local address in that router's Link-LSA for the link. The RFC also allows the source address of the neighbor's Hellos on links where Hellos are exchanged, which is the same address here. On point-to-point links an operator may switch the Link-LSA off (LinkLSASuppression, §3.5), and the Hello source is then the only way.
 
@@ -109,7 +109,7 @@ In `show ipv6 ospf6 database`, FRR groups LSAs by flooding scope (`Area Scoped` 
 OSPFv3 packs handling and scope into the top 3 bits of its 16-bit **LS Type** (`[U][S2][S1][Function Code]`, RFC 5340 Appendix A.4.2.1): `U=1` floods unknown LSAs anyway; `S2 S1` sets scope (`00` = link-local `0x0008`, `01` = area `0x2001`/`0x2002`/`0x2003`/`0x2009`, `10` = AS-wide `0x4005`). Authentication moved out of the common header to IPv6 IPsec (RFC 4552) or the Authentication Trailer (RFC 7166), freeing room for the 8-bit **Instance ID** (lab 3).
 
 **SR Linux vs FRR notes:**
-- **Point-to-point Link-LSA contents:** SR Linux puts only its `fe80::` link-local address in its `Link-LSA` (`0x0008`), while FRR includes both `fe80::` and its global interface address (`2001:db8:0:2::1`). Both interoperate per RFC 5340 §4.4.3.8.
+- **Point-to-point Link-LSA contents:** SR Linux's `Link-LSA` (`0x0008`) carries its `fe80::` link-local address and the link's prefix (`2001:db8:0:2::/127`); FRR's carries its `fe80::` address, the `/127` and also its global interface address as a `/128` with the `LA` bit (`2001:db8:0:2::1/128`). Both interoperate per RFC 5340 §4.4.3.8.
 - **Router-LSA origination with zero neighbors:** On SR Linux 25.10, `r1` does not originate an `ospfv3-router-lsa` until its first transit adjacency comes up.
 
 </details>
@@ -272,4 +272,7 @@ labctl check ospf-ospfv3-link-local
 - [Nokia SR Linux 25.10 OSPF Configuration Guide](https://documentation.nokia.com/srlinux/): `version ospf-v3` and `address-family ipv6-unicast`
 - [FRRouting 10.4 OSPFv3 (`ospf6d`) Documentation](https://docs.frrouting.org/en/latest/ospf6d.html): `show ipv6 ospf6 neighbor` and `show ipv6 ospf6 database`
 - [RFC 5340 §4.4.3.8, §4.8.2, §3.5](https://www.rfc-editor.org/rfc/rfc5340#section-4.8.2): Link-LSA contents, next-hop calculation, LinkLSASuppression
+- [RFC 5340 Appendix A.4.1, A.4.1.1](https://www.rfc-editor.org/rfc/rfc5340#appendix-A.4.1): prefix encoding in 32-bit words; the local-address prefix option (Going deeper: the Link-LSA)
+- `show ipv6 ospf6 database link detail` on `r3` in a run of the FRR version of this lab (December 2026): Link-LSA lengths 84 and 56, two prefixes from FRR (Going deeper: the Link-LSA)
 - [RFC 5340 Appendix A.3.2–A.3.3](https://www.rfc-editor.org/rfc/rfc5340#appendix-A.3.2): Hello and Database Description packet sizes
+- `show ipv6 ospf6 database link detail` on `r3` in a run of this lab after Task 1 (SR Linux `r2`, FRR 10.4.1 `r3`, December 2026): `r2`'s Link-LSA `Length: 64`, `Number of Prefix: 1`, `2001:db8:0:2::/127` (Going deeper: the Link-LSA, Implementation notes)

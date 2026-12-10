@@ -11,7 +11,7 @@ Interior Gateway Protocols (IGPs) such as Open Shortest Path First (OSPF) and In
 to Intermediate System (IS-IS) send multicast packets directly over Internet Protocol (IP) or
 Ethernet and build their own retransmission and sequencing machinery. BGP takes the opposite
 design choice: it runs on top of **Transmission Control Protocol (TCP)** port **179** (Request for
-Comments (RFC) 4271 §1).
+Comments (RFC) 4271 §3).
 
 That choice solves three problems at once. First, TCP handles segmentation, ordering, and
 retransmission, so BGP can send a full Internet table of a million routes without inventing its
@@ -239,6 +239,10 @@ Worked example: r2's `UPDATE` for 203.0.113.0/24 with `ORIGIN` IGP, `AS_PATH` 65
 | `NEXT_HOP` | 7 | flags `0x40`, type 3, length 4, 192.0.2.2 |
 | NLRI | 4 | `18 CB 00 71` |
 | **total** | **47** | |
+
+SR Linux sends these exact flags (a capture of the eBGP fundamentals labs shows `Flags [T]`, `0x40`,
+on all three). FRR always sets the Extended Length bit on `AS_PATH`, so from an FRR router that
+attribute has flags `0x50` and a 2-byte length field, and the same `UPDATE` is 48 bytes.
 
 An `AS_PATH` is a list of **segments**: an `AS_SEQUENCE` is an ordered list of ASes the route
 crossed, and an `AS_SET` (type 1) is an unordered set left behind when a router aggregates routes
@@ -854,6 +858,39 @@ and origin `?` (incomplete), because r2 injects them by redistribution.
 - `bgp-ebgp-fundamentals-export-rib`: building `Adj-RIB-Out` with scoped export policies and observing `UPDATE` packing.
 - `bgp-ebgp-fundamentals-import-rfc8212`: lifting RFC 8212 inbound default-deny and moving routes from `Adj-RIB-In` into `Loc-RIB` and the FIB.
 - `bgp-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
+
+## Reference
+
+- [RFC 4271 §3](https://www.rfc-editor.org/rfc/rfc4271#section-3): BGP uses TCP as its transport and listens on port 179
+- [RFC 4271 §3.2](https://www.rfc-editor.org/rfc/rfc4271#section-3.2): Adj-RIBs-In, Loc-RIB and Adj-RIBs-Out
+- [RFC 4271 §4.1](https://www.rfc-editor.org/rfc/rfc4271#section-4.1): the 19-byte header: Marker, Length (19 to 4096), Type 1–4
+- [RFC 4271 §4.2](https://www.rfc-editor.org/rfc/rfc4271#section-4.2): OPEN fields; Hold Time zero or at least 3 seconds
+- [RFC 4271 §4.3](https://www.rfc-editor.org/rfc/rfc4271#section-4.3): UPDATE layout, attribute flags (Optional, Transitive, Partial, Extended Length), NLRI encoding, AS_PATH segments
+- [RFC 4271 §4.4](https://www.rfc-editor.org/rfc/rfc4271#section-4.4): KEEPALIVE is the header alone; one third of the Hold Time as a reasonable interval
+- [RFC 4271 §4.5](https://www.rfc-editor.org/rfc/rfc4271#section-4.5): NOTIFICATION error codes and subcodes
+- [RFC 4271 §5](https://www.rfc-editor.org/rfc/rfc4271#section-5): the four attribute categories; §5.1.4 MULTI_EXIT_DISC optional non-transitive
+- [RFC 4271 §6.8](https://www.rfc-editor.org/rfc/rfc4271#section-6.8): connection collision detection by BGP Identifier
+- [RFC 4271 §8](https://www.rfc-editor.org/rfc/rfc4271#section-8): the finite state machine and its six states; the 4-minute Hold Timer in OpenSent
+- [RFC 4271 §9.1](https://www.rfc-editor.org/rfc/rfc4271#section-9.1): the Decision Process; §9.1.2 route resolvability and AS loop checks
+- [RFC 4724 §2, §3](https://www.rfc-editor.org/rfc/rfc4724#section-2): the End-of-RIB marker; Graceful Restart capability code 64
+- [RFC 4486 §3, §4](https://www.rfc-editor.org/rfc/rfc4486#section-3): Cease subcodes 1–8
+- [RFC 6608 §3](https://www.rfc-editor.org/rfc/rfc6608#section-3): FSM Error subcodes 1–3
+- [RFC 5492 §4, §5](https://www.rfc-editor.org/rfc/rfc5492#section-4): Capabilities Optional Parameter (type 2); Unsupported Capability subcode
+- [RFC 4760 §3, §4, §8](https://www.rfc-editor.org/rfc/rfc4760#section-3): MP_REACH_NLRI (14) and MP_UNREACH_NLRI (15), optional non-transitive; Multiprotocol capability code 1
+- [RFC 2918](https://www.rfc-editor.org/rfc/rfc2918): Route Refresh capability (code 2) and the ROUTE-REFRESH message (type 5)
+- [RFC 6793](https://www.rfc-editor.org/rfc/rfc6793): four-octet AS numbers, AS_TRANS 23456, capability code 65
+- [RFC 8950 §4](https://www.rfc-editor.org/rfc/rfc8950#section-4): Extended Next Hop Encoding capability (code 5)
+- [RFC 7911](https://www.rfc-editor.org/rfc/rfc7911): Additional Paths capability (code 69)
+- [RFC 8654](https://www.rfc-editor.org/rfc/rfc8654): Extended Messages up to 65,535 bytes
+- [RFC 9072](https://www.rfc-editor.org/rfc/rfc9072): extended Optional Parameters Length
+- [RFC 6286 §2.1, §2.2](https://www.rfc-editor.org/rfc/rfc6286#section-2.1): the BGP Identifier only needs to be unique within an AS
+- [RFC 1997](https://www.rfc-editor.org/rfc/rfc1997), [RFC 4360](https://www.rfc-editor.org/rfc/rfc4360) and [RFC 8092](https://www.rfc-editor.org/rfc/rfc8092): COMMUNITIES (8), EXTENDED_COMMUNITIES (16) and LARGE_COMMUNITY (32), optional transitive
+- [RFC 4456 §8](https://www.rfc-editor.org/rfc/rfc4456#section-8): ORIGINATOR_ID (9) and CLUSTER_LIST (10), optional non-transitive
+- [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212): default eBGP route propagation behaviour without policies
+- [RFC 5082](https://www.rfc-editor.org/rfc/rfc5082): the Generalized TTL Security Mechanism
+- [RFC 2385](https://www.rfc-editor.org/rfc/rfc2385): TCP MD5 signature option
+- [RFC 8203](https://www.rfc-editor.org/rfc/rfc8203): BGP Administrative Shutdown Communication
+- [RFC 904](https://www.rfc-editor.org/rfc/rfc904): Exterior Gateway Protocol formal specification
 - [FRR BGP documentation, `bgp ebgp-requires-policy`](https://docs.frrouting.org/en/latest/bgp.html): RFC 8212 default and the `(Policy)` marker
 - [FRR source, bgpd/bgp_vty.c](https://github.com/FRRouting/frr/blob/master/bgpd/bgp_vty.c): `BGP_EBGP_REQUIRES_POLICY` false before 7.4 and in `datacenter`
 - [SR Linux 25.10 YANG, srl_nokia-bgp.yang](https://github.com/nokia/srlinux-yang-models): `ebgp-default-policy` `import-reject-all`/`export-reject-all` default true
@@ -862,7 +899,7 @@ and origin `?` (incomplete), because r2 injects them by redistribution.
 - [RFC 5925](https://www.rfc-editor.org/rfc/rfc5925): TCP Authentication Option, obsoleting RFC 2385
 - [RFC 7606](https://www.rfc-editor.org/rfc/rfc7606): revised UPDATE error handling (treat-as-withdraw)
 - [FRR BGP documentation, Capability Negotiation and update-groups](https://docs.frrouting.org/en/latest/bgp.html): minimal common capabilities; update groups
-- [FRR source, bgpd/bgp_packet.c, bgp_routemap.c, bgp_attr.c, bgp_vty.h](https://github.com/FRRouting/frr/tree/stable/10.4/bgpd): keepalive = min(configured, hold/3); Bad Peer AS data; inbound policy change via soft-reconfiguration or `ROUTE-REFRESH`; RFC 7606 handling; ConnectRetry 30 s / 10 s per profile
+- [FRR source, bgpd/bgp_packet.c, bgp_routemap.c, bgp_attr.c, bgp_vty.h](https://github.com/FRRouting/frr/tree/stable/10.4/bgpd): keepalive = min(configured, hold/3); Bad Peer AS data; inbound policy change via soft-reconfiguration or `ROUTE-REFRESH`; RFC 7606 handling; ConnectRetry 30 s / 10 s per profile; `AS_PATH` always sent with `BGP_ATTR_FLAG_TRANS | BGP_ATTR_FLAG_EXTLEN` (bgp_attr.c)
 - [SR Linux 25.10 YANG, srl_nokia-bgp.yang](https://github.com/nokia/srlinux-yang-models): keepalive rule, timer defaults (120 s ConnectRetry, 5 s MRAI), treat-as-withdraw counter, preference 170
 - [FRR source, lib/frrdistance.h](https://github.com/FRRouting/frr/blob/stable/10.4/lib/frrdistance.h): eBGP distance 20, iBGP 200
 - [RFC 6286 §2.3](https://www.rfc-editor.org/rfc/rfc6286): equal-identifier collision rule

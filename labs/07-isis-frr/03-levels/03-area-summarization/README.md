@@ -98,6 +98,22 @@ simulate:
 
 **How you build it on FRR 10.4.** FRR 10.4 has no IS-IS `summary-address`, and (as the first lab showed) it does not announce Level 1 prefixes into Level 2 at all. It can announce anything in its routing table that you **redistribute**, though, so you build the summary from the two pieces the rules above call for: the discard route itself (`ip route 192.168.0.0/23 Null0`), redistributed into Level 2 with the inherited metric (`redistribute ipv4 static level-2 metric 20`). In `show` output on `r4`, `show ip route isis` then shows `192.168.0.0/23 [115/40] via 10.0.4.0`, and `show isis database detail` shows each border's metric (`20` in `r2.00-00`, `30` in `r3.00-00`). Summarization only compresses what goes into Level 2: inside Area `49.0001`, `r1`, `r2`, and `r3` still keep the exact `/24` in their Level 1 LSDBs, so local forwarding never loses precision.
 
+**What the summary looks like inside the LSP.** The line `Extended IP Reachability: 192.168.0.0/23 (Metric: 30)` in `r3.00-00` is one entry in a Type-Length-Value (TLV) field of type 135, the Extended Internet Protocol (IP) Reachability TLV (RFC 5305 §4). Each entry is small: a 4-byte metric, one control byte, then only as many prefix bytes as the prefix length needs. A `/23` has 23 significant bits, so it takes 3 bytes (`192.168.0`); a `/32` loopback takes all 4, and a default route `0.0.0.0/0` takes none.
+
+```figure
+type: header
+title: One Extended IP Reachability entry, the summary in r3's Level 2 LSP
+note: "Layout from RFC 5305 §4. Several entries can share one TLV 135."
+fields:
+  - {name: Metric, bits: 32, value: 30, highlight: true, about: "the cost you typed with redistribute ... metric 30"}
+  - {name: Up/Down, short: U/D, bits: 1, value: 0, about: "1 only when a prefix was carried down from Level 2 into Level 1"}
+  - {name: Sub-TLVs present, short: S, bits: 1, about: "1 if sub-TLVs follow the prefix"}
+  - {name: Prefix Length, short: Len, bits: 6, value: 23, highlight: true}
+  - {name: Prefix, bytes: "0-4", value: 192.168.0, about: "only the significant bytes: 3 for a /23"}
+```
+
+Two fields in that entry matter for this series. The **metric** is 32 bits wide, where the original TLV 128 and 130 of RFC 1195 allowed only 0–63; that is why costs like `100` on the `r2–r4` link are possible at all (`wide` metrics). The **up/down bit** is loop protection between levels: a prefix is sent with it at `0` when first injected, and a border that copies a Level 2 prefix *down* into Level 1 sets it to `1`. A border never carries a prefix with the bit set back up into Level 2 (RFC 5305 §4.1), so a route can't circle from Level 2 into an area and back out. Your summary goes up, not down, so its bit stays `0`.
+
 <details class="deeper"><summary>Going deeper: summary metrics, discard routes, and what you must never summarize</summary>
 
 **Which metric a summary gets is a choice.** No RFC fixes it. Nokia Service Router Operating System (SR OS), for one, documents the smallest metric among the more specific routes, and this lab reproduces that by hand. The alternative is a fixed metric that never changes. Each has a cost. "Lowest" means the summary's metric changes
@@ -172,7 +188,7 @@ ios-xe:
   cmd: |
     router isis core
      summary-address 192.168.0.0 255.255.254.0 level-2
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-book/irs_s1.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-cr-book/irs-l1.html
 eos:
   cmd: |
     router isis core
@@ -354,6 +370,7 @@ labctl check isis-levels-area-summarization-frr
 
 ## Reference
 
+- [RFC 5305 §4, §4.1](https://www.rfc-editor.org/rfc/rfc5305#section-4): Extended IP Reachability TLV 135 layout, 32-bit metric, minimal prefix encoding and the up/down bit
 - [RFC 1195 §3.2](https://www.rfc-editor.org/rfc/rfc1195#section-3.2): Hierarchical summarization from Level 1 into Level 2
 - [FRRouting IS-IS documentation](https://docs.frrouting.org/en/latest/isisd.html): `redistribute`, `show isis database detail`
 - [FRRouting static routes](https://docs.frrouting.org/en/latest/static.html): `ip route ... Null0`

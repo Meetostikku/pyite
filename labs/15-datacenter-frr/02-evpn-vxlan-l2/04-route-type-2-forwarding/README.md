@@ -67,6 +67,24 @@ simulate:
 
 If `h1` later migrates live from `leaf1` to `leaf2` while keeping the same MAC address, EVPN resolves ownership deterministically using the **MAC Mobility Extended Community** (RFC 7432 §15). `leaf2` detects that a MAC it previously knew via EVPN has appeared on a local port, increments its mobility sequence number (from `0` to `1`), and advertises a new Route Type 2; `leaf1` sees the higher sequence number, withdraws its older route, and points its bridge table toward `leaf2` without transient loops. FRR shows those numbers in the `Seq #'s` column of `show evpn mac vni 10010`.
 
+The sequence number travels in an 8-byte extended community attached to the Type 2 route. This is the one `leaf2` would attach in the move above:
+
+```figure
+type: header
+title: MAC Mobility extended community, sequence number 1
+note: "Layout from RFC 7432 §7.7; the value is the first move in the card above."
+fields:
+  - {name: Type, bits: 8, value: "0x06", about: "EVPN extended community, transitive"}
+  - {name: Sub-Type, bits: 8, value: "0x00", about: "MAC Mobility"}
+  - {name: Flags, bits: 8, value: 0, about: "lowest bit is Sticky/static: 1 means this MAC may never move"}
+  - {name: Reserved, bits: 8, value: 0}
+  - {name: Sequence Number, bits: 32, value: 1, highlight: true, about: "the higher number wins; the RFC requires handling wraparound"}
+```
+
+The bytes are `06 00 00 00 00 00 00 01`. RFC 7432 §15 sets the rules for the number. A leaf that advertises a MAC for the first time sends **no** MAC Mobility community at all, and a route without one counts as sequence `0`. A leaf that sees on a local port a MAC it had learned through EVPN from a different Ethernet segment advertises it with the received sequence number plus one: here `leaf1`'s route had no community, so `leaf2` sends `1`, and a move back would carry `2`. Every leaf keeps the route with the highest number, and the leaf with the older one withdraws it.
+
+The sticky bit is for MACs an operator configures as static, which must never move. Such a MAC is advertised with the flag set and sequence `0`, and a leaf that has received that route and later learns the same MAC on a local port must alert the operator (RFC 7432 §15.2). The duplicate detection in the next paragraph exists because two hosts misconfigured with the same MAC would otherwise make leaves raise the sequence number back and forth without end.
+
 ```show
 title: MAC Mobility settles a live migration
 text: Simulated. A virtual machine on h1's server moves to the server behind leaf2, keeping its MAC.
@@ -87,7 +105,7 @@ simulate:
     tables: {"Best Type 2 route for the VM's MAC": {del: [10.255.0.11]}}
 ```
 
-Two optional RFC 7432 extensions build directly on Route Type 2 in production fabrics. **ARP suppression** (RFC 7432 §10) uses the optional IP address inside Route Type 2 to populate a proxy-ARP cache on every remote leaf, allowing `leaf1` to answer `h1`'s ARP request for `h2` locally instead of flooding it via Route Type 3 (on Linux, `neigh_suppress on` on the VXLAN bridge port). **MAC duplication detection** (RFC 7432 §15.1) watches for a MAC oscillating across leaves faster than a threshold (for example, 5 moves in 180 seconds) and freezes it to protect the control plane from bridging loops or spoofing attacks (`dup-addr-detection` under `address-family l2vpn evpn` on FRR).
+Two optional RFC 7432 extensions build directly on Route Type 2 in production fabrics. **ARP suppression** (RFC 7432 §10) uses the optional IP address inside Route Type 2 to populate a proxy-ARP cache on every remote leaf, allowing `leaf1` to answer `h1`'s ARP request for `h2` locally instead of flooding it via Route Type 3 (on Linux, `neigh_suppress on` on the VXLAN bridge port). **MAC duplication detection** (RFC 7432 §15.1) watches for a MAC oscillating across leaves faster than a threshold (the RFC's defaults are 5 moves within a 180-second timer, both configurable) and freezes it to protect the control plane from bridging loops or spoofing attacks (`dup-addr-detection` under `address-family l2vpn evpn` on FRR).
 
 ```show
 title: ARP suppression answers locally
@@ -281,7 +299,7 @@ IP 10.255.0.12.48201 > 10.255.0.11.4789: VXLAN, flags [I] (0x08), vni 10010
 IP 192.168.10.20 > 192.168.10.10: ICMP echo reply, id 2690, seq 1, length 64
 ```
 
-`flags [I]` is the VXLAN `I` flag; `48201` is the outer source port, a hash of the inner flow.
+`flags [I]` is the VXLAN `I` flag; `48201` is the outer source port, a hash of the inner flow. Both directions use the same source port because Linux hashes the inner flow symmetrically, with its addresses and ports in a fixed order. If the replies don't show up, capture `leaf1–spine2` too: `leaf2` picks its own uplink by hashing the outer header, and in one of our runs the requests crossed `spine1` while the replies came back through `spine2`.
 
 **Optional: entropy and ECMP.** Run **Multi-flow VXLAN test h1 → h2 (4 flows, 5 s)** while capturing on `leaf1–spine1`: each of the four Transmission Control Protocol (TCP) flows gets its own outer source port, the entropy that spines and hardware VTEPs hash on. You'll also notice that all four flows leave `leaf1` through `eth1`, even though `leaf1` has two equal-cost multi-path (ECMP) routes to `10.255.0.12`. The Linux VXLAN driver looks up the route to each remote VTEP once and caches it, so all of `leaf1`'s tunnel traffic toward one VTEP takes one uplink. Hardware VTEPs hash every packet; a Linux VTEP spreads load only across different remote VTEPs.
 
@@ -351,7 +369,10 @@ labctl check dc-evpn-vxlan-l2-route-type-2-forwarding-frr
 ## Reference
 
 - [RFC 7432 §7.2 & §15](https://www.rfc-editor.org/rfc/rfc7432#section-7.2): EVPN Route Type 2 (MAC/IP Advertisement) and MAC mobility / duplication detection
+- [RFC 7432 §7.7, §15–15.2](https://www.rfc-editor.org/rfc/rfc7432#section-7.7): MAC Mobility extended community layout (type 0x06, sub-type 0x00, sticky flag), sequence-number rules, duplicate detection defaults M = 180 s and N = 5, sticky MACs (Concepts)
 - [RFC 8365 §5.1.3](https://www.rfc-editor.org/rfc/rfc8365#section-5.1.3): VNI encoding in EVPN Route Type 2 for VXLAN
 - [FRR EVPN documentation](https://docs.frrouting.org/en/latest/evpn.html): `show evpn mac`, `extern_learn` entries, and duplicate address detection
 - [RFC 7432 §10](https://www.rfc-editor.org/rfc/rfc7432#section-10): BGP MPLS-Based Ethernet VPN
 - [RFC 7432 §15.1](https://www.rfc-editor.org/rfc/rfc7432#section-15.1): BGP MPLS-Based Ethernet VPN
+- [Linux `net/core/flow_dissector.c`, `__flow_hash_consistentify()`](https://github.com/torvalds/linux/blob/master/net/core/flow_dissector.c): orders addresses and ports before hashing, so a flow and its reply get the same hash (and the same VXLAN source port)
+- Live capture from this lab (Dec 2026, FRR 10.4): VXLAN on `leaf1:eth1` and `leaf1:eth2` during **Ping h1 → h2**

@@ -144,7 +144,7 @@ ios-xe:
     router bgp 65000
      address-family ipv4 unicast
       neighbor RR next-hop-self
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/configuration/xe-16-9/irg-xe-16-9-book/irg-neighbor-options.html
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-neighbor-0.html
 ```
 
 Check `172.16.1.1/32` on both `rr1` and `pe3`:

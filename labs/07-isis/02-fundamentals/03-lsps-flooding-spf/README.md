@@ -110,11 +110,11 @@ simulate:
   - caption: r3's copy reaches r1 a moment later. It has the same sequence number, so it is the same LSP. r1 acknowledges it and floods it nowhere, and r1 doesn't send it on to r3, which already has it. The flood dies out instead of circling the ring.
     send: [{from: r1, to: r3, label: PSNP ack, color: "#1c7ed6", pdu: {proto: "IS-IS L2 PSNP", "Source ID": "0000.0000.0001.00", Purpose: "acknowledge"}}]
     tables: {"Copy of r4.00-00": {set: [[r1, "1", "same: ack, stop"]]}}
-  - caption: Every 10 s each router also sends a CSNP on every point-to-point link. Here r1's list matches r3's LSDB, so nothing needs requesting. If a frame had been lost, this is where it would be noticed.
+  - caption: "Every few seconds each router also sends a CSNP on every point-to-point link (the interval is 10 s, but both vendors send early: 7.5–9.9 s apart on SR Linux, 9 s on FRR, in our captures). Here r1's list matches r3's LSDB, so nothing needs requesting. If a frame had been lost, this is where it would be noticed."
     send: [{from: r1, to: r3, label: "CSNP: r1..r4", color: "#1c7ed6", pdu: {proto: "IS-IS L2 CSNP", "Source ID": "0000.0000.0001.00", Entries: "r1..r4"}}]
 ```
 
-As a safety net against silently dropped frames, both vendors also exchange a **Complete Sequence Numbers PDU (CSNP)** — a full table of contents of their LSDB — every `10 s` on point-to-point links; any router that spots a missing or newer entry requests it via PSNP.
+As a safety net against silently dropped frames, both vendors also exchange a **Complete Sequence Numbers PDU (CSNP)** — a full table of contents of their LSDB — on point-to-point links, with a configured interval of `10 s` on both. Both send a little early: in a 65-second capture SR Linux's CSNPs on `r1–r3` came 7.5–9.9 s apart (the timer is jittered), and FRR's on `r2–r4` exactly 9 s apart; any router that spots a missing or newer entry requests it via PSNP.
 
 **SPF and vendor defaults.** Every router runs Dijkstra's SPF over the exact same four-LSP database, yet two vendor defaults produce different routing tables. SR Linux advertises its passive loopback (`system0.0`) at metric `0` and defaults to `max-ecmp-paths 1`, whereas FRR advertises `lo` at metric `10` and installs all Equal-Cost Multi-Path (ECMP) next hops automatically. Across two hops of metric `10`, `r1 → r4` totals `10 + 10 + 10 = 30` (one path on SR Linux), while `r4 → r1` totals `10 + 10 + 0 = 20` (two ECMP paths on FRR).
 
@@ -206,7 +206,7 @@ Vendor defaults you will observe in this lab:
 | **Equal-Cost Multi-Path (ECMP) default** | `max-ecmp-paths 1` | Installs all equal-cost paths automatically |
 | **Route preference / Administrative Distance (AD)** | `18` (L2 internal), `165` (L2 external) | `115` in the Routing Information Base (RIB) |
 | **NLPID TLV 129** | Advertises IPv4 and IPv6 by default | Advertises IPv4 only until `ipv6 router isis` is configured |
-| **Periodic CSNP on P2P (Point-to-Point)** | Enabled (`enable-csnp-on-p2p-links true`, every `10 s`) | Enabled (`csnp-interval 10`, every `10 s`) |
+| **Periodic CSNP on P2P (Point-to-Point)** | Enabled (`enable-csnp-on-p2p-links true`, `csnp-interval 10`; sent 7.5–9.9 s apart in our capture) | Enabled (`csnp-interval 10`; sent 9 s apart in our capture) |
 
 </details>
 
@@ -280,7 +280,7 @@ show ip route isis
 ```vendors
 ios-xe:
   cmd: show isis database detail
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-book/irs_s1.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-cr-book/irs-l1.html
 junos:
   cmd: show isis database detail
   doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-isis-database.html
@@ -378,10 +378,11 @@ Then continue with **Next lab ▶**.
 ## Further consideration
 
 1. Every router in the diamond holds the exact same four LSPs, yet `r1` and `r4` compute different total metrics (`30` vs `20`) and different next-hop counts (`1` vs `2`). When would those vendor default differences cause a real operational surprise?
-2. International Organization for Standardization (ISO) 10589 only requires an initial CSNP when a point-to-point link comes up, yet both SR Linux and FRR send periodic CSNPs every `10 s` by default. What failure mode does periodic CSNP exchange catch that PSNP acknowledgments alone might miss?
+2. International Organization for Standardization (ISO) 10589 only requires an initial CSNP when a point-to-point link comes up, yet both SR Linux and FRR send periodic CSNPs about every `10 s` by default. What failure mode does periodic CSNP exchange catch that PSNP acknowledgments alone might miss?
 
 ## Reference
 
+- Live captures from this lab (SR Linux 25.10.1, FRR 10.4.1, Dec 9 2026): CSNPs on `r1:e1-2` for 65 s and on `r2:eth2` for 45 s; SR Linux `info from state` shows `csnp-interval 10`, `lsp-lifetime 1200`, route preference `internal 18` / `external 165`
 - [RFC 1195 §5](https://www.rfc-editor.org/rfc/rfc1195#section-5): Area Addresses (TLV 1), Protocols Supported (TLV 129), and IPv4 Interface Address (TLV 132)
 - [RFC 5301 §3](https://www.rfc-editor.org/rfc/rfc5301#section-3): Dynamic Hostname TLV 137
 - [RFC 5305 §3–§4](https://www.rfc-editor.org/rfc/rfc5305#section-3): Extended IS Reachability (TLV 22) and Extended IP Reachability (TLV 135)

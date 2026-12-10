@@ -130,6 +130,34 @@ Note where the cost is added: on the **receiving** port, as the BPDU comes in. A
 its own root path cost, and each neighbour adds the cost of the port it heard it on. That's why
 Task 1 changes a port on `sw3`, not on `sw1`: costs only matter on the side that receives.
 
+Here is the BPDU `sw3`'s eth2 hears from `sw2`, as the Linux bridge builds it: 35 bytes, carried in
+an 802.2 Logical Link Control (LLC) frame to the spanning-tree multicast address
+(`br_send_config_bpdu()` in the kernel's `net/bridge/br_stp_bpdu.c`):
+
+```figure
+type: header
+title: The Configuration BPDU sw2 sends to sw3 on their shared link
+note: "Byte layout from the Linux bridge's br_send_config_bpdu(), which follows IEEE 802.1D-1998."
+fields:
+  - {name: Protocol Identifier, short: Protocol ID, bits: 16, value: 0}
+  - {name: Protocol Version, short: Version, bits: 8, value: 0, about: "classic 802.1D"}
+  - {name: BPDU Type, short: Type, bits: 8, value: "0x00 (Configuration)", about: "0x80 would be a Topology Change Notification"}
+  - {name: Flags, bits: 8, about: "0x01 topology change, 0x80 topology change acknowledgement"}
+  - {name: Root Bridge ID, short: Root ID, bytes: 8, value: "1000.…0b03", about: "2-byte priority, then the root's MAC address"}
+  - {name: Root Path Cost, bits: 32, value: 2, highlight: true, about: "sw2's own cost to the root; sw3 adds eth2's cost on arrival"}
+  - {name: Bridge ID, bytes: 8, value: "2000.…0b02", about: "the sender, sw2"}
+  - {name: Port ID, bits: 16, value: "80xx", about: "1-byte port priority, then the port number"}
+  - {name: Message Age, bits: 16, about: "how old the root's information is"}
+  - {name: Max Age, bits: 16, value: "5120 (20 s)", about: "timers count 1/256 of a second"}
+  - {name: Hello Time, bits: 16, value: "512 (2 s)"}
+  - {name: Forward Delay, bits: 16, value: "3840 (15 s)"}
+```
+
+The Root Path Cost field is 4 bytes, but the classic Linux bridge only accepts port costs from 1 to
+65,535 (`BR_MIN_PATH_COST` and `BR_MAX_PATH_COST` in `net/bridge/br_private_stp.h`). The timers are
+counted in 1/256 s on the wire (`STP_HZ` 256), and the values shown are the kernel's defaults of
+20, 2 and 15 seconds (`br_dev_setup()` in `net/bridge/br_device.c`).
+
 </details>
 
 **Predict.** Give `sw3` eth1 the cost of a 100 Mbit/s link, 19. Which port becomes `sw3`'s root
@@ -444,6 +472,10 @@ labctl check switching-spanning-tree-costs
    large network, and what does RSTP do instead?
 
 ## Reference
+
+- [Linux `net/bridge/br_stp_bpdu.c`, `br_send_config_bpdu()`](https://github.com/torvalds/linux/blob/master/net/bridge/br_stp_bpdu.c): the 35-byte Configuration BPDU, flags, timers in 1/256 s (`STP_HZ`) (Going deeper: priority vectors)
+- [Linux `net/bridge/br_private_stp.h`](https://github.com/torvalds/linux/blob/master/net/bridge/br_private_stp.h): BPDU types 0 and 0x80, port cost range 1–65,535 (Going deeper: priority vectors)
+- [Linux `net/bridge/br_device.c`, `br_dev_setup()`](https://github.com/torvalds/linux/blob/master/net/bridge/br_device.c): default max age 20 s, hello 2 s, forward delay 15 s (Going deeper: priority vectors)
 
 - [IEEE 802.1D-2004](https://standards.ieee.org/ieee/802.1D/3387/): port roles, path cost, and
   RSTP (§17)

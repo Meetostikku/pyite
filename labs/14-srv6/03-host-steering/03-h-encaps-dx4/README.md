@@ -18,7 +18,14 @@ The previous lab used `H.Encaps` (`Next Header = 41`) and `End.DT6` to tunnel un
 
 ### Carrying IPv4 across an IPv6-only core
 
-Running a single-stack IPv6 backbone removes dual-stack routing state and Multiprotocol Label Switching (MPLS) from every core router, while edge gateways still carry legacy IPv4 customer traffic. **`H.Encaps`** (Request for Comments, RFC 8986 §5.1) works identically for IPv4 payloads: when `app1`'s packet (`192.168.1.10 → 192.168.2.10`) arrives at `h1`, Linux matches the IPv4 route `192.168.2.0/24 encap seg6 mode encap`, decrements the inner IPv4 Time to Live (TTL) by 1, and wraps the untouched IPv4 packet inside a 40-byte outer IPv6 header plus a Segment Routing Header (SRH) with **`SRH Next Header = 4`** (IPv4-in-IPv6, RFC 2473).
+Running a single-stack IPv6 backbone removes dual-stack routing state and Multiprotocol Label Switching (MPLS) from every core router, while edge gateways still carry legacy IPv4 customer traffic. **`H.Encaps`** (Request for Comments, RFC 8986 §5.1) works identically for IPv4 payloads: when `app1`'s packet (`192.168.1.10 → 192.168.2.10`) arrives at `h1`, Linux matches the IPv4 route `192.168.2.0/24 encap seg6 mode encap` and wraps the untouched IPv4 packet inside a 40-byte outer IPv6 header plus a Segment Routing Header (SRH) with **`SRH Next Header = 4`** (IPv4-in-IPv6, RFC 2473).
+
+One thing differs from the IPv6 case: the outer Hop Limit. For an IPv6 packet Linux copies the inner
+Hop Limit; for IPv4 it takes the IPv6 default for the route, 64 here (`ip6_dst_hoplimit()` in
+`net/ipv6/seg6_iptunnel.c`). We pinged from `app1` with `-t 40` and captured every link: the inner
+Time to Live (TTL) read 40 inside the tunnel all the way to `h2`, while the outer Hop Limit read 63 on `h1–r1`
+(`h1`'s own forwarding took one off), then 62, 61 and 60. `h2` forwarded the decapsulated packet to
+`app2` with TTL 39.
 
 ```mermaid
 block-beta
@@ -154,7 +161,7 @@ ios-xr:
   cmd: |
     # Show locally allocated SRv6 service SIDs (such as End.DT4/End.DX4):
     show segment-routing srv6 sid
-  doc: https://www.cisco.com/c/en/us/td/docs/routers/iosxr/cisco8000/segment-routing/b-sr-v6-config-guide-cisco8000.html
+  doc: https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/segment-routing-v6/srv6-config-guide-cisco8000.html
 ```
 
 ```bash on:h2
@@ -186,7 +193,27 @@ eth2 Out IP6 2001:db8:1::10 > fc00:0:20::d4: RT6 (len=4, type=4, segleft=0, last
 
 `h1` matched `192.168.2.0/24` in its IPv4 FIB (`encap seg6 mode encap`), wrapped `192.168.1.10 → 192.168.2.10` inside an outer IPv6 header (`src = 2001:db8:1::10`, `dst = fc00:0:3::`) plus an SRH (`Next Header = 4`, IPv4), and sent it into the IPv6-only core.
 
-`r3` decremented `segleft` `1 → 0` and rewrote the destination address to `fc00:0:20::d4`; `r4` delivered it to `h2`; and `h2`'s `End.DX4` stripped the outer 80 bytes (40-byte IPv6 + 40-byte SRH) and handed the raw IPv4 packet straight to `192.168.2.10` out `eth2`. Return replies followed the north path via `r2` (`fc00:0:2::`) to `h1`'s `End.DX4` SID `fc00:0:10::d4`, which is why `r2` saw only Echo Replies while `show ip route` still listed nothing but the management network on `eth0`.
+`r3` decremented `segleft` `1 → 0` and rewrote the destination address to `fc00:0:20::d4`; `r4` delivered it to `h2`; and `h2`'s `End.DX4` stripped the outer 80 bytes (40-byte IPv6 + 40-byte SRH) and handed the raw IPv4 packet straight to `192.168.2.10` out `eth2`.
+
+The IPv4 Time to Live (TTL) tells the same story as the Hop Limit in the IPv6 tunnel of the last lab. `app1` sends `ttl 64`; inside the tunnel, captured on `r3` with `tcpdump -v`, the inner header still says `ttl 64`, because Linux on `h1` encapsulates without decrementing it, although RFC 8986 §5.1 lists that decrement as a headend step; `app2` receives `ttl 63`, the one decrement `h2` makes when `End.DX4` forwards the inner packet. The core routers only ever decrement the outer IPv6 Hop Limit.
+
+```figure
+type: stack
+title: app1's IPv4 ping to app2, hop by hop through the SRv6 tunnel
+note: "Encapsulation from RFC 8986 §5.1 and §4.5; values from a capture in this lab."
+layers:
+  - {name: Outer IPv6, bytes: 40, group: added by h1}
+  - {name: SRH, bytes: 40, group: added by h1, about: "8 fixed bytes plus two 16-byte SIDs; Next Header 4"}
+  - {name: Inner IPv4, bytes: 20, group: app1's packet}
+  - {name: ICMP echo, bytes: 64, group: app1's packet}
+hops:
+  - {at: "app1 → h1", values: {Inner IPv4: "ttl 64"}, drop: [Outer IPv6, SRH]}
+  - {at: "h1 → r1 → r3", values: {Outer IPv6: "dst fc00:0:3::", SRH: "SL 1", Inner IPv4: "ttl 64"}}
+  - {at: "r3 → r4 → h2", values: {Outer IPv6: "dst fc00:0:20::d4", SRH: "SL 0", Inner IPv4: "ttl 64"}}
+  - {at: "h2 → app2", values: {Inner IPv4: "ttl 63"}, drop: [Outer IPv6, SRH]}
+```
+
+Return replies followed the north path via `r2` (`fc00:0:2::`) to `h1`'s `End.DX4` SID `fc00:0:10::d4`, which is why `r2` saw only Echo Replies while `show ip route` still listed nothing but the management network on `eth0`.
 
 Step through both directions of the IPv4 ping, each steered by its own policy.
 
@@ -283,3 +310,4 @@ labctl check srv6-host-steering-h-encaps-dx4
 - [RFC 8986 §4.5, §4.7, §5.1](https://www.rfc-editor.org/rfc/rfc8986#section-4.5): `End.DX4`, `End.DT4`, and `H.Encaps` behaviors
 - [Linux Kernel SRv6 Documentation](https://docs.kernel.org/networking/seg6-sysctl.html): `seg6local action End.DX4`
 - [Linux net/ipv6/seg6_local.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv6/seg6_local.c): `input_action_end_dx4_finish` routes on `nh4` (Going deeper)
+- [Linux net/ipv6/seg6_iptunnel.c (v6.8)](https://github.com/torvalds/linux/blob/v6.8/net/ipv6/seg6_iptunnel.c): `seg6_do_srh_encap()` copies the inner Hop Limit into the outer header (IPv6) or uses `ip6_dst_hoplimit()` (IPv4); `seg6_input()` encapsulates before forwarding

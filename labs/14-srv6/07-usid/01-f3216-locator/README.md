@@ -195,7 +195,7 @@ ios-xr:
       locator MAIN
        micro-segment behavior unode psp-usd
        prefix fc00:0:1::/48
-  doc: https://www.cisco.com/c/en/us/td/docs/routers/iosxr/cisco8000/segment-routing/b-sr-v6-config-guide-cisco8000.html
+  doc: https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/segment-routing-v6/srv6-config-guide-cisco8000.html
 ```
 
 Apply the mirror image on `r2`, `r3`, `r4`, and `r5`, substituting each router's number (`2`, `3`, `4`, `5`) in `source-address` and `prefix`:

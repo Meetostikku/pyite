@@ -179,6 +179,30 @@ simulate:
 
 `edge1` stamped `LOCAL_PREF = 200` on `198.51.100.0/24` and sent it over iBGP to `edge2`. Because `LOCAL_PREF` (Step 1) outranks `eBGP > iBGP` (Step 6), `edge2` abandoned its direct link to `isp2` and forwarded `198.51.100.0/24` across the internal link to `edge1`.
 
+On the wire, the change is one 7-byte path attribute in the iBGP `UPDATE` that `edge1` sends to
+`edge2` for `198.51.100.0/24` (RFC 4271 §4.3):
+
+```figure
+type: header
+title: The LOCAL_PREF attribute edge1 sends to edge2 for 198.51.100.0/24 after Task 1
+note: "Path attribute layout from RFC 4271 §4.3; LOCAL_PREF from §5.1.5."
+fields:
+  - {name: Optional, short: O, bits: 1, value: 0, about: "well-known: every BGP speaker understands it"}
+  - {name: Transitive, short: T, bits: 1, value: 1, about: "always 1 for a well-known attribute"}
+  - {name: Partial, short: P, bits: 1, value: 0}
+  - {name: Extended Length, short: E, bits: 1, value: 0, about: "the length fits in one byte"}
+  - {name: Unused flags, short: Unused, bits: 4, value: 0}
+  - {name: Attribute Type Code, short: Type, bits: 8, value: "5 (LOCAL_PREF)"}
+  - {name: Attribute Length, short: Length, bits: 8, value: 4}
+  - {name: Value, bits: 32, value: 200, highlight: true, about: "an unsigned 32-bit number: higher is preferred"}
+```
+
+The flags byte is `0x40` and the whole attribute is `40 05 04 00 00 00 c8`. Two rules in RFC 4271
+§5.1.5 keep it inside the AS: a speaker includes `LOCAL_PREF` in every `UPDATE` to an internal peer,
+and must not send it to an external peer; if one arrives from an external peer anyway, the receiver
+ignores it (confederations, RFC 3065, are the exception). That's why `isp2`'s route on `edge2` shows
+the default `100`: `edge2` assigned it on import, it didn't come from `isp2`.
+
 ```show
 title: One LOCAL_PREF on edge1 moves edge2's exit
 text: Simulated, in the order Task 1 produced it.
@@ -327,6 +351,8 @@ labctl check bgp-best-path-decision-localpref
 2. By default, Step 7 (lowest IGP cost to `NEXT_HOP`) implements **hot-potato routing**. When does a transit ISP override hot-potato with `LOCAL_PREF` instead?
 
 ## Reference
+
+- [RFC 4271 §4.3 and §5.1.5](https://www.rfc-editor.org/rfc/rfc4271#section-5.1.5): path attribute flags and layout; LOCAL_PREF type 5, sent to internal peers only and ignored from external ones (What happened)
 
 - [L. Gao and J. Rexford, Stable Internet Routing Without Global Coordination, IEEE/ACM ToN 2001](https://www.cs.princeton.edu/~jrex/papers/ton01-stable.pdf): customer > peer > provider preference
 - [RFC 4271 §5.1.5 & §9.1](https://www.rfc-editor.org/rfc/rfc4271#section-9.1): `LOCAL_PREF` and the BGP Decision Process

@@ -2,7 +2,7 @@ title: Client connectivity troubleshooting
 aliases: [basics-05-troubleshooting]   # ids before ADR-0013; saved progress and links still work
 level: foundation
 duration: 60
-tags: [troubleshooting, ipv4, dhcp, dns, gateway, mask, srlinux]
+tags: [troubleshooting, ipv4, srlinux]
 summary: Work four helpdesk tickets on a small office network, from "no network" to "the intranet won't open".
 objectives:
   - Work from a user's symptom to its cause, one layer at a time

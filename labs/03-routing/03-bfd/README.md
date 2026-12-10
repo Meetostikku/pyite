@@ -231,13 +231,13 @@ ios-xe:
      bfd interval 100 min_rx 100 multiplier 3
     ip route static bfd GigabitEthernet0/1 10.0.1.0
     ip route 192.168.1.0 255.255.255.0 GigabitEthernet0/1 10.0.1.0
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bfd/configuration/15-e/irb-bfd-15-e-book/irb-bfd-static-route.html
+  doc: https://www.cisco.com/en/US/docs/ios-xml/ios/iproute_bfd/configuration/15-e/irbfd-bfd-static-route-supp.html
 junos:
   cmd: |
     set routing-options static route 192.168.1.0/24 next-hop 10.0.1.0
     set routing-options static route 192.168.1.0/24 bfd-liveness-detection minimum-interval 100
     set routing-options static route 192.168.1.0/24 bfd-liveness-detection multiplier 3
-  doc: https://www.juniper.net/documentation/us/en/software/junos/static-routing/topics/ref/statement/bfd-liveness-detection-routing-options-static-route.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/bfd-liveness-detection-edit-routing-options.html
 ```
 
 Verify the BFD session on both `r1` and `r2`:
@@ -253,7 +253,7 @@ show bfd peers
 ```vendors
 ios-xe:
   cmd: show bfd neighbors details
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bfd/configuration/15-e/irb-bfd-15-e-book/irb-bfd-static-route.html
+  doc: https://www.cisco.com/en/US/docs/ios-xml/ios/iproute_bfd/configuration/15-e/irbfd-bfd-static-route-supp.html
 ```
 
 Open **Capture** on `r1–r2` with the **BFD** preset (`udp port 3784`). You will see steady BFD Control packets with `State: Up (3)` and `TTL: 255`.
@@ -515,7 +515,7 @@ ios-xe:
   cmd: |
     show bfd neighbors
     show ip route 192.168.1.0
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bfd/configuration/15-e/irb-bfd-15-e-book/irb-bfd-static-route.html
+  doc: https://www.cisco.com/en/US/docs/ios-xml/ios/iproute_bfd/configuration/15-e/irbfd-bfd-static-route-supp.html
 junos:
   cmd: show route 192.168.1.0/24
   doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route.html

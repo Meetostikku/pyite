@@ -219,7 +219,7 @@ And the signs of trouble:
 | ARP requests for a far address | the mask is too short, so the PC thinks a far host is near |
 | `dig` says `status: NXDOMAIN` | the name doesn't exist on the DNS server |
 | `dig` says `NOERROR`, but with the wrong address | DNS is answering, with a wrong record |
-| `dig` says `connection timed out` | the PC can't reach its DNS server at all |
+| `dig` says `communications error to … timed out`, then `no servers could be reached` | the PC can't reach its DNS server at all |
 
 Change one thing at a time, then test again from the user's PC. Fix the cause, not the symptom: a
 user's PC with a hand-typed address isn't a fix for broken DHCP.
@@ -331,7 +331,8 @@ wrong, on which device, and how you'd stop it happening again.
 - `pc1`'s lease and the static settings on `pc2` and `pc3` are lost if the lab restarts. That's
   fine here: the checks look at the running state.
 - dnsmasq is both the DHCP server and the DNS server on `srv`, so one log shows both: DHCP lines
-  start with `dnsmasq-dhcp`, and DNS lines show `query[A]` and `reply`.
+  start with `dnsmasq-dhcp`, and DNS lines show `query[A]` and the answer. For a name in dnsmasq's
+  own config, the answer line reads `config <name> is <address>`.
 - The DHCP relay is dnsmasq too, on its own box, because FRR has no DHCP relay and this lab's FRR
   image carries no relay program. On most networks the router itself is the relay (Cisco
   `ip helper-address`); `basics-dhcp-frr` Part 2 explains both.
@@ -347,12 +348,14 @@ labctl check basics-troubleshooting-frr
 
 ## Further consideration
 
-1. Two of these tickets came from settings typed by hand. What would you change about how this
-   office sets up PCs so that neither can happen again?
+1. For each ticket, write down where the fault actually was and whether a person or a process put
+   it there. What would you change about how this office sets up PCs so the same kind of ticket
+   can't come back?
 2. Ticket 4 looked like a web server problem to the users. What single test tells you, in seconds,
-   whether a "website down" ticket is a DNS problem?
-3. The relay's log told you something the DHCP server's log couldn't. What does each one see,
-   and what would you monitor to catch ticket 1 before a user noticed?
+   whether a "website down" ticket is about the server itself or about something the client relies
+   on to reach it?
+3. For ticket 1, which device along the path gave you the evidence, and which devices saw nothing
+   at all? What would you monitor to catch the same ticket before a user noticed?
 4. Write the five commands you'd run, in order, for any "my PC has no network" ticket.
 
 ## Reference

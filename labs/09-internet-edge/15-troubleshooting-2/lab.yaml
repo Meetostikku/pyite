@@ -2,7 +2,7 @@ title: Internet edge troubleshooting 2
 aliases: [inet-12-troubleshooting-2]   # ids before ADR-0013; saved progress and links still work
 level: expert
 duration: 90
-tags: [bgp, multihoming, local-preference, communities, urpf, rtbh, ipv6, troubleshooting, frr]
+tags: [bgp, internet-edge, troubleshooting, frr]
 summary: Work four tickets on an ISP edge router with two upstreams, a multihomed customer, an attack in progress and IPv6.
 objectives:
   - Work from a ticket's symptom to its cause with BGP paths, communities, kernel settings and captures
@@ -139,25 +139,25 @@ ipam:
       - {ip: "3fff:3::1", node: up2, iface: lo}
 
 checks:
-  - name: "Task 1: traffic from up2's network reaches you through up1, and up2 still has your route as a backup"
+  - name: "Ticket 1: traffic from up2's network reaches you through up1, and up2 still has your route as a backup"
     node: up2
     cmd: show bgp ipv4 unicast 203.0.113.0/24 json
     jq: '([.paths[]? | select(.bestpath.overall == true) | .peer.peerId] == ["10.0.4.0"]) and ([.paths[]? | .peer.peerId] | index("10.0.2.0") != null)'
     equals: "true"
     hint: Run "show bgp ipv4 unicast 203.0.113.0/24" on up2 and read every attribute of both paths, top to bottom, the way up2 compares them.
-  - name: "Task 2: cust's new site (198.18.1.10) reaches web"
+  - name: "Ticket 2: cust's new site (198.18.1.10) reaches web"
     node: office
     via: sh
     cmd: curl -s -m 3 --interface 198.18.1.10 http://203.0.113.10/
     contains: hello from web
     hint: Follow one request from the new site. Capture on edge's link to cust; does the request arrive, and does edge forward it or answer it?
-  - name: "Task 3: up1 drops traffic to the attacked address 203.0.113.66 before it reaches your link"
+  - name: "Ticket 3: up1 drops traffic to the attacked address 203.0.113.66 before it reaches your link"
     node: up1
     cmd: show ip route 203.0.113.66 json
     jq: '[.[][]? | select(.selected and .prefix == "203.0.113.66/32") | .nexthops[] | select(.fib) | .blackhole == true] | any'
     equals: "true"
     hint: Compare what edge thinks it sends up1 for 203.0.113.66/32 with what up1 actually receives, attribute by attribute.
-  - name: "Task 4: web reaches far over IPv6 (2001:db8:f:1::10)"
+  - name: "Ticket 4: web reaches far over IPv6 (2001:db8:f:1::10)"
     node: web
     via: sh
     cmd: ping -6 -c3 -W1 2001:db8:f:1::10

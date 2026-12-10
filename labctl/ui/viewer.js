@@ -9,6 +9,8 @@ const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const SVGNS = "http://www.w3.org/2000/svg";
+// a node's label without its own name ("pc3 · Sales" next to "pc3"), as on the lab page (app.js, #342)
+const labelRest = (id, label) => { const s = String(label ?? ""); return s === id ? "" : s.startsWith(id + " · ") ? s.slice(id.length + 3) : s; };
 const store = {
   get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
   set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
@@ -186,7 +188,7 @@ function drawMap() {
     if (closedHolder(id) || !n.pos) continue;
     const up = !V.startup || !V.startup.topo_up || V.startup.nodes_up.includes(id);
     const lost = V.faults.find(f => f.kind === "node" && f.target === id);
-    const G = el("g", {class: `nd ${n.kind === "host" ? "host" : "frr"} ${onPath.has(id) ? "onpath" : ""} ${up ? "" : "down"} ${small ? "small" : ""} ${lost ? "lost " + lost.mode : ""}`, "data-n": id}, gNodes);
+    const G = el("g", {class: `nd ${n.kind === "host" ? "host" : n.kind === "srl" ? "srl" : "frr"} ${onPath.has(id) ? "onpath" : ""} ${up ? "" : "down"} ${small ? "small" : ""} ${lost ? "lost " + lost.mode : ""}`, "data-n": id}, gNodes);
     el("circle", {cx: n.pos[0], cy: n.pos[1], r: n.kind === "host" ? 9 : 11}, G);
     const t = el("text", {x: n.pos[0], y: n.pos[1] + 24, "text-anchor": "middle"}, G);
     t.textContent = shortName(id);
@@ -364,7 +366,7 @@ function tip(e) {
   if (n) {
     const id = n.dataset.n, d = V.nodes[id];
     const sess = V.startup && V.startup.bgp[id];
-    t.innerHTML = `<b>${esc(id)}</b>${d.label ? ` · ${esc(d.label)}` : ""}${sess ? `<br><span class="muted">BGP ${sess[0]}/${sess[1]} sessions up</span>` : ""}`;
+    t.innerHTML = `<b>${esc(id)}</b>${labelRest(id, d.label) ? ` · ${esc(labelRest(id, d.label))}` : ""}${sess ? `<br><span class="muted">BGP ${sess[0]}/${sess[1]} sessions up</span>` : ""}`;
   } else {
     const G = V.gById[g.dataset.g], st = V.boxState[G.id];
     t.innerHTML = `<b>${esc(G.title)}</b><br><span class="muted">${{ready: "ready: its checks pass", prog: "starting: not every check passes yet", off: "not started"}[st || "off"]} · click the title to ${V.open[G.id] ? "close" : "open"}</span>`;
@@ -982,7 +984,7 @@ function renderHop() {
   const html = `<div><div class="hh">The packet at ${esc(h.at)}</div>
       <div class="insp"><div class="col"><h5>Arrived${h.in ? ` on ${esc(h.in)}` : ""}</h5>${arrived}</div><div class="col" id="vLeftCol"><h5>Left${out.length ? ` by ${esc(out.join(" / "))}` : ""}</h5>${left}</div></div>${fields}</div>
     <div><div class="hh">Lookups on ${esc(h.at)}</div>${why || `<div class="muted">No lookups for this node.</div>`}</div>
-    <div><div class="hopname">${esc(h.at)} <span class="muted">${esc(nd.label || nd.kind || "")} · hop ${V.hop + 1}</span></div>
+    <div><div class="hopname">${esc(h.at)} <span class="muted">${esc(labelRest(h.at, nd.label) || nd.kind || "")} · hop ${V.hop + 1}</span></div>
       ${h.say ? `<div class="hopsay">${esc(h.say)}</div>` : V.flow.generated ? `<div class="hopsay gen">${esc(genSay(V.flow, V.hop))}</div>` : ""}
       <div class="nexti inline">${nexti}</div>
       ${stepsHtml}</div>`;
@@ -1096,7 +1098,7 @@ function faultMenu(what, e) {
       ${ids.length > shown.length ? `<div class="muted">and ${ids.length - shown.length} more: open the box to pick one of them.</div>` : ""}`;
   } else {
     const n = what.node, d = V.nodes[n] || {}, f = V.faults.find(x => x.kind === "node" && x.target === n);
-    m.innerHTML = `<h5>${esc(n)}${d.label ? ` <span class="muted">${esc(d.label)}</span>` : ""}</h5>
+    m.innerHTML = `<h5>${esc(n)}${labelRest(n, d.label) ? ` <span class="muted">${esc(labelRest(n, d.label))}</span>` : ""}</h5>
       ${HOST() ? `<div class="fm-row"><span><b>Terminal</b><br><span class="muted">Its CLI and shell, in a panel.</span></span><button data-term>Open</button></div>` : ""}${note}
       ${f ? `<div class="fm-row"><span>${f.mode === "hang" ? "❄ Hung (frozen)" : "⏻ Powered off"}</span><button data-restore="${esc(f.id)}" ${busy ? "disabled" : ""}>Restore</button></div>`
         : `<div class="fm-row"><span><b>⏻ Power off</b><br><span class="muted">All its cables go dark: its neighbours notice at once.</span></span><button data-node="off" ${can}>Power off</button></div>

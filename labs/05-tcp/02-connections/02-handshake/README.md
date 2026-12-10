@@ -33,7 +33,7 @@ Any of the three packets can be lost, and each loss is repaired by a different s
 
 | Lost | Who notices | What happens (Linux defaults) |
 |---|---|---|
-| SYN | client: no SYN-ACK arrives | on this lab's kernel (6.8): resends the SYN 1 s apart `tcp_syn_linear_timeouts` = 4 times, then `tcp_syn_retries` = 6 more times with waits of 1, 2, 4, 8, 16 and 32 s, giving up about 131 s after the first try |
+| SYN | client: no SYN-ACK arrives | on this lab's kernel (6.8): resends the SYN 1 s apart `tcp_syn_linear_timeouts` = 4 times, then `tcp_syn_retries` = 6 more times with waits of 1, 2, 4, 8, 16 and 32 s, giving up about 131 s after the first try (our capture: 11 SYNs, the last 68 s after the first, and `socat` gave up at 136 s, each wait running a few milliseconds long) |
 | SYN-ACK | both: client hears nothing, server gets no ACK | client resends its SYN; server also resends the SYN-ACK on its own timer, `tcp_synack_retries` = 5 retries (about 63 s) |
 | final acknowledgement (ACK) | server: it stays in SYN-RECEIVED | client is already ESTABLISHED and may send data; the first data segment carries the same ACK number, so the server completes the handshake from that |
 

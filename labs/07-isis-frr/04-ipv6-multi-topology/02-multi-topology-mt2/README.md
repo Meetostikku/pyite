@@ -111,6 +111,27 @@ membership then only decides what goes into each router's LSP.
 **No TLV 229 means MT 0 only.** A router that sends no TLV 229 is treated as running the standard
 topology alone (§7.1). That is what keeps old IPv4-only routers like `r2` working unchanged.
 
+The TLV itself is small. Each topology is a 2-byte entry, and a router that sends TLV 229 at all must list **every** topology it runs, MT 0 included. This is what `r1` puts in its Hellos once it runs both topologies:
+
+```figure
+type: header
+title: TLV 229 in r1's Hello, listing MT 0 and MT 2
+note: "Layout from RFC 5120 §7.1; the two topologies are the ones this lab's Hellos list."
+fields:
+  - {name: Type, bits: 8, value: 229}
+  - {name: Length, bits: 8, value: 4, about: "2 bytes per topology"}
+  - {name: Overload, short: O, bits: 1, value: 0, about: "per-topology overload; meaningful only in LSP fragment 0"}
+  - {name: Attach, short: A, bits: 1, value: 0, about: "per-topology attached bit; meaningful only in LSP fragment 0"}
+  - {name: Reserved, short: R R, bits: 2, value: 0}
+  - {name: MT ID, bits: 12, value: "0 (standard)"}
+  - {name: Overload, short: O, bits: 1, value: 0}
+  - {name: Attach, short: A, bits: 1, value: 0}
+  - {name: Reserved, short: R R, bits: 2, value: 0}
+  - {name: MT ID, bits: 12, value: "2 (IPv6 unicast)", highlight: true}
+```
+
+The bytes are `E5 04 00 00 00 02`. In a Hello the O and A bits are always 0; they carry meaning only in a router's LSP fragment 0, and only for topologies other than MT 0 (whose overload and attached bits stay in the LSP header). One TLV holds up to 127 topologies; if a router sends several TLV 229s in one PDU, the receiver takes the union. TLV 229 anywhere other than a Hello or LSP fragment 0 is ignored.
+
 **The MT-ID field** is 12 bits inside a 2-byte field. RFC 5120 §7.5 reserves the first few values:
 
 | MT-ID | Topology |
@@ -195,7 +216,7 @@ ios-xe:
     router isis core
      address-family ipv6
       multi-topology
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/configuration/xe-16/isis-xe-16-book.html
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_ip6-route-mult-isis-xe.html
 eos:
   cmd: |
     router isis core
@@ -315,5 +336,5 @@ Then continue with **Next lab ▶**.
 
 ## Reference
 
-- [RFC 5120 §2, §5–§7.5](https://www.rfc-editor.org/rfc/rfc5120#section-7.1): Multi-Topology IS-IS — MT adjacencies, MT-ID 2 independent SPF, TLV 229, TLV 222, TLV 237, reserved MT-IDs
+- [RFC 5120 §2, §5–§7.5](https://www.rfc-editor.org/rfc/rfc5120#section-7.1): Multi-Topology IS-IS — MT adjacencies, MT-ID 2 independent SPF, TLV 229 (2-byte entries with O and A bits, all MTs including MT 0, up to 127, union of occurrences), TLV 222, TLV 237, reserved MT-IDs
 - [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): `topology ipv6-unicast`

@@ -30,6 +30,13 @@ test("the topology draws every node of the lab", async ({ page, request }) => {
   expect(ids).toEqual(lab.nodes.map(n => n.id).sort());
 });
 
+test("a node's caption names it once (#342)", async ({ page }) => {
+  // basics-ethernet-arp: pc1's label is "pc1", pc3's "pc3 · new", r1's "r1 · gateway"
+  await openLab(page, "basics-ethernet-arp");
+  const cap = await page.evaluate(() => Object.fromEntries(["pc1", "pc3", "r1"].map(id => [id, cy.getElementById(id).data("label")])));
+  expect(cap).toEqual({ pc1: "pc1", pc3: "pc3\nnew", r1: "r1\ngateway" });
+});
+
 test("node labels sit on the side away from their links", async ({ page }) => {
   await openLab(page, STP);
   // sw1 tops the triangle (links go down-left and down-right), so its label goes above it;
@@ -123,6 +130,9 @@ test("a troubleshooting lab offers neither the lab builder nor an export: its la
   await expect(page.locator("#ctxmenu .item", { hasText: "Export this" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.goto(`/#${STP}`);
+  // a hash change: the page stays, so wait for the STP lab itself before its Panels menu (#343)
+  await expect(page.locator("#labTitle")).toContainText("Electing the root bridge");
+  await expect(page.locator("#state")).not.toHaveText("loading…");
   await page.locator("#btnPanels").click();
   await expect(page.locator("#ctxmenu .item", { hasText: "Edit in lab builder" })).toHaveCount(1);
   await expect(page.locator("#ctxmenu .item", { hasText: "Export this" })).toHaveCount(1);

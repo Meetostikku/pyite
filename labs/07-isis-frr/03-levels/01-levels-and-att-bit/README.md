@@ -258,7 +258,7 @@ ios-xe:
     interface GigabitEthernet2
      isis circuit-type level-2-only
      isis metric 100 level-2
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/iri-cr-book/iri_i1.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-cr-book/irs-a1.html
 eos:
   cmd: |
     router isis core

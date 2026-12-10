@@ -252,8 +252,8 @@ junos:
 
 The session is down (`dropped` went up by one). The reset reason FRR shows is not the RST itself
 but a connection collision it recorded while the two routers set up a new connection. The session
-comes back on its own after about 30 seconds, the connect-retry timer in this lab (`BGP Connect Retry
-Timer in Seconds: 30` in the same output).
+doesn't come straight back: in our three runs it was down for 30, 37 and 58 seconds. **What
+happened** below shows what decides that.
 
 Step through what that one packet did:
 
@@ -270,7 +270,7 @@ simulate:
       - {path: [mallory, far, edge], label: "RST src 10.0.1.1 (forged)", color: "#c92a2a", speed: 600, pdu: {proto: TCP RST, Source IP: 10.0.1.1, Destination IP: 10.0.1.0, Source port: "179", Dst port: "60126", Seq: "3322873599"}, tag: [Source IP, Seq]}
   - caption: edge's TCP checks the addresses, the ports and that the sequence number is the one it expects. All match, so it closes the connection and BGP drops to Idle. Nothing checked where the packet came from.
     ports: {edge:eth1: {text: Idle, tone: bad}}
-  - caption: edge opens a new connection, but cust never saw the reset and still thinks the old session is up. It answers with a NOTIFICATION, Cease, Connection Collision Resolution, and the outage lasts until cust notices its old connection is dead, about a minute here.
+  - caption: edge opens a new connection, but cust never saw the reset and still thinks the old session is up. It answers with a NOTIFICATION, Cease, Connection Collision Resolution, and the outage lasts until cust notices its old connection is dead, up to a minute here (its next KEEPALIVE).
     send:
       - {from: edge, to: cust, label: "new OPEN", color: "#1c7ed6", pdu: {proto: BGP OPEN, Source IP: 10.0.1.0, Destination IP: 10.0.1.1, Dst port: "179"}}
       - {from: cust, to: edge, label: "NOTIFICATION Cease (collision)", color: "#c92a2a", at: 0.7, pdu: {proto: BGP NOTIFICATION, Error code: 6 (Cease), Subcode: 7 (Collision)}, tag: [Subcode]}
@@ -285,8 +285,15 @@ forged reset arrived on the wrong interface, from two hops away, and nothing che
 Run `show bgp neighbors 10.0.1.1` again a few seconds later and the reason changes to
 `Notification received (Cease/Connection Collision Resolution)`. `cust` never saw the reset, so
 it still believes the old session is up, and it turns away `edge`'s new connection (RFC 4271
-§6.8). The session only comes back once `cust` notices its old connection is dead: here, about a
-minute of outage from one forged packet. An attacker can repeat it all day.
+§6.8). `edge` keeps trying, after 2, 4, 8 and 16 seconds in our capture, and every new connection
+gets the same collision `NOTIFICATION`.
+
+The session only comes back once `cust` notices its old connection is dead. That happens when `cust` sends its next `KEEPALIVE` (every 60 seconds here,
+`keepalive interval is 60 seconds` in `show bgp neighbors`) on the old connection: `edge`'s kernel
+no longer knows that connection and answers with a TCP RST. `cust` closes its old session
+(`Last reset ... Peer closed the session` on `cust`) and opens a new one about a second later,
+which succeeds. So one forged packet costs up to a minute of outage, and an attacker can repeat it
+all day.
 
 ```show
 title: What edge checks on a reset, and what it doesn't
@@ -300,7 +307,7 @@ simulate:
   - caption: Everything matches, so edge's kernel closes the connection and BGP withdraws cust's routes.
     links: {edge:eth1: down}
     ports: {edge:eth1: {text: Idle, tone: bad}}
-  - caption: cust never saw the reset and still thinks the old session is up. It turns away edge's new connection with a collision Cease until it notices the old one is dead, about a minute later.
+  - caption: cust never saw the reset and still thinks the old session is up. It turns away edge's new connection with a collision Cease until its next KEEPALIVE on the old connection draws a reset from edge, up to a minute later.
     send: [{from: cust, to: edge, label: NOTIFICATION, color: "#c92a2a", pdu: {proto: BGP NOTIFICATION, Error: 6 Cease, Subcode: 7 Collision Resolution}, tag: [Subcode]}]
 ```
 
@@ -369,7 +376,7 @@ ios-xe:
   cmd: |
     router bgp 65001
      neighbor 10.0.1.1 ttl-security hops 1
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/configuration/xe-16-9/irg-xe-16-9-book/irg-neighbor-options.html
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-neighbor-0.html
 ```
 
 The session drops and stays down:
@@ -408,7 +415,7 @@ ios-xe:
   cmd: |
     router bgp 65010
      neighbor 10.0.1.0 ttl-security hops 1
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/configuration/xe-16-9/irg-xe-16-9-book/irg-neighbor-options.html
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-neighbor-0.html
 ```
 
 The session comes back within about 30 seconds, the next time one side retries the connection.
@@ -566,7 +573,7 @@ ios-xe:
   cmd: |
     router bgp 65001
      neighbor 10.0.1.1 password nf-lab-md5-key
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/bgp-cr-book-m-n/neighbor_password.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-m1.html
 ```
 
 The session drops: only one side has the key. Watch the kernel reject `cust`'s unsigned packets:
@@ -832,8 +839,9 @@ choices:
   sets the outgoing TTL to 255 on connections the router opens and on those it accepts.
 - **Changing `password` resets the session** (`Cease/Other Configuration Change`), because the
   key lives on the TCP socket.
-- **A forged reset costs about a minute here.** The far end never sees the reset, keeps its old
-  session, and refuses the new connection as a collision until it notices the old one is dead.
+- **A forged reset costs up to a minute here** (30 to 58 s in our runs). The far end never sees the
+  reset, keeps its old session, and refuses the new connection as a collision until its next
+  `KEEPALIVE` (60 s interval) draws a TCP RST from `edge`.
 - **`cust` is sloppy on purpose.** It redistributes connected and static routes and sends a
   default route. Its export route-map only stops it from echoing your own routes back to you, and
   a route-map denies its management interface `eth0`, which is a lab artefact.
@@ -873,4 +881,5 @@ labctl check inet-session-hardening-frr
 - [Linux ip-sysctl, `tcp_challenge_ack_limit`](https://docs.kernel.org/networking/ip-sysctl.html): global limit off by default, per-socket limits (Part 1)
 - [RFC 5925](https://www.rfc-editor.org/rfc/rfc5925) and [RFC 5926 §3.1](https://www.rfc-editor.org/rfc/rfc5926#section-3.1): the TCP-AO option, KeyID/RNextKeyID, traffic keys, no TCP-AO with TCP-MD5 (Part 3)
 - [RFC 6890](https://www.rfc-editor.org/rfc/rfc6890): special-purpose address registries (Part 4)
+- Live capture from this lab (Dec 2026, FRR 10.4): after the forged reset, `edge` retried after 2, 4, 8 and 16 s and got `Cease/Connection Collision Resolution` each time; `cust`'s next `KEEPALIVE` on the old connection drew a TCP RST from `edge`, and `cust` reconnected about 1 s later (outages of 30, 37 and 58 s in three runs) (Part 1)
 - [FRR BGP documentation, `ttl-security hops`](https://docs.frrouting.org/en/latest/bgp.html): GTSM, mutually exclusive with `ebgp-multihop` (Part 2)

@@ -20,6 +20,83 @@ and hands-on challenges come in a later release.
 > copies the primary and starts streaming. `labctl check big-three-data-centers --wait 120` waits for
 > the baseline checks.
 
+## Concepts for this lab
+
+**Underlay and overlay.** Each fabric does two jobs on two layers. The **underlay** is plain
+Internet Protocol (IP): point-to-point /31 links, a /32 loopback on every switch, and eBGP that
+carries only those loopbacks (`redistribute connected route-map LOOPBACK` in every leaf's config).
+The **overlay** rides on top. Virtual eXtensible Local Area Network (VXLAN, Request for Comments
+(RFC) 7348) wraps a whole Ethernet frame in User Datagram Protocol (UDP), destination port 4789,
+inside an outer IP header that goes from one leaf's loopback (its VXLAN tunnel endpoint, VTEP) to
+another's. A 24-bit VXLAN network identifier (VNI) in the VXLAN header says which segment or VRF the
+frame belongs to: in DC1, VNI 10010 is the apps segment and 50001 is virtual routing and forwarding
+table (VRF) `prod`. The spines have no VRFs at all: they route on the outer IP header and never look
+inside.
+
+**EVPN: BGP as the address book.** An ordinary switch learns where a Media Access Control (MAC)
+address lives by watching frames and floods when it doesn't know. The VXLAN ports here have learning
+turned off (`learning off` in each leaf's `-init.sh`). Instead, each leaf learns its own hosts from
+their Address Resolution Protocol (ARP) entries and announces each MAC and IP address pair to the
+others as an EVPN **Type-2** (MAC/IP advertisement) route (RFC 7432 §7.2), with its own loopback as
+the next hop. The spines carry these routes on the same eBGP sessions (`address-family l2vpn evpn`).
+Because every leaf now knows every host's MAC and IP address, it can answer an ARP request itself
+instead of flooding it (`neigh_suppress on`, RFC 7432 §10), as the `east-west-dc1` flow shows. The
+servers ping their gateway every 15 seconds so their ARP entry, and with it their Type-2 route,
+never ages out.
+
+**Two kinds of VNI.** A leaf uses an **L2 VNI** (10010) to bridge a frame to a host in the same
+subnet on another leaf, and the VRF's **L3 VNI** (50001 for `prod`, 50002 for `staging`) to route
+between subnets. In symmetric integrated routing and bridging (IRB, RFC 9135 §5), the ingress leaf
+routes the packet in the VRF, sends it on the L3 VNI to the egress leaf's own router MAC, and the
+egress leaf routes it again to the host. Each leaf advertises its router MAC with its routes, in the
+EVPN Router's MAC extended community (RFC 9135 §8.1). Route targets decide which VRF a route belongs
+in: every `prod` VRF exports and imports `64500:50001`, every `staging` VRF `64500:50002`.
+
+**Equal-cost multipath (ECMP) and the VXLAN source port.** A leaf has two or more equal uplinks, and
+every switch picks one per packet by hashing header fields, so all packets of one connection take one
+path and arrive in order. Between two leaves the outer addresses are always the same two VTEPs. The
+variety is in the outer UDP source port: RFC 7348 §5 recommends that the sending VTEP compute it from
+a hash of the inner packet, so each inner flow gets its own. The switches here hash addresses,
+protocol and ports (`fib_multipath_hash_policy` 3, with the fields in `fib_multipath_hash_fields`), so
+the flows between two leaves spread over the paths. The shop and reporting apps open a new connection
+for every query, so one app's traffic uses several paths: in one 20-second capture, DC1's shop app
+opened 12 connections through `dc1-spine1` and 7 through `dc1-spine2`.
+
+Two Linux details needed care. Linux's VXLAN caches one route per remote VTEP, so every flow to that
+VTEP would leave on the same uplink (in two of our tests, 62 and then all 64 of 64 flows took one spine). A packet
+with a firewall mark skips that cache, so every leaf and border marks what it forwards (an nftables
+rule in its `-init.sh`). And every switch here shares one kernel and one hash key, so each tier hashes
+a different set of fields, or a spine would repeat its leaf's choice: leaves and borders `0x0037`,
+spines `0x0033` (no protocol), super-spines `0x0035` (no destination address), cores `0x0036` (no
+source address). With all this, 64 test flows between two leaves used every spine uplink we watched,
+between 9 and 20 flows on each spine-to-super-spine link of DC2, over two starts.
+
+**ISP-A's MPLS L3VPN.** Inside ISP-A, the three provider edge routers (PEs) run Intermediate System
+to Intermediate System (IS-IS) to reach each other's loopbacks and the Label Distribution Protocol
+(LDP) to give each loopback a label. Each PE holds the shop's link in VRF `corp`. The PEs pass the
+shop's routes to each other over iBGP as VPN-IPv4 routes: a route distinguisher (`100.64.0.1:1` on
+`ispa-pe1`) keeps them unique, route target `64496:100` says "import into `corp`", and each route
+carries a VPN label (RFC 4364 §4.2, §4.3.1). The ingress PE pushes that VPN label, and the packet is
+then tunnelled to the egress PE, which uses the label to pick the VRF (RFC 4364 §5). The shop's
+gateways send ISP-A nothing but their own loopbacks (`PE-OUT`); all tenant routes travel in the EVPN
+sessions between the gateways, on top.
+
+**One AS inside, another on the Internet.** Inside DC1 every switch has a private autonomous system
+(AS) number (651xx, from the private-use range 64512–65534 of RFC 6996). The Internet border talks
+to its ISP as AS64501 instead: `neighbor 100.65.2.1 local-as 64501 no-prepend replace-as` on
+`dc1-border2`. With `replace-as`, only that AS goes into the AS path of the routes it sends (FRR BGP
+documentation), so the Internet sees `198.51.100.0/24` from DC1 as AS64501, from DC2 as AS64502 and
+from DC3 as AS64503.
+
+**Streaming replication.** PostgreSQL writes every change to its write-ahead log (WAL) before
+changing the data files. `dc1-db` runs with `wal_level = replica` and allows up to 5 WAL senders.
+`dc2-db` and `dc3-db` each start with `pg_basebackup -R -X stream`: copy the primary's data
+directory, then (`-R`) write a `standby.signal` file and the connection settings that make the copy
+a standby. Once started, a standby connects to the primary, which streams WAL records to it as they
+are generated (PostgreSQL 16 documentation §27.2.5). Replication is asynchronous by default: the
+primary commits without waiting for the standby, so the standby is always slightly behind. The
+"Replication seen from the primary" test shows that delay as `replay_lag`.
+
 ## The network
 
 ```mermaid
@@ -208,3 +285,15 @@ release.
 - RFC 9014 Abstract and §3: Gateways interconnecting EVPN-Overlay and WAN networks: https://www.rfc-editor.org/rfc/rfc9014
 - RFC 4303 §3.3.3, anti-replay with manually distributed keys: https://www.rfc-editor.org/rfc/rfc4303#section-3.3.3
 - RFC 7938 §5.2.1, ASN allocation per tier: https://www.rfc-editor.org/rfc/rfc7938#section-5.2.1
+- RFC 7348 §5, VXLAN frame format: 24-bit VNI, UDP destination port 4789: https://www.rfc-editor.org/rfc/rfc7348#section-5
+- RFC 7432 §7.2 (MAC/IP Advertisement route) and §10 (ARP and ND): https://www.rfc-editor.org/rfc/rfc7432#section-7.2
+- RFC 9135 §5 (symmetric IRB procedures) and §8.1 (EVPN Router's MAC Extended Community): https://www.rfc-editor.org/rfc/rfc9135#section-5
+- RFC 4364 §4.2, §4.3.1 and §5: route distinguishers, route targets, the VPN route label and tunnelling to the egress PE: https://www.rfc-editor.org/rfc/rfc4364#section-5
+- RFC 6996, Autonomous System (AS) Reservation for Private Use (64512–65534): https://www.rfc-editor.org/rfc/rfc6996
+- FRR 10.4 BGP documentation, `neighbor PEER local-as AS-NUMBER no-prepend replace-as`: https://docs.frrouting.org/en/stable-10.4/bgp.html
+- Linux `bridge(8)`, `neigh_suppress` and `learning` port flags
+- RFC 7348 §5, the outer UDP source port from a hash of the inner packet: https://www.rfc-editor.org/rfc/rfc7348#section-5
+- Linux kernel ip-sysctl documentation, `fib_multipath_hash_policy` and `fib_multipath_hash_fields`: https://docs.kernel.org/networking/ip-sysctl.html
+- Linux source, `drivers/net/vxlan/vxlan_core.c` (one `dst_cache` per remote) and `include/net/ip_tunnels.h`, `ip_tunnel_dst_cache_usable()` (no cache for a marked packet): https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/ip_tunnels.h?h=v6.8
+- PostgreSQL 16 documentation §27.2.5, Streaming Replication (asynchronous by default): https://www.postgresql.org/docs/16/warm-standby.html#STREAMING-REPLICATION
+- PostgreSQL 16 documentation, `pg_basebackup` (`-R` writes `standby.signal` and the connection settings): https://www.postgresql.org/docs/16/app-pgbasebackup.html

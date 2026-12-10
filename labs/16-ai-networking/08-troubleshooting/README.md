@@ -29,7 +29,7 @@ The signed-off fabric design:
 | Underlay routing | Border Gateway Protocol (BGP) unnumbered over Internet Protocol version 6 (IPv6) link-local (Request for Comments (RFC) 8950) on all four leaf-to-spine links, with `maximum-paths 2` |
 | Fast failover | Bidirectional Forwarding Detection (BFD) (`fabric`, 100 milliseconds (ms) × 3) Up on every fabric link |
 | Load distribution | Equal-Cost Multi-Path (ECMP) 5-tuple hashing across both spines on both leaves |
-| Frame size | Uniform 1,500-byte Maximum Transmission Unit (MTU) on every fabric and host interface |
+| Frame size | 1,500-byte Maximum Transmission Unit (MTU) on both GPU hosts; every interface on the path carries a full 1,500-byte packet (the leaf–spine links and leaf ports run at 9,500 bytes) |
 | Congestion signalling | Explicit Congestion Notification (ECN) enabled on both GPU hosts, and Random Early Detection (RED) with ECN marking under the 8 megabits per second (Mbit/s) Hierarchy Token Bucket (HTB) shaper on `leaf2` `eth3` |
 
 ## Concepts for this lab
@@ -150,7 +150,7 @@ done
 ```vendors
 ios-xe:
   cmd: show ip cef exact-route 192.168.1.10 192.168.2.10
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/ipswitch_cef/command/isw-cef-cr-book/isw-cef-cr-book_chapter_01.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/ipswitch/command/isw-cr-book/isw-s1.html
 junos:
   cmd: show route forwarding-table destination 192.168.2.0/24
   doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route.html
@@ -262,7 +262,7 @@ labctl check ai-troubleshooting
 - [Linux net/sched/sch_red.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/sched/sch_red.c): how `marked`, `early` and `pdrop` are counted
 - [RFC 3168](https://www.rfc-editor.org/rfc/rfc3168): The Addition of Explicit Congestion Notification (ECN) to IP
 - [Cisco IOS-XE BGP Command Reference](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html): `show bgp ipv4 unicast summary`
-- [Cisco IOS-XE CEF Command Reference](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/ipswitch_cef/command/isw-cef-cr-book/isw-cef-cr-book_chapter_01.html): `show ip cef exact-route`
+- [Cisco IOS-XE CEF Command Reference](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/ipswitch/command/isw-cr-book/isw-s1.html): `show ip cef exact-route`
 - [Cisco IOS QoS Command Reference, S–Z](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/qos/command/qos-cr-book/qos-s1.html): `show policy-map interface`
 - [Juniper Junos BGP Documentation](https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html): `show bgp summary`, `show bfd session`
 - [Arista EOS BGP User Manual](https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp): `show bgp ipv4 unicast summary`, `show bfd peers`

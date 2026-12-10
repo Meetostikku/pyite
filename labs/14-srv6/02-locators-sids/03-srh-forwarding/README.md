@@ -110,7 +110,7 @@ ios-xr:
       srv6
        index 10 sid fc00:0:3::
        index 20 sid fc00:0:4::
-  doc: https://www.cisco.com/c/en/us/td/docs/routers/iosxr/cisco8000/segment-routing/b-sr-v6-config-guide-cisco8000.html
+  doc: https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/segment-routing-v6/srv6-config-guide-cisco8000.html
 ```
 
 Look at the traceroute output:
@@ -143,13 +143,22 @@ Either way the source of each error is one of the router's own addresses. Linux 
 interface the probe arrived on (`2001:db8:0:4::1` on `r4`) unless the route back sets a preferred
 source (`icmp6_send()` in `net/ipv6/icmp.c`).
 
+Captured on `h1` during the traceroute (`tcpdump -nn -v -i eth1 "icmp6 and ip6[40]==3"`, lines
+shortened), the three errors from `r1`, `r3` and `r4` in turn:
+
+```text
+2001:db8:1::1 > 2001:db8:1::10: ICMP6, time exceeded in-transit for fc00:0:3::
+2001:db8:0:2::1 > 2001:db8:1::10: ICMP6, time exceeded in-transit for fc00:0:4::
+2001:db8:0:4::1 > 2001:db8:1::10: ICMP6, time exceeded in-transit for 2001:db8:2::10
+```
+
 </details>
 
 Step through why the first traceroute hops print `*`.
 
 ```show
 title: Time Exceeded with the wrong destination inside
-text: Step through traceroute probes expiring at r1 and r3 while the active destination is still r3's SID.
+text: Step through traceroute probes expiring at r1 and r3 while the active destination is still a SID.
 simplifies: Only the first two probes are shown; the replies follow normal routing back.
 tables:
   "Probe expiring at":
@@ -161,9 +170,9 @@ simulate:
       - {path: [h1, r1], label: "dst fc00:0:3:: HL 1", color: "#e8590c"}
       - {path: [r1, h1], label: "Time Exceeded", color: "#c2255c", at: 0.8}
     tables: {"Probe expiring at": {set: [[r1, "fc00:0:3::", "* (ignored)"]]}}
-  - caption: The second probe expires at r3, before r3 has rewritten the destination. traceroute expected 2001:db8:2::10 in the quoted packet, so it ignores this one too.
+  - caption: The second probe reaches r3 with one hop left. r3 runs End first, so the destination becomes fc00:0:4::, the next SID; then the Hop Limit expires. traceroute expected 2001:db8:2::10 in the quoted packet, so it ignores this one too.
     send: [{path: [h1, r1, r3], label: "HL 2", color: "#e8590c"}]
-    tables: {"Probe expiring at": {set: [[r3, "fc00:0:3::", "* (ignored)"]]}}
+    tables: {"Probe expiring at": {set: [[r3, "fc00:0:4::", "* (ignored)"]]}}
   - caption: The third probe reaches r4 with one hop left. r4 runs End first, so the destination becomes 2001:db8:2::10; when the Hop Limit then expires, the quoted packet matches the target and traceroute prints r4's address.
     send: [{path: [h1, r1, r3, r4], label: "HL 3", color: "#e8590c"}]
     tables: {"Probe expiring at": {set: [[r4, "2001:db8:2::10", "2001:db8:0:4::1"]]}}
@@ -281,6 +290,7 @@ labctl check srv6-locators-sids-srh-forwarding
 
 - [RFC 8200 §4.4](https://www.rfc-editor.org/rfc/rfc8200#section-4.4): IPv6 Routing Header handling when `Segments Left = 0`
 - [RFC 4443 §3.3](https://www.rfc-editor.org/rfc/rfc4443#section-3.3): ICMPv6 Time Exceeded and the quoted packet
+- Live capture from this lab (FRR 10.4, Dec 2026): the Task 1 traceroute's three Time Exceeded errors on `h1`, and the SRH on `r3`
 - [Linux net/ipv6/icmp.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv6/icmp.c): `icmp6_send()` chooses the error's source address from the arriving interface (Going deeper)
 - [RFC 8754 §2, §4.2, §4.3, §5.1](https://www.rfc-editor.org/rfc/rfc8754#section-2): IPv6 Segment Routing Header (SRH) format, Routing Type 4, Segments Left processing, and domain security
 - [RFC 8986 §4.1, §4.16](https://www.rfc-editor.org/rfc/rfc8986#section-4.1): `End` endpoint behavior and PSP/USP/USD flavors

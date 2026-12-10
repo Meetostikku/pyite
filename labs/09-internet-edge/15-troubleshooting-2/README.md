@@ -206,6 +206,12 @@ same.
 traceroute -n -q1 -w1 203.0.113.10
 ```
 
+Read the hop before `edge`, not `edge`'s own line. `edge` answers traceroute from the interface its
+reply leaves by, and its replies leave toward up1, so `edge` shows as `10.0.1.0` (its up1-link
+address) whichever way the probe came in. The hop before it tells you the path: `198.51.100.1`
+straight before `edge` means up2 handed the packet to you directly; up1's `10.0.4.0` in between
+means it went through up1.
+
 **Predict:** up2 hears your prefix from you and from up1. Which attributes does up2 compare, and in
 what order?
 

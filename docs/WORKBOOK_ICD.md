@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Version | 1.25 (2026-12-08) |
+| Version | 1.26 (2026-12-09) |
 | Applies to | every directory under `labs/` |
 | Consumers | the PYITE web UI (workbook, topology, show-in-action, Tests, Checks, IPAM), `labctl` (start, check, solve, validate), `scripts/test-labs.sh` |
 | Companion | [LAB_FORMAT.md](LAB_FORMAT.md) is the full `lab.yaml` field reference; this document is the contract for writing a lab *as a workbook* |
@@ -373,7 +373,7 @@ junos:
   doc: https://www.juniper.net/documentation/us/en/software/junos/ospf/topics/ref/command/show-ospf-ospf3-neighbor.html
 sros:
   cmd: show router ospf neighbor
-  doc: https://infocenter.nokia.com/public/7750SR160R4A/topic/com.sr.unicast/html/ospf_show_cli.html
+  doc: https://documentation.nokia.com/sr/24-10/7750-sr/cli-books/clear-monitor-show-tools-commands/cmst-n-commands.html#ai9j784lwf
 ```
 ````
 
@@ -865,8 +865,9 @@ fields:
 | `about` | Optional: one plain phrase. Shown when you hover the field, and in the key under the figure for shortened names. |
 | `highlight` | Optional: `true` picks out the field the text is about. One or two per figure. |
 
-**Every field shows its size** under its name: in bits when it is under a byte or not whole bytes
-(`4 bits`, `1 bit`, `20 bits`), else in bytes (`1 byte`, `2 bytes`, `4 bytes`); a variable field shows
+**Every field shows its size** under its name: in bits for every field up to and including 32 bits
+(`1 bit`, `4 bits`, `16 bits`, `32 bits`), in bytes above that (`6 bytes`, `16 bytes`; a larger field
+that is not whole bytes stays in bits); a variable field shows
 `variable` or its range. With a `value` the line is `value · size`. A field too narrow for that line
 shows its value alone if that fits, and its size goes in the key under the figure (`B  Broadcast, 1 bit:
 …`); a lettered or `short` field's key entry always gives the size. The hover tooltip gives it too.
@@ -1417,3 +1418,4 @@ labctl check <id>
 | 1.23 | 2026-12-08 | §5.3 restart steps: a step that restarts an FRR daemon reminds the learner to `write memory` first; `labctl validate` warns when it doesn't |
 | 1.24 | 2026-12-08 | §6.6 figures: optional `note:` under the title (RFC sources move there, out of titles); long fixed header fields are drawn 2 rows high with break marks and their size |
 | 1.25 | 2026-12-08 | §6.6 header figures show every field's size under its name (`value · size` with a value); a field too narrow for it has the size in the key |
+| 1.26 | 2026-12-09 | §6.6 header figures give every field up to 32 bits its size in bits (`16 bits`); larger fields keep bytes |

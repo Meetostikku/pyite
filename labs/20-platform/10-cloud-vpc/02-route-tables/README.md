@@ -128,6 +128,8 @@ curl -s http://198.51.100.10:8080/
 server=web1 client=203.0.113.10:54642 xff=-
 ```
 
+The client ports (`38118`, `54642`) are ephemeral ports the clients' kernels pick for each connection, and the number after `@if` changes every time the lab starts, so yours will differ.
+
 ### What happened
 
 `inet` saw `198.51.100.10`, while `web1`'s only address is `10.20.1.10`. The translation is in `igw`'s connection tracking table (the `conntrack` of `services-nat`), one entry per connection, each with its original and its reply direction:
@@ -141,7 +143,7 @@ tcp      6 105 TIME_WAIT src=10.20.1.10 dst=203.0.113.10 sport=38118 dport=8080 
 tcp      6 107 TIME_WAIT src=203.0.113.10 dst=198.51.100.10 sport=54642 dport=8080 src=10.20.1.10 dst=203.0.113.10 sport=8080 dport=54642 [ASSURED] mark=0 use=1
 ```
 
-The ports never change: `38118` on both sides. That is what makes it one to one. And the inbound connection worked without any extra rule, because a public address is reachable from everywhere: in a real cloud, only a security group (lab 4) would stop it.
+The ports never change: in this sample `38118` on both sides; in yours, the port your `curl` reported. The third column is the seconds left before the entry expires, counting down from 120 in `TIME_WAIT`. That is what makes it one to one. And the inbound connection worked without any extra rule, because a public address is reachable from everywhere: in a real cloud, only a security group (lab 4) would stop it.
 
 ```quiz
 question: "web1 opens a connection with inet. What source address does the packet have on the link between igw and inet, and where was it changed?"
@@ -257,7 +259,7 @@ curl -s -m 3 http://203.0.113.10:8080/ || echo no answer
 no answer
 ```
 
-The packets do leave through `igw`'s attachment, but `app1` has no elastic IP, so `igw` has nothing to translate its private source address to. Its forward chain drops them and counts them; in a fresh lab you see the connection request and its two retries:
+The packets do leave through `igw`'s attachment, but `app1` has no elastic IP, so `igw` has nothing to translate its private source address to. Its forward chain drops them and counts them. The counter is cumulative: it already holds the 2 packets from `lb`'s attempt in Part 2, and `app1`'s connection request and its two retries add 3, so it reads 5 packets and 300 bytes if you ran every command above:
 
 ```bash on:igw
 nft list chain ip igw forward
@@ -270,7 +272,7 @@ table ip igw {
 		ct state established,related accept
 		iifname "eth2" ct status dnat accept comment "inbound, destination is an elastic IP"
 		oifname "eth2" ip saddr @eip_out accept comment "outbound, source has an elastic IP"
-		counter packets 3 bytes 180 comment "no public address: dropped"
+		counter packets 5 bytes 300 comment "no public address: dropped"
 	}
 }
 ```

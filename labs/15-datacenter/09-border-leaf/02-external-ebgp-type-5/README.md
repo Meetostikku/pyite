@@ -232,6 +232,26 @@ No MP_REACH_NLRI, no extended communities, no label: nothing in it tells `wan1` 
 
 **The Type 5 that leaf1 receives.** `show network-instance default protocols bgp routes evpn route-type 5 prefix 203.0.113.0/24 detail` on `leaf1` lists the route twice, once via each spine: Route Distinguisher `10.255.0.12:500`, label `50000` (the L3 VNI), BGP next hop `10.255.0.12`, AS path `[65200]`, communities `target:65500:50000`, `mac-nh:1a:2b:00:ff:00:00` (`border1`'s RMAC) and `bgp-tunnel-encap:VXLAN`, and `Originator-ID 10.255.0.12` with a cluster list of the spine it came through (the spines are route reflectors). The path via `spine1` is best; the other loses the tie-break on `peer-ip`.
 
+Laid out from RFC 9136 §3.1, the route key and label of that Type 5 look like this; the next hop and the three communities travel outside it, in `MP_REACH_NLRI` and the extended communities attribute:
+
+```figure
+type: header
+title: The EVPN Route Type 5 border1 originates for 203.0.113.0/24
+note: "Layout from RFC 9136 §3.1; the VNI in the label field from RFC 8365 §5.1.3."
+fields:
+  - {name: Route Type, short: Type, bits: 8, value: 5, about: "IP Prefix route"}
+  - {name: Length, bits: 8, value: 34, about: "bytes that follow, for IPv4"}
+  - {name: Route Distinguisher, short: RD, bytes: 8, value: "10.255.0.12:500", about: "makes the route unique per IP-VRF"}
+  - {name: Ethernet Segment Identifier, short: ESI, bytes: 10, value: 0, about: "all zero: not used as an overlay index"}
+  - {name: Ethernet Tag ID, short: Eth Tag, bits: 32, value: 0}
+  - {name: IP Prefix Length, short: Len, bits: 8, value: 24, highlight: true}
+  - {name: IP Prefix, bits: 32, value: 203.0.113.0, highlight: true}
+  - {name: Gateway IP Address, short: GW IP, bits: 32, value: 0.0.0.0, about: "all zero: not used as an overlay index"}
+  - {name: Label, bits: 24, value: 50000, about: "for VXLAN, the whole 24 bits carry the L3 VNI"}
+```
+
+Only the RD, Ethernet Tag ID, prefix length and prefix form the route's key; BGP compares routes by those four (RFC 9136 §3.1). The label field holds the whole 24-bit VNI `50000` (RFC 8365 §5.1.3), and `mac-nh` is the Router's MAC, `border1`'s Media Access Control (MAC) address, which `leaf1` writes as the inner destination address when it sends traffic toward `border1` (RFC 9136 §2).
+
 ```show
 title: The eBGP session on the handoff link
 text: Live. Keep this card active, then reset the session on wan1 with clear bgp ipv4 unicast 10.0.100.0. The session setup, both UPDATEs, both End-of-RIB markers and wan1's echo of 192.168.10.0/24 cross here, then KEEPALIVEs every 3 seconds.
@@ -293,6 +313,8 @@ labctl check dc-border-leaf-external-ebgp-type-5
 
 ## Reference
 
+- [RFC 9136 §2, §3.1](https://www.rfc-editor.org/rfc/rfc9136#section-3.1): EVPN IP Prefix route (Type 5) layout and route key; the Router's MAC as inner destination address
+- [RFC 8365 §5.1.3](https://www.rfc-editor.org/rfc/rfc8365#section-5.1.3): the 24-bit VNI carried in the EVPN label field
 - Live output from this lab (SR Linux 25.10, FRR 10.4): the two-hop traceroute and the inner and outer TTLs captured on `leaf1`, `border1` and `wan1` (Gitea #213)
 
 - [RFC 9136 §4.4](https://www.rfc-editor.org/rfc/rfc9136#section-4.4): EVPN Route Type 5 re-origination from external IPv4 eBGP

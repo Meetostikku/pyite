@@ -176,7 +176,7 @@ ios-xr:
      locators
       locator MAIN
        prefix fc00:0:1::/48
-  doc: https://www.cisco.com/c/en/us/td/docs/routers/iosxr/cisco8000/segment-routing/b-sr-v6-config-guide-cisco8000.html
+  doc: https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/segment-routing-v6/srv6-config-guide-cisco8000.html
 ```
 
 Apply the same block on `r2`, `r3`, and `r4`, substituting each router's number (`2`, `3`, `4`) in `source-address` and `prefix`:
@@ -242,7 +242,7 @@ show ipv6 route fc00::/16
 ```vendors
 ios-xr:
   cmd: show segment-routing srv6 locator MAIN detail
-  doc: https://www.cisco.com/c/en/us/td/docs/routers/iosxr/cisco8000/segment-routing/b-sr-v6-config-guide-cisco8000.html
+  doc: https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/segment-routing-v6/srv6-config-guide-cisco8000.html
 ```
 
 ```text
@@ -260,6 +260,27 @@ Chunks:
 ### What happened
 
 Zebra created `MAIN` with the exact `32 / 16 / 16 / 0` bit split (`LOC = 48 bits`, `FUNCT = 16 bits`), and `Chunks` shows the entire `/48` still owned by `system` because no daemon has requested SIDs yet. Meanwhile, `show ipv6 route fc00::/16` answered `% Network not in table`, and `show ipv6 route` lists no `fc00` routes at all: defining a locator only creates a local address pool inside Zebra. Until IS-IS binds to `MAIN` and floods the `/48` in the next lab, no other router knows `fc00:0:1::/48` exists.
+
+**What a SID looks like on the wire.** Nothing in an IPv6 packet says "this is SRv6". Once the locators are advertised, a packet aimed at `r2`'s `End` SID is an ordinary IPv6 header whose Destination Address happens to be `fc00:0:2::` (RFC 8200 §3; RFC 8986 §3). Here is the outer header `r1` will build in the later labs, with the source address you configure in Task 1:
+
+```figure
+type: header
+title: Outer IPv6 header r1 sends towards r2's End SID
+note: "Layout from RFC 8200 §3; how a headend fills the fields from RFC 8986 §5.1."
+fields:
+  - {name: Version, bits: 4, value: 6}
+  - {name: Traffic Class, bits: 8}
+  - {name: Flow Label, bits: 20, about: "set by the headend; transit routers hash on it for ECMP"}
+  - {name: Payload Length, bits: 16, about: "everything after this 40-byte header"}
+  - {name: Next Header, bits: 8, about: "43 if a Segment Routing Header follows, else the inner packet's protocol"}
+  - {name: Hop Limit, bits: 8}
+  - {name: Source Address, bits: 128, value: "2001:db8:ffff::1", about: "encapsulation source-address on r1"}
+  - {name: Destination Address, bits: 128, value: "fc00:0:2::", highlight: true, about: "block fc00:0000, node 0002, function 0000"}
+```
+
+Every router does one longest-prefix match on that Destination Address (RFC 8754 §4.3, quoted in RFC 8986 §3). On `r1` and `r3` the best match will be `r2`'s `/48` locator route, so they simply forward; they never look at the function bits. On `r2` the match is a more specific entry for its own SID, which tells it to run `End` instead of forwarding. That is the whole trick: the locator gets the packet to the right router, and only that router reads the rest of the address.
+
+The outer header also carries the **Flow Label**. Inside an encapsulated packet, the inner ports are buried behind 40 or more bytes of outer headers, so RFC 8986 §7 requires every flow-based hash in an SRv6 domain, such as an Equal-Cost Multi-Path (ECMP) choice, to include the outer source address, destination address and flow label (RFC 6437). Those three are the only fields guaranteed to be hashed, so if a headend left the flow label at `0`, every flow between the same two routers could land on the same path.
 
 Step through what Task 1 changed, and what it didn't.
 
@@ -336,6 +357,9 @@ labctl check srv6-locators-sids-locator
 
 ## Reference
 
+- [RFC 8200 §3, §4](https://www.rfc-editor.org/rfc/rfc8200#section-3): the 40-byte IPv6 header and its fields; Next Header 43 for a Routing header
+- [RFC 8986 §3, §5.1, §7](https://www.rfc-editor.org/rfc/rfc8986#section-3): a SID in the Destination Address is routed as an IPv6 address; longest-prefix match on the SID (from RFC 8754 §4.3); H.Encaps sets the outer source address and fields; outer source, destination and flow label MUST be in any flow-based hash
+- [RFC 6437](https://www.rfc-editor.org/rfc/rfc6437): IPv6 Flow Label specification
 - [RFC 8402 §3](https://www.rfc-editor.org/rfc/rfc8402#section-3): Segment Routing architecture, SR domain, and SID definitions
 - [RFC 8986 §3](https://www.rfc-editor.org/rfc/rfc8986#section-3): SRv6 Network Programming — `LOC:FUNCT:ARG` structure
 - [RFC 9602](https://www.rfc-editor.org/rfc/rfc9602): dedicated `5f00::/16` IPv6 prefix allocation for SRv6 SIDs

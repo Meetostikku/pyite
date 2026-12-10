@@ -218,7 +218,7 @@ ios-xe:
     interface GigabitEthernet1
      isis authentication mode md5 level-2
      isis authentication key-chain ISIS-KEYS level-2
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/configuration/xe-16/isis-xe-16-book.html
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irs-scty-0.html
 eos:
   cmd: |
     router isis core

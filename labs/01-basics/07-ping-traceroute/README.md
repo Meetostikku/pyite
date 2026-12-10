@@ -447,7 +447,7 @@ show ip route
 ```vendors
 ios-xe:
   cmd: show ip route
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_pi/command/iri-cr-book/iri-s8.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_pi/command/iri-cr-book/iri-cr-s1.html
 ```
 
 Read FRR's `show ip route` output left to right: the leading letter is the route source (`C` =

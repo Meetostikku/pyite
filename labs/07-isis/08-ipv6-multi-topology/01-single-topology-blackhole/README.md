@@ -213,7 +213,7 @@ ios-xe:
     router isis core
      address-family ipv6
       single-topology
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/configuration/xe-16/isis-xe-16-book.html
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_ip6-route-mult-isis-xe.html
 eos:
   cmd: |
     interface Ethernet2

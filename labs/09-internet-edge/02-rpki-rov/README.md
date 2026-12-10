@@ -378,7 +378,7 @@ ios-xe:
     !
     show ip bgp rpki servers
     show ip bgp rpki table
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/configuration/xe-3s/irg-xe-3s-book/bgp-origin-as-validation.html
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-origin-as-0.html
 junos:
   cmd: |
     set routing-options validation group RPKI session 192.168.9.10 port 323
@@ -389,10 +389,20 @@ junos:
 ```
 
 ```text
+Connected to group 1
 rpki tcp cache 192.168.9.10 323 pref 1 (connected)
+
+RPKI/RTR prefix table
 Prefix                                   Prefix Length  Origin-AS
 203.0.113.0                                 24 -  24   65003
+Number of IPv4 Prefixes: 1
+Number of IPv6 Prefixes: 0
 ```
+
+On the lab the session came up about 4 seconds after the `rpki cache` line was entered. The
+cache was already listening, so the first connect attempt succeeded. Had it failed, FRR would wait
+its retry interval before trying again: 600 seconds by default, as `show rpki configuration`
+prints on this FRR 10.4.1.
 
 `24 - 24` is the prefix length and the maxLength: this ROA covers only the /24 itself.
 
@@ -626,7 +636,7 @@ ios-xe:
      address-family ipv4
       neighbor 10.0.1.1 route-map FROM-PEERS in
       neighbor 10.0.3.1 route-map FROM-PEERS in
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/configuration/xe-3s/irg-xe-3s-book/bgp-origin-as-validation.html
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-origin-as-0.html
 ```
 
 ```bash on:client

@@ -79,7 +79,7 @@ simulate:
     tables: {"Sequence numbers held": {set: [[r3.00-00, "6", "6", "6"]]}}
 ```
 
-**Timer jitter and what you see in `show` output.** Request for Comments (RFC) 1142 §7.3.15.3 requires every router to apply up to **25% negative jitter** to periodic CSNP timers so multiple DISs across a large network do not drift into lockstep and spike Central Processing Unit (CPU) load simultaneously. When you tune `r2` to `5 s`, captures show L2 CSNPs arriving roughly every `3.75–5 s` exclusively from `r2` (`source-id: 0000.0000.0002.00`).
+**Timer jitter and what you see in `show` output.** International Organization for Standardization (ISO) standard ISO/IEC 10589 §10.1 (published as Request for Comments (RFC) 1142) asks every router to jitter each periodic timer that sends PDUs, shortening each interval by a random amount of up to **25%**, so that many DISs across a large network don't drift into lockstep and load the network and their Central Processing Units (CPUs) at the same moment. FRR jitters less: its CSNP timer uses `CSNP_JITTER` 10%, and in this lab the result was a fixed 1 s. Measured on `r2` after Task 1, every interval between L2 CSNPs was 4.00 s (19 in a row), all from `r2` (`source-id: 0000.0000.0002.00`); a DIS left at the default 10 s sent them every 9.00 s.
 
 FRR counts PDUs per router, not per interface, in `show isis summary`: on `r1` the receive (RX) `L2 CSNP` counter climbs with every roll call from `r2`. Tuning the CSNP interval trades control-plane bandwidth for faster loss recovery: if a switch microburst drops one multicast LSP, the worst-case delay before a non-DIS router discovers the missing LSP is one full CSNP interval (`5 s` instead of `10 s`).
 
@@ -133,6 +133,24 @@ The range matters because absence is information. If an LSP falls inside the ran
 the DIS doesn't have it, so a router that does holds something newer and floods it onto the LAN.
 That is how the roll call repairs gaps in both directions.
 
+Here is one of `r2`'s roll calls, captured on `r1` before Task 1:
+
+```figure
+type: header
+title: "r2's L2 CSNP, as captured: 115 bytes, five entries"
+note: "Fixed fields from RFC 1142 §9.11 (the ISO/IEC 10589 text) as decoded by tcpdump; the 8-byte common header that every IS-IS PDU starts with is left out. Values from one run."
+fields:
+  - {name: PDU Length, bits: 16, value: 115, about: "33-byte header plus one TLV 9 of 2 + 80 bytes"}
+  - {name: Source ID, bits: 56, value: "0000.0000.0002.00", about: "r2 itself (pseudonode byte 00), not the pseudonode it speaks for"}
+  - {name: Start LSP ID, bits: 64, value: "0000.0000.0000.00-00"}
+  - {name: End LSP ID, bits: 64, value: "ffff.ffff.ffff.ff-ff", about: "first and last possible IDs: this one CSNP covers the whole database"}
+  - {name: "TLV 9: LSP Entries", short: TLV 9, bits: var, value: "length 80 = 5 × 16", highlight: true, about: "r1.00, r1.dc, r2.00, r2.da (the pseudonode) and r3.00"}
+```
+
+Five LSPs at 16 bytes each make the 80-byte TLV, and the whole database fits in one CSNP, so its range is the full `0000…` to `ffff…`. Two of the entries are pseudonode LSPs: `0000.0000.0002.da-00` is the LAN's current pseudonode, and `0000.0000.0001.dc-00` is one `r1` originated: only a DIS originates pseudonode LSPs, so `r1` held the role at some point before `r2` took it, and that LSP stays in every database while its Remaining Lifetime counts down.
+
+The capture also shows the interval is not exact. Two consecutive CSNPs left `r2` 9.0 s apart, not 10 s: FRR's `isis_jitter()` shortens each CSNP timer by a random amount up to 10 % (`CSNP_JITTER` in `isis_constants.h`), The standard asks for this on every periodic timer that sends PDUs, so that routers' timers don't become synchronised and send in bursts (RFC 1142 §10.1, which uses 25 %; FRR picks 10 % for CSNPs).
+
 Requests are batched: a router that finds several stale entries sends one PSNP listing them all at
 its next PSNP interval (FRR default 2 s), and the DIS then floods the requested LSPs to the LAN
 multicast address, so every router that missed them catches up at once.
@@ -170,7 +188,7 @@ ios-xe:
   cmd: |
     interface GigabitEthernet1
      isis csnp-interval 5 level-2
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/iri-cr-book/iri_i1.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-cr-book/irs-a1.html
 eos:
   cmd: |
     interface Ethernet1
@@ -203,16 +221,16 @@ Area core:
     L2 PSNP: 2
 ```
 
-Open **Capture** on `r2–sw1` with the **IS-IS** (Intermediate System to Intermediate System) preset for 15 seconds. Every `L2 CSNP` frame on the LAN comes from `r2` alone (`source-id: 0000.0000.0002.00`), about every 4–5 s (FRR jitters the timer). 
+Open **Capture** on `r2–sw1` with the **IS-IS** (Intermediate System to Intermediate System) preset for 15 seconds. Every `L2 CSNP` frame on the LAN comes from `r2` alone (`source-id: 0000.0000.0002.00`), every 4 s (FRR's jitter takes 1 s off the 5 s interval). 
 
 FRR's counters in `show isis summary` are per router, not per interface, so `r1`'s transmit (TX) `L2 CSNP` counter is usually not zero: `r1` sends CSNPs on any broadcast link where it is DIS. That is often the broadcast `r1–r3` cable (pseudonode `r1.<cid>-00`, for example `r1.0f-00`), which `r1` wins when its Media Access Control (MAC) address there is higher than `r3`'s, and in some runs `r1` was also the LAN's DIS before the previous lab. Run `show isis summary` twice a few seconds apart: the receive (RX) `L2 CSNP` counter climbs with every CSNP from `r2`.
 
 Here is the 5-second roll call after Task 1, with `r1`'s counters (example values from the output above):
 
 ```show
-title: CSNPs every 3.75 to 5 s, from r2 only
-text: After Task 1, r2's Level 2 CSNP interval is 5 s, with up to 25% jitter.
-simplifies: The jittered times are examples; the counters show the trend, not exact values.
+title: CSNPs every 4 s, from r2 only
+text: After Task 1, r2's Level 2 CSNP interval is 5 s. FRR's jitter took 1 s off every interval in this lab.
+simplifies: The counters show the trend, not exact values.
 tables:
   "r1 show isis summary, L2 CSNP":
     columns: [counter, value]
@@ -225,17 +243,17 @@ simulate:
       - {path: [r2, sw1, r1], label: "CSNP t=0", color: "#1c7ed6", pdu: {proto: IS-IS L2 CSNP, Source ID: 0000.0000.0002.00, Start LSP: 0000.0000.0000.00-00, End LSP: ffff.ffff.ffff.ff-ff}}
       - {path: [r2, sw1, r3], label: "CSNP t=0", color: "#1c7ed6", pdu: {proto: IS-IS L2 CSNP, Source ID: 0000.0000.0002.00, Start LSP: 0000.0000.0000.00-00, End LSP: ffff.ffff.ffff.ff-ff}}
     tables: {"r1 show isis summary, L2 CSNP": {set: [[RX (all links), "10"]]}}
-  - caption: The next one comes 4.2 s later, not exactly 5. Every interval is shortened by a random amount up to 25%, so DISs across a big network don't drift into step and load their processors at the same moment.
+  - caption: The next one comes 4.0 s later, not 5. The standard shortens every interval by a random amount up to 25% so DISs across a big network don't drift into step; FRR's 10% jitter on a 5 s timer took 1 s off each one here.
     send:
-      - {path: [r2, sw1, r1], label: "CSNP t=4.2", color: "#1c7ed6", pdu: {proto: IS-IS L2 CSNP, Source ID: 0000.0000.0002.00, Start LSP: 0000.0000.0000.00-00, End LSP: ffff.ffff.ffff.ff-ff}}
-      - {path: [r2, sw1, r3], label: "CSNP t=4.2", color: "#1c7ed6", pdu: {proto: IS-IS L2 CSNP, Source ID: 0000.0000.0002.00, Start LSP: 0000.0000.0000.00-00, End LSP: ffff.ffff.ffff.ff-ff}}
+      - {path: [r2, sw1, r1], label: "CSNP t=4.0", color: "#1c7ed6", pdu: {proto: IS-IS L2 CSNP, Source ID: 0000.0000.0002.00, Start LSP: 0000.0000.0000.00-00, End LSP: ffff.ffff.ffff.ff-ff}}
+      - {path: [r2, sw1, r3], label: "CSNP t=4.0", color: "#1c7ed6", pdu: {proto: IS-IS L2 CSNP, Source ID: 0000.0000.0002.00, Start LSP: 0000.0000.0000.00-00, End LSP: ffff.ffff.ffff.ff-ff}}
     tables: {"r1 show isis summary, L2 CSNP": {set: [[RX (all links), "11"]]}}
   - caption: r1 and r3 never send a CSNP onto the LAN. r1's TX counter still climbs, but only because r1 is DIS on the broadcast r1–r3 link (r1.93-00) and runs a roll call there, out of egress interface eth2. FRR counts per router, so both links land in one number.
     ports: {r1:eth1: {text: "LAN: no CSNP", tone: info}, r3:eth1: {text: "LAN: no CSNP", tone: info}}
     send: [{from: r1, to: r3, label: "CSNP on r1–r3", color: "#1c7ed6", pdu: {proto: IS-IS L2 CSNP, Source ID: 0000.0000.0001.93, Entries: every LSP in r1's LSDB}}]
     tables: {"r1 show isis summary, L2 CSNP": {set: [[TX (all links), "36"]]}}
   - caption: If a microburst on sw1 drops an LSP on its way to r1, the worst case is now one 5 s interval before the next CSNP shows r1 the gap, instead of 10 s.
-    send: [{path: [r2, sw1, r1], label: "CSNP t=8.9", color: "#1c7ed6", pdu: {proto: IS-IS L2 CSNP, Source ID: 0000.0000.0002.00, Start LSP: 0000.0000.0000.00-00, End LSP: ffff.ffff.ffff.ff-ff}}]
+    send: [{path: [r2, sw1, r1], label: "CSNP t=8.0", color: "#1c7ed6", pdu: {proto: IS-IS L2 CSNP, Source ID: 0000.0000.0002.00, Start LSP: 0000.0000.0000.00-00, End LSP: ffff.ffff.ffff.ff-ff}}]
 ```
 
 ### What happened
@@ -336,9 +354,15 @@ Then continue with **Next lab ▶**.
 ## Further consideration
 
 1. A switch port on a six-router broadcast LAN drops one multicast LSP during a microburst. Trace the exact CSNP, PSNP, and LSP frames that heal the database, and give the worst-case recovery delay in terms of `csnp-interval`.
-2. Why does RFC 1142 require jittering periodic CSNPs by up to 25%, and what problem would occur on a large backbone if every DIS synchronized its CSNP timer?
+2. Why does ISO/IEC 10589 §10.1 (RFC 1142) require jittering periodic CSNPs by up to 25%, and what problem would occur on a large backbone if every DIS synchronized its CSNP timer?
 
 ## Reference
+- Packet capture of the FRR version of this lab (tcpdump on `r1` `eth1`, December 2026): `r2`'s L2 CSNP, PDU length 115, TLV 9 length 80, five entries, two CSNPs 9.0 s apart (Going deeper: how a CSNP describes a large database)
+- [FRR 10.4 isisd source: `isis_constants.h`, `isis_misc.c`](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_misc.c): `DEFAULT_CSNP_INTERVAL` 10, `CSNP_JITTER` 10 %, `isis_jitter()` only ever shortens the timer (Going deeper: how a CSNP describes a large database)
+- [RFC 1142 §9.11, §10.1](https://www.rfc-editor.org/rfc/rfc1142) (the ISO/IEC 10589 text): Level 2 CSNP fields; jitter on periodic timers (Going deeper: how a CSNP describes a large database)
 
 - [RFC 1142 §7.3.15 & §7.3.17](https://www.rfc-editor.org/rfc/rfc1142#section-7.3.15): Periodic DIS CSNP transmission, jitter, and reliable flooding on broadcast LANs
 - [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): `isis csnp-interval` and `show isis interface`
+- [RFC 1142 §10.1](https://www.rfc-editor.org/rfc/rfc1142) (ISO/IEC 10589): Generating Jitter on Timers, `Jitter = 25`
+- [FRR isisd source, isis_constants.h and isis_pdu.c](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_constants.h): `CSNP_JITTER 10`, and `send_l2_csnp()` re-arming the timer with `isis_jitter(csnp_interval, CSNP_JITTER)`
+- Live capture from `isis-broadcast-dis-dis-csnp-sync-frr` (FRR 10.4.1, Dec 2026): L2 CSNP timestamps on `r2:eth1` after Task 1, and on a DIS interface left at 10 s

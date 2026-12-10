@@ -124,7 +124,7 @@ ios-xe:
      bgp cluster-id 10.255.0.10
      address-family ipv4 unicast
       neighbor CLIENTS route-reflector-client
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/configuration/xe-16-9/irg-xe-16-9-book/irg-neighbor-options.html
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-neighbor-0.html
 ```
 
 Inspect the reflected route on `pe3` and `ce3`:

@@ -15,8 +15,10 @@ classic Transmission Control Protocol (TCP) optimisations can collide and inject
 
 ### Nagle's algorithm (Request for Comments (RFC) 896 / RFC 1122 §4.2.3.4)
 
-Sending a 1-byte keystroke inside a 40-byte Internet Protocol (IP) plus TCP header wastes 97.5% of
-the link on headers ("tinygrams"). John Nagle's 1984 rule coalesces small writes on the **sender**:
+RFC 896 describes a 1-byte keystroke sent in a 41-byte packet: 40 bytes of Internet Protocol (IP)
+plus TCP header for one byte of data ("tinygrams"). Linux adds the 12-byte TCP timestamp option to
+every segment, so in this lab the header is 52 bytes and a keystroke packet is 53, over 98% header.
+John Nagle's 1984 rule coalesces small writes on the **sender**:
 
 - If the sender has at least one full Maximum Segment Size (MSS) of data ready, **or** has **no
   unacknowledged data in flight**, send immediately.
@@ -32,7 +34,7 @@ tables:
     rows:
       - [start, nothing, "-"]
 simulate:
-  - caption: The first keystroke, h. Nothing is in flight, so Nagle sends it at once, 1 byte of data in a 41-byte packet.
+  - caption: The first keystroke, h. Nothing is in flight, so Nagle sends it at once, 1 byte of data in a 53-byte packet (52 bytes of IP and TCP header with timestamps).
     send:
       - {path: [client, r1, r2, server], label: "h (1 B)", color: "#e8590c"}
     tables: {"client: Nagle": {set: [[after h, h, "-"]]}}
@@ -65,7 +67,8 @@ simulate:
 
 ### Delayed ACK (RFC 1122 §4.2.3.2 / RFC 5681 §4.2)
 
-Sending a bare 40-byte ACK for every single incoming packet doubles packet rate on the wire.
+Sending a bare ACK (52 bytes in this lab, all header) for every single incoming packet doubles the
+packet rate on the wire.
 **Delayed ACK** batches acknowledgements on the **receiver**:
 
 - Acknowledge immediately for every **second full-sized segment** (RFC 5681 §4.2).
@@ -106,7 +109,7 @@ simulate:
     send:
       - {path: [client, r1, r2, server], label: small request, color: "#e8590c"}
     ports: {server:eth1: {text: ACK delayed, tone: warn}}
-  - caption: rpcd answers within a millisecond. The ACK travels inside the reply, and no separate 40-byte packet is needed.
+  - caption: rpcd answers within a millisecond. The ACK travels inside the reply, and no separate 52-byte ACK packet is needed.
     send:
       - {path: [server, r2, r1, client], label: "reply + ACK", color: "#c2255c"}
     ports: {server:eth1: null}

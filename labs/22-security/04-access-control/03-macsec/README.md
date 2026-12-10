@@ -245,9 +245,9 @@ Run **sw1 reaches the server network** and **Capture on the sw1–r1 link** in *
 5: macsec0: protect on validate strict sc off sa off encrypt on send_sci on end_station off scb off replay off
     cipher suite: GCM-AES-128, using ICV length 16
     TXSC: 020000000a010001 on SA 0
-        0: PN 11, state on, key 01000000000000000000000000000000
+        0: PN 27, state on, key 01000000000000000000000000000000
     RXSC: 020000000b010001, state on
-        0: PN 1, state on, key 02000000000000000000000000000000
+        0: PN 20, state on, key 02000000000000000000000000000000
     offload: off
 ```
 
@@ -268,8 +268,10 @@ present, encrypted, association number 0), the packet number `00000006`, the SCI
 `020000000b010001` and then ciphertext: no IP header, no Internet Control Message Protocol (ICMP),
 nothing readable. tcpdump decodes it as `an 0, pn 6, flags ECI` (E encrypted, C changed text, I the SCI is included).
 
-`ip macsec show` never prints a key, only its key identifier (`01`, padded). The packet number on
-r1's transmit association counts the frames sent. The answer to the Predict: macsec0 takes 32 bytes
+`ip macsec show` never prints a key, only its key identifier (`01`, padded). Each association's `PN`
+is the next packet number it will use (transmit) or expects (receive), so it counts the frames sent or
+received since Task 1, plus one; yours depend on how much you pinged (the sample above is from a test
+run after the Tests and a few pings from pc1). The `pn 6` in the captured frame is just as variable. The answer to the Predict: macsec0 takes 32 bytes
 off its lower interface's MTU (r1's eth1 starts at 9500 in the lab, so a macsec0 made there without
 changes gets 9468); on sw1's 1500-byte eth1 that's 1468, br0 drops to its smallest port's MTU, and a
 full-size frame no longer fits. That's why both ends raised eth1 to 1532 first.

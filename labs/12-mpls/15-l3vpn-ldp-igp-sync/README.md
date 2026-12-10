@@ -320,7 +320,7 @@ Paths: (1 available, no best path)
       Origin IGP, metric 0, localpref 100, invalid, sourced, local, multipath
 ```
 
-`p1` is `Up` in IS-IS and the route to `10.255.0.3/32` is back on `eth1` with metric 30, but with no `label` on the next hop: compare Part 1's `label 17`. There is no LDP session to `10.255.0.2`. The BGP path is `invalid` and there is `no best path`, so `pe1` has withdrawn `192.168.2.0/24` from `ce1` (`Not advertised to any peer`): the packets die at `pe1`, which answers them with ICMP "Destination Host Unreachable", and `ce1` loses its route to Site 2 until the session is up.
+`p1` is `Up` in IS-IS and the route to `10.255.0.3/32` is back on `eth1` with metric 30, but with no `label` on the next hop. Before the bounce, `show ip route 10.255.0.3/32` on `pe1` ends `* 10.0.1.1, via eth1, label 17, weight 1`. There is no LDP session to `10.255.0.2`. The BGP path is `invalid` and there is `no best path`, so `pe1` has withdrawn `192.168.2.0/24` from `ce1` (`Not advertised to any peer`): the packets die at `pe1`, which answers them with ICMP "Destination Host Unreachable", and `ce1` loses its route to Site 2 until the session is up.
 
 **Missed it?** Open **Flows → History**: the recorder keeps every IS-IS and LDP packet on every link, so you can replay the IS-IS Hellos and LDP Hellos, the TCP session to port 646 and the Label Mappings around the repair, and see their order.
 
@@ -522,7 +522,7 @@ Routing entry for 10.255.0.3/32
   * 10.0.3.1, via eth3, label 18, weight 1
 ```
 
-It did not wait for LDP's 15-second Hello hold time: `p1` closed the session to `pe1` itself when the interface left LDP, and `pe1` saw it go at once. It stayed like this for the 25 seconds we watched. After `interface eth1` went back on `p1`, the LDP session to `10.255.0.2` was `OPERATIONAL` 4.0 seconds later (a Hello had to arrive first), and `Sync achieved`, metric 10 and the route back on `eth1` with `label 17` followed at 13.9 seconds: the 10-second wait-for-sync after the session came up.
+It did not wait for LDP's 15-second Hello hold time: `p1` closed the session to `pe1` itself when the interface left LDP, and `pe1` saw it go at once. It stayed like this for the 25 seconds we watched. After `interface eth1` went back on `p1`, the LDP session to `10.255.0.2` was `OPERATIONAL` 4.0 seconds later (a Hello had to arrive first), and `Sync achieved`, metric 10 and the route back on `eth1` with `label 17` followed at 13.9 seconds: the 10-second wait-for-sync after the session came up. In another run the session was up within about a second and the route was back on `eth1` about 11 seconds after `interface eth1`: how soon the session comes depends on when the next Hello arrives, the 10 seconds after it do not.
 
 ### What happened
 

@@ -172,19 +172,19 @@ In this lab's run (Dec 2026), with every core link at 1500:
 The largest echo request that got through, captured on `p1:eth2`:
 
 ```text
-ethertype MPLS unicast (0x8847), length 1514: MPLS (label 17, tc 0, [S], ttl 254)
+ethertype MPLS unicast (0x8847), length 1514: MPLS (label 20, tc 0, [S], ttl 254)
   10.255.0.1 > 10.255.0.4: ICMP echo request, length 1476
-0x0000:  0001 11fe 4500 05d8 0000 4000 4001 1f23
+0x0000:  0001 41fe 4500 05d8 0000 4000 4001 1f23
 ```
 
 1514 bytes is the 14-byte Ethernet header, 4 bytes of label and the 1496-byte IPv4 packet (`05d8`). The first 4 bytes are the label stack entry:
 
 ```figure
 type: header
-title: "The label stack entry p1 sent toward p2: 00 01 11 fe"
+title: "The label stack entry p1 sent toward p2: 00 01 41 fe"
 note: "Layout from RFC 3032 §2.1."
 fields:
-  - {name: "Label", bits: 20, value: 17, highlight: true, about: "The label p2 advertised for 10.255.0.4/32; p1 swapped the incoming label for it"}
+  - {name: "Label", bits: 20, value: 20, highlight: true, about: "The label p2 advertised for 10.255.0.4/32 in our runs, played in series order (yours may differ); p1 swapped the incoming label for it"}
   - {name: "Traffic Class", bits: 3, short: TC, value: 0}
   - {name: "Bottom of Stack", bits: 1, short: S, value: 1, about: "The only label"}
   - {name: "Time to Live", bits: 8, short: TTL, value: 254, about: "pe1 wrote 255 because ip_ttl_propagate is 0; p1 took one off. The IPv4 TTL inside stays 64"}

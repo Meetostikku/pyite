@@ -48,17 +48,17 @@ Step through what makes `r2` an ABR under RFC 3509:
 ```show
 title: Two areas aren't enough; an ABR needs Area 0
 text: r2 has interfaces in Area 1 today. Watch when it starts summarizing.
-simplifies: Shows one prefix, 192.168.1.0/24; the Hellos and database exchange on the new Area 0 link are compressed into one step.
+simplifies: Shows one prefix, 172.16.1.0/24; the Hellos and database exchange on the new Area 0 link are compressed into one step.
 start:
   ports:
     r2:e1-2: {text: no Area 0 yet, tone: warn}
 simulate:
-  - caption: r1 floods its Router-LSA (Type 1) with 192.168.1.0/24. It stays in Area 1, where r2 holds the full Area 1 map.
-    send: [{from: r1, to: r2, label: "Type 1 · Area 1", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.1, Area: 0.0.0.1, LSA: Router-LSA 10.255.0.1, Stub: 192.168.1.0/24}, tag: [Area, LSA], color: "#1c7ed6"}]
+  - caption: r1 floods its Router-LSA (Type 1) with 172.16.1.0/24. It stays in Area 1, where r2 holds the full Area 1 map.
+    send: [{from: r1, to: r2, label: "Type 1 · Area 1", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.1, Area: 0.0.0.1, LSA: Router-LSA 10.255.0.1, Stub: 172.16.1.0/24}, tag: [Area, LSA], color: "#1c7ed6"}]
   - caption: Without an active Area 0 attachment, RFC 3509 says r2 is not an ABR, so it originates no Type 3 summaries at all. Nothing about Area 1 leaves r2.
     ports: {r2:e1-1: {text: not an ABR, tone: muted}}
   - caption: Once e1-2 runs in Area 0.0.0.0 and r2 goes Full with r3, r2 sets the B-bit in its Router-LSAs and starts summarizing Area 1 into Area 0 as Type 3 Summary-LSAs.
-    send: [{from: r2, to: r3, label: "Type 3 · 192.168.1.0/24", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.2, Area: 0.0.0.0, LSA: Summary-LSA 192.168.1.0, Adv Router: 10.255.0.2, Mask: 255.255.255.0, Metric: 10}, tag: [LSA, Metric], color: "#2b8a3e"}]
+    send: [{from: r2, to: r3, label: "Type 3 · 172.16.1.0/24", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.2, Area: 0.0.0.0, LSA: Summary-LSA 172.16.1.0, Adv Router: 10.255.0.2, Mask: 255.255.255.0, Metric: 10}, tag: [LSA, Metric], color: "#2b8a3e"}]
     ports: {r2:e1-2: {text: Area 0 · Full, tone: ok}, r2:e1-1: {text: ABR · B-bit, tone: ok}}
 ```
 
@@ -179,7 +179,7 @@ show network-instance default protocols ospf database
 
 ### What happened
 
-Enabling Area `0.0.0.0` promoted `r2` into an ABR (both FRR 10.4 and SR Linux 25.10 follow RFC 3509: an interface up in Area 0 makes it an ABR, and its `Full` adjacency with `r3` gives it the active backbone connection it needs to pass inter-area routes on). `r2` kept `r1`'s Type 1 Router-LSA inside Area 1 and injected individual Type 3 Summary-LSAs (`192.168.1.0/24`, `172.16.1–3.0/24`, `10.255.0.1/32`) into Area 0 at metric `10`.
+Enabling Area `0.0.0.0` promoted `r2` into an ABR (both FRR 10.4 and SR Linux 25.10 follow RFC 3509: an interface up in Area 0 makes it an ABR, and its `Full` adjacency with `r3` gives it the active backbone connection it needs to pass inter-area routes on). `r2` kept `r1`'s Type 1 Router-LSA inside Area 1 and injected individual Type 3 Summary-LSAs into Area 0: `172.16.1–3.0/24`, `10.255.0.1/32` and the `r1`–`r2` link `10.0.1.0/31` at metric `10`, and `192.168.1.0/24` at metric `26` (measured on `r3` with `show ip ospf database summary adv-router 10.255.0.2`). The `26` is `r2`'s `10` to `r1` plus `16` for `r1`'s passive `ethernet-1/1.0` toward `h1`, which has no metric configured: SR Linux then derives one from the reference bandwidth, `400000000` kb/s (400 Gb/s) divided by the 25 Gb/s port speed, as `info from state network-instance default protocols ospf instance main` and the interface's `metric 16` show.
 
 `r3` then re-originated every one into Area 2 with `Advertising Router: 10.255.0.3` and metric `20`. Notice `r1` received Type 3 summaries for Area 0 and Area 2 — **but still nothing from Area 3 (`192.168.2.0/24`)**, which we solve in lab 3.
 
@@ -190,15 +190,15 @@ title: "Type 3 Summary-LSA origination and re-origination across Area 0"
 text: "Live mode captures LS Updates on r2:e1-2 during Task 1. Simulate steps through one Area 1 prefix going out to Area 2, and one Area 2 prefix coming back to Area 1."
 live: {link: "r2:e1-2", filter: "proto 89", match: "LS Update", label: "Type 3 LSU", color: "#2b8a3e"}
 simulate:
-  - caption: "r1 floods its Router-LSA (Type 1), which lists 192.168.1.0/24 as a stub link. Its scope is Area 1, so it reaches r2 and stops there."
+  - caption: "r1 floods its Router-LSA (Type 1), which lists 172.16.1.0/24 as a stub link. Its scope is Area 1, so it reaches r2 and stops there."
     send:
-      - {from: r1, to: r2, label: "Area 1 Type 1 (192.168.1.0/24)", color: "#1c7ed6", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.1, Area: 0.0.0.1, LSA: Router-LSA 10.255.0.1, Stub: 192.168.1.0/24}, tag: [Area, LSA]}
-  - caption: "With e1-2 now in Area 0, r2 is an ABR. It doesn't pass r1's map on; it originates a Type 3 Summary-LSA into Area 0 instead: 192.168.1.0/24 at metric 10, Advertising Router 10.255.0.2."
+      - {from: r1, to: r2, label: "Area 1 Type 1 (172.16.1.0/24)", color: "#1c7ed6", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.1, Area: 0.0.0.1, LSA: Router-LSA 10.255.0.1, Stub: 172.16.1.0/24}, tag: [Area, LSA]}
+  - caption: "With e1-2 now in Area 0, r2 is an ABR. It doesn't pass r1's map on; it originates a Type 3 Summary-LSA into Area 0 instead: 172.16.1.0/24 at metric 10, Advertising Router 10.255.0.2."
     send:
-      - {from: r2, to: r3, label: "Area 0 Type 3 (Adv=r2, metric 10)", color: "#2b8a3e", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.2, Area: 0.0.0.0, LSA: Summary-LSA 192.168.1.0, Adv Router: 10.255.0.2, Metric: 10}, tag: [Adv Router, Metric]}
+      - {from: r2, to: r3, label: "Area 0 Type 3 (Adv=r2, metric 10)", color: "#2b8a3e", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.2, Area: 0.0.0.0, LSA: Summary-LSA 172.16.1.0, Adv Router: 10.255.0.2, Metric: 10}, tag: [Adv Router, Metric]}
   - caption: "r3, the ABR into Area 2, doesn't forward r2's summary. It originates its own for the same prefix, with itself as Advertising Router (10.255.0.3) and the cost added up: 10 to reach r2 plus r2's 10 = 20."
     send:
-      - {from: r3, to: r4, label: "Area 2 Type 3 (Adv=r3, metric 20)", color: "#e8590c", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.3, Area: 0.0.0.2, LSA: Summary-LSA 192.168.1.0, Adv Router: 10.255.0.3, Metric: 20}, new: [Adv Router, Metric], tag: [Adv Router, Metric]}
+      - {from: r3, to: r4, label: "Area 2 Type 3 (Adv=r3, metric 20)", color: "#e8590c", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.3, Area: 0.0.0.2, LSA: Summary-LSA 172.16.1.0, Adv Router: 10.255.0.3, Metric: 20}, new: [Adv Router, Metric], tag: [Adv Router, Metric]}
   - caption: "The same happens the other way. r3 summarizes r4's loopback 10.255.0.4/32 from Area 2 into Area 0 at metric 10, and r2 re-originates it into Area 1 at metric 20, so r1 now learns Area 2. Area 3's 192.168.2.0/24 still never appears: r4 has no Area 0 link, so it isn't an ABR."
     send:
       - {from: r3, to: r2, label: "Area 0 Type 3 (10.255.0.4, metric 10)", color: "#2b8a3e", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.3, Area: 0.0.0.0, LSA: Summary-LSA 10.255.0.4, Adv Router: 10.255.0.3, Metric: 10}, tag: [LSA, Metric]}

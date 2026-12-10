@@ -201,7 +201,7 @@ ios-xe:
   cmd: |
     router isis core
      redistribute isis ip level-2 into level-1 route-map LEAK-L2
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/configuration/xe-16/isis-xe-16-book.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-cr-book/irs-l1.html
 eos:
   cmd: |
     router isis core

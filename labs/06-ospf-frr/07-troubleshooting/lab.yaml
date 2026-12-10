@@ -1,7 +1,7 @@
 title: OSPF troubleshooting
 level: expert
 duration: 75
-tags: [ospf, troubleshooting, multi-area, frr]
+tags: [ospf, troubleshooting, frr]
 summary: Diagnose and resolve six hidden multi-area OSPFv2 faults on FRR using show commands, LSDB inspection, traceroutes, and packet captures.
 objectives:
   - Isolate OSPF adjacency failures systematically using interface state, neighbor counters, and captures
@@ -161,49 +161,49 @@ ipam:
     hosts: [{ip: 10.255.0.6, node: r6, iface: lo}]
 
 checks:
-  - name: "Task 1: r1 and r2 establish a Full OSPF adjacency across Area 1"
+  - name: "Ticket 1: r1 and r2 establish a Full OSPF adjacency across Area 1"
     node: r1
     cmd: show ip ospf neighbor json
     jq: '[.neighbors["10.255.0.2"][]? | select(.ifaceName | startswith("eth2")) | .converged][0] // ""'
     equals: "Full"
     hint: Compare what r1 and r2 each say about OSPF on that link, then capture the packets they exchange.
 
-  - name: "Task 2: r2 and r3 reach Full OSPF adjacency across Area 0"
+  - name: "Ticket 2: r2 and r3 reach Full OSPF adjacency across Area 0"
     node: r2
     cmd: show ip ospf neighbor json
     jq: '[.neighbors["10.255.0.3"][]? | select(.ifaceName | startswith("eth2")) | .converged][0] // ""'
     equals: "Full"
     hint: Check `show ip ospf neighbor` and `show ip ospf interface` on both ends, and inspect the OSPF packets repeating on r2–r3.
 
-  - name: "Task 3: r3 and r4 establish a Full OSPF adjacency across Area 0"
+  - name: "Ticket 3: r3 and r4 establish a Full OSPF adjacency across Area 0"
     node: r3
     cmd: show ip ospf neighbor json
     jq: '.neighbors["10.255.0.4"][0].converged // ""'
     equals: "Full"
     hint: Compare OSPF interface parameters and captured OSPF packets on both ends of r3–r4.
 
-  - name: "Task 4: r4 installs OSPF routes for Area 2 (192.168.2.0/24 and 10.255.0.5/32)"
+  - name: "Ticket 4: r4 installs OSPF routes for Area 2 (192.168.2.0/24 and 10.255.0.5/32)"
     node: r4
     cmd: show ip route 192.168.2.0/24 json
     jq: '.["192.168.2.0/24"][0].protocol // ""'
     equals: "ospf"
     hint: Inspect `show ip ospf neighbor`, `show ip ospf interface`, and the Area 2 LSDB on r4 and r5.
 
-  - name: "Task 5: r3 and r6 reach Full OSPF adjacency and r3 learns 192.168.3.0/24"
+  - name: "Ticket 5: r3 and r6 reach Full OSPF adjacency and r3 learns 192.168.3.0/24"
     node: r3
     cmd: show ip route 192.168.3.0/24 json
     jq: '.["192.168.3.0/24"][0].protocol // ""'
     equals: "ospf"
     hint: Compare the OSPF neighbor and interface state on r3 and r6, and capture the packets on r3–r6.
 
-  - name: "Task 6: h3 reaches both Area 1 (172.16.2.1) and Area 2 (172.16.1.1) service prefixes"
+  - name: "Ticket 6: h3 reaches both Area 1 (172.16.2.1) and Area 2 (172.16.1.1) service prefixes"
     node: h3
     via: sh
     cmd: sh -c 'ping -c2 -W1 172.16.2.1 && ping -c2 -W1 172.16.1.1 && echo ALL_OK'
     contains: "ALL_OK"
     hint: Trace 172.16.2.1 from h3 and compare Area 0 Type 3 Summary-LSAs with ABR routing tables on r2 and r4.
 
-  - name: "Task 6: All three hosts (h1, h2, h3) have full end-to-end reachability"
+  - name: "Ticket 6: All three hosts (h1, h2, h3) have full end-to-end reachability"
     node: h1
     via: sh
     cmd: sh -c 'ping -c2 -W1 192.168.2.10 && ping -c2 -W1 192.168.3.10 && echo ALL_OK'

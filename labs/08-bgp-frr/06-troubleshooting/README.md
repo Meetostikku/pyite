@@ -171,7 +171,7 @@ show running-config bgpd
 show bgp neighbors 10.0.4.0
 ```
 
-**Task 2.** Identify why `edge1` is tearing down the `partner3` session, fix the configuration on AS 65001 (allow comfortable headroom above Partner 3's four `/26` prefixes), and confirm that `edge1` stays `Established` with `10.0.4.1` and accepts all **4** prefixes.
+**Task 2.** Identify why `edge1` is tearing down the `partner3` session, fix the configuration on AS 65001, and confirm that `edge1` stays `Established` with `10.0.4.1` and accepts all **4** prefixes.
 
 Verify after your fix:
 
@@ -222,7 +222,7 @@ show bgp ipv4 unicast 192.168.2.0/24
 show ip route bgp
 ```
 
-**Task 3.** Determine why `edge1` rejects Partner 2's prefixes learned from `edge2`, apply the standard AS 65001 fix without leaking external partner `/31` subnets into IS-IS, and verify that `edge1` installs both `192.168.2.0/24` and `198.51.200.0/24`.
+**Task 3.** Determine why `edge1` rejects Partner 2's prefixes learned from `edge2`, fix it inside AS 65001 without adding routes to IS-IS, and verify that `edge1` installs both `192.168.2.0/24` and `198.51.200.0/24`.
 
 Verify after your fix:
 
@@ -300,7 +300,7 @@ From the **Checks** panel, or in a terminal:
 labctl check bgp-troubleshooting-frr
 ```
 
-When all four tickets are closed, every session on `edge1` is up and carrying prefixes:
+When all four tickets are closed, every session on `edge1` is up and carrying prefixes. One run looked like this; the `MsgRcvd`, `MsgSent`, `TblVer` and `Up/Down` columns differ every run, while `State/PfxRcd` and `PfxSnt` should match:
 
 ```on:edge1
 show bgp ipv4 unicast summary

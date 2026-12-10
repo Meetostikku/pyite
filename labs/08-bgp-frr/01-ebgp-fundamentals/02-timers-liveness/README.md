@@ -157,7 +157,7 @@ ios-xe:
   cmd: |
     router bgp 65001
      neighbor 10.0.12.1 timers 3 9
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/configuration/xe-16-9/irg-xe-16-9-book/irg-neighbor-options.html
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-neighbor-0.html
 ```
 
 Wait a few seconds for the session to re-establish, then inspect the timers on `r2` (the side you did **not** change):
@@ -307,6 +307,42 @@ choices:
 The lab records every link, and the viewer draws each BGP connection as a ladder. On the lab page,
 click **⛶ Open the viewer**; it opens on its **Experiments** tab, with the newest connection picked.
 
+The drop rule in step 2 is one-sided on purpose. It throws away what *arrives* at `r2` on port 179,
+but `r2`'s own `KEEPALIVE`s still leave and still reach `r1`. So `r1` keeps hearing `r2` and its hold
+timer keeps restarting, while `r2` hears nothing and its hold timer runs down. Only one router can
+notice, and it is the one that sends the `NOTIFICATION`: error code 4, Hold Timer Expired, with no
+subcode (RFC 4271 §4.5, §6.5). Step through it before you run it:
+
+```show
+title: One deaf router, one hold timer running out
+text: Simulated from RFC 4271 §6.5 and §8; your timings will differ.
+start:
+  ports: {r1:eth1: {text: Established, tone: ok}, r2:eth1: {text: Established, tone: ok}}
+simulate:
+  - caption: After Task 1 the negotiated hold time is 9 s, so each router sends a KEEPALIVE every 3 s. Every KEEPALIVE that arrives restarts the receiver's 9-second hold timer.
+    send:
+      - {from: r1, to: r2, label: "KEEPALIVE", color: "#2b8a3e", pdu: {proto: BGP KEEPALIVE, Length: 19 bytes}}
+      - {from: r2, to: r1, label: "KEEPALIVE", color: "#2b8a3e", at: 0.3, pdu: {proto: BGP KEEPALIVE, Length: 19 bytes}}
+    ports: {r1:eth1: {text: hold 9 s, tone: ok}, r2:eth1: {text: hold 9 s, tone: ok}}
+  - caption: The nft rule goes in on r2. r1's KEEPALIVEs still cross the link, and the capture still records them, but r2 drops them on arrival, before TCP or BGP sees them. r2's hold timer starts counting down.
+    send:
+      - {from: r1, to: r2, label: "KEEPALIVE (dropped)", color: "#c92a2a"}
+      - {from: r2, to: r1, label: "KEEPALIVE", color: "#2b8a3e", at: 0.3}
+    ports: {r1:eth1: {text: hold 9 s, tone: ok}, r2:eth1: {text: hold running down, tone: warn}}
+  - caption: r2's own KEEPALIVEs keep arriving at r1, so r1 sees nothing wrong. The two routers now disagree about the session, and nothing at the link or interface level shows it.
+    send:
+      - {from: r1, to: r2, label: "KEEPALIVE (dropped)", color: "#c92a2a"}
+      - {from: r2, to: r1, label: "KEEPALIVE", color: "#2b8a3e", at: 0.3}
+  - caption: Nine seconds after the last KEEPALIVE r2 really received, its hold timer reaches zero. r2 sends NOTIFICATION code 4 (Hold Timer Expired), closes the connection and goes to Idle. The NOTIFICATION leaves r2 unfiltered, so r1 receives it and goes to Idle too.
+    send:
+      - {from: r2, to: r1, label: "NOTIFICATION 4/0", color: "#c92a2a", pdu: {proto: BGP NOTIFICATION, Error code: 4 (Hold Timer Expired), Subcode: 0}}
+    ports: {r1:eth1: {text: Idle, tone: bad}, r2:eth1: {text: Idle, tone: bad}}
+  - caption: Both routers close the TCP connection with FINs, but r2 still drops every segment with port 179 that arrives, so r1's FIN and acknowledgements never get through and TCP keeps resending. When you delete the table, a fresh TCP connection and OPEN exchange bring the session back.
+    send:
+      - {from: r2, to: r1, label: "FIN", color: "#868e96"}
+      - {from: r1, to: r2, label: "FIN (dropped, resent)", color: "#868e96", at: 0.3}
+```
+
 1. After Task 1, the newest connection is the one your `clear bgp` opened. Its two `OPEN`s carry
    different hold times, `r1`'s **hold 9 s** and `r2`'s **hold 180 s**, and the pill above the ladder
    says **hold time 9 s**: the smaller one, as both routers agreed. Below the End-of-RIB `UPDATE`s, a
@@ -363,6 +399,7 @@ labctl check bgp-ebgp-fundamentals-timers-liveness-frr
 - [RFC 4271 §4.2, §4.4, §10](https://www.rfc-editor.org/rfc/rfc4271#section-4.2): Hold Time negotiation, KEEPALIVE format, and suggested timer defaults
 - [FRR documentation: BGP](https://docs.frrouting.org/en/latest/bgp.html): `neighbor … timers`, `clear bgp` and the `traditional` and `datacenter` defaults
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): default profile timers
+- [RFC 4271 §4.5, §6.5](https://www.rfc-editor.org/rfc/rfc4271#section-6.5): Hold Timer Expired error (code 4) and what a speaker does when the hold timer runs out
 - [RFC 9687 §4–6, §9](https://www.rfc-editor.org/rfc/rfc9687): the BGP Send Hold Timer, its default (the greater of 8 minutes or twice the hold time) and error code 8 (Going deeper)
 - [RFC 4271 §4.2, §4.4, §10](https://www.rfc-editor.org/rfc/rfc4271#section-10): hold-time rules, keepalive rate limits, jitter (Going deeper)
 - [FRR source, bgpd/bgp_packet.c](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_packet.c) and [SR Linux 25.10 YANG, srl_nokia-bgp.yang](https://github.com/nokia/srlinux-yang-models): keepalive = the smaller of the configured value and a third of the hold time (Going deeper)

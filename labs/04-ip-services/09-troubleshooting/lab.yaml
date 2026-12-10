@@ -1,7 +1,7 @@
 title: "IP services troubleshooting"
 level: intermediate
 duration: 75
-tags: [nat, acl, aaa, radius, ptp, troubleshooting, srlinux, frr]
+tags: [troubleshooting, ip-services, srlinux, frr]
 summary: Work four tickets on a small site, its NAT edge, guest filter, router logins and time service, from the symptom to the cause.
 objectives:
   - Work from a ticket's symptom to its cause with captures, tables and the device's own state
@@ -63,19 +63,19 @@ ipam:
       - {ip: 203.0.113.10, node: web, iface: eth1}
 
 checks:
-  - name: "Task 1: tick gets market data from the partner"
+  - name: "Ticket 1: tick gets market data from the partner"
     node: tick
     via: sh
     cmd: curl -s -m 3 http://203.0.113.10:8443/
     contains: welcome 203.0.113.20
     hint: "Ask web which address it sees (curl http://203.0.113.10:8000/ on tick), then follow tick's packet through edge."
-  - name: "Task 2: guests reach the Internet, and nothing on the internal networks"
+  - name: "Ticket 2: guests reach the Internet, and nothing on the internal networks"
     node: guest
     via: sh
     cmd: 'curl -s -m 3 http://203.0.113.10:8000/ | grep -q "you are" && for t in 192.168.2.10/80 192.168.2.10/22 192.168.1.10/22; do ! timeout 3 bash -c "</dev/tcp/${t%/*}/${t#*/}" 2>/dev/null || exit 1; done && echo GUEST-OK'
     contains: GUEST-OK
     hint: "Try each kind of traffic from guest, not just one, and compare with the filter on r1's guest port."
-  - name: "Task 3: on r1, bob logs in through RADIUS and the emergency account is refused while RADIUS answers"
+  - name: "Ticket 3: on r1, bob logs in through RADIUS and the emergency account is refused while RADIUS answers"
     node: pc1
     via: sh
     cmd: 'try-login bob bob-lab-pass "show system aaa authentication session" | grep -q viewer && ! try-login emergency emergency-lab-pass | grep -q "Software Version" && echo CENTRAL'
@@ -87,7 +87,7 @@ checks:
     jq: '((.["authentication-method"] // []) | index("local") != null) and ([.user[]? | .username] | index("emergency") != null)'
     equals: "true"
     hint: "The emergency account must still work when RADIUS is down. Don't remove it or the local method."
-  - name: "Task 4: tick's PTP offset from the grandmaster is under 100 µs"
+  - name: "Ticket 4: tick's PTP offset from the grandmaster is under 100 µs"
     node: tick
     via: sh
     cmd: 'pmc -u -b 0 "GET PORT_DATA_SET" "GET CURRENT_DATA_SET" 2>/dev/null | awk "/portState/ {s=\$2} /offsetFromMaster/ {o=\$2} END {if (s == \"SLAVE\" && o < 100000 && o > -100000) print \"IN-SYNC\"; else print s, o}"'

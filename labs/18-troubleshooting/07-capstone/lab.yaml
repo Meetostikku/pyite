@@ -1,8 +1,8 @@
 title: "Putting it together: a multi-protocol incident"
 level: expert
 duration: 90
-tags: [troubleshooting, multi-protocol, ospf, bgp, gre, overlay, mtu, ecmp, frr]
-summary: Resolve a multi-protocol outage spanning an OSPF underlay, iBGP/eBGP edge routing, a GRE overlay tunnel, and data-plane MTU—working from symptoms to root cause with nothing given away.
+tags: [troubleshooting, multi-protocol, frr]
+summary: Resolve a multi-layer outage on a network with an OSPF underlay, iBGP/eBGP edge routing, and a GRE overlay tunnel—working from symptoms to root cause with nothing given away.
 objectives:
   - Triage a multi-layer outage by isolating underlay IGP, BGP control plane, overlay encapsulation, and data-plane MTU in order
   - Confirm from OSPF state that the underlay reaches every loopback over both core paths
@@ -170,25 +170,25 @@ ipam:
     hosts: [{ip: 10.255.0.5, node: isp, iface: lo}]
 
 checks:
-  - name: "Task 1: OSPF underlay is converged and pe1 has two ECMP paths to pe2 loopback"
+  - name: "Ticket 1: OSPF underlay is converged and pe1 has two ECMP paths to pe2 loopback"
     node: pe1
     cmd: 'show ip route 10.255.0.4/32 json'
     jq: '.["10.255.0.4/32"][0].nexthops | length == 2'
     equals: "true"
     hint: "Check OSPF neighbor states on every router. For each core link that has no Full adjacency, compare show ip ospf interface on both ends."
-  - name: "Task 2: site1 can reach ext over the BGP edge (ICMP and HTTP)"
+  - name: "Ticket 2: site1 can reach ext over the BGP edge (ICMP and HTTP)"
     node: site1
     via: sh
     cmd: 'ping -c3 -W1 192.168.4.10 >/dev/null && curl -s -o /dev/null -w "%{http_code}\n" -m 3 http://192.168.4.10/'
     contains: "200"
     hint: "Follow 192.168.4.0/24 with show bgp ipv4 unicast 192.168.4.0/24 on each BGP router, from the edge that peers with isp to pe1. Where does the path stop being valid, and what reason does BGP give?"
-  - name: "Task 3: site1 can ping site2 across the gre1 overlay"
+  - name: "Ticket 3: site1 can ping site2 across the gre1 overlay"
     node: site1
     via: sh
     cmd: 'ping -c3 -W1 192.168.2.10'
     contains: " 0% packet loss"
     hint: "Check that both tunnel ends agree: compare ip tunnel show on each end with the loopbacks it should use, and capture GRE (ip proto 47) along the path to see where it goes."
-  - name: "Task 4: bulk TCP transfer from site1 to site2 completes over gre1"
+  - name: "Ticket 4: bulk TCP transfer from site1 to site2 completes over gre1"
     node: site1
     via: sh
     cmd: 'ip route flush cache && timeout 8 iperf3 -c 192.168.2.10 -t 3 -b 5M -J | jq ".end.sum_received.bytes > 100000"'

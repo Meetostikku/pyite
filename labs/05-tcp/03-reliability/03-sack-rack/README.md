@@ -310,8 +310,8 @@ simulate:
     tables: {"client: nstat (this run)": {set: [[TcpExtTCPRenoRecovery, "+1 per loss"]]}}
 ```
 
-The capture fills with roughly three times as many duplicate ACKs, and when two segments drop in the
-same flight, recovery fixes only one hole per round trip. At 5 Mbit/s the backup finishes in about
+The capture has more duplicate ACKs than with SACK on (in our 5-second runs, 276–394 ACKs repeating
+the previous ACK number, against 228–243 with SACK), and when two segments drop in the same flight, recovery fixes only one hole per round trip. At 5 Mbit/s the backup finishes in about
 the same time because little data is in flight, but on high-BDP links with hundreds of segments in
 flight, losing SACK multiplies recovery time dramatically. Switch SACK back on before leaving:
 

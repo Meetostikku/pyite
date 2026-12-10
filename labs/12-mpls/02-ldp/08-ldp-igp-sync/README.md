@@ -206,6 +206,26 @@ show isis database detail p1.00-00
 
 The link's own subnet, `10.0.2.0/31`, gets the maximum metric too, while `show isis neighbor` still lists `p2` on `eth2` as `Up`: the adjacency stays, only the cost changes.
 
+That cost is one field in one neighbour entry of the **Extended IS Reachability**
+Type-Length-Value (TLV) element, type 22, which `show isis database detail` prints as `Extended Reachability`. Each
+neighbour takes 11 bytes plus any sub-TLVs (RFC 5305 §3), and the metric is only 3 bytes of them:
+
+```figure
+type: header
+title: p1's Extended IS Reachability entry for p2 while LDP is down on eth2
+note: "Layout from RFC 5305 §3; the cost-out value from RFC 5443 §2."
+fields:
+  - {name: Neighbor System ID and pseudonode, short: Neighbor ID, bytes: 7, value: "0000.0000.0003.00", about: "p2's system ID, 6 bytes, and pseudonode 0: a point-to-point neighbour"}
+  - {name: Default Metric, short: Metric, bits: 24, value: "16777214 (0xFFFFFE)", highlight: true, about: "a 24-bit wide metric; normally 10 here"}
+  - {name: Sub-TLV length, short: Len, bits: 8, value: 0, about: "no sub-TLVs in this lab"}
+```
+
+Why `0xFFFFFE` and not the largest 24-bit number, `0xFFFFFF`? RFC 5305 §3 says a link advertised
+with 2^24 − 1 must not be used by the normal SPF at all; RFC 5443 §2 picks one less so the link
+stays in the topology as a last resort. The prefix entry, `10.0.2.0/31`, lives in a different TLV
+(type 135, Extended IP Reachability) whose metric is 4 bytes wide, so `16777214` there is an
+ordinary large cost; a prefix is only ignored above `0xFE000000` (RFC 5305 §4).
+
 Restore `eth2` under LDP on `p1` before running checks:
 
 ```on:p1
@@ -277,7 +297,8 @@ labctl check mpls-ldp-ldp-igp-sync
 - [RFC 6720 §3–§4](https://www.rfc-editor.org/rfc/rfc6720): GTSM for LDP, and the multi-hop session between adjacent LSRs that it stops from forming
 - [RFC 5925](https://www.rfc-editor.org/rfc/rfc5925): TCP Authentication Option
 - [FRR LDP documentation](https://docs.frrouting.org/en/latest/ldpd.html): `neighbor A.B.C.D password`, `ttl-security disable` and multi-hop neighbours
-- [RFC 5305 §3](https://www.rfc-editor.org/rfc/rfc5305#section-3): IS-IS Extended Reachability wide metric (`16777214` maximum usable metric)
+- [RFC 5305 §3](https://www.rfc-editor.org/rfc/rfc5305#section-3): IS-IS Extended IS Reachability (TLV 22) layout, 24-bit metric, 2^24 − 1 excluded from SPF
+- [RFC 5305 §4](https://www.rfc-editor.org/rfc/rfc5305#section-4): Extended IP Reachability (TLV 135), 32-bit metric, prefixes above MAX_PATH_METRIC `0xFE000000` ignored
 - [FRR 10.4 IS-IS documentation](https://docs.frrouting.org/en/latest/isisd.html): `mpls ldp-sync` and `show isis mpls ldp-sync`
 - [RFC 5443 §2–§3](https://www.rfc-editor.org/rfc/rfc5443#section-2): maximum metrics, holddown, when LDP counts as operational (§2), broadcast links (§3)
 - [FRR source isisd/isis_ldp_sync.c, lib/ldp_sync.h (stable/10.4)](https://github.com/FRRouting/frr/tree/stable/10.4/isisd): holddown default 0, metric restored on expiry

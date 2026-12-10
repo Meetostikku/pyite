@@ -218,6 +218,23 @@ path. The Linux kernel, which forwards for FRR, defaults to the address-only has
 have their own defaults for the hash fields and often a per-router **seed**; check the platform's
 documentation.
 
+**Which next hop a hash picks, on `edge1`.** With policy 0, a ping from `h1` (`192.168.1.10`) to
+`h2` (`192.168.2.10`) is hashed on those two addresses alone, so every packet of it gets the same
+number. The kernel keeps 31 bits of the hash (`fib_multipath_hash()` returns it shifted right by
+one) and gives each next hop in the group (`nhid 40`) an upper bound of
+`round(cumulative weight × 2³¹ ÷ total weight) − 1` (`nh_hthr_group_rebalance()`). With both
+weights 1:
+
+| Next hop | Cumulative weight | Upper bound | Takes hashes |
+|---|---|---|---|
+| `10.0.1.1` via `eth1` (`isp1`) | 1 of 2 | 2³⁰ − 1 = 1,073,741,823 | 0 to 1,073,741,823 |
+| `10.0.2.1` via `eth2` (`isp2`) | 2 of 2 | 2³¹ − 1 = 2,147,483,647 | 1,073,741,824 to 2,147,483,647 |
+
+The selector (`nexthop_select_path_hthr()`) walks the list and takes the first next hop whose bound
+is not below the hash, so each upstream owns half of the hash space; this is the
+**hash-threshold** method of RFC 2992. It skips a next hop that isn't usable: if `isp1`'s link fails, flows that
+hashed into its half move to `isp2`, and flows already on `isp2` stay put.
+
 **Polarization.** If every router in a chain uses the same hash function with the same seed, the
 flows that the first router sent left all hash the same way on the next router too, and half of the
 next router's links sit idle. Per-router seeds, or hashing different fields at different tiers,
@@ -241,7 +258,8 @@ What has to tie, and what doesn't, varies a little by implementation. In FRR:
 - **Everything through IGP cost must tie**: weight, `LOCAL_PREF`, `AS_PATH` length, `ORIGIN`, `MED`,
   peer type and IGP metric to the next hop.
 - **Same neighbor AS for eBGP, identical `AS_PATH` for iBGP**, unless `bgp bestpath as-path
-  multipath-relax` is set, in which case equal length is enough (FRR documentation, step 9).
+  multipath-relax` is set, in which case equal length is enough. (FRR 10.4's documentation numbers this
+  step 9, because its list starts at 1 with weight; this series counts weight as step 0.)
 - **eBGP and iBGP paths are never mixed**: `maximum-paths` counts eBGP paths, `maximum-paths ibgp`
   counts iBGP paths, and a tie between one of each is broken normally.
 
@@ -311,9 +329,12 @@ labctl check bgp-best-path-multipath-ecmp-frr
 ## Reference
 - [FRR source, bgpd/bgpd.c](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgpd.c): `maximum-paths` defaults to the compiled-in `MULTIPATH_NUM` for eBGP and iBGP
 - [ip-nexthop(8)](https://man7.org/linux/man-pages/man8/ip-nexthop.8.html): resilient next-hop groups (Going deeper)
+- [Linux `net/ipv4/nexthop.c`, `nh_hthr_group_rebalance()` and `nexthop_select_path_hthr()`](https://github.com/torvalds/linux/blob/master/net/ipv4/nexthop.c): upper bounds from cumulative weights, first usable next hop at or above the hash (Going deeper: spreading flows)
+- [RFC 2992 §1](https://www.rfc-editor.org/rfc/rfc2992#section-1): hash-threshold, each next hop owning a region of the hash space (Going deeper: spreading flows)
+- [Linux `net/ipv4/route.c`, `fib_multipath_hash()`](https://github.com/torvalds/linux/blob/master/net/ipv4/route.c): policy 0 hashes the two addresses; the result is shifted to 31 bits (Going deeper: spreading flows)
 
 - [Request for Comments (RFC) 4271 §9.1](https://www.rfc-editor.org/rfc/rfc4271#section-9.1): BGP Decision Process
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `bgp bestpath as-path multipath-relax` and `maximum-paths`
 - [Linux kernel ip-sysctl documentation](https://docs.kernel.org/networking/ip-sysctl.html): `fib_multipath_hash_policy` (Going deeper)
-- [FRR BGP documentation, route selection step 9 (multi-path check)](https://docs.frrouting.org/en/latest/bgp.html): same neighboring AS for eBGP, identical AS_PATH for iBGP
+- [FRR 10.4 BGP documentation, Route Selection, step 9 (Multi-path check)](https://github.com/FRRouting/frr/blob/stable/10.4/doc/user/bgp.rst): same neighboring AS for eBGP, identical AS_PATH for iBGP (later FRR releases renumber it step 10)
 - [Cisco, Select BGP Best-path Algorithm, section BGP Multipath](https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/13753-25.html): attributes that must match; default of 1 path

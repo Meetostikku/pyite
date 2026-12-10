@@ -105,7 +105,7 @@ flows:
     about:
       watching: "The shop app in rack 2 writing an order to the PostgreSQL primary in rack 3, once a second. Both servers are in one subnet (10.1.10.0/24), on different leaves."
       why: "This is the basic job of an EVPN-VXLAN fabric: stretch a subnet across racks without stretching Ethernet. The leaves tunnel the frame over a routed underlay; the spines never see a server's MAC."
-      watch_for: "The inner packet's TTL never changes: nothing routes it, it is bridged. Only the outer TTL drops, at the spine. The capture may show the flow on spine2 rather than spine1: that's ECMP, chosen by a hash of the inner flow."
+      watch_for: "The inner packet's TTL never changes: nothing routes it, it is bridged. Only the outer TTL drops, at the spine. The capture may show the flow on spine2 rather than spine1: that's ECMP. The app opens a new connection for every order, each with its own source port, so each gets its own VXLAN source port, and the leaf's hash can send the next order through the other spine."
     from: {node: dc1-app, ip: 10.1.10.11}
     to: {node: dc1-db, ip: 10.1.10.12}
     traffic: {proto: tcp, port: 5432, app: "PostgreSQL client (orders INSERT, once a second)", running: true}
@@ -114,11 +114,12 @@ flows:
       - {at: dc1-app, say: "The app writes an order: an INSERT to 10.1.10.12. Same subnet, so it sends a plain Ethernet frame to the database's MAC (the leaf answered the ARP on the database's behalf).",
          out: eth1, packet: {left: ["eth 00:00:5e… ← app", "ipv4 10.1.10.11 → 10.1.10.12", "tcp → 5432"]},
          why: [{cmd: "ip neigh show 10.1.10.12", via: sh, shows: "the database's MAC, answered by the leaf on the database's behalf (ARP suppression)"}]}
-      - {at: dc1-leaf2, say: "Leaf2 finds the database's MAC in EVPN, learned from leaf3 (a Type-2 route), and wraps the whole frame in VXLAN, VNI 10010, to leaf3's VTEP. It has two equal uplinks and hashes the flow onto one.",
+      - {at: dc1-leaf2, say: "Leaf2 finds the database's MAC in EVPN, learned from leaf3 (a Type-2 route), and wraps the whole frame in VXLAN, VNI 10010, to leaf3's VTEP. It has two equal uplinks and picks one by a hash of the outer header: the two VTEP addresses, the protocol and the ports, the VXLAN source port included, so each connection can take its own spine.",
          in: eth3, out: [eth1, eth2],
          packet: {push: ["vxlan vni 10010", "udp → 4789 (source port from the inner flow's hash)", "ipv4 10.101.255.6 → 10.101.255.7"]},
          why: [{cmd: "show evpn arp-cache vni 10010 ip 10.1.10.12", shows: "the database's IP and MAC, remote, behind VTEP 10.101.255.7 (EVPN Type 2)"},
-               {cmd: "show ip route 10.101.255.7", shows: "two equal paths, one per spine"}]}
+               {cmd: "show ip route 10.101.255.7", shows: "two equal paths, one per spine"},
+               {cmd: "sysctl net.ipv4.fib_multipath_hash_policy net.ipv4.fib_multipath_hash_fields", via: sh, shows: "3 and 55 (0x0037): hash addresses, protocol and ports"}]}
       - {at: dc1-spine1, say: "The spine routes on the outer header only: one TTL less, the same VXLAN packet out. It holds no MAC tables and knows nothing about tenants.",
          in: eth2, out: eth3, packet: {rewrite: ["outer ipv4 ttl −1"]},
          why: [{cmd: "show ip route 10.101.255.7", shows: "leaf3's loopback, learned by eBGP from leaf3"}]}
@@ -152,10 +153,10 @@ flows:
          in: eth3, out: [eth1, eth2],
          packet: {push: ["vxlan vni 10010", "udp → 4789", "ipv4 10.102.255.13 → 10.102.255.18"]},
          why: [{cmd: "show evpn arp-cache vni 10010 ip 10.2.10.12", shows: "the replica's IP and MAC behind VTEP 10.102.255.18 in pod 2"}]}
-      - {at: dc2-p1-spine1, say: "The pod spine has no link into pod 2. Its route to the remote VTEP points up, at both super-spines, and it hashes again.",
+      - {at: dc2-p1-spine1, say: "The pod spine has no link into pod 2. Its route to the remote VTEP points up, at both super-spines, and it hashes again. It leaves the protocol out of its hash (the leaf doesn't), so its choice doesn't follow the leaf's.",
          in: eth1, out: [eth5, eth6], packet: {rewrite: ["outer ipv4 ttl −1"]},
          why: [{cmd: "show ip route 10.102.255.18", shows: "two paths, one per super-spine (AS path 65200 65212 65246)"}]}
-      - {at: dc2-ss1, say: "The super-spine is the tier that joins the pods. It routes the outer packet down to one of pod 2's spines.",
+      - {at: dc2-ss1, say: "The super-spine is the tier that joins the pods. It routes the outer packet down to one of pod 2's spines, by a third hash that leaves out the destination address.",
          in: eth1, out: [eth3, eth4], packet: {rewrite: ["outer ipv4 ttl −1"]},
          why: [{cmd: "show ip route 10.102.255.18", shows: "two paths down into pod 2, one per pod-2 spine"}]}
       - {at: dc2-p2-spine1, say: "Pod 2's spine routes it down to the leaf that owns VTEP 10.102.255.18.",
@@ -173,16 +174,16 @@ flows:
   - id: east-west-dc3
     title: "DC3: the reporting job reads the replica (4-tier, planes)"
     compare: east-west
-    summary: Pod to pod in DC3 stays inside one plane. Each leaf has one spine per plane, and the hash of the flow pins it to one plane and one super-spine.
+    summary: Pod to pod in DC3 stays inside one plane. Each leaf has one spine per plane, and a hash of the outer header, VXLAN source port included, picks the plane for each connection.
     about:
       watching: "DC3's reporting job (in pod 2) reading the reporting replica (in pod 1) every two seconds."
       why: "Planes are how the largest fabrics grow: each leaf has one spine per plane, and each plane has its own super-spines. Losing a plane costs that plane's share of capacity, not a whole tier."
-      watch_for: "The leaf's hash picks the plane, and the same TCP connection stays in it, because the VXLAN source port is a hash of the inner flow: press Live twice and the path holds still. The core routers stay dark for this flow."
+      watch_for: "The leaf's hash picks the plane, and the packet stays in it all the way to pod 1. The job opens a new connection for every query, with its own source port and so its own VXLAN source port: press Live twice and the next query may take the other plane or super-spine. The core routers stay dark for this flow."
     from: {node: dc3-app, ip: 10.3.10.11}
     to: {node: dc3-db, ip: 10.3.10.12}
     traffic: {proto: tcp, port: 5432, app: "PostgreSQL client (count of orders, every 2 s)", running: true}
     capture: "tcp port 5432 or udp port 4789"
-    ecmp: {pinned_by: "the VXLAN source port, a hash of the inner flow: the same TCP connection always takes the same plane and super-spine"}
+    ecmp: {pinned_by: "a hash of the outer header, VXLAN source port included (fib_multipath_hash_policy 3): one connection keeps its plane and super-spine, the job's next connection may take others"}
     hops:
       - {at: dc3-app, say: "The reporting job asks the read-only replica for the order count: a plain frame in the database's subnet.",
          out: eth1, packet: {left: ["eth", "ipv4 10.3.10.11 → 10.3.10.12", "tcp → 5432"]}}
@@ -310,7 +311,7 @@ flows:
       - {at: dc1-leaf3, say: "The leaf routes in VRF prod towards the company aggregate and wraps the packet in VXLAN to its WAN gateway, exactly as it does the real replication.",
          in: eth3, out: [eth1, eth2],
          packet: {rewrite: ["ipv4 ttl −1"], push: ["vxlan vni 50001", "udp → 4789", "ipv4 10.101.255.7 → 10.101.255.1"]}}
-      - {at: dc1-spine1, say: "The spine routes the outer header. Its ECMP hash may pick the other spine: a crafted flow's ports never change, so it stays on whichever one it gets.",
+      - {at: dc1-spine1, say: "The spine routes the outer header. The leaf's ECMP hash may have picked the other spine: it hashes the outer header, and the VXLAN source port comes from the probe's fixed ports, so this flow, like the real replication's one connection, stays on whichever one it gets.",
          in: eth3, out: eth9, packet: {rewrite: ["outer ipv4 ttl −1"]}}
       - {at: dc1-border1, say: "The WAN gateway unwraps, routes in VRF prod and wraps again towards DC2's gateway.",
          in: eth1, out: eth3,
@@ -320,7 +321,7 @@ flows:
       - {at: dc2-border1, say: "DC2's gateway unwraps and wraps into its own fabric.",
          in: eth3, out: [eth1, eth2],
          packet: {pop: ["ipv4 outer", "udp 4789", "vxlan vni 50001"], push: ["vxlan vni 50001", "udp → 4789", "ipv4 10.102.255.1 → 10.102.255.18"]}}
-      - {at: dc2-ss1, say: "The super-spine routes the outer header down into pod 2: one more ECMP choice, fixed for this flow by its unchanging ports.",
+      - {at: dc2-ss1, say: "The super-spine routes the outer header down into pod 2: one more ECMP choice, fixed for this flow by its outer header, which never changes: the gateway derives the VXLAN source port from the probe's unchanging ports.",
          in: eth9, out: [eth3, eth4], packet: {rewrite: ["outer ipv4 ttl −1"]}}
       - {at: dc2-p2-spine1, say: "Pod 2's spine routes it to the standby's leaf.",
          in: eth5, out: eth2, packet: {rewrite: ["outer ipv4 ttl −1"]}}
@@ -350,9 +351,9 @@ flows:
       - {at: access, say: "The access router has one way out: the default route from ISP-B.",
          in: eth2, out: eth1, packet: {rewrite: ["ipv4 ttl −1"]},
          why: [{cmd: "show ip route 198.51.100.80", shows: "the default route from ISP-B"}]}
-      - {at: ispb-r2, say: "ISP-B has three paths to 198.51.100.0/24. It picks AS 64501 (DC1), its own customer and the shortest AS path, learned on ispb-r1.",
+      - {at: ispb-r2, say: "ISP-B has two paths to 198.51.100.0/24: AS 64501 (DC1, its own customer) on ispb-r1, and 64498 64502 through ISP-C on ispb-r3. ispb-r3 prefers DC1's, the shorter AS path, so the only path ispb-r2 hears is DC1's.",
          in: eth3, out: eth1, packet: {rewrite: ["ipv4 ttl −1"]},
-         why: [{cmd: "show bgp ipv4 unicast 198.51.100.0/24", shows: "best path AS 64501 (DC1) via ispb-r1: shorter than any path through ISP-C"}]}
+         why: [{cmd: "show bgp ipv4 unicast 198.51.100.0/24", shows: "one path, AS 64501 (DC1) via ispb-r1; on ispb-r3 the same command shows it beating 64498 64502 on AS path"}]}
       - {at: ispb-r1, say: "ispb-r1 hands the packet to DC1's Internet border over their eBGP link.",
          in: eth1, out: eth3, packet: {rewrite: ["ipv4 ttl −1"]}}
       - {at: dc1-border2, say: "The Internet border holds the ISP link in VRF prod. The VIP's /32 is an EVPN Type-2 route from leaf1, so it wraps the packet in VXLAN on the L3 VNI towards leaf1.",
@@ -442,11 +443,13 @@ topology:
     dc1-spine1:
       kind: frr
       config: dc1-spine1.conf
+      init: dc1-spine1-init.sh
       label: Spine
       pos: [180, 600]
     dc1-spine2:
       kind: frr
       config: dc1-spine2.conf
+      init: dc1-spine2-init.sh
       label: Spine
       pos: [500, 600]
     dc1-leaf1:
@@ -512,51 +515,61 @@ topology:
     dc2-ss1:
       kind: frr
       config: dc2-ss1.conf
+      init: dc2-ss1-init.sh
       label: Super-spine
       pos: [930, 530]
     dc2-ss2:
       kind: frr
       config: dc2-ss2.conf
+      init: dc2-ss2-init.sh
       label: Super-spine
       pos: [1430, 530]
     dc2-p1-spine1:
       kind: frr
       config: dc2-p1-spine1.conf
+      init: dc2-p1-spine1-init.sh
       label: Spine · pod 1
       pos: [742, 670]
     dc2-p1-spine2:
       kind: frr
       config: dc2-p1-spine2.conf
+      init: dc2-p1-spine2-init.sh
       label: Spine · pod 1
       pos: [868, 670]
     dc2-p2-spine1:
       kind: frr
       config: dc2-p2-spine1.conf
+      init: dc2-p2-spine1-init.sh
       label: Spine · pod 2
       pos: [992, 670]
     dc2-p2-spine2:
       kind: frr
       config: dc2-p2-spine2.conf
+      init: dc2-p2-spine2-init.sh
       label: Spine · pod 2
       pos: [1118, 670]
     dc2-p3-spine1:
       kind: frr
       config: dc2-p3-spine1.conf
+      init: dc2-p3-spine1-init.sh
       label: Spine · pod 3
       pos: [1242, 670]
     dc2-p3-spine2:
       kind: frr
       config: dc2-p3-spine2.conf
+      init: dc2-p3-spine2-init.sh
       label: Spine · pod 3
       pos: [1368, 670]
     dc2-p4-spine1:
       kind: frr
       config: dc2-p4-spine1.conf
+      init: dc2-p4-spine1-init.sh
       label: Spine · pod 4
       pos: [1492, 670]
     dc2-p4-spine2:
       kind: frr
       config: dc2-p4-spine2.conf
+      init: dc2-p4-spine2-init.sh
       label: Spine · pod 4
       pos: [1618, 670]
     dc2-p1-leaf1:
@@ -670,71 +683,85 @@ topology:
     dc3-core1:
       kind: frr
       config: dc3-core1.conf
+      init: dc3-core1-init.sh
       label: Core
       pos: [1950, 488]
     dc3-core2:
       kind: frr
       config: dc3-core2.conf
+      init: dc3-core2-init.sh
       label: Core
       pos: [2450, 488]
     dc3-ss11:
       kind: frr
       config: dc3-ss11.conf
+      init: dc3-ss11-init.sh
       label: Super-spine · plane 1
       pos: [1825, 600]
     dc3-ss12:
       kind: frr
       config: dc3-ss12.conf
+      init: dc3-ss12-init.sh
       label: Super-spine · plane 1
       pos: [2075, 600]
     dc3-ss21:
       kind: frr
       config: dc3-ss21.conf
+      init: dc3-ss21-init.sh
       label: Super-spine · plane 2
       pos: [2325, 600]
     dc3-ss22:
       kind: frr
       config: dc3-ss22.conf
+      init: dc3-ss22-init.sh
       label: Super-spine · plane 2
       pos: [2575, 600]
     dc3-p1-spine1:
       kind: frr
       config: dc3-p1-spine1.conf
+      init: dc3-p1-spine1-init.sh
       label: Spine · pod 1, plane 1
       pos: [1762, 712]
     dc3-p1-spine2:
       kind: frr
       config: dc3-p1-spine2.conf
+      init: dc3-p1-spine2-init.sh
       label: Spine · pod 1, plane 2
       pos: [1888, 712]
     dc3-p2-spine1:
       kind: frr
       config: dc3-p2-spine1.conf
+      init: dc3-p2-spine1-init.sh
       label: Spine · pod 2, plane 1
       pos: [2012, 712]
     dc3-p2-spine2:
       kind: frr
       config: dc3-p2-spine2.conf
+      init: dc3-p2-spine2-init.sh
       label: Spine · pod 2, plane 2
       pos: [2138, 712]
     dc3-p3-spine1:
       kind: frr
       config: dc3-p3-spine1.conf
+      init: dc3-p3-spine1-init.sh
       label: Spine · pod 3, plane 1
       pos: [2262, 712]
     dc3-p3-spine2:
       kind: frr
       config: dc3-p3-spine2.conf
+      init: dc3-p3-spine2-init.sh
       label: Spine · pod 3, plane 2
       pos: [2388, 712]
     dc3-p4-spine1:
       kind: frr
       config: dc3-p4-spine1.conf
+      init: dc3-p4-spine1-init.sh
       label: Spine · pod 4, plane 1
       pos: [2512, 712]
     dc3-p4-spine2:
       kind: frr
       config: dc3-p4-spine2.conf
+      init: dc3-p4-spine2-init.sh
       label: Spine · pod 4, plane 2
       pos: [2638, 712]
     dc3-p1-leaf1:

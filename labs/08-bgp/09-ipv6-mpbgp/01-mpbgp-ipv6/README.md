@@ -50,6 +50,8 @@ Trace `2001:db8:1::/64` end to end across AS `65001`, AS `65002`, and AS `65003`
 2. `r2` (FRR) installs `2001:db8:1::/64` in its IPv6 `Loc-RIB` and Forwarding Information Base (FIB), then re-advertises it to `r3` with `AS_PATH = [65002, 65001]` and its own `r2–r3` next hop (`2001:db8:0:2::` plus its link-local address).
 3. In the reverse direction, `r2` relays `r3`'s `2001:db8:2::/64` (`AS_PATH = [65002, 65003]`) to `r1`, where `import-ebgp` admits it into `r1`'s IPv6 FIB so `h1` and `h2` reach each other natively over IPv6.
 
+The two implementations fill `Next Hop` differently, as a capture on `r1`'s `e1-1` shows. `r1` (SR Linux) sends 16 bytes, the global address `2001:db8:0:1::` only. `r2` (FRR) sends 32 bytes to `r1` as well as to `r3`: its global address followed by its link-local `fe80::` address. RFC 2545 §3 says the link-local address "shall be included ... if and only if" the speaker shares a subnet with the peer, as both do here, so FRR follows the letter of it and SR Linux 25.10 does not; both work, because the receiver can always reach the global address.
+
 Three operational rules carry over unchanged from IPv4 BGP:
 
 - **32-bit Router ID (RFC 6286):** Every BGP speaker still sends a 32-bit `BGP Identifier` (`10.255.0.1`–`10.255.0.3`) in `OPEN` even on an IPv6-only peer, because the `OPEN` header reserves exactly 4 octets for it.
@@ -283,6 +285,7 @@ labctl check bgp-ipv6-mpbgp-mpbgp-ipv6
 
 ## Reference
 
+- [RFC 2545 §3](https://www.rfc-editor.org/rfc/rfc2545#section-3): IPv6 next hop length 16 (global) or 32 (global plus link-local)
 - [RFC 4760](https://www.rfc-editor.org/rfc/rfc4760): Multiprotocol Extensions for BGP-4
 - [RFC 6286](https://www.rfc-editor.org/rfc/rfc6286): Autonomous-System-Wide Unique BGP Identifier for BGP-4
 - [Nokia SR Linux 25.10 BGP Documentation](https://documentation.nokia.com/srlinux/): `afi-safi ipv6-unicast`

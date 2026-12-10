@@ -83,6 +83,26 @@ simulate:
 
 **Inbound.** `wan1` advertises `203.0.113.0/24` over IPv4 eBGP. `border1` accepts it through `import-wan` into the `tenant-a` instance. Because that instance has `advertise ipv4 unicast` under `address-family l2vpn evpn` (from lab 1), FRR **re-originates** every best IPv4 route in the VRF as an **EVPN Route Type 5**: route distinguisher `10.255.0.12:3`, route target `65500:50000`, Layer 3 VXLAN Network Identifier (L3 VNI) `50000` (`ET:8` is the VXLAN encapsulation community), `border1`'s Router's MAC (RMAC), and `border1`'s own VXLAN Tunnel Endpoint (VTEP) address `10.255.0.12` as next hop. The external AS path `65200` travels along.
 
+The route itself is one EVPN Network Layer Reachability Information (NLRI) entry inside an `MP_REACH_NLRI` attribute. For an IPv4 prefix it is always 34 bytes after the route-type and length bytes (RFC 9136 §3.1):
+
+```figure
+type: header
+title: The EVPN Route Type 5 border1 originates for 203.0.113.0/24
+note: "Layout from RFC 9136 §3.1; the VNI in the label field from RFC 8365 §5.1.3."
+fields:
+  - {name: Route Type, short: Type, bits: 8, value: 5, about: "IP Prefix route"}
+  - {name: Length, bits: 8, value: 34, about: "bytes that follow, for IPv4"}
+  - {name: Route Distinguisher, short: RD, bytes: 8, value: "10.255.0.12:3", about: "makes the route unique per IP-VRF"}
+  - {name: Ethernet Segment Identifier, short: ESI, bytes: 10, value: 0, about: "all zero: not used as an overlay index"}
+  - {name: Ethernet Tag ID, short: Eth Tag, bits: 32, value: 0}
+  - {name: IP Prefix Length, short: Len, bits: 8, value: 24, highlight: true}
+  - {name: IP Prefix, bits: 32, value: 203.0.113.0, highlight: true}
+  - {name: Gateway IP Address, short: GW IP, bits: 32, value: 0.0.0.0, about: "all zero: not used as an overlay index"}
+  - {name: Label, bits: 24, value: 50000, about: "for VXLAN, the whole 24 bits carry the L3 VNI"}
+```
+
+Only the RD, Ethernet Tag ID, prefix length and prefix form the route's key; BGP compares routes by those four (RFC 9136 §3.1). Everything that tells `leaf1` *how* to reach the prefix sits outside the key: the next hop `10.255.0.12` in `MP_REACH_NLRI`, the VNI in the label field, and three extended communities: the route target (`RT:65500:50000`) that selects the importing VRF, the encapsulation (`ET:8`, VXLAN) and the Router's MAC (`Rmac`): `border1`'s Media Access Control (MAC) address, which `leaf1` writes as the inner destination MAC address when it sends traffic into VNI `50000` (RFC 9136 §2).
+
 **Outbound.** `border1` already holds `192.168.10.0/24` in `tenant-a` from `leaf1`'s Type 5 route. `export-tenant` permits it, so `border1` sends it to `wan1` as an ordinary IPv4 route with next hop `10.0.100.0` and AS path `65102`, all EVPN and VXLAN attributes stripped. The route's origin code stays `?` (incomplete), because `leaf1` put it into BGP with `redistribute connected`.
 
 ```show
@@ -400,6 +420,8 @@ labctl check dc-border-leaf-external-ebgp-type-5-frr
 
 ## Reference
 
+- [RFC 9136 §2, §3.1](https://www.rfc-editor.org/rfc/rfc9136#section-3.1): EVPN IP Prefix route (Type 5) layout and route key; the Router's MAC as inner destination address
+- [RFC 8365 §5.1.3](https://www.rfc-editor.org/rfc/rfc8365#section-5.1.3): the 24-bit VNI carried in the EVPN label field
 - [RFC 9136 §4.4](https://www.rfc-editor.org/rfc/rfc9136#section-4.4): EVPN Route Type 5 and IP-VRF-to-IP-VRF forwarding
 - [RFC 8212 §3](https://www.rfc-editor.org/rfc/rfc8212#section-3): Default eBGP route propagation behavior without policies
 - [FRR 10.4 user guide: BGP](https://docs.frrouting.org/en/latest/bgp.html): `bgp ebgp-requires-policy`, VRF instances, and route-maps

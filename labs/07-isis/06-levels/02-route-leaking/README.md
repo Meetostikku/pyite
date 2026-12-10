@@ -116,9 +116,12 @@ Here is the leaked TLV 135 entry you will verify inside `r3`'s Level 1 Link Stat
 ```text
 prefix 192.168.2.0/24 {
     up-down true
+    s-bit true
     metric 20
 }
 ```
+
+`s-bit true` is TLV 135's Sub-TLV bit (RFC 5305 §4): the entry carries sub-TLVs, here the RFC 7794 flags that mark the prefix as re-advertised.
 
 <details class="deeper"><summary>Going deeper: SR Linux export-policy dual-direction rule and RFC 7794 R-flag</summary>
 
@@ -159,7 +162,7 @@ ios-xe:
   cmd: |
     router isis core
      redistribute isis ip level-2 into level-1 route-map LEAK-L2
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/configuration/xe-16/isis-xe-16-book.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-cr-book/irs-l1.html
 eos:
   cmd: |
     router isis core
@@ -352,7 +355,8 @@ Then continue with **Next lab ▶**.
 ## Reference
 
 - [RFC 5302 §2–§3](https://www.rfc-editor.org/rfc/rfc5302#section-2): Domain-wide prefix distribution (L2→L1 leaking), Up/Down bit semantics, and inter-level loop prevention
+- [RFC 5305 §4](https://www.rfc-editor.org/rfc/rfc5305#section-4): Extended IP Reachability TLV 135, its Up/Down and Sub-TLV (S) bits
 - [RFC 7794 §2.1](https://www.rfc-editor.org/rfc/rfc7794#section-2.1): IS-IS Prefix Attribute Flags sub-TLV (`readvertisement-flag` on leaked prefixes)
 - [Nokia SR Linux 25.10 IS-IS Configuration Guide](https://documentation.nokia.com/srlinux/): `export-policy` for L2→L1 route leaking
 - [RFC 5302 §3.2](https://www.rfc-editor.org/rfc/rfc5302#section-3.2): order of preference between Level 1, Level 2 and leaked routes
-- Live output from this lab (Dec 2026): `r1`'s route table and traceroute before and after Task 1, Level 1 LSPs captured on `r1:e1-2`, `show isis database detail` on `r4`
+- Live output from this lab (Dec 2026): with an export policy holding only the Level 2→1 statement and `default-action reject`, `r3` stopped carrying `192.168.1.0/24` into Level 2 and `r4` moved to `r2` at metric 120; `r1`'s route table and traceroute before and after Task 1, Level 1 LSPs captured on `r1:e1-2`, `show isis database detail` on `r4`

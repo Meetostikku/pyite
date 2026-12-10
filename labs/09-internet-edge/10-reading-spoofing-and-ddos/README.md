@@ -23,8 +23,8 @@ behaviour into a weapon called a **reflection attack**:
    queries to open **Domain Name System (DNS)** resolvers or **Network Time Protocol (NTP)**
    servers — with the **victim's IP** as the source address.
 2. Every innocent server answers the request by sending its reply straight to the victim.
-3. Because a tiny 60-byte DNS query can trigger a 3,000-byte response (a 50× ratio), reflection
-   becomes **amplification**: a modest attacker link turns into a massive flood aimed at the
+3. Because a small DNS query can trigger a reply 28 to 54 times its size (CISA's measured figure,
+   in the table below), reflection becomes **amplification**: a modest attacker link turns into a massive flood aimed at the
    victim, while the attacker's real IP address never appears in the victim's logs.
 
 <details class="deeper"><summary>Going deeper: which protocols amplify, and by how much</summary>
@@ -63,7 +63,7 @@ sequenceDiagram
 ```show
 title: Reflection and amplification
 text: Step through one spoofed query and the reply it triggers, then many at once.
-simplifies: One reflector stands for thousands of open resolvers; byte counts are typical, not measured.
+simplifies: One reflector stands for thousands of open resolvers; the byte counts are an illustration (50 times, inside CISA's measured 28 to 54 times for DNS), not measured here.
 stage:
   nodes:
     att: {at: [40, 40], kind: host, label: "attacker 198.51.100.10"}

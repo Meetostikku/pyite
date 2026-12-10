@@ -103,6 +103,26 @@ simulate:
     send: [{path: [r3, r5], label: "IP", color: "#2b8a3e"}]
 ```
 
+The same packet, header by header. Each label is one 4-byte label stack entry between the Ethernet header and the IPv4 header (RFC 3032 §2.1); a 20-bit label, 3 Traffic Class bits, the Bottom-of-Stack bit (S) and an 8-bit Time to Live (TTL). With the shortcut `r1` pushes one entry, not two:
+
+```figure
+type: stack
+title: A packet steered into BSID 24001, hop by hop on the north plane
+note: "Encapsulation from RFC 3032; the PHP behaviour from RFC 8660 §2.10."
+layers:
+  - {name: Ethernet, bytes: 14}
+  - {name: MPLS label, bytes: 4}
+  - {name: IPv4, bytes: 20}
+hops:
+  - {at: "r1 → r2", values: {MPLS label: "16005, S=1", IPv4: "dst 10.255.0.5"}}
+  - {at: "r2 → r3", values: {MPLS label: "16005, S=1", IPv4: "dst 10.255.0.5"}}
+  - {at: "r3 → r5", values: {IPv4: "dst 10.255.0.5"}, drop: [MPLS label]}
+```
+
+`r2` swaps `16005` for `16005`: each router computes a Node-SID's label as its own SRGB base plus the SID's index (RFC 8660 §2.4), and every router here uses the same SRGB, as RFC 8402 §2 strongly recommends, so the label value stays the same from hop to hop. `r3` is the penultimate hop for `16005` and pops it, so `r5` receives plain IPv4.
+
+Had `r1` kept `16002` on top, the first hop would carry two entries, 8 bytes, only for `r2` to pop the outer one. The difference matters more than the bytes suggest: every router has a **Maximum SID Depth** (MSD), the most labels it can impose on a packet, service labels included, and IS-IS can advertise it to a headend that computes paths (Base MPLS Imposition MSD, RFC 8491 §5). A long explicit path can hit that limit. Dropping a segment the first hop would pop anyway makes room for one more useful one.
+
 **What it looks like in `show` output.** In Free Range Routing (FRR), `pathd` owns SR-TE policy state and pushes resolved Binding SIDs to `zebra`, which programs the Linux kernel Multiprotocol Label Switching (MPLS) forwarding table. In `show sr-te policy`, read **`Endpoint`** (`10.255.0.5`), **`Color`** (`100`), **`BSID`** (`24001`), and **`Status`** (`Active` once the first segment resolves). In `show sr-te policy detail`, `*` marks the winning candidate path alongside **`Preference`**, **`Type: explicit`**, and **`Protocol-Origin: Local`**. In `show mpls table`, BSID **`24001`** appears with **`Type: SR-TE`**, **`Nexthop: 10.0.1.1`**, and **`Outbound Label: 16005`**. See `srmpls-reading-policies-and-flex-algo` for the full architecture.
 
 ## Stateless core traffic engineering
@@ -309,6 +329,9 @@ labctl check srmpls-traffic-engineering-sr-policies
 
 ## Reference
 
+- [RFC 3032 §2.1](https://www.rfc-editor.org/rfc/rfc3032#section-2.1): the 4-byte label stack entry
+- [RFC 8660 §2.4](https://www.rfc-editor.org/rfc/rfc8660#section-2.4) and [RFC 8402 §2](https://www.rfc-editor.org/rfc/rfc8402#section-2): label = SRGB base + index; identical SRGBs strongly recommended
+- [RFC 8491 §5](https://www.rfc-editor.org/rfc/rfc8491#section-5): Base MPLS Imposition MSD advertised in IS-IS
 - [RFC 9256 §2, §4–§6, §8.3](https://www.rfc-editor.org/rfc/rfc9256#section-2): Segment Routing Policy Architecture — `<headend, color, endpoint>` (§2.1), default preference 100 (§2.7), segment types (§4), validity (§5.1), Binding SID (§6), and a packet arriving on a BSID, including the first-segment PHP case (§8.3)
 - [RFC 3209](https://www.rfc-editor.org/rfc/rfc3209): RSVP-TE extensions for MPLS tunnels
 - [RFC 8660 §2.7, §2.10](https://www.rfc-editor.org/rfc/rfc8660#section-2.7): SR-MPLS label stack operations and PHP

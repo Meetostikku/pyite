@@ -18,6 +18,51 @@ flowchart LR
   pe2 --> ce2["ce2 (IPv6)"]
 ```
 
+### What has to change, and what doesn't
+
+RFC 4798 §1 lists three ways to give IPv6 customers a path across an MPLS core: signal IPv6 Label
+Switched Paths (LSPs), which means IPv6 in every core router; configure IPv6 tunnels over the IPv4
+LSPs, which means one tunnel per pair of edges; or 6PE, where everything is set up dynamically by
+protocols the core already runs. 6PE puts its requirements on the edge only (§2):
+
+- Each 6PE router MUST be dual stack, with at least one IPv4 address that is routable in the core
+  **and has a label bound to it** by the IPv4 label protocol, and at least one IPv6 address on the
+  customer side. A network that already offers IPv4 L3VPNs meets the first part: its PE loopbacks
+  have LDP labels.
+- The PEs exchange IPv6 routes over Multiprotocol Border Gateway Protocol (MP-BGP) running over
+  IPv4, as a full iBGP mesh or through route
+  reflectors, which then must understand the IPv6 labelled family too.
+- No extra routes are added to the core, and nothing is configured on core routers.
+
+Between the customer's router, the Customer Edge (CE), and the 6PE router the link is plain IPv6.
+They can exchange routes with an IGP, with external BGP, or with static routes; the customer
+doesn't know an MPLS core exists.
+
+Follow one packet. `ce1` sends an IPv6 packet for `2001:db8:2::10`. `pe1` finds
+`2001:db8:2::/64` in its IPv6 table with next hop `::ffff:10.255.0.3` and label 2001, extracts the
+IPv4 address, finds the LDP label for `10.255.0.3/32`, and pushes both labels.
+
+```figure
+type: stack
+title: One IPv6 packet across the IPv4 MPLS core, hop by hop (example labels)
+note: "Label stack from RFC 4798 §3. LDP label 17 and 6PE label 2001 are example values."
+layers:
+  - {name: LDP label, bytes: 4}
+  - {name: 6PE label, bytes: 4}
+  - {name: IPv6, bytes: 40}
+  - {name: Payload, bytes: var}
+hops:
+  - {at: "ce1 → pe1", values: {IPv6: "dst 2001:db8:2::10", Payload: data}, drop: [LDP label, 6PE label]}
+  - {at: "pe1 → p1", values: {LDP label: "17", 6PE label: "2001", IPv6: "dst 2001:db8:2::10", Payload: data}}
+  - {at: "p1 → pe2", values: {6PE label: "2001", IPv6: "dst 2001:db8:2::10", Payload: data}, drop: [LDP label]}
+  - {at: "pe2 → ce2", values: {IPv6: "dst 2001:db8:2::10", Payload: data}, drop: [LDP label, 6PE label]}
+```
+
+`p1` is the penultimate hop, so it pops the LDP label and sends the packet to `pe2` with only the
+6PE label left: an MPLS packet, which an IPv4-only router can send on any MPLS link. `pe2`
+recognises its own label 2001, pops it and does an IPv6 lookup. No core router ever read the IPv6
+header.
+
 ## How a PE learns the other PE's IPv6 routes
 
 The PEs exchange IPv6 routes over Multiprotocol Border Gateway Protocol (MP-BGP), on the same internal BGP (iBGP) sessions over IPv4 loopbacks they already use. RFC 4798 uses the address family for IPv6 with labels: Address Family Identifier (AFI) 2, IPv6, with Subsequent Address Family Identifier (SAFI) 4, labelled unicast. Every route therefore says three things: "this IPv6 prefix", "reach it through this next hop", and "push this label".
@@ -150,6 +195,41 @@ Either way the point is the same: the penultimate router never has to send a bar
 
 </details>
 
+### Packet Too Big inside an IPv4 core
+
+The two labels make every IPv6 packet 8 bytes longer, and IPv6 routers never fragment. A host's
+packet that is too big for some core link has to be answered with an Internet Control Message Protocol for IPv6 (ICMPv6) Packet
+Too Big, and the
+question is who can send it. RFC 4798 §3 gives the clean answer first: set the MTU of the ingress
+PE's core-facing interfaces to match the core, so `pe1` itself sends the Packet Too Big before the
+packet ever enters the MPLS network.
+
+If that isn't done, a core router has to send the error, and it is an IPv4-only router holding a
+labelled IPv6 packet. RFC 3032 §2.3.2 lets it copy the original packet's label stack onto the Internet Control
+Message Protocol (ICMP) message and label-switch it onward, toward the original destination; the message comes out
+unlabelled at a router that can route to the source, here the egress PE, which sends it back. RFC 4798 §3 then warns of a trap.
+
+If a core link is smaller than 1,280 bytes plus the label overhead, the core router builds a Packet
+Too Big filled with the invoking packet up to 1,280 bytes (as ICMPv6 requires), the labelled error is
+too big for the same small link, and it is dropped. The sender never learns why its packets vanish.
+That is why the RFC insists on at least 1,280 bytes plus the encapsulation overhead on every core
+link.
+
+### 6PE across more than one provider network
+
+When the two IPv6 islands hang off different provider networks, each its own Autonomous System
+(AS), RFC 4798 §4 reuses the three
+inter-AS options of the IPv4 VPN world (RFC 4364 §10). In **option a**, the border routers between the two
+networks exchange plain IPv6 routes over eBGP, each AS runs its own 6PE mesh, and the border
+routers must be dual stack.
+
+In **option b**, the border routers exchange labelled IPv6 routes over eBGP, so an LSP
+crosses the border. In **option c**, the border routers carry no IPv6 at all: they exchange labelled IPv4
+`/32` routes for the 6PE loopbacks, the PEs (or their route reflectors) exchange labelled IPv6
+routes over multihop eBGP, and the border routers "need not be dual stack". Option c uses the same labelled IPv4
+`/32` routes between border routers that `mpls-inter-as-option-c` builds for IPv4 VPNs, which is why that
+lab's labelled-unicast session appears below.
+
 ## 6VPE: the same trick inside a VRF
 
 6VPE does for IPv6 VPN customers what the L3VPN labs did for IPv4. The PEs exchange **VPN-IPv6** routes (AFI 2, SAFI 128): an 8-byte Route Distinguisher (RD) in front of the IPv6 prefix, Route Target (RT) extended communities to choose the importing VRFs, a VPN label, and again an IPv4-mapped next hop. One VRF can hold both IPv4 and IPv6 routes, and both ride the same IPv4 LDP paths.
@@ -198,6 +278,15 @@ simulate:
 ```
 
 On the wire, a VPN-IPv6 next hop is 24 bytes: an all-zero 8-byte RD followed by the 16-byte IPv4-mapped address (RFC 4659 §3.2.1.2, which says the speaker `SHALL` advertise it this way when the traffic is to reach it over IPv4 tunnels such as IPv4 MPLS paths). The zero RD is there only because the VPN-IPv6 family defines every address as "RD + IPv6"; it has no meaning for a next hop.
+
+**When the core does run IPv6.** RFC 4659 §3.2.1 lets the advertising PE choose how it wants to be
+reached. If it asks for transport over IPv4, the next hop is the 24-byte form above. If it asks
+for transport over IPv6 (IPv6 MPLS LSPs, for instance), the next hop is a zero RD plus its global
+IPv6 address, 24 bytes, optionally followed by a second zero RD and its link-local address, 48
+bytes in all; the link-local copy is included only when the two speakers share a subnet. The RFC
+adds an operational warning: the BGP session and the data path may use different address families
+(IPv4 BGP, IPv6 transport, or the reverse), and then a fault on the data path that doesn't affect the
+session goes unnoticed by BGP and can black-hole traffic.
 
 The 6VPE label plays the same part as the 6PE label, and one more: it tells the egress PE which VRF to look in. That is why 6VPE was never "6PE with a VRF bolted on" but a VPN family of its own.
 
@@ -279,6 +368,9 @@ label it advertises becomes the inner label under the IPv4 core's LDP label. The
 - [RFC 8950](https://www.rfc-editor.org/rfc/rfc8950): IPv4 routes with an IPv6 next hop, the direction Linux does support
 - Kernel test on the lab VM (Linux 6.8.0, 2026-12-08): the `ip route` commands and their errors quoted above
 - [RFC 3032 §2.1](https://www.rfc-editor.org/rfc/rfc3032#section-2.1): reserved labels 0 and 2
+- [RFC 4798 §1, §2, §3, §4](https://www.rfc-editor.org/rfc/rfc4798): the three approaches, dual-stack PE requirements and no core changes, ingress-PE MTU and the Packet Too Big trap, inter-AS options a, b and c
+- [RFC 3032 §2.3.2](https://www.rfc-editor.org/rfc/rfc3032#section-2.3.2): label-switching an ICMP message onward toward the destination
+- [RFC 4659 §3.2.1](https://www.rfc-editor.org/rfc/rfc4659#section-3.2.1): next hop for IPv6 transport (24 or 48 bytes with link-local), and the black-hole warning when session and transport families differ
 
 ## Check your understanding
 

@@ -190,6 +190,29 @@ seconds: it sends a few unicast ARP requests to the old MAC, gets no answer (`r1
 address), marks the entry failed and broadcasts a fresh request, which `sw1`'s IRB answers. A
 router can keep a stale entry far longer: on Cisco IOS (Internetwork Operating System) the default ARP timeout is 4 hours.
 
+**The timers a Linux host walks through.** A Linux neighbour entry moves through the states that
+`ip neigh` prints. With the defaults in arp(7), the worst case for a host that keeps sending to a
+gateway whose MAC has gone is a few seconds after the entry goes stale:
+
+```mermaid
+stateDiagram-v2
+  [*] --> INCOMPLETE: first packet, broadcast ARP request
+  INCOMPLETE --> REACHABLE: reply
+  INCOMPLETE --> FAILED: mcast_solicit (3) requests, 1 s apart, unanswered
+  REACHABLE --> STALE: no confirmation for 15 to 45 s
+  STALE --> DELAY: a packet is sent to it
+  DELAY --> REACHABLE: confirmed within delay_first_probe_time (5 s)
+  DELAY --> PROBE: no confirmation after 5 s
+  PROBE --> REACHABLE: reply to a unicast probe
+  PROBE --> FAILED: ucast_solicit (3) unicast probes, 1 s apart, unanswered
+```
+
+`REACHABLE` lasts a random time between half and one and a half times `base_reachable_time`
+(30 s), and positive feedback, an ARP reply or confirmation from a higher-level protocol, extends
+it. After `FAILED`,
+the next packet starts a fresh broadcast request, and that is the one the new gateway answers. The
+unicast probes in `PROBE` go to the old MAC, which is why they can't find the new one.
+
 Real migrations don't wait. The new gateway sends a **gratuitous ARP**: an unsolicited ARP message
 announcing its own IP-to-MAC mapping, broadcast to the whole VLAN. Every host that already has an
 entry for that IP updates it on the spot (Request for Comments (RFC) 5227 §2.3 describes this announcement). First-hop
@@ -310,6 +333,8 @@ labctl check switching-inter-vlan-routing-irb-frr
 
 ## Reference
 
+- [arp(7)](https://man7.org/linux/man-pages/man7/arp.7.html): `base_reachable_time` 30 s (valid for a random 1/2 to 3/2 of it), `delay_first_probe_time` 5 s, `ucast_solicit` and `mcast_solicit` 3, `retrans_time` 1 s (Going deeper: moving a gateway)
+- [ip-neighbour(8)](https://man7.org/linux/man-pages/man8/ip-neighbour.8.html): the neighbour states reachable, stale, delay, probe, incomplete, failed (Going deeper: moving a gateway)
 - [bridge(8)](https://man7.org/linux/man-pages/man8/bridge.8.html): `bridge vlan add … self`, the
   bridge's own VLAN membership
 - [ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html): `type vlan id`, a VLAN

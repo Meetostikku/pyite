@@ -175,16 +175,24 @@ Neighbor        V         AS   MsgRcvd   MsgSent   TblVer  InQ OutQ  Up/Down Sta
 10.0.1.1        4      65001        12        12        6    0    0 00:06:37            4        6 N/A
 ```
 
-The speaker's log on w2 records its side:
+The speakers' logs record their side. With a label selector `kubectl logs` shows only the last 10
+lines of each pod unless you add `--tail=-1`, and the speakers have logged about a hundred by now:
 
 ```bash on:cp
-kubectl -n metallb-system logs -l component=speaker | grep -E 'sessionUp|peerAdded'
+kubectl -n metallb-system logs -l component=speaker --tail=-1 | grep -E 'sessionUp|peerAdded'
 ```
 
 ```text
-{"caller":"bgp_controller.go:229","event":"peerAdded","level":"info","msg":"peer configured, starting BGP session","peer":"192.168.2.1","ts":"2026-12-07T04:03:55Z"}
-{"caller":"native.go:117","event":"sessionUp","level":"info","localASN":64512,"msg":"BGP session established","peer":"192.168.2.1:179","peerASN":65102,"ts":"2026-12-07T04:04:02Z"}
+{"caller":"bgp_controller.go:229","event":"peerAdded","level":"info","msg":"peer configured, starting BGP session","peer":"192.168.1.1","ts":"2026-12-10T02:01:18Z"}
+{"caller":"native.go:117","event":"sessionUp","level":"info","localASN":64512,"msg":"BGP session established","peer":"192.168.1.1:179","peerASN":65101,"ts":"2026-12-10T02:01:33Z"}
+{"caller":"bgp_controller.go:229","event":"peerAdded","level":"info","msg":"peer configured, starting BGP session","peer":"192.168.2.1","ts":"2026-12-10T02:01:18Z"}
+{"caller":"native.go:117","event":"sessionUp","level":"info","localASN":64512,"msg":"BGP session established","peer":"192.168.2.1:179","peerASN":65102,"ts":"2026-12-10T02:01:33Z"}
+{"caller":"bgp_controller.go:229","event":"peerAdded","level":"info","msg":"peer configured, starting BGP session","peer":"192.168.1.1","ts":"2026-12-10T02:01:18Z"}
+{"caller":"native.go:117","event":"sessionUp","level":"info","localASN":64512,"msg":"BGP session established","peer":"192.168.1.1:179","peerASN":65101,"ts":"2026-12-10T02:01:33Z"}
 ```
+
+Two lines per speaker, one for each of cp, w1 and w2. The time from `peerAdded` to `sessionUp`
+depends on how long after the `BGPPeer` you configured the leaves (15 seconds in this run).
 
 ### What happened
 
@@ -353,8 +361,9 @@ web-744959bc5c-d2h5x
 leaf1 holds two paths, both `multipath`, and installed both next hops in its forwarding table: cp
 and w1. leaf2's best path is w2 (`best (AS Path)`: one AS against three through the spine), and
 spine1 has two equal-cost next hops, one per leaf. The address now exists in the fabric's routing
-tables like any server subnet, and `client` reaches it on port 80. Both web pods answered even
-though client's traffic always enters at w2: with `Cluster`, w2's kube-proxy picks any pod,
+tables like any server subnet, and `client` reaches it on port 80. Both web pods answered in the
+run above (each connection picks one at random, so all four going to the same pod happens about
+one run in eight), even though client's traffic always enters at w2: with `Cluster`, w2's kube-proxy picks any pod,
 sometimes the one on w1, which costs another trip across the fabric through the Virtual Extensible LAN (VXLAN) overlay, and
 an SNAT so the reply comes back through w2. cp announces too, although no web pod runs there.
 
@@ -500,8 +509,10 @@ tcp      6 119 TIME_WAIT src=192.168.20.100 dst=198.51.100.10 sport=46196 dport=
 cp's speaker withdrew its route because cp has no ready web pod, so leaf1 now forwards only towards w1;
 leaf2 and spine1 keep their paths because w1 and w2 still announce. In the conntrack entry the reply
 goes to `dst=192.168.20.100`: the pod answers the real client address, only the destination was
-translated. Under `Cluster`, the same entry read `dst=10.42.2.1`, w2's own `cni0` address, because
-kube-proxy had SNATed the client away.
+translated. Under `Cluster`, kube-proxy had SNATed the client away: the reply went to
+`dst=10.42.2.1`, w2's own `cni0` address, when the chosen pod was w2's, and to `dst=10.42.2.0`, w2's
+`flannel.1` address, when it was w1's (masquerade takes the address of the interface the packet
+leaves by).
 
 The trade-off: `Local` spreads load per node, not per pod. leaf2 sends everything with a source address in client's LAN
 towards w2; if w2 ran three web pods and w1 one, w1's pod would still get as many new connections from
@@ -561,6 +572,8 @@ labctl check platform-kubernetes-bgp-fabric
 - [RFC 4271 §4.2, §6.8, §8.2.2](https://www.rfc-editor.org/rfc/rfc4271): OPEN message and hold time negotiation, connection collision, the finite state machine (Going deeper).
 - [MetalLB `internal/bgp/native/native.go`](https://github.com/metallb/metallb/blob/main/internal/bgp/native/native.go): native mode sets a 90-second hold time when none is given (Going deeper).
 - [RFC 5880 §6.8.4](https://www.rfc-editor.org/rfc/rfc5880#section-6.8.4): BFD detection time (Going deeper).
+- [iptables-extensions(8)](https://ipset.netfilter.org/iptables-extensions.man.html): MASQUERADE uses the address of the outgoing interface (Part 3)
+- [kubectl logs](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/): `--tail` defaults to 10 lines per pod when a selector is given (Part 1)
 - [MetalLB configuration](https://metallb.io/configuration/): IPAddressPool, BGPPeer with nodeSelectors, BGPAdvertisement (Tasks 1–2)
 - [Kubernetes: external traffic policy](https://kubernetes.io/docs/reference/networking/virtual-ips/#external-traffic-policy): Cluster versus Local (Part 3)
 - [RFC 4271 §9.1](https://www.rfc-editor.org/rfc/rfc4271#section-9.1): BGP decision process (Part 2)

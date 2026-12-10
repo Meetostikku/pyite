@@ -498,6 +498,36 @@ SNMP version 2c (RFC 1901) has one check: the request carries a **community** st
 agent answers only if it knows it. An agent that doesn't know the community stays silent: no error,
 just a timeout.
 
+The community sits near the front of every message, in the clear. An SNMP message isn't a grid of
+fixed-size fields like the headers of earlier labs: it's written in the **Basic Encoding Rules**, where every
+value is a small type-length-value triple: one byte for the type (`02` an integer, `04` a string of
+bytes, `30` a sequence), then the length, then the value (RFC 3417 §8). A version 2c message is a
+sequence of three things (RFC 1901 §3): the version, the community, and the request itself, called
+a Protocol Data Unit (PDU). This is the `snmpget … sysName.0` you'll send in Task 2:
+
+```figure
+type: header
+title: An SNMPv2c GetRequest from nms to r1, asking for sysName.0
+note: "Message from RFC 1901 §3, PDU from RFC 3416 §3, encoded with the Basic Encoding Rules as RFC 3417 §8 says. Carried in one UDP datagram to port 161."
+fields:
+  - {name: Message sequence, short: Seq, bytes: var, value: "0x30 + length", about: "type 0x30 (sequence) and the length of everything after it"}
+  - {name: version, bytes: 3, value: "1 (v2c)", about: "02 01 01: an integer, 1 byte long, value 1. Version 1 is 0."}
+  - {name: community, bytes: 8, value: "lab-ro", highlight: true, about: "04 06 then the six letters: readable by anyone on the path"}
+  - {name: PDU type and length, short: PDU, bytes: var, value: "0xa0", about: "0xa0 is GetRequest ([0]); GetNext 0xa1, Response 0xa2, GetBulk 0xa5, SNMPv2-Trap 0xa7"}
+  - {name: request-id, bytes: var, about: "chosen by the manager; the Response carries the same number back"}
+  - {name: error-status, bytes: 3, value: 0, about: "always 0 in a request; noError(0), tooBig(1), genErr(5) … in a Response"}
+  - {name: error-index, bytes: 3, value: 0, about: "in a Response, which variable binding the error is about"}
+  - {name: variable-bindings, bytes: var, value: "sysName.0 = NULL", highlight: true, about: "OID and value pairs; a request sends NULL as each value"}
+```
+
+The agent answers with the same layout: type `0xa2` (Response), the same request-id, and the
+variable bindings filled in with values. The request-id is how `snmpget` matches an answer to its
+question, and how it spots a duplicate when it has retransmitted after a timeout, since UDP itself
+does neither (RFC 3416 §4.1). The community is checked before the PDU is processed: a receiver
+whose check fails notes the failure, may send an `authenticationFailure` trap, and discards the
+datagram (RFC 1157 §4.1, which RFC 1901 keeps). That's why a wrong guess gets no answer at all,
+not an error.
+
 ```show
 title: A wrong community gets silence
 text: "Simulated, after Task 2. Two requests: one with lab-ro, one with a guess."
@@ -739,7 +769,9 @@ DISMAN-EVENT-MIB::sysUpTimeInstance = Timeticks: (7100) 0:01:11.00	SNMPv2-MIB::s
 The first trap, `warmStart`, came the moment you committed: the agent saying "I restarted". The
 linkDown trap carries the ifIndex `16382`, and admin `up` with operational `down`: someone didn't
 shut it, it failed. That's exactly what the 2 a.m. outage needed. A linkUp trap followed when the
-cable went back. The syslog message from Part 1 said the same thing, in text meant for people; the
+cable went back. In our run `r1` also sent linkDown and linkUp for the subinterface
+(`ifIndex.1`, `ethernet-1/1.0`), and the traps reached `nms` five seconds apart, so the last one
+arrived about ten seconds after the cable was back: give `tail` a moment. The syslog message from Part 1 said the same thing, in text meant for people; the
 trap says it in OIDs meant for software.
 
 ```show
@@ -1046,6 +1078,10 @@ labctl check services-logging-snmp
 - [RFC 3418](https://www.rfc-editor.org/rfc/rfc3418): SNMPv2-MIB, `sysName`, `sysUpTime`, `snmpTrapOID` (Parts 2 and 3)
 - [RFC 2863 §3.1.5 and §6](https://www.rfc-editor.org/rfc/rfc2863#section-6): IF-MIB, `ifIndex`, `ifName`, the 64-bit counters, linkDown and linkUp (Parts 2 and 3)
 - [RFC 1901](https://www.rfc-editor.org/rfc/rfc1901): community-based SNMPv2 (Part 2)
+- [RFC 1901 §3](https://www.rfc-editor.org/rfc/rfc1901#section-3): the v2c message wrapper, version 1, community (Part 2)
+- [RFC 1157 §4.1](https://www.rfc-editor.org/rfc/rfc1157#section-4.1): version 1 is 0; a failed community check discards the datagram (Part 2)
+- [RFC 3416 §3 and §4.1](https://www.rfc-editor.org/rfc/rfc3416#section-3): PDU types [0]–[8], request-id, error-status, error-index, variable bindings (Part 2)
+- [RFC 3417 §8](https://www.rfc-editor.org/rfc/rfc3417#section-8): SNMP messages are encoded with the Basic Encoding Rules (Part 2)
 - [RFC 3414 §3.2 and §5](https://www.rfc-editor.org/rfc/rfc3414#section-3.2): USM, security levels, engine ID discovery and timeliness (Part 4)
 - [RFC 3826](https://www.rfc-editor.org/rfc/rfc3826): AES for USM privacy (Part 4)
 - [RFC 7860](https://www.rfc-editor.org/rfc/rfc7860): HMAC-SHA-2 for USM authentication (Part 4)

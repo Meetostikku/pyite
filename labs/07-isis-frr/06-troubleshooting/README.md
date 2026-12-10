@@ -71,14 +71,14 @@ flowchart TD
 
 **Predict:** Before running any commands, decide which single command on `r4` will tell you whether the `r4–r5` link is already healthy at Stage 2 (adjacency) and Stage 3 (LSDB), and how many neighbors you expect to see on `r4` at startup.
 
-Start with one concrete example of what healthy state looks like on a working link (`r4–r5` is already healthy at startup so you can compare against it). On `r4`, check its current adjacencies and database:
+Start with one concrete example of what a healthy adjacency looks like on a working link (the `r4–r5` adjacency is already `Up` at startup so you can compare against it). On `r4`, check its current adjacencies and database:
 
 ```on:r4
 show isis neighbor
 show isis database
 ```
 
-Notice `r4` already has an `Up` Level 2 adjacency to `r5` (`eth2`). In `show isis neighbor`, verify `System Id` (a hostname once the neighbor's LSP has arrived, a raw System ID before), `Interface`, `L` (the adjacency level), `State` (`Up` vs `Initializing`), `Holdtime` (counting down from the peer's advertised Holding Time), and `SNPA` (`2020.2020.2020` on point-to-point links, the neighbor's MAC address on broadcast ones). In `show isis database`, check `LSP ID` (`*` marks the local router), `SeqNumber` (stable, not racing upward), `Chksum`, `Holdtime` (counting down), and `ATT/P/OL` (flags byte). Every other broken link and route in this lab deviates from that clean baseline in a specific, observable way.
+Notice `r4` already has an `Up` Level 2 adjacency to `r5` (`eth2`). In `show isis neighbor`, verify `System Id` (a hostname once the neighbor's LSP has arrived, a raw System ID before), `Interface`, `L` (the adjacency level), `State` (`Up` vs `Initializing`), `Holdtime` (counting down from the peer's advertised Holding Time), and `SNPA` (`2020.2020.2020` on point-to-point links, the neighbor's MAC address on broadcast ones). In `show isis database`, learn the columns: `LSP ID` (`*` marks the local router), `SeqNumber` (stable, not racing upward), `Chksum`, `Holdtime` (counting down), and `ATT/P/OL` (flags byte). The database is not yet a clean baseline: with most backbone links down, `r4` holds only a few LSPs, and they may not all look calm. Note what you see and come back to it in Part 3. Every broken link and route in this lab deviates from a healthy state in a specific, observable way.
 
 <details class="deeper"><summary>Going deeper: FRR commands for each stage</summary>
 

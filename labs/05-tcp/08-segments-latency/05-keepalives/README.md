@@ -59,6 +59,37 @@ reachable and to refresh middlebox state tables:
   - **Count (`TCP_KEEPCNT` / `tcp_keepalive_probes`):** unanswered probes before aborting with
     `ETIMEDOUT` — default **9** (total default detection time: 2 hours 11 minutes 15 seconds).
 
+A probe is nothing more than a TCP header. On Linux the keepalive timer builds a segment with no
+data, only the ACK flag set, and the sequence number one behind the oldest unacknowledged byte
+(`tcp_xmit_probe_skb()` in `net/ipv4/tcp_output.c`); on an idle connection that is `SND.NXT − 1`.
+RFC 1122 §4.2.3.6 asks for exactly that, a segment with no data, and allows one garbage byte only
+for compatibility with broken old stacks:
+
+```figure
+type: header
+title: A Linux keepalive probe from client to server, a header with no data after it
+note: "TCP header layout from RFC 9293 §3.1; probe contents from RFC 1122 §4.2.3.6 and Linux net/ipv4/tcp_output.c."
+fields:
+  - {name: Source Port, bits: 16}
+  - {name: Destination Port, bits: 16}
+  - {name: Sequence Number, bits: 32, value: "SND.NXT − 1", highlight: true, about: "a byte the server already acknowledged, so it is outside the server's window"}
+  - {name: Acknowledgment Number, bits: 32, value: RCV.NXT, about: "the client's normal ACK"}
+  - {name: Data Offset, short: Off, bits: 4}
+  - {name: Reserved, short: Rsv, bits: 4}
+  - {name: Control Bits, short: Flags, bits: 8, value: ACK, about: "no SYN, FIN, RST or PSH"}
+  - {name: Window, bits: 16}
+  - {name: Checksum, bits: 16}
+  - {name: Urgent Pointer, short: Urgent, bits: 16}
+  - {name: Options, bytes: var, about: "e.g. timestamps, if the handshake negotiated them"}
+```
+
+The trick is the old sequence number. A segment outside the receive window can't be accepted, and
+RFC 9293 §3.10.7.4 says the receiver should answer an unacceptable segment with an ACK carrying its
+current `RCV.NXT`, unless it has the RST bit set. So a live peer replies, and that reply is what
+resets the client's keepalive state. A peer that has lost the connection has no window to compare
+against at all: to a segment for a connection that doesn't exist, TCP answers with a `RST` (RFC 9293
+§3.5.2).
+
 <details class="deeper"><summary>Going deeper: when keepalives run, and how they interact with other timers</summary>
 
 - **Only when truly idle.** Linux's keepalive timer sends a probe only if nothing is waiting to be
@@ -216,7 +247,9 @@ Reading the progression and counters:
   apart, and on the next poll the socket was gone — torn down roughly 30 seconds after the cut
   (whatever remained of the 20 s idle window plus 3 × 5 s).
 - `TcpExtTCPKeepAlive 7`: total keepalive probes transmitted (both answered probes before the cut
-  and the 3 unanswered ones).
+  and the 3 unanswered ones). How many were answered depends on how long the connection sat
+  before you cut the path: one every 20 s of quiet (`keepidle=20`). In a run where we cut
+  after 30 seconds it read `4`, one answered and three not.
 - `TcpExtTCPAbortOnTimeout 1`: counts the kernel aborting the socket after all 3 probes went
   unanswered, returning an error to `socat` so a real application knows immediately to reconnect
   instead of hanging.
@@ -310,6 +343,9 @@ labctl check tcp-segments-latency-keepalives
 
 ## Reference
 
+- [RFC 1122 §4.2.3.6](https://www.rfc-editor.org/rfc/rfc1122#section-4.2.3.6): keepalive probes with no data, SEG.SEQ = SND.NXT − 1
+- [RFC 9293 §3.1, §3.5.2, §3.10.7.4](https://www.rfc-editor.org/rfc/rfc9293#section-3.10.7.4): TCP header layout; a RST for a segment with no connection; an unacceptable segment is answered with an ACK
+- [Linux `net/ipv4/tcp_output.c`, `tcp_xmit_probe_skb()`](https://github.com/torvalds/linux/blob/master/net/ipv4/tcp_output.c): the probe Linux sends
 - [RFC 1122 §4.2.3.6](https://www.rfc-editor.org/rfc/rfc1122#section-4.2.3.6): TCP keepalives, off by default, at least 2 hours
 - [RFC 9293 §3.8.4](https://www.rfc-editor.org/rfc/rfc9293#section-3.8.4): keep-alives in the current TCP standard
 - [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html): `SO_KEEPALIVE`, `TCP_KEEPIDLE`, `TCP_KEEPINTVL`, `TCP_KEEPCNT`
@@ -323,4 +359,4 @@ labctl check tcp-segments-latency-keepalives
 - [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html): `TCP_USER_TIMEOUT`, `TCP_KEEPIDLE`, `TCP_KEEPINTVL`, `TCP_KEEPCNT`, and `tcp_keepalive_*` as defaults for sockets with `SO_KEEPALIVE`
 - [RFC 9293 §3.5.1](https://www.rfc-editor.org/rfc/rfc9293#section-3.5.1): half-open connections
 - [Cisco ASA, "Configure Connection Timeout for Specific Traffic"](https://www.cisco.com/c/en/us/support/docs/security/secure-firewall-asa/222075-configure-connection-timeout-for-specifi.pdf) (document 222075): default TCP idle timeout of 1 hour, optional reset on timeout
-- [Cisco ASA connection settings](https://www.cisco.com/en/US/docs/security/asa/asa91/asdm71/firewall/conns_connlimits.html): `timeout conn` and idle timeouts
+- [Cisco ASA command reference, ta – tk](https://www.cisco.com/c/en/us/td/docs/security/asa/asa-cli-reference/T-Z/asa-command-ref-T-Z/m_ta-tk.html): `timeout (global)`, `conn` idle timeout, default 1 hour

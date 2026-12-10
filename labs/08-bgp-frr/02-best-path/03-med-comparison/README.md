@@ -205,6 +205,25 @@ simulate:
     send: [{path: [h1, edge1, isp2, dst], label: "dst 198.51.102.1", color: "#e8590c"}]
 ```
 
+On the wire, `isp2`'s `MED` is one 7-byte path attribute in its `UPDATE` for `198.51.102.0/24` (RFC 4271 §4.3):
+
+```figure
+type: header
+title: The MED attribute isp2 sends to edge1 for 198.51.102.0/24
+note: "Path attribute layout from RFC 4271 §4.3; MULTI_EXIT_DISC from §5.1.4."
+fields:
+  - {name: Optional, short: O, bits: 1, value: 1, about: "optional: a BGP speaker need not support it"}
+  - {name: Transitive, short: T, bits: 1, value: 0, about: "non-transitive: never passed beyond the next AS"}
+  - {name: Partial, short: P, bits: 1, value: 0, about: "always 0 for an optional non-transitive attribute"}
+  - {name: Extended Length, short: E, bits: 1, value: 0, about: "the length fits in one byte"}
+  - {name: Unused flags, short: Unused, bits: 4, value: 0}
+  - {name: Attribute Type Code, short: Type, bits: 8, value: "4 (MULTI_EXIT_DISC)"}
+  - {name: Attribute Length, short: Length, bits: 8, value: 4}
+  - {name: Value, bits: 32, value: 50, highlight: true, about: "an unsigned 32-bit number: lower is preferred"}
+```
+
+The flags byte is `0x80` and the whole attribute is `80 04 04 00 00 00 32`. The Optional and Transitive bits explain how far a `MED` travels. Because it is optional, a router that doesn't implement it may ignore it; because it is non-transitive, such a router must also drop it rather than pass it on (RFC 4271 §5). Routers that do implement it follow §5.1.4: carry it to iBGP peers inside the AS, never to another AS. That is why `edge2`'s copy reaches `edge1` with `MED 50` intact, and why no AS beyond 65001 ever sees the value `isp2` set.
+
 <details class="deeper"><summary>Going deeper: cross-AS MED oscillation and deterministic-med</summary>
 
 **The default rule makes preference non-transitive.** Because `MED` is compared only between paths
@@ -322,6 +341,7 @@ labctl check bgp-best-path-med-comparison-frr
 
 ## Reference
 - [RFC 4451 §3.3, §4.1](https://www.rfc-editor.org/rfc/rfc4451): comparing MEDs between ASes; MEDs derived from IGP metrics (Going deeper)
+- [RFC 4271 §4.3, §5, §5.1.4](https://www.rfc-editor.org/rfc/rfc4271#section-5.1.4): path attribute flags and layout; MULTI_EXIT_DISC type 4, optional non-transitive, carried to internal peers and never to other ASes; unrecognized non-transitive attributes dropped (What happened)
 - [RFC 3345 §2.3](https://www.rfc-editor.org/rfc/rfc3345): workarounds for MED oscillation (Going deeper)
 
 - [RFC 4271 §5.1.4 & §9.1.2.2(c)](https://www.rfc-editor.org/rfc/rfc4271#section-5.1.4): `MULTI_EXIT_DISC` (MED) and same-neighbor-AS comparison

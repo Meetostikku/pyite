@@ -77,3 +77,22 @@ test("OSPF convergence: tiles, verdict, event strip, pin and compare", async ({ 
   await page.locator("#rvReplay").click();
   await expect(page.locator("#rvCursor")).toHaveAttribute("visibility", "visible");
 });
+
+// the y labels of a chart fit inside it: "9.8 Mbit/s" was cut at the left edge (#70)
+test("chart y-axis labels are not clipped at the left edge", async ({ page }) => {
+  await page.goto("/viewer.html#tcp-network-conditions");
+  await expect(page.locator("#vViews button[data-v=runs]")).toHaveClass(/on/);
+  const lefts = await page.evaluate(() => {
+    const box = document.createElement("div");
+    box.style.cssText = "position:fixed;left:0;top:0;width:600px;background:#fff;z-index:99999";
+    const pts = [[0, 0], [1000, 9.8], [2000, 9.1]];
+    box.innerHTML = RUNS.chart("Goodput", "Mbit/s", 600, 104, [{ pts, cls: "good" }])
+      + RUNS.chart("Delay", "ms", 600, 170, [{ pts: [[0, 1], [1000, 8300]], cls: "q" }], { log: true });
+    document.body.append(box);
+    const out = [...box.querySelectorAll("text.cv-tick")].map(t => ({ text: t.textContent, x: t.getBBox().x }));
+    box.remove();
+    return out;
+  });
+  expect(lefts.map(l => l.text)).toContain("9.8 Mbit/s");
+  for (const l of lefts) expect(l.x, `"${l.text}" starts inside the chart`).toBeGreaterThanOrEqual(0);
+});

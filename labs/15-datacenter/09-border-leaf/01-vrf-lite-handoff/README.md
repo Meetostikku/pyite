@@ -68,6 +68,27 @@ simulate:
     ports: {border1:e1-3: {text: "VRF-lite · tenant-a", tone: info}}
 ```
 
+The same packet, header by header. The VXLAN layers exist only between the two VXLAN Tunnel Endpoints (VTEPs); `wan1` never sees them (VXLAN encapsulation from RFC 7348 §5):
+
+```figure
+type: stack
+title: h1's packet for ext1, from leaf1 to wan1
+note: "Encapsulation from RFC 7348 §5; the routed L3 VNI and Router's MAC from RFC 9136."
+layers:
+  - {name: Outer Ethernet, bytes: 14}
+  - {name: Outer IPv4, bytes: 20}
+  - {name: UDP, bytes: 8}
+  - {name: VXLAN, bytes: 8}
+  - {name: Inner Ethernet, bytes: 14}
+  - {name: Inner IPv4, bytes: 20}
+hops:
+  - {at: "leaf1 → spine", values: {Outer IPv4: "10.255.0.11 → 10.255.0.12", UDP: "dst port 4789", VXLAN: "VNI 50000", Inner Ethernet: "dst border1's RMAC", Inner IPv4: "192.168.10.10 → 203.0.113.10"}}
+  - {at: "spine → border1", values: {Outer IPv4: "10.255.0.11 → 10.255.0.12, TTL − 1", UDP: "dst port 4789", VXLAN: "VNI 50000", Inner Ethernet: "dst border1's RMAC", Inner IPv4: "192.168.10.10 → 203.0.113.10"}}
+  - {at: "border1 → wan1", values: {Inner Ethernet: "dst wan1's MAC", Inner IPv4: "192.168.10.10 → 203.0.113.10, TTL − 1"}, drop: [Outer Ethernet, Outer IPv4, UDP, VXLAN]}
+```
+
+The spine reads only the outer IPv4 header: it routes `10.255.0.12` like any underlay address and needs no tenant state at all. `border1` uses the VNI to pick `tenant-a`, removes the 50 bytes of outer headers, routes the inner packet in that VRF, and sends it out as an ordinary Ethernet frame. On the last hop, the frame's Ethernet header is a new one that `border1` builds for its WAN link.
+
 The same border-leaf pattern repeats for every tenant in a production fabric. Each tenant gets its own `ip-vrf`, its own L3 VNI and Route Target (for example `target:65500:50000` for `tenant-a` and `target:65500:50001` for `tenant-b`), and its own VLAN-tagged VRF-lite subinterface toward `wan1` or a dedicated security firewall—keeping every tenant's north-south routing table and external peering policy strictly isolated from every other tenant and from the fabric underlay.
 
 <details class="deeper"><summary>Going deeper: VRF-lite is Inter-AS Option A, and what it costs</summary>
@@ -259,6 +280,7 @@ labctl check dc-border-leaf-vrf-lite-handoff
 
 ## Reference
 
+- [RFC 7348 §5](https://www.rfc-editor.org/rfc/rfc7348#section-5): VXLAN frame format, UDP destination port 4789
 - [RFC 9136 §3 & §4.4](https://www.rfc-editor.org/rfc/rfc9136#section-4.4): Interface-less IP-VRF-to-IP-VRF forwarding in EVPN
 - [Nokia SR Linux 25.10 EVPN Configuration Guide](https://documentation.nokia.com/srlinux/): Border leaf `ip-vrf` and `vxlan-interface` configuration
 - [RFC 4364 §10](https://www.rfc-editor.org/rfc/rfc4364#section-10): BGP/MPLS IP Virtual Private Networks (VPNs)

@@ -484,6 +484,154 @@ choices:
     why: "Any program can set its own DSCP, which is the problem."
 ```
 
+## Inside the edge: classify, meter, mark
+
+"The edge conditions traffic" hides a small pipeline. RFC 2475 §2.3 names its parts, and every
+vendor's QoS configuration, and Linux `tc`, is built from the same blocks:
+
+```mermaid
+flowchart LR
+  P["packets"] --> CL["classifier:<br/>which stream?"]
+  CL --> M["meter:<br/>in or out of profile?"]
+  CL --> MK["marker:<br/>write the DSCP"]
+  M -.->|result| MK
+  M -.->|result| SD["shaper / dropper:<br/>delay or discard"]
+  MK --> SD
+  SD --> OUT["leaves marked"]
+```
+
+A **classifier** picks out a stream of packets. RFC 2475 §2.3.1 defines two kinds. A **behaviour
+aggregate classifier** looks only at the DSCP already in the packet: that's all an interior
+router does, and all an edge does when it trusts a mark. A **multi-field classifier** looks at
+several header fields, such as source and destination address, protocol, source and destination
+port, and the ingress interface. "User Datagram Protocol (UDP) from the voice virtual local area network's subnet to ports 16384 to 32767" is a
+multi-field rule. Multi-field classification is the careful work the edge exists for.
+
+A **meter** measures the stream a classifier selected against a **traffic profile**, a rate and a
+burst size agreed in a Traffic Conditioning Agreement. It doesn't touch the packet; it hands a
+result, such as "in profile" or "out of profile", to the next block. A **marker** writes the DSCP:
+one fixed value for everything steered to it, or a value chosen by the meter's result. Changing a
+mark that was already there is called **re-marking** (RFC 2475 §2.3.3.2). A **shaper** delays
+packets until the stream fits the profile, which needs a buffer; a **dropper** discards them
+instead, which is what "policing" means. RFC 2475 §2.3.3.4 notes that a dropper is just a shaper
+with a buffer of zero, or very few, packets.
+
+Not every conditioner has every block. A trusted phone port may need only a classifier and a
+marker; a provider's customer-facing port usually has all four.
+
+### A meter with three answers
+
+The AF drop precedences need a meter that answers with three levels, not two. RFC 2697 defines the
+**single rate Three Color Marker** (srTCM), which colours each packet **green**, **yellow** or
+**red**; a marker then writes `AFx1`, `AFx2` or `AFx3` (RFC 2697 §4). It has three settings:
+
+- **Committed Information Rate (CIR)**, in bytes of IP packets per second, IP header included,
+  link-layer header not (RFC 2697 §2);
+- **Committed Burst Size (CBS)**, in bytes: how much may arrive at once and still be green;
+- **Excess Burst Size (EBS)**, in bytes: how much more may arrive and still be yellow.
+
+It keeps two token buckets, C (up to CBS) and E (up to EBS), both full at the start. Both are fed by
+the one rate, CIR, but in order: a token goes into C if C isn't full, otherwise into E, otherwise it
+is thrown away (RFC 2697 §3). When a packet of B bytes arrives, it is green if C holds at least B
+tokens (and C loses B), otherwise yellow if E holds B (and E loses B), otherwise red, and neither
+bucket changes. A packet only gets a colour if there are tokens for the *whole* packet.
+
+A worked example: video metered with CIR 2 Mbit/s, which is 250,000 bytes per second, and CBS and
+EBS both 15,000 bytes, ten 1,500-byte packets each. A camera sends a burst of 25 packets at once.
+The first ten empty C and leave green, `AF41`; the next ten empty E and leave yellow, `AF42`; the
+last five find both buckets empty and leave red, `AF43`, or are dropped if the policy says so.
+Then the burst stops. Tokens arrive at 250,000 bytes per second and fill C first: C is full again
+after 15,000 ÷ 250,000 = 60 ms, and only then does E start to refill.
+
+```show
+title: A single rate three color marker colours a burst
+text: Step through a 25-packet burst of video metered at the edge, CIR 2 Mbit/s, CBS and EBS 15,000 bytes, packets of 1,500 bytes.
+simplifies: The burst arrives faster than the buckets refill, so refill during the burst is left out; the numbers are the worked example in the text, not a measurement.
+stage:
+  nodes:
+    camera: {at: [40, 130], kind: host}
+    edge: {at: [260, 130], label: edge router}
+    core: {at: [480, 130], label: interior router}
+    peer: {at: [700, 130], label: next domain}
+  links: [camera-edge, edge-core, core-peer]
+tables:
+  "edge: srTCM buckets":
+    columns: [bucket, holds, tokens]
+    rows: [[C, "up to CBS 15,000", "15,000"], [E, "up to EBS 15,000", "15,000"]]
+simulate:
+  - caption: Both buckets start full. The first ten packets each find 1,500 tokens in C, so they are green and marked AF41. C is now empty.
+    send:
+      - {path: [camera, edge, core], label: "1-10 green AF41", color: "#2b8a3e", pdu: {proto: IPv4, DSCP: 34 (AF41), colour: green}}
+    tables: {"edge: srTCM buckets": {set: [[C, "up to CBS 15,000", "0"], [E, "up to EBS 15,000", "15,000"]]}}
+  - caption: Packets 11 to 20 find C empty but E full, so they are yellow and re-marked AF42. E is now empty too.
+    send:
+      - {path: [camera, edge, core], label: "11-20 yellow AF42", color: "#f08c00", pdu: {proto: IPv4, DSCP: 36 (AF42), colour: yellow}, new: [DSCP]}
+    tables: {"edge: srTCM buckets": {set: [[C, "up to CBS 15,000", "0"], [E, "up to EBS 15,000", "0"]]}}
+  - caption: Packets 21 to 25 find no tokens in either bucket. They are red; this policy marks them AF43, and another might drop them. Red packets take no tokens.
+    send:
+      - {path: [camera, edge, core], label: "21-25 red AF43", color: "#c92a2a", pdu: {proto: IPv4, DSCP: 38 (AF43), colour: red}, new: [DSCP]}
+    ports: {edge:core: {text: "10 green, 10 yellow, 5 red", tone: info}}
+  - caption: The burst stops. Tokens arrive at the CIR, 250,000 bytes per second, and fill C first; after 60 ms C is full and only then does E start filling.
+    tables: {"edge: srTCM buckets": {set: [[C, "up to CBS 15,000", "15,000 after 60 ms"], [E, "up to EBS 15,000", "refills after C"]]}}
+  - caption: When the AF4 queue at the interior router fills, AF43 is dropped first, then AF42; the green packets are the last to go.
+    send:
+      - {path: [core, peer], label: AF41, color: "#2b8a3e"}
+      - {path: [core, peer], label: AF43, color: "#c92a2a", at: 0.3, drop: drop precedence 3}
+```
+
+```quiz
+question: "An srTCM has CBS 15,000 and EBS 15,000 bytes, both buckets full. A burst of 25 packets of 1,500 bytes arrives at once. How are they coloured?"
+choices:
+  - text: "10 green, 10 yellow, 5 red"
+    correct: true
+    why: "C covers ten packets, E ten more; the last five find both buckets empty."
+  - text: "20 green, 5 red"
+    why: "Green packets only take tokens from C, which holds 15,000 bytes: ten packets."
+  - text: "All 25 yellow, because the burst is above the CIR"
+    why: "The meter colours each packet by the tokens it finds; the first ten find C full."
+```
+
+<details class="deeper"><summary>Going deeper: the two-rate marker, colour-aware meters and Linux <code>tc police</code></summary>
+
+The srTCM limits only the *length* of a burst: its one rate decides what's committed, and EBS only
+lets a longer burst through as yellow. RFC 2698's **two rate Three Color Marker** (trTCM) adds a
+second rate, so it can also cap the *peak*. It has a Peak Information Rate (PIR) with a Peak Burst
+Size (PBS), and a CIR with a CBS; PIR must be at least CIR (RFC 2698 §2). Its two buckets, P and C,
+fill independently, each at its own rate. A packet is red if P hasn't enough tokens; otherwise
+yellow if C hasn't enough (and P loses B); otherwise green, and both lose B (RFC 2698 §3). A
+provider sells "2 Mbit/s committed, bursting to 5 Mbit/s" with a trTCM: up to 2 is green, 2 to 5 is
+yellow, above 5 is red.
+
+Both markers have a **colour-aware** mode. In it the meter assumes an earlier box has already
+coloured the packets, and it never improves a colour: a packet that arrives yellow can leave yellow
+or red, never green (RFC 2697 §3, RFC 2698 §3). That matters when a customer's own edge has
+already marked `AF42` and the provider's edge meters again: in colour-blind mode the provider would
+promote the customer's excess back to green whenever its buckets had room.
+
+Both RFCs also say an implementation needn't be built like their description, only behave like it.
+Linux shows the idea in its own form. `tc`'s `police` action has a dual token bucket, set with
+`rate`, `burst` and optionally `peakrate` and `mtu`, and a `conform-exceed` control that gives the
+action for packets over the limit and, after a slash, for those within it: `drop`, `pipe` (go on to
+the next action), `continue`, `reclassify` or `ok` (tc-police(8)). A `pipe` for the exceeding
+packets, followed by a `pedit` that rewrites the DS field, re-marks instead of dropping. Each
+`police` action gives two answers, so three colours take two policers in a row.
+
+</details>
+
+### Where marks come from
+
+Hosts can write a DSCP themselves. On Linux an application sets the whole DS byte with the
+`IP_TOS` socket option for IPv4 (ip(7), `IP_TOS(2const)`), and `IPV6_TCLASS` for IPv6; `ping -Q`
+does the same for a test, taking the whole byte, so `ping -Q 0xb8` sends `EF` (ping(8)). Nothing on
+the host checks that the mark is deserved, which is the reason for the trust boundary: an edge
+facing hosts it doesn't manage runs a multi-field classifier and overwrites the mark rather than reading
+it.
+
+A multi-field classifier has one blind spot. Ports are in the transport header, which only the first
+fragment of a fragmented packet carries; later fragments can't be matched by port and may land in a
+different class (RFC 2475 §2.3.1). Classifying on addresses and protocol, which every fragment
+carries, avoids it.
+
 ## Carrying the class below IP
 
 Switches and label-switching routers don't read the IP header, so the class is copied into the
@@ -512,6 +660,107 @@ router receiving PCP 5 from a switch can't tell whether the packet was `EF` or `
 Networks that care keep the DSCP authoritative and treat the 3-bit copies only as hints for the
 devices that can't read IP. Wi-Fi has the same problem with its four access categories; RFC 8325
 gives a standard DSCP-to-Wi-Fi mapping for that reason.
+
+</details>
+
+### Two marks in one packet: uniform and pipe
+
+Once a packet is inside a tunnel or carries an MPLS label, it has *two* places for a class: the
+outer header that routers on the way read, and the inner one they can't. RFC 2983 §3.1 describes two
+ways to treat them, and RFC 3270 §2.6 applies the same two to MPLS:
+
+- **Uniform model.** The tunnel is just part of the path. The class is copied into the outer header
+  at the entry and copied back into the inner header at the exit, so if a router in the middle
+  re-marks the outer header, the packet leaves the tunnel with the new mark.
+- **Pipe model.** The tunnel hides the routers inside it. The entry sets an outer mark by its own
+  policy; routers inside queue by that outer mark; the exit throws it away and the packet continues
+  with the inner mark it carried in. Re-marking inside the tunnel never reaches the customer's
+  packet.
+
+MPLS adds a third, the **short pipe** model (RFC 3270 §2.6.2.1). It is a pipe, but the exit router
+queues the packet on its way out by the *inner* mark, the customer's DSCP, instead of the label's
+Traffic Class. That suits a provider's Layer 3 Virtual Private Network (L3VPN) whose customers each
+have their own marking plan, and it works with **penultimate hop popping** (PHP), where the router
+before the exit removes the outer label, so the exit never sees it.
+
+Which model a tunnel uses decides whose mark wins. An IPsec tunnel in tunnel mode copies the inner
+DS field to the outer header when it encapsulates and leaves the inner header unchanged when it
+decapsulates (RFC 4301 §5.1.2.1): a pipe, whose outer copy helps routers on the way. A Linux Generic Routing Encapsulation (GRE) or
+IP-in-IP tunnel made with `ip tunnel` writes the outer DS byte from its `tos` setting: either a
+fixed value, or `inherit`, which copies the inner byte out (ip-tunnel(8)). Without `inherit`, the
+class doesn't follow the packet into the tunnel.
+
+```show
+title: Uniform, pipe and short pipe across an MPLS core
+text: Step through one EF packet crossing a provider whose core re-marks it, under each model.
+simplifies: The P router's re-mark stands for any conditioning inside the provider; PHP is left out except where the text says.
+stage:
+  nodes:
+    phone: {at: [40, 130], kind: host}
+    pe1: {at: [220, 130], label: "PE1 (entry)"}
+    p: {at: [400, 130], label: P router}
+    pe2: {at: [580, 130], label: "PE2 (exit)"}
+    site: {at: [760, 130], label: far site}
+  links: [phone-pe1, pe1-p, p-pe2, pe2-site]
+tables:
+  "the packet leaving PE2":
+    columns: [model, PE2 queues by, DSCP leaving]
+    rows: []
+simulate:
+  - caption: PE1 pushes a label and copies the class, EF, into its 3-bit Traffic Class, TC 5.
+    send:
+      - {path: [phone, pe1, p], label: "TC 5 / EF", color: "#2b8a3e", pdu: {proto: MPLS, TC: "5", Inner DSCP: 46 (EF)}}
+  - caption: The P router polices the provider's TC 5 traffic and re-marks this packet to TC 0. Only the outer field changes; P never reads the IP header.
+    send:
+      - {path: [p, pe2], label: "TC 0 / EF", color: "#f08c00", pdu: {proto: MPLS, TC: "0", Inner DSCP: 46 (EF)}, new: [TC]}
+    ports: {p:pe2: {text: re-marked, tone: warn}}
+  - caption: Uniform. There is one meaningful mark, the outermost. PE2 copies TC 0 into the IP header as it pops the label, so the packet leaves best effort.
+    send:
+      - {path: [pe2, site], label: DF, color: "#868e96", pdu: {proto: IPv4, DSCP: 0 (DF)}, new: [DSCP]}
+    tables: {"the packet leaving PE2": {set: [[uniform, "TC 0", "0, DF"]]}}
+  - caption: Pipe. PE2 queues by the provider's mark, TC 0, then discards it. The customer's EF leaves untouched.
+    send:
+      - {path: [pe2, site], label: EF, color: "#2b8a3e", pdu: {proto: IPv4, DSCP: 46 (EF)}}
+    tables: {"the packet leaving PE2": {set: [[pipe, "TC 0", "46, EF"]]}}
+  - caption: Short pipe. Same as pipe, but PE2 queues by the customer's DSCP, EF, so this works even when the P router popped the label (PHP).
+    send:
+      - {path: [pe2, site], label: EF, color: "#2b8a3e", pdu: {proto: IPv4, DSCP: 46 (EF)}}
+    tables: {"the packet leaving PE2": {set: [[short pipe, "DSCP 46", "46, EF"]]}}
+```
+
+```quiz
+question: "A provider's core re-marks a customer's packet from TC 5 to TC 0. Under which model does the customer's packet leave the provider as best effort?"
+choices:
+  - text: "Uniform: the outer mark is the only one that counts, and the exit copies it into the IP header"
+    correct: true
+    why: "RFC 3270 §2.6.3: re-marking inside the LSP is the mark considered meaningful at its exit."
+  - text: "Pipe: the exit queues by TC 0"
+    why: "It queues by TC 0, but it discards that mark; the inner EF leaves unchanged."
+  - text: "Short pipe: the exit queues by the inner DSCP"
+    why: "Short pipe also leaves the inner mark unchanged."
+```
+
+<details class="deeper"><summary>Going deeper: E-LSPs, L-LSPs and ECN through tunnels</summary>
+
+RFC 3270 gives two ways to carry the class on a Label Switched Path (LSP). An **E-LSP**
+(EXP-inferred-PSC LSP; "EXP" is short for Experimental, the old name of the Traffic Class field) carries up to eight
+behaviour aggregates on one label: the 3-bit Traffic Class tells each router both the queue and the
+drop precedence (RFC 3270 §1.2). The mapping from TC to behaviour is either signalled when the label
+is set up or configured, and must agree on every hop or be translated; a router with no mapping
+configured treats every TC value as Default (RFC 3270 §3.2). An **L-LSP** (Label-Only-Inferred-PSC LSP) is set up for one class only: the
+label alone says which queue, and the TC carries just the drop precedence (RFC 3270 §1.3). It costs
+one LSP per class per destination.
+
+Routers in the middle of an LSP behave the same under every model: they only swap labels, and the
+models differ only where a label is pushed or popped (RFC 3270 §2.6.3). So only the entry, the
+penultimate router and the exit need to agree on the model. With nested LSPs each level picks its
+own (RFC 3270 §2.6.4).
+
+The two ECN bits need care too, because a router inside a tunnel can only mark the outer header.
+RFC 6040 §4 makes the entry copy the inner ECN bits out ("normal mode") and the exit combine both:
+if the outer header says Congestion Experienced and the inner is ECN-capable, the packet leaves
+marked CE; if the inner header says the sender doesn't use ECN, the exit must drop it instead,
+since that sender would ignore a mark (RFC 6040 §4.2, Figure 4).
 
 </details>
 
@@ -677,3 +926,14 @@ hop, it only rewrote one byte (and the header checksum) on `r1`.
 - [RFC 3168 §5](https://www.rfc-editor.org/rfc/rfc3168#section-5): the ECN codepoints Not-ECT, ECT(1), ECT(0) and CE
 - [RFC 8200 §3](https://www.rfc-editor.org/rfc/rfc8200#section-3): the IPv6 header: Version, Traffic Class, Flow Label
 - [RFC 8325 §2.3](https://www.rfc-editor.org/rfc/rfc8325#section-2.3): the three most significant DSCP bits as the default Layer 2 mapping (Going deeper: 64 values onto 8)
+- [RFC 2475 §2.3](https://www.rfc-editor.org/rfc/rfc2475#section-2.3): behaviour aggregate and multi-field classifiers, meters, markers, shapers and droppers; multi-field classification and fragments (§2.3.1); a dropper as a shaper with no buffer (§2.3.3.4)
+- [RFC 2697](https://www.rfc-editor.org/rfc/rfc2697): the single rate Three Color Marker: CIR, CBS, EBS (§2), the two buckets and colour-blind and colour-aware metering (§3), colour as AF drop precedence (§4)
+- [RFC 2698](https://www.rfc-editor.org/rfc/rfc2698): the two rate Three Color Marker: PIR, PBS, CIR, CBS (§2) and metering (§3)
+- [tc-police(8)](https://man7.org/linux/man-pages/man8/tc-police.8.html): Linux's policer: rate, burst, peakrate, and conform-exceed actions
+- [IP_TOS(2const)](https://man7.org/linux/man-pages/man2/IP_TOS.2const.html) and [RFC 3542 §6.5](https://www.rfc-editor.org/rfc/rfc3542#section-6.5): setting the DS byte from an application, IPv4 and IPv6
+- [ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html): `-Q tos` sets the whole DS byte of the echo requests
+- [RFC 2983 §3.1, §5](https://www.rfc-editor.org/rfc/rfc2983#section-3.1): the uniform and pipe models for IP tunnels; IPsec tunnels select the inner DSCP at the exit
+- [RFC 3270](https://www.rfc-editor.org/rfc/rfc3270): E-LSP and L-LSP (§1.2, §1.3), default EXP mapping (§3.2), the pipe, short pipe and uniform models (§2.6), nested LSPs (§2.6.4)
+- [RFC 4301 §5.1.2.1](https://www.rfc-editor.org/rfc/rfc4301#section-5.1.2.1): IPsec tunnel mode copies the inner DS field to the outer header and leaves the inner unchanged at the exit
+- [ip-tunnel(8)](https://man7.org/linux/man-pages/man8/ip-tunnel.8.html): `tos` / `dsfield`: a fixed outer value or `inherit`
+- [RFC 6040 §4](https://www.rfc-editor.org/rfc/rfc6040#section-4): ECN at tunnel entry (normal mode) and the exit's combination table (Figure 4)

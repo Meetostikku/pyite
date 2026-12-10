@@ -245,20 +245,23 @@ tc -s qdisc show dev eth2 parent 1:10
 
 ### What happened
 
+A sample run:
+
 ```text
-rtt min/avg/max/mdev = 20.158/29.569/51.523/11.260 ms      ← idle
-rtt min/avg/max/mdev = 247.240/316.461/385.674/43.811 ms   ← during the upload
+rtt min/avg/max/mdev = 20.172/26.205/46.008/9.925 ms               ← idle
+rtt min/avg/max/mdev = 294.444/362.599/431.255/43.397 ms, pipe 2   ← during the upload
 ```
 
 In `ping`'s summary line, `min/avg/max/mdev` are the shortest, average, longest and standard
-deviation of the RTT samples. During the upload, average ping jumped from ~20–30 ms to **316 ms**
-(peaking at 386 ms) — well past the ~150 ms one-way threshold where video calls break up. Meanwhile,
+deviation of the RTT samples; `pipe 2` means two pings were in flight at once, because each took
+longer than the 0.3 s between them. During the upload, average ping jumped from ~20–30 ms to
+**363 ms** (peaking at 431 ms; within a millisecond of that in each of our three runs) — well past the ~150 ms one-way threshold where video calls break up. Meanwhile,
 `tc -s qdisc show` on `r1` reports `dropped 0`: the 1,000-packet buffer never overflowed during the
 10-second run, so CUBIC never saw a drop and kept growing the standing queue. Given a longer upload,
 latency would climb all the way to 1.2 seconds. The link wasn't too slow; the queue was too deep.
 
 ```quiz
-question: "During the upload the ping jumped to 316 ms, yet `tc -s` on r1 showed `dropped 0`. What was happening?"
+question: "During the upload the ping jumped to about 363 ms, yet `tc -s` on r1 showed `dropped 0`. What was happening?"
 choices:
   - text: "The 1,000-packet buffer never filled, so CUBIC saw no loss and kept a growing standing queue"
     correct: true
@@ -313,8 +316,8 @@ rtt min/avg/max/mdev = 37.933/47.681/54.332/4.444 ms
 [  5]   0.00-10.00  sec  11.8 MBytes  9.86 Mbits/sec   12             sender
 ```
 
-Average ping fell from 316 ms to **48 ms** (20 ms base RTT + ~28 ms average wait in the 30-packet
-queue), with jitter (`mdev`) dropping from 44 ms to 4.4 ms. The upload still filled the 10 Mbit/s
+Average ping fell from 363 ms to **48 ms** (20 ms base RTT + ~28 ms average wait in the 30-packet
+queue), with jitter (`mdev`) dropping from 43 ms to 4.4 ms. The upload still filled the 10 Mbit/s
 link (`9.86 Mbits/sec`), paying 12 retransmissions (`dropped` rising in `tc -s`) so CUBIC got the
 loss signal it needed. Still, a fixed 30-packet FIFO drops harmless bursts and must be retuned for
 every link speed; the next lab replaces it with `fq_codel`.
@@ -326,7 +329,7 @@ tables:
   "results":
     columns: [measure, 1000 packets, 30 packets]
     rows:
-      - [ping avg, "316 ms", "-"]
+      - [ping avg, "363 ms", "-"]
       - [upload, "~10 Mbit/s", "-"]
       - [retransmissions, "0", "-"]
 simulate:
@@ -342,7 +345,7 @@ simulate:
     send:
       - {path: [client, r1, r2, server], label: ping, color: "#1c7ed6"}
       - {path: [server, r2, r1, client], label: reply, color: "#c2255c", at: 2.1}
-    tables: {"results": {set: [[ping avg, "316 ms", "48 ms"], [upload, "~10 Mbit/s", "9.86 Mbit/s"]]}}
+    tables: {"results": {set: [[ping avg, "363 ms", "48 ms"], [upload, "~10 Mbit/s", "9.86 Mbit/s"]]}}
 ```
 
 ```quiz

@@ -136,3 +136,11 @@ def test_srl_lag_members_bundled():
 def test_srl_lag_member_whose_partner_left_the_bond():
     ends = peers._parse_srl("sw1", fixture_text("peers", "srl_batch_lacp_one_partner_gone.txt"))
     assert [(e["if"], e["state"], e["level"]) for e in ends] == [("e1-1", "No partner", "down"), ("e1-2", "Bundled", "up")]
+
+
+def test_frr_ospf_point_to_point_has_no_role():
+    # #342: FRR's "Full/-" on a point-to-point link read as role "-", so the chip said "OSPF · - · Full"
+    text = '{"neighbors":{"10.255.0.2":[{"nbrState":"Full/-","ifaceName":"eth2:10.0.1.0","ifaceAddress":"10.0.1.1"}],' \
+           '"10.255.0.3":[{"nbrState":"Full/Backup","ifaceName":"eth1:10.0.10.1","ifaceAddress":"10.0.10.3"}]}}'
+    ends = peers._frr("r1", {"OSPF": text})
+    assert [(e["if"], e["state"], e["role"]) for e in ends] == [("eth2", "Full", ""), ("eth1", "Full", "BDR")]

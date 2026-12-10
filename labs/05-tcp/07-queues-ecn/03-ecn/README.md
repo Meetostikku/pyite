@@ -8,7 +8,7 @@ thing without losing anything, using Explicit Congestion Notification (ECN).
 
 ## Concepts for this lab
 
-In `tcp-queues-ecn-fq-codel` you saw Controlled Delay (CoDel) drop 24 packets over 10 seconds to
+In `tcp-queues-ecn-fq-codel` you saw Controlled Delay (CoDel) drop 24 to 29 packets over 10 seconds to
 keep queueing delay near 5 ms (see `tcp-reading-congestion` for the overview). Dropping a packet
 just to deliver a 1-bit "slow down" signal wastes the bandwidth already spent carrying that packet
 and forces a retransmission.
@@ -206,7 +206,7 @@ iperf3 -c 192.168.2.10 -t 1 -b 1M >/dev/null; sleep 1
 offers ECN, and `server`'s `SYN-ACK` `[S.E]` accepts it (because `server`'s default `tcp_ecn=2`
 accepts incoming ECN requests).
 
-**Predict:** the last lab's upload lost 24 packets to CoDel. With ECN on both ends, how many will it
+**Predict:** the last lab's upload lost 24 to 29 packets to CoDel. With ECN on both ends, how many will it
 lose now, and will the ping change?
 
 **Task 2.** Run the upload with a ping, then read the counters on all three nodes:
@@ -237,26 +237,29 @@ ios-xe:
 
 ### What happened
 
+A sample run (the first Task 2 upload after the previous lab):
+
 ```text
-rtt min/avg/max/mdev = 20.564/21.190/21.826/0.391 ms
-[  5]   0.00-10.00  sec  11.5 MBytes  9.65 Mbits/sec    0             sender
-  maxpacket 1514 drop_overlimit 0 new_flow_count 37 ecn_mark 23
-IpExtInECT0Pkts                 16592
-IpExtInCEPkts                   23
+rtt min/avg/max/mdev = 20.751/21.084/21.794/0.303 ms
+[  5]   0.00-10.00  sec  12.0 MBytes  10.1 Mbits/sec    0             sender
+  maxpacket 1514 drop_overlimit 0 new_flow_count 304 ecn_mark 29
+IpExtInECT0Pkts                 8311
+IpExtInCEPkts                   29
 ```
 
 Trace the ECN loop across all three nodes' counters:
 
-- On `r1`: `ecn_mark 23` climbed while `dropped` stayed unchanged — `fq_codel` marked 23 packets
-  `CE` instead of dropping them.
-- On `server`: `IpExtInECT0Pkts 16592` counts unmarked ECN-capable packets arriving, and
-  `IpExtInCEPkts 23` counts the exact 23 packets `r1` marked `CE` (which `server` echoed back with
-  `ECE`).
+- On `r1`: `ecn_mark 29` climbed while `dropped` stayed unchanged — `fq_codel` marked 29 packets
+  `CE` instead of dropping them (24 to 29 per run in our three runs).
+- On `server`: `IpExtInECT0Pkts 8311` counts unmarked ECN-capable packets arriving, about 8,300
+  per 10-second upload. `nstat -a` counts since the container started, so a second run adds
+  another 8,300 or so. `IpExtInCEPkts 29` counts the exact 29 packets `r1` marked `CE` (which
+  `server` echoed back with `ECE`).
 - On `client`: `TcpExtTCPDeliveredCE` counts the congestion-marked events echoed back to the sender,
-  and `iperf3` reports `9.65 Mbits/sec` with **0 retransmissions** and a **21.2 ms** ping.
+  and `iperf3` reports `10.1 Mbits/sec` with **0 retransmissions** and a **21.1 ms** ping.
 
 ```show
-title: Task 2, 23 marks and no drops
+title: Task 2, 29 marks and no drops
 text: Simulated, from the counters above. Step through where each counter on the three nodes moved.
 tables:
   "counters":
@@ -266,14 +269,14 @@ tables:
       - [server, IpExtInCEPkts, "0"]
       - [client, retransmissions, "-"]
 simulate:
-  - caption: The upload's packets leave client as ECT(0). server counts 16,592 such unmarked ECN-capable packets.
+  - caption: The upload's packets leave client as ECT(0). server counts about 8,300 such unmarked ECN-capable packets.
     send:
       - {path: [client, r1, r2, server], label: "data, ECT(0)", color: "#e8590c"}
-  - caption: Whenever CoDel on r1 would have dropped, it marks CE instead. Over 10 seconds that happens 23 times, and dropped does not move.
+  - caption: Whenever CoDel on r1 would have dropped, it marks CE instead. Over 10 seconds that happens 29 times in this run, and dropped does not move.
     send:
       - {path: [r1, r2, server], label: "data, CE", color: "#c92a2a"}
-    tables: {"counters": {set: [[r1, ecn_mark, "23"], [server, IpExtInCEPkts, "23"]]}}
-  - caption: server echoes each with ECE; client cuts cwnd and answers CWR. The upload keeps 9.65 Mbit/s with 0 retransmissions, and the ping stays at 21.2 ms.
+    tables: {"counters": {set: [[r1, ecn_mark, "29"], [server, IpExtInCEPkts, "29"]]}}
+  - caption: server echoes each with ECE; client cuts cwnd and answers CWR. The upload keeps 10.1 Mbit/s with 0 retransmissions, and the ping stays at 21.1 ms.
     send:
       - {path: [server, r2, r1, client], label: "ACK + ECE", color: "#c2255c"}
       - {path: [client, r1, r2, server], label: "data + CWR", color: "#2b8a3e", at: 2.1}
@@ -281,15 +284,15 @@ simulate:
 ```
 
 ```quiz
-question: "With ECN on, r1 marked 23 packets where it used to drop 24. What did client gain?"
+question: "With ECN on, r1 marked about as many packets as it used to drop (24 to 29). What did client gain?"
 choices:
   - text: "The same slow-down signal with no lost packets, so nothing had to be resent"
     correct: true
-    why: "A CE mark delivers the packet and the congestion signal together; 0 retransmissions instead of 24."
+    why: "A CE mark delivers the packet and the congestion signal together; 0 retransmissions instead of one per drop."
   - text: "A faster upload, because ECN raises the link speed"
-    why: "Throughput stayed at 9.65 Mbit/s; the link still carries 10 Mbit/s."
+    why: "Throughput stayed near 10 Mbit/s; the link still carries 10 Mbit/s."
   - text: "No more congestion signals at all"
-    why: "There were 23 signals; they just arrived as marks instead of losses, and client still cut its window."
+    why: "There were as many signals; they just arrived as marks instead of losses, and client still cut its window."
 ```
 
 ```quiz
@@ -309,7 +312,7 @@ choices:
 Classic ECN feedback is coarse. The receiver sets `ECE` on every ACK from the first `CE` until it
 sees `CWR`, so whether one packet or fifty were marked in that round trip, the sender sees the same
 thing: "at least one". RFC 3168 §6.1.2 therefore says the sender reacts **at most once per window**,
-exactly as for losses in one window. In Task 2, 23 marks over 10 seconds meant up to 23 window cuts; CoDel spaces
+exactly as for losses in one window. In Task 2, 29 marks over 10 seconds meant up to 29 window cuts; CoDel spaces
 its signals at least tens of milliseconds apart, so most landed in different windows.
 
 Data Center TCP (DCTCP, RFC 8257) changed both ends to use the *amount* of marking. The receiver echoes

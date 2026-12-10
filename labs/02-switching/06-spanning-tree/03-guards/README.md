@@ -167,6 +167,12 @@ ip link set eth3 up
 
 After 30 seconds (listening, learning) eth3 is `forwarding` again.
 
+### What happened
+
+`pc1`'s bridge sent a BPDU into `sw3`'s eth3. A host port should never hear one, so BPDU guard
+disabled the port on the first BPDU, before its root claim reached the election, and `sw1` stayed
+root. The port stays disabled until a person brings it back, which is why you bounced it by hand.
+
 Step through what BPDU guard just did, and what would have happened without it.
 
 ```show
@@ -325,6 +331,38 @@ simulate:
 forwards again with nobody touching it. That's the difference from BPDU guard, which waits for a
 person.
 
+What made `pc2`'s BPDU "superior" is two bytes. At priority 0, `pc2` claims to be the root itself,
+so its Configuration BPDU carries its own Bridge ID in both identifier fields and a root path cost
+of 0:
+
+```figure
+type: header
+title: Configuration BPDU from pc2 at priority 0, as sw2 receives it on eth3
+note: "Layout from IEEE 802.1D-2004 §9.3.1; values from this lab's designated root output."
+fields:
+  - {name: Protocol Identifier, short: Proto ID, bits: 16, value: "0x0000"}
+  - {name: Protocol Version Identifier, short: Ver, bits: 8, value: "0x00", about: "classic STP"}
+  - {name: BPDU Type, short: Type, bits: 8, value: "0x00", about: "Configuration BPDU"}
+  - {name: Flags, bits: 8, about: "Topology Change and Topology Change Acknowledgment"}
+  - {name: Root Identifier, short: Root ID, bits: 64, value: "0000.020000000b22", highlight: true, about: "priority 0, then pc2's MAC: pc2 names itself root"}
+  - {name: Root Path Cost, bits: 32, value: 0, about: "the root is 0 away from itself"}
+  - {name: Bridge Identifier, short: Bridge ID, bits: 64, value: "0000.020000000b22", about: "the sender, pc2"}
+  - {name: Port Identifier, short: Port ID, bits: 16}
+  - {name: Message Age, bits: 16}
+  - {name: Max Age, bits: 16}
+  - {name: Hello Time, bits: 16}
+  - {name: Forward Delay, bits: 16}
+```
+
+The Linux bridge on `sw2` decides "superior" in `br_supersedes_port_info()` (`net/bridge/br_stp.c`):
+it compares the received Root Identifier with the one it holds for the port as 8 raw bytes, lowest
+wins, and only on a tie goes on to root path cost, Bridge ID and Port ID. `pc2`'s root starts
+`0x0000`, `sw1`'s starts `0x1000` (priority 4096), so the very first comparison decides. `sw2` then
+reruns root selection, and `eth3` comes out as the best path to the "new" root. That is where
+`root_block` steps in: instead of making `eth3` the root port, `br_root_port_block()` logs that the
+port "tried to become root port (blocked)", puts it in `listening` and starts its forward-delay
+timer. `sw2` keeps `sw1` as root, so the claim goes no further.
+
 ```quiz
 question: "With root guard on sw2's eth3, pc2 sends priority-0 BPDUs. Why does sw1 stay the root?"
 choices:
@@ -416,6 +454,7 @@ labctl check switching-spanning-tree-guards
 
 ## Reference
 
+- [Linux `net/bridge/br_stp.c`](https://github.com/torvalds/linux/blob/master/net/bridge/br_stp.c): `br_supersedes_port_info()` compares root, cost, bridge and port IDs in that order; `br_root_port_block()` holds a root-guarded port in listening (Root guard, What happened)
 - [IEEE 802.1D-2004](https://standards.ieee.org/ieee/802.1D/3387/): edge ports (§17.13.1), and the
   root election the guards protect
 - [bridge(8)](https://man7.org/linux/man-pages/man8/bridge.8.html): `guard` (BPDU guard) and

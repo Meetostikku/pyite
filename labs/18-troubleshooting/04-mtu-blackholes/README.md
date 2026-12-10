@@ -156,7 +156,7 @@ show ip route
 ```vendors
 ios-xe:
   cmd: show ip route
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xe/iprouting/command/reference/ios-xe-ip-routing-cr-book/iproute_s.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_pi/command/iri-cr-book/iri-cr-s1.html
 ```
 
 ```on:r2
@@ -305,7 +305,9 @@ over `gre1` (`iperf3 -c 192.168.3.10 -R -t 3 -b 5M`) without modifying `files`'s
 raising the `r2`–`r3` WAN MTU.
 
 Verify on `client` with `ip route flush cache && iperf3 -c 192.168.3.10 -R -t 3 -b 5M`, and capture
-the TCP handshake on `files` `eth1` to confirm both sides negotiate a safe MSS for the overlay.
+the TCP handshake on `files` `eth1` to confirm the `SYN` that reaches `files` carries an MSS that
+fits the overlay: that value caps the segments `files` sends. `files`' own `SYN-ACK` still offers
+`mss 1460` there if the MSS is rewritten further along the path.
 
 ### What happened
 

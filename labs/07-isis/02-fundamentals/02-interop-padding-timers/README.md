@@ -148,13 +148,13 @@ still can't go below 1 s on FRR or SR Linux; Bidirectional Forwarding Detection 
 
 In this lab, containerlab creates every virtual Ethernet link with a Linux MTU of **9500 bytes**, so FRR pads its P2P IIHs to a **9514-byte Ethernet frame** (9497-byte Protocol Data Unit, PDU + 3-byte Logical Link Control, LLC + 14-byte Ethernet). SR Linux's `ethernet-1/1` physical port defaults to **9232 bytes**, and SR Linux turns hello padding **off** by default.
 
-Because `9514 > 9232`, SR Linux drops FRR's padded Hellos at the physical port **before the IS-IS daemon even sees them**. On `r1`, `in-error-packets` climbs once every 3 seconds while `pdu IIH received` stays frozen. Meanwhile, `r1`'s tiny 53-byte unpadded Hellos reach `r2` fine, leaving `r2` stuck in `Initializing` (waiting for `r1` to echo `0000.0000.0002` in TLV 240) while `r1` shows zero neighbors.
+Because `9514 > 9232`, SR Linux drops FRR's padded Hellos at the physical port **before the IS-IS daemon even sees them**. On `r1`, `in-error-packets` climbs once every 3 seconds while `pdu IIH received` stays frozen. Meanwhile, `r1`'s tiny unpadded Hellos (a 43-byte PDU: TLV 240 stays at 5 bytes because `r1` hears nobody) reach `r2` fine, leaving `r2` stuck in `Initializing` (waiting for `r1` to echo `0000.0000.0002` in TLV 240) while `r1` shows zero neighbors.
 
 ```mermaid
 sequenceDiagram
   participant r1 as r1 (SR Linux, port MTU 9232)
   participant r2 as r2 (FRR, veth MTU 9500)
-  r1->>r2: 53-byte unpadded P2P IIH (arrives!)
+  r1->>r2: 43-byte unpadded P2P IIH (arrives!)
   Note over r2: Enters Initializing
   r2--xr1: 9514-byte padded P2P IIH (dropped at port: in-error-packets++)
   Note over r1: Never hears r2 (0 adjacencies)
@@ -179,15 +179,15 @@ tables:
       - [in-error-packets, "0"]
       - [pdu IIH received, "0"]
 simulate:
-  - caption: r1 sends its small, unpadded 53-byte Hello. It fits, so r2 hears r1 and moves to Initializing.
-    send: [{from: r1, to: r2, label: IIH 53 B, color: "#1c7ed6", pdu: {proto: "IS-IS L2 P2P IIH", "Source ID": "0000.0000.0001", "PDU length": "53 bytes"}}]
+  - caption: r1 sends its small, unpadded 43-byte Hello. It fits, so r2 hears r1 and moves to Initializing.
+    send: [{from: r1, to: r2, label: IIH 43 B, color: "#1c7ed6", pdu: {proto: "IS-IS L2 P2P IIH", "Source ID": "0000.0000.0001", "PDU length": "43 bytes"}}]
     ports: {r2:eth1: {text: Initializing, tone: warn}}
   - caption: r2's reply is padded to 9514 bytes. r1's port drops it in hardware, so in-error-packets rises and the IS-IS daemon's IIH counter doesn't move.
-    send: [{from: r2, to: r1, label: IIH 9514 B, color: "#c92a2a", drop: "frame > MTU 9232", pdu: {proto: "IS-IS L2 P2P IIH", "Source ID": "0000.0000.0002", "PDU length": "9514 bytes"}}]
+    send: [{from: r2, to: r1, label: IIH 9514 B, color: "#c92a2a", drop: "frame > MTU 9232", pdu: {proto: "IS-IS L2 P2P IIH", "Source ID": "0000.0000.0002", "PDU length": "9497 bytes (9514-byte frame)"}}]
     ports: {r1:e1-1: {text: in-errors rising, tone: bad}}
     tables: {"r1 ethernet-1/1 counters": {set: [[in-error-packets, "1, 2, 3…"]]}}
   - caption: Every 3 seconds the same thing happens. r2 stays in Initializing waiting to see 0000.0000.0002 echoed, and r1 shows zero adjacencies.
-    send: [{from: r2, to: r1, label: IIH 9514 B, color: "#c92a2a", drop: "frame > MTU 9232", pdu: {proto: "IS-IS L2 P2P IIH", "Source ID": "0000.0000.0002", "PDU length": "9514 bytes"}}]
+    send: [{from: r2, to: r1, label: IIH 9514 B, color: "#c92a2a", drop: "frame > MTU 9232", pdu: {proto: "IS-IS L2 P2P IIH", "Source ID": "0000.0000.0002", "PDU length": "9497 bytes (9514-byte frame)"}}]
   - caption: Task 1 turns padding off on r2. Its next Hello is a plain 52-byte frame, which passes r1's port and reaches the IS-IS daemon.
     send: [{from: r2, to: r1, label: IIH 52 B, color: "#2b8a3e", pdu: {proto: "IS-IS L2 P2P IIH", "Source ID": "0000.0000.0002", "PDU length": "52 bytes"}}]
     tables: {"r1 ethernet-1/1 counters": {set: [[pdu IIH received, "rising"]]}}
@@ -250,7 +250,7 @@ ios-xe:
      ip router isis core
      isis network point-to-point
      no isis hello padding
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/iri-cr-book/iri_i1.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-cr-book/irs-a1.html
 eos:
   cmd: |
     router isis core
@@ -373,6 +373,7 @@ Then continue with **Next lab ▶**.
 
 ## Reference
 
+- Live capture from this lab (SR Linux 25.10.1, FRR 10.4.1, Dec 9 2026) on `r2:eth1` with `r2` padding: `r1`'s P2P IIH `length 43`, `r2`'s `length 9497`; `r1`'s `in-error-packets` 0 → 5 → 9 over 21 s
 - [RFC 3787 §5](https://www.rfc-editor.org/rfc/rfc3787#section-5): migrating from narrow to wide metrics
 - [ISO/IEC 10589:2002](https://standards.iso.org/ittf/PubliclyAvailableStandards/c030932_ISO_IEC_10589_2002(E).zip) §8.2.3, §8.4.1: Hello padding; §9.7: the point-to-point Hello
 - [RFC 5301 §3](https://www.rfc-editor.org/rfc/rfc5301#section-3): Dynamic Hostname TLV 137 mapping System IDs to hostnames

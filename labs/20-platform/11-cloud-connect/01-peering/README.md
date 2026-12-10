@@ -135,6 +135,8 @@ Routing entry for 10.2.0.0/16
   * 10.255.12.1, via eth2, weight 1
 ```
 
+`Last update` is the route's age and the ping's `time` its total run time, so both will differ on yours.
+
 ### What happened
 
 With only `vpca`'s route, the request reached `b1`, but `vpcb` had no route back to `10.1.0.0/16`, so the reply died. A peering connection is just the cable: each side's route table decides whether to use it. In AWS the same mistake looks the same: the peering shows *active*, and nothing flows until both route tables point at it.

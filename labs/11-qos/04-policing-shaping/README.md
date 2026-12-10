@@ -76,6 +76,29 @@ Each colour gets an action: **transmit**, **remark** (for example to a higher As
 drop precedence, so it's dropped first if a queue later fills), or **drop**. A policer that drops
 red packets is the one this lab builds.
 
+A remark is a rewrite of the Differentiated Services Code Point (DSCP), the top six bits of the
+IPv4 header's second byte (`qos-diffserv` reads the whole byte). The Assured Forwarding (AF) code
+points are laid out so that a remark touches only two of those bits. In RFC 2597's table the first
+three bits give the AF class and the next two the drop precedence (`01` low, `10` medium, `11`
+high), with the sixth bit always 0. A policer that remarks an exceeding `AF11` packet to `AF12`
+keeps it in the same class, and so in the same queue further on, but RFC 2597 §2 has a congested
+router discard higher drop precedence first, so it is now among the first to go there:
+
+```figure
+type: header
+width: 8
+title: The DS byte of an AF11 packet a policer has remarked to AF12
+note: "DSCP and ECN bits from RFC 2474 §3 and RFC 3168 §5; AF code points from RFC 2597 §6."
+fields:
+  - {name: AF class, short: Class, bits: 3, value: "001", about: "class 1, unchanged, so the same queue downstream"}
+  - {name: Drop precedence, short: Drop, bits: 2, value: "10", highlight: true, about: "was 01 (AF11, low); now 10 (AF12, medium)"}
+  - {name: Always 0 in AF, short: "0", bits: 1, value: 0}
+  - {name: ECN, bits: 2, about: "Explicit Congestion Notification: a remark leaves it alone"}
+```
+
+`tcpdump` prints the whole byte as `tos`: `AF11` (`001010`) is `tos 0x28`, and after the remark
+`AF12` (`001100`) is `tos 0x30`.
+
 ### Policer and shaper
 
 The difference is one word: what happens to a packet that finds no tokens.
@@ -737,6 +760,8 @@ labctl check qos-policing-shaping
 
 ## Reference
 
+- [RFC 2597 §2, §6](https://www.rfc-editor.org/rfc/rfc2597#section-6): AF drop precedence within a class, and the AF code point table (Meters, colours and actions)
+- [RFC 2474 §3](https://www.rfc-editor.org/rfc/rfc2474#section-3) and [RFC 3168 §5](https://www.rfc-editor.org/rfc/rfc3168#section-5): the DS field and the two ECN bits (Meters, colours and actions)
 - [RFC 2697](https://www.rfc-editor.org/rfc/rfc2697) and [RFC 2698](https://www.rfc-editor.org/rfc/rfc2698): single-rate and two-rate three-colour markers (Concepts)
 - [RFC 9438 §4.6](https://www.rfc-editor.org/rfc/rfc9438#section-4.6): CUBIC's multiplicative decrease, β = 0.7 (Concepts)
 - [RFC 2475 §2.3.3](https://www.rfc-editor.org/rfc/rfc2475#section-2.3.3): meters, markers, shapers and droppers (Parts 1, 3)

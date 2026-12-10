@@ -15,8 +15,9 @@ A run: the levers are applied (measure.py does that), then it waits for the netw
 READY_WAIT seconds, saying so in the viewer (#274): the adjacency on the faulted link is up, its BFD sessions
 too; every VRRP group has one master and no backup about to pre-empt it; every adjacency and session the
 last run saw just before its fault (OSPF, IS-IS, BGP, LDP, on every FRR router) is up again and, with the
-same levers, every route toward the probe's two ends and every VRRP master are back as they were; and the
-probe gets answers. Then the probe starts,
+same levers, every route toward the probe's two ends and every VRRP master are back as they were; the
+probe gets answers; and (OSPF, IS-IS) no new LSA or LSP has been flooded for FLOOD_QUIET seconds, so one
+held back while the network settled can't be taken for the failure's (#340). Then the probe starts,
 the fault goes in a second later and stays until traffic is back (plus TAIL seconds, to see the rest of the
 flooding) or `seconds` have passed; then the fault is repaired. A short loss (a probe or two, which
 faults.measure does not count as an outage) also ends the run, SHORT_TAIL seconds after the answers came
@@ -87,6 +88,11 @@ MIN_RUN = 8.0         # a run that saw only a short loss lasts at least this lon
                       # SR Linux's 5 s wait before a new LSA and 1 s before SPF (measured on ospf-convergence-bfd,
                       # Dec 8: r1 flooded its new Router-LSA 4.0 s after a pulled cable)
 READY_WAIT = 90       # the longest a run waits for the network to settle before the fault
+FLOOD_QUIET = 6.0     # before the fault: seconds with no new LSA/LSP flooded (#340). A router waits MinLSInterval
+                      # (5 s, RFC 2328 Appendix B) before it originates an LSA again, so an LSA held back while the
+                      # network settled after a lever change went out up to 5 s after the last one, and a run that
+                      # started inside that gap counted it as the failure's detection
+FLOOD_LOOK = 30.0     # how far back the recorder is read for that: an instance first seen earlier is old news
 SETTLED_HOLD = 5.0    # after the repair: seconds of answers, with the network back as before, that end the probing
 BASE_TTL = 900        # how long the network as the last run saw it counts as what to wait for (#274)
 LOG = "/tmp/pyite-convergence.log"
@@ -680,8 +686,8 @@ def watch_track(polls: list[tuple[float, dict]], base: dict, at_repair: dict | N
 
 def downtime(m: dict):
     """How long the probe got no answers, from the answers' own times: the last one before the gap to the
-    first one after it. faults.measure counts lost probes times 10 ms, which comes out short whenever ping
-    cannot keep up 100 a second (in the lab about 92 a second: 29.3 s for a 32 s outage)."""
+    first one after it (as faults.measure times an outage, #88), and also for a probe or two lost, which
+    faults.measure doesn't count as an outage."""
     if m.get("back_at") and m.get("stopped_at"):
         return round(m["back_at"] - m["stopped_at"], 3)
     br = m.get("brief")
@@ -911,6 +917,24 @@ def _ready(lab, fault: dict, protocol: str) -> str | None:
         if any(p.get("interface") == ifc and p.get("status") != "up" for p in peers if isinstance(p, dict)):
             return f"the BFD session on {node}:{ifc} is not up yet"
     return None
+
+
+def still_flooding(fl: list[dict], now: float, quiet: float = FLOOD_QUIET) -> str | None:
+    """None when no LSA/LSP instance in `fl` (floods() over the last FLOOD_LOOK seconds) first appeared in the
+    last `quiet` seconds, else which one did (#340). Pure."""
+    recent = [f for f in fl if now - f["t"] < quiet]
+    if not recent:
+        return None
+    f = max(recent, key=lambda x: x["t"])
+    what = f"{OSPF_LSA.get(str(f.get('type')), 'LSA')}" if f.get("type") is not None else f"LSP {f['id']}"
+    return f"{f['origin']} flooded a new {what} {max(0, round(now - f['t']))} s ago (waiting {round(quiet)} s with none)"
+
+
+def flooding(lab, macs: dict, routers: list[str]) -> str | None:
+    """Whether the network is still flooding LSAs/LSPs, from the recorder's captures (still_flooding)."""
+    now = time.time()
+    links = {l.id: {"a": l.a, "a_if": l.a_if, "b": l.b, "b_if": l.b_if} for l in lab.links}
+    return still_flooding(floods(captured_rows(lab, now - FLOOD_LOOK), links, macs, now - FLOOD_LOOK, routers), now)
 
 
 def vrrp_states(j) -> dict:
@@ -1266,12 +1290,15 @@ def run(lab, s: dict, values: dict, job: dict) -> dict:
     nofault = {k: v for k, v in values.items() if k not in {l["id"] for l in s["levers"] if l.get("kind") == "fault"}}
     base = _base_load(lab)
     same = base.get("levers") == nofault
+    routers = [n for n, sp in lab.nodes.items() if sp.get("kind") != "host"]
+    macs = macs_of(lab)
     t_wait, why, waited = time.time(), None, False
     while True:
         snap = snapshot(lab, frr, addrs, watch)
         why = (_ready(lab, fault, protocol) or vrrp_unsettled({n: x.get("vrrp") for n, x in snap.items()})
                or not_back(snap, base.get("snap") or {}, same)
-               or (None if _ping_ok(lab, pr["node"], dst) else f"{pr['node']} gets no answer from {dst}"))
+               or (None if _ping_ok(lab, pr["node"], dst) else f"{pr['node']} gets no answer from {dst}")
+               or (flooding(lab, macs, routers) if protocol in ("ospf", "isis") else None))
         if not why or time.time() - t_wait >= READY_WAIT:
             break
         waited = True
@@ -1287,8 +1314,6 @@ def run(lab, s: dict, values: dict, job: dict) -> dict:
         time.sleep(3)                      # the adjacency is up; let SPF and the routes follow it
         snap = snapshot(lab, frr, addrs, watch)
     _base_save(lab, {"levers": nofault, "snap": snap, "t": time.time()})
-    routers = [n for n, sp in lab.nodes.items() if sp.get("kind") != "host"]
-    macs = macs_of(lab)
     timers = {}
     holds = {l.id: link_holds(lab, l, macs, time.time()) for l in {p[2].id: p[2] for p in fault_ports(lab, fault)}.values()} \
         if protocol in ("ospf", "isis") else {}

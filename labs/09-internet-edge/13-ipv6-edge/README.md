@@ -501,7 +501,9 @@ junos:
                                                            0 65002 65010 i
 ```
 
-Only `far`'s `/48` is left, from both upstreams. You didn't reset any session: FRR noticed the
+Your `fe80::` next hops will differ: they're built from each interface's Media Access Control
+(MAC) address (the `a8c1:abff:fe..` pattern of a modified 64-bit Extended Unique Identifier
+(EUI-64), RFC 4291 Appendix A), and the lab picks new MAC addresses each time it starts. Only `far`'s `/48` is left, from both upstreams. You didn't reset any session: FRR noticed the
 route-map change and asked both upstreams to send their routes again (a route refresh), then ran
 each one through the new policy.
 
@@ -830,7 +832,8 @@ labctl link inet-ipv6-edge edge:eth1 up
 
 ### What happened
 
-The ping lost about one packet. The traceroute now enters through `2001:db8:0:4::` (`up2`), and
+In two runs on the lab the ping lost no packets at all (30 of 30 answered each time). The
+traceroute now enters through `2001:db8:0:4::` (`up2`), and
 `inet` has a single path, `65003 65001`. Nothing on `client` changed: its address belongs to *you*,
 so either provider can deliver to it. When the link comes back, `inet` may stay on `up2`: with two
 equal external paths, FRR keeps the one it has had longer, to avoid flapping.

@@ -144,6 +144,33 @@ DRIFT_DETECTED
 
 Lines prefixed with `-` exist on `r1` right now (`temp-3am-hotfix`, `10.255.99.1/32`) and will be removed or replaced; lines prefixed with `+` (`prod-loopback`) come from the intent file and will be applied.
 
+<details class="deeper"><summary>Going deeper: reading the diff line by line</summary>
+
+`diff -u` prints the unified format (diffutils manual, "Detailed Description of Unified Format"):
+
+- **`---` and `+++`** name the first and second file. `diff.sh` doesn't write either document to
+  disk: it hands `diff` two process substitutions, `<(printf … "$LIVE")` and `<(printf … "$WANT")`, and
+  Bash names each as an open file under `/dev/fd/`. That is why the header says `/dev/fd/63` (the live
+  `running`) and `/dev/fd/62` (the intent). The FRR version of this lab passes `--label` twice to print
+  readable names instead.
+- **`@@ -8,9 +8,6 @@`** starts a hunk, one area where the files differ. `-8,9` means "line 8 of the
+  first file, 9 lines"; `+8,6` means "line 8 of the second file, 6 lines". The second hunk above shows
+  9 lines of `running` (3 of context, the 3 removed lines of `10.255.99.1/32`, 3 more of context) against 6
+  of intent (the same 6 context lines). The first hunk, `-1,6 +1,6`, swaps one line for one, so both
+  sides stay 6 lines long.
+
+- **The other lines** start with one character: a space for a context line, the same in both files;
+  `-` for a line only in the first file; `+` for a line only in the second. With `-u`, `diff` shows
+  three lines of context around each change, which is why unchanged neighbours such as `"subinterface"`
+  or `"ip-prefix"` appear at all.
+
+Two practical points follow. Because the intent file is the *second* file, `-` always means "on the
+router, not wanted" and `+` "wanted, not on the router"; swap the two arguments and every sign flips.
+And the line numbers count lines of the *normalized* JSON, not of anything on the router: they only
+help you find the spot in the two documents the script built.
+
+</details>
+
 **Predict:** Notice `/opt/netops/diff.sh` calls `gnmic get --type config` instead of `--type state`. What would happen to the diff if you queried `--type state` instead?
 
 **Task 1.** On `ci`, reconcile the drift on `r1` `lo0` by pushing `/opt/netops/intent/r1-lo0.json` with `gnmic set --replace-path /interface[name=lo0] --replace-file /opt/netops/intent/r1-lo0.json`, then re-run `/opt/netops/diff.sh` to confirm `NO_DRIFT`.
@@ -472,6 +499,8 @@ labctl check auto-config-as-code
 
 ## Reference
 
+- [diffutils manual: Detailed Description of Unified Format](https://www.gnu.org/software/diffutils/manual/html_node/Detailed-Unified.html) and [Unified Format](https://www.gnu.org/software/diffutils/manual/html_node/Unified-Format.html): `---`/`+++` header, `--label`, hunk `@@ -start,count +start,count @@` (Going deeper: the diff); `diff --help` in diffutils 3.10: `-u` shows 3 lines of context by default
+- [Bash manual: Process Substitution](https://www.gnu.org/software/bash/manual/html_node/Process-Substitution.html): `<(list)` passed as a file name, by named pipe or `/dev/fd` (Going deeper: the diff)
 - [RFC 6241 §8.4](https://www.rfc-editor.org/rfc/rfc6241#section-8.4): NETCONF Confirmed Commit Capability and automatic rollback semantics (Concepts, Part 2).
 - [OpenConfig gNMI Specification §3.3–§3.4](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): `Get` (`CONFIG` vs `STATE`) and atomic `Set` (`replace`) (Parts 1, 3).
 - [Nokia SR Linux 25.10 Configuration Basics: Configuration management](https://documentation.nokia.com/srlinux/25-10/books/config-basics/configuration-management.html): checkpoints under `/etc/opt/srlinux/checkpoint` (0 is the newest), `tools system configuration checkpoint <id> load|revert`, `confirmed-accept`/`confirmed-reject`, commit confirmed default 10 minutes (Part 2).

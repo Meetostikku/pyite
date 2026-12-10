@@ -58,7 +58,7 @@ reached at least 16 segments (`hystart_low_window`):
 - **Delay increase.** In each round trip it takes the minimum RTT of the first 8 ACKs and compares
   it with the connection's lowest RTT ever seen. If the new value is higher by more than a threshold
   of one eighth of the minimum RTT, clamped between 4 ms and 16 ms, a queue is building. On this
-  40 ms path the threshold is 5 ms, so a rise from 40 to 62 ms trips it easily.
+  40 ms path the threshold is 5 ms, so a rise from 40 to 55 ms trips it easily.
 - **ACK train.** Back-to-back ACKs arriving closely spaced for longer than about half the minimum
   RTT (the full minimum RTT when the socket is paced) mean the window already covers the path's capacity.
 
@@ -92,7 +92,7 @@ flowchart TD
   S1["RTT 1: cwnd = 10<br/>(initcwnd)"] --> S2["RTT 2: cwnd = 20"]
   S2 --> S3["RTT 3: cwnd = 40"]
   S3 --> D{"HyStart sees<br/>RTT rising?"}
-  D -- "yes (early exit)" --> H["Exit at cwnd ≈ 61<br/>(sets ssthresh, avoids burst loss)"]
+  D -- "yes (early exit)" --> H["Exit at cwnd ≈ 88<br/>(sets ssthresh, avoids burst loss)"]
   D -- "no (pure doubling)" --> O["RTT 4: cwnd = 80 → 160<br/>(overshoots queue, burst drops)"]
 ```
 
@@ -112,11 +112,11 @@ simulate:
     tables: {"client1: CUBIC": {set: [["3", "40", "∞", "40 ms"]]}}
   - caption: Past the BDP, the extra segments wait in r1's queue, and the RTT samples start rising above 40 ms.
     send:
-      - {path: [client1, r1], label: "61 segments", color: "#e8590c"}
+      - {path: [client1, r1], label: "88 segments", color: "#e8590c"}
     ports: {r1:eth2: {text: queue building, tone: warn}}
-    tables: {"client1: CUBIC": {set: [["4", "61", "∞", "62 ms"]]}}
+    tables: {"client1: CUBIC": {set: [["5", "88", "∞", "55 ms"]]}}
   - caption: HyStart sees the delay jump and sets ssthresh to about the current window. Slow start ends before a single packet is dropped, and growth becomes gentle congestion avoidance.
-    tables: {"client1: CUBIC": {set: [["4", "61", "59", "62 ms"]]}}
+    tables: {"client1: CUBIC": {set: [["5", "88", "88", "55 ms"]]}}
     ports: {client1:eth1: {text: HyStart exit, tone: ok}}
   - caption: Without HyStart, doubling would carry on to 80 and 160 segments in the next round trips, overrunning the 100-packet queue and dropping a burst of packets at once.
     send:
@@ -184,30 +184,36 @@ iperf3 -c 192.168.2.10 -t 8 -b 20M | tail -4 &
 cwnd-log 8; wait
 ```
 
+A sample run (yours will differ a little):
+
 ```text
  time  cwnd  ssthresh  rtt_ms
-  0.2    10         -   43.16
-  0.4    61        59  62.297
-  0.6    70        59   79.61
+  0.2    10         -  52.523
+  0.4    87         -  54.537
+  0.7    96        88 111.248
   ...
-  1.9   121        59 138.761
-  2.1    86        86 134.248
+  1.3   123        88 141.018
+  1.5    86        86 117.556
 ```
 
 ### What happened
 
 Reading the `cwnd-log` trace step by step:
 
-- `0.2 s`: `cwnd = 10`, `ssthresh = -` (still in slow start), `rtt_ms = 43.16` (close to the 40 ms
-  base RTT).
-- `0.4 s`: in roughly four round trips, slow start grew `cwnd` from 10 to 61. Because the path's BDP
-  is only **~35 segments** (`10 Mbit/s × 0.04 s ÷ 1,448 bytes`), the extra ~26 segments queued at
-  `r1`, pushing `rtt_ms` up to 62 ms. CUBIC's **HyStart** detected that delay jump and set
-  `ssthresh = 59`, exiting slow start *before* any packet dropped.
-- `0.6 s – 1.9 s`: now in congestion avoidance, `cwnd` climbed much more slowly from 70 to 121 while
-  `r1`'s 100-packet queue filled completely (`rtt_ms` reached 139 ms).
-- `2.1 s`: `r1`'s queue overflowed; CUBIC cut `cwnd` to ~70% (`121 × 0.7 ≈ 85`, setting `ssthresh =
-  86`).
+- `0.2 s`: `cwnd = 10`, `ssthresh = -` (still in slow start). The first `rtt_ms` sample sits above
+  the 40 ms base RTT (47 to 91 ms in our runs).
+- `0.4 s`: in about five round trips, slow start grew `cwnd` from 10 to 87. The path's BDP is only
+  **~35 segments** (`10 Mbit/s × 0.04 s ÷ 1,448 bytes`), so the extra segments queued at `r1` and
+  the RTT rose. CUBIC's **HyStart** detected that and set `ssthresh = 88`, leaving slow start
+  *before* any packet dropped. Where HyStart fires depends on the timing of the ACKs, so it moves
+  from run to run: `ssthresh` was 88 in about half of our 16 runs, and anywhere from 28 to 167 in
+  the rest.
+- `0.7 s – 1.3 s`: now in congestion avoidance, `cwnd` climbed much more slowly, from 96 to 123
+  (a peak of 114 to 123 in our runs), while `r1`'s 100-packet queue filled (`rtt_ms` reached
+  141 ms).
+- `1.5 s`: `r1`'s queue overflowed (between 1.1 and 2.8 s in our runs: the earlier HyStart left
+  slow start, the later); CUBIC cut `cwnd` to ~70% (`123 × 0.7 ≈ 86`, setting `ssthresh = 86`; 83
+  to 86 in our runs).
 
 ```show
 title: What the cwnd-log trace shows
@@ -218,41 +224,41 @@ tables:
     rows:
       - ["0.2", "10", "-", "43"]
 simulate:
-  - caption: Slow start doubles the window. In about four round trips cwnd reaches 61, well past the BDP of about 35 segments.
+  - caption: Slow start doubles the window. In about five round trips cwnd reaches 87, well past the BDP of about 35 segments.
     send:
-      - {path: [client1, r1, r2, server], label: "10 → 61", color: "#e8590c"}
-    tables: {"cwnd-log": {set: [["0.4", "61", "59", "62"]]}}
-  - caption: HyStart has set ssthresh to 59. Congestion avoidance grows cwnd slowly to 121, and the extra fills r1's 100-packet queue, so the RTT climbs to 139 ms.
+      - {path: [client1, r1, r2, server], label: "10 → 87", color: "#e8590c"}
+    tables: {"cwnd-log": {set: [["0.4", "87", "-", "55"]]}}
+  - caption: HyStart has set ssthresh to 88. Congestion avoidance grows cwnd slowly to 123, and the extra fills r1's 100-packet queue, so the RTT climbs to 141 ms.
     send:
-      - {path: [client1, r1], label: "cwnd 121", color: "#e8590c"}
+      - {path: [client1, r1], label: "cwnd 123", color: "#e8590c"}
     ports: {r1:eth2: {text: queue 100/100, tone: bad}}
-    tables: {"cwnd-log": {set: [["1.9", "121", "59", "139"]]}}
-  - caption: The queue overflows and a packet is dropped. CUBIC cuts cwnd to about 70%, 121 × 0.7 ≈ 85, and sets ssthresh to 86.
+    tables: {"cwnd-log": {set: [["1.3", "123", "88", "141"]]}}
+  - caption: The queue overflows and a packet is dropped. CUBIC cuts cwnd to about 70%, 123 × 0.7 ≈ 86, and sets ssthresh to 86.
     send:
       - {path: [client1, r1], label: segment, color: "#c92a2a", drop: queue full}
     ports: {r1:eth2: {text: draining, tone: warn}}
-    tables: {"cwnd-log": {set: [["2.1", "86", "86", "134"]]}}
+    tables: {"cwnd-log": {set: [["1.5", "86", "86", "118"]]}}
 ```
 
 ```quiz
-question: "The path's BDP is about 35 segments, yet cwnd reached 121 before the first loss. Where were the extra 86 segments?"
+question: "The path's BDP is about 35 segments, yet cwnd reached 123 before the first loss. Where were the extra 88 segments?"
 choices:
-  - text: "Waiting in r1's 100-packet queue, which is why the RTT rose from 40 to 139 ms"
+  - text: "Waiting in r1's 100-packet queue, which is why the RTT rose from 40 to 141 ms"
     correct: true
     why: "Anything in flight beyond the BDP can't go faster than the link; it queues at the bottleneck and adds delay."
   - text: "Lost and resent"
-    why: "No loss happened until 2.1 s; the queue absorbed them."
+    why: "No loss happened until about 1.5 s; the queue absorbed them."
   - text: "In server's receive buffer, waiting to be read"
     why: "Data in the receive buffer has been acknowledged and is no longer in flight."
 ```
 
 ```quiz
-question: "What made client1 leave slow start at a window of 61, before any packet was lost?"
+question: "What made client1 leave slow start at a window of about 88, before any packet was lost?"
 choices:
   - text: "HyStart saw the RTT rise above the base 40 ms and set ssthresh"
     correct: true
     why: "Rising delay means a queue is building; leaving early avoids the burst of drops pure doubling would cause."
-  - text: "The receive window capped it at 61"
+  - text: "The receive window capped it at 88"
     why: "The receive window is far larger; ssthresh appearing in the trace is the sign of a slow-start exit."
   - text: "A duplicate ACK"
     why: "No loss happened at 0.4 s, so there were no duplicate ACKs."
@@ -270,6 +276,8 @@ timeout 5 tcpdump -n -i eth1 -c 40 'tcp port 5201 and greater 1000' 2>/dev/null 
 sleep 0.5; iperf3 -c 192.168.2.10 -t 2 -b 20M >/dev/null; sleep 1
 cut -c7-12 /tmp/t.txt | uniq -c | head -4
 ```
+
+### What happened
 
 The first line counts the full-size data segments that left within the same millisecond: now **20**,
 where it was 10 before. Raising `initcwnd` saves a full round trip on short transfers (cutting page

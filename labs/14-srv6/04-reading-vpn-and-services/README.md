@@ -15,19 +15,21 @@ SRv6 collapses both jobs into **one 128-bit IPv6 address** (Request for Comments
 block-beta
   columns 3
   M1["MPLS L3VPN (8 B):"]:1 M2["Transport Label (20 b) + VPN Label (20 b)"]:1 M3["Customer IP Packet"]:1
-  S1["SRv6 L3VPN (40 B):"]:1 S2["Outer IPv6 dst = fc00:0:3:1:: (Locator + VRF Func)"]:1 S3["Customer IP Packet"]:1
+  S1["SRv6 L3VPN (40 or 64 B):"]:1 S2["Outer IPv6 dst = fc00:0:3:1:: (Locator + VRF Func)"]:1 S3["Customer IP Packet"]:1
 ```
 
 The top 48 bits (`fc00:0:3::/48`) are `pe2`'s **Locator**, advertised in Intermediate System to Intermediate System (IS-IS). The core router `p1` runs **no MPLS, no LDP, no IPv4, and no BGP** — it simply forwards the outer IPv6 packet toward `fc00:0:3::/48` using its plain IPv6 Forwarding Information Base (FIB). The next 16 bits (`:1::`) are `pe2`'s **Service Function**, which replaces the MPLS VPN label and tells `pe2` exactly which customer VRF table to consult.
 
-Because a best-effort L3VPN path needs only one SID — the egress PE's service SID — the ingress PE uses **reduced encapsulation (`H.Encaps.Red`, RFC 8986 §5.2)** and inserts **no Segment Routing Header (SRH) at all**. On the wire between `pe1` and `pe2`, every customer packet is a bare 40-byte IPv6 header (`Next Header = 4` for IPv4-in-IPv6 or `41` for IPv6-in-IPv6, RFC 2473) wrapping the customer's packet.
+A best-effort L3VPN path needs only one SID, the egress PE's service SID, and that one SID already sits in the outer destination address. A **Segment Routing Header (SRH)**, the IPv6 extension header that lists segments, is therefore optional: RFC 8986 §5.1 and §5.2 let the ingress PE leave it out when the policy has one segment and needs no flags, tag or Type-Length-Value (TLV) fields. Whether it does is an implementation choice.
+
+With **reduced encapsulation** (`H.Encaps.Red`) and no SRH, every customer packet is a bare 40-byte outer IPv6 header (`Next Header = 4` for IPv4-in-IPv6 or `41` for IPv6-in-IPv6, RFC 2473) wrapping the customer's packet. FRR 10.4's BGP uses plain `H.Encaps` unless `encap-behavior H_Encaps_Red` is configured, and by default "a segment-routing-header is added" (FRR documentation). The `srv6-l3vpn` labs keep that default, so their packets carry a one-SID SRH as well: 40 + 24 = 64 bytes, outer `Next Header` 43.
 
 | Property | MPLS L3VPN | SRv6 L3VPN |
 |---|---|---|
 | Reach the egress PE | Outer transport label (LDP / SR-MPLS) | Locator prefix (`fc00:0:3::/48`) in IS-IS |
 | Identify the customer VRF | Inner VPN label (20 bits) | Service Function (`:1::`, 16 bits) in the SID |
 | Core router requirements | MPLS forwarding plane + Label Forwarding Information Base (LFIB) | Plain Internet Protocol (IP) v6 forwarding only |
-| Overhead (shortest path) | 8 bytes (two 4-byte labels) | 40 bytes (one IPv6 header, zero SRH) |
+| Overhead (shortest path) | 8 bytes (two 4-byte labels) | 40 bytes with `H.Encaps.Red` (no SRH); 64 bytes with FRR's default `H.Encaps` (one-SID SRH), as in the labs |
 | Traffic engineering | Push extra MPLS labels | Add an SRH (or pack micro-SIDs in the address) |
 
 Step through the same customer packet in an MPLS L3VPN and in an SRv6 L3VPN.
@@ -35,7 +37,7 @@ Step through the same customer packet in an MPLS L3VPN and in an SRv6 L3VPN.
 ```show
 title: Two labels, or one address
 text: Step through cust-a's IPv4 packet crossing the core both ways.
-simplifies: The MPLS labels are example values. In the SRv6 case pe2's End.DT4 SID for cust-a is fc00:0:3:1::, sent with H.Encaps.Red and no SRH.
+simplifies: The MPLS labels are example values. In the SRv6 case pe2's End.DT4 SID for cust-a is fc00:0:3:1::, sent with FRR's default H.Encaps and a one-SID SRH, as in the labs.
 stage:
   nodes:
     ca1: {at: [40, 60], kind: host, label: cust-a}
@@ -59,7 +61,7 @@ simulate:
       - path: [ca1, pe1, p1, pe2]
         label: "dst fc00:0:3:1::"
         color: "#2b8a3e"
-        pdu: {proto: IPv6 + IPv4, Outer Dst: "fc00:0:3:1::", Next Header: 4 (IPv4), SRH: none, Inner: "192.168.1.10 > 192.168.2.10", Overhead: 40 bytes}
+        pdu: {proto: IPv6 + SRH + IPv4, Outer Dst: "fc00:0:3:1::", Next Header: 43 (SRH), SRH: "1 SID, SL 0, Next Header 4", Inner: "192.168.1.10 > 192.168.2.10", Overhead: 64 bytes}
         tag: [Outer Dst, Next Header]
   - caption: pe2 matches its own SID, runs End.DT4, strips the outer header and looks the packet up in cust-a's VRF.
     send: [{path: [pe2, ca2], label: "IPv4", color: "#e8590c", pdu: {proto: IPv4, Src: "192.168.1.10", Dst: "192.168.2.10"}}]
@@ -78,16 +80,76 @@ choices:
 ```
 
 ```quiz
-question: "Why does a best-effort SRv6 L3VPN packet carry no SRH?"
+question: "Why may a best-effort SRv6 L3VPN packet leave out the SRH?"
 choices:
-  - text: "It needs only one SID, pe2's service SID, which fits in the outer destination address (H.Encaps.Red)"
+  - text: "It needs only one SID, pe2's service SID, which already sits in the outer destination address"
     correct: true
-    why: "An SRH holds a list; with one segment the destination address is enough, so the overhead is 40 bytes."
+    why: "An SRH holds a list; with one segment the destination address is enough. RFC 8986 lets the headend omit it (H.Encaps.Red does), saving 24 bytes; FRR's default H.Encaps still writes it."
   - text: "Because p1 can't process an SRH"
     why: "p1 never reads an SRH anyway; the reason is that there's nothing to list."
   - text: "Because VPN traffic can't use an SRH"
-    why: "Traffic-engineered VPN traffic does add an SRH (or micro-SIDs)."
+    why: "Traffic-engineered VPN traffic does add an SRH (or micro-SIDs), and FRR's default H.Encaps adds a one-SID SRH even on the shortest path."
 ```
+
+## What pe1 builds, step by step
+
+The ingress PE's job has a name in RFC 8986: **`H.Encaps`**, "SR Headend with Encapsulation in an SR
+Policy" (§5.1). The RFC writes it as six numbered steps, and each one maps onto a field you can see
+in a capture. Take `h1`'s ping to `h2`: an IPv4 packet `192.168.1.10 > 192.168.2.10` that `ce1`
+hands to `pe1` on the VRF `cust-a` interface.
+
+1. **Push an IPv6 header with its own SRH** (`S01`). `pe1` found `192.168.2.0/24` in `cust-a`'s table
+   with a segment list of one SID, `fc00:0:3:1::`, learned over BGP from `pe2`.
+2. **Set the outer source and destination** (`S02`). The source is `pe1`'s own address,
+   `2001:db8:ffff::1`; the destination is the first SID, `fc00:0:3:1::`.
+3. **Set Payload Length, Traffic Class, Hop Limit and Flow Label** (`S03`), as RFC 2473 (generic IPv6
+   tunnelling) and RFC 6437 (the flow label) describe.
+4. **Set the outer Next Header** (`S04`): 43, a Routing header, because an SRH follows. The SRH's own
+   Next Header is 4, the inner IPv4 packet.
+5. **Decrement the inner IPv4 Time to Live (TTL)** (`S05`), because `pe1` is a router forwarding the customer's
+   packet. Apart from that, the customer packet travels unmodified. Linux, under FRR in these labs, skips
+   this step: it encapsulates the packet as it arrives, before any forwarding code touches the inner
+   header. In `srv6-l3vpn-end-dt46` we sent the ping with TTL 40: it reached `pe1` with 39 and crossed
+   the core still at 39, and `pe2` took one off when it forwarded the decapsulated packet to `ce2`.
+   The outer Hop Limit doesn't come from the inner TTL: Linux uses the IPv6 default, 64, and `pe1`'s
+   own forwarding of the outer packet makes it 63 on `pe1–p1`.
+6. **Hand the packet to IPv6** (`S06`), which looks up `fc00:0:3:1::` in the main table and finds
+   IS-IS's route to `pe2`'s locator `fc00:0:3::/48` through `p1`.
+
+The SRH itself is 8 bytes of fixed fields (Next Header, Hdr Ext Len, Routing Type 4, Segments Left,
+Last Entry, Flags, Tag) plus 16 bytes per SID (RFC 8754 §2). With one SID that is 24 bytes, and
+`Segments Left` is 0 from the start: the only segment is already the destination.
+
+```figure
+type: stack
+title: h1's ping to h2 across the SRv6 L3VPN, hop by hop
+note: "Encapsulation from RFC 8986 §5.1 and RFC 8754 §2, with FRR's default H.Encaps (one-SID SRH)."
+layers:
+  - {name: Outer IPv6, bytes: 40}
+  - {name: SRH, bytes: 24}
+  - {name: IPv4, bytes: 20, group: the customer's packet}
+  - {name: ICMP, bytes: var, group: the customer's packet}
+hops:
+  - {at: "ce1 → pe1", values: {IPv4: "192.168.1.10 > .2.10", ICMP: echo request}, drop: [Outer IPv6, SRH]}
+  - {at: "pe1 → p1", values: {Outer IPv6: "dst fc00:0:3:1::", SRH: "1 SID, SL 0", IPv4: "192.168.1.10 > .2.10", ICMP: echo request}}
+  - {at: "p1 → pe2", values: {Outer IPv6: "dst fc00:0:3:1::", SRH: "1 SID, SL 0", IPv4: "192.168.1.10 > .2.10", ICMP: echo request}}
+  - {at: "pe2 → ce2", values: {IPv4: "192.168.1.10 > .2.10", ICMP: echo request}, drop: [Outer IPv6, SRH]}
+```
+
+`p1` changes nothing but the outer Hop Limit: it is a **transit node**, which forwards on the
+destination address and MUST NOT inspect the SRH, since only the node the destination address
+names may (RFC 8754 §4.2). The outer destination is the
+same on both core links, so in a capture `p1`'s ingress and egress copies of the packet look alike.
+
+### The overhead and the core's maximum packet size
+
+Every customer packet grows by 64 bytes here (40 with `H.Encaps.Red`). A 1,500-byte IPv4 packet
+from `ce1` leaves `pe1` as a 1,564-byte IPv6 packet, so every core link has to carry at least that.
+IPv6 routers never fragment a packet in transit: "fragmentation in IPv6 is performed only by source
+nodes, not by routers" (RFC 8200 §4.5). If a core link is too small, the packet is dropped there.
+RFC 8754 §5.3 therefore recommends what MPLS operators already do: run the core with a larger
+Maximum Transmission Unit (MTU) than the customer-facing edges, and treat the encapsulation like
+any IPv6 tunnel (RFC 2473) for MTU and fragmentation.
 
 ## MP-BGP over IPv6: VPNv4 and VPNv6
 
@@ -325,6 +387,45 @@ choices:
     why: "DT46 still looks up a VRF table; DX4 is the one that skips the lookup."
 ```
 
+### `End.DT4` step by step at pe2
+
+RFC 8986 §4.7 writes `End.DT4` as two short pieces of pseudocode, one for the SRH and one for the
+packet inside. Follow `h1`'s ping arriving at `pe2` with destination `fc00:0:3:1::`, assuming that
+SID is `End.DT4` for `cust-a`.
+
+- **The SRH first.** If an SRH is present and `Segments Left` is not 0, the SID was not the last
+  segment, which an `End.DT4` SID must be. `pe2` sends an ICMP Parameter Problem, code 0
+  (erroneous header field), to the packet's source with the pointer on the Segments Left field, and
+  discards the packet. Here `Segments Left` is 0, so `pe2` moves on to the next header.
+- **Then the upper-layer header.** If it is type 4, IPv4, `pe2` removes the outer IPv6 header with
+  all its extension headers (the SRH included), sets the packet's table to `cust-a`'s IPv4 table,
+  and does an ordinary IPv4 lookup of `192.168.2.10` there. Anything else goes to the `End` rule of
+  §4.1.1, as described above.
+
+The RFC calls `End.DT4` "equivalent to the per-VRF VPN label in MPLS". That comparison explains the
+lookup: like a per-VRF label, the SID names a table, not a next hop, so `pe2` must do a second, IPv4
+lookup to find `ce2`. `End.DX4` is "equivalent to the per-CE VPN label" (RFC 8986 §4.5): it names
+one Customer Edge (CE) next hop itself, so no lookup is needed.
+
+<details class="deeper"><summary>Going deeper: endpoint behaviour codepoints, and SID allocation in FRR</summary>
+
+**Codepoints.** BGP doesn't send a behaviour's name; the SRv6 SID Information sub-TLV carries a
+16-bit **Endpoint Behavior** number from the IANA registry that RFC 8986 §10.2 created. The service
+behaviours in this lesson are `End.DX6` 16 (`0x0010`), `End.DX4` 17 (`0x0011`), `End.DT6` 18
+(`0x0012`), `End.DT4` 19 (`0x0013`) and `End.DT46` 20 (`0x0014`). The transport behaviours IS-IS
+advertises are lower: `End` is 1 and `End.X` is 5, with further values for their flavours that remove
+the SRH at the penultimate or the last segment (RFC 8986 §4.16). Values 32768 to 34815 are for private use.
+
+**Per-VRF or per-family SIDs.** FRR allocates service SIDs per VRF. `sid vpn per-vrf export auto`,
+in the VRF's `router bgp`, gives the VRF one SID for both address families, which Zebra installs as `End.DT46` (the
+running-lab output below shows one).
+`sid vpn export auto`, inside one address family, gives that family its own SID, an `End.DT4` or
+`End.DT6`. `auto` takes the SID from the locator pool Zebra manages, and `explicit X:X::X:X` asks
+Zebra for a given value. If Zebra can't allocate the SID, FRR doesn't export the VRF's routes at all
+(FRR documentation, "L3VPN SRv6"), which is one way "routes in BGP without a SID" happens.
+
+</details>
+
 ## VRF isolation on Linux and FRR
 
 On a Linux-backed router such as FRRouting (FRR), each VRF is a Linux VRF device tied to a dedicated kernel routing table (for example, `vrftable 100` for `cust-a`). Two kernel details matter whenever you run SRv6 L3VPNs on Linux:
@@ -374,6 +475,45 @@ choices:
   - text: "It speeds up VRF lookups"
     why: "It's a consistency guarantee, not a performance setting."
 ```
+
+## Load sharing in the core: the flow label
+
+Every packet between `pe1` and `pe2` has the same outer source and destination address, whatever
+customer flow it carries. A core router that hashes only on the outer addresses would put all of
+them on one link of an equal-cost group. IPv6 gives it something else to hash: the 20-bit **flow
+label** in the fixed header, which the encapsulating node can fill with a value derived from the
+inner packet's addresses and ports.
+
+RFC 8754 §5.5 makes that the rule for SRv6. For a packet that entered the domain from outside, like
+a customer's packet arriving from `ce1`, the source node MUST set a flow label computed from the
+inner packet, as RFC 6438 recommends for tunnel end points. Transit nodes MUST include the flow
+label in their Equal-Cost Multi-Path (ECMP) hash; "if a flow label is not used, the transit node
+would likely hash all packets between a pair of SR Edge nodes to the same link".
+
+Linux gets this from a sysctl, `net.ipv6.seg6_flowlabel` (kernel documentation, seg6-sysctl). The
+default, 0, copies the flow label of an inner IPv6 packet and sets 0 for an inner IPv4 packet; 1
+computes a flow label from the inner packet; -1 always sets 0. On a Linux PE left at the default,
+the IPv4 VPN traffic between two PEs therefore carries flow label 0, and a core that relies on the
+flow label for its hash sees one flow. The lab's core has a single path, so nothing shows it there.
+
+## Keeping outsiders away from service SIDs
+
+A service SID is a door into a customer's VRF: whatever arrives for `fc00:0:3:1::` is
+decapsulated and routed inside `cust-a`. RFC 8754 §5.1 treats every SID as usable only inside the
+**SR domain**, the set of routers run by one operator, and asks for two layers of filters.
+
+1. **At the edge.** Allocate all SIDs from one block and drop, on every external interface, any
+   packet whose destination is in that block. In the labs every locator sits in `fc00:0::/32`
+   (FRR's `block-len 32` on `fc00:0:3::/48`), so one entry matching `fc00:0::/32` on `pe1`'s and
+   `pe2`'s customer-facing interfaces is enough. Without it, the RFC warns, the domain is open to
+   the source-routing attacks RFC 5095 describes.
+2. **On each node.** Inside the domain, drop packets addressed to a node's own SIDs unless their
+   source is one of the domain's own interface addresses.
+
+The SRH also has an optional Hash-based Message Authentication Code (HMAC) TLV for when the source
+of a segment list can't be trusted, such as a host (RFC 8754 §2.1.2, §5.2). Linux controls it per
+interface with `seg6_require_hmac`, which by default accepts packets without one and checks those
+that have one.
 
 ## Seen in a running lab
 
@@ -495,7 +635,7 @@ choices:
 
    <details class="deeper"><summary>Answer</summary>
 
-   The egress node checks the inner Next Header, sees IPv4 instead of IPv6, and drops the packet instead of forwarding it into the IPv6 table.
+   The egress node checks the upper-layer header type, sees IPv4 instead of IPv6, and doesn't decapsulate. RFC 8986 §4.6 hands it to the `End` rule of §4.1.1, which drops it (with an ICMPv6 Parameter Problem, code 4) unless local configuration allows that header type. It never reaches the IPv6 table.
 
    </details>
 
@@ -512,7 +652,7 @@ choices:
 - `srv6-host-steering-h-encaps-dt6`: `H.Encaps` and `End.DT6` for unrouted IPv6 subnets.
 - `srv6-host-steering-h-encaps-dx4`: `H.Encaps` and `End.DX4` for IPv4 across an IPv6-only core.
 - `srv6-l3vpn-mpbgp-locator`: IPv6 MP-BGP carrying VPNv4/VPNv6 and binding BGP to Zebra's locator.
-- `srv6-l3vpn-end-dt4-dt6`: per-address-family `End.DT4` and `End.DT6` service SIDs with zero SRH.
+- `srv6-l3vpn-end-dt4-dt6`: per-address-family `End.DT4` and `End.DT6` service SIDs, and the one-SID SRH FRR's default `H.Encaps` writes.
 - `srv6-l3vpn-end-dt46`: consolidating both address families onto a single `End.DT46` SID per VRF.
 - `srv6-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
 
@@ -521,3 +661,10 @@ choices:
 - [RFC 9252 §4](https://www.rfc-editor.org/rfc/rfc9252#section-4): encoding SRv6 SID information in BGP, packing and the Transposition Scheme
 - [RFC 8986 §4.5–§4.8](https://www.rfc-editor.org/rfc/rfc8986#section-4.5): `End.DX4`, `End.DT6`, `End.DT4`, `End.DT46`
 - [RFC 8986 §4.1.1](https://www.rfc-editor.org/rfc/rfc8986#section-4.1.1): an upper-layer header that local configuration doesn't allow gets ICMPv6 Parameter Problem, code 4
+- [RFC 8986 §5.1, §5.2](https://www.rfc-editor.org/rfc/rfc8986#section-5.1): `H.Encaps` steps S01–S06, `H.Encaps.Red`, the SRH that MAY be omitted for one segment
+- [RFC 8986 §4.5, §4.7, §10.2](https://www.rfc-editor.org/rfc/rfc8986#section-4.7): `End.DX4` as the per-CE label, `End.DT4` pseudocode (ICMP Parameter Problem code 0 when Segments Left isn't 0), endpoint behaviour codepoints
+- [RFC 8754 §2, §4.2, §5.1, §5.3, §5.5](https://www.rfc-editor.org/rfc/rfc8754#section-5): SRH format, transit nodes don't inspect the SRH, securing the SR domain, MTU, flow label and ECMP
+- [RFC 8200 §4.5](https://www.rfc-editor.org/rfc/rfc8200#section-4.5): only source nodes fragment
+- [FRR 10.4, BGP: SRv6 L3VPN](https://docs.frrouting.org/en/stable-10.4/bgp.html): `encap-behavior <H_Encaps|H_Encaps_Red>` (default adds an SRH), `sid vpn per-vrf export`, `sid vpn export`, export blocked without a SID
+- [Linux kernel, Documentation/networking/seg6-sysctl.rst](https://docs.kernel.org/networking/seg6-sysctl.html): `seg6_flowlabel` (-1, 0 default, 1), `seg6_require_hmac`
+- [Linux net/ipv6/seg6_iptunnel.c (v6.8)](https://github.com/torvalds/linux/blob/v6.8/net/ipv6/seg6_iptunnel.c): `seg6_do_srh_encap()` copies the inner Hop Limit into the outer header (IPv6) or uses `ip6_dst_hoplimit()` (IPv4); `seg6_input()` encapsulates before forwarding

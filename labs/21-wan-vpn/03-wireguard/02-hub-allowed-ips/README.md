@@ -228,7 +228,7 @@ ping -c3 -W1 -I 10.99.0.3 10.2.0.10
 
 ### What happened
 
-The relayed echo requests reached `branch` encrypted by `hq`'s session but with source `10.99.0.3`. Cryptokey routing on `branch` only accepted sources in `hq`'s AllowedIPs, so it dropped them and counted three receive `errors` on `wg0`, one per ping. That is the security property doing its job: a packet's source address is only believed if the right key encrypted it. Widening `hq`'s AllowedIPs to the whole overlay told `branch` "`hq` speaks for everyone in `10.99.0.0/24`", and the same entry made `branch` send its replies for `10.99.0.3` to `hq`, which relays them to the laptop.
+The relayed echo requests reached `branch` encrypted by `hq`'s session but with source `10.99.0.3`. Cryptokey routing on `branch` only accepted sources in `hq`'s AllowedIPs, so it dropped them and counted three receive `errors` on `wg0`, one per ping. The `bytes` and `packets` columns count everything `wg0` has received since it came up in `wan-wireguard-point-to-point`, so yours depend on what you sent before (another test run showed `852` and `8`); compare `errors` before and after the ping. That is the security property doing its job: a packet's source address is only believed if the right key encrypted it. Widening `hq`'s AllowedIPs to the whole overlay told `branch` "`hq` speaks for everyone in `10.99.0.0/24`", and the same entry made `branch` send its replies for `10.99.0.3` to `hq`, which relays them to the laptop.
 
 > **Think about it:** if you also wanted the laptop and the branch to talk directly, without `hq` in the path, what would each need to know about the other? Why is that hard when the laptop's address keeps changing? (`wan-dmvpn-spoke-shortcuts` solves the same problem for IPsec.)
 

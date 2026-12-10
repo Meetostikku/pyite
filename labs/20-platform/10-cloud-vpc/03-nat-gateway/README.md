@@ -22,7 +22,7 @@ That gives two translations in a row:
 
 ```figure
 type: stack
-title: app1's request to inet, hop by hop
+title: app1's request to inet, hop by hop (38410 is one example ephemeral port)
 layers:
   - {name: IPv4, bytes: 20}
   - {name: TCP, bytes: 20}
@@ -87,6 +87,8 @@ curl -s http://203.0.113.10:8080/
 server=inet client=198.51.100.20:38410 xff=-
 ```
 
+`38410` is the ephemeral port `app1`'s kernel picked for this connection; yours will differ, and the same port then appears in both `conntrack` entries below.
+
 Read both translations:
 
 ```bash on:natgw
@@ -115,7 +117,7 @@ tcp      6 118 TIME_WAIT src=10.20.1.20 dst=203.0.113.10 sport=38410 dport=8080 
 
 ### What happened
 
-The first line is `natgw`'s entry: the original direction is `app1`'s, and the reply direction is addressed to `10.20.1.20`, which proves the source was rewritten. The second line is `igw`'s: it only ever saw `10.20.1.20` and mapped it to `198.51.100.20`. Two boxes, two tables, one connection; the port `38410` survived both because nothing else was using it.
+The first line is `natgw`'s entry: the original direction is `app1`'s, and the reply direction is addressed to `10.20.1.20`, which proves the source was rewritten. The second line is `igw`'s: it only ever saw `10.20.1.20` and mapped it to `198.51.100.20`. Two boxes, two tables, one connection; the client port survived both because nothing else was using it. If you finished the last lab less than two minutes ago, `igw` also still lists its entries for `web1` (`10.20.1.10`): `conntrack` keeps a closed connection in `TIME_WAIT` for 120 seconds.
 
 ### What if the Internet tries the other way?
 

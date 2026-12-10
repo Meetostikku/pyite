@@ -719,7 +719,9 @@ pkill radiusd
 ```
 
 `emergency` gets in now: `noc` is silent, `pam_radius` reports `authinfo_unavail`, and PAM moves on
-to the local password. Start the server again with
+to the local password. It isn't instant: the `3` at the end of the line in `/etc/pam_radius_auth.conf`
+is how many seconds `pam_radius` waits before it gives up on a server, and in our run the whole
+login took about 7 s. Start the server again with
 `radiusd` on `noc` when you're done.
 
 ```show

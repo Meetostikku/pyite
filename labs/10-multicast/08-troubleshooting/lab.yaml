@@ -1,7 +1,7 @@
 title: "Multicast troubleshooting"
 level: expert
 duration: 90
-tags: [multicast, pim, igmp, msdp, bsr, rpf, ssm, troubleshooting, frr]
+tags: [multicast, troubleshooting, frr]
 summary: Work four tickets on a company TV network with an anycast RP pair, a branch office and a source-specific channel.
 objectives:
   - Work from a viewer's symptom to its cause, hop by hop from the receiver towards the source
@@ -108,25 +108,25 @@ ipam:
     description: "source-specific channels: 232.1.1.1 news, from src"
 
 checks:
-  - name: "Task 1: the sales channel 239.2.2.2 reaches h1"
+  - name: "Ticket 1: the sales channel 239.2.2.2 reaches h1"
     node: h1
     via: sh
     cmd: timeout 5 tcpdump -ni eth1 -c 5 src 192.168.1.10 and dst 239.2.2.2 2>&1 | grep -o "5 packets captured"
     contains: "5 packets captured"
     hint: "Start at r4 and walk towards src: at which router does the state for 239.2.2.2 stop looking like the state for 239.1.1.1?"
-  - name: "Task 2: the all-hands channel reaches h2 at the branch"
+  - name: "Ticket 2: the all-hands channel reaches h2 at the branch"
     node: h2
     via: sh
     cmd: timeout 5 tcpdump -ni eth1 -c 5 src 192.168.1.10 and dst 239.1.1.1 2>&1 | grep -o "5 packets captured"
     contains: "5 packets captured"
     hint: "Compare show ip mroute and show ip pim upstream on r5 with the same commands on r4."
-  - name: "Task 3: the lobby camera 239.1.1.9 reaches h1"
+  - name: "Ticket 3: the lobby camera 239.1.1.9 reaches h1"
     node: h1
     via: sh
     cmd: timeout 5 tcpdump -ni eth1 -c 5 src 192.168.1.10 and dst 239.1.1.9 2>&1 | grep -o "5 packets captured"
     contains: "5 packets captured"
     hint: "Capture the camera's packets with tcpdump -v on each hop from src to h1, and compare their headers with the all-hands channel's."
-  - name: "Task 4: the news channel (192.168.1.10, 232.1.1.1) reaches h1"
+  - name: "Ticket 4: the news channel (192.168.1.10, 232.1.1.1) reaches h1"
     node: h1
     via: sh
     cmd: timeout 5 tcpdump -ni eth1 -c 5 src 192.168.1.10 and dst 232.1.1.1 2>&1 | grep -o "5 packets captured"

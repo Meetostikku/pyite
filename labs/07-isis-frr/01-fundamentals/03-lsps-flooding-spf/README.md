@@ -110,11 +110,11 @@ simulate:
   - caption: r3's copy reaches r1 a moment later. It has the same sequence number, so it is the same LSP. r1 acknowledges it and floods it nowhere, and r1 doesn't send it on to r3, which already has it. The flood dies out instead of circling the ring.
     send: [{from: r1, to: r3, label: PSNP ack, color: "#1c7ed6", pdu: {proto: IS-IS L2 PSNP, LSP ID: r4.00-00, Sequence: "0x00000001"}}]
     tables: {"Copy of r4.00-00": {set: [[r1, "1", "same: ack, stop"]]}}
-  - caption: Every 10 s each router also sends a CSNP on every point-to-point link. Here r1's list matches r3's LSDB, so nothing needs requesting. If a frame had been lost, this is where it would be noticed.
+  - caption: About every 9 s (a 10 s timer, shortened by FRR's jitter) each router also sends a CSNP on every point-to-point link. Here r1's list matches r3's LSDB, so nothing needs requesting. If a frame had been lost, this is where it would be noticed.
     send: [{from: r1, to: r3, label: "CSNP: r1..r4", color: "#1c7ed6", pdu: {proto: IS-IS L2 CSNP, Source: r1, Start LSP: 0000.0000.0000.00-00, End LSP: ffff.ffff.ffff.ff-ff, Entries: "r1, r2, r3, r4 .00-00"}}]
 ```
 
-As a safety net against silently dropped frames, FRR also sends a **Complete Sequence Numbers PDU (CSNP)** — a full table of contents of its LSDB — every `10 s` on point-to-point links (`CNSP interval: 10` in `show isis interface`); any router that spots a missing or newer entry requests it via PSNP.
+As a safety net against silently dropped frames, FRR also sends a **Complete Sequence Numbers PDU (CSNP)** — a full table of contents of its LSDB — on point-to-point links. The timer is `10 s` (`CNSP interval: 10` in `show isis interface`), but FRR shortens each interval by a random amount of up to 10% (`CSNP_JITTER`), as the International Organization for Standardization (ISO) standard ISO/IEC 10589 asks for periodic timers so routers don't fall into step; measured on FRR 10.4 in this lab, consecutive CSNPs left a router exactly `9 s` apart. Any router that spots a missing or newer entry requests it via PSNP.
 
 **SPF and FRR's defaults.** Every router runs Dijkstra's SPF over the exact same four-LSP database. Two FRR defaults shape the routing table you will read. First, FRR advertises every IS-IS interface at metric `10`, the passive `lo` included, so the cost to a remote loopback counts the loopback's own `10` too: `r1 → r4` totals `10 + 10 + 10 = 30`. Second, FRR installs every Equal-Cost Multi-Path (ECMP) next hop it finds (up to the build's multipath limit), so where the north and south halves of the diamond tie, both stay in the table.
 
@@ -204,7 +204,7 @@ FRR defaults you will observe in this lab:
 | **Equal-Cost Multi-Path (ECMP)** | Installs every equal-cost path, up to the build's multipath limit |
 | **Administrative Distance (AD)** | `115` in the Routing Information Base (RIB) |
 | **NLPID TLV 129** | Advertises IPv4 only until `ipv6 router isis` is configured |
-| **Periodic CSNP on P2P (Point-to-Point)** | Enabled (`csnp-interval 10`, every `10 s`) |
+| **Periodic CSNP on P2P (Point-to-Point)** | Enabled (`csnp-interval 10`; jitter makes it about every `9 s`) |
 
 </details>
 
@@ -275,7 +275,7 @@ show ip route isis
 ```vendors
 ios-xe:
   cmd: show isis database detail
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-book/irs_s1.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-cr-book/irs-l1.html
 junos:
   cmd: show isis database detail
   doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-isis-database.html
@@ -360,7 +360,7 @@ Area core:
       run count         : 2
 ```
 
-`L2 LSP` sent and received shows `r4.00-00` going out on both links and the three other routers' LSPs coming in. `L2 CSNP` climbs on both sides every `10 s` per link, and `L2 PSNP` counts the receipts. `LSP RXMT: 0` means no LSP had to be retransmitted for lack of a PSNP. `run count` is how many times SPF has run; on four routers it takes well under a millisecond (`275 usec`).
+`L2 LSP` sent and received shows `r4.00-00` going out on both links and the three other routers' LSPs coming in. `L2 CSNP` climbs on both sides about every `9 s` per link (the `10 s` timer minus FRR's jitter), and `L2 PSNP` counts the receipts. `LSP RXMT: 0` means no LSP had to be retransmitted for lack of a PSNP. `run count` is how many times SPF has run; on four routers it takes well under a millisecond (`275 usec`).
 
 Verify end-to-end reachability from `r1` to `r4`, or run **Traceroute r1 → r4 (loopback)** in **Tests**:
 
@@ -430,7 +430,7 @@ Then continue with **Next lab ▶**.
 ## Further consideration
 
 1. Every router holds the exact same four LSPs, yet each one computes its own routes. Some vendors advertise loopbacks at metric `0` and install only one path by default. In a network that mixes such a router with FRR, what would `r1 → r4` and `r4 → r1` cost, and when would that difference cause a real operational surprise?
-2. International Organization for Standardization (ISO) 10589 only requires an initial CSNP when a point-to-point link comes up, yet FRR sends periodic CSNPs every `10 s` by default. What failure mode does periodic CSNP exchange catch that PSNP acknowledgments alone might miss?
+2. ISO 10589 only requires an initial CSNP when a point-to-point link comes up, yet FRR sends periodic CSNPs by default (a `10 s` timer, about every `9 s` after jitter). What failure mode does periodic CSNP exchange catch that PSNP acknowledgments alone might miss?
 
 ## Reference
 
@@ -440,3 +440,4 @@ Then continue with **Next lab ▶**.
 - [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): FRR interface metric defaults and LSDB inspection
 - [ISO/IEC 10589:2002](https://standards.iso.org/ittf/PubliclyAvailableStandards/c030932_ISO_IEC_10589_2002(E).zip) §7.2.5, §7.3.11, §7.3.15–7.3.16: fragment zero, LSP checksum, flooding flags and which copy is newer
 - [RFC 8405](https://www.rfc-editor.org/rfc/rfc8405): SPF back-off (Going deeper fold)
+- [FRR isisd source, isis_constants.h and isis_pdu.c](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_constants.h): `DEFAULT_CSNP_INTERVAL` 10, `CSNP_JITTER` 10, and the CSNP timer re-armed with `isis_jitter(csnp_interval, CSNP_JITTER)`; RFC 1142 §10.1 (ISO/IEC 10589) on jittering periodic timers

@@ -216,13 +216,14 @@ simulate:
       - {from: r2, to: r1, label: "RST", color: "#c92a2a", at: 0.7}
     ports: {r1:e1-1: {text: Active, tone: warn}}
   - caption: r1 sits in Active, listening and waiting for its retry timer. A peer stuck in Active almost always means missing configuration, a filter, or no route.
-  - caption: After Task 2, if both routers dial at the same moment, two connections exist, one opened by each side. Both carry OPENs.
+  - caption: After Task 2, both routers dial within a few milliseconds, so two connections exist, one opened by each side. In our captures r2's came first and carried r2's OPEN; r2 then sent its OPEN on r1's connection too.
     send:
-      - {from: r1, to: r2, label: "SYN + OPEN (r1's)", color: "#1c7ed6"}
-      - {from: r2, to: r1, label: "SYN + OPEN (r2's)", color: "#1c7ed6"}
+      - {from: r2, to: r1, label: "SYN + OPEN (r2's conn)", color: "#1c7ed6"}
+      - {from: r1, to: r2, label: "SYN (r1's conn)", color: "#1c7ed6", at: 0.3}
+      - {from: r2, to: r1, label: "OPEN on r1's conn", color: "#1c7ed6", at: 0.6}
     ports: {r1:e1-1: {text: OpenConfirm, tone: info}, r2:e1-1: {text: OpenConfirm, tone: info}}
-  - caption: Collision. The higher BGP Identifier keeps the connection it opened. 10.255.0.2 beats 10.255.0.1, so r1's connection is closed with NOTIFICATION Cease, Connection Collision Resolution.
-    send: [{from: r2, to: r1, label: "NOTIFICATION 6/7 on r1's conn", color: "#c92a2a"}]
+  - caption: Collision. The higher BGP Identifier keeps the connection it opened. 10.255.0.2 beats 10.255.0.1, so r1 gives up the connection it opened. RFC 4271 says to send NOTIFICATION Cease (6/7); in our captures SR Linux closed it with a plain TCP FIN and no NOTIFICATION.
+    send: [{from: r1, to: r2, label: "FIN on r1's conn", color: "#868e96"}]
   - caption: On r2's connection both sides exchange KEEPALIVE and reach Established. On r1 the session shows local port 179, because r2 opened it.
     send:
       - {from: r1, to: r2, label: KEEPALIVE, color: "#2b8a3e"}
@@ -358,6 +359,42 @@ draws each BGP connection as a ladder: the TCP handshake, every BGP message, and
 state beside its lane. On the lab page, click **⛶ Open the viewer**; it opens on its
 **Experiments** tab, with the newest connection picked.
 
+A reset is not silent. In our runs SR Linux's `reset-peer` sent a `NOTIFICATION` with error code 6
+(Cease) and subcode 9, **Hard Reset**. RFC 8538 added that subcode for peers that do Graceful
+Restart for `NOTIFICATION`s too: any other `NOTIFICATION` lets the receiver keep the peer's routes
+while the session restarts, but a Hard Reset asks for a full reset, routes and all (RFC 8538 §1,
+§3). Either way the receiver goes to Idle (RFC 4271 §8.2.2), so both routers start the handshake
+over together. Step through what the viewer is about to draw:
+
+```show
+title: What reset-peer puts on the ladder
+text: Simulated from our recorded resets and RFC 4271; your timings will differ.
+start:
+  ports: {r1:e1-1: {text: Established, tone: ok}, r2:e1-1: {text: Established, tone: ok}}
+simulate:
+  - caption: You run reset-peer on r1. r1 sends NOTIFICATION code 6 (Cease), subcode 9 (Hard Reset) and the TCP connection closes. Both routers drop to Idle and remove the routes learned on the session.
+    send:
+      - {from: r1, to: r2, label: "NOTIFICATION 6/9", color: "#c92a2a", pdu: {proto: BGP NOTIFICATION, Error code: 6 (Cease), Subcode: 9 (Hard Reset)}}
+    ports: {r1:e1-1: {text: Idle, tone: muted}, r2:e1-1: {text: Idle, tone: muted}}
+  - caption: Both dial within a few milliseconds of each other, so two TCP connections open, one started by each router.
+    send:
+      - {from: r1, to: r2, label: "SYN :179", color: "#1c7ed6", pdu: {proto: TCP SYN, Source IP: 10.0.12.0, Destination IP: 10.0.12.1, Dst port: "179"}}
+      - {from: r2, to: r1, label: "SYN :179", color: "#1c7ed6", at: 0.1, pdu: {proto: TCP SYN, Source IP: 10.0.12.1, Destination IP: 10.0.12.0, Dst port: "179"}}
+  - caption: r2's OPEN arrives on the connection r1 opened. 10.255.0.2 is the higher BGP Identifier, so r1 gives that connection up. In our runs SR Linux closed it with a plain TCP FIN, not a NOTIFICATION.
+    send:
+      - {from: r1, to: r2, label: "FIN (r1's conn)", color: "#868e96"}
+    ports: {r1:e1-1: {text: OpenSent, tone: warn}, r2:e1-1: {text: OpenSent, tone: warn}}
+  - caption: On the connection r2 opened, an OPEN each way and a KEEPALIVE each way bring both routers to Established, about 20 ms after the SYN in our runs.
+    send:
+      - {from: r1, to: r2, label: "OPEN, KEEPALIVE", color: "#2b8a3e"}
+      - {from: r2, to: r1, label: "OPEN, KEEPALIVE", color: "#2b8a3e", at: 0.2}
+    ports: {r1:e1-1: {text: Established, tone: ok}, r2:e1-1: {text: Established, tone: ok}}
+  - caption: Seconds later each side sends an empty UPDATE, the End-of-RIB marker. From then on a KEEPALIVE each way about every 30 s keeps the 90 s hold timers from expiring.
+    send:
+      - {from: r1, to: r2, label: "UPDATE (End-of-RIB)", color: "#2b8a3e"}
+      - {from: r2, to: r1, label: "UPDATE (End-of-RIB)", color: "#2b8a3e", at: 0.3}
+```
+
 1. Reset the session from `r1`:
 
    ```on:r1
@@ -413,3 +450,5 @@ labctl check bgp-ebgp-fundamentals-fsm-session
 - [RFC 6286](https://www.rfc-editor.org/rfc/rfc6286): AS-wide unique BGP Identifier and the equal-identifier collision rule (Going deeper)
 - [FRR BGP documentation, `bgp listen range`](https://docs.frrouting.org/en/latest/bgp.html): passive listeners for dynamic peers
 - [RFC 4271 §8.1, §8.2.2](https://www.rfc-editor.org/rfc/rfc4271#section-8.1): FSM events, state transitions and DampPeerOscillations (Going deeper)
+- [RFC 8538 §1, §3, §8](https://www.rfc-editor.org/rfc/rfc8538): the Hard Reset Cease subcode (9) and Graceful Restart for `NOTIFICATION` messages
+- [RFC 4486 §3](https://www.rfc-editor.org/rfc/rfc4486#section-3): Cease subcodes, including 7 (Connection Collision Resolution)

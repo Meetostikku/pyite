@@ -224,6 +224,102 @@ choices:
     why: "The tail-end only gives the label for the last hop (often implicit null); each midpoint gives its own."
 ```
 
+### Soft state: refresh, time out, tear down
+
+RSVP has seven message types (RFC 2205 §3.1): **Path** (1) and **Resv** (2) build state;
+**PathErr** (3) and **ResvErr** (4) report problems; **PathTear** (5) and **ResvTear** (6) remove
+state; **ResvConf** (7) confirms a reservation. Path, PathTear and ResvErr travel downstream, from
+head-end towards tail-end; Resv, ResvTear and PathErr travel upstream, each hop sending them to the
+previous hop it remembered from the Path state.
+
+The errors are not symmetrical. A **PathErr** goes back to the head-end and changes nothing in the
+routers it passes: it is only a report, such as "Bad strict node" when a router can't reach the next strict hop of
+the ERO directly (RFC 2205 §2.5, §3.1.7; RFC 3209 §4.3.4.1). A **ResvErr** reports a reservation that failed admission control and
+travels down towards the tail-end.
+
+What keeps a reservation alive is the refresh. Every router re-sends Path and Resv for every tunnel
+it carries, at a random moment between 0.5 and 1.5 times the refresh period R, so that refreshes from
+different routers don't fall into step. A router that stops hearing them deletes the state after its
+lifetime L, which RFC 2205 §3.7 asks to be at least (K + 0.5) × 1.5 × R, with K = 3 suggested. With
+R = 30 seconds that is 3.5 × 1.5 × 30 = **157.5 seconds**, enough that two refreshes in a row can be
+lost without the tunnel dying.
+
+A teardown removes state at once. When the head-end deletes a tunnel it sends a PathTear, and every
+router on the path deletes the Path state and the reservation that depends on it, frees the bandwidth and passes the PathTear on.
+Teardowns are not retransmitted, so if one is lost, the router after the loss keeps its booking until
+its own lifetime runs out and then sends a teardown of its own onwards (RFC 2205 §2.4). Soft state is
+the safety net: state nobody refreshes always disappears in the end.
+
+```show
+title: A tunnel's state at r4, from setup to timeout
+text: Step through what r4, a midpoint of the tunnel r1 → r3 → r4 → r5, keeps and when it lets go.
+simplifies: R = 30 s and K = 3, the RFC 2205 suggestions; refresh jitter is left out, and the lost PathTear is lost between r3 and r4.
+stage:
+  nodes:
+    r1: {at: [40, 140], kind: router, label: "r1 (head-end)"}
+    r3: {at: [270, 140], kind: router, label: r3}
+    r4: {at: [500, 140], kind: router, label: r4}
+    r5: {at: [730, 140], kind: router, label: "r5 (tail-end)"}
+  links: [r1-r3, r3-r4, r4-r5]
+tables:
+  "r4: state for the tunnel":
+    columns: [state, booked, deleted when]
+    rows: []
+simulate:
+  - caption: Path and Resv pass through r4. It now holds Path state, Resv state, a label swap and 6 Gbit/s booked on r4-r5.
+    send:
+      - {path: [r1, r3, r4, r5], label: Path, color: "#1c7ed6"}
+      - {path: [r5, r4, r3, r1], label: "Resv", color: "#2b8a3e", at: 1}
+    tables: {"r4: state for the tunnel": {set: [[Path + Resv, "6 Gbit/s on r4-r5", "no refresh for 157.5 s"]]}}
+  - caption: Every 30 seconds or so the neighbours re-send identical Path and Resv messages. Each one restarts r4's 157.5-second lifetime.
+    send:
+      - {path: [r3, r4], label: Path refresh, color: "#868e96"}
+      - {path: [r5, r4], label: Resv refresh, color: "#868e96", at: 0.3}
+  - caption: The operator deletes the tunnel. r1 sends PathTear; r3 deletes its state and passes it on, but the PathTear is lost before r4.
+    send:
+      - {path: [r1, r3], label: PathTear, color: "#c92a2a"}
+      - {path: [r3, r4], label: PathTear, color: "#c92a2a", at: 1, drop: lost}
+  - caption: "r4 still holds the booking: nobody refreshes it, but nobody told it either. Other tunnels can't use those 6 Gbit/s on r4-r5."
+    ports: {r4:r5: {text: "6 Gbit/s still booked", tone: warn}}
+  - caption: 157.5 seconds after the last refresh, r4's state times out. It frees the bandwidth and sends its own PathTear on to r5.
+    send:
+      - {path: [r4, r5], label: PathTear, color: "#c92a2a"}
+    tables: {"r4: state for the tunnel": {set: [[none, "0", "timed out"]]}}
+```
+
+```quiz
+question: "With a refresh period of 30 seconds and K = 3, how long does a router keep RSVP state that is no longer refreshed?"
+choices:
+  - text: "At least 157.5 seconds: (K + 0.5) × 1.5 × R"
+    correct: true
+    why: "RFC 2205 §3.7 sizes the lifetime so that K − 1 refreshes in a row can be lost without deleting state."
+  - text: "30 seconds, one refresh period"
+    why: "One lost refresh would then tear down a working tunnel."
+  - text: "Until a PathTear arrives"
+    why: "Teardowns aren't retransmitted and can be lost; the lifetime is the safety net."
+```
+
+<details class="deeper"><summary>Going deeper: refresh reduction and Hello</summary>
+
+Refreshing every tunnel's state every 30 seconds costs processing in proportion to the number of
+tunnels, and a lost message that *wasn't* a refresh, such as a new Path, is only repaired by the
+next refresh, up to a period later. RFC 2961 fixes both without changing R (RFC 2961 §1):
+
+- a **Bundle** message carries several RSVP messages in one packet;
+- a **MESSAGE_ID** object numbers each message, so a receiver sees at once that a refresh is
+  unchanged, and a **MESSAGE_ID_ACK** lets the sender learn that a message arrived and retransmit
+  it if not: reliable delivery, hop by hop;
+- a **summary refresh** (Srefresh) message refreshes many states by listing their message IDs
+  instead of re-sending every whole Path and Resv.
+
+Soft state alone also detects a dead neighbour slowly: up to the 157.5-second lifetime. RFC 3209 §5
+adds a **Hello** exchange between neighbouring RSVP routers for node failure detection, for links
+where the link layer can't report a failure quickly. Its default `hello_interval` is 5 ms, and a
+router presumes the neighbour lost after 3.5 intervals without a valid Hello (RFC 3209 §5.3). A lost
+neighbour is handled like a failed link: the PLR switches protected tunnels to their bypass.
+
+</details>
+
 ## Fast reroute with bypass tunnels
 
 RSVP-TE brought fast reroute to MPLS long before loop-free alternates were widespread (RFC 4090). In **facility backup**, each router along a protected tunnel, a Point of Local Repair (PLR), pre-signals a **bypass tunnel** around its next link or next router. When the link fails, the PLR pushes the bypass tunnel's label **on top of** the label the next-next hop expects, and the packet rejoins the original tunnel downstream. The head-end is told afterwards and re-signals a new path at leisure.
@@ -412,6 +508,10 @@ bypass tunnel buys the same thing, at the cost of signalling and state per tunne
 - [RFC 4090](https://www.rfc-editor.org/rfc/rfc4090): fast reroute, facility and one-to-one backup (§3), label recording by the head-end (§5), PathErr "Tunnel locally repaired" (§6.5.1)
 - [RFC 5305 §3](https://www.rfc-editor.org/rfc/rfc5305#section-3): IS-IS TE sub-TLVs; unreserved bandwidth in bytes per second, eight priorities (§3.6)
 - [RFC 8402](https://www.rfc-editor.org/rfc/rfc8402): segment routing architecture
+- [RFC 2205 §2.4, §2.5, §3.1, §3.7](https://www.rfc-editor.org/rfc/rfc2205#section-3.7): the seven message types and their directions, teardown and errors, refresh jitter between 0.5R and 1.5R, lifetime L ≥ (K + 0.5) × 1.5 × R with K = 3 (Soft state)
+- [RFC 3209 §4.3.4.1](https://www.rfc-editor.org/rfc/rfc3209#section-4.3.4.1): the "Bad strict node" error; [RFC 3209 §5](https://www.rfc-editor.org/rfc/rfc3209#section-5): the Hello extension, default hello_interval 5 ms, neighbour lost after 3.5 intervals
+- [RFC 2961 §1](https://www.rfc-editor.org/rfc/rfc2961#section-1): Bundle, MESSAGE_ID and acknowledgements, summary refresh; teardowns are not retransmitted
+
 
 ## Check your understanding
 

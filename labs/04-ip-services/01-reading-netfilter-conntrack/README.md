@@ -730,7 +730,7 @@ directions.
 - [Linux nf_conntrack sysctls](https://docs.kernel.org/networking/nf_conntrack-sysctl.html): timers, `nf_conntrack_max`, `nf_conntrack_tcp_loose`
 - [conntrack(8)](https://manpages.debian.org/testing/conntrack/conntrack.8.en.html): listing, events and deleting rows
 - [RFC 3022](https://www.rfc-editor.org/rfc/rfc3022) and [RFC 4787](https://www.rfc-editor.org/rfc/rfc4787): NAT, NAPT and port preservation
-- [Secure use of iptables and connection tracking helpers](https://home.regit.org/netfilter-en/secure-use-of-helpers/): why helpers stopped being automatic
+- [Linux 4.7 commit 3bb398d925ec, "netfilter: nf_ct_helper: disable automatic helper assignment"](https://github.com/torvalds/linux/commit/3bb398d925ec73e42b778cf823c8f4aecae359ea): why helpers stopped being automatic (explicit rules are the secure way to assign them)
 - [Linux nf_conntrack_core.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/netfilter/nf_conntrack_core.c): default table size from RAM, early drop over eight buckets
 - [Linux nf_conntrack_proto_udp.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/netfilter/nf_conntrack_proto_udp.c): the two-second rule before the UDP stream timer
 - [Linux nf_nat_core.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/netfilter/nf_nat_core.c): port classes and the random starting point of the port search

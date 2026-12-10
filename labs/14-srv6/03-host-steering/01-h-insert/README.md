@@ -112,7 +112,7 @@ ios-xr:
      segment-list VIA-R3
       srv6
        index 10 sid fc00:0:3::
-  doc: https://www.cisco.com/c/en/us/td/docs/routers/iosxr/cisco8000/segment-routing/b-sr-v6-config-guide-cisco8000.html
+  doc: https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/segment-routing-v6/srv6-config-guide-cisco8000.html
 ```
 
 ```bash on:h2

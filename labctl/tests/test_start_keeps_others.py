@@ -1,4 +1,4 @@
-"""labctl start keeps other running labs; it stops some only when memory is short (Gitea #251)."""
+"""labctl start keeps other running labs (Gitea #251); when memory is short it stops some only with approval (#501)."""
 from types import SimpleNamespace
 
 import pytest
@@ -31,17 +31,44 @@ def test_enough_memory_stops_nothing(vm):
     assert cli.make_room(vm.labs["new"], {"a", "b", "c"}) == [] and vm.destroyed == []
 
 
-def test_short_of_memory_stops_the_largest_first_until_it_fits(vm, capsys):
-    vm.free = [1000, 3000, 4000]       # after a: 3000 < 3000 + 512; after c: 4000 fits
-    assert cli.make_room(vm.labs["new"], {"a", "b", "c"}) == ["a", "c"]
+def test_short_of_memory_approved_stops_the_largest_first_until_the_estimate_fits(vm, capsys):
+    vm.free = [1000, 3000, 4000]       # estimates: 1000 + a 2000 = 3000 < 3512; + c 1000 = 4000 fits
+    assert cli.make_room(vm.labs["new"], {"a", "b", "c"}, "stop") == ["a", "c"]
     out = capsys.readouterr().out
-    assert "stopping running lab a: new needs about 3000 MB (+512 MB spare) and the VM has 1000 MB free" in out
-    assert "stopping running lab c:" in out and "lab b" not in out
+    assert "labctl would stop: a (~2000 MB), c (~1000 MB)" in out
+    assert "stopping running lab a (approved" in out and "lab b" not in out
 
 
-def test_still_short_after_stopping_all_warns_and_goes_on(vm, capsys):
+def test_short_of_memory_without_approval_refuses_and_stops_nothing(vm, monkeypatch):
+    vm.free = [1000]
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: False)
+    with pytest.raises(core.LabError, match="--stop-others"):
+        cli.make_room(vm.labs["new"], {"a", "b", "c"})
+    assert vm.destroyed == []
+
+
+@pytest.mark.parametrize("answer, stopped", [("s", ["a", "c"]), ("k", []), ("", None), ("x", None)])
+def test_short_of_memory_on_a_terminal_asks(vm, monkeypatch, answer, stopped):
+    vm.free = [1000, 3000, 4000]
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda prompt: answer)
+    if stopped is None:                # empty or unknown answer: cancel, nothing stopped
+        with pytest.raises(core.LabError, match="cancelled"):
+            cli.make_room(vm.labs["new"], {"a", "b", "c"})
+        assert vm.destroyed == []
+    else:
+        assert cli.make_room(vm.labs["new"], {"a", "b", "c"}) == stopped == vm.destroyed
+
+
+def test_keep_others_starts_at_risk_and_stops_nothing(vm, capsys):
+    vm.free = [1000]
+    assert cli.make_room(vm.labs["new"], {"a", "b", "c"}, "keep") == [] and vm.destroyed == []
+    assert "may start slowly or fail" in capsys.readouterr().out
+
+
+def test_still_short_after_the_approved_stops_warns_and_goes_on(vm, capsys):
     vm.free = [100]
-    assert cli.make_room(vm.labs["new"], {"a", "b", "c"}) == ["a", "c", "b"]
+    assert cli.make_room(vm.labs["new"], {"a", "b", "c"}, "stop") == ["a", "c", "b"]
     assert "warning: the VM still has only 100 MB free" in capsys.readouterr().out
 
 
@@ -72,6 +99,13 @@ def test_keep_is_still_accepted_and_changes_nothing(monkeypatch, vm):
     vm.free = [9000]
     _start(monkeypatch, ["start", "new", "--keep"], vm)
     assert vm.destroyed == []
+
+
+@pytest.mark.parametrize("flag, stopped", [("--stop-others", ["a", "c"]), ("--keep-others", []), ("--keep", [])])
+def test_start_flags_approve_when_memory_is_short(monkeypatch, vm, flag, stopped):
+    vm.free = [1000, 3000, 4000]
+    _start(monkeypatch, ["start", "new", flag], vm)
+    assert vm.destroyed == stopped
 
 
 def test_exclusive_stops_every_other_lab(monkeypatch, vm, capsys):

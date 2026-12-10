@@ -68,7 +68,29 @@ flowchart LR
 
 The default that the ABR injects is an ordinary Type 3 Summary-LSA with Link State ID `0.0.0.0` (RFC 2328 calls it DefaultDestination) and mask `0.0.0.0`. Its metric is a per-area setting called **StubDefaultCost** (RFC 2328 Appendix C.2); FRR defaults it to `1` (`area <id> default-cost`), and SR Linux's `area stub default-metric` defaults to `1` too, which is what `r2` advertises here. `r1` adds its own cost to `r2` (`10`) to that, which is why its default route shows metric `11`.
 
-With two ABRs, each originates its own default and every router in the area picks the one with the lower total cost. Giving one ABR a higher StubDefaultCost makes it the backup exit.
+On the wire the default is small: the standard 20-byte LSA header, then a 4-byte network mask and a 4-byte metric word, 28 bytes in all. The header fields are the ones every LSA has; the Link State ID and the mask are both `0.0.0.0`, which is what makes this summary "the default" rather than a route to some network:
+
+```figure
+type: header
+title: The default Summary-LSA that r2 originates into Area 1
+note: "Layout from RFC 2328 §A.4.1 (LSA header) and §A.4.4 (Summary-LSA)."
+fields:
+  - {name: LS Age, bits: 16, about: "seconds since origination; starts near 0 right after the conversion"}
+  - {name: Options, bits: 8, about: "E-bit clear: originated into a stub area"}
+  - {name: LS Type, bits: 8, value: 3, about: "3 Summary-LSA (network); 4 would be an ASBR summary"}
+  - {name: Link State ID, bits: 32, value: 0.0.0.0, highlight: true, about: "DefaultDestination"}
+  - {name: Advertising Router, bits: 32, value: 10.255.0.2, about: "r2, the ABR"}
+  - {name: LS Sequence Number, bits: 32}
+  - {name: LS Checksum, bits: 16}
+  - {name: Length, bits: 16, value: 28, about: "bytes, header included"}
+  - {name: Network Mask, bits: 32, value: 0.0.0.0, highlight: true}
+  - {name: "0", bits: 8, value: 0, about: "unused, sent as zero"}
+  - {name: Metric, bits: 24, value: 1, about: "StubDefaultCost"}
+```
+
+Two details follow from that layout. The metric is 24 bits, the same units as interface costs, and `r1` adds its own cost to `r2` to it, exactly as for any other Type 3. And because the LSA is a Type 3, a totally stubby area does not mean "no Type 3 at all": `summaries false` stops every Type 3 *except* this one (RFC 2328 §12.4.3.1).
+
+With two ABRs, each originates its own default and every router in the area picks the one with the lower total cost. Giving one ABR a higher StubDefaultCost makes it the backup exit. What the area gives up is a choice per destination: with only defaults, a router can't see that one ABR is closer to some networks than the other, so part of the traffic takes the longer way out. RFC 2328 §12.4.3.1 names that trade-off, sub-optimal inter-area routing that still works.
 
 ### Why the `E`-bit must match on every router, while `summaries false` is ABR-only
 
@@ -265,6 +287,7 @@ labctl check ospf-external-stub-nssa-totally-stubby
 
 ## Reference
 
+- [RFC 2328 §A.2, §A.4.1, §A.4.4](https://www.rfc-editor.org/rfc/rfc2328#appendix-A.4.4): the Options field, the LSA header and the Summary-LSA layout, including the default (DefaultDestination, mask 0.0.0.0)
 - [RFC 2328 §3.6](https://www.rfc-editor.org/rfc/rfc2328#section-3.6): Stub areas (`E`-bit clearing and default summary injection)
 - [RFC 2328 §12.4.3.1](https://www.rfc-editor.org/rfc/rfc2328#section-12.4.3.1): Originating summary-LSAs into stub areas, StubDefaultCost
 - [RFC 2328 §10.5–§10.6](https://www.rfc-editor.org/rfc/rfc2328#section-10.5): Hello and DD checks on the `E`-bit

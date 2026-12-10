@@ -2,7 +2,7 @@
 
 ## Scenario
 
-`h1` can now reach partner subnet `203.0.113.0/24`, but `wan1` also hosts a simulated Internet service at `198.51.100.1/32` that is not advertised as a specific prefix—so `h1` gets `Destination Net Unreachable`. Rather than flooding hundreds of thousands of external prefixes into every compute leaf, you originate a single default route (`0.0.0.0/0`) from `wan1` and inject it into Ethernet Virtual Private Network (EVPN) Route Type 5 via `border1`.
+`h1` can now reach partner subnet `203.0.113.0/24`, but `wan1` also hosts a simulated Internet service at `198.51.100.1/32` that is not advertised as a specific prefix—so `h1` gets `Destination Net Unreachable`. Rather than flooding about a million external prefixes into every compute leaf, you originate a single default route (`0.0.0.0/0`) from `wan1` and inject it into Ethernet Virtual Private Network (EVPN) Route Type 5 via `border1`.
 
 | Node | Role | Change in this lab |
 |------|------|--------------------|
@@ -16,7 +16,7 @@ In lab 2 `border1` re-originated `203.0.113.0/24` from `wan1` into EVPN Route Ty
 
 ### Protecting compute-leaf FIB scale with `0.0.0.0/0`
 
-A production Internet or enterprise WAN edge router can hold a full Internet table, hundreds of thousands of IPv4 prefixes and growing every year, whereas a top-of-rack compute leaf's Longest Prefix Match (LPM) Forwarding Information Base (FIB) capacity depends on its model and forwarding profile and is often far smaller. Flooding every external prefix into every compute leaf exhausts switch memory and forces every rack switch to reprogram its hardware table whenever an external Internet route flaps, even though every external packet exits through the exact same border leaf anyway.
+A production Internet or enterprise WAN edge router can hold a full Internet table, about 1.09 million IPv4 prefixes and growing every year, whereas a top-of-rack compute leaf's Longest Prefix Match (LPM) Forwarding Information Base (FIB) capacity depends on its model and forwarding profile and is often far smaller. Flooding every external prefix into every compute leaf exhausts switch memory and forces every rack switch to reprogram its hardware table whenever an external Internet route flaps, even though every external packet exits through the exact same border leaf anyway.
 
 Dynamic default-route injection solves both scale and churn cleanly. On `wan1`, `neighbor 10.0.100.0 default-originate` advertises a single **`0.0.0.0/0`** prefix over External Border Gateway Protocol (eBGP) even when `wan1`'s own Routing Information Base (RIB) has no default route. `border1`'s import policy `import-wan` accepts only what `prefix-set wan-prefixes` lists, currently `203.0.113.0/24`, and rejects everything else (`default-action policy-result reject`): the explicit-policy stance that Request for Comments (RFC) 8212 asks of every eBGP session. So `border1` rejects `0.0.0.0/0` until you add `0.0.0.0/0 mask-length-range exact` to `wan-prefixes`.
 
@@ -68,6 +68,26 @@ simulate:
 A default route trades information for table space: the compute leaf no longer knows *which* external destinations exist, only where to send everything it does not know. That trade has consequences worth knowing before you rely on it.
 
 **The encoding.** A Type 5 default is an ordinary Type 5 route with Internet Protocol (IP) Prefix Length `0` and IP Prefix `0.0.0.0` (RFC 9136 §3.1). It carries the same route target, Router's MAC (RMAC) and L3 VNI as any other prefix in the tenant, so nothing on the receiving leaf treats it specially; longest-prefix match simply picks it last.
+
+Here is that route's EVPN Network Layer Reachability Information (NLRI) as `border1` sends it:
+
+```figure
+type: header
+title: border1's Type 5 route for the default, 0.0.0.0/0, in tenant-a
+note: "Layout from RFC 9136 §3.1 (Length 34 for IPv4; the label field carries a VNI on VXLAN)."
+fields:
+  - {name: Route Type, short: Type, bits: 8, value: 5}
+  - {name: Length, bits: 8, value: 34}
+  - {name: Route Distinguisher, short: RD, bytes: 8}
+  - {name: Ethernet Segment Identifier, short: ESI, bytes: 10, value: 0, about: "all zero: no ESI overlay index"}
+  - {name: Ethernet Tag ID, bits: 32, value: 0}
+  - {name: IP Prefix Length, short: Len, bits: 8, value: 0, highlight: true}
+  - {name: IP Prefix, bits: 32, value: 0.0.0.0, highlight: true, about: "always 4 bytes, even for a /0"}
+  - {name: GW IP Address, bits: 32, value: 0.0.0.0, about: "all zero: no gateway overlay index"}
+  - {name: MPLS Label, bits: 24, value: 50000, about: "carries the L3 VNI on a VXLAN fabric"}
+```
+
+Unlike a plain BGP prefix, where a `/0` would take no prefix bytes at all (RFC 4271 §4.3), the Type 5 layout is fixed: every IPv4 Type 5 route is 34 bytes after the type and length, whatever its prefix length (RFC 9136 §3.1).
 
 **What the leaf can no longer see.** If the WAN loses one external prefix but keeps sending the default, the compute leaf keeps tunnelling that traffic to the border leaf, which then drops it (and may return an Internet Control Message Protocol (ICMP) Destination Unreachable). Only the loss of the default itself moves traffic. A common middle ground is to import a few important external prefixes (partners, cloud on-ramps) as specifics and cover the rest with the default; this lab does exactly that with `203.0.113.0/24`.
 
@@ -292,6 +312,8 @@ labctl check dc-border-leaf-default-route-injection
 
 ## Reference
 
+- [RFC 9136 §3.1](https://www.rfc-editor.org/rfc/rfc9136#section-3.1): IPv4 IP Prefix route NLRI, Length 34, fixed 4-byte IP Prefix and GW IP fields, zero ESI and GW IP when not an overlay index (Going deeper: the encoding)
+- [RFC 4271 §4.3](https://www.rfc-editor.org/rfc/rfc4271#section-4.3): plain BGP NLRI prefix padded only to a byte boundary (Going deeper: the encoding)
 - [RFC 9136 §4.4](https://www.rfc-editor.org/rfc/rfc9136#section-4.4): EVPN Route Type 5 default-route propagation
 - [RFC 8212 §3](https://www.rfc-editor.org/rfc/rfc8212#section-3): explicit import and export policy on every eBGP session
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `default-originate` configuration
@@ -299,3 +321,4 @@ labctl check dc-border-leaf-default-route-injection
 - [RFC 4271 §9.1.2 and §9.1.2.2 (g)](https://www.rfc-editor.org/rfc/rfc4271#section-9.1.2): routes with an AS loop are excluded; ties broken by the lowest peer address
 - [RFC 9135 §8.1](https://www.rfc-editor.org/rfc/rfc9135#section-8.1): the Router's MAC extended community (`mac-nh` in SR Linux output)
 - [FRR BGP manual, `neighbor PEER default-originate`](https://docs.frrouting.org/en/latest/bgp.html): advertised "irrespective of whether a default route exists in the BGP table"; route maps with match clauses make it conditional
+- [CIDR Report](https://www.cidr-report.org/as2.0/): current size of the IPv4 routing table, about 1.09 million prefixes in December 2026 (opening)

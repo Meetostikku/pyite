@@ -59,6 +59,41 @@ The session is ordinary BGP (RFC 4271) over Transmission Control Protocol (TCP) 
 3. **Agreement.** An address family is usable only if *both* sides advertised it. That's what `show bgp neighbors` reports as `IPv4 VPN: advertised and received`. With `no bgp default ipv4-unicast`, neither side offers `AFI 1 / SAFI 1`, so no plain IPv4 routes can ever be exchanged on this session.
 4. **Established.** After a KEEPALIVE each way, the session is `Established` and UPDATE messages can flow. With no Virtual Routing and Forwarding (VRF) tables exporting yet, there is nothing to send.
 
+Step 2's capability is small enough to read whole. It is one entry in the Open message's capability list, a code, a length and four bytes of value:
+
+```figure
+type: header
+title: Multiprotocol Extensions capability in pe1's Open, offering VPNv4
+note: "Layout from RFC 4760 §8 (capability) and RFC 5492 §4 (code and length)."
+fields:
+  - {name: Capability Code, short: Code, bits: 8, value: 1, about: "1 Multiprotocol Extensions"}
+  - {name: Capability Length, short: Length, bits: 8, value: 4}
+  - {name: AFI, bits: 16, value: "1 (IPv4)", highlight: true}
+  - {name: Reserved, short: Res, bits: 8, value: 0}
+  - {name: SAFI, bits: 8, value: "128 (MPLS-labeled VPN)", highlight: true}
+```
+
+A speaker that wants several address families sends one such capability per family (RFC 4760 §8); `pe1` sends exactly one, because `ipv4 vpn` is the only family it activated. Later, every VPNv4 route travels in an `MP_REACH_NLRI` attribute tagged with the same AFI 1 / SAFI 128, and routes of a family are exchanged only when both speakers advertised that family's capability (RFC 4760 §8).
+
+The session itself is carried the way step 1 describes. Here is one of `pe1`'s BGP packets as `p1` sees it, and as it leaves `p1`:
+
+```figure
+type: stack
+title: A BGP packet from pe1's loopback to pe2's, crossing p1
+note: "Encapsulation from RFC 3032; p1 pops because it is the penultimate hop for 10.255.0.3/32."
+layers:
+  - {name: Ethernet, bytes: 14}
+  - {name: MPLS label, bytes: 4}
+  - {name: IPv4, bytes: 20}
+  - {name: TCP, bytes: 20}
+  - {name: BGP message, bytes: "19-4096"}
+hops:
+  - {at: "pe1 → p1", values: {MPLS label: "p1's LDP label for 10.255.0.3/32", IPv4: "10.255.0.1 → 10.255.0.3", TCP: "dst port 179"}}
+  - {at: "p1 → pe2", values: {IPv4: "10.255.0.1 → 10.255.0.3", TCP: "dst port 179"}, drop: [MPLS label]}
+```
+
+`p1` forwards on the label alone: it looks up the top label in its LFIB and pops it. It never reads the TCP port, so it needs no BGP and no knowledge of the session it is carrying.
+
 Both peers are in AS 65000, so this is **internal BGP (iBGP)**. iBGP doesn't repeat routes learned from one iBGP peer to another (the split-horizon rule that prevents loops inside an AS), which is why two PEs can peer directly but a network with many PEs needs a full mesh or a route reflector.
 
 ### Reading `show bgp ipv4 vpn summary`
@@ -231,6 +266,8 @@ labctl check mpls-l3vpn-bgp-free-core
 
 ## Reference
 
+- [RFC 4760 §8](https://www.rfc-editor.org/rfc/rfc4760#section-8) and [RFC 5492 §4](https://www.rfc-editor.org/rfc/rfc5492#section-4): Multiprotocol Extensions capability layout; one capability per AFI/SAFI, both sides must advertise it
+- [RFC 3032 §2.1](https://www.rfc-editor.org/rfc/rfc3032#section-2.1): the label stack entry between the Ethernet and IPv4 headers
 - [RFC 4364 §3–§4](https://www.rfc-editor.org/rfc/rfc4364#section-3): BGP/MPLS IP Virtual Private Networks architecture and BGP-free core
 - [RFC 4760 §3 & §8](https://www.rfc-editor.org/rfc/rfc4760#section-3): Multiprotocol Extensions for BGP-4 (`MP_REACH_NLRI` and capability negotiation)
 - [RFC 4271 §4.2, §8](https://www.rfc-editor.org/rfc/rfc4271#section-4.2): BGP OPEN message and the session state machine

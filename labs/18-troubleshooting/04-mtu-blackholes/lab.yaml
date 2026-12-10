@@ -1,7 +1,7 @@
 title: MTU black holes
 level: advanced
 duration: 60
-tags: [troubleshooting, mtu, pmtud, mss-clamping, gre, ipv6, icmp, frr]
+tags: [troubleshooting, mtu, pmtud, frr]
 summary: Diagnose and fix three MTU black holes across a constrained WAN link, where an IPv4 upload, an IPv6 upload and a download over a GRE overlay all stall.
 objectives:
   - Recognise the signature of an MTU black hole where small packets and TCP handshakes succeed while bulk transfers stall
@@ -151,19 +151,19 @@ ipam:
     hosts: [{ip: 10.255.0.3, node: r3, iface: lo}]
 
 checks:
-  - name: "Task 1: IPv4 bulk transfer from client to web completes over the 1400-byte WAN"
+  - name: "Ticket 1: IPv4 bulk transfer from client to web completes over the 1400-byte WAN"
     node: client
     via: sh
     cmd: 'ip route flush cache && timeout 8 iperf3 -c 192.168.2.10 -t 3 -b 5M -J | jq ".end.sum_received.bytes > 100000"'
     contains: "true"
     hint: "Send a 1450-byte DF ping from client to 192.168.2.10 and capture ICMP on r2 eth1 and r1 eth1. Does the error reach client?"
-  - name: "Task 2: IPv6 bulk transfer from client to web completes over the 1400-byte WAN"
+  - name: "Ticket 2: IPv6 bulk transfer from client to web completes over the 1400-byte WAN"
     node: client
     via: sh
     cmd: 'ip -6 route flush cache && timeout 8 iperf3 -6 -c 2001:db8:2::10 -t 3 -b 5M -J | jq ".end.sum_received.bytes > 100000"'
     contains: "true"
     hint: "Send a 1420-byte IPv6 ping from client to 2001:db8:2::10 and capture ICMPv6 on r2 eth1. Is Packet Too Big leaving r2?"
-  - name: "Task 3: IPv4 bulk download from files to client completes over gre1"
+  - name: "Ticket 3: IPv4 bulk download from files to client completes over gre1"
     node: client
     via: sh
     cmd: 'ip route flush cache && timeout 8 iperf3 -c 192.168.3.10 -R -t 3 -b 5M -J | jq ".end.sum_received.bytes > 100000"'

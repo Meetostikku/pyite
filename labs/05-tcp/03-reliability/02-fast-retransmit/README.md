@@ -21,6 +21,37 @@ receiver **cannot** advance its cumulative ACK past the gap. Per Request for Com
 §3.2, it immediately sends a **duplicate ACK** repeating the exact sequence number of the missing
 byte (with no delayed-ACK wait).
 
+What makes an ACK a "duplicate" is defined precisely, from the sender's side, in RFC 5681 §2. An
+incoming ACK counts only if all five hold: (a) the sender has data outstanding, (b) the ACK carries
+no data, (c) the synchronize (SYN) and finish (FIN) flags are both off, (d) its acknowledgment number equals the highest one already
+received, and (e) its advertised window is the same as in the previous ACK. Condition (e) matters
+in practice: a receiver that only opens its window sends an ACK with the same number but a new
+window, a *window update*, and that must not count towards fast retransmit. This is a duplicate ACK
+`server` sends while segment 5 is missing:
+
+```figure
+type: header
+title: A duplicate ACK from server to client, asking again for segment 5
+note: "TCP header layout from RFC 9293 §3.1; what makes it a duplicate from RFC 5681 §2."
+fields:
+  - {name: Source Port, bits: 16, value: 5201}
+  - {name: Destination Port, bits: 16, about: "client's ephemeral port"}
+  - {name: Sequence Number, bits: 32, about: "server sends no data, so this doesn't move"}
+  - {name: Acknowledgment Number, bits: 32, value: "first byte of segment 5", highlight: true, about: "the same as the last ACK: condition (d)"}
+  - {name: Data Offset, short: Off, bits: 4}
+  - {name: Reserved, short: Rsv, bits: 4}
+  - {name: Control Bits, short: Flags, bits: 8, value: ACK, about: "no SYN or FIN: condition (c)"}
+  - {name: Window, bits: 16, value: "unchanged", highlight: true, about: "the same as the last ACK: condition (e)"}
+  - {name: Checksum, bits: 16}
+  - {name: Urgent Pointer, short: Urgent, bits: 16}
+  - {name: Options, bytes: var, about: "timestamps, and SACK blocks naming the segments that did arrive"}
+```
+
+Nothing follows the header: no data, condition (b). With Selective Acknowledgment (SACK), which
+Linux negotiates by default, the options also list the blocks that arrived after the hole, and
+RFC 5681 §2 lets a SACK sender count an ACK as a duplicate when it brings new SACK information.
+The next lab reads those blocks.
+
 - **1 or 2 duplicate ACKs** might simply mean packets were slightly reordered across parallel paths.
 - **3 duplicate ACKs in a row** (meaning 4 identical ACKs total: the original plus 3 repeats) are
   strong evidence that the missing segment was dropped while later segments sailed through.
@@ -192,7 +223,7 @@ simulate:
       - {path: [server, r2, r1, client], label: "ACK: want 6", color: "#c2255c"}
 ```
 
-**Predict:** at 5 Mbit/s for 5 seconds `client` sends about 2,000 segments. About how many will be
+**Predict:** at the full 5 Mbit/s for 5 seconds `client` would send about 2,000 segments. About how many will be
 lost? Will the backup notice?
 
 **Task 2.** Run the backup for five seconds while you watch. Open **Capture** on the `r1`–`r2` link
@@ -214,8 +245,10 @@ ios-xe:
 
 ### What happened
 
-`iperf3`'s `Retr` column counted dozens of resent segments (roughly 15–45 depending on random loss),
-and the three `nstat` counters separate how they were recovered:
+`iperf3`'s `Retr` column counted dozens of resent segments (roughly 15–45 depending on random loss;
+16–28 in our runs), and the three `nstat` counters separate how they were recovered. The backup
+didn't reach 5 Mbit/s either: our runs moved 1.1–1.75 MB, 1.9–2.9 Mbit/s, so about 800–1,300
+segments, because each loss also shrinks the congestion window (`tcp-congestion-control`).
 
 - `TcpRetransSegs`: total segments retransmitted for any reason.
 - `TcpExtTCPFastRetrans`: segments resent immediately via fast retransmit — this rises in step with
@@ -314,6 +347,9 @@ labctl check tcp-reliability-fast-retransmit
 ## Reference
 
 - [RFC 5681 §3.2](https://www.rfc-editor.org/rfc/rfc5681#section-3.2): fast retransmit and fast recovery; §2 defines a duplicate ACK
+- [RFC 5681 §2](https://www.rfc-editor.org/rfc/rfc5681#section-2): the five conditions (a)–(e) for a duplicate ACK, and the SACK alternative
+- [RFC 9293 §3.1](https://www.rfc-editor.org/rfc/rfc9293#section-3.1): TCP header layout
+- [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_sack`, on by default
 - [Wireshark: TCP analysis](https://www.wireshark.org/docs/wsug_html_chunked/ChAdvTCPAnalysis.html): the analysis flags
 
 - [RFC 6582](https://www.rfc-editor.org/rfc/rfc6582): NewReno and partial ACKs

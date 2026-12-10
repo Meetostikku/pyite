@@ -95,6 +95,33 @@ BFD (RFC 5880) runs a lightweight, protocol-independent liveness check in **asyn
 - **Timer negotiation (RFC 5880 §6.8.2, §6.8.7):** Each side advertises its Desired Min Transmit (TX) Interval and Required Min Receive (RX) Interval. The actual transmit interval is `max(local_tx, remote_rx)`: the slower side sets the pace. For example, if `leaf1` requests `100 ms` TX while a slower peer requires `250 ms` RX, `leaf1` transmits every `250 ms` so it never floods the slower box.
 - **Detection time (RFC 5880 §6.8.4):** the remote side's `detect-multiplier` × the remote side's agreed transmit interval, that is `max(local RX, remote TX)`. Each side works out its own, so the two directions can differ. With `detect-multiplier 3` and `100 ms` intervals on both ends, missing three consecutive packets (`3 × 100 ms = 300 ms`) moves BFD from `Up` to `Down` (recording diagnostic `Control Detection Time Expired` in `show bfd peers`). `bfdd` immediately notifies `bgpd`, which tears down the BGP session and removes the dead spine from the FIB.
 
+All of that state fits in a 24-byte packet. This is what `leaf1` sends every 100 ms once its session to a spine is `Up` with profile `fabric`:
+
+```figure
+type: header
+title: BFD Control packet from leaf1, session Up, profile fabric
+note: "Layout from RFC 5880 §4.1 (mandatory section, no authentication). Intervals and multiplier from this lab's profile; discriminators differ per session."
+fields:
+  - {name: Version, short: Vers, bits: 3, value: 1}
+  - {name: Diagnostic, short: Diag, bits: 5, value: 0, about: "why the session last went down; 0 = no diagnostic"}
+  - {name: State, short: Sta, bits: 2, value: "3 (Up)", highlight: true, about: "0 AdminDown, 1 Down, 2 Init, 3 Up"}
+  - {name: Poll, short: P, bits: 1, value: 0, about: "asks the peer to confirm a parameter change"}
+  - {name: Final, short: F, bits: 1, value: 0, about: "the answer to a Poll"}
+  - {name: Control Plane Independent, short: C, bits: 1, value: 0}
+  - {name: Authentication Present, short: A, bits: 1, value: 0}
+  - {name: Demand, short: D, bits: 1, value: 0}
+  - {name: Multipoint, short: M, bits: 1, value: 0, about: "reserved, always 0"}
+  - {name: Detect Mult, bits: 8, value: 3}
+  - {name: Length, bits: 8, value: 24, about: "bytes in the whole BFD packet"}
+  - {name: My Discriminator, bits: 32, about: "leaf1's non-zero number for this session"}
+  - {name: Your Discriminator, bits: 32, about: "the spine's My Discriminator, or 0 until leaf1 has heard it"}
+  - {name: Desired Min TX Interval, bits: 32, value: "100000 µs"}
+  - {name: Required Min RX Interval, bits: 32, value: "100000 µs"}
+  - {name: Required Min Echo RX Interval, bits: 32, value: "50000 µs", about: "FRR's default echo receive-interval: leaf1 says it can receive echo packets as often as one per 50 ms, though it sends none itself (echo-mode is off)"}
+```
+
+The first four bytes are `20 C0 03 18`: version 1 and diagnostic 0 make `0x20`, state Up with every flag clear makes `0xC0`, then multiplier 3 and length 24. The intervals are in microseconds, so 100 ms is `100000` (`00 01 86 A0`). The last field is `00 00 C3 50`, 50 ms: FRR advertises its default `echo receive-interval` even with `echo-mode` off, and `show bfd peers` lists it as `Echo receive interval: 50ms`. One rule explains why a new session looks slow in a capture: while a session isn't `Up`, RFC 5880 §6.8.3 requires a Desired Min TX Interval of at least one second, so `leaf1` sends about one packet a second until the three-way handshake finishes, and only then switches to 100 ms.
+
 <details class="deeper"><summary>Going deeper: the BFD state machine, packet by packet</summary>
 
 RFC 5880 §6.8.6 spells out what each state does with each received state. Two cases surprise people. A peer in `Down` that hears `Up` stays `Down`: the far end thinks the session is up but has not heard this side yet, so it must wait for a fresh `Init`. And a peer in `Up` that hears `Down` goes `Down` at once and records diagnostic 3, "Neighbor Signaled Session Down".
@@ -408,7 +435,7 @@ ios-xe:
   cmd: |
     router bgp 65001
      neighbor 10.0.1.1 fall-over bfd
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/configuration/xe-16-9/irg-xe-16-9-book/irg-neighbor-options.html
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-neighbor-0.html
 ```
 
 `show bfd peers brief` on `leaf1` now prints:
@@ -563,6 +590,7 @@ labctl check ai-fabric-failover
 4. When a failed spine comes back online, BGP re-establishes before all routes finish converging. What can happen to in-flight RoCEv2 flows if a leaf starts hashing traffic onto the returning spine too early?
 
 ## Reference
+- [RFC 5880 §4.1, §6.8.3](https://www.rfc-editor.org/rfc/rfc5880#section-4.1): BFD Control packet mandatory section (version 1, intervals in microseconds, Length); at least one second between packets while a session is not Up (Concepts)
 
 - [RFC 8950 §3, §4](https://www.rfc-editor.org/rfc/rfc8950#section-4): IPv4 NLRI with an IPv6 next hop of 16 or 32 bytes (§3), capability code 5 and its tuples (§4); obsoletes RFC 5549 (Concepts, Part 1)
 - [RFC 4291 §2.5.6](https://www.rfc-editor.org/rfc/rfc4291#section-2.5.6): IPv6 link-local unicast address prefix `fe80::/10` (Concepts)
@@ -573,7 +601,7 @@ labctl check ai-fabric-failover
 - [FRRouting BGP documentation](https://docs.frrouting.org/en/latest/bgp.html): `neighbor PEER interface [v6only]`, automatic extended-nexthop over link-local, `bgp ipv6-auto-ra`, `bgp fast-external-failover` default (Concepts, Part 1)
 - [FRRouting IPv6 support](https://docs.frrouting.org/en/latest/ipv6.html): `ipv6 nd suppress-ra`, `ipv6 nd ra-interval` default 600 s, `ipv6 nd multi-access` (development branch only; not in FRR 10.4) (Concepts, Implementation notes)
 - [FRRouting 10.4 BGP documentation, `neighbor PEER interface remote-as`](https://github.com/FRRouting/frr/blob/stable/10.4/doc/user/bgp.rst): meant for point-to-point links; only one neighbor comes up on a shared segment (Concepts)
-- [FRRouting BFD documentation](https://docs.frrouting.org/en/latest/bfd.html): `bfd profile`, `detect-multiplier`, `receive-interval` and `transmit-interval` (default 300 ms) (Part 2)
+- [FRRouting BFD documentation](https://docs.frrouting.org/en/latest/bfd.html): `bfd profile`, `detect-multiplier`, `receive-interval` and `transmit-interval` (default 300 ms), `echo receive-interval` (default 50 ms) and `echo-mode` (off by default) (Part 2, Concepts)
 - [Cisco IOS-XE BGP Command Reference](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html): `show bgp ipv4 unicast summary` (Part 1)
 - [Juniper Junos BGP Documentation](https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html): `show bgp summary` (Part 1)
 - [Arista EOS BGP User Manual](https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp): `show bgp ipv4 unicast summary`, RFC 8950 unnumbered (Part 1)

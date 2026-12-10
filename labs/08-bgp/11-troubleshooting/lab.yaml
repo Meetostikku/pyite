@@ -113,47 +113,47 @@ checks:
     equals: established
     hint: Verify `show network-instance default protocols bgp neighbor` on edge1 and `show isis neighbor` on edge2.
 
-  - name: "Task 1: edge1 has an established eBGP session to partner1 (10.0.2.1)"
+  - name: "Ticket 1: edge1 has an established eBGP session to partner1 (10.0.2.1)"
     node: edge1
     cmd: info from state network-instance default protocols bgp neighbor 10.0.2.1 | as json
     jq: '.["session-state"]'
     equals: established
     hint: Inspect `info from state network-instance default protocols bgp neighbor 10.0.2.1` on edge1 and `show bgp neighbors 10.0.2.0` on partner1, or capture BGP on edge1–partner1.
 
-  - name: "Task 1: edge1 installs partner1's prefix 198.51.100.0/24 in its IPv4 route table"
+  - name: "Ticket 1: edge1 installs partner1's prefix 198.51.100.0/24 in its IPv4 route table"
     node: edge1
     cmd: show network-instance default route-table ipv4-unicast prefix 198.51.100.0/24
     contains: "198.51.100.0/24"
     hint: Check `show network-instance default protocols bgp neighbor 10.0.2.1 received-routes ipv4` on edge1.
 
-  - name: "Task 2: edge1 has an established eBGP session to partner3 (10.0.4.1)"
+  - name: "Ticket 2: edge1 has an established eBGP session to partner3 (10.0.4.1)"
     node: edge1
     cmd: info from state network-instance default protocols bgp neighbor 10.0.4.1 | as json
     jq: '.["session-state"]'
     equals: established
     hint: Inspect `info from state network-instance default protocols bgp neighbor 10.0.4.1` on edge1 and `show bgp neighbors 10.0.4.0` on partner3.
 
-  - name: "Task 2: edge1 installs all four /26 prefixes received from partner3"
+  - name: "Ticket 2: edge1 installs all four /26 prefixes received from partner3"
     node: edge1
     cmd: info from state network-instance default protocols bgp neighbor 10.0.4.1 | as json
     jq: '.["afi-safi"][] | select(.["afi-safi-name"]=="ipv4-unicast") | .["active-routes"]'
     equals: 4
     hint: Check `info from state network-instance default protocols bgp neighbor 10.0.4.1 afi-safi ipv4-unicast` on edge1.
 
-  - name: "Task 3: edge1 installs partner2's prefixes (192.168.2.0/24 and 198.51.200.0/24)"
+  - name: "Ticket 3: edge1 installs partner2's prefixes (192.168.2.0/24 and 198.51.200.0/24)"
     node: edge1
     cmd: show network-instance default route-table ipv4-unicast summary
     regex: '192\.168\.2\.0/24[\s\S]*198\.51\.200\.0/24'
     hint: Inspect `show network-instance default protocols bgp routes ipv4 prefix 192.168.2.0/24 detail` on edge1 and compare with `show bgp ipv4 unicast 192.168.2.0/24` on edge2.
 
-  - name: "Task 4: partner2 receives AS65001's LAN prefix 192.168.1.0/24"
+  - name: "Ticket 4: partner2 receives AS65001's LAN prefix 192.168.1.0/24"
     node: partner2
     cmd: show bgp ipv4 unicast 192.168.1.0/24 json
     jq: '.paths[0].valid // false'
     equals: "true"
     hint: Check `show bgp ipv4 unicast neighbors 10.0.3.1 advertised-routes` on edge2 and `show bgp ipv4 unicast` on partner2.
 
-  - name: "Task 4: h1 can reach h2 across AS65001 and AS65200"
+  - name: "Ticket 4: h1 can reach h2 across AS65001 and AS65200"
     node: h1
     via: sh
     cmd: ping -c3 -W1 192.168.2.10

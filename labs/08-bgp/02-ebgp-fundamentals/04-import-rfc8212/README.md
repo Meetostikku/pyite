@@ -134,6 +134,8 @@ commit now
 
 **Try it half done.** Before you configure `r2`, ping `h2` from `h1` (`ping -c3 -W1 192.168.2.10`). In our run, with only `r1`'s policy in place and `active-routes 2` on `r1`, it gave `3 packets transmitted, 0 received, 100% packet loss`. The echo requests reached `h2`; the replies had no route back, because `r2` was still rejecting `192.168.1.0/24`. Then do `r2`.
 
+The counters are not instant. In our runs `active-routes` changed 7 to 9 s after the `commit`, while the routes were in `show network-instance default route-table ipv4-unicast summary` within about a second. If you still see `active-routes 0` straight after committing, wait a few seconds and look again.
+
 Inspect `r1`'s BGP `Loc-RIB` and active route table:
 
 ```on:r1

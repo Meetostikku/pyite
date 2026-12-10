@@ -12,7 +12,7 @@ end, and we'd love your help finding what still needs fixing.
 
 ## What you can do with it
 
-- **Learn a protocol from the wire up.** The course has 23 modules: 97 short reading lessons and 304
+- **Learn a protocol from the wire up.** The course has 23 modules: 97 short reading lessons and 305
   hands-on labs, from "what is a network?" through switching, routing, TCP, OSPF, IS-IS, BGP, the
   Internet edge, multicast, QoS, MPLS, segment routing, SRv6, data center fabrics, AI cluster
   networking, automation, platform networking, VPNs and network security.

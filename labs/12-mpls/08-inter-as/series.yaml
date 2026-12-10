@@ -18,6 +18,14 @@ topology:
         - ip link set eth2 master cust-a
         - ip route add table 100 unreachable default metric 4278198272
         - sysctl -qw net.mpls.conf.cust-a.input=1
+        # VPN label once LDP has its labels (#472): bgpd and ldpd each ask zebra for a block of
+        # labels at boot, so a VRF that exports from the start raced LDP (label 80, or 16 when bgpd asked first).
+        # pe1's config leaves `label vpn export auto` out; this adds it once ldpd owns a block, so bgpd's
+        # first block, and the VPN label, always start at 80. Background: deploy doesn't wait.
+        - >-
+          sh -c 'setsid sh -c "i=0; until vtysh -c \"show debugging label-table\" | grep -q \"Proto ldp\" || [ \$i -ge 120 ];
+          do i=\$((i+1)); sleep 1; done; vtysh -c \"configure terminal\" -c \"router bgp 65001 vrf cust-a\"
+          -c \"address-family ipv4 unicast\" -c \"label vpn export auto\" -c end" >/dev/null 2>&1 </dev/null &'
     rr1:
       kind: frr
       config: rr1.conf
@@ -70,6 +78,14 @@ topology:
         - ip link set eth2 master cust-a
         - ip route add table 100 unreachable default metric 4278198272
         - sysctl -qw net.mpls.conf.cust-a.input=1
+        # VPN label once LDP has its labels (#472): bgpd and ldpd each ask zebra for a block of
+        # labels at boot, so a VRF that exports from the start raced LDP (label 80, or 16 when bgpd asked first).
+        # pe2's config leaves `label vpn export auto` out; this adds it once ldpd owns a block, so bgpd's
+        # first block, and the VPN label, always start at 80. Background: deploy doesn't wait.
+        - >-
+          sh -c 'setsid sh -c "i=0; until vtysh -c \"show debugging label-table\" | grep -q \"Proto ldp\" || [ \$i -ge 120 ];
+          do i=\$((i+1)); sleep 1; done; vtysh -c \"configure terminal\" -c \"router bgp 65002 vrf cust-a\"
+          -c \"address-family ipv4 unicast\" -c \"label vpn export auto\" -c end" >/dev/null 2>&1 </dev/null &'
     h2:  {kind: host, config: h2.sh, label: "Site 2 · 192.168.2.10", pos: [760, 260]}
   links:
     - h1:eth1 -- pe1:eth2

@@ -71,6 +71,38 @@ Because a healthy `on-change` stream can stay completely silent for hours, gNMI 
 
 Every sample costs Central Processing Unit (CPU) time on the router to serialize the update, bandwidth on the management Local Area Network (LAN), and storage writes on the collector. Sampling 400 leaf switches with 64 ports each (25,600 ports) every 1 second produces 25,600 snapshots per second — 10 times the load of sampling every 10 seconds. The design rule is simple: put **state** on `on-change` (zero traffic when quiet, an update as soon as the router sees something break), and choose a **`sample`** interval for counters that catches the bursts you care about without overwhelming the router or collector.
 
+<details class="deeper"><summary>Going deeper: the Subscribe messages, field by field</summary>
+
+The modes above are just numbers in a few Protocol Buffers messages, and knowing them explains some
+surprises. Task 1's subscription, written out with the field names and numbers from `gnmi.proto`:
+
+| Message | Field (number) | Task 1 value | Notes |
+|---|---|---|---|
+| `SubscribeRequest` | `subscribe` (1) | a `SubscriptionList` | the other choice, `poll` (3), is only for `POLL` mode |
+| `SubscriptionList` | `mode` (5) | `STREAM` = `0` | `ONCE` = `1`, `POLL` = `2` |
+| `SubscriptionList` | `subscription` (2) | one `Subscription` | repeat it for more paths in the same stream |
+| `Subscription` | `path` (1) | `/interface[name=ethernet-1/2]/statistics` | a structured `Path`, as in `auto-gnmi` |
+| `Subscription` | `mode` (2) | `SAMPLE` = `2` | `TARGET_DEFINED` = `0`, `ON_CHANGE` = `1` |
+| `Subscription` | `sample_interval` (3) | `2000000000` | nanoseconds: `--sample-interval 2s` |
+| `Subscription` | `suppress_redundant` (4), `heartbeat_interval` (5) | not set | see "Router timestamps" above |
+
+Two values are worth knowing by heart. `STREAM` and `TARGET_DEFINED` are both `0`, the value a
+Protocol Buffers field has when nobody sets it, so a client that forgets to set either mode still gets a
+stream in which the router picks the mode per leaf. And a `sample_interval` of `0` doesn't mean
+"never": the specification (§3.5.1.5.2) tells the router to send at the lowest interval it can,
+while an interval it can't support must be rejected with `InvalidArgument`.
+
+Every message the router sends back is a `SubscribeResponse` holding exactly one of two things:
+`update` (1), a `Notification` with the 64-bit `timestamp` (1), an optional `prefix` (2), the
+changed values in `update` (4) and any deleted paths in `delete` (5); or `sync_response` (3), a bare
+`true`. That is why `sync_response` arrives as a message of its own rather than as a flag on the last
+snapshot (§3.5.1.4). Each `Update` can also carry `duplicates` (4), the number of updates the
+router coalesced because the client was too slow to keep up (§2.1). Notifications may also arrive
+out of timestamp order, and the specification forbids a client to assume they won't (§3.5.1.4):
+another reason to compute rates from the router's `timestamp`, sorted, rather than from arrival order.
+
+</details>
+
 ## Part 1 — Sampled streaming telemetry
 
 ### Pushing counters on a fixed cadence
@@ -495,6 +527,7 @@ labctl check auto-telemetry
 ## Reference
 
 - [OpenConfig gNMI Specification §2.1, §3.5, §3.5.1.2, §3.5.1.5.2, §3.5.2.1, §3.5.2.3](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): timestamps (time collected), `updates_only`, `sample_interval` 0 and `InvalidArgument`, `heartbeat_interval`, bundling, explicit deletes, `Subscribe` RPC, `stream`/`once`/`poll`, `sample`/`on-change`/`target-defined`, and `sync_response` (Concepts, Parts 1–3).
+- [gnmi.proto](https://github.com/openconfig/gnmi/blob/master/proto/gnmi/gnmi.proto): `SubscribeRequest`, `SubscriptionList`, `Subscription`, `SubscribeResponse`, `Notification` and `Update` field numbers; `Mode` and `SubscriptionMode` values (Going deeper: field by field)
 - [Prometheus `promql/functions.go`, `extrapolatedRate`](https://github.com/prometheus/prometheus/blob/main/promql/functions.go): how `rate()` handles counter resets (Going deeper).
 - [RFC 7951 §6.1](https://www.rfc-editor.org/rfc/rfc7951#section-6.1): JSON encoding of 64-bit counter leaves as strings (Part 1).
 - [gnmic Subscribe & Configuration Reference](https://gnmic.openconfig.net/): `--stream-mode`, `--sample-interval`, `--format event`, and YAML `targets`/`subscriptions`/`outputs` (Parts 1–3).

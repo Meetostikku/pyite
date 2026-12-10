@@ -479,6 +479,36 @@ are right. Linux `traceroute` sends UDP probes by default, so it follows the UDP
 sends Internet Control Message Protocol (ICMP) echo requests, like `ping`, which the policy doesn't
 match.
 
+The two probes differ in a single byte of the IPv4 header. The normal route lookup reads only the
+32-bit Destination Address, which is the same for both. Task 3's rule reads two other fields: the
+Source Address, for `match src-ip 192.168.1.0/24`, and the 8-bit **Protocol** field, 10th byte of the header, for
+`match ip-protocol udp`. Protocol says what the payload is: `17` for UDP, `1` for ICMP, `6` for
+TCP. This is the first UDP probe from `h1`, as `r1` receives it on eth1:
+
+```figure
+type: header
+title: IPv4 header of a traceroute UDP probe from h1, the fields the policy reads
+note: "Layout from RFC 791 §3.1; protocol numbers from the IANA Protocol Numbers registry."
+fields:
+  - {name: Version, short: Ver, bits: 4, value: 4}
+  - {name: Internet Header Length, short: IHL, bits: 4, value: 5, about: "header length in 32-bit words: 20 bytes, no options"}
+  - {name: Type of Service, short: ToS, bits: 8, about: "now the DS field: match dscp would read it"}
+  - {name: Total Length, bits: 16}
+  - {name: Identification, bits: 16}
+  - {name: Flags, bits: 3}
+  - {name: Fragment Offset, bits: 13}
+  - {name: Time to Live, short: TTL, bits: 8, value: 1, about: "traceroute's first probe; the next probes count up"}
+  - {name: Protocol, short: Proto, bits: 8, value: 17, highlight: true, about: "UDP; an ICMP echo carries 1 and misses the rule"}
+  - {name: Header Checksum, bits: 16}
+  - {name: Source Address, bits: 32, value: 192.168.1.10, highlight: true, about: "matched by src-ip 192.168.1.0/24"}
+  - {name: Destination Address, bits: 32, value: 192.168.2.10, about: "the only field the normal route lookup reads"}
+```
+
+A port match would have to read past this header into the UDP or TCP header that follows it. The
+router finds where that starts from the Internet Header Length (IHL), counted in 4-byte words, so
+`5` means the ports start at byte 20. Linux policy rules gained port selectors only in kernel 4.17
+(the routing policy fold above), and this FRR build doesn't install them (the fold below).
+
 ```show
 title: Same source, two protocols, two paths
 text: After Task 3. pbr-map customer-a on eth1 matches source 192.168.1.0/24 and UDP.
@@ -581,6 +611,10 @@ labctl check routing-pbr-frr
 
 - [FRR: PBR](https://docs.frrouting.org/en/latest/pbr.html): `pbr-map`, `match src-ip`, `match dst-ip`, `match ip-protocol`, `set nexthop`, `set vrf unchanged`, `show pbr` (Tasks 1–3)
 - [ip-rule(8)](https://man7.org/linux/man-pages/man8/ip-rule.8.html): Linux policy rules, rule priority and lookup tables (Parts 1–2)
+- [RFC 791 §3.1](https://www.rfc-editor.org/rfc/rfc791#section-3.1): IPv4 header layout, the Protocol field and IHL in 32-bit words (Part 3)
+- [RFC 2474 §3](https://www.rfc-editor.org/rfc/rfc2474#section-3): the DS field replaces the IPv4 Type of Service octet (Part 3)
+- [IANA Protocol Numbers](https://www.iana.org/assignments/protocol-numbers/protocol-numbers.xhtml): ICMP 1, TCP 6, UDP 17 (Part 3)
+- [traceroute(8)](https://man7.org/linux/man-pages/man8/traceroute.8.html): UDP probes by default, `-I` for ICMP echo, first TTL 1 (Part 3)
 - [Cisco IOS XE 17: policy-based routing](https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr3-fwd/pbr/policy-based-routing-configuration-guide/policy-based-routing.html): `ip policy route-map`, `set ip next-hop` (Task 1)
 - [SR Linux 24.10: ACL and policy-based routing guide](https://documentation.nokia.com/srlinux/24-10/books/pdf/ACL_and_Policy-based_Routing_Guide_24.10.pdf): `policy-forwarding`, `pbr-policy` and `apply-forwarding-policy` (Implementation notes)
 - [RFC 2827](https://www.rfc-editor.org/rfc/rfc2827) (BCP 38): network ingress filtering of spoofed source addresses (failover fold)

@@ -13,6 +13,12 @@
 # AS numbers: 6450N each DC on the Internet, 651xx/652xx/653xx inside DC1/2/3 (one per leaf, RFC 7938),
 # 64496 ISP-A, 64497 ISP-B, 64498 ISP-C, 64499 the users' access network.
 
+# ECMP hash (Gitea #538, #540): every switch is a container on one kernel with one hash seed, so each tier
+# hashes a different set of header fields (var hash_fields, policy 3; leaves and borders take the default
+# 0x0037, addresses + protocol + ports). Spines 0x0033 leave out the protocol, super-spines 0x0035 the
+# destination address, cores 0x0036 the source address. Every set keeps both ports, so flows (and the
+# VXLAN source port, RFC 7348's per-flow entropy) still spread.
+
 renderer: frr_roles
 
 evpn:
@@ -93,7 +99,7 @@ blocks:
         asn: "=65117 + i"
         label: "=('Border · WAN gateway', 'Border · Internet edge')[i - 1]"
         vars: {wan: "=('vpn', 'internet')[i - 1]", vrfs: "=['prod', 'staging'] if i == 1 else ['prod']"}
-      - {tier: spine, name: "spine{i}", count: 2, role: dc-fabric, asn: 65110, label: "Spine"}
+      - {tier: spine, name: "spine{i}", count: 2, role: dc-fabric, asn: 65110, label: "Spine", vars: {hash_fields: "0x0033"}}
       - {tier: leaf, name: "leaf{i}", count: 8, role: dc-leaf, asn: "=65130 + i", label: "Leaf · VTEP"}
     links:
       - {a: spine, b: leaf}
@@ -119,8 +125,8 @@ blocks:
         asn: "=65230 + i"
         label: "=('Border · WAN gateway', 'Border · Internet edge')[i - 1]"
         vars: {wan: "=('vpn', 'internet')[i - 1]", vrfs: "=['prod', 'staging'] if i == 1 else ['prod']"}
-      - {tier: ss, name: "ss{i}", count: 2, role: dc-fabric, asn: 65200, label: "Super-spine"}
-      - {tier: spine, name: "p{pod}-spine{i}", pods: 4, count: 2, role: dc-fabric, asn: "=65210 + pod", label: "Spine · pod {pod}"}
+      - {tier: ss, name: "ss{i}", count: 2, role: dc-fabric, asn: 65200, label: "Super-spine", vars: {hash_fields: "0x0035"}}
+      - {tier: spine, name: "p{pod}-spine{i}", pods: 4, count: 2, role: dc-fabric, asn: "=65210 + pod", label: "Spine · pod {pod}", vars: {hash_fields: "0x0033"}}
       - {tier: leaf, name: "p{pod}-leaf{i}", pods: 4, count: 4, role: dc-leaf, asn: "=65240 + n", label: "Leaf · VTEP"}
     links:
       - {a: spine, b: leaf, same: [pod]}
@@ -147,10 +153,11 @@ blocks:
         asn: "=65330 + i"
         label: "=('Border · WAN gateway', 'Border · Internet edge')[i - 1]"
         vars: {wan: "=('vpn', 'internet')[i - 1]", vrfs: "=['prod', 'staging'] if i == 1 else ['prod']"}
-      - {tier: core, name: "core{i}", count: 2, role: dc-fabric, asn: 65300, label: "Core"}
-      - {tier: ss, name: "ss{plane}{i}", planes: 2, count: 2, role: dc-fabric, asn: "=65300 + plane", label: "Super-spine · plane {plane}"}
+      - {tier: core, name: "core{i}", count: 2, role: dc-fabric, asn: 65300, label: "Core", vars: {hash_fields: "0x0036"}}
+      - {tier: ss, name: "ss{plane}{i}", planes: 2, count: 2, role: dc-fabric, asn: "=65300 + plane", label: "Super-spine · plane {plane}",
+         vars: {hash_fields: "0x0035"}}
       - {tier: spine, name: "p{pod}-spine{i}", pods: 4, count: 2, role: dc-fabric, asn: "=65310 + pod",
-         attrs: {plane: "=i"}, label: "Spine · pod {pod}, plane {i}"}
+         attrs: {plane: "=i"}, label: "Spine · pod {pod}, plane {i}", vars: {hash_fields: "0x0033"}}
       - {tier: leaf, name: "p{pod}-leaf{i}", pods: 4, count: 3, role: dc-leaf, asn: "=65340 + n", label: "Leaf · VTEP"}
     links:
       - {a: spine, b: leaf, same: [pod]}

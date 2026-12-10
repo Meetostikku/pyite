@@ -50,7 +50,7 @@ Details, VM sizes and what each system needs: [docs/INSTALL.md](docs/INSTALL.md#
 
 ## The course
 
-23 modules: **97 reading lessons, 304 hands-on labs and 115 FRR versions** (the same lab built from
+23 modules: **97 reading lessons, 305 hands-on labs and 115 FRR versions** (the same lab built from
 FRR routers only, for smaller machines and a fully open-source setup). Levels run from *foundation*
 to *expert*.
 
@@ -68,7 +68,7 @@ to *expert*.
 | 09 BGP security and the Internet edge | 4 | 12 | 5 | intermediate – expert |
 | 10 IP multicast | 4 | 5 | 0 | intermediate – expert |
 | 11 Quality of service | 3 | 4 | 0 | intermediate – expert |
-| 12 MPLS and L3VPN | 9 | 27 | 0 | intermediate – expert |
+| 12 MPLS and L3VPN | 9 | 28 | 0 | intermediate – expert |
 | 13 Segment routing (MPLS) | 4 | 13 | 0 | intermediate – expert |
 | 14 SRv6 | 4 | 13 | 0 | intermediate – expert |
 | 15 Data center fabrics | 5 | 20 | 20 | intermediate – expert |

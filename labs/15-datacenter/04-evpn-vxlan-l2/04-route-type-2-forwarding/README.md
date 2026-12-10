@@ -67,6 +67,24 @@ simulate:
 
 If `h1` later migrates live from `leaf1` to `leaf2` while keeping the same MAC address, EVPN resolves ownership deterministically using the **MAC Mobility Extended Community** (RFC 7432 §15). `leaf2` detects that a MAC it previously knew via EVPN has appeared on a local port, increments its mobility sequence number (from `0` to `1`), and advertises a new Route Type 2; `leaf1` sees the higher sequence number, withdraws its older route, and points its bridge table toward `leaf2` without transient loops.
 
+The sequence number travels in an 8-byte extended community attached to the Type 2 route. This is the one `leaf2` would attach in the move above:
+
+```figure
+type: header
+title: MAC Mobility extended community, sequence number 1
+note: "Layout from RFC 7432 §7.7; the value is the first move in the card above."
+fields:
+  - {name: Type, bits: 8, value: "0x06", about: "EVPN extended community, transitive"}
+  - {name: Sub-Type, bits: 8, value: "0x00", about: "MAC Mobility"}
+  - {name: Flags, bits: 8, value: 0, about: "lowest bit is Sticky/static: 1 means this MAC may never move"}
+  - {name: Reserved, bits: 8, value: 0}
+  - {name: Sequence Number, bits: 32, value: 1, highlight: true, about: "the higher number wins; the RFC requires handling wraparound"}
+```
+
+The bytes are `06 00 00 00 00 00 00 01`. RFC 7432 §15 sets the rules for the number. A leaf that advertises a MAC for the first time sends **no** MAC Mobility community at all, and a route without one counts as sequence `0`. A leaf that sees on a local port a MAC it had learned through EVPN from a different Ethernet segment advertises it with the received sequence number plus one: here `leaf1`'s route had no community, so `leaf2` sends `1`, and a move back would carry `2`. Every leaf keeps the route with the highest number, and the leaf with the older one withdraws it.
+
+The sticky bit is for MACs an operator configures as static, which must never move. Such a MAC is advertised with the flag set and sequence `0`, and a leaf that has received that route and later learns the same MAC on a local port must alert the operator (RFC 7432 §15.2). The duplicate detection in the next paragraph exists because two hosts misconfigured with the same MAC would otherwise make leaves raise the sequence number back and forth without end.
+
 ```show
 title: MAC Mobility settles a live migration
 text: Simulated. A virtual machine on h1's server moves to the server behind leaf2, keeping its MAC.
@@ -87,7 +105,7 @@ simulate:
     tables: {"Best type 2 route for the VM's MAC": {del: [10.255.0.11]}}
 ```
 
-Two optional RFC 7432 extensions build directly on Route Type 2 in production fabrics. **ARP suppression** (RFC 7432 §10) uses the optional IP address inside Route Type 2 to populate a proxy-ARP cache on every remote leaf, allowing `leaf1` to answer `h1`'s ARP request for `h2` locally instead of flooding it via Route Type 3. **MAC duplication detection** (RFC 7432 §15.1) watches for a MAC oscillating across leaves faster than a threshold (for example, 5 moves in 180 seconds) and freezes it to protect the control plane from bridging loops or spoofing attacks.
+Two optional RFC 7432 extensions build directly on Route Type 2 in production fabrics. **ARP suppression** (RFC 7432 §10) uses the optional IP address inside Route Type 2 to populate a proxy-ARP cache on every remote leaf, allowing `leaf1` to answer `h1`'s ARP request for `h2` locally instead of flooding it via Route Type 3. **MAC duplication detection** (RFC 7432 §15.1) watches for a MAC oscillating across leaves faster than a threshold (the RFC's defaults are 5 moves within a 180-second timer, both configurable) and freezes it to protect the control plane from bridging loops or spoofing attacks.
 
 ```show
 title: ARP suppression answers locally
@@ -292,6 +310,7 @@ labctl check dc-evpn-vxlan-l2-route-type-2-forwarding
 ## Reference
 
 - [RFC 7432 §7.2 & §15](https://www.rfc-editor.org/rfc/rfc7432#section-7.2): EVPN Route Type 2 (MAC/IP Advertisement) and MAC mobility / duplication detection
+- [RFC 7432 §7.7, §15–15.2](https://www.rfc-editor.org/rfc/rfc7432#section-7.7): MAC Mobility extended community layout (type 0x06, sub-type 0x00, sticky flag), sequence-number rules, duplicate detection defaults M = 180 s and N = 5, sticky MACs (Concepts)
 - [RFC 8365 §5.1.3](https://www.rfc-editor.org/rfc/rfc8365#section-5.1.3): VNI encoding in EVPN Route Type 2 for VXLAN
 - [Nokia SR Linux 25.10 EVPN Configuration Guide](https://documentation.nokia.com/srlinux/): `bridge-table mac-table` and EVPN Route Type 2 inspection
 - [RFC 7432 §10](https://www.rfc-editor.org/rfc/rfc7432#section-10): BGP MPLS-Based Ethernet VPN

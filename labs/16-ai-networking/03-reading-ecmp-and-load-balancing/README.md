@@ -180,6 +180,94 @@ choices:
     why: "Hashing never falls back; it just gives the same answer for identical inputs."
 ```
 
+### Choosing the hash fields on Linux
+
+On a Linux router, including the leaves in this module's lab, one sysctl per address family picks
+the fields: `net.ipv4.fib_multipath_hash_policy` and `net.ipv6.fib_multipath_hash_policy`
+(kernel documentation, ip-sysctl). Both have four settings:
+
+- **0, Layer 3** (the default): source and destination address. For IPv6 the flow label is added,
+  so an IPv6 sender that sets a different flow label per connection gets spread even at policy 0.
+- **1, Layer 4**: the standard 5-tuple. This is what the lab switches to.
+- **2, Layer 3 or inner Layer 3**: for tunnelled traffic, the addresses of the packet inside the
+  tunnel, so many tunnelled flows between the same two tunnel end points can still spread.
+- **3, custom**: the fields come from a bitmask, `fib_multipath_hash_fields`. Source address is
+  `0x0001`, destination `0x0002`, protocol `0x0004`, source port `0x0010`, destination port
+  `0x0020`, and further bits pick the inner packet's fields. The 5-tuple is therefore `0x0037`.
+  The default mask, `0x0007`, is the two addresses and the protocol.
+
+The policy only chooses the inputs. The other input is a **seed**, `fib_multipath_hash_seed`. Left
+at 0, each kernel uses its own randomly generated seed, which is why the lab warns that your run
+will spread the twelve flows differently, and why two Linux routers don't polarize by default. The
+kernel documentation adds that the hashing algorithm itself is unspecified, so the same seed may
+give a different distribution on another kernel version.
+
+## When a spine fails: how many flows move
+
+ECMP has a second job besides spreading flows: absorbing a failure. When `spine3` goes down, the
+flows that were on it must move, and ideally nothing else should. How many others move depends on
+how the router maps a hash value to a next hop, the three methods in the fold above.
+
+Work it through for a leaf with four uplinks using **hash-threshold**, the method Linux uses for
+an ordinary multipath route (RFC 2992). Picture the hash space as a line from 0 to 1, cut into
+four equal slices: `spine1` gets 0 to ¼, `spine2` ¼ to ½, `spine3` ½ to ¾, `spine4` ¾ to 1. When
+`spine3` fails, the line is cut again into three slices of ⅓ each: `spine1` 0 to ⅓, `spine2` ⅓ to
+⅔, `spine4` ⅔ to 1. The quarter that was on `spine3` must move. But flows between ¼ and ⅓, which
+were on `spine2`, now land on `spine1`: they move too, even though `spine2` is fine. That is
+1/12 of all flows disturbed for no reason, and ⅓ moved in all, inside the ¼ to ½ bound RFC 2992
+§2.2 gives. With modulo-N, three flows in four would have moved.
+
+A **resilient next-hop group** (Linux kernel documentation, "Resilient Next-hop Groups") removes the
+collateral moves. It puts a table of **buckets** between the hash and the next hops: the hash picks
+a bucket, and the bucket names a next hop. Because buckets can be assigned to next hops in any
+order, a failed next hop's buckets are handed to the survivors and every other bucket stays where
+it was. Only the flows that were on `spine3` move.
+
+```show
+title: Hash-threshold and resilient buckets when spine3 fails
+text: Step through a leaf with four uplinks losing spine3, first with hash-threshold slices, then with eight resilient buckets.
+simplifies: Eight buckets are far fewer than a real group uses (the kernel documentation calls 8 unusually low); the hash line is shown as fractions.
+stage:
+  nodes:
+    leaf1: {at: [250, 230], label: leaf1}
+    spine1: {at: [40, 40]}
+    spine2: {at: [180, 40]}
+    spine3: {at: [320, 40]}
+    spine4: {at: [460, 40]}
+  links: [leaf1-spine1, leaf1-spine2, leaf1-spine3, leaf1-spine4]
+tables:
+  "leaf1: hash-threshold slices":
+    columns: [hash range, next hop]
+    rows:
+      - ["0 – 1/4", spine1]
+      - ["1/4 – 1/2", spine2]
+      - ["1/2 – 3/4", spine3]
+      - ["3/4 – 1", spine4]
+  "leaf1: resilient buckets":
+    columns: [bucket, next hop]
+    rows:
+      - ["0, 1", spine1]
+      - ["2, 3", spine2]
+      - ["4, 5", spine3]
+      - ["6, 7", spine4]
+simulate:
+  - caption: spine3 fails. Both methods must move the flows that were on it, a quarter of the hash space.
+    links: {leaf1:spine3: down}
+  - caption: "Hash-threshold recuts the line into three equal slices. Flows between 1/4 and 1/3 were on spine2 and now go to spine1: they move although spine2 never failed. A third of all flows moved."
+    tables: {"leaf1: hash-threshold slices": {del: ["1/4 – 1/2", "1/2 – 3/4", "3/4 – 1"], set: [["0 – 1/4", spine1], ["1/4 – 1/3", "spine1 (moved)"], ["1/3 – 2/3", spine2], ["2/3 – 1", spine4]]}}
+    ports: {leaf1:spine2: {text: lost 1/12, tone: warn}}
+  - caption: Resilient buckets hand only spine3's two buckets to the survivors. Every other bucket keeps its next hop, so only the quarter that was on spine3 moves.
+    tables: {"leaf1: resilient buckets": {del: ["4, 5"], set: [["4", "spine1 (was spine3)"], ["5", "spine2 (was spine3)"]]}}
+    ports: {leaf1:spine2: {text: kept its flows, tone: ok}}
+```
+
+The kernel documentation explains why this matters beyond tidiness. If the group load-balances
+across servers, a flow that moves arrives at a server that doesn't know it, and its TCP connection
+can be reset. If the group spreads paths to one destination, moved flows can be reordered. A
+resilient group also has timers that decide when a busy bucket may be moved: a bucket counts as
+**idle** after `idle_timer` seconds without traffic, and only idle buckets are migrated to rebalance,
+unless the table has been out of balance for longer than `unbalanced_timer`.
+
 ## The elephant-flow collision problem
 
 In a web data center, a leaf switch carries tens of thousands of tiny, short-lived **mice flows**. By the law of large numbers, randomly hashing 10,000 flows across four uplinks puts roughly 2,500 on each link — near-perfect balance.
@@ -430,6 +518,24 @@ six to one spine and one to another. That is the elephant-flow problem in miniat
 flows, a fair hash still produces an unfair split. The exact counts change with the kernel's hash
 seed, so your run will differ.
 
+<details class="deeper"><summary>Going deeper: how many equal paths BGP hands to the forwarding table</summary>
+
+Hashing can only spread flows over the paths that reach the FIB, and with BGP two separate limits
+decide that. The first is which paths count as equal: FRR, without
+`bgp bestpath as-path multipath-relax`, treats eBGP paths as candidates for multipath only if they
+came from neighbours in the same AS, or if their entire AS_PATH matches; with it, paths of equal
+AS_PATH length are enough. In a fabric where every spine has its own Autonomous System Number
+(ASN), that knob decides whether `leaf1` sees one path or four (RFC 7938 §6.2 describes the same
+issue).
+
+The second is how many of the equal paths are installed: FRR's `maximum-paths (1-128)` for eBGP and
+`maximum-paths ibgp (1-128)` for iBGP, which can also be set per address family. FRR's
+documentation notes that the build or the `ecmp` setting can lower the 128. Check both limits
+before blaming the hash: an uplink that never appears in `ip route show` can't carry traffic, however
+good the hash.
+
+</details>
+
 ## What goes wrong and how you'd see it
 
 - **L3-only hashing left enabled:** Parallel streams between the same pair of GPU IPs all hit a single spine uplink. Route-lookup probes with varying TCP source ports all return the exact same `via` nexthop, and one spine uplink counter climbs while the others stay at zero.
@@ -499,3 +605,6 @@ choices:
 - [Alizadeh et al., "CONGA: Distributed Congestion-Aware Load Balancing for Datacenters", SIGCOMM 2014](https://people.csail.mit.edu/alizadeh/papers/conga-sigcomm14.pdf) §2.6: flowlets, the gap rule, 500 µs measurements (flowlets and DLB)
 - [Hoefler et al., "Ultra Ethernet's Design Principles and Architectural Innovations", 2025](https://arxiv.org/html/2508.08906v1) §1, §2.1, §3.2: RoCE's need for in-order lossless delivery, entropy values and packet spraying, unordered delivery, SACK bitmap (packet spraying)
 - [FRR BGP documentation, Route Selection](https://docs.frrouting.org/en/latest/bgp.html): without multipath-relax the entire AS_PATH must match (what goes wrong)
+- [Linux kernel, Documentation/networking/ip-sysctl.rst](https://docs.kernel.org/networking/ip-sysctl.html): `fib_multipath_hash_policy` 0–3 for IPv4 and IPv6 (IPv6 policy 0 adds the flow label), `fib_multipath_hash_fields` bits and default `0x0007`, `fib_multipath_hash_seed` (0 = random; algorithm unspecified) (choosing the hash fields)
+- [Linux kernel, Documentation/networking/nexthop-group-resilient.rst](https://docs.kernel.org/networking/nexthop-group-resilient.html): legacy groups use hash-threshold; buckets, idle and unbalanced timers; TCP resets and reordering when flows move (when a spine fails)
+- [FRR 10.4 BGP documentation](https://docs.frrouting.org/en/stable-10.4/bgp.html): `bgp bestpath as-path multipath-relax`, `maximum-paths (1-128)` and `maximum-paths ibgp` (how many equal paths fold)

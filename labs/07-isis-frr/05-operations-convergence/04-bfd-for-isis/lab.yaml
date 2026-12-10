@@ -19,3 +19,64 @@ checks:
     jq: '[.[] | select(.status=="up" and .interface=="eth2" and ."transmit-interval"==300 and ."detect-multiplier"==3)] | length'
     equals: 1
     hint: Check `show bfd peers` on r1, and `isis bfd profile isis-fast` under interface eth2.
+
+views:
+  - runs:
+      workload: convergence
+      protocol: isis
+      note: "For the Explore part, after Task 1: each run sets BFD on the south path and the north path's role from these settings, then breaks r3–r4 while h1 pings h2. Reset puts back the series' design: BFD on, r2 drained with the overload bit."
+      measured_on: "h1's probe to h2 (100 pings a second), the recorder's captures on every link, and every router's FRR logs, SPF counters and routes"
+      probe: {node: h1, dst: 192.168.2.10}
+      seconds: 45
+      settle: 8
+      levers:
+        - id: fault
+          kind: fault
+          label: Failure
+          default: silent
+          tip: "What breaks a second into the run. A silent failure keeps both interfaces up, as a failed switch or optical box between r3 and r4 would."
+          choices:
+            - {value: silent, label: "r3–r4 goes silent (carrier stays up)", fault: silent, link: "r4:eth2"}
+            - {value: cut, label: "Pull the r3–r4 cable", fault: cut, link: "r4:eth2"}
+        - id: bfd
+          label: BFD on r1–r3–r4
+          role: bfd
+          default: "on"
+          tip: "Task 1: IS-IS registers its neighbours with BFD (profile isis-fast, 300 ms × 3) on r1 eth2, r3 eth1 and eth2, and r4 eth2"
+          choices:
+            - value: "on"
+              label: "On"
+              cmd:
+                r1: ["configure terminal", "bfd", " profile isis-fast", "  detect-multiplier 3", "  transmit-interval 300", "  receive-interval 300", " exit", "exit", "interface eth2", " isis bfd", " isis bfd profile isis-fast", "end"]
+                r3: ["configure terminal", "bfd", " profile isis-fast", "  detect-multiplier 3", "  transmit-interval 300", "  receive-interval 300", " exit", "exit", "interface eth1", " isis bfd", " isis bfd profile isis-fast", "exit", "interface eth2", " isis bfd", " isis bfd profile isis-fast", "end"]
+                r4: ["configure terminal", "bfd", " profile isis-fast", "  detect-multiplier 3", "  transmit-interval 300", "  receive-interval 300", " exit", "exit", "interface eth2", " isis bfd", " isis bfd profile isis-fast", "end"]
+            - value: "off"
+              label: "Off"
+              cmd:
+                r1: ["configure terminal", "interface eth2", " no isis bfd profile isis-fast", " no isis bfd", "end"]
+                r3: ["configure terminal", "interface eth1", " no isis bfd profile isis-fast", " no isis bfd", "exit", "interface eth2", " no isis bfd profile isis-fast", " no isis bfd", "end"]
+                r4: ["configure terminal", "interface eth2", " no isis bfd profile isis-fast", " no isis bfd", "end"]
+        - id: north
+          label: North path r1–r2–r4
+          role: drain
+          default: "on"
+          tip: "Lab 1 drained r2 with the overload bit: the others never use it for transit, so the north path is no backup for the south one. Backup clears the bit and raises the north metric to 50 on r1 and r4, so the south path (40) stays the one in use and the north one (60) is ready behind it."
+          choices:
+            - value: "on"
+              label: "Drained (r2's overload bit, Lab 1)"
+              cmd:
+                r1: ["configure terminal", "interface eth1", " no isis metric", "end"]
+                r2: ["configure terminal", "router isis core", " set-overload-bit", "end"]
+                r4: ["configure terminal", "interface eth1", " no isis metric", "end"]
+            - value: backup
+              label: "Backup (overload bit cleared, metric 50)"
+              cmd:
+                r1: ["configure terminal", "interface eth1", " isis metric 50", "end"]
+                r2: ["configure terminal", "router isis core", " no set-overload-bit", "end"]
+                r4: ["configure terminal", "interface eth1", " isis metric 50", "end"]
+            - value: "off"
+              label: "Primary (overload bit cleared, metric 10)"
+              cmd:
+                r1: ["configure terminal", "interface eth1", " no isis metric", "end"]
+                r2: ["configure terminal", "router isis core", " no set-overload-bit", "end"]
+                r4: ["configure terminal", "interface eth1", " no isis metric", "end"]

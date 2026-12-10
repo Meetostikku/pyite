@@ -192,7 +192,7 @@ of TLVs (ISO/IEC 10589 §9.7, RFC 1195 §5):
 | Holding Time | 2 bytes | how long `r3` should wait for the next Hello |
 | PDU Length | 2 bytes | the whole PDU, padding included |
 | Local Circuit ID | 1 byte | the old 8-bit link number |
-| TLV 1, Area Addresses | 2 + 3 bytes | `49.0001` |
+| TLV 1, Area Addresses | 2 + 4 bytes | `49.0001`: a 1-byte address length (`3`), then the 3-byte area |
 | TLV 129, Protocols Supported | 2 + 1 byte | `0xcc`: "I route IPv4" (`0x8e` adds IPv6) |
 | TLV 132, IP Interface Address | 2 + 4 bytes | `10.0.2.0`, the address `r3` will use as next hop |
 | TLV 240, three-way adjacency | 2 + 5 or 15 bytes | state, circuit IDs, the neighbor once heard |
@@ -235,11 +235,11 @@ simulate:
     send:
       - {from: r1, to: r3, label: "CSNP: r1.00-00", color: "#2b8a3e", pdu: {proto: IS-IS L2 CSNP, Source ID: 0000.0000.0001, LSP entries: r1.00-00}}
       - {from: r3, to: r1, label: "CSNP: r3.00-00", color: "#2b8a3e", pdu: {proto: IS-IS L2 CSNP, Source ID: 0000.0000.0003, LSP entries: r3.00-00}}
-  - caption: Each finds an LSP it lacks and gets it. r1 sends r1.00-00 and r3 sends r3.00-00.
+  - caption: Each finds an LSP it lacks and gets it. r1 sends r1.00-00 and r3 sends r3.00-00, both sequence 1. Each was built before the adjacency came up, so it lists the router's prefixes but no neighbor yet.
     send:
-      - {from: r1, to: r3, label: "LSP r1.00-00", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r1.00-00, Hostname: r1, Neighbor: r3}}
-      - {from: r3, to: r1, label: "LSP r3.00-00", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r3.00-00, Hostname: r3, Neighbor: r1}}
-  - caption: Each acknowledges the LSP it received with a PSNP. Both LSDBs now hold r1.00-00 and r3.00-00, and each router runs SPF.
+      - {from: r1, to: r3, label: "LSP r1.00-00 seq 1", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r1.00-00, Sequence: "0x00000001", Hostname: r1, Neighbor: none yet}}
+      - {from: r3, to: r1, label: "LSP r3.00-00 seq 1", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r3.00-00, Sequence: "0x00000001", Hostname: r3, Neighbor: none yet}}
+  - caption: Each acknowledges the LSP it received with a PSNP. Both LSDBs now hold r1.00-00 and r3.00-00, but SPF can't use r3's prefixes yet, because neither LSP names the other router as a neighbor. About 30 s after you configured IS-IS, each router rebuilds its LSP (sequence 2) with r3 or r1 in TLV 22, floods it, and SPF installs the routes.
     send:
       - {from: r3, to: r1, label: "PSNP ack r1.00-00", color: "#1c7ed6", pdu: {proto: IS-IS L2 PSNP, Source ID: 0000.0000.0003, Acks: r1.00-00}}
       - {from: r1, to: r3, label: "PSNP ack r3.00-00", color: "#1c7ed6", pdu: {proto: IS-IS L2 PSNP, Source ID: 0000.0000.0001, Acks: r3.00-00}}
@@ -371,7 +371,7 @@ ios-xe:
     interface GigabitEthernet1
      ip router isis core
      isis network point-to-point
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/configuration/xe-16/isis-xe-16-book.html
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irs-ovrvw-cf.html
 eos:
   cmd: |
     router isis core
@@ -418,7 +418,7 @@ show ip route isis
 ```vendors
 ios-xe:
   cmd: show isis neighbors
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-book/irs_s1.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-cr-book/irs-l1.html
 eos:
   cmd: show isis neighbors
   doc: https://www.arista.com/en/um-eos/eos-is-is
@@ -446,7 +446,9 @@ How to read each column in `show isis neighbor`:
 
 `show isis neighbor detail` adds what the Hello carried: the neighbor's area (`49.0001`), its interface IPv4 address from TLV 132 (`10.0.2.1`, which becomes the next hop for every route through `r3`), and `Adjacency flaps`, which counts how often this adjacency has come up. A number that keeps rising means the link is flapping.
 
-In `show ip route isis`, `I` marks an IS-IS route, `>` the selected route and `*` the one installed in the kernel. `[115/20]` is the Administrative Distance (AD) FRR gives IS-IS (`115`) and the total IS-IS metric (`20`). If `show ip route isis` is still empty, wait a few seconds and run it again: FRR waits briefly before it rebuilds its LSP and reruns Shortest Path First (SPF). The `10.0.2.0/31` entry is `inactive` because the connected route to the same link wins.
+In `show ip route isis`, `I` marks an IS-IS route, `>` the selected route and `*` the one installed in the kernel. `[115/20]` is the Administrative Distance (AD) FRR gives IS-IS (`115`) and the total IS-IS metric (`20`). The `10.0.2.0/31` entry is `inactive` because the connected route to the same link wins.
+
+If `show ip route isis` is still empty, wait and run it again: the routes take about 30 seconds. Each router's first LSP (sequence `1`) was built before the adjacency came up, so it names no neighbor, and Shortest Path First (SPF) can't reach anything through it. FRR rebuilds an LSP at most once per `lsp-gen-interval`, 30 seconds by default, so the version that lists the neighbor (sequence `2`) follows about 30 seconds after you configured IS-IS. When we measured it in this lab, the adjacency was `Up` 3 seconds after the configuration and the routes appeared 30 to 32 seconds after it.
 
 Open **Capture** on `r1–r3` with the **IS-IS** preset and click a `P2P HELLO`: you will see destination MAC `09:00:2b:00:00:05`, no IP header, TLV 240 reporting `Adjacency State: Up (0)`, and a run of `Padding TLV #8` blocks that fill the frame to the 1500-byte link Maximum Transmission Unit (MTU) (the next lab explains why).
 
@@ -522,3 +524,5 @@ Then continue with **Next lab ▶**.
 - [ISO/IEC 10589:2002](https://standards.iso.org/ittf/PubliclyAvailableStandards/c030932_ISO_IEC_10589_2002(E).zip) §9.7: the point-to-point Hello and its fixed header
 - [RFC 5309 §4.1](https://www.rfc-editor.org/rfc/rfc5309#section-4.1): AllISs as the destination MAC address on point-to-point Ethernet
 - [FRR isisd source, isis_pdu.c](https://github.com/FRRouting/frr/blob/master/isisd/isis_pdu.c): a Hello carrying the router's own System ID is discarded and logged (`Received IIH with own sysid`)
+- [FRR isisd source, isis_constants.h and isis_lsp.c](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_constants.h): `DEFAULT_MIN_LSP_GEN_INTERVAL 30`, and `_lsp_regenerate_schedule()` waiting out that interval since the last generation
+- Live output from this lab (FRR 10.4.1, Dec 2026): a capture on `r1:eth2` during Tasks 1 and 2 (TLV 1 `length: 4`, sequence-1 LSPs without TLV 22) and `show isis neighbor` / `show ip route isis` polled every 2 s

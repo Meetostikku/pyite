@@ -126,7 +126,8 @@ def cmd_start(a):
             print(f"stopping running lab {other} (--exclusive)")
             _stop_running(other)
     elif others:
-        make_room(lab, others)
+        make_room(lab, others, "stop" if getattr(a, "stop_others", False)
+                  else "keep" if getattr(a, "keep_others", False) or getattr(a, "keep", False) else None)
     if lab.series and core.topo_up(lab):
         print(f"series {lab.series['id']} is up: moving to lab {lab.series['step']} ...")
     else:
@@ -160,9 +161,12 @@ def _mem_free_mb() -> int | None:
         return None
 
 
-def make_room(lab, others: set[str]) -> list[str]:
-    """Other labs keep running (Gitea #251). Only when the VM hasn't the memory for this lab are some of
-    them stopped, the largest first, until it fits; each is named, with the reason. Returns their names."""
+def make_room(lab, others: set[str], choice: str | None = None) -> list[str]:
+    """Other labs keep running (Gitea #251). When the VM hasn't the memory for this lab, labctl names the
+    running labs it would stop (largest first, until the estimate fits) and stops them only with approval
+    (#501): choice "stop" (--stop-others) stops exactly those; "keep" (--keep-others) starts alongside them,
+    at the risk of a slow or failed start; with neither, it asks on a terminal and otherwise refuses.
+    Returns the names of the labs it stopped."""
     from . import resources
     free = _mem_free_mb()
     if free is None or core.topo_up(lab):   # a series moving on deploys nothing new
@@ -177,16 +181,35 @@ def make_room(lab, others: set[str]) -> list[str]:
             return resources.estimate_mb(core.find_lab(core.unscoped(name)), fp)
         except LabError:
             return 0
-    stopped = []
+    plan, est = [], free
     for other in sorted(others, key=lambda n: (-size(n), n)):
-        print(f"stopping running lab {other}: {lab.id} needs about {need} MB (+{SPARE_MB} MB spare) and the VM "
-              f"has {free} MB free (start it again later with: labctl start {other})")
+        if need + SPARE_MB <= est:
+            break
+        plan.append(other)
+        est += size(other)
+    print(f"{lab.id} needs about {need} MB (+{SPARE_MB} MB spare) and the VM has {free} MB free. "
+          f"To make room, labctl would stop: " + ", ".join(f"{n} (~{size(n)} MB)" for n in plan))
+    if choice is None:
+        if not sys.stdin.isatty():
+            raise LabError("not started: other labs would have to stop, and none is stopped without approval. "
+                           "Run again with --stop-others to stop them, or --keep-others to start alongside them "
+                           "at the risk of a slow or failed start.")
+        ans = input("[s] stop them and start, [k] keep them and start anyway (may be slow or fail), "
+                    "[c] cancel (default): ").strip().lower()
+        choice = {"s": "stop", "k": "keep"}.get(ans[:1])
+        if choice is None:
+            raise LabError("not started (cancelled); nothing was stopped")
+    if choice == "keep":
+        print(f"warning: starting {lab.id} alongside the running labs: with {free} MB free for about {need} MB "
+              f"it may start slowly or fail")
+        return []
+    stopped = []
+    for other in plan:
+        print(f"stopping running lab {other} (approved; start it again later with: labctl start {other})")
         _stop_running(other)
         stopped.append(other)
-        free = _mem_free_mb() or 0
-        if need + SPARE_MB <= free:
-            break
-    else:
+    free = _mem_free_mb() or 0
+    if need + SPARE_MB > free:
         print(f"warning: the VM still has only {free} MB free for {lab.id} (about {need} MB): it may start slowly or fail")
     return stopped
 
@@ -443,14 +466,20 @@ def build_parser():
     s = sub.add_parser("validate", help="lint lab files"); s.add_argument("labs", nargs="*"); s.set_defaults(fn=cmd_validate)
     s = sub.add_parser("render", help="print the generated containerlab topology"); s.add_argument("lab"); s.set_defaults(fn=cmd_render)
 
-    s = sub.add_parser("start", help="deploy a lab (other running labs keep running unless memory is short)",
-                       description="Deploy a lab. Other running labs keep running; when the VM hasn't the memory "
-                                   "for this one, labctl stops some of them (largest first) and names each.")
+    s = sub.add_parser("start", help="deploy a lab (other running labs keep running; none is stopped without approval)",
+                       description="Deploy a lab. Other running labs keep running. When the VM hasn't the memory "
+                                   "for this one, labctl names the labs it would stop (largest first) and asks; "
+                                   "--stop-others approves stopping them, --keep-others starts alongside them at "
+                                   "the risk of a slow or failed start. Without a terminal and without either, it "
+                                   "refuses.")
     s.add_argument("lab"); s.add_argument("--solved", action="store_true", help="also apply the solution")
     s.add_argument("--at", type=int, help="for a series: start at lab N (earlier labs' solutions applied)")
     s.add_argument("--exclusive", action="store_true", help="stop every other running lab first")
-    s.add_argument("--keep", action="store_true",
-                   help="accepted for older scripts; does nothing (other labs are kept by default)")
+    s.add_argument("--stop-others", action="store_true",
+                   help="if memory is short, stop the labs labctl names (largest first) without asking")
+    s.add_argument("--keep-others", action="store_true",
+                   help="if memory is short, start anyway alongside the other labs (may be slow or fail)")
+    s.add_argument("--keep", action="store_true", help="same as --keep-others (older scripts)")
     s.set_defaults(fn=cmd_start)
     s = sub.add_parser("next", help="move a running series on to its next lab (no redeploy)")
     s.add_argument("series", nargs="?"); s.set_defaults(fn=cmd_next)

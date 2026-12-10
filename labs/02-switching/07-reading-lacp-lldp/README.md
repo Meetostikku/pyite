@@ -727,7 +727,7 @@ new LLDP frame from that port.
 ## Reference
 
 - [Linux bonding documentation](https://docs.kernel.org/networking/bonding.html): `ad_actor_sys_prio` default 65535, `actor_port_prio` default 255, `xmit_hash_policy` formulas (System ID table; Going deeper: hash details)
-- [Cisco: Troubleshoot EtherChannels on Catalyst 9000 Switches](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-2950-series-switches/24042-158.html): LACP system and port priority 32768 in Cisco output (System ID table)
+- [Cisco: Troubleshoot EtherChannels on Catalyst 9000 Switches](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-9300-series-switches/220367-troubleshoot-etherchannels-on-catalyst-9.html): LACP system and port priority 32768 in Cisco output (System ID table)
 - [Cisco Catalyst 2950 command reference, `lacp system-priority`](https://manualslib.com/manual/1203180/Cisco-Catalyst-2950.html?page=194): default 32768; with equal priorities the system MAC decides which switch is in control (Going deeper: which ports become active)
 - [Linux kernel `drivers/net/bonding/bond_3ad.c`](https://github.com/torvalds/linux/blob/master/drivers/net/bonding/bond_3ad.c): 1 s / 30 s LACPDU periods, three-period timeouts, operational key from speed and duplex (Fast failover; Going deeper)
 - [Extreme Networks ExtremeXOS: Resilient Hashing](https://documentation.extremenetworks.com/exos_30.6/GUID-430BF50A-3EBB-49FF-B0E2-31628164C118.shtml): only the failed link's flows are redistributed (Going deeper: hash details)

@@ -238,6 +238,29 @@ timers; `sw1` itself keeps ARP entries for 4 hours by default. First-hop redunda
 further and keep a *virtual* MAC that moves with the gateway address, so hosts never see a new MAC
 at all.
 
+**The timers a Linux host walks through.** A Linux neighbour entry moves through the states that
+`ip neigh` prints. With the defaults in arp(7), the worst case for a host that keeps sending to a
+gateway whose MAC has gone is a few seconds after the entry goes stale:
+
+```mermaid
+stateDiagram-v2
+  [*] --> INCOMPLETE: first packet, broadcast ARP request
+  INCOMPLETE --> REACHABLE: reply
+  INCOMPLETE --> FAILED: mcast_solicit (3) requests, 1 s apart, unanswered
+  REACHABLE --> STALE: no confirmation for 15 to 45 s
+  STALE --> DELAY: a packet is sent to it
+  DELAY --> REACHABLE: confirmed within delay_first_probe_time (5 s)
+  DELAY --> PROBE: no confirmation after 5 s
+  PROBE --> REACHABLE: reply to a unicast probe
+  PROBE --> FAILED: ucast_solicit (3) unicast probes, 1 s apart, unanswered
+```
+
+`REACHABLE` lasts a random time between half and one and a half times `base_reachable_time`
+(30 s), and positive feedback, an ARP reply or confirmation from a higher-level protocol, extends
+it. After `FAILED`,
+the next packet starts a fresh broadcast request, and that is the one the new gateway answers. The
+unicast probes in `PROBE` go to the old MAC, which is why they can't find the new one.
+
 **Why the IRB MAC isn't `02:00:00:00:01:01`.** That MAC belonged to `r1`'s card. The gateway is
 now `sw1`'s `irb0`, which has a MAC of its own, so `pc1` has to learn a new one. Data-centre fabrics set
 the *same* IRB MAC and IP on every switch (an **anycast gateway**), so a virtual machine can move to
@@ -352,6 +375,8 @@ labctl check switching-inter-vlan-routing-irb
 
 ## Reference
 
+- [arp(7)](https://man7.org/linux/man-pages/man7/arp.7.html): `base_reachable_time` 30 s (valid for a random 1/2 to 3/2 of it), `delay_first_probe_time` 5 s, `ucast_solicit` and `mcast_solicit` 3, `retrans_time` 1 s (Going deeper: moving a gateway)
+- [ip-neighbour(8)](https://man7.org/linux/man-pages/man8/ip-neighbour.8.html): the neighbour states reachable, stale, delay, probe, incomplete, failed (Going deeper: moving a gateway)
 - [Nokia SR Linux: IRB interfaces](https://documentation.nokia.com/srlinux/25-10/books/interfaces/irb-interfaces-1.html):
   `irb0` subinterfaces in a mac-vrf and a routed network instance
 - [RFC 1812 §5.3.1](https://www.rfc-editor.org/rfc/rfc1812#section-5.3.1): what a router does to

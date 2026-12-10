@@ -110,8 +110,9 @@ The home page (click **PYITE** in the header, or **⌂ Home** in the Labs menu) 
 
 - **Tiles** across the top:
   - **Course**: how much of the course you've done, counted in tasks passed. Each lab counts its
-    tasks, and a reading lesson counts once read. Tasks you passed with the reference solution
-    applied (*assisted*) are counted too, and shown as the lighter part of the bar.
+    tasks, and a reading lesson counts once you press **Mark as read** (opening it isn't enough).
+    Tasks you passed with the reference solution applied (*assisted*) are counted too, and shown as
+    the lighter part of the bar.
   - **Labs done**: labs and reading lessons finished, in the lab versions you're using.
   - **Lab time**: how long your labs ran after you started them, and how long you were *active*
     (a lab's page in front of you and in use).
@@ -232,6 +233,10 @@ SR Linux also has an **FRR version**, marked with an **FRR version** tag next to
 The choice is kept per learner, and an FRR version shares its progress with its original: finish one
 and both count as done. If PYITE was installed without SR Linux
 ([INSTALL.md](INSTALL.md#frr-only-sizes-and-updates)), the UI is always FRR only and shows a 🔒.
+
+A link to the version this setting doesn't list opens the one it does. In *Mixed*, a link to an FRR
+version opens its SR Linux original, and a note at the top of the workbook says so, with a link to the
+FRR version if you want that one instead (✕ hides the note). *FRR only* works the same way round.
 
 ## Running a lab
 
@@ -842,8 +847,10 @@ Labs can run side by side. When you press **Start** while other labs are running
 - **Cancel**.
 
 If nothing else runs but the lab still won't fit, it says **Not enough memory**, with **Start
-anyway**. From the command line, `labctl start` keeps other labs running unless memory is short,
-when it stops some (largest first) and names each.
+anyway**. From the command line, `labctl start` keeps other labs running. When memory is short it names the
+labs it would stop (largest first) and asks: stop them and start, start anyway alongside them (it
+may be slow or fail), or cancel. It never stops a lab without that answer. In a script, pass
+`--stop-others` or `--keep-others`; without either, and without a terminal to ask on, it doesn't start.
 
 ## FAQ and fixing common problems
 

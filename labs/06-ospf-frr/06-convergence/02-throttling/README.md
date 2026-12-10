@@ -2,7 +2,7 @@
 
 ## Scenario
 
-In the last lab you bound Bidirectional Forwarding Detection (BFD) to Open Shortest Path First (OSPF) on the north path so link cuts are detected quickly. Yet fast detection is wasted if routers still sit on legacy 1–5 second **Link-State Advertisement (LSA)** origination and **Shortest Path First (SPF)** scheduling delays. In this lab you tune three-stage exponential SPF throttling and LSA pacing on all four FRRouting (FRR) routers.
+In the last lab you bound Bidirectional Forwarding Detection (BFD) to Open Shortest Path First (OSPF) on the north path so link cuts are detected quickly. Detection is only the first step: each router must then send a new **Link-State Advertisement (LSA)** and run **Shortest Path First (SPF)**. OSPF's original timers held a changed LSA for seconds. FRRouting (FRR) 10.4 starts at the other extreme: its first SPF runs with no wait at all. In this lab you set SPF throttling and LSA pacing on all four FRR routers, then measure what the waits cost on a single cut and what they buy when changes keep coming.
 
 | Node | Platform | Default SPF delay / LSA minimum interval | Target Timers |
 |------|----------|------------------------------------------|---------------|
@@ -12,9 +12,9 @@ In the last lab you bound Bidirectional Forwarding Detection (BFD) to Open Short
 
 In `ospf-convergence-bfd-frr` you shrank failure detection from `40 s` down to under a second; for the full five-stage convergence budget, read `ospf-reading-convergence-and-operations`. This lab tunes stages 2 and 4 — **LSA origination**, **LSA arrival**, and **SPF scheduling** — using **throttle timers**.
 
-### Why legacy RFC 2328 timers bottleneck failover
+### What RFC 2328's timers did, and what FRR does today
 
-Fast detection is only step one of convergence: **detection + LSA origination + flooding + SPF calculation + Forwarding Information Base (FIB) update**. Legacy Request for Comments (RFC) 2328 Appendix B defaults (`MinLSInterval = 5000 ms`, `MinLSArrival = 1000 ms`) were written in the 1990s for slow Central Processing Units (CPUs); today they force routers to sit idle for seconds before re-originating a changed LSA or accepting a rapid update.
+Fast detection is only step one of convergence: **detection + LSA origination + flooding + SPF calculation + Forwarding Information Base (FIB) update**. Legacy Request for Comments (RFC) 2328 Appendix B defaults (`MinLSInterval = 5000 ms`, `MinLSArrival = 1000 ms`) were written in the 1990s for slow Central Processing Units (CPUs). Applied as written, they hold a changed LSA for up to 5 seconds and discard a second update that arrives within 1 second. FRR 10.4 doesn't work that way by default: its first SPF waits `0 ms` (the table above), and in this lab `r1` sent its changed Router-LSA as soon as the link went down (the step-through below).
 
 Setting every timer to `0 ms` is equally dangerous: a faulty optic flapping 50 times per second would flood nonstop LSAs and lock the CPU in back-to-back SPF runs. Modern OSPF solves both problems at once with **three-stage throttling**: a short wait for the first event, a longer one while events keep coming, and a cap. Many vendors grow the wait exponentially (`initial-wait`, `second-wait`, `max-wait`). FRR's `timers throttle spf <delay> <initial-hold> <max-hold>` grows it in equal steps instead (`ospf_spf_calculate_schedule()` in `ospfd/ospf_spf.c`):
 
@@ -326,6 +326,124 @@ choices:
     why: "min-arrival doesn't queue. The early copy is simply discarded."
   - text: "r1 accepts it, because min-arrival only applies to the same sequence number"
     why: "A repeat of the same sequence is a duplicate anyway. min-arrival limits newer copies of the same LSA."
+```
+
+## Explore: the waits, measured
+
+### Change one thing, run, compare
+
+The timers you set in Task 1 are easy to read and hard to feel. Open the **Viewer** and its **Experiments**
+tab: the strip on top has two levers.
+
+| Lever | What it sets | The commands it types |
+|---|---|---|
+| **Failure** | What breaks a second into the run: the `r1–r2` cable is pulled (both interfaces go down at once), or `r1–r2` goes silent (both stay up, and BFD from the last lab notices) | nothing: the run puts it in and repairs it |
+| **SPF and LSA waits** | Task 1's `50 / 200 / 5000 ms` on all four routers, or FRR's defaults (SPF at once, hold `50`, max `5000`; LSA interval `5000`, arrival `1000`) | under `router ospf`: `timers throttle spf 50 200 5000`, `timers throttle lsa all 50`, `timers lsa min-arrival 100`, or their `no` forms |
+
+**▶ Run** sets the levers, waits until the `r1–r2` adjacency is up, then `h1` pings `h2` about 100 times
+a second while the failure goes in. The run follows OSPF until traffic is back, then repairs the link.
+**Reset** puts back Task 1's design. The results are the same as in the last lab: four tiles (downtime,
+detected in, flooded to all, probes lost), a verdict with **Why**, and the event strip with its list,
+each event with where it was measured. **Pin this run** to compare the next one with it.
+
+```show
+title: The same cable pull, two sets of waits
+text: "Simulated, with the numbers of one measured run of each kind below. All four routers run FRR."
+start:
+  ports:
+    r1:eth3: {text: "SPF wait 50 ms", tone: info}
+tables:
+  "Runs":
+    columns: [waits, detected in, flooded to all, downtime]
+    rows:
+      - [50 / 200 / 5000 ms, "–", "–", "–"]
+      - [defaults, "–", "–", "–"]
+simulate:
+  - caption: h1's probe crosses the north path. Then the r1–r2 cable is pulled. Both interfaces go down, so r1 and r2 know at once (r1 logged it 4.6 ms later).
+    send:
+      - {path: [h1, r1, r2, r4, h2], label: "probe", color: "#e8590c"}
+    links: {r1:eth2: down}
+  - caption: r1 floods a new Router-LSA without the r1–r2 link, and r2 one without r1. Every router has r1's within 0.2 ms.
+    send:
+      - {from: r1, to: r3, label: "LSU r1", pdu: {proto: OSPF LS Update, LSA: Router-LSA 10.255.0.1, Adv Router: 10.255.0.1, Removed: r2 link}, tag: [LSA, Removed], color: "#1c7ed6"}
+      - {from: r3, to: r4, label: "LSU r1", pdu: {proto: OSPF LS Update, LSA: Router-LSA 10.255.0.1, Adv Router: 10.255.0.1, Removed: r2 link}, tag: [LSA, Removed], color: "#1c7ed6", at: 0.4}
+      - {from: r4, to: r2, label: "LSU r1", pdu: {proto: OSPF LS Update, LSA: Router-LSA 10.255.0.1, Adv Router: 10.255.0.1, Removed: r2 link}, tag: [LSA, Removed], color: "#1c7ed6", at: 0.8}
+    tables: {"Runs": {set: [[50 / 200 / 5000 ms, "4.6 ms", "0.2 ms", "…"]]}}
+  - caption: Task 1's waits. Each router holds its SPF for 50 ms, which gathers both new LSAs into one SPF run. Meanwhile h1's packets still go toward the dead link.
+    send:
+      - {path: [h1, r1], label: "probe", color: "#e8590c", drop: "no SPF yet"}
+  - caption: The SPF runs, the routes move to r3 at about 65 ms, and the probe's outage lasted 67 ms.
+    send:
+      - {path: [h1, r1, r3, r4, h2], label: "probe", color: "#2b8a3e"}
+    tables: {"Runs": {set: [[50 / 200 / 5000 ms, "4.6 ms", "0.2 ms", "67 ms"]]}}
+  - caption: The defaults. Detection and flooding are the same; FRR now runs SPF at once, once per new LSA, so twice. The routes move at about 15 ms and the outage lasts 23 ms.
+    ports: {r1:eth3: {text: "SPF at once", tone: ok}}
+    send:
+      - {path: [h1, r1, r3, r4, h2], label: "probe", color: "#2b8a3e"}
+    tables: {"Runs": {set: [[defaults, "4.6 ms", "0.3 ms", "23 ms"]]}}
+```
+
+**Predict:** after a cable pull, which part of the outage is detection, which is flooding, and which is
+waiting? Will Task 1's timers make this one failure faster or slower than FRR's defaults?
+
+1. **Reset**, then **▶ Run**: Task 1's waits on a cable pull. **Pin this run**.
+2. **SPF and LSA waits** Defaults, **▶ Run**.
+3. **Failure** r1–r2 goes silent, **SPF and LSA waits** 50 / 200 / 5000 ms, **▶ Run**.
+4. **SPF and LSA waits** Defaults, **▶ Run**.
+
+**Reset** when you're done, so the checks see the finished design.
+
+### What happened
+
+Each row below is several runs on the PYITE virtual machine (the last column says how many), given as
+the lowest and highest value measured. Yours will land somewhere near them, not on them.
+
+| Run | Levers | Detected in | Flooded to all | Downtime | Probes lost | Runs |
+|---|---|---|---|---|---|---|
+| 1 | Cable pulled, 50 / 200 / 5000 ms | 4.1–8.4 ms (interface down) | 0.2–0.4 ms | 67–82 ms | 5–6 | 4 |
+| 2 | Cable pulled, defaults | 4.6–9.3 ms (interface down) | 0.3–1.1 ms | 23–33 ms | 1–2 | 4 |
+| 3 | Silent, 50 / 200 / 5000 ms | 0.64–0.87 s (BFD) | 0.3–0.5 ms | 0.72–0.95 s | 54–72 | 3 |
+| 4 | Silent, defaults | 0.66–0.88 s (BFD) | 0.3–1.8 ms | 0.69–0.90 s | 51–68 | 3 |
+
+Runs 1 and 2 had the same detection and the same flood, a few milliseconds and about a millisecond or less. The
+difference was the wait, and here it goes the other way from what the timers' names suggest: Task 1 made
+this single failure about 50 ms *slower*. FRR's default first SPF delay is `0 ms`, so with the defaults
+the routes moved 15 to 27 ms after the pull. With Task 1's `50 ms` delay they moved at 65 to 76 ms.
+
+What the 50 ms bought is in the strip's SPF lane. With the defaults every router ran SPF twice, in every
+run: once for `r1`'s new Router-LSA and once for `r2`'s, about a millisecond apart. With Task 1's waits
+each router ran SPF once for both. On four routers that saves little; during a storm of changes, when the
+hold grows toward `5000 ms`, gathering news into fewer SPF runs is what keeps the routers' processors
+free. Both settings already back off, since FRR's default hold also grows to `5000 ms`.
+
+Runs 3 and 4: on a silent failure, BFD's 0.64 to 0.88 s of detection dwarf the waits (how long within
+that it takes depends on where in its 300 ms cycle the failure falls). From detection to traffic back
+took 73 to 81 ms with Task 1's waits and 19 to 23 ms with the defaults; the same 50 ms, now a small part
+of the whole. In one of the three silent runs with Task 1's waits, `r1` and `r2` noticed 88 ms apart, more
+than the 50 ms wait, so each router still ran SPF twice. Each stage matters only once the stages before it are fast.
+
+```quiz
+question: "Runs 1 and 2 (cable pulled) had the same detection and flood times. Why was run 1, with Task 1's waits, slower?"
+choices:
+  - text: "Task 1 makes every router wait 50 ms before its first SPF, where FRR's default is to run it at once"
+    correct: true
+    why: "The routes moved at 15 to 27 ms with the defaults and at 65 to 76 ms with Task 1's waits: the 50 ms delay."
+  - text: "The flood was slower with Task 1's LSA timers"
+    why: "The flood took about a millisecond or less in every run."
+  - text: "Detection was slower with Task 1's timers"
+    why: "Both settings detected the pulled cable in a few milliseconds, from the interface going down."
+```
+
+```quiz
+question: "Then what does Task 1's 50 ms delay buy?"
+choices:
+  - text: "The two new Router-LSAs from r1 and r2 are handled in one SPF run instead of two"
+    correct: true
+    why: "The strip's SPF lane shows one run per router with Task 1's waits and two with the defaults. In a storm of changes, fewer SPF runs keep the processor free."
+  - text: "A faster flood"
+    why: "SPF timers don't touch flooding; the flood took about the same time in every run."
+  - text: "Faster detection of silent failures"
+    why: "BFD detects silent failures; SPF timers start only after detection."
 ```
 
 ## Verify

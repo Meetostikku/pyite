@@ -66,6 +66,46 @@ The **Hello** (message type `0x0100`, RFC 5036 §3.5.2) has two TLVs you'll see 
 
 A Hold Time of `0` in a Link Hello means "use the default, 15 seconds"; each side uses the *smaller* of the two hold times proposed, so one router can't keep a dead neighbour alive longer than the other wants.
 
+Every LDP packet, Hello or not, starts with the same 10-byte Protocol Data Unit (PDU) header, then one or more messages,
+and each message carries TLVs (RFC 5036 §3.1, §3.5). `pe1`'s Link Hello, laid out:
+
+```figure
+type: header
+title: pe1's Link Hello on eth1, from PDU header to transport address
+note: "PDU header from RFC 5036 §3.1, Hello message from §3.5.2. Sent to 224.0.0.2, UDP port 646."
+fields:
+  - {name: Version, bits: 16, value: 1}
+  - {name: PDU Length, bits: 16, about: "bytes after this field"}
+  - {name: LSR ID, bits: 32, value: 10.255.0.1, highlight: true, about: "first 4 bytes of the LDP Identifier: the router ID"}
+  - {name: Label Space ID, short: Space, bits: 16, value: 0, about: "last 2 bytes: 0 means one platform-wide label space"}
+  - {name: Unknown bit, short: U, bits: 1, value: 0}
+  - {name: Message Type, short: Type, bits: 15, value: "0x0100 (Hello)"}
+  - {name: Message Length, bits: 16}
+  - {name: Message ID, bits: 32}
+  - {name: Common Hello Parameters TLV, short: Common Hello Parameters, bytes: 8, about: "type 0x0400: hold time and flags, drawn below"}
+  - {name: IPv4 Transport Address TLV, short: Transport Address, bytes: 8, value: 10.255.0.1, highlight: true, about: "type 0x0401, length 4: where p1 will connect over TCP"}
+  - {name: Other optional TLVs, short: Other TLVs, bytes: var, about: "anything else the implementation adds"}
+```
+
+```figure
+type: header
+title: The Common Hello Parameters TLV in pe1's Link Hello
+note: "Layout from RFC 5036 §3.5.2; the G flag from RFC 6720 §2.1."
+fields:
+  - {name: Unknown bit, short: U, bits: 1, value: 0}
+  - {name: Forward bit, short: F, bits: 1, value: 0}
+  - {name: TLV Type, short: Type, bits: 14, value: "0x0400"}
+  - {name: Length, bits: 16, value: 4}
+  - {name: Hold Time, bits: 16, value: 15, highlight: true, about: "seconds; 0 means the default, 0xffff infinite"}
+  - {name: Targeted, short: T, bits: 1, value: 0, about: "0: a Link Hello"}
+  - {name: Request targeted, short: R, bits: 1, value: 0}
+  - {name: GTSM, short: G, bits: 1, value: 1, about: "supports the TTL security check"}
+  - {name: Reserved, bits: 13, value: 0}
+```
+
+The LDP Identifier in the PDU header is the `10.255.0.1:0` that `show mpls ldp discovery` prints;
+the transport address in the TLV is what the TCP session will use, and here both are the loopback.
+
 The **Initialization** (type `0x0200`, §3.5.3) carries the Common Session Parameters TLV (`0x0500`): Protocol Version (`1`), KeepAlive Time (FRR proposes 180 s), the `A` bit (0 = Downstream Unsolicited, 1 = Downstream on Demand), the `D` bit (loop detection, off), Path Vector Limit, Max Protocol Data Unit (PDU) Length (255 or less means the default, 4,096 bytes) and the **Receiver LDP Identifier**: the LDP ID the sender believes it is talking to. If that ID doesn't match, the receiver rejects the session with a "Session Rejected/No Hello" Notification. This catches a TCP connection that reached the wrong router.
 
 </details>
@@ -302,6 +342,9 @@ labctl check mpls-ldp-discovery
 2. **LDP vs Segment Routing over MPLS (SR-MPLS):** Which operational failure modes disappear when IS-IS distributes labels directly (as in `srmpls-segment-routing-prefix-node-sids`) instead of running LDP alongside it?
 
 ## Reference
+
+- [RFC 5036 §3.1, §3.5 and §3.5.2](https://www.rfc-editor.org/rfc/rfc5036#section-3.5.2): LDP PDU header and LDP Identifier, message header, Hello message, Common Hello Parameters and Transport Address TLVs (Going deeper: Hello and Initialization)
+- [RFC 6720 §2.1](https://www.rfc-editor.org/rfc/rfc6720#section-2.1): the G (GTSM) flag in Common Hello Parameters (Going deeper: Hello and Initialization)
 
 - [RFC 3031 §3.10](https://www.rfc-editor.org/rfc/rfc3031#section-3.10): MPLS architecture and Forwarding Equivalence Classes
 - [RFC 5036 §2.4–§2.5](https://www.rfc-editor.org/rfc/rfc5036#section-2.4): LDP Basic Discovery, Active/Passive TCP role selection, and Session FSM

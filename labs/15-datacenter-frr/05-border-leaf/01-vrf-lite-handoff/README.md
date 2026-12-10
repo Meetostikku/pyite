@@ -104,6 +104,27 @@ simulate:
     ports: {border1:eth3: {text: "VRF-lite · tenant-a", tone: info}}
 ```
 
+The same packet, header by header. The VXLAN layers exist only between the two VXLAN Tunnel Endpoints (VTEPs); `wan1` never sees them (VXLAN encapsulation from RFC 7348 §5):
+
+```figure
+type: stack
+title: h1's packet for ext1, from leaf1 to wan1
+note: "Encapsulation from RFC 7348 §5; the routed L3 VNI and Router's MAC from RFC 9136."
+layers:
+  - {name: Outer Ethernet, bytes: 14}
+  - {name: Outer IPv4, bytes: 20}
+  - {name: UDP, bytes: 8}
+  - {name: VXLAN, bytes: 8}
+  - {name: Inner Ethernet, bytes: 14}
+  - {name: Inner IPv4, bytes: 20}
+hops:
+  - {at: "leaf1 → spine", values: {Outer IPv4: "10.255.0.11 → 10.255.0.12", UDP: "dst port 4789", VXLAN: "VNI 50000", Inner Ethernet: "dst border1's RMAC", Inner IPv4: "192.168.10.10 → 203.0.113.10"}}
+  - {at: "spine → border1", values: {Outer IPv4: "10.255.0.11 → 10.255.0.12, TTL − 1", UDP: "dst port 4789", VXLAN: "VNI 50000", Inner Ethernet: "dst border1's RMAC", Inner IPv4: "192.168.10.10 → 203.0.113.10"}}
+  - {at: "border1 → wan1", values: {Inner Ethernet: "dst wan1's MAC", Inner IPv4: "192.168.10.10 → 203.0.113.10, TTL − 1"}, drop: [Outer Ethernet, Outer IPv4, UDP, VXLAN]}
+```
+
+The spine reads only the outer IPv4 header: it routes `10.255.0.12` like any underlay address and needs no tenant state at all. `border1` uses the VNI to pick `tenant-a`, removes the 50 bytes of outer headers, routes the inner packet in that VRF, and sends it out as an ordinary Ethernet frame. On the last hop, the frame's Ethernet header is a new one that `border1` builds for its WAN link.
+
 The same pattern scales across tenants: each tenant gets its own VRF, its own L3 VNI and route target (for example `65500:50000` for `tenant-a` and `65500:50001` for `tenant-b`), and its own VLAN subinterface toward `wan1` or a firewall.
 
 <details class="deeper"><summary>Going deeper: VRF-lite is Inter-AS Option A, and what it costs</summary>
@@ -257,8 +278,8 @@ show evpn vni 50000
 VNI: 50000
   Type: L3
   Tenant VRF: tenant-a
-  Vlan: 0
-  Bridge: -
+  Vlan: 1
+  Bridge: br50000
   Local Vtep Ip: 10.255.0.12
   Vxlan-Intf: vxlan50000
   SVI-If: br50000
@@ -384,6 +405,7 @@ labctl check dc-border-leaf-vrf-lite-handoff-frr
 
 ## Reference
 
+- [RFC 7348 §5](https://www.rfc-editor.org/rfc/rfc7348#section-5): VXLAN frame format, UDP destination port 4789
 - Live output from this lab (FRR 10.4.1): `show bgp l2vpn evpn route type prefix` on `border1` before Task 1, and `messageStats` from `show bgp neighbor … json` for both overlay sessions before and after it
 - [RFC 9136 §3 & §4.4](https://www.rfc-editor.org/rfc/rfc9136#section-4.4): Interface-less IP-VRF-to-IP-VRF forwarding in EVPN
 - [FRR 10.4 user guide: EVPN](https://docs.frrouting.org/en/latest/evpn.html): L3 VNIs, `vrf` / `vni`, and `advertise ipv4 unicast`

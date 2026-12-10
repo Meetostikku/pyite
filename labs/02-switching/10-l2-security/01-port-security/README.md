@@ -42,9 +42,11 @@ access port may use:
 - **Static pinning & locked ports:** on a Linux bridge, `bridge fdb replace <MAC> dev eth3 master
   static` pins the legitimate host, `learning off` stops dynamic learning, and `locked on` drops
   any ingress frame whose source MAC does not match an existing entry on that port.
-- **Violation modes on hardware switches:** when an unknown MAC arrives, switches either **protect**
-  (silently drop), **restrict** (drop + increment counter + log), or **shutdown** (err-disable the
-  port until an admin intervenes).
+- **Violation modes on hardware switches:** on Cisco Catalyst switches, when a frame from one
+  address too many arrives, the port can **protect** (drop it, with no notice), **restrict** (drop it,
+  count the violation, log a syslog message and send a Simple Network Management Protocol (SNMP)
+  trap) or **shutdown** (put the port into the error-disabled state at once). Shutdown is Cisco's
+  default, with a default maximum of one address per port. Other vendors name these differently.
 
 **Reading `bridge -d link show dev eth3`.** Look for two flags on the port line: `learning off`
 (the switch will no longer add dynamic entries from frames arriving on `eth3`) and `locked on`
@@ -118,6 +120,26 @@ mac = lambda: '02:%02x:%02x:%02x:%02x:%02x' % tuple(random.randrange(256) for _ 
 sendp([Ether(src=mac(), dst='ff:ff:ff:ff:ff:ff', type=0x88b5)/Raw(b'x'*46) for _ in range(100)], iface='eth1', inter=0.05, verbose=0)
 print('sent 100 frames from 100 made-up addresses')"
 ```
+
+Each of those frames looks like this. Only the source address changes from frame to frame:
+
+```figure
+type: header
+title: One of rogue's flood frames, with a made-up source address
+note: "Ethernet header layout from IEEE 802.3; first-octet bits and the local experimental EtherType from RFC 9542 §2.1.1 and §3."
+fields:
+  - {name: Destination MAC, bytes: 6, value: "ff:ff:ff:ff:ff:ff", about: "broadcast: every port gets a copy, but that isn't the point"}
+  - {name: Source MAC, bytes: 6, value: "02:xx:xx:xx:xx:xx", highlight: true, about: "five random bytes after a fixed 02: a new address sw1 must learn"}
+  - {name: EtherType, bits: 16, value: "0x88b5", about: "reserved for local experiments: no host will try to interpret the payload"}
+  - {name: Payload, bytes: 46, value: "46 × 'x'", about: "filler; the frame exists only for its source address"}
+```
+
+The script fixes the first byte at `02`, binary `0000 0010`. In a MAC address's first byte the
+lowest bit is the **M** (multicast or group) bit and the next is the **X** (universal/local) bit
+(Request for Comments, RFC, 9542 §2.1.1): M = 0 makes every fake an ordinary unicast address, and X = 1 marks it as
+locally assigned, so it can't belong to any manufacturer's block. That leaves 40 random bits, so
+two fakes practically never repeat, and each one costs `sw1` a new table entry. At 20 frames a
+second, the 64-entry table is full after a little over three seconds.
 
 **Predict.** `gw` now pings `pc1`. Will `rogue` see those pings?
 
@@ -361,4 +383,6 @@ labctl check switching-l2-security-port-security
 - [Linux kernel `net/bridge/br_input.c`](https://github.com/torvalds/linux/blob/master/net/bridge/br_input.c): locked ports, and `locked` entries created only with MAB on (Going deeper: Linux bridge enforcement)
 - [bridge(8), `locked`](https://man7.org/linux/man-pages/man8/bridge.8.html): a locked port passes only hosts with an FDB entry, for 802.1X-style setups (Going deeper: Linux bridge enforcement)
 - [Linux `include/uapi/linux/if_ether.h`](https://github.com/torvalds/linux/blob/master/include/uapi/linux/if_ether.h): EtherType `0x888E` for 802.1X (EAPOL) (Going deeper: 802.1X)
+- [Cisco Catalyst 9300 IOS XE 17.3 Security Configuration Guide: Port Security](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-3/configuration_guide/sec/b_173_sec_9300_cg/port_security.html), "Security Violations" and the defaults table: protect, restrict and shutdown, shutdown the default, one address by default (Concepts)
+- [RFC 9542 §2.1.1 and §3](https://www.rfc-editor.org/rfc/rfc9542#section-2.1.1): the M and X bits of a MAC address's first octet; EtherTypes 0x88B5 and 0x88B6 for local experiments (the flood frame)
 - [RFC 3580 §3.31](https://www.rfc-editor.org/rfc/rfc3580): RADIUS VLAN assignment for 802.1X (Going deeper: 802.1X)

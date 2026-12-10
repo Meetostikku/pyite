@@ -1,7 +1,7 @@
 title: "Switching troubleshooting"
 level: intermediate
 duration: 60
-tags: [troubleshooting, switching, vlan, trunk, lag, lacp, irb, srlinux]
+tags: [troubleshooting, switching, srlinux]
 summary: Work four tickets on a two-switch floor, from "my PC can't reach anyone" to "the uplink feels slow", using VLAN, MAC, LACP and IRB state as evidence.
 objectives:
   - Work from a user's symptom to the switch setting behind it, one hop at a time

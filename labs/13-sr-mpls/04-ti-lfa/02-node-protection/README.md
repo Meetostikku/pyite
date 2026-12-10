@@ -52,6 +52,41 @@ simulate:
 - For **`10.255.0.3/32`**, `r1` pushes `[16005, Adj(r5→r4), Adj(r4→r3)]` (backup metric `140`). `r6` pops `16005` by Penultimate Hop Popping (PHP) as the hop before `r5`, `r5` pops `Adj(r5→r4)` to cross `r5–r4`, and `r4` pops `Adj(r4→r3)` to deliver directly onto `r3` — guaranteeing `r2` is never traversed even if `r2` is dead.
 - For **`10.255.0.2/32`**, `link-fallback` installs `[16005, Adj(r5→r4), 16002]` (backup metric `150`, one hop farther because packets must reach `r3` and then cross `r3–r2`).
 
+On the wire the node-protecting repair is three 4-byte label stack entries in front of the IPv4 header, and the stack gets one entry shorter at every hop. The values below are from the sample output in Task 1 (`16005/15001/15000`): `15001` is `r5`'s Adj-SID toward `r4`, `15000` is `r4`'s toward `r3`. Only the bottom entry has the Bottom of Stack bit (S) set.
+
+```figure
+type: stack
+title: A repaired packet for r3 after r2 dies, hop by hop round the south of the ring
+note: "Label stack entries from RFC 3032 §2.1; labels from the sample show isis route backup output."
+layers:
+  - {name: Ethernet, bytes: 14}
+  - {name: Top label, bytes: 4, about: "Node-SID of the P-node r5"}
+  - {name: Middle label, bytes: 4, about: "r5's Adj-SID for its link to r4"}
+  - {name: Bottom label, bytes: 4, about: "r4's Adj-SID for its link to r3"}
+  - {name: IPv4, bytes: 20}
+hops:
+  - {at: "r1 → r6", values: {Top label: "16005", Middle label: "15001", Bottom label: "15000, S=1", IPv4: "dst 10.255.0.3"}}
+  - {at: "r6 → r5", values: {Middle label: "15001", Bottom label: "15000, S=1", IPv4: "dst 10.255.0.3"}, drop: [Top label]}
+  - {at: "r5 → r4", values: {Bottom label: "15000, S=1", IPv4: "dst 10.255.0.3"}, drop: [Top label, Middle label]}
+  - {at: "r4 → r3", values: {IPv4: "dst 10.255.0.3"}, drop: [Top label, Middle label, Bottom label]}
+```
+
+An Adj-SID label means "send this out of one particular link", and only the router that advertised it knows which link. Each router announces its Adj-SIDs in its own Link State Protocol Data Unit (LSP), one Adj-SID sub-TLV (type-length-value, type 31 on a point-to-point link, RFC 8667 §2.2.1) inside the neighbor entry for that link. This is how `r1` learns the two values it pushes:
+
+```figure
+type: header
+title: Adj-SID sub-TLV that r4 advertises for its link to r3
+note: "Layout from RFC 8667 §2.2.1; flags as FRR sets them in isisd/isis_sr.c, sr_adj_sid_add_single(); value from the sample output."
+fields:
+  - {name: Type, bits: 8, value: 31}
+  - {name: Length, bits: 8, value: 5, about: "flags, weight and a 3-byte label"}
+  - {name: Flags, bits: 8, value: "V, L", highlight: true, about: "F B V L S P: FRR sets V and L, F for IPv6, never P"}
+  - {name: Weight, bits: 8, about: "a load-balancing weight, defined in RFC 8402"}
+  - {name: SID/Label, bits: 24, value: 15000, about: "a local label; the 20 rightmost bits carry it"}
+```
+
+The flags explain the warning under Task 1. **V** (Value) and **L** (Local) set together mean the field is a label that only `r4` understands, not an index into the Segment Routing Global Block (SRGB) like a Node-SID (RFC 8667 §2.1.1.1). **P** (Persistent) would promise that the value survives a restart or an interface flap; FRR never sets it, and takes each Adj-SID from its Segment Routing Local Block (SRLB) as the adjacency comes up. That is why a node-protecting stack that ends in Adj-SIDs can change after `r4` or `r5` restarts, while a Node-SID such as `16003` can't.
+
 Step through the two backups side by side: node protection for `r3`, and link-fallback for `r2`'s own loopback.
 
 ```show
@@ -258,6 +293,9 @@ labctl check srmpls-ti-lfa-node-protection
 
 - [RFC 9855 §4–§6](https://www.rfc-editor.org/rfc/rfc9855#section-4): TI-LFA node protection, per-destination Q-space, and repair lists
 - [RFC 5286 §3.2](https://www.rfc-editor.org/rfc/rfc5286#section-3.2): node-protecting LFA criterion
+- [RFC 3032 §2.1](https://www.rfc-editor.org/rfc/rfc3032#section-2.1): the 4-byte label stack entry and its Bottom of Stack bit
+- [RFC 8667 §2.1.1.1, §2.2.1](https://www.rfc-editor.org/rfc/rfc8667#section-2.2.1): Adj-SID sub-TLV (type 31), its F/B/V/L/S/P flags, and V+L meaning a 3-byte local label
+- [FRR isisd/isis_sr.c, `sr_adj_sid_add_single()`](https://github.com/FRRouting/frr/blob/master/isisd/isis_sr.c): FRR sets V and L (F for IPv6, B for a backup Adj-SID), never P, and takes the label from the SRLB
 - [RFC 9855 §3](https://www.rfc-editor.org/rfc/rfc9855#section-3): implementations may choose any loop-free encoding of the repair path
 - [FRR IS-IS Fast Reroute documentation](https://docs.frrouting.org/en/latest/isisd.html#fast-reroute): `isis fast-reroute ti-lfa node-protection link-fallback`
 - [FRR isisd/isis_constants.h](https://github.com/FRRouting/frr/blob/master/isisd/isis_constants.h): `DEFAULT_LSP_LIFETIME` 1200, `DEFAULT_HELLO_INTERVAL` 3, `DEFAULT_HELLO_MULTIPLIER` 10 (Going deeper)

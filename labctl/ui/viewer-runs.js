@@ -165,24 +165,37 @@ async function loadResults() {
 }
 
 // ---------------------------------------------------------------- charts (SVG by hand; TCP's Results use it too)
+// the width of a tick label in the chart's 11px type (.cv-chart in viewer-timeline.css), measured on a canvas
+const tickWidth = (() => {
+  let ctx;
+  return text => {
+    if (!ctx) { ctx = document.createElement("canvas").getContext("2d"); ctx.font = `11px ${getComputedStyle(document.body).fontFamily}`; }
+    return ctx.measureText(text).width;
+  };
+})();
 RUNS.chart = function chart(title, unit, w, h, series, opts = {}) {
   // series: [{pts: [[x, y]...], cls, band?: [[x, lo, hi]...]}], x in ms; marks: ticks under the time axis;
   // opts.log: a log scale (queue delays span 1 ms to seconds)
   const all = series.flatMap(s => [...(s.pts || []).map(p => p[1]), ...(s.band || []).map(p => p[2])]).filter(v => v != null);
   const ymax = Math.max(opts.ymin || 0, ...all, 1) * 1.1;
   const xmax = opts.xmax || Math.max(...series.flatMap(s => [...(s.pts || []), ...(s.band || [])].map(p => p[0])), 1);
-  const L = 46, R_ = 8, Tp = 22, B = 22, X = x => L + (w - L - R_) * Math.min(x, xmax) / xmax;
+  const fmt = v => v >= 100 ? Math.round(v) : v >= 10 ? v.toFixed(0) : v.toFixed(1);
+  const logTicks = [];
+  if (opts.log) for (let t = 1; t <= ymax; t *= 10) logTicks.push([t, t >= 1000 ? `${t / 1000} s` : `${t} ${unit}`]);
+  const topLabel = `${fmt(ymax / 1.1)} ${unit}`;
+  // the left margin fits the widest y label ("9.8 Mbit/s" did not fit a fixed 46, #70)
+  const L = Math.max(46, Math.ceil(Math.max(...(opts.log ? logTicks.map(t => t[1]) : ["0", topLabel]).map(tickWidth))) + 8);
+  const R_ = 8, Tp = 22, B = 22, X = x => L + (w - L - R_) * Math.min(x, xmax) / xmax;
   const lg = v => Math.log10(1 + Math.max(0, v)), top = opts.log ? lg(ymax) : ymax;
   const Y = y => Tp + (h - Tp - B) * (1 - (opts.log ? lg(y) : y) / top);
-  const fmt = v => v >= 100 ? Math.round(v) : v >= 10 ? v.toFixed(0) : v.toFixed(1);
   let g = `<svg class="cv-chart" viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none" role="img" aria-label="${esc(title)}">
     <text class="cv-ct" x="0" y="11"${opts.tip ? ` ><title>${esc(opts.tip)}</title>${esc(title)}</text>` : `>${esc(title)}</text>`}
     <line class="cv-axis" x1="${L}" y1="${h - B}" x2="${w - R_}" y2="${h - B}"/>
     ${opts.log ? "" : `<text class="cv-tick" x="${L - 4}" y="${h - B}" text-anchor="end">0</text>`}
     <text class="cv-tick" x="${w - R_}" y="${h - 2}" text-anchor="end">${esc(opts.xfmt ? opts.xfmt(xmax) : `${(xmax / 1000).toFixed(xmax < 10000 ? 1 : 0)} s`)}</text>`;
   if (opts.log) {
-    for (let t = 1; t <= ymax; t *= 10) g += `<line class="cv-grid" x1="${L}" y1="${Y(t).toFixed(1)}" x2="${w - R_}" y2="${Y(t).toFixed(1)}"/><text class="cv-tick" x="${L - 4}" y="${(Y(t) + 4).toFixed(1)}" text-anchor="end">${t >= 1000 ? `${t / 1000} s` : `${t} ${esc(unit)}`}</text>`;
-  } else g += `<text class="cv-tick" x="${L - 4}" y="${Tp + 4}" text-anchor="end">${fmt(ymax / 1.1)} ${esc(unit)}</text>`;
+    for (const [t, lab] of logTicks) g += `<line class="cv-grid" x1="${L}" y1="${Y(t).toFixed(1)}" x2="${w - R_}" y2="${Y(t).toFixed(1)}"/><text class="cv-tick" x="${L - 4}" y="${(Y(t) + 4).toFixed(1)}" text-anchor="end">${esc(lab)}</text>`;
+  } else g += `<text class="cv-tick" x="${L - 4}" y="${Tp + 4}" text-anchor="end">${esc(topLabel)}</text>`;
   for (const b of opts.spans || []) g += `<rect class="cv-span" x="${X(b[0]).toFixed(1)}" y="${Tp}" width="${(X(b[1]) - X(b[0])).toFixed(1)}" height="${h - Tp - B}"><title>${esc(b[2] || "")}</title></rect>`;
   for (const s of series) {
     if (s.band) g += `<path class="cv-band ${s.cls}" d="${s.band.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[2]).toFixed(1)}`).join("")}${s.band.slice().reverse().map(p => `L${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("")}Z"/>`;

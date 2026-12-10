@@ -198,24 +198,26 @@ flows:
     about:
       watching: "isp1-user1 opening https://www.shop.example/ every 10 s: one TCP connection to 192.0.2.80, port 443, then TLS and the page."
       why: "This is most of what the Internet does all day: a user in an access network fetching content from a CDN that has placed a cache close to them. Everything on the way is a business relationship expressed in BGP."
-      watch_for: "The source address changes once, at the BNG, from 100.64.11.x to 198.18.115.x. The destination never changes, yet which cache answers depends on where the user is."
+      watch_for: "The source address changes once, at the BNG, from 100.64.11.x to 198.18.115.x. The destination never changes, yet which cache answers depends on where the user is, and for ISP 1 on which PoP each route server picked at start-up."
     from: {node: isp1-user1, ip: 100.64.11.100}
     to: {node: cdn-cache1, ip: 192.0.2.80}
     traffic: {proto: tcp, port: 443, app: "curl, every 10 s (a browser's page load)", running: true}
     capture: "tcp port 443"
+    ecmp: {pinned_by: "the route servers' tie-break between PoP 1 and PoP 2, made at start-up; when the two route servers differ, isp1-border1 load-shares by a hash of the addresses"}
     hops:
       - {at: isp1-user1, say: "The laptop got 100.64.11.x by DHCP: shared address space (RFC 6598) that only works inside ISP 1. It sends the TLS connection to its gateway, the BNG.",
          out: eth1, packet: {left: ["eth → BNG", "ipv4 100.64.11.x → 192.0.2.80", "tcp → 443"]},
          why: [{cmd: "ip route get 192.0.2.80", via: sh, shows: "the route to the shop: via the BNG's address from DHCP, from a 100.64.11.x source"}]}
       - {at: isp1-bng1, say: "The BNG is the subscriber's first router. Its CGNAT rule rewrites the source to one of 14 public addresses and a free port, and remembers the mapping so the answer can be sent back.",
-         in: eth3, out: [eth1, eth2], packet: {rewrite: ["ipv4 src 100.64.11.x → 198.18.115.x (CGNAT)", "tcp sport → a free port", "ipv4 ttl −1"]},
+         in: eth3, out: eth1, packet: {rewrite: ["ipv4 src 100.64.11.x → 198.18.115.x (CGNAT)", "tcp sport → a free port", "ipv4 ttl −1"]},
          why: [{cmd: "conntrack -L -n -d 192.0.2.80", via: sh, shows: "the user's connection, with the original and the translated address and port"},
                {cmd: "nft list table ip cgnat", via: sh, shows: "the snat rule: 100.64.11.0/24 to 198.18.115.1-14, except for ISP 1's own network"}]}
       - {at: isp1-core1, say: "The core routes by OSPF towards the border that has the best BGP route to the CDN.",
          in: eth3, out: eth1, packet: {rewrite: ["ipv4 ttl −1"]}}
-      - {at: isp1-border1, say: "The border has the CDN's prefix three ways: from both IXP-1 route servers (a peer, local preference 150) and from Regional 1 (a provider, 100). Peering is free, so it wins, and the packet goes out on the peering LAN.",
+      - {at: isp1-border1, say: "The border has the CDN's prefix three ways: from both IXP-1 route servers (a peer, local preference 150) and from Regional 1 (a provider, 100). Peering is free, so it wins, and the packet goes out on the peering LAN. Each route server passes on the PoP it chose, PoP 1 or PoP 2; if they chose differently, both are used.",
          in: eth2, out: eth4, packet: {rewrite: ["eth → cdn-pop1's MAC on the peering LAN", "ipv4 ttl −1"]},
-         why: [{cmd: "show bgp ipv4 unicast 192.0.2.0/24", shows: "paths via the route servers (next hop cdn-pop1, 198.19.10.14) and via Regional 1, local preference 150 vs 100"}]}
+         why: [{cmd: "show bgp ipv4 unicast 192.0.2.0/24", shows: "paths via the route servers (next hop cdn-pop1, 198.19.10.14, or cdn-pop2, .15, depending on the start) and via Regional 1, local preference 150 vs 100"},
+               {cmd: "show ip route 192.0.2.80", shows: "one next hop on the peering LAN, or two (multipath) when the route servers chose different PoPs"}]}
       - {at: ixp1-switch, say: "The IXP is a switch: it forwards the frame from ISP 1's port to the CDN's port. The route server is not in the path; it only told each member about the others.",
          in: eth5, out: eth7}
       - {at: cdn-pop1, say: "The PoP routes the anycast address to its cache. Every PoP does the same with the same address.",
@@ -227,7 +229,7 @@ flows:
       - {hop: 2, say: "CGNAT: the BNG swaps the private source for a shared public address and port"}
       - {hop: 4, say: "Peering beats transit: the IXP route servers' path wins on local preference"}
       - {hop: 5, say: "The IXP is just a switch; the route server is not in the path"}
-      - {hop: 6, say: "Anycast: the same address in six places, and BGP brought this user to PoP 1"}
+      - {hop: 6, say: "Anycast: the same address in six places, and BGP brought this user to PoP 1 (or PoP 2: see the route servers)"}
 
   - id: dns-lookup
     title: "Finding www.shop.example (DNS)"
@@ -245,12 +247,12 @@ flows:
          out: eth1, packet: {left: ["eth → BNG", "ipv4 100.64.11.x → 198.18.114.53", "udp → 53", "dns query www.shop.example A"]},
          why: [{cmd: "cat /etc/resolv.conf", via: sh, shows: "nameserver 198.18.114.53, from DHCP"}]}
       - {at: isp1-bng1, say: "The destination is inside ISP 1, so the CGNAT rule leaves it alone.",
-         in: eth3, out: [eth1, eth2], packet: {rewrite: ["ipv4 ttl −1"]}}
+         in: eth3, out: eth1, packet: {rewrite: ["ipv4 ttl −1"]}}
       - {at: isp1-core1, say: "The resolver sits on the core's services LAN.",
          in: eth3, out: eth5, packet: {rewrite: ["ipv4 ttl −1"]}}
       - {at: isp1-dns, say: "unbound answers from its cache, or asks ns1 or ns2, the shop's authoritative servers, and keeps the answer for 60 s.",
          in: eth1,
-         why: [{cmd: "tail /var/log/unbound.log", via: sh, shows: "the resolver's queries to the authoritative servers"}]}
+         why: [{cmd: "tail /var/log/unbound.log", via: sh, shows: "each question the resolver was asked: the client's address, the name and the type"}]}
 
   - id: cache-miss
     title: "A cache asks the origin (MPLS LDP and SR-MPLS across two tier-1s)"
@@ -444,7 +446,7 @@ flows:
     title: "A second home tunes in: grafting a branch"
     summary: When a home behind ISP 2's other BNG asks for the same channel, its BNG sends a join to core2, which only has to add one more outgoing interface to a tree that already exists.
     about:
-      watching: "isp2-user2 joining channel 1 (`tv on 232.2.2.1 198.18.132.10`), while isp2-user1 already watches it."
+      watching: "isp2-user2 joining channel 1 while isp2-user1 already watches it. isp2-user2 watches channel 1 from boot, so send `tv off` first, wait a few seconds for bng2's prune, then `tv on 232.2.2.1 198.18.132.10`."
       why: "A tree grows from where it already is: the join travels only until it meets a router that already has the channel."
       watch_for: "core2 does not ask the headend for anything: the source still sends one copy, and core2 makes one more."
     from: {node: isp2-user2, ip: 100.64.22.100}
@@ -476,8 +478,8 @@ flows:
     hops:
       - {at: isp2-user1, say: "Closing channel 1's socket sends an IGMPv3 report that blocks the old source; opening channel 2's sends one that allows the new one.",
          out: eth1, packet: {left: ["ipv4 → 224.0.0.22", "igmp v3 report: BLOCK 232.2.2.1 {198.18.132.10}", "then: ALLOW 232.2.2.2 {198.18.132.10}"]}}
-      - {at: isp2-bng1, say: "The BNG queries the LAN for channel 1 from that source; when nobody answers, it sends core2 one PIM join/prune message: prune channel 1, join channel 2.",
-         in: eth3, out: eth2, packet: {left: ["ipv4 → 224.0.0.13", "pim v2 join/prune: prune (198.18.132.10, 232.2.2.1), join (198.18.132.10, 232.2.2.2)"]},
+      - {at: isp2-bng1, say: "The BNG joins channel 2 towards core2 at once. For channel 1 it first queries the LAN for that source; when nobody answers, about a second later, it sends core2 a second join/prune message that prunes channel 1.",
+         in: eth3, out: eth2, packet: {left: ["ipv4 → 224.0.0.13", "pim v2 join/prune: join (198.18.132.10, 232.2.2.2)", "then: pim v2 join/prune: prune (198.18.132.10, 232.2.2.1)"]},
          why: [{cmd: "show ip igmp sources | include Interface|232.2.2", shows: "channel 2 now, channel 1 gone"},
                {cmd: "show ip mroute | include Source|232.2.2", shows: "the (S,G) for channel 2; channel 1's entry ages out"}]}
       - {at: isp2-core2, say: "core2 removes eth3 from channel 1's outgoing interfaces (if bng2 still watches, channel 1 keeps flowing there) and adds it to channel 2's.",
@@ -547,7 +549,7 @@ flows:
     about:
       watching: "233.251.243.1 from the studio to reg1-viewer, 10 packets a second."
       why: "The RP is a meeting point, not necessarily on the best path. Once the receiver's router has seen the source's address, it joins the source directly (the SPT switchover), and FRR does that on the first packet."
-      watch_for: "r4's incoming interface for (S,G) is eth1 (towards r1), while its (*,G) still points at r3. r4 sends r3 an (S,G,rpt) prune: 'don't send me this source down the shared tree'."
+      watch_for: "r4's incoming interface for (S,G) is eth1 (towards r1), while its (*,G) still points at r3. r4 sends r3 an (S,G,rpt) prune: 'don't send me this source down the shared tree'. r3 shows it as SGRpt(P) in `show ip pim join`."
     from: {node: reg1-studio, ip: 198.18.66.10}
     to: {node: reg1-viewer, ip: 233.251.243.1}
     traffic: {proto: udp, port: 5001, app: "iperf, the studio channel", running: true}
@@ -563,8 +565,8 @@ flows:
          why: [{cmd: "show ip pim join | include Interface|233.251.243.1", shows: "the (S,G) join from r4 on eth3"}]}
       - {at: reg1-r4, say: "r4 receives the source on the shortest-path tree and has pruned it off the shared tree at r3.",
          in: eth1, out: eth4, packet: {rewrite: ["ipv4 ttl −1"]},
-         why: [{cmd: "show ip mroute 233.251.243.1", shows: "(*,G) in eth2 (towards the RP), (S,G) in eth1 (towards the source), flag SPT"},
-               {cmd: "show ip pim upstream | include Iif|233.251.243.1", shows: "the (S,G) in state Joined and the (S,G,rpt) prune towards r3"}]}
+         why: [{cmd: "show ip mroute 233.251.243.1", shows: "(*,G) in eth2 (towards the RP), (S,G) in eth1 (towards the source), flags ST (T: the SPT bit is set)"},
+               {cmd: "show ip pim upstream | include Iif|233.251.243.1", shows: "the (*,G) and the (S,G), both in state J (joined); the (S,G,rpt) prune shows at reg1-r3, as SGRpt(P) in show ip pim join"}]}
       - {at: reg1-viewer, say: "The viewer receives the channel; `tv` shows it.",
          in: eth1}
     story:
@@ -607,7 +609,7 @@ flows:
   # Internet that meet at one server, one player per access ISP, and faults that make them reroute.
   - id: game-isp3
     title: "Online game 1: a player in ISP 3 (a public address, no NAT)"
-    summary: One of three friends playing together. ISP 3 gives each home a public address of its own, so this player's packets keep their source all the way to the game server, eleven routers and four networks later.
+    summary: One of three friends playing together. ISP 3 gives each home a public address of its own, so this player's packets keep their source all the way to the game server, ten routers and four networks later.
     about:
       watching: "isp3-user2's game sending 20 small UDP updates a second to the game server (203.0.113.20, port 27015); the server answers each one."
       why: "Games feel every millisecond and every lost packet. The path crosses ISP 3, Regional 1 and T1-B before reaching the hosting network, and no one in the middle knows it's a game."
@@ -626,7 +628,7 @@ flows:
          in: eth4, out: eth1, packet: {rewrite: ["ipv4 ttl −1"]}}
       - {at: isp3-border2, say: "ISP 3 buys transit from two regionals; border 2's provider, Regional 1, has the best route to the hosting network.",
          in: eth2, out: eth3, packet: {rewrite: ["ipv4 ttl −1"]},
-         why: [{cmd: "show bgp ipv4 unicast 203.0.113.20", shows: "every path to 203.0.113.0/24 and the one chosen (the shortest AS path)"}]}
+         why: [{cmd: "show bgp ipv4 unicast 203.0.113.20", shows: "one path, through Regional 1 (64499 64497 64506). Border 1's own path through Regional 3 is one AS longer, so border 1 prefers this one too and doesn't advertise its own"}]}
       - {at: reg1-r4, say: "Into Regional 1, a customer's packet for the rest of the Internet.",
          in: eth3, out: eth1, packet: {rewrite: ["ipv4 ttl −1"]}}
       - {at: reg1-r1, in: eth3, out: eth1, packet: {rewrite: ["ipv4 ttl −1"]}}
@@ -646,7 +648,7 @@ flows:
       - {at: game-server, say: "The server reads the move and answers straight back to 198.18.149.x.",
          in: eth1}
     try:
-      - {kind: link, target: "t1b-p2:eth4--t1b-pe1:eth2", say: "Inside T1-B: its IGP finds another way through the core in about a second, and the label is the same."}
+      - {kind: link, target: "t1b-p2:eth4--t1b-pe1:eth2", say: "Inside T1-B: its IGP finds another way through the core in a fraction of a second (about 0.2 s when we measured it), and the label is the same."}
       - {kind: link, target: "isp3-border2:eth3--reg1-r4:eth3", say: "ISP 3's link to Regional 1: BGP moves the game to border 1 and Regional 3, then T1-C's SRv6 core, then T1-B. Two more routers, a whole other route."}
 
   - id: game-isp1
@@ -663,7 +665,7 @@ flows:
       - {at: isp1-user2, say: "The game sends from the home's 100.64.12.x address, shared address space that only works inside ISP 1.",
          out: eth1, packet: {left: ["eth → BNG", "ipv4 100.64.12.x → 203.0.113.20", "udp → 27015", "the player's moves"]}}
       - {at: isp1-bng2, say: "CGNAT: the BNG swaps the private source for a shared public address and port, and keeps the mapping for the answers.",
-         in: eth3, out: eth1, packet: {rewrite: ["ipv4 src 100.64.12.x → 198.18.115.16-31 (CGNAT)", "udp source port may change", "ipv4 ttl −1"]},
+         in: eth3, out: eth1, packet: {rewrite: ["ipv4 src 100.64.12.x → 198.18.115.17-30 (CGNAT)", "udp source port may change", "ipv4 ttl −1"]},
          why: [{cmd: "conntrack -L -p udp --dport 27015 -n", via: sh, shows: "the mapping: the home's address and port, and the public ones it got"}]}
       - {at: isp1-core1, in: eth4, out: eth1, packet: {rewrite: ["ipv4 ttl −1"]}}
       - {at: isp1-border1, say: "ISP 1's border 1 buys from Regional 1.",
@@ -697,7 +699,7 @@ flows:
       - {at: isp2-user2, say: "The game sends from 100.64.22.x behind ISP 2's CGNAT.",
          out: eth1, packet: {left: ["eth → BNG", "ipv4 100.64.22.x → 203.0.113.20", "udp → 27015", "the player's moves"]}}
       - {at: isp2-bng2, say: "CGNAT, as in ISP 1: a shared public address from 198.18.131.16/28.",
-         in: eth3, out: eth1, packet: {rewrite: ["ipv4 src 100.64.22.x → 198.18.131.16-31 (CGNAT)", "udp source port may change", "ipv4 ttl −1"]},
+         in: eth3, out: eth1, packet: {rewrite: ["ipv4 src 100.64.22.x → 198.18.131.17-30 (CGNAT)", "udp source port may change", "ipv4 ttl −1"]},
          why: [{cmd: "conntrack -L -p udp --dport 27015 -n", via: sh, shows: "the CGNAT mapping for the game"}]}
       - {at: isp2-core1, in: eth4, out: eth1, packet: {rewrite: ["ipv4 ttl −1"]}}
       - {at: isp2-border1, in: eth2, out: eth3, packet: {rewrite: ["ipv4 ttl −1"]}}
@@ -711,7 +713,7 @@ flows:
       - {at: origin-router, in: eth1, out: eth4, packet: {rewrite: ["ipv4 ttl −1"]}}
       - {at: game-server, in: eth1}
     try:
-      - {kind: link, target: "reg2-r1:eth4--t1b-pe2:eth3", say: "Regional 2's link to T1-B: it falls back to its other provider, T1-C, and the game crosses T1-C's SRv6 core and T1-B's core. Six more routers."}
+      - {kind: link, target: "reg2-r1:eth4--t1b-pe2:eth3", say: "Regional 2's link to T1-B: it falls back to its other provider, T1-C, and the game crosses T1-C's SRv6 core and T1-B's core. Seven more routers."}
 
 # ---- GENERATED by scripts/labgen from spec.yaml: edit spec.yaml, then re-run labgen (everything below is rewritten) ----
 topology:

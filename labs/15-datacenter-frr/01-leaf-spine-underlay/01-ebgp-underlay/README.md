@@ -51,6 +51,27 @@ Every BGP message starts with the same 19-byte header: a 16-byte Marker of all o
 
 One UPDATE can carry many prefixes, as long as they share the same attributes, which is how BGP sends a full table quickly.
 
+Here is that UPDATE laid out after its 19-byte header. Each prefix in the NLRI is one length byte
+(in bits) followed by only as many bytes as the prefix needs (RFC 4271 §4.3), so a `/24` costs 4
+bytes on the wire and a `/32` costs 5:
+
+```figure
+type: header
+title: leaf1's UPDATE to spine1, after the 19-byte header
+note: "Layout from RFC 4271 §4.3; prefix encoding <length, prefix> from the same section."
+fields:
+  - {name: Withdrawn Routes Length, short: Withdrawn Length, bits: 16, value: 0, about: "nothing withdrawn in a first UPDATE"}
+  - {name: Total Path Attribute Length, short: Attribute Length, bits: 16, about: "bytes of path attributes that follow"}
+  - {name: Path Attributes, bytes: var, value: "ORIGIN, AS_PATH 65101, NEXT_HOP 10.0.1.0", about: "each one flags, type code, length, value"}
+  - {name: NLRI prefix 1 length, short: Len, bits: 8, value: 24, highlight: true, about: "prefix length in bits"}
+  - {name: NLRI prefix 1, short: Prefix, bits: 24, value: "192.168.1", highlight: true, about: "3 bytes: c0 a8 01; the final .0 isn't sent"}
+  - {name: NLRI prefix 2 length, short: Len, bits: 8, value: 32}
+  - {name: NLRI prefix 2, short: Prefix, bits: 32, value: 10.255.0.11, about: "a /32 needs all 4 bytes"}
+```
+
+There's no count of prefixes: the receiver knows where the NLRI ends because the message length in
+the header, minus everything before it, is what's left (RFC 4271 §4.3).
+
 </details>
 
 ### What BGP advertises on FRR: `network` statements
@@ -398,6 +419,8 @@ labctl check dc-leaf-spine-underlay-ebgp-underlay-frr
 3. You used `network` lines instead of `redistribute connected`. Which connected prefixes on `leaf1` would `redistribute connected` have advertised, and which of them would you not want in the fabric?
 
 ## Reference
+
+- [RFC 4271 §4.3](https://www.rfc-editor.org/rfc/rfc4271#section-4.3): UPDATE layout, NLRI as <length, prefix> with the prefix padded only to a byte boundary, NLRI length derived from the message length (Going deeper: byte by byte)
 
 - [RFC 7938 §3.2 & §4.3](https://www.rfc-editor.org/rfc/rfc7938#section-3.2): Clos topology scaling and eBGP-only data center underlay
 - [RFC 4271 §9.1.2.2](https://www.rfc-editor.org/rfc/rfc4271#section-9.1.2.2): BGP single best-path tie-breaking

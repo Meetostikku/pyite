@@ -869,4 +869,4 @@ a Null-Register to ask whether the RP still wants them stopped. (In our run the 
 - [RFC 7761 §4.11](https://www.rfc-editor.org/rfc/rfc7761#section-4.11): override interval 2.5 s, propagation delay 0.5 s, Assert_Time 180 s, J/P holdtime 210 s, Keepalive_Period 210 s
 - [RFC 4604 §3.1, §3.5](https://www.rfc-editor.org/rfc/rfc4604#section-3.1): routers ignore exclude-mode and older-version reports for SSM groups
 - [RFC 4607 §5.2](https://www.rfc-editor.org/rfc/rfc4607#section-5.2): no shared-tree state or joins in the SSM range
-- [Cisco IOS, "SSM Mapping"](https://cisco.com/en/US/docs/ios-xml/ios/ipmulti_igmp/configuration/15-s/imc_ssm_map.html): static and DNS-based mapping of IGMP version 2 reports to sources
+- [Cisco IOS, "Source Specific Multicast (SSM) Mapping"](https://www.cisco.com/en/US/docs/ios/ipmulti/configuration/guide/imc_ssm_mapping.html): static and DNS-based mapping of IGMP version 2 reports to sources

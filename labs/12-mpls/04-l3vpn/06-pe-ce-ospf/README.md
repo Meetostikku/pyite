@@ -69,10 +69,12 @@ BGP routing table entry for 10.255.0.3:100:10.255.102.2/32, version 3
     10.255.0.3 (metric 30) from 10.255.0.3 (10.255.0.3)
       Origin incomplete, metric 10, localpref 100, valid, internal, best (First path received)
       Extended Community: RT:65000:100
-      Remote label: 80
+      Remote label: 145
 ```
 
-Read it field by field. `10.255.0.3:100:` is the RD in front of the prefix. `Origin incomplete` marks a redistributed route (BGP's `?` origin). `metric 10` is the MED, copied from the OSPF cost. `RT:65000:100` is the only extended community: nothing in the route says it came from OSPF (the Going deeper fold below shows what RFC 4577 would add). `Remote label: 80` is the VPN label `pe2` allocated, so `pe1`'s Forwarding Information Base (FIB) entry pushes two labels, `label 17/80`: 17 is the Label Distribution Protocol (LDP) label that carries the packet across `p1` to `pe2`, 80 tells `pe2` which VRF it belongs to.
+Read it field by field. `10.255.0.3:100:` is the RD in front of the prefix. `Origin incomplete` marks a redistributed route (BGP's `?` origin). `metric 10` is the MED, copied from the OSPF cost. `RT:65000:100` is the only extended community: nothing in the route says it came from OSPF (the Going deeper fold below shows what RFC 4577 would add). `Remote label: 145` is the VPN label `pe2` allocated, so `pe1`'s Forwarding Information Base (FIB) entry pushes two labels, `label 17/145`: 17 is the Label Distribution Protocol (LDP) label that carries the packet across `p1` to `pe2`, 145 tells `pe2` what to do with it.
+
+It is 145, not the per-VRF 144, because `pe2` is still in the per-nexthop mode from `mpls-l3vpn-label-allocation`, and this route's next hop is `ce2` (`10.0.12.1`): `show mpls table` on `pe2` lists `145  BGP  10.0.12.1`. Why the numbers start at 144 is explained in `mpls-l3vpn-rd-rt-labels`; label numbers are from our runs in series order, and yours may differ.
 
 **BGP into OSPF (`ce1`'s Local Area Network (LAN)).** `192.168.1.0/24` arrives on `pe2` as a VPNv4 route and is imported into `cust-a`. `redistribute bgp` makes `pe2` an **Autonomous System Boundary Router (ASBR)** for the customer's OSPF: it originates a **Type 5 AS-External LSA** for the prefix (the FRR OSPF documentation: redistributed routes become Type 5 LSAs in areas that accept external routes). `ce2`'s `show ip ospf route` lists it as `N E2 192.168.1.0/24` (Cisco writes `O E2`): external, metric type 2, whose cost doesn't grow inside OSPF (RFC 2328 §16.4).
 

@@ -146,12 +146,14 @@ Sample output from `capabilities` and `get`:
 gNMI version: 0.10.0
 supported models:
   - urn:ietf:params:xml:ns:yang:ietf-netconf-monitoring:ietf-netconf-monitoring, IETF NETCONF (Network Configuration) Working Group, 2010-10-04
-  - urn:nokia.com:srlinux:aaa:aaa:srl_nokia-aaa, Nokia, 2025-10-31
+  - urn:ietf:params:xml:ns:yang:ietf-yang-library:ietf-yang-library, IETF NETCONF (Network Configuration) Working Group, 2019-01-04
 ...
 supported encodings:
   - JSON_IETF
   - PROTO
   - ASCII
+  - 52
+  - 42
 ```
 
 ```text
@@ -210,6 +212,49 @@ the same, and knowing them explains most connection errors:
 
 A Subscribe is the same, except its stream stays open: the router keeps sending DATA frames on it
 until either side ends the call.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: the GetRequest in bytes</summary>
+
+Inside the TLS records, the request is small and fully structured: no path string is ever parsed on
+the router. Each gRPC message travels behind a 5-byte prefix (gRPC over HTTP/2, "Length-Prefixed-Message"):
+
+```figure
+type: header
+title: gRPC message prefix in front of the GetRequest
+note: "Layout from the gRPC over HTTP/2 protocol document; 55 bytes is the minimal GetRequest below."
+fields:
+  - {name: Compressed-Flag, short: C, bits: 8, value: 0, about: "1 only if the message is compressed"}
+  - {name: Message-Length, bits: 32, value: 55, highlight: true, about: "unsigned, big-endian"}
+  - {name: Message, bytes: var, value: "GetRequest (protobuf)"}
+```
+
+The message itself is Protocol Buffers. Every field starts with a **tag** byte, `(field number << 3) | wire type`;
+wire type `2` (`LEN`) means "a length follows, then that many bytes" and is used for strings and nested
+messages, and wire type `0` (`VARINT`) is a plain number (Protocol Buffers encoding guide). With the
+field numbers from `gnmi.proto`, the smallest GetRequest for the path you queried, `type: STATE` and
+`encoding: JSON_IETF`, is these 55 bytes:
+
+```text
+12 31                     path (field 2, LEN), 49 bytes follow
+   1a 21                  elem (Path field 3, LEN), 33 bytes: one PathElem
+      0a 09 "interface"   name (PathElem field 1)
+      12 14               key (PathElem field 2, a map entry), 20 bytes
+         0a 04 "name"            map key   (entry field 1)
+         12 0c "ethernet-1/2"    map value (entry field 2)
+   1a 0c                  elem, 12 bytes: the second PathElem
+      0a 0a "oper-state"  name; no keys
+18 02                     type (field 3, VARINT) = 2, STATE
+28 04                     encoding (field 5, VARINT) = 4, JSON_IETF
+```
+
+Three things follow from this layout. A key is a map, so the router gets `name` and `ethernet-1/2` as
+separate strings and never has to split `[name=ethernet-1/2]` itself. `CONFIG`, `STATE` and
+`OPERATIONAL` are the numbers `1`, `2` and `3`, and `ALL` is `0`, which Protocol Buffers doesn't send
+at all, so a request without a type asks for everything. And `JSON_IETF` is just the number `4`
+(`JSON` is `0`, `PROTO` `2`, `ASCII` `3`), which is all `Capabilities` lists under supported encodings.
+A real client may add fields such as a `prefix` or an `origin`; this is the minimum the specification needs.
 
 </details>
 
@@ -510,10 +555,14 @@ labctl check auto-gnmi
 
 - [OpenConfig gNMI Specification §2.2.2, §2.5, §3.1–§3.4](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): `PathElem` wire encoding, `Capabilities`, `Get`, `Set`, operation ordering (`delete` → `replace` → `update`), and atomicity (Concepts, Parts 1–3).
 - [RFC 7951](https://www.rfc-editor.org/rfc/rfc7951): JSON Encoding of Data Modeled with YANG (`JSON_IETF`) (Concepts, Parts 1–2).
+- Live output from this lab (SR Linux 25.10, Dec 2026): `gnmic capabilities` (gNMI `0.10.0`; encodings `JSON_IETF`, `PROTO`, `ASCII`, then vendor IDs `52`, `42`–`50`, `53`), the Task 1–3 `get` and `set` results (Part 1).
 - [Nokia SR Linux gNMI / gRPC Server Documentation](https://documentation.nokia.com/srlinux/): `system grpc-server` configuration per `network-instance` and `tls-profile` (Part 1).
 - [gnmi.proto](https://github.com/openconfig/gnmi/blob/master/proto/gnmi/gnmi.proto): `GetRequest.DataType` (`ALL` is value 0, the default), including `OPERATIONAL` (Part 1).
 - [Nokia SR Linux 25.7 System Management: gNMI](https://documentation.nokia.com/srlinux/25-7/books/system-mgmt/gnmi.html): Set as one transaction in a private exclusive candidate named `gnmirpc-<n>`, failing while another exclusive session is active (Part 3, Going deeper).
 - [Nokia SR Linux 21.11 data model reference: system](https://documentation.nokia.com/srlinux/21-11/Data_Model_Reference/srl_nokia-system.html): commit records with user and type (Going deeper).
+- [gnmi.proto](https://github.com/openconfig/gnmi/blob/master/proto/gnmi/gnmi.proto): field numbers of `GetRequest` (prefix 1, path 2, type 3, encoding 5), `Path.elem` 3, `PathElem` name 1 and key 2, `DataType` and `Encoding` values (Going deeper: bytes)
+- [Protocol Buffers field presence](https://protobuf.dev/programming-guides/field_presence/): in proto3 (which `gnmi.proto` uses) a field with implicit presence isn't serialized at its default value (Going deeper: bytes)
+- [Protocol Buffers encoding guide](https://protobuf.dev/programming-guides/encoding/): tag `(field_number << 3) | wire_type`, `LEN` and `VARINT` records, maps as repeated key/value entries (Going deeper: bytes)
 - [gRPC over HTTP2 protocol](https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-HTTP2.md): request headers (`:method POST`, `:path /<service>/<method>`, `content-type: application/grpc`), 5-byte message prefix, `grpc-status` trailers (Going deeper).
 - [RFC 9113 §3.2, §3.4](https://www.rfc-editor.org/rfc/rfc9113#section-3): HTTP/2 over TLS with ALPN `h2`, the 24-octet client connection preface (Going deeper).
 - [gnmic Command Reference](https://gnmic.openconfig.net/): `capabilities`, `get`, and `set` (`--update-path`, `--replace-path`, `--skip-verify`) (Parts 1–3).

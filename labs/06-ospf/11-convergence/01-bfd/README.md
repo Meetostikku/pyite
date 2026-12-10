@@ -395,7 +395,7 @@ Pick any earlier run from the list to read it again, and pin a different one to 
 | 4 | Cable pulled, BFD on | 4.8 ms (interface down, `r2`) | 1.3 ms | 1.04 s | 92 |
 
 Run 1 against run 2 is this lab in one line: "BFD noticed the failure in 2.51 s; without it the dead
-interval took 31.9 s." The dead interval counts from the last Hello heard, so it ran out 31.9 s after
+interval took 31.9 s." (Three more silent-failure runs with BFD on, made with a drop filter on `r2`'s `eth1`, lost traffic for 3.39–3.59 s.) The dead interval counts from the last Hello heard, so it ran out 31.9 s after
 the failure, not 40: the last Hello had come about 8 s before. `r1` noticed first in run 1: its new
 Router-LSA left at 2.51 s, `r2` logged the neighbour down at 2.99 s. Each declares the session down
 after three missed packets at the other side's pace, so neither can take more than 3 s.

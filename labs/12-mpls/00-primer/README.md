@@ -112,6 +112,11 @@ IP TTL (minus one) into the label. Each swap lowers the label TTL. At the pop, t
 label's outgoing TTL into the IP header (RFC 3032 §2.4.2), so the IP TTL drops by the true number of hops (RFC 3443 "uniform"
 model).
 
+A pop that leaves another label underneath works differently on Linux, which runs these labs. RFC 3032
+§2.4.2 has the router write its outgoing TTL into the label that is now on top. Linux writes
+nothing: the exposed label keeps the TTL it had, and that router's hop isn't counted. Segment
+routing repair stacks pop like this all the time; `srmpls-ti-lfa-ti-lfa-basics` shows a capture.
+
 An operator can turn the copy off at the ingress (the "pipe" model): the label starts at a configured
 value (255 on Linux), the IP TTL only drops at the PEs, and a customer's `traceroute` sees the whole core as one hop. The
 `mpls-ldp-ttl-traceroute` lab switches between the two.
@@ -397,6 +402,7 @@ lab measures it.
 - [RFC 8277 §2](https://www.rfc-editor.org/rfc/rfc8277#section-2): the 3-byte label field in labelled NLRI
 - [IANA Special-Purpose MPLS Label Values](https://www.iana.org/assignments/mpls-label-values/mpls-label-values.xhtml): labels 0–15 and their RFCs
 - [RFC 3032 §2.1, §2.4, §5](https://www.rfc-editor.org/rfc/rfc3032#section-2.1): label stack entry, reserved labels, TTL at push and pop, EtherType 0x8847
+- [Linux net/mpls/af_mpls.c (v6.8)](https://github.com/torvalds/linux/blob/v6.8/net/mpls/af_mpls.c): `mpls_forward()` decrements only the top label's TTL and writes nothing on a pop that exposes another label; `mpls_egress()` sets the IP TTL on the last pop
 - [RFC 5036 §2.5.2, §3.1](https://www.rfc-editor.org/rfc/rfc5036#section-3.1): the higher transport address plays the active role; the 10-byte PDU header, PDU Length excluding Version and itself
 - Live output from the `mpls-ldp` lab at `mpls-ldp-lib-lfib` (FRR 10.4.1, kernel 6.8): `show mpls ldp binding` and `show mpls table` on every router, `ss -tn` on p1, `tcpdump -v udp port 646` on p1's eth1, and a captured ping on p2's eth1 and eth2
 - [FRR source ldpd/ldp.h (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/ldpd/ldp.h): Hello interval 5 s, link hold time 15 s, session KeepAlive 180 s

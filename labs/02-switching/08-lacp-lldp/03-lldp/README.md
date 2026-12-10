@@ -149,6 +149,29 @@ The cables are crossed: ethernet-1/1 goes to `sw2` eth2. `lldpcli` on `sw2` agre
 (eth2 hears `ethernet-1/1`). Both rows show the same chassis ID, so both members really do go to
 the same box, which is the other thing worth checking on every LAG.
 
+What `sw1` read is a Port ID TLV, and its first byte says how to read the rest. That byte is the
+**subtype**. 802.1AB defines seven, among them a MAC address (3), an interface name (5) and a
+locally assigned string (7). Before Task 1, `lldpd` on `sw2` would have used subtype 3 and six bytes
+of MAC address, which is why `sw1` showed a MAC as its port. `portidsubtype ifname` switches it to
+subtype 5 and the interface's name, so the receiver can print `eth2` (lldpcli shows the subtype
+before the value: `ifname eth2`, `mac 02:00:00:00:0b:22`). This is the TLV `sw2` now sends out of eth2:
+
+```figure
+type: header
+width: 16
+title: Port ID TLV in the LLDPDU sw2 sends out of eth2, after Task 1
+note: "Layout from IEEE 802.1AB; subtypes from the IEEE LLDP-V2-TC-MIB and lldpd's lldp-const.h."
+fields:
+  - {name: TLV Type, short: Type, bits: 7, value: 2, about: Port ID}
+  - {name: TLV Information String Length, short: Length, bits: 9, value: 5, about: "1 byte of subtype plus 4 bytes of name"}
+  - {name: Port ID Subtype, short: Subtype, bits: 8, value: 5, highlight: true, about: "interface name; 3 would be a MAC address"}
+  - {name: Port ID, bytes: 4, value: "eth2", highlight: true, about: "1 to 255 bytes; its meaning depends on the subtype"}
+```
+
+The Chassis ID TLV (type 1) works the same way with its own list of subtypes: `lldpd` on `sw2`
+sends subtype 4, a MAC address (`mac 02:00:00:00:0b:22` in `lldpcli`). Together the two IDs are the
+key the receiver files the neighbour under (see the first Going deeper below).
+
 Step through the exchange that revealed the crossed cables. The chips show what each of sw1's ports
 learns.
 
@@ -293,6 +316,9 @@ labctl check switching-lacp-lldp-lldp
 
 - [IEEE 802.1AB-2016](https://standards.ieee.org/ieee/802.1AB/6047/): LLDP, its TLVs and timers
 - [lldpd](https://lldpd.github.io/usage.html): `lldpd -I`, `lldpcli configure lldp portidsubtype`
+- [lldpd(8) / lldpcli(8)](https://lldpd.github.io/usage.html): by default the MAC address is the Port ID unless the interface has an alias; `portidsubtype ifname` forces the name (What happened)
+- [IEEE LLDP-V2-TC-MIB (802.1AB-2009)](https://www.ieee802.org/1/files/public/MIBs/LLDP-V2-TC-MIB-200906080000Z.txt): Port ID subtypes (macAddress 3, interfaceName 5, local 7) and Port ID size 1–255 bytes (What happened)
+- [lldpd `src/lldp-const.h`](https://github.com/lldpd/lldpd/blob/master/src/lldp-const.h): chassis and port ID subtype numbers (What happened)
 - [Nokia SR Linux: LLDP](https://documentation.nokia.com/srlinux/25-10/books/interfaces/lldp.html):
   LLDP on by default, `show system lldp neighbor`
 - [IEEE LLDP-V2-MIB (802.1AB-2009)](https://www.ieee802.org/1/files/public/MIBs/LLDP-V2-MIB-200906080000Z.txt): TTL = interval × hold (120 s), `txFastInit` 4, `msgFastTx` 1 s, `txCreditMax` 5, `adminStatus` txOnly/rxOnly (Going deeper: storing and forgetting)

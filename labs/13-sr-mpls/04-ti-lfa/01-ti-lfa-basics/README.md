@@ -108,6 +108,51 @@ Post-convergence path (r1–r2 removed):  r1 ──► r6 ──► r5 ══(me
 
 For `r3` (`10.255.0.3/32`), `r1` pushes three labels: **`16005`** (Node-SID of P-node `r5`, popped at `r6` by Penultimate Hop Popping, PHP), **`Adj-SID(r5→r4)`** (forces `r5` across the metric-100 link into Q-space `r4`), and **`16003`** (Node-SID of `r3`, which `r4` already forwards straight to `r3`).
 
+**Where the three numbers come from.** A Node-SID travels in IS-IS as an *index*, not as a label. Each router turns the index into a label the same way: the first label of its SRGB plus the index (RFC 8660 §2.4). `r5`'s configuration says `segment-routing prefix 10.255.0.5/32 index 5`, and every router here has SRGB `16000–23999`, so every router maps `r5` to `16005`. That shared mapping is what lets `r1` push a label meant for a router two hops away. The index must be smaller than the SRGB's size (`8000` here), or no label can be computed. The Adj-SID is the opposite kind: `15001` is a local label that `r5` took from its own Segment Routing Local Block (SRLB), and only `r5` knows it means "out of the link to `r4`".
+
+On the wire the repair is three 4-byte label stack entries in front of the IPv4 header, one fewer after every hop. The values are from the sample output in Task 1 (`16005/15001/16003`). Only the bottom entry has the Bottom of Stack bit (S) set; the packet behind it is IPv4.
+
+```figure
+type: stack
+title: A repaired packet for r3 after r1–r2 fails, hop by hop round the south of the ring
+note: "Label stack entries from RFC 3032 §2.1; labels from the sample show isis route backup output."
+layers:
+  - {name: Ethernet, bytes: 14}
+  - {name: Top label, bytes: 4, about: "Node-SID of the P-node r5"}
+  - {name: Middle label, bytes: 4, about: "r5's Adj-SID for its link to r4"}
+  - {name: Bottom label, bytes: 4, about: "Node-SID of the destination r3"}
+  - {name: IPv4, bytes: 20}
+hops:
+  - {at: "r1 → r6", values: {Top label: "16005", Middle label: "15001", Bottom label: "16003, S=1", IPv4: "dst 10.255.0.3"}}
+  - {at: "r6 → r5", values: {Middle label: "15001", Bottom label: "16003, S=1", IPv4: "dst 10.255.0.3"}, drop: [Top label]}
+  - {at: "r5 → r4", values: {Bottom label: "16003, S=1", IPv4: "dst 10.255.0.3"}, drop: [Top label, Middle label]}
+  - {at: "r4 → r3", values: {IPv4: "dst 10.255.0.3"}, drop: [Top label, Middle label, Bottom label]}
+```
+
+The repaired packet is 12 bytes longer than the IPv4 packet it carries, and 8 bytes longer than on the normal path, where `r1` pushes only `16003`. Every link on the repair path must carry that. The Linux kernel checks the outgoing interface's Maximum Transmission Unit (MTU) against the packet plus the labels it pushes and drops a packet that doesn't fit (`mpls_xmit()` in `net/mpls/mpls_iptunnel.c`), so an MTU gap shows up only while the repair is in use.
+
+<details class="deeper"><summary>Going deeper: one label stack entry, bit by bit</summary>
+
+Each label sits in a 32-bit entry, and a router reads only the top one. Here is the top entry `r1` sends out `eth2`:
+
+```figure
+type: header
+title: Top label stack entry on r1 → r6 during the repair
+note: "Layout from RFC 3032 §2.1, TC name from RFC 5462; TC and TTL as the Linux kernel sets them in mpls_xmit(), net/mpls/mpls_iptunnel.c."
+fields:
+  - {name: Label, bits: 20, value: 16005, highlight: true, about: "SRGB base 16000 + r5's index 5"}
+  - {name: Traffic Class, short: TC, bits: 3, value: 0, about: "called EXP until RFC 5462; Linux pushes 0"}
+  - {name: Bottom of Stack, short: S, bits: 1, value: 0, about: "1 only in the bottom entry, 16003"}
+  - {name: Time to Live, short: TTL, bits: 8, about: "copied from the IPv4 TTL when the stack is pushed"}
+```
+
+- **Label (20 bits).** Values `0` to `15` are reserved (RFC 3032 §2.1), so real labels start at `16`. Both the SRGB and the SRLB sit far above that.
+- **Traffic Class (3 bits).** Used for quality of service marking. The kernel writes `0` in every entry it pushes.
+- **S (1 bit).** Tells the router popping a label whether another label follows or the IPv4 header does. `r4` sees `S=1` on `16003`, so after popping it hands the packet to IPv4.
+- **Time to Live (TTL, 8 bits).** When a packet is first labelled, the entry's TTL is set to the IPv4 TTL (RFC 3032 §2.4.3). Each router decrements the TTL of the top entry only; the TTL in entries below has no meaning until they reach the top (§2.4.2). Linux differs at one step: when a router pops an entry that has another below it, the kernel doesn't write its decremented TTL into the exposed entry, which keeps the value `r1` gave it ("what a repair stack does to the TTL" below has the capture). The kernel writes the same TTL into all three entries it pushes. When the last label is popped, the IPv4 TTL is replaced by the label's decremented TTL (§2.4.3); Linux does that while `net.mpls.ip_ttl_propagate` is `1`, its default (`mpls_egress()` in `net/mpls/af_mpls.c`).
+
+</details>
+
 Step through the repair stack hop by hop. Each router acts on the top label only, and none of them needs to know a failure happened.
 
 ```show
@@ -286,6 +331,53 @@ protection below a chosen class to save computation.
 
 </details>
 
+<details class="deeper"><summary>Going deeper: what a repair stack does to the Time to Live (TTL) on Linux</summary>
+
+The backup stays inside `zebra` until a failure, so you can't capture it in this lab's steady
+state. To see it on the wire we installed `r1`'s repair stack for `r3` by hand, in the solved lab:
+
+```text
+ip route replace 192.168.2.10/32 encap mpls 16005/15000/16003 via 10.0.6.0 dev eth2
+```
+
+Then `h1` pinged `h2`, and `tcpdump -v -e` ran on each link of the south path. `15000` was
+`r5`'s Adj-SID toward `r4` in our run.
+
+```figure
+type: stack
+title: h1's echo request on r1's repair stack for r3, hop by hop (TTLs from a live capture)
+note: "Linux 6.8 with net.mpls.ip_ttl_propagate = 1, the default"
+layers:
+  - {name: Ethernet, bytes: 14}
+  - {name: "16005", bytes: 4, about: "r5's Node-SID; r6 pops it (PHP)"}
+  - {name: "15000", bytes: 4, about: "r5's Adj-SID toward r4; r5 pops it"}
+  - {name: "16003", bytes: 4, about: "r3's Node-SID, bottom of stack; r4 pops it (PHP)"}
+  - {name: IPv4, bytes: 20}
+hops:
+  - {at: "h1 → r1", values: {IPv4: "TTL 64"}, drop: ["16005", "15000", "16003"]}
+  - {at: "r1 → r6", values: {"16005": "TTL 63", "15000": "TTL 63", "16003": "TTL 63", IPv4: "TTL 63"}}
+  - {at: "r6 → r5", values: {"15000": "TTL 63", "16003": "TTL 63", IPv4: "TTL 63"}, drop: ["16005"]}
+  - {at: "r5 → r4", values: {"16003": "TTL 63", IPv4: "TTL 63"}, drop: ["16005", "15000"]}
+  - {at: "r4 → r3", values: {IPv4: "TTL 62"}, drop: ["16005", "15000", "16003"]}
+```
+
+`r1` wrote the same TTL, 63, into all three labels. `r6` and `r5` each popped a label that had
+another one below it, and the newly exposed label left them with the TTL it already had: 63, not
+62 and then 61. Only `r4`, popping the bottom label, wrote anything: the label's 63 minus one into
+the IPv4 header. Four routers handled the packet before `r3`, but its TTL went down only twice.
+
+RFC 3032 §2.4.2 says otherwise: the outgoing TTL (the incoming one minus one) goes into the top
+label "independent of whether any labels are pushed or popped", which would have given 62, 61 and
+an IPv4 TTL of 60. The Linux kernel's `mpls_forward()` (`net/mpls/af_mpls.c`) checks and decrements
+only the top label's TTL. When the route pops without pushing and the popped label wasn't the
+bottom one, it writes no new label entry, so the exposed one is untouched. A forwarding loop still
+dies, because every swap and the last pop count, but a repair path looks shorter than it is.
+
+With `net.mpls.ip_ttl_propagate = 0` on every router, all three labels started at 255 and were
+still 255 after both pops; `r4` then took one off the IPv4 TTL instead (63 → 62).
+
+</details>
+
 ```quiz
 question: "Why does r1's backup for 10.255.0.4/32 need one label fewer than its backup for 10.255.0.3/32?"
 choices:
@@ -345,6 +437,11 @@ labctl check srmpls-ti-lfa-ti-lfa-basics
 ## Reference
 
 - [RFC 9855 §2.1, §4–§6](https://www.rfc-editor.org/rfc/rfc9855#section-4): Topology Independent Fast Reroute Using Segment Routing — P-space, Q-space, post-convergence paths, and repair list construction
+- [RFC 8660 §2.4](https://www.rfc-editor.org/rfc/rfc8660#section-2.4): mapping a SID index to a label (SRGB base plus index, index below the SRGB size)
+- [RFC 3032 §2.1, §2.4](https://www.rfc-editor.org/rfc/rfc3032#section-2.1): the 4-byte label stack entry, reserved labels 0–15, the Bottom of Stack bit, and TTL handling at push, swap and the last pop
+- [RFC 5462 §2](https://www.rfc-editor.org/rfc/rfc5462#section-2): the EXP field renamed Traffic Class
+- [Linux net/mpls/mpls_iptunnel.c, `mpls_xmit()`](https://github.com/torvalds/linux/blob/master/net/mpls/mpls_iptunnel.c): TTL copied from the IP header into every pushed entry, TC 0, MTU check before pushing
+- [Linux net/mpls/af_mpls.c (v6.8)](https://github.com/torvalds/linux/blob/v6.8/net/mpls/af_mpls.c): `mpls_forward()` decrements only the top label's TTL and writes nothing on a pop that exposes another label; `mpls_egress()` takes the IPv4 TTL from the popped label while `ip_ttl_propagate` is 1 (the default)
 - [RFC 5286 §3.1](https://www.rfc-editor.org/rfc/rfc5286#section-3.1): Basic LFA inequality
 - [RFC 7490 §2, §5.2.1](https://www.rfc-editor.org/rfc/rfc7490#section-5.2.1): Remote LFA — Extended P-space, Q-space, and PQ node calculation
 - [FRR IS-IS Fast Reroute documentation](https://docs.frrouting.org/en/latest/isisd.html#fast-reroute): `isis fast-reroute ti-lfa`, `show isis fast-reroute summary`, and `show isis route backup`

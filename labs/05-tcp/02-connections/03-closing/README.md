@@ -349,6 +349,27 @@ silently drops the `SYN` instead forces `curl` to retry on a doubling backoff un
 expires. When users say "it fails immediately" versus "it hangs", that is the difference between a
 `RST` and a silent drop.
 
+**Why exactly `seq 0` and `ack 4083619488`.** Neither number is chosen freely. RFC 9293 §3.10.7.1 says what a host with no matching connection sends back. If the arriving segment has no ACK bit, as a `SYN` hasn't, the reset is `<SEQ=0><ACK=SEG.SEQ+SEG.LEN><CTL=RST,ACK>`. `SEG.LEN` counts the `SYN` as one sequence number (§3.4), so the acknowledgment is the client's ISN plus 1: `4083619487 + 1`. That makes the reset acceptable to `client`, which checks that it acknowledges exactly its `SYN` before giving up. Here is the reset's TCP header:
+
+```figure
+type: header
+title: TCP header of server's reset to client's SYN for port 7001
+note: "Layout from RFC 9293 §3.1; values from the capture above; rule from RFC 9293 §3.10.7.1."
+fields:
+  - {name: Source Port, bits: 16, value: 7001}
+  - {name: Destination Port, bits: 16, value: 59738}
+  - {name: Sequence Number, bits: 32, value: 0, about: "no connection, so no ISN of its own"}
+  - {name: Acknowledgment Number, bits: 32, value: 4083619488, highlight: true, about: "client's SYN sequence number + 1"}
+  - {name: Data Offset, short: DOff, bits: 4, value: 5, about: "20 bytes, no options"}
+  - {name: Reserved, short: Rsv, bits: 4, value: 0}
+  - {name: Control bits, bits: 8, value: "RST, ACK", highlight: true, about: "CWR ECE URG ACK PSH RST SYN FIN"}
+  - {name: Window, bits: 16, value: 0}
+  - {name: Checksum, bits: 16}
+  - {name: Urgent Pointer, bits: 16}
+```
+
+The other case in the same rule is the one after a crash and reboot. A segment that arrives *with* the ACK bit set (data on a connection the host has forgotten) gets `<SEQ=SEG.ACK><CTL=RST>`: a reset with no ACK bit, whose sequence number is the acknowledgment the stray segment carried. The sender expects exactly that number from its peer next, so it accepts the reset. In `tcpdump` that reset shows as `Flags [R]` rather than `[R.]`.
+
 <details class="deeper"><summary>Going deeper: TIME-WAIT on Linux, and don't cut it short</summary>
 
 **How Linux stores it.** When a socket enters TIME-WAIT, Linux replaces the full socket (several
@@ -425,6 +446,7 @@ again and check straight away.
 
 ## Reference
 
+- [RFC 9293 §3.4, §3.10.7.1](https://www.rfc-editor.org/rfc/rfc9293#section-3.10.7.1) and §3.10.7.3: `SEG.LEN` counts SYN and FIN; the reset a host without a connection sends, `<SEQ=0><ACK=SEG.SEQ+SEG.LEN><CTL=RST,ACK>` or `<SEQ=SEG.ACK><CTL=RST>`; §3.10.7.3: in SYN-SENT a reset is accepted only if its ACK is acceptable
 - [RFC 9293 §3.6](https://www.rfc-editor.org/rfc/rfc9293#section-3.6): closing a connection and TIME-WAIT
 - [RFC 9293 §3.3.2](https://www.rfc-editor.org/rfc/rfc9293#section-3.3.2): the state machine
 - [RFC 9293 §3.5.2](https://www.rfc-editor.org/rfc/rfc9293#section-3.5.2): when a host sends a reset

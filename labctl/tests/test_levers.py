@@ -95,7 +95,7 @@ def test_the_tcp_conditions_form_becomes_four_netem_levers():
     assert {l["id"]: l["default"] for l in s["levers"]} == {"delay": 20.0, "jitter": 0.0, "loss": 0.0, "rate": 10.0}
     assert levers.validate(lab) == []
     vals = levers.resolve(s, {"delay": 40, "loss": 1.5}, {})
-    assert levers.commands(lab, s, vals) == [("r1", "tc qdisc replace dev eth2 root netem delay 40ms loss 1.5% rate 10mbit limit 200")]
+    assert levers.commands(lab, s, vals) == [("r1", "tc qdisc replace dev eth2 root netem delay 40ms loss 1.5% rate 10mbit reorder 0% corrupt 0% duplicate 0% limit 200")]
 
 
 # ---------------------------------------------------------------- values: only the declared range or choices
@@ -113,7 +113,7 @@ def test_commands_are_the_labs_text_with_checked_values():
     vals = levers.resolve(s, {"police": 1200, "af": 4500, "delay": 0}, {})
     cmds = levers.commands(lab, s, vals)
     assert cmds == [
-        ("r2", "tc qdisc replace dev eth1 root netem delay 0ms limit 1000"),
+        ("r2", "tc qdisc replace dev eth1 root netem delay 0ms rate 0mbit reorder 0% corrupt 0% duplicate 0% limit 1000"),
         ("r1", "tc qdisc add dev eth2 parent 1:10 handle 10: ets bands 3 strict 1 quanta 4500 2000"),
         ("r1", "tc qdisc add dev eth2 parent 10:1 handle 101: pfifo limit 100"),
         ("r1", "tc filter replace dev eth2 parent 10: pref 10 handle 1 protocol ip flower ip_tos 0xb8/0xfc classid 10:1 action police rate 1200kbit burst 10k drop"),
@@ -171,7 +171,9 @@ def test_ping_and_iperf_readers():
     udp = json.dumps({"start": {"test_start": {"protocol": "UDP"}}, "end": {"sum": {"bytes": 1_000_000, "seconds": 8.0, "lost_percent": 50, "jitter_ms": 1.2}}})
     assert measure.parse_iperf(udp)["mbit"] == 0.5
     assert measure.parse_iperf("iperf3: error - unable to connect")["error"].startswith("iperf3: error")
-    assert measure.probe_cmd({"dst": "192.168.2.10", "tos": 136}, 11) == "ping -D -n -i 0.2 -w 11 -Q 136 192.168.2.10"
+    # a count, not a deadline: ping -w exits at the first ICMP error (#87)
+    assert measure.probe_cmd({"dst": "192.168.2.10", "tos": 136}, 11) == "ping -D -n -i 0.2 -W 1 -c 55 -Q 136 192.168.2.10"
+    assert " -w " not in measure.probe_cmd({"dst": "192.168.2.10"}, 7.4)
     with pytest.raises(ValueError):
         measure.probe_cmd({"dst": "192.168.2.10; reboot"}, 11)
     with pytest.raises(ValueError):

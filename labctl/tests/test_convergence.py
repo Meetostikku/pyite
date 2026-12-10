@@ -808,3 +808,17 @@ def test_verdict_says_when_watched_routes_were_back_and_what_sync_did():
     assert v["why"][-1].endswith("the watched routes were back as before at +9.80 s.")
     off = verdict(crun(120, "carrier", 0.4, 520, fault_ms=8000.0, restore=rst, levers=sync("off")))
     assert off["why"][-1].startswith("LDP–IGP sync: off. The IGP used the repaired link at its normal metric")
+
+
+def test_a_run_waits_until_no_new_lsa_is_flooding():
+    # #340: right after a lever change r2 flooded its Router-LSA 0.47 s into the run (held back by
+    # MinLSInterval while the network settled), and the run took it for r2 detecting the silent failure
+    cap = captured()
+    fl = convergence.floods(cap, LINKD, MAC, T0, ["r1", "r2", "r3", "r4"])   # r2's at +2.76 s, r1's at +2.94 s
+    why = convergence.still_flooding(fl, T0 + 4)
+    assert why and why.startswith("r1 flooded a new Router-LSA 1 s ago")
+    assert convergence.still_flooding(fl, T0 + 2.94 + convergence.FLOOD_QUIET + 0.1) is None
+    assert convergence.still_flooding([], T0) is None
+    lsp = [{"t": T0, "origin": "r4", "id": "0000.0000.0004.00-00", "type": None}]
+    assert "a new LSP 0000.0000.0004.00-00" in convergence.still_flooding(lsp, T0 + 1)
+    assert convergence.FLOOD_QUIET > 5      # longer than OSPF's MinLSInterval (RFC 2328 Appendix B)

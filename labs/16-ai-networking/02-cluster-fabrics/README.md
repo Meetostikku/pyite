@@ -130,7 +130,7 @@ simulate:
     tables: {"leaf1: 192.168.4.0/24": {set: [[10.0.2.1 (spine2), 65100 65002]]}}
 ```
 
-The **oversubscription ratio** is a leaf's total downlink capacity divided by its total active uplink capacity. Enterprise fabrics are usually oversubscribed at the top-of-rack tier (RFC 7938 §3.2.3), betting that servers rarely burst together. Because all-reduce makes every GPU transmit simultaneously, AI fabrics are built **1:1 non-blocking**: a leaf with two GPU downlinks needs two active spine uplinks. BGP's decision process picks one best route per destination (RFC 4271 §9.1.2), and that is all it installs in the Forwarding Information Base (FIB) unless multipath is allowed; raising `maximum-paths 2` installs both spines so cross-rail traffic can use both uplinks.
+The **oversubscription ratio** is a leaf's total downlink capacity divided by its total active uplink capacity. Enterprise fabrics are usually oversubscribed at the top-of-rack tier (RFC 7938 §3.2.3), betting that servers rarely burst together. Because all-reduce makes every GPU transmit simultaneously, AI fabrics are built **1:1 non-blocking**: a leaf with two GPU downlinks needs two active spine uplinks. Counting links like this assumes every downlink and uplink runs at the same speed, as the ratios in this lab do; with mixed speeds, compare total bandwidth instead (for example, four 100 Gb/s downlinks and one 400 Gb/s uplink are also 1:1). BGP's decision process picks one best route per destination (RFC 4271 §9.1.2), and that is all it installs in the Forwarding Information Base (FIB) unless multipath is allowed; raising `maximum-paths 2` installs both spines so cross-rail traffic can use both uplinks.
 
 ```mermaid
 flowchart TB
@@ -353,7 +353,7 @@ ios-xe:
      address-family ipv4 unicast
       network 192.168.1.0 mask 255.255.255.0
       network 192.168.2.0 mask 255.255.255.0
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/configuration/xe-16-9/irg-xe-16-9-book/irg-neighbor-options.html
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-neighbor-0.html
 eos:
   cmd: |
     router bgp 65001
@@ -504,7 +504,7 @@ ios-xe:
     router bgp 65001
      address-family ipv4 unicast
       maximum-paths 2
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/configuration/xe-16-9/irg-xe-16-9-book/irg-neighbor-options.html
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-neighbor-0.html
 eos:
   cmd: |
     router bgp 65001
@@ -554,6 +554,44 @@ Which fields go into the hash is set by `net.ipv4.fib_multipath_hash_policy`, wh
 `0`, source and destination address only. Every packet between one pair of GPU addresses therefore
 takes the same spine, whichever ports they use. `ai-ecmp-elephant-flows` makes that the problem to
 solve.
+
+With policy `0` the hash reads just two fields of each IPv4 header. For a packet from `srv1` GPU 0
+to a Rail 1 GPU on `srv2`, crossing `leaf1`:
+
+```figure
+type: header
+title: IPv4 header of a packet from srv1 GPU 0 to Rail 1, the two fields leaf1's hash reads
+note: "Layout from RFC 791 §3.1; hashed fields from fib_multipath_hash() in Linux net/ipv4/route.c, policy 0."
+fields:
+  - {name: Version, short: Ver, bits: 4, value: 4}
+  - {name: Internet Header Length, short: IHL, bits: 4, value: 5}
+  - {name: Type of Service, short: ToS, bits: 8}
+  - {name: Total Length, bits: 16}
+  - {name: Identification, bits: 16}
+  - {name: Flags, bits: 3}
+  - {name: Fragment Offset, bits: 13}
+  - {name: Time to Live, short: TTL, bits: 8}
+  - {name: Protocol, short: Proto, bits: 8, about: "not hashed under policy 0; policy 1 adds it and the ports"}
+  - {name: Header Checksum, bits: 16}
+  - {name: Source Address, bits: 32, value: 192.168.1.10, highlight: true, about: "hashed"}
+  - {name: Destination Address, bits: 32, value: 192.168.4.10, highlight: true, about: "hashed"}
+```
+
+**A worked example of the thresholds.** The kernel keeps the hash to 31 bits (`fib_multipath_hash()`
+returns it shifted right by one) and gives each next hop an upper bound of
+`round(cumulative weight × 2³¹ / total weight) − 1` (`nh_hthr_group_rebalance()`). For `leaf1`'s
+two next hops, both weight 1:
+
+| Next hop | Cumulative weight | Upper bound | Takes hashes |
+|---|---|---|---|
+| `10.0.1.1` (spine1) | 1 of 2 | 2³⁰ − 1 = 1,073,741,823 | 0 to 1,073,741,823 |
+| `10.0.2.1` (spine2) | 2 of 2 | 2³¹ − 1 = 2,147,483,647 | 1,073,741,824 to 2,147,483,647 |
+
+The selector walks the list and takes the first next hop whose bound is not below the hash, so each
+spine owns one half of the hash space. A weight of 2 on spine1 would move its bound to two thirds of
+the space. The walk also skips a next hop that is down (`nexthop_is_good_nh()`): flows that hashed
+to it move to the next good next hop in the list, or to the first good one if none follows, while
+flows already on the other spine stay where they were.
 
 </details>
 
@@ -647,6 +685,10 @@ labctl check ai-cluster-fabrics
 
 ## Reference
 
+- [RFC 791 §3.1](https://www.rfc-editor.org/rfc/rfc791#section-3.1): IPv4 header layout (Going deeper: next hop per packet)
+- [Linux `net/ipv4/route.c`, `fib_multipath_hash()`](https://github.com/torvalds/linux/blob/master/net/ipv4/route.c): policy 0 hashes source and destination address; the hash is shifted to 31 bits (Going deeper: next hop per packet)
+- [Linux `net/ipv4/nexthop.c`, `nh_hthr_group_rebalance()` and `nexthop_select_path_hthr()`](https://github.com/torvalds/linux/blob/master/net/ipv4/nexthop.c): upper bounds from cumulative weights, first good next hop at or above the hash (Going deeper: next hop per packet)
+- [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `fib_multipath_hash_policy`, default 0 (Layer 3) (Going deeper: next hop per packet)
 - [RFC 7938 §5.2.1](https://www.rfc-editor.org/rfc/rfc7938#section-5.2.1): ASN allocation in a BGP Clos data center (Parts 2–3)
 - [RFC 7938 §3.2.3, §6.2](https://www.rfc-editor.org/rfc/rfc7938#section-6.2): oversubscription at the top-of-rack tier; ECMP over multiple ASNs ("multipath relax") (Concepts, Implementation notes)
 - [RFC 4271 §9.1.2](https://www.rfc-editor.org/rfc/rfc4271#section-9.1.2): Phase 2 of the decision process chooses the best route for each destination, and excludes routes with an AS loop (Concepts, Part 3)

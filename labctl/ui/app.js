@@ -527,9 +527,10 @@ async function profileMenu() {
     ...(PROFILE ? ["-",
       {label: `Rename ${PROFILE.name}…`, fn: () => nameDialog(x, y, "Rename learner", PROFILE.name, async name => {
         try { await useProfile(await post("/profiles/" + PROFILE.id, {name})); } catch (e) { alert(e.message); } }, "", "Rename")},
+      // waits for a dashboard request still out for this learner, so it isn't answered 400 after the delete (#352)
       {label: `Delete ${PROFILE.name}…`, fn: async () => {
         if (!confirm(`Delete ${PROFILE.name} and all of their progress? This can't be undone.`)) return;
-        try { await post(`/profiles/${PROFILE.id}/delete`); await useProfile(null); } catch (e) { alert(e.message); } }}] : []),
+        try { await DASH_REQ; await post(`/profiles/${PROFILE.id}/delete`); await useProfile(null); } catch (e) { alert(e.message); } }}] : []),
   ]);
 }
 $("#btnProfile").onclick = e => { e.stopPropagation(); profileMenu(); };
@@ -564,15 +565,15 @@ function hideHome() { $("#home").hidden = true; document.body.classList.remove("
 // The home page is a dashboard (Gitea #298): course progress in tasks, lab time, the lab to continue,
 // one compact row per module (its labs are in the Labs menu) and recent activity. The numbers come
 // from the server (progress.dashboard), which weighs each lab by its tasks and keeps assisted work apart.
-let DASH = null, DASH_SEQ = 0;
+let DASH = null, DASH_SEQ = 0, DASH_REQ = Promise.resolve();   // DASH_REQ: the dashboard request in flight
 // "(3% assisted)", "(2% skipped)" or "(5% assisted or skipped)" after the course's task count
 const lightNote = c => !(c.assisted || c.skipped) ? "" : ` (${c.light_pct || "<1"}% ${c.assisted && c.skipped ? "assisted or skipped" : c.assisted ? "assisted" : "skipped"})`;
 const fmtHM = s => { const m = Math.round((s || 0) / 60); return m < 60 ? `${m} m` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} m`; };
 const modName = (mod, ls) => { const n = (mod.match(/^(?:[\w-]+\.)?(\d+)-/) || [])[1], t = (ls && ls[0] && ls[0].module_title) || "";
   return t ? `${n ? n + " " : ""}${t}` : mod; };
-// a lab that counts in full for the course: done, the solution used, a reading lesson opened, or its module skipped
+// a lab that counts in full for the course: done (a reading lesson: marked read), the solution used, or its module skipped
 const credited = l => { const r = labRec(l.id);
-  return !!(r.done || r.seen || (l.type === "reading" && r.opened) || (PROGRESS.modules[l.module] || {}).skipped); };
+  return !!(r.done || r.seen || (PROGRESS.modules[l.module] || {}).skipped); };
 const dayName = t => { const d = new Date(t * 1000), now = new Date(), days = Math.round((new Date(now.toDateString()) - new Date(d.toDateString())) / 864e5);
   return days === 0 ? "today" : days === 1 ? "yesterday" : days < 7 ? d.toLocaleDateString(undefined, {weekday: "short"}) : d.toLocaleDateString(undefined, {month: "short", day: "numeric"}); };
 // open the Labs menu at one module: filter cleared, the module unfolded and scrolled into view
@@ -589,7 +590,7 @@ function renderHome() {
   drawHome();
   if (!PROFILE) { DASH = null; return; }
   const seq = ++DASH_SEQ, pid = PROFILE.id;
-  api(`/profiles/${pid}/dashboard`).then(d => { if (seq === DASH_SEQ && PROFILE && PROFILE.id === pid) { DASH = d; if (homeShown()) drawHome(); } }).catch(() => {});
+  DASH_REQ = api(`/profiles/${pid}/dashboard`).then(d => { if (seq === DASH_SEQ && PROFILE && PROFILE.id === pid) { DASH = d; if (homeShown()) drawHome(); } }).catch(() => {});
 }
 function drawHome() {
   const learn = LABS.filter(l => l.module !== "90-my-labs" && !l.id.startsWith("demo-"));
@@ -746,9 +747,15 @@ async function runCheckin(mod) {
 }
 $("header h1").onclick = () => { location.hash = ""; };
 
+// A link to the other version of a lab opens the one this mode lists, and the workbook says so (Gitea #349).
+// REDIRECT: the last such swap, until the lab it went to opens. AS_LINKED: versions opened from that
+// note's link, which this page then opens as they are.
+const REDIRECT = {from: null, to: null}, AS_LINKED = new Set();
 async function openLab(id) {
-  const alt = counterpart(id);   // a link to the other version of a lab opens the one this mode lists
-  if (alt) { location.replace("#" + alt); return; }
+  const alt = !AS_LINKED.has(id) && counterpart(id);
+  if (alt) { Object.assign(REDIRECT, {from: id, to: alt}); location.replace("#" + alt); return; }
+  const via = REDIRECT.to === id ? REDIRECT.from : null;
+  REDIRECT.from = REDIRECT.to = null;
   $("#drawer").classList.remove("open");
   hideHome();
   stopShow();
@@ -758,6 +765,7 @@ async function openLab(id) {
   const d = await api("/labs/" + id);
   if (location.hash.slice(1) !== id) return;   // left (home, or another lab) while this one was loading
   lab = d;
+  lab.via = via;   // the id the link named, when this is the other version of it
   if (LABS.length) renderNav();
   $("#labTitle").textContent = lab.title;
   if (lab.variant_of) $("#labTitle").insertAdjacentHTML("beforeend", ` <span class="vtag" title="The FRR-only version of ${esc(lab.variant_of)}">FRR version</span>`);
@@ -934,7 +942,11 @@ async function importDialog() {
 const labName = n => KNOWN_LABS.get(n) || ((LABS.find(l => l.series && l.series.id === n) || {}).series || {}).title || n;
 const fmtMB = mb => mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
 async function othersChoice(target) {
-  let h; try { h = await api(`/host?lab=${encodeURIComponent(target.id)}`); } catch { return "stop"; }
+  // other labs stop only when the learner says so (#501): if the check fails, ask rather than stop them
+  let h; try { h = await api(`/host?lab=${encodeURIComponent(target.id)}`); } catch {
+    return choose("Couldn't check the VM", `<p>PYITE couldn't see which labs are running or how much memory is free.</p><p>Start this lab alongside whatever is running? It may start slowly or fail if memory is short.</p>`,
+      [{label: "Cancel", value: null, primary: true}, {label: "Start anyway", value: "keep"}]);
+  }
   const mine = target.series ? target.series.id : target.id;
   const others = h.running.filter(n => n !== mine);
   if (h.size) VM_SIZE = h.size;
@@ -1312,7 +1324,7 @@ function drawGraph(container) {
   if (!lab) return;
   const hasPos = lab.nodes.every(n => n.pos);
   const els = [
-    ...lab.nodes.map(n => ({data: {id: n.id, label: n.label ? `${n.id}\n${n.label}` : n.id, kind: n.kind, ...(n.role ? {role: n.role} : {})},
+    ...lab.nodes.map(n => ({data: {id: n.id, label: labelRest(n.id, n.label) ? `${n.id}\n${labelRest(n.id, n.label)}` : n.id, kind: n.kind, ...(n.role ? {role: n.role} : {})},
       position: n.pos ? {x: n.pos[0], y: n.pos[1]} : undefined})),
     ...lab.links.map(l => ({data: {id: l.id, source: l.a, target: l.b, sl: l.a_if, tl: l.b_if}, classes: "link"})),
   ];
@@ -1452,7 +1464,7 @@ function hoverNote(t) {
     const n = lab.nodes.find(x => x.id === t.id()); if (!n) return "";
     const kind = n.role === "attacker" ? "attacker (a host with the attack tools)"
       : n.kind === "host" && SWITCHES[n.id] ? "switch (a Linux bridge)" : (KIND_KEY[n.kind] || [n.kind])[0];
-    return `<div><b>${esc(n.id)}</b> · ${esc(kind)}</div>${n.label ? `<div class="muted">${esc(n.label)}</div>` : ""}`
+    return `<div><b>${esc(n.id)}</b> · ${esc(kind)}</div>${labelRest(n.id, n.label) ? `<div class="muted">${esc(labelRest(n.id, n.label))}</div>` : ""}`
       + (t.hasClass("stproot") ? `<div>👑 STP root bridge: the other switches' paths lead here</div>` : "")
       + `<div class="muted">Click for its page and CLI</div>`;
   }
@@ -1638,6 +1650,9 @@ setInterval(() => {
 
 // ---------------------------------------------------------------- flows (overlay + panel)
 const linkById = id => lab.links.find(l => l.id === id);
+// A node's label without its own name: most labels start with it ("pc3 · Sales"), and the name is already
+// shown next to them, so "pc3 / pc3 · Sales" read twice (#342). "pc3" alone adds nothing.
+const labelRest = (id, label) => { const s = String(label ?? ""); return s === id ? "" : s.startsWith(id + " · ") ? s.slice(id.length + 3) : s; };
 const hopEnds = h => { const l = linkById(h.link); return h.dir === "ab" ? [l.a, l.b, l.a_if, l.b_if] : [l.b, l.a, l.b_if, l.a_if]; };
 const visibleFlows = () => flowData.filter(f => showCp() || !f.control);
 function flowColor(f) { const i = visibleFlows().findIndex(x => x.id === f.id); return FLOW_COLORS[(i < 0 ? 0 : i) % FLOW_COLORS.length]; }
@@ -1856,10 +1871,15 @@ function movingParts(dot) {
   m = {parts, hop: null, plans: []}; LBL.moving.set(dot.id(), m);
   return m;
 }
-// Plan each part's spot for the hop a -> b, against the labels that stay put (LBL.taken). The tag keeps
-// off the label too.
+// Plan each part's spot for the hop a -> b, against the labels that stay put (LBL.taken) and the edges of
+// the panel (a spot past them is cut off, #337). The tag keeps off the label too.
+function outsideBoxes() {
+  const e = cy.extent(), F = 1e6;
+  if (!isFinite(e.x1) || !(e.w > 0)) return [];
+  return [{x1: -F, y1: -F, x2: e.x1, y2: F}, {x1: e.x2, y1: -F, x2: F, y2: F}, {x1: -F, y1: -F, x2: F, y2: e.y1}, {x1: -F, y1: e.y2, x2: F, y2: F}];
+}
 function planHop(m, a, b) {
-  const samples = PLACE.samplesOf(a, b, 4 * S());
+  const samples = PLACE.samplesOf(a, b, 4 * S()), hard = [...LBL.taken.hard, ...outsideBoxes()];
   m.plans = [];
   m.parts.forEach(pt => {
     const prev = m.plans.map((pl, j) => [pl, m.parts[j]]);
@@ -1867,7 +1887,7 @@ function planHop(m, a, b) {
       const o = pl.spots[k < pl.at ? 0 : 1];
       return PLACE.box(s.x + o.dx + q.cx, s.y + o.dy + q.cy, q.w, q.h);
     })}));
-    m.plans.push(PLACE.plan(smp, pt.offs, pt.w, pt.h, LBL.taken.hard, {cx: pt.cx, cy: pt.cy, pad: 1, soft: LBL.taken.soft}));
+    m.plans.push(PLACE.plan(smp, pt.offs, pt.w, pt.h, hard, {cx: pt.cx, cy: pt.cy, pad: 1, soft: LBL.taken.soft}));
   });
 }
 function placeMoving(dot) {
@@ -2196,7 +2216,7 @@ components.node = (params, el, panelApi) => {
   if (!n) { el.innerHTML = `<div class="empty">No node ${esc(id)} in this lab.</div>`; return; }
   const host = n.kind === "host";
   el.innerHTML = `<div class="panel nodepanel">
-    <div class="nodehead"><h3>${esc(id)}</h3><span class="pill">${esc(n.kind)}</span><span class="muted">${esc(n.label || "")}</span></div>
+    <div class="nodehead"><h3>${esc(id)}</h3><span class="pill">${esc(n.kind)}</span><span class="muted">${esc(labelRest(id, n.label))}</span></div>
     ${webPages(id).length ? `<div class="webpages"><span class="muted">Web pages</span>${webPages(id).map(w => webButton(w)).join("")}</div>` : ""}
     <div class="subtabs views">
       <button data-v="__cli" title="${host ? "bash on this host" : `The node CLI (${n.kind === "srl" ? "sr_cli" : "vtysh"})`}">&gt;_ ${host ? "Terminal" : "CLI"}</button>${host ? "" : '<button data-v="__shell" title="Linux shell in the node container">$ Shell</button>'}
@@ -2384,13 +2404,33 @@ components.capture = (params, el) => {
     $(".go", el).disabled = true; $(".stop", el).disabled = false; $(".stop", el).classList.add("danger"); $(".rec", el).classList.add("on");
     const box = $(".pkts", el); box.innerHTML = "";
     const summary = $(".detail", el).value === "summary";
-    let buf = "";
-    const add = txt => { if (!txt.trim() || /^(Running as user|Capturing on)/.test(txt.trim())) return; box.appendChild(pktCard(txt.replace(/^\n+/, ""))); count++; };
+    // Line by line (#339): a summary line starts a packet, the lines after it are its decode until the next
+    // one. The decode has blank lines of its own (a payload's hex dump), so blank lines don't split packets;
+    // tshark's banner is dropped line by line, not with the packet it shares a block with (packet 1).
+    let buf = "", cur = null;
+    const touched = new Set();
+    const BANNER = /^(Running as user|Capturing on|\d+ packets? (captured|dropped))/;
+    const add = ln => {
+      const t = ln.trim();
+      if (!t && (summary || !cur)) return;
+      if (BANNER.test(t)) return;
+      if (summary || PKT_RE.test(ln)) { cur = {d: pktCard(ln), lines: [ln]}; box.appendChild(cur.d); count++; return; }
+      if (!cur) { box.appendChild(pktCard(ln)); return; }   // a message from tshark before any packet
+      cur.lines.push(ln); touched.add(cur);
+    };
+    const detail = c => {   // a packet's decode, under its summary
+      const txt = c.lines.slice(1).join("\n").replace(/^\s*\n/, "").replace(/\s+$/, "");
+      let pre = $("pre", c.d);
+      if (!txt) return;
+      if (!pre) { pre = document.createElement("pre"); c.d.appendChild(pre); }
+      pre.textContent = txt;
+    };
     const flush = all => {
-      const sep = summary ? /\n/ : /\n\s*\n/;
-      const parts = buf.split(sep); buf = all ? "" : parts.pop();
+      const parts = buf.split("\n"); buf = all ? "" : parts.pop();
+      if (all && parts.length && !parts[parts.length - 1]) parts.pop();
       const near = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
       parts.forEach(add);
+      touched.forEach(detail); touched.clear();
       while (box.children.length > 1500) box.firstChild.remove();
       if (near) box.scrollTop = box.scrollHeight;
       $(".count", el).textContent = `${count} packets`;
@@ -2403,9 +2443,11 @@ components.capture = (params, el) => {
     } catch (e) { if (e.name !== "AbortError") box.insertAdjacentHTML("beforeend", `<pre>${esc(e.message)}</pre>`); }
     if (ctl === my) stop();
   };
+  // the preset chip that is lit is the one whose filter is in the box: typing another filter unlights it (#339)
+  const litPreset = () => $$(".presets button", el).forEach(b => b.classList.toggle("on", b.dataset.f === $(".filter", el).value.trim()));
   $(".presets", el).onclick = e => { if (e.target.dataset.f === undefined) return;
-    $$(".presets button", el).forEach(b => b.classList.toggle("on", b === e.target));
-    $(".filter", el).value = e.target.dataset.f; if (ctl) start(); };
+    $(".filter", el).value = e.target.dataset.f; litPreset(); if (ctl) start(); };
+  $(".filter", el).oninput = litPreset;
   $(".go", el).onclick = start;
   $(".stop", el).onclick = stop;
   $(".pcap", el).onclick = () => { if (!lab.running) return alert("Start the lab first."); window.location = q(true); };
@@ -2752,11 +2794,22 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") glossTip.hid
 // Every lab with an attacker opens with the same safety line (WORKBOOK_ICD.md §8.10)
 const safetyLine = () => lab.nodes && lab.nodes.some(n => n.role === "attacker")
   ? `<p class="safety"><b>⚠ For this lab only.</b> The attacks here run inside your lab and nowhere else. Using them on a network you don't own, or aren't allowed to test, is illegal.</p>` : "";
+// The note above a workbook opened in place of the version a link named (Gitea #349)
+function versionNote() {
+  if (!lab || !lab.via) return "";
+  const frr = labMode() === "frr", other = frr ? "SR Linux" : "FRR";
+  const link = NF_PREFS.labModeLock ? "" : ` <a class="vother" href="#${esc(lab.via)}">Open the ${other} version ▶</a>`;
+  return `<p class="vnote" role="note"><button class="vx" aria-label="Hide this note" data-tip>✕</button>Opened the ${frr ? "FRR" : "SR Linux"} version of this lab, because <b>Aa ▸ Lab versions</b> is set to ${frr ? "FRR only" : "Mixed"}.${link}</p>`;
+}
 components.workbook = (params, el) => {
   SHOW_SPECS.length = 0; DIAGRAMS.length = 0;
   const nid = nextLabId(), nt = nid && (KNOWN_LABS.get(nid) || nid);
-  el.innerHTML = `<div class="panel md">${safetyLine()}${marked.parse(lab.readme)}${nid ? `<div class="wbnext"><span class="muted">Next in this series: <b>${esc(nt)}</b></span>${nextLabBtn()}</div>` : ""}${lab.type === "reading" ? '<div class="wbnext readfoot"></div>' : ""}</div>`;
+  el.innerHTML = `<div class="panel md">${versionNote()}${safetyLine()}${marked.parse(lab.readme)}${nid ? `<div class="wbnext"><span class="muted">Next in this series: <b>${esc(nt)}</b></span>${nextLabBtn()}</div>` : ""}${lab.type === "reading" ? '<div class="wbnext readfoot"></div>' : ""}</div>`;
   const wn = $(".wbnext .nextlab", el); if (wn) wn.onclick = nextLab;
+  const vn = $(".vnote", el);
+  if (vn) { const via = lab.via;
+    $(".vx", vn).onclick = () => { vn.remove(); lab.via = null; };
+    const vo = $(".vother", vn); if (vo) vo.onclick = () => AS_LINKED.add(via); }
   const readFoot = () => {   // a reading lesson is done when the learner says they've read it
     const f = $(".readfoot", el); if (!f || !lab || lab.type !== "reading") return;
     const i = LABS.findIndex(l => l.id === lab.id), nx = i >= 0 ? LABS[i + 1] : null;
@@ -2909,6 +2962,7 @@ function sendPacket(path, label, color, speed = 700, tag = "") {   // tag: the p
     dot.animate({position: to}, {duration: speed * ANIM.k, easing: "ease-in-out-sine", complete: () => { hop++; step(); }});
   };
   step();
+  return id;
 }
 function showSim(card, spec, opts) {
   if (SIMSTEPS.isSteps(spec)) return simStart(card, spec, opts);   // captioned steps (sim.js)
@@ -2933,7 +2987,12 @@ async function showLive(card, spec) {
   const ctl = show.ctl = new AbortController();
   const peer = node === link.a ? link.b : link.a;
   const match = lv.match ? new RegExp(lv.match, "i") : null;
-  let seen = 0, buf = "";
+  let seen = 0, buf = "", named = "";   // named: the frame on the link that shows its label and tag
+  // One labelled frame on the link at a time (#338): at BFD's or a flood's rate the next frame starts
+  // before the last has arrived, and their labels and tags would pile up on each other and on the chips.
+  // A frame that starts while another is still crossing goes as a bare dot; the table and status keep
+  // every frame.
+  const bare = () => { const d = named && cy && cy.getElementById(named); return !!(d && d.nonempty() && !d.removed()); };
   // The last decoded packet's fields, as a table under the controls (user, Dec 6). Hovering holds it,
   // so it can be read while packets keep coming; leaving shows the newest again.
   let box = card.querySelector(".pdulive"), latest = null;
@@ -2953,12 +3012,11 @@ async function showLive(card, spec) {
         const o = PDU.parseLive(ln), m = o ? null : ln.match(PKT_RE); if (!o && !m) continue;
         const [src, dst, proto, info] = o ? [o.src || "", o.dst || "", o.proto || "", o.info || ""] : [m[3], m[4], m[5], m[7]];
         if (match && !match.test(info + " " + proto)) continue;
-        const from = o && typeof o.egress === "boolean" ? (o.egress ? node : peer)   // the captured interface sent it
-          : (addrMap[src] && addrMap[src].node) || (addrMap[dst] && addrMap[dst].node === node ? peer : node);
-        const to = from === node ? peer : node;
+        const [from, to] = PDU.ends({src, dst, egress: o ? o.egress : undefined}, node, peer, addrMap);   // along the captured link (#337)
         const fields = o ? PDU.live(o.pdu) : null;
         const tag = (info.match(/\b(OPEN|UPDATE|KEEPALIVE|NOTIFICATION)\b/) || [fields ? fields.proto : proto])[0];
-        sendPacket([from, to], lv.label || tag, lv.color, 900, PDU.tagText(fields));
+        if (bare()) sendPacket([from, to], "", lv.color, 900);
+        else named = sendPacket([from, to], lv.label || tag, lv.color, 900, PDU.tagText(fields)) || "";
         if (fields) { latest = {n: fields, note: `${from} → ${to} · ${new Date().toLocaleTimeString()}`}; drawLatest(); }
         seen++;
         if (show && show.card === card) card.querySelector(".status").textContent = `live — ${seen} matching packet${seen > 1 ? "s" : ""}, last: ${from} → ${to} ${tag} at ${new Date().toLocaleTimeString()}`;

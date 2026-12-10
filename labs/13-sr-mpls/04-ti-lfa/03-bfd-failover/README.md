@@ -92,7 +92,7 @@ simulate:
 
 **From BFD Down to live failover and `show bfd peers`.** When `r2:eth1` stops sending, `bfdd` on `r1` expires its `300 ms` timer, moves `Up → Down`, and tells `isisd`. `isisd` drops the adjacency and at once switches every IS-IS route and label that used `r2` onto its precomputed repair stack out `eth2` (`isis_adj_state_change` in `isisd/isis_adjacency.c` starts the fast reroute on any adjacency leaving Up). It then floods new Link State Protocol Data Units (LSPs), runs Shortest Path First (SPF), and replaces the 3-label repair stack with the single label `16003` on the same south path, so labelled traffic does not move a second time.
 
-One thing the repair does not cover by itself, as we measured: `h1`'s pings follow `r1`'s Border Gateway Protocol (BGP) route for `192.168.2.0/24` (next hop `r3`'s loopback), and in our runs that route changed 70 to 120 ms after `r1`'s adjacency went down, with TI-LFA or without it, straight to the post-convergence path (label `16003`), never to the repair stack. The Explore part shows what that does to the outage.
+One thing the repair does not cover by itself, as we measured: `h1`'s pings follow `r1`'s Border Gateway Protocol (BGP) route for `192.168.2.0/24` (next hop `r3`'s loopback), and in our runs that route usually changed 70 to 120 ms after `r1`'s adjacency went down, with TI-LFA or without it, straight to the post-convergence path (label `16003`). In five of our six captures no ping to `h2` rode the repair stack; in the sixth, 16 of them (about 160 ms at 100 pings a second) did first. Traffic to `r3`'s loopback, an IS-IS route, takes the repair route every time; step 4 below shows it. The Explore part shows what the BGP route's delay does to the outage.
 
 In `show bfd peers`, verify `ID` / `Remote ID` (the 32-bit discriminators), `Status: up`, `Diagnostics: ok`, `Peer Type: dynamic` (registered automatically by IS-IS), and `Local timers` / `Remote timers` (`100ms` TX/RX, multiplier `3`, Echo disabled).
 
@@ -187,7 +187,7 @@ show bfd peers
 ```vendors
 ios-xe:
   cmd: show bfd neighbors details
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bfd/configuration/15-e/irb-bfd-15-e-book/irb-bfd-static-route.html
+  doc: https://www.cisco.com/en/US/docs/ios-xml/ios/iproute_bfd/configuration/15-e/irbfd-bfd-static-route-supp.html
 ```
 
 ```on:r3
@@ -270,13 +270,16 @@ Now watch failover live:
 1. In **Tests**, start **Steady ping h1 → h2 (30 s)** and open the **Flows** panel.
 2. While pings cross `r1–r2–r3`, click **Silence r1–r2 (5 s, carrier stays up)** in **Tests**. For 5 seconds `r2` drops every packet that `eth1` sends or receives; the link itself stays up. Run `ip link show eth1` on `r1` during the cut: no `NO-CARRIER`, so only BFD can tell that `r2` is gone.
 3. Watch the flow shift onto `r1–r6–r5–r4–r3` and return to `r1–r2–r3` once `r2` talks again. In the ping output, ICMP TTL drops from `61` (three routers: `r1`, `r2`, `r3` → `64 - 3 = 61`) to `59` (five routers: `r1`, `r6`, `r5`, `r4`, `r3` → `64 - 5 = 59`) during the cut, and returns to `61` a couple of seconds after it (2.0 to 2.4 s in our three runs). Each of our three cuts, after Task 2, lost 6 pings at 0.2 s, about 1.2 s, although BFD noticed in 300 ms and both `r1` and `r2` had a repair ready. Task 3 below takes most of that second away, and the Explore part shows where it went.
-4. For comparison, run **Bounce r1–r2 link (down 5 s, then up)**. It shuts `r2:eth1`, and because `r1–r2` is a direct virtual Ethernet pair, `r1`'s `eth1` shows `NO-CARRIER` at once: `r1` reacts to the lost carrier without waiting for BFD.
+4. Now see the repair stack itself. Pings to `h2` mostly skip it (see above), so aim at an IS-IS route. Start **Watch r1's route to r3 loopback (12 s)**, **Count label stacks leaving r1 eth2 (10 s)** and **Ping h1 → r3 loopback (8 s, 20 a second)**, then, while they run, **Silence r1–r2 (5 s, carrier stays up)**. The watch prints r1's route each time it changes: `16003` out `eth1`, then `16005/15001/15001` out `eth2` (Node-SID `16005` to `r5`, then the Adj-SIDs `r5→r4` and `r4→r3`; your Adj-SID numbers can differ after a restart), then `16003` out `eth2` once SPF has run. In our three runs the repair route lasted 30, 50 and 40 ms. A ping every 50 ms can miss a window that short: the count showed one packet with three labels in two of the three runs, and none in the third.
+5. For comparison, run **Bounce r1–r2 link (down 5 s, then up)**. It shuts `r2:eth1`, and because `r1–r2` is a direct virtual Ethernet pair, `r1`'s `eth1` shows `NO-CARRIER` at once: `r1` reacts to the lost carrier without waiting for BFD.
 
 The routers in this lab set `lsp-gen-interval 1` under `router isis core`. FRR's default is 30 seconds between two builds of the same LSP, so a link that came back within 30 seconds of failing would wait that long to be announced, and traffic would stay on the south path.
 
 ### What happened
 
-When `r2` went silent, `r1:eth1` kept its carrier. BFD on `r1` heard nothing for 300 ms, declared the session Down, and told IS-IS, which switched its own routes and labels onto the repair stacks along `r1–r6–r5–r4–r3`, the post-convergence path TI-LFA had precomputed; `r2` did the same for traffic toward `r1`. Once `r1` and `r2` flooded updated Link State Protocol Data Units (LSPs) and the ring converged, labelled traffic stayed on `r1–r6–r5–r4–r3`, now with a single label instead of the 3-label repair stack. The pings still lost about a second: Task 3 and the Explore part show that the other routers' SPF timing, not the repair, set that time. Without BFD the same silence would have lasted until the 30-second IS-IS hold time; the Bounce test, which drops the carrier, needs no BFD at all.
+When `r2` went silent, `r1:eth1` kept its carrier. BFD on `r1` heard nothing for 300 ms, declared the session Down, and told IS-IS, which switched its own routes and labels onto the repair stacks along `r1–r6–r5–r4–r3`, the post-convergence path TI-LFA had precomputed; `r2` did the same for traffic toward `r1`. Once `r1` and `r2` flooded updated Link State Protocol Data Units (LSPs) and the ring converged, labelled traffic stayed on `r1–r6–r5–r4–r3`, now with a single label instead of the 3-label repair stack. Only traffic on an IS-IS route, like the pings to `r3`'s loopback, rode the repair stack in between, for a few tens of milliseconds; `h1`'s pings to `h2` usually went straight to `16003`.
+
+The pings still lost about a second: Task 3 and the Explore part show that the other routers' SPF timing, not the repair, set that time. Without BFD the same silence would have lasted until the 30-second IS-IS hold time; the Bounce test, which drops the carrier, needs no BFD at all.
 
 Step through the cut you just ran, from the silence to the recovery, with the reply TTL you saw.
 
@@ -330,7 +333,7 @@ part is not free.
    and `r1` replaces the repair stack with plain `16003` on the same interface.
 
 For a silent neighbor, a capture would show the boundary: the last BFD packet from `r2`, about 300 ms of
-silence, then the first echo request leaving `r1 eth2` with three labels. Routers that run BFD in line-card hardware
+silence, then the first echo request to `r3`'s loopback leaving `r1 eth2` with three labels. Routers that run BFD in line-card hardware
 and preinstall the backup in the forwarding chip can shorten steps 1–4 a great deal; how much
 depends on the platform, the software release and the timers you configure.
 
@@ -484,7 +487,11 @@ Now run the same experiment again: start **Steady ping h1 → h2 (30 s)** and, w
 | FRR default (after Task 2) | 1.32 s, 1.37 s, 1.28 s |
 | RFC 8405 back-off (after Task 3) | 0.38 s, 0.33 s, 0.37 s |
 
-Values vary from run to run. What is left is mostly BFD's 0.3 s detection. Look closely at the reply TTL in a fast probe and you may catch a few replies, in our runs the first four or five after the gap, with TTL `57`: seven routers. Those are `h2`'s replies taking `r2`'s repair. `r3` still sends them to `r2`, and `r2` sends them back out `eth2` on its repair stack, through `r3` again and round the south path to `r1` (`r3`, `r2`, `r3`, `r4`, `r5`, `r6`, `r1`: `64 - 7 = 57`). A moment later `r3` has run its own SPF and sends them south directly, TTL `59`.
+### What happened
+
+Values vary from run to run. What is left is mostly BFD's 0.3 s detection. Look closely at the reply TTL in a fast probe and you may catch a few replies, in our runs the first four or five after the gap, with TTL `57`: seven routers. Those are `h2`'s replies caught between two routers' SPF runs. `r3` hasn't finished yet and still sends them to `r2`; `r2` has, and sends them back out `eth2` with its new single label `16001` (a capture on `r2`'s `eth2` shows `MPLS (label 16001, tc 0, [S], ttl 62)` for exactly those replies), through `r3` again and round the south path to `r1` (`r3`, `r2`, `r3`, `r4`, `r5`, `r6`, `r1`: `64 - 7 = 57`). A moment later `r3` has run its own SPF and sends them south directly, TTL `59`.
+
+A reply on `r2`'s 3-label repair stack, `16004/15001/16001`, would have shown `59`, not `57`, although it crosses the same seven routers. We installed that stack on `r2` by hand and pinged: `h1` saw TTL 59. Linux counts a hop only when it writes a label or an Internet Protocol (IP) header. When `r3` pops `16004` and `r4` pops the Adj-SID `15001`, another label lies underneath, and the kernel leaves that label's TTL as `r2` wrote it (`mpls_forward()` in `net/mpls/af_mpls.c`). RFC 3032 §2.4.2 wants the outgoing TTL written into the new top label, which would make it `57`.
 
 ```quiz
 question: "Only r1 and r2, the routers at the failure, get the RFC 8405 timers; r3 to r6 keep FRR's default. What does RFC 8405 say about that?"
@@ -578,6 +585,8 @@ labctl check srmpls-ti-lfa-bfd-failover
 
 - [RFC 5880 §6.2, §6.8.2–§6.8.4](https://www.rfc-editor.org/rfc/rfc5880#section-6.8): Bidirectional Forwarding Detection (BFD) state machine, per-direction timer negotiation and detection time (`Detect Mult × Interval`)
 - [RFC 5881 §5](https://www.rfc-editor.org/rfc/rfc5881#section-5): Single-hop BFD TTL=255 security check
+- [RFC 3032 §2.4.2](https://www.rfc-editor.org/rfc/rfc3032#section-2.4.2): the outgoing TTL goes into the top label "independent of whether any labels are pushed or popped"
+- [Linux net/mpls/af_mpls.c (v6.8)](https://github.com/torvalds/linux/blob/v6.8/net/mpls/af_mpls.c): `mpls_forward()` decrements only the top entry and, on a pop that exposes another label, pushes nothing
 - [RFC 9855 §4](https://www.rfc-editor.org/rfc/rfc9855#section-4): TI-LFA post-convergence path selection
 - [FRR BFD documentation](https://docs.frrouting.org/en/latest/bfd.html): `bfd`, `profile`, `transmit-interval`, `receive-interval`, `detect-multiplier`, and `show bfd peers`
 - [FRR BFD documentation](https://docs.frrouting.org/en/latest/bfd.html): `bfdd` timer defaults and profiles

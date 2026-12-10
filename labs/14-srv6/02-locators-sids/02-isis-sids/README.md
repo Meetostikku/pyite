@@ -182,7 +182,7 @@ ios-xr:
      address-family ipv6 unicast
       segment-routing srv6
        locator MAIN
-  doc: https://www.cisco.com/c/en/us/td/docs/routers/iosxr/cisco8000/segment-routing/b-sr-v6-config-guide-cisco8000.html
+  doc: https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/segment-routing-v6/srv6-config-guide-cisco8000.html
 ```
 
 Repeat the exact same block on `r2`, `r3`, and `r4`:
@@ -237,7 +237,7 @@ ios-xr:
   cmd: |
     show segment-routing srv6 sid
     show isis database verbose r2.00-00
-  doc: https://www.cisco.com/c/en/us/td/docs/routers/iosxr/cisco8000/segment-routing/b-sr-v6-config-guide-cisco8000.html
+  doc: https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/segment-routing-v6/srv6-config-guide-cisco8000.html
 junos:
   cmd: show isis database r2.00-00 extensive
   doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-isis-database.html

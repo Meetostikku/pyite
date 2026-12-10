@@ -34,7 +34,7 @@ fields:
 
 ```mermaid
 sequenceDiagram
-  participant r1 as r1 (AS 65001 · SRL)
+  participant r1 as r1 (AS 65001 · FRR)
   participant r2 as r2 (AS 65002 · FRR)
   r1->>r2: OPEN (ID 10.255.0.1, Cap 1: AFI=2 SAFI=1)
   r2->>r1: OPEN (ID 10.255.0.2, Cap 1: AFI=2 SAFI=1)

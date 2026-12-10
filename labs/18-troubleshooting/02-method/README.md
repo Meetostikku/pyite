@@ -190,7 +190,7 @@ junos:
   doc: https://www.juniper.net/documentation/us/en/software/junos/ospf/topics/ref/command/show-ospf-ospf3-neighbor.html
 sros:
   cmd: show router ospf neighbor
-  doc: https://infocenter.nokia.com/public/7750SR160R4A/topic/com.sr.unicast/html/ospf_show_cli.html
+  doc: https://documentation.nokia.com/sr/24-10/7750-sr/cli-books/clear-monitor-show-tools-commands/cmst-n-commands.html#ai9j784lwf
 ```
 
 ```on:r1
@@ -200,7 +200,7 @@ show ip route
 ```vendors
 ios-xe:
   cmd: show ip route
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xe/iprouting/command/reference/ios-xe-ip-routing-cr-book/iproute_s.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_pi/command/iri-cr-book/iri-cr-s1.html
 ```
 
 ```on:r4

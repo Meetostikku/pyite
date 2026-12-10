@@ -63,6 +63,22 @@ simulate:
 
 OSPF always charges a link's cost in the **outgoing** direction — the metric advertised by the router sending traffic onto that link (Request for Comments (RFC) 2328 §16.1). If Router A sets cost `10` on its end of a cable while Router B sets cost `50` on the other end, forward traffic from A to B pays `10` while return traffic from B to A pays `50`, which can push forward and return traffic onto completely different paths across a mesh. Always configure matching reference bandwidth and explicit interface costs on **both** ends of every transit link.
 
+The reason is where the cost is written down. A router's cost for a link lives only in that router's own Router-LSA (Type 1), as one entry per link (RFC 2328 §A.4.2). Here is `r1`'s entry for its point-to-point link to `r2`, as it stands before Task 1:
+
+```figure
+type: header
+title: One link entry in r1's Router-LSA, its point-to-point link to r2
+note: "Layout from RFC 2328 §A.4.2. The LSA header and the V, E, B flags and link count come before the first entry."
+fields:
+  - {name: Link ID, bits: 32, value: 10.255.0.2, about: "for a point-to-point link, the neighbor's Router ID"}
+  - {name: Link Data, bits: 32, value: 10.0.1.0, about: "r1's own interface address, used to work out the next hop"}
+  - {name: Type, bits: 8, value: 1, about: "1 point-to-point, 2 transit network, 3 stub network, 4 virtual link"}
+  - {name: "# TOS", bits: 8, value: 0, about: "no per-TOS metrics follow"}
+  - {name: Metric, bits: 16, value: 16, highlight: true, about: "r1's outgoing cost on e1-1"}
+```
+
+`r2`'s Router-LSA has its own entry for the same cable, with Link ID `10.255.0.1` and *its* outgoing cost. SPF from `r1` reads `r1`'s entry on the way out to `r2`; SPF at `r2` reads `r2`'s entry on the way back. Nothing forces the two numbers to agree. The 16-bit field is also where the `65535` ceiling on a link cost comes from.
+
 ```mermaid
 flowchart LR
   A["Router A"] -- "A to B: cost 10" --> B["Router B"]
@@ -251,7 +267,7 @@ Updating costs made every router re-originate its Type 1 Router-LSA and re-run R
 
 <details class="deeper"><summary>Going deeper: route preference and administrative distance</summary>
 
-FRR assigns administrative distance `110` to OSPF routes, while SR Linux assigns route preference `10` to internal Open Shortest Path First version 2 (OSPFv2) routes (`external-preference` defaults to `150`). FRR 10.4 defaults to `auto-cost reference-bandwidth 100000` (Mbps) and omits `100000` from `show running-config`. Once you change it, `show running-config` prints the new value with a reminder line above it, `! Important: ensure reference bandwidth is consistent across all routers`: FRR's own warning about exactly the asymmetry this lab fixed.
+FRR assigns administrative distance `110` to OSPF routes, while SR Linux assigns route preference `10` to internal Open Shortest Path First version 2 (OSPFv2) routes (`external-preference` defaults to `150`). FRR 10.4 defaults to `auto-cost reference-bandwidth 100000` (Mbps) and omits `100000` from `show running-config`. Once you change it, `show running-config` prints the new value, ` auto-cost reference-bandwidth 200000`. `ospfd` writes a comment above that line, `! Important: ensure reference bandwidth is consistent across all routers`, but `vtysh` drops comment lines, so you won't see it there. The warning you can see comes when you remove a changed value with `no auto-cost reference-bandwidth`: `% OSPF: Reference bandwidth is changed.` and `Please ensure reference bandwidth is consistent across all routers`, FRR's own warning about exactly the asymmetry this lab fixed.
 
 Administrative distance only matters *between* protocols (an OSPF route versus a static route for the same prefix). Inside OSPF, the choice is cost, after the route-type order intra-area → inter-area → external (RFC 2328 §11, §16).
 
@@ -335,6 +351,7 @@ labctl check ospf-lsdb-spf-spf-costs
 
 ## Reference
 
+- [RFC 2328 §A.4.2](https://www.rfc-editor.org/rfc/rfc2328#appendix-A.4.2): Router-LSA layout, link types, Link ID and Link Data, and the 16-bit metric
 - [RFC 2328 §16.1](https://www.rfc-editor.org/rfc/rfc2328#section-16.1): Dijkstra's SPF calculation, Type 2 zero-cost edges, and stub phase
 - [RFC 2328 §16.1.1](https://www.rfc-editor.org/rfc/rfc2328#section-16.1.1): next-hop calculation (next hop on a LAN taken from the neighbor's Router-LSA)
 - [RFC 2328 Appendix C.3](https://www.rfc-editor.org/rfc/rfc2328#appendix-C.3): interface output cost is configuration, not a formula
@@ -342,3 +359,4 @@ labctl check ospf-lsdb-spf-spf-costs
 - [Nokia SR Linux 25.10 OSPF Configuration Guide](https://documentation.nokia.com/srlinux/): `reference-bandwidth` (kbps) and interface `metric`
 - [Nokia SR Linux 25.10 YANG, `srl_nokia-ospf.yang`](https://github.com/nokia/srlinux-yang-models/blob/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-ospf.yang): defaults `reference-bandwidth 400000000` kbps, `preference 10`, `external-preference 150`
 - [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/latest/ospfd.html): `auto-cost reference-bandwidth` (Mbps), `ip ospf cost`, and `show ip ospf route`
+- Live output from `ospf-lsdb-spf-spf-costs-frr` (FRR 10.4.1, Dec 2026): `show running-config` after `auto-cost reference-bandwidth 200000`, also with `vtysh -d ospfd`, and the warning printed by `no auto-cost reference-bandwidth`

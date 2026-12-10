@@ -345,6 +345,44 @@ by the service. Both `Recv-Q` and `Send-Q` are `0` because neither side has unre
 bytes. Connect a second time and only the client's ephemeral port changes, creating a second `ESTAB`
 socket while `ss -ltn` on `server` still shows the original listener untouched.
 
+**Where the four numbers travel.** No packet carries a "4-tuple" field. The two ports are the first 32 bits of the TCP header, and the two addresses are in the IPv4 header in front of it (RFC 9293 §3.1). Here are the ports in `client`'s first segment, the synchronise (SYN) segment that opened this connection, using the sample port `48234` from above:
+
+```figure
+type: header
+title: TCP header of client's SYN to the chat service
+note: "Layout from RFC 9293 §3.1; ports from the sample ss output."
+fields:
+  - {name: Source Port, bits: 16, value: 48234, highlight: true, about: "the ephemeral port client's kernel picked"}
+  - {name: Destination Port, bits: 16, value: 7000, highlight: true, about: "the chat service's listening port"}
+  - {name: Sequence Number, bits: 32, about: "client's initial sequence number"}
+  - {name: Acknowledgment Number, bits: 32, about: "ignored: the ACK bit is clear in a first SYN"}
+  - {name: Data Offset, short: DOff, bits: 4, about: "header length in 32-bit words"}
+  - {name: Reserved, short: Rsv, bits: 4}
+  - {name: Control bits, bits: 8, value: SYN, about: "CWR ECE URG ACK PSH RST SYN FIN"}
+  - {name: Window, bits: 16}
+  - {name: Checksum, bits: 16, about: "covers the header, the data and the pseudo-header below"}
+  - {name: Urgent Pointer, bits: 16}
+  - {name: Options, bytes: var, about: "MSS, window scale and others in a SYN"}
+```
+
+The reply from `server` carries the same two ports swapped: source `7000`, destination `48234`. That mirror image is exactly what `ss -tn` printed on the two hosts.
+
+The addresses aren't in the TCP header, yet TCP still protects them. Its checksum is computed over a 12-byte **pseudo-header** that is never sent: the IPv4 source and destination addresses, a zero byte, the protocol number (`6` for TCP) and the TCP length, put in front of the segment only for the sum (RFC 9293 §3.1). The sender must compute the checksum and the receiver must check it. So a segment that reaches the wrong host, or whose address was changed on the way, fails the check and is dropped, even though nothing in the TCP header itself was touched.
+
+```figure
+type: header
+title: IPv4 pseudo-header client's TCP checksum covers
+note: "Layout from RFC 9293 §3.1 (Figure 2). Never transmitted; used only to compute the checksum."
+fields:
+  - {name: Source Address, bits: 32, value: 192.168.1.10}
+  - {name: Destination Address, bits: 32, value: 192.168.2.10}
+  - {name: zero, bits: 8, value: 0}
+  - {name: Protocol, short: PTCL, bits: 8, value: 6, about: "TCP's protocol number, from the IPv4 header"}
+  - {name: TCP Length, bits: 16, about: "TCP header plus data, in bytes"}
+```
+
+This is why a Network Address Translation (NAT) device that rewrites an address or a port has to fix the TCP checksum as well as the IPv4 header checksum (RFC 3022 §4.1). It is also why a TCP connection can't survive an address change: segments from the host's new address match no 4-tuple at the far end, so its old connections have to be opened again.
+
 ```quiz
 question: "client opens a second chat connection to `192.168.2.10:7000` while the first stays open. What is different about the second connection's 4-tuple?"
 choices:
@@ -411,6 +449,8 @@ Then go on with **Next lab ▶**.
 
 - [RFC 9293 §3.1](https://www.rfc-editor.org/rfc/rfc9293#section-3.1): TCP header format, source and destination ports
 - [RFC 9293 §3.3.1](https://www.rfc-editor.org/rfc/rfc9293#section-3.3.1): connections identified by a pair of sockets (4-tuple) and the TCB
+- [RFC 9293 §3.1](https://www.rfc-editor.org/rfc/rfc9293#section-3.1): the checksum and its 12-byte IPv4 pseudo-header (Figure 2), MUST-2 and MUST-3
+- [RFC 3022 §4.1, §4.2](https://www.rfc-editor.org/rfc/rfc3022#section-4.1): NAT must update the TCP/UDP checksum because it covers the pseudo-header
 - [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html): listing sockets, `Recv-Q`/`Send-Q`, and states
 - [socat(1)](https://linux.die.net/man/1/socat): `TCP4-LISTEN` and `TCP` addresses
 

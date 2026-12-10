@@ -33,6 +33,22 @@ Algorithm `128` now avoids the 15 ms long-haul link `r2–r3`, so `r1` holds two
 2. Because `16105` is the policy's first segment and r1 can no longer resolve it to an egress interface and next hop (RFC 9256 §5.1), Free Range Routing (FRR) `pathd` marks policy `<color 100, endpoint 10.255.0.5>` **`Inactive`**.
 3. Because Gold's BGP route carries `Color:00:100` (`CO=00`), BGP recursive resolution falls back to Algorithm `0` (`eth1`, label `16005`), restoring reachability at `~30 ms` instead of failing closed.
 
+The fallback in step 3 is decided by two bits inside the color the route carries. The Color is an 8-byte extended community, and since RFC 9830 the top two bits of its Flags field are the Color-Only (CO) type:
+
+```figure
+type: header
+title: "Color extended community on Gold's route: Color:00:100"
+note: "Layout from RFC 9012 §4.3; C and O bits from RFC 9830 §3 (Figure 19)."
+fields:
+  - {name: Type, bits: 8, value: "0x03", about: "transitive opaque extended community"}
+  - {name: Sub-Type, bits: 8, value: "0x0b", about: "Color"}
+  - {name: Color-Only type, short: C O, bits: 2, value: "00", highlight: true, about: "type 0: match only a policy whose endpoint is the BGP next hop"}
+  - {name: Unassigned flags, short: Unassigned, bits: 14, value: 0}
+  - {name: Color Value, bits: 32, value: 100, about: "matched against the policy's color"}
+```
+
+So Gold's color is the bytes `03 0B 00 00 00 00 00 64`. With CO type 0 (RFC 9256 §8.8.1), `r1` steers Gold into the policy `(r5, 100)` if that policy is valid, and otherwise onto the ordinary Interior Gateway Protocol (IGP) path to the next hop `r5`: exactly the fallback in step 3. Types 1 and 2 widen the search to policies with a null or any endpoint before falling back; type 3 is reserved and treated as type 0. None of the CO types makes the route fail closed: every one ends with the IGP path. If Gold must never ride algorithm 0, RFC 9256 §8.2 describes a separate, optional behaviour, *drop-upon-invalid*: the invalid policy stays in the forwarding plane with an action to drop, and traffic steered onto it is dropped instead of rerouted. This lab doesn't configure it, so Gold falls back.
+
 **What it looks like in `show` output.** In `show sr-te policy`, watch **`Status`** transition between `Active` and `Inactive`; in `show mpls table`, confirm `16105` (`SR (IS-IS)`) and `24100` (`SR-TE`) share nexthop `10.0.2.1`; and in `show ip route`, verify `192.168.3.0/24` uses `eth2, label 16105` while `192.168.2.0/24` keeps `eth1, label 16005`.
 
 ## Part 1 — A policy of one label
@@ -420,6 +436,9 @@ labctl check srmpls-flex-algo-low-latency
    with Flex-Algo: how many policies, and how many extra labels per router?
 
 ## Reference
+- [RFC 9012 §4.3](https://www.rfc-editor.org/rfc/rfc9012#section-4.3): Color Extended Community layout, type 0x03, sub-type 0x0b (Concepts)
+- [RFC 9830 §3, §6.9](https://www.rfc-editor.org/rfc/rfc9830): the C and O bits of the Color flags and the Color-Only types 0–3 (Concepts)
+- [RFC 9256 §8.8.1, §8.2](https://www.rfc-editor.org/rfc/rfc9256#section-8.8.1): steering for Color-Only types 0, 1 and 2; drop-upon-invalid (Concepts)
 
 - [RFC 9350 §14.1](https://www.rfc-editor.org/rfc/rfc9350#section-14.1): Flex-Algo prefix SIDs in MPLS forwarding and the rule to drop when there is no path (Part 2)
 - [RFC 9256 §2, §8.4](https://www.rfc-editor.org/rfc/rfc9256#section-8.4): SR policies, one direction each, and color steering (Parts 1–2)

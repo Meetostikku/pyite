@@ -48,17 +48,17 @@ flowchart LR
 
 ```show
 title: "One traceroute probe, uniform and pipe"
-text: Simulated with this lab's label 18. The probe is h1's first, with IP TTL 1 when it reaches pe1's routing. Label numbers are from one run of the lab; yours may differ.
+text: Simulated with this lab's label 20. The probe is h1's first, with IP TTL 1 when it reaches pe1's routing. Label numbers are from one run of the lab; yours may differ.
 simulate:
   - caption: "Uniform mode (propagate 1): pe1 decrements the IP TTL and copies it into the label. The label TTL is 1."
     send:
-      - {from: pe1, to: p1, label: "[18 TTL 1]", color: "#e8590c", pdu: {proto: MPLS + UDP probe, label: 18, MPLS TTL: 1, mode: uniform}, tag: [MPLS TTL, mode]}
+      - {from: pe1, to: p1, label: "[20 TTL 1]", color: "#e8590c", pdu: {proto: MPLS + UDP probe, label: 20, MPLS TTL: 1, mode: uniform}, tag: [MPLS TTL, mode]}
   - caption: p1 decrements the label TTL to 0. The probe expires inside the core; Linux drops it without an ICMP message, so traceroute prints a star.
     send:
       - {from: p1, to: p2, label: "expired", color: "#c92a2a", drop: "MPLS TTL 0", pdu: {proto: MPLS + UDP probe, MPLS TTL: 0}}
-  - caption: "Pipe mode (propagate 0, Task 1): pe1 pushes label 18 with TTL 255, whatever the IP TTL is."
+  - caption: "Pipe mode (propagate 0, Task 1): pe1 pushes label 20 with TTL 255, whatever the IP TTL is."
     send:
-      - {from: pe1, to: p1, label: "[18 TTL 255]", color: "#2b8a3e", pdu: {proto: MPLS + UDP probe, label: 18, MPLS TTL: 255, mode: pipe}, tag: [MPLS TTL, mode]}
+      - {from: pe1, to: p1, label: "[20 TTL 255]", color: "#2b8a3e", pdu: {proto: MPLS + UDP probe, label: 20, MPLS TTL: 255, mode: pipe}, tag: [MPLS TTL, mode]}
   - caption: p1 and p2 count 255 down to 253 and the probe reaches pe2. The whole core looks like one hop to traceroute.
     send:
       - {path: [p1, p2, pe2], label: "TTL 254, 253", color: "#2b8a3e", pdu: {proto: MPLS + UDP probe, MPLS TTL: "254, then 253"}}
@@ -96,11 +96,11 @@ text: Simulated, on routers other than Linux. p1 has no IP route back to the cus
 simulate:
   - caption: A probe with label TTL 1 expires at p1. p1 builds an ICMP Time Exceeded with the received label stack attached (RFC 4950).
     send:
-      - {from: pe1, to: p1, label: "[18 TTL 1]", color: "#e8590c", pdu: {proto: MPLS + UDP probe, label: 18, MPLS TTL: 1}}
+      - {from: pe1, to: p1, label: "[20 TTL 1]", color: "#e8590c", pdu: {proto: MPLS + UDP probe, label: 20, MPLS TTL: 1}}
   - caption: p1 can't route to the probe's source address, so it pushes the ICMP message down the same LSP towards pe2 (RFC 3032 §2.3.2).
     send:
-      - {path: [p1, p2, pe2], label: "ICMP Time Exceeded", color: "#c2255c", pdu: {proto: ICMP Time Exceeded, source address: "10.0.1.1 (p1)", MPLS ext.: "label 18, TC 0, S 1", destination: 192.168.1.10}, tag: [MPLS ext.]}
-  - caption: pe2 routes it back to h1 like any IP packet, and traceroute prints p1's address with "MPLS Label 18".
+      - {path: [p1, p2, pe2], label: "ICMP Time Exceeded", color: "#c2255c", pdu: {proto: ICMP Time Exceeded, source address: "10.0.1.1 (p1)", MPLS ext.: "label 20, TC 0, S 1", destination: 192.168.1.10}, tag: [MPLS ext.]}
+  - caption: pe2 routes it back to h1 like any IP packet, and traceroute prints p1's address with "MPLS Label 20".
     send:
       - {path: [pe2, p2, p1, pe1, h1], label: "ICMP to h1", color: "#c2255c"}
 ```
@@ -119,10 +119,10 @@ text: Step through the first traceroute probe from pe1 to pe2's loopback, with T
 simulate:
   - caption: "Uniform mode, propagate=1. pe1 copies the probe's IP TTL, 1, into the MPLS TTL. p1 decrements it to 0 and the probe expires there, so each core hop counts as one traceroute hop: 4 in all."
     send:
-      - {path: [pe1, p1], label: "propagate=1: MPLS TTL=1 (expires at p1)", color: "#c92a2a", drop: "MPLS TTL 0", pdu: {proto: MPLS + UDP probe, label: 18, MPLS TTL: 1, IP TTL: 1}, tag: [MPLS TTL]}
+      - {path: [pe1, p1], label: "propagate=1: MPLS TTL=1 (expires at p1)", color: "#c92a2a", drop: "MPLS TTL 0", pdu: {proto: MPLS + UDP probe, label: 20, MPLS TTL: 1, IP TTL: 1}, tag: [MPLS TTL]}
   - caption: "Pipe mode, propagate=0. pe1 sets the MPLS TTL to 255 whatever the IP TTL says. p1 and p2 decrement only the label's TTL, so the probe crosses them untouched and reaches pe2 on hop 1. The core is hidden."
     send:
-      - {path: [pe1, p1, p2, pe2], label: "propagate=0: MPLS TTL=255 → 1 hop!", color: "#2b8a3e", pdu: {proto: MPLS + UDP probe, label: 18, MPLS TTL: 255, IP TTL: 1}, new: [MPLS TTL], tag: [MPLS TTL]}
+      - {path: [pe1, p1, p2, pe2], label: "propagate=0: MPLS TTL=255 → 1 hop!", color: "#2b8a3e", pdu: {proto: MPLS + UDP probe, label: 20, MPLS TTL: 255, IP TTL: 1}, new: [MPLS TTL], tag: [MPLS TTL]}
 ```
 
 First, run a baseline `traceroute` from `pe1`'s loopback (`10.255.0.1`) to `pe2`'s loopback (`10.255.0.4`) while `net.mpls.ip_ttl_propagate = 1`:
@@ -180,11 +180,11 @@ traceroute to 10.255.0.4 (10.255.0.4) from 10.255.0.1, 30 hops max, 46 byte pack
 
 ### What happened
 
-With `net.mpls.ip_ttl_propagate = 0`, `pe1` pushed label `18` (`ip route show 10.255.0.4` shows `encap mpls 18` in our run; yours may differ) with MPLS TTL `255` instead of copying the probe's IP TTL (`1`). `p1` and `p2` decremented only the MPLS TTL (`255 → 254 → 253`), so the probe crossed the entire core without expiring and reached `pe2` (`10.255.0.4`) on **hop 1**.
+With `net.mpls.ip_ttl_propagate = 0`, `pe1` pushed label `20` (`ip route show 10.255.0.4` shows `encap mpls 20` in our runs, played in series order; yours may differ) with MPLS TTL `255` instead of copying the probe's IP TTL (`1`). `p1` and `p2` decremented only the MPLS TTL (`255 → 254 → 253`), so the probe crossed the entire core without expiring and reached `pe2` (`10.255.0.4`) on **hop 1**.
 
 Because Linux's `mpls_router` does not emit RFC 4950 ICMP Time Exceeded messages when MPLS TTL hits `0`, turning off propagation also eliminated the three `*` timeouts from the trace.
 
-**What crossed the wire.** Captures on `p1`'s `eth1` (ingress from `pe1`) and `p2`'s `eth2` (egress towards `pe2`) during both traceroutes show every step. The labels come from `show mpls table`: `pe1` pushes `18`, `p1` swaps `18 → 18`, and `p2`, the penultimate hop, swaps to label `0` (IPv4 Explicit Null) because `pe2` asked for it.
+**What crossed the wire.** Captures on `p1`'s `eth1` (ingress from `pe1`) and `p2`'s `eth2` (egress towards `pe2`) during both traceroutes show every step. The labels come from `show mpls table`: `pe1` pushes `20`, `p1` swaps `20 → 20` (our runs, played in series order; yours may differ), and `p2`, the penultimate hop, swaps to label `0` (IPv4 Explicit Null) because `pe2` asked for it.
 
 | Probe (IP TTL) | Label TTL arriving at `p1` | Label TTL leaving `p2` | What happened |
 |---|---|---|---|
@@ -201,7 +201,7 @@ type: header
 title: "MPLS label stack entry on p1's eth1, pipe mode"
 note: "Layout from RFC 3032 §2.1 and RFC 5462."
 fields:
-  - {name: Label, bits: 20, value: 18, about: "LDP label p1 advertised for pe2's loopback 10.255.0.4/32"}
+  - {name: Label, bits: 20, value: 20, about: "LDP label p1 advertised for pe2's loopback 10.255.0.4/32"}
   - {name: Traffic Class, short: TC, bits: 3, value: 0, about: "Was called EXP until RFC 5462"}
   - {name: Bottom of Stack, short: S, bits: 1, value: 1, about: "The only label, so also the last"}
   - {name: Time to Live, short: TTL, bits: 8, value: 255, highlight: true, about: "net.mpls.default_ttl, because ip_ttl_propagate is 0; uniform mode copies the IP TTL here"}

@@ -204,6 +204,25 @@ Read every line of that FRR entry: `version 1` is the RIB generation counter; `n
 
 `pe1` advertised `172.16.1.1/32` to `rr1` without any explicit policy because RFC 8212 default-deny applies only to eBGP, never iBGP. Per RFC 4271 §5.1.3, `pe1` left `NEXT_HOP` set to `172.31.1.1`. When `rr1` looked up `172.31.1.1` in IS-IS (RFC 4271 §9.1.2.1), the lookup failed, so `rr1` flagged the path `invalid` and `inaccessible`.
 
+The address `rr1` couldn't reach travels as a 7-byte path attribute in `pe1`'s `UPDATE`:
+
+```figure
+type: header
+title: The NEXT_HOP attribute pe1 sends to rr1 for 172.16.1.1/32, unchanged from ce1's
+note: "Path attribute layout from RFC 4271 §4.3; NEXT_HOP from §5.1.3."
+fields:
+  - {name: Attribute Flags, short: Flags, bits: 8, value: "0x40", about: "well-known (Optional 0), Transitive 1, Partial 0, Extended Length 0"}
+  - {name: Attribute Type Code, short: Type, bits: 8, value: "3 (NEXT_HOP)"}
+  - {name: Attribute Length, short: Length, bits: 8, value: 4}
+  - {name: Next hop address, bits: 32, value: 172.31.1.1, highlight: true, about: "ce1's interface: pe1 didn't touch it"}
+```
+
+`NEXT_HOP` is **well-known mandatory**: every speaker must recognise it, and every `UPDATE`
+that carries IPv4 routes in its Network Layer Reachability Information (NLRI) field must include it
+(RFC 4271 §5). Rule 1 of RFC 4271 §5.1.3 is the one at work here: towards an
+internal peer, a route that isn't locally originated SHOULD keep its `NEXT_HOP` "unless it has been
+explicitly configured" otherwise. That explicit configuration is `next-hop-self`, in the next lab.
+
 ```show
 title: Why rr1 has no best path for 172.16.1.1/32
 text: Simulated, in the order this lab produced it.
@@ -340,6 +359,7 @@ labctl check bgp-ibgp-route-reflection-loopback-nexthop
 
 ## Reference
 
+- [RFC 4271 §4.3 and §5](https://www.rfc-editor.org/rfc/rfc4271#section-5): attribute layout; well-known mandatory attributes in every UPDATE that contains NLRI (What happened)
 - [RFC 4271 §5.1.3 & §9.1.2.1](https://www.rfc-editor.org/rfc/rfc4271#section-5.1.3): `NEXT_HOP` preservation across iBGP and route resolvability
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `update-source`, `ip nht resolve-via-default`
 - [Nokia SR Linux 25.10 BGP Documentation](https://documentation.nokia.com/srlinux/): `transport local-address`

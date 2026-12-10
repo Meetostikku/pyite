@@ -171,7 +171,7 @@ info network-instance default protocols bgp group partner3
 show bgp neighbors 10.0.4.0
 ```
 
-**Task 2.** Identify why `edge1` is tearing down the `partner3` session, fix the configuration on AS 65001 (allow comfortable headroom above Partner 3's four `/26` prefixes), and confirm that `edge1` stays `established` with `10.0.4.1` and installs all **4** active routes.
+**Task 2.** Identify why `edge1` is tearing down the `partner3` session, fix the configuration on AS 65001, and confirm that `edge1` stays `established` with `10.0.4.1` and installs all **4** active routes.
 
 Verify after your fix:
 
@@ -222,7 +222,7 @@ show network-instance default protocols bgp routes ipv4 prefix 192.168.2.0/24 de
 show network-instance default route-table ipv4-unicast summary
 ```
 
-**Task 3.** Determine why `edge1` rejects Partner 2's prefixes learned from `edge2`, apply the standard AS 65001 fix without leaking external partner `/31` subnets into IS-IS, and verify that `edge1` installs both `192.168.2.0/24` and `198.51.200.0/24`.
+**Task 3.** Determine why `edge1` rejects Partner 2's prefixes learned from `edge2`, fix it inside AS 65001 without adding routes to IS-IS, and verify that `edge1` installs both `192.168.2.0/24` and `198.51.200.0/24`.
 
 Verify after your fix:
 

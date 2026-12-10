@@ -192,11 +192,11 @@ of TLVs (ISO/IEC 10589 §9.7, RFC 1195 §5):
 | Holding Time | 2 bytes | how long `r3` should wait for the next Hello |
 | PDU Length | 2 bytes | the whole PDU, padding included |
 | Local Circuit ID | 1 byte | the old 8-bit link number |
-| TLV 1, Area Addresses | 2 + 3 bytes | `49.0001` |
+| TLV 1, Area Addresses | 2 + 4 bytes | `49.0001`: a 1-byte address length (`3`), then the 3-byte area |
 | TLV 129, Protocols Supported | 2 + 1 byte | `0xcc`: "I route IPv4" (`0x8e` adds IPv6) |
 | TLV 132, IP Interface Address | 2 + 4 bytes | `10.0.2.0`, the address `r3` will use as next hop |
 | TLV 240, three-way adjacency | 2 + 5 or 15 bytes | state, circuit IDs, the neighbor once heard |
-| TLV 8, Padding | 2 + up to 255 bytes, repeated | fills the frame to the Maximum Transmission Unit (MTU), next lab |
+| TLV 8, Padding | 2 + up to 255 bytes, repeated | nothing: SR Linux doesn't pad its Hellos by default (`hello-padding disable`); FRR pads to the Maximum Transmission Unit (MTU), next lab |
 
 Before a Hello touches the adjacency, the receiver runs a short list of checks, and a failure on
 any one is silent: the Hello is dropped, the neighbor never appears.
@@ -331,7 +331,7 @@ ios-xe:
     interface GigabitEthernet1
      ip router isis core
      isis network point-to-point
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/configuration/xe-16/isis-xe-16-book.html
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irs-ovrvw-cf.html
 eos:
   cmd: |
     router isis core
@@ -370,7 +370,7 @@ show network-instance default route-table ipv4-unicast summary
 ```vendors
 ios-xe:
   cmd: show isis neighbors
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-book/irs_s1.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-cr-book/irs-l1.html
 eos:
   cmd: show isis neighbors
   doc: https://www.arista.com/en/um-eos/eos-is-is
@@ -411,16 +411,16 @@ start:
     r1:e1-2: {text: "r3: down", tone: muted}
     r3:e1-1: {text: "r1: down", tone: muted}
 simulate:
-  - caption: "r1 sends a point-to-point Hello (IIH) straight in an Ethernet frame to destination MAC 09:00:2b:00:00:05, no IP header. Its TLV 240 says Down: r1 hears nobody yet, so the TLV is only 5 bytes."
+  - caption: "r1 has been sending Hellos every 9 s since Task 1, unanswered. When you commit Task 2, r3 sends its first point-to-point Hello (IIH) at once, straight in an Ethernet frame to destination MAC 09:00:2b:00:00:05, no IP header. Its TLV 240 says Down: r3 hasn't heard r1 yet, so the TLV is only 5 bytes."
     send:
-      - {from: r1, to: r3, label: "P2P IIH (TLV 240: Down)", color: "#1c7ed6", pdu: {proto: IS-IS P2P IIH, Dst MAC: "09:00:2b:00:00:05", Source ID: 0000.0000.0001, Circuit type: L2, Holding time: 27 s, 3-way state: Down, Neighbor: none yet}, tag: [Source ID, 3-way state, Holding time]}
-  - caption: "r3 hears r1, so its Hello says Initializing and names r1's System ID, 0000.0000.0001, in TLV 240. r3 doesn't yet know whether r1 hears it."
+      - {from: r3, to: r1, label: "P2P IIH (TLV 240: Down)", color: "#1c7ed6", pdu: {proto: IS-IS P2P IIH, Dst MAC: "09:00:2b:00:00:05", Source ID: 0000.0000.0003, Circuit type: L2, Holding time: 27 s, 3-way state: Down, Neighbor: none yet}, tag: [Source ID, 3-way state, Holding time]}
+  - caption: "r1 hears r3 and answers within milliseconds: its Hello says Initializing and names r3's System ID, 0000.0000.0003, in TLV 240 (now 15 bytes). r1 doesn't yet know whether r3 hears it."
     send:
-      - {from: r3, to: r1, label: "P2P IIH (TLV 240: Init)", color: "#1c7ed6", pdu: {proto: IS-IS P2P IIH, Source ID: 0000.0000.0003, Circuit type: L2, Holding time: 27 s, 3-way state: Init, Neighbor: 0000.0000.0001}, new: [3-way state, Neighbor], tag: [3-way state, Neighbor]}
-    ports: {r3:e1-1: {text: "r1: init", tone: info}}
-  - caption: "r1 sees its own System ID in r3's Hello, so it knows both directions work and goes Up. Its next Hello says Up and names r3. r3 sees its own ID in a Hello that says Up, and goes Up too."
+      - {from: r1, to: r3, label: "P2P IIH (TLV 240: Init)", color: "#1c7ed6", pdu: {proto: IS-IS P2P IIH, Source ID: 0000.0000.0001, Circuit type: L2, Holding time: 27 s, 3-way state: Init, Neighbor: 0000.0000.0003}, new: [3-way state, Neighbor], tag: [3-way state, Neighbor]}
+    ports: {r1:e1-2: {text: "r3: init", tone: info}}
+  - caption: "r3 sees its own System ID in a Hello that says Initializing, so it goes straight from Down to Up and names r1 in its next Hello. r1 sees its own ID in a Hello that says Up, and goes Up too. In our capture the whole exchange took under 10 ms."
     send:
-      - {from: r1, to: r3, label: "P2P IIH (TLV 240: Up)", color: "#1c7ed6", pdu: {proto: IS-IS P2P IIH, Source ID: 0000.0000.0001, Circuit type: L2, Holding time: 27 s, 3-way state: Up, Neighbor: 0000.0000.0003}, new: [3-way state, Neighbor], tag: [3-way state, Neighbor]}
+      - {from: r3, to: r1, label: "P2P IIH (TLV 240: Up)", color: "#1c7ed6", pdu: {proto: IS-IS P2P IIH, Source ID: 0000.0000.0003, Circuit type: L2, Holding time: 27 s, 3-way state: Up, Neighbor: 0000.0000.0001}, new: [3-way state, Neighbor], tag: [3-way state, Neighbor]}
     ports: {r1:e1-2: {text: "r3: up", tone: ok}, r3:e1-1: {text: "r1: up", tone: ok}}
   - caption: "Now the databases sync. Each router sends a Complete Sequence Numbers PDU (CSNP) listing every LSP header it holds, which so far is just its own."
     send:
@@ -498,9 +498,11 @@ Then continue with **Next lab ▶**.
 
 ## Reference
 
+- Live capture from this lab (SR Linux 25.10.1, Dec 9 2026) on `r1:e1-2` while committing Task 2: `r3`'s first Hello with TLV 240 Down (length 5), `r1`'s Initializing reply and `r3`'s Up within 10 ms; `r1`'s Hellos are unpadded 70-byte frames (`hello-padding disable`)
 - [RFC 1195 §5](https://www.rfc-editor.org/rfc/rfc1195#section-5): IS-IS PDU structure and NET format
 - [RFC 5303 §2–§3](https://www.rfc-editor.org/rfc/rfc5303#section-2): Three-way handshake motivation, TLV 240 syntax, and P2P state machine
 - [Nokia SR Linux 25.10 IS-IS Configuration Guide](https://documentation.nokia.com/srlinux/): SR Linux IS-IS instance configuration and passive loopback metric 0
 - [ISO/IEC 10589:2002](https://standards.iso.org/ittf/PubliclyAvailableStandards/c030932_ISO_IEC_10589_2002(E).zip) §9.7: the point-to-point Hello and its fixed header
 - [RFC 5309 §4.1](https://www.rfc-editor.org/rfc/rfc5309#section-4.1): AllISs as the destination MAC address on point-to-point Ethernet
 - [FRR isisd source, isis_pdu.c](https://github.com/FRRouting/frr/blob/master/isisd/isis_pdu.c): a Hello carrying the router's own System ID is discarded and logged (`Received IIH with own sysid`)
+- Live capture from `isis-fundamentals-below-ip-three-way-frr` (FRR 10.4.1, Dec 2026): `Area address(es) TLV #1, length: 4`, an address length byte `3` and the area `49.0001`

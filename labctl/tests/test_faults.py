@@ -17,8 +17,45 @@ def test_reroute_gap_is_the_downtime():
     lost = set(range(101, 121))            # 20 probes lost right after the fault at t=1.0
     r = faults.measure(lines(ping(0.0, 300, lost), 300), t_fault=1.0, t_end=3.0)
     assert r["back"] and r["lost"] == 20 and r["first_lost"] == 101 and r["runs"] == [[101, 120]]
-    assert r["down_s"] == 0.2
+    assert r["down_s"] == 0.21                # the last answer before the gap (0.99) to the first after (1.20)
     assert r["stopped_at"] < 1.0 < r["back_at"]
+
+
+def test_downtime_follows_the_pace_ping_kept():
+    """Asked for 100 a second, ping manages about 92 in the lab: a 2 s outage is 184 lost probes, which
+    times 10 ms would say 1.84 s (#88). The answers' own times on either side say 2 s."""
+    step = 1 / 92
+    pts = [(i * step, i + 1) for i in range(92 * 6) if not 92 <= i < 92 + 184]
+    r = faults.measure(lines(pts, 92 * 6), t_fault=1.0, t_end=6.0)
+    assert r["lost"] == 184
+    assert abs(r["down_s"] - 185 * step) < 0.002 and r["down_s"] > 2.0
+
+
+def test_gap_from_the_first_probe_is_counted_at_the_real_pace():
+    """No answer before the gap to time it from: the lost probes count at the pace the answers show."""
+    step = 1 / 92
+    pts = [(i * step, i + 1) for i in range(92 * 3) if i >= 46]
+    r = faults.measure(lines(pts, 92 * 3), t_fault=-1.0, t_end=3.0)
+    assert r["stopped_at"] is None and r["down_s"] == round(46 * step, 3)
+    assert faults.pace({}) == faults.INTERVAL
+
+
+def test_probe_is_a_count_not_a_deadline(monkeypatch):
+    """ping -w exits at the first ICMP error (a router's "Destination Net Unreachable" while it has no
+    route), which would end the probe mid-outage (#87): the probe sends a count instead."""
+    seen = []
+
+    def popen(argv, **kw):
+        seen.append(argv)
+        raise OSError("no docker here")
+
+    monkeypatch.setattr(faults.subprocess, "Popen", popen)
+    lab = type("L", (), {"container": lambda self, n: f"clab-x-{n}"})()
+    rec = {"node": "h1", "dst": "10.0.0.2"}
+    faults._run_probe(lab, rec, lambda: None, 6.0)
+    argv = seen[0]
+    assert "-w" not in argv and argv[argv.index("-c") + 1] == str(faults.probes(faults.PRE + 6.0)) == "700"
+    assert rec["state"] == "error"
 
 
 def test_no_gap_means_no_downtime():

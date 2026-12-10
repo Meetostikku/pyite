@@ -302,18 +302,29 @@ class _Conn:
         peak = max(acked) / step if acked else 0
         total = sum(acked)
         span = (len(busy) * step) or dur
+        # Window-limited or link-limited (#551). A sender may keep at most the offered window unacknowledged
+        # (RFC 9293 §3.8.6), so a full window out is "receive-window limited" in Linux's sense (tcp_info
+        # tcpi_rwnd_limited, the time tcp_write_xmit stopped on tcp_snd_wnd_test). That also happens on a
+        # saturated link when the window is bigger than the pipe: by Little's law the bytes in flight are
+        # rate × round trip, so a window above rate × lowest round trip (the bandwidth-delay product,
+        # RFC 7323 §1.1, RFC 6349 §3.3.1) only waits in the bottleneck's queue and does not slow delivery.
+        # pipe_bytes is that product at the rate achieved; rwnd_limited_avg the window while it was full.
+        rate = total / span
+        pipe = round(rate * rmin / 1000) if rmin else None
+        wl = [rwnd[k] for k in limited]
         return {"side": "client" if d == "c" else "server", "bin_ms": round(step * 1000),
                 "goodput_mbit": mbit, "in_flight": flight, "rwnd": rwnd,
                 "rtt_ms": [[round(min(x), 2), round(sum(x) / len(x), 2), round(max(x), 2)] if x else None for x in rtts],
                 "retransmissions_ms": lost, "duplicate_acks_ms": dups,
-                "stats": {"goodput_mbit": round(total * 8 / span / 1e6, 3), "bytes_acked": total,
+                "stats": {"goodput_mbit": round(rate * 8 / 1e6, 3), "bytes_acked": total,
                           "rtt_min_ms": round(rmin, 2) if rmin is not None else None,
                           "rtt_avg_ms": round(sum(samples) / len(samples), 2) if samples else None,
                           "rtt_max_ms": round(max(samples), 2) if samples else None,
                           "jitter_ms": round(jitter, 2) if jitter is not None else None, "rtt_samples": len(samples),
                           "window_limited": round(len(limited) / len(busy), 3) if busy else None,
                           "bdp_bytes": round(peak * rmin / 1000) if rmin else None,
-                          "rwnd_max": max((w for w in rwnd if w), default=None)}}
+                          "rwnd_max": max((w for w in rwnd if w), default=None),
+                          "pipe_bytes": pipe, "rwnd_limited_avg": round(sum(wl) / len(wl)) if wl else None}}
 
     def summary(self, names: dict) -> dict:
         (ca, cp), (sa, sp) = self.client, self.server

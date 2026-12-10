@@ -321,7 +321,7 @@ About 10 s after the Grace-LSA, `r4` was helping:
    Graceful restart reason: Software restart.
 ```
 
-`Last Helper exit Reason` describes the previous helper session, so it can still say `Topology Change` from an earlier try while the new session is active. In our run with BFD removed, `r4` kept `r2` `Full` with its old uptime (3m12s) during the restart, and after `r2` came back the exit reason read `Successful graceful restart`.
+`Last Helper exit Reason` describes the previous helper session, so it can still say `Topology Change` from an earlier try while the new session is active. In our run with BFD removed, `r4` kept `r2` `Full` with its old uptime (3m12s) during the restart, and after `r2` came back the exit reason read `Successful graceful restart`. The SR Linux helper `r1` shows it differently: in `show network-instance default protocols ospf neighbor detail` its neighbour `r2` on `ethernet-1/2.0` read `init` for a moment when the new `ospfd`'s first Hello arrived, then `full` again with a fresh `Up Time`, and afterwards `GR Restart Reason: sw-restart` and a `GR Helper Age`. `r1`'s own Router-LSA kept the same sequence number through the restart (we captured the database exchange on `r4:eth1`), so `r1` never advertised `r2` as gone.
 
 **Trying again?** Wait a few minutes between restarts. `watchfrr` restarts a daemon at once the first time, but it backs off when the daemon keeps dying: `show watchfrr` on `r2` reports `Min Restart Interval: 60` and `Max Restart Interval: 600`. After several quick tries ours showed `ospfd Down, restarting in 4 seconds (120s backoff interval)`. A 120 s wait is as long as the whole grace period, so a restart like that can't be graceful.
 

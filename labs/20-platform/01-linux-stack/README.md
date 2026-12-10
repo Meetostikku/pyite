@@ -59,7 +59,7 @@ Linux sizes `rb` and `tb` dynamically using `net.ipv4.tcp_rmem` and `net.ipv4.tc
 
 TCP does not advertise `rb - r` directly, because `rb` is measured in memory and the window is measured in payload bytes. The kernel has to guess how much payload fits in the free memory.
 
-**Linux 6.8.** Since Linux 6.6 the guess is learned per socket: the free receive space is multiplied by a **scaling ratio** that TCP measures from arriving packets (`skb->len` divided by `skb->truesize`). A flow of full 1,448-byte segments in 2,304-byte buffers gets a ratio of about 0.63, so a 64 KB `rb` is advertised as roughly 40 KB of window. Older kernels used a fixed `net.ipv4.tcp_adv_win_scale` (default 1, meaning half the space) instead.
+**Linux 6.8.** Since Linux 6.6 the guess is learned per socket: the free receive space is multiplied by a **scaling ratio** that TCP measures from arriving packets (`skb->len` divided by `skb->truesize`). A flow of full 1,448-byte segments that each pin 2,304 bytes (a NIC with 2 KB receive buffers) gets a ratio of about 0.63, so a 64 KB `rb` is advertised as roughly 40 KB of window. Older kernels used a fixed `net.ipv4.tcp_adv_win_scale` (default 1, meaning half the space) instead.
 
 **Why drops still happen.** The ratio is an estimate. If segments arrive smaller, or in more fragmented buffers, than the estimate assumed, the data the peer is allowed to send costs more memory than `rb` has left. The kernel first tries to **collapse** the queue (copy data into tightly packed buffers, counted as `TcpExtTCPRcvCollapsed`), then **prunes** out-of-order data (`TcpExtPruneCalled`, `TcpExtOfoPruned`), and only then drops (`TcpExtTCPRcvQDrop`, and `d` in `skmem`).
 
@@ -163,9 +163,9 @@ ESTAB 0      230091  192.168.1.10:57776 192.168.2.10:7000
 	 skmem:(r0,rb131072,t0,tb365568,f1269,w244491,o0,bl0,d0) ... rwnd_limited:2963ms(98.9%) ... notsent:230091
 ```
 
-Because `slowreader` never called `recv()`, `server`'s `sk_rmem_alloc` (`r62848`) filled up against `rb65536` (the 64 KB default from `tcp_rmem`), `server` dropped 7 in-flight segments (`d7`) that arrived just as the buffer topped out, and then advertised `win 0`. On `client`, `w` (`sk_wmem_queued`, `244491` bytes) held the unsent data (`notsent:230091`) while `t` (`sk_wmem_alloc`) stayed at `0` because nothing was sitting in the qdisc or NIC driver. Notice that `r` (`62848`) is larger than `Recv-Q` (`59968`): `Recv-Q` counts payload bytes, whereas `r` counts `sk_buff` `truesize` — which Part 2 explains next. Raising `tcp_rmem` to `4096 131072 4194304` gives future connections room to autotune `rb` up to 4 MB.
+Because `slowreader` never called `recv()`, `server`'s `sk_rmem_alloc` (`r62848`) filled up against `rb65536` (the 64 KB default from `tcp_rmem`), `server` dropped a few in-flight segments that arrived just as the buffer topped out (`d7` in the run above, `d4` in another: the count varies from run to run), and then advertised `win 0`. On `client`, `w` (`sk_wmem_queued`, `244491` bytes) held the unsent data (`notsent:230091`) while `t` (`sk_wmem_alloc`) stayed at `0` because nothing was sitting in the qdisc or NIC driver. Notice that `r` (`62848`) is larger than `Recv-Q` (`59968`): `Recv-Q` counts payload bytes, whereas `r` counts `sk_buff` `truesize` — which Part 2 explains next. Raising `tcp_rmem` to `4096 131072 4194304` gives future connections room to autotune `rb` up to 4 MB.
 
-> **Think about it:** Why did `server` drop 7 segments (`d7`) right as `r` reached `rb65536` even though TCP has flow control — and why did `d` then stop climbing once `client` received `win 0`?
+> **Think about it:** Why did `server` drop a few segments (`d7` above) right as `r` reached `rb65536` even though TCP has flow control — and why did `d` then stop climbing once `client` received `win 0`?
 
 ---
 
@@ -216,13 +216,17 @@ hops:
   - {at: "Neighbour pushes L2", values: {headroom: "32 B free", Ethernet: "14 B pushed", IPv4: "20 B", TCP: "32 B", payload: "1448 B"}}
 ```
 
-Every `sk_buff` carries a **`truesize`** equal to the total kernel memory pinned by that buffer (linear buffer + `struct sk_buff` + `skb_shared_info` + any page fragments). With TCP Segmentation Offload (TSO) and Generic Segmentation Offload (GSO) turned off — as `client` starts — every 1,448-byte Maximum Segment Size (MSS) segment allocates its own `sk_buff` (typically ~2,304 bytes of `truesize`), roughly 60% overhead. With GSO/TSO enabled, TCP packs multiple MSS chunks into one **super-skb** (up to 64 KB) sharing one `struct sk_buff` header, slashing per-packet CPU work and metadata overhead (see `tcp-segments-latency-offloads` for how captures see super-skbs).
+Every `sk_buff` carries a **`truesize`** equal to the total kernel memory pinned by that buffer (linear buffer + `struct sk_buff` + `skb_shared_info` + any page fragments). With TCP Segmentation Offload (TSO) and Generic Segmentation Offload (GSO) turned off — as `client` starts — every 1,448-byte Maximum Segment Size (MSS) segment gets its own `sk_buff`.
+
+How much memory each one pins depends on how it was built. A physical NIC driver that gives every received frame a 2 KB buffer produces a `truesize` of 2,048 + 256 (the `struct sk_buff` itself, rounded up to whole cache lines) = 2,304 bytes for 1,448 bytes of payload, about 60% overhead (`SKB_TRUESIZE()` in `include/linux/skbuff.h`). On this lab's `veth` links the receiving TCP merges an arriving segment into the previous `sk_buff` in the queue where it can (`tcp_try_coalesce()`), one reason Part 1's `r` was only about 5% above `Recv-Q`.
+
+With GSO/TSO enabled, TCP packs multiple MSS chunks into one **super-skb** (up to 64 KB) sharing one `struct sk_buff` header, slashing per-packet CPU work and metadata overhead (see `tcp-segments-latency-offloads` for how captures see super-skbs).
 
 ```mermaid
 flowchart LR
   subgraph NoGSO["GSO off: 4 separate sk_buffs"]
-    S1["skb 1<br/>len 1448 B<br/>truesize ~2304 B"]
-    S2["skb 2<br/>len 1448 B<br/>truesize ~2304 B"]
+    S1["skb 1<br/>len 1448 B<br/>own sk_buff header"]
+    S2["skb 2<br/>len 1448 B<br/>own sk_buff header"]
   end
   subgraph WithGSO["GSO on: 1 super-skb"]
     G1["1 sk_buff + page frags<br/>len 5792 B (4 x MSS)<br/>sliced late at driver/NIC"]
@@ -394,7 +398,7 @@ qdisc tbf 800e: root refcnt 9 rate 10Mbit burst 16Kb lat 13.1ms
  backlog 6056b 2p requeues 0
 ```
 
-`overlimits` climbs every time a packet arrives when the token bucket is empty, and `backlog` shows the live bytes and packets waiting in the qdisc. Because `tcp_limit_output_bytes` is now 128 KB and `tbf` caps the queue at 32 KB, TCP receives immediate backpressure through TX completion freeing `sk_buff`s — keeping local queueing delay low (just over 13 ms at 10 Mbit/s).
+`overlimits` climbs every time a packet arrives when the token bucket is empty, and `backlog` shows the live bytes and packets waiting in the qdisc. Because `tcp_limit_output_bytes` is now 128 KB and `tbf` caps the queue at 32 KB, TCP receives immediate backpressure through TX completion freeing `sk_buff`s, so the local queue stays short. The `lat 13.1ms` that `tc` prints is a ceiling, not a measurement: it's the longest a packet can wait in this `tbf` (its 32 KB `limit` minus the 16 KB `burst`, sent at 10 Mbit/s). The sampled `backlog` of two packets (6,056 bytes in this run, 12,112 in another) is about 5 to 10 ms of data at 10 Mbit/s. `overlimits` is a running total since the qdisc was attached, so its value depends on when you sample it (2,374 above, 1,146 two seconds into another run).
 
 ```show
 title: A token bucket makes the queue visible
@@ -410,7 +414,7 @@ simulate:
   - caption: tbf hands out tokens at 10 Mbit/s. TCP sends faster, so arriving packets find the bucket empty and wait in the qdisc.
     tables: {"client: tc -s qdisc show dev eth1": {set: [[tbf 10Mbit limit 32kb, "6056b 2p", "2374"]]}}
     ports: {client:eth1: {text: "backlog · waiting for tokens", tone: warn}}
-  - caption: TCP Small Queues caps the socket at 128 KB in the qdisc and driver. Until a transmit completion frees an skb, TCP sends nothing more, so the local queue stays short, about 13 ms.
+  - caption: TCP Small Queues caps the socket at 128 KB in the qdisc and driver. Until a transmit completion frees an skb, TCP sends nothing more, so the local queue stays short, at most 13.1 ms in this tbf.
     send: [{path: [client, r1, server], label: "10 Mbit/s", color: "#e8590c"}]
     ports: {client:eth1: {text: "TSQ backpressure", tone: info}}
 ```
@@ -514,7 +518,7 @@ iperf3 -c 192.168.2.10 -b 15M -t 3 >/dev/null
 
 ### What happened
 
-`/proc/net/softnet_stat` shows one line per CPU of the Lima VM (12 on the VM used to check this lab; yours depends on how the VM was sized), with `processed` counts in the hundreds of thousands or more, `dropped` at or near `0`, and small `time_squeeze` counts; `/proc/interrupts` shows the VM's `virtio0-input.0` (RX) and `virtio0-output.0` (TX) hardware interrupts on `CPU0`. Meanwhile, `client` → `server` traffic crossed `veth` pairs without firing a single hardware IRQ.
+`/proc/net/softnet_stat` shows one line per CPU of the Lima VM (12 on the VM used to check this lab; yours depends on how the VM was sized), with `processed` counts in the hundreds of thousands or more and small `dropped` and `time_squeeze` counts. All three are running totals since the VM booted, for every lab that has run on it, not just this one: on the VM used to check this lab, `dropped` was 6 to 25 per CPU and `time_squeeze` 77 to 121 after several days of labs; `/proc/interrupts` shows the VM's `virtio0-input.0` (RX) and `virtio0-output.0` (TX) hardware interrupts on `CPU0`. Meanwhile, `client` → `server` traffic crossed `veth` pairs without firing a single hardware IRQ.
 
 With `gro on`, `server`'s capture shows coalesced super-skbs (mostly multiples of 1,448 bytes such as `2896`, `4344`, `5792`, `7240`) even though `r1` delivered 1,448-byte segments on the wire:
 
@@ -631,8 +635,8 @@ ip -s -s link show eth1
 
 The two drops show up at completely different layers:
 
-1. **Drop 1 — TX qdisc layer on `client`**: `tc -s qdisc show dev eth1` reports non-zero `dropped` packets (around 1,000) because the 15 Mbit/s UDP stream had no congestion control and overflowed the 32 KB `tbf` queue while waiting for 10 Mbit/s tokens. Notice `ip -s -s link show eth1` on `client` still reports `TX dropped 0` — qdisc drops are counted at the qdisc, not the link driver. Those packets died inside `client` before ever reaching `r1`.
-2. **Drop 2 — Socket receive-buffer layer on `server`**: `ip -s -s link show eth1` on `server` reports `RX dropped 0` — the link and IP layers delivered every arriving datagram cleanly. Yet `nstat -az UdpRcvbufErrors` jumps (around 40+ drops, after the `tbf` qdisc on `client` paced the burst) because `udp-tiny-sink`'s 4 KB `SO_RCVBUF` filled after the first few datagrams, and UDP (unlike TCP) has no `win 0` flow control to tell the sender to pause.
+1. **Drop 1 — TX qdisc layer on `client`**: `tc -s qdisc show dev eth1` reports non-zero `dropped` packets (1,083 in the run used to check this lab; `iperf3` counted 880 of 2,589 datagrams lost in that run, and the qdisc counter is a running total since the `tbf` was attached in Task 3) because the 15 Mbit/s UDP stream had no congestion control and overflowed the 32 KB `tbf` queue while waiting for 10 Mbit/s tokens. Notice `ip -s -s link show eth1` on `client` still reports `TX dropped 0` — qdisc drops are counted at the qdisc, not the link driver. Those packets died inside `client` before ever reaching `r1`.
+2. **Drop 2 — Socket receive-buffer layer on `server`**: `ip -s -s link show eth1` on `server` reports `RX dropped 0` — the link and IP layers delivered every arriving datagram cleanly. Yet `nstat -az UdpRcvbufErrors` jumps (43 drops in the run used to check this lab, after the `tbf` qdisc on `client` paced the burst) because `udp-tiny-sink`'s receive buffer filled after the first few datagrams. It asks for 4 KB (`SO_RCVBUF` 4096), the kernel doubles that to leave room for bookkeeping, so `ss -uanm sport = :9999` shows `rb8192` with `r9216` queued and `d43`, and UDP (unlike TCP) has no `win 0` flow control to tell the sender to pause.
 
 Reading the layer counters in order — link (`ip -s -s link`), qdisc (`tc -s qdisc`), CPU backlog (`/proc/net/softnet_stat`), and socket (`nstat`, `ss -tmi`) — separates a network problem from an application that is not reading its socket.
 
@@ -736,5 +740,6 @@ labctl check platform-linux-stack
 - [Linux kernel networking: IP Sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_rmem`, `tcp_wmem` and `tcp_limit_output_bytes` (Parts 1 and 3)
 - [RFC 9293 §3.8.6](https://www.rfc-editor.org/rfc/rfc9293#section-3.8.6): TCP receive window and zero-window flow control (Part 1)
 - [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html): `-tmi` and `skmem` field definitions (Part 1)
-- [tc-tbf(8)](https://man7.org/linux/man-pages/man8/tc-tbf.8.html): Token Bucket Filter `rate`, `burst`, `limit` and drop counters (Parts 3 and 5)
+- [tc-tbf(8)](https://man7.org/linux/man-pages/man8/tc-tbf.8.html): Token Bucket Filter `rate`, `burst`, `limit`, latency and drop counters (Parts 3 and 5)
+- [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html): `SO_RCVBUF`, "the kernel doubles this value" (Part 5)
 - [ethtool(8)](https://man7.org/linux/man-pages/man8/ethtool.8.html): `-k`/`-K` offloads, `-g` ring parameters and `-l` channels (Parts 2, 3 and 4)

@@ -670,8 +670,10 @@ again:
 pkill radiusd
 ```
 
-`emergency` gets in now: `noc` is silent, so `r1` moves on to `local`. Start the server again with
-`radiusd` on `noc` when you're done.
+`emergency` gets in now: `noc` is silent, so `r1` moves on to `local`. It isn't quick: `r1` waits
+`timeout` seconds for each try and resends `retransmit-attempts` times (10 s and 3, shown by
+`info detail / system aaa server-group noc`), so in our run the login hung for about 48 s before
+the local account let it in. Start the server again with `radiusd` on `noc` when you're done.
 
 ```show
 title: "emergency at 3 a.m.: reject, then silence"

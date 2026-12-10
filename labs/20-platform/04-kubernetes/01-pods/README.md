@@ -17,7 +17,13 @@ kernel. In this lab you start the smallest thing Kubernetes runs, a pod, and tak
 | `w2` | Kubernetes worker (k3s agent), rack 2 | `192.168.2.12/24` eth1 | leaf2 eth2 |
 | `client` | a user's machine outside the cluster | `192.168.20.100/24` eth1 | leaf2 eth3 |
 
-The pods get addresses in `10.42.0.0/16` (one `/24` per node) and Services in `10.43.0.0/16`. The
+The pods get addresses in `10.42.0.0/16` (one `/24` per node) and Services in `10.43.0.0/16`.
+In a default cluster a node gets the next free `/24` when it registers (the controller manager's
+node IP address management range allocator), so the order the nodes join decides who gets which.
+This lab turns that allocator off and gives each node its `/24` by name as soon as it registers
+(the loop at the end of `cp`'s startup script): `cp` `10.42.0.0/24`, `w1` `10.42.1.0/24`, `w2`
+`10.42.2.0/24`, in every run, so the sample outputs match yours. Check with
+`kubectl get nodes -o custom-columns=NAME:.metadata.name,PODCIDR:.spec.podCIDR` on `cp`. The
 leaves and the spine already route the three server subnets to each other with external Border
 Gateway Protocol (eBGP) sessions, the leaf-spine design of `dc-leaf-spine-underlay`.
 
@@ -302,7 +308,7 @@ Finally the configuration containerd read, and the IPAM lease:
 cat /var/lib/rancher/k3s/agent/etc/cni/net.d/10-flannel.conflist
 cat /run/flannel/subnet.env
 ls /var/lib/cni/networks/cbr0/
-cat /var/lib/cni/networks/cbr0/10.42.1.2; echo
+cat /var/lib/cni/networks/cbr0/10.42.*; echo
 ```
 
 ```text
@@ -464,6 +470,7 @@ labctl check platform-kubernetes-pods
 
 ## Reference
 
+- [Kubernetes `pkg/controller/nodeipam/ipam/range_allocator.go`](https://github.com/kubernetes/kubernetes/blob/master/pkg/controller/nodeipam/ipam/range_allocator.go): a node with no `podCIDR` gets the next free range from `--cluster-cidr` when it is added (Scenario)
 - [Kubernetes: Pods](https://kubernetes.io/docs/concepts/workloads/pods/): shared network namespace, localhost between containers (Part 1)
 - [CNI specification](https://www.cni.dev/docs/spec/): `CNI_COMMAND` values (`GC` and `STATUS` added in 1.1.0), chaining order, `prevResult`, idempotent `DEL`, result fields (Going deeper).
 - [k3s: Cluster datastore](https://docs.k3s.io/datastore): embedded SQLite by default for a single server (Going deeper).

@@ -234,6 +234,127 @@ choices:
     why: "The carrier's transport label was swapped away at bb-pe1, not kept under the new ones."
 ```
 
+## The CSC-PE's label rules
+
+A CSC-PE takes labelled packets from routers it doesn't manage, so RFC 4364 §9 gives it three rules
+an ordinary PE never needs.
+
+**Each customer carrier gets its own labels.** The PE must not give the same label to two CEs
+unless the two belong to exactly the same set of VRFs, or the PE keeps a separate Incoming Label Map
+(ILM), its table of "label in, action out", for each CE. Otherwise label 500 could mean
+`10.9.0.2/32` in the regional carrier's VRF and something else entirely in another carrier's VRF,
+and the PE couldn't tell which one a packet meant.
+
+**Check the top label.** When a labelled packet arrives from a CE, the PE must verify that the top
+label is one it gave *that* CE. A plain IP packet from a CE can only reach the VRF its interface
+belongs to. A labelled packet goes wherever its label points, so without the check one carrier could
+send packets into another carrier's VRF just by guessing a label.
+
+**Replace one label with as many as the path needs.** The PE doesn't look at the IP header at all:
+the top label alone tells it the BGP next hop. If that next hop, the far CSC-PE, is more than one hop
+away, the label is replaced by two, the backbone's tunnel label and its VPN label, as on `bb-pe1`
+above. If it is one hop away, the VPN label alone is enough. If the ingress PE is also the egress PE,
+because both cities attach to the same backbone router, the label is simply popped (RFC 4364 §9).
+
+```show
+title: The CSC-PE checks whose label it is
+text: Step through two customer carriers on the same CSC-PE, one of them sending a label it was never given.
+simplifies: Labels are chosen for the example; the backbone beyond bb-pe1 is one box.
+stage:
+  nodes:
+    cca: {at: [60, 60], kind: router, label: "cc-ce1 (carrier A)"}
+    ccb: {at: [60, 240], kind: router, label: "ccb-ce1 (carrier B)"}
+    pe: {at: [340, 150], kind: router, label: "bb-pe1"}
+    core: {at: [600, 150], kind: router, label: backbone}
+  links: [cca-pe, ccb-pe, pe-core]
+tables:
+  "bb-pe1: labels it gave":
+    columns: [label, given to, means]
+    rows:
+      - ["500", "cc-ce1 (carrier A)", "10.9.0.2/32 in VRF carrier-A"]
+      - ["510", "ccb-ce1 (carrier B)", "10.20.0.2/32 in VRF carrier-B"]
+simulate:
+  - caption: bb-pe1 advertised label 500 only to carrier A's CSC-CE and label 510 only to carrier B's. Different carriers, different labels.
+    ports: {pe:cca: {text: "gave 500", tone: info}, pe:ccb: {text: "gave 510", tone: info}}
+  - caption: Carrier A sends a packet with label 500. bb-pe1 gave 500 to cc-ce1, so it swaps it for the backbone's two labels and forwards it.
+    send:
+      - {path: [cca, pe, core], label: "[500|16]", color: "#2b8a3e", pdu: {proto: MPLS, top label: "500", ingress: from cc-ce1}}
+  - caption: Carrier B sends a packet with label 500, a label bb-pe1 never gave it. Without the check it would land in carrier A's VRF. RFC 4364 §9 says verify, so bb-pe1 drops it.
+    send:
+      - {path: [ccb, pe], label: "[500|...]", color: "#c92a2a", pdu: {proto: MPLS, top label: "500", ingress: from ccb-ce1}, drop: label not given to this CE}
+    ports: {pe:ccb: {text: "500 not ours: drop", tone: warn}}
+```
+
+```quiz
+question: "Why does a CSC-PE have to check the top label of every packet a CE sends, when an ordinary PE doesn't?"
+choices:
+  - text: "A labelled packet goes wherever its label points, so a carrier could reach another carrier's VRF by sending a label it wasn't given"
+    correct: true
+    why: "An unlabelled packet can only use its own interface's VRF; a label is a pointer into the PE's label table."
+  - text: "Labels from a CE are always encrypted"
+    why: "MPLS labels are never encrypted; they are 20-bit numbers in a 4-byte header."
+  - text: "The CSC-PE must check every packet's IP destination as well"
+    why: "It doesn't look at the IP header at all; the top label alone selects the next hop."
+```
+
+## Packet size: three labels on a full-size packet
+
+Every MPLS label is a 4-byte label stack entry (RFC 3032 §2.1), and the backbone link has to carry
+all of them on top of the customer's packet. Take a 1,500-byte IP packet from one of the regional
+carrier's VPN customers. On the regional carrier's own links it carries two labels, its transport
+label and its VPN label: 1,508 bytes. Between `bb-pe1` and `p` it carries three: 1,512 bytes. Any
+backbone link whose Maximum Transmission Unit (MTU) is 1,500 bytes can't carry it.
+
+RFC 3032 §3 says a router that pushes a label may turn a packet that fitted into one that doesn't,
+and gives the rules for that case: an IPv4 packet without the Don't Fragment bit is fragmented, and
+one with it set gets an Internet Control Message Protocol (ICMP) "fragmentation needed" message, so
+the sender's Path MTU Discovery can shrink its packets. The clean answer is to size the backbone's
+links for the deepest stack it will carry. Where that isn't possible, RFC 3032 §3.2 describes a
+"Maximum Initially Labeled IP Datagram Size": a PE fragments any unlabelled packet above it before
+labelling. Its own example sets 1,488 bytes, so that up to three labels still fit a 1,500-byte link.
+
+## CSC and the inter-AS options side by side
+
+CSC and the three inter-AS options of RFC 4364 §10 solve the same shape of problem, two networks'
+MPLS joined at a border, and you will meet all four in design reviews:
+
+| | Inter-AS option A | Inter-AS option B | Inter-AS option C | CSC |
+|---|---|---|---|---|
+| relationship | two peer providers | two peer providers | two peer providers | one provider is the other's customer |
+| what crosses the border | plain IPv4, one sub-interface per VPN | labelled VPNv4 routes over eBGP | labelled /32 loopbacks over eBGP (BGP-LU) | the customer carrier's internal routes, with labels, in a VRF |
+| who holds the VPN routes | both border routers, in VRFs | both border routers | only the PEs (or their route reflectors) | only the customer carrier's own PEs |
+| label swapped at the border | none: the border is unlabelled | the VPN label | the transport label to the egress PE | the customer carrier's transport label |
+| where the VPN label comes from | each side's own PEs | re-allocated by each border router | the egress PE, over multihop eBGP | the customer carrier's egress PE, over its own iBGP |
+
+Read the CSC column against option C: both swap a *transport* label at the border and leave the
+VPN label, allocated by the far PE, untouched underneath. The difference is that in CSC the border
+belongs to one provider and the labelled routes live in a VRF, so one backbone can serve many
+customer carriers whose addresses overlap.
+
+<details class="deeper"><summary>Going deeper: how other implementations build CSC</summary>
+
+FRR can't build the labelled VRF link, as the next section explains, but other implementations can,
+with either of the two label protocols.
+
+- **Juniper Junos** documents both. A CSC-PE puts `labeled-unicast` under the BGP family of a VRF
+  routing instance to send labels to the customer carrier's CE, and the CE uses `labeled-unicast` in
+  its BGP group to send labels back; alternatively, LDP can run in a routing instance to advertise
+  the labels. Junos also states the split of RFC 4364 §9 plainly: an Internet provider as customer
+  doesn't need MPLS in its own network, while a VPN provider as customer must run it in its regional
+  networks (Juniper, "Carrier-of-Carrier VPNs").
+- **Cisco** documents an LDP-based form, "MPLS VPN Carrier Supporting Carrier Using LDP and
+  an IGP": the CSC-PE and CSC-CE run an Interior Gateway Protocol (IGP), such as Open Shortest Path First (OSPF) or the Routing
+  Information Protocol (RIP), on the
+  link, whose PE end is in the customer's VRF, and LDP on the same link, which must carry labelled
+  packets; BGP is not supported on that link in this form. The same guide has a separate chapter,
+  "MPLS VPN Carrier Supporting Carrier with BGP", for the labelled-BGP form (Cisco, MPLS: Inter-AS
+  and CSC Configuration Guide, release 16).
+
+Whichever protocol hands out the labels, the backbone side is unchanged: a VRF, VPNv4 routes with a
+VPN label, and an LDP or segment routing path between the CSC-PEs.
+
+</details>
+
 ## What FRR can and can't do
 
 PYITE labs run FRRouting (FRR) 10.4 on the Linux kernel 6.8. A trial on 2026-12-06 found that neither standard way of giving labels to a CSC-CE works there:
@@ -309,13 +430,46 @@ label would sit on top, giving the three-label stack of the CSC data plane above
 - [RFC 8277 §2.2](https://www.rfc-editor.org/rfc/rfc8277#section-2.2): the labelled NLRI in the figure
 - [FRR 10.4 source](https://github.com/FRRouting/frr/tree/stable/10.4): `bgpd/bgp_vty.c` (`address_family_ipv4_safi`, the non-core instance check), `ldpd/ldp_vty_cmds.c` and `ldpd/ldp_zebra.c` (default VRF only)
 - [FRR BGP documentation](https://docs.frrouting.org/en/latest/bgp.html): VPN routes and their labels go to VPN neighbours in the default, non-VRF instance
+- [RFC 4364 §9](https://www.rfc-editor.org/rfc/rfc4364#section-9): a separate label (or label map) per CE, the top-label check, one-hop and same-PE cases (The CSC-PE's label rules)
+- [RFC 4364 §10](https://www.rfc-editor.org/rfc/rfc4364#section-10): inter-AS options a, b and c (side-by-side table)
+- [RFC 3032 §2.1, §3, §3.2](https://www.rfc-editor.org/rfc/rfc3032#section-3): 4-byte label stack entries, packets too big after a push, Maximum Initially Labeled IP Datagram Size (MTU)
+- [Juniper, Carrier-of-Carrier VPNs](https://www.juniper.net/documentation/us/en/software/junos/vpn-l3/topics/topic-map/l3-vpns-carrier-carrier.html): labeled-unicast in a VRF routing instance, LDP in a routing instance, MPLS needed only for a VPN-provider customer
+- [Cisco, MPLS VPN Carrier Supporting Carrier Using LDP and an IGP (IOS XE 16)](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/mp_ias_and_csc/configuration/xe-16/mp-ias-and-csc-xe-16-book/mpls-vpn-carrier-supporting-carrier-using-ldp-and-an-igp.html): IGP plus LDP on the CSC link, BGP not supported in that form
+- [FRR BGP documentation, `neighbor PEER maximum-prefix`](https://docs.frrouting.org/en/latest/bgp.html): a limit on routes received from one peer (Check your understanding, question 4)
 
 ## Check your understanding
 
 1. A customer carrier is an Internet provider with no VPN customers. Its PEs exchange full Internet routes over iBGP. What travels in the backbone's VRF, and how many labels does an Internet packet carry inside the backbone?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   The VRF carries only the Internet provider's internal routes: its routers' loopbacks and links. Its full Internet table stays in its own iBGP. An Internet packet is labelled towards the far border router's loopback; `bb-pe1` replaces that transport label with the backbone's LDP and VPN labels, so between `bb-pe1` and `p` it carries two labels. There is no customer-carrier VPN label underneath, because an Internet provider has no VPNs (RFC 4364 §9).
+
+   </details>
+
 2. Compare CSC with inter-AS option C. Which label is swapped at the border in each, and where does the VPN label come from?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   In both, a *transport* label is swapped at the border and the VPN label underneath is the one the far PE allocated. In option C the border routers swap the BGP-LU label for the egress PE's /32 loopback, and the VPN label comes over multihop eBGP between the PEs or their route reflectors. In CSC the CSC-PE swaps the customer carrier's transport label for two backbone labels, and the customer carrier's VPN label comes over its own iBGP between its own PEs.
+
+   </details>
+
 3. RFC 4364 §9 says a PE must check that the top label of a packet from a CE is one it gave that CE. What could go wrong without the check if the backbone sells CSC to two customer carriers?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Labels are pointers into the CSC-PE's label table. Without the check, carrier B could put a label that was given to carrier A on its packets, and the CSC-PE would switch them into carrier A's VRF and on into carrier A's network: traffic injected into another customer's network without ever being routed there.
+
+   </details>
+
 4. The backbone carrier wants to limit how many loopbacks a customer carrier may advertise. Where would it apply that limit?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   On the CSC-PE, on its BGP-LU (or IGP and LDP) session with the CSC-CE, inside the VRF: a prefix filter that accepts only the agreed loopbacks, or a limit on the number of routes received from that peer, such as FRR's `neighbor PEER maximum-prefix NUMBER`, which tears the session down when the number is exceeded. Those routes are the only state the customer carrier puts into the backbone.
+
+   </details>
 
 ## Where you'll see this
 

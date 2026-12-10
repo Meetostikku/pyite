@@ -107,7 +107,7 @@ ios-xr:
       address-family ipv6 unicast
        segment-routing srv6 alloc mode per-vrf
     # IOS-XR allocates separate per-AF DT4/DT6 or unified DT46 depending on release.
-  doc: https://www.cisco.com/c/en/us/td/docs/routers/iosxr/cisco8000/segment-routing/b-sr-v6-config-guide-cisco8000.html
+  doc: https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/segment-routing-v6/srv6-config-guide-cisco8000.html
 ```
 
 ```on:pe2
@@ -152,6 +152,45 @@ tcpdump -ni any -c 2 ip6 proto 43
 ```
 
 `ip6 proto 43` matches packets whose outer IPv6 `Next Header` is 43, a Routing Header, here the SRH. Each echo request should appear twice, `eth1 In` and `eth2 Out`, with outer source `2001:db8:ffff::1`, outer destination `pe2`'s `End.DT46` SID, an SRH with `segleft=0` and the inner IPv4 packet `192.168.1.10 > 192.168.2.10`. The destination is the same in and out: `p1` is a transit router and never processes the SRH (RFC 8754 §4.2).
+
+Hop by hop, the customer's IPv4 packet is wrapped once at `pe1` and unwrapped once at `pe2`. The
+SID `fc00:0:3:2::` is the one from our run; yours may differ.
+
+```figure
+type: stack
+title: h1's IPv4 ping to h2 across the SRv6 core, hop by hop
+note: "Encapsulation from RFC 8986 §5.1 (H.Encaps) and §4.8 (End.DT46); SRH layout from RFC 8754 §2."
+layers:
+  - {name: Ethernet, bytes: 14}
+  - {name: Outer IPv6, bytes: 40, about: "added by pe1; its destination is the service SID"}
+  - {name: SRH, bytes: 24, about: "8 fixed bytes plus one 16-byte segment"}
+  - {name: Inner IPv4, bytes: 20, group: "the customer's packet"}
+  - {name: ICMP echo, group: "the customer's packet"}
+hops:
+  - {at: "ce1 → pe1", values: {Inner IPv4: "192.168.1.10 → .2.10", ICMP echo: "request"}, drop: [Outer IPv6, SRH]}
+  - {at: "pe1 → p1", values: {Outer IPv6: "dst fc00:0:3:2::", SRH: "SL 0, NH 4", Inner IPv4: "192.168.1.10 → .2.10", ICMP echo: "request"}}
+  - {at: "p1 → pe2", values: {Outer IPv6: "dst fc00:0:3:2::", SRH: "SL 0, NH 4", Inner IPv4: "192.168.1.10 → .2.10", ICMP echo: "request"}}
+  - {at: "pe2 → ce2", values: {Inner IPv4: "192.168.1.10 → .2.10", ICMP echo: "request"}, drop: [Outer IPv6, SRH]}
+```
+
+The SRH's own Next Header (`NH 4`) is the "upper-layer header" `End.DT46` reads at `pe2`: `4` here,
+`41` for the IPv6 ping. The SRH is 24 bytes because its Hdr Ext Len counts 8-byte units after the
+first 8 bytes (RFC 8200 §4.4): one 16-byte SID gives `2`. Together with the 40-byte outer header,
+every customer packet grows by 64 bytes inside the core. For a full-size customer packet to cross
+unchanged, the core links' MTU (maximum transmission unit) must be at least 64 bytes larger than the
+customer's.
+
+<details class="deeper"><summary>Going deeper: dropping the one-SID SRH</summary>
+
+With one segment the SRH says nothing the outer destination address doesn't already say: Segments
+Left is 0 and the only SID is the destination. RFC 8986 §5.2 defines **H.Encaps.Red** (reduced
+encapsulation), which leaves the first SID out of the SRH, and says the SRH "MAY be omitted" when
+the policy has one segment and needs no flag, tag or type-length-value (TLV) field. The outer IPv6 header's own Next Header
+is then `4` or `41` directly, and the overhead drops to 40 bytes. `End.DT46` handles both shapes,
+because it reads the upper-layer header after whatever extension headers are present. This lab
+keeps FRR's default `H.Encaps`, so `p1`'s capture filter `ip6 proto 43` finds the SRH.
+
+</details>
 
 ### What happened
 
@@ -247,6 +286,8 @@ labctl check srv6-l3vpn-end-dt46
 ## Reference
 
 - [RFC 8754 §4.2](https://www.rfc-editor.org/rfc/rfc8754#section-4.2): transit nodes don't process the SRH
+- [RFC 8754 §2](https://www.rfc-editor.org/rfc/rfc8754#section-2) and [RFC 8200 §4.4](https://www.rfc-editor.org/rfc/rfc8200#section-4.4): SRH layout; Hdr Ext Len in 8-octet units, not counting the first 8
+- [RFC 8986 §5.1, §5.2](https://www.rfc-editor.org/rfc/rfc8986#section-5.2): H.Encaps, and H.Encaps.Red, which may omit a one-segment SRH (Going deeper)
 - [RFC 8986 §4.8](https://www.rfc-editor.org/rfc/rfc8986#section-4.8): `End.DT46` endpoint behavior (branch on upper-layer header 4 or 41)
 - [RFC 9252 §5, §5.1, §5.2](https://www.rfc-editor.org/rfc/rfc9252#section-5): SRv6 L3VPN service SIDs; `End.DT46` allowed for both VPNv4 and VPNv6
 - [FRRouting 10.4 BGP SRv6 L3VPN Documentation](https://docs.frrouting.org/en/latest/bgp.html#srv6-l3vpn): `sid vpn per-vrf export auto`, one SID for both families

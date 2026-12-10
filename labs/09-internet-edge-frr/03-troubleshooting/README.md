@@ -65,9 +65,11 @@ broken session sits in narrows the fault immediately:
   (TCP) handshake on port 179, but packets are not getting through or are being rejected before BGP
   can exchange `OPEN` messages. Common causes are Internet Protocol (IP) reachability issues, access lists, transport
   endpoint mismatches, or a Time to Live (TTL) check dropping packets at the socket.
-- **`OpenSent` or `OpenConfirm`:** TCP succeeded, so transport works, but the peers disagreed during
-  `OPEN` negotiation (wrong Autonomous System Number (ASN), incompatible capabilities, or an
+- **`OpenSent` or `OpenConfirm`:** TCP succeeded. Usually the peers disagreed during `OPEN`
+  negotiation (wrong Autonomous System Number (ASN), incompatible capabilities, or an
   unacceptable hold time of 1 or 2 seconds; different hold times are fine, both sides use the lower).
+  If one end never receives anything from the other (its `MsgRcvd` stays at `0`) and the two ends
+  report different states, look below BGP instead: packets are being dropped after the handshake.
 - **`Idle`:** the router is not even attempting TCP. Either the session is administratively shut
   down, or a protective limit tripped and halted the FSM on purpose.
 
@@ -77,8 +79,8 @@ Two edge protections operate at Layer 1:
   packets with TTL `255` and instruct the kernel to discard any incoming packet with a lower TTL.
   Because an off-link attacker's packet decrements at every router hop, it arrives with TTL below
   `255` and is dropped before reaching the BGP process. If the two sides disagree on outgoing TTL
-  or transport settings, legitimate TCP handshakes are silently dropped and the session remains
-  stuck in `Connect`/`Active`.
+  or transport settings, legitimate packets are silently dropped and the session never comes up.
+  Which state each end then shows depends on which packets get through.
 - **Maximum-prefix limits (RFC 4486 §3):** if a neighbour advertises more prefixes than its
   configured cap, the router protects its memory and forwarding table by sending a `NOTIFICATION`
   (Cease, subcode `1`: Maximum Number of Prefixes Reached) and parking the session in `Idle`.
@@ -164,7 +166,7 @@ actual data-plane path from the user's host with `curl` and `traceroute`, not ju
 
 ## Before you start
 
-Finish `inet-01` to `inet-03` first. This lab uses no new features, only ones you've already
+Finish `inet-rpki-rov`, `inet-route-leaks-frr` and `inet-session-hardening-frr` first. This lab uses no new features, only ones you've already
 configured, now misbehaving.
 
 ## Part 1 — How to work a ticket
@@ -321,8 +323,7 @@ show bgp ipv4 unicast summary
 show bgp neighbors 10.0.2.1
 ```
 
-**Predict:** the session state isn't `Active` or `Connect`, which are the states you saw in
-ticket 1. What does the different state tell you about who closed the session?
+**Predict:** the session state isn't any of the states you saw in ticket 1. What does the different state tell you about who closed the session?
 
 ```on:cust-c
 show ip bgp

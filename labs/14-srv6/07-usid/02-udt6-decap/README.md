@@ -25,6 +25,41 @@ flowchart TD
   LPM -->|"/64 beats /48"| D["uDT6 decap → lookup 2001:db8:2::10<br/>Forward out eth3 to h2"]
 ```
 
+Here is the destination address that reaches `r5`, cut at the F3216 boundaries. The `/48` route
+covers the first two fields; the `/64` route covers the first three, so it is the longer match:
+
+```figure
+type: header
+title: "Outer IPv6 destination fc00:0:5:fe06:: as it reaches r5"
+note: "F3216 layout (32-bit block, 16-bit uSIDs) from RFC 9800 §4 and §5."
+fields:
+  - {name: Locator Block, bits: 32, value: "fc00:0000", about: "the uSID block, never shifted"}
+  - {name: Active uSID, bits: 16, value: "0005", about: "r5's node uSID: matched by fc00:0:5::/48"}
+  - {name: Next uSID, bits: 16, value: "fe06", highlight: true, about: "r5's local decapsulation function: with the active uSID, matched by fc00:0:5:fe06::/64"}
+  - {name: Rest of the carrier, bits: 64, value: "0", about: "all zeros: no further uSIDs"}
+```
+
+The carrier got this way one hop at a time. `h1`, the headend, writes all the uSIDs into one
+destination address (how, with `encap.red`, is the next step, `srv6-usid-shift-and-forward`).
+`r1` simply forwards it by longest-prefix match on `fc00:0:2::/48`, and each uSID router on the
+way consumes its own uSID by shifting the rest left 16 bits:
+
+```figure
+type: stack
+title: h1's packet to h2, hop by hop along the north path
+note: "Shift-and-forward from RFC 9800 §4.1.1; decapsulation from RFC 8986 §4.6. No SRH: one carrier fits in the destination address."
+layers:
+  - {name: Ethernet, bytes: 14}
+  - {name: Outer IPv6, bytes: 40}
+  - {name: Inner IPv6, bytes: 40, about: "h1's own packet, untouched until r5"}
+hops:
+  - {at: "h1 → r1", values: {Outer IPv6: "dst fc00:0:2:3:5:fe06::", Inner IPv6: "dst 2001:db8:2::10"}}
+  - {at: "r1 → r2", values: {Outer IPv6: "dst fc00:0:2:3:5:fe06::", Inner IPv6: "dst 2001:db8:2::10"}}
+  - {at: "r2 → r3", values: {Outer IPv6: "dst fc00:0:3:5:fe06::", Inner IPv6: "dst 2001:db8:2::10"}}
+  - {at: "r3 → r5", values: {Outer IPv6: "dst fc00:0:5:fe06::", Inner IPv6: "dst 2001:db8:2::10"}}
+  - {at: "r5 → h2", values: {Inner IPv6: "dst 2001:db8:2::10"}, drop: [Outer IPv6]}
+```
+
 By ordinary IPv6 Longest-Prefix Match (LPM), `/64` beats `/48` automatically: no special flag in the packet is required. Instead of shifting `fe06` into Slot 1 (which would produce an unroutable `fc00:0:fe06::` address and drop the packet), `r5` executes `End.DT6` (Request for Comments, RFC 8986 §4.6):
 
 1. If a Segment Routing Header (SRH) is present, `Segments Left` must be 0 (there is none here).
@@ -137,7 +172,7 @@ ios-xr:
      vrf default
       address-family ipv6 unicast
        segment-routing srv6 locator MAIN alloc mode per-vrf
-  doc: https://www.cisco.com/c/en/us/td/docs/routers/iosxr/cisco8000/segment-routing/b-sr-v6-config-guide-cisco8000.html
+  doc: https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/segment-routing-v6/srv6-config-guide-cisco8000.html
 ```
 
 Verify the `uDT6` SID in both FRR and the Linux kernel Forwarding Information Base (FIB) on `r5`:
@@ -241,6 +276,7 @@ labctl check srv6-usid-udt6-decap
 - [Request for Comments (RFC) 9800 §4, §4.1](https://www.rfc-editor.org/rfc/rfc9800#section-4.1): NEXT-C-SID, and why decapsulation behaviors need no compressed flavor
 - [RFC 9800 §5–§5.3](https://www.rfc-editor.org/rfc/rfc9800#section-5.3): GIB and LIB, global and local C-SIDs, combined Global + Local FIB entries
 - [RFC 8986 §4.6](https://www.rfc-editor.org/rfc/rfc8986#section-4.6): `End.DT6`
+- [RFC 9800 §4.1.1](https://www.rfc-editor.org/rfc/rfc9800#section-4.1.1): End with NEXT-CSID, shifting the destination address left by one C-SID (figures)
 - [FRRouting 10.4 static documentation, SRv6 Static SIDs](https://docs.frrouting.org/en/latest/static.html): `static-sids`, `sid … behavior uDT6 vrf`, a VRF is required for `uDT4`/`uDT6`/`uDT46`
 - [FRR 10.4 source, `zebra/zebra_srv6.h`, `zebra/zebra_srv6.c`](https://github.com/FRRouting/frr/blob/stable/10.4/zebra/zebra_srv6.h): `usid-f3216` LIB, explicit LIB and wide LIB defaults; explicit functions must fall in the explicit ranges
 - [FRR 10.4 source, `lib/srv6.h`](https://github.com/FRRouting/frr/blob/stable/10.4/lib/srv6.h): behavior codes (`End.DT6` 18, `uDT6` 62, `uN` 43)

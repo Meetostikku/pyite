@@ -259,9 +259,10 @@ Reading every field of `tc -s qdisc show`:
   ECN when the other side asks but never asks itself, so every upload packet arrived not ECN-capable
   and CoDel had to drop.
 
-**Measured: one drop, one retransmission.** We ran Task 1 twice. Both runs gave `dropped 24` on
-`r1`, and both times `iperf3`'s `Retr` column on `client` read `24`: every packet CoDel dropped
-cost the upload exactly one retransmission, and nothing else was lost. The full `tc -s` output
+**Measured: one drop, one retransmission.** We ran Task 1 five times. The drop count moved
+between 24 and 29, and each time `iperf3`'s `Retr` column on `client` read the same number as the
+new drops on `r1`: every packet CoDel dropped cost the upload exactly one retransmission, and
+nothing else was lost. The full `tc -s` output
 also shows `memory_limit 32Mb ecn drop_batch 64` on the first line and
 `new_flows_len 1 old_flows_len 1` at the end, the lengths of the two lists when the counters were read.
 
@@ -390,7 +391,7 @@ labctl check tcp-queues-ecn-fq-codel
 - Floyd and Jacobson, "Random Early Detection Gateways for Congestion Avoidance", IEEE/ACM Transactions on Networking, 1993: RED
 - [Linux kernel ip-sysctl, `tcp_ecn`](https://docs.kernel.org/networking/ip-sysctl.html): 2 = accept ECN when requested, don't request it (the default)
 - Ubuntu `procps` package, `/etc/sysctl.d/10-bufferbloat.conf`: `net.core.default_qdisc = fq_codel`, its comment calling `pfifo_fast` the default it improves on; read in the lab VM (Ubuntu, kernel 6.8)
-- Live output from this lab: two Task 1 runs (`dropped 24`, `Retr 24`), the one- and two-upload comparison under `pfifo` and `fq_codel`, and the counters kept across `tc qdisc replace`
+- Live output from this lab: five Task 1 runs (`dropped` 24 to 29, each equal to `Retr`), the one- and two-upload comparison under `pfifo` and `fq_codel`, and the counters kept across `tc qdisc replace`
 - [tc-cake(8)](https://man7.org/linux/man-pages/man8/tc-cake.8.html): set-associative hashing and per-host fairness
 - [RFC 7567 §1](https://www.rfc-editor.org/rfc/rfc7567#section-1): replaces the earlier RED recommendation with a call for AQMs that need no tuning
 - [RFC 8290 §4.1–4.2](https://www.rfc-editor.org/rfc/rfc8290#section-4.1): FQ-CoDel enqueue (drop from the fattest queue when full) and dequeue (new and old lists)

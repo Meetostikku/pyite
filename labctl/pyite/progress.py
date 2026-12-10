@@ -10,8 +10,8 @@ Per profile and lab:
   done     "checks" (every task passed) or "manual" (the learner marked it), else absent
   seen     the learner used Start solved / Apply solution: checks then don't count as their work
   assisted True while the running lab has the reference solution applied
-  opened   last time the lab was opened (for "Continue where you left off"; a reading lesson
-           counts as read once opened)
+  opened   last time the lab was opened (for "Continue where you left off"; opening a reading
+           lesson doesn't count it as read: the learner marks it, which sets done)
   run_s    seconds the lab ran after this learner started it (see "Lab time" below)
   active_s seconds the learner had the lab's page in front and in use
   days     {"YYYY-MM-DD": [run_s, active_s]} for the last DAYS_KEPT days (the learner's own dates)
@@ -45,7 +45,7 @@ from .core import RUN_DIR, LabError
 FILE = RUN_DIR / "progress" / "profiles.json"
 LOCK = threading.Lock()
 PID = re.compile(r"^[0-9a-f]{12}$")
-TASK = re.compile(r"^\s*Task\s+(\d+)\b", re.I)
+TASK = re.compile(r"^\s*(?:Task|Ticket)\s+(\d+)\b", re.I)   # troubleshooting labs grade "Ticket N" (#477)
 DAYS_KEPT = 14          # per-day buckets kept per lab ("this week" needs at most 7)
 RECENT_MAX = 20         # events kept per profile
 IDLE = 30 * 60          # running time stops counting this long after the learner's last activity
@@ -139,7 +139,7 @@ def _lab(p: dict, lab_id: str) -> dict:
 
 
 def task_of(check_name: str, index: int) -> int:
-    """The task a check grades: from "Task N: …", else one task per check (older labs)."""
+    """The task a check grades: from "Task N: …" or "Ticket N: …", else one task per check (older labs)."""
     m = TASK.match(check_name or "")
     return int(m.group(1)) if m else 1000 + index
 
@@ -392,11 +392,11 @@ def course_labs(labs: list[dict], mode: str) -> list[dict]:
 
 def credit(rec: dict, tasks: int, reading: bool) -> tuple[int, int, int]:
     """A lab's (weight, own, assisted) in tasks. Weight: its tasks (a reading lesson, or a lab without
-    checks, is 1). Own: tasks passed by the learner's own checks, all of them once done by checks or
+    checks, is 1; it counts once marked read, not when opened). Own: tasks passed by the learner's own checks, all of them once done by checks or
     marked done without a solution used. Assisted: the rest of a lab the solution was used on (Start
     solved, Apply solution, a series moved past it) or that was marked done after one."""
     if reading:
-        return 1, int(bool(rec.get("done") or rec.get("opened"))), 0
+        return 1, int(bool(rec.get("done"))), 0
     w = max(1, int(tasks or 0))
     done, seen = rec.get("done"), bool(rec.get("seen"))
     if done == "checks" or (done == "manual" and not seen):

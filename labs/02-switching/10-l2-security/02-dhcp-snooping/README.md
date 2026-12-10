@@ -29,7 +29,9 @@ Dynamic Host Configuration Protocol (DHCP) server — and how **DHCP snooping** 
   agent go to port 67 instead).
 
 Because DHCP has no built-in server authentication, a client broadcasts `DISCOVER` to the entire
-LAN and accepts the **first** `OFFER` that arrives. An attacker on an access port (or an employee
+LAN and has no way to tell a real `OFFER` from a fake one. RFC 2131 §3.1 lets it wait for several
+offers and choose, but a client may just as well take the **first** that arrives, as this lab's
+`udhcpc` does. An attacker on an access port (or an employee
 who accidentally plugs a home router in backwards) can answer faster than the corporate DHCP server
 and hand out **router option 3** pointing to the attacker's own Internet Protocol (IP) address —
 becoming the victim's default gateway and intercepting all off-LAN traffic.
@@ -113,6 +115,31 @@ default via 192.168.1.66 dev eth1 metric 3522
 Read those three lines: `server 192.168.1.66` shows `pc1` selected `rogue`'s offer (`192.168.1.210`
 from `.200`–`.210`, lease time `600` seconds = 10 minutes), and `default via 192.168.1.66` confirms
 `rogue` installed itself as `pc1`'s default gateway.
+
+Everything that made `pc1` obey sits in the options area at the end of `rogue`'s `OFFER`. DHCP
+options follow a 4-byte "magic cookie" and are each a code byte, a length byte and a value (RFC 2131
+§3, RFC 2132). The ones that matter here, with the values this lab's `rogue` sent (a server may put
+them in any order):
+
+```figure
+type: header
+title: Options in rogue's OFFER that pc1 acted on
+note: "Layout from RFC 2131 §3 (magic cookie) and RFC 2132 §3.5, §9.2, §9.6, §9.7. Order varies by server, and other options are left out."
+fields:
+  - {name: Magic Cookie, bits: 32, value: "0x63825363", about: "99.130.83.99: options follow"}
+  - {name: "Option 53, Message Type", short: "53 Type", bits: 24, value: "2 (OFFER)", about: "code 53, length 1, value"}
+  - {name: "Option 54, Server Identifier", short: "54 Server ID", bits: 48, value: 192.168.1.66, highlight: true, about: "which server made this offer"}
+  - {name: "Option 51, Lease Time", short: "51 Lease", bits: 48, value: "600 s"}
+  - {name: "Option 3, Router", short: "3 Router", bits: 48, value: 192.168.1.66, highlight: true, about: "the default gateway pc1 installs"}
+  - {name: Option 255, short: End, bits: 8, value: 255}
+```
+
+Nothing in those bytes proves who sent them: option 54 is whatever address the sender typed into
+it. RFC 2131 §3.1 lets a client wait for several offers and choose; `udhcpc` here took the first
+one. Its next message, the `REQUEST`, is broadcast and carries option 54 set to `192.168.1.66`. That
+is the `broadcasting select ... server 192.168.1.66` line above, and it is also how `gw` learns it
+lost: a server not named in the `REQUEST` takes it as notice that the client declined its offer
+(RFC 2131 §3.1, step 4).
 
 `pc1` now sends everything that leaves the office to you. Forward it on to `gw` and nobody notices,
 while you read or change it on the way. The locked port didn't help: your laptop used its own,
@@ -358,6 +385,8 @@ labctl check switching-l2-security-dhcp-snooping
 
 ## Reference
 
+- [RFC 2131 §3, §3.1](https://www.rfc-editor.org/rfc/rfc2131#section-3.1): magic cookie, client choice among offers, server identifier in the REQUEST, declined offers
+- [RFC 2132 §3.5, §9.2, §9.6, §9.7](https://www.rfc-editor.org/rfc/rfc2132): router, lease time, message type and server identifier options
 - [RFC 2131 §3.1](https://www.rfc-editor.org/rfc/rfc2131#section-3.1): DISCOVER, OFFER, REQUEST,
   ACK, and how a client chooses between offers
 - [RFC 7513](https://www.rfc-editor.org/rfc/rfc7513): Source Address Validation Improvement (SAVI)

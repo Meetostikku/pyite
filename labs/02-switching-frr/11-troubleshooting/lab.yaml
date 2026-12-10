@@ -1,7 +1,7 @@
 title: "Switching troubleshooting"
 level: intermediate
 duration: 60
-tags: [troubleshooting, switching, vlan, trunk, lag, lacp, irb, linux-bridge, frr]
+tags: [troubleshooting, switching, linux-bridge, frr]
 summary: Work four tickets on a two-switch floor, from "my PC can't reach anything" to "the uplink feels slow", using VLAN, MAC, LACP and gateway state as evidence.
 objectives:
   - Work from a user's symptom to the switch setting behind it, one hop at a time

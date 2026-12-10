@@ -496,6 +496,74 @@ SIDs; `last-entry=2` is the index of the last element. The list is stored backwa
 final destination). On the way through `r3`, its `End` behaviour decremented `segleft` from 2 to 1
 and copied `[1]` into the destination address. Nothing else in the SRH changed.
 
+## How Linux holds a SID
+
+On the FRR routers in these labs, the SIDs end up in the Linux kernel, and the kernel's model is
+simple: **a local SID is a route**. Each SID is a `/128` (or longer prefix) in the IPv6 routing
+table whose encapsulation is `seg6local`, with an action naming the behaviour. `r3`'s `End` SID is
+a route for `fc00:0:3::` with `encap seg6local action End`; an `End.X` SID adds the neighbour to
+send to (`action End.X nh6 <address>`), and the decapsulating behaviours add a table or next hop
+(`End.DT6 table`, `End.DX4 nh4`). A packet whose destination matches that route runs the action
+instead of an ordinary forward (ip-route(8), "seg6local"). That is also why the locator `/48` and
+the SIDs inside it coexist: the longest match picks the SID on the router that owns it, and the
+`/48` everywhere else.
+
+```show
+title: The longest match finds the SID
+text: "Step through the lesson's packet for fc00:0:3:: crossing r1 and arriving at r3."
+simplifies: "Only the routes that match fc00:0:3:: are shown; the SRH is the same one the trace above uses."
+stage:
+  nodes:
+    h1: {at: [40, 130], kind: host}
+    r1: {at: [230, 130]}
+    r3: {at: [420, 130]}
+    r4: {at: [610, 130]}
+  links: [h1-r1, r1-r3, r3-r4]
+tables:
+  "r1: routes matching fc00:0:3::":
+    columns: [prefix, action]
+    rows: [["fc00:0:3::/48", "forward toward r3 (IS-IS)"]]
+  "r3: routes matching fc00:0:3::":
+    columns: [prefix, action]
+    rows: [["fc00:0:3::/128", "seg6local End"]]
+simulate:
+  - caption: "On r1 the only match is r3's locator, fc00:0:3::/48, learned from IS-IS. r1 forwards the packet like any IPv6 packet and never reads the SRH."
+    send: [{path: [h1, r1, r3], label: "dst fc00:0:3::, SL 2", color: "#1c7ed6"}]
+  - caption: "On r3 the /128 SID route matches, the longest match there is. Its encapsulation is seg6local action End, so r3 runs End: Segments Left 2 becomes 1 and fc00:0:4:: becomes the destination."
+    ports: {r3:r1: {text: "End: SL 2→1", tone: ok}}
+  - caption: "The rewritten packet is looked up again, matches r4's locator, and leaves toward r4."
+    send: [{from: r3, to: r4, label: "dst fc00:0:4::, SL 1", color: "#1c7ed6"}]
+```
+
+The kernel's `End` differs from RFC 8986 in one detail worth knowing. The RFC's `End` with
+`Segments Left` 0 hands the upper-layer header to the router itself, which may accept it (an ICMPv6
+echo, so the SID can be pinged) or answers with a Parameter Problem, code 4 (§4.1.1). The ip-route
+manual says the Linux `End` action "only accepts packets with a non-zero Segments Left value",
+and other matching packets are dropped. Pinging an `End` SID on a Linux router is therefore not a
+reliable liveness test.
+
+Two more Linux details from the same manual page. The **flavors** are options on the action:
+`flavors psp` is supported, on `End` only, while `usp` and `usd` are listed as "not yet supported in
+kernel". And the optional `count` keyword gives an action three counters (packets processed, bytes
+processed, packets that caused a processing error such as a missing or wrong SID list), shown with
+`ip -s -6 route`. A climbing error counter on an `End` SID is the kernel saying the SRH it received
+didn't make sense. Before any of this runs, the ingress interface must accept SRH packets at all:
+`seg6_enabled`, which governs packets with an SRH addressed to the router itself, is off by
+default (kernel documentation, seg6-sysctl), and the lab images turn it on
+with `net.ipv6.conf.default.seg6_enabled=1`.
+
+### ICMP errors from inside a segment list
+
+When a router in the middle of an SR path drops a packet, the ICMPv6 error it sends quotes the
+packet as it was at that moment, and at that moment the destination address was an intermediate
+SID, not `h2`. RFC 8754 §5.4 tells the source how to match such an error to its socket: walk the
+quoted packet's extension headers to the SRH and use `Segment List[0]`, the final destination,
+as the destination the application used. A source that doesn't do that sees an error "for"
+`fc00:0:4::` while it was talking to `2001:db8:2::10`, and ignores it. That is the mechanism behind
+the traceroute stars in the list below. For a packet that was encapsulated rather than given an
+inline SRH, the error goes to the encapsulating router and is handled as for any IPv6 tunnel
+(RFC 2473).
+
 ## What goes wrong and how you'd see it
 
 - **Locator defined locally but not advertised in the Interior Gateway Protocol (IGP):** the router shows its own locator `Up`, yet remote routers have no `/48` route for it. Packets destined to that router's SIDs drop at the first transit hop with ICMPv6 Destination Unreachable.
@@ -590,3 +658,6 @@ choices:
 - [RFC 9352 §7.1, §7.2, §8.1, §8.2, §9](https://www.rfc-editor.org/rfc/rfc9352#section-7.1): the Locator TLV 27, End SID sub-TLV 5, End.X sub-TLVs 43 and 44, SID Structure sub-sub-TLV
 - [RFC 8986 §4.1, §4.1.1, §4.2](https://www.rfc-editor.org/rfc/rfc8986#section-4.1): `End` and `End.X` pseudocode, upper-layer header handling (Parameter Problem code 4)
 - [RFC 8986 §10.2](https://www.rfc-editor.org/rfc/rfc8986#section-10.2): Endpoint Behavior codepoints
+- [ip-route(8), iproute2](https://man7.org/linux/man-pages/man8/ip-route.8.html): `encap seg6local action End|End.X nh6|End.DT6|End.DX4`, End accepts only non-zero Segments Left, `flavors psp` (End only; usp and usd not yet supported), `count` and its three counters
+- [Linux kernel, Documentation/networking/seg6-sysctl.rst](https://docs.kernel.org/networking/seg6-sysctl.html): `seg6_enabled` (default 0) for SRH packets addressed to the node
+- [RFC 8754 §4.3.1.2, §5.4](https://www.rfc-editor.org/rfc/rfc8754#section-5.4): Parameter Problem code 4; ICMP errors matched with Segment List[0]; encapsulated packets per RFC 2473

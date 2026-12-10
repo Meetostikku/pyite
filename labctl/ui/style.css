@@ -23,7 +23,8 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
   font: calc(14px * var(--ui-scale, 1))/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
 button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
   border-radius: 6px; padding: 4px 10px; }
-button:hover:not(:disabled) { border-color: var(--accent); }
+/* :where() keeps this at plain "button" weight, so a component's own border colour wins while hovered (#77) */
+button:where(:hover:not(:disabled)) { border-color: var(--accent); }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
 button:disabled { opacity: .4; cursor: default; }
@@ -519,6 +520,13 @@ body.reading header .group + .sep { display: none; }
 .test.attack .atag, .check .atag { color: var(--attack); font-weight: 600; font-size: .85em; margin-left: 6px; white-space: nowrap; }
 .test.attack button[data-t] { color: var(--attack); border-color: var(--attack); }
 .md .safety { border: 1px solid var(--attack); border-left-width: 4px; border-radius: 6px; padding: 8px 12px; margin: 0 0 14px; }
+/* the note when a link opened the other version of a lab (Lab versions, Gitea #349) */
+.md .vnote { border: 1px solid var(--line); border-left: 3px solid var(--accent);
+  border-radius: 6px; padding: 6px 10px; margin: 0 0 14px; font-size: .92em; color: var(--muted); }
+.md .vnote b { color: var(--ink); font-weight: 600; }
+.md .vnote a.vother { margin-left: 6px; white-space: nowrap; }
+.md .vnote .vx { float: right; margin-left: 8px; background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0 2px; font: inherit; }
+.md .vnote .vx:hover { color: var(--ink); }
 #drawer .darea { margin: 14px 16px 0 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: calc(11px * var(--ui-scale, 1));
   font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ink); }
 /* ---------- step animations in show cards (sim.js, ICD §6.1 "Steps") */

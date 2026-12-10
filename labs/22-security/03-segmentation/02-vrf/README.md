@@ -231,6 +231,7 @@ K>* 0.0.0.0/0 [255/8192] unreachable (ICMP unreachable), weight 1, 00:00:05
 S>* 192.168.10.0/24 [1/0] is directly connected, eth1.10 (vrf default), weight 1, 00:00:02
 S>* 192.168.20.10/32 [1/0] via 192.168.20.10, eth1.20 (vrf default), weight 1, 00:00:02
 C>* 192.168.30.0/24 is directly connected, eth1.30, weight 1, 00:00:06
+L>* 192.168.30.1/32 is directly connected, eth1.30, weight 1, 00:00:06
 ```
 
 If the two `S` routes aren't listed yet, run `show ip route vrf iot` again a second later: in this lab's test run the `show` in the same session as the configuration sometimes came before staticd had installed them.

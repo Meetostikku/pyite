@@ -52,6 +52,66 @@ choices:
     why: "They can; the problem is assuming what's already on the router."
 ```
 
+## How gNMI applies intent: replace, update and delete
+
+Declarative intent needs an operation that means "make this subtree look exactly like my file".
+In gNMI that operation is **`replace`**. A gNMI `SetRequest` can carry three kinds of change:
+`delete` (remove a path), `replace` (make a path equal to the given value) and `update` (merge the
+given value into what is there). The gNMI specification (§3.4.4) is precise about the difference.
+When the path is a list, `replace` "MUST remove all collection entries that are not supplied",
+while `update` only adds or changes the entries it names and can never delete a leaf.
+
+Inside `replace` there is one more rule. A leaf that the client leaves out and that has no default
+in the schema is deleted; a leaf that the client leaves out but that has a default goes back to the
+default. So the intent file doesn't have to spell out every default, but any value it omits really
+does disappear from the router.
+
+Take the lab's pipeline. Its `deploy.sh` runs `gnmic set --replace-path /interface[name=lo0]
+--replace-file` with the intent file, which lists one address, `10.255.10.1/32`, and the description
+`prod-loopback`. After the 3 a.m. edit, `r1` has two addresses and the description
+`temp-3am-hotfix`. The `replace` sets the description and removes `10.255.99.1/32`, because the
+address list in the intent doesn't include it. The same file sent as an `update` would have
+changed the description but left the extra address in place: the drift would survive the push.
+
+```show
+title: The same intent file, sent as update and as replace
+text: Step through r1's lo0 after the 3 a.m. edit, receiving the lab's intent file two ways.
+simplifies: One subinterface of lo0, and only the leaves the intent file sets; the real SetRequest carries the whole JSON subtree.
+stage:
+  nodes:
+    ci: {at: [60, 130], kind: host, label: "ci (pipeline)"}
+    r1: {at: [420, 130], label: "r1 lo0"}
+  links: [{ci-r1: gNMI}]
+tables:
+  "r1: lo0 in running":
+    columns: [leaf, value]
+    rows:
+      - [description, temp-3am-hotfix]
+      - [address 10.255.10.1/32, present]
+      - [address 10.255.99.1/32, present]
+simulate:
+  - caption: "An update merges the file into what is there. The description changes, but update can only add or change entries, so 10.255.99.1/32 survives."
+    send: [{from: ci, to: r1, label: "Set update lo0", color: "#1c7ed6"}]
+    tables: {"r1: lo0 in running": {set: [[description, prod-loopback]]}}
+    ports: {r1:ci: {text: still drifted, tone: warn}}
+  - caption: "A replace makes the subtree equal to the file. Every list entry the file doesn't supply is removed, so 10.255.99.1/32 goes."
+    send: [{from: ci, to: r1, label: "Set replace lo0", color: "#2b8a3e"}]
+    tables: {"r1: lo0 in running": {del: [address 10.255.99.1/32]}}
+    ports: {r1:ci: {text: matches intent, tone: ok}}
+  - caption: "Sending the same replace again changes nothing: the subtree already equals the file. That is what idempotent means."
+    send: [{from: ci, to: r1, label: "Set replace lo0", color: "#2b8a3e"}]
+```
+
+**One request, one transaction.** Everything in a single `SetRequest` is applied together or not at
+all: if any part fails, the target MUST roll back to its state before the request, and telemetry
+must not show any of the change until all of it has been accepted (gNMI specification §3.4.3).
+Within the request the order is fixed: deletes first, then replaces (the newer `union_replace`
+mode, then `replace`), then updates. A pipeline that
+needs several paths changed together, say an interface and the Border Gateway Protocol (BGP) neighbour that
+uses it, therefore
+puts them in one `SetRequest`; two requests are two transactions, and the first can succeed while
+the second fails.
+
 ## Diffs and configuration drift
 
 Even in a fully automated network, someone eventually logs into a router's Command-Line Interface (CLI) at 3 a.m. during an outage, types a hotfix, and goes back to sleep without updating the intent repository. The difference between what the intent file says and what is actually in the router's `running` datastore is **configuration drift**.
@@ -133,6 +193,23 @@ choices:
   - text: "Who made the change, so it can be reverted at once"
     why: "Reverting blindly can undo a fix that's protecting traffic."
 ```
+
+### Two people editing one router
+
+Drift has a quieter cousin: two changes made at the same time. SR Linux handles it with
+**configuration candidates**. When a session enters candidate mode, the router takes two snapshots
+of `running`: one to edit and one kept as the **baseline**, the state the edits were made against.
+A candidate is **shared** or **private**. Shared is the CLI's default: everyone in it edits one
+copy, and a commit applies everyone's changes. Private is the default for gNMI and JSON Remote Procedure Call
+(JSON-RPC) clients: each has its own copy, and a commit applies only that session's changes (Nokia SR Linux
+Configuration Basics Guide, "Configuration candidates").
+
+The baseline is how SR Linux spots a clash. If someone else commits while you edit, your baseline
+is out of date. Updating it, which also happens automatically at commit, takes a fresh snapshot
+of `running`, replays your changes onto it, and reports each conflict as a warning or an error.
+`enter candidate exclusive` goes further and locks every other user out of the candidate. That
+matters for a confirmed commit in a shared candidate: a rollback would also undo whatever another
+user committed in the meantime, which is why RFC 6241 §8.4 advises locking for the whole window.
 
 ## Router-side safety nets: checkpoints and commit confirmed
 
@@ -275,6 +352,47 @@ choices:
   - text: "commit confirmed"
     why: "The runner can still reach the router, so it accepts."
 ```
+
+### What pre-flight validation really checks
+
+"Valid" has an exact meaning in YANG. RFC 7950 §8.1 lists what a valid configuration must satisfy:
+every leaf value matches its type, including the type's `range`, `length` and `pattern`; every list
+entry has all its keys; every `must` expression is true; every reference made with `path` (a
+`leafref`) points to something that exists; `unique` constraints on lists hold; and `mandatory`,
+`min-elements` and `max-elements` are respected. "The running configuration datastore MUST always
+be valid."
+
+The timing depends on the datastore (§8.3.3). An edit made straight to `running` is checked at the
+end of the edit. An edit made to `candidate` is checked only at `commit` or an explicit `validate`,
+which is why a candidate can hold a half-finished change for a while. Here is what that catches and
+what it can't. A `leafref` that points to an interface nobody configured is refused. An
+address that doesn't fit its type's pattern is refused. `admin-state disable` on a transit port is a perfectly valid enumeration value and sails
+through, which is exactly the gap the third layer, post-change validation, exists to close.
+
+<details class="deeper"><summary>Going deeper: SR Linux checkpoints and the rescue configuration</summary>
+
+A **checkpoint** on SR Linux is a JSON file holding the complete configuration, stored in
+`/etc/opt/srlinux/checkpoint` as `checkpoint-<n>.json` (compressed with gzip when it is larger than 1 Mb, in the guide's words).
+The lowest number is the newest: `checkpoint-0.json` is always the most recent. The router keeps the
+10 most recent by default; when a new one would exceed the maximum, the oldest is removed and the
+others are renumbered. `tools system configuration generate-checkpoint` or `save checkpoint` makes
+one, optionally with a name and a comment, and the system can make one after every commit
+(`auto-checkpoint true`), commented "automatic checkpoint after commit <n>".
+
+Two ways back: `tools system configuration checkpoint <id> load` puts the checkpoint in the
+candidate for you to inspect and commit, while `... checkpoint <id> revert` loads it, throws away
+the candidate's present changes and commits in one step.
+
+The **rescue configuration** is a checkpoint with a different job. It is loaded automatically at
+boot if the normal `config.json` fails to load; if both are missing or fail, SR Linux regenerates
+and commits its factory configuration. A pipeline that saves a known-good rescue configuration on
+every router has a floor to fall back to even when a bad startup file would otherwise leave a router
+on its factory defaults.
+
+All of these facts come from Nokia's SR Linux 25.10 Configuration Basics Guide, "Configuration
+checkpoints" and "Rescue configuration".
+
+</details>
 
 ## Containing blast radius across a fleet
 
@@ -456,3 +574,6 @@ after it started: the router keeps an audit trail of the rollback, not just the 
 - [Nokia SR Linux 25.7 System Management: gNMI](https://documentation.nokia.com/srlinux/25-7/books/system-mgmt/gnmi.html): SR Linux supports v0.1.0 of the gNMI commit-confirmed extension.
 - [OpenConfig gNMI Commit Confirmed Extension, version 0.1.0](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-commit-confirmed.md): a `Commit` message in the SetRequest extension; commit, confirm, cancel and set_rollback_duration; one pending commit identified by `id`; 10-minute default; FAILED_PRECONDITION for other Sets during the window; no amending.
 - [Meta Engineering: More details about the October 4 outage (2021)](https://engineering.fb.com/2021/10/05/networking-traffic/outage-details/): the backbone command, DNS servers withdrawing BGP advertisements, and recovery on site.
+- [OpenConfig gNMI specification §3.4.3, §3.4.4](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md#343-transactions): one SetRequest is one transaction; order delete, union_replace, replace, update; `replace` removes unsupplied list entries and resets omitted leaves to their default or deletes them; `update` can't delete leaves.
+- [RFC 7950 §8.1, §8.3.3](https://www.rfc-editor.org/rfc/rfc7950#section-8.1): what a valid data tree must satisfy; running must always be valid; candidate validated at commit or validate.
+- [Nokia SR Linux 25.10 Configuration Basics: Configuration management](https://documentation.nokia.com/srlinux/25-10/books/config-basics/configuration-management.html): shared, private and exclusive candidates, the baseline and its update, checkpoints (location, numbering, 10 kept, auto-checkpoint, load and revert), the rescue configuration.

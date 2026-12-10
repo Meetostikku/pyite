@@ -280,6 +280,22 @@ BGP neighbor is 10.255.0.1, remote AS 65500, local AS 65500 no-prepend replace-a
 
 Each leaf now runs two clean planes in parallel: `/31` eBGP (`spines`) advertises only IPv4 unicast loopbacks, while loopback iBGP (`evpn-overlay`) carries only `l2vpn evpn`. `Address Family L2VPN EVPN: advertised and received` is the `AFI 25 / SAFI 70` capability both `OPEN` messages carried. Notice we did not need an import or export route-map on `evpn-overlay`, even though FRR prints `external link`: both ends speak AS `65500`, and RFC 8212's default-deny applies only to eBGP.
 
+**What the two `OPEN`s agreed, byte by byte.** The whole agreement is one 6-byte entry in each `OPEN`'s capability list, the same shape as for any other family; only the two numbers differ:
+
+```figure
+type: header
+title: The Multiprotocol capability entry that turns on EVPN
+note: "Layout from RFC 4760 §8; AFI 25 and SAFI 70 from RFC 7432 §7."
+fields:
+  - {name: Capability Code, short: Code, bits: 8, value: 1, about: "Multiprotocol Extensions"}
+  - {name: Capability Length, short: Length, bits: 8, value: 4}
+  - {name: AFI, bits: 16, value: "25 (L2VPN)", highlight: true}
+  - {name: Reserved, short: Res, bits: 8, value: 0}
+  - {name: SAFI, bits: 8, value: "70 (EVPN)", highlight: true}
+```
+
+On the underlay sessions, where `l2vpn evpn` is not activated, no such entry for AFI `25` is sent, so EVPN can never flow there: the separation of the two planes is written into the `OPEN`s. With no VXLAN Network Identifiers (VNIs) configured yet, the overlay sessions have nothing to announce. What a peer can still send is the End-of-RIB marker, "that is everything I have", which for any family other than IPv4 unicast is an `UPDATE` holding nothing but an `MP_UNREACH_NLRI` attribute with AFI `25`, SAFI `70` and no routes in it (RFC 4724 §2). The first EVPN routes arrive in the next lab, once VNIs exist.
+
 <details class="deeper"><summary>Going deeper: other ways to build the overlay</summary>
 
 Many FRR fabrics (and the Cumulus Linux designs FRR grew up with) skip the separate overlay AS entirely and activate `l2vpn evpn` on the eBGP underlay sessions themselves, often with BGP unnumbered. Each spine then rewrites the next hop like any eBGP router, so the spines need `neighbor leaves attribute-unchanged next-hop` under `address-family l2vpn evpn` to keep the VTEP loopback as the EVPN next hop. Another common design runs the overlay iBGP in the leaves' own AS, which only works when every leaf shares one ASN (and the underlay uses an Interior Gateway Protocol (IGP) or allows the AS to repeat).
@@ -347,6 +363,8 @@ labctl check dc-evpn-vxlan-l2-evpn-overlay-frr
 
 ## Reference
 
+- [RFC 4760 §8](https://www.rfc-editor.org/rfc/rfc4760#section-8): Multiprotocol capability layout
+- [RFC 4724 §2](https://www.rfc-editor.org/rfc/rfc4724#section-2): End-of-RIB marker for families other than IPv4 unicast
 - [RFC 7432 §7](https://www.rfc-editor.org/rfc/rfc7432#section-7): BGP MPLS-Based EVPN NLRI (`AFI 25 / SAFI 70`)
 - [RFC 4456 §8, §10](https://www.rfc-editor.org/rfc/rfc4456#section-8): ORIGINATOR_ID and CLUSTER_LIST; a reflector does not modify NEXT_HOP, AS_PATH, LOCAL_PREF or MED
 - [RFC 8212 §3](https://www.rfc-editor.org/rfc/rfc8212#section-3): Default eBGP policy behavior vs iBGP

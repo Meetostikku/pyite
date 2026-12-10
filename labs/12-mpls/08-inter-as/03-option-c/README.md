@@ -277,7 +277,14 @@ timeout 5 tcpdump -enni eth2 -c2 mpls
 ethertype MPLS unicast (0x8847), length 106: MPLS (label 145, tc 0, ttl 62) (label 80, tc 0, [S], ttl 63) 192.168.1.10 > 192.168.2.10: ICMP echo request, id 324, seq 7, length 64
 ```
 
-Your label numbers can differ from these: they depend on the order in which each router's daemons were handed label blocks (another run carried `[144 | 16]` on this link). The shape doesn't change: one swapped outer label over a VPN label that crosses untouched.
+Your label numbers can differ from these, in two ways. The blocks: each router's `zebra` hands
+out label blocks in the order its daemons ask (`show debugging label-table`; see "Why 144?" in
+`mpls-l3vpn-rd-rt-labels`). The PEs' VPN label is `80` in every start: the lab gives their VRF its VPN label only after
+`ldpd` holds its first block (option A, "Your label numbers"). The order
+inside a block: the ASBRs number the labeled-unicast routes `144`–`147` in the order the routes
+arrive. In another run `asbr2` gave `pe2`'s loopback `146`, so `asbr1` swapped 147 for 146 and
+the border carried `[146 | 80]`. The shape doesn't change: one swapped outer label over a VPN
+label that crosses untouched.
 
 ```figure
 type: stack

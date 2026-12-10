@@ -147,7 +147,7 @@ Adding `2001:db8:100::/64` bumped only `r1`'s `ospfv3-intra-area-prefix-lsa`: a 
 
 ABR `r2` updated its Area 1 prefixes and injected a new `Inter-Area-Prefix-LSA` (`IAP`) into Area 0, so `r3` installed `2001:db8:100::/64` via `r2`'s link-local address. No topology LSA changed, so a partial calculation would have been enough. Whether a router actually takes that shortcut is up to the implementation, and in this lab the two platforms differ (measured below).
 
-**What crossed the wire.** A capture on `r2`'s `e1-1` (the link to `r1`) during Task 1 caught two LS Updates from `r1`, each answered by an LS Acknowledgment from `r2`. The first, sequence `0x80000005`, carried the same three prefixes as before (`2001:db8:1::/64` metric 16, `2001:db8:0:1::/127` metric 10, `2001:db8:ffff::1/128` with the local-address option); the second, six seconds later, was sequence `0x80000006` with a fourth: `2001:db8:100::/64, metric 0`. Six seconds is consistent with the rule that a router waits at least `MinLSInterval`, 5 seconds, between two originations of the same LSA (RFC 2328 Appendix B, which OSPFv3 keeps). No Router-LSA crossed at all. The body of the second update:
+**What crossed the wire.** A capture on `r2`'s `e1-1` (the link to `r1`) during Task 1 caught two LS Updates from `r1`, each answered by an LS Acknowledgment from `r2`. The first, sequence `0x80000005`, carried the same three prefixes as before (`2001:db8:1::/64` metric 16, `2001:db8:0:1::/127` metric 10, `2001:db8:ffff::1/128` with the local-address option); the second, six seconds later, was sequence `0x80000006` with a fourth: `2001:db8:100::/64, metric 0`. Six seconds is consistent with SR Linux holding the next origination of the same LSA for its `lsa-generate` `lsa-initial-wait`, `5000 ms` by default, the job RFC 2328's `MinLSInterval` (5 seconds, Appendix B, kept by OSPFv3) does in the standard. A second run on the same lab gave the same 6.0 s. No Router-LSA crossed at all. The body of the second update:
 
 ```figure
 type: header
@@ -175,7 +175,7 @@ Two seconds later a capture on `r3`'s `eth1` caught `r2`'s LS Update into Area 0
 | remove `lo0.1` | unchanged | 3 / 2 → 4 / 3 | no SPF run |
 | add it back | unchanged | 4 / 3 → 5 / 4 | no SPF run |
 
-So the protocol made the shortcut possible, FRR took it, and SR Linux 25.10 ran a full SPF in both of its areas each time anyway, with `incremental-inter-spf-runs` staying at 0. Both give the right routes; only the work differs. During Task 1 the counter went up once, not twice: about a second after the second update arrived (`last-spf-run-time` 19:18:18.5, the update 19:18:17.6). The first update, which only repeated the old prefixes, didn't trigger a run.
+The starting counts depend on how the lab came up (another run started at 2 / 2); what repeats is one more full run in each area per change. So the protocol made the shortcut possible, FRR took it, and SR Linux 25.10 ran a full SPF in both of its areas each time anyway, with `incremental-inter-spf-runs` staying at 0. Both give the right routes; only the work differs. During Task 1 the counter went up once, not twice: about a second after the second update arrived (`last-spf-run-time` 19:18:18.5, the update 19:18:17.6). The first update, which only repeated the old prefixes, didn't trigger a run.
 
 ```show
 title: r1's LSAs crossing to r2
@@ -262,6 +262,7 @@ labctl check ospf-ospfv3-prefix-decoupling
 - [RFC 5340 Appendix A.4.1.1, A.4.10](https://www.rfc-editor.org/rfc/rfc5340#appendix-A.4.10): prefix options (LA bit) and the Intra-Area-Prefix-LSA layout (the figure)
 - [RFC 2328 Appendix B](https://www.rfc-editor.org/rfc/rfc2328#appendix-B): `MinLSInterval`, 5 seconds
 - Live output from this lab (SR Linux 25.10.1, FRR 10.4.1): the LS Update captures on `r2` `e1-1` and `r3` `eth1`, SR Linux `full-spf-runs` and FRR `SPF algorithm last executed` across three prefix changes
+- [Nokia SR Linux 25.10 YANG, `srl_nokia-ospf.yang`](https://github.com/nokia/srlinux-yang-models/blob/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-ospf.yang): `timers lsa-generate lsa-initial-wait`, default 5000 ms, the "first waiting period between" LSA originations
 - [RFC 8362](https://www.rfc-editor.org/rfc/rfc8362): OSPFv3 Link State Advertisement Extendibility
 - [Nokia SR Linux 25.10 OSPF Configuration Guide](https://documentation.nokia.com/srlinux/): SR Linux OSPFv3 database output
 - [FRRouting 10.4 OSPFv3 (`ospf6d`) Documentation](https://docs.frrouting.org/en/latest/ospf6d.html): `show ipv6 ospf6 database inter-prefix`

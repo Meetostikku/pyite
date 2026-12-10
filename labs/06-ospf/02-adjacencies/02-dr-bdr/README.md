@@ -112,7 +112,7 @@ When a broadcast interface first comes up and hears no existing DR or BDR, it st
 **SR Linux vs FRR differences you will see here:**
 - **Neighbor output format:** FRR `show ip ospf neighbor` prints `<State>/<Role>` (`Full/DR`, `Full/Backup`, `2-Way/DROther`). SR Linux prints lowercase state only (`full`, `two-way`) and puts DR/BDR roles in `show ... ospf interface`.
 - **DR/BDR display:** OSPF Hello packets carry DR/BDR as Internet Protocol (IP) interface addresses (`10.0.10.2`). FRR displays both Router ID and interface IP; SR Linux's `show ... ospf interface` table displays Router IDs (`10.255.0.2`).
-- **Passive loopback state:** FRR shows passive `lo` as `Network Type LOOPBACK, Cost: 0`; SR Linux shows passive `system0.0` as `Oper: DR` (cost `0`, no Hellos).
+- **Passive loopback state:** FRR shows passive `lo` as `Network Type LOOPBACK, Cost: 0`; SR Linux shows passive `system0.0` as `Oper: Wait` (DR `0.0.0.0`) for the first 40 seconds, while its Wait Timer runs, and as `Oper: DR` after that (no Hellos, as it has no neighbors to hear).
 - **Hello Options bits:** in this lab both platforms send Options `0x02` in their Hellos, only the `E`-bit (we captured `r1`'s and `r4`'s Hellos; `tcpdump` prints `Options [External]` for both). The Opaque-LSA `O`-bit belongs in Database Description (DD) packets, where Opaque capability is negotiated (RFC 5250 §3.1).
 
 </details>
@@ -212,7 +212,7 @@ Neighbor ID     Pri State           Up Time         Dead Time Address         In
 
 #### Measured: the election and the flooding on this LAN
 
-We ran Task 1 in this lab with a capture on `r4:eth1`. `r1`'s first Hello carried priority 100 and nothing else yet: no DR, no BDR, no neighbours. About 5 seconds later `r2`'s regular Hello arrived, declaring itself DR with no BDR. That is the `BackupSeen` event, so `r1` stopped waiting and ran the election at once; its next Hello, 2 ms later, read:
+We ran Task 1 in this lab with a capture on `r4:eth1`. `r1`'s first Hello carried priority 100 and nothing else yet: no DR, no BDR, no neighbours. About 5 seconds later (when depends on where `r2` is in its 10-second Hello cycle; 5–6 s in our runs) `r2`'s regular Hello arrived, declaring itself DR with no BDR. That is the `BackupSeen` event, so `r1` stopped waiting and ran the election at once; its next Hello, 2 ms later, read:
 
 ```text
 10.0.10.1 > 224.0.0.5: OSPFv2, Hello, length 52
@@ -221,7 +221,7 @@ We ran Task 1 in this lab with a capture on `r4:eth1`. `r1`'s first Hello carrie
   Designated Router 10.0.10.2, Backup Designated Router 10.0.10.1
 ```
 
-So `r1` became BDR about 5 s after it started, not 40. One detail from the same capture: `r3`'s first full Hello, sent before it had heard `r2`, named `10.0.10.1` as DR; 3.5 s later, after `r2`'s Hello, every router named `10.0.10.2`. Hellos say what each router currently believes, and the beliefs converge as Hellos arrive. On `r4`, `r1` showed `Init/DROther` for about 8 s and then `Full/Backup`.
+So `r1` became BDR within one Hello interval of starting, not after 40 s. One detail from the same capture: `r3`'s first full Hello, sent before it had heard `r2`, named `10.0.10.1` as DR; a few seconds later (3.5–4.1 s in our runs), after `r2`'s Hello, every router named `10.0.10.2`. Hellos say what each router currently believes, and the beliefs converge as Hellos arrive. On `r4`, `r1` showed `Init/DROther` for a few seconds (about 8 s in one run) and then `Full/Backup`.
 
 ```figure
 type: header
@@ -241,7 +241,7 @@ The bytes as captured: `ffff ff00 000a 02 64 0000 0028 0a00 0a02 0a00 0a01` and 
 
 The flooding that followed shows the multicast split. `r3`, a DROther, sent its Router-LSA with destination `224.0.0.6` (Ethernet destination `01:00:5e:00:00:06`); 0.2 ms later the DR `r2` flooded it to everyone with destination `224.0.0.5`. `r3` sent its LS Ack to `224.0.0.6` too. `r1`, as BDR, sent its own LS Updates and LS Acks to `224.0.0.5`, as the DR and BDR do (RFC 2328 §13.3 and §13.5).
 
-SR Linux shows the roles per interface on `r1`:
+SR Linux shows the roles per interface on `r1` (this table is from more than 40 seconds after Task 1; before that, `system0.0` reads `0.0.0.0` and `Wait` while its Wait Timer runs):
 
 ```text
 | If Name          Area Id   Designated Rtr   Bkup Desig Rtr   Adm   Oper |
@@ -296,7 +296,7 @@ simulate:
 
 Even though `r1` arrived with `priority 100` — double `r2`'s `50` — `r2` stayed **DR** and `r1` took the open **BDR** slot because RFC 2328 §9.4 never preempts a live DR. Meanwhile, `r3` and `r4` (`priority 0`) became DROthers, reaching `Full` with both DR and BDR while stopping at `2-Way` with each other.
 
-**Try a quick "what if":** run `clear ip ospf interface eth1` on `r2`. Watch `r1` immediately promote from BDR to DR with zero 40-second delay, while `r2` rejoins as BDR (either DR/BDR order passes the lab checks). When we tried it, `r1`'s next Hello, 40 ms after the command, already named itself DR (`Designated Router 10.0.10.1`). `r2` came back as `Init/DROther` on `r4`, then `Full/Backup` about 8 seconds later.
+**Try a quick "what if":** run `clear ip ospf interface eth1` on `r2`. Watch `r1` immediately promote from BDR to DR with zero 40-second delay, while `r2` rejoins as BDR (either DR/BDR order passes the lab checks). When we tried it, `r1`'s next Hello, within milliseconds of `r2`'s first Hello after the reset (40 ms after the command in one run, 2 ms after `r2`'s Hello in another), already named itself DR (`Designated Router 10.0.10.1`). `r2` came back as `Init/DROther` on `r4`, then `Full/Backup` a few seconds later (6–8 s in our runs: it waits for `r4`'s next Hello).
 
 > **Think about it:** Why does OSPF keep a BDR already `Full` with every router on the LAN instead of simply running a fresh election when the DR crashes?
 

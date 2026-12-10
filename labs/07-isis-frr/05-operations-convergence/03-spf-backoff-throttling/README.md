@@ -203,7 +203,7 @@ ios-xe:
     router isis core
      spf-interval 5 50 200
      lsp-gen-interval 5 10 100
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-book/irs_s1.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-cr-book/irs-l1.html
 eos:
   cmd: |
     router isis core

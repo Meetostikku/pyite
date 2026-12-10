@@ -1,7 +1,7 @@
 title: "WAN and VPN troubleshooting"
 level: advanced
 duration: 60
-tags: [troubleshooting, ipsec, ikev2, strongswan, xfrm, bgp, wireguard, allowedips, vpn, frr]
+tags: [troubleshooting, wan, vpn, frr]
 summary: Work three tickets on a company's VPNs, from "the branch tunnel is down" to "I'm connected but can't reach anything", using IKE logs, security associations, XFRM state and WireGuard's own counters as evidence.
 objectives:
   - Work from a symptom to the VPN setting behind it, checking the underlay, the control plane and the data plane in order

@@ -21,7 +21,7 @@ it's built the way it is. For now the lab is informational: it starts healthy, a
 challenges come in a later release.
 
 > Start it with `labctl start big-ai-data-center`. It needs about a minute after the deploy to
-> converge: 200 BGP sessions come up, then the training job finds its partners and starts stepping.
+> converge: 220 BGP sessions come up, then the training job finds its partners and starts stepping.
 > `labctl check big-ai-data-center --wait 120` waits for the baseline checks.
 
 ### What this lab can and can't show
@@ -67,7 +67,21 @@ connection across paths, because the packets would arrive out of order. Instead 
 packet's header fields to a number and uses that number to pick a path. Same fields, same path, so
 every packet of a connection goes the same way. What goes into the hash matters: hash only the
 addresses, and all connections between two servers take one path; add the ports, and they spread.
-On Linux this is `net.ipv4.fib_multipath_hash_policy` (0: addresses only; 1: addresses and ports).
+On Linux this is `net.ipv4.fib_multipath_hash_policy` (0: addresses only; 1: addresses and ports;
+3: the fields listed in `fib_multipath_hash_fields`).
+
+The hash has a trap. If two switches in a row compute the same hash, the second one's choice follows
+from the first one's: **hash polarization**. Here every switch is a container on one Linux kernel,
+with one hash key for all of them (a key per network namespace, `fib_multipath_hash_seed`, came in
+Linux 6.11; the PYITE virtual machine runs 6.8). With the same fields everywhere, each spine sent
+every flow one leaf gave it to the same super-spine: we measured it, 64 flows from `p1-gpu4` to pod 2,
+and each spine's other super-spine link carried none.
+
+So each tier hashes a different set of fields (policy 3). The rail leaves hash addresses, protocol and
+ports (`0x0037`), the spines leave out the protocol (`0x0033`), the super-spines the destination
+address (`0x0035`). All keep the ports, so flows still spread, and a different input gives an
+unrelated hash. Measured the same way after the change, over two starts and two destination pods,
+every spine-to-super-spine link carried between 3 and 12 of the 64 flows.
 
 **BGP unnumbered.** Large fabrics run BGP, not an interior gateway protocol such as Open Shortest Path First (OSPF) or
 IS-IS (Intermediate System to Intermediate System), with one AS number per
@@ -185,11 +199,14 @@ The lab carries six flows (`lab.yaml`, `flows:`), each the life of one packet:
 A good first look is a ring step as it leaves the pod:
 
 ```bash node=p1-gpu4
-traceroute -n -q 1 -w 1 -s 10.1.1.14 10.1.2.11
+traceroute -n -q 1 -w 1 -T -p 9100 --sport 40000 -s 10.1.1.14 10.1.2.11
 ```
 
 Five routers: the rail leaf, a spine, a super-spine, pod 2's spine, then pod 2's rail leaf, and
-then the server. Run it twice with different source ports (`-p`) and the middle hops may change: that's the hash.
+then the server. `-T` sends TCP probes to the ring's port, all from one source port (`--sport`), so
+every probe hashes like one connection and the hops form one path. Run it again with other source
+ports (40001, 40002, ...) and the middle hops change: that's the hash. A plain `traceroute` changes
+the port with every probe, so each hop it prints may come from a different path.
 
 Then look at the training job from one server:
 
@@ -254,7 +271,8 @@ release.
 - RFC 7938 §5.2.1, ASN allocation per tier: https://www.rfc-editor.org/rfc/rfc7938#section-5.2.1
 - RFC 3168 §5, response to a CE mark: https://www.rfc-editor.org/rfc/rfc3168#section-5
 - RFC 5681 §3.2 (fast retransmit after duplicate acknowledgements) and RFC 6298 (retransmission timeout): https://www.rfc-editor.org/rfc/rfc5681#section-3.2
-- Linux kernel ip-sysctl documentation, `fib_multipath_hash_policy`: https://docs.kernel.org/networking/ip-sysctl.html
+- Linux kernel ip-sysctl documentation, `fib_multipath_hash_policy`, `fib_multipath_hash_fields` (the field bits) and `fib_multipath_hash_seed`: https://docs.kernel.org/networking/ip-sysctl.html
+- Linux 6.11 release notes, a per-namespace `fib_multipath_hash_seed`: https://kernelnewbies.org/Linux_6.11
 - FRRouting documentation: BGP (unnumbered, `maximum-paths`, `aggregate-address`); Linux `tc-red(8)`
 - RFC 8950 §3–4, next-hop length and the Extended Next Hop Encoding capability: https://www.rfc-editor.org/rfc/rfc8950#section-4
 - FRR BGP documentation, `neighbor PEER interface`, `capability extended-nexthop`, `bgp ipv6-auto-ra`: https://docs.frrouting.org/en/latest/bgp.html

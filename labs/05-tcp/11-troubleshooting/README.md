@@ -13,7 +13,7 @@ reach a file server in the data centre across one Wide Area Network (WAN) link, 
    jumps around."
 3. **Ticket 3, the lab (`client3`):** "Downloading is fine. Uploading results to the server never
    finishes. Logging in and small things work."
-4. **Ticket 4, the meeting room (`client4`):** "Downloads top out around 9 Mbit/s. We reset the
+4. **Ticket 4, the meeting room (`client4`):** "Downloads top out around 10 Mbit/s. We reset the
    PC's network settings to the defaults and nothing changed."
 
 You manage every node here. Each ticket has one cause, and none of them is the WAN link's speed or
@@ -146,7 +146,8 @@ the background with `&`.
 
 ### What healthy output looks like
 
-`client3`'s downloads are fine, so they're a baseline. On `server`, during a download to `client3`:
+`client3`'s downloads are fine, so they're a baseline. On `server`, during a download to `client3`,
+for example (the numbers change through the transfer and from run to run):
 
 ```text
 ESTAB 0      2278120 192.168.20.10:80   192.168.13.10:39966
@@ -154,8 +155,9 @@ ESTAB 0      2278120 192.168.20.10:80   192.168.13.10:39966
 	 delivery_rate 19061416bps ... minrtt:50.727 snd_wnd:804352 rcv_wnd:65152
 ```
 
-(`...` marks fields left out.) `wscale:7,7`: both ends scale their windows. `snd_wnd:804352`: the
-receiver offers 800 KB, far more than the 125 KB BDP the path needs (20 Mbit/s × 50 ms). A
+(`...` marks fields left out.) `wscale:7,7`: both ends scale their windows. `snd_wnd:804352`: here
+the receiver offers about 800 KB (it grows during the transfer), far more than the 125 KB BDP the
+path needs (20 Mbit/s × 50 ms). A
 `delivery_rate` of 19 Mbit/s, no `retrans` field and no `rwnd_limited` field. `minrtt` is the path's
 50 ms; `rtt` is higher because CUBIC keeps a queue at `r2`, which is normal for a loss-based sender.
 
@@ -209,7 +211,7 @@ is failing, and how would you prove it?
 
 **Task 3.** Make `client3` upload 4 MB to `server`.
 
-## Part 4 — Ticket 4: a ceiling at 9 Mbit/s
+## Part 4 — Ticket 4: a ceiling at 10 Mbit/s
 
 ```mermaid
 flowchart TD
@@ -244,7 +246,8 @@ labctl check tcp-troubleshooting
 
 1. Which of the four tickets would a ping, at the default size, have found? What does that say about
    "ping works" as proof that the network is fine?
-2. Two tickets showed nearly the same rate. Which line of `ss -ti` told them apart?
+2. Two tickets showed the same kind of ceiling: flat, with no retransmissions and a high
+   `rwnd_limited`. Which line of `ss -ti` told them apart?
 
 ## Reference
 

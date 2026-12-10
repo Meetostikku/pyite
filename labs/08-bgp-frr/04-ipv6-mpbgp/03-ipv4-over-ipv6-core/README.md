@@ -113,9 +113,9 @@ traceroute -n -q1 -w1 192.168.2.10
 ```text
 Routing entry for 192.168.2.0/24
   Known via "bgp", distance 20, metric 0, best
-  * fe80::a8c1:abff:fe77:7fb3, via eth1, weight 1
+  * fe80::a8c1:abff:fe1e:1576, via eth1, weight 1
 
-192.168.2.0/24 nhid 23 via inet6 fe80::a8c1:abff:fe77:7fb3 dev eth1 proto bgp metric 20
+192.168.2.0/24 nhid 23 via inet6 fe80::a8c1:abff:fe1e:1576 dev eth1 proto bgp metric 20
 ```
 
 `r2`'s route looks the same one hop on (`* fe80::..., via eth2`, toward `r3`). Your link-local addresses will differ, since they come from random MAC addresses. `show bgp ipv4 unicast 192.168.2.0/24` on `r1` shows where the link-local comes from:

@@ -40,13 +40,13 @@ Walk through a concrete example with this lab's settings (`15` min half-life, `7
 |---|---|---|
 | **Flap penalty** | `1000` (fixed) | Added on each route withdrawal |
 | **Half-life** | `15 min` | Penalty decays by 50% every 15 quiet minutes |
-| **Suppress threshold** | `2000` | Penalty above `2000` suppresses (`d`) the route |
+| **Suppress threshold** | `2000` | Penalty at or above `2000` suppresses (`d`) the route |
 | **Reuse threshold** | `750` | Suppressed route is restored once penalty falls below `750` |
 | **Max suppress time** | `60 min` | Hard cap on suppression duration (caps penalty at `12000`) |
 
 ```mermaid
 flowchart LR
-  F["3 flaps (+1000 each)<br/>penalty = 3000"] -->|"> 2000"| S["Suppressed (d)<br/>withdrawn from RIB"]
+  F["3 flaps (+1000 each)<br/>penalty = 3000"] -->|">= 2000"| S["Suppressed (d)<br/>withdrawn from RIB"]
   S -->|"15 min quiet"| H1["penalty = 1500"]
   H1 -->|"15 min quiet"| R["penalty = 750<br/>Reused (restored)"]
 ```
@@ -98,7 +98,7 @@ simulate:
       - {from: ce, to: pe2, label: "update 1", color: "#1c7ed6"}
       - {from: ce, to: pe2, label: "update 2", color: "#1c7ed6", at: 0.4}
       - {from: ce, to: pe2, label: "withdraw", color: "#c92a2a", at: 0.8}
-    tables: {"pe2: 198.51.100.0/24 from ce": {set: [["3 in 10 s", "> 2000", "suppressed"]]}}
+    tables: {"pe2: 198.51.100.0/24 from ce": {set: [["3 in 10 s", ">= 2000", "suppressed"]]}}
   - caption: Seconds later the network has converged on a good, stable path. With the legacy threshold of 2000, pe2 keeps that healthy route suppressed for half an hour or more. RFC 7196 raises the threshold to 6000 so only real, repeated flapping is punished.
     ports: {pe2:eth3: {text: "healthy, but d", tone: bad}}
 ```

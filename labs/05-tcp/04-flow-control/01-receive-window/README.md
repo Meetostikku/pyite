@@ -273,6 +273,34 @@ Reading every field across both hosts:
   the **receive window**, not the network. Whenever a transfer is slow, `rwnd_limited` points
   straight at the receiver. Leave `slowreader` running; it does no harm.
 
+Every `win 0` line in `/tmp/zw.txt` is an ACK like the one below. Read its two highlighted fields
+together. The Acknowledgment Number says "I have every byte before this one"; the Window, per
+RFC 9293 §3.1, is "the number of data octets beginning with the one indicated in the
+acknowledgment field" that the receiver will accept. So the sender may send up to, but not
+including, ACK + window: here 58,873 + 0, nothing new.
+
+```figure
+type: header
+title: One of server's zero-window ACKs to client during Task 1
+note: "TCP header layout from RFC 9293 §3.1; the numbers are from this lab's ss output, relative to the start of the connection as tcpdump prints them."
+fields:
+  - {name: Source Port, bits: 16, value: 7000}
+  - {name: Destination Port, bits: 16, value: 46000}
+  - {name: Sequence Number, bits: 32, about: "server sends no data, so this stays put"}
+  - {name: Acknowledgment Number, bits: 32, value: 58873, highlight: true, about: "the next byte server expects: 58,872 bytes received, plus 1 for the SYN"}
+  - {name: Data Offset, short: Off, bits: 4}
+  - {name: Reserved, short: Rsv, bits: 4}
+  - {name: Control Bits, short: Flags, bits: 8, value: ACK}
+  - {name: Window, bits: 16, value: 0, highlight: true, about: "free bytes from the ACK number on; scaled when window scaling is on, but 0 is 0 at any scale"}
+  - {name: Checksum, bits: 16}
+  - {name: Urgent Pointer, short: Urgent, bits: 16}
+  - {name: Options, bytes: var, about: "timestamps here (ss shows ts)"}
+```
+
+The field is only 16 bits, so on its own it can't offer more than 65,535 bytes. That's why RFC
+9293 says the value "is shifted when the window scaling extension is used": the next lab,
+`tcp-flow-control-window-scaling`, shows how both ends agree on that shift in their synchronize (SYN) segments.
+
 ```show
 title: Where the 2 MB is waiting
 text: Simulated, from the ss output above. Step through where each part of the transfer ends up.
@@ -363,6 +391,7 @@ labctl check tcp-flow-control-receive-window
 ## Reference
 
 - [RFC 9293 §3.8.6](https://www.rfc-editor.org/rfc/rfc9293#section-3.8.6): the window, zero windows and window probing (§3.8.6.1)
+- [RFC 9293 §3.1](https://www.rfc-editor.org/rfc/rfc9293#section-3.1): TCP header layout; the Window field counts octets from the acknowledgment number and is shifted under window scaling (What happened)
 - [RFC 1122 §4.2.2.17](https://www.rfc-editor.org/rfc/rfc1122#section-4.2.2.17): probing zero windows
 - [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html): `-o` timers, `-m` socket memory, `rwnd_limited`
 - [CVE-2008-4609, Sockstress](https://nvd.nist.gov/vuln/detail/CVE-2008-4609): resource exhaustion through TCP state (Security lens)

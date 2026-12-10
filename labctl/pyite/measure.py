@@ -302,7 +302,9 @@ def probe_cmd(pr: dict, secs: float) -> str:
     tos = int(pr.get("tos", 0))
     if not 0 <= tos <= 255:
         raise ValueError("bad tos")
-    return f"ping -D -n -i {PROBE_EVERY} -w {int(secs)} {'-Q %d ' % tos if tos else ''}{dst}"
+    # a count, not a deadline (-w): with -w, iputils ping exits at the first ICMP error, such as a
+    # router's "Destination Net Unreachable", and the class would lose the rest of its probes (#87)
+    return f"ping -D -n -i {PROBE_EVERY} -W 1 -c {max(1, round(secs / PROBE_EVERY))} {'-Q %d ' % tos if tos else ''}{dst}"
 
 
 def lever_text(s: dict, values: dict) -> list[dict]:

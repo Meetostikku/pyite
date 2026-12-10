@@ -217,7 +217,8 @@ What has to tie, and what doesn't, varies a little by implementation. In FRR:
 - **Everything through IGP cost must tie**: weight, `LOCAL_PREF`, `AS_PATH` length, `ORIGIN`, `MED`,
   peer type and IGP metric to the next hop.
 - **Same neighbor AS for eBGP, identical `AS_PATH` for iBGP**, unless `bgp bestpath as-path
-  multipath-relax` is set, in which case equal length is enough (FRR documentation, step 9).
+  multipath-relax` is set, in which case equal length is enough. (FRR 10.4's documentation numbers
+  this step 9, because its list starts at 1 with weight; this series counts weight as step 0.)
 - **eBGP and iBGP paths are never mixed**: `maximum-paths` counts eBGP paths, `maximum-paths ibgp`
   counts iBGP paths, and a tie between one of each is broken normally.
 
@@ -291,7 +292,7 @@ labctl check bgp-best-path-multipath-ecmp
 - [Nokia SR Linux 25.10 BGP Documentation](https://documentation.nokia.com/srlinux/): `multipath allow-multiple-as` and `ebgp maximum-paths`
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `bgp bestpath as-path multipath-relax` and `maximum-paths`
 - [Linux kernel ip-sysctl documentation](https://docs.kernel.org/networking/ip-sysctl.html): `fib_multipath_hash_policy` (Going deeper)
-- [FRR BGP documentation, route selection step 9 (multi-path check)](https://docs.frrouting.org/en/latest/bgp.html): same neighboring AS for eBGP, identical AS_PATH for iBGP
+- [FRR 10.4 BGP documentation, Route Selection, step 9 (Multi-path check)](https://github.com/FRRouting/frr/blob/stable/10.4/doc/user/bgp.rst): same neighboring AS for eBGP, identical AS_PATH for iBGP (later FRR releases renumber it step 10)
 - [Cisco, Select BGP Best-path Algorithm, section BGP Multipath](https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/13753-25.html): attributes that must match; default of 1 path
 - [SR Linux 25.10 YANG, srl_nokia-bgp.yang](https://github.com/nokia/srlinux-yang-models): `allow-multiple-as` default true
 - Measured in this lab (SR Linux 25.10, FRR 10.4): `edge1` BGP route detail before and after Task 1, route table, `info from state system load-balancing`, `edge2` `show bgp ipv4 unicast 192.168.2.0/24`, and a 20-flow UDP test from `h1` captured on `isp1` and `isp2`

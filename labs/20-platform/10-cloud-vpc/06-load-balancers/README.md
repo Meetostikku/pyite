@@ -91,6 +91,8 @@ server=app1 client=10.20.1.30:56044 xff=203.0.113.10
 server=app2 client=10.20.1.30:47354 xff=203.0.113.10
 ```
 
+The port after `10.20.1.30:` is the ephemeral port `lb` picked for its own connection, new each time, so yours will differ.
+
 ### What happened
 
 Round robin alternated the servers. Each saw `lb` (`10.20.1.30`) as its client, from a port `lb` chose, and the real client only in the header. That's why `sg-app` let it in: `lb` joined `sg-web` in lab 4. Logs, rate limits and allow lists on the backends must read `X-Forwarded-For` now, and trust it only when it comes from the proxy, because any client can send that header itself.
@@ -154,10 +156,10 @@ for i in 1 2 3 4; do curl -s http://198.51.100.100:8080/; done
 ```
 
 ```text
-server=app1 client=203.0.113.10:41654 xff=-
-server=app2 client=203.0.113.10:41658 xff=-
-server=app1 client=203.0.113.10:41668 xff=-
-server=app2 client=203.0.113.10:41680 xff=-
+server=app1 client=203.0.113.10:52032 xff=-
+server=app2 client=203.0.113.10:52034 xff=-
+server=app1 client=203.0.113.10:52038 xff=-
+server=app2 client=203.0.113.10:52044 xff=-
 ```
 
 ```bash on:vrouter
@@ -165,15 +167,15 @@ conntrack -L -p tcp --dport 8080 | grep 10.20.1.100
 ```
 
 ```text
-tcp      6 118 TIME_WAIT src=203.0.113.10 dst=10.20.1.100 sport=35828 dport=8080 src=10.20.2.10 dst=203.0.113.10 sport=8080 dport=35828 [ASSURED] mark=100 use=1
-tcp      6 118 TIME_WAIT src=203.0.113.10 dst=10.20.1.100 sport=35816 dport=8080 src=10.20.2.11 dst=203.0.113.10 sport=8080 dport=35816 [ASSURED] mark=100 use=1
-tcp      6 118 TIME_WAIT src=203.0.113.10 dst=10.20.1.100 sport=35814 dport=8080 src=10.20.2.10 dst=203.0.113.10 sport=8080 dport=35814 [ASSURED] mark=100 use=1
-tcp      6 118 TIME_WAIT src=203.0.113.10 dst=10.20.1.100 sport=35830 dport=8080 src=10.20.2.11 dst=203.0.113.10 sport=8080 dport=35830 [ASSURED] mark=100 use=1
+tcp      6 119 TIME_WAIT src=203.0.113.10 dst=10.20.1.100 sport=52044 dport=8080 src=10.20.2.11 dst=203.0.113.10 sport=8080 dport=52044 [ASSURED] mark=100 use=1
+tcp      6 119 TIME_WAIT src=203.0.113.10 dst=10.20.1.100 sport=52032 dport=8080 src=10.20.2.10 dst=203.0.113.10 sport=8080 dport=52032 [ASSURED] mark=100 use=1
+tcp      6 119 TIME_WAIT src=203.0.113.10 dst=10.20.1.100 sport=52034 dport=8080 src=10.20.2.11 dst=203.0.113.10 sport=8080 dport=52034 [ASSURED] mark=100 use=1
+tcp      6 119 TIME_WAIT src=203.0.113.10 dst=10.20.1.100 sport=52038 dport=8080 src=10.20.2.10 dst=203.0.113.10 sport=8080 dport=52038 [ASSURED] mark=100 use=1
 ```
 
 ### What happened
 
-The backends saw `inet`'s own address and port: the connection was never ended in the middle, only redirected. The `conntrack` entries show it, one per connection: the original direction is addressed to `10.20.1.100`, the reply comes from `10.20.2.10` or `10.20.2.11`, and `mark=100` steered the reply. The network access control list (ACL) let it in through rule 110, which allows every high port, including 8080, from anywhere (lab 5); `sg-app` needed the new rule. In AWS this is the Network Load Balancer with client IP preservation, enabled by default for instance targets; as with any pass-through design, the targets' security groups must then allow the clients' addresses.
+Both samples come from one run; `inet`'s client ports, and the seconds left in `TIME_WAIT` (the third column), will differ on yours. The backends saw `inet`'s own address and port: the connection was never ended in the middle, only redirected. The `conntrack` entries show it, one per connection: the original direction is addressed to `10.20.1.100`, the reply comes from `10.20.2.10` or `10.20.2.11`, and `mark=100` steered the reply. The network access control list (ACL) let it in through rule 110, which allows every high port, including 8080, from anywhere (lab 5); `sg-app` needed the new rule. In AWS this is the Network Load Balancer with client IP preservation, enabled by default for instance targets; as with any pass-through design, the targets' security groups must then allow the clients' addresses.
 
 ### What if a backend dies?
 

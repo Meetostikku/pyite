@@ -19,7 +19,7 @@ A friendlier summary for learners is in [docs/RELEASE_NOTES_0.1.0.md](docs/RELEA
 
 #### The course
 
-23 modules with **97 reading lessons, 304 hands-on labs and 115 FRR versions** (all-FRR copies of
+23 modules with **97 reading lessons, 305 hands-on labs and 115 FRR versions** (all-FRR copies of
 SR Linux labs), plus one demo lab (`demo-triangle`). The counts come from the `lab.yaml` files under
 `labs/`.
 
@@ -37,7 +37,7 @@ SR Linux labs), plus one demo lab (`demo-triangle`). The counts come from the `l
 | 09 BGP security and the Internet edge | 4 | 12 | 5 |
 | 10 IP multicast | 4 | 5 | 0 |
 | 11 Quality of service | 3 | 4 | 0 |
-| 12 MPLS and L3VPN | 9 | 27 | 0 |
+| 12 MPLS and L3VPN | 9 | 28 | 0 |
 | 13 Segment routing (MPLS) | 4 | 13 | 0 |
 | 14 SRv6 | 4 | 13 | 0 |
 | 15 Data center fabrics | 5 | 20 | 20 |
@@ -48,7 +48,7 @@ SR Linux labs), plus one demo lab (`demo-triangle`). The counts come from the `l
 | 20 OS and platform networking | 5 | 18 | 0 |
 | 21 WAN and VPNs | 3 | 12 | 0 |
 | 22 Network security | 2 | 15 | 0 |
-| **Total** | **97** | **304** | **115** |
+| **Total** | **97** | **305** | **115** |
 
 - **Series:** 83 series (60 in the original labs, 23 in their FRR versions): short labs that share
   one network, each starting where the last ended. **Next lab ▶** moves on without a redeploy.

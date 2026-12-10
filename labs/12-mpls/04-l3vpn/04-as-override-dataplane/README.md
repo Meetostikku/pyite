@@ -31,6 +31,24 @@ RFC 4364 §7 allows sites to share a private ASN and says the PE strips it out, 
 
 `as-override` replaces the AS rather than deleting it, so the path *length* stays the same (`65000 65000` is still two hops). That matters when the customer also has a backup path, such as an Internet VPN: BGP still compares honest path lengths.
 
+On the wire the change is two numbers in one attribute. `AS_PATH` is a list of segments, each a type byte, a count of AS numbers, then the numbers themselves (RFC 4271 §4.3). Between two FRR speakers that both advertised the four-octet AS capability, each number takes 4 bytes (RFC 6793 §3). Here is the attribute in the Update `pe1` sends `ce1` for `192.168.2.0/24` after Task 1:
+
+```figure
+type: header
+title: AS_PATH attribute from pe1 to ce1 for 192.168.2.0/24, after as-override
+note: "Layout from RFC 4271 §4.3; four-octet AS numbers from RFC 6793 §3."
+fields:
+  - {name: Attribute Flags, short: Flags, bits: 8, value: "0x50", about: "Transitive (well-known) plus Extended Length, so the length takes 2 bytes"}
+  - {name: Type Code, short: Type, bits: 8, value: 2, about: "AS_PATH"}
+  - {name: Attribute Length, short: Length, bits: 16, value: 10, about: "bytes of value"}
+  - {name: Segment Type, short: Seg type, bits: 8, value: "2 (AS_SEQUENCE)"}
+  - {name: Segment Length, short: Seg len, bits: 8, value: 2, about: "number of AS numbers, not bytes"}
+  - {name: First AS, bits: 32, value: 65000, about: "added by pe1 on the eBGP session"}
+  - {name: Second AS, bits: 32, value: 65000, highlight: true, about: "was 65100; as-override replaced it"}
+```
+
+The flags byte says *well-known* (Optional bit 0, Transitive bit 1, as RFC 4271 §4.3 requires for every well-known attribute) and sets the Extended Length bit, so the length field is 2 bytes. A 10-byte value would fit in one, but FRR always encodes `AS_PATH` with the 2-byte length (`bgpd/bgp_attr.c`); a decoder must accept either. Without Task 1 the last field would read `65100`, and `ce1`'s loop check (RFC 4271 §9.1.2) would find its own AS there. The Segment Length is still `2` either way: that is the "honest path length" in the paragraph above.
+
 <details class="deeper"><summary>Going deeper: why dual-homing needs Site of Origin</summary>
 
 Picture Site 1 connected to `pe1` and to a second PE, `pe3`, both with `as-override`. `ce1` advertises `192.168.1.0/24` to both. `pe1` exports it to VPNv4; `pe3` imports it and, as it would for any remote site, advertises it to *its* CE, which is `ce1` again, with `AS_PATH 65000 65000`. `ce1` no longer sees `65100`, so it accepts its own prefix back as a route via the provider. If `ce1`'s own Local Area Network (LAN) route ever flaps, it may now point at the provider for its own subnet: a loop.
@@ -159,7 +177,7 @@ ping -c 4 192.168.2.10
 
 Start **Steady ping h1 → h2 (30 s)** in **Tests** and open **Capture** on `p1–pe2` with the **MPLS** preset (`mpls`). Both directions appear side by side:
 
-> **Your label numbers may differ.** The labels shown here come from one run of the lab. FRR's `zebra` hands out label blocks in the order the daemons ask for them, and each daemon picks labels from its block in the order it learns prefixes, so the numbers can change between starts (`show debugging label-table` shows which blocks each daemon got). What each label does, push, swap or pop, does not change.
+> **Your label numbers may differ.** The labels shown here come from one run of the lab. FRR's `zebra` hands out label blocks in the order the daemons ask for them, and each daemon picks labels from its block in the order it learns prefixes, so the numbers can change between starts (`show debugging label-table` shows which blocks each daemon got). Working through the series in order, LDP already holds `16`–`79` and `80`–`143` by the time BGP asks, so the VPN label is `144`; if BGP asks first, within about a minute of the lab starting, it is `80`. What each label does, push, swap or pop, does not change.
 
 ```text
 # Forward (p1 → pe2): 102 bytes — p1 popped outer LDP label 17 (PHP), leaving VPN label 144
@@ -188,6 +206,11 @@ router bgp 65000 vrf cust-a
  exit-address-family
 exit
 end
+```
+
+Give `bgpd` a second or two to re-run the import (pasted in the same block, the shows can still list the old route), then compare:
+
+```on:pe1
 show bgp ipv4 vpn
 show ip route vrf cust-a
 ```
@@ -257,8 +280,11 @@ labctl check mpls-l3vpn-as-override-dataplane
 
 ## Reference
 
+- [RFC 4271 §4.3](https://www.rfc-editor.org/rfc/rfc4271#section-4.3): path attribute flags and the AS_PATH segment layout; [RFC 6793 §3](https://www.rfc-editor.org/rfc/rfc6793#section-3): four-octet AS numbers in AS_PATH
+- [FRR source, `bgpd/bgp_attr.c`](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_attr.c): AS_PATH written with the Transitive and Extended Length flags
 - [RFC 4364 §5 & §7](https://www.rfc-editor.org/rfc/rfc4364#section-5): Two-label MPLS forwarding and Site of Origin (`SoO`)
 - [RFC 4271 §9.1.2](https://www.rfc-editor.org/rfc/rfc4271#section-9.1.2): routes with the local AS in `AS_PATH` are excluded
+- Live capture from this lab (FRR 10.4, Dec 2026, series run in order): `show mpls table` on `pe2` (`144 BGP cust-a`) and the ping on `p1:eth2` (102-byte request with label 144, 106-byte reply with 16/144)
 - [RFC 4360 §5](https://www.rfc-editor.org/rfc/rfc4360#section-5): Route Origin Extended Community (`0x0003`)
 - [RFC 3032 §2.1](https://www.rfc-editor.org/rfc/rfc3032#section-2.1): MPLS label stack Bottom-of-Stack (`S`) bit
 - [FRR 10.4 BGP L3VPN documentation](https://docs.frrouting.org/en/latest/bgp.html#bgp-l3vpn): `neighbor <ip> as-override`

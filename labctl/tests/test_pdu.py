@@ -115,6 +115,21 @@ def test_argv_asks_tshark_for_ek_fields():
     assert pdu.iface_mac(1, "../../etc/passwd") == ""
 
 
+def test_iface_mac_reads_ip_link_in_the_node_namespace(monkeypatch):
+    # /sys under `nsenter -n` is the VM's sysfs, so the MAC must come from netlink (#337)
+    seen = {}
+
+    def run(argv, **kw):
+        seen["argv"] = argv
+        return subprocess.CompletedProcess(argv, 0, stdout="40539: eth1@if40538: <BROADCAST,MULTICAST,UP,LOWER_UP> "
+                                           "mtu 1500 qdisc noqueue state UP mode DEFAULT group default \\    "
+                                           "link/ether AA:c1:ab:9e:37:05 brd ff:ff:ff:ff:ff:ff link-netnsid 0\n", stderr="")
+    monkeypatch.setattr(pdu.subprocess, "run", run)
+    assert pdu.iface_mac(42, "eth1") == "aa:c1:ab:9e:37:05"
+    assert seen["argv"][:5] == ["nsenter", "-t", "42", "-n", "ip"] and "/sys" not in " ".join(seen["argv"])
+    assert pdu.link_mac("1: lo: <LOOPBACK,UP> mtu 65536 link/loopback 00:00:00:00:00:00") == ""
+
+
 # ---------------------------------------------------------------- labctl validate
 
 NODES, ADJ, ENDS = {"r1", "r2"}, {"r1": {"r2"}, "r2": {"r1"}}, {"r1:eth1", "r2:eth1"}
@@ -219,6 +234,18 @@ def test_live_lines_parse_into_the_same_form():
     assert run_js('PDU.parseLive("  1 0.000 10.0.0.1 → 10.0.0.2 TCP 66 x")') is None   # a summary line: the old path
 
 
+def test_live_frames_run_along_the_captured_link():
+    # #337: the capture on pc3:eth1 (peer sw1) and on r2's LAN port (peer the switch): a frame never leaves that link
+    addrs = {"192.168.10.11": {"node": "pc1"}, "192.168.10.13": {"node": "pc3"}, "10.0.10.4": {"node": "r4"}, "10.0.10.2": {"node": "r2"}}
+    ends = lambda o, node="pc3", peer="sw1": run_js(f"PDU.ends({json.dumps(o)}, {json.dumps(node)}, {json.dumps(peer)}, {json.dumps(addrs)})")
+    assert ends({"src": "aa:c1:ab:9c:30:8a", "egress": False}) == ["sw1", "pc3"]          # pc1's flooded ARP request
+    assert ends({"src": "aa:c1:ab:9e:37:05", "egress": True}) == ["pc3", "sw1"]
+    assert ends({"src": "10.0.10.4", "dst": "224.0.0.5"}, "r2", "sw1") == ["sw1", "r2"]     # r4's Hello, no egress
+    assert ends({"src": "10.0.10.2", "dst": "224.0.0.5"}, "r2", "sw1") == ["r2", "sw1"]
+    assert ends({"src": "aa:bb:cc:dd:ee:ff", "dst": "192.168.10.13"}) == ["sw1", "pc3"]     # unknown source, to pc3
+    assert ends({"src": "aa:bb:cc:dd:ee:ff", "dst": ""}) == ["pc3", "sw1"]
+
+
 def test_step_frames_carry_their_pdus():
     step = {"caption": "c", "send": [
         {"from": "r1", "to": "r2", "label": "OPEN", "pdu": {"proto": "BGP OPEN", "My AS": 65001}},
@@ -227,3 +254,19 @@ def test_step_frames_carry_their_pdus():
     fr = run_js(f"S.frames({json.dumps(step)})")
     assert fr[0]["pdu"]["fields"] == [["My AS", "65001"]] and fr[1]["pdu"] is None
     assert run_js(f"S.pdus({json.dumps(step)})") == [{"n": fr[0]["pdu"], "label": "OPEN", "note": "r1 → r2"}]
+
+
+# ---------------------------------------------------------------- the capture panel's decode (core.tshark_argv)
+
+def test_capture_decodes_the_protocols_the_filter_names(monkeypatch):
+    # #339: an ARP capture showed only "Address Resolution Protocol (request)", no fields
+    monkeypatch.setattr(core, "pid", lambda lab, node: 7)
+
+    def o(bpf, detail="auto"):
+        a = core.tshark_argv(None, "pc3", "eth1", bpf, detail)
+        return a[a.index("-O") + 1] if "-O" in a else None
+    assert o("arp") == "arp"
+    assert o("arp or icmp") == "arp,icmp"
+    assert o("proto 89") == "ospf" and o("udp port 3784") == "bfd"
+    assert "arp" in o("").split(",") and "icmp" in o("").split(",")     # Everything: ARP decoded too
+    assert o("arp", "summary") is None and o("arp", "full") is None

@@ -208,7 +208,7 @@ Received Paths: 1
 +5.6 s  leaf1  -> spine2  Withdrawn routes: 10.0.4.0/31 192.168.2.0/24 10.255.0.12/32
 ```
 
-(Summarised from `tcpdump -v`, which decodes each BGP UPDATE.) Only the third message ends `spine2`'s hunt. The timings vary per run: in an earlier run the copy lasted between 4.8 and 7.4 seconds. Bring both links back up (**Bring link up**, or `labctl link … up`) before Task 1, and wait for `spine2`'s two sessions to show `established` in `show network-instance default protocols bgp neighbor`. In our runs that took about a minute after the links came back; while a session waits it shows `active`.
+(Summarised from `tcpdump -v`, which decodes each BGP UPDATE.) Only the third message ends `spine2`'s hunt. The timings vary per run: in an earlier run the copy lasted between 4.8 and 7.4 seconds. Bring both links back up (**Bring link up**, or `labctl link … up`) before Task 1, and wait for `spine2`'s two sessions to show `established` in `show network-instance default protocols bgp neighbor`. In our runs that took between about 35 seconds and a minute after the links came back; while a session waits it shows `active`.
 
 The withdrawal `leaf1` sent is a whole BGP UPDATE message with nothing in it but withdrawn routes:
 

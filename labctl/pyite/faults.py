@@ -214,8 +214,8 @@ SENT = re.compile(r"(\d+) packets transmitted, (\d+) received")
 
 def measure(lines: list[str], t_fault: float, t_end: float) -> dict:
     """What the probe saw (ping -D output), from its sequence numbers: the runs of probes that got no
-    reply after the fault. The longest run is how long the flow was down; all of them are the packets
-    lost. Pure, so it's tested on its own."""
+    reply after the fault. The longest run is how long the flow was down, timed from the answers on
+    either side of it; all of them are the packets lost. Pure, so it's tested on its own."""
     replies = {}
     for ln in lines:
         m = REPLY.match(ln.strip())
@@ -257,9 +257,24 @@ def measure(lines: list[str], t_fault: float, t_end: float) -> dict:
             out["brief"] = {"probes": b - a + 1, "stopped_at": replies.get(a - 1), "back_at": replies.get(b + 1)}
     else:
         a, b = longest
-        out.update(down_s=round((b - a + 1) * INTERVAL, 2), stopped_at=replies.get(a - 1),
-                   back_at=replies.get(b + 1) or min((t for q, t in replies.items() if q > b), default=None))
+        stopped = replies.get(a - 1)
+        back_at = replies.get(b + 1) or min((t for q, t in replies.items() if q > b), default=None)
+        if stopped is not None and back_at is not None:   # the answers' own times on either side (#88)
+            down = back_at - stopped
+        else:   # the gap opened at the first probe: count it at the pace ping really kept
+            down = (b - a + 1) * pace(replies)
+        out.update(down_s=round(down, 3), stopped_at=stopped, back_at=back_at)
     return out
+
+
+def pace(replies: dict) -> float:
+    """Seconds between two probes as ping really sent them, from the answers' sequence numbers and
+    times ({seq: time}). Asked for every 10 ms, ping manages about 92 a second in the lab, so counting
+    lost probes times INTERVAL comes out short (#88). INTERVAL when there are too few answers. Pure."""
+    if len(replies) < 2:
+        return INTERVAL
+    (q0, t0), (q1, t1) = min(replies.items()), max(replies.items())
+    return (t1 - t0) / (q1 - q0) if t1 > t0 else INTERVAL
 
 
 def _owns(lab: core.Lab, node: str, ip: str) -> bool:
@@ -268,12 +283,20 @@ def _owns(lab: core.Lab, node: str, ip: str) -> bool:
     return any(w.split("/")[0] == ip for line in r.stdout.splitlines() for w in line.split())
 
 
+def probes(secs: float) -> int:
+    """How many probes cover `secs` at INTERVAL (ping keeps a slightly slower pace, so they last a
+    little longer, which the wait in _run_probe allows for)."""
+    return max(1, int(round(secs / INTERVAL)))
+
+
 def _run_probe(lab: core.Lab, probe: dict, action, post: float):
     """Ping from the flow's source while `action` runs a second in; record the measurement."""
     node, dst, src = probe["node"], probe["dst"], probe.get("src")
     total = PRE + post
+    # a count, not a deadline: with -w, iputils ping exits at the first ICMP error, such as a router's
+    # "Destination Net Unreachable" while it has no route, and the probe would stop mid-outage (#87)
     argv = ["docker", "exec", lab.container(node), "ping", "-D", "-n", "-i", str(INTERVAL), "-W", "1",
-            "-w", str(int(total + 0.999))]
+            "-c", str(probes(total))]
     if src and _owns(lab, node, src):   # a DHCP or SLAAC host may not have the flow's example address (#68)
         argv += ["-I", src]
     argv.append(dst)
@@ -294,7 +317,7 @@ def _run_probe(lab: core.Lab, probe: dict, action, post: float):
         rec["error"] = str(e)
         p.terminate()
     # keep the lab's capture thread alive while we wait: the viewer asks /flows for the paths afterwards
-    stop_by = time.time() + total + 10
+    stop_by = time.time() + 1.5 * total + 10   # its probes last longer than `total` when ping is slow
     while p.poll() is None:
         if time.time() > stop_by:   # never wait on a probe that won't end
             p.kill()

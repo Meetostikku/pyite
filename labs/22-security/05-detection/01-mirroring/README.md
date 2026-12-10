@@ -175,7 +175,9 @@ Run **ids: what the sensor port receives** in **Tests**:
 Both directions arrive: pc1's synchronise (SYN) packet and srv1's SYN-ACK, then the Hypertext
 Transfer Protocol (HTTP) request with its path. `pipe` in the filter means the frame carries on to
 r1 after being copied: `mirror` copies, `redirect` would have stolen the frame. The counter (`rule
-hit 415`) counts every copied frame on that hook. The Link Layer Discovery Protocol (LLDP) frame from
+hit 415`) counts every copied frame on that hook since the filter was added: it starts at 0 and, with
+pc1's health checks, grows by about one frame a second (23 after 20 seconds in a test run), so the 415
+here is from a filter a few minutes old. The Link Layer Discovery Protocol (LLDP) frame from
 r1 shows the copy is everything on the wire, not only IP.
 
 The answer to the Predict: no. pc1 to pc2 is switched between eth2 and eth4 and never touches eth1.
@@ -234,7 +236,11 @@ sleep 3; tail -3 /var/log/suricata/suricata.log
 [95 - Suricata-Main] 2026-12-07 04:46:19 Notice: threads: Threads created -> W: 1 FM: 1 FR: 1   Engine started.
 ```
 
-After a minute, run **ids: Suricata event types**, and look at the last http event:
+Wait about a minute and a half, run **ids: Suricata event types**, and look at the last http event. The
+http events appear as each request is seen; a flow event is written only after its connection has
+been closed for the lab's `flow-timeouts` `tcp` `closed` value, 60 seconds, plus the flow manager's
+next pass. In a test run each flow event came 64 to 70 seconds after its connection ended, so at the
+one-minute mark the list had `fileinfo`, `http` and `stats`, and no `flow` yet. The last http event:
 
 ```bash on:ids
 jq -c 'select(.event_type=="http")' /var/log/suricata/eve.json | tail -1
@@ -304,5 +310,6 @@ labctl check security-detection-mirroring
 - [Cisco: Configuring SPAN and RSPAN, Catalyst 3650 (IOS XE 3SE)](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst3650/software/release/3se/network_management/configuration_guide/b_nm_3se_3650_cg/configuring_span_and_rspan.html) and [Catalyst 9500 (IOS XE 17.13)](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9500/software/release/17-13/configuration_guide/nmgmt/b_1713_nmgmt_9500_cg/configuring_span_and_rspan.html): oversubscribed destinations, destination-port rules, per-platform limits (fold)
 - [tc-mirred(8)](https://man7.org/linux/man-pages/man8/tc-mirred.8.html): `mirror` and `redirect` (Part 1)
 - [tc-matchall(8)](https://man7.org/linux/man-pages/man8/tc-matchall.8.html): match every packet (Part 1)
+- [Suricata user guide: suricata.yaml, flow time-outs](https://docs.suricata.io/en/latest/configuration/suricata-yaml.html#flow-time-outs): `closed` and the other per-protocol flow timeouts (Part 2)
 - [Suricata user guide: EVE JSON output](https://docs.suricata.io/en/latest/output/eve/eve-json-output.html): event types (Part 2)
 - [Suricata user guide: command-line options](https://docs.suricata.io/en/latest/command-line-options.html): `--af-packet`, `--runmode`, `-S` (Part 2)

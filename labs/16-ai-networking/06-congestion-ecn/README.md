@@ -165,6 +165,33 @@ Re-run **Ping during load: gpu1 → gpu3** in **Tests**.
 
 Even though `gpu1` and `gpu3` now negotiate ECN and set `ECT(0)` on every data packet, `leaf1` still runs plain `pfifo`, which never inspects or sets ECN bits. The queue still fills to 100 packets and drops at the tail. ECN is a two-sided contract: endpoints must opt in (`ECT`), **and** the congested switch must run an ECN-capable queue.
 
+The opt-in itself is two bits of the TCP header's flags byte. RFC 3168 §6.1.1 calls a `SYN` with
+both ECE and CWR set an "ECN-setup SYN", and a `SYN-ACK` with ECE set and CWR clear an "ECN-setup
+SYN-ACK". This is `gpu1`'s `SYN`:
+
+```figure
+type: header
+width: 8
+title: Control bits of gpu1's ECN-setup SYN
+note: "Flag order from RFC 9293 §3.1; the ECN-setup SYN from RFC 3168 §6.1.1."
+fields:
+  - {name: Congestion Window Reduced, short: CWR, bits: 1, value: 1, highlight: true}
+  - {name: ECN-Echo, short: ECE, bits: 1, value: 1, highlight: true}
+  - {name: Urgent, short: URG, bits: 1, value: 0}
+  - {name: Acknowledgment, short: ACK, bits: 1, value: 0}
+  - {name: Push, short: PSH, bits: 1, value: 0}
+  - {name: Reset, short: RST, bits: 1, value: 0}
+  - {name: Synchronize, short: SYN, bits: 1, value: 1}
+  - {name: Finish, short: FIN, bits: 1, value: 0}
+```
+
+Why both bits, and why the `SYN-ACK` differs: a `SYN-ACK` with both set would look the same as one
+from a faulty TCP that simply copies those bits back from the `SYN`, so the answer must have CWR clear to prove
+the receiver really understood (RFC 3168 §6.1.1.2). The handshake itself normally carries no ECT
+codepoint: RFC 3168 §6.1.1 says a host must not set ECT on a `SYN` or `SYN-ACK`, so ECT appears on
+the data packets that follow. RFC 8311 §4.3 later relaxed that rule, but only for experiments
+documented in their own RFCs.
+
 ```show
 title: ECN on the hosts alone changes nothing
 text: Simulated. After Task 1, the hosts negotiate ECN, but leaf1 still runs pfifo.
@@ -549,6 +576,9 @@ labctl check ai-congestion-ecn
 
 ## Reference
 
+- [RFC 3168 §6.1.1, §6.1.1.2](https://www.rfc-editor.org/rfc/rfc3168#section-6.1.1): ECN-setup SYN and SYN-ACK; no ECT on SYN or SYN-ACK; why the SYN-ACK clears CWR (Part 1)
+- [RFC 9293 §3.1](https://www.rfc-editor.org/rfc/rfc9293#section-3.1): TCP control bits CWR, ECE, URG, ACK, PSH, RST, SYN, FIN (Part 1)
+- [RFC 8311 §4.3](https://www.rfc-editor.org/rfc/rfc8311#section-4.3): ECT on SYN and SYN-ACK allowed for documented experiments (Part 1)
 - [RFC 3168 §5, §6.1, §7](https://www.rfc-editor.org/rfc/rfc3168): IP ECN codepoints (`Not-ECT`, `ECT(0)`, `ECT(1)`, `CE`), TCP `ECE`/`CWR` signalling, no `ECT` on SYN/SYN-ACK (§6.1.1) or retransmissions (§6.1.5), drop above the upper threshold (§7) (Concepts, Parts 1–2)
 - [RFC 9331 §2](https://www.rfc-editor.org/rfc/rfc9331): L4S senders use `ECT(1)` (Concepts)
 - [Linux include/net/inet_ecn.h](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/inet_ecn.h): `INET_ECN_xmit` sets `ECT(0)` (Concepts)

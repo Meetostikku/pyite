@@ -335,8 +335,10 @@ oscillator is.
 ### What happened
 
 c1's port listened, heard gm's Announce messages, and became a slave. The `master offset` and
-`path delay` are in nanoseconds: an offset of about ±15 µs and a delay of about 15 µs, every
-second. Neither is real. With software timestamps, each stamp is taken in the kernel, after a
+`path delay` are in nanoseconds: offsets from under a microsecond up to tens of microseconds, and a
+delay of tens of microseconds, changing from line to line. In our runs the offsets reached about
+50 µs and the delays ran from about 15 to 55 µs; a busier host gives bigger
+numbers. Neither is real. With software timestamps, each stamp is taken in the kernel, after a
 variable wait, and the "error" you see is that wait. On hardware-timestamped cards the same
 numbers are tens of nanoseconds.
 
@@ -365,14 +367,14 @@ simulate:
 ```
 
 ```quiz
-question: "c1 and gm share one Linux clock, yet ptp4l reports offsets of about ±15 µs. Why?"
+question: "c1 and gm share one Linux clock, yet ptp4l reports offsets of tens of microseconds. Why?"
 choices:
   - text: "Software timestamps are taken in the kernel after a variable wait, and that wait shows up as error"
     correct: true
     why: "The true offset is zero. Hardware timestamps, taken as the packet crosses the wire, bring this to tens of nanoseconds."
-  - text: "gm's clock really is 15 µs off"
+  - text: "gm's clock really is that far off"
     why: "They're the same clock; nothing can be off between them."
-  - text: "PTP can only reach about 15 µs"
+  - text: "PTP can only reach tens of microseconds"
     why: "With hardware timestamping and PTP-aware switches, PTP reaches tens of nanoseconds."
 ```
 

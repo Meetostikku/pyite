@@ -213,8 +213,8 @@ VNI        Type VxLAN IF              # MACs   # ARPs   # Remote VTEPs  Tenant V
 VNI: 50000
   Type: L3
   Tenant VRF: tenant-a
-  Vlan: 0
-  Bridge: -
+  Vlan: 1
+  Bridge: br50000
   Local Vtep Ip: 10.255.0.11
   Vxlan-Intf: vxlan50000
   SVI-If: br50000

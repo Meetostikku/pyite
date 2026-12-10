@@ -1,7 +1,7 @@
 title: Asymmetric paths and ECMP
 level: advanced
 duration: 60
-tags: [troubleshooting, ecmp, asymmetry, traceroute, stateful-firewall, hashing, ospf, frr]
+tags: [troubleshooting, ecmp, asymmetry, traceroute, frr]
 summary: Work three multipath and asymmetry tickets on a diamond OSPF topology with two equal-cost paths through a pair of firewalls.
 objectives:
   - Explain why classic traceroute produces misleading hops across Equal-Cost Multi-Path (ECMP) links and how constant-flow probing avoids it
@@ -147,24 +147,24 @@ ipam:
     hosts: [{ip: 10.255.0.4, node: r2, iface: lo}]
 
 checks:
-  - name: "Task 1: all 12 flows from client to api succeed across both ECMP legs"
+  - name: "Ticket 1: all 12 flows from client to api succeed across both ECMP legs"
     node: client
     via: sh
     cmd: 'ok=0; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do code=$(curl -s -o /dev/null -w "%{http_code}" -m 2 http://192.168.3.10/); [ "$code" = "200" ] && ok=$((ok+1)); done; echo "$ok/12"'
     contains: "12/12"
     hint: "Capture TCP port 80 on fw1 eth1 and fw2 eth1 while running curl from client to 192.168.3.10 several times. Which leg succeeds and which fails?"
-  - name: "Task 2: corp can fetch the web page on web through fw1's stateful firewall"
+  - name: "Ticket 2: corp can fetch the web page on web through fw1's stateful firewall"
     node: corp
     via: sh
     cmd: 'curl -s -o /dev/null -w "%{http_code}\n" -m 3 http://192.168.2.10/'
     contains: "200"
     hint: "Capture on both fw1 and fw2 while corp runs curl to 192.168.2.10. Which router sees the SYN, and which router sees the SYN-ACK?"
-  - name: "Task 3: r2 hashes ECMP flows by Layer 4 (5-tuple) across both transit routers"
+  - name: "Ticket 3: return flows from api to client spread across both transit routers"
     node: r2
     via: sh
     cmd: 'sysctl -n net.ipv4.fib_multipath_hash_policy'
     contains: "1"
-    hint: "Compare packet captures on fw1 eth2 and fw2 eth2 during the port sweep, then inspect how r2 hashes multipath flows."
+    hint: "Compare packet captures on fw1 eth2 and fw2 eth2 during the port sweep, then ask r2 and r1 which leg each flow takes with ip route get and the full 5-tuple."
   - name: "Baseline: fw1 keeps its stateful firewall rules for web"
     node: fw1
     via: sh

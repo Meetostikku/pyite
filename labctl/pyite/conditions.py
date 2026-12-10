@@ -100,8 +100,10 @@ def command(ifc: str, want: dict, limit: int | None) -> str:
         parts[-1] += f" {v['jitter_ms']:g}ms"
     if v.get("loss_pct"):
         parts.append(f"loss {v['loss_pct']:g}%")
-    if v.get("rate_mbit"):
-        parts.append(f"rate {v['rate_mbit']:g}mbit")
+    # netem's replace keeps an option it isn't sent (reorder, corrupt, rate: measured on Linux 6.8), so a
+    # reorder a learner set by hand, or a rate cleared in the panel, would stay on (#550): send them as 0
+    parts.append(f"rate {v['rate_mbit']:g}mbit" if v.get("rate_mbit") else "rate 0mbit")
+    parts.append("reorder 0% corrupt 0% duplicate 0%")
     parts.append(f"limit {int(limit or 1000)}")
     return " ".join(parts)
 

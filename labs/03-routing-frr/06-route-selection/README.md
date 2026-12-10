@@ -44,7 +44,7 @@ When multiple routes cover a destination Internet Protocol (IP) address, routers
 
 1. **Longest-Prefix Match (LPM):** the most specific prefix (most matching mask bits) *always* wins, regardless of which protocol learned it. A `/25` from BGP always beats a `/24` from a static route.
 2. **Administrative Distance (AD) / Route Preference:** breaks ties **only** between different sources advertising the **exact same prefix and mask**.
-3. **Protocol metric:** breaks ties only when multiple routes for the same prefix come from the *same* source (for example, two OSPF paths). Equal-cost winners install together as Equal-Cost Multi-Path (ECMP).
+3. **Protocol metric:** breaks ties between routes for the same prefix with the same distance, almost always routes from the *same* source (for example, two OSPF paths). Equal-cost paths from one source install together as Equal-Cost Multi-Path (ECMP). Two *different* sources only reach this step if someone gave them the same distance; how FRR handles that is in the fold below.
 
 **Worked example.** Suppose an FRR router knows three routes covering `198.51.100.12`: a static route `198.51.100.0/24` (AD `1`), an OSPF route `198.51.100.0/25` (AD `110`), and an eBGP route `198.51.100.0/25` (AD `20`). Step 1 (LPM) eliminates the `/24` immediately because `/25` matches 25 bits instead of 24—static AD `1` is never even compared. Step 2 compares the two `/25` routes: eBGP's AD `20` beats OSPF's AD `110`, so the eBGP `/25` enters the Forwarding Information Base (FIB).
 
@@ -65,6 +65,29 @@ Distance picks the *source*. If that source offers several routes for the same p
 - **BGP** (RFC 4271 §9.1, plus vendor steps) runs a long list until one path is left: highest local preference, then shortest AS path, then lowest origin type, then lowest Multi-Exit Discriminator (MED) from the same neighbouring AS, then eBGP over iBGP, then the lowest Interior Gateway Protocol (IGP) cost to the next hop, then tie-breaks such as the lowest router ID. Only BGP's single best path (or several, with multipath enabled) is offered to the Routing Information Base (RIB).
 
 That last point matters when you read this lab's outputs. BGP's own table can call a path `best` while the RIB uses OSPF: BGP chose a winner *among BGP paths*, then lost to OSPF on distance one level up. Two tables, two decisions.
+
+</details>
+
+
+<details class="deeper"><summary>Going deeper: how FRR's zebra actually picks the winner</summary>
+
+On FRR, the decision is made by **zebra**, the daemon that holds the RIB for every router in this lab. Every
+routing daemon (ospfd, bgpd, staticd) hands zebra its best route for a prefix, and zebra compares
+the candidates two at a time in `rib_choose_best()` (FRR 10.4, `zebra/zebra_rib.c`):
+
+1. A **local** route (the router's own address) beats everything, then a **connected** route (the
+   subnet on an interface) beats every other type, whatever its distance. No static route can
+   override a directly attached subnet.
+2. Otherwise, the **lower distance** wins.
+3. At **equal distance**, the **lower metric** wins, even between different protocols. Give a
+   static route distance 110 on `r4` and it ties with OSPF's 110; the static's metric is 0 and
+   OSPF's here is 30, so the static wins.
+4. At equal distance *and* metric, nothing you configure decides: the winner is whichever
+   candidate zebra compared last. That's why equal distances across protocols are a design smell.
+
+Only the winner is marked selected (`best` in `show ip route`), and only it is programmed into the
+Linux kernel's forwarding table, where the leading `*` confirms it. The losers stay in zebra's RIB,
+which is how a withdrawal promotes the next candidate without any protocol re-sending anything.
 
 </details>
 
@@ -693,6 +716,7 @@ labctl check routing-route-selection-frr
 
 ## Reference
 
+- [FRR 10.4 `zebra/zebra_rib.c`, `rib_choose_best()`](https://github.com/FRRouting/frr/blob/stable/10.4/zebra/zebra_rib.c): local, then connected, then lower distance, then lower metric at equal distance (Going deeper: how FRR's zebra picks)
 - [RFC 1812 §5.2.4.3](https://www.rfc-editor.org/rfc/rfc1812#section-5.2.4.3): how a router picks a next hop: longest match first, then policy between sources (Parts 1–3)
 - [Cisco: What is administrative distance](https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/15986-admin-distance.html): default distances (connected 0, static 1, eBGP 20, OSPF 110, iBGP 200) and the floating static (Parts 1–2)
 - [Juniper: default route preference values](https://juniper.net/documentation/en_US/junos12.2/topics/reference/general/routing-protocols-default-route-preference-values.html): static 5, OSPF internal 10, OSPF external 150, BGP 170 (Part 1)

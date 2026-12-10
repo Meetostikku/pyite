@@ -74,10 +74,10 @@ DNSSEC:
   see: [DNS]
 ECN:
   expansion: 'Explicit Congestion Notification'
-  explain: 'Lets a router signal "I''m getting congested" by marking packets instead of dropping them. The receiver passes the mark back, and the sender slows down without losing data.'
+  explain: 'Lets a router signal "I''m getting congested" by marking packets instead of dropping them. The mark is the CE (Congestion Experienced) code point, 11 in the IP header''s two ECN bits (RFC 3168 §5); the receiver passes it back, and the sender slows down without losing data.'
   example: 'A queue that is filling up marks packets, and TCP halves its sending rate as if it had seen a loss.'
   lab: 'tcp-05-queues-ecn'
-  see: [TCP, QoS]
+  see: [TCP, QoS, CE]
 HTTP:
   expansion: 'Hypertext Transfer Protocol'
   explain: 'The language web browsers and servers speak. The browser sends a request such as "GET /", and the server answers with a status code and the page.'
@@ -589,7 +589,7 @@ CE:
   explain: 'The router on the customer side of a service-provider VPN link. A CE runs plain IP routing with the provider''s PE router and never needs to know about MPLS labels or VRFs. (In Explicit Congestion Notification, CE means Congestion Experienced instead: the ECN code point 11 that a congested router sets on an ECN-capable packet in place of dropping it, RFC 3168 §5.)'
   example: 'A branch office router (ce1) peers with the carrier''s PE over eBGP to advertise the office LAN 192.168.1.0/24.'
   lab: 'mpls-l3vpn-vrf-pe-ce'
-  see: [PE, L3VPN, VRF]
+  see: [PE, L3VPN, VRF, ECN]
 DSCP:
   expansion: 'Differentiated Services Code Point'
   explain: 'A 6-bit field in the IP header that marks a packet''s Quality of Service priority, such as voice, video, or best-effort data. Routers read DSCP to decide which queue a packet enters.'
@@ -1213,6 +1213,12 @@ DFZ:
   example: 'Tier-1 transit providers operate in the DFZ and must filter customer and peer announcements carefully.'
   lab: 'bgp-convergence-route-flap-damping'
   see: [BGP, AS]
+APNIC:
+  expansion: 'Asia Pacific Network Information Centre'
+  explain: 'The Regional Internet Registry for the Asia Pacific region: it allocates IP addresses and AS numbers there. Its research group, APNIC Labs, runs large ongoing measurements of the Internet, such as how many users sit behind DNSSEC-validating resolvers or have working IPv6.'
+  example: 'The basics-dns workbook quotes APNIC''s measurement of the share of users whose resolver validates DNSSEC.'
+  lab: 'basics-dns'
+  see: [RIR, DNSSEC]
 RIPE:
   expansion: 'Réseaux IP Européens'
   explain: 'The European regional Internet forum and coordination community (with RIPE NCC as the Regional Internet Registry for Europe, the Middle East, and parts of Central Asia).'
@@ -3104,6 +3110,12 @@ STRIDE:
   explain: 'A checklist of six kinds of threat, from Microsoft, used in threat modelling so no whole class of attack is forgotten. Each is the opposite of a property you want, such as integrity or availability.'
   example: 'A camera that can reach the payroll server is elevation of privilege; a forged source address is spoofing.'
   lab: 'security-reading-threat-model'
+HR:
+  expansion: 'Human Resources'
+  explain: 'The department that manages a company''s staff: hiring, contracts, pay and personnel records. Its applications hold sensitive personal data, so security examples often use them as something only one group should reach.'
+  example: 'In the zero trust reading, alice in the HR staff group may open the HR application, and the database behind it stays unreachable from her laptop.'
+  lab: 'security-reading-zero-trust'
+  see: [ZTNA]
 ZTNA:
   expansion: 'Zero Trust Network Access'
   explain: 'Remote access that connects a user to named applications, one session at a time, after checking the user and the device, instead of putting the device on a network like a VPN.'
@@ -3299,6 +3311,12 @@ DES:
   explain: 'A 1970s block cipher with a 56-bit key, broken by brute force since the late 1990s. It still appears in old VPN proposals, and should be refused.'
   example: 'A peer that offers only des-md5 cannot agree a proposal with a modern gateway.'
   lab: 'wan-reading-ipsec-ike'
+KE:
+  expansion: 'Key Exchange'
+  explain: 'The IKEv2 payload that carries one side''s Diffie-Hellman public value (RFC 7296 §3.4, payload type 34). Both sides send one in IKE_SA_INIT; a CREATE_CHILD_SA exchange carries one when it rekeys the IKE SA, or when it asks for perfect forward secrecy on a new or rekeyed Child SA (RFC 7296 §1.3).'
+  example: 'strongSwan logs the first request as `IKE_SA_INIT request 0 [ SA KE No N(NATD_S_IP) N(NATD_D_IP) ... ]`: the KE payload holds the initiator''s ECP_256 public value.'
+  lab: 'wan-reading-ipsec-ike'
+  see: [IKE, DH, PFS]
 DH:
   expansion: 'Diffie-Hellman'
   explain: 'A key agreement method: two parties exchange public values in the open and each computes the same shared secret, which an eavesdropper cannot. IKE uses it to create keys; the DH group says which numbers or curve are used.'

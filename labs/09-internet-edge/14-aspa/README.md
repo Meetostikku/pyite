@@ -222,6 +222,11 @@ V*                    10.0.3.1                 0    150      0 65004 65003 i
 V*                    10.0.1.1                      100      0 65002 65003 i
 ```
 
+If the first column is blank, the RTR session to `rpki` isn't up yet. `edge` first tries before
+the cache is listening, then retries every 30 seconds (`rpki retry_interval 30` in its config); on
+the lab it connected 30 seconds after the lab started. `show rpki cache-connection` says
+`(connected)` once it's up.
+
 All three are `V`, Valid. The leaked path wins on local preference, and your users' traffic
 detours through your customer's small network. Run **Trace the path to the bank** from **Tests**:
 hop 2 is `10.0.4.1`, `cust`.

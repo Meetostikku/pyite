@@ -363,8 +363,9 @@ PTP correct this by itself, however long it runs?
 ## Implementation notes
 
 - **One shared clock.** All the nodes run on one Linux kernel. `ptp4l` is a wrapper that measures
-  and never steers the clock (`services-ptp` explains it). On a healthy path, tick's offset is a
-  few tens of microseconds of software timestamp noise.
+  and never steers the clock (`services-ptp` explains it). On a healthy path, tick's offset is
+  software timestamp noise: usually a few microseconds, with an occasional spike of a few tens (in
+  one run, readings ranged from 1 to 13 µs).
 - **Logins.** `try-login` on pc1 makes one non-interactive password login. In a terminal, just
   type `ssh emergency@192.168.1.1`.
 - **r1's services.** OpenSSH's `sshd` (the PAM build), the `pam_radius` module from the

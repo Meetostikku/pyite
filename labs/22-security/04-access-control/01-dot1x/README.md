@@ -358,8 +358,9 @@ Mon Dec  7 04:44:24 2026 : Auth: (7) Login OK: [alice] (from client sw1 port 0 c
 ### What happened
 
 18 EAPOL frames and 16 RADIUS packets: ids `0x00` to `0x07`, eight Access-Requests answered by
-seven Access-Challenges and one Access-Accept. Most of them are the TLS handshake (the 996-byte
-EAP packet is the server's certificate chain). The answer to the Predict: many more than two.
+seven Access-Challenges and one Access-Accept. Most of them are the TLS handshake (the EAP packet
+of about 996 bytes, frame about 1014, is the server's certificate chain; it varies by a byte or two
+between logins because the ECDSA signature length varies). The answer to the Predict: many more than two.
 
 Three details are worth a second look:
 

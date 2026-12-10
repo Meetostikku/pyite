@@ -2,7 +2,7 @@ title: SRv6 troubleshooting
 aliases: [srv6-05-troubleshooting]   # ids before ADR-0013; saved progress and links still work
 level: expert
 duration: 60
-tags: [srv6, troubleshooting, isis, srh, nf-srv6, mtu, frr]
+tags: [srv6, troubleshooting, frr]
 summary: Diagnose and resolve three hidden SRv6 faults across an IPv6-only core and Linux SRv6 gateway hosts using systematic evidence from routing tables, local SIDs, and captures.
 objectives:
   - Isolate SRv6 control-plane versus data-plane forwarding failures using IS-IS LSDB, Zebra SID tables, and kernel FIB inspection
@@ -127,21 +127,21 @@ ipam:
     description: h2 host SRv6 locator
 
 checks:
-  - name: "Task 1: h1 reaches h2 (2001:db8:2::10) across the south SRv6 path"
+  - name: "Ticket 1: h1 reaches h2 (2001:db8:2::10) across the south SRv6 path"
     node: h1
     via: sh
     cmd: "ping -6 -c3 -W1 2001:db8:2::10 && traceroute -6 -n -I -m 6 -q1 -w1 2001:db8:2::10"
     contains: "2001:db8:0:4::1"
     hint: "Capture hop by hop along h1 → r1 → r3 → r4 → h2, then compare the node where packets stop with the design: `show isis segment-routing srv6 node`, `show ipv6 route isis` and `ip -6 route show`."
 
-  - name: "Task 2: app1 reaches app2 over IPv4 (192.168.2.10) across the IPv6-only core"
+  - name: "Ticket 2: app1 reaches app2 over IPv4 (192.168.2.10) across the IPv6-only core"
     node: app1
     via: sh
     cmd: "ping -c3 -W1 192.168.2.10"
     contains: " 0% packet loss"
     hint: "Follow an ICMP echo request from app1 across h1, r3, and h2 using `nf-srv6 show` and `tcpdump`."
 
-  - name: "Task 3: app1 reaches app2 with full-size 1500-byte IPv4 packets (DF set)"
+  - name: "Ticket 3: app1 reaches app2 with full-size 1500-byte IPv4 packets (DF set)"
     node: app1
     via: sh
     cmd: "ping -M do -s 1472 -c3 -W1 192.168.2.10"

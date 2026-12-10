@@ -133,7 +133,7 @@ simulate:
     tables: {"r1's default route": {set: [["0.0.0.0/0", "10.0.2.1 (r3)", "only ATT left"]]}}
 ```
 
-In `show` output on `r1`, `show network-instance default protocols isis database` displays `attached-default` on `r2` and `r3`'s L1 LSPs, and `show network-instance default route-table ipv4-unicast summary` shows `0.0.0.0/0` pointing to `10.0.1.1` (`r2`). Meanwhile, `show ip route isis` on `r4` installs `192.168.1.0/24 [115/40]` via `10.0.4.0` (`r3`), creating the asymmetric forward/return split you will observe with `traceroute` and fix with route leaking in the next lab.
+In `show` output on `r1`, `show network-instance default protocols isis database` lists `r2`'s and `r3`'s L1 LSPs but leaves the `Attributes` column empty (SR Linux 25.10.1, in our runs); the bit is in each LSP's state, where `info from state network-instance default protocols isis instance core level 1 link-state-database lsp 0000.0000.0002.00-00` shows `flags [ attached-default ]` and `is-type 3` (a Level 1/2 router). `show network-instance default route-table ipv4-unicast summary` shows `0.0.0.0/0` pointing to `10.0.1.1` (`r2`). Meanwhile, `show ip route isis` on `r4` installs `192.168.1.0/24 [115/40]` via `10.0.4.0` (`r3`), creating the asymmetric forward/return split you will observe with `traceroute` and fix with route leaking in the next lab.
 
 ```figure
 type: header
@@ -243,7 +243,7 @@ ios-xe:
     interface GigabitEthernet2
      isis circuit-type level-2-only
      isis metric 100 level-2
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/iri-cr-book/iri_i1.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-cr-book/irs-a1.html
 eos:
   cmd: |
     router isis core
@@ -285,6 +285,7 @@ L2 routes, and run both traceroutes:
 
 ```on:r1
 show network-instance default protocols isis database
+info from state network-instance default protocols isis instance core level 1 link-state-database lsp 0000.0000.0002.00-00 flags
 show network-instance default route-table ipv4-unicast summary
 ```
 
@@ -303,6 +304,8 @@ traceroute -n -q1 -w1 192.168.1.10
 ### What happened
 
 `r2` and `r3` formed L1 adjacencies inside `49.0001` and L2 adjacencies across `49.0001 ↔ 49.0002`, automatically propagating `192.168.1.0/24` into L2 so `r4` chose the optimal south fiber (`10.0.4.0`, cost `40`). Both borders also set `attached-default` in their L1 LSPs; `r1` picked its nearest L1 exit (`r2`, cost `10`) for `0.0.0.0/0`, sending `h1 → h2` over `r2`'s metric-100 WAN (cost `120`) while `h2 → h1` returned via `r3` (cost `40`).
+
+In our run `h1`'s traceroute read `192.168.1.1`, `10.0.1.1` (`r2`), `10.0.4.1`, `192.168.2.10`. The third hop is `r4`, but it shows `r4`'s address on the `r3` link even though the probe arrived on the `r2` link: Linux sends an Internet Control Message Protocol (ICMP) error from the address of the interface it leaves by (`net.ipv4.icmp_errors_use_inbound_ifaddr` is `0` by default), and `r4`'s route back to `h1` leaves by `eth2`. Hop 2, `10.0.1.1`, is what shows the north exit. `h2`'s traceroute read `192.168.2.1`, `10.0.4.0` (`r3`), `10.0.1.0`, `192.168.1.10`: `r1` (SR Linux) answered from `10.0.1.0`, its address on `ethernet-1/1`, the interface its reply to `h2` leaves by (the default route), not from the `r3` link the probe came in on.
 
 Step through both traceroutes, one direction at a time:
 
@@ -380,6 +383,7 @@ Then continue with **Next lab ▶**.
 
 ## Reference
 
+- [Linux ip-sysctl, `icmp_errors_use_inbound_ifaddr`](https://docs.kernel.org/networking/ip-sysctl.html): ICMP errors are sent from the exiting interface's address by default
 - [RFC 1195 §3.2 & §4](https://www.rfc-editor.org/rfc/rfc1195#section-3.2): Two-level hierarchy, automatic L1→L2 propagation, and L1/L2 adjacency rules
 - [RFC 1142 §7.2.9](https://www.rfc-editor.org/rfc/rfc1142#section-7.2.9): Attached (ATT) bit semantics and nearest-attached-router default routing
 - [Nokia SR Linux 25.10 IS-IS Configuration Guide](https://documentation.nokia.com/srlinux/): `level-capability L1L2` and per-interface level disabling

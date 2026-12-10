@@ -87,8 +87,9 @@ and `AS_PATH 65002 65020 65010` (length 3), while `up2` advertises the same pref
   example `65001 65001 65001`) on announcements toward `up2` lengthens that path at Step 4.
   Prepending is only a request: because `LOCAL_PREF` is evaluated at Step 2, any remote network
   (including `up2` itself and its direct customers) that assigns a higher `LOCAL_PREF` to customer
-  routes ignores prepending completely. Avoid excessive prepends (more than 3–5 copies), which
-  rarely help further and can expose your prefix to hijackers with shorter paths.
+  routes ignores prepending completely. Avoid excessive prepends: the IETF GROW working group's
+  draft on prepending (draft-ietf-grow-as-path-prepending) observes that more than 5 rarely helps,
+  and long paths can expose your prefix to hijackers with shorter paths.
 - **Upstream action communities (inbound, RFC 1998):** standard 32-bit BGP communities
   (`ASN:value`, RFC 1997, path attribute code `8`) let you signal an upstream to act on your
   behalf—for example, tagging `65003:2` tells `up2` to keep the clean path `[65001]` for its own
@@ -289,11 +290,11 @@ traceroute -n -q1 -w1 198.51.100.10
 
 ### What happened
 
-The path through `up1` now shows `LocalPref 200` and is marked best, even though its AS path is
+The path through `up1` now shows `localpref 200` and `best (Local Pref)`, even though its AS path is
 longer. `client`'s traceroute leaves through `10.0.1.1`. The path through `up2` is still in the
 table, just not chosen, so if `up1` goes away `edge` falls back to it at once.
 
-FRR re-ran the inbound route-map on its own a few seconds after the change. On routers that
+FRR re-ran the inbound route-map on its own about 3 seconds after the change on the lab. On routers that
 don't, `clear bgp ipv4 unicast 10.0.1.1 soft in` does it without resetting the session.
 
 ```show
@@ -521,6 +522,44 @@ Communities only work if the upstream implements them, and every provider publis
 Many also support communities that stop an announcement to a particular peer, or set the local
 preference *inside* their network, which beats any prepending.
 
+On the wire, a community is just a 4-byte number in the COMMUNITIES path attribute of the BGP update message (UPDATE)
+(type code 8). By convention the first two bytes are the AS that defines the meaning and the last
+two are that AS's own code, so `65003:2` travels as `0xFDEB0002` (65003 is `0xFDEB`). Nothing in the
+packet says "prepend twice": the meaning lives only in `up2`'s documentation and in the
+`community-list` that `up2`'s outbound route-map matches. This is the attribute `edge` sends:
+
+```figure
+type: header
+title: COMMUNITIES attribute in edge's UPDATE to up2, carrying 65003:2
+note: "Attribute header from RFC 4271 §4.3; COMMUNITIES from RFC 1997; flags as FRR's bgp_packet_attribute() writes them."
+fields:
+  - {name: Attribute Flags, short: Flags, bits: 8, value: "0xC0", about: "Optional and Transitive set; Extended Length only above 255 bytes of communities"}
+  - {name: Attribute Type Code, short: Type, bits: 8, value: 8, about: COMMUNITIES}
+  - {name: Attribute Length, short: Length, bits: 8, value: 4, about: "4 bytes per community"}
+  - {name: "Community (AS part)", bits: 16, value: 65003, highlight: true, about: "the AS that defines what the low half means"}
+  - {name: "Community (value part)", bits: 16, value: 2, highlight: true, about: "up2's code for prepend twice toward the Internet"}
+```
+
+The two flag bits explain why the trick works across the Internet. **Optional** means a BGP speaker
+doesn't have to understand the attribute; **Transitive** means one that doesn't understand it must
+still pass it on (RFC 4271 §5). A route can carry many communities (the length grows by 4 for each),
+and each AS acts on the ones in its own number space and ignores the rest. RFC 1997 reserves
+`0x00000000`–`0x0000FFFF` and `0xFFFF0000`–`0xFFFFFFFF`, and inside the second range defines
+well-known communities every implementation must honour, such as `NO_EXPORT` (`0xFFFFFF01`, don't
+advertise outside this AS or confederation) and `NO_ADVERTISE` (`0xFFFFFF02`, don't advertise to any
+peer).
+
+<details class="deeper"><summary>Going deeper: when the AS number doesn't fit in 16 bits</summary>
+
+A standard community has only 16 bits for the AS, so a network with a 4-byte AS number (above 65535,
+RFC 6793) can't put its own number in the first half. RFC 8092 adds **Large Communities**, path
+attribute type 32, also optional and transitive: each value is 12 bytes, a 4-byte Global
+Administrator (normally the AS number) and two 4-byte fields the operator defines, written
+`ASN:value1:value2`. Many providers publish their action communities in both forms. In FRR you set
+one with `set large-community`, next to `set community` in the route-map.
+
+</details>
+
 ```show
 title: Task 3, up2 lengthens the path only beyond itself
 text: Step through community 65003:2 on your announcement to up2.
@@ -698,6 +737,12 @@ labctl check inet-multihoming-te
 
 - [RFC 1998](https://www.rfc-editor.org/rfc/rfc1998): using communities so a customer can tell its provider how to handle its routes (Part 4)
 - [RFC 4271 §9.1](https://www.rfc-editor.org/rfc/rfc4271#section-9.1): the decision process, local preference before AS-path length (Parts 1–3)
+- [RFC 1997](https://www.rfc-editor.org/rfc/rfc1997): COMMUNITIES, type code 8, optional transitive, 4-byte values, reserved ranges and well-known communities (Part 4)
+- [RFC 4271 §4.3, §5](https://www.rfc-editor.org/rfc/rfc4271#section-4.3): path attribute flags, type code and length; optional transitive attributes are passed on (Part 4)
+- [FRR source, bgpd/bgp_attr.c, `bgp_packet_attribute()`](https://github.com/FRRouting/frr/blob/master/bgpd/bgp_attr.c): COMMUNITIES written with Optional and Transitive, Extended Length only above 255 bytes (Part 4)
+- [RFC 8092](https://www.rfc-editor.org/rfc/rfc8092): Large Communities, type 32, 12-byte values for 4-byte AS numbers (Part 4, Going deeper)
+- [RFC 6793](https://www.rfc-editor.org/rfc/rfc6793): four-octet AS numbers (Part 4, Going deeper)
+- [FRR: BGP Large Communities](https://docs.frrouting.org/en/latest/bgp.html#large-communities-attribute): `set large-community` (Part 4, Going deeper)
 - [RFC 4384](https://www.rfc-editor.org/rfc/rfc4384): BGP communities for data collection, an example of a published community scheme (Part 4)
 - [RFC 7454 §6](https://www.rfc-editor.org/rfc/rfc7454#section-6) (BCP 194): prefix filtering and the usual maximum prefix length (Implementation notes)
 - [FRR: BGP route-maps](https://docs.frrouting.org/en/latest/bgp.html#route-maps): `set local-preference`, `set as-path prepend`, `set community` (Tasks 1–3)

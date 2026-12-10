@@ -87,7 +87,7 @@ Finally, **Asynchronous mode** sends Control packets (UDP `3784`) between both r
 | `ID` / `Remote ID` (`show bfd peer`) | This router's My Discriminator and the peer's (the Your Discriminator it echoes); `Remote ID: 0` means the peer has never been heard |
 | `Local timers` / `Remote timers` (`show bfd peer`) | TX, RX, and multiplier this router advertises versus what the peer advertised; FRR prints the advertised values, so you work out the negotiated rate yourself |
 | `Diagnostics: control detection time expired` (`show bfd peer`) | The Diag code: why the session last left `Up` (here, Detect Mult packets in a row went missing) |
-| `Echo receive interval` / `Echo transmission interval` (`show bfd peer`) | Present once Echo mode runs: UDP `3785` echo packets alongside UDP `3784` Control packets |
+| `Echo receive interval` / `Echo transmission interval` (`show bfd peer`) | Printed for every session. `Echo receive interval: 50ms` is the shortest gap between the peer's echo packets this router will accept (Required Min Echo RX Interval, RFC 5880 §4.1); `Echo transmission interval: disabled` means this router sends no echoes. With `echo-mode` on (Part 4) it shows a rate, and UDP `3785` echo packets run alongside the UDP `3784` Control packets |
 
 ## Part 1 — Why BFD exists and the three-way handshake
 
@@ -237,13 +237,13 @@ ios-xe:
      bfd interval 100 min_rx 100 multiplier 3
     ip route static bfd GigabitEthernet0/1 10.0.1.0
     ip route 192.168.1.0 255.255.255.0 GigabitEthernet0/1 10.0.1.0
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bfd/configuration/15-e/irb-bfd-15-e-book/irb-bfd-static-route.html
+  doc: https://www.cisco.com/en/US/docs/ios-xml/ios/iproute_bfd/configuration/15-e/irbfd-bfd-static-route-supp.html
 junos:
   cmd: |
     set routing-options static route 192.168.1.0/24 next-hop 10.0.1.0
     set routing-options static route 192.168.1.0/24 bfd-liveness-detection minimum-interval 100
     set routing-options static route 192.168.1.0/24 bfd-liveness-detection multiplier 3
-  doc: https://www.juniper.net/documentation/us/en/software/junos/static-routing/topics/ref/statement/bfd-liveness-detection-routing-options-static-route.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/bfd-liveness-detection-edit-routing-options.html
 ```
 
 Verify the BFD session on both `r1` and `r2`:
@@ -260,7 +260,7 @@ show bfd peers
 ```vendors
 ios-xe:
   cmd: show bfd neighbors details
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bfd/configuration/15-e/irb-bfd-15-e-book/irb-bfd-static-route.html
+  doc: https://www.cisco.com/en/US/docs/ios-xml/ios/iproute_bfd/configuration/15-e/irbfd-bfd-static-route-supp.html
 ```
 
 On `r1` the session is up, and the primary route is back:
@@ -275,10 +275,13 @@ On `r1` the session is up, and the primary route is back:
 			Detect-multiplier: 3
 			Receive interval: 100ms
 			Transmission interval: 100ms
+			Echo receive interval: 50ms
+			Echo transmission interval: disabled
 		Remote timers:
 			Detect-multiplier: 3
 			Receive interval: 300ms
 			Transmission interval: 300ms
+			Echo receive interval: 50ms
 ```
 
 Open **Capture** on `r1–r2` with the **BFD** preset (`udp port 3784`). Each packet's IP header shows `ttl 255`, sent to port `3784`:
@@ -558,7 +561,7 @@ ios-xe:
   cmd: |
     show bfd neighbors
     show ip route 192.168.1.0
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bfd/configuration/15-e/irb-bfd-15-e-book/irb-bfd-static-route.html
+  doc: https://www.cisco.com/en/US/docs/ios-xml/ios/iproute_bfd/configuration/15-e/irbfd-bfd-static-route-supp.html
 junos:
   cmd: show route 192.168.1.0/24
   doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route.html
@@ -870,3 +873,5 @@ labctl check routing-bfd-frr
 - [RFC 5881 §4](https://www.rfc-editor.org/rfc/rfc5881#section-4): Echo packet addressing and the source-address rule that avoids Redirects (Echo fold)
 - [FRR: BFD](https://docs.frrouting.org/en/latest/bfd.html): default 300 ms intervals and multiplier 3; BFD static route monitoring; [FRR source, `bfdd/ptm_adapter.c`](https://github.com/FRRouting/frr/blob/stable/10.4/bfdd/ptm_adapter.c): sessions disabled only when the interface is deleted (timeline fold)
 - [Cisco IOS: Bidirectional Forwarding Detection](https://www.cisco.com/en/US/docs/ios-xml/ios/iproute_bfd/configuration/15-1s/irb-bi-fwd-det.html): echo mode and uRPF together make sessions flap (Part 4)
+- Live output from this lab (FRR 10.4.1, Dec 2026): `show bfd peers` on `r1` after Task 1 and on `r4` after Task 4, with the `Echo` lines before and after `echo-mode`
+- [RFC 5880 §4.1](https://www.rfc-editor.org/rfc/rfc5880#section-4.1): Required Min Echo RX Interval, the minimum interval between received Echo packets a system supports

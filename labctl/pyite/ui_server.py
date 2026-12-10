@@ -114,7 +114,7 @@ def _internal(e: Exception) -> str:
     return f"internal error {eid}: {type(e).__name__}. Details are in the PYITE server log (error {eid})."
 
 
-def _start(lab: core.Lab, solved: bool, pid: str | None = None, keep_others: bool = False):
+def _start(lab: core.Lab, solved: bool, pid: str | None = None, keep_others: bool = True):
     for other in set() if keep_others else core.running_labs() - {lab.clab_name}:
         try:
             core.destroy(core.find_lab(core.unscoped(other)))
@@ -595,7 +595,7 @@ class Handler(BaseHTTPRequestHandler):
                 b = self._body()
                 solved = bool(b.get("solved"))
                 progress.started(b.get("profile"), lab.id, solved)
-                keep = b.get("others") == "keep"
+                keep = b.get("others") != "stop"   # other labs stop only when the learner chose it (#501)
                 _job(lab, "start", lambda: _start(lab, solved, b.get("profile"), keep))
                 return self._json({"ok": True})
             if method == "POST" and action == "stop":

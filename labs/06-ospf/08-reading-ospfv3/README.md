@@ -295,6 +295,143 @@ choices:
     why: "Throttling exists in both versions. The real saving is the split between topology LSAs and prefix LSAs."
 ```
 
+## The Link-LSA and the next hop
+
+The Router-LSA says which router is next; it doesn't say which address to send to. OSPFv3 gets
+that address from a third LSA that never leaves the wire: the **Link-LSA** (`0x0008`). RFC 5340
+§4.4.3.8 gives it three jobs. It tells the other routers on the link this router's link-local
+address; it lists the IPv6 prefixes configured on the link; and it carries this router's Options
+bits, which the Designated Router (DR) combines (a logical OR over all fully adjacent neighbours)
+into the Network-LSA on a broadcast or Non-Broadcast Multi-Access (NBMA) link.
+
+A router originates one Link-LSA per link that has at least two routers on it. Its Link State ID is
+the router's Interface ID on that link, and it is flooded only on that link: every router there
+stores it, and none passes it on. In the lab, `r2`'s Link-LSA on the `r2`–`r3` link has Link State
+ID `0.0.0.3`, `r2`'s Interface ID there, and carries `fe80::182c:3ff:feff:2` and the link's prefix
+`2001:db8:0:2::/127`.
+
+```figure
+type: header
+title: "Body of r2's Link-LSA on the r2–r3 link, after the 20-byte LSA header"
+note: "Layout from RFC 5340 Appendix A.4.9; prefix encoding from Appendix A.4.1."
+fields:
+  - {name: Router Priority, short: Pri, bits: 8, about: "The interface's DR priority"}
+  - {name: Options, bits: 24, about: "This router's capabilities; the DR ORs them into the Network-LSA"}
+  - {name: Link-local Interface Address, bytes: 16, value: "fe80::182c:3ff:feff:2", highlight: true, about: "The next-hop address other routers on the link use"}
+  - {name: Number of prefixes, bits: 32, value: 1}
+  - {name: PrefixLength, short: Len, bits: 8, value: 127}
+  - {name: PrefixOptions, short: Opt, bits: 8, value: 0}
+  - {name: Reserved, bits: 16, value: 0}
+  - {name: Address Prefix, bytes: 16, value: "2001:db8:0:2::", about: "Whole 32-bit words: a /127 needs all four"}
+```
+
+**How the next hop is chosen.** RFC 5340 §4.8.2 says that when the calculating router reaches a
+neighbouring router X across a shared link, the next-hop address is "the link-local interface
+address contained in Router X's link-LSA". That is why `r3`'s routes to Area 1 read
+`via fe80::182c:3ff:feff:2`. The RFC explains why it goes through an LSA at all: on some link types,
+such as NBMA, two routers that need each other as next hop may not be exchanging Hellos. On other
+link types the address may instead be taken from the source of the neighbour's Hello, which is the
+same link-local address. For a prefix attached to a directly connected Network-LSA there is no next
+hop address at all, only the outgoing interface.
+
+**Suppressing it.** On an interface that isn't broadcast or NBMA an operator may set
+`LinkLSASuppression` (RFC 5340 Appendix C.3); the router may then not originate a Link-LSA there,
+and its neighbour learns the next hop some other way, such as from the Hello. On broadcast and NBMA
+links the Link-LSA can't be suppressed, because the DR needs it.
+
+## Securing OSPFv3: IPsec or the Authentication Trailer
+
+OSPFv2 authenticated its packets in its own header. OSPFv3 removed those fields, so authentication
+has to come from outside the header. There are two standard ways.
+
+**IPsec (RFC 4552).** The first answer was to let IPv6 do it with IP Security (IPsec): OSPFv3
+implementations MUST support the Encapsulating Security Payload (ESP) and may support the
+Authentication Header (AH). The catch is keys. OSPFv3 sends multicast Hellos and floods to
+`ff02::5`, so one packet must be checked by every router on the link, and Internet Key Exchange
+(IKE) only negotiates keys between two parties. RFC 4552 §7 therefore mandates **manual keying**:
+the same static Security Association (SA) configured on every router on the link. And because
+manual keying can't give full replay protection with the standards of the time, §13 says plainly
+that this solution doesn't protect against replayed packets.
+
+**The Authentication Trailer (RFC 7166).** The second answer works without IPsec. The router
+appends an **Authentication Trailer** after the OSPFv3 packet (and after the optional Link-Local
+Signalling block). The trailer is counted in the IPv6 Payload Length but not in the OSPFv3 Packet
+Length field, so a router that checks lengths can tell where the packet ends and the trailer
+begins. A router announces it by setting the **AT-bit** in the Options of its Hello and Database
+Description packets; for the other packet types, which have no Options field, the neighbour
+remembers the setting.
+
+```figure
+type: header
+title: OSPFv3 Authentication Trailer, appended after the packet
+note: "Layout from RFC 7166 §4.1."
+fields:
+  - {name: Authentication Type, bits: 16, value: 1, about: "1 is HMAC cryptographic authentication"}
+  - {name: Auth Data Len, bits: 16, about: "The whole trailer: 16 fixed bytes plus the digest"}
+  - {name: Reserved, bits: 16, value: 0}
+  - {name: Security Association ID, short: SA ID, bits: 16, about: "Names the key and algorithm, like a key ID"}
+  - {name: Cryptographic Sequence Number, bits: 64, highlight: true, about: "Strictly increasing for every packet sent"}
+  - {name: Authentication Data, bytes: var, about: "The Hash-based Message Authentication Code (HMAC) digest"}
+```
+
+Three details make the trailer stronger than OSPFv2's version (RFC 7166 §2.2, §2.3, §4.1). The
+**64-bit sequence number** goes up with every packet sent, and a receiver drops any packet whose
+number isn't higher than the last one it accepted of the same packet type from that neighbour,
+which stops replays; the RFC asks routers to keep it increasing across reboots, for example by
+using the high 32 bits as a boot count. The digest also covers the **IPv6 source address**, because
+OSPFv3 copies the neighbour's address from its Hello, and an attacker who rewrote it could steal
+the next hop. Implementations MUST support HMAC-SHA-256; HMAC-SHA-1 is a SHOULD.
+
+```show
+title: The trailer's sequence number stops a replayed Hello
+text: Step through r3 accepting r2's authenticated Hellos and rejecting an old one played back.
+simplifies: Sequence numbers are shortened to small numbers; real ones are 64-bit, and the check is per packet type and per neighbour.
+stage:
+  nodes:
+    r2: {at: [40, 130], label: "r2 (SR Linux)"}
+    sw: {at: [250, 130], kind: switch, label: shared link}
+    r3: {at: [460, 130], label: "r3 (FRR)"}
+    x: {at: [250, 260], kind: host, label: attacker}
+  links: [r2-sw, sw-r3, sw-x]
+tables:
+  "r3: last Hello accepted from r2":
+    columns: [field, value]
+    rows: [[sequence, "-"]]
+simulate:
+  - caption: r2 sends a Hello with the AT-bit set and a trailer whose sequence number is 41. The HMAC checks out with the shared key, so r3 accepts it.
+    send: [{path: [r2, sw, r3], label: "Hello AT, seq 41", color: "#2b8a3e"}]
+    tables: {"r3: last Hello accepted from r2": {set: [[sequence, "41"]]}}
+  - caption: The attacker recorded that Hello. It can't forge a new one without the key, so it plays the old one back.
+    send: [{path: [x, sw, r3], label: "copy of seq 41", color: "#c92a2a", drop: "seq not higher"}]
+  - caption: r2's next Hello carries 42, higher than 41, and is accepted. Under RFC 4552's manual-key IPsec the replayed copy would have passed, since that solution has no replay protection.
+    send: [{path: [r2, sw, r3], label: "Hello AT, seq 42", color: "#2b8a3e"}]
+    tables: {"r3: last Hello accepted from r2": {set: [[sequence, "42"]]}}
+```
+
+<details class="deeper"><summary>Going deeper: Extended LSAs (RFC 8362), where the U-bit earns its keep</summary>
+
+The fixed LSA formats of RFC 5340 leave no room for new information, so every new feature had to
+invent another LSA and tie it to the old ones. RFC 8362 re-encodes each LSA as a list of
+Type-Length-Value (TLV) records, keeping the prefix encoding of Appendix A.4.1. The new types
+mirror the old: E-Router-LSA `0xA021`, E-Network-LSA `0xA022`, E-Inter-Area-Prefix-LSA `0xA023`,
+E-Inter-Area-Router-LSA `0xA024`, E-AS-External-LSA `0xC025`, E-Type-7-LSA `0xA027`, E-Link-LSA
+`0x8028` and E-Intra-Area-Prefix-LSA `0xA029`.
+
+Read those numbers with the LS Type bits from earlier. `0xA021` is U = 1, S2 S1 = 01, function
+33: area scope, and "flood it even if you don't understand it". `0xC025` is AS scope and `0x8028`
+link scope, both with U = 1. That is the U-bit's purpose: a router that predates RFC 8362 still
+floods Extended LSAs correctly, so new LSAs can roll out router by router.
+
+RFC 8362 §6 offers two ways to move. In **full migration** an area originates Extended LSAs and
+uses them for SPF. To do that without disruption, the RFC suggests running the Extended LSAs in a
+separate OSPFv3 instance with a worse administrative distance, then preferring it once the whole
+area has moved and been verified, and finally removing the legacy instance. In **sparse mode** the
+routers keep computing SPF from the legacy LSAs and originate Extended LSAs only to carry new
+information, which needs no migration at all. Unknown TLVs and sub-TLVs inside an Extended LSA are
+ignored (§6.3).
+
+</details>
+
 ## Seen in a running lab
 
 Everything above can be checked in `ospf-ospfv3-link-local`. The outputs below come from that lab after its Task 1 (Dec 2026): `r2` is SR Linux 25.10, `r3` and `r4` run FRR 10.4.
@@ -329,7 +466,7 @@ There is no network mask anywhere. The link has global addresses (`2001:db8:0:2:
 
 **The Instance ID at work.** In this lab `r4`'s `eth1` starts at Instance ID 10, so it doesn't peer with `r3` until `ospf-ospfv3-instance-id`. Their Hellos cross the same wire. `r3`'s header ends `51c8 0000` (checksum, Instance ID 0, reserved), `r4`'s ends `3220 0a00` (Instance ID 10). Each ignores the other's Hello. Both Hellos list no neighbors, each router names itself DR, and `show ipv6 ospf6 neighbor` on `r4` is empty.
 
-**The LSDB, by scope.** `show ipv6 ospf6 database` on `r3` groups LSAs by flooding scope, exactly the S2 S1 bits: an `Area Scoped` table, one `I/F Scoped` table per interface for Link-LSAs, and an `AS Scoped` table (empty here, no external routes):
+**The link-state database (LSDB), by scope.** `show ipv6 ospf6 database` on `r3` groups LSAs by flooding scope, exactly the S2 S1 bits: an `Area Scoped` table, one `I/F Scoped` table per interface for Link-LSAs, and an `AS Scoped` table (empty here, no external routes):
 
 ```text
         Area Scoped Link State Database (Area 0.0.0.0)
@@ -444,3 +581,7 @@ simulate:
 - Live output from `ospf-ospfv3-link-local` (Dec 2026): Hellos captured on `r3`'s `eth1` and `eth2`, `show ipv6 ospf6 database` and its `detail` views on `r3`, `ip -6 route` on `r3`.
 - Live output from `ospf-ospfv3-prefix-decoupling` (SR Linux 25.10.1 `full-spf-runs`, FRR 10.4.1 `SPF algorithm last executed`) across three prefix changes on `r1`.
 - [FRR `ospf6d` documentation, "Authentication trailer support"](https://docs.frrouting.org/en/latest/ospf6d.html) and [`ospf6d/ospf6_message.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospf6d/ospf6_message.c): trailer configuration; the Hello's Interface ID is the Linux ifindex.
+- [RFC 5340 §4.4.3.8, §4.8.2, Appendix A.4.9, Appendix C.3](https://www.rfc-editor.org/rfc/rfc5340#section-4.4.3.8): Link-LSA purposes, origination, format and LinkLSASuppression; the next hop taken from the neighbour's Link-LSA.
+- [RFC 4552 §3, §7, §13](https://www.rfc-editor.org/rfc/rfc4552): ESP required, manual keying because IKE is two-party, no replay protection.
+- [RFC 7166 §2, §2.1–2.3, §4.1, §4.3](https://www.rfc-editor.org/rfc/rfc7166#section-4.1): trailer placement and lengths, AT-bit, trailer format, 64-bit sequence number, IPv6 source address in the digest, HMAC-SHA-256 required.
+- [RFC 8362 §1, §6](https://www.rfc-editor.org/rfc/rfc8362#section-6): Extended LSA types and codes, full migration and sparse mode, unknown TLVs ignored.

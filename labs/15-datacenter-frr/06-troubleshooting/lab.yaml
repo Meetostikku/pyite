@@ -1,7 +1,7 @@
 title: Data center fabric troubleshooting
 level: expert
 duration: 90
-tags: [datacenter, evpn, vxlan, troubleshooting, clos, ecmp, multihoming, irb, frr]
+tags: [datacenter, troubleshooting, frr]
 summary: Diagnose and resolve four independent hidden faults across an FRR EVPN-VXLAN leaf-spine fabric covering underlay ECMP, All-Active multihoming, Layer 2 overlays, and symmetric IRB.
 objectives:
   - Isolate and restore symmetric underlay load sharing across both spines on a leaf switch
@@ -108,35 +108,35 @@ ipam:
       - {ip: 192.168.20.30, node: h3, iface: eth1}
 
 checks:
-  - name: "Task 1: leaf3 installs two underlay ECMP next hops to leaf1's loopback (10.255.0.11/32)"
+  - name: "Ticket 1: leaf3 installs two underlay ECMP next hops to leaf1's loopback (10.255.0.11/32)"
     node: leaf3
     cmd: show ip route 10.255.0.11/32 json
     jq: '[.["10.255.0.11/32"][0].nexthops[]? | select(.fib) | .interfaceName] | sort | join(",")'
     equals: "eth1,eth2"
     hint: Compare leaf3's BGP table and routing table for 10.255.0.11/32 with leaf1's view of 10.255.0.13/32, then compare their BGP configuration.
 
-  - name: "Task 2: leaf1 and leaf2 share one EVPN Ethernet Segment and elect a single DF for h1"
+  - name: "Ticket 2: leaf1 and leaf2 share one EVPN Ethernet Segment and elect a single DF for h1"
     node: leaf1
     cmd: show evpn es detail json
     jq: '[.[] | select(.esi == "00:11:11:11:11:11:11:11:11:01") | .vteps[]?.vtep] | join(",")'
     equals: "10.255.0.12"
     hint: Compare `show evpn es detail` on leaf1 and leaf2 with the Route Type 4 entries on spine1.
 
-  - name: "Task 3: h1 reaches h2 across the stretched vlan10 Layer 2 overlay"
+  - name: "Ticket 3: h1 reaches h2 across the stretched vlan10 Layer 2 overlay"
     node: h1
     via: sh
     cmd: ping -c3 -W1 192.168.10.20
     contains: " 0% packet loss"
     hint: Compare the VXLAN flood list, MAC table, and EVPN parameters for VNI 10010 across all three leaves.
 
-  - name: "Task 4: h3 routes to h1 (192.168.10.10) through tenant-a"
+  - name: "Ticket 4: h3 routes to h1 (192.168.10.10) through tenant-a"
     node: h3
     via: sh
     cmd: ping -c3 -W1 192.168.10.10
     contains: " 0% packet loss"
     hint: Compare leaf3's tenant-a routing state and VRF membership with leaf1's.
 
-  - name: "Task 4: h2 (192.168.10.20) routes to h3 (192.168.20.30), both on leaf3"
+  - name: "Ticket 4: h2 (192.168.10.20) routes to h3 (192.168.20.30), both on leaf3"
     node: h2
     via: sh
     cmd: ping -c3 -W1 192.168.20.30

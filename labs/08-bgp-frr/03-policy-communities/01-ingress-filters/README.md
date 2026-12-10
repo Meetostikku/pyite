@@ -194,6 +194,24 @@ simulate:
 
 `isp` re-evaluated `Adj-RIB-In` (Adjacent Routing Information Base In) without dropping either Transmission Control Protocol (TCP) session. `198.18.99.0/24` missed `cust-prefixes` and hit the implicit deny, while `198.51.201.0/24` failed `^65200$` because `65999` followed `65200`. Both routes left `Loc-RIB` (Local RIB) and the Forwarding Information Base (FIB) and were withdrawn from `isp`'s other neighbors.
 
+A withdrawal is the smallest `UPDATE` there is. For IPv4 unicast, RFC 4271 §4.3 puts withdrawn prefixes in their own field near the start of the message, and FRR writes them there unless the session uses extended next hops (`subgroup_withdraw_packet()` in `bgpd/bgp_updgrp_packet.c`). Each prefix takes one length byte plus only as many address bytes as that length needs, so a `/24` costs 4 bytes. Laid out from the RFC, the withdrawal `isp` sends `peer` is 27 bytes:
+
+```figure
+type: header
+title: "UPDATE from isp to peer withdrawing 198.18.99.0/24"
+note: "Layout from RFC 4271 §4.1, §4.3."
+fields:
+  - {name: Marker, bits: 128, value: "all ones", about: "16 bytes of 0xff in every BGP message"}
+  - {name: Length, bits: 16, value: 27, about: "Whole message in bytes, header included"}
+  - {name: Type, bits: 8, value: "2 (UPDATE)"}
+  - {name: Withdrawn Routes Length, bits: 16, value: 4}
+  - {name: Prefix length, bits: 8, value: 24, highlight: true}
+  - {name: Prefix, bits: 24, value: "198.18.99", highlight: true, about: "Only as many bytes as the prefix length needs"}
+  - {name: Total Path Attribute Length, bits: 16, value: 0, about: "No attributes and no new routes: a withdrawal only"}
+```
+
+There are no path attributes, because a withdrawal says only "forget this prefix": the receiver removes the route from its `Adj-RIB-In` and runs its own best-path selection again.
+
 ```show
 title: Rejected at import means withdrawn everywhere
 text: Simulated. What isp's neighbors saw after Task 1.
@@ -314,6 +332,8 @@ labctl check bgp-policy-communities-ingress-filters-frr
 
 ## Reference
 
+- [RFC 4271 §4.1, §4.3](https://www.rfc-editor.org/rfc/rfc4271#section-4.3): BGP header and UPDATE layout, the Withdrawn Routes field and prefix encoding
+- [FRR source, `bgpd/bgp_updgrp_packet.c`](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_updgrp_packet.c): IPv4 unicast withdrawals written to the Withdrawn Routes field
 - [RFC 7454](https://www.rfc-editor.org/rfc/rfc7454): BGP Operations and Security — ingress prefix and AS-path filtering
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html#as-path-access-lists): AS-path access lists and route-maps
 - [RFC 7454 §6](https://www.rfc-editor.org/rfc/rfc7454#section-6): prefix filtering guidance (Going deeper)

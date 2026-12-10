@@ -268,7 +268,7 @@ ios-xe:
     interface GigabitEthernet2
      bfd interval 300 min_rx 300 multiplier 3
      isis bfd
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/iri-cr-book/iri_i1.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-cr-book/irs-a1.html
 eos:
   cmd: |
     interface Ethernet2
@@ -370,6 +370,169 @@ choices:
     why: "Timers are negotiated by BFD itself in its Control packets, not carried in IS-IS."
   - text: "The UDP port of the BFD session"
     why: "Single-hop BFD always uses UDP 3784; TLV 148 carries only topology and protocol."
+```
+
+## Explore: break r3–r4 and measure it
+
+### Change one thing, run, compare
+
+You bound BFD to IS-IS by hand. Now measure what it buys. Open the **Viewer** and its **Experiments** tab. Along
+the top is a strip of levers for this lab:
+
+| Lever | What it sets | The commands it types |
+|---|---|---|
+| **Failure** | What breaks a second into the run: `r3–r4` *goes silent* (every frame dropped, both interfaces stay up, as when a switch or optical box in the middle fails), or the cable is pulled (both interfaces go down) | nothing: the run puts it in and repairs it |
+| **BFD on r1–r3–r4** | Task 1's BFD for IS-IS, on or off | `r1`, `r3`, `r4`: the `bfd` profile `isis-fast` and, on the south-path interfaces, `isis bfd`, `isis bfd profile isis-fast` (or the `no` forms) |
+| **North path r1–r2–r4** | What the north path is while the south one carries the traffic. *Drained*: Lab 1's overload bit on `r2`. *Backup*: the bit cleared and the north metric raised to 50, so the south path (cost 40 from `r1` to `r4`) stays in use and the north one (cost 60) waits behind it. *Primary*: the bit cleared, metric 10, so the north path (cost 20) carries the traffic | `r2`: `set-overload-bit` (or `no set-overload-bit`); `r1`, `r4`: `interface eth1`, `isis metric 50` (or `no isis metric`) |
+
+**▶ Run** sets the levers, waits until the `r3–r4` adjacency and its BFD session are up again, then
+starts a probe: `h1` pings `h2` about 100 times a second. A second later the failure goes in, and the
+run follows IS-IS until traffic is back, then repairs the link. **Commands run** shows every line it
+typed. **Reset** puts back the series' design: BFD on, `r2` drained.
+
+A run gives four tiles: **Downtime** (from the last answer before the gap to the first one after it),
+**Detected in** (from the failure to the first router declaring its neighbour down), **Flooded to all**
+(from the first copy of the new LSP on any link to the last router receiving it, matched by its LSP ID
+and sequence number) and **Probes lost**. Under them is a verdict in plain words (open **Why**).
+
+Then comes the **event strip**: one lane for the probe and one per router, on a time axis that grows by tens.
+■ is an adjacency going down, ▲ a new LSP sent, ● a router receiving it, Σ an SPF run, ➜ a route
+changing, ✔ traffic back. The list under the strip says where each event was measured: each router's
+FRR log and routes, and the recorder's captures on every link. **Pin this run** keeps a run: the next
+one is drawn grey under it, and every tile says "pinned: …".
+
+```show
+title: BFD against the hold time, on a silent failure
+text: "Simulated, with the numbers of one measured run of each kind below: the north path is the backup, and r3–r4 stops carrying frames while both interfaces stay up."
+start:
+  ports:
+    r3:eth2: {text: "BFD up", tone: ok}
+    r4:eth2: {text: "BFD up", tone: ok}
+tables:
+  "Runs":
+    columns: [run, detected in, downtime, probes lost]
+    rows:
+      - [BFD on, "–", "–", "–"]
+      - [BFD off, "–", "–", "–"]
+simulate:
+  - caption: h1's probe crosses the south path, r1–r3–r4 (cost 40); the north path, with its metric raised to 50 per link, waits behind it (cost 60). BFD packets cross r3–r4 every 300 ms in each direction, and IS-IS Hellos every 3 seconds.
+    send:
+      - {path: [h1, r1, r3, r4, h2], label: "probe", color: "#e8590c"}
+      - {from: r3, to: r4, label: "BFD Up", color: "#1c7ed6", at: 0.3, pdu: {proto: "BFD Control", State: "Up", Desired Min TX: 300 ms}}
+      - {from: r4, to: r3, label: "BFD Up", color: "#1c7ed6", at: 0.6, pdu: {proto: "BFD Control", State: "Up", Desired Min TX: 300 ms}}
+  - caption: Something between r3 and r4 starts dropping every frame. Both interfaces stay up, so neither router is told; the probe's packets are lost.
+    links: {r3:eth2: blocked}
+    send:
+      - {path: [h1, r1, r3, r4], label: "probe", color: "#e8590c", drop: "silent link"}
+      - {from: r4, to: r3, label: "BFD Up", color: "#1c7ed6", at: 0.4, drop: "silent link", pdu: {proto: "BFD Control", State: "Up"}}
+  - caption: Three BFD packets in a row never arrive. BFD declares the session down and tells IS-IS at once. In this run r3 noticed 0.73 s after the failure and sent its new LSP straight away.
+    ports: {r3:eth2: {text: "BFD down", tone: bad}}
+    tables: {"Runs": {set: [[BFD on, "0.73 s", "…", "…"]]}}
+  - caption: r3's new LSP, without the r3–r4 adjacency, reaches every router within 0.6 ms. After their 50 ms first SPF wait, r1 and r3 move their routes toward h2 to the north path at 0.80 s.
+    send:
+      - {from: r3, to: r1, label: "LSP r3", color: "#1c7ed6", pdu: {proto: "IS-IS L2 LSP", "LSP ID": "r3.00-00"}}
+      - {from: r1, to: r2, label: "LSP r3", color: "#1c7ed6", at: 0.4, pdu: {proto: "IS-IS L2 LSP", "LSP ID": "r3.00-00"}}
+      - {from: r2, to: r4, label: "LSP r3", color: "#1c7ed6", at: 0.8, pdu: {proto: "IS-IS L2 LSP", "LSP ID": "r3.00-00"}}
+  - caption: The replies from h2 still die, because r4 keeps its route toward h1 through r3 until its own BFD notices, at 0.89 s. Its route moves to r2 at 1.10 s, and traffic is back after 1.11 s.
+    ports: {r4:eth2: {text: "BFD down", tone: bad}}
+    send:
+      - {path: [h1, r1, r2, r4, h2], label: "probe", color: "#2b8a3e"}
+    tables: {"Runs": {set: [[BFD on, "0.73 s", "1.11 s", "81"]]}}
+  - caption: BFD off. Now only the Hellos can tell. r4 waits out the hold time from the last Hello it heard, 27.4 s after the failure in this run, and only then floods and reroutes.
+    ports: {r3:eth2: {text: "hold time", tone: warn}, r4:eth2: {text: "hold time", tone: warn}}
+    tables: {"Runs": {set: [[BFD off, "27.4 s", "27.9 s", "2,062"]]}}
+```
+
+**Predict:** with the north path drained, as Lab 1 left it, where can the traffic go when `r3–r4`
+fails? And with BFD off, how long will a silent failure last?
+
+1. **Reset**, set **North path** to Backup, then **▶ Run**. **Pin this run**.
+2. **BFD on r1–r3–r4** Off, **▶ Run**. (It takes about half a minute.)
+3. **BFD** On, **Failure** Pull the r3–r4 cable, **▶ Run**.
+4. **Failure** silent again, **North path** Drained, **▶ Run**. (It runs its full 45 seconds.)
+5. **North path** Primary, **▶ Run**.
+
+Pick any earlier run from the list to read it again, and pin a different one to compare against.
+**Reset** when you're done, so the checks see the finished design.
+
+### What happened
+
+Each row below is several runs on the PYITE virtual machine (the last column says how many), given as
+the lowest and highest value measured. Yours will land somewhere near them, not on them.
+
+| Run | Levers | Detected in | Flooded to all | Downtime | Probes lost | Runs |
+|---|---|---|---|---|---|---|
+| 1 | Silent, BFD on, north backup | 0.65–0.76 s (BFD) | 0.4–0.8 ms | 0.78–1.11 s | 57–94 | 6 |
+| 2 | Silent, BFD off, north backup | 27.4–29.4 s (hold time) | 0.5–3.5 ms | 27.9–35.0 s | 2,062–3,089 | 6 |
+| 3 | Cable pulled, BFD on, north backup | 4.6–6.2 ms (interface down, `r3`) | 0.3–0.5 ms | 170–185 ms | 14–15 | 4 |
+| 4 | Silent, BFD on, north drained | 0.70–0.78 s (BFD) | 0.3–0.5 ms | never back in the 45 s run | 3,754–4,004 | 3 |
+| 5 | Silent, BFD on, north primary | 0.67–0.74 s (BFD) | 0.3–0.4 ms | none | 0 | 4 |
+
+Run 1 against run 2 is this lab in one line: BFD noticed the failure in under 0.8 s; without it the
+hold time took 27 to 29 s. The hold time (30 s here) counts from the last Hello heard, which came up to
+3 s before the failure. In one of six runs the outage lasted 35.0 s: `r3` noticed at 27.4 s, `r4` at 29.8 s,
+and `r4`'s route back toward `h1` moved only at 35.0 s.
+
+BFD took 0.65 to 0.76 s, less than Task 1's `300 ms × 3 = 900 ms`, because the 900 ms count from the
+last BFD packet heard, which arrived up to 300 ms before the failure. Yet run 1's downtime spread from
+0.78 to 1.11 s. The strip shows why. `r3` and `r4` each notice at their own moment, up to 154 ms apart
+in these runs. The first new LSP moved only some routes, about 62 ms later (the previous lab's 50 ms
+first SPF wait). The routes in the other direction stayed on the dead link until the second router's
+own BFD fired, and then moved about 215 ms later, close to the 200 ms second wait (`short-delay 200`).
+Only when both noticed within 50 ms of each other did every route move at once: 0.78 s.
+
+Run 3 is the cable pull. Both interfaces lost carrier, so `r3` knew in about 5 ms whatever BFD was
+doing. Each router then sent its new LSP about 100 ms after it noticed (105 to 111 ms after the pull),
+where in the BFD runs it went out within half a millisecond. With the 50 ms SPF wait after that, the
+routes moved at 166 to 174 ms and the outage lasted 170 to 185 ms.
+
+Run 4 is the design as Lab 1 left it. BFD noticed in 0.70 to 0.78 s and the routers removed their
+routes between `h1` and `h2` (the first about 64 ms after the first new LSP), but no other route came: `r2` still had
+its overload bit set, so the others leave it out of every path for transit traffic. With the south path
+down there was no path at all. The verdict says so: traffic never came back. Fast detection is no use
+without somewhere to go.
+
+Run 5 shows the other side: with `r2` back in service the north path is cheaper (cost 20 against 40),
+so the probe never crossed `r3–r4`. BFD still noticed the failure, and IS-IS still flooded it, but no
+traffic was lost.
+
+In every run the flood took a few milliseconds at most. Detection, and a path to move to, are what decide
+the downtime.
+
+```quiz
+question: "In run 4 (silent failure, BFD on, north path drained) BFD noticed in under 0.8 s. Why did traffic never come back?"
+choices:
+  - text: "r2 still had its overload bit set, so with r3–r4 down no router could build a path through r2"
+    correct: true
+    why: "Overload removes r2 from every transit path. The south path was gone and the north path was forbidden, so there was nowhere to move to."
+  - text: "BFD failed to tell IS-IS about the failure"
+    why: "BFD did its job; the routers removed their routes, the first about 64 ms after the first new LSP. What was missing was an alternative path."
+  - text: "The new LSPs never reached r1"
+    why: "The flood took under a millisecond in run 4. The LSDBs agreed; they just held no usable path."
+```
+
+```quiz
+question: "In run 1, BFD noticed in 0.65 to 0.76 s, yet the outage lasted anything from 0.78 to 1.11 s. What made the difference?"
+choices:
+  - text: "How far apart r3 and r4 noticed: routes toward the router that noticed second stayed on the dead link until then, and its SPF then waited about 200 ms more"
+    correct: true
+    why: "When both noticed within 50 ms, one SPF moved every route and the outage was 0.78 s. Otherwise the routes in the second router's direction moved about 215 ms after its own detection."
+  - text: "The flood was slower in some runs"
+    why: "The flood took under a millisecond each time."
+  - text: "Some runs fell back to the IS-IS hold time"
+    why: "BFD noticed in every run with BFD on; the hold time is run 2."
+```
+
+```quiz
+question: "Run 3 pulled the cable instead. Why was the downtime about 180 ms, not the few milliseconds it took to notice?"
+choices:
+  - text: "Each router sent its new LSP about 100 ms after the interface went down, and SPF waited 50 ms after that"
+    correct: true
+    why: "The strip shows the LSPs at 105 to 111 ms and the routes moving at 166 to 174 ms. Detection was quick; the waits after it made up the rest."
+  - text: "BFD had to time out first"
+    why: "With the cable pulled, both interfaces lost carrier at once, so BFD wasn't needed to notice."
+  - text: "The north path was drained in run 3"
+    why: "Run 3 used the north path as backup, like runs 1 and 2; traffic moved to it."
 ```
 
 ## Verify

@@ -30,8 +30,8 @@
     const m = y + h / 2, z = (e, s) => `L${e},${m - 6 * s} L${e + 4 * s},${m - 2 * s} L${e - 4 * s},${m + 2 * s} L${e},${m + 6 * s}`;
     return `M${x},${y} L${x + w},${y} ${z(x + w, 1)} L${x + w},${y + h} L${x},${y + h} ${z(x, -1)} Z`;
   };
-  // a field's size as shown: bits when under a byte or not whole bytes, else bytes
-  const bytesText = bits => bits % 8 ? `${bits} bit${bits === 1 ? "" : "s"}` : `${bits / 8} byte${bits === 8 ? "" : "s"}`;
+  // a field's size as shown: bits up to and including 32 bits (or when not whole bytes), else bytes
+  const bytesText = bits => bits <= 32 || bits % 8 ? `${bits} bit${bits === 1 ? "" : "s"}` : `${bits / 8} bytes`;
   const SHOW_ROWS = 2;                      // a fixed field's whole-row part taller than this is drawn this tall
   // title and the optional note: under it, small; returns [svg, height used]
   const heading = (spec, PAD) => {

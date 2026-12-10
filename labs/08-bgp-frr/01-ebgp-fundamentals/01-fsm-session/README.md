@@ -95,7 +95,7 @@ When `r1` (`10.0.12.0`) tries to peer with `r2` (`10.0.12.1`), each state tells 
 
 - **Idle:** BGP is down or waiting for a start event and refuses incoming connections.
 - **Connect:** `r1` sends a TCP Synchronize (SYN) to `10.0.12.1:179` and waits for the handshake.
-- **Active:** TCP failed (for example, `r2` is not listening yet), so `r1` listens while waiting for `ConnectRetry` (default 120 seconds, RFC 4271 §10) before retrying. A peer stuck in `Active` almost always means missing config, a firewall, or broken reachability.
+- **Active:** TCP failed (for example, `r2` is not listening yet), so `r1` listens while waiting for the `ConnectRetry` timer before retrying. RFC 4271 §10 suggests 120 seconds, but FRR uses 30 (`BGP Connect Retry Timer in Seconds: 30` in `show bgp neighbors`), so `r1` tries again every 30 seconds. A peer stuck in `Active` almost always means missing config, a firewall, or broken reachability.
 - **OpenSent:** TCP is up; `r1` sent an `OPEN` carrying AS `65001`, its proposed Hold Time, router-id `10.255.0.1`, and capabilities, and waits for `r2`'s `OPEN`.
 - **OpenConfirm:** `r1` validated `r2`'s `OPEN` (matching `remote-as 65002`, valid Hold Time, distinct router-id), sent a `KEEPALIVE`, and waits for `r2`'s `KEEPALIVE` (or a `NOTIFICATION` error).
 - **Established:** Both sides confirmed, and `UPDATE` messages can now flow.
@@ -397,6 +397,50 @@ draws each BGP connection as a ladder: the TCP handshake, every BGP message, and
 state beside its lane. On the lab page, click **⛶ Open the viewer**; it opens on its
 **Experiments** tab, with the newest connection picked.
 
+A reset is not silent. `clear bgp 10.0.12.1` makes FRR send a `NOTIFICATION` before it closes the
+TCP connection. The reason is Cease, subcode 4, Administrative Reset (RFC 4486; FRR source,
+`peer_clear()` in `bgpd/bgpd.c`), but that is not what you see first on the wire. Both routers
+advertised Graceful Restart with the N bit (`N bit: True` in `show bgp neighbors`), so FRR wraps the
+reason in a **Hard Reset**: code 6, subcode 9, with the original code and subcode as its data. We
+captured it on `r1:eth1` as 23 bytes ending `03 06 09 06 04`: type 3 (`NOTIFICATION`), Cease, Hard
+Reset, then the inner Cease, Administrative Reset. RFC 8538 added Hard Reset for peers that keep
+routes across a `NOTIFICATION`: it tells the receiver to flush the peer's routes now instead of
+treating the reset as a graceful restart (RFC 8538 §3).
+
+Receiving a `NOTIFICATION`
+sends `r2` to Idle too (RFC 4271 §8.2.2), so both routers start the handshake over at the same
+moment. That is why a reset so often ends in the collision you met above. Step through what the
+viewer is about to draw:
+
+```show
+title: What clear bgp puts on the ladder
+text: Simulated from the FRR source and RFC 4271; your timings will differ.
+start:
+  ports: {r1:eth1: {text: Established, tone: ok}, r2:eth1: {text: Established, tone: ok}}
+simulate:
+  - caption: You run clear bgp 10.0.12.1 on r1. r1 sends NOTIFICATION code 6 (Cease), subcode 9 (Hard Reset), carrying the reason 6/4 (Administrative Reset), and closes the TCP connection. Both routers drop to Idle and forget every route learned on the session.
+    send:
+      - {from: r1, to: r2, label: "NOTIFICATION 6/9", color: "#c92a2a", pdu: {proto: BGP NOTIFICATION, Error code: 6 (Cease), Subcode: 9 (Hard Reset), Data: "6/4 (Administrative Reset)"}}
+    ports: {r1:eth1: {text: Idle, tone: muted}, r2:eth1: {text: Idle, tone: muted}}
+  - caption: Both leave Idle and dial at almost the same moment, so two TCP connections exist, one opened by each router. Each carries an OPEN.
+    send:
+      - {from: r1, to: r2, label: "SYN :179, then OPEN", color: "#1c7ed6", pdu: {proto: TCP SYN, Source IP: 10.0.12.0, Destination IP: 10.0.12.1, Dst port: "179"}}
+      - {from: r2, to: r1, label: "SYN :179, then OPEN", color: "#1c7ed6", at: 0.1, pdu: {proto: TCP SYN, Source IP: 10.0.12.1, Destination IP: 10.0.12.0, Dst port: "179"}}
+    ports: {r1:eth1: {text: OpenSent, tone: warn}, r2:eth1: {text: OpenSent, tone: warn}}
+  - caption: Collision. 10.255.0.2 is the higher BGP Identifier, so the connection r2 opened survives and r1's connection is closed with NOTIFICATION 6/7. The viewer shows it as its own short ladder, closed by a NOTIFICATION.
+    send:
+      - {from: r2, to: r1, label: "NOTIFICATION 6/7 (r1's conn)", color: "#c92a2a", pdu: {proto: BGP NOTIFICATION, Error code: 6 (Cease), Subcode: 7 (Connection Collision Resolution)}}
+  - caption: On the surviving connection the two KEEPALIVEs move both routers through OpenConfirm to Established.
+    send:
+      - {from: r1, to: r2, label: KEEPALIVE, color: "#2b8a3e"}
+      - {from: r2, to: r1, label: KEEPALIVE, color: "#2b8a3e", at: 0.2}
+    ports: {r1:eth1: {text: Established, tone: ok}, r2:eth1: {text: Established, tone: ok}}
+  - caption: About a second later each side sends an empty UPDATE, the End-of-RIB marker, and from then on a KEEPALIVE each way roughly every 60 s keeps the 180 s hold timers from expiring.
+    send:
+      - {from: r1, to: r2, label: "UPDATE (End-of-RIB)", color: "#2b8a3e"}
+      - {from: r2, to: r1, label: "UPDATE (End-of-RIB)", color: "#2b8a3e", at: 0.3}
+```
+
 1. Reset the session from `r1`:
 
    ```on:r1
@@ -454,3 +498,7 @@ labctl check bgp-ebgp-fundamentals-fsm-session-frr
 - [RFC 6286](https://www.rfc-editor.org/rfc/rfc6286): AS-wide unique BGP Identifier and the equal-identifier collision rule (Going deeper)
 - [FRR BGP documentation, `bgp router-id`](https://docs.frrouting.org/en/latest/bgp.html): default router ID
 - [RFC 4271 §8.1, §8.2.2](https://www.rfc-editor.org/rfc/rfc4271#section-8.1): FSM events, state transitions and DampPeerOscillations (Going deeper)
+- [RFC 4486 §3](https://www.rfc-editor.org/rfc/rfc4486#section-3): Cease subcodes, including 4 (Administrative Reset) and 7 (Connection Collision Resolution)
+- [FRR source, `peer_clear()` in `bgpd/bgpd.c`](https://github.com/FRRouting/frr/blob/master/bgpd/bgpd.c): `clear bgp` resets an open session with reason Cease / Administrative Reset
+- [RFC 8538 §3, §4](https://www.rfc-editor.org/rfc/rfc8538): the Hard Reset Cease subcode (9), which carries the original code and subcode as data, and its use only toward peers that advertised the N bit
+- Live output from this lab (Dec 2026, FRR 10.4): `show bgp neighbors 10.0.12.1` on `r1` (`BGP Connect Retry Timer in Seconds: 30`), the OPEN exchange and the `clear bgp` NOTIFICATION captured on `r1:eth1`

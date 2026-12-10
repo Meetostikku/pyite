@@ -292,7 +292,7 @@ ios-xe:
      isis network point-to-point
      isis hello-interval 9
      isis hello-multiplier 3
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/iri-cr-book/iri_i1.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-cr-book/irs-a1.html
 eos:
   cmd: |
     router isis core

@@ -207,6 +207,16 @@ Route Distinguisher: 65001:2
     UN=10.255.0.3 EC{65001:100 65002:100} label=144 type=bgp, subtype=0
 ```
 
+**Your label numbers.** These come from a run in series order, and the two labels were chosen at
+different moments. Each router's `zebra` hands out label blocks in the order its daemons ask.
+`pe1` and `pe2` start with `label vpn export auto` left out of VRF `cust-a`, and the lab adds it
+once `ldpd` holds its first block, `16`–`79`. So `bgpd`'s first block starts at `80`, and so does
+the VPN label, in every start (with the line there from boot, `bgpd` won the race in one of six
+of our starts: label `16`). The ASBRs' `bgpd` needs its first label only at Task 1.
+By then, about a minute after the lab started, LDP has taken a second block, `80`–`143`, so the
+ASBR's label is `144`; do Task 1 sooner and it is `80`. `show debugging label-table` lists a
+router's blocks, and `mpls-l3vpn-rd-rt-labels` explains them ("Why 144?").
+
 ### What happened
 
 The remote prefix arrives at `pe1` with RD `65001:2`, which is `asbr1`'s RD, and next hop `10.255.0.3`, which is `asbr1`. Inside AS 65001 the route looks as if `asbr1` were the PE where site 2 is attached. That is the whole idea of option A: each AS sees the other as a customer, so neither needs to know the other's RDs, labels or loopbacks. The AS path `65002` is the only trace of the other provider.

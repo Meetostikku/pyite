@@ -61,3 +61,26 @@ test("reading a lesson counts for that learner only", async ({ page, request }) 
   await expect(page).toHaveURL(new RegExp(`#${next.id}$`));
   await api.remove(request, a.id); await api.remove(request, b.id);
 });
+
+// opening a reading lesson doesn't count it as read anywhere: only Mark as read does (#341)
+test("a reading lesson counts on the dashboard only once marked read", async ({ page, request }) => {
+  const labs = await (await request.get("/api/labs")).json();
+  const lesson = labs.find(l => l.type === "reading");
+  const who = await api.add(request, "Opener");
+  await page.addInitScript(id => localStorage.setItem("pyite-profile", id), who.id);
+  const labsDone = page.locator("#home .htile").filter({ hasText: "Labs done" }).locator(".tv");
+  await page.goto(`/#${lesson.id}`);
+  await expect(page.locator(".readfoot button.mark")).toBeVisible();
+  await expect.poll(async () => (await (await request.get(`/api/profiles/${who.id}`)).json()).labs?.[lesson.id]?.opened).toBeTruthy();
+  await page.locator("header h1").click();
+  await expect(labsDone).toHaveText(/^0 \//);
+  await expect(page.locator("#home .hcont")).toContainText("Continue:");
+  await expect(page.locator("#home .hcont")).toContainText(lesson.title);
+  await page.goto(`/#${lesson.id}`);
+  await page.locator(".readfoot button.mark").click();
+  await expect(page.locator(".readfoot")).toContainText("✓ Read");
+  await page.locator("header h1").click();
+  await expect(labsDone).toHaveText(/^1 \//);
+  await expect(page.locator("#home .hcont")).not.toContainText(lesson.title);
+  await api.remove(request, who.id);
+});

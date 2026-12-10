@@ -660,7 +660,7 @@ def role_host(n, lab):
               f"# servers directly (a stub zone) for {zone}\ncat > /etc/unbound/unbound.conf <<'CONF'\nserver:\n"
               "  interface: 0.0.0.0\n  interface: ::0\n  access-control: 0.0.0.0/0 allow\n  access-control: ::/0 allow\n"
               "  module-config: \"iterator\"\n  do-ip6: yes\n  username: \"\"\n  chroot: \"\"\n  use-syslog: no\n"
-              "  logfile: /var/log/unbound.log\n  verbosity: 1\n  cache-max-ttl: 60\n"
+              "  logfile: /var/log/unbound.log\n  verbosity: 1\n  log-queries: yes\n  cache-max-ttl: 60\n"
               f"stub-zone:\n  name: \"{zone}.\"\n{stubs}CONF\nunbound -c /etc/unbound/unbound.conf\n")
         node = QUIET
     elif app == "rpki":

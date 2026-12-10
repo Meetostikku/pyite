@@ -40,7 +40,7 @@ Configuring `neighbor 10.0.6.1 bfd` subscribes `bgpd` to `bfdd` (RFC 5882). Walk
 
 Because BFD is protocol-independent, a single BFD session on a link can protect BGP, Intermediate System to Intermediate System (IS-IS), and static routes at once without duplicating heartbeats. Keep one important limit in mind when tuning timers: aggressive software timers (such as `10 ms × 3`) on a busy CPU can miss three packets during a brief scheduling pause and trigger false flaps, which is why the safe minimum depends on where BFD runs (a software daemon sharing the CPU, or the line card's hardware), on CPU load, and on the minimum the vendor supports for that platform. FRR's software default is `300 ms × 3` (`900 ms`).
 
-In `show bfd peers brief` and `show bfd peer 10.0.6.1`, verify `status up`, `transmit-interval 300`, `receive-interval 300`, `detect-multiplier 3`, and diagnostic `ok` (which changes to `control-detection-time-expired` on a real failure), plus rising `control-packet-input` and `control-packet-output` counters proving heartbeats are flowing in both directions. You can also open **Capture** on `pe2–ce` with the **BFD** preset (`udp port 3784`) to see the live 24-byte control packets carrying `State: Up` and `Your Discriminator`. See `bgp-reading-mpbgp-and-convergence` for the full convergence toolkit.
+In `show bfd peers brief` and `show bfd peer 10.0.6.1`, verify `Status: up`, `Transmission interval: 300ms`, `Receive interval: 300ms`, `Detect-multiplier: 3`, and `Diagnostics: ok` (which changes to `control-detection-time-expired` on a real failure). `show bfd peer 10.0.6.1 counters` adds rising `Control packet input` and `Control packet output` counts, proof that heartbeats flow in both directions. You can also open **Capture** on `pe2–ce` with the **BFD** preset (`udp port 3784`) to see the live 24-byte control packets carrying `State: Up` and `Your Discriminator`. See `bgp-reading-mpbgp-and-convergence` for the full convergence toolkit.
 
 ## Before you start
 
@@ -140,7 +140,7 @@ ios-xe:
   cmd: |
     router bgp 65000
      neighbor 10.0.6.1 fall-over bfd
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/configuration/xe-16-9/irg-xe-16-9-book/irg-neighbor-options.html
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-neighbor-0.html
 ```
 
 Verify both BFD sessions reach `up` and inspect their negotiated intervals on `pe2` and `pe3`:
@@ -154,7 +154,7 @@ show bfd peer 10.0.6.1
 show bfd peers brief
 ```
 
-You should see `10.0.6.1` (`pe2`) and `10.0.7.1` (`pe3`) in status `up` with `receive-interval 300`, `transmit-interval 300`, and `detect-multiplier 3`. Click **▶ Live** on the **Show in action** card above (or open **Capture** on `pe2–ce` with the **BFD** preset) to watch real UDP 3784 packets ticking every 300 ms.
+You should see `10.0.6.1` (`pe2`) and `10.0.7.1` (`pe3`) in status `up`; `show bfd peer 10.0.6.1` shows `Receive interval: 300ms`, `Transmission interval: 300ms` and `Detect-multiplier: 3` for both the local and the remote timers. Click **▶ Live** on the **Show in action** card above (or open **Capture** on `pe2–ce` with the **BFD** preset) to watch real UDP 3784 packets ticking every 300 ms.
 
 ### What happened
 
@@ -200,7 +200,7 @@ What you see in the Capture is a UDP datagram (destination port `3784`, source p
 | Your Discriminator | 32 bits | `ce`'s My Discriminator, or `0` until `pe2` has heard from `ce` |
 | Desired Min TX Interval | 32 bits | `300000` (microseconds) |
 | Required Min RX Interval | 32 bits | `300000` |
-| Required Min Echo RX Interval | 32 bits | `0` unless echo mode is in use |
+| Required Min Echo RX Interval | 32 bits | `50000` (FRR's default echo receive interval, 50 ms, sent even with echo mode off; `0` would mean "I don't loop echo packets back") |
 
 The discriminators let one router run many sessions between the same two addresses and tell them apart. Once `Your Discriminator` is known, a receiver finds the session by that number alone (RFC 5880 §6.3).
 
@@ -227,7 +227,7 @@ So the two ends can detect at different speeds. On FRR, `show bfd peer` lists bo
 
 <details class="deeper"><summary>Going deeper: echo mode, multihop, link bundles and BFD that flaps</summary>
 
-**Echo mode** (RFC 5880 §6.4). A router sends packets addressed to itself to UDP port `3785`; the neighbor simply forwards them back without its BFD process looking at them. This tests the neighbor's forwarding path rather than its BFD software, and lets slow control packets carry only the session state. The neighbor says whether it will loop echo packets back through its Required Min Echo RX Interval field (`0` means no). FRR offers it as `echo-mode`.
+**Echo mode** (RFC 5880 §6.4). A router sends packets addressed to itself to UDP port `3785`; the neighbor simply forwards them back without its BFD process looking at them. This tests the neighbor's forwarding path rather than its BFD software, and lets slow control packets carry only the session state. The neighbor says whether it will loop echo packets back through its Required Min Echo RX Interval field (`0` means no). FRR offers it as `echo-mode`, and advertises its 50 ms echo receive interval in that field even on sessions where echo mode is off (as in this lab).
 
 **Multihop BFD** (RFC 5883, port `4784`) protects sessions between loopbacks, such as iBGP. The TTL-255 check can't be used there, because the packets cross routers, so authentication matters more.
 
@@ -265,3 +265,4 @@ labctl check bgp-convergence-bfd
 - [RFC 5883 §3, §5–6](https://www.rfc-editor.org/rfc/rfc5883) and [RFC 7130](https://www.rfc-editor.org/rfc/rfc7130): multihop BFD and BFD on link aggregation group members
 - [RFC 5881 §4–5](https://www.rfc-editor.org/rfc/rfc5881): UDP ports 3784/3785, source ports, TTL 255
 - [FRR BFD documentation](https://docs.frrouting.org/en/latest/bfd.html): `echo-mode` and timer defaults
+- Live output from this lab (Dec 2026, FRR 10.4): `show bfd peer 10.0.6.1` (and `counters`) on `pe2`, and BFD Control packets captured on `pe2:eth3`, whose last four bytes are `00 00 c3 50` (Required Min Echo RX Interval 50000 µs) with `Echo transmission interval: disabled`

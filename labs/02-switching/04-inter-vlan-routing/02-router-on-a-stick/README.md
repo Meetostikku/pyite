@@ -186,6 +186,25 @@ followed by `vlan 10, p 0` (and then `vlan 20, p 0`) shows the exact tag and Pri
 (PCP) on the wire; and `02:00:00:00:01:01` appears first as destination MAC (inbound on `eth1.10`)
 and then as source MAC (outbound on `eth1.20`).
 
+Here is the first frame's header as `r1` receives it, built from that `tcpdump` line:
+
+```figure
+type: header
+title: The tagged echo request arriving on r1's eth1 (VLAN 10)
+note: "802.1Q tag layout from IEEE 802.1Q §9; field masks as in Linux include/linux/if_vlan.h. Values from the tcpdump line above."
+fields:
+  - {name: Destination MAC, short: Dst MAC, bits: 48, value: "02:00:00:00:01:01", about: "r1, the Sales gateway"}
+  - {name: Source MAC, short: Src MAC, bits: 48, value: "02:00:00:00:00:11", about: "pc1"}
+  - {name: Tag Protocol Identifier, short: TPID, bits: 16, value: "0x8100", about: "\"an 802.1Q tag follows\", in the place where the EtherType normally sits"}
+  - {name: Priority Code Point, short: PCP, bits: 3, value: 0, about: "tcpdump's p 0"}
+  - {name: Drop Eligible Indicator, short: DEI, bits: 1, value: 0}
+  - {name: VLAN Identifier, short: VID, bits: 12, value: 10, highlight: true, about: "picks eth1.10"}
+  - {name: EtherType, bits: 16, value: "0x0800 (IPv4)", about: "the type of what follows the tag"}
+```
+
+The tag is the 4 bytes `81 00 00 0A`. PCP, the Drop Eligible Indicator (DEI) and the VID share the second pair of bytes, the Tag Control Information (TCI): Linux reads the VID with the mask `0x0fff` and the priority with `0xe000`, so VLAN 10 at priority 0 is TCI `0x000A`, and the frame coming back down tagged 20 carries `0x0014`. The tagged Ethernet header is 18 bytes instead of 14 (`VLAN_ETH_HLEN` in the kernel), which is where `length 102` comes from: 18 bytes of header and the same 84-byte IPv4 packet the untagged frame carried. The original EtherType isn't lost; it moves 4 bytes later, behind the tag. A receiver that doesn't understand tags sees EtherType `0x8100` and drops the frame, which is what `r1`'s plain eth1 did before Task 2.
+
+
 ### What happened
 
 The same echo request crossed the cable twice: in with tag 10, out with tag 20, from `r1`'s MAC to
@@ -319,7 +338,9 @@ labctl check switching-inter-vlan-routing-router-on-a-stick
 
 ## Reference
 
-- [IEEE 802.1Q-2022](https://standards.ieee.org/ieee/802.1Q/10323/): VLAN tags on a trunk
+- [IEEE 802.1Q-2022](https://standards.ieee.org/ieee/802.1Q/10323/): VLAN tags on a trunk, §9 the tag format
+- [Linux include/linux/if_vlan.h](https://github.com/torvalds/linux/blob/master/include/linux/if_vlan.h): `VLAN_HLEN` 4, `VLAN_ETH_HLEN` 18, TCI masks `VLAN_PRIO_MASK` `0xe000`, `VLAN_CFI_MASK` `0x1000`, `VLAN_VID_MASK` `0x0fff` (tag figure)
+- [Linux include/uapi/linux/if_ether.h](https://github.com/torvalds/linux/blob/master/include/uapi/linux/if_ether.h): `ETH_P_8021Q` `0x8100`, `ETH_P_IP` `0x0800` (tag figure)
 - [ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html): `type vlan id`, VLAN
   subinterfaces in Linux
 - [Nokia SR Linux: subinterfaces and VLAN encapsulation](https://documentation.nokia.com/srlinux/25-10/books/interfaces/subinterfaces.html):

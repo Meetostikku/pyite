@@ -75,6 +75,28 @@ tests:
     cmd: "tc qdisc add dev eth1 clsact 2>/dev/null; tc filter add dev eth1 egress pref 1 matchall action drop && tc filter add dev eth1 ingress pref 1 matchall action drop && echo 'r2:eth1 silent (link still up), watching failover...' && sleep 5; tc filter del dev eth1 egress pref 1 2>/dev/null; tc filter del dev eth1 ingress pref 1 2>/dev/null; echo 'r2:eth1 talking again'"
     description: r2 drops every packet on eth1 in both directions for 5 seconds while the link and r1's carrier stay up, as a hung neighbour or a switch in between would. Only BFD can notice. Run it while Steady ping h1 → h2 is running.
 
+  # The repair stack on the wire (#380). h1 → h2 rides BGP's 192.168.2.0/24, which usually moves straight to the
+  # post-convergence path; r3's loopback is an IS-IS route, so isisd's switchover puts it on the repair stack.
+  - name: "Ping h1 → r3 loopback (8 s, 20 a second)"
+    node: h1
+    cmd: ping -i 0.05 -c 160 10.255.0.3 | tail -2
+    description: h1 pings r3's loopback 10.255.0.3, an IS-IS route on r1, every 50 ms. Run it with the two r1 tests below and Silence r1–r2.
+  - name: "Count label stacks leaving r1 eth2 (10 s)"
+    node: r1
+    cmd: >-
+      timeout 10 tcpdump -nli eth2 mpls 2>/dev/null
+      | sed -nE 's/, tc [0-9]+//g; s/, ttl [0-9]+//g; s/.*(MPLS .*\)) IP ([0-9.]+) > ([0-9.]+).*/\1 \2 > \3/p'
+      | sort | uniq -c | sort -rn
+    description: Captures r1's south interface eth2 for 10 seconds and counts the packets by label stack, source and destination.
+  - name: "Watch r1's route to r3 loopback (12 s)"
+    node: r1
+    cmd: >-
+      end=$(($(cut -d. -f1 /proc/uptime)+12)); prev=;
+      while :; do u=$(cut -d' ' -f1 /proc/uptime); [ ${u%.*} -ge $end ] && break;
+      r=$(ip route show 10.255.0.3 | sed 's/ nhid [0-9]*//; s/ proto.*//');
+      [ "$r" != "$prev" ] && { echo "$u s  $r"; prev=$r; }; sleep 0.005; done
+    description: Reads r1's kernel route to 10.255.0.3 every 5 ms for 12 seconds and prints it each time it changes, with r1's uptime in seconds (10 ms steps). Sends no traffic.
+
 # the viewer's Experiments tab (D-13, docs/VISUALIZATION_PLAN.md §6b): measured failovers on r1–r2
 views:
   - runs:

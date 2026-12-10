@@ -103,10 +103,13 @@ explicitly at an earlier sequence number.
 
 - `tcpdump -S` prints **absolute** (not relative) TCP sequence (`seq`) and acknowledgement (`ack`)
   numbers; `ack` is the exact next sequence number `edge` expects from `cust`.
-- `show bgp neighbors <ip>` shows `BGP state`, `Last reset`, `Minimum incoming TTL 255`, and
-  `Peer Authentication Enabled` once MD5 is active.
-- `nstat -az` displays Linux kernel Simple Network Management Protocol (SNMP) / TCP counters (`TcpExtTCPMinTTLDrop` for GTSM drops,
-  `TcpExtTCPMD5NotFound` for missing MD5 signatures).
+- `show bgp neighbors <ip>` shows `BGP state`, `Last reset`, and `Peer Authentication Enabled`
+  once MD5 is active. On FRR 10.4.1 it doesn't show GTSM: the line `External BGP neighbor may be up
+  to 1 hops away.` reads the same with or without `ttl-security hops 1`, so check
+  `show running-config` for the `ttl-security` line instead.
+- `nstat -az` displays the absolute values of Linux kernel Simple Network Management Protocol (SNMP) / TCP counters (`TcpExtTCPMinTTLDrop` for GTSM drops,
+  `TcpExtTCPMD5NotFound` for missing MD5 signatures). They are cumulative, counted since the
+  `edge` container started, so read one before and after what you test and compare.
 - `received-routes` shows the pre-policy Adj-RIB-In (what the neighbour sent); `routes` shows the
   post-policy accepted routes.
 
@@ -194,9 +197,12 @@ junos:
 ```
 
 ```text
-  BGP state = Active
-  Last reset 00:00:02,  Peer closed the session (n/a)
+  BGP state = Idle
+  Last reset 00:00:00,  Peer closed the session (n/a)
 ```
+
+Right after the reset the state is `Idle`; a couple of seconds later `edge` is trying again and
+shows `Active`.
 
 ```show
 title: One forged packet ends the session
@@ -219,7 +225,8 @@ simulate:
 `edge` received a reset with the right addresses, ports and sequence number, and closed the
 connection, exactly as TCP is designed to. It never asked *where the packet came from*. The
 forged reset arrived on the wrong interface, from two hops away, and nothing checked. The session
-comes back on its own after a few seconds, but an attacker can repeat this all day.
+comes back on its own (in three runs on the lab it took 19 to 22 seconds), but an attacker can
+repeat this all day.
 
 ```show
 title: What edge checks on a reset, and what it doesn't
@@ -300,17 +307,25 @@ ios-xe:
   cmd: |
     router bgp 65001
      neighbor 10.0.1.1 ttl-security hops 1
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/configuration/xe-16-9/irg-xe-16-9-book/irg-neighbor-options.html
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-neighbor-0.html
 ```
 
-The session drops and stays down. Look at what `cust` sends:
+The session drops and stays down. Look at the connections `cust` opens itself, its SYN
+(Synchronise) segments. `cust` retries every 120 seconds (SR Linux's connect-retry timer), so
+this can take up to two minutes:
 
 ```bash on:edge
-timeout 70 tcpdump -c1 -nvi eth1 'tcp port 179 and src 10.0.1.1'
+timeout 130 tcpdump -c1 -nvi eth1 'src 10.0.1.1 and tcp port 179 and tcp[tcpflags] == tcp-syn'
+```
+
+```text
+IP (tos 0xc0, ttl 1, id 40116, offset 0, flags [DF], proto TCP (6), length 60)
+    10.0.1.1.43459 > 10.0.1.0.179: Flags [S], ...
 ```
 
 `ttl 1`. SR Linux sends eBGP packets with TTL 1, the classic default, and has no GTSM setting of
-its own. It can still play along: telling it the neighbor may be up to 255 hops away makes it
+its own. (Without the SYN filter you would mostly catch `cust`'s SYN-ACK replies to `edge`'s own
+attempts, `Flags [S.]` at `ttl 64`. Change 3 below explains those.) It can still play along: telling it the neighbor may be up to 255 hops away makes it
 send TTL 255.
 
 Now finish Task 1 on `cust` so it sends TTL 255 from the link address:
@@ -332,8 +347,9 @@ router bgp 65001
 end
 ```
 
-The session comes back within about two minutes (SR Linux's connect-retry timer). Check with
-`show bgp summary`.
+Check with `show bgp summary`. On the lab the session was back 4 seconds after `passive`.
+It can take up to SR Linux's connect-retry timer, 120 seconds, if `cust` has to wait for its
+next attempt.
 
 ### What happened, and why it took three changes
 
@@ -367,7 +383,14 @@ simulate:
 
 ### Run the attack again
 
-Repeat the capture and `rst-inject` from Part 1 with fresh numbers, then:
+The drop counter is cumulative, and it already counts the TTL 64 SYN-ACKs `edge` dropped during
+Task 1 (95 on our lab). Read it first:
+
+```bash on:edge
+nstat -az TcpExtTCPMinTTLDrop
+```
+
+Repeat the capture and `rst-inject` from Part 1 with fresh numbers, then read it again:
 
 ```bash on:edge
 nstat -az TcpExtTCPMinTTLDrop
@@ -472,7 +495,7 @@ ios-xe:
   cmd: |
     router bgp 65001
      neighbor 10.0.1.1 password nf-lab-md5-key
-  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/bgp-cr-book-m-n/neighbor_password.html
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-m1.html
 ```
 
 The session drops: only one side has the key. Watch the kernel reject `cust`'s unsigned packets:
@@ -482,8 +505,12 @@ nstat -az | grep MD5
 ```
 
 ```text
-TcpExtTCPMD5NotFound            34                 0.0
+TcpExtTCPMD5NotFound            20                 0.0
 ```
+
+The count is cumulative and keeps climbing while the keys differ: on the lab it read 7 five
+seconds after the `password` line and 20 about two minutes later, as `cust` kept retrying. Your
+number depends on when you look.
 
 Now give `cust` the key. On SR Linux it lives in a keychain:
 

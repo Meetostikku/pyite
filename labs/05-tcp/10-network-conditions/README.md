@@ -278,6 +278,11 @@ more than triple the 50 KB BDP — so the 10 Mbit/s WAN rate sets the pace. Noti
 `130.6 ms` because Reno pushed ~108 segments into `r1:eth2`'s 200-packet queue until `server`'s
 156 KB receive window stopped it from filling the rest of the queue.
 
+The Viewer's verdict says the same: "The path's speed and its queue set the pace". `client` spends
+most of its time with the whole window out (Linux counts that as `rwnd_limited`), but the window is
+about three times what the path holds, so the extra bytes only lengthen `r1`'s queue; the delivered
+rate, 9.2 Mbit/s in our run, is the link's.
+
 ```show
 title: What the baseline run shows
 text: Simulated, from the output above. Step through Reno on the clean 10 Mbit/s, 40 ms WAN.
@@ -375,10 +380,12 @@ upload from `client` (or temporarily shrink `server`'s `tcp_rmem` to 65,536 byte
 iperf3 -c 192.168.2.10 -t 8 -b 20M -w 32K | tail -4
 ```
 
-Select that connection in **Experiments** → **Results**. The verdict switches to **"The
+Select that connection in **Experiments** → **Results**. The verdict says **"The
 receiver's window holds this connection back"**, the bytes-in-flight line hits a flat ceiling at the
-receiver's window, and **Sent again** stays at zero. In `ss -tni` on `client`, `rwnd_limited` jumps
-above 80%.
+receiver's window, and **Sent again** stays at zero. In `ss -tni` on `client`, `rwnd_limited` climbs
+as the run goes on: about 10% after the first second, about 60% a few seconds in, in our runs.
+`sndbuf_limited` shows up too, because `-w` sets the send and receive socket buffers on both ends
+(iperf3(1)), so `client`'s own send buffer is small as well.
 
 **Task 1.** Raise `server`'s receive-buffer autotuning ceiling (`net.ipv4.tcp_rmem`) to at least
 `2097152` bytes (2 Megabytes (MB), 4× the 500 KB BDP of the 400 ms path) and ensure window scaling
@@ -433,7 +440,8 @@ to **8.05 Mbit/s**. The window is no longer the limit, so something else is, and
 says what: 274 segments. With a big window, Reno's slow start doubles `cwnd` past what the path
 holds and overflows the routers' 200-packet `netem` queue (see Implementation notes). At 200 ms the
 path needs ~345 packets in flight, more than that queue plus the wire can hold, so the drops repeat
-and the run reaches only **5.62 Mbit/s**. Fixing the window moved the bottleneck; it didn't remove
+and the run reaches only **5.62 Mbit/s**. These runs vary: in ours, the
+100 ms run after Task 1 gave 6.1 to 8.2 Mbit/s and the 200 ms run 5.0 to 5.6. Fixing the window moved the bottleneck; it didn't remove
 it. That is the general rule: every fix exposes the next limit, in the order `tcp-reading-performance`
 listed them.
 
@@ -584,7 +592,12 @@ times its variation. The drops come from the 200-packet queue, as in Part 2.
 events. With RACK off, it raised its duplicate-ACK threshold and the 450 retransmissions were almost
 all genuine queue drops: one D-SACK. With RACK on, retransmissions nearly doubled to 854, and 381
 D-SACKs say those extra segments had arrived already. **Data delivered** fell from 9.93 to
-7.69 Mbit/s. The reordering here (20 ms) is bigger than RACK's starting window (a quarter of the
+7.69 Mbit/s.
+
+Those were one pair of runs. Across five pairs of ours, RACK off sent 313 to 894 segments
+again with 1 to 6 D-SACKs and delivered 8.4 to 9.9 Mbit/s, while RACK on sent 498 to 854 again with
+238 to 384 D-SACKs. In four of the five pairs **Data delivered** fell with RACK on, to 6.9 to
+7.9 Mbit/s; in one it rose (8.44 to 9.06 Mbit/s), so run each setting more than once. The reordering here (20 ms) is bigger than RACK's starting window (a quarter of the
 ~40 ms lowest round trip), so RACK declared packets lost that were only late, and each mistake
 also cut `cwnd`.
 
@@ -757,16 +770,19 @@ click **Reset** on the lever strip.
 
 Every drop sent a red retransmission tick and an orange cluster of duplicate ACKs onto the time axis,
 carving a sawtooth into the bytes-in-flight chart. Under Reno at 40 ms RTT, **0.5% loss** cut the
-10 Mbit/s link to **5.47 Mbit/s** and **1% loss** cut it to **3.39 Mbit/s** — matching Mathis's
-`(MSS / RTT) × (1.22 / √p)` predictions (`5.0` and `3.5 Mbit/s`) almost to the decimal. Raising
-one-way delay to 100 ms (200 ms RTT) while keeping 1% loss collapsed throughput to **~1 Mbit/s**
-under both Reno and CUBIC (RFC 9438).
+10 Mbit/s link to **5.47 Mbit/s** and **1% loss** cut it to **3.39 Mbit/s**, close to Mathis's
+`(MSS / RTT) × (1.22 / √p)` predictions (`5.0` and `3.5 Mbit/s`). Runs vary: in ours, 0.5% loss gave
+5.2 to 6.3 Mbit/s and 1% gave 2.5 to 4.3. Raising one-way delay to 100 ms (200 ms RTT) while keeping
+1% loss collapsed throughput to **a few Mbit/s at most, often about 1**, under both Reno and CUBIC
+(RFC 9438).
 
-CUBIC did no better: run it a few times and you'll see both
-land anywhere from about 0.6 to 1.4 Mbit/s, around Mathis's 0.7 Mbit/s. CUBIC's gentler cut and
+CUBIC did not reliably do better: run it a few times and you'll see both spread widely. In sixteen
+8-second runs of ours, Reno delivered 0.4 to 3.2 Mbit/s and CUBIC 0.9 to 3.7, most runs of either
+between 1 and 2.6. Mathis's 0.7 Mbit/s describes the steady sawtooth; an 8-second run at 200 ms is
+only 40 round trips, so how early the first losses come moves each run a lot. CUBIC's gentler cut and
 faster regrowth pay off on long paths with *occasional* loss, where it has time to climb between
 drops. At 1% random loss a drop comes every ~100 segments, sooner than any loss-based algorithm can
-regrow, so roughly 90% of the 10 Mbit/s link stays unused whichever one you pick.
+regrow, so most of the 10 Mbit/s link stays unused whichever one you pick.
 
 <details class="deeper"><summary>Going deeper: where Mathis's 1.22 comes from, and why CUBIC acts like Reno here</summary>
 
@@ -808,7 +824,7 @@ simulate:
     tables: {"client: congestion window (segments)": {set: [[at the loss, "~30"]]}}
   - caption: Reno halves to about 15, CUBIC cuts to about 21; either way the next loss comes long before the window gets near 173.
     tables: {"client: congestion window (segments)": {set: [[after the cut, "15–21"]]}}
-  - caption: The window lives far below the BDP, so about 1 Mbit/s of 10 is delivered, close to Mathis's 0.7 Mbit/s. A gentler cut can't help when losses come this often.
+  - caption: The window lives far below the BDP, so only 1 to 2 Mbit/s of 10 is delivered in most runs, the same order as Mathis's 0.7 Mbit/s. A gentler cut can't help when losses come this often.
     ports: {r1:eth2: {text: "~90% unused", tone: bad}}
 ```
 
@@ -1115,6 +1131,7 @@ labctl check tcp-network-conditions
 - Mathis, Semke, Mahdavi, Ott (1997), *"The Macroscopic Behavior of the TCP Congestion Avoidance Algorithm"*, ACM SIGCOMM CCR 27(3) (Part 4)
 - Gettys & Nichols (2012), *"Bufferbloat: Dark Buffers in the Internet"*, Communications of the ACM 55(1) (Part 5)
 - [Linux kernel `ip-sysctl.rst`](https://www.kernel.org/doc/html/latest/networking/ip-sysctl.html): `tcp_rmem`, `tcp_window_scaling`, `tcp_recovery`, `tcp_congestion_control`, `tcp_ecn` (Parts 2–5)
+- [iperf3(1), `-w`](https://software.es.net/iperf/invoking.html): the value is sent to the server too, and on both sides sets the send and receive socket buffers (Part 2)
 - [`tc-netem(8)`](https://man7.org/linux/man-pages/man8/tc-netem.8.html): Linux network emulator delay, jitter, loss, rate and limit (Concepts, Parts 1–5)
 - [Linux `tcp.h` v6.8](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/tcp.h?h=v6.8): `__tcp_win_from_space()` and the measured `scaling_ratio`
 - [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_adv_win_scale` (obsolete since Linux 6.6), `tcp_rmem`
