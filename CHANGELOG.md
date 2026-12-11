@@ -9,7 +9,7 @@ the workbooks and the UI can still change between releases.
 
 Nothing yet.
 
-## [0.1.0] - 2026-12-22 (public beta)
+## [0.1.0] - 2026-12-11 (public beta)
 
 The first public release. PYITE works end to end: install it, pick a lab, run real router software in
 a VM on your own computer, watch the protocol on the wire, and check your work against the network.
@@ -79,7 +79,7 @@ SR Linux labs), plus one demo lab (`demo-triangle`). The counts come from the `l
   shortest-path tree, change a cost, fail a link) and a **BGP best-path waterfall** (step rule by rule,
   ask "what if this path had…").
 - Packet-header and encapsulation figures, **Check your understanding** questions that explain every
-  choice, glossary hovers (635 terms), **Going deeper** folds, and a **Reference** list of the RFCs and
+  choice, glossary hovers (642 terms), **Going deeper** folds, and a **Reference** list of the RFCs and
   vendor documents each lab relies on.
 
 #### The web UI

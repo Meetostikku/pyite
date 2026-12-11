@@ -1,6 +1,6 @@
 # PYITE 0.1.0: the first public beta
 
-*Tuesday, December 22, 2026*
+*Thursday, December 11, 2026*
 
 PYITE (**Protocols You Investigate Through Emulation**) is a free, open-source lab for learning how
 network protocols really work. Each lab builds a small network of real router software on your own
