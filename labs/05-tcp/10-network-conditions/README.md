@@ -1002,25 +1002,25 @@ flowchart TD
 **Predict:** Before opening the answers below, read each run's **Results** signature and name
 which condition (or combination) produced it:
 
-- **Run A:** **Data delivered** is flat at `2.6 Mbit/s` (on a 10 Mbit/s link); **Round trip** is a
-  steady `402 ms` with almost no shading; **Jitter** is `1 ms`; **Sent again** is `0`; the
-  bytes-in-flight line hits a flat ceiling right against the receiver's window line, and the verdict
+- **Run A:** iperf3's receiver got `2.5 Mbit/s` (on a 10 Mbit/s link); **Round trip** is a
+  steady `400 ms` with almost no shading; **Jitter** is under `1 ms`; **Sent again** is `0`; the
+  bytes-in-flight line hits a flat ceiling right against the receiver's window line (`152 KB`), and the verdict
   says *"The receiver's window holds this connection back"*.
-- **Run B:** **Data delivered** is `1.9 Mbit/s`; **Round trip** starts at `41 ms` and climbs to an
-  average of `720 ms` (lowest–highest shading spans `41–1,180 ms`); **Jitter** is low; **Sent
-  again** is tiny (a few segments near the peak); bytes in flight climbs above `200 KB` despite a
-  10 KB BDP.
-- **Run C:** **Data delivered** bounces erratically around `1.5 Mbit/s`; **Round trip** stays near
-  `204 ms`; **Jitter** is `2 ms`; **Sent again** is high with red and orange ticks scattered across
-  the whole 8 seconds; bytes in flight draws a jagged sawtooth well below the receiver's window.
+- **Run B:** **Data delivered** is `1.7 Mbit/s`; **Round trip** starts at `41 ms` and climbs
+  steadily past one second (`41 ms–1.07 s`); **Jitter** is low; **Sent again** is `0` or a few;
+  bytes in flight climbs above `200 KB` despite a 10 KB BDP.
+- **Run C:** **Data delivered** bounces erratically, `1.2` to `2.5 Mbit/s` over two runs; **Round
+  trip** stays near `200 ms` (`200–250 ms`); **Jitter** is `1` to `3 ms`; **Sent again** is `10` to
+  `20`, with red and orange ticks scattered across the run; bytes in flight draws a jagged sawtooth well below the receiver's window.
 
 <details class="deeper"><summary>Answers: which knob did each run?</summary>
 
 - **Run A — High latency + small receive window (Part 2):** 200 ms one-way delay (400 ms RTT) with
-  a ~130 KB receive window caps throughput at `130 KB / 0.4 s ≈ 2.6 Mbit/s` with zero
-  retransmissions.
+  the ~152 KB receive window that `server`'s 256 KB buffer cap offers holds throughput under
+  `152 KB / 0.4 s ≈ 3 Mbit/s`, with zero retransmissions; slow start brings the 8 s average to 2.5.
 - **Run B — Slow link behind a deep queue / bufferbloat (Part 5):** Rate dropped to 2 Mbit/s with
-  `limit 200`. TCP fills the 200-packet queue until RTT climbs from 41 ms to over a second.
+  `limit 200`. TCP fills the 200-packet queue until RTT climbs from 41 ms to over a second. That
+  needs Task 1's 2 MB buffer: with the starting 256 KB cap the window stopped the climb at 653 ms.
 - **Run C — High latency + packet loss (Part 4):** 100 ms one-way delay (200 ms RTT) combined with
   ~1% loss. Every drop cuts `cwnd` and creates the sawtooth; the 200 ms RTT slows recovery, matching
   Mathis's `(MSS / RTT) × (1.22 / √p)`.
@@ -1046,17 +1046,17 @@ simulate:
   - caption: Run A. Long delay and a small window. client sends one window and waits 400 ms each time; nothing is lost and the round trip is steady.
     send:
       - {path: [client, r1, r2, server], label: "one window per 400 ms", color: "#e8590c"}
-    tables: {"fingerprints": {set: [[A, "0", "steady 402 ms", "flat at the window"]]}}
+    tables: {"fingerprints": {set: [[A, "0", "steady 400 ms", "flat at the window"]]}}
   - caption: Run B. A slow link behind a deep queue. Data piles up in r1's queue; the round trip climbs far above the 41 ms floor, with almost nothing lost.
     send:
       - {path: [client, r1], label: queue fills, color: "#e8590c"}
     ports: {r1:eth2: {text: deep queue, tone: bad}}
-    tables: {"fingerprints": {set: [[B, a few, "41 → 1,180 ms", "200 KB, BDP 10 KB"]]}}
+    tables: {"fingerprints": {set: [[B, "0 or a few", "41 ms → 1.07 s", "200 KB, BDP 10 KB"]]}}
   - caption: Run C. Long delay with random loss. Drops all through the run cut the window again and again; the round trip stays near 204 ms.
     send:
       - {path: [client, r1], label: segment, color: "#c92a2a", drop: random loss}
     ports: {r1:eth2: null}
-    tables: {"fingerprints": {set: [[C, high, "steady 204 ms", jagged sawtooth]]}}
+    tables: {"fingerprints": {set: [[C, "10 to 20", "steady 200 ms", jagged sawtooth]]}}
 ```
 
 ```quiz

@@ -256,12 +256,14 @@ class _Conn:
         acked = [0] * n
         flight = [0] * n
         rwnd = [None] * n
+        seen = [False] * n  # a bin with any packet of this conversation
         rtts = [[] for _ in range(n)]
         lost, dups, samples = [], [], []
         sent = []           # (end, t, clean) of d's segments, in order
         high = last_ack = None
         for t, side, end, ack, win, ln, re, dup in ev:
             b = min(n - 1, int((t - t0) / step))
+            seen[b] = True
             if side == d:
                 if end is not None:
                     if re:
@@ -294,6 +296,8 @@ class _Conn:
         for k in range(1, n):          # the window stays what it was until the receiver says otherwise
             if rwnd[k] is None:
                 rwnd[k] = rwnd[k - 1]
+            if not seen[k]:            # and so does what is in flight: a quiet bin is the sender waiting for
+                flight[k] = flight[k - 1]   # ACKs a round trip away, not idle (#627: goodput read 2x too high)
         mbit = [round(a * 8 / step / 1e6, 3) for a in acked]
         busy = [k for k in range(n) if flight[k]]
         limited = [k for k in busy if rwnd[k] and flight[k] >= 0.9 * rwnd[k]]

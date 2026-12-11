@@ -323,7 +323,9 @@ fields:
   - {name: Total Path Attribute Length, bits: 16, value: 0, about: "Nothing announced, so no attributes and no NLRI"}
 ```
 
-16 + 2 + 1 + 2 + 19 + 2 = 42 bytes. A /24 costs 4 bytes in the list and a /32 costs 5, because BGP sends only as many address bytes as the prefix length needs. 50 ms later `spine2` sent `leaf1` a 28-byte `UPDATE` withdrawing `10.255.0.1/32`: `spine2` had learned `spine1`'s loopback only through the leaves, so with the leaks gone it has no route to it. Nothing in this lab needs spine-to-spine reachability, and `show bgp summary` on `spine2` now shows `2` received from each leaf.
+16 + 2 + 1 + 2 + 19 + 2 = 42 bytes. A /24 costs 4 bytes in the list and a /32 costs 5, because BGP sends only as many address bytes as the prefix length needs.
+
+What `spine2` sends back depends on whether `leaf2` still leaks. In one run we configured both leaves together, and 50 ms later `spine2` sent `leaf1` a 28-byte `UPDATE` withdrawing `10.255.0.1/32`: `spine2` had learned `spine1`'s loopback only through the leaves, so with the leaks gone it has no route to it. In a later run we configured `leaf2` about 20 s after `leaf1`. 50 ms after the 42-byte withdrawal, `spine2` instead sent `leaf1` a 57-byte `UPDATE` advertising `10.255.0.1/32` with `AS Path 65002 65102 65001`, the copy still leaking from `leaf2`. The 28-byte withdrawal came only once `leaf2`'s `export-local` was in place. Nothing in this lab needs spine-to-spine reachability, and `show bgp summary` on `spine2` now shows `2` received from each leaf.
 
 <details class="deeper"><summary>Going deeper: one route-map per direction, and why the withdrawals came at once</summary>
 

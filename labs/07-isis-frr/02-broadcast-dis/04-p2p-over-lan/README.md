@@ -279,14 +279,15 @@ On `r1`, the old `r1–r3` pseudonode is now a purged 27-byte header, and only t
 ```text
 IS-IS Level-2 link-state database:
 LSP ID                  PduLen  SeqNumber   Chksum  Holdtime  ATT/P/OL
-r1.00-00             *    119   0x00000006  0x0926    1164    0/0/0
-r1.91-00             *     27   0x00000003  0xf96d    (899)   0/0/0
-r1.93-00             *     27   0x00000001  0xef77   (1170)   0/0/0
-r2.00-00                   91   0x00000005  0x40e8     936    0/0/0
-r2.99-00                   62   0x00000001  0xd052     887    0/0/0
-r3.00-00                  119   0x00000006  0x76ad    1176    0/0/0
-    6 LSPs
+r1.00-00             *    119   0x00000004  0xbb0d    1172    0/0/0
+r1.03-00             *     27   0x00000001  0xe314   (1145)   0/0/0
+r2.00-00                   91   0x00000004  0xf0d0    1088    0/0/0
+r2.02-00                   62   0x00000001  0xdfda    1096    0/0/0
+r3.00-00                  119   0x00000004  0x2994    1173    0/0/0
+    5 LSPs
 ```
+
+The circuit IDs (`03`, `02`) are picked per run. If you came here from the earlier labs in this series, you may also see older purged pseudonode headers from those labs' DIS changes until their lifetime runs out.
 
 `r1` now reaches `r3` over two adjacencies of different kinds, and `show isis neighbor` shows both:
 

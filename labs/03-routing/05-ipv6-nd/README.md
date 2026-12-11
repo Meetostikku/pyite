@@ -422,7 +422,7 @@ simulate:
   - caption: Nothing confirms it, so r2 enters PROBE and sends a unicast Neighbor Solicitation (NS) to r1's address, with r1's MAC as the destination MAC. r1 answers, and the entry is REACHABLE again.
     send:
       - {from: r2, to: r1, label: "unicast NS", color: "#1c7ed6", pdu: {proto: ICMPv6 Neighbor Solicitation, Destination IP: "2001:db8:0:1::", Target: "2001:db8:0:1::", Hop Limit: "255"}, tag: [Destination IP]}
-      - {from: r1, to: r2, label: NA, color: "#2b8a3e", at: 0.8, pdu: {proto: ICMPv6 Neighbor Advertisement, Target: "2001:db8:0:1::", Flags: "S (solicited)"}, tag: [Flags]}
+      - {from: r1, to: r2, label: NA, color: "#2b8a3e", at: 0.8, pdu: {proto: ICMPv6 Neighbor Advertisement, Target: "2001:db8:0:1::", Flags: "R S O (router, solicited, override)"}, tag: [Flags]}
     tables: {"r2: ip -6 neigh entry for 2001:db8:0:1::": {set: [[REACHABLE, "probe answered"]]}}
 ```
 

@@ -376,6 +376,8 @@ show network-instance default protocols bgp routes evpn route-type 2 summary
 
 (Header and the copies from `spine2` cut.) Two Type 2 routes for one MAC, from both leaves, both with ESI all zeros, and MAC Mobility sequence numbers `5` and `6` a couple of minutes after Task 1: each is a move as RFC 7432 §15 defines it. `leaf3`'s MAC table follows the higher sequence, so the MAC points at `vtep:10.255.0.11` now and `10.255.0.12` a moment later, and its `Last Update` time keeps changing. In our run `Total Duplicate Macs` stayed `0`; how quickly a leaf declares a duplicate depends on its duplicate-detection settings. Sequence numbers and times are per run.
 
+Which link each frame takes is a hash of `h1`'s and `h2`'s addresses, so it changes with each deploy's MAC addresses. In another deploy the ARP request, `h1`'s ARP reply and all twenty echo requests of `ping -c20` left by `eth1`: `leaf3` held `h1`'s MAC from `leaf1` only, its `Seq` column read `-`, and nothing moved. If yours looks like that, the leaves still don't know about each other; you just haven't sent a frame the hash puts on `eth2`.
+
 ### What happened
 
 Because both leaves sent identical LACP System MACs (`00:00:00:00:01:01`), priorities and keys, `h1` placed both `eth1` and `eth2` into the same active aggregator. A different system MAC on one leaf was enough to split them. LACP only ever compares what the partner *says*; it cannot tell two switches from one.

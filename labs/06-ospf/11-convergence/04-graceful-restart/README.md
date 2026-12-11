@@ -240,7 +240,7 @@ exit
 end
 ```
 
-**Then send traffic through `r2`, and save its configuration.** If you did the previous lab, `r2` still has `max-metric router-lsa administrative`, so `h1`→`h2` goes south through `r3`. Remove it, then save: FRR's `watchfrr` starts the new `ospfd` from the saved configuration. In our first try we skipped `write memory`, and the new `ospfd` came back without the Task 1 lines (no `graceful-restart`, no `capability opaque`), so that restart wasn't graceful.
+**Then send traffic through `r2`, and save its configuration.** If you did the previous lab, `r2` still has `max-metric router-lsa administrative`, so `h1`→`h2` goes south through `r3`. Remove it, then save: FRR's `watchfrr` starts the new `ospfd` from the saved configuration. In our first try we skipped `write memory`, and the new `ospfd` came back without the Task 1 lines (no `graceful-restart`, no `capability opaque`), so that restart wasn't graceful. `write memory` may print `Error renaming /etc/frr/frr.conf to /etc/frr/frr.conf.sav: Resource busy` before `[OK]`: the lab mounts `frr.conf` into the container as a single file, so `vtysh` can't keep a backup copy, but it still writes the configuration (`Integrated configuration saved to /etc/frr/frr.conf`).
 
 ```on:r2
 configure terminal

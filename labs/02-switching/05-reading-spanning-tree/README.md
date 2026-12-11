@@ -165,8 +165,8 @@ Sender Port ID.**
 1. **Elect one Root Bridge.** At boot, every switch claims to be the root. Whenever a switch hears
    a BPDU with a lower Root Bridge ID than its own, it yields and adopts that root. Eventually
    every switch agrees on the single switch with the lowest Bridge ID. Because default priorities
-   tie at 32768, leaving defaults lets the switch with the lowest MAC address become root (frequently an older one) — often
-   an underpowered access switch in a wiring closet. Always set the core switch's priority to 4096
+   tie at 32768, leaving defaults lets the switch with the lowest MAC address become root. That is
+   frequently an older one, often an underpowered access switch in a wiring closet. Always set the core switch's priority to 4096
    and the backup core's to 8192.
 2. **Pick one Root Port per non-root switch.** Each non-root switch picks the single port that
    offers the lowest cumulative cost to the root (breaking ties by sender Bridge ID, then sender

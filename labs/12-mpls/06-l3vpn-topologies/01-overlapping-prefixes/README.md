@@ -302,6 +302,8 @@ Paths: (2 available, best #1)
       Remote label: 145
 ```
 
+If the `show` still lists `1 available`, `corp`'s export hadn't happened yet when it ran; run it again a second later. The VRF ids in brackets vary per run.
+
 One prefix with two paths: `corp`'s route now has the same 12-byte key as `cust-b`'s, so BGP treats
 them as two ways to reach one destination and picks a best. Only the best is advertised (RFC 4271
 §9.1.3), so `pe2` and `pe3` hear `cust-b`'s path and nothing of `corp`'s: `show bgp ipv4 vpn

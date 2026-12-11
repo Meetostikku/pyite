@@ -188,7 +188,7 @@ Test both paths in **Tests**: **Ping r3 → summarized prefix (172.16.1.1)** suc
 
 ### What happened
 
-`r2` flushed the three `/24` Type 3 LSAs (for a few seconds you can see them in other routers' databases at `Age 3600`, `MaxAge`, before they disappear) and originated one `172.16.0.0/22` Type 3 Summary-LSA (`Metric: 20`, the largest cost among its components), shrinking both Area 0 and Area 2 LSDBs. Without being asked, `ospfd` also installed the `/22` as an OSPF route pointing to `unreachable (blackhole)`. The real `/24`s still win by longest-prefix match, and anything else inside the `/22` is dropped at `r2` instead of looping.
+`r2` flushed the three `/24` Type 3 LSAs (for a while you can see them at `LS age: 3600`, `MaxAge`, before they disappear: in one run they were still listed, on `r2` and `r3`, about 45 seconds after the commit and gone some 20 seconds later) and originated one `172.16.0.0/22` Type 3 Summary-LSA (`Metric: 20`, the largest cost among its components), shrinking both Area 0 and Area 2 LSDBs. Without being asked, `ospfd` also installed the `/22` as an OSPF route pointing to `unreachable (blackhole)`. The real `/24`s still win by longest-prefix match, and anything else inside the `/22` is dropped at `r2` instead of looping.
 
 Step through the new summary and the two pings from the **Tests** panel:
 

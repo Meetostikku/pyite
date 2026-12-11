@@ -321,7 +321,7 @@ eth2  Out aa:c1:ab:4e:4f:ca ethertype IPv4 (0x0800), length 104: 192.168.10.10 >
 eth1  In  aa:c1:ab:cf:a6:34 ethertype IPv4 (0x0800), length 104: 192.168.10.20 > 192.168.10.10: ICMP echo reply, id 2714, seq 1, length 64
 ```
 
-(Timestamps and `bond0` copies cut.) Two problems in five lines. The second line is `h1`'s own ARP broadcast coming back in on `eth1`: `leaf2` flooded it into VNI 10010, `leaf1` received a copy and flooded it down its `bond1`, back to the host that sent it. And the replies arrive on `eth1` while the requests leave on `eth2`, so `leaf1` and `leaf2` both see `h1`'s MAC as a source and both advertise it. On `leaf3`:
+(Timestamps and `bond0` copies cut.) Two problems in five lines. The second line is `h1`'s own ARP broadcast coming back in on `eth1`: `leaf2` flooded it into VNI 10010, `leaf1` received a copy and flooded it down its `bond1`, back to the host that sent it. And the replies arrive on `eth1` while the requests leave on `eth2`, so `leaf1` and `leaf2` both see `h1`'s MAC as a source and both advertise it. Which slave a frame takes changes per run: in a later run the ARP request and first echo request left by `eth2` and the next ones by `eth1`, with the same result. On `leaf3`:
 
 ```on:leaf3
 show evpn mac vni 10010
@@ -334,7 +334,7 @@ aa:c1:ab:4e:4f:ca remote       10.255.0.11                          1/12
 aa:c1:ab:cf:a6:34 local        eth3                                 0/0
 ```
 
-`aa:c1:ab:4e:4f:ca` is `h1`'s bond MAC. `Seq #'s` is the local/remote MAC Mobility sequence (RFC 7432 §15): the remote one reached `12` within a minute of Task 1, one step per move between `10.255.0.11` and `10.255.0.12`. `show bgp l2vpn evpn route type macip` shows the same as `MM:` in the extended communities. `show evpn` on `leaf3` reads `Duplicate address detection: Disable` in this lab, so FRR keeps following the moves instead of freezing the MAC as RFC 7432 §15.1 describes. Your MACs and sequence numbers will differ.
+`aa:c1:ab:4e:4f:ca` is `h1`'s bond MAC. `Seq #'s` is the local/remote MAC Mobility sequence (RFC 7432 §15): the remote one reached `12` within a minute of Task 1, one step per move between `10.255.0.11` and `10.255.0.12`. `show bgp l2vpn evpn route type macip` shows the same as `MM:` in the extended communities. In a later run `show evpn` on every leaf read `Duplicate address detection: Enable` with `Detection max-moves 5, time 180`, and about a minute after the ping `leaf1` and `leaf2` both listed `h1`'s MAC under `show evpn mac vni 10010 duplicate`. On `leaf1`, `show evpn mac vni 10010 mac <h1's MAC>` read `Duplicate, detected at` and a time: the freeze RFC 7432 §15.1 describes. `leaf3`, which only ever sees remote copies, kept following the moves. Your MACs and sequence numbers will differ.
 
 ### What happened
 

@@ -471,8 +471,9 @@ GPU 0 to GPU 0 on `srv2` stays on Rail 0's leaf, as this lesson's rail design in
 `srv2`'s GPU 1 (Rail 1) climbs to a spine (`10.0.2.1`, `spine2`) and comes down through `leaf2`
 (`10.0.4.0`): two extra switch hops. The second trace sends one probe per hop (`-q 1`), 1.1 s
 apart (`-z 1.1`). In a plain run, with many probes in flight at once, several hops showed `*`:
-Linux rate-limits the Internet Control Message Protocol (ICMP) Destination Unreachable replies traceroute relies on, and `srv2` has
-`net.ipv4.icmp_ratelimit = 1000` (milliseconds) with Destination Unreachable in its `icmp_ratemask`. Here the probe went via `spine2`; another flow may hash to `spine1`, because `leaf1` holds
+Linux rate-limits the Internet Control Message Protocol (ICMP) replies traceroute relies on: Time Exceeded from
+each hop on the way and Destination Unreachable from the destination. Both are in the default
+`net.ipv4.icmp_ratemask` (6168), and `net.ipv4.icmp_ratelimit` is 1000 (milliseconds): the kernel defaults, which the lab nodes keep. Here the probe went via `spine2`; another flow may hash to `spine1`, because `leaf1` holds
 both:
 
 ```text

@@ -296,7 +296,7 @@ simulate:
 
 Even though `r1` arrived with `priority 100` — double `r2`'s `50` — `r2` stayed **DR** and `r1` took the open **BDR** slot because RFC 2328 §9.4 never preempts a live DR. Meanwhile, `r3` and `r4` (`priority 0`) became DROthers, reaching `Full` with both DR and BDR while stopping at `2-Way` with each other.
 
-**Try a quick "what if":** run `clear ip ospf interface eth1` on `r2`. Watch `r1` immediately promote from BDR to DR with zero 40-second delay, while `r2` rejoins as BDR (either DR/BDR order passes the lab checks). When we tried it, `r1`'s next Hello, within milliseconds of `r2`'s first Hello after the reset (40 ms after the command in one run, 2 ms after `r2`'s Hello in another), already named itself DR (`Designated Router 10.0.10.1`). `r2` came back as `Init/DROther` on `r4`, then `Full/Backup` a few seconds later (6–8 s in our runs: it waits for `r4`'s next Hello).
+**Try a quick "what if":** run `clear ip ospf interface eth1` on `r2`. Watch `r1` immediately promote from BDR to DR with zero 40-second delay, while `r2` rejoins as BDR (either DR/BDR order passes the lab checks). When we tried it, `r1`'s next Hello, within milliseconds of `r2`'s first Hello after the reset (40 ms after the command in one run, 2 ms after `r2`'s Hello in another), already named itself DR (`Designated Router 10.0.10.1`). `r2` came back as `Init/DROther` on `r4`, then `Full/Backup` a few seconds later (4–8 s in our runs: it waits for `r4`'s next Hello).
 
 > **Think about it:** Why does OSPF keep a BDR already `Full` with every router on the LAN instead of simply running a fresh election when the DR crashes?
 

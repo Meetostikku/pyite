@@ -266,7 +266,7 @@ choices:
 
 ## Part 2 — Measure the failover
 
-**Predict.** With both ends protected, how many of the 200 echo requests will go unanswered when you pull the cable? And when IS-IS has converged, will `r1`'s route for 192.168.2.0/24 still have two labels?
+**Predict.** With both ends protected, how many of the 400 echo requests will go unanswered when you pull the cable? And when IS-IS has converged, will `r1`'s route for 192.168.2.0/24 still have two labels?
 
 **Try it.** Run the probe again and take the `r1–r2` link down while it runs. Before you bring the link back up, look at `r1`'s route and a traceroute. A run while writing this lab, with `tcpdump -nl -i eth2 mpls` running on `r1` and on `r2`:
 
@@ -335,7 +335,7 @@ simulate:
 
 ### What happened
 
-Not a single echo request went unanswered: 400 sent, 400 received (an earlier run lost 1, a 50 ms gap). The 2.05-second outage from the first lab is gone, although the IS-IS timers are unchanged. Both ends switched to their pre-installed backups the moment they lost carrier, and the capture on `r1`'s `eth2` shows the repair packets with the stack predicted in the last lab: label 23 on top, label 26 with the Bottom of Stack bit `[S]` under it.
+Not a single echo request went unanswered: 400 sent, 400 received. Other runs lost 1, a 50 ms gap. In two of them a capture on `r1`'s `eth2` showed where it went: at the moment of the cut, that one echo request left `r1` with `r6`'s label `26` alone instead of the repair stack, `r6` switched it straight back with `r1`'s label `18`, and it bounced between the two (TTL 63, 62, 61 … 6) until it expired: a micro-loop of well under a millisecond. The 2.05-second outage from the first lab is gone, although the IS-IS timers are unchanged. Both ends switched to their pre-installed backups the moment they lost carrier, and the capture on `r1`'s `eth2` shows the repair packets with the stack predicted in the last lab: label 23 on top, label 26 with the Bottom of Stack bit `[S]` under it.
 
 By the time the route was read, about ten seconds after the cut, `r1`'s route was the post-convergence one: metric 60, via `r6`, a single label 26 (`r6`'s label for 192.168.2.0/24). The repair tunnel was only needed for the 2 seconds between the cut and SPF.
 

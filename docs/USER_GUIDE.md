@@ -789,7 +789,7 @@ ask for `sudo` themselves. You don't need it to learn, but it's handy for script
 | `labctl status` | show running labs (and which lab a series is at) |
 | `labctl start <lab>` | deploy a lab. `--solved` applies the solution too; `--at N` starts a series at lab N; `--exclusive` stops every other lab first |
 | `labctl next [series]` | move a running series on to its next lab, without a redeploy |
-| `labctl stop [lab]` | destroy a lab (`--all` for every one) |
+| `labctl stop <lab>` | destroy a lab (`labctl stop --all` for every one) |
 | `labctl reset <lab>` | redeploy a lab from its starting configs |
 | `labctl check <lab>` | run the lab's checks (`--wait N` retries failures for N seconds, `-v` for detail) |
 | `labctl solve <lab>` | apply the reference solution (`--task N` for one task's step) |

@@ -283,7 +283,7 @@ live:
  21             LDP   10.0.2.1  21
 ```
 
-Labels `16` and `21` were `10.0.3.0/31` and `192.168.2.0/24`; the LIB no longer has them, yet FRR 10.4's forwarding table kept them, and `clear mpls ldp neighbor` didn't remove them. `pe1` and `pe2` kept stale entries too; `p2`, configured last, didn't. They are harmless, since no neighbour was told those labels any more, but they show that the LIB and the LFIB are separate tables, and that "shrinks the LFIB" is a claim to check, not assume.
+Labels `16` and `21` were `10.0.3.0/31` and `192.168.2.0/24`; the LIB no longer has them, yet FRR 10.4's forwarding table kept them, and `clear mpls ldp neighbor` didn't remove them. Other routers can keep stale entries too, and which ones varies by run: in one run `pe1` and `pe2` kept some and `p2` didn't; in another, `p2` kept label `21` (`192.168.2.0/24`) and `pe2` kept none. They are harmless, since no neighbour was told those labels any more, but they show that the LIB and the LFIB are separate tables, and that "shrinks the LFIB" is a claim to check, not assume.
 
 **Task 2.** On `pe2`, add an outbound LDP advertisement filter using two standard ACLs — `LOOPBACKS` (`10.255.0.0/24`) and `LDP-PEERS` (`10.255.0.3/32`, matching `p2`) — so `pe2` advertises loopback labels only to `p2`:
 

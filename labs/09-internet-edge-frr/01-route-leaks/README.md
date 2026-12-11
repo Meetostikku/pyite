@@ -163,7 +163,7 @@ A **provider** carries everything for you. From these deals comes one rule: *rou
 provider or a peer may only be passed down to customers.* `bgp-policy-communities-valley-free-frr` called this valley-free routing.
 
 A **route leak** breaks that rule (Request for Comments (RFC) 7908). The origin is real and the path is real, so Route Origin Validation (ROV) from
-`inet-01` sees nothing wrong. The route has simply gone somewhere it was never meant to go.
+`inet-rpki-rov` sees nothing wrong. The route has simply gone somewhere it was never meant to go.
 
 ### A real one
 

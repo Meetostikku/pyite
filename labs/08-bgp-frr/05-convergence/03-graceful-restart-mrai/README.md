@@ -230,6 +230,8 @@ configuration, so without this the Task 1 lines are gone and the restart isn't g
 write memory
 ```
 
+It may print `Error renaming /etc/frr/frr.conf to /etc/frr/frr.conf.sav: Resource busy` before `[OK]`: the lab mounts `frr.conf` into the container as a single file, so `vtysh` can't keep a backup copy, but it still writes the configuration (`Integrated configuration saved to /etc/frr/frr.conf`).
+
 **Predict:** while `rr1`'s `bgpd` is down, what does `pe1` show for `192.168.2.0/24`, and does the
 route ever leave `pe1`'s kernel table?
 

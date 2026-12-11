@@ -228,6 +228,8 @@ The database changed in exactly the way the DR section above describes:
 | `r3` Network-LSA `0.0.103.181` | none | Attached Router `10.255.0.3`, `10.255.0.4`, Length 32 |
 | `r3` Intra-Area-Prefix-LSA `0.0.103.181` (references the Network-LSA) | none | `2001:db8:0:3::/64`, Metric 0, Length 44 |
 
+Both new LSAs take their Link State ID from `r3`'s Interface ID on `eth2`, which is an interface index, so yours will likely differ (`0.0.0.3` in another run).
+
 The new prefix LSA is 44 bytes: the 20-byte LSA header, 12 bytes naming the referenced LSA (prefix count, Referenced LS Type, Link State ID and Advertising Router), then 4 bytes of prefix length, options and metric and 8 bytes for the 64-bit prefix (RFC 5340 Appendix A.4.10). The DR sets the metric to 0, as §4.4.3.9 requires; the cost to reach the segment comes from the Router-LSA links to the Network-LSA. `r3`'s Router-LSA gained a transit link to `10.255.0.3/0.0.103.181`, the DR's Router ID and Interface ID. `h1` then pinged `h2` with no loss, and the traceroute went `2001:db8:1::1`, `2001:db8:0:1::1`, `2001:db8:0:2::1`, `2001:db8:0:3::4`, `2001:db8:2::10`.
 
 ### What happened

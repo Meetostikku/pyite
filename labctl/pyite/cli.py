@@ -215,7 +215,11 @@ def make_room(lab, others: set[str], choice: str | None = None) -> list[str]:
 
 
 def cmd_stop(a):
-    targets = [core.find_lab(core.unscoped(x)) for x in core.running_labs()] if a.all or not a.lab else [core.find_lab(a.lab)]
+    if a.lab is not None and not a.lab.strip():   # an unset shell variable is not "every lab" (#577)
+        raise LabError("empty lab id: name a lab, or run labctl stop --all to stop them all")
+    if not a.lab and not a.all:   # stopping every lab takes an explicit --all (#597)
+        raise LabError("name a lab to stop, or run labctl stop --all to stop every running lab")
+    targets = [core.find_lab(core.unscoped(x)) for x in core.running_labs()] if a.all else [core.find_lab(a.lab)]
     if not targets:
         print("no labs running")
     for lab in targets:
@@ -483,7 +487,7 @@ def build_parser():
     s.set_defaults(fn=cmd_start)
     s = sub.add_parser("next", help="move a running series on to its next lab (no redeploy)")
     s.add_argument("series", nargs="?"); s.set_defaults(fn=cmd_next)
-    s = sub.add_parser("stop", help="destroy a lab (default: all of this session's running labs)")
+    s = sub.add_parser("stop", help="destroy a lab (--all: every running lab of this session)")
     s.add_argument("lab", nargs="?"); s.add_argument("--all", action="store_true"); s.set_defaults(fn=cmd_stop)
     s = sub.add_parser("reset", help="redeploy a lab from its starting configs"); s.add_argument("lab"); s.set_defaults(fn=cmd_reset)
     s = sub.add_parser("status", help="show running labs"); s.set_defaults(fn=cmd_status)

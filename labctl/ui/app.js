@@ -1315,7 +1315,8 @@ function graphStyle() {
       {selector: "node.pkt", style: {"shape": "ellipse", "width": 11 * s, "height": 11 * s, "background-color": "data(color)",
         "border-width": 2, "border-color": css("--graph-bg"), "label": "data(label)", "font-size": 10 * s, "font-weight": 700,
         "color": "data(color)", "text-valign": "top", "text-margin-y": -3 * s, "text-background-color": css("--graph-bg"),
-        "text-background-opacity": 0.9, "text-background-padding": 1, "events": "no", "z-index": 99}},
+        "text-background-opacity": 0.9, "text-background-padding": 1, "events": "no", "z-index": 55}},   // under the chips (60, 70): a stream of frames slides beneath them (#548)
+      {selector: "node.pkt.underport", style: {"background-opacity": 0.15, "border-opacity": 0.15}},   // over a port name, which an edge label can't be drawn above (#548)
       ...(typeof simGraphStyle === "function" ? simGraphStyle(s) : []),   // step animations (sim.js)
   ];
 }
@@ -1850,7 +1851,7 @@ function placeAll() {
 }
 // A moving frame's label (above its dot) and its tag (pdu.js, under the dot): each keeps its usual place
 // while that covers nothing, else moves around the dot (further out, to the other side, or beside it);
-// where nothing is clear (a crowded node) it fades, so the names under it stay readable (#135).
+// where nothing is clear (a crowded node) it hides, so the names under it stay readable (#135, #548).
 // The spot is planned once per hop (PLACE.plan over points along the hop, #308): re-choosing it on every
 // animation frame made the label and tag jump from side to side as the dot passed chips and captions. A
 // part moves mid-hop at most once, and then glides; it glides to the next hop's spot as well. The hop is
@@ -1879,7 +1880,8 @@ function outsideBoxes() {
   return [{x1: -F, y1: -F, x2: e.x1, y2: F}, {x1: e.x2, y1: -F, x2: F, y2: F}, {x1: -F, y1: -F, x2: F, y2: e.y1}, {x1: -F, y1: e.y2, x2: F, y2: F}];
 }
 function planHop(m, a, b) {
-  const samples = PLACE.samplesOf(a, b, 4 * S()), hard = [...LBL.taken.hard, ...outsideBoxes()];
+  // port names count as taken here (#548): a frame's label or tag sitting on eth1 reads as the port's name
+  const samples = PLACE.samplesOf(a, b, 4 * S()), hard = [...LBL.taken.hard, ...LBL.taken.soft, ...outsideBoxes()];
   m.plans = [];
   m.parts.forEach(pt => {
     const prev = m.plans.map((pl, j) => [pl, m.parts[j]]);
@@ -1887,7 +1889,7 @@ function planHop(m, a, b) {
       const o = pl.spots[k < pl.at ? 0 : 1];
       return PLACE.box(s.x + o.dx + q.cx, s.y + o.dy + q.cy, q.w, q.h);
     })}));
-    m.plans.push(PLACE.plan(smp, pt.offs, pt.w, pt.h, hard, {cx: pt.cx, cy: pt.cy, pad: 1, soft: LBL.taken.soft}));
+    m.plans.push(PLACE.plan(smp, pt.offs, pt.w, pt.h, hard, {cx: pt.cx, cy: pt.cy, pad: 1}));
   });
 }
 function placeMoving(dot) {
@@ -1896,6 +1898,8 @@ function placeMoving(dot) {
   const hop = dot.scratch("_hop") || m.still || (m.still = {a: {...p}, b: {...p}});   // no hop given: plan where it is
   if (m.hop !== hop) { m.hop = hop; planHop(m, hop.a, hop.b); }
   const along = PLACE.progress(hop.a, hop.b, p);
+  const bb = dot.boundingBox({includeLabels: false}), body = {x1: bb.x1, y1: bb.y1, x2: bb.x2, y2: bb.y2}, under = LBL.taken.soft.some(t => PLACE.hit(body, t));
+  if (under !== dot.hasClass("underport")) dot.toggleClass("underport", under);
   m.parts.forEach((pt, i) => {
     if (pt.el.removed() || !m.plans[i]) return;
     const {o: want, clear} = PLACE.planAt(m.plans[i], along);
@@ -1903,7 +1907,7 @@ function placeMoving(dot) {
     const o = PLACE.glide(pt.from, pt.to, now - pt.t0);
     if (!pt.at || o.dx !== pt.at.dx || o.dy !== pt.at.dy) pt.el.style({"text-margin-x": o.dx, "text-margin-y": pt.my0 + o.dy});
     pt.at = o;
-    const fade = clear ? 1 : 0.3;
+    const fade = clear ? 1 : 0;   // nowhere clear: hidden, not dimmed (#548: a dimmed label read as a stray chip text); the card's table keeps it
     if (pt.fade !== fade) { pt.fade = fade; pt.el.style({"text-opacity": fade, "text-background-opacity": 0.9 * fade, "text-border-opacity": 0.9 * fade}); }
   });
 }

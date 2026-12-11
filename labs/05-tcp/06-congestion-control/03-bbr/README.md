@@ -162,12 +162,12 @@ tables:
     columns: [queue, client1 Reno, client2 BBR]
     rows: []
 simulate:
-  - caption: Deep queue, 100 packets, about three BDPs. Reno grows until the queue overflows, filling it; BBR's inflight cap of 2 × BDP keeps it from claiming more.
+  - caption: Deep queue, 100 packets, about three BDPs. Reno grows until the queue overflows, filling it; BBR's inflight cap of 2 × BDP limits what it claims. The split varies from run to run.
     send:
       - {path: [client1, r1, r2, server], label: Reno fills queue, color: "#e8590c"}
       - {path: [client2, r1, r2, server], label: BBR capped, color: "#1c7ed6", at: 0.3}
     ports: {r1:eth2: {text: limit 100 · full, tone: warn}}
-    tables: {"r1 queue and shares": {set: [["100 packets", about half, about half]]}}
+    tables: {"r1 queue and shares": {set: [["100 packets", "2.2–5.4 Mbit/s", "4.0–7.1 Mbit/s"]]}}
   - caption: Shallow queue, 15 packets, less than half a BDP. It overflows constantly, so r1 drops packets from both flows all the time.
     send:
       - {path: [client1, r1], label: Reno, color: "#e8590c", drop: queue full}
@@ -331,8 +331,9 @@ client1 (Reno):  5.20 Mbits/sec   receiver
 client2 (BBR):   4.23 Mbits/sec   receiver
 ```
 
-Roughly even, with Reno slightly ahead. Another run of this lab gave 5.42 and 4.03; the split
-changes a little every time. To see why, look at both senders and at `r1`'s queue halfway through
+In that run Reno came out slightly ahead, and another gave 5.42 and 4.03, but the split swings a lot
+from run to run: four later runs gave Reno 2.22 to 4.92 Mbit/s and BBR 4.50 to 7.14, with BBR ahead
+in three of them. To see why, look at both senders and at `r1`'s queue halfway through
 (seven seconds into the 15-second run):
 
 ```bash on:r1
@@ -359,7 +360,9 @@ Each sender gets roughly what is in flight divided by the round trip. Reno: 54 s
 bytes × 8 ÷ 0.1157 s ≈ 5.4 Mbit/s. BBR: 46 × 1,448 × 8 ÷ 0.1164 s ≈ 4.6 Mbit/s. BBR's `bw` already
 says `4.70` Mbit/s, its measured share, and its window is held near `cwnd_gain` × `bw` × `mrtt`, a
 cap built on the 42.9 ms empty-path RTT it remembers, not the 116 ms it actually sees. It never
-pushes the queue to find more, so it settles just below Reno. Your numbers will differ a little.
+pushes the queue to find more, so in this run it settled just below Reno. In a run where BBR came out
+ahead, `ss` halfway through showed BBR with `bw:8783344bps` and `cwnd:74` at a 64 ms round trip, and
+Reno with `cwnd:15` at 134 ms: BBR's estimate, and so its cap, had started higher. Your numbers will differ.
 Now try a shallow queue.
 
 ### What if: a shallow queue
@@ -458,7 +461,7 @@ choices:
 ```
 
 ```quiz
-question: "With the deep 100-packet queue, why did BBR get slightly less than Reno?"
+question: "In the run shown with the deep 100-packet queue, why did BBR get slightly less than Reno?"
 choices:
   - text: "Reno fills the deep queue, and BBR's 2 × BDP inflight cap stops it from claiming more"
     correct: true

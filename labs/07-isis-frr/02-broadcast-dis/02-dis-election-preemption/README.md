@@ -278,19 +278,19 @@ fields:
 
 **Why the router LSPs took 13 s.** Every DIS change makes FRR schedule a rebuild of the router LSP, but never sooner than `lsp-gen-interval` (30 s by default) after the last build. The lab had only just converged, so the last builds were recent and the new LSPs waited. A repeat run with `debug isis lsp-sched` on `r1` printed both cases: `Scheduling for execution in 99 ms due to the instability timer` for the first change after a quiet spell, then `Scheduling in 30000 ms to match configured lsp_gen_interval` for a second change straight after it. Until the rebuilds, the routers' LSPs still pointed TLV 22 at the purged `r1.b3` pseudonode.
 
-After the handover, `show isis database` on `r3`:
+After the handover, `show isis database` on `r1` (another run, where the circuit IDs were `0x02` and `0x03`):
 
 ```text
 LSP ID                  PduLen  SeqNumber   Chksum  Holdtime  ATT/P/OL
-r1.00-00                  119   0x00000003  0xf177    1172    0/0/0
-r1.b3-00                   27   0x00000002  0x0d39     (49)   0/0/0
-r1.b4-00                   51   0x00000001  0xbb5a    1125    0/0/0
-r2.00-00                   91   0x00000003  0x5fb5    1154    0/0/0
-r2.af-00                   62   0x00000001  0x36d6    1167    0/0/0
-r3.00-00             *    119   0x00000003  0x3c20    1167    0/0/0
+r1.00-00             *    119   0x00000006  0xe1e1    1177    0/0/0
+r2.00-00                   91   0x00000006  0xecd2    1187    0/0/0
+r2.02-00                   62   0x00000002  0xdddb    1175    0/0/0
+r3.00-00                  119   0x00000006  0xc6ef    1144    0/0/0
+r3.02-00                   27   0x00000004  0xd41f     (38)   0/0/0
+r3.03-00                   51   0x00000001  0x7154    1015    0/0/0
 ```
 
-On `r1` the same purged entry showed `(1189)`: the router that purged its own LSP keeps it for the full lifetime, the others for 60 s.
+On `r3`, the old DIS, the same purged entry showed `(1180)`: the router that purged its own LSP keeps it for the full lifetime, the others for 60 s.
 
 ### What happened
 

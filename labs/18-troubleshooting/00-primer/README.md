@@ -525,7 +525,9 @@ simulate:
       - {from: dhcp, to: off2, label: "lease: new address", color: "#2b8a3e"}
       - {path: [off2, gw, dns], label: "name?", color: "#1c7ed6", at: 0.6}
     ports: {off2:gw: {text: "by name ✓", tone: ok}}
-  - caption: "Check 2, something that worked before still works: office 1 still resolves names as it did."
+  - caption: "Check 2, the evidence that pointed at the cause: the renewed lease names the name server's new address, not the old one."
+    ports: {dhcp:off2: {text: "new address ✓", tone: ok}}
+  - caption: "Check 3, something that worked before still works: office 1 still resolves names as it did."
     send: [{path: [off1, gw, dns], label: "name?", color: "#1c7ed6"}]
     ports: {off1:gw: {text: "still ✓", tone: ok}}
     tables: {"change record": {set: [[verified, "symptom gone, office 1 fine"]]}}

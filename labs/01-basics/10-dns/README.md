@@ -703,7 +703,9 @@ www.pyite.lab.  300  IN  A  10.0.0.80
 www.pyite.lab.  296  IN  A  10.0.0.80
 ```
 
-The second answer came from the resolver's **cache**, and its TTL is counting down. Until it
+The second answer came from the resolver's **cache**, and its TTL is counting down. If you looked
+up `www.pyite.lab` in the last five minutes (Part 3 did), the first answer comes from the cache too
+and starts below 300: in our walk it read `290`, then `284`. Until it
 reaches zero, the resolver won't ask `ns1` again. That's what makes DNS fast, and it's also why a
 changed record can take up to its TTL to reach everyone. Before moving a server, engineers lower
 the TTL a day ahead.

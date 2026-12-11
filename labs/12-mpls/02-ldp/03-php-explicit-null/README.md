@@ -303,7 +303,7 @@ exit
 end
 ```
 
-On `p1`, the two entries that pointed at `pe1` (`10.0.1.0`) change from `implicit-null` to `IPv4 Explicit Null`; the entries towards `p2` keep their labels:
+On `p1`, the two entries that pointed at `pe1` (`10.0.1.0`) change from `implicit-null` to `IPv4 Explicit Null`; the entries towards `p2` keep their labels. The label numbers are from one run; in another run `pe1`'s LAN took label `20` instead of `19`:
 
 ```text
  17             LDP   10.0.1.0  IPv4 Explicit Null

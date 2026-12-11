@@ -289,8 +289,8 @@ tables:
   "sw2: bond0 members":
     columns: [member, partner, state]
     rows:
-      - [eth1, "none heard", "not in use"]
-      - [eth2, "none heard", "in use alone"]
+      - [eth1, "none heard", "in use alone"]
+      - [eth2, "none heard", "not in use"]
 simulate:
   - caption: sw1 sends LACP messages on both of its members, each saying who sw1 is (system priority and MAC) and which bundle (key) the port belongs to.
     send:

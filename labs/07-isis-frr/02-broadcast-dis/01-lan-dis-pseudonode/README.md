@@ -187,7 +187,7 @@ Look at `r3`'s starting LSDB before touching `r2`:
 show isis database detail
 ```
 
-Even with only `r1` and `r3` running IS-IS, you see **two** pseudonode LSPs, one for `10.0.10.0/24` and one for `10.0.2.0/31`, because both links are currently `broadcast`. Both are named after the router that won DIS on that link, plus a circuit ID byte. On the sw1 LAN that is always `r3`: its starting configuration gives it `isis priority 80 level-2` on `eth1`, above `r1`'s default `64`. On the `r1–r3` cable both are at `64`, so the higher MAC address wins (`r1` in this run). Each lists `r1` and `r3` at `Metric: 0`:
+Even with only `r1` and `r3` running IS-IS, you see **two** pseudonode LSPs, one for `10.0.10.0/24` and one for `10.0.2.0/31`, because both links are currently `broadcast`. Both are named after the router that won DIS on that link, plus a circuit ID byte. On the sw1 LAN that is always `r3`: its starting configuration gives it `isis priority 80 level-2` on `eth1`, above `r1`'s default `64`. On the `r1–r3` cable both are at `64`, so the higher MAC address wins (`r1` in this run). Each lists `r1` and `r3` at `Metric: 0`. The circuit ID byte is chosen per run, so your pseudonode LSPs may be named differently (another run had `r1.03-00` and `r3.02-00`):
 
 ```text
 r1.38-00                   51   0x00000001  0x236f    1116    0/0/0

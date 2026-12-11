@@ -225,6 +225,9 @@ is_in, 1 source(s)]`: "my current state for this group is `INCLUDE` this one sou
 group in `INCL` mode with one source, and every router from `r3` to `r1` has a single (S,G) entry
 and no (\*,G). The first packet took the shortest path; there was no tree to switch from.
 
+`h1` only reports when `r3` queries, and `r3` queries every 125 s here (see the fold below), so the
+test captures for 140 s: long enough to catch one query and `h1`'s answer to it.
+
 That capture line is one **group record** of an IGMPv3 Membership Report. `h1` sends the report to
 `224.0.0.22`, the address every IGMPv3 router listens on, with an IP Time to Live (TTL) of 1 and
 the Router Alert option, so it never leaves the LAN (RFC 3376 §4). The report itself is a short

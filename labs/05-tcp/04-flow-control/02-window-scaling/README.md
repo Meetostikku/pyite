@@ -269,8 +269,8 @@ ss -tni dst 192.168.2.10:5201; wait
 cubic wscale:2,7 ... cwnd:110 ... rwnd_limited:2173ms(83.9%) ... snd_wnd:77672
 ```
 
-Those are one run's numbers; across our runs the sender line read 6.46–6.82 Mbit/s, `snd_wnd`
-77,420–77,672, `cwnd` 108–110 and `rwnd_limited` 84–89%. The handshake now looks like this:
+Those are one run's numbers; across our runs the sender line read 6.46–6.99 Mbit/s, `snd_wnd`
+77,420–77,672, `cwnd` 108–110 and `rwnd_limited` 84–91%. The handshake now looks like this:
 
 ```text
 192.168.2.10.5201 > 192.168.1.10.36962: Flags [S.], ... win 31856, options [mss 1460,sackOK,TS val ... ecr ...,nop,wscale 2]

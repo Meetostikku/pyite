@@ -244,17 +244,19 @@ Area core:
   Level-2:
     SPF delay status: Not scheduled
     Using draft-ietf-rtgwg-backoff-algo-04
-    Current state:     LONG_WAIT
+    Current state:     QUIET
     Init timer:        50 msec
     Short timer:       200 msec
     Long timer:        5000 msec
     Holddown timer:    10000 msec
-                       Still runs for 6644 msec
+                       Inactive
     TimeToLearn timer: 500 msec
                        Inactive
+    First event:       (never)
+    Last event:        (never)
 ```
 
-`draft-ietf-rtgwg-backoff-algo` is the Internet-Draft that became RFC 8405; FRR still names it. The state is already `LONG_WAIT` because applying Task 1 on four routers changed LSPs, and those were events. Wait ten seconds and it reads `QUIET` with both timers `Inactive`. Before Task 1 the same command printed `Using legacy backoff algo`.
+`draft-ietf-rtgwg-backoff-algo` is the Internet-Draft that became RFC 8405; FRR still names it. The state is `QUIET` with no events yet: Task 1 changed timers, not the contents of any LSP, so nothing has asked for an SPF run since the new algorithm took over. If something did change an LSP in the last ten seconds, you catch it in `LONG_WAIT` with the holddown still running, and ten quiet seconds later it is back to `QUIET`. Before Task 1 the same command printed `Using legacy backoff algo`.
 
 **Watch it react.** Fail the `r3`–`r4` link and bring it back, reading `r4`'s state machine as you go. Right-click the link for **Take link down (pull the cable)**, or from a terminal:
 

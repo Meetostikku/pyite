@@ -137,7 +137,7 @@ the design. It takes five kinds of input:
 a weight, adds them into a confidence level, and grants access if the score is above the
 resource's threshold; below it, the request is denied *or given less*, for example read but not
 write. A worked example with made-up weights: multi-factor sign-in worth 40 points, managed device 30, patched within
-a week 20, usual country 10, threshold for the personnel application 80. Alice from her laptop at home scores 100. The same
+a week 20, usual country 10, threshold for the personnel application 75. Alice from her laptop at home scores 100. The same
 sign-in from an unpatched laptop scores 80 and still passes; from an unmanaged one, 70, and she gets
 read-only access instead. A checklist would simply have refused the unmanaged laptop.
 
@@ -418,7 +418,7 @@ would have stayed connected until her next login.
 
    </details>
 
-3. A score-based trust algorithm gives a request 70 points against a threshold of 80. What can the
+3. A score-based trust algorithm gives a request 70 points against a threshold of 75. What can the
    policy engine do besides deny it?
 
    <details class="deeper"><summary>Answer</summary>

@@ -188,7 +188,7 @@ tcpdump -ni eth1 -vv "mpls and udp port 646"
 
 (Shortened.) Read it from the top:
 
-- **`MPLS (label 22 …)`, captured on `eth1`.** The Hello is an ordinary IP packet to `r4`'s loopback, so it follows `r1`'s ordinary route to 10.255.0.4. That route has two equal next hops (`r4` is 30 away both ways round the ring; `ip route show 10.255.0.4` on `r1` lists `via 10.0.6.0 dev eth2` and `via 10.0.1.1 dev eth1`), and the kernel's hash put this flow on `eth1`, the very link the tunnel is meant to protect. Label 22 is `r2`'s LDP label for 10.255.0.4/32 in this run. A plain `udp port 646` filter misses these packets: the label sits in front of the IP header, which is why the filter starts with `mpls`.
+- **`MPLS (label 22 …)`, captured on `eth1`.** The Hello is an ordinary IP packet to `r4`'s loopback, so it follows `r1`'s ordinary route to 10.255.0.4. That route has two equal next hops (`r4` is 30 away both ways round the ring; `ip route show 10.255.0.4` on `r1` lists `via 10.0.6.0 dev eth2` and `via 10.0.1.1 dev eth1`), and the kernel's hash put this flow on `eth1`, the very link the tunnel is meant to protect. Label 22 is `r2`'s LDP label for 10.255.0.4/32 in this run. The hash can as well pick `eth2`: in another run the Hellos left on `eth2` with `r6`'s label 23 and `eth1` showed none, so if your capture on `eth1` stays empty, run it on `eth2`. A plain `udp port 646` filter misses these packets: the label sits in front of the IP header, which is why the filter starts with `mpls`.
 - **`Hold Time: 45s`** and the two flags **Targeted Hello** and **Request for targeted Hellos**: the T and R bits described above.
 - **5 seconds apart** (`18:13:33.96`, `18:13:38.98`): a third of the hold time or less, as RFC 5036 recommends.
 

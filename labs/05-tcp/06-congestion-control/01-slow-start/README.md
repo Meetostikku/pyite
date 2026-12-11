@@ -200,14 +200,15 @@ A sample run (yours will differ a little):
 
 Reading the `cwnd-log` trace step by step:
 
-- `0.2 s`: `cwnd = 10`, `ssthresh = -` (still in slow start). The first `rtt_ms` sample sits above
-  the 40 ms base RTT (47 to 91 ms in our runs).
+- `0.2 s`: `cwnd = 10`, `ssthresh = -` (still in slow start; in other runs the first sample already
+  read `20`, one round trip further on). The first `rtt_ms` sample sits at or above the 40 ms base
+  RTT (40 to 91 ms in our runs).
 - `0.4 s`: in about five round trips, slow start grew `cwnd` from 10 to 87. The path's BDP is only
   **~35 segments** (`10 Mbit/s × 0.04 s ÷ 1,448 bytes`), so the extra segments queued at `r1` and
   the RTT rose. CUBIC's **HyStart** detected that and set `ssthresh = 88`, leaving slow start
   *before* any packet dropped. Where HyStart fires depends on the timing of the ACKs, so it moves
   from run to run: `ssthresh` was 88 in about half of our 16 runs, and anywhere from 28 to 167 in
-  the rest.
+  the rest (38 in four runs in a row on another day).
 - `0.7 s – 1.3 s`: now in congestion avoidance, `cwnd` climbed much more slowly, from 96 to 123
   (a peak of 114 to 123 in our runs), while `r1`'s 100-packet queue filled (`rtt_ms` reached
   141 ms).

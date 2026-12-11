@@ -39,7 +39,7 @@ simplifies: Detection is instant (the interface goes down); acknowledgments and 
 simulate:
   - caption: The r1–r2 link goes down. r1 knows within milliseconds, and its Router-LSA should now drop the r2 link.
     links: {r1:e1-2: down}
-  - caption: "r1 originates the changed Router-LSA at once: in our captures it left about 125 ms after the pull, with these defaults and with Task 1's alike. lsa-initial-wait (5000 ms by default) is the hold before r1 may originate the next change, so a link that comes back soon after waits seconds to be advertised."
+  - caption: "r1 originates the changed Router-LSA at once: in our captures it left about 110–135 ms after the pull, with these defaults and with Task 1's alike. lsa-initial-wait (5000 ms by default) is the hold before r1 may originate the next change, so a link that comes back soon after waits seconds to be advertised."
     send:
       - {from: r1, to: r3, label: "LSU · r1 Router-LSA", color: "#1c7ed6", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.1, LSA: Router-LSA 10.255.0.1, Removed: r2 link}, tag: [Removed]}
     ports: {r1:e1-2: {text: LSA sent, tone: ok}}
@@ -116,7 +116,7 @@ spf-wait     { spf-max-wait 10000 spf-initial-wait 1000  spf-second-wait 1000 }
 lsa-arrival 1000
 ```
 
-SR Linux waits **1,000 ms** before running SPF. It sends the first changed LSA at once (about 125 ms after a cable pull in our captures), but holds the *next* change to the same LSA until **5,000 ms** after it (`lsa-initial-wait`, the role of RFC 2328's `MinLSInterval`): in a flap test with these defaults, `r1`'s second Router-LSA followed its first by 5.8 s. FRR (`show ip ospf`) starts SPF immediately (`0 ms`), yet still shows a **5,000 ms** `LSA minimum interval`, which FRR 10.4 applies only to opaque LSAs: its Router-LSAs go out as soon as they change (measured in `ospf-convergence-throttling-frr`).
+SR Linux waits **1,000 ms** before running SPF. It sends the first changed LSA at once (about 110–135 ms after a cable pull in our captures), but holds the *next* change to the same LSA until **5,000 ms** after it (`lsa-initial-wait`, the role of RFC 2328's `MinLSInterval`): in a flap test with these defaults, `r1`'s second Router-LSA followed its first by 5.8 s. FRR (`show ip ospf`) starts SPF immediately (`0 ms`), yet still shows a **5,000 ms** `LSA minimum interval`, which FRR 10.4 applies only to opaque LSAs: its Router-LSAs go out as soon as they change (measured in `ospf-convergence-throttling-frr`).
 
 ```mermaid
 flowchart LR
@@ -263,7 +263,7 @@ choices:
     correct: true
     why: "SR Linux doubles its LSA wait up to 5000 ms; FRR keeps one fixed 50 ms minimum and relies on its SPF backoff."
   - text: "It speeds up the first LSA after a quiet period"
-    why: "Neither delays the first changed Router-LSA: SR Linux sent it about 125 ms after the pull with or without Task 1, and FRR checks its minimum only for opaque LSAs."
+    why: "Neither delays the first changed Router-LSA: SR Linux sent it about 110–135 ms after the pull with or without Task 1, and FRR checks its minimum only for opaque LSAs."
   - text: "It changes how long received LSAs are kept"
     why: "Neither command affects LSA lifetime; that's MaxAge, 3600 s."
 ```
@@ -405,7 +405,7 @@ labctl check ospf-convergence-throttling
 
 ## Reference
 
-- Live captures from this lab (SR Linux 25.10.1, FRR 10.4.1, Dec 9 2026): `r1`'s LS Updates on `e1-3` after `r2`'s `eth1` went down, 125–134 ms with SR Linux defaults and with Task 1's timers (3 runs each); in flap tests `r1`'s second Router-LSA followed its first by 5.8 s (defaults) and 77–89 ms (Task 1); SR Linux YANG `srl_nokia-ospf.yang` defaults `lsa-initial-wait 5000`, `spf-initial-wait 1000`, `lsa-arrival 1000`
+- Live captures from this lab (SR Linux 25.10.1, FRR 10.4.1, Dec 9 2026): `r1`'s LS Updates on `e1-3` after `r2`'s `eth1` went down, 125–134 ms with SR Linux defaults and with Task 1's timers (3 runs each), 111–128 ms with Task 1's in a re-walk (Dec 10, 3 runs); in flap tests `r1`'s second Router-LSA followed its first by 5.8 s (defaults) and 77–89 ms (Task 1); SR Linux YANG `srl_nokia-ospf.yang` defaults `lsa-initial-wait 5000`, `spf-initial-wait 1000`, `lsa-arrival 1000`
 - [RFC 2328 Appendix B](https://www.rfc-editor.org/rfc/rfc2328#appendix-B): Original `MinLSInterval` (`5 s`) and `MinLSArrival` (`1 s`) defaults
 - [Nokia SR Linux 25.10 OSPF Configuration Guide](https://documentation.nokia.com/srlinux/): `timers spf-wait`, `lsa-generate`, and `lsa-arrival`
 - [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/latest/ospfd.html): `timers throttle spf`, `timers throttle lsa all`, and `timers lsa min-arrival`

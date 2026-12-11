@@ -192,7 +192,7 @@ The routes behind it, from `show network-instance default protocols bgp routes e
 
 Optional mass-withdraw drill: start a ping from `h2` to `h1`, take `leaf1:e1-3` down (`labctl link dc-evpn-multihoming leaf1:e1-3 down`), watch `leaf1` withdraw its Route Type 1 routes for the segment (the A-D per-ES route is the mass withdraw) while `h2 → h1` moves to `leaf2`. Expect a short gap in the ping first while the withdrawals reach `leaf3`. Then bring `leaf1:e1-3` back up before checking your work.
 
-**What we measured.** `labctl link … down` sets `h1`'s end of the cable down; `leaf1` saw its own port and `lag1` go down in the same instant (`last-change` 17:30:56.18, `oper-down-reason no-active-links`). With `ping -i 0.2` from `h2`, 29 replies in a row were missing, about 6 seconds, then everything came back through `leaf2`. Captures on `leaf1`'s and `leaf3`'s spine links on a second run showed where the time went, counted from the moment of the link-down:
+**What we measured.** `labctl link … down` sets `h1`'s end of the cable down; `leaf1` saw its own port and `lag1` go down in the same instant (`last-change` 17:30:56.18, `oper-down-reason no-active-links`). With `ping -i 0.2` from `h2`, 29 replies in a row were missing, about 6 seconds (31 in a later run), then everything came back through `leaf2`. Captures on `leaf1`'s and `leaf3`'s spine links on a second run showed where the time went, counted from the moment of the link-down:
 
 | When | What |
 |---|---|
@@ -201,7 +201,7 @@ Optional mass-withdraw drill: start a ping from `h2` to `h1`, take `leaf1:e1-3` 
 | +4.7 s | `spine2` reflects it to `leaf3` |
 | +7.2 s | `spine1` reflects it to `leaf3` |
 
-Decoded by hand, that `MP_UNREACH_NLRI` withdraws exactly three routes: `leaf1`'s Type 4 Ethernet Segment route, its Type 1 per-ES route (Ethernet Tag `0xFFFFFFFF`) and its Type 1 per-EVI route (Ethernet Tag `0`), all for ESI `00:11:11:11:11:11:11:11:11:01`. No Type 2 route is in it: `h1`'s MAC didn't need withdrawing to move the traffic. The unicast destinations table on `leaf3` dropped from two VTEPs to one between +5 and +6 seconds. Afterwards `leaf1`'s own MAC table showed `h1`'s MAC as `evpn`, behind the same ESI: `leaf1` now reaches `h1` through `leaf2`.
+Decoded by hand, that `MP_UNREACH_NLRI` withdraws exactly three routes: `leaf1`'s Type 4 Ethernet Segment route, its Type 1 per-ES route (Ethernet Tag `0xFFFFFFFF`) and its Type 1 per-EVI route (Ethernet Tag `0`), all for ESI `00:11:11:11:11:11:11:11:11:01`. No Type 2 route is in it: `h1`'s MAC didn't need withdrawing to move the traffic. The unicast destinations table on `leaf3` dropped from two VTEPs to one between +5 and +6 seconds (between +6 and +8 seconds in a later run). Afterwards `leaf1`'s own MAC table showed `h1`'s MAC as `evpn`, behind the same ESI: `leaf1` now reaches `h1` through `leaf2`.
 
 ```show
 title: The withdraw reaching leaf3

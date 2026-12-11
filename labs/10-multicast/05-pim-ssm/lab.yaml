@@ -151,10 +151,10 @@ tests:
     node: h1
     cmd: timeout 5 tcpdump -ni eth1 dst 232.1.1.1
     description: Every packet for 232.1.1.1 that arrives at h1, with its source.
-  - name: "Watch IGMP and MLD on h1's LAN (40 s)"
+  - name: "Watch IGMP and MLD on h1's LAN (140 s)"
     node: h1
-    cmd: timeout 40 tcpdump -vlni eth1 igmp or ip6 dst ff02::16
-    description: h1's reports, with the sources they name.
+    cmd: timeout 140 tcpdump -vlni eth1 igmp or ip6 dst ff02::16
+    description: "h1's reports, with the sources they name. h1 reports when r3 asks, and r3 asks every 125 s, so the capture runs a little longer than that (#609)."
   - name: "Join a channel from the wrong source (8 s)"
     node: h1
     cmd: timeout 8 iperf -s -u -B 232.1.1.1 -H 192.168.2.66 -i 2

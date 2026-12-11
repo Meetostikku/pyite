@@ -331,7 +331,7 @@ eos:
   doc: https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp
 ```
 
-`show ip route 192.168.2.0/24` on `leaf1` now shows all four spines active:
+`show ip route 192.168.2.0/24` on `leaf1` now shows all four spines active. BGP takes a moment to recompute: pasted as one block, the `show` at the end ran before it had and still listed two next hops in our run, and all four half a second later, so run it again if you see two:
 
 ```text
 Routing entry for 192.168.2.0/24

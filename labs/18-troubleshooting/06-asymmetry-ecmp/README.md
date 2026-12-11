@@ -187,7 +187,8 @@ ios-xe:
 When `r1` hashes flows across `fw1` and `fw2`, any data-plane fault affecting only one transit
 router breaks every new connection that hashes onto that router while leaving the rest completely
 healthy. With two legs you might expect half, but a dozen ephemeral ports rarely split evenly: in
-test runs of this lab between 2 and 5 of the 12 flows failed, about one in four overall.
+test runs of this lab between 0 and 7 of the 12 flows failed, about one in four overall. Now and
+then a whole run of 12 succeeds, so run the loop more than once before you call it fixed.
 Because each browser refresh or `curl` invocation picks a new ephemeral source port, the symptom
 looks random until you hold the 5-tuple constant and inspect each parallel leg separately.
 

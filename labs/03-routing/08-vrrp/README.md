@@ -792,8 +792,14 @@ extra hop.
 
 When the uplink came back, `vrrp-track` put `r1` back at 200. `r2`'s priority-100 adverts were now
 lower than `r1`'s, so `r1`, a backup with preemption on, discarded them and became master when its
-own master down timer ran out (RFC 9568 §6.4.2): in our runs 4.1 s and 4.3 s after the uplink
-returned, with no probe lost. Preemption is on by default (`Preempt Mode Yes` in `show vrrp`).
+own master down timer ran out (RFC 9568 §6.4.2). In one of our runs that was 2.85 s after the
+uplink returned, with no probe lost. In all three runs we timed, it came exactly 3.80 s after the
+last `r2` advert `r1` had accepted: `r1`'s master down interval at priority 50
+(3 × 1 s + (256 − 50)/256 s). Preemption is on by default (`Preempt Mode Yes` in `show vrrp`).
+
+Without Task 3's floating route, the return costs traffic too: in one tracking-only run, `r1` took
+the gateway back 3.13 s after the uplink returned, and 168 probes (1.9 s) were lost before replies
+came back.
 
 ```show
 title: Tracking moves the gateway to r2
@@ -829,7 +835,7 @@ choices:
 ```quiz
 question: "With tracking on, why keep Task 3's floating route as well?"
 choices:
-  - text: "It carries the traffic during the seconds before the backup takes over; tracking alone lost about 2.4 s of pings in our run"
+  - text: "It carries the traffic during the seconds before the backup takes over; tracking alone lost about 2.7 s of pings in our run"
     correct: true
     why: "With both, the measured loss was 2 probes: the floating route covers the wait, tracking removes the extra hop afterwards."
   - text: "Tracking doesn't work without a static route"
@@ -949,7 +955,7 @@ What the runs show:
   VRRP only moves the first hop; the way back is the routing protocol's job. This is Part 4's
   lesson from the other direction.
 - **After an uplink run, the next run waits for the network to settle.** Restoring the uplink
-  brings `r1` back as master only when `r2`'s master down interval runs out, and `r3` moves the way
+  brings `r1` back as master only when its own master down timer runs out, and `r3` moves the way
   back to `r1` only after the `r1`–`r3` adjacency is `Full` and SPF has run. A run started inside
   that window measures the last run's recovery, not its own failure: in one of our runs a silent port
   started while `r3` still reached the office LAN through `r2`, and the probe came back at the

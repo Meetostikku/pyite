@@ -20,7 +20,7 @@ Fast convergence mechanisms (`bgp-convergence-bfd`, `bgp-convergence-add-path`, 
 3. **Suppress:** When the penalty reaches **`suppress`** (`2000`; FRR tests `penalty >= suppress`), the router marks the path damped (`d`) and withdraws it from `Loc-RIB` and `Adj-RIB-Out`. Announcements from that peer still update the penalty, but the route isn't used or advertised.
 4. **Reuse and ceiling:** Once quiet decay brings the penalty below **`reuse`** (`750`), the router restores the path. A **`max-suppress-time`** (`60` min) caps the maximum penalty at `reuse × 2^(max_suppress / half_life)` — here `750 × 2^(60/15) = 12000` — guaranteeing a prefix cannot be suppressed forever.
 
-Walk through a concrete example on `pe2`: if `ce` withdraws and re-announces `198.51.100.0/24` three times in one minute, its penalty hits `3000`. In fact `pe2` suppresses it one flap earlier: two withdrawals a few seconds apart already make exactly `2000`, which is enough. After 15 quiet minutes the penalty halves to `1500`; after 30 quiet minutes it reaches `750` and `pe2` restores the route.
+Walk through a concrete example on `pe2`: if `ce` withdraws and re-announces `198.51.100.0/24` three times in one minute, its penalty hits `3000`. In fact `pe2` suppresses it one flap earlier: two withdrawals less than 5 seconds apart already make exactly `2000`, which is enough. Further apart, the first penalty has started to decay and it takes a third. After 15 quiet minutes the penalty halves to `1500`; after 30 quiet minutes it reaches `750` and `pe2` restores the route.
 
 Measurements uncovered a major catch: RFD severely penalizes well-connected sites, because a richer topology produces more Border Gateway Protocol (BGP) update messages for the same event (RFC 7196 §1). Many operators turned RFD off (`ripe-378`, 2006); later measurements led `ripe-580` to recommend it again with changed parameters, and RFC 7196 to adjust the thresholds. Notice also the scope difference across vendors: FRR configures `bgp dampening` per address family with tunable `(half-life, reuse, suppress, max-suppress)` values, whereas SR Linux 25.10 turns it on per peer or peer group with `route-flap-damping` (default `false`, eBGP routes only, per its BGP Yet Another Next Generation (YANG) data model). RFC 7196 §6 therefore recommends that operators who use damping set the suppress threshold to at least `6000`, or at least `12000` if they are conservative, while implementations keep their existing defaults.
 
@@ -67,7 +67,7 @@ simulate:
       - {from: ce, to: pe2, label: "WITHDRAW", color: "#c92a2a"}
       - {from: ce, to: pe2, label: "UPDATE", color: "#2b8a3e", at: 0.6}
     tables: {"pe2: 198.51.100.0/24 from ce": {set: [["0 min", "1000", usable]]}}
-  - caption: The second withdrawal, seconds later, brings the penalty to 2000, the suppress threshold, and pe2 marks the route d and stops using it. A third brings it to about 3000.
+  - caption: A second withdrawal within 5 seconds brings the penalty to exactly 2000, the suppress threshold, and pe2 marks the route d and stops using it (a little later, it stays just below 2000). A third brings it to about 3000.
     send:
       - {from: ce, to: pe2, label: "WITHDRAW", color: "#c92a2a"}
       - {from: ce, to: pe2, label: "WITHDRAW", color: "#c92a2a", at: 0.6}
@@ -179,8 +179,8 @@ We did three flaps, about 3 seconds apart, in the FRR version of this lab (`bgp-
 Four things to notice:
 
 - **Only withdrawals cost.** The penalty grew by 1000 at each withdrawal and not at all when the route came back, as RFC 2439 §5 asks: penalties apply when a route "is removed or replaced and not when a route is added".
-- **Two flaps were enough.** At exactly `2000` the route was suppressed: FRR's code tests `penalty >= suppress_value` (`bgp_damp.c`), the same boundary as RFC 2439 §4.8.3's pseudocode, which uses the route only while the figure of merit is below the cutoff.
-- **No decay in seconds.** The penalty read a round `2000` and `3000`, not a little less: FRR decays in steps of 5 seconds (`DELTA_T 5` in `bgp_damp.h`), and between withdrawals 3 seconds apart no step had passed. Over longer gaps it does decay: a little later the 3000 read `2965`, which is 3000 × 2^(−15/900), three 5-second steps out of the 900 seconds of a half-life.
+- **Two flaps were enough, this time.** At exactly `2000` the route was suppressed: FRR's code tests `penalty >= suppress_value` (`bgp_damp.c`), the same boundary as RFC 2439 §4.8.3's pseudocode, which uses the route only while the figure of merit is below the cutoff.
+- **No decay in seconds.** The penalty read a round `2000` and `3000`, not a little less: FRR decays in steps of 5 seconds (`DELTA_T 5` in `bgp_damp.h`), and between withdrawals 3 seconds apart no step had passed. Over longer gaps it does decay: a little later the 3000 read `2965`, which is 3000 × 2^(−15/900), three 5-second steps out of the 900 seconds of a half-life. So two flaps suppress only when they come less than 5 seconds apart: in a re-walk with flaps about 5 seconds apart, the second withdrawal read `penalty 1992`, the route stayed `best`, and only the third withdrawal (`2976`) got it suppressed.
 - **The reuse timer is the formula.** `21:13` is 15 × log₂(2000/750) minutes and `29:59` is 15 × log₂(3000/750) = 30 minutes, the arithmetic in the fold below.
 
 While `ce`'s path was suppressed, `pe2` still had a way to `198.51.100.0/24`: `Paths: (2 available, best #1)`, the best being the internal path through `pe3`, reflected by `rr1`, marked `internal, best`. Damping removed one unstable path, not the destination.

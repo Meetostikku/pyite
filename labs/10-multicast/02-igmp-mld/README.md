@@ -226,8 +226,10 @@ ip maddr show dev eth1
 ```
 
 The application joined two groups, and the kernel told the card to accept their two MACs.
-`224.0.0.1` (every host) and `ff02::1` (every node) are always there. Now check whether any frames
-for them actually arrive:
+`224.0.0.1` (every host) and `ff02::1` (every node) are always there. The output above is trimmed
+to those lines: yours also lists the interface header, the IPv6 solicited-node groups
+(`ff02::1:ff…`, `33:33:ff:…`, see Part 5), `ff01::1`, and a few `01:80:c2:…` entries marked
+`static`. Now check whether any frames for the two channels actually arrive:
 
 ```bash on:h1
 timeout 5 tcpdump -ni eth1 dst 239.1.1.1

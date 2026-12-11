@@ -503,7 +503,9 @@ junos:
 
 Your `fe80::` next hops will differ: they're built from each interface's Media Access Control
 (MAC) address (the `a8c1:abff:fe..` pattern of a modified 64-bit Extended Unique Identifier
-(EUI-64), RFC 4291 Appendix A), and the lab picks new MAC addresses each time it starts. Only `far`'s `/48` is left, from both upstreams. You didn't reset any session: FRR noticed the
+(EUI-64), RFC 4291 Appendix A), and the lab picks new MAC addresses each time it starts.
+
+Only `far`'s `/48` is left, from both upstreams. You didn't reset any session: FRR noticed the
 route-map change and asked both upstreams to send their routes again (a route refresh), then ran
 each one through the new policy.
 

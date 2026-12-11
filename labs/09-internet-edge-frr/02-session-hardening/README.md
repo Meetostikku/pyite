@@ -792,7 +792,7 @@ simulate:
     tables: {"edge: routes from cust": {set: [["203.0.113.0/24", "seq 100", accepted]]}}
 ```
 
-A bogon list is the floor, not the ceiling. The stronger filter is the one from `inet-02`: accept
+A bogon list is the floor, not the ceiling. The stronger filter is the one from `inet-route-leaks-frr`: accept
 only the prefixes this customer actually holds. The bogon list catches what that list misses, on
 every session, including peers.
 

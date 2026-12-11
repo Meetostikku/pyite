@@ -710,7 +710,10 @@ The walk has four rows, not two: `lo` and the management interface `eth0` count 
 `eth0` to `eth2` have large numbers because the kernel numbers interfaces across the whole
 machine, and the lab's host has made many interfaces before these. That count grows every time a
 lab starts, so your numbers differ from the ones here (eth1 was `17716` in this run, `16351` in the
-run the trap samples further down come from, and `9904` in another). Check one on `r1`:
+run the trap samples further down come from, and `9904` in another). Once that count passes 65535,
+the lab moves `eth1` and `eth2` to free low numbers before FRR starts, because FRR's IPv6 multicast
+can't use larger ones; `eth0` keeps its number. Then the walk reads `ifName.1` lo, `.2` eth1, `.3`
+eth2 and `.80954` eth0, as in our runs on Dec 10. Check one on `r1`:
 
 ```bash on:r1
 cat /sys/class/net/eth1/ifindex
@@ -809,13 +812,13 @@ first: a **trap** is a message the agent sends, unasked, to UDP port 162 when so
 
 ```show
 title: A failed link becomes a trap
-text: "Simulated. The cable to pc1 fails; within five seconds r1 tells nms without being asked."
+text: "Simulated. The cable to pc1 fails; a few seconds later r1 tells nms without being asked."
 simulate:
   - caption: "nms polls r1 once a minute on UDP port 161, and r1 answers. Between polls, nms knows nothing."
     send:
       - {from: nms, to: r1, label: "GetRequest (every minute)", color: "#1c7ed6", pdu: {proto: SNMP GetRequest, Destination IP: "192.168.2.1", Dst port: UDP 161}, tag: [Dst port]}
       - {from: r1, to: nms, label: "Response", color: "#2b8a3e", at: 1}
-  - caption: "The pc1–r1 cable fails, seconds after a poll. r1 doesn't wait to be asked: its agent sends a trap to nms's UDP port 162 (on this router within five seconds, as the next section explains)."
+  - caption: "The pc1–r1 cable fails, seconds after a poll. r1 doesn't wait to be asked: its agent sends a trap to nms's UDP port 162 (on this router a few seconds later, as the next section explains)."
     links: {r1:eth1: down}
     ports: {r1:eth1: {text: down, tone: bad}}
     send:
@@ -906,7 +909,7 @@ tables:
 simulate:
   - caption: "The pc1–r1 cable fails. The kernel knows at once, but net-snmp hasn't looked yet."
     links: {"r1:eth1": down}
-  - caption: "Within 5 seconds (monitor -r 5) the agent asks itself, as internalUser, and finds eth1 is no longer up(1): the linkDown event fires."
+  - caption: "At its next check, at most 5 seconds later (monitor -r 5), the agent asks itself, as internalUser, and finds eth1 is no longer up(1): the linkDown event fires."
     tables: {"r1 agent: ifOperStatus": {set: [["16351", eth1, down(2)]]}}
   - caption: "It sends a trap to UDP port 162 on nms with community lab-trap, carrying the four values notificationEvent named."
     send:
@@ -1005,7 +1008,7 @@ choices:
 ```
 
 ```quiz
-question: "Why did the linkDown trap arrive within 5 seconds of the pull, not instantly?"
+question: "Why did the linkDown trap arrive seconds after the pull, not instantly?"
 choices:
   - text: "net-snmp notices by polling its own interface table, here every 5 seconds (monitor -r 5)"
     correct: true

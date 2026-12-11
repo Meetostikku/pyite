@@ -166,18 +166,18 @@ When the probe ends, bring the link back with **Bring link up** (`labctl link mp
 A probe run while writing this lab, with `ping -D -O` to timestamp each request:
 
 ```text
-[1796619567.986660] no answer yet for icmp_seq=41
+[1796915169.147809] no answer yet for icmp_seq=64
 ...
-[1796619570.040688] no answer yet for icmp_seq=81
-200 packets transmitted, 159 received, +2 errors, 20.5% packet loss, time 10203ms
+[1796915171.202923] no answer yet for icmp_seq=104
+400 packets transmitted, 359 received, +2 errors, 10.25% packet loss, time 20490ms
 ```
 
 ### What happened
 
-41 echo requests got no reply, from sequence 41 to 81: 2.05 seconds without traffic. That is the SPF delay plus a little for flooding and installing routes. The two "errors" are Internet Control Message Protocol (ICMP) error messages that came back instead of replies. A second run printed them: `From 192.168.1.1 icmp_seq=62 Destination Net Unreachable`, and the same for 63. For a moment after the carrier loss `r1`'s route via `eth1` was gone and the new one not yet computed, so `r1` itself answered. Tuning the SPF delay down to 50 ms would shrink the gap, but not to zero, and on a large network a fast SPF on every flap is its own danger. That is why providers want a repair that doesn't wait for SPF at all.
+41 echo requests got no reply, from sequence 64 to 104: 2.05 seconds without traffic. An earlier run gave the same 41, at sequence 41 to 81. That is the SPF delay plus a little for flooding and installing routes. The two "errors" are Internet Control Message Protocol (ICMP) error messages that came back instead of replies. A second run printed them: `From 192.168.1.1 icmp_seq=62 Destination Net Unreachable`, and the same for 63. For a moment after the carrier loss `r1`'s route via `eth1` was gone and the new one not yet computed, so `r1` itself answered. Tuning the SPF delay down to 50 ms would shrink the gap, but not to zero, and on a large network a fast SPF on every flap is its own danger. That is why providers want a repair that doesn't wait for SPF at all.
 
-You can watch the wait itself. Run this on `r1` while the cut is fresh, once within a second and
-again a few seconds later:
+You can watch the wait itself. Run this on `r1` while the cut is fresh, once within half a second and
+again a few seconds later (after half a second it already reads `LONG_WAIT`, see below):
 
 ```on:r1
 show isis spf-delay-ietf
@@ -236,7 +236,7 @@ simulate:
     send:
       - {from: h1, to: r1, label: "echo 64…99", color: "#e8590c", drop: "no route"}
     tables: {"h1: probe (50 ms apart)": {set: [[no answer, "62 … 99"]]}, "r1: SPF back-off": {set: [[LONG_WAIT, "ran once"]]}}
-  - caption: "SPF runs. r1 installs 192.168.2.0/24 via r6 with label 26, metric 60, and replies return from seq 100 on: 200 sent, 162 received, 19% loss."
+  - caption: "SPF runs. r1 installs 192.168.2.0/24 via r6 with label 26, metric 60, and replies return from seq 100 on: about 2 seconds of the probe lost."
     ports: {r1:eth2: {text: "new primary", tone: ok}}
     send:
       - {path: [h1, r1, r6, r5, r4, r3, r2, h2], label: "echo · label 26", color: "#2b8a3e"}

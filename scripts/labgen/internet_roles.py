@@ -747,6 +747,8 @@ def host_multicast(n, lab):
         if m.get("igmp") == 2:
             s += f"# this network's routers speak IGMPv2: no source lists, so no SSM channels\nsysctl -qw net.ipv4.conf.{up}.force_igmp_version=2\n"
         if v.get("tv"):
-            s += (f"# watching {v['tv'][0]} from boot on (once the address is up)\n"
-                  f"setsid nohup sh -c 'sleep 20; tv on {' '.join(v['tv'])}' >/dev/null 2>&1 </dev/null &\n")
+            # wait for the default route too: iperf's join fails (No such device) before DHCP sets it (#614)
+            s += (f"# watching {v['tv'][0]} from boot on (once the address and default route are up)\n"
+                  f"setsid nohup sh -c 'sleep 20; for i in $(seq 60); do ip -4 route show default | grep -q . && break; "
+                  f"sleep 2; done; tv on {' '.join(v['tv'])}' >/dev/null 2>&1 </dev/null &\n")
     return s

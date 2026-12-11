@@ -974,9 +974,10 @@ A:leaf1# show network-instance default protocols bgp routes evpn route-type summ
 
 Both routes are of type `bgp-evpn` and point at `border1`'s VTEP address `10.255.0.12` through a
 VXLAN tunnel (`indirect/vxlan`). `leaf1` knows nothing about the outside except what `border1`
-sends it: here the default route and the one external subnet, with no Internet table. Every
-route is an IP Prefix route (type 5); each arrives twice, once through each spine, and one copy is
-used, hence 6 valid and 3 used.
+sends it: here the default route and the one external subnet, with no Internet table. The
+summary counts every IP Prefix route (type 5) `leaf1` holds, these two and one more the route
+table above trims; each arrives twice, once through each spine, and one copy is used, hence 6
+valid and 3 used.
 
 ## Check your understanding
 

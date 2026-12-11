@@ -151,7 +151,7 @@ eos:
   doc: https://www.arista.com/en/um-eos/eos-ethernet-vpn-evpn
 ```
 
-Before the task, `h1`'s ping to `192.168.10.1` got nothing back and its neighbor entry stayed `192.168.10.1 INCOMPLETE`: an IRB whose Layer 3 side belongs to no network instance doesn't answer ARP at all. After the task, the same ping works. Watch the three conversations on the `h1`–`leaf1` link, first as steps, then live while you ping again.
+Before the task, `h1`'s ping to `192.168.10.1` got nothing back and its neighbor entry read `192.168.10.1 INCOMPLETE` straight after the ping and `FAILED` a few seconds later: an IRB whose Layer 3 side belongs to no network instance doesn't answer ARP at all. After the task, the same ping works. Watch the three conversations on the `h1`–`leaf1` link, first as steps, then live while you ping again.
 
 ```show
 title: "h1 meets its gateway, then asks for a subnet tenant-a doesn't know"

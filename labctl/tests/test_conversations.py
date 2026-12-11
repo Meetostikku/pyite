@@ -208,8 +208,18 @@ def test_full_window_over_the_pipe_only_fills_the_queue():
     st = cv.build({"client-link": windowed(60)})[0]["perf"]["stats"]
     assert st["window_limited"] > 0.8                                 # all but the last window draining
     assert st["rwnd_limited_avg"] > 1.5 * st["pipe_bytes"]
-    assert 5.5 < st["goodput_mbit"] < 6.0                              # 1448 B per 2 ms: the bottleneck's rate
+    assert 5.3 < st["goodput_mbit"] < 6.0   # 1448 B per 2 ms, the bottleneck's rate, less the first round trip (#627)
     assert st["rtt_max_ms"] > 100 and st["rtt_min_ms"] < 45
+
+
+def test_window_limited_bursts_over_a_long_round_trip_count_the_waits():
+    """#627 (tcp-network-conditions Part 6, Run A): a sender with a small window and a 400 ms round trip sends
+    a burst, then waits for ACKs with nothing on the wire. Those quiet bins are part of the transfer, so the
+    goodput is the window per round trip, not twice it."""
+    p = cv.build({"client-link": windowed(10, n=200, gap=0.0005, prop=0.4)})[0]["perf"]
+    want = 10 * 1448 * 8 / 0.405 / 1e6                                  # 10 segments per ~405 ms
+    assert 0.8 * want < p["stats"]["goodput_mbit"] < 1.2 * want
+    assert min(p["in_flight"][1:-2]) > 0                               # data stays outstanding between bursts
 
 
 def test_performance_from_the_link_nearest_the_sender():

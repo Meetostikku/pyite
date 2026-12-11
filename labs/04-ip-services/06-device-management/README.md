@@ -672,8 +672,10 @@ pkill radiusd
 
 `emergency` gets in now: `noc` is silent, so `r1` moves on to `local`. It isn't quick: `r1` waits
 `timeout` seconds for each try and resends `retransmit-attempts` times (10 s and 3, shown by
-`info detail / system aaa server-group noc`), so in our run the login hung for about 48 s before
-the local account let it in. Start the server again with `radiusd` on `noc` when you're done.
+`info detail / system aaa server-group noc`), so in our runs the login hung for 34 to 48 s before
+the local account let it in. Start the server again with `radiusd` on `noc` when you're done. `r1`
+doesn't notice at once: it checks a dead server again every `health-check` seconds (30), and until
+then bob's RADIUS login is refused.
 
 ```show
 title: "emergency at 3 a.m.: reject, then silence"

@@ -225,7 +225,7 @@ simulate:
 `edge` received a reset with the right addresses, ports and sequence number, and closed the
 connection, exactly as TCP is designed to. It never asked *where the packet came from*. The
 forged reset arrived on the wrong interface, from two hops away, and nothing checked. The session
-comes back on its own (in three runs on the lab it took 19 to 22 seconds), but an attacker can
+comes back on its own (in three runs on the lab it took 19 to 22 seconds, in two later runs under a second and about 5 seconds), but an attacker can
 repeat this all day.
 
 ```show
@@ -349,7 +349,9 @@ end
 
 Check with `show bgp summary`. On the lab the session was back 4 seconds after `passive`.
 It can take up to SR Linux's connect-retry timer, 120 seconds, if `cust` has to wait for its
-next attempt.
+next attempt. In a later run `cust` opened a connection itself within 20 seconds of its `commit`,
+so the session was up before `passive`; the `passive` line then reset it, and it was back 33
+seconds later.
 
 ### What happened, and why it took three changes
 

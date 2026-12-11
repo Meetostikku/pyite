@@ -219,7 +219,39 @@ RFC 3623 gives a router two separate roles. A **restarting router** (`graceful-r
 
 The checks only read configuration. To see Graceful Restart work, restart `r2`'s OSPF daemon yourself. This part is optional and has no check.
 
-**1. Send traffic through `r2`, and save its configuration.** If you did the previous lab, `r2` still has `max-metric router-lsa administrative`, so `h1`→`h2` goes south through `r3`. Remove it, then save: FRR's `watchfrr` starts the new `ospfd` from the saved configuration. In our first try we skipped `write memory`, and the new `ospfd` came back without the Task 1 lines (no `graceful-restart`, no `capability opaque`), so that restart wasn't graceful.
+**1. Turn off Bidirectional Forwarding Detection (BFD) for OSPF on the `r2` links.** The first lab of this series put `ip ospf bfd` on `r1`'s, `r2`'s and `r4`'s links to `r2`, and those lines are still here. When we kept them, the restart was not graceful: as soon as `ospfd` stopped on `r2`, its BFD sessions went down too, and `r4` deleted `r2` as a neighbour instead of helping it. `show ip ospf graceful-restart helper detail` on `r4` then printed `Number of Active neighbours in graceful restart: 1` with no `Neighbour 1` block, never showed a helper exit, and the count went up by one with each further try (FRR 10.4.1). The *Think about it* box below asks why BFD and Graceful Restart clash. Remove BFD from OSPF on the three routers:
+
+```on:r1
+configure terminal
+interface eth2
+ no ip ospf bfd
+ no ip ospf bfd profile north
+exit
+end
+```
+
+```on:r2
+configure terminal
+interface eth1
+ no ip ospf bfd
+exit
+interface eth2
+ no ip ospf bfd
+exit
+end
+```
+
+```on:r4
+configure terminal
+interface eth1
+ no ip ospf bfd
+exit
+end
+```
+
+Removing BFD resets the OSPF adjacencies once. Wait until `show ip ospf neighbor` on `r2` shows both neighbours `Full` again before you go on.
+
+**2. Send traffic through `r2`, and save its configuration.** If you did the previous lab, `r2` still has `max-metric router-lsa administrative`, so `h1`→`h2` goes south through `r3`. Remove it, then save: FRR's `watchfrr` starts the new `ospfd` from the saved configuration. In our first try we skipped `write memory`, and the new `ospfd` came back without the Task 1 lines (no `graceful-restart`, no `capability opaque`), so that restart wasn't graceful. Saving also keeps step 1's BFD change in the new `ospfd`. `write memory` prints `Error renaming /etc/frr/frr.conf to /etc/frr/frr.conf.sav: Resource busy` before `[OK]`: the lab mounts `frr.conf` into the container as a single file, so `vtysh` can't keep a backup copy, but it still writes the configuration (`Integrated configuration saved to /etc/frr/frr.conf`).
 
 ```on:r2
 configure terminal
@@ -236,7 +268,7 @@ traceroute -n -q1 -w1 192.168.2.10
 
 The second and third hops should be `10.0.1.1` (`r2`) and `10.0.3.1` (`r4`).
 
-**2. Keep this card active:**
+**3. Keep this card active:**
 
 ```show
 title: Grace-LSA on the r2–r4 link
@@ -244,7 +276,7 @@ text: Live. Keep this card active, then announce the restart and stop ospfd on r
 live: {link: "r4:eth1", filter: "proto 89", match: "LS Update|LS Acknowledge|DB Description", label: "Grace-LSA", color: "#2b8a3e"}
 ```
 
-**3. Announce the restart, then stop `ospfd` within the 120 s grace period.** `graceful-restart prepare ip ospf` sends the Grace-LSAs; the FRR documentation says `ospfd` must then be restarted within the grace period, or the graceful restart fails.
+**4. Announce the restart, then stop `ospfd` within the 120 s grace period.** `graceful-restart prepare ip ospf` sends the Grace-LSAs; the FRR documentation says `ospfd` must then be restarted within the grace period, or the graceful restart fails.
 
 ```on:r2
 graceful-restart prepare ip ospf
@@ -254,7 +286,7 @@ graceful-restart prepare ip ospf
 kill -TERM $(pidof ospfd)
 ```
 
-**4. Within a few seconds, look at the helper on `r4`:**
+**5. Within a few seconds, look at the helper on `r4`:**
 
 ```on:r4
 show ip ospf graceful-restart helper detail

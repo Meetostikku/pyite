@@ -310,7 +310,7 @@ How to read every column of `show isis database`:
 - **`LSP ID`:** `<hostname>.<pseudonode>-<fragment>`. The `*` next to `r4.00-00` marks the router's own self-originated LSP; `.00` means non-pseudonode (router LSP) and `-00` is fragment 0.
 - **`PduLen`:** total LSP length in bytes. Every router here advertises the same number of TLVs, so all four are `112`.
 - **`SeqNumber`:** 32-bit version counter (`0x00000003`); increments by 1 on every regeneration. Higher wins.
-- **`Chksum`:** 16-bit Fletcher checksum verifying LSP integrity . FRR keeps a real checksum even on a purge: a purged LSP shows as a 27-byte header with a bracketed `Holdtime`.
+- **`Chksum`:** 16-bit Fletcher checksum verifying LSP integrity. FRR keeps a real checksum even on a purge: a purged LSP shows as a 27-byte header with a bracketed `Holdtime`.
 - **`Holdtime`:** remaining lifetime counting **down** from `1200 s` toward `0`. Each router refreshes its own LSP well before it reaches zero.
 - **`ATT/P/OL`:** the three LSP header flags — Attached (L1/L2 border), Partition Repair (unused), and Overload (transit drain). `0/0/0` is normal flat L2 operation.
 

@@ -181,7 +181,7 @@ show network-instance default protocols ospf database
 
 Enabling Area `0.0.0.0` promoted `r2` into an ABR (both FRR 10.4 and SR Linux 25.10 follow RFC 3509: an interface up in Area 0 makes it an ABR, and its `Full` adjacency with `r3` gives it the active backbone connection it needs to pass inter-area routes on). `r2` kept `r1`'s Type 1 Router-LSA inside Area 1 and injected individual Type 3 Summary-LSAs into Area 0: `172.16.1–3.0/24`, `10.255.0.1/32` and the `r1`–`r2` link `10.0.1.0/31` at metric `10`, and `192.168.1.0/24` at metric `26` (measured on `r3` with `show ip ospf database summary adv-router 10.255.0.2`). The `26` is `r2`'s `10` to `r1` plus `16` for `r1`'s passive `ethernet-1/1.0` toward `h1`, which has no metric configured: SR Linux then derives one from the reference bandwidth, `400000000` kb/s (400 Gb/s) divided by the 25 Gb/s port speed, as `info from state network-instance default protocols ospf instance main` and the interface's `metric 16` show.
 
-`r3` then re-originated every one into Area 2 with `Advertising Router: 10.255.0.3` and metric `20`. Notice `r1` received Type 3 summaries for Area 0 and Area 2 — **but still nothing from Area 3 (`192.168.2.0/24`)**, which we solve in lab 3.
+`r3` then re-originated every one into Area 2 with `Advertising Router: 10.255.0.3` and metric `20`, except `192.168.1.0/24` at `36`: its `26` plus `r3`'s `10` to `r2`. Notice `r1` received Type 3 summaries for Area 0 and Area 2 — **but still nothing from Area 3 (`192.168.2.0/24`)**, which we solve in lab 3.
 
 Step through how summaries crossed both borders once `r2` became an ABR:
 

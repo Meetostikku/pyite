@@ -240,7 +240,7 @@ Route Distinguisher: 10.255.0.1:4
 - **`Imported from 10.255.0.1:3:172.16.100.0/24`**: the route came into `blue` from a VPN route with RD `10.255.0.1:3`, pe1's router ID plus a number FRR picked. Nobody configured that RD.
 - **`vrf shared(3)`** and **`0.0.0.0@3<`**: the next hop lives in VRF id 3 (`shared`); the table's legend reads `@NNN` as "nexthop's vrf id" and `<` as "announce-nh-self".
 - **`EC{10.255.0.1:3}`**: the auto-derived Route Target, and **`label=VRF2VRF`**: no MPLS label, because the route never leaves the router.
-- The numbers after the colon belong to this run of the lab: your RDs may differ.
+- The numbers after the colon, and the VRF ids, belong to this run of the lab: your RDs and VRF ids may differ (another run showed `vrf shared(5)` and `0.0.0.0@5<`).
 
 This is why the FRR 10.4 fold above holds: `import vrf` and explicit `import vpn`/`export vpn` share the same VPN table, and the CLI refuses to mix them in one VRF.
 

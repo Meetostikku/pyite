@@ -305,7 +305,7 @@ eos:
   doc: https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp
 ```
 
-`show ip route 192.168.2.0/24` on `leaf1` now prints:
+The sessions need a second or two to come up: pasted as one block, the two `show` commands ran first and printed `Idle` and `% Network not in table` in our run, so run them again. `show ip route 192.168.2.0/24` on `leaf1` then prints:
 
 ```text
 Routing entry for 192.168.2.0/24
@@ -438,7 +438,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-neighbor-0.html
 ```
 
-`show bfd peers brief` on `leaf1` now prints:
+Here too the `show` at the end of the paste can be early: ours printed both sessions `down` with `LocalAddress` `unknown`, and `up` about two seconds later. `show bfd peers brief` on `leaf1` then prints:
 
 ```text
 Session count: 2
@@ -456,15 +456,22 @@ You can also run `show bfd peers` to inspect the negotiated timers:
 		Remote ID: 2129899043
 		Active mode
 		Status: up
+		Uptime: 53 second(s)
 		Diagnostics: ok
+		Remote diagnostics: ok
+		Peer Type: dynamic
+		RTT min/avg/max: 0/0/0 usec
 		Local timers:
 			Detect-multiplier: 3
 			Receive interval: 100ms
 			Transmission interval: 100ms
+			Echo receive interval: 50ms
+			Echo transmission interval: disabled
 		Remote timers:
 			Detect-multiplier: 3
 			Receive interval: 100ms
 			Transmission interval: 100ms
+			Echo receive interval: 50ms
 ```
 
 Reading the fields:

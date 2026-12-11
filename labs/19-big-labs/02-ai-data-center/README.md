@@ -80,8 +80,8 @@ and each spine's other super-spine link carried none.
 So each tier hashes a different set of fields (policy 3). The rail leaves hash addresses, protocol and
 ports (`0x0037`), the spines leave out the protocol (`0x0033`), the super-spines the destination
 address (`0x0035`). All keep the ports, so flows still spread, and a different input gives an
-unrelated hash. Measured the same way after the change, over two starts and two destination pods,
-every spine-to-super-spine link carried between 3 and 12 of the 64 flows.
+unrelated hash. Measured the same way after the change, over three starts and two destination pods,
+every spine-to-super-spine link carried between 3 and 15 of the 64 flows.
 
 **BGP unnumbered.** Large fabrics run BGP, not an interior gateway protocol such as Open Shortest Path First (OSPF) or
 IS-IS (Intermediate System to Intermediate System), with one AS number per
@@ -199,11 +199,11 @@ The lab carries six flows (`lab.yaml`, `flows:`), each the life of one packet:
 A good first look is a ring step as it leaves the pod:
 
 ```bash node=p1-gpu4
-traceroute -n -q 1 -w 1 -T -p 9100 --sport 40000 -s 10.1.1.14 10.1.2.11
+traceroute -n -q 1 -w 1 -T -p 9100 --sport=40000 -s 10.1.1.14 10.1.2.11
 ```
 
 Five routers: the rail leaf, a spine, a super-spine, pod 2's spine, then pod 2's rail leaf, and
-then the server. `-T` sends TCP probes to the ring's port, all from one source port (`--sport`), so
+then the server. `-T` sends TCP probes to the ring's port, all from one source port (`--sport=`), so
 every probe hashes like one connection and the hops form one path. Run it again with other source
 ports (40001, 40002, ...) and the middle hops change: that's the hash. A plain `traceroute` changes
 the port with every probe, so each hop it prints may come from a different path.

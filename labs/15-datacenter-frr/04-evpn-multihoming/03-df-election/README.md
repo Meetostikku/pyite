@@ -327,7 +327,7 @@ filter protocol all pref 3 fw chain 0 handle 0x1
 	Sent 966 bytes 11 pkt (dropped 0, overlimits 0 requeues 0)
 ```
 
-(The duplicate header lines without `handle` are cut.) Before the ping, `pref 1` read `dropped 2`; the ARP broadcast from `h2` added to it. `pref 3` counts every mark-1 frame it passed to chain 10, unicast included; only the BUM among them were dropped. On `leaf1` the same command shows `pref 1` at `dropped 0`: the DF delivers everything from `leaf3`.
+(The duplicate header lines without `handle` are cut.) Before the ping, `pref 1` read `dropped 2`; the ARP broadcast from `h2` added to it. `pref 3` counts every mark-1 frame it passed to chain 10, unicast included; only the BUM among them were dropped. On `leaf1` the same command shows `pref 1` at `dropped 0`: the DF delivers everything from `leaf3`. In a later run `leaf1` read `dropped 1` and `leaf2` went from `dropped 1` to `dropped 2`. `leaf1`'s drop dated from before Task 1, when the segment was still settling (`tc -s filter show dev bond1 egress` without the `grep` prints when the rule was last `used`), and the ping did not change it.
 
 ```show
 title: "The vote, then the filter"

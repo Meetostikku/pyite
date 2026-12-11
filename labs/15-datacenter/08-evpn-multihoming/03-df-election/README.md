@@ -222,7 +222,7 @@ aa:c1:ab:1b:32:93 > aa:c1:ab:97:bb:90, ethertype ARP (0x0806), length 42: Reply 
 (Timestamps and the capture summary lines cut; Media Access Control (MAC) addresses and ping ids differ per run.)
 
 - **The broadcast came down once, through `leaf1`.** `leaf3` sent a copy to each leaf; only the DF passed its copy down the segment. `eth2` saw no request at all.
-- **Unicast doesn't care about the DF.** `h1`'s ARP reply left through `eth2` toward `leaf2`, a non-DF, and was delivered: the bond's hash put that frame on `eth2` and the echo replies on `eth1`. In all-active mode both leaves carry unicast in both directions.
+- **Unicast doesn't care about the DF.** `h1`'s ARP reply left through `eth2` toward `leaf2`, a non-DF, and was delivered: the bond's hash put that frame on `eth2` and the echo replies on `eth1`. The split is per deploy: in another run the ARP reply left by `eth1` and the three echo replies by `eth2`, and were delivered just the same. In all-active mode both leaves carry unicast in both directions.
 
 ```show
 title: "One broadcast in, one copy down the segment"

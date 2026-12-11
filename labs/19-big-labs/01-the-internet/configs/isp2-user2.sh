@@ -59,5 +59,5 @@ case "$1" in
 esac
 TV
 chmod +x /usr/local/bin/tv
-# watching 232.2.2.1 from boot on (once the address is up)
-setsid nohup sh -c 'sleep 20; tv on 232.2.2.1 198.18.132.10' >/dev/null 2>&1 </dev/null &
+# watching 232.2.2.1 from boot on (once the address and default route are up)
+setsid nohup sh -c 'sleep 20; for i in $(seq 60); do ip -4 route show default | grep -q . && break; sleep 2; done; tv on 232.2.2.1 198.18.132.10' >/dev/null 2>&1 </dev/null &

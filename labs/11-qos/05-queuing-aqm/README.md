@@ -930,6 +930,10 @@ simulate:
 | 4a | Voice 3000 kbit/s | 0.42 of 3, 1.5 ms, 16,153 policed | 1.99 of 2, 9.5 ms | 1.36, 39 ms |
 | 4b | … and voice cap 4000 | 2.99 of 3, 2.0 ms | **0.22** of 2, 4.0 s | **0.10**, 664 ms |
 
+Your numbers will differ a little from run to run. Another set of the same runs gave 417 ms for
+3a, 72 marks and 6 drops for 3c, 3.0 ms for 3d, and in 2b not one best-effort probe came back at all;
+the pattern was the same every time.
+
 Voice kept under 2 ms of queue delay in every run with a strict lane: its band goes first, so it
 never waits behind the others. The verdict of run 1 says so: "Voice · EF kept 1.6 ms of queue delay
 while Best effort · upload waited 32 ms".

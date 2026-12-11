@@ -245,7 +245,7 @@ info from state interface ethernet-1/2 statistics out-unicast-packets
 
 In our run the test sent `8632` datagrams; `ethernet-1/1` went up by `4224` and `ethernet-1/2` by `4333`, and a second run gave `4428` and `4318`. Two streams per spine, each stream on one spine only. (`show interface ethernet-1/1 detail` shows the same counter as `Unicast packets` `Tx` in its **Traffic statistics** table.)
 
-**What if you use TCP and let Linux pick the ports?** That is what most people try first: `iperf3 -c 192.168.2.10 -b 5M -P 4 -t 5`. In our run all of it left by one uplink: `ethernet-1/1` went from `19` to `8851`, `ethernet-1/2` stayed at `18`. Eight streams did the same. `ss -tn` on `h1` during the test shows why:
+**What if you use TCP and let Linux pick the ports?** That is what most people try first: `iperf3 -c 192.168.2.10 -b 5M -P 4 -t 5`. In our run all of it left by one uplink: `ethernet-1/1` went from `19` to `8851`, `ethernet-1/2` stayed at `18`. Eight streams did the same. (A later deploy sent all of it by `ethernet-1/2` instead: which member wins is a hash result, but every stream picked the same one.) `ss -tn` on `h1` during the test shows why:
 
 ```text
 ESTAB 0  0  192.168.1.10:44292 192.168.2.10:5201

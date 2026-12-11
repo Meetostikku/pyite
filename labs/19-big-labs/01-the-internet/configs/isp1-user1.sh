@@ -51,5 +51,5 @@ TV
 chmod +x /usr/local/bin/tv
 # this network's routers speak IGMPv2: no source lists, so no SSM channels
 sysctl -qw net.ipv4.conf.eth1.force_igmp_version=2
-# watching 233.251.243.1 from boot on (once the address is up)
-setsid nohup sh -c 'sleep 20; tv on 233.251.243.1' >/dev/null 2>&1 </dev/null &
+# watching 233.251.243.1 from boot on (once the address and default route are up)
+setsid nohup sh -c 'sleep 20; for i in $(seq 60); do ip -4 route show default | grep -q . && break; sleep 2; done; tv on 233.251.243.1' >/dev/null 2>&1 </dev/null &

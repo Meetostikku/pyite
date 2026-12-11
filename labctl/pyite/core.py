@@ -1918,6 +1918,11 @@ def destroy(lab: Lab) -> str:
     if not lab.topo_file.exists():
         render(lab)
     r = sh(["containerlab", "destroy", "-t", str(lab.topo_file), "--cleanup"], timeout=300)
+    if lab.clab_name in running_labs(every_session=True):   # a destroy that left containers up (#529): once more
+        r = sh(["containerlab", "destroy", "-t", str(lab.topo_file), "--cleanup"], timeout=300)
+        if lab.clab_name in running_labs(every_session=True):
+            raise LabError(f"{lab.id}: containerlab destroy left containers running "
+                           f"(exit {r.returncode}): {(r.stderr or r.stdout).strip()[-500:]}")
     (lab.run_dir / "step").unlink(missing_ok=True)
     (RUN_DIR / "levers" / f"{lab.id}.json").unlink(missing_ok=True)   # the Runs tab's lever values: back to the lab's own
     (RUN_DIR / "measure" / f"{lab.clab_name}.ready.json").unlink(missing_ok=True)   # what the last run saw (convergence.py)

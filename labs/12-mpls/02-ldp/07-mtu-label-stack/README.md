@@ -169,7 +169,7 @@ In this lab's run (Dec 2026), with every core link at 1500:
 | `-s 1469` | 1497 | `local error: message too long, mtu=1496` |
 | `-s 1472` | 1500 | `local error: message too long, mtu=1496` |
 
-The largest echo request that got through, captured on `p1:eth2`:
+The largest echo request that got through, captured on `p1:eth2` (label `20` when the labs are played in series order; a run with this lab started on its own used `18`):
 
 ```text
 ethertype MPLS unicast (0x8847), length 1514: MPLS (label 20, tc 0, [S], ttl 254)

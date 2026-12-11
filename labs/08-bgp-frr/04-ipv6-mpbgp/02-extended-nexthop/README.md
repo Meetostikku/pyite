@@ -234,7 +234,7 @@ In `r2`'s kernel the route has a next hop from the other address family:
 192.168.1.0/24 nhid 23 via inet6 fe80::a8c1:abff:fe23:cb66 dev eth1 proto bgp metric 20
 ```
 
-And the ping from `r2` left as an ordinary IPv4 frame. It went to `r1`'s MAC address (`aa:c1:ab:23:cb:66`, from `r2`'s IPv6 neighbour table), with EtherType `0x0800` and an IPv4 header (`45 00 ...`) straight after the Ethernet header:
+And the ping from `r2` left as an ordinary IPv4 frame (no reply comes back, so `ping` reports `100% packet loss`: `r1` has no route to `r2`'s loopback `10.255.0.2`, which BGP doesn't advertise; the echo requests are what this step is about). It went to `r1`'s MAC address (`aa:c1:ab:23:cb:66`, from `r2`'s IPv6 neighbour table), with EtherType `0x0800` and an IPv4 header (`45 00 ...`) straight after the Ethernet header:
 
 ```text
 aa:c1:ab:6c:73:b3 > aa:c1:ab:23:cb:66, ethertype IPv4 (0x0800), length 98:

@@ -186,6 +186,11 @@ udhcpc: broadcasting select for 192.168.20.140, server 192.168.20.5
 udhcpc: lease of 192.168.20.140 obtained from 192.168.20.5, lease time 600
 ```
 
+Your address will probably be a different one from LAN B's `.100`–`.150` pool: `dnsmasq` starts its
+search from a hash of the client's MAC address (Part 3 explains), and `pc3` gets a new MAC each
+time the lab starts. Three starts of this lab gave `.140`, `.123` and `.105`. Read your own address
+wherever this part shows `.140`.
+
 **Task 1.** Give `pc3` a DHCP lease on LAN B, with `r1` as its gateway.
 
 ### What happened
@@ -244,15 +249,15 @@ simulate:
   - caption: "pc3 has no address and doesn't know where dhcp is, so it broadcasts a DISCOVER: source 0.0.0.0 port 68, destination 255.255.255.255 port 67, its MAC in chaddr and a random xid. sw2 floods it, so dhcp hears it."
     send: [{path: [pc3, sw2, dhcp], label: DISCOVER, color: "#1c7ed6"}]
     tables: {"the four messages": {set: [[DISCOVER, "0.0.0.0", 255.255.255.255, "-"]]}}
-  - caption: dhcp picks a free address from LAN B's pool and offers it, with the same xid so pc3 knows the answer is for it.
+  - caption: dhcp picks a free address from LAN B's pool and offers it, with the same xid so pc3 knows the answer is for it. It sends the offer as a unicast, to the offered address and pc3's MAC.
     send: [{path: [dhcp, sw2, pc3], label: "OFFER .20.140", color: "#2b8a3e"}]
-    tables: {"the four messages": {set: [[OFFER, 192.168.20.5, "pc3 (by MAC)", 192.168.20.140]]}}
+    tables: {"the four messages": {set: [[OFFER, 192.168.20.5, 192.168.20.140, 192.168.20.140]]}}
   - caption: pc3 broadcasts a REQUEST for .140, naming dhcp as the server it chose. Any other server that had made an offer would hear it and free its address.
     send: [{path: [pc3, sw2, dhcp], label: "REQUEST .20.140", color: "#1c7ed6"}]
     tables: {"the four messages": {set: [[REQUEST, "0.0.0.0", 255.255.255.255, "-"]]}}
   - caption: dhcp commits the lease with an ACK carrying the mask, router 192.168.20.1, lease 10 minutes, T1 and T2. pc3 configures them and starts its timers.
     send: [{path: [dhcp, sw2, pc3], label: "ACK, router .20.1", color: "#2b8a3e"}]
-    tables: {"the four messages": {set: [[ACK, 192.168.20.5, "pc3 (by MAC)", 192.168.20.140]]}}
+    tables: {"the four messages": {set: [[ACK, 192.168.20.5, 192.168.20.140, 192.168.20.140]]}}
     ports: {pc3:eth1: {text: 192.168.20.140/24, tone: ok}}
   - caption: At T1, 5 minutes in, pc3 now has an address and knows the server, so it renews with a quiet unicast REQUEST and gets a new ACK. Nobody else on LAN B is disturbed.
     send:
@@ -608,6 +613,8 @@ udhcpc: lease of 192.168.10.210 obtained from 192.168.10.50, lease time 120
 default via 192.168.10.66 dev eth1
 2 packets transmitted, 0 received, 100% packet loss
 ```
+
+The address comes from the rogue's `.200`–`.210` range, so yours may differ (one run here got `.203`).
 
 `pc1` trusted the impostor and lost the network. A *malicious* rogue would name itself as the
 gateway and quietly read everything passing through. Switches defend against this with **DHCP

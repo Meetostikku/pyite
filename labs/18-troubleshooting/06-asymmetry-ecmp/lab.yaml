@@ -150,8 +150,9 @@ checks:
   - name: "Ticket 1: all 12 flows from client to api succeed across both ECMP legs"
     node: client
     via: sh
-    cmd: 'ok=0; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do code=$(curl -s -o /dev/null -w "%{http_code}" -m 2 http://192.168.3.10/); [ "$code" = "200" ] && ok=$((ok+1)); done; echo "$ok/12"'
-    contains: "12/12"
+    # 36 flows, not 12: with the fault, about 1 run of 12 in 10 still came back 12/12 (#604)
+    cmd: 'ok=0; for i in $(seq 1 36); do code=$(curl -s -o /dev/null -w "%{http_code}" -m 2 http://192.168.3.10/); [ "$code" = "200" ] && ok=$((ok+1)); done; echo "$ok/36"'
+    contains: "36/36"
     hint: "Capture TCP port 80 on fw1 eth1 and fw2 eth1 while running curl from client to 192.168.3.10 several times. Which leg succeeds and which fails?"
   - name: "Ticket 2: corp can fetch the web page on web through fw1's stateful firewall"
     node: corp
