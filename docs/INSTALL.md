@@ -1,7 +1,7 @@
 # Installing PYITE
 
 PYITE runs in a Linux virtual machine (VM) of its own on your computer. **macOS is the supported
-host** in 0.1.0. The **Linux** and **Windows 11** installers ship as **previews**: they work, but have
+host** in 0.1.0. The **Linux** and **Windows 11** installers are **experimental**: they work, but have
 had far less testing (see the notes under each). This page covers the requirements, the install on
 each system, FRR-only installs, VM sizes, updates, using PYITE from another computer, and the
 `labctl` command line.
@@ -10,7 +10,7 @@ each system, FRR-only installs, VM sizes, updates, using PYITE from another comp
 
 | | |
 |---|---|
-| **OS** | macOS (supported). Preview: Linux on x86_64 or arm64, and Windows 11 (Home or Pro) |
+| **OS** | macOS (supported). Experimental: Linux on x86_64 or arm64, and Windows 11 (Home or Pro) |
 | **Memory** | 11 GB or more for the smallest VM (size S, 8 GB); 24 GB or more for the default size M (16 GB) |
 | **Disk** | room for the VM's 60 GB virtual disk |
 | **Virtualization** | turned on in the BIOS/UEFI (it usually is). On Linux, KVM; on Windows, the *Virtual Machine Platform* feature |
@@ -64,7 +64,7 @@ takes 10–20 minutes.
 
 ### Linux
 
-**Preview.** Tested in an arm64 Ubuntu VM, not yet on x86_64 Linux hardware; tell us how it
+**Experimental.** Tested in an arm64 Ubuntu VM, not yet on x86_64 Linux hardware; tell us how it
 goes on your machine.
 
 1. Get PYITE and create the VM. `vm/up.sh` checks that hardware virtualization (KVM) is on and that
@@ -81,7 +81,7 @@ goes on your machine.
 
 ### Windows 11
 
-**Preview.** Tested on one x86-64 laptop with Windows 11; tell us how it goes on your machine.
+**Experimental.** Tested on one x86-64 laptop with Windows 11; tell us how it goes on your machine.
 
 PYITE runs in an Ubuntu VM made by [Multipass](https://canonical.com/multipass), on Windows' own
 hypervisor. It works on Windows 11 Home and Pro, and needs one Windows feature turned on (no security

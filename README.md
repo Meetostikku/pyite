@@ -34,14 +34,14 @@ cd ~/pyite
 ```
 
 Then open <http://localhost:8080> and add yourself under **Who's learning**. The first install
-downloads a few GB and takes 10–20 minutes. Linux, Windows, FRR only, VM sizes and updates:
-[docs/INSTALL.md](docs/INSTALL.md).
+downloads a few GB and takes 10–20 minutes. Linux and Windows (both **experimental**), FRR only, VM
+sizes and updates: [docs/INSTALL.md](docs/INSTALL.md).
 
 ## Requirements
 
 | | |
 |---|---|
-| **Host** | **macOS** (supported). **Linux** (x86_64 or arm64) and **Windows 11** (Home or Pro) installers ship as **previews**: less tested, and reports are welcome |
+| **Host** | **macOS** (supported). **Linux** (x86_64 or arm64) and **Windows 11** (Home or Pro) are **experimental**: the installers work but have had little testing, and reports are welcome |
 | **Memory** | 11 GB or more for the smallest VM; 24 GB or more for the default size. With less memory, choose *FRR only* |
 | **Disk** | room for the VM's 60 GB virtual disk |
 | **Network** | an Internet connection for the install and for the web UI's libraries |
