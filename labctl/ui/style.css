@@ -314,9 +314,12 @@ abbr.gl:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; b
 .gl-tip p { margin: 6px 0 0; }
 .gl-tip .gl-head { color: var(--muted); }
 .gl-tip .gl-head b { color: var(--ink); }
+.gl-tip .gl-area { font-size: 0.85em; padding: 0 5px; margin-left: 4px; border: 1px solid var(--line); border-radius: 4px; white-space: nowrap; }
 .gl-tip .gl-ex, .gl-tip .gl-see, .gl-tip .gl-lab { color: var(--muted); }
 .gl-tip .gl-see, .gl-tip .gl-lab { margin-top: 6px; font-size: 12px; }
 .gl-tip a { color: var(--accent); }
+/* several meanings, none picked by the lab: one line each, its lab after it */
+.gl-tip p.gl-mean .gl-lab { display: block; margin-top: 2px; }
 
 /* flow history (ICD §8.7) */
 .flowbar { gap: 6px; margin-bottom: 6px; }

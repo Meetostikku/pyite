@@ -382,7 +382,7 @@ Linux implements insertion anyway (`encap seg6 mode inline`), which is how a hos
 the source of the packet, adding its own SRH is ordinary IPv6, not insertion in transit.
 
 The tail end has matching options. RFC 8986 §4.16 defines three *flavours* of the `End` behaviour:
-Penultimate Segment Popping (PSP) removes the SRH at the second-to-last segment, Ultimate Segment Popping
+Penultimate Segment Pop (PSP) removes the SRH at the second-to-last segment, Ultimate Segment Pop
 (USP) removes it at the last, and Ultimate Segment Decapsulation (USD) strips the whole outer
 header at the last segment.
 

@@ -446,7 +446,7 @@ IP6 (class 0xc0, hlim 1, next-header OSPF (89) payload length: 40)
 0x0040:  000a 0028 0000 0000 0000 0000 0aff 0003
 ```
 
-The IPv6 header has a Hop Limit of 1 and Next Header 89, with the link-local source and `ff02::5` as destination, as described at the start of this lesson. Traffic class `0xc0` is the Differentiated Services Code Point (DSCP) value CS6, the class RFC 4594 recommends for routing traffic. After the 16-byte common header, the Hello body:
+The IPv6 header has a Hop Limit of 1 and Next Header 89, with the link-local source and `ff02::5` as destination, as described at the start of this lesson. Traffic class `0xc0` is the Differentiated Services Code Point (DSCP) value Class Selector 6 (CS6), the class RFC 4594 recommends for routing traffic. After the 16-byte common header, the Hello body:
 
 ```figure
 type: header

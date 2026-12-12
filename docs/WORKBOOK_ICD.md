@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Version | 1.28 (2026-12-11) |
+| Version | 1.29 (2026-12-11) |
 | Applies to | every directory under `labs/` |
 | Consumers | the PYITE web UI (workbook, topology, show-in-action, Tests, Checks, IPAM), `labctl` (start, check, solve, validate), `scripts/test-labs.sh` |
 | Companion | [LAB_FORMAT.md](LAB_FORMAT.md) is the full `lab.yaml` field reference; this document is the contract for writing a lab *as a workbook* |
@@ -829,6 +829,62 @@ its entry, with a link to the lab that teaches it.
 * Using an acronym that isn't in the glossary? Add an entry in the same change.
 * The glossary supports, but doesn't replace, §1.2: still spell the acronym out at its first use in
   the workbook.
+* **One acronym, two subjects.** When a term means something else in another subject area (CO is
+  Color-Only in networking and Central Office in telephony), the entry keeps its main meaning and adds
+  `senses:`, keyed by area id from `labs/areas.yaml`, each with its own `expansion`, `explain`,
+  `example`, `lab` (and optional `see`, `spelled`). A lab in that area gets that meaning, in the hover
+  and in the §1.2 check; the hover tags a term that has senses with its subject.
+
+  ```yaml
+  CO:
+    expansion: 'Color-Only'          # networking, the main meaning
+    explain: '...'
+    senses:
+      voip:
+        expansion: 'Central Office'
+        explain: '...'
+        example: '...'
+        lab: 'pstn-reading-how-the-phone-network-works'
+  ```
+* **Several meanings in one subject.** When the same letters mean different things within one
+  subject (CE is Customer Edge in MPLS VPNs and Congestion Experienced in ECN; RS is Router
+  Solicitation and Route Server), the entry has no top-level `expansion`: it lists `meanings:`, each
+  with `expansion`, `short` (one line), `explain`, `example`, `lab`, optional `see` and `spelled`, and
+  a `module:` and/or `tags:` hint. A `module:` hint is a module id with or without its number
+  (`mpls` or `12-mpls`; an FRR version's labs share their original's module); `tags:` match the lab's
+  `tags`. Write the meanings as separate entries in the list, never as a parenthetical "(in ECN, CE
+  means…)" inside one explanation.
+  * **Hover:** when exactly one meaning's hint matches the open lab, the tip shows that meaning, with
+    an "also means" line naming the others. Otherwise (no hint matches, or several do) it shows the
+    term, "N meanings" and one line per meaning: its expansion, `short`, and the lab that teaches it.
+  * **§1.2 check:** any listed meaning's `expansion` or `spelled` counts as spelled out.
+  * `meanings:` may sit inside an area's sense too; the area picks the sense first.
+
+  ```yaml
+  CE:
+    meanings:
+      - expansion: 'Customer Edge'
+        short: 'The customer''s router on a provider VPN link.'
+        explain: '...'
+        example: '...'
+        lab: 'mpls-l3vpn-vrf-pe-ce'
+        module: [mpls, bgp, srv6]
+      - expansion: 'Congestion Experienced'
+        short: 'The ECN mark a congested router sets instead of dropping a packet.'
+        explain: '...'
+        lab: 'tcp-queues-ecn-ecn'
+        module: [tcp, qos, ai-networking, big-labs]
+  ```
+* **The workbook's own spelling counts.** The §1.2 check also accepts a spelled-out form written in
+  the workbook as `Title Case Words (TERM)` or `TERM (Title Case Words)`, when the words abbreviate to
+  the term (start with its first letter and hold its letters in order). So a lesson may expand a term
+  in a sense the glossary doesn't list, such as TCA as Traffic Conditioning Agreement in DiffServ;
+  add that meaning to the glossary too when learners will hover it.
+* **Not acronyms.** Capitalised words that aren't terms to teach live in
+  `labctl/pyite/not_acronyms.yaml`, not in code: `words` (product names, RFC 2119 keywords, protocol
+  keywords such as HTTP methods) and `fields` (protocol field names and values written in capitals,
+  such as `IS` in "Extended IS Reachability", `LS`, the EVPN `MAX-ET` tag, IANA block names). Add a
+  word there rather than a glossary entry when it names a field, not a concept.
 
 ### 6.6 Figures (` ```figure ` blocks)
 
@@ -1481,3 +1537,4 @@ labctl check <id>
 | 1.26 | 2026-12-09 | §6.6 header figures give every field up to 32 bits its size in bits (`16 bits`); larger fields keep bytes |
 | 1.27 | 2026-12-11 | §1.2 word budget: list items count as prose (and each item gets the 150-word paragraph limit); validate and review-labs.py count alike (Q59/Q63/Q68) |
 | 1.28 | 2026-12-11 | §6.6 figures: `bytes: 0` (an empty field, drawn dashed), `hex:` dumps on header figures, `type: labels` (MPLS label stacks, one or per hop) and `type: address` (addresses with prefix brackets); invalid YAML in a figure or show block is reported with its README line and a quoting hint (Q62/Q66/Q67/Q70) |
+| 1.29 | 2026-12-11 | §6.4 glossary: `senses:` per subject area; `meanings:` for several meanings in one subject (module/tags hints pick one in the hover, any counts for §1.2); an inline "Words (TERM)" expansion counts; not-acronym words and field names are data in `not_acronyms.yaml` (Q65, Q67, Q70) |

@@ -83,7 +83,7 @@ When IS-IS binds to `locator MAIN`, it requests two local SID types from Zebra a
 
 Each `End.X` SID sits in the neighbour's entry in TLV 22 as sub-TLV 43 (RFC 9352 §8.1): one byte
 of flags, one of Algorithm, one of Weight, two of Endpoint Behavior (5 = `End.X`, 6–8 = with the
-Penultimate Segment Popping (PSP) and Ultimate Segment Popping (USP) flavours, from RFC 8986 §10.2), the 16-byte SID, then optional sub-sub-TLVs such as the
+Penultimate Segment Pop (PSP) and Ultimate Segment Pop (USP) flavours, from RFC 8986 §10.2), the 16-byte SID, then optional sub-sub-TLVs such as the
 SID Structure. The three defined flags:
 
 | Flag | Set means | Why it matters |

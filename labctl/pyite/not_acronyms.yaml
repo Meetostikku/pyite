@@ -1,0 +1,23 @@
+# Capitalised words in workbook prose that the acronym lint (`labctl validate`, ICD §6.4) must not
+# treat as acronyms needing a glossary entry. Add a word here, not to core.py (Q70).
+#
+#   words:  product names, plain English in capitals, and protocol keywords. A compound made of them
+#           and of glossary terms counts as known (IOS-XE, HTTP GET).
+#   fields: protocol field names and values that are written in capitals, as in figures and RFCs
+#           ("Extended IS Reachability", "Ethernet II", "LS Sequence Number", the EVPN MAX-ET tag).
+#           Unlike words, they don't make a compound known: IS-IS still needs its own entry.
+
+words:
+  # product and organisation names
+  [FRR, NSD, BIND, SRL, SR, ID, IT, PC, OK, IETF, IANA, TODO, IOS-XE, IOS-XR, NEXT, REPLACE, PYITE, IEC, NVIDIA,
+   # plain English in capitals (RFC 2119 keywords, emphasis)
+   AND, OR, NOT, BOTH, ONLY, MUST, SHOULD, MAY, ALL, NO, NONE, ANY, YES, THE, NEVER,
+   # protocol keywords: HTTP methods, HTTP/2 frame types, gNMI subscription modes, FRR's WORD placeholder
+   GET, POST, PUT, PATCH, DELETE, DATA, HEADERS, ONCE, POLL, SAMPLE, STREAM, WORD]
+
+fields:
+  [IS, II, LS,
+   # EVPN: Ethernet Tag ID 0xFFFFFFFF on a per-ES route (RFC 7432 §8.2.1 calls it MAX-ET)
+   MAX-ET,
+   # IANA multicast address block names (RFC 5771 §9: AD-HOC Block III, 233.252.0.0/14)
+   AD-HOC, III]

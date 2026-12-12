@@ -1243,18 +1243,12 @@ READING_SECTIONS = ("## Check your understanding", "## Where you'll see this")
 
 
 GLOSSARY = REPO / "labctl" / "ui" / "glossary.yaml"
-# product names and words that read like acronyms but aren't terms to teach
-NOT_TERMS = {"FRR", "NSD", "BIND", "SRL", "SR", "ID", "IT", "PC", "OK", "IETF", "IANA", "TODO", "IOS-XE", "IOS-XR",
-             "NEXT", "REPLACE", "PYITE", "IEC", "AND", "OR", "NOT", "BOTH", "ONLY", "MUST", "SHOULD", "MAY", "ALL", "NO", "NONE",
-             "ANY", "YES", "THE", "NEVER", "NVIDIA",
-             # protocol keywords, not acronyms: HTTP methods, HTTP/2 frame types, gNMI subscription modes,
-             # FRR's WORD placeholder
-             "GET", "POST", "PUT", "PATCH", "DELETE", "DATA", "HEADERS", "ONCE", "POLL", "SAMPLE", "STREAM", "WORD"}
-
-
-# protocol field names that look like acronyms on their own ("Extended IS Reachability", "Ethernet II",
-# "LS Sequence Number"); unlike NOT_TERMS they don't make a compound like IS-IS known
-FIELD_WORDS = {"IS", "II", "LS"}
+# Capitalised words that aren't acronyms to teach (product names, keywords: NOT_TERMS) and protocol
+# field names (IS, LS, MAX-ET: FIELD_WORDS) are data, in not_acronyms.yaml (Q70). Unlike NOT_TERMS,
+# FIELD_WORDS don't make a compound like IS-IS known.
+NOT_ACRONYMS = Path(__file__).with_name("not_acronyms.yaml")
+_NOT_ACR = yaml.load(NOT_ACRONYMS.read_text(), Loader=_FAST) or {}
+NOT_TERMS, FIELD_WORDS = set(_NOT_ACR.get("words") or []), set(_NOT_ACR.get("fields") or [])
 
 
 # FRR daemon names (Gitea #347): images/frr/daemons lists every daemon the image can start (`bgpd=yes`,
@@ -1408,6 +1402,77 @@ def link_lint(lab: Lab, rules: list | None = None) -> list[str]:
     return out
 
 
+def glossary_entry(glossary: dict, term: str, area: str | None) -> dict:
+    """A term's glossary entry for one subject area (ICD §6.4): the area's sense under `senses:` if it
+    has one (CO is Color-Only in networking, Central Office in voip), else the entry itself."""
+    g = glossary.get(term) or {}
+    return (g.get("senses") or {}).get(area) or g
+
+
+def glossary_meanings(g: dict) -> list[dict]:
+    """An entry's meanings (ICD §6.4): its `meanings:` list (CE is Customer Edge and Congestion
+    Experienced), or the entry itself as its only meaning."""
+    return [m for m in (g.get("meanings") or []) if isinstance(m, dict)] or [g]
+
+
+def glossary_spellings(g: dict) -> list[str]:
+    """Every accepted spelled-out form of an entry, across its meanings: expansion plus `spelled`."""
+    return [e for m in glossary_meanings(g) for e in [m.get("expansion", "")] + list(m.get("spelled") or []) if e]
+
+
+def _hint_names(module: str) -> set[str]:
+    """The names a `module:` hint may use for a lab's module: 12-mpls is "12-mpls" or "mpls"."""
+    last = str(module or "").rsplit(".", 1)[-1]
+    return {str(module), last, re.sub(r"^\d+-", "", last)}
+
+
+def glossary_meaning(g: dict, module: str | None, tags=()) -> dict | None:
+    """The meaning of an entry for a lab in `module` with `tags` (ICD §6.4): the one meaning whose
+    `module:` or `tags:` hint matches, else None (more than one meaning, none or several matching).
+    The Workbook tip (app.js glossPick) chooses the same way."""
+    ms = glossary_meanings(g)
+    if len(ms) == 1:
+        return ms[0]
+    names, tags = _hint_names(module), set(tags or [])
+    as_list = lambda v: [v] if isinstance(v, str) else list(v or [])
+    hit = [m for m in ms if names & set(map(str, as_list(m.get("module")))) or tags & set(as_list(m.get("tags")))]
+    return hit[0] if len(hit) == 1 else None
+
+
+_TITLE_WORD = re.compile(r"[A-Z0-9][\w'’/.&-]*|of|and|for|to|in|on|the|a|an|with|by|over|from|per")
+
+
+def _abbreviates(term: str, phrase: str) -> bool:
+    """Whether a Title Case phrase spells out `term`: the phrase starts with the term's first letter and
+    holds its letters in order ("Experimental" for EXP, "Traffic Conditioning Agreement" for TCA)."""
+    letters = re.sub(r"[^a-z0-9]", "", term.lower())
+    words = phrase.replace("*", "").replace("_", "").split()
+    if not letters or not words:
+        return False
+    for i in range(len(words) - 1, -1, -1):   # the shortest Title Case run before the parenthesis that fits
+        if not _TITLE_WORD.fullmatch(words[i]):
+            break
+        if words[i][0].isupper() or words[i][0].isdigit():
+            rest = iter(re.sub(r"[^a-z0-9]", "", " ".join(words[i:]).lower()))
+            if words[i][0].lower() == letters[0] and all(c in rest for c in letters):
+                return True
+    return False
+
+
+def inline_expansion(term: str, text: str) -> bool:
+    """Whether `text` spells `term` out in the workbook's own words (ICD §1.2): "Words (TERM)" or
+    "TERM (Words)", where the words abbreviate to the term. The meaning there may differ from the
+    glossary's (TCA, MF, EXP in another protocol), and it still counts as spelled out (Q67)."""
+    t = re.escape(term)
+    for m in re.finditer(rf"\(\**{t}s?\**[,;)]", text):
+        if _abbreviates(term, " ".join(text[max(0, m.start() - 120): m.start()].split()[-10:])):
+            return True
+    for m in re.finditer(rf"(?<![\w-]){t}s?\**\s*\(([^()]{{3,120}})\)", text):
+        if _abbreviates(term, m.group(1).split(",")[0].split(";")[0]):
+            return True
+    return False
+
+
 def glossary_lint(lab: Lab, glossary: dict | None = None) -> list[str]:
     """Warnings, not errors: acronyms missing from the glossary (ICD §6.4) or not spelled out near first use (§1.2)."""
     readme = lab.path / "README.md"
@@ -1439,11 +1504,14 @@ def glossary_lint(lab: Lab, glossary: dict | None = None) -> list[str]:
     low = norm(flat)
     first_use = []
     for term in sorted(t for t in used if t in glossary):
-        exp = [glossary[term].get("expansion", "")] + list(glossary[term].get("spelled") or [])
+        g = glossary_entry(glossary, term, (getattr(lab, "data", None) or {}).get("area"))
+        exp = [g.get("expansion", "")] + list(g.get("spelled") or [])
         # skip uses inside another term's spelled-out form: "LAN" in "Virtual Extensible LAN (VXLAN)"
         pos = next((m for m in re.finditer(rf"\b{re.escape(term)}s?\b", flat)
                     if not re.match(r"[\w\s-]{0,40}\((?:L\d )?(?!" + re.escape(term) + r"s?\))[A-Z][\w-]*s?\)", flat[m.end():])), None)
-        if pos and not any(e and norm(e) in low[: pos.start() + 400] for e in exp):
+        # any meaning's spelling counts (ICD §6.4 `meanings:`), and so does the workbook's own "Words (TERM)"
+        if pos and not any(e and norm(e) in low[: pos.start() + 400] for e in exp + glossary_spellings(g)) \
+                and not inline_expansion(term, flat[: pos.start() + 400]):
             first_use.append(term)
     if first_use:
         out.append("acronyms not spelled out near first use (ICD §1.2): " + ", ".join(first_use[:20]))

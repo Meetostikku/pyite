@@ -2767,7 +2767,7 @@ const renderDiagrams = async root => {
 // glossary.yaml explains each acronym for a first-timer. Terms in workbook prose get a dotted
 // underline, and hovering (or focusing) one shows its entry. Code, links, headings and diagrams are left alone.
 let KNOWN_LABS = new Map(), GLOSSARY = {}, GLOSSARY_RE = null;
-const glossaryReady = fetch("glossary.yaml?v=2").then(r => r.ok ? r.text() : "").then(txt => {
+const glossaryReady = fetch("glossary.yaml?v=3").then(r => r.ok ? r.text() : "").then(txt => {
   GLOSSARY = (txt && jsyaml.load(txt)) || {};
   const terms = Object.keys(GLOSSARY).sort((a, b) => b.length - a.length).map(x => x.replace(/[-.]/g, "\\$&"));
   if (terms.length) GLOSSARY_RE = new RegExp(`(?<![\\w-])(${terms.join("|")})(s?)(?![\\w-])`, "g");
@@ -2788,16 +2788,43 @@ const glossarize = root => {
 const glossTip = document.createElement("div"); glossTip.className = "gl-tip"; glossTip.hidden = true;
 document.body.appendChild(glossTip);
 let glossHide = null;
+// A term can mean something else in another subject (CO: Color-Only in networking, Central Office in
+// telephony): `senses:` holds the meaning per area id, and the open lab's area picks it (ICD §6.4).
+const glossEntry = term => { const g = GLOSSARY[term]; return g && ((g.senses || {})[lab?.area] || g); };
+// Letters can also have several meanings in one subject (CE: Customer Edge in MPLS VPNs, Congestion
+// Experienced in ECN): `meanings:` lists them, with `module:`/`tags:` hints. The open lab's module or
+// tags pick one, as core.glossary_meaning does; with no single match (null) the tip lists them all.
+const glossList = v => v == null ? [] : (Array.isArray(v) ? v : [v]).map(String);
+const glossPick = g => {
+  const ms = (g.meanings || []).filter(m => m && typeof m === "object");
+  if (!ms.length) return g;
+  const mod = String(lab?.module || ""), last = mod.split(".").pop();
+  const names = new Set([mod, last, last.replace(/^\d+-/, "")]), tags = new Set(lab?.tags || []);
+  const hit = ms.filter(m => glossList(m.module).some(x => names.has(x)) || glossList(m.tags).some(x => tags.has(x)));
+  return hit.length === 1 ? {...hit[0], others: ms.filter(m => m !== hit[0])} : null;
+};
+const glossTaught = id => id && id !== lab?.id
+  ? (KNOWN_LABS.has(id) ? `Taught in <a href="#${esc(id)}">${esc(KNOWN_LABS.get(id))}</a>` : `Taught in ${esc(id)} (coming soon)`)
+  : id ? "Taught in this lab" : "";
 const showGloss = el => {
-  const g = GLOSSARY[el.dataset.term]; if (!g) return;
+  const e = glossEntry(el.dataset.term); if (!e) return;
   clearTimeout(glossHide);
-  const taught = g.lab && g.lab !== lab?.id
-    ? (KNOWN_LABS.has(g.lab) ? `Taught in <a href="#${esc(g.lab)}">${esc(KNOWN_LABS.get(g.lab))}</a>` : `Taught in ${esc(g.lab)} (coming soon)`)
-    : g.lab ? "Taught in this lab" : "";
-  glossTip.innerHTML = `<div class="gl-head"><b>${esc(el.dataset.term)}</b> · ${esc(g.expansion || "")}</div>
-    <p>${esc(g.explain || "")}</p>${g.example ? `<p class="gl-ex">For example: ${esc(g.example)}</p>` : ""}
-    ${(g.see || []).length ? `<div class="gl-see">See also: ${g.see.map(esc).join(", ")}</div>` : ""}
-    ${taught ? `<div class="gl-lab">${taught}</div>` : ""}`;
+  const g = glossPick(e), term = esc(el.dataset.term);
+  // a term with more than one meaning says which subject's this is: [Networking], [Telephony]
+  const all = GLOSSARY[el.dataset.term], areaId = e !== all ? lab?.area : (AREAS[0] || {}).id;
+  const tag = all.senses ? ` <span class="gl-area">${esc((AREAS.find(a => a.id === areaId) || {}).title || areaId || "")}</span>` : "";
+  if (!g) {   // several meanings and the lab doesn't pick one: each in a line
+    glossTip.innerHTML = `<div class="gl-head"><b>${term}</b> · ${e.meanings.length} meanings${tag}</div>
+      ${e.meanings.map(m => `<p class="gl-mean"><b>${esc(m.expansion || "")}</b>: ${esc(m.short || m.explain || "")}
+        ${m.lab ? `<span class="gl-lab">${glossTaught(m.lab)}</span>` : ""}</p>`).join("")}`;
+  } else {
+    const taught = glossTaught(g.lab);
+    glossTip.innerHTML = `<div class="gl-head"><b>${term}</b> · ${esc(g.expansion || "")}${tag}</div>
+      <p>${esc(g.explain || "")}</p>${g.example ? `<p class="gl-ex">For example: ${esc(g.example)}</p>` : ""}
+      ${(g.see || []).length ? `<div class="gl-see">See also: ${g.see.map(esc).join(", ")}</div>` : ""}
+      ${(g.others || []).length ? `<div class="gl-see">${term} also means: ${g.others.map(m => esc(m.expansion || "")).join(", ")}</div>` : ""}
+      ${taught ? `<div class="gl-lab">${taught}</div>` : ""}`;
+  }
   glossTip.hidden = false;
   const r = el.getBoundingClientRect(), w = glossTip.offsetWidth, h = glossTip.offsetHeight;
   const left = Math.max(8, Math.min(r.left, innerWidth - w - 8));

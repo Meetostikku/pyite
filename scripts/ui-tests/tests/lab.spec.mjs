@@ -23,6 +23,27 @@ test("the workbook renders, with paste buttons and glossary notes", async ({ pag
   await expect(page.locator(".gl-tip .gl-head")).toContainText(await term.textContent());
 });
 
+test("a term with two meanings: the lab's module picks one, else the tip lists both (ICD §6.4)", async ({ page }) => {
+  // switching isn't a hint for either CE: the tip lists Customer Edge and Congestion Experienced
+  await openLab(page, STP);
+  await page.evaluate(() => {
+    const p = document.createElement("p"); p.id = "gl-two"; p.textContent = "A CE mark.";
+    document.querySelector(".panel.md").appendChild(p); glossarize(p);
+  });
+  await page.locator("#gl-two abbr.gl").hover();
+  const tip = page.locator(".gl-tip");
+  await expect(tip.locator(".gl-head")).toContainText("CE · 2 meanings");
+  await expect(tip.locator(".gl-mean")).toHaveCount(2);
+  await expect(tip.locator(".gl-mean").nth(0)).toContainText("Customer Edge");
+  await expect(tip.locator(".gl-mean").nth(1)).toContainText("Congestion Experienced");
+  // an MPLS VPN lab: Customer Edge, and a line naming the other meaning
+  await openLab(page, "mpls-l3vpn-vrf-pe-ce");
+  await page.locator(".panel.md abbr.gl[data-term='CE']").first().hover();
+  await expect(tip.locator(".gl-head")).toContainText("CE · Customer Edge");
+  await expect(tip).toContainText("CE also means: Congestion Experienced");
+  await expect(tip.locator(".gl-mean")).toHaveCount(0);
+});
+
 test("the topology draws every node of the lab", async ({ page, request }) => {
   const lab = await (await request.get(`/api/labs/${STP}`)).json();
   await openLab(page, STP);

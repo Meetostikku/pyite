@@ -73,7 +73,7 @@ An MSD is a promise about how much SRv6 work a router can do on one packet, so a
 | Column | RFC 9352 name (MSD type) | Meaning | If 0 or not advertised |
 |---|---|---|---|
 | `SRH Max SL` | Maximum Segments Left (41) | the largest `Segments Left` it accepts before running a SID's behavior | 0 |
-| `SRH Max End Pop` | Maximum End Pop (42) | how many SIDs it can have in an SRH and still remove it (the Penultimate Segment Popping (PSP) or Ultimate Segment Popping (USP) flavors) | it cannot pop the SRH |
+| `SRH Max End Pop` | Maximum End Pop (42) | how many SIDs it can have in an SRH and still remove it (the Penultimate Segment Pop (PSP) or Ultimate Segment Pop (USP) flavors) | it cannot pop the SRH |
 | `SRH Max H.encaps` | Maximum H.Encaps (44) | how many SIDs it can push as a headend | it can only use one-SID policies, with no SRH |
 | `SRH Max End D` | Maximum End D (45) | how many SIDs an SRH may hold when it decapsulates (`End.DT4`, `End.DX4` …) | it cannot decapsulate a packet that has an SRH |
 

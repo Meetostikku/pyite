@@ -10,6 +10,11 @@
 #   lab:       the lab that teaches it
 #   see:       related terms
 #   spelled:   other accepted spellings of the expansion, for the first-use check
+#
+# Letters with several meanings in the same subject (CE: Customer Edge, Congestion Experienced) list
+# them under `meanings:` instead, each with the fields above plus `short` (one line, shown when the tip
+# lists every meaning) and optional `module`/`tags` hints (module ids without the number, e.g. mpls).
+# The open lab's module or tags pick one meaning; with no match the tip lists them all (ICD §6.4).
 
 ACK:
   expansion: 'Acknowledgement'
@@ -48,12 +53,28 @@ CNAME:
   lab: 'basics-dns'
   see: [DNS]
 DF:
-  expansion: 'Don''t Fragment'
-  spelled: ['Designated Forwarder', 'Default Forwarding']
-  explain: 'A bit in the IPv4 header that tells routers "drop this packet rather than break it into pieces". A router that has to drop it sends back an ICMP message giving the size that fits.'
-  example: 'Path MTU discovery works by sending packets with DF set and listening for "fragmentation needed" replies.'
-  lab: 'basics-packets'
-  see: [MTU, ICMP, PMTUD]
+  meanings:
+    - expansion: 'Don''t Fragment'
+      short: 'The IPv4 header bit that says "drop me rather than fragment me".'
+      explain: 'A bit in the IPv4 header (RFC 791) that tells routers "drop this packet rather than break it into pieces". A router that has to drop it sends back an ICMP message giving the size that fits.'
+      example: 'Path MTU discovery works by sending packets with DF set and listening for "fragmentation needed" replies.'
+      lab: 'basics-packets'
+      module: [start-here, basics, switching, routing, ip-services, tcp, ospf, mpls, srv6, ai-networking, troubleshooting, platform, wan-vpn]
+      see: [MTU, ICMP, PMTUD]
+    - expansion: 'Designated Forwarder'
+      short: 'The one EVPN leaf on a multihomed segment that floods broadcast and multicast down it.'
+      explain: 'In EVPN multihoming, the one leaf per Ethernet Segment and EVPN instance that forwards broadcast, unknown-unicast and multicast traffic down the segment; the others drop it, so the host gets one copy (RFC 7432 §8.5). Unicast still uses every link.'
+      example: 'leaf1 and leaf2 share lag1 to a server; only the one elected DF sends a broadcast from leaf3 down lag1, so the server gets it once.'
+      lab: 'dc-evpn-multihoming-df-election'
+      module: [datacenter]
+      see: [EVPN, ES, ESI, BUM]
+    - expansion: 'Default Forwarding'
+      short: 'The DiffServ name for DSCP 0, the best-effort treatment.'
+      explain: 'The DiffServ name for DSCP 0 (RFC 4594 §1.5.1): the default, best-effort treatment that traffic gets when nobody marked it.'
+      example: 'Web and file traffic that nobody marked rides the DF class and gets whatever bandwidth is left.'
+      lab: 'qos-reading-diffserv-classes'
+      module: [qos]
+      see: [DSCP, PHB]
 DHCP:
   expansion: 'Dynamic Host Configuration Protocol'
   explain: 'Hands a computer its IP address, gateway, DNS servers and other settings automatically when it joins a network, for a limited time called a lease.'
@@ -146,12 +167,23 @@ NAT:
   lab: 'services-nat'
   see: [IP]
 NS:
-  expansion: 'Name Server'
-  explain: 'A DNS record that names the servers holding a zone. Parent zones use NS records to delegate, pointing resolvers at the servers for the part of the tree below them. (In IPv6 Neighbor Discovery, NS means Neighbor Solicitation instead: the ICMPv6 type 135 message a node sends to learn a neighbour''s link-layer address, check it is still reachable, or detect a duplicate address, RFC 4861.)'
-  example: 'The .com servers hold NS records saying which servers answer for example.com.'
-  lab: 'basics-dns'
-  see: [DNS, SOA, ND, NA]
-  spelled: [name server, nameserver, Neighbor Solicitation, Neighbour Solicitation]   # IPv6 ND's NS (routing ND labs); explain covers both
+  meanings:
+    - expansion: 'Name Server'
+      spelled: [name server, nameserver]
+      short: 'The DNS record that names the servers holding a zone.'
+      explain: 'A DNS record that names the servers holding a zone. Parent zones use NS records to delegate, pointing resolvers at the servers for the part of the tree below them (RFC 1035).'
+      example: 'The .com servers hold NS records saying which servers answer for example.com.'
+      lab: 'basics-dns'
+      module: [basics, ip-services, tcp, troubleshooting]
+      see: [DNS, SOA]
+    - expansion: 'Neighbor Solicitation'
+      spelled: [Neighbour Solicitation]
+      short: 'The IPv6 message that asks a neighbour for its link-layer address.'
+      explain: 'The ICMPv6 type 135 message of IPv6 Neighbor Discovery (RFC 4861). A node sends it to learn a neighbour''s link-layer address, to check the neighbour is still reachable, or to detect a duplicate address; the answer is a Neighbor Advertisement.'
+      example: 'Before r1 sends its first packet to fe80::2, it multicasts an NS for fe80::2 and waits for the NA carrying that neighbour''s MAC address.'
+      lab: 'routing-ipv6-nd'
+      module: [routing, bgp, datacenter, ai-networking]
+      see: [ND, NA]
 NTP:
   expansion: 'Network Time Protocol'
   explain: 'Keeps computers'' clocks in step by asking time servers over the network. Accurate clocks matter for logs, certificates and anything that compares timestamps.'
@@ -584,12 +616,21 @@ BPF:
   lab: 'mpls-ldp-discovery'
   see: [UDP, TCP]
 CE:
-  expansion: 'Customer Edge'
-  spelled: ['Congestion Experienced']   # ECN's CE (QoS, TCP, AI labs); explain covers both
-  explain: 'The router on the customer side of a service-provider VPN link. A CE runs plain IP routing with the provider''s PE router and never needs to know about MPLS labels or VRFs. (In Explicit Congestion Notification, CE means Congestion Experienced instead: the ECN code point 11 that a congested router sets on an ECN-capable packet in place of dropping it, RFC 3168 §5.)'
-  example: 'A branch office router (ce1) peers with the carrier''s PE over eBGP to advertise the office LAN 192.168.1.0/24.'
-  lab: 'mpls-l3vpn-vrf-pe-ce'
-  see: [PE, L3VPN, VRF, ECN]
+  meanings:
+    - expansion: 'Customer Edge'
+      short: 'The customer''s router on a provider VPN link.'
+      explain: 'The router on the customer side of a service-provider VPN link. A CE runs plain IP routing with the provider''s PE router and never needs to know about MPLS labels or VRFs (RFC 4364).'
+      example: 'A branch office router (ce1) peers with the carrier''s PE over eBGP to advertise the office LAN 192.168.1.0/24.'
+      lab: 'mpls-l3vpn-vrf-pe-ce'
+      module: [mpls, bgp, srv6]
+      see: [PE, L3VPN, VRF]
+    - expansion: 'Congestion Experienced'
+      short: 'The ECN mark a congested router sets instead of dropping a packet.'
+      explain: 'The Explicit Congestion Notification code point 11 in the IP header''s two ECN bits (RFC 3168 §5). A congested router sets it on an ECN-capable packet in place of dropping it; the receiver echoes it back, and the sender slows down as if the packet had been lost.'
+      example: 'A filling queue marks a TCP segment CE; the receiver sets ECE on its ACKs, and the sender halves its window without a retransmission.'
+      lab: 'tcp-queues-ecn-ecn'
+      module: [tcp, qos, ai-networking, big-labs]
+      see: [ECN, TCP]
 DSCP:
   expansion: 'Differentiated Services Code Point'
   explain: 'A 6-bit field in the IP header that marks a packet''s Quality of Service priority, such as voice, video, or best-effort data. Routers read DSCP to decide which queue a packet enters.'
@@ -681,12 +722,22 @@ LFIB:
   lab: 'mpls-ldp-lib-lfib'
   see: [LIB, FIB, ILM, MPLS]
 LIB:
-  expansion: 'Label Information Base'
-  spelled: ['Local ID Block', 'Local Identifiers Block']   # SRv6 uSID LIB (14-srv6); explain covers both
-  explain: 'The control-plane database where LDP stores every local label it allocated and every remote label binding received from every peer. The router combines the LIB with its IGP RIB to pick the single active entry for the LFIB. (In SRv6 micro-SIDs, LIB means Local ID Block instead: the range of 16-bit compressed SID values a router allocates for its own local functions, kept apart from the Global ID Block, RFC 9800 §5.)'
-  example: 'In "show mpls ldp ipv4 binding", p1 keeps bindings for 10.0.3.0/31 from both pe1 and p2, marking only p2 as In Use.'
-  lab: 'mpls-ldp-lib-lfib'
-  see: [LFIB, RIB, LDP]
+  meanings:
+    - expansion: 'Label Information Base'
+      short: 'Where LDP keeps every label binding it allocated or received.'
+      explain: 'The control-plane database where LDP stores every local label it allocated and every remote label binding received from every peer. The router combines the LIB with its IGP RIB to pick the single active entry for the LFIB.'
+      example: 'In "show mpls ldp ipv4 binding", p1 keeps bindings for 10.0.3.0/31 from both pe1 and p2, marking only p2 as In Use.'
+      lab: 'mpls-ldp-lib-lfib'
+      module: [mpls]
+      see: [LFIB, RIB, LDP]
+    - expansion: 'Local ID Block'
+      spelled: ['Local Identifiers Block']
+      short: 'The SRv6 micro-SID values that mean something only on the router that owns them.'
+      explain: 'In SRv6 micro-SIDs, the range of 16-bit compressed SID values a router allocates for its own local functions, kept apart from the Global ID Block of node IDs (RFC 9800 §5). Another router may use the same value for something else.'
+      example: 'FRR 10.4''s usid-f3216 format starts its Local ID Block at 0xE000, so r2''s adjacency SIDs are fc00:0:2:e000:: and fc00:0:2:e001::.'
+      lab: 'srv6-reading-usid-compression'
+      module: [srv6]
+      see: [GIB, SRv6]
 LSDB:
   expansion: 'Link-State Database'
   explain: 'The complete map of routers, links, and metrics collected by a link-state routing protocol like OSPF or IS-IS. Every router in an area holds the same LSDB and runs shortest-path calculations over it.'
@@ -779,12 +830,21 @@ SAFI:
   lab: 'mpls-l3vpn-bgp-free-core'
   see: [AFI, BGP, NLRI]
 SP:
-  expansion: 'Service Provider'
-  spelled: ['Strict Priority']
-  explain: 'A network operator (carrier or ISP) that runs a shared backbone carrying traffic for many independent business or residential customers.'
-  example: 'An SP runs MPLS and LDP in its core and isolates each enterprise customer in a separate L3VPN VRF on its PE routers.'
-  lab: 'mpls-l3vpn-topologies-overlapping-prefixes'
-  see: [PE, CE, L3VPN]
+  meanings:
+    - expansion: 'Service Provider'
+      short: 'A carrier or ISP whose network carries traffic for many customers.'
+      explain: 'A network operator (carrier or ISP) that runs a shared backbone carrying traffic for many independent business or residential customers.'
+      example: 'An SP runs MPLS and LDP in its core and isolates each enterprise customer in a separate L3VPN VRF on its PE routers.'
+      lab: 'mpls-l3vpn-topologies-overlapping-prefixes'
+      module: [basics, routing, ip-services, ospf, isis, bgp, internet-edge, mpls, wan-vpn]
+      see: [PE, CE, L3VPN]
+    - expansion: 'Strict Priority'
+      short: 'A scheduler that always sends from the highest non-empty queue.'
+      explain: 'A queue scheduler that always sends the next packet from the highest-priority queue that has one. That queue gets the lowest possible delay, but the other queues starve if it never empties.'
+      example: 'With voice in the strict-priority queue, a voice packet that arrives behind a full bulk queue still leaves next.'
+      lab: 'qos-reading-rates-and-queues'
+      module: [qos]
+      see: [QoS]
 WAN:
   expansion: 'Wide Area Network'
   explain: 'A network that connects geographically separated sites such as branch offices, campuses, and data centers across cities or countries.'
@@ -1124,8 +1184,9 @@ ULA:
   lab: 'srv6-locators-sids-locator'
   see: [SRv6, IPv6]
 PSP:
-  expansion: 'Penultimate Segment Popping'
-  explain: 'An SRv6 End SID flavor (RFC 8986) where the second-to-last segment router removes the Segment Routing Header once Segments Left reaches zero, before forwarding to the final endpoint.'
+  expansion: 'Penultimate Segment Pop'
+  spelled: ['Penultimate Segment Pop of the SRH']
+  explain: 'An SRv6 End SID flavor (RFC 8986 §4.16.1, "Penultimate Segment Pop of the SRH") where the second-to-last segment router removes the Segment Routing Header once Segments Left reaches zero, before forwarding to the final endpoint.'
   example: 'With PSP enabled on r3, the packet arrives at h2 as plain IPv6 without a trailing SRH.'
   lab: 'srv6-locators-sids-srh-forwarding'
   see: [SRH, SRv6]
@@ -1404,11 +1465,21 @@ RA:
   lab: 'routing-ipv6-nd'
   see: [RS, ND, SLAAC]
 RS:
-  expansion: 'Router Solicitation'
-  explain: 'An IPv6 neighbor discovery message a host sends to all routers on its link (ff02::2) when its interface comes up, asking for a Router Advertisement now instead of waiting minutes for the next one.'
-  example: 'A phone reconnects to the network and immediately sends an RS, so it has an IPv6 address within a second.'
-  lab: 'routing-ipv6-nd'
-  see: [RA, ND]
+  meanings:
+    - expansion: 'Router Solicitation'
+      short: 'The IPv6 message a host sends to ask routers for a Router Advertisement now.'
+      explain: 'An IPv6 Neighbor Discovery message (ICMPv6 type 133, RFC 4861) a host sends to all routers on its link (ff02::2) when its interface comes up, asking for a Router Advertisement now instead of waiting minutes for the next one.'
+      example: 'A phone reconnects to the network and immediately sends an RS, so it has an IPv6 address within a second.'
+      lab: 'routing-ipv6-nd'
+      module: [routing]
+      see: [RA, ND]
+    - expansion: 'Route Server'
+      short: 'A BGP speaker at an exchange point that passes routes between members.'
+      explain: 'A BGP speaker at an Internet exchange point that collects routes from the member networks and passes them on to the others, so each member needs one session instead of one per peer (RFC 7947). It does not forward traffic itself: packets go straight from member to member across the exchange LAN.'
+      example: 'The route server at .100 passes a member''s 192.0.2.0/24 on to the other members with NEXT_HOP still that member''s own address, .5.'
+      lab: 'inet-ixp-route-servers'
+      module: [internet-edge]
+      see: [BGP, IXP]
 IS-IS:
   expansion: 'Intermediate System to Intermediate System'
   spelled: ['Intermediate System-to-Intermediate System']
@@ -2027,12 +2098,21 @@ BSR:
   lab: 'mcast-anycast-rp-msdp'
   see: [PIM, RP]
 SA:
-  expansion: 'Source-Active'
-  explain: 'An MSDP message in which one rendezvous point tells its peers "this source is sending to this group, and I am its RP". Peers keep the entries in an SA cache. (In IPsec, SA means Security Association instead.)'
-  example: '`show ip msdp sa` on r3 lists 192.168.1.10 → 239.1.1.5 with RP 10.255.0.2, learned from r2.'
-  lab: 'mcast-anycast-rp-msdp'
-  see: [MSDP, RP]
-  spelled: ['Security Association']   # IPsec's SA (21-wan-vpn); explain covers both
+  meanings:
+    - expansion: 'Source-Active'
+      short: 'The MSDP message that announces an active multicast source.'
+      explain: 'An MSDP message in which one rendezvous point tells its peers "this source is sending to this group, and I am its RP" (RFC 3618). Peers keep the entries in an SA cache.'
+      example: '`show ip msdp sa` on r3 lists 192.168.1.10 → 239.1.1.5 with RP 10.255.0.2, learned from r2.'
+      lab: 'mcast-anycast-rp-msdp'
+      module: [multicast]
+      see: [MSDP, RP]
+    - expansion: 'Security Association'
+      short: 'The keys and algorithms two IPsec peers agree on for one direction of traffic.'
+      explain: 'The agreement two IPsec peers keep in memory for one direction of traffic: the protocol (ESP or AH), the algorithms, the keys and the SPI that names it (RFC 4301 §4.1). Two-way traffic needs a pair of SAs, one in each direction.'
+      example: '`ip xfrm state` on a Linux IPsec gateway lists one SA per direction, the outbound one with the SPI the peer expects.'
+      lab: 'wan-reading-ipsec-ike'
+      module: [wan-vpn, ospf]
+      see: [ESP, IPsec]
 PTP:
   expansion: 'Precision Time Protocol'
   explain: 'IEEE 1588: clocks on a network follow one grandmaster to within microseconds, or tens of nanoseconds with hardware timestamps. Like NTP it uses four timestamps per exchange, but the master sends to every slave and the timestamps are taken as close to the wire as possible.'
@@ -2208,8 +2288,9 @@ RTC:
   lab: 'mpls-reading-vpn-topologies-and-ops'
   see: [RT, MP-BGP, RR, L3VPN]
 USP:
-  expansion: 'Ultimate Segment Popping'
-  explain: 'An SRv6 endpoint flavor (RFC 8986 §4.16.2) where the final segment in an SRH strips the Segment Routing Header itself once Segments Left reaches zero, before processing the next header.'
+  expansion: 'Ultimate Segment Pop'
+  spelled: ['Ultimate Segment Pop of the SRH']
+  explain: 'An SRv6 endpoint flavor (RFC 8986 §4.16.2, "Ultimate Segment Pop of the SRH") where the final segment in an SRH strips the Segment Routing Header itself once Segments Left reaches zero, before processing the next header.'
   example: 'r4 runs End with USP on a packet arriving with Segments Left = 0, removes the 56-byte SRH, and delivers the inner IPv6 packet cleanly.'
   lab: 'srv6-reading-sids-and-srh'
   see: [SRv6, SRH, PSP, USD]
@@ -3911,3 +3992,35 @@ MFA:
   example: 'After typing her password, alice approves a prompt on her phone: two factors in one sign-in.'
   lab: 'security-reading-zero-trust'
   see: [RADIUS, ZTNA]
+ROUTE-REFRESH:
+  expansion: 'BGP Route Refresh message'
+  spelled: ['Route Refresh', 'route refresh']
+  explain: 'BGP message type 5 (RFC 2918): a router asks its neighbour to send all its routes for one address family again, so a changed import policy can be applied without resetting the session. Both sides must have advertised the Route Refresh capability (code 2) in their OPEN messages.'
+  example: '`clear bgp ipv4 unicast 10.0.2.1 soft in` sends a 23-byte ROUTE-REFRESH for IPv4 unicast, and the neighbour sends its routes again in UPDATEs.'
+  lab: 'bgp-reading-policy-and-communities'
+  see: [BGP, UPDATE, AFI]
+CS6:
+  expansion: 'Class Selector 6'
+  explain: 'The DSCP value 48 (binary 110000). Class selectors are the eight DSCP values that end in 000 (RFC 2474 §4.2.2.1), so their top three bits match the old IP Precedence; RFC 4594 §3.2 recommends CS6 for network control traffic such as routing protocols.'
+  example: 'In the lesson''s capture, OSPFv3 packets carry traffic class 0xc0: DSCP 48, CS6.'
+  lab: 'qos-reading-diffserv-classes'
+  see: [DSCP, QoS, PHB]
+IAP:
+  expansion: 'Inter-Area-Prefix-LSA'
+  explain: 'FRR''s short label in `show ipv6 ospf6 database` for the OSPFv3 Inter-Area-Prefix-LSA, LS type 0x2003 (RFC 5340 A.4.5). An area border router originates one for each prefix from another area, so routers in this area can reach it.'
+  example: 'ABR r2 injects an IAP for Area 1''s 2001:db8:100::/64 into Area 0, and r3 installs the prefix via r2''s link-local address.'
+  lab: 'ospf-reading-ospfv3'
+  see: [OSPFv3, LSA, ABR, INP]
+INP:
+  expansion: 'Intra-Area-Prefix-LSA'
+  explain: 'FRR''s short label in `show ipv6 ospf6 database` for the OSPFv3 Intra-Area-Prefix-LSA, LS type 0x2009 (RFC 5340 A.4.10). OSPFv3 keeps prefixes out of Router-LSAs and Network-LSAs; this LSA carries a router''s or a LAN''s prefixes instead, so a new prefix doesn''t change the topology.'
+  example: 'Adding a stub prefix on r1 bumps only the sequence number of its INP; its Router-LSA stays the same.'
+  lab: 'ospf-reading-ospfv3'
+  see: [OSPFv3, LSA, IAP]
+LA:
+  expansion: 'Local Address'
+  spelled: ['local address']
+  explain: 'A bit in an OSPFv3 prefix''s PrefixOptions, the "local address" capability bit (RFC 5340 A.4.1.1). When it is set, the prefix is one of the advertising router''s own interface addresses, sent as a /128, so other routers can reach that address even when the prefix around it isn''t advertised.'
+  example: 'r3 advertises 2001:db8:ffff::3/128 with the LA bit: one of its own addresses.'
+  lab: 'ospf-reading-ospfv3'
+  see: [OSPFv3, LSA]

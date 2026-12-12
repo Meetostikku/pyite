@@ -121,7 +121,7 @@ The locator TLV is built like a prefix advertisement with SIDs hanging off it. F
 | SID Structure sub-sub-TLV 1 | 1 + 1 + 4 | `20 10 10 00` | Block 32, Node 16, Function 16, Argument 0 bits |
 
 The **Endpoint Behavior** field is a 2-byte code from the registry in RFC 8986 §10.2:
-1 = `End`, 2 = `End` with Penultimate Segment Popping (PSP), 5 = `End.X`, 17 = `End.DX4`, 18 = `End.DT6`, 19 = `End.DT4`,
+1 = `End`, 2 = `End` with Penultimate Segment Pop (PSP), 5 = `End.X`, 17 = `End.DX4`, 18 = `End.DT6`, 19 = `End.DT4`,
 20 = `End.DT46`. That number is how `show isis database detail` knows to print a behaviour name.
 
 **Two rules that surprise people.** First, RFC 9352 §5 says SIDs received from other routers are
@@ -379,15 +379,15 @@ choices:
 
 In the trace above, `h2` still received a 56-byte SRH with `Segments Left = 0`. Some firewalls drop IPv6 Routing Headers, and leaking internal router SIDs out to customer hosts exposes topology. RFC 8986 §4.16 defines three optional **flavors** for `End` and `End.X` SIDs that control when the SRH or outer header is removed:
 
-- **Penultimate Segment Popping (PSP):** when the penultimate segment decrements `Segments Left` from `1` to `0`, it strips the SRH immediately before forwarding to the final destination — the SRv6 analogue of Penultimate Hop Popping (PHP) in Multiprotocol Label Switching (MPLS).
-- **Ultimate Segment Popping (USP):** the final segment itself strips the SRH when `Segments Left == 0` before continuing to process the next header.
+- **Penultimate Segment Pop (PSP):** when the penultimate segment decrements `Segments Left` from `1` to `0`, it strips the SRH immediately before forwarding to the final destination — the SRv6 analogue of Penultimate Hop Popping (PHP) in Multiprotocol Label Switching (MPLS).
+- **Ultimate Segment Pop (USP):** the final segment itself strips the SRH when `Segments Left == 0` before continuing to process the next header.
 - **Ultimate Segment Decapsulation (USD):** the final segment strips both the outer IPv6 header and its SRH, then looks up the inner IP packet (similar to decapsulation behaviors like `End.DT6`).
 
 Step through the last hop of the same trace with no flavor, then PSP.
 
 ```show
 title: Who removes the SRH?
-text: Step through r4, the penultimate segment, without and with Penultimate Segment Popping.
+text: Step through r4, the penultimate segment, without and with Penultimate Segment Pop.
 simplifies: Same trace as above; only the r4–h2 hop is compared.
 stage:
   nodes:
