@@ -1,0 +1,12 @@
+type: reading
+title: "SS7: common-channel signalling between telephone switches"
+level: foundation
+duration: 25
+tags: [pstn, ss7, ccs, ssp, stp, scp, mtp, isup, sccp, tcap, lnp, in-band]
+summary: Understand why carriers replaced vulnerable in-band trunk tones with Signalling System No. 7 (SS7), how SSPs, STPs and SCPs work with MTP, ISUP, SCCP and TCAP, and how ISUP sets up calls and queries databases.
+objectives:
+  - Explain why in-band trunk signalling (such as 2600 Hz tones) wasted circuits and enabled toll fraud
+  - Distinguish the three SS7 network elements (SSP, STP and SCP) and why STPs are deployed in mated pairs
+  - Map the SS7 protocol layers (MTP1-3, ISUP, SCCP and TCAP) to their jobs
+  - Trace an ISUP call across two switches and an STP (IAM, ACM, ANM, REL, RLC) with Circuit Identification Codes
+  - Explain how SCCP and TCAP query an SCP database for toll-free translation and Local Number Portability (LNP)

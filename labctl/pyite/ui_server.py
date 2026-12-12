@@ -153,6 +153,7 @@ def lab_detail(lab: core.Lab) -> dict:
     return {
         **lab.summary(),
         "objectives": lab.data.get("objectives", []),
+        "area": lab.data.get("area"),   # picks a glossary term's meaning for this subject (ICD §6.4)
         "readme": lab.readme(),
         "running": (running := core.is_running(lab)),
         "topo_up": core.topo_up(lab),

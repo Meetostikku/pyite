@@ -1,0 +1,95 @@
+title: "Voice quality: RTCP, loss, jitter and packet size"
+level: intermediate
+duration: 60
+tags: [voip, rtp, rtcp, packet-loss, jitter, reordering, ptime, g711, netem, asterisk, pjsua, quality]
+summary: Make a clean call worse on purpose. Read the quality reports the two ends send each other in RTCP, add loss and then jitter with netem, and change how much sound goes in each packet.
+objectives:
+  - Explain what RTCP sender and receiver reports carry and how often they are sent
+  - Read packet loss from both ends of a call and match it to the RTCP fraction-lost field
+  - Explain how jitter is measured (RFC 3550) and why it reorders packets
+  - Predict the packet rate, size and bandwidth of G.711 at 20 ms and 40 ms per packet
+
+topology:
+  nodes:
+    alice: {kind: host, image: "pyite/voip:latest", config: alice.sh, label: "alice · 1001 · 10.0.1.11", pos: [80, 120]}
+    bob: {kind: host, image: "pyite/voip:latest", config: bob.sh, label: "bob · 1002 · 10.0.2.12", pos: [80, 320]}
+    r1: {kind: frr, config: r1.conf, label: "r1 · router", pos: [320, 220]}
+    pbx: {kind: host, image: "pyite/voip:latest", config: pbx.sh, label: "pbx · Asterisk · 10.0.10.10", pos: [560, 220]}
+  links:
+    - pbx:eth1 -- r1:eth1
+    - alice:eth1 -- r1:eth2
+    - bob:eth1 -- r1:eth3
+
+ipam:
+  - prefix: 10.0.10.0/24
+    use: lan
+    description: servers (the PBX)
+    hosts:
+      - {ip: 10.0.10.1, node: r1, iface: eth1}
+      - {ip: 10.0.10.10, node: pbx, iface: eth1}
+  - prefix: 10.0.1.0/24
+    use: lan
+    description: alice's LAN
+    hosts:
+      - {ip: 10.0.1.1, node: r1, iface: eth2}
+      - {ip: 10.0.1.11, node: alice, iface: eth1}
+  - prefix: 10.0.2.0/24
+    use: lan
+    description: bob's LAN
+    hosts:
+      - {ip: 10.0.2.1, node: r1, iface: eth3}
+      - {ip: 10.0.2.12, node: bob, iface: eth1}
+
+
+checks:
+  - name: "Baseline: both phones are registered with the PBX"
+    node: pbx
+    via: sh
+    cmd: asterisk -rx "pjsip show contacts" 2>/dev/null
+    regex: '1001/sip:1001@10\.0\.1\.11(.|\n)*1002/sip:1002@10\.0\.2\.12'
+    wait: 20
+    hint: The phones register a few seconds after the lab starts. On a phone, run `phone status`, or `phone register` to try again.
+  - name: "Task 1: you found the RTCP packet type both ends report with"
+    node: alice
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/rtcp-type 2>/dev/null)" = 200 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Capture on alice's link with the Voice preset, call bob for ten seconds and open an RTCP packet. Write the number in its Packet type field."
+  - name: "Task 2: r1 drops 5% of the packets it sends towards alice"
+    node: r1
+    via: sh
+    cmd: tc qdisc show dev eth2
+    contains: "loss 5%"
+    hint: "On r1: tc qdisc show dev eth2. A netem qdisc with loss 5% on eth2 impairs only traffic leaving r1 towards alice."
+  - name: "Task 3: r1 also delays those packets by 40 ms ± 20 ms"
+    node: r1
+    via: sh
+    cmd: tc qdisc show dev eth2
+    regex: 'delay 40ms +20ms(.|\n)*loss 5%|loss 5%(.|\n)*delay 40ms +20ms'
+    hint: "Change the netem qdisc on r1's eth2 so it keeps loss 5% and adds delay 40ms 20ms (tc qdisc change ...)."
+  - name: "Task 4: alice's calls use 40 ms of sound per packet"
+    node: pbx
+    via: sh
+    cmd: 'awk "/^\[1001\]/{e=1} /^\[1002\]/{e=0} e && /^allow=/" /etc/asterisk/pjsip.conf; asterisk -rx "pjsip show endpoint 1001" 2>/dev/null | grep -c "Endpoint:  1001"'
+    contains: "allow=ulaw:40"
+    hint: "In /etc/asterisk/pjsip.conf, alice's endpoint [1001] needs allow=ulaw:40. Reload with asterisk -rx \"module reload res_pjsip.so\"."
+  - name: "Task 4: you found the UDP length of a 40 ms voice packet"
+    node: alice
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/rtp-udp-length-40 2>/dev/null)" = 340 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Call bob with 40 ms packets, capture on alice's link and open one RTP packet: write its UDP Length."
+
+tests:
+  - name: "alice calls bob for 15 seconds, then shows the call's quality"
+    node: alice
+    cmd: phone quality 15
+    description: A 15-second call to bob, then pjsua's receive and transmit statistics for it, the RTCP round-trip time included.
+  - name: "The PBX's view of the calls in progress"
+    node: pbx
+    cmd: asterisk -rx "pjsip show channelstats"
+    description: Packets sent and received, loss, jitter and RTT per call leg, as the PBX sees them; run it during a call.
+  - name: "What r1 does to traffic towards alice"
+    node: r1
+    cmd: tc -s qdisc show dev eth2
+    description: The queueing discipline on r1's link to alice, with its sent and dropped counters.

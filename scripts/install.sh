@@ -76,6 +76,38 @@ if ! command -v containerlab >/dev/null || ! command -v docker >/dev/null; then
 fi
 usermod -aG docker,clab_admins "$TARGET_USER" 2>/dev/null || usermod -aG docker "$TARGET_USER"
 
+# Lab containers resolve IPv4 first (Gitea #666). Lima's DNS service answers IPv6 (AAAA) lookups of some
+# names with "server failure", and Alpine-based images (the FRR image's build too) then fail the whole
+# lookup. scripts/dns-ipv4.py answers AAAA itself with "no address" and passes everything else to this
+# host's own resolver, so lookups still follow the host's DNS settings.
+log "Container DNS (IPv4 first)"
+BRIDGE_IP="$(ip -4 -o addr show docker0 2>/dev/null | awk '{print $4}' | cut -d/ -f1)"; BRIDGE_IP="${BRIDGE_IP:-172.17.0.1}"
+UPSTREAM_DNS="$(awk '/^nameserver/ {print $2; exit}' /etc/resolv.conf)"; UPSTREAM_DNS="${UPSTREAM_DNS:-127.0.0.53}"
+cat > /etc/systemd/system/pyite-dns.service <<EOF
+[Unit]
+Description=PYITE container DNS (IPv4 first)
+After=network-online.target
+Before=docker.service
+
+[Service]
+ExecStart=/usr/bin/python3 $REPO/scripts/dns-ipv4.py $BRIDGE_IP $UPSTREAM_DNS
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable pyite-dns >/dev/null 2>&1
+systemctl restart pyite-dns
+DAEMON=/etc/docker/daemon.json
+[[ -s "$DAEMON" ]] || echo '{}' > "$DAEMON"
+if [[ "$(jq -c '.dns // empty' "$DAEMON")" != "[\"$BRIDGE_IP\"]" ]]; then
+  jq --arg ip "$BRIDGE_IP" '.dns = [$ip]' "$DAEMON" > "$DAEMON.new" && mv "$DAEMON.new" "$DAEMON"
+  echo "Docker restarts to use it: running labs stop."
+  systemctl restart docker
+fi
+
 log "Settings"
 SETTINGS=/etc/pyite/settings.yaml
 mkdir -p /etc/pyite
@@ -90,7 +122,7 @@ ln -sf "$REPO/labctl/labctl" /usr/local/bin/labctl
 [[ -x "$REPO/labctl/labctl" ]] || chmod +x "$REPO/labctl/labctl"   # the repo mount is read-only on Lima hosts (#66)
 
 log "Lab images"
-for img in frr host docker kube; do docker build -q -t "pyite/$img:latest" "$REPO/images/$img" >/dev/null; done
+for img in frr host docker kube voip; do docker build -q -t "pyite/$img:latest" "$REPO/images/$img" >/dev/null; done
 if [[ -z "${PYITE_SKIP_PULL:-}" ]]; then
   python3 - "$REPO/images.yaml" <<'EOF' | while read -r img; do echo "pull $img"; docker pull -q "$img" >/dev/null; done
 import sys, yaml

@@ -1,0 +1,12 @@
+type: reading
+title: "Digital voice and TDM: sampling, G.711 and clocking"
+level: foundation
+duration: 25
+tags: [pstn, pcm, nyquist, g711, mu-law, a-law, ds0, tdm, clocking, slips]
+summary: Understand why the telephone network digitised voice, how Nyquist sampling at 8 kHz and G.711 companding produce a 64 kbit/s DS0 channel, how Time-Division Multiplexing interleaves calls every 125 microseconds, and why clock slips happen.
+objectives:
+  - Explain why digital regenerative repeaters outperform analogue amplifiers over long trunks
+  - Derive the 8 kHz sampling rate from the 300-3400 Hz voice band and the Nyquist theorem
+  - Explain how ITU-T G.711 logarithmic companding (mu-law and A-law) packs wide dynamic range into 8 bits per sample
+  - Calculate why one DS0 voice channel is 64 kbit/s and why every TDM frame lasts 125 microseconds
+  - Explain how network clock synchronisation prevents elastic-buffer overflows and controlled frame slips

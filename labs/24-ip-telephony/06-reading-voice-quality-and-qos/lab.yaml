@@ -1,0 +1,12 @@
+type: reading
+title: "Voice quality and QoS: DSCP markings, priority queuing and RTCP metrics"
+level: intermediate
+duration: 25
+tags: [qos, dscp, ef, cs5, cs3, af31, llq, rtcp, rtcp-xr, rfc4594, rfc3246, voice-quality, jitter]
+summary: How Differentiated Services (DSCP EF for media, CS5 or CS3 for signalling) and policed strict-priority queuing protect voice on shared links, how RTCP measures jitter and loss, and what each impairment sounds like.
+objectives:
+  - Identify the standard DiffServ markings for VoIP media (DSCP EF 46) and signalling (CS5 40 per RFC 4594, CS3 24 in Cisco designs, legacy AF31 26) and their Layer 2 802.1Q PCP equivalents
+  - Explain why voice needs a policed strict-priority queue (Low-Latency Queuing) rather than FIFO or weighted queuing alone
+  - Explain why access switches enforce a QoS trust boundary and why DSCP markings do not survive the public Internet
+  - Interpret RTCP interarrival jitter, fraction lost and RTCP-XR VoIP metrics
+  - Match audible call symptoms (talk-over, robotic choppiness, word dropouts, echo) to their underlying network impairment

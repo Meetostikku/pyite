@@ -270,3 +270,5 @@ def test_capture_decodes_the_protocols_the_filter_names(monkeypatch):
     assert o("proto 89") == "ospf" and o("udp port 3784") == "bfd"
     assert "arp" in o("").split(",") and "icmp" in o("").split(",")     # Everything: ARP decoded too
     assert o("arp", "summary") is None and o("arp", "full") is None
+    assert o("udp port 5060") == "sip,sdp"                                # the SIP preset
+    assert set("sip sdp rtp udp".split()) <= set(o("udp").split(","))     # Voice: SIP and RTP together

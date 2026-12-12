@@ -1,0 +1,12 @@
+type: reading
+title: "SIP call flow: INVITE, routing headers, CANCEL, hold and forking"
+level: foundation
+duration: 30
+tags: [sip, invite, call-flow, via, record-route, route, cancel, reinvite, hold, forking]
+summary: Trace a complete Session Initiation Protocol (SIP) call from INVITE to BYE, see how Via and Record-Route steer responses and in-dialog requests, and walk through CANCEL races, re-INVITE hold and parallel forking.
+objectives:
+  - Trace every message in a standard SIP call setup, media phase and teardown (INVITE, 100, 180, 200, ACK, RTP, BYE, 200)
+  - Explain how Via headers route responses back while Record-Route and Route headers keep proxies in the path of in-dialog requests
+  - Predict what happens when a caller hangs up before answer (CANCEL) and when CANCEL races with 200 OK
+  - Trace a mid-call re-INVITE that places a call on hold and resumes it
+  - Explain how a stateful proxy forks an INVITE to multiple contacts and cancels the losing branches

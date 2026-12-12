@@ -1,0 +1,12 @@
+type: reading
+title: "SIP fundamentals: roles, URIs, transactions, dialogs and registration"
+level: foundation
+duration: 30
+tags: [sip, rfc3261, uac, uas, proxy, registrar, b2bua, uri, transactions, dialogs, register, digest]
+summary: How the Session Initiation Protocol (SIP) structures its network roles, Uniform Resource Identifiers, request methods, response classes, transactions, dialogs and digest-authenticated registration.
+objectives:
+  - Distinguish SIP User Agents (UAC and UAS), proxies, registrars, redirect servers and Back-to-Back User Agents (B2BUAs)
+  - Parse a SIP or SIPS Uniform Resource Identifier (URI) and explain how RFC 3263 DNS lookups locate a domain's SIP server
+  - Classify SIP request methods and 1xx–6xx response classes
+  - Separate a SIP transaction (Via branch and CSeq) from a SIP dialog (Call-ID, From tag and To tag)
+  - Trace a REGISTER exchange with 401 Digest authentication and read a registrar's Address of Record binding table

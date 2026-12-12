@@ -1,0 +1,737 @@
+# Voice over IP basics: codecs, packets, delay and quality
+
+When you speak into a desk phone or laptop microphone, your voice is a continuous pressure wave in
+air. An Internet Protocol (IP) network only moves discrete packets of bytes. **Voice over IP
+(VoIP)** bridges that gap: it slices speech into tiny chunks, compresses each chunk, wraps it in
+network headers and sends it across the same links that carry web pages and email. Unlike a file
+download, a phone call cannot pause to wait for a missing packet. This lesson explains how speech
+becomes packets, how much bandwidth a call really uses, and why delay, jitter and loss decide
+whether a call sounds natural or unusable.
+
+## Concepts for this lesson
+
+- **Codec (coder-decoder):** an algorithm that turns digital audio samples into a compact bit stream
+  and reconstructs audio at the far end (for example G.711, G.729 or Opus).
+- **Packetisation interval (`ptime`):** the duration of speech packed into each Real-time Transport
+  Protocol (RTP) packet, most commonly 20 milliseconds (ms).
+- **One-way delay (latency):** the time from the moment a syllable enters the sender's microphone
+  to the moment it leaves the listener's earpiece.
+- **Jitter:** variation in the arrival time between consecutive voice packets caused by changing
+  queue depths along the path.
+- **Jitter buffer:** a small holding queue at the receiver that delays early packets slightly so
+  all packets can be played out on a steady clock.
+- **Packet Loss Concealment (PLC):** a receiver technique that interpolates or repeats audio to
+  mask an isolated missing packet instead of playing harsh silence.
+- **Mean Opinion Score (MOS):** a 1-to-5 subjective scale (International Telecommunication Union Telecommunication Standardization Sector, ITU-T, P.800) used to rate perceived speech quality, from 1 (Bad) to 5 (Excellent).
+- **E-model:** an ITU-T G.107 planning model that combines codec, delay and packet-loss impairments
+  into a single transmission rating factor, `R`, from 0 to 100.
+
+## From sound wave to bits: sampling and codecs
+
+**The problem.** A microphone produces a continuous analogue voltage. To send it over a packet
+network, the phone must turn that wave into numbers, and it must do so cheaply enough that a link
+can carry dozens or hundreds of calls at once.
+
+**The fix.** First, the phone **samples** the voltage at a fixed rate. By the Nyquist-Shannon
+sampling theorem, capturing frequencies up to $f$ requires sampling at least $2f$ times per second.
+Traditional Public Switched Telephone Network (PSTN) narrowband telephony carries human speech
+between 300 Hz and 3,400 Hz, so it samples at **8,000 Hz (8 kHz)** — one sample every 0.125 ms.
+Second, the phone **quantises** each sample into a finite number of bits. **ITU-T G.711** uses
+8-bit logarithmic companding (more precision for quiet sounds, less for loud ones): μ-law (`PCMU`)
+in North America and Japan, and A-law (`PCMA`) in Europe and most of the rest of the world.
+Multiplying 8,000 samples/s by 8 bits/sample gives **64 kbit/s** of raw voice payload.
+
+Compressing further saves bandwidth at the cost of processor work and **algorithmic delay** — the
+time the encoder must wait to collect a full frame (and sometimes "look ahead" into the next
+frame) before it can compress it.
+
+```mermaid
+flowchart LR
+  M["Microphone<br/>(analogue wave)"] --> S["Sampler<br/>(e.g. 8 kHz)"]
+  S --> C["Codec<br/>(G.711 / G.729 / Opus)"]
+  C --> P["Packetiser<br/>(20 ms = 160 B for G.711)"]
+  P --> N["RTP / UDP / IP<br/>packets onto LAN"]
+```
+
+Three codecs dominate modern VoIP networks, each representing a different design point:
+
+| Codec | Standard | Sampling rate | Payload bit rate | Frame size / look-ahead | RTP payload type | Typical use |
+|---|---|---|---|---|---|---|
+| **G.711** (`PCMU` / `PCMA`) | ITU-T G.711 | 8 kHz (narrowband) | 64 kbit/s | Sample-by-sample (0.125 ms) / 0 ms | 0 (`PCMU`), 8 (`PCMA`) | Local Area Network (LAN), Session Initiation Protocol (SIP) trunks, universal fallback |
+| **G.729** | ITU-T G.729 | 8 kHz (narrowband) | 8 kbit/s | 10 ms / 5 ms (15 ms algorithmic) | 18 | Legacy low-bandwidth Wide Area Network (WAN) links |
+| **Opus** | Request for Comments (RFC) 6716 | 8–48 kHz (narrowband to fullband) | 6–510 kbit/s (variable) | 2.5–60 ms (default 20 ms) / 2.5–6.5 ms | Dynamic (96–127) | WebRTC, mobile, modern softphones |
+
+Notice the trade-off. **G.711** needs almost zero central processing unit (CPU) work and adds virtually no algorithmic delay, so
+it is the universal baseline on Local Area Networks (LANs) and Session Initiation Protocol (SIP)
+trunks. **G.729** shrinks the voice payload eightfold to 8 kbit/s by modelling the human vocal
+tract (Conjugate-Structure Algebraic-Code-Excited Linear Prediction, CS-ACELP), but it adds 15 ms
+of algorithmic delay and loses audio clarity on music or dual-tone signalling. **Opus** (Request for Comments, RFC, 6716)
+combines a speech-optimised layer (SILK speech codec layer, SILK) and a music-optimised layer (Constrained Energy Lapped Transform, CELT), adapts its bit rate on
+the fly to match available bandwidth, and supports wideband (16 kHz) and fullband (48 kHz) audio
+that sounds noticeably clearer than narrowband PSTN speech.
+
+```show
+title: Same 20 ms of speech, three different codecs
+text: Compare the payload bytes and packet rate produced by G.711, G.729 and Opus (at 24 kbit/s) for a 20 ms packetisation interval.
+simplifies: One direction of a single call; silence suppression (VAD) is off so packets flow at a steady 50 packets/s.
+stage:
+  nodes:
+    p1: {at: [40, 110], kind: phone, label: "alice · phone"}
+    r1: {at: [260, 110], label: "wan router"}
+    p2: {at: [480, 110], kind: phone, label: "bob · phone"}
+  links:
+    - {p1-r1: "LAN"}
+    - {r1-p2: "WAN"}
+tables:
+  "Codec comparison (20 ms, 50 pps)":
+    columns: [codec, payload, L3 pkt, L3 rate]
+    rows: []
+simulate:
+  - caption: "With G.711 (PCMU, PT 0), alice's phone packs 160 bytes of uncompressed companded speech into each 20 ms packet. Adding 40 bytes of IPv4+UDP+RTP headers makes a 200-byte IP packet: 80.0 kbit/s at Layer 3."
+    send:
+      - path: [p1, r1, p2]
+        label: "RTP G.711 (200 B)"
+        color: "#e8590c"
+        pdu: {proto: RTP/UDP/IPv4, Codec: "G.711 PCMU (PT 0)", Interval: 20 ms, Payload: 160 B, IPv4+UDP+RTP: 40 B, Total L3: 200 B}
+        tag: [Codec, Payload, Total L3]
+    tables: {"Codec comparison (20 ms, 50 pps)": {set: [[G.711, 160 B, 200 B, 80.0 kbit/s]]}}
+  - caption: "Switching to G.729 (PT 18) packs two 10 ms compressed frames (20 bytes) per 20 ms packet. The same 40 bytes of headers now outweigh the speech 2-to-1, giving a 60-byte IP packet (24.0 kbit/s)."
+    send:
+      - path: [p1, r1, p2]
+        label: "RTP G.729 (60 B)"
+        color: "#2b8a3e"
+        pdu: {proto: RTP/UDP/IPv4, Codec: "G.729 (PT 18)", Interval: 20 ms, Payload: 20 B, IPv4+UDP+RTP: 40 B, Total L3: 60 B}
+        new: [Codec, Payload, Total L3]
+        tag: [Codec, Payload, Total L3]
+    tables: {"Codec comparison (20 ms, 50 pps)": {set: [[G.729, 20 B, 60 B, 24.0 kbit/s]]}}
+  - caption: "With Opus at 24 kbit/s wideband (dynamic PT 111), 20 ms of speech takes 60 bytes. Total IP packet size is 100 bytes (40.0 kbit/s) — half the bandwidth of G.711 with wider audio fidelity."
+    send:
+      - path: [p1, r1, p2]
+        label: "RTP Opus (100 B)"
+        color: "#1c7ed6"
+        pdu: {proto: RTP/UDP/IPv4, Codec: "Opus 24k (PT 111)", Interval: 20 ms, Payload: 60 B, IPv4+UDP+RTP: 40 B, Total L3: 100 B}
+        new: [Codec, Payload, Total L3]
+        tag: [Codec, Payload, Total L3]
+    tables: {"Codec comparison (20 ms, 50 pps)": {set: [[Opus 24k, 60 B, 100 B, 40.0 kbit/s]]}}
+```
+
+## Packetisation and real per-call bandwidth
+
+**The problem.** Engineers who budget "64 kbit/s per G.711 call" or "8 kbit/s per G.729 call"
+under-provision their links and get choppy audio the moment calls scale up. Why? Because voice
+packets are tiny, and every single packet carries a full stack of headers.
+
+**The fix.** Count every layer from the payload outward. A standard IPv4 voice packet carries:
+
+- **RTP header:** 12 bytes (RFC 3550 §5.1)
+- **User Datagram Protocol (UDP) header:** 8 bytes (RFC 768)
+- **IPv4 header:** 20 bytes (RFC 791) — making **40 bytes** of Layer 3+4+RTP overhead per packet (or
+  **60 bytes** over IPv6, whose header is 40 bytes)
+- **Ethernet Layer 2 overhead:** 14 bytes Ethernet header + 4 bytes Frame Check Sequence (FCS) = **18
+  bytes** (or 22 bytes with a 4-byte Institute of Electrical and Electronics Engineers, IEEE, 802.1Q Virtual LAN tag)
+
+```figure
+type: stack
+title: One 20 ms G.711 voice frame on Ethernet (218 bytes at Layer 2)
+note: "Header sizes from IEEE 802.3, RFC 791 (IPv4), RFC 768 (UDP) and RFC 3550 §5.1 (RTP)."
+layers:
+  - {name: Ethernet, bytes: 14, note: "Dst/Src MAC + EtherType 0x0800"}
+  - {name: IPv4, bytes: 20, note: "Protocol 17 (UDP), DSCP EF"}
+  - {name: UDP, bytes: 8, note: "Even RTP ports, e.g. 16384 → 20000"}
+  - {name: RTP, bytes: 12, note: "PT 0, seq, timestamp, SSRC", highlight: true}
+  - {name: G.711 payload, bytes: 160, note: "20 ms of 8 kHz speech (50 pps)", highlight: true}
+  - {name: Ethernet FCS, bytes: 4, note: "CRC-32 trailer"}
+```
+
+To calculate bandwidth in one direction, multiply the total packet size (in bits) by the packet
+rate:
+
+```text
+Example — G.711 (64 kbit/s) with 20 ms packetisation (50 packets/second):
+  Payload         = 64,000 bit/s × 0.020 s = 1,280 bits = 160 bytes
+  L3 packet (IPv4)= 160 + 12 (RTP) + 8 (UDP) + 20 (IPv4) = 200 bytes
+  L3 bandwidth    = 200 bytes × 8 bits/byte × 50 pps     = 80,000 bit/s (80.0 kbit/s)
+  L2 frame (Eth)  = 200 + 14 (Eth hdr) + 4 (FCS)         = 218 bytes
+  L2 bandwidth    = 218 bytes × 8 bits/byte × 50 pps     = 87,200 bit/s (87.2 kbit/s)
+
+Example — G.729 (8 kbit/s) with 20 ms packetisation (50 packets/second):
+  Payload         = 8,000 bit/s × 0.020 s  = 160 bits = 20 bytes
+  L3 packet (IPv4)= 20 + 40 (IPv4+UDP+RTP) = 60 bytes
+  L3 bandwidth    = 60 × 8 × 50            = 24,000 bit/s (24.0 kbit/s)
+  L2 frame (Eth)  = 60 + 18 (Eth+FCS)      = 78 bytes
+  L2 bandwidth    = 78 × 8 × 50            = 31,200 bit/s (31.2 kbit/s)
+```
+
+Notice the shock with G.729: the codec rate is 8 kbit/s, yet at Layer 2 over Ethernet it consumes
+**31.2 kbit/s** in each direction — nearly **four times** the codec's nominal rate, because 58 bytes
+of headers wrap every 20 bytes of speech. And a two-way call sends that rate in *both* directions.
+
+| Codec | Packetisation | Packets/s | Payload | L3 IPv4 packet | L3 IPv4 rate | L2 Ethernet rate (with FCS) |
+|---|---|---|---|---|---|---|
+| G.711 (64k) | 10 ms | 100 pps | 80 B | 120 B | 96.0 kbit/s | 110.4 kbit/s |
+| G.711 (64k) | **20 ms** | **50 pps** | **160 B** | **200 B** | **80.0 kbit/s** | **87.2 kbit/s** |
+| G.711 (64k) | 40 ms | 25 pps | 320 B | 360 B | 72.0 kbit/s | 75.6 kbit/s |
+| G.729 (8k) | **20 ms** | **50 pps** | **20 B** | **60 B** | **24.0 kbit/s** | **31.2 kbit/s** |
+| Opus (24k) | **20 ms** | **50 pps** | **60 B** | **100 B** | **40.0 kbit/s** | **47.2 kbit/s** |
+
+Why not always pack 40 ms or 60 ms of speech into every packet to slash header overhead? Because
+packetisation interval is a three-way trade-off:
+
+1. **Delay:** waiting 40 ms to fill a packet adds 20 ms more one-way delay than 20 ms does.
+2. **Loss impact:** losing one 20 ms packet drops a brief phoneme that PLC can usually hide; losing
+   one 60 ms packet wipes out an entire syllable.
+3. **Overhead:** shrinking to 10 ms halves packetisation delay but doubles the packet rate (100 pps)
+   and doubles the header tax.
+
+20 ms is the industry sweet spot because it keeps packetisation delay low, keeps single-packet loss
+small enough to conceal, and keeps overhead reasonable.
+
+```show
+title: "The packetisation trade-off: 10 ms vs 20 ms vs 40 ms"
+text: Step through how changing ptime on a G.711 call changes packet rate, bandwidth, delay and the cost of a single lost packet.
+simplifies: One direction of a G.711 call over IPv4; propagation and queuing delay are omitted so packetisation delay is clear.
+stage:
+  nodes:
+    p1: {at: [40, 110], kind: phone, label: "sender"}
+    net: {at: [260, 110], kind: cloud, label: "IP network"}
+    p2: {at: [480, 110], kind: phone, label: "receiver"}
+  links: [p1-net, net-p2]
+tables:
+  "G.711 packetisation":
+    columns: [ptime, pps, L3 rate, 1-pkt loss]
+    rows: []
+simulate:
+  - caption: "At 10 ms (100 pps), each packet carries only 80 B of speech. Packetisation delay is low (10 ms), but 40 B of headers are paid 100 times a second, pushing Layer 3 bandwidth to 96.0 kbit/s."
+    send:
+      - path: [p1, net, p2]
+        label: "10 ms (120 B)"
+        color: "#1c7ed6"
+        pdu: {proto: RTP G.711, ptime: 10 ms, Rate: 100 pps, Payload: 80 B, L3 size: 120 B}
+        tag: [ptime, Rate, L3 size]
+    tables: {"G.711 packetisation": {set: [["10 ms", 100, 96.0 kbit/s, "10 ms gap"]]}}
+  - caption: "At 20 ms (50 pps), the default, headers are paid half as often (80.0 kbit/s) and a single drop loses 20 ms of speech — small enough for Packet Loss Concealment to mask."
+    send:
+      - path: [p1, net, p2]
+        label: "20 ms (200 B)"
+        color: "#2b8a3e"
+        pdu: {proto: RTP G.711, ptime: 20 ms, Rate: 50 pps, Payload: 160 B, L3 size: 200 B}
+        new: [ptime, Rate, L3 size]
+        tag: [ptime, Rate, L3 size]
+    tables: {"G.711 packetisation": {set: [["20 ms", 50, 80.0 kbit/s, "20 ms gap"]]}}
+  - caption: "At 40 ms (25 pps), Layer 3 bandwidth drops to 72.0 kbit/s, but packetisation delay doubles to 40 ms and one dropped packet erases 40 ms of speech — an audible hole."
+    send:
+      - path: [p1, net]
+        label: "40 ms (360 B)"
+        color: "#c92a2a"
+        drop: "40 ms lost"
+        pdu: {proto: RTP G.711, ptime: 40 ms, Rate: 25 pps, Payload: 320 B, L3 size: 360 B}
+        new: [ptime, Rate, L3 size]
+        tag: [ptime, Rate, L3 size]
+    tables: {"G.711 packetisation": {set: [["40 ms", 25, 72.0 kbit/s, "40 ms hole"]]}}
+```
+
+<details class="deeper"><summary>Going deeper: IPv6, VLAN tags, Virtual Private Network (VPN) tunnels and Layer 1 overhead</summary>
+
+Every extra header adds `bytes × 8 × pps` to the bit rate. At 50 packets/s (20 ms):
+
+- **IPv6** replaces the 20-byte IPv4 header with a 40-byte IPv6 header: +20 bytes = **+8.0 kbit/s**
+  (G.711 L3 rises from 80.0 to 88.0 kbit/s).
+- **IEEE 802.1Q VLAN tag** adds 4 bytes at Layer 2: **+1.6 kbit/s** (G.711 Ethernet rises from
+  87.2 to 88.8 kbit/s).
+- **IPsec tunnel mode** (Encapsulating Security Payload, ESP, plus outer IPv4 header, Initialisation Vector, IV, padding and Integrity Check Value, ICV) typically adds 50–60 bytes
+  per packet: **+20 to +24 kbit/s** per call direction.
+- **Ethernet Layer 1 wire time** also includes an 8-byte preamble/Start Frame Delimiter and a
+  12-byte Interframe Gap (+20 bytes = +8.0 kbit/s on the wire), which matters when calculating
+  exact link utilisation on saturated trunks.
+
+</details>
+
+```quiz
+question: "A branch office has 10 concurrent bidirectional G.729 calls (20 ms packetisation) over an IPv4 Ethernet WAN handoff. Roughly how much Layer 2 bandwidth (including Ethernet header and FCS) do they use in each direction?"
+choices:
+  - text: "About 80 kbit/s (10 × 8 kbit/s)"
+    why: "8 kbit/s counts only the compressed G.729 payload and ignores the 58 bytes of Ethernet, IPv4, UDP and RTP headers on every 20-byte packet."
+  - text: "About 312 kbit/s (10 × 31.2 kbit/s)"
+    correct: true
+    why: "Each 20 ms G.729 frame is 20 B payload + 40 B IPv4/UDP/RTP + 18 B Ethernet/FCS = 78 bytes at 50 pps = 31.2 kbit/s per call, or 312 kbit/s for 10 calls in each direction."
+  - text: "About 872 kbit/s (10 × 87.2 kbit/s)"
+    why: "87.2 kbit/s per call is the Layer 2 rate for G.711 (160 B payload), not G.729 (20 B payload)."
+```
+
+## Latency: the one-way delay budget
+
+**The problem.** When you download a web page, an extra 200 ms of delay barely registers. On a live
+phone call, high delay breaks the natural rhythm of conversation: you finish a sentence, hear
+silence, start talking again, and collide with the other person's delayed reply.
+
+**The fix.** **ITU-T G.114** gives the classic planning bounds for **one-way** mouth-to-ear delay (these three
+bands are from its 1996 edition; the current edition keeps 400 ms as the planning limit and shows
+most users satisfied below about 150 ms):
+
+- **0 to 150 ms:** acceptable for most user applications; conversation feels immediate.
+- **150 to 400 ms:** acceptable provided operators are aware of the impact (noticeable hesitation
+  on interactive speech, as on some satellite or intercontinental paths).
+- **Above 400 ms:** unacceptable for general network planning purposes.
+
+Every millisecond along the path spends part of that 150 ms budget:
+
+| Delay component | Typical value (20 ms G.711) | What drives it |
+|---|---|---|
+| Codec algorithmic + look-ahead | ~0.1 ms (G.711), 15 ms (G.729) | Codec design |
+| Packetisation | 20 ms | Time to collect one packet of speech (`ptime`) |
+| Serialisation | < 0.1 ms (100M/1G), 1.6 ms (1 Mbit/s) | Packet size divided by link speed |
+| Propagation | ~5 ms per 1,000 km in fibre | Speed of light in glass (~200,000 km/s) |
+| Router queuing | 0–50+ ms | Congestion on shared links without QoS |
+| Jitter buffer playout | 20–60 ms | Cushion held at receiver to absorb jitter |
+
+Add up a healthy transcontinental call (say 4,000 km = 20 ms propagation): 20 ms packetisation +
+20 ms propagation + 5 ms queuing + 40 ms jitter buffer = **85 ms** one-way — comfortably inside
+150 ms. Now let a congested router queue hold 90 ms of bulk file-transfer packets instead of 5 ms
+(bufferbloat): total one-way delay hits **170 ms**, pushing the call into talk-over territory.
+
+```show
+title: Spending the 150 ms one-way delay budget
+text: Watch a single voice packet accumulate delay at each stage — first on a healthy path, then when a congested WAN queue adds 90 ms.
+simplifies: One direction of a G.711 20 ms call; serialisation and codec processing are rounded to 0 ms on gigabit links.
+stage:
+  nodes:
+    p1: {at: [40, 110], kind: phone, label: "alice"}
+    r1: {at: [220, 110], label: "edge router"}
+    r2: {at: [400, 110], label: "remote router"}
+    p2: {at: [580, 110], kind: phone, label: "bob"}
+  links:
+    - {p1-r1: "LAN"}
+    - {r1-r2: "4000 km WAN"}
+    - {r2-p2: "LAN"}
+tables:
+  "One-way delay budget (target ≤ 150 ms)":
+    columns: [stage, healthy, congested]
+    rows: []
+simulate:
+  - caption: "alice's phone records 20 ms of speech before sending packet #1. Already 20 ms of the 150 ms budget is spent before the packet leaves the phone."
+    send:
+      - path: [p1, r1]
+        label: "RTP #1 (20 ms)"
+        color: "#2b8a3e"
+        pdu: {proto: Delay budget, Stage: Packetisation, Added: "+20 ms", Running total: 20 ms}
+        tag: [Stage, Added, Running total]
+    tables: {"One-way delay budget (target ≤ 150 ms)": {set: [[Packetisation, 20 ms, 20 ms]]}}
+  - caption: "Healthy path: r1 forwards the packet immediately (5 ms queuing) across 4,000 km of fibre (20 ms propagation). Running total at r2 is 45 ms."
+    send:
+      - path: [r1, r2]
+        label: "RTP #1 (45 ms)"
+        color: "#2b8a3e"
+        pdu: {proto: Delay budget, Stage: "WAN + queue", Added: "+25 ms", Running total: 45 ms}
+        new: [Stage, Added, Running total]
+        tag: [Stage, Added, Running total]
+    tables: {"One-way delay budget (target ≤ 150 ms)": {set: [["Queue + WAN", 25 ms, "—"]]}}
+  - caption: "bob's phone holds the packet for 40 ms in its jitter buffer before playout. Total one-way delay is 85 ms — well inside ITU-T G.114's 150 ms bound."
+    send:
+      - path: [r2, p2]
+        label: "playout (85 ms)"
+        color: "#2b8a3e"
+        pdu: {proto: Delay budget, Stage: Jitter buffer, Added: "+40 ms", Running total: 85 ms}
+        new: [Stage, Added, Running total]
+        tag: [Stage, Added, Running total]
+    ports: {p2:r2: {text: "85 ms · good", tone: ok}}
+    tables: {"One-way delay budget (target ≤ 150 ms)": {set: [["Jitter buffer", 40 ms, 40 ms], [Total, "85 ms (ok)", "—"]]}}
+  - caption: "Now a large backup fills r1's WAN queue, adding 90 ms of queuing delay (110 ms across the WAN). Total one-way delay jumps to 170 ms — past 150 ms, so alice and bob start talking over each other."
+    ports: {r1:r2: {text: "queue 90 ms", tone: bad}, p2:r2: {text: "170 ms · slow", tone: warn}}
+    send:
+      - path: [r1, r2, p2]
+        label: "RTP #2 (170 ms)"
+        color: "#c92a2a"
+        pdu: {proto: Delay budget, Stage: Congested WAN, Added: "+110 ms", Running total: 170 ms}
+        new: [Stage, Added, Running total]
+        tag: [Stage, Added, Running total]
+    tables: {"One-way delay budget (target ≤ 150 ms)": {set: [["Queue + WAN", 25 ms, 110 ms], [Total, "85 ms (ok)", "170 ms (>150)"]]}}
+```
+
+## Jitter and the jitter buffer
+
+**The problem.** alice's phone sends packets like a metronome: one every 20 ms (at 0 ms, 20 ms,
+40 ms, 60 ms). Along the way, router queues swell and shrink as bursty web and video traffic shares
+the same links. Packet #2 might arrive 15 ms after packet #1, while packet #3 arrives 45 ms later.
+A speaker cannot play speech faster or slower to match irregular arrivals — if a packet is not
+there when its 20 ms slot arrives, the audio breaks.
+
+**The fix.** The receiver places a **jitter buffer** in front of the decoder. Instead of playing
+packet #1 the instant it arrives, the phone holds it for a short cushion (say 40 ms) before
+starting playout. Now, if packet #3 is delayed by 25 ms in a router queue, it still lands inside
+the cushion and plays right on schedule.
+
+```show
+title: Jitter buffer absorbing delay variation — and overflowing when jitter spikes
+text: "Follow four RTP packets sent 20 ms apart. The receiver uses a 40 ms fixed jitter buffer: packet #3 arrives late but on time for playout; packet #4 arrives too late and is discarded."
+simplifies: Fixed 40 ms jitter buffer; timestamps advance by 160 samples per 20 ms packet (8 kHz G.711).
+stage:
+  nodes:
+    p1: {at: [40, 110], kind: phone, label: "sender (20 ms clock)"}
+    r1: {at: [260, 110], label: "variable queue"}
+    p2: {at: [480, 110], kind: phone, label: "receiver (40 ms JB)"}
+  links: [p1-r1, r1-p2]
+tables:
+  "Receiver jitter buffer (40 ms target)":
+    columns: [seq, sent, arrived, outcome]
+    rows: []
+simulate:
+  - caption: "Packet #1 leaves at t=0 ms and arrives at t=20 ms (20 ms transit). The receiver holds it for 40 ms and schedules playout for t=60 ms."
+    send:
+      - path: [p1, r1, p2]
+        label: "seq 1 (t=20)"
+        color: "#2b8a3e"
+        pdu: {proto: RTP, Seq: 1, Timestamp: 160, Transit: 20 ms, Playout: "t=60 ms"}
+        tag: [Seq, Transit, Playout]
+    ports: {p2:r1: {text: "JB: 1 pkt", tone: ok}}
+    tables: {"Receiver jitter buffer (40 ms target)": {set: [[1, "0 ms", "20 ms", "buffered → play t=60"]]}}
+  - caption: "Packet #2 leaves at t=20 ms and arrives cleanly at t=40 ms. It queues behind #1 and plays at t=80 ms."
+    send:
+      - path: [p1, r1, p2]
+        label: "seq 2 (t=40)"
+        color: "#2b8a3e"
+        pdu: {proto: RTP, Seq: 2, Timestamp: 320, Transit: 20 ms, Playout: "t=80 ms"}
+        new: [Seq, Timestamp, Playout]
+        tag: [Seq, Transit, Playout]
+    ports: {p2:r1: {text: "JB: 2 pkts", tone: ok}}
+    tables: {"Receiver jitter buffer (40 ms target)": {set: [[2, "20 ms", "40 ms", "buffered → play t=80"]]}}
+  - caption: "A burst hits r1. Packet #3 (sent at t=40 ms) suffers +30 ms of extra queuing delay and arrives at t=90 ms. Because its playout slot is t=100 ms, the 40 ms buffer absorbs the spike with 10 ms to spare."
+    ports: {r1:p2: {text: "burst +30 ms", tone: warn}}
+    send:
+      - path: [p1, r1, p2]
+        label: "seq 3 (t=90)"
+        color: "#e8590c"
+        pdu: {proto: RTP, Seq: 3, Timestamp: 480, Transit: 50 ms, Playout: "t=100 ms"}
+        new: [Seq, Transit, Playout]
+        tag: [Seq, Transit, Playout]
+    tables: {"Receiver jitter buffer (40 ms target)": {set: [[3, "40 ms", "90 ms", "late but OK → play t=100"]]}}
+  - caption: "A bigger spike adds +55 ms to packet #4 (sent at t=60 ms, due to play at t=120 ms). It arrives at t=135 ms — 15 ms after its playout slot already passed. The receiver drops it as a late discard."
+    ports: {r1:p2: {text: "spike +55 ms", tone: bad}, p2:r1: {text: "late discard!", tone: bad}}
+    send:
+      - path: [p1, r1, p2]
+        label: "seq 4 (t=135)"
+        color: "#c92a2a"
+        drop: "past playout (t=120)"
+        pdu: {proto: RTP, Seq: 4, Timestamp: 640, Transit: 75 ms, Playout: "missed t=120"}
+        new: [Seq, Transit, Playout]
+        tag: [Seq, Transit, Playout]
+    tables: {"Receiver jitter buffer (40 ms target)": {set: [[4, "60 ms", "135 ms", "dropped (late)"]]}}
+```
+
+Notice the crucial insight from step 4: **excessive jitter turns into packet loss**. Packet #4 was
+never dropped by any router, yet the listener still hears a gap because it arrived after its
+playout deadline.
+
+Phones implement jitter buffers in two ways:
+
+- **Fixed jitter buffer:** holds a constant depth (for example 40 ms). Simple and predictable, but
+  wastes delay when the network is calm and drops packets when jitter spikes above 40 ms.
+- **Adaptive jitter buffer:** measures recent arrival jitter and grows the buffer during spikes,
+  then shrinks it back down during silence gaps between words (talkspurts) so the listener does not
+  hear pitch glitches. Most modern softphones and WebRTC engines use adaptive buffers.
+
+```quiz
+question: "A call has 0% network packet loss, yet the receiver's statistics show 4% discarded voice packets and users report choppy speech. What is the most likely cause?"
+choices:
+  - text: "The sender's codec bit rate is higher than the link speed"
+    why: "If the link were saturated, routers would drop packets in the network rather than delivering them with 0% network loss."
+  - text: "Jitter spikes are pushing packets past the receiver's jitter buffer playout deadline"
+    correct: true
+    why: "A packet that arrives after its scheduled playout time is useless to the decoder and is discarded by the jitter buffer — turning jitter into effective packet loss."
+  - text: "TCP retransmissions are arriving out of order"
+    why: "VoIP media runs over UDP/RTP, not TCP; voice packets are never retransmitted by the transport layer."
+```
+
+## Packet loss, concealment and why voice does not use TCP
+
+**The problem.** When a web browser misses a Transmission Control Protocol (TCP) segment, TCP pauses and retransmits it. Why
+doesn't VoIP do the same?
+
+**The fix.** Do the maths: on a path with a 100 ms round-trip time (RTT), noticing a missing 20 ms
+voice packet, requesting a resend and receiving the copy takes well over 100 ms. By then, the
+listener's jitter buffer has already moved five packets past that moment. Waiting would freeze the
+entire conversation (head-of-line blocking). Therefore VoIP carries media over **UDP** and accepts
+that lost packets stay lost.
+
+Instead of retransmitting, receivers fight isolated loss in two ways:
+
+- **Packet Loss Concealment (PLC):** when one 20 ms packet vanishes, the decoder extrapolates the
+  waveform from the previous packet (for example ITU-T G.711 Appendix I) and smoothly blends into
+  the next packet. A single 20 ms drop (about 1% random loss) is often barely audible.
+- **In-band Forward Error Correction (FEC):** modern codecs such as **Opus** (RFC 6716 §2.1.7) can
+  tuck a low-bit-rate redundant copy of frame $N$ inside packet $N+1$. If packet $N$ is lost, the
+  receiver recovers the speech from packet $N+1$ at the cost of one extra frame (20 ms) of delay.
+
+Both techniques break down under **burst loss** (three or more consecutive packets dropped by a
+congested tail-drop queue or a Wi-Fi roam): there is no neighbouring audio left to interpolate
+from, so the listener hears harsh dropouts or metallic garble.
+
+```show
+title: Isolated drop (concealed) vs burst loss (audible gap)
+text: Compare how the receiver handles a single missing packet (PLC or Opus FEC) versus three consecutive packets lost in a queue drop.
+simplifies: G.711 with PLC for single drops; Opus in-band FEC is noted in step 2.
+stage:
+  nodes:
+    p1: {at: [40, 110], kind: phone, label: "sender"}
+    r1: {at: [260, 110], label: "congested link"}
+    p2: {at: [480, 110], kind: phone, label: "receiver (PLC)"}
+  links: [p1-r1, r1-p2]
+tables:
+  "Listener audio":
+    columns: [packets, network, heard by listener]
+    rows: []
+simulate:
+  - caption: "Packet #10 arrives normally, then packet #11 is dropped on the link. One 20 ms slice is missing."
+    send:
+      - path: [p1, r1, p2]
+        label: "seq 10"
+        color: "#2b8a3e"
+        pdu: {proto: RTP, Seq: 10, Duration: 20 ms}
+      - path: [p1, r1]
+        label: "seq 11"
+        color: "#c92a2a"
+        drop: "link error"
+        at: 0.4
+        pdu: {proto: RTP, Seq: 11, Duration: 20 ms}
+    tables: {"Listener audio": {set: [["seq 11", "1 pkt lost (20 ms)", "awaiting #12"]]}}
+  - caption: "Packet #12 arrives on time. PLC synthesises a smooth 20 ms bridge between #10 and #12 (or Opus recovers #11 from FEC inside #12). The listener barely notices."
+    send:
+      - path: [p1, r1, p2]
+        label: "seq 12"
+        color: "#2b8a3e"
+        pdu: {proto: RTP, Seq: 12, Duration: 20 ms, Recovery: "PLC / Opus FEC"}
+        new: [Recovery]
+        tag: [Seq, Recovery]
+    ports: {p2:r1: {text: "PLC masked", tone: ok}}
+    tables: {"Listener audio": {set: [["seq 11", "1 pkt lost (20 ms)", "smooth (concealed)"]]}}
+  - caption: "Now a tail-drop burst wipes out packets #20, #21 and #22 in a row (60 ms of speech). PLC fades to silence after the first frame — the listener hears an unmistakable dropout."
+    send:
+      - path: [p1, r1]
+        label: "seq 20–22"
+        color: "#c92a2a"
+        drop: "3 pkts lost (60 ms)"
+        pdu: {proto: RTP, Seq: "20, 21, 22", Duration: "60 ms burst"}
+        tag: [Seq, Duration]
+    ports: {p2:r1: {text: "60 ms dropout", tone: bad}}
+    tables: {"Listener audio": {set: [["seq 20–22", "3 pkts lost (60 ms)", "audible gap / garble"]]}}
+```
+
+## Measuring quality: MOS and the E-model
+
+**The problem.** Network engineers measure milliseconds and percentages, but callers complain "the
+line sounds terrible". How do you translate delay, jitter, loss and codec choice into a single
+number that predicts human satisfaction?
+
+**The fix.** Two standards connect network metrics to human perception:
+
+1. **Mean Opinion Score (MOS, ITU-T P.800):** a panel of human listeners rates speech on a 5-point
+   Absolute Category Rating scale: **5** Excellent, **4** Good, **3** Fair, **2** Poor, **1** Bad.
+   Even a spotless narrowband G.711 call tops out around **MOS 4.4** (because narrowband cuts off
+   frequencies above 3.4 kHz); the E-model below puts G.729 with no loss at about **R 82, MOS 4.1**.
+2. **The E-model (ITU-T G.107):** because you cannot put human listeners on every router, the
+   E-model estimates call quality mathematically as a **transmission rating factor `R`** (0 to 100
+   for narrowband):
+
+```text
+R = R0 - Is - Id - Ie-eff + A
+```
+
+- **`R0`** (94.77 with G.107's default values): the basic signal-to-noise ratio. With every input at
+  its default, `R` comes to **93.2** for narrowband.
+- **`Is`**: impairments that occur simultaneously with speech (quantisation noise, sidetone).
+- **`Id`**: impairment caused by **one-way delay** (near zero up to about 100 ms, then climbing steeply).
+- **`Ie-eff`**: **effective equipment impairment** — combines the codec's baseline loss of fidelity
+  (`Ie`, 0 for G.711, 10 to 11 for G.729 per ITU-T G.113 Appendix I) with **packet loss** (each percent of loss subtracts sharply).
+- **`A`**: **advantage factor** (0 for wired phones; up to 10–20 where users accept lower quality
+  in exchange for mobility or remote access).
+
+| R-factor (ITU-T G.107) | Approximate MOS | User satisfaction (ITU-T G.109) |
+|---|---|---|
+| 90–100 | 4.3–4.5 | Very satisfied |
+| 80–89 | 4.0–4.3 | Satisfied |
+| 70–79 | 3.6–4.0 | Some users dissatisfied |
+| 60–69 | 3.1–3.6 | Many users dissatisfied |
+| 50–59 | 2.6–3.1 | Nearly all users dissatisfied |
+| < 50 | < 2.6 | Not recommended |
+
+```show
+title: How the E-model reacts to codec, delay and loss
+text: Watch the narrowband R-factor and estimated MOS drop as impairments stack up on a call.
+simplifies: Indicative ITU-T G.107 narrowband R values (R0 ≈ 93.2, A = 0) showing how Id and Ie-eff move the score; exact G.107 curves depend on echo cancellation and loss burstiness.
+stage:
+  nodes:
+    p1: {at: [40, 110], kind: phone, label: "caller"}
+    net: {at: [260, 110], label: "network path"}
+    p2: {at: [480, 110], kind: phone, label: "callee"}
+  links: [p1-net, net-p2]
+tables:
+  "E-model estimate":
+    columns: [scenario, R-factor, est. MOS, verdict]
+    rows: []
+simulate:
+  - caption: "Baseline: G.711 over a clean LAN (40 ms one-way delay, 0% loss). Ie-eff is 0 and Id is tiny, so R stays near 93 (MOS ~4.4, very satisfied)."
+    send:
+      - path: [p1, net, p2]
+        label: "G.711 · 40 ms · 0%"
+        color: "#2b8a3e"
+        pdu: {proto: E-model, Codec: G.711, Delay: 40 ms, Loss: "0%", R: "~93"}
+        tag: [Codec, Delay, R]
+    ports: {p2:net: {text: "MOS ~4.4", tone: ok}}
+    tables: {"E-model estimate": {set: [["G.711 clean", "~93", "~4.4", "very satisfied"]]}}
+  - caption: "Switch to G.729 on the same clean path. G.729's codec impairment (Ie ≈ 11) lowers R to about 82 (MOS ~4.1) — still solidly in the 'satisfied' band."
+    send:
+      - path: [p1, net, p2]
+        label: "G.729 · 55 ms · 0%"
+        color: "#1c7ed6"
+        pdu: {proto: E-model, Codec: G.729, Delay: 55 ms, Loss: "0%", R: "~82"}
+        new: [Codec, Delay, R]
+        tag: [Codec, Delay, R]
+    ports: {p2:net: {text: "MOS ~4.1", tone: ok}}
+    tables: {"E-model estimate": {set: [["G.729 clean", "~82", "~4.1", "satisfied"]]}}
+  - caption: "Now add 200 ms of one-way delay and 3% packet loss. Both Id and Ie-eff climb sharply, pulling R below 65 (MOS ~3.3) — many users are dissatisfied."
+    send:
+      - path: [p1, net, p2]
+        label: "G.729 · 200 ms · 3%"
+        color: "#c92a2a"
+        pdu: {proto: E-model, Codec: G.729, Delay: 200 ms, Loss: "3%", R: "< 65"}
+        new: [Delay, Loss, R]
+        tag: [Delay, Loss, R]
+    ports: {p2:net: {text: "MOS ~3.3", tone: bad}}
+    tables: {"E-model estimate": {set: [["G.729 impaired", "< 65", "~3.3", "many dissatisfied"]]}}
+```
+
+```show
+title: When a WAN link runs out of room for voice
+text: A 128 kbit/s branch link handles three G.729 calls cleanly, but a single G.711 call plus a bulk transfer saturates it and triggers delay and drops.
+simplifies: Layer 2 Ethernet rates at 20 ms packetisation; no QoS priority queue is configured yet.
+stage:
+  nodes:
+    p1: {at: [40, 50], kind: phone, label: "office phones"}
+    pc1: {at: [40, 170], kind: host, label: "backup PC"}
+    r1: {at: [260, 110], label: "branch router"}
+    r2: {at: [480, 110], label: "HQ router"}
+  links:
+    - p1-r1
+    - pc1-r1
+    - {r1-r2: "128 kbit/s"}
+tables:
+  "r1–r2 WAN link (128 kbit/s)":
+    columns: [traffic, L2 rate, link state]
+    rows: []
+simulate:
+  - caption: "Three concurrent G.729 calls use 3 × 31.2 = 93.6 kbit/s at Layer 2. They fit inside the 128 kbit/s WAN link with headroom left over."
+    send:
+      - path: [p1, r1, r2]
+        label: "3× G.729 (93.6k)"
+        color: "#2b8a3e"
+        pdu: {proto: WAN load, Calls: "3× G.729", L2 rate: 93.6 kbit/s, Headroom: 34.4 kbit/s}
+        tag: [Calls, L2 rate]
+    ports: {r1:r2: {text: "73% full", tone: ok}}
+    tables: {"r1–r2 WAN link (128 kbit/s)": {set: [["3× G.729", 93.6 kbit/s, "OK (73%)"]]}}
+  - caption: "A fourth caller starts a G.711 call (87.2 kbit/s) — or the backup PC starts uploading. Demand jumps to 180.8 kbit/s on a 128 kbit/s wire. Queues fill and tail-drop hits every call."
+    send:
+      - path: [p1, r1, r2]
+        label: "3× G.729 + G.711"
+        color: "#c92a2a"
+        drop: "link saturated"
+        pdu: {proto: WAN load, Calls: "3× G.729 + G.711", L2 rate: 180.8 kbit/s, Headroom: "−52.8 kbit/s"}
+        new: [Calls, L2 rate, Headroom]
+        tag: [Calls, L2 rate]
+      - path: [pc1, r1]
+        label: "bulk upload"
+        color: "#e8590c"
+        at: 0.3
+    ports: {r1:r2: {text: "100% full", tone: bad}}
+    tables: {"r1–r2 WAN link (128 kbit/s)": {set: [["3× G.729 + G.711", 180.8 kbit/s, "saturated (drops)"]]}}
+```
+
+```quiz
+question: "Why does a phone using G.711 over a spotless LAN with 0% loss and 20 ms delay still score around MOS 4.4 rather than 5.0?"
+choices:
+  - text: "Because RTP over UDP has no checksum"
+    why: "UDP over IPv4/IPv6 does carry a checksum, and zero packets were corrupted or lost."
+  - text: "Because G.711 is a narrowband (8 kHz) codec that cuts off speech frequencies above 3.4 kHz"
+    correct: true
+    why: "Narrowband telephony discards high-frequency sibilants and harmonics, so even an unimpaired G.711 call caps near R ≈ 93 (MOS ~4.4). Wideband codecs like Opus can sound noticeably fuller."
+  - text: "Because ITU-T P.800 only goes from 1 to 4.5"
+    why: "The P.800 Absolute Category Rating scale runs from 1 (Bad) to 5 (Excellent)."
+```
+
+```quiz
+question: "A company switches its WAN calls from 20 ms packetisation to 40 ms packetisation to save bandwidth. Which two trade-offs should the engineer expect?"
+choices:
+  - text: "Lower bandwidth per call, but +20 ms extra one-way delay and twice as much speech lost per dropped packet"
+    correct: true
+    why: "Halving the packet rate from 50 pps to 25 pps cuts header overhead in half, but the phone must wait 40 ms to fill each packet and every drop now erases 40 ms of audio."
+  - text: "Higher bandwidth per call, because each packet is twice as large"
+    why: "Payload bytes per second stay identical; sending half as many packets cuts the total header bytes per second, so bandwidth decreases."
+  - text: "Zero effect on delay, because the codec bit rate did not change"
+    why: "Packetisation delay equals the packetisation interval, so doubling ptime from 20 ms to 40 ms directly adds 20 ms of one-way delay."
+```
+
+*Coming in the labs:* you will generate live RTP streams with `pjsua` and `sipp`, capture them on
+the wire to measure actual packet sizes and inter-arrival jitter, and inject controlled delay and
+loss to watch MOS and jitter buffers respond.
+
+## Check your understanding
+
+1. Why does G.729 consume nearly four times its 8 kbit/s codec rate on an Ethernet LAN at 20 ms
+   packetisation?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   At 20 ms packetisation (50 packets/s), each G.729 packet carries only 20 bytes of voice payload,
+   wrapped in 12 bytes RTP + 8 bytes UDP + 20 bytes IPv4 + 14 bytes Ethernet header + 4 bytes FCS
+   = 58 bytes of headers (78 bytes total, or 31.2 kbit/s).
+
+   </details>
+
+2. Why do VoIP phones send media over UDP instead of TCP?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Voice is real-time: by the time TCP detects a missing packet and retransmits it across a round
+   trip, its playout time has already passed, and TCP's in-order delivery would stall every
+   subsequent packet behind it.
+
+   </details>
+
+3. How can a network with 0% packet loss still cause audio dropouts at the receiver?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Large jitter spikes delay packets past their scheduled playout deadline in the receiver's jitter
+   buffer, forcing the receiver to discard them as late arrivals.
+
+   </details>
+
+4. What does ITU-T G.114 say about a call whose one-way mouth-to-ear delay is 220 ms?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   It sits in the 150–400 ms band: usable if operators accept the impact, but past the 150 ms
+   threshold where interactive conversation feels effortless, so speakers begin talking over each
+   other.
+
+   </details>
+
+## Where you'll see this
+
+- `voip-reading-sdp-and-rtp`: how endpoints negotiate G.711, G.729 or Opus in Session Description Protocol (SDP) and how RTP
+  sequence numbers and timestamps drive the jitter buffer.
+- `voip-reading-voice-quality-and-qos`: how Differentiated Services Code Point (DSCP) Expedited Forwarding (EF) and priority queuing
+  protect that 150 ms delay budget on shared links (linking back to `labs/11-qos`).
+- `voip-reading-troubleshooting-voip`: diagnosing choppy audio, jitter spikes and codec mismatches
+  in Wireshark's VoIP analysis.
+
+## Reference
+
+- [ITU-T G.711](https://www.itu.int/rec/T-REC-G.711): Pulse code modulation (PCM) of voice frequencies (8 kHz, 64 kbit/s μ-law and A-law; Appendix I packet loss concealment)
+- [ITU-T G.729](https://www.itu.int/rec/T-REC-G.729): Coding of speech at 8 kbit/s using CS-ACELP (10 ms frame, 5 ms look-ahead)
+- [RFC 6716](https://www.rfc-editor.org/rfc/rfc6716): Definition of the Opus Audio Codec (§2.1.7 in-band FEC, bit rates 6–510 kbit/s, 2.5–60 ms frames)
+- [RFC 7587](https://www.rfc-editor.org/rfc/rfc7587): RTP Payload Format for the Opus Speech and Audio Codec (§4.2 48 kHz RTP clock rate)
+- [RFC 3550](https://www.rfc-editor.org/rfc/rfc3550): RTP: A Transport Protocol for Real-Time Applications (§5.1 fixed 12-byte header, §6.4.1 interarrival jitter)
+- [RFC 3551](https://www.rfc-editor.org/rfc/rfc3551): RTP Profile for Audio and Video Conferences with Minimal Control (Table 4 static payload types: 0 PCMU, 8 PCMA, 18 G729)
+- [ITU-T G.114](https://www.itu.int/rec/T-REC-G.114): One-way transmission time (0–150 ms, 150–400 ms, >400 ms planning bounds)
+- [ITU-T G.107](https://www.itu.int/rec/T-REC-G.107) and [ITU-T G.109](https://www.itu.int/rec/T-REC-G.109): The E-model rating factor R and speech transmission quality categories
+- [ITU-T G.113](https://www.itu.int/rec/T-REC-G.113): Appendix I, provisional equipment impairment factors (Ie) per codec
+- [ITU-T P.800](https://www.itu.int/rec/T-REC-P.800): Methods for subjective determination of transmission quality (Mean Opinion Score, 1–5 scale)

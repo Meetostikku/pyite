@@ -862,9 +862,24 @@ PDU_LIMITS = {"fields": 12, "key": 16, "value": 40, "proto": 32, "tag": 4}
 PDU_KEY_RE = re.compile(r"(?:^|[\s{,])pdu\s*:", re.M)
 
 
-STAGE_KINDS = ("router", "switch", "host")
+STAGE_KINDS = ("router", "switch", "host",   # + icon kinds, drawn as tiles (stage.js ICONS; same list)
+               "phone", "rotary", "operator", "switchboard", "exchange", "pbx", "gateway", "server", "cloud", "mux")
 STAGE_LIMITS = {"nodes": 16, "links": 24, "coord": 1000, "gap": 36, "label": 24, "link_label": 12}
 STAGE_ID_RE = re.compile(r"^[A-Za-z0-9_.]+(?:-[A-Za-z0-9_.]+)*$")
+STAGE_ICON_KINDS = STAGE_KINDS[3:]
+STAGE_PATH_RE = re.compile(r"^[Mm][MmLlHhVvCcSsQqTtAaZz0-9.,\s-]*$")
+STAGE_ICON_PATH_MAX = 2000
+
+
+def stage_icon_ok(v) -> bool:
+    """A node's `icon:` (as stage.js iconOf): a built-in icon name, SVG path data on the 24 x 24 grid,
+    or one or two symbol characters (an emoji)."""
+    t = str(v).strip()
+    if t in STAGE_ICON_KINDS:
+        return True
+    if STAGE_PATH_RE.match(t) and len(t) <= STAGE_ICON_PATH_MAX:
+        return True
+    return 1 <= len(t) <= 2 and not re.search(r"[A-Za-z0-9<>&\"']", t)
 
 
 def _num(v) -> bool:
@@ -894,8 +909,11 @@ def stage_graph(stage) -> tuple[list[str], set, dict, set]:
         elif any(c < 0 or c > STAGE_LIMITS["coord"] for c in at):
             errs.append(f"stage node '{nid}': position {at} is outside 0-{STAGE_LIMITS['coord']}")
         if isinstance(v, dict):
-            if set(v) - {"at", "label", "kind"}:
-                errs.append(f"stage node '{nid}': unknown key(s) {', '.join(sorted(map(str, set(v) - {'at', 'label', 'kind'})))}")
+            if set(v) - {"at", "label", "kind", "icon"}:
+                errs.append(f"stage node '{nid}': unknown key(s) {', '.join(sorted(map(str, set(v) - {'at', 'label', 'kind', 'icon'})))}")
+            if v.get("icon") is not None and not stage_icon_ok(v["icon"]):
+                errs.append(f"stage node '{nid}': icon must be one of {', '.join(STAGE_ICON_KINDS)}, SVG path data on a "
+                            f"24 x 24 grid (starting with M, at most {STAGE_ICON_PATH_MAX} characters), or one or two symbol characters")
             if v.get("kind") is not None and v.get("kind") not in STAGE_KINDS:
                 errs.append(f"stage node '{nid}': kind '{v.get('kind')}' is not one of {', '.join(STAGE_KINDS)}")
             if len(str(v.get("label") or "")) > STAGE_LIMITS["label"]:
@@ -2941,7 +2959,9 @@ def tcpdump_argv(lab: Lab, node: str, iface: str, bpf: str = "", pcap: bool = Fa
 # capture presets: BPF filter + the protocol tshark should decode in full
 DECODE = {"tcp port 179": "bgp", "isis": "isis", "proto 89": "ospf", "ether proto 0x88cc": "lldp",
           "udp port 3784": "bfd", "mpls": "mpls", "udp port 4789": "vxlan", "tcp port 646": "ldp",
-          "tcp port 11019": "bmp", "tcp port 323": "rpkirtr"}
+          "tcp port 11019": "bmp", "tcp port 323": "rpkirtr",
+          # IP telephony: SIP with its SDP bodies, and (the Voice preset) RTP too
+          "udp port 5060": "sip,sdp", "udp": "ip,udp,sip,sdp,rtp"}
 # ports that tshark doesn't decode by default (BMP has no IANA port; PYITE labs use 11019)
 DECODE_AS = ["tcp.port==11019,bmp"]
 # protocol names a capture filter can say outright, decoded in full when it does

@@ -1,0 +1,46 @@
+#!/bin/bash
+# phone: drive this node's SIP phone (pjsua running in the background, reading CLI commands from a file).
+#   phone start | stop | restart     start or stop pjsua with /etc/pyite/phone.cfg
+#   phone call <number|sip:uri>      call a number at the PBX (e.g. phone call 1002)
+#   phone hangup                     hang up every call
+#   phone register | unregister      send REGISTER now / remove the registration
+#   phone status                     the account's registration and the calls in progress
+#   phone quality [seconds] [number] call (default: 1002 for 15 s), then show the call's RTP statistics
+#   phone cli <command>              any pjsua CLI command (phone cli help)
+set -u
+CFG=/etc/pyite/phone.cfg CMD=/run/phone.cmd OUT=/var/log/phone.out
+pbx() { awk '/^--registrar/ {sub("sip:", "", $2); print $2}' "$CFG"; }
+cli() {   # send commands, print what pjsua answers to them
+  local at; at=$(stat -c %s "$OUT" 2>/dev/null || echo 0)
+  printf '%s\n' "$@" >> "$CMD"; sleep "${WAIT:-1}"
+  tail -c +"$((at + 1))" "$OUT" | sed -E 's/\x1b\[[0-9;?]*[A-Za-z]//g' | tr -d '\000-\010\013-\037\177' \
+    | grep -v -F -x -f <(printf '%s\n' "$@") | grep -v -E '^\s*(>>>|\^)?\s*$' | sed -E 's/^[a-z]+> ?//'
+}
+case "${1:-status}" in
+  start)
+    pgrep -x pjsua >/dev/null && { echo "phone already running"; exit 0; }
+    : > "$CMD"
+    # detached from the caller's output (labctl waits for it to close); under a pseudo-terminal, so pjsua
+    # writes its answers at once instead of holding them in a buffer
+    setsid bash -c "tail -n 0 -f $CMD | python3 -c 'import pty, sys; pty.spawn(sys.argv[1:])' pjsua --config-file $CFG" \
+      </dev/null >"$OUT" 2>&1 &
+    sleep 1; echo "phone started (log: /var/log/phone.log)" ;;
+  stop) pkill -x pjsua; pkill -f "tail -n 0 -f $CMD"; echo "phone stopped" ;;
+  restart) "$0" stop; sleep 1; "$0" start ;;
+  call) [[ -n "${2:-}" ]] || { echo "usage: phone call <number>"; exit 2; }
+        uri="$2"; [[ "$uri" == sip:* ]] || uri="sip:$2@$(pbx)"
+        WAIT=2 cli "call new $uri" ;;
+  hangup) cli "call hangup_all" ;;
+  register) cli "acc reg" ;;
+  unregister) cli "acc unreg" ;;
+  status) cli "acc show" "call list" ;;
+  quality)
+    secs="${2:-15}" num="${3:-1002}"
+    WAIT=2 cli "call new sip:$num@$(pbx)" >/dev/null; sleep "$secs"
+    n=$(wc -l < /var/log/phone.log); printf '%s\n' "call dump_q" >> "$CMD"; sleep 2
+    # pjsua writes the quality dump to its log file, not the console
+    tail -n +"$((n + 1))" /var/log/phone.log | sed -n '/^  \[CONFIRMED\]/,/RTT msec/p' | sed 's/^      //'
+    cli "call hangup_all" >/dev/null ;;
+  cli) shift; cli "$*" ;;
+  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

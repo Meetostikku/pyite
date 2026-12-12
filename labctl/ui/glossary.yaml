@@ -40,6 +40,12 @@ AS:
   example: 'A university, a bank or an ISP each typically has its own AS number.'
   lab: 'bgp-ebgp-fundamentals-fsm-session'
   see: [BGP]
+  senses:
+    voip:
+      expansion: 'Authentication Service'
+      explain: 'In STIR/SHAKEN, the function at the originating carrier that signs a call''s caller ID with a PASSporT before passing it on.'
+      example: 'The caller''s carrier AS adds an Identity header with attestation A to the INVITE.'
+      lab: 'voip-reading-sip-security'
 BOOTP:
   expansion: 'Bootstrap Protocol'
   explain: 'The 1980s protocol that let diskless machines get an address and a boot file. DHCP grew out of it and still uses its packet format and ports, 67 and 68.'
@@ -73,7 +79,7 @@ DF:
       explain: 'The DiffServ name for DSCP 0 (RFC 4594 §1.5.1): the default, best-effort treatment that traffic gets when nobody marked it.'
       example: 'Web and file traffic that nobody marked rides the DF class and gets whatever bandwidth is left.'
       lab: 'qos-reading-diffserv-classes'
-      module: [qos]
+      module: [qos, ip-telephony]
       see: [DSCP, PHB]
 DHCP:
   expansion: 'Dynamic Host Configuration Protocol'
@@ -274,6 +280,12 @@ STP:
   example: 'Two cables between the same pair of switches would loop frames forever without STP blocking one of them.'
   lab: 'switching-04-spanning-tree'
   see: [LAN, VLAN]
+  senses:
+    voip:
+      expansion: 'Signal Transfer Point'
+      explain: 'An SS7 packet switch that routes signalling messages between switches and databases by point code. STPs come in mated pairs so one failure doesn''t stop calls.'
+      example: 'An IAM from one exchange crosses an STP on its way to the far exchange.'
+      lab: 'pstn-reading-ss7-signalling-between-switches'
 SYN:
   expansion: 'Synchronise'
   explain: 'The TCP flag that opens a connection. The first packet of every TCP connection is a SYN, carrying the sender''s starting sequence number.'
@@ -655,6 +667,12 @@ FEC:
   example: 'All packets headed to 192.168.2.0/24 share one FEC and get the same MPLS label 21 at pe1.'
   lab: 'mpls-ldp-discovery'
   see: [MPLS, LDP, LER]
+  senses:
+    voip:
+      expansion: 'Forward Error Correction'
+      explain: 'Sending some redundant data so the receiver can rebuild a lost packet without asking for it again. Opus can carry a low-rate copy of the previous frame in each packet.'
+      example: 'With Opus in-band FEC on, a single lost packet is rebuilt from the copy in the next one.'
+      lab: 'voip-reading-voice-over-ip-basics'
 FSM:
   expansion: 'Finite State Machine'
   explain: 'A step-by-step model of the states a protocol session can be in and the exact events that move it from one state to the next. Checking which state a session is stuck in tells you immediately where bring-up failed.'
@@ -757,6 +775,12 @@ LSR:
   example: 'Core router p1 is a transit LSR that swaps incoming label 21 to outgoing label 21 without looking at the IPv4 header.'
   lab: 'mpls-ldp-lib-lfib'
   see: [LER, MPLS, LFIB]
+  senses:
+    voip:
+      expansion: 'Last SR timestamp'
+      explain: 'A field in an RTCP reception report: the middle 32 bits of the NTP timestamp in the last Sender Report received. With DLSR it lets the sender measure the round trip.'
+      example: 'The sender subtracts LSR and DLSR from the time a report arrives to get the round-trip time.'
+      lab: 'voip-reading-sdp-and-rtp'
 MPLS:
   expansion: 'Multiprotocol Label Switching'
   explain: 'A forwarding architecture (RFC 3031) that attaches a short fixed-length 20-bit label to packets at the network edge so core routers can forward by fast exact-match label lookup instead of full IP routing lookups.'
@@ -817,6 +841,12 @@ RR:
   example: 'Instead of 200 PE routers maintaining 19,900 VPNv4 iBGP sessions, each PE peers only with two central Route Reflectors.'
   lab: 'mpls-l3vpn-bgp-free-core'
   see: [BGP, RD]
+  senses:
+    voip:
+      expansion: 'Receiver Report'
+      explain: 'The RTCP packet a receiver sends about each stream it hears: fraction and number of packets lost, highest sequence number, jitter, LSR and DLSR (RFC 3550 §6.4.2).'
+      example: 'Every few seconds bob''s phone sends an RR saying 2% of alice''s packets were lost and jitter is 12 ms.'
+      lab: 'voip-reading-sdp-and-rtp'
 RT:
   expansion: 'Route Target'
   explain: 'An 8-byte BGP Extended Community (RFC 4360, RFC 4364) that controls L3VPN import and export policy. Matching export and import RTs decide which VRFs receive a route, enabling full-mesh, hub-and-spoke, and extranet topologies.'
@@ -954,6 +984,12 @@ CO:
   example: 'Color 00:100 falls back to the IGP shortest path if the policy goes down, whereas CO=01 or 10 can steer into a drop policy.'
   lab: 'srmpls-traffic-engineering-color-steering'
   see: [BGP, SLA]
+  senses:
+    voip:
+      expansion: 'Central Office'
+      explain: 'The telephone company building that holds the local exchange switch. Every copper phone line in a neighbourhood runs back to it.'
+      example: 'Lifting the handset at home draws current from the battery at the central office a few kilometres away, and its switch sends dial tone.'
+      lab: 'pstn-reading-how-the-phone-network-works'
 SLA:
   expansion: 'Service Level Agreement'
   explain: 'A contractual commitment between a network provider and a customer specifying measurable targets such as latency, packet loss, or availability.'
@@ -1785,6 +1821,12 @@ SCP:
   example: 'An engineer copies a saved router configuration to a laptop with SCP.'
   lab: 'services-device-management'
   see: [SSH, SFTP]
+  senses:
+    voip:
+      expansion: 'Service Control Point'
+      explain: 'An SS7 database node that switches query for call routing, such as the real number behind a toll-free number or a ported number''s routing number.'
+      example: 'Dialling 1-800 sends a TCAP query to an SCP, which answers with the number to route the call to.'
+      lab: 'pstn-reading-ss7-signalling-between-switches'
 SFTP:
   expansion: 'SSH File Transfer Protocol'
   explain: 'File transfer over an encrypted SSH connection, with listing, renaming and deleting as well as copying. It replaces plain-text FTP for managing devices.'
@@ -2026,6 +2068,12 @@ PRI:
   explain: 'The number in angle brackets at the start of every syslog message. It packs two things into one number: facility × 8 + severity, so a log server can tell who wrote the message and how urgent it is.'
   example: '`<180>` is 22 × 8 + 4: facility local6, severity 4 (warning).'
   lab: 'services-logging-snmp'
+  senses:
+    voip:
+      expansion: 'Primary Rate Interface'
+      explain: 'The large ISDN access: 23 B channels and one D channel on a T1 (23B+D), or 30B+D on an E1. For decades the standard trunk between a PBX and the phone company.'
+      example: 'An office PBX on one T1 PRI can carry 23 calls at once and receives the dialled digits of each incoming call.'
+      lab: 'pstn-reading-isdn-bri-and-pri'
 IF-MIB:
   expansion: 'Interfaces MIB'
   explain: 'The MIB (RFC 2863) that every router supports for its interfaces: one table row per interface, numbered by ifIndex, with its name, status and byte and error counters, plus the linkDown and linkUp traps.'
@@ -2330,6 +2378,12 @@ MF:
   example: 'A 3,000-byte IPv4 packet split across a 1,500-byte link carries MF=1 on the first two fragments and MF=0 on the final fragment.'
   lab: 'tshoot-reading-mtu-and-pmtud'
   see: [DF, MTU, IPv4]
+  senses:
+    voip:
+      expansion: 'Multi-Frequency'
+      explain: 'In-band trunk signalling that sent each digit as a pair of tones from a set of six, between exchanges. SS7 replaced it.'
+      example: 'An operator''s toll switch outpulsed KP, the digits, then ST as MF tone pairs down the trunk.'
+      lab: 'pstn-reading-ss7-signalling-between-switches'
 NAT-T:
   expansion: 'NAT Traversal'
   explain: 'An IPsec extension (RFC 3948) that encapsulates ESP packets inside UDP port 4500 so they can pass through Network Address Translation gateways that require transport-layer port numbers.'
@@ -2815,6 +2869,12 @@ DC:
   example: 'A bank runs its systems in two data centers 50 km apart, each able to carry the load alone.'
   lab: 'big-three-data-centers'
   see: [DCI]
+  senses:
+    voip:
+      expansion: 'Direct Current'
+      explain: 'Current that flows one way only. A phone line carries about −48 V DC from the exchange battery to power the phone and to sense when it goes off-hook.'
+      example: 'When the handset lifts, DC loop current starts to flow, and the exchange knows to send dial tone.'
+      lab: 'pstn-reading-pots-the-analog-line'
 DCI:
   expansion: 'Data Center Interconnect'
   explain: 'The links and protocols that join data centers, so that their networks act as one where needed (stretched layer 2, shared VRFs) and stay separate where not. It is often EVPN over the Internet or over a provider''s network.'
@@ -4024,3 +4084,665 @@ LA:
   example: 'r3 advertises 2001:db8:ffff::3/128 with the LA bit: one of its own addresses.'
   lab: 'ospf-reading-ospfv3'
   see: [OSPFv3, LSA]
+MOS:
+  expansion: 'Mean Opinion Score'
+  explain: 'A 1-to-5 subjective scale defined in ITU-T P.800 for rating perceived voice quality, from 1 (Bad) to 5 (Excellent). Even a lossless narrowband G.711 call scores around 4.4 rather than 5.0.'
+  example: 'A clean G.711 call over a LAN scores about MOS 4.4; adding 3% packet loss pulls it down toward MOS 3.5.'
+  lab: 'voip-reading-voice-over-ip-basics'
+  see: [VoIP, RTP]
+PLC:
+  expansion: 'Packet Loss Concealment'
+  explain: 'A receiver-side decoder technique that extrapolates or repeats audio to mask an isolated missing voice packet instead of playing a harsh click or silence.'
+  example: 'When one 20 ms G.711 packet drops, G.711 Appendix I PLC fills the gap smoothly so the listener barely notices.'
+  lab: 'voip-reading-voice-over-ip-basics'
+  see: [VoIP, RTP, FEC]
+PSTN:
+  expansion: 'Public Switched Telephone Network'
+  explain: 'The traditional circuit-switched telephone network of local exchanges, trunks and E.164 phone numbers that VoIP networks interconnect with through SIP trunks and media gateways.'
+  example: 'Dialing +1 206 555 0100 from an office IP phone leaves the PBX over a SIP trunk and reaches a landline on the PSTN.'
+  lab: 'voip-reading-pbx-trunks-and-numbering'
+  see: [SIP, PBX, VoIP]
+SDP:
+  expansion: 'Session Description Protocol'
+  explain: 'A text format (RFC 8866) carried inside SIP messages that describes media streams: IP addresses, UDP ports, codecs, payload types and call direction (sendrecv, sendonly, inactive).'
+  example: 'An INVITE body carries m=audio 16384 RTP/AVP 0 8 101 to offer G.711 PCMU, PCMA and RFC 4733 DTMF events on UDP port 16384.'
+  lab: 'voip-reading-sdp-and-rtp'
+  see: [SIP, RTP]
+SILK:
+  expansion: 'SILK speech codec layer'
+  explain: 'The linear-prediction speech-coding layer inside the Opus codec (RFC 6716), originally designed for low-bit-rate voice over the Internet.'
+  example: 'Opus uses its SILK layer for narrowband and wideband speech calls, switching to CELT for fullband music.'
+  lab: 'voip-reading-voice-over-ip-basics'
+  see: [CELT, VoIP]
+CELT:
+  expansion: 'Constrained Energy Lapped Transform'
+  explain: 'The transform-based audio coding layer inside the Opus codec (RFC 6716), optimised for low-delay wideband and fullband audio and music.'
+  example: 'In hybrid mode, Opus pairs SILK for low frequencies with CELT for high frequencies above 8 kHz.'
+  lab: 'voip-reading-voice-over-ip-basics'
+  see: [SILK, VoIP]
+CS-ACELP:
+  expansion: 'Conjugate-Structure Algebraic-Code-Excited Linear Prediction'
+  explain: 'The speech compression algorithm used by ITU-T G.729 to encode 8 kHz voice into 8 kbit/s using 10 ms frames and 5 ms of look-ahead.'
+  example: 'G.729 uses CS-ACELP to compress 20 ms of speech into 20 bytes instead of G.711''s 160 bytes.'
+  lab: 'voip-reading-voice-over-ip-basics'
+  see: [VoIP, MOS]
+UA:
+  expansion: 'User Agent'
+  explain: 'A SIP endpoint (such as a desk phone, softphone or gateway) that originates or terminates SIP requests. It acts as a User Agent Client (UAC) when sending a request and as a User Agent Server (UAS) when answering one.'
+  example: 'Alice''s desk phone is a UAC when it sends an INVITE to Bob, and a UAS when Bob later sends a BYE to hang up.'
+  lab: 'voip-reading-sip-fundamentals'
+  see: [SIP, UAC, UAS, B2BUA]
+UAC:
+  expansion: 'User Agent Client'
+  explain: 'The logical role a SIP endpoint takes when it creates and sends a new SIP request (such as REGISTER, INVITE or BYE).'
+  example: 'When Alice dials Bob, Alice''s phone acts as the UAC for the INVITE transaction.'
+  lab: 'voip-reading-sip-fundamentals'
+  see: [SIP, UA, UAS]
+UAS:
+  expansion: 'User Agent Server'
+  explain: 'The logical role a SIP endpoint takes when it receives a SIP request and returns a response (such as 180 Ringing or 200 OK).'
+  example: 'Bob''s phone acts as the UAS when it answers Alice''s INVITE with 200 OK.'
+  lab: 'voip-reading-sip-fundamentals'
+  see: [SIP, UA, UAC]
+B2BUA:
+  expansion: 'Back-to-Back User Agent'
+  explain: 'A SIP intermediary (such as a PBX or SBC) that terminates an incoming SIP call leg as a UAS and originates an independent outgoing call leg as a UAC, with separate Call-IDs and dialogs.'
+  example: 'Asterisk acts as a B2BUA so it can transcode codecs, record calls and hide internal extension IP addresses.'
+  lab: 'voip-reading-sip-fundamentals'
+  see: [SIP, PBX, SBC]
+PBX:
+  expansion: 'Private Branch Exchange'
+  explain: 'An enterprise telephone system (such as Asterisk or FreeSWITCH) that connects internal extensions, runs dial plans, provides voicemail and queues, and connects to the PSTN over SIP trunks.'
+  example: 'Extension 1001 dials 9+1-206-555-0100; the PBX strips the 9 and routes the call out its SIP trunk.'
+  lab: 'voip-reading-pbx-trunks-and-numbering'
+  see: [SIP, B2BUA, PSTN]
+SBC:
+  expansion: 'Session Border Controller'
+  explain: 'A B2BUA placed at the boundary of a VoIP network to hide internal topology, anchor and police RTP media, traverse NAT, enforce TLS/SRTP and defend against SIP attacks.'
+  example: 'An enterprise SBC terminates external SIP trunks from a carrier and forwards cleaned calls to the internal PBX.'
+  lab: 'voip-reading-nat-traversal'
+  see: [SIP, B2BUA, NAT]
+URI:
+  expansion: 'Uniform Resource Identifier'
+  explain: 'A compact string identifying a resource or address, such as sip:alice@atlanta.example.com for a SIP user or sips:bob@biloxi.example.com when TLS is required.'
+  example: 'A SIP INVITE carries the destination URI in its Request-URI line and the caller''s URI in its From header.'
+  lab: 'voip-reading-sip-fundamentals'
+  see: [SIP]
+NAPTR:
+  expansion: 'Naming Authority Pointer'
+  explain: 'A DNS record type (RFC 3403) used by SIP (RFC 3263) and ENUM (RFC 6116) to map a domain or phone number to preferred transports and SRV service names.'
+  example: 'A NAPTR query for biloxi.example.com returns SIPS+D2T pointing to _sips._tcp.biloxi.example.com.'
+  lab: 'voip-reading-sip-fundamentals'
+  see: [DNS, SIP, ENUM]
+MWI:
+  expansion: 'Message Waiting Indicator'
+  explain: 'A SIP SUBSCRIBE/NOTIFY event package (RFC 3842) that tells a desk phone whether new voicemails are waiting so it can light its indicator lamp.'
+  example: 'When a caller leaves a message, the PBX sends a NOTIFY with Messages-Waiting: yes to Alice''s phone.'
+  lab: 'voip-reading-sip-fundamentals'
+  see: [SIP, PBX]
+DTMF:
+  expansion: 'Dual-Tone Multi-Frequency'
+  explain: 'The keypad tones (0-9, *, #, A-D) used to navigate voice menus and enter PINs during a call. Over VoIP, RFC 4733 carries them as structured RTP telephone-events so compressed codecs do not distort them.'
+  example: 'Pressing 5 during a bank call sends RFC 4733 RTP packets with payload type 101 and event code 5.'
+  lab: 'voip-reading-sdp-and-rtp'
+  see: [RTP, SDP, IVR]
+IVR:
+  expansion: 'Interactive Voice Response'
+  explain: 'An automated phone menu hosted on a PBX that plays prompts and routes callers based on DTMF keypad digits or speech.'
+  example: 'Dialing a support number reaches an IVR that says "Press 1 for Sales, 2 for Support."'
+  lab: 'voip-reading-pbx-trunks-and-numbering'
+  see: [PBX, DTMF]
+SSRC:
+  expansion: 'Synchronization Source'
+  explain: 'A random 32-bit identifier in the RTP header (RFC 3550) that uniquely labels one media stream so receivers can group packets and report its quality in RTCP.'
+  example: 'Every RTP packet from Alice''s microphone carries SSRC 0x3a91c04f, which Bob references in his RTCP Receiver Reports.'
+  lab: 'voip-reading-sdp-and-rtp'
+  see: [RTP, RTCP]
+VAD:
+  expansion: 'Voice Activity Detection'
+  explain: 'A feature that detects when a speaker is silent and pauses sending RTP audio packets (or sends tiny comfort-noise frames) to save bandwidth.'
+  example: 'During a 1-second pause with VAD on, the RTP sequence number advances by +1 while the timestamp jumps by +8,000 samples.'
+  lab: 'voip-reading-sdp-and-rtp'
+  see: [RTP, VoIP]
+STUN:
+  expansion: 'Session Traversal Utilities for NAT'
+  explain: 'A lightweight protocol (RFC 8489) that lets a client behind NAT discover its public IP address and UDP port by querying a public STUN server.'
+  example: 'A softphone sends a STUN Binding Request to UDP 3478 and receives its public address in XOR-MAPPED-ADDRESS.'
+  lab: 'voip-reading-nat-traversal'
+  see: [NAT, TURN, ICE]
+TURN:
+  expansion: 'Traversal Using Relays around NAT'
+  explain: 'An extension to STUN (RFC 8656) that allocates a public relay address on a server to forward media when direct peer-to-peer paths fail behind symmetric NAT or strict firewalls.'
+  example: 'When direct STUN checks fail behind a corporate symmetric NAT, ICE falls back to relaying RTP through a TURN server.'
+  lab: 'voip-reading-nat-traversal'
+  see: [NAT, STUN, ICE]
+ICE:
+  expansion: 'Interactive Connectivity Establishment'
+  explain: 'The RFC 8445 framework that gathers local (host), STUN (srflx) and TURN (relay) candidates, runs connectivity checks on candidate pairs, and nominates the best working media path.'
+  example: 'WebRTC phones exchange ICE candidates in SDP and pick a direct srflx path if it works, falling back to TURN only when needed.'
+  lab: 'voip-reading-nat-traversal'
+  see: [STUN, TURN, NAT, SDP]
+SRTP:
+  expansion: 'Secure Real-time Transport Protocol'
+  explain: 'An RFC 3711 profile of RTP (RTP/SAVP) that encrypts voice payloads with AES and appends an Authentication Tag for integrity and replay protection.'
+  example: 'With SRTP enabled, a packet capture still shows the 12-byte RTP header, but Wireshark cannot play back the encrypted audio.'
+  lab: 'voip-reading-sip-security'
+  see: [RTP, SDES, DTLS-SRTP]
+SDES:
+  expansion: 'SDP Security Descriptions'
+  explain: 'An RFC 4568 key-exchange mechanism that carries SRTP master keys inside SDP a=crypto: lines. Because keys sit inside SDP, SDES must only be used over SIP over TLS.'
+  example: 'An INVITE sent over TLS port 5061 carries a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:... to set up SRTP.'
+  lab: 'voip-reading-sip-security'
+  see: [SRTP, SDP, TLS]
+DTLS-SRTP:
+  expansion: 'Datagram TLS for SRTP'
+  explain: 'An RFC 5763/5764 key-exchange method that runs a DTLS handshake directly on the media UDP port to derive ephemeral SRTP keys, verified by certificate fingerprints in SDP.'
+  example: 'WebRTC calls use DTLS-SRTP so intermediate SIP proxies never see the media encryption keys.'
+  lab: 'voip-reading-sip-security'
+  see: [SRTP, TLS, SDP]
+LLQ:
+  expansion: 'Low-Latency Queuing'
+  explain: 'A QoS egress scheduler that gives voice traffic (DSCP EF) a strict-priority queue bounded by a bandwidth policer so voice jumps ahead of bulk data without starving other classes.'
+  example: 'An LLQ priority queue capped at 30% of a WAN link keeps RTP queuing delay under 2 ms during a large file backup.'
+  lab: 'voip-reading-voice-quality-and-qos'
+  see: [QoS, DSCP, EF]
+RTCP-XR:
+  expansion: 'RTCP Extended Reports'
+  explain: 'An RFC 3611 extension to RTCP whose VoIP Metrics report block adds jitter-buffer discard rate, burst/gap loss density, delay and E-model R-factor/MOS estimates.'
+  example: 'An IP phone sends RTCP-XR reports showing 0% network loss but 4% jitter-buffer discards during a Wi-Fi spike.'
+  lab: 'voip-reading-voice-quality-and-qos'
+  see: [RTCP, MOS]
+DID:
+  expansion: 'Direct Inward Dialing'
+  explain: 'A public E.164 telephone number assigned by a carrier over a SIP trunk that routes directly into a specific internal PBX extension, queue or IVR.'
+  example: 'Calling +1 206 555 0199 arrives over the SIP trunk and rings the Sales queue on extension 2001.'
+  lab: 'voip-reading-pbx-trunks-and-numbering'
+  see: [PBX, ITSP, PSTN]
+ENUM:
+  expansion: 'E.164 Number Mapping'
+  explain: 'An RFC 6116 DNS mechanism that reverses the digits of an E.164 phone number under e164.arpa. and queries NAPTR records (E2U+sip) to route calls directly over IP/SIP.'
+  example: '+1 206 555 0100 becomes 0.0.1.0.5.5.5.6.0.2.1.e164.arpa. in an ENUM NAPTR query.'
+  lab: 'voip-reading-pbx-trunks-and-numbering'
+  see: [DNS, NAPTR, SIP]
+ITSP:
+  expansion: 'Internet Telephony Service Provider'
+  explain: 'A voice carrier that provides SIP trunks, DID numbers and PSTN interconnection to enterprise PBXs and SBCs over IP.'
+  example: 'The company PBX sends outbound 10-digit calls over a TLS SIP trunk to its ITSP for delivery to the PSTN.'
+  lab: 'voip-reading-pbx-trunks-and-numbering'
+  see: [SIP, PBX, PSTN, DID]
+PAI:
+  expansion: 'P-Asserted-Identity'
+  explain: 'An RFC 3325 SIP header asserted inside a Trust Domain (such as between a PBX and its carrier) to carry a verified calling identity separately from the user-controlled From header.'
+  example: 'When a caller blocks Caller ID (Privacy: id), the PBX still sends their true DID in P-Asserted-Identity for billing, and the carrier strips it before the callee.'
+  lab: 'voip-reading-pbx-trunks-and-numbering'
+  see: [SIP, PBX, STIR]
+PIDF-LO:
+  expansion: 'Presence Information Data Format Location Object'
+  explain: 'An RFC 4119 XML document carried inside a SIP emergency INVITE to convey a caller''s civic or geographic dispatchable location (street address, floor, room) to a PSAP.'
+  example: 'An office PBX attaches a PIDF-LO object stating Building A, Floor 4 when an extension dials 911.'
+  lab: 'voip-reading-pbx-trunks-and-numbering'
+  see: [SIP, PSAP]
+PSAP:
+  expansion: 'Public Safety Answering Point'
+  explain: 'The local emergency call centre (911, 112, 999) responsible for answering emergency calls and dispatching police, fire or medical responders for a geographic area.'
+  example: 'Emergency routing sends a Seattle office''s 911 SIP INVITE to the Seattle PSAP along with its registered floor and room.'
+  lab: 'voip-reading-pbx-trunks-and-numbering'
+  see: [PIDF-LO, VoIP]
+STIR:
+  expansion: 'Secure Telephone Identity Revisited'
+  explain: 'The IETF standards (RFC 8224, RFC 8225) that add cryptographic Caller ID authentication to SIP using signed PASSporT tokens in the Identity header.'
+  example: 'An originating carrier signs a STIR Identity header so the terminating carrier can verify the calling number was not spoofed.'
+  lab: 'voip-reading-sip-security'
+  see: [SHAKEN, SIP, PAI]
+SHAKEN:
+  expansion: 'Signature-based Handling of Asserted information using toKENs'
+  explain: 'The telecom framework (RFC 8588) for deploying STIR across carrier networks, defining Attestation Levels A (Full), B (Partial) and C (Gateway).'
+  example: 'A carrier assigns Attestation A when it authenticated the customer and verified they own the calling phone number.'
+  lab: 'voip-reading-sip-security'
+  see: [STIR, SIP]
+AC:
+  expansion: 'Alternating Current'
+  explain: 'Current that reverses direction many times a second. A phone line rings when the exchange puts AC on it; talking current is DC.'
+  example: 'North American ringing is about 90 V AC at 20 Hz, in 2 s bursts with 4 s pauses.'
+  lab: 'pstn-reading-pots-the-analog-line'
+AES-CM:
+  expansion: 'AES in Counter Mode'
+  explain: 'The Advanced Encryption Standard used as a stream cipher: it encrypts a counter and XORs the result with the data. SRTP''s default cipher.'
+  example: 'The SDES line a=crypto:1 AES_CM_128_HMAC_SHA1_80 offers 128-bit AES-CM with an 80-bit authentication tag.'
+  lab: 'voip-reading-sip-security'
+ALI:
+  expansion: 'Automatic Location Identification'
+  explain: 'The database a US emergency centre queries to turn a caller''s number into a street address. Enterprises register an ELIN in it for each building zone.'
+  example: 'A 911 call from ELIN +1 206 555 0110 shows 4th floor, west wing on the dispatcher''s screen.'
+  lab: 'voip-reading-pbx-trunks-and-numbering'
+AMI:
+  expansion: 'Alternate Mark Inversion'
+  explain: 'The line code of a T1: a 0 is no pulse, and each 1 is a pulse of the opposite polarity to the last. Long runs of 0s leave the receiver with nothing to keep its clock on.'
+  example: 'The bits 1 1 0 1 go on the wire as +, -, 0, +.'
+  lab: 'pstn-reading-t1-and-e1'
+AMPS:
+  expansion: 'Advanced Mobile Phone System'
+  explain: 'The first-generation analogue cellular system in North America, in commercial service from 1983. It divided a city into cells that reused frequencies and handed calls between towers.'
+  example: 'A 1980s car phone used AMPS; digital 2G systems replaced it.'
+  lab: 'pstn-reading-a-history-of-telephony'
+AMR-WB:
+  expansion: 'Adaptive Multi-Rate Wideband'
+  explain: 'A wideband speech codec (ITU-T G.722.2) that samples at 16 kHz and changes bit rate to suit the radio link. Mobile networks use it for HD Voice.'
+  example: 'A VoLTE call between two phones often uses AMR-WB.'
+  lab: 'voip-reading-sdp-and-rtp'
+ANSI:
+  expansion: 'American National Standards Institute'
+  explain: 'The body that accredits US standards, including the North American telephone standards such as T1 framing and SS7''s ANSI variant.'
+  example: 'ANSI T1.403 describes the Extended Superframe of a T1.'
+  lab: 'pstn-reading-t1-and-e1'
+ATA:
+  expansion: 'Analogue Telephone Adapter'
+  explain: 'A small box with an FXS port that lets an ordinary analogue phone make calls over VoIP. It supplies battery, dial tone and ringing like an exchange line card.'
+  example: 'Plugging a home phone into an ATA lets it register to a SIP provider.'
+  lab: 'pstn-reading-pots-the-analog-line'
+ATIS:
+  expansion: 'Alliance for Telecommunications Industry Solutions'
+  explain: 'A North American telecom standards body. With the SIP Forum it wrote SHAKEN, the caller-ID signing framework.'
+  example: 'ATIS-1000074 is the SHAKEN specification.'
+  lab: 'voip-reading-sip-security'
+AUTOVON:
+  expansion: 'Automatic Voice Network'
+  explain: 'The US military telephone network of the 1960s to 1990s. It used the fourth column of DTMF keys (A to D) to set call priority.'
+  example: 'An AUTOVON caller pressed a priority key before dialling to pre-empt lower-priority calls.'
+  lab: 'pstn-reading-pots-the-analog-line'
+B8ZS:
+  expansion: 'Bipolar with 8-Zero Substitution'
+  explain: 'The T1 line code that replaces any 8 zeros in a row with a pattern holding two deliberate bipolar violations, so the receiver always sees pulses to keep its clock.'
+  example: 'Eight 0s go on the wire as 000VB0VB, and the receiver turns them back into 0s.'
+  lab: 'pstn-reading-t1-and-e1'
+BE:
+  expansion: 'Best Effort'
+  explain: 'The default DiffServ treatment (DSCP 0): no promise of delay or bandwidth. Traffic nobody marked lands here.'
+  example: 'A file backup marked DSCP 0 shares the Best Effort queue with web browsing.'
+  lab: 'voip-reading-voice-quality-and-qos'
+BRI:
+  expansion: 'Basic Rate Interface'
+  explain: 'The small ISDN access: two 64 kbit/s B channels and one 16 kbit/s D channel (2B+D) over one copper pair. Homes and small offices used it.'
+  example: 'One BRI carried two calls at once, or one call and a data session.'
+  lab: 'pstn-reading-isdn-bri-and-pri'
+CAS:
+  expansion: 'Channel-Associated Signalling'
+  explain: 'Signalling that travels with each voice channel instead of on a channel of its own. On a T1 it is robbed bits; on an E1 it lives in timeslot 16.'
+  example: 'A T1 channel bank signals off-hook by setting the robbed A bit of that channel.'
+  lab: 'pstn-reading-t1-and-e1'
+CC:
+  expansion: 'Country Code'
+  explain: 'The first 1 to 3 digits of an E.164 number, naming the country or shared numbering area.'
+  example: 'In +44 20 7946 0123, 44 is the country code of the United Kingdom.'
+  lab: 'pstn-reading-how-the-phone-network-works'
+CCIS:
+  expansion: 'Common Channel Interoffice Signaling'
+  explain: 'AT&T''s first out-of-band signalling network between switches, deployed in 1976. It moved call set-up off the voice trunks and led to SS7.'
+  example: 'With CCIS, a toll switch set up a call by message instead of tones on the trunk.'
+  lab: 'pstn-reading-a-history-of-telephony'
+CCITT:
+  expansion: 'International Telegraph and Telephone Consultative Committee'
+  explain: 'The former name of the ITU-T, the ITU body that writes telecom standards. It took the name ITU-T in 1993.'
+  example: 'The CCITT published the 1988 Blue Book of ISDN recommendations.'
+  lab: 'pstn-reading-a-history-of-telephony'
+CCS:
+  expansion: 'Common Channel Signalling'
+  explain: 'Carrying the signalling for many voice circuits on one separate data channel or network. SS7 is the common example.'
+  example: 'An ISUP message on an SS7 link sets up a call on a trunk that carries only voice.'
+  lab: 'pstn-reading-ss7-signalling-between-switches'
+CIC:
+  expansion: 'Circuit Identification Code'
+  explain: 'The number in an ISUP message that names which voice circuit between two switches the message is about.'
+  example: 'IAM for CIC 12 asks the far switch to connect the call on trunk circuit 12.'
+  lab: 'pstn-reading-ss7-signalling-between-switches'
+CRLF:
+  expansion: 'Carriage Return Line Feed'
+  explain: 'The two characters that end a line in SIP and HTTP. A bare CRLF pair is also a light keepalive on a SIP connection (RFC 5626).'
+  example: 'A phone behind NAT sends a double CRLF every 30 s to keep its connection to the proxy open.'
+  lab: 'voip-reading-nat-traversal'
+CRV:
+  expansion: 'Call Reference Value'
+  explain: 'The number that ties every Q.931 message of one call together on an ISDN D channel, so many calls can share it.'
+  example: 'SETUP, ALERTING and CONNECT for one call all carry CRV 0x0042.'
+  lab: 'pstn-reading-isdn-bri-and-pri'
+CS:
+  expansion: 'Class Selector'
+  explain: 'The DiffServ code points whose low three bits are 0 (CS0 to CS7), kept compatible with the old IP Precedence values.'
+  example: 'CS3 is DSCP 24 and CS5 is DSCP 40.'
+  lab: 'voip-reading-voice-quality-and-qos'
+DLSR:
+  expansion: 'Delay Since Last Sender Report'
+  explain: 'A field in an RTCP reception report: how long the receiver waited after the last Sender Report before sending this report. The sender uses it to work out the round trip.'
+  example: 'A DLSR of 6553 means 6553/65536 s, about 100 ms.'
+  lab: 'voip-reading-sdp-and-rtp'
+DS0:
+  expansion: 'Digital Signal 0'
+  explain: 'One 64 kbit/s digital voice channel: 8,000 eight-bit samples a second. The building block of T1, E1 and ISDN.'
+  example: 'A G.711 call fills exactly one DS0.'
+  lab: 'pstn-reading-digital-voice-and-tdm'
+DS1:
+  expansion: 'Digital Signal 1'
+  explain: 'The North American 1.544 Mbit/s digital signal of 24 DS0s plus framing; a T1 carries it.'
+  example: 'A PBX trunk on a T1 is a DS1 of 24 voice channels.'
+  lab: 'pstn-reading-t1-and-e1'
+DS3:
+  expansion: 'Digital Signal 3'
+  explain: 'The North American 44.736 Mbit/s digital signal that carries 28 DS1s (672 voice channels).'
+  example: 'An M13 multiplexer packs 28 T1s into one DS3.'
+  lab: 'pstn-reading-t1-and-e1'
+DTLS:
+  expansion: 'Datagram Transport Layer Security'
+  explain: 'TLS adapted to run over UDP, where packets can be lost or reordered. DTLS-SRTP uses it to agree on media keys.'
+  example: 'A WebRTC call runs a DTLS handshake on its media port before any audio flows.'
+  lab: 'voip-reading-sip-security'
+E911:
+  expansion: 'Enhanced 911'
+  explain: 'The US emergency service that delivers a caller''s number and location to the emergency centre along with the call.'
+  example: 'An E911 call from an office PBX arrives with an ELIN that maps to the caller''s floor.'
+  lab: 'voip-reading-pbx-trunks-and-numbering'
+ECDHE:
+  expansion: 'Elliptic-Curve Diffie-Hellman Ephemeral'
+  explain: 'A key exchange that makes fresh keys for every session, so recording traffic today cannot decrypt it if a long-term key leaks later (forward secrecy).'
+  example: 'TLS 1.3 and DTLS-SRTP handshakes typically use ECDHE.'
+  lab: 'voip-reading-sip-security'
+ELIN:
+  expansion: 'Emergency Location Identification Number'
+  explain: 'A phone number an enterprise registers in the emergency location database for one building zone, and sends as the caller ID on 911 calls from that zone.'
+  example: 'Every phone on floor 4 sends ELIN +1 206 555 0110 when it dials 911.'
+  lab: 'voip-reading-pbx-trunks-and-numbering'
+ESF:
+  expansion: 'Extended Superframe'
+  explain: 'T1 framing that groups 24 frames and splits the framing bits into alignment, a CRC-6 error check and a 4 kbit/s maintenance link.'
+  example: 'A carrier sees CRC errors on a T1 live, without taking it out of service, thanks to ESF.'
+  lab: 'pstn-reading-t1-and-e1'
+FAS:
+  expansion: 'Frame Alignment Signal'
+  explain: 'The repeating bit pattern a receiver searches for to find where each frame starts.'
+  example: 'On ESF the framing bits of frames 4, 8, 12, 16, 20 and 24 spell 001011.'
+  lab: 'pstn-reading-t1-and-e1'
+FDL:
+  expansion: 'Facility Data Link'
+  explain: 'The 4 kbit/s maintenance channel inside a T1''s ESF framing bits, for performance reports and loopback commands.'
+  example: 'The far CSU reports its error counts to the carrier over the FDL.'
+  lab: 'pstn-reading-t1-and-e1'
+FXO:
+  expansion: 'Foreign Exchange Office'
+  explain: 'A port that acts like a telephone: it goes off-hook and dials toward an exchange or a phone line.'
+  example: 'A VoIP gateway''s FXO port plugs into a landline jack to send calls out over the PSTN.'
+  lab: 'pstn-reading-pots-the-analog-line'
+FXS:
+  expansion: 'Foreign Exchange Station'
+  explain: 'A port that acts like the exchange: it gives battery, dial tone and ringing to an analogue phone.'
+  example: 'An ATA''s FXS port powers and rings a home phone.'
+  lab: 'pstn-reading-pots-the-analog-line'
+H88:
+  expansion: 'H88 loading coil'
+  explain: 'The common North American loading scheme: 88 mH coils every 6,000 feet on long copper loops. It flattens voice-band loss but cuts off everything above about 4 kHz.'
+  example: 'A rural loop with H88 coils carries voice fine but cannot carry DSL until the coils come out.'
+  lab: 'pstn-reading-pots-the-analog-line'
+HDB3:
+  expansion: 'High-Density Bipolar of order 3'
+  explain: 'The E1 line code that replaces any four 0s in a row with 000V or B00V, so the receiver always has pulses to keep its clock.'
+  example: 'Four 0s after an odd number of pulses go on the wire as 000V.'
+  lab: 'pstn-reading-t1-and-e1'
+HDLC:
+  expansion: 'High-Level Data-Link Control'
+  explain: 'A bit-oriented framing protocol with 0x7E flags and a CRC. LAPD on the ISDN D channel is built on it.'
+  example: 'An LAPD frame starts and ends with the HDLC flag 0x7E.'
+  lab: 'pstn-reading-isdn-bri-and-pri'
+IE:
+  expansion: 'Information Element'
+  explain: 'A tagged field inside a Q.931 message, such as Bearer Capability, Called Party Number or Cause.'
+  example: 'A SETUP carries the dialled number in the Called Party Number IE.'
+  lab: 'pstn-reading-isdn-bri-and-pri'
+ISDN:
+  expansion: 'Integrated Services Digital Network'
+  explain: 'The ITU standard that carried digital 64 kbit/s channels all the way to the customer, with call control on a separate D channel (Q.931).'
+  example: 'A PBX connects to the PSTN over an ISDN PRI of 23 or 30 voice channels.'
+  lab: 'pstn-reading-isdn-bri-and-pri'
+ISUP:
+  expansion: 'ISDN User Part'
+  explain: 'The SS7 protocol switches use to set up and release voice circuits between them (IAM, ACM, ANM, REL, RLC).'
+  example: 'A call between two carriers starts with an ISUP IAM naming the trunk circuit.'
+  lab: 'pstn-reading-ss7-signalling-between-switches'
+ITU:
+  expansion: 'International Telecommunication Union'
+  explain: 'The United Nations agency for telecommunications. Its ITU-T sector writes the telephone standards: G.711, E.164, Q.931, SS7.'
+  example: 'E.164, the world numbering plan, is an ITU-T Recommendation.'
+  lab: 'pstn-reading-a-history-of-telephony'
+IXC:
+  expansion: 'Interexchange Carrier'
+  explain: 'In the US, a long-distance carrier that carries calls between local exchange areas.'
+  example: 'A coast-to-coast call leaves the local carrier and crosses an IXC''s toll network.'
+  lab: 'pstn-reading-how-the-phone-network-works'
+LAPD:
+  expansion: 'Link Access Procedure on the D channel'
+  explain: 'The ISDN layer-2 protocol (Q.921) that delivers Q.931 messages reliably and in order on the D channel.'
+  example: 'A PRI cannot place calls until LAPD reaches MULTIPLE_FRAME_ESTABLISHED.'
+  lab: 'pstn-reading-isdn-bri-and-pri'
+LNP:
+  expansion: 'Local Number Portability'
+  explain: 'Letting a customer keep their phone number when they move to another carrier. Switches look the number up before routing the call.'
+  example: 'An LNP query returns the routing number of the switch that now serves a ported number.'
+  lab: 'pstn-reading-ss7-signalling-between-switches'
+LRN:
+  expansion: 'Location Routing Number'
+  explain: 'The 10-digit number an LNP database returns: it names the switch that now serves a ported number.'
+  example: 'A call to a ported number is routed on its LRN, and the dialled number rides along in the IAM.'
+  lab: 'pstn-reading-ss7-signalling-between-switches'
+M13:
+  expansion: 'M13 multiplexer'
+  explain: 'A multiplexer that packs 28 DS1s (T1s) into one DS3, through the intermediate DS2 level.'
+  example: 'A carrier''s M13 puts 28 T1s from one building onto a single DS3 circuit.'
+  lab: 'pstn-reading-t1-and-e1'
+MDF:
+  expansion: 'Main Distribution Frame'
+  explain: 'The large wiring frame in an exchange where every outside copper pair is jumpered to its switch line card.'
+  example: 'Moving a customer to a new line card means moving a jumper on the MDF.'
+  lab: 'pstn-reading-how-the-phone-network-works'
+MG:
+  expansion: 'Media Gateway'
+  explain: 'A device that converts media between networks, for example 64 kbit/s TDM timeslots to RTP packets. In MGCP and H.248 it does what a Media Gateway Controller tells it.'
+  example: 'A trunk gateway turns each DS0 of a PRI into an RTP stream.'
+  lab: 'pstn-reading-the-road-to-ip-telephony'
+MGC:
+  expansion: 'Media Gateway Controller'
+  explain: 'The central call agent that owns the dial plan and call state and commands Media Gateways with MGCP or H.248.'
+  example: 'The MGC sends CRCX to two gateways so RTP flows between them.'
+  lab: 'pstn-reading-the-road-to-ip-telephony'
+MGCP:
+  expansion: 'Media Gateway Control Protocol'
+  explain: 'A text protocol (RFC 3435) in which a central call agent controls simple media gateways with verbs such as CRCX, MDCX and DLCX.'
+  example: 'A cable operator''s call agent uses MGCP to control the phone port on a home cable modem.'
+  lab: 'pstn-reading-the-road-to-ip-telephony'
+MOS-CQ:
+  expansion: 'Mean Opinion Score, conversational quality'
+  explain: 'A MOS that takes delay and echo into account as well as how the speech sounds, so it rates the whole conversation.'
+  example: 'RTCP-XR can report a MOS-CQ next to a MOS-LQ for the same call.'
+  lab: 'voip-reading-voice-quality-and-qos'
+MOS-LQ:
+  expansion: 'Mean Opinion Score, listening quality'
+  explain: 'A MOS for how the speech sounds to a listener, leaving out the effects of delay on conversation.'
+  example: 'A call with clean audio but 400 ms of delay can have a good MOS-LQ and a poor MOS-CQ.'
+  lab: 'voip-reading-voice-quality-and-qos'
+MTP:
+  expansion: 'Message Transfer Part'
+  explain: 'The lower three layers of SS7: MTP1 physical link, MTP2 reliable link, MTP3 routing by point code.'
+  example: 'MTP3 moves signalling to the mate STP when a link fails.'
+  lab: 'pstn-reading-ss7-signalling-between-switches'
+NANP:
+  expansion: 'North American Numbering Plan'
+  explain: 'The numbering plan behind country code 1, shared by the US, Canada and several Caribbean countries: 10-digit numbers of the form NPA-NXX-XXXX.'
+  example: '+1 212 555 0142 is a NANP number in area code 212.'
+  lab: 'pstn-reading-how-the-phone-network-works'
+NANPA:
+  expansion: 'North American Numbering Plan Administrator'
+  explain: 'The body that assigns area codes and exchange codes in the NANP.'
+  example: 'NANPA assigns a new area code when an old one runs out of numbers.'
+  lab: 'pstn-reading-how-the-phone-network-works'
+NDC:
+  expansion: 'National Destination Code'
+  explain: 'The part of an E.164 number after the country code that picks a region or network, such as an area code or a mobile prefix.'
+  example: 'In +44 20 7946 0123, 20 is the national destination code for London.'
+  lab: 'pstn-reading-how-the-phone-network-works'
+NPA:
+  expansion: 'Numbering Plan Area'
+  explain: 'A NANP area code: the first three digits of a 10-digit number.'
+  example: '212 is the NPA for Manhattan.'
+  lab: 'pstn-reading-how-the-phone-network-works'
+NSN:
+  expansion: 'National Significant Number'
+  explain: 'The part of an E.164 number after the country code: the national destination code plus the subscriber number.'
+  example: 'In +44 20 7946 0123, the national significant number is 20 7946 0123.'
+  lab: 'pstn-reading-how-the-phone-network-works'
+NT1:
+  expansion: 'Network Termination 1'
+  explain: 'The box that ends an ISDN BRI''s two-wire U loop from the exchange and turns it into the four-wire S/T bus for the customer''s devices.'
+  example: 'An ISDN phone and a terminal adapter share one BRI through the NT1.'
+  lab: 'pstn-reading-isdn-bri-and-pri'
+NXX:
+  expansion: 'Central office code'
+  explain: 'The three digits after the area code in a NANP number, once naming one exchange. N is a digit 2 to 9 and X any digit.'
+  example: 'In 212-555-0142, the NXX is 555.'
+  lab: 'pstn-reading-how-the-phone-network-works'
+PCM:
+  expansion: 'Pulse Code Modulation'
+  explain: 'Turning an analogue signal into numbers by sampling it at fixed intervals and quantising each sample. G.711 is PCM at 8,000 eight-bit samples a second.'
+  example: 'A phone call becomes 64 kbit/s of PCM in the exchange.'
+  lab: 'pstn-reading-digital-voice-and-tdm'
+PCMA:
+  expansion: 'PCM A-law'
+  explain: 'G.711 with A-law companding, used in Europe and most of the world; RTP payload type 8.'
+  example: 'An SDP line a=rtpmap:8 PCMA/8000 offers G.711 A-law.'
+  lab: 'pstn-reading-digital-voice-and-tdm'
+PCMU:
+  expansion: 'PCM mu-law'
+  explain: 'G.711 with mu-law companding, used in North America and Japan; RTP payload type 0.'
+  example: 'An SDP line a=rtpmap:0 PCMU/8000 offers G.711 mu-law.'
+  lab: 'pstn-reading-digital-voice-and-tdm'
+PER:
+  expansion: 'Packed Encoding Rules'
+  explain: 'A compact binary encoding for ASN.1 data. H.323 messages use it, so they need a decoder to read.'
+  example: 'An H.225.0 SETUP in PER is a short run of bits, not readable text like SIP.'
+  lab: 'pstn-reading-the-road-to-ip-telephony'
+PIN:
+  expansion: 'Personal Identification Number'
+  explain: 'A short secret number typed on a keypad, for example into a voicemail or bank menu with DTMF.'
+  example: 'Typing a 4-digit PIN at a voicemail prompt sends four DTMF events.'
+  lab: 'voip-reading-sdp-and-rtp'
+POTS:
+  expansion: 'Plain Old Telephone Service'
+  explain: 'The analogue telephone line: one copper pair from the exchange that powers the phone, rings it and carries speech.'
+  example: 'A desk phone that still works in a power cut is on a POTS line.'
+  lab: 'pstn-reading-pots-the-analog-line'
+PT:
+  expansion: 'Payload Type'
+  explain: 'The 7-bit RTP header field that says what the payload is: a codec or an event format. 0 to 95 are static, 96 to 127 are set per call in SDP.'
+  example: 'PT 0 is G.711 mu-law; PT 101 is often DTMF events.'
+  lab: 'voip-reading-sdp-and-rtp'
+RAS:
+  expansion: 'Registration, Admission and Status'
+  explain: 'The H.225.0 protocol an H.323 endpoint uses over UDP to register with a gatekeeper and ask permission to call.'
+  example: 'An H.323 phone sends an ARQ and waits for ACF before it calls.'
+  lab: 'pstn-reading-the-road-to-ip-telephony'
+RBS:
+  expansion: 'Robbed-Bit Signalling'
+  explain: 'T1 signalling that borrows the lowest bit of every channel in frames 6 and 12 (and 18 and 24 on ESF) to carry hook state.'
+  example: 'Robbed bits are why old T1 data channels ran at 56 kbit/s, not 64.'
+  lab: 'pstn-reading-t1-and-e1'
+ROC:
+  expansion: 'Rollover Counter'
+  explain: 'A 32-bit counter SRTP keeps of how many times the 16-bit RTP sequence number has wrapped, so every packet has a unique index.'
+  example: 'After 65,536 packets the sequence number wraps and the ROC goes from 0 to 1.'
+  lab: 'voip-reading-sip-security'
+SCCP:
+  expansion: 'Signalling Connection Control Part'
+  explain: 'The SS7 layer above MTP3 that routes by global title (dialled digits), so switches can reach databases without knowing their point codes.'
+  example: 'A toll-free query reaches the right database through SCCP global title translation.'
+  lab: 'pstn-reading-ss7-signalling-between-switches'
+SCTP:
+  expansion: 'Stream Control Transmission Protocol'
+  explain: 'A reliable, message-based transport (RFC 9260) with several streams and several addresses per connection. SIGTRAN carries SS7 over it.'
+  example: 'An SS7-over-IP link runs M3UA over SCTP.'
+  lab: 'pstn-reading-ss7-signalling-between-switches'
+SDH:
+  expansion: 'Synchronous Digital Hierarchy'
+  explain: 'The ITU optical transport standard, the international counterpart of SONET. STM-1 runs at 155.52 Mbit/s.'
+  example: 'A national backbone carries E1s inside SDH rings.'
+  lab: 'pstn-reading-t1-and-e1'
+SF:
+  expansion: 'Superframe'
+  explain: 'T1 framing (also called D4) that groups 12 frames and spends all the framing bits on alignment, with no error check.'
+  example: 'An old T1 on SF framing cannot report CRC errors.'
+  lab: 'pstn-reading-t1-and-e1'
+SIGTRAN:
+  expansion: 'Signalling Transport'
+  explain: 'The IETF protocols that carry SS7 over IP (over SCTP), such as M3UA.'
+  example: 'A carrier links its softswitch to the SS7 network with SIGTRAN.'
+  lab: 'pstn-reading-ss7-signalling-between-switches'
+SIP-T:
+  expansion: 'SIP for Telephones'
+  explain: 'A way (RFC 3372) to carry the original ISUP message inside SIP between two SS7 networks, so no detail is lost in translation.'
+  example: 'Two carriers bridge SS7 over a SIP core with SIP-T.'
+  lab: 'pstn-reading-ss7-signalling-between-switches'
+SN:
+  expansion: 'Subscriber Number'
+  explain: 'The last part of an E.164 number, naming one line within its national destination code.'
+  example: 'In +44 20 7946 0123, the subscriber number is 7946 0123.'
+  lab: 'pstn-reading-how-the-phone-network-works'
+SONET:
+  expansion: 'Synchronous Optical Network'
+  explain: 'The North American optical transport standard that carries many T1 and DS3 circuits over fibre, with fast ring protection.'
+  example: 'An OC-3 SONET ring carries 84 T1s.'
+  lab: 'pstn-reading-t1-and-e1'
+SPC:
+  expansion: 'Stored-Program Control'
+  explain: 'Running an exchange''s call logic as software on a computer instead of wiring it in relays. The 1ESS of 1965 was the first large SPC switch.'
+  example: 'With SPC, adding Call Waiting meant loading new software, not rewiring.'
+  lab: 'pstn-reading-a-history-of-telephony'
+SS7:
+  expansion: 'Signalling System No. 7'
+  explain: 'The ITU protocol suite switches use to set up calls and query databases over a separate signalling network.'
+  example: 'An ISUP IAM over SS7 reserves a trunk circuit before any voice flows.'
+  lab: 'pstn-reading-ss7-signalling-between-switches'
+SSP:
+  expansion: 'Service Switching Point'
+  explain: 'In SS7, a telephone switch that sends and receives signalling messages for the voice circuits it switches.'
+  example: 'An end office is an SSP: it sends an IAM when one of its callers dials out.'
+  lab: 'pstn-reading-ss7-signalling-between-switches'
+TA:
+  expansion: 'Terminal Adapter'
+  explain: 'An ISDN device that connects non-ISDN equipment, such as an analogue phone, to the S/T bus.'
+  example: 'A fax machine joins an ISDN line through a TA.'
+  lab: 'pstn-reading-isdn-bri-and-pri'
+TCAP:
+  expansion: 'Transaction Capabilities Application Part'
+  explain: 'The SS7 layer that carries request-and-reply transactions with databases, for toll-free and number-portability lookups.'
+  example: 'A switch asks a toll-free database for a routing number in a TCAP query.'
+  lab: 'pstn-reading-ss7-signalling-between-switches'
+TDM:
+  expansion: 'Time-Division Multiplexing'
+  explain: 'Sharing one link among many channels by giving each a fixed time slot in a repeating frame.'
+  example: 'A T1 gives each of 24 calls one byte in every 125 µs frame.'
+  lab: 'pstn-reading-digital-voice-and-tdm'
+TS:
+  expansion: 'Timeslot'
+  explain: 'One channel''s fixed position in a TDM frame. An E1 has 32 timeslots, TS0 to TS31.'
+  example: 'On an E1, TS0 carries framing and TS16 signalling.'
+  lab: 'pstn-reading-t1-and-e1'
+URN:
+  expansion: 'Uniform Resource Name'
+  explain: 'A URI that names something by a fixed name rather than by where it is. SIP uses one for emergency calls.'
+  example: 'urn:service:sos asks the network for the local emergency service.'
+  lab: 'voip-reading-pbx-trunks-and-numbering'
+VS:
+  expansion: 'Verification Service'
+  explain: 'In STIR/SHAKEN, the function at the terminating carrier that checks the signature on an incoming call''s caller ID.'
+  example: 'The VS fetches the signing carrier''s certificate and checks the PASSporT.'
+  lab: 'voip-reading-sip-security'
+M3UA:
+  expansion: 'MTP3 User Adaptation'
+  explain: 'The SIGTRAN protocol (RFC 4666) that carries SS7 user parts such as ISUP over IP, on SCTP. It offers them the same service MTP3 would, point codes included.'
+  example: 'A signalling gateway passes an ISUP IAM from an SS7 link to a softswitch inside an M3UA message.'
+  lab: 'pstn-reading-the-road-to-ip-telephony'
+  see: [SIGTRAN, SCTP, ISUP]

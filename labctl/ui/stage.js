@@ -11,8 +11,37 @@
 // =====================================================================================
 const STAGE = (() => {
   const PL = typeof PLACE !== "undefined" ? PLACE : require("./place.js");   // the shared placement pass
-  const KINDS = ["router", "switch", "host"];
-  const LIMITS = {nodes: 16, links: 24, coord: 1000, gap: 36, label: 24, linkLabel: 12};
+  // Icon kinds (user, Dec 10: "custom icons and imagery" for the telephony readings): a rounded tile with a
+  // line drawing, the name beside or under it. Paths are on a 24 x 24 grid, stroked in the text colour.
+  const ICONS = {
+    phone: "M6 3h3l1.5 4-2 1.5a11 11 0 0 0 7 7l1.5-2 4 1.5v3a2 2 0 0 1-2 2A17 17 0 0 1 4 5a2 2 0 0 1 2-2z",
+    rotary: "M3 9c0-2.5 4-4 9-4s9 1.5 9 4v1h-4V8H7v2H3zM5 20h14l-2-8H7zM12 16m-2.2 0a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0-4.4 0",
+    operator: "M12 8m-3.5 0a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0M5 21c0-4 3-6.5 7-6.5s7 2.5 7 6.5M7.5 8a4.5 4.5 0 0 1 9 0M7.5 8v2.5l2.5 1.5",
+    switchboard: "M3 4h18v11H3zM7 7.5h.01M12 7.5h.01M17 7.5h.01M7 11.5h.01M12 11.5h.01M17 11.5h.01M6 15v5M18 15v5M7 11.5c1 5 9 5 10-4",
+    exchange: "M4 21V8l8-5 8 5v13M3 21h18M10 21v-5h4v5M8 10h2M14 10h2M8 13.5h2M14 13.5h2",
+    pbx: "M3 7h18v10H3zM6 10.5h.01M9 10.5h.01M12 10.5h.01M15 10.5h.01M6 14h12M18 10.5h.01",
+    gateway: "M3 5h18v14H3zM6 10h11l-3-3M18 14H7l3 3",
+    server: "M4 4h16v6H4zM4 14h16v6H4zM7.5 7h.01M7.5 17h.01M11 7h5M11 17h5",
+    cloud: "M7 19a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 17.6 9 5 5 0 0 1 17 19z",
+    mux: "M3 5h5M3 9.5h5M3 14.5h5M3 19h5M8 5l7 7M8 9.5l7 2.5M8 14.5l7-2.5M8 19l7-7M15 12h6",
+  };
+  const KINDS = ["router", "switch", "host", ...Object.keys(ICONS)];
+  const ICON_BOX = 36;
+  // Any node can also take its own `icon:` (user, Dec 10: "stage nodes customized, so a reading can model
+  // whatever conveys the point"): a built-in icon name, SVG path data on the 24 x 24 grid, or a short glyph
+  // (an emoji or symbol). iconOf() says which, or null when the value is none of them.
+  const PATH_RE = /^[MmLlHhVvCcSsQqTtAaZz0-9.,\s-]+$/;
+  function iconOf(v) {
+    if (v == null) return null;
+    const t = String(v).trim();
+    if (t in ICONS) return {path: ICONS[t]};
+    if (/^[Mm]/.test(t) && PATH_RE.test(t) && t.length <= LIMITS.iconPath) return {path: t};
+    if ([...t].length >= 1 && [...t].length <= 2 && !/[A-Za-z0-9<>&"']/.test(t)) return {glyph: t};
+    return null;
+  }
+  const isIcon = n => n.kind in ICONS || n.icon != null;
+  const iconFor = n => n.icon != null ? iconOf(n.icon) : n.kind in ICONS ? {path: ICONS[n.kind]} : null;
+  const LIMITS = {iconPath: 2000, nodes: 16, links: 24, coord: 1000, gap: 36, label: 24, linkLabel: 12};
   const ID_RE = /^[A-Za-z0-9_.]+(?:-[A-Za-z0-9_.]+)*$/;
   const isNum = v => typeof v === "number" && isFinite(v);
 
@@ -48,9 +77,13 @@ const STAGE = (() => {
         if (at.some(c => c < 0 || c > LIMITS.coord)) errors.push(`stage node '${id}': position ${JSON.stringify(at)} is outside 0-${LIMITS.coord}`);
       }
       if (v && typeof v === "object" && !Array.isArray(v)) {
-        const bad = Object.keys(v).filter(k => !["at", "label", "kind"].includes(k));
+        const bad = Object.keys(v).filter(k => !["at", "label", "kind", "icon"].includes(k));
         if (bad.length) errors.push(`stage node '${id}': unknown key(s) ${bad.join(", ")}`);
         if (v.label != null) n.label = String(v.label);
+        if (v.icon != null) {
+          if (iconOf(v.icon)) n.icon = String(v.icon).trim();
+          else errors.push(`stage node '${id}': icon must be one of ${Object.keys(ICONS).join(", ")}, SVG path data on a 24 x 24 grid (starting with M, at most ${LIMITS.iconPath} characters), or one or two symbol characters`);
+        }
         if (v.kind != null) {
           if (KINDS.includes(v.kind)) n.kind = v.kind;
           else errors.push(`stage node '${id}': kind '${v.kind}' is not one of ${KINDS.join(", ")}`);
@@ -134,7 +167,7 @@ const STAGE = (() => {
 
   // The drawing's view box: the nodes' extent plus room for labels and chips.
   // Whether a node's name fits inside its shape: a circle holds 4 characters, a box up to 8.
-  const idInside = n => n.id.length <= (n.kind === "router" ? 4 : 8);
+  const idInside = n => !isIcon(n) && n.id.length <= (n.kind === "router" ? 4 : 8);
   function viewBox(st) {
     if (!st.nodes.length) return {x: 0, y: 0, w: 100, h: 60};
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -156,15 +189,16 @@ const STAGE = (() => {
   const R = 17, CHIP_W = 72, CHIP_H = 17;
   // How far a node's shape reaches along the direction p -> q: a circle's radius, or a box's
   // half-extent (boxes grow to fit their name, as drawn).
-  const boxW = n => Math.max(n.kind === "switch" ? 34 : 28, idInside(n) ? n.id.length * 7.6 + 10 : 0);
-  const shapeReach = (n, q) => n.kind === "router" ? R : reach(n, q, boxW(n), n.kind === "switch" ? 26 : 22);
+  const boxW = n => isIcon(n) ? ICON_BOX : Math.max(n.kind === "switch" ? 34 : 28, idInside(n) ? n.id.length * 7.6 + 10 : 0);
+  const boxH = n => isIcon(n) ? ICON_BOX : n.kind === "switch" ? 26 : 22;
+  const shapeReach = (n, q) => n.kind === "router" ? R : reach(n, q, boxW(n), boxH(n));
   const reach = (p, q, w, h) => { const d = Math.hypot(q.x - p.x, q.y - p.y) || 1; return Math.abs(q.x - p.x) / d * w / 2 + Math.abs(q.y - p.y) / d * h / 2; };
   // How far a caption beside a node starts from its centre: past the shape's edge by 7 (a box grows
   // with its name, so a fixed 24 put "sales .10" against the sales box, #123).
   const sideGap = n => Math.max(24, (n.kind === "router" ? R : boxW(n) / 2) + 7);
   // Where a node's caption goes, for the side labelSide() picked: [dx, dy, text-anchor].
   const labelAt = (n, side) => side === "right" ? [sideGap(n), 4, "start"] : side === "left" ? [-sideGap(n), 4, "end"]
-    : side === "above" ? [0, -24, "middle"] : [0, 31, "middle"];
+    : side === "above" ? [0, -24, "middle"] : [0, isIcon(n) ? 33 : 31, "middle"];
   // The size of a node's name inside a circle: 12 px, smaller for a 4-letter name so it keeps clear of
   // the circle's edge ("home" at 12 px touched it, #123).
   const idFont = n => n.kind === "router" && n.id.length > 3 ? 10 : 12;
@@ -248,7 +282,7 @@ const STAGE = (() => {
   function nodeBoxes(st) {
     const out = [];
     for (const n of st.nodes) {
-      const [w, h] = n.kind === "router" ? [2 * R, 2 * R] : [boxW(n), n.kind === "switch" ? 26 : 22];
+      const [w, h] = n.kind === "router" ? [2 * R, 2 * R] : [boxW(n), boxH(n)];
       out.push({x: n.x - w / 2, y: n.y - h / 2, w, h});
       const text = nodeText(n); if (!text) continue;
       const side = labelSide(st, n.id), [dx, dy, anchor] = labelAt(n, side), tw = text.length * 6.6;
@@ -292,7 +326,7 @@ const STAGE = (() => {
     for (const off of [0, 14, -14, 26, -26, 38, -38]) for (let t = t0; t <= tMax + 1e-9; t += 4 / d) { const m = lerp(p, q, t); spots.push({x: m.x + nx * off, y: m.y + ny * off}); }
     return firstClear(spots.length ? spots : [lerp(p, q, t0)], w, h, taken);
   }
-  return {KINDS, LIMITS, parse, adjacency, cardErrors, idInside, idFont, boxW, labelAt, viewBox, chipAt, dropAt, dropSpot, dropBox,
+  return {KINDS, ICONS, ICON_BOX, isIcon, iconOf, iconFor, LIMITS, parse, adjacency, cardErrors, idInside, idFont, boxW, labelAt, viewBox, chipAt, dropAt, dropSpot, dropBox,
     aroundDot, hopPlan, frameAt, ease, labelSide, hit, textW, nodeBoxes, linkLabelSpots, chipSpot};
 })();
 if (typeof module !== "undefined") module.exports = STAGE;
@@ -350,7 +384,11 @@ const STAGEDRAW = typeof window === "undefined" ? null : (() => {
     const nodes = st.nodes.map(n => {
       // a box grows to fit its name (up to 8 characters); a circle holds 4, longer names go beside it
       const inside = STAGE.idInside(n), bw = w => Math.max(w, inside ? n.id.length * 7.6 + 10 : 0);
-      const shape = n.kind === "switch" ? `<rect x="${n.x - bw(34) / 2}" y="${n.y - 13}" width="${bw(34)}" height="26" rx="4"/>`
+      const I = STAGE.ICON_BOX, shape = STAGE.isIcon(n)
+        ? `<rect x="${n.x - I / 2}" y="${n.y - I / 2}" width="${I}" height="${I}" rx="8"/>`
+          + (ic => ic.glyph ? `<text class="st-glyph" x="${n.x}" y="${n.y + 7}">${e(ic.glyph)}</text>`
+            : `<path class="st-icon" d="${e(ic.path)}" transform="translate(${n.x - 12} ${n.y - 12})"/>`)(STAGE.iconFor(n))
+        : n.kind === "switch" ? `<rect x="${n.x - bw(34) / 2}" y="${n.y - 13}" width="${bw(34)}" height="26" rx="4"/>`
         : n.kind === "host" ? `<rect x="${n.x - bw(28) / 2}" y="${n.y - 11}" width="${bw(28)}" height="22" rx="2"/>` : `<circle cx="${n.x}" cy="${n.y}" r="17"/>`;
       const under = [inside ? "" : n.id, n.label].filter(Boolean).join(" · ");
       return `<g class="st-node ${n.kind}" data-n="${e(n.id)}"><title>${e(n.id)}${n.label ? " · " + e(n.label) : ""}</title>${shape}`

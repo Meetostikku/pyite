@@ -1,0 +1,12 @@
+type: reading
+title: "Troubleshooting VoIP: from symptom to packet capture and ladder diagram"
+level: intermediate
+duration: 30
+tags: [voip, troubleshooting, sngrep, tcpdump, wireshark, sipp, timer-h, session-timers, rfc4028, ladder]
+summary: A systematic method to diagnose Voice over IP faults — from no registration, no ring and one-way audio to choppy speech and calls dropping at 32 seconds or 15 minutes — using sngrep, tcpdump, Wireshark and sipp.
+objectives:
+  - Triage any VoIP complaint along a structured five-layer diagnostic tree from symptom to root cause
+  - Diagnose calls that drop at ~32 seconds (RFC 3261 Timer H missing ACK) and ~15 minutes (RFC 4028 Session Timers refresh failure)
+  - Read a SIP ladder diagram to spot broken Contact URIs, missing Record-Route, private SDP c= addresses and codec mismatches
+  - Choose the right diagnostic tool (sngrep, tcpdump, Wireshark VoIP/RTP analysis, or sipp) for each fault class
+  - Correlate Wireshark RTP Stream Analysis counters (max delta, max jitter, sequence loss) with audible voice symptoms

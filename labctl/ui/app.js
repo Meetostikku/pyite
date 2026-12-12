@@ -323,7 +323,7 @@ document.addEventListener("click", e => { if (!e.composedPath().includes($("#dra
 // The Labs drawer: modules and series fold. The module and series of the open lab start unfolded;
 // anything the user folds or unfolds is remembered. Typing in the filter shows matching labs only.
 const NAV_KEY = "nf.navFold";
-let navFold = {};   // "m:<module>" / "s:<series>" -> true (open) | false (closed), set by the user
+let navFold = {};   // "a:<area>" / "m:<module>" / "s:<series>" -> true (open) | false (closed), set by the user
 try { navFold = JSON.parse(localStorage.getItem(NAV_KEY) || "{}"); } catch {}
 let navFilter = "";
 function navShell() {
@@ -393,9 +393,18 @@ function renderNav() {
   const fold = (k, open, cls, inner) => `<div class="${cls} fold${open ? " open" : ""}" data-k="${esc(k)}" role="button" tabindex="0" aria-expanded="${open}"><span class="caret">${open ? "▾" : "▸"}</span>${inner}</div>`;
   let html = "";
   const groups = areaGroups(modules(labs));
+  // Subjects (labs/areas.yaml) fold like modules: before the learner picks, only the open lab's subject is
+  // expanded (on Home, the first one). Folded, a subject shows its running dot, progress and total time.
+  const curArea = (LABS || []).find(l => l.id === cur)?.area || (groups[0] && groups[0].area.id);
   for (const {area, mods} of groups) {
-    if (groups.length > 1 && mods.some(([mod, all]) => all.some(l => match(l, mod))))
-      html += `<div class="darea${area.color ? " tinted" : ""}" style="${areaStyle(area)}">${esc(area.title)}</div>`;
+    if (groups.length > 1) {
+      if (!mods.some(([mod, all]) => all.some(l => match(l, mod)))) continue;
+      const every = mods.flatMap(([, all]) => all), ak = "a:" + area.id, aOpen = isOpen(ak, area.id === curArea);
+      const adone = every.filter(l => labStatus(l).k === "done").length;
+      const arun = !aOpen && every.some(l => l.running) ? '<span class="dot"></span>' : "";
+      html += fold(ak, aOpen, `darea${area.color ? " tinted" : ""}`, `<span class="atitle">${esc(area.title)}</span>${arun}${PROFILE ? `<span class="cnt">${adone}/${every.length}</span>` : ""}<span class="dur">${fmtDur(mins(every))}</span>`).replace('class="darea', `style="${areaStyle(area)}" class="darea`);
+      if (!aOpen) continue;
+    }
     for (const [mod, all] of mods) {
       const ls = all.filter(l => match(l, mod));
       if (!ls.length) continue;
@@ -580,6 +589,8 @@ const dayName = t => { const d = new Date(t * 1000), now = new Date(), days = Ma
 function showModuleInNav(mod) {
   navFilter = ""; navShell(); $("#navq").value = "";
   navFold["m:" + mod] = true;
+  const ml = (LABS || []).find(l => l.module === mod);
+  if (ml && ml.area) navFold["a:" + ml.area] = true;   // the module's subject too
   try { localStorage.setItem(NAV_KEY, JSON.stringify(navFold)); } catch {}
   renderNav();
   $("#drawer").classList.add("open");
@@ -2372,7 +2383,8 @@ function mountTerm(holder, node, mode) {
 // Capture panel (decoded with tshark)
 // =====================================================================================
 const CAP_PRESETS = [["BGP", "tcp port 179"], ["BFD", "udp port 3784"], ["IS-IS", "isis or ether proto 0x8870"], ["OSPF", "proto 89"], ["LLDP", "ether proto 0x88cc"],
-  ["MPLS", "mpls"], ["SRv6", "ip6 proto 43"], ["VXLAN", "udp port 4789"], ["RPKI-RTR", "tcp port 323"], ["BMP", "tcp port 11019"], ["ICMP", "icmp or icmp6"], ["Everything", ""]];
+  ["MPLS", "mpls"], ["SRv6", "ip6 proto 43"], ["VXLAN", "udp port 4789"], ["RPKI-RTR", "tcp port 323"], ["BMP", "tcp port 11019"], ["ICMP", "icmp or icmp6"],
+  ["SIP", "udp port 5060"], ["Voice", "udp"], ["Everything", ""]];
 const PKT_RE = /^\s*(\d+)\s+([\d.]+)\s+(\S+)\s+(?:→|->)\s+(\S+)\s+(\S+)\s+(\d+)\s*(.*)$/;
 
 function openCapture(linkId, side) {

@@ -1,0 +1,100 @@
+title: "A SIP proxy: Kamailio between the phones"
+level: intermediate
+duration: 60
+tags: [voip, sip, proxy, registrar, kamailio, via, record-route, route, call-id, asterisk, pjsua]
+summary: Put a SIP proxy in charge. Phones register with Kamailio, calls go phone to phone through it, and a single switch decides whether the proxy stays in the conversation after the call is answered.
+objectives:
+  - Explain what a SIP registrar stores and how a proxy uses it to route a call
+  - Tell a proxy from a back-to-back user agent by the Call-ID and Via headers it leaves behind
+  - Explain how Via headers carry responses back along the request's path
+  - Predict which requests cross the proxy with and without Record-Route
+
+topology:
+  nodes:
+    alice: {kind: host, image: "pyite/voip:latest", config: alice.sh, label: "alice · 1001 · 10.0.1.11", pos: [80, 120]}
+    bob: {kind: host, image: "pyite/voip:latest", config: bob.sh, label: "bob · 1002 · 10.0.2.12", pos: [80, 320]}
+    r1: {kind: frr, config: r1.conf, label: "r1 · router", pos: [320, 220]}
+    proxy: {kind: host, image: "pyite/voip:latest", config: proxy.sh, label: "proxy · Kamailio · 10.0.20.20", pos: [560, 120]}
+    pbx: {kind: host, image: "pyite/voip:latest", config: pbx.sh, label: "pbx · Asterisk · 10.0.10.10", pos: [560, 320]}
+  links:
+    - pbx:eth1 -- r1:eth1
+    - alice:eth1 -- r1:eth2
+    - bob:eth1 -- r1:eth3
+    - proxy:eth1 -- r1:eth4
+
+ipam:
+  - prefix: 10.0.20.0/24
+    use: lan
+    description: the SIP proxy's LAN
+    hosts:
+      - {ip: 10.0.20.1, node: r1, iface: eth4}
+      - {ip: 10.0.20.20, node: proxy, iface: eth1}
+  - prefix: 10.0.10.0/24
+    use: lan
+    description: servers (the PBX)
+    hosts:
+      - {ip: 10.0.10.1, node: r1, iface: eth1}
+      - {ip: 10.0.10.10, node: pbx, iface: eth1}
+  - prefix: 10.0.1.0/24
+    use: lan
+    description: alice's LAN
+    hosts:
+      - {ip: 10.0.1.1, node: r1, iface: eth2}
+      - {ip: 10.0.1.11, node: alice, iface: eth1}
+  - prefix: 10.0.2.0/24
+    use: lan
+    description: bob's LAN
+    hosts:
+      - {ip: 10.0.2.1, node: r1, iface: eth3}
+      - {ip: 10.0.2.12, node: bob, iface: eth1}
+
+checks:
+  - name: "Baseline: both phones are registered with the proxy"
+    node: proxy
+    via: sh
+    cmd: kamcmd ul.dump brief 2>/dev/null
+    regex: 'AoR: 100[12](.|\n)*AoR: 100[12]'
+    wait: 20
+    hint: The phones register a few seconds after the lab starts. On a phone, run `phone status`, or `phone register` to try again.
+  - name: "Task 1: you counted the Via headers on the INVITE bob receives"
+    node: alice
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/via-count 2>/dev/null)" = 2 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Capture on bob's link with the SIP preset, call bob from alice, and open the INVITE that reaches bob. Count its Via headers."
+  - name: "Task 2: you found the Max-Forwards value bob receives"
+    node: alice
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/max-forwards 2>/dev/null)" = 69 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Compare the Max-Forwards header of alice's INVITE (on alice's link) with the one bob receives (on bob's link)."
+  - name: "Task 3: the proxy no longer adds Record-Route"
+    node: proxy
+    via: sh
+    cmd: kamcmd cfg.get pyite record_route 2>/dev/null
+    regex: '^0$'
+    hint: "kamcmd cfg.get pyite record_route shows the switch; kamcmd cfg.seti pyite record_route <value> changes it."
+  - name: "Task 3: alice's BYE goes straight to bob, not through the proxy"
+    node: alice
+    via: sh
+    cmd: '(timeout 6 tcpdump -l -nn -A -i eth1 "udp port 5060 and dst host 10.0.2.12" 2>/dev/null > /tmp/bye.txt &); sleep 1; phone call 1002 >/dev/null; sleep 2; phone hangup >/dev/null; sleep 4; grep -m1 -o "BYE sip:[^ ]*" /tmp/bye.txt || echo "no BYE to 10.0.2.12"'
+    contains: "BYE sip:1002@10.0.2.12"
+    hint: "With Record-Route on, every request in the dialog goes back through 10.0.20.20. Turn it off and call again."
+
+tests:
+  - name: "Who is registered with the proxy?"
+    node: proxy
+    cmd: kamcmd ul.dump
+    description: Kamailio's location table, one AoR per number with the Contact the phone registered.
+  - name: "alice calls bob for 5 seconds"
+    node: alice
+    cmd: sh -c 'phone call 1002; sleep 5; phone hangup'
+    description: A call routed by the proxy, INVITE to BYE.
+  - name: "alice calls the PBX's echo test (600) through the proxy"
+    node: alice
+    cmd: sh -c 'phone call 600; sleep 5; phone hangup'
+    description: The proxy sends 6xx and 7xx numbers to the Asterisk PBX at 10.0.10.10.
+  - name: "What the proxy logged"
+    node: proxy
+    cmd: tail -n 20 /var/log/kamailio.log
+    description: One line per request the proxy routed, from its xlog() call.

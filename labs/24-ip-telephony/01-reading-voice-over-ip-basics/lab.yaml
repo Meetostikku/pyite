@@ -1,0 +1,13 @@
+type: reading
+title: "Voice over IP basics: codecs, packets, delay and quality"
+level: foundation
+duration: 25
+tags: [voip, codecs, g711, g729, opus, packetisation, bandwidth, latency, jitter, mos, e-model]
+summary: How analogue speech becomes IP packets, what G.711, G.729 and Opus trade off, how to count every header byte per call, and how delay, jitter, loss and jitter buffers shape call quality.
+objectives:
+  - Explain how sampling, quantisation and codecs turn speech into a fixed or variable bit stream
+  - Compare G.711, G.729 and Opus across bit rate, audio bandwidth, algorithmic delay and packetisation
+  - Calculate the per-call Layer 3 and Layer 2 bandwidth of a voice stream with every header counted
+  - Explain why one-way delay, jitter and packet loss affect voice differently from bulk TCP transfers
+  - Describe how fixed and adaptive jitter buffers trade extra delay against late-packet loss
+  - Interpret Mean Opinion Score (MOS) and the ITU-T G.107 E-model rating factor R

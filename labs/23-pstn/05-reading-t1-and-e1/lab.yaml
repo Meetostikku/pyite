@@ -1,0 +1,12 @@
+type: reading
+title: "T1 and E1: digital trunks, framing and line coding"
+level: foundation
+duration: 25
+tags: [pstn, t1, ds1, e1, esf, d4, ami, b8zs, hdb3, robbed-bit-signalling, channel-bank, ds3, sonet]
+summary: Learn how T1 (1.544 Mbit/s) and E1 (2.048 Mbit/s) pack 24 or 30 voice channels into 125-microsecond frames, how ESF, AMI/B8ZS and HDB3 keep receivers synchronised, how robbed-bit signalling works, and how channel banks and DS3/SONET scale capacity.
+objectives:
+  - Derive the 1.544 Mbit/s T1 (DS1) rate and 2.048 Mbit/s E1 rate from their 125-microsecond frame layouts
+  - Contrast D4 (Superframe) and Extended Superframe (ESF) framing, including FAS, CRC-6 and FDL
+  - Explain why Alternate Mark Inversion (AMI) fails on long zero runs and how B8ZS and HDB3 preserve clock recovery
+  - Trace robbed-bit signalling on T1 frames 6 and 12 and compare it with E1's dedicated Timeslot 16
+  - Describe how channel banks bridge analogue POTS lines onto T1/E1 and how DS3 and SONET aggregate trunks

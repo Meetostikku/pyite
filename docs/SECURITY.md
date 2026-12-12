@@ -65,6 +65,10 @@ further than it needs to?
   learner can clean up without sudo. Only the learner's own group gets write access.
 - **Nightly builds** (GitHub pre-release "Nightly build") are published only from a commit whose CI
   passed. They have not had the full lab test run or review that a tagged release gets.
+- **Container DNS** (2026-12-11): `install.sh` runs a small forwarder (`scripts/dns-ipv4.py`, service
+  `pyite-dns`) on the Docker bridge address, `172.17.0.1:53`, and points Docker at it. It answers IPv6
+  address lookups with "no address" and passes the rest to the VM's own resolver. It listens only on the
+  bridge, so only the VM and its containers can reach it.
 - **Error responses** no longer include Python tracebacks: the UI logs them in the VM and sends the
   browser a short message.
 

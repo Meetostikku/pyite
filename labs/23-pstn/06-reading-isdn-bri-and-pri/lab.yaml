@@ -1,0 +1,12 @@
+type: reading
+title: "ISDN BRI and PRI: end-to-end digital access and Q.931"
+level: foundation
+duration: 25
+tags: [pstn, isdn, bri, pri, q921, lapd, q931, q850, pbx, did]
+summary: Learn how Integrated Services Digital Network (ISDN) brought clear 64 kbit/s B channels and an out-of-band D signalling channel to homes and businesses, how BRI and PRI differ, and how Q.921, Q.931 and Q.850 control calls.
+objectives:
+  - Explain why ISDN introduced out-of-band D-channel signalling and clear 64 kbit/s B channels
+  - Compare ISDN Basic Rate Interface (BRI 2B+D) and Primary Rate Interface (PRI 23B+D and 30B+D)
+  - Identify the R, S/T and U reference points and the role of NT1 and Terminal Adapters
+  - Trace Q.921 (LAPD) Layer 2 framing and a full Q.931 Layer 3 call setup and teardown ladder
+  - Interpret common ITU-T Q.850 cause codes (1, 16, 17, 34) and explain why PRI became the classic PBX trunk

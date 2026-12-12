@@ -1,0 +1,100 @@
+title: "A SIP trunk between two PBXs"
+level: intermediate
+duration: 60
+tags: [voip, sip, trunk, asterisk, dial-plan, numbering, b2bua, digest-auth, pjsua]
+summary: Join two offices' phone systems. Each Asterisk PBX gets a SIP trunk to the other and a dial plan that sends the other office's numbers across it; then the trunk learns to ask for a password.
+objectives:
+  - Explain what a SIP trunk is and how a PBX decides which calls go over it
+  - Write a dial-plan route for another office's number range
+  - Follow one call through two back-to-back user agents and count its dialogs
+  - Compare trusting a trunk by source address with digest authentication
+
+topology:
+  nodes:
+    alice: {kind: host, image: "pyite/voip:latest", config: alice.sh, label: "alice · 1001 · office A", pos: [80, 120]}
+    pbx-a: {kind: host, image: "pyite/voip:latest", config: pbx-a.sh, label: "pbx-a · Asterisk · 10.0.10.10", pos: [80, 320]}
+    r1: {kind: frr, config: r1.conf, label: "r1 · router", pos: [320, 220]}
+    pbx-b: {kind: host, image: "pyite/voip:latest", config: pbx-b.sh, label: "pbx-b · Asterisk · 10.0.20.10", pos: [560, 320]}
+    bob: {kind: host, image: "pyite/voip:latest", config: bob.sh, label: "bob · 2001 · office B", pos: [560, 120]}
+  links:
+    - pbx-a:eth1 -- r1:eth1
+    - alice:eth1 -- r1:eth2
+    - pbx-b:eth1 -- r1:eth3
+    - bob:eth1 -- r1:eth4
+
+ipam:
+  - prefix: 10.0.10.0/24
+    use: lan
+    description: office A servers
+    hosts:
+      - {ip: 10.0.10.1, node: r1, iface: eth1}
+      - {ip: 10.0.10.10, node: pbx-a, iface: eth1}
+  - prefix: 10.0.1.0/24
+    use: lan
+    description: office A phones
+    hosts:
+      - {ip: 10.0.1.1, node: r1, iface: eth2}
+      - {ip: 10.0.1.11, node: alice, iface: eth1}
+  - prefix: 10.0.20.0/24
+    use: lan
+    description: office B servers
+    hosts:
+      - {ip: 10.0.20.1, node: r1, iface: eth3}
+      - {ip: 10.0.20.10, node: pbx-b, iface: eth1}
+  - prefix: 10.0.2.0/24
+    use: lan
+    description: office B phones
+    hosts:
+      - {ip: 10.0.2.1, node: r1, iface: eth4}
+      - {ip: 10.0.2.12, node: bob, iface: eth1}
+
+checks:
+  - name: "Baseline: each phone is registered with its own office's PBX"
+    node: pbx-a
+    via: sh
+    cmd: asterisk -rx "pjsip show contacts" 2>/dev/null
+    regex: 'Contact:\s+1001/sip:1001@10\.0\.1\.11'
+    wait: 20
+    hint: The phones register a few seconds after the lab starts. On a phone, run `phone status`, or `phone register` to try again.
+  - name: "Task 1: you counted the Call-IDs of one call from alice to bob"
+    node: alice
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/call-ids 2>/dev/null)" = 3 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Capture on all three links (alice's, the trunk between the PBXs, bob's) and compare the Call-ID headers of the INVITEs."
+  - name: "Task 2: bob can call alice (1001) across the trunk"
+    node: bob
+    via: sh
+    cmd: 'phone call 1001 >/dev/null; sleep 3; phone status | grep -m1 -o CONFIRMED || echo "not answered"; phone hangup >/dev/null'
+    contains: CONFIRMED
+    hint: "Office B's dial plan has no route for 1XXX numbers. Compare the [office] context in /etc/asterisk/extensions.conf on pbx-a and pbx-b."
+  - name: "Task 3: office B asks the trunk for a password"
+    node: pbx-b
+    via: sh
+    cmd: 'asterisk -rx "pjsip show endpoint office-a" 2>/dev/null | grep -E "^ auth  "'
+    regex: 'auth\s+:\s+\S+'
+    hint: "Give the office-a endpoint on pbx-b an auth= section, then: asterisk -rx \"module reload res_pjsip.so\"."
+  - name: "Task 3: office A answers the challenge, and a call to 2001 still connects"
+    node: pbx-a
+    via: sh
+    cmd: 'asterisk -rx "pjsip show endpoint office-b" 2>/dev/null | grep -qE "^ outbound_auth +: +[^ ]" || { echo "no outbound_auth on office-b"; exit 0; }; asterisk -rx "channel originate PJSIP/2001@office-b application Wait 4" >/dev/null; sleep 2; asterisk -rx "core show channels concise" | grep -q "!Up!Wait!" && echo "trunk call up" || echo "trunk call failed"; sleep 3'
+    contains: trunk call up
+    hint: "pbx-a must answer office B's challenge: give its office-b endpoint an outbound_auth= with the same username and password as office B expects, then reload res_pjsip."
+
+tests:
+  - name: "Who is registered at office A?"
+    node: pbx-a
+    cmd: asterisk -rx "pjsip show contacts"
+    description: alice's binding, and the trunk's fixed contact for office B.
+  - name: "alice calls bob (2001) for 5 seconds"
+    node: alice
+    cmd: sh -c 'phone call 2001; sleep 5; phone hangup'
+    description: A call from office A to office B over the trunk.
+  - name: "bob calls alice (1001) for 5 seconds"
+    node: bob
+    cmd: sh -c 'phone call 1001; sleep 5; phone hangup'
+    description: A call from office B to office A over the trunk.
+  - name: "The trunk endpoint on pbx-b"
+    node: pbx-b
+    cmd: asterisk -rx "pjsip show endpoint office-a"
+    description: How pbx-b identifies the other PBX (by source address), and its auth settings.

@@ -1,0 +1,97 @@
+title: "SIP registration and a first call"
+level: foundation
+duration: 60
+tags: [voip, sip, register, digest-auth, invite, sdp, rtp, g711, asterisk, pjsua, sngrep, direct-media]
+summary: Two phones register with an Asterisk PBX, then alice calls bob. Watch the digest challenge, the INVITE dialog and its SDP offer and answer, and find out which path the voice really takes.
+objectives:
+  - Follow a SIP REGISTER through its 401 digest challenge and explain what the PBX stores
+  - Trace a call from INVITE to BYE and match each message to what the phones do
+  - Read the SDP offer and answer and predict the RTP addresses and ports from them
+  - Explain why the voice flows through the PBX here, and what changes when it doesn't
+
+topology:
+  nodes:
+    alice: {kind: host, image: "pyite/voip:latest", config: alice.sh, label: "alice · 1001 · 10.0.1.11", pos: [80, 120]}
+    bob: {kind: host, image: "pyite/voip:latest", config: bob.sh, label: "bob · 1002 · 10.0.2.12", pos: [80, 320]}
+    r1: {kind: frr, config: r1.conf, label: "r1 · router", pos: [320, 220]}
+    pbx: {kind: host, image: "pyite/voip:latest", config: pbx.sh, label: "pbx · Asterisk · 10.0.10.10", pos: [560, 220]}
+  links:
+    - pbx:eth1 -- r1:eth1
+    - alice:eth1 -- r1:eth2
+    - bob:eth1 -- r1:eth3
+
+ipam:
+  - prefix: 10.0.10.0/24
+    use: lan
+    description: servers (the PBX)
+    hosts:
+      - {ip: 10.0.10.1, node: r1, iface: eth1}
+      - {ip: 10.0.10.10, node: pbx, iface: eth1}
+  - prefix: 10.0.1.0/24
+    use: lan
+    description: alice's LAN
+    hosts:
+      - {ip: 10.0.1.1, node: r1, iface: eth2}
+      - {ip: 10.0.1.11, node: alice, iface: eth1}
+  - prefix: 10.0.2.0/24
+    use: lan
+    description: bob's LAN
+    hosts:
+      - {ip: 10.0.2.1, node: r1, iface: eth3}
+      - {ip: 10.0.2.12, node: bob, iface: eth1}
+
+checks:
+  - name: "Baseline: both phones are registered with the PBX"
+    node: pbx
+    via: sh
+    cmd: asterisk -rx "pjsip show contacts" 2>/dev/null
+    regex: '1001/sip:1001@10\.0\.1\.11(.|\n)*1002/sip:1002@10\.0\.2\.12' 
+    wait: 20
+    hint: The phones register a few seconds after the lab starts. On a phone, run `phone status`, or `phone register` to try again.
+  - name: "Task 1: you found the realm in the PBX's digest challenge"
+    node: alice
+    via: sh
+    cmd: '[ "$(tr -d " \n\"" < /root/answers/realm 2>/dev/null)" = asterisk ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Capture on alice's link with the SIP preset, run `phone register` on alice, and open the 401 Unauthorized. The realm is in its WWW-Authenticate header."
+  - name: "Task 2: you found the UDP length of one voice packet"
+    node: alice
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/rtp-udp-length 2>/dev/null)" = 180 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Call bob (`phone call 1002`), capture on alice's link and open one RTP packet. Write the Length field of its UDP header: header plus everything after it."
+  - name: "Task 3: the PBX lets the phones send their voice to each other directly"
+    node: pbx
+    via: sh
+    cmd: asterisk -rx "pjsip show endpoint 1001" 2>/dev/null | grep -E "^ direct_media +:"; asterisk -rx "pjsip show endpoint 1002" 2>/dev/null | grep -E "^ direct_media +:"
+    contains: "direct_media                       : true"
+    not_contains: "direct_media                       : false"
+    hint: Set direct_media=yes for both phones in /etc/asterisk/pjsip.conf, then run `asterisk -rx "module reload res_pjsip.so"`.
+  - name: "Task 3: during a call, bob's voice reaches alice without passing the PBX"
+    node: alice
+    via: sh
+    cmd: 'phone call 1002 >/dev/null; sleep 3; timeout 3 tcpdump -l -c 5 -nn -i eth1 udp and src host 10.0.2.12 2>/dev/null | head -1; phone hangup >/dev/null'
+    contains: "IP 10.0.2.12."
+    hint: With direct media on, the PBX re-INVITEs both phones after the answer so their RTP goes straight to each other. Check both endpoints have direct_media=yes and that you reloaded PJSIP.
+
+tests:
+  - name: "Who is registered?"
+    node: pbx
+    cmd: asterisk -rx "pjsip show contacts"
+    description: The PBX's list of registered phones (its location service), one Contact per phone.
+  - name: "alice registers again"
+    node: alice
+    cmd: phone register
+    description: A fresh REGISTER from alice, its 401 challenge and the authenticated retry.
+  - name: "alice calls bob for 5 seconds"
+    node: alice
+    cmd: sh -c 'phone call 1002; sleep 5; phone hangup'
+    description: A whole call, INVITE to BYE, with five seconds of RTP in both directions.
+  - name: "alice calls the echo test (600)"
+    node: alice
+    cmd: sh -c 'phone call 600; sleep 5; phone hangup'
+    description: The PBX answers and sends alice's own audio straight back.
+  - name: "Which bridge is the PBX using?"
+    node: pbx
+    cmd: sh -c 'asterisk -rx "bridge show all"; asterisk -rx "core show channels"'
+    description: The PBX's bridges and channels; run it while a call is up.

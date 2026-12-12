@@ -1,0 +1,12 @@
+type: reading
+title: "SIP security: TLS, SRTP, toll fraud, scanning, hijack and STIR/SHAKEN"
+level: intermediate
+duration: 30
+tags: [sip-security, tls, srtp, sdes, dtls-srtp, toll-fraud, scanning, hijack, stir-shaken, rfc3711, rfc4568, rfc8224]
+summary: How to encrypt SIP signalling (TLS) and media (SRTP via SDES or DTLS-SRTP), why Digest auth fails over UDP, how SIP scanning, registration hijack and toll fraud work, and how STIR/SHAKEN authenticates caller ID across carriers.
+objectives:
+  - Explain what SIP over TLS (port 5061) protects and why it is hop-by-hop rather than end-to-end
+  - Compare SDES (RFC 4568) and DTLS-SRTP (RFC 5763/5764) for exchanging Secure RTP (SRTP) keys
+  - Explain why MD5 Digest authentication over cleartext UDP is vulnerable to offline cracking
+  - Trace a SIP scanning sweep, a registration hijack and a toll-fraud attack, and name the controls that stop each
+  - Outline how STIR/SHAKEN (PASSporT and Attestation levels A, B and C) authenticates caller ID across untrusted carriers

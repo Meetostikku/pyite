@@ -1,0 +1,12 @@
+type: reading
+title: "A history of telephony: from copper pairs to packets"
+level: foundation
+duration: 25
+tags: [pstn, telephony, history, switchboard, strowger, crossbar, ess, t1, dtmf, ss7, isdn, voip]
+summary: Trace how the public switched telephone network evolved from Bell's 1876 patent and manual switchboards through Strowger, crossbar, stored-program electronic switching, T1, Touch-Tone, SS7, ISDN, cellular and the first Voice over IP.
+objectives:
+  - Explain why telephone networks moved from point-to-point wires to central exchanges and automatic switches
+  - Compare manual switchboards, Strowger step-by-step switching, crossbar common control and stored-program electronic switching
+  - Describe how loading coils, digital T1 trunks and Touch-Tone solved distance, capacity and speed bottlenecks
+  - Explain why separating signalling from the voice path (CCIS and SS7) transformed network routing and security
+  - Connect the historical milestones of the telephone network to modern Voice over IP and Session Initiation Protocol (SIP)

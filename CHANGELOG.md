@@ -9,6 +9,18 @@ the workbooks and the UI can still change between releases.
 
 ### Added
 
+- **Telephony:** 17 reading lessons on the phone network (23-pstn) and IP telephony (24-ip-telephony),
+  and the first telephony hands-on lab, "SIP registration and a first call": two phones register with an
+  Asterisk PBX, then a call is followed from INVITE to BYE, its SDP and RTP, with direct media on and off.
+  A new lab image, `pyite/voip` (Asterisk, Kamailio, SIPp, sngrep, pjsua), and SIP and Voice capture
+  presets.
+- **Telephony labs:** "Voice quality: RTCP, loss, jitter and packet size" (netem on the path, RTCP
+  reports, fraction lost, interarrival jitter, ptime 20 vs 40) and "A SIP proxy: Kamailio between the
+  phones" (registrar, Via and Max-Forwards, Record-Route on and off, handing numbers to the PBX), and
+  "A SIP trunk between two PBXs" (dial-plan routes per office, three dialogs for one call, digest
+  authentication on the trunk).
+- **Labs menu:** subjects (Networking, Cybersecurity, Telephony) fold; only the open lab's subject starts
+  expanded.
 - **Nightly builds:** a rolling GitHub pre-release, "Nightly build", refreshed each night from the newest
   version whose tests passed. Tagged releases stay the tested ones.
 - **Lab start-up:** starting a series at a later step waits for LDP before applying the earlier steps'

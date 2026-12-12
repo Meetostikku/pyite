@@ -14,3 +14,5 @@ areas:
     title: Infrastructure        # Linux and the systems under the network (no modules yet)
   - id: automation
     title: Automation            # Ansible, Terraform and friends (no modules yet)
+  - id: voip
+    title: Telephony

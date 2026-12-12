@@ -508,7 +508,7 @@ stage:
   nodes:                                 # name: [x, y], or {at: [x, y], label, kind}
     r1: [40, 130]                        # x and y in 0-1000; the drawing is fitted to the column
     r2: {at: [250, 30], label: north}    # label: one short line beside the node (24 characters)
-    r3: {at: [250, 230], kind: router}   # kind: router (default, a circle), switch, host
+    r3: {at: [250, 230], kind: router}   # kind: router (default, a circle), switch, host, or an icon kind (below)
     r4: [460, 130]
   links:                                 # "a-b", {a-b: label}, or {a, b, label, a_if, b_if}
     - r1-r2
@@ -527,6 +527,26 @@ simulate:
     ports: {r4:eth1: null, r2:r1: ok}    # null removes a chip; r2:r1 is r2's end of the r1–r2 link
 ```
 
+* **Icon nodes** (user, 2026-12-10: a reading can model whatever conveys the point, not only networks).
+  An icon node is drawn as a rounded tile with a line drawing, its name and label beside or under it.
+  Two ways to get one:
+  * `kind:` one of the built-in icons: `phone`, `rotary` (an old desk phone), `operator` (a person
+    with a headset), `switchboard`, `exchange` (a central office building), `pbx`, `gateway`, `server`,
+    `cloud`, `mux` (a multiplexer or channel bank). The tile's border takes the kind's family colour.
+  * `icon:` on any node: a built-in icon name, **your own SVG path data** on a 24 × 24 grid (starts
+    with `M`, path commands and numbers only, at most 2000 characters; drawn as a 1.6-wide line, no
+    fill), or **one or two symbol characters** (an emoji such as `☎` or `📠`; no letters or digits).
+    `icon:` wins over `kind:`'s own drawing.
+
+  ```yaml
+  nodes:
+    caller: {at: [40, 60], kind: rotary, label: caller}
+    coil:   {at: [220, 60], icon: "M3 12c1.5-5 3 5 4.5 0s3 5 4.5 0 3 5 4.5 0 3 5 4.5 0", label: loading coil}
+    fax:    {at: [400, 60], icon: "📠"}
+  ```
+
+  Use an icon when a router circle would mislead (a telephone, a person, a building, a server);
+  keep `router`, `switch` and `host` for network devices.
 * **Link ends** on a stage are named `<node>:<peer>` (`r2:r1` is r2's end of the r1–r2 link), or
   `<node>:<interface>` when the link gives `a_if`/`b_if` (then only that name). One link per pair of
   nodes.

@@ -219,3 +219,40 @@ def test_a_frame_label_is_planned_once_for_a_hop_past_a_host():
       return {{spots: pl.spots, clear: pl.clear, mid: P.planAt(pl, 0.5)}}; }})()""")
     assert len(r["spots"]) == 1 and r["spots"][0]["dy"] < 0          # one spot, above the dot, for the whole hop
     assert all(r["clear"]) and r["mid"]["o"] == r["spots"][0]
+
+
+# ---- icon kinds and custom icons (user, Dec 10: telephony readings model whatever conveys the point)
+ICON_STAGES_OK = [
+    {"nodes": {"a": {"at": [0, 0], "kind": "phone"}, "b": {"at": [200, 0], "kind": "exchange"}}, "links": ["a-b"]},
+    {"nodes": {"a": {"at": [0, 0], "icon": "switchboard"}, "b": {"at": [200, 0], "icon": "☎"}}, "links": ["a-b"]},
+    {"nodes": {"coil": {"at": [0, 0], "icon": "M4 12c2-6 4 6 6 0s4 6 6 0 4 6 4 0"}, "b": [200, 0]}, "links": ["coil-b"]},
+]
+ICON_STAGES_BAD = [
+    ({"nodes": {"a": {"at": [0, 0], "icon": "toaster"}}}, "icon must be"),
+    ({"nodes": {"a": {"at": [0, 0], "icon": "M0 0<script>"}}}, "icon must be"),
+    ({"nodes": {"a": {"at": [0, 0], "icon": "M" + "1 " * 1200}}}, "icon must be"),
+    ({"nodes": {"a": {"at": [0, 0], "icon": "x1"}}}, "icon must be"),
+]
+
+
+@pytest.mark.parametrize("stage", ICON_STAGES_OK)
+def test_icon_stages_pass_in_python_and_js(stage):
+    assert core.stage_graph(stage)[0] == []
+    assert run_stage(f"S.parse({json.dumps(stage)}).errors") == []
+
+
+@pytest.mark.parametrize("stage, want", ICON_STAGES_BAD)
+def test_bad_icons_fail_in_python_and_js(stage, want):
+    assert any(want in e for e in core.stage_graph(stage)[0])
+    assert any(want in e for e in run_stage(f"S.parse({json.dumps(stage)}).errors"))
+
+
+def test_icon_kind_lists_match():
+    assert run_stage("S.KINDS") == list(core.STAGE_KINDS)
+
+
+def test_icon_nodes_are_tiles_with_the_name_outside():
+    r = run_stage('(() => { const n = {id: "co", kind: "exchange", label: "", x: 0, y: 0};'
+                  ' const g = {id: "x", kind: "router", icon: "☎", label: "", x: 0, y: 0};'
+                  ' return [S.idInside(n), S.boxW(n), S.isIcon(g), S.iconFor(g), S.iconFor(n).path.length > 0] })()')
+    assert r == [False, 36, True, {"glyph": "☎"}, True]

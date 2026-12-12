@@ -118,3 +118,22 @@ test("the Lab versions note can be hidden", async ({ page, request }) => {
   await note.locator("button.vx").click();
   await expect(page.locator(".md .vnote")).toHaveCount(0);
 });
+
+test("subjects in the Labs drawer fold, and only the first starts open on Home", async ({ page }) => {
+  await homeLoaded(page);
+  await page.locator("#btnLabs").click();
+  const subjects = page.locator("#navlist .darea.fold");
+  if (await subjects.count() < 2) test.skip(true, "one subject only: no subject headings");
+  await expect(subjects.first()).toHaveAttribute("aria-expanded", "true");
+  await expect(subjects.nth(1)).toHaveAttribute("aria-expanded", "false");
+  const before = await page.locator("#navlist .dmod").count();
+  await subjects.first().click();
+  await expect(page.locator("#navlist .darea.fold").first()).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("#navlist .dmod")).toHaveCount(0);
+  await page.locator("#navlist .darea.fold").nth(1).click();
+  await expect(page.locator("#navlist .darea.fold").nth(1)).toHaveAttribute("aria-expanded", "true");
+  expect(await page.locator("#navlist .dmod").count()).toBeGreaterThan(0);
+  expect(before).toBeGreaterThan(0);
+  await page.locator("#navq").fill("electing the root");   // a filter opens every subject
+  await expect(page.locator(`#navlist a[data-id="${STP}"]`)).toBeVisible();
+});

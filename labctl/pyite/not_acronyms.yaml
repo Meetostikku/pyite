@@ -10,10 +10,13 @@
 words:
   # product and organisation names
   [FRR, NSD, BIND, SRL, SR, ID, IT, PC, OK, IETF, IANA, TODO, IOS-XE, IOS-XR, NEXT, REPLACE, PYITE, IEC, NVIDIA,
+   AT,  # AT&T: the lint splits the name at the &
    # plain English in capitals (RFC 2119 keywords, emphasis)
    AND, OR, NOT, BOTH, ONLY, MUST, SHOULD, MAY, ALL, NO, NONE, ANY, YES, THE, NEVER,
    # protocol keywords: HTTP methods, HTTP/2 frame types, gNMI subscription modes, FRR's WORD placeholder
-   GET, POST, PUT, PATCH, DELETE, DATA, HEADERS, ONCE, POLL, SAMPLE, STREAM, WORD]
+   GET, POST, PUT, PATCH, DELETE, DATA, HEADERS, ONCE, POLL, SAMPLE, STREAM, WORD,
+   # SIP request methods (RFC 3261 §7.1 and extensions)
+   INVITE, BYE, REGISTER, CANCEL, OPTIONS, PRACK, REFER, NOTIFY, SUBSCRIBE]
 
 fields:
   [IS, II, LS,
