@@ -1,6 +1,9 @@
 # PYITE security notes
 
-Audit of 2026-11-23. PYITE is a single-user lab tool: the VM, its containers and the web UI all
+How to report a problem, and which versions get fixes: [SECURITY.md](../SECURITY.md).
+
+Audit of 2026-11-23, updated 2026-12-11 for Linux and Windows hosts, nightly builds and
+changes since (see "Since the audit"). PYITE is a single-user lab tool: the VM, its containers and the web UI all
 belong to the learner on their own machine. The audit asks two questions. Can something *outside*
 that trust boundary (a web page, a lab file, a download) get in? And does anything inside it reach
 further than it needs to?
@@ -46,6 +49,25 @@ further than it needs to?
 - A hosted, multi-user PYITE would need a different model: sign-in, per-user lab isolation, and a
   server that is not root. See "User accounts" in the roadmap.
 
+## Since the audit (2026-12-11)
+
+- **Linux hosts** use the same Lima VM and the same mounts as the Mac: the project read-only at
+  `/pyite`, with only `labs/`, `packs/`, `reviews/` and `.run/` writable. Lima mounts them with 9p
+  instead of virtiofs (`vm/up.sh`). The ports forwarded are the same three, on `127.0.0.1`.
+- **Windows hosts** (experimental) run the VM with Multipass on Windows' own hypervisor (`vm/up.ps1`).
+  There is no shared folder at all: the VM gets its own `git clone` of the project, so nothing in the
+  VM can write to the Windows computer's files. The UI runs as a service with `labctl ui --host
+  0.0.0.0` inside the VM and is reached at `http://<vm>.mshome.net:8080`. Multipass puts the VM on
+  Windows' internal network switch, which only that computer can reach; the UI still refuses any
+  `Host` other than that name (`PYITE_UI_HOSTS`), so DNS rebinding stays blocked.
+- **Files under `.run`.** labctl runs as root through sudo. Since 2026-12-11 it makes `.run` and the
+  folders in it group-owned by the learner and group-writable (umask 002, setgid folders), so a
+  learner can clean up without sudo. Only the learner's own group gets write access.
+- **Nightly builds** (GitHub pre-release "Nightly build") are published only from a commit whose CI
+  passed. They have not had the full lab test run or review that a tagged release gets.
+- **Error responses** no longer include Python tracebacks: the UI logs them in the VM and sends the
+  browser a short message.
+
 ## Fixed in this audit
 
 | Issue | Risk | Fix |
@@ -78,8 +100,6 @@ further than it needs to?
 - **The UI server runs as root.** This is needed for containerlab and `nsenter`. It could be split
   into a small root helper and an unprivileged web server. That's worth doing only for a hosted,
   multi-user PYITE.
-- **Error responses include Python tracebacks.** They help debugging. They're harmless while the
-  UI is local-only, but drop them for a hosted version.
 - **Passwordless sudo in the VM.** Lima's cloud-init adds `/etc/sudoers.d/90-cloud-init-users`.
   PYITE doesn't need it after install, because `labctl ui` is started with `sudo`. Remove it if
   you want a password prompt for root in the VM.

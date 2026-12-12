@@ -124,8 +124,8 @@ For a UI change, add a screenshot. For a code change, add or update a unit test 
 ## Security problems
 
 Don't open a public issue for a security problem in the platform. Report it privately through the
-repository's **Security** tab ("Report a vulnerability"). [docs/SECURITY.md](docs/SECURITY.md)
-describes the security model.
+repository's **Security** tab ("Report a vulnerability"); [SECURITY.md](SECURITY.md) has the policy
+and [docs/SECURITY.md](docs/SECURITY.md) describes the security model.
 
 ## Sign your commits (DCO)
 
