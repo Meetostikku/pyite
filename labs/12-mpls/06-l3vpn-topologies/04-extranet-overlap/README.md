@@ -138,7 +138,7 @@ sros:
 show ip route vrf cust-b
 ```
 
-On `pe3`, `vrf shared` now cleanly holds all three non-overlapping subscriber subnets, each with its tenant Virtual Private Network (VPN) label: in the run shown here, `corp` uses `145` and `cust-b` uses `144` on each PE, because `cust-b` was set up first, in `mpls-l3vpn-topologies-overlapping-prefixes`. Label numbers depend on the order the routers' daemons asked for label blocks, so yours may differ (the comments on the right are added):
+On `pe3`, `vrf shared` now cleanly holds all three non-overlapping subscriber subnets, each with its tenant Virtual Private Network (VPN) label: in the run shown here, walked step by step from the first lab of the series, `corp` uses `145` and `cust-b` uses `144` on each PE. When we started the lab directly at this step (`labctl start mpls-l3vpn-topologies-extranet-overlap`), every run had them the other way round: `corp` `144`, `cust-b` `145`. Label numbers depend on the order the routers' daemons asked for label blocks, so yours may differ (the comments on the right are added):
 
 ```text
 IPv4 unicast VRF shared:
@@ -241,7 +241,8 @@ Paths: (2 available, best #1, vrf shared)
 and `10.255.0.1:100:...`. Imported into `shared`, the RD is gone and both are plain
 `192.168.1.0/24`: two paths to one destination. They are equal on everything BGP compares, same
 next hop `pe1`, same metric, so they even count as `multipath`, and `show ip route vrf shared
-192.168.1.0/24` lists both labels, `144` (`cust-b`) and `145` (`corp`). Nothing in a reply from
+192.168.1.0/24` lists both labels: `144` (`cust-b`) and `145` (`corp`) in the run shown, the other
+way round if you started the lab at this step. Nothing in a reply from
 `srv` to `192.168.1.10` says which tenant it is for. In our run `h1` (`corp`) kept getting answers
 and `h3`'s pings were lost without an error: the replies went to the other `192.168.1.10`. Which
 tenant wins can change with the run; that one of them loses doesn't.

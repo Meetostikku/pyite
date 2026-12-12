@@ -105,6 +105,7 @@ The tables below list each component with its version and licence.
 | HAProxy 2.8 (Alpine package, in `pyite/host`; platform-cloud-vpc, 2026-12-06): the layer 7 load balancer with active health checks | GPL-2.0-or-later (LGPL-2.1 for its headers) | `images/host/Dockerfile` |
 | strongSwan 5.9 (Alpine package, in `pyite/frr`; also platform-cloud-connect, 2026-12-06): charon IKEv2 daemon and swanctl for the site-to-site VPN | GPL-2.0-or-later | `images/frr/Dockerfile` |
 | wireguard-tools 1.0.20210914 (`wg` only, Alpine package `wireguard-tools-wg`, in `pyite/frr`; 21-wan-vpn, which also uses strongSwan above for IPsec and DMVPN-style labs, 2026-12-06): configures the kernel's WireGuard interfaces | GPL-2.0 | `images/frr/Dockerfile` |
+| iptables 1.8.10 and ip6tables (Alpine packages, nf_tables backend, in `pyite/frr`; fault drills that drop packets by rule, 2026-12-11) | GPL-2.0-or-later | `images/frr/Dockerfile` |
 | Nokia SR Linux (`ghcr.io/nokia/srlinux` 25.10.1) | **proprietary, free to use** (Nokia licence) | pulled from Nokia's registry |
 
 ## Nokia SR Linux: terms of use (checked 2026-11-24)

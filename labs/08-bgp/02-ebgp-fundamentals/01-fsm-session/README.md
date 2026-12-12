@@ -181,7 +181,7 @@ junos:
   cmd: |
     show bgp summary
     show bgp neighbor 10.0.12.1
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
 You should see `10.0.12.1` in `established` with `[0/0/0]` under `[Rx/Active/Tx]` and capabilities `[ ROUTE_REFRESH, 4-OCTET_ASN, MP_BGP, GRACEFUL_RESTART ]`:

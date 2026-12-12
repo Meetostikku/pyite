@@ -113,20 +113,20 @@ For `r3` (`10.255.0.3/32`), `r1` pushes three labels: **`16005`** (Node-SID of P
 On the wire the repair is three 4-byte label stack entries in front of the IPv4 header, one fewer after every hop. The values are from the sample output in Task 1 (`16005/15001/16003`). Only the bottom entry has the Bottom of Stack bit (S) set; the packet behind it is IPv4.
 
 ```figure
-type: stack
+type: labels
 title: A repaired packet for r3 after r1–r2 fails, hop by hop round the south of the ring
 note: "Label stack entries from RFC 3032 §2.1; labels from the sample show isis route backup output."
-layers:
-  - {name: Ethernet, bytes: 14}
-  - {name: Top label, bytes: 4, about: "Node-SID of the P-node r5"}
-  - {name: Middle label, bytes: 4, about: "r5's Adj-SID for its link to r4"}
-  - {name: Bottom label, bytes: 4, about: "Node-SID of the destination r3"}
-  - {name: IPv4, bytes: 20}
+payload: IPv4
 hops:
-  - {at: "r1 → r6", values: {Top label: "16005", Middle label: "15001", Bottom label: "16003, S=1", IPv4: "dst 10.255.0.3"}}
-  - {at: "r6 → r5", values: {Middle label: "15001", Bottom label: "16003, S=1", IPv4: "dst 10.255.0.3"}, drop: [Top label]}
-  - {at: "r5 → r4", values: {Bottom label: "16003, S=1", IPv4: "dst 10.255.0.3"}, drop: [Top label, Middle label]}
-  - {at: "r4 → r3", values: {IPv4: "dst 10.255.0.3"}, drop: [Top label, Middle label, Bottom label]}
+  - at: "r1 → r6"
+    payload: "dst 10.255.0.3"
+    labels:
+      - {label: 16005, about: "Node-SID of the P-node r5"}
+      - {label: 15001, about: "r5's Adj-SID for its link to r4"}
+      - {label: 16003, about: "Node-SID of the destination r3"}
+  - {at: "r6 → r5", labels: [15001, 16003], payload: "dst 10.255.0.3"}
+  - {at: "r5 → r4", labels: [16003], payload: "dst 10.255.0.3"}
+  - {at: "r4 → r3", labels: [], payload: "dst 10.255.0.3"}
 ```
 
 The repaired packet is 12 bytes longer than the IPv4 packet it carries, and 8 bytes longer than on the normal path, where `r1` pushes only `16003`. Every link on the repair path must carry that. The Linux kernel checks the outgoing interface's Maximum Transmission Unit (MTU) against the packet plus the labels it pushes and drops a packet that doesn't fit (`mpls_xmit()` in `net/mpls/mpls_iptunnel.c`), so an MTU gap shows up only while the repair is in use.

@@ -121,6 +121,7 @@ checks:
     hint: Compare every router's SR-Capabilities row in `show isis segment-routing node` on r1 against the design table.
 
   - name: "Ticket 1: h1 reaches Bulk service h2 (192.168.2.10) across the north plane"
+    wait: 45   # FRR IS-IS routes settle after the fix; measured 25 s here
     node: h1
     via: sh
     cmd: ping -c3 -W1 192.168.2.10

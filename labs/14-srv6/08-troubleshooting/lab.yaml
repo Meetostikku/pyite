@@ -128,6 +128,7 @@ ipam:
 
 checks:
   - name: "Ticket 1: h1 reaches h2 (2001:db8:2::10) across the south SRv6 path"
+    wait: 60   # FRR IS-IS routes settle after the fix; measured 42 s here
     node: h1
     via: sh
     cmd: "ping -6 -c3 -W1 2001:db8:2::10 && traceroute -6 -n -I -m 6 -q1 -w1 2001:db8:2::10"
@@ -135,6 +136,7 @@ checks:
     hint: "Capture hop by hop along h1 → r1 → r3 → r4 → h2, then compare the node where packets stop with the design: `show isis segment-routing srv6 node`, `show ipv6 route isis` and `ip -6 route show`."
 
   - name: "Ticket 2: app1 reaches app2 over IPv4 (192.168.2.10) across the IPv6-only core"
+    wait: 60   # FRR IS-IS routes settle after the fix; measured 42 s here
     node: app1
     via: sh
     cmd: "ping -c3 -W1 192.168.2.10"
@@ -142,6 +144,7 @@ checks:
     hint: "Follow an ICMP echo request from app1 across h1, r3, and h2 using `nf-srv6 show` and `tcpdump`."
 
   - name: "Ticket 3: app1 reaches app2 with full-size 1500-byte IPv4 packets (DF set)"
+    wait: 60   # FRR IS-IS routes settle after the fix; measured 42 s here
     node: app1
     via: sh
     cmd: "ping -M do -s 1472 -c3 -W1 192.168.2.10"

@@ -156,7 +156,7 @@ junos:
   cmd: |
     set class-of-service drop-profiles ECN-PROFILE interpolate fill-level [ 10 30 ]
     set class-of-service drop-profiles ECN-PROFILE interpolate drop-probability [ 0 10 ]
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cos/topics/ref/statement/drop-profiles-edit-cos.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/drop-profiles-edit-cos.html
 ```
 
 Re-run **Ping during load: gpu1 → gpu3** in **Tests**.
@@ -591,4 +591,4 @@ labctl check ai-congestion-ecn
 - [tc-red(8)](https://man7.org/linux/man-pages/man8/tc-red.8.html): `min`, `max`, `probability`, `limit`, `burst` guideline, `avpkt`, `bandwidth`, `ecn`, `harddrop` (Part 2)
 - [Cisco IOS QoS Command Reference, Q–R](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/qos/command/qos-cr-book/qos-q1.html), [S–Z](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/qos/command/qos-cr-book/qos-s1.html): `random-detect ecn`, `show policy-map interface` (Parts 1–2)
 - [Arista EOS QoS User Manual](https://www.arista.com/en/um-eos/eos-qos): `random-detect ecn` thresholds (Part 2)
-- [Juniper Junos CoS drop-profiles](https://www.juniper.net/documentation/us/en/software/junos/cos/topics/ref/statement/drop-profiles-edit-cos.html): RED fill-level and probability profiles (Part 1)
+- [Juniper Junos CoS drop-profiles](https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/drop-profiles-edit-cos.html): RED fill-level and probability profiles (Part 1)

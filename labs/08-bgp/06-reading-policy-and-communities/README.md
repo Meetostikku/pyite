@@ -195,7 +195,7 @@ stage:
   nodes:
     x: {at: [40, 130], label: "AS 65999"}
     peer: {at: [250, 130], label: "peer AS 65200"}
-    isp: {at: [460, 130], label: "isp AS 65001"}
+    isp: {at: [540, 130], label: "isp AS 65001"}
   links: [x-peer, {peer-isp: eBGP}]
 start:
   ports: {isp:peer: {text: "^65200$ + prefix-set", tone: info}}

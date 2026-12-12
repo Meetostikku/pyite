@@ -38,11 +38,11 @@ def test_good_figures_pass():
 
 
 @pytest.mark.parametrize("src, want", [
-    ("type: pie\ntitle: x\n", "not one of header, stack"),
+    ("type: pie\ntitle: x\n", "not one of header, stack, labels, address"),
     ("type: header\nfields: [{name: A, bits: 8}]\n", "needs a title"),
     ("type: header\ntitle: t\nfields: [{name: A, bits: 7}]\n", "7 bits, not whole bytes"),
     ("type: header\ntitle: t\nfields: [{name: A, bits: 8, bytes: 1}]\n", "bits or bytes"),
-    ("type: header\ntitle: t\nfields: [{name: A, bits: lots}]\n", "positive whole number"),
+    ("type: header\ntitle: t\nfields: [{name: A, bits: lots}]\n", "must be a whole number"),
     ("type: header\ntitle: t\nfields: [{name: A, bits: 8, colour: red}]\n", "unknown key 'colour'"),
     ("type: header\ntitle: t\nfields: [{name: TPID, bits: 16, value: 0x8100}]\n", "hex value must be quoted"),
     ("type: header\ntitle: t\nwidth: 24\nfields: [{name: A, bits: 8}]\n", "width is 8, 16 or 32"),
@@ -159,3 +159,128 @@ def test_sizes_in_bits_up_to_32_then_bytes():
   {name: "Destination MAC", bytes: 6}, {name: "EtherType", bits: 16, value: "0x0800"}, {name: "Sequence Number", bytes: 4}]}))""")
     assert ">0x0800 · 16 bits<" in svg and ">32 bits<" in svg                      # 16 and 32 bits: in bits
     assert ">6 bytes<" in svg                                                       # over 32 bits: in bytes
+
+
+# ---- Dec 11 (Q62/Q66/Q67/Q70): bytes 0, label stacks, address brackets, hex dumps, YAML error locations
+
+KEEPALIVE = """type: header
+title: A keepalive probe
+fields:
+  - {name: Sequence Number, bits: 32}
+  - {name: Options, bytes: var}
+  - {name: Data, bytes: 0, value: no data}
+"""
+LABELS = """type: labels
+title: Three labels
+payload: IPv4
+entries:
+  - {label: 16005, tc: 0, ttl: 64, name: P-node}
+  - 15001
+  - {label: 16003, s: 1}
+"""
+LABEL_HOPS = """type: labels
+title: Hop by hop
+payload: IPv4
+hops:
+  - {at: "r1 → r6", labels: [16005, 15001, 16003], payload: "dst 10.255.0.3"}
+  - {at: "r6 → r5", labels: [15001, 16003]}
+  - {at: "r4 → r3", labels: []}
+"""
+SRV6 = """type: address
+title: An SRv6 SID
+address: "fc00:0:2:1::"
+parts:
+  - {name: Block, bits: 32, group: Locator}
+  - {name: Node, bits: 16, group: Locator, highlight: true}
+  - {name: Function, bits: 16}
+"""
+V4 = """type: address
+title: A /26
+address: 192.168.30.70
+binary: true
+parts: [{name: Network prefix, bits: 26}, {name: Host, bits: 6}]
+"""
+HEX = """type: header
+title: Prefix-SID
+hex: "03 06 40 00 00 00 00 05"
+fields:
+  - {name: Type, bits: 8, value: 3}
+  - {name: Length, bits: 8, value: 6}
+  - {name: Flags, bits: 8, value: "0x40", highlight: true}
+  - {name: Algorithm, bits: 8}
+  - {name: Index, bits: 32, value: 5}
+"""
+NEW = [KEEPALIVE, LABELS, LABEL_HOPS, SRV6, V4, HEX]
+
+
+def test_new_figure_types_pass():
+    for src in NEW:
+        assert figure_errors(src) == [], src
+
+
+@pytest.mark.parametrize("src, want", [
+    ("type: header\ntitle: t\nfields: [{name: A, bits: 8}, {name: Z, bytes: 0}, {name: B, bits: 24}]\n", "a 0-byte field starts a row"),
+    ("type: header\ntitle: t\nfields: [{name: A, bits: -1}]\n", "must be a whole number"),
+    ("type: labels\ntitle: t\nentries: [{label: 1, s: 1}, 2]\n", "s is 0 here"),
+    ("type: labels\ntitle: t\nentries: [1048576]\n", "label is a whole number from 0 to 1048575"),
+    ("type: labels\ntitle: t\nentries: [{label: 1, tc: 9}]\n", "tc is a whole number from 0 to 7"),
+    ("type: labels\ntitle: t\nentries: [{label: 1, exp: 0}]\n", "unknown key 'exp'"),
+    ("type: labels\ntitle: t\nentries: [1]\nhops: [{at: x, labels: [1]}]\n", "not both"),
+    ("type: labels\ntitle: t\nhops: [{labels: [1]}]\n", "needs at:"),
+    ("type: address\ntitle: t\naddress: 1.2.3\nparts: [{name: a, bits: 1}]\n", "not an IPv4 or IPv6 address"),
+    ("type: address\ntitle: t\naddress: 10.0.0.1\nparts: [{name: a, bits: 24}, {name: b, bits: 16}]\n", "add up to 40 bits"),
+    ("type: address\ntitle: t\naddress: \"2001:db8::1\"\nbinary: true\nparts: [{name: a, bits: 64}]\n", "binary: true is for IPv4"),
+    ("type: address\ntitle: t\naddress: 10.0.0.1\nparts: [{name: a}]\n", "bits is a whole number"),
+    ("type: header\ntitle: t\nhex: \"00\"\nfields: [{name: A, bits: 16}]\n", "1 bytes, but the fields add up to 2"),
+    ("type: header\ntitle: t\nhex: \"0g\"\nfields: [{name: A, bits: 8}]\n", "whole bytes in hex"),
+    ("type: header\ntitle: t\nhex: 1234\nfields: [{name: A, bits: 16}]\n", "quote the bytes"),
+])
+def test_new_figure_mistakes_fail(src, want):
+    assert any(want in e for e in figure_errors(src)), figure_errors(src)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+def test_renderer_draws_the_new_types_and_rejects_the_same_mistakes():
+    import yaml
+    out = json.loads(_node(f"""const ok = {json.dumps([yaml.safe_load(s) for s in NEW])}.map(s => F.svg(s));
+const bad = [{{type: "header", title: "t", fields: [{{name: "A", bits: 8}}, {{name: "Z", bytes: 0}}, {{name: "B", bits: 24}}]}},
+  {{type: "labels", title: "t", entries: [{{label: 1, s: 1}}, 2]}}, {{type: "address", title: "t", address: "1.2.3", parts: [{{name: "a", bits: 1}}]}},
+  {{type: "header", title: "t", hex: "00", fields: [{{name: "A", bits: 16}}]}}].map(s => {{ try {{ F.svg(s); return null; }} catch (e) {{ return e.message; }} }});
+console.log(JSON.stringify({{ok, bad}}));"""))
+    keep, labels, hops, srv6, v4, hexf = out["ok"]
+    assert all(s.startswith("<svg") for s in out["ok"])
+    assert all(out["bad"]), out["bad"]
+    # bytes: 0 is drawn: a dashed empty row with its value and size
+    assert ">no data · 0 bytes<" in keep and "fig-gone" in keep
+    # labels: S worked out (0, 0, 1), the payload under the stack, the total
+    assert ">3 entries · 12 bytes<" in labels and ">IPv4<" in labels and ">16005 · 20 bits<" in labels
+    assert labels.count(">S<") == 4 and ">1<" in labels          # one per entry, and the key
+    # hops: a pop leaves a dashed slot, the bytes of labels per hop
+    assert ">+12 bytes<" in hops and ">+8 bytes<" in hops and ">no labels<" in hops and "fig-gone" in hops
+    # address: written in full, a bracket per part and the group's bracket
+    assert ">fc00:0:2:1::, written out in full:<" in srv6
+    for t in (">Block<", ">Node<", ">Function<", ">Locator<", ">32 bits · /32<", ">/48<", ">48 bits · /48<", ">/64<"):
+        assert t in srv6, t
+    assert "fig-hl" in srv6
+    # IPv4 binary: the /26 boundary is a tick inside the last octet
+    assert ">01000110<" not in v4 and v4.count('class="fig-m fig-mono"') == 32 and "fig-cut" in v4
+    # hex dump: offset, bytes, the highlighted field's byte highlighted, byte tooltips name their field
+    assert ">0000<" in hexf and ">40<" in hexf and "byte 2: 0x40\nFlags" in hexf
+    assert hexf.count("fig-f fig-hl") >= 3        # the Flags field, and its hex and text cells
+
+
+def test_yaml_errors_say_where_and_hint_at_quoting():
+    readme = "# T\n\nprose\n\n```figure\ntype: address\ntitle: The prefix 2001:db8:: is for docs\naddress: \"2001:db8::\"\n```\n"
+    errs = figure_lint(readme)
+    assert len(errs) == 1, errs
+    e = errs[0]
+    assert "README.md line 7, in the block at line 5" in e
+    assert "`title: The prefix 2001:db8:: is for docs`" in e
+    assert "Hint: quote the title" in e and "'::'" in e
+
+
+def test_show_block_yaml_errors_say_where():
+    from pyite.core import show_lint
+    readme = "# T\n\n```show\ntitle: x\nstage:\n  nodes: {r1: {at: [1, 2]}}\nsteps:\n  - caption: r1 owns fc00:0:1:: and more\n```\n"
+    errs = show_lint(readme, set(), {}, set(), reading=True)
+    assert any("README.md line 8, in the block at line 3" in e and "Hint: quote the caption" in e for e in errs), errs

@@ -7,6 +7,7 @@ objectives:
 
 checks:
   - name: "Task 1: r2 advertises the IS-IS overload bit (OL=1), draining h1→h2 onto the south path (r3)"
+    wait: 45   # FRR IS-IS rebuilds its LSP at most once per lsp-gen-interval (30 s); measured 13 s here
     node: r1
     cmd: show ip route 192.168.2.0/24 json
     jq: '[.["192.168.2.0/24"][]? | select(.protocol=="isis") | .nexthops[].ip] | sort | join(",")'
@@ -20,6 +21,7 @@ checks:
     hint: Check `show running-config isisd` on r1.
 
   - name: "Baseline: h1 reaches both h2 (192.168.2.10) and overloaded r2's loopback (10.255.0.2)"
+    wait: 45   # FRR IS-IS rebuilds its LSP at most once per lsp-gen-interval (30 s); measured 13 s here
     baseline: true   # a guard: passes from the start, must still pass after the task
     node: h1
     via: sh

@@ -73,3 +73,22 @@ def test_module_titles_start_with_a_capital():
     low = [str(f.relative_to(labs)) for f in sorted(labs.glob("*/module.yaml"))
            if str((yaml.safe_load(f.read_text()) or {}).get("title") or "X")[:1].islower()]
     assert low == []
+
+
+def test_links_to_moved_documentation_sites_warn(tmp_path):   # Q64, #648
+    text = ("# Lab\n\nSee [the guide](https://infocenter.nokia.com/public/7750SR/index.jsp).\n"
+            "Old: https://www.juniper.net/documentation/en_US/junos/topics/reference/x.html\n"
+            "Also moved: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/x.html\n"
+            "Nokia now: https://documentation.nokia.com/sr/23-10/index.html\n"
+            "Juniper now: https://networkingdocs.hpe.com/documentation/us/en/software/junos/x.html\n")
+    w = core.link_lint(_readme(tmp_path, text))
+    assert len(w) == 3 and "line 5" in w[2]
+    assert "line 3" in w[0] and "documentation.nokia.com" in w[0]
+    assert "line 4" in w[1] and "networkingdocs.hpe.com" in w[1]
+    assert core.link_lint(_readme(tmp_path, text), rules=[{"match": r"://example\.org/", "use": "x"}]) == []
+
+
+def test_the_moved_hosts_list_is_data_that_loads():   # Q64, #648
+    rules = core.deprecated_links()
+    assert rules and all(p.pattern and use for p, use in rules)
+    assert any(p.search("https://infocenter.nokia.com/public/") for p, _ in rules)

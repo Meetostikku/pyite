@@ -77,6 +77,10 @@ labs/08-bgp/04-policy/           one directory per series: NN-<slug> inside its 
 ## Running a series
 
 - **Start** deploys the series topology with `configs/`, then applies solutions up to the chosen lab.
+  When routers' startup configs run LDP (the kind's `ldp:` entry in `images.yaml`), it first waits,
+  up to 90 s, until all their LDP sessions are up: ldpd has then taken its label blocks from zebra, so
+  a VPN label a solution turns on gets the same number on every start (Q78; 144 in the MPLS L3VPN
+  series, where an immediate solve gave 80). Labs without LDP don't wait.
 - **Next lab ▶** (Checks panel footer and end of the workbook): if this lab isn't solved, apply its
   solution (marked "seen", not done); then open the next lab's workbook and checks. No redeploy.
 - **Reset this lab** reapplies the starting state for the current lab (redeploy, then solutions

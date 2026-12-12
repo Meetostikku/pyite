@@ -255,7 +255,7 @@ junos:
   cmd: |
     show bgp summary
     show bgp neighbor 10.0.1.1
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
 ```on:cust-a
@@ -282,7 +282,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
 junos:
   cmd: show route receive-protocol bgp 10.0.1.1
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
 The cache's data lives in `/rpki/vrps.json` on `cache`, and stayrtr re-reads it every 10 seconds.
@@ -357,7 +357,7 @@ junos:
   cmd: |
     show route protocol bgp 198.51.100.0/24
     show bgp neighbor 10.0.2.1
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
 **Task 3.** Make `edge` send CDN traffic over its peering link again. Customer C must keep receiving

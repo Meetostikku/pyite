@@ -21,6 +21,7 @@ checks:
     hint: Check `show isis neighbor` on r3; eth1 should be `isis circuit-type level-1` (metric 20) and eth2 `level-2-only` (metric 10).
 
   - name: "Task 2: r1 installs an ATT-bit default route (0.0.0.0/0) pointing to its nearest L1/L2 exit r2"
+    wait: 45   # FRR IS-IS: about 30 s (lsp-gen-interval) after the change; measured 33 s here
     node: r1
     cmd: show ip route 0.0.0.0/0 json
     jq: '[.["0.0.0.0/0"][]? | select(.protocol=="isis") | .nexthops[].ip] | sort | join(",")'

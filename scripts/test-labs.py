@@ -87,12 +87,12 @@ def test_one(target: str, lab: core.Lab, step: int | None, settle: int) -> str:
     checks = lab.data.get("checks") or []
     if not checks:
         return f"BAD  {lab.id}  before=- after=- (no checks)"
-    before = core.run_checks(lab)
+    before = core.run_checks(lab, check_waits=False)
     for _ in range(12):   # a lab still converging (a BGP session not up yet) can't show its fault: wait for its baselines
         if all(r["ok"] for c, r in zip(checks, before) if is_baseline(c)):
             break
         time.sleep(5)
-        before = core.run_checks(lab)
+        before = core.run_checks(lab, check_waits=False)
     if all(is_baseline(c) for c in checks):   # an informational lab (the big labs): nothing to solve, all must pass
         print("  informational lab (baseline checks only):")
         show(before)
@@ -103,7 +103,7 @@ def test_one(target: str, lab: core.Lab, step: int | None, settle: int) -> str:
         if not early:
             break
         time.sleep(10)
-        before = core.run_checks(lab)
+        before = core.run_checks(lab, check_waits=False)
         early = [r for c, r in zip(checks, before) if r["ok"] and not is_baseline(c)]
     print(f"  before the solution: {sum(not r['ok'] for r in before)}/{len(before)} checks fail")
     for r in early:   # these should have failed: the lab gives them away, or they test nothing

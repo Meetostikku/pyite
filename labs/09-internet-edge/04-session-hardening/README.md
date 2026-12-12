@@ -109,7 +109,9 @@ explicitly at an earlier sequence number.
   `show running-config` for the `ttl-security` line instead.
 - `nstat -az` displays the absolute values of Linux kernel Simple Network Management Protocol (SNMP) / TCP counters (`TcpExtTCPMinTTLDrop` for GTSM drops,
   `TcpExtTCPMD5NotFound` for missing MD5 signatures). They are cumulative, counted since the
-  `edge` container started, so read one before and after what you test and compare.
+  `edge` container started, so the tasks reset them before they measure: `nstat -n` prints nothing
+  and saves every counter's current value, and a later `nstat -z` (no `-a`) prints only how much
+  each one grew since that save.
 - `received-routes` shows the pre-policy Adj-RIB-In (what the neighbour sent); `routes` shows the
   post-policy accepted routes.
 
@@ -193,7 +195,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
 junos:
   cmd: show bgp neighbor 10.0.1.1
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
 ```text
@@ -386,16 +388,16 @@ simulate:
 ### Run the attack again
 
 The drop counter is cumulative, and it already counts the TTL 64 SYN-ACKs `edge` dropped during
-Task 1 (95 on our lab). Read it first:
+Task 1 (95 on our lab). So reset it first, and the count you read afterwards is the attack's alone:
 
 ```bash on:edge
-nstat -az TcpExtTCPMinTTLDrop
+nstat -n
 ```
 
-Repeat the capture and `rst-inject` from Part 1 with fresh numbers, then read it again:
+Repeat the capture and `rst-inject` from Part 1 with fresh numbers, then read it:
 
 ```bash on:edge
-nstat -az TcpExtTCPMinTTLDrop
+nstat -z TcpExtTCPMinTTLDrop
 ```
 
 ```on:edge
@@ -408,10 +410,11 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
 junos:
   cmd: show bgp neighbor 10.0.1.1
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
-The session is still `Established`, and the kernel's MinTTL drop counter went up by one. The forged
+The session is still `Established`, and the kernel's MinTTL drop counter went up by one: `1` in
+each of our three attacks. The forged
 reset arrived with TTL 63 (mallory's 64, minus one at `far`) and was discarded before TCP saw it.
 
 ```show
@@ -483,7 +486,13 @@ flowchart TD
 
 **Predict:** when you enable TCP-MD5 on `edge` before configuring the key on `cust`, what happens to the BGP session, and where will you see the drops?
 
-**Task 2.** Configure the same key on both ends. On `edge`:
+**Task 2.** Configure the same key on both ends. First reset the counters you will watch:
+
+```bash on:edge
+nstat -n
+```
+
+Then, on `edge`:
 
 ```on:edge
 configure terminal
@@ -503,16 +512,17 @@ ios-xe:
 The session drops: only one side has the key. Watch the kernel reject `cust`'s unsigned packets:
 
 ```bash on:edge
-nstat -az | grep MD5
+nstat -sz | grep TcpExtTCPMD5NotFound
 ```
 
 ```text
-TcpExtTCPMD5NotFound            20                 0.0
+TcpExtTCPMD5NotFound            21                 0.0
 ```
 
-The count is cumulative and keeps climbing while the keys differ: on the lab it read 7 five
-seconds after the `password` line and 20 about two minutes later, as `cust` kept retrying. Your
-number depends on when you look.
+The count keeps climbing while the keys differ, as `cust` keeps retrying: on the lab it read 7
+five seconds after the `password` line, 12 after a minute and 21 after two minutes. Your number
+depends on when you look. `-s` leaves the saved values alone, so you can run it again and still see
+the total since your `nstat -n`.
 
 Now give `cust` the key. On SR Linux it lives in a keychain:
 
@@ -836,3 +846,5 @@ labctl check inet-session-hardening
 - Wikipedia, [AS 7007 incident](https://en.wikipedia.org/wiki/AS_7007_incident): the 1997 de-aggregation leak (Part 4)
 - [Ubuntu security notice for CVE-2016-5696](https://ubuntu.com/security/CVE-2016-5696): challenge ACK rate in Linux before 4.7 (Going deeper: how many guesses a blind reset really takes)
 - [Kernel Newbies, Linux 6.7](https://kernelnewbies.org/Linux_6.7): adds TCP-AO, RFC 5925; released 7 January 2024 (Going deeper: inside TCP-AO)
+- [nstat(8)](https://man7.org/linux/man-pages/man8/nstat.8.html): `-n` updates the history without printing, a plain call prints the increments since the last one, `-a` absolute values, `-s` leaves the history alone, `-z` zeros
+- Live output from this lab (Dec 11 2026): after `nstat -n`, `TcpExtTCPMinTTLDrop` +1 for each of three forged resets; `TcpExtTCPMD5NotFound` +7, +12, +21 at 5, 60 and 120 s after the `password` line (Parts 2 and 3)

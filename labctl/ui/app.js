@@ -795,6 +795,12 @@ async function updateState() {
     : d.series && d.topo_up ? `series at lab ${d.series_at || "?"}` : "stopped";
   if (STOPPING === lab.id && (d.running || d.topo_up)) { st.textContent = "stopping…"; st.className = "pill busy"; }
   if (d.job && d.job.state === "error") st.textContent += " (last action failed)";
+  // BGP still coming up after a start (peers.bgp_wait): a muted note beside the state, gone once it's up
+  const bw = $("#bgpWait"), w = !busy && d.running && d.bgp_wait;
+  const n = w && w.total ? `${w.up}/${w.total} up` : "";
+  bw.hidden = !w; bw.textContent = !w ? "" : w.state === "converging" ? `BGP converging${n ? " · " + n : "…"}` : `BGP ${n}`;
+  bw.title = !w ? "" : w.text + (w.state === "converging" ? ". The lab is up, but its BGP sessions are still coming up: routes and pings may fail until they are."
+    : ". Some BGP sessions haven't come up since the lab started. The topology's peering chips show which.");
   $("#btnStart").disabled = busy || d.running;
   $("#btnStart").textContent = d.series && d.topo_up && !d.running ? "Move here" : "Start";
   $("#btnStart").title = d.series && d.topo_up && !d.running ? "The series is running at another lab: bring it to the start of this one, without redeploying" : "";
@@ -816,7 +822,7 @@ async function updateState() {
   if (hint) hint.textContent = d.running ? "Click a node for its page and CLI · click a link to capture · right-click a node or link for more" : d.series && d.topo_up ? `The series is running at lab ${d.series_at || "?"} — press Move here to bring it to this lab` : "Lab is stopped — press Start to deploy it";
   if (!d.running && cy) cy.edges(".link").removeClass("up down load fwd rev");
   clearTimeout(pollTimer);
-  pollTimer = setTimeout(updateState, STOPPING ? 1500 : busy ? 3000 : 10000);
+  pollTimer = setTimeout(updateState, STOPPING ? 1500 : busy || w ? 3000 : 10000);
   if (d.job && d.job.state === "error" && !lab._shownErr) { lab._shownErr = true; alert(d.job.action + " failed:\n\n" + d.job.log.slice(-2000)); }
   if (busy) lab._shownErr = false;
   loadNav();
@@ -1744,7 +1750,8 @@ function placeLabels() {
 // spots: port names, a step card's port chips, live peering chips, session labels, drop marks. Each slides
 // along its own link (the chips and drop marks may also step a little off it) to the nearest spot that
 // covers nothing (user, Dec 8; #100 did this for stage cards). Port names are "soft": a later label may
-// sit on one when nothing else is free, never on a node or its caption. A frame's label and tag find their
+// sit on one when nothing else is free, never on a node or its caption; a chip first looks further off its
+// link than the others do (chipItem, Q73), so on a short link it stacks clear of the port names. A frame's label and tag find their
 // spot around the moving dot as it goes (placeMoving). cytoscape keeps each label's last drawn box in
 // _private.labelBounds; that is what is measured here (labelBox).
 const LBL = {taken: {hard: [], soft: []}, moving: new Map(), queued: false};
@@ -1790,14 +1797,22 @@ function endLabelItem(e, end) {
   spots.sort((p, q) => p.cost - q.cost);
   return {w, h, spots, soft: true, set: s => { if (s.d !== d0) e.style(prop, s.d); if (s.dy) e.style(my, s.dy); }};
 }
-// A chip (a step card's or a live peering chip) on its link, near the router it belongs to.
-function chipItem(n, me, other, {off0 = 0, normal = null, flip = true, out = null, outs = 2} = {}) {
+// A chip (a step card's or a live peering chip) on its link, near the router it belongs to. It never covers
+// a port name when a spot that covers nothing is in reach (user, Dec 11, Q73: a chip on eth1 crowds it):
+// on a short link the chip slides along towards the middle, then steps off the link, far enough to clear
+// a caption beside it or to stack past the other end's chip, before it
+// settles for a spot on a port name (choose() takes any clear spot before a soft-only one).
+function chipItem(n, me, other, {off0 = 0, normal = null, flip = true, out = null} = {}) {
   if (!me.length || !other.length) return null;
   const p = me.position(), q = other.position(), d = Math.hypot(q.x - p.x, q.y - p.y) || 1;
   const t0 = Math.min(0.42, 62 * S() / d);
   n.position({x: p.x + (q.x - p.x) * t0, y: p.y + (q.y - p.y) * t0});
   const b = bbox(n), w = b.x2 - b.x1, h = b.y2 - b.y1, c = midOf(b), np = n.position();
-  const spots = PLACE.along(p, q, {t0, tMax: 0.5, step: 4 * S(), off0, n: normal, out: out ?? (h / 2 + 3 * S()), outs, flip});
+  // how far it may step off: twice its height (past a caption, or stacked past the other end's chip), or
+  // its width beside an upright link, where it has to clear the port names sideways
+  const nn = normal || {x: -(q.y - p.y) / d, y: (q.x - p.x) / d}, across = Math.abs(nn.x) * w + Math.abs(nn.y) * h;
+  const o = out ?? (h / 2 + 3 * S()), outs = Math.max(2, Math.ceil((Math.max(2 * h, across) + 8 * S()) / o));
+  const spots = PLACE.along(p, q, {t0, tMax: 0.5, step: 4 * S(), off0, n: normal, out: o, outs, flip});
   return {w, h, cx: c.x - np.x, cy: c.y - np.y, spots, set: s => n.position({x: s.x, y: s.y})};
 }
 function placeAll() {
@@ -1820,7 +1835,7 @@ function placeAll() {
     if (ny > 0 || (ny === 0 && nx > 0)) { nx = -nx; ny = -ny; }
     const side = l.a === n.data("end") ? 1 : -1, off0 = ((n.outerHeight() || 14 * s) / 2 + 3 * s) * side;
     items.push(chipItem(n, cy.getElementById(n.data("end")), cy.getElementById(l.a === n.data("end") ? l.b : l.a),
-      {off0, normal: {x: nx, y: ny}, out: 4 * s, outs: 5}));
+      {off0, normal: {x: nx, y: ny}, out: 4 * s}));
   });
   cy.edges(".sess").forEach(e => items.push(endLabelItem(e, "source"), endLabelItem(e, "target")));
   // a drop mark (the red dot where a frame stopped, its reason above it) slides back towards the sender,
@@ -2356,7 +2371,7 @@ function mountTerm(holder, node, mode) {
 // =====================================================================================
 // Capture panel (decoded with tshark)
 // =====================================================================================
-const CAP_PRESETS = [["BGP", "tcp port 179"], ["BFD", "udp port 3784"], ["IS-IS", "isis"], ["OSPF", "proto 89"], ["LLDP", "ether proto 0x88cc"],
+const CAP_PRESETS = [["BGP", "tcp port 179"], ["BFD", "udp port 3784"], ["IS-IS", "isis or ether proto 0x8870"], ["OSPF", "proto 89"], ["LLDP", "ether proto 0x88cc"],
   ["MPLS", "mpls"], ["SRv6", "ip6 proto 43"], ["VXLAN", "udp port 4789"], ["RPKI-RTR", "tcp port 323"], ["BMP", "tcp port 11019"], ["ICMP", "icmp or icmp6"], ["Everything", ""]];
 const PKT_RE = /^\s*(\d+)\s+([\d.]+)\s+(\S+)\s+(?:→|->)\s+(\S+)\s+(\S+)\s+(\d+)\s*(.*)$/;
 
@@ -2485,7 +2500,9 @@ components.checks = (params, el) => {
     const g = $(".go", el); if (g) g.onclick = run;
   };
   const run = async () => {
-    el.innerHTML = '<div class="panel"><div class="empty">Running checks…</div></div>';
+    // a check with wait: retries while a slow protocol converges (FRR IS-IS: about 30 s, Q75)
+    const slow = Math.max(0, ...lab.checks.map(c => +c.wait || 0));
+    el.innerHTML = `<div class="panel"><div class="empty">Running checks…${slow ? ` A check that fails at first is tried again for up to ${slow} s, while the routers converge.` : ""}</div></div>`;
     try {
       const out = await post(`/labs/${lab.id}/check`, withProfile());
       const res = out.results;

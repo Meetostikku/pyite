@@ -734,7 +734,7 @@ junos:
     set policy-options as-path ASPA-65002 ". .* 65002 .*"
     set policy-options policy-statement FROM-CUST term aspa-65002 from as-path ASPA-65002
     set policy-options policy-statement FROM-CUST term aspa-65002 then reject
-  doc: https://www.juniper.net/documentation/us/en/software/junos/routing-policy/topics/concept/policy-configuring-as-path-regular-expressions-to-use-as-routing-policy-match-conditions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/policy-configuring-as-path-regular-expressions-to-use-as-routing-policy-match-conditions.html
 ```
 
 ```text

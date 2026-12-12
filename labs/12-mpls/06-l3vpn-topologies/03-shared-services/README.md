@@ -222,7 +222,11 @@ routes lead to `pe3` (`10.255.0.4`) with two different labels: `172.16.100.0/24`
 `pe3` deliver one packet into `shared` and the other to `ce-hub`. On `pe3`, `show bgp vrf shared ipv4
 unicast` lists exactly three routes: its own `172.16.100.0/24` and the two spoke Local Area Networks (LANs), each with
 next hop `10.255.0.1@0` or `10.255.0.3@0` (the `@0` is the default VRF, where the VPN next hop lives).
-Label values are per run.
+
+Label values are per run. In our runs `pe3`'s two labels were always `145` (`shared`) and `144`
+(`hub-out`), but `pe1`'s own two swapped with how the lab was reached: `corp` `145` and `cust-b`
+`144` (as above) when walked step by step from the first lab of the series, `corp` `144` and
+`cust-b` `145` when started directly at this step.
 
 ```text
 h1$ traceroute -n -w 1 -q 1 172.16.100.10

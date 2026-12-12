@@ -213,7 +213,7 @@ show ip pim rp-info
 ```vendors
 junos:
   cmd: show pim rps
-  doc: https://juniper.net/documentation/en_US/junos12.3/topics/reference/command-summary/show-pim-rps.html
+  doc: https://networkingdocs.hpe.com/documentation/en_US/junos12.3/topics/reference/command-summary/show-pim-rps.html
 ```
 
 Do the same on `r2` and `r3`. Then look at the tree from each end:
@@ -367,7 +367,7 @@ show ip pim upstream
 ```vendors
 junos:
   cmd: show multicast rpf
-  doc: https://juniper.net/documentation/en_US/junos12.3/topics/reference/command-summary/show-multicast-rpf.html
+  doc: https://networkingdocs.hpe.com/documentation/en_US/junos12.3/topics/reference/command-summary/show-multicast-rpf.html
 ```
 
 ```text
@@ -465,7 +465,7 @@ show ip pim join
 ```vendors
 junos:
   cmd: show pim join
-  doc: https://juniper.net/documentation/en_US/junos13.1/topics/reference/command-summary/show-pim-join.html
+  doc: https://networkingdocs.hpe.com/documentation/en_US/junos13.1/topics/reference/command-summary/show-pim-join.html
 ```
 
 Run **Which link carries channel 1?** in **Tests** before and after.
@@ -751,7 +751,7 @@ labctl check mcast-pim-sm
 - [RFC 7761 §4.4, §4.5, §4.9](https://www.rfc-editor.org/rfc/rfc7761#section-4.4): register, join/prune and PIMv2 packet formats (Concepts, Parts 1 and 2)
 - [RFC 7761 §4.11](https://www.rfc-editor.org/rfc/rfc7761#section-4.11): timer values, the 210-second join/prune holdtime (Implementation notes)
 - [FRR: PIM](https://docs.frrouting.org/en/latest/pim.html): `rp`, `spt-switchover`, `show ip mroute`, `show ip rpf`, `clear ip mroute` (Tasks 1–3)
-- [Juniper: show pim rps](https://juniper.net/documentation/en_US/junos12.3/topics/reference/command-summary/show-pim-rps.html) and [show multicast rpf](https://juniper.net/documentation/en_US/junos12.3/topics/reference/command-summary/show-multicast-rpf.html): the same views on Junos
+- [Juniper: show pim rps](https://networkingdocs.hpe.com/documentation/en_US/junos12.3/topics/reference/command-summary/show-pim-rps.html) and [show multicast rpf](https://networkingdocs.hpe.com/documentation/en_US/junos12.3/topics/reference/command-summary/show-multicast-rpf.html): the same views on Junos
 - [RFC 7761 §4.7.1–4.7.2](https://www.rfc-editor.org/rfc/rfc7761#section-4.7.1): group-to-RP mapping (longest match, priority, hash)
 - [RFC 7761 §4.4.2](https://www.rfc-editor.org/rfc/rfc7761#section-4.4.2): registers to a foreign address are dropped; register-stop when this router isn't the RP for the group
 - [RFC 7761 §4.2.2](https://www.rfc-editor.org/rfc/rfc7761#section-4.2.2): setting the SPT bit

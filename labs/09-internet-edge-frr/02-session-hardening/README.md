@@ -177,7 +177,10 @@ usually fetched from a service rather than typed.
   `Peer Authentication Enabled`. FRR doesn't print the GTSM setting there; look for
   `neighbor <ip> ttl-security hops 1` in `show running-config`.
 - `nstat -az` displays Linux kernel Simple Network Management Protocol (SNMP) / TCP counters (`TcpExtTCPMinTTLDrop` for GTSM drops,
-  `TcpExtTCPMD5NotFound` for missing MD5 signatures).
+  `TcpExtTCPMD5NotFound` for missing MD5 signatures). They only ever go up, from the moment the
+  container started, so the tasks reset them before they measure: `nstat -n` prints nothing and
+  saves every counter's current value, and a later `nstat -z` (no `-a`) prints only how much each
+  one grew since that save.
 - `received-routes` shows the pre-policy Adj-RIB-In (what the neighbour sent); `routes` shows the
   post-policy accepted routes.
 
@@ -241,7 +244,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
 junos:
   cmd: show bgp neighbor 10.0.1.1
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
 ```text
@@ -456,10 +459,18 @@ simulate:
 
 ### Run the attack again
 
+The drop counter already holds every packet `edge` dropped while GTSM was on at one end only: on
+our lab `nstat -az TcpExtTCPMinTTLDrop` read 20 by the time the session was back. So reset it
+first, then the count you read afterwards is the attack's alone:
+
+```bash on:edge
+nstat -n
+```
+
 Repeat the capture and `rst-inject` from Part 1 with fresh numbers, then:
 
 ```bash on:edge
-nstat -az TcpExtTCPMinTTLDrop
+nstat -z TcpExtTCPMinTTLDrop
 ```
 
 ```on:edge
@@ -472,11 +483,12 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
 junos:
   cmd: show bgp neighbor 10.0.1.1
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
-The session is still `Established`, and the kernel's MinTTL drop counter went up by one. The forged
-reset arrived with TTL 63 (mallory's 64, minus one at `far`) and was discarded before TCP saw it.
+The session is still `Established`, and the kernel's MinTTL drop counter went up by one: `1` in each
+of our three attacks. The forged reset arrived with TTL 63 (mallory's 64, minus one at `far`) and
+was discarded before TCP saw it.
 
 ```show
 title: The same attack, after Task 1
@@ -559,7 +571,13 @@ flowchart TD
 
 **Predict:** when you enable TCP-MD5 on `edge` before configuring the key on `cust`, what happens to the BGP session, and where will you see the drops?
 
-**Task 2.** Configure the same key on both ends. On `edge`:
+**Task 2.** Configure the same key on both ends. First reset the counters you will watch:
+
+```bash on:edge
+nstat -n
+```
+
+Then, on `edge`:
 
 ```on:edge
 configure terminal
@@ -579,14 +597,20 @@ ios-xe:
 The session drops: only one side has the key. Watch the kernel reject `cust`'s unsigned packets:
 
 ```bash on:edge
-nstat -az | grep MD5
+nstat -sz | grep TcpExtTCPMD5
 ```
 
 ```text
-TcpExtTCPMD5NotFound            16                 0.0
+TcpExtTCPMD5NotFound            18                 0.0
 TcpExtTCPMD5Unexpected          0                  0.0
 TcpExtTCPMD5Failure             0                  0.0
 ```
+
+`TcpExtTCPMD5NotFound` counts `cust`'s segments that arrived without a signature while `edge`
+expects one. It keeps climbing while the keys differ, because `cust` keeps retrying: on our lab it
+read 3 five seconds after the `password` line, 9 after 30 seconds and 18 after a minute. Your
+number depends on when you look. `-s` leaves the saved values alone, so you can run it again and
+still see the total since your `nstat -n`.
 
 `show bgp neighbors 10.0.1.1` on `edge` says why the session went: `Notification sent
 (Cease/Other Configuration Change)`. FRR resets a session itself when you change its password,
@@ -883,3 +907,5 @@ labctl check inet-session-hardening-frr
 - [RFC 6890](https://www.rfc-editor.org/rfc/rfc6890): special-purpose address registries (Part 4)
 - Live capture from this lab (Dec 2026, FRR 10.4): after the forged reset, `edge` retried after 2, 4, 8 and 16 s and got `Cease/Connection Collision Resolution` each time; `cust`'s next `KEEPALIVE` on the old connection drew a TCP RST from `edge`, and `cust` reconnected about 1 s later (outages of 30, 37 and 58 s in three runs) (Part 1)
 - [FRR BGP documentation, `ttl-security hops`](https://docs.frrouting.org/en/latest/bgp.html): GTSM, mutually exclusive with `ebgp-multihop` (Part 2)
+- [nstat(8)](https://man7.org/linux/man-pages/man8/nstat.8.html): `-n` updates the history without printing, a plain call prints the increments since the last one, `-a` absolute values, `-s` leaves the history alone, `-z` zeros
+- Live output from this lab (Dec 11 2026): `TcpExtTCPMinTTLDrop` 16 after 20 s of one-sided GTSM and 20 once the session was back; after `nstat -n`, +1 for each of three forged resets; `TcpExtTCPMD5NotFound` +3, +9, +18 at 5, 30 and 60 s after the `password` line (Parts 2 and 3)

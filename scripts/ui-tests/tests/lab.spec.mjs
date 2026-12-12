@@ -137,3 +137,24 @@ test("a troubleshooting lab offers neither the lab builder nor an export: its la
   await expect(page.locator("#ctxmenu .item", { hasText: "Edit in lab builder" })).toHaveCount(1);
   await expect(page.locator("#ctxmenu .item", { hasText: "Export this" })).toHaveCount(1);
 });
+
+test("BGP still converging: a muted note beside the running state, gone once BGP is up (Q82)", async ({ page }) => {
+  const id = "inet-ddos-rtbh";
+  const base = { ...(await (await page.request.get(`/api/labs/${id}`)).json()), running: true, topo_up: true };
+  let wait = { state: "converging", up: 1, total: 4, since: 12, text: "BGP still converging (1/4 sessions up)" };
+  await page.route(new RegExp(`/api/labs/${id}$`), r => r.fulfill({ json: { ...base, bgp_wait: wait } }));
+  await openLab(page, id);
+  await expect(page.locator("#state")).toHaveText("running");
+  const note = page.locator("#bgpWait");
+  await expect(note).toBeVisible();
+  await expect(note).toHaveText("BGP converging · 1/4 up");
+  await expect(note).toHaveAttribute("title", /^BGP still converging \(1\/4 sessions up\)\. .*routes and pings may fail/);
+  wait = null;   // every session Established: the server sends no bgp_wait, and the note goes (polled every 3 s)
+  await expect(note).toBeHidden({ timeout: 8000 });
+});
+
+test("no BGP note on a stopped lab", async ({ page }) => {
+  await openLab(page, STP);
+  await expect(page.locator("#state")).toHaveText("stopped");
+  await expect(page.locator("#bgpWait")).toBeHidden();
+});

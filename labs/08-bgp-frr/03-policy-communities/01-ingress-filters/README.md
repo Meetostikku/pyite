@@ -128,7 +128,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
 junos:
   cmd: show route protocol bgp
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
 ```text
@@ -340,4 +340,4 @@ labctl check bgp-policy-communities-ingress-filters-frr
 - [FRR source, bgpd/bgp_regex.c](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_regex.c): what FRR's `_` matches
 - [FRR docs, neighbor PEER sender-as-path-loop-detection](https://docs.frrouting.org/en/latest/bgp.html): disabled by default
 - [SR Linux 25.10 YANG, srl_nokia-routing-policy.yang](https://github.com/nokia/srlinux-yang-models): `regex-mode asn` default
-- [Juniper, Understanding AS Path Regular Expressions for Use as Routing Policy Match Conditions](https://www.juniper.net/documentation/us/en/software/junos/routing-policy/topics/concept/policy-configuring-as-path-regular-expressions-to-use-as-routing-policy-match-conditions.html): `.` matches any single AS number
+- [Juniper, Understanding AS Path Regular Expressions for Use as Routing Policy Match Conditions](https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/policy-configuring-as-path-regular-expressions-to-use-as-routing-policy-match-conditions.html): `.` matches any single AS number

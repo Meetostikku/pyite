@@ -314,7 +314,7 @@ show logging
 ```vendors
 junos:
   cmd: set system syslog host 192.168.2.10 any info
-  doc: https://www.juniper.net/documentation/us/en/software/junos/network-mgmt/topics/topic-map/system-logging-on-a-single-chassis-system.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/network-mgmt/topics/topic-map/system-logging-on-a-single-chassis-system.html
 ios-xe:
   cmd: |
     logging host 192.168.2.10

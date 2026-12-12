@@ -14,6 +14,7 @@ checks:
     hint: Run `show isis segment-routing srv6 node` on r1; every router needs `segment-routing srv6` and `locator MAIN` under `router isis core`.
 
   - name: "Task 1: r1 installs remote SRv6 locators fc00:0:2::/48, fc00:0:3::/48, and fc00:0:4::/48"
+    wait: 45   # FRR IS-IS: about 30 s (lsp-gen-interval) after the change; measured 33 s here
     node: r1
     cmd: show ipv6 route isis
     regex: "(?s)fc00:0:2::/48.*fc00:0:3::/48.*fc00:0:4::/48"

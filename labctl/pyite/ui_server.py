@@ -154,8 +154,10 @@ def lab_detail(lab: core.Lab) -> dict:
         **lab.summary(),
         "objectives": lab.data.get("objectives", []),
         "readme": lab.readme(),
-        "running": core.is_running(lab),
+        "running": (running := core.is_running(lab)),
         "topo_up": core.topo_up(lab),
+        # "BGP still converging" next to the running state, until its sessions are up (peers.bgp_wait)
+        "bgp_wait": (w := peers.bgp_wait(lab) if running else None) and {**w, "text": peers.bgp_text(w)},
         "container_prefix": f"{core.PREFIX}-{lab.clab_name}-",   # + node = its container (a series shares one, #255)
         "series_at": core.series_step(lab) if lab.series else None,
         "job": JOBS.get(lab.id),
@@ -165,7 +167,7 @@ def lab_detail(lab: core.Lab) -> dict:
         "links": [{"id": l.id, "a": l.a, "a_if": l.a_if, "b": l.b, "b_if": l.b_if} for l in lab.links],
         "checks": [{"name": c.get("name"), "node": c.get("node"), **({"attack": c["attack"]} if c.get("attack") else {}),
                     # the big-lab viewer's start-up checklist (docs/BIG_LABS.md)
-                    **{k: c[k] for k in ("baseline", "stage", "box") if c.get(k) is not None}}
+                    **{k: c[k] for k in ("baseline", "stage", "box", "wait") if c.get(k) is not None}}
                    for c in lab.data.get("checks") or []],
         "tests": lab.data.get("tests") or [],
         "features": core.lab_features(lab),

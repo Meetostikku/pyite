@@ -491,3 +491,86 @@ def snapshot(lab) -> dict:
     with _LOCK:
         _CACHE[lab.id] = (time.time(), snap)
     return snap
+
+
+# ---------------------------------------------------------------- "BGP still converging" (Q82)
+# `labctl start` returns once every node answers, but BGP sessions take longer to come up (SR Linux:
+# 30-60 s), and until then routes are missing and pings fail. So while a lab that runs BGP from its
+# start-up files has a configured session that isn't Established, the CLI and the web UI say so.
+CONVERGE_S = 180   # "BGP still converging" for at most this long after the start
+SOFT_S = 600       # then a plainer "BGP: x/y sessions up" until this long after it (a lab may keep one down)
+_BGP_RX = re.compile(r"\brouter bgp\b|\bprotocols bgp\b")
+STARTED = "started"   # in the lab's run dir: when core.deploy brought it up (epoch seconds)
+_BGP_FILES: dict[str, tuple[float, bool]] = {}
+
+
+def bgp_at_start(lab) -> bool:
+    """The lab's start-up files configure BGP: its nodes' configs and, for a step of a series, the
+    solutions of the steps before it (applied on the way). The lab's own solution doesn't count: BGP
+    the learner is yet to configure isn't "converging". Cached for a minute."""
+    hit = _BGP_FILES.get(lab.id)
+    if hit and time.time() - hit[0] < 60:
+        return hit[1]
+    files = {f for f in lab.cfg_dir.glob("*") if f.stem in lab.nodes}
+    files |= {lab.cfg_dir / s["config"] for s in lab.nodes.values() if s.get("config")}
+    if lab.series:
+        files |= {f for d in lab.path.parent.iterdir() if d.is_dir() and d.name < lab.path.name
+                  for f in (d / "solution").rglob("*") if f.stem in lab.nodes}
+    found = False
+    for f in files:
+        try:
+            if f.is_file() and _BGP_RX.search(f.read_text(errors="ignore")):
+                found = True
+                break
+        except OSError:
+            pass
+    _BGP_FILES[lab.id] = (time.time(), found)
+    return found
+
+
+def started_at(lab) -> float | None:
+    try:
+        return float((lab.run_dir / STARTED).read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def bgp_sessions(ends: list) -> tuple[int, int]:
+    """(established, configured) BGP sessions in a snapshot's ends: one per router and peer (FRR lists a
+    peer once per address family)."""
+    seen: dict = {}
+    for e in ends:
+        if e.get("proto") == "bgp":
+            k = (e.get("node"), e.get("addr") or e.get("if") or e.get("peer"))
+            seen[k] = seen.get(k, True) and (e.get("level") or level(e.get("state", ""))) == "up"
+    return sum(seen.values()), len(seen)
+
+
+def bgp_wait(lab, now: float | None = None, snap: dict | None = None) -> dict | None:
+    """None when there's nothing to say; else {"state": "converging" | "partial", "up", "total", "since"}.
+
+    "converging": within CONVERGE_S of the start, some configured session isn't Established yet (or no
+    router reports its sessions yet). "partial": after that and up to SOFT_S, some still aren't. Only for
+    a running lab whose start-up files run BGP, and only once its start time is known."""
+    t0 = started_at(lab)
+    now = time.time() if now is None else now
+    if t0 is None or now - t0 >= SOFT_S or not bgp_at_start(lab):
+        return None
+    try:
+        up, total = bgp_sessions((snap if snap is not None else snapshot(lab))["ends"])
+    except Exception:
+        up, total = 0, 0
+    if total and up == total:
+        return None
+    since = round(now - t0)
+    if now - t0 < CONVERGE_S:
+        return {"state": "converging", "up": up, "total": total, "since": since}
+    return {"state": "partial", "up": up, "total": total, "since": since} if total else None
+
+
+def bgp_text(w: dict | None) -> str:
+    """The hint's words, the same in the CLI and the web UI."""
+    if not w:
+        return ""
+    n = f"{w['up']}/{w['total']} sessions up" if w["total"] else "sessions starting"
+    return f"BGP still converging ({n})" if w["state"] == "converging" else f"BGP: {n}"

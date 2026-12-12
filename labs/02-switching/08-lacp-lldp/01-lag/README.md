@@ -260,7 +260,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/support/docs/switches/catalyst-9300-series-switches/220367-troubleshoot-etherchannels-on-catalyst-9.html
 junos:
   cmd: show lacp interfaces ae0
-  doc: https://juniper.net/documentation/en_US/junos13.2/topics/reference/command-summary/show-lacp-interfaces-ex-series.html
+  doc: https://networkingdocs.hpe.com/documentation/en_US/junos13.2/topics/reference/command-summary/show-lacp-interfaces-ex-series.html
 ```
 
 ### What happened

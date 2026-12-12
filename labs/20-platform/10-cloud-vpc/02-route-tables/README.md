@@ -217,7 +217,7 @@ junos:
     set security nat static rule-set from-isp from zone untrust
     set security nat static rule-set from-isp rule lb match destination-address 198.51.100.30/32
     set security nat static rule-set from-isp rule lb then static-nat prefix 10.20.1.30/32
-  doc: https://www.juniper.net/documentation/us/en/software/junos/nat/nat.pdf
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/nat/nat.pdf
 ```
 ```bash on:inet
 ping -c 2 198.51.100.30

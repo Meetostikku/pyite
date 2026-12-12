@@ -188,7 +188,7 @@ show ip mroute
 ```vendors
 junos:
   cmd: show igmp group detail
-  doc: https://juniper.net/documentation/en_US/junos13.2/topics/reference/command-summary/show-igmp-group.html
+  doc: https://networkingdocs.hpe.com/documentation/en_US/junos13.2/topics/reference/command-summary/show-igmp-group.html
 ```
 
 Then look at `r2` and `r1`:
@@ -201,7 +201,7 @@ show ip pim join
 ```vendors
 junos:
   cmd: show pim join
-  doc: https://juniper.net/documentation/en_US/junos13.1/topics/reference/command-summary/show-pim-join.html
+  doc: https://networkingdocs.hpe.com/documentation/en_US/junos13.1/topics/reference/command-summary/show-pim-join.html
 ```
 
 ### What happened
@@ -467,10 +467,16 @@ scope `e` (global). RFC 4607 §1 allocates `ff3x::/32` for IPv6 SSM and assigns 
 `ff3x::/96` (keeping bits 32–95 zero), so `ff3e::1:1` is recognised as SSM on every router without any
 configuration.
 
-```mermaid
-block-beta
-  columns 4
-  a["ff: multicast"] b["3: flags"] c["e: scope"] d["::1:1 group ID"]
+```figure
+type: address
+title: "The SSM group ff3e::1:1, field by field"
+note: "Multicast address layout from RFC 4291 §2.7; the flags from RFC 3306 §6."
+address: "ff3e::1:1"
+parts:
+  - {name: Multicast, bits: 8, value: ff, about: "every IPv6 multicast address starts with ff"}
+  - {name: Flags, bits: 4, value: "3", highlight: true, about: "P=1, T=1: unicast-prefix-based with prefix length 0, reserved for SSM"}
+  - {name: Scope, bits: 4, value: e, about: "global"}
+  - {name: Group ID, bits: 112, value: "::1:1"}
 ```
 
 **Predict:** `h1`'s box already asks for (`2001:db8:1::10`, `ff3e::1:1`). What is the one thing
@@ -491,7 +497,7 @@ show ipv6 mroute
 ```vendors
 junos:
   cmd: show mld group detail
-  doc: https://juniper.net/documentation/en_US/junos13.1/topics/reference/command-summary/show-mld-group.html
+  doc: https://networkingdocs.hpe.com/documentation/en_US/junos13.1/topics/reference/command-summary/show-mld-group.html
 ```
 
 ### What happened

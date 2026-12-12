@@ -231,7 +231,7 @@ junos:
     set vlans unused vlan-id 99
     set interfaces ge-0/0/3 native-vlan-id 99
     set interfaces ge-0/0/3 unit 0 family ethernet-switching vlan members [ sales engineering unused ]
-  doc: https://www.juniper.net/documentation/us/en/software/junos/multicast-l2/topics/topic-map/bridging-and-vlans.html#id-configuring-the-native-vlan-identifier
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/multicast-l2/topics/topic-map/bridging-and-vlans.html#id-configuring-the-native-vlan-identifier
 eos:
   cmd: |
     interface Ethernet3

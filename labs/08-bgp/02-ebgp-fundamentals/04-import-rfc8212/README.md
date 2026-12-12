@@ -152,7 +152,7 @@ ios-xe:
 junos:
   cmd: |
     show route protocol bgp
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
 Both `10.255.0.2/32` and `192.168.2.0/24` now appear as `u*>` (used, valid, best) in the BGP RIB and `Active: True` with route preference `170` in the route table:

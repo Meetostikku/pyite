@@ -181,7 +181,7 @@ junos:
   cmd: |
     show bgp summary
     show route table inet6.0 protocol bgp
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
 ```bash on:h1

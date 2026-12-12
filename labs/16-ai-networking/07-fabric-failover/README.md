@@ -213,7 +213,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
 junos:
   cmd: show bgp summary
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 eos:
   cmd: show bgp ipv4 unicast summary
   doc: https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp
@@ -610,5 +610,5 @@ labctl check ai-fabric-failover
 - [FRRouting 10.4 BGP documentation, `neighbor PEER interface remote-as`](https://github.com/FRRouting/frr/blob/stable/10.4/doc/user/bgp.rst): meant for point-to-point links; only one neighbor comes up on a shared segment (Concepts)
 - [FRRouting BFD documentation](https://docs.frrouting.org/en/latest/bfd.html): `bfd profile`, `detect-multiplier`, `receive-interval` and `transmit-interval` (default 300 ms), `echo receive-interval` (default 50 ms) and `echo-mode` (off by default) (Part 2, Concepts)
 - [Cisco IOS-XE BGP Command Reference](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html): `show bgp ipv4 unicast summary` (Part 1)
-- [Juniper Junos BGP Documentation](https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html): `show bgp summary` (Part 1)
+- [Juniper Junos BGP Documentation](https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html): `show bgp summary` (Part 1)
 - [Arista EOS BGP User Manual](https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp): `show bgp ipv4 unicast summary`, RFC 8950 unnumbered (Part 1)

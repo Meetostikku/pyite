@@ -29,6 +29,7 @@ checks:
     hint: Check `show ip route 192.168.2.0/24` on r1; the r1–r3 metric should still be 50, so IPv4 stays on r2.
 
   - name: "Task 2: h1 reaches h2 over both IPv4 (192.168.2.10) and IPv6 (2001:db8:2::10)"
+    wait: 45   # FRR IS-IS: about 30 s (lsp-gen-interval) after the change; measured 38 s here
     node: h1
     via: sh
     cmd: ping -c2 -W1 192.168.2.10 >/dev/null && ping -6 -c2 -W1 2001:db8:2::10

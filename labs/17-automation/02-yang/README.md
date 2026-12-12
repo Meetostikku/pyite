@@ -227,7 +227,7 @@ info from state interface ethernet-1/1 | as json
 ```vendors
 junos:
   cmd: show interfaces ge-0/0/0 terse
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
 ```
 
 ### What happened
@@ -306,7 +306,7 @@ info from state interface ethernet-1/2 | as json
 ```vendors
 junos:
   cmd: show interfaces ge-0/0/1 terse
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
 ```
 
 ```text
@@ -533,7 +533,7 @@ info from state network-instance default interface lo0.0 | as json
 ```vendors
 junos:
   cmd: show interfaces lo0 terse
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
 ```
 
 ```text

@@ -376,7 +376,7 @@ ios-xe:
   doc: https://cisco.com/c/en/us/td/docs/ios-xml/ios/sec_data_acl/configuration/xe-17/sec-data-acl-xe-17-book/sec-acl-named.html
 junos:
   cmd: show firewall
-  doc: https://www.juniper.net/documentation/en_US/junos12.3/topics/example/firewall-filter-stateless-example-match-port-and-protocol.html
+  doc: https://networkingdocs.hpe.com/documentation/en_US/junos12.3/topics/example/firewall-filter-stateless-example-match-port-and-protocol.html
 ```
 
 ```text
@@ -809,7 +809,7 @@ junos:
     # SRX security policies are stateful by default: permit staff to servers,
     # and replies are allowed by the session table, with no rule for them
     show security flow session
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-security-flow-session.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-security-flow-session.html
 ```
 
 Run the attack again with this card active, then look at the drop counter and the table of

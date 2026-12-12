@@ -137,7 +137,7 @@ gnmic -a 192.168.1.1:57400 -u admin -p NokiaSrl1! --skip-verify get \
 ```vendors
 junos:
   cmd: show interfaces ge-0/0/1 terse
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
 ```
 
 Sample output from `capabilities` and `get`:
@@ -358,7 +358,7 @@ info from running interface lo0 subinterface 0 ipv4 | as json
 ```vendors
 junos:
   cmd: show interfaces lo0 terse
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
 ```
 
 ```text
@@ -487,7 +487,7 @@ info from state network-instance default interface lo1.0 | as json
 ```vendors
 junos:
   cmd: show interfaces lo0 terse
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
 ```
 
 ### What happened

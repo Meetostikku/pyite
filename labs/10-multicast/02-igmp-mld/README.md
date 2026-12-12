@@ -310,7 +310,7 @@ show ip igmp groups
 ```vendors
 junos:
   cmd: show igmp group
-  doc: https://juniper.net/documentation/en_US/junos13.2/topics/reference/command-summary/show-igmp-group.html
+  doc: https://networkingdocs.hpe.com/documentation/en_US/junos13.2/topics/reference/command-summary/show-igmp-group.html
 ```
 
 Then run `timeout 5 tcpdump -ni eth1 dst 239.1.1.1` on `h1` again, or the **Watch channel 1 on h1**
@@ -587,7 +587,7 @@ show ip igmp interface
 ```vendors
 junos:
   cmd: show igmp interface
-  doc: https://juniper.net/documentation/en_US/junos13.1/topics/reference/command-summary/show-igmp-interface.html
+  doc: https://networkingdocs.hpe.com/documentation/en_US/junos13.1/topics/reference/command-summary/show-igmp-interface.html
 ```
 
 ### What happened
@@ -871,7 +871,7 @@ show ipv6 mld groups
 ```vendors
 junos:
   cmd: show mld group
-  doc: https://juniper.net/documentation/en_US/junos13.1/topics/reference/command-summary/show-mld-group.html
+  doc: https://networkingdocs.hpe.com/documentation/en_US/junos13.1/topics/reference/command-summary/show-mld-group.html
 ```
 
 ```bash on:h1

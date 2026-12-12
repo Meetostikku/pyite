@@ -151,7 +151,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/cdp-lldp-mac-udld/cdp-lldp-mac-udld-configuration-guide/c-configure-mac.html
 junos:
   cmd: set protocols l2-learning global-mac-table-aging-time 60
-  doc: https://www.juniper.net/documentation/en_US/junos/topics/reference/configuration-statement/global-mac-table-aging-time-edit-protocols-l2-learning.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/global-mac-table-aging-time-edit-protocols-l2-learning.html
 eos:
   cmd: mac address-table aging-time 60
   doc: https://www.arista.com/en/um-eos/eos-data-transfer

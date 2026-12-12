@@ -89,7 +89,7 @@ checks:
   - name: "Task 5: server records UDP socket receive-buffer drops"
     node: server
     via: sh
-    cmd: "nstat -az UdpRcvbufErrors | awk '/UdpRcvbufErrors/ {print ($2 > 0) ? \"dropped\" : \"zero\"}'"
+    cmd: "nstat -asz UdpRcvbufErrors | awk '/UdpRcvbufErrors/ {print ($2 > 0) ? \"dropped\" : \"zero\"}'"
     contains: "dropped"
     hint: Send a burst of UDP datagrams to 192.168.2.10:9999 and check nstat -az UdpRcvbufErrors on server.
 

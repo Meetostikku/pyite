@@ -149,7 +149,7 @@ ios-xr:
   doc: https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/segment-routing-v6/srv6-config-guide-cisco8000.html
 junos:
   cmd: show isis database extensive
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-isis-database.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-isis-database.html
 ```
 
 Once fixed, confirm both ping and the south path (`2001:db8:0:4::1` at hop 3). IS-IS has to advertise the change and run Shortest Path First (SPF) again first: if the ping still fails right after your fix, give it up to a minute (15–45 s was seen in testing) before you look further.

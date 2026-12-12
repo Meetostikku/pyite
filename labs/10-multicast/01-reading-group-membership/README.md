@@ -807,5 +807,5 @@ the group membership interval, 70 s with this query interval, and counts down un
 - [RFC 2710](https://www.rfc-editor.org/rfc/rfc2710) and [RFC 3810](https://www.rfc-editor.org/rfc/rfc3810): MLD versions 1 and 2, ICMPv6 types 130, 131, 132 and 143
 - [RFC 4291 §2.7.1](https://www.rfc-editor.org/rfc/rfc4291#section-2.7.1): solicited-node multicast addresses
 - [RFC 4541 §2.1.1–2.1.2](https://www.rfc-editor.org/rfc/rfc4541#section-2.1.1): reports forwarded only to router ports; unregistered traffic and 224.0.0.0/24 flooding
-- [Juniper Junos, `immediate-leave` (IGMP snooping, QFX Series)](https://www.juniper.net/documentation/en_US/junos13.2/topics/reference/configuration-statement/immediate-leave-igmp-snooping-qfx-series.html): use only with one IGMPv2 host on the interface
+- [Juniper Junos, `immediate-leave` (IGMP snooping, QFX Series)](https://networkingdocs.hpe.com/documentation/en_US/junos13.2/topics/reference/configuration-statement/immediate-leave-igmp-snooping-qfx-series.html): use only with one IGMPv2 host on the interface
 - [FRR source, pimd/pim_cmd_common.c](https://github.com/FRRouting/frr/blob/frr-10.4.1/pimd/pim_cmd_common.c): `show ip igmp interface` prints `mtrc` for an interface whose IGMP socket is mtrace-only

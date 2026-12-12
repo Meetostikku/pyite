@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Version | 1.26 (2026-12-09) |
+| Version | 1.28 (2026-12-11) |
 | Applies to | every directory under `labs/` |
 | Consumers | the PYITE web UI (workbook, topology, show-in-action, Tests, Checks, IPAM), `labctl` (start, check, solve, validate), `scripts/test-labs.sh` |
 | Companion | [LAB_FORMAT.md](LAB_FORMAT.md) is the full `lab.yaml` field reference; this document is the contract for writing a lab *as a workbook* |
@@ -95,8 +95,9 @@ mechanism to someone else in their own words.
   operation the tasks use: what it is, why it exists, how it works step by step, and what it looks
   like on the wire and in `show` output. Link back to the reading lesson for more, but don't rely on it.
 * **Budget.** About 400–900 words of prose per Part, and at most 6,000 words of prose in the whole
-  workbook (code blocks, tables and folds excluded; lint enforces the total). If a topic needs more,
-  it is two labs.
+  workbook (code blocks, tables, headings, quotes, folds and the reference list excluded; list items
+  count like paragraphs, and the 150-word paragraph limit applies to each item; lint enforces the
+  total, and `scripts/review-labs.py` counts the same way). If a topic needs more, it is two labs.
 
 **Before** (accurate, but a wall of facts):
 
@@ -370,7 +371,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_ospf/command/iro-cr-book/ospf-s1.html
 junos:
   cmd: show ospf neighbor
-  doc: https://www.juniper.net/documentation/us/en/software/junos/ospf/topics/ref/command/show-ospf-ospf3-neighbor.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-ospf-ospf3-neighbor.html
 sros:
   cmd: show router ospf neighbor
   doc: https://documentation.nokia.com/sr/24-10/7750-sr/cli-books/clear-monitor-show-tools-commands/cmst-n-commands.html#ai9j784lwf
@@ -833,7 +834,8 @@ its entry, with a link to the lab that teaches it.
 
 **Status: built 2026-11-30 (`labctl/ui/figure.js`).** A ```` ```figure ```` block is YAML that the
 Workbook draws as a picture in the UI's theme colours. It covers the two pictures Mermaid draws
-badly: **packet headers** (`type: header`) and **encapsulation** (`type: stack`). Ladders, state
+badly: **packet headers** (`type: header`) and **encapsulation** (`type: stack`), plus **MPLS label
+stacks** (`type: labels`) and **addresses with prefix brackets** (`type: address`). Ladders, state
 machines and flowcharts stay in Mermaid (§6.3: `sequenceDiagram`, `stateDiagram-v2`, `flowchart`).
 Use a `header` figure instead of `packet-beta` for any header with flags, odd sizes or
 variable-length parts.
@@ -859,7 +861,8 @@ fields:
 | `note` | Optional (headers and stacks): one short line drawn small under the title. Use it for the source: `"Layout from RFC 791 §3.1."`, `"Layout from RFC 2131 §2. The options are defined in RFC 2132."` (stacks: `"Encapsulation from RFC 2784."`). Quote it. |
 | `width` | Bits per row: 32 (default), 16 or 8. Use 8 to blow up a flags byte. |
 | `fields` | In wire order. Each has `name` and exactly one of `bits` or `bytes`. |
-| `bits` / `bytes` | A whole number, `var` (variable length), or a range in quotes such as `"46-1500"`. A variable field ends its row with a ragged edge and the next field starts a new row. A long fixed field is drawn shortened (below). |
+| `bits` / `bytes` | A whole number, `var` (variable length), or a range in quotes such as `"46-1500"`. A variable field ends its row with a ragged edge and the next field starts a new row. A long fixed field is drawn shortened (below). `0` marks a field that is in the layout but empty in this packet (a keepalive's data): it is drawn as a dashed row of its own, `no data · 0 bytes` with a `value`, `empty · 0 bytes` without. It must start a row (after a variable field, or where the fields before it fill whole rows). |
+| `hex` | Optional, on the figure (not a field): this packet's bytes in quotes, `hex: "03 06 40 00 00 00 00 05"` (spaces, colons and `0x` are ignored). Drawn under the grid as a dump, 16 bytes a row: offset, hex, and the bytes as text (`.` for unprintable), as Wireshark and `tcpdump -X` show them. The bytes of a `highlight` field are highlighted in the dump too, and hovering a byte names its field. Give exactly as many bytes as the fields add up to (with a variable field: at least the bytes before it). Use it instead of inlining the bytes as code next to the figure. |
 | `value` | Optional: the value in this packet, shown under the name with the size (`0x63825363 · 4 bytes`). Quote hex (`"0x8100"`): unquoted, YAML turns it into a decimal number (the lint catches it). |
 | `short` | Optional: a shorter label when the name doesn't fit its box (`TTL` for Time to Live). A name that doesn't fit and has no `short` gets a letter (a, b, c…). Either way a key under the figure spells it out. |
 | `about` | Optional: one plain phrase. Shown when you hover the field, and in the key under the figure for shortened names. |
@@ -908,6 +911,56 @@ hops:
 | `layers` | Each has `name`; optional `bits`/`bytes` (as for headers), `note` (one short line, shown without hops), `about` (hover), `highlight`, and `group`: consecutive layers with the same group get a bracket labelled with it ("the original frame from h1"). |
 | `hops` | Optional. Each has `at` (where on the path: `"r1 → r2"`), `values` (layer name → what to show there) and `drop` (layers not present there). |
 
+**Label stacks** (`type: labels`, added 1.28) draw MPLS and SR-MPLS label stacks, so a lesson never
+invents layer names such as "Top label" and "Bottom label, S=1". Each entry is a label number, or a
+mapping with `label` (0–1048575) and optional `tc` (0–7), `ttl` (0–255), `name`, `about` and
+`highlight`. Entries are top first. The S bit is worked out (1 on the bottom entry only, RFC 3032
+§2.1); an `s:` that disagrees is an error.
+
+````markdown
+```figure
+type: labels
+title: A repaired packet for r3 after r1–r2 fails, hop by hop
+note: "Label stack entries from RFC 3032 §2.1."
+payload: IPv4
+hops:
+  - {at: "r1 → r6", labels: [16005, 15001, 16003], payload: "dst 10.255.0.3"}
+  - {at: "r6 → r5", labels: [15001, 16003], payload: "dst 10.255.0.3"}
+  - {at: "r4 → r3", labels: [], payload: "dst 10.255.0.3"}
+```
+````
+
+| Key | Meaning |
+|---|---|
+| `title`, `note` | As for headers. |
+| `entries` | One stack, drawn to scale as a 32-bit grid: one row per entry (Label 20 bits, TC 3, S 1, TTL 8), its `name` to the left (or `top` / `bottom`), the `payload` as a dashed row under it, and the stack's size (`3 entries · 12 bytes`). |
+| `hops` | A stack per hop instead (give `entries` or `hops`, not both). Each has `at`, `labels` (the stack there, top first; `[]` for none) and optional `payload` (what to show in the payload box). Stacks line up from the bottom, so a pushed label appears on the left and a popped one leaves a dashed slot; a label that changed since the hop before is highlighted, and each row ends with the bytes of labels (`+12 bytes`). TC and TTL get a column only when some entry gives them. |
+| `payload` | Optional: what the stack carries (`IPv4`). |
+
+**Addresses** (`type: address`, added 1.28) draw an IPv4 or IPv6 address in full (8 groups of 4 hex
+digits, or 4 octets) with brackets under it for its parts: a /48 site prefix, /64 subnet and interface
+ID; an SRv6 locator, function and argument; an SSM range.
+
+````markdown
+```figure
+type: address
+title: "r2's SID fc00:0:2:1:: split into its fields"
+note: "SID format from RFC 8986 §3.1."
+address: "fc00:0:2:1::"
+parts:
+  - {name: Block, bits: 32, group: Locator}
+  - {name: Node, bits: 16, group: Locator}
+  - {name: Function, bits: 16, highlight: true}
+```
+````
+
+| Key | Meaning |
+|---|---|
+| `title`, `note` | As for headers. Quote a title with an IPv6 address in it (below). |
+| `address` | The address as written (`"fc00:0:2:1::"`, `192.168.30.70/26`; a `/len` is ignored). Quote IPv6. An IPv6 address that was shortened gets a line saying it is written out in full. |
+| `parts` | From the left. Each has `name` and `bits`; optional `value` (shown with the size), `about` (hover), `highlight` (its digits are highlighted) and `group`: consecutive parts with the same group get a second bracket (Block + Node = Locator). Each bracket shows its size and where it ends (`16 bits · /48`); a name too wide for its bracket gets a letter and goes in the key. The parts may stop short of the whole address; the rest has no bracket. A boundary inside a group or octet is drawn as a tick through it. |
+| `binary` | IPv4 only: `true` shows each octet in binary under its decimal, so a /26 boundary falls between two bits. |
+
 Rules:
 
 * **Fit the column.** A 32-bit header is about 520 px wide and is scaled to the Workbook column.
@@ -919,6 +972,11 @@ Rules:
   answer, not before. Troubleshooting labs never show a broken value.
 * `labctl validate` checks every figure: the YAML, the keys, sizes that add up to whole bytes, and
   hop names that match layers. Check that it draws in the Workbook panel too.
+* **Quote titles and captions with a `: ` in them.** YAML ends a value at a colon followed by a space,
+  so `title: The prefix 2001:db8:: is for documentation` breaks the block (`::` then a space). When a
+  ```` ```figure ```` or ```` ```show ```` block isn't valid YAML, `labctl validate` names the README
+  line of the problem and of the block's fence, quotes the offending line, and says which key to
+  quote.
 * Figure text isn't checked for acronyms, so spell them out in the prose around it (§1.2).
 * Until a figure is written, mark the place with `<!-- figure: <type> <what> -->`.
 
@@ -1004,6 +1062,8 @@ Each check runs one command on one node; see LAB_FORMAT.md for fields. For a wor
   `ip netns exec srbase-default ping …` with `via: sh`.
 * `hint` SHOULD name the command that shows the problem, not the fix.
 * Checks MUST be deterministic once converged; `labctl check --wait` retries for convergence.
+* A check whose end state is slow by design (FRR IS-IS routes: about 30 s, one `lsp-gen-interval`)
+  sets `wait:` (seconds, at most 90; LAB_FORMAT.md), so the learner's own Check retries instead of failing.
 
 ### 7.2 Fail-before, pass-after
 
@@ -1419,3 +1479,5 @@ labctl check <id>
 | 1.24 | 2026-12-08 | §6.6 figures: optional `note:` under the title (RFC sources move there, out of titles); long fixed header fields are drawn 2 rows high with break marks and their size |
 | 1.25 | 2026-12-08 | §6.6 header figures show every field's size under its name (`value · size` with a value); a field too narrow for it has the size in the key |
 | 1.26 | 2026-12-09 | §6.6 header figures give every field up to 32 bits its size in bits (`16 bits`); larger fields keep bytes |
+| 1.27 | 2026-12-11 | §1.2 word budget: list items count as prose (and each item gets the 150-word paragraph limit); validate and review-labs.py count alike (Q59/Q63/Q68) |
+| 1.28 | 2026-12-11 | §6.6 figures: `bytes: 0` (an empty field, drawn dashed), `hex:` dumps on header figures, `type: labels` (MPLS label stacks, one or per hop) and `type: address` (addresses with prefix brackets); invalid YAML in a figure or show block is reported with its README line and a quoting hint (Q62/Q66/Q67/Q70) |

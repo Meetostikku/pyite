@@ -184,7 +184,7 @@ junos:
   cmd: |
     show bgp summary
     show route protocol bgp 172.16.1.1/32 detail
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
 All three sessions reach `Established`, yet `172.16.1.1/32` has **no best path**:

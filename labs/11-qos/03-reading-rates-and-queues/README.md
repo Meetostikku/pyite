@@ -871,7 +871,7 @@ TCP retransmitted nothing, and the upload delivered slightly more.
 - [RFC 2697 §3](https://www.rfc-editor.org/rfc/rfc2697#section-3) and [RFC 2698 §3](https://www.rfc-editor.org/rfc/rfc2698#section-3): the metering rules, colour-blind and colour-aware, buckets starting full (Going deeper: the two three-colour meters)
 - [tc-fq_codel(8)](https://man7.org/linux/man-pages/man8/tc-fq_codel.8.html): defaults for limit, memory_limit, flows, target, interval, quantum; ECN on by default; newer flows served first (Going deeper: fq_codel as Linux ships it)
 - [RFC 3246](https://www.rfc-editor.org/rfc/rfc3246): Expedited Forwarding, and policing it (§2.10)
-- [Juniper Junos, "Determining Proper Burst Size for Traffic Policers"](https://www.juniper.net/documentation/us/en/software/junos/routing-policy/topics/concept/policer-mx-m120-m320-burstsize-determining.html): at least 5 ms at line rate, at least 10 × MTU (TCP and policers)
+- [Juniper Junos, "Determining Proper Burst Size for Traffic Policers"](https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/policer-mx-m120-m320-burstsize-determining.html): at least 5 ms at line rate, at least 10 × MTU (TCP and policers)
 - [RFC 9438](https://www.rfc-editor.org/rfc/rfc9438): CUBIC, the multiplicative decrease (§4.6)
 - [RFC 7567](https://www.rfc-editor.org/rfc/rfc7567): the IETF's AQM recommendations
 - [RFC 8289](https://www.rfc-editor.org/rfc/rfc8289): CoDel

@@ -283,9 +283,9 @@ stage:
   nodes:
     bot: {at: [40, 150], kind: host, label: botnet}
     up: {at: [210, 150], label: upstream}
-    edge: {at: [380, 150], label: "your border"}
-    srv: {at: [520, 60], kind: host, label: "203.0.113.130"}
-    shop: {at: [520, 240], kind: host, label: "203.0.113.10"}
+    edge: {at: [440, 150], label: "your border"}
+    srv: {at: [580, 60], kind: host, label: "203.0.113.130"}
+    shop: {at: [580, 240], kind: host, label: "203.0.113.10"}
   links: [bot-up, {up-edge: "1 Gbit/s"}, edge-srv, edge-shop]
 simulate:
   - caption: 20 Gbit/s arrives at the upstream for 203.0.113.130. Only 1 Gbit/s fits down your link, so about 95% of everything is dropped there, attack and real users alike.

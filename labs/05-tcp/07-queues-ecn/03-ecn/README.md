@@ -209,12 +209,32 @@ accepts incoming ECN requests).
 **Predict:** the last lab's upload lost 24 to 29 packets to CoDel. With ECN on both ends, how many will it
 lose now, and will the ping change?
 
-**Task 2.** Run the upload with a ping, then read the counters on all three nodes:
+**Task 2.** Reset the counters you are going to read, then run the upload with a ping and read
+them on all three nodes.
+
+The counters only ever go up. `r1`'s queue still holds the totals of every upload since it was
+created, including the last lab's drops, and `server`'s already count Task 1's handshake upload. So
+first give `r1` a fresh queue: a queue discipline (qdisc) starts its statistics at zero when it is
+created, and only then. `tc qdisc replace` or `tc qdisc change` on the same handle keeps the old
+totals (we measured it), so delete it and add it again:
+
+```bash on:r1
+tc qdisc del dev eth2 parent 1:10
+tc qdisc add dev eth2 parent 1:10 handle 20: fq_codel
+```
+
+For the hosts' counters, `nstat -n` prints nothing and saves every counter's current value; a later
+`nstat` without `-a` prints only how much each one grew since (`-z` keeps the ones that didn't):
+
+```bash on:server
+nstat -n
+```
 
 ```bash on:client
+nstat -n
 iperf3 -c 192.168.2.10 -t 10 -b 20M | grep -E 'sender|receiver' &
 sleep 4; ping -c 10 -i 0.3 192.168.2.10 | tail -1; wait
-nstat -az TcpExtTCPDeliveredCE
+nstat -z TcpExtTCPDeliveredCE
 ```
 
 ```bash on:r1
@@ -222,7 +242,7 @@ tc -s qdisc show dev eth2 parent 1:10
 ```
 
 ```bash on:server
-nstat -az IpExtInECT0Pkts IpExtInCEPkts
+nstat -z IpExtInECT0Pkts IpExtInCEPkts
 ```
 
 ```vendors
@@ -237,29 +257,36 @@ ios-xe:
 
 ### What happened
 
-A sample run (the first Task 2 upload after the previous lab):
+A sample run, trimmed to the lines that matter:
 
 ```text
-rtt min/avg/max/mdev = 20.751/21.084/21.794/0.303 ms
-[  5]   0.00-10.00  sec  12.0 MBytes  10.1 Mbits/sec    0             sender
-  maxpacket 1514 drop_overlimit 0 new_flow_count 304 ecn_mark 29
-IpExtInECT0Pkts                 8311
-IpExtInCEPkts                   29
+rtt min/avg/max/mdev = 20.296/21.203/25.381/1.429 ms
+[  5]   0.00-10.00  sec  11.6 MBytes  9.75 Mbits/sec    0             sender
+TcpExtTCPDeliveredCE            667                0.0
+ Sent 12440313 bytes 8244 pkt (dropped 0, overlimits 0 requeues 0)
+  maxpacket 1514 drop_overlimit 0 new_flow_count 17 ecn_mark 26
+IpExtInECT0Pkts                 8197               0.0
+IpExtInCEPkts                   26                 0.0
 ```
 
 Trace the ECN loop across all three nodes' counters:
 
-- On `r1`: `ecn_mark 29` climbed while `dropped` stayed unchanged — `fq_codel` marked 29 packets
-  `CE` instead of dropping them (24 to 29 per run in our three runs).
-- On `server`: `IpExtInECT0Pkts 8311` counts unmarked ECN-capable packets arriving, about 8,300
-  per 10-second upload. `nstat -a` counts since the container started, so a second run adds
-  another 8,300 or so. `IpExtInCEPkts 29` counts the exact 29 packets `r1` marked `CE` (which
-  `server` echoed back with `ECE`).
-- On `client`: `TcpExtTCPDeliveredCE` counts the congestion-marked events echoed back to the sender,
-  and `iperf3` reports `10.1 Mbits/sec` with **0 retransmissions** and a **21.1 ms** ping.
+- On `r1`: `ecn_mark 26` while `dropped` stayed at `0`: `fq_codel` marked 26 packets `CE` instead
+  of dropping them. Because the queue was new, every number on these lines belongs to this one
+  upload: `Sent 8244 pkt` is everything `client` sent towards `server` while you watched. Our runs gave 24 to 29 marks.
+- On `server`: `IpExtInECT0Pkts 8197` counts the unmarked ECN-capable packets that arrived, about
+  8,200 per 10-second upload (8,188 to 8,203 in three of our runs). `IpExtInCEPkts 26` is exactly
+  the 26 packets `r1` marked `CE`, which `server` echoed back with `ECE`. Together they make
+  8,223, a few short of the 8,244 `r1` sent; the rest are packets that are never ECN-capable: the
+  pings, the handshakes, and pure ACKs without data (RFC 3168 §6.1.1 and §6.1.4).
+- On `client`: `TcpExtTCPDeliveredCE 667` is far more than 26 marks. It counts the packets
+  acknowledged by ACKs that carried `ECE`, and in classic ECN the receiver sets `ECE` on every ACK
+  from the first `CE` until the sender's `CWR` arrives, a full round trip later. Our runs read 663
+  to 667. `iperf3` reports about 9.7 Mbit/s with **0 retransmissions**, and the ping averaged
+  **20.7 to 21.2 ms**.
 
 ```show
-title: Task 2, 29 marks and no drops
+title: Task 2, 26 marks and no drops
 text: Simulated, from the counters above. Step through where each counter on the three nodes moved.
 tables:
   "counters":
@@ -269,14 +296,14 @@ tables:
       - [server, IpExtInCEPkts, "0"]
       - [client, retransmissions, "-"]
 simulate:
-  - caption: The upload's packets leave client as ECT(0). server counts about 8,300 such unmarked ECN-capable packets.
+  - caption: The upload's packets leave client as ECT(0). server counts about 8,200 such unmarked ECN-capable packets.
     send:
       - {path: [client, r1, r2, server], label: "data, ECT(0)", color: "#e8590c"}
-  - caption: Whenever CoDel on r1 would have dropped, it marks CE instead. Over 10 seconds that happens 29 times in this run, and dropped does not move.
+  - caption: Whenever CoDel on r1 would have dropped, it marks CE instead. Over 10 seconds that happens 26 times in this run, and dropped stays at 0.
     send:
       - {path: [r1, r2, server], label: "data, CE", color: "#c92a2a"}
-    tables: {"counters": {set: [[r1, ecn_mark, "29"], [server, IpExtInCEPkts, "29"]]}}
-  - caption: server echoes each with ECE; client cuts cwnd and answers CWR. The upload keeps 10.1 Mbit/s with 0 retransmissions, and the ping stays at 21.1 ms.
+    tables: {"counters": {set: [[r1, ecn_mark, "26"], [server, IpExtInCEPkts, "26"]]}}
+  - caption: server echoes each with ECE; client cuts cwnd and answers CWR. The upload keeps 9.75 Mbit/s with 0 retransmissions, and the ping stays at 21.2 ms.
     send:
       - {path: [server, r2, r1, client], label: "ACK + ECE", color: "#c2255c"}
       - {path: [client, r1, r2, server], label: "data + CWR", color: "#2b8a3e", at: 2.1}
@@ -312,7 +339,7 @@ choices:
 Classic ECN feedback is coarse. The receiver sets `ECE` on every ACK from the first `CE` until it
 sees `CWR`, so whether one packet or fifty were marked in that round trip, the sender sees the same
 thing: "at least one". RFC 3168 §6.1.2 therefore says the sender reacts **at most once per window**,
-exactly as for losses in one window. In Task 2, 29 marks over 10 seconds meant up to 29 window cuts; CoDel spaces
+exactly as for losses in one window. In Task 2, 26 marks over 10 seconds meant up to 26 window cuts; CoDel spaces
 its signals at least tens of milliseconds apart, so most landed in different windows.
 
 Data Center TCP (DCTCP, RFC 8257) changed both ends to use the *amount* of marking. The receiver echoes
@@ -418,3 +445,7 @@ labctl check tcp-queues-ecn-ecn
 - [RFC 8257 §3.3–3.4](https://www.rfc-editor.org/rfc/rfc8257#section-3.3): DCTCP's α estimate with g = 1/16 and the cut `cwnd × (1 − α/2)`
 - [tc-fq_codel(8)](https://man7.org/linux/man-pages/man8/tc-fq_codel.8.html): `ce_threshold`
 - Padma Bhooma (Apple), ["TCP ECN: Experience with enabling ECN on the Internet"](https://datatracker.ietf.org/meeting/98/materials/slides-98-maprg-tcp-ecn-experience-with-enabling-ecn-on-the-internet-padma-bhooma-00.pdf), IETF 98 MAPRG, 2017: Apple's staged rollout
+- [RFC 3168 §6.1.1, §6.1.3, §6.1.4](https://www.rfc-editor.org/rfc/rfc3168#section-6.1.3): SYNs and pure ACKs are sent Not-ECT; the receiver sets ECE on every ACK until a CWR arrives
+- [Linux `tcp_input.c` v6.8](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp_input.c?h=v6.8) (`tcp_newly_delivered()`): `TCPDeliveredCE` adds the packets newly delivered by each ACK that carries ECE
+- [nstat(8)](https://man7.org/linux/man-pages/man8/nstat.8.html): `-n` updates the history without printing, a plain call prints the increments since the last one, `-z` zeros
+- Live output from this lab (Dec 11 2026): three Task 2 runs, each on a deleted and re-added `fq_codel` and after `nstat -n` (26 marks each, 8,188 to 8,203 ECT(0) packets, `TcpExtTCPDeliveredCE` 663 to 667); `tc qdisc replace` and `change` on the same handle kept the old totals

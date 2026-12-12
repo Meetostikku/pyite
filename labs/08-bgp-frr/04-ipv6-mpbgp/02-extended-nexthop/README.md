@@ -155,7 +155,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
 junos:
   cmd: show route table inet.0 protocol bgp
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
 In `r1`'s `Neighbor capabilities`, the extended next hop is now negotiated for IPv4 unicast, and `show bgp summary` shows a second block, `IPv4 Unicast Summary`, for the same `2001:db8:0:1::1` session:

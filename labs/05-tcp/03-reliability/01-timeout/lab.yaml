@@ -9,6 +9,6 @@ checks:
   - name: "Task 1: client timed out and retransmitted while the link was cut"
     node: client
     via: sh
-    cmd: nstat -az TcpExtTCPTimeouts | awk '/TcpExt/ {print ($2>0)?"timed out":"never"}'
+    cmd: nstat -asz TcpExtTCPTimeouts | awk '/TcpExt/ {print ($2>0)?"timed out":"never"}'
     contains: "timed out"
     hint: Start the trickle on client first, then black out r1 eth2 with loss 100% for a few seconds. nstat -az TcpExtTCPTimeouts on client.

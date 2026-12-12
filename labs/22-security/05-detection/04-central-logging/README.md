@@ -145,7 +145,7 @@ ss -ltn | grep 514
 ```vendors
 junos:
   cmd: set system syslog host 192.168.40.10 any info
-  doc: https://www.juniper.net/documentation/us/en/software/junos/network-mgmt/topics/topic-map/system-logging-on-a-single-chassis-system.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/network-mgmt/topics/topic-map/system-logging-on-a-single-chassis-system.html
 ```
 
 Send it a line by hand, the way any device would (busybox's `logger` can't send to a server, so

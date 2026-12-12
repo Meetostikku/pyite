@@ -154,9 +154,18 @@ Every check runs one command on one node and tests the output.
 | `baseline`     | `true`: meant to pass from the start (a fact the learner observes); a name starting `Baseline:` means the same |
 | `attack`       | the name of a test with `attack: true`: run it first, then this check (security labs, WORKBOOK_ICD §8.10) |
 | `pause`        | seconds to wait after the attack before the check runs (default 2, at most 30) |
+| `wait`         | seconds to keep retrying this check while it fails (at most 90), every time it runs: in the web UI, `labctl check` and the test scripts |
 
 Tests combine: a check passes only when all the tests on it pass. `labctl check <lab> --wait 60` retries
 failing checks while protocols converge.
+
+`wait` is for a check whose end state is slow to arrive by design, so a learner who checks straight
+after configuring still gets a pass. FRR IS-IS is the example: a router rebuilds its LSP at most once per
+`lsp-gen-interval` (30 s by default), so routes through a new adjacency appear about 30 s after the
+configuration. Its route checks carry `wait: 45`. The check is tried again every 3 seconds; one that
+passes stops at once, so `wait` only costs time when the answer is still wrong. While any failing
+check still has wait left, every failing check of the lab is read again, so a quicker one (an
+adjacency a few seconds behind) passes too; once none has wait left, the failures stand.
 
 ### Solutions
 
@@ -181,6 +190,21 @@ a DHCP client that retries). A lab uses flat files or task folders, never both.
 
 A good lab fails all its checks after `labctl start` (baseline checks aside) and passes them all after
 `labctl solve`. `scripts/test-labs.sh [id | series | NN-module]` verifies exactly that.
+
+**Check the workbook's packet values against a capture.** Numbers a workbook quotes from the wire
+(timers, sequence numbers, flags, TLVs, lengths) are best checked on a real capture taken at the point
+the workbook describes. `labctl capture <lab> <node:if> --after <task>` applies the solution up to and
+including that task (each per-task step in order, or `--after all` for the whole solution), then
+captures on the interface and saves a pcap under `.run/<lab>/captures/` (or `-o file.pcap`).
+`--during` starts the capture before the steps are applied, so the packets the task itself causes
+(the adjacency forming, the first Update) are in it. It stops after `--seconds N` (30 if neither
+`--seconds` nor `--count` is given), counted once the steps are applied, and prints how many packets
+it saved; none is an error. Read the pcap with `tshark -r` or open it in Wireshark:
+
+```
+sudo labctl capture isis-troubleshooting-frr r1:eth1 isis --after 1 --during --seconds 15
+tshark -r .run/isis-troubleshooting-frr/captures/r1_eth1_after1_during_*.pcap -V | less
+```
 
 ### Lab builder and IPAM
 

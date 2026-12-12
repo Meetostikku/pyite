@@ -196,7 +196,12 @@ eos:
   doc: https://www.arista.com/en/um-eos/eos-is-is
 ```
 
-Give it about 30 seconds, then check the summary in `r3`'s Level 2 LSP and `r4`'s routes:
+Give it about 40 seconds, then check the summary in `r3`'s Level 2 LSP and `r4`'s routes. FRR
+rebuilds a router's LSP at most once per `lsp-gen-interval` (30 seconds by default), so the LSP
+that carries the summary can follow your change by up to half a minute. When we measured it, `r4`
+had the `/23` 34 to 38 seconds after the configuration and `h1` reached `h2` after 34 to 36
+seconds, in three runs. The lab's checks wait that long for you, so **Check** passes even if you click it straight
+away:
 
 ```on:r4
 show isis database detail r3.00-00
@@ -377,3 +382,5 @@ labctl check isis-levels-area-summarization-frr
 - [RFC 5036 §3.5.7.1](https://www.rfc-editor.org/rfc/rfc5036#section-3.5.7.1): LDP uses a label only for an exact routing-table match (why loopbacks stay unsummarized)
 
 - [Nokia SR OS 24.3 Unicast Routing Protocols Guide: IS-IS, route summarization](https://documentation.nokia.com/sr/24-3/7750-sr/books/unicast-routing-protocols/is-is-unicast-routing-protocols.html): "the smallest metric used to advertise summary addresses of all the more specific" routes (Nokia SR OS behaviour)
+- [FRR isisd source, isis_constants.h and isis_lsp.c](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_constants.h): `DEFAULT_MIN_LSP_GEN_INTERVAL 30`, and `_lsp_regenerate_schedule()` waiting out that interval since the last generation
+- Live output from this lab (FRR 10.4.1, Dec 11 2026): checks polled every 1-2 s after Task 1's configuration in three runs (`r4` has the `/23` after 34-38 s, `h1` reaches `h2` after 34-36 s)

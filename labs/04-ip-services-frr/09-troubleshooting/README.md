@@ -205,7 +205,7 @@ conntrack -L -p tcp 2>/dev/null | grep 8443
 ```vendors
 junos:
   cmd: show security nat source rule all
-  doc: https://juniper.net/documentation/software/junos-es/junos-es93/junos-es-swcmdref/show-security-nat-source-rule.html
+  doc: https://networkingdocs.hpe.com/documentation/software/junos-es/junos-es93/junos-es-swcmdref/show-security-nat-source-rule.html
 ```
 
 **Task 1.** Get `tick` its market data, without changing how the rest of the office reaches the
@@ -327,7 +327,7 @@ pmc -u -b 0 'GET PARENT_DATA_SET' 'GET CURRENT_DATA_SET'
 ```vendors
 junos:
   cmd: show ptp clock
-  doc: https://juniper.net/documentation/en_US/junos13.1/topics/reference/command-summary/show-ptp-clock.html
+  doc: https://networkingdocs.hpe.com/documentation/en_US/junos13.1/topics/reference/command-summary/show-ptp-clock.html
 ```
 
 ```show
@@ -351,7 +351,7 @@ ping -c 5 -i 0.2 192.168.2.10
 ```vendors
 junos:
   cmd: show ptp port
-  doc: https://juniper.net/documentation/en_US/junos12.3/topics/reference/command-summary/show-ptp-port.html
+  doc: https://networkingdocs.hpe.com/documentation/en_US/junos12.3/topics/reference/command-summary/show-ptp-port.html
 ```
 
 **Task 4.** Bring tick's PTP offset back under 100 µs, without changing tick's or noc's PTP

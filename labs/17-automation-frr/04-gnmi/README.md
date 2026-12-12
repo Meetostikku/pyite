@@ -229,7 +229,7 @@ frr-api get all '/frr-interface:lib/interface[name="eth2"]'
 ```vendors
 junos:
   cmd: show interfaces ge-0/0/1 terse
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
 ```
 
 ```text
@@ -470,7 +470,7 @@ frr-api get config '/frr-interface:lib/interface[name="lo0"]'
 ```vendors
 junos:
   cmd: show interfaces lo0 terse
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
 ```
 
 ```text
@@ -612,7 +612,7 @@ show interface lo1 json
 ```vendors
 junos:
   cmd: show interfaces lo0 terse
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
 ```
 
 ```text

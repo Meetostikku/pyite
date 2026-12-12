@@ -41,5 +41,7 @@ RUN apk add --no-cache dnsmasq
 # and VPN labs (21-wan-vpn), not started by default: a lab's init script starts charon. nhrpd (DMVPN-style
 # labs) asks charon for IPsec over its VICI socket.
 RUN apk add --no-cache strongswan=5.9.13-r2 wireguard-tools-wg=1.0.20210914-r4
+# iptables/ip6tables for fault drills that drop or reject packets by rule (Q77): until now drills only had tc.
+RUN apk add --no-cache iptables ip6tables
 ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["/usr/lib/frr/pyite-start.sh"]

@@ -382,7 +382,7 @@ labctl check mpls-ldp-label-filtering
 ## Reference
 
 - [RFC 5036 §3.5.7](https://www.rfc-editor.org/rfc/rfc5036#section-3.5.7): LDP Label Mapping advertisement and local policy
-- [Junos: configuring the prefixes advertised into LDP](https://juniper.net/documentation/en_US/junos13.2/topics/usage-guidelines/mpls-configuring-the-prefixes-advertised-into-ldp-from-the-routing-table.html): by default only the loopback address is advertised
+- [Junos: configuring the prefixes advertised into LDP](https://networkingdocs.hpe.com/documentation/en_US/junos13.2/topics/usage-guidelines/mpls-configuring-the-prefixes-advertised-into-ldp-from-the-routing-table.html): by default only the loopback address is advertised
 - [Cisco IOS: MPLS LDP Local Label Allocation Filtering](https://www.cisco.com/en/US/docs/ios/mpls/configuration/guide/mp_ldp_alloc_filter.html): default allocation for all IGP routes, `allocate global host-routes`
 - [FRR 10.4 LDP documentation](https://docs.frrouting.org/en/latest/ldpd.html): `label local allocate host-routes` and `label local advertise to <acl> for <acl>`
 - [RFC 5036 §2.6.1.2](https://www.rfc-editor.org/rfc/rfc5036#section-2.6.1.2): ordered control, when an LSR may initiate a mapping; §3.4.1, §3.4.2.1, §3.5.10: FEC TLV, Generic Label TLV, Label Withdraw (the figure)

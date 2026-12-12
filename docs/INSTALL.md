@@ -192,11 +192,11 @@ handy for scripting and for lab authors:
 
 | Command | Does |
 |---|---|
-| `labctl list` · `show <lab>` · `status` | list labs, print a lab's workbook, show running labs |
-| `labctl start <lab>` · `next` · `stop` · `reset` | run labs and series (`start --solved`, `--at N` for a series; other running labs keep running unless the VM is short of memory, when `start` stops some and names them; `--exclusive` stops them all) |
+| `labctl list` · `show <lab>` · `status` | list labs, print a lab's workbook, show running labs and their container names |
+| `labctl start <lab>` · `next` · `stop` · `reset` | run labs and series (`start --solved`, `--at N` for a series; other running labs keep running unless the VM is short of memory, when `start` stops some and names them; `--exclusive` stops them all). `start` ends with a `containers: nf-…-{r1,r2,…}` line; `start --json` prints one JSON line for scripts (`lab`, `containers`, `ready`, `bgp_converging`) and exits 0 only when the deploy succeeded |
 | `labctl check <lab>` · `solve <lab>` | run the lab's checks, apply the reference solution |
-| `labctl connect <lab> <node>` · `exec <lab> <node> <cmd>` | open a router's CLI, or run one command (`--lines` for a block) |
-| `labctl capture <lab> <node> <if>` · `link <lab> <node:if> down` | capture packets (or `-w file.pcap`), pull a cable (`up` puts it back) |
+| `labctl connect <lab> <node>` · `exec <lab> <node> <cmd>` | open a router's CLI, or run one command (`--shell` in the node's Linux shell, for `tcpdump` or `tc`; `--file <path>` or `--stdin` sends a multi-line block, such as SR Linux config, through one CLI session; `--lines` takes each argument as one line; `--timeout N`, default 60 s) |
+| `labctl capture <lab> <node> <if>` · `link <lab> <node:if> down` | capture packets (or `-o file.pcap`; `--after <task>` applies the solution up to that task first and saves a pcap, `--during` captures while it's applied), pull a cable (`up` puts it back) |
 | `labctl flows` · `traffic` | flows the capture sees (and write one into `lab.yaml` for the viewer), crafted traffic |
 | `labctl validate` · `render` · `new` · `prompt` | lint labs, print the generated containerlab topology, scaffold a lab, print a prompt that has an LLM draft one |
 | `labctl export <lab or pack>` · `import <file or URL>` · `packs` | share labs as one file, add shared ones, list or remove packs |

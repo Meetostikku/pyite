@@ -418,7 +418,7 @@ info from state interface lo0 | as json
 ```vendors
 junos:
   cmd: show interfaces lo0 terse
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
 ```
 
 ### What happened

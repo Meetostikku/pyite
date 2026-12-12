@@ -471,7 +471,7 @@ pmc -u -b 0 'GET PARENT_DATA_SET'
 ```vendors
 junos:
   cmd: show ptp clock
-  doc: https://juniper.net/documentation/en_US/junos13.1/topics/reference/command-summary/show-ptp-clock.html
+  doc: https://networkingdocs.hpe.com/documentation/en_US/junos13.1/topics/reference/command-summary/show-ptp-clock.html
 ```
 
 Ask every clock on the LAN at once, over the network, with **site 1: every clock's port state**
@@ -675,7 +675,7 @@ pmc -u -b 0 'GET PORT_DATA_SET' 'GET PARENT_DATA_SET' 'GET CURRENT_DATA_SET'
 ```vendors
 junos:
   cmd: show ptp port
-  doc: https://juniper.net/documentation/en_US/junos12.3/topics/reference/command-summary/show-ptp-port.html
+  doc: https://networkingdocs.hpe.com/documentation/en_US/junos12.3/topics/reference/command-summary/show-ptp-port.html
 ```
 
 ### What happened
@@ -834,7 +834,7 @@ junos:
     set protocols ptp clock-mode boundary
     set protocols ptp slave interface ge-0/1/0.0 unicast-mode transport ipv4
     set protocols ptp slave interface ge-0/1/0.0 unicast-mode clock-source 192.168.4.10 local-ip-address 192.168.2.10
-  doc: https://www.juniper.net/documentation/us/en/software/junos/time-mgmt/topics/example/example-configure-ptp.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/time-mgmt/topics/example/example-configure-ptp.html
 ```
 
 ```show
@@ -989,7 +989,7 @@ labctl check services-ptp
 - [linuxptp ptp4l documentation](https://linuxptp.nwtime.org/documentation/ptp4l/): `clientOnly`, `delay_mechanism`, `unicast_master_table`, `unicast_listen`, `udp_ttl`, `free_running`, the default intervals and addresses (all Parts)
 - [linuxptp pmc documentation](https://linuxptp.nwtime.org/documentation/pmc/): management messages, GET and SET (Parts 1–4)
 - [ITU-T G.8275.1](https://www.itu.int/rec/T-REC-G.8275.1): the full-timing-support profile, the alternate BMCA and clockClass values (Part 2)
-- [Junos: PTP boundary clock overview](https://www.juniper.net/documentation/us/en/software/junos/time-mgmt/topics/concept/ptp-boundary-clock-overview.html): a vendor's boundary clock, for comparison (Part 4)
+- [Junos: PTP boundary clock overview](https://networkingdocs.hpe.com/documentation/us/en/software/junos/time-mgmt/topics/concept/ptp-boundary-clock-overview.html): a vendor's boundary clock, for comparison (Part 4)
 - [ptp4l(8)](https://linuxptp.nwtime.org/documentation/ptp4l/): `step_threshold` (default 0.0) and `first_step_threshold` (20 µs) (Concepts)
 - [linuxptp telecom.c](https://github.com/richardcochran/linuxptp/blob/master/telecom.c): the G.8275 dataset comparison, priority1 ignored, localPriority, the class-127 rule (Part 2)
 - [Meinberg, The PTP authentication TLV](https://blog.meinbergglobal.com/2020/06/04/the-ptp-authentication-tlv): 1588-2008 Annex K and the 2019 authentication TLV (Concepts)

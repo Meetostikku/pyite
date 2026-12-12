@@ -167,7 +167,7 @@ brctl showstp br0
 ```vendors
 junos:
   cmd: show spanning-tree bridge
-  doc: https://www.juniper.net/documentation/us/en/software/junos/stp-l2/topics/topic-map/spanning-tree-monitoring-troubleshooting.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/stp-l2/topics/topic-map/spanning-tree-monitoring-troubleshooting.html
 ```
 
 ```text

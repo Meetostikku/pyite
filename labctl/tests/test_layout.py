@@ -383,3 +383,14 @@ def test_stopping_a_lab_resets_the_clock_frequency_it_left(monkeypatch):   # Git
     assert core.clock_reset() is None and calls == [(0, 0, 10000)]
     monkeypatch.setattr(core, "_adjtimex", lambda modes=0, freq=0, tick=10000: None)   # not Linux
     assert core.clock_reset() is None
+
+
+def test_a_series_name_means_the_step_it_is_running(tree, monkeypatch):
+    first = core.find_lab("ospf-adjacencies")
+    assert first.id == "ospf-adjacencies-hellos"          # not running: its first lab
+    monkeypatch.setattr(core, "RUN_DIR", tree / ".run")
+    monkeypatch.setattr(core, "which", lambda cmd: True)
+    monkeypatch.setattr(core, "running_labs", lambda every_session=False: {first.clab_name})
+    first.run_dir.mkdir(parents=True)
+    (first.run_dir / "step").write_text("2")
+    assert core.find_lab("ospf-adjacencies").id == "ospf-adjacencies-dr-bdr"   # solve, check... act on step 2

@@ -183,6 +183,7 @@ ethertype MPLS unicast (0x8847), length 1514: MPLS (label 20, tc 0, [S], ttl 254
 type: header
 title: "The label stack entry p1 sent toward p2: 00 01 41 fe"
 note: "Layout from RFC 3032 §2.1."
+hex: "00 01 41 fe"
 fields:
   - {name: "Label", bits: 20, value: 20, highlight: true, about: "The label p2 advertised for 10.255.0.4/32 in our runs, played in series order (yours may differ); p1 swapped the incoming label for it"}
   - {name: "Traffic Class", bits: 3, short: TC, value: 0}

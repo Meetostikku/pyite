@@ -304,7 +304,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
 junos:
   cmd: show bgp summary
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 eos:
   cmd: show bgp ipv4 unicast summary
   doc: https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp
@@ -701,5 +701,5 @@ labctl check ai-cluster-fabrics
 - [Linux net/core/fib_rules.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/core/fib_rules.c): `fib_default_rule_pref()`, the priority an `ip rule` gets when none is given (Part 1)
 - [Linux net/ipv4/nexthop.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/nexthop.c): `nexthop_select_path_hthr()`, hash-threshold selection inside a nexthop group (Part 3)
 - [Cisco IOS-XE BGP Command Reference](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html): `show bgp ipv4 unicast summary` (Part 2)
-- [Juniper Junos BGP Documentation](https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html): `show bgp summary` (Part 2)
+- [Juniper Junos BGP Documentation](https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html): `show bgp summary` (Part 2)
 - [Arista EOS BGP User Manual](https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp): `show bgp ipv4 unicast summary`, `maximum-paths` (Parts 2–3)

@@ -128,7 +128,8 @@ fields:
 - `show ip route <ip>` shows `unreachable (blackhole)` when the route resolves to discard in the
   Routing Information Base (RIB) and FIB.
 - `nstat -az TcpExtIPReversePathFilter` on `up` counts every packet dropped on ingress by loose
-  uRPF once the attacker's source IP resolves to a blackhole route.
+  uRPF once the attacker's source IP resolves to a blackhole route, since the node started; after
+  `nstat -n`, a plain `nstat -z TcpExtIPReversePathFilter` prints only the drops since then.
 
 ## Before you start
 
@@ -306,7 +307,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
 junos:
   cmd: show route advertising-protocol bgp 10.0.1.1
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
 ```on:up
@@ -320,7 +321,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
 junos:
   cmd: show route protocol bgp 203.0.113.130/32 detail
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
 ```on:inet
@@ -465,12 +466,16 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
 junos:
   cmd: show route protocol bgp 192.0.2.66/32
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
 ```bash on:up
-nstat -az TcpExtIPReversePathFilter
+nstat -n
 ```
+
+`nstat -n` resets the drop counter you read at the end. The kernel's counters only ever go up, so
+`nstat -n` prints nothing and saves every counter's current value; a later `nstat -z` (no `-a`)
+prints only how much each one grew since.
 
 ```bash on:bot
 ping -c5 -W1 203.0.113.10
@@ -481,12 +486,12 @@ ping -c3 -W1 203.0.113.10
 ```
 
 ```bash on:up
-nstat -az TcpExtIPReversePathFilter
+nstat -z TcpExtIPReversePathFilter
 ```
 
 ### What happened
 
-`bot`'s five pings fail, and `up`'s `TcpExtIPReversePathFilter` counter goes up by five: loose uRPF
+`bot`'s five pings fail, and `up`'s `TcpExtIPReversePathFilter` counter goes up by five (5 in each of our two runs): loose uRPF
 dropped them on the way *in*, so they never used your link. `user` still reaches `web`.
 
 The answer to the prediction: without uRPF, the blackhole route only drops traffic *to* `bot`. Its
@@ -691,3 +696,5 @@ labctl check inet-ddos-rtbh
 - [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html): route types `blackhole`, `unreachable` and `prohibit` (Going deeper: blackhole, unreachable and prohibit routes)
 - [Linux source, net/ipv4/fib_frontend.c](https://github.com/torvalds/linux/blob/master/net/ipv4/fib_frontend.c): `fib_validate_source()` rejects non-unicast routes in the reverse-path check (Going deeper: blackhole, unreachable and prohibit routes)
 - [RFC 5635 §3.2, §4](https://www.rfc-editor.org/rfc/rfc5635#section-3.2): the trigger router, `NO_EXPORT`, and source-based RTBH with uRPF (Going deeper: blackhole, unreachable and prohibit routes)
+- [nstat(8)](https://man7.org/linux/man-pages/man8/nstat.8.html): `-n` updates the history without printing, a plain call prints the increments since the last one, `-a` absolute values, `-z` zeros
+- Live output from this lab (Dec 11 2026): after `nstat -n`, `TcpExtIPReversePathFilter` +5 for `bot`'s five pings, in each of two runs (Part 3)

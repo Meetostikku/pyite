@@ -46,14 +46,16 @@ Three TLVs form the heart of every IPv4 LSP you inspect in this lab, shown here 
 - **TLV 22 — Extended IS Reachability (RFC 5305 §3):** *"Which neighbors can I reach directly, and at what 24-bit outbound cost?"* SPF builds its router-to-router graph strictly from TLV 22 (`Extended Reachability: 0000.0000.0003.00 (Metric: 10)`).
 - **TLV 135 — Extended IP Reachability (RFC 5305 §4):** *"Which Internet Protocol version 4 (IPv4) subnets are attached to me?"* SPF hangs these prefixes as leaves off each router vertex (`Extended IP Reachability: 10.255.0.1/32 (Metric: 10)`).
 
-Here is what `r4` will put in its one LSP once Task 1 is in, and what each box is used for:
+Here is what `r4` will put in its one LSP once Task 1 is in, and what each box is used for. It is
+the second version, sequence `2`: the first, built the moment you configure `r4`, has no neighbors
+in it yet (Task 1 shows why).
 
 ```show
 title: Inside r4.00-00
 text: Step through r4's LSP being packed and sent to its two neighbors.
 simplifies: Only the three TLVs this lab inspects are shown; the real LSP also carries TLVs 1, 129 and 132.
 tables:
-  "r4.00-00, sequence 0x00000001":
+  "r4.00-00, sequence 0x00000002":
     columns: [TLV, contents, used for]
     rows:
       - ["137 Hostname", "-", "-"]
@@ -61,16 +63,16 @@ tables:
       - ["135 IP Reach", "-", "-"]
 simulate:
   - caption: r4 names itself. TLV 137 maps System ID 0000.0000.0004 to the hostname r4, so show commands print a name instead of hex.
-    tables: {"r4.00-00, sequence 0x00000001": {set: [["137 Hostname", r4, show output]]}}
-  - caption: r4 lists the neighbors it has an Up adjacency with, each with r4's own outbound metric. These are the edges SPF builds the graph from.
+    tables: {"r4.00-00, sequence 0x00000002": {set: [["137 Hostname", r4, show output]]}}
+  - caption: r4 lists the neighbors it has an Up adjacency with. Its first LSP, sequence 1, went out before the adjacencies were Up and had no TLV 22; this one, sequence 2, follows about 30 s later. r4 lists each neighbor with r4's own outbound metric. These are the edges SPF builds the graph from.
     ports: {r4:eth1: {text: "to r2: 10", tone: info}, r4:eth2: {text: "to r3: 10", tone: info}}
-    tables: {"r4.00-00, sequence 0x00000001": {set: [["22 IS Reach", "r2 10, r3 10", SPF graph edges]]}}
+    tables: {"r4.00-00, sequence 0x00000002": {set: [["22 IS Reach", "r2 10, r3 10", SPF graph edges]]}}
   - caption: r4 lists its attached prefixes, each with a metric. FRR gives the passive lo the same metric 10 as any other interface. These hang as leaves off r4 once SPF has found a path to r4.
-    tables: {"r4.00-00, sequence 0x00000001": {set: [["135 IP Reach", "10.255.0.4/32 (10), 10.0.3.0/31, 10.0.4.0/31", "leaves on r4"]]}}
+    tables: {"r4.00-00, sequence 0x00000002": {set: [["135 IP Reach", "10.255.0.4/32 (10), 10.0.3.0/31, 10.0.4.0/31", "leaves on r4"]]}}
   - caption: The LSP is sealed with a checksum and a Remaining Lifetime of 1200 s, and flooded out both interfaces.
     send:
-      - {from: r4, to: r2, label: "LSP r4.00-00 seq 1", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r4.00-00, Sequence: "0x00000001", Lifetime: 1200 s, IS Reach: "r2 10, r3 10", IP Reach: "10.255.0.4/32 m10"}, tag: [LSP ID, Sequence]}
-      - {from: r4, to: r3, label: "LSP r4.00-00 seq 1", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r4.00-00, Sequence: "0x00000001", Lifetime: 1200 s, IS Reach: "r2 10, r3 10", IP Reach: "10.255.0.4/32 m10"}, tag: [LSP ID, Sequence]}
+      - {from: r4, to: r2, label: "LSP r4.00-00 seq 2", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r4.00-00, Sequence: "0x00000002", Lifetime: 1200 s, IS Reach: "r2 10, r3 10", IP Reach: "10.255.0.4/32 m10"}, tag: [LSP ID, Sequence]}
+      - {from: r4, to: r3, label: "LSP r4.00-00 seq 2", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r4.00-00, Sequence: "0x00000002", Lifetime: 1200 s, IS Reach: "r2 10, r3 10", IP Reach: "10.255.0.4/32 m10"}, tag: [LSP ID, Sequence]}
 ```
 
 **Reliable flooding: Complete Sequence Numbers PDU (CSNP) and Partial Sequence Numbers PDU (PSNP).** When `r4` joins the ring, it originates `r4.00-00` and floods it to `r2` and `r3`. Each receiver compares `(Sequence Number, Remaining Lifetime, Checksum)` against its LSDB:
@@ -260,6 +262,15 @@ exit
 end
 ```
 
+Give it about 40 seconds before you read the routes. The adjacencies come up within a few
+seconds and the LSDB fills just as fast, but `r1` has no route to `r4`'s loopback yet: `r4`'s first
+LSP was built before its adjacencies were `Up`, so it names no neighbor and SPF can't reach `r4`
+through it. FRR rebuilds an LSP at most once per `lsp-gen-interval` (30 seconds by default), so the
+LSP that lists `r2` and `r3` (sequence `2`) follows about 30 seconds after you configured `r4`. When
+we measured it, the adjacencies were `Up` 5 to 9 seconds after the configuration and `r1` reached
+`10.255.0.4` 34 to 36 seconds after it, in three runs. The lab's checks wait that long for you, so
+**Check** passes even if you click it straight away.
+
 Inspect the synchronized Level 2 LSDB and routing tables at both ends of the diamond:
 
 ```on:r1
@@ -278,7 +289,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_isis/command/irs-cr-book/irs-l1.html
 junos:
   cmd: show isis database detail
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-isis-database.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-isis-database.html
 eos:
   cmd: show isis database detail
   doc: https://www.arista.com/en/um-eos/eos-is-is
@@ -441,3 +452,5 @@ Then continue with **Next lab ▶**.
 - [ISO/IEC 10589:2002](https://standards.iso.org/ittf/PubliclyAvailableStandards/c030932_ISO_IEC_10589_2002(E).zip) §7.2.5, §7.3.11, §7.3.15–7.3.16: fragment zero, LSP checksum, flooding flags and which copy is newer
 - [RFC 8405](https://www.rfc-editor.org/rfc/rfc8405): SPF back-off (Going deeper fold)
 - [FRR isisd source, isis_constants.h and isis_pdu.c](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_constants.h): `DEFAULT_CSNP_INTERVAL` 10, `CSNP_JITTER` 10, and the CSNP timer re-armed with `isis_jitter(csnp_interval, CSNP_JITTER)`; RFC 1142 §10.1 (ISO/IEC 10589) on jittering periodic timers
+- Live output from this lab (FRR 10.4.1, Dec 11 2026): checks polled every 1-2 s after Task 1's configuration in three runs (adjacencies `Up` after 5-9 s, `r1` reaches `10.255.0.4` after 34-36 s), and a capture on `r2:eth2`: `r4.00-00` sequence 1 without TLV 22, sequence 2 with `r2` and `r3` 28 s after the configuration
+- [FRR isisd source, isis_constants.h and isis_lsp.c](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_constants.h): `DEFAULT_MIN_LSP_GEN_INTERVAL 30`, and `_lsp_regenerate_schedule()` waiting out that interval since the last generation

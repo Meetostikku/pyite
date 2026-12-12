@@ -78,7 +78,12 @@ exit
 end
 ```
 
-Do the same on r3, on `eth1` (its link to r2). Then read r2's link to r3 from r1:
+Do the same on r3, on `eth1` (its link to r2). Then read r2's link to r3 from r1. If the
+`Ext Admin Group` lines are not there yet, wait and look again: FRR rebuilds a router's LSP at most
+once per `lsp-gen-interval` (30 seconds by default), so the new attribute can take half a minute to
+reach r1. When we measured it, r1 saw each router's admin group 1 to 33 seconds after that router's
+configuration, in three runs. The lab's checks wait that long for you, so **Check** passes even if
+you click it straight away.
 
 ```on:r1
 show isis database detail r2.00-00
@@ -499,3 +504,5 @@ labctl check srmpls-flex-algo-constraints
 - [Cisco: Understand and troubleshoot Flexible Algorithm](https://www.cisco.com/c/en/us/support/docs/ip/integrated-intermediate-system-to-intermediate-system-is-is/224805-understand-and-troubleshoot-flexible.html): IOS-XR commands in the vendor tabs
 - [FRR isisd/isis_spf.c and isis_spf_private.h](https://github.com/FRRouting/frr/blob/master/isisd/isis_spf.c): the parent column prints `name(vertex type)`, and type 4 is `VTYPE_NONPSEUDO_TE_IS` (Part 2)
 - [RFC 8919 §4.1, §4.2](https://www.rfc-editor.org/rfc/rfc8919#section-4.2): bit-mask layout, the L flag, and conflicting values (Going deeper)
+- [FRR isisd source, isis_constants.h and isis_lsp.c](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_constants.h): `DEFAULT_MIN_LSP_GEN_INTERVAL 30`, and `_lsp_regenerate_schedule()` waiting out that interval since the last generation
+- Live output from this lab (FRR 10.4.1, Dec 11 2026): checks polled every 1-2 s after Task 1's configuration in three runs (r2's and r3's admin group on r1 after 1 to 33 s)

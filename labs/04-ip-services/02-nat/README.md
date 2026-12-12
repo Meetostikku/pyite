@@ -303,7 +303,7 @@ junos:
     set security nat source rule-set office to zone untrust
     set security nat source rule-set office rule pat match source-address 192.168.1.0/24
     set security nat source rule-set office rule pat then source-nat interface
-  doc: https://www.juniper.net/documentation/us/en/software/junos/nat/nat.pdf
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/nat/nat.pdf
 ```
 
 ```show
@@ -501,7 +501,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-addressing/b-ip-addressing/m_iadnat-addr-consv-xe.html
 junos:
   cmd: show security nat source summary
-  doc: https://www.juniper.net/documentation/us/en/software/junos/nat/nat.pdf
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/nat/nat.pdf
 ```
 
 ### What if two PCs pick the same port?
@@ -822,7 +822,7 @@ junos:
     set security nat static rule-set from-isp from zone untrust
     set security nat static rule-set from-isp rule srv match destination-address 203.0.113.20/32
     set security nat static rule-set from-isp rule srv then static-nat prefix 192.168.1.20/32
-  doc: https://www.juniper.net/documentation/us/en/software/junos/nat/nat.pdf
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/nat/nat.pdf
 ```
 
 Test both directions:

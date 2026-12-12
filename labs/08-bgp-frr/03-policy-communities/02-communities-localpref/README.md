@@ -140,7 +140,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
 junos:
   cmd: show route protocol bgp 198.51.200.0/24 detail
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
 On `198.51.200.0/24`, `peer` (`10.0.2.1`) now wins with `localpref 150` and `Community: 65001:200`, and the reason is `Local Pref`; `transit` (`10.0.3.1`, `localpref 100`, `65001:300`) stays valid as the backup:

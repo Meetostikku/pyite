@@ -666,7 +666,7 @@ show ip pim rp-info
 ```vendors
 junos:
   cmd: show pim rps
-  doc: https://juniper.net/documentation/en_US/junos12.3/topics/reference/command-summary/show-pim-rps.html
+  doc: https://networkingdocs.hpe.com/documentation/en_US/junos12.3/topics/reference/command-summary/show-pim-rps.html
 ```
 
 ### What happened

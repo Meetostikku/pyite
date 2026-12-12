@@ -108,7 +108,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-addressing/b-ip-addressing/m_iadnat-addr-consv-xe.html
 junos:
   cmd: show security nat source summary
-  doc: https://www.juniper.net/documentation/us/en/software/junos/nat/nat.pdf
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/nat/nat.pdf
 ```
 ```text
 tcp      6 119 TIME_WAIT src=10.20.2.10 dst=203.0.113.10 sport=38410 dport=8080 src=203.0.113.10 dst=10.20.1.20 sport=8080 dport=38410 [ASSURED] mark=0 use=1

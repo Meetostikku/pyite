@@ -136,7 +136,7 @@ ios-xe:
 junos:
   cmd: |
     show route protocol bgp
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
 `PfxRcd` is now `2`, and both `10.255.0.2/32` and `192.168.2.0/24` appear as `*>` in the BGP table

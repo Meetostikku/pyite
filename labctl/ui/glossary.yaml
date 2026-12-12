@@ -1932,6 +1932,12 @@ NMS:
   example: 'An NMS polls every router''s interface counters each minute and raises an alarm when a linkDown trap arrives.'
   lab: 'services-logging-snmp'
   see: [SNMP]
+US-CERT:
+  expansion: 'United States Computer Emergency Readiness Team'
+  explain: 'The US government''s computer emergency response team, now part of the Cybersecurity and Infrastructure Security Agency (CISA). It publishes alerts that describe live attacks and how to defend against them.'
+  example: 'Its alert TA14-017A on UDP-based amplification lists, for each protocol, how many times larger the reply is than the request: 28 to 54 for DNS.'
+  lab: 'inet-anti-spoofing-frr'
+  see: [UDP, DNS]
 USM:
   expansion: 'User-based Security Model'
   explain: 'SNMPv3''s security (RFC 3414): named users with an authentication key that signs every packet and a privacy key that encrypts it, instead of a community sent in clear text.'

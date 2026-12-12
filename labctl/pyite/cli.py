@@ -63,7 +63,8 @@ def cmd_validate(a):
         lab = core.find_lab(x)   # a series name validates every lab in it
         labs += core.load_series(lab.series["path"]) if lab.series and x == lab.series["id"] else [lab]
     labs = labs or ([] if a.labs else core.all_labs(include_off=True))   # validate every lab, run or not
-    bad = 0
+    bad = warned = 0
+    by_id = {l.id: l for l in core.all_labs(include_off=True)}   # the FRR twins, for twin_lint
     glossary = core.yaml.load(core.GLOSSARY.read_text(), Loader=core._FAST) or {}
     from . import resources
     fp = resources._footprint()
@@ -75,8 +76,10 @@ def cmd_validate(a):
         print(f"{mark:>12}  {lab.id}{size}")
         for e in errs:
             print(f"              - {e}")
-        for w in core.glossary_lint(lab, glossary) + core.restart_lint(lab):   # warnings: they don't fail the lab
+        warns = core.glossary_lint(lab, glossary) + core.restart_lint(lab) + core.twin_lint(lab, by_id) + core.link_lint(lab)
+        for w in warns:   # warnings: they don't fail the lab, unless --strict
             print(f"              {C['dim']}warn: {w}{C['x']}")
+        warned += len(warns)
         bad += bool(errs)
     if not a.labs or any(x == "checkins" or x.startswith("checkin:") for x in a.labs):
         from . import checkins
@@ -95,7 +98,9 @@ def cmd_validate(a):
             mark = f"{C['bad']}FAIL{C['x']}"
             print(f"{mark:>12}  labs/{name}\n              - does not load: {err}")
             bad += 1
-    return 1 if bad else 0
+    if warned:
+        print(f"\n{warned} warning(s)" + (": --strict fails on them" if getattr(a, "strict", False) else ""))
+    return 1 if bad or (getattr(a, "strict", False) and warned) else 0
 
 
 def cmd_render(a):
@@ -104,6 +109,26 @@ def cmd_render(a):
 
 
 def cmd_start(a):
+    if not getattr(a, "json", False):
+        _start(a)
+        return 0
+    import contextlib
+    import json
+    out, lab_id = sys.stdout, a.lab
+    try:
+        with contextlib.redirect_stdout(sys.stderr):   # the progress lines; stdout stays one JSON line
+            lab, w = _start(a)
+    except LabError as e:
+        print(json.dumps({"lab": lab_id, "ready": False, "error": str(e)}), file=out, flush=True)
+        raise
+    print(json.dumps({"lab": lab.id, "topology": lab.clab_name, "containers": lab.containers(), "ready": True,
+                      "bgp_converging": bool(w and w["state"] == "converging"), "bgp": w}), file=out, flush=True)
+    return 0
+
+
+def _start(a):
+    """Deploy (or move a series on) and print the summary. Returns the running lab and its BGP wait
+    state (peers.bgp_wait: None when there's nothing to wait for)."""
     lab = core.find_lab(a.lab)
     if getattr(a, "at", None):
         if not lab.series:
@@ -141,6 +166,24 @@ def cmd_start(a):
     print(f"  connect:   labctl connect {lab.id} <node>   (nodes: {', '.join(lab.nodes)})")
     print(f"  verify:    labctl check {lab.id}")
     print("  web UI:    labctl ui  ->  http://localhost:8080")
+    now = core.current_lab(lab)
+    print(f"  {core.containers_line(now)}   (docker exec, or labctl exec {lab.id} <node> --shell)")
+    return now, bgp_hint(now, started=True)
+
+
+def bgp_hint(lab, started: bool = False) -> dict | None:
+    """The "BGP still converging" line while a lab's BGP sessions come up (peers.bgp_wait): start returns before
+    they are, and routes are missing until then. Returns the wait state (None: nothing to wait for)."""
+    from . import peers
+    try:
+        w = peers.bgp_wait(lab)
+    except Exception:   # never fail a start or a status over the hint
+        return None
+    if w:
+        more = ": routes and pings may fail until it's done (labctl status shows progress)" \
+            if started and w["state"] == "converging" else ""
+        print(f"{chr(10) if started else ''}  {C['dim']}{peers.bgp_text(w)}{more}{C['x']}")
+    return w
 
 
 SPARE_MB = 512   # room left over after a new lab's estimated memory (the web UI's Start keeps the same)
@@ -260,9 +303,12 @@ def cmd_status(a):
             continue
         at = f"  (lab {lab.series['step']} of {len(lab.series['labs'])} in {rid})" if lab.series else ""
         print(f"{C['b']}{lab.id}{C['x']}  {lab.title}{at}")
+        print(f"  {C['dim']}{core.containers_line(lab)}{C['x']}")
         r = core.sh(["docker", "ps", "--filter", f"label=containerlab={rid}", "--format",
                      "  {{.Names}}\t{{.Status}}"])
         print(r.stdout.rstrip())
+        if core.is_running(lab, running):
+            bgp_hint(lab)
 
 
 def cmd_check(a):
@@ -336,37 +382,202 @@ def cmd_traffic(a):
 
 def cmd_exec(a):
     # argparse's REMAINDER swallows options written after the node (`exec lab r1 --shell ip a`),
-    # so take --shell, --lines and a `--` separator off the front of the command here (#37)
-    while a.command and a.command[0] in ("--shell", "--lines", "--"):
+    # so take labctl's own options and a `--` separator off the front of the command here (#37)
+    for k, v in (("file", None), ("stdin", False), ("timeout", None), ("lines", False), ("shell", False)):
+        if not hasattr(a, k):
+            setattr(a, k, v)
+    while a.command and (a.command[0] in ("--shell", "--lines", "--stdin", "--")
+                         or a.command[0].split("=", 1)[0] in ("--file", "--timeout")):
         flag = a.command.pop(0)
         if flag == "--":
             break
-        setattr(a, flag[2:], True)
+        name, eq, val = flag[2:].partition("=")
+        if name in ("file", "timeout"):
+            if not eq:
+                if not a.command:
+                    raise LabError(f"--{name} needs a value")
+                val = a.command.pop(0)
+            setattr(a, name, val)
+        else:
+            setattr(a, name, True)
+    if a.timeout is not None:
+        try:
+            a.timeout = int(a.timeout)
+        except ValueError:
+            raise LabError(f"--timeout {a.timeout!r}: give whole seconds, e.g. --timeout 300") from None
+        if a.timeout <= 0:
+            raise LabError("--timeout must be at least 1 second")
+    block = None
+    if a.file or a.stdin:
+        if a.command:
+            raise LabError("give the command either as arguments or with --file/--stdin, not both")
+        if a.file in (None, "-"):
+            block = sys.stdin.read()
+        else:
+            try:
+                block = Path(a.file).expanduser().read_text()
+            except OSError as e:
+                raise LabError(f"--file {a.file}: {e.strerror}") from None
+    elif not a.command:
+        raise LabError("no command: labctl exec <lab> <node> \"<cmd>\" (or --file <path> / --stdin)")
     lab = core.find_lab(a.lab)
-    if a.lines:   # each argument is one line, typed into one CLI session (enter candidate … commit now)
-        r = core.run_lines(lab, a.node, a.command)
+    via = "sh" if a.shell else None
+    t = {"timeout": a.timeout} if a.timeout else {}   # defaults: 60 s for one command, 120 s for a block
+    if block is not None:   # one session: SR Linux config that sr_cli refuses as one argument ("Newline not supported")
+        r = core.run_lines(lab, a.node, block.rstrip("\n").split("\n"), via=via, **t)
+    elif a.lines:   # each argument is one line, typed into one CLI session (enter candidate … commit now)
+        r = core.run_lines(lab, a.node, a.command, via=via, **t)
     else:
-        r = core.run(lab, a.node, " ".join(a.command), via="sh" if a.shell else None)
+        r = core.run(lab, a.node, " ".join(a.command), via=via, **t)
     sys.stdout.write(r.stdout)
-    sys.stderr.write(r.stderr)
+    sys.stderr.write(r.stderr + ("\n" if r.stderr and not r.stderr.endswith("\n") else ""))
     return r.returncode
 
 
+def _capture_target(a) -> tuple[str, str, str]:
+    """(node, iface, filter) from `capture <lab> <node> <if> [filter]` or `capture <lab> <node:if> [filter]`."""
+    node, iface, bpf = a.node, a.iface, a.filter
+    if ":" in node:
+        node, _, rest = node.partition(":")
+        if iface is not None:          # with node:if, the second positional is the filter
+            if bpf is not None:
+                raise LabError("capture: give node:iface and at most one filter")
+            bpf = iface
+        iface = rest
+    if not iface:
+        raise LabError("capture: name the interface, as <node> <iface> or <node:iface>")
+    if getattr(a, "bpf", None):
+        if bpf:
+            raise LabError("capture: give the filter once (positional or --filter)")
+        bpf = a.bpf
+    return node, iface, bpf or ""
+
+
+def _solve_steps(lab, after: str) -> list[int | None]:
+    """The solve() calls `--after` stands for: each per-task step up to and including task N, or the whole
+    solution for `all`."""
+    if after == "all":
+        return [None]
+    try:
+        n = int(after)
+    except ValueError:
+        raise LabError(f"--after takes a task number or 'all', not {after!r}") from None
+    tasks = core.solution_tasks(lab)
+    if not tasks:
+        raise LabError(f"lab {lab.id} has no per-task solution steps (solution/task<N>/); use --after all")
+    steps = [t for t in tasks if t <= n]
+    if not steps:
+        raise LabError(f"lab {lab.id} has no solution steps up to task {n} (per-task steps: {sorted(tasks)})")
+    return steps
+
+
+def pcap_count(path) -> int:
+    """Packets in a classic pcap file (0 for an empty or headerless one); a cut-off last record isn't counted."""
+    import struct
+    data = Path(path).read_bytes()
+    if len(data) < 24:
+        return 0
+    magic = data[:4]
+    end = {b"\xd4\xc3\xb2\xa1": "<", b"\x4d\x3c\xb2\xa1": "<",
+           b"\xa1\xb2\xc3\xd4": ">", b"\xa1\xb2\x3c\x4d": ">"}.get(magic)
+    if end is None:
+        raise ValueError(f"{path}: not a pcap file")
+    n, off = 0, 24
+    while off + 16 <= len(data):
+        incl = struct.unpack_from(end + "I", data, off + 8)[0]
+        if off + 16 + incl > len(data):
+            break
+        n, off = n + 1, off + 16 + incl
+    return n
+
+
+def _wait_listening(proc, timeout: float = 15) -> str:
+    """Wait for tcpdump's 'listening on' line on stderr, so packets sent after this are caught."""
+    import select
+    import time
+    seen, deadline = b"", time.monotonic() + timeout
+    while b"listening on" not in seen and time.monotonic() < deadline:
+        if proc.poll() is not None:
+            break
+        r, _, _ = select.select([proc.stderr], [], [], 0.2)
+        if r:
+            chunk = os.read(proc.stderr.fileno(), 4096)
+            if not chunk:
+                break
+            seen += chunk
+    return seen.decode(errors="replace")
+
+
+def _apply_steps(lab, steps) -> bool:
+    ok = True
+    for step in steps:
+        for node, r in core.solve(lab, step):
+            state = "ok" if r.returncode == 0 else f"exit {r.returncode}"
+            print(f"  applied solution to {node}: {state}")
+            if r.returncode:
+                ok = False
+                print(textwrap.indent((r.stdout + r.stderr).strip(), "    "))
+    return ok
+
+
 def cmd_capture(a):
+    import time
     lab = core.find_lab(a.lab)
-    argv = core.tcpdump_argv(lab, a.node, a.iface, a.filter or "", pcap=bool(a.write), count=a.count)
-    if a.write:
-        with open(a.write, "wb") as f:
-            print(f"writing {a.write} (Ctrl-C to stop)")
-            try:
-                subprocess.run(argv, stdout=f)
-            except KeyboardInterrupt:
-                pass
-    else:
+    node, iface, bpf = _capture_target(a)
+    after, during, seconds = getattr(a, "after", None), getattr(a, "during", False), getattr(a, "seconds", 0) or 0
+    if during and after is None:
+        raise LabError("--during goes with --after <task>")
+    steps = _solve_steps(lab, after) if after is not None else []
+    if after is not None and not seconds and not a.count:
+        seconds = 30            # a check run by an agent must end on its own
+    out = a.write
+    if after is not None and not out:   # a saved capture is the point of --after: default under .run/<lab>/captures/
+        d = lab.run_dir / "captures"
+        d.mkdir(parents=True, exist_ok=True)
+        out = str(d / f"{node}_{iface}_after{after}{'_during' if during else ''}_{time.strftime('%Y%m%d-%H%M%S')}.pcap")
+    argv = core.tcpdump_argv(lab, node, iface, bpf, pcap=bool(out), count=a.count)
+
+    if after is not None and not during and not _apply_steps(lab, steps):
+        print("solution step failed: not capturing", file=sys.stderr)
+        return 1
+    f = open(out, "wb") if out else None
+    proc = None
+    try:
+        proc = subprocess.Popen(argv, stdout=f or None, stderr=subprocess.PIPE if f else None)
+        if f:
+            # stdout, not tcpdump -w <file>: labctl writes the file, so tcpdump's own write limits (AppArmor,
+            # dropped privileges) can't leave an empty pcap behind (Q83)
+            msg = _wait_listening(proc)
+            if proc.poll() is not None:
+                print(msg.strip() or f"tcpdump exited {proc.returncode}", file=sys.stderr)
+                return 1
+            print(f"capturing {node}:{iface}{f' ({bpf})' if bpf else ''} to {out}")
+        ok = True
+        if during:
+            ok = _apply_steps(lab, steps)
         try:
-            subprocess.run(argv)
+            proc.wait(timeout=seconds or None)
+        except subprocess.TimeoutExpired:
+            pass
         except KeyboardInterrupt:
             pass
+    finally:
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        if f:
+            f.close()
+    if out:
+        n = pcap_count(out)
+        print(f"{n} packet{'s' if n != 1 else ''} in {out}")
+        if n == 0:
+            print("nothing captured: check the interface, the filter and --seconds", file=sys.stderr)
+            return 1
+    return 0 if ok else 1
 
 
 def cmd_ui(a):
@@ -467,7 +678,9 @@ def build_parser():
 
     s = sub.add_parser("list", help="list labs"); s.add_argument("module", nargs="?"); s.set_defaults(fn=cmd_list)
     s = sub.add_parser("show", help="print a lab's workbook"); s.add_argument("lab"); s.set_defaults(fn=cmd_show)
-    s = sub.add_parser("validate", help="lint lab files"); s.add_argument("labs", nargs="*"); s.set_defaults(fn=cmd_validate)
+    s = sub.add_parser("validate", help="lint lab files"); s.add_argument("labs", nargs="*")
+    s.add_argument("--strict", action="store_true", help="fail on warnings too, not just errors")
+    s.set_defaults(fn=cmd_validate)
     s = sub.add_parser("render", help="print the generated containerlab topology"); s.add_argument("lab"); s.set_defaults(fn=cmd_render)
 
     s = sub.add_parser("start", help="deploy a lab (other running labs keep running; none is stopped without approval)",
@@ -484,6 +697,10 @@ def build_parser():
     s.add_argument("--keep-others", action="store_true",
                    help="if memory is short, start anyway alongside the other labs (may be slow or fail)")
     s.add_argument("--keep", action="store_true", help="same as --keep-others (older scripts)")
+    s.add_argument("--json", action="store_true",
+                   help='for scripts: the progress goes to stderr and stdout gets one JSON line, {"lab", '
+                        '"containers", "ready", "bgp_converging", "bgp"} ("error" when it failed); exit 0 '
+                        "only when the deploy succeeded")
     s.set_defaults(fn=cmd_start)
     s = sub.add_parser("next", help="move a running series on to its next lab (no redeploy)")
     s.add_argument("series", nargs="?"); s.set_defaults(fn=cmd_next)
@@ -505,18 +722,40 @@ def build_parser():
     s = sub.add_parser("connect", help="open a node's CLI"); s.add_argument("lab"); s.add_argument("node")
     s.add_argument("--shell", action="store_true", help="Linux shell instead of the router CLI"); s.set_defaults(fn=cmd_connect)
     s = sub.add_parser("exec", help="run one command on a node"); s.add_argument("lab"); s.add_argument("node")
-    s.add_argument("--shell", action="store_true")
+    s.description = ("Run a command on a node: in its router CLI (vtysh, sr_cli), or with --shell in its Linux "
+                     "shell (sh on FRR, bash elsewhere) for tcpdump, tc, ip. Options may come before or after "
+                     "the node; `--` ends them. Exit code is the command's (124 on timeout).")
+    s.epilog = ('examples:  labctl exec bgp-ebgp r1 "show bgp summary"\n'
+                '           labctl exec bgp-ebgp r1 --shell "ip -br addr"\n'
+                '           labctl exec srl-lab srl1 --file srl1.cfg     (enter candidate ... commit now)\n'
+                '           cat r1.conf | labctl exec bgp-ebgp r1 --stdin --timeout 300')
+    s.formatter_class = argparse.RawDescriptionHelpFormatter
+    s.add_argument("--shell", action="store_true",
+                   help="the node's Linux shell (sh on FRR, bash elsewhere) instead of the router CLI")
     s.add_argument("--lines", action="store_true",
                    help="each argument is one line of a block, typed into one session of the node's CLI")
+    s.add_argument("--file", metavar="PATH",
+                   help="send this file's lines through one CLI session (a multi-line config block); "
+                        "with --shell, run it as a shell script. '-' reads stdin")
+    s.add_argument("--stdin", action="store_true", help="like --file, from standard input")
+    s.add_argument("--timeout", metavar="N", help="give up after N seconds (default 60; 120 for a block)")
     s.add_argument("command", nargs=argparse.REMAINDER); s.set_defaults(fn=cmd_exec)
     s = sub.add_parser("traffic", help="crafted traffic (flows with traffic.generator): start, stop, status")
     s.add_argument("lab"); s.add_argument("action", nargs="?", default="status", choices=["start", "stop", "status"])
     s.set_defaults(fn=cmd_traffic)
     from . import flowgen; flowgen.add_parser(sub)   # labctl flows list|capture (the viewer's flow skeletons)
-    s = sub.add_parser("capture", help="tcpdump a node interface (or -w file.pcap)")
-    s.add_argument("lab"); s.add_argument("node"); s.add_argument("iface")
-    s.add_argument("filter", nargs="?", help='BPF filter, e.g. "tcp port 179"')
-    s.add_argument("-w", "--write"); s.add_argument("-c", "--count", type=int, default=0); s.set_defaults(fn=cmd_capture)
+    s = sub.add_parser("capture", help="tcpdump a node interface (or -o file.pcap; --after N solves first)")
+    s.add_argument("lab"); s.add_argument("node", help="node, or node:iface")
+    s.add_argument("iface", nargs="?"); s.add_argument("filter", nargs="?", help='BPF filter, e.g. "tcp port 179"')
+    s.add_argument("--filter", dest="bpf", help="BPF filter (instead of the positional one)")
+    s.add_argument("-w", "-o", "--write", "--output", dest="write", help="save a pcap here")
+    s.add_argument("-c", "--count", type=int, default=0, help="stop after N packets")
+    s.add_argument("--seconds", type=int, default=0, help="stop after N seconds, counted once the solution is applied (--after alone: 30)")
+    s.add_argument("--after", metavar="TASK", help="first apply the solution up to and including this task "
+                   "(or 'all'), then capture; saves under .run/<lab>/captures/ unless -o")
+    s.add_argument("--during", action="store_true", help="with --after: start capturing before the solution is "
+                   "applied, so the task's own packets are caught")
+    s.set_defaults(fn=cmd_capture)
 
     s = sub.add_parser("ui", help="web UI: topology, captures, configs, LLDP, workbook")
     s.add_argument("--host", default="127.0.0.1"); s.add_argument("--port", type=int, default=8080); s.set_defaults(fn=cmd_ui)
@@ -558,6 +797,7 @@ def main(argv=None):
         env = [k for k in ("PYITE_PACKS", core.PREFIX_ENV) if os.environ.get(k)]
         keep = [f"--preserve-env={','.join(env)}"] if env else []
         os.execvp("sudo", ["sudo", *keep, sys.executable, os.path.realpath(sys.argv[0]), *sys.argv[1:]])
+    core.share_run_dir()   # .run stays the learner's to clean up, though labctl runs as root
     try:
         return a.fn(a) or 0
     except LabError as e:

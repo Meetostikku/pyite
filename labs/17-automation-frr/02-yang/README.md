@@ -309,7 +309,7 @@ show mgmt commit-history
 ```vendors
 junos:
   cmd: show interfaces ge-0/0/0 terse
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
 ```
 
 ```text
@@ -483,7 +483,7 @@ show interface eth2 json
 ```vendors
 junos:
   cmd: show interfaces ge-0/0/1 terse
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
 ```
 
 ```text
@@ -790,7 +790,7 @@ show ip route 10.255.0.2/32
 ```vendors
 junos:
   cmd: show interfaces lo0 terse
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
 ```
 
 ```text

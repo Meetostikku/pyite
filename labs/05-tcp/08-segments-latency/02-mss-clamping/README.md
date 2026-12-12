@@ -375,7 +375,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/ipapp/command/iap-cr-book/iap-i2.html
 junos:
   cmd: set interfaces ge-0/0/1 unit 0 family inet tcp-mss 1360
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/statement/tcp-mss-edit-interfaces-unit-family.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/tcp-mss-edit-interfaces-unit-family.html
 eos:
   cmd: |
     interface Ethernet2

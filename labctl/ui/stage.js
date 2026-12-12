@@ -378,7 +378,9 @@ const STAGEDRAW = typeof window === "undefined" ? null : (() => {
       const m = st.ends[end]; if (!m) continue;
       const l = svgEl.querySelector(`.st-link[data-l="${m.link}"]`); if (l) l.classList.add(v === "down" ? "simdown" : "simblock");
     }
-    const taken = [...layout(st).fixed];   // each chip keeps clear of these and of the chips before it
+    // each chip keeps clear of these and of the chips before it, and of the step's drop marks: a step's
+    // chips are drawn again when it settles, after its frames were dropped (#656)
+    const taken = [...layout(st).fixed, ...(st._drops || [])];
     st._marks = taken;                      // and the frames and drop marks of this step keep clear of all of them
     const chips = Object.entries(state.ports).map(([end, c]) => {
       const w = chipW(svgEl, c.text), p = STAGE.chipSpot(st, end, w, 17, taken); if (!p) return "";

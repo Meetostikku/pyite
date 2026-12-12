@@ -182,7 +182,7 @@ ip -br addr show eth2
 ```vendors
 junos:
   cmd: show interfaces terse
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
 ```
 
 A packet from Sales to Engineering crosses the switch twice: up to `r1` in VLAN 10, back down in

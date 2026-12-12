@@ -514,7 +514,7 @@ show interface lo0 json
 ```vendors
 junos:
   cmd: show interfaces lo0 terse
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-terse.html
 ```
 
 ```text
@@ -618,7 +618,7 @@ labctl check auto-config-as-code-frr
 - [Bash manual: Process Substitution](https://www.gnu.org/software/bash/manual/html_node/Process-Substitution.html): `<(list)` passed as a file name, by named pipe or `/dev/fd` (Going deeper: the diff)
 - [RFC 6241 §8.4](https://www.rfc-editor.org/rfc/rfc6241#section-8.4): NETCONF Confirmed Commit Capability and automatic rollback semantics (Concepts, Part 2).
 - [RFC 6241 §8.4.1](https://www.rfc-editor.org/rfc/rfc6241#section-8.4): session loss reverts unless `<persist>`, reboot reverts, follow-up commit resets the timer, locking advised (Going deeper).
-- [Juniper: Commit the candidate configuration only after confirmation using NETCONF](https://www.juniper.net/documentation/us/en/software/junos/netconf/topics/task/netconf-configuration-committing-with-confirmation.html): Junos confirmed commit, default 600 seconds; [Nokia SR Linux 26.7 CLI interface](https://documentation.nokia.com/srlinux/26-7/books/system-mgmt/cli-interface.html): `commit confirmed`, default 600 seconds (Going deeper).
+- [Juniper: Commit the candidate configuration only after confirmation using NETCONF](https://networkingdocs.hpe.com/documentation/us/en/software/junos/netconf/topics/task/netconf-configuration-committing-with-confirmation.html): Junos confirmed commit, default 600 seconds; [Nokia SR Linux 26.7 CLI interface](https://documentation.nokia.com/srlinux/26-7/books/system-mgmt/cli-interface.html): `commit confirmed`, default 600 seconds (Going deeper).
 - [FRR mgmtd documentation](https://docs.frrouting.org/en/latest/mgmtd.html) and [FRR 10.4 `mgmtd/mgmt_be_adapter.c`](https://github.com/FRRouting/frr/blob/stable/10.4/mgmtd/mgmt_be_adapter.c): `mgmt rollback`, and the back ends mgmtd covers (no `bgpd` or `ospfd`) (Going deeper).
 - [Meta Engineering: More details about the October 4 outage (2021)](https://engineering.fb.com/2021/10/05/networking-traffic/outage-details/): the command, DNS servers withdrawing BGP advertisements, on-site recovery (Concepts).
 - [OpenConfig gNMI Specification §3.3–§3.4](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): `Get` (`CONFIG` vs `STATE`) and atomic `Set` (`replace`), for comparison (Concepts, Part 1).

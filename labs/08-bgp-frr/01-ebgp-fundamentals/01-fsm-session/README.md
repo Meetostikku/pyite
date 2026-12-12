@@ -184,7 +184,7 @@ junos:
   cmd: |
     show bgp summary
     show bgp neighbor 10.0.12.1
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
 You should see `10.0.12.1` with an `Up/Down` time and `(Policy)` under `State/PfxRcd` and `PfxSnt`:

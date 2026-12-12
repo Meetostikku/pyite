@@ -167,7 +167,7 @@ ios-xe:
 junos:
   cmd: |
     set protocols ospf area 0.0.0.0 interface ge-0/0/0.0 bfd-liveness-detection minimum-interval 300 multiplier 3
-  doc: https://juniper.net/documentation/us/en/software/junos/ospf/topics/ref/statement/interface-edit-protocols-ospf.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/interface-edit-protocols-ospf.html
 sros:
   cmd: |
     /configure router "Base" ospf 0 area 0.0.0.0 interface "to-r2" bfd-liveness ipv4

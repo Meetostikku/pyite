@@ -392,15 +392,20 @@ Every Prefix-SID sub-TLV carries six flags:
 Reading raw bytes once makes every decoder's output easier to trust. These are the sub-TLVs r5
 would send with SRGB `16000–23999` and index `5`.
 
-**Prefix-SID** (inside TLV 135 for `10.255.0.5/32`), 8 bytes: `03 06 40 00 00 00 00 05`
+**Prefix-SID** (inside TLV 135 for `10.255.0.5/32`), 8 bytes:
 
-| Bytes | Field | Value |
-|---|---|---|
-| `03` | Type | 3, Prefix-SID |
-| `06` | Length | 6: flags, algorithm and a 4-byte index |
-| `40` | Flags | binary `0100 0000`: only N is set (R=0, N=1, P=0, E=0, V=0, L=0) |
-| `00` | Algorithm | 0, plain SPF |
-| `00 00 00 05` | Index | 5 |
+```figure
+type: header
+title: r5's Prefix-SID sub-TLV for 10.255.0.5/32, index 5
+note: "Layout from RFC 8667 §2.1."
+hex: "03 06 40 00 00 00 00 05"
+fields:
+  - {name: Type, bits: 8, value: 3, about: "3, Prefix-SID"}
+  - {name: Length, bits: 8, value: 6, about: "6: flags, algorithm and a 4-byte index"}
+  - {name: Flags, bits: 8, value: "0x40", highlight: true, about: "binary 0100 0000: only N is set (R=0, N=1, P=0, E=0, V=0, L=0)"}
+  - {name: Algorithm, short: Alg, bits: 8, value: 0, about: "0, plain SPF"}
+  - {name: Index, bits: 32, value: 5, about: "5"}
+```
 
 **SR-Capabilities** (inside TLV 242), 11 bytes: `02 09 80 00 1F 40 01 03 00 3E 80`
 

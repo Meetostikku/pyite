@@ -18,11 +18,14 @@ at any bit from `/0` to `/32`. The **prefix length** (such as `/26`) counts how 
 belong to the network. Written as a **subnet mask**, those same bits are `1`s followed by `0`s for
 the host bits.
 
-```mermaid
-block-beta
-  columns 4
-  O1["192<br/>11000000"] O2["168<br/>10101000"] O3["30<br/>00011110"] O4["70<br/>01000110"]
-  N["network prefix: 26 bits"]:3 H["host: 6 bits"]:1
+```figure
+type: address
+title: 192.168.30.70/26, bit by bit
+address: 192.168.30.70/26
+binary: true
+parts:
+  - {name: Network prefix, bits: 26, about: "identifies the subnet"}
+  - {name: Host, bits: 6, about: "identifies one interface on that subnet"}
 ```
 
 To find the **network address** of any host, the operating system performs a **bitwise AND** between

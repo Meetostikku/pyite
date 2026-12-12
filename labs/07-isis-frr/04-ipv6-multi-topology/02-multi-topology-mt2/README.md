@@ -225,7 +225,7 @@ eos:
   doc: https://www.arista.com/en/um-eos/eos-is-is
 ```
 
-Wait about 20 seconds for `r3`'s next point-to-point (P2P) Hello carrying TLV 229 to reach `r4` and for the routers to rerun SPF, then inspect the Link-State Database (LSDB), routing tables, and both IPv4 and IPv6 traceroutes:
+Wait about 40 seconds, then inspect the Link-State Database (LSDB), routing tables, and both IPv4 and IPv6 traceroutes. `r3`'s next point-to-point (P2P) Hello carrying TLV 229 reaches `r4` within a few seconds, but the routes take longer: FRR rebuilds a router's LSP at most once per `lsp-gen-interval` (30 seconds by default), so the LSPs that carry the new topology follow about 30 seconds after your change, and only then does SPF find the path. When we measured it, `h1` reached `h2` over both IPv4 and IPv6 35 seconds after `r4`'s configuration, in two runs. The lab's checks wait that long for you, so **Check** passes even if you click it straight away.
 
 ```on:r4
 show isis database detail
@@ -338,3 +338,5 @@ Then continue with **Next lab ▶**.
 
 - [RFC 5120 §2, §5–§7.5](https://www.rfc-editor.org/rfc/rfc5120#section-7.1): Multi-Topology IS-IS — MT adjacencies, MT-ID 2 independent SPF, TLV 229 (2-byte entries with O and A bits, all MTs including MT 0, up to 127, union of occurrences), TLV 222, TLV 237, reserved MT-IDs
 - [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): `topology ipv6-unicast`
+- [FRR isisd source, isis_constants.h and isis_lsp.c](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_constants.h): `DEFAULT_MIN_LSP_GEN_INTERVAL 30`, and `_lsp_regenerate_schedule()` waiting out that interval since the last generation
+- Live output from this lab (FRR 10.4.1, Dec 11 2026): checks polled every second after Task 2, a minute after Task 1, in two runs (`h1` reaches `h2` over IPv4 and IPv6 after 35 s)

@@ -607,5 +607,5 @@ choices:
 - [Linux net/ipv4/tcp_timer.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp_timer.c): `tcp_mtu_probing()`, black-hole detection on retransmission timeouts
 - [Linux net/ipv4/tcp_ipv4.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp_ipv4.c) and [include/net/tcp.h](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/tcp.h): `tcp_sk_init()` sets `tcp_base_mss` to `TCP_BASE_MSS` (1024) and leaves `tcp_mtu_probing` at 0
 - [RFC 2784](https://www.rfc-editor.org/rfc/rfc2784): the 4-byte GRE header without checksum, key or sequence number
-- [Juniper, Media MTU](https://www.juniper.net/documentation/us/en/software/junos/interfaces-fundamentals/topics/topic-map/media-mtu.html): a 1,514-byte media MTU for a 1,500-byte IP MTU
+- [Juniper, Media MTU](https://networkingdocs.hpe.com/documentation/us/en/software/junos/interfaces-fundamentals/topics/topic-map/media-mtu.html): a 1,514-byte media MTU for a 1,500-byte IP MTU
 - [DNS Flag Day 2020](https://www.dnsflagday.net/2020/): the 1,232-byte default buffer size

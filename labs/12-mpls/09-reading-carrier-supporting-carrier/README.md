@@ -433,7 +433,7 @@ label would sit on top, giving the three-label stack of the CSC data plane above
 - [RFC 4364 §9](https://www.rfc-editor.org/rfc/rfc4364#section-9): a separate label (or label map) per CE, the top-label check, one-hop and same-PE cases (The CSC-PE's label rules)
 - [RFC 4364 §10](https://www.rfc-editor.org/rfc/rfc4364#section-10): inter-AS options a, b and c (side-by-side table)
 - [RFC 3032 §2.1, §3, §3.2](https://www.rfc-editor.org/rfc/rfc3032#section-3): 4-byte label stack entries, packets too big after a push, Maximum Initially Labeled IP Datagram Size (MTU)
-- [Juniper, Carrier-of-Carrier VPNs](https://www.juniper.net/documentation/us/en/software/junos/vpn-l3/topics/topic-map/l3-vpns-carrier-carrier.html): labeled-unicast in a VRF routing instance, LDP in a routing instance, MPLS needed only for a VPN-provider customer
+- [Juniper, Carrier-of-Carrier VPNs](https://networkingdocs.hpe.com/documentation/us/en/software/junos/vpn-l3/topics/topic-map/l3-vpns-carrier-carrier.html): labeled-unicast in a VRF routing instance, LDP in a routing instance, MPLS needed only for a VPN-provider customer
 - [Cisco, MPLS VPN Carrier Supporting Carrier Using LDP and an IGP (IOS XE 16)](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/mp_ias_and_csc/configuration/xe-16/mp-ias-and-csc-xe-16-book/mpls-vpn-carrier-supporting-carrier-using-ldp-and-an-igp.html): IGP plus LDP on the CSC link, BGP not supported in that form
 - [FRR BGP documentation, `neighbor PEER maximum-prefix`](https://docs.frrouting.org/en/latest/bgp.html): a limit on routes received from one peer (Check your understanding, question 4)
 

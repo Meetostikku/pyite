@@ -81,6 +81,7 @@ fields:
   - {name: Checksum, bits: 16}
   - {name: Urgent Pointer, short: Urgent, bits: 16}
   - {name: Options, bytes: var, about: "e.g. timestamps, if the handshake negotiated them"}
+  - {name: Data, bytes: 0, value: no data, about: "Linux sends none; RFC 1122 allows one garbage byte only for old stacks"}
 ```
 
 The trick is the old sequence number. A segment outside the receive window can't be accepted, and
@@ -190,9 +191,14 @@ simulate:
 ```
 
 **Task 1.** Open a connection to `rpcd` that sends a keepalive after 20 s of silence, then every 5
-s, and gives up after 3 failures. Look at its timer:
+s, and gives up after 3 failures, then look at its timer. The first line, `nstat -n`, resets the
+counters you read at the end. The kernel's counters only ever go up, from the moment the container
+started, so a second try would add to the first one's probes. `nstat -n` prints nothing and saves
+every counter's current value; a later `nstat -z` (no `-a`) prints only how much each one grew
+since.
 
 ```bash on:client
+nstat -n
 setsid nohup socat TCP:192.168.2.10:7100,keepalive,keepidle=20,keepintvl=5,keepcnt=3 EXEC:'sleep 3600' >/dev/null 2>&1 </dev/null &
 sleep 1; ss -tno state established '( dport = :7100 )'
 ```
@@ -213,7 +219,7 @@ tc qdisc replace dev eth2 root netem delay 10ms limit 1000 loss 100%
 
 ```bash on:client
 for i in 1 2 3 4 5 6; do sleep 6; ss -tno '( dport = :7100 )' | tail -1; done
-nstat -az TcpExtTCPKeepAlive TcpExtTCPAbortOnTimeout
+nstat -z TcpExtTCPKeepAlive TcpExtTCPAbortOnTimeout
 ```
 
 ```bash on:r1
@@ -232,13 +238,14 @@ ios-xe:
 ### What happened
 
 ```text
-ESTAB 0 0 192.168.1.10:39412 192.168.2.10:7100 timer:(keepalive,3.788ms,0)
-ESTAB 0 0 192.168.1.10:39412 192.168.2.10:7100 timer:(keepalive,2.769ms,1)
-ESTAB 0 0 192.168.1.10:39412 192.168.2.10:7100 timer:(keepalive,1.518ms,2)
-ESTAB 0 0 192.168.1.10:39412 192.168.2.10:7100 timer:(keepalive,205ms,3)
+ESTAB 0 0 192.168.1.10:50428 192.168.2.10:7100 timer:(keepalive,4.131ms,0)
+ESTAB 0 0 192.168.1.10:50428 192.168.2.10:7100 timer:(keepalive,3.546ms,1)
+ESTAB 0 0 192.168.1.10:50428 192.168.2.10:7100 timer:(keepalive,2.628ms,2)
+ESTAB 0 0 192.168.1.10:50428 192.168.2.10:7100 timer:(keepalive,1.705ms,3)
 State Recv-Q Send-Q Local Address:Port Peer Address:Port
-TcpExtTCPAbortOnTimeout         1
-TcpExtTCPKeepAlive              7
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+TcpExtTCPAbortOnTimeout         1                  0.0
+TcpExtTCPKeepAlive              4                  0.0
 ```
 
 Reading the progression and counters:
@@ -246,10 +253,12 @@ Reading the progression and counters:
 - The unanswered-probe counter in `timer:(keepalive, ..., N)` stepped `0 → 1 → 2 → 3`, five seconds
   apart, and on the next poll the socket was gone — torn down roughly 30 seconds after the cut
   (whatever remained of the 20 s idle window plus 3 × 5 s).
-- `TcpExtTCPKeepAlive 7`: total keepalive probes transmitted (both answered probes before the cut
-  and the 3 unanswered ones). How many were answered depends on how long the connection sat
-  before you cut the path: one every 20 s of quiet (`keepidle=20`). In a run where we cut
-  after 30 seconds it read `4`, one answered and three not.
+- `TcpExtTCPKeepAlive 4`: keepalive probes transmitted since your `nstat -n`, both the answered
+  ones before the cut and the 3 unanswered ones. How many were answered depends on how long the
+  connection sat before you cut the path: one every 20 s of quiet (`keepidle=20`). We cut about
+  30 seconds after opening the connection, so one was answered and three were not: `4` in each of
+  our two runs, while `nstat -a`'s running total had reached 8. An earlier run that sat longer
+  before the cut read `7`.
 - `TcpExtTCPAbortOnTimeout 1`: counts the kernel aborting the socket after all 3 probes went
   unanswered, returning an error to `socat` so a real application knows immediately to reconnect
   instead of hanging.
@@ -360,3 +369,5 @@ labctl check tcp-segments-latency-keepalives
 - [RFC 9293 §3.5.1](https://www.rfc-editor.org/rfc/rfc9293#section-3.5.1): half-open connections
 - [Cisco ASA, "Configure Connection Timeout for Specific Traffic"](https://www.cisco.com/c/en/us/support/docs/security/secure-firewall-asa/222075-configure-connection-timeout-for-specifi.pdf) (document 222075): default TCP idle timeout of 1 hour, optional reset on timeout
 - [Cisco ASA command reference, ta – tk](https://www.cisco.com/c/en/us/td/docs/security/asa/asa-cli-reference/T-Z/asa-command-ref-T-Z/m_ta-tk.html): `timeout (global)`, `conn` idle timeout, default 1 hour
+- [nstat(8)](https://man7.org/linux/man-pages/man8/nstat.8.html): `-n` updates the history without printing, a plain call prints the increments since the last one, `-a` absolute values, `-z` zeros
+- Live output from this lab (Dec 11 2026): two Task 1 runs, each after `nstat -n` and cut 30 s after opening the connection (`TcpExtTCPKeepAlive` +4, `TcpExtTCPAbortOnTimeout` +1 each; `nstat -a` totals 8 and 2)

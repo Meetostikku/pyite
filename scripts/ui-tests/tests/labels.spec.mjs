@@ -19,8 +19,10 @@ const overlaps = () => {
   const hits = [];
   for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) {
     const a = out[i], b = out[j]; if ((!a.movable && !b.movable) || a.group === b.group) continue;
-    // a port name may sit under a chip or a drop mark when nothing else is free (it is "soft" in place.js)
-    if ((a.kind === "port" && b.movable) || (b.kind === "port" && a.movable)) continue;
+    // a port name may sit under a drop mark when nothing else is free (it is "soft" in place.js); never
+    // under a chip (Q73), nor under another port name
+    const drop = k => k === "drop";
+    if ((a.kind === "port" && drop(b.kind)) || (b.kind === "port" && drop(a.kind)) || (a.kind === "port" && b.kind === "port")) continue;
     if (Math.min(a.b.x2, b.b.x2) - Math.max(a.b.x1, b.b.x1) > 1.5 && Math.min(a.b.y2, b.b.y2) - Math.max(a.b.y1, b.b.y1) > 1.5)
       hits.push(`${a.kind} ${a.text} × ${b.kind} ${b.text}`);
   }
@@ -48,6 +50,30 @@ for (const [lab, title] of [["wan-sd-wan-by-hand", "A dead tunnel, with and with
       await page.waitForTimeout(300);
       expect(await page.evaluate(overlaps), `step ${k}`).toEqual([]);
     }
+  });
+}
+
+// Chips keep off the port names (user, Dec 11, Q73): on a short link a live peering chip used to sit on
+// eth1 (ospf totally-stubby r1-r2, mpls ldp-discovery pe1-p1). Two-line chips (OSPF and LDP, the tallest a
+// router's end gets) on every router-to-router link, as drawPeers draws them from the VM's peering data.
+for (const lab of ["ospf-external-stub-nssa-totally-stubby", "mpls-ldp-discovery", "srv6-l3vpn-end-dt4-dt6", "mpls-l3vpn-vrf-pe-ce"]) {
+  test(`live peering chips cover no port name, node or caption on ${lab}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await openLab(page, lab);
+    const r = await page.evaluate(() => {
+      const ends = [], router = id => !/host|pc|switch|server|client/i.test(JSON.stringify(cy.getElementById(id).data()).slice(0, 300));
+      for (const l of lab.links) if (l.a_if && l.b_if && router(l.a) && router(l.b))
+        for (const proto of ["ospf", "ldp"]) {
+          const state = proto === "ldp" ? "OPERATIONAL" : "Full";
+          ends.push({node: l.a, if: l.a_if, proto, peer: l.b, state, level: "up", self_role: proto === "ospf" ? "DR" : undefined},
+                    {node: l.b, if: l.b_if, proto, peer: l.a, state, level: "up"});
+        }
+      LAYERS.peer.ospf = LAYERS.peer.ldp = true;
+      drawPeers({ends, sessions: []});
+      return {chips: cy.nodes(".peerchip").length};
+    });
+    expect(r.chips).toBeGreaterThan(1);
+    expect(await page.evaluate(overlaps)).toEqual([]);
   });
 }
 

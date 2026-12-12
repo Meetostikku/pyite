@@ -101,7 +101,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9500/software/release/17-17/configuration_guide/sec/b_1717_sec_9500_cg/configuring_ipv4_acls.html
 junos:
   cmd: show firewall
-  doc: https://www.juniper.net/documentation/en_US/junos12.3/topics/example/firewall-filter-stateless-example-match-port-and-protocol.html
+  doc: https://networkingdocs.hpe.com/documentation/en_US/junos12.3/topics/example/firewall-filter-stateless-example-match-port-and-protocol.html
 ```
 ```bash on:web1
 curl -s -m 3 http://10.20.2.10:8080/ || echo no answer

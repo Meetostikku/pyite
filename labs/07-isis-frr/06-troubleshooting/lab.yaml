@@ -143,6 +143,7 @@ checks:
     hint: Compare `show isis neighbor` on both ends of r2–r4, then capture on the link and compare what each side sends.
 
   - name: "Ticket 5: r2 routes 192.168.2.0/24 over the intended primary north path (r3)"
+    wait: 45   # FRR IS-IS routes settle after the fix; measured 36 s here
     node: r2
     cmd: show ip route 192.168.2.0/24 json
     jq: '[.["192.168.2.0/24"][]? | select(.protocol=="isis") | .nexthops[].ip] | sort | join(",")'
@@ -157,6 +158,7 @@ checks:
     hint: Run `show isis database` on r2 several times and compare the output, then compare `show isis summary` across the routers.
 
   - name: "Ticket 6: h1 reaches both h2 (192.168.2.10) and r6 (10.255.0.6) end to end"
+    wait: 45   # FRR IS-IS routes settle after the fix; measured 36 s here
     node: h1
     via: sh
     cmd: ping -c2 -W1 192.168.2.10 && ping -c2 -W1 10.255.0.6 && echo BOTH_OK

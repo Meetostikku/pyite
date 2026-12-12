@@ -145,7 +145,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
 junos:
   cmd: show route protocol bgp
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
 `peer` no longer has `203.0.113.0/24` (or any `10.0.x.0/31` link), `transit` no longer has `192.168.2.0/24`, and `cust` still has both `192.168.2.0/24` and `203.0.113.0/24`.

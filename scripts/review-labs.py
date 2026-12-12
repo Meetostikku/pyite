@@ -36,8 +36,6 @@ from pyite import core  # noqa: E402
 import yaml  # noqa: E402
 
 REVIEWS = REPO / "reviews"
-FENCE = re.compile(r"```.*?```", re.S)
-
 
 
 def lab_ids(patterns: list[str]) -> list[str]:
@@ -165,7 +163,6 @@ def static(lab_id: str, glossary: dict) -> dict:
         return r
     path = lab.path
     readme = (path / "README.md").read_text() if (path / "README.md").exists() else ""
-    prose = FENCE.sub("", readme)
     parts = re.findall(r"^## Part \d+", readme, re.M)
     sol = path / "solution"
     tasks = sorted(int(m) for m in re.findall(r"\*\*Task (\d+)\.\*\*", readme))
@@ -179,7 +176,8 @@ def static(lab_id: str, glossary: dict) -> dict:
     f["what-ifs"] = len(re.findall(r"^### What if", readme, re.M))
     f["vendor tabs"] = len(re.findall(r"^```vendors", readme, re.M))
     f["quizzes"] = len(re.findall(r"^```quiz", readme, re.M))
-    f["words of prose"] = len(re.split(r"^## Reference\b", prose, flags=re.M)[0].split())
+    # counted exactly as `labctl validate`'s budget lint counts them, list items included (Q63)
+    f["words of prose"] = core.prose_words(readme)
 
     w = r["warnings"]
     if parts and f["diagrams"] + f["show cards"] < len(parts):

@@ -41,8 +41,8 @@ Spoofing powers **reflection attacks**: an attacker (`198.51.100.10`) sends stat
 as Internet Control Message Protocol (ICMP) pings, Domain Name System (DNS) queries, or Network
 Time Protocol (NTP) queries—to public servers (`192.0.2.10`) with the victim's IP (`203.0.113.10`)
 as the source. Every public server obediently replies to the victim, hiding the attacker's real
-address. When a small User Datagram Protocol (UDP) request triggers a much larger reply (US-CERT
-measured DNS replies at 28 to 54 times the size of the query), reflection becomes
+address. When a small User Datagram Protocol (UDP) request triggers a much larger reply (the United
+States Computer Emergency Readiness Team, US-CERT, measured DNS replies at 28 to 54 times the size of the query), reflection becomes
 **amplification**, multiplying the attacker's bandwidth dozens of times over.
 
 <details class="deeper"><summary>Going deeper: amplification factors and real attacks</summary>
@@ -175,7 +175,8 @@ write the same check in nftables, `fib saddr . iif oif missing drop` (strict) or
 - `ip route get <ip>` prints the exact FIB lookup Linux uses to reach `<ip>`, including
   `via <next-hop> dev <iface>`—the exact arrival interface strict uRPF demands.
 - `nstat -az TcpExtIPReversePathFilter` prints the cumulative count of packets dropped by Linux
-  reverse-path filtering.
+  reverse-path filtering since the node started; after `nstat -n`, a plain `nstat -z
+  TcpExtIPReversePathFilter` prints only the drops since then.
 - `show bgp ipv4 unicast neighbors 10.0.1.1 received-routes` on `pe` lists every prefix `cust`
   advertised to `pe`, which serves as the source of truth for a prefix-derived ingress ACL.
 - `tc -s filter show dev <iface> ingress` lists the filter entries on an interface with a counter
@@ -486,10 +487,14 @@ operator, who just turned it on after a security audit.
 
 **Predict:** with strict uRPF on `up`'s link to `cust`, can `server` still ping `reflector`?
 
+`nstat -n` resets the drop counter you read in a moment. The kernel's counters only ever go up, so
+`nstat -n` prints nothing and saves every counter's current value; a later `nstat -z` (no `-a`)
+prints only how much each one grew since.
+
 ```bash on:up
 ip route get 203.0.113.10
 sysctl -w net.ipv4.conf.eth2.rp_filter=1
-nstat -az TcpExtIPReversePathFilter
+nstat -n
 ```
 
 ```vendors
@@ -498,7 +503,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
 junos:
   cmd: show route protocol bgp 203.0.113.0/24
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
 ```bash on:server
@@ -506,10 +511,11 @@ ping -c3 -W1 192.0.2.10
 ```
 
 ```bash on:up
-nstat -az TcpExtIPReversePathFilter
+nstat -z TcpExtIPReversePathFilter
 ```
 
-`100% packet loss`, and the kernel's `TcpExtIPReversePathFilter` counter has gone up by 3. Now try
+`100% packet loss`, and the kernel's `TcpExtIPReversePathFilter` counter has gone up by 3, one per
+ping (3 in each of our two runs). Now try
 loose mode:
 
 ```bash on:up
@@ -622,7 +628,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
 junos:
   cmd: show route receive-protocol bgp 10.0.1.1
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
 ```text
@@ -672,7 +678,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
 junos:
   cmd: show bgp summary
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
 ### What happened
@@ -783,3 +789,5 @@ labctl check inet-anti-spoofing-frr
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): `fib saddr . iif oif missing drop` (Concepts)
 - [Linux ip-sysctl, `rp_filter`](https://docs.kernel.org/networking/ip-sysctl.html): strict and loose modes (Concepts)
 - Linux source, [net/core/dev.c `__netif_receive_skb_core()`](https://github.com/torvalds/linux/blob/master/net/core/dev.c): capture taps, then tc ingress, then netfilter ingress (Concepts)
+- [nstat(8)](https://man7.org/linux/man-pages/man8/nstat.8.html): `-n` updates the history without printing, a plain call prints the increments since the last one, `-a` absolute values, `-z` zeros
+- Live output from this lab (Dec 11 2026): after `nstat -n`, `TcpExtIPReversePathFilter` +3 for `server`'s three pings under strict mode, in each of two runs (Part 3)

@@ -163,7 +163,7 @@ junos:
   cmd: |
     show route advertising-protocol bgp 10.0.12.1
     show route receive-protocol bgp 10.0.12.1
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
 `r1` advertises its two exact prefixes with `Next Hop 10.0.12.0`, `AsPath [65001]`, `Origin i`, and receives `r2`'s two prefixes with **blank status flags** (`0 used 0 valid`):

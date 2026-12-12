@@ -257,7 +257,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
 junos:
   cmd: show route 192.168.2.0/24 detail
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route.html
 eos:
   cmd: show ip route 192.168.2.0/24
   doc: https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp
@@ -559,5 +559,5 @@ labctl check ai-ecmp-elephant-flows
 - [FRRouting BGP documentation](https://docs.frrouting.org/en/latest/bgp.html): `maximum-paths` and `bgp bestpath as-path multipath-relax` (Part 2)
 - [Cisco IOS-XE CEF Command Reference](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/ipswitch/command/isw-cr-book/isw-i1.html): `ip cef load-sharing algorithm` (Part 1)
 - [Cisco IOS-XE BGP Command Reference](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html): `show bgp ipv4 unicast` (Part 2)
-- [Juniper Junos Route Command Reference](https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route.html): `show route` (Part 2)
+- [Juniper Junos Route Command Reference](https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route.html): `show route` (Part 2)
 - [Arista EOS BGP User Manual](https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp): `maximum-paths` and `multipath-relax` (Part 2)

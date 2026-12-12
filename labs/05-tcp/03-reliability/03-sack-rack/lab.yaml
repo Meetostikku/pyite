@@ -9,6 +9,6 @@ checks:
   - name: "Task 1: client recovered lost segments without SACK (Reno recovery)"
     node: client
     via: sh
-    cmd: nstat -az TcpExtTCPRenoRecovery | awk '/TcpExt/ {print ($2>0)?"recovered":"none"}'
+    cmd: nstat -asz TcpExtTCPRenoRecovery | awk '/TcpExt/ {print ($2>0)?"recovered":"none"}'
     contains: "recovered"
     hint: Is net.ipv4.tcp_sack 0 on client? Then run the upload again and read nstat -az TcpExtTCPRenoRecovery.

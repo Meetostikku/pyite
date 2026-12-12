@@ -261,10 +261,17 @@ recover? What will be missing from the capture?
 
 **Task 1.** Switch SACK off on `client` and run the backup again, with **Capture** still open:
 
+`nstat -n` resets the counters before the run. The kernel counts from the moment the container
+started, and this lab runs on the same nodes as the two before it, so the SACK recoveries of
+`tcp-reliability-fast-retransmit`'s backups are already in `TcpExtTCPSackRecovery` (64 on our lab
+when we got here). `nstat -n` prints nothing and saves every counter's current value; the plain
+`nstat` afterwards prints how much each grew since (`-z` keeps the ones that didn't).
+
 ```bash on:client
 sysctl -w net.ipv4.tcp_sack=0
+nstat -n
 iperf3 -c 192.168.2.10 -t 5 -b 5M
-nstat -az TcpExtTCPSackRecovery TcpExtTCPRenoRecovery
+nstat -z TcpExtTCPSackRecovery TcpExtTCPRenoRecovery
 ```
 
 ```vendors
@@ -280,11 +287,13 @@ ios-xe:
 `client`'s synchronise segment (`SYN`) no longer carries `sackOK`, so `server` omits `SLE=`/`SRE=`
 blocks from every ACK. Look at the two `nstat` counters:
 
-- `TcpExtTCPSackRecovery`: counts loss-recovery episodes driven by SACK blocks (from the previous
-  lab's runs); it stops incrementing.
+- `TcpExtTCPSackRecovery`: counts loss-recovery episodes driven by SACK blocks. With SACK off it
+  doesn't move: `0` for this run.
 - `TcpExtTCPRenoRecovery`: counts loss-recovery episodes driven by classic duplicate-ACK counting
-  alone (named after the 1990 Berkeley Software Distribution (BSD) Reno release); it climbs for
-  every loss in this run.
+  alone (named after the 1990 Berkeley Software Distribution (BSD) Reno release). It climbs with
+  the losses in this run: 15, 14 and 17 in three of our runs, while `iperf3`'s `Retr` read 47, 25
+  and 26: `Retr` counts every resent segment, and one recovery episode can resend several (with
+  NewReno, each partial ACK during the episode triggers another resend, RFC 6582 §3.2).
 
 ```show
 title: Task 1, with SACK off
@@ -307,7 +316,7 @@ simulate:
   - caption: client recovers by duplicate-ACK counting alone, and each such episode is counted as Reno recovery.
     send:
       - {path: [client, r1, r2, server], label: resend, color: "#c92a2a"}
-    tables: {"client: nstat (this run)": {set: [[TcpExtTCPRenoRecovery, "+1 per loss"]]}}
+    tables: {"client: nstat (this run)": {set: [[TcpExtTCPRenoRecovery, "+1 per episode"]]}}
 ```
 
 The capture has more duplicate ACKs than with SACK on (in our 5-second runs, 276–394 ACKs repeating
@@ -392,3 +401,6 @@ labctl check tcp-reliability-sack-rack
 - [RFC 8985 §6.2](https://www.rfc-editor.org/rfc/rfc8985#section-6.2): RACK's reordering window and how D-SACKs widen it
 - [Linux `net/ipv4/tcp_recovery.c`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp_recovery.c?h=v6.8): reordering window min_RTT/4 × steps, capped at SRTT
 - [Linux `net/ipv4/tcp_input.c`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp_input.c?h=v6.8) (`tcp_check_sack_reneging()`): waiting max(RTT/2, 10 ms) before clearing the scoreboard
+- [nstat(8)](https://man7.org/linux/man-pages/man8/nstat.8.html): `-n` updates the history without printing, a plain call prints the increments since the last one, `-a` absolute values, `-z` zeros, `-s` leaves the history alone
+- [RFC 6582 §3.2](https://www.rfc-editor.org/rfc/rfc6582#section-3.2): NewReno resends on each partial ACK while in fast recovery
+- Live output from this lab (Dec 11 2026): three 5-second backups with SACK off, each after `nstat -n` (`TcpExtTCPRenoRecovery` +15, +14, +17; `TcpExtTCPSackRecovery` +0, total 64 from the earlier labs)

@@ -21,7 +21,9 @@ Chromium at it. That server serves the real UI and the real course, but:
 So it covers what a learner sees and clicks without a running network: the home page and the Labs
 drawer, learners (add, switch, rename, delete, progress kept apart), reading lessons, a lab page
 (workbook, paste buttons, glossary notes, topology, node labels, legend, hover notes, Layers menu,
-layout presets, Panels menu), a module check-in, the lab builder, and one lab from every module
+layout presets, Panels menu), every stage card in every reading lesson stepped through with no label
+covering another (`stage-overlap.spec.mjs`), every figure type drawn in a real lesson
+(`figures.spec.mjs`), a module check-in, the lab builder, and one lab from every module
 opening without errors. Any error the page throws or logs fails the test.
 
 CI runs it on every push (the `ui` job in `.gitea/workflows/ci.yml`). Results: `npm run report`, or the

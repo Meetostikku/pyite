@@ -227,12 +227,20 @@ simulate:
 lost? Will the backup notice?
 
 **Task 2.** Run the backup for five seconds while you watch. Open **Capture** on the `r1`–`r2` link
-with the filter `tcp port 5201`, then start the upload here or with **Upload 5 s at 5 Mbit/s** in
-**Tests**:
+with the filter `tcp port 5201`.
+
+The first line below, `nstat -n`, resets the three counters. They count everything since the
+container started, and this lab runs on the same nodes as `tcp-reliability-timeout`, so without the
+reset its blackout's five timeouts would still be in `TcpExtTCPTimeouts` (on our lab the running
+total stood at 25 before the backup started). `nstat -n` prints nothing and saves every counter's
+current value; the plain `nstat` at the end prints how much each one grew since (`-z` keeps the ones
+that didn't). Run the upload here, or with **Upload 5 s at 5 Mbit/s** in **Tests** between the two
+`nstat` lines:
 
 ```bash on:client
+nstat -n
 iperf3 -c 192.168.2.10 -t 5 -b 5M
-nstat -az TcpRetransSegs TcpExtTCPFastRetrans TcpExtTCPTimeouts
+nstat -z TcpRetransSegs TcpExtTCPFastRetrans TcpExtTCPTimeouts
 ```
 
 ```vendors
@@ -247,8 +255,19 @@ ios-xe:
 
 `iperf3`'s `Retr` column counted dozens of resent segments (roughly 15–45 depending on random loss;
 16–28 in our runs), and the three `nstat` counters separate how they were recovered. The backup
-didn't reach 5 Mbit/s either: our runs moved 1.1–1.75 MB, 1.9–2.9 Mbit/s, so about 800–1,300
-segments, because each loss also shrinks the congestion window (`tcp-congestion-control`).
+didn't reach 5 Mbit/s either: our runs moved 1.1–1.9 megabytes (MB), 1.9–3.1 Mbit/s at the receiver, so about
+800–1,400 segments, because each loss also shrinks the congestion window (`tcp-congestion-control`).
+
+Three of our runs, each after its own `nstat -n`:
+
+| run | `Retr` | `TcpRetransSegs` | `TcpExtTCPFastRetrans` | `TcpExtTCPTimeouts` |
+|---|---|---|---|---|
+| 1 | 22 | 23 | 23 | 0 |
+| 2 | 19 | 20 | 19 | 1 |
+| 3 | 23 | 23 | 23 | 0 |
+
+`TcpRetransSegs` can be one more than `Retr`: `Retr` is the upload connection's own count, while
+`nstat` counts for the whole of `client`, every connection it has.
 
 - `TcpRetransSegs`: total segments retransmitted for any reason.
 - `TcpExtTCPFastRetrans`: segments resent immediately via fast retransmit — this rises in step with
@@ -361,3 +380,5 @@ labctl check tcp-reliability-fast-retransmit
 - [RFC 5681 §3.2](https://www.rfc-editor.org/rfc/rfc5681#section-3.2): fast retransmit and fast recovery steps
 - [Wireshark User's Guide: TCP Analysis](https://www.wireshark.org/docs/wsug_html_chunked/ChAdvTCPAnalysis.html): the exact conditions for "TCP Fast Retransmission"
 - [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_recovery`, "RACK is the only supported loss detection algorithm"
+- [nstat(8)](https://man7.org/linux/man-pages/man8/nstat.8.html): `-n` updates the history without printing, a plain call prints the increments since the last one, `-a` absolute values, `-z` zeros, `-s` leaves the history alone
+- Live output from this lab (Dec 11 2026): three 5-second backups after `tcp-reliability-timeout`, each after `nstat -n` (the table above); `TcpExtTCPTimeouts` stood at 25 before them

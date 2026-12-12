@@ -49,5 +49,5 @@ tests:
     record: 1m
   - name: "client's loss and recovery counters"
     node: client
-    cmd: nstat -az TcpRetransSegs TcpExtTCPSackRecovery TcpExtTCPRenoRecovery TcpExtTCPLossProbes TcpExtTCPTimeouts TcpExtTCPFastRetrans
+    cmd: nstat -asz TcpRetransSegs TcpExtTCPSackRecovery TcpExtTCPRenoRecovery TcpExtTCPLossProbes TcpExtTCPTimeouts TcpExtTCPFastRetrans
     description: Running totals since the lab started.

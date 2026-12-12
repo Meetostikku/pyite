@@ -7,6 +7,8 @@
 #   node:   containerlab node settings applied to every node of this kind
 #   views:  named commands shown as tabs when you click a node in the web UI
 #           (prefix a command with "sh:" to run it in a shell instead of the native CLI)
+#   ldp:    how to tell a node runs LDP (`config` regex on its startup config) and that its sessions
+#           are up (`neighbors` command, JSON; every `state` equals `up`)
 kinds:
   srl:
     description: Nokia SR Linux (free container image, multi-arch)
@@ -16,6 +18,7 @@ kinds:
     run: [sr_cli, "{cmd}"]
     apply: [sr_cli, -ec]
     shell: [sr_cli]
+    discard: [enter candidate, discard now]   # typed after a failed apply: an error leaves the shared candidate dirty for the next command
     views:
       Config: info flat
       LLDP: show system lldp neighbor
@@ -32,6 +35,14 @@ kinds:
     run: [vtysh, -c, "{cmd}"]
     apply: [sh, -c, "cat > /tmp/apply.conf && vtysh -f /tmp/apply.conf"]
     shell: [vtysh]
+    # A node whose startup config matches `config` runs LDP. Before a series applies earlier labs'
+    # solutions at start, it waits until every such node's LDP sessions (`neighbors`, JSON with a
+    # `state` per session) are all OPERATIONAL, so bgpd asks zebra for labels after ldpd has taken its
+    # blocks and VPN label numbers are the same on every start (Q78).
+    ldp:
+      config: '^mpls ldp\b'
+      neighbors: show mpls ldp neighbor json
+      up: OPERATIONAL
     binds:
       - "{config}:/etc/frr/frr.conf"
       - "{repo}/images/frr/daemons:/etc/frr/daemons:ro"

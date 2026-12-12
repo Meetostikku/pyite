@@ -385,7 +385,7 @@ junos:
     # verify
     show validation session
     show validation database
-  doc: https://www.juniper.net/documentation/en_US/junos/topics/reference/command-summary/show-validation-database.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-validation-database.html
 ```
 
 ```text

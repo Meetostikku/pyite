@@ -141,7 +141,7 @@ show ipv6 ospf6 database
 ```vendors
 junos:
   cmd: show ospf3 neighbor
-  doc: https://www.juniper.net/documentation/us/en/software/junos/ospf/topics/ref/command/show-ospf-ospf3-neighbor.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-ospf-ospf3-neighbor.html
 sros:
   cmd: /configure router "Base" ospf3 10 area 0.0.0.0 interface "to-r4"
   doc: https://documentation.nokia.com/sr/23-10-2/books/unicast-routing-protocols/ospf-unicast-routing-protocols.html

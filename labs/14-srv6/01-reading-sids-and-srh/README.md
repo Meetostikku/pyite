@@ -8,13 +8,16 @@ A traditional IPv6 address names a single interface on a single host. An SRv6 SI
 
 Request for Comments (RFC) 8986 §3.1 divides every 128-bit SID into three logical fields, with the Locator split further into Block and Node:
 
-```mermaid
-block-beta
-  columns 4
-  A["Locator Block<br/>32 bits · fc00:0000"]:1
-  B["Locator Node<br/>16 bits · 0002"]:1
-  C["Function<br/>16 bits · 0001"]:1
-  D["Argument<br/>64 bits · ::"]:1
+```figure
+type: address
+title: "r2's SID fc00:0:2:1:: split into its fields"
+note: "SID format from RFC 8986 §3.1; this lab's structure is 32/16/16/0."
+address: "fc00:0:2:1::"
+parts:
+  - {name: Block, bits: 32, group: Locator, about: "Locator Block: fc00:0000, shared across the SRv6 domain"}
+  - {name: Node, bits: 16, group: Locator, about: "Locator Node: 0002, unique to r2"}
+  - {name: Function, bits: 16, highlight: true, about: "0001: a local opcode meaningful only on r2"}
+  - {name: "No argument: all zero", bits: 64, about: "0 argument bits here; RFC 8986 §3.1: bits after locator, function and argument must be zero"}
 ```
 
 Take a concrete SID on router `r2`: **`fc00:0:2:1::`**.

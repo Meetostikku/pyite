@@ -15,6 +15,6 @@ checks:
   - name: "Task 2: client made fast retransmits on the lossy link"
     node: client
     via: sh
-    cmd: nstat -az TcpExtTCPFastRetrans | awk '/TcpExt/ {print ($2>0)?"retransmitted":"none"}'
+    cmd: nstat -asz TcpExtTCPFastRetrans | awk '/TcpExt/ {print ($2>0)?"retransmitted":"none"}'
     contains: "retransmitted"
     hint: Run the upload through the lossy link, then nstat -az TcpExtTCPFastRetrans on client.

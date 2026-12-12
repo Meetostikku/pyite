@@ -9,6 +9,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -174,6 +175,13 @@ class Lab:
             raise LabError(f"lab {self.id} has no node '{node}'")
         return f"{PREFIX}-{self.clab_name}-{node}"
 
+    def containers(self) -> list[str]:
+        """Every node's container name, for `docker exec` (a series lab: nf-<prefix>--<series>-<node>)."""
+        return [self.container(n) for n in self.nodes]
+
+    def containers_line(self) -> str:
+        return containers_line(self)
+
     def kind(self, node: str) -> dict:
         return kinds()[self.nodes[node]["kind"]]
 
@@ -206,6 +214,15 @@ class Lab:
             "frr_version": d.get("frr_version"),
             "series": {k: self.series[k] for k in ("id", "title", "step", "labs")} if self.series else None,
         }
+
+
+def containers_line(lab) -> str:
+    """A lab's container names on one line, for `docker exec`: "containers: nf-bgp-ebgp-{r1,r2,r3}"
+    (series labs run as nf-<prefix>--<series>-<node>)."""
+    names = list(lab.nodes)
+    if not names:
+        return "containers: none"
+    return f"containers: {PREFIX}-{lab.clab_name}-" + (names[0] if len(names) == 1 else "{" + ",".join(names) + "}")
 
 
 def _parse_link(raw) -> Link:
@@ -560,8 +577,8 @@ def _find(ref: str, labs: list[Lab]) -> Lab | None:
     if exact:
         return exact[0]
     series = [l for l in labs if l.series and l.series["id"] == ref]   # a running topology's name
-    if series:
-        return series[0]
+    if series:   # the step it is at while it runs (solve, check... act on that step), else its first lab
+        return current_lab(series[0]) if which("docker") and topo_up(series[0]) else series[0]
     hits = [l for l in labs if any(n.startswith(ref) for n in [l.id, *(l.data.get("aliases") or [])])]
     if len(hits) == 1:
         return hits[0]
@@ -668,6 +685,9 @@ def validate(lab: Lab) -> list[str]:
             errs.append(f"check #{i+1} '{c.get('name')}': attack '{c['attack']}' is not a test with attack: true")
         if "pause" in c and not (isinstance(c["pause"], (int, float)) and 0 <= c["pause"] <= 30):
             errs.append(f"check #{i+1} '{c.get('name')}': pause is 0 to 30 seconds")
+        if "wait" in c and not (isinstance(c["wait"], (int, float)) and not isinstance(c["wait"], bool)
+                                and 0 <= c["wait"] <= CHECK_WAIT_MAX):
+            errs.append(f"check #{i+1} '{c.get('name')}': wait is 0 to {CHECK_WAIT_MAX} seconds")
     for i, t in enumerate(d.get("tests") or []):
         if t.get("node") not in lab.nodes or not t.get("cmd") or not t.get("name"):
             errs.append(f"test #{i+1}: needs name, cmd and a valid node")
@@ -791,6 +811,39 @@ def traffic_errors(cmd: str, max_secs: int = 60, ecmp: set[str] | frozenset = fr
 # diagram types workbooks may use (ICD §6.3); others render but haven't been checked in the Workbook panel
 MERMAID_TYPES = ("sequenceDiagram", "stateDiagram-v2", "flowchart", "block-beta", "packet-beta")
 FENCE_RE = re.compile(r"^```([^\n`]*)\n(.*?)^```\s*$", re.M | re.S)
+
+
+def _line_of(text: str, offset: int) -> int:
+    """The 1-based line number of a character offset (a block's ``` fence)."""
+    return text.count("\n", 0, offset) + 1
+
+
+# keys whose values are prose: an unquoted one with ': ' in it (as after an IPv6 '::') breaks YAML
+_PROSE_KEYS = ("title", "caption", "note", "about", "simplifies", "label", "question", "text", "why", "at", "value")
+
+
+def yaml_block_error(e: Exception, body: str, line0: int | None = None) -> str:
+    """'not valid YAML' for a ```show / ```figure block, with where (Q67): the README.md line of the
+    problem and of the block's fence, the offending line, and a hint when it is an unquoted title or
+    caption whose text has a ': ' in it (IPv6 '2001:db8:: is' reads as a key)."""
+    mark = getattr(e, "problem_mark", None)
+    msg = getattr(e, "problem", None) or str(e).splitlines()[0]
+    lines = body.splitlines()
+    if mark is None or mark.line >= len(lines):
+        return f"not valid YAML: {msg}" + (f" (README.md, block at line {line0})" if line0 else "")
+    bad = lines[mark.line]
+    where = (f"README.md line {line0 + 1 + mark.line}, in the block at line {line0}" if line0
+             else f"line {mark.line + 1} of the block")
+    out = f"not valid YAML at {where}: {msg}: `{bad.strip()}`"
+    # the key whose unquoted value holds the ': ' YAML stopped at
+    keys = [k for k in re.findall(r"(?:^|[{,\-]\s*)(\w+)\s*:\s", bad[:mark.column + 1]) if k in _PROSE_KEYS]
+    if keys and "mapping values" in msg:
+        k = keys[-1]
+        why = "an IPv6 address's '::' followed by a space" if "::" in bad else "a ': '"
+        out += f". Hint: quote the {k} ({k}: \"…\"): {why} reads as a new YAML key"
+    return out
+
+
 PIN_RE = re.compile(r"(?:^|\s)(?:on:|cli\s+)([A-Za-z0-9_-]+)")
 # fences the Workbook renders without a paste button (labctl/ui/app.js NO_PASTE, plus drawn blocks)
 NO_PASTE = {"show", "console", "text", "yaml", "yml", "json", "plain", "output", "mermaid", "figure", "vendors", "play"}
@@ -951,7 +1004,7 @@ def show_lint(text: str, nodes: set, adj: dict, ends: set, reading: bool = False
         try:
             sb = yaml.safe_load(fm.group(2)) or {}
         except yaml.YAMLError as e:
-            errs.append(f"README: show block is not valid YAML: {str(e).splitlines()[0]}")
+            errs.append(f"README: show block {yaml_block_error(e, fm.group(2), _line_of(text, fm.start()))} (ICD §6.1)")
             continue
         if not nodes and isinstance(sb, dict) and "stage" not in sb and "engine" not in sb:
             errs.append(f"README: show '{sb.get('title') or '(untitled)'}': a reading lesson has no topology, so a show card needs a stage: (ICD §6.1)")
@@ -1275,6 +1328,86 @@ def restart_lint(lab: Lab) -> list[str]:
     return out
 
 
+# twin drift (Q69): a lab and its FRR version keep the same ## headings and the same ```figure / ```show
+# titles; their commands and outputs differ. Fences are dropped first, so a "## " inside a block doesn't count.
+_TWIN_FENCE_RE = re.compile(r"^(`{3,})([^\n`]*)\n.*?^\1[ \t]*$", re.M | re.S)
+_TWIN_HEAD_RE = re.compile(r"^##[ \t]+(.+?)[ \t#]*$", re.M)
+_TWIN_TITLE_RE = re.compile(r"^title:[ \t]*(.+?)[ \t]*$", re.M)
+
+
+def twin_outline(text: str) -> tuple[list[str], list[str]]:
+    """The ## headings in order, and the ```figure / ```show titles, of one README."""
+    titles = []
+    for m in _TWIN_FENCE_RE.finditer(text):
+        if (m.group(2).split() or [""])[0] in ("figure", "show"):
+            t = _TWIN_TITLE_RE.search(m.group(0))
+            if t:
+                titles.append(t.group(1).strip("'\""))
+    heads = [h.strip() for h in _TWIN_HEAD_RE.findall(_TWIN_FENCE_RE.sub("", text))]
+    return heads, titles
+
+
+def twin_lint(lab: Lab, labs: dict | None = None) -> list[str]:
+    """Warnings, not errors: where a lab's README and its FRR twin's (`frr_version`) drift apart, named on
+    each side. Only the original warns, so a pair is reported once."""
+    twin_id = (lab.data or {}).get("frr_version")
+    if not twin_id or twin_id == lab.id:
+        return []
+    if labs is None:
+        labs = {l.id: l for l in all_labs(include_off=True)}
+    twin = labs.get(twin_id)
+    mine_p, twin_p = lab.path / "README.md", twin.path / "README.md" if twin else None
+    if not twin or not mine_p.exists() or not twin_p.exists():
+        return []
+    (h1, t1), (h2, t2) = twin_outline(mine_p.read_text()), twin_outline(twin_p.read_text())
+    out = []
+    q = lambda xs: "; ".join(f"'{x}'" for x in xs)
+    if h1 != h2:
+        only_here, only_there = [h for h in h1 if h not in h2], [h for h in h2 if h not in h1]
+        parts = ([f"only in {lab.id}: {q(only_here)}"] if only_here else []) + \
+                ([f"only in {twin_id}: {q(only_there)}"] if only_there else [])
+        out.append(f"README ## headings differ from the FRR twin {twin_id}: "
+                   + (", ".join(parts) if parts else "the same headings in a different order")
+                   + " (keep the twins' outlines the same, Q69)")
+    if sorted(t1) != sorted(t2):
+        only_here, only_there = [t for t in t1 if t not in t2], [t for t in t2 if t not in t1]
+        parts = ([f"only in {lab.id}: {q(only_here)}"] if only_here else []) + \
+                ([f"only in {twin_id}: {q(only_there)}"] if only_there else [])
+        out.append(f"README figure/show titles differ from the FRR twin {twin_id}: "
+                   + (", ".join(parts) if parts else "a title repeats a different number of times")
+                   + " (keep the twins' figures and cards the same, Q69)")
+    return out
+
+
+DEPRECATED_LINKS = Path(__file__).with_name("deprecated_links.yaml")
+_DEPRECATED: list | None = None
+
+
+def deprecated_links(rules: list | None = None) -> list[tuple[re.Pattern, str]]:
+    """The moved documentation hosts (deprecated_links.yaml): [(pattern, where it lives now)]."""
+    global _DEPRECATED
+    if rules is None:
+        if _DEPRECATED is None:
+            _DEPRECATED = deprecated_links(_load_yaml(DEPRECATED_LINKS.read_text()) or [])
+        return _DEPRECATED
+    return [(re.compile(r["match"], re.I), r["use"]) for r in rules]
+
+
+def link_lint(lab: Lab, rules: list | None = None) -> list[str]:
+    """Warnings, not errors: links to documentation hosts that moved (Q64, #648)."""
+    readme = lab.path / "README.md"
+    if not readme.exists():
+        return []
+    pats = deprecated_links(rules)
+    out = []
+    for n, ln in enumerate(readme.read_text().splitlines(), 1):
+        for url in re.findall(r"https?://[^\s<>\"'`)\]]+", ln):
+            use = next((u for p, u in pats if p.search(url)), None)
+            if use:
+                out.append(f"README line {n}: {url} is on a moved documentation site; cite {use}")
+    return out
+
+
 def glossary_lint(lab: Lab, glossary: dict | None = None) -> list[str]:
     """Warnings, not errors: acronyms missing from the glossary (ICD §6.4) or not spelled out near first use (§1.2)."""
     readme = lab.path / "README.md"
@@ -1339,8 +1472,7 @@ def validate_reading(lab: Lab) -> list[str]:
             errs.append(f"README: missing '{sec}' section")
     if not re.search(r"^```(mermaid|figure)\b", text, re.M):
         errs.append("README: a reading lesson needs at least one ```mermaid diagram or ```figure (ICD §6.3, §6.6)")
-    body = re.sub(r"<details.*?</details>", "", prose, flags=re.S)
-    paras = [p for p in re.split(r"\n\s*\n", body) if p.strip() and not re.match(r"\s*(#|\||[-*] |\d+\. |>|<)", p.strip())]
+    paras = prose_blocks(text)
     words = sum(len(p.split()) for p in paras)
     if words > READING_BUDGET:
         errs.append(f"README: {words} words of prose; a reading lesson's budget is {READING_BUDGET}")
@@ -1351,8 +1483,41 @@ def validate_reading(lab: Lab) -> list[str]:
 
 
 # ICD 1.14 prose budgets (user, 2026-11-29: "the more detail the better"); words of prose, excluding
-# code, tables, folds and the reference list.
+# code, tables, headings, quotes, folds and the reference list. List items count (user, 2026-12-11,
+# Q59/Q63/Q68): a lesson written as lists is as long to read as one written as paragraphs.
 LAB_BUDGET, SERIES_BUDGET, READING_BUDGET, PARA_MAX = 6000, 2500, 4000, 150
+LIST_ITEM_RE = re.compile(r"\s*([-*+]|\d+[.)])\s+")
+_SKIP_LINE_RE = re.compile(r"\s*(#|\||>|<)")
+
+
+def prose_blocks(text: str) -> list[str]:
+    """The prose of a README that the word budgets measure: paragraphs, plus each list item on its own
+    (so PARA_MAX applies per item). Code fences, folds (<details>), the reference list, headings, table
+    rows, block quotes and HTML lines are left out. `labctl validate` and scripts/review-labs.py both
+    count with this, so the two always agree (Q63)."""
+    body = FENCE_RE.sub("", text)
+    body = re.sub(r"<details.*?</details>", "", body, flags=re.S)
+    body = re.split(r"^## Reference\b", body, flags=re.M)[0]
+    blocks: list[str] = []
+    for para in re.split(r"\n\s*\n", body):
+        cur: list[str] = []
+        for line in para.splitlines():
+            if not line.strip() or _SKIP_LINE_RE.match(line):
+                continue
+            if LIST_ITEM_RE.match(line):
+                if cur:
+                    blocks.append(" ".join(cur))
+                cur = [LIST_ITEM_RE.sub("", line, count=1)]
+            else:
+                cur.append(line.strip())   # paragraph text, or a list item's continuation line
+        if cur:
+            blocks.append(" ".join(cur))
+    return [b for b in blocks if b.split()]
+
+
+def prose_words(text: str) -> int:
+    """Words of prose in a README, as the budgets count them (prose_blocks)."""
+    return sum(len(b.split()) for b in prose_blocks(text))
 
 
 def mermaid_lint(text: str) -> list[str]:
@@ -1372,9 +1537,87 @@ def mermaid_lint(text: str) -> list[str]:
 
 # ```figure blocks (ICD §6.6), drawn by labctl/ui/figure.js; these are the same checks it makes,
 # so a mistake shows in `labctl validate` and not first as a red box in the Workbook
-FIG_KEYS = {"header": {"type", "title", "note", "width", "fields"}, "stack": {"type", "title", "note", "layers", "hops"}}
+FIG_KEYS = {"header": {"type", "title", "note", "width", "fields", "hex"}, "stack": {"type", "title", "note", "layers", "hops"},
+            "labels": {"type", "title", "note", "payload", "entries", "hops"},
+            "address": {"type", "title", "note", "address", "parts", "binary"}}
 FIG_FIELD_KEYS = {"name", "short", "bits", "bytes", "value", "about", "highlight"}
 FIG_LAYER_KEYS = {"name", "bits", "bytes", "note", "about", "group", "highlight"}
+FIG_LABEL_KEYS = ("label", "tc", "ttl", "s", "name", "about", "highlight")
+FIG_ADDR_PART_KEYS = {"name", "bits", "value", "about", "highlight", "group"}
+
+
+def _fig_label_errors(entries, where: str) -> list[str]:
+    """One MPLS label stack (RFC 3032 §2.1), top first: label 0-1048575, tc 0-7, ttl 0-255, and s (if
+    given) 1 on the bottom entry only. figure.js works S out by itself."""
+    if not isinstance(entries, list):
+        return [f"{where}: a list of entries, top label first"]
+    errs = []
+    for i, e in enumerate(entries, 1):
+        w = f"{where} entry {i}"
+        o = e if isinstance(e, dict) else {"label": e}
+        errs += [f"{w}: unknown key '{k}' (an entry takes {', '.join(FIG_LABEL_KEYS)})" for k in o if k not in FIG_LABEL_KEYS]
+        for k, top in (("label", 1048575), ("tc", 7), ("ttl", 255)):
+            v = o.get(k)
+            if v is None:
+                if k == "label":
+                    errs.append(f"{w}: needs a label")
+                continue
+            if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= top:
+                errs.append(f"{w}: {k} is a whole number from 0 to {top} (got {v!r})")
+        want = 1 if i == len(entries) else 0
+        if o.get("s") is not None and o.get("s") != want:
+            errs.append(f"{w}: s is {want} here (1 only on the bottom entry, RFC 3032 §2.1), not {o.get('s')!r}")
+    return errs
+
+
+def _fig_address_errors(spec: dict) -> list[str]:
+    import ipaddress
+    raw = str(spec.get("address") or "").strip()
+    try:
+        addr = ipaddress.ip_address(re.sub(r"/\d+$", "", raw))
+    except ValueError:
+        return [f"address: {raw!r} is not an IPv4 or IPv6 address"]
+    total, errs, used = addr.max_prefixlen, [], 0
+    parts = spec.get("parts")
+    if not isinstance(parts, list) or not parts:
+        return ["address: needs a parts: list (from the left, each with name and bits)"]
+    for i, p in enumerate(parts, 1):
+        w = f"part {i}" + (f" ({p.get('name')})" if isinstance(p, dict) and p.get("name") else "")
+        if not isinstance(p, dict) or not p.get("name"):
+            errs.append(f"{w}: needs a name")
+            continue
+        errs += [f"{w}: unknown key '{k}'" for k in p if k not in FIG_ADDR_PART_KEYS]
+        b = p.get("bits")
+        if not isinstance(b, int) or isinstance(b, bool) or b < 1:
+            errs.append(f"{w}: bits is a whole number of bits (got {b!r})")
+        else:
+            used += b
+    if used > total:
+        errs.append(f"address: the parts add up to {used} bits; an IPv{addr.version} address has {total}")
+    if spec.get("binary") and addr.version != 4:
+        errs.append("address: binary: true is for IPv4 addresses (an IPv6 address is 128 bits, too wide)")
+    return errs
+
+
+def _fig_hex_errors(hexs, fields: list) -> list[str]:
+    """hex: on a header figure: whole bytes, as many as the fields (at least those before a variable one)."""
+    if not isinstance(hexs, str):
+        return ["hex: quote the bytes (hex: \"03 06 40 00\"): unquoted, YAML may read them as a number"]
+    t = re.sub(r"[\s:,.\-]+", "", re.sub(r"0x", "", hexs, flags=re.I))
+    if not t or not re.fullmatch(r"[0-9a-fA-F]+", t) or len(t) % 2:
+        return [f"hex: give whole bytes in hex, e.g. \"45 00 00 54\" (got {hexs[:40]!r})"]
+    n, fixed, open_ = len(t) // 2, 0, False
+    for f in fields:
+        bits = _fig_size(f, "")[0] if isinstance(f, dict) else None
+        if bits is None:
+            open_ = True
+            break
+        fixed += bits
+    if not open_ and n != fixed // 8:
+        return [f"hex: {n} bytes, but the fields add up to {fixed // 8}"]
+    if open_ and n < fixed // 8:
+        return [f"hex: {n} bytes, fewer than the {fixed // 8} before the first variable field"]
+    return []
 
 
 def _fig_size(f: dict, where: str) -> tuple[int | None, str | None]:
@@ -1383,22 +1626,22 @@ def _fig_size(f: dict, where: str) -> tuple[int | None, str | None]:
         return None, f"{where}: give bits or bytes (one of them)"
     unit = "bits" if "bits" in f else "bytes"
     v = f[unit]
-    if isinstance(v, int) and not isinstance(v, bool) and v > 0:
+    if isinstance(v, int) and not isinstance(v, bool) and v >= 0:     # 0: an empty field (a keepalive's data)
         return (v if unit == "bits" else v * 8), None
     if v in ("var", "variable") or (isinstance(v, str) and re.fullmatch(r"\d+\s*[-–]\s*\d+", v)):
         return None, None
-    return None, f"{where}: {unit} must be a positive whole number, \"var\" or a range like \"46-1500\" (got {v!r})"
+    return None, f"{where}: {unit} must be a whole number (0 for an empty field), \"var\" or a range like \"46-1500\" (got {v!r})"
 
 
-def figure_errors(body: str) -> list[str]:
-    """Problems with one ```figure block (its YAML source)."""
+def figure_errors(body: str, line0: int | None = None) -> list[str]:
+    """Problems with one ```figure block (its YAML source); line0 is the README line of its ``` fence."""
     # YAML reads 0x8100 as the number 33024, and the figure would show that: values in hex must be quoted
     if re.search(r"\b(value|note)\s*:\s*0x[0-9a-fA-F]", body):
         return ["a hex value must be quoted (value: \"0x8100\"): unquoted, YAML turns it into a decimal number"]
     try:
         spec = yaml.safe_load(body)
     except yaml.YAMLError as e:
-        return [f"not valid YAML: {str(e).splitlines()[0]}"]
+        return [yaml_block_error(e, body, line0)]
     if not isinstance(spec, dict):
         return ["a figure is a YAML mapping with a type:"]
     kind = spec.get("type")
@@ -1407,13 +1650,34 @@ def figure_errors(body: str) -> list[str]:
     errs = [f"unknown key '{k}' (a {kind} figure takes {', '.join(sorted(FIG_KEYS[kind]))})" for k in spec if k not in FIG_KEYS[kind]]
     if not spec.get("title"):
         errs.append("needs a title: (it names the figure for screen readers too)")
+    if kind == "labels":
+        if ("entries" in spec) == ("hops" in spec):
+            return errs + ["labels: give entries: (one stack) or hops: (a stack per hop), not both"]
+        if "entries" in spec:
+            if not isinstance(spec["entries"], list) or not spec["entries"]:
+                return errs + ["labels: entries is a list, top label first"]
+            return errs + _fig_label_errors(spec["entries"], "labels:")
+        hops = spec["hops"]
+        if not isinstance(hops, list) or not hops:
+            return errs + ["labels: hops is a list"]
+        for i, h in enumerate(hops, 1):
+            if not isinstance(h, dict) or not h.get("at"):
+                errs.append(f"hop {i}: needs at: (where on the path, e.g. \"r1 → r2\")")
+                continue
+            errs += [f"hop {i}: unknown key '{k}' (a hop takes at, labels, payload)" for k in h if k not in ("at", "labels", "payload")]
+            errs += _fig_label_errors(h.get("labels") or [], f"hop {i}")
+        return errs
+    if kind == "address":
+        return errs + _fig_address_errors(spec)
     if kind == "header":
         fields = spec.get("fields")
         if not isinstance(fields, list) or not fields:
             return errs + ["header: needs a fields: list"]
-        if spec.get("width", 32) not in (8, 16, 32):
+        width = spec.get("width", 32)
+        if width not in (8, 16, 32):
             errs.append("header: width is 8, 16 or 32 bits per row")
-        fixed, var = 0, 0
+            width = 32
+        fixed, var, pos = 0, 0, 0
         for i, f in enumerate(fields, 1):
             where = f"field {i}" + (f" ({f.get('name')})" if isinstance(f, dict) and f.get("name") else "")
             if not isinstance(f, dict) or not f.get("name"):
@@ -1424,11 +1688,15 @@ def figure_errors(body: str) -> list[str]:
             if e:
                 errs.append(e)
             elif bits is None:
-                var += 1
+                var, pos = var + 1, 0          # a variable field ends its row
             else:
-                fixed += bits
+                if bits == 0 and pos:
+                    errs.append(f"{where}: a 0-byte field starts a row: the fields before it end part-way through one")
+                fixed, pos = fixed + bits, (pos + bits) % width
         if not var and fixed % 8:
             errs.append(f"header: the fields add up to {fixed} bits, not whole bytes")
+        if "hex" in spec and not errs:
+            errs += _fig_hex_errors(spec["hex"], fields)
         return errs
     layers = spec.get("layers")
     if not isinstance(layers, list) or not layers:
@@ -1466,7 +1734,7 @@ def figure_errors(body: str) -> list[str]:
 def figure_lint(text: str) -> list[str]:
     errs = []
     for n, m in enumerate(re.finditer(r"^```figure[^\n]*\n(.*?)^```", text, re.S | re.M), 1):
-        errs += [f"README: figure {n}: {e} (ICD §6.6)" for e in figure_errors(m.group(1))]
+        errs += [f"README: figure {n}: {e} (ICD §6.6)" for e in figure_errors(m.group(1), _line_of(text, m.start()))]
     return errs
 
 
@@ -1549,10 +1817,7 @@ def validate_workbook(lab: Lab) -> list[str]:
     prose = FENCE_RE.sub("", text)
     # ICD §1.2: teach, don't recite. Folds, tables, headings and the reference list don't count.
     if not lab.data.get("builder"):
-        body = re.sub(r"<details.*?</details>", "", prose, flags=re.S)
-        body = re.split(r"^## Reference\b", body, flags=re.M)[0]
-        paras = [p for p in re.split(r"\n\s*\n", body)
-                 if p.strip() and not re.match(r"\s*(#|\||[-*] |\d+\. |>|<)", p.strip())]
+        paras = prose_blocks(text)
         words = sum(len(p.split()) for p in paras)
         budget = SERIES_BUDGET if lab.series else LAB_BUDGET   # a series lab teaches one idea (SERIES_DESIGN.md)
         if words > budget:
@@ -1609,7 +1874,7 @@ def validate_workbook(lab: Lab) -> list[str]:
         try:
             sb = yaml.safe_load(body) or {}
         except yaml.YAMLError as e:
-            errs.append(f"README: show block is not valid YAML: {str(e).splitlines()[0]}")
+            errs.append(f"README: show block {yaml_block_error(e, fm.group(2), _line_of(text, fm.start()))} (ICD §6.1)")
             continue
         errs += [f"README: {e}" for e in show_block_errors(sb, set(lab.nodes), adj, ends)]
         errs += pdu_lint(sb, text, fm)
@@ -1828,6 +2093,10 @@ def deploy(lab: Lab) -> str:
     render(lab)
     r = _clab_deploy(lab)
     wait_ready(lab)
+    try:   # when the lab came up: the "BGP still converging" hint counts from here (peers.bgp_wait)
+        (lab.run_dir / "started").write_text(f"{time.time():.0f}")
+    except OSError:
+        pass
     from . import history   # control-plane flow history starts with the lab (ICD §8.7)
     history.clear(lab)
     history.ensure(lab)
@@ -1862,21 +2131,84 @@ def series_step(lab: Lab) -> int | None:
 
 def series_goto(lab: Lab, redeploy: bool = False) -> list[str]:
     """Bring a series' topology to the start of `lab`: deploy if needed (or when going back), then
-    apply the solutions of the labs in between. Returns the ids of the labs whose solutions it applied."""
+    apply the solutions of the labs in between. Returns the ids of the labs whose solutions it applied.
+    After a fresh deploy, solutions wait for the lab's LDP sessions (wait_ldp)."""
     step, at = lab.series["step"], series_step(lab)
     up = lab.clab_name in running_labs()
-    if redeploy or not up or at is None or at > step:
+    fresh = redeploy or not up or at is None or at > step
+    if fresh:
         if up:
             destroy(lab)
         deploy(lab)
         at = 1
     labs = {l.series["step"]: l for l in load_series(lab.series["path"])}
     applied = []
+    if fresh and at < step:   # a running series has long settled: Next lab doesn't wait
+        wait_ldp(lab)   # solutions after LDP's label blocks, so VPN labels match every start (Q78)
     for n in range(at, step):
         solve(labs[n])
         applied.append(labs[n].id)
     (lab.run_dir / "step").write_text(str(step))
     return applied
+
+
+def ldp_nodes(lab: Lab) -> dict[str, dict]:
+    """The nodes whose startup config runs LDP, with their kind's `ldp:` entry (images.yaml)."""
+    out = {}
+    for n, spec in lab.nodes.items():
+        ldp = (kinds().get(spec.get("kind")) or {}).get("ldp")
+        cfg = spec.get("config")
+        if ldp and cfg and (lab.cfg_dir / cfg).is_file() \
+                and re.search(ldp["config"], (lab.cfg_dir / cfg).read_text(errors="ignore"), re.M):
+            out[n] = ldp
+    return out
+
+
+def _ldp_states(text: str) -> list[str]:
+    """Every session `state` in an LDP neighbor JSON reply (empty when it doesn't parse)."""
+    try:
+        data = json.loads(text or "null")
+    except ValueError:
+        return []
+    found, todo = [], [data]
+    while todo:
+        o = todo.pop()
+        if isinstance(o, dict):
+            found += [str(v) for k, v in o.items() if k == "state" and not isinstance(v, (dict, list))]
+            todo += [v for v in o.values() if isinstance(v, (dict, list))]
+        elif isinstance(o, list):
+            todo += o
+    return found
+
+
+LDP_WAIT = 90   # seconds; a lab whose LDP never comes up still starts, only later
+
+
+def wait_ldp(lab: Lab, timeout: int = LDP_WAIT, every: float = 3) -> bool:
+    """Wait until every LDP node has sessions and all of them are up, seen on two polls in a row.
+
+    ldpd asks zebra for label blocks as the IGP brings in routes; bgpd asks when a solution turns on
+    VPN labels. Applied before LDP settles, a solution gets whichever block is next, so the VPN label
+    differs between starts (Q78). The sessions come up once the IGP has converged, after ldpd's blocks
+    (measured: second block at ~30 s, sessions at ~35 s). True when they are up (or nothing runs LDP).
+    """
+    nodes = ldp_nodes(lab)
+    if not nodes:
+        return True
+    deadline, streak = time.time() + timeout, 0
+    while True:
+        up = True
+        for n, ldp in nodes.items():
+            states = _ldp_states(run(lab, n, ldp["neighbors"], timeout=20).stdout)
+            if not states or any(s != ldp.get("up", "OPERATIONAL") for s in states):
+                up = False
+                break
+        streak = streak + 1 if up else 0
+        if streak >= 2:
+            return True
+        if time.time() >= deadline:
+            return False
+        time.sleep(every)
 
 
 def series_lab(lab: Lab, step: int) -> Lab:
@@ -1924,6 +2256,7 @@ def destroy(lab: Lab) -> str:
             raise LabError(f"{lab.id}: containerlab destroy left containers running "
                            f"(exit {r.returncode}): {(r.stderr or r.stdout).strip()[-500:]}")
     (lab.run_dir / "step").unlink(missing_ok=True)
+    (lab.run_dir / "started").unlink(missing_ok=True)
     (RUN_DIR / "levers" / f"{lab.id}.json").unlink(missing_ok=True)   # the Runs tab's lever values: back to the lab's own
     (RUN_DIR / "measure" / f"{lab.clab_name}.ready.json").unlink(missing_ok=True)   # what the last run saw (convergence.py)
     left = clock_reset()
@@ -2001,7 +2334,7 @@ def run(lab: Lab, node: str, cmd: str, via: str | None = None, timeout: int = 60
     """Run a command in a node using its native CLI (sr_cli / vtysh) or a shell when via='sh'."""
     k = lab.kind(node)
     if via == "sh":
-        argv = ["bash", "-c", cmd] if lab.nodes[node]["kind"] != "frr" else ["sh", "-c", cmd]
+        argv = [*shell_argv(lab, node), cmd]
     else:
         argv = [a.replace("{cmd}", cmd) for a in k["run"]]
     try:
@@ -2010,17 +2343,46 @@ def run(lab: Lab, node: str, cmd: str, via: str | None = None, timeout: int = 60
         return subprocess.CompletedProcess(argv, 124, "", f"timed out after {timeout}s")
 
 
-def run_lines(lab: Lab, node: str, lines: list[str], timeout: int = 120) -> subprocess.CompletedProcess:
+def shell_argv(lab: Lab, node: str, script: bool = False) -> list[str]:
+    """The node's Linux shell: sh on FRR (its image has no bash), bash elsewhere. script=True reads the
+    script on stdin (-s); else -c, and the command follows."""
+    return ["sh" if lab.nodes[node]["kind"] == "frr" else "bash", "-s" if script else "-c"]
+
+
+def run_lines(lab: Lab, node: str, lines: list[str], timeout: int = 120,
+              via: str | None = None) -> subprocess.CompletedProcess:
     """Type a block of lines into one session of the node's own CLI, as the workbook's paste button
-    does: `enter candidate … commit now` on SR Linux, `configure terminal … end` on FRR."""
+    does: `enter candidate … commit now` on SR Linux, `configure terminal … end` on FRR. With via="sh"
+    the block is a script for the node's Linux shell instead (labctl exec --shell --file)."""
+    if via == "sh":
+        argv = shell_argv(lab, node, script=True)
+        try:
+            return sh(["docker", "exec", "-i", lab.container(node), *argv], input="\n".join(lines) + "\n",
+                      timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return subprocess.CompletedProcess(argv, 124, "", f"timed out after {timeout}s")
     k = lab.kind(node)
     argv = k.get("shell") if lab.nodes[node]["kind"] != "host" else ["bash", "-s"]
     if not argv:
         raise LabError(f"kind {lab.nodes[node]['kind']} has no CLI to type into")
     try:
-        return sh(["docker", "exec", "-i", lab.container(node), *argv], input="\n".join(lines) + "\n", timeout=timeout)
+        r = sh(["docker", "exec", "-i", lab.container(node), *argv], input="\n".join(lines) + "\n", timeout=timeout)
     except subprocess.TimeoutExpired:
-        return subprocess.CompletedProcess(argv, 124, "", f"timed out after {timeout}s")
+        r = subprocess.CompletedProcess(argv, 124, "", f"timed out after {timeout}s")
+    return _discard_on_error(lab, node, r)
+
+
+def _discard_on_error(lab: Lab, node: str, r: subprocess.CompletedProcess) -> subprocess.CompletedProcess:
+    """A failed CLI session leaves SR Linux's shared candidate holding its changes, and the next commit
+    from anyone would carry them in: type the kind's `discard` lines (images.yaml) when it failed."""
+    lines = lab.kind(node).get("discard") if lab.nodes[node]["kind"] != "host" else None
+    if r.returncode != 0 and lines and lab.kind(node).get("shell"):
+        try:
+            sh(["docker", "exec", "-i", lab.container(node), *lab.kind(node)["shell"]],
+               input="\n".join(lines) + "\n", timeout=30)
+        except subprocess.TimeoutExpired:
+            pass
+    return r
 
 
 def apply_config(lab: Lab, node: str, text: str, shell: bool = False) -> subprocess.CompletedProcess:
@@ -2036,7 +2398,7 @@ def apply_config(lab: Lab, node: str, text: str, shell: bool = False) -> subproc
         raise LabError(f"kind {lab.nodes[node]['kind']} does not support applying config")
     if lab.nodes[node]["kind"] == "host":
         return sh(["docker", "exec", "-i", lab.container(node), *argv], input=text)
-    return sh(["docker", "exec", "-i", lab.container(node), *argv], input=text, timeout=120)
+    return _discard_on_error(lab, node, sh(["docker", "exec", "-i", lab.container(node), *argv], input=text, timeout=120))
 
 
 TASK_DIR = re.compile(r"task(\d+)")
@@ -2123,14 +2485,28 @@ def eval_check(lab: Lab, c: dict) -> dict:
             "detail": detail, "hint": c.get("hint", ""), "output": out[-4000:]}
 
 
-def run_checks(lab: Lab, wait: int = 0) -> list[dict]:
-    """Evaluate all checks; with wait>0, retry failing ones until they pass or time runs out."""
+CHECK_WAIT_MAX = 90   # a check's own `wait:` is at most this many seconds
+
+
+def run_checks(lab: Lab, wait: int = 0, check_waits: bool = True) -> list[dict]:
+    """Evaluate all checks; retry failing ones until they pass or time runs out.
+
+    Each check may retry for max(wait, its own `wait:` field) seconds: `wait:` covers a protocol that is
+    slow by design, such as FRR IS-IS rebuilding its LSP once per lsp-gen-interval (30 s), so a learner
+    who checks straight after configuring still gets a pass (Q75). While any failing check still has
+    time left, every failing check is read again, so a quicker one (an adjacency a few seconds behind)
+    passes too; once none has time left, the failures stand. check_waits=False ignores the field
+    (scripts/test-labs.py, which expects checks to fail before the solution and need not wait for that).
+    """
     checks = lab.data.get("checks") or []
-    deadline = time.time() + wait
+    start = time.time()
+    limits = [max(wait, float(c.get("wait") or 0) if check_waits else 0) for c in checks]
     results = [eval_check(lab, c) for c in checks]
-    while wait and not all(r["ok"] for r in results) and time.time() < deadline:
-        time.sleep(5)
-        results = [r if r["ok"] else eval_check(lab, c) for r, c in zip(results, checks)]
+    while any(not r["ok"] and time.time() - start < limits[i] for i, r in enumerate(results)):
+        time.sleep(5 if wait else 3)
+        for i, r in enumerate(results):
+            if not r["ok"]:
+                results[i] = eval_check(lab, checks[i])
     return results
 
 
@@ -2523,6 +2899,38 @@ def tshark_argv(lab: Lab, node: str, iface: str, bpf: str = "", detail: str = "a
 
 def which(cmd: str) -> bool:
     return shutil.which(cmd) is not None
+
+
+def share_run_dir(run_dir: Path | None = None) -> None:
+    """labctl runs as root through sudo, so what it writes under .run (history, pcaps, progress) would
+    need sudo to clean up. Keep .run the learner's: new files and folders are group-writable (umask
+    002) and take the learner's group (setgid on every folder, which new folders inherit), so the
+    learner can edit and delete them without sudo. Older folders are brought into line once."""
+    gid = os.environ.get("SUDO_GID")
+    if os.geteuid() != 0 or not (gid or "").isdigit() or int(gid) == 0:
+        return
+    os.umask(0o002)
+    run_dir = run_dir or RUN_DIR
+    try:
+        run_dir.mkdir(parents=True, exist_ok=True)
+        st = run_dir.stat()
+        if st.st_gid == int(gid) and st.st_mode & stat.S_ISGID:
+            return   # done before
+        os.chown(run_dir, -1, int(gid))
+        os.chmod(run_dir, st.st_mode | stat.S_ISGID | 0o070)
+        st = run_dir.stat()
+        if st.st_gid != int(gid) or not st.st_mode & stat.S_ISGID:
+            return   # a mount that keeps its own owners (the Mac's shared folder): files there are the learner's already
+        for d, dirs, files in os.walk(run_dir):
+            for name in [None, *files]:
+                q = Path(d) / name if name else Path(d)
+                if q.is_symlink():
+                    continue
+                os.chown(q, -1, int(gid))
+                m = q.stat().st_mode
+                os.chmod(q, m | 0o020 | (stat.S_ISGID | 0o070 if name is None else 0))
+    except OSError:
+        pass   # a read-only or foreign-owned mount: nothing to share
 
 
 def require_root():

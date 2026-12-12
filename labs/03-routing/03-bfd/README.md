@@ -518,7 +518,7 @@ ios-xe:
   doc: https://www.cisco.com/en/US/docs/ios-xml/ios/iproute_bfd/configuration/15-e/irbfd-bfd-static-route-supp.html
 junos:
   cmd: show route 192.168.1.0/24
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route.html
 ```
 
 **What if r2 freezes?** A frozen router is the case BFD exists for: its links stay up, but nothing comes back. Start **Steady ping h1 → h2 (30 s)** from the **Tests** panel. While it runs, make `r2` drop everything it receives, in its Linux shell:

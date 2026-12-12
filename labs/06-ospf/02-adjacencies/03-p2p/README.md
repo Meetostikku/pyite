@@ -122,7 +122,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr3-fwd/ospf/ospf-configuration-guide/ospf.html
 junos:
   cmd: set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 interface-type p2p
-  doc: https://juniper.net/documentation/us/en/software/junos/ospf/topics/ref/statement/interface-edit-protocols-ospf.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/interface-edit-protocols-ospf.html
 sros:
   cmd: /configure router "Base" ospf 0 area 0.0.0.0 interface "to-r2" interface-type point-to-point
   doc: https://documentation.nokia.com/sr/23-10-2/books/unicast-routing-protocols/ospf-unicast-routing-protocols.html

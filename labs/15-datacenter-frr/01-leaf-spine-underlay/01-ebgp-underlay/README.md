@@ -290,7 +290,7 @@ junos:
   cmd: |
     show bgp summary
     show route protocol bgp 192.168.2.0/24
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route.html
 ```
 
 ```bash on:h1

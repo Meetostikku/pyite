@@ -39,6 +39,7 @@ pre { background: var(--code); border: 1px solid var(--line); border-radius: 6px
 .pill.run { color: var(--ok); border-color: var(--ok); }
 .pill.busy { color: var(--warn); border-color: var(--warn); }
 .pill.size.big { color: var(--warn); border-color: var(--warn); }
+header .bgpwait { font-size: calc(12px * var(--ui-scale, 1)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 2 auto; min-width: 12em; }   /* shares a full header with the lab title, never vanishes */
 /* a lab's machine size (docs/MACHINE_SIZES.md), shown above S; amber when bigger than this VM */
 .szb { display: inline-block; margin-left: 6px; padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted);
   font-size: calc(10px * var(--ui-scale, 1)); font-weight: 600; line-height: 1.5; vertical-align: 1px; letter-spacing: .02em; }
@@ -620,6 +621,11 @@ body.stagewin { margin: 0; background: var(--bg); color: var(--ink); font: calc(
 .fig .fig-strong { font-weight: 600; }
 .fig .fig-m { font-size: 10.5px; fill: var(--muted); }
 .fig .fig-r { font-size: 9px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.fig .fig-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.fig text.fig-mono.fig-t { font-size: 11.5px; }
+.fig .fig-cell { fill: transparent; stroke: none; }
+.fig .fig-byte:hover .fig-cell { fill: color-mix(in srgb, var(--accent) 10%, transparent); }
+.fig .fig-cut { stroke: var(--accent); stroke-width: 1.5; }
 
 /* ---------------------------------------------------------------- Help: the user guide (app.js renderHelp) */
 .panel.help { padding: 0; overflow: hidden; container-type: inline-size; }

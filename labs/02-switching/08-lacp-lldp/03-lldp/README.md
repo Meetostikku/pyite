@@ -120,7 +120,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/cdp-lldp-mac-udld/cdp-lldp-mac-udld-configuration-guide/c-configure-lldp.html
 junos:
   cmd: show lldp neighbors
-  doc: https://www.juniper.net/documentation/us/en/software/junos/multicast-l2/topics/concept/lldp-op-md-cmd-table.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/multicast-l2/topics/concept/lldp-op-md-cmd-table.html
 ```
 
 **Predict.** Which `sw2` port will `sw1` see on ethernet-1/1?

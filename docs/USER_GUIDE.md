@@ -787,14 +787,14 @@ ask for `sudo` themselves. You don't need it to learn, but it's handy for script
 | `labctl list [module]` | list labs, with level, duration and title |
 | `labctl show <lab>` | print a lab's workbook |
 | `labctl status` | show running labs (and which lab a series is at) |
-| `labctl start <lab>` | deploy a lab. `--solved` applies the solution too; `--at N` starts a series at lab N; `--exclusive` stops every other lab first |
+| `labctl start <lab>` | deploy a lab. `--solved` applies the solution too; `--at N` starts a series at lab N; `--exclusive` stops every other lab first; `--json` prints one JSON line for scripts. It ends by naming the containers (`containers: nf-…-{r1,r2}`), as `labctl status` does |
 | `labctl next [series]` | move a running series on to its next lab, without a redeploy |
 | `labctl stop <lab>` | destroy a lab (`labctl stop --all` for every one) |
 | `labctl reset <lab>` | redeploy a lab from its starting configs |
 | `labctl check <lab>` | run the lab's checks (`--wait N` retries failures for N seconds, `-v` for detail) |
 | `labctl solve <lab>` | apply the reference solution (`--task N` for one task's step) |
 | `labctl connect <lab> <node>` | open a node's CLI (`--shell` for its Linux shell) |
-| `labctl exec <lab> <node> <cmd>` | run one command on a node (`--shell`; `--lines` types each argument as one line of a block) |
+| `labctl exec <lab> <node> <cmd>` | run one command on a node (`--shell` runs it in the node's Linux shell; `--file <path>` or `--stdin` types a multi-line block into one CLI session; `--lines` types each argument as one line of a block; `--timeout N` for long commands, default 60 s) |
 | `labctl link <lab> <node:if> down` | pull a cable (`up` puts it back) |
 | `labctl capture <lab> <node> <if> [filter]` | tcpdump an interface (`-w file.pcap` to save, `-c N` to stop after N packets) |
 | `labctl flows list <lab>` | the flows the capture sees in a running lab |

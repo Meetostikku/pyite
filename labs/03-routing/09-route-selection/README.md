@@ -167,7 +167,7 @@ show network-instance default protocols bgp routes ipv4 prefix 192.168.2.0/24
 ```vendors
 junos:
   cmd: show route 192.168.2.0/24
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route.html
 ```
 
 ```on:r4
@@ -382,7 +382,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/15986-admin-distance.html
 junos:
   cmd: set routing-options static route 192.168.2.0/24 next-hop 10.0.2.1
-  doc: https://www.juniper.net/documentation/us/en/software/junos/static-routing/topics/topic-map/config_static-routes.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/static-routing/topics/topic-map/config_static-routes.html
 ```
 
 ```bash on:h1
@@ -429,7 +429,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/15986-admin-distance.html
 junos:
   cmd: set routing-options static route 192.168.2.0/24 qualified-next-hop 10.0.2.1 preference 200
-  doc: https://www.juniper.net/documentation/us/en/software/junos/static-routing/topics/topic-map/config_static-routes.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/static-routing/topics/topic-map/config_static-routes.html
 ```
 
 ```bash on:h1
@@ -677,8 +677,8 @@ labctl check routing-route-selection
 - [RFC 2328 Appendix C.3](https://www.rfc-editor.org/rfc/rfc2328#appendix-C.3): an interface's output cost must be greater than zero (Going deeper: how FRR's zebra picks)
 - [RFC 1812 §5.2.4.3](https://www.rfc-editor.org/rfc/rfc1812#section-5.2.4.3): how a router picks a next hop: longest match first, then policy between sources (Parts 1–3)
 - [Cisco: What is administrative distance](https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/15986-admin-distance.html): default distances (connected 0, static 1, eBGP 20, OSPF 110, iBGP 200) and the floating static (Parts 1–2)
-- [Juniper: default route preference values](https://juniper.net/documentation/en_US/junos12.2/topics/reference/general/routing-protocols-default-route-preference-values.html): static 5, OSPF internal 10, OSPF external 150, BGP 170 (Part 1)
-- [Juniper: static routes](https://www.juniper.net/documentation/us/en/software/junos/static-routing/topics/topic-map/config_static-routes.html): static preference 5 and changing it (Part 2)
+- [Juniper: default route preference values](https://networkingdocs.hpe.com/documentation/en_US/junos12.2/topics/reference/general/routing-protocols-default-route-preference-values.html): static 5, OSPF internal 10, OSPF external 150, BGP 170 (Part 1)
+- [Juniper: static routes](https://networkingdocs.hpe.com/documentation/us/en/software/junos/static-routing/topics/topic-map/config_static-routes.html): static preference 5 and changing it (Part 2)
 - [SR Linux 25.7: network instances](https://documentation.nokia.com/srlinux/25-7/books/config-basics/network-instances.html): static routes and their preference in the route table (Part 2)
 - [FRR: BGP `distance bgp`](https://docs.frrouting.org/en/latest/bgp.html): administrative distance for external, internal and local BGP routes (Task 1)
 - [FRR: static routes](https://docs.frrouting.org/en/latest/static.html): static route distance (Part 2)

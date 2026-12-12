@@ -7,7 +7,37 @@ the workbooks and the UI can still change between releases.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **Nightly builds:** a rolling GitHub pre-release, "Nightly build", refreshed each night from the newest
+  version whose tests passed. Tagged releases stay the tested ones.
+- **Lab start-up:** starting a series at a later step waits for LDP before applying the earlier steps'
+  solutions, so MPLS label numbers come out the same every run. After a start, the CLI and the web UI
+  say "BGP still converging" until every BGP session is up.
+- **Checks** can wait (`wait:`), for protocols that settle slowly, such as FRR's IS-IS routes (~35 s).
+- **labctl:** `exec --shell/--file/--stdin/--timeout`, `start --json`, container names on start and
+  status, and `capture --after <task>` to save a packet capture after a task's solution.
+- **Figures:** empty fields (`bytes: 0`), label stacks, addresses with prefix brackets, and hex dumps.
+- **Glossary:** one term can have several meanings in the same subject (CE, DF, RS, NS and others).
+- **Authoring checks:** `labctl validate --strict`, a warning when an SR Linux lab and its FRR version
+  drift apart, list items now count toward a step's word budget, a weekly link checker, and a UI test
+  that no labels overlap on any reading-lesson card.
+- iptables in the FRR lab image, for fault drills.
+
+### Changed
+
+- Linux and Windows installs are now called **experimental** (they were "previews").
+- Topology chips step off port names on short links.
+- Workbooks that read counters (`nstat`, `tc -s`) reset them first; measured values updated.
+- Juniper documentation links point to their new home on networkingdocs.hpe.com.
+
+### Fixed
+
+- `labctl solve <series>` acted on the series' first lab instead of the step that is running.
+- A failed SR Linux command left its half-made changes in the shared candidate configuration.
+- Files under `.run` written by labctl needed sudo to clean up on Linux installs.
+- The IS-IS capture preset missed jumbo IS-IS frames.
+- Two MPLS VPN workbooks now say which label order you see depending on how you reached the step.
 
 ## [0.1.0] - 2026-12-11 (public beta)
 

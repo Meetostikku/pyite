@@ -299,8 +299,15 @@ simulate:
 ```
 
 ```bash on:client
+nstat -n
 timeout 10 tcpdump -l -n -i eth1 'tcp port 9000 and src 192.168.1.10' &
 ```
+
+`nstat -n` resets the counters you read at the end. The kernel's counters only ever go up, from
+the moment the container started, so a second blackout would add to the first one's numbers.
+`nstat -n` prints nothing: it saves every counter's current value in a history file. A later
+`nstat` without `-a` prints only how much each counter grew since that save (and saves again), and
+`-z` keeps the counters that didn't move.
 
 ```bash on:r1
 tc qdisc change dev eth2 root netem delay 20ms rate 10mbit limit 200 loss 100%
@@ -309,7 +316,7 @@ tc qdisc change dev eth2 root netem delay 20ms rate 10mbit limit 200
 ```
 
 ```bash on:client
-nstat -az TcpExtTCPLossProbes TcpExtTCPTimeouts
+nstat -z TcpExtTCPLossProbes TcpExtTCPTimeouts
 ```
 
 ```vendors
@@ -339,7 +346,9 @@ Look at both the timestamps and the `nstat` counters:
   as the one before (`0.25 s → 0.5 s → 1.0 s → 2.0 s`, then `4.0 s`). The capture stops before the
   last one: about 4 s after the `+2.0 s` resend, with the link back by then, a fifth timeout resends
   `31:37` once more and this copy gets through. So `nstat` reads `TcpExtTCPLossProbes 1` and
-  `TcpExtTCPTimeouts 5` (our run: resends 0.25, 0.25, 0.49, 0.98, 1.98 and 3.91 s apart).
+  `TcpExtTCPTimeouts 5` (our run: resends 0.25, 0.25, 0.49, 0.98, 1.98 and 3.91 s apart). We
+  repeated the blackout on one connection after another, with `nstat -n` before each: every time it
+  read 1 and 5, while `nstat -a`'s running totals had reached 4 and 20.
 
 While `seq 31:37` remained unacknowledged, every new `hello\n` line piled up in `client`'s send
 buffer because TCP guarantees in-order delivery. The moment `r1` restored the link, the next resend
@@ -487,3 +496,5 @@ labctl check tcp-reliability-timeout
 - [Linux `net/ipv4/tcp_timer.c`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp_timer.c?h=v6.8): new flow hash on each timeout, route re-check after `tcp_retries1`, the 924.6 s model timeout
 - [Linux `net/ipv4/tcp_output.c`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp_output.c?h=v6.8) (`tcp_schedule_loss_probe()`): PTO = 2 × SRTT, plus the minimum RTO with one segment in flight, capped at the RTO
 - [Linux `include/net/tcp.h`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/tcp.h?h=v6.8): `TCP_RTO_MIN` and `TCP_DELACK_MAX`, both 200 ms
+- [nstat(8)](https://man7.org/linux/man-pages/man8/nstat.8.html): `-n` updates the history without printing, a plain call prints the increments since the last one, `-a` absolute values, `-z` zeros, `-s` leaves the history alone
+- Live output from this lab (Dec 11 2026): three blackouts on fresh connections, each after `nstat -n` (1 loss probe and 5 timeouts each time; `nstat -a` totals 4 and 20)

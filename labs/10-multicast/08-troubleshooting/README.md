@@ -194,7 +194,7 @@ show ip mroute
 ```vendors
 junos:
   cmd: show pim rps
-  doc: https://juniper.net/documentation/en_US/junos12.3/topics/reference/command-summary/show-pim-rps.html
+  doc: https://networkingdocs.hpe.com/documentation/en_US/junos12.3/topics/reference/command-summary/show-pim-rps.html
 ```
 
 **Task 1.** Get the sales channel `239.2.2.2` to `h1`, keeping the design: no static RPs.
@@ -231,7 +231,7 @@ show ip pim neighbor
 ```vendors
 junos:
   cmd: show multicast rpf
-  doc: https://juniper.net/documentation/en_US/junos12.3/topics/reference/command-summary/show-multicast-rpf.html
+  doc: https://networkingdocs.hpe.com/documentation/en_US/junos12.3/topics/reference/command-summary/show-multicast-rpf.html
 ```
 
 Run **PIM messages on r5** in **Tests** and see which links carry joins and hellos.
@@ -320,7 +320,7 @@ show ip mroute 232.1.1.1
 ```vendors
 junos:
   cmd: show igmp group
-  doc: https://juniper.net/documentation/en_US/junos13.2/topics/reference/command-summary/show-igmp-group.html
+  doc: https://networkingdocs.hpe.com/documentation/en_US/junos13.2/topics/reference/command-summary/show-igmp-group.html
 ```
 
 Run **Tune h1 in again and watch IGMP** in **Tests** and read each report: who sends it, which type, and what it
@@ -373,6 +373,6 @@ labctl check mcast-troubleshooting
 - [RFC 1112](https://www.rfc-editor.org/rfc/rfc1112): host extensions for IP multicasting
 - [FRR: PIM](https://docs.frrouting.org/en/latest/pim.html): the `show ip pim`, `show ip igmp`,
   `show ip msdp` and `show ip rpf` commands
-- Junos: [show pim rps](https://juniper.net/documentation/en_US/junos12.3/topics/reference/command-summary/show-pim-rps.html),
-  [show multicast rpf](https://juniper.net/documentation/en_US/junos12.3/topics/reference/command-summary/show-multicast-rpf.html),
-  [show igmp group](https://juniper.net/documentation/en_US/junos13.2/topics/reference/command-summary/show-igmp-group.html)
+- Junos: [show pim rps](https://networkingdocs.hpe.com/documentation/en_US/junos12.3/topics/reference/command-summary/show-pim-rps.html),
+  [show multicast rpf](https://networkingdocs.hpe.com/documentation/en_US/junos12.3/topics/reference/command-summary/show-multicast-rpf.html),
+  [show igmp group](https://networkingdocs.hpe.com/documentation/en_US/junos13.2/topics/reference/command-summary/show-igmp-group.html)

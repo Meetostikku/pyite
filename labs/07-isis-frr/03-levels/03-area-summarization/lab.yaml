@@ -7,6 +7,7 @@ objectives:
 
 checks:
   - name: "Task 1: r4 learns the summarized L1 prefix 192.168.0.0/23 via r3 (10.0.4.0) without the specific /24"
+    wait: 45   # FRR IS-IS: about 30 s (lsp-gen-interval) after the change; measured 34-38 s here
     node: r4
     cmd: show ip route isis json
     jq: '((.["192.168.0.0/23"][0].nexthops[0].ip // "") + "|" + ((.["192.168.1.0/24"] // null) == null | tostring))'
@@ -14,6 +15,7 @@ checks:
     hint: Check `show ip route isis` on r4 and `show isis database detail` there; both r2 and r3 need the discard static and `redistribute ipv4 static level-2`.
 
   - name: "Task 1: h1 reaches h2 (192.168.2.10) end to end"
+    wait: 45   # FRR IS-IS: about 30 s (lsp-gen-interval) after the change; measured 34-38 s here
     node: h1
     via: sh
     cmd: ping -c3 -W1 192.168.2.10

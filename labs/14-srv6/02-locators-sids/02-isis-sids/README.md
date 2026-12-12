@@ -220,6 +220,13 @@ exit
 end
 ```
 
+Give it about 40 seconds before you read the routes. Each router adds its locator to its own LSP,
+and FRR rebuilds a router's LSP at most once per `lsp-gen-interval` (30 seconds by default), so a
+remote locator can follow your change by half a minute. When we measured it, `r1` listed all four
+SRv6 nodes within a second, but installed the three remote `/48` locators 33 seconds after the
+configuration. The lab's checks wait that long for you, so **Check** passes even if you click it
+straight away.
+
 Inspect the IS-IS SRv6 node table, `r2`'s LSP and local SIDs, and `r3`'s Linux kernel FIB:
 
 ```on:r1
@@ -240,7 +247,7 @@ ios-xr:
   doc: https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/segment-routing-v6/srv6-config-guide-cisco8000.html
 junos:
   cmd: show isis database r2.00-00 extensive
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-isis-database.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-isis-database.html
 ```
 
 ```bash on:r3
@@ -381,3 +388,5 @@ labctl check srv6-locators-sids-isis-sids
 - [RFC 9352 §5, §8.1, §8.2](https://www.rfc-editor.org/rfc/rfc9352#section-8.1): locator in TLV 236 and which copy wins; End.X and LAN End.X sub-TLVs and their flags
 - [RFC 8986 §10.2](https://www.rfc-editor.org/rfc/rfc8986#section-10.2): Endpoint Behavior codepoints
 - [Linux net/ipv6/seg6_local.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv6/seg6_local.c): `input_action_end_x_finish` looks up the route to `nh6`
+- [FRR isisd source, isis_constants.h and isis_lsp.c](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_constants.h): `DEFAULT_MIN_LSP_GEN_INTERVAL 30`, and `_lsp_regenerate_schedule()` waiting out that interval since the last generation
+- Live output from this lab (FRR 10.4.1, Dec 11 2026): checks polled every 2 s after Task 1's configuration (all four SRv6 nodes after 1 s, the remote locators after 33 s)

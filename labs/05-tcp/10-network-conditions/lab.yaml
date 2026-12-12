@@ -108,7 +108,7 @@ tests:
     description: Shows cwnd, rtt, minrtt, snd_wnd, rwnd_limited and retrans on the sender.
   - name: "client's retransmission and recovery counters"
     node: client
-    cmd: nstat -az TcpRetransSegs TcpExtTCPSackRecovery TcpExtTCPRenoRecovery TcpExtTCPFastRetrans TcpExtTCPDSACKUndo TcpExtTCPTimeouts
+    cmd: nstat -asz TcpRetransSegs TcpExtTCPSackRecovery TcpExtTCPRenoRecovery TcpExtTCPFastRetrans TcpExtTCPDSACKUndo TcpExtTCPTimeouts
     description: Running totals on client since the lab started.
   - name: "WAN qdisc and drop counters on r1"
     node: r1

@@ -178,7 +178,7 @@ junos:
   cmd: |
     show route advertising-protocol bgp 10.0.12.1
     show route receive-protocol bgp 10.0.12.1
-  doc: https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
 `r1` advertises exactly its two prefixes, and `r2`'s two have arrived in `Adj-RIB-In`:

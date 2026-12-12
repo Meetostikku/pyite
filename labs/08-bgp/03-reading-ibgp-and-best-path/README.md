@@ -536,7 +536,9 @@ bestpath:
   §9.1.2.2(c), MED is compared **only between paths from the same neighboring AS**, because two
   different ASes may use unrelated scales. Enabling `always-compare-med` overrides that guard, but
   should be set the same way on every router in your AS, or routers can choose different exits for
-  the same prefix; RFC 4451 §3.3 and §4.1 warn about comparing MEDs across ASes at all. The default per-AS rule
+  the same prefix; RFC 4451 §3.3 and §4.1 warn about comparing MEDs across ASes at all.
+
+  The default per-AS rule
   has a cost of its own: it makes preference **non-transitive** (A beats B, B beats C, C beats A,
   depending on which paths a router can see), and with route reflectors that can make routers
   oscillate forever between paths (RFC 3345). Deterministic MED removes the dependence on arrival

@@ -325,7 +325,7 @@ ios-xe:
   doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/ipapp_fhrp/configuration/xe-16-10/fhp-xe-16-10-book/fhp-vrrp.html
 junos:
   cmd: show vrrp
-  doc: https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-vrrp.html
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-vrrp.html
 ```
 
 ```bash on:h1
@@ -959,7 +959,9 @@ What the runs show:
   back to `r1` only after the `r1`–`r3` adjacency is `Full` and SPF has run. A run started inside
   that window measures the last run's recovery, not its own failure: in one of our runs a silent port
   started while `r3` still reached the office LAN through `r2`, and the probe came back at the
-  takeover (2.89 s). So a run now waits, and says "waiting for the network to settle" with the
+  takeover (2.89 s).
+
+  So a run now waits, and says "waiting for the network to settle" with the
   reason, until every VRRP group has the master its priorities choose and every adjacency and route
   is back as it was before the last run's failure. In three runs straight after an uplink run, the
   failure went in 9 to 16 s after the run began.
