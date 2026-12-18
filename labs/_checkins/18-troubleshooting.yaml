@@ -1,0 +1,110 @@
+# Check-in for 18-troubleshooting (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: 18-troubleshooting
+ask: 8
+pass: 6
+questions:
+  - q: The network is slow. You restart a switch and change a route at the same time, and things get better. What do you know now?
+    options:
+      - Very little. Either change, both, or neither may have fixed it
+      - The route was the cause, because routes matter more than switches
+      - Both were broken, because both changes were needed
+    lab: tshoot-primer
+    why: Changing several things at once destroys the evidence, and the fault may simply have gone away on its own.
+  - q: Two explanations fit everything you've seen so far. What makes a good next test?
+    options:
+      - One whose result comes out differently depending on which explanation is true
+      - One that both explanations predict will pass
+      - Changing the setting the likelier explanation points at, to see if it helps
+    lab: tshoot-primer
+    why: A test that disproves one explanation narrows the search; one that fits both teaches nothing.
+  - q: Host A pings Server B by address and gets replies, but A's web request to B hangs. What has the ping ruled out?
+    options:
+      - The physical, link and IP routing layers, both ways, on that one path
+      - Everything except the web server's software
+      - Nothing, because pings and web requests use different paths
+    lab: tshoot-reading-evidence-and-captures
+    why: The request and the reply both crossed the path; TCP and the application are still untested.
+  - q: Traceroute shows stars at hop 2, then normal hops 3 and 4 up to the destination. What does that say about hop 2?
+    options:
+      - Hop 2 forwards fine; only its own Time Exceeded messages don't get back to you
+      - Hop 2 is dropping your traffic
+      - Hop 2 is down and the path goes around it
+    lab: tshoot-reading-evidence-and-captures
+    why: Later probes crossed hop 2; it may rate-limit or block its replies, or have no route back to you.
+  - q: Why is a single reading of a drop counter weak evidence?
+    options:
+      - It may come from any time since the last reset; only a change during your test ties it to your traffic
+      - Counters are often wrong on busy routers
+      - A counter only counts the first drop
+    lab: tshoot-reading-evidence-and-captures
+    why: Read it before and after sending a known number of packets; a jump by that number is a direct hit.
+  - q: A capture shows the client's SYN answered by a Reset (RST, ACK). What does that tell you?
+    options:
+      - The packet reached a host or device and came back, but nothing listens on that port or a rule rejected it
+      - The SYN was silently dropped on the way
+      - The handshake worked and the application failed later
+    lab: tshoot-method
+    why: A Reset is an answer, so the path works both ways; the refusal is at the far end.
+  - q: One office fails and a similar office still works. Why run the working one as a comparison?
+    options:
+      - Anything both flows share is unlikely to be broken, so the fault is in what differs between them
+      - It proves the whole network is healthy
+      - It gives you a second failure to compare against
+    lab: tshoot-method
+    why: The working flow clears the shared links and routers, leaving only the differences to check.
+  - q: SSH logins work through a link, but a file copy over the same path stalls with no data delivered. Which explanation fits best?
+    options:
+      - Full-size packets are dropped at a narrow link, and the ICMP error never reaches the sender
+      - The file server is out of disk space
+      - SSH uses a different route from file copies
+    lab: tshoot-reading-mtu-and-pmtud
+    why: Small packets fit and the handshake succeeds; full-size segments vanish and the sender is never told to shrink them.
+  - q: What does TCP Maximum Segment Size (MSS) clamping on a router actually change?
+    options:
+      - The MSS option in the SYN and SYN, ACK segments passing through it
+      - The MTU of the router's interfaces
+      - Every data packet, which the router cuts into smaller pieces
+    lab: tshoot-reading-mtu-and-pmtud
+    why: Both ends then agree on smaller segments from the start, so nothing oversized is ever sent.
+  - q: A plain GRE tunnel over IPv4 adds 24 bytes. On a 1,500-byte underlay, what's the largest inner IPv4 packet that fits?
+    options:
+      - 1,476 bytes
+      - 1,500 bytes
+      - 1,436 bytes
+    lab: tshoot-mtu-blackholes
+    why: 1,500 − 24 leaves 1,476 for the inner packet; 1,436 is what's left for TCP data after the inner headers.
+  - q: Why flush the Linux route cache before each MTU test?
+    options:
+      - Linux remembers a learned path MTU for 10 minutes, so an older run can hide the current state
+      - The cache stops pings from leaving the host
+      - Flushing resets every interface's MTU to 1,500
+    lab: tshoot-mtu-blackholes
+    why: A cached smaller path MTU makes a broken path look fine, or a fixed one look broken.
+  - q: Across two equal-cost (ECMP) paths, about half the connections to a server fail. How do you make a test that fails every time?
+    options:
+      - Fix the 5-tuple, for example by pinning the client's source port, and capture on each parallel link
+      - Retry until it fails, then look at the logs
+      - Send many connections at once to raise the failure rate
+    lab: tshoot-reading-ecmp-and-asymmetry
+    why: A fixed 5-tuple always hashes onto the same path, so one port always fails, and the captures name the broken leg.
+  - q: Pings work but TCP stalls right after the handshake, and a stateful firewall sits on one of two parallel paths. What do you check first?
+    options:
+      - Which path the SYN, ACK took back, compared with the SYN's path
+      - Whether the server's web software is running
+      - Whether the firewall allows ping
+    lab: tshoot-reading-ecmp-and-asymmetry
+    why: If the reply skipped the firewall, it never saw the handshake complete and drops what follows.
+  - q: The routers hash on ports. Why can classic traceroute draw a path that doesn't exist?
+    options:
+      - It changes the destination port on every probe, so probes can hash onto different routers
+      - It only works on links with one path
+      - Routers answer traceroute from their loopback, not the link
+    lab: tshoot-asymmetry-ecmp
+    why: Each probe is a different flow, so the hops it prints can come from different paths, even links that aren't wired.
+  - q: An outage involves OSPF, BGP and a GRE tunnel. Where do you start?
+    options:
+      - At the OSPF underlay, confirming each layer before moving up
+      - At BGP, because it carries the customer routes
+      - At the tunnel, because it's the most recent change
+    lab: tshoot-capstone
+    why: Higher layers can't work while a lower one is broken, so debugging them first chases downstream symptoms.

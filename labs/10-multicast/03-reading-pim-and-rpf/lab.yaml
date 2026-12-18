@@ -1,0 +1,11 @@
+type: reading
+title: "PIM sparse mode, RPF and source-specific multicast"
+level: advanced
+duration: 25
+tags: [multicast, pim, pim-sm, rpf, rendezvous-point, spt, ssm]
+summary: How PIM sparse mode uses the unicast routing table for Reverse Path Forwarding, builds shared and shortest-path trees through a rendezvous point, and how Source-Specific Multicast eliminates the rendezvous point altogether.
+objectives:
+  - Explain how the Reverse Path Forwarding (RPF) check prevents multicast forwarding loops and why PIM requires a PIM neighbor on the RPF interface
+  - Identify the PIMv2 message types (Hello, Register, Register-Stop, Join/Prune, Assert) and the roles of First-Hop Router, Last-Hop Router, Designated Router and Rendezvous Point
+  - Trace the full PIM-SM lifecycle from (*,G) shared tree and Register/Register-Stop to (S,G) SPT switchover and (S,G,rpt) prune
+  - Contrast Any-Source Multicast (ASM) with Source-Specific Multicast (SSM) and explain why SSM needs no rendezvous point

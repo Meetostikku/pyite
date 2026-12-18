@@ -1,0 +1,28 @@
+title: "Hold a service to its resources"
+duration: 45
+summary: Read systemd's control group tree with systemd-cgls and systemd-cgtop, cap a service's memory and processes with systemctl set-property, hold a processor-hungry job to a fifth of one processor, and watch the kernel's out-of-memory killer end a unit that outgrows its limit.
+objectives:
+  - Read the control group tree of slices, scopes and services with systemd-cgls, and each group's use with systemd-cgtop
+  - Set MemoryMax= and TasksMax= on a running service with systemctl set-property, and find the file it writes and the kernel setting it changes
+  - Hold a service to a CPUQuota= and measure the effect in systemd-cgtop and the journal
+  - Run a transient unit with systemd-run and a MemoryMax=, and read its oom-kill result
+
+checks:
+  - name: "Task 1: statuspage is held to 64 MB and 16 tasks, saved for future boots"
+    node: srv1
+    via: sh
+    cmd: 'd=/etc/systemd/system.control/statuspage.service.d; [ -f $d/50-MemoryMax.conf ] && [ -f $d/50-TasksMax.conf ] && [ "$(cat /sys/fs/cgroup/system.slice/statuspage.service/memory.max)" = 67108864 ] && [ "$(cat /sys/fs/cgroup/system.slice/statuspage.service/pids.max)" = 16 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "systemctl status statuspage shows the memory limit on the Memory: line and the task limit on the Tasks: line."
+  - name: "Task 2: report is held to 20% of one processor, and has run since"
+    node: srv1
+    via: sh
+    cmd: 'f=/etc/systemd/system.control/report.service.d/50-CPUQuota.conf; [ "$(systemctl show -p CPUQuotaPerSecUSec --value report.service)" = 200ms ] && [ -f $f ] && [ /var/lib/report/last-run -nt $f ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "systemctl show -p CPUQuotaPerSecUSec report shows the limit; journalctl -u report shows each run and the processor time it used."
+  - name: "Task 3: the mem unit was ended by the out-of-memory killer"
+    node: srv1
+    via: sh
+    cmd: '[ "$(systemctl show -p Result --value mem.service)" = oom-kill ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "systemctl status mem shows the result of its last run."

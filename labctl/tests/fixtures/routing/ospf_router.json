@@ -1,0 +1,202 @@
+{
+  "routerId":"10.255.0.1",
+  "routerLinkStates":{
+    "areas":{
+      "0.0.0.0":[
+        {
+          "lsaAge":137,
+          "options":"*|-|-|-|-|-|E|-",
+          "lsaFlags":3,
+          "flags":0,
+          "lsaType":"router-LSA",
+          "linkStateId":"10.255.0.1",
+          "advertisingRouter":"10.255.0.1",
+          "lsaSeqNumber":"80000006",
+          "checksum":"ed8b",
+          "length":84,
+          "numOfLinks":5,
+          "routerLinks":{
+            "link0":{
+              "linkType":"Stub Network",
+              "networkAddress":"10.255.0.1",
+              "networkMask":"255.255.255.255",
+              "numOfTosMetrics":0,
+              "tos0Metric":0
+            },
+            "link1":{
+              "linkType":"another Router (point-to-point)",
+              "neighborRouterId":"10.255.0.2",
+              "routerInterfaceAddress":"10.0.1.0",
+              "numOfTosMetrics":0,
+              "tos0Metric":10
+            },
+            "link2":{
+              "linkType":"Stub Network",
+              "networkAddress":"10.0.1.0",
+              "networkMask":"255.255.255.254",
+              "numOfTosMetrics":0,
+              "tos0Metric":10
+            },
+            "link3":{
+              "linkType":"another Router (point-to-point)",
+              "neighborRouterId":"10.255.0.3",
+              "routerInterfaceAddress":"10.0.2.0",
+              "numOfTosMetrics":0,
+              "tos0Metric":15
+            },
+            "link4":{
+              "linkType":"Stub Network",
+              "networkAddress":"10.0.2.0",
+              "networkMask":"255.255.255.254",
+              "numOfTosMetrics":0,
+              "tos0Metric":15
+            }
+          }
+        },
+        {
+          "lsaAge":138,
+          "options":"*|-|-|-|-|-|E|-",
+          "lsaFlags":6,
+          "flags":0,
+          "lsaType":"router-LSA",
+          "linkStateId":"10.255.0.2",
+          "advertisingRouter":"10.255.0.2",
+          "lsaSeqNumber":"80000006",
+          "checksum":"de8a",
+          "length":84,
+          "numOfLinks":5,
+          "routerLinks":{
+            "link0":{
+              "linkType":"Stub Network",
+              "networkAddress":"10.255.0.2",
+              "networkMask":"255.255.255.255",
+              "numOfTosMetrics":0,
+              "tos0Metric":0
+            },
+            "link1":{
+              "linkType":"another Router (point-to-point)",
+              "neighborRouterId":"10.255.0.1",
+              "routerInterfaceAddress":"10.0.1.1",
+              "numOfTosMetrics":0,
+              "tos0Metric":10
+            },
+            "link2":{
+              "linkType":"Stub Network",
+              "networkAddress":"10.0.1.0",
+              "networkMask":"255.255.255.254",
+              "numOfTosMetrics":0,
+              "tos0Metric":10
+            },
+            "link3":{
+              "linkType":"another Router (point-to-point)",
+              "neighborRouterId":"10.255.0.4",
+              "routerInterfaceAddress":"10.0.3.0",
+              "numOfTosMetrics":0,
+              "tos0Metric":20
+            },
+            "link4":{
+              "linkType":"Stub Network",
+              "networkAddress":"10.0.3.0",
+              "networkMask":"255.255.255.254",
+              "numOfTosMetrics":0,
+              "tos0Metric":20
+            }
+          }
+        },
+        {
+          "lsaAge":95,
+          "options":"*|-|-|-|-|-|E|-",
+          "lsaFlags":6,
+          "flags":0,
+          "lsaType":"router-LSA",
+          "linkStateId":"10.255.0.3",
+          "advertisingRouter":"10.255.0.3",
+          "lsaSeqNumber":"80000008",
+          "checksum":"8bfd",
+          "length":72,
+          "numOfLinks":4,
+          "routerLinks":{
+            "link0":{
+              "linkType":"Stub Network",
+              "networkAddress":"10.255.0.3",
+              "networkMask":"255.255.255.255",
+              "numOfTosMetrics":0,
+              "tos0Metric":0
+            },
+            "link1":{
+              "linkType":"another Router (point-to-point)",
+              "neighborRouterId":"10.255.0.1",
+              "routerInterfaceAddress":"10.0.2.1",
+              "numOfTosMetrics":0,
+              "tos0Metric":15
+            },
+            "link2":{
+              "linkType":"Stub Network",
+              "networkAddress":"10.0.2.0",
+              "networkMask":"255.255.255.254",
+              "numOfTosMetrics":0,
+              "tos0Metric":15
+            },
+            "link3":{
+              "linkType":"a Transit Network",
+              "designatedRouterAddress":"10.0.4.1",
+              "routerInterfaceAddress":"10.0.4.1",
+              "numOfTosMetrics":0,
+              "tos0Metric":15
+            }
+          }
+        },
+        {
+          "lsaAge":95,
+          "options":"*|-|-|-|-|-|E|-",
+          "lsaFlags":6,
+          "flags":0,
+          "lsaType":"router-LSA",
+          "linkStateId":"10.255.0.4",
+          "advertisingRouter":"10.255.0.4",
+          "lsaSeqNumber":"8000000a",
+          "checksum":"9956",
+          "length":84,
+          "numOfLinks":5,
+          "routerLinks":{
+            "link0":{
+              "linkType":"Stub Network",
+              "networkAddress":"10.255.0.4",
+              "networkMask":"255.255.255.255",
+              "numOfTosMetrics":0,
+              "tos0Metric":0
+            },
+            "link1":{
+              "linkType":"another Router (point-to-point)",
+              "neighborRouterId":"10.255.0.2",
+              "routerInterfaceAddress":"10.0.3.1",
+              "numOfTosMetrics":0,
+              "tos0Metric":20
+            },
+            "link2":{
+              "linkType":"Stub Network",
+              "networkAddress":"10.0.3.0",
+              "networkMask":"255.255.255.254",
+              "numOfTosMetrics":0,
+              "tos0Metric":20
+            },
+            "link3":{
+              "linkType":"a Transit Network",
+              "designatedRouterAddress":"10.0.4.1",
+              "routerInterfaceAddress":"10.0.4.2",
+              "numOfTosMetrics":0,
+              "tos0Metric":15
+            },
+            "link4":{
+              "linkType":"Stub Network",
+              "networkAddress":"10.255.104.4",
+              "networkMask":"255.255.255.255",
+              "numOfTosMetrics":0,
+              "tos0Metric":0
+            }
+          }
+        }
+      ]
+    }
+  }
+}

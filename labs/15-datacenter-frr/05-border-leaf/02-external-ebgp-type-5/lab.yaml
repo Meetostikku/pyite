@@ -1,0 +1,35 @@
+title: External eBGP and EVPN Type 5 re-origination
+duration: 20
+summary: Peer border1's VRF tenant-a over external eBGP with wan1 and re-originate external routes into EVPN Route Type 5.
+objectives:
+  - Explain how a border leaf bridges external IPv4 eBGP routes into EVPN Route Type 5 over L3 VNI 50000
+  - Configure scoped eBGP policies and peering in VRF tenant-a on border1 and verify end-to-end reachability to ext1
+
+checks:
+  - name: "Task 1: border1 has an established external eBGP session in VRF tenant-a to wan1 (10.0.100.1)"
+    node: border1
+    cmd: show bgp vrf tenant-a neighbors 10.0.100.1 json
+    jq: '.["10.0.100.1"].bgpState // ""'
+    equals: Established
+    hint: Check `show bgp vrf tenant-a summary` on border1 and `show bgp summary` on wan1.
+
+  - name: "Task 1: wan1 learns Tenant A subnet 192.168.10.0/24 from border1"
+    node: wan1
+    cmd: show bgp ipv4 unicast 192.168.10.0/24 json
+    jq: '.pathCount'
+    equals: 1
+    hint: Check `show bgp ipv4 unicast` on wan1, and border1's outbound policy for 10.0.100.1.
+
+  - name: "Task 1: leaf1 learns external subnet 203.0.113.0/24 in VRF tenant-a via EVPN Route Type 5 from border1"
+    node: leaf1
+    cmd: show ip route vrf tenant-a 203.0.113.0/24 json
+    jq: '((.["203.0.113.0/24"][0].protocol) // "") + "|" + ((.["203.0.113.0/24"][0].nexthops[0].ip) // "")'
+    equals: "bgp|10.255.0.12"
+    hint: Check `show ip route vrf tenant-a` on leaf1; border1 must accept 203.0.113.0/24 from wan1 in tenant-a.
+
+  - name: "Task 1: h1 reaches external server ext1 (203.0.113.10) across the border leaf"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 203.0.113.10
+    contains: " 0% packet loss"
+    hint: "Verify both directions: leaf1 has 203.0.113.0/24 via border1 and wan1 has 192.168.10.0/24 via border1."

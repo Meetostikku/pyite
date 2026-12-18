@@ -1,0 +1,21 @@
+title: "ARP spoofing, ARP inspection and storm control"
+duration: 25
+summary: Poison the office PC's ARP cache to take over its gateway, let the visitor's port send only its own ARP, and cap the broadcasts it can send.
+objectives:
+  - Explain why a host believes any ARP reply, and what a forged one lets an attacker do
+  - Poison pc1's ARP entry for the gateway from the visitor's desk
+  - Allow only ARP that matches the port's binding (Dynamic ARP Inspection), built with a tc filter
+  - Limit broadcasts on the visitor's port (storm control) and read the drop counter
+checks:
+  - name: "Task 1: sw1 passes ARP from eth3 only if it says 192.168.1.66 is 02:00:00:00:00:66"
+    node: sw1
+    via: sh
+    cmd: "tc -j filter show dev eth3 ingress | jq -c '[.[] | select(.protocol == \"arp\" and .options != null) | {k: .options.keys, a: .options.actions[0].control_action.type}]'"
+    regex: '\{"k":\{"eth_type":"arp","arp_sip":"192\.168\.1\.66","arp_sha":"02:00:00:00:00:66"\},"a":"pass"\},\{"k":\{"eth_type":"arp"\},"a":"drop"\}'
+    hint: Run tc filter show dev eth3 ingress on sw1. The pass rule must come before (lower pref) the drop rule.
+  - name: "Task 2: sw1 polices broadcasts arriving on eth3"
+    node: sw1
+    via: sh
+    cmd: tc -j filter show dev eth3 ingress
+    jq: '[.[] | select(.options.keys.dst_mac == "ff:ff:ff:ff:ff:ff" and .options.actions[0].kind == "police" and .options.actions[0].pkts_rate > 0)] | length == 1'
+    hint: Run tc filter show dev eth3 ingress on sw1 and look for a police action.

@@ -1,0 +1,100 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "h1",
+      "position": {
+        "x": 80,
+        "y": 200
+      }
+    },
+    {
+      "id": "pe1",
+      "position": {
+        "x": 220,
+        "y": 200
+      }
+    },
+    {
+      "id": "p1",
+      "position": {
+        "x": 370,
+        "y": 200
+      }
+    },
+    {
+      "id": "p2",
+      "position": {
+        "x": 520,
+        "y": 200
+      }
+    },
+    {
+      "id": "pe2",
+      "position": {
+        "x": 670,
+        "y": 200
+      }
+    },
+    {
+      "id": "h2",
+      "position": {
+        "x": 810,
+        "y": 200
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 990,
+        "y": 200
+      },
+      "script": "sudo labctl check mpls-ldp",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 990,
+        "y": 260
+      },
+      "script": "sudo labctl solve mpls-ldp",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 990,
+        "y": 320
+      },
+      "script": "sudo labctl reset mpls-ldp",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 990,
+        "y": 380
+      },
+      "script": "sudo labctl next mpls-ldp",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

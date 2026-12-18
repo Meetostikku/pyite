@@ -1,0 +1,674 @@
+# Where Linux writes down what happened
+
+## Before you start
+
+- `systemd-primer`: Process Identifier (PID) 1, `systemd-journald`, units, and services.
+
+## The big picture
+
+A server that misbehaves rarely tells you why on the screen. Instead, it writes **logs**: short, dated messages from programs, services, and the kernel. "Started nginx." "Out of memory: killed process 4121." "backup failed: no space left on device." When something breaks at three in the morning, the logs show what happened and in what order.
+
+On a current Debian host, three logging layers fit together:
+
+1. At the bottom sits the **kernel ring buffer**, the kernel's small in-memory record of its own recent messages.
+2. Above it sits the **journal**, run by `systemd-journald`, which collects messages from the kernel, services, and programs into one structured store.
+3. Beside the journal sits the older **syslog** tradition: plain text files in `/var/log`, written by a background service (a **daemon**) such as `rsyslog`.
+
+This reading explains all three layers and the numbers that mark a message's severity and source. It also covers how Linux keeps logs from filling the disk, and a step-by-step method for troubleshooting a slow or failing host. The labs in this module come back to each idea on a running server.
+
+## Concepts for this lesson
+
+- **Log message**: one dated record of one event, with a time, a source, and some text.
+- **Journal**: systemd's structured, indexed log store, where each message is saved with named fields rather than as plain text.
+- **Syslog**: the older convention for log messages, covering both a message format and daemons that write messages to text files or send them over the network.
+- **Priority** (also called severity): how serious a message is, from 0 (emergency) to 7 (debug).
+- **Facility**: which part of the system a message comes from, such as the kernel, mail, or authentication.
+- **Kernel ring buffer**: a fixed-size area of kernel memory holding the kernel's recent messages; once full, new messages overwrite the oldest.
+- **Rotation**: closing off a log file that has grown or aged, keeping a few old copies, and deleting the oldest so logs never fill the disk.
+
+## Who writes logs, and where they go
+
+**The plain idea.** Many programs have something to report, and one collector takes it all in. On a systemd host, that collector is `systemd-journald`. Programs hand their messages to `journald` without knowing where they end up; `journald` stores them, attaches verified labels, and can pass a copy to anyone else who wants one.
+
+An everyday picture: a company post room. Every department drops its letters into one slot. The clerk stamps each letter with the time and the sender's real office number, files it, and makes copies for anyone on the distribution list. Where the picture stops being true: the clerk keeps every letter, not just those addressed to someone, and checks the sender's real office instead of copying the return address from the envelope.
+
+**Where messages come from.** The systemd-journald.service(8) page lists the sources `journald` collects:
+
+- **The kernel**, through `/dev/kmsg`, which exposes the kernel's ring buffer (covered later in this reading).
+- **Syslog messages**, from any program that calls the C library's `syslog()` function or uses the `logger` tool. They write to a local communication endpoint (a **socket**) at `/dev/log`. On the lab image, `/dev/log` links to `/run/systemd/journal/dev-log`, where `journald` listens.
+- **The native journal interface**, for programs written to talk to `journald` directly and send their own named fields.
+- **Standard output and standard error of services.** Anything a service prints is caught and stored, line by line. A service does not need logging code at all: printing a line (such as with `echo`) from a unit's script is enough.
+- **Audit records**, from the kernel's audit subsystem (which tracks security-relevant events), when the audit socket is enabled.
+
+**Structured, not just text.** A classic syslog entry is one line of text. A journal entry is a set of named **fields**: `MESSAGE=` holds the text, alongside fields such as `PRIORITY=`, `SYSLOG_IDENTIFIER=` (the program's tag), and `_SYSTEMD_UNIT=`.
+
+The systemd.journal-fields(7) page divides fields into two kinds:
+
+- **Client fields** (no leading underscore) come from the program and say whatever it chose to send.
+- **Trusted fields** (with a leading underscore) are added by `journald` itself and "cannot be altered by client code".
+
+That split is the point of trusted fields. A program can claim in its message or tag that it is `sshd`. It cannot change `_PID=` (process ID), `_UID=` (user ID), or `_COMM=` (the real program name), because `journald` reads those from the kernel's view of the sending process.
+
+To see both kinds of fields in one record, you can send a test syslog message with `logger` and inspect the stored entry with `journalctl` (you run both commands in `logs-journal-journalctl`):
+
+```console
+$ logger -t demo -p user.err "backup failed: no space left"
+$ journalctl -o verbose
+```
+
+- `logger`: writes a syslog message to `/dev/log`.
+  - `-t demo`: sets the tag (`SYSLOG_IDENTIFIER=`) to `demo`.
+  - `-p user.err`: sets the facility to `user` and the priority to `err`.
+  - `"backup failed: no space left"`: the message text (`MESSAGE=`).
+- `journalctl -o verbose`: prints journal entries with `-o verbose` (output format: every stored field on its own line, instead of a single summary line).
+
+On the lab image, that entry looks like this (the cursor and IDs are shortened; yours will differ):
+
+```console
+Tue 2026-12-15 17:08:32.933130 UTC [s=b56b9dfd…;i=1389;b=13c7f5bf…]
+    _UID=0
+    _GID=0
+    _BOOT_ID=13c7f5bf807c4262b789a5aa7278005a
+    _HOSTNAME=602be541568a
+    _TRANSPORT=syslog
+    SYSLOG_IDENTIFIER=demo
+    PRIORITY=3
+    SYSLOG_FACILITY=1
+    MESSAGE=backup failed: no space left
+    _PID=145
+    _COMM=logger
+```
+
+The first line shows the timestamp in Coordinated Universal Time (UTC) and an internal cursor (`s=`, `i=`, `b=`) that marks this entry's exact position in the journal. The indented lines are the entry's fields:
+
+| Field | Example value | Set by | Meaning |
+|---|---|---|---|
+| `MESSAGE` | `backup failed: no space left` | Client | Message text |
+| `SYSLOG_IDENTIFIER` | `demo` | Client | Tag the program chose |
+| `PRIORITY` | `3` | Client | Error severity (next section) |
+| `SYSLOG_FACILITY` | `1` | Client | User facility (next section) |
+| `_TRANSPORT` | `syslog` | Trusted | Arrived via the syslog socket |
+| `_PID` | `145` | Trusted | Sending process ID |
+| `_COMM` | `logger` | Trusted | Real program name |
+| `_UID` / `_GID` | `0` / `0` | Trusted | User and group IDs |
+| `_BOOT_ID` | `13c7f5bf807c4262b789a5aa7278005a` | Trusted | Boot this message belongs to |
+| `_HOSTNAME` | `602be541568a` | Trusted | Host name |
+
+`_TRANSPORT=syslog` shows how the message arrived. The other `_TRANSPORT=` values listed in systemd.journal-fields(7) are `kernel`, `stdout` (a service's output), `journal` (the native interface), `audit`, and `driver` (`journald`'s own messages). `_BOOT_ID=` lets `journalctl -b` (`-b` for current boot) show entries from this boot only.
+
+```mermaid
+flowchart LR
+  K["kernel<br/>/dev/kmsg"] --> J["systemd-journald"]
+  S["syslog() and logger<br/>/dev/log"] --> J
+  N["native journal API"] --> J
+  O["service stdout and stderr"] --> J
+  J --> R["/run/log/journal<br/>(volatile)"]
+  J --> V["/var/log/journal<br/>(persistent)"]
+  J -.->|"ForwardToSyslog=yes"| SY["a syslog daemon<br/>(rsyslog), if one runs"]
+  V --> JC["journalctl"]
+```
+
+**Memory or disk.** `journald` can keep the journal in two places. `/run/log/journal` lives in memory and is lost at reboot (**volatile**). `/var/log/journal` lives on disk and survives reboots (**persistent**).
+
+The `Storage=` setting in journald.conf(5) chooses between four modes:
+
+- `volatile`: memory only.
+- `persistent`: disk, falling back to memory early in boot or when the disk is not writable.
+- `auto`: persistent if `/var/log/journal` exists, volatile otherwise.
+- `none`: store nothing.
+
+On the lab image, `/etc/systemd/journald.conf` (whose comments "show the compile time defaults") has `#Storage=auto`, and `/var/log/journal` exists, so the journal is persistent.
+
+`journald` always starts in memory, because `/var` may not be mounted yet early in boot. Per systemd-journald.service(8), `systemd-journal-flush.service` runs `journalctl --flush` (`--flush` tells `journald` to move volatile entries from `/run/log/journal` to `/var/log/journal`) once `/var` is ready. You run `journalctl --flush` by hand in `logs-journal-persistent`. On the lab image, `journald`'s first lines show that handoff: first "Runtime Journal (/run/log/journal/…) is 8M", then "System Journal (/var/log/journal/…) is 8M, max 4G".
+
+**Who may read it.** Journal files belong to the `systemd-journal` group. Per journalctl(1), every user can read their own journal, while root and members of the `systemd-journal`, `adm`, and `wheel` groups "can read all journal files". Adding an operator to `systemd-journal` lets them read every log without giving them root.
+
+```show
+title: One message from logger to the journal
+text: "A script runs logger -t demo -p user.err 'backup failed: no space left'. Follow the message."
+simplifies: One message only, and rsyslog is drawn as running; on the lab image it is installed but disabled until you enable it. The PID 145 is from one measured run.
+stage:
+  nodes:
+    app: {at: [40, 130], icon: "⚙", label: "logger · PID 145"}
+    journald: {at: [300, 130], kind: server, label: systemd-journald}
+    disk: {at: [560, 30], icon: "🗄", label: /var/log/journal}
+    rsyslog: {at: [560, 230], kind: server, label: rsyslog}
+  links: [app-journald, journald-disk, journald-rsyslog]
+tables:
+  "journal entry":
+    columns: [field, value, set by]
+    rows: []
+simulate:
+  - caption: logger writes the message to the socket /dev/log. It says it is "demo", priority err, facility user.
+    send: [{from: app, to: journald, label: "/dev/log", color: "#1c7ed6"}]
+    tables: {"journal entry": {set: [[MESSAGE, "backup failed: no space left", logger], [SYSLOG_IDENTIFIER, demo, logger], [PRIORITY, "3", logger], [SYSLOG_FACILITY, "1", logger]]}}
+  - caption: journald adds the trusted fields from the kernel's view of the sender, which the sender can't change.
+    ports: {journald:app: {text: "_PID=145 _UID=0", tone: info}}
+    tables: {"journal entry": {set: [[_PID, "145", journald], [_COMM, logger, journald], [_TRANSPORT, syslog, journald]]}}
+  - caption: journald appends the entry to the journal file on disk, because /var/log/journal exists and Storage=auto.
+    send: [{from: journald, to: disk, label: "append", color: "#2b8a3e"}]
+    ports: {disk:journald: {text: stored, tone: ok}}
+  - caption: With ForwardToSyslog=yes, journald also passes a copy to a syslog daemon, if one is listening.
+    send: [{from: journald, to: rsyslog, label: "copy", color: "#868e96"}]
+    ports: {rsyslog:journald: {text: "if running", tone: warn}}
+```
+
+```quiz
+question: "A program sends a syslog message whose text claims it comes from sshd, with the tag `sshd`. Which journal field still tells you which program really sent it?"
+choices:
+  - text: "SYSLOG_IDENTIFIER"
+    why: "The identifier is the tag the program chose, so it says sshd. It has no underscore: the program sets it."
+  - text: "_COMM and _PID"
+    correct: true
+    why: "Fields with a leading underscore are added by journald from the kernel's view of the sender and can't be altered by the program."
+  - text: "MESSAGE"
+    why: "The message text is whatever the program wrote, which is the claim you are trying to check."
+```
+
+## Priorities and facilities
+
+**The plain idea.** Every log message answers two questions: how bad is it, and which part of the system is talking? Syslog answers both with small numbers, and the journal kept them. They come from the syslog protocol in Request for Comments (RFC) 5424, which replaced RFC 3164.
+
+**Priority, or severity.** There are eight levels, and a smaller number means a more serious event. RFC 5424 §6.2.1 defines them; the short names are the ones `journalctl` and `rsyslog` use:
+
+| Number | Name | RFC 5424 meaning |
+|---|---|---|
+| 0 | `emerg` | Emergency: system is unusable |
+| 1 | `alert` | Alert: action must be taken immediately |
+| 2 | `crit` | Critical: critical conditions |
+| 3 | `err` | Error: error conditions |
+| 4 | `warning` | Warning: warning conditions |
+| 5 | `notice` | Notice: normal but significant condition |
+| 6 | `info` | Informational: informational messages |
+| 7 | `debug` | Debug: debug-level messages |
+
+The kernel uses the same eight levels for its own messages, `KERN_EMERG` (0) to `KERN_DEBUG` (7), as listed in syslog(2).
+
+**Facility.** Twenty-four codes name the kind of program that sent the message. The facility is a label, not a guarantee: each program picks its own. These are the ones you will meet most often:
+
+| Code | Name | Used for |
+|---|---|---|
+| 0 | `kern` | Kernel messages |
+| 1 | `user` | User-level messages (the default for `logger`) |
+| 3 | `daemon` | System daemons |
+| 4 | `auth` | Security and authorization messages |
+| 9 | `cron` | The clock daemon |
+| 10 | `authpriv` | Private security and authorization messages |
+| 16–23 | `local0`–`local7` | Reserved for local use |
+
+**One number for both.** When sent over the network, a syslog message starts with its **Priority value (PRI)** inside angle brackets. RFC 5424 defines it as the facility multiplied by 8, plus the severity:
+
+$$\text{PRI} = \text{facility} \times 8 + \text{severity}$$
+
+Because severity never goes above 7, the two halves never collide. Divide by 8: the whole part is the facility, and the remainder is the severity.
+
+- RFC 5424 example: `local4` (20) at severity `notice` (5) is $20 \times 8 + 5 = 165$, written `<165>`.
+- RFC 5424 `su` example: `<34>` splits as $34 = 4 \times 8 + 2$, which is facility 4 (`auth`) and severity 2 (`crit`).
+- Earlier example: `user.err` is $1 \times 8 + 3 = 11$. The journal stores the two halves separately as `SYSLOG_FACILITY=1` and `PRIORITY=3`.
+
+**Filtering by priority.** Asking for "errors" means that level and everything more serious. Per journalctl(1), the `-p` option filters by priority (you use this in `logs-journal-journalctl`):
+
+- `journalctl -p err`: shows `err` and every more serious level (`crit`, `alert`, and `emerg`).
+- `journalctl -p warning..err`: shows only entries within that range (`warning` and `err`).
+
+`rsyslog`'s selectors in the next section follow the same rule.
+
+An analogy: a hospital's triage colour and ward. The colour says how urgent the case is; the ward says who looks after it. Where it stops being true: in a hospital someone checks the colour, whereas in syslog each program grades itself, so a noisy program may call everything an error.
+
+```show
+title: Two messages and a priority filter
+text: A script logs a notice and an error, then you ask the journal for errors only.
+simplifies: Only two entries in the journal; a real journal holds thousands. The PRI numbers are worked out from the formula; the journal stores facility and priority as two fields.
+stage:
+  nodes:
+    script: {at: [40, 130], icon: "⚙", label: script}
+    journald: {at: [300, 130], kind: server, label: systemd-journald}
+    you: {at: [560, 130], icon: "👤", label: "journalctl -p err"}
+  links: [script-journald, journald-you]
+tables:
+  "journal":
+    columns: [message, facility, priority, PRI]
+    rows: []
+simulate:
+  - caption: The script logs "disk check finished" as local4.notice. Facility 20, severity 5, PRI 165.
+    send: [{from: script, to: journald, label: "<165>", color: "#1c7ed6"}]
+    tables: {"journal": {set: [["disk check finished", "20 local4", "5 notice", "165"]]}}
+  - caption: It logs "backup failed" as user.err. Facility 1, severity 3, PRI 11.
+    send: [{from: script, to: journald, label: "<11>", color: "#e03131"}]
+    tables: {"journal": {set: [["backup failed", "1 user", "3 err", "11"]]}}
+  - caption: You ask for -p err. journald keeps entries of priority 3 or lower, so only the error is shown.
+    send: [{from: journald, to: you, label: "backup failed", color: "#e03131"}]
+    ports: {you:journald: {text: "1 of 2 shown", tone: info}}
+  - caption: The notice is still in the journal. A filter changes what you see, not what is stored.
+    ports: {journald:you: {text: "notice kept", tone: ok}}
+```
+
+```quiz
+question: "A syslog message arrives starting with `<38>`. What are its facility and severity?"
+choices:
+  - text: "Facility 3 (daemon), severity 8"
+    why: "Severity only goes up to 7. Divide by 8: the whole part is the facility, the remainder the severity."
+  - text: "Facility 4 (auth), severity 6 (info)"
+    correct: true
+    why: "38 = 4 × 8 + 6: facility 4, authorization messages, at severity 6, informational."
+  - text: "Facility 38, severity 0"
+    why: "Facilities stop at 23; the PRI number packs facility and severity together."
+```
+
+## Syslog files and rsyslog
+
+**The plain idea.** Before the journal, Unix-like systems logged the syslog way: a daemon reads messages from `/dev/log` and writes each to one or more text files based on facility and priority. You read those files with everyday text tools such as `less`, `grep`, and `tail -f` (`-f` follows a file and prints new lines as they are appended). Syslog still matters because many guides, scripts, and monitoring tools expect `/var/log/syslog` or `/var/log/auth.log`, and syslog forwards logs across the network to a central server.
+
+**rsyslog's rules.** `rsyslog` is the syslog daemon Debian packages. Its classic rule pairs a **selector** (`facility.priority`) with an **action** (usually a file path). Per rsyslog.conf(5), selectors follow a few simple symbols:
+
+- `facility.priority` matches that priority and every more serious severity.
+- `=` before a priority matches only that exact severity.
+- `*` matches all facilities or all priorities.
+- `none` excludes a facility from a rule.
+- `,` lists several facilities for one rule.
+- `;` joins selectors on one line, with later ones overriding earlier ones.
+- `-` in front of a file name skips syncing to disk after every message.
+
+These are the rules in the lab image's `/etc/rsyslog.conf`:
+
+```text
+*.*;auth,authpriv.none		-/var/log/syslog
+auth,authpriv.*			/var/log/auth.log
+cron.*				-/var/log/cron.log
+kern.*				-/var/log/kern.log
+mail.*				-/var/log/mail.log
+user.*				-/var/log/user.log
+*.emerg				:omusrmsg:*
+```
+
+Each line pairs its selector on the left with its action on the right:
+
+| Selector | Action | What it does |
+|---|---|---|
+| `*.*;auth,authpriv.none` | `-/var/log/syslog` | Sends everything except authentication messages to `syslog` (buffered). |
+| `auth,authpriv.*` | `/var/log/auth.log` | Sends authentication messages (which may name users and login sources) to `auth.log` only. |
+| `cron.*` | `-/var/log/cron.log` | Sends scheduled-job messages to `cron.log`. |
+| `kern.*` | `-/var/log/kern.log` | Sends kernel messages to `kern.log`. |
+| `mail.*` | `-/var/log/mail.log` | Sends mail messages to `mail.log`. |
+| `user.*` | `-/var/log/user.log` | Sends user-level messages to `user.log`. |
+| `*.emerg` | `:omusrmsg:*` | Sends emergency messages to every logged-in user's terminal. |
+
+**Debian and the journal.** Debian 12's release notes say "the rsyslog package is no longer needed on most systems" and is no longer installed by default. The journal, "stored in a binary format under `/var/log/journal`", is the log, and `journalctl` reads it. Upstream journald.conf(5) leaves `ForwardToSyslog=` off by default, while Debian ships `/usr/lib/systemd/journald.conf.d/syslog.conf` with `ForwardToSyslog=yes` so any running syslog daemon gets a copy.
+
+**What differs on the lab image.** The lab image has `rsyslog` installed but disabled, so `/var/log/syslog` does not exist until you turn it on. Running `systemctl start rsyslog` alone fails: `rsyslog` is started through `syslog.socket`, which looks for the name `syslog.service`, an alias created only when you enable the service. Running `systemctl enable --now rsyslog` (`enable` creates the alias and sets the service to start at boot; `--now` starts it immediately) brings it up. Once `rsyslog` is running, a test message sent with `logger -p user.err` (`-p user.err` sets facility `user` and priority `err`) appears in both `/var/log/syslog` and `/var/log/user.log`, just as the rules above say.
+
+Two lines of the image's `/etc/rsyslog.conf` also differ from a regular Debian host. First, its kernel input module, `imklog`, is commented out: it reads `/proc/kmsg`, which on a lab container is the shared Virtual Machine (VM) kernel log, and proc_kmsg(5) says only one process should read that file. Second, log files belong to group `root` rather than Debian's `adm`, because the VM's security profile for `rsyslogd` does not let it change a file's group. The `logs-journal-syslog` lab walks through this and forwards messages to a second host.
+
+**Journal or files?** Both see the same messages, so it is a choice of tools. The journal knows the trusted fields, units, and boots, and filters on any of them. Text files work with any text tool or log shipper, and you can read them on a machine without systemd.
+
+```show
+title: rsyslog files three messages by selector
+text: journald forwards three messages to rsyslog. Watch which files each one lands in.
+simplifies: Only three of the image's rules are drawn (syslog, auth.log, user.log); the cron, kern and mail files and the emergency rule are left out.
+stage:
+  nodes:
+    rsyslog: {at: [40, 130], kind: server, label: rsyslog}
+    syslog: {at: [420, 20], icon: "📄", label: /var/log/syslog}
+    auth: {at: [420, 130], icon: "📄", label: /var/log/auth.log}
+    user: {at: [420, 240], icon: "📄", label: /var/log/user.log}
+  links: [rsyslog-syslog, rsyslog-auth, rsyslog-user]
+tables:
+  "messages":
+    columns: [message, selector, files]
+    rows: []
+simulate:
+  - caption: "daemon.info: a service started. *.* matches it, auth.none doesn't apply, so it goes to syslog only."
+    send: [{from: rsyslog, to: syslog, label: daemon.info, color: "#1c7ed6"}]
+    tables: {"messages": {set: [["service started", daemon.info, syslog]]}}
+  - caption: "user.err: backup failed. It matches *.* and user.*, so it goes to syslog and user.log."
+    send:
+      - {from: rsyslog, to: syslog, label: user.err, color: "#e03131"}
+      - {from: rsyslog, to: user, label: user.err, color: "#e03131"}
+    tables: {"messages": {set: [["backup failed", user.err, "syslog, user.log"]]}}
+  - caption: "authpriv.info: a login. auth,authpriv.none removes it from syslog; auth,authpriv.* sends it to auth.log only."
+    send: [{from: rsyslog, to: auth, label: authpriv.info, color: "#2b8a3e"}]
+    ports: {syslog:rsyslog: {text: "none for auth", tone: warn}}
+    tables: {"messages": {set: [["login accepted", authpriv.info, auth.log]]}}
+```
+
+```quiz
+question: "With the rule `mail.warning  /var/log/mail.warn`, which of these messages are written to that file?"
+choices:
+  - text: "Only mail messages of priority warning"
+    why: "That would need `mail.=warning`. Without the `=`, a priority matches itself and everything more serious."
+  - text: "Mail messages of priority warning, err, crit, alert and emerg"
+    correct: true
+    why: "A selector's priority matches that priority and all higher severities."
+  - text: "Mail messages of priority warning, notice, info and debug"
+    why: "The direction is the other way: higher severity means a smaller number, and the selector includes those."
+```
+
+## The kernel ring buffer
+
+**The plain idea.** The kernel needs to log before any program exists: while finding hardware, before any disk is mounted, and when things go badly wrong. So it keeps its messages in its own memory. The syslog(2) page calls this a "cyclic buffer" that the kernel's `printk()` writes into "regardless of their log level". Once it is full, each new message overwrites the oldest. Nothing in it survives a reboot.
+
+An analogy: a whiteboard by the machine-room door. People write from top to bottom and, at the bottom, start again at the top and wipe the oldest line. Where it stops being true: the kernel never runs out of whiteboard mid-sentence; every message is a whole record.
+
+**Reading it.** The `dmesg` tool reads and prints the ring buffer. By default, each line starts with seconds since the kernel booted. Common options change how `dmesg` displays or filters the buffer:
+
+| Command | What it does |
+|---|---|
+| `dmesg` | Prints the whole ring buffer, with timestamps in seconds since kernel boot. |
+| `dmesg -T` | Prints human-readable wall-clock timestamps instead of boot seconds (dmesg(1) warns "the timestamp could be inaccurate", such as after a suspend). |
+| `dmesg -l err` | Filters (`-l`, level) to show only messages at severity `err`. |
+| `dmesg -w` | Waits (`-w`, wait) and prints new kernel messages as they arrive. |
+
+A kernel setting controls who may read the buffer. When `/proc/sys/kernel/dmesg_restrict` is `1`, only processes with the `CAP_SYSLOG` capability (a specific privilege narrower than full root) may read it, per syslog(2). On the lab image it is `1`, and you are root, so `dmesg` works.
+
+**The journal keeps a copy.** `journald` reads kernel messages from `/dev/kmsg` as they arrive and stores them with `_TRANSPORT=kernel`. Running `journalctl -k` (`-k` for kernel) shows only those kernel entries, for the current boot unless you name another. That makes the journal a better place to look later: the ring buffer forgets old messages when it fills, while a persistent journal saved them when they arrived and keeps them across reboots.
+
+**On the lab containers.** A container has no kernel of its own: it shares the kernel of the VM that runs every lab. So `dmesg` and `journalctl -k` on a lab host show the VM's messages, such as virtual network interfaces (`veth` devices) from other labs being created and removed:
+
+```console
+$ dmesg | tail -3
+[481891.016065] vethd062c96 (unregistering): left allmulticast mode
+[481891.016070] vethd062c96 (unregistering): left promiscuous mode
+[481891.016073] docker0: port 4(vethd062c96) entered disabled state
+```
+
+- `dmesg | tail -3`: `dmesg` prints the ring buffer, and `|` pipes that output to `tail -3`, which keeps only the last 3 lines.
+- `[481891.016065]`: seconds since the VM's kernel booted.
+- `vethd062c96` and `docker0`: a container's virtual Ethernet interface being removed from the `docker0` bridge on the shared VM.
+
+One measurement on the lab image showed the buffer forgetting. The VM had been running for about 481,900 seconds (five and a half days), yet the oldest line `dmesg` printed was from second 481,514. Everything earlier had been overwritten by busy labs. On a real server the kernel is the host's own, and the first lines of `dmesg` are its boot.
+
+```show
+title: The ring buffer is full and the kernel keeps logging
+text: The kernel's buffer holds four messages in this picture. A fifth arrives.
+simplifies: Four slots instead of many kilobytes, and the messages are examples. journald is drawn reading each message once, as it does from /dev/kmsg.
+stage:
+  nodes:
+    kernel: {at: [40, 130], icon: "⚙", label: kernel}
+    buffer: {at: [300, 130], icon: "🔁", label: ring buffer}
+    journald: {at: [560, 30], kind: server, label: systemd-journald}
+    dmesg: {at: [560, 230], icon: "👤", label: dmesg}
+  links: [kernel-buffer, buffer-journald, buffer-dmesg]
+tables:
+  "ring buffer":
+    columns: [slot, time, message]
+    rows:
+      - [1, "0.000", "Linux version …"]
+      - [2, "1.200", "eth0: link up"]
+      - [3, "2.050", "EXT4-fs mounted"]
+      - [4, "900.4", "usb 1-1: new device"]
+simulate:
+  - caption: The buffer is full. journald read every message as it arrived and stored it in the journal.
+    ports: {buffer:kernel: {text: full, tone: warn}, journald:buffer: {text: "4 stored", tone: ok}}
+  - caption: A fifth message arrives. The kernel writes it over the oldest one, "Linux version", in slot 1.
+    send: [{from: kernel, to: buffer, label: printk, color: "#1c7ed6"}]
+    tables: {"ring buffer": {set: [[1, "1500.7", "eth0: link down"]]}}
+  - caption: journald reads the new message too. The journal now has all five.
+    send: [{from: buffer, to: journald, label: "/dev/kmsg", color: "#2b8a3e"}]
+    ports: {journald:buffer: {text: "5 stored", tone: ok}}
+  - caption: dmesg reads only what is in the buffer. The boot line is gone from it; journalctl -k still has it.
+    send: [{from: buffer, to: dmesg, label: "4 lines", color: "#868e96"}]
+    ports: {dmesg:buffer: {text: "boot line lost", tone: warn}}
+```
+
+```quiz
+question: "A server has been up for three weeks. `dmesg` doesn't show the disk errors a colleague saw in the first days. Where should you look?"
+choices:
+  - text: "Nowhere: the messages are gone"
+    why: "They are gone from the ring buffer, which overwrites old messages, but journald copied them as they arrived."
+  - text: "The kernel messages stored in the journal"
+    correct: true
+    why: "journald reads /dev/kmsg as messages arrive and keeps them, so you can read earlier kernel messages for the current boot in the journal."
+  - text: "`dmesg` with wall-clock timestamps"
+    why: "Changing the time format still reads the same ring buffer, which already overwrote those lines."
+```
+
+## Keeping logs from filling the disk
+
+**The plain idea.** Logs only grow. Left alone, a busy log fills the disk, and a full disk breaks things that have nothing to do with logging. Two mechanisms stop that: `logrotate` for text files, and `journald`'s own limits for the journal.
+
+**logrotate.** The logrotate(8) page says it "rotates, compresses, and mails system logs". On the lab image, `logrotate.timer` runs it once a day (`OnCalendar=daily`). Global defaults live in `/etc/logrotate.conf` (`weekly`, `rotate 4`, `create` on the image), and each package adds a rule file in `/etc/logrotate.d`.
+
+The `rsyslog` rule for `/var/log/syslog` and its sibling files uses these options:
+
+- `weekly` and `rotate 4`: rotate once a week, keep four old copies, and delete anything older.
+- `compress` and `delaycompress`: compress old copies, but leave the newest old copy (`syslog.1`) plain because a program may still be finishing its last write to it.
+- `missingok` and `notifempty`: skip missing or empty files without error.
+- `postrotate`: run a script after rotating so the daemon reopens its files.
+
+Each rotation renames `syslog` to `syslog.1`, shifts `syslog.1` to `syslog.2`, compresses older copies, and removes copies past the fourth. Forcing two rotations on the lab image left these files (you configure `logrotate` rules and test rotation in `logs-journal-rotation`):
+
+```console
+$ ls /var/log/syslog*
+/var/log/syslog  /var/log/syslog.1  /var/log/syslog.2.gz
+```
+
+- `ls /var/log/syslog*`: lists every file in `/var/log/` whose name starts with `syslog` (`*` matches any ending).
+- `/var/log/syslog` is the active log file, `/var/log/syslog.1` is the previous copy left plain by `delaycompress`, and `/var/log/syslog.2.gz` is the older copy compressed with `gzip`.
+
+**The open-file problem.** Renaming a file does not stop a program writing into it. A program writes to the file handle (open file descriptor) it already holds, not to the name; rename(2) says open file descriptors "are also unaffected". After rotation, `rsyslog` would keep writing into `syslog.1`.
+
+To solve this, the `rsyslog` rule's `postrotate` script sends `rsyslog` the hangup signal (`SIGHUP`). `rsyslog` closes its files and opens them again by name, creating a fresh `syslog`. For programs that cannot reopen files on a signal, `logrotate` offers `copytruncate`: copy the file, then empty the original in place. The logrotate(8) page warns that with `copytruncate`, "some logging data might be lost" between the copy and the truncate.
+
+**The journal's own limits.** `journald` does not need `logrotate`. Per journald.conf(5), `SystemMaxUse=` caps the persistent journal at 10% of the file system and `SystemKeepFree=` keeps 15% free, each at most 4G. Individual files are capped by `SystemMaxFileSize=`, and `journald` deletes the oldest archived files to stay within those limits. On the lab image's 58G file system, 10% would be 5.8G, so the 4G cap applies ("max 4G").
+
+You can also inspect journal space and trim old archived files by hand with `journalctl` (you do both in `logs-journal-persistent`):
+
+- `journalctl --disk-usage`: prints the total disk space currently used by active and archived journal files.
+- `journalctl --vacuum-size=`: deletes the oldest archived journal files until the space they use drops below the size you give.
+- `journalctl --vacuum-time=`: deletes archived journal files older than the age you give.
+
+Neither touches the file `journald` is writing now. A vacuum is a one-off; the limits above are what keep the journal small from then on.
+
+```show
+title: logrotate rotates /var/log/syslog
+text: The daily timer runs logrotate, and the week is up for /var/log/syslog. rsyslog has the file open.
+simplifies: Only one file of the rsyslog rule and two old copies are drawn; the state file logrotate keeps and the other logs are left out.
+stage:
+  nodes:
+    logrotate: {at: [40, 30], icon: "⚙", label: logrotate}
+    rsyslog: {at: [40, 230], kind: server, label: rsyslog}
+    varlog: {at: [420, 130], icon: "🗂", label: /var/log}
+  links: [logrotate-varlog, rsyslog-varlog, logrotate-rsyslog]
+tables:
+  "/var/log":
+    columns: [file, holds]
+    rows:
+      - [syslog, "this week, open in rsyslog"]
+      - [syslog.1, last week]
+      - [syslog.2.gz, "two weeks ago"]
+simulate:
+  - caption: logrotate shifts the old copies along and compresses syslog.1, now syslog.2, because of delaycompress.
+    send: [{from: logrotate, to: varlog, label: rename, color: "#1c7ed6"}]
+    tables: {"/var/log": {set: [[syslog.3.gz, "two weeks ago"], [syslog.2.gz, last week]], del: [syslog.1]}}
+  - caption: It renames syslog to syslog.1. rsyslog still has the same file open and keeps writing to it.
+    tables: {"/var/log": {set: [[syslog.1, "this week, still open in rsyslog"]], del: [syslog]}}
+    ports: {rsyslog:varlog: {text: "writes syslog.1", tone: warn}}
+  - caption: The postrotate script sends SIGHUP to rsyslog.
+    send: [{from: logrotate, to: rsyslog, label: SIGHUP, color: "#e03131"}]
+  - caption: rsyslog closes its files and opens them again by name. A new, empty syslog appears.
+    send: [{from: rsyslog, to: varlog, label: reopen, color: "#2b8a3e"}]
+    ports: {rsyslog:varlog: {text: "writes syslog", tone: ok}}
+    tables: {"/var/log": {set: [[syslog, "new, open in rsyslog"], [syslog.1, last week]]}}
+```
+
+```quiz
+question: "A rotation rule renames `app.log` to `app.log.1` but has no `postrotate` and no `copytruncate`. The app keeps running. Where do its new lines go?"
+choices:
+  - text: "Into a new app.log"
+    why: "Nothing told the app to reopen the file, and nothing created a new one it is writing to."
+  - text: "Into app.log.1"
+    correct: true
+    why: "The app writes to the file it has open; a rename changes the name, not the open file."
+  - text: "Nowhere: the writes fail"
+    why: "The open file still exists under its new name, so the writes succeed."
+```
+
+## A method for troubleshooting a host
+
+**The plain idea.** "The server is slow" or "the service is down" is where you start, not a diagnosis. Under pressure it is tempting to try fixes at random. A method gives you an order: first read what the host recorded, then check each resource in turn so nothing is skipped and nothing is checked twice.
+
+An analogy: a mechanic with a checklist. Before taking the engine apart, they check the warning lights (the logs), then inspect each system in turn: fuel, oil, brakes, tyres. Where it stops being true: a car's warning lights are wired into sensors. A host's logs only say what its programs chose to write down, so a quiet log is not proof that all is well.
+
+**Start with the logs.** Fix the time window first: when did the problem start, and is it still happening? Then check the journal for that window across four views (you practise these queries in `logs-journal-journalctl` and `logs-troubleshooting`):
+
+- **Errors and worse for this boot** (`journalctl -p err -b`): `-p err` filters to error severity and worse, and `-b` limits results to the current boot, catching clear failures right away.
+- **One service** (`journalctl -u nginx`): `-u` selects one systemd unit (here `nginx`), showing both the service's own messages and what systemd recorded about it.
+- **Kernel messages** (`journalctl -k`): `-k` shows only kernel entries, where the kernel reports out-of-memory kills, disk errors, and network links going down.
+- **The list of boots** (`journalctl --list-boots`): `--list-boots` lists recorded boots with their boot IDs and time ranges, so you can see whether the host rebooted.
+
+On a lab container, the boot list always shows a single boot. The boot ID belongs to the kernel, and the container shares the VM's kernel, so restarting a container is not a new boot. On a real host, each reboot is a new line. A message at the start of the window is a lead; it is not proof until other evidence agrees.
+
+**Then the USE method.** Brendan Gregg's **USE method** (utilization, saturation, and errors) is a structured way to check resources. His rule: "For every resource, check utilization, saturation, and errors." He defines the three as:
+
+- **Utilization**: "the average time that the resource was busy servicing work".
+- **Saturation**: "the degree to which the resource has extra work which it can't service, often queued".
+- **Errors**: "the count of error events".
+
+The resources are the host's hardware: Central Processing Units (CPUs), memory, storage devices (both input/output (I/O) and capacity), network interfaces, and the controllers and connections between them. Gregg's Linux checklist pairs each resource with standard commands (you run them in `logs-performance-cpu-memory`, `logs-performance-disk-space`, `logs-performance-io`, and `logs-troubleshooting`):
+
+| Resource | Command | What it shows and how options work |
+|---|---|---|
+| **CPU** | `vmstat 1` | Prints CPU and memory stats once per second (`1` = 1-second interval). The `r` column counts runnable processes waiting for a CPU; compare it against the CPU count for saturation. |
+| **Memory** | `free`, `vmstat 1`, `journalctl -k` | `free` shows total, used, free, and available memory. In `vmstat 1`, `si` and `so` show memory swapped in and out per second; `journalctl -k` shows out-of-memory kills. |
+| **Storage (I/O)** | `iostat -xz 1` | Prints disk input/output stats every `1` second: `-x` adds extended fields (busy percentage and queued work), and `-z` hides idle devices. |
+| **Storage (capacity)** | `df -h` | Reports used and free space on mounted file systems; `-h` prints human-readable sizes (`M`, `G`). |
+| **Network interfaces** | `ip -s link` | Lists network interfaces with packet counters; `-s` adds statistics, including interface errors and dropped packets. |
+| **All resources (errors)** | `journalctl -p err -b`, `journalctl -k` | Many hardware and driver errors are written down only in the system and kernel logs. |
+
+Gregg is clear about the method's limits. It finds "bottlenecks and errors" and should be "one tool in a larger toolbox". He estimates it "solves about 80% of server issues with 5% of the effort". A program that is slow for reasons inside itself, with every resource idle, needs other methods.
+
+```mermaid
+flowchart TD
+  A["Symptom: slow or failing"] --> B["Fix the time window"]
+  B --> C["Journal for that window<br/>-p err, -u unit, -k, --list-boots"]
+  C --> D{"For each resource:<br/>CPU, memory, disk, network"}
+  D --> U["Utilization: how busy?"]
+  D --> S["Saturation: work queued?"]
+  D --> E["Errors: any counted or logged?"]
+  U --> F{"Found a problem?"}
+  S --> F
+  E --> F
+  F -->|"yes"| G["Dig into that resource or service"]
+  F -->|"no"| H["Next resource, or another method"]
+```
+
+```show
+title: Working through a slow web server with a method
+text: Users say the web server got slow around 14:00. Follow the method, one check at a time.
+simplifies: A made-up incident with one finding per resource, told in words, not real readings; a real check reads numbers from the tools named in the reading.
+stage:
+  nodes:
+    you: {at: [40, 130], icon: "👤", label: you}
+    journal: {at: [300, 20], icon: "📄", label: journal}
+    cpu: {at: [560, 20], icon: "⚙", label: CPU}
+    mem: {at: [560, 130], icon: "▦", label: memory}
+    disk: {at: [560, 240], icon: "🗄", label: disk}
+  links: [you-journal, you-cpu, you-mem, you-disk]
+tables:
+  "findings":
+    columns: [check, utilization, saturation, errors]
+    rows: []
+simulate:
+  - caption: First the journal for 13:45 onwards. journalctl -p err shows nothing new; -u nginx shows nginx running normally.
+    send: [{from: you, to: journal, label: "-p err --since 13:45", color: "#1c7ed6"}]
+    tables: {"findings": {set: [[journal, "—", "—", none new]]}}
+  - caption: CPU. vmstat shows the processors busy, but few processes waiting to run. Not the bottleneck.
+    send: [{from: you, to: cpu, label: vmstat 1, color: "#1c7ed6"}]
+    tables: {"findings": {set: [[CPU, busy, low, none]]}}
+  - caption: Memory. free shows room left; vmstat shows no swapping; the kernel log has no out-of-memory kills.
+    send: [{from: you, to: mem, label: free, color: "#1c7ed6"}]
+    tables: {"findings": {set: [[memory, moderate, none, none]]}}
+  - caption: Disk. iostat shows the disk busy nearly all the time with requests queued behind it. That is a lead to follow.
+    send: [{from: you, to: disk, label: "iostat -xz 1", color: "#e03131"}]
+    ports: {disk:you: {text: saturated, tone: warn}}
+    tables: {"findings": {set: [[disk, very busy, queued, none]]}}
+```
+
+```quiz
+question: "In the USE method, a processor busy 100% of the time with no processes waiting to run is:"
+choices:
+  - text: "High utilization, no saturation"
+    correct: true
+    why: "Utilization is how busy the resource is; saturation is extra work it can't service yet, such as processes queued to run."
+  - text: "Saturated, because it is at 100%"
+    why: "Saturation means work is waiting. A fully busy processor with nothing queued is fully utilized, not saturated."
+  - text: "An error, because 100% is too much"
+    why: "Errors are counted error events, such as failed requests or device errors; a busy resource isn't an error."
+```
+
+## Check your understanding
+
+1. A colleague deletes `/var/log/journal` to "clean up". What changes about logging on that host after the next reboot, with `Storage=auto`?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   With `auto`, the journal is persistent only if `/var/log/journal` exists. Without it, `journald` keeps the journal in `/run/log/journal` in memory, so every reboot loses the logs of the boot before.
+
+   </details>
+
+2. A message carries `PRI` 86. Which facility and severity is that, and would `rsyslog`'s `auth,authpriv.*` rule file it?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   86 = 10 × 8 + 6: facility 10 (`authpriv`), severity 6 (`info`). `authpriv.*` matches every priority of that facility, so yes, it goes to `auth.log`, and the first rule's `authpriv.none` keeps it out of `/var/log/syslog`.
+
+   </details>
+
+3. Why do `dmesg` on a lab container and `dmesg` on your own laptop show such different things?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   A container has no kernel of its own. The lab container shares the kernel of the VM that runs every lab, so it shows that VM's ring buffer, full of interfaces of other labs; your laptop shows its own kernel's messages.
+
+   </details>
+
+4. A log is rotated with `copytruncate`. Why might a few lines be missing from both the old copy and the new file?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Lines the program writes after the copy is taken but before the original is emptied end up in neither: they were too late for the copy and are cut off by the truncate. The logrotate page warns of exactly this.
+
+   </details>
+
+5. Your journal search for the time a service failed shows nothing at priority `err` or worse. Name two reasons that does not clear the host.
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Programs grade their own messages, so a real failure may be logged at `warning` or `info`, or not at all. Also, a resource problem such as a saturated disk often logs nothing. That is why the method goes on to check utilization, saturation, and errors for each resource.
+
+   </details>
+
+## Where you'll see this
+
+- `logs-journal`: the series on the journal and syslog:
+  - `logs-journal-journalctl`: `journalctl` by unit, priority, time, and boot, following the journal, and JavaScript Object Notation (JSON) output.
+  - `logs-journal-persistent`: a persistent journal and its size limits.
+  - `logs-journal-syslog`: `rsyslog`, `logger`, and forwarding messages to `ws1`.
+  - `logs-journal-rotation`: `logrotate` rules and rotating a log a program still has open.
+- `logs-performance`: the series on performance and resources:
+  - `logs-performance-cpu-memory`: load average, `top`, `vmstat`, `free`, and the out-of-memory killer.
+  - `logs-performance-disk-space`: `df`, `du`, and the deleted file still held open.
+  - `logs-performance-io`: `iostat` and `pidstat`.
+- `logs-troubleshooting`: tickets with hidden faults on a slow and failing server, worked with a triage method.
+
+## Reference
+
+- [systemd-journald.service(8)](https://www.freedesktop.org/software/systemd/man/latest/systemd-journald.service.html): the sources journald collects from, structured and indexed journals, `/run/log/journal` against `/var/log/journal`, the flush by `systemd-journal-flush.service`, deleting the oldest archived files, the `systemd-journal` group.
+- [journald.conf(5)](https://www.freedesktop.org/software/systemd/man/latest/journald.conf.html): `Storage=` values, `SystemMaxUse=` 10% and `SystemKeepFree=` 15% capped at 4G, `SystemMaxFileSize=`, `ForwardToSyslog=` off upstream.
+- [journalctl(1)](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html): `-p` levels and ranges, `-k`, `-b`, `--list-boots`, `-u`, `-o verbose`, `--disk-usage` and vacuuming, who may read all journal files.
+- [systemd.journal-fields(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.journal-fields.html): `MESSAGE=`, `PRIORITY=`, `SYSLOG_FACILITY=`, `SYSLOG_IDENTIFIER=`, trusted fields with a leading underscore, `_TRANSPORT=` values, `_BOOT_ID=`.
+- [RFC 5424, The Syslog Protocol](https://www.rfc-editor.org/rfc/rfc5424.html): §6.2.1 facility and severity tables and the PRI formula with the `<165>` example; §6.5 example with `<34>`; obsoletes RFC 3164.
+- [syslog(2)](https://man7.org/linux/man-pages/man2/syslog.2.html): the kernel's cyclic log buffer, kernel log levels 0 to 7, `dmesg_restrict` and `CAP_SYSLOG`.
+- [dmesg(1)](https://man7.org/linux/man-pages/man1/dmesg.1.html): reading the kernel ring buffer, `-T` and its inaccurate timestamps, `-l`, `-w`.
+- [rsyslog.conf(5), Debian 13](https://manpages.debian.org/trixie/rsyslog/rsyslog.conf.5.en.html): selectors, facility and priority keywords, `*`, `none`, `=`, `;`, the `-` prefix.
+- [logrotate(8)](https://man7.org/linux/man-pages/man8/logrotate.8.html): rotating, compressing and removing logs, `rotate`, `compress`, `delaycompress`, `missingok`, `notifempty`, `create`, `postrotate`, `copytruncate` and its data loss, `logrotate.timer`.
+- [proc_kmsg(5)](https://man7.org/linux/man-pages/man5/proc_kmsg.5.html): only one process should read `/proc/kmsg`.
+- [rename(2)](https://man7.org/linux/man-pages/man2/rename.2.html): open file descriptors are unaffected by a rename.
+- [Debian 12 release notes, §5.1.7 Changes to system logging](https://www.debian.org/releases/bookworm/amd64/release-notes/ch-information.en.html): rsyslog no longer needed on most systems or installed by default; the journal in binary format under `/var/log/journal`.
+- [Brendan Gregg, The USE Method](https://www.brendangregg.com/usemethod.html): utilization, saturation and errors, the resource list, its limits.
+- [Brendan Gregg, USE Method: Linux Performance Checklist](https://www.brendangregg.com/USEmethod/use-linux.html): the tool for each resource and check.
+- [logger(1)](https://man7.org/linux/man-pages/man1/logger.1.html): `-t` tag and `-p` facility.priority.
+- [vmstat(8)](https://man7.org/linux/man-pages/man8/vmstat.8.html) and [free(1)](https://man7.org/linux/man-pages/man1/free.1.html): the delay argument, the `r`, `si` and `so` columns, available memory.
+- [iostat(1)](https://man7.org/linux/man-pages/man1/iostat.1.html): `-x` extended statistics, `-z` omits devices with no activity.
+- [df(1)](https://man7.org/linux/man-pages/man1/df.1.html) and [ip(8)](https://man7.org/linux/man-pages/man8/ip.8.html): `-h` human-readable sizes; `-s` statistics.
+- Measured on the lab image (Debian 13.8, systemd 257.13, rsyslog 8.2504, logrotate 3.22): `#Storage=auto` in journald.conf and `/var/log/journal` present; Debian's `ForwardToSyslog=yes` drop-in; `/dev/log` linked to journald's socket; the verbose entry above; "max 4G" on a 58G file system; rsyslog disabled, `start` failing on `syslog.socket` until `enable --now`; the `/etc/rsyslog.conf` rules; `dmesg_restrict` 1; the VM's ring buffer starting at second 481,514; `imklog` commented out and file group `root` in the image's rsyslog.conf; one boot in `--list-boots`; two forced rotations giving `syslog`, `syslog.1`, `syslog.2.gz`; `logrotate.timer` daily.

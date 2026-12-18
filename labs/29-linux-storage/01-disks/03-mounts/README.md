@@ -1,0 +1,460 @@
+# Mounting by hand and from fstab
+
+## Before you start
+
+- `storage-disks-filesystems`: labels and universally unique identifiers (UUIDs), and `blkid`.
+- The reading `storage-primer`: mounting. It explains it in more depth; this lab gives the short version the tasks need.
+
+## Scenario
+
+`srv1`'s new file systems exist, but nobody can use them yet: a file system is reachable only once it is mounted somewhere in the tree. The office wants:
+
+- the data on `/srv/data`;
+- the logs on `/srv/logs`;
+- last year's archive on `/srv/archive`, where nothing can change it;
+- the website, which lives in a folder of the data disk, also at `/var/www`, where the web server looks.
+
+All of it must come back by itself after a restart.
+
+| Node | Platform | Role | Addresses |
+|---|---|---|---|
+| `srv1` | Linux (Debian 13, systemd) | the office server you administer | management only |
+
+`srv1` is a lab container that runs systemd as its first process, as a real server does. Open a terminal on it from the topology; you are `root`.
+
+The disks are as lab 2 left them: ext4 `data` on `/dev/sdb1`, XFS `logs` on `/dev/sdb3`, File Allocation Table (FAT) `CAMERA` on `/dev/sdc1` and the ext4 copy `archive` on `/dev/sdc2`.
+
+## Concepts for this lab
+
+### One tree, many file systems
+
+Linux shows every file system, on any disk, somewhere in one tree that starts at `/`. A path such as `/srv/data/report.txt` doesn't say which disk it is on.
+
+**Mounting** attaches a file system at a directory, called its **mount point**. From then on, every path below that directory is looked up in the mounted file system. It is like a door in a wall: the folder `/srv/data` becomes the entrance to another disk. Whatever the directory held before is hidden, not deleted, until the file system is unmounted. `findmnt` prints the tree; `findmnt /srv/data` shows one mount point.
+
+### /etc/fstab
+
+`/etc/fstab` lists what to mount, one line per file system and six fields separated by spaces:
+
+| Field | Example | Meaning |
+|---|---|---|
+| 1 what | `UUID=5ed0f080-...`, `LABEL=archive`, `/dev/sdb1` | the file system, by its UUID, label or device |
+| 2 where | `/srv/data` | the mount point (`none` for swap) |
+| 3 type | `ext4`, `xfs`, `vfat`, `none` | the file system's type |
+| 4 options | `defaults`, `ro,noexec` | how to mount it |
+| 5 dump | `0` | for the old `dump` backup tool; `0` |
+| 6 pass | `2` | the order of the `fsck` check at boot: `1` for `/`, `2` for the rest, `0` none |
+
+Name a file system by its UUID or label, not by `/dev/sdb1`: kernel names follow the order disks are found, and adding a disk can shift them.
+
+`mount -a` mounts every fstab line that isn't mounted yet, and `mount DIR` mounts one line by its mount point. `findmnt --verify` reads fstab and reports lines it can't make sense of, without mounting anything.
+
+### What's real here
+
+The disks are lab 1's stand-ins: image files in the lab's virtual machine, attached as loop devices and named `/dev/sdb` and `/dev/sdc`. The file systems on them are real (lab 2), and so are the mounts: `mount`, `findmnt` and the kernel behave exactly as on any Debian server. `srv1`'s own root file system is the container's, built from image layers, not a disk partition.
+
+One thing differs, and it concerns restarts. At boot, systemd turns each fstab line into a **mount unit**, named after its mount point (`/srv/data` becomes `srv-data.mount`), and mounts it once its device has appeared. On a real server, udev tells systemd that `/dev/sdb1` is there. A container has no udev, so systemd in `srv1` would wait for the device until it gave up. So in this lab you mount the fstab lines with `mount -a`, which reads fstab itself, where a real server would mount them at boot. The lines are the same ones a real server boots from; lab `storage-network-nfs` shows mount units at work on network shares, which need no udev.
+
+### Options worth knowing
+
+| Option | Effect |
+|---|---|
+| `ro` / `rw` | read-only / read-write |
+| `nosuid` | set-user-ID and set-group-ID bits on files here are ignored |
+| `nodev` | device files here can't be opened |
+| `noexec` | programs here can't be run |
+| `noauto` | `mount -a` and boot skip the line; mount it by hand |
+| `nofail` | boot doesn't wait for, or fail on, this line |
+| `bind` | mount a folder again at another place |
+
+`defaults` is `rw,suid,dev,exec,auto,nouser,async`.
+
+## Part 1 — Mounting by hand
+
+### The idea
+
+A mount by hand is the quickest way to reach a file system, and the way to try one out before making it permanent. `mount DEVICE DIRECTORY` attaches a file system until it is unmounted or the server restarts. The directory must exist first. You don't need to tell `mount` the type: it reads it from the device, as `blkid` does.
+
+**Predict.** `/srv/data` will be a new, empty folder on the root file system. After the mount, what will `ls /srv/data` list, and from which file system?
+
+### See it
+
+```show
+title: "What a mount changes"
+text: "Step through mounting and unmounting /srv/data: the same path, two different file systems."
+simplifies: "The root file system is drawn as one box; in a container it is an overlay of image layers."
+stage:
+  nodes:
+    path: {at: [60, 130], icon: "📁", label: "/srv/data"}
+    root: {at: [300, 40], icon: "🌳", label: "root file system"}
+    sdb1: {at: [300, 220], icon: "💾", label: "/dev/sdb1 ext4"}
+  links:
+    - path-root
+    - path-sdb1
+tables:
+  "ls /srv/data":
+    columns: [state, shows]
+    rows: []
+simulate:
+  - caption: "Before: /srv/data is an empty folder on the root file system."
+    send: [{from: path, to: root, label: "lookup", color: "#868e96"}]
+    tables: {"ls /srv/data": {set: [[unmounted, "(empty)"]]}}
+  - caption: "mount /dev/sdb1 /srv/data: lookups below /srv/data now go to sdb1's file system."
+    send: [{from: path, to: sdb1, label: "lookup", color: "#1c7ed6"}]
+    tables: {"ls /srv/data": {set: [[unmounted, "(empty)"], [mounted, "lost+found"]]}}
+  - caption: "umount /srv/data: the root file system's folder shows again. Nothing on either was deleted."
+    send: [{from: path, to: root, label: "lookup", color: "#868e96"}]
+```
+
+**Task 1.** Make `/srv/data` and mount the data file system on it.
+
+| Command | What it does |
+|---|---|
+| `mkdir -p /srv/data` | make the folder; `-p` makes any missing parent folders and doesn't complain if it already exists |
+| `mount /dev/sdb1 /srv/data` | attach the file system on `/dev/sdb1` at `/srv/data` |
+| `findmnt /srv/data` | show what is mounted there |
+| `ls /srv/data` | list what the path now leads to |
+
+```bash on:srv1
+mkdir -p /srv/data
+mount /dev/sdb1 /srv/data
+findmnt /srv/data
+ls /srv/data
+```
+
+```text
+root@srv1:~# mkdir -p /srv/data
+root@srv1:~# mount /dev/sdb1 /srv/data
+root@srv1:~# findmnt /srv/data
+TARGET    SOURCE    FSTYPE OPTIONS
+/srv/data /dev/sdb1 ext4   rw,relatime
+root@srv1:~# ls /srv/data
+lost+found
+```
+
+Reading `findmnt`: `TARGET` is the mount point, `SOURCE` the device, `FSTYPE` the type `mount` found, and `OPTIONS` how it is mounted. `rw` is read-write. `relatime` is a default that limits how often reading a file updates its last-access time.
+
+`lost+found` is where `e2fsck` puts files it finds without a name; `mkfs.ext4` makes it.
+
+### What happened
+
+`/srv/data` was an empty folder on the root file system. After the mount, the same path led into the ext4 file system on `/dev/sdb1`, and `ls` listed that file system's only entry, `lost+found`. Nothing was copied: the path now simply leads somewhere else.
+
+`umount /srv/data` detaches it again, but only when nothing uses it. A shell whose current directory is inside it is enough:
+
+```text
+root@srv1:/srv/data# umount /srv/data
+umount: /srv/data: target is busy.
+```
+
+```quiz
+question: "/srv/data already held two files before you mounted /dev/sdb1 on it. Where are they now?"
+choices:
+  - text: "Still on the root file system, hidden under the mount; umount /srv/data shows them again"
+    correct: true
+    why: "A mount covers the folder: the path now leads into sdb1's root, and the files underneath are untouched."
+  - text: "Moved into lost+found on the data file system"
+    why: "Mounting copies and moves nothing. lost+found is where e2fsck puts files it finds without a name."
+  - text: "Deleted by the mount"
+    why: "Nothing is written to the root file system; the files come back after umount."
+```
+
+## Part 2 — Mounting from fstab by UUID
+
+### The idea
+
+A hand mount is gone after a restart. An fstab line makes it permanent: it is the server's written list of what to mount where.
+
+Task 2 builds each line with one `echo`, so you never copy a long UUID by hand:
+
+| Piece | Meaning |
+|---|---|
+| `blkid -s UUID -o value /dev/sdb1` | print just the UUID: `-s UUID` shows only that tag, `-o value` prints its value without the name |
+| `$( ... )` | the shell runs the command inside and puts its output in its place, so the line reads `UUID=5ed0f080-...` |
+| `>> /etc/fstab` | add the line at the end of the file. A single `>` would replace the whole file |
+| `mount -a` | mount every fstab line not yet mounted |
+| `findmnt --verify` | check fstab for mistakes without mounting anything |
+| `findmnt --real -o TARGET,SOURCE,FSTYPE` | list only real file systems (not the kernel's pseudo file systems), with three columns; `grep srv` keeps the lines that contain `srv` |
+
+**Predict.** After `umount /srv/data`, `mount -a` reads all of `/etc/fstab`. Which of its lines will it mount, and which will it leave alone?
+
+### See it
+
+```show
+title: "What mount -a does with fstab"
+text: "Step through mount -a reading /etc/fstab: each line is checked against what is mounted, and the rest are mounted."
+simplifies: "mount -a also skips lines marked noauto, and the swap lines; neither is in this fstab yet."
+stage:
+  nodes:
+    fstab: {at: [60, 130], icon: "📄", label: "/etc/fstab"}
+    mount: {at: [270, 130], icon: "⌨", label: "mount -a"}
+    blkid: {at: [480, 40], icon: "🔎", label: "libblkid"}
+    tree: {at: [480, 220], icon: "🌳", label: "the tree"}
+  links:
+    - fstab-mount
+    - mount-blkid
+    - mount-tree
+tables:
+  "fstab lines":
+    columns: [mount point, result]
+    rows: []
+simulate:
+  - caption: "mount -a reads fstab line by line. The first line is the image's own comment; then the two you added."
+    send: [{from: fstab, to: mount, label: "2 lines", color: "#1c7ed6"}]
+  - caption: "For UUID=..., mount asks libblkid which device carries that UUID: /dev/sdb1, then /dev/sdb3."
+    send: [{from: mount, to: blkid, label: "UUID=5ed0...?", color: "#1c7ed6"}, {from: blkid, to: mount, label: "/dev/sdb1", color: "#2b8a3e", at: 0.5}]
+  - caption: "Neither mount point is in use, so both are mounted. A line already mounted is skipped, which makes mount -a safe to run again."
+    send: [{from: mount, to: tree, label: "mount", color: "#2b8a3e"}]
+    tables: {"fstab lines": {set: [["/srv/data", mounted], ["/srv/logs", mounted]]}}
+```
+
+**Task 2.** Add fstab lines for `data` on `/srv/data` and `logs` on `/srv/logs`, by UUID, with `defaults`, dump `0` and pass `2`. Then unmount `/srv/data`, make `/srv/logs`, and mount everything from fstab:
+
+```bash on:srv1
+mkdir -p /srv/logs
+echo "UUID=$(blkid -s UUID -o value /dev/sdb1)  /srv/data  ext4  defaults  0 2" >> /etc/fstab
+echo "UUID=$(blkid -s UUID -o value /dev/sdb3)  /srv/logs  xfs   defaults  0 2" >> /etc/fstab
+umount /srv/data
+mount -a
+findmnt --verify
+findmnt --real -o TARGET,SOURCE,FSTYPE | grep srv
+```
+
+```text
+root@srv1:~# mkdir -p /srv/logs
+root@srv1:~# echo "UUID=$(blkid -s UUID -o value /dev/sdb1)  /srv/data  ext4  defaults  0 2" >> /etc/fstab
+root@srv1:~# echo "UUID=$(blkid -s UUID -o value /dev/sdb3)  /srv/logs  xfs   defaults  0 2" >> /etc/fstab
+root@srv1:~# umount /srv/data
+root@srv1:~# mount -a
+root@srv1:~# findmnt --verify
+   [W] your fstab has been modified, but systemd still uses the old version;
+       use 'systemctl daemon-reload' to reload
+
+0 parse errors, 0 errors, 1 warning
+root@srv1:~# findmnt --real -o TARGET,SOURCE,FSTYPE | grep srv
+/srv/data        /dev/sdb1    ext4
+/srv/logs        /dev/sdb3    xfs
+```
+
+Reading the output: the `echo` lines print nothing, because their output went into the file. `mount -a` prints nothing when all goes well. `findmnt --verify` reports one warning and no errors, and `findmnt --real` lists the two new mounts.
+
+### What happened
+
+`mount -a` found the two lines not yet mounted and mounted them; `findmnt` shows `/dev/sdb1` and `/dev/sdb3`, found by their UUIDs. `findmnt --verify` found nothing wrong with the lines, and warned that systemd hasn't read the new fstab yet: `systemctl daemon-reload` makes it regenerate its mount units. systemd still knows about the mounts, from the kernel: `systemctl list-units --type=mount` lists `srv-data.mount` and `srv-logs.mount` as `active mounted`.
+
+A line with a mistake is what `--verify` is for. With an added line `UUID=0000-bad  /srv/nothere  ext4  defaults  0 2`, a run of this lab printed:
+
+```text
+/srv/nothere
+   [E] unreachable on boot required target: No such file or directory
+   [E] unreachable on boot required source: UUID=0000-bad
+```
+
+and `mount -a` said `mount: /srv/nothere: can't find UUID=0000-bad.` On a real server that line would stop the next boot.
+
+```quiz
+question: "What is the sixth field of an fstab line, the 2 in `defaults  0 2`, for?"
+choices:
+  - text: "The order in which fsck checks file systems at boot: 1 for the root, 2 for the others, 0 for none"
+    correct: true
+    why: "fstab(5) calls it fs_passno; the fifth field, 0 here, is fs_freq, used by the old dump backup program."
+  - text: "How many seconds to wait for the device at boot"
+    why: "fstab has no such field; systemd takes waits from the x-systemd.device-timeout= option."
+  - text: "The priority of the mount, as for swap"
+    why: "Swap priority is the pri= option in the fourth field."
+```
+
+```quiz
+question: "Why did Task 2 use UUID= rather than /dev/sdb1 in fstab?"
+choices:
+  - text: "The UUID belongs to the file system, so the line still finds it if the disk comes up under another name"
+    correct: true
+    why: "fstab(5): adding or removing a disk can change device names, but not a file system's label or UUID, so tags make the system more robust."
+  - text: "mount can't read device names from fstab"
+    why: "A device path is valid in fstab; it is only fragile."
+  - text: "The UUID makes the mount faster"
+    why: "It costs a lookup if anything; the reason is that it names the right file system."
+```
+
+## Part 3 — A locked-down, read-only mount by label
+
+### The idea
+
+The archive is last year's data: nothing should change it, and nothing on it should run. Mount options set those rules for the whole file system at once, whatever the files' own permissions say:
+
+- `ro` makes it read-only;
+- `nosuid`, `nodev` and `noexec` make sure a file on it can't become a way in (the options table in Concepts says what each one stops).
+
+The fstab line names the archive by its label, `archive`, set in lab 2: easier to read than a UUID. Its fields are, in order: `LABEL=archive` (what), `/srv/archive` (where), `ext4` (type), `ro,nosuid,nodev,noexec` (options, separated by commas with no spaces), `0` (no dump) and `2` (checked by `fsck` after the root file system). `mount /srv/archive` then mounts that one line, found by its mount point.
+
+**Predict.** Which of the four options will refuse `touch /srv/archive/x`, and what will the error message say?
+
+### See it
+
+```show
+title: "What each option stops"
+text: "Step through four attempts on /srv/archive and the option that refuses each."
+simplifies: "nosuid and nodev are drawn as refusals; in fact the kernel ignores the set-user-ID bit and refuses to open the device file."
+stage:
+  nodes:
+    you: {at: [60, 130], icon: "⌨", label: "root on srv1"}
+    arch: {at: [330, 130], icon: "💾", label: "/srv/archive"}
+  links:
+    - you-arch
+tables:
+  "attempt":
+    columns: [try, result]
+    rows: []
+simulate:
+  - caption: "Read a report: allowed. The archive is there to be read."
+    send: [{from: you, to: arch, label: "cat", color: "#2b8a3e"}]
+    tables: {"attempt": {set: [[read, allowed]]}}
+  - caption: "Change a file: refused by ro, Read-only file system. Even root can't, short of remounting it rw."
+    send: [{from: you, to: arch, label: "touch", color: "#e03131"}]
+    tables: {"attempt": {set: [[read, allowed], [write, "ro: refused"]]}}
+  - caption: "Run a program stored there: refused by noexec, Permission denied."
+    send: [{from: you, to: arch, label: "./prog", color: "#e03131"}]
+    tables: {"attempt": {set: [[read, allowed], [write, "ro: refused"], [run, "noexec: refused"]]}}
+  - caption: "A set-user-ID file or a device file copied onto it gives no power: nosuid ignores the bit, nodev refuses the device."
+    tables: {"attempt": {set: [[read, allowed], [write, "ro: refused"], [run, "noexec: refused"], ["suid, device", "nosuid, nodev"]]}}
+```
+
+**Task 3.** Mount the archive on `/srv/archive` from fstab by its label, with `ro,nosuid,nodev,noexec`:
+
+```bash on:srv1
+mkdir -p /srv/archive
+echo "LABEL=archive  /srv/archive  ext4  ro,nosuid,nodev,noexec  0 2" >> /etc/fstab
+mount /srv/archive
+findmnt /srv/archive
+touch /srv/archive/x
+```
+
+```text
+root@srv1:~# mkdir -p /srv/archive
+root@srv1:~# echo "LABEL=archive  /srv/archive  ext4  ro,nosuid,nodev,noexec  0 2" >> /etc/fstab
+root@srv1:~# mount /srv/archive
+root@srv1:~# findmnt /srv/archive
+TARGET       SOURCE    FSTYPE OPTIONS
+/srv/archive /dev/sdc2 ext4   ro,nosuid,nodev,noexec,relatime
+root@srv1:~# touch /srv/archive/x
+touch: cannot touch '/srv/archive/x': Read-only file system
+```
+
+Reading the output: `findmnt` shows all four options in force (plus `relatime`, a default), and `touch`, which would make an empty file, fails with `Read-only file system`.
+
+### What happened
+
+`mount /srv/archive` looked the mount point up in fstab and took the rest of the line from there. The `touch` failed because of `ro`, even though you are `root`: a read-only mount refuses every change, whoever asks. To see `noexec` at work, a run of this lab remounted the archive `rw` for a moment, copied `/bin/true` onto it and remounted it `ro`: running `/srv/archive/true` then failed with `Permission denied`, exit code 126.
+
+```quiz
+question: "A copy of /bin/true on /srv/archive is run as /srv/archive/true. Which option refuses it, and how?"
+choices:
+  - text: "noexec: running it fails with Permission denied, exit code 126"
+    correct: true
+    why: "Measured in a run of this lab: with noexec the kernel refuses to run any file on that mount, whatever its mode."
+  - text: "ro: a read-only file can't be run"
+    why: "Running a program only reads it. ro stops changes, not execution."
+  - text: "nosuid: it refuses every program on the mount"
+    why: "nosuid only makes the kernel ignore the set-user-ID and set-group-ID bits; ordinary programs still run."
+```
+
+## Part 4 — A bind mount
+
+### The idea
+
+The website lives in `/srv/data/www`, on the data disk, but the web server looks in `/var/www`. A **bind mount** mounts a folder that is already in the tree at a second place. Both paths then lead to the same files. Unlike a symbolic link, a program can't tell the difference: `/var/www` is a real mount point, and options such as `ro` can be set on the bind alone.
+
+**Predict.** After the bind mount, you create `/var/www/index.html`. What will `ls /srv/data/www` show, and which disk is the file on?
+
+### See it
+
+```show
+title: "A bind mount: one folder, two paths"
+text: "Step through a bind mount: /var/www and /srv/data/www lead to the same folder on the same file system."
+simplifies: "A bind mount can also repeat a single file; only a folder is drawn."
+stage:
+  nodes:
+    a: {at: [60, 40], icon: "📁", label: "/srv/data/www"}
+    b: {at: [60, 220], icon: "📁", label: "/var/www"}
+    fs: {at: [330, 130], icon: "💾", label: "sdb1: folder www"}
+  links:
+    - a-fs
+    - b-fs
+tables:
+  "findmnt shows":
+    columns: [target, source]
+    rows: []
+simulate:
+  - caption: "/srv/data is sdb1 mounted; /srv/data/www is a folder in it."
+    send: [{from: a, to: fs, label: "lookup", color: "#1c7ed6"}]
+    tables: {"findmnt shows": {set: [["/srv/data", "/dev/sdb1"]]}}
+  - caption: "mount /var/www, from the line /srv/data/www /var/www none bind: the same folder, mounted again."
+    send: [{from: b, to: fs, label: "lookup", color: "#2b8a3e"}]
+    tables: {"findmnt shows": {set: [["/srv/data", "/dev/sdb1"], ["/var/www", "/dev/sdb1[/www]"]]}}
+  - caption: "The result: two paths, one folder. A file written through either path lands in the same folder on sdb1."
+```
+
+**Task 4.** Make `/srv/data/www`, and mount it on `/var/www` from fstab. The fstab line's fields are: the folder to repeat (`/srv/data/www`), where (`/var/www`), the type `none` (a bind mount adds no new file system), the option `bind`, and `0 0`: no dump, and no `fsck`, because there is no new file system to check.
+
+```bash on:srv1
+mkdir -p /srv/data/www /var/www
+echo "/srv/data/www  /var/www  none  bind  0 0" >> /etc/fstab
+mount /var/www
+findmnt /var/www
+```
+
+```text
+root@srv1:~# mkdir -p /srv/data/www /var/www
+root@srv1:~# echo "/srv/data/www  /var/www  none  bind  0 0" >> /etc/fstab
+root@srv1:~# mount /var/www
+root@srv1:~# findmnt /var/www
+TARGET   SOURCE          FSTYPE OPTIONS
+/var/www /dev/sdb1[/www] ext4   rw,relatime
+```
+
+### What happened
+
+`findmnt` shows the source as the device with the folder in brackets, `/dev/sdb1[/www]`: the folder `www` on the file system of `/dev/sdb1`. A file you create in `/var/www` is written to the data disk, and `ls /srv/data/www` shows it too. `ls -id /srv/data/www /var/www` prints the same inode number for both, `8193` in a run of this lab: they are one folder.
+
+```quiz
+question: "How is the bind mount on /var/www different from a symbolic link /var/www -> /srv/data/www?"
+choices:
+  - text: "/var/www is a real mount point: programs see a folder, not a link, and the bind can have its own options such as ro"
+    correct: true
+    why: "findmnt lists /var/www with source /dev/sdb1[/www]; a symbolic link is a file that names a path: ls -l shows it as a link, and it can't carry mount options."
+  - text: "The bind mount copies the files to /var/www"
+    why: "ls -id shows one inode number for both paths: they are one folder."
+  - text: "There is none"
+    why: "A link is a file on the root file system; the bind is a mount the kernel resolves, which findmnt lists."
+```
+
+## Verify
+
+```console
+labctl check storage-disks-mounts
+```
+
+The **Checks** panel runs the same checks.
+
+## Security lens
+
+- `nosuid`, `nodev` and `noexec` on everything that holds data, not programs: shares, uploads, removable media, `/tmp`. A set-user-ID program copied onto such a file system can't be used to gain root.
+- `noexec` stops `./program`, not an interpreter: `bash /srv/archive/script.sh` still runs. It is one layer, not the only one.
+- An fstab line that can't be mounted stops a real server at boot, waiting and then dropping to an emergency shell. Test every new line with `findmnt --verify` and `mount -a` before the next restart, and use `nofail` for disks the server can boot without.
+
+## Further consideration
+
+1. Two disks hold file systems with the same label. What does `LABEL=archive` in fstab mount?
+2. Why would you bind-mount a folder read-only somewhere, instead of making the folder itself read-only?
+3. The `CAMERA` card is not always in the server. How would you write its fstab line so that a missing card neither stops the boot nor leaves you mounting it by hand each time?
+
+## Reference
+
+- [mount(8)](https://man7.org/linux/man-pages/man8/mount.8.html): `mount -a`, mounting by mount point from fstab, `--bind`, and the file-system-independent options `ro`, `nosuid`, `nodev`, `noexec`, `noauto`, `nofail` and `defaults` (all Parts)
+- [fstab(5)](https://man7.org/linux/man-pages/man5/fstab.5.html): the six fields, `UUID=` and `LABEL=`, and the pass numbers (Concepts, Parts 2 and 3)
+- [findmnt(8)](https://man7.org/linux/man-pages/man8/findmnt.8.html): the tree, `--real` and `--verify` (all Parts)
+- [umount(8)](https://man7.org/linux/man-pages/man8/umount.8.html): a busy file system (Part 1)
+- [systemd.mount(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.mount.html) and [systemd-fstab-generator(8)](https://www.freedesktop.org/software/systemd/man/latest/systemd-fstab-generator.html): mount units made from fstab, their names, and the wait for the device (Concepts)
+- [mke2fs(8)](https://man7.org/linux/man-pages/man8/mke2fs.8.html): `lost+found` (Part 1)
+- [systemd.special(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.special.html): `local-fs.target`, which the fstab mounts belong to, and the emergency target when it fails (Security lens)
+- Measured on `srv1`: every output above, and in a trial of the module, systemd waiting for a block device that no udev announces (Concepts)

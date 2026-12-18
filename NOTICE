@@ -1,0 +1,12 @@
+PYITE (Protocols You Investigate Through Emulation)
+Copyright 2026 The PYITE authors
+
+The software (labctl/, scripts/, images/, vm/ and the web UI) is licensed under the
+Apache License, Version 2.0: see LICENSE.
+
+The learning content (labs/, docs/ and labctl/ui/glossary.yaml) is licensed under
+the Creative Commons Attribution-ShareAlike 4.0 International licence: see LICENSE-CONTENT.md.
+
+PYITE uses third-party software under its own licences. docs/THIRD_PARTY.md lists each one.
+In particular, the Nokia SR Linux container image is free to use but is not open source: it is
+pulled from Nokia's registry under Nokia's terms and is not distributed with PYITE.

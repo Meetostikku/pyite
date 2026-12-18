@@ -1,0 +1,11 @@
+type: reading
+title: "SRv6 SIDs, IS-IS TLVs, and the Segment Routing Header"
+level: intermediate
+duration: 20
+tags: [srv6, ipv6, sid, locator, isis, srh, h-insert, h-encaps, psp, usp, usd]
+summary: How 128-bit SRv6 SIDs are structured, how IS-IS advertises locators and endpoint capabilities, how the Segment Routing Header steers packets hop by hop, and how headend insertion compares to encapsulation.
+objectives:
+  - Break a 128-bit SRv6 SID into Locator Block, Locator Node, Function, and Argument, and explain why routers use a dedicated prefix block
+  - Identify the IS-IS TLVs and sub-TLVs (RFC 9352) that advertise SRv6 capabilities, Maximum SID Depths, locators, End SIDs, and End.X SIDs
+  - Decode every field of the IPv6 Segment Routing Header (RFC 8754) and trace how Segments Left changes at transit, endpoint, and final nodes
+  - Compare H.Insert, H.Encaps, and H.Encaps.Red headend behaviors, plus PSP, USP, and USD endpoint flavors

@@ -1,0 +1,21 @@
+title: "Network ACLs: stateless and ordered"
+duration: 25
+summary: Add a network ACL to the private subnet written like a security group, watch it drop every reply, and fix it with the ephemeral port range, the rule every stateless filter needs.
+objectives:
+  - Explain how a network ACL differs from a security group - where it sits, rule order, deny rules and no state
+  - Show that a stateless filter drops replies unless a rule allows the client's ephemeral ports
+  - Read nftables counters to find which numbered rule decided a packet
+
+checks:
+  - name: "Task 1: the private subnet's network ACL has rule 100 and a final deny, both ways"
+    node: vrouter
+    via: sh
+    cmd: nft list chain inet vpc nacl_private_in; nft list chain inet vpc nacl_private_out
+    regex: "rule 100[\\s\\S]*rule \\*[\\s\\S]*rule 100[\\s\\S]*rule \\*"
+    hint: Create chains nacl_private_in and nacl_private_out with rule 100 and a final counter drop "rule *", and a base chain nacl (forward hook) that jumps to them.
+  - name: "Task 2: rule 110 sits between rule 100 and rule *, in both directions"
+    node: vrouter
+    via: sh
+    cmd: nft list chain inet vpc nacl_private_in; nft list chain inet vpc nacl_private_out
+    regex: "rule 100[^\\n]*\\n[^\\n]*rule 110[^\\n]*\\n[^\\n]*rule \\*[\\s\\S]*rule 100[^\\n]*\\n[^\\n]*rule 110[^\\n]*\\n[^\\n]*rule \\*"
+    hint: Insert rule 110 (tcp dport 1024-65535 accept) before rule * in both nacl_private_in and nacl_private_out.

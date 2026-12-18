@@ -1,0 +1,28 @@
+title: "Ingress and the Gateway API"
+duration: 25
+summary: Put one HTTP reverse proxy (Traefik) behind a MetalLB address, route two host names to two Services with an Ingress, then split a third host name between them with a Gateway API HTTPRoute; and see how KubeVirt runs a virtual machine inside a pod's network namespace.
+objectives:
+  - Route HTTP requests to Services by host name with an Ingress and an ingress controller
+  - Describe the Gateway API's GatewayClass, Gateway and HTTPRoute roles and split traffic by weight
+  - Describe how KubeVirt runs a virtual machine inside a pod's network namespace with bridge or masquerade binding
+
+checks:
+  - name: "Task 1: client reaches web as shop.example and api as api.example through 198.51.100.11"
+    node: client
+    via: sh
+    cmd: "curl -s -m3 -H 'Host: shop.example' http://198.51.100.11/; curl -s -m3 -H 'Host: api.example' http://198.51.100.11/"
+    regex: "^web-\\S+\\napi-"
+    hint: Apply /opt/pyite/gateway-api.yaml and /opt/pyite/traefik.yaml, create Deployment and Service api, and Ingress site with rules for shop.example and api.example.
+  - name: "Task 2: HTTPRoute canary is accepted and new.example reaches both web and api"
+    node: client
+    via: sh
+    cmd: "for i in $(seq 1 20); do curl -s -m3 -H 'Host: new.example' http://198.51.100.11/; done | cut -d- -f1 | sort -u | tr '\\n' ' '"
+    regex: "^api web $"
+    hint: Create GatewayClass traefik, Gateway gw with an HTTP listener on port 80, and HTTPRoute canary for new.example with web and api as weighted backends.
+
+tests:
+  - name: "client asks for three host names"
+    node: client
+    cmd: |-
+      for h in shop.example api.example new.example new.example; do printf '%s: ' $h; curl -s -m 3 -H "Host: $h" http://198.51.100.11/; done
+    description: Four HTTP requests to the one ingress address; the Host header picks the Service.

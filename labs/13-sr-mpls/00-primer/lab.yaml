@@ -1,0 +1,12 @@
+type: reading
+title: "Segment routing basics"
+level: intermediate
+duration: 15
+tags: [segment-routing, sr-mpls, sid, srgb, prefix-sid, adjacency-sid, ti-lfa, sr-te, sr-policy]
+summary: How segment routing writes a packet's route as a short list of instructions, why that lets the IGP hand out labels without LDP, and how the same idea gives fast reroute and traffic engineering.
+objectives:
+  - Say what a segment is and how a list of segments becomes a label stack
+  - Work out a prefix SID's label from the SRGB and an index
+  - Tell a prefix (node) SID from an adjacency SID
+  - Explain how TI-LFA repairs a failure before the network has reconverged
+  - Describe an SR policy by its headend, color and endpoint, and how BGP routes are steered into it

@@ -1,0 +1,13 @@
+type: reading
+title: "STIGs, SCAP and CIS Benchmarks"
+level: intermediate
+duration: 35
+tags: [compliance, stig, disa, srg, cci, scap, xccdf, oval, openscap, cis-benchmarks, checklists, hardening, ac-7, pam-faillock]
+summary: What a DISA Security Technical Implementation Guide is, and who must follow one; one real rule from the Red Hat Enterprise Linux 9 STIG read field by field, from its Vul ID to its check and fix text; severity categories CAT I, II and III; how a CCI ties the rule back to SP 800-53 and the CSF; recording a verdict and its evidence in a STIG checklist; SRGs; SCAP with XCCDF and OVAL for automated checks; and CIS Benchmarks' Level 1 and Level 2 profiles compared with a STIG.
+objectives:
+  - Say what a STIG is, who must apply one under DoD Instruction 8500.01
+  - Read a STIG rule and name its Vul ID, Rule ID, STIG ID, SRG requirement, CCIs, severity, discussion, check text and fix text
+  - Explain CAT I, II and III in DISA's words, and trace a rule through its CCIs to an SP 800-53 control and a CSF 2.0 subcategory
+  - Assess one rule as an assessor does and record it in a STIG checklist as Open, Not a Finding, Not Applicable or Not Reviewed, with finding details as evidence
+  - Describe what SCAP's XCCDF and OVAL each do in an automated scan, and why some STIG rules stay manual
+  - Compare a STIG with a CIS Benchmark, including CIS's Level 1, Level 2 and STIG profiles

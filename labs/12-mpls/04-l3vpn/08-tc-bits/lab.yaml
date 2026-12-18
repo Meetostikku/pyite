@@ -1,0 +1,22 @@
+title: "MPLS Traffic Class (TC / EXP) bits"
+duration: 15
+summary: Mark the 3-bit MPLS Traffic Class (formerly EXP) field on outgoing MPLS frames using Linux tc act_mpls on pe1, verify the marking in tc counters and captures, and connect it to DiffServ QoS.
+objectives:
+  - Locate the 3-bit Traffic Class (TC / EXP) field in the 32-bit MPLS shim header and explain its role in DiffServ over MPLS
+  - Attach a Linux `tc` `clsact` egress filter with `action mpls modify tc 5` on `pe1:eth1`
+  - Verify live MPLS packet marking with `tc -s filter show` and packet capture on `pe1–p1`
+
+checks:
+  - name: "Task 1: pe1 attaches an egress tc act_mpls filter marking MPLS Traffic Class 5 on eth1"
+    node: pe1
+    via: sh
+    cmd: tc filter show dev eth1 egress
+    regex: "mpls\\s+modify tc 5"
+    hint: Run `tc qdisc replace dev eth1 clsact` and `tc filter replace dev eth1 egress protocol mpls_uc prio 1 matchall action mpls modify tc 5` in pe1's shell.
+
+  - name: "Task 1: pe1 egress act_mpls filter marks live MPLS frames crossing pe1–p1"
+    node: pe1
+    via: sh
+    cmd: ping -c2 -W1 -I 10.255.0.1 10.255.0.3 >/dev/null && tc -s filter show dev eth1 egress
+    regex: "Sent [1-9][0-9]* bytes"
+    hint: Send traffic across the MPLS core (`ping -c2 -I 10.255.0.1 10.255.0.3` on pe1) and check `tc -s filter show dev eth1 egress`.

@@ -1,0 +1,11 @@
+type: reading
+title: "First-hop redundancy, route preference and redistribution"
+level: intermediate
+duration: 25
+tags: [vrrp, fhrp, administrative-distance, route-preference, redistribution, route-tags, rfc9568]
+summary: How VRRPv3 protects host gateways on a LAN, how routers choose between competing routing protocols across vendors, and how mutual redistribution creates routing loops—and how route tags and distance prevent them.
+objectives:
+  - Trace VRRPv3 packet fields, virtual MAC derivation, Master/Backup election, Skew_Time, preemption and uplink tracking
+  - Compare VRRP with EVPN anycast gateways and explain why each fits a different topology
+  - Apply administrative distance and route preference across FRR/Cisco and SR Linux/Junos to avoid asymmetric routing
+  - Explain how two-point mutual redistribution causes persistent routing loops and how route tags and external distance prevent them

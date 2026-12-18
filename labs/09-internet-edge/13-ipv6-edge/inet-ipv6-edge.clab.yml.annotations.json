@@ -1,0 +1,87 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "client",
+      "position": {
+        "x": 60,
+        "y": 200
+      }
+    },
+    {
+      "id": "edge",
+      "position": {
+        "x": 240,
+        "y": 200
+      }
+    },
+    {
+      "id": "up1",
+      "position": {
+        "x": 440,
+        "y": 90
+      }
+    },
+    {
+      "id": "up2",
+      "position": {
+        "x": 440,
+        "y": 310
+      }
+    },
+    {
+      "id": "inet",
+      "position": {
+        "x": 640,
+        "y": 200
+      }
+    },
+    {
+      "id": "far",
+      "position": {
+        "x": 820,
+        "y": 200
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 1000,
+        "y": 90
+      },
+      "script": "sudo labctl check inet-ipv6-edge",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 1000,
+        "y": 150
+      },
+      "script": "sudo labctl solve inet-ipv6-edge",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 1000,
+        "y": 210
+      },
+      "script": "sudo labctl reset inet-ipv6-edge",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

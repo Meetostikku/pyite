@@ -1,0 +1,12 @@
+type: reading
+title: "OSPF basics"
+level: foundation
+duration: 15
+tags: [ospf, link-state, neighbors, lsa, lsdb, spf, areas, dr-bdr]
+summary: How routers that each draw the same map of the network pick their own shortest paths, and the words (neighbors, LSAs, areas, DR) every OSPF lab in this module uses.
+objectives:
+  - Say what problem a link-state routing protocol solves and how it differs from static routes
+  - Explain how two routers become neighbors and why some Hello settings must match
+  - Explain what an LSA is, how flooding builds the same database on every router, and what SPF does with it
+  - Say why large networks are cut into areas and what an Area Border Router does
+  - Say why a shared LAN elects a Designated Router

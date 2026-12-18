@@ -1,0 +1,22 @@
+title: Multi-chassis LAG without a peer link
+duration: 15
+summary: Build an LACP bond on leaf1 and leaf2 that share one LACP system MAC, with no peer link between them, so h1 bundles both uplinks.
+objectives:
+  - Explain how EVPN multihoming eliminates the proprietary MC-LAG peer link
+  - Build Linux LACP bond bond1 with the shared system MAC 00:00:00:00:01:01 on leaf1 and leaf2 and put it in MAC-VRF tenant-a so h1 bundles both uplinks
+
+checks:
+  - name: "Task 1: leaf1 and leaf2 answer LACP as one system 00:00:00:00:01:01 (h1 bond0 has 2 active slaves)"
+    node: h1
+    via: sh
+    cmd: cat /proc/net/bonding/bond0
+    contains: "00:00:00:00:01:01"
+    regex: 'Slave Interface: eth1[\s\S]*MII Status: up[\s\S]*Slave Interface: eth2[\s\S]*MII Status: up'
+    hint: Check `cat /proc/net/bonding/bond0` on h1 and on leaf1 and leaf2; both leaves must use ad_actor_system 00:00:00:00:01:01.
+
+  - name: "Task 1: h1's two links joined one aggregator"
+    node: h1
+    via: sh
+    cmd: cat /proc/net/bonding/bond0
+    regex: 'Slave Interface: eth1[\s\S]*?Aggregator ID: (\d+)[\s\S]*Slave Interface: eth2[\s\S]*?Aggregator ID: \1\b'
+    hint: Compare the partner details for eth1 and eth2 in `cat /proc/net/bonding/bond0` on h1.

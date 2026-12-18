@@ -1,0 +1,1 @@
+set / network-instance default protocols bgp group partner3 afi-safi ipv4-unicast ipv4-unicast prefix-limit-received max-received-routes 10

@@ -1,0 +1,11 @@
+type: reading
+title: "SRv6 L3VPN, BGP Prefix-SID, and service decapsulation"
+level: advanced
+duration: 20
+tags: [srv6, l3vpn, bgp, mp-bgp, prefix-sid, transposition, end-dt4, end-dt6, end-dt46, end-dx4, vrf]
+summary: How SRv6 collapses MPLS L3VPN's two-label stack into a single IPv6 service SID, how MP-BGP advertises service SIDs using Path Attribute 40 and RFC 9252 Transposition, and how End.DT4, End.DT6, End.DT46, and End.DX4 decapsulate packets into customer VRFs.
+objectives:
+  - Compare MPLS L3VPN's two-label data plane against SRv6 L3VPN's single-address Locator + Service Function model
+  - Explain how MP-BGP carries VPNv4 and VPNv6 routes over an IPv6 transport session with BGP Prefix-SID Attribute Type 40 and SRv6 L3 Service TLV Type 5
+  - Trace how RFC 9252 Transposition packs Function bits into the existing VPN NLRI label field to reduce BGP UPDATE churn
+  - Choose among End.DT4, End.DT6, End.DT46, and End.DX4 based on address family, scaling, and next-hop requirements

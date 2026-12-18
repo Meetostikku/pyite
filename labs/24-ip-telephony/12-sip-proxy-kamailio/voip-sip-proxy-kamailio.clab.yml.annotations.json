@@ -1,0 +1,80 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "alice",
+      "position": {
+        "x": 80,
+        "y": 120
+      }
+    },
+    {
+      "id": "bob",
+      "position": {
+        "x": 80,
+        "y": 320
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 320,
+        "y": 220
+      }
+    },
+    {
+      "id": "proxy",
+      "position": {
+        "x": 560,
+        "y": 120
+      }
+    },
+    {
+      "id": "pbx",
+      "position": {
+        "x": 560,
+        "y": 320
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 740,
+        "y": 120
+      },
+      "script": "sudo labctl check voip-sip-proxy-kamailio",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 740,
+        "y": 180
+      },
+      "script": "sudo labctl solve voip-sip-proxy-kamailio",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 740,
+        "y": 240
+      },
+      "script": "sudo labctl reset voip-sip-proxy-kamailio",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

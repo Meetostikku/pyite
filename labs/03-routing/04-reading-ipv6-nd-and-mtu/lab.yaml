@@ -1,0 +1,11 @@
+type: reading
+title: "IPv6 addressing, neighbor discovery and path MTU"
+level: foundation
+duration: 25
+tags: [ipv6, link-local, neighbor-discovery, slaac, dad, extension-headers, fragmentation, pmtud, icmpv6]
+summary: How IPv6 interfaces build link-local and global addresses without ARP or broadcast, how Neighbor Discovery and SLAAC work step by step, why IPv6 routers never fragment, and how PMTUD breaks when firewalls drop ICMPv6.
+objectives:
+  - Compress and expand IPv6 addresses and explain link-local, global unicast and solicited-node multicast scopes
+  - Trace Neighbor Solicitation, Neighbor Advertisement, Router Solicitation and Router Advertisement messages, plus NUD and DAD
+  - Compare SLAAC with stateful and stateless DHCPv6 using the RA A, M and O flags
+  - Follow the IPv6 40-byte base header and extension header chain, source-only fragmentation, PMTUD and RFC 4890 error filtering

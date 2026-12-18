@@ -1,0 +1,3 @@
+set / network-instance default protocols bgp group provider multihop admin-state enable
+set / network-instance default protocols bgp group provider multihop maximum-hops 255
+set / network-instance default protocols bgp neighbor 10.0.1.0 transport local-address 10.0.1.1

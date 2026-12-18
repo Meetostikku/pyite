@@ -1,0 +1,40 @@
+#!/bin/bash
+# nf-srv6 - make this host an SRv6 source and endpoint (Linux seg6 / seg6local).
+#   nf-srv6 encap  <prefix> <sid1,sid2,...> [dev]   steer <prefix> into an SRv6 policy (H.Encaps, outer IPv6+SRH)
+#   nf-srv6 inline <prefix6> <sid1,...> [dev]       insert an SRH into native IPv6 traffic (H.Insert)
+#   nf-srv6 end    <sid> dt4|dt6|dt46 [dev]         local decap SID -> lookup in main table (End.DT4/6/46)
+#   nf-srv6 dx4    <sid> <ipv4-nexthop> [dev]       local decap SID -> cross-connect to an IPv4 next hop
+#   nf-srv6 del    <prefix-or-sid>                  remove a policy or SID
+#   nf-srv6 show                                    show policies and SIDs on this host
+#   nf-srv6 ping   <dst6> <sid1,...>                one ICMPv6 echo with an explicit SRH (scapy), no state
+set -eu
+cmd=${1:-help}
+dev=eth1
+fam() { [[ $1 == *:* ]] && echo -6 || echo -4; }
+case "$cmd" in
+  encap)  ip $(fam "$2") route replace "$2" encap seg6 mode encap segs "$3" dev "${4:-$dev}"
+          echo "policy: $2 -> SID list [$3]" ;;
+  inline) ip -6 route replace "$2" encap seg6 mode inline segs "$3" dev "${4:-$dev}"
+          echo "policy (inline SRH): $2 -> [$3]" ;;
+  end)    case "${3:-dt46}" in dt4) a="End.DT4 vrftable 254";; dt6) a="End.DT6 table 254";; *) a="End.DT46 vrftable 254";; esac
+          ip -6 route replace "$2/128" encap seg6local action $a dev "${4:-$dev}"
+          echo "SID $2 -> ${a%% *}" ;;
+  dx4)    ip -6 route replace "$2/128" encap seg6local action End.DX4 nh4 "$3" dev "${4:-$dev}"
+          echo "SID $2 -> End.DX4 via $3" ;;
+  del)    ip -6 route del "$2" 2>/dev/null || ip route del "$2" ;;
+  show)   echo "# SRv6 policies (seg6 encap)"; { ip route; ip -6 route; } | grep -E "encap seg6 " || echo "  none"
+          echo; echo "# local SIDs (seg6local)"; ip -6 route | grep seg6local || echo "  none" ;;
+  ping)   python3 - "$2" "$3" <<'PY'
+import sys
+from scapy.all import IPv6, IPv6ExtHdrSegmentRouting, ICMPv6EchoRequest, sr1, conf
+conf.verb = 0
+dst, sids = sys.argv[1], sys.argv[2].split(",")
+segs = list(reversed(sids + [dst]))   # SRH segment list is stored last-hop-first
+pkt = IPv6(dst=sids[0]) / IPv6ExtHdrSegmentRouting(addresses=segs, segleft=len(segs) - 1) / ICMPv6EchoRequest()
+print(f"sending ICMPv6 echo to {dst} via {' -> '.join(sids)}")
+r = sr1(pkt, timeout=2)
+print(f"reply from {r[IPv6].src}" if r else "no reply")
+PY
+  ;;
+  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' ;;
+esac

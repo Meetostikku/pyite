@@ -1,0 +1,27 @@
+# Shared libraries and the dynamic linker: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: pkg-libraries
+prefix: nf
+topology:
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+  nodes:
+    srv1:
+      group: host
+      image: pyite/linux:latest
+      labels:
+        graph-level: 1
+        pyite-label: srv1 · the server you administer
+      binds:
+      - configs/srv1.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+  links: []

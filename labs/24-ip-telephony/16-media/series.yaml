@@ -1,0 +1,38 @@
+title: "SDP offer and answer: codecs and DTMF"
+level: intermediate
+tags: [voip, sip, sdp, offer-answer, codec, g711, pcma, pcmu, g722, transcoding, 488, dtmf, rfc4733, telephone-event, sip-info, asterisk, pjsua]
+summary: Two phones and an Asterisk PBX that don't agree. Read a call refused with 488 Not Acceptable Here, fix it by transcoding and by matching codecs, then send keypad digits to a menu three ways and see which survive.
+
+ipam:
+  - prefix: 10.0.10.0/24
+    use: lan
+    description: servers (the PBX)
+    hosts:
+      - {ip: 10.0.10.1, node: r1, iface: eth1}
+      - {ip: 10.0.10.10, node: pbx, iface: eth1}
+  - prefix: 10.0.1.0/24
+    use: lan
+    description: alice's LAN
+    hosts:
+      - {ip: 10.0.1.1, node: r1, iface: eth2}
+      - {ip: 10.0.1.11, node: alice, iface: eth1}
+  - prefix: 10.0.2.0/24
+    use: lan
+    description: bob's LAN
+    hosts:
+      - {ip: 10.0.2.1, node: r1, iface: eth3}
+      - {ip: 10.0.2.12, node: bob, iface: eth1}
+
+tests:
+  - name: "Who is registered?"
+    node: pbx
+    cmd: asterisk -rx "pjsip show contacts"
+    description: The PBX's registered phones, one Contact per number.
+  - name: "alice calls bob for 5 seconds"
+    node: alice
+    cmd: sh -c 'phone call 1002; sleep 5; phone hangup'
+    description: A whole call from alice to bob, INVITE to BYE (or to the refusal).
+  - name: "The PBX's log"
+    node: pbx
+    cmd: tail -n 15 /var/log/asterisk/messages
+    description: The last lines of Asterisk's log, one per dial-plan step.

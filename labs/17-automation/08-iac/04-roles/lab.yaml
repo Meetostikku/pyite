@@ -1,0 +1,31 @@
+title: "Roles and a source of truth for the fabric"
+duration: 30
+summary: Move the per-router variables into one fabric.yml that lists each link once, package the logic as an Ansible role, prove the refactor changes nothing, then add an OSPF underlay to every router with one data change.
+objectives:
+  - Describe a whole fabric as data, with each link written once
+  - Package tasks, handlers, templates and defaults as a role
+  - Show that a refactor is safe because the playbook reports no change
+  - Roll out OSPF to every router from the source of truth
+checks:
+  - name: "Task 1: the frr role renders the fabric with no change to any router"
+    node: controller
+    cmd: cd /root/iac/ansible && test -f roles/frr/tasks/main.yml && grep -q 'fabric.links' roles/frr/templates/frr.conf.j2 && ansible-playbook site.yml | grep -cE 'changed=0 '
+    regex: '^3$'
+    hint: "Create /root/iac/fabric.yml and the roles/frr folders, then make site.yml load ../fabric.yml and apply the role. If a router shows changed, diff its rendered file with --check --diff."
+  - name: "Task 2: r1 has two Full OSPF neighbors"
+    node: r1
+    cmd: show ip ospf neighbor json
+    jq: '[.neighbors[][] | select(.converged == "Full")] | length'
+    equals: "2"
+    hint: "Add ospf: {area: 0.0.0.0} to fabric.yml and the OSPF lines to the role's template, then run site.yml."
+  - name: "Task 2: r1 learns r3's loopback from OSPF"
+    node: r1
+    cmd: show ip route 10.255.0.3/32 json
+    jq: '.["10.255.0.3/32"][0].protocol'
+    equals: "ospf"
+    hint: "Is lo in area 0 on every router (ip ospf area), so its /32 is advertised?"
+tests:
+  - name: "OSPF neighbors on r1"
+    node: r1
+    cmd: show ip ospf neighbor
+    description: r1's OSPF neighbors on its two fabric links.

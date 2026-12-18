@@ -1,0 +1,43 @@
+title: "Trunk failover: when a carrier says no, or nothing"
+duration: 30
+summary: Send UK calls to carrier-a first and to carrier-b when carrier-a refuses them. Measure which DIALSTATUS each failure gives, see a silent carrier hold a call for 30 seconds, and let SIP OPTIONS tell the PBX a trunk is down before anyone calls.
+objectives:
+  - Fall back to a second trunk in the dial plan, by DIALSTATUS
+  - Tell apart the DIALSTATUS a refusing carrier (503), an unknown number (404) and a silent carrier give
+  - Explain why a silent carrier costs a caller the whole Dial timeout, and why NOANSWER is a poor reason to fail over
+  - Monitor a trunk with qualify_frequency (SIP OPTIONS) so a dead trunk fails at once
+
+checks:
+  - name: "Task 1: with carrier-a's one channel in use, a second UK call goes out through carrier-b"
+    node: pbx
+    via: sh
+    cmd: 'asterisk -rx "channel originate Local/02079460123@office application Wait 5" >/dev/null; sleep 1; asterisk -rx "channel originate Local/02079460124@office application Wait 5" >/dev/null; sleep 2; asterisk -rx "core show channels concise" | grep -q "^PJSIP/carrier-b-[^!]*!.*!Up!" && echo "second call went out through carrier-b" || echo "no call through carrier-b"; asterisk -rx "channel request hangup all" >/dev/null'
+    contains: second call went out through carrier-b
+    hint: "Run the Two UK calls at once test, then look at the DIALSTATUS lines in the PBX's log (`grep DIALSTATUS /var/log/asterisk/messages | tail -n 3`)."
+  - name: "Task 2: you wrote the DIALSTATUS the PBX logged while carrier-a was silent"
+    node: pbx
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/silent-dialstatus 2>/dev/null)" = NOANSWER ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run carrier-a goes silent for 60 seconds, call 020 7946 0123 from alice within that minute, wait for the call to end, then: grep DIALSTATUS /var/log/asterisk/messages | tail -n 2."
+  - name: "Task 3: the PBX checks both carriers with OPTIONS, and both answer"
+    node: pbx
+    via: sh
+    cmd: asterisk -rx "pjsip show contacts" 2>/dev/null
+    regex: 'carrier-a/sip:198\.51\.100\.10:5060\s+\S+\s+Avail[\s\S]*carrier-b/sip:203\.0\.113\.10:5060\s+\S+\s+Avail'
+    wait: 20
+    hint: "`asterisk -rx \"pjsip show contacts\"` on the pbx: a trunk nobody checks shows NonQual. Its aor section needs a qualify_frequency."
+
+tests:
+  - name: "Two UK calls at once"
+    node: pbx
+    cmd: sh -c 'asterisk -rx "channel originate Local/02079460123@office application Wait 6"; sleep 1; asterisk -rx "channel originate Local/02079460124@office application Wait 6"; sleep 2; asterisk -rx "core show channels concise"; sleep 4; grep DIALSTATUS /var/log/asterisk/messages | tail -n 3'
+    description: The PBX places two calls to London numbers a second apart, as if two phones dialled; carrier-a sells the office one channel.
+  - name: "carrier-a goes silent for 60 seconds"
+    node: carrier-a
+    cmd: sh -c 'nft add table inet outage; nft add chain inet outage in "{ type filter hook input priority 0; }"; nft add rule inet outage in udp dport 5060 drop; echo "carrier-a drops all SIP for 60 s"; sleep 60; nft delete table inet outage; echo "carrier-a answers again"'
+    description: carrier-a drops every SIP packet that reaches it for one minute, like a carrier whose edge has hung.
+  - name: "alice calls 020 7946 0123 and waits up to 35 seconds"
+    node: alice
+    cmd: sh -c 'start=$(date +%s); phone call 02079460123; while [ $(( $(date +%s) - start )) -lt 35 ]; do phone status | grep -q CONFIRMED && { echo "answered after about $(( $(date +%s) - start )) s"; break; }; done; phone hangup'
+    description: A national call that reports how long it took to be answered (if it was).

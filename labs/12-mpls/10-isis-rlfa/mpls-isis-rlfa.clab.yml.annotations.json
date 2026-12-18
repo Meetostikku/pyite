@@ -1,0 +1,114 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "h1",
+      "position": {
+        "x": 60,
+        "y": 150
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 200,
+        "y": 150
+      }
+    },
+    {
+      "id": "r2",
+      "position": {
+        "x": 400,
+        "y": 150
+      }
+    },
+    {
+      "id": "h2",
+      "position": {
+        "x": 540,
+        "y": 150
+      }
+    },
+    {
+      "id": "r3",
+      "position": {
+        "x": 540,
+        "y": 300
+      }
+    },
+    {
+      "id": "r4",
+      "position": {
+        "x": 470,
+        "y": 420
+      }
+    },
+    {
+      "id": "r5",
+      "position": {
+        "x": 300,
+        "y": 420
+      }
+    },
+    {
+      "id": "r6",
+      "position": {
+        "x": 130,
+        "y": 300
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 720,
+        "y": 150
+      },
+      "script": "sudo labctl check mpls-isis-rlfa",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 720,
+        "y": 210
+      },
+      "script": "sudo labctl solve mpls-isis-rlfa",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 720,
+        "y": 270
+      },
+      "script": "sudo labctl reset mpls-isis-rlfa",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 720,
+        "y": 330
+      },
+      "script": "sudo labctl next mpls-isis-rlfa",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+title: "VRF segmentation: a routing table per zone"
+duration: 25
+summary: Move the camera VLAN into a VRF of its own so it has no route to anything, find the kernel fall-through that would quietly undo that, then leak back only the two routes the cameras and staff need.
+objectives:
+  - Explain how a VRF segments by routing, and how that differs from filtering
+  - Put an interface into a Linux VRF and read the VRF's own routing table
+  - Close the fall-through from a VRF table to the main table with an unreachable default
+  - Leak single routes between VRFs with FRR static routes (nexthop-vrf), and keep the firewall's zone keys right
+
+checks:
+  - name: "Task 1: eth1.30 is in VRF iot (table 30), which ends in an unreachable default"
+    node: r1
+    via: sh
+    cmd: "ip -j link show master iot | jq -r '.[].ifname'; ip route show vrf iot"
+    regex: "eth1\\.30[\\s\\S]*unreachable default"
+    hint: Run ip -br link show type vrf and ip route show vrf iot on r1.
+  - name: "Task 2: cam1 gets DNS from srv1 but no route to srv2"
+    node: cam1
+    cmd: "echo q | socat -T2 - UDP:192.168.20.10:53; ping -c 1 -W 1 192.168.20.11"
+    regex: "srv1 udp/53[\\s\\S]*Unreachable"
+    hint: Run ip route show vrf iot on r1. Is 192.168.20.10/32 there? And does the zones map still match the cameras' traffic (nft list map inet seg zones)?
+  - name: "Task 2: r1's main table reaches the cameras through VRF iot, with a static leak"
+    node: r1
+    cmd: show ip route 192.168.30.0/24 json
+    jq: '[.["192.168.30.0/24"][] | select(.protocol == "static" and .selected == true) | .nexthops[] | select(.vrf == "iot")] | length > 0'
+    equals: "true"
+    hint: The main table needs a route to 192.168.30.0/24 that points into VRF iot, and table 30 one back to 192.168.10.0/24. show ip route and show ip route vrf iot on r1.
+  - name: "Baseline: pc1 opens cam1's web page"
+    baseline: true
+    node: pc1
+    cmd: curl -s -m 3 http://192.168.30.10/
+    contains: "hello from cam1"
+    hint: After Task 1 this fails until Task 2 leaks the routes back. Run ip route get 192.168.30.10 on r1.

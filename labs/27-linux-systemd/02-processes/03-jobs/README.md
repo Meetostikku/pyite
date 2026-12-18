@@ -1,0 +1,415 @@
+# The shell's jobs: background, foreground and hangups
+
+## Before you start
+
+- `systemd-processes-ps-signals`: process states (`T` stopped), `SIGHUP`, `SIGSTOP`, `SIGCONT`, `SigIgn` in `/proc/PID/status`.
+
+## Scenario
+
+Three chores are waiting on `srv1`:
+
+- `pack-logs` archives the logs but takes half a minute, and you'd like your prompt back while it works.
+- `mirror-sync` must keep copying the shared folder after you log out tonight.
+- `watch-uploads` should run for good, whoever is logged in.
+
+In this lab you learn what the shell does with the programs you start, and what happens to them when your terminal goes away. Then you try three ways to keep a program alive after you leave.
+
+| Node | Platform | Role | Addresses |
+|---|---|---|---|
+| `srv1` | Linux (Debian 13, systemd) | the office server you administer | `eth1` `192.168.1.10/24` |
+| `ws1` | Linux (Debian 13, systemd) | a workstation on the same local area network (LAN) | `eth1` `192.168.1.20/24` |
+
+Use one terminal on `srv1` for the whole lab: jobs belong to the shell that started them, so a second terminal can't see the first one's jobs.
+
+> **What's real here.** `srv1` is a container with its own systemd as process 1, and the shell, the jobs, the signals and systemd's services are all real. Two things are stand-ins. The three chores are short bash scripts the lab wrote into `/usr/local/bin` (`cat` shows each one). And you won't close a real terminal or drop a network connection. In Part 2 you start a throwaway shell and send it the hangup signal yourself, which is what the kernel would send it if its terminal closed.
+
+## Concepts for this lab
+
+### Foreground, background and jobs
+
+When you type a command, bash starts it and waits. The command is in the **foreground**: it owns the terminal's keyboard, and you get no prompt until it ends. Put `&` at the end and bash starts it without waiting. It runs in the **background**, and the prompt comes straight back.
+
+Each command line bash runs this way is a **job**, numbered from 1 for this shell:
+
+- `jobs` lists them, and `jobs -l` adds each one's process identifier (PID);
+- `%1` names job 1 wherever a PID would go, as in `kill %1`.
+
+The numbers are private to one shell: another terminal has its own job 1.
+
+### Suspending and resuming
+
+Ctrl+Z doesn't end a foreground program. The terminal sends it `SIGTSTP`, "stop from the terminal", and it freezes in state `T`, just as `exporter` did with `SIGSTOP` in lab 1. bash then gives you the prompt. From there:
+
+| Command | Does | Signal |
+|---|---|---|
+| `bg %1` | resume job 1 in the background | `SIGCONT` |
+| `fg %1` | resume it in the foreground, owning the terminal again | `SIGCONT` |
+| `kill %1` | end it | `SIGTERM` |
+
+Without a number, `bg` and `fg` take the **current job**, marked `+` in `jobs`: the last one stopped or started. The one before it is marked `-`. This is bash's job control (Bash Reference Manual, "Job Control").
+
+### What a hangup does
+
+A terminal is the original "line", as in a phone line. When it closes, the kernel sends `SIGHUP`, "hangup", to the shell that owns it. It closes when you shut the window, when the network drops your secure shell session, or when you log out.
+
+bash's manual says what follows: before exiting, an interactive shell resends `SIGHUP` to all its jobs, running or stopped. Their default action for `SIGHUP` is to end. So everything you left in the background dies with the terminal. That is why "I started it with & and it was gone in the morning" is such a common story.
+
+There are three ways around it, each acting at a different point:
+
+| Way | What it changes | After the hangup |
+|---|---|---|
+| `nohup command &` | the program ignores `SIGHUP` from its first instruction | bash sends `SIGHUP`, and the program throws it away |
+| `disown %1` (or `disown -h %1`) | bash removes the job from its list (or marks it) | bash never sends it `SIGHUP` |
+| `systemd-run command` | systemd starts it, outside your shell and terminal altogether | nothing reaches it; systemd looks after it |
+
+`nohup` also points standard output at a file, `nohup.out`, if it would have gone to the terminal, since a closed terminal can't take output (nohup(1)). This lab tries `nohup` (Part 2) and `systemd-run` (Part 3).
+
+## Part 1 — Ctrl+Z, bg and fg
+
+### The idea
+
+You started `pack-logs` and it will take 30 seconds. You don't want to end it, and you don't want to wait. Suspend it, send it to the background, keep working, and bring it back when you want to watch.
+
+```show
+title: "One job: foreground, stopped, background, foreground"
+text: "Step through the signals bash and the terminal send to pack-logs."
+simplifies: "The terminal driver and bash's process groups are drawn as one terminal node; only pack-logs's own process is shown."
+stage:
+  nodes:
+    term: {at: [60, 130], icon: "⌨", label: "terminal and bash"}
+    job: {at: [330, 130], icon: "⚙", label: "pack-logs, job 1"}
+  links:
+    - term-job
+start:
+  ports:
+    job:term: {text: "foreground · R", tone: info}
+simulate:
+  - caption: "pack-logs runs in the foreground: it owns the keyboard and bash waits for it."
+  - caption: "Ctrl+Z makes the terminal send SIGTSTP. pack-logs stops (state T), and bash prints Stopped and gives you the prompt."
+    send: [{from: term, to: job, label: "SIGTSTP", color: "#c92a2a"}]
+    ports: {job:term: {text: "stopped · T", tone: warn}}
+  - caption: "bg sends SIGCONT. pack-logs runs again, but in the background: the prompt stays yours, and its progress lines appear between your commands."
+    send: [{from: term, to: job, label: "SIGCONT", color: "#2b8a3e"}]
+    ports: {job:term: {text: "background · S", tone: ok}}
+  - caption: "fg makes it the foreground job again, and bash waits for it. The result: pack-logs finishes as if you had never interrupted it, and the archive is written."
+    send: [{from: term, to: job, label: "fg (SIGCONT)", color: "#1c7ed6"}]
+    ports: {job:term: {text: "foreground · S", tone: info}}
+```
+
+**Predict.** While `pack-logs` is stopped with Ctrl+Z, does it keep making progress?
+
+**Task 1.** Run `pack-logs` and let it finish its archive, but don't sit and wait for it. Start it in the foreground, then press **Ctrl+Z** after the first progress line:
+
+```bash on:srv1
+pack-logs
+```
+
+Then, at the prompt:
+
+```bash on:srv1
+jobs -l
+ps -o pid,stat,cmd -C pack-logs
+bg
+jobs
+```
+
+- `jobs -l` lists your jobs with their PIDs.
+- `ps -o pid,stat,cmd -C pack-logs` shows the state letter of the process itself.
+- `bg` resumes the current job in the background.
+- `jobs` shows its new status.
+
+Its progress lines keep appearing while you type. Before it finishes, bring it back with `fg` and let it end:
+
+```bash on:srv1
+fg
+ls -l /var/backups/logs.tar.gz
+```
+
+`ls -l` shows the archive's size and time, proof that the job ran to the end.
+
+### What happened
+
+```text
+[1]+  Stopped                 pack-logs
+[1]+   402 Stopped                 pack-logs
+    PID STAT CMD
+    402 T    /bin/bash /usr/local/bin/pack-logs
+[1]+ pack-logs &
+[1]+  Running                 pack-logs &
+```
+
+Line by line:
+
+1. bash's message after Ctrl+Z: job `[1]`, the current job (`+`), is `Stopped`.
+2. `jobs -l`: the same job, now with its PID, 402.
+3. `ps`: PID 402 is in state `T`, the same frozen state as `exporter` in lab 1.
+4. `bg`: bash echoes the job with a `&`, showing it now runs as if you had typed it with one.
+5. `jobs`: the job is `Running` in the background.
+
+While it was stopped, its progress paused: a stopped process runs no code, so no new progress line can appear until it continues. After `bg` it ran again, in state `S` between its progress lines. `fg` handed it the keyboard, and the archive appeared when it ended.
+
+One snag of background jobs: they still write to your terminal, which is why the progress lines interleave with what you type. Redirect output (`> file`) for anything chatty.
+
+```quiz
+question: "You press Ctrl+Z on a running pack-logs, then close the terminal without bg. What happens to pack-logs?"
+choices:
+  - text: "It ends: bash resends SIGHUP to its jobs, stopped ones too, and the job takes the default action"
+    correct: true
+    why: "Stopped jobs get the hangup like running ones; the shell also sends SIGCONT so a stopped job can act on it."
+  - text: "It stays stopped forever, waiting for fg"
+    why: "The shell that could resume it is gone, and it gets the hangup anyway."
+  - text: "It finishes in the background on its own"
+    why: "A stopped job never runs until something sends SIGCONT."
+```
+
+## Part 2 — Surviving the hangup: nohup
+
+### The idea
+
+`mirror-sync` must keep running after you log out. First watch a hangup kill a plain background job, in a throwaway shell, so you see the problem before fixing it.
+
+The test:
+
+1. `bash` starts a second shell inside your first, the throwaway one.
+2. In it, start two long sleeps in the background: `sleep 1001` plainly, and `sleep 1002` under `nohup`.
+3. `kill -HUP $$` sends that inner shell a hangup, as a closing terminal would. `$$` is the shell's own PID. The inner shell exits, and you are back in the outer shell.
+4. Then look at the two sleeps and their parent process identifier (PPID).
+
+```bash on:srv1
+bash
+sleep 1001 &
+nohup sleep 1002 &
+sleep 1
+kill -HUP $$
+```
+
+```bash on:srv1
+ps -o pid,ppid,stat,cmd -C sleep | grep -E 'PID|100[12]'
+```
+
+`ps -C sleep` lists every `sleep` on the server; `grep` keeps the header and the lines with 1001 or 1002.
+
+```text
+nohup: ignoring input and appending output to 'nohup.out'
+Hangup
+    PID    PPID STAT CMD
+    506       1 S    sleep 1002
+```
+
+Read it top to bottom:
+
+- `nohup` said it would put the program's output into `nohup.out`, because its output would have gone to the terminal.
+- `Hangup` is the outer shell reporting how the inner shell ended: by `SIGHUP`.
+- Only `sleep 1002` is left, and its parent is now PID 1. `sleep 1001` is gone.
+
+```show
+title: "A hangup reaches the shell, then its jobs"
+text: "Step through the inner shell's hangup and what each of its two jobs does with it."
+simplifies: "The hangup is drawn as coming from outside; in this lab you send it with kill -HUP $$, and in real life it comes when the terminal closes."
+stage:
+  nodes:
+    hup: {at: [40, 130], icon: "☎", label: "hangup"}
+    shell: {at: [220, 130], icon: "⌨", label: "inner bash"}
+    plain: {at: [430, 50], icon: "⚙", label: "sleep 1001"}
+    nohup: {at: [430, 220], icon: "⚙", label: "nohup sleep 1002"}
+    init: {at: [620, 220], icon: "①", label: "systemd (PID 1)"}
+  links:
+    - hup-shell
+    - shell-plain
+    - shell-nohup
+    - {nohup-init: parent}
+start:
+  links: {nohup:init: down}
+  ports:
+    nohup:shell: {text: "SIGHUP ignored", tone: ok}
+simulate:
+  - caption: "The inner shell gets SIGHUP, as it would when its terminal closes."
+    send: [{from: hup, to: shell, label: "SIGHUP", color: "#c92a2a"}]
+  - caption: "Before exiting, bash resends SIGHUP to every job. sleep 1001 takes the default action and ends."
+    send: [{from: shell, to: plain, label: "SIGHUP", color: "#c92a2a"}]
+    ports: {plain:shell: {text: "ended", tone: bad}}
+  - caption: "nohup set SIGHUP to ignored before starting sleep 1002, so that signal is thrown away."
+    send: [{from: shell, to: nohup, label: "SIGHUP", color: "#c92a2a", drop: "ignored"}]
+  - caption: "The inner shell exits. Its surviving child has no parent now, so the kernel makes process 1 its parent. The result: ps shows sleep 1002 with PPID 1, and no sleep 1001."
+    links: {nohup:shell: down, nohup:init: up}
+    ports: {nohup:init: {text: "PPID 1", tone: info}}
+```
+
+**Predict.** How could you tell, without waiting for a hangup, that a running program will survive one?
+
+**Task 2.** Start `mirror-sync` so that it survives a hangup, with its output in `/root/mirror-sync.log`, and prove it from `/proc`:
+
+```bash on:srv1
+cd /root
+nohup mirror-sync > /root/mirror-sync.log 2>&1 &
+sleep 1
+grep SigIgn /proc/$(pgrep -x mirror-sync)/status
+```
+
+| Part | Meaning |
+|---|---|
+| `nohup mirror-sync` | start `mirror-sync` with `SIGHUP` ignored |
+| `> /root/mirror-sync.log 2>&1` | its normal and error output go to that file, not the terminal |
+| `&` | in the background |
+| `grep SigIgn /proc/PID/status` | the mask of signals the process ignores, as in lab 1 |
+
+### What happened
+
+```text
+SigIgn:	0000000000000005
+```
+
+Read the mask as in lab 1: 0x5 is 0x4 + 0x1, so bits 2 and 0 are on. That is signal 3, `SIGQUIT`, and signal 1, `SIGHUP`. Bit 0 is the proof: whatever sends `SIGHUP` later, the kernel throws it away, so `mirror-sync` will outlive this terminal.
+
+A program inherits ignored signals across `exec` (signal(7)), and that is all `nohup` relies on. It sets `SIGHUP` to ignored, then replaces itself with your command. Because you redirected output yourself, `nohup` had nothing to say about `nohup.out` this time.
+
+This explains the throwaway shell's test too. `sleep 1001` had no such bit, so the hangup ended it. The `nohup` one ignored it, lived on, and was adopted by PID 1 like every orphan.
+
+```quiz
+question: "SigIgn for a process reads 0000000000000004. Will it survive its terminal closing?"
+choices:
+  - text: "Not by itself: bit 0 (SIGHUP) is clear, so SIGHUP's default action, ending, still applies"
+    correct: true
+    why: "0x4 is only bit 2, SIGQUIT. Unless it catches SIGHUP or the shell never sends it (disown), it will end."
+  - text: "Yes, because any ignored signal protects it"
+    why: "Each bit stands for one signal; only bit 0 is SIGHUP."
+  - text: "Yes, because it runs in the background"
+    why: "bash sends SIGHUP to background jobs too."
+```
+
+## Part 3 — Hand it to systemd: systemd-run
+
+### The idea
+
+`nohup` keeps a program alive, but nobody looks after it. If it crashes, it stays dead. Its output goes to a file someone has to remember. And only `ps` knows it exists.
+
+For a program that should simply run on the server, the better owner is the one that owns everything else: systemd. `systemd-run` asks systemd to start a command as a temporary unit, a **transient** service, outside your shell entirely (systemd-run(1)). A **unit** is systemd's name for one thing it manages, such as a service; the primer and series `systemd-units` cover units in depth.
+
+```show
+title: "nohup against systemd-run: who owns the program"
+text: "Step through where each way puts the program, and what knows about it."
+simplifies: "Only the parent links, the request and the output path are drawn; systemd also places each service in its own control group, which series systemd-units covers."
+stage:
+  nodes:
+    shell: {at: [60, 60], icon: "⌨", label: "your shell"}
+    systemd: {at: [60, 220], icon: "①", label: "systemd (PID 1)"}
+    mirror: {at: [320, 60], icon: "⚙", label: "mirror-sync"}
+    watch: {at: [320, 220], icon: "⚙", label: "watch-uploads.service"}
+    journal: {at: [560, 220], icon: "📜", label: "journal"}
+  links:
+    - {shell-mirror: parent}
+    - {shell-systemd: request}
+    - {systemd-watch: parent}
+    - {watch-journal: output}
+    - {systemd-mirror: parent}
+start:
+  links: {mirror:systemd: down}
+simulate:
+  - caption: "nohup mirror-sync & is your shell's child, ignoring SIGHUP. It belongs to this shell, and its output goes to a file."
+    send: [{from: shell, to: mirror, label: "fork + exec"}]
+    ports: {mirror:shell: {text: "job of this shell", tone: warn}}
+  - caption: "When the shell goes, process 1 adopts mirror-sync, but only as an orphan: no unit, no name for systemd to manage, no restart."
+    links: {mirror:shell: down, mirror:systemd: up}
+    ports: {mirror:shell: null, mirror:systemd: {text: "orphan · PPID 1", tone: warn}}
+  - caption: "systemd-run sends a request to systemd. systemd itself starts watch-uploads as a service: your shell is not its parent at all."
+    send: [{from: shell, to: systemd, label: "systemd-run"}, {from: systemd, to: watch, label: "start unit", color: "#2b8a3e", at: 0.7}]
+    ports: {watch:systemd: {text: "unit · PPID 1", tone: ok}}
+  - caption: "systemd sends the service's output to the journal. The result: watch-uploads has a name, and systemctl can report, stop and restart it by that name."
+    send: [{from: watch, to: journal, label: "output", color: "#1c7ed6"}]
+```
+
+**Predict.** After `systemd-run`, what will `pgrep -x watch-uploads` and `jobs` each show?
+
+**Task 3.** Have systemd run `watch-uploads` as the service `watch-uploads.service`, then give it something to notice:
+
+```bash on:srv1
+systemd-run --unit=watch-uploads /usr/local/bin/watch-uploads
+jobs
+systemctl status watch-uploads --no-pager
+touch /srv/uploads/scan1.pdf
+```
+
+| Part | Meaning |
+|---|---|
+| `systemd-run --unit=watch-uploads` | ask systemd to run the command as a service named `watch-uploads.service` |
+| `jobs` | check whether your shell counts it as one of its jobs |
+| `systemctl status watch-uploads --no-pager` | the service's state, printed straight to the screen instead of a pager |
+| `touch /srv/uploads/scan1.pdf` | create an empty file for `watch-uploads` to find |
+
+`watch-uploads` looks for new files every 15 seconds. About 15 seconds later, read what it said (`journalctl -u` shows one unit's log lines):
+
+```bash on:srv1
+journalctl -u watch-uploads --no-pager | tail -3
+```
+
+### What happened
+
+```text
+Running as unit: watch-uploads.service; invocation ID: cd0a718294b04dc3b7f813995dd42187
+● watch-uploads.service - [systemd-run] /usr/local/bin/watch-uploads
+     Loaded: loaded (/run/systemd/transient/watch-uploads.service; transient)
+  Transient: yes
+     Active: active (running) since Tue 2026-12-15 16:35:53 UTC; 1s ago
+   Main PID: 541 (watch-uploads)
+     CGroup: /system.slice/watch-uploads.service
+             ├─541 /bin/bash /usr/local/bin/watch-uploads
+             └─547 sleep 15
+Dec 15 16:36:08 srv1 watch-uploads[581]: watch-uploads: new file scan1.pdf
+```
+
+`systemd-run` answered with the unit's name. `jobs` printed nothing: the program isn't one of your shell's jobs, so no hangup of yours can reach it. `pgrep -x watch-uploads` would find it, though: it is the `Main PID` in the status.
+
+The status, field by field:
+
+- `Loaded`: systemd wrote a unit file for it under `/run/systemd/transient`, which lasts until the next boot. It is not enabled to start at boot; that needs a unit file of your own (series `systemd-units`).
+- `Transient: yes`: a temporary unit, made by `systemd-run`.
+- `Active`: running, since one second before you looked.
+- `Main PID`: the program's own process.
+- `CGroup`: the processes that belong to the service, here the script and the `sleep 15` it is waiting in. A **control group** (cgroup) is how systemd keeps track of every process a service starts.
+
+The last line is from the journal, 15 seconds after the start: the service noticed `scan1.pdf`.
+
+`systemctl stop watch-uploads` would end it properly. For anything meant to run unattended, this is the way to go; `nohup` and `disown` are for one evening's work.
+
+```quiz
+question: "Why does closing your terminal not affect watch-uploads at all?"
+choices:
+  - text: "systemd started it, so it was never a job of your shell and never got the shell's SIGHUP"
+    correct: true
+    why: "systemd-run only asked systemd to start it; the process is systemd's child, in its own unit."
+  - text: "systemd-run ran it with nohup"
+    why: "It doesn't need to: no hangup is ever sent to it, because no shell owns it."
+  - text: "systemd blocks SIGHUP for every process"
+    why: "systemd only sends signals to its units when asked; it doesn't change your shell's jobs."
+```
+
+## Verify
+
+```console
+labctl check systemd-processes-jobs
+```
+
+The **Checks** panel runs the same checks.
+
+## Security lens
+
+- A process that survives logout is exactly what an intruder wants: `nohup` jobs and orphans show up with PPID 1 and no unit. `ps -eo pid,ppid,user,cmd` and `systemd-cgls` (which lists every process under its unit) make the unowned ones stand out.
+- `nohup.out` lands in the current directory, which may be world-readable: anything the job prints, secrets included, is in it. Redirect to a file you chose.
+- `systemd-run` needs root, or a user's own systemd instance with `--user`, so an ordinary user can't make system services.
+- Stopped jobs (`T`) keep their open files and locks; one left stopped can block others. `ps -eo stat,pid,cmd | grep '^T'` finds them.
+
+## Further consideration
+
+1. `nohup`, `disown`, `setsid`, `tmux` and `systemd-run` all keep a program alive after a hangup. Which would you pick for a one-off data copy you want to check on tomorrow, and which for something that must restart if it crashes?
+2. Some secure shell server configurations end every process of a user at logout (systemd-logind's `KillUserProcesses=`). Which of this lab's three ways would still work then, and why?
+
+## Reference
+
+- [Bash Reference Manual, "Job Control Basics"](https://www.gnu.org/software/bash/manual/html_node/Job-Control-Basics.html) and ["Job Control Builtins"](https://www.gnu.org/software/bash/manual/html_node/Job-Control-Builtins.html): `&`, `jobs`, `%1`, `+` and `-`, `bg`, `fg`, `disown`, Ctrl+Z (Concepts, Part 1)
+- [Bash Reference Manual, "Signals"](https://www.gnu.org/software/bash/manual/html_node/Signals.html): an interactive shell resends SIGHUP to all jobs, running or stopped, before exiting (Concepts, Part 2)
+- [nohup(1)](https://man7.org/linux/man-pages/man1/nohup.1.html): ignoring hangups, `nohup.out` (Concepts, Part 2)
+- [signal(7)](https://man7.org/linux/man-pages/man7/signal.7.html): SIGHUP, SIGTSTP and SIGCONT, ignored dispositions kept across exec (Parts 1 and 2)
+- [proc_pid_status(5)](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html): the `SigIgn` mask (Part 2)
+- [systemd-run(1)](https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html): transient service units, `--unit` (Part 3)
+- [systemctl(1)](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html) and [journalctl(1)](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html): `status`, `--no-pager`, `-u` (Part 3)
+- [logind.conf(5)](https://www.freedesktop.org/software/systemd/man/latest/logind.conf.html): `KillUserProcesses=` (Further consideration)

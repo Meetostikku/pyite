@@ -1,0 +1,22 @@
+title: VXLAN tunnels, VNIs, and the MAC-VRF
+aliases: [dc-evpn-vxlan-l2-02-vxlan-mac-vrf]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Configure a bridged VXLAN tunnel interface (VNI 10010) and a tenant MAC-VRF bridge domain on both leaves.
+objectives:
+  - Explain how VXLAN encapsulates Layer 2 frames inside UDP port 4789 with a 24-bit VNI and entropy source port
+  - Configure vxlan1.10, bridged access port ethernet-1/3.0, and mac-vrf tenant-a on leaf1 and leaf2
+
+checks:
+  - name: "Task 1: leaf1 has bridged vxlan1.10 (VNI 10010) bound to mac-vrf tenant-a"
+    node: leaf1
+    cmd: info from state tunnel-interface vxlan1 vxlan-interface 10 | as json
+    jq: '(.type // "") + "|" + ((.ingress.vni // 0) | tostring) + "|" + (.["oper-state"] // "")'
+    equals: "bridged|10010|up"
+    hint: Check `show tunnel-interface vxlan1 vxlan-interface` and `show network-instance tenant-a` on leaf1.
+
+  - name: "Task 1: leaf2 has bridged vxlan1.10 (VNI 10010) bound to mac-vrf tenant-a"
+    node: leaf2
+    cmd: info from state tunnel-interface vxlan1 vxlan-interface 10 | as json
+    jq: '(.type // "") + "|" + ((.ingress.vni // 0) | tostring) + "|" + (.["oper-state"] // "")'
+    equals: "bridged|10010|up"
+    hint: Check `show tunnel-interface vxlan1 vxlan-interface` and `show network-instance tenant-a` on leaf2.

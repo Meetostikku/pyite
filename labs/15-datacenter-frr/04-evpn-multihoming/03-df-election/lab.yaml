@@ -1,0 +1,21 @@
+title: Designated Forwarder (DF) election
+duration: 15
+summary: Set preference-based Designated Forwarder (DF) election on the Ethernet Segment so leaf1 deterministically forwards BUM traffic to h1.
+objectives:
+  - Explain why EVPN multihoming elects a single Designated Forwarder per Ethernet Segment for BUM traffic
+  - Configure DF preference 200 on leaf1 and 100 on leaf2 and verify the election state
+
+checks:
+  - name: "Task 1: leaf1 wins preference-based DF election (preference 200 vs leaf2 preference 100)"
+    node: leaf1
+    cmd: show evpn es detail json
+    jq: '.[] | select(.esi == "00:11:11:11:11:11:11:11:11:01") | ((.dfPreference // 0) | tostring) + "|" + (if ((.flags // []) | index("nonDF")) then "nonDF" else "DF" end)'
+    equals: "200|DF"
+    hint: Check `show evpn es detail` on leaf1.
+
+  - name: "Task 1: leaf2 is the non-DF backup with preference 100"
+    node: leaf2
+    cmd: show evpn es detail json
+    jq: '.[] | select(.esi == "00:11:11:11:11:11:11:11:11:01") | ((.dfPreference // 0) | tostring) + "|" + (if ((.flags // []) | index("nonDF")) then "nonDF" else "DF" end)'
+    equals: "100|nonDF"
+    hint: Check `show evpn es detail` on leaf2.

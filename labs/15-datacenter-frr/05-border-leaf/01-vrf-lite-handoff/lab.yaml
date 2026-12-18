@@ -1,0 +1,21 @@
+title: The border leaf and VRF-lite handoff
+duration: 15
+summary: Terminate Tenant A's VRF (L3 VNI 50000) on a dedicated border leaf (border1), move the WAN handoff port into it, and import leaf1's subnet with EVPN Route Type 5.
+objectives:
+  - Explain why external WAN links attach to a dedicated border leaf rather than the spines
+  - Build VRF tenant-a with L3 VNI 50000 on border1, move eth3 into it, start BGP for the VRF with route target 65500:50000, and verify it imports leaf1's subnet
+
+checks:
+  - name: "Task 1: border1 imports 192.168.10.0/24 into VRF tenant-a via EVPN Route Type 5 (L3 VNI 50000)"
+    node: border1
+    cmd: show ip route vrf tenant-a 192.168.10.0/24 json
+    jq: '((.["192.168.10.0/24"][0].protocol) // "") + "|" + ((.["192.168.10.0/24"][0].nexthops[0].interfaceName) // "")'
+    equals: "bgp|br50000"
+    hint: Check `show evpn vni 50000` and `show bgp l2vpn evpn route type prefix` on border1; compare its route targets with leaf1's.
+
+  - name: "Task 1: border1's WAN handoff 10.0.100.0/31 lives in VRF tenant-a, not in the main table"
+    node: border1
+    cmd: show ip route vrf all json
+    jq: '((.["tenant-a"]["10.0.100.0/31"][0].nexthops[0].interfaceName) // "") + "|" + ((.default["10.0.100.0/31"] | length) | tostring)'
+    equals: "eth3|0"
+    hint: Check `ip -d link show eth3` and `show ip route vrf all` on border1.

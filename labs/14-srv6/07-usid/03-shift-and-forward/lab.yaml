@@ -1,0 +1,31 @@
+title: "Shift-and-forward on the wire: zero SRH, 56 bytes saved"
+aliases: [srv6-04-usid-03-shift-and-forward]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Steer h1 to h2 across r2, r3, and r5 inside a single 128-bit uSID carrier with encap.red and watch the IPv6 destination shift left hop by hop.
+objectives:
+  - Install a reduced-encapsulation (encap.red) uSID policy on Linux carrying a 3-hop path plus uDT6 in one IPv6 address
+  - Observe shift-and-forward rewriting the outer IPv6 destination on r2 and r3 with zero SRH bytes on the wire
+
+checks:
+  - name: "Task 1: h1 installs an encap.red uSID policy for h2 via carrier fc00:0:2:3:5:fe06::"
+    node: h1
+    via: sh
+    cmd: "ip -6 route show 2001:db8:2::10"
+    regex: "encap seg6 mode encap\\.red.*fc00:0:2:3:5:fe06::"
+    hint: "Run `ip -6 route show 2001:db8:2::10` on h1 and verify `encap seg6 mode encap.red segs fc00:0:2:3:5:fe06::`."
+
+  - name: "Task 1: h1 reaches h2 across the 3-hop north uSID path (r2 → r3 → r5) with zero SRH"
+
+    baseline: true   # a guard: passes from the start, must still pass after the task
+    node: h1
+    via: sh
+    cmd: "ping -6 -c3 -W1 2001:db8:2::10"
+    contains: " 0% packet loss"
+    hint: "Check `ip -6 route show fc00:0:2::/48` on r2, `fc00:0:3::/48` on r3, and `show segment-routing srv6 sid` on r5."
+
+tests:
+  - name: "Steady ping h1 → h2 (15 s, uSID capture)"
+    node: h1
+    cmd: ping -6 -i0.2 -c75 2001:db8:2::10 | tail -3
+    record: 1m
+    description: Generate steady traffic to watch the uSID carrier shift left on r1–r2, r2–r3, and r3–r5.

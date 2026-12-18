@@ -1,0 +1,52 @@
+title: "SIP call flow, message by message"
+level: intermediate
+tags: [voip, sip, invite, 180-ringing, cancel, 487, 486, re-invite, hold, sdp-direction, music-on-hold, refer, blind-transfer, notify, asterisk, pjsua]
+summary: Three phones and an Asterisk PBX. Make a phone ring and give up on it, put a call on hold with a re-INVITE, then hand a call to a third phone with REFER, reading every message in a capture.
+
+ipam:
+  - prefix: 10.0.10.0/24
+    use: lan
+    description: servers (the PBX)
+    hosts:
+      - {ip: 10.0.10.1, node: r1, iface: eth1}
+      - {ip: 10.0.10.10, node: pbx, iface: eth1}
+  - prefix: 10.0.1.0/24
+    use: lan
+    description: alice's LAN
+    hosts:
+      - {ip: 10.0.1.1, node: r1, iface: eth2}
+      - {ip: 10.0.1.11, node: alice, iface: eth1}
+  - prefix: 10.0.2.0/24
+    use: lan
+    description: bob's LAN
+    hosts:
+      - {ip: 10.0.2.1, node: r1, iface: eth3}
+      - {ip: 10.0.2.12, node: bob, iface: eth1}
+  - prefix: 10.0.3.0/24
+    use: lan
+    description: carol's LAN
+    hosts:
+      - {ip: 10.0.3.1, node: r1, iface: eth4}
+      - {ip: 10.0.3.13, node: carol, iface: eth1}
+
+tests:
+  - name: "Who is registered?"
+    node: pbx
+    cmd: asterisk -rx "pjsip show contacts"
+    description: The PBX's registered phones, one Contact per number.
+  - name: "alice calls bob for 5 seconds"
+    node: alice
+    cmd: sh -c 'phone call 1002; sleep 5; phone hangup'
+    description: A whole call from alice to bob, INVITE to BYE.
+  - name: "alice calls carol for 5 seconds"
+    node: alice
+    cmd: sh -c 'phone call 1003; sleep 5; phone hangup'
+    description: A whole call from alice to carol, whose phone always answers at once.
+  - name: "The calls in progress"
+    node: pbx
+    cmd: asterisk -rx "core show channels"
+    description: Every call leg the PBX holds right now, with its state (Ring, Ringing, Up).
+  - name: "The PBX's log"
+    node: pbx
+    cmd: tail -n 15 /var/log/asterisk/messages
+    description: The last lines of Asterisk's log, one per dial-plan step.

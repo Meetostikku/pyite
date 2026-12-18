@@ -1,0 +1,28 @@
+title: "Rotating logs with logrotate"
+duration: 45
+summary: Write a logrotate rule for a growing log, make the program let go of the old file after a rotation, and rotate more often when the log grows fast.
+objectives:
+  - Read a logrotate rule and say what each line does
+  - Test a rule with logrotate -d, and rotate now with -f
+  - Make a program reopen its log after rotation with postrotate, or use copytruncate, and say what each costs
+  - Rotate by size and more often than daily, by changing logrotate.timer with a drop-in
+
+checks:
+  - name: "Task 1: logrotate has a rule for /var/log/orders/*.log that keeps 7 rotations"
+    node: srv1
+    via: sh
+    cmd: 'logrotate -d /etc/logrotate.conf 2>&1 | grep "rotating pattern: /var/log/orders/"'
+    regex: 'rotating pattern: /var/log/orders/\S*\s.*\(7 rotations\)'
+    hint: "Rules go in /etc/logrotate.d/. logrotate -d /etc/logrotate.conf reads them all and says what it would do, without doing it."
+  - name: "Task 2: after a rotation, orders writes to the new orders.log, not the old one"
+    node: srv1
+    via: sh
+    cmd: 'd=/var/log/orders; [ -e $d/orders.log.1 ] || { echo "no orders.log.1 yet"; exit 0; }; a=$(stat -c %s $d/orders.log.1); sleep 3; b=$(stat -c %s $d/orders.log.1); n=$(find $d/orders.log -newermt "-3 seconds" 2>/dev/null); [ "$a" = "$b" ] && [ -n "$n" ] && echo correct || echo "not yet (orders.log.1 $a -> $b bytes)"'
+    contains: correct
+    hint: "ls -l /var/log/orders a few seconds apart shows which file grows. ls -l /proc/$(pgrep -x orders)/fd shows the file orders has open."
+  - name: "Task 3: logrotate runs every hour and rotates orders.log once it passes 1M"
+    node: srv1
+    via: sh
+    cmd: 'c=$(systemctl show logrotate.timer -p TimersCalendar --value); echo "$(printf "%s\n" "$c" | grep -c "^{") schedule(s): $c"; grep -E "^\s*maxsize\s+1M\b" /etc/logrotate.d/* 2>/dev/null | grep -c .'
+    regex: '(?s)^1 schedule\(s\): \{ OnCalendar=\*-\*-\* \*:00:00 ;[^\n]*\}\s*\n[1-9]'
+    hint: "systemctl show logrotate.timer -p TimersCalendar lists every time it runs. In a drop-in, an empty OnCalendar= line clears the old time before you set a new one."

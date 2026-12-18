@@ -1,0 +1,14 @@
+set / network-instance default protocols isis instance core admin-state enable
+set / network-instance default protocols isis instance core level-capability L1L2
+set / network-instance default protocols isis instance core net [ 49.0001.0000.0000.0003.00 ]
+set / network-instance default protocols isis instance core ipv4-unicast admin-state enable
+set / network-instance default protocols isis instance core interface system0.0 passive true
+set / network-instance default protocols isis instance core interface system0.0 ipv4-unicast admin-state enable
+set / network-instance default protocols isis instance core interface ethernet-1/1.0 circuit-type point-to-point
+set / network-instance default protocols isis instance core interface ethernet-1/1.0 ipv4-unicast admin-state enable
+set / network-instance default protocols isis instance core interface ethernet-1/1.0 level 1 metric 20
+set / network-instance default protocols isis instance core interface ethernet-1/1.0 level 2 disable true
+set / network-instance default protocols isis instance core interface ethernet-1/2.0 circuit-type point-to-point
+set / network-instance default protocols isis instance core interface ethernet-1/2.0 ipv4-unicast admin-state enable
+set / network-instance default protocols isis instance core interface ethernet-1/2.0 level 1 disable true
+set / network-instance default protocols isis instance core interface ethernet-1/2.0 level 2 metric 10

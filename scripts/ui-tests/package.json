@@ -1,0 +1,17 @@
+{
+  "name": "pyite-ui-tests",
+  "version": "1.0.0",
+  "description": "Playwright tests for the PYITE web UI (README.md)",
+  "scripts": {
+    "test": "playwright test",
+    "report": "playwright show-report",
+    "test:live": "playwright test -c playwright.live.config.mjs"
+  },
+  "license": "Apache-2.0",
+  "type": "commonjs",
+  "devDependencies": {
+    "@playwright/mcp": "^0.0.86",
+    "@playwright/test": "^1.65.1"
+  },
+  "private": true
+}

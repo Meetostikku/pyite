@@ -1,0 +1,12 @@
+type: reading
+title: "Data center fabric basics"
+level: intermediate
+duration: 20
+tags: [datacenter, leaf-spine, clos, ecmp, ebgp, vxlan, evpn, irb, multihoming, border-leaf]
+summary: Why data centers are built as leaf-spine fabrics routed with BGP, and how VXLAN and EVPN then stretch layer 2 networks and tenant routing across them, with every route type the module's labs use.
+objectives:
+  - Describe a leaf-spine fabric and say why it beats a tree of switches for server-to-server traffic
+  - Explain why the underlay runs eBGP with ECMP, and what multipath relax and valley routes are
+  - Tell the underlay from the overlay, and read a VXLAN packet from the outside in
+  - Name the EVPN route types 1 to 5 and what each one advertises
+  - Explain an anycast gateway, symmetric IRB and an all-active Ethernet Segment

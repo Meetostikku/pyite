@@ -1,0 +1,126 @@
+# A VPC built by hand: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: platform-cloud-vpc
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        203.0.113.10 inet inet-eth1
+        10.20.255.1 igw igw-eth1
+        203.0.113.1 igw-eth2
+        10.20.255.0 vrouter vrouter-eth6
+        10.20.1.10 web1 web1-eth1
+        10.20.1.20 natgw natgw-eth1
+        10.20.1.30 lb lb-eth1
+        10.20.2.10 app1 app1-eth1
+        10.20.2.11 app2 app2-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    inet:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Internet server
+      binds:
+      - configs/inet.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    igw:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: internet gateway
+      binds:
+      - configs/igw.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    vrouter:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: VPC router (the SDN)
+      binds:
+      - configs/vrouter.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    web1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: public · 10.20.1.10
+      binds:
+      - configs/web1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    natgw:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: public · NAT gateway
+      binds:
+      - configs/natgw.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    lb:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: public · load balancer
+      binds:
+      - configs/lb.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    app1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: private · 10.20.2.10
+      binds:
+      - configs/app1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    app2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: private · 10.20.2.11
+      binds:
+      - configs/app2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - vrouter:eth1
+    - web1:eth1
+  - endpoints:
+    - vrouter:eth2
+    - natgw:eth1
+  - endpoints:
+    - vrouter:eth3
+    - lb:eth1
+  - endpoints:
+    - vrouter:eth4
+    - app1:eth1
+  - endpoints:
+    - vrouter:eth5
+    - app2:eth1
+  - endpoints:
+    - vrouter:eth6
+    - igw:eth1
+  - endpoints:
+    - igw:eth2
+    - inet:eth1

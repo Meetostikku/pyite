@@ -1,0 +1,38 @@
+title: "Reference bandwidth and Dijkstra's SPF by hand"
+aliases: [ospf-lsdb-spf-02-spf-costs]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Standardize OSPF reference bandwidth to 200 Gbps across SR Linux and FRR, set symmetric link costs, and verify Dijkstra's SPF calculation by hand against the routers.
+objectives:
+  - Standardize reference bandwidth and explicit interface costs across SR Linux and FRR
+  - Compute Dijkstra's two-phase SPF tree by hand (including Type 2 Network-LSA zero-cost edges) and verify it against the router
+
+checks:
+  - name: "Task 1: r1 sets 200 Gbps reference bandwidth and costs 10 (e1-1.0) and 15 (e1-2.0)"
+    node: r1
+    cmd: info from state network-instance default protocols ospf instance main | as json
+    jq: '(.["reference-bandwidth"] | tostring) + "|" + ([.area[0].interface[] | select(.["interface-name"]=="ethernet-1/1.0" or .["interface-name"]=="ethernet-1/2.0") | "\(.["interface-name"])=\(.metric)"] | sort | join(","))'
+    equals: "200000000|ethernet-1/1.0=10,ethernet-1/2.0=15"
+    hint: Check `info from state network-instance default protocols ospf instance main` on r1 (SR Linux reference-bandwidth is in kbps).
+  - name: "Task 1: r3 sets 200 Gbps reference bandwidth and costs 15 (e1-1.0) and 15 (e1-2.0)"
+    node: r3
+    cmd: info from state network-instance default protocols ospf instance main | as json
+    jq: '(.["reference-bandwidth"] | tostring) + "|" + ([.area[0].interface[] | select(.["interface-name"]=="ethernet-1/1.0" or .["interface-name"]=="ethernet-1/2.0") | "\(.["interface-name"])=\(.metric)"] | sort | join(","))'
+    equals: "200000000|ethernet-1/1.0=15,ethernet-1/2.0=15"
+    hint: Check `info from state network-instance default protocols ospf instance main` on r3.
+  - name: "Task 1: r2 sets 200 Gbps reference bandwidth and costs 10 (eth1) and 20 (eth2)"
+    node: r2
+    cmd: show ip ospf interface json
+    jq: '(.interfaces.eth1.cost | tostring) + "|" + (.interfaces.eth2.cost | tostring)'
+    equals: "10|20"
+    hint: Check `show ip ospf interface` on r2.
+  - name: "Task 1: r2 configures auto-cost reference-bandwidth 200000"
+    node: r2
+    cmd: show running-config
+    contains: "auto-cost reference-bandwidth 200000"
+    hint: Check `router ospf` on r2 (FRR reference-bandwidth is in Mbps; FRR 10.4 defaults to 100000 Mbps).
+  - name: "Task 1: r4 sets 200 Gbps reference bandwidth and costs 20 (eth1) and 15 (eth2)"
+    node: r4
+    cmd: show ip ospf interface json
+    jq: '(.interfaces.eth1.cost | tostring) + "|" + (.interfaces.eth2.cost | tostring)'
+    equals: "20|15"
+    hint: Check `show ip ospf interface` on r4.

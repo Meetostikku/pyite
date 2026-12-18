@@ -1,0 +1,4 @@
+set / system snmp trap-group nms network-instance default
+set / system snmp trap-group nms destination nms address 192.168.2.10
+set / system snmp trap-group nms destination nms security-level no-auth-no-priv
+set / system snmp trap-group nms destination nms community-entry lab community lab-trap

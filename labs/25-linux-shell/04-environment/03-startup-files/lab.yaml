@@ -1,0 +1,27 @@
+title: "Startup files: login and interactive shells"
+duration: 45
+summary: Measure which startup files a login shell, an interactive shell and a script each read, then put a user's aliases and functions in ~/.bashrc and a setting for every user in /etc/profile.d.
+objectives:
+  - Tell a login shell from an interactive non-login shell, and measure which files each reads with markers
+  - Give one user an alias and a function that every interactive shell of theirs has
+  - Add a directory to every user's PATH at login with a file in /etc/profile.d
+
+checks:
+  - name: "Task 1: /root/answers/nonlogin-file names alice's file that a plain bash reads, and the markers are gone"
+    node: srv1
+    via: sh
+    cmd: 'a=$(tr -d " \n" < /root/answers/nonlogin-file 2>/dev/null); case "$a" in .bashrc|"~/.bashrc"|/home/alice/.bashrc|bashrc) ;; *) echo "not yet"; exit 0;; esac; if grep -q "^echo \"marker: " /etc/profile /etc/bash.bashrc /home/alice/.profile /home/alice/.bashrc; then echo "not yet: markers left"; else echo correct; fi'
+    contains: correct
+    hint: "Start bash inside su - alice and read which markers it prints. sed -i '/^echo \"marker: /d' FILES removes them."
+  - name: "Task 2: alice's interactive shells have the alias ll and the function mkcd"
+    node: srv1
+    via: sh
+    cmd: 'o=$(su alice -c "bash -ic \"type -t mkcd; alias ll\"" 2>/dev/null); echo "$o" | grep -qx function && echo "$o" | grep -q "ls -l" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Which file does every interactive bash of alice's read? Open a new bash as alice and run type mkcd and alias ll."
+  - name: "Task 3: every user's login shell finds officetool, from a file in /etc/profile.d"
+    node: srv1
+    via: sh
+    cmd: 'grep -qs /opt/office/bin /etc/profile.d/*.sh && su - bob -c officetool 2>/dev/null | grep -q "hello bob" && su - alice -c officetool 2>/dev/null | grep -q "hello alice" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "/etc/profile reads every *.sh file in /etc/profile.d. su - bob -c 'echo $PATH' shows what a login shell ends up with."

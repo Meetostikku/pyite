@@ -1,0 +1,40 @@
+title: "Ringing, giving up and busy"
+duration: 25
+summary: Make bob's phone ring instead of answering, then watch SIP end a call nobody answered (CANCEL and 487) and one bob refused (486 Busy Here), on both legs of the PBX.
+objectives:
+  - Tell provisional from final responses and explain what 180 Ringing does and doesn't create
+  - Follow a CANCEL, its own 200 OK and the 487 that ends the cancelled INVITE, on both call legs
+  - Explain why a B2BUA answers the caller from its dial plan's result rather than forwarding the callee's response
+
+checks:
+  - name: "Baseline: all three phones are registered with the PBX"
+    node: pbx
+    via: sh
+    cmd: asterisk -rx "pjsip show contacts" 2>/dev/null
+    regex: '1001/sip:1001@10\.0\.1\.11(.|\n)*1002/sip:1002@10\.0\.2\.12(.|\n)*1003/sip:1003@10\.0\.3\.13'
+    wait: 20
+    hint: The phones register a few seconds after the lab starts. On a phone, run `phone status`, or `phone register` to try again.
+  - name: "Task 1: bob's phone rings instead of answering"
+    node: pbx
+    via: sh
+    cmd: 'asterisk -rx "channel originate PJSIP/1002 application Wait 1" >/dev/null 2>&1; sleep 2; asterisk -rx "core show channels concise" | grep "^PJSIP/1002-" | cut -d! -f5; asterisk -rx "channel request hangup all" >/dev/null'
+    regex: '^Ringing$'
+    hint: "Set --auto-answer 180 in /etc/pyite/phone.cfg on bob, then run phone restart so the phone reads it again."
+  - name: "Task 2: you found the final response to a cancelled INVITE"
+    node: alice
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/cancel-final 2>/dev/null)" = 487 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Call bob, hang up while it rings, and find the response to alice's INVITE (CSeq method INVITE) that came after her CANCEL."
+  - name: "Task 3: you found the final response alice gets when bob is busy"
+    node: alice
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/busy-final 2>/dev/null)" = 486 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Call bob and, while it rings, run phone cli \"call answer 486\" on bob. Look at the final response on alice's leg (alice–r1 link)."
+
+tests:
+  - name: "alice calls bob and gives up after 3 seconds"
+    node: alice
+    cmd: sh -c 'phone call 1002; sleep 3; phone hangup'
+    description: A call that rings (once Task 1 is done) and is cancelled before anyone answers.

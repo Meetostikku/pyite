@@ -1,0 +1,22 @@
+title: "Streams and text"
+level: foundation
+tags: [linux, shell, bash, redirection, pipes, regex, grep, sed, awk, vim]
+summary: Steer a program's three streams where you want them, find lines in a real log with basic and extended regular expressions, cut, count and rewrite text with cut, sort, tr, sed and awk, and edit a configuration file in vim and nano.
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: the office LAN
+    hosts:
+      - {ip: 192.168.1.10, node: srv1, iface: eth1}
+      - {ip: 192.168.1.20, node: ws1, iface: eth1}
+
+tests:
+  - name: "Ping srv1 from ws1"
+    node: ws1
+    cmd: ping -c3 -W1 192.168.1.10
+    description: Three ICMP echo requests from the workstation to the server, and their replies.
+  - name: "Is systemd running on srv1?"
+    node: srv1
+    cmd: systemctl is-system-running; systemctl --failed --no-legend
+    description: Asks srv1's process 1, systemd, whether every unit started.

@@ -1,0 +1,145 @@
+# Check-in for 21-wan-vpn (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: 21-wan-vpn
+ask: 8
+pass: 6
+questions:
+  - q: A VPN packet crosses the Internet between two sites. What can the routers in between see?
+    options:
+      - The outer header with the two sites' public addresses, and an encrypted payload
+      - The private addresses inside, because routers need them to forward the packet
+      - Nothing. A VPN makes its packets invisible
+    lab: wan-primer
+    why: Internet routers forward on the outer header only; the inner addresses and data are inside the encrypted part.
+  - q: Why do companies still pay for a private WAN when broadband with a VPN is cheaper?
+    options:
+      - The private WAN comes with a Service Level Agreement (SLA) for delay, loss and availability
+      - A private WAN is encrypted and a VPN is not
+      - A VPN can't carry private addresses
+    lab: wan-primer
+    why: The Internet promises nothing about delay or loss; the carrier's SLA is what the extra money buys.
+  - q: Diffie-Hellman already gives both IPsec gateways a shared key. Why do they still need a pre-shared key (PSK) or a certificate?
+    options:
+      - Diffie-Hellman agrees a key with whoever answers; authentication proves the other side is really who it claims
+      - The PSK is used directly as the encryption key
+      - Diffie-Hellman is too slow to run again, so the PSK replaces it on rekey
+    lab: wan-reading-ipsec-ike
+    why: Without authentication, an attacker in the middle could run Diffie-Hellman with each side and relay the traffic.
+  - q: hq can ping branch's public address, but pc1 behind hq can't reach pc2 behind branch before the tunnel exists. Where is pc1's packet dropped?
+    options:
+      - On the ISP router, which has no route to branch's private LAN
+      - On hq, which has no default route
+      - On branch, which filters private source addresses
+    lab: wan-ipsec-site-to-site
+    why: The Internet only routes public addresses, which is exactly why a tunnel is needed.
+  - q: A packet arrives on branch's Internet link unencrypted, with pc1's address as source and pc2's as destination. What does branch do?
+    options:
+      - Drops it, because its policy says that traffic must arrive through the encrypted tunnel (ESP)
+      - Forwards it to pc2, since the addresses match the tunnel's selectors
+      - Encrypts it and sends it back to hq
+    lab: wan-ipsec-site-to-site
+    why: IPsec policies are checked on the way in as well as out, so spoofed cleartext can't bypass the tunnel.
+  - q: With a route-based tunnel and BGP running over it, branch adds a new LAN and advertises it. What has to change on hq?
+    options:
+      - Nothing. BGP brings the route, and the route points into the tunnel interface
+      - A new child security association for the new prefix
+      - A static route for the new LAN via branch's public address
+    lab: wan-ipsec-route-based-bgp
+    why: Whatever is routed into the tunnel interface is protected, so new prefixes need only routing.
+  - q: Why must ESP (Encapsulating Security Payload) be wrapped in UDP to get through a NAT router?
+    options:
+      - ESP has no ports, so a port-translating NAT can't map replies back to the right inside host
+      - UDP is faster than ESP
+      - NAT routers can't change the IP header of an ESP packet
+    lab: wan-ipsec-nat-traversal
+    why: Connection tracking keys on ports, and UDP port 4500 gives it something to track.
+  - q: During a rekey of the child security association (SA), when is the old SA deleted?
+    options:
+      - After the new SA is installed and traffic has moved to it
+      - Before the new one is negotiated, so the two never overlap
+      - Never. Old SAs only expire on their own
+    lab: wan-ipsec-rekey-dpd
+    why: The log shows the new child SA established first, and only then the old one closed.
+  - q: Both ends of a WireGuard tunnel are configured, but no traffic has flowed yet. What has WireGuard sent so far?
+    options:
+      - Nothing. The handshake starts only when a packet needs to cross the tunnel
+      - A handshake every 10 seconds to keep the tunnel up
+      - A certificate exchange so each side learns the other's key
+    lab: wan-wireguard-point-to-point
+    why: WireGuard stays silent until it has data to send.
+  - q: A packet decrypted with hq's WireGuard session has an inner source address that is not in hq's AllowedIPs. What happens on branch?
+    options:
+      - It is dropped, because the source must be in the sending peer's AllowedIPs
+      - It is delivered, because it was encrypted with hq's key
+      - It is sent back to hq
+    lab: wan-wireguard-point-to-point
+    why: Cryptokey routing checks the inner source against the peer's AllowedIPs when a packet is received.
+  - q: hq's WireGuard entry for the travelling laptop has no endpoint configured. How does hq learn where to send the laptop's packets?
+    options:
+      - From the source address and port of the laptop's authenticated packets
+      - From DNS, using the laptop's name
+      - It sends to every address on the Internet until one answers
+    lab: wan-wireguard-hub-allowed-ips
+    why: hq records where the laptop's packets come from, so until the laptop speaks, hq can't reach it.
+  - q: Why does the laptop, and not hq, use WireGuard's persistent keepalive?
+    options:
+      - The laptop is the side that moves and may sit behind NAT, so its keepalives keep mappings open and tell hq where it is
+      - hq has no way to send keepalives
+      - Keepalives renew the session keys
+    lab: wan-wireguard-roaming
+    why: Only the side whose address can change, or that sits behind a NAT, needs to keep speaking.
+  - q: In DMVPN (Dynamic Multipoint VPN), what does an NHRP (Next Hop Resolution Protocol) cache entry mapping a spoke's tunnel address to its Internet address let the hub do?
+    options:
+      - Send a packet for that tunnel next hop inside GRE to the spoke's Internet address
+      - Know which LAN prefixes sit behind the spoke
+      - Encrypt traffic to the spoke
+    lab: wan-dmvpn-mgre-nhrp
+    why: That mapping from overlay address to Internet address is NHRP's whole job.
+  - q: A capture on the hub's Internet link shows pc2's pings inside GRE with their inner addresses readable. What does that tell you?
+    options:
+      - GRE only wraps packets; it provides no confidentiality
+      - The GRE key is wrong
+      - The capture was taken inside the tunnel interface
+    lab: wan-dmvpn-mgre-nhrp
+    why: GRE adds an outer header and copies the inner packet as it is, which is why the next lab adds IPsec.
+  - q: Why does the DMVPN IPsec profile use transport mode rather than tunnel mode?
+    options:
+      - GRE already provides an outer IP header between the routers, so ESP only needs to protect what follows it
+      - Transport mode is stronger encryption
+      - NHRP can't work with tunnel mode
+    lab: wan-dmvpn-ipsec-protection
+    why: Tunnel mode would add a second outer header that is identical to GRE's.
+  - q: spoke1 has a BGP route for 10.0.0.0/8 via the hub and an NHRP shortcut route for 10.3.0.0/24 via spoke2. Which does a packet to 10.3.0.10 use?
+    options:
+      - The NHRP shortcut, because /24 is a longer prefix match than /8
+      - The BGP route, because BGP wins over NHRP routes
+      - Both, load-balanced
+    lab: wan-dmvpn-spoke-shortcuts
+    why: Longest prefix match picks the shortcut, so the traffic goes straight to spoke2.
+  - q: The private WAN starts losing 3% of its packets. Which traffic should an SD-WAN policy move to another link first?
+    options:
+      - Voice calls
+      - Nightly backups
+      - None. The link is still up, so nothing needs to move
+    lab: wan-reading-sd-wan
+    why: Voice can't resend lost packets in time, while backups run over TCP, which resends them.
+  - q: In the hand-built SD-WAN, why does the steering script average five probes instead of acting on each one?
+    options:
+      - So one late or lost probe doesn't move every call to another path and back
+      - Because ping can only send five packets
+      - Because BGP needs five seconds to converge
+    lab: wan-sd-wan-by-hand
+    why: Moving a call has a cost, so a short window trades a few seconds of reaction for stability.
+  - q: Why doesn't the WireGuard interface go down by itself when the Internet link at head office fails?
+    options:
+      - A WireGuard interface has no link state to lose; it stays up whether or not the far end answers
+      - The router only watches its own cables
+      - BGP keeps the interface up while its session is established
+    lab: wan-sd-wan-by-hand
+    why: Something has to test the path, which is why the lab adds BFD and probes.
+  - q: When working a VPN ticket, why check the underlay before reading the IKE logs?
+    options:
+      - A problem in a lower layer makes every layer above it look broken too
+      - IKE logs are only written once the underlay has been tested
+      - The underlay is the most common fault in every network
+    lab: wan-troubleshooting
+    why: If the gateways' public addresses can't reach each other, no tunnel can form, whatever its settings.

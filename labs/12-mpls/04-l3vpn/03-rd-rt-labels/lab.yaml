@@ -1,0 +1,36 @@
+title: "Route Distinguishers, Route Targets, and VPNv4 label export"
+duration: 20
+summary: Configure unique per-PE Route Distinguishers, shared Route Targets, and per-VRF VPN label export so pe1 and pe2 exchange VPNv4 routes and program two-label stacks.
+objectives:
+  - Separate Route Distinguishers (prefix uniqueness) from Route Targets (VRF import/export policy)
+  - Export and import VRF cust-a routes through MP-BGP VPNv4 with per-VRF VPN labels
+  - Verify recursive two-label MPLS stacks in VRF cust-a and inbound per-VRF LFIB entries in Linux
+
+checks:
+  - name: "Task 1: pe1 learns 192.168.2.0/24 via VPNv4 with RD 10.255.0.3:100 and RT 65000:100"
+    node: pe1
+    cmd: show bgp ipv4 vpn 192.168.2.0/24 json
+    jq: '."10.255.0.3:100".paths[0].extendedCommunity.string // ""'
+    equals: "RT:65000:100"
+    hint: Check `show bgp ipv4 vpn detail` on pe1; pe2 must set `rd vpn export 10.255.0.3:100`, `rt vpn both 65000:100`, `label vpn export auto`, and `export vpn`.
+
+  - name: "Task 1: pe1 installs 192.168.2.0/24 in VRF cust-a with a two-label MPLS stack"
+    node: pe1
+    cmd: show ip route vrf cust-a 192.168.2.0/24 json
+    jq: '[.["192.168.2.0/24"][0].nexthops[] | select(.fib==true) | .labels | length] | .[0] // 0'
+    equals: 2
+    hint: Check `show ip route vrf cust-a` on pe1; verify `import vpn`, `rt vpn both 65000:100`, and that LDP has a label for 10.255.0.3/32.
+
+  - name: "Task 1: pe2 installs 192.168.1.0/24 in VRF cust-a with a two-label MPLS stack"
+    node: pe2
+    cmd: show ip route vrf cust-a 192.168.1.0/24 json
+    jq: '[.["192.168.1.0/24"][0].nexthops[] | select(.fib==true) | .labels | length] | .[0] // 0'
+    equals: 2
+    hint: Check `show ip route vrf cust-a` on pe2; verify `import vpn` and matching `rt vpn both 65000:100`.
+
+  - name: "Task 1: pe2 programs an inbound per-VRF BGP label for cust-a in the kernel LFIB"
+    node: pe2
+    via: sh
+    cmd: ip -f mpls route
+    contains: "dev cust-a proto bgp"
+    hint: Check `show mpls table` and `ip -f mpls route` on pe2; verify `label vpn export auto` is set in VRF cust-a.

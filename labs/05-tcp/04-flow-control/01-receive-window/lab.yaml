@@ -1,0 +1,14 @@
+title: "The receive window and a reader that stops"
+duration: 20
+summary: Watch a program that stops reading fill its receive buffer, close the window to zero, and leave the sender probing.
+objectives:
+  - Explain how the receive window stops a sender from overrunning the receiving program
+  - Recognise a zero window and persist probes in a capture and in ss
+
+checks:
+  - name: "Task 1: a connection to slowreader on server has a full receive buffer"
+    node: server
+    via: sh
+    cmd: ss -Htn state established '( sport = :7000 )' | awk '$1 > 0 {n++} END {print n?"stalled":"none"}'
+    contains: "stalled"
+    hint: Is slowreader running on server (pgrep -a slowreader)? Is client still sending to port 7000? ss -tn on both.

@@ -1,0 +1,107 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "h1",
+      "position": {
+        "x": 60,
+        "y": 200
+      }
+    },
+    {
+      "id": "ce1",
+      "position": {
+        "x": 185,
+        "y": 200
+      }
+    },
+    {
+      "id": "pe1",
+      "position": {
+        "x": 320,
+        "y": 200
+      }
+    },
+    {
+      "id": "p1",
+      "position": {
+        "x": 460,
+        "y": 200
+      }
+    },
+    {
+      "id": "pe2",
+      "position": {
+        "x": 600,
+        "y": 200
+      }
+    },
+    {
+      "id": "ce2",
+      "position": {
+        "x": 735,
+        "y": 200
+      }
+    },
+    {
+      "id": "h2",
+      "position": {
+        "x": 860,
+        "y": 200
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 1040,
+        "y": 200
+      },
+      "script": "sudo labctl check mpls-l3vpn",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 1040,
+        "y": 260
+      },
+      "script": "sudo labctl solve mpls-l3vpn",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 1040,
+        "y": 320
+      },
+      "script": "sudo labctl reset mpls-l3vpn",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 1040,
+        "y": 380
+      },
+      "script": "sudo labctl next mpls-l3vpn",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+title: "Host networking troubleshooting"
+level: advanced
+duration: 75
+tags: [linux, troubleshooting, netplan, systemd-networkd, routing, nsswitch, systemd-resolved, dns, nftables, firewall, tcpdump]
+summary: Work three tickets on srv1, a server that was restarted last night, from the user's symptom to the cause and a fix that survives the next restart, with the host's own tools and nothing else.
+objectives:
+  - Work from a ticket's symptom to its cause, one layer at a time, with evidence for each step
+  - Tell a fault in the running kernel from a fault in the files it is rebuilt from
+  - Follow a name lookup through each source and find the one that doesn't answer
+  - Follow a packet into a host's firewall, and fix the ruleset so the fix survives a reload
+
+names: off   # a ticket is name resolution (getent vs dig, nsswitch): the nodes write their own files (#865)
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: srv1's LAN
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: srv1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: ns1's network (DNS)
+    hosts:
+      - {ip: 192.168.2.1, node: r1, iface: eth2}
+      - {ip: 192.168.2.10, node: ns1, iface: eth1}
+  - prefix: 192.168.5.0/24
+    use: lan
+    description: the new office wing
+    hosts:
+      - {ip: 192.168.5.1, node: r1, iface: eth3}
+      - {ip: 192.168.5.20, node: ws1, iface: eth1}
+
+checks:
+  - name: "Ticket 1: ws1 reaches srv1"
+    node: ws1
+    via: sh
+    cmd: ping -c2 -W1 192.168.1.10
+    contains: " 0% packet loss"
+    hint: "Ping srv1 from ws1 and capture on both ends. Does the echo request arrive? Where does the reply go?"
+  - name: "Ticket 1: srv1 still reaches ws1 after its network configuration is applied again"
+    node: srv1
+    via: sh
+    cmd: 'netplan apply 2>/dev/null; sleep 3; ping -c2 -W1 192.168.5.20'
+    contains: " 0% packet loss"
+    wait: 20
+    hint: "A fix in the running kernel only lasts until the configuration is applied again. Which files does srv1's network come from?"
+  - name: "Ticket 2: programs on srv1 resolve the office's names, short and long"
+    node: srv1
+    via: sh
+    cmd: 'getent hosts intranet; getent hosts ws1.lab.example'
+    regex: '(?s)^192\.168\.2\.10\s.*192\.168\.5\.20\s'
+    hint: "Compare getent hosts with dig for the same name. Which sources does the C library ask, and in which order?"
+  - name: "Ticket 3: ws1 opens srv1's reports page"
+    node: ws1
+    via: sh
+    cmd: curl -s -m3 http://192.168.1.10:8443/
+    contains: December figures
+    hint: "Capture on srv1 while ws1 asks for the page. Does the request arrive? Does anything answer?"
+  - name: "Ticket 3: ws1 still opens the reports page after srv1 loads its configuration again"
+    node: srv1
+    via: sh
+    cmd: 'k=$$; s=s$k; c=c$k; ip netns add $s && ip netns add $c && ip link add va$k netns $s type veth peer name vb$k netns $c && ip -n $s link set lo up && ip -n $s addr add 192.168.1.10/24 dev va$k && ip -n $s link set va$k up && ip -n $s route add 192.168.5.0/24 dev va$k && ip -n $c addr add 192.168.5.20/24 dev vb$k && ip -n $c link set vb$k up && ip -n $c route add default dev vb$k && ip netns exec $s nft -f /etc/nftables.conf && { ip netns exec $s socat TCP-LISTEN:8443,reuseaddr SYSTEM:"echo from-the-file" & p=$!; sleep 1; r=$(ip netns exec $c timeout 3 socat -u TCP:192.168.1.10:8443 - 2>/dev/null); kill $p 2>/dev/null; }; ip netns del $s 2>/dev/null; ip netns del $c 2>/dev/null; [ "$r" = from-the-file ] && echo SAVED'
+    contains: SAVED
+    hint: "A fix made only in the running state lasts until its service loads the configuration file again. Which file does the part you changed come from, and how do you check that file without loading it?"
+  - name: "Baseline: srv1 still answers nothing it doesn't name"
+    node: ws1
+    via: sh
+    cmd: 'nc -zv -w2 192.168.1.10 2222 2>&1'
+    contains: timed out
+    hint: "The firewall's policy must stay drop: change as little of the ruleset as the ticket needs."
+
+tests:
+  - name: "ws1 pings srv1"
+    node: ws1
+    cmd: ping -c3 -W1 192.168.1.10
+    description: Three echo requests from the new office wing.
+  - name: "ws1 asks for srv1's reports page"
+    node: ws1
+    cmd: curl -s -m3 http://192.168.1.10:8443/ || echo "(no answer)"
+    description: The page the ticket is about.
+  - name: "srv1 looks up the office's names"
+    node: srv1
+    cmd: 'for n in intranet ns1.lab.example ws1.lab.example; do printf "getent %s: " $n; getent hosts $n || echo "(nothing)"; printf "dig    %s: " $n; dig +short +search $n | head -1; done'
+    description: The same names through the C library and straight from DNS.
+  - name: "Capture on srv1 for 12 seconds"
+    node: srv1
+    cmd: timeout 12 tcpdump -lni eth1 -c 30 'not arp'
+    description: Up to 30 packets that reach or leave srv1. Start it, then run a test from ws1.

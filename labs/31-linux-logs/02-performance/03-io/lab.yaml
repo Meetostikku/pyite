@@ -1,0 +1,38 @@
+title: "Disk input and output"
+duration: 45
+summary: Read how busy the disk is with iostat and vmstat, find the process behind the writes with pidstat and /proc/PID/io, hold it back with IOWriteBandwidthMax=, fix its cause, and keep a history with sar.
+objectives:
+  - Read iostat's extended device report (w/s, wkB/s, w_await, aqu-sz, %util) and say why the devices are the VM's
+  - Find the process and unit behind disk writes with pidstat -d and /proc/PID/io
+  - Hold a service's writes to a bandwidth with IOWriteBandwidthMax= on the right block device, and see the waiting it causes
+  - Fix a program that writes far too often, and collect sar history every two minutes with a timer drop-in
+
+checks:
+  - name: "Task 1: reportd is held to 64 KB/s of writes, saved for future boots"
+    node: srv1
+    via: sh
+    cmd: 'w=$(sed -n "s/.*wbps=\([0-9]*\).*/\1/p" /sys/fs/cgroup/system.slice/reportd.service/io.max 2>/dev/null | head -1); if [ -n "$w" ] && [ "$w" -le 65536 ] && grep -rqs "^IOWriteBandwidthMax=" /etc/systemd/system.control/reportd.service.d /etc/systemd/system/reportd.service.d /etc/systemd/system/reportd.service; then echo correct; else echo "not yet (write limit: ${w:-none})"; fi'
+    contains: correct
+    hint: "cat /sys/fs/cgroup/system.slice/reportd.service/io.max shows the kernel's limit. journalctl -b | grep 'block device' shows why systemd refused a path."
+  - name: "Task 2: reportd runs with an interval of at least 60 seconds"
+    node: srv1
+    via: sh
+    cmd: 'i=$(systemctl show -p InvocationID --value reportd); v=$(journalctl -u reportd _SYSTEMD_INVOCATION_ID=$i -o cat | sed -n "s/^reportd starting: interval=//p" | tail -1); if [ "$(systemctl is-active reportd)" = active ] && awk -v v="${v:-0}" "BEGIN { exit !(v + 0 >= 60) }"; then echo correct; else echo "not yet (the running reportd started with interval=${v:-unknown})"; fi'
+    contains: correct
+    hint: "journalctl -u reportd shows what each start read from /etc/reportd.conf."
+  - name: "Task 3: sar collects a sample every 2 minutes"
+    node: srv1
+    via: sh
+    cmd: 't=$(systemctl show -p TimersCalendar --value sysstat-collect.timer); if echo "$t" | grep -q "/2:00" && ! echo "$t" | grep -q "/10:00"; then echo correct; else echo "not yet ($t)"; fi'
+    contains: correct
+    hint: "systemctl cat sysstat-collect.timer shows its OnCalendar= line and every drop-in."
+
+tests:
+  - name: "iostat, the VM's disks"
+    node: srv1
+    cmd: iostat -dxy 5 1
+    description: One 5-second extended report for every block device of the VM.
+  - name: "pidstat, who writes"
+    node: srv1
+    cmd: pidstat -d 5 1
+    description: Every process on srv1 that read or wrote in a 5-second window, with its rates.

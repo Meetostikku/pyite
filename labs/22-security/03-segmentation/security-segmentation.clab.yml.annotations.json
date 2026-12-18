@@ -1,0 +1,100 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "r1",
+      "position": {
+        "x": 330,
+        "y": 70
+      }
+    },
+    {
+      "id": "sw1",
+      "position": {
+        "x": 330,
+        "y": 210
+      }
+    },
+    {
+      "id": "pc1",
+      "position": {
+        "x": 90,
+        "y": 350
+      }
+    },
+    {
+      "id": "srv1",
+      "position": {
+        "x": 250,
+        "y": 350
+      }
+    },
+    {
+      "id": "srv2",
+      "position": {
+        "x": 410,
+        "y": 350
+      }
+    },
+    {
+      "id": "cam1",
+      "position": {
+        "x": 570,
+        "y": 350
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 750,
+        "y": 70
+      },
+      "script": "sudo labctl check security-segmentation",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 750,
+        "y": 130
+      },
+      "script": "sudo labctl solve security-segmentation",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 750,
+        "y": 190
+      },
+      "script": "sudo labctl reset security-segmentation",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 750,
+        "y": 250
+      },
+      "script": "sudo labctl next security-segmentation",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

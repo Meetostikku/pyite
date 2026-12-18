@@ -1,0 +1,38 @@
+title: "Drift: a scheduled rescan catches what changed"
+duration: 50
+summary: Schedule srv1's tailored scan with a systemd timer, let a colleague's quick fix quietly undo a hardening change, find it by comparing the newest results with the last good ones, and put it right.
+objectives:
+  - Run the tailored scan as a systemd service and schedule it with a timer
+  - Say what drift is, and why a baseline that is scanned once is not a baseline you still meet
+  - Compare two results files and list the rules that went from pass to fail
+  - Trace a finding back to the file that caused it, fix it, and confirm with the next scheduled scan
+
+checks:
+  - name: "Task 1: baseline-scan.timer is enabled and waiting, and the service has written /srv/scans/latest.xml"
+    node: srv1
+    via: sh
+    cmd: '[ "$(systemctl is-enabled baseline-scan.timer 2>/dev/null)" = enabled ] && systemctl is-active --quiet baseline-scan.timer && grep -q "testresult_xccdf_lab.pyite_profile_stig_srv1" /srv/scans/latest.xml 2>/dev/null && echo correct || echo "not yet"'
+    contains: correct
+    hint: "systemctl list-timers baseline-scan.timer and systemctl status baseline-scan.service. A unit you just wrote needs systemctl daemon-reload first."
+  - name: "Task 2: /srv/scans/drift.txt lists exactly the rules that went from pass to fail between the two saved scans"
+    node: srv1
+    via: sh
+    cmd: 'f() { xmllint --xpath "//*[local-name()=\"rule-result\"][*[local-name()=\"result\"]=\"fail\"]/@idref" "$1" 2>/dev/null | grep -o "content_rule_[a-z0-9_-]*" | sed "s/content_rule_//" | sort -u; }; f /srv/scans/drift-before.xml > /tmp/check-before; f /srv/scans/drift-after.xml > /tmp/check-after; want=$(comm -13 /tmp/check-before /tmp/check-after); got=$(sed "s/[[:space:]]//g" /srv/scans/drift.txt 2>/dev/null | grep . | sort -u); [ -s /tmp/check-before ] && ! grep -qx sshd_disable_root_login /tmp/check-before && grep -qx sshd_disable_root_login /tmp/check-after && [ -n "$want" ] && [ "$want" = "$got" ] && echo correct || echo "not yet: $(echo "$got" | grep -c .) rules listed, $(echo "$want" | grep -c .) went from pass to fail"'
+    contains: correct
+    hint: "Run the quick fix from the Tests panel, then the scan service. Save the scan before the quick fix as drift-before.xml and the one after it as drift-after.xml, then compare their failed rules."
+  - name: "Task 3: root logins are off again, in sshd, in every drop-in and in the latest scheduled scan"
+    node: srv1
+    via: sh
+    cmd: 'sshd -T 2>/dev/null | grep -qx "permitrootlogin no" && ! grep -rqi "^[[:space:]]*permitrootlogin[[:space:]]*yes" /etc/ssh/sshd_config /etc/ssh/sshd_config.d/ && [ "$(rule-result -f /srv/scans/latest.xml sshd_disable_root_login)" = "sshd_disable_root_login pass" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "grep -ri permitrootlogin /etc/ssh, then start the scan service again so latest.xml is newer than your fix."
+
+tests:
+  - name: "A colleague's quick fix for the backup job"
+    node: srv1
+    cmd: /usr/local/sbin/backup-quick-fix
+    description: "Dan's script from the backup team. It's what Task 2 asks you to run: read it first with cat /usr/local/sbin/backup-quick-fix."
+  - name: "When does the baseline scan run next?"
+    node: srv1
+    cmd: systemctl list-timers baseline-scan.timer --no-pager; journalctl -u baseline-scan.service -n 5 --no-pager -o cat
+    description: The timer's next and last run, and the last lines the scan service logged.

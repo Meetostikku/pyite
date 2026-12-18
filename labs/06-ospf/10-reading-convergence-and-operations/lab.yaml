@@ -1,0 +1,12 @@
+type: reading
+title: "Fast convergence, maintenance and graceful restart"
+level: advanced
+duration: 20
+tags: [ospf, convergence, bfd, throttling, max-metric, graceful-restart]
+summary: Breaking down the five-stage OSPF convergence budget — sub-second detection with BFD, exponential SPF and LSA throttling, zero-loss maintenance with RFC 6987 MaxLinkMetric, and control-plane reloads with RFC 3623 Graceful Restart.
+objectives:
+  - Break OSPF failover time into its five stages (detection, LSA origination, flooding, SPF, FIB update)
+  - Explain why BFD (RFC 5880/5881) detects link failures faster and more safely than aggressive OSPF Hello timers
+  - Trace three-stage exponential SPF and LSA throttling (initial, second, max wait) and its relationship to minimum LSA arrival
+  - Explain how RFC 6987 stub-router advertisement uses 16-bit MaxLinkMetric (65535) to drain transit traffic while keeping loopbacks reachable
+  - Explain RFC 3623 Graceful Restart, Type 9 Opaque Grace-LSAs, Helper Mode, and why Strict LSA Checking prevents routing loops

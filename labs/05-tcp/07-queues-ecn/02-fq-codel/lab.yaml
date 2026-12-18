@@ -1,0 +1,14 @@
+title: "Active queue management: fq_codel"
+duration: 20
+summary: Replace the plain queue with fq_codel and keep the round trip low under load, without starving the upload.
+objectives:
+  - Explain how CoDel decides to drop from how long packets have waited, not how many are queued
+  - Explain why separate queues per flow protect a ping or a call from a bulk upload
+
+checks:
+  - name: "Task 1: r1 queues towards r2 with fq_codel"
+    node: r1
+    via: sh
+    cmd: tc qdisc show dev eth2 parent 1:10
+    contains: "qdisc fq_codel 20: parent 1:10"
+    hint: Run tc qdisc show dev eth2 on r1. Which queue sits under class 1:10?

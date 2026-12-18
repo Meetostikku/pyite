@@ -1,0 +1,12 @@
+type: reading
+title: "Classes of service: the DiffServ model"
+level: intermediate
+duration: 20
+tags: [qos, diffserv, dscp, phb, intserv, trust-boundary, pcp, mpls-tc]
+summary: Why networks sort traffic into a few classes instead of reserving for each flow, how the DS field names a class, what the standard classes promise, and how marks survive Ethernet, MPLS and tunnels.
+objectives:
+  - Explain why DiffServ replaced per-flow reservations, and what each approach costs
+  - Decode a DS byte into DSCP and ECN, and name the PHB a DSCP selects
+  - Match common applications to RFC 4594 service classes by their loss, delay and jitter needs
+  - Describe a DiffServ domain's edge and interior, and where the trust boundary belongs
+  - Explain how a class is carried in an Ethernet PCP, an MPLS TC field and a tunnel's outer header

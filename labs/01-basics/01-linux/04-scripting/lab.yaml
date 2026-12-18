@@ -1,0 +1,27 @@
+title: "A little scripting: variables, loops and exit codes"
+duration: 40
+summary: Store values in variables, repeat a command for several hosts with a for loop, read exit codes, and save the loop as a script you can run, so the lab helper scripts make sense.
+objectives:
+  - Use a variable and a for loop to run one command for several addresses
+  - Read a command's exit code with $? and use it with && and ||
+  - Save commands in an executable script that takes arguments
+
+checks:
+  - name: "Task 1: /root/answers/sweep.txt says which addresses answer"
+    node: h1
+    via: sh
+    cmd: 'f=/root/answers/sweep.txt; grep -qx "192.168.2.10 up" $f 2>/dev/null && grep -qx "192.168.2.99 down" $f && grep -qx "192.168.1.1 up" $f && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Each line should be an address, one space, then up or down. cat the file to check it."
+  - name: "Task 2: you found curl's exit code for a closed port"
+    node: h1
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/curl-exit 2>/dev/null)" = 7 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run the curl command, then echo $? straight away. Any command in between changes $?."
+  - name: "Task 3: /root/answers/sweep.sh is a script that checks the addresses it is given"
+    node: h1
+    via: sh
+    cmd: 'f=/root/answers/sweep.sh; [ -x $f ] && $f 192.168.2.10 192.168.2.99 2>&1 | tr "\n" ";" | grep -q "192.168.2.10 up;192.168.2.99 down;" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "ls -l shows whether the file has the x permission. Use \"$@\" in the loop for the arguments."

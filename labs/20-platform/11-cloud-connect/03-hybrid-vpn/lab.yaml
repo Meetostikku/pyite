@@ -1,0 +1,27 @@
+title: "A site-to-site VPN with BGP"
+duration: 35
+summary: Connect the on-premises data center to the transit gateway with a route-based IPsec VPN (strongSwan, IKEv2, an XFRM interface) and run BGP over it, so on-premises learns the VPC ranges and both route tables learn the data center - then trip a prefix limit like the clouds enforce.
+objectives:
+  - Explain what the cloud builds for a site-to-site VPN - two tunnels, inside addresses from 169.254.0.0/16, an ASN on each side - and what you configure
+  - Bring up an IKEv2 tunnel with strongSwan and read its security associations and the ESP packets on the wire
+  - Run BGP over the tunnel, propagate the learned range into a second route table, and see what a prefix limit does
+
+checks:
+  - name: "Task 1: the IPsec tunnel is up, and onprem reaches the transit gateway's inside address"
+    node: onprem
+    via: sh
+    cmd: swanctl --list-sas; ping -c 2 -W 1 169.254.10.1
+    regex: "ESTABLISHED[\\s\\S]*INSTALLED[\\s\\S]* 0% packet loss"
+    hint: Is charon running on both tgw and onprem (pgrep charon)? swanctl --load-all loads /etc/swanctl/conf.d/vpn.conf; check that ipsec0 exists and is up on both sides, with the matching if_id 42.
+  - name: "Task 2: onprem's BGP session to the transit gateway is up and learned the three VPC ranges"
+    node: onprem
+    cmd: show bgp ipv4 unicast summary json
+    jq: '(.peers["169.254.10.1"].state) + "|" + (.peers["169.254.10.1"].pfxRcd | tostring)'
+    equals: "Established|3"
+    hint: router bgp 65010 with neighbor 169.254.10.1 remote-as 64512, and no bgp ebgp-requires-policy. The transit gateway's half must be applied too.
+  - name: "Task 2: o1 reaches a1 (a spoke) and c1 (shared) over the VPN"
+    node: o1
+    via: sh
+    cmd: ping -c 2 -W 1 10.1.1.10 && ping -c 2 -W 1 10.3.1.10
+    regex: " 0% packet loss[\\s\\S]* 0% packet loss"
+    hint: onprem must advertise 10.50.0.0/16, and route table rt-spokes on tgw must import it from rt-shared (show ip route vrf rt-spokes).

@@ -1,0 +1,4 @@
+set / network-instance default protocols isis instance core ipv6-unicast admin-state enable
+set / network-instance default protocols isis instance core interface system0.0 ipv6-unicast admin-state enable
+set / network-instance default protocols isis instance core interface ethernet-1/1.0 ipv6-unicast admin-state enable
+set / network-instance default protocols isis instance core interface ethernet-1/2.0 ipv6-unicast admin-state enable

@@ -1,0 +1,77 @@
+title: "Hardening troubleshooting"
+level: advanced
+duration: 60
+prereqs: [hardening-ssh, hardening-mac]
+tags: [linux, ssh, sshd, troubleshooting, authorized_keys, known_hosts, journal, apparmor]
+summary: Work four tickets on the office server, a key that is refused, an admin who is locked out, a nightly copy that stopped and a confined job that fails as root, from the client's message and the server's logs to the cause, and fix each without weakening the policy.
+objectives:
+  - Read an SSH failure from both ends, the client with ssh -v and the server with the journal
+  - Check sshd's effective settings with sshd -T instead of reading the config files by eye
+  - Find why sshd ignores a valid key, and fix the cause instead of turning the check off
+  - Restore trust in a server's host key after checking its fingerprint out of band
+  - Read an AppArmor denial in the kernel log and fix the profile without leaving enforce mode
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: the office LAN
+    hosts:
+      - {ip: 192.168.1.10, node: srv1, iface: eth1}
+      - {ip: 192.168.1.20, node: ws1, iface: eth1}
+
+checks:
+  - name: "Ticket 1: carol logs in to srv1 with her key"
+    node: ws1
+    via: sh
+    cmd: 'su - carol -c "ssh -o BatchMode=yes -o ConnectTimeout=5 srv1 true" >/dev/null 2>&1 && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Try it as carol with ssh -v srv1, then read srv1's journal for sshd at the same moment."
+  - name: "Ticket 1: carol's login works without weakening srv1's own checks"
+    node: srv1
+    via: sh
+    cmd: 'sshd -T 2>/dev/null | grep -qx "strictmodes yes" && [ -z "$(find /home/carol -maxdepth 0 -perm /022)" ] && [ -f /home/carol/.ssh/authorized_keys ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Fix the cause the journal names, not the check that found it. sshd -T shows what srv1 enforces; the Scenario says what must stay."
+  - name: "Ticket 2: bob logs in to srv1 with his key, and dave still can't"
+    node: ws1
+    via: sh
+    cmd: 'su - bob -c "ssh -o BatchMode=yes -o ConnectTimeout=5 srv1 true" >/dev/null 2>&1 && ! su - dave -c "ssh -o BatchMode=yes -o ConnectTimeout=5 srv1 true" >/dev/null 2>&1 && echo correct || echo "not yet"'
+    contains: correct
+    hint: "The journal on srv1 says why sshd turned bob away. Which setting does that line name?"
+  - name: "Ticket 2: srv1's login policy is still the one the office agreed"
+    node: srv1
+    via: sh
+    cmd: 'sshd -T 2>/dev/null | grep -qx "allowgroups sshusers" && ! sshd -T 2>/dev/null | grep -q "^allowusers" && id -nG bob | tr " " "\n" | grep -qx sshusers && echo correct || echo "not yet"'
+    contains: correct
+    hint: "The policy stays as the office agreed it. If sshd -T shows a different policy after your change, the change was made in the wrong place; go back to what the journal line named."
+  - name: "Ticket 3: alice's nightly copy reaches srv1, with host keys still checked"
+    node: ws1
+    via: sh
+    cmd: 'systemctl start push-report.service >/dev/null 2>&1 && g=$(su - alice -c "ssh -G srv1") && echo "$g" | grep -Eqx "stricthostkeychecking (true|ask)" && ! echo "$g" | grep -q "^userknownhostsfile /dev/null" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "systemctl status push-report.service and journalctl -u push-report show scp's own message."
+
+  - name: "Ticket 4: the inbox index runs again, still confined by its profile in enforce mode"
+    node: srv1
+    via: sh
+    cmd: '. /run/pyite-apparmor.env && m=$(cat /sys/kernel/security/apparmor/policy/namespaces/$AA_NS/profiles/inbox-index.*/mode 2>/dev/null) && [ "$m" = enforce ] && systemctl cat inbox-index.service | grep -q "^ExecStart=/usr/bin/aa-exec -n \${AA_NS} -p inbox-index -- /usr/local/bin/inbox-index$" && systemctl start inbox-index.service >/dev/null 2>&1 && ! aa-exec -n "$AA_NS" -p inbox-index -- /usr/bin/head -c 1 /etc/shadow >/dev/null 2>&1 && echo correct || echo "not yet"'
+    contains: correct
+    hint: "The job runs as root and still gets Permission denied. What else, besides file modes, decides what a process may open? dmesg shows the kernel's side."
+
+tests:
+  - name: "carol logs in"
+    node: ws1
+    cmd: su - carol -c "ssh -o BatchMode=yes srv1 hostname"
+    description: Carol's login from ws1 with her key, as she does it every day.
+  - name: "bob logs in"
+    node: ws1
+    cmd: su - bob -c "ssh -o BatchMode=yes srv1 hostname"
+    description: Bob's first login to srv1 as an admin.
+  - name: "Index the inbox now"
+    node: srv1
+    cmd: systemctl start inbox-index.service; systemctl status inbox-index.service --no-pager -n 5
+    description: Starts the job the timer runs every 15 minutes, and shows its status and last log lines.
+  - name: "Run alice's nightly copy now"
+    node: ws1
+    cmd: systemctl start push-report.service; systemctl status push-report.service --no-pager -n 5
+    description: Starts the job the timer runs at 01:30, and shows its status and last log lines.

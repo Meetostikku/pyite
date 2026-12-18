@@ -1,0 +1,12 @@
+type: reading
+title: "VXLAN encapsulation and EVPN Layer 2"
+level: intermediate
+duration: 25
+tags: [datacenter, vxlan, evpn, mac-vrf, vni, imet, route-type-2, route-type-3, ingress-replication]
+summary: How VXLAN wraps Ethernet frames in UDP packets across a routed underlay, and how MP-BGP EVPN replaces flood-and-learn with Route Type 3 (IMET) and Route Type 2 (MAC/IP) control-plane signaling.
+objectives:
+  - Read every field of a VXLAN-encapsulated packet and calculate its MTU overhead
+  - Explain why VXLAN varies the outer UDP source port for underlay ECMP
+  - Describe the roles of the MAC-VRF, EVI, Route Distinguisher, and Route Target in EVPN
+  - Trace how EVPN Route Type 3 (IMET) builds an ingress-replication flood list for BUM traffic
+  - Trace how EVPN Route Type 2 advertises host MAC and IP addresses, handles MAC mobility, and enables ARP suppression

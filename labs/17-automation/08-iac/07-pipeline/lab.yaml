@@ -1,0 +1,39 @@
+title: "A pipeline: validate, apply, verify"
+duration: 30
+summary: Point OpenTofu at the same source of truth as Ansible, make the FRR role check every rendered configuration with FRR's own parser, and deliver a routing change through a pipeline that refuses a bad change and proves a good one worked.
+objectives:
+  - Drive two tools from one source of truth
+  - Validate a change before it touches any device, using the device's own parser
+  - Run a validate, apply and verify pipeline and read its record
+checks:
+  - name: "Task 1: OpenTofu reads fabric.yml and has nothing to change"
+    node: controller
+    cmd: cd /root/iac/tofu && grep -q yamldecode main.tf && source /root/iac/secrets/dns-key.env && tofu plan -detailed-exitcode -no-color -input=false >/dev/null && echo ONE_SOURCE
+    contains: "ONE_SOURCE"
+    hint: "Replace variable routers with a locals block that reads ../fabric.yml with yamldecode(file(...)), and loop over local.fabric.routers."
+  - name: "Task 2: the pipeline rejected the typo at the validate stage"
+    node: controller
+    cmd: grep -q 'vtysh -C' /root/iac/ansible/roles/frr/tasks/main.yml && grep 'PIPELINE_REJECTED stage=validate' /root/iac/reports/history.log
+    contains: "PIPELINE_REJECTED stage=validate"
+    hint: "Add the candidate render and vtysh -C dry run to the frr role, then run /root/iac/pipeline/pipeline.sh with the change as written."
+  - name: "Task 3: r1 reaches r3's loopback through r2"
+    node: r1
+    cmd: show ip route 10.255.0.3/32 json
+    jq: '.["10.255.0.3/32"][0].nexthops[0].ip'
+    equals: "10.0.1.1"
+    hint: "Fix the cost in fabric.yml and run the pipeline again."
+  - name: "Task 3: the pipeline's last run passed every stage"
+    node: controller
+    cmd: tail -1 /root/iac/reports/history.log
+    contains: "PIPELINE_OK"
+    hint: "Read the end of the pipeline's output: which stage stopped it?"
+tests:
+  - name: "Pipeline history"
+    node: controller
+    cmd: cat /root/iac/reports/history.log
+    description: One line per pipeline run, newest last.
+  - name: "Path from r1 to r3's loopback"
+    node: r1
+    cmd: traceroute -n -q1 -w1 -s 10.255.0.1 10.255.0.3
+    trace: true
+    description: Which way r1 goes to reach r3's loopback.

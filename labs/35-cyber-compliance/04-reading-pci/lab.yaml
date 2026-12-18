@@ -1,0 +1,13 @@
+type: reading
+title: "PCI DSS: protecting cardholder data"
+level: intermediate
+duration: 35
+tags: [compliance, pci-dss, cardholder-data, cde, scoping, segmentation, saq, roc, qsa, tokenization, masking, payment-cards]
+summary: Who the card industry's security standard applies to and who enforces it, which card data may be kept and which never, the 12 requirements under six goals in v4.0.1 traced along one card payment, how the cardholder data environment sets the scope and why segmentation shrinks it, and how a shop proves compliance with a self-assessment or an assessor's report.
+objectives:
+  - Say who PCI DSS applies to, who maintains it and who enforces it, and name the current version and its key dates
+  - Tell cardholder data from sensitive authentication data, and explain why sensitive authentication data is never kept after authorisation
+  - Tell masking a card number on screen from rendering it unreadable in storage (truncation, tokens, hashing, encryption)
+  - Name the 12 requirements under their six goals and give a network example of each
+  - Sort systems into the cardholder data environment, connected-to or security-impacting, and out of scope, and explain how segmentation and its testing shrink the scope
+  - Tell a self-assessment questionnaire from a Report on Compliance by a Qualified Security Assessor, and the defined approach from the customised one

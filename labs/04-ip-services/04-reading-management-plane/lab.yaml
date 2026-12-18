@@ -1,0 +1,12 @@
+type: reading
+title: "Running routers: secure access, central accounts and monitoring"
+level: foundation
+duration: 20
+tags: [ssh, aaa, radius, tacacs, syslog, snmp, telemetry, management]
+summary: How engineers reach and run routers safely, how one server decides who may log in and records what they did, and how routers report events and numbers to the people watching them.
+objectives:
+  - Describe the three layers of SSH and what a host key and a public-key login each prove
+  - Compare RADIUS and TACACS+, read a RADIUS packet's fields, and explain how method lists fall back
+  - Decode a syslog priority value and choose a sensible severity filter
+  - Explain SNMP's managers, agents, OIDs and versions, and when a trap beats polling
+  - Say what streaming telemetry changes compared with SNMP polling

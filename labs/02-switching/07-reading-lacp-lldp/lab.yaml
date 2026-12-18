@@ -1,0 +1,11 @@
+type: reading
+title: "Link aggregation, hashing and LLDP"
+level: foundation
+duration: 20
+tags: [switching, lag, lacp, 802.1ax, 802.3ad, hashing, lldp, 802.1ab, tlv]
+summary: How LACP negotiates a multi-cable Link Aggregation Group, how per-flow hashing spreads traffic without reordering packets, and how LLDP discovers physical neighbours across every link.
+objectives:
+  - Explain why a LAG adds capacity and fast failover without creating a spanning tree loop
+  - Read LACP Actor/Partner fields, state flags and timers and distinguish active from passive negotiation
+  - Predict how Layer 2 versus Layer 3+4 hashing distributes single and multiple flows across LAG members
+  - Explain how LLDP frames use TLVs and a link-local multicast address to verify physical cabling

@@ -1,0 +1,14 @@
+title: "The bandwidth-delay product and buffer autotuning"
+duration: 20
+summary: Work out how much data must be in flight to fill the link, then give the receiver a buffer that can grow that big.
+objectives:
+  - Work out a link's bandwidth-delay product and the receive window it needs
+  - Explain how Linux grows a receive buffer while data flows, and what caps it
+
+checks:
+  - name: "Task 1: server's receive buffer can grow past twice the bandwidth-delay product (500 KB)"
+    node: server
+    via: sh
+    cmd: sysctl -n net.ipv4.tcp_rmem | awk '{print ($3>=500000)?"big enough":"too small"}'
+    contains: "big enough"
+    hint: The third number of net.ipv4.tcp_rmem on server is the most a socket's receive buffer may grow to.

@@ -1,0 +1,610 @@
+# A network device baseline: write the checklist, then hold two routers to it
+
+## Before you start
+
+- `baseline-primer`: what a baseline is, and how a scanner checks one on a server.
+- `compliance-reading-stigs` (35-cyber-compliance): what a Security Technical Implementation Guide (STIG) is, and how its rules point back to controls.
+- `services-device-management` and `services-logging-snmp` (04-ip-services): the SR Linux commands for banners, logging, time and the Simple Network Management Protocol (SNMP). This lab reuses them without teaching them again.
+
+## Scenario
+
+The servers in this module have a scanner. `oscap` reads the rules of the SCAP Security Guide (SSG) and checks them one by one (`baseline-primer`). The routers have nothing like that: there is no SSG profile for a Nokia SR Linux router or for FRR. The auditor still wants to see that they are hardened.
+
+So you'll do what network teams do:
+
+1. Write a short baseline of your own, built from the controls.
+2. Check both routers against it from the management server.
+3. Fix what fails.
+4. Turn the checklist into a script. Its output is the evidence you hand the auditor.
+
+`r1` runs SR Linux. `r2` runs FRR on Alpine Linux. Both were set up quickly and never reviewed.
+
+| Node | Platform | Role | Addresses |
+|---|---|---|---|
+| `noc` | Linux (Debian) | management server: syslog receiver, Network Time Protocol (NTP) server, SNMP tools, Secure Shell (SSH) client | `eth1` `192.168.2.10/24`, `eth2` `192.168.3.10/24` |
+| `r1` | Nokia SR Linux | router | `e1-1` `192.168.2.1/24`, `e1-2` `10.0.12.0/31` (spare) |
+| `r2` | FRR on Alpine Linux | router | `eth1` `192.168.3.1/24`, `eth2` `10.0.12.1/31` (spare) |
+
+You work on `noc`, logged in as `root`. `ssh r1` and `ssh r2` log you in to the routers as `alex`, with a key the lab has already installed.
+
+### What's real here, and what isn't
+
+Both routers are containers on the lab's virtual machine (VM), like every node in PYITE.
+
+- **`r1` stands in for a vendor router.** SR Linux is Nokia's network operating system (NOS), here run as a container. Its configuration tree, its commands and its factory defaults are SR Linux's own, so what you find and fix on `r1` is what you would find and fix in SR Linux. What it doesn't have is the hardware: no console port, no power supplies, no boot image to verify.
+- **`r2` stands in for a router built on a general-purpose Linux.** FRR is a routing suite: it does the routing, and the operating system does the rest. Alpine Linux supplies the management services (`sshd`, `snmpd`, `chronyd`, BusyBox `syslogd`). One thing a container can't do: set the clock, because it shares the clock of the VM. So `r2`'s time service follows `noc` without setting the clock (Part 3).
+- **The baseline is yours, not the Defense Information Systems Agency's (DISA's).** A production audit of a Cisco, Juniper or Nokia router uses that vendor's Network Device Management (NDM) STIG. It has its own rule IDs, exact check text and a severity for every rule. It also has many more rules than your six items: the NDM STIG for routers running Cisco's Internetwork Operating System, IOS XR, lists 27 on stigviewer.com. Your checklist covers the same families in a shorter form. A fold in Part 1 shows two real rules that ask for more than this lab does.
+- **The secrets are on the page.** The SNMP passwords below are lab values printed in this workbook. On a real network they come from a secrets store, and logins come from named accounts on a central authentication server.
+
+## Concepts for this lab
+
+### Two planes: managing the router, and what it forwards
+
+**The gist:** a router does two separate jobs. It forwards other people's traffic, and it lets its own administrators in to manage it. Security guides treat the two separately.
+
+Think of a bank branch. The cash desk serves customers all day. The back office, where staff change the safe's code, is a different door with different rules. For a router, the back office is the **management plane**: how people and tools reach the device, who they are, what is logged, and what time it says. The cash desk is the **data plane**: the traffic the router forwards for everyone else.
+
+This lab is about the management plane. That's where a stolen password turns into control of the network.
+
+### The guides that cover it
+
+The DISA splits its guidance for a router in two:
+
+- The **Network Device Management Security Requirements Guide** (the NDM SRG) states the management requirements for any network device. Each vendor's **NDM STIG** turns them into rules for one product.
+- Separate router and switch guides cover the data plane.
+
+Most management requirements fall into six families. Each one maps to a control in Special Publication (SP) 800-53 of the National Institute of Standards and Technology (NIST). A control says what must be achieved, never which command achieves it.
+
+| Family | Asks for | NIST SP 800-53 |
+|---|---|---|
+| encrypted, authenticated management | SSH only, no Telnet; named accounts; keys or a central server, no shared passwords | AC-17(2), IA-2 |
+| login notice | the approved notice before anyone logs in | AC-8 |
+| central logging | logs leave the device for a server that keeps them | AU-4(1), AU-9(2) |
+| time | the device's clock from an authoritative source, so logs from many devices line up | AU-8, SC-45(1) |
+| monitoring | SNMP version 3 (SNMPv3) with authentication and privacy; no community strings | SC-8, IA-3 |
+| least functionality | unused interfaces and services off | CM-7 |
+
+Two of those words need a picture. Older SNMP (versions 1 and 2c) has no real login. A request carries a **community string**, a shared word sent in clear text, and the agent answers anyone who knows the word. SNMPv3 replaces it with named users. Each user has an authentication password, which proves who is asking, and a privacy password, which encrypts the reply (Request for Comments (RFC) 3414).
+
+DISA's documents are the authority for the exact wording and the requirement IDs. Lesson `compliance-reading-stigs` explains how to read them. Your checklist in this lab names only the controls.
+
+### A checklist you can check from outside
+
+A good checklist item has three parts:
+
+1. **What** must be true.
+2. **Which control** asks for it.
+3. **How to check it** without trusting the device's own word.
+
+The third part is the one people skip. Take "SNMPv3 only". You could read the SNMP configuration and look for community lines. A stronger check is the one an attacker would make: send a request with the community `public` and see that nothing answers. The outside test also catches settings you didn't know existed, and an auditor can repeat it from the management server.
+
+### Two kinds of router
+
+The checklist is the same for both routers. The fixes are not.
+
+- `r1` is a network operating system. Every management service is set in one configuration tree, with commands like `set / system ntp …`.
+- `r2` is a routing suite on a general-purpose Linux. FRR handles routing and its own interface settings. The management services are ordinary Linux daemons (`sshd`, `snmpd`, `chronyd` and BusyBox `syslogd`), each with its own file.
+
+## Part 1 — Write the checklist
+
+### Why
+
+You can't check against a baseline nobody wrote down. Writing it yourself, with a control on every line, also makes it defensible. Every item is there because a control asks for it, not because someone likes it.
+
+### How
+
+Start from the six families above. For each one, write one line with three things: the requirement in your words, its control in brackets, and the command that shows it from `noc`. For example:
+
+```text
+2. A login banner with the approved notice before every login (AC-8): ssh shows "Authorized use only"
+```
+
+The approved notice for these routers is short: `Authorized use only. Activity on this device is monitored and recorded.`
+
+```show
+title: "From a control to a checklist line"
+text: "Step through how one line of the checklist is built. Each arrow means 'feeds into'."
+simplifies: "One item is shown; the checklist has six, one per family."
+stage:
+  nodes:
+    ctl: {at: [60, 140], icon: "🏛", label: "AC-8"}
+    req: {at: [260, 40], icon: "📝", label: "requirement"}
+    how: {at: [260, 240], icon: "🔍", label: "check from noc"}
+    line: {at: [470, 140], icon: "✅", label: "checklist line"}
+  links:
+    - ctl-req
+    - ctl-how
+    - req-line
+    - how-line
+tables:
+  "checklist line 2":
+    columns: [requirement, control, "check from noc"]
+    rows: []
+simulate:
+  - caption: "Start from the control. AC-8, system use notification, says: show a notice before access is granted. It doesn't say how; that is your job."
+    send: [{from: ctl, to: req, label: "what", color: "#1c7ed6"}]
+    tables: {"checklist line 2": {set: [["approved notice before every login", "", ""]]}}
+  - caption: "Then decide how you would prove it without trusting the router: log in from noc and read what appears before the prompt."
+    send: [{from: ctl, to: how, label: "how", color: "#1c7ed6"}]
+    tables: {"checklist line 2": {set: [["approved notice before every login", "AC-8", "ssh shows \"Authorized use only\""]]}}
+  - caption: "Together they make one line that anyone can repeat. Five more lines like it, one per family, make the checklist for Task 1."
+    send: [{from: req, to: line, label: "", color: "#2b8a3e"}, {from: how, to: line, label: "", color: "#2b8a3e", at: 0.3}]
+```
+
+**Task 1.** Write `/root/checklist.txt` on `noc`: at least six items, one per line, each naming its NIST SP 800-53 control (like `AC-8`), and together covering SSH, the banner, logging, NTP, SNMP and interfaces.
+
+### What happened
+
+A complete list has the six families, each with a control and a check from `noc`. The lab's check reads your file for six lines that name a control, and for the six subjects.
+
+Now look at what isn't on it: routing protocol security, access lists for transit traffic, and the hardware. Those belong to the router guides, not the management one. A short list that every router really meets is worth more than a long one nobody checks.
+
+<details class="deeper"><summary>Going deeper: two real NDM STIG rules that ask for more</summary>
+
+A vendor's NDM STIG is stricter than your six lines. Two rules from DISA's Cisco IOS XR Router NDM STIG, as stigviewer.com shows them (release of 26 February 2026):
+
+| Vulnerability ID | STIG ID | Severity | Title |
+|---|---|---|---|
+| `V-216547` | `CISC-ND-001450` | high | The Cisco router must be configured to send log data to at least two syslog servers for the purpose of forwarding alerts to the administrators and the information system security officer (ISSO). |
+| `V-216535` | `CISC-ND-001030` | medium | The Cisco router must be configured to synchronize its clock with the primary and secondary time sources using redundant authoritative time sources. |
+
+The check for each one is to read the router's configuration for two servers. For the time rule it ends: "If the Cisco router is not configured to synchronize its clock with redundant authoritative time sources, this is a finding." This lab's routers each have one log server and one time source, `noc`. Your checklist would pass them; that STIG would not. When you adapt a real STIG, its rules set the number, not your checklist.
+
+</details>
+
+```quiz
+question: "Why does every checklist line name a control?"
+choices:
+  - text: "So each item can be traced to a requirement, and nobody has to argue whether it belongs"
+    correct: true
+    why: "The control is the reason for the item; without it, the checklist is one engineer's opinion."
+  - text: "Because the scanner needs the control id to run the check"
+    why: "There is no scanner here; the control is for people."
+  - text: "Because NIST controls are the commands to run"
+    why: "Controls say what must be achieved, never how; the check column is yours."
+```
+
+## Part 2 — Hold r1 to it
+
+### Why
+
+SR Linux keeps everything in one tree. That makes it easy to read the whole management configuration at once. It also makes it easy to miss what the factory set for you, because a setting you never typed looks just like one you did.
+
+### How
+
+Look first, before you change anything.
+
+**Predict.** You have never configured SNMP on `r1`. If you send it a request with the community `public`, what do you expect?
+
+Run **SNMP get with the community public, to both routers** in the **Tests** panel. It sends this request to each router:
+
+```text
+snmpget -v2c -c public -t 1 -r 0 192.168.2.1 sysName.0
+```
+
+| Part | Meaning |
+|---|---|
+| `snmpget` | ask an SNMP agent for one value |
+| `-v2c` | use SNMP version 2c |
+| `-c public` | the community string to send |
+| `-t 1 -r 0` | wait 1 second for an answer, and don't retry |
+| `192.168.2.1` | the router to ask (`r1`) |
+| `sysName.0` | the value to ask for: the device's name |
+
+Then read the router's management configuration from `noc`:
+
+```bash on:noc
+ssh r1 "info from running /system banner"
+ssh r1 "info from running /system snmp"
+ssh r1 "info from state /system ntp"
+ssh r1 "info from running /interface ethernet-1/2 admin-state"
+tail -3 /var/log/remote.log
+```
+
+Each `ssh r1 "…"` line runs one SR Linux command on `r1` and prints the answer on `noc`.
+
+- `info` prints a part of the configuration tree.
+- `from running` reads the **running** configuration: what has been committed.
+- `from state` reads the **state**: the configuration plus live values, such as whether NTP is synchronised.
+- The path (`/system banner`, `/system snmp`, …) picks the branch of the tree.
+- `tail -3 /var/log/remote.log` shows the last three lines that `noc`'s syslog receiver has written.
+
+The SNMP test, measured before any change, answered for both routers:
+
+```text
+SNMPv2-MIB::sysName.0 = STRING: r1
+```
+
+Read it from the left. `SNMPv2-MIB::sysName.0` is the value you asked for, by its name in the Management Information Base (MIB). `STRING: r1` is its type and its value. `r2` answered too.
+
+You never configured `public` on `r1`, yet it answered. SR Linux ships an access group, `SNMPv2-RO-Community`, with that community (lab `services-logging-snmp` met it first), and the SNMP agent is on in the `default` network instance. The rest of the look told the same story:
+
+- `r1` already shows a banner, SR Linux's own welcome box. It isn't the approved notice.
+- Nothing from `r1` was in `remote.log`.
+- NTP was off.
+- The spare port was up.
+
+So five of the six items fail. Only SSH with `alex`'s key passes, because the lab set that up.
+
+The SR Linux commands you need, from labs `services-device-management` and `services-logging-snmp`:
+
+```text
+set / system banner login-banner "…"
+set / system logging network-instance default
+set / system logging remote-server 192.168.2.10 transport udp
+set / system logging remote-server 192.168.2.10 facility auth priority match-above informational
+set / system ntp admin-state enable
+set / system ntp network-instance default
+set / system ntp server 192.168.2.10 iburst true
+set / system snmp access-group lab-v3 security-level auth-priv
+delete / system snmp access-group SNMPv2-RO-Community
+set / interface ethernet-1/2 admin-state disable
+```
+
+| Line | What it does |
+|---|---|
+| `banner login-banner "…"` | the text shown at login; put the approved notice between the quotes |
+| `logging network-instance default` | send log messages out through the `default` network instance, where `noc` is reachable |
+| `logging remote-server 192.168.2.10 transport udp` | send them to `noc` over the User Datagram Protocol (UDP), the usual syslog transport |
+| `… facility auth priority match-above informational` | which messages to send: those of the `auth` facility at `informational` or more severe |
+| `ntp admin-state enable`, `ntp network-instance default` | turn the NTP client on, and reach the server through `default` |
+| `ntp server 192.168.2.10 iburst true` | use `noc` as the time source; `iburst` sends a quick burst of requests at the start, so the first sync comes sooner |
+| `snmp access-group lab-v3 security-level auth-priv` | an access group that only accepts SNMPv3 requests with both authentication and privacy |
+| `delete … SNMPv2-RO-Community` | remove the factory group that answers `public` |
+| `interface ethernet-1/2 admin-state disable` | turn the spare port off |
+
+The SNMPv3 user is `mon`, with `hmac-sha2-256` authentication password `mon-auth-pass` and `cfb128-aes-128` privacy password `mon-priv-pass`. `hmac-sha2-256` is the authentication algorithm, a Hash-based Message Authentication Code (HMAC) with SHA-256. `cfb128-aes-128` is the encryption: the Advanced Encryption Standard (AES) with a 128-bit key.
+
+To test the user from `noc`, the lab's own check sends this SNMPv3 request:
+
+```text
+snmpget -v3 -l authPriv -u mon -a SHA-256 -A mon-auth-pass -x AES -X mon-priv-pass -t 2 -r 1 192.168.2.1 sysName.0
+```
+
+| Option | Meaning |
+|---|---|
+| `-v3` | SNMP version 3 |
+| `-l authPriv` | security level: authenticate and encrypt |
+| `-u mon` | the user name |
+| `-a SHA-256`, `-A mon-auth-pass` | the authentication algorithm and password |
+| `-x AES`, `-X mon-priv-pass` | the privacy (encryption) algorithm and password |
+| `-t 2 -r 1` | wait 2 seconds, and retry once |
+
+```show
+title: "r1's management plane, before and after"
+text: "Step through the six checklist items on r1. 'before' was measured before Task 2, 'after' once the changes are committed."
+simplifies: "Each item is one or two lines of SR Linux configuration; the real changes go in together, in one commit."
+stage:
+  nodes:
+    noc: {at: [60, 140], icon: "🖥", label: "noc"}
+    r1: {at: [300, 140], icon: "📡", label: "r1 (SR Linux)"}
+    spare: {at: [520, 140], icon: "🔌", label: "e1-2 spare"}
+  links:
+    - noc-r1
+    - r1-spare
+tables:
+  "r1 against the checklist":
+    columns: [item, before, after]
+    rows: []
+simulate:
+  - caption: "SSH with alex's key works from the start, and SR Linux has no Telnet to turn off. Item 1 passes before you touch anything."
+    send: [{from: noc, to: r1, label: "ssh alex", color: "#2b8a3e"}]
+    tables: {"r1 against the checklist": {set: [["1 SSH, keys", "PASS", "PASS"]]}}
+  - caption: "The factory welcome box is a banner, but not the approved notice, so item 2 fails until the login-banner is set."
+    tables: {"r1 against the checklist": {set: [["2 notice", "FAIL", "PASS"]]}}
+  - caption: "Logging and NTP both point at noc once they're configured. Lines appear in noc's remote.log, and r1 reports synchronized 192.168.2.10 after about half a minute."
+    send: [{from: r1, to: noc, label: "syslog, NTP", color: "#1c7ed6"}]
+    tables: {"r1 against the checklist": {set: [["3 logging", "FAIL", "PASS"], ["4 NTP", "FAIL", "PASS"]]}}
+  - caption: "public stops answering when the factory access group is deleted. The user mon, with both passwords, gets an answer over SNMPv3."
+    send: [{from: noc, to: r1, label: "snmpget -v3", color: "#1c7ed6"}]
+    tables: {"r1 against the checklist": {set: [["5 SNMPv3 only", "FAIL", "PASS"]]}}
+  - caption: "The spare port goes administratively down: switched off in the configuration."
+    send: [{from: r1, to: spare, label: "admin-state disable", color: "#c92a2a"}]
+    tables: {"r1 against the checklist": {set: [["6 spare port", "FAIL", "PASS"]]}}
+  - caption: "End result: five items went from FAIL to PASS in one commit, and all six now pass. Part 3 does the same for r2, where the fixes live in different places."
+```
+
+**Task 2.** Bring `r1` up to your checklist: the approved notice as its login banner, logs to `noc`, time from `noc`, SNMPv3 with the `mon` user only, and `ethernet-1/2` administratively down. Log in on `r1` from its terminal, or with `ssh r1` from `noc`. Make the changes between `enter candidate` and `commit now`, so they take effect together.
+
+### What happened
+
+Measured on the lab after the commit:
+
+- `ssh r1` prints the notice before every login and every command.
+- `remote.log` on `noc` fills with lines like `from 192.168.2.1: <182>1 … r1 sr_log_mgr …`. `from 192.168.2.1` is the sender, `r1`. `sr_log_mgr` is the SR Linux process that wrote the line.
+- `info from state /system ntp synchronized` says `unsynchronized` for the first half a minute, then `synchronized 192.168.2.10`.
+- `snmpget -v2c -c public` now ends with `Timeout: No Response from 192.168.2.1.` The router no longer answers the community at all.
+- The SNMPv3 request returns `STRING: r1`.
+
+<details class="deeper"><summary>Going deeper: the number in angle brackets</summary>
+
+Every syslog message starts with a priority value (PRI) in angle brackets. It packs two numbers into one: facility × 8 + severity (RFC 5424 §6.2.1). The facility says which part of the system wrote the message; the severity says how urgent it is, from 0 (emergency) to 7 (debug).
+
+`<182>` is 22 × 8 + 6: facility 22 (`local6`, one of the facilities left for local use) and severity 6 (informational). The `1` straight after it is the version of the RFC 5424 message format. `r2`'s lines in Part 3 use the older format, without a version.
+
+</details>
+
+While you're in the tree, look at `info from running /system aaa authentication`. Besides `alex`, it holds platform accounts (`admin-user`, `linuxadmin-user`) with keys and a password of their own. An account you didn't create is still an account on your device. Reviewing it belongs on the checklist too.
+
+```quiz
+question: "You never set SNMP community public on r1, but it answered. What does that say about building a baseline?"
+choices:
+  - text: "Factory defaults are part of the configuration; check what the device does, not only what you typed"
+    correct: true
+    why: "SR Linux ships SNMPv2-RO-Community; an outside check found it, a review of your own commands wouldn't."
+  - text: "SR Linux has a bug"
+    why: "It's a documented default; the lesson is to look."
+  - text: "Read-only SNMP doesn't matter"
+    why: "Read-only SNMP gives away interfaces, addresses and neighbours, which is a map for an attacker."
+```
+
+## Part 3 — Hold r2 to it
+
+### Why
+
+On a Linux-based router, half the checklist isn't in the router's configuration at all. FRR's `vtysh` shell shows FRR's own settings. A review that reads only its `show running-config` would pass `r2` on SSH and SNMP without ever looking at them.
+
+### How
+
+**Predict.** `r2` was set up as quickly as `r1`. Which of the six items do you expect it to fail, and where would you look for each one?
+
+Look at each daemon on its own terms, in `r2`'s terminal:
+
+```bash on:r2
+ps -o pid,args | grep -E "sshd|snmpd|zebra|syslogd|chronyd" | grep -v grep
+sshd -T | grep -E "^(permitrootlogin|passwordauthentication|kbdinteractiveauthentication|banner)"
+cat /etc/snmp/snmpd.conf
+vtysh -c "show running-config"
+```
+
+| Command | What it shows |
+|---|---|
+| `ps -o pid,args` | every running process, with two columns: its process ID and its full command line. The `grep -E` keeps the five daemons this checklist cares about; `grep -v grep` drops the `grep` itself |
+| `sshd -T` | the settings `sshd` really uses, after reading all its files, one lowercase keyword and value per line (sshd(8)). The `grep` keeps four of them |
+| `cat /etc/snmp/snmpd.conf` | the SNMP agent's configuration file |
+| `vtysh -c "show running-config"` | FRR's running configuration |
+
+Measured before any change:
+
+```text
+   88 sshd: /usr/sbin/sshd [listener] 0 of 10-100 startups
+   93 snmpd -Lf /var/log/snmpd.log -p /run/snmpd.pid
+  138 /usr/lib/frr/zebra -d -F traditional -A 127.0.0.1 -s 90000000
+permitrootlogin yes
+passwordauthentication yes
+kbdinteractiveauthentication yes
+banner none
+```
+
+Read it in two halves.
+
+**The processes.** Three of the five daemons run: `sshd` (the SSH server, listening for logins), `snmpd` (the SNMP agent, writing its own log to `/var/log/snmpd.log`) and `zebra` (FRR's core daemon). No `syslogd` and no `chronyd` ran, so nothing sends logs to `noc` and nothing keeps time.
+
+**The SSH settings.**
+
+| Line | Means | Item |
+|---|---|---|
+| `permitrootlogin yes` | root may log in over SSH | 1 fails |
+| `passwordauthentication yes` | passwords are accepted | 1 fails |
+| `kbdinteractiveauthentication yes` | keyboard-interactive login, another way to type a password, is on | 1 fails |
+| `banner none` | no notice is shown before login | 2 fails |
+
+And `snmpd.conf` had `rocommunity public`: read-only access for anyone who sends the community `public`. Item 5 fails.
+
+One thing is already right. FRR's daemons were started with `-A 127.0.0.1` (you can see it on the `zebra` line). That option sets the address of each daemon's own terminal port. With the loopback address, the ports are reachable only from inside `r2`, so SSH is the only remote way in. That is also why the login notice on `r2` belongs to `sshd`.
+
+The pieces, each a Linux tool:
+
+| Item | On `r2` |
+|---|---|
+| SSH | a drop-in in `/etc/ssh/sshd_config.d/` with `PermitRootLogin no`, `PasswordAuthentication no`, `KbdInteractiveAuthentication no` and `Banner /etc/issue.net`; then `kill -HUP` the listener |
+| logging | FRR's `log syslog informational`, and BusyBox `syslogd -L -R 192.168.3.10` to keep a local copy and send everything to `noc` |
+| time | `chronyd -x` with `server 192.168.3.10 iburst`. `-x` means chrony tracks `noc` without setting the clock: a container can't set the clock it shares with the VM that runs the lab (lesson `baseline-reading-what-a-container-cant-show`) |
+| SNMP | `snmpd.conf` with `createUser mon SHA-256 mon-auth-pass AES mon-priv-pass` and `rouser mon priv`, and no community |
+| spare port | `interface eth2` / `shutdown` in FRR |
+
+A few of those need a word:
+
+- A **drop-in** is a small extra file in `sshd_config.d/` that `sshd` reads along with its main file. Putting your settings there keeps them apart from the package's own file.
+- `kill -HUP` sends the hang-up signal to the `sshd` listener, which makes it read its configuration again (sshd(8)).
+- In `syslogd`, `-R 192.168.3.10` forwards every message to `noc`, and `-L` keeps a local copy as well.
+- In `snmpd.conf`, `createUser` defines the SNMPv3 user and its two passwords. `rouser mon priv` gives that user read-only access, and only with privacy (encryption) on.
+
+```show
+title: "One checklist, two kinds of fix"
+text: "Step through where each checklist item lives on r2. An arrow from the checklist means 'is fixed here'."
+simplifies: "Daemon restarts and the files' exact contents are left out."
+stage:
+  nodes:
+    list: {at: [60, 140], icon: "📝", label: "checklist"}
+    frr: {at: [300, 40], icon: "🧭", label: "FRR (vtysh)"}
+    linux: {at: [300, 240], icon: "🐧", label: "Linux daemons"}
+    r2: {at: [520, 140], icon: "📡", label: "r2"}
+  links:
+    - list-frr
+    - list-linux
+    - frr-r2
+    - linux-r2
+tables:
+  "where each item lives on r2":
+    columns: [item, "fixed in", tool]
+    rows: []
+simulate:
+  - caption: "FRR owns its interfaces and its own log messages: shutdown on eth2, and log syslog so FRR's messages reach the system log."
+    send: [{from: list, to: frr, label: "items 3, 6", color: "#1c7ed6"}]
+    tables: {"where each item lives on r2": {set: [["3 logging (FRR's part)", "FRR", "log syslog"], ["6 spare port", "FRR", "shutdown"]]}}
+  - caption: "Linux owns everything else, each daemon with its own file. Logging appears twice: FRR hands its messages to syslogd, and syslogd sends them to noc."
+    send: [{from: list, to: linux, label: "items 1–5", color: "#1c7ed6"}]
+    tables: {"where each item lives on r2": {set: [["1 SSH, keys", "Linux", "sshd"], ["2 notice", "Linux", "sshd"], ["3 logging (to noc)", "Linux", "syslogd"], ["4 NTP", "Linux", "chronyd"], ["5 SNMPv3 only", "Linux", "snmpd"]]}}
+  - caption: "End result: both sets of changes land on the same router, and the same checks from noc test them. A review of vtysh alone would have seen only two of the seven rows."
+    send: [{from: frr, to: r2, label: "", color: "#2b8a3e"}, {from: linux, to: r2, label: "", color: "#2b8a3e", at: 0.3}]
+```
+
+**Task 3.** Bring `r2` up to the same checklist: SSH with keys only, no root login, the approved notice before login; logs to `noc`; time from `noc`; SNMPv3 with the `mon` user only; `eth2` down. Work in `r2`'s terminal.
+
+### What happened
+
+Measured on the lab after the fixes, one line from each of four checks:
+
+```text
+root@192.168.3.1: Permission denied (publickey).
+^* 192.168.3.10                  8   6    17    25  +1946ns[+4393ns] +/- 7866ns
+eth2@if122910    DOWN           aa:c1:ab:61:ed:0c <BROADCAST,MULTICAST>
+04:28:56 from 192.168.3.1: <38>Dec 16 04:28:56 sshd[266]: Server listening on 0.0.0.0 port 22.
+```
+
+**Line 1, SSH (item 1).** This is a root login from `noc` that refuses to offer a key. The server's answer lists the login methods it still accepts, in brackets. Only `publickey` is left, so passwords are gone. And root was refused. This is the outside proof.
+
+**Line 2, time (item 4).** `chronyc -n sources` lists the time sources `chronyd` knows. Read the line field by field (chronyc(1)):
+
+| Field | Value | Means |
+|---|---|---|
+| mode | `^` | a server |
+| state | `*` | the source `chronyd` follows |
+| address | `192.168.3.10` | `noc` |
+| stratum | `8` | `noc`'s distance from a reference clock, as `noc` reports it |
+| poll | `6` | asks every 2⁶ = 64 seconds |
+| reach | `17` | octal: the last four requests were all answered |
+| last received | `25` | the last good answer was 25 seconds ago |
+| last sample | `+1946ns[+4393ns] +/- 7866ns` | the offset from `noc`, adjusted then as measured, and its margin of error: a few millionths of a second |
+
+**Line 3, the spare port (item 6).** `ip -br link` prints one line per interface: name, state, hardware address and flags. `eth2` is `DOWN`, and `UP` is missing from its flags, because FRR's `shutdown` set the link down. The `@if122910` after the name is the number of the interface at the other end of this container's virtual cable.
+
+**Line 4, logging (item 3).** `noc` receives `r2`'s system log, starting with `sshd`'s own messages. `<38>` is 4 × 8 + 6: facility 4 (`auth`, security messages) and severity 6 (informational). The time comes twice: when `noc` received the line, and when `r2` wrote it.
+
+And for item 5: `snmpget -v2c -c public` to `192.168.3.1` now times out, while SNMPv3 returns `STRING: r2`.
+
+```quiz
+question: "vtysh's show running-config on r2 looks clean. Why isn't that enough for the review?"
+choices:
+  - text: "SSH, SNMP, syslog and NTP on r2 are Linux daemons with their own files, which FRR's configuration doesn't show"
+    correct: true
+    why: "On a Linux-based router, the management plane is mostly the operating system's."
+  - text: "show running-config hides passwords"
+    why: "It may, but the gap here is whole services that FRR doesn't manage."
+  - text: "FRR's configuration is only read at boot"
+    why: "show running-config shows the live configuration; the problem is what it covers."
+```
+
+## Part 4 — The checklist as a script
+
+### Why
+
+A checklist run by hand on two routers takes a morning. On two hundred, it never gets done. A script that runs each check from `noc` and prints PASS or FAIL is the network team's version of the server scan. It repeats exactly, it can be compared run to run, and its output is the evidence.
+
+### How
+
+Write one line per item and router. A small function keeps it readable:
+
+```bash
+r() { if eval "$2" >/dev/null 2>&1; then echo "PASS $1"; else echo "FAIL $1"; fi; }
+r "r2 6 spare port off" 'ssh r2 "ip -br link show eth2" | grep -q DOWN'
+```
+
+Read it in two lines.
+
+- **Line 1 defines a function `r`** with two arguments. `$1` is the label to print. `$2` is the check, a shell command in quotes. `eval` runs that command, and `>/dev/null 2>&1` hides its output. If the command succeeds (exit code 0), `r` prints `PASS` and the label; otherwise `FAIL` and the label.
+- **Line 2 uses it.** The label is `r2 6 spare port off`: router, item number, item. The check logs in to `r2`, prints `eth2`'s one-line state, and `grep -q DOWN` succeeds only if the word `DOWN` is there.
+
+Every other check follows the same shape. Pick the outside test from your checklist (an SSH login, an SNMP request, a line in `noc`'s log) and wrap it in `r`.
+
+```show
+title: "A script as the evidence"
+text: "Step through one run of check-devices.sh after Tasks 2 and 3."
+simplifies: "Two routers are shown; the same loop works for a list of devices from an inventory."
+stage:
+  nodes:
+    sh: {at: [60, 140], icon: "📜", label: "check-devices.sh"}
+    r1: {at: [300, 40], icon: "📡", label: "r1"}
+    r2: {at: [300, 240], icon: "📡", label: "r2"}
+    out: {at: [520, 140], icon: "🧾", label: "PASS / FAIL"}
+  links:
+    - sh-r1
+    - sh-r2
+    - r1-out
+    - r2-out
+simulate:
+  - caption: "Each check asks from outside: an SSH login, an SNMP request, a line in noc's log. r1 gets one check per item; r2 gets seven, because item 1 is checked twice there (keys only, and no root login)."
+    send: [{from: sh, to: r1, label: "6 checks", color: "#1c7ed6"}, {from: sh, to: r2, label: "7 checks", color: "#1c7ed6", at: 0.3}]
+  - caption: "Each answer becomes one line, with the router and the item's number."
+    send: [{from: r1, to: out, label: "PASS ×6", color: "#2b8a3e"}, {from: r2, to: out, label: "PASS ×7", color: "#2b8a3e", at: 0.3}]
+  - caption: "End result: 13 lines, all PASS. That printout is the evidence for the auditor. Run before the fixes, the same script prints a FAIL line for every finding."
+```
+
+**Task 4.** Write `/root/check-devices.sh` on `noc`: it checks every item of your checklist on both routers and prints one `PASS` or `FAIL` line per check, at least eight in all. Run it and make every line `PASS`.
+
+### What happened
+
+Measured on the lab, after Tasks 2 and 3:
+
+```text
+PASS r1 1 ssh with a key
+PASS r1 2 banner
+PASS r1 3 remote logging
+PASS r1 4 ntp
+PASS r1 5 snmpv3 only
+PASS r1 6 spare port off
+PASS r2 1 ssh keys only
+PASS r2 1 no root login
+PASS r2 2 banner
+PASS r2 3 remote logging
+PASS r2 4 ntp
+PASS r2 5 snmpv3 only
+PASS r2 6 spare port off
+```
+
+That is 13 lines: six for `r1` and seven for `r2`. Each says the router, the checklist item and what was tested, so anyone reading it can match it to a line of `/root/checklist.txt`.
+
+Run it before the fixes and the same script lists every finding. Run it every night with a timer, like the server scan in lab `baseline-scan-drift`, and it becomes drift detection for the network: a FAIL the morning after someone's "quick change".
+
+```quiz
+question: "The script uses snmpget -v2c -c public and expects no answer. Why check it that way, rather than reading the SNMP configuration?"
+choices:
+  - text: "It tests what an attacker would try, so it also catches defaults and settings you didn't know about"
+    correct: true
+    why: "That is how r1's factory community was found."
+  - text: "Reading configuration needs a password"
+    why: "The script already logs in over SSH; the reason is what the test proves."
+  - text: "snmpget is faster"
+    why: "Speed isn't the point; an outside test doesn't depend on knowing where a setting lives."
+```
+
+## Verify
+
+```console
+labctl check baseline-network-devices
+```
+
+The **Checks** panel runs the same checks.
+
+## Security lens
+
+- The management plane is the target. A router that forwards perfectly but lets anyone log in or read SNMP is a hardened router for the attacker.
+- The lab's SNMPv3 and test passwords are in this workbook. On a real network they come from a secrets store, and the script reads them from there, not from its own text.
+- Notice it: SNMP requests with a wrong community or user show up in the agent's counters and logs. Sent to `noc`, they are an early sign of someone mapping the network.
+- Central logs only help if the time is right, and they are evidence only if they are kept and protected: module 39-cyber-logging. Item 4 is what makes `r1`'s and `r2`'s lines line up with each other in `remote.log`.
+
+## Further consideration
+
+1. Your checklist has six items. Which item would you add first for a router that sits on the internet edge, and which control would it name?
+2. `r1` has platform accounts you didn't create. How would you decide which accounts a device may have, and how would your script check that?
+3. Your script checks the routers when it runs. What would it miss about a change someone makes by hand between two runs, and how would you close that gap?
+
+## Reference
+
+- [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): AC-8, AC-17(2), AU-4(1), AU-8, AU-9(2), CM-7, IA-2, IA-3, SC-8, SC-45(1) (Concepts, Part 1).
+- [stigviewer.com, Cisco IOS XR Router NDM STIG](https://stigviewer.com/stigs/cisco_ios_xr_router_ndm): the release of 26 February 2026, 27 rules (What's real here).
+- [stigviewer.com, Cisco IOS XR Router NDM STIG, V-216547](https://stigviewer.com/stigs/cisco_ios_xr_router_ndm/2026-02-26/finding/V-216547) and [V-216535](https://stigviewer.com/stigs/cisco_ios_xr_router_ndm/2026-02-26/finding/V-216535): two syslog servers, and redundant time sources (Part 1, Going deeper).
+- [RFC 3410, Introduction to SNMPv3](https://www.rfc-editor.org/rfc/rfc3410) and [RFC 3414, the User-based Security Model](https://www.rfc-editor.org/rfc/rfc3414): community strings, and authentication and privacy in SNMPv3 (Concepts, Parts 2 and 3).
+- [snmpcmd(1)](https://www.net-snmp.org/docs/man/snmpcmd.html): the options `snmpget` shares, `-v`, `-c`, `-t`, `-r`, `-l`, `-u`, `-a`, `-A`, `-x`, `-X` (Part 2).
+- [RFC 5424, The Syslog Protocol](https://www.rfc-editor.org/rfc/rfc5424) §6.2.1: the priority value, facilities and severities (Parts 2 and 3).
+- [SR Linux documentation](https://documentation.nokia.com/srlinux/): `info from running` and `from state`, banners, logging, NTP and SNMP configuration (Part 2).
+- [FRR documentation, basic commands](https://docs.frrouting.org/en/latest/basic.html): `log syslog`, and the `-A` option that sets the daemons' terminal address (Part 3).
+- [FRR documentation, zebra](https://docs.frrouting.org/en/latest/zebra.html): `shutdown` on an interface (Part 3).
+- [sshd(8)](https://man.openbsd.org/sshd): `-T`, extended test mode; `SIGHUP` to reread the configuration (Part 3).
+- [sshd_config(5)](https://man.openbsd.org/sshd_config): `PermitRootLogin`, `PasswordAuthentication`, `KbdInteractiveAuthentication`, `Banner` (Part 3).
+- [snmpd.conf(5)](https://www.net-snmp.org/docs/man/snmpd.conf.html): `createUser`, `rouser`, `rocommunity` (Part 3).
+- [chrony documentation](https://chrony-project.org/documentation.html): chronyd(8) `-x`, don't control the system clock; chronyc(1) `sources` and its columns (Part 3).
+- [ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html): `ip -br link` and its columns (Part 3).
+- [BusyBox command help](https://busybox.net/downloads/BusyBox.html): `syslogd -R` and `-L` (Part 3).
+- Every output above measured on the lab (Parts 2 to 4).

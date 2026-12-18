@@ -1,0 +1,20 @@
+title: "A PMTUD black hole and MSS clamping"
+duration: 25
+summary: Make the classic firewall mistake that hangs big downloads, then fix it by announcing a smaller MSS.
+objectives:
+  - Explain why dropping ICMP "fragmentation needed" makes small exchanges work and big ones hang
+  - Explain how lowering the MSS in the handshake, at a host or a router, avoids the problem
+
+checks:
+  - name: "Task 1: r2 drops ICMP fragmentation-needed messages on their way to server"
+    node: r2
+    via: sh
+    cmd: tc filter show dev eth2 egress
+    regex: "ip_proto icmp[\\s\\S]*type 3[\\s\\S]*code 4"
+    hint: Run tc filter show dev eth2 egress on r2.
+  - name: "Task 2: client announces an MSS that fits the tunnel, and the download completes"
+    node: client
+    via: sh
+    cmd: ip route show default | grep -q 'advmss 1360' && curl -s -m 8 -o /dev/null -w '%{http_code} %{size_download}' http://192.168.2.10/report.bin
+    contains: "200 300000"
+    hint: ip route show default on client. Does the route carry an advmss? Then download report.bin again.

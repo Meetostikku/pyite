@@ -1,0 +1,21 @@
+title: Tagging relationships with Standard Communities and Gao–Rexford LOCAL_PREF
+duration: 15
+summary: Stamp customer, peer, and transit routes at ingress with standard BGP communities and Gao–Rexford LOCAL_PREF values.
+objectives:
+  - Tag inbound customer, peer, and transit routes with standard RFC 1997 BGP communities
+  - Apply Gao–Rexford LOCAL_PREF (customer > peer > transit) so free peering beats paid transit
+
+checks:
+  - name: "Task 1: isp tags customer routes with 65001:100 and LOCAL_PREF 200"
+    node: isp
+    cmd: show bgp ipv4 unicast 192.168.1.0/24 json
+    jq: '.paths[] | select(.bestpath.overall == true) | ((.locPrf | tostring) + "|" + (.community.string // "none"))'
+    equals: "200|65001:100"
+    hint: Check `show bgp ipv4 unicast 192.168.1.0/24` on isp and the set lines in route-map import-cust.
+
+  - name: "Task 1: isp prefers peer (LOCAL_PREF 150, 65001:200) over transit (100, 65001:300) for 198.51.200.0/24"
+    node: isp
+    cmd: show bgp ipv4 unicast 198.51.200.0/24 json
+    jq: '.paths[] | select(.bestpath.overall == true) | (.nexthops[0].ip + "|" + (.locPrf | tostring) + "|" + (.community.string // "none") + "|" + .bestpath.selectionReason)'
+    equals: "10.0.2.1|150|65001:200|Local Pref"
+    hint: Check `show bgp ipv4 unicast 198.51.200.0/24` on isp; both import-peer and import-transit need their LOCAL_PREF and community.

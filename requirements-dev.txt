@@ -1,0 +1,12 @@
+# What CI and developers need to run PYITE's tests and lints. CI builds its own venv from this file
+# (scripts/ci/venv.sh), never the developer's .venv. Open source only (MIT/Apache/BSD).
+#
+# The learner's VM has no pip: its Python and PyYAML come from apt (scripts/install.sh). On Ubuntu 24.04
+# that is python3 3.12 and python3-yaml 6.0.1, so CI tests on Python 3.12 with PyYAML pinned to 6.0.1.
+# Keep this pin in step with the Ubuntu release scripts/install.sh targets.
+PyYAML==6.0.1
+
+# test runner and lints (not needed by learners)
+pytest==8.4.2
+ruff==0.17.6
+shellcheck-py==0.11.0.1   # the ShellCheck binary (GPL-3.0) in an MIT wheel: no Homebrew needed on the runner

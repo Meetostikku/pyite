@@ -1,0 +1,43 @@
+title: "Two-VRF Hub-and-Spoke L3VPN"
+duration: 20
+summary: Build a two-VRF Hub-and-Spoke L3VPN for tenant corp using asymmetric Route Targets (65000:101 spoke, 65000:100 hub) so all spoke-to-spoke traffic hairpins through ce-hub.
+objectives:
+  - Explain why a Hub-and-Spoke L3VPN requires asymmetric Route Targets and two VRFs on the hub PE
+  - Configure hub-in and hub-out VRFs on pe3 and spoke VRFs on pe1 and pe2
+  - Verify with traceroute that h1 to h2 traffic hairpins physically through ce-hub (10.0.13.1)
+
+checks:
+  - name: "Task 1: pe1 holds two distinct VPNv4 routes for overlapping 192.168.1.0/24 (corp and cust-b)"
+    node: pe1
+    cmd: show bgp ipv4 vpn 192.168.1.0/24 json
+    jq: 'keys | sort | join(",")'
+    equals: "10.255.0.1:100,10.255.0.1:200"
+    hint: Check `show bgp ipv4 vpn 192.168.1.0/24` on pe1; corp uses RD 10.255.0.1:100 and cust-b uses RD 10.255.0.1:200.
+
+  - name: "Task 1: ce-hub learns both spoke /24 prefixes (192.168.1.0/24 and 192.168.2.0/24) from hub-in"
+    node: ce-hub
+    cmd: show ip route bgp json
+    jq: 'keys | sort | join(",")'
+    equals: "192.168.1.0/24,192.168.2.0/24"
+    hint: Check `show ip route vrf hub-in` on pe3 and `show ip route bgp` on ce-hub; hub-in must import RT 65000:101.
+
+  - name: "Task 1: pe1 VRF corp learns summary 192.168.0.0/16 via pe3 with no direct /24 to spoke 2"
+    node: pe1
+    cmd: show ip route vrf corp json
+    jq: 'has("192.168.0.0/16") and (has("192.168.2.0/24") | not)'
+    equals: "true"
+    hint: Check `show ip route vrf corp` on pe1; spokes must import RT 65000:100 (Hub), NOT 65000:101 (Spoke).
+
+  - name: "Task 1: h1 reaches h2 (192.168.2.10) by hairpinning through ce-hub (10.0.13.1)"
+    node: h1
+    via: sh
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    contains: "10.0.13.1"
+    hint: Run `traceroute -n -q1 -w1 192.168.2.10` on h1 and verify ce-hub (10.0.13.1) is on the path.
+
+  - name: "Task 1: h1 pings h2 (192.168.2.10) across the hub-and-spoke L3VPN"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Check `show ip route vrf hub-in` and `show ip route vrf hub-out` on pe3.

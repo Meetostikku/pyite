@@ -1,0 +1,11 @@
+type: reading
+title: "RP redundancy: anycast RP, MSDP and BSR"
+level: advanced
+duration: 20
+tags: [multicast, anycast-rp, msdp, bsr, pim, rendezvous-point]
+summary: Why a single rendezvous point is a single point of failure for Any-Source Multicast, how Anycast RP shares one RP address across routers, how MSDP synchronises active sources between them, and how the Bootstrap Router distributes RP mappings dynamically.
+objectives:
+  - Explain what breaks when a single Rendezvous Point fails and how Anycast RP uses unicast routing for fast failover
+  - Describe the split-brain problem in Anycast RP and how MSDP Source-Active messages resolve it
+  - Identify MSDP session roles, TLV message types, timers, Peer-RPF loop prevention and mesh groups
+  - Trace PIM Bootstrap Router (BSR) election, Candidate-RP advertisements, hop-by-hop BSM flooding and the RP-set hash algorithm

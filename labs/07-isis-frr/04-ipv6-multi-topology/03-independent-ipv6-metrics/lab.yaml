@@ -1,0 +1,21 @@
+title: "One link metric, two topologies (MT-ID 0 and MT-ID 2)"
+duration: 15
+summary: Lower the r1–r3 metric to 10 to shorten IPv6's path, and watch FRR's single circuit metric move IPv4 too, where RFC 5120 would allow separate per-topology metrics.
+objectives:
+  - Read TLV 22 and TLV 222 metrics for the same link and predict both topologies' SPF results
+  - Explain why FRR's one circuit metric changes IPv4 and IPv6 together, and what per-topology metrics (RFC 5120 §7.2) would add
+
+checks:
+  - name: "Task 1: r1 reaches 2001:db8:2::/64 over the south path at total metric 30"
+    node: r1
+    cmd: show ipv6 route 2001:db8:2::/64 json
+    jq: '(.["2001:db8:2::/64"][0].metric | tostring) + "|" + ([.["2001:db8:2::/64"][0].nexthops[] | select(.active) | .interfaceName] | join(","))'
+    equals: "30|eth2"
+    hint: Check `show ipv6 route 2001:db8:2::/64` on r1; set `isis metric 10` on r1 eth2 and on r3 eth1.
+
+  - name: "Task 1: r1's IPv4 route to 192.168.2.0/24 now uses both paths"
+    node: r1
+    cmd: show ip route 192.168.2.0/24 json
+    jq: '[.["192.168.2.0/24"][0].nexthops[] | select(.active) | .interfaceName] | sort | join(",")'
+    equals: "eth1,eth2"
+    hint: Check `show ip route 192.168.2.0/24` on r1; both ends of r1–r3 need metric 10.

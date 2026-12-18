@@ -1,0 +1,12 @@
+type: reading
+title: "POTS: how the analogue telephone line works"
+level: foundation
+duration: 25
+tags: [pstn, pots, local-loop, battery, dtmf, rotary, ringing, hybrid, echo, loading-coils]
+summary: Understand how Plain Old Telephone Service (POTS) carries power, off-hook signalling, dial tone, rotary pulses, DTMF digits, ringing and two-way voice over a single twisted copper pair, and why hybrids create echo.
+objectives:
+  - Explain how -48 V DC talk battery and loop current detect off-hook and power a handset without wall electricity
+  - Compare rotary pulse dialling (10 pulses per second) with the ITU-T Q.23 4x4 DTMF tone grid
+  - Trace ringing voltage, cadence and ring trip on an incoming POTS call
+  - Explain why a two-wire to four-wire hybrid leaks energy into the transmit path and produces echo
+  - Describe how H88 loading coils extend analogue voice loops while blocking higher-frequency digital signals

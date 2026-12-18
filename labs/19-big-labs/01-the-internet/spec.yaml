@@ -1,0 +1,394 @@
+# Lab 1, the Internet from CDN to you: the network, as data (docs/BIG_LABS.md). scripts/labgen writes
+# configs/, the topology, the IPAM table and the map from this file:
+#
+#   .venv/bin/python scripts/labgen/labgen.py labs/19-big-labs/01-the-internet   (or python3 in the VM)
+#
+# Format: scripts/labgen/README.md. Roles: scripts/labgen/internet_roles.py.
+#
+# Fourteen networks (autonomous systems), each built the way real ones are, smaller than life:
+#   3 tier-1 transit providers (8 routers each: 4 P routers, 2 of them route reflectors, and 4 PEs), each
+#     with its own core transport: T1-A MPLS with LDP, T1-B SR-MPLS, T1-C IPv6 with SRv6. All three peer
+#     with each other, in two places each. T1-A sells an MPLS L3VPN (acme), T1-C an SRv6 L3VPN (globex).
+#   3 regional providers (4 routers, OSPF), each buying transit from two tier-1s
+#   3 access ("eyeball") ISPs (2 BNGs with DHCP, CGNAT (ISP 3: public addresses, no NAT) and IPv6 RA; 2 cores; 2 borders), each buying from
+#     two regionals; a recursive DNS resolver each; two home users each
+#   2 Internet exchanges (IXPs): a peering LAN (a Linux bridge) and two route servers each
+#   an anycast CDN (6 PoPs: a router and a cache each), the origin web server behind T1-B, two
+#     authoritative DNS servers, an RPKI validator, and an AS that announces part of the CDN's prefix
+#
+# Addressing (every address is from a range set aside for documentation or testing, RFC 5737, 2544, 3849):
+#   AS index x (1-14) owns 198.18.(16x).0/20: loopbacks .(16x).0/24, internal links .(16x+1).0/24,
+#     services .(16x+2).0/24, CGNAT pools .(16x+3).0/24; and 2001:db8:x::/48
+#   links between ASes 198.19.0.0/24 (/31 each); IXP-1 LAN 198.19.10.0/24, IXP-2 LAN 198.19.20.0/24
+#   every infrastructure address has an IPv6 twin: 2001:db8:ffff:: plus the IPv4 address (198.19.0.4 is
+#     2001:db8:ffff::c613:4); LANs with hosts get a /64: 2001:db8:x:c::/64 for 198.18.c.0/24 or 100.64.c.0/24
+#   the CDN's anycast prefix 192.0.2.0/24 (www: 192.0.2.80, 2001:db8:10::80); the origin 203.0.113.0/24;
+#   home users 100.64.(10k+b).0/24 behind CGNAT (ISP k, BNG b; ISP 3: 198.18.148-149.0/24, public); VPN customers 10.10.0.0/16 and 10.20.0.0/16
+# AS numbers (RFC 5398 documentation range): T1-A 64496, T1-B 64497, T1-C 64498, regionals 64499-64501,
+# access ISPs 64502-64504, CDN 64505, origin 64506, AS64507, IXP route servers 64508-64509; VPN sites
+# 65001-65002 and 65011-65012.
+
+renderer: internet_roles
+
+roas:   # what the RPKI validator serves: who may originate what
+  - {prefix: 192.0.2.0/24, maxLength: 24, asn: 64505}
+  - {prefix: "2001:db8:10::/48", maxLength: 48, asn: 64505}
+  - {prefix: 198.18.160.0/20, maxLength: 24, asn: 64505}
+  - {prefix: 203.0.113.0/24, maxLength: 24, asn: 64506}
+  - {prefix: "2001:db8:11::/48", maxLength: 48, asn: 64506}
+
+dns:
+  zone: shop.example
+  records: {www: [192.0.2.80, "2001:db8:10::80"], origin: [203.0.113.10]}
+  servers: [203.0.113.53, 198.18.162.53]
+
+t1_tiers: &t1_tiers
+  - {tier: p, name: "p{i}", count: 4, role: t1-p, asn: "=asn", label: "=f'P router' + (' · route reflector' if i <= 2 else '')"}
+  - {tier: pe, name: "pe{i}", count: 4, role: t1-pe, asn: "=asn", label: "Provider edge"}
+t1_links: &t1_links
+  - {a: p, b: p, kind: core}
+  - {a: p, b: pe, kind: core, when: "a['i'] in (b['i'], b['i'] % 4 + 1)"}
+
+reg_tiers: &reg_tiers
+  - {tier: r, name: "r{i}", count: 4, role: regional, asn: "=asn", label: "=['Transit edge', 'Transit edge', 'Customer edge · IXP', 'Customer edge'][i - 1]"}
+reg_links: &reg_links
+  - {a: r, b: r, kind: core, when: "b['i'] - a['i'] in (1, 3) or (a['i'], b['i']) == (1, 3)"}
+
+isp_tiers: &isp_tiers
+  - {tier: border, name: "border{i}", count: 2, role: isp-border, asn: "=asn", label: "Border"}
+  - {tier: core, name: "core{i}", count: 2, role: isp-core, asn: "=asn", label: "=f'Core · route reflector'"}
+  - {tier: bng, name: "bng{i}", count: 2, role: isp-bng, asn: "=asn", label: "='BNG · DHCP, ' + ('CGNAT' if cgnat else 'public IPv4') + ', IPv6 RA'"}
+isp_links: &isp_links
+  - {a: border, b: border, kind: core}
+  - {a: border, b: core, kind: core, when: "a['i'] == b['i']"}
+  - {a: core, b: core, kind: core}
+  - {a: core, b: bng, kind: core}
+
+blocks:
+  acme:
+    title: "acme · MPLS VPN customer of T1-A"
+    kind: customer
+    box: [20, 20, 600, 170]
+    hosts_below: false
+    vars: {x: 0}
+    segment_sets:
+      - {for: {site: 2}, name: "site{site}", prefix: "10.10.{site}.0/24", description: "=f'acme site {site}'"}
+    tiers:
+      - {tier: ce, name: "ce{i}", count: 2, role: vpn-ce, asn: "=65000 + i", label: "=['acme HQ · CE', 'acme branch · CE'][i - 1]", span: [0, 0.6]}
+
+  origin:
+    title: "Hosting · AS64506: the shop's origin, a game server"
+    kind: site
+    box: [660, 20, 520, 170]
+    hosts_below: false
+    loopbacks: 198.18.176.0/24
+    vars: {x: 11, asn: 64506, aggregates: [203.0.113.0/24, "2001:db8:11::/48"]}
+    segments:
+      lan: {prefix: 203.0.113.0/24, description: "The origin web server, ns1 and the game server"}
+    tiers:
+      - {tier: router, name: "router", count: 1, role: edge, asn: 64506, label: "Origin router", span: [0, 0.4]}
+
+  globex:
+    title: "globex · SRv6 VPN customer of T1-C"
+    kind: customer
+    box: [2200, 20, 600, 170]
+    hosts_below: false
+    vars: {x: 0}
+    segment_sets:
+      - {for: {site: 2}, name: "site{site}", prefix: "10.20.{site}.0/24", description: "=f'globex site {site}'"}
+    tiers:
+      - {tier: ce, name: "ce{i}", count: 2, role: vpn-ce, asn: "=65010 + i", label: "=['globex site 1 · CE', 'globex site 2 · CE'][i - 1]", span: [0.4, 1]}
+
+  t1a:
+    title: "T1-A · AS64496 · MPLS (LDP)"
+    kind: provider
+    box: [20, 230, 900, 290]
+    hosts_below: false
+    loopbacks: 198.18.16.0/24
+    p2p: 198.18.17.0/24
+    vars: {x: 1, asn: 64496, igp: isis, transport: ldp, rr: [t1a-p1, t1a-p2], rov: true,
+           aggregates: [198.18.16.0/20, "2001:db8:1::/48"], vpn: {name: acme, rt: "64496:100"}}
+    tiers: *t1_tiers
+    links: *t1_links
+
+  t1b:
+    title: "T1-B · AS64497 · SR-MPLS"
+    kind: provider
+    box: [960, 230, 900, 290]
+    hosts_below: false
+    loopbacks: 198.18.32.0/24
+    p2p: 198.18.33.0/24
+    vars: {x: 2, asn: 64497, igp: isis, transport: sr, rr: [t1b-p1, t1b-p2], rov: true,
+           aggregates: [198.18.32.0/20, "2001:db8:2::/48"]}
+    segments:
+      services: {prefix: 198.18.34.0/24, description: "T1-B services: the RPKI validator"}
+    tiers: *t1_tiers
+    links: *t1_links
+
+  t1c:
+    title: "T1-C · AS64498 · IPv6 core, SRv6"
+    kind: provider
+    box: [1900, 230, 900, 290]
+    hosts_below: false
+    loopbacks: 198.18.48.0/24
+    p2p: 198.18.49.0/24
+    vars: {x: 3, asn: 64498, igp: isis, transport: srv6, rr: [t1c-p1, t1c-p2], rov: true,
+           aggregates: [198.18.48.0/20, "2001:db8:3::/48"], vpn: {name: globex, rt: "64498:100"}}
+    tiers: *t1_tiers
+    links: *t1_links
+
+  cdn:
+    title: "CDN · AS64505 · anycast 192.0.2.0/24, six PoPs"
+    kind: cdn
+    box: [20, 560, 2780, 200]
+    loopbacks: 198.18.160.0/24
+    vars: {x: 10, asn: 64505, anycast: [192.0.2.0/24, "2001:db8:10::/48"], anycast_ip: [192.0.2.80, "2001:db8:10::80"]}
+    segment_sets:
+      - {for: {pop: 6}, name: "pop{pop}", prefix: "=f'198.18.{160 + pop}.0/24'", description: "=f'PoP {pop}: the cache, gateway 198.18.{160 + pop}.1'"}
+    tiers:
+      - {tier: pop, name: "pop{i}", count: 6, role: cdn-pop, asn: 64505, label: "PoP router"}
+
+  ixp1:
+    title: "IXP-1 · peering LAN 198.19.10.0/24"
+    kind: ixp
+    box: [740, 800, 290, 260]
+    hosts_below: false
+    loopbacks: 198.18.208.0/24
+    vars: {x: 13, asn: 64508}
+    segments:
+      lan: {prefix: 198.19.10.0/24, description: "IXP-1 peering LAN: route servers .1 and .2, members from .10"}
+    tiers:
+      - {tier: switch, name: "switch", count: 1, kind: host, role: ixp-switch, label: "Peering LAN switch"}
+      - {tier: rs, name: "rs{i}", count: 2, role: ixp-rs, asn: 64508, label: "Route server", row: 1}
+
+  ixp2:
+    title: "IXP-2 · peering LAN 198.19.20.0/24"
+    kind: ixp
+    box: [1770, 800, 290, 260]
+    hosts_below: false
+    loopbacks: 198.18.224.0/24
+    vars: {x: 14, asn: 64509}
+    segments:
+      lan: {prefix: 198.19.20.0/24, description: "IXP-2 peering LAN: route servers .1 and .2, members from .10"}
+    tiers:
+      - {tier: switch, name: "switch", count: 1, kind: host, role: ixp-switch, label: "Peering LAN switch"}
+      - {tier: rs, name: "rs{i}", count: 2, role: ixp-rs, asn: 64509, label: "Route server", row: 1}
+
+  reg1:
+    title: "Regional 1 · AS64499 · OSPF"
+    kind: provider
+    box: [20, 800, 700, 260]
+    hosts_below: false
+    loopbacks: 198.18.64.0/24
+    p2p: 198.18.65.0/24
+    vars:
+      x: 4
+      asn: 64499
+      igp: ospf
+      rov: true
+      aggregates: [198.18.64.0/20, "2001:db8:4::/48"]
+      # ASM: two rendezvous points with one address (anycast RP), kept in step by MSDP
+      multicast: {igmp: 3, rp: 198.18.64.100, anycast: [reg1-r1, reg1-r3]}
+      costs: [[reg1-r2, reg1-r3, 30], [reg1-r1, reg1-r3, 25], [reg1-r1, reg1-r4, 20]]
+    segments:
+      studio: {prefix: 198.18.66.0/24, description: "Regional 1's studio: the source of its multicast channels"}
+      viewers: {prefix: 198.18.67.0/24, description: "Regional 1's office viewers"}
+    tiers: *reg_tiers
+    links: *reg_links
+
+  reg2:
+    title: "Regional 2 · AS64500 · OSPF"
+    kind: provider
+    box: [1050, 800, 700, 260]
+    hosts_below: false
+    loopbacks: 198.18.80.0/24
+    p2p: 198.18.81.0/24
+    vars: {x: 5, asn: 64500, igp: ospf, rov: true, aggregates: [198.18.80.0/20, "2001:db8:5::/48"]}
+    tiers: *reg_tiers
+    links: *reg_links
+
+  reg3:
+    title: "Regional 3 · AS64501 · OSPF"
+    kind: provider
+    box: [2080, 800, 700, 260]
+    hosts_below: false
+    loopbacks: 198.18.96.0/24
+    p2p: 198.18.97.0/24
+    vars: {x: 6, asn: 64501, igp: ospf, rov: true, aggregates: [198.18.96.0/20, "2001:db8:6::/48"]}
+    tiers: *reg_tiers
+    links: *reg_links
+
+  as64507-net:
+    title: "AS64507"
+    kind: provider
+    prefix: ""
+    box: [2820, 800, 200, 260]
+    hosts_below: false
+    loopbacks: 198.18.192.0/24
+    vars: {x: 12, asn: 64507, aggregates: [198.18.192.0/20, 192.0.2.0/25]}
+    tiers:
+      - {tier: router, name: "as64507", count: 1, role: edge, asn: 64507, label: "AS64507 · a customer of Regional 3"}
+
+  isp1:
+    title: "Access ISP 1 · AS64502"
+    kind: isp
+    box: [20, 1100, 900, 340]
+    loopbacks: 198.18.112.0/24
+    p2p: 198.18.113.0/24
+    vars: {x: 7, k: 1, cgnat: true, asn: 64502, igp: ospf, rr: [isp1-core1, isp1-core2], aggregates: [198.18.112.0/20, "2001:db8:7::/48"],
+           multicast: {igmp: 2, rp: isp1-border1}}   # ASM with its own RP, and IGMPv2 to the homes
+    segments:
+      services: {prefix: 198.18.114.0/24, description: "ISP 1 services: the recursive resolver"}
+      subs1: {prefix: 100.64.11.0/24, description: "ISP 1, BNG 1 subscribers: DHCP from the BNG, CGNAT to 198.18.115.0/28"}
+      subs2: {prefix: 100.64.12.0/24, description: "ISP 1, BNG 2 subscribers: DHCP from the BNG, CGNAT to 198.18.115.16/28"}
+    tiers: *isp_tiers
+    links: *isp_links
+
+  isp2:
+    title: "Access ISP 2 · AS64503"
+    kind: isp
+    box: [960, 1100, 900, 340]
+    loopbacks: 198.18.128.0/24
+    p2p: 198.18.129.0/24
+    vars: {x: 8, k: 2, cgnat: true, asn: 64503, igp: ospf, rr: [isp2-core1, isp2-core2], aggregates: [198.18.128.0/20, "2001:db8:8::/48"],
+           multicast: {igmp: 3}}   # IPTV: SSM only, no RP
+    segments:
+      services: {prefix: 198.18.130.0/24, description: "ISP 2 services: the recursive resolver"}
+      iptv: {prefix: 198.18.132.0/24, description: "ISP 2's IPTV headend: three SSM channels, 232.2.2.1-3"}
+      subs1: {prefix: 100.64.21.0/24, description: "ISP 2, BNG 1 subscribers: DHCP from the BNG, CGNAT to 198.18.131.0/28"}
+      subs2: {prefix: 100.64.22.0/24, description: "ISP 2, BNG 2 subscribers: DHCP from the BNG, CGNAT to 198.18.131.16/28"}
+    tiers: *isp_tiers
+    links: *isp_links
+
+  isp3:
+    title: "Access ISP 3 · AS64504"
+    kind: isp
+    box: [1900, 1100, 900, 340]
+    loopbacks: 198.18.144.0/24
+    p2p: 198.18.145.0/24
+    vars: {x: 9, k: 3, cgnat: false, asn: 64504, igp: ospf, rr: [isp3-core1, isp3-core2], aggregates: [198.18.144.0/20, "2001:db8:9::/48"]}
+    segments:
+      services: {prefix: 198.18.146.0/24, description: "ISP 3 services: the recursive resolver"}
+      subs1: {prefix: 198.18.148.0/24, description: "ISP 3, BNG 1 subscribers: a public address each by DHCP, no NAT"}
+      subs2: {prefix: 198.18.149.0/24, description: "ISP 3, BNG 2 subscribers: a public address each by DHCP, no NAT"}
+    tiers: *isp_tiers
+    links: *isp_links
+
+links:   # between networks. transit: a buys from b. peer: settlement-free. vpn: a is b's VPN customer.
+         # ixp: a's port on the IXP's peering LAN (b is the LAN switch), address host `ip` of the LAN
+  # the tier-1s peer with each other, in two places each
+  - {a: t1a-pe3, b: t1b-pe3, kind: peer, pool: 198.19.0.0/24}
+  - {a: t1a-pe4, b: t1b-pe4, kind: peer, pool: 198.19.0.0/24}
+  - {a: t1a-pe3, b: t1c-pe4, kind: peer, pool: 198.19.0.0/24}
+  - {a: t1a-pe4, b: t1c-pe3, kind: peer, pool: 198.19.0.0/24}
+  - {a: t1b-pe3, b: t1c-pe3, kind: peer, pool: 198.19.0.0/24}
+  - {a: t1b-pe4, b: t1c-pe4, kind: peer, pool: 198.19.0.0/24}
+  # regionals buy transit from two tier-1s each
+  - {a: reg1-r1, b: t1a-pe1, kind: transit, pool: 198.19.0.0/24}
+  - {a: reg1-r2, b: t1b-pe1, kind: transit, pool: 198.19.0.0/24}
+  - {a: reg2-r1, b: t1b-pe2, kind: transit, pool: 198.19.0.0/24}
+  - {a: reg2-r2, b: t1c-pe1, kind: transit, pool: 198.19.0.0/24}
+  - {a: reg3-r1, b: t1c-pe2, kind: transit, pool: 198.19.0.0/24}
+  - {a: reg3-r2, b: t1a-pe2, kind: transit, pool: 198.19.0.0/24}
+  # access ISPs buy from two regionals each
+  - {a: isp1-border1, b: reg1-r3, kind: transit, pool: 198.19.0.0/24, multicast: true}   # + PIM, MSDP, MBGP
+  - {a: isp1-border2, b: reg2-r3, kind: transit, pool: 198.19.0.0/24}
+  - {a: isp2-border1, b: reg2-r4, kind: transit, pool: 198.19.0.0/24}
+  - {a: isp2-border2, b: reg3-r3, kind: transit, pool: 198.19.0.0/24}
+  - {a: isp3-border1, b: reg3-r4, kind: transit, pool: 198.19.0.0/24}
+  - {a: isp3-border2, b: reg1-r4, kind: transit, pool: 198.19.0.0/24}
+  # the CDN's PoPs buy from the tier-1s; the origin from T1-B; AS64507 from Regional 3
+  - {a: cdn-pop1, b: t1a-pe1, kind: transit, pool: 198.19.0.0/24}
+  - {a: cdn-pop2, b: t1b-pe1, kind: transit, pool: 198.19.0.0/24}
+  - {a: cdn-pop3, b: t1c-pe1, kind: transit, pool: 198.19.0.0/24}
+  - {a: cdn-pop4, b: t1a-pe2, kind: transit, pool: 198.19.0.0/24}
+  - {a: cdn-pop5, b: t1b-pe2, kind: transit, pool: 198.19.0.0/24}
+  - {a: cdn-pop6, b: t1c-pe2, kind: transit, pool: 198.19.0.0/24}
+  - {a: origin-router, b: t1b-pe2, kind: transit, pool: 198.19.0.0/24}
+  - {a: as64507, b: reg3-r4, kind: transit, pool: 198.19.0.0/24}
+  # VPN sites
+  - {a: acme-ce1, b: t1a-pe1, kind: vpn, pool: 198.18.18.0/24}
+  - {a: acme-ce2, b: t1a-pe2, kind: vpn, pool: 198.18.18.0/24}
+  - {a: globex-ce1, b: t1c-pe1, kind: vpn, pool: 198.18.50.0/24}
+  - {a: globex-ce2, b: t1c-pe2, kind: vpn, pool: 198.18.50.0/24}
+  # IXP-1: two route servers, then members
+  - {a: ixp1-rs1, b: ixp1-switch, kind: ixp, segment: ixp1/lan, ip: 1}
+  - {a: ixp1-rs2, b: ixp1-switch, kind: ixp, segment: ixp1/lan, ip: 2}
+  - {a: reg1-r3, b: ixp1-switch, kind: ixp, segment: ixp1/lan, ip: 10}
+  - {a: reg2-r3, b: ixp1-switch, kind: ixp, segment: ixp1/lan, ip: 11}
+  - {a: isp1-border1, b: ixp1-switch, kind: ixp, segment: ixp1/lan, ip: 12}
+  - {a: isp2-border1, b: ixp1-switch, kind: ixp, segment: ixp1/lan, ip: 13}
+  - {a: cdn-pop1, b: ixp1-switch, kind: ixp, segment: ixp1/lan, ip: 14}
+  - {a: cdn-pop2, b: ixp1-switch, kind: ixp, segment: ixp1/lan, ip: 15}
+  # IXP-2
+  - {a: ixp2-rs1, b: ixp2-switch, kind: ixp, segment: ixp2/lan, ip: 1}
+  - {a: ixp2-rs2, b: ixp2-switch, kind: ixp, segment: ixp2/lan, ip: 2}
+  - {a: reg3-r3, b: ixp2-switch, kind: ixp, segment: ixp2/lan, ip: 10}
+  - {a: isp2-border2, b: ixp2-switch, kind: ixp, segment: ixp2/lan, ip: 11}
+  - {a: isp3-border1, b: ixp2-switch, kind: ixp, segment: ixp2/lan, ip: 12}
+  - {a: cdn-pop3, b: ixp2-switch, kind: ixp, segment: ixp2/lan, ip: 13}
+  - {a: cdn-pop4, b: ixp2-switch, kind: ixp, segment: ixp2/lan, ip: 14}
+
+host_sets:
+  - for: {pop: 6}
+    name: "cdn-cache{pop}"
+    at: "cdn-pop{pop}"
+    segment: "cdn/pop{pop}"
+    ip: 10
+    app: cache
+    label: "Cache · nginx, TLS"
+  - for: {k: 3, b: 2}
+    name: "isp{k}-user{b}"
+    at: "isp{k}-bng{b}"
+    segment: "isp{k}/subs{b}"
+    ip: dhcp
+    app: user
+    label: "Home user · DHCP, dual-stack"
+  - for: {k: 3}
+    name: "isp{k}-dns"
+    at: "isp{k}-core1"
+    segment: "isp{k}/services"
+    ip: 53
+    app: resolver
+    pos: "=[[840, 1240], [1780, 1240], [2720, 1240]][k - 1]"
+    label: "Recursive resolver · unbound"
+  - for: {site: 2}
+    name: "acme-pc{site}"
+    at: "acme-ce{site}"
+    segment: "acme/site{site}"
+    ip: 10
+    app: pc
+    label: "=['acme HQ', 'acme branch'][site - 1]"
+  - for: {site: 2}
+    name: "globex-pc{site}"
+    at: "globex-ce{site}"
+    segment: "globex/site{site}"
+    ip: 10
+    app: pc
+    label: "=f'globex site {site}'"
+
+hosts:
+  origin-web: {at: origin-router, segment: origin/lan, ip: 10, app: origin, pos: [930, 95], label: "Origin web server"}
+  ns1: {at: origin-router, segment: origin/lan, ip: 53, app: authoritative, pos: [1060, 150], label: "ns1 · shop.example (nsd)"}
+  game-server: {at: origin-router, segment: origin/lan, ip: 20, app: game, pos: [1120, 75], label: "Game server · UDP 27015"}
+  ns2: {at: cdn-pop2, segment: cdn/pop2, ip: 53, app: authoritative, pos: [860, 705], label: "ns2 · shop.example (nsd)"}
+  reg1-studio: {at: reg1-r2, segment: reg1/studio, ip: 10, send: [233.251.243.1, 239.64.1.1], pos: [300, 1000],
+                label: "Studio · 233.251.243.1 (+ 239.64.1.1 internal)"}
+  reg1-viewer: {at: reg1-r4, segment: reg1/viewers, ip: 10, tv: [233.251.243.1], pos: [660, 1000], label: "Office viewer"}
+  isp2-headend: {at: isp2-core2, segment: isp2/iptv, ip: 10, send: [232.2.2.1, 232.2.2.2, 232.2.2.3], pos: [1780, 1170],
+                 label: "IPTV headend · 232.2.2.1-3 (SSM)"}
+  rpki:
+    app: rpki
+    label: "RPKI validator · stayrtr"
+    pos: [1370, 110]
+    nics:
+      - {at: t1b-pe1, segment: t1b/services, ip: 10}
+      - {at: ixp1-switch, segment: ixp1/lan, ip: 5}
+      - {at: ixp2-switch, segment: ixp2/lan, ip: 5}
+
+nodes:
+  isp1-user1: {vars: {tv: [233.251.243.1]}}                 # Regional 1's studio channel, from another AS
+  isp2-user1: {vars: {tv: [232.2.2.1, 198.18.132.10]}}      # IPTV channel 1
+  isp2-user2: {vars: {tv: [232.2.2.1, 198.18.132.10], game: {server: 203.0.113.20}}}   # three friends playing one game
+  isp1-user2: {vars: {game: {server: 203.0.113.20}}}
+  isp3-user2: {vars: {game: {server: 203.0.113.20}}}

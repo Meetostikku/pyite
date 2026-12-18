@@ -1,0 +1,422 @@
+# The account files and useradd
+
+## Before you start
+
+- `shell-first-steps-users-processes`: root, `id` and the permission string.
+- `shell-files-tree`: reading a line of `ls -l` and the Filesystem Hierarchy Standard.
+
+The primer `users-primer` explains users, groups and root in plain words. This lab puts those ideas to work on a running server.
+
+## Scenario
+
+You look after `srv1`, the office's Linux server. Four things are waiting for you today:
+
+- Carol Diaz, a new IT administrator, starts today and needs an account.
+- The backup job needs an account of its own.
+- Erin Walsh has left the company, so her account must go.
+- A security scan says the server has "more than one root".
+
+In this lab you read the three files that hold every account, then add, check and remove accounts.
+
+| Node | Platform | Role | Addresses |
+|---|---|---|---|
+| `srv1` | Linux (Debian 13, systemd) | the office server you administer | management only |
+
+Open a terminal on `srv1` from the topology. You are `root`.
+
+**What's real here.** `srv1` is a lab container that runs systemd as its first process, as a real server does. The account files, `useradd`, `userdel` and every output you see are the real Debian 13 ones, so everything you learn here works the same on a physical server. Two things differ. A container has no kernel of its own: it borrows the kernel of the lab's virtual machine (VM), so the "kernel" in this lab's pictures is that shared one. And nobody logs in over the network or at a console here: you test a login with `su` from root's terminal, which runs the same account checks.
+
+## Concepts for this lab
+
+### A user is a number
+
+To the kernel, a user is not a name but a number: the **user identifier (UID)**. Every process carries the UID of the user it runs for. Every file records the UID of its owner. When a process opens a file, the kernel compares those two numbers; it never looks at a name.
+
+Names exist for people. Whenever a program shows you a name, it has looked the number up in a list.
+
+A **group** is a named set of users. It too is a number, the **group identifier (GID)**. Every account has one **primary group**, which its new files get. It can also belong to more **supplementary groups**. Lab `users-accounts-groups` is about groups.
+
+UID 0 is special: the kernel skips its permission checks for a process with UID 0 (capabilities(7)). The account with UID 0 is called `root` by convention. But the power belongs to the number, not the name. That is what this lab's security scan found.
+
+### Three files hold the accounts
+
+Every account on `srv1` is one line in plain text files under `/etc` (passwd(5), shadow(5), group(5)):
+
+| File | One line per | Who may read it |
+|---|---|---|
+| `/etc/passwd` | account: name, UID, primary GID, comment, home, shell | everyone |
+| `/etc/shadow` | account: the password hash and its ageing dates | root and the `shadow` group |
+| `/etc/group` | group: name, GID, members | everyone |
+
+Each line is a list of fields separated by colons (`:`).
+
+Programs don't open these files themselves. They ask the C library, the shared code every Linux program uses. The library in turn asks the **Name Service Switch (NSS)** where accounts are kept. NSS is a small settings file, `/etc/nsswitch.conf`, that lists the places to look in order. On `srv1` the only place is the files above.
+
+`getent passwd alice` asks the same way programs do. So it also finds accounts kept somewhere else, such as a directory server (the reading `users-reading-directory`).
+
+### Why the hash lives in its own file
+
+A password hash is the scrambled form of a password; lab `users-accounts-passwords` explains it. Early Unix kept it in the second field of `/etc/passwd`.
+
+That was a problem. Every program needs to read `/etc/passwd` to turn UIDs into names. So anyone could copy every hash and try guesses at leisure on another computer. The fix, now universal on Linux, moved the hashes into `/etc/shadow`, which only root can read. An `x` in `/etc/passwd` now says "look in shadow".
+
+### Regular and system accounts
+
+People get **regular accounts**, numbered from 1000 up.
+
+Services get **system accounts**. A web server, a database or a backup job runs as its own user, so a bug in it can reach only that user's files. A system account usually has no home. Its shell is `/usr/sbin/nologin`, which prints a message and exits, so nobody can log in as it.
+
+On Debian, `/etc/login.defs` sets the number ranges. People get `UID_MIN 1000` to `UID_MAX 60000`. `useradd -r` picks a system UID below 1000, counting down from 999 (login.defs(5), useradd(8)).
+
+## Part 1 — Three files, one account
+
+### The idea
+
+A colleague asks: "Who is alice? What is her number, where is her home, and has she got a password?" The answer is three lines in three files. Reading them is the first step of every account question.
+
+### See it
+
+`grep '^alice:'` prints every line that starts with `alice:`. The `^` means "at the start of the line", and the colon stops it matching a name like `alicia`. Given three files, `grep` puts each file's name in front of its match:
+
+```bash on:srv1
+grep '^alice:' /etc/passwd /etc/shadow /etc/group
+```
+
+```text
+/etc/passwd:alice:x:1000:1000:Alice Ng:/home/alice:/bin/bash
+/etc/shadow:alice:$y$j9T$3o0B...:20802:0:99999:7:::
+/etc/group:alice:x:1000:
+```
+
+The `/etc/passwd` line has seven fields:
+
+| # | Field | alice's value | Meaning |
+|---|---|---|---|
+| 1 | name | `alice` | the login name |
+| 2 | password | `x` | "the hash is in /etc/shadow" |
+| 3 | UID | `1000` | the number the kernel uses |
+| 4 | GID | `1000` | the primary group |
+| 5 | comment | `Alice Ng` | the person's name; man pages call it the General Electric Comprehensive Operating Supervisor (GECOS) field, after the old system it first held login details for |
+| 6 | home | `/home/alice` | where her login starts |
+| 7 | shell | `/bin/bash` | the program her login runs |
+
+The `/etc/shadow` line has nine fields. This lab reads the first three:
+
+- Field 1 is the name again.
+- Field 2 is the hash. The `$y$` at its start names the hashing method, yescrypt, which Debian uses (`ENCRYPT_METHOD YESCRYPT` in `/etc/login.defs`).
+- Field 3 is the day of the last password change, counted in days since 1 January 1970. 20802 is 15 December 2026.
+
+Lab `users-accounts-passwords` reads the rest.
+
+The `/etc/group` line has four fields: the name, an `x`, the GID, and a comma-separated list of supplementary members (empty here). `alice` has a group of her own, named after her. Debian makes one for every new user (`USERGROUPS_ENAB yes`).
+
+The card below shows how a name like `alice` appears in `ls -l` when the kernel only knows the number.
+
+```show
+title: "From a name to a number and back"
+text: "Step through what happens when you type ls -l /home: the kernel hands ls numbers, and ls asks the Name Service Switch for the names."
+simplifies: "Only the files source is drawn; on a host that also uses a directory server, NSS would ask it too (the reading users-reading-directory)."
+stage:
+  nodes:
+    ls: {at: [60, 120], icon: "⌨", label: "ls -l /home"}
+    kernel: {at: [260, 40], kind: server, label: "kernel"}
+    nss: {at: [260, 210], icon: "🔎", label: "NSS (libc)"}
+    passwd: {at: [480, 210], icon: "📄", label: "/etc/passwd"}
+  links:
+    - ls-kernel
+    - ls-nss
+    - nss-passwd
+tables:
+  "what ls knows":
+    columns: [from, value]
+    rows: []
+simulate:
+  - caption: "ls asks the kernel about /home/alice. The folder's record on disk, its inode, stores the owner as a number, not a name."
+    send: [{from: kernel, to: ls, label: "owner uid 1000", color: "#1c7ed6"}]
+    tables: {"what ls knows": {set: [[kernel, "uid 1000"]]}}
+  - caption: "ls asks the C library (libc) for the name of user 1000, with the call getpwuid. /etc/nsswitch.conf tells the library: look in files."
+    send: [{from: ls, to: nss, label: "getpwuid(1000)", color: "#1c7ed6"}]
+  - caption: "The library reads /etc/passwd line by line and stops at the first line whose third field is 1000."
+    send: [{from: nss, to: passwd, label: "field 3 = 1000?", color: "#1c7ed6"}]
+  - caption: "The first match wins. ls prints alice. Two lines with the same number would show the first one's name, which is how a second UID 0 hides behind root."
+    send: [{from: passwd, to: nss, label: "alice", color: "#2b8a3e"}, {from: nss, to: ls, label: "alice", color: "#2b8a3e", at: 0.5}]
+    tables: {"what ls knows": {set: [[kernel, "uid 1000"], ["/etc/passwd", "alice"]]}}
+```
+
+**Predict.** The scan says there is "more than one root". `root` is the name of UID 0. If a second line in `/etc/passwd` also has UID 0, what would `ls -l` show as the owner of a file that account creates?
+
+**Task 1.** Find the account other than `root` whose UID is 0, and write its name into `/root/answers/uid0`.
+
+Searching by name can't find it, because you don't know the name. So search by number. `awk` reads a file line by line:
+
+- `-F:` splits each line at the colons, so `$3` is the third field, the UID.
+- `'$3 == 0'` is a test. `awk` prints every line where the test is true.
+
+Run the `awk` line:
+
+```bash on:srv1
+awk -F: '$3 == 0' /etc/passwd
+```
+
+Type your answer line yourself, your answer in place of `NAME`: `echo NAME > /root/answers/uid0`. `>` writes the output of `echo` into the file.
+
+### What happened
+
+```text
+root:x:0:0:root:/root:/bin/bash
+toor:x:0:0::/root:/bin/bash
+```
+
+Two lines came back, so two accounts have UID 0. The second, `toor`, is root spelled backwards. FreeBSD ships an account by that name, with UID 0, in its own default account file, where it is described as the "Bourne-again Superuser" (FreeBSD source, `etc/master.passwd`).
+
+Whoever logs in as `toor` gets UID 0 and every power that comes with it. The kernel can't tell the two apart, because it only ever sees the number. Even the files `toor` creates would show `root` as their owner, since `ls` stops at the first line with UID 0.
+
+That is why you check by number, not by name. On a healthy server, `awk -F: '$3 == 0'` prints one line: `root`'s.
+
+```quiz
+question: "Why does /etc/passwd say x in the password field?"
+choices:
+  - text: "The hash is kept in /etc/shadow, which only root can read"
+    correct: true
+    why: "Everyone has to read /etc/passwd to turn numbers into names, so the hash moved where others can't copy it."
+  - text: "The account has no password"
+    why: "An empty field would mean that; x means look in /etc/shadow."
+  - text: "The account is locked"
+    why: "Locking is shown in /etc/shadow, with a ! in front of the hash (lab 2)."
+```
+
+## Part 2 — Adding accounts
+
+### The idea
+
+A new account is more than a line in `/etc/passwd`. It needs:
+
+- a UID nobody else has,
+- a group,
+- a line in `/etc/shadow`,
+- a home directory with the right owner and some starting files.
+
+`useradd` does all of it in one step, so the files never disagree.
+
+### How useradd builds an account
+
+`useradd` takes its defaults from two files:
+
+- `/etc/login.defs`: the UID range, whether to make a group per user, and the home's mode (its permissions).
+- `/etc/default/useradd`: the default shell. On Debian 13 that is `/bin/sh`, so you ask for bash with `-s`.
+
+The options this lab uses:
+
+| Option | Effect |
+|---|---|
+| `-m` | make the home directory, copying `/etc/skel` into it |
+| `-s SHELL` | the login shell (field 7) |
+| `-c TEXT` | the comment (field 5) |
+| `-r` | a system account: UID below 1000, no home unless `-m` |
+| `-d DIR`, `-M` | the home's path; don't create it |
+
+`/etc/skel` is the skeleton folder: whatever the administrator puts there is copied into every new home. On `srv1` it holds the usual `.bashrc` and `.profile`, plus a `README.office` the office added. `usermod` takes most of the same options to change an account that already exists.
+
+A person's UID is the next number above every existing account in the people's range (useradd(8)). On `srv1`, alice, bob, erin and dave already have 1000 to 1003.
+
+```show
+title: "What useradd -m carol writes"
+text: "Step through useradd making one account: each step writes one file, and the order keeps them consistent."
+simplifies: "useradd also locks the files while it works and writes /etc/gshadow and /etc/subuid; those steps are folded in."
+stage:
+  nodes:
+    useradd: {at: [60, 130], icon: "⌨", label: "useradd -m carol"}
+    defs: {at: [260, 30], icon: "⚙", label: "login.defs"}
+    files: {at: [460, 130], icon: "📄", label: "passwd, shadow, group"}
+    skel: {at: [260, 230], icon: "📁", label: "/etc/skel"}
+    home: {at: [460, 230], icon: "🏠", label: "/home/carol"}
+  links:
+    - useradd-defs
+    - useradd-files
+    - useradd-skel
+    - skel-home
+tables:
+  "carol so far":
+    columns: [what, value]
+    rows: []
+simulate:
+  - caption: "useradd reads the rules: people get UIDs from 1000 up, each with a group of their own."
+    send: [{from: defs, to: useradd, label: "UID_MIN 1000, USERGROUPS_ENAB yes", color: "#1c7ed6"}]
+  - caption: "It takes the next UID above every person's account, and a free GID for carol's own group. It writes the group line, then the passwd line, then a shadow line with ! for the hash: no password yet."
+    send: [{from: useradd, to: files, label: "3 new lines", color: "#1c7ed6"}]
+    tables: {"carol so far": {set: [[UID, "next free ≥ 1000"], [shadow, "!  (no password)"]]}}
+  - caption: "With -m it makes /home/carol and copies /etc/skel into it, then gives every copied file to carol."
+    send: [{from: skel, to: home, label: ".bashrc .profile README.office", color: "#2b8a3e"}]
+    tables: {"carol so far": {set: [[UID, "next free ≥ 1000"], [shadow, "!  (no password)"], [home, "/home/carol, mode 0700, owner carol"]]}}
+  - caption: "The result: one line for carol in each of the three files, and a private home she owns. She can't log in yet, because she has no password; lab users-accounts-passwords gives her one."
+```
+
+**Predict.** `useradd -r` makes a system account. Without `-s`, which shell will it get on Debian 13, and could someone log in with it?
+
+**Task 2.** Make Carol's account: the login `carol`, the comment `Carol Diaz`, bash, and a home made from `/etc/skel`. Then look at what you made:
+
+```bash on:srv1
+useradd -m -s /bin/bash -c "Carol Diaz" carol
+getent passwd carol
+ls -la /home/carol
+```
+
+- `-m` makes `/home/carol` from `/etc/skel`; `-s /bin/bash` sets her shell; `-c "Carol Diaz"` sets the comment. The quotes keep the space inside one argument. The last word, `carol`, is the login name.
+- `getent passwd carol` prints her new `/etc/passwd` line.
+- `ls -la` lists the home, including the files whose names start with a dot. The first line, for `.`, is the home folder itself.
+
+**Task 3.** Make a system account `backupd` for the backup job. It gets no home under `/home` and a shell that refuses logins:
+
+```bash on:srv1
+useradd -r -s /usr/sbin/nologin -d /nonexistent -M backupd
+getent passwd backupd
+su -s /bin/sh -c id backupd
+```
+
+- `-r` asks for a system account, with a UID below 1000.
+- `-s /usr/sbin/nologin` gives it the shell that refuses logins.
+- `-d /nonexistent` writes that path as its home in field 6; `-M` says don't create it.
+- `su -s /bin/sh -c id backupd` tests the account. `su` (substitute user) runs a command as another user. `-s /bin/sh` overrides the account's shell for this one run, and `-c id` is the command: `id` prints the UID and groups it runs with.
+
+### What happened
+
+`carol` got UID 1004, the next number after dave's 1003. Her home has the mode `drwx------`: only she may look in, because Debian sets `HOME_MODE 0700`. The three files from `/etc/skel` are there, owned by carol.
+
+`backupd` got 995 (measured on the current image). `useradd -r` counts down from 999 and takes the first number no account or group uses: 999 to 996 are already taken by the image's own system accounts and groups (`dnsmasq`, `systemd-network`, `messagebus`, `systemd-resolve`, and the group `systemd-journal`). A different image can give a different number, which is why the check doesn't look for one. `/nonexistent` is the Debian convention for "no home": the name is chosen never to exist (`NONEXISTENT /nonexistent` in `/etc/login.defs`).
+
+The last command shows why a system account still works for a service. Root may tell `su` to use another shell, so `id` ran as `backupd`; a service started by root (or by systemd) runs as that account the same way. A login that uses the account's own shell gets `This account is currently not available.` from `nologin`.
+
+Without `-s`, `useradd -r` would have given `/bin/sh`, a working shell. That is exactly what a service account should not have.
+
+```quiz
+question: "Why does a backup job get an account of its own instead of running as root?"
+choices:
+  - text: "A bug or break-in in the job can only reach what that account may touch"
+    correct: true
+    why: "Running each service as its own user is least privilege: the kernel limits it by its UID."
+  - text: "Accounts below 1000 run faster"
+    why: "The number only places it in a range; the kernel treats all UIDs except 0 the same way."
+  - text: "Only system accounts may run without a password"
+    why: "Any account can be used without a password by root (su, sudo, systemd's User=)."
+```
+
+## Part 3 — Removing accounts
+
+### The idea
+
+When someone leaves, their account must go. An account nobody uses is a way in that nobody watches. But their files may still matter, and a careless removal can take other people's files with it.
+
+### How userdel decides
+
+- `userdel NAME` removes the account's lines from the files.
+- `-r` also removes the home directory and the mail spool, the file where mail for the account waits.
+- `-f` (force) skips a safety check.
+
+The safety check comes first. `userdel` looks for any process running with the account's UID, and refuses if it finds one (exit code 8, userdel(8)). Removing a user who is still logged in would leave processes owned by a number with no name.
+
+`toor` is a special case, because it shares its UID with root. The card shows what that does to the check.
+
+```show
+title: "userdel toor meets process 1"
+text: "Step through userdel's safety check on an account that shares UID 0."
+simplifies: "Only the in-use check is drawn; the rest of what userdel does is in userdel(8)."
+stage:
+  nodes:
+    userdel: {at: [60, 120], icon: "⌨", label: "userdel toor"}
+    proc: {at: [280, 40], icon: "⚙", label: "/proc"}
+    files: {at: [280, 210], icon: "📄", label: "passwd, shadow"}
+  links:
+    - userdel-proc
+    - userdel-files
+tables:
+  "the check":
+    columns: [question, answer]
+    rows: []
+simulate:
+  - caption: "userdel looks up toor: UID 0."
+    tables: {"the check": {set: [["toor's UID", "0"]]}}
+  - caption: "It asks: is any process running with UID 0? It reads the answer from /proc, the kernel's live list of processes. systemd, process 1, always is, because it runs as root, and root is UID 0."
+    send: [{from: proc, to: userdel, label: "pid 1: uid 0", color: "#e8590c"}]
+    tables: {"the check": {set: [["toor's UID", "0"], ["a process uses it?", "yes: process 1"]]}}
+  - caption: "userdel refuses and exits with code 8: nothing is written. With -f it skips the check and removes only toor's lines; root's line, with the same number, stays."
+    ports: {userdel:proc: {text: "refused", tone: bad}}
+```
+
+**Predict.** `toor`'s home in `/etc/passwd` is `/root`. What would `userdel -r -f toor` remove besides toor's two lines?
+
+**Task 4.** Remove Erin's account with her home directory. Then remove `toor` without touching its home. The plain `userdel toor` is expected to be refused; the line after it forces it:
+
+```bash on:srv1
+userdel -r erin
+userdel toor
+userdel -f toor
+grep -c '^toor:' /etc/passwd /etc/shadow
+ls /root /home
+```
+
+- `grep -c` counts the matching lines in each file instead of printing them. `0` for both files means toor is gone.
+- `ls /root /home` lists both folders, so you can see that `/root` still has its contents and `/home` has no `erin`.
+
+### What happened
+
+`userdel -r erin` removed:
+
+- her lines from `/etc/passwd`, `/etc/shadow` and `/etc/group`;
+- her group `erin`, which was hers alone (`USERGROUPS_ENAB yes` tells userdel to remove such a group);
+- her home, `/home/erin`.
+
+It also prints `userdel: erin mail spool (/var/mail/erin) not found` (measured). That is a warning, not an error: erin never got mail, so there was no spool file to remove.
+
+If her files had mattered, you would have saved them first, with `tar` (series lab `shell-environment-archives`) or by handing them to her manager with `chown -R`.
+
+`userdel toor` printed `user toor is currently used by process 1` and changed nothing. Its check is by number, and UID 0 always has processes.
+
+`userdel -f toor` forced it. Only toor's lines went, because `userdel` finds the lines to delete by name. Had you added `-r`, it would also have removed toor's home, `/root`, which is root's home too.
+
+When you find an unexpected account, also look for what it may have left behind. `find / -xdev -user NAME` lists files owned by it; for UID 0 that is everything root owns, so it can't tell them apart. The logs may show how it got there (module 31).
+
+```quiz
+question: "A user left last month. Which is the safest order?"
+choices:
+  - text: "Check their files and running processes, keep what is needed, then userdel -r"
+    correct: true
+    why: "-r removes the home for good, so anything worth keeping must be copied or handed over first."
+  - text: "userdel -r -f at once, to be sure"
+    why: "-f skips the check that warns about running processes and, with -r, can remove a shared home."
+  - text: "Delete their line from /etc/passwd with an editor"
+    why: "That leaves the shadow and group lines and the home behind, and the files disagree; userdel keeps them consistent."
+```
+
+## Verify
+
+```console
+labctl check users-accounts-passwd-shadow
+```
+
+The **Checks** panel runs the same checks.
+
+## Security lens
+
+- An extra UID 0 account is a classic backdoor, because the name `root` is only a label. Notice it: `awk -F: '$3 == 0' /etc/passwd` should print one line.
+- A service account with a real shell can be logged into if its password or keys ever leak. Notice it: `awk -F: '$3 < 1000 && $7 !~ /nologin|false|sync/' /etc/passwd`. It prints every account below 1000 whose shell isn't one of those. `root` (UID 0, `/bin/bash`) is always among them; look at every other line. Stop it: `-s /usr/sbin/nologin` at creation, or `usermod -s` later.
+- Accounts of people who left are logins nobody watches. Compare the accounts with UID 1000 and above against the staff list regularly. Remove the rest, or lock them (lab `users-accounts-passwords`).
+- `/etc/shadow` must stay readable by root and `shadow` only: `ls -l /etc/shadow` shows `-rw-r-----`. A copy in a backup is a copy of every hash.
+
+## Further consideration
+
+1. A file still shows `1002` as its owner after you removed erin, a number with no name. What happens if you later make a new account that gets UID 1002?
+2. Debian makes a group per user. What problem does that solve, compared with putting every person in one `users` group?
+
+## Reference
+
+- [passwd(5)](https://man7.org/linux/man-pages/man5/passwd.5.html): the seven fields of /etc/passwd (Concepts, Part 1)
+- [shadow(5)](https://man7.org/linux/man-pages/man5/shadow.5.html): the nine fields of /etc/shadow, the hash and the change date in days since 1970 (Part 1)
+- [group(5)](https://man7.org/linux/man-pages/man5/group.5.html): the four fields of /etc/group (Part 1)
+- [crypt(5)](https://man7.org/linux/man-pages/man5/crypt.5.html): the `$y$` prefix for yescrypt and the other hash methods (Part 1)
+- [capabilities(7)](https://man7.org/linux/man-pages/man7/capabilities.7.html): UID 0 bypasses the kernel's permission checks (Concepts)
+- [nsswitch.conf(5)](https://man7.org/linux/man-pages/man5/nsswitch.conf.5.html) and [getent(1)](https://man7.org/linux/man-pages/man1/getent.1.html): how programs look accounts up (Concepts, Part 1 card)
+- [login.defs(5)](https://manpages.debian.org/trixie/login.defs/login.defs.5.en.html): `UID_MIN`, `UID_MAX`, `SYS_UID_MAX`, `USERGROUPS_ENAB`, `HOME_MODE`, `ENCRYPT_METHOD` and `NONEXISTENT`, read from srv1's file (Concepts, Part 2)
+- [useradd(8)](https://manpages.debian.org/trixie/passwd/useradd.8.en.html), [usermod(8)](https://manpages.debian.org/trixie/passwd/usermod.8.en.html) and [userdel(8)](https://manpages.debian.org/trixie/passwd/userdel.8.en.html): the options used, `/etc/skel`, how the next UID is chosen, the system UID range and userdel's in-use check and exit code 8 (Parts 2 and 3)
+- [su(1)](https://man7.org/linux/man-pages/man1/su.1.html): `-s` and `-c`, running one command as another user (Part 2)
+- [nologin(8)](https://man7.org/linux/man-pages/man8/nologin.8.html): the shell that refuses a login politely (Part 2)
+- [FreeBSD source, etc/master.passwd](https://cgit.freebsd.org/src/plain/etc/master.passwd): FreeBSD's default `toor` line, UID 0 (Part 1)

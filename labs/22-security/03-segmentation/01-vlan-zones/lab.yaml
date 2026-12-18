@@ -1,0 +1,36 @@
+title: "VLANs as zones: the inter-VLAN firewall"
+duration: 25
+summary: Turn three VLANs into staff, server and camera zones with a default-deny policy on the router between them, then see a camera forge a staff address to slip through, and stop it with a reverse-path check.
+objectives:
+  - Explain why VLANs separate broadcast domains but not traffic, once a router joins them
+  - Write an inter-VLAN policy with one chain per zone pair and default deny
+  - Show that a policy based on source addresses trusts whoever writes the source address
+  - Drop spoofed sources with a strict reverse-path (fib) check and count them
+
+checks:
+  - name: "Baseline: pc1 reaches srv1's web page"
+    baseline: true
+    node: pc1
+    cmd: curl -s -m 3 http://192.168.20.10/
+    contains: "hello from srv1"
+    hint: Run the pc1 reaches the servers test.
+  - name: "Task 1: cam1 reaches only DNS on srv1, not SSH"
+    node: cam1
+    cmd: "(timeout 3 bash -c 'cat </dev/tcp/192.168.20.10/22' >/dev/null 2>&1 && echo 'ssh OPEN' || echo 'ssh closed'); echo q | socat -T2 - UDP:192.168.20.10:53"
+    regex: "ssh closed[\\s\\S]*srv1 udp/53"
+    hint: Run the cam1 tries the servers test, then nft list map inet seg zones on r1.
+  - name: "Task 1: r1 picks the zone pair from a verdict map on the VLAN interfaces"
+    node: r1
+    via: sh
+    cmd: nft -j list map inet seg zones
+    jq: '[.nftables[] | select(.map) | .map.elem | length][0] >= 3'
+    equals: "true"
+    hint: nft list map inet seg zones on r1.
+  - name: "Task 2: r1 drops and counts packets with spoofed source addresses"
+    node: r1
+    via: sh
+    attack: "Spoofed staff packet from cam1"
+    cmd: nft -j list chain inet antispoof prerouting
+    jq: '[.nftables[] | select(.rule) | .rule.expr | select(any(.[]; .match.left.fib)) | .[] | select(.counter) | .counter.packets][0] > 0'
+    equals: "true"
+    hint: Look for a fib rule in a prerouting chain on r1, with a counter, and run the spoofing test.

@@ -1,0 +1,79 @@
+# Audit findings troubleshooting: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: compliance-troubleshooting
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        203.0.113.10 ext1 ext1-eth1
+        203.0.113.1 fw1 fw1-eth1
+        192.168.2.1 fw1-eth2
+        192.168.3.1 fw1-eth3
+        192.168.2.10 srv1 srv1-eth1
+        192.168.3.10 ws1 ws1-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    ext1:
+      group: host
+      image: pyite/linux:latest
+      labels:
+        graph-level: 1
+        pyite-label: ext1 · the Internet
+      binds:
+      - configs/ext1.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    fw1:
+      group: host
+      image: pyite/linux:latest
+      labels:
+        graph-level: 1
+        pyite-label: fw1 · boundary firewall
+      binds:
+      - configs/fw1.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    srv1:
+      group: host
+      image: pyite/linux:latest
+      labels:
+        graph-level: 1
+        pyite-label: srv1 · system under assessment
+      binds:
+      - configs/srv1.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    ws1:
+      group: host
+      image: pyite/linux:latest
+      labels:
+        graph-level: 1
+        pyite-label: ws1 · staff workstation
+      binds:
+      - configs/ws1.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+  links:
+  - endpoints:
+    - ext1:eth1
+    - fw1:eth1
+  - endpoints:
+    - fw1:eth2
+    - srv1:eth1
+  - endpoints:
+    - fw1:eth3
+    - ws1:eth1

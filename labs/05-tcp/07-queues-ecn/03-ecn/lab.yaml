@@ -1,0 +1,20 @@
+title: "ECN: marking instead of dropping"
+duration: 20
+summary: Turn on Explicit Congestion Notification and watch r1 mark packets that it used to drop, and the sender slow down anyway.
+objectives:
+  - Explain how ECN is agreed in the handshake and carried in the IP and TCP headers
+  - Explain why a mark beats a drop, and what L4S changes about it
+
+checks:
+  - name: "Task 1: client asks for ECN on its connections"
+    node: client
+    via: sh
+    cmd: sysctl -n net.ipv4.tcp_ecn
+    regex: "^1$"
+    hint: sysctl net.ipv4.tcp_ecn on client. 2 means "only if the other side asks".
+  - name: "Task 2: r1's fq_codel marked packets with CE instead of dropping them"
+    node: r1
+    via: sh
+    cmd: tc -s qdisc show dev eth2 parent 1:10 | grep -o 'ecn_mark [0-9]*' | awk '{print ($2>0)?"marked":"none"}'
+    contains: "marked"
+    hint: Run an upload from client with ECN on, then tc -s qdisc show dev eth2 on r1 and look for ecn_mark.

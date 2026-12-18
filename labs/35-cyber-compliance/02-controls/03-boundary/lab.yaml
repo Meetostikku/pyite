@@ -1,0 +1,57 @@
+title: "Boundary protection: SC-7, deny by default on fw1"
+duration: 50
+summary: Read SC-7 and its deny-by-default enhancement, turn srv1's list of allowed flows into an nftables rule set on fw1 for the traffic it routes and for fw1 itself, test it from the Internet and the staff LAN, load it at boot, and save the rule set and its drop counters as evidence.
+objectives:
+  - Say what SC-7 means by a managed interface, and what SC-7(5) adds
+  - Turn a written list of allowed flows into a forward chain with a drop policy and one accept rule per flow
+  - Protect the boundary device itself with its own input chain
+  - Prove the boundary from both sides with connection tests, and keep the rule set and its counters as evidence
+
+checks:
+  - name: "Task 1: from the Internet only srv1's page answers; SSH and the admin console don't"
+    node: ext1
+    via: sh
+    cmd: >-
+      o=""; for p in 80 22 8080; do timeout 3 bash -c "echo > /dev/tcp/192.168.2.10/$p" 2>/dev/null && o="$o $p:open" || o="$o $p:closed"; done;
+      [ "$o" = " 80:open 22:closed 8080:closed" ] && echo correct || echo "not yet:$o"
+    contains: correct
+    hint: "Run Reach srv1 from the Internet in Tests. Which of the three is in /etc/ssp/flows.txt? Then nft list ruleset on fw1."
+  - name: "Task 1: from the staff LAN, srv1's page and SSH answer; the admin console doesn't"
+    node: ws1
+    via: sh
+    cmd: >-
+      o=""; for p in 80 22 8080; do timeout 3 bash -c "echo > /dev/tcp/192.168.2.10/$p" 2>/dev/null && o="$o $p:open" || o="$o $p:closed"; done;
+      [ "$o" = " 80:open 22:open 8080:closed" ] && echo correct || echo "not yet:$o"
+    contains: correct
+    hint: "Run Reach srv1 from the staff LAN in Tests, and compare with the staff line of /etc/ssp/flows.txt."
+  - name: "Task 2: fw1's own SSH doesn't answer from the Internet, while the page through it still does"
+    node: ext1
+    via: sh
+    cmd: >-
+      timeout 3 bash -c "echo > /dev/tcp/192.168.2.10/80" 2>/dev/null || { echo "not yet: srv1's page is unreachable"; exit 0; };
+      timeout 3 bash -c "echo > /dev/tcp/203.0.113.1/22" 2>/dev/null && echo "not yet: fw1 tcp/22 answers" || echo correct
+    contains: correct
+    hint: "Traffic to fw1 itself doesn't pass the forward chain. Which hook sees it?"
+  - name: "Task 3: the rule set loads at boot, and /root/evidence/SC-7.txt has it with a non-zero drop counter"
+    node: fw1
+    via: sh
+    cmd: >-
+      f=/root/evidence/SC-7.txt; systemctl is-enabled nftables >/dev/null 2>&1 && nft -c -f /etc/nftables.conf
+      && grep -q 'policy drop' $f && grep -Eq 'counter packets [1-9][0-9]* bytes [0-9]+ comment "SC-7\(5\) forward' $f
+      && grep -q 'iifname "eth1"' /etc/nftables.conf && echo correct || echo "not yet"
+    contains: correct
+    hint: "systemctl is-enabled nftables, and /etc/nftables.conf is what it loads. Run the outside test before saving the rule set, so the drop counter has something to show."
+
+tests:
+  - name: "The flows srv1's plan allows"
+    node: fw1
+    cmd: cat /etc/ssp/flows.txt
+    description: The SC-7 part of srv1's system security plan, the list the rule set must match.
+  - name: "Reach fw1's SSH from the Internet"
+    node: ext1
+    cmd: 'timeout 3 bash -c "echo > /dev/tcp/203.0.113.1/22" 2>/dev/null && echo "fw1 tcp/22: open" || echo "fw1 tcp/22: no answer"'
+    description: ext1 tries to open the firewall's own SSH port.
+  - name: "fw1's rule set and counters"
+    node: fw1
+    cmd: nft list ruleset
+    description: The rules fw1 is running, with the packet counters.

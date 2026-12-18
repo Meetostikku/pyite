@@ -1,0 +1,87 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "tv",
+      "position": {
+        "x": 60,
+        "y": 200
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 230,
+        "y": 200
+      }
+    },
+    {
+      "id": "sw1",
+      "position": {
+        "x": 410,
+        "y": 200
+      }
+    },
+    {
+      "id": "r2",
+      "position": {
+        "x": 410,
+        "y": 50
+      }
+    },
+    {
+      "id": "h1",
+      "position": {
+        "x": 590,
+        "y": 120
+      }
+    },
+    {
+      "id": "h2",
+      "position": {
+        "x": 590,
+        "y": 290
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 770,
+        "y": 50
+      },
+      "script": "sudo labctl check mcast-igmp-mld",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 770,
+        "y": 110
+      },
+      "script": "sudo labctl solve mcast-igmp-mld",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 770,
+        "y": 170
+      },
+      "script": "sudo labctl reset mcast-igmp-mld",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+title: Fixing reachability with next-hop-self and iBGP split horizon
+aliases: [bgp-ibgp-route-reflection-02-next-hop-self]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Fix unreachable eBGP next hops with next-hop-self on the edge routers and observe the iBGP split-horizon rule stopping re-advertisement.
+objectives:
+  - Rewrite eBGP NEXT_HOP addresses into iBGP with next-hop-self
+  - Explain the iBGP split-horizon rule and why full mesh does not scale (n(n-1)/2)
+
+checks:
+  - name: "Task 1: rr1 sees pe1's loopback (10.255.0.1) as a valid BGP next hop for ce1's loopback"
+    node: rr1
+    cmd: show bgp ipv4 unicast 172.16.1.1/32 json
+    jq: '(.paths[0].valid // false | tostring) + "|" + (.paths[0].nexthops[0].ip // "")'
+    equals: "true|10.255.0.1"
+    hint: Check `show bgp ipv4 unicast 172.16.1.1/32` on rr1; if 172.31.1.1 is inaccessible, configure `next-hop-self` on pe1.

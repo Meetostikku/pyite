@@ -1,0 +1,138 @@
+# The SD-WAN idea, built by hand: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: wan-sd-wan-by-hand
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        10.1.0.10 pc1 pc1-eth1
+        10.1.0.1 edge1 edge1-eth1
+        172.16.1.2 edge1-eth2
+        203.0.113.2 edge1-eth3
+        10.200.1.1 edge1-wgm
+        10.200.2.1 edge1-wgi
+        172.16.1.1 mpls mpls-eth1
+        172.16.2.1 mpls-eth2
+        203.0.113.1 inet inet-eth1
+        198.51.100.1 inet-eth2
+        10.9.0.1 edge2 edge2-eth1
+        172.16.2.2 edge2-eth2
+        198.51.100.2 edge2-eth3
+        10.200.1.2 edge2-wgm
+        10.200.2.2 edge2-wgi
+        10.9.0.10 srv srv-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    pc1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: pc1 · branch LAN
+      binds:
+      - configs/pc1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    edge1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: edge1 · branch edge
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd
+      binds:
+      - configs/edge1.conf:/etc/pyite/start.conf:ro
+      - configs/sdwan-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    mpls:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: mpls · private WAN
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd
+      binds:
+      - configs/mpls.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip route del default dev eth0
+    inet:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: inet · the Internet
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd
+      binds:
+      - configs/inet.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip route del default dev eth0
+    edge2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: edge2 · head office edge
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd
+      binds:
+      - configs/edge2.conf:/etc/pyite/start.conf:ro
+      - configs/sdwan-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    srv:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: srv · head office server
+      binds:
+      - configs/srv.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - pc1:eth1
+    - edge1:eth1
+  - endpoints:
+    - edge1:eth2
+    - mpls:eth1
+  - endpoints:
+    - mpls:eth2
+    - edge2:eth2
+  - endpoints:
+    - edge1:eth3
+    - inet:eth1
+  - endpoints:
+    - inet:eth2
+    - edge2:eth3
+  - endpoints:
+    - edge2:eth1
+    - srv:eth1

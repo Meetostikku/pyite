@@ -1,0 +1,21 @@
+title: "Interface MTU mismatch in ExStart"
+aliases: [ospf-adjacencies-04-mtu-exstart]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Diagnose why the r1–r2 point-to-point adjacency is stuck in ExStart, inspect Bad MTUs and DD packets, fix r1's IP MTU to 1500, and verify full loopback reachability.
+objectives:
+  - Explain why RFC 2328 checks Interface MTU in Database Description packets during ExStart
+  - Diagnose and fix an Interface MTU mismatch without masking it with mtu-ignore
+
+checks:
+  - name: "Task 1: r1–r2 point-to-point adjacency reaches Full with matching IP MTU 1500"
+    node: r1
+    cmd: info from state network-instance default protocols ospf instance main area 0.0.0.0 interface ethernet-1/2.0 | as json
+    jq: '(.mtu | tostring) + "|" + (.neighbor[0]["adjacency-state"] // "")'
+    equals: "1500|full"
+    hint: Check `show network-instance default protocols ospf neighbor detail` on r1 for Bad MTUs and inspect `ip-mtu` on ethernet-1/2.0.
+  - name: "Baseline: r1 reaches every remote loopback (r2, r3, r4)"
+    node: r1
+    via: sh
+    cmd: ip netns exec srbase-default sh -c 'ping -c2 -W1 -I 10.255.0.1 10.255.0.2 && ping -c2 -W1 -I 10.255.0.1 10.255.0.3 && ping -c2 -W1 -I 10.255.0.1 10.255.0.4 && echo ALL_OK'
+    contains: "ALL_OK"
+    hint: The LAN carries this even while the r1–r2 link is stuck. If it fails, check `show network-instance default route-table ipv4-unicast summary` on r1.

@@ -1,0 +1,15 @@
+set / system banner login-banner "Authorized use only. Activity on this device is monitored and recorded."
+set / system logging network-instance default
+set / system logging remote-server 192.168.2.10 transport udp
+set / system logging remote-server 192.168.2.10 remote-port 514
+set / system logging remote-server 192.168.2.10 facility local6 priority match-above informational
+set / system logging remote-server 192.168.2.10 facility auth priority match-above informational
+set / system ntp admin-state enable
+set / system ntp network-instance default
+set / system ntp server 192.168.2.10 iburst true
+set / system snmp access-group lab-v3 security-level auth-priv
+set / system snmp access-group lab-v3 security-entry mon user mon
+set / system snmp access-group lab-v3 security-entry mon authentication protocol hmac-sha2-256 password mon-auth-pass
+set / system snmp access-group lab-v3 security-entry mon privacy protocol cfb128-aes-128 password mon-priv-pass
+delete / system snmp access-group SNMPv2-RO-Community
+set / interface ethernet-1/2 admin-state disable

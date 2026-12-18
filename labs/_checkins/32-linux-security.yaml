@@ -1,0 +1,103 @@
+# Check-in for 32-linux-security (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: 32-linux-security
+ask: 8
+pass: 6
+questions:
+  - q: 'Why does a process running as root get "Permission denied" opening /etc/shadow on a host with AppArmor?'
+    options:
+      - 'Its AppArmor profile does not list the file, and a profile binds root too'
+      - 'The mode bits of /etc/shadow keep root out'
+      - 'Only the shadow group may read /etc/shadow'
+    lab: hardening-primer
+    why: 'The owner, group and mode bits let root through; mandatory access control is checked as well, and it allows only what the profile lists, whoever the user is.'
+  - q: 'The first time you connect to a new server, ssh shows a host key fingerprint and asks whether to continue. What should you do?'
+    options:
+      - 'Compare it with the fingerprint taken on the server itself, through another channel'
+      - 'Answer yes: the connection is encrypted either way'
+      - 'Answer no and set StrictHostKeyChecking no'
+    lab: hardening-ssh-keys
+    why: 'Encryption to the wrong server protects nothing. Only a fingerprint checked on the server (ssh-keygen -lf on its host key) tells you the key is really its own.'
+  - q: 'A drop-in 10-vendor.conf sets PasswordAuthentication yes, and your 50-hardening.conf sets it to no. What does sshd use?'
+    options:
+      - 'yes: for most settings the first value sshd reads wins'
+      - 'no: the last file read overrides the earlier ones'
+      - 'sshd refuses to start because of the conflict'
+    lab: hardening-ssh-server
+    why: 'sshd_config(5): for most keywords the first obtained value is used, and drop-ins are read in name order. sshd -T shows what won.'
+  - q: 'Which command shows the settings sshd really uses, after every file and drop-in is read?'
+    options:
+      - 'sshd -T'
+      - 'cat /etc/ssh/sshd_config'
+      - 'systemctl status ssh'
+    lab: hardening-ssh-server
+    why: 'sshd -T parses the whole configuration as sshd would and prints every effective setting; reading the files by eye misses which value won.'
+  - q: 'db1 is reachable only from the jump host bast1. Which command reaches it from ws1 in one step?'
+    options:
+      - 'ssh -J bast1 db1'
+      - 'ssh -L db1 bast1'
+      - 'ssh bast1 db1'
+    lab: hardening-ssh-transfer-tunnels
+    why: 'ProxyJump (-J) connects to bast1 and has it forward the connection to db1; the session to db1 is still end to end.'
+  - q: 'curl https://srv1.office.test fails although the server certificate is valid and signed by your intermediate CA, and you gave curl only the root certificate. What is the server most likely not sending?'
+    options:
+      - 'The intermediate certificate, so the chain to the root is broken'
+      - 'Its private key'
+      - 'The root certificate'
+    lab: hardening-crypto-tls-certificates
+    why: 'A client trusts only roots it has; the server must send the intermediates between its certificate and that root. Without them verification fails with "unable to get local issuer certificate".'
+  - q: 'You imported a colleague''s GnuPG public key from a file. What makes gpg treat it as theirs?'
+    options:
+      - 'Comparing its fingerprint with them, then certifying the key with your own'
+      - 'Importing it a second time'
+      - 'The name and e-mail address inside the key'
+    lab: hardening-crypto-gpg
+    why: 'Anyone can make a key with any name in it. Checking the fingerprint with its owner and signing it (here with --quick-lsign-key) is what tells gpg the key is valid.'
+  - q: 'An AppArmor profile is in complain mode. What happens when the program does something the profile does not list?'
+    options:
+      - 'It is allowed, and the kernel logs it as ALLOWED'
+      - 'It is denied, and the kernel logs it as DENIED'
+      - 'It is denied silently'
+    lab: hardening-mac
+    why: 'Complain mode only reports. It is for learning what a program needs before switching the profile to enforce mode.'
+  - q: 'In a PYITE lab, where does a profile you load on srv1 live?'
+    options:
+      - 'In srv1''s own AppArmor namespace in the VM''s kernel, removed when the lab stops'
+      - 'Only inside the srv1 container'
+      - 'Next to the VM''s own profiles in its root namespace'
+    lab: hardening-mac
+    why: 'Every lab node shares the VM''s kernel, so the policy is the kernel''s. Each node gets a namespace of its own, so its profiles never touch the VM''s.'
+  - q: 'A confined shell script appends to a log file with >>, and its profile has the rule /var/log/job.log a,. The kernel still denies it. What does the profile need?'
+    options:
+      - 'w for that file: the shell opens it for writing, and a is not enough'
+      - 'r for that file'
+      - 'Nothing: the job must run as root'
+    lab: hardening-mac
+    why: 'Measured in the lab: with only a, the shell''s >> was denied with requested_mask="c"; with w it worked.'
+  - q: 'An administrator ran setenforce 0 on a server whose /etc/selinux/config says SELINUX=enforcing. What happens at the next reboot?'
+    options:
+      - 'SELinux is enforcing again'
+      - 'SELinux stays permissive'
+      - 'SELinux is disabled'
+    lab: hardening-reading-selinux
+    why: 'setenforce changes only the running system; the configuration file decides the mode at boot.'
+  - q: 'Files moved into a web root with mv keep the wrong SELinux type, and the web server is denied. What fixes them?'
+    options:
+      - 'restorecon on the files, which sets the type the policy expects for that path'
+      - 'chmod 644 on the files'
+      - 'setenforce 0'
+    lab: hardening-reading-selinux
+    why: 'mv keeps a file''s label; restorecon applies the label the file context rules give that path. setenforce 0 would switch the protection off for everything.'
+  - q: 'An SSH login is refused, and the client says only "Permission denied (publickey)". Where do you find out why?'
+    options:
+      - 'In the server''s journal for sshd, at the moment of the attempt'
+      - 'In ssh -v on the client: it shows the server''s reason'
+      - 'In the user''s ~/.ssh/known_hosts'
+    lab: hardening-troubleshooting
+    why: 'The server tells the client little; its journal names the check that said no, such as an access list or the modes of the user''s files.'
+  - q: 'A job that should be confined works again after you put its profile in complain mode. Is the ticket closed?'
+    options:
+      - 'No: the profile now confines nothing; add only the rule the job needs and go back to enforce mode'
+      - 'Yes: the job works'
+      - 'Yes, if the job runs as root'
+    lab: hardening-troubleshooting
+    why: 'Complain mode turns the profile into a log. The fix is the missing rule, found in the DENIED line, with the profile still enforcing.'

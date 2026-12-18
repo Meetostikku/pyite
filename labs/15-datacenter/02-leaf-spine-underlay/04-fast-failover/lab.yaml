@@ -1,0 +1,22 @@
+title: Fast failure detection and failover
+aliases: [dc-leaf-spine-underlay-04-fast-failover]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Tighten underlay eBGP keepalive and hold timers to 3 s / 9 s and observe ECMP failover when a spine link drops.
+objectives:
+  - Explain how BGP negotiates hold time in OPEN messages and why default 30 s / 90 s timers are too slow for soft failures
+  - Configure 3 s keepalive and 9 s hold timers on leaf1 and leaf2 and verify ECMP failover across a spine link drop
+
+checks:
+  - name: "Task 1: leaf1 negotiates 9 s hold time and 3 s keepalive with both spines"
+    node: leaf1
+    cmd: info from state network-instance default protocols bgp | as json
+    jq: '[.neighbor[] | ((.timers["negotiated-hold-time"] // 0) | tostring) + ":" + ((.timers["negotiated-keepalive-interval"] // 0) | tostring)] | sort | join(",")'
+    equals: "9:3,9:3"
+    hint: Check `info from state network-instance default protocols bgp neighbor 10.0.1.1 timers` on leaf1.
+
+  - name: "Task 1: leaf2 negotiates 9 s hold time and 3 s keepalive with both spines"
+    node: leaf2
+    cmd: info from state network-instance default protocols bgp | as json
+    jq: '[.neighbor[] | ((.timers["negotiated-hold-time"] // 0) | tostring) + ":" + ((.timers["negotiated-keepalive-interval"] // 0) | tostring)] | sort | join(",")'
+    equals: "9:3,9:3"
+    hint: Check `info from state network-instance default protocols bgp neighbor 10.0.3.1 timers` on leaf2.

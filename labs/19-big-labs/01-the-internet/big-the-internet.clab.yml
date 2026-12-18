@@ -1,0 +1,1998 @@
+# The Internet, from CDN to you: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: big-the-internet
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        198.18.18.0 acme-ce1 acme-ce1-eth1
+        10.10.1.1 acme-ce1-lan
+        198.18.18.2 acme-ce2 acme-ce2-eth1
+        10.10.2.1 acme-ce2-lan
+        198.18.176.1 origin-router origin-router-lo
+        198.19.0.48 origin-router-eth1
+        203.0.113.1 origin-router-lan
+        198.18.50.0 globex-ce1 globex-ce1-eth1
+        10.20.1.1 globex-ce1-lan
+        198.18.50.2 globex-ce2 globex-ce2-eth1
+        10.20.2.1 globex-ce2-lan
+        198.18.16.1 t1a-p1 t1a-p1-lo
+        198.18.17.0 t1a-p1-eth1
+        198.18.17.2 t1a-p1-eth2
+        198.18.17.4 t1a-p1-eth3
+        198.18.17.12 t1a-p1-eth4
+        198.18.17.14 t1a-p1-eth5
+        198.18.16.2 t1a-p2 t1a-p2-lo
+        198.18.17.1 t1a-p2-eth1
+        198.18.17.6 t1a-p2-eth2
+        198.18.17.8 t1a-p2-eth3
+        198.18.17.16 t1a-p2-eth4
+        198.18.17.18 t1a-p2-eth5
+        198.18.16.3 t1a-p3 t1a-p3-lo
+        198.18.17.3 t1a-p3-eth1
+        198.18.17.7 t1a-p3-eth2
+        198.18.17.10 t1a-p3-eth3
+        198.18.17.20 t1a-p3-eth4
+        198.18.17.22 t1a-p3-eth5
+        198.18.16.4 t1a-p4 t1a-p4-lo
+        198.18.17.5 t1a-p4-eth1
+        198.18.17.9 t1a-p4-eth2
+        198.18.17.11 t1a-p4-eth3
+        198.18.17.24 t1a-p4-eth4
+        198.18.17.26 t1a-p4-eth5
+        198.18.16.5 t1a-pe1 t1a-pe1-lo
+        198.18.17.13 t1a-pe1-eth1
+        198.18.17.17 t1a-pe1-eth2
+        198.19.0.13 t1a-pe1-eth3
+        198.19.0.37 t1a-pe1-eth4
+        198.18.18.1 t1a-pe1-eth5
+        198.18.16.6 t1a-pe2 t1a-pe2-lo
+        198.18.17.19 t1a-pe2-eth1
+        198.18.17.21 t1a-pe2-eth2
+        198.19.0.23 t1a-pe2-eth3
+        198.19.0.43 t1a-pe2-eth4
+        198.18.18.3 t1a-pe2-eth5
+        198.18.16.7 t1a-pe3 t1a-pe3-lo
+        198.18.17.23 t1a-pe3-eth1
+        198.18.17.25 t1a-pe3-eth2
+        198.19.0.0 t1a-pe3-eth3
+        198.19.0.4 t1a-pe3-eth4
+        198.18.16.8 t1a-pe4 t1a-pe4-lo
+        198.18.17.15 t1a-pe4-eth1
+        198.18.17.27 t1a-pe4-eth2
+        198.19.0.2 t1a-pe4-eth3
+        198.19.0.6 t1a-pe4-eth4
+        198.18.32.1 t1b-p1 t1b-p1-lo
+        198.18.33.0 t1b-p1-eth1
+        198.18.33.2 t1b-p1-eth2
+        198.18.33.4 t1b-p1-eth3
+        198.18.33.12 t1b-p1-eth4
+        198.18.33.14 t1b-p1-eth5
+        198.18.32.2 t1b-p2 t1b-p2-lo
+        198.18.33.1 t1b-p2-eth1
+        198.18.33.6 t1b-p2-eth2
+        198.18.33.8 t1b-p2-eth3
+        198.18.33.16 t1b-p2-eth4
+        198.18.33.18 t1b-p2-eth5
+        198.18.32.3 t1b-p3 t1b-p3-lo
+        198.18.33.3 t1b-p3-eth1
+        198.18.33.7 t1b-p3-eth2
+        198.18.33.10 t1b-p3-eth3
+        198.18.33.20 t1b-p3-eth4
+        198.18.33.22 t1b-p3-eth5
+        198.18.32.4 t1b-p4 t1b-p4-lo
+        198.18.33.5 t1b-p4-eth1
+        198.18.33.9 t1b-p4-eth2
+        198.18.33.11 t1b-p4-eth3
+        198.18.33.24 t1b-p4-eth4
+        198.18.33.26 t1b-p4-eth5
+        198.18.32.5 t1b-pe1 t1b-pe1-lo
+        198.18.33.13 t1b-pe1-eth1
+        198.18.33.17 t1b-pe1-eth2
+        198.19.0.15 t1b-pe1-eth3
+        198.19.0.39 t1b-pe1-eth4
+        198.18.34.1 t1b-pe1-lan
+        198.18.32.6 t1b-pe2 t1b-pe2-lo
+        198.18.33.19 t1b-pe2-eth1
+        198.18.33.21 t1b-pe2-eth2
+        198.19.0.17 t1b-pe2-eth3
+        198.19.0.45 t1b-pe2-eth4
+        198.19.0.49 t1b-pe2-eth5
+        198.18.32.7 t1b-pe3 t1b-pe3-lo
+        198.18.33.23 t1b-pe3-eth1
+        198.18.33.25 t1b-pe3-eth2
+        198.19.0.1 t1b-pe3-eth3
+        198.19.0.8 t1b-pe3-eth4
+        198.18.32.8 t1b-pe4 t1b-pe4-lo
+        198.18.33.15 t1b-pe4-eth1
+        198.18.33.27 t1b-pe4-eth2
+        198.19.0.3 t1b-pe4-eth3
+        198.19.0.10 t1b-pe4-eth4
+        198.18.48.1 t1c-p1 t1c-p1-lo
+        198.18.49.0 t1c-p1-eth1
+        198.18.49.2 t1c-p1-eth2
+        198.18.49.4 t1c-p1-eth3
+        198.18.49.12 t1c-p1-eth4
+        198.18.49.14 t1c-p1-eth5
+        198.18.48.2 t1c-p2 t1c-p2-lo
+        198.18.49.1 t1c-p2-eth1
+        198.18.49.6 t1c-p2-eth2
+        198.18.49.8 t1c-p2-eth3
+        198.18.49.16 t1c-p2-eth4
+        198.18.49.18 t1c-p2-eth5
+        198.18.48.3 t1c-p3 t1c-p3-lo
+        198.18.49.3 t1c-p3-eth1
+        198.18.49.7 t1c-p3-eth2
+        198.18.49.10 t1c-p3-eth3
+        198.18.49.20 t1c-p3-eth4
+        198.18.49.22 t1c-p3-eth5
+        198.18.48.4 t1c-p4 t1c-p4-lo
+        198.18.49.5 t1c-p4-eth1
+        198.18.49.9 t1c-p4-eth2
+        198.18.49.11 t1c-p4-eth3
+        198.18.49.24 t1c-p4-eth4
+        198.18.49.26 t1c-p4-eth5
+        198.18.48.5 t1c-pe1 t1c-pe1-lo
+        198.18.49.13 t1c-pe1-eth1
+        198.18.49.17 t1c-pe1-eth2
+        198.19.0.19 t1c-pe1-eth3
+        198.19.0.41 t1c-pe1-eth4
+        198.18.50.1 t1c-pe1-eth5
+        198.18.48.6 t1c-pe2 t1c-pe2-lo
+        198.18.49.19 t1c-pe2-eth1
+        198.18.49.21 t1c-pe2-eth2
+        198.19.0.21 t1c-pe2-eth3
+        198.19.0.47 t1c-pe2-eth4
+        198.18.50.3 t1c-pe2-eth5
+        198.18.48.7 t1c-pe3 t1c-pe3-lo
+        198.18.49.23 t1c-pe3-eth1
+        198.18.49.25 t1c-pe3-eth2
+        198.19.0.7 t1c-pe3-eth3
+        198.19.0.9 t1c-pe3-eth4
+        198.18.48.8 t1c-pe4 t1c-pe4-lo
+        198.18.49.15 t1c-pe4-eth1
+        198.18.49.27 t1c-pe4-eth2
+        198.19.0.5 t1c-pe4-eth3
+        198.19.0.11 t1c-pe4-eth4
+        198.18.160.1 cdn-pop1 cdn-pop1-lo
+        198.19.0.36 cdn-pop1-eth1
+        198.18.161.1 cdn-pop1-lan
+        198.19.10.14 cdn-pop1-eth2
+        198.18.160.2 cdn-pop2 cdn-pop2-lo
+        198.19.0.38 cdn-pop2-eth1
+        198.18.162.1 cdn-pop2-lan
+        198.19.10.15 cdn-pop2-eth2
+        198.18.160.3 cdn-pop3 cdn-pop3-lo
+        198.19.0.40 cdn-pop3-eth1
+        198.18.163.1 cdn-pop3-lan
+        198.19.20.13 cdn-pop3-eth2
+        198.18.160.4 cdn-pop4 cdn-pop4-lo
+        198.19.0.42 cdn-pop4-eth1
+        198.18.164.1 cdn-pop4-lan
+        198.19.20.14 cdn-pop4-eth2
+        198.18.160.5 cdn-pop5 cdn-pop5-lo
+        198.19.0.44 cdn-pop5-eth1
+        198.18.165.1 cdn-pop5-lan
+        198.18.160.6 cdn-pop6 cdn-pop6-lo
+        198.19.0.46 cdn-pop6-eth1
+        198.18.166.1 cdn-pop6-lan
+        198.18.208.1 ixp1-switch ixp1-switch-lo
+        198.18.208.2 ixp1-rs1 ixp1-rs1-lo
+        198.19.10.1 ixp1-rs1-eth1
+        198.18.208.3 ixp1-rs2 ixp1-rs2-lo
+        198.19.10.2 ixp1-rs2-eth1
+        198.18.224.1 ixp2-switch ixp2-switch-lo
+        198.18.224.2 ixp2-rs1 ixp2-rs1-lo
+        198.19.20.1 ixp2-rs1-eth1
+        198.18.224.3 ixp2-rs2 ixp2-rs2-lo
+        198.19.20.2 ixp2-rs2-eth1
+        198.18.64.1 reg1-r1 reg1-r1-lo
+        198.18.65.0 reg1-r1-eth1
+        198.18.65.2 reg1-r1-eth2
+        198.18.65.4 reg1-r1-eth3
+        198.19.0.12 reg1-r1-eth4
+        198.18.64.2 reg1-r2 reg1-r2-lo
+        198.18.65.1 reg1-r2-eth1
+        198.18.65.6 reg1-r2-eth2
+        198.19.0.14 reg1-r2-eth3
+        198.18.66.1 reg1-r2-lan
+        198.18.64.3 reg1-r3 reg1-r3-lo
+        198.18.65.3 reg1-r3-eth1
+        198.18.65.7 reg1-r3-eth2
+        198.18.65.8 reg1-r3-eth3
+        198.19.0.25 reg1-r3-eth4
+        198.19.10.10 reg1-r3-eth5
+        198.18.64.4 reg1-r4 reg1-r4-lo
+        198.18.65.5 reg1-r4-eth1
+        198.18.65.9 reg1-r4-eth2
+        198.19.0.35 reg1-r4-eth3
+        198.18.67.1 reg1-r4-lan
+        198.18.80.1 reg2-r1 reg2-r1-lo
+        198.18.81.0 reg2-r1-eth1
+        198.18.81.2 reg2-r1-eth2
+        198.18.81.4 reg2-r1-eth3
+        198.19.0.16 reg2-r1-eth4
+        198.18.80.2 reg2-r2 reg2-r2-lo
+        198.18.81.1 reg2-r2-eth1
+        198.18.81.6 reg2-r2-eth2
+        198.19.0.18 reg2-r2-eth3
+        198.18.80.3 reg2-r3 reg2-r3-lo
+        198.18.81.3 reg2-r3-eth1
+        198.18.81.7 reg2-r3-eth2
+        198.18.81.8 reg2-r3-eth3
+        198.19.0.27 reg2-r3-eth4
+        198.19.10.11 reg2-r3-eth5
+        198.18.80.4 reg2-r4 reg2-r4-lo
+        198.18.81.5 reg2-r4-eth1
+        198.18.81.9 reg2-r4-eth2
+        198.19.0.29 reg2-r4-eth3
+        198.18.96.1 reg3-r1 reg3-r1-lo
+        198.18.97.0 reg3-r1-eth1
+        198.18.97.2 reg3-r1-eth2
+        198.18.97.4 reg3-r1-eth3
+        198.19.0.20 reg3-r1-eth4
+        198.18.96.2 reg3-r2 reg3-r2-lo
+        198.18.97.1 reg3-r2-eth1
+        198.18.97.6 reg3-r2-eth2
+        198.19.0.22 reg3-r2-eth3
+        198.18.96.3 reg3-r3 reg3-r3-lo
+        198.18.97.3 reg3-r3-eth1
+        198.18.97.7 reg3-r3-eth2
+        198.18.97.8 reg3-r3-eth3
+        198.19.0.31 reg3-r3-eth4
+        198.19.20.10 reg3-r3-eth5
+        198.18.96.4 reg3-r4 reg3-r4-lo
+        198.18.97.5 reg3-r4-eth1
+        198.18.97.9 reg3-r4-eth2
+        198.19.0.33 reg3-r4-eth3
+        198.19.0.51 reg3-r4-eth4
+        198.18.192.1 as64507 as64507-lo
+        198.19.0.50 as64507-eth1
+        198.18.112.1 isp1-border1 isp1-border1-lo
+        198.18.113.0 isp1-border1-eth1
+        198.18.113.2 isp1-border1-eth2
+        198.19.0.24 isp1-border1-eth3
+        198.19.10.12 isp1-border1-eth4
+        198.18.112.2 isp1-border2 isp1-border2-lo
+        198.18.113.1 isp1-border2-eth1
+        198.18.113.4 isp1-border2-eth2
+        198.19.0.26 isp1-border2-eth3
+        198.18.112.3 isp1-core1 isp1-core1-lo
+        198.18.113.3 isp1-core1-eth1
+        198.18.113.6 isp1-core1-eth2
+        198.18.113.8 isp1-core1-eth3
+        198.18.113.10 isp1-core1-eth4
+        198.18.114.1 isp1-core1-lan
+        198.18.112.4 isp1-core2 isp1-core2-lo
+        198.18.113.5 isp1-core2-eth1
+        198.18.113.7 isp1-core2-eth2
+        198.18.113.12 isp1-core2-eth3
+        198.18.113.14 isp1-core2-eth4
+        198.18.112.5 isp1-bng1 isp1-bng1-lo
+        198.18.113.9 isp1-bng1-eth1
+        198.18.113.13 isp1-bng1-eth2
+        100.64.11.1 isp1-bng1-lan
+        198.18.112.6 isp1-bng2 isp1-bng2-lo
+        198.18.113.11 isp1-bng2-eth1
+        198.18.113.15 isp1-bng2-eth2
+        100.64.12.1 isp1-bng2-lan
+        198.18.128.1 isp2-border1 isp2-border1-lo
+        198.18.129.0 isp2-border1-eth1
+        198.18.129.2 isp2-border1-eth2
+        198.19.0.28 isp2-border1-eth3
+        198.19.10.13 isp2-border1-eth4
+        198.18.128.2 isp2-border2 isp2-border2-lo
+        198.18.129.1 isp2-border2-eth1
+        198.18.129.4 isp2-border2-eth2
+        198.19.0.30 isp2-border2-eth3
+        198.19.20.11 isp2-border2-eth4
+        198.18.128.3 isp2-core1 isp2-core1-lo
+        198.18.129.3 isp2-core1-eth1
+        198.18.129.6 isp2-core1-eth2
+        198.18.129.8 isp2-core1-eth3
+        198.18.129.10 isp2-core1-eth4
+        198.18.130.1 isp2-core1-lan
+        198.18.128.4 isp2-core2 isp2-core2-lo
+        198.18.129.5 isp2-core2-eth1
+        198.18.129.7 isp2-core2-eth2
+        198.18.129.12 isp2-core2-eth3
+        198.18.129.14 isp2-core2-eth4
+        198.18.132.1 isp2-core2-lan
+        198.18.128.5 isp2-bng1 isp2-bng1-lo
+        198.18.129.9 isp2-bng1-eth1
+        198.18.129.13 isp2-bng1-eth2
+        100.64.21.1 isp2-bng1-lan
+        198.18.128.6 isp2-bng2 isp2-bng2-lo
+        198.18.129.11 isp2-bng2-eth1
+        198.18.129.15 isp2-bng2-eth2
+        100.64.22.1 isp2-bng2-lan
+        198.18.144.1 isp3-border1 isp3-border1-lo
+        198.18.145.0 isp3-border1-eth1
+        198.18.145.2 isp3-border1-eth2
+        198.19.0.32 isp3-border1-eth3
+        198.19.20.12 isp3-border1-eth4
+        198.18.144.2 isp3-border2 isp3-border2-lo
+        198.18.145.1 isp3-border2-eth1
+        198.18.145.4 isp3-border2-eth2
+        198.19.0.34 isp3-border2-eth3
+        198.18.144.3 isp3-core1 isp3-core1-lo
+        198.18.145.3 isp3-core1-eth1
+        198.18.145.6 isp3-core1-eth2
+        198.18.145.8 isp3-core1-eth3
+        198.18.145.10 isp3-core1-eth4
+        198.18.146.1 isp3-core1-lan
+        198.18.144.4 isp3-core2 isp3-core2-lo
+        198.18.145.5 isp3-core2-eth1
+        198.18.145.7 isp3-core2-eth2
+        198.18.145.12 isp3-core2-eth3
+        198.18.145.14 isp3-core2-eth4
+        198.18.144.5 isp3-bng1 isp3-bng1-lo
+        198.18.145.9 isp3-bng1-eth1
+        198.18.145.13 isp3-bng1-eth2
+        198.18.148.1 isp3-bng1-lan
+        198.18.144.6 isp3-bng2 isp3-bng2-lo
+        198.18.145.11 isp3-bng2-eth1
+        198.18.145.15 isp3-bng2-eth2
+        198.18.149.1 isp3-bng2-lan
+        203.0.113.10 origin-web origin-web-eth1
+        203.0.113.53 ns1 ns1-eth1
+        203.0.113.20 game-server game-server-eth1
+        198.18.162.53 ns2 ns2-eth1
+        198.18.66.10 reg1-studio reg1-studio-eth1
+        198.18.67.10 reg1-viewer reg1-viewer-eth1
+        198.18.132.10 isp2-headend isp2-headend-eth1
+        198.18.34.10 rpki rpki-eth1
+        198.19.10.5 rpki-eth2
+        198.19.20.5 rpki-eth3
+        198.18.161.10 cdn-cache1 cdn-cache1-eth1
+        198.18.162.10 cdn-cache2 cdn-cache2-eth1
+        198.18.163.10 cdn-cache3 cdn-cache3-eth1
+        198.18.164.10 cdn-cache4 cdn-cache4-eth1
+        198.18.165.10 cdn-cache5 cdn-cache5-eth1
+        198.18.166.10 cdn-cache6 cdn-cache6-eth1
+        198.18.114.53 isp1-dns isp1-dns-eth1
+        198.18.130.53 isp2-dns isp2-dns-eth1
+        198.18.146.53 isp3-dns isp3-dns-eth1
+        10.10.1.10 acme-pc1 acme-pc1-eth1
+        10.10.2.10 acme-pc2 acme-pc2-eth1
+        10.20.1.10 globex-pc1 globex-pc1-eth1
+        10.20.2.10 globex-pc2 globex-pc2-eth1
+  groups:
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    acme-ce1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: acme HQ · CE
+      env:
+        PYITE_FRR_DAEMONS: bgpd pimd staticd
+      binds:
+      - configs/acme-ce1.conf:/etc/pyite/start.conf:ro
+      - configs/acme-ce1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    acme-ce2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: acme branch · CE
+      env:
+        PYITE_FRR_DAEMONS: bgpd pimd staticd
+      binds:
+      - configs/acme-ce2.conf:/etc/pyite/start.conf:ro
+      - configs/acme-ce2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    origin-router:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Origin router
+      env:
+        PYITE_FRR_DAEMONS: bgpd pimd staticd
+      binds:
+      - configs/origin-router.conf:/etc/pyite/start.conf:ro
+      - configs/origin-router-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    globex-ce1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: globex site 1 · CE
+      env:
+        PYITE_FRR_DAEMONS: bgpd pimd staticd
+      binds:
+      - configs/globex-ce1.conf:/etc/pyite/start.conf:ro
+      - configs/globex-ce1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    globex-ce2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: globex site 2 · CE
+      env:
+        PYITE_FRR_DAEMONS: bgpd pimd staticd
+      binds:
+      - configs/globex-ce2.conf:/etc/pyite/start.conf:ro
+      - configs/globex-ce2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    t1a-p1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: P router · route reflector
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd ldpd pimd staticd
+      binds:
+      - configs/t1a-p1.conf:/etc/pyite/start.conf:ro
+      - configs/t1a-p1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    t1a-p2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: P router · route reflector
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd ldpd pimd staticd
+      binds:
+      - configs/t1a-p2.conf:/etc/pyite/start.conf:ro
+      - configs/t1a-p2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    t1a-p3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: P router
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd ldpd pimd staticd
+      binds:
+      - configs/t1a-p3.conf:/etc/pyite/start.conf:ro
+      - configs/t1a-p3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    t1a-p4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: P router
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd ldpd pimd staticd
+      binds:
+      - configs/t1a-p4.conf:/etc/pyite/start.conf:ro
+      - configs/t1a-p4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    t1a-pe1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Provider edge
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd ldpd pimd staticd
+      binds:
+      - configs/t1a-pe1.conf:/etc/pyite/start.conf:ro
+      - configs/t1a-pe1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    t1a-pe2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Provider edge
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd ldpd pimd staticd
+      binds:
+      - configs/t1a-pe2.conf:/etc/pyite/start.conf:ro
+      - configs/t1a-pe2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    t1a-pe3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Provider edge
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd ldpd pimd staticd
+      binds:
+      - configs/t1a-pe3.conf:/etc/pyite/start.conf:ro
+      - configs/t1a-pe3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    t1a-pe4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Provider edge
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd ldpd pimd staticd
+      binds:
+      - configs/t1a-pe4.conf:/etc/pyite/start.conf:ro
+      - configs/t1a-pe4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    t1b-p1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: P router · route reflector
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd pimd staticd
+      binds:
+      - configs/t1b-p1.conf:/etc/pyite/start.conf:ro
+      - configs/t1b-p1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    t1b-p2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: P router · route reflector
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd pimd staticd
+      binds:
+      - configs/t1b-p2.conf:/etc/pyite/start.conf:ro
+      - configs/t1b-p2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    t1b-p3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: P router
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd pimd staticd
+      binds:
+      - configs/t1b-p3.conf:/etc/pyite/start.conf:ro
+      - configs/t1b-p3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    t1b-p4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: P router
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd pimd staticd
+      binds:
+      - configs/t1b-p4.conf:/etc/pyite/start.conf:ro
+      - configs/t1b-p4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    t1b-pe1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Provider edge
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd pimd staticd
+      binds:
+      - configs/t1b-pe1.conf:/etc/pyite/start.conf:ro
+      - configs/t1b-pe1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    t1b-pe2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Provider edge
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd pimd staticd
+      binds:
+      - configs/t1b-pe2.conf:/etc/pyite/start.conf:ro
+      - configs/t1b-pe2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    t1b-pe3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Provider edge
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd pimd staticd
+      binds:
+      - configs/t1b-pe3.conf:/etc/pyite/start.conf:ro
+      - configs/t1b-pe3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    t1b-pe4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Provider edge
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd pimd staticd
+      binds:
+      - configs/t1b-pe4.conf:/etc/pyite/start.conf:ro
+      - configs/t1b-pe4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    t1c-p1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: P router · route reflector
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd pimd staticd
+      binds:
+      - configs/t1c-p1.conf:/etc/pyite/start.conf:ro
+      - configs/t1c-p1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    t1c-p2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: P router · route reflector
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd pimd staticd
+      binds:
+      - configs/t1c-p2.conf:/etc/pyite/start.conf:ro
+      - configs/t1c-p2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    t1c-p3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: P router
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd pimd staticd
+      binds:
+      - configs/t1c-p3.conf:/etc/pyite/start.conf:ro
+      - configs/t1c-p3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    t1c-p4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: P router
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd pimd staticd
+      binds:
+      - configs/t1c-p4.conf:/etc/pyite/start.conf:ro
+      - configs/t1c-p4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    t1c-pe1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Provider edge
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd pimd staticd
+      binds:
+      - configs/t1c-pe1.conf:/etc/pyite/start.conf:ro
+      - configs/t1c-pe1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    t1c-pe2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Provider edge
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd pimd staticd
+      binds:
+      - configs/t1c-pe2.conf:/etc/pyite/start.conf:ro
+      - configs/t1c-pe2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    t1c-pe3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Provider edge
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd pimd staticd
+      binds:
+      - configs/t1c-pe3.conf:/etc/pyite/start.conf:ro
+      - configs/t1c-pe3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    t1c-pe4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Provider edge
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd pimd staticd
+      binds:
+      - configs/t1c-pe4.conf:/etc/pyite/start.conf:ro
+      - configs/t1c-pe4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    cdn-pop1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: PoP router
+      env:
+        PYITE_FRR_DAEMONS: bgpd pimd staticd
+      binds:
+      - configs/cdn-pop1.conf:/etc/pyite/start.conf:ro
+      - configs/cdn-pop1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    cdn-pop2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: PoP router
+      env:
+        PYITE_FRR_DAEMONS: bgpd pimd staticd
+      binds:
+      - configs/cdn-pop2.conf:/etc/pyite/start.conf:ro
+      - configs/cdn-pop2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    cdn-pop3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: PoP router
+      env:
+        PYITE_FRR_DAEMONS: bgpd pimd staticd
+      binds:
+      - configs/cdn-pop3.conf:/etc/pyite/start.conf:ro
+      - configs/cdn-pop3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    cdn-pop4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: PoP router
+      env:
+        PYITE_FRR_DAEMONS: bgpd pimd staticd
+      binds:
+      - configs/cdn-pop4.conf:/etc/pyite/start.conf:ro
+      - configs/cdn-pop4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    cdn-pop5:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: PoP router
+      env:
+        PYITE_FRR_DAEMONS: bgpd pimd staticd
+      binds:
+      - configs/cdn-pop5.conf:/etc/pyite/start.conf:ro
+      - configs/cdn-pop5-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    cdn-pop6:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: PoP router
+      env:
+        PYITE_FRR_DAEMONS: bgpd pimd staticd
+      binds:
+      - configs/cdn-pop6.conf:/etc/pyite/start.conf:ro
+      - configs/cdn-pop6-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    ixp1-switch:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Peering LAN switch
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/ixp1-switch.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    ixp1-rs1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Route server
+      env:
+        PYITE_FRR_DAEMONS: bgpd pimd staticd
+      binds:
+      - configs/ixp1-rs1.conf:/etc/pyite/start.conf:ro
+      - configs/ixp1-rs1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    ixp1-rs2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Route server
+      env:
+        PYITE_FRR_DAEMONS: bgpd pimd staticd
+      binds:
+      - configs/ixp1-rs2.conf:/etc/pyite/start.conf:ro
+      - configs/ixp1-rs2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    ixp2-switch:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Peering LAN switch
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/ixp2-switch.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    ixp2-rs1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Route server
+      env:
+        PYITE_FRR_DAEMONS: bgpd pimd staticd
+      binds:
+      - configs/ixp2-rs1.conf:/etc/pyite/start.conf:ro
+      - configs/ixp2-rs1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    ixp2-rs2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Route server
+      env:
+        PYITE_FRR_DAEMONS: bgpd pimd staticd
+      binds:
+      - configs/ixp2-rs2.conf:/etc/pyite/start.conf:ro
+      - configs/ixp2-rs2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    reg1-r1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Transit edge
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/reg1-r1.conf:/etc/pyite/start.conf:ro
+      - configs/reg1-r1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    reg1-r2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Transit edge
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/reg1-r2.conf:/etc/pyite/start.conf:ro
+      - configs/reg1-r2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    reg1-r3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Customer edge · IXP
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/reg1-r3.conf:/etc/pyite/start.conf:ro
+      - configs/reg1-r3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    reg1-r4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Customer edge
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/reg1-r4.conf:/etc/pyite/start.conf:ro
+      - configs/reg1-r4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    reg2-r1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Transit edge
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/reg2-r1.conf:/etc/pyite/start.conf:ro
+      - configs/reg2-r1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    reg2-r2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Transit edge
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/reg2-r2.conf:/etc/pyite/start.conf:ro
+      - configs/reg2-r2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    reg2-r3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Customer edge · IXP
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/reg2-r3.conf:/etc/pyite/start.conf:ro
+      - configs/reg2-r3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    reg2-r4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Customer edge
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/reg2-r4.conf:/etc/pyite/start.conf:ro
+      - configs/reg2-r4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    reg3-r1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Transit edge
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/reg3-r1.conf:/etc/pyite/start.conf:ro
+      - configs/reg3-r1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    reg3-r2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Transit edge
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/reg3-r2.conf:/etc/pyite/start.conf:ro
+      - configs/reg3-r2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    reg3-r3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Customer edge · IXP
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/reg3-r3.conf:/etc/pyite/start.conf:ro
+      - configs/reg3-r3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    reg3-r4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Customer edge
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/reg3-r4.conf:/etc/pyite/start.conf:ro
+      - configs/reg3-r4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    as64507:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: AS64507 · a customer of Regional 3
+      env:
+        PYITE_FRR_DAEMONS: bgpd pimd staticd
+      binds:
+      - configs/as64507.conf:/etc/pyite/start.conf:ro
+      - configs/as64507-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    isp1-border1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Border
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/isp1-border1.conf:/etc/pyite/start.conf:ro
+      - configs/isp1-border1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    isp1-border2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Border
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/isp1-border2.conf:/etc/pyite/start.conf:ro
+      - configs/isp1-border2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    isp1-core1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Core · route reflector
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/isp1-core1.conf:/etc/pyite/start.conf:ro
+      - configs/isp1-core1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    isp1-core2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Core · route reflector
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/isp1-core2.conf:/etc/pyite/start.conf:ro
+      - configs/isp1-core2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    isp1-bng1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: BNG · DHCP, CGNAT, IPv6 RA
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/isp1-bng1.conf:/etc/pyite/start.conf:ro
+      - configs/isp1-bng1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    isp1-bng2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: BNG · DHCP, CGNAT, IPv6 RA
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/isp1-bng2.conf:/etc/pyite/start.conf:ro
+      - configs/isp1-bng2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    isp2-border1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Border
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/isp2-border1.conf:/etc/pyite/start.conf:ro
+      - configs/isp2-border1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    isp2-border2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Border
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/isp2-border2.conf:/etc/pyite/start.conf:ro
+      - configs/isp2-border2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    isp2-core1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Core · route reflector
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/isp2-core1.conf:/etc/pyite/start.conf:ro
+      - configs/isp2-core1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    isp2-core2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Core · route reflector
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/isp2-core2.conf:/etc/pyite/start.conf:ro
+      - configs/isp2-core2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    isp2-bng1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: BNG · DHCP, CGNAT, IPv6 RA
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/isp2-bng1.conf:/etc/pyite/start.conf:ro
+      - configs/isp2-bng1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    isp2-bng2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: BNG · DHCP, CGNAT, IPv6 RA
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/isp2-bng2.conf:/etc/pyite/start.conf:ro
+      - configs/isp2-bng2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    isp3-border1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Border
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/isp3-border1.conf:/etc/pyite/start.conf:ro
+      - configs/isp3-border1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    isp3-border2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Border
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/isp3-border2.conf:/etc/pyite/start.conf:ro
+      - configs/isp3-border2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    isp3-core1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Core · route reflector
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/isp3-core1.conf:/etc/pyite/start.conf:ro
+      - configs/isp3-core1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    isp3-core2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Core · route reflector
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/isp3-core2.conf:/etc/pyite/start.conf:ro
+      - configs/isp3-core2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    isp3-bng1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: BNG · DHCP, public IPv4, IPv6 RA
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/isp3-bng1.conf:/etc/pyite/start.conf:ro
+      - configs/isp3-bng1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    isp3-bng2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: BNG · DHCP, public IPv4, IPv6 RA
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospf6d ospfd pimd staticd
+      binds:
+      - configs/isp3-bng2.conf:/etc/pyite/start.conf:ro
+      - configs/isp3-bng2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    origin-web:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Origin web server
+      binds:
+      - configs/origin-web.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    ns1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: ns1 · shop.example (nsd)
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/ns1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    game-server:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Game server · UDP 27015
+      binds:
+      - configs/game-server.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    ns2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: ns2 · shop.example (nsd)
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/ns2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    reg1-studio:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Studio · 233.251.243.1 (+ 239.64.1.1 internal)
+      binds:
+      - configs/reg1-studio.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    reg1-viewer:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Office viewer
+      binds:
+      - configs/reg1-viewer.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    isp2-headend:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: IPTV headend · 232.2.2.1-3 (SSM)
+      binds:
+      - configs/isp2-headend.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    rpki:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: RPKI validator · stayrtr
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/rpki.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    cdn-cache1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Cache · nginx, TLS
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/cdn-cache1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    cdn-cache2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Cache · nginx, TLS
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/cdn-cache2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    cdn-cache3:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Cache · nginx, TLS
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/cdn-cache3.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    cdn-cache4:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Cache · nginx, TLS
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/cdn-cache4.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    cdn-cache5:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Cache · nginx, TLS
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/cdn-cache5.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    cdn-cache6:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Cache · nginx, TLS
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/cdn-cache6.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    isp1-user1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Home user · DHCP, dual-stack
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/isp1-user1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    isp1-user2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Home user · DHCP, dual-stack
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/isp1-user2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    isp2-user1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Home user · DHCP, dual-stack
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/isp2-user1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    isp2-user2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Home user · DHCP, dual-stack
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/isp2-user2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    isp3-user1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Home user · DHCP, dual-stack
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/isp3-user1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    isp3-user2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Home user · DHCP, dual-stack
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/isp3-user2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    isp1-dns:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Recursive resolver · unbound
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/isp1-dns.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    isp2-dns:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Recursive resolver · unbound
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/isp2-dns.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    isp3-dns:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Recursive resolver · unbound
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/isp3-dns.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    acme-pc1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: acme HQ
+      binds:
+      - configs/acme-pc1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    acme-pc2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: acme branch
+      binds:
+      - configs/acme-pc2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    globex-pc1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: globex site 1
+      binds:
+      - configs/globex-pc1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    globex-pc2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: globex site 2
+      binds:
+      - configs/globex-pc2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - t1a-p1:eth1
+    - t1a-p2:eth1
+  - endpoints:
+    - t1a-p1:eth2
+    - t1a-p3:eth1
+  - endpoints:
+    - t1a-p1:eth3
+    - t1a-p4:eth1
+  - endpoints:
+    - t1a-p2:eth2
+    - t1a-p3:eth2
+  - endpoints:
+    - t1a-p2:eth3
+    - t1a-p4:eth2
+  - endpoints:
+    - t1a-p3:eth3
+    - t1a-p4:eth3
+  - endpoints:
+    - t1a-p1:eth4
+    - t1a-pe1:eth1
+  - endpoints:
+    - t1a-p1:eth5
+    - t1a-pe4:eth1
+  - endpoints:
+    - t1a-p2:eth4
+    - t1a-pe1:eth2
+  - endpoints:
+    - t1a-p2:eth5
+    - t1a-pe2:eth1
+  - endpoints:
+    - t1a-p3:eth4
+    - t1a-pe2:eth2
+  - endpoints:
+    - t1a-p3:eth5
+    - t1a-pe3:eth1
+  - endpoints:
+    - t1a-p4:eth4
+    - t1a-pe3:eth2
+  - endpoints:
+    - t1a-p4:eth5
+    - t1a-pe4:eth2
+  - endpoints:
+    - t1b-p1:eth1
+    - t1b-p2:eth1
+  - endpoints:
+    - t1b-p1:eth2
+    - t1b-p3:eth1
+  - endpoints:
+    - t1b-p1:eth3
+    - t1b-p4:eth1
+  - endpoints:
+    - t1b-p2:eth2
+    - t1b-p3:eth2
+  - endpoints:
+    - t1b-p2:eth3
+    - t1b-p4:eth2
+  - endpoints:
+    - t1b-p3:eth3
+    - t1b-p4:eth3
+  - endpoints:
+    - t1b-p1:eth4
+    - t1b-pe1:eth1
+  - endpoints:
+    - t1b-p1:eth5
+    - t1b-pe4:eth1
+  - endpoints:
+    - t1b-p2:eth4
+    - t1b-pe1:eth2
+  - endpoints:
+    - t1b-p2:eth5
+    - t1b-pe2:eth1
+  - endpoints:
+    - t1b-p3:eth4
+    - t1b-pe2:eth2
+  - endpoints:
+    - t1b-p3:eth5
+    - t1b-pe3:eth1
+  - endpoints:
+    - t1b-p4:eth4
+    - t1b-pe3:eth2
+  - endpoints:
+    - t1b-p4:eth5
+    - t1b-pe4:eth2
+  - endpoints:
+    - t1c-p1:eth1
+    - t1c-p2:eth1
+  - endpoints:
+    - t1c-p1:eth2
+    - t1c-p3:eth1
+  - endpoints:
+    - t1c-p1:eth3
+    - t1c-p4:eth1
+  - endpoints:
+    - t1c-p2:eth2
+    - t1c-p3:eth2
+  - endpoints:
+    - t1c-p2:eth3
+    - t1c-p4:eth2
+  - endpoints:
+    - t1c-p3:eth3
+    - t1c-p4:eth3
+  - endpoints:
+    - t1c-p1:eth4
+    - t1c-pe1:eth1
+  - endpoints:
+    - t1c-p1:eth5
+    - t1c-pe4:eth1
+  - endpoints:
+    - t1c-p2:eth4
+    - t1c-pe1:eth2
+  - endpoints:
+    - t1c-p2:eth5
+    - t1c-pe2:eth1
+  - endpoints:
+    - t1c-p3:eth4
+    - t1c-pe2:eth2
+  - endpoints:
+    - t1c-p3:eth5
+    - t1c-pe3:eth1
+  - endpoints:
+    - t1c-p4:eth4
+    - t1c-pe3:eth2
+  - endpoints:
+    - t1c-p4:eth5
+    - t1c-pe4:eth2
+  - endpoints:
+    - reg1-r1:eth1
+    - reg1-r2:eth1
+  - endpoints:
+    - reg1-r1:eth2
+    - reg1-r3:eth1
+  - endpoints:
+    - reg1-r1:eth3
+    - reg1-r4:eth1
+  - endpoints:
+    - reg1-r2:eth2
+    - reg1-r3:eth2
+  - endpoints:
+    - reg1-r3:eth3
+    - reg1-r4:eth2
+  - endpoints:
+    - reg2-r1:eth1
+    - reg2-r2:eth1
+  - endpoints:
+    - reg2-r1:eth2
+    - reg2-r3:eth1
+  - endpoints:
+    - reg2-r1:eth3
+    - reg2-r4:eth1
+  - endpoints:
+    - reg2-r2:eth2
+    - reg2-r3:eth2
+  - endpoints:
+    - reg2-r3:eth3
+    - reg2-r4:eth2
+  - endpoints:
+    - reg3-r1:eth1
+    - reg3-r2:eth1
+  - endpoints:
+    - reg3-r1:eth2
+    - reg3-r3:eth1
+  - endpoints:
+    - reg3-r1:eth3
+    - reg3-r4:eth1
+  - endpoints:
+    - reg3-r2:eth2
+    - reg3-r3:eth2
+  - endpoints:
+    - reg3-r3:eth3
+    - reg3-r4:eth2
+  - endpoints:
+    - isp1-border1:eth1
+    - isp1-border2:eth1
+  - endpoints:
+    - isp1-border1:eth2
+    - isp1-core1:eth1
+  - endpoints:
+    - isp1-border2:eth2
+    - isp1-core2:eth1
+  - endpoints:
+    - isp1-core1:eth2
+    - isp1-core2:eth2
+  - endpoints:
+    - isp1-core1:eth3
+    - isp1-bng1:eth1
+  - endpoints:
+    - isp1-core1:eth4
+    - isp1-bng2:eth1
+  - endpoints:
+    - isp1-core2:eth3
+    - isp1-bng1:eth2
+  - endpoints:
+    - isp1-core2:eth4
+    - isp1-bng2:eth2
+  - endpoints:
+    - isp2-border1:eth1
+    - isp2-border2:eth1
+  - endpoints:
+    - isp2-border1:eth2
+    - isp2-core1:eth1
+  - endpoints:
+    - isp2-border2:eth2
+    - isp2-core2:eth1
+  - endpoints:
+    - isp2-core1:eth2
+    - isp2-core2:eth2
+  - endpoints:
+    - isp2-core1:eth3
+    - isp2-bng1:eth1
+  - endpoints:
+    - isp2-core1:eth4
+    - isp2-bng2:eth1
+  - endpoints:
+    - isp2-core2:eth3
+    - isp2-bng1:eth2
+  - endpoints:
+    - isp2-core2:eth4
+    - isp2-bng2:eth2
+  - endpoints:
+    - isp3-border1:eth1
+    - isp3-border2:eth1
+  - endpoints:
+    - isp3-border1:eth2
+    - isp3-core1:eth1
+  - endpoints:
+    - isp3-border2:eth2
+    - isp3-core2:eth1
+  - endpoints:
+    - isp3-core1:eth2
+    - isp3-core2:eth2
+  - endpoints:
+    - isp3-core1:eth3
+    - isp3-bng1:eth1
+  - endpoints:
+    - isp3-core1:eth4
+    - isp3-bng2:eth1
+  - endpoints:
+    - isp3-core2:eth3
+    - isp3-bng1:eth2
+  - endpoints:
+    - isp3-core2:eth4
+    - isp3-bng2:eth2
+  - endpoints:
+    - t1a-pe3:eth3
+    - t1b-pe3:eth3
+  - endpoints:
+    - t1a-pe4:eth3
+    - t1b-pe4:eth3
+  - endpoints:
+    - t1a-pe3:eth4
+    - t1c-pe4:eth3
+  - endpoints:
+    - t1a-pe4:eth4
+    - t1c-pe3:eth3
+  - endpoints:
+    - t1b-pe3:eth4
+    - t1c-pe3:eth4
+  - endpoints:
+    - t1b-pe4:eth4
+    - t1c-pe4:eth4
+  - endpoints:
+    - reg1-r1:eth4
+    - t1a-pe1:eth3
+  - endpoints:
+    - reg1-r2:eth3
+    - t1b-pe1:eth3
+  - endpoints:
+    - reg2-r1:eth4
+    - t1b-pe2:eth3
+  - endpoints:
+    - reg2-r2:eth3
+    - t1c-pe1:eth3
+  - endpoints:
+    - reg3-r1:eth4
+    - t1c-pe2:eth3
+  - endpoints:
+    - reg3-r2:eth3
+    - t1a-pe2:eth3
+  - endpoints:
+    - isp1-border1:eth3
+    - reg1-r3:eth4
+  - endpoints:
+    - isp1-border2:eth3
+    - reg2-r3:eth4
+  - endpoints:
+    - isp2-border1:eth3
+    - reg2-r4:eth3
+  - endpoints:
+    - isp2-border2:eth3
+    - reg3-r3:eth4
+  - endpoints:
+    - isp3-border1:eth3
+    - reg3-r4:eth3
+  - endpoints:
+    - isp3-border2:eth3
+    - reg1-r4:eth3
+  - endpoints:
+    - cdn-pop1:eth1
+    - t1a-pe1:eth4
+  - endpoints:
+    - cdn-pop2:eth1
+    - t1b-pe1:eth4
+  - endpoints:
+    - cdn-pop3:eth1
+    - t1c-pe1:eth4
+  - endpoints:
+    - cdn-pop4:eth1
+    - t1a-pe2:eth4
+  - endpoints:
+    - cdn-pop5:eth1
+    - t1b-pe2:eth4
+  - endpoints:
+    - cdn-pop6:eth1
+    - t1c-pe2:eth4
+  - endpoints:
+    - origin-router:eth1
+    - t1b-pe2:eth5
+  - endpoints:
+    - as64507:eth1
+    - reg3-r4:eth4
+  - endpoints:
+    - acme-ce1:eth1
+    - t1a-pe1:eth5
+  - endpoints:
+    - acme-ce2:eth1
+    - t1a-pe2:eth5
+  - endpoints:
+    - globex-ce1:eth1
+    - t1c-pe1:eth5
+  - endpoints:
+    - globex-ce2:eth1
+    - t1c-pe2:eth5
+  - endpoints:
+    - ixp1-rs1:eth1
+    - ixp1-switch:eth1
+  - endpoints:
+    - ixp1-rs2:eth1
+    - ixp1-switch:eth2
+  - endpoints:
+    - reg1-r3:eth5
+    - ixp1-switch:eth3
+  - endpoints:
+    - reg2-r3:eth5
+    - ixp1-switch:eth4
+  - endpoints:
+    - isp1-border1:eth4
+    - ixp1-switch:eth5
+  - endpoints:
+    - isp2-border1:eth4
+    - ixp1-switch:eth6
+  - endpoints:
+    - cdn-pop1:eth2
+    - ixp1-switch:eth7
+  - endpoints:
+    - cdn-pop2:eth2
+    - ixp1-switch:eth8
+  - endpoints:
+    - ixp2-rs1:eth1
+    - ixp2-switch:eth1
+  - endpoints:
+    - ixp2-rs2:eth1
+    - ixp2-switch:eth2
+  - endpoints:
+    - reg3-r3:eth5
+    - ixp2-switch:eth3
+  - endpoints:
+    - isp2-border2:eth4
+    - ixp2-switch:eth4
+  - endpoints:
+    - isp3-border1:eth4
+    - ixp2-switch:eth5
+  - endpoints:
+    - cdn-pop3:eth2
+    - ixp2-switch:eth6
+  - endpoints:
+    - cdn-pop4:eth2
+    - ixp2-switch:eth7
+  - endpoints:
+    - origin-router:eth2
+    - origin-web:eth1
+  - endpoints:
+    - origin-router:eth3
+    - ns1:eth1
+  - endpoints:
+    - origin-router:eth4
+    - game-server:eth1
+  - endpoints:
+    - cdn-pop2:eth3
+    - ns2:eth1
+  - endpoints:
+    - reg1-r2:eth4
+    - reg1-studio:eth1
+  - endpoints:
+    - reg1-r4:eth4
+    - reg1-viewer:eth1
+  - endpoints:
+    - isp2-core2:eth5
+    - isp2-headend:eth1
+  - endpoints:
+    - t1b-pe1:eth5
+    - rpki:eth1
+  - endpoints:
+    - ixp1-switch:eth9
+    - rpki:eth2
+  - endpoints:
+    - ixp2-switch:eth8
+    - rpki:eth3
+  - endpoints:
+    - cdn-pop1:eth3
+    - cdn-cache1:eth1
+  - endpoints:
+    - cdn-pop2:eth4
+    - cdn-cache2:eth1
+  - endpoints:
+    - cdn-pop3:eth3
+    - cdn-cache3:eth1
+  - endpoints:
+    - cdn-pop4:eth3
+    - cdn-cache4:eth1
+  - endpoints:
+    - cdn-pop5:eth2
+    - cdn-cache5:eth1
+  - endpoints:
+    - cdn-pop6:eth2
+    - cdn-cache6:eth1
+  - endpoints:
+    - isp1-bng1:eth3
+    - isp1-user1:eth1
+  - endpoints:
+    - isp1-bng2:eth3
+    - isp1-user2:eth1
+  - endpoints:
+    - isp2-bng1:eth3
+    - isp2-user1:eth1
+  - endpoints:
+    - isp2-bng2:eth3
+    - isp2-user2:eth1
+  - endpoints:
+    - isp3-bng1:eth3
+    - isp3-user1:eth1
+  - endpoints:
+    - isp3-bng2:eth3
+    - isp3-user2:eth1
+  - endpoints:
+    - isp1-core1:eth5
+    - isp1-dns:eth1
+  - endpoints:
+    - isp2-core1:eth5
+    - isp2-dns:eth1
+  - endpoints:
+    - isp3-core1:eth5
+    - isp3-dns:eth1
+  - endpoints:
+    - acme-ce1:eth2
+    - acme-pc1:eth1
+  - endpoints:
+    - acme-ce2:eth2
+    - acme-pc2:eth1
+  - endpoints:
+    - globex-ce1:eth2
+    - globex-pc1:eth1
+  - endpoints:
+    - globex-ce2:eth2
+    - globex-pc2:eth1

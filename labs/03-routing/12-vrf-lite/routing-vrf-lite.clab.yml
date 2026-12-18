@@ -1,0 +1,155 @@
+# VRF-lite: several routing tables in one router: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: routing-vrf-lite
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.1.10 red1 red1-eth1
+        192.168.1.10 blue1 blue1-eth1
+        10.255.0.1 r1 r1-system0
+        192.168.1.1 r1-e1-1
+        192.168.1.1 r1-e1-2
+        10.0.1.0 r1-e1-3-10
+        10.0.2.0 r1-e1-3-20
+        10.255.0.2 r2 r2-lo
+        192.168.2.1 r2-eth2
+        192.168.2.1 r2-eth3
+        192.168.3.1 r2-eth4
+        10.0.1.1 r2-eth1-10
+        10.0.2.1 r2-eth1-20
+        192.168.2.10 red2 red2-eth1
+        192.168.3.10 srv srv-eth1
+        192.168.2.10 blue2 blue2-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    srl:
+      kind: nokia_srlinux
+      image: ghcr.io/nokia/srlinux:25.10.1
+      type: ixr-d2l
+      labels:
+        nf-kind: srl
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    red1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Red · building
+      binds:
+      - configs/red1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    blue1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Blue · building
+      binds:
+      - configs/blue1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    r1:
+      group: srl
+      labels:
+        graph-level: 1
+        pyite-label: SR Linux · building router
+      startup-config: configs/r1.cli
+    r2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: FRR · data-center router
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospfd staticd
+      binds:
+      - configs/r2.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip link add red type vrf table 10
+      - ip link add blue type vrf table 20
+      - ip link add shared type vrf table 30
+      - ip link add link eth1 name eth1.10 type vlan id 10
+      - ip link add link eth1 name eth1.20 type vlan id 20
+      - ip link set eth1.10 master red
+      - ip link set eth2 master red
+      - ip link set eth1.20 master blue
+      - ip link set eth3 master blue
+      - ip link set eth4 master shared
+      - sh -c 'for v in red blue shared eth1.10 eth1.20; do ip link set $v up; done'
+      - ip route add table 10 unreachable default metric 4278198272
+      - ip route add table 20 unreachable default metric 4278198272
+      - ip route add table 30 unreachable default metric 4278198272
+    red2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Red · data center
+      binds:
+      - configs/red2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    srv:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: shared update server
+      binds:
+      - configs/srv.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    blue2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Blue · data center
+      binds:
+      - configs/blue2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - red1:eth1
+    - r1:e1-1
+  - endpoints:
+    - blue1:eth1
+    - r1:e1-2
+  - endpoints:
+    - r1:e1-3
+    - r2:eth1
+  - endpoints:
+    - r2:eth2
+    - red2:eth1
+  - endpoints:
+    - r2:eth3
+    - blue2:eth1
+  - endpoints:
+    - r2:eth4
+    - srv:eth1

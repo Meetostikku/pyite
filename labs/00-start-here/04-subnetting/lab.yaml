@@ -1,0 +1,11 @@
+type: reading
+title: Subnetting by hand
+level: foundation
+duration: 15
+tags: [subnetting, ipv4, prefix, mask, broadcast, addressing-plan]
+summary: Cut a block of IPv4 addresses into subnets, find any subnet's network, broadcast and usable addresses by hand, and plan LANs of different sizes.
+objectives:
+  - Explain why networks are cut into subnets
+  - Work out how many addresses and usable hosts a prefix length gives
+  - Find the network, broadcast and usable addresses of any subnet by hand
+  - Plan subnets of different sizes inside one block without overlaps

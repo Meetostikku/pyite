@@ -1,0 +1,87 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "client",
+      "position": {
+        "x": 60,
+        "y": 200
+      }
+    },
+    {
+      "id": "edge",
+      "position": {
+        "x": 260,
+        "y": 200
+      }
+    },
+    {
+      "id": "cust",
+      "position": {
+        "x": 470,
+        "y": 80
+      }
+    },
+    {
+      "id": "office",
+      "position": {
+        "x": 660,
+        "y": 80
+      }
+    },
+    {
+      "id": "far",
+      "position": {
+        "x": 470,
+        "y": 320
+      }
+    },
+    {
+      "id": "mallory",
+      "position": {
+        "x": 660,
+        "y": 320
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 840,
+        "y": 80
+      },
+      "script": "sudo labctl check inet-session-hardening-frr",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 840,
+        "y": 140
+      },
+      "script": "sudo labctl solve inet-session-hardening-frr",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 840,
+        "y": 200
+      },
+      "script": "sudo labctl reset inet-session-hardening-frr",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

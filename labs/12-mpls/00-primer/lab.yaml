@@ -1,0 +1,12 @@
+type: reading
+title: "MPLS basics"
+level: intermediate
+duration: 15
+tags: [mpls, labels, lsp, ldp, php, l3vpn, vrf, route-distinguisher, route-target]
+summary: Why service providers forward on short labels instead of IP addresses, how a label path is built, and how one core carries many customers' private networks without mixing them up.
+objectives:
+  - Say what problem label switching solves in a provider's core
+  - Read an MPLS label field by field and follow a packet through push, swap and pop
+  - Explain what LDP does and why the last hop often pops the label early
+  - Tell a VRF, a Route Distinguisher and a Route Target apart, and say what each one is for
+  - Explain why an L3VPN packet carries two labels

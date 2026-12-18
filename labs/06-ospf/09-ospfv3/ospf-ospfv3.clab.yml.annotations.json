@@ -1,0 +1,100 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "h1",
+      "position": {
+        "x": 80,
+        "y": 200
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 220,
+        "y": 200
+      }
+    },
+    {
+      "id": "r2",
+      "position": {
+        "x": 380,
+        "y": 200
+      }
+    },
+    {
+      "id": "r3",
+      "position": {
+        "x": 540,
+        "y": 200
+      }
+    },
+    {
+      "id": "r4",
+      "position": {
+        "x": 700,
+        "y": 200
+      }
+    },
+    {
+      "id": "h2",
+      "position": {
+        "x": 840,
+        "y": 200
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 1020,
+        "y": 200
+      },
+      "script": "sudo labctl check ospf-ospfv3",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 1020,
+        "y": 260
+      },
+      "script": "sudo labctl solve ospf-ospfv3",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 1020,
+        "y": 320
+      },
+      "script": "sudo labctl reset ospf-ospfv3",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 1020,
+        "y": 380
+      },
+      "script": "sudo labctl next ospf-ospfv3",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+title: Multiprotocol BGP (RFC 4760) and IPv6 unicast
+duration: 15
+summary: Establish an IPv6 MP-BGP session between two FRR routers, verify AFI 2 / SAFI 1 capabilities, and test native IPv6 reachability.
+objectives:
+  - Establish an IPv6 MP-BGP session between r1 and r2 and verify AFI 2 / SAFI 1 capabilities
+  - Exchange IPv6 prefixes inside MP_REACH_NLRI and verify end-to-end native IPv6 forwarding
+
+checks:
+  - name: "Baseline: r2–r3 IPv6 MP-BGP session is established"
+    node: r2
+    cmd: show bgp ipv6 unicast summary json
+    jq: '.peers["2001:db8:0:2::1"].state'
+    equals: Established
+    hint: Verify `show bgp ipv6 unicast summary` on r2.
+
+  - name: "Task 1: r1 establishes an ipv6-unicast MP-BGP session to r2 (2001:db8:0:1::1)"
+    node: r1
+    cmd: show bgp ipv6 unicast summary json
+    jq: '.peers["2001:db8:0:1::1"].state // "none"'
+    equals: Established
+    hint: Check `show bgp ipv6 unicast summary` on r1 and r2; the neighbor must be activated under `address-family ipv6 unicast` on both.
+
+  - name: "Task 1: h1 reaches h2 natively over IPv6 (2001:db8:2::10)"
+    node: h1
+    via: sh
+    cmd: ping6 -c3 -W1 2001:db8:2::10
+    contains: " 0% packet loss"
+    hint: Check `show bgp ipv6 unicast` on r1 and r2; with `bgp ebgp-requires-policy`, r1 needs route-maps in and out.

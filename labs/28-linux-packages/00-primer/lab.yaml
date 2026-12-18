@@ -1,0 +1,13 @@
+type: reading
+title: "Packages, repositories and dependencies"
+level: foundation
+duration: 30
+tags: [linux, packages, deb, rpm, dpkg, apt, dnf, dependencies, solver, repositories, signatures, openpgp, flatpak]
+summary: What a .deb and an .rpm file hold, how a package's metadata promises and asks for other packages, why apt and dnf need a solver to pick a working set, how a signed repository index lets a host trust what it downloads, and how distribution packages differ from Flatpak.
+objectives:
+  - Name the parts of a .deb file and of an .rpm file, and say what each part holds
+  - Read a package's name, version, architecture, dependencies, provides and conflicts, and compare two versions
+  - Tell the low layer (dpkg, rpm) that installs one file from the high layer (apt, dnf) that resolves dependencies and downloads
+  - Explain why choosing packages that satisfy every dependency and conflict is a puzzle worth a solver
+  - Follow the chain of checksums from a signed repository index down to one package file, on Debian and on RPM systems
+  - Say how a Flatpak app's bundled runtime differs from the shared libraries of distribution packages

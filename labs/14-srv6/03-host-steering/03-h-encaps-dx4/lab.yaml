@@ -1,0 +1,36 @@
+title: "H.Encaps and End.DX4: IPv4 across an IPv6-only core"
+aliases: [srv6-02-host-steering-03-h-encaps-dx4]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Carry IPv4 traffic between app1 and app2 across an IPv6-only SRv6 core using H.Encaps and End.DX4 cross-connect SIDs on h1 and h2.
+objectives:
+  - Contrast End.DX4 (fixed IPv4 next-hop cross-connect) with End.DT4 (IPv4 routing table lookup)
+  - Configure asymmetric per-direction IPv4-over-SRv6 steering with H.Encaps and End.DX4 across an IPv6-only core
+
+checks:
+  - name: "Task 1: h2 installs End.DX4 SID fc00:0:20::d4 cross-connecting to app2 (192.168.2.10)"
+    node: h2
+    via: sh
+    cmd: "nf-srv6 show"
+    regex: "(?s)192\\.168\\.1\\.0/24.*encap seg6 mode encap.*fc00:0:2::.*fc00:0:10::d4.*fc00:0:20::d4.*action End\\.DX4 nh4 192\\.168\\.2\\.10"
+    hint: Run `nf-srv6 show` on h2; use `nf-srv6 dx4 fc00:0:20::d4 192.168.2.10 eth2` and `nf-srv6 encap 192.168.1.0/24 fc00:0:2::,fc00:0:10::d4`.
+
+  - name: "Task 1: h1 installs End.DX4 SID fc00:0:10::d4 and H.Encaps policy for 192.168.2.0/24"
+    node: h1
+    via: sh
+    cmd: "nf-srv6 show"
+    regex: "(?s)192\\.168\\.2\\.0/24.*encap seg6 mode encap.*fc00:0:3::.*fc00:0:20::d4.*fc00:0:10::d4.*action End\\.DX4 nh4 192\\.168\\.1\\.10"
+    hint: Run `nf-srv6 show` on h1; use `nf-srv6 dx4 fc00:0:10::d4 192.168.1.10 eth2` and `nf-srv6 encap 192.168.2.0/24 fc00:0:3::,fc00:0:20::d4`.
+
+  - name: "Task 1: app1 reaches app2 over IPv4 (192.168.2.10) across the IPv6-only SRv6 core"
+    node: app1
+    via: sh
+    cmd: "ping -c3 -W1 192.168.2.10"
+    contains: " 0% packet loss"
+    hint: Check `nf-srv6 show` on h1 and h2; verify both End.DX4 SIDs point to eth2 and the exact app IPv4 addresses.
+
+tests:
+  - name: "Steady ping app1 → app2 IPv4 (H.Encaps + End.DX4, 15 s)"
+    node: app1
+    cmd: ping -i0.2 -c75 192.168.2.10 | tail -3
+    record: 1m
+    description: Generate IPv4-in-IPv6 SRv6 encapsulated traffic (south via r3 forward, north via r2 return).

@@ -1,0 +1,21 @@
+title: "Pod to pod across nodes: flannel's VXLAN overlay"
+duration: 25
+summary: Spread a Deployment over both racks and follow a pod's packet out of its veth, through cni0 and flannel.1 into a VXLAN packet that crosses the leaf-spine fabric, and see what the 50-byte overhead does to the MTU.
+objectives:
+  - Follow pod-to-pod traffic across nodes through cni0, flannel.1 and the VXLAN encapsulation on the wire
+  - Explain why each node owns a pod subnet and how flannel fills the routing, neighbour and forwarding tables for it
+  - Explain the pod MTU of 1450 and compare an overlay with native routing of pod subnets
+
+checks:
+  - name: "Task 1: web runs on w1 and w2 and cli reaches both pods"
+    node: cp
+    via: sh
+    cmd: "kubectl get pods -l app=web -o jsonpath='{range .items[*]}{.spec.nodeName}{\"\\n\"}{end}' | sort | tr '\\n' ' '; echo; for ip in $(kubectl get pods -l app=web -o jsonpath='{.items[*].status.podIP}'); do kubectl exec cli -- wget -qO- -T2 http://$ip/; done"
+    regex: "^w1 w2 \\nweb-\\S+\\nweb-\\S+"
+    hint: Deployment web needs 2 replicas, one on w1 and one on w2; pod cli runs on cp.
+
+tests:
+  - name: "cli fetches a page from each web pod"
+    node: cp
+    cmd: for ip in $(kubectl get pods -l app=web -o jsonpath='{.items[*].status.podIP}'); do kubectl exec cli -- wget -qO- -T2 http://$ip/; done
+    description: Two small HTTP requests from cp's pod, one to each rack. Capture on leaf1–spine1 with udp port 8472 to see the VXLAN packets.

@@ -1,0 +1,29 @@
+title: "MPLS TTL propagation and traceroute"
+duration: 15
+summary: Compare traceroute across the MPLS core with net.mpls.ip_ttl_propagate enabled versus disabled, see how hiding the core collapses transit hops to one, and understand RFC 4950 ICMP extensions.
+objectives:
+  - Explain how IP-to-MPLS TTL propagation exposes or hides core transit routers in traceroute
+  - Disable MPLS TTL propagation (`net.mpls.ip_ttl_propagate=0`) across the core and verify the single-hop traceroute
+  - Explain how commercial routers generate RFC 4950 ICMP MPLS extensions versus Linux's silent drop behavior
+
+checks:
+  - name: "Task 1: pe1 disables MPLS IP TTL propagation (net.mpls.ip_ttl_propagate=0)"
+    node: pe1
+    via: sh
+    cmd: sysctl -n net.mpls.ip_ttl_propagate
+    regex: "^0$"
+    hint: Run `sysctl -w net.mpls.ip_ttl_propagate=0` in pe1's shell.
+
+  - name: "Task 1: p1 disables MPLS IP TTL propagation (net.mpls.ip_ttl_propagate=0)"
+    node: p1
+    via: sh
+    cmd: sysctl -n net.mpls.ip_ttl_propagate
+    regex: "^0$"
+    hint: Run `sysctl -w net.mpls.ip_ttl_propagate=0` in p1's shell.
+
+  - name: "Task 1: traceroute from pe1 to pe2 loopback hides core hops (10.255.0.4 at hop 1)"
+    node: pe1
+    via: sh
+    cmd: traceroute -n -q1 -w1 -s 10.255.0.1 10.255.0.4
+    contains: " 1  10.255.0.4"
+    hint: Disable `net.mpls.ip_ttl_propagate=0` on pe1, p1, p2, and pe2, then run `traceroute -n -q1 -w1 -s 10.255.0.1 10.255.0.4` on pe1.

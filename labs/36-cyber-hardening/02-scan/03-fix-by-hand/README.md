@@ -1,0 +1,503 @@
+# Fixing findings by hand, and proving each fix
+
+## Before you start
+
+- `baseline-scan-first-scan`: the first full scan, `stig-1.xml` in `/srv/scans` on `srv1`, and how to read a rule's result.
+- Helpful: `baseline-primer`, the part on Open Vulnerability and Assessment Language (OVAL) checks and their `check="all"` test. This lab explains the piece it needs.
+
+## Scenario
+
+The first scan of `srv1` failed 150 rules. You start where an attacker on the network would start: the Secure Shell (SSH) service. In this lab you fix seven of those findings yourself, one at a time, and prove each one with a rescan of just that rule:
+
+| Problem on `srv1` | Rule that finds it | Part |
+|---|---|---|
+| root can log in over SSH | `sshd_disable_root_login` | 1 |
+| the SSH service isn't set to start at boot | `service_sshd_enabled` | 1 |
+| nobody is warned before a local login | `banner_etc_issue` | 2 |
+| nobody is warned before an SSH login | `sshd_enable_warning_banner` | 2 |
+| SSH never drops a silent connection | `sshd_set_idle_timeout`, `sshd_set_keepalive` | 3 |
+| an idle shell stays open forever | `accounts_tmout` | 3 |
+
+On the way you meet a case where `sshd` and the scanner disagree, and learn why the scanner is right to be stricter.
+
+| Node | Platform | Role | Addresses |
+|---|---|---|---|
+| `srv1` | Linux (AlmaLinux 10, systemd) | the server to harden; the scanner runs here | `eth1` `192.168.1.10/24` |
+| `ws1` | Linux (AlmaLinux 10, systemd) | the administrators' workstation | `eth1` `192.168.1.20/24` |
+
+### What's real here, and what's a stand-in
+
+Everything you change in this lab is real. `sshd` on `srv1` is the real OpenSSH server, and `ws1` logs in to it over the lab network with a key made for this lab. The files you edit, and the scanner's verdicts on them, are what a real server would show.
+
+Three things differ from a real server, and each one shows up in a Part:
+
+- **"At boot" means "when the container starts".** `srv1` is a container on the lab's virtual machine (VM), so it never boots a kernel of its own. Its first process is systemd, though, as on a real server (the **Tests** panel's "Is systemd running on srv1?" asks it). When the container starts, systemd starts every enabled service, just as it would at boot. As installed, `sshd` is not enabled; the lab's own start-up script starts it for you each time, so you can reach `srv1` before you fix that.
+- **There is no console login to watch.** A terminal on `srv1` opens a shell directly, without a login prompt, so you won't see the local login notice there. You see the SSH one from `ws1`.
+- **`rule-result` was made for this lab.** It is a short script on `srv1`, not part of OpenSCAP. It calls `oscap` exactly as you could, and `cat /usr/local/bin/rule-result` shows how.
+
+## Concepts for this lab
+
+### Fix, then prove
+
+A fix you haven't measured is a guess. Every fix in this lab follows the same loop:
+
+1. read what the rule wants;
+2. change one thing;
+3. check that the service still works;
+4. rescan that rule.
+
+Scanning one rule takes about a second; the whole profile takes about 12 seconds on the lab machine. The helper `rule-result` does the one-rule scan. It runs `oscap xccdf eval --profile stig --rule RULE` for each rule you name, and prints one line per rule: the rule's short name and its result.
+
+```bash on:srv1
+rule-result sshd_disable_root_login service_sshd_enabled
+```
+
+Once every rule you meant to fix passes, a full rescan is the record. It is what you compare next month's scan with, and it shows you didn't break another rule on the way.
+
+### Where sshd reads a setting
+
+The SSH server, `sshd`, reads `/etc/ssh/sshd_config`. Near its top, that file has this line:
+
+```text
+Include /etc/ssh/sshd_config.d/*.conf
+```
+
+So every `.conf` file in that folder, called a **drop-in**, is read at that point, in name order. For most keywords, the manual page `sshd_config(5)` says "the first obtained value will be used". Put together:
+
+- a drop-in called `25-…` beats one called `50-…`, because it is read first;
+- both beat a line further down in `sshd_config` itself.
+
+It's like a stack of notes where only the first note to mention a topic counts. Package maintainers rely on this to ship defaults; you need it to know which file to change.
+
+Two test modes of `sshd` help:
+
+- `sshd -T` (extended test mode) reads all the files and prints the value of every keyword that `sshd` would use. It is always the first thing to look at.
+- `sshd -t` (test mode) checks the files for errors without printing. Run it before every reload, because a broken file stops `sshd` from starting again.
+
+### The scanner looks at files, not at sshd
+
+The scanner doesn't ask `sshd`. It reads the files. Its check for root logins is written in OVAL, the language the scanner's content uses for the machine's side of a rule. It collects every `PermitRootLogin` line from `sshd_config` and from the drop-in folder, and requires **all** of them to say `no` (lesson `baseline-primer`, the `check="all"` part).
+
+That is stricter than `sshd`, which uses only the first. The strictness is deliberate: a later file saying `yes` is a trap for the next person who renames a file. So a finding that is fixed for `sshd` but still fails in the scan almost always means a second file says something else.
+
+## Part 1 — Root logins and the SSH service
+
+### Why
+
+Logging in as root over the network means everyone who knows root's password, or holds a root key, looks the same in the logs. The Security Technical Implementation Guide (STIG) wants people to log in as themselves and then become root, so that every action has a name.
+
+The service rule is about the other half. A hardened `sshd` is no use if, after the next reboot, the server can't be reached at all, or is reached by some other, unhardened, service.
+
+### How
+
+Find the files that set the option, and the value `sshd` uses:
+
+```bash on:srv1
+grep -ri permitrootlogin /etc/ssh/sshd_config /etc/ssh/sshd_config.d/
+sshd -T | grep permitrootlogin
+systemctl is-enabled sshd
+```
+
+| Command | What it does |
+|---|---|
+| `grep -ri permitrootlogin FILE DIR` | search the main file and every file in the drop-in folder (`-r`, recursive), ignoring upper and lower case (`-i`) |
+| `sshd -T \| grep permitrootlogin` | the value `sshd` would actually use; `-T` prints keywords in lower case |
+| `systemctl is-enabled sshd` | whether systemd starts `sshd` at boot: `enabled` or `disabled` |
+
+```text
+/etc/ssh/sshd_config:#PermitRootLogin prohibit-password
+/etc/ssh/sshd_config:# the setting of "PermitRootLogin prohibit-password".
+/etc/ssh/sshd_config.d/25-permitrootlogin.conf:PermitRootLogin yes
+permitrootlogin yes
+disabled
+```
+
+Read it line by line:
+
+- The two lines from `sshd_config` start with `#`, so they are comments: `sshd` ignores them.
+- The `yes` comes from a drop-in the image ships, `25-permitrootlogin.conf`.
+- `sshd -T` confirms that `yes` is the value in use.
+- `disabled`: `sshd` is running now only because the lab started it, and wouldn't start on its own.
+
+**Predict.** If you add `/etc/ssh/sshd_config.d/00-site.conf` with `PermitRootLogin no`, what does `sshd -T` say, and what does the scan say?
+
+**Task 1.** Make `sshd` refuse root logins in a way the scan accepts, and make `sshd` start at boot. Prove both rules with `rule-result`:
+
+```bash on:srv1
+nano /etc/ssh/sshd_config.d/25-permitrootlogin.conf
+sshd -t && systemctl reload sshd
+systemctl enable sshd
+rule-result sshd_disable_root_login service_sshd_enabled
+```
+
+| Line | What it does |
+|---|---|
+| `nano FILE` | opens the file in a simple editor; save with Ctrl-O, leave with Ctrl-X |
+| `sshd -t && systemctl reload sshd` | test the files; only if the test passes (`&&`), tell `sshd` to read its configuration again |
+| `systemctl enable sshd` | makes systemd start `sshd` at boot (here: whenever `srv1` starts) |
+| `rule-result RULE RULE` | rescans just those two rules |
+
+### What happened
+
+If you tried the `00-site.conf` shortcut first, this is what was measured on the lab:
+
+```text
+permitrootlogin no
+sshd_disable_root_login fail
+```
+
+`sshd` uses `no`, because `00-site.conf` sorts first and its value is read first. The scanner still fails the rule, because `25-permitrootlogin.conf` still says `yes`. The card shows both readers side by side.
+
+```show
+title: "Which PermitRootLogin wins?"
+text: "Step through how sshd and the scanner each read the same three files."
+simplifies: "Only the files that mention PermitRootLogin are shown; sshd reads every drop-in."
+stage:
+  nodes:
+    main: {at: [60, 40], icon: "📄", label: "sshd_config"}
+    d00: {at: [60, 140], icon: "📄", label: "00-site.conf: no"}
+    d25: {at: [60, 240], icon: "📄", label: "25-…: yes"}
+    sshd: {at: [380, 80], icon: "⚙", label: "sshd"}
+    scan: {at: [380, 220], icon: "🔍", label: "scanner"}
+  links:
+    - main-sshd
+    - d00-sshd
+    - d25-sshd
+    - main-scan
+    - d00-scan
+    - d25-scan
+tables:
+  "permitrootlogin":
+    columns: [reader, says]
+    rows: []
+simulate:
+  - caption: "sshd starts with sshd_config. Its only PermitRootLogin line is a comment, and near the top an Include line sends sshd to the drop-ins, in name order."
+    send: [{from: main, to: sshd, label: "Include drop-ins", color: "#868e96"}]
+  - caption: "A tempting fix: a new drop-in that sorts first, 00-site.conf, saying no."
+    send: [{from: d00, to: sshd, label: "no (first)", color: "#2b8a3e"}]
+    tables: {"permitrootlogin": {set: [[sshd, "no: the first value wins"]]}}
+  - caption: "sshd reads 25-permitrootlogin.conf next, and ignores its yes: the keyword is already set."
+    send: [{from: d25, to: sshd, label: "yes (ignored)", color: "#868e96"}]
+  - caption: "The scanner collects every PermitRootLogin line, from sshd_config and from each drop-in, and needs all of them to say no. sshd_config has only a comment, so the two drop-in lines decide."
+    send: [{from: main, to: scan, label: "comment only", color: "#868e96"}, {from: d00, to: scan, label: "no", color: "#2b8a3e", at: 0.3}, {from: d25, to: scan, label: "yes", color: "#c92a2a", at: 0.5}]
+    tables: {"permitrootlogin": {set: [[scanner, "fail: one file says yes"]]}}
+  - caption: "The fix that satisfies both: change the yes where it is written. Now no file says yes, so sshd refuses root and the scanner passes the rule."
+    tables: {"permitrootlogin": {set: [[sshd, "no"], [scanner, "pass"]]}}
+```
+
+With the `yes` changed to `no` where it is written, and the service enabled:
+
+```text
+Created symlink '/etc/systemd/system/multi-user.target.wants/sshd.service' → '/usr/lib/systemd/system/sshd.service'.
+service_sshd_enabled pass
+sshd_disable_root_login pass
+```
+
+The first line is `systemctl enable` at work. Enabling a service means a link in the folder of things systemd starts for normal multi-user operation (`multi-user.target.wants`). The next two lines are `rule-result`: both rules now pass.
+
+From `ws1`, `ssh root@srv1 true` is now refused (`Permission denied (publickey,…)`), while `ssh alice@srv1` works. The image's package left that drop-in in place on purpose. In a real fleet, the same file comes back with the next package update or image build, which is exactly what a scheduled rescan catches (lab `baseline-scan-drift`).
+
+```quiz
+question: "sshd -T says permitrootlogin no, but sshd_disable_root_login still fails. What do you look for?"
+choices:
+  - text: "Another file under /etc/ssh that still sets PermitRootLogin to something else"
+    correct: true
+    why: "The check needs every PermitRootLogin line to say no; sshd uses only the first one it reads."
+  - text: "A scanner bug: sshd is the authority"
+    why: "The scanner is stricter by design; a file that says yes is a trap even when another file wins today."
+  - text: "Whether sshd was reloaded"
+    why: "Reload matters for sshd, but the scanner reads the files, so reload doesn't change its result."
+```
+
+## Part 2 — The login notice
+
+### Why
+
+A login notice is a legal measure, not a technical one. It tells everyone, before they log in, that the system is monitored and who may use it. The STIG profile requires the exact text of the US Department of Defense (DoD) notice. An organisation outside the DoD would set its own text with a tailored value. The scanner compares the whole text, so a paraphrase fails.
+
+### How
+
+Two rules check two places:
+
+- `banner_etc_issue` checks the text of `/etc/issue`, which is shown before a local login.
+- `sshd_enable_warning_banner` checks that `sshd` sends a file before an SSH login. The keyword is `Banner`, followed by the file's path.
+
+The required text is in `/root/dod-notice.txt` on `srv1`, copied from the profile's value. Put your own SSH settings in one drop-in of your own, `10-stig.conf`. It sorts before the vendor's files, so its values win, and you always know where to look.
+
+First look at both places as they are:
+
+```bash on:srv1
+cat /etc/issue
+sshd -T | grep banner
+```
+
+`cat` prints the file; `sshd -T | grep banner` shows which file, if any, `sshd` sends before login.
+
+```show
+title: "Two places, one notice"
+text: "Step through where the notice is shown, and which rule checks each place."
+simplifies: "A graphical login screen has a third rule of its own; srv1 has none."
+stage:
+  nodes:
+    notice: {at: [250, 40], icon: "📜", label: "DoD notice text"}
+    issue: {at: [80, 160], icon: "📄", label: "/etc/issue"}
+    sshd: {at: [420, 160], icon: "⚙", label: "sshd Banner"}
+    console: {at: [80, 270], icon: "🖥", label: "console login"}
+    ws1: {at: [420, 270], icon: "⌨", label: "ws1 (SSH)"}
+  links:
+    - notice-issue
+    - issue-sshd
+    - issue-console
+    - sshd-ws1
+simulate:
+  - caption: "The notice's text goes into /etc/issue, word for word: banner_etc_issue checks it."
+    send: [{from: notice, to: issue, label: "copy", color: "#1c7ed6"}]
+  - caption: "A local login prints /etc/issue before the prompt."
+    send: [{from: issue, to: console, label: "shown", color: "#2b8a3e"}]
+  - caption: "Banner /etc/issue makes sshd send the same file before authentication: sshd_enable_warning_banner checks it. One file now feeds both places, so both rules pass and every login shows the same notice."
+    send: [{from: issue, to: sshd, label: "Banner", color: "#1c7ed6"}, {from: sshd, to: ws1, label: "shown", color: "#2b8a3e", at: 0.6}]
+```
+
+**Task 2.** Put the DoD notice in `/etc/issue` and make `sshd` show it before every SSH login. Prove both rules with `rule-result`, and log in from `ws1` to see it:
+
+```bash on:srv1
+cp /root/dod-notice.txt /etc/issue
+nano /etc/ssh/sshd_config.d/10-stig.conf
+sshd -t && systemctl reload sshd
+rule-result banner_etc_issue sshd_enable_warning_banner
+```
+
+```bash on:ws1
+ssh alice@srv1 true
+```
+
+On `srv1`: `cp` copies the notice over `/etc/issue`. In `nano`, write the `Banner` line into your new drop-in. Then test, reload and rescan as in Part 1. On `ws1`, `ssh alice@srv1 true` logs in as alice, runs the command `true` (which does nothing) and logs out, so you see only what comes before.
+
+### What happened
+
+Before, `/etc/issue` held the distribution's two lines, `\S` and `Kernel \r on \m`. Those are escape codes that the console's login program fills in with the system's name, the kernel release and the machine type. `sshd -T` said `banner none`: no notice at all.
+
+A short notice of your own, such as `Authorized users only.`, fails `banner_etc_issue`, because the rule compares the whole text. With the DoD text and `Banner /etc/issue` in `10-stig.conf`, both rules pass, and `ssh alice@srv1` from `ws1` prints the notice before it logs in:
+
+```text
+You are accessing a U.S. Government (USG) Information System (IS) that is
+provided for USG-authorized use only. By using this IS (which includes any
+device attached to this IS), you consent to the following conditions:
+```
+
+```quiz
+question: "Your company isn't part of the DoD, and legal has written its own notice. What should happen to banner_etc_issue?"
+choices:
+  - text: "Tailor the profile so the rule's banner value is your text, and keep the rule"
+    correct: true
+    why: "The requirement (show a notice) still applies; only the value changes, and tailoring records that."
+  - text: "Use the DoD text anyway so the scan passes"
+    why: "A notice is a legal statement; the wrong one helps nobody, even if the scan is green."
+  - text: "Delete the rule from the profile"
+    why: "Deselecting drops the requirement; changing a value is the smaller, honest change."
+```
+
+## Part 3 — Idle sessions
+
+### Why
+
+An open terminal nobody is watching is an open door. Two layers end idle sessions:
+
+- `sshd` can probe a silent client and drop the connection;
+- the shell itself can log out after a while with no input, which also covers a console login.
+
+The STIG profile sets both to 10 minutes. The profile's values are `sshd_idle_timeout_value` 600 seconds, `var_sshd_set_keepalive` 1 and `var_accounts_tmout` 600 seconds.
+
+### How
+
+**For `sshd`**, two keywords work together:
+
+- `ClientAliveInterval 600`: after 600 seconds with nothing from the client, send it a probe;
+- `ClientAliveCountMax 1`: drop the connection after one unanswered probe.
+
+**For the shell**, Bash logs out when `TMOUT` seconds pass at the prompt with no input. The rule also wants the variable read-only and exported, so a user can't just unset it. Its OVAL check looks for one exact form, a line matching this pattern in `/etc/profile` or in a `.sh` file in `/etc/profile.d`:
+
+```text
+^[\s]*(?:typeset|declare)[\s]+-xr[\s]+TMOUT=([\w$]+).*$
+```
+
+Read the pattern left to right:
+
+| Piece | Matches |
+|---|---|
+| `^[\s]*` | the start of the line, then any number of spaces or tabs |
+| `(?:typeset\|declare)` | the word `typeset` or the word `declare` |
+| `[\s]+-xr[\s]+` | spaces, then exactly `-xr`, then spaces |
+| `TMOUT=([\w$]+)` | `TMOUT=` and a value made of letters, digits, `_` or `$` |
+| `.*$` | anything else up to the end of the line |
+
+In Bash, `declare -x` exports a variable and `declare -r` makes it read-only; `-xr` does both.
+
+```show
+title: "Two timers for one idle session"
+text: "Step through how an idle SSH session ends."
+simplifies: "Times are the profile's values; real clients may send keepalives of their own, which also count as traffic."
+stage:
+  nodes:
+    ws1: {at: [60, 140], icon: "⌨", label: "ws1"}
+    sshd: {at: [280, 140], icon: "⚙", label: "sshd on srv1"}
+    shell: {at: [480, 140], icon: "🐚", label: "bash (TMOUT)"}
+  links:
+    - ws1-sshd
+    - sshd-shell
+simulate:
+  - caption: "alice logs in and walks away. The shell waits at the prompt."
+    send: [{from: ws1, to: sshd, label: "login", color: "#1c7ed6"}, {from: sshd, to: shell, label: "session", color: "#1c7ed6", at: 0.5}]
+  - caption: "600 s with no input: bash ends the shell, which ends the SSH session."
+    send: [{from: shell, to: sshd, label: "exit", color: "#c92a2a"}]
+  - caption: "If the network went silent instead, sshd's probe after 600 s gets no answer and sshd drops the connection. Either way, an idle session doesn't stay open: the shell's timer covers a quiet user, sshd's covers a dead connection."
+    send: [{from: sshd, to: ws1, label: "probe… none", color: "#c92a2a"}]
+```
+
+**Predict.** Three ways to set the shell timeout: `TMOUT=600`, `readonly TMOUT=600; export TMOUT`, and `declare -xr TMOUT=600`. Using the pattern above, which of them will the check accept?
+
+**Task 3.** End idle SSH sessions and idle shells after 10 minutes. Add the two `sshd` keywords to `10-stig.conf`, write `/etc/profile.d/tmout.sh`, and prove all three rules:
+
+```bash on:srv1
+nano /etc/ssh/sshd_config.d/10-stig.conf
+sshd -t && systemctl reload sshd && sshd -T | grep clientalive
+nano /etc/profile.d/tmout.sh
+rule-result sshd_set_idle_timeout sshd_set_keepalive accounts_tmout
+```
+
+The second line is the Part 1 test-and-reload, followed this time by `sshd -T | grep clientalive` to show the two values `sshd` now uses.
+
+### What happened
+
+`sshd -T` now says `clientaliveinterval 600` and `clientalivecountmax 1`, and the two `sshd` rules pass.
+
+For the shell, measured on the lab:
+
+| Line in `tmout.sh` | Effect in Bash | `accounts_tmout` |
+|---|---|---|
+| `TMOUT=600` | timeout set, but not exported or read-only | fail |
+| `readonly TMOUT=600; export TMOUT` | the same as `declare -xr` | fail: doesn't match the pattern |
+| `declare -xr TMOUT=600` | timeout, exported and read-only | pass |
+
+The rule's description in the content says it wants `typeset -xr` or `declare -xr`. That's a common shape for a scanner: it checks one way of writing the setting, and the rule's text tells you which.
+
+```quiz
+question: "readonly TMOUT=600; export TMOUT works in bash, but accounts_tmout fails. What is the sensible response?"
+choices:
+  - text: "Write it in the form the rule's description gives, declare -xr TMOUT=600"
+    correct: true
+    why: "The effect is the same, and the scan becomes evidence; nothing is gained by arguing with the pattern."
+  - text: "Record a deviation: the setting works"
+    why: "Deviations are for rules that can't or shouldn't apply. Here the fix is one line."
+  - text: "Set TMOUT in root's .bashrc instead"
+    why: "That covers only root, and the check reads /etc/profile and /etc/profile.d."
+```
+
+## Part 4 — The full rescan
+
+### Why
+
+Each fix was proven alone. The full rescan proves them together, shows nothing else broke, and gives you the second point of a trend line: `stig-1` before, `stig-2` after.
+
+### How
+
+The same command as the first scan, with the next number:
+
+```bash on:srv1
+cd /srv/scans
+oscap xccdf eval --profile xccdf_org.ssgproject.content_profile_stig \
+  --results stig-2.xml --report stig-2.html /usr/share/xml/scap/ssg/content/ssg-almalinux10-ds.xml > /dev/null
+for f in stig-1.xml stig-2.xml; do echo $f; grep -o '<result>[a-z]*</result>' $f | sort | uniq -c; done
+```
+
+The scan writes `stig-2.xml` and `stig-2.html`; `> /dev/null` throws away the per-rule list it prints. The `for` loop runs the first lab's count once for each file, printing the file's name first, so the two sets of counts appear one above the other.
+
+**Predict.** The first scan had 130 passes and 150 failures. If your seven fixes worked and nothing else changed, what should the second scan's counts be?
+
+**Task 4.** Run a full rescan into `/srv/scans/stig-2.xml` and `stig-2.html`, and check that all seven rules you fixed pass in it.
+
+### What happened
+
+Measured on the lab, the rescan took about 12 seconds:
+
+```text
+stig-1.xml
+    150 <result>fail</result>
+    130 <result>pass</result>
+stig-2.xml
+    143 <result>fail</result>
+    137 <result>pass</result>
+```
+
+(The output is trimmed to the two lines that changed.) Seven rules moved from fail to pass: 150 − 7 = 143, and 130 + 7 = 137. Pass and fail still add up to 280 in both scans, so no rule changed to or from another result. The not-applicable, not-checked and not-selected counts didn't change either (186, 7 and 600).
+
+```show
+title: "Before and after"
+text: "Step through what changed between the two full scans."
+simplifies: "Counts are from the lab machine; yours match if you fixed exactly these seven rules."
+stage:
+  nodes:
+    s1: {at: [80, 140], icon: "🧾", label: "stig-1.xml"}
+    fix: {at: [280, 140], icon: "🔧", label: "7 fixes"}
+    s2: {at: [480, 140], icon: "🧾", label: "stig-2.xml"}
+  links:
+    - s1-fix
+    - fix-s2
+tables:
+  "results":
+    columns: [scan, pass, fail, score]
+    rows: []
+simulate:
+  - caption: "The first scan: the server as installed."
+    tables: {"results": {set: [[stig-1, "130", "150", "43.50"]]}}
+  - caption: "Seven fixes by hand, each proven alone."
+    send: [{from: s1, to: fix, label: "findings", color: "#c92a2a"}]
+  - caption: "The full rescan: seven rules moved from fail to pass, and nothing else changed."
+    send: [{from: fix, to: s2, label: "rescan", color: "#2b8a3e"}]
+    tables: {"results": {set: [[stig-2, "137", "143", "44.97"]]}}
+```
+
+The score went from 43.50 to 44.97. Seven fixes are a small part of 473 rules, which is why the next lab lets the scanner write the fixes.
+
+```quiz
+question: "Each rule passed with rule-result. Why still run the full rescan?"
+choices:
+  - text: "It is the record, it shows no other rule broke, and it can be compared with the first scan"
+    correct: true
+    why: "Single-rule results prove a fix; the full scan is the evidence you keep and compare."
+  - text: "rule-result isn't accurate"
+    why: "It runs the same scanner and check; it just reports one rule."
+  - text: "The score only updates with a full scan"
+    why: "True, but the score is the least useful number here; the reason is the record and the comparison."
+```
+
+## Verify
+
+```console
+labctl check baseline-scan-fix-by-hand
+```
+
+The **Checks** panel runs the same checks.
+
+## Security lens
+
+- Disabling root logins only helps if people log in as themselves and use `sudo`: that is what puts a name on each action in the logs.
+- A typo in an `sshd` drop-in stops `sshd` from starting after the next reboot or reload. `sshd -t` before every reload, and keeping a second session open while you change SSH, are cheap insurance.
+- Notice it: `grep -ri permitrootlogin /etc/ssh` and `sshd -T` are the two views to compare after any package update; the rescan in lab `baseline-scan-drift` makes that automatic.
+- A login notice doesn't stop anyone. It is there so that use of the system is consented to and monitoring is announced; its wording is legal's call, not yours.
+
+## Further consideration
+
+1. The vendor's drop-in said `PermitRootLogin yes`. Would you edit the vendor's file, delete it, or override it? What happens to each choice at the next package update?
+2. A 10-minute shell timeout annoys operators who watch a long log. What would you offer them that keeps the requirement?
+
+## Reference
+
+- [sshd_config(5)](https://man.openbsd.org/sshd_config): `Include`, "the first obtained value will be used", `PermitRootLogin`, `Banner`, `ClientAliveInterval`, `ClientAliveCountMax` (Parts 1 to 3).
+- [sshd(8)](https://man.openbsd.org/sshd): `-T` extended test mode and `-t` test mode (Parts 1 to 3).
+- [agetty(8)](https://man7.org/linux/man-pages/man8/agetty.8.html): the `/etc/issue` escape codes `\S`, `\r` and `\m` (Part 2).
+- [Bash Reference Manual, Bash Variables](https://www.gnu.org/software/bash/manual/html_node/Bash-Variables.html): `TMOUT` (Part 3).
+- [Bash Reference Manual, Bash Builtins](https://www.gnu.org/software/bash/manual/html_node/Bash-Builtins.html): `declare` with `-x` (export) and `-r` (read-only) (Part 3).
+- [systemctl(1)](https://man7.org/linux/man-pages/man1/systemctl.1.html): `enable`, `is-enabled` and `reload` (Part 1).
+- [OpenSCAP User Manual](https://static.open-scap.org/openscap-1.3/oscap_user_manual.html): scanning one rule with `--rule` (Concepts).
+- SCAP Security Guide 0.1.82 on `srv1`: the rules' checks, the TMOUT pattern, the profile's values and the DoD notice text, read from `ssg-almalinux10-ds.xml`; every result and count above measured on the lab (Parts 1 to 4).

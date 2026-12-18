@@ -1,0 +1,22 @@
+title: "Scripts that work every time"
+level: intermediate
+tags: [linux, bash, scripting, test, conditionals, case, getopts, loops, functions, set-e, pipefail, trap, mktemp, parameter-expansion, arrays, logger, systemd, timers, shellcheck]
+summary: Build a small office server's admin scripts step by step, from tests and conditions through arguments, loops, functions and error handling to expansions and arrays, and finish with a ShellCheck-clean check script that a systemd timer runs and that logs to the journal.
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: the office LAN
+    hosts:
+      - {ip: 192.168.1.10, node: srv1, iface: eth1}
+      - {ip: 192.168.1.20, node: ws1, iface: eth1}
+
+tests:
+  - name: "Ping srv1 from ws1"
+    node: ws1
+    cmd: ping -c3 -W1 192.168.1.10
+    description: Three ICMP echo requests from the workstation to the server, and their replies.
+  - name: "Is systemd running on srv1?"
+    node: srv1
+    cmd: systemctl is-system-running; systemctl --failed --no-legend
+    description: Asks srv1's process 1, systemd, whether every unit started.

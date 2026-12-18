@@ -1,0 +1,80 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "pc1",
+      "position": {
+        "x": 60,
+        "y": 90
+      }
+    },
+    {
+      "id": "guest",
+      "position": {
+        "x": 60,
+        "y": 290
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 250,
+        "y": 190
+      }
+    },
+    {
+      "id": "r2",
+      "position": {
+        "x": 450,
+        "y": 190
+      }
+    },
+    {
+      "id": "srv",
+      "position": {
+        "x": 640,
+        "y": 190
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 820,
+        "y": 90
+      },
+      "script": "sudo labctl check services-acls-frr",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 820,
+        "y": 150
+      },
+      "script": "sudo labctl solve services-acls-frr",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 820,
+        "y": 210
+      },
+      "script": "sudo labctl reset services-acls-frr",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

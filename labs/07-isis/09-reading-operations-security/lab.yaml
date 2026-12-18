@@ -1,0 +1,12 @@
+type: reading
+title: "IS-IS operations, convergence, BFD, and authentication"
+level: advanced
+duration: 20
+tags: [isis, overload-bit, lsp-lifetime, poi, spf-backoff, bfd, authentication, hmac-md5]
+summary: How operators drain routers safely with the overload bit, tune LSP lifetimes and RFC 6232 purge attribution, balance fast convergence with stability using RFC 8405 SPF backoff and BFD, and authenticate PDUs with RFC 5304.
+objectives:
+  - Explain how the Overload (OL) bit drains transit traffic while preserving management reachability, and contrast it with OSPF max-metric
+  - Trace the LSP countdown lifecycle, refresh safety margins, ZeroAgeLifetime purges, and RFC 6232 POI (TLV 13)
+  - Trace the RFC 8405 three-state SPF backoff FSM and contrast it with classic exponential backoff
+  - Explain how BFD (UDP 3784) and RFC 6213 TLV 148 provide sub-second failure detection without shortening IS-IS Hellos
+  - Describe RFC 5304 HMAC-MD5 authentication (TLV 10 type 54), why mutable LSP fields are zeroed before hashing, and how RFC 5310 enables hitless key rotation

@@ -1,0 +1,124 @@
+# Check-in for 06-ospf (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: 06-ospf
+ask: 8
+pass: 6
+questions:
+  - q: Two OSPF routers on one link never become neighbors. Which mismatch stops them?
+    options:
+      - Different hello or dead intervals
+      - Different router IDs
+      - Different interface costs
+    lab: ospf-adjacencies-hellos
+    why: Hello and dead intervals (with area, mask and authentication) must match before routers accept each other.
+  - q: A neighbor is stuck in Init. What does that tell you?
+    options:
+      - Its hellos arrive, but they don't list this router's ID yet, so it can't hear us
+      - The databases are being exchanged
+      - The neighbor is the DR
+    lab: ospf-adjacencies-hellos
+    why: Init is one-way; seeing your own router ID in the neighbor's hello moves it to 2-Way.
+  - q: Two DROther routers on a LAN stay in 2-Way with each other. Is that a problem?
+    options:
+      - No; DROthers only form full adjacencies with the DR and BDR
+      - Yes; every router on a LAN must reach Full with every other
+      - Yes; it means their MTUs don't match
+    lab: ospf-adjacencies-dr-bdr
+    why: The DR and BDR cut the number of adjacencies on a LAN; 2-Way between DROthers is normal.
+  - q: A router with a higher priority joins a LAN that already has a DR. What happens?
+    options:
+      - Nothing; the DR keeps its role, because OSPF election doesn't pre-empt
+      - It becomes DR straight away
+      - The LAN re-elects and every adjacency resets
+    lab: ospf-adjacencies-dr-bdr
+    why: A new router only becomes DR if the DR and BDR fail, so the order routers come up matters.
+  - q: Why set a two-router transit link to the point-to-point network type?
+    options:
+      - There is no DR or BDR to elect, so the adjacency forms faster and no network LSA is needed
+      - It doubles the link's bandwidth
+      - It lets more than two routers share the link
+    lab: ospf-adjacencies-p2p
+    why: Point-to-point skips the election and wait timer that only make sense on shared LANs.
+  - q: Two neighbors stick in ExStart or Exchange. What is a likely cause?
+    options:
+      - Their interface MTUs differ, so database description packets are rejected
+      - Their router IDs are the same as their loopbacks
+      - One of them is an ABR
+    lab: ospf-adjacencies-mtu-exstart
+    why: OSPF checks the MTU in database description packets; a mismatch stops the database exchange.
+  - q: Who creates the network LSA (Type 2) for a broadcast LAN?
+    options:
+      - The DR for that LAN
+      - Every router on the LAN
+      - The ABR of the area
+    lab: ospf-lsdb-spf-lsa-flooding
+    why: Router LSAs describe each router; the DR describes the LAN itself in one network LSA.
+  - q: The reference bandwidth is 100 Mbit/s. Why do 1 Gbit/s and 10 Gbit/s links get the same cost?
+    options:
+      - Cost is reference / link bandwidth, rounded up to at least 1, so both come out as 1
+      - OSPF ignores bandwidth for links faster than 1 Gbit/s
+      - Faster links always cost more
+    lab: ospf-lsdb-spf-spf-costs
+    why: Raise the reference bandwidth so fast links get different costs and SPF can tell them apart.
+  - q: Two paths to a prefix have exactly the same total cost. What does OSPF do?
+    options:
+      - Installs both and shares traffic across them (ECMP)
+      - Picks the path through the router with the higher ID
+      - Uses one and keeps the other as a backup only
+    lab: ospf-lsdb-spf-ecmp
+    why: Equal-cost paths are all installed; flows are hashed across them.
+  - q: How do routers in one area learn prefixes from another area?
+    options:
+      - The ABR sends Type 3 summary LSAs into the area
+      - Every router floods its router LSA into every area
+      - Through the DR of the backbone
+    lab: ospf-multi-area-abr-summary
+    why: Router and network LSAs stay inside their area; ABRs summarise what's beyond it.
+  - q: An ABR summarises 10.1.0.0/16. Why does it install a discard route for the summary?
+    options:
+      - So traffic to an unused part of the range is dropped instead of looping
+      - To stop the summary being advertised
+      - Because OSPF requires a static route for every prefix
+    lab: ospf-multi-area-summarization
+    why: Without the discard route, packets for missing subnets can bounce between the ABR and a default route.
+  - q: An area doesn't touch area 0. How can it still work?
+    options:
+      - A virtual link through a transit area connects its ABR to the backbone
+      - Its routers learn routes through any neighbouring area
+      - It can't; it must be renumbered as area 0
+    lab: ospf-multi-area-virtual-links
+    why: Every area must reach the backbone; a virtual link is the patch when the topology doesn't allow it.
+  - q: What is the difference between E1 and E2 external routes?
+    options:
+      - E1 adds the internal cost to reach the ASBR; E2 uses only the external cost
+      - E1 is for IPv4 and E2 for IPv6
+      - E2 routes always win over E1
+    lab: ospf-external-stub-nssa-asbr-external
+    why: With E2, every router sees the same metric, so the nearest exit isn't always chosen.
+  - q: What does a totally stubby area receive from its ABR?
+    options:
+      - Only a default route, with no external or inter-area routes
+      - Every external route, but no inter-area routes
+      - Nothing; it has no way out of the area
+    lab: ospf-external-stub-nssa-totally-stubby
+    why: Small areas need only one way out, so the ABR replaces everything outside with a default.
+  - q: An ASBR sits inside an NSSA. How do its external routes reach the rest of the network?
+    options:
+      - It originates Type 7 LSAs, which the NSSA's ABR translates into Type 5
+      - It sends Type 5 LSAs, which the NSSA lets through
+      - It can't; NSSAs block all external routes
+    lab: ospf-external-stub-nssa-nssa
+    why: NSSA keeps out Type 5 but allows local externals as Type 7, translated at the border.
+  - q: What does OSPFv3 do differently from OSPFv2 with prefixes?
+    options:
+      - It keeps prefixes out of router and network LSAs, carrying them in separate prefix LSAs
+      - It puts every prefix in the hello packets
+      - It doesn't carry prefixes; IPv6 learns them from Neighbor Discovery
+    lab: ospf-ospfv3-prefix-decoupling
+    why: Topology and prefixes are separate, so a prefix change doesn't force an SPF over the topology.
+  - q: Before maintenance, a router advertises max-metric (stub router). What changes?
+    options:
+      - Traffic stops passing through it, but its own prefixes stay reachable
+      - Its neighbors drop their adjacencies with it
+      - All its routes are withdrawn
+    lab: ospf-convergence-max-metric
+    why: Maximum cost on transit links makes every other path cheaper, so traffic drains off gracefully.

@@ -1,0 +1,12 @@
+type: reading
+title: "Network automation basics"
+level: intermediate
+duration: 15
+tags: [automation, yang, data-model, datastores, transactions, gnmi, grpc, telemetry, subscribe, config-as-code, drift, rollback]
+summary: Why programs that drive a router by typing and reading its CLI break, and the ideas (data models, paths, datastores, transactions, gNMI, streaming telemetry, configuration as code) every lab in this module builds on.
+objectives:
+  - Explain why screen-scraping a CLI is fragile and what a data model gives a program instead
+  - Read a YANG path and tell configuration from state
+  - Explain candidate and running datastores and why a commit is all-or-nothing
+  - Say what gNMI's get, set and subscribe do, and the difference between an update and a replace
+  - Explain why streaming telemetry sees what polling misses, and what drift and rollback mean for configuration as code

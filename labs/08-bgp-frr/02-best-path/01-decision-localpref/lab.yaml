@@ -1,0 +1,28 @@
+title: The decision process, Weight vs LOCAL_PREF, and eBGP over iBGP
+duration: 15
+summary: Trace the RFC 4271 BGP decision waterfall on FRR and steer AS-wide outbound traffic with LOCAL_PREF so iBGP overrides a direct eBGP exit.
+objectives:
+  - Trace the RFC 4271 BGP decision process and read FRR's best-path reason
+  - Steer AS-wide outbound traffic with LOCAL_PREF and prove it overrides eBGP-over-iBGP
+
+checks:
+  - name: "Baseline: h1 can reach h2 across the dual-homed topology"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Verify BGP sessions on edge1, edge2, isp1, isp2, and dst with `show bgp summary`.
+
+  - name: "Task 1: edge1 raises LOCAL_PREF to 200 on 198.51.100.0/24 from isp1"
+    node: edge1
+    cmd: show bgp ipv4 unicast 198.51.100.0/24 json
+    jq: '.paths[] | select(.bestpath.overall == true) | (.nexthops[0].ip + "|" + (.locPrf | tostring))'
+    equals: "10.0.1.1|200"
+    hint: Check `show bgp ipv4 unicast 198.51.100.0/24` on edge1 and route-map import-isp1 in `show route-map import-isp1`.
+
+  - name: "Task 1: edge2 selects edge1 (iBGP, LOCAL_PREF 200) over direct eBGP isp2 for 198.51.100.0/24"
+    node: edge2
+    cmd: show bgp ipv4 unicast 198.51.100.0/24 json
+    jq: '.paths[] | select(.bestpath.overall == true) | (.nexthops[0].ip + "|" + (.locPrf | tostring))'
+    equals: "10.255.0.1|200"
+    hint: Check `show bgp ipv4 unicast 198.51.100.0/24` on edge2; LOCAL_PREF 200 propagated over iBGP must beat direct eBGP at 100.

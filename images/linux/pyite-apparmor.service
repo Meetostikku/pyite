@@ -1,0 +1,16 @@
+[Unit]
+Description=This lab node's own AppArmor policy namespace (removed again when the node stops)
+Documentation=file:/usr/local/sbin/pyite-apparmor
+DefaultDependencies=no
+After=local-fs.target sys-kernel-security.mount
+Before=sysinit.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/pyite-apparmor start
+ExecStop=/usr/local/sbin/pyite-apparmor stop
+
+[Install]
+WantedBy=sysinit.target

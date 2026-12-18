@@ -1,0 +1,121 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "h1",
+      "position": {
+        "x": 60,
+        "y": 200
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 200,
+        "y": 200
+      }
+    },
+    {
+      "id": "r2",
+      "position": {
+        "x": 360,
+        "y": 100
+      }
+    },
+    {
+      "id": "r3",
+      "position": {
+        "x": 520,
+        "y": 100
+      }
+    },
+    {
+      "id": "r4",
+      "position": {
+        "x": 360,
+        "y": 300
+      }
+    },
+    {
+      "id": "r6",
+      "position": {
+        "x": 520,
+        "y": 300
+      }
+    },
+    {
+      "id": "r5",
+      "position": {
+        "x": 680,
+        "y": 200
+      }
+    },
+    {
+      "id": "h2",
+      "position": {
+        "x": 840,
+        "y": 120
+      }
+    },
+    {
+      "id": "h3",
+      "position": {
+        "x": 840,
+        "y": 280
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 1020,
+        "y": 100
+      },
+      "script": "sudo labctl check srmpls-traffic-engineering",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 1020,
+        "y": 160
+      },
+      "script": "sudo labctl solve srmpls-traffic-engineering",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 1020,
+        "y": 220
+      },
+      "script": "sudo labctl reset srmpls-traffic-engineering",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 1020,
+        "y": 280
+      },
+      "script": "sudo labctl next srmpls-traffic-engineering",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

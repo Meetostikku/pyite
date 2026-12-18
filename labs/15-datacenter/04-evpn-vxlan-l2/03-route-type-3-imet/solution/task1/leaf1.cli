@@ -1,0 +1,5 @@
+set / network-instance tenant-a protocols bgp-evpn bgp-instance 1 admin-state enable
+set / network-instance tenant-a protocols bgp-evpn bgp-instance 1 vxlan-interface vxlan1.10
+set / network-instance tenant-a protocols bgp-evpn bgp-instance 1 evi 10
+set / network-instance tenant-a protocols bgp-vpn bgp-instance 1 route-target export-rt target:65500:10010
+set / network-instance tenant-a protocols bgp-vpn bgp-instance 1 route-target import-rt target:65500:10010

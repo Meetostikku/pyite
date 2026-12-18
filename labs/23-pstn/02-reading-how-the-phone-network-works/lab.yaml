@@ -1,0 +1,12 @@
+type: reading
+title: "How the phone network works: circuits, hierarchy and numbering"
+level: foundation
+duration: 25
+tags: [pstn, circuit-switching, local-loop, central-office, tandem, toll, e164, nanp, blocking]
+summary: Understand why the telephone network reserves a dedicated end-to-end circuit for every call, how local loops feed Class 5 end offices and tandem/toll switches, and how E.164 and the North American Numbering Plan guide calls across the globe.
+objectives:
+  - Contrast circuit switching with packet switching in terms of resource reservation, silence handling and congestion behaviour
+  - Trace a subscriber's physical path across the local loop to a Class 5 central office
+  - Explain why telephone carriers use tandem and toll switches instead of connecting every central office directly
+  - Decode an ITU-T E.164 telephone number in both the North American Numbering Plan (NANP) and an international format
+  - Explain why a circuit-switched network blocks calls when trunks are full rather than queuing them

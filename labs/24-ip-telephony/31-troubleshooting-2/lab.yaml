@@ -1,0 +1,99 @@
+title: "Telephony troubleshooting: a branch behind NAT"
+level: expert
+duration: 75
+tags: [voip, sip, rtp, nat, troubleshooting, asterisk, pjsua, dtmf, rfc4733, ack, timers, symmetric-rtp]
+summary: Work three tickets from a branch office whose phone sits behind NAT, a call with sound in one direction only, calls that cut off after half a minute, and a menu that never hears the digits, from the symptom to the cause.
+objectives:
+  - Tell a signalling fault from a media fault, and prove which direction of the media is lost
+  - Compare what a phone puts in its SIP and SDP with what the PBX sees arrive through NAT
+  - Explain a call that ends after a fixed time from the transactions and timers that end it
+  - Find how two ends agreed (or didn't) to carry DTMF digits, from the SDP and the PBX's settings
+  - Fix a phone system without touching the phones the vendor manages
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: branch office LAN (behind nat1)
+    hosts:
+      - {ip: 192.168.1.1, node: nat1, iface: eth1}
+      - {ip: 192.168.1.11, node: alice, iface: eth1}
+  - prefix: 203.0.113.0/24
+    use: p2p
+    description: internet between the branch and head office (documentation range, RFC 5737)
+    hosts:
+      - {ip: 203.0.113.1, node: r1, iface: eth1}
+      - {ip: 203.0.113.2, node: nat1, iface: eth2}
+  - prefix: 10.0.10.0/24
+    use: lan
+    description: head office servers (the PBX)
+    hosts:
+      - {ip: 10.0.10.1, node: r1, iface: eth2}
+      - {ip: 10.0.10.10, node: pbx, iface: eth1}
+  - prefix: 10.0.2.0/24
+    use: lan
+    description: head office phones
+    hosts:
+      - {ip: 10.0.2.1, node: r1, iface: eth3}
+      - {ip: 10.0.2.12, node: bob, iface: eth1}
+
+checks:
+  - name: "Ticket 1: alice hears the person she calls"
+    node: alice
+    via: sh
+    cmd: 'phone call 1002 >/dev/null; sleep 3; n=$(timeout 2 tcpdump -l -nn -i eth1 udp and src host 10.0.10.10 and not port 5060 2>/dev/null | wc -l); phone hangup >/dev/null; echo "voice packets to alice in 2 s: $n"'
+    regex: 'in 2 s: ([4-9][0-9]|[1-9][0-9]{2,})$'
+    hint: "During a call, count the RTP packets in each direction on each link (alice–nat1, nat1–r1, r1–pbx). Where does the PBX send alice's half of the call, and where did her packets really come from?"
+  - name: "Ticket 2: a call alice makes is confirmed at once"
+    node: alice
+    via: sh
+    cmd: '(timeout 5 tcpdump -l -nn -i eth1 "udp port 5060" 2>/dev/null > /tmp/check-sip.txt &); sleep 0.5; phone call 1002 >/dev/null; sleep 4; phone hangup >/dev/null; n=$(grep -c "10.0.10.10.5060 > 192.168.1.11.5060: SIP: SIP/2.0 200 OK" /tmp/check-sip.txt); [ "$n" = 1 ] && echo "answered once" || echo "200 OK seen $n times in 4 s"'
+    contains: answered once
+    hint: "Capture a call on alice's link from the INVITE until it ends. Which message keeps coming back, and what is alice's answer to it? Follow that answer: where does it go?"
+  - name: "Ticket 3: alice keys her staff number, and the menu ends the call"
+    node: alice
+    via: sh
+    cmd: 'phone call 500 >/dev/null; sleep 2; phone cli "call d_2833 1234" >/dev/null; sleep 3; if phone status | grep -q CONFIRMED; then echo "menu still waiting"; phone hangup >/dev/null; else echo "menu took the number"; fi'
+    contains: menu took the number
+    hint: "Call 500 and send digits with phone cli \"call d_2833 1234\". Read what the phone says, the SDP of the call, and the PBX's log. Compare alice's extension with bob's."
+  - name: "Ticket 3: the PBX's log shows the menu took 1234 from alice"
+    node: pbx
+    via: sh
+    cmd: 'grep -E "help desk: DIGITS=" /var/log/asterisk/messages | tail -n 1'
+    regex: 'DIGITS=1234 READSTATUS=OK from 1001'
+    hint: "This reads the menu's last result after the check above has called it from alice. The menu logs every number it hears; compare what it logs for alice with what it logs for bob."
+  - name: "Baseline: the branch phone keeps the vendor's settings"
+    baseline: true
+    node: alice
+    via: sh
+    cmd: 'grep -c -x -e "--auto-update-nat 0" -e "--add-codec PCMU" -e "--no-tcp" /etc/pyite/phone.cfg'
+    regex: '^3$'
+    hint: "The branch phones are managed by their vendor. Put /etc/pyite/phone.cfg back as it was and fix the head office side."
+  - name: "Baseline: alice's extension still needs a password"
+    baseline: true
+    node: pbx
+    via: sh
+    cmd: 'asterisk -rx "pjsip show endpoint 1001" 2>/dev/null | grep -E "^ auth  "'
+    regex: 'auth\s+:\s+1001-auth'
+    hint: "Phones must authenticate. Don't remove the auth section from an extension."
+
+tests:
+  - name: "Who is registered?"
+    node: pbx
+    cmd: asterisk -rx "pjsip show contacts"
+    description: The PBX's registered phones and the address it reaches each one at.
+  - name: "alice calls bob for 5 seconds"
+    node: alice
+    cmd: sh -c 'phone call 1002; sleep 5; phone hangup'
+    description: A call from the branch to head office.
+  - name: "alice: call bob, then count the RTP"
+    node: alice
+    cmd: phone quality 6 1002
+    description: A six-second call from alice to bob, then her phone's receive and send statistics.
+  - name: "alice calls the help desk and keys 1234"
+    node: alice
+    cmd: sh -c 'phone call 500; sleep 2; phone cli "call d_2833 1234"; sleep 3; phone status; phone hangup'
+    description: A call to the menu on 500, which asks for a four-digit staff number.
+  - name: "pbx: last log lines"
+    node: pbx
+    cmd: tail -n 10 /var/log/asterisk/messages
+    description: Asterisk's own log, one line per dial-plan step.

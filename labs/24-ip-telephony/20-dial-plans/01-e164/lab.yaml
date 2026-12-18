@@ -1,0 +1,35 @@
+title: "From what people dial to E.164"
+duration: 25
+summary: The office PBX sends numbers to its carriers exactly as people dial them, and both carriers refuse them. Rewrite national and international numbers into +E.164 in the dial plan, and read the result in the trunk's Request-URI.
+objectives:
+  - Explain the parts of an E.164 number and the national and international prefixes people dial in front of it
+  - Rewrite a dialled number into +E.164 in an Asterisk dial plan with ${EXTEN:n}
+  - Read the Request-URI of an INVITE on a trunk in a capture
+  - Explain why an open dial plan to international numbers is a toll-fraud risk
+
+checks:
+  - name: "Baseline: alice is registered with the office PBX"
+    node: pbx
+    via: sh
+    cmd: asterisk -rx "pjsip show contacts" 2>/dev/null
+    regex: 'Contact:\s+1001/sip:1001@10\.0\.1\.11'
+    wait: 20
+    hint: The phones register a few seconds after the lab starts. On alice, run `phone status`, or `phone register` to try again.
+  - name: "Task 1: alice's call to 020 7946 0123 is answered by carrier-a"
+    node: alice
+    via: sh
+    cmd: 'phone call 02079460123 >/dev/null; sleep 3; phone status | grep -m1 -o CONFIRMED || echo "not answered"; phone hangup >/dev/null'
+    contains: CONFIRMED
+    hint: "Look at carrier-a's log (`tail -n 5 /var/log/asterisk/messages` on carrier-a): which extension did it get, and which ones does it take?"
+  - name: "Task 2: you wrote the Request-URI that carrier-a received"
+    node: alice
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/request-uri 2>/dev/null)" = "sip:+442079460123@198.51.100.10:5060" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Capture on the carrier-a–r1 link with the SIP preset, call 020 7946 0123 and copy the URI from the INVITE's first line, without the SIP/2.0."
+  - name: "Task 3: alice's call to 00 1 202 555 0123 is answered by carrier-b"
+    node: alice
+    via: sh
+    cmd: 'phone call 0012025550123 >/dev/null; sleep 3; phone status | grep -m1 -o CONFIRMED || echo "not answered"; phone hangup >/dev/null'
+    contains: CONFIRMED
+    hint: "Compare the international route's Dial() on the pbx with the number carrier-b logs (`tail -n 5 /var/log/asterisk/messages` on carrier-b)."

@@ -1,0 +1,1935 @@
+# Three data centers across the Internet: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: big-three-data-centers
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        100.65.0.1 ispb-r1 ispb-r1-lo
+        100.65.1.0 ispb-r1-eth1
+        100.65.1.2 ispb-r1-eth2
+        100.65.2.1 ispb-r1-eth3
+        100.65.0.2 ispb-r2 ispb-r2-lo
+        100.65.1.1 ispb-r2-eth1
+        100.65.1.4 ispb-r2-eth2
+        100.65.2.3 ispb-r2-eth3
+        100.65.0.3 ispb-r3 ispb-r3-lo
+        100.65.1.3 ispb-r3-eth1
+        100.65.1.5 ispb-r3-eth2
+        100.67.0.0 ispb-r3-eth3
+        100.64.0.1 ispa-pe1 ispa-pe1-lo
+        100.64.1.0 ispa-pe1-eth1
+        100.64.1.2 ispa-pe1-eth2
+        100.64.2.1 ispa-pe1-eth3
+        100.64.0.2 ispa-pe2 ispa-pe2-lo
+        100.64.1.1 ispa-pe2-eth1
+        100.64.1.4 ispa-pe2-eth2
+        100.64.2.3 ispa-pe2-eth3
+        100.64.0.3 ispa-pe3 ispa-pe3-lo
+        100.64.1.3 ispa-pe3-eth1
+        100.64.1.5 ispa-pe3-eth2
+        100.64.2.5 ispa-pe3-eth3
+        100.66.0.1 ispc-r1 ispc-r1-lo
+        100.66.1.0 ispc-r1-eth1
+        100.66.1.2 ispc-r1-eth2
+        100.66.2.1 ispc-r1-eth3
+        100.66.0.2 ispc-r2 ispc-r2-lo
+        100.66.1.1 ispc-r2-eth1
+        100.66.1.4 ispc-r2-eth2
+        100.66.2.3 ispc-r2-eth3
+        100.66.0.3 ispc-r3 ispc-r3-lo
+        100.66.1.3 ispc-r3-eth1
+        100.66.1.5 ispc-r3-eth2
+        100.67.0.1 ispc-r3-eth3
+        100.65.2.2 access access-eth1
+        203.0.113.1 access-lan
+        10.101.255.1 dc1-border1 dc1-border1-lo
+        10.101.0.33 dc1-border1-eth1
+        10.101.0.37 dc1-border1-eth2
+        100.64.2.0 dc1-border1-eth3
+        10.101.255.2 dc1-border2 dc1-border2-lo
+        10.101.0.35 dc1-border2-eth1
+        10.101.0.39 dc1-border2-eth2
+        100.65.2.0 dc1-border2-eth3
+        10.101.255.3 dc1-spine1 dc1-spine1-lo
+        10.101.0.0 dc1-spine1-eth1
+        10.101.0.2 dc1-spine1-eth2
+        10.101.0.4 dc1-spine1-eth3
+        10.101.0.6 dc1-spine1-eth4
+        10.101.0.8 dc1-spine1-eth5
+        10.101.0.10 dc1-spine1-eth6
+        10.101.0.12 dc1-spine1-eth7
+        10.101.0.14 dc1-spine1-eth8
+        10.101.0.32 dc1-spine1-eth9
+        10.101.0.34 dc1-spine1-eth10
+        10.101.255.4 dc1-spine2 dc1-spine2-lo
+        10.101.0.16 dc1-spine2-eth1
+        10.101.0.18 dc1-spine2-eth2
+        10.101.0.20 dc1-spine2-eth3
+        10.101.0.22 dc1-spine2-eth4
+        10.101.0.24 dc1-spine2-eth5
+        10.101.0.26 dc1-spine2-eth6
+        10.101.0.28 dc1-spine2-eth7
+        10.101.0.30 dc1-spine2-eth8
+        10.101.0.36 dc1-spine2-eth9
+        10.101.0.38 dc1-spine2-eth10
+        10.101.255.5 dc1-leaf1 dc1-leaf1-lo
+        10.101.0.1 dc1-leaf1-eth1
+        10.101.0.17 dc1-leaf1-eth2
+        198.51.100.1 dc1-leaf1-br10020
+        10.101.255.6 dc1-leaf2 dc1-leaf2-lo
+        10.101.0.3 dc1-leaf2-eth1
+        10.101.0.19 dc1-leaf2-eth2
+        10.1.10.1 dc1-leaf2-br10010
+        10.101.255.7 dc1-leaf3 dc1-leaf3-lo
+        10.101.0.5 dc1-leaf3-eth1
+        10.101.0.21 dc1-leaf3-eth2
+        10.1.10.1 dc1-leaf3-br10010
+        10.101.255.8 dc1-leaf4 dc1-leaf4-lo
+        10.101.0.7 dc1-leaf4-eth1
+        10.101.0.23 dc1-leaf4-eth2
+        172.17.30.1 dc1-leaf4-br10030
+        10.101.255.9 dc1-leaf5 dc1-leaf5-lo
+        10.101.0.9 dc1-leaf5-eth1
+        10.101.0.25 dc1-leaf5-eth2
+        10.101.255.10 dc1-leaf6 dc1-leaf6-lo
+        10.101.0.11 dc1-leaf6-eth1
+        10.101.0.27 dc1-leaf6-eth2
+        10.101.255.11 dc1-leaf7 dc1-leaf7-lo
+        10.101.0.13 dc1-leaf7-eth1
+        10.101.0.29 dc1-leaf7-eth2
+        10.101.255.12 dc1-leaf8 dc1-leaf8-lo
+        10.101.0.15 dc1-leaf8-eth1
+        10.101.0.31 dc1-leaf8-eth2
+        10.102.255.1 dc2-border1 dc2-border1-lo
+        10.102.0.97 dc2-border1-eth1
+        10.102.0.101 dc2-border1-eth2
+        100.64.2.2 dc2-border1-eth3
+        10.102.255.2 dc2-border2 dc2-border2-lo
+        10.102.0.99 dc2-border2-eth1
+        10.102.0.103 dc2-border2-eth2
+        100.66.2.0 dc2-border2-eth3
+        10.102.255.3 dc2-ss1 dc2-ss1-lo
+        10.102.0.64 dc2-ss1-eth1
+        10.102.0.66 dc2-ss1-eth2
+        10.102.0.68 dc2-ss1-eth3
+        10.102.0.70 dc2-ss1-eth4
+        10.102.0.72 dc2-ss1-eth5
+        10.102.0.74 dc2-ss1-eth6
+        10.102.0.76 dc2-ss1-eth7
+        10.102.0.78 dc2-ss1-eth8
+        10.102.0.96 dc2-ss1-eth9
+        10.102.0.98 dc2-ss1-eth10
+        10.102.255.4 dc2-ss2 dc2-ss2-lo
+        10.102.0.80 dc2-ss2-eth1
+        10.102.0.82 dc2-ss2-eth2
+        10.102.0.84 dc2-ss2-eth3
+        10.102.0.86 dc2-ss2-eth4
+        10.102.0.88 dc2-ss2-eth5
+        10.102.0.90 dc2-ss2-eth6
+        10.102.0.92 dc2-ss2-eth7
+        10.102.0.94 dc2-ss2-eth8
+        10.102.0.100 dc2-ss2-eth9
+        10.102.0.102 dc2-ss2-eth10
+        10.102.255.5 dc2-p1-spine1 dc2-p1-spine1-lo
+        10.102.0.0 dc2-p1-spine1-eth1
+        10.102.0.2 dc2-p1-spine1-eth2
+        10.102.0.4 dc2-p1-spine1-eth3
+        10.102.0.6 dc2-p1-spine1-eth4
+        10.102.0.65 dc2-p1-spine1-eth5
+        10.102.0.81 dc2-p1-spine1-eth6
+        10.102.255.6 dc2-p1-spine2 dc2-p1-spine2-lo
+        10.102.0.8 dc2-p1-spine2-eth1
+        10.102.0.10 dc2-p1-spine2-eth2
+        10.102.0.12 dc2-p1-spine2-eth3
+        10.102.0.14 dc2-p1-spine2-eth4
+        10.102.0.67 dc2-p1-spine2-eth5
+        10.102.0.83 dc2-p1-spine2-eth6
+        10.102.255.7 dc2-p2-spine1 dc2-p2-spine1-lo
+        10.102.0.16 dc2-p2-spine1-eth1
+        10.102.0.18 dc2-p2-spine1-eth2
+        10.102.0.20 dc2-p2-spine1-eth3
+        10.102.0.22 dc2-p2-spine1-eth4
+        10.102.0.69 dc2-p2-spine1-eth5
+        10.102.0.85 dc2-p2-spine1-eth6
+        10.102.255.8 dc2-p2-spine2 dc2-p2-spine2-lo
+        10.102.0.24 dc2-p2-spine2-eth1
+        10.102.0.26 dc2-p2-spine2-eth2
+        10.102.0.28 dc2-p2-spine2-eth3
+        10.102.0.30 dc2-p2-spine2-eth4
+        10.102.0.71 dc2-p2-spine2-eth5
+        10.102.0.87 dc2-p2-spine2-eth6
+        10.102.255.9 dc2-p3-spine1 dc2-p3-spine1-lo
+        10.102.0.32 dc2-p3-spine1-eth1
+        10.102.0.34 dc2-p3-spine1-eth2
+        10.102.0.36 dc2-p3-spine1-eth3
+        10.102.0.38 dc2-p3-spine1-eth4
+        10.102.0.73 dc2-p3-spine1-eth5
+        10.102.0.89 dc2-p3-spine1-eth6
+        10.102.255.10 dc2-p3-spine2 dc2-p3-spine2-lo
+        10.102.0.40 dc2-p3-spine2-eth1
+        10.102.0.42 dc2-p3-spine2-eth2
+        10.102.0.44 dc2-p3-spine2-eth3
+        10.102.0.46 dc2-p3-spine2-eth4
+        10.102.0.75 dc2-p3-spine2-eth5
+        10.102.0.91 dc2-p3-spine2-eth6
+        10.102.255.11 dc2-p4-spine1 dc2-p4-spine1-lo
+        10.102.0.48 dc2-p4-spine1-eth1
+        10.102.0.50 dc2-p4-spine1-eth2
+        10.102.0.52 dc2-p4-spine1-eth3
+        10.102.0.54 dc2-p4-spine1-eth4
+        10.102.0.77 dc2-p4-spine1-eth5
+        10.102.0.93 dc2-p4-spine1-eth6
+        10.102.255.12 dc2-p4-spine2 dc2-p4-spine2-lo
+        10.102.0.56 dc2-p4-spine2-eth1
+        10.102.0.58 dc2-p4-spine2-eth2
+        10.102.0.60 dc2-p4-spine2-eth3
+        10.102.0.62 dc2-p4-spine2-eth4
+        10.102.0.79 dc2-p4-spine2-eth5
+        10.102.0.95 dc2-p4-spine2-eth6
+        10.102.255.13 dc2-p1-leaf1 dc2-p1-leaf1-lo
+        10.102.0.1 dc2-p1-leaf1-eth1
+        10.102.0.9 dc2-p1-leaf1-eth2
+        10.2.10.1 dc2-p1-leaf1-br10010
+        10.102.255.14 dc2-p1-leaf2 dc2-p1-leaf2-lo
+        10.102.0.3 dc2-p1-leaf2-eth1
+        10.102.0.11 dc2-p1-leaf2-eth2
+        172.18.30.1 dc2-p1-leaf2-br10030
+        10.102.255.15 dc2-p1-leaf3 dc2-p1-leaf3-lo
+        10.102.0.5 dc2-p1-leaf3-eth1
+        10.102.0.13 dc2-p1-leaf3-eth2
+        10.102.255.16 dc2-p1-leaf4 dc2-p1-leaf4-lo
+        10.102.0.7 dc2-p1-leaf4-eth1
+        10.102.0.15 dc2-p1-leaf4-eth2
+        10.102.255.17 dc2-p2-leaf1 dc2-p2-leaf1-lo
+        10.102.0.17 dc2-p2-leaf1-eth1
+        10.102.0.25 dc2-p2-leaf1-eth2
+        198.51.100.1 dc2-p2-leaf1-br10020
+        10.102.255.18 dc2-p2-leaf2 dc2-p2-leaf2-lo
+        10.102.0.19 dc2-p2-leaf2-eth1
+        10.102.0.27 dc2-p2-leaf2-eth2
+        10.2.10.1 dc2-p2-leaf2-br10010
+        10.102.255.19 dc2-p2-leaf3 dc2-p2-leaf3-lo
+        10.102.0.21 dc2-p2-leaf3-eth1
+        10.102.0.29 dc2-p2-leaf3-eth2
+        10.102.255.20 dc2-p2-leaf4 dc2-p2-leaf4-lo
+        10.102.0.23 dc2-p2-leaf4-eth1
+        10.102.0.31 dc2-p2-leaf4-eth2
+        10.102.255.21 dc2-p3-leaf1 dc2-p3-leaf1-lo
+        10.102.0.33 dc2-p3-leaf1-eth1
+        10.102.0.41 dc2-p3-leaf1-eth2
+        10.102.255.22 dc2-p3-leaf2 dc2-p3-leaf2-lo
+        10.102.0.35 dc2-p3-leaf2-eth1
+        10.102.0.43 dc2-p3-leaf2-eth2
+        10.102.255.23 dc2-p3-leaf3 dc2-p3-leaf3-lo
+        10.102.0.37 dc2-p3-leaf3-eth1
+        10.102.0.45 dc2-p3-leaf3-eth2
+        10.102.255.24 dc2-p3-leaf4 dc2-p3-leaf4-lo
+        10.102.0.39 dc2-p3-leaf4-eth1
+        10.102.0.47 dc2-p3-leaf4-eth2
+        10.102.255.25 dc2-p4-leaf1 dc2-p4-leaf1-lo
+        10.102.0.49 dc2-p4-leaf1-eth1
+        10.102.0.57 dc2-p4-leaf1-eth2
+        10.102.255.26 dc2-p4-leaf2 dc2-p4-leaf2-lo
+        10.102.0.51 dc2-p4-leaf2-eth1
+        10.102.0.59 dc2-p4-leaf2-eth2
+        10.102.255.27 dc2-p4-leaf3 dc2-p4-leaf3-lo
+        10.102.0.53 dc2-p4-leaf3-eth1
+        10.102.0.61 dc2-p4-leaf3-eth2
+        10.102.255.28 dc2-p4-leaf4 dc2-p4-leaf4-lo
+        10.102.0.55 dc2-p4-leaf4-eth1
+        10.102.0.63 dc2-p4-leaf4-eth2
+        10.103.255.1 dc3-border1 dc3-border1-lo
+        10.103.0.97 dc3-border1-eth1
+        10.103.0.101 dc3-border1-eth2
+        100.64.2.4 dc3-border1-eth3
+        10.103.255.2 dc3-border2 dc3-border2-lo
+        10.103.0.99 dc3-border2-eth1
+        10.103.0.103 dc3-border2-eth2
+        100.66.2.2 dc3-border2-eth3
+        10.103.255.3 dc3-core1 dc3-core1-lo
+        10.103.0.80 dc3-core1-eth1
+        10.103.0.82 dc3-core1-eth2
+        10.103.0.84 dc3-core1-eth3
+        10.103.0.86 dc3-core1-eth4
+        10.103.0.96 dc3-core1-eth5
+        10.103.0.98 dc3-core1-eth6
+        10.103.255.4 dc3-core2 dc3-core2-lo
+        10.103.0.88 dc3-core2-eth1
+        10.103.0.90 dc3-core2-eth2
+        10.103.0.92 dc3-core2-eth3
+        10.103.0.94 dc3-core2-eth4
+        10.103.0.100 dc3-core2-eth5
+        10.103.0.102 dc3-core2-eth6
+        10.103.255.5 dc3-ss11 dc3-ss11-lo
+        10.103.0.48 dc3-ss11-eth1
+        10.103.0.50 dc3-ss11-eth2
+        10.103.0.52 dc3-ss11-eth3
+        10.103.0.54 dc3-ss11-eth4
+        10.103.0.81 dc3-ss11-eth5
+        10.103.0.89 dc3-ss11-eth6
+        10.103.255.6 dc3-ss12 dc3-ss12-lo
+        10.103.0.56 dc3-ss12-eth1
+        10.103.0.58 dc3-ss12-eth2
+        10.103.0.60 dc3-ss12-eth3
+        10.103.0.62 dc3-ss12-eth4
+        10.103.0.83 dc3-ss12-eth5
+        10.103.0.91 dc3-ss12-eth6
+        10.103.255.7 dc3-ss21 dc3-ss21-lo
+        10.103.0.64 dc3-ss21-eth1
+        10.103.0.66 dc3-ss21-eth2
+        10.103.0.68 dc3-ss21-eth3
+        10.103.0.70 dc3-ss21-eth4
+        10.103.0.85 dc3-ss21-eth5
+        10.103.0.93 dc3-ss21-eth6
+        10.103.255.8 dc3-ss22 dc3-ss22-lo
+        10.103.0.72 dc3-ss22-eth1
+        10.103.0.74 dc3-ss22-eth2
+        10.103.0.76 dc3-ss22-eth3
+        10.103.0.78 dc3-ss22-eth4
+        10.103.0.87 dc3-ss22-eth5
+        10.103.0.95 dc3-ss22-eth6
+        10.103.255.9 dc3-p1-spine1 dc3-p1-spine1-lo
+        10.103.0.0 dc3-p1-spine1-eth1
+        10.103.0.2 dc3-p1-spine1-eth2
+        10.103.0.4 dc3-p1-spine1-eth3
+        10.103.0.49 dc3-p1-spine1-eth4
+        10.103.0.57 dc3-p1-spine1-eth5
+        10.103.255.10 dc3-p1-spine2 dc3-p1-spine2-lo
+        10.103.0.6 dc3-p1-spine2-eth1
+        10.103.0.8 dc3-p1-spine2-eth2
+        10.103.0.10 dc3-p1-spine2-eth3
+        10.103.0.65 dc3-p1-spine2-eth4
+        10.103.0.73 dc3-p1-spine2-eth5
+        10.103.255.11 dc3-p2-spine1 dc3-p2-spine1-lo
+        10.103.0.12 dc3-p2-spine1-eth1
+        10.103.0.14 dc3-p2-spine1-eth2
+        10.103.0.16 dc3-p2-spine1-eth3
+        10.103.0.51 dc3-p2-spine1-eth4
+        10.103.0.59 dc3-p2-spine1-eth5
+        10.103.255.12 dc3-p2-spine2 dc3-p2-spine2-lo
+        10.103.0.18 dc3-p2-spine2-eth1
+        10.103.0.20 dc3-p2-spine2-eth2
+        10.103.0.22 dc3-p2-spine2-eth3
+        10.103.0.67 dc3-p2-spine2-eth4
+        10.103.0.75 dc3-p2-spine2-eth5
+        10.103.255.13 dc3-p3-spine1 dc3-p3-spine1-lo
+        10.103.0.24 dc3-p3-spine1-eth1
+        10.103.0.26 dc3-p3-spine1-eth2
+        10.103.0.28 dc3-p3-spine1-eth3
+        10.103.0.53 dc3-p3-spine1-eth4
+        10.103.0.61 dc3-p3-spine1-eth5
+        10.103.255.14 dc3-p3-spine2 dc3-p3-spine2-lo
+        10.103.0.30 dc3-p3-spine2-eth1
+        10.103.0.32 dc3-p3-spine2-eth2
+        10.103.0.34 dc3-p3-spine2-eth3
+        10.103.0.69 dc3-p3-spine2-eth4
+        10.103.0.77 dc3-p3-spine2-eth5
+        10.103.255.15 dc3-p4-spine1 dc3-p4-spine1-lo
+        10.103.0.36 dc3-p4-spine1-eth1
+        10.103.0.38 dc3-p4-spine1-eth2
+        10.103.0.40 dc3-p4-spine1-eth3
+        10.103.0.55 dc3-p4-spine1-eth4
+        10.103.0.63 dc3-p4-spine1-eth5
+        10.103.255.16 dc3-p4-spine2 dc3-p4-spine2-lo
+        10.103.0.42 dc3-p4-spine2-eth1
+        10.103.0.44 dc3-p4-spine2-eth2
+        10.103.0.46 dc3-p4-spine2-eth3
+        10.103.0.71 dc3-p4-spine2-eth4
+        10.103.0.79 dc3-p4-spine2-eth5
+        10.103.255.17 dc3-p1-leaf1 dc3-p1-leaf1-lo
+        10.103.0.1 dc3-p1-leaf1-eth1
+        10.103.0.7 dc3-p1-leaf1-eth2
+        198.51.100.1 dc3-p1-leaf1-br10020
+        10.103.255.18 dc3-p1-leaf2 dc3-p1-leaf2-lo
+        10.103.0.3 dc3-p1-leaf2-eth1
+        10.103.0.9 dc3-p1-leaf2-eth2
+        10.3.10.1 dc3-p1-leaf2-br10010
+        10.103.255.19 dc3-p1-leaf3 dc3-p1-leaf3-lo
+        10.103.0.5 dc3-p1-leaf3-eth1
+        10.103.0.11 dc3-p1-leaf3-eth2
+        10.103.255.20 dc3-p2-leaf1 dc3-p2-leaf1-lo
+        10.103.0.13 dc3-p2-leaf1-eth1
+        10.103.0.19 dc3-p2-leaf1-eth2
+        10.3.10.1 dc3-p2-leaf1-br10010
+        10.103.255.21 dc3-p2-leaf2 dc3-p2-leaf2-lo
+        10.103.0.15 dc3-p2-leaf2-eth1
+        10.103.0.21 dc3-p2-leaf2-eth2
+        172.19.30.1 dc3-p2-leaf2-br10030
+        10.103.255.22 dc3-p2-leaf3 dc3-p2-leaf3-lo
+        10.103.0.17 dc3-p2-leaf3-eth1
+        10.103.0.23 dc3-p2-leaf3-eth2
+        10.103.255.23 dc3-p3-leaf1 dc3-p3-leaf1-lo
+        10.103.0.25 dc3-p3-leaf1-eth1
+        10.103.0.31 dc3-p3-leaf1-eth2
+        10.103.255.24 dc3-p3-leaf2 dc3-p3-leaf2-lo
+        10.103.0.27 dc3-p3-leaf2-eth1
+        10.103.0.33 dc3-p3-leaf2-eth2
+        10.103.255.25 dc3-p3-leaf3 dc3-p3-leaf3-lo
+        10.103.0.29 dc3-p3-leaf3-eth1
+        10.103.0.35 dc3-p3-leaf3-eth2
+        10.103.255.26 dc3-p4-leaf1 dc3-p4-leaf1-lo
+        10.103.0.37 dc3-p4-leaf1-eth1
+        10.103.0.43 dc3-p4-leaf1-eth2
+        10.103.255.27 dc3-p4-leaf2 dc3-p4-leaf2-lo
+        10.103.0.39 dc3-p4-leaf2-eth1
+        10.103.0.45 dc3-p4-leaf2-eth2
+        10.103.255.28 dc3-p4-leaf3 dc3-p4-leaf3-lo
+        10.103.0.41 dc3-p4-leaf3-eth1
+        10.103.0.47 dc3-p4-leaf3-eth2
+        198.51.100.80 dc1-web dc1-web-eth1
+        10.1.10.11 dc1-app dc1-app-eth1
+        10.1.10.12 dc1-db dc1-db-eth1
+        172.17.30.11 dc1-stg dc1-stg-eth1
+        10.2.10.11 dc2-app dc2-app-eth1
+        172.18.30.11 dc2-stg dc2-stg-eth1
+        198.51.100.80 dc2-web dc2-web-eth1
+        10.2.10.12 dc2-db dc2-db-eth1
+        198.51.100.80 dc3-web dc3-web-eth1
+        10.3.10.12 dc3-db dc3-db-eth1
+        10.3.10.11 dc3-app dc3-app-eth1
+        172.19.30.11 dc3-stg dc3-stg-eth1
+        203.0.113.11 user1 user1-eth1
+        203.0.113.12 user2 user2-eth1
+  groups:
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    ispb-r1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: ISP-B
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd staticd
+      binds:
+      - configs/ispb-r1.conf:/etc/pyite/start.conf:ro
+    ispb-r2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: ISP-B
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd staticd
+      binds:
+      - configs/ispb-r2.conf:/etc/pyite/start.conf:ro
+    ispb-r3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: ISP-B
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd staticd
+      binds:
+      - configs/ispb-r3.conf:/etc/pyite/start.conf:ro
+    ispa-pe1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: ISP-A PE
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd ldpd staticd
+      binds:
+      - configs/ispa-pe1.conf:/etc/pyite/start.conf:ro
+      - configs/ispa-pe1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    ispa-pe2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: ISP-A PE
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd ldpd staticd
+      binds:
+      - configs/ispa-pe2.conf:/etc/pyite/start.conf:ro
+      - configs/ispa-pe2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    ispa-pe3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: ISP-A PE
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd ldpd staticd
+      binds:
+      - configs/ispa-pe3.conf:/etc/pyite/start.conf:ro
+      - configs/ispa-pe3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    ispc-r1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: ISP-C
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd staticd
+      binds:
+      - configs/ispc-r1.conf:/etc/pyite/start.conf:ro
+    ispc-r2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: ISP-C
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd staticd
+      binds:
+      - configs/ispc-r2.conf:/etc/pyite/start.conf:ro
+    ispc-r3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: ISP-C
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd staticd
+      binds:
+      - configs/ispc-r3.conf:/etc/pyite/start.conf:ro
+    access:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Access router
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/access.conf:/etc/pyite/start.conf:ro
+      - configs/access-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc1-border1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Border · WAN gateway
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc1-border1.conf:/etc/pyite/start.conf:ro
+      - configs/dc1-border1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc1-border2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Border · Internet edge
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc1-border2.conf:/etc/pyite/start.conf:ro
+      - configs/dc1-border2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc1-spine1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc1-spine1.conf:/etc/pyite/start.conf:ro
+      - configs/dc1-spine1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc1-spine2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc1-spine2.conf:/etc/pyite/start.conf:ro
+      - configs/dc1-spine2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc1-leaf1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc1-leaf1.conf:/etc/pyite/start.conf:ro
+      - configs/dc1-leaf1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc1-leaf2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc1-leaf2.conf:/etc/pyite/start.conf:ro
+      - configs/dc1-leaf2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc1-leaf3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc1-leaf3.conf:/etc/pyite/start.conf:ro
+      - configs/dc1-leaf3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc1-leaf4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc1-leaf4.conf:/etc/pyite/start.conf:ro
+      - configs/dc1-leaf4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc1-leaf5:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc1-leaf5.conf:/etc/pyite/start.conf:ro
+      - configs/dc1-leaf5-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc1-leaf6:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc1-leaf6.conf:/etc/pyite/start.conf:ro
+      - configs/dc1-leaf6-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc1-leaf7:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc1-leaf7.conf:/etc/pyite/start.conf:ro
+      - configs/dc1-leaf7-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc1-leaf8:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc1-leaf8.conf:/etc/pyite/start.conf:ro
+      - configs/dc1-leaf8-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-border1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Border · WAN gateway
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-border1.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-border1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-border2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Border · Internet edge
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-border2.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-border2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-ss1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Super-spine
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-ss1.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-ss1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-ss2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Super-spine
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-ss2.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-ss2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-p1-spine1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-p1-spine1.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-p1-spine1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-p1-spine2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-p1-spine2.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-p1-spine2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-p2-spine1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 2
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-p2-spine1.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-p2-spine1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-p2-spine2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 2
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-p2-spine2.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-p2-spine2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-p3-spine1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 3
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-p3-spine1.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-p3-spine1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-p3-spine2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 3
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-p3-spine2.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-p3-spine2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-p4-spine1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 4
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-p4-spine1.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-p4-spine1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-p4-spine2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 4
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-p4-spine2.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-p4-spine2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-p1-leaf1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-p1-leaf1.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-p1-leaf1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-p1-leaf2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-p1-leaf2.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-p1-leaf2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-p1-leaf3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-p1-leaf3.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-p1-leaf3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-p1-leaf4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-p1-leaf4.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-p1-leaf4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-p2-leaf1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-p2-leaf1.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-p2-leaf1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-p2-leaf2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-p2-leaf2.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-p2-leaf2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-p2-leaf3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-p2-leaf3.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-p2-leaf3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-p2-leaf4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-p2-leaf4.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-p2-leaf4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-p3-leaf1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-p3-leaf1.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-p3-leaf1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-p3-leaf2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-p3-leaf2.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-p3-leaf2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-p3-leaf3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-p3-leaf3.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-p3-leaf3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-p3-leaf4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-p3-leaf4.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-p3-leaf4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-p4-leaf1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-p4-leaf1.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-p4-leaf1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-p4-leaf2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-p4-leaf2.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-p4-leaf2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-p4-leaf3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-p4-leaf3.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-p4-leaf3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc2-p4-leaf4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc2-p4-leaf4.conf:/etc/pyite/start.conf:ro
+      - configs/dc2-p4-leaf4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-border1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Border · WAN gateway
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-border1.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-border1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-border2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Border · Internet edge
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-border2.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-border2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-core1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Core
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-core1.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-core1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-core2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Core
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-core2.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-core2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-ss11:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Super-spine · plane 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-ss11.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-ss11-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-ss12:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Super-spine · plane 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-ss12.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-ss12-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-ss21:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Super-spine · plane 2
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-ss21.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-ss21-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-ss22:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Super-spine · plane 2
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-ss22.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-ss22-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-p1-spine1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 1, plane 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-p1-spine1.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-p1-spine1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-p1-spine2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 1, plane 2
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-p1-spine2.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-p1-spine2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-p2-spine1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 2, plane 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-p2-spine1.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-p2-spine1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-p2-spine2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 2, plane 2
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-p2-spine2.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-p2-spine2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-p3-spine1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 3, plane 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-p3-spine1.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-p3-spine1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-p3-spine2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 3, plane 2
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-p3-spine2.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-p3-spine2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-p4-spine1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 4, plane 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-p4-spine1.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-p4-spine1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-p4-spine2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 4, plane 2
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-p4-spine2.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-p4-spine2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-p1-leaf1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-p1-leaf1.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-p1-leaf1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-p1-leaf2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-p1-leaf2.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-p1-leaf2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-p1-leaf3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-p1-leaf3.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-p1-leaf3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-p2-leaf1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-p2-leaf1.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-p2-leaf1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-p2-leaf2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-p2-leaf2.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-p2-leaf2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-p2-leaf3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-p2-leaf3.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-p2-leaf3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-p3-leaf1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-p3-leaf1.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-p3-leaf1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-p3-leaf2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-p3-leaf2.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-p3-leaf2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-p3-leaf3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-p3-leaf3.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-p3-leaf3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-p4-leaf1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-p4-leaf1.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-p4-leaf1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-p4-leaf2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-p4-leaf2.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-p4-leaf2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc3-p4-leaf3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf · VTEP
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/dc3-p4-leaf3.conf:/etc/pyite/start.conf:ro
+      - configs/dc3-p4-leaf3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dc1-web:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Web · anycast VIP
+      binds:
+      - configs/dc1-web.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    dc1-app:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Shop app · writes
+      binds:
+      - configs/dc1-app.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    dc1-db:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: PostgreSQL primary
+      binds:
+      - configs/dc1-db.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    dc1-stg:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Staging server
+      binds:
+      - configs/dc1-stg.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    dc2-app:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Shop app · reads replica
+      binds:
+      - configs/dc2-app.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    dc2-stg:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Staging server
+      binds:
+      - configs/dc2-stg.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    dc2-web:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Web · anycast VIP
+      binds:
+      - configs/dc2-web.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    dc2-db:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: PostgreSQL standby
+      binds:
+      - configs/dc2-db.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    dc3-web:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Web · anycast VIP
+      binds:
+      - configs/dc3-web.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    dc3-db:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: PostgreSQL standby · reports
+      binds:
+      - configs/dc3-db.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    dc3-app:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Reporting · reads replica
+      binds:
+      - configs/dc3-app.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    dc3-stg:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Staging server
+      binds:
+      - configs/dc3-stg.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    user1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: User · browser
+      binds:
+      - configs/user1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    user2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: User · browser
+      binds:
+      - configs/user2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - ispb-r1:eth1
+    - ispb-r2:eth1
+  - endpoints:
+    - ispb-r1:eth2
+    - ispb-r3:eth1
+  - endpoints:
+    - ispb-r2:eth2
+    - ispb-r3:eth2
+  - endpoints:
+    - ispa-pe1:eth1
+    - ispa-pe2:eth1
+  - endpoints:
+    - ispa-pe1:eth2
+    - ispa-pe3:eth1
+  - endpoints:
+    - ispa-pe2:eth2
+    - ispa-pe3:eth2
+  - endpoints:
+    - ispc-r1:eth1
+    - ispc-r2:eth1
+  - endpoints:
+    - ispc-r1:eth2
+    - ispc-r3:eth1
+  - endpoints:
+    - ispc-r2:eth2
+    - ispc-r3:eth2
+  - endpoints:
+    - dc1-spine1:eth1
+    - dc1-leaf1:eth1
+  - endpoints:
+    - dc1-spine1:eth2
+    - dc1-leaf2:eth1
+  - endpoints:
+    - dc1-spine1:eth3
+    - dc1-leaf3:eth1
+  - endpoints:
+    - dc1-spine1:eth4
+    - dc1-leaf4:eth1
+  - endpoints:
+    - dc1-spine1:eth5
+    - dc1-leaf5:eth1
+  - endpoints:
+    - dc1-spine1:eth6
+    - dc1-leaf6:eth1
+  - endpoints:
+    - dc1-spine1:eth7
+    - dc1-leaf7:eth1
+  - endpoints:
+    - dc1-spine1:eth8
+    - dc1-leaf8:eth1
+  - endpoints:
+    - dc1-spine2:eth1
+    - dc1-leaf1:eth2
+  - endpoints:
+    - dc1-spine2:eth2
+    - dc1-leaf2:eth2
+  - endpoints:
+    - dc1-spine2:eth3
+    - dc1-leaf3:eth2
+  - endpoints:
+    - dc1-spine2:eth4
+    - dc1-leaf4:eth2
+  - endpoints:
+    - dc1-spine2:eth5
+    - dc1-leaf5:eth2
+  - endpoints:
+    - dc1-spine2:eth6
+    - dc1-leaf6:eth2
+  - endpoints:
+    - dc1-spine2:eth7
+    - dc1-leaf7:eth2
+  - endpoints:
+    - dc1-spine2:eth8
+    - dc1-leaf8:eth2
+  - endpoints:
+    - dc1-spine1:eth9
+    - dc1-border1:eth1
+  - endpoints:
+    - dc1-spine1:eth10
+    - dc1-border2:eth1
+  - endpoints:
+    - dc1-spine2:eth9
+    - dc1-border1:eth2
+  - endpoints:
+    - dc1-spine2:eth10
+    - dc1-border2:eth2
+  - endpoints:
+    - dc2-p1-spine1:eth1
+    - dc2-p1-leaf1:eth1
+  - endpoints:
+    - dc2-p1-spine1:eth2
+    - dc2-p1-leaf2:eth1
+  - endpoints:
+    - dc2-p1-spine1:eth3
+    - dc2-p1-leaf3:eth1
+  - endpoints:
+    - dc2-p1-spine1:eth4
+    - dc2-p1-leaf4:eth1
+  - endpoints:
+    - dc2-p1-spine2:eth1
+    - dc2-p1-leaf1:eth2
+  - endpoints:
+    - dc2-p1-spine2:eth2
+    - dc2-p1-leaf2:eth2
+  - endpoints:
+    - dc2-p1-spine2:eth3
+    - dc2-p1-leaf3:eth2
+  - endpoints:
+    - dc2-p1-spine2:eth4
+    - dc2-p1-leaf4:eth2
+  - endpoints:
+    - dc2-p2-spine1:eth1
+    - dc2-p2-leaf1:eth1
+  - endpoints:
+    - dc2-p2-spine1:eth2
+    - dc2-p2-leaf2:eth1
+  - endpoints:
+    - dc2-p2-spine1:eth3
+    - dc2-p2-leaf3:eth1
+  - endpoints:
+    - dc2-p2-spine1:eth4
+    - dc2-p2-leaf4:eth1
+  - endpoints:
+    - dc2-p2-spine2:eth1
+    - dc2-p2-leaf1:eth2
+  - endpoints:
+    - dc2-p2-spine2:eth2
+    - dc2-p2-leaf2:eth2
+  - endpoints:
+    - dc2-p2-spine2:eth3
+    - dc2-p2-leaf3:eth2
+  - endpoints:
+    - dc2-p2-spine2:eth4
+    - dc2-p2-leaf4:eth2
+  - endpoints:
+    - dc2-p3-spine1:eth1
+    - dc2-p3-leaf1:eth1
+  - endpoints:
+    - dc2-p3-spine1:eth2
+    - dc2-p3-leaf2:eth1
+  - endpoints:
+    - dc2-p3-spine1:eth3
+    - dc2-p3-leaf3:eth1
+  - endpoints:
+    - dc2-p3-spine1:eth4
+    - dc2-p3-leaf4:eth1
+  - endpoints:
+    - dc2-p3-spine2:eth1
+    - dc2-p3-leaf1:eth2
+  - endpoints:
+    - dc2-p3-spine2:eth2
+    - dc2-p3-leaf2:eth2
+  - endpoints:
+    - dc2-p3-spine2:eth3
+    - dc2-p3-leaf3:eth2
+  - endpoints:
+    - dc2-p3-spine2:eth4
+    - dc2-p3-leaf4:eth2
+  - endpoints:
+    - dc2-p4-spine1:eth1
+    - dc2-p4-leaf1:eth1
+  - endpoints:
+    - dc2-p4-spine1:eth2
+    - dc2-p4-leaf2:eth1
+  - endpoints:
+    - dc2-p4-spine1:eth3
+    - dc2-p4-leaf3:eth1
+  - endpoints:
+    - dc2-p4-spine1:eth4
+    - dc2-p4-leaf4:eth1
+  - endpoints:
+    - dc2-p4-spine2:eth1
+    - dc2-p4-leaf1:eth2
+  - endpoints:
+    - dc2-p4-spine2:eth2
+    - dc2-p4-leaf2:eth2
+  - endpoints:
+    - dc2-p4-spine2:eth3
+    - dc2-p4-leaf3:eth2
+  - endpoints:
+    - dc2-p4-spine2:eth4
+    - dc2-p4-leaf4:eth2
+  - endpoints:
+    - dc2-ss1:eth1
+    - dc2-p1-spine1:eth5
+  - endpoints:
+    - dc2-ss1:eth2
+    - dc2-p1-spine2:eth5
+  - endpoints:
+    - dc2-ss1:eth3
+    - dc2-p2-spine1:eth5
+  - endpoints:
+    - dc2-ss1:eth4
+    - dc2-p2-spine2:eth5
+  - endpoints:
+    - dc2-ss1:eth5
+    - dc2-p3-spine1:eth5
+  - endpoints:
+    - dc2-ss1:eth6
+    - dc2-p3-spine2:eth5
+  - endpoints:
+    - dc2-ss1:eth7
+    - dc2-p4-spine1:eth5
+  - endpoints:
+    - dc2-ss1:eth8
+    - dc2-p4-spine2:eth5
+  - endpoints:
+    - dc2-ss2:eth1
+    - dc2-p1-spine1:eth6
+  - endpoints:
+    - dc2-ss2:eth2
+    - dc2-p1-spine2:eth6
+  - endpoints:
+    - dc2-ss2:eth3
+    - dc2-p2-spine1:eth6
+  - endpoints:
+    - dc2-ss2:eth4
+    - dc2-p2-spine2:eth6
+  - endpoints:
+    - dc2-ss2:eth5
+    - dc2-p3-spine1:eth6
+  - endpoints:
+    - dc2-ss2:eth6
+    - dc2-p3-spine2:eth6
+  - endpoints:
+    - dc2-ss2:eth7
+    - dc2-p4-spine1:eth6
+  - endpoints:
+    - dc2-ss2:eth8
+    - dc2-p4-spine2:eth6
+  - endpoints:
+    - dc2-ss1:eth9
+    - dc2-border1:eth1
+  - endpoints:
+    - dc2-ss1:eth10
+    - dc2-border2:eth1
+  - endpoints:
+    - dc2-ss2:eth9
+    - dc2-border1:eth2
+  - endpoints:
+    - dc2-ss2:eth10
+    - dc2-border2:eth2
+  - endpoints:
+    - dc3-p1-spine1:eth1
+    - dc3-p1-leaf1:eth1
+  - endpoints:
+    - dc3-p1-spine1:eth2
+    - dc3-p1-leaf2:eth1
+  - endpoints:
+    - dc3-p1-spine1:eth3
+    - dc3-p1-leaf3:eth1
+  - endpoints:
+    - dc3-p1-spine2:eth1
+    - dc3-p1-leaf1:eth2
+  - endpoints:
+    - dc3-p1-spine2:eth2
+    - dc3-p1-leaf2:eth2
+  - endpoints:
+    - dc3-p1-spine2:eth3
+    - dc3-p1-leaf3:eth2
+  - endpoints:
+    - dc3-p2-spine1:eth1
+    - dc3-p2-leaf1:eth1
+  - endpoints:
+    - dc3-p2-spine1:eth2
+    - dc3-p2-leaf2:eth1
+  - endpoints:
+    - dc3-p2-spine1:eth3
+    - dc3-p2-leaf3:eth1
+  - endpoints:
+    - dc3-p2-spine2:eth1
+    - dc3-p2-leaf1:eth2
+  - endpoints:
+    - dc3-p2-spine2:eth2
+    - dc3-p2-leaf2:eth2
+  - endpoints:
+    - dc3-p2-spine2:eth3
+    - dc3-p2-leaf3:eth2
+  - endpoints:
+    - dc3-p3-spine1:eth1
+    - dc3-p3-leaf1:eth1
+  - endpoints:
+    - dc3-p3-spine1:eth2
+    - dc3-p3-leaf2:eth1
+  - endpoints:
+    - dc3-p3-spine1:eth3
+    - dc3-p3-leaf3:eth1
+  - endpoints:
+    - dc3-p3-spine2:eth1
+    - dc3-p3-leaf1:eth2
+  - endpoints:
+    - dc3-p3-spine2:eth2
+    - dc3-p3-leaf2:eth2
+  - endpoints:
+    - dc3-p3-spine2:eth3
+    - dc3-p3-leaf3:eth2
+  - endpoints:
+    - dc3-p4-spine1:eth1
+    - dc3-p4-leaf1:eth1
+  - endpoints:
+    - dc3-p4-spine1:eth2
+    - dc3-p4-leaf2:eth1
+  - endpoints:
+    - dc3-p4-spine1:eth3
+    - dc3-p4-leaf3:eth1
+  - endpoints:
+    - dc3-p4-spine2:eth1
+    - dc3-p4-leaf1:eth2
+  - endpoints:
+    - dc3-p4-spine2:eth2
+    - dc3-p4-leaf2:eth2
+  - endpoints:
+    - dc3-p4-spine2:eth3
+    - dc3-p4-leaf3:eth2
+  - endpoints:
+    - dc3-ss11:eth1
+    - dc3-p1-spine1:eth4
+  - endpoints:
+    - dc3-ss11:eth2
+    - dc3-p2-spine1:eth4
+  - endpoints:
+    - dc3-ss11:eth3
+    - dc3-p3-spine1:eth4
+  - endpoints:
+    - dc3-ss11:eth4
+    - dc3-p4-spine1:eth4
+  - endpoints:
+    - dc3-ss12:eth1
+    - dc3-p1-spine1:eth5
+  - endpoints:
+    - dc3-ss12:eth2
+    - dc3-p2-spine1:eth5
+  - endpoints:
+    - dc3-ss12:eth3
+    - dc3-p3-spine1:eth5
+  - endpoints:
+    - dc3-ss12:eth4
+    - dc3-p4-spine1:eth5
+  - endpoints:
+    - dc3-ss21:eth1
+    - dc3-p1-spine2:eth4
+  - endpoints:
+    - dc3-ss21:eth2
+    - dc3-p2-spine2:eth4
+  - endpoints:
+    - dc3-ss21:eth3
+    - dc3-p3-spine2:eth4
+  - endpoints:
+    - dc3-ss21:eth4
+    - dc3-p4-spine2:eth4
+  - endpoints:
+    - dc3-ss22:eth1
+    - dc3-p1-spine2:eth5
+  - endpoints:
+    - dc3-ss22:eth2
+    - dc3-p2-spine2:eth5
+  - endpoints:
+    - dc3-ss22:eth3
+    - dc3-p3-spine2:eth5
+  - endpoints:
+    - dc3-ss22:eth4
+    - dc3-p4-spine2:eth5
+  - endpoints:
+    - dc3-core1:eth1
+    - dc3-ss11:eth5
+  - endpoints:
+    - dc3-core1:eth2
+    - dc3-ss12:eth5
+  - endpoints:
+    - dc3-core1:eth3
+    - dc3-ss21:eth5
+  - endpoints:
+    - dc3-core1:eth4
+    - dc3-ss22:eth5
+  - endpoints:
+    - dc3-core2:eth1
+    - dc3-ss11:eth6
+  - endpoints:
+    - dc3-core2:eth2
+    - dc3-ss12:eth6
+  - endpoints:
+    - dc3-core2:eth3
+    - dc3-ss21:eth6
+  - endpoints:
+    - dc3-core2:eth4
+    - dc3-ss22:eth6
+  - endpoints:
+    - dc3-core1:eth5
+    - dc3-border1:eth1
+  - endpoints:
+    - dc3-core1:eth6
+    - dc3-border2:eth1
+  - endpoints:
+    - dc3-core2:eth5
+    - dc3-border1:eth2
+  - endpoints:
+    - dc3-core2:eth6
+    - dc3-border2:eth2
+  - endpoints:
+    - dc1-border1:eth3
+    - ispa-pe1:eth3
+  - endpoints:
+    - dc2-border1:eth3
+    - ispa-pe2:eth3
+  - endpoints:
+    - dc3-border1:eth3
+    - ispa-pe3:eth3
+  - endpoints:
+    - dc1-border2:eth3
+    - ispb-r1:eth3
+  - endpoints:
+    - dc2-border2:eth3
+    - ispc-r1:eth3
+  - endpoints:
+    - dc3-border2:eth3
+    - ispc-r2:eth3
+  - endpoints:
+    - access:eth1
+    - ispb-r2:eth3
+  - endpoints:
+    - ispb-r3:eth3
+    - ispc-r3:eth3
+  - endpoints:
+    - dc1-leaf1:eth3
+    - dc1-web:eth1
+  - endpoints:
+    - dc1-leaf2:eth3
+    - dc1-app:eth1
+  - endpoints:
+    - dc1-leaf3:eth3
+    - dc1-db:eth1
+  - endpoints:
+    - dc1-leaf4:eth3
+    - dc1-stg:eth1
+  - endpoints:
+    - dc2-p1-leaf1:eth3
+    - dc2-app:eth1
+  - endpoints:
+    - dc2-p1-leaf2:eth3
+    - dc2-stg:eth1
+  - endpoints:
+    - dc2-p2-leaf1:eth3
+    - dc2-web:eth1
+  - endpoints:
+    - dc2-p2-leaf2:eth3
+    - dc2-db:eth1
+  - endpoints:
+    - dc3-p1-leaf1:eth3
+    - dc3-web:eth1
+  - endpoints:
+    - dc3-p1-leaf2:eth3
+    - dc3-db:eth1
+  - endpoints:
+    - dc3-p2-leaf1:eth3
+    - dc3-app:eth1
+  - endpoints:
+    - dc3-p2-leaf2:eth3
+    - dc3-stg:eth1
+  - endpoints:
+    - access:eth2
+    - user1:eth1
+  - endpoints:
+    - access:eth3
+    - user2:eth1

@@ -1,0 +1,15 @@
+title: "Programming a uDT6 decapsulation micro-SID on r5"
+aliases: [srv6-04-usid-02-udt6-decap]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Configure a static /64 uDT6 decapsulation micro-SID on r5 so longest-prefix match overrides its /48 uN shift route and delivers to h2.
+objectives:
+  - Explain why the egress router needs a /64 uDT6 route to override its /48 uN shift-and-forward route via longest-prefix match
+  - Configure a static uDT6 micro-SID in FRR 10.4 and verify its End.DT6 seg6local entry in Linux
+
+checks:
+  - name: "Task 1: r5 installs static uDT6 decapsulation SID fc00:0:5:fe06::/64"
+    node: r5
+    cmd: show segment-routing srv6 sid json
+    jq: '[.[] | select(.behavior=="uDT6" and .locator=="MAIN")] | length'
+    equals: 1
+    hint: "Configure `sid fc00:0:5:fe06::/64 locator MAIN behavior uDT6 vrf default` under `segment-routing srv6 static-sids` on r5 (0xFE00–0xFFFF is the explicit static uSID block)."

@@ -1,0 +1,12 @@
+type: reading
+title: "Source address validation and DDoS mitigation"
+level: advanced
+duration: 25
+tags: [security, spoofing, bcp38, urpf, ddos, rtbh, blackhole, flowspec, acl]
+summary: How IP source address spoofing fuels reflection and amplification attacks, how BCP 38 and the uRPF modes stop spoofing without breaking multihoming, and how RTBH and BGP FlowSpec drop volumetric DDoS floods upstream.
+objectives:
+  - Explain how IP source address spoofing enables reflection and amplification attacks
+  - Compare static BCP 38 ingress ACLs with strict, loose, feasible-path and enhanced feasible-path uRPF
+  - Explain why strict uRPF drops legitimate traffic from multihomed customers
+  - Walk through destination-based RTBH with the BLACKHOLE community (65535:666) and NO_EXPORT
+  - Explain how source-based RTBH combines a blackhole route with loose uRPF, and what BGP FlowSpec adds

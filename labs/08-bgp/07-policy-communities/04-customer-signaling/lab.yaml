@@ -1,0 +1,30 @@
+title: Customer signaling with NO_EXPORT and Large Communities
+aliases: [bgp-policy-communities-04-customer-signaling]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Honor customer-signaled prefix suppression using well-known RFC 1997 NO_EXPORT and RFC 8092 Large Communities across FRR and SR Linux.
+objectives:
+  - Suppress eBGP propagation with well-known RFC 1997 NO_EXPORT
+  - Implement selective per-upstream suppression using RFC 8092 Large Communities
+
+checks:
+  - name: "Task 1: 198.51.101.0/24 carries no-export on isp and is suppressed from peer and transit"
+    node: isp
+    cmd: show network-instance default protocols bgp routes ipv4 prefix 198.51.101.0/24 detail
+    contains: "no-export"
+    not_contains: "was advertised to"
+    hint: Check `show network-instance default protocols bgp routes ipv4 prefix 198.51.101.0/24 detail` on isp; cust must attach `set community no-export additive`.
+
+  - name: "Task 1: 198.51.100.0/24 carries Large Community 65001:1:65300, reaches peer, and is withheld from transit"
+    node: transit
+    cmd: show bgp ipv4 unicast
+    not_contains: "198.51.100.0/24"
+    hint: Check `show bgp ipv4 unicast` on transit and `show network-instance default protocols bgp routes ipv4 prefix 198.51.100.0/24 detail` on isp.
+
+  - name: "Task 1: peer still receives 198.51.100.0/24 despite the transit-only Large Community"
+
+    baseline: true   # a guard: passes from the start, must still pass after the task
+    node: peer
+    cmd: show bgp ipv4 unicast 198.51.100.0/24 json
+    jq: '.paths[0].valid // false'
+    equals: "true"
+    hint: Check `show bgp ipv4 unicast 198.51.100.0/24` on peer; only export-to-transit should reject 65001:1:65300.

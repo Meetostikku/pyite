@@ -1,0 +1,151 @@
+# Kubernetes networking: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: platform-kubernetes
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        10.255.0.1 spine1 spine1-lo
+        10.0.1.1 spine1-eth1
+        10.0.2.1 spine1-eth2
+        10.255.0.11 leaf1 leaf1-lo
+        10.0.1.0 leaf1-eth1
+        192.168.1.1 leaf1-br0
+        10.255.0.12 leaf2 leaf2-lo
+        10.0.2.0 leaf2-eth1
+        192.168.2.1 leaf2-eth2
+        192.168.20.1 leaf2-eth3
+        192.168.1.10 cp cp-eth1
+        192.168.1.11 w1 w1-eth1
+        192.168.2.12 w2 w2-eth1
+        192.168.20.100 client client-eth1
+  groups:
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    host-mgmt:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+        pyite-mgmt: default
+      exec:
+      - nf-links
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    spine1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: spine1 · AS65001
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/spine1.conf:/etc/pyite/start.conf:ro
+    leaf1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: leaf1 · rack 1 · AS65101
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/leaf1.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip link add br0 type bridge stp_state 0
+      - ip link set eth2 master br0
+      - ip link set eth3 master br0
+      - ip link set br0 up
+    leaf2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: leaf2 · rack 2 · AS65102
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/leaf2.conf:/etc/pyite/start.conf:ro
+    cp:
+      group: host-mgmt
+      image: pyite/kube:latest
+      labels:
+        graph-level: 1
+        pyite-label: cp · control plane
+      binds:
+      - configs/cp.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    w1:
+      group: host-mgmt
+      image: pyite/kube:latest
+      labels:
+        graph-level: 1
+        pyite-label: w1 · worker
+      binds:
+      - configs/w1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    w2:
+      group: host-mgmt
+      image: pyite/kube:latest
+      labels:
+        graph-level: 1
+        pyite-label: w2 · worker
+      binds:
+      - configs/w2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    client:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: client · outside the cluster
+      binds:
+      - configs/client.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - leaf1:eth1
+    - spine1:eth1
+  - endpoints:
+    - leaf2:eth1
+    - spine1:eth2
+  - endpoints:
+    - leaf1:eth2
+    - cp:eth1
+  - endpoints:
+    - leaf1:eth3
+    - w1:eth1
+  - endpoints:
+    - leaf2:eth2
+    - w2:eth1
+  - endpoints:
+    - leaf2:eth3
+    - client:eth1

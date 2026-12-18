@@ -1,0 +1,575 @@
+# PYITE capture presets: one entry per protocol a lesson teaches (ROADMAP "A capture filter for every
+# protocol we teach", WORKBOOK_ICD §6.2).
+#
+# The Capture panel shows the open lab's own protocols as one-click chips and the rest under "More ▾",
+# grouped as `groups:` lists them. A workbook names a preset in prose (**VRRP** preset) and a Live card
+# names one as `filter: VRRP`, so each filter is written down only here.
+#
+#   name:     the chip text, and what workbooks and Live cards call the preset (unique)
+#   group:    one of `groups:`
+#   filter:   the BPF filter (tcpdump syntax). CI compiles every one with `tcpdump -d`.
+#   decode:   the tshark protocols the Capture panel decodes in full for it (tshark -O), optional
+#   explain:  one line for the tooltip: what the filter catches
+#   glossary: the glossary.yaml term the preset is for (optional)
+#   aliases:  other glossary terms or names this preset also covers (EVPN rides in BGP)
+#   tags:     extra lab.yaml tags that make this one of the lab's own protocols; the name, aliases
+#             and glossary term (lower case) already count
+#   quiet:    true: only a lab.yaml tag or a workbook naming the preset makes it the lab's own, not
+#             mentions in the text (every lab says IP and TCP)
+#   source:   where each number comes from: the IANA registry or the RFC/standard. Never from memory.
+#
+# IANA registries: protocol numbers https://www.iana.org/assignments/protocol-numbers,
+# ports https://www.iana.org/assignments/service-names-port-numbers,
+# EtherTypes https://www.iana.org/assignments/ieee-802-numbers.
+#
+# `no_preset:` lists glossary protocols that get no preset of their own, with the reason, so
+# `labctl validate` does not warn about them.
+
+groups: [L2, IP, Routing, Multicast, IP services, Labels and overlays, Internet edge, QoS, AI networking,
+  Automation, Voice, Security, Everything]
+
+presets:
+# ---------------------------------------------------------------- L2
+- name: ARP
+  group: L2
+  filter: arp
+  decode: arp
+  explain: 'Address Resolution Protocol: "who has this IP?" and the MAC that answers (EtherType 0x0806).'
+  glossary: ARP
+  aliases: [RARP]
+  source: 'IANA EtherType 0x0806 (ARP), RFC 826'
+- name: 802.1Q
+  group: L2
+  filter: vlan
+  explain: 'Frames with a VLAN tag (TPID 0x8100); add "and icmp" or "and arp" to see what the tag carries.'
+  glossary: VLAN
+  aliases: [TPID]
+  tags: [vlan, trunk, native-vlan, qinq]
+  source: 'IANA EtherType 0x8100 (Customer VLAN Tag, IEEE 802.1Q)'
+- name: STP
+  group: L2
+  filter: stp
+  decode: stp
+  explain: 'Spanning tree BPDUs (STP, RSTP, MSTP), sent to the LLC address 0x42.'
+  glossary: STP
+  aliases: [RSTP, MSTP, BPDU]
+  tags: [spanning-tree]
+  source: 'IEEE 802.1D/802.1Q: BPDUs use LLC DSAP/SSAP 0x42'
+- name: LACP
+  group: L2
+  filter: ether proto 0x8809
+  decode: lacp
+  explain: 'Slow Protocols frames (EtherType 0x8809): LACP, which bundles links, and its Marker frames.'
+  glossary: LACP
+  aliases: [LACPDU]
+  tags: [lag, 802.1ax, 802.3ad]
+  source: 'IANA EtherType 0x8809 (Slow Protocols, IEEE 802.3); LACP is subtype 1'
+- name: LLDP
+  group: L2
+  filter: ether proto 0x88cc
+  decode: lldp
+  explain: 'Link Layer Discovery Protocol: each device announces its name and port to its neighbour.'
+  glossary: LLDP
+  aliases: [LLDPDU]
+  tags: [802.1ab]
+  source: 'IANA EtherType 0x88CC (IEEE 802.1AB LLDP)'
+- name: EAPOL
+  group: L2
+  filter: ether proto 0x888e
+  decode: eapol
+  explain: '802.1X port authentication: EAP carried over the LAN (EtherType 0x888E).'
+  glossary: EAPOL
+  aliases: [EAP]
+  tags: [802.1x, nac]
+  source: 'IANA EtherType 0x888E (IEEE 802.1X EAP over LAN)'
+- name: PPPoE
+  group: L2
+  filter: pppoed or pppoes
+  decode: pppoed,pppoes
+  explain: 'PPP over Ethernet: discovery (EtherType 0x8863) and session (0x8864) frames.'
+  glossary: PPPoE
+  source: 'IANA EtherTypes 0x8863/0x8864, RFC 2516'
+# ---------------------------------------------------------------- IP
+- name: IPv4
+  group: IP
+  quiet: true
+  filter: ip
+  explain: 'Every IPv4 packet (EtherType 0x0800).'
+  glossary: IP
+  tags: [ipv4]
+  source: 'IANA EtherType 0x0800 (IPv4)'
+- name: IPv6
+  group: IP
+  quiet: true
+  filter: ip6
+  explain: 'Every IPv6 packet (EtherType 0x86DD).'
+  tags: [ipv6]
+  source: 'IANA EtherType 0x86DD (IPv6)'
+- name: ICMP
+  group: IP
+  filter: icmp or icmp6
+  decode: icmp,icmpv6
+  explain: 'ICMP for IPv4 and IPv6: ping, unreachables, TTL exceeded (IP protocols 1 and 58).'
+  glossary: ICMP
+  aliases: [ICMPv6]
+  tags: [ping, traceroute, pmtud]
+  source: 'IANA protocol numbers 1 (ICMP) and 58 (IPv6-ICMP)'
+- name: ND
+  group: IP
+  filter: icmp6 and ip6[40] >= 133 and ip6[40] <= 137
+  decode: icmpv6
+  explain: 'IPv6 Neighbor Discovery: router and neighbor solicitations and advertisements, redirects (ICMPv6 types 133–137).'
+  glossary: ND
+  aliases: [NDP, SLAAC]
+  tags: [neighbor-discovery, ra]
+  source: 'RFC 4861 §4: ICMPv6 types 133-137'
+- name: DHCP
+  group: IP
+  filter: udp port 67 or udp port 68
+  decode: dhcp
+  explain: 'DHCP for IPv4: Discover, Offer, Request, Ack between client (port 68) and server or relay (port 67).'
+  glossary: DHCP
+  aliases: [BOOTP]
+  tags: [dhcp-relay]
+  source: 'IANA ports 67 (bootps), 68 (bootpc); RFC 2131'
+- name: DHCPv6
+  group: IP
+  filter: udp port 546 or udp port 547
+  decode: dhcpv6
+  explain: 'DHCP for IPv6: Solicit, Advertise, Request, Reply between client (port 546) and server or relay (port 547).'
+  source: 'IANA ports 546 (dhcpv6-client), 547 (dhcpv6-server); RFC 9915'
+- name: DNS
+  group: IP
+  filter: port 53
+  decode: dns
+  explain: 'DNS queries and answers, over UDP and TCP port 53.'
+  glossary: DNS
+  source: 'IANA port 53 (domain); RFC 1035'
+- name: TCP
+  group: IP
+  quiet: true
+  filter: tcp
+  explain: 'Every TCP segment. Add a port to narrow it: "tcp port 5201" is iperf3.'
+  glossary: TCP
+  tags: [congestion-control, iperf3]
+  source: 'IANA protocol number 6 (TCP)'
+- name: UDP
+  group: IP
+  quiet: true
+  filter: udp
+  explain: 'Every UDP datagram. Add a port to narrow it: "udp port 53".'
+  glossary: UDP
+  source: 'IANA protocol number 17 (UDP)'
+# ---------------------------------------------------------------- Routing
+- name: OSPF
+  group: Routing
+  filter: proto 89
+  decode: ospf
+  explain: 'OSPFv2 and OSPFv3 (IP protocol 89, over IPv4 and IPv6): Hello, DB Description, LS Request/Update/Ack.'
+  glossary: OSPF
+  aliases: [OSPFv2, OSPFv3, LSA]
+  source: 'IANA protocol number 89 (OSPFIGP); RFC 2328, RFC 5340'
+- name: IS-IS
+  group: Routing
+  filter: isis or ether proto 0x8870
+  decode: isis
+  explain: 'IS-IS hellos, LSPs, CSNPs and PSNPs, sent straight over Ethernet (LLC 0xFE, or 0x8870 jumbo frames).'
+  glossary: IS-IS
+  aliases: [IIH, LSP, CSNP, PSNP]
+  tags: [isis]
+  source: 'ISO/IEC 10589 (LLC SAP 0xFE); EtherType 0x8870 for jumbo LLC frames'
+- name: BGP
+  group: Routing
+  filter: tcp port 179
+  decode: bgp
+  explain: 'BGP sessions on TCP port 179: OPEN, UPDATE, KEEPALIVE, NOTIFICATION. EVPN, VPN and multicast routes ride in BGP too.'
+  glossary: BGP
+  aliases: [MP-BGP, MBGP, EVPN, iBGP, eBGP]
+  tags: [ebgp, ibgp, route-reflector, l3vpn, evpn]
+  source: 'IANA port 179 (bgp); RFC 4271 §8.2.1'
+- name: BFD
+  group: Routing
+  filter: udp port 3784 or udp port 3785 or udp port 4784
+  decode: bfd
+  explain: 'BFD control packets (UDP 3784, multihop 4784) and echo packets (3785).'
+  glossary: BFD
+  source: 'IANA ports 3784 (bfd-control), 3785 (bfd-echo), 4784 (bfd-multi-ctl); RFC 5881, RFC 5883'
+- name: VRRP
+  group: Routing
+  filter: proto 112
+  decode: vrrp
+  explain: 'VRRP advertisements from the active router (IP protocol 112, IPv4 and IPv6).'
+  glossary: VRRP
+  tags: [fhrp, first-hop-redundancy]
+  source: 'IANA protocol number 112 (VRRP); RFC 9568'
+- name: RIP
+  group: Routing
+  filter: udp port 520 or udp port 521
+  decode: rip,ripng
+  explain: 'RIP (UDP 520) and RIPng for IPv6 (UDP 521) route updates.'
+  glossary: RIP
+  aliases: [RIPng]
+  source: 'IANA ports 520 (router), 521 (ripng); RFC 2453, RFC 2080'
+# ---------------------------------------------------------------- Multicast
+- name: PIM
+  group: Multicast
+  filter: pim
+  decode: pim
+  explain: 'PIM Hello, Join/Prune, Register and Assert messages (IP protocol 103).'
+  glossary: PIM
+  aliases: [PIM-SM]
+  tags: [rp, bsr]
+  source: 'IANA protocol number 103 (PIM); RFC 7761'
+- name: IGMP
+  group: Multicast
+  filter: igmp
+  decode: igmp
+  explain: 'IGMP: hosts join and leave IPv4 multicast groups, routers query (IP protocol 2).'
+  glossary: IGMP
+  source: 'IANA protocol number 2 (IGMP); RFC 9776'
+- name: MLD
+  group: Multicast
+  filter: ip6[6] == 0 and ip6[40] == 58 and (ip6[48] == 130 or ip6[48] == 131 or ip6[48] == 132 or ip6[48] == 143)
+  decode: icmpv6
+  explain: 'MLD, IGMP for IPv6: ICMPv6 types 130, 131, 132 and 143 behind the hop-by-hop Router Alert header.'
+  glossary: MLD
+  source: 'RFC 2710 §3 (types 130-132, Router Alert), RFC 9777 (type 143); IANA ICMPv6 parameters'
+- name: MSDP
+  group: Multicast
+  filter: tcp port 639
+  decode: msdp
+  explain: 'MSDP sessions between RPs, which share active sources (TCP 639).'
+  glossary: MSDP
+  source: 'IANA port 639 (msdp); RFC 3618'
+- name: Multicast
+  group: Multicast
+  filter: ip multicast or ip6 multicast
+  explain: 'Every packet sent to a multicast group (IPv4 224.0.0.0/4, IPv6 ff00::/8), the data and the control.'
+  tags: [multicast, ssm, asm]
+  source: 'RFC 5771 (224.0.0.0/4), RFC 4291 §2.7 (ff00::/8)'
+# ---------------------------------------------------------------- IP services
+- name: NTP
+  group: IP services
+  filter: udp port 123
+  decode: ntp
+  explain: 'NTP time requests and replies (UDP 123).'
+  glossary: NTP
+  source: 'IANA port 123 (ntp); RFC 5905'
+- name: PTP
+  group: IP services
+  filter: udp port 319 or udp port 320 or ether proto 0x88f7
+  decode: ptp
+  explain: 'PTP: event messages (UDP 319), general messages (UDP 320), or straight over Ethernet (0x88F7).'
+  glossary: PTP
+  source: 'IANA ports 319 (ptp-event), 320 (ptp-general); IANA EtherType 0x88F7 (IEEE 1588)'
+- name: SSH
+  group: IP services
+  filter: tcp port 22
+  decode: ssh
+  explain: 'SSH sessions (TCP 22), also SCP and SFTP. The payload is encrypted: you see the handshake and the size.'
+  glossary: SSH
+  aliases: [SCP, SFTP]
+  source: 'IANA port 22 (ssh); RFC 4253'
+- name: SNMP
+  group: IP services
+  filter: udp port 161 or udp port 162
+  decode: snmp
+  explain: 'SNMP polls to the agent (UDP 161) and traps and informs to the manager (UDP 162).'
+  glossary: SNMP
+  aliases: [MIB, OID]
+  tags: [snmp-traps]
+  source: 'IANA ports 161 (snmp), 162 (snmptrap); RFC 3417'
+- name: Syslog
+  group: IP services
+  filter: udp port 514
+  decode: syslog
+  explain: 'Syslog messages sent to a collector (UDP 514).'
+  tags: [syslog, logging]
+  source: 'IANA port 514/udp (syslog); RFC 5426'
+- name: RADIUS
+  group: IP services
+  filter: udp port 1812 or udp port 1813
+  decode: radius
+  explain: 'RADIUS authentication (UDP 1812) and accounting (UDP 1813).'
+  glossary: RADIUS
+  aliases: [PAP, MS-CHAP]
+  tags: [aaa]
+  source: 'IANA ports 1812 (radius), 1813 (radius-acct); RFC 2865, RFC 2866'
+- name: TACACS+
+  group: IP services
+  filter: tcp port 49
+  decode: tacplus
+  explain: 'TACACS+ authentication, authorization and accounting (TCP 49).'
+  tags: [tacacs, aaa]
+  source: 'IANA port 49 (tacacs); RFC 8907'
+- name: TFTP
+  group: IP services
+  filter: udp port 69
+  decode: tftp
+  explain: 'TFTP read and write requests (UDP 69); the data then moves on other ports.'
+  glossary: TFTP
+  source: 'IANA port 69 (tftp); RFC 1350'
+- name: FTP
+  group: IP services
+  filter: tcp port 21 or tcp port 20
+  decode: ftp
+  explain: 'FTP control (TCP 21) and active-mode data (TCP 20).'
+  glossary: FTP
+  source: 'IANA ports 20 (ftp-data), 21 (ftp); RFC 959'
+- name: HTTP
+  group: IP services
+  filter: tcp port 80 or tcp port 443
+  decode: http,tls
+  explain: 'Web traffic: HTTP (TCP 80) and HTTPS, HTTP inside TLS (TCP 443).'
+  glossary: HTTP
+  aliases: [HTTPS, TLS, ALPN, RRDP]
+  source: 'IANA ports 80 (http), 443 (https)'
+- name: SMTP
+  group: IP services
+  filter: tcp port 25
+  decode: smtp
+  explain: 'Mail between servers (TCP 25).'
+  glossary: SMTP
+  source: 'IANA port 25 (smtp); RFC 5321'
+# ---------------------------------------------------------------- Labels and overlays
+- name: MPLS
+  group: Labels and overlays
+  filter: mpls
+  decode: mpls
+  explain: 'Labelled packets (EtherType 0x8847): the label stack, then what it carries.'
+  glossary: MPLS
+  tags: [sr-mpls, l3vpn, l2vpn]
+  source: 'IANA EtherType 0x8847 (MPLS)'
+- name: LDP
+  group: Labels and overlays
+  filter: tcp port 646 or udp port 646
+  decode: ldp
+  explain: 'LDP: Hellos find neighbours (UDP 646), the session swaps labels (TCP 646).'
+  glossary: LDP
+  source: 'IANA port 646 (ldp); RFC 5036'
+- name: RSVP-TE
+  group: Labels and overlays
+  filter: proto 46
+  decode: rsvp
+  explain: 'RSVP Path and Resv messages that set up traffic-engineered LSPs (IP protocol 46).'
+  glossary: RSVP-TE
+  aliases: [RSVP]
+  tags: [mpls-te, te]
+  source: 'IANA protocol number 46 (RSVP); RFC 3209'
+- name: SRv6
+  group: Labels and overlays
+  filter: ip6 proto 43
+  decode: ipv6.routing
+  explain: 'IPv6 packets with a Routing header (next header 43), which carries the SRv6 segment list (SRH).'
+  glossary: SRH
+  tags: [srv6, usid]
+  source: 'IANA protocol number 43 (IPv6-Route); RFC 8754'
+- name: VXLAN
+  group: Labels and overlays
+  filter: udp port 4789
+  decode: vxlan
+  explain: 'VXLAN: Ethernet frames wrapped in UDP 4789, with the VNI in the VXLAN header.'
+  glossary: VXLAN
+  aliases: [VNI, VTEP]
+  source: 'IANA port 4789 (vxlan); RFC 7348'
+- name: GRE
+  group: Labels and overlays
+  filter: proto 47
+  decode: gre
+  explain: 'GRE tunnels (IP protocol 47), also what DMVPN tunnels ride in.'
+  glossary: GRE
+  aliases: [DMVPN]
+  source: 'IANA protocol number 47 (GRE); RFC 2784'
+- name: IP-in-IP
+  group: Labels and overlays
+  filter: proto 4 or proto 41
+  explain: 'Plain IP tunnels: IPv4 inside IP (protocol 4) and IPv6 inside IP (protocol 41).'
+  tags: [tunnel, 6in4]
+  source: 'IANA protocol numbers 4 (IPv4 encapsulation), 41 (IPv6 encapsulation)'
+- name: NHRP
+  group: Labels and overlays
+  filter: proto 54
+  decode: nhrp
+  explain: 'NHRP registrations and resolutions (IP protocol 54), how DMVPN spokes find each other.'
+  glossary: NHRP
+  source: 'IANA protocol number 54 (NARP); RFC 2332'
+- name: PCEP
+  group: Labels and overlays
+  filter: tcp port 4189
+  decode: pcep
+  explain: 'PCEP sessions between a router and a path computation element (TCP 4189).'
+  glossary: PCEP
+  tags: [pce]
+  source: 'IANA port 4189 (pcep); RFC 5440'
+# ---------------------------------------------------------------- Internet edge
+- name: RPKI-RTR
+  group: Internet edge
+  filter: tcp port 323
+  decode: rpkirtr
+  explain: 'RPKI to Router: a validator sends routers its ROA list (TCP 323).'
+  glossary: RTR
+  aliases: [RPKI, ROA, ROV]
+  tags: [rpki-rtr]
+  source: 'IANA port 323 (rpki-rtr); RFC 8210'
+- name: BMP
+  group: Internet edge
+  filter: tcp port 11019
+  decode: bmp
+  explain: 'BGP Monitoring Protocol: a router streams its BGP tables to a collector. BMP has no IANA port; PYITE uses 11019.'
+  glossary: BMP
+  source: 'RFC 7854 §3.2 (port configured, none assigned); 11019 is the PYITE labs'' choice'
+# ---------------------------------------------------------------- QoS
+- name: DSCP EF
+  group: QoS
+  filter: (ip and ip[1] & 0xfc == 0xb8) or (ip6 and ip6[0:2] & 0x0fc0 == 0x0b80)
+  explain: 'Packets marked Expedited Forwarding, DSCP 46, usually voice.'
+  glossary: EF
+  aliases: [DSCP]
+  tags: [qos, dscp, diffserv, llq, priority-queue]
+  source: 'RFC 3246 (EF = DSCP 46, 101110); RFC 2474 §3 (DSCP is the top 6 bits of the TOS/Traffic Class byte)'
+- name: DSCP AF41
+  group: QoS
+  filter: (ip and ip[1] & 0xfc == 0x88) or (ip6 and ip6[0:2] & 0x0fc0 == 0x0880)
+  explain: 'Packets marked Assured Forwarding class 4, low drop, DSCP 34, often video.'
+  tags: [qos, dscp, diffserv]
+  source: 'RFC 2597 §6 (AF41 = DSCP 34, 100010); RFC 2474 §3'
+- name: DSCP CS6
+  group: QoS
+  filter: (ip and ip[1] & 0xfc == 0xc0) or (ip6 and ip6[0:2] & 0x0fc0 == 0x0c00)
+  explain: 'Packets marked Class Selector 6, DSCP 48, used for routing protocols.'
+  glossary: CS6
+  tags: [qos, dscp]
+  source: 'RFC 2474 §4.2.2 (CS6 = 110000, DSCP 48); RFC 4594 §3.2 (network control)'
+- name: ECN CE
+  group: QoS
+  filter: (ip and ip[1] & 0x03 == 0x03) or (ip6 and ip6[1] & 0x30 == 0x30)
+  explain: 'Packets a queue marked Congestion Experienced (ECN field 11), instead of dropping them.'
+  glossary: ECN
+  aliases: [CE]
+  tags: [ecn, red, wred, dctcp, aqm]
+  source: 'RFC 3168 §5 (ECN field is the low 2 bits of the TOS/Traffic Class byte, CE = 11)'
+# ---------------------------------------------------------------- AI networking
+- name: RoCEv2
+  group: AI networking
+  filter: udp port 4791
+  decode: infiniband
+  explain: 'RDMA over Converged Ethernet v2: GPU-to-GPU memory traffic in UDP 4791, and its CNP congestion notices.'
+  glossary: RoCE
+  aliases: [CNP]
+  tags: [rdma, roce, dcqcn, pfc]
+  source: 'IANA port 4791 (roce); InfiniBand Trade Association, RoCEv2 Annex A17'
+- name: PFC
+  group: AI networking
+  filter: ether proto 0x8808
+  decode: macc
+  explain: 'Priority Flow Control pause frames (MAC Control, EtherType 0x8808): a switch tells its neighbour to stop one priority.'
+  glossary: PFC
+  tags: [lossless]
+  source: 'IANA EtherType 0x8808; IEEE 802.3 Annex 31B MAC Control, which IEEE 802.1Qbb PFC frames use'
+# ---------------------------------------------------------------- Automation
+- name: gNMI
+  group: Automation
+  filter: tcp port 57400 or tcp port 9339
+  decode: tls,grpc
+  explain: 'gNMI over gRPC: Get, Set and Subscribe telemetry. IANA''s port is 9339; SR Linux listens on 57400.'
+  glossary: gNMI
+  aliases: [gRPC]
+  tags: [gnmi, telemetry, streaming-telemetry, gnmic]
+  source: 'IANA port 9339 (gnmi-gnoi); Nokia SR Linux default gNMI port 57400'
+- name: NETCONF
+  group: Automation
+  filter: tcp port 830
+  decode: ssh
+  explain: 'NETCONF over SSH (TCP 830): XML RPCs that read and change the configuration.'
+  glossary: NETCONF
+  aliases: [YANG]
+  source: 'IANA port 830 (netconf-ssh); RFC 6242'
+# ---------------------------------------------------------------- Voice
+- name: SIP
+  group: Voice
+  filter: port 5060 or port 5061
+  decode: sip,sdp
+  explain: 'SIP call signalling: REGISTER, INVITE, BYE (UDP or TCP 5060, TLS 5061). The SDP inside says where the media goes.'
+  glossary: SIP
+  aliases: [SDP]
+  tags: [voip, sip]
+  source: 'IANA ports 5060 (sip), 5061 (sips); RFC 3261 §18'
+- name: RTP
+  group: Voice
+  filter: udp and udp[8] & 0xc0 == 0x80
+  decode: rtp,rtcp
+  explain: 'RTP media, the voice itself, and RTCP: UDP packets whose first byte says RTP version 2. RTP has no fixed port, so this can catch other UDP too.'
+  glossary: RTP
+  aliases: [RTCP, SRTP]
+  tags: [codec, jitter, rtp]
+  source: 'RFC 3550 §5.1 (version field, top 2 bits = 2); ports are negotiated in SDP'
+- name: Voice
+  group: Voice
+  filter: port 5060 or port 5061 or (udp and udp[8] & 0xc0 == 0x80)
+  decode: ip,udp,sip,sdp,rtp
+  explain: 'A whole call: SIP signalling and the RTP media it sets up.'
+  tags: [voip, telephony]
+  source: 'the SIP and RTP presets together'
+- name: MGCP
+  group: Voice
+  filter: udp port 2427 or udp port 2727
+  decode: mgcp
+  explain: 'MGCP: a call agent tells a media gateway what to do (UDP 2427 to the gateway, 2727 to the call agent).'
+  glossary: MGCP
+  source: 'IANA ports 2427 (mgcp-gateway), 2727 (mgcp-callagent); RFC 3435'
+- name: SIGTRAN
+  group: Voice
+  filter: sctp
+  decode: sctp,m3ua
+  explain: 'SS7 signalling over IP: M3UA and the other SIGTRAN layers ride in SCTP (IP protocol 132).'
+  glossary: SIGTRAN
+  aliases: [SCTP, M3UA, SS7, ISUP]
+  tags: [pstn, ss7]
+  source: 'IANA protocol number 132 (SCTP); M3UA port 2905 (RFC 4666)'
+# ---------------------------------------------------------------- Security
+- name: IKE
+  group: Security
+  filter: udp port 500 or udp port 4500
+  decode: isakmp
+  explain: 'IKE, the IPsec key exchange (UDP 500), and NAT traversal (UDP 4500), which also carries ESP through NAT.'
+  glossary: IKE
+  tags: [ipsec, ikev2]
+  source: 'IANA ports 500 (isakmp), 4500 (ipsec-nat-t); RFC 7296, RFC 3948'
+- name: ESP
+  group: Security
+  filter: proto 50
+  decode: esp
+  explain: 'IPsec ESP: the encrypted packets themselves (IP protocol 50).'
+  glossary: ESP
+  tags: [ipsec]
+  source: 'IANA protocol number 50 (ESP); RFC 4303'
+- name: WireGuard
+  group: Security
+  filter: udp port 51820
+  decode: wg
+  explain: 'WireGuard tunnels. WireGuard has no IANA port; 51820 is the port its tools and these labs use.'
+  tags: [wireguard]
+  source: 'no IANA assignment; 51820 is the port the WireGuard docs and these labs use'
+# ---------------------------------------------------------------- Everything
+- name: Everything
+  group: Everything
+  filter: ''
+  explain: 'No filter: every frame on the link.'
+
+# Glossary protocols with no preset of their own, and why (labctl validate does not warn about these).
+no_preset:
+  PDU: a generic word for any protocol's message
+  IGP: a family of protocols (OSPF, IS-IS), each with its own preset
+  EGP: a family of protocols (BGP)
+  NLPID: a field inside IS-IS and other packets
+  SPA: a field inside ARP
+  SCAP: a family of file formats for security checklists and scan results (NIST SP 800-126), not a network protocol
+  CDP: Cisco-proprietary; the labs explain it next to LLDP and don't run it
+  DTP: Cisco-proprietary; explained, not run
+  MVRP: explained, not run in the labs
+  TEAP: inside EAP (EAPOL and RADIUS presets)
+  CLDAP: an amplification example in the security track, not run
+  SSDP: an amplification example in the security track, not run
+  PROXY: a header inside TCP connections (TCP preset)
+  IPTV: a service, not a protocol (Multicast preset)
+  LDAP: taught as a reading (users-reading-directory); no lab runs a directory server

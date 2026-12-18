@@ -1,0 +1,2 @@
+delete / network-instance default protocols isis instance core net 49.0099.0000.0000.0001.00
+set / network-instance default protocols isis instance core net [ 49.0001.0000.0000.0001.00 ]

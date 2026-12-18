@@ -1,0 +1,2398 @@
+{
+ "snap": {
+  "id": "10.1.10.12>10.2.10.12>TCP/5432",
+  "src": "10.1.10.12",
+  "dst": "10.2.10.12",
+  "proto": "TCP/5432",
+  "label": "dc1-db \u2192 dc2-db TCP/5432",
+  "control": false,
+  "pps": 4.0,
+  "hops": [
+   {
+    "link": "ispa-pe1:eth1--ispa-pe2:eth1",
+    "dir": "ba",
+    "pps": 4.0,
+    "encap": "MPLS [80]"
+   },
+   {
+    "link": "dc1-spine2:eth3--dc1-leaf3:eth2",
+    "dir": "ba",
+    "pps": 4.0,
+    "encap": "VXLAN vni 50001"
+   },
+   {
+    "link": "dc1-spine2:eth9--dc1-border1:eth2",
+    "dir": "ba",
+    "pps": 4.0,
+    "encap": "VXLAN vni 50001"
+   },
+   {
+    "link": "dc2-p2-spine1:eth2--dc2-p2-leaf2:eth1",
+    "dir": "ba",
+    "pps": 4.0,
+    "encap": "VXLAN vni 50001"
+   },
+   {
+    "link": "dc2-ss1:eth3--dc2-p2-spine1:eth5",
+    "dir": "ba",
+    "pps": 2.7,
+    "encap": "VXLAN vni 50001"
+   },
+   {
+    "link": "dc2-ss1:eth9--dc2-border1:eth1",
+    "dir": "ba",
+    "pps": 2.7,
+    "encap": "VXLAN vni 50001"
+   },
+   {
+    "link": "dc1-border1:eth3--ispa-pe1:eth3",
+    "dir": "ba",
+    "pps": 1.3,
+    "encap": "VXLAN vni 50001"
+   },
+   {
+    "link": "dc2-border1:eth3--ispa-pe2:eth3",
+    "dir": "ba",
+    "pps": 1.3,
+    "encap": "VXLAN vni 50001"
+   },
+   {
+    "link": "dc1-leaf3:eth3--dc1-db:eth1",
+    "dir": "ba",
+    "pps": 1.3,
+    "encap": "IPv4"
+   },
+   {
+    "link": "dc2-p2-leaf2:eth3--dc2-db:eth1",
+    "dir": "ba",
+    "pps": 1.3,
+    "encap": "IPv4"
+   }
+  ]
+ },
+ "packets": [
+  {
+   "link": "ispa-pe1:eth1--ispa-pe2:eth1",
+   "dir": "ba",
+   "t": 1796191736.4525867,
+   "age": 0.7,
+   "layers": [
+    {
+     "proto": "eth",
+     "title": "Ethernet aa:c1:ab:67:3b:4d \u2192 aa:c1:ab:56:a9:58",
+     "fields": [
+      [
+       "Destination",
+       "aa:c1:ab:56:a9:58"
+      ],
+      [
+       "Source",
+       "aa:c1:ab:67:3b:4d"
+      ],
+      [
+       "Type",
+       "0x8847 MPLS"
+      ]
+     ]
+    },
+    {
+     "proto": "mpls",
+     "title": "MPLS label 80",
+     "fields": [
+      [
+       "Label",
+       "80"
+      ],
+      [
+       "Traffic class",
+       "0"
+      ],
+      [
+       "Bottom of stack",
+       "1"
+      ],
+      [
+       "TTL",
+       "63"
+      ]
+     ]
+    },
+    {
+     "proto": "ipv4",
+     "title": "IPv4 10.101.255.1 \u2192 10.102.255.1",
+     "fields": [
+      [
+       "Source",
+       "10.101.255.1"
+      ],
+      [
+       "Destination",
+       "10.102.255.1"
+      ],
+      [
+       "TTL",
+       "63"
+      ],
+      [
+       "Protocol",
+       "17 UDP"
+      ],
+      [
+       "DSCP",
+       "0"
+      ],
+      [
+       "ECN",
+       "Not-ECT"
+      ],
+      [
+       "Total length",
+       "102"
+      ],
+      [
+       "Identification",
+       "0x6587"
+      ],
+      [
+       "Flags",
+       "none"
+      ],
+      [
+       "Fragment offset",
+       "0"
+      ],
+      [
+       "Header length",
+       "20"
+      ],
+      [
+       "Header checksum",
+       "0x0332"
+      ]
+     ]
+    },
+    {
+     "proto": "udp",
+     "title": "UDP 52630 \u2192 4789",
+     "fields": [
+      [
+       "Source port",
+       "52630"
+      ],
+      [
+       "Destination port",
+       "4789"
+      ],
+      [
+       "Length",
+       "82"
+      ],
+      [
+       "Checksum",
+       "0xbbde"
+      ]
+     ]
+    },
+    {
+     "proto": "vxlan",
+     "title": "VXLAN VNI 50001",
+     "fields": [
+      [
+       "VNI",
+       "50001"
+      ],
+      [
+       "Flags",
+       "0x08 (I: VNI valid)"
+      ]
+     ]
+    },
+    {
+     "proto": "eth",
+     "title": "Ethernet 02:00:0a:65:ff:01 \u2192 02:00:0a:66:ff:01",
+     "fields": [
+      [
+       "Destination",
+       "02:00:0a:66:ff:01"
+      ],
+      [
+       "Source",
+       "02:00:0a:65:ff:01"
+      ],
+      [
+       "Type",
+       "0x0800 IPv4"
+      ]
+     ]
+    },
+    {
+     "proto": "ipv4",
+     "title": "IPv4 10.1.10.12 \u2192 10.2.10.12",
+     "fields": [
+      [
+       "Source",
+       "10.1.10.12"
+      ],
+      [
+       "Destination",
+       "10.2.10.12"
+      ],
+      [
+       "TTL",
+       "62"
+      ],
+      [
+       "Protocol",
+       "6 TCP"
+      ],
+      [
+       "DSCP",
+       "0"
+      ],
+      [
+       "ECN",
+       "Not-ECT"
+      ],
+      [
+       "Total length",
+       "52"
+      ],
+      [
+       "Identification",
+       "0x00b5"
+      ],
+      [
+       "Flags",
+       "DF"
+      ],
+      [
+       "Fragment offset",
+       "0"
+      ],
+      [
+       "Header length",
+       "20"
+      ],
+      [
+       "Header checksum",
+       "0x13f5"
+      ]
+     ]
+    },
+    {
+     "proto": "tcp",
+     "title": "TCP 5432 \u2192 54026 [ACK]",
+     "fields": [
+      [
+       "Source port",
+       "5432"
+      ],
+      [
+       "Destination port",
+       "54026"
+      ],
+      [
+       "Sequence",
+       "4159232654"
+      ],
+      [
+       "Acknowledgment",
+       "1393192820"
+      ],
+      [
+       "Flags",
+       "ACK"
+      ],
+      [
+       "Window",
+       "509"
+      ],
+      [
+       "Header length",
+       "32"
+      ],
+      [
+       "Checksum",
+       "0xc6aa"
+      ]
+     ]
+    }
+   ],
+   "same": true,
+   "packet": "IPv4 id 0x00b5 \u00b7 TCP seq 4159232654",
+   "tg": null
+  },
+  {
+   "link": "dc1-spine2:eth3--dc1-leaf3:eth2",
+   "dir": "ba",
+   "t": 1796191736.4506164,
+   "age": 0.7,
+   "layers": [
+    {
+     "proto": "eth",
+     "title": "Ethernet aa:c1:ab:ee:52:ff \u2192 aa:c1:ab:20:62:6e",
+     "fields": [
+      [
+       "Destination",
+       "aa:c1:ab:20:62:6e"
+      ],
+      [
+       "Source",
+       "aa:c1:ab:ee:52:ff"
+      ],
+      [
+       "Type",
+       "0x0800 IPv4"
+      ]
+     ]
+    },
+    {
+     "proto": "ipv4",
+     "title": "IPv4 10.101.255.7 \u2192 10.101.255.1",
+     "fields": [
+      [
+       "Source",
+       "10.101.255.7"
+      ],
+      [
+       "Destination",
+       "10.101.255.1"
+      ],
+      [
+       "TTL",
+       "64"
+      ],
+      [
+       "Protocol",
+       "17 UDP"
+      ],
+      [
+       "DSCP",
+       "0"
+      ],
+      [
+       "ECN",
+       "Not-ECT"
+      ],
+      [
+       "Total length",
+       "102"
+      ],
+      [
+       "Identification",
+       "0x7589"
+      ],
+      [
+       "Flags",
+       "none"
+      ],
+      [
+       "Fragment offset",
+       "0"
+      ],
+      [
+       "Header length",
+       "20"
+      ],
+      [
+       "Header checksum",
+       "0xf22a"
+      ]
+     ]
+    },
+    {
+     "proto": "udp",
+     "title": "UDP 52630 \u2192 4789",
+     "fields": [
+      [
+       "Source port",
+       "52630"
+      ],
+      [
+       "Destination port",
+       "4789"
+      ],
+      [
+       "Length",
+       "82"
+      ],
+      [
+       "Checksum",
+       "0xbbd4"
+      ]
+     ]
+    },
+    {
+     "proto": "vxlan",
+     "title": "VXLAN VNI 50001",
+     "fields": [
+      [
+       "VNI",
+       "50001"
+      ],
+      [
+       "Flags",
+       "0x08 (I: VNI valid)"
+      ]
+     ]
+    },
+    {
+     "proto": "eth",
+     "title": "Ethernet 02:00:0a:65:ff:07 \u2192 02:00:0a:65:ff:01",
+     "fields": [
+      [
+       "Destination",
+       "02:00:0a:65:ff:01"
+      ],
+      [
+       "Source",
+       "02:00:0a:65:ff:07"
+      ],
+      [
+       "Type",
+       "0x0800 IPv4"
+      ]
+     ]
+    },
+    {
+     "proto": "ipv4",
+     "title": "IPv4 10.1.10.12 \u2192 10.2.10.12",
+     "fields": [
+      [
+       "Source",
+       "10.1.10.12"
+      ],
+      [
+       "Destination",
+       "10.2.10.12"
+      ],
+      [
+       "TTL",
+       "63"
+      ],
+      [
+       "Protocol",
+       "6 TCP"
+      ],
+      [
+       "DSCP",
+       "0"
+      ],
+      [
+       "ECN",
+       "Not-ECT"
+      ],
+      [
+       "Total length",
+       "52"
+      ],
+      [
+       "Identification",
+       "0x00b5"
+      ],
+      [
+       "Flags",
+       "DF"
+      ],
+      [
+       "Fragment offset",
+       "0"
+      ],
+      [
+       "Header length",
+       "20"
+      ],
+      [
+       "Header checksum",
+       "0x12f5"
+      ]
+     ]
+    },
+    {
+     "proto": "tcp",
+     "title": "TCP 5432 \u2192 54026 [ACK]",
+     "fields": [
+      [
+       "Source port",
+       "5432"
+      ],
+      [
+       "Destination port",
+       "54026"
+      ],
+      [
+       "Sequence",
+       "4159232654"
+      ],
+      [
+       "Acknowledgment",
+       "1393192820"
+      ],
+      [
+       "Flags",
+       "ACK"
+      ],
+      [
+       "Window",
+       "509"
+      ],
+      [
+       "Header length",
+       "32"
+      ],
+      [
+       "Checksum",
+       "0xc6aa"
+      ]
+     ]
+    }
+   ],
+   "same": true,
+   "packet": "IPv4 id 0x00b5 \u00b7 TCP seq 4159232654",
+   "tg": null
+  },
+  {
+   "link": "dc1-spine2:eth9--dc1-border1:eth2",
+   "dir": "ba",
+   "t": 1796191736.4507232,
+   "age": 0.7,
+   "layers": [
+    {
+     "proto": "eth",
+     "title": "Ethernet aa:c1:ab:e4:b5:b0 \u2192 aa:c1:ab:9a:6a:83",
+     "fields": [
+      [
+       "Destination",
+       "aa:c1:ab:9a:6a:83"
+      ],
+      [
+       "Source",
+       "aa:c1:ab:e4:b5:b0"
+      ],
+      [
+       "Type",
+       "0x0800 IPv4"
+      ]
+     ]
+    },
+    {
+     "proto": "ipv4",
+     "title": "IPv4 10.101.255.7 \u2192 10.101.255.1",
+     "fields": [
+      [
+       "Source",
+       "10.101.255.7"
+      ],
+      [
+       "Destination",
+       "10.101.255.1"
+      ],
+      [
+       "TTL",
+       "63"
+      ],
+      [
+       "Protocol",
+       "17 UDP"
+      ],
+      [
+       "DSCP",
+       "0"
+      ],
+      [
+       "ECN",
+       "Not-ECT"
+      ],
+      [
+       "Total length",
+       "102"
+      ],
+      [
+       "Identification",
+       "0x7589"
+      ],
+      [
+       "Flags",
+       "none"
+      ],
+      [
+       "Fragment offset",
+       "0"
+      ],
+      [
+       "Header length",
+       "20"
+      ],
+      [
+       "Header checksum",
+       "0xf32a"
+      ]
+     ]
+    },
+    {
+     "proto": "udp",
+     "title": "UDP 52630 \u2192 4789",
+     "fields": [
+      [
+       "Source port",
+       "52630"
+      ],
+      [
+       "Destination port",
+       "4789"
+      ],
+      [
+       "Length",
+       "82"
+      ],
+      [
+       "Checksum",
+       "0xbbd4"
+      ]
+     ]
+    },
+    {
+     "proto": "vxlan",
+     "title": "VXLAN VNI 50001",
+     "fields": [
+      [
+       "VNI",
+       "50001"
+      ],
+      [
+       "Flags",
+       "0x08 (I: VNI valid)"
+      ]
+     ]
+    },
+    {
+     "proto": "eth",
+     "title": "Ethernet 02:00:0a:65:ff:07 \u2192 02:00:0a:65:ff:01",
+     "fields": [
+      [
+       "Destination",
+       "02:00:0a:65:ff:01"
+      ],
+      [
+       "Source",
+       "02:00:0a:65:ff:07"
+      ],
+      [
+       "Type",
+       "0x0800 IPv4"
+      ]
+     ]
+    },
+    {
+     "proto": "ipv4",
+     "title": "IPv4 10.1.10.12 \u2192 10.2.10.12",
+     "fields": [
+      [
+       "Source",
+       "10.1.10.12"
+      ],
+      [
+       "Destination",
+       "10.2.10.12"
+      ],
+      [
+       "TTL",
+       "63"
+      ],
+      [
+       "Protocol",
+       "6 TCP"
+      ],
+      [
+       "DSCP",
+       "0"
+      ],
+      [
+       "ECN",
+       "Not-ECT"
+      ],
+      [
+       "Total length",
+       "52"
+      ],
+      [
+       "Identification",
+       "0x00b5"
+      ],
+      [
+       "Flags",
+       "DF"
+      ],
+      [
+       "Fragment offset",
+       "0"
+      ],
+      [
+       "Header length",
+       "20"
+      ],
+      [
+       "Header checksum",
+       "0x12f5"
+      ]
+     ]
+    },
+    {
+     "proto": "tcp",
+     "title": "TCP 5432 \u2192 54026 [ACK]",
+     "fields": [
+      [
+       "Source port",
+       "5432"
+      ],
+      [
+       "Destination port",
+       "54026"
+      ],
+      [
+       "Sequence",
+       "4159232654"
+      ],
+      [
+       "Acknowledgment",
+       "1393192820"
+      ],
+      [
+       "Flags",
+       "ACK"
+      ],
+      [
+       "Window",
+       "509"
+      ],
+      [
+       "Header length",
+       "32"
+      ],
+      [
+       "Checksum",
+       "0xc6aa"
+      ]
+     ]
+    }
+   ],
+   "same": true,
+   "packet": "IPv4 id 0x00b5 \u00b7 TCP seq 4159232654",
+   "tg": null
+  },
+  {
+   "link": "dc2-p2-spine1:eth2--dc2-p2-leaf2:eth1",
+   "dir": "ba",
+   "t": 1796191736.4508233,
+   "age": 0.7,
+   "layers": [
+    {
+     "proto": "eth",
+     "title": "Ethernet aa:c1:ab:61:35:91 \u2192 aa:c1:ab:2d:75:3e",
+     "fields": [
+      [
+       "Destination",
+       "aa:c1:ab:2d:75:3e"
+      ],
+      [
+       "Source",
+       "aa:c1:ab:61:35:91"
+      ],
+      [
+       "Type",
+       "0x0800 IPv4"
+      ]
+     ]
+    },
+    {
+     "proto": "ipv4",
+     "title": "IPv4 10.102.255.1 \u2192 10.102.255.18",
+     "fields": [
+      [
+       "Source",
+       "10.102.255.1"
+      ],
+      [
+       "Destination",
+       "10.102.255.18"
+      ],
+      [
+       "TTL",
+       "62"
+      ],
+      [
+       "Protocol",
+       "17 UDP"
+      ],
+      [
+       "DSCP",
+       "0"
+      ],
+      [
+       "ECN",
+       "Not-ECT"
+      ],
+      [
+       "Total length",
+       "102"
+      ],
+      [
+       "Identification",
+       "0xe1b2"
+      ],
+      [
+       "Flags",
+       "none"
+      ],
+      [
+       "Fragment offset",
+       "0"
+      ],
+      [
+       "Header length",
+       "20"
+      ],
+      [
+       "Header checksum",
+       "0x87f4"
+      ]
+     ]
+    },
+    {
+     "proto": "udp",
+     "title": "UDP 52630 \u2192 4789",
+     "fields": [
+      [
+       "Source port",
+       "52630"
+      ],
+      [
+       "Destination port",
+       "4789"
+      ],
+      [
+       "Length",
+       "82"
+      ],
+      [
+       "Checksum",
+       "0xbbba"
+      ]
+     ]
+    },
+    {
+     "proto": "vxlan",
+     "title": "VXLAN VNI 50001",
+     "fields": [
+      [
+       "VNI",
+       "50001"
+      ],
+      [
+       "Flags",
+       "0x08 (I: VNI valid)"
+      ]
+     ]
+    },
+    {
+     "proto": "eth",
+     "title": "Ethernet 02:00:0a:66:ff:01 \u2192 02:00:0a:66:ff:12",
+     "fields": [
+      [
+       "Destination",
+       "02:00:0a:66:ff:12"
+      ],
+      [
+       "Source",
+       "02:00:0a:66:ff:01"
+      ],
+      [
+       "Type",
+       "0x0800 IPv4"
+      ]
+     ]
+    },
+    {
+     "proto": "ipv4",
+     "title": "IPv4 10.1.10.12 \u2192 10.2.10.12",
+     "fields": [
+      [
+       "Source",
+       "10.1.10.12"
+      ],
+      [
+       "Destination",
+       "10.2.10.12"
+      ],
+      [
+       "TTL",
+       "61"
+      ],
+      [
+       "Protocol",
+       "6 TCP"
+      ],
+      [
+       "DSCP",
+       "0"
+      ],
+      [
+       "ECN",
+       "Not-ECT"
+      ],
+      [
+       "Total length",
+       "52"
+      ],
+      [
+       "Identification",
+       "0x00b5"
+      ],
+      [
+       "Flags",
+       "DF"
+      ],
+      [
+       "Fragment offset",
+       "0"
+      ],
+      [
+       "Header length",
+       "20"
+      ],
+      [
+       "Header checksum",
+       "0x14f5"
+      ]
+     ]
+    },
+    {
+     "proto": "tcp",
+     "title": "TCP 5432 \u2192 54026 [ACK]",
+     "fields": [
+      [
+       "Source port",
+       "5432"
+      ],
+      [
+       "Destination port",
+       "54026"
+      ],
+      [
+       "Sequence",
+       "4159232654"
+      ],
+      [
+       "Acknowledgment",
+       "1393192820"
+      ],
+      [
+       "Flags",
+       "ACK"
+      ],
+      [
+       "Window",
+       "509"
+      ],
+      [
+       "Header length",
+       "32"
+      ],
+      [
+       "Checksum",
+       "0xc6aa"
+      ]
+     ]
+    }
+   ],
+   "same": true,
+   "packet": "IPv4 id 0x00b5 \u00b7 TCP seq 4159232654",
+   "tg": null
+  },
+  {
+   "link": "dc2-ss1:eth3--dc2-p2-spine1:eth5",
+   "dir": "ba",
+   "t": 1796191736.4509232,
+   "age": 0.7,
+   "layers": [
+    {
+     "proto": "eth",
+     "title": "Ethernet aa:c1:ab:cd:fc:10 \u2192 aa:c1:ab:1b:96:01",
+     "fields": [
+      [
+       "Destination",
+       "aa:c1:ab:1b:96:01"
+      ],
+      [
+       "Source",
+       "aa:c1:ab:cd:fc:10"
+      ],
+      [
+       "Type",
+       "0x0800 IPv4"
+      ]
+     ]
+    },
+    {
+     "proto": "ipv4",
+     "title": "IPv4 10.102.255.1 \u2192 10.102.255.18",
+     "fields": [
+      [
+       "Source",
+       "10.102.255.1"
+      ],
+      [
+       "Destination",
+       "10.102.255.18"
+      ],
+      [
+       "TTL",
+       "63"
+      ],
+      [
+       "Protocol",
+       "17 UDP"
+      ],
+      [
+       "DSCP",
+       "0"
+      ],
+      [
+       "ECN",
+       "Not-ECT"
+      ],
+      [
+       "Total length",
+       "102"
+      ],
+      [
+       "Identification",
+       "0xe1b2"
+      ],
+      [
+       "Flags",
+       "none"
+      ],
+      [
+       "Fragment offset",
+       "0"
+      ],
+      [
+       "Header length",
+       "20"
+      ],
+      [
+       "Header checksum",
+       "0x86f4"
+      ]
+     ]
+    },
+    {
+     "proto": "udp",
+     "title": "UDP 52630 \u2192 4789",
+     "fields": [
+      [
+       "Source port",
+       "52630"
+      ],
+      [
+       "Destination port",
+       "4789"
+      ],
+      [
+       "Length",
+       "82"
+      ],
+      [
+       "Checksum",
+       "0xbbba"
+      ]
+     ]
+    },
+    {
+     "proto": "vxlan",
+     "title": "VXLAN VNI 50001",
+     "fields": [
+      [
+       "VNI",
+       "50001"
+      ],
+      [
+       "Flags",
+       "0x08 (I: VNI valid)"
+      ]
+     ]
+    },
+    {
+     "proto": "eth",
+     "title": "Ethernet 02:00:0a:66:ff:01 \u2192 02:00:0a:66:ff:12",
+     "fields": [
+      [
+       "Destination",
+       "02:00:0a:66:ff:12"
+      ],
+      [
+       "Source",
+       "02:00:0a:66:ff:01"
+      ],
+      [
+       "Type",
+       "0x0800 IPv4"
+      ]
+     ]
+    },
+    {
+     "proto": "ipv4",
+     "title": "IPv4 10.1.10.12 \u2192 10.2.10.12",
+     "fields": [
+      [
+       "Source",
+       "10.1.10.12"
+      ],
+      [
+       "Destination",
+       "10.2.10.12"
+      ],
+      [
+       "TTL",
+       "61"
+      ],
+      [
+       "Protocol",
+       "6 TCP"
+      ],
+      [
+       "DSCP",
+       "0"
+      ],
+      [
+       "ECN",
+       "Not-ECT"
+      ],
+      [
+       "Total length",
+       "52"
+      ],
+      [
+       "Identification",
+       "0x00b5"
+      ],
+      [
+       "Flags",
+       "DF"
+      ],
+      [
+       "Fragment offset",
+       "0"
+      ],
+      [
+       "Header length",
+       "20"
+      ],
+      [
+       "Header checksum",
+       "0x14f5"
+      ]
+     ]
+    },
+    {
+     "proto": "tcp",
+     "title": "TCP 5432 \u2192 54026 [ACK]",
+     "fields": [
+      [
+       "Source port",
+       "5432"
+      ],
+      [
+       "Destination port",
+       "54026"
+      ],
+      [
+       "Sequence",
+       "4159232654"
+      ],
+      [
+       "Acknowledgment",
+       "1393192820"
+      ],
+      [
+       "Flags",
+       "ACK"
+      ],
+      [
+       "Window",
+       "509"
+      ],
+      [
+       "Header length",
+       "32"
+      ],
+      [
+       "Checksum",
+       "0xc6aa"
+      ]
+     ]
+    }
+   ],
+   "same": true,
+   "packet": "IPv4 id 0x00b5 \u00b7 TCP seq 4159232654",
+   "tg": null
+  },
+  {
+   "link": "dc2-ss1:eth9--dc2-border1:eth1",
+   "dir": "ba",
+   "t": 1796191736.4510212,
+   "age": 0.7,
+   "layers": [
+    {
+     "proto": "eth",
+     "title": "Ethernet aa:c1:ab:90:2f:ac \u2192 aa:c1:ab:f8:ec:d8",
+     "fields": [
+      [
+       "Destination",
+       "aa:c1:ab:f8:ec:d8"
+      ],
+      [
+       "Source",
+       "aa:c1:ab:90:2f:ac"
+      ],
+      [
+       "Type",
+       "0x0800 IPv4"
+      ]
+     ]
+    },
+    {
+     "proto": "ipv4",
+     "title": "IPv4 10.102.255.1 \u2192 10.102.255.18",
+     "fields": [
+      [
+       "Source",
+       "10.102.255.1"
+      ],
+      [
+       "Destination",
+       "10.102.255.18"
+      ],
+      [
+       "TTL",
+       "64"
+      ],
+      [
+       "Protocol",
+       "17 UDP"
+      ],
+      [
+       "DSCP",
+       "0"
+      ],
+      [
+       "ECN",
+       "Not-ECT"
+      ],
+      [
+       "Total length",
+       "102"
+      ],
+      [
+       "Identification",
+       "0xe1b2"
+      ],
+      [
+       "Flags",
+       "none"
+      ],
+      [
+       "Fragment offset",
+       "0"
+      ],
+      [
+       "Header length",
+       "20"
+      ],
+      [
+       "Header checksum",
+       "0x85f4"
+      ]
+     ]
+    },
+    {
+     "proto": "udp",
+     "title": "UDP 52630 \u2192 4789",
+     "fields": [
+      [
+       "Source port",
+       "52630"
+      ],
+      [
+       "Destination port",
+       "4789"
+      ],
+      [
+       "Length",
+       "82"
+      ],
+      [
+       "Checksum",
+       "0xbbba"
+      ]
+     ]
+    },
+    {
+     "proto": "vxlan",
+     "title": "VXLAN VNI 50001",
+     "fields": [
+      [
+       "VNI",
+       "50001"
+      ],
+      [
+       "Flags",
+       "0x08 (I: VNI valid)"
+      ]
+     ]
+    },
+    {
+     "proto": "eth",
+     "title": "Ethernet 02:00:0a:66:ff:01 \u2192 02:00:0a:66:ff:12",
+     "fields": [
+      [
+       "Destination",
+       "02:00:0a:66:ff:12"
+      ],
+      [
+       "Source",
+       "02:00:0a:66:ff:01"
+      ],
+      [
+       "Type",
+       "0x0800 IPv4"
+      ]
+     ]
+    },
+    {
+     "proto": "ipv4",
+     "title": "IPv4 10.1.10.12 \u2192 10.2.10.12",
+     "fields": [
+      [
+       "Source",
+       "10.1.10.12"
+      ],
+      [
+       "Destination",
+       "10.2.10.12"
+      ],
+      [
+       "TTL",
+       "61"
+      ],
+      [
+       "Protocol",
+       "6 TCP"
+      ],
+      [
+       "DSCP",
+       "0"
+      ],
+      [
+       "ECN",
+       "Not-ECT"
+      ],
+      [
+       "Total length",
+       "52"
+      ],
+      [
+       "Identification",
+       "0x00b5"
+      ],
+      [
+       "Flags",
+       "DF"
+      ],
+      [
+       "Fragment offset",
+       "0"
+      ],
+      [
+       "Header length",
+       "20"
+      ],
+      [
+       "Header checksum",
+       "0x14f5"
+      ]
+     ]
+    },
+    {
+     "proto": "tcp",
+     "title": "TCP 5432 \u2192 54026 [ACK]",
+     "fields": [
+      [
+       "Source port",
+       "5432"
+      ],
+      [
+       "Destination port",
+       "54026"
+      ],
+      [
+       "Sequence",
+       "4159232654"
+      ],
+      [
+       "Acknowledgment",
+       "1393192820"
+      ],
+      [
+       "Flags",
+       "ACK"
+      ],
+      [
+       "Window",
+       "509"
+      ],
+      [
+       "Header length",
+       "32"
+      ],
+      [
+       "Checksum",
+       "0xc6aa"
+      ]
+     ]
+    }
+   ],
+   "same": true,
+   "packet": "IPv4 id 0x00b5 \u00b7 TCP seq 4159232654",
+   "tg": null
+  },
+  {
+   "link": "dc1-border1:eth3--ispa-pe1:eth3",
+   "dir": "ba",
+   "t": 1796191736.4511642,
+   "age": 0.7,
+   "layers": [
+    {
+     "proto": "eth",
+     "title": "Ethernet aa:c1:ab:7b:b9:56 \u2192 aa:c1:ab:17:b2:9f",
+     "fields": [
+      [
+       "Destination",
+       "aa:c1:ab:17:b2:9f"
+      ],
+      [
+       "Source",
+       "aa:c1:ab:7b:b9:56"
+      ],
+      [
+       "Type",
+       "0x0800 IPv4"
+      ]
+     ]
+    },
+    {
+     "proto": "ipv4",
+     "title": "IPv4 10.101.255.1 \u2192 10.102.255.1",
+     "fields": [
+      [
+       "Source",
+       "10.101.255.1"
+      ],
+      [
+       "Destination",
+       "10.102.255.1"
+      ],
+      [
+       "TTL",
+       "64"
+      ],
+      [
+       "Protocol",
+       "17 UDP"
+      ],
+      [
+       "DSCP",
+       "0"
+      ],
+      [
+       "ECN",
+       "Not-ECT"
+      ],
+      [
+       "Total length",
+       "102"
+      ],
+      [
+       "Identification",
+       "0x6587"
+      ],
+      [
+       "Flags",
+       "none"
+      ],
+      [
+       "Fragment offset",
+       "0"
+      ],
+      [
+       "Header length",
+       "20"
+      ],
+      [
+       "Header checksum",
+       "0x0232"
+      ]
+     ]
+    },
+    {
+     "proto": "udp",
+     "title": "UDP 52630 \u2192 4789",
+     "fields": [
+      [
+       "Source port",
+       "52630"
+      ],
+      [
+       "Destination port",
+       "4789"
+      ],
+      [
+       "Length",
+       "82"
+      ],
+      [
+       "Checksum",
+       "0xbbde"
+      ]
+     ]
+    },
+    {
+     "proto": "vxlan",
+     "title": "VXLAN VNI 50001",
+     "fields": [
+      [
+       "VNI",
+       "50001"
+      ],
+      [
+       "Flags",
+       "0x08 (I: VNI valid)"
+      ]
+     ]
+    },
+    {
+     "proto": "eth",
+     "title": "Ethernet 02:00:0a:65:ff:01 \u2192 02:00:0a:66:ff:01",
+     "fields": [
+      [
+       "Destination",
+       "02:00:0a:66:ff:01"
+      ],
+      [
+       "Source",
+       "02:00:0a:65:ff:01"
+      ],
+      [
+       "Type",
+       "0x0800 IPv4"
+      ]
+     ]
+    },
+    {
+     "proto": "ipv4",
+     "title": "IPv4 10.1.10.12 \u2192 10.2.10.12",
+     "fields": [
+      [
+       "Source",
+       "10.1.10.12"
+      ],
+      [
+       "Destination",
+       "10.2.10.12"
+      ],
+      [
+       "TTL",
+       "62"
+      ],
+      [
+       "Protocol",
+       "6 TCP"
+      ],
+      [
+       "DSCP",
+       "0"
+      ],
+      [
+       "ECN",
+       "Not-ECT"
+      ],
+      [
+       "Total length",
+       "52"
+      ],
+      [
+       "Identification",
+       "0x00b5"
+      ],
+      [
+       "Flags",
+       "DF"
+      ],
+      [
+       "Fragment offset",
+       "0"
+      ],
+      [
+       "Header length",
+       "20"
+      ],
+      [
+       "Header checksum",
+       "0x13f5"
+      ]
+     ]
+    },
+    {
+     "proto": "tcp",
+     "title": "TCP 5432 \u2192 54026 [ACK]",
+     "fields": [
+      [
+       "Source port",
+       "5432"
+      ],
+      [
+       "Destination port",
+       "54026"
+      ],
+      [
+       "Sequence",
+       "4159232654"
+      ],
+      [
+       "Acknowledgment",
+       "1393192820"
+      ],
+      [
+       "Flags",
+       "ACK"
+      ],
+      [
+       "Window",
+       "509"
+      ],
+      [
+       "Header length",
+       "32"
+      ],
+      [
+       "Checksum",
+       "0xc6aa"
+      ]
+     ]
+    }
+   ],
+   "same": true,
+   "packet": "IPv4 id 0x00b5 \u00b7 TCP seq 4159232654",
+   "tg": null
+  },
+  {
+   "link": "dc2-border1:eth3--ispa-pe2:eth3",
+   "dir": "ba",
+   "t": 1796191736.4513767,
+   "age": 0.7,
+   "layers": [
+    {
+     "proto": "eth",
+     "title": "Ethernet aa:c1:ab:57:6c:9a \u2192 aa:c1:ab:92:c1:59",
+     "fields": [
+      [
+       "Destination",
+       "aa:c1:ab:92:c1:59"
+      ],
+      [
+       "Source",
+       "aa:c1:ab:57:6c:9a"
+      ],
+      [
+       "Type",
+       "0x0800 IPv4"
+      ]
+     ]
+    },
+    {
+     "proto": "ipv4",
+     "title": "IPv4 10.101.255.1 \u2192 10.102.255.1",
+     "fields": [
+      [
+       "Source",
+       "10.101.255.1"
+      ],
+      [
+       "Destination",
+       "10.102.255.1"
+      ],
+      [
+       "TTL",
+       "62"
+      ],
+      [
+       "Protocol",
+       "17 UDP"
+      ],
+      [
+       "DSCP",
+       "0"
+      ],
+      [
+       "ECN",
+       "Not-ECT"
+      ],
+      [
+       "Total length",
+       "102"
+      ],
+      [
+       "Identification",
+       "0x6587"
+      ],
+      [
+       "Flags",
+       "none"
+      ],
+      [
+       "Fragment offset",
+       "0"
+      ],
+      [
+       "Header length",
+       "20"
+      ],
+      [
+       "Header checksum",
+       "0x0432"
+      ]
+     ]
+    },
+    {
+     "proto": "udp",
+     "title": "UDP 52630 \u2192 4789",
+     "fields": [
+      [
+       "Source port",
+       "52630"
+      ],
+      [
+       "Destination port",
+       "4789"
+      ],
+      [
+       "Length",
+       "82"
+      ],
+      [
+       "Checksum",
+       "0xbbde"
+      ]
+     ]
+    },
+    {
+     "proto": "vxlan",
+     "title": "VXLAN VNI 50001",
+     "fields": [
+      [
+       "VNI",
+       "50001"
+      ],
+      [
+       "Flags",
+       "0x08 (I: VNI valid)"
+      ]
+     ]
+    },
+    {
+     "proto": "eth",
+     "title": "Ethernet 02:00:0a:65:ff:01 \u2192 02:00:0a:66:ff:01",
+     "fields": [
+      [
+       "Destination",
+       "02:00:0a:66:ff:01"
+      ],
+      [
+       "Source",
+       "02:00:0a:65:ff:01"
+      ],
+      [
+       "Type",
+       "0x0800 IPv4"
+      ]
+     ]
+    },
+    {
+     "proto": "ipv4",
+     "title": "IPv4 10.1.10.12 \u2192 10.2.10.12",
+     "fields": [
+      [
+       "Source",
+       "10.1.10.12"
+      ],
+      [
+       "Destination",
+       "10.2.10.12"
+      ],
+      [
+       "TTL",
+       "62"
+      ],
+      [
+       "Protocol",
+       "6 TCP"
+      ],
+      [
+       "DSCP",
+       "0"
+      ],
+      [
+       "ECN",
+       "Not-ECT"
+      ],
+      [
+       "Total length",
+       "52"
+      ],
+      [
+       "Identification",
+       "0x00b5"
+      ],
+      [
+       "Flags",
+       "DF"
+      ],
+      [
+       "Fragment offset",
+       "0"
+      ],
+      [
+       "Header length",
+       "20"
+      ],
+      [
+       "Header checksum",
+       "0x13f5"
+      ]
+     ]
+    },
+    {
+     "proto": "tcp",
+     "title": "TCP 5432 \u2192 54026 [ACK]",
+     "fields": [
+      [
+       "Source port",
+       "5432"
+      ],
+      [
+       "Destination port",
+       "54026"
+      ],
+      [
+       "Sequence",
+       "4159232654"
+      ],
+      [
+       "Acknowledgment",
+       "1393192820"
+      ],
+      [
+       "Flags",
+       "ACK"
+      ],
+      [
+       "Window",
+       "509"
+      ],
+      [
+       "Header length",
+       "32"
+      ],
+      [
+       "Checksum",
+       "0xc6aa"
+      ]
+     ]
+    }
+   ],
+   "same": true,
+   "packet": "IPv4 id 0x00b5 \u00b7 TCP seq 4159232654",
+   "tg": null
+  },
+  {
+   "link": "dc1-leaf3:eth3--dc1-db:eth1",
+   "dir": "ba",
+   "t": 1796191736.4517384,
+   "age": 0.7,
+   "layers": [
+    {
+     "proto": "eth",
+     "title": "Ethernet aa:c1:ab:99:dd:56 \u2192 00:00:5e:00:01:01",
+     "fields": [
+      [
+       "Destination",
+       "00:00:5e:00:01:01"
+      ],
+      [
+       "Source",
+       "aa:c1:ab:99:dd:56"
+      ],
+      [
+       "Type",
+       "0x0800 IPv4"
+      ]
+     ]
+    },
+    {
+     "proto": "ipv4",
+     "title": "IPv4 10.1.10.12 \u2192 10.2.10.12",
+     "fields": [
+      [
+       "Source",
+       "10.1.10.12"
+      ],
+      [
+       "Destination",
+       "10.2.10.12"
+      ],
+      [
+       "TTL",
+       "64"
+      ],
+      [
+       "Protocol",
+       "6 TCP"
+      ],
+      [
+       "DSCP",
+       "0"
+      ],
+      [
+       "ECN",
+       "Not-ECT"
+      ],
+      [
+       "Total length",
+       "52"
+      ],
+      [
+       "Identification",
+       "0x00b5"
+      ],
+      [
+       "Flags",
+       "DF"
+      ],
+      [
+       "Fragment offset",
+       "0"
+      ],
+      [
+       "Header length",
+       "20"
+      ],
+      [
+       "Header checksum",
+       "0x11f5"
+      ]
+     ]
+    },
+    {
+     "proto": "tcp",
+     "title": "TCP 5432 \u2192 54026 [ACK]",
+     "fields": [
+      [
+       "Source port",
+       "5432"
+      ],
+      [
+       "Destination port",
+       "54026"
+      ],
+      [
+       "Sequence",
+       "4159232654"
+      ],
+      [
+       "Acknowledgment",
+       "1393192820"
+      ],
+      [
+       "Flags",
+       "ACK"
+      ],
+      [
+       "Window",
+       "509"
+      ],
+      [
+       "Header length",
+       "32"
+      ],
+      [
+       "Checksum",
+       "0xc6aa"
+      ]
+     ]
+    }
+   ],
+   "same": true,
+   "packet": "IPv4 id 0x00b5 \u00b7 TCP seq 4159232654",
+   "tg": null
+  },
+  {
+   "link": "dc2-p2-leaf2:eth3--dc2-db:eth1",
+   "dir": "ba",
+   "t": 1796191736.4518235,
+   "age": 0.7,
+   "layers": [
+    {
+     "proto": "eth",
+     "title": "Ethernet 00:00:5e:00:01:01 \u2192 aa:c1:ab:bd:a5:c3",
+     "fields": [
+      [
+       "Destination",
+       "aa:c1:ab:bd:a5:c3"
+      ],
+      [
+       "Source",
+       "00:00:5e:00:01:01"
+      ],
+      [
+       "Type",
+       "0x0800 IPv4"
+      ]
+     ]
+    },
+    {
+     "proto": "ipv4",
+     "title": "IPv4 10.1.10.12 \u2192 10.2.10.12",
+     "fields": [
+      [
+       "Source",
+       "10.1.10.12"
+      ],
+      [
+       "Destination",
+       "10.2.10.12"
+      ],
+      [
+       "TTL",
+       "60"
+      ],
+      [
+       "Protocol",
+       "6 TCP"
+      ],
+      [
+       "DSCP",
+       "0"
+      ],
+      [
+       "ECN",
+       "Not-ECT"
+      ],
+      [
+       "Total length",
+       "52"
+      ],
+      [
+       "Identification",
+       "0x00b5"
+      ],
+      [
+       "Flags",
+       "DF"
+      ],
+      [
+       "Fragment offset",
+       "0"
+      ],
+      [
+       "Header length",
+       "20"
+      ],
+      [
+       "Header checksum",
+       "0x15f5"
+      ]
+     ]
+    },
+    {
+     "proto": "tcp",
+     "title": "TCP 5432 \u2192 54026 [ACK]",
+     "fields": [
+      [
+       "Source port",
+       "5432"
+      ],
+      [
+       "Destination port",
+       "54026"
+      ],
+      [
+       "Sequence",
+       "4159232654"
+      ],
+      [
+       "Acknowledgment",
+       "1393192820"
+      ],
+      [
+       "Flags",
+       "ACK"
+      ],
+      [
+       "Window",
+       "509"
+      ],
+      [
+       "Header length",
+       "32"
+      ],
+      [
+       "Checksum",
+       "0xc6aa"
+      ]
+     ]
+    }
+   ],
+   "same": true,
+   "packet": "IPv4 id 0x00b5 \u00b7 TCP seq 4159232654",
+   "tg": null
+  }
+ ],
+ "owners": {
+  "100.64.0.1": [
+   "ispa-pe1"
+  ],
+  "100.64.2.1": [
+   "ispa-pe1"
+  ],
+  "100.64.1.2": [
+   "ispa-pe1"
+  ],
+  "100.64.1.0": [
+   "ispa-pe1"
+  ],
+  "100.64.0.2": [
+   "ispa-pe2"
+  ],
+  "100.64.1.4": [
+   "ispa-pe2"
+  ],
+  "100.64.1.1": [
+   "ispa-pe2"
+  ],
+  "100.64.2.3": [
+   "ispa-pe2"
+  ],
+  "10.101.0.33": [
+   "dc1-border1"
+  ],
+  "10.101.255.1": [
+   "dc1-border1"
+  ],
+  "10.101.0.37": [
+   "dc1-border1"
+  ],
+  "100.64.2.0": [
+   "dc1-border1"
+  ],
+  "10.101.255.4": [
+   "dc1-spine2"
+  ],
+  "10.101.0.36": [
+   "dc1-spine2"
+  ],
+  "10.101.0.38": [
+   "dc1-spine2"
+  ],
+  "10.101.0.30": [
+   "dc1-spine2"
+  ],
+  "10.101.0.22": [
+   "dc1-spine2"
+  ],
+  "10.101.0.24": [
+   "dc1-spine2"
+  ],
+  "10.101.0.26": [
+   "dc1-spine2"
+  ],
+  "10.101.0.16": [
+   "dc1-spine2"
+  ],
+  "10.101.0.28": [
+   "dc1-spine2"
+  ],
+  "10.101.0.20": [
+   "dc1-spine2"
+  ],
+  "10.101.0.18": [
+   "dc1-spine2"
+  ],
+  "10.1.10.1": [
+   "dc1-leaf3"
+  ],
+  "10.101.255.7": [
+   "dc1-leaf3"
+  ],
+  "10.101.0.5": [
+   "dc1-leaf3"
+  ],
+  "10.101.0.21": [
+   "dc1-leaf3"
+  ],
+  "10.102.255.1": [
+   "dc2-border1"
+  ],
+  "10.102.0.97": [
+   "dc2-border1"
+  ],
+  "10.102.0.101": [
+   "dc2-border1"
+  ],
+  "100.64.2.2": [
+   "dc2-border1"
+  ],
+  "10.102.255.3": [
+   "dc2-ss1"
+  ],
+  "10.102.0.66": [
+   "dc2-ss1"
+  ],
+  "10.102.0.70": [
+   "dc2-ss1"
+  ],
+  "10.102.0.72": [
+   "dc2-ss1"
+  ],
+  "10.102.0.78": [
+   "dc2-ss1"
+  ],
+  "10.102.0.98": [
+   "dc2-ss1"
+  ],
+  "10.102.0.64": [
+   "dc2-ss1"
+  ],
+  "10.102.0.68": [
+   "dc2-ss1"
+  ],
+  "10.102.0.96": [
+   "dc2-ss1"
+  ],
+  "10.102.0.76": [
+   "dc2-ss1"
+  ],
+  "10.102.0.74": [
+   "dc2-ss1"
+  ],
+  "10.102.255.7": [
+   "dc2-p2-spine1"
+  ],
+  "10.102.0.22": [
+   "dc2-p2-spine1"
+  ],
+  "10.102.0.16": [
+   "dc2-p2-spine1"
+  ],
+  "10.102.0.18": [
+   "dc2-p2-spine1"
+  ],
+  "10.102.0.20": [
+   "dc2-p2-spine1"
+  ],
+  "10.102.0.69": [
+   "dc2-p2-spine1"
+  ],
+  "10.102.0.85": [
+   "dc2-p2-spine1"
+  ],
+  "10.2.10.1": [
+   "dc2-p2-leaf2"
+  ],
+  "10.102.255.18": [
+   "dc2-p2-leaf2"
+  ],
+  "10.102.0.27": [
+   "dc2-p2-leaf2"
+  ],
+  "10.102.0.19": [
+   "dc2-p2-leaf2"
+  ],
+  "10.1.10.12": [
+   "dc1-db"
+  ],
+  "10.2.10.12": [
+   "dc2-db"
+  ]
+ },
+ "live": {
+  "vrf": {
+   "dc1-leaf3|eth3": "prod",
+   "dc1-leaf3|eth2": null,
+   "dc1-spine2|eth3": null,
+   "dc1-spine2|eth9": null,
+   "dc1-border1|eth2": null,
+   "dc1-border1|vxlan50001": "prod",
+   "dc1-border1|eth3": null,
+   "ispa-pe1|eth3": "corp",
+   "ispa-pe2|eth1": null,
+   "ispa-pe2|eth3": "corp",
+   "dc2-border1|eth3": null,
+   "dc2-border1|vxlan50001": "prod",
+   "dc2-border1|eth1": null,
+   "dc2-ss1|eth9": null,
+   "dc2-ss1|eth3": null,
+   "dc2-p2-spine1|eth5": null,
+   "dc2-p2-spine1|eth2": null,
+   "dc2-p2-leaf2|eth1": null,
+   "dc2-p2-leaf2|vxlan50001": "prod"
+  },
+  "vni": {
+   "dc1-border1|50001": "prod",
+   "dc2-border1|50001": "prod",
+   "dc2-p2-leaf2|50001": "prod"
+  },
+  "nh": {
+   "dc1-leaf3|None|10.101.255.1": [
+    "eth1",
+    "eth2"
+   ],
+   "dc1-spine2|None|10.101.255.1": [
+    "eth9"
+   ],
+   "dc1-border1|None|10.102.255.1": [
+    "eth3"
+   ],
+   "ispa-pe1|corp|10.102.255.1": [
+    "eth1"
+   ],
+   "ispa-pe2|corp|10.102.255.1": [
+    "eth3"
+   ],
+   "dc2-border1|None|10.102.255.18": [
+    "eth1",
+    "eth2"
+   ],
+   "dc2-ss1|None|10.102.255.18": [
+    "eth3",
+    "eth4"
+   ],
+   "dc2-p2-spine1|None|10.102.255.18": [
+    "eth2"
+   ],
+   "dc2-p2-leaf2|prod|10.2.10.12": [
+    "br10010"
+   ]
+  }
+ }
+}

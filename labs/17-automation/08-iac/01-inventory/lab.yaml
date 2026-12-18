@@ -1,0 +1,18 @@
+title: "Inventory, ad-hoc commands and facts"
+duration: 20
+summary: Tell Ansible which routers exist and how to reach them, run one-off commands on all of them at once, and keep what Ansible learns about each router in a fact cache.
+objectives:
+  - Write an Ansible inventory with a group, hosts and connection variables
+  - Run ad-hoc modules against a group and read what they return
+  - Gather facts and keep them in a JSON fact cache
+checks:
+  - name: "Task 1: Ansible reaches r1, r2 and r3"
+    node: controller
+    cmd: cd /root/iac/ansible && ansible routers -m ping -o 2>&1 | grep -c SUCCESS
+    regex: '^3$'
+    hint: "Add r2 and r3, with their ansible_host addresses, to the routers group in /root/iac/ansible/inventory.yml."
+  - name: "Task 2: the fact cache holds facts for every router"
+    node: controller
+    cmd: cd /root/iac/ansible && for r in r1 r2 r3; do jq -r .ansible_hostname facts/$r 2>/dev/null; done | xargs
+    contains: "r1 r2 r3"
+    hint: "Turn on the jsonfile fact cache in ansible.cfg (fact_caching, fact_caching_connection = facts), then run the setup module against the routers group."

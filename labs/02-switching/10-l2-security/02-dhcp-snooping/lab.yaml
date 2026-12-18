@@ -1,0 +1,20 @@
+title: "Rogue DHCP and DHCP snooping"
+duration: 25
+summary: Run a fake DHCP server from the visitor's desk and become the office PC's gateway, then let only the trusted port answer DHCP.
+objectives:
+  - Explain why the first DHCP offer wins and what a rogue server gains by sending one
+  - Become pc1's default gateway with a rogue DHCP server
+  - Drop DHCP server messages on untrusted ports, and explain the binding table real DHCP snooping builds
+checks:
+  - name: "Task 1: sw1 drops DHCP server messages arriving from pc1's port"
+    node: sw1
+    via: sh
+    cmd: tc -j filter show dev eth2 ingress
+    jq: '[.[] | select(.options.keys.ip_proto == "udp" and .options.keys.src_port == 67 and .options.actions[0].control_action.type == "drop")] | length == 1'
+    hint: Run tc filter show dev eth2 ingress on sw1.
+  - name: "Task 1: sw1 drops DHCP server messages arriving from the visitor's port"
+    node: sw1
+    via: sh
+    cmd: tc -j filter show dev eth3 ingress
+    jq: '[.[] | select(.options.keys.ip_proto == "udp" and .options.keys.src_port == 67 and .options.actions[0].control_action.type == "drop")] | length == 1'
+    hint: Run tc filter show dev eth3 ingress on sw1.

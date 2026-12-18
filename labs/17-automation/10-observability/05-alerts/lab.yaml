@@ -1,0 +1,28 @@
+title: "Alerts with Prometheus and Alertmanager"
+duration: 45
+summary: "Write alerting rules for a BGP session down, interface errors and a scrape target down, route them through Alertmanager to a webhook pager, then break r3's BGP session, watch the alert go pending, firing and resolved, and see why for: matters when things flap."
+objectives:
+  - "Explain the alert lifecycle (inactive, pending, firing, resolved) and what for: changes"
+  - Write Prometheus alerting rules and an Alertmanager route with grouping
+  - Fire an alert by breaking the lab and follow it to the receiver
+  - See the resolved notification after the repair, and reason about flapping
+
+checks:
+  - name: "Task 1: Prometheus has the BGPPeerDown rule loaded and sends alerts to one Alertmanager"
+    node: monitor
+    via: sh
+    cmd: echo "$(curl -s http://127.0.0.1:9090/api/v1/rules) $(curl -s http://127.0.0.1:9090/api/v1/alertmanagers)" | jq -s '([.[0].data.groups[].rules[].name] | index("BGPPeerDown") != null) and (.[1].data.activeAlertmanagers | length == 1)'
+    regex: '^true$'
+    hint: "Does /etc/prometheus/prometheus.yml have rule_files and alerting, and is alertmanager running (pgrep -x alertmanager; tail /var/log/alertmanager.log)?"
+  - name: "Task 2: the pager received a firing BGPPeerDown alert for r1's session to r3"
+    node: monitor
+    via: sh
+    cmd: jq -s 'any(.[]; .alertname == "BGPPeerDown" and .status == "firing" and .labels.peer == "10.255.0.3")' /var/log/pager.jsonl
+    regex: '^true$'
+    hint: "Is the session down (prom 'frr_bgp_peer_up')? Has for: passed (curl -s http://127.0.0.1:9090/api/v1/alerts)? Is the pager running (pgrep -f /usr/local/bin/pager)?"
+  - name: "Task 3: the pager's latest BGPPeerDown message says resolved"
+    node: monitor
+    via: sh
+    cmd: jq -rs '[.[] | select(.alertname == "BGPPeerDown")] | last | .status' /var/log/pager.jsonl
+    regex: '^resolved$'
+    hint: "Is r3's session back (prom 'frr_bgp_peer_up')? Alertmanager sends the resolved message at the next group_interval (30 s)."

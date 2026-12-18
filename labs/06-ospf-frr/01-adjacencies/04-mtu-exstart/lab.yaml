@@ -1,0 +1,20 @@
+title: "Interface MTU mismatch in ExStart"
+duration: 15
+summary: Diagnose why the r1–r2 point-to-point adjacency is stuck in ExStart, inspect Bad MTUs and DD packets, fix r1's interface MTU to 1500, and verify full loopback reachability.
+objectives:
+  - Explain why RFC 2328 checks Interface MTU in Database Description packets during ExStart
+  - Diagnose and fix an Interface MTU mismatch without masking it with mtu-ignore
+
+checks:
+  - name: "Task 1: r1–r2 point-to-point adjacency reaches Full with matching IP MTU 1500"
+    node: r1
+    via: sh
+    cmd: echo "mtu=$(cat /sys/class/net/eth2/mtu) state=$(vtysh -c 'show ip ospf neighbor json' | jq -r '[.neighbors[][] | select(.ifaceName | startswith("eth2")) | .converged] | first // "none"')"
+    contains: "mtu=1500 state=Full"
+    hint: Check `show ip ospf interface eth2` on r1 for the MTU it advertises, and `ip link show eth2` in the shell.
+  - name: "Baseline: r1 reaches every remote loopback (r2, r3, r4)"
+    node: r1
+    via: sh
+    cmd: sh -c 'ping -c2 -W1 -I 10.255.0.1 10.255.0.2 && ping -c2 -W1 -I 10.255.0.1 10.255.0.3 && ping -c2 -W1 -I 10.255.0.1 10.255.0.4 && echo ALL_OK'
+    contains: "ALL_OK"
+    hint: The LAN carries this even while the r1–r2 link is stuck. If it fails, check `show ip route ospf` on r1.

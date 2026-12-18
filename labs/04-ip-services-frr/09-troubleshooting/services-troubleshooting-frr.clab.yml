@@ -1,0 +1,156 @@
+# IP services troubleshooting: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: services-troubleshooting-frr
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.1.10 pc1 pc1-eth1
+        192.168.3.10 guest guest-eth1
+        192.168.1.1 r1 r1-eth1
+        10.0.1.0 r1-eth2
+        192.168.3.1 r1-eth3
+        192.168.2.1 r1-eth4
+        10.0.1.1 edge edge-eth1
+        203.0.113.2 edge-eth2
+        203.0.113.20 edge-eth2
+        203.0.113.10 web web-eth1
+        192.168.2.10 noc noc-eth1
+        192.168.2.20 tick tick-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    pc1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: pc1 · staff
+      binds:
+      - configs/pc1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    guest:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: guest · visitor Wi-Fi
+      binds:
+      - configs/guest.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    r1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: r1 · site router
+      env:
+        PYITE_FRR_DAEMONS: staticd
+      binds:
+      - configs/r1.conf:/etc/pyite/start.conf:ro
+      - configs/r1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    edge:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: edge · NAT
+      env:
+        PYITE_FRR_DAEMONS: staticd
+      binds:
+      - configs/edge.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip route del default dev eth0
+      - nft add table ip edge
+      - nft add chain ip edge prerouting '{ type nat hook prerouting priority dstnat; }'
+      - nft add chain ip edge postrouting '{ type nat hook postrouting priority srcnat; }'
+      - nft add rule ip edge prerouting iifname eth2 ip daddr 203.0.113.20 dnat to 192.168.2.20
+      - nft add rule ip edge postrouting oifname eth2 ip saddr 192.168.0.0/16 snat to 203.0.113.2
+      - nft add rule ip edge postrouting oifname eth2 ip saddr 192.168.2.20 snat to 203.0.113.20
+    web:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: web · the partner, on the Internet
+      binds:
+      - configs/web.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    sw1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: sw1 · operations switch
+      binds:
+      - configs/sw1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    noc:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: noc · RADIUS, PTP grandmaster
+      binds:
+      - configs/noc.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    tick:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: tick · trading server
+      binds:
+      - configs/tick.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - pc1:eth1
+    - r1:eth1
+  - endpoints:
+    - r1:eth2
+    - edge:eth1
+  - endpoints:
+    - guest:eth1
+    - r1:eth3
+  - endpoints:
+    - r1:eth4
+    - sw1:eth1
+  - endpoints:
+    - sw1:eth2
+    - noc:eth1
+  - endpoints:
+    - sw1:eth3
+    - tick:eth1
+  - endpoints:
+    - edge:eth2
+    - web:eth1

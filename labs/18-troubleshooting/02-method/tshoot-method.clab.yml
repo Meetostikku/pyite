@@ -1,0 +1,162 @@
+# A method for troubleshooting networks: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: tshoot-method
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.1.10 client client-eth1
+        192.168.3.10 branch branch-eth1
+        10.255.0.1 r1 r1-lo
+        192.168.1.1 r1-eth1
+        192.168.3.1 r1-eth3
+        10.0.1.0 r1-eth2
+        10.255.0.2 r2 r2-lo
+        10.0.1.1 r2-eth1
+        10.0.2.0 r2-eth2
+        10.255.0.3 r3 r3-lo
+        192.168.2.1 r3-eth2
+        10.0.2.1 r3-eth1
+        10.0.3.0 r3-eth3
+        10.255.0.4 r4 r4-lo
+        192.168.4.1 r4-eth2
+        10.0.3.1 r4-eth1
+        192.168.2.10 app app-eth1
+        192.168.4.10 partner partner-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    client:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: client · Office A
+      binds:
+      - configs/client.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    branch:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: branch · Office B
+      binds:
+      - configs/branch.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    r1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: r1 · AS65001 edge
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospfd staticd
+      binds:
+      - configs/r1.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip route del default dev eth0 2>/dev/null || true
+    r2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: r2 · core
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospfd staticd
+      binds:
+      - configs/r2.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip route del default dev eth0 2>/dev/null || true
+      - nft add table inet filter
+      - nft add chain inet filter forward '{ type filter hook forward priority 0; policy accept; }'
+      - nft add rule inet filter forward ip saddr 192.168.1.0/24 ip daddr 192.168.2.10 tcp dport 80 counter drop
+    r3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: r3 · AS65001 border
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospfd staticd
+      binds:
+      - configs/r3.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip route del default dev eth0 2>/dev/null || true
+    r4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: r4 · AS65002 partner
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospfd staticd
+      binds:
+      - configs/r4.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip route del default dev eth0 2>/dev/null || true
+    app:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: app · internal web
+      binds:
+      - configs/app.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    partner:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: partner · external web
+      binds:
+      - configs/partner.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - client:eth1
+    - r1:eth1
+  - endpoints:
+    - branch:eth1
+    - r1:eth3
+  - endpoints:
+    - r1:eth2
+    - r2:eth1
+  - endpoints:
+    - r2:eth2
+    - r3:eth1
+  - endpoints:
+    - r3:eth2
+    - app:eth1
+  - endpoints:
+    - r3:eth3
+    - r4:eth1
+  - endpoints:
+    - r4:eth2
+    - partner:eth1

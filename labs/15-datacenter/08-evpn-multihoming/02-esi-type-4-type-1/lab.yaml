@@ -1,0 +1,27 @@
+title: Ethernet Segment Identifier, Route Type 4, and Route Type 1
+aliases: [dc-evpn-multihoming-02-esi-type-4-type-1]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Define an All-Active EVPN Ethernet Segment (es-h1) on leaf1 and leaf2 and verify Route Type 4 (ES) and Route Type 1 (Ethernet A-D) advertisements.
+objectives:
+  - Explain how Route Type 4 (ES) enables peer auto-discovery and Route Type 1 (Ethernet A-D) enables aliasing and mass withdraw
+  - Configure Ethernet Segment es-h1 on leaf1 and leaf2 and verify Type 4, Type 1, and h1-to-h2 reachability
+
+checks:
+  - name: "Task 1: leaf1 advertises EVPN Route Type 4 (ES) and Route Type 1 (A-D) for ESI 00:11:11:11:11:11:11:11:11:01"
+    node: spine1
+    cmd: show network-instance default protocols bgp routes evpn route-type 4 summary
+    regex: '10\.255\.0\.11[\s\S]*10\.255\.0\.12|10\.255\.0\.12[\s\S]*10\.255\.0\.11'
+    hint: Check `show network-instance default protocols bgp routes evpn route-type 4 summary` on spine1 and verify es-h1 is enabled on both leaf1 and leaf2.
+
+  - name: "Task 1: leaf3 receives EVPN Route Type 1 (Ethernet A-D) from both leaf1 and leaf2"
+    node: leaf3
+    cmd: show network-instance default protocols bgp routes evpn route-type 1 summary
+    regex: '10\.255\.0\.11[\s\S]*10\.255\.0\.12|10\.255\.0\.12[\s\S]*10\.255\.0\.11'
+    hint: Check `show network-instance default protocols bgp routes evpn route-type 1 summary` on leaf3.
+
+  - name: "Task 1: dual-homed h1 reaches h2 across the EVPN-VXLAN fabric"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.10.20
+    contains: " 0% packet loss"
+    hint: Check `show network-instance tenant-a bridge-table mac-table all` on leaf1, leaf2, and leaf3.

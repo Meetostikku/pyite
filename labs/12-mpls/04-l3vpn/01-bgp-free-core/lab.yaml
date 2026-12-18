@@ -1,0 +1,22 @@
+title: "BGP-free core and MP-BGP VPNv4 peering"
+aliases: [mpls-l3vpn, mpls-02-l3vpn]   # ids before series conversion / ADR-0013; saved progress and links still work
+duration: 15
+summary: Establish an MP-BGP VPNv4 (AFI 1 / SAFI 128) iBGP session between PE loopbacks across a BGP-free LDP core.
+objectives:
+  - Explain how a BGP-free core carries customer VPN traffic using only PE loopback LSPs
+  - Bring up a loopback MP-BGP VPNv4 peering between pe1 and pe2 with default IPv4 unicast disabled
+  - Verify that core LSR p1 carries zero BGP sessions and zero customer routes
+
+checks:
+  - name: "Baseline: p1 remains BGP-free with no customer 192.168.x.x routes"
+    node: p1
+    cmd: show ip route
+    not_contains: "192.168."
+    hint: p1 should only carry core IS-IS routes and LDP loopback labels.
+
+  - name: "Task 1: pe1 has an Established MP-BGP VPNv4 session to pe2 (10.255.0.3)"
+    node: pe1
+    cmd: show bgp ipv4 vpn summary json
+    jq: '.peers["10.255.0.3"].state // ""'
+    equals: "Established"
+    hint: Check `show bgp ipv4 vpn summary` on pe1 and pe2; ensure `update-source lo` and `activate` under `address-family ipv4 vpn`.

@@ -1,0 +1,38 @@
+title: "Services, kube-proxy and CoreDNS"
+duration: 30
+summary: Put a stable virtual address in front of the web pods, read the NAT chains kube-proxy writes for it and the conntrack entry of each connection, resolve it through CoreDNS, and open it to the outside with a NodePort.
+objectives:
+  - Read the KUBE-SERVICES, KUBE-SVC and KUBE-SEP chains kube-proxy writes for a ClusterIP Service and the conntrack entry of a load-balanced connection
+  - Explain the pod's resolv.conf, CoreDNS's records for normal and headless Services, and the ndots option
+  - Reach a Service through a NodePort from outside the cluster and see the source NAT that comes with it
+
+checks:
+  - name: "Task 1: cli reaches Service web by its ClusterIP and by its name"
+    node: cp
+    via: sh
+    cmd: "ip=$(kubectl get svc web -o jsonpath='{.spec.clusterIP}') && kubectl exec cli -- wget -qO- -T2 http://$ip/ && kubectl exec cli -- wget -qO- -T2 http://web/"
+    regex: "^web-\\S+\\nweb-\\S+"
+    hint: Create a ClusterIP Service named web selecting app=web on port 80.
+  - name: "Task 2: the headless Service web-headless resolves to both web pods"
+    node: cp
+    via: sh
+    cmd: "kubectl get svc web-headless -o jsonpath='{.spec.clusterIP}{\"\\n\"}' && kubectl exec cli -- nslookup web-headless.default.svc.cluster.local | grep -c '^Address: 10\\.42\\.'"
+    regex: "^None\\n2$"
+    hint: Create Service web-headless with clusterIP None, selecting app=web.
+  - name: "Task 3: client reaches web through NodePort 30080 on cp"
+    node: client
+    via: sh
+    cmd: curl -s -m3 http://192.168.1.10:30080/
+    regex: "^web-"
+    hint: Create Service web-np of type NodePort, selecting app=web, port 80, nodePort 30080.
+
+tests:
+  - name: "cli fetches Service web six times"
+    node: cp
+    cmd: for i in 1 2 3 4 5 6; do kubectl exec cli -- wget -qO- -T2 http://web/; done
+    description: Six small HTTP requests to the ClusterIP; kube-proxy picks a web pod for each new connection.
+  - name: "client fetches web through NodePort 30080"
+    node: client
+    cmd: curl -s -m 3 http://192.168.1.10:30080/
+    record: 1m
+    description: A Transmission Control Protocol (TCP) connection to cp's NodePort that kube-proxy carries to a web pod, often on another node through the VXLAN overlay.

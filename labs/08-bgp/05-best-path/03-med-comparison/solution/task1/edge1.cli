@@ -1,0 +1,1 @@
+set / network-instance default protocols bgp best-path-selection always-compare-med true

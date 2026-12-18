@@ -1,0 +1,94 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "web",
+      "position": {
+        "x": 60,
+        "y": 130
+      }
+    },
+    {
+      "id": "mail",
+      "position": {
+        "x": 60,
+        "y": 290
+      }
+    },
+    {
+      "id": "edge",
+      "position": {
+        "x": 230,
+        "y": 210
+      }
+    },
+    {
+      "id": "up",
+      "position": {
+        "x": 420,
+        "y": 210
+      }
+    },
+    {
+      "id": "inet",
+      "position": {
+        "x": 620,
+        "y": 210
+      }
+    },
+    {
+      "id": "bot",
+      "position": {
+        "x": 800,
+        "y": 130
+      }
+    },
+    {
+      "id": "user",
+      "position": {
+        "x": 800,
+        "y": 290
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 980,
+        "y": 130
+      },
+      "script": "sudo labctl check inet-ddos-rtbh-frr",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 980,
+        "y": 190
+      },
+      "script": "sudo labctl solve inet-ddos-rtbh-frr",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 980,
+        "y": 250
+      },
+      "script": "sudo labctl reset inet-ddos-rtbh-frr",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

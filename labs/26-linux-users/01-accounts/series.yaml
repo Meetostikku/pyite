@@ -1,0 +1,18 @@
+title: "Accounts and groups"
+level: foundation
+tags: [linux, users, groups, passwd, shadow, useradd, usermod, userdel, chage, gpasswd, newgrp, su, sudo, sudoers]
+summary: Read the files that hold a Linux server's accounts field by field, add, change and remove users, set password ageing and lock an account, give people groups, and hand out root's power with sudo instead of root's password.
+
+tests:
+  - name: "Who is on srv1?"
+    node: srv1
+    cmd: "getent passwd | awk -F: '$3 == 0 || $3 >= 1000'; echo; getent group | awk -F: '$3 >= 1000 || $1 == \"sudo\"'"
+    description: Accounts with user number 0 or 1000 and above, and the groups people are in.
+  - name: "Password state of every person"
+    node: srv1
+    cmd: "for u in $(getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 {print $1}'); do passwd -S \"$u\"; done"
+    description: One line per account from passwd -S, the status letter and the ageing numbers.
+  - name: "Is the sudo policy valid?"
+    node: srv1
+    cmd: visudo -c
+    description: Parses /etc/sudoers and every file it includes, and says whether they are all valid.

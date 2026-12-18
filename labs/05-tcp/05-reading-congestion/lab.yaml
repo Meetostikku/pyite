@@ -1,0 +1,11 @@
+type: reading
+title: "Congestion, queues and delay"
+level: advanced
+duration: 15
+tags: [tcp, congestion, bdp, queues, delay, reno, cubic, bbr]
+summary: Why every sender must slow down for the network, how much data a path holds, where delay really comes from, and the ideas behind Reno, CUBIC and BBR.
+objectives:
+  - Explain what congestion collapse is and why senders must react to congestion themselves
+  - Work out a path's bandwidth-delay product and say why the window must reach it
+  - Name the parts of a round trip and say which one grows under load
+  - Describe in one sentence each how Reno, CUBIC and BBR decide how fast to send

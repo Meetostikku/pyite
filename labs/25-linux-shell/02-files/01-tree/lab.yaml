@@ -1,0 +1,27 @@
+title: "The file tree and what ls -l tells you"
+duration: 40
+summary: Find where a Linux server keeps settings, logs and programs, read every field of ls -l, spot a hidden file, and ask file what a file really contains.
+objectives:
+  - Say which part of the tree (by the Filesystem Hierarchy Standard) holds configuration, variable data and locally installed programs, and move a misplaced file there
+  - Read the type, permissions, link count, owner, group, size and time in a line of ls -l, and list hidden files
+  - Tell a file's real type from its name with file
+
+checks:
+  - name: "Task 1: tally's log is in /var/log/tally, not in /etc/tally"
+    node: srv1
+    via: sh
+    cmd: '[ -f /var/log/tally/tally.log ] && [ ! -e /etc/tally/tally.log ] && grep -q "counted 6" /var/log/tally/tally.log && echo correct || echo "not yet"'
+    contains: correct
+    hint: "ls -l /etc/tally /var/log shows where the log is now. mkdir -p makes a folder; mv moves a file."
+  - name: "Task 2: /root/answers/newest-owner names the owner of the newest file in /srv/inbox"
+    node: srv1
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/newest-owner 2>/dev/null)" = bob ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "ls -lt sorts by time, newest first. Does it show every file in the folder?"
+  - name: "Task 3: /root/answers/impostor names the inbox file whose content isn't what its name says"
+    node: srv1
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/impostor 2>/dev/null)" = invoice-0412.pdf ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "file /srv/inbox/* reads the first bytes of each file and says what they are."

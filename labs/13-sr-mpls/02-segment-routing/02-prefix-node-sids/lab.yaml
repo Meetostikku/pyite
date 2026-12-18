@@ -1,0 +1,29 @@
+title: "Prefix-SIDs, Node-SIDs, and global label switching"
+aliases: [srmpls-segment-routing-02-prefix-node-sids]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Assign Node-SID indexes to every router loopback, trace PUSH/CONTINUE/NEXT across the BGP-free core, and restore h1-to-h2 reachability.
+objectives:
+  - Advertise global Node-SID indexes in IS-IS Prefix-SID sub-TLV 3 (TLV 135)
+  - Trace PUSH, CONTINUE (swap), and NEXT (pop) label forwarding across a BGP-free core and compare SR-MPLS to LDP label state
+
+checks:
+  - name: "Task 1: r1 pushes Node-SID label 16005 onto BGP route 192.168.2.0/24"
+    node: r1
+    cmd: show ip route 192.168.2.0/24 json
+    jq: '.["192.168.2.0/24"][0].nexthops[] | select(.fib == true) | .labels[0]'
+    equals: 16005
+    hint: Check `show ip route 192.168.2.0/24` on r1 and `show isis database detail r5.00-00` to verify r5 advertises Prefix-SID index 5.
+
+  - name: "Task 1: r2 swaps global Node-SID 16005 to 16005 toward r3 (CONTINUE)"
+    node: r2
+    cmd: show mpls table json
+    jq: '.["16005"].nexthops[0] | (.nexthop + "|" + (.outLabel|tostring))'
+    equals: "10.0.3.1|16005"
+    hint: Check `show mpls table` on r2; label 16005 should swap to 16005 via 10.0.3.1 (r3).
+
+  - name: "Task 1: h1 reaches h2 across the BGP-free SR-MPLS core"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Check `show mpls table` on r1, r2, r3, and r5 and verify both directions (16005 forward, 16001 return) are programmed.

@@ -1,0 +1,20 @@
+set / system name host-name r1
+set / system grpc-server default admin-state enable
+set / system grpc-server default network-instance default
+set / system grpc-server default port 57400
+set / system grpc-server default services [ gnmi ]
+set / system grpc-server default tls-profile clab-profile
+set / interface ethernet-1/1 admin-state enable
+set / interface ethernet-1/1 description to-collector
+set / interface ethernet-1/1 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 address 192.168.1.1/24
+set / interface ethernet-1/2 admin-state enable
+set / interface ethernet-1/2 description to-r2
+set / interface ethernet-1/2 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/2 subinterface 0 ipv4 address 10.0.1.0/31
+set / interface system0 admin-state enable
+set / interface system0 subinterface 0 ipv4 admin-state enable
+set / interface system0 subinterface 0 ipv4 address 10.255.0.1/32
+set / network-instance default interface ethernet-1/1.0
+set / network-instance default interface ethernet-1/2.0
+set / network-instance default interface system0.0

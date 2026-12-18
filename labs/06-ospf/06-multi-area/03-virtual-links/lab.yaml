@@ -1,0 +1,26 @@
+title: "The Backbone Rule and Virtual Links"
+aliases: [ospf-multi-area-03-virtual-links]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Observe why Area 3 behind Area 2 is unreachable under RFC 3509, configure an OSPF virtual link across transit Area 2, and verify end-to-end h1-to-h2 reachability.
+objectives:
+  - Explain why a router without an active Area 0 attachment cannot relay routes between non-backbone areas
+  - Repair a disconnected area with an OSPF virtual link across a transit area and verify unicast Area 0 transport
+
+checks:
+  - name: "Task 1: r3 and r4 establish a Full OSPF virtual link (VLINK0) across transit Area 2"
+    node: r3
+    cmd: show ip ospf neighbor json
+    jq: '[.neighbors["10.255.0.4"][] | select(.ifaceName=="VLINK0") | .converged][0] // ""'
+    equals: "Full"
+    hint: Check `show ip ospf neighbor` and `show ip ospf interface VLINK0` on r3 and r4; both sides must configure `area 0.0.0.2 virtual-link <peer-rid>`.
+  - name: "Task 1: r1 installs an OSPF inter-area route to Area 3 (192.168.2.0/24)"
+    node: r1
+    cmd: show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24
+    contains: "ospfv2"
+    hint: Check `show ip ospf database summary` on r3 and `show network-instance default protocols ospf database` on r1.
+  - name: "Task 1: h1 (Area 1) reaches h2 (Area 3) across Area 0 and the Area 2 virtual link"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Run `traceroute -n -q1 -w1 192.168.2.10` on h1 to see where forwarding stops.

@@ -1,0 +1,43 @@
+title: "The SRv6 locator: encoding instructions in IPv6"
+aliases: [srv6-01-locators-sids-01-locator]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Define an SRv6 locator with LOC:FUNCT:ARG structure in Zebra on all four routers and see why defining a pool does not yet advertise routes.
+objectives:
+  - Explain how SRv6 encodes forwarding instructions in 128-bit IPv6 addresses without an MPLS label table
+  - Configure an SRv6 encapsulation source address and locator with explicit Block, Node, and Function bit lengths in Zebra
+
+checks:
+  - name: "Baseline: h1 reaches h2 (2001:db8:2::10) over the native IPv6 underlay"
+    node: h1
+    via: sh
+    cmd: ping -6 -c2 -W1 2001:db8:2::10
+    contains: " 0% packet loss"
+    hint: Check `show isis neighbor` and `show ipv6 route` on r1–r4.
+
+  - name: "Task 1: r1 configures SRv6 locator MAIN (fc00:0:1::/48, 32/16/16)"
+    node: r1
+    cmd: show segment-routing srv6 locator json
+    jq: '.locators[] | select(.name=="MAIN") | (.prefix + "|" + (.blockBitsLength|tostring) + "|" + (.nodeBitsLength|tostring) + "|" + (.functionBitsLength|tostring) + "|" + (.statusUp|tostring))'
+    equals: "fc00:0:1::/48|32|16|16|true"
+    hint: Run `show segment-routing srv6 locator detail` on r1 and verify `prefix fc00:0:1::/48 block-len 32 node-len 16 func-bits 16`.
+
+  - name: "Task 1: r2 configures SRv6 locator MAIN (fc00:0:2::/48, 32/16/16)"
+    node: r2
+    cmd: show segment-routing srv6 locator json
+    jq: '.locators[] | select(.name=="MAIN") | (.prefix + "|" + (.blockBitsLength|tostring) + "|" + (.nodeBitsLength|tostring) + "|" + (.functionBitsLength|tostring) + "|" + (.statusUp|tostring))'
+    equals: "fc00:0:2::/48|32|16|16|true"
+    hint: Run `show segment-routing srv6 locator detail` on r2.
+
+  - name: "Task 1: r3 configures SRv6 locator MAIN (fc00:0:3::/48, 32/16/16)"
+    node: r3
+    cmd: show segment-routing srv6 locator json
+    jq: '.locators[] | select(.name=="MAIN") | (.prefix + "|" + (.blockBitsLength|tostring) + "|" + (.nodeBitsLength|tostring) + "|" + (.functionBitsLength|tostring) + "|" + (.statusUp|tostring))'
+    equals: "fc00:0:3::/48|32|16|16|true"
+    hint: Run `show segment-routing srv6 locator detail` on r3.
+
+  - name: "Task 1: r4 configures SRv6 locator MAIN (fc00:0:4::/48, 32/16/16)"
+    node: r4
+    cmd: show segment-routing srv6 locator json
+    jq: '.locators[] | select(.name=="MAIN") | (.prefix + "|" + (.blockBitsLength|tostring) + "|" + (.nodeBitsLength|tostring) + "|" + (.functionBitsLength|tostring) + "|" + (.statusUp|tostring))'
+    equals: "fc00:0:4::/48|32|16|16|true"
+    hint: Run `show segment-routing srv6 locator detail` on r4.

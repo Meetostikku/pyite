@@ -1,0 +1,26 @@
+title: "Broadcast networks, DR/BDR election, and 2-Way state"
+duration: 20
+summary: Bring routers r1 and r3 onto the Area 0 LAN, observe non-preemptive DR/BDR election, and see why DROthers stop in 2-Way state.
+objectives:
+  - Explain DR/BDR election, non-preemption, and why DROthers stop in 2-Way state
+  - Configure OSPFv2 on FRR with explicit interface priorities and passive loopbacks
+
+checks:
+  - name: "Task 1: r1 has Full adjacencies to r2, r3, and r4 on the LAN"
+    node: r1
+    cmd: show ip ospf neighbor json
+    jq: '([.neighbors | to_entries[] | select(.value[0].converged == "Full") | .key] | sort | join(","))'
+    equals: "10.255.0.2,10.255.0.3,10.255.0.4"
+    hint: Check `show ip ospf interface eth1` and `show ip ospf neighbor` on r1.
+  - name: "Task 1: r1 has priority 100 on eth1"
+    node: r1
+    cmd: show ip ospf interface eth1 json
+    jq: '.interfaces.eth1.priority'
+    equals: "100"
+    hint: Check `show ip ospf interface eth1` on r1 for `Priority`.
+  - name: "Task 1: r3 and r4 are DROthers in 2-Way state with each other while Full with DR and BDR"
+    node: r4
+    cmd: show ip ospf neighbor json
+    jq: '(.neighbors["10.255.0.1"][0].converged // "") + "|" + (.neighbors["10.255.0.2"][0].converged // "") + "|" + (.neighbors["10.255.0.3"][0].nbrState // "")'
+    equals: "Full|Full|2-Way/DROther"
+    hint: Check `show ip ospf neighbor` on r4 and verify r3 has priority 0 on eth1.

@@ -1,0 +1,26 @@
+title: "Remote LFA: a tunnel to the PQ node"
+duration: 30
+summary: Find the router that is safe to tunnel to (the PQ node), turn on Remote LFA on r1, let the PQ node accept a targeted LDP session, and read the two-label backup that protects h2's network.
+objectives:
+  - Work out P-space, extended P-space and Q-space on a ring, and find the PQ node (RFC 7490)
+  - Enable Remote LFA with an LDP tunnel in FRR's IS-IS, and accept the targeted LDP session it needs on the PQ node
+  - Read the two-label repair stack and say what each label means
+
+checks:
+  - name: "Task 1: r1 sends targeted LDP hellos to its PQ node, r4 (10.255.0.4)"
+    node: r1
+    cmd: show mpls ldp discovery detail
+    contains: "10.255.0.1 -> 10.255.0.4"
+    hint: Remote LFA is enabled per interface, next to classic LFA, with `isis fast-reroute remote-lfa tunnel mpls-ldp level-2` on the protected interface (eth1).
+  - name: "Task 2: r1 has an operational targeted LDP session with r4"
+    node: r1
+    cmd: show mpls ldp neighbor json
+    jq: '[.neighbors[] | select(.neighborId == "10.255.0.4") | .state] | join(",")'
+    equals: OPERATIONAL
+    hint: Run `show mpls ldp discovery` on r4. A router ignores targeted hellos unless it is told to accept them (`discovery targeted-hello accept` under `mpls ldp`, `address-family ipv4`).
+  - name: "Task 2: r1's route to 192.168.2.0/24 has a backup next hop with two labels"
+    node: r1
+    cmd: show ip route 192.168.2.0/24 json
+    jq: '.["192.168.2.0/24"][0].backupNexthops[0].labels | length | tostring'
+    equals: "2"
+    hint: Run `show ip route 192.168.2.0/24` on r1 and `show mpls ldp binding 192.168.2.0/24` on r4. r1 needs r4's label for the prefix, which it only learns over the targeted session.

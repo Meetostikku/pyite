@@ -1,0 +1,27 @@
+title: "Shell variables, the environment and PATH"
+duration: 45
+summary: See the difference between a shell variable and an environment variable, pass one to a program with export, follow how PATH picks which file runs for a command, and clear the shell's memory of where it found one.
+objectives:
+  - Tell a shell variable from an environment variable, and pass one to a child process with export
+  - Predict which file runs for a command name from PATH, and list every candidate with type -a
+  - Explain the shell's hash table, and clear it with hash -r after a command moves
+
+checks:
+  - name: "Task 1: /root/answers/greet holds what greet printed with OFFICE exported as hq"
+    node: srv1
+    via: sh
+    cmd: "grep -qx \"greet: OFFICE is 'hq'\" /root/answers/greet 2>/dev/null && echo correct || echo 'not yet'"
+    contains: correct
+    hint: "greet is a separate program. declare -p OFFICE shows whether the variable is exported (-x)."
+  - name: "Task 2: /root/answers/report-path holds the full path of the file that runs when you type report"
+    node: srv1
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/report-path 2>/dev/null)" = /usr/local/bin/report ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "echo $PATH shows the folders in the order they are searched; type -a report lists every match in that order."
+  - name: "Task 3: the old report is off the PATH, and /root/answers/report-out holds report 2.0's output"
+    node: srv1
+    via: sh
+    cmd: '[ ! -e /usr/local/bin/report ] && [ -x /usr/bin/report ] && grep -q "^report 2.0" /root/answers/report-out 2>/dev/null && echo correct || echo "not yet"'
+    contains: correct
+    hint: "type report shows whether the shell is still using a remembered path. help hash shows how to make it forget."

@@ -1,0 +1,28 @@
+title: "A journal that survives a reboot"
+duration: 40
+summary: Find where the journal keeps its files, move it from memory to disk, cap how much disk it may use, and clear out old archives.
+objectives:
+  - Tell a volatile journal (/run/log/journal) from a persistent one (/var/log/journal)
+  - Change journald's settings with a drop-in in /etc/systemd/journald.conf.d, and see the merged result
+  - Limit the journal's disk use with SystemMaxUse=, and check what journald reports
+  - Remove old archived journal files with journalctl --vacuum-files, --vacuum-size or --vacuum-time
+
+checks:
+  - name: "Task 1: the journal is written to /var/log/journal"
+    node: srv1
+    via: sh
+    cmd: 'm=$(cat /etc/machine-id); s=$(systemd-analyze cat-config systemd/journald.conf | sed -n "s/^Storage=//p" | tail -1); if [ "$s" = volatile ] || [ -d /run/log/journal/$m ] || [ ! -e /var/log/journal/$m/system.journal ]; then echo "not yet (Storage=${s:-default})"; else echo correct; fi'
+    contains: correct
+    hint: "systemd-analyze cat-config systemd/journald.conf shows every setting and the file it comes from. After the change, restart systemd-journald and run journalctl --flush."
+  - name: "Task 2: the journal may use at most 100M of disk, and journald says so"
+    node: srv1
+    via: sh
+    cmd: 'systemd-analyze cat-config systemd/journald.conf | sed -n "s/^SystemMaxUse=//p" | tail -1; journalctl -q -u systemd-journald -g "System Journal" -n1 -o cat --no-pager'
+    regex: '(?s)^100M\s.*max 100(\.0)?M'
+    hint: "SystemMaxUse= goes in a [Journal] section of a drop-in. journalctl -u systemd-journald shows the size line journald prints when it opens the system journal."
+  - name: "Task 3: at most two archived journal files are left"
+    node: srv1
+    via: sh
+    cmd: 'n=$(ls /var/log/journal/$(cat /etc/machine-id)/ | grep -c "^system@"); echo "$n archived"; [ "$n" -le 2 ] && echo correct'
+    contains: correct
+    hint: "ls /var/log/journal/*/ lists the files; archived ones have an @ in their name. journalctl --vacuum-files= keeps the newest ones."

@@ -1,0 +1,19 @@
+title: "Encrypting the overlay with IPsec"
+duration: 25
+summary: Protect every GRE packet with IPsec transport mode, with nhrpd asking strongSwan for a security association to each peer as it needs one.
+objectives:
+  - Explain why GRE needs IPsec and why DMVPN uses transport mode with GRE-only traffic selectors
+  - Configure strongSwan and nhrpd so that every NHRP peer gets its own IKEv2 security association on demand
+checks:
+  - name: "Task 1: hub has an IPsec transport-mode SA protecting GRE to spoke1"
+    node: hub
+    via: sh
+    cmd: swanctl --list-sas
+    regex: 'INSTALLED, TRANSPORT(.|\n)*remote 203\.0\.113\.2/32\[gre\]'
+    hint: "swanctl --list-conns on the hub: is the dmvpn profile loaded? show running-config: does gre1 refer to it?"
+  - name: "Task 1: hub has an IPsec transport-mode SA protecting GRE to spoke2"
+    node: hub
+    via: sh
+    cmd: swanctl --list-sas
+    regex: 'INSTALLED, TRANSPORT(.|\n)*remote 192\.0\.2\.2/32\[gre\]'
+    hint: "tail /var/log/charon.log on spoke2: did nhrpd ask charon to start a tunnel?"

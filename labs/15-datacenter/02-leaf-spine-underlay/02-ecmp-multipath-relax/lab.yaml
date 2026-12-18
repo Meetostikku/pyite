@@ -1,0 +1,34 @@
+title: ECMP and multipath relax
+aliases: [dc-leaf-spine-underlay-02-ecmp-multipath-relax]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Enable BGP multipath with allow-multiple-as so both leaves load-share traffic across distinct spine ASNs.
+objectives:
+  - Explain why strict BGP multipath ignores equal-length paths from different spine ASNs
+  - Configure ebgp maximum-paths and allow-multiple-as on both leaves and verify active-active forwarding across both spines
+
+checks:
+  - name: "Task 1: leaf1 installs two ECMP next hops to 192.168.2.0/24 via spine1 and spine2"
+    node: leaf1
+    cmd: show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24
+    regex: 'ethernet-1/1\.0[\s\S]*ethernet-1/2\.0'
+    hint: Check `show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24` on leaf1; both ebgp maximum-paths 2 and allow-multiple-as true are needed.
+
+  - name: "Task 1: leaf2 installs two ECMP next hops to 192.168.1.0/24 via spine1 and spine2"
+    node: leaf2
+    cmd: show network-instance default route-table ipv4-unicast prefix 192.168.1.0/24
+    regex: 'ethernet-1/1\.0[\s\S]*ethernet-1/2\.0'
+    hint: Check `show network-instance default route-table ipv4-unicast prefix 192.168.1.0/24` on leaf2; both ebgp maximum-paths 2 and allow-multiple-as true are needed.
+
+  - name: "Task 1: leaf1 has multipath allow-multiple-as enabled with 2 eBGP paths"
+    node: leaf1
+    cmd: info from state network-instance default protocols bgp afi-safi ipv4-unicast multipath | as json
+    jq: '((.["allow-multiple-as"] // false) | tostring) + "|" + ((.ebgp["maximum-paths"] // 0) | tostring)'
+    equals: "true|2"
+    hint: Check `info from state network-instance default protocols bgp afi-safi ipv4-unicast multipath` on leaf1.
+
+  - name: "Task 1: leaf2 has multipath allow-multiple-as enabled with 2 eBGP paths"
+    node: leaf2
+    cmd: info from state network-instance default protocols bgp afi-safi ipv4-unicast multipath | as json
+    jq: '((.["allow-multiple-as"] // false) | tostring) + "|" + ((.ebgp["maximum-paths"] // 0) | tostring)'
+    equals: "true|2"
+    hint: Check `info from state network-instance default protocols bgp afi-safi ipv4-unicast multipath` on leaf2.

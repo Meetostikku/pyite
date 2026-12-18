@@ -1,0 +1,10 @@
+{
+  "ipv4Unicast": {
+    "routerId": "10.255.0.2",
+    "as": 65002,
+    "peers": {
+      "10.0.12.1": {"remoteAs": 65001, "state": "Established", "pfxRcd": 3},
+      "10.255.0.9": {"remoteAs": 65002, "state": "Active", "pfxRcd": 0}
+    }
+  }
+}

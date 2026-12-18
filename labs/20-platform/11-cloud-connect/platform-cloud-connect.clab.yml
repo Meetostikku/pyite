@@ -1,0 +1,186 @@
+# Connecting VPCs and on-premises: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: platform-cloud-connect
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        10.1.1.10 a1 a1-eth1
+        10.1.1.1 vpca vpca-eth1
+        10.255.12.0 vpca-eth2
+        10.255.1.0 vpca-eth3
+        10.2.1.10 b1 b1-eth1
+        10.2.1.1 vpcb vpcb-eth1
+        10.255.12.1 vpcb-eth2
+        10.255.23.0 vpcb-eth3
+        10.255.2.0 vpcb-eth4
+        10.3.1.10 c1 c1-eth1
+        10.3.1.1 vpcc vpcc-eth1
+        10.255.23.1 vpcc-eth2
+        10.255.3.0 vpcc-eth3
+        10.255.1.1 tgw tgw-eth1
+        10.255.2.1 tgw-eth2
+        10.255.3.1 tgw-eth3
+        203.0.113.1 tgw-eth4
+        203.0.113.2 onprem onprem-eth1
+        10.50.1.1 onprem-eth2
+        10.50.1.10 o1 o1-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    a1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: VM · VPC A
+      binds:
+      - configs/a1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    vpca:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: VPC A · 10.1.0.0/16
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/vpca.conf:/etc/pyite/start.conf:ro
+      - configs/vpca-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    b1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: VM · VPC B
+      binds:
+      - configs/b1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    vpcb:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: VPC B · 10.2.0.0/16
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/vpcb.conf:/etc/pyite/start.conf:ro
+      - configs/vpcb-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    c1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: VM · VPC C (shared)
+      binds:
+      - configs/c1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    vpcc:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: VPC C · 10.3.0.0/16
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/vpcc.conf:/etc/pyite/start.conf:ro
+      - configs/vpcc-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    tgw:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: transit gateway
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/tgw.conf:/etc/pyite/start.conf:ro
+      - configs/tgw-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    onprem:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: customer gateway
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/onprem.conf:/etc/pyite/start.conf:ro
+      - configs/onprem-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    o1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: server · on-premises
+      binds:
+      - configs/o1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - a1:eth1
+    - vpca:eth1
+  - endpoints:
+    - b1:eth1
+    - vpcb:eth1
+  - endpoints:
+    - c1:eth1
+    - vpcc:eth1
+  - endpoints:
+    - vpca:eth2
+    - vpcb:eth2
+  - endpoints:
+    - vpcb:eth3
+    - vpcc:eth2
+  - endpoints:
+    - vpca:eth3
+    - tgw:eth1
+  - endpoints:
+    - vpcb:eth4
+    - tgw:eth2
+  - endpoints:
+    - vpcc:eth3
+    - tgw:eth3
+  - endpoints:
+    - tgw:eth4
+    - onprem:eth1
+  - endpoints:
+    - onprem:eth2
+    - o1:eth1

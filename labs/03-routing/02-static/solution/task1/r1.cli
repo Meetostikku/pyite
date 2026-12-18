@@ -1,0 +1,4 @@
+set / network-instance default next-hop-groups group to-r2 admin-state enable
+set / network-instance default next-hop-groups group to-r2 nexthop 1 ip-address 10.0.1.1
+set / network-instance default static-routes route 192.168.2.0/24 admin-state enable
+set / network-instance default static-routes route 192.168.2.0/24 next-hop-group to-r2

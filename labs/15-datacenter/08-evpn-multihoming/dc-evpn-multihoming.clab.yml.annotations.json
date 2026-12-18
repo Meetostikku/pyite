@@ -1,0 +1,107 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "spine1",
+      "position": {
+        "x": 240,
+        "y": 90
+      }
+    },
+    {
+      "id": "spine2",
+      "position": {
+        "x": 480,
+        "y": 90
+      }
+    },
+    {
+      "id": "leaf1",
+      "position": {
+        "x": 160,
+        "y": 260
+      }
+    },
+    {
+      "id": "leaf2",
+      "position": {
+        "x": 360,
+        "y": 260
+      }
+    },
+    {
+      "id": "leaf3",
+      "position": {
+        "x": 560,
+        "y": 260
+      }
+    },
+    {
+      "id": "h1",
+      "position": {
+        "x": 260,
+        "y": 410
+      }
+    },
+    {
+      "id": "h2",
+      "position": {
+        "x": 560,
+        "y": 410
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 740,
+        "y": 90
+      },
+      "script": "sudo labctl check dc-evpn-multihoming",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 740,
+        "y": 150
+      },
+      "script": "sudo labctl solve dc-evpn-multihoming",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 740,
+        "y": 210
+      },
+      "script": "sudo labctl reset dc-evpn-multihoming",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 740,
+        "y": 270
+      },
+      "script": "sudo labctl next dc-evpn-multihoming",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

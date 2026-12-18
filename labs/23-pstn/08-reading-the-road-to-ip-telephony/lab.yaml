@@ -1,0 +1,12 @@
+type: reading
+title: "The road to IP telephony: H.323, MGCP, gateways and SIP"
+level: foundation
+duration: 25
+tags: [pstn, voip, h323, mgcp, h248, megaco, sip, gateways, t38, fax, migration]
+summary: Trace how voice moved from dedicated PSTN circuits onto IP networks, comparing H.323, MGCP/H.248 and SIP, seeing how gateways translate Q.931 and ISUP into SIP, why fax needed T.38, and how legacy copper networks are being retired.
+objectives:
+  - Explain the economic and operational reasons enterprises and carriers converged voice onto IP networks
+  - Describe the ITU-T H.323 suite (H.225.0 RAS/Q.931, H.245, gatekeepers) and why it felt heavy on IP networks
+  - Contrast master-slave gateway control (MGCP and H.248/Megaco) with peer-to-peer Session Initiation Protocol (SIP)
+  - Trace how a media and signalling gateway translates Q.931 and SS7 ISUP call messages into SIP
+  - Explain why Group 3 fax fails over packet-lossy voice streams and how ITU-T T.38 fax relay solves it

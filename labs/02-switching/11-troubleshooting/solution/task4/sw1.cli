@@ -1,0 +1,2 @@
+delete / interface irb0 subinterface 10 ipv4 address 192.168.11.1/24
+set / interface irb0 subinterface 10 ipv4 address 192.168.10.1/24

@@ -1,0 +1,12 @@
+type: reading
+title: "QoS basics"
+level: intermediate
+duration: 15
+tags: [qos, congestion, diffserv, dscp, phb, trust-boundary, policing, shaping, token-bucket, queuing, aqm, bufferbloat]
+summary: What happens when more traffic arrives than a link can carry, and the toolbox (marking, policing, shaping, queues and early drops) every lab in this module shows live.
+objectives:
+  - Explain why a queue forms at a busy link, and why quality of service only matters there
+  - Read a DSCP value and name the per-hop behaviour it asks for
+  - Say where a trust boundary belongs and why packets are remarked there
+  - Tell a policer from a shaper using the token bucket, and say what each does to TCP
+  - Explain strict priority versus weighted scheduling, bufferbloat, and why active queue management drops early

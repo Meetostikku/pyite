@@ -1,0 +1,27 @@
+title: Ingress filtering with prefix-sets and AS-path regular expressions
+aliases: [bgp-policy-communities-01-ingress-filters]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Lock down inbound eBGP sessions on SR Linux with prefix-sets and AS-path regular expressions to drop unauthorized and leaked prefixes.
+objectives:
+  - Filter unauthorized customer prefixes at ingress with an explicit prefix-set
+  - Drop leaked third-party routes from a peer with an anchored AS-path regular expression
+
+checks:
+  - name: "Baseline: h1 can reach h2 across isp"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Verify BGP sessions and customer-to-peer reachability across isp.
+
+  - name: "Task 1: isp rejects unauthorized customer prefix 198.18.99.0/24 via prefix-set"
+    node: isp
+    cmd: show network-instance default route-table ipv4-unicast summary
+    regex: '(?s)\A(?=.*198\.51\.100\.0/24)(?!.*198\.18\.99\.0/24)'   # customer session up, bad prefix gone
+    hint: Check `show network-instance default protocols bgp routes ipv4 prefix 198.18.99.0/24 detail` on isp; import-cust must accept only cust-prefixes.
+
+  - name: "Task 1: isp rejects peer's leaked third-party route 198.51.201.0/24 via AS-path filter"
+    node: isp
+    cmd: show network-instance default route-table ipv4-unicast summary
+    regex: '(?s)\A(?=.*192\.168\.2\.0/24)(?!.*198\.51\.201\.0/24)'   # peer session up, leaked route gone
+    hint: Check `show network-instance default protocols bgp routes ipv4 prefix 198.51.201.0/24 detail` on isp; import-peer should match `^65200$`.

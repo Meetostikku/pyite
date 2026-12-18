@@ -1,0 +1,34 @@
+title: "Mounting by hand and from fstab"
+duration: 45
+summary: Mount the new file systems into srv1's tree by hand, then make it permanent in /etc/fstab by UUID and by label, mount the archive read-only and locked down, and give a folder a second place in the tree with a bind mount.
+objectives:
+  - Mount and unmount a file system by hand, and read the tree with findmnt
+  - Write /etc/fstab lines that name a file system by UUID and by label, and test them with mount -a and findmnt --verify
+  - Choose mount options that make a file system read-only and stop programs, set-user-ID files and device files on it
+  - Make a bind mount and say how it differs from a symbolic link
+
+checks:
+  - name: "Task 1: /srv/data is the ext4 file system of /dev/sdb1"
+    node: srv1
+    via: sh
+    cmd: '[ "$(findmnt -n -o SOURCE,FSTYPE /srv/data | tr -s " ")" = "/dev/sdb1 ext4" ] && echo correct || echo "not yet: $(findmnt -n -o SOURCE,FSTYPE /srv/data)"'
+    contains: correct
+    hint: "mount DEVICE DIRECTORY; the directory has to exist first. findmnt /srv/data shows what is mounted there."
+  - name: "Task 2: /etc/fstab mounts data and logs by UUID, and both are mounted"
+    node: srv1
+    via: sh
+    cmd: 'u1=$(blkid -o value -s UUID /dev/sdb1); u3=$(blkid -o value -s UUID /dev/sdb3); grep -Eq "^UUID=$u1[[:space:]]+/srv/data[[:space:]]+ext4[[:space:]]" /etc/fstab && grep -Eq "^UUID=$u3[[:space:]]+/srv/logs[[:space:]]+xfs[[:space:]]" /etc/fstab && [ "$(findmnt -n -o SOURCE /srv/logs)" = /dev/sdb3 ] && findmnt -n /srv/data >/dev/null && echo correct || echo "not yet"'
+    contains: correct
+    hint: "blkid -s UUID -o value /dev/sdb1 prints just the UUID. Each fstab line has six fields: UUID=..., the mount point, the type, the options (defaults), 0 and 2. mount -a mounts every line not yet mounted."
+  - name: "Task 3: /srv/archive is mounted from fstab by its label, read-only, with nosuid, nodev and noexec"
+    node: srv1
+    via: sh
+    cmd: 'grep -Eq "^LABEL=archive[[:space:]]+/srv/archive[[:space:]]" /etc/fstab || { echo "not yet: no LABEL=archive line"; exit 0; }; o=$(findmnt -n -o OPTIONS /srv/archive); for w in ro nosuid nodev noexec; do echo ",$o," | grep -q ",$w," || { echo "not yet: options $o"; exit 0; }; done; echo correct'
+    contains: correct
+    hint: "The fourth field takes a comma-separated list of options. mount(8) lists ro, nosuid, nodev and noexec under the file-system-independent options."
+  - name: "Task 4: /var/www is a bind mount of /srv/data/www, from fstab"
+    node: srv1
+    via: sh
+    cmd: 'grep -Eq "^/srv/data/www[[:space:]]+/var/www[[:space:]]+none[[:space:]]+bind" /etc/fstab && [ "$(findmnt -n -o SOURCE /var/www)" = "/dev/sdb1[/www]" ] && echo correct || echo "not yet: $(findmnt -n -o SOURCE /var/www)"'
+    contains: correct
+    hint: "A bind mount's fstab line names a folder as the source, none as the type and bind as the option. findmnt shows it as the device with the folder in brackets."

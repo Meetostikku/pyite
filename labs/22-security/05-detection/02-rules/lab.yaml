@@ -1,0 +1,24 @@
+title: "Writing Suricata rules"
+duration: 35
+summary: Write two rules for attacks that matter in this network, a staff laptop on the web server's admin pages and a SYN scan of the server network, and read the alerts in fast.log and eve.json.
+objectives:
+  - Read a Suricata rule's action, header and options, and say which part matches what
+  - Write a content rule on an HTTP buffer (http.uri) that matches a request, not just a packet
+  - Write a stateless scan rule with a threshold, and explain why a single SYN is not an alert
+  - Read an alert in fast.log and in eve.json, and follow it back to the flow and the source address
+
+checks:
+  - name: "Task 1: a staff request for srv1's admin pages raises an alert"
+    node: ids
+    attack: "pc2 requests srv1's admin page"
+    pause: 4
+    cmd: "grep '1:1000001:' /var/log/suricata/fast.log | grep '192.168.10.20:' | tail -1"
+    regex: "\\[1:1000001:\\d+\\][\\s\\S]*192\\.168\\.10\\.20:\\d+ -> 192\\.168\\.20\\.10:80"
+    hint: Check local.rules on ids, reload the rules (kill -USR2 the Suricata process), and look in /var/log/suricata/suricata.log for rule errors.
+  - name: "Task 2: a SYN scan of the server network raises an alert"
+    node: ids
+    attack: "pc2 scans srv1"
+    pause: 4
+    cmd: "grep '1:1000002:' /var/log/suricata/fast.log | tail -1"
+    regex: "\\[1:1000002:\\d+\\][\\s\\S]*192\\.168\\.10\\.20:40002 -> 192\\.168\\.20\\.10"
+    hint: Run pc2 scans srv1 in Tests, then look at fast.log; check the rule's flags and threshold.

@@ -1,0 +1,42 @@
+#!/bin/sh
+# pyite-lockcheck LOCK: the last step of every PYITE image build. It compares the packages installed in the
+# image with LOCK (images/<name>/lock.txt, written by scripts/dev/image-locks.sh from the images that passed
+# a release's full test run) and stops the build when they differ, so an image never changes quietly between
+# releases. A package at another version than the lock always fails. A package missing from the image, or
+# one the lock doesn't list, fails on the architecture the lock was made on ("# arch:" in the lock) and only
+# warns on another, where a distribution may pull in an architecture's own extra packages.
+# Bump the pins on purpose: change the Dockerfile, rebuild, run the tests, then regenerate the lock.
+set -eu
+lock=$1
+installed() {
+  if command -v apk >/dev/null 2>&1; then apk info -v 2>/dev/null
+  elif command -v dpkg-query >/dev/null 2>&1; then dpkg-query -W -f '${Package}=${Version}\n'
+  else rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}\n'; fi
+}
+# one "name version" line per package: Debian lines are name=version; Alpine and RPM lines end in -version-release
+norm() {
+  awk '/^#/ || NF == 0 {next}
+       /=/ {i = index($0, "="); print substr($0, 1, i - 1), substr($0, i + 1); next}
+       {n = split($0, p, "-"); name = p[1]; for (i = 2; i <= n - 2; i++) name = name "-" p[i]; print name, p[n-1] "-" p[n]}' | sort -u
+}
+want=$(mktemp) have=$(mktemp)
+norm < "$lock" > "$want"
+installed | norm > "$have"
+lockarch=$(sed -n 's/^# arch: //p' "$lock")
+arch=$(uname -m)
+# On another architecture, Debian's binary-only rebuilds (a "+bN" suffix) may differ: they rebuild one
+# architecture's package from the same source version, so the suffix is ignored there.
+other=0; [ "$arch" = "$lockarch" ] || other=1
+diffs=$(awk -v other="$other" 'function v(x) {if (other) sub(/[+]b[0-9]+$/, "", x); return x}
+  NR == FNR {w[$1] = $2; next} {h[$1] = $2}
+  END {for (n in w) if (!(n in h)) print "missing " n " " w[n]; else if (v(w[n]) != v(h[n])) print "drift " n ": lock " w[n] ", built " h[n]
+       for (n in h) if (!(n in w)) print "extra " n " " h[n]}' "$want" "$have" | sort)
+rm -f "$want" "$have"
+[ -z "$diffs" ] && { echo "pyite-lockcheck: every package matches $lock"; exit 0; }
+echo "$diffs" | sed 's/^/pyite-lockcheck: /' >&2
+if echo "$diffs" | grep -q '^drift ' || [ "$arch" = "$lockarch" ]; then
+  echo "pyite-lockcheck: this image differs from its lock file (built on $arch, lock made on $lockarch). A package" >&2
+  echo "  source moved since the lock was made. Report it as a PYITE issue; don't edit the lock to make it pass." >&2
+  exit 1
+fi
+echo "pyite-lockcheck: WARNING: packages missing or extra on $arch (lock made on $lockarch); versions match" >&2

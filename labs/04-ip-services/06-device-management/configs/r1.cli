@@ -1,0 +1,13 @@
+set / system name host-name r1
+set / interface ethernet-1/1 description "engineers' LAN (admin)"
+set / interface ethernet-1/1 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 address 192.168.1.1/24
+set / interface ethernet-1/2 description "operations servers (noc)"
+set / interface ethernet-1/2 admin-state enable
+set / interface ethernet-1/2 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/2 subinterface 0 ipv4 address 192.168.2.1/24
+set / network-instance default interface ethernet-1/1.0
+set / network-instance default interface ethernet-1/2.0
+set / system aaa authentication user emergency password emergency-lab-pass
+set / system aaa authentication user emergency superuser true

@@ -1,0 +1,11 @@
+type: reading
+title: "SD-WAN: many links, one policy"
+level: intermediate
+duration: 20
+tags: [sd-wan, overlay, transport, sla, probes, latency, jitter, loss, application-aware-routing, controller, ztp, local-breakout]
+summary: What Software-Defined WAN products add to a site with several WAN links (tunnels over every link, continuous measurement, per-application policy, central control) and how each piece maps to things you can build yourself.
+objectives:
+  - Explain the problem SD-WAN solves (expensive private WAN, idle broadband, failover that reacts only to dead links)
+  - Name the parts of an SD-WAN (edges, transports, overlay tunnels, probes, application policy, controller and orchestrator)
+  - Define delay, jitter and loss, and explain why voice and bulk transfers need different paths
+  - Explain how an edge chooses a path per application and what a brownout is

@@ -1,0 +1,12 @@
+type: reading
+title: "DHCP and DNS: how hosts bootstrap and find names"
+level: foundation
+duration: 25
+tags: [dhcp, dora, relay, giaddr, lease, dns, resolver, delegation, records, ttl, cache]
+summary: How DHCP automatically leases IP addresses and crosses routers with a relay agent, and how DNS resolves names down a delegation tree with records, reverse zones and caching.
+objectives:
+  - Trace the DHCP DORA exchange, packet fields and lease renewal state machine (T1 and T2)
+  - Explain why DHCP needs a relay agent across routers and how giaddr selects the address pool
+  - Distinguish stub resolvers, recursive resolvers and authoritative name servers in a DNS tree
+  - Read DNS header flags, response codes and common resource records (A, AAAA, CNAME, MX, NS, SOA, PTR, TXT)
+  - Explain how reverse DNS (in-addr.arpa) and positive and negative caching work

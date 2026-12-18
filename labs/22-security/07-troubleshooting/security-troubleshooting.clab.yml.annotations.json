@@ -1,0 +1,87 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "pc1",
+      "position": {
+        "x": 80,
+        "y": 120
+      }
+    },
+    {
+      "id": "sw1",
+      "position": {
+        "x": 280,
+        "y": 200
+      }
+    },
+    {
+      "id": "radius",
+      "position": {
+        "x": 80,
+        "y": 300
+      }
+    },
+    {
+      "id": "ids",
+      "position": {
+        "x": 280,
+        "y": 380
+      }
+    },
+    {
+      "id": "fw",
+      "position": {
+        "x": 480,
+        "y": 200
+      }
+    },
+    {
+      "id": "srv1",
+      "position": {
+        "x": 680,
+        "y": 200
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 860,
+        "y": 120
+      },
+      "script": "sudo labctl check security-troubleshooting",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 860,
+        "y": 180
+      },
+      "script": "sudo labctl solve security-troubleshooting",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 860,
+        "y": 240
+      },
+      "script": "sudo labctl reset security-troubleshooting",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

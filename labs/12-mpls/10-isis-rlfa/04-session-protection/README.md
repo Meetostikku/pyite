@@ -1,0 +1,468 @@
+# Keeping an LDP session through a link failure
+
+## Scenario
+
+Both ends of the `r1–r2` link now have Remote Loop-Free Alternate (RLFA) protection. When the fibre is cut, packets switch at once onto the repair tunnels to `r4` and `r5`, the PQ nodes (the P-space and Q-space intersection). Intermediate System to Intermediate System (IS-IS) converges round the ring two seconds later.
+
+What you haven't looked at yet is the Label Distribution Protocol (LDP) session between `r1` and `r2` itself. What happens to it during that same cut, and what does it cost when the link comes back? In this lab you find out, and then keep the session up through the cut.
+
+| Node | Role | Loopback | Interfaces |
+|---|---|---|---|
+| `h1` | customer site | — | `eth1` 192.168.1.10/24 |
+| `r1` | Point of Local Repair (PLR), protects `r1–r2` | 10.255.0.1 | `eth1` 10.0.1.0/31 (to `r2`), `eth2` 10.0.6.1/31 (to `r6`), `eth3` 192.168.1.1/24 |
+| `r2` | PLR, protects `r2–r1` | 10.255.0.2 | `eth1` 10.0.1.1/31 (to `r1`), `eth2` 10.0.2.0/31 (to `r3`), `eth3` 192.168.2.1/24 |
+| `r3` | ring router | 10.255.0.3 | `eth1` 10.0.2.1/31, `eth2` 10.0.3.0/31 |
+| `r4` | ring router, `r1`'s PQ node | 10.255.0.4 | `eth1` 10.0.3.1/31, `eth2` 10.0.4.0/31 |
+| `r5` | ring router, `r2`'s PQ node | 10.255.0.5 | `eth1` 10.0.4.1/31, `eth2` 10.0.5.0/31 |
+| `r6` | ring router | 10.255.0.6 | `eth1` 10.0.5.1/31, `eth2` 10.0.6.0/31 |
+| `h2` | customer site | — | `eth1` 192.168.2.10/24 |
+
+Every ring link has IS-IS metric 10 and runs Multiprotocol Label Switching (MPLS) with LDP.
+
+## Concepts for this lab
+
+### One TCP session, one or more Hello adjacencies
+
+LDP separates **finding a peer** from **exchanging labels**. Discovery uses Hellos on User Datagram Protocol (UDP) port 646 to build **Hello adjacencies**. The actual label exchange runs over a single Transmission Control Protocol (TCP) session on port 646, between the two routers' transport addresses (here, their loopbacks `10.255.0.1` and `10.255.0.2`).
+
+Request for Comments (RFC) 5036 defines two kinds of discovery:
+
+- **Basic Discovery (RFC 5036 §2.4.1):** Link Hellos sent to the all-routers multicast address `224.0.0.2` on each LDP-enabled interface, with a default hold time of 15 seconds (§3.5.2). These only cross one link.
+- **Extended Discovery (RFC 5036 §2.4.2):** Targeted Hellos sent unicast to a peer's loopback address, with a default hold time of 45 seconds. You already used these in the earlier labs for the RLFA sessions to `r4` and `r5`.
+
+Here is the rule that makes session protection possible (RFC 5036 §2.5.5): **one LDP session can be backed by several Hello adjacencies at once. The session stays up as long as at least one Hello adjacency to that peer is alive.** A router only sends a Shutdown Notification and closes the TCP connection when the *last* Hello adjacency for that peer disappears.
+
+```mermaid
+flowchart LR
+  subgraph Adjacencies["Hello adjacencies on r1 for 10.255.0.2"]
+    L["Link Hello · eth1<br/>224.0.0.2 · hold 15 s"]
+    T["Targeted Hello · 10.255.0.2<br/>unicast via ring · hold 45 s"]
+  end
+  L --> S["One TCP session<br/>10.255.0.1:646 ↔ 10.255.0.2<br/>keeps LIB bindings alive"]
+  T --> S
+```
+
+Think of two people on a phone call (the TCP session) who check in by waving across the street (Link Hello) and also by text message (Targeted Hello). If a truck blocks the street, the waving stops. But as long as the texts still arrive, nobody hangs up the phone. (The analogy stops there: in LDP, if every check-in stops, the call is hung up on purpose.)
+
+### Why losing the session hurts on recovery
+
+If the `r1–r2` session closes, `r1` deletes every label binding `r2` ever advertised from its Label Information Base (LIB). When the link comes back, IS-IS restores the `r1–r2` shortest path right away, but `r1` has no labels from `r2` yet. LDP has to rediscover `r2`, open a new TCP session, negotiate capabilities, and re-learn every Forwarding Equivalence Class (FEC) binding: 32 messages on this tiny ring, thousands in a real core. Until those labels arrive, MPLS forwarding over the restored link can blackhole traffic.
+
+### Keeping the bindings: Liberal Label Retention
+
+A targeted Hello adjacency between `r1` and `r2` can keep their TCP session alive over the long way round the ring (`r1–r6–r5–r4–r3–r2`) while `eth1` is down. But what happens to `r2`'s labels while `r1` is actually forwarding via `r6`?
+
+The answer is **Liberal Label Retention** (RFC 5036 §2.6.2). It is the mode used by FRRouting (FRR), the routing software on these routers, and by almost all modern Label Switching Routers (LSRs). A router keeps every label binding received from every operational peer in its LIB, even when that peer is *not* the current Interior Gateway Protocol (IGP) next hop. In `show mpls ldp binding`, those standby bindings stay in the table marked `In Use: no`. The moment `eth1` returns and IS-IS points back at `r2`, `r1` flips `In Use` to `yes`, with no LDP reconvergence at all.
+
+### How FRR differs from Cisco and Juniper
+
+FRR 10.4 has no single `session protection` command. Instead, you build the same RFC 5036 mechanism by hand. Configure a targeted LDP neighbor (`neighbor <peer-loopback> targeted`) on both ends of the link. (Or configure one end as `targeted` and the other with `discovery targeted-hello accept`.)
+
+Commercial routers package this into one knob. Cisco's service-provider Internetwork Operating System, IOS XR, has `session protection`; Juniper Junos has `session-protection`. Both automatically bring up a backup targeted Hello adjacency to every directly connected LDP peer, and hold it for a configured duration if the link drops.
+
+<details class="deeper"><summary>Going deeper: link-down speed and the two withdrawn bindings</summary>
+
+RFC 5036 §2.5.5 describes deleting a Hello adjacency when its hold timer expires (15 seconds for Link Hellos). On a real router, losing carrier on `eth1` doesn't wait 15 seconds: `zebra` notifies `ldpd` that the interface went down, and `ldpd` removes the link adjacency immediately.
+
+When the session survives via targeted Hellos, `r1` and `r2` still exchange two small clean-up messages over the surviving TCP connection. One is an **Address Withdraw** for the downed `10.0.1.0/31` interface address; the other is a **Label Withdraw** for the `10.0.1.0/31` prefix itself. Every other binding (`10.255.0.2/32`, `192.168.2.0/24`, and the rest of the ring) stays untouched in the LIB.
+
+</details>
+
+## Part 1 — Watch an unprotected session drop
+
+Before protecting anything, see what happens to the `r1–r2` LDP session when `eth1` fails today.
+
+**Predict.** When you pull the `r1–r2` link down, will the LDP session to `10.255.0.2` stay up using the ring path, or disappear? And what will happen to its `Uptime` when you bring the link back up?
+
+Check the baseline on `r1` first:
+
+```on:r1
+show mpls ldp discovery
+show mpls ldp neighbor
+show mpls ldp binding 192.168.2.0/24
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    show mpls ldp discovery
+    show mpls ldp neighbor
+    show mpls ldp bindings 192.168.2.0 24
+  doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9500/software/release/17-3/command_reference/b_173_9500_cr/mpls_commands.html
+sros:
+  cmd: |
+    show router ldp discovery
+    show router ldp session
+    show router ldp bindings active prefixes prefix 192.168.2.0/24
+  doc: https://documentation.nokia.com/html/0_add-h-f/93-0075-HTML/7750_SR_OS_MPLS_Guide/LDP-CLI-Show-CLI.html
+```
+
+```text
+AF   ID              Type     Source           Holdtime
+ipv4 10.255.0.2      Link     eth1                   15
+ipv4 10.255.0.4      Targeted 10.255.0.4             45
+ipv4 10.255.0.6      Link     eth2                   15
+
+AF   ID              State       Remote Address    Uptime
+ipv4 10.255.0.2      OPERATIONAL 10.255.0.2      00:00:49
+ipv4 10.255.0.4      OPERATIONAL 10.255.0.4      00:00:10
+ipv4 10.255.0.6      OPERATIONAL 10.255.0.6      00:00:49
+
+AF   Destination          Nexthop         Local Label Remote Label  In Use
+ipv4 192.168.2.0/24       10.255.0.2      25          imp-null         yes
+ipv4 192.168.2.0/24       10.255.0.4      25          26                no
+ipv4 192.168.2.0/24       10.255.0.6      25          26                no
+```
+
+Notice the three `show mpls ldp discovery` lines: `10.255.0.2` has only a `Link` adjacency on `eth1`. Now take the `r1–r2` link down (right-click it and choose **Take link down**, or run `labctl link mpls-isis-rlfa-session-protection r1:eth1 down`), wait a few seconds, and run the same three commands on `r1`.
+
+```text
+AF   ID              Type     Source           Holdtime
+ipv4 10.255.0.6      Link     eth2                   15
+
+AF   ID              State       Remote Address    Uptime
+ipv4 10.255.0.6      OPERATIONAL 10.255.0.6      00:01:31
+
+AF   Destination          Nexthop         Local Label Remote Label  In Use
+ipv4 192.168.2.0/24       10.255.0.6      25          26               yes
+```
+
+Bring the `r1–r2` link back up (**Bring link up**, or `labctl link mpls-isis-rlfa-session-protection r1:eth1 up`), wait 10 seconds, and check `show mpls ldp neighbor` on `r1` again:
+
+```text
+AF   ID              State       Remote Address    Uptime
+ipv4 10.255.0.2      OPERATIONAL 10.255.0.2      00:00:09
+ipv4 10.255.0.4      OPERATIONAL 10.255.0.4      00:00:07
+ipv4 10.255.0.6      OPERATIONAL 10.255.0.6      00:02:09
+```
+
+```show
+title: "Unprotected failure: the r1–r2 session drops and flushes its labels"
+text: Simulated. With only a link Hello adjacency on eth1, cutting r1–r2 ends the TCP session at once.
+start:
+  ports:
+    r1:eth1: {text: "Link Hello", tone: ok}
+    r2:eth1: {text: "Link Hello", tone: ok}
+tables:
+  "r1: LDP state for 10.255.0.2":
+    columns: [item, state]
+    rows:
+      - [adjacencies, "Link (eth1)"]
+      - [TCP session, "OPERATIONAL · 00:00:49"]
+      - ["binding 192.168.2.0/24", "imp-null (In Use: yes)"]
+simulate:
+  - caption: "The r1–r2 link fails. r1 loses carrier on eth1 and immediately deletes its Link Hello adjacency to 10.255.0.2."
+    links: {r1:eth1: down}
+    ports: {r1:eth1: {text: "down", tone: bad}, r2:eth1: {text: "down", tone: bad}}
+    tables: {"r1: LDP state for 10.255.0.2": {set: [[adjacencies, "none"]]}}
+  - caption: "Because that was the last Hello adjacency for 10.255.0.2 (RFC 5036 §2.5.5), r1 tears down the TCP session and deletes every label binding learned from r2."
+    tables: {"r1: LDP state for 10.255.0.2": {set: [[TCP session, "gone"], ["binding 192.168.2.0/24", "deleted"]]}}
+  - caption: "When r1–r2 returns, Link Hellos (224.0.0.2) resume, a brand-new TCP connection opens, uptime resets to 00:00:00, and all 32 Label Mappings must be re-exchanged."
+    links: {r1:eth1: up}
+    ports: {r1:eth1: {text: "Link Hello", tone: ok}, r2:eth1: {text: "Link Hello", tone: ok}}
+    send:
+      - {from: r1, to: r2, label: "Link Hello 224.0.0.2", color: "#1c7ed6", pdu: {proto: LDP Link Hello, destination: 224.0.0.2, port: UDP 646, hold time: 15 s}, tag: [destination, hold time]}
+      - {from: r2, to: r1, label: "new TCP 646 + 32 mappings", color: "#2b8a3e", pdu: {proto: LDP Label Mapping, LSR ID: "10.255.0.2:0", FEC: 192.168.2.0/24, label: imp-null}, tag: [FEC, label]}
+    tables: {"r1: LDP state for 10.255.0.2": {set: [[adjacencies, "Link (eth1)"], [TCP session, "OPERATIONAL · 00:00:09"], ["binding 192.168.2.0/24", "imp-null (relearned)"]]}}
+```
+
+### What happened
+
+`r1` could still reach `r2`'s loopback `10.255.0.2` round the ring via `r6`, yet LDP did not keep the session alive. `eth1` was the sole Hello adjacency to `10.255.0.2`. Losing `eth1` dropped the session immediately and wiped `10.255.0.2` from `show mpls ldp binding 192.168.2.0/24`. It also reset the session uptime: `00:00:09`, against `r6`'s uninterrupted `00:02:09`. Notice that `10.255.0.4` also disappeared while `eth1` was down. Once `eth1` failed and IS-IS converged, `r1` no longer needed an RLFA tunnel for `eth1`, so it withdrew its targeted session to `r4`.
+
+```quiz
+question: "r1 still had an IP route to r2's loopback 10.255.0.2 round the ring while eth1 was down. Why did the LDP session to 10.255.0.2 still drop?"
+choices:
+  - text: "LDP TCP sessions only run over link-local interface addresses, never loopbacks"
+    why: "The TCP session already ran between loopbacks 10.255.0.1 and 10.255.0.2; TCP itself could have rerouted round the ring."
+  - text: "eth1 was the only Hello adjacency for 10.255.0.2, and RFC 5036 §2.5.5 closes the session when the last Hello adjacency is deleted"
+    correct: true
+    why: "An LDP session lives only as long as at least one Hello adjacency backs it. With no targeted adjacency, losing eth1 left zero adjacencies."
+  - text: "IS-IS shut down ldpd when eth1 lost carrier"
+    why: "ldpd kept running normally; its session to r6 stayed operational the whole time."
+```
+
+## Part 2 — Build session protection with targeted Hellos
+
+Now give the `r1–r2` session a second Hello adjacency: a targeted one between `10.255.0.1` and `10.255.0.2`.
+
+**Predict.** If you configure `neighbor 10.255.0.2 targeted` on `r1` alone, will the targeted adjacency come up right away? And once both sides are configured, will `r1` open a *second* TCP session to `r2`, or attach the new adjacency to the existing one?
+
+**Task 1.** On `r1`, configure a targeted LDP neighbor to `r2`'s loopback (`10.255.0.2`).
+
+```on:r1
+configure terminal
+mpls ldp
+ address-family ipv4
+  neighbor 10.255.0.2 targeted
+ exit-address-family
+exit
+end
+```
+
+```vendors
+ios-xr:
+  cmd: |
+    mpls ldp
+     session protection
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/asr9000/software/26xx/mpls/configuration/guide/b-mpls-cg-asr9000-26xx.pdf
+ios-xe:
+  cmd: mpls ldp session protection
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/mpls/command/mp-cr-book/mp-m2.html
+junos:
+  cmd: |
+    set protocols ldp interface lo0.0
+    set protocols ldp session-protection
+  doc: https://networkingdocs.hpe.com/documentation/en_US/junos12.3/information-products/pathway-pages/ex9200/mpls.html
+```
+
+Check `show mpls ldp discovery detail` on `r1`:
+
+```on:r1
+show mpls ldp discovery detail
+```
+
+```text
+  Targeted Hellos:
+    10.255.0.1 -> 10.255.0.2: (no adjacencies)
+    10.255.0.1 -> 10.255.0.4:
+      LSR Id: 10.255.0.4:0
+```
+
+Just like in the Remote LFA lab, `r2` silently ignores targeted Hellos from peers it hasn't been configured to talk to (RFC 5036 §3.5.2.1). You could run `discovery targeted-hello accept` on `r2`, which accepts targeted Hellos from *any* router. Naming `r1` explicitly with `neighbor 10.255.0.1 targeted` is tighter: `r2` only answers `r1`.
+
+**Task 2.** On `r2`, configure the matching targeted LDP neighbor to `r1`'s loopback (`10.255.0.1`).
+
+```on:r2
+configure terminal
+mpls ldp
+ address-family ipv4
+  neighbor 10.255.0.1 targeted
+ exit-address-family
+exit
+end
+```
+
+Wait a few seconds, then check both discovery and the neighbor detail on `r1`:
+
+```on:r1
+show mpls ldp discovery
+show mpls ldp neighbor 10.255.0.2 detail
+```
+
+```text
+AF   ID              Type     Source           Holdtime
+ipv4 10.255.0.2      Link     eth1                   15
+ipv4 10.255.0.2      Targeted 10.255.0.2             45
+ipv4 10.255.0.4      Targeted 10.255.0.4             45
+ipv4 10.255.0.6      Link     eth2                   15
+
+Peer LDP Identifier: 10.255.0.2:0
+  TCP connection: 10.255.0.1:646 - 10.255.0.2:36809
+  Session Holdtime: 180 secs; KeepAlive interval: 60 secs
+  State: OPERATIONAL; Downstream-Unsolicited
+  Up time: 00:00:52
+  Messages sent/rcvd:
+   - Label Mapping Messages: 32/32
+  LDP Discovery Sources:
+    IPv4:
+      Interface: eth1
+      Targeted Hello: 10.255.0.2
+```
+
+```show
+title: "Task 1 and Task 2: a second Hello adjacency joins the existing session"
+text: Simulated. Adding targeted Hellos does not open a second TCP connection or reset uptime.
+start:
+  ports:
+    r1:eth1: {text: "Link Hello", tone: ok}
+    r2:eth1: {text: "Link Hello", tone: ok}
+tables:
+  "r1: 10.255.0.2 session":
+    columns: [field, value]
+    rows:
+      - [TCP connection, "10.255.0.1:646 - 10.255.0.2:36809"]
+      - [discovery sources, "Interface: eth1"]
+      - [uptime, "00:00:41"]
+simulate:
+  - caption: "Task 1: r1 starts sending unicast targeted Hellos (UDP 646, T=1, R=1, hold 45 s) to 10.255.0.2. Because r2 is not configured for targeted Hellos from r1, it ignores them."
+    send:
+      - {from: r1, to: r2, label: "targeted Hello", color: "#1c7ed6", drop: "ignored", pdu: {proto: LDP Targeted Hello, source: 10.255.0.1, destination: 10.255.0.2, flags: "T=1, R=1", hold time: 45 s}, tag: [destination, flags]}
+  - caption: "Task 2: r2 adds neighbor 10.255.0.1 targeted and answers. Both routers now maintain a Targeted Hello adjacency alongside the Link Hello adjacency on eth1."
+    send:
+      - {from: r1, to: r2, label: "targeted Hello", color: "#1c7ed6"}
+      - {from: r2, to: r1, label: "targeted Hello", color: "#2b8a3e", pdu: {proto: LDP Targeted Hello, source: 10.255.0.2, destination: 10.255.0.1, flags: "T=1, R=1", hold time: 45 s}, tag: [source, hold time]}
+    tables: {"r1: 10.255.0.2 session": {set: [[discovery sources, "eth1 + Targeted 10.255.0.2"], [uptime, "00:00:52 (unchanged)"]]}}
+```
+
+### What happened
+
+Look closely at `show mpls ldp neighbor 10.255.0.2 detail`:
+
+- **`TCP connection: 10.255.0.1:646 - 10.255.0.2:36809`** and **`Up time: 00:00:52`**: the same TCP socket as before Task 1, and an uptime that never reset. Adding a targeted adjacency never starts a second session for the same peer label space (`10.255.0.2:0`).
+- **`LDP Discovery Sources`** now lists two entries: `Interface: eth1` (holdtime 15 s) and `Targeted Hello: 10.255.0.2` (holdtime 45 s).
+
+Note the port number `36809`, picked by the operating system for this connection. You will check it again after failing the link in Part 3.
+
+```quiz
+question: "After Task 2, r1 lists both Link and Targeted adjacencies for 10.255.0.2. How many LDP TCP sessions run between r1 and r2?"
+choices:
+  - text: "Two — one for the link adjacency and one for the targeted adjacency"
+    why: "LDP uses one TCP session per peer label space (10.255.0.2:0). Multiple Hello adjacencies share that single session."
+  - text: "One — both Hello adjacencies bind to the same existing TCP session"
+    correct: true
+    why: "RFC 5036 §2.5.5 maps one or more Hello adjacencies onto a single LDP session, so uptime and the TCP socket stay unchanged."
+  - text: "None until eth1 fails, when the targeted session activates"
+    why: "The targeted Hello adjacency is already active and exchanging Hellos every 5 seconds before any failure occurs."
+```
+
+## Part 3 — Fail the link again and watch it survive
+
+Now repeat the exact same link cut from Part 1, with session protection in place.
+
+**Predict.** While `r1–r2` is down for 20 seconds (longer than the 15-second link hold time), which interface will `r1`'s targeted Hellos to `10.255.0.2` leave on? Will `10.255.0.2` still appear in `show mpls ldp binding 192.168.2.0/24`, and what will its `In Use` column say?
+
+**Try it.** Take `r1–r2` down (`labctl link mpls-isis-rlfa-session-protection r1:eth1 down`), wait 20 seconds, and inspect `r1`:
+
+```on:r1
+show mpls ldp discovery
+show mpls ldp neighbor 10.255.0.2 detail
+show mpls ldp binding 192.168.2.0/24
+```
+
+```text
+AF   ID              Type     Source           Holdtime
+ipv4 10.255.0.2      Targeted 10.255.0.2             45
+ipv4 10.255.0.6      Link     eth2                   15
+
+Peer LDP Identifier: 10.255.0.2:0
+  TCP connection: 10.255.0.1:646 - 10.255.0.2:36809
+  State: OPERATIONAL; Downstream-Unsolicited
+  Up time: 00:01:18
+  Messages sent/rcvd:
+   - Address Withdraw Messages: 1/1
+   - Label Withdraw Messages: 1/1
+  LDP Discovery Sources:
+    IPv4:
+      Targeted Hello: 10.255.0.2
+
+AF   Destination          Nexthop         Local Label Remote Label  In Use
+ipv4 192.168.2.0/24       10.255.0.2      25          imp-null          no
+ipv4 192.168.2.0/24       10.255.0.6      25          26               yes
+```
+
+While the link is still down, capture the targeted Hellos riding round the ring on `r1`'s `eth2`:
+
+```bash on:r1
+tcpdump -ni eth2 -c 2 -vv "mpls and udp port 646"
+```
+
+```text
+03:37:33.067660 MPLS (label 21, tc 0, [S], ttl 64)
+	IP (tos 0xc0, ttl 64, id 7487, offset 0, flags [DF], proto UDP (17), length 70)
+    10.255.0.1.646 > 10.255.0.2.646: [udp sum ok]
+	LDP, Label-Space-ID: 10.255.0.1:0, pdu-length: 38
+	  Hello Message (0x0100), length: 28, Message ID: 0x0000028d, Flags: [ignore if unknown]
+	    Common Hello Parameters TLV (0x0400), length: 4
+	      Hold Time: 45s, Flags: [Targeted Hello, Request for targeted Hellos]
+	    IPv4 Transport Address TLV (0x0401), length: 4
+	      IPv4 Transport Address: 10.255.0.1
+```
+
+Now bring `r1–r2` back up (`labctl link mpls-isis-rlfa-session-protection r1:eth1 up`), wait 10 seconds, and run `show mpls ldp neighbor 10.255.0.2 detail` on `r1` once more:
+
+```text
+Peer LDP Identifier: 10.255.0.2:0
+  TCP connection: 10.255.0.1:646 - 10.255.0.2:36809
+  State: OPERATIONAL; Downstream-Unsolicited
+  Up time: 00:01:46
+  LDP Discovery Sources:
+    IPv4:
+      Interface: eth1
+      Targeted Hello: 10.255.0.2
+```
+
+```show
+title: "Targeted Hellos keep the session alive round the ring"
+text: Simulated, then live. Take r1–r2 down and watch live on r1's eth2 as targeted Hellos to 10.255.0.2 reroute round the ring inside r6's MPLS label. Bring r1–r2 back up afterwards.
+live: {link: "r1:eth2", filter: "mpls and udp port 646", color: "#1c7ed6"}
+start:
+  ports:
+    r1:eth1: {text: "Link Hello", tone: ok}
+    r2:eth1: {text: "Link Hello", tone: ok}
+tables:
+  "r1: 10.255.0.2 session":
+    columns: [field, value]
+    rows:
+      - [TCP socket, "10.255.0.1:646 - 10.255.0.2:36809"]
+      - [discovery sources, "eth1 + Targeted 10.255.0.2"]
+      - ["binding 192.168.2.0/24", "imp-null (In Use: yes)"]
+simulate:
+  - caption: "r1–r2 fails. eth1's Link Hello adjacency is deleted immediately, but Targeted Hello 10.255.0.2 remains."
+    links: {r1:eth1: down}
+    ports: {r1:eth1: {text: "down", tone: bad}, r2:eth1: {text: "down", tone: bad}}
+    tables: {"r1: 10.255.0.2 session": {set: [[discovery sources, "Targeted 10.255.0.2 only"]]}}
+  - caption: "After IS-IS converges, r1's targeted Hellos to 10.255.0.2 ride out eth2 wrapped in r6's label 21 for r2's loopback. The 45-second hold time easily spans the 2-second SPF delay."
+    send:
+      - {path: [r1, r6, r5, r4, r3, r2], label: "[21] Targeted Hello", color: "#1c7ed6", pdu: {proto: MPLS + LDP Targeted Hello, outer label: "21 (r6's for r2)", source: 10.255.0.1, destination: 10.255.0.2, hold time: 45 s}, tag: [outer label, destination]}
+    tables: {"r1: 10.255.0.2 session": {set: [["binding 192.168.2.0/24", "imp-null (In Use: no — retained)"]]}}
+  - caption: "r1–r2 returns. Link Hellos rejoin the same TCP socket (port 36809), uptime never reset, and r2's bindings are already in r1's LIB ready for forwarding."
+    links: {r1:eth1: up}
+    ports: {r1:eth1: {text: "Link Hello", tone: ok}, r2:eth1: {text: "Link Hello", tone: ok}}
+    tables: {"r1: 10.255.0.2 session": {set: [[discovery sources, "eth1 + Targeted 10.255.0.2"], ["binding 192.168.2.0/24", "imp-null (In Use: yes)"]]}}
+```
+
+### What happened
+
+Every piece of the mechanism showed up in the output:
+
+- **Same TCP socket, continuous uptime:** `10.255.0.1:646 - 10.255.0.2:36809` stayed `OPERATIONAL` straight through the 20-second cut (`00:00:52` → `00:01:18` → `00:01:46`).
+- **Targeted Hellos rerouted round the ring:** `tcpdump` on `r1`'s `eth2` caught `10.255.0.1.646 > 10.255.0.2.646` wrapped in `r6`'s MPLS label `21` for `10.255.0.2/32`. The targeted hold time is 45 seconds and IS-IS converged in 2 seconds, so the targeted adjacency never came close to expiring.
+- **Liberal Label Retention worked as designed:** while `r1` forwarded `192.168.2.0/24` through `r6` (`In Use: yes`), `r2`'s `imp-null` binding stayed in `r1`'s LIB (`In Use: no`). Only the dead `10.0.1.0/31` subnet was withdrawn (`Address Withdraw: 1/1`, `Label Withdraw: 1/1`).
+- **The link rejoined the old session:** when `eth1` came back, `Interface: eth1` joined the surviving session again, and the labels were already waiting.
+
+Make sure `r1–r2` is back up before running `labctl check`.
+
+```quiz
+question: "While r1–r2 is down with session protection active, what does r1 do with the label binding for 192.168.2.0/24 that it learned from r2?"
+choices:
+  - text: "It deletes the binding because r2 is no longer the IGP next hop"
+    why: "That would be Conservative Label Retention. FRR uses Liberal Label Retention (RFC 5036 §2.6.2) and keeps bindings from all operational peers."
+  - text: "It keeps the binding in its LIB with In Use set to no, ready to reactivate when eth1 returns"
+    correct: true
+    why: "Because the LDP session to 10.255.0.2 stayed operational, liberal retention keeps r2's binding in standby while r6's binding is In Use: yes."
+  - text: "It continues forwarding 192.168.2.0/24 packets using r2's binding"
+    why: "Forwarding follows the IGP next hop (r6 while eth1 is down). r2's binding is retained in the control plane, not installed as active in the forwarding table."
+```
+
+## Security lens
+
+- Session protection relies on unicast targeted LDP Hellos (UDP port 646) and loopback-to-loopback TCP port 646 sessions that cross transit routers, not just a single wire.
+- What can go wrong: suppose you enable `discovery targeted-hello accept` globally instead of naming specific peers with `neighbor <ip> targeted`. Then any host or compromised router that can route to the loopback can open an LDP session, and read or inject label bindings.
+- Notice it: `show mpls ldp discovery` lists every active targeted peer; unexpected `Targeted` rows or unknown peers in `show mpls ldp neighbor` flag unauthorized sessions.
+- Stop it: prefer explicit `neighbor <loopback> targeted` pairs (or `discovery targeted-hello accept from <access-list>`), protect LDP TCP sessions with authentication (`neighbor <loopback> password <key>`), and block UDP/TCP port 646 from outside the MPLS core at the edge.
+
+## Verify
+
+```console
+labctl check mpls-isis-rlfa-session-protection
+```
+
+## Further consideration
+
+1. Session protection keeps LDP bindings alive when a *link* fails and another path exists round the ring. What happens if `r2` itself reboots instead of just `eth1` failing — does session protection help, or do you also need LDP-IGP synchronization (RFC 5443)?
+2. Cisco IOS XR and Juniper Junos let you set a finite `duration` on session protection (for example, 60 seconds) rather than keeping the targeted adjacency forever. Why might an operator prefer a finite timer on a link that stays down for hours?
+3. While `r1–r2` is down, the targeted Hellos to `r2` ride round the ring through `r6`, `r5`, `r4` and `r3`. What happens to the protected session if a second link on that path fails before `r1–r2` is repaired?
+
+## Reference
+
+- [RFC 5036 §2.4.1 and §2.4.2](https://www.rfc-editor.org/rfc/rfc5036#section-2.4.1): Basic Discovery (Link Hellos to 224.0.0.2) and Extended Discovery (Targeted Hellos) (Concepts, Parts 1–2)
+- [RFC 5036 §2.5.5](https://www.rfc-editor.org/rfc/rfc5036#section-2.5.5): Maintaining Hello Adjacencies — one LDP session sustained by one or more Hello adjacencies, torn down only when the last adjacency is deleted (Concepts, Parts 1–3)
+- [RFC 5036 §2.6.2](https://www.rfc-editor.org/rfc/rfc5036#section-2.6.2): Liberal vs Conservative Label Retention Mode (Concepts, Part 3)
+- [RFC 5036 §3.5.2 and §3.5.2.1](https://www.rfc-editor.org/rfc/rfc5036#section-3.5.2): Hello Message format, T/R flags, default hold times (15 s link, 45 s targeted), and acceptable targeted Hellos (Concepts, Part 2)
+- [RFC 5443](https://www.rfc-editor.org/rfc/rfc5443): LDP IGP Synchronization (Further consideration)
+- [FRR LDP documentation](https://docs.frrouting.org/en/latest/ldpd.html): `neighbor A.B.C.D targeted`, `discovery targeted-hello accept`, `show mpls ldp discovery`, `show mpls ldp neighbor` (Parts 1–3)
+- [Cisco IOS XR MPLS Configuration Guide (ASR 9000)](https://www.cisco.com/c/en/us/td/docs/routers/asr9000/software/26xx/mpls/configuration/guide/b-mpls-cg-asr9000-26xx.pdf): `session protection` under `mpls ldp` (Part 2)
+- [Cisco IOS MPLS Command Reference](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/mpls/command/mp-cr-book/mp-m2.html): `mpls ldp session protection` (Part 2)
+- [Juniper Junos OS MPLS Documentation](https://networkingdocs.hpe.com/documentation/en_US/junos12.3/information-products/pathway-pages/ex9200/mpls.html): `session-protection` under `protocols ldp` (Part 2)
+- Live output from this lab (FRR 10.4.1): unprotected vs protected link cuts on `r1–r2`, `show mpls ldp neighbor 10.255.0.2 detail`, `show mpls ldp binding 192.168.2.0/24`, and `tcpdump` capture on `r1:eth2`

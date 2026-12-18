@@ -1,0 +1,81 @@
+title: "Finding and masking personal data on a server"
+level: intermediate
+duration: 50
+tags: [security, compliance, privacy, pii, pci-dss, data-discovery, masking, luhn, grep, least-privilege]
+summary: A web shop's server has collected personal data in places nobody planned. Search its files, logs and an old backup for social security numbers, card numbers, mail addresses and phone numbers, cut the false positives with the Luhn check, stop the log leak at its source, mask what it already wrote, and remove what nobody should keep.
+objectives:
+  - Search files, logs and archives for four kinds of personal data with regular expressions, and record what was found where
+  - Use the Luhn check to separate real card numbers from other long numbers
+  - Stop a leak at its source before cleaning up after it, and explain why that order matters
+  - Mask stored card numbers to their last four digits, and prove with a second scan that none is left
+  - Apply minimisation and least privilege to the files that remain
+
+ipam:
+  - prefix: 192.168.40.0/24
+    use: lan
+    description: the shop's server network
+    hosts:
+      - {ip: 192.168.40.10, node: app1, iface: eth1}
+      - {ip: 192.168.40.20, node: cust1, iface: eth1}
+
+checks:
+  - name: "Task 1: /root/evidence/pii-inventory.txt lists exactly the three files with personal data, and what each holds"
+    node: app1
+    via: sh
+    cmd: >-
+      f=/root/evidence/pii-inventory.txt; [ -s $f ] || { echo "not yet: no inventory"; exit 0; };
+      has() { grep "^$1 " $f | tr ',' ' ' | grep -qw "$2"; };
+      n=$(grep -c '^/' $f);
+      has /srv/hr/staff-export-2026-11.csv ssn && has /srv/hr/staff-export-2026-11.csv phone &&
+      has /var/log/shop/app.log pan && has /var/log/shop/app.log email &&
+      has /srv/backup/old-crm-2025-03.tar.gz email && ! grep -q 'orders-2026-11' $f && [ "$n" -eq 3 ]
+      && echo correct || echo "not yet: $(cut -d' ' -f1 $f | tr '\n' ' ')"
+    contains: correct
+    hint: "One line per file: its full path, then the kinds of data found (ssn, pan, email, phone). Did you look inside the archive? Did every long number you counted as a card number pass the Luhn check?"
+  - name: "Task 2: a new order is logged with only the last four digits of its card number"
+    node: app1
+    via: sh
+    cmd: >-
+      curl -s -m 3 -o /dev/null -d 'email=check@example.com&pan=5555555555554444&amount=1.00' http://127.0.0.1:8080/order;
+      l=$(grep 'email=check@example.com' /var/log/shop/app.log | tail -1);
+      echo "$l" | grep -q '5555555555554444' && echo "not yet: the full card number is still logged" ||
+      { echo "$l" | grep -q 'card=\**4444' && echo correct || echo "not yet: $l"; }
+    contains: correct
+    hint: "Where does the service decide how to log card numbers? A service reads its configuration when it starts."
+  - name: "Task 3: no full card number is left in /var/log/shop/app.log, and the log itself is still there"
+    node: app1
+    via: sh
+    cmd: >-
+      f=/var/log/shop/app.log; n=$(grep -oE '\b[0-9]{13,19}\b' $f | luhn | wc -l);
+      [ "$(grep -c 'order=' $f)" -ge 40 ] || { echo "not yet: the log has lost its order lines"; exit 0; };
+      [ "$n" -eq 0 ] && echo correct || echo "not yet: $n full card numbers left"
+    contains: correct
+    hint: "Mask, don't delete: the shop needs its order history. Card numbers appear in more than one kind of line; scan again after you mask."
+  - name: "Task 4: only HR can read the staff export, and the retired system's backup is gone"
+    node: app1
+    via: sh
+    cmd: >-
+      f=/srv/hr/staff-export-2026-11.csv; [ -f $f ] || { echo "not yet: HR still needs its export"; exit 0; };
+      su -s /bin/sh alice -c "cat $f" >/dev/null 2>&1 && { echo "not yet: alice can read the export"; exit 0; };
+      su -s /bin/sh hrclerk -c "cat $f" >/dev/null 2>&1 || { echo "not yet: hrclerk can't read it"; exit 0; };
+      [ -e /srv/backup/old-crm-2025-03.tar.gz ] && echo "not yet: the backup is still there" || echo correct
+    contains: correct
+    hint: "ls -l shows who may read a file today. Which group should own HR's file, and what should everyone else get? And does anything still need the 2025 backup?"
+
+tests:
+  - name: "The last five orders"
+    node: app1
+    cmd: tail -n 5 /var/log/shop/app.log
+    description: The newest lines of the shop's order log, as the service writes them.
+  - name: "Every long number on the server"
+    node: app1
+    cmd: grep -rhoE '\b[0-9]{13,19}\b' /srv /var/log/shop | sort | uniq -c | sort -rn | head -n 12
+    description: The naive search for card numbers, any run of 13 to 19 digits, with how often each appears.
+  - name: "...of which pass the Luhn check"
+    node: app1
+    cmd: grep -rhoE '\b[0-9]{13,19}\b' /srv /var/log/shop | luhn | sort | uniq -c | sort -rn
+    description: The same numbers, keeping only those whose check digit is right.
+  - name: "Who can read what"
+    node: app1
+    cmd: ls -l /srv/hr /srv/shop /srv/backup /var/log/shop; id alice; id hrclerk
+    description: Owners, groups and permissions of the files under assessment, and the two staff accounts.

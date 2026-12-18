@@ -1,0 +1,20 @@
+title: "Stub and Totally Stubby areas"
+aliases: [ospf-external-stub-nssa-02-totally-stubby]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Convert Area 1 on SR Linux into a Totally Stubby area, confirm E-bit clearing in Hellos, and watch r1's LSDB shrink from 12 LSAs down to 3 with a single 0.0.0.0/0 default.
+objectives:
+  - Explain how Stub and Totally Stubby areas shrink edge LSDBs using the Hello Options E-bit
+  - Configure a Totally Stubby area on SR Linux and verify Type 3/4/5 LSA suppression
+
+checks:
+  - name: "Task 1: Area 1 is Totally Stubby — r1 holds only 3 Area LSAs (2 Router + 1 Type 3 default)"
+    node: r1
+    cmd: info from state network-instance default protocols ospf instance main area 0.0.0.1 lsa-totals | as json
+    jq: '(.["router-lsa"] | tostring) + "|" + (.["network-summary-lsa"] | tostring) + "|" + (.total | tostring)'
+    equals: "2|1|3"
+    hint: Check `show network-instance default protocols ospf database` on r1; both r1 and r2 need `area 0.0.0.1 stub` and r2 needs `summaries false`.
+  - name: "Task 1: r2 suppresses Type 3 summaries into Area 1 and r1 installs 0.0.0.0/0"
+    node: r1
+    cmd: show network-instance default route-table ipv4-unicast prefix 0.0.0.0/0
+    contains: "ospfv2"
+    hint: Check `show network-instance default route-table ipv4-unicast prefix 0.0.0.0/0` on r1.

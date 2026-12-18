@@ -1,0 +1,24 @@
+# Ruff (MIT) in CI's lint job: a small set of rules that find bugs, not style (docs/TEST_ASSESSMENT.md, rec 8).
+# Grow it one rule at a time, each passing on the whole tree when it is added.
+target-version = "py312"   # the learner's VM (Ubuntu 24.04): syntax newer than 3.12 is an error
+
+[lint]
+select = [
+  "E9",    # syntax errors
+  "F",     # pyflakes: undefined names, redefinitions, bad format strings, unused names...
+  "B",     # flake8-bugbear: mutable defaults, assert False, useless expressions...
+]
+ignore = [
+  # tidiness, not bugs; on files several sessions edit at once, so left for a quiet day
+  "F401",  # unused import
+  "F541",  # f-string without placeholders
+  "F841",  # unused local variable
+  # bugbear rules that fire on deliberate idioms here
+  "B007",  # unused loop variable (`for name, _ in ...` style names kept for reading)
+  "B904",  # raise without `from` inside except: the CLI's messages are meant to replace the traceback
+  "B905",  # zip() without strict=: the pairs are built to match; strict= is 3.10+ noise here
+  "B023",  # closure over a loop variable: only flagged where the function runs inside the same iteration
+]
+
+[lint.per-file-ignores]
+"labctl/tests/*" = ["F811"]   # a fixture imported from another test module is "redefined" by every test using it

@@ -1,0 +1,29 @@
+title: Inbound policy, RFC 8212 default-deny, and forwarding
+aliases: [bgp-ebgp-fundamentals-04-import-rfc8212]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Admit peer prefixes into Loc-RIB with an explicit RFC 8212 import policy and verify end-to-end forwarding across both autonomous systems.
+objectives:
+  - Explain RFC 8212 default-deny for eBGP and inspect rejected routes in Adj-RIB-In
+  - Attach an explicit inbound prefix-set policy and verify end-to-end host forwarding across both autonomous systems
+
+checks:
+  - name: "Task 1: r1 installs both prefixes received from AS65002"
+    node: r1
+    cmd: info from state network-instance default protocols bgp neighbor 10.0.12.1 | as json
+    jq: '.["afi-safi"][] | select(.["afi-safi-name"]=="ipv4-unicast") | .["active-routes"]'
+    equals: 2
+    hint: Received but rejected? Inspect `info from state network-instance default protocols bgp neighbor 10.0.12.1 afi-safi ipv4-unicast` on r1 for rejected-routes.
+
+  - name: "Task 1: r2 installs both prefixes received from AS65001"
+    node: r2
+    cmd: info from state network-instance default protocols bgp neighbor 10.0.12.0 | as json
+    jq: '.["afi-safi"][] | select(.["afi-safi-name"]=="ipv4-unicast") | .["active-routes"]'
+    equals: 2
+    hint: Inspect `info from state network-instance default protocols bgp neighbor 10.0.12.0 afi-safi ipv4-unicast` on r2 and verify import-as65001 is attached.
+
+  - name: "Task 1: h1 can reach h2 across both autonomous systems"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Traffic needs active routes in both directions; check `show network-instance default route-table ipv4-unicast summary` on r1 and r2.

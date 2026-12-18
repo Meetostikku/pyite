@@ -1,0 +1,12 @@
+type: reading
+title: "Fast reroute: LFA, P-space, Q-space and TI-LFA"
+level: advanced
+duration: 20
+tags: [sr-mpls, ti-lfa, lfa, rlfa, frr, p-space, q-space, bfd, micro-loop]
+summary: Why global IGP convergence drops traffic, why classic LFA and Remote LFA fail on asymmetric rings, how TI-LFA constructs post-convergence repair stacks from P-space and Q-space, and how BFD triggers sub-second failover.
+objectives:
+  - Apply the classic LFA inequality to determine whether a neighbor is loop-free for a destination
+  - Compute P-space, Extended P-space and Q-space for a failed link or failed node
+  - Construct a TI-LFA repair list from the post-convergence shortest path using Node-SIDs and Adjacency-SIDs
+  - Contrast link protection with node protection and explain why link-fallback is required for adjacent loopbacks
+  - Explain how BFD timers and state transitions trigger fast reroute before IGP holdtime expires

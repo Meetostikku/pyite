@@ -1,0 +1,100 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "h1",
+      "position": {
+        "x": 60,
+        "y": 200
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 210,
+        "y": 200
+      }
+    },
+    {
+      "id": "r2",
+      "position": {
+        "x": 380,
+        "y": 100
+      }
+    },
+    {
+      "id": "r3",
+      "position": {
+        "x": 380,
+        "y": 300
+      }
+    },
+    {
+      "id": "r4",
+      "position": {
+        "x": 550,
+        "y": 200
+      }
+    },
+    {
+      "id": "h2",
+      "position": {
+        "x": 700,
+        "y": 200
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 880,
+        "y": 100
+      },
+      "script": "sudo labctl check srv6-locators-sids",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 880,
+        "y": 160
+      },
+      "script": "sudo labctl solve srv6-locators-sids",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 880,
+        "y": 220
+      },
+      "script": "sudo labctl reset srv6-locators-sids",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 880,
+        "y": 280
+      },
+      "script": "sudo labctl next srv6-locators-sids",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

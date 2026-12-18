@@ -1,0 +1,26 @@
+title: "Equal-Cost Multi-Path (ECMP) and maximum-paths"
+duration: 15
+summary: Raise maximum-paths from 1 to 2 on r1 and r3 so every router programs parallel equal-cost OSPF next hops into the FIB.
+objectives:
+  - Explain how SPF collects equal-cost parent next hops and what a maximum-paths limit does to them
+  - Enable Equal-Cost Multi-Path (ECMP) forwarding with maximum-paths
+
+checks:
+  - name: "Task 1: r1 installs both equal-cost next hops (cost 30) to 10.255.0.4/32"
+    node: r1
+    cmd: show ip route 10.255.0.4/32 json
+    jq: '(.["10.255.0.4/32"][0].metric | tostring) + "|" + ([.["10.255.0.4/32"][0].nexthops[] | select(.fib) | .ip] | sort | join(","))'
+    equals: "30|10.0.1.1,10.0.2.1"
+    hint: Check `maximum-paths` under `router ospf` and `show ip route 10.255.0.4/32` on r1.
+  - name: "Task 1: r3 allows 2 equal-cost paths"
+    node: r3
+    cmd: show running-config
+    contains: "maximum-paths 2"
+    hint: Check `maximum-paths` under `router ospf` on r3.
+  - name: "Task 1: r4 installs both equal-cost next hops (cost 30) to 10.255.0.1/32"
+    node: r4
+    baseline: true   # r4 has no maximum-paths cap: it load-balances before the task (#38)
+    cmd: show ip route 10.255.0.1/32 json
+    jq: '(.["10.255.0.1/32"][0].metric | tostring) + "|" + ([.["10.255.0.1/32"][0].nexthops[].ip] | sort | join(","))'
+    equals: "30|10.0.3.0,10.0.4.1"
+    hint: Check `show ip ospf route` and `show ip route 10.255.0.1/32` on r4.

@@ -1,0 +1,28 @@
+title: "/proc and kernel parameters with sysctl"
+duration: 45
+summary: Read what the kernel knows about a running process from /proc, change a kernel parameter on the running system with sysctl, and make it stick across restarts in /etc/sysctl.d.
+objectives:
+  - Read a process's command line, environment, open files and limits from /proc/PID
+  - Change a kernel parameter at run time with sysctl -w and see its effect from another host
+  - Make a parameter permanent in /etc/sysctl.d, and predict which file wins when two set it
+  - Say which kernel parameters a lab container may change without changing the whole VM
+
+checks:
+  - name: "Task 1: /root/answers/exporter-port holds the port exporter was started with"
+    node: srv1
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/exporter-port 2>/dev/null)" = 9105 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "/proc/PID/environ holds the environment a process started with, separated by zero bytes; tr turns them into new lines."
+  - name: "Task 2: srv1 ignores ICMP echo requests now"
+    node: srv1
+    via: sh
+    cmd: sysctl -n net.ipv4.icmp_echo_ignore_all
+    regex: '^1\s*$'
+    hint: "sysctl net.ipv4.icmp_echo_ignore_all shows the running value; sysctl -w changes it."
+  - name: "Task 3: srv1's boot-time settings also say ignore ICMP echo requests"
+    node: srv1
+    via: sh
+    cmd: '/usr/lib/systemd/systemd-sysctl --cat-config 2>/dev/null | grep -E "^[[:space:]]*net\.ipv4\.icmp_echo_ignore_all[[:space:]]*=" | tail -1'
+    regex: '=\s*1\s*$'
+    hint: "/usr/lib/systemd/systemd-sysctl --cat-config prints every file it reads at boot, in the order it reads them. Which one sets the parameter last?"

@@ -1,0 +1,42 @@
+title: "Processor and memory"
+duration: 45
+summary: Read the load average, top, vmstat and free on a slow server, trace a processor hog back to the cron job that keeps restarting it, cap a leaking service's memory, and read the out-of-memory killer's work in the journal.
+objectives:
+  - Read the load average against the number of processors, and the processor and memory lines of top, vmstat and free
+  - Trace a busy process to the unit that started it with ps -o unit and systemctl status PID, and stop it coming back
+  - Find a leaking service by its resident memory, and cap it with MemoryMax= so a leak can't take the server down
+  - Read an out-of-memory kill in the journal, from the kernel (journalctl -k) and from systemd (journalctl -u), and fix its cause
+
+checks:
+  - name: "Task 1: indexer is stopped and no cron job starts it again"
+    node: srv1
+    via: sh
+    cmd: 'if grep -qs "^[^#]*indexer" /etc/cron.d/indexer; then echo "not yet (the cron job is still there)"; elif pgrep -x indexer >/dev/null; then echo "not yet (indexer is still running)"; else echo correct; fi'
+    contains: correct
+    hint: "ps -o pid,ppid,unit,cmd -C indexer shows which unit started it. journalctl -u cron shows each command cron ran."
+  - name: "Task 2: cachesvc is held to 64 MB of memory, saved for future boots"
+    node: srv1
+    via: sh
+    cmd: 'm=$(systemctl show -p MemoryMax --value cachesvc); if [ "$m" != infinity ] && [ "$m" -le 67108864 ] 2>/dev/null && grep -rqs "^MemoryMax=" /etc/systemd/system.control/cachesvc.service.d /etc/systemd/system/cachesvc.service.d /etc/systemd/system/cachesvc.service; then echo correct; else echo "not yet (MemoryMax=$m)"; fi'
+    contains: correct
+    hint: "systemctl show -p MemoryMax cachesvc shows its ceiling. systemctl set-property changes it on a running unit."
+  - name: "Task 3: cachesvc runs with a cache of at most 20 price lists"
+    node: srv1
+    via: sh
+    cmd: 'i=$(systemctl show -p InvocationID --value cachesvc); m=$(journalctl -u cachesvc _SYSTEMD_INVOCATION_ID=$i -o cat | sed -n "s/^cachesvc starting: cache_mb=//p" | tail -1); if [ "$(systemctl is-active cachesvc)" = active ] && [ "${m:-0}" -ge 1 ] 2>/dev/null && [ "$m" -le 20 ]; then echo correct; else echo "not yet (the running cachesvc started with cache_mb=${m:-unknown})"; fi'
+    contains: correct
+    hint: "journalctl -u cachesvc shows what each start read from /etc/cachesvc.conf, and every out-of-memory kill since."
+
+tests:
+  - name: "srv1's busiest processes"
+    node: srv1
+    cmd: top -b -n1 -o %CPU -w 100 | head -14
+    description: One snapshot of top on srv1, sorted by processor use.
+  - name: "srv1's biggest processes by memory"
+    node: srv1
+    cmd: top -b -n1 -o %MEM -w 100 | head -12
+    description: One snapshot of top on srv1, sorted by resident memory.
+  - name: "vmstat, five samples"
+    node: srv1
+    cmd: vmstat -S M 2 5
+    description: Five vmstat lines two seconds apart; the first is the average since the VM started.

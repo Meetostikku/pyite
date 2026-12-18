@@ -1,0 +1,128 @@
+# Segmentation: VLANs, VRFs and host firewalls: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: security-segmentation
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.10.1 r1 r1-eth1-10
+        192.168.20.1 r1-eth1-20
+        192.168.30.1 r1-eth1-30
+        192.168.10.10 pc1 pc1-eth1
+        192.168.20.10 srv1 srv1-eth1
+        192.168.20.11 srv2 srv2-eth1
+        192.168.30.10 cam1 cam1-eth1
+  groups:
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    r1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: r1 · router and inter-VLAN firewall
+      env:
+        PYITE_FRR_DAEMONS: staticd
+      binds:
+      - configs/r1.conf:/etc/pyite/start.conf:ro
+      - configs/r1-init.sh:/pyite-init.sh:ro
+      exec:
+      - ip route del default dev eth0
+      - ip link add link eth1 name eth1.10 type vlan id 10
+      - ip link add link eth1 name eth1.20 type vlan id 20
+      - ip link add link eth1 name eth1.30 type vlan id 30
+      - ip link set eth1.10 up
+      - ip link set eth1.20 up
+      - ip link set eth1.30 up
+      - sh /pyite-init.sh
+    sw1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: sw1 · access switch
+      binds:
+      - configs/sw1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    pc1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: pc1 · staff · VLAN 10
+      binds:
+      - configs/pc1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    srv1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: srv1 · web · VLAN 20
+      binds:
+      - configs/srv1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    srv2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: srv2 · app · VLAN 20
+      binds:
+      - configs/srv2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    cam1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: cam1 · camera · VLAN 30
+        nf-role: attacker
+      binds:
+      - configs/cam1.sh:/pyite-init.sh:ro
+      - ../../../security/attacks:/opt/attacks:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - r1:eth1
+    - sw1:eth1
+  - endpoints:
+    - sw1:eth2
+    - pc1:eth1
+  - endpoints:
+    - sw1:eth3
+    - srv1:eth1
+  - endpoints:
+    - sw1:eth4
+    - srv2:eth1
+  - endpoints:
+    - sw1:eth5
+    - cam1:eth1

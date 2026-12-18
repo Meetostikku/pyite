@@ -1,0 +1,450 @@
+# MPLS forwarding and the Label Distribution Protocol
+
+In an Internet Protocol (IP) network, every router on a path opens the IP header and looks the destination up in its whole routing table, picking the longest matching prefix. A service provider's backbone carries the full Internet table plus every customer's routes. Repeating that lookup at every core hop is expensive, and it forces every core router to run the Border Gateway Protocol (BGP).
+
+**Multiprotocol Label Switching (MPLS)** (Request for Comments (RFC) 3031) fixes this. The network's edge does the IP lookup once and stamps a short number, a label, onto the packet. Every core router then forwards on that number alone.
+
+This lesson covers the MPLS data plane and the **Label Distribution Protocol (LDP)** (RFC 5036) in depth:
+
+- the exact wire format of a label;
+- how routers build and fill their label tables;
+- how LDP finds its neighbours and brings up sessions;
+- why the second-to-last router usually strips the label early;
+- what happens when LDP and the Interior Gateway Protocol (IGP) fall out of step.
+
+## The MPLS shim header on the wire
+
+MPLS sits between Layer 2 (such as Ethernet) and Layer 3 (such as Internet Protocol version 4 (IPv4) or Internet Protocol version 6 (IPv6)). That's why engineers sometimes call it "Layer 2.5". When an edge router puts an IPv4 packet into Ethernet plus MPLS, it does two things:
+
+- It changes the Ethernet header's EtherType field from `0x0800` (IPv4) to **`0x8847`** (MPLS unicast). That tells the next router a label follows.
+- It inserts one or more 4-byte (32-bit) **label stack entries** just before the IP header. Together they are often called the **shim header** (RFC 3032 §2.1).
+
+```figure
+type: header
+title: "MPLS label stack entry, one label pushed on the ping"
+note: "Layout from RFC 3032 §2.1 and RFC 5462."
+fields:
+  - {name: "Label", bits: 20, value: 21, highlight: true, about: "the number routers forward on; 0 to 15 are reserved"}
+  - {name: "Traffic Class", bits: 3, short: TC, value: 0, about: "priority for quality of service (called Experimental before RFC 5462)"}
+  - {name: "Bottom of Stack", bits: 1, short: S, value: 1, highlight: true, about: "1 on the last label, 0 when another label sits below"}
+  - {name: "Time to Live", bits: 8, short: TTL, value: 63, about: "counted down at each hop so loops die out"}
+```
+
+Every 4-byte entry has four fields:
+
+| Field | Bits | Values and purpose |
+|---|---|---|
+| **Label** | 20 | Unsigned integer from `0` to `1,048,575` (`2^20 - 1`). Values `0`–`15` are reserved for special meanings; routers dynamically allocate labels starting at `16`. |
+| **Traffic Class (TC)** | 3 | Carries Quality of Service (QoS) priority and Explicit Congestion Notification (ECN) markings across the MPLS core. Originally named **Experimental (EXP)** in RFC 3032 and renamed **TC** by RFC 5462. |
+| **Bottom of Stack (`S`)** | 1 | Set to `1` on the innermost (last) label before the IP payload, and `0` on every outer label stacked above it. |
+| **Time to Live (TTL)** | 8 | Loop-prevention counter decremented by `1` at every MPLS hop, just like the IP TTL. |
+
+**A worked example.** Take one ping. The IPv4 Internet Control Message Protocol (ICMP) echo is 84 bytes: a 20-byte IP header and a 64-byte ICMP message. With a 14-byte Ethernet header, that's **98 bytes** on the wire. Now the ingress router pushes one label: Label `21`, `TC = 0`, `S = 1`, `TTL = 63`. The frame grows by 4 bytes to **102 bytes**, with EtherType `0x8847`. In hexadecimal, those 4 bytes are `0x0001513f`:
+
+- top 20 bits: `0x00015` = decimal `21` (the label);
+- next 3 bits: `000` = `0` (TC);
+- next 1 bit: `1` (`S = 1`, bottom of stack);
+- last 8 bits: `0x3f` = decimal `63` (TTL).
+
+Each label adds 4 bytes. A stack of two labels, as in Layer 3 Virtual Private Networks (L3VPNs), adds **8 bytes**: a 98-byte ping becomes 106 bytes, and a full 1,500-byte IP packet becomes 1,508 bytes. Core links need room above 1,500 bytes, or full-sized customer packets are dropped.
+
+### Reserved labels (0–15)
+
+RFC 3032 §2.1 reserves labels `0` through `15` as signals, not destinations. Three of them appear constantly in real cores:
+
+- **Label 0 — IPv4 Explicit Null:** The penultimate (second-to-last) router swaps the top label to `0` and **sends it on the wire**. The egress router receives Label `0`, reads its TC bits for QoS, pops it, and forwards the IPv4 packet underneath.
+- **Label 2 — IPv6 Explicit Null:** Identical to Label `0`, but signals an IPv6 payload underneath.
+- **Label 3 — Implicit Null:** Never transmitted on the wire. An egress router advertises Label `3` in the control plane to tell its upstream neighbour: "pop the top label yourself and send me the remaining packet."
+
+## Roles, actions, and the three forwarding tables
+
+An MPLS domain has two router roles:
+
+- **Label Edge Router (LER)**, called a **Provider Edge (PE)** router in service-provider networks. It sits at the boundary of the MPLS core. An **ingress LER** sorts each incoming IP packet into a **Forwarding Equivalence Class (FEC)** and **pushes** a label. A FEC is a set of packets that follow the same path, typically one IP prefix such as `10.255.0.4/32`. An **egress LER** **pops** the final label and delivers the IP packet.
+- **Label Switching Router (LSR)**, called a **P** router in the core. It receives a labelled frame and looks up only the top label. It **swaps** that label for the one the next router expects (or **pops** it on the second-to-last hop) and sends the frame out the next interface.
+
+Every label is **locally significant**: it means something only to the router that allocated it. Router `p1` picks its own inbound label for `192.168.2.0/24`, say `21`, and tells its neighbours to send `21`. Router `p2` picks its own label for the same prefix, independently, say `30`. So when `p1` forwards a packet to `p2`, it swaps `21 → 30`. If two routers pick the same number by coincidence, they still do a swap.
+
+Three structures inside every router tie IP routing to label switching (RFC 3031 §3.10–§3.15):
+
+| Table / structure | What it holds | Role in forwarding |
+|---|---|---|
+| **Routing Information Base (RIB) / Forwarding Information Base (FIB)** | Best IP routes from the IGP (for example, Intermediate System to Intermediate System (IS-IS)). On an ingress LER, the **FEC-to-NHLFE (FTN)** map attaches an outgoing label push to each IP route. | Used by ingress LERs to decide which label to push onto unlabeled IP packets, and by all routers to know which neighbour is the active IGP next hop. |
+| **Label Information Base (LIB)** | Every local label this router allocated, plus every remote label binding learned from *every* LDP neighbour for each FEC. | Control-plane warehouse. Holds both the active next hop's binding and backup bindings from non-next-hop neighbours. |
+| **Label Forwarding Information Base (LFIB)** | Active data-plane label entries, mapping an **Incoming Label Map (ILM)** (inbound label) to a **Next Hop Label Forwarding Entry (NHLFE)** (action: swap or pop, outgoing interface, next-hop IP). | Used by transit LSRs and egress LERs to forward arriving MPLS frames at line rate without reading the IP header. |
+
+The **Label Switched Path (LSP)** is the one-way chain of push, swap and pop entries from the ingress LER to the egress LER. Notice that control and data travel in opposite directions. **Labels propagate upstream**, from egress toward ingress. **Packets flow downstream**, from ingress toward egress.
+
+Step through both directions on the `mpls-ldp` series topology. The label values are the ones the
+`mpls-ldp-lib-lfib` lab measured for `192.168.2.0/24`: `pe1` pushed `21`, `p1` swapped `21 → 21`,
+and `p2` popped because `pe2` had advertised implicit null.
+
+```show
+title: Labels flow upstream, packets flow downstream
+text: Step through the bindings for 192.168.2.0/24 travelling from pe2 back to pe1, then h1's packet using them.
+simplifies: One FEC only, and each Label Mapping drawn as one frame. Real routers advertise a binding for every FEC to every LDP peer, and the numbers above 15 depend on allocation order.
+stage:
+  nodes:
+    h1: {at: [30, 140], kind: host, label: 192.168.1.10}
+    pe1: {at: [210, 140], label: "LER · .1"}
+    p1: {at: [400, 140], label: "LSR · .2"}
+    p2: {at: [590, 140], label: "LSR · .3"}
+    pe2: {at: [780, 140], label: "LER · .4"}
+    h2: {at: [960, 140], kind: host, label: 192.168.2.10}
+  links: [h1-pe1, pe1-p1, p1-p2, p2-pe2, pe2-h2]
+tables:
+  "192.168.2.0/24: bindings":
+    columns: [router, local label, action out]
+    rows: []
+simulate:
+  - caption: pe2 owns 192.168.2.0/24, so it advertises implicit null (label 3) to p2. "Don't put a label on it; I'll do the IP lookup."
+    send:
+      - {from: pe2, to: p2, label: "Mapping: imp-null", color: "#1c7ed6", pdu: {proto: LDP Label Mapping, FEC: 192.168.2.0/24, Label: "3 (implicit null)"}}
+    tables: {"192.168.2.0/24: bindings": {set: [[pe2, "imp-null", "IP lookup"]]}}
+  - caption: p2 picks its own local label, 21, and advertises it to p1. Its LFIB entry is "in 21, pop, out to pe2", because pe2 asked for no label.
+    send:
+      - {from: p2, to: p1, label: "Mapping: 21", color: "#1c7ed6", pdu: {proto: LDP Label Mapping, FEC: 192.168.2.0/24, Label: "21"}}
+    tables: {"192.168.2.0/24: bindings": {set: [[p2, "21", "pop → pe2"]]}}
+  - caption: p1 picks its own local label, also 21 by coincidence, and advertises it to pe1. Its LFIB entry is "in 21, swap to 21, out to p2".
+    send:
+      - {from: p1, to: pe1, label: "Mapping: 21", color: "#1c7ed6", pdu: {proto: LDP Label Mapping, FEC: 192.168.2.0/24, Label: "21"}}
+    tables: {"192.168.2.0/24: bindings": {set: [[p1, "21", "swap 21 → p2"]]}}
+  - caption: pe1 installs its FTN entry, "IP route 192.168.2.0/24, push 21, out to p1". The LSP is complete, built from the egress back to the ingress.
+    tables: {"192.168.2.0/24: bindings": {set: [[pe1, "-", "push 21 → p1"]]}}
+  - caption: Now data, the other way. h1 pings h2. pe1 does the only IP lookup, pushes 21 and sends it to p1.
+    send:
+      - {path: [h1, pe1, p1], label: "push 21", color: "#e8590c", pdu: {proto: MPLS + IPv4, Label: "21", S: "1", TTL: "63", Inner dst: 192.168.2.10}}
+  - caption: p1 looks only at the label, swaps 21 for 21 (p2's label) and forwards. p2 pops, since pe2 asked for implicit null, and sends plain IPv4.
+    send:
+      - {path: [p1, p2], label: "swap → 21", color: "#e8590c"}
+      - {path: [p2, pe2, h2], label: "IPv4", color: "#e8590c", at: 0.9}
+```
+
+## How LDP discovers neighbours and builds a session
+
+LDP does not run Shortest Path First (SPF) or build a map of the network. It rides on top of the IGP. The IGP picks the best next hop for every prefix, and LDP hands out the labels that match those paths. An LDP peering comes up in two phases (RFC 5036 §2.4–§2.5): first the routers find each other, then they open a session.
+
+### Phase 1: Basic Discovery over UDP port 646
+
+Every LDP-enabled interface regularly sends a **Link Hello**. It's a User Datagram Protocol (UDP) datagram to port **`646`**, multicast to **`224.0.0.2`**, the all-routers address on the local link (Ethernet Media Access Control (MAC) address `01:00:5e:00:00:02`).
+
+How often? RFC 5036 §3.5.2 sets the default Link Hello hold time to **15 seconds**: a neighbour not heard for that long is dropped. The RFC recommends sending Hellos at a third of the hold time or more often. FRRouting (FRR), which runs these labs, sends one every **5 seconds** (`ldpd/ldp.h`). So a single lost Hello never drops a neighbour (§3.5.2.1).
+
+Each Hello carries two key identifiers, each in a Type-Length-Value (TLV) field:
+
+- **LDP Identifier (6 bytes):** a 4-byte **LSR ID**, usually the router's `/32` loopback address, plus a 2-byte **Label Space ID**. A Label Space ID of `:0` (as in `10.255.0.1:0`) means a **per-platform label space**: a label means the same thing on every interface of that router.
+- **IPv4 Transport Address TLV:** the IP address the router wants to use for the Transmission Control Protocol (TCP) session that comes next. Best practice is the router's `/32` loopback. Here's why. Two routers share two parallel links, and one link flaps. A session anchored on the loopbacks stays up over the second link. A session on an interface address would tear down and drop every binding.
+
+Modern implementations also support the **Generalized TTL Security Mechanism (GTSM)** (RFC 6720), a guard against forged session packets. A router signals support with the `G` flag in its Link Hellos. When both neighbours set it, each sends every session packet with IP TTL `255` and drops any session packet that arrives with less. A packet from even one hop farther away arrives with at most `254`. So an attacker elsewhere in the network can't inject packets into the LDP session.
+
+### Phase 2: Active/Passive TCP session and the 5-state machine
+
+Once two routers hear each other's Hellos and have an IGP route to each other's transport address, they open a **single** TCP connection on port **`646`**. If both sides dialled at once, the two connections would collide. So RFC 5036 §2.5.2 compares the two transport addresses as unsigned 32-bit numbers:
+
+- the router with the **higher** transport address takes the **Active** role and initiates TCP (`SYN` to peer's port `646`);
+- the router with the **lower** transport address takes the **Passive** role and listens on port `646`.
+
+For example, between `10.255.0.1` and `10.255.0.2`, `10.255.0.2` is higher. It opens TCP from a random (ephemeral) source port to `10.255.0.1:646`. Once TCP is up, the session walks through the five-state **Finite State Machine (FSM)** (RFC 5036 §2.5.4):
+
+```mermaid
+stateDiagram-v2
+  [*] --> NonExistent
+  NonExistent --> Initialized: TCP established
+  Initialized --> OpenSent: Active sends Initialization
+  OpenSent --> OpenRec: rx acceptable Init, send KeepAlive
+  Initialized --> OpenRec: Passive rx Init, sends Init + KeepAlive
+  OpenRec --> Operational: rx KeepAlive
+  OpenSent --> NonExistent: error or timeout
+  OpenRec --> NonExistent: error or timeout
+  Operational --> NonExistent: KeepAlive timeout or Notification
+```
+
+1. **NonExistent:** no TCP connection yet.
+2. **Initialized:** TCP is up. The Active peer sends an **Initialization** message proposing the session parameters, and moves to **OpenSent**. The parameters include the label advertisement mode and the **KeepAlive hold time**: default **180 seconds**, with KeepAlives sent every **60 seconds**. If the two peers propose different values, the smaller wins.
+3. **OpenRec (Passive side):** the Passive peer receives the Active peer's Initialization and checks the parameters. It sends its own **Initialization**, then a **KeepAlive**, and waits in **OpenRec**.
+4. **OpenSent → OpenRec (Active side):** the Active peer receives an acceptable Initialization from the Passive peer, sends its own **KeepAlive**, and moves to **OpenRec**.
+5. **OpenRec → Operational (both sides):** each peer waits in OpenRec until the other side's KeepAlive arrives, then enters **Operational**. An unacceptable Initialization goes differently: say it carries a label advertisement mode the peer won't accept. The peer sends a **Notification** with an error code, and the session falls back to NonExistent.
+
+### Address and Label Mapping messages
+
+Once a session is `Operational`, two kinds of message fill the forwarding tables (RFC 5036 §3.5.5, §3.5.7). **Address** messages list each router's own interface addresses. **Label Mapping** messages carry one FEC each, with the label the sender picked for it.
+
+```mermaid
+sequenceDiagram
+  participant PE1 as pe1 (10.255.0.1 · Passive)
+  participant P1 as p1 (10.255.0.2 · Active)
+  PE1->>P1: UDP/646 Link Hello (224.0.0.2)
+  P1->>PE1: UDP/646 Link Hello (224.0.0.2)
+  P1->>PE1: TCP SYN → port 646 (Active: .2 > .1)
+  P1->>PE1: Initialization
+  PE1->>P1: Initialization + KeepAlive
+  P1->>PE1: KeepAlive (both OPERATIONAL)
+  P1->>PE1: Address (10.0.1.1, 10.0.2.0, 10.255.0.2)
+  PE1->>P1: Address (10.0.1.0, 192.168.1.1, 10.255.0.1)
+  P1->>PE1: Label Mapping (FEC → local label)
+  PE1->>P1: Label Mapping (FEC → local label)
+```
+
+<details class="deeper"><summary>Going deeper: the LDP message format</summary>
+
+Every LDP packet, a UDP Hello or TCP session data, starts with a 10-byte **LDP Protocol Data Unit (PDU) header** (RFC 5036 §3.1). The header holds the Version (2 bytes, always `1`), the PDU Length (2 bytes) and the 6-byte LDP Identifier (`10.255.0.2:0`). One or more **messages** follow. Each message has a 1-bit Unknown flag, a 15-bit Message Type, a 2-byte Length, a 4-byte Message ID, and then a list of TLV parameters.
+
+| Message | Type | Key TLVs | Sent when |
+|---|---|---|---|
+| Notification | `0x0001` | Status (error code, fatal or not) | an error, or a graceful shutdown |
+| Hello | `0x0100` | Common Hello Parameters (hold time, Targeted and Request flags), IPv4 Transport Address | discovery, every 5 s |
+| Initialization | `0x0200` | Common Session Parameters (KeepAlive time, advertisement mode, max PDU length, receiver's LDP ID) | once, at session start |
+| KeepAlive | `0x0201` | none | every 60 s if nothing else was sent |
+| Address / Address Withdraw | `0x0300` / `0x0301` | Address List | session up, interface added or removed |
+| Label Mapping | `0x0400` | FEC (prefix), Generic Label (20-bit value) | a binding is created |
+| Label Request | `0x0401` | FEC | Downstream on Demand only |
+| Label Withdraw | `0x0402` | FEC, optional label | the binding is no longer valid |
+| Label Release | `0x0403` | FEC, optional label | the receiver no longer needs the binding |
+
+So the line "for `10.255.0.4/32`, use label 22" is a Label Mapping message with a FEC TLV (`0x0100`) holding a Prefix element for `10.255.0.4/32` and a Generic Label TLV (`0x0200`) holding `22`. Implicit null is the same message with label `3`.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: Targeted LDP, between routers that aren't neighbours</summary>
+
+Link Hellos only reach routers on the same wire. Some designs need an LDP session between routers several hops apart:
+
+- pseudowires between two PEs (RFC 4447);
+- Remote Loop-Free Alternate (LFA) fast reroute, where a router needs the label a far-away node uses for a destination (`mpls-isis-rlfa-remote-lfa`).
+
+**Extended discovery** (RFC 5036 §2.4.2) handles this. It sends **Targeted Hellos** by unicast to UDP port 646 on the remote router's address. They carry the Targeted flag and have a default hold time of **45 seconds**. The TCP session that follows is the same as a link session.
+
+Targeted sessions also give **session protection**, a vendor feature (Cisco Internetwork Operating System (IOS): `mpls ldp session protection`). A targeted Hello adjacency runs alongside the link adjacency between two directly connected neighbours. If their link fails, the session, and every binding learned over it, survives over another path. Nothing has to be rebuilt when the link returns.
+
+</details>
+
+Why does LDP need the **Address** message? LDP names its peers by their loopback LSR ID (`10.255.0.2`). The IGP, though, puts interface addresses in the RIB as next hops (such as `10.0.1.1`). The Address message tells `pe1` that `10.0.1.1` belongs to LDP peer `10.255.0.2`. Without it, `pe1` could never match the IGP next hop to `p1`'s label bindings, and the LFIB would stay empty.
+
+## LDP distribution, retention, and control modes
+
+RFC 5036 §2.6 defines three independent choices for how an LSR advertises, stores and chains label bindings:
+
+| Dimension | Option A | Option B | Typical default |
+|---|---|---|---|
+| **Label Advertisement** | **Downstream Unsolicited (DU):** advertise a local label to every peer proactively without being asked. | **Downstream on Demand (DoD):** allocate and send a label only when an upstream peer sends a Label Request. | **DU** (FRR, Cisco, Juniper, Nokia) |
+| **Label Retention** | **Liberal:** keep every remote binding in the LIB, even from peers that are not the current IGP next hop. | **Conservative:** keep only the binding from the current IGP next hop; discard all others. | **Liberal** (fast failover when IGP reconverges) |
+| **Label Distribution Control** | **Independent:** advertise a local label for any IGP prefix immediately, without waiting for a downstream label. | **Ordered:** advertise a local label only if this router is the egress for the FEC, *or* already holds a downstream next-hop binding. | **Independent** (FRR, Cisco Internetwork Operating System (IOS)); **Ordered** (Junos, optional in FRR) |
+
+This is `p1`'s real LIB entry for the `p2–pe2` link prefix in `mpls-ldp-lib-lfib`: two bindings
+kept, one used.
+
+```mermaid
+flowchart LR
+  subgraph LIB["p1's LIB for 10.0.3.0/31 (liberal retention)"]
+    b1["from p2 (10.255.0.3): imp-null · In Use yes"]
+    b2["from pe1 (10.255.0.1): 17 · In Use no"]
+  end
+  RIB["IS-IS: 10.0.3.0/31 via 10.0.2.1 (p2)"] --> b1
+  b1 --> LFIB["p1's LFIB: in 18 → pop, via 10.0.2.1"]
+  b2 -. "kept, ready if the IGP next hop changes to pe1" .-> LFIB
+```
+
+Liberal retention uses a little more memory in the LIB. The payoff is immediate convergence. Say the primary link fails and IS-IS switches to a backup neighbour. That neighbour's label is already sitting in the LIB (`In Use = no`), so it can be promoted into the LFIB without waiting for a new LDP exchange.
+
+<details class="deeper"><summary>Going deeper: the lifecycle of one binding (Mapping, Withdraw, Release)</summary>
+
+A binding lives as long as the route behind it. Say `pe2`'s loopback `10.255.0.4/32` disappears from `p2`'s routing table. `p2` sends a **Label Withdraw** for that FEC to every peer it had sent the Mapping to. Each peer removes the binding from its LIB and LFIB and answers with a **Label Release**, telling `p2` the label number is free to reuse. Only then does `p2` put the label back in its pool. This handshake prevents a nasty race. If `p2` reused label 30 for a new FEC while `p1` still had "swap to 30" installed, `p1` would send traffic for the old destination down the new LSP.
+
+Under liberal retention, the router also keeps bindings from peers that are *not* the next hop. A Withdraw from such a peer changes the LIB but not the LFIB. Only bindings marked "in use" change forwarding.
+
+</details>
+
+Ordered versus Independent control is a classic operational trade-off. Picture LDP breaking on the last hop, `p2–pe2`, while IS-IS stays up:
+
+- Under **Independent Control**, `p2` and `p1` still hand labels to `pe1`. `pe1` happily pushes labels into a broken LSP, silently blackholing (dropping) VPN traffic.
+- Under **Ordered Control**, `p2` won't advertise a label to `p1` until `pe2` has given `p2` a binding. If `p2–pe2` loses LDP, `p2` sends a **Label Withdraw** upstream to `p1`, which withdraws from `pe1`. LSPs are built and torn down strictly from egress to ingress.
+
+That is the behaviour RFC 5036 §2.6.1.2 describes. Implementations can fall short of it: in `mpls-ldp-ordered-control` you'll see FRR 10.4's `p1` keep its label advertised to `pe1` after `p2` withdraws.
+
+## Penultimate Hop Popping versus Explicit Null
+
+An egress LER (`pe2`) must do an IP lookup for its directly connected prefixes, to find the local host or customer interface. If the penultimate router (`p2`) sent it a normal label, `pe2` would do **two** lookups per packet: an LFIB lookup to pop the label, then a FIB lookup on the IP destination.
+
+**Penultimate Hop Popping (PHP)** (RFC 3031 §3.16) removes that extra lookup. `pe2` advertises **Implicit Null (Label 3)** for its directly connected prefixes. When `p2` gets a packet for `pe2`, it pops the top label itself. It forwards what's underneath (plain IPv4, or an inner VPN label in an L3VPN), and `pe2` does only one lookup.
+
+PHP has one drawback. Popping the outer label one hop early also throws away its **3-bit TC (QoS) field** before the egress PE sees it. Whether that matters depends on the Differentiated Services (DiffServ) model the provider runs (RFC 3270):
+
+- In the **Pipe** model, the core's QoS markings live in the MPLS TC bits; the customer's inner IP Differentiated Services Code Point (DSCP) is not overwritten. The egress PE queues on those TC bits towards the customer. Losing TC one hop early breaks the design.
+- The **Short-Pipe** model avoids the problem: the egress PE queues on the customer's DSCP instead. That's why it pairs naturally with PHP.
+
+```show
+title: Penultimate hop popping, then explicit null
+text: Step through the last two hops of a packet marked TC 5, first with implicit null, then with explicit null.
+simplifies: One label and the last two routers only. TC 5 is an example marking; the queueing at pe2 is described, not shown.
+stage:
+  nodes:
+    p1: {at: [60, 120], label: "LSR · .2"}
+    p2: {at: [380, 120], label: "penultimate · .3"}
+    pe2: {at: [700, 120], label: "egress · .4"}
+    h2: {at: [940, 120], kind: host, label: 192.168.2.10}
+  links: [p1-p2, p2-pe2, pe2-h2]
+simulate:
+  - caption: A packet arrives at p2 with label 21 and Traffic Class 5, the core's marking for a priority class.
+    send:
+      - {path: [p1, p2], label: "21 · TC 5", color: "#e8590c", pdu: {proto: MPLS, Label: "21", TC: "5", S: "1"}}
+  - caption: With implicit null, p2 pops the label and sends plain IPv4. pe2 does one IP lookup, but the TC 5 marking was thrown away one hop early.
+    send:
+      - {path: [p2, pe2], label: "IPv4 (no TC)", color: "#e8590c", pdu: {proto: IPv4, Dst address: 192.168.2.10, MPLS TC: "gone"}}
+    ports: {pe2:p2: {text: "no TC to read", tone: warn}}
+  - caption: With explicit null, pe2 advertised label 0. p2 swaps 21 for 0 and keeps the TC bits.
+    send:
+      - {path: [p2, pe2], label: "0 · TC 5", color: "#e8590c", pdu: {proto: MPLS, Label: "0 (IPv4 explicit null)", TC: "5", S: "1"}}
+    ports: {pe2:p2: {text: "reads TC 5", tone: ok}}
+  - caption: pe2 reads TC 5 for its queueing towards the customer, pops label 0 and forwards the IPv4 packet. The cost is a second lookup and 4 bytes on the last link.
+    send:
+      - {path: [pe2, h2], label: "IPv4", color: "#e8590c"}
+```
+
+**Explicit Null (Label 0 for IPv4, Label 2 for IPv6)** solves this. `pe2` advertises Label `0`. `p2` swaps the top label to `0`, copying the TC bits, and `pe2` reads TC, pops Label `0` and forwards. RFC 3032 first allowed Explicit Null only at the bottom of the stack (`S=1`), which ruled it out for L3VPNs. **RFC 4182** removed that restriction, so Label `0` can sit on top of an inner VPN label (`S=0`).
+
+## Seen in a running lab
+
+In `mpls-ldp-lib-lfib`, `p1` has found its two LDP neighbours with Hellos and opened a session to
+each:
+
+```text
+p1# show mpls ldp discovery
+AF   ID              Type     Source           Holdtime
+ipv4 10.255.0.1      Link     eth1                   15
+ipv4 10.255.0.3      Link     eth2                   15
+
+p1# show mpls ldp neighbor
+AF   ID              State       Remote Address    Uptime
+ipv4 10.255.0.1      OPERATIONAL 10.255.0.1      00:00:23
+ipv4 10.255.0.3      OPERATIONAL 10.255.0.3      00:00:22
+```
+
+Both are link Hellos (`Type Link`) with the 15-second hold time, and both sessions are
+`OPERATIONAL`, with the LDP router ID as transport address. The LIB and the LFIB for `h2`'s subnet
+then show liberal retention at work:
+
+```text
+p1# show mpls ldp binding 192.168.2.0/24
+AF   Destination          Nexthop         Local Label Remote Label  In Use
+ipv4 192.168.2.0/24       10.255.0.1      21          21                no
+ipv4 192.168.2.0/24       10.255.0.3      21          19               yes
+
+p1# show mpls table
+ Inbound Label  Type  Nexthop   Outbound Label
+ -----------------------------------------------
+...
+ 21             LDP   10.0.2.1  19
+
+p1$ ip -f mpls route
+...
+21 as to 19 via inet 10.0.2.1 dev eth2 proto 193
+```
+
+The binding table is the LIB. It holds `p1`'s own label `21` for the prefix, and one remote label from
+each neighbour: `pe1`'s `21` and `p2`'s `19`. Only `p2` is the IS-IS next hop, so only its
+binding is `In Use`. `pe1`'s is kept in case the IGP ever moves the next hop there. The LFIB
+(`show mpls table`, and the kernel's MPLS table under it) holds just the used one: in `21`, out `19`.
+In this run `p1` swaps `21 → 19`, not `21 → 21` as in the step-through above. Label numbers depend
+on the order each router allocated them.
+
+## What goes wrong: LDP–IGP desynchronization
+
+Because LDP follows the IGP, the most notorious MPLS core outage happens when **the IGP converges faster than LDP**. Take a failed link that comes back up. IS-IS brings its adjacency `Up` first and starts routing transit traffic over the link. LDP is still busy with Hello discovery (one Hello every 5 seconds) and the TCP handshake. In that gap, transit routers get MPLS or L3VPN packets for a next hop that has no outgoing label, and silently drop them.
+
+The same blackhole happens if an engineer forgets to enable LDP on one side of a core link. IS-IS stays `Up` with a low metric, pulls all traffic onto that link, and drops every VPN packet.
+
+**LDP–IGP Synchronization (RFC 5443)** closes this window by letting LDP hold the IGP back. Until the link's LDP session is `Operational` and has exchanged bindings, IS-IS advertises the link with the **maximum wide metric, `16,777,214` (`0xFFFFFE`)**. That's one less than `0xFFFFFF`, which means unreachable (RFC 5305 §3). So transit traffic rides any healthy backup path instead of being dropped, and only moves onto the link once LDP is synchronized.
+
+If you ever see a core link suddenly carrying metric `16,777,214` while the link and its IS-IS adjacency are `Up`, synchronization is doing its job. Look for why LDP failed to reach `Operational` on that link, rather than disabling synchronization.
+
+```show
+title: A link comes back, and LDP-IGP sync holds traffic off it
+text: Step through p1's direct link to pe2 recovering, with synchronization on.
+simplifies: A small example ring, not a lab topology; metrics are example values and each step stands for seconds of protocol exchanges.
+stage:
+  nodes:
+    pe1: {at: [60, 140], label: ingress}
+    p1: {at: [300, 140]}
+    p2: {at: [560, 260]}
+    pe2: {at: [820, 140], label: egress}
+  links:
+    - pe1-p1
+    - {p1-pe2: metric 10}
+    - {p1-p2: metric 10}
+    - {p2-pe2: metric 10}
+start:
+  links: {p1:pe2: down}
+simulate:
+  - caption: The p1-pe2 link is down, so VPN traffic takes the longer path through p2, labelled all the way.
+    send:
+      - {path: [pe1, p1, p2, pe2], label: "labelled", color: "#e8590c"}
+  - caption: The link comes back. IS-IS forms its adjacency within moments, but LDP still needs Hellos, a TCP session and label exchange. Sync makes IS-IS advertise the link at metric 16,777,214.
+    links: {p1:pe2: up}
+    ports: {p1:pe2: {text: "metric 16777214", tone: warn}}
+    send:
+      - {from: p1, to: pe2, label: IS-IS Hello, color: "#1c7ed6"}
+  - caption: Traffic stays on the path through p2. Without sync, the cheaper link would attract it now and p1 would have no label for pe2, dropping VPN packets.
+    send:
+      - {path: [pe1, p1, p2, pe2], label: "labelled", color: "#e8590c"}
+  - caption: LDP reaches Operational and the bindings arrive. IS-IS restores metric 10, and traffic moves onto the direct link, labelled.
+    send:
+      - {from: pe2, to: p1, label: "Label Mapping", color: "#1c7ed6"}
+      - {path: [pe1, p1, pe2], label: "labelled", color: "#e8590c", at: 1}
+    ports: {p1:pe2: {text: "metric 10", tone: ok}}
+```
+
+## Reference
+
+- [RFC 3031 §3](https://www.rfc-editor.org/rfc/rfc3031#section-3): MPLS architecture, FEC, ILM, NHLFE, FTN, PHP (§3.16)
+- [RFC 3032 §2.1](https://www.rfc-editor.org/rfc/rfc3032#section-2.1): label stack entry and reserved labels
+- [RFC 5462](https://www.rfc-editor.org/rfc/rfc5462): EXP renamed Traffic Class
+- [RFC 5036](https://www.rfc-editor.org/rfc/rfc5036#section-2.5.4): LDP discovery and extended discovery (§2.4, §2.4.2), the session FSM and active role (§2.5), modes (§2.6), message formats (§3), Hello hold times of 15 s link and 45 s targeted, and the one-third interval (§3.5.2)
+- [RFC 6720 §2](https://www.rfc-editor.org/rfc/rfc6720#section-2): GTSM for LDP
+- [RFC 4182](https://www.rfc-editor.org/rfc/rfc4182): explicit null anywhere in the stack
+- [RFC 3270 §2.6](https://www.rfc-editor.org/rfc/rfc3270#section-2.6): Differentiated Services over MPLS; Pipe "operates only without PHP", Short Pipe works with PHP
+- [RFC 5443](https://www.rfc-editor.org/rfc/rfc5443): LDP–IGP synchronization
+- [RFC 5305 §3](https://www.rfc-editor.org/rfc/rfc5305#section-3): IS-IS wide metrics and the maximum link metric
+- [RFC 4447 §5](https://www.rfc-editor.org/rfc/rfc4447#section-5): pseudowire PEs use LDP extended discovery
+- [Cisco IOS: MPLS LDP Session Protection](https://www.cisco.com/en/US/docs/ios-xml/ios/mp_ldp/configuration/15-1mt/mp-ldp-sessn-prot.html): targeted adjacency alongside the link adjacency
+- [FRR source ldpd/ldp.h (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/ldpd/ldp.h): 5 s Hello interval
+
+## Check your understanding
+
+1. Two routers enable LDP on a shared link. Router A has transport address `10.255.0.1` and Router B has `10.255.0.4`. Which router initiates the TCP connection to port `646`, and why doesn't LDP let both initiate?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Router B (`10.255.0.4`) takes the Active role and initiates TCP to `10.255.0.1:646` because its transport address is numerically higher. Picking one deterministic Active peer avoids duplicate simultaneous TCP sessions between the same pair of routers.
+
+   </details>
+
+2. Why must an LDP peer send an `Address` message listing all of its local interface IP addresses right after the session enters `Operational`?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   LDP identifies peers by their loopback LSR ID (such as `10.255.0.2`), while the IGP installs interface IPs (such as `10.0.1.1`) as route next hops. The Address message maps each interface IP to its owning LDP peer so the router can match IGP next hops to remote label bindings when building the LFIB.
+
+   </details>
+
+3. What is the difference on the wire between Implicit Null (Label `3`) and IPv4 Explicit Null (Label `0`), and when would an operator choose Explicit Null?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Implicit Null (Label `3`) never appears on the wire: the penultimate router pops the label and sends plain IP (or the inner VPN label). Explicit Null (Label `0`) is sent on the wire as a 4-byte MPLS header, so the 3-bit Traffic Class (QoS) field reaches the egress PE intact. The DiffServ Pipe model needs that (it "operates only without PHP", RFC 3270 §2.6). The Short-Pipe model queues on the inner DSCP and works with PHP.
+
+   </details>
+
+4. A core link has an `Up` IS-IS adjacency, yet traffic is taking a longer backup path and the link's IS-IS metric shows `16,777,214`. What mechanism caused this, and what should you investigate first?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   LDP–IGP Synchronization (RFC 5443) inflated the link's IS-IS wide metric to `0xFFFFFE` (`16,777,214`) because LDP is not synchronized on that link. You should investigate why the LDP session is down or missing on one or both ends of the link, rather than disabling synchronization.
+
+   </details>
+
+## Where you'll see this
+
+- `mpls-ldp-discovery` (and the `mpls-ldp` series): LDP discovery and Active/Passive FSM, LIB vs LFIB, push/swap/pop, PHP vs Explicit Null, Ordered Control, label filtering, TTL propagation, MTU, and LDP–IGP sync.
+- `mpls-l3vpn-bgp-free-core` (and the `mpls-l3vpn` series): loopback-only LDP transport LSPs (`host-routes`) carrying two-label L3VPN stacks across a BGP-free core.
+- `mpls-troubleshooting`: the module's final troubleshooting lab, where you find faults with these tools yourself.
+- `srmpls-segment-routing-srgb-adj-sids`: replacing LDP with Segment Routing labels advertised directly inside IS-IS.

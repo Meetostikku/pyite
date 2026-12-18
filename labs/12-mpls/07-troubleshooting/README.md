@@ -1,0 +1,365 @@
+# MPLS troubleshooting
+
+## Before you start
+
+Finish `mpls-l3vpn-topologies-extranet-overlap`. You should be comfortable with these, all on FRRouting (FRR):
+
+- Intermediate System to Intermediate System (IS-IS) and the Label Distribution Protocol (LDP);
+- Multiprotocol Border Gateway Protocol (MP-BGP) with VPN-IPv4 (VPNv4) routes;
+- Linux Virtual Routing and Forwarding (VRF) tables and Route Targets (RTs);
+- two-label Multiprotocol Label Switching (MPLS) forwarding.
+
+## Scenario
+
+You are the on-call service-provider engineer for **Autonomous System (AS) 65000**. Its MPLS core is a diamond with two paths: `pe1 — p1 — pe2` in the north is the primary, and `pe1 — p2 — pe2` in the south is the backup. The core carries two isolated Layer 3 Virtual Private Network (L3VPN) tenants: **Customer A** (`vrf cust-a`: `h1` ↔ `h2`) and **Customer B** (`vrf cust-b`: `h3` ↔ `h4`).
+
+By design, the north path through the core Label Switching Router (LSR) **p1** has IS-IS metric `10` per link, a total Provider Edge (PE) to PE metric of `30`. The south backup path through **p2** has metric `30` per link, a total of `70`.
+
+After a maintenance window, four separate trouble tickets landed in your queue:
+
+1. **Ticket 1 (Core routing):** Telemetry shows PE-to-PE core traffic is riding the backup south path (`p2`) instead of the primary north path (`p1`). Restore normal primary routing across `pe1–p1–pe2` while keeping all configured core protection features enabled.
+2. **Ticket 2 (Customer A outage):** `h1` (`192.168.1.10`) cannot reach `h2` (`192.168.2.10`). Restore end-to-end connectivity for VRF `cust-a`.
+3. **Ticket 3 (Customer B outage):** `h3` (`192.168.11.10`) cannot reach `h4` (`192.168.12.10`). Restore end-to-end connectivity for VRF `cust-b`.
+4. **Ticket 4 (Customer B Transmission Control Protocol (TCP) stalls):** Once basic connectivity is restored, bulk TCP transfers (`iperf3`) between `h3` and `h4` connect and then stall. Customer A (`h1 ↔ h2`) completes transfers cleanly. Restore reliable bulk TCP transfers between `h3` and `h4`. Don't change the core transit routers' hardware link parameters: the `p1` and `p2` physical links cannot be re-provisioned.
+
+As in a real incident or an expert practical exam, **no root causes are given**. Work layer by layer: underlay first, then the overlay control plane, then the data plane.
+
+| Node | Role | Loopback (`lo`) | Interfaces |
+|------|------|-----------------|------------|
+| h1 | Customer A Site 1 | — | `eth1` 192.168.1.10/24 → pe1 (`cust-a`) |
+| h3 | Customer B Site 1 | — | `eth1` 192.168.11.10/24 → pe1 (`cust-b`) |
+| pe1 | Provider Edge 1 (AS 65000) | 10.255.0.1/32 | `eth1` 10.0.1.0/31 → p1, `eth2` 10.0.3.0/31 → p2, `eth3` 192.168.1.1/24 (`cust-a`), `eth4` 192.168.11.1/24 (`cust-b`) |
+| p1 | Primary Core LSR (North) | 10.255.0.2/32 | `eth1` 10.0.1.1/31 → pe1, `eth2` 10.0.2.0/31 → pe2 |
+| p2 | Backup Core LSR (South) | 10.255.0.3/32 | `eth1` 10.0.3.1/31 → pe1, `eth2` 10.0.4.0/31 → pe2 |
+| pe2 | Provider Edge 2 (AS 65000) | 10.255.0.4/32 | `eth1` 10.0.2.1/31 → p1, `eth2` 10.0.4.1/31 → p2, `eth3` 192.168.2.1/24 (`cust-a`), `eth4` 192.168.12.1/24 (`cust-b`) |
+| h2 | Customer A Site 2 | — | `eth1` 192.168.2.10/24 → pe2 (`cust-a`) |
+| h4 | Customer B Site 2 | — | `eth1` 192.168.12.10/24 → pe2 (`cust-b`) |
+
+Connect with `labctl connect mpls-troubleshooting pe1`, or click any node in the topology.
+
+## Concepts for this lab
+
+For a refresher before you start, read `mpls-reading-vpn-topologies-and-ops`, and `mpls-reading-mpls-and-ldp` for LDP. This section reviews the protocols, the rules they must keep, and the layer-by-layer method you will use on all four tickets.
+
+### The three layers of an MPLS L3VPN
+
+**The plain idea.** A customer packet crosses the provider network only if three layers all work. The bottom layer finds paths between the PEs. The middle layer tells each PE which customer routes the other PE has. The top layer, the data plane, moves the labelled packet. Each layer relies on the one below, so check them from the bottom up. And always check **both directions** (`pe1 → pe2` and `pe2 → pe1`): a ping needs both.
+
+1. **Underlay (Interior Gateway Protocol (IGP) and LDP).** IS-IS computes the shortest path between the PEs' `/32` loopbacks. A PE-to-PE IS-IS metric is the sum of the transit link metrics **plus** the remote PE's passive loopback metric (`10`). So two metric-`10` links give a total of `30`, and two metric-`30` links give `70`. LDP (`label local allocate host-routes`, `ordered-control`) attaches transport labels to those `/32` loopbacks.
+2. **Overlay control plane (MP-BGP VPNv4 and VRF policy).** The PEs exchange 12-byte VPN-IPv4 routes (`RD:IPv4`) over MP-BGP, Address Family Identifier (AFI) 1 and Subsequent Address Family Identifier (SAFI) 128. Each route carries **Route Target** Extended Communities (Request for Comments (RFC) 4364 §4.3) and a 20-bit VPN service label of 16 or more (RFC 3032 §2.1, RFC 8277 §2). Export policy runs on the PE that originates a route. Import policy runs separately, on the PE that receives it.
+3. **Data plane (Label Forwarding Information Base (LFIB), two-label stack, Maximum Transmission Unit (MTU)).** The ingress PE pushes two labels: `[outer LDP label (S=0) | inner VPN label (S=1)]`. Core LSRs swap the outer label, or pop it (Penultimate Hop Popping (PHP)). The egress PE pops the inner VPN label, using an inbound LFIB entry bound directly to the target VRF device (`dev <vrf> proto bgp`).
+
+### LDP–IGP Synchronization (RFC 5443)
+
+**The problem.** IS-IS can converge faster than LDP. A link whose IS-IS adjacency is `Up` before its LDP session is operational and synchronized would attract MPLS transit traffic, and silently blackhole it.
+
+**The fix.** **LDP–IGP Synchronization** (RFC 5443 §2–§3). Whenever LDP is not synchronized on an IS-IS interface, IS-IS advertises that link with the **maximum wide metric `16,777,214` (`0xFFFFFE`)** (RFC 5305 §3). Transit traffic then takes any healthy backup path until LDP reaches `Operational` and has exchanged bindings. In FRR the holddown timer defaults to `0`, which means: wait as long as it takes for sync.
+
+### MPLS encapsulation overhead and blackholes
+
+Each MPLS label is a 32-bit shim header, so it adds **4 bytes** on the wire (RFC 3032 §2.1). A two-label L3VPN stack adds **8 bytes** on PE–P links. A 1,500-byte customer Internet Protocol version 4 (IPv4) packet becomes **1,508 bytes** on the core wire.
+
+What if an encapsulated frame is bigger than a transit link's MTU? Commercial core routers without customer VRF routes drop it silently, and so does Linux's `mpls_router`. They don't return an Internet Control Message Protocol (ICMP) *Fragmentation Needed* message, and that breaks **Path MTU Discovery (PMTUD)** (RFC 1191).
+
+The symptom depends on packet size. Small control packets (84-byte pings, 60-byte TCP handshakes) cross cleanly, while full-sized TCP data segments stall. To find the largest IPv4 packet a path carries intact, binary-search with Don't Fragment (DF) pings: `ping -c2 -W1 -M do -s <payload> <dst>`. The total IPv4 size is `payload + 28`: a 20-byte IPv4 header plus an 8-byte ICMP header.
+
+### Reading the diagnostic output in this lab
+
+Each command below answers one question. The last column lists what a problem can look like there; a lab can break in any of these places, or in none.
+
+| Command | What healthy output shows | What a problem can look like |
+|---|---|---|
+| `show bgp ipv4 vpn summary` | The session to the other PE is `Established`, with a non-zero prefix count (`PfxRcd`) | A state such as `Active` or `Idle` in place of the count: the BGP session is down, so no VPN routes arrive at all (RFC 4271 §8) |
+| `show ip route vrf <name>` | The remote prefix, installed with a two-label recursive Forwarding Information Base (FIB) entry (`label <outer>/<inner>`), on both PEs | The prefix is missing, or its entry is not the full two-label stack |
+| `show isis neighbor` | Every core neighbor `Up` | A neighbor missing or not `Up`: there is no adjacency, so IS-IS sends nothing over that link |
+| `show mpls table` (or Linux `ip -f mpls route`) | On an egress PE, an inbound BGP label (`<label> BGP <vrf> -` / `<label> dev <vrf> proto bgp`) for every VRF that expects remote traffic | A VRF that expects remote traffic has no inbound entry |
+| `show isis database detail` | No router advertises the overload bit | A router advertising the overload bit: the others route transit traffic around it (RFC 3277) |
+| `show isis mpls ldp-sync` | Per interface: `LDP-IGP Synchronization enabled: yes`, `holddown timer in seconds: 0`, `State: Sync achieved` | `State: Sync not achieved` on an interface |
+| `show bgp ipv4 vpn detail` | The `Route Distinguisher`, `Extended Community: RT:...`, a `Remote label` of 16 or more (dynamically allocated), and a `Next Hop` that is a reachable PE loopback with an LDP label | One of those fields missing, or not what the other PE expects |
+
+## Part 1 — Ticket 1: Underlay path-selection triage
+
+### The triage method
+
+An MPLS L3VPN rests on a chain in the underlay. Healthy physical links carry IS-IS adjacencies, which give the shortest-path metrics (International Organization for Standardization (ISO) 10589, RFC 5305). Those feed LDP: discovery, the TCP transport sessions, and the loopback label bindings (RFC 5036 §2.5–§2.6).
+
+In a core running LDP–IGP Synchronization, LDP state also feeds *back* into IS-IS (Concepts). An interface whose LDP session is not synchronized advertises the maximum wide metric `16777214` (`0xFFFFFE`).
+
+```mermaid
+flowchart TD
+  A["Primary path bypassed"] --> B{"IS-IS adjacencies Up?"}
+  B -->|no| C["Check link / IS-IS config"]
+  B -->|yes| D{"Metric normal or 16777214?"}
+  D -->|"16777214 (max)"| E["Check LDP-IGP sync & LDP neighbor on both ends"]
+  D -->|other| F["Check configured interface metrics & LSDB"]
+```
+
+When a primary path is bypassed, rule out each underlay layer before you touch BGP or VRFs:
+
+- **Link and adjacency layer:** verify interfaces are up and IS-IS adjacencies are `Up` (`show isis neighbor`).
+- **Metric and topology layer:** check configured interface metrics, overload bits, and Link-State Database (LSDB) entries (`show isis interface`, `show isis database detail`, `show ip route 10.255.0.4/32`).
+- **Label-switching layer:** check LDP discovery, operational sessions, loopback bindings, and synchronization state (`show mpls ldp discovery`, `show mpls ldp neighbor`, `show mpls ldp ipv4 binding`, `show isis mpls ldp-sync`).
+
+```show
+title: Underlay path comparison across the redundant core
+text: "Expected primary forwarding uses pe1–p1–pe2 (metric 30). After Task 1, Live mode on pe1–p1 observes MPLS traffic returning to the primary path."
+live: {link: "pe1:eth1", filter: "mpls", label: "Primary MPLS", color: "#2b8a3e"}
+simulate:
+  - {path: [pe1, p2, pe2], label: "Observed: backup path (metric 70)", at: 0, color: "#c92a2a"}
+  - {path: [pe1, p1, pe2], label: "Target: primary path (metric 30)", at: 1.8, color: "#2b8a3e"}
+```
+
+**Predict:** Inspect the underlay state on `pe1` and `p1` below. Compare what IS-IS *should* advertise for `pe1–p1–pe2` with what `pe1`'s Routing Information Base (RIB) and LSDB actually show. In which layer does the difference start, and what does that layer depend on?
+
+```on:pe1
+show ip route 10.255.0.4/32
+show isis neighbor
+show isis interface
+show isis mpls ldp-sync
+show mpls ldp neighbor
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    show ip route 10.255.0.4
+    show mpls ldp neighbor
+  doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9500/software/release/17-3/command_reference/b_173_9500_cr/mpls_commands.html
+sros:
+  cmd: show router ldp session
+  doc: https://documentation.nokia.com/html/0_add-h-f/93-0075-HTML/7750_SR_OS_MPLS_Guide/LDP-CLI-Show-CLI.html
+```
+
+```on:p1
+show isis neighbor
+show isis mpls ldp-sync
+show mpls ldp discovery
+show mpls ldp neighbor
+```
+
+**Task 1.** Diagnose and resolve Ticket 1. `pe1` and `pe2` must forward across the primary north path (`pe1–p1–pe2`) at metric `30`, with a healthy underlay control plane and all core protection features still on.
+
+Verify on `pe1` that `show ip route 10.255.0.4/32` selects `10.0.1.1` (`eth1`) at metric `30`, with a valid LDP label. Then check the control-plane state on both `pe1` and `p1`.
+
+### What happened
+
+Triage started at the symptom (`show ip route 10.255.0.4/32`). It then moved down to the IGP and label tables on both routers that share the avoided link. The key step was to tell a *protective reaction* apart from the *underlying defect*. Fixing the defect, rather than turning off a safeguard, restores the best path and keeps the blackhole protection for future link flaps.
+
+> **Think about it:** Why should an engineer never "fix" an unexpected metric inflation by disabling core synchronization safeguards on a production backbone?
+
+## Part 2 — Ticket 2: End-to-end L3VPN forwarding-stack triage
+
+### The triage method
+
+With the underlay healthy, isolate **Ticket 2** (Customer A: `h1` `192.168.1.10` ↔ `h2` `192.168.2.10`). An L3VPN outage can break at any boundary: between the customer VRF, MP-BGP VPNv4 (RFC 4364 §4, RFC 8277 §2), and the MPLS forwarding plane (RFC 3032 §2.1). Walk the four checkpoints in order:
+
+```mermaid
+flowchart TD
+  A["1. MP-BGP VPNv4 Established?"] --> B["2. VPNv4 NLRI has valid RD, RT, next hop, label >= 16?"]
+  B --> C["3. Ingress VRF RIB has 2-label stack?"]
+  C --> D["4. Egress PE LFIB maps inbound label to VRF?"]
+```
+
+| Checkpoint | What must be true in both directions | Diagnostic command |
+|---|---|---|
+| 1. MP-BGP VPNv4 session | `Established` between PE loopbacks with VPNv4 prefixes exchanged | `show bgp ipv4 vpn summary` |
+| 2. VPNv4 Network Layer Reachability Information (NLRI) | Remote prefix present, with a valid Route Distinguisher (RD), a matching RT, a reachable PE next hop, and a non-reserved service label (16 or more) | `show bgp ipv4 vpn detail` |
+| 3. Ingress VRF RIB / FIB | Remote prefix installed with a complete two-label stack `[outer transport / inner service]` | `show ip route vrf cust-a` |
+| 4. Core and egress LFIB | Core LSR swaps or pops the outer label; egress PE LFIB maps the inbound service label to the destination VRF | `show mpls table` |
+
+```show
+title: End-to-end L3VPN verification checkpoints for Customer A
+text: "Walk all four checkpoints symmetrically (pe1 → p1 → pe2 and pe2 → p1 → pe1). After Task 2, Live mode on pe1–p1 animates Customer A MPLS traffic."
+live: {link: "pe1:eth1", filter: "mpls", label: "Cust-A MPLS", color: "#e8590c"}
+simulate:
+  - {path: [h1, pe1, p1, pe2, h2], label: "Forward: VRF → VPNv4 → LFIB → VRF", at: 0, color: "#e8590c"}
+  - {path: [h2, pe2, p1, pe1, h1], label: "Return: VRF → VPNv4 → LFIB → VRF", at: 1.8, color: "#c2255c"}
+```
+
+**Predict:** Run the diagnostic commands below on both `pe1` and `pe2`. Compare Customer A's forward entry (`pe1 → pe2`) with its return entry (`pe2 → pe1`). Then inspect `show mpls table` on both PEs. At which of the four checkpoints do the two directions differ?
+
+```on:pe1
+show bgp ipv4 vpn summary
+show bgp ipv4 vpn detail
+show ip route vrf cust-a
+show mpls table
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    show bgp vpnv4 unicast all
+    show ip route vrf cust-a
+    show mpls forwarding-table
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m-support-bgp-vpn-evpn-nexthop.html
+sros:
+  cmd: |
+    show router bgp routes vpn-ipv4 detail
+    show router 100 route-table
+  doc: https://documentation.nokia.com/sar/24-4-1/books/services/show-router-commands.html
+```
+
+```on:pe2
+show ip route vrf cust-a
+show mpls table
+show running-config bgpd
+```
+
+**Task 2.** Diagnose and resolve Ticket 2. `h1` (`192.168.1.10`) must reach `h2` (`192.168.2.10`) across VRF `cust-a`, with a complete two-label MPLS stack in both directions.
+
+Verify with `show ip route vrf cust-a` on `pe1` and `show mpls table` on `pe2`. Then run **Ping Customer A (h1 → h2)** in **Tests** (or `ping -c 3 192.168.2.10` on `h1`).
+
+### What happened
+
+Putting the two directions side by side (VRF entries, VPNv4 attributes and egress LFIBs) shows which checkpoint breaks the two-label chain. In an L3VPN, seeing a prefix in `show ip route vrf` is never enough. Check both labels in the stack. Then check that the egress PE has a matching inbound LFIB entry that points into the target VRF.
+
+> **Think about it:** Suppose a junior engineer only ran `show bgp ipv4 vpn summary` and saw `Established` with non-zero `PfxRcd`. Why does a healthy BGP session count tell you almost nothing about whether the MPLS data plane can actually deliver customer packets?
+
+## Part 3 — Ticket 3: Bidirectional VRF control-plane triage
+
+### The triage method
+
+Now investigate **Ticket 3** (Customer B: `h3` `192.168.11.10` ↔ `h4` `192.168.12.10`). A classic L3VPN trap is to check only the local PE (`pe1`) and assume reachability is symmetric.
+
+RFC 4364 §4.3 runs export policy on the originating PE, and import policy separately on each receiving PE. So a prefix can sit in the remote PE's VPNv4 table and still fail to enter its VRF RIB. The result is a silent one-way failure: forward packets arrive, but replies cannot return.
+
+```mermaid
+flowchart LR
+  v1["Origin PE VRF"] -->|"export RT"| vpn["MP-BGP VPNv4 table"]
+  vpn -->|"import RT match?"| v2["Remote PE VRF"]
+```
+
+Audit **both** directions independently:
+
+1. Check `show ip route vrf cust-b` on `pe1` and `pe2`. Which PE has the remote `/24`, and which does not?
+2. Check `show bgp ipv4 vpn detail` on any PE missing a route. Is the prefix absent from VPNv4 altogether? That points at the origin, its export or the session. Or is it present, with Extended Communities, yet not imported? That points at the receiving VRF's policy.
+3. Compare `show running-config bgpd` across `pe1` and `pe2` for VRF `cust-b`.
+
+```show
+title: Bidirectional VPNv4 control-plane audit for Customer B
+text: "Trace 192.168.11.0/24 (pe1 → pe2) and 192.168.12.0/24 (pe2 → pe1) independently through MP-BGP VPNv4 and VRF cust-b."
+simulate:
+  - {path: [pe2, p1, pe1], label: "Audit: 192.168.12.0/24 → pe1 cust-b", at: 0, color: "#1c7ed6"}
+  - {path: [pe1, p1, pe2], label: "Audit: 192.168.11.0/24 → pe2 cust-b", at: 1.4, color: "#1c7ed6"}
+```
+
+**Predict:** Inspect `show ip route vrf cust-b` on both PEs and `show bgp ipv4 vpn detail` on `pe2`. Before looking at the running config, can you tell from the RIB and VPNv4 table alone whether the break is on the exporting PE or the importing PE?
+
+```on:pe1
+show ip route vrf cust-b
+```
+
+```on:pe2
+show bgp ipv4 vpn detail
+show ip route vrf cust-b
+show running-config bgpd
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    show bgp vpnv4 unicast all
+    show ip route vrf cust-b
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m-support-bgp-vpn-evpn-nexthop.html
+sros:
+  cmd: |
+    show router bgp routes vpn-ipv4 detail
+    show router 200 route-table
+  doc: https://documentation.nokia.com/sar/24-4-1/books/services/show-router-commands.html
+```
+
+**Task 3.** Diagnose and resolve Ticket 3. Both `pe1` and `pe2` must carry Customer B's routes in VRF `cust-b` in both directions, and `h3` (`192.168.11.10`) must reach `h4` (`192.168.12.10`).
+
+Verify with `show ip route vrf cust-b` on both PEs and run **Ping Customer B (h3 → h4)** in **Tests** (or `ping -c 3 192.168.12.10` on `h3`).
+
+### What happened
+
+Comparing the MP-BGP VPNv4 table with the VRF RIB on both PEs halves the search space. A route missing from the VPNv4 table points one way: at the origin PE or the session. A route that is in the VPNv4 table but not in the VRF points the other way: at the receiving PE. Once both VRFs held each other's routes, Customer B's pings came up cleanly.
+
+> **Think about it:** Suppose you had run **Capture** on `pe2–h4` (`pe2:eth4`) while pinging from `h3` to `h4`, *before* fixing Ticket 3. What would you have seen? And how does capturing at the far end help tell a forward-path drop from a return-path routing failure?
+
+## Part 4 — Ticket 4: Isolating bulk TCP transfer failures
+
+### The triage method
+
+Both Customer A and Customer B now pass standard ICMP pings. Run **Bulk TCP test Customer A (h1 → h2)** and **Bulk TCP test Customer B (h3 → h4)** from the **Tests** panel. Customer A finishes cleanly at 10 Mbit/s. Customer B connects, then stalls with repeated TCP retransmissions.
+
+Small packets (84-byte pings, 60-byte TCP `SYN`/`SYN-ACK`/`ACK`) succeed while full-sized TCP segments stall. Isolate the transport path step by step:
+
+```mermaid
+flowchart TD
+  A["Small ICMP & TCP SYN succeed<br/>Bulk TCP stalls"] --> B["Compare working vs failing host<br/>(ip link show)"]
+  B --> C["Binary-search DF ping size<br/>(ping -M do -s N)"]
+  C --> D["Account for MPLS label overhead<br/>(+4 bytes per label)"]
+```
+
+- **Compare working and failing endpoints:** inspect interface settings and routes (`ip link show`, `ip route show`) on `h1`/`h2` and on `h3`/`h4`. Check the transit router interfaces on `pe1`, `p1` and `pe2` too.
+- **Binary-search packet sizes with DF probes:** use `ping -c2 -W1 -M do -s <payload> <dst>` to find the largest packet that crosses the core intact. The total IPv4 size is `payload + 28`, and each MPLS label adds 4 bytes (RFC 3032 §2.1).
+- **Check Path MTU Discovery (RFC 1191, RFC 4821):** open **Capture** on `pe1–p1` and `pe1–h3` during a failing transfer or a large DF ping. See where frames disappear, and whether ICMP *Fragmentation Needed* ever comes back.
+
+```show
+title: Comparing small control packets against full-sized TCP segments
+text: "Reproduce Ticket 4 with Bulk TCP test Customer B (h3 → h4) in Tests, then compare against Customer A (h1 → h2) to isolate where large frames are dropped."
+simulate:
+  - {path: [h3, pe1, p1, pe2, h4], label: "Small ICMP / TCP SYN (succeeds)", at: 0, color: "#2b8a3e"}
+  - {path: [h3, pe1, p1], label: "Full-size TCP data segment (stalls)", at: 1.6, color: "#c92a2a"}
+```
+
+**Predict:** Compare `ip link show eth1` on `h1` and `h3` (and on `p1`). Run `ping -c2 -W1 -M do -s <size> 192.168.12.10` from `h3` with decreasing payload sizes. What is the largest IPv4 packet that crosses the two-label MPLS core cleanly? And why did TCP stall instead of recovering on its own?
+
+```bash on:h3
+ip link show eth1
+timeout 8 iperf3 -c 192.168.12.10 -b 10M -t 2
+```
+
+```bash on:h1
+ip link show eth1
+timeout 8 iperf3 -c 192.168.2.10 -b 10M -t 2
+```
+
+**Task 4.** Diagnose and resolve Ticket 4, so that bulk TCP transfers (`iperf3`) between `h3` and `h4` complete instead of stalling. Respect the constraint in the ticket: do **not** change the core routers' (`p1`/`p2`) link hardware parameters.
+
+Verify by running **Bulk TCP test Customer B (h3 → h4)** in **Tests** (or `iperf3 -c 192.168.12.10 -b 10M -t 2` on `h3`). The transfer should complete at its capped 10 Mbit/s. A full-size segment is blackholed at 10 Mbit/s just as surely as at line rate, so a stall shows up as a receiver total near zero.
+
+### What happened
+
+Three tools worked together, without guessing: a working reference tenant (`h1 ↔ h2`), a binary search with DF pings, and a side-by-side comparison of interfaces. Remember why the symptom looked the way it did. Each MPLS label adds 4 bytes on PE–P links, and transit LSRs may not return ICMP *Fragmentation Needed* into customer VRFs. So a TCP connection whose full-sized segments don't fit the labelled path can't learn that, and it stalls instead of adapting.
+
+> **Think about it:** In a network where you *do* control the core links, where would you make room for label overhead, and why there rather than anywhere else?
+
+## Implementation notes
+
+- **LDP's TTL check is off in this lab (`ttl-security disable`):** FRR's `ldpd` turns on the Generalized Time to Live (TTL) Security Mechanism (GTSM, RFC 6720) by default. For IPv4, both peers negotiate it in their Hellos. The session socket then only accepts packets that arrived with a TTL of 254 or more (`ldpd/neighbor.c`, `nbr_gtsm_setup`, which lowers the RFC's 255 by one for a Linux MPLS quirk).
+
+  With LDP–IGP Synchronization, a link whose LDP session is not up yet is advertised at the maximum metric. So the TCP connection for a *new* session on that link is routed the long way round, and arrives a few hops down (TTL 253 was seen here). GTSM drops it and the session never forms, which also keeps the link at the maximum metric. FRR's LDP documentation says multi-hop neighbors need GTSM disabled or `ttl-security hops` raised. So all four routers carry `ttl-security disable` under `address-family ipv4`. This is the same on every router and is not one of the tickets.
+- **Linux `mpls_router` drops silently:** Linux's `net/mpls/af_mpls.c` silently drops MPLS packets that hit TTL = 0 or exceed an outgoing link's MTU. It doesn't send RFC 4950 ICMP error messages back into a customer VRF. That mirrors real carrier cores, where P routers lack customer VRF routes or rate-limit ICMP.
+- **Inspecting Linux kernel state alongside FRR:** When `vtysh` output looks ambiguous, pair it with Linux shell tools (`labctl exec --shell mpls-troubleshooting <node> ...` or the **Kernel** tab). `ip route show vrf <name>` shows the programmed `encap mpls` label stacks. `ip -f mpls route` shows the inbound LFIB bindings. `ip link show` shows kernel link parameters, which FRR's `zebra` reads via Netlink rather than configuring.
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check mpls-troubleshooting
+```
+
+## Further consideration
+
+1. **LDP–IGP Synchronization holddown trade-offs (RFC 5443):** By default FRR's `mpls ldp-sync` waits indefinitely (`holddown timer in seconds: 0`) for LDP before restoring normal IS-IS metrics. Take a network carrying both native IPv4 Internet traffic and MPLS L3VPNs. When would you configure a finite holddown timer, and when an infinite one? What fails in each case if LDP crashes permanently on a link?
+2. **A 90-second L3VPN triage playbook:** Build a minimal ordered checklist of 6 commands across the underlay, MP-BGP VPNv4, the VRF RIB and the LFIB. It should catch most MPLS L3VPN outages, symmetric and asymmetric, on any vendor's platform.
+3. **MPLS encapsulation overhead budgeting:** Suppose a carrier backbone stacks an L3VPN label, 3 Segment Routing transport labels, 2 backup labels and an 802.1Q tag (4 bytes) on standard 1,500-byte Internet Protocol (IP) packets. What minimum Layer 2 payload MTU must every core link support to avoid fragmentation or TCP Maximum Segment Size (MSS) clamping?
+4. **Proactive MPLS data-plane monitoring (RFC 8029):** Standard 84-byte ICMP pings miss packet-size blackholes, broken Equal-Cost Multi-Path (ECMP) members, and silent LFIB/FIB desynchronization. How does **MPLS Label Switched Path (LSP) Ping / Traceroute** (RFC 8029) check that the data plane matches the control plane's Forwarding Equivalence Class (FEC) at every hop?
+
+## Reference
+
+- [RFC 5443 §2–§3](https://www.rfc-editor.org/rfc/rfc5443#section-2): LDP IGP Synchronization — IS-IS maximum metric (`0xFFFFFE`) behavior (Part 1)
+- [RFC 5036 §2.5–§2.6](https://www.rfc-editor.org/rfc/rfc5036#section-2.5): LDP discovery, session state machine, and label distribution diagnostics (Part 1)
+- [RFC 6720 §3](https://www.rfc-editor.org/rfc/rfc6720#section-3) and [FRR LDP documentation](https://docs.frrouting.org/en/latest/ldpd.html): GTSM for LDP and `ttl-security disable` (Implementation notes)
+- [RFC 4364 §4.3 & §5](https://www.rfc-editor.org/rfc/rfc4364#section-4.3): Route Target import/export policies and two-label MPLS L3VPN forwarding (Parts 2–3)
+- [RFC 8277 §2](https://www.rfc-editor.org/rfc/rfc8277#section-2): BGP MPLS label encoding in VPNv4 updates (Part 2)
+- [RFC 3032 §2.1](https://www.rfc-editor.org/rfc/rfc3032#section-2.1): MPLS 4-byte label stack entry overhead (Part 4)
+- [RFC 4271 §8](https://www.rfc-editor.org/rfc/rfc4271#section-8): the BGP finite state machine, `Idle` and `Active` before `Established` (Concepts table)
+- [RFC 3277](https://www.rfc-editor.org/rfc/rfc3277): IS-IS transient blackhole avoidance with the overload bit (Concepts table)
+- [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191) & [RFC 4821](https://www.rfc-editor.org/rfc/rfc4821): Path MTU Discovery and Packetization Layer PMTUD under blackhole conditions (Part 4)
+- [RFC 8029](https://www.rfc-editor.org/rfc/rfc8029): Detecting Multiprotocol Label Switched (MPLS) Data-Plane Failures (LSP Ping) (Further consideration)
+- [FRR 10.4 IS-IS, LDP, and BGP L3VPN documentation](https://docs.frrouting.org/en/latest/): `show isis mpls ldp-sync`, `show mpls ldp`, `show bgp ipv4 vpn`, and `show mpls table` (Parts 1–4)

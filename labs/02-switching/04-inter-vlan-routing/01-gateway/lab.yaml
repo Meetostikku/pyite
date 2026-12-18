@@ -1,0 +1,27 @@
+title: "A gateway for each VLAN"
+duration: 20
+summary: See why two VLANs can't talk on their own, then send their traffic through a router with one cable in each.
+objectives:
+  - Explain why a host sends traffic for another subnet to its default gateway, not to the destination
+  - Give each VLAN's hosts a default gateway and route between the VLANs through r1
+  - Show in a capture that the router rewrote the MAC addresses and lowered the TTL
+
+checks:
+  - name: "Task 1: pc1 sends off-LAN traffic to 192.168.10.1"
+    node: pc1
+    via: sh
+    cmd: ip route show default
+    contains: via 192.168.10.1
+    hint: Run ip route on pc1. Is there a default line?
+  - name: "Task 1: pc2 sends off-LAN traffic to 192.168.20.1"
+    node: pc2
+    via: sh
+    cmd: ip route show default
+    contains: via 192.168.20.1
+    hint: Run ip route on pc2. Which gateway belongs to VLAN 20?
+  - name: "Task 1: pc1 reaches pc2 in the other VLAN"
+    node: pc1
+    via: sh
+    cmd: ping -c 2 -W 1 192.168.20.12
+    contains: " 0% packet loss"
+    hint: Both PCs need a gateway, because the reply has to come back too.

@@ -1,0 +1,11 @@
+type: reading
+title: "SRv6 micro-SIDs (uSID) and NEXT-C-SID compression"
+level: advanced
+duration: 15
+tags: [srv6, usid, next-csid, replace-csid, f3216, compression, rfc9800, mtu, gib, lib]
+summary: Why uncompressed 128-bit SRv6 segment lists strain MTU and hardware parsers, how RFC 9800 F3216 NEXT-C-SID packs six 16-bit micro-SIDs into one IPv6 address, and how shift-and-forward, GIB/LIB allocation, and multi-carrier chaining work.
+objectives:
+  - Quantify the wire overhead of uncompressed 128-bit SRv6 SID lists versus MPLS and F3216 micro-SIDs
+  - Decode an F3216 uSID carrier into its 32-bit Locator Block and six 16-bit uSID slots
+  - Trace the NEXT-C-SID shift-and-forward algorithm hop by hop, including /48 uN matching, /64 local function overrides, and End-of-Container SRH chaining
+  - Explain the Global ID Block (GIB) and Local ID Block (LIB) split and why perimeter security must filter the entire locator block

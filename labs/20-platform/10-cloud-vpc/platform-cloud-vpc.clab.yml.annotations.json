@@ -1,0 +1,114 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "inet",
+      "position": {
+        "x": 380,
+        "y": 40
+      }
+    },
+    {
+      "id": "igw",
+      "position": {
+        "x": 380,
+        "y": 150
+      }
+    },
+    {
+      "id": "vrouter",
+      "position": {
+        "x": 380,
+        "y": 280
+      }
+    },
+    {
+      "id": "web1",
+      "position": {
+        "x": 120,
+        "y": 420
+      }
+    },
+    {
+      "id": "natgw",
+      "position": {
+        "x": 250,
+        "y": 440
+      }
+    },
+    {
+      "id": "lb",
+      "position": {
+        "x": 380,
+        "y": 460
+      }
+    },
+    {
+      "id": "app1",
+      "position": {
+        "x": 530,
+        "y": 440
+      }
+    },
+    {
+      "id": "app2",
+      "position": {
+        "x": 650,
+        "y": 420
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 830,
+        "y": 40
+      },
+      "script": "sudo labctl check platform-cloud-vpc",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 830,
+        "y": 100
+      },
+      "script": "sudo labctl solve platform-cloud-vpc",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 830,
+        "y": 160
+      },
+      "script": "sudo labctl reset platform-cloud-vpc",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 830,
+        "y": 220
+      },
+      "script": "sudo labctl next platform-cloud-vpc",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

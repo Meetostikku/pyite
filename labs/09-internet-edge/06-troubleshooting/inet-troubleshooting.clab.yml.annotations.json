@@ -1,0 +1,115 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "client",
+      "position": {
+        "x": 60,
+        "y": 220
+      }
+    },
+    {
+      "id": "edge",
+      "position": {
+        "x": 260,
+        "y": 220
+      }
+    },
+    {
+      "id": "cache",
+      "position": {
+        "x": 260,
+        "y": 400
+      }
+    },
+    {
+      "id": "cust-a",
+      "position": {
+        "x": 470,
+        "y": 60
+      }
+    },
+    {
+      "id": "office-a",
+      "position": {
+        "x": 680,
+        "y": 60
+      }
+    },
+    {
+      "id": "cust-c",
+      "position": {
+        "x": 470,
+        "y": 220
+      }
+    },
+    {
+      "id": "office-c",
+      "position": {
+        "x": 680,
+        "y": 160
+      }
+    },
+    {
+      "id": "isp2",
+      "position": {
+        "x": 680,
+        "y": 290
+      }
+    },
+    {
+      "id": "cdn",
+      "position": {
+        "x": 470,
+        "y": 400
+      }
+    },
+    {
+      "id": "web",
+      "position": {
+        "x": 680,
+        "y": 420
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 860,
+        "y": 60
+      },
+      "script": "sudo labctl check inet-troubleshooting",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 860,
+        "y": 120
+      },
+      "script": "sudo labctl solve inet-troubleshooting",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 860,
+        "y": 180
+      },
+      "script": "sudo labctl reset inet-troubleshooting",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+type: reading
+title: "Zero trust, SASE and SSE, candidly"
+level: advanced
+duration: 25
+tags: [security, zero-trust, ztna, sase, sse, swg, casb, sdp, nist-sp-800-207, microsegmentation, identity]
+summary: What zero trust means in NIST SP 800-207 and what it doesn't, how its policy decision and enforcement points map onto what you built in this module, what SASE and SSE bundle together and sell, and the questions to ask before buying any of it.
+objectives:
+  - State the core zero trust idea (no implicit trust from network location; decide per request from identity, device and context) and its tenets in NIST SP 800-207
+  - Map the policy engine, policy administrator and policy enforcement point onto 802.1X, RADIUS, firewalls and proxies you have already built
+  - Explain ZTNA and how it differs from a remote-access VPN
+  - Say what SSE and SASE bundle (SWG, CASB, ZTNA, firewall as a service, SD-WAN) and which parts are network functions moved into a provider's cloud
+  - Judge a zero trust claim with concrete questions, and name what stays the network team's job

@@ -1,0 +1,29 @@
+title: "Growing volumes and adding disks"
+duration: 40
+summary: Grow the mounted website volume and its file system in one step while it is in use, add a third disk to vgoffice when the pool runs short, and cut a logs volume that spans two disks.
+objectives:
+  - Grow a mounted logical volume and its file system together with lvextend -r
+  - Read a volume group's free space and see what happens when a request is larger
+  - Add a disk to a volume group with pvcreate and vgextend
+  - Make a logical volume that spans disks, and find which disks hold it with lvs -o +devices
+  - Say why XFS can grow but not shrink
+
+checks:
+  - name: "Task 1: vgoffice/web is 600 MiB and its mounted file system has grown with it"
+    node: srv1
+    via: sh
+    cmd: 's=$(lvs --noheadings --units m --nosuffix -o lv_size vgoffice/web 2>/dev/null | tr -d " "); f=$(df -B1M --output=size /srv/web | tail -1 | tr -d " "); [ "$s" = 600.00 ] && [ "$f" -gt 550 ] && echo correct || echo "not yet: volume $s MiB, file system $f MiB"'
+    contains: correct
+    hint: "lvextend -L +SIZE grows the volume; -r also grows the file system on it, while it is mounted. df -h /srv/web shows the file system's size."
+  - name: "Task 2: /dev/sdd is a physical volume in vgoffice"
+    node: srv1
+    via: sh
+    cmd: '[ "$(pvs --noheadings -o vg_name /dev/sdd 2>/dev/null | tr -d " ")" = vgoffice ] && echo correct || echo "not yet: $(pvs --noheadings 2>&1 | tr "\n" ";")"'
+    contains: correct
+    hint: "A disk joins a volume group in two steps: pvcreate, then vgextend VG PV."
+  - name: "Task 3: vgoffice/logs is 1.5 GiB with XFS labelled logs, mounted on /srv/logs from fstab"
+    node: srv1
+    via: sh
+    cmd: '[ "$(lvs --noheadings --units m --nosuffix -o lv_size vgoffice/logs 2>/dev/null | tr -d " ")" = 1536.00 ] && [ "$(blkid -o value -s TYPE /dev/vgoffice/logs)" = xfs ] && [ "$(blkid -o value -s LABEL /dev/vgoffice/logs)" = logs ] && grep -Eq "^/dev/(vgoffice/logs|mapper/vgoffice-logs)[[:space:]]+/srv/logs[[:space:]]+xfs" /etc/fstab && [ "$(findmnt -n -o SOURCE /srv/logs)" = /dev/mapper/vgoffice-logs ] && echo correct || echo "not yet: $(lvs --noheadings vgoffice 2>&1 | tr "\n" ";")"'
+    contains: correct
+    hint: "Before Task 2 the group had too little free space for 1.5 GiB; now it has, spread over several disks, and lvcreate places the volume wherever there is space. mkfs.xfs -L names it; an fstab line and mount -a mount it."

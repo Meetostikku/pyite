@@ -1,0 +1,22 @@
+title: The EVPN overlay control plane
+duration: 15
+summary: Build an iBGP EVPN overlay control plane over the eBGP leaf-spine underlay using loopback peering and spine route reflectors.
+objectives:
+  - Explain why separating an iBGP EVPN overlay from an eBGP underlay preserves leaf VTEP next hops
+  - Configure loopback EVPN sessions (local-as 65500) on leaf1 and leaf2 to both spine route reflectors
+
+checks:
+  - name: "Task 1: leaf1 has established iBGP EVPN sessions to both spine route reflectors"
+    node: leaf1
+    cmd: show bgp neighbors json
+    jq: '[to_entries[] | select(.value.peerGroup=="evpn-overlay" and .value.bgpState=="Established") | .key] | sort | join(",")'
+    equals: "10.255.0.1,10.255.0.2"
+    hint: Check `show bgp l2vpn evpn summary` on leaf1 for neighbors 10.255.0.1 and 10.255.0.2 in peer group evpn-overlay (remote-as 65500, local-as 65500, update-source lo).
+
+  - name: "Task 1: leaf2 has established iBGP EVPN sessions to both spine route reflectors"
+    node: leaf2
+    cmd: show bgp neighbors json
+    jq: '[to_entries[] | select(.value.peerGroup=="evpn-overlay" and .value.bgpState=="Established") | .key] | sort | join(",")'
+    equals: "10.255.0.1,10.255.0.2"
+    hint: Check `show bgp l2vpn evpn summary` on leaf2 for neighbors 10.255.0.1 and 10.255.0.2 in peer group evpn-overlay (remote-as 65500, local-as 65500, update-source lo).
+

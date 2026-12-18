@@ -1,0 +1,14 @@
+title: "Keepalives: is anyone still there?"
+duration: 20
+summary: Open a quiet connection that checks on its peer every few seconds, and watch it notice a dead path that an ordinary idle connection never would.
+objectives:
+  - Explain why an idle TCP connection can't tell a quiet peer from a vanished one
+  - Set keepalive timers on a socket and read them in ss
+
+checks:
+  - name: "Task 1: client holds a connection to rpcd with a keepalive timer running"
+    node: client
+    via: sh
+    cmd: ss -tno state established '( dport = :7100 )'
+    contains: "timer:(keepalive"
+    hint: ss -tno on client. A socket only sends keepalives if the program asked for them.

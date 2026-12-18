@@ -1,0 +1,12 @@
+type: reading
+title: "YANG data models and NMDA datastores"
+level: intermediate
+duration: 20
+tags: [automation, yang, nmda, datastores, transactions, schema, leafref, openconfig]
+summary: How YANG describes a router's configuration and live state as a typed tree with validation constraints, and how NMDA datastores turn multi-path edits into atomic transactions.
+objectives:
+  - Read a YANG schema tree of containers, lists, keys, leaf-lists, leaves, and config flags
+  - Explain how YANG types, leafref, and must constraints catch broken edits before they reach the running router
+  - Trace a configuration change across the NMDA datastores (candidate, running, intended, and operational)
+  - Compare native vendor YANG models with OpenConfig and IETF schemas
+  - Explain why candidate locking and atomic transactions prevent half-applied changes

@@ -1,0 +1,130 @@
+# Source address validation: BCP 38 and uRPF: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: inet-anti-spoofing
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        198.51.100.10 attacker attacker-eth1
+        10.255.0.1 pe pe-system0
+        10.0.1.0 pe-e1-2
+        10.0.2.0 pe-e1-3
+        198.51.100.1 pe-e1-1
+        10.255.0.10 cust cust-lo
+        10.0.1.1 cust-eth1
+        10.0.3.1 cust-eth2
+        203.0.113.1 cust-eth3
+        203.0.113.10 server server-eth1
+        10.255.0.2 up up-lo
+        10.0.2.1 up-eth1
+        10.0.3.0 up-eth2
+        192.0.2.1 up-eth3
+        192.0.2.10 reflector reflector-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    srl:
+      kind: nokia_srlinux
+      image: ghcr.io/nokia/srlinux:25.10.1
+      type: ixr-d2l
+      labels:
+        nf-kind: srl
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    attacker:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: attacker · a broadband user
+      binds:
+      - configs/attacker.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    pe:
+      group: srl
+      labels:
+        graph-level: 1
+        pyite-label: pe · AS65001 (you, the ISP)
+      startup-config: configs/pe.cli
+    cust:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: cust · AS65010 (multihomed)
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/cust.conf:/etc/pyite/start.conf:ro
+    server:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: server · cust's web server
+      binds:
+      - configs/server.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    up:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: up · AS65002 (the Internet)
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/up.conf:/etc/pyite/start.conf:ro
+    reflector:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: reflector · any public server
+      binds:
+      - configs/reflector.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - pe:e1-1
+    - attacker:eth1
+  - endpoints:
+    - pe:e1-2
+    - cust:eth1
+  - endpoints:
+    - pe:e1-3
+    - up:eth1
+  - endpoints:
+    - up:eth2
+    - cust:eth2
+  - endpoints:
+    - up:eth3
+    - reflector:eth1
+  - endpoints:
+    - cust:eth3
+    - server:eth1

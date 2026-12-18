@@ -1,0 +1,94 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "client",
+      "position": {
+        "x": 60,
+        "y": 160
+      }
+    },
+    {
+      "id": "isp1",
+      "position": {
+        "x": 230,
+        "y": 160
+      }
+    },
+    {
+      "id": "cdn",
+      "position": {
+        "x": 450,
+        "y": 50
+      }
+    },
+    {
+      "id": "web",
+      "position": {
+        "x": 650,
+        "y": 50
+      }
+    },
+    {
+      "id": "cust",
+      "position": {
+        "x": 450,
+        "y": 290
+      }
+    },
+    {
+      "id": "isp2",
+      "position": {
+        "x": 650,
+        "y": 200
+      }
+    },
+    {
+      "id": "office",
+      "position": {
+        "x": 450,
+        "y": 410
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 830,
+        "y": 50
+      },
+      "script": "sudo labctl check inet-route-leaks-frr",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 830,
+        "y": 110
+      },
+      "script": "sudo labctl solve inet-route-leaks-frr",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 830,
+        "y": 170
+      },
+      "script": "sudo labctl reset inet-route-leaks-frr",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

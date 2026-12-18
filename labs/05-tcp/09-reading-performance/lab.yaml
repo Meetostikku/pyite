@@ -1,0 +1,10 @@
+type: reading
+title: "When TCP is slow"
+level: advanced
+duration: 15
+tags: [tcp, performance, troubleshooting, ss, capture, method]
+summary: 'How to think about "the network is slow": the limits on a TCP transfer in order, what each looks like in ss and in a capture, and a method to narrow it down.'
+objectives:
+  - List the things that can limit a TCP transfer, from the application to the path
+  - Say what each limit looks like in ss -ti and in a packet capture
+  - Work a "slow" complaint from symptom to cause with a repeatable method

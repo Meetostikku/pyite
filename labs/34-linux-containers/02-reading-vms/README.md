@@ -1,0 +1,613 @@
+# Virtual machines with KVM and libvirt
+
+## Before you start
+
+- `containers-primer`: what a container is, and how its shared kernel differs from a virtual machine's own kernel.
+- `systemd-reading-boot` (optional): the boot sequence from firmware to login prompt that a virtual machine runs through.
+
+## The problem: when a shared kernel isn't enough
+
+Containers are fast and light because they all share the host's Linux kernel. Sometimes, though, sharing a kernel isn't what you want. You may need to run a different operating system, test a different Linux kernel version, or put a stronger boundary between untrusted workloads on one physical server.
+
+A **virtual machine (VM)** solves that by simulating an entire computer in software. Each VM gets its own virtual processors, memory, disks, network cards and firmware, and it boots its own kernel.
+
+On a Linux server, three pieces divide that work:
+
+- **Kernel-based Virtual Machine (KVM)**: a module inside the Linux kernel that lets a guest run its instructions directly on the real processor.
+- **Quick Emulator (QEMU)**: a user-space program that pretends to be the VM's hardware—its memory layout, disk controllers, network cards and serial ports.
+- **libvirt**: a management layer (with tools like `virsh` and `virt-install`) that starts and stops QEMU processes, manages disks and virtual networks, and remembers VM definitions across reboots.
+
+This lesson is a reading, not a lab. PYITE's lab nodes are containers inside the PYITE VM, and that VM doesn't pass hardware virtualization down to them. Because a lab node has no `/dev/kvm`, it can't start a KVM guest—the final section shows that, with output captured on a lab node.
+
+So the commands in this lesson are shown and explained, not run. Each one comes from the `virsh` or `virt-install` manual, or from Debian's wiki, all listed under Reference. A line after `#` in a command block is a comment that explains it; the shell ignores it.
+
+## Concepts for this lesson
+
+- **Hypervisor**: the software that runs virtual machines, gives each one virtual processors and memory, and keeps them isolated from the host and from each other. QEMU's documentation calls the hypervisors it can use **accelerators**.
+- **Host and guest**: the **host** is the machine running the hypervisor; a **guest** is an operating system running inside a virtual machine.
+- **KVM**: the hypervisor built into the Linux kernel. Programs talk to it through a single device file, `/dev/kvm`.
+- **QEMU**: the user-space program that models a whole machine's processors, memory and devices. Paired with KVM, the guest's instructions run directly on the real processor.
+- **libvirt**: a toolkit and background daemon that manages virtual machines for you. libvirt calls a virtual machine a **domain**, defined in an **Extensible Markup Language (XML)** file.
+- **Storage pool and volume**: a **storage pool** is storage set aside for virtual machines (such as a directory). It is divided into **volumes**, which become the guests' virtual disks.
+
+```mermaid
+flowchart TD
+  T["virsh, virt-install<br/>(your commands)"] --> D["libvirt daemon<br/>qemu:///system"]
+  D --> Q1["QEMU process<br/>domain vm1"]
+  D --> Q2["QEMU process<br/>domain vm2"]
+  Q1 --> K["/dev/kvm<br/>KVM in the host kernel"]
+  Q2 --> K
+  K --> CPU["the processor's<br/>virtualization extensions"]
+```
+
+## What a hypervisor does
+
+**The plain idea.** A guest operating system expects to own a whole computer. It expects to manage memory freely, talk directly to disk controllers and network cards, and run its kernel with full control of the processor. A hypervisor lets several guests believe that at the same time on one host. It hands each guest virtual hardware and intercepts any attempt to touch real hardware.
+
+Think of a hypervisor as a theatre's stage manager. Each guest is an actor who believes the set is a real house. The actor handles almost everything alone, but when they pick up the prop telephone, the stage manager makes it ring. Where the analogy stops: a guest really can't tell a well-made virtual disk from a real one, and it can boot, crash and reboot without disturbing the host.
+
+**Emulation versus hardware acceleration.** A hypervisor can run guest code in two ways:
+
+- **Software emulation**: translate every guest instruction into host instructions in software. This lets you run any processor type on any host, but translating every instruction is slow.
+- **Hardware virtualization extensions**: use built-in processor features that run guest code directly on the real chip. The processor pauses the guest—called a **trap**—and hands control to the hypervisor only when the guest tries something privileged or touches a virtual device.
+
+QEMU supports both approaches. Its documentation lists hardware-accelerated hypervisors alongside its built-in **Tiny Code Generator (TCG)**, which it calls purely emulated:
+
+| QEMU accelerator | Host | How the guest's code runs |
+|---|---|---|
+| KVM | Linux | on the real processor, through `/dev/kvm` |
+| Apple's **Hypervisor Framework (HVF)**, accelerator `hvf` | macOS | on the real processor, through macOS's hypervisor interface |
+| TCG, accelerator `tcg` | Linux, macOS, Windows and other Portable Operating System Interface (POSIX) systems | translated by QEMU in software |
+
+## KVM and QEMU: two halves of one virtual machine
+
+**KVM, the kernel half.** The KVM project describes KVM as a core loadable kernel module (`kvm.ko`) plus a processor-specific module (`kvm-intel.ko` or `kvm-amd.ko` on x86 machines). Each virtual machine gets private virtualized hardware.
+
+The kernel's KVM documentation lays out how a program uses it:
+
+1. Open `/dev/kvm`.
+2. Ask KVM to create a virtual machine (`KVM_CREATE_VM`) and one or more virtual processors (`KVM_CREATE_VCPU`). Each becomes a file descriptor (a numeric handle the kernel gives the program).
+3. Hand KVM a region of the program's own ordinary memory to serve as the guest's physical memory.
+4. Start a thread that calls `KVM_RUN`, which runs the guest's virtual processor directly on the real chip.
+
+**QEMU, the user-space half.** QEMU's documentation describes system emulation as a virtual model of a machine: its **Central Processing Unit (CPU)**, memory map, disk controllers, network cards and serial ports.
+
+Hardware devices expose control registers at specific memory addresses, so a guest talks to a device by reading and writing those addresses—a technique called **memory-mapped input/output (MMIO)**. When a guest writes to a virtual disk controller's registers, KVM can't satisfy the write itself. `KVM_RUN` stops and returns to QEMU with the exit reason `KVM_EXIT_MMIO` and the data the guest wrote. QEMU's software model of the disk controller writes that block to the disk image file on the host, then calls `KVM_RUN` again.
+
+On a KVM host, every running virtual machine is simply one QEMU process. You can see it in the host's process list like any other program. Its threads are the guest's virtual processors, and its memory is the guest's memory.
+
+```show
+title: One device write, from the guest to the disk image
+text: Step through what happens when a guest writes to its virtual disk. The guest's own code runs on the processor until it touches a device; then KVM hands the job to QEMU.
+simplifies: One virtual processor and one emulated disk controller. The devices KVM handles itself, and the interrupt that tells the guest the write is done, are left out.
+stage:
+  nodes:
+    guest: {at: [60, 60], icon: "🖥", label: guest kernel}
+    kvm: {at: [400, 60], icon: "⚙", label: KVM in the host kernel}
+    qemu: {at: [400, 260], kind: server, label: QEMU process}
+    disk: {at: [740, 260], icon: "💽", label: disk image file}
+  links: [guest-kvm, kvm-qemu, qemu-disk]
+simulate:
+  - caption: QEMU, started by libvirt, opens /dev/kvm, creates a virtual machine and one virtual processor, and gives KVM a block of its own memory as the guest's memory.
+    send: [{from: qemu, to: kvm, label: KVM_CREATE_VM, color: "#1c7ed6"}]
+    ports: {kvm:qemu: {text: /dev/kvm, tone: info}}
+  - caption: One of QEMU's threads calls KVM_RUN. The guest kernel's instructions now run directly on the real processor.
+    send: [{from: kvm, to: guest, label: KVM_RUN, color: "#2b8a3e"}]
+    ports: {guest:kvm: {text: running, tone: ok}}
+  - caption: The guest writes to the registers of its virtual disk controller. There is no such hardware, so the processor stops the guest and returns to KVM.
+    send: [{from: guest, to: kvm, label: MMIO write, color: "#e8590c"}]
+    ports: {guest:kvm: {text: trapped, tone: warn}}
+  - caption: KVM can't satisfy this write itself. KVM_RUN returns to QEMU with the exit reason KVM_EXIT_MMIO and the data the guest wrote.
+    send: [{from: kvm, to: qemu, label: KVM_EXIT_MMIO, color: "#e8590c"}]
+  - caption: QEMU's model of the disk controller does what a real one would, here by writing the block into the guest's disk image file on the host.
+    send: [{from: qemu, to: disk, label: write block, color: "#1c7ed6"}]
+    ports: {qemu:disk: {text: done, tone: ok}}
+  - caption: QEMU calls KVM_RUN again, and the guest carries on from the next instruction as if the hardware had answered.
+    send: [{path: [qemu, kvm, guest], label: KVM_RUN, color: "#2b8a3e"}]
+    ports: {guest:kvm: {text: running, tone: ok}}
+```
+
+**Can this host run KVM?** Three things must be true:
+
+1. **The processor has virtualization extensions enabled.** On x86 machines, `/proc/cpuinfo` lists `vmx` ("Hardware virtualization") or `svm` ("Secure Virtual Machine"), one for each of the two main x86 vendors. Remember that `/proc/cpuinfo` shows what the kernel has enabled and supports, not every raw feature of the chip. On 64-bit Arm machines there is no such flag. Instead, Arm processors use privilege tiers called **exception levels**, from `EL0` (user programs) up to `EL3` (firmware). Linux's Arm boot documentation says starting the kernel at `EL2` is "RECOMMENDED in order to have access to the virtualisation extensions"; started at `EL1`, it has none.
+2. **`/dev/kvm` exists.** The kernel creates this device file when KVM loads and finds usable hardware support.
+3. **Your user has permission to open `/dev/kvm`.**
+
+Two short commands check the first two points:
+
+```text
+grep -c -E 'vmx|svm' /proc/cpuinfo     # x86: more than 0 means the extensions are there
+ls -l /dev/kvm                         # the device KVM offers to QEMU
+```
+
+- `grep` searches a file for lines that match a pattern. `-E 'vmx|svm'` makes the pattern "either `vmx` or `svm`" (`-E` allows the `|` for "or"). `-c` prints only the number of matching lines instead of the lines. `/proc/cpuinfo` has one block per processor, so on an x86 host with the extensions you get a count above 0; with none, `0`.
+- `ls -l /dev/kvm` lists the device file in long form. If it exists, you see it with its owner, group and permissions, which answer the third point: may your user open it? If it doesn't exist, `ls` reports "No such file or directory", and there is no KVM to use.
+
+The last section of this lesson shows both commands' real output on a lab node.
+
+```quiz
+question: "A Linux host has qemu-system installed, but /dev/kvm doesn't exist. What can QEMU still do?"
+choices:
+  - text: "Run guests with its TCG emulator, translating every instruction in software"
+    correct: true
+    why: "QEMU's documentation lists TCG as a purely emulated accelerator that needs no hypervisor; KVM needs /dev/kvm."
+  - text: "Nothing: QEMU can only run guests through KVM"
+    why: "QEMU supports several accelerators, and TCG works without any hardware support."
+  - text: "Run guests through KVM anyway, because kvm.ko is part of the kernel"
+    why: "Without /dev/kvm there is no handle to open; a program reaches KVM only through that device file."
+```
+
+## libvirt: one manager for many virtual machines
+
+**The plain idea.** You could launch every QEMU process by hand, spelling out every virtual disk and network card every time. `libvirt` handles that for you. You describe a virtual machine once as an XML **domain**, and `libvirt` starts, stops and monitors QEMU, wires up storage and networks, and remembers the VM across reboots. `virsh` is its main command-line interface.
+
+**The daemons.** Historically, `libvirt` ran as one monolithic daemon called `libvirtd`. Newer releases also support modular daemons—one per subsystem—such as `virtqemud` for QEMU guests, `virtnetworkd` for virtual networks and `virtstoraged` for storage. Distributions differ on which setup they ship, but the management interface is identical.
+
+**System and session connections.** Every `libvirt` client connects to a daemon using a **Uniform Resource Identifier (URI)**. For QEMU and KVM guests, there are two local URIs and a remote one:
+
+| URI | The daemon runs as | The QEMU processes run as | Meant for |
+|---|---|---|---|
+| `qemu:///system` | root | root, or the user set in `/etc/libvirt/qemu.conf` | servers: guests that need host devices, bridges and the default network |
+| `qemu:///session` | you | you | desktops: guests whose disk images live in your home directory |
+| `qemu+ssh://root@example.com/system` | root, on another host | as on that host | managing a remote host over a **Secure Shell (SSH)** tunnel |
+
+The privilege gap is huge. `libvirt`'s documentation notes that session guests share only your own user's privileges, while a read-write connection to the system daemon "typically implies privileges equivalent to having a root shell". On Debian, adding a user to the `libvirt` group grants access to the system daemon, so treat membership in `libvirt` as equivalent to root.
+
+**Which connection you get by default.** If you don't specify a URI, `libvirt` checks the `LIBVIRT_DEFAULT_URI` environment variable, then `uri_default` in `libvirt.conf`, and finally probes for a hypervisor. As Debian's wiki warns, `virsh` run as a normal user defaults to `qemu:///session`. That is the most common reason a normal user sees an empty guest list while root sees all of the server's VMs. Either of these fixes it:
+
+```text
+virsh --connect qemu:///system list --all
+export LIBVIRT_DEFAULT_URI='qemu:///system'
+```
+
+- The first line connects this one `virsh` command to the system daemon. `--connect` takes the URI to use; `list --all` lists every domain, running or not.
+- The second line sets the environment variable that libvirt checks first, so every later `virsh` in that shell uses `qemu:///system` without being told.
+
+**A domain is XML.** A domain file's root element is `<domain>`, whose `type` attribute names the hypervisor (`kvm` or `qemu`). Domains come in two lifetimes:
+
+- **Persistent**: registered with `virsh define file.xml`, where `file.xml` is the domain's XML file. `libvirt` keeps its XML definition even while the guest is shut off.
+- **Transient**: started with `virsh create file.xml` without defining it first. As the manual puts it, a transient domain will "vanish once destroyed".
+
+`virsh dumpxml vm1` prints the XML of the domain named `vm1`, and `virsh edit vm1` opens it in a text editor. The manual says such an edit "will affect the next boot of the guest", not the running one.
+
+```quiz
+question: "As a normal user in the libvirt group, you list all domains with virsh and see nothing, while root sees three guests. Why?"
+choices:
+  - text: "Your virsh connected to qemu:///session, your own daemon, which has no guests"
+    correct: true
+    why: "Run as a normal user, virsh defaults to qemu:///session. Connect to qemu:///system or set LIBVIRT_DEFAULT_URI."
+  - text: "The libvirt group can only see running guests"
+    why: "Listing all domains includes inactive ones; the group grants access to the system connection, but you still have to ask for it."
+  - text: "The three guests are transient"
+    why: "Transient guests are listed while they run; the problem is which daemon you asked."
+```
+
+## Managing domains with virsh
+
+**The plain idea.** Day-to-day VM management comes down to a small set of `virsh` operations. Each one is `virsh`, then the operation, then the domain. The domain can be given by its name, its **universally unique identifier (UUID)** or—while it is running—its numeric ID. In the table the domain is named `vm1`.
+
+| Task | Command | What it does (per the `virsh` manual) |
+|---|---|---|
+| List guests | `virsh list --all` | without options, running domains only; `--all` adds inactive ones |
+| Start one | `virsh start vm1` | starts a defined, inactive domain |
+| Shut it down | `virsh shutdown vm1` | asks the guest OS to shut down gracefully, with "no guarantee that it will succeed" |
+| Force it off | `virsh destroy vm1` | ends the guest immediately, "the equivalent of ripping the power cord out"; disks and definition stay |
+| Reboot it | `virsh reboot vm1` | sends a reboot request and returns right away, often before the guest restarts |
+| Pause and resume | `virsh suspend vm1`, `virsh resume vm1` | keeps the guest in memory but stops scheduling it until resumed |
+| Start at host boot | `virsh autostart vm1` (add `--disable` to stop) | marks the domain to start automatically whenever the host boots |
+| Basic facts | `virsh dominfo vm1` | prints basic information about the domain |
+| Serial console | `virsh console vm1` | attaches to the guest's virtual serial port; `Ctrl+]` detaches |
+| Remove it | `virsh undefine vm1` | removes an inactive domain's definition; disks stay unless you add `--remove-all-storage` |
+
+`virsh list` shows three columns: ID, name and state. The `virsh` manual defines seven states: `running`, `idle`, `paused`, `in shutdown`, `shut off`, `crashed` and `pmsuspended` (put to sleep by the guest's own power management). An inactive (`shut off`) domain has no numeric ID.
+
+**Shutdown or destroy?** `shutdown` politely asks the guest to power off, showing `in shutdown` while it stops its services. A hung guest can ignore it. `destroy` does not ask: despite its scary name, it simply kills the QEMU process like pulling the power cord. A persistent domain's definition and disks remain intact so you can start it again, though its file system may need the same recovery a power cut would require.
+
+**The serial console.** `virsh` `console` connects to the guest's first virtual serial port. It only shows text if the guest's kernel is configured to write to that serial port—which `virt-install`'s manual notes is usually required when you install a guest with no graphical display (`--graphics none`). It says such a guest will "likely need to have a text console configured on the first serial port", and that `virsh console NAME` then reaches it, with `NAME` the domain's name.
+
+```show
+title: A domain's life, command by command
+text: Step through one persistent domain from its XML file to running and back, with the virsh command that moves it each time.
+simplifies: The states are virsh's own; idle, crashed, pmsuspended and saved states are left out, and the guest's own boot inside "running" isn't drawn.
+stage:
+  nodes:
+    xml: {at: [60, 60], icon: "📄", label: vm1.xml}
+    shutoff: {at: [380, 60], icon: "⏻", label: shut off}
+    run: {at: [380, 260], kind: server, label: running}
+    pause: {at: [60, 260], icon: "⏸", label: paused}
+    down: {at: [720, 260], icon: "⏳", label: in shutdown}
+  links: [xml-shutoff, shutoff-run, run-pause, run-down, down-shutoff]
+simulate:
+  - caption: virsh define vm1.xml registers the domain. libvirt keeps the definition, but nothing runs yet; virsh list --all shows it as shut off, with no Id.
+    send: [{from: xml, to: shutoff, label: define, color: "#1c7ed6"}]
+    ports: {shutoff:xml: {text: persistent, tone: info}}
+  - caption: virsh start vm1 makes libvirt start a QEMU process for it, and the guest boots its own firmware and kernel. Now it has an Id.
+    send: [{from: shutoff, to: run, label: start, color: "#2b8a3e"}]
+    ports: {run:shutoff: {text: QEMU process, tone: ok}}
+  - caption: virsh suspend vm1 stops scheduling the guest. It keeps its memory; virsh resume vm1 carries on from the same instruction.
+    send: [{from: run, to: pause, label: suspend, color: "#e8590c"}, {from: pause, to: run, label: resume, color: "#2b8a3e"}]
+  - caption: virsh shutdown vm1 asks the guest's operating system to shut down. While its services stop, the state is in shutdown.
+    send: [{from: run, to: down, label: shutdown, color: "#1c7ed6"}]
+    ports: {down:run: {text: asked, tone: warn}}
+  - caption: The guest powers off, the QEMU process ends, and the domain is shut off again. Its disks and definition stay. A hung guest never gets this far; virsh destroy ends it like a pulled plug.
+    send: [{from: down, to: shutoff, label: powered off, color: "#2b8a3e"}]
+    ports: {down:run: null, run:shutoff: null, shutoff:xml: {text: persistent, tone: info}}
+```
+
+```quiz
+question: "A guest has hung and ignores a graceful shutdown. You force it off with virsh destroy. What happens to the guest's disk image?"
+choices:
+  - text: "It stays; only the running QEMU process is ended, like pulling a power cord"
+    correct: true
+    why: "The manual says destroy doesn't delete any storage volumes, and a persistent domain can be started again."
+  - text: "It is deleted along with the domain"
+    why: "That is undefine with storage removal, and only for an inactive domain."
+  - text: "It is rolled back to the last snapshot"
+    why: "Only snapshot-revert goes back to a snapshot."
+```
+
+## Storage pools and volumes
+
+**The plain idea.** A guest's virtual disk is usually just a file on the host. `libvirt`'s storage guide defines a **pool** as a quantity of storage set aside by an administrator, split into **volumes** that guests see as block devices.
+
+The simplest pool type is `dir`: an ordinary directory whose files are the volumes. Volumes can be raw disk files or images in `qcow2` (QEMU's copy-on-write format). Copy-on-write means the file starts small, grows only as the guest writes data, and can layer changes on top of a read-only base image. Other pool types back onto a network file share, a logical volume group or an **Internet Small Computer Systems Interface (iSCSI)** target.
+
+Three `virsh` commands cover the everyday storage jobs:
+
+```text
+virsh pool-list --all                          # the pools and whether they're active
+virsh vol-list default                         # the volumes in a pool named default
+virsh vol-create-as default vm2.qcow2 20G --format qcow2
+```
+
+- `pool-list` lists the storage pools; `--all` includes inactive ones too.
+- `vol-list default` lists the volumes (disk files, for a `dir` pool) in the pool named `default`.
+- `vol-create-as` creates a new volume. Its arguments, in order: the pool (`default`), the new volume's name (`vm2.qcow2`) and its size (`20G`, 20 gibibytes). `--format qcow2` makes it a copy-on-write image rather than a raw file.
+
+Watch out for one misleading name: `libvirt`'s documentation admits that stopping a pool is "somewhat unfortunately" called `pool-destroy`. For a network share, it only unmounts the share—it never touches the data inside.
+
+## Networks: the default NAT network
+
+**The plain idea.** A guest needs a virtual network card and something to plug it into. `libvirt` builds virtual networks on the host using a software bridge, handing out addresses and forwarding traffic to the real network.
+
+Out of the box, `libvirt` ships one network named `default`. Its XML definition is ten lines long:
+
+```xml
+<network>
+  <name>default</name>
+  <bridge name='virbr0'/>
+  <forward/>
+  <ip address='192.168.122.1' netmask='255.255.255.0'>
+    <dhcp>
+      <range start='192.168.122.2' end='192.168.122.254'/>
+    </dhcp>
+  </ip>
+</network>
+```
+
+Read it top to bottom:
+
+- **Bridge**: `virbr0` on the host, where the host itself holds `192.168.122.1/24` as the guests' default gateway.
+- **Addresses**: guests receive **Internet Protocol (IP)** addresses via the **Dynamic Host Configuration Protocol (DHCP)** from `192.168.122.2` through `192.168.122.254`.
+- **Forwarding**: `<forward/>` with no mode defaults to **Network Address Translation (NAT)**. Traffic heading out to the physical network leaves with the guest's IP address translated to the host's own address.
+
+`libvirt`'s network documentation spells out the consequence: inbound connections from other networks on your **Local Area Network (LAN)** are all prohibited, while guests and the host can reach each other freely. A guest on `default` can reach the internet, but a laptop on the host's LAN can't initiate a connection to the guest. To let the LAN reach a guest directly, you attach the guest to a host bridge that holds the host's physical network card instead (`--network bridge=br0` in `virt-install`, where `br0` is the bridge's name).
+
+Four `virsh` commands manage the virtual networks:
+
+```text
+virsh net-list --all                 # the networks and whether they start at boot
+virsh net-start default              # start it now
+virsh net-autostart default          # start it at every boot
+virsh net-dhcp-leases default        # which guest got which address
+```
+
+- `net-list --all` lists every virtual network, active or not, and whether each starts at boot.
+- `net-start default` starts the network named `default` now; `net-autostart default` marks it to start at every boot.
+- `net-dhcp-leases default` shows the addresses the network's DHCP service has handed out, so you can find which guest got which address.
+
+On Debian, `default` is not started automatically and is available only for `qemu:///system` domains. Because `virtnetworkd` is system-only, `qemu:///session` guests typically use QEMU's user-mode networking instead (`--network user` in `virt-install`), which `virt-install`'s manual calls "a very limited form of NAT".
+
+```show
+title: A guest on the default network
+text: Step through a new guest getting an address on virbr0, reaching the internet through the host, and a connection from the LAN that doesn't get in.
+simplifies: One guest and one outbound connection; the host's firewall rules and the name server on virbr0 are left out. The guest's address and the LAN address are examples.
+stage:
+  nodes:
+    vm1: {at: [60, 60], kind: server, label: guest vm1}
+    br: {at: [380, 60], kind: switch, label: virbr0 192.168.122.1}
+    host: {at: [380, 260], icon: "🐧", label: KVM host}
+    lan: {at: [720, 260], kind: cloud, label: LAN and internet}
+  links: [vm1-br, br-host, host-lan]
+simulate:
+  - caption: vm1 boots and asks for an address with DHCP. Its virtual network card is plugged into the bridge virbr0.
+    send: [{from: vm1, to: br, label: DHCP request, color: "#1c7ed6"}]
+  - caption: libvirt's DHCP service on the default network answers from its range, giving vm1 192.168.122.10 and the gateway 192.168.122.1.
+    send: [{from: br, to: vm1, label: 192.168.122.10, color: "#2b8a3e"}]
+    ports: {vm1:br: {text: 192.168.122.10, tone: ok}}
+  - caption: vm1 opens a connection to a server on the internet. It goes to the gateway, which is the host itself.
+    send: [{path: [vm1, br, host], label: to the internet, color: "#1c7ed6"}]
+  - caption: The host translates vm1's address into its own and forwards the packet out of its real network card. The reply comes back to the host and is translated back to vm1.
+    send: [{from: host, to: lan, label: from the host's address, color: "#1c7ed6"}, {path: [lan, host, br, vm1], label: reply, color: "#2b8a3e"}]
+    ports: {host:lan: {text: NAT, tone: info}}
+  - caption: A machine on the LAN tries to open a connection to vm1. NAT mode prohibits inbound connections from other networks, so it is dropped at the host.
+    send: [{from: lan, to: host, label: new connection, color: "#c92a2a", drop: inbound blocked}]
+    ports: {host:lan: {text: inbound blocked, tone: bad}}
+  - caption: On the default network, vm1 can reach out and get replies, and the host and guests reach each other freely, but nothing on the LAN can start a connection to it. To make a guest reachable from the LAN, attach it to a host bridge that holds the host's physical network card instead.
+```
+
+## Creating a virtual machine with virt-install
+
+**The plain idea.** Rather than writing domain XML by hand, administrators use `virt-install`. You pass a few high-level choices, and `virt-install` generates the XML, creates the disk image and starts the guest.
+
+Its manual lists three minimum ingredients: memory, storage and an installation method (unless you specify or auto-detect an operating system profile, which fills in sensible defaults). Since 2022, `virt-install` refuses to proceed if it can't tell which operating system you are installing. It names systems from a built-in OS database (such as `debian12` or `debian13`); `virt-install --osinfo list` shows the names it knows.
+
+**Installing from an installer image.** The classic route attaches a distribution's installer ISO (a disk image of an installer). This is Debian's wiki example: a Debian 12 network installer on the host, 1024 mebibytes of memory and a new 10 gibibyte disk.
+
+```text
+virt-install --virt-type kvm --name bookworm-amd64 \
+  --cdrom ~/iso/Debian/debian-12.0.0-amd64-netinst.iso \
+  --os-variant debian12 \
+  --disk size=10 --memory 1024
+```
+
+The `\` at the end of a line continues the same command on the next line.
+
+| Option | What it means |
+|---|---|
+| `--virt-type kvm` | use KVM acceleration |
+| `--name bookworm-amd64` | the new domain's name |
+| `--cdrom …netinst.iso` | attach this installer image as a CD-ROM and boot from it |
+| `--os-variant debian12` | the operating system being installed; `--os-variant` is the older name of `--osinfo` |
+| `--disk size=10` | create a new 10 gibibyte disk "in the default image location for the hypervisor", in `qcow2` unless you say otherwise |
+| `--memory 1024` | give the guest 1024 mebibytes of memory |
+
+There is no `--network` option, so the guest gets one network card: on a host bridge with a physical card if there is one, otherwise on `default`. The installer then opens in a graphical window; `--graphics none` with a serial console runs it as plain text instead.
+
+**Booting from a cloud image.** Modern Linux distributions also publish pre-installed cloud disk images, such as `debian-13-genericcloud-amd64.qcow2` from `cloud.debian.org`. There is no installer to step through: you import the disk directly.
+
+A common pattern creates a new 20 GiB disk using the downloaded cloud image as its `backing_store`. Just like container layers, the base cloud image is never modified and can back many guests at once.
+
+Because cloud images ship with locked login accounts by default, you also need a way to get in. `virt-install`'s `--cloud-init` option builds a tiny `cloud-init` configuration disk attached for the first boot only—for example, placing your SSH public key into root's account. Here is the whole command:
+
+```text
+virt-install --connect qemu:///system --name vm1 \
+  --memory 2048 --vcpus 2 --osinfo debian13 \
+  --disk size=20,backing_store=/var/lib/libvirt/images/debian-13-genericcloud-amd64.qcow2 \
+  --import --cloud-init root-ssh-key=/root/.ssh/id_ed25519.pub \
+  --network network=default --graphics none --noautoconsole
+```
+
+| Option | What it means |
+|---|---|
+| `--connect qemu:///system` | talk to the system daemon, so the guest is a server guest |
+| `--name vm1` | the new domain's name |
+| `--memory 2048 --vcpus 2` | 2048 mebibytes of memory and two virtual processors |
+| `--osinfo debian13` | the operating system on the disk, from the OS database |
+| `--disk size=20,backing_store=…qcow2` | a new 20 gibibyte disk that reads through to the downloaded cloud image, which itself stays unchanged |
+| `--import` | skip the installation and boot straight from that disk |
+| `--cloud-init root-ssh-key=…id_ed25519.pub` | build the first-boot `cloud-init` disk; `root-ssh-key=` puts this public key in root's account |
+| `--network network=default` | plug the guest's network card into the libvirt network named `default` |
+| `--graphics none` | no graphical display; use the serial console |
+| `--noautoconsole` | return at once instead of attaching to the guest's console |
+
+Once the guest boots, `virsh domifaddr vm1` (the domain's interface addresses) or `virsh net-dhcp-leases default` gives its IP address, and you connect with `ssh`. The **Linux Professional Institute Certification level 1 (LPIC-1)** exam specifically expects awareness of `cloud-init`.
+
+```quiz
+question: "You import a cloud image as a new guest with virt-install without configuring any logins. Why might you be unable to log in on its console?"
+choices:
+  - text: "Cloud images ship with locked accounts; cloud-init is the way to set a password or an SSH key"
+    correct: true
+    why: "virt-install's manual says distro cloud images have locked login accounts by default, and cloud-init initialises them."
+  - text: "Importing skips the boot, so the guest never starts"
+    why: "Importing skips only the installation; the guest boots from the disk you gave."
+  - text: "Guests on the default network can't have a console"
+    why: "The console is a serial port, not a network connection; the network makes no difference to it."
+```
+
+## Snapshots
+
+**The plain idea.** A snapshot captures a guest's state at a point in time—say, right before a kernel upgrade—so you can roll back if something breaks.
+
+`libvirt`'s snapshot documentation describes three kinds:
+
+- **Disk snapshot**: saves the virtual disks only.
+- **Memory snapshot**: saves the guest's running memory state.
+- **Full system snapshot**: saves both disk and memory, letting the guest resume "with symptoms similar to hibernation".
+
+Disk snapshots can be **internal** (a format like `qcow2` stores the snapshot and all later changes inside the same file) or **external** (the snapshot stays in one file while new writes go into a separate file).
+
+Three `virsh` commands take, list and go back to a snapshot:
+
+```text
+virsh snapshot-create-as vm1 before-upgrade "before the kernel update"
+virsh snapshot-list vm1
+virsh snapshot-revert vm1 before-upgrade
+```
+
+- `snapshot-create-as` takes a snapshot of the domain `vm1`. The next argument is the snapshot's name, `before-upgrade`, and the quoted text is a description for people to read.
+- `snapshot-list vm1` lists the domain's snapshots.
+- `snapshot-revert vm1 before-upgrade` puts the domain back to that snapshot.
+
+Keep three warnings in mind:
+
+1. A disk-only snapshot of a running guest is "likely to be only crash-consistent": the disk looks as if the power cord were suddenly pulled.
+2. Reverting a snapshot (`snapshot-revert`) is destructive: everything written or changed since the snapshot is lost.
+3. A snapshot is not a backup. An internal snapshot lives inside the very same disk file it is meant to protect.
+
+## A virtual machine against a container
+
+Both technologies isolate workloads, and both start from an image. Everything else flows from one difference: the kernel.
+
+| | Virtual machine | Container |
+|---|---|---|
+| Kernel | its own, booted inside the guest | the host's, shared with every container |
+| Boot | firmware, boot loader, kernel, initial RAM file system (`initramfs`), init | no boot: the container's first process starts on the running kernel |
+| Hardware | virtual processors, memory, disks and network cards from QEMU | none of its own; namespaces limit what its processes see |
+| Seen from the host | one QEMU process, with its threads as virtual processors | the container's own processes |
+| Other operating systems | yes, any system the virtual hardware can boot | only programs built for the host's kernel |
+
+You can see that shared kernel on any PYITE lab node. Even though the node runs Debian 13 user space, `uname -r` (which prints the running kernel's release) shows the PYITE VM's Ubuntu kernel, `6.8.0-151-generic` when this was written. A real VM would report its own kernel. `systemd-reading-boot` walks through the full boot process a VM goes through and a container skips. LPIC-1 objective 102.6, "Linux as a virtualization guest", asks you to understand "the general concept of virtual machines and containers".
+
+## Why the labs can't run a virtual machine
+
+**The plain idea.** Running a virtual machine inside another virtual machine is called **nested virtualization**. The Linux KVM documentation names three layers:
+
+- **L0**: the physical bare-metal host.
+- **L1**: a virtual machine that can itself act as a "guest hypervisor" and run KVM.
+- **L2**: the "nested guest" running inside L1.
+
+For a PYITE lab node to start a KVM guest, the PYITE VM would have to be an L1 guest hypervisor. It isn't.
+
+**What a lab node shows.** On macOS, PYITE runs its VM with Lima using Apple's `Virtualization.framework` (Lima's `vz` type) on a 64-bit Arm processor. This output was captured on a throwaway lab node (hostname `srv1`), as root:
+
+```console
+root@srv1:~# uname -m
+aarch64
+root@srv1:~# ls -l /dev/kvm
+ls: cannot access '/dev/kvm': No such file or directory
+root@srv1:~# grep -c -E 'vmx|svm' /proc/cpuinfo
+0
+root@srv1:~# ls /sys/module/kvm/parameters
+halt_poll_ns
+halt_poll_ns_grow
+halt_poll_ns_grow_start
+halt_poll_ns_shrink
+root@srv1:~# systemd-detect-virt
+docker
+root@srv1:~# systemd-detect-virt --vm
+apple
+```
+
+| Command | Result | What it means |
+|---|---|---|
+| `uname -m` (the machine's hardware type) | `aarch64` | a 64-bit Arm processor |
+| `ls -l /dev/kvm` | no such file | QEMU has no KVM device to open |
+| `grep -c -E 'vmx\|svm' /proc/cpuinfo` | `0` | says nothing here: `vmx` and `svm` are x86 flags, and this is an Arm processor |
+| `ls /sys/module/kvm/parameters` | four settings | the `kvm` module is in the kernel (the VM's kernel is built with `CONFIG_KVM=y`), but it has no hardware support to use; the setting names themselves don't matter here |
+| `systemd-detect-virt` | `docker` | it names the innermost layer it finds: the node is a container |
+| `systemd-detect-virt --vm` | `apple` | `--vm` asks only about virtual machines: underneath is Apple's virtualization framework |
+
+**Why `/dev/kvm` is missing.** The PYITE VM's kernel log, from its last boot, explains it in two lines. (It was read on the PYITE VM itself, since the nodes share its kernel.)
+
+```text
+lima-pyite kernel: CPU: All CPU(s) started at EL1
+lima-pyite kernel: kvm [1]: HYP mode not available
+```
+
+Each line starts with the VM's hostname (`lima-pyite`) and `kernel:`, meaning the kernel wrote it. The first says every processor started at `EL1`. The second is KVM reporting that hypervisor mode, `EL2`, isn't there.
+
+Because the VM's kernel booted at exception level `EL1` rather than `EL2` (which the kernel calls hypervisor mode), KVM's Arm start-up code finds no hypervisor mode and exits with "no such device" (`-ENODEV`). `/dev/kvm` is never created. Because every lab node shares that same kernel, none of them has `/dev/kvm` either.
+
+**Could nesting be turned on?** Lima does have a `nestedVirtualization` option, which is off by default. Its documentation notes that with `vz`, nesting requires Apple M3 or later hardware on macOS 15 or later, and the guest's QEMU needs `-cpu host`. PYITE's VM definition (`vm/pyite.yaml`) leaves it off because PYITE also runs on older chips. That is why the hands-on labs use containers and this lesson shows the KVM and `libvirt` commands instead of having you run them.
+
+```show
+title: Four layers, and where KVM stops
+text: Step down from the Mac to a lab node and see where the virtualization extensions stop being handed on.
+simplifies: The layers as PYITE runs them on macOS with Lima's vz type; other hosts run the VM differently, and a VM with nesting turned on would pass EL2 down.
+stage:
+  nodes:
+    mac: {at: [60, 60], icon: "💻", label: "L0: macOS host"}
+    vm: {at: [380, 60], icon: "🐧", label: "L1: PYITE VM kernel"}
+    node: {at: [380, 260], kind: server, label: lab node srv1}
+    l2: {at: [720, 260], icon: "🖥", label: "L2: a guest"}
+  links: [mac-vm, vm-node, node-l2]
+simulate:
+  - caption: macOS owns the processor's hypervisor level and runs the PYITE VM through Apple's Virtualization.framework. The VM is an L1 guest.
+    send: [{from: mac, to: vm, label: runs the VM, color: "#1c7ed6"}]
+    ports: {vm:mac: {text: nesting off, tone: muted}}
+  - caption: The VM's kernel starts at EL1, not EL2. KVM finds no hypervisor mode, logs HYP mode not available, and creates no /dev/kvm.
+    ports: {vm:mac: {text: started at EL1, tone: warn}}
+  - caption: The lab node is a container on that same kernel. It sees what the kernel offers, so it has no /dev/kvm either.
+    send: [{from: vm, to: node, label: shared kernel, color: "#2b8a3e"}]
+    ports: {node:vm: {text: no /dev/kvm, tone: warn}}
+  - caption: A KVM guest started in the node would need /dev/kvm. QEMU could only fall back to TCG emulation, translating every instruction in software; the labs don't try either.
+    send: [{from: node, to: l2, label: KVM guest, color: "#c92a2a", drop: no /dev/kvm}]
+    ports: {node:l2: {text: not possible, tone: bad}}
+  - caption: The hypervisor level stops at the PYITE VM, so no lab node can run a KVM guest. That is why this lesson is a reading, with captured output, rather than a lab.
+```
+
+## The module and the certifications
+
+The **Linux Foundation Certified System Administrator (LFCS)** exam's "Operations Deployment" domain (25% of the exam) lists "Manage Virtual Machines (libvirt)" right next to "Configure container engines, create and manage containers". This reading covers the first; the Podman labs cover the second. LPIC-1 objective 102.6 tests the concepts: virtual machines and containers, deployment images and `cloud-init`. The current **Red Hat Certified System Administrator (RHCSA)** objectives for **Red Hat Enterprise Linux (RHEL)** 10 do not include virtual machines.
+
+## Check your understanding
+
+1. A colleague says "KVM is the hypervisor, so we don't need QEMU". What does each one do while a guest writes to its disk?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   KVM runs the guest's instructions on the real processor and stops it when it touches a device KVM can't handle. QEMU, in user space, models the disk controller: it receives the `KVM_EXIT_MMIO` exit, writes the block to the host's disk image file and lets KVM resume the guest. Without QEMU (or a similar user-space program), there is no virtual hardware.
+
+   </details>
+
+2. On a new server, `ls -l /dev/kvm` reports that the file doesn't exist. Name two reasons it might be missing: one for a physical x86 server and one for a guest that is itself a virtual machine.
+
+   <details class="deeper"><summary>Answer</summary>
+
+   On a physical x86 server, the processor may lack virtualization extensions or have them turned off in firmware (no `vmx` or `svm` in `/proc/cpuinfo`), or the `kvm-intel` or `kvm-amd` kernel module isn't loaded. Inside a virtual machine, the host may not pass virtualization extensions down (no nested virtualization), as in the PYITE VM, whose Arm kernel started at `EL1` and logged `HYP mode not available`.
+
+   </details>
+
+3. Why is membership of the `libvirt` group treated like root access?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   It grants a read-write connection to `qemu:///system`, which `libvirt`'s documentation says typically equals a root shell: the system daemon runs as root and can attach the host's disks and devices to guests.
+
+   </details>
+
+4. A guest on the `default` network runs a web server. You can reach it from the host, but not from your laptop on the same LAN. Why, and what would you change?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   The `default` network uses NAT, which prohibits inbound connections from other networks while letting the host and guests reach each other freely. Attach the guest to a host bridge that holds the host's physical network card instead (in `virt-install`, `--network bridge=...` with the bridge's name).
+
+   </details>
+
+5. You take a disk-only snapshot of a running database guest, upgrade it, and the upgrade fails. What do you lose when you revert the snapshot, and why might the database still need repair afterwards?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   You lose everything written since the snapshot. A disk-only snapshot of a running guest is only crash-consistent, like a sudden power cut, so the database may need to recover its journal on boot. A full system snapshot (disk plus memory) resumes the guest right where it was.
+
+   </details>
+
+## Where you'll see this
+
+- `containers-primer`: a container as a process with namespaces and control groups, images and layers, and how a virtual machine's own kernel differs.
+- `containers-podman`: the hands-on series on running containers with Podman, the "container engines" half of the LFCS objective:
+  - `containers-podman-run`: starting, listing, inspecting and stopping containers with `podman run`, `ps`, `logs`, `exec` and `stop`.
+  - `containers-podman-images`: pulling images from a registry and building from a Containerfile.
+- `systemd-reading-boot`: the boot sequence from firmware to a login prompt, which every virtual machine goes through and a container skips.
+
+## Reference
+
+- [Linux kernel documentation, "The Definitive KVM API Documentation"](https://docs.kernel.org/virt/kvm/api.html): `/dev/kvm`, system, VM and vcpu ioctls, `KVM_CREATE_VM`, `KVM_CREATE_VCPU`, `KVM_SET_USER_MEMORY_REGION` with `userspace_addr`, `KVM_RUN`, `KVM_EXIT_MMIO`
+- [Linux kernel documentation, "Running nested guests with KVM"](https://docs.kernel.org/virt/kvm/x86/running-nested-guests.html): the L0, L1 and L2 terms
+- [Linux kernel documentation, "Booting AArch64 Linux"](https://docs.kernel.org/arch/arm64/booting.html): exception levels, entry at EL2 recommended for the virtualisation extensions, or EL1
+- [Linux kernel documentation, "x86 Feature Flags"](https://docs.kernel.org/arch/x86/cpuinfo.html): `/proc/cpuinfo` shows features the kernel has enabled and supports
+- [Linux kernel source, arch/x86/include/asm/cpufeatures.h](https://github.com/torvalds/linux/blob/master/arch/x86/include/asm/cpufeatures.h): `vmx` "Hardware virtualization", `svm` "Secure Virtual Machine"
+- [Linux kernel source, arch/arm64/kvm/arm.c](https://github.com/torvalds/linux/blob/master/arch/arm64/kvm/arm.c) and [arch/arm64/kernel/smp.c](https://github.com/torvalds/linux/blob/master/arch/arm64/kernel/smp.c): "HYP mode not available" returning `-ENODEV`, "All CPU(s) started at EL1"
+- [KVM project main page](https://linux-kvm.org/page/Main_Page): `kvm.ko`, `kvm-intel.ko`, `kvm-amd.ko`, private virtualized hardware per virtual machine
+- [QEMU documentation, "Introduction" to system emulation](https://www.qemu.org/docs/master/system/introduction.html): the virtual model of a machine, the accelerators table (KVM, HVF, TCG and others), TCG purely emulated
+- [libvirt, Connection URIs](https://libvirt.org/uri.html): `qemu:///system`, `qemu:///session`, the default URI order (`LIBVIRT_DEFAULT_URI`, `uri_default`, probing)
+- [libvirt, QEMU/KVM/HVF hypervisor driver](https://libvirt.org/drvqemu.html): the remote URI forms, system against session privileges, QEMU's user and group in `qemu.conf`
+- [libvirt, Daemons](https://libvirt.org/daemons.html): `libvirtd` against modular daemons (`virtqemud`, `virtnetworkd` system-only, `virtstoraged`), system mode equal to a root shell
+- [libvirt, Domain XML format](https://libvirt.org/formatdomain.html): the `domain` element, its `type`, inactive machines without an id
+- [libvirt, Network XML format](https://libvirt.org/formatnetwork.html): `<forward>` defaulting to `nat`, NAT's translation, inbound connections prohibited
+- [libvirt source, the default network definition](https://gitlab.com/libvirt/libvirt/-/blob/master/src/network/default.xml.in): `virbr0`, `192.168.122.1`, the DHCP range
+- [libvirt, Storage Management](https://libvirt.org/storage.html): pools and volumes, the `dir` pool, `pool-destroy` only stopping a pool
+- [libvirt, Snapshot XML format](https://libvirt.org/formatsnapshot.html): disk, memory and full system snapshots, internal and external, crash-consistent
+- [virsh(1)](https://libvirt.org/manpages/virsh.html): `list` and its states, `start`, `shutdown`, `destroy`, `reboot`, `suspend`, `autostart`, `dominfo`, `console` and `^]`, `define`, `create`, `undefine`, `dumpxml`, `edit`, `pool-list`, `vol-list`, `vol-create-as`, `net-list`, `net-dhcp-leases`, `domifaddr`, `snapshot-create-as`, `snapshot-list`, `snapshot-revert`
+- [virt-install(1)](https://github.com/virt-manager/virt-manager/blob/main/man/virt-install.rst): `--connect`, `--osinfo` and its 2022 requirement, `--disk` with `size` and `backing_store`, `--cdrom`, `--import`, `--network`, `--graphics none`, `--noautoconsole`, `--cloud-init`, the examples
+- [Debian Wiki, KVM](https://wiki.debian.org/KVM): `qemu-system libvirt-daemon-system`, the `libvirt` group, the session default for normal users, `LIBVIRT_DEFAULT_URI`, the default network not started automatically and system-only, the virt-install example
+- [Debian cloud images](https://cloud.debian.org/images/cloud/): `debian-13-genericcloud-amd64.qcow2`
+- [libosinfo database, Debian 13](https://gitlab.com/libosinfo/osinfo-db/-/blob/main/data/os/debian.org/debian-13.xml.in): the short id `debian13`
+- [Lima, default.yaml template](https://github.com/lima-vm/lima/blob/master/templates/default.yaml): `nestedVirtualization` (default off, `vz` on Apple M3 or later with macOS 15 or later, `-cpu host`), `vmType` defaulting to `vz`
+- [systemd-detect-virt(1)](https://www.freedesktop.org/software/systemd/man/latest/systemd-detect-virt.html): `docker`, `apple` (Apple virtualization framework), `--vm`, innermost detection
+- [Linux Foundation, LFCS](https://training.linuxfoundation.org/certification/linux-foundation-certified-sysadmin-lfcs/): "Operations Deployment" 25 %, "Manage Virtual Machines (libvirt)"
+- [LPI, LPIC-1 exam 101 objectives, version 5.0](https://www.lpi.org/our-certifications/exam-101-objectives/): objective 102.6 "Linux as a virtualization guest"
+- [Red Hat, EX200 RHCSA exam objectives](https://www.redhat.com/en/services/training/ex200-red-hat-certified-system-administrator-rhcsa-exam): based on RHEL 10, no virtual machine objectives
+- PYITE `vm/pyite.yaml`: `vmType: vz`, no `nestedVirtualization`
+- Measured 2026-12-15 on a throwaway lab node (image `pyite/linux:lc-test`, Debian 13) in the PYITE VM (Lima 2.3.0, `vz`, aarch64, kernel 6.8.0-151-generic): no `/dev/kvm`, `vmx|svm` count 0, `/sys/module/kvm/parameters`, `systemd-detect-virt` `docker` and `--vm` `apple`, `CONFIG_KVM=y`; the VM's kernel log `CPU: All CPU(s) started at EL1` and `kvm [1]: HYP mode not available`

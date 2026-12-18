@@ -1,0 +1,4 @@
+set / network-instance blue type ip-vrf
+set / network-instance blue admin-state enable
+set / network-instance blue description "Blue tenant"
+set / network-instance blue interface ethernet-1/2.0

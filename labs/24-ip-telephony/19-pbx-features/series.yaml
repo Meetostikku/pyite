@@ -1,0 +1,56 @@
+title: "PBX features: voicemail, ring groups and queues"
+level: intermediate
+tags: [voip, sip, asterisk, pjsua, voicemail, app-voicemail, mwi, message-summary, notify, subscribe, ring-group, hunt-group, cancel, 487, call-queue, app-queue, music-on-hold, acd]
+summary: Three phones and an Asterisk PBX. Send an unanswered call to voicemail and watch the message-waiting light come on, make one number ring two phones at once and in turn, then put callers in a queue with music until an agent is free.
+
+ipam:
+  - prefix: 10.0.10.0/24
+    use: lan
+    description: servers (the PBX)
+    hosts:
+      - {ip: 10.0.10.1, node: r1, iface: eth1}
+      - {ip: 10.0.10.10, node: pbx, iface: eth1}
+  - prefix: 10.0.1.0/24
+    use: lan
+    description: alice's LAN
+    hosts:
+      - {ip: 10.0.1.1, node: r1, iface: eth2}
+      - {ip: 10.0.1.11, node: alice, iface: eth1}
+  - prefix: 10.0.2.0/24
+    use: lan
+    description: bob's LAN
+    hosts:
+      - {ip: 10.0.2.1, node: r1, iface: eth3}
+      - {ip: 10.0.2.12, node: bob, iface: eth1}
+  - prefix: 10.0.3.0/24
+    use: lan
+    description: carol's LAN
+    hosts:
+      - {ip: 10.0.3.1, node: r1, iface: eth4}
+      - {ip: 10.0.3.13, node: carol, iface: eth1}
+
+tests:
+  - name: "Who is registered?"
+    node: pbx
+    cmd: asterisk -rx "pjsip show contacts"
+    description: The PBX's registered phones, one Contact per number.
+  - name: "The calls in progress"
+    node: pbx
+    cmd: asterisk -rx "core show channels"
+    description: Every call leg the PBX holds right now, with its state (Ring, Ringing, Up) and the application it runs.
+  - name: "bob answers"
+    node: bob
+    cmd: phone cli "call answer 200"
+    description: bob picks up the call that is ringing on his phone.
+  - name: "carol answers"
+    node: carol
+    cmd: phone cli "call answer 200"
+    description: carol picks up the call that is ringing on her phone.
+  - name: "alice hangs up"
+    node: alice
+    cmd: phone hangup
+    description: alice ends every call she has.
+  - name: "The PBX's log"
+    node: pbx
+    cmd: tail -n 15 /var/log/asterisk/messages
+    description: The last lines of Asterisk's log, one per dial-plan step.

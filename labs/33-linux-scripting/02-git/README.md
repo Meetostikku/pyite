@@ -1,0 +1,813 @@
+# Keeping scripts in Git
+
+## Before you start
+
+- `basics-linux-scripting`: a first script file, run as `./name`.
+- `shell-text-streams`: `>` into a file and reading a command's output.
+
+## Scenario
+
+The admin of `srv1` keeps a handful of small scripts in `/root/adminscripts`. They work, mostly. But nobody can say what changed last week or who changed it, and the only copy lives on the server. In this lab you put the folder under Git, record and compare changes, and try a new script on a branch. Then you share the repository with your workstation `ws1` over the Secure Shell (SSH), and push a fix back from there.
+
+| Node | Platform | Role | Addresses |
+|---|---|---|---|
+| `srv1` | Linux (Debian 13, systemd) | the office server; holds the scripts and the shared repository | `eth1` `192.168.1.10/24` |
+| `ws1` | Linux (Debian 13, systemd) | the admin's workstation on the same local area network (LAN) | `eth1` `192.168.1.20/24` |
+
+Open a terminal on `srv1` from the topology; you are `root`. Part 4 uses `ws1` too. The image's Git is version 2.47.3 (`git --version`), and every output below comes from it.
+
+**What's real here.** Everything you run is the real thing: Git 2.47.3, OpenSSH, and a real clone and push between two machines. `srv1` and `ws1` are containers on the lab's virtual machine (VM), joined by one lab link; to Git and SSH they are two separate computers. PYITE runs without internet access, so the remote repository in Part 4 is local too: a bare repository on `srv1` at `192.168.1.10`, reached across the lab LAN. Nothing goes to an Internet hosting service; Pro Git §4.4 sets up a shared repository on your own server the same way.
+
+One step is done for you. At start-up, `ws1` made its own key pair, and the lab copied the public half into the account `git` on `srv1`. On a real network you would do that yourself; module 32-linux-security shows how. `srv1` also makes new SSH host keys every time the lab starts, so the fingerprint you see in Part 4 will differ from the one printed here.
+
+## Concepts for this lab
+
+### What Git keeps, and where
+
+Picture saving a copy of a folder every time you finish a change, with a note saying who changed it and why. Git does that for you, without wasting space. It is a version control system: it records the state of a folder at moments you choose. You can then see what changed, when, by whom and why, and go back.
+
+Each recorded state is a **commit**. Git records a **snapshot** of every file each time, not a list of edits. A file that didn't change is not stored again: the new snapshot points at the copy Git already has (Pro Git §1.3).
+
+A Git folder has three places, and most of Git's commands move content between them:
+
+| Place | What it is | On disk |
+|---|---|---|
+| **working tree** | the files you see and edit | `/root/adminscripts/*` |
+| **staging area** (the **index**) | the next commit, as you are assembling it | `.git/index` |
+| **repository** | every commit ever made, and the branches that point at them | `.git/objects`, `.git/refs` |
+
+Think of the staging area as a box you pack before posting it. `git add` copies a file's current content into the box (the index). `git commit` seals the whole box into one commit. Committing in two steps lets you choose exactly which changes go together.
+
+A file goes through four states on the way:
+
+| State | Means |
+|---|---|
+| **untracked** | Git sees the file but has never stored it; every file starts here until you first add it |
+| **modified** | changed in the working tree since it was last staged or committed |
+| **staged** | that change copied into the index, ready for the next commit |
+| **committed** | stored in the repository |
+
+### Git's three kinds of object
+
+Git stores everything in `.git/objects`. Each thing it stores is an **object**, and each object is named by a **hash** of its own content. A hash works like a fingerprint: Git computes it from the content, and different content gives a different name. By default Git uses a 40-digit hexadecimal Secure Hash Algorithm 1 (SHA-1) checksum (Pro Git §1.3, §10.2).
+
+There are three kinds of object:
+
+- a **blob** holds one file's content, and nothing else: no name, no permissions;
+- a **tree** is one directory: a list of names, each with its mode and the blob or tree it points at;
+- a **commit** points at one tree (the snapshot), at its **parent** commit (the one before it), and carries the author, the time and the message.
+
+Because the name is a hash of the content, the same content always gets the same name, on any machine. A **branch** is just a file holding one commit's name. `HEAD` says which branch you are on (Pro Git §3.1).
+
+## Part 1 — A repository and its first commit
+
+### The idea
+
+A folder of scripts with no history is a folder you are afraid to change. Making it a repository costs one command. From then on, every change you commit can be read back and undone. The first commit is also where you decide what does **not** belong in the history, such as output files the scripts write.
+
+### See it
+
+Go to the folder, list it, and read the log file in it:
+
+```bash on:srv1
+cd /root/adminscripts
+ls -l
+cat disk-report.log
+```
+
+```text
+total 12
+-rwxr-xr-x 1 root root 138 Dec 15 17:07 backup-home
+-rwxr-xr-x 1 root root 249 Dec 15 17:07 disk-report
+-rw-r--r-- 1 root root  70 Dec 15 17:07 disk-report.log
+no file system is 90% full or more
+no file system is 90% full or more
+```
+
+There are two scripts (the `x` in `-rwxr-xr-x` marks them executable), and a log that `disk-report` wrote each time it ran. It ran twice, so the log has two lines.
+
+Now make the folder a repository and ask Git what it sees:
+
+```bash on:srv1
+git init -b main
+git status
+```
+
+| Command | What it does |
+|---|---|
+| `git init` | makes the current folder a repository, by creating the hidden `.git` folder |
+| `-b main` | names the first branch `main`. Without it, this Git version still calls it `master` and prints a hint that the default is "subject to change". |
+| `git status` | says which branch you are on and the state of each file |
+
+```text
+Initialized empty Git repository in /root/adminscripts/.git/
+On branch main
+
+No commits yet
+
+Untracked files:
+  (use "git add <file>..." to include in what will be committed)
+	backup-home
+	disk-report
+	disk-report.log
+
+nothing added to commit but untracked files present (use "git add" to track)
+```
+
+`git init` made only the hidden `.git` folder; your files are untouched. `git status` reads top to bottom: you are on branch `main`, there are no commits yet, and all three files are **untracked**, so Git doesn't store any of them yet.
+
+Git also refuses to commit until it knows who you are. On `srv1` a commit without an identity stops with `Author identity unknown` and `fatal: unable to auto-detect email address (got 'root@srv1.(none)')`.
+
+**Task 1.** Make `/root/adminscripts` a repository on branch `main` (the commands above), then tell Git your name and email. Use your own name if you like:
+
+```bash on:srv1
+git config --global user.name "Office Admin"
+git config --global user.email admin@example.net
+git config --global --list
+```
+
+| Part | Means |
+|---|---|
+| `git config` | reads or sets one Git setting |
+| `--global` | for this user: writes to `~/.gitconfig`, so every repository of this user gets it |
+| `user.name "Office Admin"` | the name recorded in each commit you make |
+| `user.email admin@example.net` | the email recorded with it |
+| `--list` | prints every setting in that file |
+
+```text
+user.name=Office Admin
+user.email=admin@example.net
+```
+
+Both settings are stored, one `name=value` per line.
+
+**Predict.** If you ran `git add .` now, would `disk-report.log` go into the first commit? Do you want it there?
+
+```show
+title: "git add fills the staging area, git commit records it"
+text: "Step through the first commit of /root/adminscripts, and watch what git status --short would say at each step. The arrows show content moving from one place to the next; the short line below the working tree shows where disk-report.log lives."
+simplifies: "Only three files are drawn; the index really holds each file's blob name, mode and timestamps, and commit also writes the tree and moves the branch."
+stage:
+  nodes:
+    wt: {at: [60, 120], icon: "📂", label: "working tree"}
+    index: {at: [280, 120], icon: "📋", label: "staging area (index)"}
+    repo: {at: [500, 120], icon: "🗄", label: "repository (.git)"}
+    log: {at: [60, 240], icon: "📄", label: "disk-report.log"}
+  links:
+    - wt-index
+    - index-repo
+    - wt-log
+tables:
+  "git status --short":
+    columns: [file, status, meaning]
+    rows:
+      - [backup-home, "??", untracked]
+      - [disk-report, "??", untracked]
+      - [disk-report.log, "??", untracked]
+simulate:
+  - caption: "After git init every file is untracked: Git sees it but has never stored it. git status --short marks that with ??."
+  - caption: "A .gitignore holding the pattern *.log tells Git to leave disk-report.log out: it disappears from git status, and git add . skips it. The .gitignore file itself is new, so it shows as untracked."
+    ports: {wt:log: {text: "ignored", tone: warn}}
+    tables: {"git status --short": {set: [[".gitignore", "??", untracked], [disk-report.log, "", "ignored: not listed"]]}}
+  - caption: "git add . copies the current content of every file that isn't ignored into the index. Status A means added: staged, not yet committed."
+    send: [{from: wt, to: index, label: "git add .", color: "#1c7ed6"}]
+    tables: {"git status --short": {set: [[".gitignore", "A", staged], [backup-home, "A", staged], [disk-report, "A", staged]]}}
+  - caption: "git commit stores what is in the index as one commit, the first on main. Working tree, index and last commit now agree, so git status has nothing to list. You end with three files in history and the log left out."
+    send: [{from: index, to: repo, label: "git commit", color: "#2b8a3e"}]
+    tables: {"git status --short": {set: [[".gitignore", "", committed], [backup-home, "", committed], [disk-report, "", committed]]}}
+    ports: {repo:index: {text: "main", tone: ok}}
+```
+
+**Task 2.** Make the first commit: the two scripts and a `.gitignore` that leaves every `.log` file out.
+
+```bash on:srv1
+printf '*.log\n' > .gitignore
+git status
+git add .
+git status
+git commit -m "Add the admin scripts"
+git log
+```
+
+| Command | What it does |
+|---|---|
+| `printf '*.log\n' > .gitignore` | writes a one-line file holding the pattern `*.log`: any name that ends in `.log` (gitignore(5)) |
+| `git status` | shows the files again, now without the log |
+| `git add .` | stages everything in `.`, the current folder, except ignored files |
+| `git status` | shows what is staged |
+| `git commit -m "Add the admin scripts"` | makes the commit; `-m` gives the message on the command line, so no editor opens |
+| `git log` | lists the commits, newest first |
+
+### What happened
+
+Once `.gitignore` held `*.log`, the second `git status` listed `.gitignore`, `backup-home` and `disk-report`, and no longer showed the log. `git add .` staged those three (`Changes to be committed: new file: ...`), and the commit printed what it stored:
+
+```text
+[main (root-commit) 0546db8] Add the admin scripts
+ 3 files changed, 10 insertions(+)
+ create mode 100644 .gitignore
+ create mode 100755 backup-home
+ create mode 100755 disk-report
+```
+
+| Piece | Means |
+|---|---|
+| `main` | the branch the commit went on |
+| `root-commit` | the commit has no parent: it is the first |
+| `0546db8` | the start of the commit's name (its hash) |
+| `3 files changed, 10 insertions(+)` | Git counts lines: the three new files hold 10 lines between them (1 in `.gitignore`, 3 in `backup-home`, 6 in `disk-report`) |
+| `create mode 100644` / `100755` | a new file, and its mode. `100755` is Git's record that the scripts are executable; Git stores that one permission bit and no owner. |
+
+`git log` shows the commit's full name, author and date:
+
+```text
+commit 0546db8ef741a1a9b1bad17d3e52cf39cd20f313
+Author: Office Admin <admin@example.net>
+Date:   Tue Dec 15 17:07:43 2026 +0000
+
+    Add the admin scripts
+```
+
+The first line is the full 40-digit name; the author is the identity from Task 1; the message is indented below. Your commit name will differ, because it hashes your time too.
+
+`git check-ignore -v disk-report.log` names the rule that hid the log: `.gitignore:1:*.log`, that is file, line number and pattern. The `.gitignore` is itself committed, so everyone who clones the repository ignores the same files (gitignore(5)).
+
+```quiz
+question: "You edit disk-report and run git commit without git add. What goes into the commit?"
+choices:
+  - text: "Nothing new: git commit records the index, and the edit is only in the working tree"
+    correct: true
+    why: "git commit turns the staging area into a commit; a change you haven't staged isn't in it. (git commit -a stages tracked files for you first.)"
+  - text: "The edit, because Git watches the folder"
+    why: "Git only looks when you run it, and commit takes what was staged."
+  - text: "Every file in the folder, including disk-report.log"
+    why: "Ignored files are never added unless you force it, and commit never adds files by itself."
+```
+
+## Part 2 — What changed: status, diff and the objects
+
+### The idea
+
+The team wants `disk-report` to warn earlier, at 80% full. Before you commit a change, you want to see it exactly. A file can now differ between three places, so there are three different questions:
+
+- What have I changed but not staged?
+- What have I staged?
+- What differs from the last commit?
+
+### How git diff compares
+
+`git diff` answers each question with a different form:
+
+| Command | Compares | Answers |
+|---|---|---|
+| `git diff` | working tree against the index | what `git add` would still pick up |
+| `git diff --staged` | the index against the last commit (`HEAD`) | what `git commit` would record |
+| `git diff HEAD` | working tree against the last commit | everything since the last commit |
+
+(`--cached` is the same as `--staged`; git-diff(1).) `git status --short` puts two of these answers side by side in two columns: the left one for the index, the right one for the working tree.
+
+### Inside the first commit
+
+First look inside the commit you made. `git cat-file -p` prints an object:
+
+```bash on:srv1
+git cat-file -p HEAD
+git cat-file -p 'HEAD^{tree}'
+printf '*.log\n' | git hash-object --stdin
+```
+
+| Command | What it does |
+|---|---|
+| `git cat-file -p HEAD` | prints the commit that `HEAD` names; `-p` prints it in readable form |
+| `git cat-file -p 'HEAD^{tree}'` | `^{tree}` means "the tree of this commit" (gitrevisions(7)); the quotes keep the shell from touching the special characters |
+| `printf '*.log\n' \| git hash-object --stdin` | computes the name Git would give the text `*.log` and a newline; `--stdin` reads the content from the pipe |
+
+```text
+tree 1abafdede0b62ef3772d22a391f75b7828fb1f84
+author Office Admin <admin@example.net> 1797354463 +0000
+committer Office Admin <admin@example.net> 1797354463 +0000
+
+Add the admin scripts
+100644 blob 397b4a7624e35fa60563a9c03b1213d93f7b6546	.gitignore
+100755 blob 6d3791f06f8427527172d4889ae7b359653d357d	backup-home
+100755 blob 9f56f92e863a340e940fa2a4fea762dda87bcce0	disk-report
+```
+
+```text
+397b4a7624e35fa60563a9c03b1213d93f7b6546
+```
+
+The first five lines are the commit:
+
+- `tree 1abafde…` is the snapshot it points at. There is no `parent` line, because this is the first commit.
+- `author` and `committer` are who wrote the change and who committed it, here the same. `1797354463` is the time in seconds since 1 January 1970 (git-commit(1), "Date formats"), which is Tue Dec 15 17:07:43 2026, the date `git log` showed. `+0000` is the time zone.
+- After a blank line comes the message.
+
+The next three lines are the tree. Each has a mode (`100644` a file, `100755` an executable file), the object type (`blob`), the blob's name, and the file name.
+
+So the commit names a tree, and the tree names three blobs. `git hash-object` hashed the text `*.log` the way Git does and got the very name of the `.gitignore` blob: a blob's name comes from its content alone. Your tree and blob names match these if your files do; only the commit name, which includes a time, differs.
+
+**Predict.** You change `limit=90` to `limit=80` and stage it, then edit the comment line. What will `git diff` show, and what `git diff --staged`?
+
+**Task 3.** Change the limit and stage it. Then fix the comment, which says "fuller than" though the script tests `>=`. Compare the three places before you commit both changes together:
+
+```bash on:srv1
+sed -i 's/^limit=90$/limit=80/' disk-report
+git add disk-report
+sed -i 's/^# disk-report: list file systems that are fuller than the limit$/# disk-report: list file systems that are at least limit percent full/' disk-report
+git status --short
+git diff
+git diff --staged
+git diff HEAD --stat
+git add disk-report
+git commit -m "disk-report: warn at 80% full"
+git log --oneline
+```
+
+| Command | What it does |
+|---|---|
+| `sed -i 's/^limit=90$/limit=80/' disk-report` | edits the file in place (`-i`). `s/old/new/` replaces the text between the first two slashes with the text after them; `^` and `$` mean the start and end of the line, so only a line that is exactly `limit=90` changes. |
+| `git add disk-report` | stages the new limit |
+| the second `sed -i 's/…/…/'` | replaces the whole comment line the same way |
+| `git status --short` | one line per changed file, with the two status columns |
+| `git diff` | working tree against the index |
+| `git diff --staged` | the index against the last commit |
+| `git diff HEAD --stat` | working tree against the last commit; `--stat` prints only a count of changed lines per file |
+| `git add disk-report`, `git commit -m …` | stages the comment too, and commits both |
+| `git log --oneline` | one line per commit: the short name and the message |
+
+```show
+title: "Three places, three diffs"
+text: "Step through Task 3: one change staged, a second only in the working tree, and what each git diff compares. The label on each line says what git diff would show between those two places."
+simplifies: "Each place is drawn as one box holding disk-report; git diff really compares every tracked file, line by line."
+stage:
+  nodes:
+    wt: {at: [60, 120], icon: "📂", label: "working tree"}
+    index: {at: [280, 120], icon: "📋", label: "index"}
+    head: {at: [500, 120], icon: "🗄", label: "HEAD (last commit)"}
+  links:
+    - wt-index
+    - index-head
+tables:
+  "disk-report in each place":
+    columns: [place, limit, comment says]
+    rows:
+      - [working tree, "90", fuller than]
+      - [index, "90", fuller than]
+      - [HEAD, "90", fuller than]
+simulate:
+  - caption: "sed changes limit=90 to limit=80 in the working tree only. git status --short shows ' M': nothing staged (left column blank), modified in the working tree (right column M)."
+    tables: {"disk-report in each place": {set: [[working tree, "80", fuller than]]}}
+    ports: {wt:index: {text: "git diff: limit", tone: warn}}
+  - caption: "git add copies the file into the index. Now git diff (working tree against index) is empty, and git diff --staged (index against HEAD) shows the limit."
+    send: [{from: wt, to: index, label: "git add", color: "#1c7ed6"}]
+    tables: {"disk-report in each place": {set: [[index, "80", fuller than]]}}
+    ports: {wt:index: null, index:head: {text: "--staged: limit", tone: warn}}
+  - caption: "The comment is fixed in the working tree only. Status is MM: one change staged, another not. git diff shows only the comment; git diff HEAD shows both."
+    tables: {"disk-report in each place": {set: [[working tree, "80", at least]]}}
+    ports: {wt:index: {text: "git diff: comment", tone: warn}}
+  - caption: "git add stages the comment too, and git commit records both in one commit. All three places agree again, and main has its second commit: two lines changed in disk-report."
+    send: [{from: wt, to: index, label: "git add", color: "#1c7ed6"}, {from: index, to: head, label: "git commit", color: "#2b8a3e", at: 0.5}]
+    tables: {"disk-report in each place": {set: [[index, "80", at least], [HEAD, "80", at least]]}}
+    ports: {wt:index: null, index:head: null}
+```
+
+### What happened
+
+`git status --short` said `MM disk-report`: modified in the index and again in the working tree. `git diff` showed only the comment, with the index's version as the old side. These are the first lines of it:
+
+```text
+diff --git a/disk-report b/disk-report
+index e18c599..d850f27 100755
+--- a/disk-report
++++ b/disk-report
+@@ -1,5 +1,5 @@
+ #!/bin/sh
+-# disk-report: list file systems that are fuller than the limit
++# disk-report: list file systems that are at least limit percent full
+ limit=80
+```
+
+| Line | Means |
+|---|---|
+| `diff --git a/disk-report b/disk-report` | the file compared; `a/` is the old side, `b/` the new |
+| `index e18c599..d850f27 100755` | the names of the two blobs compared, and the file's mode |
+| `--- a/…`, `+++ b/…` | which side is marked `-` and which `+` |
+| `@@ -1,5 +1,5 @@` | this piece starts at line 1 and covers 5 lines, in the old and in the new version |
+| a line starting with a space | unchanged, shown for context |
+| `-` / `+` | a line taken out / a line put in. A changed line shows as one of each. |
+
+`git diff --staged` showed only the limit (`-limit=90`, `+limit=80`), against the committed blob `9f56f92`. `git diff HEAD --stat` counted both: `2 insertions(+), 2 deletions(-)`, one changed line each for the limit and the comment. The blob `e18c599` in the `index` line is the one Git made when you staged the limit.
+
+`git log --oneline` now shows two commits, newest first, each by its short name:
+
+```text
+79a5f16 disk-report: warn at 80% full
+0546db8 Add the admin scripts
+```
+
+`git cat-file -p HEAD` shows the new commit's `parent 0546db8ef741...` line. Its tree lists `.gitignore` and `backup-home` with the same blob names as before (`397b4a7`, `6d3791f`): only `disk-report` got a new blob, `d850f27`.
+
+```show
+title: "What the second commit is made of"
+text: "Step through the objects behind main after Task 3: two commits, two trees, and blobs the trees share. Each line means 'points at'."
+simplifies: "Names are cut to seven digits; your commit names differ (they include the time), the tree and blob names match if your files do."
+stage:
+  nodes:
+    c2: {at: [60, 40], icon: "📸", label: "commit 79a5f16"}
+    c1: {at: [60, 220], icon: "📸", label: "commit 0546db8"}
+    t2: {at: [280, 40], icon: "📁", label: "tree 5acc253"}
+    t1: {at: [280, 220], icon: "📁", label: "tree 1abafde"}
+    dr2: {at: [520, 10], icon: "📄", label: "disk-report d850f27"}
+    gi: {at: [520, 90], icon: "📄", label: ".gitignore 397b4a7"}
+    bh: {at: [520, 170], icon: "📄", label: "backup-home 6d3791f"}
+    dr1: {at: [520, 250], icon: "📄", label: "disk-report 9f56f92"}
+  links:
+    - c2-c1
+    - c2-t2
+    - c1-t1
+    - t2-dr2
+    - t2-gi
+    - t2-bh
+    - t1-gi
+    - t1-bh
+    - t1-dr1
+simulate:
+  - caption: "main names commit 79a5f16. A commit holds a tree, a parent, author, committer and message."
+  - caption: "Its parent line leads back to 0546db8, the first commit, which has no parent. Following parents is how git log walks history."
+    send: [{from: c2, to: c1, label: "parent", color: "#1c7ed6"}]
+  - caption: "Each commit names one tree: the whole folder as it was at that commit."
+    send: [{from: c2, to: t2, label: "tree", color: "#1c7ed6"}, {from: c1, to: t1, label: "tree", color: "#1c7ed6", at: 0.4}]
+  - caption: "Both trees point at the same .gitignore and backup-home blobs: unchanged content is stored once. Only disk-report has a blob per version. So the second commit added just three objects: one commit, one tree and one blob."
+    send: [{from: t2, to: gi, label: "same", color: "#2b8a3e"}, {from: t1, to: gi, label: "same", color: "#2b8a3e", at: 0.3}, {from: t2, to: dr2, label: "new", color: "#e8590c", at: 0.6}]
+```
+
+```quiz
+question: "git status --short shows MM disk-report. What will git commit record for that file?"
+choices:
+  - text: "The staged version, without the change made after git add"
+    correct: true
+    why: "The left M is the index, the right M the working tree; commit takes the index."
+  - text: "The file as it is now in the working tree"
+    why: "Only if you git add it again first."
+  - text: "Nothing, because the file has unstaged changes"
+    why: "Unstaged changes don't block a commit; they stay behind in the working tree."
+```
+
+```quiz
+question: "Two admins on different servers commit the same file with the same content. Are the blobs' names the same?"
+choices:
+  - text: "Yes: a blob's name is a hash of its content alone"
+    correct: true
+    why: "You saw it: git hash-object on the text *.log gave the .gitignore blob's name."
+  - text: "No: the name includes the server and the time"
+    why: "That is true of a commit (author and time), not of a blob."
+```
+
+## Part 3 — Trying a change on a branch
+
+### The idea
+
+You want to add a new script, but `main` is what you run, and a half-finished version shouldn't get in its way. A **branch** lets you commit on a separate line, and bring the work into `main` only when it is ready.
+
+In Git a branch costs almost nothing. It is a 41-byte file holding a commit's name, and making one copies no files (Pro Git §3.1).
+
+### How it works
+
+- `git switch -c add-uptime` makes a branch pointing at the current commit and moves `HEAD` to it.
+- A commit on that branch moves only that branch forward; `main` stays where it was.
+- `git switch main` moves `HEAD` back and rewrites the working tree to `main`'s snapshot.
+- `git merge add-uptime`, run on `main`, brings in the other branch. If `main` hasn't moved since the branch was made, Git needs no new commit. It just moves `main` forward to the branch's commit: a **fast-forward**. If both had new commits, Git would make a **merge commit** with two parents (Pro Git §3.2).
+
+**Predict.** After you switch back to `main`, will `ls` list `uptime-report`?
+
+```show
+title: "Branches are pointers that move"
+text: "Step through Task 4: a branch is made, gets a commit, and main catches up by fast-forward. Each line joins a commit to its parent; the labels by a commit say which branches point at it."
+simplifies: "Only the three commits of this repository are drawn; a merge of two branches that both moved would make a fourth commit with two parents, not shown."
+stage:
+  nodes:
+    c1: {at: [60, 120], icon: "📸", label: "0546db8"}
+    c2: {at: [260, 120], icon: "📸", label: "79a5f16"}
+    c3: {at: [460, 120], icon: "📸", label: "uptime commit"}
+  links:
+    - c1-c2
+    - c2-c3
+tables:
+  "refs":
+    columns: [name, points at]
+    rows:
+      - [main, 79a5f16]
+      - [HEAD, main]
+simulate:
+  - caption: "Before the task: main points at 79a5f16, and HEAD at main. The third commit doesn't exist yet."
+    ports: {c2:c3: {text: "main", tone: ok}}
+  - caption: "git switch -c add-uptime makes a second pointer at the same commit and moves HEAD to it. No file changes."
+    tables: {"refs": {set: [[add-uptime, 79a5f16], [HEAD, add-uptime]]}}
+    ports: {c2:c3: {text: "main, add-uptime", tone: ok}}
+  - caption: "The commit of uptime-report gets 79a5f16 as its parent. Only add-uptime, the branch HEAD is on, moves to it."
+    send: [{from: c2, to: c3, label: "commit", color: "#1c7ed6"}]
+    tables: {"refs": {set: [[add-uptime, "uptime commit"]]}}
+    ports: {c2:c3: {text: "main", tone: ok}, c3:c2: {text: "add-uptime", tone: warn}}
+  - caption: "git switch main moves HEAD back; uptime-report vanishes from the working tree, because main's snapshot doesn't have it."
+    tables: {"refs": {set: [[HEAD, main]]}}
+  - caption: "git merge add-uptime: main is an ancestor of add-uptime, so Git just moves main forward. Fast-forward: no new commit. Both branches now point at the uptime commit, and main has the new script."
+    send: [{from: c2, to: c3, label: "fast-forward", color: "#2b8a3e"}]
+    tables: {"refs": {set: [[main, "uptime commit"]]}}
+    ports: {c2:c3: null, c3:c2: {text: "main, add-uptime", tone: ok}}
+```
+
+**Task 4.** On a new branch `add-uptime`, add a script `uptime-report` and commit it. Switch back to `main`, look, then merge the branch:
+
+```bash on:srv1
+git switch -c add-uptime
+printf '#!/bin/sh\n# uptime-report: how long the server has run, and its load\nuptime\n' > uptime-report
+chmod 755 uptime-report
+git add uptime-report
+git commit -m "Add uptime-report"
+git log --oneline --decorate --all
+git switch main
+ls
+git merge add-uptime
+git log --oneline --decorate
+```
+
+| Command | What it does |
+|---|---|
+| `git switch -c add-uptime` | `-c` creates the branch `add-uptime` and switches to it |
+| `printf '…' > uptime-report` | writes a three-line script: the `#!` line, a comment, and `uptime` |
+| `chmod 755 uptime-report` | makes it executable |
+| `git add …`, `git commit -m …` | stages and commits it, on `add-uptime` |
+| `git log --oneline --decorate --all` | one line per commit; `--decorate` shows which branches point where; `--all` includes every branch, not just the current one |
+| `git switch main` | back to `main` |
+| `ls` | what the working tree holds now |
+| `git merge add-uptime` | brings `add-uptime` into `main` |
+| `git log --oneline --decorate` | `main`'s history, with its pointers |
+
+### What happened
+
+Before the switch, `--decorate` printed which pointers name which commit:
+
+```text
+c0a1163 (HEAD -> add-uptime) Add uptime-report
+79a5f16 (main) disk-report: warn at 80% full
+0546db8 Add the admin scripts
+```
+
+`HEAD -> add-uptime` means `HEAD` is on the branch `add-uptime`. It is the content of `.git/HEAD`: `ref: refs/heads/add-uptime`. The file `.git/refs/heads/add-uptime` holds just `c0a11631ba9d...`. `(main)` on the line below shows `main` still at the second commit.
+
+After `git switch main`, `ls` listed `backup-home`, `disk-report` and `disk-report.log` only. `uptime-report` was not lost: it is in a commit that `main` doesn't reach yet. The merge said so:
+
+```text
+Updating 79a5f16..c0a1163
+Fast-forward
+ uptime-report | 3 +++
+ 1 file changed, 3 insertions(+)
+ create mode 100755 uptime-report
+```
+
+`Updating 79a5f16..c0a1163` is `main` moving from its old commit to the new one. `Fast-forward` says no merge commit was needed. The last three lines count what arrived: one file of three lines, executable.
+
+Afterwards, `c0a1163 (HEAD -> main, add-uptime)` shows both branches on the same commit. A branch that is merged can be deleted with `git branch -d add-uptime`; its commits stay, because `main` reaches them.
+
+```quiz
+question: "What does git switch -c add-uptime copy?"
+choices:
+  - text: "Nothing but a commit name: it writes a new pointer and moves HEAD"
+    correct: true
+    why: "A branch is a small file holding a commit's name; the snapshot is shared."
+  - text: "Every file in the working tree, into a new folder"
+    why: "Git has one working tree here; switching rewrites it, it doesn't copy it."
+  - text: "The whole history, so the branch can't damage main"
+    why: "Both branches share the same commits; main is safe because commits on add-uptime don't move main."
+```
+
+## Part 4 — Sharing the repository over SSH
+
+### The idea
+
+The history still lives only on `srv1`. You want to edit the scripts on your workstation and send the changes back, and you want a second copy of every commit. Git does this with **remotes**. A remote is another repository that you **clone** (copy) once, and then **push** to (send commits) and fetch from (collect commits).
+
+### How it works
+
+**A bare repository.** A repository you push to is normally **bare**: the contents of a `.git` folder, with no working tree. It is only a meeting point, so there is nothing to check out on the server (Pro Git §4.2). Git also refuses, by default, to push into the branch that a repository with a working tree has checked out (git-config(1), `receive.denyCurrentBranch`). `git clone --bare` makes a bare repository from an existing one.
+
+**An account to own it.** Following Pro Git §4.4, `srv1` has an account `git` to own the shared repository. At start-up the lab already gave that account `ws1`'s public key. `ws1` made a key pair with `ssh-keygen`, and `/home/git/.ssh/authorized_keys` on `srv1` holds the public half (`ssh-ed25519 AAAA... root@ws1`). So `ws1` can log in as `git` without a password. How to set up and harden key logins is the subject of module 32-linux-security; here you only use it.
+
+**The address.** `git@192.168.1.10:/srv/git/adminscripts.git` is Git's short SSH form, `user@host:path` (git-clone(1), section `GIT URLS`):
+
+| Part | Value | Means |
+|---|---|---|
+| user | `git` | the account to log in as on the server |
+| host | `192.168.1.10` | `srv1` |
+| path | `/srv/git/adminscripts.git` | where the bare repository is on `srv1` |
+
+**What runs.** For a clone, Git runs `ssh git@192.168.1.10` with the command `git-upload-pack '/srv/git/adminscripts.git'`; for a push, `git-receive-pack`. Those programs run on `srv1` as `git`. They tell the client what branches the repository has, and send or receive a **packfile**: the missing objects, compressed together (Pro Git §10.6).
+
+```show
+title: "A clone and a push over SSH"
+text: "Step through ws1 cloning srv1's bare repository, then pushing one commit back. Each line is a connection: ws1 to srv1's SSH server, which starts a Git program that reads or writes the repository."
+simplifies: "The SSH key exchange, the authentication and the want/have negotiation are each shown as one step; the real exchange has several messages."
+stage:
+  nodes:
+    ws1: {at: [40, 120], kind: host, label: "ws1, the workstation"}
+    sshd: {at: [250, 120], icon: "🔐", label: "sshd on srv1"}
+    up: {at: [460, 40], icon: "⚙", label: "git-upload-pack"}
+    rp: {at: [460, 200], icon: "⚙", label: "git-receive-pack"}
+    repo: {at: [660, 120], icon: "🗄", label: "adminscripts.git"}
+  links:
+    - ws1-sshd
+    - sshd-up
+    - sshd-rp
+    - up-repo
+    - rp-repo
+simulate:
+  - caption: "git clone runs ssh. On first contact ssh shows srv1's host key fingerprint and asks whether to trust it; yes stores it in ~/.ssh/known_hosts."
+    send: [{from: ws1, to: sshd, label: "SSH", color: "#1c7ed6"}]
+    ports: {ws1:sshd: {text: "host key?", tone: warn}}
+  - caption: "ws1 logs in as git with its private key; srv1 finds the matching public key in /home/git/.ssh/authorized_keys. No password is asked."
+    ports: {ws1:sshd: {text: "key login", tone: ok}}
+  - caption: "The login runs git-upload-pack on the repository's path, as git. It lists the branches: main and add-uptime."
+    send: [{from: sshd, to: up, label: "git-upload-pack", color: "#1c7ed6"}, {from: repo, to: up, label: "refs", color: "#1c7ed6", at: 0.5}]
+  - caption: "The client asks for the commits it wants; upload-pack sends them, with their trees and blobs, as one packfile. ws1 now has the whole history."
+    send: [{from: up, to: sshd, label: "packfile", color: "#2b8a3e"}, {from: sshd, to: ws1, label: "packfile", color: "#2b8a3e", at: 0.4}]
+  - caption: "Later, git push runs git-receive-pack the same way and sends only the objects srv1 lacks: one commit, its tree and one blob."
+    send: [{from: ws1, to: sshd, label: "packfile", color: "#e8590c"}, {from: sshd, to: rp, label: "git-receive-pack", color: "#e8590c", at: 0.4}]
+  - caption: "receive-pack stores the objects and moves main from c0a1163 to the new commit, if that only moves it forward. In the end srv1's shared repository holds ws1's fix on main; Tasks 6 and 7 do exactly this."
+    send: [{from: rp, to: repo, label: "main -> new", color: "#2b8a3e"}]
+```
+
+**Task 5.** On `srv1`, make the bare repository and give it to `git`. Then look at it as `root`, and as `git`:
+
+```bash on:srv1
+git clone --bare /root/adminscripts /srv/git/adminscripts.git
+chown -R git:git /srv/git/adminscripts.git
+ls /srv/git/adminscripts.git
+git -C /srv/git/adminscripts.git log --oneline
+sudo -u git git -C /srv/git/adminscripts.git log --oneline
+```
+
+| Command | What it does |
+|---|---|
+| `git clone --bare /root/adminscripts /srv/git/adminscripts.git` | copies the repository at the first path into a new bare repository at the second. The `.git` ending is the usual name for a bare repository. |
+| `chown -R git:git …` | makes user `git` and group `git` the owner; `-R` does it for every file and folder inside |
+| `ls /srv/git/adminscripts.git` | what a bare repository holds |
+| `git -C /srv/git/adminscripts.git log --oneline` | `-C PATH` runs Git as if it had been started in that folder; here as `root` |
+| `sudo -u git git -C … log --oneline` | the same command, run as the user `git` (`sudo -u`) |
+
+`ls` shows `HEAD`, `config`, `objects`, `refs` and the rest, but no scripts. That is the bare repository: Git's own files, no working tree.
+
+`root` gets `fatal: detected dubious ownership in repository at '/srv/git/adminscripts.git'`. Git refuses to work in a repository another user owns, because a repository's configuration can make Git run programs (git-config(1), `safe.directory`). As `git`, the owner, the log lists the same three commits.
+
+**Predict.** The clone in Task 6 copies every object the repository holds. Count the commits, trees and blobs you have made so far: how many objects will `ws1` receive?
+
+**Task 6.** On `ws1`, clone the repository over SSH. On first contact, `ssh` will ask whether to trust `srv1`'s host key. Before you answer, print the fingerprint on `srv1`'s own terminal, so you have something to compare against:
+
+```bash on:srv1
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+`-l` prints a key's fingerprint and `-f` names the key file (ssh-keygen(1)). Look for the part that starts `SHA256:`.
+
+Then, on `ws1`, start the clone. It stops at the host key question: answer `yes` only if the fingerprint matches.
+
+```bash on:ws1
+cd /root
+git clone git@192.168.1.10:/srv/git/adminscripts.git
+```
+
+When the clone has finished, look at what you got:
+
+```bash on:ws1
+cd adminscripts
+git remote -v
+git log --oneline --decorate
+```
+
+| Command | What it does |
+|---|---|
+| `git clone git@192.168.1.10:/srv/git/adminscripts.git` | copies the repository over SSH into a new folder named after it, `adminscripts`, and records where it came from as the remote `origin` |
+| `git remote -v` | lists the remotes; `-v` adds their addresses |
+| `git log --oneline --decorate` | the history, with the branches that point at each commit |
+
+**Task 7.** `backup-home` fails on `srv1`: `./backup-home` prints `tar (child): /srv/backups/home-2026-12-15.tar.gz: Cannot open: No such file or directory`, because the folder is `/srv/backup`. Fix it on `ws1`, commit and push. `ws1` is a separate machine, so give Git your identity there too:
+
+```bash on:ws1
+git config --global user.name "Office Admin"
+git config --global user.email admin@example.net
+sed -i 's|/srv/backups/|/srv/backup/|' backup-home
+git diff
+git commit -am "backup-home: write to /srv/backup, the folder that exists"
+git status
+git push
+```
+
+| Command | What it does |
+|---|---|
+| `git config --global …` | your identity on `ws1`, as in Task 1 |
+| `sed -i 's\|/srv/backups/\|/srv/backup/\|' backup-home` | the same `s` command as in Task 3, with `\|` as the separator, because the text itself contains `/` |
+| `git diff` | shows the one-line change before you commit it |
+| `git commit -am "…"` | `-a` stages every tracked file that changed, then commits; `-m` gives the message |
+| `git status` | compares your branch with `origin/main` |
+| `git push` | sends your new commit to `origin` and moves its `main` |
+
+Then on `srv1`, look at what arrived:
+
+```bash on:srv1
+sudo -u git git -C /srv/git/adminscripts.git log --oneline
+```
+
+### What happened
+
+The clone first asked about the host key. `srv1` makes new host keys every time the lab starts, so your fingerprint differs from this one; it must match the one `ssh-keygen -lf` printed on `srv1`:
+
+```text
+Cloning into 'adminscripts'...
+The authenticity of host '192.168.1.10 (192.168.1.10)' can't be established.
+ED25519 key fingerprint is SHA256:zEmiSdqllQukRefukqWB/b+jf4dQdRnFQ+j4GiiUDqo.
+This key is not known by any other names.
+Are you sure you want to continue connecting (yes/no/[fingerprint])? yes
+Warning: Permanently added '192.168.1.10' (ED25519) to the list of known hosts.
+remote: Enumerating objects: 11, done.
+```
+
+Read it top to bottom: `ssh` has never seen this host, shows the key's type (`ED25519`) and fingerprint, and asks. After `yes` it stores the key in `~/.ssh/known_hosts`, so it won't ask again. The `remote:` lines come from `git-upload-pack` on `srv1`, which counted and compressed the objects. Then `Receiving objects: 100% (11/11), done.`: three commits, their three trees and five blobs, 11 objects in all.
+
+`git remote -v` names `origin`, the remote a clone sets up, at `git@192.168.1.10:/srv/git/adminscripts.git`. The log shows `origin/main` and `origin/add-uptime`: `ws1`'s record of where `srv1`'s branches were.
+
+`git commit -am` staged the tracked file and committed it in one step. `git status` said `Your branch is ahead of 'origin/main' by 1 commit.` The push sent it:
+
+```text
+To 192.168.1.10:/srv/git/adminscripts.git
+   c0a1163..06423d6  main -> main
+```
+
+`To …` is where it went. `c0a1163..06423d6` is `srv1`'s `main` moving from its old commit to your new one, and `main -> main` means your `main` updated the remote's `main` (git-push(1), "Output"). `srv1`'s repository now lists `06423d6 backup-home: write to /srv/backup, the folder that exists` on top.
+
+`/root/adminscripts` on `srv1` doesn't have it yet. It is another clone, and would get the fix with `git pull` from the shared repository once it has that as a remote.
+
+```quiz
+question: "Why is srv1's shared repository bare?"
+choices:
+  - text: "It is only a meeting point: nobody edits files there, and Git by default refuses a push into a checked-out branch"
+    correct: true
+    why: "A bare repository has no working tree; a push updates objects and branches and nothing else."
+  - text: "Because SSH can only reach bare repositories"
+    why: "SSH runs git-upload-pack or git-receive-pack on any repository path; bare is a choice for shared repositories."
+  - text: "To save space by leaving out old commits"
+    why: "A bare clone has the full history; it leaves out only the working tree."
+```
+
+```quiz
+question: "After git commit on ws1, git status says ahead of 'origin/main' by 1 commit. What does srv1 have?"
+choices:
+  - text: "Not that commit yet: a commit is local until you push it"
+    correct: true
+    why: "origin/main is ws1's memory of srv1's main; git push sends the commit and moves srv1's main."
+  - text: "The commit, because clones stay in sync"
+    why: "Git never syncs by itself; clone, fetch and push are explicit."
+```
+
+## Verify
+
+```console
+labctl check bash-git
+```
+
+The **Checks** panel runs the same checks.
+
+## Security lens
+
+- Never commit secrets. A password or private key in one commit stays in every clone's history even after a later commit deletes the file; `.gitignore` the files that hold them before the first `git add`.
+- The host key question is the one moment SSH can't protect you: compare the fingerprint from the server's own console (`ssh-keygen -lf`), never just type `yes`.
+- `dubious ownership` is a guard, not a nuisance: a repository's `.git/config` and hooks can run commands as whoever uses it, so don't silence it with `safe.directory = *` for repositories other people can write.
+- The `git` account only needs to run Git. Pro Git §4.4 restricts it with `git-shell`, so a key that leaks can push but not log in; module 32-linux-security covers restricting keys.
+- `git log` and `git diff` are an audit trail only as good as the identities in them: `user.email` is whatever the committer typed. Signed commits (`git commit -S`) prove who made them.
+
+## Further consideration
+
+1. Someone pushed a different commit to `srv1`'s `main` after your clone. What would `git push` from `ws1` do, and why can't it simply move `main` to your commit?
+2. `/root/adminscripts` on `srv1` and the bare repository are now two copies that can drift apart. How would you arrange things so that the scripts the server runs always match `main`?
+
+## Reference
+
+- [Pro Git, §1.3 What is Git?](https://git-scm.com/book/en/v2/Getting-Started-What-is-Git%3F): snapshots, SHA-1 checksums, the three states and the working tree, staging area and `.git` directory (Concepts, Part 1)
+- [Pro Git, §2.2 Recording Changes to the Repository](https://git-scm.com/book/en/v2/Git-Basics-Recording-Changes-to-the-Repository): `git status`, `git add`, `.gitignore`, `git diff` and `--staged`, `git commit -a` (Parts 1, 2)
+- [Pro Git, §10.2 Git Objects](https://git-scm.com/book/en/v2/Git-Internals-Git-Objects): blobs, trees, commits, SHA-1 names and `git cat-file`, `git hash-object` (Concepts, Part 2)
+- [Pro Git, §3.1 Branches in a Nutshell](https://git-scm.com/book/en/v2/Git-Branching-Branches-in-a-Nutshell) and [§3.2 Basic Branching and Merging](https://git-scm.com/book/en/v2/Git-Branching-Basic-Branching-and-Merging): branches as pointers, `HEAD`, fast-forward and merge commits (Part 3)
+- [Pro Git, §4.1 The Protocols](https://git-scm.com/book/en/v2/Git-on-the-Server-The-Protocols), [§4.2 Getting Git on a Server](https://git-scm.com/book/en/v2/Git-on-the-Server-Getting-Git-on-a-Server) and [§4.4 Setting Up the Server](https://git-scm.com/book/en/v2/Git-on-the-Server-Setting-Up-the-Server): the SSH protocol, `git clone --bare`, the `git` account, `authorized_keys` and `git-shell` (Part 4, Security lens)
+- [Pro Git, §10.6 Transfer Protocols](https://git-scm.com/book/en/v2/Git-Internals-Transfer-Protocols): `git-upload-pack`, `git-receive-pack` and packfiles over SSH (Part 4 card)
+- [git-init(1)](https://git-scm.com/docs/git-init): `-b`/`--initial-branch` (Part 1)
+- [git-config(1)](https://git-scm.com/docs/git-config): `user.name`, `user.email`, `--global`, `--list`, `safe.directory` and `receive.denyCurrentBranch` (Parts 1, 4)
+- [gitignore(5)](https://git-scm.com/docs/gitignore) and [git-check-ignore(1)](https://git-scm.com/docs/git-check-ignore): patterns and why a file is ignored (Part 1)
+- [git-status(1)](https://git-scm.com/docs/git-status): the two columns of `--short` (Parts 1, 2)
+- [git-diff(1)](https://git-scm.com/docs/git-diff): working tree against index, `--staged`/`--cached`, against a commit, `--stat`, and how to read a diff (Part 2)
+- [git-cat-file(1)](https://git-scm.com/docs/git-cat-file), [git-hash-object(1)](https://git-scm.com/docs/git-hash-object) and [gitrevisions(7)](https://git-scm.com/docs/gitrevisions): printing and naming objects, `HEAD^{tree}` (Part 2)
+- [git-switch(1)](https://git-scm.com/docs/git-switch), [git-merge(1)](https://git-scm.com/docs/git-merge), [git-branch(1)](https://git-scm.com/docs/git-branch) and [git-log(1)](https://git-scm.com/docs/git-log): `-c`, fast-forward, `-d`, `--oneline`, `--decorate`, `--all` (Part 3)
+- [git(1)](https://git-scm.com/docs/git): `-C PATH` (Part 4)
+- [git-commit(1)](https://git-scm.com/docs/git-commit): `-m`, `-a`, `-S`, and the internal date format of seconds since 1970 (Parts 1, 2, 4, Security lens)
+- [git-clone(1)](https://git-scm.com/docs/git-clone) and [git-push(1)](https://git-scm.com/docs/git-push): `--bare`, the section `GIT URLS` forms, `origin`, the push output, and why a push is refused when it isn't a fast-forward (Part 4)
+- [GNU sed manual, The "s" Command](https://www.gnu.org/software/sed/manual/sed.html#The-_0022s_0022-Command): `s/old/new/`, `-i`, other separators (Parts 2, 4)
+- [GNU Coreutils manual, chown invocation](https://www.gnu.org/software/coreutils/manual/html_node/chown-invocation.html): `-R` (Part 4)
+- [sudo(8)](https://manpages.debian.org/trixie/sudo/sudo.8.en.html): `-u USER` (Part 4)
+- [ssh(1)](https://man7.org/linux/man-pages/man1/ssh.1.html), [sshd(8)](https://man7.org/linux/man-pages/man8/sshd.8.html) and [ssh-keygen(1)](https://man7.org/linux/man-pages/man1/ssh-keygen.1.html): host key checking, `known_hosts`, `authorized_keys`, `-l` and `-f` (Part 4)

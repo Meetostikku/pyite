@@ -1,0 +1,23 @@
+title: "Time: chrony as a client, and timedatectl"
+duration: 40
+summary: Point srv1's chrony at ns1 instead of the Internet pool, start it at boot, read its sources and tracking reports, and set the time zone with timedatectl, keeping straight what each one changes.
+objectives:
+  - Replace chrony's default pool with the site's own server, and start chronyd at boot
+  - Read chronyc sources and tracking, and say what reach, stratum and offset mean
+  - Set the time zone with timedatectl and explain why it doesn't change the clock
+  - Explain why a server whose time is wrong breaks logs, certificates and logins
+
+checks:
+  - name: "Task 1: chrony starts at boot and has selected ns1 (192.168.2.10) as its source"
+    node: srv1
+    via: sh
+    cmd: 'systemctl is-enabled -q chrony && systemctl is-active -q chrony && chronyc -n sources | grep -qE "^\^\* +192\.168\.2\.10 " && echo SELECTED'
+    wait: 30
+    contains: SELECTED
+    hint: "chronyc -n sources lists every source; ^* marks the one chronyd follows. What does /etc/chrony/chrony.conf point at?"
+  - name: "Task 2: srv1's time zone is Europe/Berlin"
+    node: srv1
+    via: sh
+    cmd: timedatectl show -p Timezone --value
+    contains: Europe/Berlin
+    hint: "timedatectl list-timezones names every zone; timedatectl status shows the one in use."

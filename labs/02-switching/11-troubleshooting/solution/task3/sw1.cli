@@ -1,0 +1,1 @@
+set / interface ethernet-1/2 ethernet aggregate-id lag1

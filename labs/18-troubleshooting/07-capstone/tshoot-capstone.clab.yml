@@ -1,0 +1,191 @@
+# Putting it together: a multi-protocol incident: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: tshoot-capstone
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.1.10 site1 site1-eth1
+        10.255.0.1 pe1 pe1-lo
+        192.168.1.1 pe1-eth1
+        10.0.1.0 pe1-eth2
+        10.0.2.0 pe1-eth3
+        10.0.10.0 pe1-gre1
+        10.255.0.2 p1 p1-lo
+        10.0.1.1 p1-eth1
+        10.0.3.0 p1-eth2
+        10.255.0.3 p2 p2-lo
+        10.0.2.1 p2-eth1
+        10.0.4.0 p2-eth2
+        10.255.0.4 pe2 pe2-lo
+        192.168.2.1 pe2-eth3
+        10.0.3.1 pe2-eth1
+        10.0.4.1 pe2-eth2
+        10.0.5.0 pe2-eth4
+        10.0.10.1 pe2-gre1
+        10.255.0.5 isp isp-lo
+        192.168.4.1 isp-eth2
+        10.0.5.1 isp-eth1
+        192.168.2.10 site2 site2-eth1
+        192.168.4.10 ext ext-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    site1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: site1 · HQ
+      binds:
+      - configs/site1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    pe1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: pe1 · AS65001
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospfd staticd
+      binds:
+      - configs/pe1.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip route del default dev eth0 2>/dev/null || true
+      - ip link set eth1 mtu 1500
+      - ip link set eth2 mtu 1500
+      - ip link set eth3 mtu 1500
+      - ip link add gre1 type gre local 10.255.0.1 remote 10.255.0.4 ttl 64
+      - ip addr add 10.0.10.0/31 dev gre1
+      - ip link set gre1 mtu 1476 up
+      - nft add table ip filter
+      - nft add chain ip filter forward '{ type filter hook forward priority 0; policy accept; }'
+      - nft add rule ip filter forward icmp type destination-unreachable icmp code frag-needed counter drop
+      - nft add chain ip filter output '{ type filter hook output priority 0; policy accept; }'
+      - nft add rule ip filter output icmp type destination-unreachable icmp code frag-needed counter drop
+    p1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: p1 · core
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospfd staticd
+      binds:
+      - configs/p1.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip route del default dev eth0 2>/dev/null || true
+      - ip link set eth1 mtu 1500
+      - ip link set eth2 mtu 1420
+    p2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: p2 · core
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospfd staticd
+      binds:
+      - configs/p2.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip route del default dev eth0 2>/dev/null || true
+      - ip link set eth1 mtu 1500
+      - ip link set eth2 mtu 1420
+    pe2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: pe2 · AS65001 border
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospfd staticd
+      binds:
+      - configs/pe2.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip route del default dev eth0 2>/dev/null || true
+      - ip link set eth1 mtu 1420
+      - ip link set eth2 mtu 1420
+      - ip link set eth3 mtu 1500
+      - ip link set eth4 mtu 1500
+      - ip link add gre1 type gre local 10.255.0.4 remote 10.255.0.2 ttl 64
+      - ip addr add 10.0.10.1/31 dev gre1
+      - ip link set gre1 mtu 1476 up
+    isp:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: isp · AS65002
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospfd staticd
+      binds:
+      - configs/isp.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip route del default dev eth0 2>/dev/null || true
+    site2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: site2 · DC
+      binds:
+      - configs/site2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    ext:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: ext · partner
+      binds:
+      - configs/ext.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - site1:eth1
+    - pe1:eth1
+  - endpoints:
+    - pe1:eth2
+    - p1:eth1
+  - endpoints:
+    - pe1:eth3
+    - p2:eth1
+  - endpoints:
+    - p1:eth2
+    - pe2:eth1
+  - endpoints:
+    - p2:eth2
+    - pe2:eth2
+  - endpoints:
+    - pe2:eth3
+    - site2:eth1
+  - endpoints:
+    - pe2:eth4
+    - isp:eth1
+  - endpoints:
+    - isp:eth2
+    - ext:eth1

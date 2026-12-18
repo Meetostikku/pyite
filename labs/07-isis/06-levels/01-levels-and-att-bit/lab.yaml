@@ -1,0 +1,29 @@
+title: "Hierarchical levels, the ATT bit, and suboptimal exits"
+aliases: [isis-levels-01-levels-and-att-bit]   # ids before ADR-0013; saved progress and links still work
+duration: 25
+summary: Configure L1/L2 border routers connecting Area 49.0001 to the L2 backbone and observe how the ATT-bit default route causes a suboptimal exit.
+objectives:
+  - Configure L1/L2 border routers on SR Linux with separate L1 and L2 adjacencies and LSDBs
+  - Explain how the ATT bit generates a default route on L1 routers and why nearest-exit routing creates suboptimal asymmetric paths
+
+checks:
+  - name: "Task 1: r2 (L1/L2) has an up L1 adjacency with r1 and an up L2 adjacency with r4"
+    node: r2
+    cmd: info from state network-instance default protocols isis instance core | as json
+    jq: '[.interface[]? | .adjacency[]? | select(.state=="up") | (.["neighbor-system-id"] + "|" + .["adjacency-level"])] | sort | join(",")'
+    equals: "0000.0000.0001|L1,0000.0000.0004|L2"
+    hint: Check `show network-instance default protocols isis adjacency` on r2; e1-1 should be L1-only and e1-2 L2-only.
+
+  - name: "Task 2: r3 (L1/L2) has an up L1 adjacency with r1 and an up L2 adjacency with r4"
+    node: r3
+    cmd: info from state network-instance default protocols isis instance core | as json
+    jq: '[.interface[]? | .adjacency[]? | select(.state=="up") | (.["neighbor-system-id"] + "|" + .["adjacency-level"])] | sort | join(",")'
+    equals: "0000.0000.0001|L1,0000.0000.0004|L2"
+    hint: Check `show network-instance default protocols isis adjacency` on r3; e1-1 should be L1-only (metric 20) and e1-2 L2-only (metric 10).
+
+  - name: "Task 2: r1 installs an active ATT-bit default route (0.0.0.0/0) pointing to its nearest L1/L2 exit r2"
+    node: r1
+    cmd: show network-instance default route-table ipv4-unicast prefix 0.0.0.0/0
+    contains: "10.0.1.1"
+    not_contains: "10.0.2.1"
+    hint: Check `show network-instance default protocols isis database` on r1 for attached-default on r2 and r3, and `show network-instance default route-table ipv4-unicast prefix 0.0.0.0/0`.

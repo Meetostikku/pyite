@@ -1,0 +1,20 @@
+title: Tagging relationships with Standard Communities and Gao–Rexford LOCAL_PREF
+aliases: [bgp-policy-communities-02-communities-localpref]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Stamp customer, peer, and transit routes at ingress with standard BGP communities and Gao–Rexford LOCAL_PREF values.
+objectives:
+  - Tag inbound customer, peer, and transit routes with standard RFC 1997 BGP communities
+  - Apply Gao–Rexford LOCAL_PREF (customer > peer > transit) so free peering beats paid transit
+
+checks:
+  - name: "Task 1: isp tags customer routes with 65001:100 and LOCAL_PREF 200"
+    node: isp
+    cmd: show network-instance default protocols bgp routes ipv4 prefix 192.168.1.0/24 detail
+    regex: 'LocalPref is 200[\s\S]*65001:100'
+    hint: Check `show network-instance default protocols bgp routes ipv4 prefix 192.168.1.0/24 detail` on isp.
+
+  - name: "Task 1: isp prefers peer (LOCAL_PREF 150, 65001:200) over transit (100, 65001:300) for 198.51.200.0/24"
+    node: isp
+    cmd: show network-instance default protocols bgp routes ipv4 prefix 198.51.200.0/24 detail
+    regex: 'Best,Valid,Used[\s\S]*LocalPref is 150[\s\S]*65001:200[\s\S]*Tie Break Reason  : local-pref'
+    hint: Check `show network-instance default protocols bgp routes ipv4 prefix 198.51.200.0/24 detail` on isp.

@@ -1,0 +1,101 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "h1",
+      "position": {
+        "x": 60,
+        "y": 120
+      }
+    },
+    {
+      "id": "h3",
+      "position": {
+        "x": 60,
+        "y": 290
+      }
+    },
+    {
+      "id": "pe1",
+      "position": {
+        "x": 240,
+        "y": 200
+      }
+    },
+    {
+      "id": "p1",
+      "position": {
+        "x": 430,
+        "y": 110
+      }
+    },
+    {
+      "id": "p2",
+      "position": {
+        "x": 430,
+        "y": 290
+      }
+    },
+    {
+      "id": "pe2",
+      "position": {
+        "x": 620,
+        "y": 200
+      }
+    },
+    {
+      "id": "h2",
+      "position": {
+        "x": 800,
+        "y": 120
+      }
+    },
+    {
+      "id": "h4",
+      "position": {
+        "x": 800,
+        "y": 290
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 980,
+        "y": 110
+      },
+      "script": "sudo labctl check mpls-troubleshooting",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 980,
+        "y": 170
+      },
+      "script": "sudo labctl solve mpls-troubleshooting",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 980,
+        "y": 230
+      },
+      "script": "sudo labctl reset mpls-troubleshooting",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

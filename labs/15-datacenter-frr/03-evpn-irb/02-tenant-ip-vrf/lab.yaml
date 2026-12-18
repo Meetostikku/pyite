@@ -1,0 +1,45 @@
+title: The tenant IP-VRF
+duration: 15
+summary: Create Linux VRF tenant-a on leaf1 and leaf2 and move each leaf's anycast gateway into it, so tenant routes leave the underlay's main table.
+objectives:
+  - Explain why tenant Layer 3 routing belongs in a dedicated IP-VRF rather than the default underlay table
+  - Create VRF tenant-a on both leaves, enslave br10 and br20 to it, and verify the gateway subnets moved out of the main table
+
+checks:
+  - name: "Baseline: h1 already reaches its anycast gateway 192.168.10.1"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.10.1
+    contains: " 0% packet loss"
+    baseline: true
+    hint: The previous lab gave br10 the gateway address; check `ip addr show dev br10` on leaf1.
+
+  - name: "Task 1: leaf1 has 192.168.10.0/24 on br10 inside VRF tenant-a, not in the main table"
+    node: leaf1
+    cmd: show ip route vrf all json
+    jq: '((.["tenant-a"]["192.168.10.0/24"][0].nexthops[0].interfaceName) // "") + "|" + ((.default["192.168.10.0/24"] | length) | tostring)'
+    equals: "br10|0"
+    hint: Check `ip -d link show br10` (look for vrf_slave) and `show ip route vrf all` on leaf1.
+
+  - name: "Task 1: leaf2 has 192.168.20.0/24 on br20 inside VRF tenant-a, not in the main table"
+    node: leaf2
+    cmd: show ip route vrf all json
+    jq: '((.["tenant-a"]["192.168.20.0/24"][0].nexthops[0].interfaceName) // "") + "|" + ((.default["192.168.20.0/24"] | length) | tostring)'
+    equals: "br20|0"
+    hint: Check `ip -d link show br20` and `show ip route vrf all` on leaf2.
+
+  - name: "Task 1: leaf1's VRF tenant-a ends in an unreachable default, so misses never fall through to the main table"
+    node: leaf1
+    via: sh
+    cmd: ip -j route show vrf tenant-a default
+    jq: '(.[0].type // "") + "|" + ((.[0].metric // 0) | tostring)'
+    equals: "unreachable|4278198272"
+    hint: Ask leaf1 where a tenant packet to 192.168.20.20 goes - `ip route get 192.168.20.20 vrf tenant-a`.
+
+  - name: "Task 1: leaf2's VRF tenant-a ends in an unreachable default"
+    node: leaf2
+    via: sh
+    cmd: ip -j route show vrf tenant-a default
+    jq: '(.[0].type // "") + "|" + ((.[0].metric // 0) | tostring)'
+    equals: "unreachable|4278198272"
+    hint: Check `ip route show vrf tenant-a` on leaf2.

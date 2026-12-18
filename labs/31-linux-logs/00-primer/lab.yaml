@@ -1,0 +1,14 @@
+type: reading
+title: "Where Linux writes down what happened"
+level: foundation
+duration: 35
+tags: [linux, logs, journal, journald, journalctl, syslog, rsyslog, priority, facility, dmesg, kernel, logrotate, troubleshooting]
+summary: Where a Linux host keeps its record of events. How systemd-journald collects messages from programs, services and the kernel into one structured journal, how the older syslog files and rsyslog fit next to it, what priorities and facilities are and how one number carries both, what the kernel ring buffer is and why it forgets, how log files and the journal are kept from filling the disk, and a method for troubleshooting a host that starts from the logs and checks every resource.
+objectives:
+  - Name the sources systemd-journald collects from, and tell volatile from persistent journal storage
+  - Read a journal entry's fields and say which ones a program cannot fake
+  - Give the eight syslog priorities in order and work out the PRI number from a facility and a priority
+  - Explain how rsyslog files messages by facility and priority, and why Debian no longer installs it by default
+  - Describe the kernel ring buffer, how dmesg and the journal read it, and why old kernel messages disappear from it
+  - Explain how logrotate rotates a file a program still has open, and how the journal limits its own size
+  - Apply a troubleshooting method that starts with the logs and checks utilization, saturation and errors for each resource

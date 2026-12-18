@@ -1,0 +1,29 @@
+title: The Clos fabric and eBGP underlay
+aliases: [dc-leaf-spine-underlay-01-ebgp-underlay]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Bring up a full bipartite eBGP underlay across two spines and two leaves so servers can reach each other across the Clos fabric.
+objectives:
+  - Explain why two-stage Clos fabrics use Layer 3 eBGP on every leaf-spine link instead of a Layer 2 spanning tree
+  - Configure eBGP peering and explicit RFC 8212 policies on leaf1 and leaf2 and verify end-to-end reachability
+
+checks:
+  - name: "Task 1: leaf1 has established eBGP sessions to both spine1 and spine2"
+    node: leaf1
+    cmd: info from state network-instance default protocols bgp | as json
+    jq: '[.neighbor[] | select(.["session-state"]=="established") | .["peer-address"]] | sort | join(",")'
+    equals: "10.0.1.1,10.0.2.1"
+    hint: Check `show network-instance default protocols bgp neighbor` on leaf1 for autonomous-system 65101, peer-as 65001/65002, and ipv4-unicast admin-state.
+
+  - name: "Task 2: leaf2 has established eBGP sessions to both spine1 and spine2"
+    node: leaf2
+    cmd: info from state network-instance default protocols bgp | as json
+    jq: '[.neighbor[] | select(.["session-state"]=="established") | .["peer-address"]] | sort | join(",")'
+    equals: "10.0.3.1,10.0.4.1"
+    hint: Check `show network-instance default protocols bgp neighbor` on leaf2 for autonomous-system 65102 and neighbors 10.0.3.1 / 10.0.4.1.
+
+  - name: "Task 2: h1 can reach h2 across the Clos fabric"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Check `show network-instance default route-table ipv4-unicast summary` on leaf1 and leaf2 for 192.168.2.0/24 and 192.168.1.0/24.

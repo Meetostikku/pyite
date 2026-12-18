@@ -1,0 +1,12 @@
+type: reading
+title: "SIDs, label blocks and IS-IS extensions"
+level: intermediate
+duration: 20
+tags: [sr-mpls, segment-routing, sid, srgb, srlb, prefix-sid, adj-sid, php, isis]
+summary: How SR-MPLS encodes global and local instructions inside the MPLS shim header and IS-IS link-state packets, how routers turn indexes into labels, and how PHP flags control the final hop.
+objectives:
+  - Decode the four fields of an MPLS shim header and trace how a label stack shrinks hop by hop
+  - Compute incoming and outgoing MPLS labels from a Prefix-SID index under uniform and non-uniform SRGBs
+  - Explain the IS-IS TLVs and sub-TLVs that carry SR-Capabilities, SRLB, Prefix-SIDs and Adjacency-SIDs
+  - Predict how the P and E flags choose between Penultimate Hop Popping, Explicit-Null and Ultimate-Hop Popping
+  - Describe how SR-MPLS handles out-of-range SRGBs and incoming label collisions without causing forwarding loops

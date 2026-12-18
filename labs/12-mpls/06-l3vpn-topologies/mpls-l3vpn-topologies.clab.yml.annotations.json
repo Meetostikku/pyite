@@ -1,0 +1,128 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "h1",
+      "position": {
+        "x": 60,
+        "y": 120
+      }
+    },
+    {
+      "id": "h3",
+      "position": {
+        "x": 60,
+        "y": 290
+      }
+    },
+    {
+      "id": "pe1",
+      "position": {
+        "x": 240,
+        "y": 200
+      }
+    },
+    {
+      "id": "p1",
+      "position": {
+        "x": 430,
+        "y": 200
+      }
+    },
+    {
+      "id": "pe2",
+      "position": {
+        "x": 620,
+        "y": 290
+      }
+    },
+    {
+      "id": "pe3",
+      "position": {
+        "x": 620,
+        "y": 100
+      }
+    },
+    {
+      "id": "ce-hub",
+      "position": {
+        "x": 800,
+        "y": 60
+      }
+    },
+    {
+      "id": "srv",
+      "position": {
+        "x": 800,
+        "y": 170
+      }
+    },
+    {
+      "id": "h2",
+      "position": {
+        "x": 800,
+        "y": 260
+      }
+    },
+    {
+      "id": "h4",
+      "position": {
+        "x": 800,
+        "y": 360
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 980,
+        "y": 60
+      },
+      "script": "sudo labctl check mpls-l3vpn-topologies",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 980,
+        "y": 120
+      },
+      "script": "sudo labctl solve mpls-l3vpn-topologies",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 980,
+        "y": 180
+      },
+      "script": "sudo labctl reset mpls-l3vpn-topologies",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 980,
+        "y": 240
+      },
+      "script": "sudo labctl next mpls-l3vpn-topologies",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

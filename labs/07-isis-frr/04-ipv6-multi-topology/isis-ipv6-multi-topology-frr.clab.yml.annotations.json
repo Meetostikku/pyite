@@ -1,0 +1,100 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "h1",
+      "position": {
+        "x": 80,
+        "y": 200
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 230,
+        "y": 200
+      }
+    },
+    {
+      "id": "r2",
+      "position": {
+        "x": 410,
+        "y": 100
+      }
+    },
+    {
+      "id": "r3",
+      "position": {
+        "x": 410,
+        "y": 300
+      }
+    },
+    {
+      "id": "r4",
+      "position": {
+        "x": 590,
+        "y": 200
+      }
+    },
+    {
+      "id": "h2",
+      "position": {
+        "x": 740,
+        "y": 200
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 920,
+        "y": 100
+      },
+      "script": "sudo labctl check isis-ipv6-multi-topology-frr",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 920,
+        "y": 160
+      },
+      "script": "sudo labctl solve isis-ipv6-multi-topology-frr",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 920,
+        "y": 220
+      },
+      "script": "sudo labctl reset isis-ipv6-multi-topology-frr",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 920,
+        "y": 280
+      },
+      "script": "sudo labctl next isis-ipv6-multi-topology-frr",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

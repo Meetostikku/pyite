@@ -1,0 +1,16 @@
+set / system name host-name r1
+set / interface ethernet-1/1 description "management LAN (noc)"
+set / interface ethernet-1/1 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 address 192.168.2.1/24
+set / interface ethernet-1/2 description "spare link to r2"
+set / interface ethernet-1/2 admin-state enable
+set / interface ethernet-1/2 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/2 subinterface 0 ipv4 address 10.0.12.0/31
+set / network-instance default interface ethernet-1/1.0
+set / network-instance default interface ethernet-1/2.0
+set / system ssh-server lab admin-state enable
+set / system ssh-server lab network-instance default
+set / system aaa authentication user alex superuser true
+set / system aaa authentication user alex ssh-key [ "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXZkw2sSNrOdfetMQNtJuV9hFkiebp490rF+9nkkc0C alex@admin" ]
+set / system snmp network-instance default admin-state enable

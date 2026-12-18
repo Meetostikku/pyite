@@ -1,0 +1,30 @@
+title: "Why point-to-point beats broadcast on two-router links"
+duration: 15
+summary: Convert the direct r1–r3 Ethernet link to point-to-point (RFC 5309) to eliminate its redundant pseudonode LSP while verifying host forwarding.
+objectives:
+  - Explain why two-router Ethernet links should be configured as point-to-point (RFC 5309)
+  - Convert r1–r3 to point-to-point, confirm only one active pseudonode LSP remains, and verify h1-to-h2 forwarding
+
+checks:
+  - name: "Task 1: r1–r3 direct link runs point-to-point with an up Level 2 adjacency"
+    node: r1
+    cmd: show isis interface eth2 json
+    jq: '.areas[0].circuits[] | select(.interface.name=="eth2") | .interface.type + "|" + (.interface.levels[0]."active-neighbors" | tostring)'
+    equals: "p2p|1"
+    hint: Check `show isis interface eth2` and `show isis neighbor` on r1 and r3; both ends must be point-to-point.
+
+  - name: "Task 1: Level 2 LSDB holds exactly 1 active pseudonode LSP (the shared LAN only)"
+    node: r1
+    cmd: show isis database json
+    jq: '[.areas[].levels[] | select(.id==2) | .lsps[] | select(.pduLen > 27 and (.lsp.id | test("\\.00-00$") | not))] | length'
+    equals: 1
+    hint: Check `show isis database` on r1; converting r1–r3 to point-to-point removes the second pseudonode LSP.
+
+  - name: "Task 1: h1 reaches r2's loopback (10.255.0.2) and h2 (192.168.2.10)"
+
+    baseline: true   # a guard: passes from the start, must still pass after the task
+    node: h1
+    via: sh
+    cmd: ping -c2 -W1 10.255.0.2 && ping -c2 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Check `show ip route isis` on r2 and r3 and `show ip route isis` on r1.

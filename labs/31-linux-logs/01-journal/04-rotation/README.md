@@ -1,0 +1,448 @@
+# Rotating logs with logrotate
+
+## Before you start
+
+- `logs-journal-syslog`: log files under `/var/log`.
+- `systemd-units-timers`: timers and drop-ins.
+- `systemd-processes-ps-signals`: SIGHUP.
+
+## Scenario
+
+The `orders` service writes a line for every order into `/var/log/orders/orders.log`. That is about 100 bytes a second, some 9 megabytes (MB) a day, and nobody has ever cleaned it up.
+
+The journal limits its own size (lab 2), but a program's own text files grow until the disk is full. In this lab you:
+
+- give `orders` a rotation rule;
+- find out why the first rotation doesn't work as you'd expect, and fix it;
+- make rotation keep up with a fast-growing log.
+
+| Node | Platform | Role | Addresses |
+|---|---|---|---|
+| `srv1` | Linux (Debian 13, systemd) | the office server you administer | `eth1` `192.168.1.10/24` |
+| `ws1` | Linux (Debian 13, systemd) | a workstation that also collects logs | `eth1` `192.168.1.20/24` |
+
+> **What's real here.** logrotate, its rules, its state file and `logrotate.timer` on `srv1` are Debian's own, and they behave as on any Debian server. Two things are staged:
+>
+> - `orders` is a small script the lab installed. It writes one made-up order line a second, and it reopens its log when it receives SIGHUP. Real programs that reopen on SIGHUP work the same way; many others don't, which Part 2 is about.
+> - A real fast log might grow by gigabytes a day. `orders` grows slowly, so in Part 3 you set up hourly, size-based rotation and check the settings, without waiting for the file to reach the size.
+
+## Concepts for this lab
+
+The primer, `logs-primer`, explains rotation and the open-file problem. This lab needs four ideas from it.
+
+### What rotation means
+
+**The plain idea.** A log that only grows will fill the disk. Rotation keeps a fixed number of old pieces and throws the oldest away, like keeping only the last seven days' newspapers.
+
+**The steps.** **Rotating** a log means five things (logrotate(8)):
+
+1. Delete the oldest old file beyond the count you keep.
+2. Rename the others up a number: the old `.1` becomes `.2`, and so on.
+3. Rename the current file: `orders.log` becomes `orders.log.1`.
+4. Start a new, empty `orders.log`.
+5. Compress the old files with `gzip`, which adds `.gz` to their names.
+
+`logrotate` does this for every file it has a rule for.
+
+### Where the rules are
+
+**The main file.** `/etc/logrotate.conf` holds the defaults. It also includes every file in `/etc/logrotate.d/`, where packages and administrators put one file per program. On `srv1` the defaults are Debian's:
+
+```text
+weekly
+rotate 4
+create
+include /etc/logrotate.d
+```
+
+Read: rotate weekly, keep 4 old files, create a new empty file after each rotation, and read the rules in `/etc/logrotate.d`.
+
+**A rule** names one or more files (wildcards allowed) and, in braces, directives that override the defaults:
+
+| Directive | Means |
+|---|---|
+| `daily`, `weekly`, `monthly` | how often, at most |
+| `rotate 7` | keep 7 old files; delete older ones |
+| `compress`, `delaycompress` | gzip old files; but leave the newest old file (`.1`) uncompressed until next time |
+| `missingok`, `notifempty` | no error if the file is missing; don't rotate an empty file |
+| `create` | after renaming, create a new empty file with the same owner and mode |
+| `postrotate` … `endscript` | commands to run after rotating, typically telling the program |
+| `copytruncate` | copy the file, then empty the original in place, instead of renaming it |
+| `maxsize 1M` | rotate as soon as the file is bigger, even before its time is up |
+
+### Who runs it
+
+**The plain idea.** logrotate is not always running. It runs, does its work and exits, so something has to start it.
+
+On Debian 13, `logrotate.timer` starts `logrotate.service` once a day. Measured with `systemctl cat logrotate.timer`, the timer has three settings (systemd.timer(5)):
+
+- `OnCalendar=daily`: run at midnight.
+- `RandomizedDelaySec=1h`: wait a random time of up to an hour first, so many machines don't all start at once.
+- `Persistent=true`: if the machine was off at that time, run as soon as it's back.
+
+On each run, logrotate checks each rule against the time it last rotated that file. It keeps those times in its **state file**, `/var/lib/logrotate/status`.
+
+Two options help when testing. `logrotate -d` (debug) shows what it would do and changes nothing. `-f` (force) rotates now, whether or not it is due.
+
+### The open file
+
+**The plain idea.** A program usually opens its log once and keeps writing to what it opened, not to the name. The kernel hands it a number for the open file, a **file descriptor**, and every write goes through that number.
+
+Renaming the file doesn't change the descriptor, so the program goes on writing into the renamed file. After a rotation there are two ways out:
+
+- Tell the program to close the file and open it again by name. That is often done with the signal SIGHUP, as `orders` expects.
+- Don't rename the file: copy it, then empty it in place (`copytruncate`).
+
+## Part 1 — A rule for orders
+
+### The idea
+
+**Why.** Without a rule, logrotate never touches `orders.log`, and it grows for ever.
+
+**How.** A file in `/etc/logrotate.d/` gives logrotate a rule for it. The card shows what one rotation does to the folder, step by step.
+
+```show
+title: "One rotation, file by file"
+text: "Step through what logrotate does to /var/log/orders on one run of a daily rule."
+simplifies: "Shown with rotate 3, three old files instead of seven, and one step at a time. The file ages are examples for a daily rule."
+stage:
+  nodes:
+    lr: {at: [80, 140], kind: server, label: "logrotate"}
+    dir: {at: [400, 140], icon: "▤", label: "/var/log/orders"}
+  links:
+    - lr-dir
+tables:
+  "/var/log/orders":
+    columns: [file, holds]
+    rows:
+      - [orders.log, "today, growing"]
+      - [orders.log.1, "yesterday, plain text"]
+      - [orders.log.2.gz, "2 days ago, compressed"]
+      - [orders.log.3.gz, "3 days ago, compressed: the oldest kept"]
+simulate:
+  - caption: "rotate 3 keeps three old files. orders.log.3.gz would become the fourth, so logrotate deletes it first."
+    send: [{from: lr, to: dir, label: "delete", color: "#e8590c"}]
+    tables: {"/var/log/orders": {del: [orders.log.3.gz]}}
+  - caption: "The other old files move up a number. .2.gz becomes .3.gz, and .1 becomes .2 and is compressed now (compress)."
+    send: [{from: lr, to: dir, label: "rename"}]
+    tables: {"/var/log/orders": {set: [[orders.log.3.gz, "3 days ago (was .2.gz)"], [orders.log.2.gz, "2 days ago (was .1, compressed now)"]], del: [orders.log.1]}}
+  - caption: "orders.log becomes orders.log.1. It is left uncompressed (delaycompress), because a program may still be writing to it."
+    send: [{from: lr, to: dir, label: "rename"}]
+    tables: {"/var/log/orders": {set: [[orders.log.1, "yesterday (was orders.log), plain text"]], del: [orders.log]}}
+  - caption: "create makes a new empty orders.log. Whether anything writes to it is up to the program: Part 2."
+    send: [{from: lr, to: dir, label: "create", color: "#2b8a3e"}]
+    tables: {"/var/log/orders": {set: [[orders.log, "new, empty"]]}}
+  - caption: "The result: still one current file and three old ones. The oldest day is gone, so the folder's size stays bounded by the count."
+    ports: {dir:lr: {text: "1 current + 3 old", tone: ok}}
+```
+
+**Predict.** `orders.log` was created minutes ago. If your rule says `daily`, will `logrotate -d` say it needs rotating now?
+
+**Task 1.** Write a rule that rotates `/var/log/orders/*.log` daily, keeps 7 old files, compresses all but the newest and doesn't complain about missing or empty files. Then test it without changing anything:
+
+```bash on:srv1
+cat > /etc/logrotate.d/orders <<'EOF'
+/var/log/orders/*.log {
+    daily
+    rotate 7
+    compress
+    delaycompress
+    missingok
+    notifempty
+}
+EOF
+logrotate -d /etc/logrotate.conf 2>&1 | grep -A6 'rotating pattern: /var/log/orders'
+```
+
+- `cat > /etc/logrotate.d/orders <<'EOF'` … `EOF`: write every line up to `EOF` into the file. The quotes around the first `EOF` stop the shell changing anything in between.
+- The rule: the pattern `/var/log/orders/*.log` (every `.log` file in the folder), then one directive per line, as in the Concepts table.
+- `logrotate -d /etc/logrotate.conf`: a dry run of the whole configuration, your file included.
+- `2>&1`: logrotate writes its debug report to the error output; this sends it into the pipe too.
+- `| grep -A6 'rotating pattern: /var/log/orders'`: keep the line about your rule and the 6 lines after it.
+
+### What happened
+
+```text
+rotating pattern: /var/log/orders/*.log after 1 days empty log files are not rotated, (7 rotations), old logs are removed
+considering log /var/log/orders/orders.log
+Creating new state
+  Now: 2026-12-15 17:26
+  Last rotated at 2026-12-15 17:00
+  log does not need rotating (log has already been rotated)
+```
+
+logrotate read your file through the `include` line and repeated your rule in words:
+
+| logrotate said | From your directive |
+|---|---|
+| `after 1 days` | `daily` |
+| `empty log files are not rotated` | `notifempty` |
+| `(7 rotations)` | `rotate 7` |
+| `old logs are removed` | no `mail` directive, so the oldest file is deleted, not mailed (logrotate(8)) |
+
+Then it looked at the one file the pattern matched. It had never seen `orders.log`, so it wrote a new state entry for it ("Creating new state") and counted it as rotated at the start of the hour, 17:00. A daily rule therefore waits a full day from then, and the answer is "does not need rotating".
+
+Testing with `/etc/logrotate.conf`, not just your file, matters. Run on its own, `/etc/logrotate.d/orders` lacks Debian's defaults, `create` among them. Part 2 shows what that costs.
+
+```quiz
+question: "rotate 7 with daily, and compress. How many old copies of orders.log can exist at once?"
+choices:
+  - text: "Seven: orders.log.1 to orders.log.7.gz; an eighth is deleted"
+    correct: true
+    why: "rotate N keeps N old files; the oldest beyond that is removed."
+  - text: "Seven days' worth, however many files that is"
+    why: "The count is of files, not days; maxsize can make several in a day."
+  - text: "Unlimited, until the disk is full"
+    why: "That is what happens without a rule."
+```
+
+## Part 2 — The program that kept writing
+
+### The idea
+
+**Why.** A rotation renames the file, but `orders` writes through its file descriptor, not the name (Concepts). So after a rename it keeps filling the "old" file.
+
+**How.** A `postrotate` script sends `orders` SIGHUP after each rotation. `orders` then closes its descriptor and opens `orders.log` by name, which gives it the new file. The card shows a rotation without and then with the signal.
+
+```show
+title: "orders keeps its file open"
+text: "Step through a rotation with and without telling orders."
+simplifies: "The descriptor is drawn as an arrow from orders to a file."
+stage:
+  nodes:
+    orders: {at: [80, 140], icon: "⚙", label: "orders (fd 3)"}
+    cur: {at: [400, 60], icon: "▤", label: "orders.log"}
+    old: {at: [400, 220], icon: "▤", label: "orders.log.1"}
+  links:
+    - orders-cur
+    - orders-old
+start:
+  ports:
+    orders:cur: {text: "fd 3 writes here", tone: ok}
+simulate:
+  - caption: "orders opened orders.log at start and writes through descriptor 3 (fd 3)."
+    send: [{from: orders, to: cur, label: "order …"}, {from: orders, to: cur, label: "order …", at: 0.5}]
+  - caption: "logrotate renames the file. The descriptor follows the file, not the name: orders now writes into orders.log.1."
+    ports: {orders:cur: null, orders:old: {text: "fd 3 writes here", tone: warn}}
+    send: [{from: orders, to: old, label: "order …", color: "#e8590c"}, {from: orders, to: old, label: "order …", color: "#e8590c", at: 0.5}]
+  - caption: "postrotate sends SIGHUP. orders closes the descriptor and opens orders.log by name: a new file."
+    ports: {orders:old: null, orders:cur: {text: "fd 3 writes here", tone: ok}}
+    send: [{from: orders, to: cur, label: "reopened", color: "#2b8a3e"}]
+  - caption: "The result: new lines go to the new orders.log, and orders.log.1 stops growing, so the next rotation can compress it."
+    ports: {old:orders: {text: "closed", tone: info}}
+```
+
+First see the problem. Force one rotation with your rule as it is, and look:
+
+```bash on:srv1
+logrotate -f /etc/logrotate.d/orders; sleep 3
+ls -l /var/log/orders
+ls -l /proc/$(pgrep -x orders)/fd | grep orders
+```
+
+1. `logrotate -f /etc/logrotate.d/orders; sleep 3`: force a rotation using only your file, then wait three seconds while `orders` writes.
+2. `ls -l /var/log/orders`: the files in the folder, with sizes.
+3. `ls -l /proc/$(pgrep -x orders)/fd | grep orders`: the files `orders` has open. `pgrep -x orders` prints the process number of the program named exactly `orders`. `/proc/NUMBER/fd` holds one entry per open file descriptor, each pointing at its file (proc_pid_fd(5)).
+
+```text
+total 12
+-rw-r--r-- 1 root root 8259 Dec 15 17:26 orders.log.1
+l-wx------ 1 root root 64 Dec 15 17:26 3 -> /var/log/orders/orders.log.1
+```
+
+- **`orders.log.1`, 8259 bytes**: the renamed file. There is no new `orders.log` at all, because run on its own your file has no `create` (Part 1).
+- **`3 -> /var/log/orders/orders.log.1`**: descriptor 3 of `orders` points at the renamed file. The `w` in `l-wx------` shows it is open for writing.
+
+So `orders` is still writing into `orders.log.1`. Rotated this way, the "old" file keeps growing, and the next run would rename it again.
+
+**Predict.** Task 2 sends `orders` one SIGHUP by hand before it rotates, although the new `postrotate` will send one anyway. Why is the first one needed?
+
+**Task 2.** Make `orders` reopen its log after each rotation, get it writing to `orders.log` again, and rotate with the full configuration:
+
+```bash on:srv1
+sed -i 's/^    notifempty$/    notifempty\n    postrotate\n        systemctl kill -s HUP orders.service\n    endscript/' /etc/logrotate.d/orders
+cat /etc/logrotate.d/orders
+systemctl kill -s HUP orders.service; sleep 2
+logrotate -f /etc/logrotate.conf; sleep 3
+ls -l /var/log/orders
+head -1 /var/log/orders/orders.log
+```
+
+1. `sed -i 's/…/…/' /etc/logrotate.d/orders`: edit the rule in place (`-i`). It finds the line `    notifempty` and puts three lines after it: `postrotate`, the command, and `endscript`. Each `\n` is a line break.
+2. `cat /etc/logrotate.d/orders`: check the edited rule.
+3. `systemctl kill -s HUP orders.service; sleep 2`: send SIGHUP to the service's processes now, then wait.
+4. `logrotate -f /etc/logrotate.conf; sleep 3`: force a rotation with the whole configuration, Debian's defaults included. This forces every rule in it, not only yours.
+5. `ls -l /var/log/orders`: the files and their sizes.
+6. `head -1 /var/log/orders/orders.log`: the first line of the new `orders.log`.
+
+### What happened
+
+```text
+-rw-r--r-- 1 root root  376 Dec 15 17:26 orders.log
+-rw-r--r-- 1 root root  376 Dec 15 17:26 orders.log.1
+-rw-r--r-- 1 root root 5304 Dec 15 17:26 orders.log.2.gz
+17:26:34 orders[302]: reopened /var/log/orders/orders.log
+```
+
+The first three lines are `ls -l`; the last is `head -1`. Read the three files from the oldest:
+
+- **`orders.log.2.gz`, 5304 bytes**: the `orders.log.1` from before, the file that kept growing. This rotation compressed it, one round late because of `delaycompress`.
+- **`orders.log.1`, 376 bytes**: the `orders.log` your first SIGHUP made. `orders` opened `orders.log` by name, which created it, and wrote a few lines in it before the forced rotation renamed it.
+- **`orders.log`, 376 bytes**: the new file. Debian's `create` made it, and the `postrotate` SIGHUP made `orders` open it. So its first line, from `head -1`, says `reopened`.
+
+The first SIGHUP was needed because nothing was named `orders.log`. Without it, the pattern `*.log` would match no file, and `missingok` would let logrotate skip the rule quietly.
+
+`systemctl kill -s HUP` sends the signal to the service's processes without needing their process numbers (systemctl(1)). Wait a few seconds and run `ls -l /var/log/orders` again: only `orders.log` grows.
+
+**The other way.** `copytruncate` would also work without `orders`' help. logrotate copies the file and empties the original, so the descriptor stays valid. logrotate(8) warns that lines written between the copy and the emptying are lost, and that the program must open its file in append mode. Use it for programs that can't reopen their logs.
+
+```quiz
+question: "A program can't reopen its log on any signal, and you can't restart it daily. Which directive keeps its log in check?"
+choices:
+  - text: "copytruncate, accepting that a few lines may be lost at each rotation"
+    correct: true
+    why: "The file is copied and emptied in place, so the program's open descriptor keeps working."
+  - text: "create, so it gets a new file"
+    why: "The program keeps writing to the renamed file; create only makes an empty file nobody writes to."
+  - text: "delaycompress"
+    why: "It delays compression of the newest old file; the program still writes to it."
+```
+
+## Part 3 — Rotating a fast log
+
+### The idea
+
+**Why.** `daily` is a minimum interval, and the timer runs logrotate only once a day anyway. A log that grows by a gigabyte an hour would fill a disk long before the next run.
+
+**How.** Two changes, in two places:
+
+- `maxsize 1M` in the rule: rotate whenever the file is bigger than 1M, even if a day hasn't passed.
+- logrotate run more often. That is a change to its timer, not to the rule, because logrotate only checks `maxsize` when it runs.
+
+```show
+title: "Size and time together"
+text: "Step through hourly runs with maxsize 1M."
+simplifies: "Two runs and one file. No real sizes are drawn: the file is either under or over 1M. logrotate checks the state file and the size on each run."
+stage:
+  nodes:
+    timer: {at: [60, 140], icon: "⏱", label: "logrotate.timer"}
+    lr: {at: [270, 140], kind: server, label: "logrotate"}
+    log: {at: [480, 140], icon: "▤", label: "orders.log"}
+  links:
+    - timer-lr
+    - lr-log
+tables:
+  runs:
+    columns: [time, orders.log size, "rotate?"]
+    rows: []
+simulate:
+  - caption: "With OnCalendar=hourly the timer starts logrotate every hour. At this run the file is still small, and the daily rule isn't due."
+    send: [{from: timer, to: lr, label: "10:00"}, {from: lr, to: log, label: "check", at: 0.5}]
+    tables: {runs: {set: [["10:00", "under 1M", "no: under 1M, rotated today"]]}}
+  - caption: "An hour later the file has passed 1M: maxsize rotates it although a day hasn't passed."
+    send: [{from: timer, to: lr, label: "11:00"}, {from: lr, to: log, label: "rotate", at: 0.5, color: "#2b8a3e"}]
+    tables: {runs: {set: [["10:00", "under 1M", "no: under 1M, rotated today"], ["11:00", "over 1M", "yes: bigger than maxsize"]]}}
+  - caption: "The result: the file is rotated within an hour of passing 1M. How big it gets depends on how much it grows in one hour between runs."
+    ports: {log:lr: {text: "rotated", tone: ok}}
+```
+
+**Predict.** A drop-in for `logrotate.timer` with only `OnCalendar=hourly`: how many times a day will the timer fire?
+
+**Task 3.** Add `maxsize 1M` to the rule and make logrotate run every hour:
+
+```bash on:srv1
+sed -i 's/^    daily$/    daily\n    maxsize 1M/' /etc/logrotate.d/orders
+mkdir -p /etc/systemd/system/logrotate.timer.d
+printf '[Timer]\nOnCalendar=hourly\n' > /etc/systemd/system/logrotate.timer.d/hourly.conf
+systemctl daemon-reload
+systemctl show logrotate.timer -p TimersCalendar --value
+```
+
+1. `sed -i 's/^    daily$/    daily\n    maxsize 1M/' …`: add the line `maxsize 1M` after `daily` in your rule.
+2. `mkdir -p /etc/systemd/system/logrotate.timer.d`: make the timer's drop-in folder (`-p`: no error if it exists).
+3. `printf '[Timer]\nOnCalendar=hourly\n' > …hourly.conf`: a drop-in with a `[Timer]` section and one setting.
+4. `systemctl daemon-reload`: make systemd read unit files and drop-ins again.
+5. `systemctl show logrotate.timer -p TimersCalendar --value`: print only the timer's calendar schedules (`-p` picks the property, `--value` drops its name).
+
+Then fix the drop-in as the output suggests, and check again:
+
+```bash on:srv1
+printf '[Timer]\nOnCalendar=\nOnCalendar=hourly\n' > /etc/systemd/system/logrotate.timer.d/hourly.conf
+systemctl daemon-reload; systemctl restart logrotate.timer
+systemctl show logrotate.timer -p TimersCalendar --value
+systemctl list-timers logrotate.timer --no-pager
+```
+
+1. The new drop-in has an empty `OnCalendar=` line before `OnCalendar=hourly`.
+2. `systemctl daemon-reload; systemctl restart logrotate.timer`: read it, and restart the timer so it plans its next run again.
+3. `systemctl show …`: the schedules again.
+4. `systemctl list-timers logrotate.timer --no-pager`: when the timer runs next, and when it last ran.
+
+### What happened
+
+```text
+{ OnCalendar=*-*-* *:00:00 ; next_elapse=Tue 2026-12-15 18:00:00 UTC }
+{ OnCalendar=*-*-* 00:00:00 ; next_elapse=Wed 2026-12-16 00:00:00 UTC }
+{ OnCalendar=*-*-* *:00:00 ; next_elapse=Tue 2026-12-15 18:00:00 UTC }
+NEXT                            LEFT LAST                        PASSED UNIT            ACTIVATES
+Tue 2026-12-15 18:57:42 UTC 1h 31min Tue 2026-12-15 17:24:59 UTC      - logrotate.timer logrotate.service
+```
+
+**How to read a schedule.** Each `{ … }` line is one schedule. `OnCalendar=` is written out as year-month-day, then hours:minutes:seconds, where `*` means "any" (systemd.time(7)). So `*-*-* *:00:00` is every day, every hour, on the hour: `hourly`. `*-*-* 00:00:00` is every day at midnight: `daily`. `next_elapse` is the next time it matches.
+
+**The first block** printed two lines: the first drop-in added a second schedule. `OnCalendar=` is a list, so the timer had both hourly and daily.
+
+**The second block** printed one line. An empty `OnCalendar=` first clears the list (systemd.timer(5)), which left only hourly.
+
+**The timer table** has one row:
+
+| Column | Here | Means |
+|---|---|---|
+| `NEXT` | `18:57:42` | when the timer will next start logrotate |
+| `LEFT` | `1h 31min` | how long until then |
+| `LAST` | `17:24:59` | when it last started it |
+| `UNIT`, `ACTIVATES` | `logrotate.timer`, `logrotate.service` | the timer, and the service it starts |
+
+The next run is not on the hour, at 18:00, because Debian's `RandomizedDelaySec=1h` still applies: up to an hour is added at random.
+
+Every run now checks `maxsize`, so `orders.log` never gets much past 1M before it is rotated.
+
+```quiz
+question: "maxsize 1M is in the rule, but logrotate.timer still runs daily. orders.log grows 5M an hour. How big can it get?"
+choices:
+  - text: "About a day's growth, around 120M: maxsize is only checked when logrotate runs"
+    correct: true
+    why: "logrotate does nothing between runs; the timer decides how often it looks."
+  - text: "1M: logrotate watches the file"
+    why: "logrotate is not a daemon; it runs and exits."
+  - text: "2M: maxsize rotates at twice its value"
+    why: "It rotates as soon as the file is bigger than the size, at the next run."
+```
+
+## Verify
+
+```console
+labctl check logs-journal-rotation
+```
+
+The **Checks** panel runs the same checks.
+
+## Security lens
+
+- A log nobody rotates fills `/var`, and a full disk stops other services from writing, sometimes from working at all: an easy denial of service for anyone who can make a program log a lot.
+- Rotation deletes evidence after `rotate` runs. Keep enough history for your investigations, and copy what you must keep to a log server (lab 3).
+- `create` gives the new file a mode and owner: make sure a log with private data isn't created readable by everyone. `create 0640 root adm` says it explicitly.
+- `postrotate` scripts run as root. A rule file that others can write is a way to run commands as root.
+
+## Further consideration
+
+1. `orders` reopens its log on SIGHUP. Many programs reread their whole configuration on SIGHUP instead. What could go wrong if a rotation sent SIGHUP to such a program, and how would you check first?
+2. With the journal, a program just prints to its output and journald handles size and age. When is a program's own log file still the better choice?
+
+## Reference
+
+- [logrotate(8)](https://manpages.debian.org/trixie/logrotate/logrotate.8.en.html): rules, `include`, `daily`, `rotate`, `compress`, `delaycompress`, `missingok`, `notifempty`, `create`, `postrotate`, `copytruncate` and its warning, `maxsize`, `-d`, `-f`, the state file (Concepts, Parts 1–3)
+- [systemd.timer(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html): `OnCalendar=` as a list, an empty value resets it, `RandomizedDelaySec=`, `Persistent=` (Concepts, Part 3)
+- [systemd.time(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.time.html): `hourly` and `daily` written out as calendar events (Part 3)
+- [systemctl(1)](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html): `kill -s`, `show -p`, `--value`, `list-timers`, `daemon-reload` (Parts 2–3)
+- [proc_pid_fd(5)](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html): `/proc/PID/fd`, a process's open files (Part 2)

@@ -1,0 +1,30 @@
+title: "LSPs, TLVs, flooding, and Shortest Path First (SPF)"
+aliases: [isis-fundamentals-03-lsps-flooding-spf]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Close the four-router diamond on FRR r4, trace LSP flooding and CSNP/PSNP synchronization, and compare SR Linux and FRR SPF outputs.
+objectives:
+  - Identify the key TLVs inside an IS-IS Link State PDU (TLV 137, TLV 22, TLV 135)
+  - Trace LSP flooding, PSNP acknowledgments, and periodic CSNPs across a four-router diamond
+  - Verify full loopback reachability and explain vendor differences in loopback metric and ECMP defaults
+
+checks:
+  - name: "Task 1: r4 has up Level 2 adjacencies with both r2 and r3"
+    node: r4
+    cmd: show isis neighbor json
+    jq: '[.areas[].circuits[] | select(.level==2 and .state=="Up") | .interface] | sort | join(",")'
+    equals: "eth1,eth2"
+    hint: Check `show isis neighbor` on r4 and verify both eth1 and eth2 are point-to-point with hello padding disabled.
+
+  - name: "Task 1: r1 holds all four routers' Level 2 LSPs in its LSDB"
+    node: r1
+    cmd: info from state network-instance default protocols isis instance core level 2 link-state-database | as json
+    jq: '.lsp | length'
+    equals: 4
+    hint: Check `show network-instance default protocols isis database` on r1; all four routers should advertise a non-pseudonode LSP.
+
+  - name: "Task 1: r1 reaches r4's loopback (10.255.0.4) across the IS-IS backbone"
+    node: r1
+    via: sh
+    cmd: ip netns exec srbase-default ping -c3 -W1 -I 10.255.0.1 10.255.0.4
+    contains: " 0% packet loss"
+    hint: Adjacencies up but no routes? Check `show isis database detail` on r2 and r4 for Extended IP Reachability (metric-style wide).

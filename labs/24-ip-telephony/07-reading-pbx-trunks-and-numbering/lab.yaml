@@ -1,0 +1,12 @@
+type: reading
+title: "PBX, SIP trunks and numbering: dial plans, E.164, ENUM, PAI and emergency calls"
+level: intermediate
+duration: 30
+tags: [pbx, asterisk, freeswitch, dialplan, sip-trunk, did, e164, enum, pai, rfc3325, rfc6116, emergency]
+summary: How an enterprise PBX routes calls with dial plans and SIP trunks, how E.164 and ENUM map telephone numbers to SIP URIs, how P-Asserted-Identity carries trusted caller ID, and how VoIP emergency calling works.
+objectives:
+  - Explain what a Private Branch Exchange (PBX) does as a Back-to-Back User Agent and how dial-plan contexts isolate internal and external call routing
+  - Distinguish IP-authenticated and registration-based SIP trunks and trace Direct Inward Dialing (DID) routing
+  - Read an ITU-T E.164 number and convert it into an RFC 6116 ENUM DNS query under e164.arpa
+  - Explain the role of P-Asserted-Identity (RFC 3325) and Privacy (RFC 3323) in trusted caller ID presentation
+  - Describe why nomadic VoIP complicates emergency calling and how PSAP routing and location data (PIDF-LO) address it

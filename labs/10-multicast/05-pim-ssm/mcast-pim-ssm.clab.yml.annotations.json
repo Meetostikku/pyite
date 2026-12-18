@@ -1,0 +1,87 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "src",
+      "position": {
+        "x": 60,
+        "y": 220
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 230,
+        "y": 220
+      }
+    },
+    {
+      "id": "r2",
+      "position": {
+        "x": 400,
+        "y": 220
+      }
+    },
+    {
+      "id": "rogue",
+      "position": {
+        "x": 400,
+        "y": 380
+      }
+    },
+    {
+      "id": "r3",
+      "position": {
+        "x": 570,
+        "y": 220
+      }
+    },
+    {
+      "id": "h1",
+      "position": {
+        "x": 740,
+        "y": 220
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 920,
+        "y": 220
+      },
+      "script": "sudo labctl check mcast-pim-ssm",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 920,
+        "y": 280
+      },
+      "script": "sudo labctl solve mcast-pim-ssm",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 920,
+        "y": 340
+      },
+      "script": "sudo labctl reset mcast-pim-ssm",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

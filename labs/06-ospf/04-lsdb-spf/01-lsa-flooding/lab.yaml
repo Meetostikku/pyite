@@ -1,0 +1,20 @@
+title: "LSA headers, Router/Network LSAs, and reliable flooding"
+aliases: [ospf-lsdb-spf-01-lsa-flooding]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Dissect Type 1 Router and Type 2 Network LSAs across SR Linux and FRR, then originate a new prefix on r4 and watch reliable flooding and delayed LS Acks around the diamond.
+objectives:
+  - Decode OSPF LSA headers (LS Age, Sequence Number, Checksum) and compare Type 1 Router and Type 2 Network LSAs across SR Linux and FRR
+  - Trace reliable LSA flooding, re-origination, and delayed LS Acknowledgment behavior across a diamond topology
+
+checks:
+  - name: "Task 1: r4 originates 10.255.104.4/32 in its Type 1 Router-LSA and floods it to r1's LSDB"
+    node: r1
+    cmd: info from state network-instance default protocols ospf instance main area 0.0.0.0 lsdb lsa-types lsa-type router-lsa lsas lsa 10.255.0.4 link-state-id 10.255.0.4 | as json
+    jq: '[.["router-lsa"].links[] | select(.["link-id"]=="10.255.104.4")] | length'
+    equals: 1
+    hint: Check `show ip ospf database router 10.255.0.4` on r4 and confirm 10.255.104.4/32 is configured on interface lo.
+  - name: "Task 1: r1 installs an OSPF route to 10.255.104.4/32"
+    node: r1
+    cmd: show network-instance default route-table ipv4-unicast prefix 10.255.104.4/32
+    contains: "ospfv2"
+    hint: Check `show network-instance default route-table ipv4-unicast summary` on r1.

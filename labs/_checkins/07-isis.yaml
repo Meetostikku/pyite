@@ -1,0 +1,117 @@
+# Check-in for 07-isis (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: 07-isis
+ask: 8
+pass: 6
+questions:
+  - q: IS-IS packets aren't carried in IP. What does that mean for the protocol?
+    options:
+      - Adjacencies don't depend on IP addressing, and the same protocol can carry IPv4 and IPv6
+      - It can only route within one VLAN
+      - It needs a separate IP tunnel between routers
+    lab: isis-fundamentals-below-ip-three-way
+    why: IS-IS runs straight over the link layer, so IP is just information it carries.
+  - q: On a point-to-point link, how do two IS-IS routers know each can hear the other?
+    options:
+      - A three-way handshake, Down to Initializing to Up
+      - They wait for the first LSP
+      - The higher system ID decides alone
+    lab: isis-fundamentals-below-ip-three-way
+    why: The three-way handshake stops one-way links from becoming adjacencies.
+  - q: Why does IS-IS pad its hellos to the full link MTU?
+    options:
+      - So a neighbor with a smaller MTU never forms an adjacency that would break when full-size LSPs arrive
+      - To make hellos arrive faster
+      - To fill the link and keep it busy
+    lab: isis-fundamentals-interop-padding-timers
+    why: Padding turns an MTU mismatch into an obvious adjacency failure instead of a hidden one.
+  - q: Why are IS-IS LSPs built from TLVs?
+    options:
+      - New information can be added in new TLVs without changing the packet format
+      - TLVs make LSPs smaller than OSPF LSAs
+      - Each TLV is a separate packet on the wire
+    lab: isis-fundamentals-lsps-flooding-spf
+    why: Type-Length-Value fields are why IS-IS took on IPv6, TE and segment routing so easily.
+  - q: Why use wide metrics?
+    options:
+      - Narrow metrics allow only 0 to 63 per link, too small to tell fast links apart
+      - Wide metrics turn off SPF
+      - Narrow metrics don't work with IPv4
+    lab: isis-fundamentals-wide-metrics-steering
+    why: Wide metrics give 24 bits per link, enough room to steer traffic precisely.
+  - q: What does the DIS create on a shared LAN?
+    options:
+      - A pseudonode LSP that stands for the LAN, so each router links to it instead of to every other router
+      - A backup copy of every router's LSP
+      - A default route for the LAN
+    lab: isis-broadcast-dis-lan-dis-pseudonode
+    why: The pseudonode turns a full mesh of links into a star, which keeps SPF small.
+  - q: A router with a higher DIS priority joins the LAN. What happens?
+    options:
+      - It takes over as DIS, because IS-IS election pre-empts
+      - Nothing until the current DIS fails
+      - It becomes backup DIS
+    lab: isis-broadcast-dis-dis-election-preemption
+    why: Unlike OSPF, IS-IS has no backup DIS and the best candidate always wins at once.
+  - q: How does the DIS keep every router on the LAN in sync?
+    options:
+      - It sends CSNPs listing every LSP; a router missing one asks for it with a PSNP
+      - It sends every LSP again every few seconds
+      - It forms a full adjacency with each router and exchanges databases
+    lab: isis-broadcast-dis-dis-csnp-sync
+    why: CSNPs are a summary of the database, so only what's missing gets resent.
+  - q: Two routers share an Ethernet link and nothing else is on it. Why set it to point-to-point?
+    options:
+      - No DIS or pseudonode is needed, so there's less to flood and the adjacency is simpler
+      - Point-to-point links get double bandwidth
+      - Broadcast mode doesn't support IPv6
+    lab: isis-broadcast-dis-p2p-over-lan
+    why: A two-router LAN gains nothing from a DIS, only extra LSPs and SPF nodes.
+  - q: How does a Level 1 router reach destinations outside its area?
+    options:
+      - It follows a default route toward the nearest L1/L2 router that sets the ATT bit
+      - It learns every Level 2 route
+      - It asks the DIS for the route
+    lab: isis-levels-levels-and-att-bit
+    why: The nearest exit isn't always the best one, which is why route leaking exists.
+  - q: L2 routes are leaked into Level 1. What stops them leaking back up and looping?
+    options:
+      - The up/down bit, set on leaked routes so they're never sent back into Level 2
+      - A lower metric on leaked routes
+      - The ATT bit
+    lab: isis-levels-route-leaking
+    why: RFC 5302's up/down bit marks a route as having come down, so it can't go back up.
+  - q: Single-topology IS-IS carries IPv6, but one router on the path doesn't run IPv6. What happens?
+    options:
+      - SPF still sends IPv6 through it, and that IPv6 traffic is dropped
+      - SPF routes IPv6 around that router automatically
+      - The whole IS-IS domain stops
+    lab: isis-ipv6-multi-topology-single-topology-blackhole
+    why: One topology means one SPF for both families, so every link must run both.
+  - q: What does multi-topology IS-IS (MT-ID 2) give IPv6?
+    options:
+      - Its own topology and SPF, with its own metrics, separate from IPv4
+      - A second IS-IS process with its own system ID
+      - IPv6 over IPv4 tunnels
+    lab: isis-ipv6-multi-topology-multi-topology-mt2
+    why: Separate topologies let IPv4 and IPv6 take different paths, or skip routers that lack one.
+  - q: A router sets the overload bit before a reload. How do the others treat it?
+    options:
+      - They stop using it as a transit hop, but can still reach its own prefixes
+      - They drop their adjacencies with it
+      - They send all traffic through it until the reload
+    lab: isis-operations-convergence-overload-bit
+    why: Overload drains transit traffic while the router is not ready to forward it.
+  - q: What happens to an LSP that isn't refreshed before its lifetime runs out?
+    options:
+      - It is purged from every router's database
+      - It stays forever, marked stale
+      - It's converted to a pseudonode LSP
+    lab: isis-operations-convergence-lsp-lifetime-poi
+    why: Routers refresh their own LSPs well before they expire; RFC 6232 adds who purged an LSP.
+  - q: One router has the wrong IS-IS authentication key. What do its neighbors do?
+    options:
+      - Reject its packets, so no adjacency forms and its LSPs aren't accepted
+      - Accept them but log a warning
+      - Use their own key for it instead
+    lab: isis-operations-convergence-hmac-md5-auth
+    why: Authentication protects the database from rogue or misconfigured routers.

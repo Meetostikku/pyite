@@ -1,0 +1,22 @@
+title: "Shared Services VRF with asymmetric extranet RTs"
+duration: 15
+summary: Connect both corp spokes to a central Shared Services VRF on pe3 using a second asymmetric RT pair (65000:900 / 65000:901) without breaking Hub-and-Spoke isolation.
+objectives:
+  - Attach multiple Route Targets to a single VRF so prefixes participate in two overlay topologies at once
+  - Configure VRF shared on pe3 and add asymmetric extranet RTs to VRF corp on pe1 and pe2
+  - Verify both corp spokes reach Shared Services (172.16.100.10) while still hairpinning spoke-to-spoke traffic
+
+checks:
+  - name: "Task 1: h1 (corp spoke 1) reaches Shared Services (172.16.100.10)"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 172.16.100.10
+    contains: " 0% packet loss"
+    hint: Check `show ip route vrf shared` on pe3 and `show ip route vrf corp` on pe1; verify RTs 65000:900 and 65000:901.
+
+  - name: "Task 1: h2 (corp spoke 2) reaches Shared Services (172.16.100.10)"
+    node: h2
+    via: sh
+    cmd: ping -c3 -W1 172.16.100.10
+    contains: " 0% packet loss"
+    hint: Check `show ip route vrf corp` on pe2; ensure pe2 exports RT 65000:901 and imports RT 65000:900.

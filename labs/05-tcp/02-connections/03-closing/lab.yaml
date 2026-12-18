@@ -1,0 +1,14 @@
+title: "Closing: FIN, RST and TIME-WAIT"
+duration: 20
+summary: Close connections both ways, find which side waits in TIME-WAIT and why, and see a closed port answer with a reset.
+objectives:
+  - Explain why the side that closes first waits in TIME-WAIT, and what it protects
+  - Tell a FIN from an RST in a capture, and say when a host sends each
+
+checks:
+  - name: "Task 1: server holds a TIME-WAIT entry for a web fetch from client"
+    node: server
+    via: sh
+    cmd: ss -Htn state time-wait '( sport = :80 )'
+    contains: "192.168.1.10:"
+    hint: TIME-WAIT lasts 60 seconds on Linux. Fetch the page again with curl and look within a minute (ss -tn state time-wait on server).

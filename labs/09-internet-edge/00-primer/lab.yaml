@@ -1,0 +1,13 @@
+type: reading
+title: "Internet edge basics"
+level: intermediate
+duration: 20
+tags: [bgp, internet-edge, rpki, route-leaks, multihoming, ixp, ddos, anti-spoofing, ipv6]
+summary: Why BGP believes whatever its neighbours say, the ways that goes wrong (hijacks, leaks, spoofing, floods), the defences an edge router runs, and how a network with two upstreams steers its traffic.
+objectives:
+  - Explain an origin hijack and how RPKI route origin validation catches it
+  - Explain a route leak, valley-free routing, and what BGP roles and ASPA add
+  - Name the ways an edge router protects its own BGP sessions
+  - Tell outbound from inbound traffic engineering, and say why inbound is only a request
+  - Explain source address spoofing, BCP 38 and uRPF, and how blackholing fights a flood
+  - Say what changes at an IPv6 edge

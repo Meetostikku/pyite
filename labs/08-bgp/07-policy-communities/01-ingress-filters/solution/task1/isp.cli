@@ -1,0 +1,10 @@
+set / routing-policy prefix-set cust-prefixes prefix 192.168.1.0/24 mask-length-range exact
+set / routing-policy prefix-set cust-prefixes prefix 198.51.100.0/24 mask-length-range exact
+set / routing-policy prefix-set cust-prefixes prefix 198.51.101.0/24 mask-length-range exact
+set / routing-policy as-path-set peer-only as-path-set-member [ "^65200$" ]
+set / routing-policy policy import-cust statement 10 match prefix prefix-set cust-prefixes
+set / routing-policy policy import-cust statement 10 action policy-result accept
+set / routing-policy policy import-cust default-action policy-result reject
+set / routing-policy policy import-peer statement 10 match bgp as-path as-path-set peer-only
+set / routing-policy policy import-peer statement 10 action policy-result accept
+set / routing-policy policy import-peer default-action policy-result reject

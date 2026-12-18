@@ -1,0 +1,21 @@
+title: "Learning from source addresses"
+aliases: [switching-mac-01-learning]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Ping across two switches and watch both MAC tables fill in from the frames' source addresses.
+objectives:
+  - Explain how a switch learns where a machine is from the source address of the frames it sends
+  - Read a MAC table entry and say why a port can have many MAC addresses behind it
+
+checks:
+  - name: "Task 1: sw2 learned pc1 behind its uplink (eth3)"
+    node: sw2
+    via: sh
+    cmd: bridge fdb show br br0
+    contains: "02:00:00:00:00:11 dev eth3 master br0"
+    hint: Look at sw2's Switch view, or run bridge fdb show br br0 on sw2. Entries are forgotten after 5 minutes of silence, so if it was there before, send the ping again.
+  - name: "Task 1: sw2 learned pc3 on eth1"
+    node: sw2
+    via: sh
+    cmd: bridge fdb show br br0
+    contains: "02:00:00:00:00:13 dev eth1 master br0"
+    hint: pc3 only appears once it has sent a frame. Did the ping get a reply?

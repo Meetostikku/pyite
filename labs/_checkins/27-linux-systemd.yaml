@@ -1,0 +1,89 @@
+# Check-in for 27-linux-systemd (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: 27-linux-systemd
+ask: 8
+pass: 6
+questions:
+  - q: A process's parent exits while the process keeps running. What becomes its new parent?
+    options:
+      - Process 1 (or the nearest process marked as a subreaper)
+      - Nothing; its parent process identifier (PPID) becomes 0
+      - The shell that started the parent
+    lab: systemd-primer
+    why: The kernel re-parents orphans to process 1 or a subreaper, which then collects their exit status.
+  - q: On a systemd system, what replaces the old SysV runlevels 3 and 5?
+    options:
+      - multi-user.target and graphical.target
+      - rescue.target and emergency.target
+      - basic.target and sysinit.target
+    lab: systemd-primer
+    why: The runlevel(8) page maps runlevel 3 to multi-user.target and runlevel 5 to graphical.target.
+  - q: You must reset a lost root password on a Red Hat Enterprise Linux machine. Why doesn't booting into rescue.target help?
+    options:
+      - rescue.service runs sulogin, which asks for the root password
+      - rescue.target mounts no file systems at all
+      - rescue.target is only available on Debian
+    lab: systemd-reading-boot
+    why: rescue mode starts from the real root and still asks for root's password; rd.break stops earlier, in the initramfs.
+  - q: A daemon reloads its configuration on SIGHUP. Which command makes it re-read its file without stopping it?
+    options:
+      - pkill -HUP -x tallyd
+      - pkill -KILL -x tallyd
+      - pkill -STOP -x tallyd
+    lab: systemd-processes-ps-signals
+    why: SIGHUP is the conventional "reload" signal; KILL ends the process and STOP freezes it.
+  - q: ps shows a process in state T. What will start it running again without losing its work?
+    options:
+      - Sending it SIGCONT
+      - Sending it SIGTERM
+      - Raising its nice value
+    lab: systemd-processes-ps-signals
+    why: T means stopped by a signal such as SIGSTOP; SIGCONT resumes it where it left off.
+  - q: Two busy processes share one processor, one at nice 0 and one at nice 19. Roughly how is the processor split?
+    options:
+      - About 98.6% to 1.4%, by their weights 1024 and 15
+      - Exactly half each, because nice only matters for input and output
+      - The nice 19 process gets nothing until the other ends
+    lab: systemd-processes-priority
+    why: The scheduler shares the processor in proportion to the weights, and an idle processor still goes to the nice 19 process.
+  - q: An ordinary user runs renice -n 0 on their own process that is at nice 5. What happens?
+    options:
+      - Permission denied; without privilege a user can only raise the nice value
+      - It works, because the user owns the process
+      - The value changes only after the process restarts
+    lab: systemd-processes-priority
+    why: Lowering a nice value needs CAP_SYS_NICE (or a resource limit that allows it), even for your own process.
+  - q: You start a long job with & and then close the terminal. Which way of starting it keeps it running?
+    options:
+      - nohup, because it makes the job ignore SIGHUP
+      - Appending 2>&1 to the command
+      - Running fg before closing the terminal
+    lab: systemd-processes-jobs
+    why: Closing the terminal sends SIGHUP to the shell's jobs; nohup sets the job to ignore it.
+  - q: You set net.ipv4.icmp_echo_ignore_all=1 with sysctl -w. What happens at the next boot?
+    options:
+      - It goes back to the value in the sysctl.d files, unless you also write it to a file there
+      - It stays 1, because sysctl -w writes to /etc/sysctl.conf
+      - It stays 1, because /proc/sys is saved to disk on shutdown
+    lab: systemd-processes-proc-sysctl
+    why: sysctl -w only changes the running kernel; systemd-sysctl applies the files in /etc/sysctl.d at boot.
+  - q: You created /etc/systemd/system/app.service. What must you run before systemctl start sees the new file?
+    options:
+      - systemctl daemon-reload
+      - systemctl reset-failed
+      - systemctl isolate default.target
+    lab: systemd-units-unit-files
+    why: systemd reads unit files into memory; daemon-reload makes it read them again.
+  - q: What is the difference between systemctl enable and systemctl start?
+    options:
+      - enable makes the unit start at boot; start runs it now
+      - enable runs it now; start makes it start at boot
+      - They are the same command
+    lab: systemd-units-services
+    why: enable creates the wants links for the unit's install target; it doesn't start anything unless you add --now.
+  - q: A timer has Persistent=true and the machine was off at its scheduled time. What happens at the next boot?
+    options:
+      - The timer runs the service once, soon after boot, to catch up
+      - The run is skipped until the next scheduled time
+      - The timer refuses to start until you reset it
+    lab: systemd-units-timers
+    why: systemd.timer(5) says a persistent timer that missed its time while off triggers immediately when it is activated again.

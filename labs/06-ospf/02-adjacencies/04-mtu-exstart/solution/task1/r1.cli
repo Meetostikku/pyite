@@ -1,0 +1,1 @@
+set / interface ethernet-1/2 subinterface 0 ip-mtu 1500

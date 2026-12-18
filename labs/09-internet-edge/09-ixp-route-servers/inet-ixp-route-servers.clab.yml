@@ -1,0 +1,147 @@
+# Peering at an IXP: route servers: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: inet-ixp-route-servers
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        203.0.113.10 client client-eth1
+        10.255.0.1 edge edge-lo
+        192.168.1.1 edge-eth1
+        203.0.113.1 edge-eth2
+        10.255.0.100 rs rs-lo
+        192.168.1.100 rs-eth1
+        10.255.0.4 cdn cdn-lo
+        192.168.1.4 cdn-eth1
+        198.51.100.1 cdn-eth2
+        198.51.100.10 video video-eth1
+        10.255.0.5 isp isp-lo
+        192.168.1.5 isp-eth1
+        192.0.2.1 isp-eth2
+        192.0.2.10 home home-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    client:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: client · your network
+      binds:
+      - configs/client.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    edge:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: edge · AS65001 (you)
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/edge.conf:/etc/pyite/start.conf:ro
+    ixp:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: ixp · peering LAN switch
+      binds:
+      - configs/ixp.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    rs:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: rs · AS65100 (route server)
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/rs.conf:/etc/pyite/start.conf:ro
+    cdn:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: cdn · AS65004 (content)
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/cdn.conf:/etc/pyite/start.conf:ro
+    video:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: video · cdn's servers
+      binds:
+      - configs/video.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    isp:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: isp · AS4200000005 (broadband)
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/isp.conf:/etc/pyite/start.conf:ro
+    home:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: home · isp's customers
+      binds:
+      - configs/home.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - edge:eth1
+    - ixp:eth1
+  - endpoints:
+    - cdn:eth1
+    - ixp:eth2
+  - endpoints:
+    - isp:eth1
+    - ixp:eth3
+  - endpoints:
+    - rs:eth1
+    - ixp:eth4
+  - endpoints:
+    - edge:eth2
+    - client:eth1
+  - endpoints:
+    - cdn:eth2
+    - video:eth1
+  - endpoints:
+    - isp:eth2
+    - home:eth1

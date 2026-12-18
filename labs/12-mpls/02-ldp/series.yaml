@@ -1,0 +1,76 @@
+title: "Label switching with LDP"
+level: intermediate
+tags: [mpls, ldp, lfib, php, explicit-null, ordered-control, label-filtering, ttl, mtu, ldp-igp-sync, frr]
+summary: Deploy LDP over an IS-IS core, inspect LIB and LFIB push/swap/pop forwarding, compare PHP and Explicit Null, enable Ordered Control, filter labels, trace TTL and MTU behavior, and configure LDP-IGP synchronization.
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: West access LAN (h1 ↔ pe1)
+    hosts:
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+      - {ip: 192.168.1.1, node: pe1, iface: eth2}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: pe1 ↔ p1 core link
+    hosts:
+      - {ip: 10.0.1.0, node: pe1, iface: eth1}
+      - {ip: 10.0.1.1, node: p1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: p1 ↔ p2 core link
+    hosts:
+      - {ip: 10.0.2.0, node: p1, iface: eth2}
+      - {ip: 10.0.2.1, node: p2, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: p2 ↔ pe2 core link
+    hosts:
+      - {ip: 10.0.3.0, node: p2, iface: eth2}
+      - {ip: 10.0.3.1, node: pe2, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: East access LAN (pe2 ↔ h2)
+    hosts:
+      - {ip: 192.168.2.1, node: pe2, iface: eth2}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: pe1 loopback / LDP LSR ID
+    hosts:
+      - {ip: 10.255.0.1, node: pe1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: p1 loopback / LDP LSR ID
+    hosts:
+      - {ip: 10.255.0.2, node: p1, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: p2 loopback / LDP LSR ID
+    hosts:
+      - {ip: 10.255.0.3, node: p2, iface: lo}
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: pe2 loopback / LDP LSR ID
+    hosts:
+      - {ip: 10.255.0.4, node: pe2, iface: lo}
+
+tests:
+  - name: "Ping h1 → h2"
+    node: h1
+    cmd: ping -c4 -W1 192.168.2.10
+    description: Verify end-to-end reachability between h1 and h2 across the MPLS LSP.
+  - name: "Traceroute h1 → h2 (Explicit Null)"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+    description: Trace h1 to h2 and compare hop count against the PHP reverse direction.
+  - name: "Traceroute h2 → h1 (PHP)"
+    node: h2
+    cmd: traceroute -n -q1 -w1 192.168.1.10
+    trace: true
+    description: Trace h2 to h1 across PHP at p1.
+  - name: "Steady ping h1 → h2 (30 s)"
+    node: h1
+    cmd: ping -i0.2 -c150 192.168.2.10 | tail -3
+    description: Generate steady ICMP traffic while inspecting MPLS headers in Capture and Flows.

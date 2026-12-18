@@ -1,0 +1,31 @@
+set / system name host-name r3
+set / interface ethernet-1/1 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 address 10.0.2.1/31
+set / interface ethernet-1/1 subinterface 0 ipv6 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv6 address 2001:db8:0:2::1/127
+set / interface ethernet-1/2 admin-state enable
+set / interface ethernet-1/2 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/2 subinterface 0 ipv4 address 10.0.4.0/31
+set / interface ethernet-1/2 subinterface 0 ipv6 admin-state enable
+set / interface ethernet-1/2 subinterface 0 ipv6 address 2001:db8:0:4::/127
+set / interface system0 subinterface 0 ipv4 admin-state enable
+set / interface system0 subinterface 0 ipv4 address 10.255.0.3/32
+set / interface system0 subinterface 0 ipv6 admin-state enable
+set / interface system0 subinterface 0 ipv6 address 2001:db8:ffff::3/128
+set / network-instance default interface ethernet-1/1.0
+set / network-instance default interface ethernet-1/2.0
+set / network-instance default interface system0.0
+set / network-instance default protocols isis instance core admin-state enable
+set / network-instance default protocols isis instance core level-capability L2
+set / network-instance default protocols isis instance core net [ 49.0001.0000.0000.0003.00 ]
+set / network-instance default protocols isis instance core ipv4-unicast admin-state enable
+set / network-instance default protocols isis instance core ipv6-unicast admin-state disable
+set / network-instance default protocols isis instance core interface system0.0 passive true
+set / network-instance default protocols isis instance core interface system0.0 ipv4-unicast admin-state enable
+set / network-instance default protocols isis instance core interface ethernet-1/1.0 circuit-type point-to-point
+set / network-instance default protocols isis instance core interface ethernet-1/1.0 ipv4-unicast admin-state enable
+set / network-instance default protocols isis instance core interface ethernet-1/1.0 level 2 metric 50
+set / network-instance default protocols isis instance core interface ethernet-1/1.0 level 2 ipv6-unicast-metric 50
+set / network-instance default protocols isis instance core interface ethernet-1/2.0 circuit-type point-to-point
+set / network-instance default protocols isis instance core interface ethernet-1/2.0 ipv4-unicast admin-state enable

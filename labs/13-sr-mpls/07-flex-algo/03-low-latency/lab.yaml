@@ -1,0 +1,26 @@
+title: "Steering a service onto the low-latency algorithm"
+duration: 20
+summary: Build an SR policy whose whole segment list is one algorithm 128 SID, steer the Gold service into it by BGP color, measure the round trip drop, then break the south path and see what happens to Gold.
+objectives:
+  - Explain how a single Flex-Algo prefix SID carries a packet along a constrained path that no router holds per-flow state for
+  - Steer a BGP service onto a Flex-Algo path through an SR policy and BGP color, and measure the latency difference
+  - Explain what happens to steered traffic when an algorithm has no path, and how that differs from RFC 9350's rule
+
+checks:
+  - name: "Task 1: r1 has an active SR policy (color 100, endpoint 10.255.0.5) with BSID 24100"
+    node: r1
+    cmd: show sr-te policy
+    regex: "10\\.255\\.0\\.5\\s+100\\s+.*24100\\s+Active"
+    hint: Run `show sr-te policy` on r1.
+  - name: "Task 2: Gold (192.168.3.0/24) leaves r1 with label 16105 on eth2; Bulk keeps 16005 on eth1"
+    node: r1
+    cmd: show ip route bgp json
+    jq: '(.["192.168.3.0/24"][0].nexthops | any(.srteColor == 100) and any(.fib == true and .interfaceName == "eth2" and .labels == [16105])) and (.["192.168.2.0/24"][0].nexthops | any(.fib == true and .interfaceName == "eth1" and .labels == [16005]))'
+    equals: "true"
+    hint: Run `show ip route 192.168.3.0/24` and `show ip route 192.168.2.0/24` on r1.
+  - name: "Task 2: h1 reaches Gold with an average round trip under 25 ms"
+    node: h1
+    via: sh
+    cmd: "ping -c 5 -i 0.3 -q -W 1 192.168.3.10 | awk -F/ '/^rtt/ {print ($5<25)?\"fast\":\"slow\"}'"
+    contains: "fast"
+    hint: Run the Ping Gold test and read the average on the rtt line.

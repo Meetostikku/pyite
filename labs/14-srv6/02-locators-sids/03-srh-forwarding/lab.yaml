@@ -1,0 +1,30 @@
+title: "Inside the SRH: watching Segments Left count down"
+aliases: [srv6-01-locators-sids-03-srh-forwarding]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Steer h1 to h2 onto the south path using an inline SRH SID list and watch Segments Left count down hop by hop in live captures.
+objectives:
+  - Explain how the IPv6 Segment Routing Header stores a reversed SID list and uses Segments Left to advance the Destination Address
+  - Install an inline SRv6 policy on a Linux host and trace live SRH forwarding across transit and End SID routers
+
+checks:
+  - name: "Task 1: h1 installs an inline SRv6 policy for h2 via [fc00:0:3::, fc00:0:4::]"
+    node: h1
+    via: sh
+    cmd: "ip -6 route show 2001:db8:2::10"
+    contains: "fc00:0:3::"
+    regex: "encap seg6 mode inline.*fc00:0:3::.*fc00:0:4::"
+    hint: "Run `nf-srv6 show` on h1 and verify the inline policy for `2001:db8:2::10/128`."
+
+  - name: "Task 1: h1 reaches h2 via the south End SID path (r3 → r4)"
+    node: h1
+    via: sh
+    cmd: "ping -6 -c3 -W1 2001:db8:2::10 && traceroute -6 -n -I -m 6 -q1 -w1 2001:db8:2::10"
+    contains: "2001:db8:0:4::1"
+    hint: "Check `ip -6 route show fc00:0:3::` on r3 and `ip -6 route show fc00:0:4::` on r4; hop 3 should be `2001:db8:0:4::1` (r4's south interface facing r3)."
+
+tests:
+  - name: "Steady ping h1 → h2 (20 s, SRH capture)"
+    node: h1
+    cmd: ping -6 -i0.2 -c100 2001:db8:2::10 | tail -3
+    record: 1m
+    description: Generate steady traffic for Capture, Flows, and live Show in action cards.

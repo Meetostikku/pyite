@@ -1,0 +1,24 @@
+title: "L1→L2 area summarization"
+aliases: [isis-levels-03-area-summarization]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Summarize Area 49.0001's access prefixes into Level 2 as 192.168.0.0/23 on both border routers and verify optimal end-to-end reachability.
+objectives:
+  - Summarize Level 1 area prefixes into Level 2 on both border routers
+  - Verify the summary inherits each border's L1 cost and preserves optimal symmetric forwarding
+
+checks:
+  - name: "Task 1: r4 learns the summarized L1 prefix 192.168.0.0/23 via r3 (10.0.4.0) without the specific /24"
+    node: r4
+    cmd: show ip route isis json
+    jq: '((.["192.168.0.0/23"][0].nexthops[0].ip // "") + "|" + ((.["192.168.1.0/24"] // null) == null | tostring))'
+    equals: "10.0.4.0|true"
+    hint: Check `show ip route isis` on r4; both r2 and r3 must summarize 192.168.0.0/23 from L1 to L2, and export-policy must allow L1-to-L2 propagation.
+
+  - name: "Task 1: h1 reaches h2 (192.168.2.10) end to end"
+
+    baseline: true   # a guard: passes from the start, must still pass after the task
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Check `traceroute -n -q1 -w1 192.168.2.10` from h1 and routes on r1 and r4.

@@ -1,0 +1,28 @@
+title: "nginx as a reverse proxy and load balancer"
+duration: 50
+summary: Publish the office web site on gw1's public address through nginx instead of NAT, spread the requests over srv1 and el1, pass the client's real address on in X-Forwarded-For, and watch nginx route around a backend that stops.
+objectives:
+  - Explain what a reverse proxy does that destination NAT doesn't, from both ends of the connection
+  - Configure nginx with an upstream group and proxy_pass, and enable the site
+  - Spread requests over two backends and see round robin, then what happens when one stops
+  - Pass the client's address on with X-Forwarded-For, and say why a backend must not trust it from anyone
+
+checks:
+  - name: "Task 1: ext1 gets the office page from gw1's public address, port 80, through nginx"
+    node: ext1
+    via: sh
+    cmd: curl -s -m3 http://203.0.113.1/
+    regex: '^(srv1|el1): you are 192\.168\.10\.1\b'
+    hint: "On gw1, systemctl status nginx and nginx -t; ss -ltnp shows who listens on port 80."
+  - name: "Task 2: requests to gw1 are spread over srv1 and el1"
+    node: ext1
+    via: sh
+    cmd: 'for i in 1 2 3 4 5 6; do curl -s -m3 http://203.0.113.1/; done | cut -d: -f1 | sort -u | tr "\n" " "'
+    contains: "el1 srv1"
+    hint: "Fetch the page a few times from ext1. Which servers are in the upstream group on gw1?"
+  - name: "Task 3: the backends see ext1's address in X-Forwarded-For"
+    node: ext1
+    via: sh
+    cmd: 'for i in 1 2; do curl -s -m3 http://203.0.113.1/; done'
+    regex: '(?s)X-Forwarded-For: 203\.0\.113\.10\n.*X-Forwarded-For: 203\.0\.113\.10\n'
+    hint: "Each backend's page prints the X-Forwarded-For header it received. Which proxy_set_header lines does gw1's site have?"

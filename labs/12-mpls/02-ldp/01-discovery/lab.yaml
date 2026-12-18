@@ -1,0 +1,16 @@
+title: "LDP discovery and the session state machine"
+aliases: [mpls-ldp, mpls-01-ldp]   # ids before series conversion / ADR-0013; saved progress and links still work
+duration: 15
+summary: Enable LDP on a core link, verify UDP/646 Basic Discovery and TCP/646 Active/Passive role selection, and trace the LDP session state machine to OPERATIONAL.
+objectives:
+  - Establish an LDP session over an IS-IS link using loopback transport addresses
+  - Predict and verify Active vs Passive TCP role selection from transport addresses
+  - Trace LDP Basic Discovery and the five-state session FSM to OPERATIONAL
+
+checks:
+  - name: "Task 1: pe1 has an OPERATIONAL LDP session to p1 (10.255.0.2)"
+    node: pe1
+    cmd: show mpls ldp neighbor json
+    jq: '[.neighbors[] | select(.neighborId=="10.255.0.2" and .state=="OPERATIONAL")] | length'
+    equals: 1
+    hint: Check `show mpls ldp discovery` and `show mpls ldp neighbor` on pe1 and p1.

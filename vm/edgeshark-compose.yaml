@@ -1,0 +1,100 @@
+# Edgeshark (siemens/edgeshark deployments/wget/docker-compose.yaml), pinned for PYITE:
+# images by digest (ghostwire 2.8.0, packetflix 1.0.1, tested 2026-11-23) instead of :stable,
+# pulled only when missing. To upgrade: update both digests, run scripts/install.sh, test captures.
+name: 'edgeshark'
+services:
+    gostwire:
+        image: 'ghcr.io/siemens/ghostwire@sha256:7e6d286d12145296477e375d123e82bf774e907ddc9a17b600b98deebe82b9e4' # 2.8.0
+        pull_policy: missing
+        restart: 'unless-stopped'
+        read_only: true
+        # Since the container file system is read-only, explicitly provide a
+        # writable /tmp: on Industrial Edge devices, gostwire copies the IE App
+        # database there in order to look up IE App icons and titles.
+        tmpfs:
+            - /tmp
+        entrypoint:
+        - "/gostwire"
+        - "--http=[::]:5000"
+        - "--brand=Edgeshark"
+        user: "65534"
+        # In order to set only exactly a specific set of capabilities without
+        # any additional Docker container default capabilities, we need to drop
+        # "all" capabilities. Regardless of the order (there ain't one) of YAML
+        # dictionary keys, Docker carries out dropping all capabilities first,
+        # and only then adds capabilities. See also:
+        # https://stackoverflow.com/a/63219871.
+        cap_drop:
+            - ALL
+        cap_add:
+            - CAP_SYS_ADMIN       # change namespaces
+            - CAP_SYS_CHROOT      # change mount namespaces
+            - CAP_SYS_PTRACE      # access nsfs namespace information
+            - CAP_DAC_READ_SEARCH # access/scan /proc/[$PID]/fd itself
+            - CAP_DAC_OVERRIDE    # access container engine unix domain sockets without being rude, erm, root.
+            - CAP_NET_RAW         # pingin' 'round
+            - CAP_NET_ADMIN       # 'nuff tables
+        security_opt:
+            # The default Docker container AppArmor profile blocks namespace
+            # discovery, due to reading from /proc/$PID/ns/* is considered to be
+            # ptrace read/ready operations.
+            - apparmor:unconfined
+        # Essential since we need full PID view.
+        pid: 'host'
+        cgroup: host
+        networks:
+            99-ghost-in-da-edge:
+                priority: 100
+
+    edgeshark:
+        image: 'ghcr.io/siemens/packetflix@sha256:46b5660ef8fa39f7d15ee06fb16aa683dd01046c70013bc2960b016b3ddaca10' # 1.0.1
+        pull_policy: missing
+        read_only: true
+        restart: 'unless-stopped'
+        entrypoint:
+        - "/packetflix"
+        - "--port=5001"
+        - "--discovery-service=gostwire.ghost-in-da-edge"
+        - "--gw-port=5000"
+        - "--proxy-discovery"
+        - "--debug"
+
+        ports:
+        - "5001:5001"
+
+        # Run as non-root user (baked into the meta data of the image anyway).
+        user: "65534"
+
+        # In order to set only exactly a specific set of capabilities without
+        # any additional Docker container default capabilities, we need to drop
+        # "all" capabilities. Regardless of the order (there ain't one) of YAML
+        # dictionary keys, Docker carries out dropping all capabilities first,
+        # and only then adds capabilities. See also:
+        # https://stackoverflow.com/a/63219871.
+        cap_drop:
+            - ALL
+        cap_add:
+            - CAP_SYS_ADMIN     # change namespaces
+            - CAP_SYS_CHROOT    # change mount namespaces
+            - CAP_SYS_PTRACE    # access nsfs namespace information
+            - CAP_DAC_READ_SEARCH # discover and use bind-mounted network namespaces
+            - CAP_NET_ADMIN     # allow dumpcap to control promisc. mode
+            - CAP_NET_RAW       # capture raw packets, and not that totally burnt stuff
+        security_opt:
+            # The default Docker container AppArmor profile blocks namespace
+            # discovery, due to reading from /proc/$PID/ns/* is considered to be
+            # ptrace read/ready operations.
+            - apparmor:unconfined
+
+        # Essential since we need full PID view.
+        pid: 'host'
+
+        networks:
+            99-ghost-in-da-edge:
+                priority: 100
+
+networks:
+    99-ghost-in-da-edge:
+        name: ghost-in-da-edge
+        internal: false
+        

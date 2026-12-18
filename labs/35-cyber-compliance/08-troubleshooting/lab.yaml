@@ -1,0 +1,126 @@
+title: "Audit findings troubleshooting"
+level: advanced
+duration: 75
+tags: [security, compliance, troubleshooting, audit, pam, rsyslog, nftables, evidence]
+summary: An assessor retests srv1's controls months after they were built and raises four findings, on failed logins, missing audit records, timestamps and the boundary. Trace each from what the assessor saw to the setting that causes it, and fix it without weakening the control.
+objectives:
+  - Reproduce an assessor's finding with the assessor's own test before changing anything
+  - Follow a control's chain, from the event through every component that handles it, to the one that behaves differently from the plan
+  - Fix a finding so the control again meets the system security plan, without switching the control off
+  - Retest and keep the result as evidence that the finding is closed
+
+ipam:
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: outside, standing in for the Internet (documentation range, RFC 5737)
+    hosts:
+      - {ip: 203.0.113.1, node: fw1, iface: eth1}
+      - {ip: 203.0.113.10, node: ext1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: server LAN
+    hosts:
+      - {ip: 192.168.2.1, node: fw1, iface: eth2}
+      - {ip: 192.168.2.10, node: srv1, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: staff LAN
+    hosts:
+      - {ip: 192.168.3.1, node: fw1, iface: eth3}
+      - {ip: 192.168.3.10, node: ws1, iface: eth1}
+
+checks:
+  - name: "Ticket 1: failures before a successful login don't count towards tester's lockout"
+    node: srv1
+    via: sh
+    cmd: >-
+      faillock --user tester --reset;
+      bad-logins tester 127.0.0.1 4 >/dev/null; a=$(bad-logins tester 127.0.0.1 1 Lab-tester-1);
+      bad-logins tester 127.0.0.1 4 >/dev/null; b=$(bad-logins tester 127.0.0.1 1 Lab-tester-1);
+      faillock --user tester --reset;
+      case "$a $b" in *"logged in"*"logged in"*) echo correct;; *) echo "not yet: first round [$a], second round [$b]";; esac
+    contains: correct
+    hint: "Run the assessor's test, then faillock --user tester after each step. Where do the records first differ from what the plan expects? Then read the PAM stacks sshd uses, top to bottom."
+  - name: "Baseline: five wrong passwords in a row still lock tester"
+    baseline: true
+    node: srv1
+    via: sh
+    cmd: >-
+      faillock --user tester --reset; bad-logins tester 127.0.0.1 5 >/dev/null;
+      r=$(bad-logins tester 127.0.0.1 1 Lab-tester-1); faillock --user tester --reset;
+      case "$r" in *refused*) echo "still locks";; *) echo "no lockout: $r";; esac
+    contains: "still locks"
+    hint: "AC-7 still applies: fix the finding without loosening deny, fail_interval or unlock_time."
+  - name: "Ticket 2: sudo's records reach /var/log/auth.log"
+    node: srv1
+    via: sh
+    cmd: >-
+      t="assessor-probe-$$-$RANDOM"; logger -p authpriv.notice -t sudo "$t"; sleep 1;
+      grep -q "sudo: $t" /var/log/auth.log && echo correct || echo "not yet: the probe is not in auth.log"
+    contains: correct
+    hint: "Follow one sudo event from the journal (journalctl -t sudo) to rsyslog to the file. Where does it stop? rsyslog reads every file it includes, in order."
+  - name: "Ticket 3: srv1's records are stamped in UTC"
+    node: srv1
+    via: sh
+    cmd: >-
+      [ "$(date +%z)" = "+0000" ] || { echo "not yet: srv1's offset is $(date +%z)"; exit 0; };
+      t="assessor-probe-$$-$RANDOM"; logger -p authpriv.notice -t check "$t"; sleep 1;
+      grep -E "\+00:00 srv1 check: $t" /var/log/auth.log >/dev/null && echo correct || echo "not yet: auth.log's offset"
+    contains: correct
+    hint: "Compare date on srv1 and fw1, and the offsets at the end of each auth.log timestamp. What does srv1's plan say, and which programs read the setting only when they start?"
+  - name: "Ticket 4: from the Internet, srv1 answers on TCP 80 only"
+    node: ext1
+    via: sh
+    cmd: >-
+      o=""; for p in 80 22 8080; do timeout 3 bash -c "echo > /dev/tcp/192.168.2.10/$p" 2>/dev/null && o="$o $p"; done;
+      [ "$o" = " 80" ] && echo correct || echo "not yet: open from ext1:$o"
+    contains: correct
+    hint: "Run the outside test, then read fw1's forward chain with its counters, rule by rule, against /etc/ssp/flows.txt. Which rule matched ext1's packets?"
+  - name: "Baseline: staff still reach srv1's page and SSH, and fw1 keeps its rules after a restart"
+    baseline: true
+    node: ws1
+    via: sh
+    cmd: >-
+      o=""; for p in 80 22 8080; do timeout 3 bash -c "echo > /dev/tcp/192.168.2.10/$p" 2>/dev/null && o="$o $p"; done;
+      [ "$o" = " 80 22" ] && echo "staff ok" || echo "staff reach:$o"
+    contains: "staff ok"
+    hint: "Staff need srv1's TCP 80 and 22, and nothing else; flows.txt is the plan."
+  - name: "Baseline: fw1 loads the same rules at boot"
+    baseline: true
+    node: fw1
+    via: sh
+    cmd: >-
+      systemctl is-enabled nftables >/dev/null 2>&1 && nft -c -f /etc/nftables.conf &&
+      [ "$(grep -c accept /etc/nftables.conf)" -eq "$(nft list ruleset | grep -c accept)" ] && echo "boot ok" || echo "boot differs"
+    contains: "boot ok"
+    hint: "A fix made only in the running rule set is gone at the next boot. Change /etc/nftables.conf too."
+
+tests:
+  - name: "The assessor's AC-7 retest (4 wrong, right, 4 wrong, right)"
+    node: ws1
+    cmd: "bad-logins tester 192.168.2.10 4; bad-logins tester 192.168.2.10 1 Lab-tester-1; bad-logins tester 192.168.2.10 4; bad-logins tester 192.168.2.10 1 Lab-tester-1"
+    description: Four SSH logins as tester with a wrong password, one with the right one, and the same again.
+  - name: "tester's failure records on srv1"
+    node: srv1
+    cmd: faillock --user tester
+    description: The failures pam_faillock holds for tester, with time and source.
+  - name: "Unlock tester on srv1"
+    node: srv1
+    cmd: faillock --user tester --reset; faillock --user tester
+    description: Clears tester's failure records, as an administrator releasing a locked account does.
+  - name: "A sudo event on srv1, in the journal and in auth.log"
+    node: srv1
+    cmd: "su - alice -c 'echo Lab-alice-1 | sudo -S -k true' 2>/dev/null; sleep 1; echo '--- journal'; journalctl -t sudo -n 2 --no-pager -o short-iso; echo '--- auth.log'; grep ' sudo' /var/log/auth.log | tail -n 2"
+    description: alice runs one command with sudo; then the newest sudo records in the journal and in auth.log.
+  - name: "The time on srv1"
+    node: srv1
+    cmd: "date -Iseconds; tail -n 1 /var/log/auth.log"
+    description: srv1's clock with its offset, and the newest line in its auth.log.
+  - name: "Reach srv1 from the Internet"
+    node: ext1
+    cmd: "for p in 80 22 8080; do timeout 3 bash -c \"echo > /dev/tcp/192.168.2.10/$p\" 2>/dev/null && echo \"tcp/$p: open\" || echo \"tcp/$p: no answer\"; done"
+    description: ext1 tries srv1's web page, SSH and admin console, as the assessor's outside scan did.
+  - name: "fw1's rules and counters"
+    node: fw1
+    cmd: nft list ruleset
+    description: The rule set fw1 runs, with its counters.

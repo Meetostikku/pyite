@@ -1,0 +1,27 @@
+title: "Finding answers: man, info, help and type"
+duration: 40
+summary: Read a manual page's SYNOPSIS, pick the right manual section, search every page by keyword, use info and /usr/share/doc, and ask the shell itself about its builtins with type and help.
+objectives:
+  - Choose the right manual section (man 1 passwd against man 5 passwd) and read a page's SYNOPSIS notation
+  - Search the manual by keyword with man -k, and know when info and /usr/share/doc hold more
+  - Tell a builtin from a program with type, and read a builtin's help with help
+
+checks:
+  - name: "Task 1: /root/answers/home-field holds the number of the /etc/passwd field that holds the home directory"
+    node: srv1
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/home-field 2>/dev/null)" = 6 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "man passwd opens the page for the command. The file's format is in another section of the manual."
+  - name: "Task 2: /root/answers/tabs-command names the command that converts tabs to spaces"
+    node: srv1
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/tabs-command 2>/dev/null)" = expand ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "man -k WORD searches the one-line description of every page for WORD."
+  - name: "Task 3: /root/answers/read-timeout holds the option of the read builtin that sets a timeout"
+    node: srv1
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/read-timeout 2>/dev/null)" = "-t" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "type read says what read is. A builtin has no manual page of its own here; the shell has a command that prints a builtin's help."

@@ -1,0 +1,12 @@
+type: reading
+title: "Rates and queues: buckets, schedulers and AQM"
+level: intermediate
+duration: 25
+tags: [qos, token-bucket, policing, shaping, scheduling, drr, aqm, codel, ecn]
+summary: The machinery behind a QoS policy. How a token bucket measures a rate, what policers and shapers do with it, how schedulers share a link between queues, how big a buffer should be, and how active queue management keeps queues short.
+objectives:
+  - Work out how much traffic a token bucket of rate r and depth b lets through in a given time
+  - Explain the difference between a policer and a shaper, and what each does to TCP
+  - Compare strict priority, weighted round robin, deficit round robin and fair queuing
+  - Estimate a buffer from round-trip time and rate, and explain bufferbloat
+  - Explain how RED, CoDel, fq_codel and ECN keep delay low

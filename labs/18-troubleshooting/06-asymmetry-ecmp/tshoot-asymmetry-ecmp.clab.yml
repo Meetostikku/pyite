@@ -1,0 +1,176 @@
+# Asymmetric paths and ECMP: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: tshoot-asymmetry-ecmp
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.1.10 client client-eth1
+        192.168.4.10 corp corp-eth1
+        10.255.0.1 r1 r1-lo
+        192.168.1.1 r1-eth1
+        192.168.4.1 r1-eth4
+        10.0.1.0 r1-eth2
+        10.0.2.0 r1-eth3
+        10.255.0.2 fw1 fw1-lo
+        10.0.1.1 fw1-eth1
+        10.0.3.0 fw1-eth2
+        10.255.0.3 fw2 fw2-lo
+        10.0.2.1 fw2-eth1
+        10.0.4.0 fw2-eth2
+        10.255.0.4 r2 r2-lo
+        192.168.3.1 r2-eth3
+        192.168.2.1 r2-eth4
+        10.0.3.1 r2-eth1
+        10.0.4.1 r2-eth2
+        192.168.3.10 api api-eth1
+        192.168.2.10 web web-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    client:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: client · users
+      binds:
+      - configs/client.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    corp:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: corp · finance
+      binds:
+      - configs/corp.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    r1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: r1 · campus edge
+      env:
+        PYITE_FRR_DAEMONS: ospfd staticd
+      binds:
+      - configs/r1.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip route del default dev eth0 2>/dev/null || true
+      - sysctl -w net.ipv4.fib_multipath_hash_policy=1
+    fw1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: fw1 · upper transit
+      env:
+        PYITE_FRR_DAEMONS: ospfd staticd
+      binds:
+      - configs/fw1.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip route del default dev eth0 2>/dev/null || true
+      - sysctl -w net.netfilter.nf_conntrack_tcp_loose=0
+      - nft add table ip stateful
+      - nft add chain ip stateful forward '{ type filter hook forward priority 0; policy accept; }'
+      - nft add rule ip stateful forward ip daddr 192.168.2.10 tcp dport 80 ct state established,related counter accept
+      - nft add rule ip stateful forward ip daddr 192.168.2.10 tcp dport 80 tcp flags syn / fin,syn,rst,ack ct state new counter
+        accept
+      - nft add rule ip stateful forward ip daddr 192.168.2.10 tcp dport 80 counter drop
+    fw2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: fw2 · lower transit
+      env:
+        PYITE_FRR_DAEMONS: ospfd staticd
+      binds:
+      - configs/fw2.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip route del default dev eth0 2>/dev/null || true
+      - nft add table ip filter
+      - nft add chain ip filter forward '{ type filter hook forward priority 0; policy accept; }'
+      - nft add rule ip filter forward ip daddr 192.168.3.10 tcp dport 80 counter drop
+    r2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: r2 · DC edge
+      env:
+        PYITE_FRR_DAEMONS: ospfd staticd
+      binds:
+      - configs/r2.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip route del default dev eth0 2>/dev/null || true
+      - sysctl -w net.ipv4.fib_multipath_hash_policy=0
+    api:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: api · ECMP service
+      binds:
+      - configs/api.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    web:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: web · firewalled app
+      binds:
+      - configs/web.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - client:eth1
+    - r1:eth1
+  - endpoints:
+    - corp:eth1
+    - r1:eth4
+  - endpoints:
+    - r1:eth2
+    - fw1:eth1
+  - endpoints:
+    - r1:eth3
+    - fw2:eth1
+  - endpoints:
+    - fw1:eth2
+    - r2:eth1
+  - endpoints:
+    - fw2:eth2
+    - r2:eth2
+  - endpoints:
+    - r2:eth3
+    - api:eth1
+  - endpoints:
+    - r2:eth4
+    - web:eth1

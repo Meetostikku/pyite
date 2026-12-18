@@ -1,0 +1,49 @@
+#!/bin/sh
+# pyite-apparmor start|stop|name: an AppArmor policy namespace of this node's own, for the labs that teach AppArmor
+# (32-linux-security, hardening-mac; Gitea #837 decided labs work within the VM's AppArmor, never around it).
+#
+# A lab node shares the VM's kernel, and AppArmor policy lives in that kernel. So a profile loaded from a node into
+# the root namespace would sit next to the VM's own profiles and could confine VM programs by path. Instead, each
+# node gets a child namespace, pyite-<container name>: a profile there confines only processes put into it, and
+# it never touches the VM's profiles. Run by pyite-apparmor.service (disabled in the image; a lab enables it):
+#   start  mounts securityfs in this node, makes the namespace, and points apparmor_parser at it
+#          (/etc/apparmor/parser.conf "namespace=", so apparmor_parser, aa-enforce and aa-complain load there);
+#          writes AA_NS=<namespace> to /run/pyite-apparmor.env for units that run a program confined
+#   stop   removes the namespace with every profile in it (at the lab's stop, when systemd shuts down)
+#   name   prints the namespace's name
+set -eu
+sec=/sys/kernel/security
+nsdir=$sec/apparmor/policy/namespaces
+
+name() {
+  # the container's name, which containerlab makes unique per lab and node (nf-<prefix>-<lab>-<node>)
+  n=$(tr '\0' '\n' < /proc/1/environ 2>/dev/null | sed -n 's/^CLAB_LABEL_CLAB_NODE_LONGNAME=//p' | head -n 1)
+  # outside containerlab: this node's host name and machine ID (new at every boot, Gitea #839)
+  [ -n "$n" ] || n="$(hostname)-$(head -c 12 /etc/machine-id)"
+  echo "pyite-$(printf %s "$n" | tr -c 'A-Za-z0-9_.-' '-')"
+}
+
+case ${1:-} in
+start)
+  mountpoint -q "$sec" || mount -t securityfs securityfs "$sec"
+  ns=$(name)
+  [ -d "$nsdir/$ns" ] || mkdir "$nsdir/$ns"
+  conf=/etc/apparmor/parser.conf
+  sed -i '/^# pyite-apparmor:/d; /^namespace=pyite-/d' "$conf"
+  printf '%s\n' "# pyite-apparmor: load into this node's own namespace, never the VM's root one" "namespace=$ns" >> "$conf"
+  echo "AA_NS=$ns" > /run/pyite-apparmor.env
+  echo "AppArmor namespace $ns ready"
+  ;;
+stop)
+  ns=$(name)
+  if [ -d "$nsdir/$ns" ]; then
+    # removing the namespace removes every profile in it (apparmor.d(5): ":ns:" names a namespace)
+    printf ':%s:' "$ns" > "$sec/apparmor/.remove" 2>/dev/null || rmdir "$nsdir/$ns"
+  fi
+  sed -i '/^# pyite-apparmor:/d; /^namespace=pyite-/d' /etc/apparmor/parser.conf
+  rm -f /run/pyite-apparmor.env
+  echo "AppArmor namespace $ns removed"
+  ;;
+name) name ;;
+*) echo "usage: pyite-apparmor start|stop|name" >&2; exit 2 ;;
+esac

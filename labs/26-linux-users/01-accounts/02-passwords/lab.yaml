@@ -1,0 +1,34 @@
+title: "Passwords, ageing and locking"
+duration: 40
+summary: Set a password and force a change at the next login, give passwords a lifetime with chage and /etc/login.defs, and shut an account for someone on leave so that no login works.
+objectives:
+  - Read the password field of /etc/shadow and passwd -S, and tell a hash, a locked password and no password apart
+  - Set a password and make it expire at once, so the user must choose their own at the next login
+  - Set the minimum, maximum and warning ages of a password, for one account and for every new one
+  - Lock a password and expire an account, and say which logins each one stops
+
+checks:
+  - name: "Task 1: carol has a password and must change it at her next login"
+    node: srv1
+    via: sh
+    cmd: 'l=$(getent shadow carol); h=$(echo "$l" | cut -d: -f2); d=$(echo "$l" | cut -d: -f3); case "$h" in \$*) [ "$d" = 0 ] && echo correct || echo "not yet: last change is $d";; *) echo "not yet: no password hash";; esac'
+    contains: correct
+    hint: "getent shadow carol shows field 2 (the hash) and field 3 (the last change). passwd sets a password; chage -l carol shows when it must be changed."
+  - name: "Task 2: alice's password lasts at most 90 days, at least 1 day, with a warning 14 days ahead"
+    node: srv1
+    via: sh
+    cmd: '[ "$(getent shadow alice | cut -d: -f4-6)" = "1:90:14" ] && echo correct || echo "not yet: $(getent shadow alice | cut -d: -f4-6)"'
+    contains: correct
+    hint: "chage -l alice shows the three numbers; chage -m, -M and -W set them."
+  - name: "Task 3: new accounts get a password that lasts at most 90 days"
+    node: srv1
+    via: sh
+    cmd: 'grep -Eq "^PASS_MAX_DAYS[[:space:]]+90[[:space:]]*$" /etc/login.defs && echo correct || echo "not yet: $(grep ^PASS_MAX_DAYS /etc/login.defs)"'
+    contains: correct
+    hint: "useradd reads its default ageing from /etc/login.defs. grep PASS_ /etc/login.defs shows the lines."
+  - name: "Task 4: bob's password is locked and his account has expired"
+    node: srv1
+    via: sh
+    cmd: 'l=$(getent shadow bob); h=$(echo "$l" | cut -d: -f2); e=$(echo "$l" | cut -d: -f8); today=$(( $(date +%s) / 86400 )); case "$h" in !*) [ -n "$e" ] && [ "$e" -le "$today" ] && echo correct || echo "not yet: the account has not expired";; *) echo "not yet: the password is not locked";; esac'
+    contains: correct
+    hint: "passwd -S bob shows L for a locked password; chage -l bob shows when the account expires. passwd -l and chage -E each change one of them."

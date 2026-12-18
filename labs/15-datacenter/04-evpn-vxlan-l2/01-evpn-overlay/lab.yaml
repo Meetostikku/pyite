@@ -1,0 +1,22 @@
+title: The EVPN overlay control plane
+aliases: [dc-evpn-vxlan-l2-01-evpn-overlay]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Build an iBGP EVPN overlay control plane over the eBGP leaf-spine underlay using loopback peering and spine route reflectors.
+objectives:
+  - Explain why separating an iBGP EVPN overlay from an eBGP underlay preserves leaf VTEP next hops
+  - Configure loopback iBGP EVPN sessions on leaf1 and leaf2 to both spine route reflectors
+
+checks:
+  - name: "Task 1: leaf1 has established iBGP EVPN sessions to both spine route reflectors"
+    node: leaf1
+    cmd: info from state network-instance default protocols bgp | as json
+    jq: '[.neighbor[] | select(.["peer-group"]=="evpn-overlay" and .["session-state"]=="established") | .["peer-address"]] | sort | join(",")'
+    equals: "10.255.0.1,10.255.0.2"
+    hint: Check `show network-instance default protocols bgp neighbor` on leaf1 for neighbors 10.255.0.1 and 10.255.0.2 in group evpn-overlay.
+
+  - name: "Task 1: leaf2 has established iBGP EVPN sessions to both spine route reflectors"
+    node: leaf2
+    cmd: info from state network-instance default protocols bgp | as json
+    jq: '[.neighbor[] | select(.["peer-group"]=="evpn-overlay" and .["session-state"]=="established") | .["peer-address"]] | sort | join(",")'
+    equals: "10.255.0.1,10.255.0.2"
+    hint: Check `show network-instance default protocols bgp neighbor` on leaf2 for neighbors 10.255.0.1 and 10.255.0.2 in group evpn-overlay.

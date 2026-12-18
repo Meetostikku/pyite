@@ -1,0 +1,641 @@
+# SELinux
+
+## Before you start
+
+- `hardening-primer`: how discretionary and mandatory access control stack in the Linux kernel.
+- `hardening-mac`: confining a program with AppArmor's path-based profiles on `srv1`.
+
+## How SELinux works: the big picture
+
+In lab `hardening-mac`, you confined a program with AppArmor. An AppArmor profile lists file paths a program may use, and the kernel blocks everything else. That works well for files, but paths have limits: a file's path changes when you move it, and network ports have no file path at all.
+
+Red Hat Enterprise Linux (RHEL), CentOS Stream, and Fedora solve this with a different mandatory access control (MAC) system: **Security-Enhanced Linux (SELinux)**. Instead of naming paths, SELinux puts a **label** on every process, file, and network port. One system-wide policy then states which process labels may touch which file or port labels.
+
+This lesson walks through the four parts you meet on an SELinux server:
+
+- **Labels:** how to read a label and how the policy matches them.
+- **Modes:** how to switch between blocking, logging only, and off—and what survives a reboot.
+- **Adjustments:** how to fix wrong labels, flip built-in policy switches (booleans), and label network ports.
+- **Denials:** how to read an Access Vector Cache (AVC) denial in the audit log, and pick the right fix.
+
+## Why this one is a reading
+
+Containers share the kernel of the host machine they run on. That means the lab containers can use only the security modules that the host kernel has enabled.
+
+The Linux kernel exposes its active Linux Security Modules (LSMs) in a virtual file at `/sys/kernel/security/lsm`. On the PYITE virtual machine, which runs an Ubuntu kernel with AppArmor, reading that file shows which modules are active (measured in the PYITE virtual machine on 15 December 2026):
+
+```text
+$ cat /sys/kernel/security/lsm
+lockdown,capability,landlock,yama,apparmor
+```
+
+- `cat /sys/kernel/security/lsm` prints the comma-separated list of security modules loaded in the running kernel.
+- `apparmor` is present, and `selinux` is not, so nothing in the labs can run SELinux live.
+
+The `pyite/linux` container image confirms this too (measured in the `pyite/linux` image on 15 December 2026). Asking for your own SELinux context fails, and asking for process labels prints the container's AppArmor profile instead:
+
+```text
+$ id -Z
+id: --context (-Z) works only on an SELinux-enabled kernel
+$ ps -Z
+LABEL                               PID TTY          TIME CMD
+docker-default (enforce)              1 ?        00:00:00 sh
+```
+
+- `id -Z` asks for the current shell's security context (`-Z`, short for `--context`), and refuses because the kernel does not have SELinux enabled.
+- `ps -Z` lists running processes with a `LABEL` column alongside the process ID (PID), terminal (`TTY`), CPU time (`TIME`), and command (`CMD`). Here `docker-default (enforce)` is the AppArmor profile the container engine applies to its containers, in enforce mode.
+
+Every SELinux example in this lesson is therefore quoted from a primary source: the SELinux Project's SELinux Notebook or the SELinux manual pages. Each example names its source, and none of them was run in PYITE.
+
+Here is where this lesson sits:
+
+```mermaid
+flowchart LR
+  P["hardening-primer<br/>DAC and MAC"] --> M["hardening-mac<br/>AppArmor on srv1"]
+  M --> R["hardening-reading-selinux<br/>(this lesson)"]
+  R --> X["Red Hat family servers:<br/>SELinux, enforcing mode the default"]
+```
+
+## Labels on everything
+
+### The security context
+
+Think of a secure building where every staff member wears a badge and every room has a tag on the door. SELinux works the same way. It gives every **subject** (a running process) and every **object** (a file, directory, socket, or port) a **security context**, also called a **label**.
+
+A security context is a short string of four fields separated by colons (SELinux Notebook, "Security Context"):
+
+```text
+user:role:type[:range]
+```
+
+| Field | What it is |
+|---|---|
+| `user` | The SELinux user, which is separate from the Linux login account; policy configuration maps Linux accounts to SELinux users |
+| `role` | Which types the user may enter; files always carry the fixed role `object_r` |
+| `type` | For a process, its **domain** (what it may do); for a file or port, its type (what may be done to it) |
+| `range` (or `level`) | Sensitivity and categories, such as `s0`, used only when the policy enables Multi-Level Security (MLS) or Multi-Category Security |
+
+On an ordinary server, almost every access decision comes down to the **type**. Policy rules pair a process's domain with an object's type, a model called **type enforcement**.
+
+For example, the SELinux Notebook ("Apache SELinux Support") shows this rule from the Apache web server's policy. It lets a process in the web server domain (`httpd_t`) check file metadata and read files of type `etc_t` (the type used for most files in `/etc`):
+
+```text
+allow httpd_t etc_t:file { getattr read };
+```
+
+Each piece of that rule answers one question:
+
+| Part | Meaning |
+|---|---|
+| `allow` | Permit the action described by the rest of the line |
+| `httpd_t` | Source domain: the running web server process |
+| `etc_t` | Target type: the label on the file being accessed |
+| `:file` | Object class: this rule applies to regular files (not directories or sockets) |
+| `{ getattr read }` | Permissions granted: `getattr` (reading metadata such as size, owner, or timestamps) and `read` (reading the file's contents) |
+
+Anything not allowed by a rule is refused. That holds even when the file's ordinary permissions—the discretionary access control (DAC) of module 26—would allow it. The policy is an allowlist: if no rule permits the action, SELinux denies it.
+
+### Seeing labels
+
+Standard Linux inspection tools add `-Z` to display SELinux contexts alongside their usual output: `ls -Z` for files, `ps -Z` for processes, and `id -Z` for your own shell.
+
+A file's label is stored in an **extended attribute** named `security.selinux`. That attribute lives on the file's **inode**—its internal record on disk—not on its filename. Tools that read extended attributes, such as `getfattr`, show the exact same string. The SELinux Notebook ("Objects", "Labeling Extended Attribute Filesystems") shows both side by side:
+
+```text
+ls -Z myfile
+-rw-r--r-- rch rch unconfined_u:object_r:user_home:s0 myfile
+```
+
+```text
+getfattr -n security.selinux myfile
+# file_name: myfile
+security.selinux="unconfined_u:object_r:user_home:s0
+```
+
+- `ls -Z myfile` lists `myfile` with its SELinux context (`-Z`). In the output, `-rw-r--r--` is the ordinary DAC mode, `rch rch` are the owner and group, and `unconfined_u:object_r:user_home:s0` is the label (type `user_home`).
+- `getfattr -n security.selinux myfile` reads a single named extended attribute (`-n security.selinux`) from `myfile`'s inode, returning the same label string.
+
+For running processes, the SELinux Notebook ("Security Context") shows `ps -Z` (edited for clarity):
+
+```text
+LABEL                                       PID  TTY   CMD
+unconfined_u:unconfined_r:unconfined_t      2539 pts/0 bash
+unconfined_u:message_filter_r:ext_gateway_t 3134 pts/0 secure_server
+```
+
+- `ps -Z` prints each process's SELinux context in the `LABEL` column, followed by its process ID (`PID`), terminal (`TTY`), and command name (`CMD`).
+- Notice that the interactive shell (`bash`) runs in `unconfined_t`, while `secure_server` is confined to the `ext_gateway_t` domain.
+
+Leaving `bash` in `unconfined_t`—a domain the policy leaves almost unrestricted—is the design of the **targeted** policy shipped by default on RHEL and Fedora (`selinux(8)`). Ordinary user programs run unconfined, while exposed services—such as the web server or name server—run in their own confined domains.
+
+```show
+title: "The policy decides by type"
+text: "Step through the web server process, in domain httpd_t, asking for three files: one in /etc, a web page and a file from a home folder. The question each time is: does a rule allow httpd_t this access to the file's type?"
+simplifies: "The rules shown are a tiny part of a real policy; the DAC check, which runs first, is assumed to pass."
+stage:
+  nodes:
+    httpd: {at: [60, 150], kind: server, label: "httpd (httpd_t)"}
+    policy: {at: [280, 150], icon: "📜", label: "SELinux policy"}
+    conf: {at: [520, 40], icon: "📄", label: "/etc/... (etc_t)"}
+    site: {at: [520, 150], icon: "📄", label: "httpd_sys_content_t file"}
+    home: {at: [520, 260], icon: "📄", label: "user_home_t file"}
+  links:
+    - httpd-policy
+    - policy-conf
+    - policy-site
+    - policy-home
+tables:
+  "decisions":
+    columns: [file type, "rule for httpd_t?", result]
+    rows: []
+simulate:
+  - caption: "httpd reads its configuration. The policy has 'allow httpd_t etc_t:file { getattr read }', so the read goes ahead."
+    send: [{from: httpd, to: policy, label: "read etc_t file", color: "#1c7ed6"}, {from: policy, to: conf, label: "allowed", color: "#2b8a3e", at: 0.5}]
+    tables: {"decisions": {set: [["etc_t", "yes: getattr, read", "allowed"]]}}
+  - caption: "It reads a page labelled httpd_sys_content_t, the type for web content, which the web server's policy lets it read. Allowed."
+    send: [{from: httpd, to: policy, label: "read page", color: "#1c7ed6"}, {from: policy, to: site, label: "allowed", color: "#2b8a3e", at: 0.5}]
+    tables: {"decisions": {set: [["etc_t", "yes: getattr, read", "allowed"], ["httpd_sys_content_t", "yes", "allowed"]]}}
+  - caption: "It asks for a file labelled user_home_t. Even if the file's mode lets everyone read it, no rule lets httpd_t read that type: denied, and the kernel writes a denial record (an AVC record, read later in this lesson) to the audit log."
+    send: [{from: httpd, to: policy, label: "read home file", color: "#e8590c"}]
+    ports: {policy:home: {text: "denied: no rule", tone: bad}}
+    tables: {"decisions": {set: [["etc_t", "yes: getattr, read", "allowed"], ["httpd_sys_content_t", "yes", "allowed"], ["user_home_t", "no", "denied, logged"]]}}
+  - caption: "Three requests, one question each time: is there an allow rule for this process's domain and this file's type? Where the file sits and what its mode says never came into it, so a file's label decides what the web server may touch."
+```
+
+```quiz
+question: "A file's mode is rw-r--r--, so every account may read it, but its SELinux type is one the web server's domain has no rule for. The web server, running as root, tries to read it. What happens?"
+choices:
+  - text: "Denied: the DAC check passes, but SELinux finds no rule and refuses"
+    correct: true
+    why: "Both checks must say yes. Root and the open mode get it past DAC, but the policy only allows what a rule lists, and nothing lists this type for this domain."
+  - text: "Allowed: root bypasses SELinux like it bypasses file permissions"
+    why: "Root skips the DAC check. The SELinux policy is a separate check that confines a domain whatever Linux account it runs as."
+  - text: "Allowed, because the file's mode lets everyone read it"
+    why: "The mode is DAC, only the first of the two checks. SELinux decides by the type, and a missing rule is a refusal."
+```
+
+## Enforcing, permissive, disabled
+
+SELinux runs in one of three modes (SELinux Notebook, "SELinux Permissive and Enforcing Modes"; `selinux(8)`):
+
+- **Enforcing:** the policy is loaded and enforced. Denials are blocked and logged.
+- **Permissive:** the policy is loaded, but nothing is blocked. Actions that *would* be denied are allowed and logged. This is SELinux's counterpart to AppArmor's complain mode, used to test a policy or collect denials.
+- **Disabled:** no policy is loaded at all.
+
+One subtlety noted in `selinux(8)`: permissive mode can log a different set of denials than enforcing mode. In enforcing mode, a program often stops at its very first refusal, or falls back to a less privileged path. In permissive mode it keeps going and may trigger later denials you wouldn't otherwise see.
+
+### Two places, two lifetimes
+
+The SELinux mode is controlled in two places. Knowing which one is temporary and which survives a reboot prevents surprises:
+
+| Where | What it controls | How long it lasts |
+|---|---|---|
+| `setenforce Enforcing` or `setenforce Permissive` (also `1` and `0`) | The running system right now (`1` = enforcing, `0` = permissive) | Until the next reboot |
+| `SELINUX=` in `/etc/selinux/config` (`enforcing`, `permissive`, or `disabled`) | The mode chosen at boot | Until someone edits the file |
+
+`getenforce` prints the current running mode. `sestatus` prints a fuller summary that shows both modes side by side. For example, `sestatus(8)` illustrates a server that someone switched to permissive mode by hand while its boot configuration still demands enforcing mode (tabs shown as spaces):
+
+```text
+> sestatus
+SELinux status:              enabled
+SELinuxfs mount:             /selinux
+SELinux root directory:      /etc/selinux
+Loaded policy name:          targeted
+Current mode:                permissive
+Mode from config file:       enforcing
+Policy MLS status:           enabled
+Policy deny_unknown status:  allow
+Memory protection checking:  actual (secure)
+Max kernel policy version:   26
+```
+
+The six lines you check most often in `sestatus` output are:
+
+| Status field | Value here | What it means |
+|---|---|---|
+| `SELinux status` | `enabled` | SELinux is active in the kernel |
+| `SELinux root directory` | `/etc/selinux` | Where the policy files live |
+| `Loaded policy name` | `targeted` | Only targeted services are confined |
+| `Current mode` | `permissive` | Switched temporarily right now |
+| `Mode from config file` | `enforcing` | Will return to enforcing on reboot |
+| `Policy MLS status` | `enabled` | Multi-Level Security support is on |
+
+At the next boot, that server becomes enforcing again. `setenforce` can only switch between enforcing and permissive (`setenforce(8)`). Entering or leaving disabled mode requires a reboot.
+
+`selinux(8)` warns that setting `SELINUX=disabled` in `/etc/selinux/config` is deprecated and may not fully disable SELinux on newer kernels. The recommended way to disable it is the kernel boot parameter `selinux=0`.
+
+Turning SELinux back on after running without it creates a common headache. Files created while SELinux was disabled have no labels, so the filesystem ends up mislabelled (`selinux(8)`). The clean way to relabel the entire filesystem is to create an empty flag file at `/.autorelabel` and reboot.
+
+If you only need to troubleshoot one service, you do not have to put the whole host into permissive mode. Running `semanage permissive -a <domain>` marks just that single domain as permissive while every other service stays enforcing (SELinux Notebook, "Modes"): `semanage` manages policy settings, `permissive` targets the permissive-domains list, `-a` adds an entry, and `<domain>` is the service's type (such as `httpd_t`).
+
+```quiz
+question: "On a RHEL server an administrator ran setenforce 0 (switching to permissive mode) to test something and forgot about it. /etc/selinux/config says SELINUX=enforcing. What happens at the next reboot?"
+choices:
+  - text: "The server boots in enforcing mode again"
+    correct: true
+    why: "setenforce changes only the running system. The configuration file decides the mode at boot, and it still says enforcing."
+  - text: "It stays permissive, because setenforce changes the configuration"
+    why: "setenforce doesn't touch /etc/selinux/config. That's why sestatus can show a current mode that differs from the mode from the config file."
+  - text: "SELinux is disabled until someone relabels the file system"
+    why: "Permissive mode still has the policy loaded and labels kept; only disabled mode stops labelling, and nothing here set disabled."
+```
+
+## Wrong labels, and putting them right
+
+### Where a file's label comes from
+
+Every SELinux policy includes a map of **file contexts**: path patterns paired with the label files at those paths should carry. When a system is installed or relabelled, every file gets the label its path matches. After that, a newly created file usually inherits the label of its parent directory.
+
+That leads to a crucial difference between copying and moving a file (SELinux Notebook, "Objects", "Copying and Moving Files"):
+
+- **Copying** creates a brand-new file, so it takes the label of the destination directory.
+- **Moving** only renames the directory entry. The file keeps the same inode—and therefore keeps its old label.
+
+The SELinux Notebook ("Objects", "Copying and Moving Files") demonstrates this by copying one file and moving another into `/usr/message_queue/in_queue`, a directory labelled `in_queue_t`:
+
+```text
+# The target directory (/usr/message_queue/in_queue) is labeled "in_queue_t".
+# The results of "ls -Z" on the target directory are:
+#
+-rw-r--r-- root root unconfined_u:object_r:in_queue_t copied-file
+-rw-r--r-- root root unconfined_u:object_r:unconfined_t moved-file
+```
+
+Both files sit in the same directory with identical DAC permissions (`-rw-r--r-- root root`), yet `ls -Z` shows different types: `copied-file` inherited `in_queue_t` from the destination directory, while `moved-file` kept its original `unconfined_t` type.
+
+This is the classic SELinux surprise on web servers. An administrator drafts a web page in their home folder and moves it into the website folder with `mv`. The web server immediately fails to read it because the file still carries the home folder's type (`user_home_t`), which the web server's domain may not read. Ordinary file permissions look completely fine—`ls -l` shows nothing wrong—and only `ls -Z` reveals the mismatch.
+
+### Restoring labels to match the policy
+
+`restorecon` resets a file's label to whatever the active policy's file contexts say its path should have (`restorecon(8)`). By default it updates only the type. Common options let you control how wide and how visible the change is:
+
+| Option | What it does |
+|---|---|
+| `-R` | Walk a directory tree recursively, relabelling everything inside |
+| `-v` | Print each label change so you can see what was updated |
+| `-n` | Dry run: change nothing (combine `-n -v` to preview what would change) |
+| `-F` | Force a full context reset (user, role, type, and range), not just the type |
+
+Running `restorecon -v` on the moved web page gives it the website folder's type, prints the change, and lets the web server read it again.
+
+Another tool, `chcon`, sets a label directly by hand. Because `chcon` does not update the policy's file-context map, the next `restorecon` or full relabel overwrites it. Use `chcon` only for quick tests, not permanent fixes.
+
+### Teaching the policy a new path
+
+Sometimes you store web content in a custom directory the policy doesn't know about, such as `/web`. Fixing that permanently takes two steps: add a file-context rule to the policy, then apply it to the files on disk. The `semanage-fcontext(8)` manual page gives this example:
+
+```text
+Add file-context httpd_sys_content_t for everything under /web
+# semanage fcontext -a -t httpd_sys_content_t "/web(/.*)?"
+# restorecon -R -v /web
+```
+
+Here is what each command and option does:
+
+| Command / argument | Meaning |
+|---|---|
+| `semanage fcontext` | Manage the policy's file-context mapping rules |
+| `-a` | Add a new rule |
+| `-t httpd_sys_content_t` | Assign the type `httpd_sys_content_t` (web server content) |
+| `"/web(/.*)?"` | Regular expression matching `/web` itself and everything beneath it (an optional `/` followed by any characters), quoted so the shell does not expand it |
+| `restorecon -R -v /web` | Relabel `/web` and everything inside it (`-R`) to match the new rule, printing each change (`-v`) |
+
+As `semanage-fcontext(8)` reminds you, `semanage` only updates the rulebook; `restorecon` is what actually relabels the files already sitting there.
+
+```show
+title: "A moved page the web server can't read"
+text: "Step through a page written in a home folder, moved into /web, refused, and fixed."
+simplifies: "The labels' user and range fields are left out; /web is assumed to have the semanage fcontext rule above already."
+stage:
+  nodes:
+    admin: {at: [60, 60], icon: "🧑", label: "admin's shell"}
+    home: {at: [60, 240], icon: "📁", label: "/home/admin"}
+    web: {at: [330, 240], icon: "📁", label: "/web"}
+    httpd: {at: [600, 240], kind: server, label: "httpd (httpd_t)"}
+  links:
+    - admin-home
+    - home-web
+    - admin-web
+    - web-httpd
+tables:
+  "index.html":
+    columns: [where, type, "httpd may read?"]
+    rows: []
+simulate:
+  - caption: "The admin writes index.html in their home folder. A new file there gets the home folder's type."
+    send: [{from: admin, to: home, label: "write index.html", color: "#1c7ed6"}]
+    tables: {"index.html": {set: [["/home/admin", "user_home_t", "no"]]}}
+  - caption: "mv into /web. A move changes only the name; the label stays in the inode, so the file is still user_home_t."
+    send: [{from: home, to: web, label: "mv", color: "#1c7ed6"}]
+    tables: {"index.html": {set: [["/web", "user_home_t", "no"]]}}
+  - caption: "The web server asks for the page. The mode allows it, but httpd_t has no rule for user_home_t: denied, with an AVC record in the audit log."
+    send: [{from: httpd, to: web, label: "read index.html", color: "#e8590c"}]
+    ports: {web:httpd: {text: "denied", tone: bad}}
+  - caption: "restorecon -v /web/index.html resets the file's label to the type the policy's file contexts give paths under /web, and prints the change."
+    send: [{from: admin, to: web, label: "restorecon -v", color: "#2b8a3e"}]
+    ports: {web:httpd: null}
+    tables: {"index.html": {set: [["/web", "httpd_sys_content_t", "yes"]]}}
+  - caption: "The web server asks again, and the policy allows httpd_t to read web content. The lesson: mv carries a file's old label with it (a copy would have taken /web's type), so after moving files into place, run restorecon."
+    send: [{from: httpd, to: web, label: "read index.html", color: "#2b8a3e"}]
+    ports: {web:httpd: {text: "allowed", tone: ok}}
+```
+
+```quiz
+question: "An administrator fixes a page's label with chcon, and a month later a full relabel runs. What happens to the page?"
+choices:
+  - text: "It gets the label from the policy's file contexts again, which may undo the fix"
+    correct: true
+    why: "A relabel, like restorecon, applies the file context rules. A chcon label isn't in them, so the lasting fix is a semanage fcontext rule followed by restorecon."
+  - text: "It keeps the chcon label, because labels are stored in the file's inode"
+    why: "Labels are stored with the file, but a relabel rewrites them from the policy's file contexts, which is exactly what it's for."
+  - text: "Nothing, because a relabel only touches files that have no label"
+    why: "restorecon and a full relabel set every matching file to the policy's label (only the type, by default), not just unlabelled ones."
+```
+
+## Booleans: switches the policy already has
+
+Default policies cover the common case, but real servers vary. One web server needs to send mail; another needs to connect to a remote database. Rather than forcing every administrator to write custom rules, SELinux policies include **booleans**: named on/off switches built into the policy as if-then-else rules (`semanage-boolean(8)`). Flipping a boolean turns a ready-made group of rules on or off.
+
+`getsebool` checks a boolean's state (`getsebool -a` lists every boolean on the system), and `setsebool` changes it. The SELinux Notebook ("Hardening SELinux") shows one being checked, changed temporarily, and then saved permanently:
+
+```text
+# Check current status:
+getsebool mozilla_execstack
+mozilla_execstack --> on
+
+# Change temporarily:
+setsebool mozilla_execstack=off
+
+# Write to persistent policy on disk:
+setsebool -P mozilla_execstack=off
+```
+
+- `getsebool mozilla_execstack` prints the boolean's name and current state (`on` or `off`).
+- `setsebool mozilla_execstack=off` turns the boolean off in the running kernel only; it reverts at the next reboot.
+- `setsebool -P mozilla_execstack=off` adds `-P` (persistent) to write the new value to the policy on disk so it survives a reboot (`setsebool(8)`), just as `/etc/selinux/config` does for the mode.
+
+`semanage boolean` makes the same persistent change. The `semanage-boolean(8)` manual page gives the example of allowing the web server to send mail:
+
+```text
+# semanage boolean -m --on httpd_can_sendmail
+```
+
+- `semanage boolean`: manage policy booleans.
+- `-m`: modify an existing boolean.
+- `--on`: turn the boolean on persistently (use `--off` to turn it off).
+- `httpd_can_sendmail`: the boolean name.
+
+Running `semanage boolean -l -C` lists (`-l`) only the booleans modified locally (`-C`, local customizations)—a quick way to see what previous administrators changed.
+
+## Port labels: who may listen where
+
+Network ports carry SELinux types too. A confined service may listen on a port only if its domain is allowed `name_bind` for that port's type, and it may connect out only to ports its domain is allowed `name_connect` (SELinux Notebook, "Network Support").
+
+For example, the web server domain (`httpd_t`) may listen on ports labelled `http_port_t`. If you configure the web server to listen on an unusual port, SELinux refuses the bind—even if nothing else uses that port.
+
+`semanage port -l` lists all existing port labels, and `semanage port -a` adds a new one. The `semanage-port(8)` manual page gives two everyday examples:
+
+```text
+Allow Apache to listen on tcp port 81 (i.e. assign tcp port 81 label http_port_t, which apache is allowed to listen on)
+# semanage port -a -t http_port_t -p tcp 81
+Allow sshd to listen on tcp port 8991 (i.e. assign tcp port 8991 label ssh_port_t, which sshd is allowed to listen on)
+# semanage port -a -t ssh_port_t -p tcp 8991
+```
+
+Each option specifies one part of the mapping:
+
+| Option / argument | Meaning |
+|---|---|
+| `semanage port` | Manage network port type mappings |
+| `-a` | Add a new port mapping |
+| `-t http_port_t` / `-t ssh_port_t` | The SELinux port type to assign |
+| `-p tcp` | The transport protocol (`tcp` for Transmission Control Protocol (TCP), or `udp`) |
+| `81` / `8991` | The port number to label |
+
+That second example connects directly to module 32's Secure Shell (SSH) server lab (`hardening-ssh-server`), where you configure `sshd_config`. On a RHEL server, changing the `Port` setting in `sshd_config` is not enough by itself: you must also label the new port as `ssh_port_t`, or SELinux blocks `sshd` from binding to it.
+
+One detail from the SELinux Notebook: the `name_bind` check applies only to ports outside the local (ephemeral) port range—the range the kernel picks temporary client ports from.
+
+```quiz
+question: "On a RHEL server, the web server's configuration is changed to listen on port 8085, and the restart fails with a permission error although nothing uses that port. Which fix keeps SELinux enforcing and gives the web server nothing more than it needs?"
+choices:
+  - text: "Label the port: semanage port -a -t http_port_t -p tcp 8085"
+    correct: true
+    why: "The web server's domain may bind only to ports of type http_port_t. Giving 8085 that type lets it listen there, and changes nothing else."
+  - text: "setenforce 0, then restart the web server"
+    why: "That turns off enforcement for every service on the host to fix one port, and the problem comes back at the next boot."
+  - text: "chmod the web server's binary so it can bind to any port"
+    why: "File permissions don't decide which ports a domain may bind; the port's SELinux type does."
+```
+
+## Reading an AVC denial
+
+### Where denials go
+
+SELinux caches policy decisions in its **Access Vector Cache (AVC)** so the kernel does not have to re-evaluate the same rule on every access. When SELinux refuses an action, the kernel logs an **AVC** record.
+
+If the audit daemon is running, those records go to `/var/log/audit/audit.log`; otherwise they go to the system log (SELinux Notebook, "Auditing SELinux Events"). Running `ausearch -m AVC -ts recent` filters the audit log for denials (`ausearch(8)`): `-m AVC` matches only records of type `AVC`, and `-ts recent` limits the search to the last ten minutes.
+
+### Field by field
+
+Here is a sample denial from the SELinux Notebook ("Auditing SELinux Events"), shown with the companion `SYSCALL` (system call—the request the program made to the kernel) record written alongside it (wrapped as in the source):
+
+```text
+type=AVC msg=audit(1243332701.744:101): avc: denied { getattr }
+for pid=2714 comm="ls" path="/usr/lib/locale/locale-archive" dev=dm-0
+ino=353593 scontext=system_u:object_r:unlabeled_t:s0
+tcontext=system_u:object_r:locale_t:s0 tclass=file
+type=SYSCALL msg=audit(1243332701.744:101): arch=40000003
+syscall=197 success=yes exit=0 a0=3 a1=553ac0 a2=552ff4 a3=bfc5eab0
+items=0 ppid=2671 pid=2714 auid=0 uid=0 gid=0 euid=0 suid=0 fsuid=0
+egid=0 sgid=0 fsgid=0 tty=pts1 ses=1 comm="ls" exe="/bin/ls"
+subj=system_u:object_r:unlabeled_t:s0 key=(null)
+```
+
+Read an AVC record like a sentence: *who* tried to do *what* to *which object*, and what were both of their labels?
+
+| Field | Here | Meaning |
+|---|---|---|
+| `msg=audit(…:101)` | time and serial 101 | Links this AVC line to the `SYSCALL` record with the same serial number |
+| `avc: denied { getattr }` | `getattr` | The permission refused (or `granted` when policy logs allowed actions) |
+| `pid`, `comm` | 2714, `ls` | The process ID and program name |
+| `path`, `dev`, `ino` | the locale archive | The file involved |
+| `scontext` | `…:unlabeled_t:s0` | The **source** context: the process's label |
+| `tcontext` | `…:locale_t:s0` | The **target** context: the object's label |
+| `tclass` | `file` | The kind of object |
+| `permissive` | (absent here) | On Linux 4.17 and later, notes whether permissive mode let the action through |
+
+The `SYSCALL` record fills in what the AVC line leaves out: the program's full executable path (`exe`) and the Linux user and group numbers it ran under. Watch out for unusual types in either context—`selinux(8)` notes that `file_t` in an error message usually points to serious filesystem labelling trouble.
+
+### From a denial to a fix
+
+Once you have the source type, target type, object class, and refused permission, check fixes in this order:
+
+1. **Wrong label?** If the target's type does not match what its path should carry, the file was moved or labelled by hand. Fix it with `restorecon`, or register the new path with `semanage` and then run `restorecon`.
+2. **Existing boolean?** If the policy already has a switch for this behaviour (such as a web server sending mail or talking to a database), turn that boolean on persistently with `setsebool` or `semanage`.
+3. **Port label?** If `name_bind` or `name_connect` was denied on a port, assign the right port type with `semanage`.
+4. **New policy, last.** Only if none of the above fits should you write a small local policy module.
+
+Two helper tools make reading denials easier:
+
+- **`audit2why`** (the same as `audit2allow -w`, where `-w` means "why") translates raw audit records into plain explanations of why the access was refused (`audit2allow(1)`).
+- **`sealert -a /var/log/audit/audit.log`** (from the `setroubleshoot` package) analyses (`-a`) the specified audit log file and prints a readable report to standard output (`sealert(8)`).
+
+`audit2allow` can also generate `allow` rules directly from denials. Its manual page warns that those rules can be too broad and must be reviewed carefully. Generating a rule from a wrong-label denial does not fix the mistake—it teaches the policy to accept it everywhere.
+
+```show
+title: "From a denial to the right fix"
+text: "Step through one denial: the web server is refused reading a page, and the administrator reads the record before choosing a fix."
+simplifies: "The AVC record is cut down to its key fields; the audit daemon, ausearch and the SYSCALL record are folded into the log node."
+stage:
+  nodes:
+    httpd: {at: [60, 80], kind: server, label: "httpd (httpd_t)"}
+    page: {at: [300, 80], icon: "📄", label: "/web/index.html"}
+    log: {at: [300, 240], icon: "📋", label: "audit.log"}
+    admin: {at: [560, 240], icon: "🧑", label: "administrator"}
+  links:
+    - httpd-page
+    - httpd-log
+    - log-admin
+    - admin-page
+tables:
+  "the AVC record":
+    columns: [field, value]
+    rows: []
+simulate:
+  - caption: "The web server is refused reading the page, and the kernel writes an AVC record."
+    send: [{from: httpd, to: page, label: "read", color: "#e8590c"}, {from: httpd, to: log, label: "type=AVC … denied { read }", color: "#e8590c", at: 0.5}]
+    ports: {page:httpd: {text: "denied", tone: bad}}
+  - caption: "The administrator finds it with ausearch -m AVC -ts recent and reads it like a sentence: scontext is who asked (the source's label), permission is what it wanted, tcontext is the target's label and tclass the kind of object."
+    send: [{from: log, to: admin, label: "AVC record", color: "#1c7ed6"}]
+    tables: {"the AVC record": {set: [["permission", "read"], ["scontext", "…:httpd_t:…"], ["tcontext", "…:user_home_t:…"], ["tclass", "file"]]}}
+  - caption: "The target is user_home_t, but files under /web should be httpd_sys_content_t: a wrong label, not a missing rule. No boolean or new policy is needed."
+    tables: {"the AVC record": {set: [["permission", "read"], ["scontext", "…:httpd_t:…"], ["tcontext", "…:user_home_t:… (should be httpd_sys_content_t)"], ["tclass", "file"]]}}
+  - caption: "restorecon -v puts the policy's label back, and the next read is allowed. The policy stays as strict as it was."
+    send: [{from: admin, to: page, label: "restorecon -v", color: "#2b8a3e"}, {from: httpd, to: page, label: "read", color: "#2b8a3e", at: 0.6}]
+    ports: {page:httpd: {text: "allowed", tone: ok}}
+```
+
+```quiz
+question: "An AVC record shows scontext …:httpd_t:…, tcontext …:user_home_t:…, tclass file, denied { read }, for a file under the website folder. A colleague suggests piping it to audit2allow and loading the module. Why is that the wrong fix?"
+choices:
+  - text: "The file has the wrong label; a new rule would let the web server read home folder files everywhere"
+    correct: true
+    why: "The record shows a file of the home folder's type where web content should be. restorecon fixes the one file; an allow rule for httpd_t on user_home_t opens every home folder to the web server."
+  - text: "audit2allow only works in permissive mode"
+    why: "It reads denials from the log whatever the mode. The problem is what its rule would allow, not whether it runs."
+  - text: "Nothing is wrong: audit2allow writes the narrowest rule that fixes the denial"
+    why: "It writes a rule for exactly the types in the record, and here the target type is the mistake. Its manual page warns its suggestions can be broader than needed."
+```
+
+## SELinux and AppArmor side by side
+
+Both systems plug into the Linux Security Module framework. Both log refusals, and both offer a testing mode that logs without blocking. The big difference is what their rules name.
+
+| | SELinux | AppArmor |
+|---|---|---|
+| A rule names | Types: labels stored on files, processes, and ports | Paths, inside a profile for one program |
+| Labels on disk | Yes, in each file's `security.selinux` attribute; needs a relabel after running disabled | None; the SELinux Notebook calls AppArmor pathname-based, needing no labelling |
+| Scope | One policy for the whole system; with the targeted policy, chosen services are confined | One profile per program; programs without a profile run unconfined (kernel AppArmor docs) |
+| A file moved to a new path | Keeps its label, so the same rules apply as before the move | Falls under the rules for its new path |
+| Test mode | Permissive (whole system, or one domain) | Complain (per profile) |
+| Adjusting without new policy | Booleans, file-context rules, port labels | Editing the program's profile |
+| Default on | RHEL, CentOS Stream, Fedora | Debian (since Debian 10), Ubuntu |
+
+Neither system is "the secure one." SELinux can label resources that paths cannot name, such as ports and processes, and its labels follow the data. That makes it thorough, and it also makes mislabelled files its most common failure.
+
+AppArmor is simpler to read and write one program at a time. However, because its rules follow names, the same file reached through a different path can be treated differently. Whichever system your server runs, the habit is the same: leave it on, read the denial, and fix the root cause instead of turning protection off.
+
+```quiz
+question: "On an SELinux server and on an AppArmor server, an administrator moves a data file from a service's allowed folder into a folder the service isn't allowed. What does each system decide for the service?"
+choices:
+  - text: "SELinux still allows it, since the file kept its label; AppArmor refuses it, since the new path isn't in the profile"
+    correct: true
+    why: "SELinux decides by the label stored with the file, which a move keeps. AppArmor decides by the path, and the new path isn't in the service's profile."
+  - text: "Both refuse it, because the file is now in a forbidden folder"
+    why: "Only AppArmor's rules name folders. SELinux looks at the file's own label, which the move didn't change."
+  - text: "Both allow it, because the file itself didn't change"
+    why: "That holds for SELinux, whose label stayed. AppArmor matches the new path against the profile, and it isn't there."
+```
+
+## Check your understanding
+
+1. In `system_u:object_r:httpd_sys_content_t:s0`, which field decides what the web server may do with the file, and why does the second field say `object_r`?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   The type, `httpd_sys_content_t`: type enforcement rules are written between a process's domain and an object's type. Files get the fixed role `object_r`, because roles matter for processes, not files.
+
+   </details>
+
+2. A web page works after you copy it into the website folder, but not after you move it there. Why?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   A copy creates a new file and inherits the folder's label. A move keeps the old inode—and the old label stored in it—from wherever the file was first written.
+
+   </details>
+
+3. Why should a boolean change usually be made persistent, and what happens if you make a temporary change instead?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   A persistent change writes the new value to the policy on disk so it survives a reboot. A temporary change updates only the running system, so the boolean reverts at the next boot.
+
+   </details>
+
+4. A service won't start on a non-standard TCP port on a RHEL server, and the audit log shows an AVC denial for `name_bind`. What kind of SELinux fix does it need, and why?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   It needs a **port label** (added with `semanage port -a -t <port_type> -p tcp <port>`), assigning the new port the SELinux port type that the service's domain is allowed to bind to—for example `ssh_port_t` for `sshd` or `http_port_t` for Apache. A confined domain may bind only to ports carrying an allowed port type.
+
+   </details>
+
+5. Why is switching SELinux to permissive mode with `setenforce` a poor fix for a denial, even though it makes the problem go away?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   It stops enforcement for every service on the host just to work around one issue, hides the root cause, and resets at the next boot. The denial record tells you which label, boolean, or port to fix instead.
+
+   </details>
+
+## Where you'll see this
+
+- `hardening-primer`: discretionary against mandatory access control.
+- `hardening-mac`: AppArmor on `srv1`, the path-based system this lesson compares with.
+- `hardening-ssh-server`: changing sshd's settings, which on a RHEL server can also need a port label.
+- `hardening-troubleshooting`: reading refusals in the log before changing anything.
+
+## Reference
+
+- [Red Hat, "What is SELinux?"](https://www.redhat.com/en/topics/linux/what-is-selinux): enforcing as "the default, and recommended, mode of operation"; the targeted policy as the default policy (introduction).
+- [SELinux Notebook](https://github.com/SELinuxProject/selinux-notebook), the SELinux Project's guide; sections used:
+  - [Security Context](https://github.com/SELinuxProject/selinux-notebook/blob/main/src/security_context.md): the four fields, `object_r`, the `ps -Z` example (labels on everything).
+  - [Mandatory Access Control](https://github.com/SELinuxProject/selinux-notebook/blob/main/src/mac.md): subjects, objects, type enforcement, DAC checked before MAC (labels on everything).
+  - [Apache SELinux Support](https://github.com/SELinuxProject/selinux-notebook/blob/main/src/apache_support.md): the `allow httpd_t etc_t:file { getattr read };` rule (labels on everything).
+  - [Objects](https://github.com/SELinuxProject/selinux-notebook/blob/main/src/objects.md): labels in the `security.selinux` extended attribute, the `ls -Z` and `getfattr` examples, copying against moving (seeing labels, wrong labels).
+  - [SELinux Permissive and Enforcing Modes](https://github.com/SELinuxProject/selinux-notebook/blob/main/src/modes.md): the three modes and `semanage permissive -a` (modes).
+  - [Hardening SELinux](https://github.com/SELinuxProject/selinux-notebook/blob/main/src/hardening.md): the `getsebool` and `setsebool` example (booleans).
+  - [Network Support](https://github.com/SELinuxProject/selinux-notebook/blob/main/src/network_support.md): `name_bind` and `name_connect`, port labels, the ephemeral range exemption (port labels).
+  - [Auditing SELinux Events](https://github.com/SELinuxProject/selinux-notebook/blob/main/src/auditing.md): where AVC records go, the record's fields, the example denial (reading an AVC denial).
+  - [Terminology](https://github.com/SELinuxProject/selinux-notebook/blob/main/src/terminology.md): access vector cache (reading an AVC denial).
+  - [The LSM Module](https://github.com/SELinuxProject/selinux-notebook/blob/main/src/lsm_selinux.md): AppArmor as pathname-based MAC needing no labelling (side by side).
+- SELinux manual pages, from the [SELinux userspace source](https://github.com/SELinuxProject/selinux):
+  - [selinux(8)](https://github.com/SELinuxProject/selinux/blob/main/libselinux/man/man8/selinux.8): modes in `/etc/selinux/config`, the deprecated `disabled` and `selinux=0`, the targeted policy, `/.autorelabel`, `file_t` (labels, modes).
+  - [getenforce(8)](https://github.com/SELinuxProject/selinux/blob/main/libselinux/man/man8/getenforce.8) and [setenforce(8)](https://github.com/SELinuxProject/selinux/blob/main/libselinux/man/man8/setenforce.8): reading and switching the running mode (modes).
+  - [sestatus(8)](https://github.com/SELinuxProject/selinux/blob/main/policycoreutils/sestatus/sestatus.8): the example output (modes).
+  - [restorecon(8)](https://github.com/SELinuxProject/selinux/blob/main/policycoreutils/setfiles/restorecon.8): labels from the policy, type only unless `-F`, `-R`, `-v`, `-n` (wrong labels).
+  - [semanage-fcontext(8)](https://github.com/SELinuxProject/selinux/blob/main/python/semanage/semanage-fcontext.8): the `/web` example and running `restorecon` afterwards (wrong labels).
+  - [semanage-boolean(8)](https://github.com/SELinuxProject/selinux/blob/main/python/semanage/semanage-boolean.8), [getsebool(8)](https://github.com/SELinuxProject/selinux/blob/main/libselinux/man/man8/getsebool.8) and [setsebool(8)](https://github.com/SELinuxProject/selinux/blob/main/policycoreutils/setsebool/setsebool.8): booleans as if-then-else rules, `httpd_can_sendmail`, `-l -C`, `-P` (booleans).
+  - [semanage-port(8)](https://github.com/SELinuxProject/selinux/blob/main/python/semanage/semanage-port.8): the `http_port_t` and `ssh_port_t` examples (port labels).
+  - [audit2allow(1)](https://github.com/SELinuxProject/selinux/blob/main/python/audit2allow/audit2allow.1): `audit2why` as `audit2allow -w`, and the warning about broad rules (from a denial to a fix).
+- [ausearch(8)](https://man7.org/linux/man-pages/man8/ausearch.8.html): `-m` by record type, `-ts recent` (reading an AVC denial).
+- [sealert(8), openSUSE manual pages](https://manpages.opensuse.org/Tumbleweed/setroubleshoot-server/sealert.8.en.html): `sealert -a` scanning a log file and writing alerts to standard output (from a denial to a fix).
+- [ls(1)](https://man7.org/linux/man-pages/man1/ls.1.html), [ps(1)](https://man7.org/linux/man-pages/man1/ps.1.html), [id(1)](https://man7.org/linux/man-pages/man1/id.1.html) and [chcon(1)](https://man7.org/linux/man-pages/man1/chcon.1.html): the `-Z` options and setting a label by hand (seeing labels, wrong labels).
+- [Docker documentation, AppArmor security profiles for Docker](https://docs.docker.com/engine/security/apparmor/): the `docker-default` profile for containers (why this one is a reading).
+- [Linux kernel documentation, AppArmor](https://docs.kernel.org/admin-guide/LSM/apparmor.html): task profiles, unconfined tasks without one (side by side).
+- [apparmor.d(5)](https://manpages.debian.org/trixie/apparmor/apparmor.d.5.en.html): profiles for given programs, path rules (side by side).
+- [Debian wiki, AppArmor/HowToUse](https://wiki.debian.org/AppArmor/HowToUse): AppArmor on by default since Debian 10, complain and enforce modes (side by side).
+- [Red Hat EX200 RHCSA exam objectives](https://www.redhat.com/en/services/training/ex200-red-hat-certified-system-administrator-rhcsa-exam): the SELinux items this lesson covers.
+- The PYITE virtual machine's `/sys/kernel/security/lsm`, and `id -Z` and `ps -Z` in the `pyite/linux` image, measured on 15 December 2026: AppArmor active, SELinux not (why this one is a reading).

@@ -1,0 +1,15 @@
+title: Aliasing and mass withdraw on the remote leaf
+aliases: [dc-evpn-multihoming-04-aliasing-mass-withdraw]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Enable EVPN aliasing (ecmp 2) on remote leaf3 so traffic toward dual-homed h1 load-balances across leaf1 and leaf2, and observe mass withdraw.
+objectives:
+  - Explain how EVPN aliasing uses Route Type 1 per-EVI to load-balance toward both multihomed VTEPs even when only one learned the MAC
+  - Enable ecmp 2 on leaf3 and verify ESI-backed MAC resolution and mass-withdraw failover
+
+checks:
+  - name: "Task 1: leaf3 enables EVPN aliasing (ecmp 2) for tenant-a"
+    node: leaf3
+    cmd: info from state network-instance tenant-a protocols bgp-evpn bgp-instance 1 | as json
+    jq: '.ecmp'
+    equals: 2
+    hint: Check `info from state network-instance tenant-a protocols bgp-evpn bgp-instance 1` on leaf3; set `ecmp 2` to enable aliasing across leaf1 and leaf2.

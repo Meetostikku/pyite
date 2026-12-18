@@ -1,0 +1,103 @@
+# Check-in for 15-datacenter (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: 15-datacenter
+ask: 8
+pass: 6
+questions:
+  - q: A two-stage Clos fabric assigns a unique ASN to each spine (65001 and 65002). Why does classic BGP multipath install only one spine uplink even with maximum-paths 2?
+    options:
+      - Standard BGP multipath requires the AS_PATH lists to match element for element, not just in length
+      - eBGP sessions never support more than one active next hop
+      - Spines block equal-cost paths unless both leaves share an ASN
+    lab: dc-leaf-spine-underlay-ecmp-multipath-relax
+    why: Without multipath relax (allow-multiple-as), BGP rejects equal-length paths whose AS_PATHs contain different spine ASNs.
+  - q: On a leaf-spine fabric with unique spine ASNs, leaf1 exports all BGP routes back to spine2. What hazard does this create?
+    options:
+      - Spine2 learns a 3-hop valley route through leaf1 and can route transit traffic down through a rack switch
+      - Spine2 drops its eBGP session to leaf1 immediately
+      - Leaf1 stops advertising its own local server subnet
+    lab: dc-leaf-spine-underlay-valley-routes
+    why: Because spine2 does not see its own ASN in leaf1's re-advertised path, it accepts a valley route that turns leaf1 into transit.
+  - q: Why do data center fabrics often run an iBGP EVPN overlay from leaf loopbacks to spine Route Reflectors on top of an eBGP underlay?
+    options:
+      - Route Reflectors preserve each leaf's loopback as the EVPN next hop and loopback sessions survive a single spine-link cut
+      - eBGP cannot carry Ethernet VPN address families
+      - Spines must decapsulate VXLAN packets before reflecting EVPN routes
+    lab: dc-evpn-vxlan-l2-evpn-overlay
+    why: Loopback iBGP through spine Route Reflectors keeps each leaf's VTEP loopback intact as the next hop and rides over ECMP.
+  - q: How does VXLAN allow a spine to load-balance different server flows across ECMP links even though every packet travels between the same two leaf VTEP IP addresses?
+    options:
+      - The ingress VTEP hashes each inner flow's headers into a varying outer UDP source port
+      - The ingress VTEP changes the outer UDP destination port from 4789 for each flow
+      - The spine inspects the inner TCP header inside the VXLAN payload
+    lab: dc-evpn-vxlan-l2-vxlan-mac-vrf
+    why: Varying the outer UDP source port per inner flow gives spine 5-tuple ECMP hashing entropy while keeping destination port 4789 fixed.
+  - q: What does EVPN Route Type 3 (IMET) build on every leaf in a Layer 2 VXLAN segment?
+    options:
+      - The ingress-replication flood list of remote VTEPs for Broadcast, Unknown Unicast, and Multicast traffic
+      - The table of remote host MAC addresses learned behind each VTEP
+      - The list of Layer 3 IP prefixes reachable inside a tenant IP-VRF
+    lab: dc-evpn-vxlan-l2-route-type-3-imet
+    why: Route Type 3 advertises each leaf's VTEP address and VNI so peers automatically build the BUM flood list without manual VTEP lists.
+  - q: When h1 sends traffic to a remote host h2 on another leaf in the same VXLAN segment, how does leaf1 learn h2's MAC address in an EVPN fabric?
+    options:
+      - Through a BGP EVPN Route Type 2 update originated by leaf2
+      - Only by flooding every frame until h2 replies over VXLAN
+      - From the spine's MAC address table
+    lab: dc-evpn-vxlan-l2-route-type-2-forwarding
+    why: Leaf2 learns h2's MAC locally on its access port and advertises it to leaf1 in the control plane via EVPN Route Type 2.
+  - q: Why do EVPN fabrics configure the same IP address and virtual MAC address on the IRB interface of every leaf hosting a stretched subnet?
+    options:
+      - So every server routes at its local leaf and keeps a valid gateway ARP entry if it migrates to another leaf
+      - Because VXLAN does not allow two leaves to have different IP addresses
+      - So spines can act as the default gateway for every tenant
+    lab: dc-evpn-irb-anycast-gateways
+    why: Distributed anycast gateways eliminate tromboning to a central router and preserve host ARP caches across live migrations.
+  - q: Why does symmetric IRB scale better than asymmetric IRB in a large multi-tenant fabric?
+    options:
+      - Leaves only configure VLANs for their locally attached hosts and route inter-subnet traffic over one shared L3 VNI per tenant
+      - Symmetric IRB removes the need for an IP-VRF on the leaves
+      - Symmetric IRB lets spines route tenant subnets directly without VXLAN
+    lab: dc-evpn-irb-symmetric-irb-l3vni
+    why: Asymmetric IRB forces every leaf to hold every tenant VLAN, whereas symmetric IRB routes between any two subnets using one L3 VNI per IP-VRF.
+  - q: When leaf1 routes a packet to leaf2 over L3 VNI 50000 in symmetric IRB, what MAC address goes in the inner Ethernet destination field?
+    options:
+      - Leaf2's Router's MAC advertised in the EVPN Router's MAC Extended Community
+      - The destination server's MAC address
+      - The shared anycast gateway virtual MAC address
+    lab: dc-evpn-irb-symmetric-irb-l3vni
+    why: Stamping leaf2's Router's MAC tells leaf2 upon VXLAN decapsulation to perform a Layer 3 lookup inside the tenant IP-VRF.
+  - q: In EVPN All-Active multihoming, how do leaf1 and leaf2 convince a dual-homed server running standard LACP to bundle both uplinks without a peer link?
+    options:
+      - Both leaves advertise the same LACP System MAC and admin key on their LAG ports
+      - Both leaves run Spanning Tree Protocol across the spines
+      - The server runs BGP EVPN directly with both leaves
+    lab: dc-evpn-multihoming-mc-lag-no-peer-link
+    why: Standard 802.3ad LACP bundles links from two leaves into one active aggregator when both present the same Partner System ID and key.
+  - q: What problem does Designated Forwarder (DF) election solve on a dual-homed EVPN Ethernet Segment?
+    options:
+      - It ensures only one leaf forwards BUM traffic down the LAG so the dual-homed server does not receive duplicate broadcasts
+      - It blocks all unicast traffic on the backup leaf until the primary leaf fails
+      - It assigns the shared LACP System MAC to both leaves
+    lab: dc-evpn-multihoming-df-election
+    why: Both leaves receive BUM copies via ingress replication, so electing one DF per EVI prevents duplicate frames while keeping unicast all-active.
+  - q: Leaf1 learned dual-homed server h1's MAC address, while leaf2 has not yet seen a frame from h1. How can remote leaf3 still load-balance traffic to h1 across both leaf1 and leaf2?
+    options:
+      - Aliasing matches h1's ESI against the Route Type 1 (Ethernet A-D per-EVI) routes advertised by both leaf1 and leaf2
+      - Leaf3 floods all unicast frames to both leaf1 and leaf2
+      - Leaf1 copies its local MAC table to leaf2 over a dedicated peer link
+    lab: dc-evpn-multihoming-aliasing-mass-withdraw
+    why: Route Type 1 per-EVI tells remote leaves every VTEP attached to an ESI, enabling ECMP aliasing even when only one leaf advertised the Type 2 MAC.
+  - q: Why do data center designs connect external WAN routers to a dedicated border leaf rather than directly to the spines?
+    options:
+      - Spines stay stateless underlay routers with no tenant IP-VRFs, VXLAN termination, or external routing tables
+      - Spines cannot run eBGP sessions
+      - Border leaves do not need to peer with the spines
+    lab: dc-border-leaf-vrf-lite-handoff
+    why: Dedicated border leaves isolate tenant VRFs, VXLAN decap, and WAN route churn away from the stateless spine tier.
+  - q: Why do border leaves typically inject a dynamic default route (0.0.0.0/0) from the WAN router into EVPN Route Type 5 instead of flooding full external tables to compute leaves?
+    options:
+      - It keeps compute-leaf FIB tables small and withdraws automatically if the border leaf loses its WAN peer
+      - EVPN Route Type 5 cannot advertise prefixes longer than /0
+      - Compute leaves cannot install more than one route per IP-VRF
+    lab: dc-border-leaf-default-route-injection
+    why: A dynamically learned default route saves FIB scale on every compute leaf while avoiding blackholes when a border-to-WAN link fails.

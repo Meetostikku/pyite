@@ -1,0 +1,22 @@
+title: Exporting prefixes and the BGP RIB model
+aliases: [bgp-ebgp-fundamentals-03-export-rib]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Advertise loopback and customer prefixes with a scoped export policy and inspect Adj-RIB-Out and Adj-RIB-In.
+objectives:
+  - Distinguish Adj-RIB-In, Loc-RIB, and Adj-RIB-Out in the BGP routing model
+  - Advertise loopback and customer prefixes with an explicit export policy while excluding transit links
+
+checks:
+  - name: "Task 1: r1 advertises exactly its loopback and customer LAN (no transit /31)"
+    node: r1
+    cmd: info from state network-instance default protocols bgp neighbor 10.0.12.1 | as json
+    jq: '.["afi-safi"][] | select(.["afi-safi-name"]=="ipv4-unicast") | .["sent-routes"]'
+    equals: 2
+    hint: Check `show network-instance default protocols bgp neighbor 10.0.12.1 advertised-routes ipv4` on r1; export-local should accept only 10.255.0.1/32 and 192.168.1.0/24.
+
+  - name: "Task 1: r2 advertises exactly its loopback and customer LAN (no transit /31)"
+    node: r2
+    cmd: info from state network-instance default protocols bgp neighbor 10.0.12.0 | as json
+    jq: '.["afi-safi"][] | select(.["afi-safi-name"]=="ipv4-unicast") | .["sent-routes"]'
+    equals: 2
+    hint: Check `show network-instance default protocols bgp neighbor 10.0.12.0 advertised-routes ipv4` on r2; export-local should accept only 10.255.0.2/32 and 192.168.2.0/24.

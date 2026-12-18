@@ -1,0 +1,4 @@
+title: "Bash scripting"
+track: bash
+area: infrastructure
+after: 27-linux-systemd

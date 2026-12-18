@@ -1,0 +1,14 @@
+title: "Offloads: why captures show 64 KB segments"
+duration: 15
+summary: Turn segmentation offload on and see a capture on the sender show packets far bigger than the link carries.
+objectives:
+  - Explain what TSO and GSO do, and where in the stack a capture sees packets
+  - Explain why GRO makes a receiver's capture show large segments too
+
+checks:
+  - name: "Task 1: client hands TCP segmentation to the network card (TSO and GSO on)"
+    node: client
+    via: sh
+    cmd: ethtool -k eth1 | grep -E '^(tcp-segmentation-offload|generic-segmentation-offload):'
+    regex: "tcp-segmentation-offload: on[\\s\\S]*generic-segmentation-offload: on"
+    hint: ethtool -k eth1 on client.

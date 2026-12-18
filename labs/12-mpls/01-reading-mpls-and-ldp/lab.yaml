@@ -1,0 +1,11 @@
+type: reading
+title: "MPLS forwarding and the Label Distribution Protocol"
+level: intermediate
+duration: 25
+tags: [mpls, ldp, lfib, lib, php, explicit-null, ordered-control, ldp-igp-sync]
+summary: How MPLS labels are encoded on the wire, how LDP discovers neighbors and negotiates sessions, how LIB and LFIB tables drive push/swap/pop forwarding, and how PHP, Explicit Null, Ordered Control, and LDP-IGP Synchronization protect the core.
+objectives:
+  - Read every field of a 32-bit MPLS shim header and explain the reserved labels (0, 2, 3)
+  - Trace LDP Basic Discovery, Active/Passive TCP role selection, and the five-state LDP session FSM
+  - Distinguish the RIB/FIB (FTN), LIB, and LFIB (ILM to NHLFE) and explain Liberal retention and Ordered vs Independent control
+  - Compare Penultimate Hop Popping (Implicit Null) against Explicit Null and explain LDP-IGP Synchronization

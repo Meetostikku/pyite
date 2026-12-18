@@ -1,0 +1,32 @@
+title: "MACsec: encrypt the uplink"
+duration: 35
+summary: Encrypt and authenticate every frame on the link between the access switch and the router with static-key MACsec, find the frames on the wire, and roll the key over without dropping the link.
+objectives:
+  - Explain what MACsec (IEEE 802.1AE) protects, on which hop, and what it leaves in the clear
+  - Read a MACsec frame's security tag (SecTAG), secure channel identifier (SCI), association number and packet number
+  - Build a static-key MACsec link with ip macsec, and size the MTU for its 32 bytes of overhead
+  - Roll a MACsec key over to a new security association in the right order, and read the counters that show a wrong order
+
+checks:
+  - name: "Baseline: sw1 reaches the server network"
+    baseline: true
+    node: sw1
+    cmd: ping -c 2 -W 1 192.168.20.10
+    contains: " 0% packet loss"
+    hint: Run the sw1 reaches the server network test.
+  - name: "Task 1: r1 receives only MACsec on eth1, and decrypts it"
+    node: r1
+    via: sh
+    cmd: "ip -br addr show dev macsec0; ping -c 2 -W 1 192.168.10.2 | grep -o ' 0% packet loss'; ip -s macsec show macsec0 | awk '/stats: InPktsOK/ {getline; s+=$1} END {print \"ok=\" s}'"
+    regex: "macsec0@eth1\\s+UP\\s+192\\.168\\.10\\.1/24[\\s\\S]* 0% packet loss[\\s\\S]*ok=[1-9]"
+    hint: Run ip macsec show and ip -br addr on r1, and the sw1 reaches the server network test.
+  - name: "Task 1: sw1 bridges through macsec0, not eth1, at full size"
+    node: sw1
+    cmd: "ip -br link show master br0 | awk '{print $1}' | tr '\\n' ' '; echo; ping -c 1 -W 1 -M do -s 1472 192.168.20.10 | grep -o ' 0% packet loss'"
+    regex: "\\A(?![\\s\\S]*\\beth1@)[\\s\\S]*macsec0@eth1[\\s\\S]* 0% packet loss"
+    hint: Run ip -br link show master br0 on sw1, and check eth1's MTU on both ends.
+  - name: "Task 2: both ends transmit on association number 1"
+    node: sw1
+    cmd: "ip macsec show macsec0 | grep -o 'TXSC: [0-9a-f]* on SA [0-9]'; ip -s macsec show macsec0 | awk '/stats: InPktsOK/ {getline; print \"sa_ok=\" $1}' | tail -1; ping -c 2 -W 1 192.168.20.10 | grep -o ' 0% packet loss'"
+    regex: "on SA 1[\\s\\S]*sa_ok=[1-9][\\s\\S]* 0% packet loss"
+    hint: Run ip macsec show macsec0 on sw1 and r1; the TXSC line says which SA each end sends on.

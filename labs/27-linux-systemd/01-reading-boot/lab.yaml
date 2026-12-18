@@ -1,0 +1,14 @@
+type: reading
+title: "From power on to a login prompt"
+level: intermediate
+duration: 35
+tags: [linux, boot, bios, uefi, grub, kernel, initramfs, dracut, systemd, targets, rescue, root-password, tuned]
+summary: What happens between pressing the power button and seeing a login prompt, from the firmware (BIOS or UEFI) through the GRUB 2 boot loader, the kernel and its initial RAM file system to systemd and the default target; how to boot once into another target or a rescue shell, how to reset a lost root password on Red Hat Enterprise Linux, and how tuned profiles tune a running system.
+objectives:
+  - Describe each stage of the boot, from the firmware to default.target, and say what each stage hands to the next
+  - Tell how BIOS and UEFI firmware find a boot loader, and read the UEFI boot entries efibootmgr shows
+  - Change GRUB 2's configuration the Debian way (/etc/default/grub, update-grub) and the Red Hat way (BootLoaderSpec entries, grubby)
+  - Explain why the kernel needs an initial RAM file system and how the initramfs hands over to the real root file system
+  - Boot once into another target, rescue.target or emergency.target by editing the kernel command line, and say what each one gives you
+  - Follow Red Hat's procedure for resetting a lost root password with rd.break, and explain each step, including the SELinux relabel
+  - List, recommend and switch tuned profiles with tuned-adm

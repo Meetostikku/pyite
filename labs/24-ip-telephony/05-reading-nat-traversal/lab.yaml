@@ -1,0 +1,12 @@
+type: reading
+title: "NAT traversal: one-way audio, rport, symmetric RTP, STUN, TURN, ICE and SBCs"
+level: intermediate
+duration: 30
+tags: [nat, one-way-audio, rport, symmetric-rtp, stun, turn, ice, sbc, rfc3581, rfc8489, rfc8656, rfc8445]
+summary: Why Network Address Translation breaks SIP and causes one-way audio, and how rport, symmetric RTP, STUN, TURN, ICE and Session Border Controllers solve it.
+objectives:
+  - Explain why SIP and SDP break across Network Address Translation (NAT) and produce one-way audio
+  - Trace how the Via received and rport parameters (RFC 3581) return SIP responses through a NAT pinhole
+  - Explain how symmetric RTP (RFC 4961) fixes one-way media without requiring client-side STUN
+  - Distinguish STUN (RFC 8489), TURN (RFC 8656) and ICE (RFC 8445) and explain why STUN fails behind symmetric NAT
+  - Describe how a Session Border Controller (SBC) or media relay anchors media to traverse any NAT

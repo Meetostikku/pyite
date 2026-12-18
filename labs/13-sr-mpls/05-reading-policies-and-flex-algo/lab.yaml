@@ -1,0 +1,12 @@
+type: reading
+title: "SR policies, BGP color steering and Flexible Algorithm"
+level: advanced
+duration: 20
+tags: [sr-mpls, sr-te, sr-policy, bsid, color, flex-algo, fad, asla, bgp]
+summary: How SR Policies steer traffic without midpoint state, how candidate paths and Binding SIDs work, how BGP Color Extended Communities automate steering, and how Flexible Algorithm scales intent-based routing across an IGP domain.
+objectives:
+  - Describe the SR Policy hierarchy (policy tuple, candidate paths, preference tie-breakers, segment lists and Binding SID)
+  - Trace BGP Color-based Automated Steering and explain the four Color-Only (CO) flag values
+  - Explain how Flexible Algorithm Definitions are advertised, elected and combined with ASLA link constraints
+  - Trace the Flex-Algo link-pruning order and explain how per-algorithm Prefix-SIDs map traffic onto separate trees
+  - Decide when to use explicit SR-TE policies versus Flexible Algorithm in a large carrier backbone

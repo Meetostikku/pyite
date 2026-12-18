@@ -1,0 +1,80 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "client",
+      "position": {
+        "x": 60,
+        "y": 200
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 220,
+        "y": 200
+      }
+    },
+    {
+      "id": "r2",
+      "position": {
+        "x": 390,
+        "y": 80
+      }
+    },
+    {
+      "id": "r3",
+      "position": {
+        "x": 560,
+        "y": 200
+      }
+    },
+    {
+      "id": "server",
+      "position": {
+        "x": 720,
+        "y": 200
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 900,
+        "y": 80
+      },
+      "script": "sudo labctl check basics-ping-traceroute",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 900,
+        "y": 140
+      },
+      "script": "sudo labctl solve basics-ping-traceroute",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 900,
+        "y": 200
+      },
+      "script": "sudo labctl reset basics-ping-traceroute",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

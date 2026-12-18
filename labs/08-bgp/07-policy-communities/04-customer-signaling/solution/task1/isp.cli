@@ -1,0 +1,6 @@
+delete / routing-policy policy export-to-transit statement 10
+set / routing-policy community-set lc-no-transit member [ 65001:1:65300 ]
+set / routing-policy policy export-to-transit statement 5 match bgp community-set lc-no-transit
+set / routing-policy policy export-to-transit statement 5 action policy-result reject
+set / routing-policy policy export-to-transit statement 10 match bgp community-set comm-cust
+set / routing-policy policy export-to-transit statement 10 action policy-result accept

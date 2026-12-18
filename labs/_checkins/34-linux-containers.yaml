@@ -1,0 +1,75 @@
+# Check-in for 34-linux-containers (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: 34-linux-containers
+ask: 8
+pass: 6
+questions:
+  - q: What is a running container, seen from the server it runs on?
+    options:
+      - Ordinary processes on the server's kernel, in their own namespaces and their own control group
+      - A small virtual machine with its own kernel
+      - A program the container runtime emulates instruction by instruction
+    lab: containers-primer
+    why: ps on the server lists a container's processes; namespaces limit what they see and the cgroup limits what they use. They share the server's kernel.
+  - q: Where does a virtual machine's kernel come from, compared with a container's?
+    options:
+      - The virtual machine boots its own kernel; a container uses the server's kernel
+      - Both use the server's kernel
+      - Both boot their own kernel from their image
+    lab: containers-reading-vms
+    why: A hypervisor such as KVM with QEMU gives the guest virtual hardware to boot its own kernel on; a container is processes of the host kernel.
+  - q: "podman pull alpine fails on srv1, but podman pull reg1:5000/library/alpine:3.20 works. Why?"
+    options:
+      - The short name resolves to docker.io, which srv1 can't reach; the full name says which registry to use
+      - alpine is not a valid image name
+      - Short names only work for images you built yourself
+    lab: containers-podman-run
+    why: An image name without a registry is a short name; registries.conf and its short-name aliases decide where it goes, here docker.io.
+  - q: A container that ran a job shows Exited (3) in podman ps -a. What does the 3 tell you?
+    options:
+      - The exit code of the container's main process; podman logs shows what it printed before it stopped
+      - That it was restarted three times
+      - That it ran for three seconds
+    lab: containers-podman-run
+    why: A container stops when its main process ends, and Podman keeps that process's exit code with the stopped container.
+  - q: You change one line in a file that a Containerfile copies in, then build again. Which layers does Podman build again?
+    options:
+      - The COPY step and every step after it; the base image's layers are reused
+      - Every layer, including the base image
+      - None; Podman notices nothing changed in the Containerfile
+    lab: containers-podman-images
+    why: Each instruction makes a layer, and the build cache is reused only up to the first step whose input changed.
+  - q: You remove a container that wrote its data to a named volume. What happens to the data?
+    options:
+      - It stays in the volume, until you remove the volume itself
+      - It is removed with the container
+      - It moves into the image
+    lab: containers-podman-volumes
+    why: A named volume has its own life in Podman's storage; podman rm removes only the container and its writable layer.
+  - q: "In deploy's rootless containers, a file written as user 1000 belongs on the server to 100999. Why?"
+    options:
+      - The user namespace maps user N inside to 100000+N-1 from deploy's /etc/subuid range (and 0 inside to deploy)
+      - Podman adds 99999 to every user ID for safety
+      - The file system rounds user IDs up
+    lab: containers-podman-volumes
+    why: user_namespaces(7) maps IDs in ranges; Podman gives root inside the container deploy's own ID and the rest from the subordinate range.
+  - q: You wrote /etc/containers/systemd/clock.container. Which command makes systemd see it as clock.service?
+    options:
+      - systemctl daemon-reload
+      - systemctl enable clock.container
+      - podman generate systemd clock
+    lab: containers-podman-services
+    why: "Quadlet is a systemd generator: it runs at daemon-reload and writes clock.service from the .container file."
+  - q: "How do you make a Quadlet service start at boot?"
+    options:
+      - Put WantedBy=multi-user.target in the .container file's [Install] section and run systemctl daemon-reload
+      - systemctl enable clock.service
+      - Add --restart=always to the image
+    lab: containers-podman-services
+    why: A generated unit can't be enabled with systemctl enable; the generator reads [Install] and makes the wants link itself.
+  - q: A container's port 80 answers inside the container but not from another computer. What is the first thing to check?
+    options:
+      - Whether the container publishes the port (podman ps, PORTS) and on which address and port of the server
+      - Whether the image is the newest version
+      - Whether the container has enough memory
+    lab: containers-troubleshooting
+    why: A container's own network is private to the server until -p (PublishPort=) maps a server port to it.

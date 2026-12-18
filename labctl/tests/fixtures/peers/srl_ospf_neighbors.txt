@@ -1,0 +1,93 @@
+    network-instance default {
+        protocols {
+            ospf {
+                instance main {
+                    area 0.0.0.0 {
+                        interface ethernet-1/1.0 {
+                            neighbor 10.255.0.2 {
+                                address 10.0.10.2
+                                priority 50
+                                dead-time 34
+                                designated-router 10.0.10.2
+                                backup-designated-router 10.0.10.1
+                                optional-capabilities 02
+                                last-established-time "2026-11-25T02:41:55.400Z (an hour ago)"
+                                adjacency-state full
+                                state-changes 6
+                                retransmission-queue-length 0
+                                restart-helper-status not-helping
+                                up-time 450600
+                                last-event-time "2026-11-25T02:41:55.500Z (an hour ago)"
+                                statistics {
+                                    events 6
+                                    bad-nbr-states 1
+                                    lsa-install-failed 0
+                                    bad-seq-nums 0
+                                    bad-mtu 0
+                                    bad-packets 0
+                                    lsa-not-in-lsdbs 0
+                                    option-mismatches 0
+                                    duplicates 0
+                                    num-restarts 0
+                                }
+                            }
+                            neighbor 10.255.0.3 {
+                                address 10.0.10.3
+                                priority 0
+                                dead-time 37
+                                designated-router 10.0.10.2
+                                backup-designated-router 10.0.10.1
+                                optional-capabilities 42
+                                last-established-time "2026-11-25T02:41:54.400Z (an hour ago)"
+                                adjacency-state full
+                                state-changes 8
+                                retransmission-queue-length 0
+                                restart-helper-status not-helping
+                                up-time 450700
+                                last-event-time "2026-11-25T02:41:55.500Z (an hour ago)"
+                                statistics {
+                                    events 12
+                                    bad-nbr-states 2
+                                    lsa-install-failed 0
+                                    bad-seq-nums 0
+                                    bad-mtu 0
+                                    bad-packets 0
+                                    lsa-not-in-lsdbs 0
+                                    option-mismatches 0
+                                    duplicates 0
+                                    num-restarts 0
+                                }
+                            }
+                            neighbor 10.255.0.4 {
+                                address 10.0.10.4
+                                priority 0
+                                dead-time 39
+                                designated-router 10.0.10.2
+                                backup-designated-router 10.0.10.1
+                                optional-capabilities 02
+                                last-established-time "2026-11-25T02:42:01.400Z (an hour ago)"
+                                adjacency-state full
+                                state-changes 9
+                                retransmission-queue-length 0
+                                restart-helper-status not-helping
+                                up-time 450000
+                                last-event-time "2026-11-25T02:48:25.800Z (an hour ago)"
+                                statistics {
+                                    events 8
+                                    bad-nbr-states 1
+                                    lsa-install-failed 0
+                                    bad-seq-nums 1
+                                    bad-mtu 0
+                                    bad-packets 0
+                                    lsa-not-in-lsdbs 0
+                                    option-mismatches 0
+                                    duplicates 0
+                                    num-restarts 0
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }

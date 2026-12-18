@@ -1,0 +1,69 @@
+title: "Mandatory access control with AppArmor"
+level: advanced
+duration: 60
+prereqs: [hardening-primer]
+tags: [linux, security, hardening, mac, apparmor, aa-status, aa-exec, profiles, complain-mode, enforce-mode, dmesg, systemd]
+summary: Confine a nightly report job with AppArmor. See what aa-status shows, write a profile from what complain mode logs, enforce it so even root inside the job can't read the password hashes, and run the job's service confined.
+objectives:
+  - Read aa-status and find this lab's own AppArmor policy namespace
+  - Write a profile by running a program in complain mode and reading the ALLOWED lines in the kernel log
+  - Enforce the profile and tell a mandatory access control denial from a permission bit
+  - Confine a systemd service with aa-exec and fix a denial by adding only the rules the job now needs
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: the office LAN
+    hosts:
+      - {ip: 192.168.1.10, node: srv1, iface: eth1}
+      - {ip: 192.168.1.20, node: ws1, iface: eth1}
+
+checks:
+  - name: "Task 1: /root/answers/namespace names srv1's own AppArmor policy namespace"
+    node: srv1
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/namespace 2>/dev/null)" = "$(pyite-apparmor name)" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "cat /run/pyite-apparmor.env, or ls /sys/kernel/security/apparmor/policy/namespaces/"
+  - name: "Task 2: profile sales-report is loaded in srv1's namespace, with rules for the programs, the data and the report"
+    node: srv1
+    via: sh
+    cmd: '. /run/pyite-apparmor.env; m=; for d in /sys/kernel/security/apparmor/policy/namespaces/$AA_NS/profiles/*/; do [ "$(cat $d/name 2>/dev/null)" = sales-report ] && m=$(cat $d/mode); done; f=/etc/apparmor.d/usr.local.bin.sales-report; ok=1; for p in cat mawk sort wc; do grep -Eq "^[[:space:]]*/usr/bin/[^ ]*$p[^ ]*[[:space:]]+[a-zA-Z]*ix" $f || ok=0; done; grep -Eq "^[[:space:]]*/srv/data/[^ ]*[[:space:]]+[a-z]*r" $f || ok=0; grep -Eq "^[[:space:]]*/srv/reports/[^ ]*[[:space:]]+[a-z]*w" $f || ok=0; [ -n "$m" ] && [ $ok = 1 ] && echo correct || echo "not yet: mode ${m:-not loaded}"'
+    contains: correct
+    hint: "Run the job with aa-exec -n \"$AA_NS\" -p sales-report, then read dmesg | grep \"$AA_NS\". Each ALLOWED line is a rule the profile still lacks."
+  - name: "Task 3: sales-report is in enforce mode, the job works under it, and its --debug option can't read /etc/shadow"
+    node: srv1
+    via: sh
+    cmd: '. /run/pyite-apparmor.env; m=; for d in /sys/kernel/security/apparmor/policy/namespaces/$AA_NS/profiles/*/; do [ "$(cat $d/name 2>/dev/null)" = sales-report ] && m=$(cat $d/mode); done; out=$(aa-exec -n "$AA_NS" -p sales-report -- /usr/local/bin/sales-report 2>&1); [ "$m" = enforce ] && echo "$out" | grep -q "^sales-report: 2 shops" && grep -qx "north 28" /srv/reports/daily.txt && ! aa-exec -n "$AA_NS" -p sales-report -- /usr/local/bin/sales-report --debug >/dev/null 2>&1 && echo correct || echo "not yet: mode ${m:-not loaded}, job said: $out"'
+    contains: correct
+    hint: "cat /sys/kernel/security/apparmor/policy/namespaces/$AA_NS/profiles/*/mode shows the mode. The job must still say 2 shops in enforce mode."
+  - name: "Task 4: sales-report.service runs the job through aa-exec in profile sales-report, and succeeds"
+    node: srv1
+    via: sh
+    cmd: '. /run/pyite-apparmor.env; m=; for d in /sys/kernel/security/apparmor/policy/namespaces/$AA_NS/profiles/*/; do [ "$(cat $d/name 2>/dev/null)" = sales-report ] && m=$(cat $d/mode); done; systemctl show -p ExecStart sales-report.service | grep -Eq "argv\[\]=/usr/bin/aa-exec .*-p sales-report .*/usr/local/bin/sales-report" && [ "$m" = enforce ] && systemctl start sales-report.service >/dev/null 2>&1 && echo correct || echo "not yet"'
+    contains: correct
+    hint: "systemctl cat sales-report.service shows what ExecStart runs. After editing a unit, systemctl daemon-reload."
+  - name: "Task 5: the confined job writes its log line to /var/log/sales-report.log, and /etc/shadow stays denied"
+    node: srv1
+    via: sh
+    cmd: '. /run/pyite-apparmor.env; m=; for d in /sys/kernel/security/apparmor/policy/namespaces/$AA_NS/profiles/*/; do [ "$(cat $d/name 2>/dev/null)" = sales-report ] && m=$(cat $d/mode); done; grep -qx "LOG=/var/log/sales-report.log" /etc/sales-report.conf || { echo "not yet: LOG is not set"; exit 0; }; a=$(wc -l < /var/log/sales-report.log 2>/dev/null || echo 0); systemctl start sales-report.service >/dev/null 2>&1; r=$?; b=$(wc -l < /var/log/sales-report.log 2>/dev/null || echo 0); [ $r = 0 ] && [ "$b" -gt "$a" ] && [ "$m" = enforce ] && ! aa-exec -n "$AA_NS" -p sales-report -- /usr/local/bin/sales-report --debug >/dev/null 2>&1 && echo correct || echo "not yet: mode $m, service exit $r"'
+    contains: correct
+    hint: "systemctl status sales-report.service and dmesg | grep \"$AA_NS\" | grep DENIED show what the profile refused."
+
+tests:
+  - name: "Run the report job, unconfined"
+    node: srv1
+    cmd: /usr/local/bin/sales-report; cat /srv/reports/daily.txt
+    description: Runs the job as root with no profile, as it ran before this lab.
+  - name: "Run the report job in profile sales-report"
+    node: srv1
+    cmd: . /run/pyite-apparmor.env; aa-exec -n "$AA_NS" -p sales-report -- /usr/local/bin/sales-report
+    description: Starts the job confined by the profile, in srv1's own namespace.
+  - name: "Run the nightly service now"
+    node: srv1
+    cmd: systemctl start sales-report.service; systemctl status sales-report.service --no-pager | tail -n 4
+    description: What the 02:00 timer would do, now.
+  - name: "This node's AppArmor log lines"
+    node: srv1
+    cmd: . /run/pyite-apparmor.env; dmesg | grep "$AA_NS" | tail -n 8
+    description: The last kernel log lines from srv1's namespace (dmesg shows the whole VM's kernel log).

@@ -1,0 +1,32 @@
+--- a/pjsip/src/pjsua-lib/pjsua_acc.c
++++ b/pjsip/src/pjsua-lib/pjsua_acc.c
+@@ -3800,6 +3800,7 @@
+     pjsip_tpmgr_fla2_param tfla2_prm;
+     unsigned flag;
+     int secure;
++    pj_bool_t sips_req;
+     int local_port;
+     const char *beginquote, *endquote;
+     char transport_param[32];
+@@ -3897,6 +3898,12 @@
+ 
+     flag = pjsip_transport_get_flag_from_type(tp_type);
+     secure = (flag & PJSIP_TRANSPORT_SECURE) != 0;
++    /* RFC 3261 12.1.1: a SIPS Request-URI, or a SIPS top Record-Route or
++     * Contact, needs a SIPS Contact in the response, whichever account
++     * (a local one too) takes the call
++     */
++    sips_req = PJSIP_URI_SCHEME_IS_SIPS(rdata->msg_info.msg->line.req.uri) ||
++               PJSIP_URI_SCHEME_IS_SIPS(sip_uri);
+ 
+     /* Init transport selector. */
+     pj_bzero(&tp_sel, sizeof(tp_sel));
+@@ -3948,7 +3955,7 @@
+                                      (int)acc->display.slen,
+                                      acc->display.ptr,
+                                      (acc->display.slen?"\" " : ""),
+-                                     ((secure && acc->is_sips)? "sips" : "sip"),
++                                     ((secure && (acc->is_sips || sips_req))? "sips" : "sip"),
+                                      (int)acc->user_part.slen,
+                                      acc->user_part.ptr,
+                                      (acc->user_part.slen?"@":""),

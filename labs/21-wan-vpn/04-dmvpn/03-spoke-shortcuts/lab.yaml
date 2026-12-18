@@ -1,0 +1,20 @@
+title: "Spoke-to-spoke shortcuts"
+duration: 30
+summary: Make the hub tell spokes when their traffic turns around at it, let the spokes resolve each other's Internet addresses with NHRP and build a direct encrypted path, and watch traceroute lose the hub.
+objectives:
+  - Explain NHRP traffic indication, resolution request and reply, and the shortcut route they install
+  - Configure NHRP redirect on the hub and shortcuts on the spokes, and verify a direct spoke-to-spoke path
+checks:
+  - name: "Task 1: the hub reports hairpinned traffic to nhrpd and sends redirects"
+    node: hub
+    via: sh
+    cmd: 'vtysh -c "show running-config" | grep -q "ip nhrp redirect" && vtysh -c "show running-config" | grep -q "nhrp nflog-group 1" && nft list table inet dmvpn 2>/dev/null | grep -q "log group 1" && echo READY'
+    contains: READY
+    hint: "show running-config on the hub, and nft list ruleset: what tells nhrpd that a packet came in and went out of gre1?"
+  - name: "Task 2: spoke1 has an NHRP shortcut route straight to branch 2's LAN"
+    node: spoke1
+    via: sh
+    cmd: 'for i in 1 2 3 4 5 6 7 8; do ping -c2 -W1 -I 10.2.0.1 10.3.0.10 >/dev/null 2>&1; vtysh -c "show ip route 10.3.0.0/24" | grep -q NHRP && break; sleep 1; done; vtysh -c "show ip route 10.3.0.0/24 json"'
+    jq: '.["10.3.0.0/24"][0].protocol'
+    equals: nhrp
+    hint: "show ip nhrp shortcut on spoke1, and show ip nhrp cache on spoke2: did a resolution request arrive, and is a reply allowed?"

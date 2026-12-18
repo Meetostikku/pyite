@@ -1,0 +1,598 @@
+# nginx as a reverse proxy and load balancer
+
+## Before you start
+
+- `hostnet-firewall-forwarding-nat`: `gw1`'s Network Address Translation (NAT) and forward chain, which stay in place.
+- `hostnet-primer`: "Filters, translators and proxies on the host".
+
+## Scenario
+
+`gw1` now routes, translates and filters. It publishes `srv1` on its public port 8080 with destination
+NAT. The office wants more: the web site on the normal port, 80, served by both
+web servers on the local area network (LAN), `srv1` and `el1`, so that one can be down for maintenance. NAT
+can send a port to one address only.
+
+So you put nginx on `gw1` as a **reverse proxy**. It takes each request from the Internet itself and passes
+it on to a backend, spreading the load and telling the backends who really asked.
+
+| Node | Platform | Role | Addresses |
+|---|---|---|---|
+| `gw1` | Linux (Debian 13, nginx 1.26.3) | the gateway; nginx installed, not running | `eth1` `203.0.113.1/24` (Internet side); `eth2` `192.168.10.1/24` (LAN side) |
+| `ext1` | Linux (Debian 13) | a client on the Internet | `eth1` `203.0.113.10/24` |
+| `srv1` | Linux (Debian 13, nginx 1.26.3) | backend; its page prints the client address and `X-Forwarded-For` | `eth1` `192.168.10.10/24` |
+| `el1` | Linux (AlmaLinux 10, nginx 1.26.3) | backend; same page, and `http` open in firewalld's `public` zone | `eth1` `192.168.10.11/24` |
+| `ws1` | Linux (Debian 13) | the administrator's workstation | `eth1` `192.168.10.20/24` |
+| `sw1` | Linux bridge | the LAN switch | — |
+
+> **What's real here.** Every node is a Linux container on the lab's virtual machine, sharing its kernel.
+> nginx is the real Debian and AlmaLinux package, and every request, connection and capture is real. The
+> Internet is a stand-in: one link and one client, `ext1`, with addresses from `203.0.113.0/24`, a
+> documentation range (Request for Comments (RFC) 5737). The backends' pages are small test pages that
+> print who asked. The number of nginx worker processes in Part 2 depends on the processor cores this lab's
+> machine has, so yours may differ. The animated cards are simulations that replay what the commands do,
+> step by step.
+
+## Concepts for this lab
+
+### NAT forwards packets, a proxy forwards requests
+
+With destination NAT, `gw1` rewrites one address in each packet. The Transmission Control Protocol (TCP)
+connection, opened by `ext1`'s synchronize (SYN) segment, runs from `ext1` all the way to `srv1`.
+
+A **reverse proxy** ends the client's connection itself. `ext1` talks to `gw1`, and `gw1` opens a second,
+separate connection to a backend and passes the request along. It is like a receptionist: visitors talk to
+the front desk, the front desk calls whoever is free in the back, and the people in the back see a call from
+the front desk, not from the visitor.
+
+Because the proxy reads each Hypertext Transfer Protocol (HTTP) request, it can do things NAT can't: choose
+a backend per request, retry another when one fails, and add headers.
+
+| | destination NAT (Part 3 of `hostnet-firewall-forwarding-nat`) | reverse proxy (this lab) |
+|---|---|---|
+| connections | one, end to end | two: client–proxy, proxy–backend |
+| backend sees as source | the client, `203.0.113.10` | the proxy, `192.168.10.1` |
+| backends | one per rule | a group, chosen per request |
+| works at | addresses and ports | HTTP requests |
+
+### nginx's pieces
+
+nginx reads `/etc/nginx/nginx.conf`, which on Debian includes every file in `/etc/nginx/sites-enabled/`. The
+convention is to write a site in `sites-available/` and link it into `sites-enabled/`. Four directives do
+the work here:
+
+| Directive | Example | What it does |
+|---|---|---|
+| `upstream` | `upstream office_web { server 192.168.10.10:80; }` | a named group of backend servers (ngx_http_upstream_module) |
+| `listen` | `listen 203.0.113.1:80;` | the address and port this site answers on |
+| `proxy_pass` | `proxy_pass http://office_web;` | pass requests to a server or to a group (ngx_http_proxy_module) |
+| `proxy_set_header` | `proxy_set_header Host $host;` | set a header on the request sent to the backend |
+
+`nginx -t` tests the configuration without applying it. `systemctl reload nginx` applies a changed one
+without dropping connections.
+
+### Spreading the load, and failing over
+
+By default nginx spreads requests over a group's servers "using a weighted round-robin balancing method"
+(ngx_http_upstream_module). With equal weights, as here, that means one each, in turn.
+
+When a backend fails, nginx tries the next one. By default it does so on an `error` or a `timeout`
+(`proxy_next_upstream error timeout`, ngx_http_proxy_module). Each server also has two settings
+(ngx_http_upstream_module):
+
+- `max_fails`, by default 1: how many failures count;
+- `fail_timeout`, by default 10 seconds: the window for counting them, and how long the server is then left
+  out.
+
+So one failure within 10 seconds marks the server unavailable for the next 10 seconds. This is **passive**
+health checking: nginx learns that a backend is down from real requests failing, not by probing it.
+
+### Who asked: Host and X-Forwarded-For
+
+An HTTP request carries headers: lines of text such as `Host: 203.0.113.1`, the name the client asked for.
+Unless told otherwise, nginx sends the backend two headers of its own (ngx_http_proxy_module):
+
+- `Host: $proxy_host`, which is the name in `proxy_pass` (here, `office_web`);
+- `Connection: close`.
+
+The client's address is lost, since the backend's connection comes from the proxy. The usual fix is the
+`X-Forwarded-For` header, a list of the addresses a request has come through. nginx fills it from
+`$proxy_add_x_forwarded_for`: the client's own `X-Forwarded-For` "with the `$remote_addr` variable appended
+to it, separated by a comma", or just `$remote_addr` if there was none (ngx_http_proxy_module).
+`$remote_addr` is the address the connection came from. RFC 7239 standardised the same idea as the
+`Forwarded` header, which nginx does not set by itself.
+
+## Part 1 — A proxy in front of srv1
+
+### The idea
+
+Start with one backend, so the only new thing is the proxy itself. nginx on `gw1` listens on the public
+address, port 80, and passes every request to `srv1`.
+
+Nothing in `gw1`'s firewall has to change. The request arrives for `gw1` itself, so it goes through the
+`input` hook, which `gw1` doesn't filter. The new connection to `srv1` is `gw1`'s own outgoing traffic, in
+the `output` hook. Neither is forwarded, so the forward chain from the last lab never sees them.
+
+**Predict.** `ext1` will fetch the same page twice, through port 80 (the proxy) and port 8080 (NAT). What
+address will `srv1` report each time?
+
+```show
+title: "Two connections where NAT had one"
+text: "Live: the web on the gw1–srv1 link. Run the curl to port 80 in Task 1."
+simplifies: "Each connection's handshake is left out; each request and answer is drawn as one message."
+live: {link: "srv1:eth1", filter: HTTP, label: "HTTP", color: "#e8590c"}
+tables:
+  "the TCP connections":
+    columns: [connection, from, to]
+    rows: []
+simulate:
+  - caption: "ext1 opens a connection to 203.0.113.1:80 and sends GET /. nginx on gw1 accepts it: this connection ends at gw1."
+    send: [{from: ext1, to: gw1, label: "GET / → gw1:80", color: "#e8590c"}]
+    tables: {"the TCP connections": {set: [["1", "203.0.113.10", "203.0.113.1:80"]]}}
+  - caption: "nginx picks a server of the upstream group, srv1, and opens a second connection from its LAN address."
+    send: [{path: [gw1, sw1, srv1], label: "GET / → srv1:80", color: "#e8590c"}]
+    tables: {"the TCP connections": {set: [["2", "192.168.10.1", "192.168.10.10:80"]]}}
+  - caption: "srv1 answers on connection 2. Its page says the request came from 192.168.10.1, the proxy."
+    send: [{path: [srv1, sw1, gw1], label: "200 OK", color: "#c2255c"}]
+  - caption: "nginx copies the answer to ext1 on connection 1. ext1 got srv1's page, but neither end ever had a connection to the other."
+    send: [{from: gw1, to: ext1, label: "200 OK", color: "#c2255c"}]
+```
+
+**Task 1.** Write the site, enable it in place of Debian's default site, test the configuration, and start
+nginx now and at boot:
+
+```bash on:gw1
+cat > /etc/nginx/sites-available/office <<'CONF'
+# gw1: the office web site, published on the public address and served by the LAN's web servers
+upstream office_web {
+    server 192.168.10.10:80;
+}
+server {
+    listen 203.0.113.1:80;
+    location / {
+        proxy_pass http://office_web;
+    }
+}
+CONF
+ln -sf ../sites-available/office /etc/nginx/sites-enabled/office
+rm -f /etc/nginx/sites-enabled/default
+nginx -t && systemctl enable nginx.service && systemctl restart nginx.service
+ss -ltn 'sport = :80'
+```
+
+Piece by piece:
+
+| Piece | What it does |
+|---|---|
+| `cat > FILE <<'CONF'` … `CONF` | writes every line up to the closing `CONF` into the site file |
+| `upstream office_web { server …; }` | the group, with one server for now |
+| `server { listen …; location / { proxy_pass …; } }` | a site on `203.0.113.1:80` that passes every path (`/` and below) to the group |
+| `ln -sf ../sites-available/office …/sites-enabled/office` | links the site into `sites-enabled`; `-s` makes a symbolic link, `-f` replaces one already there |
+| `rm -f …/sites-enabled/default` | removes the link to Debian's default site; `-f` keeps quiet if it is already gone |
+| `nginx -t && … && …` | tests the configuration; `&&` runs the next command only if the one before succeeded |
+| `systemctl enable nginx.service` | starts nginx at every boot |
+| `systemctl restart nginx.service` | starts it now with the new configuration |
+| `ss -ltn 'sport = :80'` | lists listening (`-l`) TCP (`-t`) sockets, as numbers (`-n`), on local port 80 (ss(8)) |
+
+```text
+nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+nginx: configuration file /etc/nginx/nginx.conf test is successful
+Synchronizing state of nginx.service with SysV service script with /usr/lib/systemd/systemd-sysv-install.
+Executing: /usr/lib/systemd/systemd-sysv-install enable nginx
+Created symlink '/etc/systemd/system/multi-user.target.wants/nginx.service' → '/usr/lib/systemd/system/nginx.service'.
+State  Recv-Q Send-Q Local Address:Port Peer Address:Port
+LISTEN 0      511      203.0.113.1:80        0.0.0.0:*
+```
+
+Reading it: two lines from `nginx -t` (the file is fine), three from `systemctl enable` (Debian also keeps
+its older start-up scripts in step, then the boot link), and the `ss` table. Its one row says nginx is
+`LISTEN`ing on `203.0.113.1:80`, and on no other address. `0.0.0.0:*` in the peer column means any client
+may connect.
+
+Start a capture of new connections on `gw1`:
+
+```bash on:gw1
+tcpdump -ni any -c 2 'tcp[tcpflags] == tcp-syn and port 80'
+```
+
+`-n` prints numbers, `-i any` captures on every interface, `-c 2` stops after 2 packets. The filter keeps
+TCP packets with only the SYN flag set, to or from port 80: the first packet of each web connection
+(pcap-filter(7)).
+
+Then fetch both ways from the Internet:
+
+```bash on:ext1
+curl -s -m3 http://203.0.113.1/
+curl -s -m3 http://203.0.113.1:8080/
+```
+
+`-s` hides the progress bar and `-m3` gives up after 3 seconds (curl(1)).
+
+```text
+srv1: you are 192.168.10.1, X-Forwarded-For: 
+srv1: you are 203.0.113.10, X-Forwarded-For: 
+```
+
+`srv1`'s page prints the address its connection came from, then the `X-Forwarded-For` header (empty for
+now).
+
+The capture on `gw1` shows the first fetch:
+
+```text
+17:15:25.044946 eth1  In  IP 203.0.113.10.54788 > 203.0.113.1.80: Flags [S], seq 1320447474, win 64240, options [mss 1460,sackOK,TS val 79126610 ecr 0,nop,wscale 7], length 0
+17:15:25.045215 eth2  Out IP 192.168.10.1.45206 > 192.168.10.10.80: Flags [S], seq 315877046, win 64240, options [mss 1460,sackOK,TS val 1953602538 ecr 0,nop,wscale 7], length 0
+2 packets captured
+```
+
+Each line: the time, the interface and direction (`eth1 In`, `eth2 Out`), source and destination as
+address.port, `Flags [S]` for a SYN, and `seq`, the sequence number the sender picked.
+
+### What happened
+
+Compare this capture with the one from the NAT lab. There, one SYN appeared twice with the same sequence
+number and only an address changed. Here there are two different SYNs: different source addresses,
+different ports, different sequence numbers. They are two connections, and `srv1` only ever saw the second,
+from `192.168.10.1`. The 8080 fetch still goes through NAT, which is why `srv1` sees `ext1`'s address there.
+
+`listen 203.0.113.1:80` binds nginx to the public address only; on the LAN side, port 80 on `192.168.10.1`
+stays closed. Removing the `default` site matters too: it listens on port 80 on every address.
+
+```quiz
+question: "The office's forward chain on gw1 drops new connections from eth1 unless they were translated with dnat. Why does the proxied request to srv1 get through?"
+choices:
+  - text: "It is not forwarded: ext1's connection ends at gw1, and the connection to srv1 is gw1's own output"
+    correct: true
+    why: "The forward hook only sees packets passing through; a proxy terminates one connection and originates another."
+  - text: "nginx adds a dnat rule for every request"
+    why: "nginx doesn't touch nftables; it works with sockets."
+  - text: "The established rule accepts it"
+    why: "The first packet of the connection to srv1 is new; it never reaches the forward chain at all."
+```
+
+## Part 2 — Two backends, round robin
+
+### The idea
+
+Add `el1` to the group and nginx sends the next request to it, and the one after to `srv1` again.
+
+There is one detail the defaults hide. nginx runs several **worker processes**, the processes that handle
+requests. With `worker_processes auto`, as on Debian, it tries to start one per available central processing
+unit (CPU) core (ngx_core_module).
+
+Each worker keeps its own round-robin turn unless the group has a **shared memory zone**. The zone "keeps
+the group's configuration and run-time state that are shared between worker processes"
+(ngx_http_upstream_module, `zone`). Without one, a few requests that land on different workers can all start
+at the same first server. On this lab's machine, four requests from `ext1` all went to `srv1`, where
+`ps -C nginx` shows 13 processes: a master and 12 workers.
+
+**Predict.** With `el1` stopped, will `ext1` see any error at all?
+
+```show
+title: "Round robin, and a backend that stops"
+text: "Step through requests from ext1 after Task 2, then with el1's nginx stopped."
+simplifies: "Shows the steady state, where requests alternate. In the measured run just after the reload, the first three requests went to srv1 before they began to alternate."
+tables:
+  "office_web":
+    columns: [server, state, last request]
+    rows:
+      - ["192.168.10.10 (srv1)", up, "-"]
+      - ["192.168.10.11 (el1)", up, "-"]
+simulate:
+  - caption: "Request 1 goes to srv1, the first server in the group."
+    send: [{from: ext1, to: gw1, label: "GET /", color: "#e8590c"}, {path: [gw1, sw1, srv1], label: "GET /", color: "#e8590c", at: 0.8}]
+    tables: {"office_web": {set: [["192.168.10.10 (srv1)", up, "1"]]}}
+  - caption: "Request 2 goes to el1, the next in turn: the shared zone keeps the turn for all workers."
+    send: [{from: ext1, to: gw1, label: "GET /", color: "#e8590c"}, {path: [gw1, sw1, el1], label: "GET /", color: "#e8590c", at: 0.8}]
+    tables: {"office_web": {set: [["192.168.10.11 (el1)", up, "2"]]}}
+  - caption: "el1's nginx stops. The next request for el1 gets a TCP reset: an error, so nginx counts one failure and marks el1 unavailable for 10 seconds."
+    send: [{path: [gw1, sw1, el1], label: "SYN :80", color: "#c92a2a", drop: "connection refused"}]
+    tables: {"office_web": {set: [["192.168.10.11 (el1)", "unavailable 10 s", "3: refused"]]}}
+  - caption: "nginx passes the same request to srv1 at once; ext1 gets srv1's page and never sees the error. Requests 4, 5 and on also go to srv1 until el1's 10 seconds are up."
+    send: [{path: [gw1, sw1, srv1], label: "GET / (retry)", color: "#e8590c"}, {from: gw1, to: ext1, label: "200 OK", color: "#c2255c", at: 1.4}]
+    tables: {"office_web": {set: [["192.168.10.10 (srv1)", up, "3 (retry), 4, 5 …"]]}}
+```
+
+**Task 2.** Add `el1` to the group and give the group a shared zone, then fetch the page six times:
+
+```bash on:gw1
+sed -i 's/^    server 192.168.10.10:80;$/    zone office_web 64k;\n    server 192.168.10.10:80;\n    server 192.168.10.11:80;/' /etc/nginx/sites-available/office
+sed -n 2,7p /etc/nginx/sites-available/office
+nginx -t && systemctl reload nginx.service
+```
+
+- `sed -i 's/old/new/' FILE` edits the file in place, replacing the old text with the new. Here the old text
+  is the line `    server 192.168.10.10:80;` (`^` and `$` pin it to the whole line). The new text is three
+  lines, split by `\n`: the zone, `srv1` and `el1`.
+- `zone office_web 64k` names the shared memory zone and gives it 64 kilobytes.
+- `sed -n 2,7p FILE` prints only lines 2 to 7, to show the result.
+- `systemctl reload` applies the new configuration without dropping connections.
+
+```text
+upstream office_web {
+    zone office_web 64k;
+    server 192.168.10.10:80;
+    server 192.168.10.11:80;
+}
+server {
+nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+nginx: configuration file /etc/nginx/nginx.conf test is successful
+```
+
+```bash on:ext1
+for i in 1 2 3 4 5 6; do curl -s -m3 http://203.0.113.1/; done
+```
+
+```text
+srv1: you are 192.168.10.1, X-Forwarded-For: 
+srv1: you are 192.168.10.1, X-Forwarded-For: 
+srv1: you are 192.168.10.1, X-Forwarded-For: 
+el1: you are 192.168.10.1, X-Forwarded-For: 
+srv1: you are 192.168.10.1, X-Forwarded-For: 
+el1: you are 192.168.10.1, X-Forwarded-For: 
+```
+
+Six requests: four to `srv1`, two to `el1`. The first three all went to `srv1`; from the fourth on, they
+alternate.
+
+Now watch the failover. Stop nginx on `el1`:
+
+```bash on:el1
+systemctl stop nginx
+```
+
+```bash on:ext1
+for i in 1 2 3 4; do curl -s -m3 http://203.0.113.1/; done
+```
+
+```text
+srv1: you are 192.168.10.1, X-Forwarded-For: 
+srv1: you are 192.168.10.1, X-Forwarded-For: 
+srv1: you are 192.168.10.1, X-Forwarded-For: 
+srv1: you are 192.168.10.1, X-Forwarded-For: 
+```
+
+```bash on:gw1
+tail -1 /var/log/nginx/error.log
+```
+
+`tail -1` prints the last line of the file.
+
+```text
+2026/12/15 17:17:56 [error] 755#755: *204 connect() failed (111: Connection refused) while connecting to upstream, client: 203.0.113.10, server: , request: "GET / HTTP/1.1", upstream: "http://192.168.10.11:80/", host: "203.0.113.1"
+```
+
+Read it from the left:
+
+| Part | Meaning |
+|---|---|
+| `2026/12/15 17:17:56 [error]` | when, and how serious |
+| `755#755: *204` | nginx's numbers for the worker process and the client connection |
+| `connect() failed (111: Connection refused)` | the TCP connection to the backend was refused |
+| `while connecting to upstream` | it happened while opening the connection to a backend |
+| `client: 203.0.113.10` | the client whose request it was: `ext1` |
+| `request: "GET / HTTP/1.1"` | the client's request |
+| `upstream: "http://192.168.10.11:80/"` | the backend that refused: `el1` |
+| `host: "203.0.113.1"` | the name the client asked for |
+
+Start it again, wait out `fail_timeout`, and `el1` is back in turn:
+
+```bash on:el1
+systemctl start nginx
+```
+
+```bash on:ext1
+sleep 15; for i in 1 2 3 4; do curl -s -m3 http://203.0.113.1/; done
+```
+
+`sleep 15` waits 15 seconds, longer than the 10-second `fail_timeout`, before the four requests.
+
+```text
+srv1: you are 192.168.10.1, X-Forwarded-For: 
+srv1: you are 192.168.10.1, X-Forwarded-For: 
+el1: you are 192.168.10.1, X-Forwarded-For: 
+srv1: you are 192.168.10.1, X-Forwarded-For: 
+```
+
+### What happened
+
+With the zone, all workers share one turn, so the requests take turns. Right after a reload the first
+requests may not alternate yet, as in this run; after that they do.
+
+With `el1` stopped, its kernel answered the SYN with a TCP reset: firewalld lets port 80 in, but nothing
+listens. nginx logged `Connection refused`, which is an `error` for `proxy_next_upstream`, and passed the
+same request to `srv1`. `ext1` saw four good answers.
+
+The one failure was enough (`max_fails=1`) to take `el1` out of turn for 10 seconds. So later requests didn't
+even try it: one error in the log, not four. Once `el1` answers again it comes back into turn; in this run,
+after the 15-second wait, the third request went to it.
+
+A backend that hangs instead of refusing costs more: nginx waits for `proxy_connect_timeout`, 60 seconds by
+default, before it moves on (ngx_http_proxy_module).
+
+```quiz
+question: "srv1 is the only server in an upstream group and it stops for a minute. Does nginx mark it unavailable?"
+choices:
+  - text: "No: with a single server, max_fails and fail_timeout are ignored and it is never considered unavailable"
+    correct: true
+    why: "ngx_http_upstream_module says so; every request is tried against it, and clients get an error while it is down."
+  - text: "Yes, for fail_timeout, and nginx answers from its cache"
+    why: "Nothing here caches; and a lone server is never marked unavailable."
+  - text: "Yes, and nginx sends requests to el1 instead"
+    why: "Only servers in the group are candidates; el1 would have to be listed."
+```
+
+## Part 3 — Telling the backends who asked
+
+### The idea
+
+Both backends now log `192.168.10.1` for every visitor. That makes their logs useless and any per-client
+decision impossible. The proxy knows the client's address, so it writes it into the request:
+`X-Forwarded-For: 203.0.113.10`.
+
+It should also pass on the name the client asked for in `Host`, so a backend that serves several sites picks
+the right one. By default the backend receives `office_web`, the group's name. Two `proxy_set_header` lines
+fix both.
+
+A header is only text the sender wrote. `$proxy_add_x_forwarded_for` appends to whatever `X-Forwarded-For`
+the client sent. So a backend may trust only the entry its own proxy added, the last one, and only if it is
+reached through that proxy alone. RFC 7239 says the same of `Forwarded`: it "cannot be relied upon to be
+correct".
+
+See the default `Host` first. Capture the request headers on `gw1`'s LAN side, and run one fetch from `ext1`
+(`curl -s -m3 http://203.0.113.1/`) while it waits:
+
+```bash on:gw1
+timeout 10 tcpdump -ni eth2 -A -c 1 'tcp dst port 80 and tcp[tcpflags] & tcp-push != 0' | grep -E 'GET|Host|Forwarded|Connection'
+```
+
+| Piece | What it does |
+|---|---|
+| `timeout 10` | stops the capture after 10 seconds if nothing arrives |
+| `-i eth2` | captures on the LAN side only, where nginx talks to the backends |
+| `-A` | prints each packet's contents as text, so the HTTP headers are readable |
+| `-c 1` | stops after one packet |
+| `tcp[tcpflags] & tcp-push != 0` | keeps packets with the TCP push flag set, which here is the one carrying the request (pcap-filter(7)) |
+| `grep -E 'GET\|Host\|Forwarded\|Connection'` | keeps only the request line and the headers this Part is about |
+
+```text
+....1..|GET / HTTP/1.0
+Host: office_web
+Connection: close
+```
+
+The first line starts with a few bytes of the packet's headers printed as text, then the request: `GET /`
+over `HTTP/1.0`. `Host: office_web` and `Connection: close` are nginx's two defaults. There is no
+`X-Forwarded-For` line.
+
+**Predict.** After Task 3, `ext1` sends its own `X-Forwarded-For: 198.51.100.66`. What will the backend's page
+print?
+
+```show
+title: "What the backend is told"
+text: "Step through one request from ext1 before and after Task 3."
+simplifies: "Only the headers this Part changes are shown; XFF is short for X-Forwarded-For."
+tables:
+  "headers gw1 sends to the backend":
+    columns: [header, value]
+    rows:
+      - [Host, office_web]
+      - [X-Forwarded-For, "(none)"]
+simulate:
+  - caption: "Before Task 3: ext1 asks for Host 203.0.113.1. nginx sends the backend its default Host, the group's name, and no client address."
+    send: [{from: ext1, to: gw1, label: "Host: 203.0.113.1", color: "#e8590c"}, {path: [gw1, sw1, srv1], label: "Host: office_web", color: "#e8590c", at: 0.8}]
+  - caption: "After Task 3: nginx passes on the client's Host and appends ext1's address to X-Forwarded-For (XFF on the arrows)."
+    send: [{from: ext1, to: gw1, label: "Host: 203.0.113.1", color: "#e8590c"}, {path: [gw1, sw1, el1], label: "XFF: 203.0.113.10", color: "#e8590c", at: 0.8}]
+    tables: {"headers gw1 sends to the backend": {set: [[Host, "203.0.113.1"], [X-Forwarded-For, "203.0.113.10"]]}}
+  - caption: "ext1 sends its own X-Forwarded-For: 198.51.100.66. nginx appends the real address after it; only the last entry is gw1's, so only the last entry can be trusted."
+    send: [{from: ext1, to: gw1, label: "XFF: 198.51.100.66", color: "#c92a2a"}, {path: [gw1, sw1, srv1], label: "XFF: …66, 203.0.113.10", color: "#e8590c", at: 0.8}]
+    tables: {"headers gw1 sends to the backend": {set: [[X-Forwarded-For, "198.51.100.66, 203.0.113.10"]]}}
+```
+
+**Task 3.** Add the two headers and reload:
+
+```bash on:gw1
+sed -i 's|^        proxy_pass http://office_web;$|        proxy_pass http://office_web;\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;|' /etc/nginx/sites-available/office
+cat /etc/nginx/sites-available/office
+nginx -t && systemctl reload nginx.service
+```
+
+The `sed` works as in Task 2, with `|` instead of `/` between its parts, because the text itself contains
+`/`. It finds the `proxy_pass` line and replaces it with itself plus the two `proxy_set_header` lines.
+`cat` prints the whole file.
+
+```text
+# gw1: the office web site, published on the public address and served by the LAN's web servers
+upstream office_web {
+    zone office_web 64k;
+    server 192.168.10.10:80;
+    server 192.168.10.11:80;
+}
+server {
+    listen 203.0.113.1:80;
+    location / {
+        proxy_pass http://office_web;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+}
+nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+nginx: configuration file /etc/nginx/nginx.conf test is successful
+```
+
+```bash on:ext1
+for i in 1 2; do curl -s -m3 http://203.0.113.1/; done
+curl -s -m3 -H 'X-Forwarded-For: 198.51.100.66' http://203.0.113.1/
+```
+
+`-H 'NAME: VALUE'` adds a header to curl's request (curl(1)).
+
+```text
+srv1: you are 192.168.10.1, X-Forwarded-For: 203.0.113.10
+el1: you are 192.168.10.1, X-Forwarded-For: 203.0.113.10
+srv1: you are 192.168.10.1, X-Forwarded-For: 198.51.100.66, 203.0.113.10
+```
+
+### What happened
+
+Both backends now see `ext1`'s real address in the header, while the connection itself still comes from
+`192.168.10.1`. The third request shows why the header needs care. `ext1` claimed to be `198.51.100.66`
+(another documentation address, RFC 5737), and nginx kept the claim and appended the truth. A backend that
+logged the first entry would log a lie.
+
+`$host` is the name from the request line or the `Host` header, or the server's name if the client sent
+neither (ngx_http_core_module). So the backend now sees `203.0.113.1`, the name `ext1` used. nginx's own
+access log on `gw1` keeps the real client address as `$remote_addr` in any case.
+
+```quiz
+question: "srv1 decides who may see an admin page by the first address in X-Forwarded-For. What can ext1 do?"
+choices:
+  - text: "Send its own X-Forwarded-For with an allowed address first; nginx appends and srv1 believes the claim"
+    correct: true
+    why: "$proxy_add_x_forwarded_for keeps what the client sent; only the last entry was written by gw1."
+  - text: "Nothing: nginx replaces any X-Forwarded-For the client sends"
+    why: "It appends to it, as the third request showed."
+  - text: "Nothing: srv1 also checks the connection's source address"
+    why: "The connection's source is always gw1, 192.168.10.1, so it tells srv1 nothing about the client."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check hostnet-firewall-reverse-proxy
+```
+
+## Security lens
+
+- A backend that trusts `X-Forwarded-For` from anyone can be told any address. Trust it only from the
+  proxy's address, and then only the entry the proxy added. On a backend, nginx's `ngx_http_realip_module`
+  does this: for requests from an address listed in `set_real_ip_from`, it replaces the client address with
+  the last address in the header named by `real_ip_header X-Forwarded-For` (with `real_ip_recursive` off,
+  the default).
+- The backends accept port 80 from any LAN address, so anyone on the LAN can bypass the proxy and anything
+  it enforces. Allow port 80 on `srv1` and `el1` from `192.168.10.1` only, with the input chain and the zones
+  of the earlier labs.
+- `ext1` can still reach `srv1` through the old port 8080 forward, which skips the proxy. Remove the `dnat`
+  rule once the proxy is the way in; `nft list table ip nat` shows what is still published.
+- nginx's error log is the first sign of a backend going bad: `grep 'while connecting to upstream'
+  /var/log/nginx/error.log` on `gw1`.
+
+## Further consideration
+
+1. nginx retried the `GET` on `srv1` when `el1` refused. Why does it, by default, not retry a `POST` that
+   has already been sent to a backend, and what could go wrong if it did?
+2. Passive checks only notice a dead backend when a real request fails. What would an active health
+   check need to know about the backend's page to decide "healthy"?
+
+## Reference
+
+- [ngx_http_upstream_module](https://nginx.org/en/docs/http/ngx_http_upstream_module.html): `upstream`, `server`, weighted round robin, `max_fails` (default 1), `fail_timeout` (default 10 s), unsuccessful attempts defined by `proxy_next_upstream`, a single server never unavailable, `zone` (Concepts, Part 2)
+- [ngx_http_proxy_module](https://nginx.org/en/docs/http/ngx_http_proxy_module.html): `proxy_pass` to a server group, `proxy_set_header` defaults (`Host $proxy_host`, `Connection close`), `$proxy_add_x_forwarded_for`, `proxy_next_upstream error timeout` and non-idempotent requests (Concepts, Parts 2–3, Further consideration)
+- [ngx_core_module, worker_processes](https://nginx.org/en/docs/ngx_core_module.html#worker_processes): `auto` tries to detect the number of CPU cores (Part 2)
+- [ngx_http_core_module, embedded variables](https://nginx.org/en/docs/http/ngx_http_core_module.html#variables): `$host`, `$remote_addr` (Part 3)
+- [ngx_http_realip_module](https://nginx.org/en/docs/http/ngx_http_realip_module.html): `set_real_ip_from`, replacing the client address from a trusted proxy's header (Security lens)
+- [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html): `-l`, `-t`, `-n` and the `sport` filter (Part 1)
+- [tcpdump(8)](https://www.tcpdump.org/manpages/tcpdump.1.html) and [pcap-filter(7)](https://www.tcpdump.org/manpages/pcap-filter.7.html): `-n`, `-i`, `-c`, `-A`, the `tcp[tcpflags]` filters (Parts 1, 3)
+- [curl(1)](https://curl.se/docs/manpage.html): `-s`, `-m`, `-H` (Parts 1–3)
+- [RFC 7239](https://www.rfc-editor.org/rfc/rfc7239): the `Forwarded` header, and why it cannot be relied upon (Concepts, Part 3)
+- [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737): `203.0.113.0/24` and `198.51.100.0/24` for documentation (Scenario, Part 3)

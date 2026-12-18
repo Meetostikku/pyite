@@ -1,0 +1,32 @@
+title: "Not-So-Stubby Area (NSSA) and Type 7 translation (RFC 3101)"
+duration: 20
+summary: Convert Area 2 into an NSSA on FRR, redistribute h2's external subnet as a Type 7 LSA with a non-zero Forwarding Address, trace Type 7-to-Type 5 translation at r4, and verify h1-to-h2 reachability.
+objectives:
+  - Configure an NSSA on FRR (RFC 3101) and redistribute a local external prefix as a Type 7 LSA
+  - Trace Type 7-to-Type 5 translation with Forwarding Address propagation and verify end-to-end host reachability
+
+checks:
+  - name: "Task 1: r5 originates 192.168.2.0/24 as a Type 7 NSSA-External LSA with a non-zero Forwarding Address"
+    node: r5
+    cmd: show ip ospf database nssa-external json
+    jq: '[.nssaExternalLinkStates.areas["0.0.0.2"][] | select(.linkStateId=="192.168.2.0") | "\(.advertisingRouter)|\(.metricType)|\(if .nssaForwardAddress != "0.0.0.0" then "nonzero" else "zero" end)"] | join(",")'
+    equals: "10.255.0.5|E1|nonzero"
+    hint: Check `show ip ospf database nssa-external` on r5 and confirm `area 0.0.0.2 nssa` and `redistribute connected route-map REDIST_H2`.
+  - name: "Task 1: NSSA ABR r4 translates 192.168.2.0/24 into a Type 5 LSA in Area 0 preserving the non-zero Forwarding Address"
+    node: r3
+    cmd: show ip ospf database external json
+    jq: '[.asExternalLinkStates[] | select(.linkStateId=="192.168.2.0") | "\(.advertisingRouter)|\(.metricType)|\(if .forwardAddress != "0.0.0.0" then "nonzero" else "zero" end)"] | join(",")'
+    equals: "10.255.0.4|E1|nonzero"
+    hint: Check `show ip ospf database external 192.168.2.0` on r3; r4 must have `area 0.0.0.2 nssa`.
+  - name: "Task 1: NSSA ABR r4 sends a Type 7 default (0.0.0.0/0) into Area 2"
+    node: r5
+    cmd: show ip ospf database nssa-external json
+    jq: '[.nssaExternalLinkStates.areas["0.0.0.2"][]? | select(.linkStateId=="0.0.0.0" and .lsaAge < 3600) | .advertisingRouter] | join(",")'
+    equals: "10.255.0.4"
+    hint: "Check `show ip ospf database nssa-external 0.0.0.0` on r5; r4 needs `area 0.0.0.2 nssa default-information-originate`. `show ip route 0.0.0.0/0` on r5 is no proof: FRR's ABR also sends a Type 3 default into the NSSA, with or without that command."
+  - name: "Task 1: h1 (Totally Stubby Area 1) reaches h2 (NSSA external subnet behind r5)"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Run `traceroute -n -q1 -w1 192.168.2.10` on h1 to locate where forwarding stops.

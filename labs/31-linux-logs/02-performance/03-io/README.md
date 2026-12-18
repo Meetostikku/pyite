@@ -1,0 +1,497 @@
+# Disk input and output
+
+## Before you start
+
+- `logs-performance-disk-space`: the previous lab of this series.
+
+## Scenario
+
+Memory and disk space on `srv1` are fine now. But the shop's pages still stall now and then, and `top` shows nothing busy. The suspect is the disk.
+
+In this lab you measure how busy the disk is and find the program that keeps writing to it. You hold that program back, then fix it. Last, you set up a history, so that next time you can look at last night instead of guessing.
+
+| Node | Platform | Role | Addresses |
+|---|---|---|---|
+| `srv1` | Linux (Debian 13, systemd 257) | the office server you administer | `eth1` `192.168.1.10/24` |
+| `ws1` | Linux (Debian 13, systemd 257) | a workstation on the same local area network (LAN) | `eth1` `192.168.1.20/24` |
+
+The tools here come from the sysstat package: `iostat`, `pidstat` and `sar`. `reportd`, the program you'll meet, is a Python script in `/usr/local/bin`; `cat` shows what it does.
+
+## Concepts for this lab
+
+The module's primer, `logs-primer`, explains the method this lab follows for the disk: how busy is it, is work queued behind it, and who is causing it.
+
+### How a write reaches the disk
+
+**The plain idea.** When a program writes, the data usually doesn't go to the disk straight away. The kernel keeps it in memory and writes it out later, in batches.
+
+Step by step: when a program calls `write`, the kernel copies the data into memory, the **page cache**. It marks those pages **dirty** (changed, not yet on disk) and returns at once. Kernel threads write dirty pages to the disk later. On `srv1`, pages dirty for more than 30 seconds are due (`vm.dirty_expire_centisecs` is 3000, kernel documentation, `/proc/sys/vm`). That is why writes usually feel instant.
+
+A program that must know its data is safe calls `fsync`. `fsync` blocks until the device reports the data written (fsync(2)). A program that does it after every small piece makes the disk do many small writes, and waits for each one.
+
+Think of posting letters. Dropping them in the box is instant, and the post office collects them in batches. `fsync` is walking each letter to the sorting office yourself and waiting for a receipt. Where it stops being true: the batching also lets the kernel merge neighbouring pieces into fewer, larger writes.
+
+### Devices and their numbers
+
+A disk appears as a **block device**, such as `/dev/vda`, with a major and minor number such as `253:0`. Its partitions are devices too (`vda1`, `253:1`). `lsblk` draws the tree. `iostat` reports per device, from `/proc/diskstats`.
+
+### iostat's extended report
+
+`iostat -dx` prints one line per device (iostat(1)). The columns come in groups, one group each for reads (`r`), writes (`w`), discards (`d`) and flushes (`f`). This lab is about writes, so read the `w` group and the last two columns:
+
+| Column | Means |
+|---|---|
+| `w/s`, `wkB/s` | write requests and kilobytes (KB) written per second |
+| `wrqm/s`, `%wrqm` | write requests merged into neighbouring ones per second, and as a share of all writes |
+| `w_await` | average milliseconds a write request took, queue time included |
+| `wareq-sz` | average size of a write request, in KB |
+| `f/s` | flush requests per second, which `fsync` causes |
+| `aqu-sz` | average number of requests waiting or in service |
+| `%util` | share of time the device had requests in progress |
+
+`%util` near 100 % means "saturated" only for a device that serves one request at a time. A solid-state disk serves many at once, so it can show 100 % and still have room.
+
+### What's real here
+
+`srv1` is a container on a shared virtual machine (VM). It has no disk of its own. Its files sit in Docker's storage (Docker is the container engine) on the VM's partition `vda1`. Every other lab on the VM writes to the same disk.
+
+So the tools split in two:
+
+| Tool | What it measures here |
+|---|---|
+| `iostat`, `vmstat`'s `bi`/`bo`, `sar -d` | the VM's disk: every lab's writes added together |
+| `sar -q` (load average, run queue) | the whole VM |
+| `pidstat -d`, `/proc/PID/io` | `srv1`'s own processes only |
+| `io.max`, `io.pressure` of `reportd`'s cgroup | `reportd` only |
+
+In practice: `iostat`'s numbers will jump around for reasons that have nothing to do with `srv1`. Use them to see how busy the disk is, and `pidstat` to see `srv1`'s share. On a real server, both describe the same machine, and `iostat` is all yours.
+
+The write limit you set in Part 1 is real: the kernel really holds `reportd` back. But it applies to the VM's whole disk, because that is the only disk there is. `reportd` itself is made gentle so it can't hurt the shared VM: about 256 KB of writes a second.
+
+## Part 1 — Is the disk busy, and who keeps it busy
+
+### The idea
+
+`top` shows processor time. A process waiting for the disk uses almost none, so a disk problem hides from `top`. Two other tools find it: `iostat` says how busy a device is, and `pidstat -d` says which process is responsible (pidstat(1)).
+
+```show
+title: "From a busy disk to the process behind it"
+text: "Step through what each tool can see on srv1."
+simplifies: "Other labs' containers are one box; journald's own writes are left out."
+stage:
+  nodes:
+    rd: {at: [40, 60], icon: "⚙", label: "reportd (srv1)"}
+    other: {at: [40, 220], icon: "📦", label: "other labs"}
+    cache: {at: [260, 140], kind: server, label: "kernel"}
+    vda: {at: [470, 140], icon: "🖴", label: "vda (the VM's disk)"}
+  links:
+    - rd-cache
+    - other-cache
+    - cache-vda
+tables:
+  "who sees what":
+    columns: [tool, counts]
+    rows:
+      - [iostat, "vda: every lab's writes"]
+      - [pidstat -d, "srv1's processes only"]
+simulate:
+  - caption: "reportd writes 4 KB and calls fsync, 32 times per report, twice a second. Each fsync waits for the disk."
+    send: [{from: rd, to: cache, label: "write + fsync", color: "#e8590c"}]
+  - caption: "Other labs on the VM write too. The kernel sends all of it to vda; iostat on srv1 sees the sum."
+    send: [{from: other, to: cache, label: "writes", color: "#868e96"}, {from: cache, to: vda, label: "requests", color: "#1c7ed6", at: 0.6}]
+    ports: {vda:cache: {text: "VM total", tone: info}}
+  - caption: "pidstat reads each process's counters in srv1's own /proc, so it sees only srv1's programs, and names reportd at 256 kB/s: 32 pieces of 4 KB, twice a second. That is the program to look at."
+    ports: {rd:cache: {text: "256 kB/s", tone: bad}}
+```
+
+Look. These four lines answer: where do `srv1`'s files live, how busy is that disk, which of `srv1`'s processes write, and what is the busiest one:
+
+```bash on:srv1
+lsblk -o NAME,SIZE,TYPE,MOUNTPOINTS | head -8
+iostat -dxy 5 1 vda
+pidstat -d 5 1
+systemctl status $(pgrep -x reportd) --no-pager | head -3
+```
+
+| Piece | What it does |
+|---|---|
+| `lsblk -o NAME,SIZE,TYPE,MOUNTPOINTS` | the block devices as a tree, with these columns (lsblk(8)) |
+| `iostat -d` | the device report only, no processor report (iostat(1)) |
+| `-x` | extended columns |
+| `-y` | skip the first report, which averages everything since the VM started |
+| `5 1 vda` | one report covering 5 seconds, for the device `vda` only |
+| `pidstat -d 5 1` | disk reads and writes per process, one 5-second window (pidstat(1)) |
+| `systemctl status $(pgrep -x reportd)` | the unit `reportd` belongs to; `head -3` keeps the top |
+
+```text
+NAME     SIZE TYPE MOUNTPOINTS
+vda       60G disk
+├─vda1    59G part /etc/hosts
+│                  /etc/hostname
+│                  /etc/resolv.conf
+│                  /pyite-init.sh
+├─vda15   99M part
+└─vda16  923M part
+Device            r/s     rkB/s   rrqm/s  %rrqm r_await rareq-sz     w/s     wkB/s   wrqm/s  %wrqm w_await wareq-sz     d/s     dkB/s   drqm/s  %drqm d_await dareq-sz     f/s f_await  aqu-sz  %util
+vda              0.00      0.00     0.00   0.00    0.00     0.00  246.60  14852.80  2605.80  91.35    0.40    60.23   52.20  77562.40     0.00   0.00    0.20  1485.87  115.20    0.14    0.13   4.78
+17:25:07      UID       PID   kB_rd/s   kB_wr/s kB_ccwr/s iodelay  Command
+17:25:12        0        56      0.00    298.40      0.00       0  systemd-journal
+17:25:12        0       197      0.00    256.00      0.00       0  reportd
+● reportd.service - Sales report builder
+     Loaded: loaded (/etc/systemd/system/reportd.service; enabled; preset: enabled)
+     Active: active (running) since Tue 2026-12-15 17:19:47 UTC; 5min ago
+```
+
+Your numbers will differ, a lot: the VM is shared. Read it in order:
+
+- **`lsblk`.** It shows where `srv1`'s files really live. The only mount points on `vda1` are the few files Docker binds into the container. The rest of the container sits in Docker's storage on the same partition.
+- **`iostat`, the whole VM.** `vda` wrote about 14.8 megabytes (MB) a second (`wkB/s` 14852.80) in 247 requests (`w/s`). It handled 115 flushes a second (`f/s`). The disk was busy only 4.78 % of the time (`%util`), with 0.13 requests in flight on average (`aqu-sz`).
+- **`pidstat`, `srv1` only.** One line per process that read or wrote. `reportd` writes 256 kB/s (`kB_wr/s`): a steady rate for a program that only builds a report. `systemd-journal` is journald, storing log messages.
+- **`kB_ccwr/s`** is data a process wrote and then cancelled before it reached the disk, such as by truncating it. 0 here.
+- **`iodelay`** is 0 for everyone because the kernel's delay accounting is off by default (pidstat(1), kernel documentation, delay accounting).
+- **`systemctl status`.** `reportd` is the main process of `reportd.service`, running for 5 minutes.
+
+**Predict.** If you limit `reportd` to 64 KB/s and it keeps asking for more, will it fail, or wait?
+
+**Task 1.** Hold `reportd` to 64 KB of writes a second while you investigate. The limit is `IOWriteBandwidthMax=`, a per-unit setting that takes a device and a rate (systemd.resource-control(5)). It needs a block device, so try a directory first and see what happens:
+
+```bash on:srv1
+systemctl set-property reportd.service IOWriteBandwidthMax="/var/lib/reports 64K"
+journalctl -b --no-pager | grep 'block device' | tail -1
+systemctl set-property reportd.service IOWriteBandwidthMax="/dev/vda 64K"
+cat /sys/fs/cgroup/system.slice/reportd.service/io.max
+sleep 3; pidstat -d 5 1 | grep Average
+ps -o pid,stat,wchan:22,cmd -C reportd
+cat /sys/fs/cgroup/system.slice/reportd.service/io.pressure
+```
+
+(If your VM's disk isn't `vda`, use the disk `lsblk` shows above `/etc/hosts`.)
+
+| Line | What it does |
+|---|---|
+| 1 | try the limit with a directory instead of a device |
+| 2 | look in this boot's journal (`-b`) for systemd's complaint, the last line mentioning `block device` |
+| 3 | set the limit on the disk device itself |
+| 4 | read the limit the kernel now holds for `reportd`'s cgroup |
+| 5 | wait, then measure writes for 5 seconds; keep only the `Average` lines |
+| 6 | show `reportd`'s state (`stat`) and the kernel function it is waiting in (`wchan`, 22 characters wide) (ps(1)) |
+| 7 | read how much of the time `reportd`'s cgroup was stalled waiting for I/O |
+
+### What happened
+
+```text
+Dec 15 17:13:01 srv1 systemd[1]: '/var/lib/reports' is not a block device node, and file system block device cannot be determined or is not local.
+253:0 rbps=max wbps=64000 riops=max wiops=max
+Average:      UID       PID   kB_rd/s   kB_wr/s kB_ccwr/s iodelay  Command
+Average:        0        56      0.00     41.60      0.00       0  systemd-journal
+Average:        0       197      0.00     49.60      0.00       0  reportd
+    PID STAT WCHAN                  CMD
+    197 Ds   folio_wait_bit_common  /usr/bin/python3 /usr/local/bin/reportd
+some avg10=24.32 avg60=5.56 avg300=1.20 total=4482140
+full avg10=24.32 avg60=5.56 avg300=1.20 total=4482140
+```
+
+**The directory failed, quietly.** A path works when systemd can find the disk behind it (systemd.resource-control(5)). Here `/var/lib/reports` is on the container's overlay file system, a layered file system Docker builds, so systemd couldn't find a disk. It logged why, and `set-property` itself said nothing. Always check the journal after setting a limit by path.
+
+**The device worked.** With `/dev/vda`, systemd wrote the limit into the cgroup's `io.max` as `253:0 … wbps=64000`. Read that line field by field:
+
+- `253:0` is `vda`'s major and minor number: the whole disk.
+- `wbps=64000` is write bytes per second. 64K became 64 × 1000 bytes, because systemd reads these suffixes to the base of 1000.
+- `rbps`, `riops`, `wiops` (read bytes, read and write operations per second) stay `max`: no limit.
+
+**`reportd` waits; it doesn't fail.** `pidstat` shows it writing 49.60 kB/s, under the limit. `ps` shows its state `Ds`: `D` is uninterruptible sleep, waiting inside the kernel, usually for I/O, and `s` marks a session leader (ps(1)). `WCHAN` names the kernel function it waits in.
+
+**The cost.** `io.pressure` is the cgroup's **pressure stall information** (PSI) for I/O (kernel documentation, pressure stall information):
+
+- `some` is the share of time at least one task in the group was stalled on I/O; `full`, the share of time all its tasks were stalled at once. `reportd` is alone in its cgroup, so the two lines match.
+- `avg10`, `avg60`, `avg300` are those shares, in percent, over the last 10, 60 and 300 seconds. In the last 10 seconds, `reportd` spent 24 % of its time stalled.
+- `total` is the whole stall time so far, in microseconds.
+
+`/proc/pressure/io` has the same figures for the whole VM.
+
+```quiz
+question: "You put IOWriteBandwidthMax on a service and its own requests now take seconds. What does the rest of the server see?"
+choices:
+  - text: "Less load on the disk: the limit delays only that service's writes, in its own cgroup"
+    correct: true
+    why: "The kernel throttles the cgroup's requests before they reach the device; other groups' requests aren't held back."
+  - text: "Every program's writes slow down to the same limit"
+    why: "io.max belongs to one cgroup; other groups have no limit."
+  - text: "The service's writes fail with an error once it goes over the limit"
+    why: "Throttled writes wait (state D); they don't fail."
+```
+
+## Part 2 — Why so many writes
+
+### The idea
+
+A brake isn't a fix. The question is why a report builder writes all the time.
+
+The kernel keeps counters for each process in `/proc/PID/io` (proc_pid_io(5)). Two pairs matter here. The first pair says what the program *asked* for; the second, what actually went towards the disk:
+
+| Field | Means |
+|---|---|
+| `wchar` | bytes the process handed to `write` and similar calls |
+| `syscw` | how many such calls it made |
+| `write_bytes` | bytes it caused to be sent to the storage layer |
+| `cancelled_write_bytes` | bytes it dirtied and then truncated before they were written |
+
+The `r` fields (`rchar`, `syscr`, `read_bytes`) are the same for reading.
+
+```show
+title: "fsync after every piece"
+text: "Step through one report of reportd, and what interval=0.5 does to it."
+simplifies: "One report is 32 pieces; four are drawn. The journal commit that each fsync causes in the file system is left out."
+stage:
+  nodes:
+    rd: {at: [40, 130], icon: "⚙", label: "reportd"}
+    cache: {at: [260, 130], kind: server, label: "page cache"}
+    disk: {at: [480, 130], icon: "🖴", label: "disk"}
+  links:
+    - rd-cache
+    - cache-disk
+tables:
+  "/proc/PID/io":
+    columns: [field, per report]
+    rows:
+      - [syscw, "0"]
+      - [write_bytes, "0"]
+simulate:
+  - caption: "reportd writes a 4 KB piece. The kernel copies it into the page cache and returns."
+    send: [{from: rd, to: cache, label: "write 4 KB", color: "#e8590c"}]
+  - caption: "It calls fsync, which sends the dirty page to the disk and waits for the disk's answer."
+    send: [{path: [rd, cache, disk], label: "fsync", color: "#c2255c"}]
+  - caption: "Thirty-two of those make one report: 32 calls to write, 128 KB to the storage layer, 32 waits."
+    send: [{path: [rd, cache, disk], label: "x 32", color: "#c2255c"}]
+    tables: {"/proc/PID/io": {set: [[syscw, "32"], [write_bytes, "128 KB"]]}}
+  - caption: "With interval=0.5 it starts again half a second later: twice a second, all day, 256 KB a second. With interval=300, once every five minutes. The pattern is the same; the setting decides the load."
+    send: [{path: [rd, cache, disk], label: "next report", color: "#e8590c"}]
+```
+
+Read the counters and the settings. `P` holds `reportd`'s process ID; `ps -o etime=` prints how long it has run, with no heading:
+
+```bash on:srv1
+P=$(pgrep -x reportd)
+cat /proc/$P/io; ps -o etime= -p $P
+cat /etc/reportd.conf
+```
+
+```text
+rchar: 51489
+wchar: 81920086
+syscr: 71
+syscw: 20004
+read_bytes: 0
+write_bytes: 81920000
+cancelled_write_bytes: 0
+      05:24
+# reportd settings, read at start
+# interval: seconds between rebuilds of /var/lib/reports/sales.txt (vendor default 300)
+interval=0.5
+```
+
+`reportd` has run 5 minutes 24 seconds. In that time it made 20004 write calls (`syscw`) and sent 81920000 bytes towards the disk (`write_bytes`). The settings file says why: `interval=0.5`, where the vendor's default is 300.
+
+**Predict.** After `reportd` restarts with `interval=300`, how many write calls will it make in the first minute?
+
+**Task 2.** Set the interval back to the vendor's 300 seconds and restart `reportd`:
+
+```bash on:srv1
+sed -i 's/^interval=.*/interval=300/' /etc/reportd.conf
+systemctl restart reportd
+sleep 5
+journalctl -u reportd -n 1 --no-pager
+cat /proc/$(pgrep -x reportd)/io | sed -n 2,6p
+```
+
+- `sed -i 's/^interval=.*/interval=300/'` changes the `interval=` line in place.
+- `systemctl restart reportd` starts a new copy, which reads the file at start.
+- `journalctl -u reportd -n 1` shows its latest line: what the new copy read.
+- `sed -n 2,6p` prints lines 2 to 6 of the new process's counters, `wchar` to `write_bytes`.
+
+### What happened
+
+```text
+Dec 15 17:25:34 srv1 reportd[2270]: reportd starting: interval=300
+wchar: 131159
+syscr: 71
+syscw: 36
+read_bytes: 0
+write_bytes: 131072
+```
+
+**The new copy runs with 300.** Its own start-up line in the journal proves which setting it is really running with.
+
+**Before.** In 324 seconds, `reportd` made 20004 write calls, about 62 a second. It sent 81920000 bytes, exactly 625 reports of 128 KB (131072 bytes). Every byte it wrote reached the storage layer: `write_bytes` equals what the reports hold, and nothing was cancelled, because `fsync` sends each piece at once.
+
+**Now.** It makes one report and sleeps: 131072 bytes, and 36 calls (the 32 pieces and 4 more at start-up). That answers the Predict: 36 in the first minute, and no more until the next report five minutes later.
+
+The brake from Task 1 stays, as a guard for the next mistake. A setting changed "while testing" and never changed back is one of the commonest causes of a slow server.
+
+```quiz
+question: "With interval=300, reportd still calls fsync 32 times per report. Is that still a problem?"
+choices:
+  - text: "Hardly: 32 small waits every five minutes cost the disk almost nothing; the harm came from doing it twice a second"
+    correct: true
+    why: "The counters went from about 62 write calls a second to 36 in five minutes; the pattern is the same, the rate is not."
+  - text: "Yes: fsync keeps the disk busy all the time, whatever the interval"
+    why: "fsync writes what is dirty and waits once; between reports reportd sleeps and writes nothing."
+  - text: "No, because the brake from Task 1 now stops fsync from reaching the disk"
+    why: "The brake limits bandwidth; fsync still reaches the disk, it just may wait longer."
+```
+
+## Part 3 — A history with sar
+
+### The idea
+
+`iostat` and `pidstat` show what is happening now. When users say "it was slow at three this morning", you need numbers from then.
+
+The sysstat package has a collector, `sa1`. It stores a sample of the system's counters in a file per day under `/var/log/sysstat`. `sar` reads them back: `-u` for processor time, `-q` for the run queue and load average, `-d` for devices (sar(1), sa1(8)).
+
+On Debian 13, a systemd timer, `sysstat-collect.timer`, runs `sa1` every 10 minutes. `/etc/default/sysstat` still says `ENABLED="false"`, but on `srv1` the timer collects anyway (measured: the day's file grows every 10 minutes). It keeps 7 days (`HISTORY=7` in `/etc/sysstat/sysstat`).
+
+### How you change the schedule
+
+Ten minutes between samples averages away a burst of two minutes. So take samples more often.
+
+A timer's schedule is its `OnCalendar=` setting. A **drop-in** (a small file in a `.d` directory next to the unit) can change it without editing the packaged file. One catch: `OnCalendar=` adds to a list. A drop-in line alone would add a second schedule to the packaged one. An empty `OnCalendar=` first clears the list (systemd.timer(5)).
+
+```show
+title: "A drop-in reschedules the collector"
+text: "Step through what the drop-in changes, and where the samples go."
+simplifies: "Timer accuracy (up to a minute late, by default) and sa1's file handling are left out."
+stage:
+  nodes:
+    dropin: {at: [40, 40], icon: "📄", label: "every-2-minutes.conf"}
+    timer: {at: [250, 40], icon: "⏰", label: "sysstat-collect.timer"}
+    sa1: {at: [250, 200], icon: "⚙", label: "sa1 1 1"}
+    file: {at: [460, 200], icon: "📄", label: "/var/log/sysstat/sa15"}
+    you: {at: [460, 40], icon: "⌨", label: "sar"}
+  links:
+    - dropin-timer
+    - timer-sa1
+    - sa1-file
+    - file-you
+tables:
+  "sysstat-collect.timer":
+    columns: [setting, value]
+    rows:
+      - [OnCalendar, "*:00/10"]
+simulate:
+  - caption: "The packaged timer says *:00/10: every 10 minutes. daemon-reload reads the drop-in. OnCalendar= with nothing empties the list; the next line adds every two minutes."
+    send: [{from: dropin, to: timer, label: "OnCalendar=*:00/2", color: "#1c7ed6"}]
+    tables: {"sysstat-collect.timer": {set: [[OnCalendar, "*:00/2"]]}}
+  - caption: "Every two minutes the timer starts sysstat-collect.service, which runs sa1 to take one sample."
+    send: [{from: timer, to: sa1, label: "start", color: "#2b8a3e"}]
+  - caption: "sa1 appends the sample to today's file, sa15 for the 15th of the month."
+    send: [{from: sa1, to: file, label: "sample", color: "#2b8a3e"}]
+  - caption: "sar reads the file back as a table, one row per interval between samples. With five samples every ten minutes, a two-minute burst now shows as its own row."
+    send: [{from: file, to: you, label: "sar -d", color: "#1c7ed6"}]
+```
+
+**Predict.** Once the change is in, how many new rows will `sar -q` show over the next ten minutes?
+
+**Task 3.** Collect a sample every 2 minutes:
+
+```bash on:srv1
+mkdir -p /etc/systemd/system/sysstat-collect.timer.d
+cat > /etc/systemd/system/sysstat-collect.timer.d/every-2-minutes.conf <<'EOF'
+[Timer]
+OnCalendar=
+OnCalendar=*:00/2
+EOF
+systemctl daemon-reload
+systemctl restart sysstat-collect.timer
+systemctl show -p TimersCalendar sysstat-collect.timer
+```
+
+| Line | What it does |
+|---|---|
+| `mkdir -p …timer.d` | create the drop-in directory for this timer |
+| `cat > … <<'EOF'` … `EOF` | write the lines between the two `EOF` markers into the drop-in file |
+| `OnCalendar=` | clear the packaged schedule |
+| `OnCalendar=*:00/2` | every hour, at minute 0 and every 2 minutes after, at second 0 |
+| `systemctl daemon-reload` | make systemd read the changed files |
+| `systemctl restart …timer` | start the timer again with the new schedule |
+| `systemctl show -p TimersCalendar` | print the schedule systemd now holds |
+
+Come back in six minutes or so and read the history. `--dev=vda` limits `sar -d` to that one device:
+
+```bash on:srv1
+sar -q
+sar -d --dev=vda
+```
+
+### What happened
+
+```text
+TimersCalendar={ OnCalendar=*-*-* *:00/2:00 ; next_elapse=Tue 2026-12-15 17:26:00 UTC }
+17:20:33      runq-sz  plist-sz   ldavg-1   ldavg-5  ldavg-15   blocked
+17:25:41            7      1635      5.70      4.16      3.83         0
+17:26:33            1      1315      4.46      4.11      3.83         0
+17:28:33            2      1255     21.12     10.64      6.22         0
+17:30:11           73      1368     23.72     15.10      8.28         0
+17:20:33          DEV       tps     rkB/s     wkB/s     dkB/s   areq-sz    aqu-sz     await     %util
+17:25:41          vda    803.83      1.70  16381.96  31233.17     59.24      0.80      0.95      6.42
+17:26:33          vda    354.76      1.08   7679.98  11578.92     54.29      0.47      1.29      2.78
+17:28:33          vda    354.67      0.43   7876.84  15472.04     65.83      3.86     10.68     21.96
+17:30:11          vda    188.39      0.00   2136.83   2073.46     22.35      7.32     38.50     34.22
+```
+
+(Trimmed; yours will show other times.)
+
+**The schedule.** `TimersCalendar` shows `*:00/2:00`, every two minutes, and the next run at 17:26:00. So ten minutes bring five rows. They come up to a minute after the mark, because a timer may run up to a minute late unless `AccuracySec=` says otherwise (systemd.timer(5)). Without the empty `OnCalendar=` line, the drop-in would have added the 2-minute schedule to the packaged 10-minute one instead of replacing it.
+
+**Reading the rows.** Each row covers the time since the row before it; the heading's time, 17:20:33, is the sample the first row starts from. In `sar -q`, `runq-sz` is tasks waiting to run, `plist-sz` the number of tasks, `ldavg-*` the load averages and `blocked` tasks waiting for I/O. In `sar -d`, `tps` is transfers (requests) per second, `await` the average milliseconds a request took, and the rest match `iostat`.
+
+**The history already caught something.** From the 17:26:33 row to the 17:30:11 row, the VM's 1-minute load rose from 4.46 to 23.72. `vda`'s average wait rose from 1.29 to 38.50 milliseconds. That was something else on the VM, since `srv1`'s own programs were quiet by then. This is exactly the kind of question `sar` lets you answer afterwards.
+
+**The first row.** The 17:25:41 row came when the timer was restarted. Its 16 MB a second of writes covers the five minutes before, `reportd` at `interval=0.5` included.
+
+```quiz
+question: "Users report a slow server at 03:10, and sar -d shows a high await on the data disk between 03:00 and 03:10, with sar -u showing little processor use. What does that point to?"
+choices:
+  - text: "The disk was the bottleneck: requests waited long, while the processors were mostly idle"
+    correct: true
+    why: "A high await means each request took long to serve; a busy processor would show in sar -u instead."
+  - text: "The processors were overloaded"
+    why: "sar -u would show high %user or %system; here it shows little processor use."
+  - text: "Nothing: sar only shows averages since boot"
+    why: "That is iostat's first report; sar shows one row per sample interval from its daily file."
+```
+
+## Verify
+
+```console
+labctl check logs-performance-io
+```
+
+The **Checks** panel runs the same checks.
+
+## Security lens
+
+- Heavy disk writes can be hostile too: a program that encrypts or wipes files writes as fast as the disk allows. `pidstat -d` names the process, `ls -l /proc/PID/exe` shows its file, and a sudden rise in `sar -d` history dates it.
+- A service that writes without limit can starve every other service of the disk, whether from a bug, as here, or from a flood of requests. `IOWriteBandwidthMax=` contains one service; `systemctl show -p IOWriteBandwidthMax` shows which services have one.
+- sar's files are a record of what the server did. Collecting every two minutes keeps 7 days in the same place, so check that `/var/log/sysstat` has space. Treat the files as evidence after an incident: copy them before anyone "cleans up".
+- `/proc/PID/io` and `pidstat` show other users' processes too. Like the rest of `/proc`, what an ordinary user may read about another's process is limited (proc_pid_io(5)).
+
+## Further consideration
+
+1. The brake from Task 1 was set by hand on one device name. What breaks if the server's disk is replaced or renamed, and how would you choose between a bandwidth limit and fixing the program?
+2. Sampling every 2 minutes catches shorter bursts than every 10. What does sampling more often cost, and what would you do for a problem that lasts only a few seconds?
+
+## Reference
+
+- [iostat(1)](https://man7.org/linux/man-pages/man1/iostat.1.html): `-d`, `-x`, `-y`, the read, write, discard and flush groups, and the extended columns `w/s`, `wkB/s`, `wrqm/s`, `%wrqm`, `w_await`, `wareq-sz`, `aqu-sz`, `f/s`, `%util` (Concepts, Part 1)
+- [pidstat(1)](https://man7.org/linux/man-pages/man1/pidstat.1.html): `-d`, `kB_wr/s`, `kB_ccwr/s`, `iodelay` (Part 1)
+- [Delay accounting](https://docs.kernel.org/accounting/delay-accounting.html): off by default, the source of `iodelay` (Part 1)
+- [lsblk(8)](https://man7.org/linux/man-pages/man8/lsblk.8.html): the block device tree (Concepts, Part 1)
+- [ps(1)](https://man7.org/linux/man-pages/man1/ps.1.html): `-C`, `-o` with `stat`, `wchan`, `etime`; state `D` and the `s` flag (Parts 1 and 2)
+- [systemd.resource-control(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html): `IOWriteBandwidthMax=`, a device or a file's backing device, suffixes to the base of 1000 (Part 1)
+- [Control Group v2, IO](https://docs.kernel.org/admin-guide/cgroup-v2.html#io-interface-files): `io.max` and `io.pressure` (Part 1)
+- [Pressure Stall Information](https://docs.kernel.org/accounting/psi.html): the `some` and `full` lines, their averages in percent and `total` in microseconds (Part 1)
+- [proc_pid_io(5)](https://man7.org/linux/man-pages/man5/proc_pid_io.5.html): `wchar`, `syscw`, `write_bytes`, `cancelled_write_bytes`, and access to them (Part 2, Security lens)
+- [fsync(2)](https://man7.org/linux/man-pages/man2/fsync.2.html): flushes a file's data and waits for the device (Concepts, Part 2)
+- [Documentation for /proc/sys/vm](https://docs.kernel.org/admin-guide/sysctl/vm.html): `dirty_expire_centisecs` (Concepts)
+- [sar(1)](https://man7.org/linux/man-pages/man1/sar.1.html) and [sa1(8)](https://man7.org/linux/man-pages/man8/sa1.8.html): `-u`, `-q`, `-d`, `--dev`, the `runq-sz`, `plist-sz`, `ldavg`, `blocked`, `tps` and `await` columns, the daily data files (Part 3)
+- [systemd.timer(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html): `OnCalendar=` as a list cleared by an empty assignment, `AccuracySec=` (Part 3)

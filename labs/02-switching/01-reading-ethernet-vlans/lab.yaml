@@ -1,0 +1,11 @@
+type: reading
+title: "Ethernet forwarding, VLANs and inter-VLAN routing"
+level: foundation
+duration: 20
+tags: [switching, ethernet, mac-table, fdb, vlan, 802.1q, trunk, native-vlan, inter-vlan-routing, irb, svi]
+summary: How an Ethernet switch learns, floods and ages MAC addresses, how 802.1Q tags separate VLANs on shared cables, and how a router or IRB moves packets between them.
+objectives:
+  - Trace how a switch processes an Ethernet frame from ingress learning through table lookup to forwarding or flooding
+  - Read every field of an 802.1Q VLAN tag and explain how access ports, trunks and the native VLAN handle untagged frames
+  - Explain why a native VLAN mismatch leaks traffic between broadcast domains and how double-tagging exploits it
+  - Describe what changes in Ethernet and IP headers when a router-on-a-stick or an IRB forwards a packet between VLANs

@@ -1,0 +1,54 @@
+{
+  "prefix":"192.168.1.0/24",
+  "version":1,
+  "advertisedTo":{
+    "10.0.1.1":{
+      "hostname":"isp1"
+    },
+    "10.0.2.1":{
+      "hostname":"isp2"
+    },
+    "10.255.0.2":{
+      "hostname":"edge2"
+    }
+  },
+  "pathCount":1,
+  "paths":[
+    {
+      "aspath":{
+        "string":"Local",
+        "segments":[],
+        "length":0
+      },
+      "origin":"IGP",
+      "metric":0,
+      "weight":32768,
+      "valid":true,
+      "version":1,
+      "sourced":true,
+      "local":true,
+      "bestpath":{
+        "overall":true,
+        "selectionReason":"First path received"
+      },
+      "lastUpdate":{
+        "epoch":1797219115,
+        "string":"Mon Dec 14 03:31:55 2026"
+      },
+      "nexthops":[
+        {
+          "ip":"0.0.0.0",
+          "hostname":"edge1",
+          "afi":"ipv4",
+          "metric":0,
+          "accessible":true,
+          "used":true
+        }
+      ],
+      "peer":{
+        "peerId":"0.0.0.0",
+        "routerId":"10.255.0.1"
+      }
+    }
+  ]
+}

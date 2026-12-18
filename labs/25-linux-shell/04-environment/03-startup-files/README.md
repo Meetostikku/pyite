@@ -1,0 +1,473 @@
+# Startup files: login and interactive shells
+
+## Before you start
+
+- `shell-environment-variables`: shell variables against environment variables, `export`, `PATH`.
+
+## Scenario
+
+In the last lab every `export` vanished when its terminal closed. A shell that should start with settings has to read them from a file each time it starts. Which files it reads depends on how it was started. In this lab you measure that on `srv1` instead of memorising a table. Then you give `alice` her own shortcuts, and give every user the office's tools.
+
+| Node | Platform | Role | Addresses |
+|---|---|---|---|
+| `srv1` | Linux (Debian 13, systemd) | the office server you administer | `eth1` `192.168.1.10/24` |
+| `ws1` | Linux (Debian 13, systemd) | a workstation on the same local area network (LAN) | `eth1` `192.168.1.20/24` |
+
+Open a terminal on `srv1`; you are `root`. The users `alice` and `bob` exist. Every output below was captured on this lab's `srv1`.
+
+**What's real here.** `srv1` is a container: a walled-off part of the lab's virtual machine with its own files, users and programs, running a real Debian 13 system. Its `bash` and its startup files are Debian's own, so the files each shell reads are exactly those of a Debian server. One thing differs: how your terminal starts. Nobody logs in to `srv1`. The lab opens your terminal with `docker exec -it … bash`, which starts a plain `bash` inside the container, so it is not a login shell (Concepts explains the term). On a real server you would log in over Secure Shell (SSH) and get a login shell. To see a real login in this lab you use `su -`, below.
+
+## Concepts for this lab
+
+### Becoming another user: su
+
+To see what `alice`'s shells do, you start shells as her. `su alice` (substitute user) starts a shell as `alice`. You are `root`, so `su` doesn't ask for her password. `exit` ends that shell and brings you back to your own. With a dash, `su - alice` starts her shell as if she had just logged in, with a clean environment. `su - alice -c CMD` runs one command that way and returns.
+
+In the paths below, `~` means the home folder of whoever the shell belongs to: for `alice`, `~/.bashrc` is `/home/alice/.bashrc`.
+
+### Two questions about every shell
+
+When bash starts, it asks itself two questions, and the answers pick its startup files (bash manual, "Bash Startup Files"):
+
+- **Is it a login shell?** A login shell is the first shell of a session, the one that starts when someone logs in: at a console, over SSH, or with `su -`. Two signs give it away. Its name, which bash keeps in `$0`, starts with a dash (`-bash`). Or it was started with `--login` (`bash -l`). `shopt login_shell` answers too: `shopt` is the builtin that shows bash's options, and `login_shell` is one bash sets for itself.
+- **Is it interactive?** An interactive shell reads commands from you at a prompt. A shell that runs a script or a `-c` command is not.
+
+| How it starts | Login? | Interactive? | Example |
+|---|---|---|---|
+| log in at a console or over SSH, `su - alice`, `bash -l` | yes | yes | the first shell of a session |
+| `bash` typed at a prompt, `su alice`, a new terminal window | no | yes | a shell inside a session |
+| `su - alice -c CMD` | yes | no | one command with a login's settings |
+| a script, `bash -c CMD` | no | no | reads no startup file at all |
+
+The terminal this lab opens on `srv1` is started with `docker exec -it … bash`: interactive, not a login shell.
+
+### Which files, for which kind
+
+| Kind of shell | Reads, in order |
+|---|---|
+| login (interactive or not) | `/etc/profile`, then the first of `~/.bash_profile`, `~/.bash_login`, `~/.profile` that exists |
+| interactive, not login | `/etc/bash.bashrc` (a Debian addition), then `~/.bashrc` |
+| neither | none (only the file named in `BASH_ENV`, if that variable is set) |
+
+The files in `/etc` are for every user; the files in `~` are each user's own.
+
+Debian's own files then read each other, which is why you have to measure:
+
+- `/etc/profile` reads `/etc/bash.bashrc` when the shell is interactive, and then every `*.sh` file in the folder `/etc/profile.d`.
+- When `useradd` created `alice`, it copied a starter `~/.profile` from `/etc/skel` into her home. That `~/.profile` reads her `~/.bashrc` when the shell is bash.
+- Debian's `~/.bashrc` starts by returning at once (stopping, without reading the rest) if the shell is not interactive.
+
+The split has a purpose. Some things are **inherited**: exported variables such as `PATH` or `EDITOR` need setting once per session, at login, and every shell started later inherits them. Other things are **not inherited**: aliases, functions, the prompt and shell options. Those must be set again in every interactive shell, so they go in `~/.bashrc`.
+
+## Part 1 — Measuring what each shell reads
+
+### The idea
+
+Tables like the ones above are easy to get wrong, and every distribution chains its files a little differently. A **marker** settles it: one `echo` line at the end of each file. Whatever markers a shell prints when it starts are the files it read, in the order it finished them.
+
+### See it
+
+First look at the two lines that make the files read each other. The first command shows lines 6 to 9 of `alice`'s `~/.bashrc` (`head` keeps the first 9, `tail` the last 4 of those). The second shows the part of her `~/.profile` that mentions `BASH_VERSION`, and the 4 lines after it (`-A4`):
+
+```bash on:srv1
+head -n 9 /home/alice/.bashrc | tail -n 4
+grep -A4 'BASH_VERSION' /home/alice/.profile
+```
+
+```text
+case $- in
+    *i*) ;;
+      *) return;;
+esac
+if [ -n "$BASH_VERSION" ]; then
+    # include .bashrc if it exists
+    if [ -f "$HOME/.bashrc" ]; then
+	. "$HOME/.bashrc"
+    fi
+```
+
+The first four lines are from `~/.bashrc`. `$-` holds the shell's current option letters, and `i` is there only in an interactive shell. In any other shell, `return` on line 8 stops reading `~/.bashrc` there. The last five lines are from `~/.profile`: if the shell is bash (`BASH_VERSION` is set) and `~/.bashrc` exists, it reads `~/.bashrc` with `.` (the same as `source`). That block sits near the top of `~/.profile`.
+
+Now append a marker to the four files. `>>` adds a line at the end and leaves the file's owner as it was. The single quotes around each line keep the inner double quotes, so the file gets the line `echo "marker: …"` exactly:
+
+```bash on:srv1
+echo 'echo "marker: /etc/profile"' >> /etc/profile
+echo 'echo "marker: /etc/bash.bashrc"' >> /etc/bash.bashrc
+echo 'echo "marker: ~/.profile"' >> /home/alice/.profile
+echo 'echo "marker: ~/.bashrc"' >> /home/alice/.bashrc
+```
+
+Start a login shell as `alice`, ask what it is, then leave. `su - alice` starts a new shell, so the lines meant for that shell are in a second block: run it once her prompt appears.
+
+```bash on:srv1
+su - alice
+```
+
+```bash on:srv1
+shopt login_shell; echo $0
+exit
+```
+
+```text
+marker: /etc/bash.bashrc
+marker: /etc/profile
+marker: ~/.bashrc
+marker: ~/.profile
+login_shell    	on
+-bash
+```
+
+Four markers printed as the shell started, before its prompt. Then `login_shell on` and the name `-bash`, with its dash: both say this is a login shell. The order of the markers looks odd at first. The card explains it:
+
+```show
+title: "What su - alice reads, and why the markers come in this order"
+text: "Step through a login shell starting: each file runs other files before it reaches its own marker on its last line."
+simplifies: "The two files from /etc/profile.d that Debian ships (bash completion and a systemd helper) and the checks inside each file are left out."
+stage:
+  nodes:
+    bash: {at: [40, 130], icon: "⌨", label: "-bash (login)"}
+    profile: {at: [240, 40], icon: "📄", label: "/etc/profile"}
+    sysrc: {at: [460, 40], icon: "📄", label: "/etc/bash.bashrc"}
+    uprofile: {at: [240, 230], icon: "📄", label: "~/.profile"}
+    ubashrc: {at: [460, 230], icon: "📄", label: "~/.bashrc"}
+  links:
+    - bash-profile
+    - profile-sysrc
+    - bash-uprofile
+    - uprofile-ubashrc
+tables:
+  "markers printed":
+    columns: [order, marker]
+    rows: []
+simulate:
+  - caption: "A login shell reads /etc/profile first. Near its top, because this shell is interactive, it reads /etc/bash.bashrc, whose marker on its last line prints first."
+    send: [{from: bash, to: profile, label: "login: read", color: "#1c7ed6"}, {from: profile, to: sysrc, label: ". /etc/bash.bashrc", color: "#1c7ed6", at: 0.7}]
+    tables: {"markers printed": {set: [["1", "/etc/bash.bashrc"]]}}
+  - caption: "/etc/profile goes on: it reads every *.sh file in /etc/profile.d, then reaches its own last line."
+    tables: {"markers printed": {set: [["2", "/etc/profile"]]}}
+  - caption: "Next bash reads ~/.profile, because alice has no ~/.bash_profile or ~/.bash_login. Near its top, ~/.profile reads ~/.bashrc."
+    send: [{from: bash, to: uprofile, label: "first of three", color: "#1c7ed6"}, {from: uprofile, to: ubashrc, label: ". ~/.bashrc", color: "#1c7ed6", at: 0.7}]
+    tables: {"markers printed": {set: [["3", "~/.bashrc"]]}}
+  - caption: "Last, ~/.profile adds ~/bin and ~/.local/bin to PATH if they exist and reaches its marker. Then the prompt appears. All four files were read, and each marker printed when its file finished: that is why a file read from inside another prints first."
+    tables: {"markers printed": {set: [["4", "~/.profile"]]}}
+```
+
+**Predict.** Inside that login shell, `alice` types `bash` to start another shell. Which of the four markers will it print?
+
+**Task 1.** Measure it: log in as `alice`, start `bash` inside, look at the markers, and leave both shells. Write the name of `alice`'s own file that the inner `bash` read into `/root/answers/nonlogin-file`. Then try the other two kinds of shell, and remove the markers.
+
+The first two commands each start a new shell, so the steps are in separate blocks: run each when the prompt before it has appeared.
+
+1. `su - alice` starts her login shell; `bash` starts a second shell inside it.
+2. `shopt login_shell; echo $0` asks the inner shell what it is.
+3. The two `exit`s leave the inner shell, then the login shell, and you are `root` again.
+4. `su - alice -c true` and `bash -c true` start the other two kinds. `true` is a command that does nothing, so you see only the markers.
+5. `sed -i '/^echo "marker: /d' FILES` deletes, in place (`-i`), every line that starts with `echo "marker: ` in the four files.
+
+```bash on:srv1
+su - alice
+```
+
+```bash on:srv1
+bash
+```
+
+```bash on:srv1
+shopt login_shell; echo $0
+exit
+exit
+```
+
+Back in root's shell:
+
+```bash on:srv1
+su - alice -c true
+bash -c true
+sed -i '/^echo "marker: /d' /etc/profile /etc/bash.bashrc /home/alice/.profile /home/alice/.bashrc
+```
+
+Type your answer line yourself, your answer in place of `FILE`: `echo FILE > /root/answers/nonlogin-file`
+
+### What happened
+
+The inner `bash` printed:
+
+```text
+marker: /etc/bash.bashrc
+marker: ~/.bashrc
+login_shell    	off
+bash
+```
+
+The inner `bash` is interactive but not a login shell: `login_shell off`, and its name has no dash. So it read only `/etc/bash.bashrc` and `~/.bashrc`, and the answer is `.bashrc`. It didn't need `/etc/profile`: it inherited `PATH` and every other exported variable from the login shell around it.
+
+The other two kinds printed these lines, both from `su - alice -c true`:
+
+```text
+marker: /etc/profile
+marker: ~/.profile
+```
+
+`su - alice -c true` is a login shell that isn't interactive. So `/etc/profile` skipped `/etc/bash.bashrc`, and `~/.bashrc` returned at line 8, before its marker on the last line. `bash -c true` printed nothing at all, which is why a script never sees your aliases.
+
+An SSH login works the same way as `su -`: when no command is given, OpenSSH starts the shell with a dash in front of its name, so it is a login shell.
+
+```quiz
+question: "You put export EDITOR=nano in alice's ~/.bashrc only. Does a script that alice runs from her prompt see EDITOR?"
+choices:
+  - text: "Yes: her interactive shell read ~/.bashrc and exported EDITOR, and the script inherits it"
+    correct: true
+    why: "The script reads no startup file, but it inherits the environment of the shell that started it."
+  - text: "No: scripts never read ~/.bashrc"
+    why: "True that it doesn't read the file, but exported variables arrive through the environment, not through files."
+  - text: "Only if the script starts with #!/bin/bash"
+    why: "The interpreter doesn't matter: every process inherits its parent's environment."
+```
+
+```quiz
+question: "Which shell reads /etc/profile?"
+choices:
+  - text: "su - bob, interactive or not"
+    correct: true
+    why: "su - makes a login shell, and every login shell reads /etc/profile."
+  - text: "bash typed at bob's prompt"
+    why: "That is an interactive non-login shell: /etc/bash.bashrc and ~/.bashrc only."
+  - text: "Every bash, including scripts"
+    why: "A script's shell is neither login nor interactive and reads no startup file."
+```
+
+## Part 2 — One user's shortcuts: aliases and functions
+
+### The idea
+
+`alice` types `ls -l` all day, and often makes a folder and goes straight into it. Two features of bash save her typing:
+
+- An **alias** replaces a word at the start of a command with some text before the line runs. `alias ll='ls -l'` makes `ll /srv` run `ls -l /srv`. It can only add words at the front.
+- A **function** is a small named group of commands that runs inside the current shell. Its arguments arrive in `$1`, `$2` and so on. Example: `mkcd() { mkdir -p "$1" && cd "$1"; }` makes the folder named by its first argument, and if that works (`&&`), moves into it. Because a function runs in this shell, its `cd` moves your prompt. A script could never do that, because it runs as a child process (lab `shell-environment-variables`).
+
+Neither is inherited by child processes. So both belong in `~/.bashrc`, which every interactive shell reads, and login shells too, through `~/.profile`.
+
+```show
+title: "Where a definition in ~/.bashrc reaches"
+text: "Step through alice's shells after ll and mkcd are added to her ~/.bashrc."
+simplifies: "Only three ways of starting a shell are drawn; any interactive bash behaves like the middle one."
+stage:
+  nodes:
+    file: {at: [40, 130], icon: "📄", label: "~/.bashrc"}
+    login: {at: [300, 30], icon: "⌨", label: "su - alice"}
+    inner: {at: [300, 130], icon: "⌨", label: "bash at her prompt"}
+    script: {at: [300, 230], icon: "⚙", label: "a script"}
+  links:
+    - file-login
+    - file-inner
+    - file-script
+tables:
+  "has ll and mkcd?":
+    columns: [shell, "reads ~/.bashrc?", result]
+    rows: []
+simulate:
+  - caption: "su - alice is a login shell: ~/.profile reads ~/.bashrc, so ll and mkcd are defined."
+    send: [{from: file, to: login, label: "ll, mkcd", color: "#2b8a3e"}]
+    tables: {"has ll and mkcd?": {set: [["su - alice", "yes, via ~/.profile", "both"]]}}
+  - caption: "A bash started at her prompt reads ~/.bashrc directly. It needs its own copy: aliases and functions are not passed to children."
+    send: [{from: file, to: inner, label: "ll, mkcd", color: "#2b8a3e"}]
+    tables: {"has ll and mkcd?": {set: [["bash", "yes", "both"]]}}
+  - caption: "A script reads no startup file, and aliases are off in a non-interactive shell anyway, so a script must spell out ls -l. In the end, ll and mkcd exist in every shell alice types into, and in no script."
+    send: [{from: file, to: script, label: "ll, mkcd", color: "#c92a2a", drop: "not read"}]
+    tables: {"has ll and mkcd?": {set: [["a script", "no", "neither"]]}}
+```
+
+**Predict.** After you add both lines to `alice`'s `~/.bashrc`, will `su - alice -c 'type ll'` find the alias?
+
+**Task 2.** Give `alice` the alias `ll` for `ls -l` and the function `mkcd`, by adding them to the end of her `~/.bashrc`. Then try them in a new shell of hers.
+
+The first four lines are one command, safe to paste together. `cat >> FILE <<'EOF'` takes the lines that follow, up to the line `EOF`, and appends them to the file (a *here document*). The quotes around `'EOF'` stop your shell from expanding `$1` while it writes the file, so the file gets `$1` itself.
+
+`su - alice` starts her shell, so the four lines for that shell, up to `exit`, are in their own block. The last block runs from your own `root` shell again.
+
+```bash on:srv1
+cat >> /home/alice/.bashrc <<'EOF'
+alias ll='ls -l'
+mkcd() { mkdir -p "$1" && cd "$1"; }
+EOF
+su - alice
+```
+
+```bash on:srv1
+type ll mkcd
+mkcd projects/2027
+pwd
+exit
+```
+
+```bash on:srv1
+su - alice -c 'type ll'
+```
+
+### What happened
+
+```text
+ll is aliased to `ls -l'
+mkcd is a function
+mkcd () 
+{ 
+    mkdir -p "$1" && cd "$1"
+}
+/home/alice/projects/2027
+-bash: line 1: type: ll: not found
+```
+
+Reading down: `type` showed both definitions, the alias and the function's body. `pwd` printed `/home/alice/projects/2027`, so `mkcd` made the folder and moved the prompt into it. The last line is from `su - alice -c 'type ll'`, and it didn't find `ll`. `su - alice -c` is not interactive, so her `~/.bashrc` returned at line 8, before the alias.
+
+That is the design working. Commands run without a person, from cron (the scheduler) or a script, shouldn't depend on one person's shortcuts. A shell that's already running doesn't see new lines either; `source ~/.bashrc` reads them into it.
+
+```quiz
+question: "Why is mkcd a function and not a script in /usr/local/bin?"
+choices:
+  - text: "A script runs as a child process, so its cd would change only the child's directory"
+    correct: true
+    why: "Functions run inside the current shell; a child can never change its parent's directory."
+  - text: "Scripts can't take arguments like $1"
+    why: "They can; the problem is the process boundary, not the arguments."
+  - text: "Only functions may call mkdir"
+    why: "Any command may call mkdir."
+```
+
+## Part 3 — Everyone's login: /etc/profile.d
+
+### The idea
+
+The office's tools are in `/opt/office/bin`, which is not on anyone's `PATH`. Try the tool as `root`, and print the `PATH` that `bob` gets at login:
+
+```bash on:srv1
+officetool
+su - bob -c 'echo $PATH'
+```
+
+```text
+bash: officetool: command not found
+/usr/local/bin:/usr/bin:/bin:/usr/local/games:/usr/games
+```
+
+Neither `PATH` has `/opt/office/bin`, so neither shell finds the tool.
+
+You could edit `/etc/profile`, but then your lines are mixed in with the distribution's, and the next person has to read the whole file to find them. There is a better place. `/etc/profile` reads every file in `/etc/profile.d` whose name ends in `.sh`, in name order. A file you drop in there (a *drop-in*) is yours alone: easy to find, to review and to remove. `PATH` is inherited, so setting it once at login reaches every program of the session.
+
+<details class="deeper"><summary>Going deeper: which names /etc/profile.d accepts</summary>
+
+`/etc/profile` doesn't simply take every `*.sh` file. It asks the program `run-parts` for the list, with its `--list` and `--regex` options, so a file there must also match `run-parts`'s name rules to be read. A plain name such as `office.sh` passes. The rules are in run-parts(8), and the exact pattern is in the loop near the end of `/etc/profile` on `srv1`.
+
+</details>
+
+```show
+title: "One drop-in file reaches every user's login"
+text: "Step through bob logging in after /etc/profile.d/office.sh is added."
+simplifies: "Debian's two other files in /etc/profile.d are left out; they run before office.sh because their names sort first."
+stage:
+  nodes:
+    login: {at: [40, 130], icon: "⌨", label: "su - bob"}
+    profile: {at: [260, 130], icon: "📄", label: "/etc/profile"}
+    dropin: {at: [480, 40], icon: "📄", label: "profile.d/office.sh"}
+    tool: {at: [480, 230], icon: "⚙", label: "officetool"}
+  links:
+    - login-profile
+    - profile-dropin
+    - login-tool
+tables:
+  "bob's PATH":
+    columns: [after reading, PATH ends with]
+    rows: []
+simulate:
+  - caption: "bob's login shell reads /etc/profile, which sets the PATH for ordinary users."
+    send: [{from: login, to: profile, label: "login: read", color: "#1c7ed6"}]
+    tables: {"bob's PATH": {set: [["/etc/profile", "…:/usr/local/games:/usr/games"]]}}
+  - caption: "At its end /etc/profile loops over /etc/profile.d/*.sh and sources office.sh, which appends /opt/office/bin."
+    send: [{from: profile, to: dropin, label: ". office.sh", color: "#1c7ed6"}]
+    tables: {"bob's PATH": {set: [["office.sh", "…:/usr/games:/opt/office/bin"]]}}
+  - caption: "Now the word officetool is found in the last PATH directory, and every program bob starts inherits that PATH."
+    send: [{from: login, to: tool, label: "officetool", color: "#2b8a3e"}]
+```
+
+**Predict.** After you add the file, will `officetool` work in the terminal you already have open? In `su bob`, without the dash?
+
+**Task 3.** Create `/etc/profile.d/office.sh` that appends `/opt/office/bin` to `PATH`, then test it with a login shell and with the other kinds. The first four lines write the file with a here document, as in Task 2. Then each test line runs one command and returns, so the whole block is safe to paste:
+
+- `su - bob -c 'echo $PATH'` prints the `PATH` of a login shell of `bob`'s;
+- `su - bob -c officetool` runs the tool in a login shell;
+- `su bob -c officetool` runs it in a shell of `bob`'s that is not a login shell;
+- `officetool` runs it in your own terminal.
+
+```bash on:srv1
+cat > /etc/profile.d/office.sh <<'EOF'
+# office.sh: the office's own tools, for every user's login shell
+PATH="$PATH:/opt/office/bin"
+EOF
+su - bob -c 'echo $PATH'
+su - bob -c officetool
+su bob -c officetool
+officetool
+```
+
+### What happened
+
+```text
+/usr/local/bin:/usr/bin:/bin:/usr/local/games:/usr/games:/opt/office/bin
+officetool: hello bob
+bash: line 1: officetool: command not found
+bash: officetool: command not found
+```
+
+One line per test, in order:
+
+1. The login shell's `PATH` now ends in `/opt/office/bin`: it read the new file.
+2. So the login shell found the tool, which greets `bob` by name.
+3. `su bob` is not a login shell, so it read no `/etc/profile`. It kept the environment of your root shell, `PATH` included (on this server `su` resets `PATH` only with `-`).
+4. Your own terminal started before the file existed, and isn't a login shell anyway. `bash -l` or `source /etc/profile.d/office.sh` brings the setting in.
+
+The file needs no `export`: `/etc/profile` already exported `PATH`, and a variable stays exported when it changes.
+
+Appending puts the new directory last, so it can't shadow a system command (lab `shell-environment-variables`). The file is read by `sh` as well as `bash`, since `/etc/profile` is shared by both. So keep it to plain POSIX (Portable Operating System Interface) shell, the standard that every `sh` follows, with no bash-only features.
+
+```quiz
+question: "A new user, carol, is created tomorrow with useradd -m. Will her login shells find officetool?"
+choices:
+  - text: "Yes: every login shell reads /etc/profile, which reads /etc/profile.d/office.sh"
+    correct: true
+    why: "The file is system-wide; nothing needs to be copied into carol's home."
+  - text: "Only if office.sh is copied into /etc/skel"
+    why: "/etc/skel is copied into new homes, but the system-wide file is read from /etc for everyone."
+  - text: "No: only users who existed when the file was made"
+    why: "Startup files are read each time a shell starts, not once per user."
+```
+
+## Verify
+
+```console
+labctl check shell-environment-startup-files
+```
+
+The **Checks** panel runs the same checks.
+
+## Security lens
+
+- Startup files run code every time someone logs in. An attacker who can write `~/.bashrc` can define `sudo` as a function that records the password, and `/etc/profile.d` reaches every user, root included. Keep both writable only by their owner and root.
+- Notice it: `ls -l /etc/profile.d ~/.bashrc ~/.profile`, `type sudo` (it should say a file, not a function), and `grep -n 'alias\|()' ~/.bashrc` for definitions you didn't write.
+- `su alice` without the dash keeps root's environment, `PATH` included, so a directory you added to root's `PATH` follows you into `alice`'s shell. Use `su -` for a clean start.
+- Don't put secrets in startup files: they are plain text in the home directory, and every program inherits an exported variable.
+
+## Further consideration
+
+1. `/etc/profile.d/office.sh` changes `PATH` only for login shells of `sh` and `bash`. What would you check for a user whose login shell is something else, such as `zsh`?
+2. A service started by systemd reads none of these files. Where would you give a service its environment variables instead?
+
+## Reference
+
+- [GNU Bash manual, "Bash Startup Files"](https://www.gnu.org/software/bash/manual/html_node/Bash-Startup-Files.html): login and interactive shells, `~/.bash_profile`, `~/.bash_login`, `~/.profile`, `~/.bashrc`, `BASH_ENV`, the case run by sshd (Concepts, Part 1)
+- [GNU Bash manual, "What is an Interactive Shell?"](https://www.gnu.org/software/bash/manual/html_node/What-is-an-Interactive-Shell_003f.html): `$-` containing `i` (Part 1)
+- [GNU Bash manual, "Aliases"](https://www.gnu.org/software/bash/manual/html_node/Aliases.html) and ["Shell Functions"](https://www.gnu.org/software/bash/manual/html_node/Shell-Functions.html): aliases replace the first word and aren't expanded in non-interactive shells; functions run in the current shell (Part 2)
+- [GNU Bash manual, "Redirections"](https://www.gnu.org/software/bash/manual/html_node/Redirections.html): here documents, and a quoted delimiter that stops expansion (Part 2)
+- [GNU Bash manual, "The Shopt Builtin"](https://www.gnu.org/software/bash/manual/html_node/The-Shopt-Builtin.html): `login_shell` (Part 1)
+- `man bash` on `srv1`, section INVOCATION and FILES: Debian's `/etc/bash.bashrc`, read by interactive shells (Concepts)
+- [su(1)](https://man7.org/linux/man-pages/man1/su.1.html): what `-` (`--login`) resets, and the `-` in front of the shell's name (Concepts, Parts 1 and 3)
+- [OpenSSH `session.c`](https://github.com/openssh/openssh-portable/blob/master/session.c): with no command, the shell is started with a dash in front of its name, as a login shell (Part 1)
+- [run-parts(8)](https://manpages.debian.org/trixie/debianutils/run-parts.8.en.html): the `--list` and `--regex` options `/etc/profile` uses on `/etc/profile.d` (Part 3)

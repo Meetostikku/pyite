@@ -1,0 +1,28 @@
+title: "Snapshots"
+duration: 40
+summary: Take a snapshot of the website volume before a risky change, read yesterday's page from the snapshot while the live site shows today's, watch the snapshot fill as the origin changes, and roll the volume back by merging the snapshot into it.
+objectives:
+  - Take a snapshot of a logical volume and say what its size means
+  - Mount a snapshot read-only and read the files as they were
+  - Watch a snapshot's use grow as its origin changes, and say what happens when it is full
+  - Roll a volume back by merging its snapshot, and say when the merge starts
+
+checks:
+  - name: "Task 1: vgoffice/websnap is a snapshot of vgoffice/web"
+    node: srv1
+    via: sh
+    cmd: '{ [ "$(lvs --noheadings -o origin vgoffice/websnap 2>/dev/null | tr -d " ")" = web ] || { ! lvs vgoffice/websnap >/dev/null 2>&1 && grep -rqs -- "lvconvert --merge" /etc/lvm/archive && grep -rqs -- "lvcreate.* -s\|lvcreate -s\|--snapshot" /etc/lvm/archive; }; } && echo correct || echo "not yet: $(lvs --noheadings -o lv_name,origin vgoffice 2>&1 | tr "\n" ";")"'
+    contains: correct
+    hint: "lvcreate -s makes a snapshot: -s -n NAME -L SIZE VG/ORIGIN. lvs shows web as its origin."
+  - name: "Task 2: the snapshot is mounted read-only on /srv/websnap and still shows 9 to 5"
+    node: srv1
+    via: sh
+    cmd: '{ [ "$(findmnt -n -o SOURCE /srv/websnap)" = /dev/mapper/vgoffice-websnap ] && echo ",$(findmnt -n -o OPTIONS /srv/websnap)," | grep -q ",ro," && grep -q "9 to 5" /srv/websnap/index.html && grep -q closed /srv/web/index.html || { ! lvs vgoffice/websnap >/dev/null 2>&1 && grep -rqs -- "lvconvert --merge" /etc/lvm/archive && grep -rqs -- "lvcreate.* -s\|lvcreate -s\|--snapshot" /etc/lvm/archive; }; } && echo correct || echo "not yet: $(findmnt -n -o SOURCE,OPTIONS /srv/websnap)"'
+    contains: correct
+    hint: "mount -o ro DEVICE DIRECTORY. The snapshot keeps the blocks as they were when it was taken, so its index.html is the old one."
+  - name: "Task 3: websnap has been merged: web shows 9 to 5 again, and websnap is gone"
+    node: srv1
+    via: sh
+    cmd: '! lvs vgoffice/websnap >/dev/null 2>&1 && grep -q "9 to 5" /srv/web/index.html && [ "$(findmnt -n -o SOURCE /srv/web)" = /dev/mapper/vgoffice-web ] && echo correct || echo "not yet: $(lvs --noheadings -a vgoffice 2>&1 | tr "\n" ";")"'
+    contains: correct
+    hint: "lvconvert --merge VG/SNAPSHOT. If the origin is mounted, the merge waits for the next time it is activated: unmount both first. Then mount /srv/web again."

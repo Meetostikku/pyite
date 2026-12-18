@@ -1,0 +1,70 @@
+title: "A network device baseline: write the checklist, then hold two routers to it"
+level: intermediate
+duration: 75
+tags: [security, hardening, baseline, stig, network-devices, ssh, snmpv3, syslog, ntp, srlinux, frr]
+summary: Write a short management baseline for routers from NIST SP 800-53 controls, the way a network device STIG frames it (SSH with keys only, a login notice, central logging, synchronised time, SNMPv3 only, unused ports off), hold an SR Linux router and an FRR router to it, and turn the checklist into a script that checks both from the management server.
+objectives:
+  - Say what a network device STIG checks, and why it is mostly about the management plane
+  - Write a checklist where every item names its control and says how to check it from outside
+  - Bring an SR Linux router and an FRR router on Linux up to the same checklist, each in its own way
+  - Turn the checklist into a script whose PASS and FAIL lines are the evidence
+
+ipam:
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: management LAN to r1 (syslog on udp 514 and NTP on udp 123 at noc)
+    hosts:
+      - {ip: 192.168.2.1, node: r1, iface: e1-1}
+      - {ip: 192.168.2.10, node: noc, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: management LAN to r2
+    hosts:
+      - {ip: 192.168.3.1, node: r2, iface: eth1}
+      - {ip: 192.168.3.10, node: noc, iface: eth2}
+  - prefix: 10.0.12.0/31
+    use: p2p
+    description: a spare link between the routers, not in use
+    hosts:
+      - {ip: 10.0.12.0, node: r1, iface: e1-2}
+      - {ip: 10.0.12.1, node: r2, iface: eth2}
+
+checks:
+  - name: "Task 1: /root/checklist.txt on noc has at least six items, each with a control, covering SSH, the banner, logging, NTP, SNMP and interfaces"
+    node: noc
+    via: sh
+    cmd: 'f=/root/checklist.txt; [ -s $f ] || { echo "not yet: no checklist"; exit 0; }; n=$(grep -cE "\b[A-Z]{2}-[0-9]+" $f); miss=""; for w in ssh banner log ntp snmp interface; do grep -qi "$w" $f || miss="$miss $w"; done; [ "$n" -ge 6 ] && [ -z "$miss" ] && echo correct || echo "not yet: $n lines name a control;${miss:+ nothing about$miss}"'
+    contains: correct
+    hint: "One line per item, each with its control written like AC-8. Which of SSH, banner, logging, NTP, SNMP and interfaces is missing?"
+  - name: "Task 2: r1 shows the notice, logs to noc, takes its time from noc, answers only SNMPv3, and its spare port is off"
+    node: noc
+    via: sh
+    cmd: 'bad=""; ssh r1 "info from running /system banner login-banner" 2>/dev/null | grep -q "Authorized use only" || bad="$bad banner"; grep -q "from 192.168.2.1: <" /var/log/remote.log || bad="$bad logging"; ssh r1 "info from state /system ntp synchronized" 2>/dev/null | grep -q 192.168.2.10 || bad="$bad ntp"; snmpget -v3 -l authPriv -u mon -a SHA-256 -A mon-auth-pass -x AES -X mon-priv-pass -t 2 -r 1 192.168.2.1 sysName.0 2>/dev/null | grep -q "STRING: r1" || bad="$bad snmpv3"; snmpget -v2c -c public -t 1 -r 0 192.168.2.1 sysName.0 >/dev/null 2>&1 && bad="$bad public"; ssh r1 "info from running /interface ethernet-1/2 admin-state" 2>/dev/null | grep -q disable || bad="$bad e1-2"; [ -z "$bad" ] && echo correct || echo "not yet:$bad"'
+    contains: correct
+    hint: "The check names what is still open. info from running /system on r1 shows what is set; the Tests panel tries public."
+  - name: "Task 3: r2 takes SSH keys only with no root login, shows the notice before login, logs to noc, takes its time from noc, answers only SNMPv3, and eth2 is down"
+    node: noc
+    via: sh
+    cmd: 'bad=""; ssh -o BatchMode=yes -o PubkeyAuthentication=no root@r2 true 2>&1 | grep -q "Permission denied (publickey)" || bad="$bad ssh-auth"; ssh -o BatchMode=yes root@r2 true >/dev/null 2>&1 && bad="$bad root"; ssh r2 true 2>&1 | grep -q "Authorized use only" || bad="$bad ssh-banner"; grep -q "from 192.168.3.1: <" /var/log/remote.log || bad="$bad logging"; ssh r2 "chronyc -n sources" 2>/dev/null | grep -q "^\^\* 192.168.3.10" || bad="$bad ntp"; snmpget -v3 -l authPriv -u mon -a SHA-256 -A mon-auth-pass -x AES -X mon-priv-pass -t 2 -r 1 192.168.3.1 sysName.0 2>/dev/null | grep -q "STRING: r2" || bad="$bad snmpv3"; snmpget -v2c -c public -t 1 -r 0 192.168.3.1 sysName.0 >/dev/null 2>&1 && bad="$bad public"; ssh r2 "ip -br link show eth2" 2>/dev/null | grep -q DOWN || bad="$bad eth2"; [ -z "$bad" ] && echo correct || echo "not yet:$bad"'
+    contains: correct
+    hint: "The check names what is still open. On r2, sshd -T shows SSH's settings, vtysh shows FRR's, and ps shows which daemons run."
+  - name: "Task 4: /root/check-devices.sh on noc checks both routers and reports only PASS"
+    node: noc
+    via: sh
+    cmd: 'f=/root/check-devices.sh; [ -s $f ] || { echo "not yet: no script"; exit 0; }; out=$(bash $f 2>&1); p=$(echo "$out" | grep -c PASS); echo "$out" | grep -q FAIL && echo "not yet: $(echo "$out" | grep FAIL | head -3 | tr "\n" " ")" || { [ "$p" -ge 8 ] && echo correct || echo "not yet: only $p PASS lines"; }'
+    contains: correct
+    hint: "bash /root/check-devices.sh: which line says FAIL? One PASS or FAIL line per item and router, at least eight in all."
+
+tests:
+  - name: "SNMP get with the community public, to both routers"
+    node: noc
+    cmd: 'for r in 192.168.2.1 192.168.3.1; do echo "== $r"; snmpget -v2c -c public -t 1 -r 0 $r sysName.0 2>&1; done'
+    description: What an attacker on the management LAN tries first. Does either router answer?
+  - name: "A root login with a password on r2"
+    node: noc
+    cmd: ssh -o BatchMode=yes -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive root@r2 true 2>&1 | tail -2
+    description: With BatchMode no password can be typed, so this only shows which login methods r2 offers root.
+  - name: "The last lines noc's syslog receiver got"
+    node: noc
+    cmd: tail -n 10 /var/log/remote.log
+    description: Each line shows when it arrived and which address sent it.

@@ -1,0 +1,28 @@
+title: Aliasing and mass withdraw on the remote leaf
+duration: 15
+summary: See leaf3 load-share traffic for dual-homed h1 across leaf1 and leaf2 (aliasing), then fail leaf1's link to h1 and watch one withdrawal move every MAC on the segment (mass withdraw).
+objectives:
+  - Explain how EVPN aliasing uses Route Type 1 so a remote leaf load-balances toward both multihomed VTEPs even when only one learned the MAC
+  - Verify leaf3's ES next-hop group for h1, fail leaf1's server link, and verify mass-withdraw failover
+
+checks:
+  - name: "Baseline: leaf3 installs h1's MAC against the Ethernet Segment, not against one VTEP (aliasing)"
+    node: leaf3
+    cmd: show evpn mac vni 10010 json
+    jq: '[.macs[]? | .remoteEs // empty] | index("00:11:11:11:11:11:11:11:11:01") != null'
+    baseline: true
+    hint: Check `show evpn mac vni 10010` and `show evpn es detail` on leaf3.
+
+  - name: "Task 1: after leaf1's link to h1 fails, leaf3 keeps only leaf2 in the Ethernet Segment (mass withdraw)"
+    node: leaf3
+    cmd: show evpn es detail json
+    jq: '[.[] | select(.esi == "00:11:11:11:11:11:11:11:11:01") | .vteps[]?.vtep] | sort | join(",")'
+    equals: "10.255.0.12"
+    hint: Check `ip link show eth3` and `show evpn es` on leaf1, then `show evpn es detail` on leaf3.
+
+  - name: "Task 1: h1 runs on its leaf2 link alone and still reaches h2"
+    node: h1
+    via: sh
+    cmd: grep -A1 "Slave Interface" /proc/net/bonding/bond0; ping -c3 -W1 192.168.10.20
+    regex: 'Slave Interface: eth1\s+MII Status: down[\s\S]*Slave Interface: eth2\s+MII Status: up[\s\S]* 0% packet loss'
+    hint: Check `cat /proc/net/bonding/bond0` on h1 and `show evpn mac vni 10010` on leaf3.

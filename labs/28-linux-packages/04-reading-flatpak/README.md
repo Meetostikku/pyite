@@ -1,0 +1,515 @@
+# Flatpak and other ways to ship software
+
+In `pkg-primer`, you met distribution packages: software built by your distribution's packagers against
+shared system libraries and installed with `apt` or `dnf`. That model has one awkward catch. Suppose an
+app developer wants to reach users on Debian, Fedora, and a dozen other distributions. They have to wait
+for each distribution to package the app, on its own schedule and with its own library versions.
+
+Three projects try to cut that knot by letting developers ship one build that runs everywhere:
+**Flatpak**, **Snap**, and **AppImage**. This lesson explains how each one works, what it costs, and
+when an administrator should reach for one instead of `apt` or `dnf`. There is nothing to run here; the
+ideas are the point.
+
+```mermaid
+flowchart TD
+  D["app developer<br/>(one build)"] --> F["Flatpak<br/>remote, e.g. Flathub"]
+  D --> S["Snap<br/>Snap Store"]
+  D --> A["AppImage<br/>one file to download"]
+  F --> U["any Linux distribution"]
+  S --> U
+  A --> U
+  P["distribution packagers<br/>(one build per distribution)"] --> R["apt or dnf repository"] --> U
+```
+
+## Flatpak's pieces: remotes, refs and runtimes
+
+Flatpak's own documentation calls it "a framework for distributing desktop applications across various
+Linux distributions". It brings its own versions of repositories, dependencies, and storage, sitting side
+by side with `apt` or `dnf`.
+
+**Remotes** are Flatpak's repositories. A host can use any number of them. You add a remote by name and
+address, usually from a small `.flatpakrepo` file published by the remote (Flatpak, "Using Flatpak"). The
+best-known remote is **Flathub**, an app store for Linux run by an open source community. Independent
+developers publish apps there, and Flathub marks apps whose publisher it has verified as the real
+developer. You can even filter a remote so a host sees only a subset, such as verified apps alone (Flathub
+documentation, "Installation").
+
+Every app and runtime has an **identifier** in reverse domain-name style, such as `org.gimp.GIMP`: the
+developer's domain backwards, followed by the app's name. Flatpak names one exact build with a **ref**,
+written `(app|runtime)/ID/ARCH/BRANCH` (Flatpak command reference):
+
+* the **kind**: `app` or `runtime`,
+* the **identifier**: such as `org.gimp.GIMP`,
+* the **architecture**: the processor family, such as `x86_64` or `aarch64`,
+* the **branch**: the release line, such as `stable`, or a runtime's version number.
+
+So `app/org.gimp.GIMP/x86_64/stable` names the stable build of that image editor for 64-bit x86 computers.
+In practice, you rarely type a full ref; Flatpak fills in the parts you leave out.
+
+A **runtime** is the shared base of libraries that an app runs on. Flatpak's documentation says runtimes
+"provide the basic dependencies used by applications". Every app is built against exactly one runtime,
+which Flatpak installs automatically alongside the app. The foundation is the **Freedesktop** runtime,
+which supplies essential libraries, the graphics stack, and a toolchain. Two desktop runtimes—`org.gnome.Platform`
+and `org.kde.Platform`—build on top of it.
+
+A new major Freedesktop version arrives every August and stays supported for two years. Each runtime has a
+matching **Software Development Kit (SDK)**, such as `org.freedesktop.Sdk`, which developers use to build
+apps against that runtime (Flatpak, "Available runtimes"). Multiple runtimes, and multiple versions of the
+same runtime, can sit side by side on one host. Anything an app needs beyond its runtime is **bundled**
+inside the app itself.
+
+By default, Flatpak installs **system-wide** into `/var/lib/flatpak`, making apps available to every user
+on the host. Passing `--user` to a `flatpak` command switches it to a per-user installation under
+`~/.local/share/flatpak`, so the app is available only to your own account (Flatpak, "Using Flatpak" and
+the command reference).
+
+```show
+title: "Installing an app pulls in its runtime"
+text: "Step through installing an image editor from Flathub on a host that has no Flatpak apps yet."
+simplifies: "One app and one runtime; real installs also fetch extensions such as translations and graphics drivers."
+stage:
+  nodes:
+    you: {at: [40, 130], icon: "⌨", label: you}
+    flatpak: {at: [270, 130], icon: "🧮", label: flatpak}
+    flathub: {at: [500, 40], kind: cloud, label: Flathub remote}
+    store: {at: [500, 230], icon: "🗂", label: /var/lib/flatpak}
+  links:
+    - you-flatpak
+    - flatpak-flathub
+    - flatpak-store
+tables:
+  "installed refs":
+    columns: [ref, state]
+    rows:
+      - ["app/org.gimp.GIMP/x86_64/stable", "…"]
+      - ["runtime/org.gnome.Platform/x86_64/…", "…"]
+simulate:
+  - caption: "You ask for org.gimp.GIMP from the flathub remote. flatpak reads the remote's metadata and finds the ref."
+    send: [{from: you, to: flatpak, label: install GIMP, color: "#1c7ed6"}]
+  - caption: "The app's metadata names the runtime it was built against. It isn't installed, so flatpak adds it to the plan."
+    send: [{from: flathub, to: flatpak, label: needs runtime, color: "#1c7ed6"}]
+  - caption: "flatpak downloads the runtime first, then the app, into the system-wide installation."
+    send: [{path: [flathub, flatpak, store], label: "runtime, app", color: "#2b8a3e"}]
+    tables: {"installed refs": {set: [["app/org.gimp.GIMP/x86_64/stable", installed], ["runtime/org.gnome.Platform/x86_64/…", installed]]}}
+  - caption: "A second app built on the same runtime version would reuse it: only the app itself is downloaded."
+    ports: {store:flatpak: {text: runtime shared, tone: ok}}
+```
+
+```quiz
+question: "What does the branch part of a Flatpak ref such as app/org.gimp.GIMP/x86_64/stable tell you?"
+choices:
+  - text: "Which line of releases you get, such as stable, or a runtime's version"
+    correct: true
+    why: "The ref is kind, identifier, architecture and branch; the branch picks the release line."
+  - text: "Which remote the app came from"
+    why: "The remote is separate from the ref; the same ref can come from different remotes."
+  - text: "Which distribution the app was built for"
+    why: "A Flatpak app is built against a runtime, not against a distribution."
+```
+
+## How Flatpak stores apps: OSTree
+
+Flatpak does not store apps as package archives. Instead, it builds on **OSTree**, a system for versioning
+and distributing binary files much as Git versions source code. Each app, runtime, and extension is a
+branch in an OSTree repository, named by its ref.
+
+When you install an app, Flatpak pulls its ref into a local OSTree repository on your host. It then builds
+the files you run using **hard links** into that repository—multiple directory entries pointing to one
+stored file on disk. As a result, "the same file that belongs to multiple applications (or runtimes) is
+only stored once" (Flatpak, "Under the hood"). Even if two apps bundle the same library, or two runtime
+versions share most of their files, the disk holds just one copy.
+
+This design also keeps updates small. Like Git, Flatpak downloads only the parts that changed between
+versions (Flatpak, "Basic concepts"). Because every version is tracked, you can also roll back to an
+earlier commit if an update breaks something.
+
+```show
+title: "The same file is stored once"
+text: "Step through two apps that ship one identical library file, then an update of one of them."
+simplifies: "Files are drawn as whole objects; OSTree also checks every object's checksum and keeps old commits for rollback, which the table leaves out."
+stage:
+  nodes:
+    remote: {at: [60, 40], kind: cloud, label: remote}
+    repo: {at: [360, 40], icon: "🗄", label: local OSTree repo}
+    appa: {at: [200, 230], icon: "🖼", label: app A}
+    appb: {at: [520, 230], icon: "🖼", label: app B}
+  links:
+    - remote-repo
+    - repo-appa
+    - repo-appb
+tables:
+  "stored in the local repo":
+    columns: [file, "stored on disk", "used by"]
+    rows:
+      - [libpng file, "not yet", "—"]
+      - [app A's program, "not yet", "—"]
+simulate:
+  - caption: "App A is installed. Its files are downloaded into the local repository, and the app's own folder is built from hard links to them: extra names for the same stored file, which take no extra space."
+    send: [{from: remote, to: repo, label: app A, color: "#1c7ed6"}, {from: repo, to: appa, label: hard links, color: "#2b8a3e", at: 0.8}]
+    tables: {"stored in the local repo": {set: [[libpng file, "once", "app A"], [app A's program, "once", "app A"]]}}
+  - caption: "App B bundles the very same libpng file. The repository already holds it, so B's folder just links to it."
+    send: [{from: repo, to: appb, label: hard links, color: "#2b8a3e"}]
+    tables: {"stored in the local repo": {set: [[libpng file, "still once", "app A and app B"]]}}
+  - caption: "An update of app A changes only its program. Only that changed part is downloaded; libpng is untouched, and app B doesn't notice."
+    send: [{from: remote, to: repo, label: changed part, color: "#e8590c"}]
+    tables: {"stored in the local repo": {set: [[app A's program, "new version", "app A"]]}}
+  - caption: "Two apps, one copy of the shared file, and a small update. That is why the first app on a runtime is a big download, while later apps and updates are much smaller."
+```
+
+## The sandbox: what an app may reach
+
+A program from a distribution package runs with all the permissions of the user who launched it. It can
+read every file in your home directory. Flatpak runs each app in a **sandbox** instead—an isolated
+environment where, by default, the app reaches only its own files (Flatpak, "Basic concepts").
+
+Inside the sandbox, the app sees its runtime's filesystem plus its own files under `/app` (Flatpak,
+"Requirements & conventions"). By default, it gets "extremely limited access to the host environment"
+(Flatpak, "Sandbox permissions"). It has no network access, no devices beyond basics like `/dev/null`, and
+no view of other processes. The kernel restricts which system calls (requests to the operating system) it
+can make. It cannot reach the X Window System display, has only limited access to the desktop session's
+message bus, and can write only to its own per-app folder under `~/.var/app/<app-id>/`.
+
+Flatpak builds this sandbox using **bubblewrap**, a low-level sandboxing tool that does not require root
+privileges. Bubblewrap relies on Linux kernel features—chiefly **namespaces** (giving each sandbox its own
+view of mounts, processes, and other resources) and **seccomp** filters that block disallowed system calls
+(Flatpak, "Under the hood").
+
+An app that needs more than this bare minimum gets access in two ways:
+
+* **Static permissions:** declared by the developer at build time and shown to you before you install.
+  Flatpak expresses them as permission flags:
+  * `--share=network` — grants network access.
+  * `--socket=wayland` — grants access to the Wayland display server socket so the app can draw windows.
+  * `--device=dri` — grants access to graphics acceleration hardware.
+  * `--filesystem=<target>` — grants access to host folders, where `<target>` can be `home` (your home
+    directory), `host` (the host filesystem), `xdg-download` (your Downloads folder), or a specific path,
+    optionally followed by `:ro` for read-only access.
+
+  Flatpak's documentation advises developers to keep static file access as narrow as possible.
+* **Portals:** a safe bridge between a sandboxed app and the host desktop (Flatpak, "Sandbox permissions").
+  The clearest example is the file chooser. The app asks the portal for a file, the host shows you its own
+  file dialog, and only the exact file you pick is handed into the sandbox. Printing, notifications,
+  opening links, and screenshots work the same way.
+
+As the administrator, you always have the final say. To inspect what permissions an installed app currently
+holds, you run `flatpak info --show-permissions` (where `info` queries an installed app and
+`--show-permissions` prints its active sandbox permissions). To grant an app more or less access than its
+developer requested, you use `flatpak override`:
+
+* `--filesystem=<target>` — adds access to a host folder.
+* `--nofilesystem=<target>` — removes a folder permission the app requested.
+* `--reset` — clears your custom overrides and returns the app to its defaults.
+* `--user` — applies the override only to your own user account instead of the system-wide installation.
+
+(Flatpak command reference.) If you prefer a graphical interface, **Flatseal** is a popular separate tool
+(maintained by an independent developer, not the Flatpak project) for reviewing and changing those same
+permissions.
+
+```show
+title: "A file reaches the app through a portal"
+text: "Step through a sandboxed editor opening one document, then an administrator widening its access."
+simplifies: "One app, one file; the portal also remembers what you granted, and the display and message bus are not shown."
+stage:
+  nodes:
+    app: {at: [60, 130], icon: "🖼", label: editor (sandboxed)}
+    portal: {at: [300, 130], icon: "🚪", label: file chooser portal}
+    you: {at: [300, 290], icon: "👤", label: you}
+    home: {at: [560, 130], icon: "🏠", label: "~/Documents"}
+  links:
+    - app-portal
+    - portal-you
+    - portal-home
+    - app-home
+tables:
+  "what the editor can see":
+    columns: [place, access]
+    rows:
+      - ["~/Documents", "none"]
+      - [report.odt, "none"]
+simulate:
+  - caption: "The editor tries to read ~/Documents itself. It has no --filesystem permission, so the sandbox hides it."
+    send: [{from: app, to: home, label: "read?", color: "#e03131", drop: "not in sandbox"}]
+  - caption: "It asks the file chooser portal instead. The host, not the app, shows you the dialog."
+    send: [{from: app, to: portal, label: open a file, color: "#1c7ed6"}, {from: portal, to: you, label: dialog, color: "#1c7ed6"}]
+  - caption: "You pick report.odt. Only that one file is handed into the sandbox."
+    send: [{path: [home, portal, app], label: report.odt, color: "#2b8a3e"}]
+    tables: {"what the editor can see": {set: [[report.odt, "this file only"]]}}
+  - caption: "An administrator runs flatpak override with --filesystem for ~/Documents. Now the editor sees the whole folder directly, with no dialog."
+    ports: {app:home: {text: override, tone: warn}}
+    tables: {"what the editor can see": {set: [["~/Documents", "read and write"]]}}
+  - caption: "Through the portal, the editor got one file because you picked it. The override opened the whole folder, every time, without asking you. Grant the narrowest access that works, and use flatpak override --reset to take it back."
+```
+
+```quiz
+question: "A Flatpak app asks the file chooser portal for a file and you pick one. What can the app read?"
+choices:
+  - text: "That one file, handed in by the portal"
+    correct: true
+    why: "Portals give access to exactly what you choose, without a static permission for the folder."
+  - text: "Your whole home directory, because it now has file access"
+    why: "That needs a static --filesystem=home permission or an override; the portal grants only the chosen file."
+  - text: "Nothing, because sandboxed apps can never read host files"
+    why: "They can, through portals or through permissions you or the developer grant."
+```
+
+## Snap in brief
+
+**Snap** solves the same cross-distribution problem with different machinery. Its documentation describes
+snaps as "self-contained application packages that work across different Linux distributions". Both snap
+and its build tool, Snapcraft, are part of the Ubuntu ecosystem. A background service called **snapd**
+handles installation, confinement, and updates, fetching packages from the **Snap Store** (snap
+documentation).
+
+**A snap is one SquashFS file**—a compressed, read-only filesystem image paired with metadata telling the
+system how to run it. Once installed, it is mounted read-only at `/snap/<name>/<revision>/`. Because the
+image cannot be modified in place, a snap is either present exactly as built or not present at all (snap
+documentation, "The snap format"). Each new build gets its own **revision** number.
+
+**Channels** choose which release line you follow, written `track/risk/branch`. The track defaults to
+`latest`. The **risk** is `stable`, `candidate`, `beta`, or `edge` (in order of decreasing stability), and
+a standard install follows `latest/stable`. If your chosen risk level has no published build, snap falls
+back to the closest more stable level that does (snap documentation, "Channels and tracks").
+
+**Snaps update themselves.** By default, `snapd` checks for new revisions four times a day in an automatic
+**refresh**. An administrator can restrict refreshes to specific time windows using the `refresh.timer`
+setting, or postpone them with `snap refresh --hold` (`snap` is the command-line tool, `refresh` manages
+updates, and `--hold` pauses automatic refreshes; snap documentation, "Manage updates"). Automatic updates
+are convenient on a desktop, but require planning on a server.
+
+**Confinement** is snap's sandbox, offered at three levels (snap documentation, "Snap confinement"; Ubuntu
+security documentation):
+
+* **strict** (the default): the snap runs isolated behind AppArmor profiles (a Linux security system that
+  restricts which files and actions a program may access), seccomp filters, and its own mount namespace. To
+  reach anything outside the sandbox, it connects through **interfaces**—named links joining a snap's plug
+  to a matching slot on the host system or another snap.
+* **classic**: no isolation, giving the snap the same system access as a traditional package. Installing a
+  classic snap requires passing `--classic` to opt in explicitly to running without a sandbox, and
+  publishing one requires manual review by the Snap Store.
+* **devmode**: for snap developers only. It logs what strict confinement would block without actually
+  blocking it, and cannot be released to the `stable` channel.
+
+```show
+title: "Following a snap channel"
+text: "Step through installing a snap from the beta risk level when nothing is published there, then a refresh. The risk levels run from most stable on the left to least stable on the right; each line is a channel snapd can fetch from."
+simplifies: "One track and four risk levels; branches, revisions kept for rollback and refresh windows are not shown. The revision numbers 41 and 42 are examples."
+stage:
+  nodes:
+    stable: {at: [60, 40], icon: "🟢", label: latest/stable}
+    candidate: {at: [260, 40], icon: "🟡", label: latest/candidate}
+    beta: {at: [460, 40], icon: "🟠", label: latest/beta}
+    edge: {at: [660, 40], icon: "🔴", label: latest/edge}
+    snapd: {at: [360, 240], icon: "⚙", label: snapd on your host}
+  links:
+    - stable-snapd
+    - candidate-snapd
+    - beta-snapd
+    - edge-snapd
+tables:
+  "the installed snap":
+    columns: [field, value]
+    rows:
+      - [tracking, "…"]
+      - [revision, "…"]
+simulate:
+  - caption: "You ask for the beta risk level. Nothing is published in beta right now."
+    send: [{from: snapd, to: beta, label: "beta?", color: "#e03131", drop: "empty"}]
+    tables: {"the installed snap": {set: [[tracking, latest/beta]]}}
+  - caption: "snap falls back to the closest more stable level that has a release, here candidate. It mounts that revision read-only, because a snap is one read-only image."
+    send: [{from: candidate, to: snapd, label: "rev 41", color: "#2b8a3e"}]
+    tables: {"the installed snap": {set: [[revision, "41 (from candidate)"]]}}
+  - caption: "Later the publisher releases revision 42 to beta. snapd checks for new revisions four times a day, and at its next automatic refresh it installs 42."
+    send: [{from: beta, to: snapd, label: "rev 42", color: "#2b8a3e"}]
+    tables: {"the installed snap": {set: [[revision, "42 (from beta)"]]}}
+  - caption: "You were tracking latest/beta the whole time; you ran candidate's build only until beta had one. The refresh needed nothing from you, which is the point of snaps and also why administrators set refresh windows or hold updates."
+```
+
+## AppImage in brief
+
+**AppImage** is the simplest of the three. Its core rule is straightforward: every AppImage is a single
+regular file containing one app and its dependencies. You download the file, mark it executable, and run
+it—AppImages "do not need to be installed" (AppImage documentation, "Running AppImages"). There is no app
+store, no background daemon, and no package database. Adding the app to your desktop menu is optional and
+handled by separate tools.
+
+Inside, an AppImage pairs a tiny runtime program with a read-only filesystem image. When you launch it,
+that runtime mounts the image using **Filesystem in Userspace (FUSE)**—a kernel feature that lets an
+ordinary program provide a filesystem—and starts the app from inside. Without FUSE support, the image
+cannot mount and prints an error. The usual fix is installing version 2 of the FUSE library (`libfuse2`,
+called `libfuse2t64` on Ubuntu 24.04). As a last resort, running the AppImage with
+`--appimage-extract-and-run` (an option built into the AppImage runtime) unpacks the image to a temporary
+directory on disk instead of mounting it, runs the app from there, and deletes the temporary copy
+afterwards (AppImage documentation, troubleshooting).
+
+AppImage does not bundle everything. Core libraries that every Linux distribution is expected to ship, such
+as the C library, are excluded using a list the project maintains. Developers are advised to build on the
+oldest distribution they still support so the resulting file runs cleanly on newer ones (AppImage
+documentation, "Concepts").
+
+```show
+title: "Running an AppImage"
+text: "Step through starting one AppImage file, once with Filesystem in Userspace available and once without."
+simplifies: "A type 2 AppImage; desktop integration and update tools are not shown."
+stage:
+  nodes:
+    file: {at: [60, 130], icon: "📦", label: Editor.AppImage}
+    mount: {at: [300, 40], icon: "📂", label: temporary mount}
+    tmp: {at: [300, 230], icon: "🗜", label: extracted copy}
+    app: {at: [540, 130], icon: "🖼", label: running app}
+  links:
+    - file-mount
+    - file-tmp
+    - mount-app
+    - tmp-app
+simulate:
+  - caption: "You make the file executable and run it. Its runtime mounts the image inside it, read-only, at a temporary directory."
+    send: [{from: file, to: mount, label: mount, color: "#1c7ed6"}]
+  - caption: "The app starts from the mounted image. Nothing was installed on the host."
+    send: [{from: mount, to: app, label: start, color: "#2b8a3e"}]
+  - caption: "Filesystem in Userspace (FUSE) is the kernel feature that lets an ordinary program provide a mounted filesystem. On a host without it the mount fails, and the AppImage prints an error."
+    send: [{from: file, to: mount, label: mount, color: "#e03131", drop: "no support"}]
+  - caption: "With --appimage-extract-and-run it unpacks to disk, runs from there, and removes the copy afterwards: slower, but it works. Either way, nothing was installed on the host."
+    send: [{path: [file, tmp, app], label: extract, color: "#e8590c"}]
+```
+
+## When to use which
+
+The four ways to install software differ in who builds it, who updates it, and what it may touch.
+
+| | Distribution packages | Flatpak | Snap | AppImage |
+|---|---|---|---|---|
+| Built by | the distribution's packagers | the app's developer, on a runtime | the app's developer | the app's developer |
+| Libraries | shared, one copy per host | runtime shared, extras bundled | self-contained | bundled, except base libraries |
+| Updates | apt or dnf, when you run them | `flatpak update` (checks remotes and downloads newer apps and runtimes when you run it) | snapd, automatically | a new file from the developer |
+| Sandbox | — | yes, with portals | yes, unless classic | — |
+| Fits | servers, system services, everything in the base system | desktop apps | desktop apps and tools | trying one app, no install |
+
+**On a server, use distribution packages.** Flatpak's documentation notes it is "best suited for desktop
+applications". It will not export background `systemd` services or `udev` hardware device rules from the
+sandbox to the host, and kernel modules or drivers cannot be Flatpaks at all (Flatpak, "Introduction"). Yet services, libraries, and
+the kernel are exactly what a server runs. Distribution packages also keep security fixes in one place.
+Debian Policy forbids packages from embedding their own copies of libraries the distribution already ships,
+because duplicated code makes security vulnerabilities much harder to patch (Debian Policy, §4.13).
+
+**On a desktop, Flatpak is often the better choice for apps.** You get the developer's latest release even
+on a stable, slow-moving distribution. The sandbox limits what a misbehaving app can reach, while the
+shared runtime receives updates from its maintainers.
+
+**The trade-offs are real.** Updating bundled libraries falls on each app's developer. Flatpak's own
+documentation warns that bundling adds a maintenance burden and recommends using the runtime's library
+whenever one exists. The first app you install on a runtime also pulls down that entire runtime, though
+OSTree stores any shared files just once. Finally, desktop integration is looser: a sandboxed app reaches
+your files only through portals or explicit permissions, which is safer but can occasionally surprise you.
+
+```show
+title: "Picking a way to install"
+text: "Step through three requests an administrator gets in one week."
+simplifies: "Three simple cases; real choices also weigh support contracts, what the organization allows, and offline hosts."
+stage:
+  nodes:
+    ask: {at: [60, 130], icon: "❓", label: request}
+    distro: {at: [340, 30], icon: "📦", label: apt or dnf}
+    flatpak: {at: [340, 130], icon: "🧱", label: Flatpak}
+    appimage: {at: [340, 230], icon: "📄", label: AppImage}
+  links:
+    - ask-distro
+    - ask-flatpak
+    - ask-appimage
+tables:
+  "decisions":
+    columns: [request, choice]
+    rows:
+      - ["web server on srv1", "…"]
+      - ["newer image editor", "…"]
+      - ["try one tool once", "…"]
+simulate:
+  - caption: "A web server for srv1: a system service with a systemd unit, which needs the host's security updates. Distribution packages."
+    send: [{from: ask, to: distro, label: service, color: "#2b8a3e"}]
+    tables: {"decisions": {set: [["web server on srv1", "apt or dnf"]]}}
+  - caption: "A designer wants a newer image editor than the distribution ships, on a workstation. A sandboxed Flatpak from Flathub."
+    send: [{from: ask, to: flatpak, label: desktop app, color: "#2b8a3e"}]
+    tables: {"decisions": {set: [["newer image editor", "Flatpak"]]}}
+  - caption: "A colleague wants to try a tool once, without installing anything. A single AppImage file, nothing installed."
+    send: [{from: ask, to: appimage, label: one try, color: "#e8590c"}]
+    tables: {"decisions": {set: [["try one tool once", "AppImage"]]}}
+  - caption: "The question each time was who updates it and what it may touch. On a server, system software comes from distribution packages; Flatpak and AppImage are for desktop apps and one-off tries."
+```
+
+## Check your understanding
+
+1. What are the four parts of a Flatpak ref, and what does each say?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   The kind (`app` or `runtime`), the identifier in reverse domain-name style, the architecture, and the
+   branch, the release line such as `stable`.
+
+   </details>
+
+2. Two Flatpak apps contain one identical file. How many copies are on disk, and why?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   One. Flatpak stores files in a local OSTree repository and builds each app's files out of hard links into
+   it, so identical files are stored once.
+
+   </details>
+
+3. What can a freshly installed Flatpak app reach without any permissions, and how can it still open your
+   documents?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Its runtime, its own files and its own per-app directories, with no network and no access to your
+   home directory. It opens documents through the file chooser portal, which hands in only the file you pick.
+
+   </details>
+
+4. What is the difference between strict and classic snap confinement?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   A strict snap is isolated and reaches more only through interfaces; a classic snap has no isolation and
+   accesses the system like a traditional package, and needs manual approval to be published.
+
+   </details>
+
+5. Why does a server's web service come from distribution packages, not Flatpak?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Flatpak is built for desktop apps: it doesn't export systemd services to the host. Distribution packages
+   share libraries, so one security update fixes every service that uses them.
+
+   </details>
+
+## Where you'll see this
+
+- `pkg-primer`: distribution packages, repositories and the shared libraries Flatpak contrasts with.
+- `pkg-debian-apt`, `pkg-rpm-dnf`: installing a server's software the distribution way.
+- `pkg-debian-repositories`, `pkg-rpm-repositories`: signed repositories, the distribution's answer to trust.
+- `pkg-libraries`: the shared libraries that a runtime or a bundle replaces.
+
+## Reference
+
+- [Flatpak documentation, Introduction](https://docs.flatpak.org/en/latest/introduction.html): desktop applications, best suited for desktop apps, no systemd services or kernel modules (Flatpak's pieces, When to use which)
+- [Flatpak documentation, Basic concepts](https://docs.flatpak.org/en/latest/basic-concepts.html): runtimes, bundled libraries, sandbox, portals, remotes, partial downloads (Flatpak's pieces, OSTree, The sandbox)
+- [Flatpak documentation, Using Flatpak](https://docs.flatpak.org/en/latest/using-flatpak.html): remotes, `.flatpakrepo` files, identifiers, system-wide and `--user` installs (Flatpak's pieces)
+- [Flatpak command reference](https://docs.flatpak.org/en/latest/flatpak-command-reference.html): the ref format, installation directories, `flatpak override`, `flatpak info --show-permissions` (Flatpak's pieces, The sandbox)
+- [Flatpak documentation, Available runtimes](https://docs.flatpak.org/en/latest/available-runtimes.html): Freedesktop and the desktop runtimes, SDKs, release cadence (Flatpak's pieces)
+- [Flatpak documentation, Under the hood](https://docs.flatpak.org/en/latest/under-the-hood.html): OSTree, hard links, files stored once, bubblewrap, namespaces and seccomp (OSTree, The sandbox)
+- [Flatpak documentation, Sandbox permissions](https://docs.flatpak.org/en/latest/sandbox-permissions.html): default access, `--filesystem`, `--share`, `--socket`, `--device`, portals (The sandbox)
+- [Flatpak documentation, Requirements & conventions](https://docs.flatpak.org/en/latest/conventions.html): `/app`, the runtime's file system, `~/.var/app` (The sandbox)
+- [Flatpak documentation, Dependencies](https://docs.flatpak.org/en/latest/dependencies.html): bundling's maintenance burden, prefer the runtime's copy (When to use which)
+- [Flathub, About](https://flathub.org/about) and [Flathub documentation, Installation](https://docs.flathub.org/docs/for-users/installation): Flathub as an app store, verified apps, remote subsets (Flatpak's pieces)
+- [bubblewrap](https://github.com/containers/bubblewrap): unprivileged sandboxing tool used by Flatpak (The sandbox)
+- [Flatseal](https://github.com/tchx84/Flatseal): a graphical tool for Flatpak permissions (The sandbox)
+- [Snap documentation](https://snapcraft.io/docs): snaps, snapd, the Ubuntu family (Snap in brief)
+- [Snap documentation, The snap format](https://snapcraft.io/docs/reference/development/yaml-schemas/the-snap-format/): SquashFS, mounted read-only under `/snap` (Snap in brief)
+- [Snap documentation, Channels and tracks](https://snapcraft.io/docs/explanation/how-snaps-work/channels-and-tracks/): track, risk, branch, fallback to a more stable risk (Snap in brief)
+- [Snap documentation, Manage updates](https://snapcraft.io/docs/how-to-guides/manage-snaps/manage-updates/): four refreshes a day, `refresh.timer`, `--hold` (Snap in brief)
+- [Snap documentation, Snap confinement](https://snapcraft.io/docs/explanation/security/snap-confinement/) and [Ubuntu security documentation, Snap confinement](https://documentation.ubuntu.com/security/security-features/privilege-restriction/snap-confinement/): strict, classic, devmode, AppArmor, seccomp, interfaces, manual review (Snap in brief)
+- [AppImage documentation, Concepts](https://docs.appimage.org/introduction/concepts.html): one app per file, what is bundled, building on old distributions (AppImage in brief)
+- [AppImage documentation, Running AppImages](https://docs.appimage.org/user-guide/run-appimages.html): no installation, mounting, `--appimage-extract` (AppImage in brief)
+- [AppImage documentation, FUSE troubleshooting](https://docs.appimage.org/user-guide/troubleshooting/fuse.html): Filesystem in Userspace, `libfuse2`, `--appimage-extract-and-run` (AppImage in brief)
+- [Debian Policy, chapter 4: Source packages, §4.13](https://www.debian.org/doc/debian-policy/ch-source.html): embedded code copies and security (When to use which)

@@ -1,0 +1,185 @@
+# Internet edge troubleshooting: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: inet-troubleshooting-frr
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.1.10 client client-eth1
+        10.255.0.1 edge edge-lo
+        10.0.1.0 edge-eth1
+        10.0.2.0 edge-eth2
+        10.0.3.0 edge-eth3
+        192.168.1.1 edge-eth4
+        192.168.9.1 edge-eth5
+        192.168.9.10 cache cache-eth1
+        10.255.0.10 cust-a cust-a-lo
+        10.0.1.1 cust-a-eth1
+        203.0.113.1 cust-a-eth2
+        203.0.113.10 office-a office-a-eth1
+        10.255.0.20 cust-c cust-c-lo
+        10.0.2.1 cust-c-eth1
+        10.0.4.1 cust-c-eth2
+        198.18.0.1 cust-c-eth3
+        198.18.0.10 office-c office-c-eth1
+        10.255.0.2 isp2 isp2-lo
+        10.0.4.0 isp2-eth1
+        10.0.5.0 isp2-eth2
+        10.255.0.3 cdn cdn-lo
+        10.0.3.1 cdn-eth1
+        10.0.5.1 cdn-eth2
+        198.51.100.1 cdn-eth3
+        198.51.100.10 web web-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    client:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: client · your users
+      binds:
+      - configs/client.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    edge:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: edge · AS65001 (you)
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/edge.conf:/etc/pyite/start.conf:ro
+    cache:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: cache · RPKI RTR
+      binds:
+      - configs/cache.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    cust-a:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: cust-a · AS65010
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/cust-a.conf:/etc/pyite/start.conf:ro
+    office-a:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: office-a
+      binds:
+      - configs/office-a.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    cust-c:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: cust-c · AS65020
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/cust-c.conf:/etc/pyite/start.conf:ro
+    office-c:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: office-c
+      binds:
+      - configs/office-c.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    isp2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: isp2 · AS65002
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/isp2.conf:/etc/pyite/start.conf:ro
+    cdn:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: cdn · AS65003
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/cdn.conf:/etc/pyite/start.conf:ro
+    web:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: web · CDN server
+      binds:
+      - configs/web.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - edge:eth1
+    - cust-a:eth1
+  - endpoints:
+    - edge:eth2
+    - cust-c:eth1
+  - endpoints:
+    - edge:eth3
+    - cdn:eth1
+  - endpoints:
+    - edge:eth4
+    - client:eth1
+  - endpoints:
+    - edge:eth5
+    - cache:eth1
+  - endpoints:
+    - cust-a:eth2
+    - office-a:eth1
+  - endpoints:
+    - cust-c:eth2
+    - isp2:eth1
+  - endpoints:
+    - cust-c:eth3
+    - office-c:eth1
+  - endpoints:
+    - isp2:eth2
+    - cdn:eth2
+  - endpoints:
+    - cdn:eth3
+    - web:eth1

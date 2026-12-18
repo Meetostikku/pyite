@@ -1,0 +1,47 @@
+title: "Reference bandwidth and Dijkstra's SPF by hand"
+duration: 20
+summary: Standardize OSPF reference bandwidth to 200 Gbps on all four routers, set symmetric link costs, and verify Dijkstra's SPF calculation by hand against the routers.
+objectives:
+  - Standardize reference bandwidth and explicit interface costs on every router
+  - Compute Dijkstra's two-phase SPF tree by hand (including Type 2 Network-LSA zero-cost edges) and verify it against the router
+
+checks:
+  - name: "Task 1: r1 sets costs 10 (eth1) and 15 (eth2)"
+    node: r1
+    cmd: show ip ospf interface json
+    jq: '(.interfaces.eth1.cost | tostring) + "|" + (.interfaces.eth2.cost | tostring)'
+    equals: "10|15"
+    hint: Check `show ip ospf interface` on r1.
+  - name: "Task 1: r1 configures auto-cost reference-bandwidth 200000"
+    node: r1
+    cmd: show running-config
+    contains: "auto-cost reference-bandwidth 200000"
+    hint: Check `router ospf` on r1 (FRR reference-bandwidth is in Mbit/s).
+  - name: "Task 1: r3 sets costs 15 (eth1) and 15 (eth2)"
+    node: r3
+    cmd: show ip ospf interface json
+    jq: '(.interfaces.eth1.cost | tostring) + "|" + (.interfaces.eth2.cost | tostring)'
+    equals: "15|15"
+    hint: Check `show ip ospf interface` on r3.
+  - name: "Task 1: r3 configures auto-cost reference-bandwidth 200000"
+    node: r3
+    cmd: show running-config
+    contains: "auto-cost reference-bandwidth 200000"
+    hint: Check `router ospf` on r3 (FRR reference-bandwidth is in Mbit/s).
+  - name: "Task 1: r2 sets 200 Gbps reference bandwidth and costs 10 (eth1) and 20 (eth2)"
+    node: r2
+    cmd: show ip ospf interface json
+    jq: '(.interfaces.eth1.cost | tostring) + "|" + (.interfaces.eth2.cost | tostring)'
+    equals: "10|20"
+    hint: Check `show ip ospf interface` on r2.
+  - name: "Task 1: r2 configures auto-cost reference-bandwidth 200000"
+    node: r2
+    cmd: show running-config
+    contains: "auto-cost reference-bandwidth 200000"
+    hint: Check `router ospf` on r2 (FRR reference-bandwidth is in Mbps; FRR 10.4 defaults to 100000 Mbps).
+  - name: "Task 1: r4 sets 200 Gbps reference bandwidth and costs 20 (eth1) and 15 (eth2)"
+    node: r4
+    cmd: show ip ospf interface json
+    jq: '(.interfaces.eth1.cost | tostring) + "|" + (.interfaces.eth2.cost | tostring)'
+    equals: "20|15"
+    hint: Check `show ip ospf interface` on r4.

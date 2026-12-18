@@ -1,0 +1,12 @@
+type: reading
+title: "Lossless Ethernet: ECN, DCQCN, and Priority Flow Control"
+level: advanced
+duration: 25
+tags: [ai, ecn, red, aqm, dcqcn, pfc, roce, rdma, cnp, incast, lossless]
+summary: Why RDMA over Ethernet collapses on packet loss, how IP ECN codepoints, TCP ECE/CWR, RED thresholds, and DCQCN slow senders before buffers overflow, and why PFC is kept as a last-resort safety net.
+objectives:
+  - Explain why incast and go-back-N recovery make packet loss far more costly for RoCEv2 than for TCP
+  - Decode the four IP ECN codepoints (Not-ECT, ECT(0), ECT(1), CE) and the TCP ECE/CWR feedback loop
+  - Calculate marking probability from RED parameters (Kmin, Kmax, Pmax) and explain EWMA queue averaging
+  - Trace the DCQCN feedback loop (switch CE marking, receiver CNP, sender rate cut and recovery)
+  - Explain IEEE 802.1Qbb PFC pause frames, head-of-line blocking, pause storms, and why Kmax must stay below the PFC threshold

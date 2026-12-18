@@ -1,0 +1,22 @@
+title: "Repositories: .repo files, keys and createrepo_c"
+duration: 50
+summary: Read how dnf finds and trusts the company mirror, add the vendor Acme's signed repository with gpgcheck on, then turn a package you built into a local repository with createrepo_c.
+objectives:
+  - Read a .repo file and say what baseurl, enabled, gpgcheck and gpgkey do
+  - Explain what dnf checks with gpgcheck, and what it says when the key is missing
+  - Add a vendor's repository with its own key, and install from it
+  - Make a local repository with createrepo_c, and point dnf at it
+
+checks:
+  - name: "Task 1: Acme's repository is in /etc/yum.repos.d/acme.repo with gpgcheck on, Acme's key is imported, and acme-monitor came from it"
+    node: srv1
+    via: sh
+    cmd: 'f=/etc/yum.repos.d/acme.repo; grep -q "^\[acme\]" $f && grep -q "^gpgcheck=1" $f && ! grep -q "^gpgcheck=0" $f && rpm -q gpg-pubkey --qf "%{summary}\n" | grep -q "Acme Software archive" && dnf list --installed acme-monitor 2>/dev/null | grep -q "@acme" && echo SIGNED'
+    contains: SIGNED
+    hint: "dnf list --installed shows the repository each package came from. rpm -q gpg-pubkey lists the keys rpm trusts."
+  - name: "Task 2: acme-backup is installed from a local repository in /srv/local-repo"
+    node: srv1
+    via: sh
+    cmd: 'grep -rqs "^baseurl=file:///srv/local-repo" /etc/yum.repos.d/ && [ -d /srv/local-repo/repodata ] && dnf list --installed acme-backup 2>/dev/null | grep -q "@local" && echo LOCAL'
+    contains: LOCAL
+    hint: "createrepo_c writes the repodata directory dnf reads. The section name in your .repo file is the repository's id."

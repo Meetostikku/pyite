@@ -1,0 +1,4 @@
+set / routing-policy prefix-set pfx-lp prefix 198.51.100.0/24 mask-length-range exact
+set / routing-policy policy import-isp1 statement 10 match prefix prefix-set pfx-lp
+set / routing-policy policy import-isp1 statement 10 action policy-result accept
+set / routing-policy policy import-isp1 statement 10 action bgp local-preference set 200

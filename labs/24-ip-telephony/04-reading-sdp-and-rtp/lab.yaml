@@ -1,0 +1,12 @@
+type: reading
+title: "SDP and RTP: media negotiation, packet headers and DTMF"
+level: foundation
+duration: 30
+tags: [sdp, rtp, rtcp, rfc8866, rfc3264, rfc3550, rfc4733, codecs, dtmf, payload-types]
+summary: How Session Description Protocol (SDP) offer/answer negotiates addresses, ports and codecs, what every field of the RTP and RTCP headers carries, and how DTMF keypad digits cross a VoIP call.
+objectives:
+  - Read an SDP offer and answer line by line (c=, m=, a=rtpmap, a=fmtp, a=ptime, direction attributes)
+  - Trace standard and late-offer SDP codec negotiation and predict a 488 Not Acceptable Here failure
+  - Decode every field of the 12-byte RTP header and an RTCP Receiver Report
+  - Distinguish static RTP payload types (0, 8, 18) from dynamic payload types (96–127)
+  - Compare RFC 4733 RTP telephone-events, SIP INFO and in-band audio for Dual-Tone Multi-Frequency (DTMF) signalling

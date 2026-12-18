@@ -1,0 +1,28 @@
+title: MED and the always-compare-med rule
+aliases: [bgp-best-path-03-med-comparison]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Explain RFC 4271 same-neighbor-AS MED rules and enable always-compare-med consistently across SR Linux and FRR.
+objectives:
+  - Explain why BGP ignores MED across different neighboring autonomous systems by default
+  - Enable always-compare-med consistently across both AS65001 border routers
+
+checks:
+  - name: "Task 1: edge1 enables always-compare-med and selects isp2 (MED 50) for 198.51.102.0/24"
+    node: edge1
+    cmd: info from state network-instance default protocols bgp best-path-selection | as json
+    jq: '.["always-compare-med"]'
+    equals: "true"
+    hint: Check `info from state network-instance default protocols bgp best-path-selection` on edge1.
+
+  - name: "Task 1: edge1 installs isp2 (ethernet-1/2.0) for 198.51.102.0/24 based on lower MED"
+    node: edge1
+    cmd: show network-instance default route-table ipv4-unicast prefix 198.51.102.0/24
+    contains: "ethernet-1/2.0"
+    not_contains: "ethernet-1/1.0"
+    hint: Once always-compare-med is enabled, isp2's MED 50 must beat isp1's MED 200 on edge1.
+
+  - name: "Task 1: edge2 enables bgp always-compare-med consistently across AS65001"
+    node: edge2
+    cmd: show running-config bgpd
+    contains: "bgp always-compare-med"
+    hint: Enable `bgp always-compare-med` under `router bgp 65001` on edge2 so both AS65001 routers evaluate MED identically.

@@ -1,0 +1,143 @@
+# Two upstreams: multihoming and traffic engineering: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: inet-multihoming-te
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        203.0.113.10 client client-eth1
+        10.255.0.1 edge edge-lo
+        10.0.1.0 edge-eth1
+        10.0.2.0 edge-eth2
+        203.0.113.1 edge-eth3
+        10.255.0.2 up1 up1-lo
+        10.0.1.1 up1-eth1
+        10.0.3.0 up1-eth2
+        10.255.0.20 t1 t1-lo
+        10.0.3.1 t1-eth1
+        10.0.5.0 t1-eth2
+        10.255.0.3 up2 up2-lo
+        10.0.2.1 up2-eth1
+        10.0.4.0 up2-eth2
+        10.255.0.10 inet inet-lo
+        10.0.4.1 inet-eth2
+        10.0.5.1 inet-eth1
+        198.51.100.1 inet-eth3
+        198.51.100.10 far far-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    client:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: client · your network
+      binds:
+      - configs/client.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    edge:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: edge · AS65001 (you)
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/edge.conf:/etc/pyite/start.conf:ro
+    up1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: up1 · AS65002 (cheap, primary)
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/up1.conf:/etc/pyite/start.conf:ro
+    t1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: t1 · AS65020
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/t1.conf:/etc/pyite/start.conf:ro
+    up2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: up2 · AS65003 (expensive, backup)
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/up2.conf:/etc/pyite/start.conf:ro
+    inet:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: inet · AS65010 (the Internet)
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/inet.conf:/etc/pyite/start.conf:ro
+    far:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: far · a server out there
+      binds:
+      - configs/far.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - edge:eth1
+    - up1:eth1
+  - endpoints:
+    - edge:eth2
+    - up2:eth1
+  - endpoints:
+    - up1:eth2
+    - t1:eth1
+  - endpoints:
+    - t1:eth2
+    - inet:eth1
+  - endpoints:
+    - up2:eth2
+    - inet:eth2
+  - endpoints:
+    - inet:eth3
+    - far:eth1
+  - endpoints:
+    - edge:eth3
+    - client:eth1

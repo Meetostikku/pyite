@@ -1,0 +1,12 @@
+type: reading
+title: "Defending a network: threats, layers and zones"
+level: intermediate
+duration: 25
+tags: [security, threat-model, stride, defence-in-depth, segmentation, zones, lateral-movement, zero-trust, nist-csf]
+summary: How a defender thinks before touching a firewall. What you protect, a threat model in four questions, how real breaches move through a network, defence in depth, zones and default deny, and what zero trust does and doesn't change.
+objectives:
+  - Write a short threat model for a network with the four questions and STRIDE
+  - Describe how a typical breach moves, from initial access through lateral movement to exfiltration, and where a network control can stop or see each step
+  - Explain defence in depth as layers that prevent, detect and respond, and why no single layer is enough
+  - Divide a network into zones with a default-deny policy between them, and say which traffic each zone needs
+  - Say plainly what zero trust changes (trust per request, not per network location) and what it doesn't (segmentation, logging, patching)

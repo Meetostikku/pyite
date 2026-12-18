@@ -1,0 +1,104 @@
+# EVPN-VXLAN layer 2: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: dc-evpn-vxlan-l2
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        10.255.0.1 spine1 spine1-system0
+        10.0.1.1 spine1-e1-1
+        10.0.3.1 spine1-e1-2
+        10.255.0.2 spine2 spine2-system0
+        10.0.2.1 spine2-e1-1
+        10.0.4.1 spine2-e1-2
+        10.255.0.11 leaf1 leaf1-system0
+        10.0.1.0 leaf1-e1-1
+        10.0.2.0 leaf1-e1-2
+        10.255.0.12 leaf2 leaf2-system0
+        10.0.3.0 leaf2-e1-1
+        10.0.4.0 leaf2-e1-2
+        192.168.10.10 h1 h1-eth1
+        192.168.10.20 h2 h2-eth1
+  groups:
+    srl:
+      kind: nokia_srlinux
+      image: ghcr.io/nokia/srlinux:25.10.1
+      type: ixr-d2l
+      labels:
+        nf-kind: srl
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    spine1:
+      group: srl
+      labels:
+        graph-level: 1
+        pyite-label: Spine · RR
+      startup-config: configs/spine1.cli
+    spine2:
+      group: srl
+      labels:
+        graph-level: 1
+        pyite-label: Spine · RR
+      startup-config: configs/spine2.cli
+    leaf1:
+      group: srl
+      labels:
+        graph-level: 1
+        pyite-label: Leaf1 · VTEP
+      startup-config: configs/leaf1.cli
+    leaf2:
+      group: srl
+      labels:
+        graph-level: 1
+        pyite-label: Leaf2 · VTEP
+      startup-config: configs/leaf2.cli
+    h1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: 192.168.10.10
+      binds:
+      - configs/h1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    h2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: 192.168.10.20
+      binds:
+      - configs/h2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - leaf1:e1-1
+    - spine1:e1-1
+  - endpoints:
+    - leaf1:e1-2
+    - spine2:e1-1
+  - endpoints:
+    - leaf2:e1-1
+    - spine1:e1-2
+  - endpoints:
+    - leaf2:e1-2
+    - spine2:e1-2
+  - endpoints:
+    - leaf1:e1-3
+    - h1:eth1
+  - endpoints:
+    - leaf2:e1-3
+    - h2:eth1

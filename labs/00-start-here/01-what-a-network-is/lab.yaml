@@ -1,0 +1,11 @@
+type: reading
+title: What a network is
+level: foundation
+duration: 10
+tags: [network, host, link, switch, router, lan, wan, internet, client, server]
+summary: The handful of parts every network is built from, and how a message gets from your laptop to a server across the world.
+objectives:
+  - Name the parts of a network (hosts, links, switches, routers) and say what each one does
+  - Explain the difference between a LAN, a WAN and the Internet
+  - Explain what clients and servers are, and which one starts a conversation
+  - Describe what has to be agreed for two computers to "talk"

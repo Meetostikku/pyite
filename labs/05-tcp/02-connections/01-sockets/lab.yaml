@@ -1,0 +1,20 @@
+title: "Sockets and the four numbers"
+duration: 20
+summary: Start a TCP service, connect to it, and find the four numbers that name the connection in ss.
+objectives:
+  - Say what a listening socket is and what happens to it when a client connects
+  - Name the four numbers that identify a TCP connection, and find them in ss on both ends
+
+checks:
+  - name: "Task 1: server listens on TCP port 7000"
+    node: server
+    via: sh
+    cmd: ss -Hltn 'sport = :7000'
+    contains: "0.0.0.0:7000"
+    hint: Run ss -ltn on server. Is anything in LISTEN on port 7000?
+  - name: "Task 2: server has an established connection from client to port 7000"
+    node: server
+    via: sh
+    cmd: ss -Htn state established '( sport = :7000 )'
+    contains: "192.168.1.10:"
+    hint: Run ss -tn on server. The connection only lives as long as the socat on client keeps running.

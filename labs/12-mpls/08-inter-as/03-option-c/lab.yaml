@@ -1,0 +1,31 @@
+title: "Option C: multihop VPNv4 between route reflectors"
+duration: 30
+summary: Take the VPN routes off the ASBRs entirely, give each AS labelled routes to the other AS's PE and route reflector loopbacks with BGP labeled unicast, peer the route reflectors directly, and compare the state and label stacks of options A, B and C.
+objectives:
+  - Carry PE and route reflector loopbacks between the ASes with BGP labeled unicast (RFC 8277)
+  - Peer the route reflectors with a multihop eBGP VPNv4 session that keeps the PE as next hop
+  - Read the two-label stack crossing the border and compare the state each option puts on the ASBR
+
+checks:
+  - name: "Task 1: pe1 has a labelled route to pe2's loopback 10.255.0.6/32"
+    node: pe1
+    cmd: show bgp ipv4 labeled-unicast 10.255.0.6/32
+    contains: "Remote label"
+    hint: Check `show bgp ipv4 labeled-unicast summary` on pe1 and asbr1. The labeled-unicast sessions run on the link addresses, not the loopbacks.
+  - name: "Task 1: asbr1 no longer carries any VPN routes"
+    node: asbr1
+    cmd: show bgp ipv4 vpn
+    contains: "No BGP prefixes displayed"
+    hint: In option C the ASBRs exchange only loopbacks. Look at which neighbors are still active for `address-family ipv4 vpn` on asbr1.
+  - name: "Task 2: rr1 has an established multihop eBGP VPNv4 session with rr2"
+    node: rr1
+    cmd: show bgp ipv4 vpn summary json
+    jq: '.peers["10.255.0.5"].state'
+    equals: Established
+    hint: Run `show bgp ipv4 vpn summary` on rr1 and `show ip route 10.255.0.5` (is the loopback reachable, and with a label?).
+  - name: "Task 2: pe1's route to site 2 has pe2 itself (10.255.0.6) as next hop"
+    node: pe1
+    cmd: show bgp vrf cust-a ipv4 unicast 192.168.2.0/24 json
+    jq: '[.paths[0].nexthops[]?.ip] | join(",")'
+    equals: "10.255.0.6"
+    hint: Run `show bgp ipv4 vpn` on pe1 and rr1. Does rr1 keep the next hop unchanged on its session with rr2?

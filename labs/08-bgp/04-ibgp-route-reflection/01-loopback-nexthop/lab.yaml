@@ -1,0 +1,28 @@
+title: Loopback iBGP sessions and the NEXT_HOP preservation rule
+aliases: [bgp-ibgp-route-reflection-01-loopback-nexthop]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Build loopback-sourced iBGP sessions over an IS-IS underlay and observe why iBGP preserves eBGP NEXT_HOP addresses.
+objectives:
+  - Build loopback-sourced iBGP sessions over an IS-IS underlay
+  - Explain why iBGP preserves eBGP NEXT_HOP and why that makes routes inaccessible without IGP reachability
+
+checks:
+  - name: "Baseline: pe1 reaches pe3 via pe2, not via the route reflector"
+    node: pe1
+    via: sh
+    cmd: ip route get 10.255.0.3
+    contains: 10.1.12.1
+    hint: The RR links carry IS-IS metric 100 while pe1–pe2–pe3 links carry metric 10; check `show ip route isis` on pe1.
+
+  - name: "Task 1: rr1 has established iBGP sessions with pe1, pe2 and pe3"
+    node: rr1
+    cmd: show bgp ipv4 unicast summary json
+    jq: '[.peers[] | select(.state == "Established")] | length'
+    equals: 3
+    hint: Check `show bgp ipv4 unicast summary` on rr1; sessions must be sourced from loopbacks (`update-source lo`).
+
+  - name: "Task 1: pe1 peers only with the RR inside AS65000 (no full mesh)"
+    node: pe1
+    cmd: show bgp ipv4 unicast summary json
+    jq: '[.peers | keys[] | select(startswith("10.255.0."))] == ["10.255.0.10"]'
+    hint: With a route reflector each PE needs only a single iBGP session to 10.255.0.10.

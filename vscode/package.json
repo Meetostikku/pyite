@@ -1,0 +1,563 @@
+{
+  "name": "pyite",
+  "displayName": "PYITE network labs",
+  "description": "PYITE protocol labs in VS Code: lab tree, workbooks with figures, show cards and quizzes, and the PYITE viewer, from a PYITE server.",
+  "version": "0.3.16",
+  "publisher": "pyite",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Meetostikku/pyite"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Education",
+    "Other"
+  ],
+  "keywords": [
+    "networking",
+    "containerlab",
+    "labs",
+    "frr",
+    "training"
+  ],
+  "extensionKind": [
+    "ui"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onStartupFinished",
+    "onWebviewPanel:pyite.workbook",
+    "onWebviewPanel:pyite.topology",
+    "onWebviewPanel:pyite.viewer",
+    "onWebviewPanel:pyite.stage"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "PYITE works in Restricted Mode. Its server list and remote folder come from your user settings only: a workspace's settings can't set them, since the server's SSH host and SSH config go into ssh's arguments.",
+      "restrictedConfigurations": [
+        "pyite.servers",
+        "pyite.remoteFolder"
+      ]
+    }
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "pyite",
+          "title": "PYITE",
+          "icon": "media/pyite.svg"
+        }
+      ]
+    },
+    "views": {
+      "pyite": [
+        {
+          "id": "pyite.servers",
+          "name": "Servers",
+          "visibility": "collapsed"
+        },
+        {
+          "id": "pyite.labs",
+          "name": "Labs",
+          "visibility": "visible"
+        },
+        {
+          "type": "webview",
+          "id": "pyite.resourcesView",
+          "name": "Resources",
+          "when": "pyite.connected",
+          "visibility": "collapsed"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "pyite.servers",
+        "contents": "No PYITE server yet.\n[Discover servers](command:pyite.discover)\n[Add a server](command:pyite.addServer)\n[Check prerequisites](command:pyite.checkPrereqs)"
+      },
+      {
+        "view": "pyite.labs",
+        "contents": "Connect to a PYITE server to see its labs.\n[Connect](command:pyite.connect)\n[Discover servers](command:pyite.discover)\n[Add a server](command:pyite.addServer)"
+      }
+    ],
+    "commands": [
+      {
+        "command": "pyite.checkPrereqs",
+        "title": "Check prerequisites (Remote-SSH, containerlab)",
+        "category": "PYITE"
+      },
+      {
+        "command": "pyite.discover",
+        "title": "Discover servers",
+        "category": "PYITE",
+        "icon": "$(search)"
+      },
+      {
+        "command": "pyite.addServer",
+        "title": "Add a server",
+        "category": "PYITE",
+        "icon": "$(add)"
+      },
+      {
+        "command": "pyite.removeServer",
+        "title": "Remove server",
+        "category": "PYITE",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "pyite.connect",
+        "title": "Connect",
+        "category": "PYITE",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "pyite.disconnect",
+        "title": "Disconnect",
+        "category": "PYITE",
+        "icon": "$(debug-disconnect)"
+      },
+      {
+        "command": "pyite.openRemote",
+        "title": "Open the lab files over Remote-SSH",
+        "category": "PYITE",
+        "icon": "$(remote)"
+      },
+      {
+        "command": "pyite.openWebUi",
+        "title": "Open the PYITE web UI in a browser",
+        "category": "PYITE",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "pyite.refresh",
+        "title": "Refresh labs",
+        "category": "PYITE",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "pyite.chooseLearner",
+        "title": "Choose who's learning",
+        "category": "PYITE",
+        "icon": "$(person)"
+      },
+      {
+        "command": "pyite.labMode",
+        "title": "Lab versions: Mixed or FRR only",
+        "category": "PYITE",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "pyite.openLab",
+        "title": "Open lab (topology and workbook)",
+        "category": "PYITE",
+        "icon": "$(play-circle)"
+      },
+      {
+        "command": "pyite.tests",
+        "title": "Tests",
+        "category": "PYITE",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "pyite.flows",
+        "title": "Flows panel",
+        "category": "PYITE"
+      },
+      {
+        "command": "pyite.ipam",
+        "title": "IPAM: allocated prefixes",
+        "category": "PYITE"
+      },
+      {
+        "command": "pyite.nodeWindow",
+        "title": "Node window (views, flows, Run)",
+        "category": "PYITE"
+      },
+      {
+        "command": "pyite.help",
+        "title": "Help: the PYITE user guide",
+        "category": "PYITE"
+      },
+      {
+        "command": "pyite.workbookPopOut",
+        "title": "Pop out the workbook (a window of its own)",
+        "category": "PYITE",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "pyite.workbookBeside",
+        "title": "Open the workbook beside (in the main window)",
+        "category": "PYITE",
+        "icon": "$(split-horizontal)"
+      },
+      {
+        "command": "pyite.openWorkbook",
+        "title": "Open workbook",
+        "category": "PYITE",
+        "icon": "$(book)"
+      },
+      {
+        "command": "pyite.openViewer",
+        "title": "Open viewer (topology, flows, levers)",
+        "category": "PYITE",
+        "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "pyite.start",
+        "title": "Start",
+        "category": "PYITE",
+        "icon": "$(play)"
+      },
+      {
+        "command": "pyite.startSolved",
+        "title": "Start solved",
+        "category": "PYITE",
+        "icon": "$(debug-start)"
+      },
+      {
+        "command": "pyite.check",
+        "title": "Check",
+        "category": "PYITE",
+        "icon": "$(checklist)"
+      },
+      {
+        "command": "pyite.solve",
+        "title": "Apply solution",
+        "category": "PYITE",
+        "icon": "$(lightbulb)"
+      },
+      {
+        "command": "pyite.reset",
+        "title": "Reset",
+        "category": "PYITE",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "pyite.stop",
+        "title": "Stop",
+        "category": "PYITE",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "pyite.nextLab",
+        "title": "Next lab (series)",
+        "category": "PYITE",
+        "icon": "$(arrow-right)"
+      },
+      {
+        "command": "pyite.terminal",
+        "title": "Open terminal on node",
+        "category": "PYITE",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "pyite.resources",
+        "title": "Server resources (running labs)",
+        "category": "PYITE",
+        "icon": "$(pulse)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "pyite.discover",
+          "when": "view == pyite.servers",
+          "group": "navigation@1"
+        },
+        {
+          "command": "pyite.addServer",
+          "when": "view == pyite.servers",
+          "group": "navigation@2"
+        },
+        {
+          "command": "pyite.refresh",
+          "when": "view == pyite.labs",
+          "group": "navigation@1"
+        },
+        {
+          "command": "pyite.chooseLearner",
+          "when": "view == pyite.labs",
+          "group": "navigation@2"
+        },
+        {
+          "command": "pyite.labMode",
+          "when": "view == pyite.labs",
+          "group": "navigation@3"
+        },
+        {
+          "command": "pyite.openWebUi",
+          "when": "view == pyite.labs",
+          "group": "navigation@4"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "pyite.connect",
+          "when": "view == pyite.servers && viewItem == server",
+          "group": "inline@1"
+        },
+        {
+          "command": "pyite.disconnect",
+          "when": "view == pyite.servers && viewItem == server.connected",
+          "group": "inline@1"
+        },
+        {
+          "command": "pyite.openRemote",
+          "when": "view == pyite.servers && viewItem =~ /^server/",
+          "group": "inline@2"
+        },
+        {
+          "command": "pyite.removeServer",
+          "when": "view == pyite.servers && viewItem =~ /^server/",
+          "group": "z@9"
+        },
+        {
+          "command": "pyite.start",
+          "when": "view == pyite.labs && viewItem =~ /^lab\\.stopped/",
+          "group": "inline@1"
+        },
+        {
+          "command": "pyite.check",
+          "when": "view == pyite.labs && viewItem =~ /^lab\\.running/",
+          "group": "inline@1"
+        },
+        {
+          "command": "pyite.stop",
+          "when": "view == pyite.labs && viewItem =~ /^lab\\.running/",
+          "group": "inline@2"
+        },
+        {
+          "command": "pyite.openLab",
+          "when": "view == pyite.labs && viewItem =~ /^lab/",
+          "group": "1lab@1"
+        },
+        {
+          "command": "pyite.openWorkbook",
+          "when": "view == pyite.labs && viewItem =~ /^lab/",
+          "group": "1lab@2"
+        },
+        {
+          "command": "pyite.openViewer",
+          "when": "view == pyite.labs && viewItem =~ /^lab\\.(running|stopped)/",
+          "group": "1lab@3"
+        },
+        {
+          "command": "pyite.start",
+          "when": "view == pyite.labs && viewItem =~ /^lab\\.stopped/",
+          "group": "2run@1"
+        },
+        {
+          "command": "pyite.startSolved",
+          "when": "view == pyite.labs && viewItem =~ /^lab\\.stopped.*solution/",
+          "group": "2run@2"
+        },
+        {
+          "command": "pyite.check",
+          "when": "view == pyite.labs && viewItem =~ /^lab\\.running/",
+          "group": "2run@3"
+        },
+        {
+          "command": "pyite.solve",
+          "when": "view == pyite.labs && viewItem =~ /^lab\\.running.*solution/",
+          "group": "2run@4"
+        },
+        {
+          "command": "pyite.reset",
+          "when": "view == pyite.labs && viewItem =~ /^lab\\.running/",
+          "group": "2run@5"
+        },
+        {
+          "command": "pyite.nextLab",
+          "when": "view == pyite.labs && viewItem =~ /series/",
+          "group": "2run@6"
+        },
+        {
+          "command": "pyite.terminal",
+          "when": "view == pyite.labs && viewItem =~ /^lab\\.running/",
+          "group": "3node@1"
+        },
+        {
+          "command": "pyite.stop",
+          "when": "view == pyite.labs && viewItem =~ /^lab\\.running/",
+          "group": "4stop@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "pyite.workbookPopOut",
+          "when": "pyite.workbook.where && pyite.workbook.where != window"
+        },
+        {
+          "command": "pyite.workbookBeside",
+          "when": "pyite.workbook.where && pyite.workbook.where != beside"
+        },
+        {
+          "command": "pyite.removeServer",
+          "when": "false"
+        },
+        {
+          "command": "pyite.disconnect",
+          "when": "false"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "pyite.start",
+          "when": "activeWebviewPanelId =~ /^pyite\\.(topology|workbook|viewer)$/ && !pyite.lab.running && !pyite.lab.reading",
+          "group": "navigation@1"
+        },
+        {
+          "command": "pyite.check",
+          "when": "activeWebviewPanelId =~ /^pyite\\.(topology|workbook|viewer)$/ && pyite.lab.running",
+          "group": "navigation@2"
+        },
+        {
+          "command": "pyite.nextLab",
+          "when": "activeWebviewPanelId =~ /^pyite\\.(topology|workbook|viewer)$/ && pyite.lab.series",
+          "group": "navigation@3"
+        },
+        {
+          "command": "pyite.openWorkbook",
+          "when": "activeWebviewPanelId =~ /^pyite\\.(topology|viewer)$/",
+          "group": "navigation@4"
+        },
+        {
+          "command": "pyite.openViewer",
+          "when": "activeWebviewPanelId =~ /^pyite\\.(topology|workbook)$/ && !pyite.lab.reading",
+          "group": "navigation@5"
+        },
+        {
+          "command": "pyite.terminal",
+          "when": "activeWebviewPanelId =~ /^pyite\\.(topology|viewer)$/ && pyite.lab.running",
+          "group": "navigation@6"
+        },
+        {
+          "command": "pyite.tests",
+          "when": "activeWebviewPanelId == pyite.workbook && !pyite.lab.reading",
+          "group": "navigation@3"
+        },
+        {
+          "command": "pyite.flows",
+          "when": "activeWebviewPanelId =~ /^pyite\\.(topology|workbook)$/ && !pyite.lab.reading",
+          "group": "2panels@1"
+        },
+        {
+          "command": "pyite.ipam",
+          "when": "activeWebviewPanelId =~ /^pyite\\.(topology|workbook)$/ && !pyite.lab.reading",
+          "group": "2panels@2"
+        },
+        {
+          "command": "pyite.nodeWindow",
+          "when": "activeWebviewPanelId =~ /^pyite\\.(topology|workbook)$/ && !pyite.lab.reading",
+          "group": "2panels@3"
+        },
+        {
+          "command": "pyite.help",
+          "when": "activeWebviewPanelId =~ /^pyite\\.(topology|workbook|viewer)$/",
+          "group": "3help@1"
+        },
+        {
+          "command": "pyite.workbookPopOut",
+          "when": "activeWebviewPanelId == pyite.workbook && pyite.workbook.where != window",
+          "group": "navigation@7"
+        },
+        {
+          "command": "pyite.workbookBeside",
+          "when": "activeWebviewPanelId == pyite.workbook && pyite.workbook.where != beside",
+          "group": "navigation@8"
+        },
+        {
+          "command": "pyite.startSolved",
+          "when": "activeWebviewPanelId =~ /^pyite\\.(topology|workbook|viewer)$/ && !pyite.lab.running && pyite.lab.solution",
+          "group": "1run@1"
+        },
+        {
+          "command": "pyite.solve",
+          "when": "activeWebviewPanelId =~ /^pyite\\.(topology|workbook|viewer)$/ && pyite.lab.running && pyite.lab.solution",
+          "group": "1run@2"
+        },
+        {
+          "command": "pyite.reset",
+          "when": "activeWebviewPanelId =~ /^pyite\\.(topology|workbook|viewer)$/ && pyite.lab.running",
+          "group": "1run@3"
+        },
+        {
+          "command": "pyite.stop",
+          "when": "activeWebviewPanelId =~ /^pyite\\.(topology|workbook|viewer)$/ && pyite.lab.running",
+          "group": "1run@4"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "PYITE",
+      "properties": {
+        "pyite.servers": {
+          "type": "array",
+          "default": [],
+          "description": "PYITE servers: {name, sshHost, sshConfig, uiPort, url}. Filled in by Discover and Add a server.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "A name for the list."
+              },
+              "sshHost": {
+                "type": "string",
+                "description": "SSH host (a Host from ~/.ssh/config, or user@host)."
+              },
+              "sshConfig": {
+                "type": "string",
+                "description": "An SSH config file to use for this host (Lima's ssh.config)."
+              },
+              "uiPort": {
+                "type": "number",
+                "default": 8080,
+                "description": "The port the PYITE UI listens on, on that host."
+              },
+              "url": {
+                "type": "string",
+                "description": "A URL that reaches the UI from this computer directly (no port forward), such as http://127.0.0.1:8080."
+              }
+            }
+          }
+        },
+        "pyite.workbook.location": {
+          "type": "string",
+          "enum": [
+            "window",
+            "beside"
+          ],
+          "default": "window",
+          "enumDescriptions": [
+            "The workbook in its own VS Code window (a second monitor).",
+            "The workbook in an editor group beside the viewer."
+          ],
+          "description": "Where the workbook opens."
+        },
+        "pyite.remoteFolder": {
+          "type": "string",
+          "default": "/pyite/labs",
+          "description": "The folder Open the lab files over Remote-SSH opens on the server."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "watch": "tsc -w -p .",
+    "package": "vsce package --no-dependencies -o pyite.vsix",
+    "test": "node --test test/"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "1.90.0",
+    "@vscode/vsce": "^3.0.0",
+    "typescript": "^5.6.0"
+  }
+}

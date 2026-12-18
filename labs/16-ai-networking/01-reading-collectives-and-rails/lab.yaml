@@ -1,0 +1,12 @@
+type: reading
+title: "Collectives, rails, and non-blocking fabrics"
+level: intermediate
+duration: 20
+tags: [ai, gpu, all-reduce, all-to-all, rail-optimized, non-blocking, clos, ebgp, scale-up, scale-out]
+summary: How distributed training collectives move data across GPUs, why rail-optimized Clos fabrics keep most traffic one hop apart, and how non-blocking capacity and eBGP ASN design prevent stragglers.
+objectives:
+  - Trace a ring all-reduce through its scatter-reduce and all-gather phases and calculate its data volume
+  - Contrast scale-up, scale-out (back-end), and front-end networks in an AI cluster
+  - Explain how rail-optimized cabling keeps same-rank GPU traffic on a single leaf switch
+  - Calculate oversubscription ratios and explain why AI back-end fabrics are built 1:1 non-blocking
+  - Explain how RFC 7938 eBGP ASN allocation prevents loops while enabling ECMP across spines

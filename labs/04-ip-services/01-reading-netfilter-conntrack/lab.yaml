@@ -1,0 +1,12 @@
+type: reading
+title: "Inside a Linux router: hooks, NAT and connection tracking"
+level: foundation
+duration: 20
+tags: [netfilter, nftables, conntrack, nat, stateful-filtering, tcp]
+summary: How a Linux router hands each packet to rules at five points on its path, how connection tracking remembers every conversation, and how NAT and stateful filters are both built on that memory.
+objectives:
+  - Name the five netfilter hooks and say which kind of rule belongs at each
+  - Read a conntrack row's original and reply tuples, state and timer
+  - Explain the four packet states (new, established, related, invalid) and give an example of each
+  - Explain why NAT rules run only for a connection's first packet, and what that means when you change a rule
+  - Describe what breaks when the table fills, a timer expires or a connection's packets take different paths

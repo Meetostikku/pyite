@@ -1,0 +1,27 @@
+title: "Access control lists"
+duration: 45
+summary: Give one more person access to a folder without adding them to its group, read an access control list and its mask, find out why an entry gives less than it says, and make new files inherit an entry with a default ACL.
+objectives:
+  - Add a named user entry to a file's and a folder's access control list with setfacl, and read it with getfacl
+  - Explain the mask, why chmod on the group changes it, and read the effective rights getfacl prints
+  - Set a default ACL on a folder so that new files get an entry, and say how it combines with the umask
+
+checks:
+  - name: "Task 1: dave can read everything in /srv/finance but change nothing, without being in finance"
+    node: srv1
+    via: sh
+    cmd: 'case " $(id -nG dave) " in *" finance "*) echo "not yet: dave is in finance"; exit 0;; esac; runuser -u dave -- cat /srv/finance/budget.ods >/dev/null 2>&1 && runuser -u dave -- ls /srv/finance >/dev/null 2>&1 && ! runuser -u dave -- sh -c "echo x >> /srv/finance/budget.ods" 2>/dev/null && ! runuser -u dave -- touch /srv/finance/.dave-test 2>/dev/null && echo correct || { rm -f /srv/finance/.dave-test; echo "not yet"; }'
+    contains: correct
+    hint: "getfacl /srv/finance /srv/finance/budget.ods shows who may do what. setfacl -m u:dave:... adds an entry; -R does a whole tree."
+  - name: "Task 2: bob can change /srv/reports/forecast.ods"
+    node: srv1
+    via: sh
+    cmd: 'runuser -u bob -- test -w /srv/reports/forecast.ods && echo correct || echo "not yet: $(getfacl -p /srv/reports/forecast.ods 2>/dev/null | grep -E "^(user:bob|mask)" | tr "\n" " ")"'
+    contains: correct
+    hint: "getfacl /srv/reports/forecast.ods: read the comment after bob's entry. What limits it?"
+  - name: "Task 3: new files in /srv/finance give dave read access by themselves"
+    node: srv1
+    via: sh
+    cmd: 'getfacl -p /srv/finance 2>/dev/null | grep -qx "default:user:dave:r-x" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "getfacl /srv/finance lists the default: entries, if any, after the folder's own. setfacl -d sets them."

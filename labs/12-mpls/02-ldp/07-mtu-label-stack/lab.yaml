@@ -1,0 +1,22 @@
+title: "MTU and the MPLS label stack"
+duration: 15
+summary: Hit the 4-byte-per-label MTU ceiling with Don't Fragment pings across an MPLS LSP on 1500-byte core links, then raise core link MTUs to restore full 1500-byte IPv4 forwarding.
+objectives:
+  - Calculate exact MPLS header overhead (4 bytes per label) against a 1500-byte Ethernet MTU
+  - Reproduce a Don't Fragment MTU failure across a single-label MPLS LSP
+  - Raise core link MTUs across pe1, p1, p2, and pe2 so 1500-byte IPv4 packets cross with DF set
+
+checks:
+  - name: "Task 1: p1 core transit interface eth2 has MTU raised to 1520"
+    node: p1
+    via: sh
+    cmd: cat /sys/class/net/eth2/mtu
+    regex: "^1520$"
+    hint: Run `ip link set dev eth1 mtu 1520` and `ip link set dev eth2 mtu 1520` in p1's shell.
+
+  - name: "Task 1: pe1 reaches pe2 loopback with a full 1500-byte IPv4 packet (DF set)"
+    node: pe1
+    via: sh
+    cmd: ping -c2 -W1 -I 10.255.0.1 -M do -s 1472 10.255.0.4
+    contains: " 0% packet loss"
+    hint: Raise MTU to 1520 on all core interfaces (pe1:eth1, p1:eth1/eth2, p2:eth1/eth2, pe2:eth1) and re-test `ping -I 10.255.0.1 -M do -s 1472 10.255.0.4`.

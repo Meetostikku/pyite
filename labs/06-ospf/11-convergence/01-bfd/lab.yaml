@@ -1,0 +1,101 @@
+title: "Fast failure detection with BFD"
+aliases: [ospf-convergence-01-bfd]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Enable BFD for OSPF on the primary north path across SR Linux and FRR, compare negotiated software timers, and measure fast failover during a link failure drill.
+objectives:
+  - Explain why BFD separates fast liveness detection from the OSPF control plane
+  - Enable BFD for OSPF across SR Linux and FRR and verify session timers
+
+checks:
+  - name: "Task 1: BFD sessions on r2 are Up toward both r1 (10.0.1.0) and r4 (10.0.3.1)"
+    node: r2
+    cmd: show bfd peers json
+    jq: '[.[] | select(.status=="up") | .peer] | sort | join(",")'
+    equals: "10.0.1.0,10.0.3.1"
+    hint: Check `show bfd peers` on r2 and verify BFD is enabled on r1 ethernet-1/2.0, r2 eth1/eth2, and r4 eth1.
+  - name: "Task 1: r1 enables OSPF BFD on ethernet-1/2.0"
+    node: r1
+    cmd: info from state network-instance default protocols ospf instance main area 0.0.0.0 interface ethernet-1/2.0 failure-detection | as json
+    jq: '.["enable-bfd"]'
+    equals: "true"
+    hint: Check `info from state network-instance default protocols ospf instance main area 0.0.0.0 interface ethernet-1/2.0 failure-detection` on r1.
+
+views:
+  - runs:
+      workload: convergence
+      protocol: ospf
+      note: "For the Explore part, after Task 1: each run sets BFD and the Hello and dead intervals on r1–r2 from these settings, then breaks r1–r2 while h1 pings h2. Reset puts back Task 1's design."
+      measured_on: "h1's probe to h2 (100 pings a second), the recorder's captures on every link, and r2's and r4's FRR logs, SPF counters and routes"
+      probe: {node: h1, dst: 192.168.2.10}
+      seconds: 50
+      settle: 6
+      levers:
+        - id: fault
+          kind: fault
+          label: Failure
+          default: silent
+          tip: "What breaks a second into the run. A silent failure keeps both interfaces up, as a failed switch or optical box in the middle would."
+          choices:
+            - {value: silent, label: "r1–r2 goes silent (carrier stays up)", fault: silent, link: "r2:eth1"}
+            - {value: cut, label: "Pull the r1–r2 cable", fault: cut, link: "r2:eth1"}
+        - id: bfd
+          label: BFD on r1–r2–r4
+          role: bfd
+          default: "on"
+          tip: "Task 1: OSPF registers its neighbours with BFD on r1 ethernet-1/2.0, r2 eth1 and eth2, and r4 eth1"
+          choices:
+            - value: "on"
+              label: "On"
+              cmd:
+                r1:
+                  - "enter candidate"
+                  - "set / bfd subinterface ethernet-1/2.0 admin-state enable"
+                  - "set / bfd subinterface ethernet-1/2.0 desired-minimum-transmit-interval 300000"
+                  - "set / bfd subinterface ethernet-1/2.0 required-minimum-receive 300000"
+                  - "set / bfd subinterface ethernet-1/2.0 detection-multiplier 3"
+                  - "set / network-instance default protocols ospf instance main area 0.0.0.0 interface ethernet-1/2.0 failure-detection enable-bfd true"
+                  - "commit now"
+                r2: ["configure terminal", "interface eth1", " ip ospf bfd", "exit", "interface eth2", " ip ospf bfd", "end"]
+                r4: ["configure terminal", "interface eth1", " ip ospf bfd", "end"]
+            - value: "off"
+              label: "Off"
+              cmd:
+                r1:
+                  - "enter candidate"
+                  - "set / network-instance default protocols ospf instance main area 0.0.0.0 interface ethernet-1/2.0 failure-detection enable-bfd false"
+                  - "commit now"
+                r2: ["configure terminal", "interface eth1", " no ip ospf bfd", "exit", "interface eth2", " no ip ospf bfd", "end"]
+                r4: ["configure terminal", "interface eth1", " no ip ospf bfd", "end"]
+        - id: hello
+          label: Hello / dead on r1–r2
+          role: hello
+          default: "10"
+          tip: "OSPF's own timers on both ends of r1–r2 (they must match). The dead interval is four Hellos."
+          choices:
+            - value: "10"
+              label: "10 s / 40 s"
+              cmd:
+                r1:
+                  - "enter candidate"
+                  - "delete / network-instance default protocols ospf instance main area 0.0.0.0 interface ethernet-1/2.0 hello-interval"
+                  - "delete / network-instance default protocols ospf instance main area 0.0.0.0 interface ethernet-1/2.0 dead-interval"
+                  - "commit now"
+                r2: ["configure terminal", "interface eth1", " no ip ospf hello-interval", " no ip ospf dead-interval", "end"]
+            - value: "3"
+              label: "3 s / 12 s"
+              cmd:
+                r1:
+                  - "enter candidate"
+                  - "set / network-instance default protocols ospf instance main area 0.0.0.0 interface ethernet-1/2.0 hello-interval 3"
+                  - "set / network-instance default protocols ospf instance main area 0.0.0.0 interface ethernet-1/2.0 dead-interval 12"
+                  - "commit now"
+                r2: ["configure terminal", "interface eth1", " ip ospf hello-interval 3", " ip ospf dead-interval 12", "end"]
+            - value: "1"
+              label: "1 s / 4 s"
+              cmd:
+                r1:
+                  - "enter candidate"
+                  - "set / network-instance default protocols ospf instance main area 0.0.0.0 interface ethernet-1/2.0 hello-interval 1"
+                  - "set / network-instance default protocols ospf instance main area 0.0.0.0 interface ethernet-1/2.0 dead-interval 4"
+                  - "commit now"
+                r2: ["configure terminal", "interface eth1", " ip ospf hello-interval 1", " ip ospf dead-interval 4", "end"]

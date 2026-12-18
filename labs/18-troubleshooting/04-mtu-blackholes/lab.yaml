@@ -1,0 +1,141 @@
+title: MTU black holes
+level: advanced
+duration: 60
+tags: [troubleshooting, mtu, pmtud, frr]
+summary: Diagnose and fix three MTU black holes across a constrained WAN link, where an IPv4 upload, an IPv6 upload and a download over a GRE overlay all stall.
+objectives:
+  - Recognise the signature of an MTU black hole where small packets and TCP handshakes succeed while bulk transfers stall
+  - Measure the true Path MTU along a path with Don't Fragment pings and packet captures
+  - Follow IPv4 and IPv6 Path MTU Discovery hop by hop and find where it stops working
+  - Calculate overlay encapsulation overhead and choose a fix that still works when Path MTU Discovery can't
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Branch LAN (IPv4)
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: client, iface: eth1}
+  - prefix: 2001:db8:1::/64
+    use: lan
+    description: Branch LAN (IPv6)
+    hosts:
+      - {ip: "2001:db8:1::1", node: r1, iface: eth1}
+      - {ip: "2001:db8:1::10", node: client, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Dual-stack web LAN (IPv4)
+    hosts:
+      - {ip: 192.168.2.1, node: r3, iface: eth2}
+      - {ip: 192.168.2.10, node: web, iface: eth1}
+  - prefix: 2001:db8:2::/64
+    use: lan
+    description: Dual-stack web LAN (IPv6)
+    hosts:
+      - {ip: "2001:db8:2::1", node: r3, iface: eth2}
+      - {ip: "2001:db8:2::10", node: web, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: Legacy file server LAN (reached over gre1)
+    hosts:
+      - {ip: 192.168.3.1, node: r3, iface: eth3}
+      - {ip: 192.168.3.10, node: files, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 (IPv4, MTU 1500)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 2001:db8:0:1::/127
+    use: p2p
+    description: r1 ↔ r2 (IPv6, MTU 1500)
+    hosts:
+      - {ip: "2001:db8:0:1::0", node: r1, iface: eth2}
+      - {ip: "2001:db8:0:1::1", node: r2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r2 ↔ r3 (IPv4, WAN MTU 1400)
+    hosts:
+      - {ip: 10.0.2.0, node: r2, iface: eth2}
+      - {ip: 10.0.2.1, node: r3, iface: eth1}
+  - prefix: 2001:db8:0:2::/127
+    use: p2p
+    description: r2 ↔ r3 (IPv6, WAN MTU 1400)
+    hosts:
+      - {ip: "2001:db8:0:2::0", node: r2, iface: eth2}
+      - {ip: "2001:db8:0:2::1", node: r3, iface: eth1}
+  - prefix: 10.0.10.0/31
+    use: p2p
+    description: gre1 overlay tunnel r1 ↔ r3
+    hosts:
+      - {ip: 10.0.10.0, node: r1, iface: gre1}
+      - {ip: 10.0.10.1, node: r3, iface: gre1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback
+    hosts: [{ip: 10.255.0.1, node: r1, iface: lo}]
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback
+    hosts: [{ip: 10.255.0.2, node: r2, iface: lo}]
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 loopback
+    hosts: [{ip: 10.255.0.3, node: r3, iface: lo}]
+
+checks:
+  - name: "Ticket 1: IPv4 bulk transfer from client to web completes over the 1400-byte WAN"
+    node: client
+    via: sh
+    cmd: 'ip route flush cache && timeout 8 iperf3 -c 192.168.2.10 -t 3 -b 5M -J | jq ".end.sum_received.bytes > 100000"'
+    contains: "true"
+    hint: "Send a 1450-byte DF ping from client to 192.168.2.10 and capture ICMP on r2 eth1 and r1 eth1. Does the error reach client?"
+  - name: "Ticket 2: IPv6 bulk transfer from client to web completes over the 1400-byte WAN"
+    node: client
+    via: sh
+    cmd: 'ip -6 route flush cache && timeout 8 iperf3 -6 -c 2001:db8:2::10 -t 3 -b 5M -J | jq ".end.sum_received.bytes > 100000"'
+    contains: "true"
+    hint: "Send a 1420-byte IPv6 ping from client to 2001:db8:2::10 and capture ICMPv6 on r2 eth1. Is Packet Too Big leaving r2?"
+  - name: "Ticket 3: IPv4 bulk download from files to client completes over gre1"
+    node: client
+    via: sh
+    cmd: 'ip route flush cache && timeout 8 iperf3 -c 192.168.3.10 -R -t 3 -b 5M -J | jq ".end.sum_received.bytes > 100000"'
+    contains: "true"
+    hint: "Calculate the inner MTU of gre1 over the 1400-byte WAN, and check what MSS is negotiated in the TCP SYN/SYN-ACK across r3."
+  - name: "Baseline: WAN link r2–r3 still has MTU 1400"
+    node: r2
+    via: sh
+    cmd: 'ip -j link show dev eth2'
+    jq: '.[0].mtu == 1400'
+    equals: "true"
+    hint: "Do not raise the carrier WAN link MTU on r2–r3; it is fixed at 1400 bytes."
+  - name: "Baseline: files keeps its locked-down firewall"
+    node: files
+    via: sh
+    cmd: 'nft list ruleset'
+    contains: "frag-needed"
+    hint: "Do not modify the firewall on files; solve Ticket 3 in the network."
+  - name: "Baseline: small pings work across all three paths"
+    node: client
+    via: sh
+    cmd: 'ping -c2 -W1 192.168.2.10 >/dev/null && ping -6 -c2 -W1 2001:db8:2::10 >/dev/null && ping -c2 -W1 192.168.3.10 >/dev/null && echo ok'
+    contains: "ok"
+    hint: "Basic L3 reachability must stay up on all three paths."
+
+tests:
+  - name: "Ticket 1: IPv4 transfer client → web (3 s)"
+    node: client
+    cmd: 'ip route flush cache && ping -c2 -W1 192.168.2.10 && timeout 8 iperf3 -c 192.168.2.10 -t 3 -b 5M | grep -E "sender|receiver" || echo "transfer stalled"'
+    description: "Small ping succeeds, then test a 5 Mbit/s IPv4 TCP transfer to web."
+  - name: "Ticket 1: DF ping probe (1450 B) client → web"
+    node: client
+    cmd: 'ip route flush cache && ping -M do -s 1450 -c3 -W1 192.168.2.10'
+    description: "Send 1478-byte IPv4 packets with Don't Fragment set to test Path MTU Discovery."
+  - name: "Ticket 2: IPv6 transfer client → web (3 s)"
+    node: client
+    cmd: 'ip -6 route flush cache && ping -6 -c2 -W1 2001:db8:2::10 && timeout 8 iperf3 -6 -c 2001:db8:2::10 -t 3 -b 5M | grep -E "sender|receiver" || echo "transfer stalled"'
+    description: "Small IPv6 ping succeeds, then test a 5 Mbit/s IPv6 TCP transfer to web."
+  - name: "Ticket 3: Download from files → client over gre1 (3 s)"
+    node: client
+    cmd: 'ip route flush cache && ping -c2 -W1 192.168.3.10 && timeout 8 iperf3 -c 192.168.3.10 -R -t 3 -b 5M | grep -E "sender|receiver" || echo "transfer stalled"'
+    description: "Small ping succeeds, then test a 5 Mbit/s TCP download from files over the GRE tunnel."

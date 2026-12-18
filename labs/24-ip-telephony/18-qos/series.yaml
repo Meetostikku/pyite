@@ -1,0 +1,54 @@
+title: "Voice QoS on the routers"
+level: advanced
+tags: [voip, qos, diffserv, dscp, ef, cs5, trust-boundary, nftables, tos_audio, shaping, htb, strict-priority, policing, tc, iperf3, asterisk, pjsua, frr]
+summary: A branch phone calls its head office PBX across a slow WAN. Mark voice EF and signalling CS5, decide at the branch router which marks to trust, then fill the WAN with an upload and give the marked voice a priority lane so the call stays clean.
+
+ipam:
+  - prefix: 10.0.1.0/24
+    use: lan
+    description: branch voice LAN (alice)
+    hosts:
+      - {ip: 10.0.1.1, node: r1, iface: eth1}
+      - {ip: 10.0.1.11, node: alice, iface: eth1}
+  - prefix: 10.0.3.0/24
+    use: lan
+    description: branch data LAN (pc)
+    hosts:
+      - {ip: 10.0.3.1, node: r1, iface: eth3}
+      - {ip: 10.0.3.10, node: pc, iface: eth1}
+  - prefix: 10.0.0.0/31
+    use: p2p
+    description: r1 ↔ r2, the WAN line
+    hosts:
+      - {ip: 10.0.0.0, node: r1, iface: eth2}
+      - {ip: 10.0.0.1, node: r2, iface: eth1}
+  - prefix: 10.0.10.0/24
+    use: lan
+    description: head office servers (the PBX)
+    hosts:
+      - {ip: 10.0.10.1, node: r2, iface: eth2}
+      - {ip: 10.0.10.10, node: pbx, iface: eth1}
+  - prefix: 10.0.20.0/24
+    use: lan
+    description: head office data (srv, the iperf3 server)
+    hosts:
+      - {ip: 10.0.20.1, node: r2, iface: eth3}
+      - {ip: 10.0.20.10, node: srv, iface: eth1}
+
+tests:
+  - name: "Is alice registered?"
+    node: pbx
+    cmd: asterisk -rx "pjsip show contacts"
+    description: "The PBX's registered phones; alice's Contact is 10.0.1.11."
+  - name: "alice calls the echo test for 15 seconds"
+    node: alice
+    cmd: phone quality 15 600
+    description: "A 15-second call to the PBX's echo test (600), then pjsua's receive and transmit statistics."
+  - name: "The DS bytes of a call on the WAN"
+    node: alice
+    cmd: "phone call 600 >/dev/null; sleep 5; phone hangup >/dev/null; echo 'call done: read the tos of each packet in the r1-r2 capture'"
+    description: "A 5-second call to the echo test. Capture on r1–r2 with the Voice preset first; tcpdump -v prints each packet's DS byte as tos."
+  - name: "r1's WAN queue (tc -s class)"
+    node: r1
+    cmd: tc -s class show dev eth2
+    description: "Packets and drops per class of r1's queue towards r2."

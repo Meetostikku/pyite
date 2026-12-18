@@ -1,0 +1,85 @@
+#!/bin/bash
+# pyite-disks: disks for the storage labs (labs/29-linux-storage), made from image files.
+#
+#   pyite-disks attach NAME SIZE   make /var/lib/pyite-disks/<container>/NAME.img (sparse), attach it as a loop
+#                                  device and give it the name /dev/NAME inside this container (sdb, sdc ...)
+#   pyite-disks lock               remove this container's copies of every other disk node: the VM's own disks,
+#                                  every loop device node and /dev/loop-control, other labs' volumes
+#   pyite-disks sync               make /dev/NAME1, NAME2 ... match the partitions the kernel sees on each disk
+#   pyite-disks watch              sync five times a second (pyite-disks.service runs this)
+#   pyite-disks list               NAME, loop device and backing file of each disk
+#
+# Why: a lab container is privileged and shares the VM's kernel. Loop devices, device-mapper and swap belong to
+# the VM, and the container's /dev is a copy made when it started, holding the VM's own disks. So each disk lives
+# in a folder named after the container (labctl releases what is attached to it when the lab stops, Gitea #846),
+# the VM's disks are taken out of this /dev (only this container's copy: /dev is the container's own tmpfs), and
+# with no udev in a container, partition nodes are made here from what /sys says.
+set -euo pipefail
+DIR=/var/lib/pyite-disks
+MAP=/run/pyite-disks/map
+me="${CLAB_LABEL_CLAB_NODE_LONGNAME:-}"
+if [[ -z "$me" ]]; then   # set by containerlab for every node; also read it from process 1 when called from a shell
+  me="$(tr '\0' '\n' < /proc/1/environ | sed -n 's/^CLAB_LABEL_CLAB_NODE_LONGNAME=//p')"
+fi
+
+die() { echo "pyite-disks: $*" >&2; exit 1; }
+
+node_for() {   # node_for PATH MAJ:MIN: make a block node PATH with that number, replacing one with another number
+  local path=$1 num=$2 cur
+  if [[ -b $path ]]; then
+    cur="$(stat -c '%t:%T' "$path")"
+    [[ "$((16#${cur%:*})):$((16#${cur#*:}))" == "$num" ]] && return 0
+    rm -f "$path"
+  fi
+  mknod -m 660 "$path" b "${num%:*}" "${num#*:}"
+  chgrp disk "$path"
+}
+
+sync_disks() {
+  [[ -f $MAP ]] || return 0
+  local name loop p n num
+  while read -r name loop; do
+    [[ -d /sys/block/$loop ]] || continue
+    node_for "/dev/$name" "$(cat "/sys/block/$loop/dev")"
+    for p in /sys/block/"$loop"/"$loop"p*; do
+      [[ -e $p ]] || continue
+      n="${p##*p}"; num="$(cat "$p/dev")"
+      node_for "/dev/$name$n" "$num"
+    done
+    for p in /dev/"$name"[0-9]*; do   # partitions that are gone
+      [[ -b $p ]] || continue
+      n="${p#/dev/"$name"}"
+      [[ -e /sys/block/$loop/${loop}p$n ]] || rm -f "$p"
+    done
+  done < "$MAP"
+}
+
+case "${1:-}" in
+  attach)
+    name="${2:?usage: pyite-disks attach NAME SIZE}"; size="${3:?usage: pyite-disks attach NAME SIZE}"
+    [[ -n "$me" ]] || die "no container name (CLAB_LABEL_CLAB_NODE_LONGNAME): run inside a lab node"
+    [[ "$name" =~ ^[a-z]+$ ]] || die "a disk name is letters only, such as sdb"
+    mkdir -p "$DIR/$me" "${MAP%/*}"
+    img="$DIR/$me/$name.img"
+    [[ -e $img ]] && die "$img exists"
+    truncate -s "$size" "$img"
+    loop="$(losetup -f --show -P "$img")"
+    echo "$name ${loop#/dev/}" >> "$MAP"
+    sync_disks
+    ;;
+  lock)
+    # every block node but this lab's /dev/NAME and /dev/NAMEn: the loop devices go too, this lab's included,
+    # so LVM sees each disk once, as /dev/sdb, and nobody can attach a new one (loop-control goes)
+    for d in /dev/vd* /dev/sd* /dev/xvd* /dev/nvme* /dev/hd* /dev/mmcblk* /dev/loop* /dev/dm-* /dev/md* /dev/nbd* /dev/zram*; do
+      [[ -e $d ]] || continue
+      b="${d#/dev/}"
+      [[ $b =~ ^([a-z]+)[0-9]*$ ]] && grep -qs "^${BASH_REMATCH[1]} " "$MAP" && continue
+      rm -f "$d"
+    done
+    find /dev/mapper -mindepth 1 ! -name control -delete 2>/dev/null || true
+    ;;
+  sync) sync_disks ;;
+  watch) while :; do sync_disks; sleep 0.2; done ;;
+  list) [[ -f $MAP ]] && while read -r name loop; do echo "$name $loop $(cat /sys/block/$loop/loop/backing_file)"; done < "$MAP" ;;
+  *) sed -n '2,10p' "$0"; exit 2 ;;
+esac

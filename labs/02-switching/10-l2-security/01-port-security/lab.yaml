@@ -1,0 +1,14 @@
+title: "MAC flooding and port security"
+duration: 25
+summary: Fill a switch's MAC table from the visitor's desk until it floods the office PC's traffic to you, then lock the port to the one address that belongs there.
+objectives:
+  - Explain how a full MAC table turns a switch into a hub for unknown addresses
+  - Run a small MAC flooding attack and see another host's traffic arrive at the attacker
+  - Lock a port to one static MAC address (port security) and show the flood no longer fills the table
+checks:
+  - name: "Task 1: sw1 eth3 is locked to rogue's own MAC address and has learned nothing else"
+    node: sw1
+    via: sh
+    cmd: "bridge -d -j link show dev eth3 | jq -e '.[0].locked == true and .[0].learning == false' >/dev/null && bridge fdb show dev eth3 | grep -q '02:00:00:00:00:66 .*static' && [ \"$(bridge fdb show dev eth3 | grep -v permanent | grep -vc static)\" = 0 ] && echo locked"
+    contains: locked
+    hint: Run bridge -d link show dev eth3 and bridge fdb show dev eth3 on sw1. Is the port locked, and is anything other than the static entry left?

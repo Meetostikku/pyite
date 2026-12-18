@@ -1,0 +1,22 @@
+title: "Fixing suboptimal exits with L2→L1 route leaking (RFC 5302)"
+aliases: [isis-levels-02-route-leaking]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Leak specific L2 prefixes into Level 1 with their true L2 metrics and verify the RFC 5302 up/down bit prevents inter-level loops.
+objectives:
+  - Configure L2-to-L1 route leaking on SR Linux while preserving automatic L1-to-L2 propagation
+  - Verify the RFC 5302 up/down bit prevents leaked prefixes from looping back into Level 2 and restores optimal symmetric forwarding
+
+checks:
+  - name: "Task 1: r2 and r3 leak 192.168.2.0/24 into Level 1 with the up/down bit set"
+    node: r1
+    cmd: info from state network-instance default protocols isis instance core level 1 link-state-database | as json
+    jq: '[.lsp[] | select(.["lsp-id"]=="0000.0000.0002.00-00" or .["lsp-id"]=="0000.0000.0003.00-00") | .tlvs.tlv[]? | select(.type=="extended-ipv4-reachability") | .["extended-ipv4-reachability"].prefixes.prefix[]? | select(.prefix=="192.168.2.0/24" and .["up-down"]==true)] | length'
+    equals: 2
+    hint: Check `info from state network-instance default protocols isis instance core level 1 link-state-database` on r1 for 192.168.2.0/24 with up-down true.
+
+  - name: "Task 1: r1 routes 192.168.2.0/24 optimally via r3 (10.0.2.1)"
+    node: r1
+    cmd: show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24
+    contains: "10.0.2.1"
+    not_contains: "10.0.1.1"
+    hint: Check `show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24` on r1; once leaked from L2 into L1, r3's cumulative cost (40) beats r2's (120).

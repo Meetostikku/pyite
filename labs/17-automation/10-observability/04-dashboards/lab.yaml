@@ -1,0 +1,24 @@
+title: "Dashboards as code"
+duration: 40
+summary: "Build a Grafana dashboard with a router variable, a per-interface traffic panel in bits per second and a BGP stat panel through Grafana's HTTP API, run its panel query the way Grafana does, then keep it as provisioned JSON that Grafana loads at start-up."
+objectives:
+  - Describe a Grafana dashboard's JSON model (panels, targets, units and template variables)
+  - Create a dashboard with a router variable through Grafana's HTTP API
+  - Run a panel's query through Grafana's data source proxy and read the result
+  - Provision the dashboard from a file, so it lives in version control rather than in Grafana's database
+
+checks:
+  - name: "Task 1: dashboard routers has a router variable and a panel in bits per second"
+    node: monitor
+    via: sh
+    cmd: gapi /api/dashboards/uid/routers
+    jq: '.dashboard.templating.list[0].name == "router" and any(.dashboard.panels[]; .fieldConfig.defaults.unit == "bps")'
+    equals: "true"
+    hint: "Does gapi /api/dashboards/uid/routers return the dashboard? Check the POST answer: it says status success, or why not."
+  - name: "Task 2: dashboard routers is provisioned from a file"
+    node: monitor
+    via: sh
+    cmd: gapi /api/dashboards/uid/routers
+    jq: '.meta.provisioned'
+    equals: "true"
+    hint: "Is /var/lib/grafana/dashboards/routers.json there, does /etc/grafana/provisioning/dashboards/pyite.yaml point at that folder, and did you reload provisioning? tail /var/log/grafana/grafana.log."

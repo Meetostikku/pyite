@@ -1,0 +1,27 @@
+title: "MP-BGP over IPv6 and binding BGP to an SRv6 locator"
+aliases: [srv6-03-l3vpn-01-mpbgp-locator]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Establish an IPv6 MP-BGP VPNv4 and VPNv6 session between pe1 and pe2 across BGP-free p1 and bind BGP to Zebra's SRv6 locator MAIN.
+objectives:
+  - Explain how SRv6 L3VPN collapses MPLS transport and VPN labels into a single 128-bit IPv6 address
+  - Establish an IPv6 iBGP session carrying both VPNv4 and VPNv6 address families and bind BGP to an SRv6 locator
+
+checks:
+  - name: "Baseline: p1 remains BGP-free and IPv4-free with zero customer routes"
+    node: p1
+    cmd: show ip route
+    not_contains: "192.168."
+    hint: p1 only runs IPv6 IS-IS and SRv6; it has no BGP, no MPLS, and no customer routes.
+
+  - name: "Task 1: pe1 has Established MP-BGP VPNv4 and VPNv6 sessions to pe2 (2001:db8:ffff::3)"
+    node: pe1
+    cmd: show bgp ipv4 vpn summary json
+    jq: '.peers["2001:db8:ffff::3"].state // ""'
+    equals: "Established"
+    hint: Check `show bgp ipv4 vpn summary` and `show bgp ipv6 vpn summary` on pe1 and pe2.
+
+  - name: "Task 1: pe1 binds BGP SRv6 to locator MAIN"
+    node: pe1
+    cmd: show bgp segment-routing srv6
+    contains: "MAIN"
+    hint: Configure `segment-routing srv6` and `locator MAIN` under `router bgp 65000` on both pe1 and pe2.

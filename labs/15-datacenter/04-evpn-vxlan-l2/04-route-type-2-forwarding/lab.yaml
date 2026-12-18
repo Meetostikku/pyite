@@ -1,0 +1,33 @@
+title: Route Type 2 (MAC/IP) and VXLAN forwarding
+aliases: [dc-evpn-vxlan-l2-04-route-type-2-forwarding]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Bring up BGP EVPN on leaf2, observe Route Type 2 MAC advertisements, and verify VXLAN-encapsulated Layer 2 forwarding between h1 and h2.
+objectives:
+  - Trace how EVPN Route Type 2 replaces data-plane flood-and-learn for remote MAC addresses
+  - Enable bgp-evpn on leaf2 and verify VXLAN flood lists, EVPN-learned MAC tables, and end-to-end reachability between h1 and h2
+
+checks:
+  - name: "Task 1: leaf1 learns leaf2 (10.255.0.12) in tenant-a's VXLAN flood list via Route Type 3"
+    node: leaf1
+    cmd: show tunnel-interface vxlan1 vxlan-interface bridge-table multicast-destinations destination
+    contains: "10.255.0.12"
+    hint: Check `show tunnel-interface vxlan1 vxlan-interface bridge-table multicast-destinations destination` on leaf1 and verify bgp-evpn / bgp-vpn route-target matches on leaf2.
+
+  - name: "Task 1: h1 reaches h2 across the stretched Layer 2 VXLAN segment (192.168.10.0/24)"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.10.20
+    contains: " 0% packet loss"
+    hint: Verify both leaves have ethernet-1/3.0 and vxlan1.10 in mac-vrf tenant-a and matching route targets target:65500:10010.
+
+  - name: "Task 1: leaf1 learns h2's MAC address remotely via EVPN Route Type 2"
+    node: leaf1
+    cmd: show network-instance tenant-a bridge-table mac-table all
+    contains: "evpn"
+    hint: Send a ping from h1 to h2, then inspect `show network-instance tenant-a bridge-table mac-table all` on leaf1 for an evpn-learned MAC entry.
+
+  - name: "Task 1: leaf2 learns h1's MAC address remotely via EVPN Route Type 2"
+    node: leaf2
+    cmd: show network-instance tenant-a bridge-table mac-table all
+    contains: "evpn"
+    hint: Send a ping from h1 to h2, then inspect `show network-instance tenant-a bridge-table mac-table all` on leaf2 for an evpn-learned MAC entry.

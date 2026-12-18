@@ -1,0 +1,36 @@
+title: "H.Encaps and End.DT6: carrying unrouted IPv6 subnets"
+aliases: [srv6-02-host-steering-02-h-encaps-dt6]   # ids before ADR-0013; saved progress and links still work
+duration: 20
+summary: Connect unrouted IPv6 application subnets behind h1 and h2 across the SRv6 core using H.Encaps and End.DT6 decapsulation SIDs.
+objectives:
+  - Explain why H.Insert fails for unrouted overlay subnets and how H.Encaps with End.DT6 solves it
+  - Program End.DT6 decapsulation SIDs and H.Encaps policies on Linux hosts and verify IPv6-in-IPv6 encapsulation
+
+checks:
+  - name: "Task 1: h1 installs End.DT6 SID fc00:0:10::d6 and H.Encaps policy for 2001:db8:20::/64"
+    node: h1
+    via: sh
+    cmd: "nf-srv6 show"
+    regex: "(?s)2001:db8:20::/64.*encap seg6 mode encap.*fc00:0:3::.*fc00:0:20::d6.*fc00:0:10::d6.*action End\\.DT6"
+    hint: Run `nf-srv6 show` on h1 and verify both the H.Encaps route for `2001:db8:20::/64` and local SID `fc00:0:10::d6`.
+
+  - name: "Task 1: h2 installs End.DT6 SID fc00:0:20::d6 and H.Encaps policy for 2001:db8:10::/64"
+    node: h2
+    via: sh
+    cmd: "nf-srv6 show"
+    regex: "(?s)2001:db8:10::/64.*encap seg6 mode encap.*fc00:0:3::.*fc00:0:10::d6.*fc00:0:20::d6.*action End\\.DT6"
+    hint: Run `nf-srv6 show` on h2 and verify both the H.Encaps route for `2001:db8:10::/64` and local SID `fc00:0:20::d6`.
+
+  - name: "Task 1: app1 reaches app2 over IPv6 (2001:db8:20::10) across the unrouted SRv6 core"
+    node: app1
+    via: sh
+    cmd: "ping -6 -c3 -W1 2001:db8:20::10"
+    contains: " 0% packet loss"
+    hint: Check `nf-srv6 show` on h1 and h2 and verify `r1`/`r4` advertise `fc00:0:10::/48` and `fc00:0:20::/48`.
+
+tests:
+  - name: "Steady ping app1 → app2 IPv6 (H.Encaps + End.DT6, 15 s)"
+    node: app1
+    cmd: ping -6 -i0.2 -c75 2001:db8:20::10 | tail -3
+    record: 1m
+    description: Generate IPv6-in-IPv6 SRv6 encapsulated traffic across r1–r3–r4.

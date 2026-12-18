@@ -1,0 +1,3 @@
+set / network-instance default protocols bgp group rr graceful-restart admin-state enable
+set / network-instance default protocols bgp group rr graceful-restart stale-routes-time 180
+set / network-instance default protocols bgp group rr timers minimum-advertisement-interval 1

@@ -1,0 +1,25 @@
+title: "Flex-Algo definitions, participation and per-algorithm SIDs"
+duration: 20
+summary: Define Flexible Algorithm 128 on r1, make every router take part, give each loopback a second prefix SID for algorithm 128, and find that a definition with the same rule as the default gives the same paths.
+objectives:
+  - Explain why one shortest-path computation per network cannot serve two path goals at once
+  - Describe a Flexible Algorithm Definition (algorithm, metric type, calculation type, priority) and how routers elect one
+  - Explain how routers announce that they take part in an algorithm, and why each algorithm needs its own prefix SIDs
+
+checks:
+  - name: "Task 1: r6 runs Flex-Algo 128 with the definition r1 advertises"
+    node: r6
+    cmd: show isis flex-algo 128
+    regex: "Source: 0000\\.0000\\.0001[\\s\\S]*Local state: enabled"
+    hint: Run `show isis flex-algo 128` on r6. Does it show an elected definition, and which router is its source?
+  - name: "Task 1: all six routers announce that they take part in algorithm 128"
+    node: r1
+    cmd: show isis segment-routing node algorithm 128
+    regex: "(?s)(0000\\.0000\\.000[1-6].*?Flex-Algo 128.*?){6}"
+    hint: Run `show isis segment-routing node algorithm 128` on r1 and count the routers that list Flex-Algo 128.
+  - name: "Task 2: r1 has an algorithm 128 label for every other router, and 16105 follows 16005"
+    node: r1
+    cmd: show mpls table json
+    jq: '. as $t | (["16102","16103","16104","16105","16106"] | all(. as $l | $t[$l].installed == true)) and ($t["16105"].nexthops[0].interface == $t["16005"].nexthops[0].interface)'
+    equals: "true"
+    hint: Run `show mpls table` on r1 and look for labels 16102 to 16106.

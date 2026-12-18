@@ -1,0 +1,74 @@
+/* Engine cards (WORKBOOK_ICD §6.1 "Engine cards"): spf.js, bestpath.js. The card frame follows .show
+   and .stagecard in style.css; the SVG stage and its links and nodes are stage.js's. */
+.engcard { border: 1px solid var(--line); border-left: 3px solid var(--flow); border-radius: 6px; padding: 8px 12px; margin: 12px 0; background: var(--bg); }
+.engcard > .t { font-weight: 600; margin-bottom: 6px; }
+.engcard.err { border-left-color: var(--bad); }
+.engcard .stagenote { font-size: calc(12px * var(--ui-scale, 1)); color: var(--muted); margin: 4px 0 6px; }
+.engcard .stagenote b { color: var(--ink); font-weight: 600; }
+.engcard .simcap { min-height: 2.9em; }
+.engcard .simbar .eng-hint { margin-left: auto; font-size: calc(12px * var(--ui-scale, 1)); }
+.engcard .simbar [data-eng="reset"] { margin-left: 8px; }
+
+/* SPF: stage left, tables right; one column when the lesson column is narrow */
+.enggrid { display: grid; grid-template-columns: minmax(300px, 3fr) minmax(220px, 2fr); gap: 10px; align-items: start; }
+@container (max-width: 640px) { .enggrid { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .enggrid { grid-template-columns: 1fr; } }
+.engcard .stagebox { margin: 0; text-align: center; background: var(--graph-bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px; }
+.engcard .stagebox svg.stage { width: 100%; height: auto; max-height: 380px; font-family: inherit; display: block; margin: 0 auto; }
+.engside .simtab { margin-top: 0; margin-bottom: 6px; }
+.engside table.hops { width: 100%; }
+.engside td.eng-mark { color: var(--accent); font-weight: 600; white-space: nowrap; }
+.engside .eng-unseen { font-size: calc(12px * var(--ui-scale, 1)); margin: 2px 0 6px; }
+.eng-key { font-size: calc(11.5px * var(--ui-scale, 1)); color: var(--muted); display: flex; gap: 4px 10px; flex-wrap: wrap; align-items: center; }
+.eng-key .k { display: inline-block; width: 18px; height: 0; border-top: 4px solid var(--ok); vertical-align: middle; margin-right: 3px; }
+.eng-key .k.cand { border-top: 2px dashed var(--accent); }
+.eng-key .k.next { border-top: 3px dashed var(--warn); }
+
+svg.stage .st-link.tree { stroke: var(--ok); stroke-width: 5; }
+svg.stage .st-link.cand { stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 6 4; }
+svg.stage .st-link.next { stroke: var(--warn); stroke-width: 3.5; stroke-dasharray: 7 4; }
+svg.stage .st-link.edited + .st-llabel rect { stroke: var(--warn); stroke-width: 1.5; }
+svg.stage .st-node.in-tree circle, svg.stage .st-node.in-tree rect { stroke: var(--ok); stroke-width: 3; }
+svg.stage .st-node.cand circle, svg.stage .st-node.cand rect { stroke: var(--accent); stroke-dasharray: 4 3; }
+svg.stage .st-node.next circle, svg.stage .st-node.next rect { stroke: var(--warn); stroke-width: 3; stroke-dasharray: 5 3; }
+svg.stage .st-node.just circle, svg.stage .st-node.just rect { animation: engjust 1.2s ease-out; }
+@keyframes engjust { from { stroke-width: 7; } to { stroke-width: 3; } }
+svg.stage .eng-hit line { stroke: transparent; stroke-width: 16; cursor: pointer; pointer-events: stroke; }
+svg.stage .eng-hit line:hover { stroke: color-mix(in srgb, var(--accent) 22%, transparent); }
+svg.stage .st-llabel { cursor: pointer; }
+svg.stage .eng-badge rect { fill: var(--accent); }
+svg.stage .eng-badge.tree rect { fill: var(--ok); }
+svg.stage .eng-badge text { font-size: 10px; font-weight: 700; fill: #fff; text-anchor: middle; }
+
+.engedit { margin: 6px 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.engedit input[type=number] { width: 6.5em; }
+.engedit > div { flex-basis: 100%; font-size: calc(12px * var(--ui-scale, 1)); }
+.engedit .eng-err { color: var(--bad); }
+.engdiff { margin: 6px 0 2px; padding: 6px 8px; border-left: 3px solid var(--warn); background: color-mix(in srgb, var(--warn) 8%, transparent); border-radius: 4px; }
+.engdiff table.hops { margin-top: 4px; }
+
+/* the Open large window (stage.html) */
+.stagewin .engcard.big { margin: 0; }
+.stagewin .engcard.big .stagebox svg.stage { max-height: calc(100vh - 300px); }
+.stagewin .engcard.big .enggrid { grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); }
+.engedit[hidden], .engdiff[hidden] { display: none; }
+/* BGP best path: one row per rule, one column per path */
+.bpcard table.bp { width: 100%; border-collapse: collapse; margin: 4px 0; font-size: calc(13px * var(--ui-scale, 1)); }
+.bpcard table.bp th, .bpcard table.bp td { border-bottom: 1px solid var(--line); padding: 3px 6px; text-align: left; vertical-align: top; }
+.bpcard table.bp th.path { min-width: 8em; }
+.bpcard table.bp td.n { color: var(--muted); width: 2.2em; }
+.bpcard table.bp td.out { color: var(--muted); text-decoration: line-through; }
+.bpcard table.bp td.lost { color: var(--bad); font-weight: 600; }
+.bpcard table.bp td.kept { color: var(--ok); font-weight: 600; }
+.bpcard table.bp td.later { color: var(--muted); opacity: .55; }
+.bpcard table.bp td.whatif { box-shadow: inset 0 0 0 2px var(--warn); }
+.bpcard table.bp tr.cur td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.bpcard table.bp tr.hidden, .bpcard table.bp tr.hidden td { visibility: hidden; border-color: transparent; }
+.bpcard table.bp td.verdict { white-space: nowrap; font-size: calc(12px * var(--ui-scale, 1)); }
+.bpcard table.bp td.verdict.decides { color: var(--ok); font-weight: 700; }
+.bpcard .bpwin { margin: 6px 0; font-weight: 600; }
+.bpcard .bpwhat { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.bpcard .bpwhat input { width: 14em; }
+.bpcard .bpwhat .bpres { font-weight: 600; }
+.bpcard .bpwhat .eng-err { color: var(--bad); }
+

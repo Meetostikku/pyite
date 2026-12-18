@@ -1,0 +1,12 @@
+type: reading
+title: "SCAP: how a scanner reads a baseline"
+level: intermediate
+duration: 30
+tags: [security, hardening, baseline, scap, xccdf, oval, cpe, openscap, stig, nist-800-53, pci-dss]
+summary: How a written baseline such as a STIG becomes checks a machine runs, the SCAP pieces that carry it (XCCDF rules and profiles, OVAL tests, CPE platforms, the data stream, ARF results), what each result means, the many names one finding has, and where a scanner stops.
+objectives:
+  - Say what SCAP is for, and name what XCCDF, OVAL, CPE and ARF each carry
+  - Follow one rule from its XCCDF text to the OVAL object, state and test that decide it
+  - Explain profiles, values and tailoring, and why one data stream serves many baselines
+  - Read the XCCDF result types, including notapplicable, notchecked and notselected
+  - Tell a rule id, a STIG ID, a vulnerability ID, an SRG and a NIST SP 800-53 control apart for one finding

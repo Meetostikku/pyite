@@ -1,0 +1,15 @@
+title: "Convergence tuning: RFC 8405 SPF backoff and LSP throttling"
+aliases: [isis-operations-convergence-03-spf-backoff-throttling]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Configure RFC 8405 SPF backoff (50 / 200 / 5000 ms) and LSP generation throttling across SR Linux and FRR.
+objectives:
+  - Explain how the RFC 8405 three-state SPF backoff algorithm balances fast convergence with flap protection
+  - Configure fast SPF backoff and LSP generation throttling across SR Linux and FRR
+
+checks:
+  - name: "Task 1: r1 uses fast SPF backoff timers (50 / 200 / 5000 ms)"
+    node: r1
+    cmd: info from state network-instance default protocols isis instance core timers spf | as json
+    jq: '(.["initial-wait"] | tostring) + "|" + (.["second-wait"] | tostring) + "|" + (.["max-wait"] | tostring)'
+    equals: "50|200|5000"
+    hint: Check `show network-instance default protocols isis summary` on r1 for SPF initial/second/max wait timers.

@@ -1,0 +1,127 @@
+# Routing policy and communities: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: bgp-policy-communities-frr
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.1.10 h1 h1-eth1
+        10.255.0.2 cust cust-lo
+        10.0.1.1 cust-eth1
+        192.168.1.1 cust-eth2
+        198.51.100.0 cust-lo
+        198.51.101.0 cust-lo
+        198.18.99.0 cust-lo
+        10.255.0.1 isp isp-lo
+        10.0.1.0 isp-eth1
+        10.0.2.0 isp-eth2
+        10.0.3.0 isp-eth3
+        10.255.0.4 transit transit-lo
+        10.0.3.1 transit-eth1
+        203.0.113.0 transit-lo
+        10.255.0.3 peer peer-lo
+        10.0.2.1 peer-eth1
+        192.168.2.1 peer-eth2
+        198.51.200.0 peer-lo
+        198.51.201.0 peer-lo
+        192.168.2.10 h2 h2-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    h1:
+      group: host
+      labels:
+        graph-level: 1
+      binds:
+      - configs/h1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    cust:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Customer · AS65100
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/cust.conf:/etc/pyite/start.conf:ro
+    isp:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: ISP · AS65001
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/isp.conf:/etc/pyite/start.conf:ro
+    transit:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Transit · AS65300
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/transit.conf:/etc/pyite/start.conf:ro
+    peer:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Peer · AS65200
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/peer.conf:/etc/pyite/start.conf:ro
+    h2:
+      group: host
+      labels:
+        graph-level: 1
+      binds:
+      - configs/h2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - h1:eth1
+    - cust:eth2
+  - endpoints:
+    - cust:eth1
+    - isp:eth1
+  - endpoints:
+    - isp:eth2
+    - peer:eth1
+  - endpoints:
+    - isp:eth3
+    - transit:eth1
+  - endpoints:
+    - peer:eth2
+    - h2:eth1

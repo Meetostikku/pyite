@@ -1,0 +1,34 @@
+title: "Transfer: REFER and NOTIFY"
+duration: 25
+summary: bob hands alice's call to carol with a blind transfer. Watch the PBX refuse the REFER, allow it, then report the new call's progress in NOTIFY messages until carol answers.
+objectives:
+  - Explain what a REFER asks for and what the Refer-To header carries
+  - Follow the implicit subscription a REFER creates and read the sipfrag bodies of its NOTIFY messages
+  - Allow transfers for one phone on Asterisk and prove the transfer completes
+
+checks:
+  - name: "Baseline: all three phones are registered with the PBX"
+    node: pbx
+    via: sh
+    cmd: asterisk -rx "pjsip show contacts" 2>/dev/null
+    regex: '1001/sip:1001@10\.0\.1\.11(.|\n)*1002/sip:1002@10\.0\.2\.12(.|\n)*1003/sip:1003@10\.0\.3\.13'
+    wait: 20
+    hint: The phones register a few seconds after the lab starts. On a phone, run `phone status`, or `phone register` to try again.
+  - name: "Task 1: you found the PBX's answer to a refused REFER"
+    node: bob
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/refer-refused 2>/dev/null)" = 603 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Call alice from bob, run phone cli \"call transfer sip:1003@10.0.10.10\" on bob, and find the response to his REFER (CSeq method REFER)."
+  - name: "Task 2: bob's endpoint allows transfers"
+    node: pbx
+    via: sh
+    cmd: asterisk -rx "pjsip show endpoint 1002" 2>/dev/null | grep -E "^ allow_transfer +:"
+    regex: 'allow_transfer\s+:\s+true'
+    hint: "Give bob's endpoint [1002] its own allow_transfer=yes in /etc/asterisk/pjsip.conf, then asterisk -rx \"module reload res_pjsip.so\"."
+  - name: "Task 2: bob transfers a call to carol, and it completes"
+    node: bob
+    via: sh
+    cmd: 'n=$(wc -l < /var/log/phone.log); phone call 1001 >/dev/null; sleep 2; phone cli "call transfer sip:1003@10.0.10.10" >/dev/null; sleep 4; tail -n +"$((n + 1))" /var/log/phone.log | grep -m1 -o "transfer status=200 (OK) \[final\]" || echo "transfer did not complete"; phone hangup >/dev/null'
+    contains: "transfer status=200 (OK) [final]"
+    hint: "Check that bob's endpoint shows allow_transfer true (pjsip show endpoint 1002) and that carol is registered."

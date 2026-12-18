@@ -1,0 +1,26 @@
+title: "Multipoint GRE and NHRP registration"
+duration: 30
+summary: Give every router one multipoint GRE interface, let the spokes register their Internet addresses with the hub over NHRP, then run iBGP over the overlay so the branches reach HQ and each other through the hub.
+objectives:
+  - Explain why a hub-and-spoke VPN with many branches needs multipoint GRE and an address-resolution protocol for the overlay
+  - Configure NHRP registration and read the hub's NHRP cache
+  - Run iBGP with dynamic neighbors over the overlay and trace spoke-to-spoke traffic through the hub
+checks:
+  - name: "Task 1: both spokes are registered in the hub's NHRP cache"
+    node: hub
+    cmd: show ip nhrp cache json
+    jq: '[.table[] | select(.type == "dynamic") | .protocol] | sort | join(",")'
+    equals: "10.255.0.2,10.255.0.3"
+    hint: "show ip nhrp nhs on each spoke: does it know where its next-hop server is?"
+  - name: "Task 2: spoke1 learns the company summary 10.0.0.0/8 from the hub by BGP"
+    node: spoke1
+    cmd: show ip route 10.0.0.0/8 json
+    jq: '.["10.0.0.0/8"][0].protocol'
+    equals: bgp
+    hint: "show bgp summary on hub and spoke1: is the session up, and what does the hub advertise?"
+  - name: "Task 2: pc2 reaches pc3 across the overlay"
+    node: pc2
+    via: sh
+    cmd: ping -c3 -W1 10.3.0.10
+    contains: "bytes from 10.3.0.10"
+    hint: "show ip route on hub: does it know both branch LANs, and through which next hops?"

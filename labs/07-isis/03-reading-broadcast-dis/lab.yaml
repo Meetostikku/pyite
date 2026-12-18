@@ -1,0 +1,12 @@
+type: reading
+title: "Broadcast LANs, the DIS, and pseudonodes"
+level: intermediate
+duration: 15
+tags: [isis, broadcast, lan, dis, pseudonode, csnp, p2p-over-lan]
+summary: How IS-IS models multi-access Ethernet segments with a Designated Intermediate System (DIS) and pseudonode LSP, why DIS election pre-empts without a backup, and why two-router links should run point-to-point.
+objectives:
+  - Explain how a pseudonode cuts link-state graph edges on a shared Ethernet LAN from quadratic to linear
+  - Trace LAN adjacency bring-up using TLV 6 (IS Neighbors) and contrast it with point-to-point TLV 240
+  - Predict DIS election and pre-emption by priority and SNPA (MAC address), and trace pseudonode handover and purge
+  - Explain how periodic DIS CSNPs synchronize a broadcast LAN without per-LSP PSNP acknowledgments
+  - State the operational reasons RFC 5309 recommends point-to-point mode on two-router Ethernet links

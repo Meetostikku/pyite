@@ -1,0 +1,96 @@
+# Link aggregation and LLDP: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: switching-lacp-lldp-frr
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.1.11 pc1 pc1-eth1
+        192.168.1.12 pc2 pc2-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    pc1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: PC
+      binds:
+      - configs/pc1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    sw1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Linux switch (FRR node)
+      env:
+        PYITE_FRR_DAEMONS: staticd
+      binds:
+      - configs/sw1.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip link add br0 type bridge stp_state 0
+      - ip link set br0 address 02:00:00:00:0a:01
+      - ip link set eth1 master br0
+      - ip link set eth3 master br0
+      - ip link set br0 up
+    sw2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Linux switch
+      binds:
+      - configs/sw2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    pc2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: PC
+      binds:
+      - configs/pc2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - sw1:eth1
+    - sw2:eth2
+  - endpoints:
+    - sw1:eth2
+    - sw2:eth1
+  - endpoints:
+    - pc1:eth1
+    - sw1:eth3
+  - endpoints:
+    - sw2:eth3
+    - pc2:eth1

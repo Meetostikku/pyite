@@ -1,0 +1,107 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "h1",
+      "position": {
+        "x": 50,
+        "y": 200
+      }
+    },
+    {
+      "id": "ce1",
+      "position": {
+        "x": 175,
+        "y": 200
+      }
+    },
+    {
+      "id": "pe1",
+      "position": {
+        "x": 315,
+        "y": 200
+      }
+    },
+    {
+      "id": "p1",
+      "position": {
+        "x": 460,
+        "y": 200
+      }
+    },
+    {
+      "id": "pe2",
+      "position": {
+        "x": 605,
+        "y": 200
+      }
+    },
+    {
+      "id": "ce2",
+      "position": {
+        "x": 745,
+        "y": 200
+      }
+    },
+    {
+      "id": "h2",
+      "position": {
+        "x": 870,
+        "y": 200
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 1050,
+        "y": 200
+      },
+      "script": "sudo labctl check srv6-l3vpn",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 1050,
+        "y": 260
+      },
+      "script": "sudo labctl solve srv6-l3vpn",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 1050,
+        "y": 320
+      },
+      "script": "sudo labctl reset srv6-l3vpn",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 1050,
+        "y": 380
+      },
+      "script": "sudo labctl next srv6-l3vpn",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

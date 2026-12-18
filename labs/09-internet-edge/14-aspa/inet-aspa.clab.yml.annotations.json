@@ -1,0 +1,101 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "client",
+      "position": {
+        "x": 60,
+        "y": 230
+      }
+    },
+    {
+      "id": "edge",
+      "position": {
+        "x": 230,
+        "y": 230
+      }
+    },
+    {
+      "id": "rpki",
+      "position": {
+        "x": 230,
+        "y": 400
+      }
+    },
+    {
+      "id": "transit",
+      "position": {
+        "x": 460,
+        "y": 80
+      }
+    },
+    {
+      "id": "bank",
+      "position": {
+        "x": 660,
+        "y": 80
+      }
+    },
+    {
+      "id": "web",
+      "position": {
+        "x": 820,
+        "y": 80
+      }
+    },
+    {
+      "id": "cust",
+      "position": {
+        "x": 520,
+        "y": 250
+      }
+    },
+    {
+      "id": "rogue",
+      "position": {
+        "x": 460,
+        "y": 400
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 1000,
+        "y": 80
+      },
+      "script": "sudo labctl check inet-aspa",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 1000,
+        "y": 140
+      },
+      "script": "sudo labctl solve inet-aspa",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 1000,
+        "y": 200
+      },
+      "script": "sudo labctl reset inet-aspa",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

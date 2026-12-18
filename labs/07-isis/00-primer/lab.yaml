@@ -1,0 +1,12 @@
+type: reading
+title: "IS-IS basics"
+level: intermediate
+duration: 15
+tags: [isis, link-state, net, levels, lsp, tlv, dis]
+summary: The other link-state protocol, the one most large service providers run, and the words (NET, levels, LSPs, TLVs, DIS) every IS-IS lab in this module uses.
+objectives:
+  - Say what IS-IS shares with OSPF and why it doesn't run over IP
+  - Read a NET address and pick out its area and system ID
+  - Explain how IS-IS routers become neighbors and flood LSPs, and why TLVs make the protocol easy to extend
+  - Tell Level 1, Level 2 and Level 1/2 routers apart, and say what the attached bit does
+  - Say why a LAN elects a DIS and how it differs from an OSPF DR

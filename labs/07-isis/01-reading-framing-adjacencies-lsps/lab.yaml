@@ -1,0 +1,12 @@
+type: reading
+title: "IS-IS framing, NETs, adjacencies, and LSP flooding"
+level: intermediate
+duration: 20
+tags: [isis, clns, net, iih, tlv, lsp, csnp, psnp, spf, wide-metrics]
+summary: How IS-IS rides directly on Layer 2, addresses routers with NETs, brings up point-to-point neighbors with the three-way handshake, and floods extensible TLV-based LSPs.
+objectives:
+  - Explain how IS-IS frames sit inside IEEE 802.3 Ethernet without an IP header and why hello padding checks link MTU
+  - Decode every field of a Network Entity Title (NET) and explain why System IDs must be unique
+  - Trace the RFC 5303 point-to-point three-way handshake (TLV 240) and explain why hello timers do not need to match
+  - Read an LSP header and its core TLVs (22, 135, 137) and trace reliable flooding with CSNPs and PSNPs
+  - Contrast original narrow metrics with RFC 5305 wide metrics and trace Dijkstra's SPF over outbound edges

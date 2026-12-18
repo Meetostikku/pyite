@@ -1,0 +1,197 @@
+# Inter-AS L3VPN: options A, B and C: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: mpls-inter-as
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.1.10 h1 h1-eth1
+        10.255.0.1 pe1 pe1-lo
+        192.168.1.1 pe1-eth2
+        10.0.1.0 pe1-eth1
+        10.255.0.2 rr1 rr1-lo
+        10.0.2.1 rr1-eth1
+        10.255.0.3 asbr1 asbr1-lo
+        10.0.1.1 asbr1-eth1
+        10.0.2.0 asbr1-eth3
+        10.0.3.0 asbr1-eth2
+        10.0.4.0 asbr1-eth2-100
+        10.255.0.4 asbr2 asbr2-lo
+        10.0.3.1 asbr2-eth2
+        10.0.4.1 asbr2-eth2-100
+        10.0.5.0 asbr2-eth1
+        10.0.6.0 asbr2-eth3
+        10.255.0.5 rr2 rr2-lo
+        10.0.6.1 rr2-eth1
+        10.255.0.6 pe2 pe2-lo
+        10.0.5.1 pe2-eth1
+        192.168.2.1 pe2-eth2
+        192.168.2.10 h2 h2-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    h1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Site 1 · 192.168.1.10
+      binds:
+      - configs/h1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    pe1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: PE1 · AS65001
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd ldpd staticd
+      binds:
+      - configs/pe1.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip route del default dev eth0
+      - ip link add cust-a type vrf table 100
+      - ip link set cust-a up
+      - ip link set eth2 master cust-a
+      - ip route add table 100 unreachable default metric 4278198272
+      - sysctl -qw net.mpls.conf.cust-a.input=1
+      - sh -c 'setsid sh -c "i=0; until vtysh -c \"show debugging label-table\" | grep -q \"Proto ldp\" || [ \$i -ge 120 ];
+        do i=\$((i+1)); sleep 1; done; vtysh -c \"configure terminal\" -c \"router bgp 65001 vrf cust-a\" -c \"address-family
+        ipv4 unicast\" -c \"label vpn export auto\" -c end" >/dev/null 2>&1 </dev/null &'
+    rr1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: RR1 · route reflector
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd ldpd staticd
+      binds:
+      - configs/rr1.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip route del default dev eth0
+    asbr1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: ASBR1 · AS65001
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd ldpd staticd
+      binds:
+      - configs/asbr1.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip route del default dev eth0
+      - ip link add cust-a type vrf table 100
+      - ip link set cust-a up
+      - ip link add link eth2 name eth2.100 type vlan id 100
+      - ip link set eth2.100 master cust-a
+      - ip link set eth2.100 up
+      - ip route add table 100 unreachable default metric 4278198272
+      - sysctl -qw net.mpls.conf.cust-a.input=1
+    asbr2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: ASBR2 · AS65002
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd ldpd staticd
+      binds:
+      - configs/asbr2.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip route del default dev eth0
+      - ip link add cust-a type vrf table 100
+      - ip link set cust-a up
+      - ip link add link eth2 name eth2.100 type vlan id 100
+      - ip link set eth2.100 master cust-a
+      - ip link set eth2.100 up
+      - ip route add table 100 unreachable default metric 4278198272
+      - sysctl -qw net.mpls.conf.cust-a.input=1
+    rr2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: RR2 · route reflector
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd ldpd staticd
+      binds:
+      - configs/rr2.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip route del default dev eth0
+    pe2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: PE2 · AS65002
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd ldpd staticd
+      binds:
+      - configs/pe2.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip route del default dev eth0
+      - ip link add cust-a type vrf table 100
+      - ip link set cust-a up
+      - ip link set eth2 master cust-a
+      - ip route add table 100 unreachable default metric 4278198272
+      - sysctl -qw net.mpls.conf.cust-a.input=1
+      - sh -c 'setsid sh -c "i=0; until vtysh -c \"show debugging label-table\" | grep -q \"Proto ldp\" || [ \$i -ge 120 ];
+        do i=\$((i+1)); sleep 1; done; vtysh -c \"configure terminal\" -c \"router bgp 65002 vrf cust-a\" -c \"address-family
+        ipv4 unicast\" -c \"label vpn export auto\" -c end" >/dev/null 2>&1 </dev/null &'
+    h2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Site 2 · 192.168.2.10
+      binds:
+      - configs/h2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - h1:eth1
+    - pe1:eth2
+  - endpoints:
+    - pe1:eth1
+    - asbr1:eth1
+  - endpoints:
+    - asbr1:eth3
+    - rr1:eth1
+  - endpoints:
+    - asbr1:eth2
+    - asbr2:eth2
+  - endpoints:
+    - asbr2:eth1
+    - pe2:eth1
+  - endpoints:
+    - asbr2:eth3
+    - rr2:eth1
+  - endpoints:
+    - pe2:eth2
+    - h2:eth1

@@ -1,0 +1,66 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "pc1",
+      "position": {
+        "x": 60,
+        "y": 190
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 270,
+        "y": 190
+      }
+    },
+    {
+      "id": "nms",
+      "position": {
+        "x": 480,
+        "y": 190
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 660,
+        "y": 190
+      },
+      "script": "sudo labctl check services-logging-snmp-frr",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 660,
+        "y": 250
+      },
+      "script": "sudo labctl solve services-logging-snmp-frr",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 660,
+        "y": 310
+      },
+      "script": "sudo labctl reset services-logging-snmp-frr",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

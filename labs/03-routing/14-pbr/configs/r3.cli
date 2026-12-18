@@ -1,0 +1,24 @@
+set / system name host-name r3
+set / interface ethernet-1/1 description "to r1 (customer edge)"
+set / interface ethernet-1/1 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 address 10.0.2.1/31
+set / interface ethernet-1/2 description "to r4 (internet)"
+set / interface ethernet-1/2 admin-state enable
+set / interface ethernet-1/2 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/2 subinterface 0 ipv4 address 10.0.4.0/31
+set / interface system0 subinterface 0 ipv4 admin-state enable
+set / interface system0 subinterface 0 ipv4 address 10.255.0.3/32
+set / network-instance default interface ethernet-1/1.0
+set / network-instance default interface ethernet-1/2.0
+set / network-instance default interface system0.0
+set / network-instance default next-hop-groups group to-r1 admin-state enable
+set / network-instance default next-hop-groups group to-r1 nexthop 1 ip-address 10.0.2.0
+set / network-instance default next-hop-groups group to-r4 admin-state enable
+set / network-instance default next-hop-groups group to-r4 nexthop 1 ip-address 10.0.4.1
+set / network-instance default static-routes route 192.168.1.0/24 admin-state enable
+set / network-instance default static-routes route 192.168.1.0/24 next-hop-group to-r1
+set / network-instance default static-routes route 192.168.3.0/24 admin-state enable
+set / network-instance default static-routes route 192.168.3.0/24 next-hop-group to-r1
+set / network-instance default static-routes route 192.168.2.0/24 admin-state enable
+set / network-instance default static-routes route 192.168.2.0/24 next-hop-group to-r4

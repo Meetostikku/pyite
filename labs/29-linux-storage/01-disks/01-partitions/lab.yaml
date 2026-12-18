@@ -1,0 +1,35 @@
+title: "Disks and partition tables"
+duration: 45
+summary: Find the two new disks on srv1, cut a GUID Partition Table into one with gdisk's scripted sibling sgdisk and an MBR table into the other with fdisk, grow a partition into the free space, and save a table to a file you could restore.
+objectives:
+  - Find a server's disks and their sizes with lsblk and fdisk -l, and say what a sector is
+  - Make a GUID Partition Table with named, typed partitions, and read it back
+  - Make an MBR partition table with fdisk and set a partition's type
+  - Grow the last partition into the free space at the end of the disk
+  - Save a partition table to a file with sfdisk -d and say how to put it back
+
+checks:
+  - name: "Task 1: /dev/sdb has a GUID Partition Table with data (512 MiB), swap (256 MiB) and logs, in that order"
+    node: srv1
+    via: sh
+    cmd: 'd=$(sfdisk -d /dev/sdb 2>/dev/null); echo "$d" | grep -q "^label: gpt" || { echo "not yet: no GPT on /dev/sdb"; exit 0; }; n=$(echo "$d" | sed -n "s/.*name=\"\([^\"]*\)\".*/\1/p" | tr "\n" " "); [ "$n" = "data swap logs " ] && echo "$d" | grep "/dev/sdb1 " | grep -q "size= *1048576," && echo "$d" | grep "/dev/sdb2 " | grep -q "size= *524288, type=0657FD6D-A4AB-43C4-84E5-0933C84B4F4F" && echo correct || echo "not yet: partitions named $n"'
+    contains: correct
+    hint: "sfdisk -d /dev/sdb prints every partition with its size in sectors, type and name. A 512 MiB partition is 1048576 sectors of 512 bytes. sgdisk -L lists the type codes: 8300 is Linux file system, 8200 Linux swap."
+  - name: "Task 2: /dev/sdc has an MBR table: sdc1 256 MiB of type c (FAT32), sdc2 512 MiB of type 83 (Linux)"
+    node: srv1
+    via: sh
+    cmd: 'd=$(sfdisk -d /dev/sdc 2>/dev/null); echo "$d" | grep -q "^label: dos" || { echo "not yet: no MBR table on /dev/sdc"; exit 0; }; echo "$d" | grep -Eq "^/dev/sdc1 : start= *[0-9]+, size= *524288, type=c$" && echo "$d" | grep -Eq "^/dev/sdc2 : start= *[0-9]+, size= *1048576, type=83$" && echo correct || echo "not yet: $(echo "$d" | grep ^/dev/sdc | tr "\n" " ")"'
+    contains: correct
+    hint: "In fdisk, o makes a new MBR (dos) table, n adds a partition, t changes its type and w writes. Nothing reaches the disk before w. sfdisk -d /dev/sdc shows the result."
+  - name: "Task 3: logs (/dev/sdb3) now reaches the end of /dev/sdb"
+    node: srv1
+    via: sh
+    cmd: 'e=$(sfdisk -d /dev/sdb 2>/dev/null | sed -n "s/^\/dev\/sdb3 : start= *\([0-9]*\), size= *\([0-9]*\),.*/\1 \2/p"); [ -n "$e" ] || { echo "not yet: no sdb3"; exit 0; }; set -- $e; [ $(($1 + $2 - 1)) -eq "$(sgdisk -p /dev/sdb | sed -n "s/.*last usable sector is \([0-9]*\).*/\1/p")" ] && echo correct || echo "not yet: sdb3 ends at sector $(($1 + $2 - 1))"'
+    contains: correct
+    hint: "sgdisk -p shows the last usable sector, the end of the space a GPT leaves for partitions. sfdisk -N 3 changes only partition 3: given the line ', +' it keeps the start and takes all the space after it."
+  - name: "Task 4: /root/sdb.sfdisk holds the table of /dev/sdb as sfdisk -d prints it"
+    node: srv1
+    via: sh
+    cmd: '[ -s /root/sdb.sfdisk ] && [ "$(cat /root/sdb.sfdisk)" = "$(sfdisk -d /dev/sdb)" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "sfdisk -d writes the table as text to its output; redirect it into the file. Did you save it after Task 3, so it shows the grown partition?"

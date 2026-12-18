@@ -1,0 +1,7 @@
+set / network-instance default protocols ospf instance main timers spf-wait spf-initial-wait 50
+set / network-instance default protocols ospf instance main timers spf-wait spf-second-wait 200
+set / network-instance default protocols ospf instance main timers spf-wait spf-max-wait 5000
+set / network-instance default protocols ospf instance main timers lsa-generate lsa-initial-wait 50
+set / network-instance default protocols ospf instance main timers lsa-generate lsa-second-wait 200
+set / network-instance default protocols ospf instance main timers lsa-generate max-lsa-wait 5000
+set / network-instance default protocols ospf instance main timers lsa-arrival 100

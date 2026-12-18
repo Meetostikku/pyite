@@ -1,0 +1,13 @@
+type: reading
+title: "Why frameworks, controls and audits exist"
+level: foundation
+duration: 25
+tags: [compliance, risk, nist-csf, csf-2, frameworks, controls, sp-800-53, stig, evidence, audit, assessment, pci-dss, gdpr, fisma]
+summary: Why organisations write security rules down at all. Risk as likelihood and impact, the difference between a law, a contract and a voluntary framework, the six Functions of the NIST Cybersecurity Framework 2.0 with its profiles and tiers, the chain from an outcome to a control, a setting and the evidence an assessor collects, who checks whom, and what "compliant" does and doesn't prove.
+objectives:
+  - Explain risk as likelihood and impact, and name the four ways an organisation can respond to one
+  - Tell a law, a contract and a voluntary framework apart, with FISMA, PCI DSS, the GDPR and the NIST CSF as examples
+  - Name the six CSF 2.0 Functions and give one outcome from each, by its identifier
+  - Describe a current and a target profile, the gap between them, and what the four tiers describe
+  - Trace one requirement from a CSF outcome to an SP 800-53 control, a STIG rule, a setting and the evidence that proves it
+  - Say who performs a self-assessment, an internal audit, a third-party assessment and an authorisation, and why a compliant system can still be insecure

@@ -1,0 +1,20 @@
+title: "Steering the area's exit with cost-aware default routes"
+duration: 20
+summary: Replace the ATT-bit default with default routes that the border routers originate into Level 1 with a metric, so r1 picks the exit with the cheaper backbone path.
+objectives:
+  - Explain RFC 5302 L2-to-L1 route leaking and the up/down bit, and why FRR 10.4 cannot leak Level 2 prefixes into Level 1
+  - Originate cost-aware default routes into Level 1 on both border routers and verify r1 now exits through r3
+
+checks:
+  - name: "Task 1: r2 and r3 both originate 0.0.0.0/0 into Level 1"
+    node: r1
+    cmd: show isis database detail
+    regex: '(?s)r2\.00-00.*0\.0\.0\.0/0 \(Metric: 100\).*r3\.00-00.*0\.0\.0\.0/0 \(Metric: 10\)'
+    hint: Check `show isis database detail` on r1 for an Extended IP Reachability 0.0.0.0/0 entry in both r2.00-00 and r3.00-00.
+
+  - name: "Task 1: r1 sends traffic for other areas via r3 (10.0.2.1)"
+    node: r1
+    cmd: show ip route 0.0.0.0/0 json
+    jq: '[.["0.0.0.0/0"][]? | select(.protocol=="isis") | .nexthops[].ip] | sort | join(",")'
+    equals: "10.0.2.1"
+    hint: Check `show ip route 0.0.0.0/0` on r1; via r3 costs 20 + 10 = 30, via r2 10 + 100 = 110.

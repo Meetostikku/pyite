@@ -1,0 +1,11 @@
+type: reading
+title: "MPLS L3VPN architecture: VRFs, MP-BGP VPNv4, and the two-label stack"
+level: intermediate
+duration: 25
+tags: [mpls, l3vpn, vrf, vpnv4, rd, rt, mp-bgp, as-override, soo]
+summary: How BGP/MPLS L3VPNs (RFC 4364) isolate tenants in VRFs, keep overlapping prefixes unique with Route Distinguishers, control distribution with Route Targets, stack transport and VPN labels across a BGP-free core, and handle same-ASN customer sites.
+objectives:
+  - Explain how a BGP-free core carries customer routes using PE loopback recursion onto LDP transport labels
+  - Distinguish Route Distinguishers (uniqueness, 12-byte VPNv4 NLRI) from Route Targets (import/export policy, Extended Communities)
+  - Trace the two-label MPLS data plane from ingress PE push through outer-label PHP to egress per-VRF label pop
+  - Explain why same-ASN customer sites trigger eBGP loop prevention and compare as-override, allowas-in, and Site of Origin (SoO)

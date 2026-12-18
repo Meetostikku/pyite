@@ -1,0 +1,94 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "h1",
+      "position": {
+        "x": 60,
+        "y": 110
+      }
+    },
+    {
+      "id": "h3",
+      "position": {
+        "x": 60,
+        "y": 290
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 220,
+        "y": 200
+      }
+    },
+    {
+      "id": "r2",
+      "position": {
+        "x": 400,
+        "y": 90
+      }
+    },
+    {
+      "id": "r3",
+      "position": {
+        "x": 400,
+        "y": 310
+      }
+    },
+    {
+      "id": "r4",
+      "position": {
+        "x": 580,
+        "y": 200
+      }
+    },
+    {
+      "id": "h2",
+      "position": {
+        "x": 740,
+        "y": 200
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 920,
+        "y": 90
+      },
+      "script": "sudo labctl check routing-pbr",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 920,
+        "y": 150
+      },
+      "script": "sudo labctl solve routing-pbr",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 920,
+        "y": 210
+      },
+      "script": "sudo labctl reset routing-pbr",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

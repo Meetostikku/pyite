@@ -1,0 +1,19 @@
+title: "Roaming: the laptop changes networks"
+duration: 20
+summary: Move the laptop from home Wi-Fi to a phone hotspot and watch hq follow it to its new address without a new handshake, because a WireGuard peer is its key, not its address.
+objectives:
+  - Explain how WireGuard updates a peer's endpoint from the source of authenticated packets
+  - Explain what persistent keepalive is for and when a peer needs it
+checks:
+  - name: "Task 1: hq now reaches the laptop at its hotspot address 192.0.2.6"
+    node: hq
+    via: sh
+    cmd: wg show wg0 endpoints
+    contains: "hynCkkGLZcvoaUH2UqkXlSB7ubNAgoqnLwB2YjrM6xs=\t192.0.2.6:"
+    hint: "show ip route on laptop: which default route is in use? Then wg show on hq."
+  - name: "Task 1: laptop, now on the hotspot, still reaches pc1"
+    node: laptop
+    via: sh
+    cmd: ip route show default | grep -q "dev eth2" && ping -c3 -W1 -I 10.99.0.3 10.1.0.10
+    contains: "bytes from 10.1.0.10"
+    hint: "wg show on laptop: when was the latest handshake, and are bytes still flowing?"

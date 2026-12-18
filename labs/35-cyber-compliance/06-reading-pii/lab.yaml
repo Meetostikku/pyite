@@ -1,0 +1,13 @@
+type: reading
+title: "Personal data: PII, privacy law and breaches"
+level: intermediate
+duration: 35
+tags: [compliance, privacy, pii, nist-sp-800-122, gdpr, ccpa, cpra, breach-notification, de-identification, pseudonymisation, incident-response]
+summary: What counts as personally identifiable information under NIST SP 800-122, how linkable data turns an "anonymous" record into a person, how to rate the harm a leak would do and hold less of it, the GDPR's basics and its 72-hour breach notice, United States sector and state privacy laws, and a breach traced from discovery to notice.
+objectives:
+  - Decide whether a dataset holds PII using NIST SP 800-122's definition, and explain linked against linkable information with an example
+  - Rate a dataset's PII confidentiality impact as low, moderate or high from the six factors in SP 800-122, and name safeguards that lower the risk (minimising, de-identifying, masking, access control, training)
+  - Tell pseudonymised data from anonymised data, and say why the GDPR still treats pseudonymised data as personal data
+  - Describe the GDPR's core ideas (personal data, controller and processor, principles, six lawful bases, rights) and its breach notice duties to the supervisory authority and to the people affected
+  - Explain how United States privacy law is split between sector laws, comprehensive state laws such as the CCPA as amended by the CPRA, and breach notification laws in every state
+  - Walk a breach from discovery through containment, assessment and notification decisions to lessons learned

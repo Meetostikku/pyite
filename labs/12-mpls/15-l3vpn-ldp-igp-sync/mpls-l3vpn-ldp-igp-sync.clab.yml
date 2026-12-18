@@ -1,0 +1,170 @@
+# LDP–IGP synchronization on a redundant L3VPN core: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: mpls-l3vpn-ldp-igp-sync
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.1.10 h1 h1-eth1
+        10.255.0.4 ce1 ce1-lo
+        192.168.1.1 ce1-eth2
+        10.0.11.1 ce1-eth1
+        10.255.0.1 pe1 pe1-lo
+        10.0.11.0 pe1-eth2
+        10.0.1.0 pe1-eth1
+        10.0.3.0 pe1-eth3
+        10.255.0.2 p1 p1-lo
+        10.0.1.1 p1-eth1
+        10.0.2.0 p1-eth2
+        10.255.0.6 p2 p2-lo
+        10.0.3.1 p2-eth1
+        10.0.4.0 p2-eth2
+        10.255.0.3 pe2 pe2-lo
+        10.0.2.1 pe2-eth1
+        10.0.4.1 pe2-eth3
+        10.0.12.0 pe2-eth2
+        10.255.0.5 ce2 ce2-lo
+        10.0.12.1 ce2-eth1
+        192.168.2.1 ce2-eth2
+        192.168.2.10 h2 h2-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    h1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Site 1 · 192.168.1.10
+      binds:
+      - configs/h1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    ce1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: CE1 · AS65100
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd ldpd staticd
+      binds:
+      - configs/ce1.conf:/etc/pyite/start.conf:ro
+    pe1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: PE1 · AS65000
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd ldpd staticd
+      binds:
+      - configs/pe1.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip link add cust-a type vrf table 100
+      - ip link set cust-a up
+      - ip link set eth2 master cust-a
+      - ip route add table 100 unreachable default metric 4278198272
+      - sysctl -qw net.mpls.conf.cust-a.input=1
+    p1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: P1 · primary
+      env:
+        PYITE_FRR_DAEMONS: isisd ldpd staticd
+      binds:
+      - configs/p1.conf:/etc/pyite/start.conf:ro
+    p2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: P2 · backup
+      env:
+        PYITE_FRR_DAEMONS: isisd ldpd staticd
+      binds:
+      - configs/p2.conf:/etc/pyite/start.conf:ro
+    pe2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: PE2 · AS65000
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd ldpd staticd
+      binds:
+      - configs/pe2.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip link add cust-a type vrf table 100
+      - ip link set cust-a up
+      - ip link set eth2 master cust-a
+      - ip route add table 100 unreachable default metric 4278198272
+      - sysctl -qw net.mpls.conf.cust-a.input=1
+    ce2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: CE2 · AS65100
+      env:
+        PYITE_FRR_DAEMONS: bgpd isisd ldpd staticd
+      binds:
+      - configs/ce2.conf:/etc/pyite/start.conf:ro
+    h2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Site 2 · 192.168.2.10
+      binds:
+      - configs/h2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - h1:eth1
+    - ce1:eth2
+  - endpoints:
+    - ce1:eth1
+    - pe1:eth2
+  - endpoints:
+    - pe1:eth1
+    - p1:eth1
+  - endpoints:
+    - p1:eth2
+    - pe2:eth1
+  - endpoints:
+    - pe1:eth3
+    - p2:eth1
+  - endpoints:
+    - p2:eth2
+    - pe2:eth3
+  - endpoints:
+    - pe2:eth2
+    - ce2:eth1
+  - endpoints:
+    - ce2:eth2
+    - h2:eth1

@@ -1,0 +1,4 @@
+set / system ssh-server lab admin-state enable
+set / system ssh-server lab network-instance default
+set / system aaa authentication user alex superuser true
+set / system aaa authentication user alex ssh-key [ "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXZkw2sSNrOdfetMQNtJuV9hFkiebp490rF+9nkkc0C alex@admin" ]

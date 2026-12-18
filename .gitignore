@@ -1,0 +1,27 @@
+# macOS
+.DS_Store
+# running-lab state: containerlab directories, TLS keys, captures
+.run/
+clab-*/
+*.pcap
+*.pcapng
+# Python
+__pycache__/
+*.pyc
+.venv/
+# local Claude Code settings
+.claude/settings.local.json
+# review reports from scripts/review-labs.py (regenerated per run)
+reviews/
+
+# UI test tooling
+node_modules/
+test-results/
+playwright-report/
+/out/
+/opencode.json
+
+# lab packs (ADR-0013): your own and imported labs stay local; only the README is tracked
+/packs/*
+!/packs/README.md
+.state/

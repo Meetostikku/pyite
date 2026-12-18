@@ -1,0 +1,41 @@
+title: "Hold and resume: a re-INVITE"
+duration: 25
+summary: Put a call on hold and take it off again, reading the re-INVITE and the SDP direction attributes on the wire, then give the PBX music on hold so a held caller hears something.
+objectives:
+  - Explain why hold is a re-INVITE in the existing dialog and what changes in it
+  - Read the SDP direction attributes of a hold and a resume (sendonly, recvonly, sendrecv)
+  - Configure a music-on-hold class on Asterisk and show the held party receives it
+
+checks:
+  - name: "Baseline: all three phones are registered with the PBX"
+    node: pbx
+    via: sh
+    cmd: asterisk -rx "pjsip show contacts" 2>/dev/null
+    regex: '1001/sip:1001@10\.0\.1\.11(.|\n)*1002/sip:1002@10\.0\.2\.12(.|\n)*1003/sip:1003@10\.0\.3\.13'
+    wait: 20
+    hint: The phones register a few seconds after the lab starts. On a phone, run `phone status`, or `phone register` to try again.
+  - name: "Task 1: you found the direction alice asks for when she holds"
+    node: alice
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/hold-direction 2>/dev/null | sed "s/^a=//")" = sendonly ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Call carol, run phone cli \"call hold\" on alice, and open alice's re-INVITE. Its SDP has one a= line that says which way the media may flow."
+  - name: "Task 2: the PBX has a music-on-hold class named default"
+    node: pbx
+    via: sh
+    cmd: asterisk -rx "moh show classes" 2>/dev/null
+    regex: 'Class: default(.|\n)*Mode: files'
+    hint: "Give /etc/asterisk/musiconhold.conf a [default] class (mode=files, directory=moh), then run asterisk -rx \"moh reload\"."
+  - name: "Baseline: alice can call carol and put her on hold"
+    baseline: true
+    node: alice
+    via: sh
+    cmd: 'phone call 1003 >/dev/null; sleep 3; phone cli "call hold" >/dev/null; sleep 4; s=$(phone status); phone hangup >/dev/null; echo "$s" | grep -q CONFIRMED && echo "held a call" || echo "no call to hold"'
+    contains: held a call
+    hint: "This places the held call the next check reads. carol's phone answers by itself; if it doesn't, check that all three phones are registered."
+  - name: "Task 2: when alice holds the call, the PBX plays music to carol"
+    node: pbx
+    via: sh
+    cmd: 'grep -E "Started music on hold|Music class .* requested" /var/log/asterisk/messages | tail -n 1'
+    regex: "Started music on hold, class 'default', on channel 'PJSIP/1003-"
+    hint: "This reads the PBX's last attempt to start music on hold, after the check above held a call. If it says no music on hold is loaded, the class must exist and point at a directory with sound files: ls /var/lib/asterisk/moh, then asterisk -rx \"moh show classes\"."

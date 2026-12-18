@@ -1,0 +1,41 @@
+title: "Write a service unit"
+duration: 50
+summary: Write a unit file for a small daemon so it runs as its own user after nginx, comes back by itself when it is killed, and change a packaged unit with a drop-in instead of editing it.
+objectives:
+  - Write a service unit with Description, Wants=, After=, Type=, User=, ExecStart=, Restart=, RestartSec= and WantedBy=, and load it with daemon-reload
+  - Tell an ordering dependency (After=) from a requirement dependency (Wants=, Requires=)
+  - Watch Restart=on-failure bring a killed service back, and read NRestarts
+  - Change a packaged unit with a drop-in made by systemctl edit, and see it with systemctl cat and systemd-delta
+
+checks:
+  - name: "Task 1: statuspage is running and enabled"
+    node: srv1
+    via: sh
+    cmd: '[ "$(systemctl is-active statuspage.service)" = active ] && [ "$(systemctl is-enabled statuspage.service 2>/dev/null)" = enabled ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "systemctl status statuspage says whether the unit is loaded, enabled and running."
+  - name: "Task 1: statuspage runs as user statuspage, wants nginx and starts after it"
+    node: srv1
+    via: sh
+    cmd: 'u=$(ps -o user= -p "$(systemctl show -p MainPID --value statuspage.service)" 2>/dev/null); systemctl show -p Wants --value statuspage.service | grep -qw nginx.service && systemctl show -p After --value statuspage.service | grep -qw nginx.service && [ "$u" = statusp+ -o "$u" = statuspage ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "systemctl cat statuspage shows the unit as systemd read it. Did you run systemctl daemon-reload after the last change?"
+  - name: "Task 1: ws1 fetches the status page, written by user statuspage"
+    node: ws1
+    via: sh
+    cmd: curl -sS -m 5 http://192.168.1.10/status.txt
+    contains: written by user statuspage
+    hint: "curl http://192.168.1.10/status.txt on ws1 shows who wrote the page last."
+  - name: "Task 2: statuspage was killed and systemd restarted it"
+    node: srv1
+    via: sh
+    cmd: '[ "$(systemctl show -p NRestarts --value statuspage.service)" -ge 1 ] 2>/dev/null && [ "$(systemctl is-active statuspage.service)" = active ] && echo correct || echo "not yet"'
+    contains: correct
+    wait: 10
+    hint: "systemctl show -p NRestarts statuspage counts the automatic restarts. Which signal can a process not catch?"
+  - name: "Task 3: nginx restarts on failure, set by a drop-in"
+    node: srv1
+    via: sh
+    cmd: '[ "$(systemctl show -p Restart --value nginx.service)" = on-failure ] && systemctl show -p DropInPaths --value nginx.service | grep -q /etc/systemd/system/nginx.service.d/ && [ -f /usr/lib/systemd/system/nginx.service ] && ! grep -q "^Restart=" /usr/lib/systemd/system/nginx.service && echo correct || echo "not yet"'
+    contains: correct
+    hint: "systemctl cat nginx shows the packaged file and every drop-in, each under its own file name."

@@ -1,0 +1,14 @@
+title: "Logical volumes with LVM"
+level: intermediate
+tags: [linux, storage, lvm, pvcreate, vgcreate, lvcreate, lvextend, vgextend, snapshot, lvconvert, ext4, xfs]
+summary: Pool three disks into one volume group with LVM, cut logical volumes from it, grow a mounted volume and its file system without stopping anything, add a disk to the pool, and use a snapshot to read and bring back yesterday's files.
+
+tests:
+  - name: "Physical volumes, volume groups, logical volumes"
+    node: srv1
+    cmd: "pvs; echo; vgs; echo; lvs -a"
+    description: The three LVM layers, from the disks up, with sizes and free space.
+  - name: "Mounted volumes"
+    node: srv1
+    cmd: "df -hT /srv/web /srv/logs /srv/websnap 2>/dev/null"
+    description: Size and use of each file system on a logical volume.

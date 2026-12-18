@@ -1,0 +1,11 @@
+type: reading
+title: "Network layers"
+level: foundation
+duration: 12
+tags: [layers, encapsulation, osi, tcp-ip, headers]
+summary: Why network jobs are split into layers, how each layer wraps the one above like an envelope, and what engineers mean by "layer 2" and "layer 3".
+objectives:
+  - Explain why networks split their work into layers
+  - Describe how each layer wraps the data from the layer above in its own header
+  - Explain why a router opens only some of the envelopes in a packet
+  - Match the four TCP/IP layers to the seven OSI layers, and say what "layer 2" and "layer 3" mean

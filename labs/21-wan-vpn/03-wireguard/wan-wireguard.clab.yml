@@ -1,0 +1,136 @@
+# WireGuard tunnels: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: wan-wireguard
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        10.1.0.10 pc1 pc1-eth1
+        10.1.0.1 hq hq-eth1
+        198.51.100.2 hq-eth2
+        10.99.0.1 hq-wg0
+        198.51.100.1 isp isp-eth1
+        203.0.113.1 isp-eth2
+        192.0.2.1 isp-eth3
+        192.0.2.5 isp-eth4
+        10.2.0.1 branch branch-eth1
+        203.0.113.2 branch-eth2
+        10.99.0.2 branch-wg0
+        10.2.0.10 pc2 pc2-eth1
+        192.0.2.2 laptop laptop-eth1
+        192.0.2.6 laptop-eth2
+        10.99.0.3 laptop-wg0
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    pc1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: pc1 · HQ LAN
+      binds:
+      - configs/pc1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    hq:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: hq · WireGuard hub
+      env:
+        PYITE_FRR_DAEMONS: staticd
+      binds:
+      - configs/hq.conf:/etc/pyite/start.conf:ro
+      - configs/wg-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    isp:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: isp · the Internet
+      env:
+        PYITE_FRR_DAEMONS: staticd
+      binds:
+      - configs/isp.conf:/etc/pyite/start.conf:ro
+    branch:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: branch · WireGuard peer
+      env:
+        PYITE_FRR_DAEMONS: staticd
+      binds:
+      - configs/branch.conf:/etc/pyite/start.conf:ro
+      - configs/wg-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    pc2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: pc2 · branch LAN
+      binds:
+      - configs/pc2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    laptop:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: laptop · travelling user
+      env:
+        PYITE_FRR_DAEMONS: staticd
+      binds:
+      - configs/laptop.conf:/etc/pyite/start.conf:ro
+      - configs/wg-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+  links:
+  - endpoints:
+    - pc1:eth1
+    - hq:eth1
+  - endpoints:
+    - hq:eth2
+    - isp:eth1
+  - endpoints:
+    - isp:eth2
+    - branch:eth2
+  - endpoints:
+    - branch:eth1
+    - pc2:eth1
+  - endpoints:
+    - isp:eth3
+    - laptop:eth1
+  - endpoints:
+    - isp:eth4
+    - laptop:eth2

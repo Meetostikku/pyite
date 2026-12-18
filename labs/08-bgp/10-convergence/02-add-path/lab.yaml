@@ -1,0 +1,20 @@
+title: Eliminating Route-Reflector path hiding with ADD-PATH
+aliases: [bgp-convergence-02-add-path]   # ids before ADR-0013; saved progress and links still work
+duration: 15
+summary: Enable BGP ADD-PATH (RFC 7911) between FRR rr1 and SR Linux pe1 so pe1 receives both exit paths and installs 2-way iBGP ECMP.
+objectives:
+  - Explain why route reflectors hide redundant paths in standard BGP
+  - Enable ADD-PATH transmit/receive and install both pe2 and pe3 as active iBGP multipaths on pe1
+
+checks:
+  - name: "Task 1: pe1 receives both pe2 and pe3 paths for 192.168.2.0/24 via ADD-PATH"
+    node: pe1
+    cmd: show network-instance default protocols bgp routes ipv4 prefix 192.168.2.0/24 detail
+    contains: "Received Paths: 2"
+    hint: Check `show network-instance default protocols bgp routes ipv4 prefix 192.168.2.0/24 detail` on pe1; enable `addpath-tx-all-paths` on rr1 and `add-paths receive true` on pe1.
+
+  - name: "Task 1: pe1 installs both pe2 (e1-2) and pe3 (e1-3) as active iBGP multipaths for 192.168.2.0/24"
+    node: pe1
+    cmd: show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24
+    regex: 'ethernet-1/2\.0[\s\S]*ethernet-1/3\.0'
+    hint: Check `show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24` on pe1; set `multipath ibgp maximum-paths 2`.

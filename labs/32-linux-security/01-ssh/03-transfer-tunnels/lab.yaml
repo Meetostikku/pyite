@@ -1,0 +1,46 @@
+title: "Copying files, jump hosts and tunnels"
+duration: 55
+summary: Copy files over SSH with scp, sftp and rsync, reach a server on a back network through a jump host, and carry a web page through SSH with local and remote port forwarding.
+objectives:
+  - Copy a file with scp and browse a server with sftp
+  - Keep a folder in step with rsync, keeping times and sending only what changed
+  - Reach a server on a network you have no route to through a jump host, with ProxyJump in ~/.ssh/config
+  - Reach a service that listens only on a server's loopback address with a local forward, and publish one of your own with a remote forward
+
+checks:
+  - name: "Task 1: srv1 has alice's visitors.csv in her home directory"
+    node: srv1
+    via: sh
+    cmd: 'f=/home/alice/visitors.csv; [ "$(stat -c %U $f 2>/dev/null)" = alice ] && grep -qx "november,388" $f && echo correct || echo "not yet"'
+    contains: correct
+    hint: "On srv1, ls -l /home/alice shows what has arrived. scp FILE HOST: copies into your home directory there."
+  - name: "Task 2: srv1's ~alice/site holds ws1's site, with the files' times kept"
+    node: srv1
+    via: sh
+    cmd: 'd=/home/alice/site; want=$(date -d "2026-11-02 09:00" +%s); n=0; for f in style.css img/logo.txt; do [ "$(stat -c %Y $d/$f 2>/dev/null)" = "$want" ] && n=$((n+1)); done; [ $n = 2 ] && grep -q "Office intranet" $d/index.html 2>/dev/null && [ ! -e $d/site ] && echo correct || echo "not yet: $n of 2 unchanged files with their times kept"'
+    contains: correct
+    hint: "On srv1, ls -lR /home/alice/site shows the files and their times. Does rsync's -a keep times? And mind the trailing slash on the source."
+  - name: "Task 3: on ws1, alice's ssh reaches db1 through bast1 (ProxyJump in ~/.ssh/config)"
+    node: ws1
+    via: sh
+    cmd: 'runuser -u alice -- ssh -G db1 2>/dev/null | grep -qix "proxyjump bast1" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "As alice, ssh -G db1 | grep -i proxyjump shows what ssh would use for db1."
+  - name: "Task 3: db1 accepted alice's key on a connection that came from bast1"
+    node: db1
+    via: sh
+    cmd: 'journalctl -u ssh --no-pager 2>/dev/null | grep -q "Accepted publickey for alice from 10.0.2.1 " && echo correct || echo "not yet"'
+    contains: correct
+    hint: "On db1, journalctl -u ssh shows each login, the method and where it came from. Is alice's public key in db1's authorized_keys?"
+  - name: "Task 4: ws1's 127.0.0.1:8080 leads to db1's status page"
+    node: ws1
+    via: sh
+    cmd: 'curl -s -m 5 http://127.0.0.1:8080/ | grep -q "db1 status" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "ss -ltnp on ws1 shows whether anything listens on 8080. ssh -L LOCALPORT:HOST:PORT names HOST as db1 itself sees it."
+  - name: "Task 5: srv1's 127.0.0.1:9000 leads to alice's draft page on ws1"
+    node: srv1
+    via: sh
+    cmd: 'curl -s -m 5 http://127.0.0.1:9000/ | grep -q "ws1 draft" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "ss -ltnp on srv1 shows whether anything listens on 9000. ssh -R REMOTEPORT:HOST:PORT names HOST as ws1 sees it."

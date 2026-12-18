@@ -1,0 +1,93 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "r1",
+      "position": {
+        "x": 160,
+        "y": 120
+      }
+    },
+    {
+      "id": "r2",
+      "position": {
+        "x": 520,
+        "y": 120
+      }
+    },
+    {
+      "id": "sw1",
+      "position": {
+        "x": 340,
+        "y": 220
+      }
+    },
+    {
+      "id": "r3",
+      "position": {
+        "x": 160,
+        "y": 320
+      }
+    },
+    {
+      "id": "r4",
+      "position": {
+        "x": 520,
+        "y": 320
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 700,
+        "y": 120
+      },
+      "script": "sudo labctl check ospf-adjacencies-frr",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 700,
+        "y": 180
+      },
+      "script": "sudo labctl solve ospf-adjacencies-frr",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 700,
+        "y": 240
+      },
+      "script": "sudo labctl reset ospf-adjacencies-frr",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 700,
+        "y": 300
+      },
+      "script": "sudo labctl next ospf-adjacencies-frr",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

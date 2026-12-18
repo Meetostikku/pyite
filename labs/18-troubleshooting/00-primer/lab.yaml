@@ -1,0 +1,12 @@
+type: reading
+title: "Troubleshooting method"
+level: advanced
+duration: 15
+tags: [troubleshooting, methodology, hypothesis, layers, path, evidence, capture, control-plane, data-plane, root-cause]
+summary: A method for finding a network fault without guessing - state the problem, narrow it down by layer and by path, gather evidence, test one hypothesis at a time - and how to write up what you found.
+objectives:
+  - Turn a vague complaint into a precise problem statement
+  - Narrow a fault down by layer, and say which evidence answers each layer's question
+  - Narrow a fault down along the path, in both directions, by checking each hop
+  - Tell what the control plane believes from what the data plane does, and gather evidence for each
+  - Form a hypothesis that a test can disprove, change one thing at a time, and write up a root cause

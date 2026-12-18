@@ -1,0 +1,121 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "a1",
+      "position": {
+        "x": 60,
+        "y": 120
+      }
+    },
+    {
+      "id": "vpca",
+      "position": {
+        "x": 200,
+        "y": 120
+      }
+    },
+    {
+      "id": "b1",
+      "position": {
+        "x": 360,
+        "y": 30
+      }
+    },
+    {
+      "id": "vpcb",
+      "position": {
+        "x": 360,
+        "y": 120
+      }
+    },
+    {
+      "id": "c1",
+      "position": {
+        "x": 660,
+        "y": 120
+      }
+    },
+    {
+      "id": "vpcc",
+      "position": {
+        "x": 520,
+        "y": 120
+      }
+    },
+    {
+      "id": "tgw",
+      "position": {
+        "x": 360,
+        "y": 280
+      }
+    },
+    {
+      "id": "onprem",
+      "position": {
+        "x": 360,
+        "y": 420
+      }
+    },
+    {
+      "id": "o1",
+      "position": {
+        "x": 520,
+        "y": 420
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 840,
+        "y": 30
+      },
+      "script": "sudo labctl check platform-cloud-connect",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 840,
+        "y": 90
+      },
+      "script": "sudo labctl solve platform-cloud-connect",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 840,
+        "y": 150
+      },
+      "script": "sudo labctl reset platform-cloud-connect",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 840,
+        "y": 210
+      },
+      "script": "sudo labctl next platform-cloud-connect",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

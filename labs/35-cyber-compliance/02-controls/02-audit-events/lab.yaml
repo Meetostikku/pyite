@@ -1,0 +1,54 @@
+title: "Audit events: AU-2, AU-3 and AU-8 in the journal and syslog"
+duration: 50
+summary: Turn srv1's security plan's list of events to log (AU-2) into evidence, read what each record must contain (AU-3) in real journal lines, give the journal the storage the plan allots (AU-4), and keep a second plain-text record with time stamps in UTC (AU-8) from rsyslog.
+objectives:
+  - Tell AU-2's event types from AU-3's record content, and find who, what, when, where, source and outcome in a journal line
+  - Cause and collect one record of each event type srv1's plan lists, from the journal, as evidence
+  - Give the journal persistent storage and the plan's size limit, and read journald's own line that confirms it
+  - Turn on rsyslog so authentication events also land in /var/log/auth.log with RFC 3339 time stamps, and explain why auditd isn't used here
+
+checks:
+  - name: "Task 1: /root/evidence/AU-2.txt holds a failed logon, a successful logon, a sudo command and an account creation, with UTC time stamps"
+    node: srv1
+    via: sh
+    cmd: >-
+      f=/root/evidence/AU-2.txt; [ -s $f ] && grep -q 'Failed password for' $f && grep -q 'Accepted password for' $f
+      && grep -q 'COMMAND=' $f && grep -q 'new user: name=' $f
+      && grep -Eq '^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9:.]+\+00:00 srv1 ' $f && echo correct || echo "not yet"
+    contains: correct
+    hint: "journalctl -t sshd-session -t sudo -t useradd shows those programs' records; -o short-iso-precise prints the year and the offset. Did each event happen since you started?"
+  - name: "Task 2: the journal is kept on disk with the plan's 200 MB limit, and journald runs with it"
+    node: srv1
+    via: sh
+    cmd: >-
+      c=$(systemd-analyze cat-config systemd/journald.conf | grep -v '^#');
+      echo "$c" | grep -qx 'Storage=persistent' && echo "$c" | grep -qx 'SystemMaxUse=200M'
+      && journalctl -b -u systemd-journald --no-pager | grep -q 'max 200M,' && echo correct || echo "not yet"
+    contains: correct
+    hint: "systemd-analyze cat-config systemd/journald.conf shows every setting journald reads and from which file. A changed setting needs journald restarted; its own log says what limit it uses."
+  - name: "Task 3: rsyslog starts at boot and writes authentication events to /var/log/auth.log with UTC offsets"
+    node: srv1
+    via: sh
+    cmd: >-
+      systemctl is-enabled rsyslog >/dev/null 2>&1 && t="assessor-probe-$$-$RANDOM" && logger -p authpriv.notice -t check "$t" && sleep 1
+      && grep -E "^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9:.]+\+00:00 srv1 check: $t" /var/log/auth.log >/dev/null 2>&1 && echo correct || echo "not yet"
+    contains: correct
+    hint: "systemctl status rsyslog and systemctl is-enabled rsyslog. If it won't start, read what systemd says it depends on."
+
+tests:
+  - name: "A wrong password for bob from ws1"
+    node: ws1
+    cmd: bad-logins bob 192.168.2.10 1
+    description: One failed SSH logon, an event srv1's plan says must be logged.
+  - name: "alice logs in from ws1"
+    node: ws1
+    cmd: bad-logins alice 192.168.2.10 1 Lab-alice-1
+    description: One successful SSH logon as alice.
+  - name: "srv1's authentication records, last 10 minutes"
+    node: srv1
+    cmd: journalctl --since '-10min' --no-pager -o short-iso-precise -t sshd-session -t sudo -t useradd -t userdel
+    description: The journal's records from sshd, sudo, useradd and userdel, with full time stamps.
+  - name: "The tail of /var/log/auth.log"
+    node: srv1
+    cmd: tail -n 8 /var/log/auth.log 2>&1
+    description: rsyslog's plain-text copy of the authentication events, once rsyslog runs.

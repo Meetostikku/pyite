@@ -1,0 +1,19 @@
+title: "A hub for a travelling laptop: AllowedIPs as routing"
+duration: 25
+summary: Add a laptop as a second peer on hq, so hq becomes a hub, then find out why the branch drops traffic the hub relays from the laptop and fix it with AllowedIPs.
+objectives:
+  - Configure a hub-and-spoke WireGuard overlay where the hub relays between peers
+  - Use cryptokey routing to explain which peer a packet goes to and which source addresses a peer may use
+checks:
+  - name: "Task 1: laptop reaches pc1 through hq"
+    node: laptop
+    via: sh
+    cmd: ping -c3 -W1 -I 10.99.0.3 10.1.0.10
+    contains: "bytes from 10.1.0.10"
+    hint: "wg show on laptop and hq: has a handshake happened? show ip route on laptop: where does 10.1.0.0/24 go?"
+  - name: "Task 2: laptop reaches pc2 through hq and branch"
+    node: laptop
+    via: sh
+    cmd: ping -c3 -W1 -I 10.99.0.3 10.2.0.10
+    contains: "bytes from 10.2.0.10"
+    hint: "tcpdump -ni wg0 icmp on hq and then on branch: how far do the echo requests get? Compare with wg show wg0 allowed-ips."

@@ -1,0 +1,11 @@
+type: reading
+title: "Forwarding, route lookup and BFD"
+level: foundation
+duration: 25
+tags: [forwarding, rib, fib, longest-match, recursive-routing, ecmp, bfd, rfc5880]
+summary: How a router forwards an IP packet hop by hop, compiles its RIB into a FIB, resolves recursive next hops, balances flows with ECMP, and detects silent forwarding failures in milliseconds with BFD.
+objectives:
+  - Trace every step of the IPv4 forwarding pipeline, including TTL decrement, header checksum update and Layer 2 rewrite
+  - Distinguish the RIB from the FIB and apply longest-prefix match, administrative distance and metric in the right order
+  - Explain how recursive next-hop resolution and per-flow ECMP hashing work in the control and data planes
+  - Walk through the BFD Control packet fields, three-way handshake, asymmetric timer negotiation and Echo mode

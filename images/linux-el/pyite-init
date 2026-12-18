@@ -1,0 +1,20 @@
+#!/bin/bash
+# pyite-init: runs a lab node's setup script (/pyite-init.sh) on the systemd images (pyite/linux, pyite/linux-el).
+# containerlab runs it with `docker exec` right after the container starts (the node's exec: line, written by
+# labctl). Two things are done first, so no lab script has to:
+#  1. Leave the container's top cgroup for init.scope, beside systemd. docker exec puts a process there while
+#     systemd is still starting, and while one sits there systemd can't hand the memory, pids and io controllers
+#     down to its slices (cgroup v2's "no internal processes" rule, cgroups(7)): MemoryMax= and TasksMax= then do
+#     nothing, and Podman's crun refuses to start a container ("controller `pids` is not available"). Gitea #852.
+#  2. Wait until systemd has finished starting. `systemctl is-system-running --wait` returns at once, with
+#     "Failed to connect to system scope bus", while D-Bus isn't up yet, so it is retried until it answers.
+if [ -w /sys/fs/cgroup/init.scope/cgroup.procs ] && [ "$(cat /proc/self/cgroup)" = "0::/" ]; then
+  echo $$ > /sys/fs/cgroup/init.scope/cgroup.procs 2>/dev/null
+fi
+for _ in $(seq 120); do
+  case "$(systemctl is-system-running 2>/dev/null)" in
+    running|degraded) break ;;
+  esac
+  sleep 0.5
+done
+exec bash /pyite-init.sh "$@"

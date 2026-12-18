@@ -1,0 +1,101 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "site1",
+      "position": {
+        "x": 80,
+        "y": 190
+      }
+    },
+    {
+      "id": "pe1",
+      "position": {
+        "x": 240,
+        "y": 190
+      }
+    },
+    {
+      "id": "p1",
+      "position": {
+        "x": 420,
+        "y": 90
+      }
+    },
+    {
+      "id": "p2",
+      "position": {
+        "x": 420,
+        "y": 290
+      }
+    },
+    {
+      "id": "pe2",
+      "position": {
+        "x": 600,
+        "y": 190
+      }
+    },
+    {
+      "id": "isp",
+      "position": {
+        "x": 760,
+        "y": 290
+      }
+    },
+    {
+      "id": "site2",
+      "position": {
+        "x": 760,
+        "y": 90
+      }
+    },
+    {
+      "id": "ext",
+      "position": {
+        "x": 920,
+        "y": 290
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 1100,
+        "y": 90
+      },
+      "script": "sudo labctl check tshoot-capstone",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 1100,
+        "y": 150
+      },
+      "script": "sudo labctl solve tshoot-capstone",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 1100,
+        "y": 210
+      },
+      "script": "sudo labctl reset tshoot-capstone",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}
