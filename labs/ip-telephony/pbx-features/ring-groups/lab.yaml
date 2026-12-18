@@ -1,0 +1,45 @@
+title: "Ring groups: several phones, one number"
+uid: 01MA3N5YYG87XKXECMN7T64WFS
+duration: 25
+summary: Make one number ring bob and carol at the same time and watch the PBX cancel the phone that lost, then ring them one after the other as a hunt group.
+objectives:
+  - Build a ring group with Dial() and & so one call rings several phones at once
+  - Explain the CANCEL and 487 a losing phone gets, and what its Reason header says
+  - Build a sequential hunt group from Dial() steps with their own timeouts, and predict who rings when
+
+checks:
+  - name: "Baseline: the three phones are registered with the PBX"
+    node: pbx
+    via: sh
+    cmd: asterisk -rx "pjsip show contacts" 2>/dev/null
+    regex: '1001/sip:1001@10\.0\.1\.11(.|\n)*1002/sip:1002@10\.0\.2\.12(.|\n)*1003/sip:1003@10\.0\.3\.13'
+    wait: 20
+    hint: The phones register a few seconds after the lab starts. On a phone, run `phone status`, or `phone register` to try again.
+  - name: "Task 1: number 2000 rings bob and carol at the same time"
+    node: pbx
+    via: sh
+    cmd: 'asterisk -rx "channel originate Local/2000@office application Wait 1" >/dev/null 2>&1; sleep 2; echo "ringing: $(asterisk -rx "core show channels concise" | grep -E "^PJSIP/100[23]-" | grep -c "!Ringing!")"; asterisk -rx "core show channels concise" | grep "^Local/" | cut -d! -f1 | xargs -r -I{} asterisk -rx "channel request hangup {}" >/dev/null'
+    contains: "ringing: 2"
+    hint: 'Add 2000 to the [office] context with `Dial(PJSIP/1002&PJSIP/1003,15)`, run `asterisk -rx "dialplan reload"`, and check with `asterisk -rx "dialplan show 2000@office"`.'
+  - name: "Task 2: you found how bob's phone answered the INVITE that was cancelled"
+    node: bob
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/cancelled-invite 2>/dev/null)" = 487 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Call 2000 from alice, answer on carol, and look in bob's /var/log/phone.log (or a capture on bob's link) for the response with CSeq ... INVITE right after the CANCEL."
+  - name: "Task 3: number 2001 rings bob first, then carol"
+    node: pbx
+    via: sh
+    cmd: 'asterisk -rx "channel originate Local/2001@office application Wait 1" >/dev/null 2>&1; r() { asterisk -rx "core show channels concise" | awk -F"!" "\$1 ~ /^PJSIP\/100[23]-/ && \$5 == \"Ringing\" {print substr(\$1, 7, 4)}" | sort | tr "\n" " "; }; sleep 2; echo "first: $(r)"; sleep 6; echo "then: $(r)"; asterisk -rx "core show channels concise" | grep "^Local/" | cut -d! -f1 | xargs -r -I{} asterisk -rx "channel request hangup {}" >/dev/null'
+    regex: 'first: 1002 \nthen: 1003 '
+    hint: 'Give 2001 two Dial() steps, `Dial(PJSIP/1002,6)` then `Dial(PJSIP/1003,6)`, and reload the dial plan. While a test call to 2001 is up, `asterisk -rx "core show channels concise"` lists who is ringing.'
+
+tests:
+  - name: "alice calls the ring group (2000)"
+    node: alice
+    cmd: phone call 2000
+    description: bob and carol ring together. Answer on one of them (bob answers or carol answers), then alice hangs up.
+  - name: "alice calls the hunt group (2001)"
+    node: alice
+    cmd: phone call 2001
+    description: bob rings for 6 seconds, then carol for 6 seconds. Answer on either while it rings, or let it run out.

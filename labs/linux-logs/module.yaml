@@ -1,0 +1,10 @@
+title: "Logs, performance and troubleshooting"
+uid: 01MA3N5YZWYYBBH6MB8129R2GC
+track: logs
+after: linux-systemd
+labs:   # course order (ADR-0017)
+  - primer
+  - journal
+  - performance
+  - troubleshooting
+aliases: [31-linux-logs]   # the module's key before ADR-0017 (check-ins, links, test-labs)

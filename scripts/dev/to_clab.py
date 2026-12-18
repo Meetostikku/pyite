@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Move a lab's topology out of lab.yaml into a committed <id>.clab.yml (docs/proposals/vscode-containerlab.md).
 
-    python3 scripts/dev/to_clab.py labs/03-routing-frr/07-redistribution [--image-tag <tag>]
+    python3 scripts/dev/to_clab.py labs/routing-frr/redistribution [--image-tag <tag>]
 
 Writes <id>.clab.yml and <id>.clab.yml.annotations.json (node positions) next to lab.yaml, and removes the
 `topology:` block from lab.yaml. Prototype: FRR and host nodes only, single labs only (no series yet).

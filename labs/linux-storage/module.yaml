@@ -1,0 +1,12 @@
+title: "Disks, file systems and mounts"
+uid: 01MA3N5Z0AY4W36218VZGXGTQV
+track: storage
+after: linux-systemd
+labs:   # course order (ADR-0017)
+  - primer
+  - disks
+  - lvm
+  - network
+  - health
+  - troubleshooting
+aliases: [29-linux-storage]   # the module's key before ADR-0017 (check-ins, links, test-labs)

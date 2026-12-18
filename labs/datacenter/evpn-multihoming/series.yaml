@@ -1,0 +1,94 @@
+title: EVPN multihoming
+uid: 01MA3N5YXYH326P5YSV01QTW65
+level: advanced
+tags: [datacenter, evpn, vxlan, multihoming, esi, all-active, df-election, aliasing, lacp]
+summary: Dual-home a server across two SR Linux leaves with EVPN All-Active multihoming, observing Route Types 1 and 4, preference-based DF election, aliasing, and mass withdraw.
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: leaf1 ↔ spine1 underlay link
+    hosts:
+      - {ip: 10.0.1.0, node: leaf1, iface: e1-1}
+      - {ip: 10.0.1.1, node: spine1, iface: e1-1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: leaf1 ↔ spine2 underlay link
+    hosts:
+      - {ip: 10.0.2.0, node: leaf1, iface: e1-2}
+      - {ip: 10.0.2.1, node: spine2, iface: e1-1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: leaf2 ↔ spine1 underlay link
+    hosts:
+      - {ip: 10.0.3.0, node: leaf2, iface: e1-1}
+      - {ip: 10.0.3.1, node: spine1, iface: e1-2}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: leaf2 ↔ spine2 underlay link
+    hosts:
+      - {ip: 10.0.4.0, node: leaf2, iface: e1-2}
+      - {ip: 10.0.4.1, node: spine2, iface: e1-2}
+  - prefix: 10.0.5.0/31
+    use: p2p
+    description: leaf3 ↔ spine1 underlay link
+    hosts:
+      - {ip: 10.0.5.0, node: leaf3, iface: e1-1}
+      - {ip: 10.0.5.1, node: spine1, iface: e1-3}
+  - prefix: 10.0.6.0/31
+    use: p2p
+    description: leaf3 ↔ spine2 underlay link
+    hosts:
+      - {ip: 10.0.6.0, node: leaf3, iface: e1-2}
+      - {ip: 10.0.6.1, node: spine2, iface: e1-3}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: spine1 loopback (EVPN RR1)
+    hosts:
+      - {ip: 10.255.0.1, node: spine1, iface: system0}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: spine2 loopback (EVPN RR2)
+    hosts:
+      - {ip: 10.255.0.2, node: spine2, iface: system0}
+  - prefix: 10.255.0.11/32
+    use: loopback
+    description: leaf1 loopback (VTEP1, ESI peer)
+    hosts:
+      - {ip: 10.255.0.11, node: leaf1, iface: system0}
+  - prefix: 10.255.0.12/32
+    use: loopback
+    description: leaf2 loopback (VTEP2, ESI peer)
+    hosts:
+      - {ip: 10.255.0.12, node: leaf2, iface: system0}
+  - prefix: 10.255.0.13/32
+    use: loopback
+    description: leaf3 loopback (VTEP3, remote leaf)
+    hosts:
+      - {ip: 10.255.0.13, node: leaf3, iface: system0}
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: Stretched Layer 2 tenant-a segment (VNI 10010) with dual-homed h1
+    hosts:
+      - {ip: 192.168.10.10, node: h1, iface: bond0}
+      - {ip: 192.168.10.20, node: h2, iface: eth1}
+
+tests:
+  - name: "Ping h1 → h2 over dual-homed bond0"
+    node: h1
+    cmd: ping -c 5 -W 1 192.168.10.20
+    record: 1m
+    description: Send ICMP traffic from dual-homed h1 to h2 across the EVPN multihomed fabric.
+  - name: "Inspect h1 LACP bond0 status"
+    node: h1
+    cmd: cat /proc/net/bonding/bond0
+    description: Verify both eth1 (leaf1) and eth2 (leaf2) are active 802.3ad slaves sharing one partner System MAC.
+  - name: "Multi-flow aliasing test h2 → h1 (4 flows, 5 s)"
+    node: h2
+    cmd: iperf3 -u -c 192.168.10.10 -b 5M -P 4 -t 5 --cport 50001
+    description: Send four parallel UDP flows from h2 to h1 on source ports 50001-50004 (5 Mbit/s each, within traffic budget) so leaf3 aliases them across both leaf1 and leaf2. Fixed ports of both parities; TCP's ephemeral ports are all even and land on one leaf.
+steps:   # course order (ADR-0017)
+  - mc-lag-no-peer-link
+  - esi-type-4-type-1
+  - df-election
+  - aliasing-mass-withdraw

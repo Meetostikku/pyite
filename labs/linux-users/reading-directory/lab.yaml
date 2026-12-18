@@ -1,0 +1,13 @@
+type: reading
+title: "Accounts from a directory: LDAP and SSSD"
+uid: 01MA3N5Z0FXFRWAVS6WXQ59GNE
+level: intermediate
+duration: 25
+tags: [linux, users, ldap, sssd, nss, nsswitch, getent, pam, directory, kerberos]
+summary: Why organisations keep accounts in one directory instead of on every server, how a Linux host finds them through the Name Service Switch, what an LDAP entry, a search and a bind are, how SSSD caches them, and how PAM's stack decides a login.
+objectives:
+  - Explain the problems local accounts cause on many servers, and what a central directory solves
+  - Describe how the Name Service Switch turns a name into an account, and how getent shows the result
+  - Read an LDAP entry for a person and a group, and explain a search and a bind
+  - Explain what SSSD does between a host and the directory, and why its cache matters
+  - Describe PAM's four stacks and how control flags such as required and sufficient decide a login

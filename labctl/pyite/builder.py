@@ -385,7 +385,12 @@ def save(data: dict, starter: str, regenerate: bool = True) -> dict:
     ordered = {k: data[k] for k in order if k in data} | {k: v for k, v in data.items() if k not in order}
     if tree:
         ordered.pop("id")
+    old = core._yaml(path / "lab.yaml").get("uid") if (path / "lab.yaml").is_file() else None
+    ordered.pop("uid", None)
+    if old:   # a lab's uid never changes (ADR-0017): keep it across saves
+        ordered = {"title": ordered.pop("title"), "uid": old, **ordered} if "title" in ordered else {"uid": old, **ordered}
     (path / "lab.yaml").write_text(yaml.safe_dump(ordered, sort_keys=False, width=120, allow_unicode=True))
+    core.register_new_lab(path)   # a new lab: its uid and, in a listed module, its list line
     lab = _to_clab(core.load_lab(path))
     where = path.relative_to(core.REPO) if path.is_relative_to(core.REPO) else path
     return {"id": lab.id, "path": f"{where}/", "errors": core.validate(lab), "files": sorted(files)}

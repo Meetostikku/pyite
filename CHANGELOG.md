@@ -7,6 +7,19 @@ the workbooks and the UI can still change between releases.
 
 ## [Unreleased]
 
+### Added
+
+- **A new subject: Automation, starting with Python for infrastructure** (`auto-python`). It starts from zero
+  Python: two reading lessons (why automate and where Python, Ansible and OpenTofu fit; JSON, YAML and Jinja2,
+  with the YAML values that load as something else), a series of five labs on FRR routers and an SR Linux node
+  from a new Python controller image, `pyite/auto` (scripts and JSON, Netmiko over SSH, an HTTP API, Nornir on
+  many devices, NETCONF with ncclient), a troubleshooting lab with three tickets, and a check-in. It also covers
+  Linux+ objective 4.3, Python basics. New glossary terms: Python, interpreter, venv, pip, PyPI, PEP, Jinja2,
+  REST, JSON-RPC, status code, Netmiko, Nornir, ncclient and datastore.
+- **Strict or suggested order per module.** `lab_sequence: yes` (the default) in a module.yaml means its
+  labs are done in order: the drawer and the VS Code tree number them and say "Do these in order".
+  `lab_sequence: no` makes the list a suggested order ("Any order"); the big labs and your own labs use it.
+
 ## [0.2.0] - 2026-12-17 (public beta)
 
 ### Highlights since 0.1.0

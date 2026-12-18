@@ -1,0 +1,29 @@
+title: "Who gets the processor: nice and renice"
+uid: 01MA3N5Z0C3360D4JV6V3YGGAG
+duration: 40
+summary: See how the scheduler shares a busy processor, lower a CPU-hungry program's priority with renice, start a job at low priority with nice, and change every process of one user at once.
+objectives:
+  - Read the NI and PRI columns of top and ps, and say what a nice value of 19 or -20 means
+  - Lower a running process's priority with renice and watch its share of the processor fall
+  - Start a program at a chosen nice value with nice
+  - Change the priority of all of one user's processes, and say why an ordinary user can't raise it back
+
+checks:
+  - name: "Task 1: encoder runs at nice 19"
+    node: srv1
+    via: sh
+    cmd: 'n=$(ps -o ni= -C encoder | head -1 | tr -d " "); [ "$n" = 19 ] && echo correct || echo "not yet (nice $n)"'
+    contains: correct
+    hint: "ps -o pid,ni,cmd -C encoder shows its nice value. renice changes it by process identifier."
+  - name: "Task 2: nightly-backup is running at nice 10"
+    node: srv1
+    via: sh
+    cmd: 'n=$(ps -o ni= -C nightly-backup | head -1 | tr -d " "); [ "$n" = 10 ] && echo correct || echo "not yet (nice ${n:-none})"'
+    contains: correct
+    hint: "pgrep -a nightly-backup says whether it runs at all. nice -n starts a program at a nice value."
+  - name: "Task 3: every one of bob's processes runs at nice 5"
+    node: srv1
+    via: sh
+    cmd: 'v=$(ps -o ni= -u bob | tr -d " " | sort -u); [ "$v" = 5 ] && echo correct || echo "not yet (nice values: $(echo $v))"'
+    contains: correct
+    hint: "ps -o pid,ni,cmd -u bob lists bob's processes. renice can pick processes by user."

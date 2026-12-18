@@ -1,0 +1,36 @@
+title: "Functions and errors: local, set -euo pipefail and trap"
+uid: 01MA3N5Z037W7F04VV8HE5PKE7
+duration: 50
+summary: Split backup-check into functions with local variables and return statuses, measure what set -e, set -u and set -o pipefail catch and what they miss, and clean up a temporary file made with mktemp with a trap on EXIT, however the script ends.
+
+objectives:
+  - Write a function with local variables, and tell its return status (0 to 255) from its output
+  - Explain what set -e, set -u and set -o pipefail each stop, and measure where set -e is ignored (an if condition, an && list)
+  - Remove a temporary file made with mktemp with trap … EXIT, on success and on failure
+  - Give a script exit statuses that callers can rely on, and read 126, 127 and 128+n
+
+checks:
+  - name: "Task 1: /root/answers/return-300 holds the status a function gives after return 300"
+    node: srv1
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/return-300 2>/dev/null)" = 44 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Define the function, call it, and echo $? on the very next command."
+  - name: "Task 2: backup-check uses a function, prints checked N, problems M last, and exits 1 when M is not 0"
+    node: srv1
+    via: sh
+    cmd: 'b=/usr/local/bin/backup-check; out=$($b 2>&1); rc=$?; g=$(find /srv/backup -name "office-*.tar.gz" ! -name "* *" -size +0 | sort | tail -n 1); grep -Eq "^[a-z_]+\(\) *\{" $b && [ $rc -eq 1 ] && [ "$(echo "$out" | tail -n 1)" = "checked 4, problems 1" ] && [ "$($b "$g" | tail -n 1)" = "checked 1, problems 0" ] && $b "$g" >/dev/null && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run backup-check, then echo $?. Is problems counted with check_one … || problems=…?"
+  - name: "Task 3: /root/answers/strict-if holds the line strict-if.sh prints after the failed copy"
+    node: srv1
+    via: sh
+    cmd: 'grep -qx "if: the copy worked" /root/answers/strict-if 2>/dev/null && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run bash /srv/demo/strict-if.sh and copy the second line exactly."
+  - name: "Task 4: backup-check runs with set -euo pipefail, writes -o REPORT, and leaves no temporary file even when it fails"
+    node: srv1
+    via: sh
+    cmd: 'b=/usr/local/bin/backup-check; r=/var/lib/srvcheck/backups.txt; rm -f $r; $b -o $r >/dev/null 2>&1; rc=$?; $b -o /nonexistent/dir/r.txt >/dev/null 2>&1; rc2=$?; left=$(ls /tmp/backup-check.* 2>/dev/null | wc -l); grep -q "^set -euo pipefail" $b && [ $rc -eq 1 ] && [ "$(tail -n 1 $r 2>/dev/null)" = "checked 4, problems 1" ] && grep -q "^EMPTY " $r && [ $rc2 -ne 0 ] && [ $left -eq 0 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "After backup-check -o /nonexistent/dir/r.txt, ls /tmp/backup-check.* shows whether the trap removed the temporary file."

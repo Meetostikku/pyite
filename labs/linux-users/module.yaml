@@ -1,0 +1,11 @@
+title: "Users, groups and permissions"
+uid: 01MA3N5Z0ENEB73GN8Q2Y7JR9K
+track: users
+after: linux-shell
+labs:   # course order (ADR-0017)
+  - primer
+  - accounts
+  - permissions
+  - reading-directory
+  - troubleshooting
+aliases: [26-linux-users]   # the module's key before ADR-0017 (check-ins, links, test-labs)

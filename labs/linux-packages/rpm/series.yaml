@@ -1,0 +1,31 @@
+title: "Red Hat packages: dnf and rpm"
+uid: 01MA3N5Z0214B53V3F3AR92DJY
+level: foundation
+tags: [linux, packages, almalinux, rhel, dnf, rpm, createrepo_c, repositories, gpg]
+summary: Install, query and undo software on an AlmaLinux server from the company's own mirror with dnf, ask the RPM database who owns a file and which files changed, install a package file with its dependencies, and add a vendor's signed repository and a local one made with createrepo_c.
+
+ipam:
+  - prefix: 192.168.29.0/24
+    use: lan
+    description: the server LAN; repo1 serves its repositories over HTTP (tcp 80)
+    hosts:
+      - {ip: 192.168.29.1, node: repo1, iface: eth1}
+      - {ip: 192.168.29.10, node: srv1, iface: eth1}
+
+tests:
+  - name: "srv1: the repositories dnf uses"
+    node: srv1
+    cmd: 'dnf repolist --all 2>&1; echo; for f in /etc/yum.repos.d/*.repo; do grep -q "^enabled=1" $f && { echo "== $f"; grep -v "^#" $f; }; done'
+    description: Every repository dnf knows, enabled or not, and the files of the enabled ones.
+  - name: "srv1: what is installed from the lab's packages"
+    node: srv1
+    cmd: 'rpm -q acme-report acme-agent acme-monitor acme-backup jq oniguruma tree 2>&1; echo; dnf history list 2>&1 | head -8'
+    description: Each package's name-version-release, or "is not installed", and dnf's last transactions.
+  - name: "repo1: what the company mirror serves"
+    node: repo1
+    cmd: 'for r in el10 acme; do echo "== $r"; ls /srv/repo/$r/Packages; ls /srv/repo/$r/repodata | head -4; done'
+    description: The packages and the metadata createrepo_c wrote for each repository.
+steps:   # course order (ADR-0017)
+  - dnf
+  - rpm
+  - repositories

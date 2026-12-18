@@ -94,7 +94,7 @@ def protocols(lab) -> dict:
 def _lab_protocols(lab) -> dict:
     dirs = [lab.path]
     if (lab.path.parent / "series.yaml").exists():
-        dirs = [lab.path.parent] + sorted(d for d in lab.path.parent.iterdir() if d.is_dir() and d.name <= lab.path.name)
+        dirs = [lab.path.parent] + core.series_steps(lab, upto=True)   # this step and the ones before it
     out = dict.fromkeys(PROTO_RX, False)
     for d in dirs:
         for f in [*(d / "configs").glob("*"), *(d / "solution").rglob("*")]:

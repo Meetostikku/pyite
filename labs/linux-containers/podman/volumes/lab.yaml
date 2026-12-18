@@ -1,0 +1,29 @@
+title: "Keeping data: volumes and bind mounts"
+uid: 01MA3N5YZR1H07M9YSMY4ZP8PD
+duration: 45
+summary: Keep a container's data after the container is gone, in a named volume Podman manages or in a directory of the server mounted into it, read-only where it only reads, and make a bind mount writable for a rootless container by mapping its owner.
+objectives:
+  - Create and use a named volume, and find where Podman keeps it
+  - Bind-mount a server directory into a container, read-only with :ro
+  - Run containers as a normal user (rootless) and read the user namespace mapping in /etc/subuid
+  - Make a bind mount writable for a user inside a rootless container with podman unshare or :U
+
+checks:
+  - name: "Task 1: the named volume notes holds note.txt with your first note"
+    node: srv1
+    via: sh
+    cmd: 'm=$(podman volume inspect notes --format "{{.Mountpoint}}" 2>/dev/null) && cat "$m/note.txt" 2>/dev/null || echo "no volume named notes, or no note.txt in it"'
+    contains: 'first note'
+    hint: "podman volume create notes, then podman run --rm -v notes:/data ... writes into it. podman volume inspect notes shows its Mountpoint."
+  - name: "Task 2: a container named web runs with /srv/www mounted read-only at /www"
+    node: srv1
+    via: sh
+    cmd: 'podman inspect web --format "{{.State.Status}}{{range .Mounts}} {{.Source}}:{{.Destination}}:{{.RW}}{{end}}" 2>/dev/null || echo "no container named web"'
+    regex: '^running .*/srv/www:/www:false'
+    hint: "-v /srv/www:/www:ro mounts the directory read-only. podman inspect web shows each mount and whether it is RW."
+  - name: "Task 3: deploy's rootless container wrote report.txt into /home/deploy/out as its user 1000"
+    node: srv1
+    via: sh
+    cmd: 'f=/home/deploy/out/report.txt; [ -s $f ] && echo "owner on srv1: $(stat -c %u $f)" || echo "no report.txt yet"'
+    regex: '^owner on srv1: 100999$'
+    hint: "Inside deploy's containers, user 1000 is a subordinate ID on srv1 (/etc/subuid). podman unshare chown 1000:1000 ~/out, run as deploy, gives that user the directory."

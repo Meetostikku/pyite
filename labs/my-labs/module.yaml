@@ -1,0 +1,7 @@
+title: "Demos and your own labs"
+uid: 01MA3N5Z0RAMB4CT652VBVYPAC
+track: demo
+lab_sequence: no   # each lab stands on its own: any order (user, 2026-12-17)
+labs:   # course order (ADR-0017)
+  - triangle
+aliases: [90-my-labs]   # the module's key before ADR-0017 (check-ins, links, test-labs)

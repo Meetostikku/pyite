@@ -6,13 +6,18 @@
 areas:
   - id: networking
     title: Networking
+    modules: [start-here, basics, switching, routing, ip-services, tcp, ospf, isis, bgp, internet-edge, multicast, qos, mpls, sr-mpls, srv6, datacenter, ai-networking, automation, troubleshooting, big-labs, platform, wan-vpn, my-labs]
   - id: cybersecurity
     title: Cybersecurity
     color: attack
     note: "⚠ the attacks run inside your lab only"
+    modules: [security, cyber-compliance, cyber-hardening]
   - id: infrastructure
     title: Linux                 # Linux administration: modules 25-34 (docs/CURRICULUM.md, Linux)
+    modules: [linux-shell, linux-users, linux-systemd, linux-packages, linux-storage, linux-networking, linux-logs, linux-security, linux-scripting, linux-containers]
   - id: automation
-    title: Automation            # Ansible, Terraform and friends (no modules yet)
+    title: Automation            # Python first (auto-python); Ansible, NetBox, OpenTofu, CI/CD to follow
+    modules: [auto-python]
   - id: voip
     title: Telephony
+    modules: [pstn, ip-telephony]

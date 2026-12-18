@@ -1,8 +1,9 @@
 """Module check-ins: a short multiple-choice quiz that lets a learner skip a module they already know.
 
-One file per module, labs/_checkins/<module>.yaml (docs/CHECKIN_DESIGN.md):
+One file per module, labs/_checkins/<module key>.yaml (docs/CHECKIN_DESIGN.md); an old key
+(02-switching) in the module's aliases still finds it:
 
-    module: 02-switching
+    module: switching
     pass: 6          # right answers needed, out of `ask`
     ask: 8           # questions per attempt, drawn from the pool
     questions:
@@ -28,9 +29,18 @@ DIR = core.LABS_DIR / "_checkins"
 ATTEMPTS: dict[str, dict] = {}       # attempt token -> {module, questions: [(qi, order)], started}
 
 
-def _load(module: str) -> dict:
+def module_key(module: str) -> str:
+    """A module's key from its key, an old key kept in its aliases (06-ospf, before ADR-0017) or its uid."""
     if not core.LAB_REF.match(module or ""):
         raise LabError(f"bad module '{module}'")
+    if (DIR / f"{module}.yaml").exists():
+        return module
+    m = core.find_module(module)
+    return m["key"] if m else module
+
+
+def _load(module: str) -> dict:
+    module = module_key(module)
     f = DIR / f"{module}.yaml"
     if not f.exists():
         raise LabError(f"no check-in for {module}")
@@ -55,6 +65,7 @@ def validate(module: str) -> list[str]:
     except (LabError, yaml.YAMLError) as e:
         return [str(e)]
     errs, qs = [], d.get("questions") or []
+    module = module_key(module)
     if d.get("module") != module:
         errs.append(f"module must be '{module}' (the file name)")
     ask, need = d.get("ask", 8), d.get("pass", 6)
@@ -92,6 +103,7 @@ def start(module: str) -> dict:
         served.append({"q": qs[qi]["q"], "options": [qs[qi]["options"][o] for o in order]})
     for t in [t for t, a in ATTEMPTS.items() if time.time() - a["started"] > 6 * 3600]:
         del ATTEMPTS[t]                                  # forget abandoned attempts
+    module = module_key(module)
     ATTEMPTS[token] = {"module": module, "plan": plan, "answers": {}, "started": time.time()}
     return {"token": token, "module": module, "pass": d.get("pass", 6), "questions": served}
 

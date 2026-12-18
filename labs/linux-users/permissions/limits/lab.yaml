@@ -1,0 +1,28 @@
+title: "Resource limits and login profiles"
+uid: 01MA3N5Z0EA87BQRMZCHRQ17K2
+duration: 40
+summary: Read a process's resource limits, see the soft and hard limit at work, give a group a limit on open files and everyone a ban on core dumps with pam_limits, and set something every login shell gets with /etc/profile.d.
+objectives:
+  - Read a shell's soft and hard limits with ulimit and another process's with prlimit, and say who may raise which
+  - Set limits per group and for everyone in /etc/security/limits.d, and say which sessions pam_limits applies them to
+  - Make every login shell start with a setting from /etc/profile.d, and say which shells read it
+
+checks:
+  - name: "Task 1: members of alpha get at most 512 open files, raisable to 1024"
+    node: srv1
+    via: sh
+    cmd: 'r=$(su -l bob -c "ulimit -Sn; ulimit -Hn" 2>/dev/null | tr "\n" " "); [ "$r" = "512 1024 " ] && echo correct || echo "not yet: bob gets soft and hard $r"'
+    contains: correct
+    hint: "su -l bob -c 'ulimit -Sn; ulimit -Hn' shows what a login gets. limits.conf(5) gives the line format; @ names a group."
+  - name: "Task 2: no login except root's may write a core dump"
+    node: srv1
+    via: sh
+    cmd: 'r=$(su -l carol -c "ulimit -Hc" 2>/dev/null); [ "$r" = 0 ] && echo correct || echo "not yet: carol may write core files up to $r"'
+    contains: correct
+    hint: "core is the item for core dump size. Which domain means everyone?"
+  - name: "Task 3: every login shell closes itself after 15 minutes idle"
+    node: srv1
+    via: sh
+    cmd: 'r=$(su -l carol -c "echo \$TMOUT" 2>/dev/null); [ "$r" = 900 ] && echo correct || echo "not yet: TMOUT is \"$r\""'
+    contains: correct
+    hint: "bash's TMOUT is in seconds. /etc/profile reads every *.sh file in /etc/profile.d."

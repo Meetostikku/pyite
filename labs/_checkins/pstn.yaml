@@ -1,0 +1,103 @@
+# Check-in for 23-pstn (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: pstn
+ask: 8
+pass: 6
+questions:
+  - q: A Strowger step-by-step exchange finds a trunk group full. Why can't it easily send the call another way?
+    options:
+      - Each digit moved a switch stage as soon as it was dialled, before the exchange knew the whole number
+      - A Strowger exchange could only connect one subscriber line at a time
+      - Rotary dials couldn't send every digit, so some routes were out of reach
+    lab: pstn-reading-a-history-of-telephony
+    why: With direct control, the call was committed digit by digit, and nothing remembered the full number to pick a second route.
+  - q: Which idea did crossbar switching make standard, and why does it still matter for SS7 and Voice over IP (VoIP)?
+    options:
+      - Shared control logic sets the call up and then steps aside, separate from the voice path
+      - Voice is turned into 64 kbit/s digital streams inside the switch
+      - Voice travels in packets that share one line
+    lab: pstn-reading-a-history-of-telephony
+    why: Splitting call control from the voice path is the same split later used by electronic switches, SS7 and SIP.
+  - q: Why do phone companies use tandem switches instead of wiring every end office straight to every other one?
+    options:
+      - A full mesh of trunks grows very fast as offices are added; a tandem carries traffic between offices with far fewer trunk groups
+      - End offices are unable to talk directly to another end office
+      - Only a tandem can supply the -48 V battery that powers subscriber phones
+    lab: pstn-reading-how-the-phone-network-works
+    why: Connecting N offices directly takes N(N-1)/2 trunk groups, most of them barely used, so a tandem aggregates them.
+  - q: On a busy holiday the trunk between two central offices is completely full. What happens to the calls already up, and to a new caller?
+    options:
+      - The calls already up stay clear on their own circuits; the new caller gets a fast busy or an announcement
+      - Every call gets choppy as the switch shares the trunk among everyone
+      - The new caller's voice is held in memory until a circuit frees up
+    lab: pstn-reading-how-the-phone-network-works
+    why: Circuit switching gives each call its own channel and handles overload by blocking new attempts.
+  - q: A phone is ringing. How does the central office know to stop the ringing the moment someone picks up?
+    options:
+      - Lifting the handset closes the DC loop, so current flows and the line card trips the ringing
+      - The phone sends a special Dual-Tone Multi-Frequency (DTMF) tone back on answer
+      - Ringing always stops after one burst, whether or not anyone answers
+    lab: pstn-reading-pots-the-analog-line
+    why: The ringer only passes AC while on-hook; going off-hook lets DC flow, and the central office senses that current.
+  - q: The same local line has no echo on a call across town but noticeable echo on a long-distance call. Why?
+    options:
+      - The hybrid leaks a little energy on both calls, but the longer round trip makes the reflection arrive late enough to hear
+      - Local calls don't go through a two-wire to four-wire hybrid at all
+      - Long-distance trunks amplify the ringing voltage into echo
+    lab: pstn-reading-pots-the-analog-line
+    why: A reflection back within a few milliseconds blends into sidetone; once the delay reaches tens of milliseconds, the ear hears it as echo.
+  - q: Why does the telephone network sample voice 8,000 times a second rather than 4,000?
+    options:
+      - You must sample at more than twice the highest frequency, and the voice channel runs up to about 4 kHz
+      - Human ears can't hear anything above 8 kHz
+      - A copper pair can only carry 8,000 bits per second
+    lab: pstn-reading-digital-voice-and-tdm
+    why: The Nyquist rule says twice the 4 kHz channel, so 8 kHz captures the whole 300–3400 Hz voice band without aliasing.
+  - q: A company's new PBX (Private Branch Exchange) runs on its own clock instead of taking timing from the carrier's T1 line. What do users notice?
+    options:
+      - Now and then a faint click on calls, and fax or modem calls often fail
+      - Calls switch from one G.711 companding law to the other
+      - Each call starts using twice its normal bandwidth
+    lab: pstn-reading-digital-voice-and-tdm
+    why: Two free-running clocks drift apart, so the receiving buffer overflows or runs dry and a frame is dropped or repeated, a "slip".
+  - q: A T1 carries 24 voice channels of 64 kbit/s, which is 1.536 Mbit/s. Why does the line run at 1.544 Mbit/s?
+    options:
+      - Every 125 µs frame adds one framing bit, which adds up to 8 kbit/s
+      - The last channel runs faster because it also carries signalling
+      - The line coding inserts extra bits whenever there are long runs of zeros
+    lab: pstn-reading-t1-and-e1
+    why: 193 bits per frame times 8,000 frames a second is 1,544,000 bit/s.
+  - q: On a North American T1 Integrated Services Digital Network (ISDN) Primary Rate Interface (PRI), where does the call signalling for all 23 voice channels travel?
+    options:
+      - On channel 24, a dedicated 64 kbit/s D channel
+      - In a bit stolen from each voice channel every sixth frame
+      - In the single framing bit of each T1 frame
+    lab: pstn-reading-isdn-bri-and-pri
+    why: PRI keeps channels 1–23 fully clear for voice and puts all signalling on its own D channel.
+  - q: Two switches set up a call over Signalling System No. 7 (SS7), with the messages passing through a Signal Transfer Point (STP). Which way does the voice go?
+    options:
+      - Straight over the voice trunk between the two switches; it never passes through the STP
+      - Through the STP, inside the same signalling packets
+      - Through the central database server, so billing can follow the call
+    lab: pstn-reading-ss7-signalling-between-switches
+    why: The STP only routes signalling messages; the voice travels on the circuit those messages name.
+  - q: Why did SS7 put an end to "blue box" fraud, where callers whistled 2600 Hz tones into the phone?
+    options:
+      - Trunk control moved to a separate signalling network that a caller's audio can't reach
+      - SS7 filters every frequency above 2000 Hz out of voice calls
+      - SS7 encrypts the copper line to each home
+    lab: pstn-reading-ss7-signalling-between-switches
+    why: The tone still goes down the line, but it's just sound now; switches only obey SS7 messages.
+  - q: Why did the Session Initiation Protocol (SIP) win out over H.323 for most IP telephony?
+    options:
+      - SIP is readable text and carries the media offer inside its own messages, instead of binary encoding and several separate channels
+      - H.323 could only carry text messages, never voice
+      - SIP carries the voice itself, so no separate media protocol is needed
+    lab: pstn-reading-the-road-to-ip-telephony
+    why: One text protocol for both call control and codec negotiation made SIP far easier to debug, extend and pass through firewalls.
+  - q: Why do VoIP networks send fax with T.38 rather than as plain fax tones inside a G.711 voice call?
+    options:
+      - Fax modems cope badly with jitter and lost packets; T.38 turns the fax into digital packets with redundancy at the gateway
+      - G.711 can't carry the 300–3400 Hz band that fax uses
+      - T.38 squeezes fax pages into SS7 messages
+    lab: pstn-reading-the-road-to-ip-telephony
+    why: One lost audio packet can break a fax modem's sync, while T.38 recovers losses and rebuilds clean tones at the far gateway.

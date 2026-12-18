@@ -1,4 +1,4 @@
-# pyite/linux: a Debian server with systemd as process 1, for the Linux modules (labs/25-linux-* to 34-linux-*).
+# pyite/linux: a Debian server with systemd as process 1, for the Linux modules (labs/linux-*).
 #   - systemd runs in the lab container as on a server: systemctl, journalctl, unit files, timers, services
 #   - man pages, info pages and /usr/share/doc are installed (the full debian image, not -slim, which strips them)
 #   - the PYITE host helper nf-links runs after containerlab attaches the links, as on pyite/host

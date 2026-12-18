@@ -1,0 +1,48 @@
+title: "Keeping the NAT pinhole open: timeouts and OPTIONS keep-alives"
+uid: 01MA3N5YYFA699ZTRVA7XDG8Z0
+duration: 25
+summary: nat1 forgets a quiet UDP flow, and with it the way in to alice. Shorten its timeout, take away the phone's own keep-alives, watch incoming calls fail between registrations, and let the PBX keep the pinhole open with OPTIONS.
+objectives:
+  - Read a NAT row's timeout and explain when Linux keeps a UDP flow for the short or the long timeout
+  - Show that an incoming call fails once the NAT has forgotten the phone's flow
+  - Explain what the phone's own keep-alives did, and what happens without them
+  - Keep the pinhole open from the PBX with qualify_frequency, set against the NAT's timeout
+
+checks:
+  - name: "Task 1: nat1 forgets a quiet UDP flow after 20 seconds"
+    node: nat1
+    via: sh
+    cmd: sysctl -n net.netfilter.nf_conntrack_udp_timeout net.netfilter.nf_conntrack_udp_timeout_stream | tr '\n' ' '
+    regex: '^20 20\s*$'
+    hint: Set both net.netfilter.nf_conntrack_udp_timeout and net.netfilter.nf_conntrack_udp_timeout_stream to 20 on nat1 with sysctl -w.
+  - name: "Task 2: alice's phone sends no keep-alives any more"
+    node: alice
+    via: sh
+    cmd: nft list table ip phone 2>/dev/null
+    regex: 'udp length 10 counter packets [1-9]\d* bytes \d+ drop'
+    wait: 30
+    hint: Load the ip phone table on alice from the workbook, then wait for the next keep-alive (about 13 s) and list it again.
+  - name: "Task 3: the PBX qualifies alice more often than nat1's timeout, and she answers"
+    node: pbx
+    via: sh
+    cmd: 'asterisk -rx "pjsip show aor 1001" 2>/dev/null | grep -E "^ qualify_frequency"; asterisk -rx "pjsip show contacts" 2>/dev/null | grep "1001/"'
+    regex: 'qualify_frequency\s+:\s+([1-9]|1[0-9])\s(.|\n)*1001/sip:1001@203\.0\.113\.2:\d+\S*\s+\S+\s+Avail'
+    wait: 30
+    hint: Set qualify_frequency on the [1001] aor section below 20, reload PJSIP, and run `phone register` on alice so the PBX has her current port.
+  - name: "Task 3: alice still takes a call after 25 quiet seconds"
+    node: pbx
+    via: sh
+    timeout: 60
+    cmd: 'asterisk -rx "pjsip show aor 1001" 2>/dev/null | grep -E "^ qualify_frequency"; sleep 25; asterisk -rx "channel originate PJSIP/1001 application Wait 4" >/dev/null 2>&1; sleep 2; asterisk -rx "core show channels concise" | grep -q "^PJSIP/1001-.*!Up!Wait!" && echo "alice answered" || echo "alice did not answer"; sleep 3'
+    regex: 'qualify_frequency\s+:\s+([1-9]|1[0-9])\s(.|\n)*alice answered'
+    hint: "Watch nat1's row for alice's SIP flow (`conntrack -L -p udp`) count down. What packet refreshes it, and how often?"
+
+tests:
+  - name: "nat1: alice's SIP row, every 5 s for a minute"
+    node: nat1
+    cmd: "sh -c 'for i in $(seq 12); do date +%T; conntrack -L -p udp --orig-port-src 5060 2>/dev/null; sleep 5; done'"
+    description: The row for alice's SIP flow and its seconds left, printed every 5 seconds.
+  - name: "The PBX calls alice"
+    node: pbx
+    cmd: sh -c 'asterisk -rx "channel originate PJSIP/1001 application Wait 4"; sleep 2; asterisk -rx "core show channels concise"; sleep 3'
+    description: The PBX rings alice and, if she answers, holds the call for 4 seconds.

@@ -1,0 +1,117 @@
+# Check-in for 05-tcp (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: tcp
+ask: 8
+pass: 6
+questions:
+  - q: client's application writes 100 bytes, then another 200 bytes. What does server's application get?
+    options:
+      - 300 bytes in order, maybe in a single read, so the application has to mark where its own messages end
+      - Exactly two reads, 100 bytes and then 200, because TCP keeps each write as one message
+      - Whichever part arrives first, so the 200 bytes may come before the 100
+    lab: tcp-primer
+    why: TCP delivers a stream of bytes in order, once each, with no message boundaries of its own.
+  - q: Why isn't a two-packet handshake (a SYN, then a SYN-ACK) enough to open a Transmission Control Protocol (TCP) connection?
+    options:
+      - server would never learn that client got its SYN-ACK and really asked, so an old or forged SYN could open a connection
+      - The options agreed in the handshake need three packets to fit
+      - client needs the third packet to choose its source port
+    lab: tcp-connections-handshake
+    why: The third packet acknowledges server's starting sequence number, proving the client is real and wants this connection.
+  - q: One user says a connection fails immediately; another says it hangs for about a minute and then fails. Which is which?
+    options:
+      - Immediately is a reset (RST) from a host with nothing listening; the hang is a firewall silently dropping the SYN
+      - Immediately is a firewall dropping the SYN; the hang is a host with nothing listening
+      - Both are resets; the hang just means the server is busy
+    lab: tcp-connections-closing
+    why: A RST answers within one round trip, while a dropped SYN gets no answer, so the client keeps retrying on a doubling timer.
+  - q: A flood of SYNs with fake source addresses has filled server's queue of half-open connections. With SYN cookies on, why can real users still connect?
+    options:
+      - When the queue is full, server keeps no state for new SYNs; the state travels inside its SYN-ACK's sequence number
+      - server recognises the fake addresses and stops answering them
+      - SYN cookies make the queue big enough to hold the whole flood
+    lab: tcp-connections-syn-cookies
+    why: Only a client that really received the SYN-ACK can send back the matching ACK, so the flood has nothing to fill.
+  - q: Why does a sender wait for three duplicate acknowledgements (ACKs) before a fast retransmit, instead of resending on the first one?
+    options:
+      - One or two duplicates can come from segments that were only reordered; three in a row is strong evidence of a real loss
+      - The receiver only sends a duplicate ACK for every third segment
+      - The sender must wait for its retransmission timeout first anyway
+    lab: tcp-reliability-fast-retransmit
+    why: A slightly late segment causes a duplicate or two and then fills the gap, so resending on the first would waste bandwidth.
+  - q: A backup without window scaling uses a 65,535-byte window on a 20 Mbit/s link with a 100 ms round trip, and nothing is lost. About how fast can it go?
+    options:
+      - About 5.2 Mbit/s, one window per round trip, however fast the link is
+      - About 20 Mbit/s, the speed of the link
+      - About 10 Mbit/s, half the link, because ACKs use the other half
+    lab: tcp-flow-control-window-scaling
+    why: Throughput can't exceed the window divided by the round-trip time, and 65,535 bytes every 0.1 s is about 5.2 Mbit/s.
+  - q: Two Reno senders hold windows of 80 and 20 segments when a loss hits both. Why does halving each window make them fairer than taking 10 from each?
+    options:
+      - Halving takes more from the bigger window, so the gap shrinks at every loss
+      - Halving resets both senders to the same window
+      - Halving is just faster to compute; fairness comes from the receiver
+    lab: tcp-reading-congestion
+    why: 80 and 20 become 40 and 10, a gap of 30 instead of 60, while subtracting the same amount leaves the gap as it was.
+  - q: Why does raising the initial congestion window from 10 to 20 segments make short web pages load faster?
+    options:
+      - A page of 11 to 20 segments now fits in the first flight, saving a whole round trip
+      - It doubles the bandwidth of the link for the first second
+      - It turns off slow start for the whole connection
+    lab: tcp-congestion-control-slow-start
+    why: On short transfers the number of round trips, not the bandwidth, decides how long they take.
+  - q: CUBIC and BBR (Bottleneck Bandwidth and Round-trip propagation time) both fill the same 10 Mbit/s link. Why is BBR's round trip much shorter?
+    options:
+      - BBR paces at the bottleneck rate it measured and caps what's in flight, so it never fills the router's queue
+      - BBR sends smaller packets, which cross the link faster
+      - BBR gets priority in the router's queue
+    lab: tcp-congestion-control-bbr
+    why: Loss-based CUBIC grows until the queue overflows, while BBR aims for about one bandwidth-delay product in flight, so little waits in the queue.
+  - q: During a big upload a ping jumps to hundreds of milliseconds, yet the router's 1,000-packet queue has dropped nothing. What is going on?
+    options:
+      - The buffer never filled, so the sender saw no loss and kept growing a standing queue that every packet waits in
+      - The link is losing the pings, and the long times are resends
+      - The router slows pings down on purpose while the upload runs
+    lab: tcp-queues-ecn-bufferbloat
+    why: A plain queue only signals by dropping when it is full; until then the sender keeps growing and the wait gets longer.
+  - q: A router uses Explicit Congestion Notification (ECN) and marks packets instead of dropping them. What does the sender gain?
+    options:
+      - The same slow-down signal with no lost packets, so nothing has to be resent
+      - It no longer needs to slow down at all
+      - A bigger receive window from the other end
+    lab: tcp-queues-ecn-ecn
+    why: A marked packet is still delivered, and the mark carries the congestion signal with it.
+  - q: A link in the middle has a smaller Maximum Transmission Unit (MTU), and its "fragmentation needed" messages are blocked on the way back to server. The small home page loads but a big file gets 0 bytes. Why?
+    options:
+      - Small packets fit the link, but the first full-size data packet is dropped and server never learns why
+      - The big file is blocked by a firewall rule for large files
+      - The handshake failed, so only the cached home page loaded
+    lab: tcp-segments-latency-mss-clamping
+    why: Without the ICMP (Internet Control Message Protocol) message, server keeps resending the same full-size packet, which can never cross that link.
+  - q: On a 20 ms round trip, a request written as a small header and then a small body takes about 94 ms to get its answer. Why so long?
+    options:
+      - server delays its acknowledgement (ACK) for the half request, and client's Nagle algorithm won't send the body until that ACK arrives
+      - The path drops the body, so it has to be resent after a timeout
+      - server's application waits before it reads new requests
+    lab: tcp-segments-latency-nagle
+    why: Each side waits for the other, so the timers on the two hosts, not the network, add the delay.
+  - q: A tunnel fails under an idle connection. Why can't the retransmission timer notice?
+    options:
+      - It only runs while data is unacknowledged, and an idle connection has none
+      - It only runs during the handshake
+      - It noticed, but waits for the application to ask
+    lab: tcp-segments-latency-keepalives
+    why: With nothing in flight there is nothing to time out; only a keepalive probe creates traffic that tests the path.
+  - q: Someone says "ping works, so it isn't the network." Why is that unsafe for a slow TCP transfer?
+    options:
+      - A default ping is a small packet with no TCP windows, so it can't reveal MTU, window or option problems
+      - Ping uses a different route from TCP
+      - Ping is always answered by the first router, not the far host
+    lab: tcp-reading-performance
+    why: Ping only proves the hosts can reach each other; full-size segments and large windows are a different test.
+  - q: A user's upload from their PC to the server is slow. Whose live socket statistics best show what is holding it back?
+    options:
+      - The PC's, because for an upload it is the sender
+      - The server's, because servers keep the most detailed statistics
+      - The nearest router's, because it sees both directions
+    lab: tcp-troubleshooting
+    why: The sender knows what limits it, whether the receive window, its congestion window, retransmissions or its own buffer.

@@ -1,0 +1,410 @@
+# ncclient: NETCONF to srl1, candidate and commit
+
+## Before you start
+
+- `py-net-api`: requests, an application programming interface (API) that answers in JavaScript Object Notation (JSON), datastores (`state`, `running`, `candidate`) and handling errors.
+- `auto-yang` and `auto-gnmi` teach SR Linux's YANG (Yet Another Next Generation) model and gNMI, the other model-driven interface. This lab explains what it uses.
+
+## Scenario
+
+So far every script has only read. Changing a router from a script is where automation pays off, and where a half-applied change hurts most. The Network Configuration Protocol (NETCONF) was designed for exactly that: configuration as structured data, changed in a scratch copy and applied in one step. In this lab you open a NETCONF session to srl1 with ncclient, read an interface's configuration, and change its description through the candidate datastore and a commit.
+
+| Node | Platform | Role | Management address |
+|---|---|---|---|
+| `ctl` | Linux with Python 3.13, ncclient 0.6 and lxml 5.4 | the controller | `eth1` `192.168.0.10/24` |
+| `r1` | FRRouting (FRR) 10.4, AS65001 | router | `eth1` `192.168.0.1/24` |
+| `r2` | FRR 10.4, AS65002 | router | `eth1` `192.168.0.2/24` |
+| `srl1` | Nokia SR Linux 25.10, AS65003 | router; NETCONF on port 830 | `e1-1` `192.168.0.3/24` |
+
+srl1's `ethernet-1/2` is its link to r2, `10.0.2.1/31`; it has no description yet. srl1 serves NETCONF on Transmission Control Protocol (TCP) port 830 in its default network instance (`system netconf-server lab` in its configuration), with the same test login as its API.
+
+## Concepts for this lab
+
+### NETCONF in four layers
+
+NETCONF, defined in Request for Comments (RFC) 6241, is a protocol for reading and changing a device's configuration as data. RFC 6241 §1.2 draws it in four layers:
+
+| Layer | What it is | In this lab |
+|---|---|---|
+| Content | the configuration and state data itself, laid out by a YANG model | `<interface><name>ethernet-1/2</name>…` |
+| Operations | what you ask for: `<get-config>`, `<edit-config>`, `<commit>`, `<lock>` … | Parts 2 and 3 |
+| Messages | every operation is an `<rpc>`, every answer an `<rpc-reply>` with the same `message-id` | ncclient numbers them for you |
+| Secure transport | the encrypted channel | Secure Shell (SSH) |
+
+Everything is **XML** (Extensible Markup Language): data in nested, named tags, `<description>to r2</description>`. A tag can carry a **namespace**, a URL-like name in `xmlns="…"`, which says which YANG model the tag comes from; two models can both have an `<interface>` and the namespace tells them apart. srl1's interfaces model is `urn:nokia.com:srlinux:chassis:interfaces`.
+
+### Over SSH, on port 830
+
+NETCONF runs inside SSH as an SSH **subsystem** called `netconf`, on TCP port 830 by default (RFC 6242 §3). So it gets SSH's encryption and login for free, and the device sends no shell: the session speaks only NETCONF. Right after the login both sides send a `<hello>` listing their **capabilities**, the optional features they support, such as `:candidate` (RFC 6241 §8.1). A client looks at the server's list before it uses a feature.
+
+### Datastores, and why there is a candidate
+
+A **datastore** is a complete copy of the configuration. NETCONF names them:
+
+| Datastore | Holds |
+|---|---|
+| `running` | the configuration the device uses now |
+| `candidate` | a scratch copy you change freely; nothing happens until `<commit>` copies it into running (RFC 6241 §8.3) |
+| `startup` | what is loaded at boot (SR Linux: `/etc/opt/srlinux/config.json`) |
+
+The candidate is what makes a change safe. You put all the edits of one change into it, the device checks the whole result, and `<commit>` applies all of it or nothing. It's like writing a change in a draft and handing it in once, instead of editing the live document line by line.
+
+SR Linux's candidate for NETCONF is **shared**: one candidate for every NETCONF client and command-line interface (CLI) user, and a commit applies everything in it, whoever made it (Nokia, "NETCONF"). So a script takes a `<lock>` on the candidate first: while it holds the lock, nobody else can change the candidate, and the lock fails if someone has uncommitted changes in it.
+
+### What SR Linux supports
+
+From Nokia's NETCONF page for SR Linux: XML only, subtree filters but no XPath filters, no notifications, the candidate and confirmed-commit capabilities, and locks on candidate and running. ncclient is a Python library that speaks NETCONF over SSH (using Paramiko, like Netmiko): `manager.connect()` opens the session and does the hello, and each operation is a method.
+
+## Part 1 — The session and the hello
+
+### The idea
+
+Before you send any operation, open the session and look at what srl1 offers. If the list has no `:candidate`, the rest of the lab would need another way to change configuration.
+
+```show
+title: NETCONF between ctl and srl1
+text: "Run python3 caps.py while this card is live: SSH on port 830, then the two hellos and the close inside it."
+live:
+  link: ctl:eth1
+  filter: NETCONF
+```
+
+```show
+title: "Opening a NETCONF session"
+text: Step through manager.connect() and the hello exchange.
+simplifies: "The SSH handshake and login take several packets; everything inside SSH is encrypted on the wire, so the card names what each message carries."
+simulate:
+  - caption: "ncclient opens TCP port 830 on 192.168.0.3 and runs SSH: srl1's host key, encryption, then the login as admin."
+    send: [{path: [ctl, sw1, srl1], label: "SSH :830, login", color: "#1c7ed6"}]
+  - caption: "Inside SSH it asks for the netconf subsystem. srl1 starts its NETCONF server for this session; there is no shell."
+    send: [{path: [ctl, sw1, srl1], label: "subsystem netconf", color: "#1c7ed6"}]
+  - caption: "Both sides send a hello with their capabilities. srl1's also carries the session id. From here on, every message is an rpc or an rpc-reply."
+    send:
+      - path: [srl1, sw1, ctl]
+        label: "<hello>"
+        color: "#2b8a3e"
+        pdu: {proto: NETCONF hello, base: "1.0, 1.1", candidate: "yes", confirmed-commit: "1.1", models: "srl_nokia-*, ietf-*"}
+        tag: [base, candidate]
+      - {path: [ctl, sw1, srl1], label: "<hello>", color: "#2b8a3e", at: 0.5}
+  - caption: "When the with block ends, ncclient sends close-session, srl1 replies ok, and SSH closes."
+    send: [{path: [ctl, sw1, srl1], label: "<close-session>", color: "#c92a2a"}]
+```
+
+**Predict.** `hostkey_verify=False` below tells ncclient not to check srl1's host key against a known-hosts file. What would happen without it, given that ctl has never seen srl1's key?
+
+**Task 1.** Write `/root/py/netconf/caps.py` and run it:
+
+```bash on:ctl
+cd /root/py/netconf
+cat > caps.py <<'EOF'
+# caps.py: open a NETCONF session to srl1 and read what its hello offers
+import json
+from ncclient import manager
+
+with open("/root/py/secrets.json") as f:
+    login = json.load(f)["srlinux"]
+
+with manager.connect(host="192.168.0.3", port=830,
+                     username=login["username"], password=login["password"],
+                     hostkey_verify=False, timeout=10) as m:
+    caps = list(m.server_capabilities)
+    print("session", m.session_id, "- srl1 offers", len(caps), "capabilities")
+    print("candidate:", "yes" if ":candidate" in m.server_capabilities else "no")
+    print("base 1.1:", "yes" if ":base:1.1" in m.server_capabilities else "no")
+EOF
+python3 caps.py
+```
+
+| Line | What it does |
+|---|---|
+| `manager.connect(host=…, port=830, …)` | SSH to port 830, the `netconf` subsystem and the hello; returns a **manager**, the session object |
+| `hostkey_verify=False` | skips the host-key check (Security lens) |
+| `timeout=10` | seconds to wait for each reply |
+| `m.server_capabilities` | the capabilities from srl1's hello; `list()` makes a plain list of them |
+| `":candidate" in m.server_capabilities` | ncclient accepts the short name of a standard capability |
+| `"yes" if … else "no"` | a conditional expression, as in `py-net-scale` |
+
+### What happened
+
+```text
+session 18 - srl1 offers 369 capabilities
+candidate: yes
+base 1.1: yes
+```
+
+srl1's hello lists the NETCONF base versions, the optional features and one entry per YANG module it supports, which is why the count is large. `:candidate` is there, so the candidate-and-commit workflow of Part 3 is available. The session id identifies this session on srl1; yours will differ, as srl1 counts every session since it started.
+
+The Predict: ncclient would refuse to connect, because it couldn't confirm that the server is really srl1. That check is what stops a machine in the middle from collecting your password; the lab skips it only because the key is new on every deploy.
+
+```quiz
+question: "Why does a NETCONF client read the server's capabilities before it sends edit-config to the candidate?"
+choices:
+  - text: "The candidate datastore is optional: only a server that lists :candidate has one"
+    correct: true
+    why: "RFC 6241 makes candidate a capability; a server without it takes edits on running or not at all."
+  - text: "The hello carries the password, so it must be read first"
+    why: "The login happened in SSH, before NETCONF started; the hello carries only capabilities and the session id."
+  - text: "To learn the server's IP address"
+    why: "The client already knew it: it connected to that address."
+```
+
+## Part 2 — Reading configuration: get-config and a subtree filter
+
+### The idea
+
+`<get-config>` returns configuration from one datastore. Without a filter it returns all of it, thousands of lines. A **subtree filter** is a piece of XML shaped like the part you want: it says "only interfaces, and only the one named ethernet-1/2" (RFC 6241 §6). The reply has the same shape, filled in.
+
+The filter, and what each part means:
+
+```text
+<interface xmlns="urn:nokia.com:srlinux:chassis:interfaces">   <- which model, which list
+  <name>ethernet-1/2</name>                                     <- a match: only this key
+</interface>
+```
+
+The reply is XML, and lxml, the XML library ncclient uses, finds values in it with paths like `i:subinterface/i:ipv4/i:address/i:ip-prefix`. The `i:` prefix stands for the interfaces namespace: in XML, a tag's full name includes its namespace, so a search without it finds nothing.
+
+```show
+title: "get-config with a subtree filter"
+text: Step through get_intf.py's request and reply.
+simplifies: "Everything inside SSH is encrypted; the card names the XML each message carries, trimmed."
+simulate:
+  - caption: "Inside the NETCONF session, ctl sends an rpc: get-config, source running, with the filter for ethernet-1/2."
+    send:
+      - path: [ctl, sw1, srl1]
+        label: "<get-config>"
+        color: "#1c7ed6"
+        pdu: {proto: NETCONF rpc, operation: get-config, source: running, filter: "subtree: interface ethernet-1/2", message-id: "1"}
+        tag: [operation, filter]
+  - caption: "srl1 matches the filter against its running configuration: the interfaces model's interface list, the entry whose name is ethernet-1/2."
+  - caption: "The rpc-reply carries the same message-id and a data element holding only that interface, with all its children."
+    send:
+      - path: [srl1, sw1, ctl]
+        label: "<rpc-reply><data>"
+        color: "#2b8a3e"
+        pdu: {proto: NETCONF rpc-reply, message-id: "1", data: "ethernet-1/2: admin-state, subif 0"}
+        tag: [data]
+```
+
+**Predict.** What does srl1 return for `ethernet-1/2` if the filter's `xmlns` is left out?
+
+**Task 2.** Write `/root/py/netconf/get_intf.py`, which reads ethernet-1/2 from the running datastore and prints its name, admin state and address:
+
+```bash on:ctl
+cd /root/py/netconf
+cat > get_intf.py <<'EOF'
+# get_intf.py: read ethernet-1/2's configuration from srl1's running datastore over NETCONF
+import json
+from ncclient import manager
+
+with open("/root/py/secrets.json") as f:
+    login = json.load(f)["srlinux"]
+
+NS = {"i": "urn:nokia.com:srlinux:chassis:interfaces"}
+FILTER = """
+<interface xmlns="urn:nokia.com:srlinux:chassis:interfaces">
+  <name>ethernet-1/2</name>
+</interface>
+"""
+
+with manager.connect(host="192.168.0.3", port=830,
+                     username=login["username"], password=login["password"],
+                     hostkey_verify=False, timeout=10) as m:
+    reply = m.get_config(source="running", filter=("subtree", FILTER))
+
+intf = reply.data_ele.find("i:interface", NS)
+name = intf.findtext("i:name", namespaces=NS)
+state = intf.findtext("i:admin-state", namespaces=NS)
+prefix = intf.findtext("i:subinterface/i:ipv4/i:address/i:ip-prefix", namespaces=NS)
+print(name, state, prefix)
+EOF
+python3 get_intf.py
+```
+
+| Line | What it does |
+|---|---|
+| `NS = {"i": "urn:…:interfaces"}` | a short prefix for the namespace, used in every search |
+| `FILTER = """…"""` | a string in triple quotes may span several lines |
+| `m.get_config(source="running", filter=("subtree", FILTER))` | sends `<get-config>` on running with this subtree filter |
+| `reply.data_ele` | the `<data>` element of the reply, already parsed by lxml |
+| `.find("i:interface", NS)` | the first `<interface>` in the interfaces namespace |
+| `.findtext(path, namespaces=NS)` | the text inside the element at that path, or `None` if there is none |
+
+To see the whole reply, add `print(reply.xml)` after the `get_config` line.
+
+### What happened
+
+```text
+ethernet-1/2 enable 10.0.2.1/31
+```
+
+The reply held only ethernet-1/2, with its children: `admin-state`, and a `subinterface` with index 0 whose `ipv4` block has the address. The path walked those levels as you walked dictionaries in `py-net-basics`, one name at a time, each with its namespace.
+
+The Predict: without the namespace the filter names an `<interface>` from no model at all. The server matches tags by namespace and name, so nothing matches and the reply's `<data>` is empty; the script would then fail on `intf.findtext` because `find()` returned `None`.
+
+```quiz
+question: "The reply is in hand, but intf.findtext(\"admin-state\") without the i: prefix returns None. Why?"
+choices:
+  - text: "In the reply, admin-state is in the interfaces namespace, and a name without a prefix looks for a tag with no namespace"
+    correct: true
+    why: "In XML a tag's full name is its namespace plus its local name; lxml matches both."
+  - text: "admin-state is only in the state datastore"
+    why: "It is configuration (you set it with admin-state enable), so running has it; the problem is the name."
+  - text: "findtext only works on the first level of the reply"
+    why: "It takes a path, as the ip-prefix line shows; it just needs the prefixes."
+```
+
+## Part 3 — Changing configuration: lock, edit-config, commit
+
+### The idea
+
+A change in three steps. **Lock** the candidate, so nobody else's edits get mixed into yours. **Edit** the candidate: here, set ethernet-1/2's description. **Commit**: srl1 checks the whole candidate and makes it the running configuration. If anything fails before the commit, running never changes.
+
+`<edit-config>` takes a `<config>` element whose content has the same shape as the data: name the interface by its key, then the leaf to set. Its default operation is **merge**: what you send is merged into what is there, so everything else on ethernet-1/2 stays as it is (RFC 6241 §7.2).
+
+```mermaid
+sequenceDiagram
+  participant ctl
+  participant srl1
+  ctl->>srl1: lock candidate
+  srl1-->>ctl: ok
+  ctl->>srl1: edit-config candidate (description)
+  srl1-->>ctl: ok
+  ctl->>srl1: commit
+  srl1-->>ctl: ok (candidate is now running)
+  ctl->>srl1: unlock candidate
+  srl1-->>ctl: ok
+```
+
+```show
+title: "Candidate first, running on commit"
+text: Step through set_desc.py and watch the two datastores.
+simplifies: "Everything inside SSH is encrypted; the card names each rpc. srl1's validation of the candidate during the commit is not drawn."
+tables:
+  "ethernet-1/2 description":
+    columns: [datastore, value]
+    rows:
+      - [candidate, "(none)"]
+      - [running, "(none)"]
+simulate:
+  - caption: "lock: srl1 gives this session the candidate. Nobody else can change it now."
+    send: [{path: [ctl, sw1, srl1], label: "<lock candidate>", color: "#1c7ed6"}, {path: [srl1, sw1, ctl], label: "<ok/>", color: "#2b8a3e", at: 0.9}]
+  - caption: "edit-config merges the description into the candidate. Running, the configuration srl1 uses, is unchanged."
+    send: [{path: [ctl, sw1, srl1], label: "<edit-config candidate>", color: "#1c7ed6"}, {path: [srl1, sw1, ctl], label: "<ok/>", color: "#2b8a3e", at: 0.9}]
+    tables: {"ethernet-1/2 description": {set: [[candidate, "to r2 (set over NETCONF)"]]}}
+  - caption: "commit: srl1 checks the whole candidate and makes it running, all at once."
+    send: [{path: [ctl, sw1, srl1], label: "<commit>", color: "#1c7ed6"}, {path: [srl1, sw1, ctl], label: "<ok/>", color: "#2b8a3e", at: 0.9}]
+    tables: {"ethernet-1/2 description": {set: [[running, "to r2 (set over NETCONF)"]]}}
+  - caption: "unlock: the with block ends, and the candidate is free for others again."
+    send: [{path: [ctl, sw1, srl1], label: "<unlock>", color: "#1c7ed6"}]
+```
+
+**Predict.** Between the `edit-config` and the `commit`, what would `info from running interface ethernet-1/2` on srl1 show as its description?
+
+**Task 3.** Write `/root/py/netconf/set_desc.py`, which sets ethernet-1/2's description to `to r2 (set over NETCONF)` and commits it, then run it:
+
+```bash on:ctl
+cd /root/py/netconf
+cat > set_desc.py <<'EOF'
+# set_desc.py: set ethernet-1/2's description on srl1's candidate datastore, then commit it to running
+import json
+from ncclient import manager
+
+with open("/root/py/secrets.json") as f:
+    login = json.load(f)["srlinux"]
+
+CONFIG = """
+<config xmlns="urn:ietf:params:xml:ns:netconf:base:1.0">
+  <interface xmlns="urn:nokia.com:srlinux:chassis:interfaces">
+    <name>ethernet-1/2</name>
+    <description>to r2 (set over NETCONF)</description>
+  </interface>
+</config>
+"""
+
+with manager.connect(host="192.168.0.3", port=830,
+                     username=login["username"], password=login["password"],
+                     hostkey_verify=False, timeout=10) as m:
+    with m.locked(target="candidate"):
+        reply = m.edit_config(target="candidate", config=CONFIG)
+        print("edit-config:", "ok" if reply.ok else reply.errors)
+        reply = m.commit()
+        print("commit:", "ok" if reply.ok else reply.errors)
+EOF
+python3 set_desc.py
+```
+
+| Line | What it does |
+|---|---|
+| `<config xmlns="urn:ietf:params:xml:ns:netconf:base:1.0">` | the wrapper `<edit-config>` expects, in NETCONF's own namespace |
+| `with m.locked(target="candidate"):` | sends `<lock>` now and `<unlock>` when the block ends, even after an error |
+| `m.edit_config(target="candidate", config=CONFIG)` | merges the change into the candidate |
+| `m.commit()` | copies the candidate into running |
+| `reply.ok` | `True` when the reply is `<ok/>`; otherwise `reply.errors` lists the `<rpc-error>`s |
+
+Then read it back on srl1, from the running datastore, as a person would:
+
+```on:srl1
+info from running interface ethernet-1/2 description
+```
+
+### What happened
+
+```text
+edit-config: ok
+commit: ok
+```
+
+```text
+    description "to r2 (set over NETCONF)"
+```
+
+The description is in the running configuration, set by a script over a protocol that never showed a prompt. Until the commit it lived only in the candidate, so the Predict's answer is: no description yet. A person on srl1's CLI would have seen it only inside the candidate: after `enter candidate`, `info interface ethernet-1/2 description` shows the candidate's value. The lock made sure no other session could add its own half-finished changes to the candidate in between, which matters on SR Linux because the candidate is shared.
+
+Run `python3 get_intf.py` again, and the interface still reads `ethernet-1/2 enable 10.0.2.1/31`: the merge set one leaf and left the rest alone.
+
+<details class="deeper"><summary>Going deeper: confirmed commit and the gNMI side</summary>
+
+srl1 also offers `:confirmed-commit:1.1`: `m.commit(confirmed=True, timeout="60")` applies the change, and srl1 rolls it back by itself unless a second, plain `commit` arrives within 60 seconds. That protects against the change that cuts off the session making it. gNMI (`auto-gnmi`) reaches the same YANG data over gRPC with JSON encoding and can also stream state; SR Linux applies a gNMI `Set` as one transaction too. NETCONF's strengths are the explicit datastores, locks and confirmed commits.
+
+</details>
+
+```quiz
+question: "set_desc.py's edit-config succeeds but its commit fails with an error. What is srl1's running description?"
+choices:
+  - text: "Unchanged: only a successful commit copies the candidate into running"
+    correct: true
+    why: "The edit lives in the candidate; running changes only when a commit succeeds, all of it at once."
+  - text: "The new description, because edit-config already said ok"
+    why: "edit-config on the candidate changes only the candidate."
+  - text: "Half-set, until someone fixes it"
+    why: "A commit is atomic: it applies the whole candidate or nothing."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check py-net-netconf
+```
+
+## Security lens
+
+- `hostkey_verify=False` accepts any server, so a machine pretending to be srl1 would get the admin password. Load srl1's host key into a known-hosts file and leave the check on.
+- Anyone who can open a NETCONF session as admin can change any part of the configuration in one commit. Give automation an account whose role allows only the operations and paths it needs (SR Linux's `aaa authorization role … netconf allowed-operations`).
+- The shared candidate means a person's half-typed CLI change could be committed by your script. Take the lock, and check that the candidate is clean before you edit.
+- On srl1, `info from state system netconf-server lab` counts the NETCONF server's active sessions, and `show system aaa authentication session` lists every login with its remote host; one you didn't start is worth a question.
+
+## Further consideration
+
+1. With confirmed commit, srl1 undoes a change unless it is confirmed in time. Which kinds of change would you always push that way, and what should the script do between the two commits?
+2. Your script set one leaf by merge. When would you want the other edit operations, `replace` or `delete`, and what can go wrong with each?
+
+## Reference
+
+- [RFC 6241](https://www.rfc-editor.org/rfc/rfc6241): NETCONF; §1.2 the layers, §6 subtree filtering, §7.2 edit-config and merge, §8.1 capabilities exchange, §8.3 the candidate capability (Concepts, Parts 1–3)
+- [RFC 6242 §3](https://www.rfc-editor.org/rfc/rfc6242#section-3): NETCONF as the SSH subsystem `netconf` on TCP port 830 (Concepts, Part 1)
+- [Nokia SR Linux 25.10, NETCONF](https://documentation.nokia.com/srlinux/25-10/books/system-mgmt/netconf.html): the server configuration, shared candidate, datastores, supported operations, XML only, no XPath filters, no notifications, roles (Concepts, Security lens)
+- [ncclient manager API](https://ncclient.readthedocs.io/en/latest/manager.html): `get_config`, `edit_config`, `commit`, `locked`, `server_capabilities` (Parts 1–3)
+- [lxml, ElementTree API](https://lxml.de/tutorial.html): `find`, `findtext` and namespaces (Part 2)

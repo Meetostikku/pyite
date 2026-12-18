@@ -1,0 +1,10 @@
+title: "Containers and virtual machines"
+uid: 01MA3N5YZQ7N63NV1WYE3KDZT6
+track: containers
+after: linux-systemd
+labs:   # course order (ADR-0017)
+  - primer
+  - podman
+  - reading-vms
+  - troubleshooting
+aliases: [34-linux-containers]   # the module's key before ADR-0017 (check-ins, links, test-labs)

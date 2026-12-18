@@ -1,0 +1,13 @@
+type: reading
+title: "Linux, the shell and the file tree"
+uid: 01MA3N5Z08826T6WH2BVCFSXVT
+level: foundation
+duration: 25
+tags: [linux, kernel, distributions, shell, bash, expansion, fhs, terminal, lpic, rhcsa, lfcs]
+summary: What "Linux" really names, what distributions change, how a terminal, a shell and a program work together, how bash turns a typed line into a command, why so much on Linux is a file, where things live in the tree, and how this module's labs map to LPIC-1, RHCSA and LFCS.
+objectives:
+  - Tell the kernel from the userland, and name what differs between the Debian and Red Hat families of distributions
+  - Say what the terminal, the shell and a started program each do, and who sends Ctrl-C's signal
+  - Put bash's expansions in their order and predict what one line becomes before it runs
+  - Explain "everything is a file", and name things on Linux that are not reached through a path
+  - Find configuration, logs, programs and live kernel data in the tree by the Filesystem Hierarchy Standard

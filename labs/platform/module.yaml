@@ -1,0 +1,14 @@
+title: "OS and platform networking"
+uid: 01MA3N5Z14GWM8TX8484K12DH7
+track: platform
+labs:   # course order (ADR-0017)
+  - docker
+  - kubernetes
+  - reading-openshift
+  - reading-windows
+  - reading-vmware
+  - reading-cloud
+  - reading-macos
+  - cloud-vpc
+  - cloud-connect
+aliases: [20-platform]   # the module's key before ADR-0017 (check-ins, links, test-labs)

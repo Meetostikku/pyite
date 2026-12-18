@@ -1,0 +1,12 @@
+title: "Installing software"
+uid: 01MA3N5Z01GBRK0G67NGFQNRMG
+track: pkg
+after: linux-systemd
+labs:   # course order (ADR-0017)
+  - primer
+  - debian
+  - rpm
+  - libraries
+  - reading-flatpak
+  - troubleshooting
+aliases: [28-linux-packages]   # the module's key before ADR-0017 (check-ins, links, test-labs)

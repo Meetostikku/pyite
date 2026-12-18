@@ -1,0 +1,61 @@
+title: "A phone behind NAT"
+uid: 01MA3N5YYF5A5WRBN8DW4QQM58
+level: advanced
+tags: [voip, sip, nat, masquerade, conntrack, via, received, rport, contact, rewrite-contact, force-rport, symmetric-rtp, one-way-audio, qualify, options, keepalive, asterisk, pjsua, nftables]
+summary: alice works from home behind a masquerading router. Find out why the PBX can't call her, why she hears nothing on a call, and why it all breaks again later, and fix each one at the PBX.
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: alice's home LAN (private, RFC 1918)
+    hosts:
+      - {ip: 192.168.1.1, node: nat1, iface: eth1}
+      - {ip: 192.168.1.10, node: alice, iface: eth1}
+  - prefix: 203.0.113.0/24
+    use: p2p
+    description: the Internet between nat1 and r1 (documentation range, RFC 5737)
+    hosts:
+      - {ip: 203.0.113.1, node: r1, iface: eth1}
+      - {ip: 203.0.113.2, node: nat1, iface: eth2}
+  - prefix: 10.0.10.0/24
+    use: lan
+    description: head office servers (the PBX)
+    hosts:
+      - {ip: 10.0.10.1, node: r1, iface: eth2}
+      - {ip: 10.0.10.10, node: pbx, iface: eth1}
+  - prefix: 10.0.2.0/24
+    use: lan
+    description: head office phones (bob)
+    hosts:
+      - {ip: 10.0.2.1, node: r1, iface: eth3}
+      - {ip: 10.0.2.12, node: bob, iface: eth1}
+
+tests:
+  - name: "Who is registered?"
+    node: pbx
+    cmd: asterisk -rx "pjsip show contacts"
+    description: The PBX's registered phones, with the Contact it will send each call to.
+  - name: "alice registers again"
+    node: alice
+    cmd: phone register
+    description: A fresh REGISTER from alice, its 401 challenge and the authenticated retry.
+  - name: "bob calls alice for 5 seconds"
+    node: bob
+    cmd: sh -c 'phone call 1001; sleep 5; phone status; phone hangup'
+    description: An incoming call for alice, from the head office.
+  - name: "alice calls bob for 5 seconds"
+    node: alice
+    cmd: sh -c 'phone call 1002; sleep 5; phone status; phone hangup'
+    description: An outgoing call from alice, through nat1.
+  - name: "nat1: the NAT table"
+    node: nat1
+    cmd: conntrack -L -p udp
+    description: nat1's connection tracking table, one row per UDP flow, both views of each address.
+  - name: "The PBX's log"
+    node: pbx
+    cmd: tail -n 15 /var/log/asterisk/messages
+    description: The last lines of Asterisk's log, one per dial-plan step.
+steps:   # course order (ADR-0017)
+  - signalling
+  - one-way-audio
+  - keepalive

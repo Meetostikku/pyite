@@ -1,0 +1,15 @@
+type: reading
+title: "SELinux"
+uid: 01MA3N5Z056FAP1C7A0CXPTM14
+level: advanced
+duration: 30
+prereqs: [hardening-mac]
+tags: [linux, selinux, mac, contexts, labels, restorecon, semanage, booleans, ports, avc, audit, apparmor, rhel, rhcsa]
+summary: How Security-Enhanced Linux, the mandatory access control on Red Hat systems, decides by labels on every file, process and port - reading a context, enforcing against permissive mode, putting labels right with restorecon, switching policy features with booleans, labelling a port, and reading an AVC denial - and how it compares with AppArmor.
+objectives:
+  - Read an SELinux context and say what its user, role, type and level fields mean
+  - Explain enforcing, permissive and disabled mode, and which setting lasts after a reboot
+  - Explain why a moved file can carry the wrong label, and how semanage fcontext and restorecon put it right
+  - Use booleans and port labels to change what a confined service may do without writing policy
+  - Read an AVC denial field by field and choose a fix, without reaching for audit2allow first
+  - Compare SELinux's labels with AppArmor's path-based profiles

@@ -1,0 +1,29 @@
+title: "Reading the journal with journalctl"
+uid: 01MA3N5YZTB2K9709K7GQ5QHEK
+duration: 45
+summary: Ask the journal the right question - one service, one priority, one time window, one field - instead of scrolling, and write your own note into it.
+objectives:
+  - Show one service's entries with journalctl -u, and only its errors with -p
+  - Limit the entries to a time window with --since and --until, and follow new ones with -f
+  - See every field of an entry with -o verbose or -o json, and match on a field
+  - Write your own entry with logger or systemd-cat, at the priority you choose
+
+checks:
+  - name: "Task 1: the rejected batch number is in /root/answers/rejected-batch"
+    node: srv1
+    via: sh
+    cmd: 'tr -d " \n" < /root/answers/rejected-batch 2>/dev/null; echo'
+    regex: '^4471$'
+    hint: "journalctl -u ledger.service -p err shows only ledger's errors. Write just the number into the file."
+  - name: "Task 2: the number of refunds for customer C-2291 is in /root/answers/c2291-refunds"
+    node: srv1
+    via: sh
+    cmd: 'tr -d " \n" < /root/answers/c2291-refunds 2>/dev/null; echo'
+    regex: '^3$'
+    hint: "journalctl -t refunds -o verbose shows each entry's fields. journalctl CUSTOMER=C-2291 matches on one."
+  - name: "Task 3: the journal has your change note at priority notice"
+    node: srv1
+    via: sh
+    cmd: 'journalctl -q -t change-note PRIORITY=5 -o cat --no-pager | tail -1'
+    regex: '\S'
+    hint: "logger -t change-note -p user.notice \"...\" writes an entry with that tag and priority. journalctl -t change-note -o verbose shows its PRIORITY field."

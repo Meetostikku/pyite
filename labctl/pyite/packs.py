@@ -1,7 +1,10 @@
 """Lab sharing (P06): export a lab or a pack as one file, import one from a file or a URL.
 
-The file is a gzipped tar of one pack folder (ADR-0013): `<pack>/pack.yaml`, `<pack>/NN-module/...`.
-A single lab exports as a pack holding just that lab (a series step brings its whole series).
+The file is a gzipped tar of one pack folder (ADR-0013, ADR-0017): `<pack>/pack.yaml` (with its
+`modules:` list), `<pack>/<module>/...`. A single lab exports as a pack holding just that lab (a series
+step brings its whole series). Format 2 (ADR-0017) carries every lab's, series' and module's `uid:`:
+an export is the same lab, so importing it again, or an update of it, finds the same progress. A
+format-1 pack (NN- folders, no uids) is upgraded when it is staged.
 
 Importing is two steps, so a person sees what a pack asks for before it lands:
   stage(data)  unpacks into packs/.incoming/<token>/ (safely: no paths outside the folder, no links,
@@ -30,7 +33,7 @@ import yaml
 from . import core
 from .core import LabError
 
-FORMAT = 1
+FORMAT = 2   # ADR-0017: uids and order lists
 SUFFIX = ".pyite.tgz"
 MAX_FILE = 20 * 1024 * 1024        # the .tgz itself
 MAX_UNPACKED = 64 * 1024 * 1024    # everything in it, unpacked
@@ -114,7 +117,7 @@ def export(ref: str, as_id: str | None = None) -> tuple[bytes, str]:
             meta.setdefault("title", pid)
             _dump(root / "pack.yaml", meta)
             for d in sorted(src.iterdir()):
-                if d.is_dir() and core.NUM_DIR.match(d.name):
+                if d.is_dir() and (d / "module.yaml").is_file():
                     _copy_tree(d, root / d.name)
             old_root, old_labs = src, labs_in(src)[0]
         else:
@@ -122,14 +125,19 @@ def export(ref: str, as_id: str | None = None) -> tuple[bytes, str]:
             folder = lab.series["path"] if lab.series else lab.path
             mod = folder.parent
             if not (mod / "module.yaml").is_file():
-                raise LabError(f"{lab.id} is not in a module folder (NN-module/module.yaml), so it can't be exported")
+                raise LabError(f"{lab.id} is not in a module folder (<module>/module.yaml), so it can't be exported")
             src_pack = (mod.parent / "pack.yaml").is_file() and mod.parent.name
             title = lab.series["title"] if lab.series else lab.data.get("title", lab.id)
-            pid = _pack_id(as_id or (src_pack if src_pack and src_pack != core.MY_PACK else folder.name[3:]))
+            pid = _pack_id(as_id or (src_pack if src_pack and src_pack != core.MY_PACK else core._slug(folder.name)))
             root = Path(tmp) / pid
-            _dump(root / "pack.yaml", {"id": pid, "title": title, "pyite_format": FORMAT,
-                                       "exported_from": lab.series["id"] if lab.series else lab.id})
+            meta = {"id": pid, "title": title, "pyite_format": FORMAT,
+                    "exported_from": lab.series["id"] if lab.series else lab.id}
             mod_meta = core._yaml(mod / "module.yaml")
+            if isinstance(mod_meta.get("labs"), list):   # the module of one lab lists just that lab
+                mod_meta["labs"] = [folder.name]
+                meta["modules"] = [mod.name]
+            mod_meta.pop("aliases", None)   # the course module's old keys mean nothing in the pack
+            _dump(root / "pack.yaml", meta)
             if src_pack == core.MY_PACK:   # "my" labs have an empty track: keep the slug-only ids
                 mod_meta.setdefault("track", "")
             _dump(root / mod.name / "module.yaml", mod_meta)
@@ -222,8 +230,8 @@ def _unpack(data: bytes, dest: Path) -> str:
 def labs_in(root: Path) -> tuple[list[core.Lab], dict[str, str]]:
     """The labs of one pack folder, and the folders that failed to load (name -> why)."""
     labs, broken = [], {}
-    for mod in sorted(d for d in root.iterdir() if d.is_dir() and core.NUM_DIR.match(d.name)):
-        for d in sorted(d for d in mod.iterdir() if d.is_dir() and not d.name.startswith((".", "_"))):
+    for mod in core.children(root)[0]:
+        for d in core.children(mod)[0]:
             try:
                 if (d / "series.yaml").is_file():
                     labs += core.load_series(d)
@@ -259,6 +267,83 @@ def asks(lab: core.Lab) -> list[str]:
     return out
 
 
+# ---------------------------------------------------------------- uids (ADR-0017)
+
+def upgrade(root: Path) -> bool:
+    """A format-1 pack (NN- folders, no uids) gets the ADR-0017 layout: the same code as the course
+    migration, run on the staged copy. True if it changed anything."""
+    from . import uidmigrate
+    p = uidmigrate.plan(root, course=False)
+    missing = any(not core._yaml(f).get("uid") for f in _uid_files(root))
+    if not p.renames and not missing and all((f.is_file() and uidmigrate._flow_list(f.read_text(), k) == e)
+                                             for f, (k, e) in p.lists.items()):
+        return False
+    uidmigrate.apply_renames(p, git=False)
+    uidmigrate.apply_edits(p)
+    meta = core._yaml(root / "pack.yaml")
+    if meta.get("pyite_format") != FORMAT:
+        text = (root / "pack.yaml").read_text()
+        text = re.sub(r"^pyite_format:.*$", f"pyite_format: {FORMAT}", text, flags=re.M) if "pyite_format:" in text \
+            else text + f"pyite_format: {FORMAT}\n"
+        (root / "pack.yaml").write_text(text)
+    core._LABS["key"] = None
+    return True
+
+
+def _uid_files(root: Path) -> list[Path]:
+    return [f for f in sorted(root.rglob("*.yaml")) if f.name in ("lab.yaml", "series.yaml", "module.yaml")
+            and not {"solution", "configs"} & set(f.relative_to(root).parts[:-1])]
+
+
+def _own_duplicates(root: Path):
+    seen = {}
+    for f in _uid_files(root):
+        u = str(core._yaml(f).get("uid") or "").upper()
+        if u and u in seen:
+            return u, seen[u].relative_to(root), f.relative_to(root)
+        seen.setdefault(u, f)
+    return None
+
+
+def _taken_uids(except_pack: str | None) -> dict[str, str]:
+    """uid -> where it is used, over labs/ and every installed pack but one (an update of itself)."""
+    out = {}
+    for base in [core.LABS_DIR, *[d for d in core.pack_dirs() if d.name != except_pack]]:
+        for f in _uid_files(base):
+            u = core._yaml(f).get("uid")
+            if u:
+                out[str(u).upper()] = str(f.parent.relative_to(core.REPO) if f.is_relative_to(core.REPO) else f.parent)
+    return out
+
+
+def copies(root: Path, replace: bool) -> dict[str, str]:
+    """The pack's uids that belong to another lab already (a copy): {uid: where it is used}. An update
+    of an installed pack (same id, replace) keeps its own uids."""
+    taken = _taken_uids(root.name if replace else None)
+    return {u: taken[u] for f in _uid_files(root) if (u := str(core._yaml(f).get("uid") or "").upper()) in taken}
+
+
+def _reissue(root: Path, hits: dict[str, str]) -> dict[str, str]:
+    """A copy never takes over another lab's progress: new uids for `hits`, `copied_from:` on each, and
+    the pack's own variant_of pointers moved with them. Returns {old: new}."""
+    from .uid import new_uid
+    new = {}
+    for f in _uid_files(root):
+        text = f.read_text()
+        m = re.search(r"^uid:\s*(\S+)", text, re.M)
+        if m and m.group(1).upper() in hits:
+            u = new.setdefault(m.group(1).upper(), new_uid())
+            text = text[:m.start()] + f"uid: {u}\ncopied_from: {m.group(1).upper()}" + text[m.end():]
+            f.write_text(text)
+    for f in _uid_files(root):
+        text = f.read_text()
+        out = re.sub(r"^(variant_of:\s*)(\S+)", lambda m: m.group(1) + new.get(m.group(2).upper(), m.group(2)), text, flags=re.M)
+        if out != text:
+            f.write_text(out)
+    core._LABS["key"] = None
+    return new
+
+
 def review(root: Path) -> dict:
     labs, broken = labs_in(root)
     meta = core._yaml(root / "pack.yaml")
@@ -279,6 +364,8 @@ def review(root: Path) -> dict:
                   "nodes": len(l.nodes)} for l in labs],
         "problems": problems, "asks": wants, "scripts": scripts,
         "exists": (core.PACKS_DIR / root.name).exists(),
+        # uids another lab already has: on import these labs get new ones (a copy keeps no one's progress)
+        "copies": copies(root, replace=(core.PACKS_DIR / root.name).exists()),
         "reserved": root.name == core.MY_PACK,
     }
 
@@ -317,7 +404,12 @@ def stage(data: bytes, as_id: str | None = None) -> dict:
         top = _unpack(data, st)
         if as_id:
             top = _rename(st, top, as_id)
+        upgraded = upgrade(st / top)
+        dup = _own_duplicates(st / top)
+        if dup:
+            raise LabError(f"the pack uses uid {dup[0]} twice ({dup[1]} and {dup[2]}): it can't be imported")
         r = review(st / top)
+        r["upgraded"] = upgraded
     except Exception:
         shutil.rmtree(st, ignore_errors=True)
         raise
@@ -354,9 +446,10 @@ def commit(token: str, replace: bool = False, allow: bool = False, as_id: str | 
         old = core.PACKS_DIR / ".incoming" / f"replaced-{root.name}-{int(time.time())}"
         dest.rename(old)
         shutil.rmtree(old, ignore_errors=True)
+    reissued = _reissue(root, copies(root, replace=replace))
     shutil.move(str(root), str(dest))
     shutil.rmtree(root.parent, ignore_errors=True)
-    return {"id": dest.name, "path": str(dest.relative_to(core.REPO)) if dest.is_relative_to(core.REPO) else str(dest),
+    return {"id": dest.name, "reissued": reissued, "path": str(dest.relative_to(core.REPO)) if dest.is_relative_to(core.REPO) else str(dest),
             "labs": [l["id"] for l in r["labs"]]}
 
 

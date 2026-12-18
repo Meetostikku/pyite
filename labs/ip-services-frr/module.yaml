@@ -1,0 +1,10 @@
+title: "IP services and security (FRR)"
+uid: 01MA3N5YYC22PJV4NE6RRPT4FC
+track: services
+id_suffix: frr
+labs:   # course order (ADR-0017)
+  - acls
+  - device-management
+  - logging-snmp
+  - troubleshooting
+aliases: [04-ip-services-frr]   # the module's key before ADR-0017 (check-ins, links, test-labs)

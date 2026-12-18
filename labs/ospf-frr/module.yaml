@@ -1,0 +1,13 @@
+title: "OSPF in depth (FRR)"
+uid: 01MA3N5Z10PQNR2A36WTWB5Y56
+track: ospf
+id_suffix: frr
+labs:   # course order (ADR-0017)
+  - adjacencies
+  - lsdb-spf
+  - multi-area
+  - external-stub-nssa
+  - ospfv3
+  - convergence
+  - troubleshooting
+aliases: [06-ospf-frr]   # the module's key before ADR-0017 (check-ins, links, test-labs)

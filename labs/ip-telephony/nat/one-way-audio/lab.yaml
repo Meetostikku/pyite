@@ -1,0 +1,53 @@
+title: "One-way audio: the SDP behind NAT, and symmetric RTP"
+uid: 01MA3N5YYFQFDSDPPPWVYZ03NH
+duration: 25
+summary: Calls to and from alice now connect, but alice hears nothing. Find the private address in her SDP, make the PBX send her audio back to where it comes from, and see why the PBX stays in the media path.
+objectives:
+  - Find the address and port in a phone's SDP and predict where the far end sends its RTP
+  - Show which direction of a call's audio is lost behind NAT, and where it stops
+  - Make the PBX send RTP back to the address and port it arrives from (rtp_symmetric)
+  - Explain why a PBX anchors the media of a phone behind NAT (direct_media=no)
+
+checks:
+  - name: "Task 1: you found the address the PBX sends alice's audio to"
+    node: alice
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/rtp-to 2>/dev/null)" = 192.168.1.10 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Call bob and open alice's INVITE (capture on nat1–r1, SIP preset). The c= line of her SDP is where the PBX sends her RTP. Write that address in /root/answers/rtp-to."
+  - name: "Task 2: the PBX sends RTP back where it comes from"
+    node: pbx
+    via: sh
+    cmd: asterisk -rx "pjsip show endpoint 1001" 2>/dev/null | grep -E "^ rtp_symmetric "
+    regex: 'rtp_symmetric\s+:\s+true'
+    hint: Set rtp_symmetric=yes in /etc/asterisk/pjsip.conf, then run `asterisk -rx "module reload res_pjsip.so"`.
+  - name: "Task 2: alice hears bob"
+    node: alice
+    via: sh
+    cmd: 'phone quality 6 1002 | sed -n "/^ RX/,/total/p"'
+    regex: 'total [1-9][0-9]{2,}pkt'
+    hint: Run **alice calls bob, then counts the RTP** and read the RX lines. Then capture on pbx–r1 during a call and look at the destination of the PBX's RTP to alice.
+  - name: "Task 3: bob's phone latched onto nat1's address in a direct-media call"
+    node: bob
+    via: sh
+    cmd: grep -c "Remote RTP address switched to 203.0.113.2" /var/log/phone.log
+    regex: '^[1-9]'
+    hint: Turn direct_media on for one call between bob and alice, then grep bob's /var/log/phone.log for "switched".
+  - name: "Baseline: the PBX keeps the media of both phones (direct media off)"
+    baseline: true
+    node: pbx
+    via: sh
+    cmd: for e in 1001 1002; do asterisk -rx "pjsip show endpoint $e" 2>/dev/null | grep -E "^ direct_media +:"; done
+    contains: "direct_media                       : false"
+    not_contains: "direct_media                       : true"
+    hint: After the test call in Task 3, set direct_media=no again and reload PJSIP.
+
+tests:
+  - name: "alice calls bob, then counts the RTP"
+    node: alice
+    cmd: phone quality 6 1002
+    description: alice calls bob for 6 seconds, then prints the RTP her phone received (RX) and sent (TX).
+  - name: "bob calls alice, then counts the RTP"
+    node: bob
+    cmd: phone quality 6 1001
+    description: bob calls alice for 6 seconds, then prints the RTP his phone received and sent.

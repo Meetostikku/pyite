@@ -23,15 +23,13 @@ set / network-instance default interface system0.0
 """
 
 
-def new_lab(where: str, title: str, kind: str, routers: int) -> Path:
-    """where: <slug> for your own lab (packs/my/), or <NN-module>/<NN-slug> for a course lab (ADR-0013)."""
-    path = core.new_lab_dir(where)
+def _topology(path: Path, kind: str, routers: int) -> dict:
+    """A chain r1 - r2 - r3 ... with its starting configs written to path/configs: the topology dict."""
     (path / "configs").mkdir(parents=True)
-    (path / "solution").mkdir()
     names = [f"r{i}" for i in range(1, routers + 1)]
     ifname = (lambda i: f"e1-{i}") if kind == "srl" else (lambda i: f"eth{i}")
     links, ifaces = [], {n: [] for n in names}
-    for i in range(routers - 1):  # a simple chain r1 - r2 - r3 ...
+    for i in range(routers - 1):
         a, b = names[i], names[i + 1]
         a_if, b_if = ifname(2), ifname(1)
         links.append(f"{a}:{a_if} -- {b}:{b_if}")
@@ -52,6 +50,57 @@ def new_lab(where: str, title: str, kind: str, routers: int) -> Path:
             blocks = [f"interface {ifc}\n ip address {ip}\n!" for ifc, ip in ifaces[n]]
             (path / "configs" / f"{n}.conf").write_text(FRR_CFG.format(name=n, n=n_i, ifaces="\n".join(blocks)))
             nodes[n] = {"kind": "frr", "config": f"{n}.conf", "pos": [n_i * 200, 100]}
+    return {"nodes": nodes, "links": links}
+
+
+CHECK = {"name": "r1 can reach r2 loopback", "node": "r1", "cmd": "ping -c2 -W1 10.255.0.2", "via": "sh",
+         "contains": " 0% packet loss"}
+
+
+def _readme(path: Path, title: str, lab_id: str) -> None:
+    # outline from docs/WORKBOOK_ICD.md section 4
+    (path / "README.md").write_text(f"# {title}\n\n## Scenario\n\n| Node | Role | Loopback | Interfaces |\n"
+                                    f"|------|------|----------|------------|\n\n## Part 1 — <Concept>\n\n"
+                                    f"**Task 1.** ...\n\n## Verify\n\n```console\nlabctl check {lab_id}\n```\n\n"
+                                    f"## Further consideration\n")
+
+
+def _step(path: Path, title: str) -> None:
+    """A series step: its own lab.yaml (no topology: the series has it), solution/ and README."""
+    path.mkdir(parents=True)
+    (path / "solution").mkdir()
+    step = {"title": title, "duration": 20, "summary": "One-line description shown in the lab list.",
+            "objectives": ["What the learner will be able to do after this step"], "checks": [dict(CHECK)]}
+    (path / "lab.yaml").write_text(yaml.safe_dump(step, sort_keys=False, width=110))
+    core.register_new_lab(path)              # its uid and its line in the series' steps: list
+    _readme(path, title, core.load_lab(path).id)
+
+
+def new_lab(where: str, title: str, kind: str, routers: int, series: bool = False) -> Path:
+    """where: <slug> for your own lab (packs/my/), <module>/<slug> for a course lab, <module>/<series>/<slug>
+    for a step in an existing series. series=True with <module>/<series>/<slug>: a new series (its
+    series.yaml holds the topology and starting configs) with <slug> as its first step (#1012)."""
+    if series:
+        parts = where.strip("/").split("/")
+        if len(parts) != 3:
+            raise core.LabError("a new series: labctl new <module>/<series>/<first-step> --series")
+        sdir = core.new_lab_dir(f"{parts[0]}/{parts[1]}")
+        topo = _topology(sdir, kind, routers)
+        sy = {"title": parts[1].replace("-", " ").capitalize(), "level": "intermediate", "tags": [],
+              "summary": "One-line description of the whole series.", "topology": topo, "steps": None}
+        (sdir / "series.yaml").write_text(yaml.safe_dump(sy, sort_keys=False, width=110)
+                                          .replace("steps: null", "steps:   # order of the steps (ADR-0017)"))
+        core.register_new_lab(sdir)          # the series' uid and its line in the module's labs: list
+        _step(sdir / parts[2], title)
+        from . import clabsrc
+        clabsrc.migrate(core.load_series(sdir)[0])   # the topology lives in <id>.clab.yml (ADR-0016)
+        return sdir / parts[2]
+    path = core.new_lab_dir(where)
+    if (path.parent / "series.yaml").is_file():
+        _step(path, title)
+        return path
+    path.mkdir(parents=True)
+    (path / "solution").mkdir()
     lab = {   # id, module and order come from the folder (ADR-0013)
         "title": title,
         "level": "intermediate",
@@ -59,19 +108,14 @@ def new_lab(where: str, title: str, kind: str, routers: int) -> Path:
         "tags": [],
         "summary": "One-line description shown in the lab list.",
         "objectives": ["What the learner will be able to do after this lab"],
-        "topology": {"nodes": nodes, "links": links},
-        "checks": [{"name": "r1 can reach r2 loopback", "node": "r1",
-                    "cmd": "ping -c2 -W1 10.255.0.2", "via": "sh", "contains": " 0% packet loss"}],
+        "topology": _topology(path, kind, routers),
+        "checks": [dict(CHECK)],
     }
     (path / "lab.yaml").write_text(yaml.safe_dump(lab, sort_keys=False, width=110))
+    core.register_new_lab(path)              # its uid and, in a listed module, its list line (ADR-0017)
     from . import clabsrc
     clabsrc.migrate(core.load_lab(path))     # the topology lives in <id>.clab.yml (ADR-0016)
-    lab_id = core.load_lab(path).id
-    # outline from docs/WORKBOOK_ICD.md section 4
-    (path / "README.md").write_text(f"# {title}\n\n## Scenario\n\n| Node | Role | Loopback | Interfaces |\n"
-                                    f"|------|------|----------|------------|\n\n## Part 1 — <Concept>\n\n"
-                                    f"**Task 1.** ...\n\n## Verify\n\n```console\nlabctl check {lab_id}\n```\n\n"
-                                    f"## Further consideration\n")
+    _readme(path, title, core.load_lab(path).id)
     return path
 
 

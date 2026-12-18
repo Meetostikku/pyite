@@ -1,0 +1,13 @@
+title: "Networking on a Linux host"
+uid: 01MA3N5Z001K96EJAKYP57GHFE
+track: hostnet
+after: linux-systemd
+labs:   # course order (ADR-0017)
+  - primer
+  - config
+  - firewall
+  - monitoring
+  - linux-stack
+  - linux-namespaces
+  - troubleshooting
+aliases: [30-linux-networking]   # the module's key before ADR-0017 (check-ins, links, test-labs)

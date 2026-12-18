@@ -178,7 +178,7 @@ and hide labs that need SR Linux." Optional; see decision 5.
    FRR is proven (P08). Then BGP at scale, IGP scale and multi-site DCI, order to be decided.
 5. ~~**No open-source-only setting**~~ (user, 2026-11-24); replaced by decision 7 (user, 2026-11-27).
 6. **FRR versions are separate labs** (user, 2026-11-25). The FRR-only commercial edition and any FRR
-   version of an SR Linux lab use their own lab next to the original (for example a `15-datacenter-frr`
+   version of an SR Linux lab use their own lab next to the original (for example a `datacenter-frr`
    module), with their own configs, solutions and checks; no per-kind variants inside one lab. The
    SR Linux-out build flag (P09) hides the SR Linux ones.
 7. **Lab versions mode: Mixed or FRR only** (user, 2026-11-27). A per-profile setting in the Display

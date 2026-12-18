@@ -1,0 +1,15 @@
+title: "IP services and security"
+uid: 01MA3N5YYA1KYZPZHCTKCQKSMR
+track: services
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-netfilter-conntrack
+  - nat
+  - acls
+  - reading-management-plane
+  - reading-network-time
+  - device-management
+  - logging-snmp
+  - ptp
+  - troubleshooting
+aliases: [04-ip-services]   # the module's key before ADR-0017 (check-ins, links, test-labs)

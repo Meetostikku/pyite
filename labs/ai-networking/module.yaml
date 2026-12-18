@@ -1,0 +1,14 @@
+title: "AI/ML cluster networking"
+uid: 01MA3N5YWYB4NE2GJNP6F1VAFS
+track: ai
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-collectives-and-rails
+  - cluster-fabrics
+  - reading-ecmp-and-load-balancing
+  - ecmp-elephant-flows
+  - reading-lossless-ethernet-ecn-dcqcn
+  - congestion-ecn
+  - fabric-failover
+  - troubleshooting
+aliases: [16-ai-networking]   # the module's key before ADR-0017 (check-ins, links, test-labs)

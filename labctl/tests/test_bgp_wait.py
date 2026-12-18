@@ -109,21 +109,21 @@ def _lab_at(rel):
 
 
 def test_real_labs_bgp_at_start():
-    assert peers.bgp_at_start(_lab_at("09-internet-edge/12-ddos-rtbh"))
-    assert not peers.bgp_at_start(_lab_at("02-switching/02-mac/01-learning"))
+    assert peers.bgp_at_start(_lab_at("internet-edge/ddos-rtbh"))
+    assert not peers.bgp_at_start(_lab_at("switching/mac/learning"))
 
 
 def test_series_counts_earlier_steps_solutions_not_its_own():
     # ebgp-fundamentals: the series' configs have no BGP; step 1's solution configures it
-    first = _lab_at("08-bgp/02-ebgp-fundamentals/01-fsm-session")
-    second = _lab_at("08-bgp/02-ebgp-fundamentals/02-timers-liveness")
+    first = _lab_at("bgp/ebgp-fundamentals/fsm-session")
+    second = _lab_at("bgp/ebgp-fundamentals/timers-liveness")
     assert not peers.bgp_at_start(first)
     assert peers.bgp_at_start(second)
 
 
 def test_deploy_writes_and_destroy_clears_the_start_marker(tmp_path, monkeypatch):
     monkeypatch.setattr(core, "RUN_DIR", tmp_path)
-    lab = _lab_at("09-internet-edge/12-ddos-rtbh")
+    lab = _lab_at("internet-edge/ddos-rtbh")
     for f in ("kernel_preflight", "image_preflight", "wait_ready", "clock_reset"):
         monkeypatch.setattr(core, f, lambda *a, **k: None)
     monkeypatch.setattr(core, "_clab_deploy", lambda lab: SimpleNamespace(stdout="", stderr="", returncode=0))

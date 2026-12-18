@@ -1,4 +1,0 @@
-title: "SSH and hardening"
-track: hardening
-area: infrastructure
-after: 30-linux-networking

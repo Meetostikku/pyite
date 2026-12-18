@@ -1,0 +1,13 @@
+title: "WAN and VPNs"
+uid: 01MA3N5Z2866K9KSZ6Q2630PBA
+track: wan
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-ipsec-ike
+  - ipsec
+  - wireguard
+  - dmvpn
+  - reading-sd-wan
+  - sd-wan-by-hand
+  - troubleshooting
+aliases: [21-wan-vpn]   # the module's key before ADR-0017 (check-ins, links, test-labs)

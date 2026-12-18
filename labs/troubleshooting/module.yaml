@@ -1,0 +1,13 @@
+title: "Troubleshooting methodology"
+uid: 01MA3N5Z25ZJ9VYYE1RVVR0TJS
+track: tshoot
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-evidence-and-captures
+  - method
+  - reading-mtu-and-pmtud
+  - mtu-blackholes
+  - reading-ecmp-and-asymmetry
+  - asymmetry-ecmp
+  - capstone
+aliases: [18-troubleshooting]   # the module's key before ADR-0017 (check-ins, links, test-labs)

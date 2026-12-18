@@ -1,0 +1,13 @@
+type: reading
+title: "JSON, YAML and Jinja2: the formats automation reads and writes"
+uid: 01MA3Q3JR5G6D0BF2ZVG5RR1JT
+level: foundation
+duration: 30
+tags: [automation, python, json, yaml, pyyaml, jinja2, templates, data-formats, structured-data]
+summary: One router's facts written as JSON and as YAML, then turned into its configuration by a Jinja2 template; the rules of each format, the YAML values that load as something else (no, 010, 3.10, 1:30, tabs), and how Python reads each one.
+objectives:
+  - Read and write a JSON document, and say which of its rules (double quotes, no trailing comma, no comments, no leading zeros) a hand-edited file breaks most often
+  - Predict what Python's json module makes of each JSON value, including a repeated name
+  - Write the same data in YAML, and predict which plain values PyYAML loads as Booleans, octal or base-60 numbers instead of text
+  - Fix a YAML file that loads wrong by quoting the value, and explain why the YAML 1.2 rules differ from what PyYAML does
+  - Read a Jinja2 template with variables, a loop and a filter, predict what it renders, and say why an undefined variable is dangerous by default

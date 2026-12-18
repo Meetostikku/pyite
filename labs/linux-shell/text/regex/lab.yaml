@@ -1,0 +1,28 @@
+title: "Regular expressions with grep"
+uid: 01MA3N5Z08BM1YYFNQ2HTHS4Q9
+duration: 45
+summary: Find exactly the lines you mean in a real web and SSH log with grep, using anchors, bracket classes, repetition, groups and alternation in basic and extended regular expressions, and search a whole tree of configuration files at once.
+objectives:
+  - Anchor a pattern and use bracket expressions so that it matches the field you mean, not any line that contains the text
+  - Pull out parts of lines with extended regular expressions, repetition and grep -o
+  - Search a tree of files with grep -r, -l, -i and -v, and tell a commented-out setting from a live one
+
+checks:
+  - name: "Task 1: /root/answers/count-404 holds how many requests in the access log got status 404"
+    node: srv1
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/count-404 2>/dev/null)" = 7 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "grep -n 404 /srv/logs/access.log shows every line that contains 404 somewhere. Which of them are a status?"
+  - name: "Task 2: /root/answers/invalid-users lists each user name the attackers tried that doesn't exist, once"
+    node: srv1
+    via: sh
+    cmd: '[ "$(sort -u /root/answers/invalid-users 2>/dev/null | tr "\n" " ")" = "admin oracle pi test1 " ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "grep -o prints only the part of each line that matched. Does your class match every character a user name can have?"
+  - name: "Task 3: /root/answers/debug-on lists the configuration files under /srv/conf that switch debug on"
+    node: srv1
+    via: sh
+    cmd: '[ "$(sed "s#//*#/#g" /root/answers/debug-on 2>/dev/null | sort | tr "\n" " ")" = "/srv/conf/site/cache.conf /srv/conf/workers/queue.conf " ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "grep -rin debug /srv/conf shows every candidate with its file and line. Which are comments, and which are other settings?"

@@ -1,0 +1,21 @@
+title: "Routing fundamentals"
+uid: 01MA3N5Z19TT6M5ESY1GNY59TG
+track: routing
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-forwarding-and-liveness
+  - static
+  - bfd
+  - reading-ipv6-nd-and-mtu
+  - ipv6-nd
+  - ipv6-mtu
+  - reading-gateway-and-route-choice
+  - vrrp
+  - route-selection
+  - redistribution
+  - reading-isolation-tunnels-and-policy
+  - vrf-lite
+  - tunnels
+  - pbr
+  - troubleshooting
+aliases: [03-routing]   # the module's key before ADR-0017 (check-ins, links, test-labs)

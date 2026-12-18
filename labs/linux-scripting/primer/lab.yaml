@@ -1,0 +1,14 @@
+type: reading
+title: "Why script, and how bash runs a script"
+uid: 01MA3N5Z029A5CYPNNNJD6H5ZK
+level: foundation
+duration: 25
+tags: [linux, bash, scripting, shebang, execve, exit-status, quoting, lpic, rhcsa, lfcs]
+summary: Why an administrator writes scripts, what the kernel and bash do when you run ./script, why a script can't change your shell's directory (and how source can), how exit codes say success and failure, why quoting causes most script bugs, and how this module's labs map to LPIC-1, RHCSA and LFCS.
+objectives:
+  - Give three reasons a task belongs in a script rather than in your memory
+  - Follow ./script from the shell to the kernel's #! line to the interpreter, and name the causes of exit codes 126 and 127
+  - Explain why a script runs as a new process, what it inherits, and why source is the exception
+  - Choose between ./script, bash script and source script, and say what each needs
+  - Read exit codes with $?, chain commands with && and ||, and decode 1, 2, 126, 127 and 128+n
+  - Predict how an unquoted variable is split into words, and fix it with double quotes

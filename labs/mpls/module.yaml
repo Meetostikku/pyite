@@ -1,0 +1,22 @@
+title: "MPLS and L3VPN"
+uid: 01MA3N5Z0M252KAKX1D4R1JZW6
+track: mpls
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-mpls-and-ldp
+  - ldp
+  - reading-l3vpn-architecture
+  - l3vpn
+  - reading-vpn-topologies-and-ops
+  - l3vpn-topologies
+  - troubleshooting
+  - inter-as
+  - reading-carrier-supporting-carrier
+  - isis-rlfa
+  - reading-6pe-6vpe
+  - reading-l2vpn
+  - reading-rsvp-te-and-sr
+  - reading-mpls-oam-and-bgp-pic
+  - l3vpn-ldp-igp-sync
+  - services-troubleshooting
+aliases: [12-mpls]   # the module's key before ADR-0017 (check-ins, links, test-labs)

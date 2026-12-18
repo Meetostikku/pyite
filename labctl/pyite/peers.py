@@ -514,7 +514,7 @@ def bgp_at_start(lab) -> bool:
     files = {f for f in lab.cfg_dir.glob("*") if f.stem in lab.nodes}
     files |= {lab.cfg_dir / s["config"] for s in lab.nodes.values() if s.get("config")}
     if lab.series:
-        files |= {f for d in lab.path.parent.iterdir() if d.is_dir() and d.name < lab.path.name
+        files |= {f for d in core.series_steps(lab, before=True)   # the steps before it, in series order
                   for f in (d / "solution").rglob("*") if f.stem in lab.nodes}
     found = False
     for f in files:

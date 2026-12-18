@@ -1,0 +1,14 @@
+title: "Network security"
+uid: 01MA3N5Z1FCP5EE8WS207504BM
+track: security
+# the home page's Cybersecurity group (labs/areas.yaml); a guide, not a gate (docs/SECURITY_TRACK.md)
+after: ip-services
+labs:   # course order (ADR-0017)
+  - reading-threat-model
+  - firewalls
+  - segmentation
+  - access-control
+  - detection
+  - reading-zero-trust
+  - troubleshooting
+aliases: [22-security]   # the module's key before ADR-0017 (check-ins, links, test-labs)

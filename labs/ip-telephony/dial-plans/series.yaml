@@ -1,0 +1,66 @@
+title: "Dial plans, E.164 and trunk failover"
+uid: 01MA3N5YYEJAP8WKNPEVPXBNNZ
+level: advanced
+tags: [voip, sip, dial-plan, e164, numbering, trunk, failover, dialstatus, qualify, options, asterisk, pjsua, toll-fraud]
+summary: An office PBX with SIP trunks to two carriers. Turn what people dial into E.164 numbers before the trunk and read them in the Request-URI, then make calls fall back to the second carrier when the first refuses them or goes silent.
+
+ipam:
+  - prefix: 10.0.10.0/24
+    use: lan
+    description: office servers (the PBX)
+    hosts:
+      - {ip: 10.0.10.1, node: r1, iface: eth1}
+      - {ip: 10.0.10.10, node: pbx, iface: eth1}
+  - prefix: 10.0.1.0/24
+    use: lan
+    description: alice's LAN
+    hosts:
+      - {ip: 10.0.1.1, node: r1, iface: eth2}
+      - {ip: 10.0.1.11, node: alice, iface: eth1}
+  - prefix: 10.0.2.0/24
+    use: lan
+    description: bob's LAN
+    hosts:
+      - {ip: 10.0.2.1, node: r1, iface: eth3}
+      - {ip: 10.0.2.12, node: bob, iface: eth1}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: carrier-a's link (a documentation range, RFC 5737)
+    hosts:
+      - {ip: 198.51.100.1, node: r1, iface: eth4}
+      - {ip: 198.51.100.10, node: carrier-a, iface: eth1}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: carrier-b's link (a documentation range, RFC 5737)
+    hosts:
+      - {ip: 203.0.113.1, node: r1, iface: eth5}
+      - {ip: 203.0.113.10, node: carrier-b, iface: eth1}
+
+tests:
+  - name: "Who is registered, and the trunks"
+    node: pbx
+    cmd: asterisk -rx "pjsip show contacts"
+    description: The phones' registered contacts and each carrier's fixed contact.
+  - name: "alice calls 020 7946 0123 for 5 seconds"
+    node: alice
+    cmd: sh -c 'phone call 02079460123; sleep 5; phone hangup'
+    description: A national call, dialled the way people write UK numbers.
+  - name: "alice calls 00 1 202 555 0123 for 5 seconds"
+    node: alice
+    cmd: sh -c 'phone call 0012025550123; sleep 5; phone hangup'
+    description: An international call, dialled with the 00 international prefix.
+  - name: "The PBX's log"
+    node: pbx
+    cmd: tail -n 15 /var/log/asterisk/messages
+    description: The last lines of the PBX's log, one per dial-plan step.
+  - name: "carrier-a's log"
+    node: carrier-a
+    cmd: tail -n 8 /var/log/asterisk/messages
+    description: What carrier-a received and did with each call, with its Request-URI.
+  - name: "carrier-b's log"
+    node: carrier-b
+    cmd: tail -n 8 /var/log/asterisk/messages
+    description: What carrier-b received and did with each call, with its Request-URI.
+steps:   # course order (ADR-0017)
+  - e164
+  - trunk-failover

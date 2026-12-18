@@ -1,0 +1,110 @@
+# Check-in for 28-linux-packages (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: linux-packages
+ask: 8
+pass: 6
+questions:
+  - q: On a new Debian server, apt install jq says "Unable to locate package jq", though the repository has it. What do you run first?
+    options:
+      - apt update, which downloads the repositories' package lists that apt install searches
+      - apt upgrade, which installs every newer package
+      - dpkg -i jq, which skips the package lists
+    lab: pkg-debian-apt
+    why: apt install looks only in the lists in /var/lib/apt/lists; apt update fetches them (InRelease and Packages) from each repository.
+  - q: You ran apt install acme-report and apt also installed jq, libjq1 and libonig5. How does apt remember why those three are there?
+    options:
+      - It marks them as automatically installed, so apt autoremove can take them away when nothing needs them
+      - It writes them into acme-report's package file
+      - It doesn't; you have to remove them one by one
+    lab: pkg-debian-apt
+    why: apt-mark showauto lists the automatic packages, and /var/log/apt/history.log shows them with "automatic" next to the version.
+  - q: dpkg -l shows "rc" in front of a package. What does that mean?
+    options:
+      - It was removed, but its configuration files are still on disk; apt purge takes them too
+      - It is installed and configured
+      - It is half-installed and needs apt --fix-broken install
+    lab: pkg-debian-apt
+    why: The first letter is the wanted state (r = remove), the second the current one (c = only the configuration files are left).
+  - q: Which command tells you which installed Debian package a file such as /usr/sbin/nft came from?
+    options:
+      - dpkg -S /usr/sbin/nft
+      - dpkg -L /usr/sbin/nft
+      - apt show /usr/sbin/nft
+    lab: pkg-debian-dpkg
+    why: dpkg -S searches the installed packages' file lists for a path; dpkg -L does the opposite and lists one package's files.
+  - q: dpkg -i acme-agent.deb stops because a package it depends on isn't installed. What is the usual way out?
+    options:
+      - apt --fix-broken install (apt-get install -f), which fetches the missing dependency and finishes configuring the package
+      - dpkg -i --force-all, which ignores the dependency for good
+      - Delete /var/lib/dpkg/status
+    lab: pkg-debian-dpkg
+    why: dpkg installs only the file it is given; apt can resolve and download the dependency from a repository and let dpkg finish.
+  - q: In a deb822 .sources file, what does a Signed-By line do?
+    options:
+      - It names the only keys whose signatures apt accepts on that repository's InRelease file
+      - It signs the packages you install from that repository
+      - It turns signature checking off for that repository
+    lab: pkg-debian-repositories
+    why: With Signed-By, a key trusted for one repository can't vouch for another (sources.list(5)).
+  - q: What does dnf history undo 7 do?
+    options:
+      - It performs the opposite of transaction 7, for example removing the packages it installed together with their dependencies
+      - It deletes transaction 7 from the history and changes nothing else
+      - It repeats transaction 7
+    lab: pkg-rpm-dnf
+    why: dnf keeps each transaction's package list, so undo can reverse it as a new transaction, which shows in dnf history list.
+  - q: You want to know which package would provide /usr/lib64/libonig.so.5 before anything is installed. Which command answers it?
+    options:
+      - dnf provides /usr/lib64/libonig.so.5
+      - rpm -qf /usr/lib64/libonig.so.5
+      - rpm -V oniguruma
+    lab: pkg-rpm-dnf
+    why: dnf provides searches the repositories' metadata; rpm -qf asks only the database of installed packages.
+  - q: rpm -V tree prints S.5....T. in front of /usr/bin/tree. What does that tell you?
+    options:
+      - The file's size, content (digest) and modification time differ from what the package installed
+      - The file is a configuration file that was edited as intended
+      - The package's signature is missing
+    lab: pkg-rpm-rpm
+    why: Each letter of rpm -V's output is a test that failed (S size, 5 digest, T time, M mode and so on), a dot one that passed; a c before the path marks a configuration file.
+  - q: In a .repo file, what does gpgcheck=1 make dnf check?
+    options:
+      - That each package it installs from the repository is signed by a key listed in gpgkey (or already imported)
+      - That the web server has an HTTPS certificate
+      - That the repository's metadata is newer than the cached copy
+    lab: pkg-rpm-repositories
+    why: gpgcheck covers the packages; repo_gpgcheck is the separate option for the repository metadata.
+  - q: What does createrepo_c add to a folder of .rpm files so dnf can use it as a repository?
+    options:
+      - A repodata folder with repomd.xml and the metadata files it lists
+      - A signature on each package
+      - A .repo file in /etc/yum.repos.d
+    lab: pkg-rpm-repositories
+    why: dnf reads repodata/repomd.xml first, then the metadata it points to; the .repo file on the client is yours to write.
+  - q: 'A program says "error while loading shared libraries: libjq.so.1: cannot open shared object file". Which tool shows every library it needs and which ones are missing?'
+    options:
+      - ldd, which marks each library the dynamic linker can't find with "not found"
+      - dpkg -L
+      - ldconfig -p
+    lab: pkg-libraries
+    why: ldd asks the dynamic linker to resolve the program's libraries without running it; ldconfig -p shows only what is in the cache.
+  - q: You put a library folder in /etc/ld.so.conf.d/acme.conf, but programs still can't find the libraries. What did you most likely forget?
+    options:
+      - To run ldconfig, which rebuilds /etc/ld.so.cache and the soname links from that configuration
+      - To reboot
+      - To set LD_LIBRARY_PATH in /etc/environment
+    lab: pkg-libraries
+    why: The dynamic linker reads the cache, not the .conf files; ldconfig turns the configuration into the cache.
+  - q: Why use LD_LIBRARY_PATH in a wrapper for one program instead of adding its folder to /etc/ld.so.conf.d?
+    options:
+      - It changes where that one program looks for libraries, without changing them for every other program
+      - It is faster at start-up for all programs
+      - The linker ignores ld.so.conf.d for programs under /opt
+    lab: pkg-libraries
+    why: LD_LIBRARY_PATH is read from the environment of the process; ld.so.conf.d changes the cache every program uses.
+  - q: When does a server administrator usually choose a Flatpak over a distribution package?
+    options:
+      - Rarely on servers; Flatpak is built for desktop applications that bring their own runtime and run in a sandbox
+      - Always, because Flatpaks are signed and distribution packages are not
+      - For system services, because Flatpaks start at boot
+    lab: pkg-reading-flatpak
+    why: Flatpak targets desktop applications; system software on a server comes from the distribution's packages.

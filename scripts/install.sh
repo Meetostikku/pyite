@@ -157,7 +157,7 @@ log "Lab images"
 # Every input of these images is pinned, and each build ends by checking its packages against images/<name>/lock.txt
 # (images/pins/pyite-lockcheck, given to the builds as the named context "pins"), so a build that would differ
 # from the release's tested images stops here.
-for img in frr host docker kube voip linux linux-el; do
+for img in frr host docker kube voip linux auto linux-el; do
   docker build -q --build-context pins="$REPO/images/pins" -t "pyite/$img:latest" "$REPO/images/$img" >/dev/null
 done
 if [[ -z "${PYITE_SKIP_PULL:-}" ]]; then

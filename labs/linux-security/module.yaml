@@ -1,0 +1,12 @@
+title: "SSH and hardening"
+uid: 01MA3N5Z045FC74185GV2KX5VS
+track: hardening
+after: linux-networking
+labs:   # course order (ADR-0017)
+  - primer
+  - ssh
+  - crypto
+  - mac
+  - reading-selinux
+  - troubleshooting
+aliases: [32-linux-security]   # the module's key before ADR-0017 (check-ins, links, test-labs)

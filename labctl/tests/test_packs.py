@@ -60,7 +60,7 @@ def test_a_series_step_exports_its_whole_series_and_imports_clean(packdir):
     assert done["id"] == "spanningtree" and (packdir / "spanningtree" / "pack.yaml").is_file()
     assert "spanningtree.switching-spanning-tree-root" in {l.id for l in core.all_labs()}
     # the workbook names the lab by its new id
-    readme = next((packdir / "spanningtree").rglob("01-*/README.md")).read_text()
+    readme = next((packdir / "spanningtree").rglob("root/README.md")).read_text()   # NN- gone on import (ADR-0017)
     assert "labctl check spanningtree.switching-spanning-tree-root" in readme
     assert f"labctl check {STP}" not in readme
     assert not any((packdir / ".incoming").iterdir())

@@ -212,5 +212,13 @@ def test_systemd_images_start_their_script_through_pyite_init():
     from pyite import clabsrc
     assert clabsrc.init_exec("pyite/linux:latest") == "pyite-init"
     assert clabsrc.init_exec("pyite/linux-el:latest") == "pyite-init"
+    assert clabsrc.init_exec("pyite/auto:latest") == "pyite-init"   # #1006: built FROM pyite/linux
     assert clabsrc.init_exec("pyite/host:latest") == "bash /pyite-init.sh"
     assert clabsrc.init_exec(None) == "bash /pyite-init.sh"
+
+
+def test_guide_on_a_reading_says_it_has_none(capsys):   # #834
+    from types import SimpleNamespace
+    from pyite import cli
+    assert cli.cmd_guide(SimpleNamespace(lab="bash-primer", write=True)) == 0
+    assert "is a reading" in capsys.readouterr().out

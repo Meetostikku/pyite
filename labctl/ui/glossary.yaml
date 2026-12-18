@@ -5960,3 +5960,97 @@ PXE:
       explain: 'A kind of average that weighs big values more than small ones: square each sample, average the squares, take the square root. chronyc tracking prints the RMS offset, how far the clock has typically been from its source lately.'
       example: 'chronyc tracking shows RMS offset : 0.000002 seconds, a clock that stays within microseconds of its source.'
       lab: 'hostnet-config-time'
+
+# Automation subject, module auto-python (Python for infrastructure)
+Python:
+  expansion: 'a programming language'
+  explain: 'A general-purpose programming language whose code reads close to plain English. Network and systems engineers use it to log in to devices, call APIs, read JSON and YAML, and write reports, because libraries for all of that already exist.'
+  example: 'python3 report.py runs a script that reads routers.json and prints each router''s hostname and AS number.'
+  lab: 'py-primer'
+  see: [interpreter, venv, pip]
+interpreter:
+  expansion: 'the program that runs a script'
+  explain: 'A program that reads a script''s text and carries out its instructions one by one, because a processor can''t run text itself. python3 is the interpreter for Python scripts and bash for shell scripts; the #! line names which one a file needs.'
+  example: 'Typing python3 with no file starts the Python interpreter''s interactive >>> prompt; python3 report.py makes it run the whole file.'
+  lab: 'py-primer'
+  see: [Python]
+venv:
+  expansion: 'Python virtual environment'
+  explain: 'A folder with its own python3, its own pip and its own installed packages, so one project''s libraries don''t disturb another project or the operating system''s Python. You can run its python3 by path without activating it.'
+  example: 'python3 -m venv /opt/pyite/venv makes one; the labs'' controller already has that one, with every package the labs use.'
+  lab: 'py-net-basics'
+  see: [pip, PEP, Python]
+pip:
+  expansion: 'the Python package installer'
+  explain: 'The usual tool for installing Python packages, normally downloaded from the Python Package Index. On Debian it refuses to install into the system Python (PEP 668), so packages go into a virtual environment instead.'
+  example: 'Inside a venv, pip list shows the installed packages and their versions, such as netmiko and nornir.'
+  lab: 'py-primer'
+  see: [venv, PyPI, PEP]
+PyPI:
+  expansion: 'Python Package Index'
+  explain: 'The public collection of Python packages that pip downloads from by default. The PYITE labs have no internet, so their packages were fetched from it when the lab image was built.'
+  example: 'pip install requests downloads the requests package from PyPI.'
+  lab: 'py-primer'
+  see: [pip]
+  spelled: ['Python Package Index']
+PEP:
+  expansion: 'Python Enhancement Proposal'
+  explain: 'A numbered design document that proposes and records a change to Python or its tools. PEP 668, for example, lets an operating system mark its own Python as off limits to pip.'
+  example: 'On Debian, pip install into the system Python fails with "externally-managed-environment", the behaviour PEP 668 defines.'
+  lab: 'py-primer'
+  see: [pip, venv]
+  senses:
+    cybersecurity:
+      expansion: 'Policy Enforcement Point'
+      explain: 'In zero trust (NIST SP 800-207), the gate in front of a resource that lets a session through only when the policy decision point allows it, and ends the session when that decision changes.'
+      example: 'A user''s request reaches the PEP, which asks the policy administrator whether this session may go ahead before connecting it to the resource.'
+      lab: 'security-reading-zero-trust'
+Jinja2:
+  expansion: 'a template language for Python'
+  explain: 'Text with holes in it: {{ ... }} prints a value, {% ... %} runs a loop or a test, and the engine fills them from data. Ansible uses it to turn variables into configuration files. By default an undefined variable prints as nothing, so device templates should use StrictUndefined.'
+  example: '"router bgp {{ asn }}" rendered with asn 65001 gives "router bgp 65001".'
+  lab: 'py-reading-data-formats'
+  see: [YAML, JSON]
+REST:
+  expansion: 'Representational State Transfer'
+  explain: 'A style of HTTP API in which each thing (a device, an interface, a prefix) has its own URL, and the HTTP method says what to do with it: GET reads, POST creates, PUT or PATCH changes, DELETE removes. Bodies are usually JSON.'
+  example: 'GET /api/dcim/devices/ on NetBox returns its devices as JSON; a 200 status code means it worked.'
+  lab: 'py-net-api'
+  see: [API, HTTP, JSON, JSON-RPC]
+JSON-RPC:
+  expansion: 'JSON Remote Procedure Call'
+  explain: 'A small protocol for calling a named method on another program, with the request and the answer written in JSON. A request carries "jsonrpc": "2.0", a method, its params and an id; the answer carries either a result or an error, never both. SR Linux offers it over HTTP.'
+  example: 'A script POSTs {"jsonrpc": "2.0", "id": 1, "method": "get", "params": {...}} to SR Linux and reads the interface state from the result member.'
+  lab: 'py-net-api'
+  see: [JSON, RPC, HTTP, REST]
+  spelled: ['JavaScript Object Notation Remote Procedure Call', 'JSON Remote Procedure Call']
+status code:
+  expansion: 'the number at the start of an HTTP or SIP reply'
+  explain: 'A three-digit number that says how a request went. The first digit is the class: 2xx success, 3xx look elsewhere, 4xx the request was wrong (401 not authorised, 404 not found), 5xx the server failed. A script should check it before trusting the body.'
+  example: 'An API call with a bad token comes back 401; Python''s requests raises an error for it only if the script calls raise_for_status().'
+  lab: 'py-net-api'
+  see: [HTTP, API]
+Netmiko:
+  expansion: 'a Python library for SSH to network devices'
+  explain: 'A library that logs in to routers and switches over SSH, handles their prompts and paging, sends commands and returns what they print. Asking the device for JSON output and parsing it beats scraping the text.'
+  example: 'ConnectHandler(...) logs in to r1 and send_command("show bgp summary json") returns the JSON text.'
+  lab: 'py-net-ssh'
+  see: [SSH, JSON, Nornir]
+Nornir:
+  expansion: 'a Python automation framework'
+  explain: 'A framework, used from your own Python code, that keeps an inventory of hosts and runs a task on many of them at once in threads. It records each host''s result, so one failed host shows as failed while the others finish.'
+  example: 'nr.run(task=get_bgp) runs on every router in the inventory; result.failed is True if any host failed.'
+  lab: 'py-net-scale'
+  see: [Netmiko, Python]
+ncclient:
+  expansion: 'a Python library for NETCONF clients'
+  explain: 'A library that opens a NETCONF session over SSH and sends its operations, such as get-config, edit-config and commit, as XML. It returns the device''s XML replies to the script.'
+  example: 'manager.connect(host="srl1", port=830, ...) opens a session; m.get_config(source="running") reads the running configuration.'
+  lab: 'py-net-netconf'
+  see: [NETCONF, XML, RPC]
+datastore:
+  expansion: 'a named copy of a device''s configuration or state'
+  explain: 'A place a device keeps one version of its configuration (or its state) that a management protocol can read or change: running is what the device uses now, candidate is a draft that takes effect only when committed. NETCONF and gNMI name the datastore in each request.'
+  example: 'A NETCONF edit-config to the candidate datastore changes nothing on the router until a commit copies it to running.'
+  lab: 'py-net-netconf'
+  see: [NETCONF, YANG, gNMI]

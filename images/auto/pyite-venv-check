@@ -1,0 +1,14 @@
+#!/bin/sh
+# pyite-venv-check: every package in /opt/pyite/venv's own site-packages has the requirements it declares.
+# `pip check` also reports Debian's packages, whose metadata disagrees with itself in places Debian has tested and
+# accepts (ntc-templates asks for textfsm < 2.0; Debian ships 2.1.0): only the lines about the venv's own packages
+# count here (images/auto/Dockerfile).
+set -eu
+py=/opt/pyite/venv/bin/python
+own=$("$py" -m pip list --local --format=freeze --disable-pip-version-check |
+  awk -F'==' '{n = tolower($1); gsub(/[-_.]+/, "-", n); printf "%s ", n}')
+out=$("$py" -m pip check --disable-pip-version-check 2>&1 || true)
+bad=$(echo "$out" | awk -v own="$own" 'BEGIN {n = split(own, o, " "); for (i = 1; i <= n; i++) k[o[i]] = 1}
+  {x = tolower($1); gsub(/[-_.]+/, "-", x); if (x in k) print}')
+if [ -n "$bad" ]; then echo "$bad" >&2; echo "pyite-venv-check: a venv package lacks a requirement" >&2; exit 1; fi
+echo "pyite-venv-check: the venv's own packages (${own% }) have their requirements"

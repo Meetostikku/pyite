@@ -1,4 +1,0 @@
-title: "Installing software"
-track: pkg
-area: infrastructure
-after: 27-linux-systemd

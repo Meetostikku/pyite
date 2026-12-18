@@ -1,0 +1,63 @@
+title: "Shell and files troubleshooting"
+uid: 01MA3N5Z086P8E0FWDWKDDHWW4
+level: intermediate
+duration: 60
+tags: [linux, shell, bash, troubleshooting, path, scripts, redirection, disk-space, find]
+summary: Work four tickets on the office server, a command one user can't run, a script that won't start, a report that comes out empty and a backup folder that keeps growing, from the error message to the cause.
+objectives:
+  - Read an error message exactly and reproduce it as the user who reported it
+  - Find why the shell can't find or can't start a program, with type, PATH and a look at the file's bytes
+  - Tell standard output from standard error when a report comes out empty
+  - Find what uses the space in a folder when the listing and the total disagree, and remove only that
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: the office LAN
+    hosts:
+      - {ip: 192.168.1.10, node: srv1, iface: eth1}
+      - {ip: 192.168.1.20, node: ws1, iface: eth1}
+
+checks:
+  - name: "Ticket 1: alice can run tally from her login shell, and her own bin folder is still on her PATH"
+    node: srv1
+    via: sh
+    cmd: 'p=$(su - alice -c "command -v tally; echo \$PATH" 2>/dev/null); echo "$p" | grep -qx /usr/local/bin/tally && echo "$p" | grep -q "/home/alice/.local/bin" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Reproduce it as alice: su - alice, then type tally and echo $PATH. Compare with root's."
+  - name: "Ticket 2: backup-report runs and counts the seven backups"
+    node: srv1
+    via: sh
+    cmd: 'out=$(/usr/local/bin/backup-report 2>&1); echo "$out" | grep -q "backups: 7" && echo correct || echo "not yet: $out"'
+    contains: correct
+    hint: "The file exists, so what is it the error says it can't find? Compare backup-report with a script that works, such as tally."
+  - name: "Ticket 3: the web team's morning command fills the report with the three results"
+    node: srv1
+    via: sh
+    cmd: '[ "$(/usr/local/bin/sitecheck 2>/dev/null | grep -c ": ok")" = 3 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run the web team's command yourself, then cat the report. The lines showed on the screen: where did they go instead?"
+  - name: "Ticket 4: /srv/backup is back under 1 MiB, with all seven daily backups kept"
+    node: srv1
+    via: sh
+    cmd: 'k=$(du -sk /srv/backup | cut -f1); n=$(ls /srv/backup/office-2026-12-*.tar 2>/dev/null | wc -l); [ "$k" -lt 1024 ] && [ "$n" = 7 ] && echo correct || echo "not yet: ${k} KiB, $n daily backups"'
+    contains: correct
+    hint: "du -sh /srv/backup counts everything in the folder. Does ls show everything that du counts?"
+
+tests:
+  - name: "Run tally as alice"
+    node: srv1
+    cmd: su - alice -c tally
+    description: Starts alice's login shell, as when she logs in, and runs tally in it.
+  - name: "Run the backup report"
+    node: srv1
+    cmd: /usr/local/bin/backup-report
+    description: Bob's summary of the daily backups.
+  - name: "Write the morning site report"
+    node: srv1
+    cmd: /usr/local/bin/sitecheck > /srv/reports/sites.txt; echo "--- the report file:"; cat /srv/reports/sites.txt
+    description: Runs the command exactly as the morning job does, then shows the file it wrote.
+  - name: "How big is /srv/backup?"
+    node: srv1
+    cmd: du -sh /srv/backup; ls -l /srv/backup
+    description: The space the backup folder uses, and what ls lists in it.

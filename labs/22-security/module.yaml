@@ -1,5 +1,0 @@
-title: "Network security"
-track: security
-# the home page's Cybersecurity group (labs/areas.yaml); a guide, not a gate (docs/SECURITY_TRACK.md)
-area: cybersecurity
-after: 04-ip-services

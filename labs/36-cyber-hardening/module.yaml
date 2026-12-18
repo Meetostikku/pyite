@@ -1,6 +1,0 @@
-title: "Hardening to a baseline in practice"
-track: baseline
-# the home page's Cybersecurity group (labs/areas.yaml): the hands-on side of STIGs, NIST SP 800-53 and PCI DSS;
-# the theory is in 35-cyber-compliance (docs/CURRICULUM.md, cybersecurity)
-area: cybersecurity
-after: 35-cyber-compliance

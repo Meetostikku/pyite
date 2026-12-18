@@ -1,0 +1,166 @@
+title: "First-hop redundancy with VRRP"
+uid: 01MA3N5Z1BQ2DTM16RTQ9H85MH
+level: intermediate
+duration: 60
+tags: [vrrp, first-hop-redundancy, gateway, failover, frr, rfc9568]
+summary: Give an office two gateways that share one address with VRRP, choose which one leads, and see why a gateway also has to watch its own uplink.
+objectives:
+  - Explain why a host can use only one gateway address, and why that makes one router a single point of failure
+  - Build a VRRP group whose two routers share a virtual IP and a virtual MAC, and watch the backup take over
+  - Predict the master from priority, preemption and the address tie-break, and set the priority to match the design
+  - Show that VRRP watches only the LAN, and give the master a way out when its uplink fails: a backup route, then uplink tracking
+  - Contrast VRRP's one-active-router design with the anycast gateways used in data centers
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: office LAN on sw1; .1 is the virtual gateway (VRRP group 1)
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: vrrp4-1}
+      - {ip: 192.168.1.2, node: r1, iface: eth1}
+      - {ip: 192.168.1.3, node: r2, iface: eth1}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: server LAN (h2)
+    hosts:
+      - {ip: 192.168.2.1, node: r3, iface: eth3}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r3 (r1's uplink, OSPF cost 10)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: r3, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r2 ↔ r3 (r2's uplink, OSPF cost 100, the backup path)
+    hosts:
+      - {ip: 10.0.2.0, node: r2, iface: eth2}
+      - {ip: 10.0.2.1, node: r3, iface: eth2}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: router loopbacks (r1 .1, r2 .2, r3 .3)
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+      - {ip: 10.255.0.3, node: r3, iface: lo}
+
+checks:
+  - name: "Baseline: h1 reaches the server h2 through r1"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Check h1's routes with `ip route` and r1's route to 192.168.2.0/24 with `show ip route`.
+
+  - name: "Task 1: r1 runs VRRP group 1 for 192.168.1.1"
+    node: r1
+    cmd: show vrrp 1 json
+    jq: '.[0].v4.addresses == ["192.168.1.1"] and (.[0].v4.status | IN("Master", "Backup"))'
+    hint: Run `show vrrp` on r1. Is there a group 1 on eth1, and is it Master or Backup?
+
+  - name: "Task 1: r2 runs VRRP group 1 for 192.168.1.1"
+    node: r2
+    cmd: show vrrp 1 json
+    jq: '.[0].v4.addresses == ["192.168.1.1"] and (.[0].v4.status | IN("Master", "Backup"))'
+    hint: Run `show vrrp` on r2. Is there a group 1 on eth1, and is it Master or Backup?
+
+  - name: "Task 1: h1 uses 192.168.1.1 as its gateway, answered by the virtual MAC, and reaches h2"
+    node: h1
+    via: sh
+    cmd: ip route get 192.168.2.10 | grep -q 'via 192.168.1.1' && ping -c3 -W1 192.168.2.10 >/dev/null && ip neigh show 192.168.1.1
+    contains: "00:00:5e:00:01:01"
+    hint: Check `ip route` and `ip neigh` on h1. Which address is the gateway, and which MAC answered for it?
+
+  - name: "Task 2: r1 is the master, with priority 200"
+    node: r1
+    cmd: show vrrp 1 json
+    jq: '.[0].priority == 200 and .[0].v4.status == "Master"'
+    hint: Compare Priority and Status (v4) in `show vrrp` on r1 and r2.
+
+  - name: "Task 2: r2 is the backup"
+    node: r2
+    cmd: show vrrp 1 json
+    jq: '.[0].priority == 100 and .[0].v4.status == "Backup"'
+    hint: Compare Priority and Status (v4) in `show vrrp` on r1 and r2.
+
+  - name: "Task 3: r1 keeps a backup route to 192.168.2.0/24 through r2, at distance 250"
+    node: r1
+    cmd: show ip route 192.168.2.0/24 json
+    jq: '[.["192.168.2.0/24"][] | select(.protocol == "static" and .distance == 250) | .nexthops[].ip] == ["192.168.1.3"]'
+    hint: Run `show ip route 192.168.2.0/24` on r1. Which routes does it know, and through whom?
+
+  - name: "Task 4: r1 tracks its uplink eth2, and a failure takes its priority below r2's 100"
+    node: r1
+    via: sh
+    cmd: vrrp-track
+    regex: 'tracking eth2 for VRRP group 1 on eth1: priority 200 while eth2 is up, ([1-9]|[1-9][0-9]) while it is down'
+    hint: Run `vrrp-track` in r1's shell. Is it tracking eth2, and is the priority it leaves r1 with lower than r2's?
+
+tests:
+  - name: "Steady ping h1 → h2 (30 s)"
+    node: h1
+    cmd: ping -i0.2 -c150 -W1 192.168.2.10 | tail -3
+    description: Keep it running while you pull a cable.
+  - name: "Traceroute h1 → h2"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+    description: Hop 1 is the router that is forwarding for h1 right now.
+  - name: "VRRP state on r1"
+    node: r1
+    cmd: vtysh -c 'show vrrp summary'
+  - name: "VRRP state on r2"
+    node: r2
+    cmd: vtysh -c 'show vrrp summary'
+  - name: "Uplink tracking on r1"
+    node: r1
+    cmd: vrrp-track
+    description: What r1 tracks, and the last priority changes it made.
+  - name: "Watch VRRP adverts on the LAN (10 s)"
+    node: h1
+    cmd: timeout 10 tcpdump -ni eth1 -e vrrp
+    description: Who is advertising, from which MAC, with which priority.
+
+# the viewer's Experiments tab (D-03, docs/VISUALIZATION_PLAN.md §6b): measured gateway failovers
+views:
+  - runs:
+      workload: convergence
+      protocol: vrrp
+      note: "For the Explore part, after the tasks (r1 tracks its uplink, Task 4): each run sets the VRRP advertisement interval on r1 and r2, then breaks r1 while h1 pings h2 through the virtual gateway. Reset puts back the lab's design: advertisements every second."
+      measured_on: "h1's probe to h2 (100 pings a second) and the recorder's captures of every VRRP advertisement on the office LAN"
+      probe: {node: h1, dst: 192.168.2.10}
+      seconds: 30
+      settle: 6
+      levers:
+        - id: fault
+          kind: fault
+          label: Failure
+          default: silent
+          tip: "What breaks a second into the run. The first three stop r1's advertisements, and only pulling the LAN cable also tells r1 itself. Pulling the uplink leaves the LAN alone: only Task 4's tracking moves the gateway."
+          choices:
+            - {value: silent, label: "r1's LAN port goes silent (link stays up)", fault: silent, link: "r1:eth1"}
+            - {value: cut, label: "Pull r1's LAN cable", fault: cut, link: "r1:eth1"}
+            - {value: hang, label: "r1 hangs", fault: hang, node: r1}
+            - {value: uplink, label: "Pull r1's uplink (to r3)", fault: cut, link: "r1:eth2"}
+        - id: adver
+          label: Advertisement interval
+          default: "1000"
+          tip: "How often the master advertises, on r1 and r2 (VRRPv3 counts it in centiseconds; FRR takes milliseconds, in steps of 10). The backup's master down interval is three of these plus its skew time."
+          choices:
+            - value: "1000"
+              label: "1 s (the default)"
+              cmd:
+                r1: ["configure terminal", "interface eth1", " no vrrp 1 advertisement-interval", "end"]
+                r2: ["configure terminal", "interface eth1", " no vrrp 1 advertisement-interval", "end"]
+            - value: "300"
+              label: "300 ms"
+              cmd:
+                r1: ["configure terminal", "interface eth1", " vrrp 1 advertisement-interval 300", "end"]
+                r2: ["configure terminal", "interface eth1", " vrrp 1 advertisement-interval 300", "end"]
+            - value: "100"
+              label: "100 ms"
+              cmd:
+                r1: ["configure terminal", "interface eth1", " vrrp 1 advertisement-interval 100", "end"]
+                r2: ["configure terminal", "interface eth1", " vrrp 1 advertisement-interval 100", "end"]

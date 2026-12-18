@@ -1,4 +1,4 @@
-"""Role renderers for Lab 1, the Internet (labs/19-big-labs/01-the-internet), used by labgen.
+"""Role renderers for Lab 1, the Internet (labs/big-labs/the-internet), used by labgen.
 
 Every router is built from the same pieces; its role and its block's vars choose which:
 

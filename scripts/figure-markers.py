@@ -5,7 +5,7 @@ starts with a `# T2:` comment so the figure agent finds it and checks it against
 `about`/`highlight` and splits packed fields. Markers it can't read fully are left for that agent.
 
   scripts/figure-markers.py                       # list what would change, every module
-  scripts/figure-markers.py labs/02-switching --apply
+  scripts/figure-markers.py labs/switching --apply
   scripts/figure-markers.py --count               # markers left, by type and module
 """
 import argparse

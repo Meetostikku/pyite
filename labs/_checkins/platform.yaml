@@ -1,0 +1,110 @@
+# Check-in for 20-platform (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: platform
+ask: 8
+pass: 6
+questions:
+  - q: A Docker container publishes port 8080 on the host, and an outside client connects to it. Which source address does the container see?
+    options:
+      - The outside client's real address, because only the destination is rewritten
+      - The Docker host's own address
+      - The bridge's gateway address
+    lab: platform-docker
+    why: A published port is destination NAT (DNAT) in prerouting; the source is left alone.
+  - q: One container in a Kubernetes pod crashes and restarts. What happens to the pod's IP address?
+    options:
+      - It stays, because the pause container still holds the pod's network namespace and its interface
+      - The restarted container gets a new address from the IP address manager
+      - The pod has no address until the kubelet rebuilds its virtual cable (veth)
+    lab: platform-kubernetes-pods
+    why: The namespace belongs to the pod's sandbox (pause), not to any one app container.
+  - q: The links between nodes have an MTU of 9500, but flannel sets every pod's interface to 9450. Why?
+    options:
+      - The outer Ethernet, IPv4, UDP and VXLAN (Virtual Extensible LAN) headers add 50 bytes to every pod packet that crosses nodes
+      - Kubernetes keeps 50 bytes spare for Service address translation
+      - TCP needs 50 bytes for its options
+    lab: platform-kubernetes-pod-network
+    why: 14 + 20 + 8 + 8 = 50, so a 9450-byte pod packet becomes a 9500-byte packet on the wire.
+  - q: A pod connects to a Service's ClusterIP. Where is the destination rewritten to a real pod address?
+    options:
+      - On the sending pod's own node, in kube-proxy's NAT rules, before routing
+      - On a fabric router that has a route for the Service range
+      - On the node of the chosen pod, which owns the ClusterIP
+    lab: platform-kubernetes-services
+    why: No router knows the Service range and no interface owns a ClusterIP; the rewrite happens before the packet leaves the sender's node.
+  - q: A NetworkPolicy lets the frontend pod send only TCP port 80 to the database pod. Why does fetching http://db/ still fail?
+    options:
+      - Looking up the name db is outgoing traffic too, and no rule allows DNS (UDP port 53) to CoreDNS
+      - Outgoing rules match the Service ClusterIP, not the database pod
+      - Once a pod has an outgoing policy, the database's incoming policy blocks it
+    lab: platform-kubernetes-network-policy
+    why: The pod can't resolve the name, so it never even tries the connection that is allowed.
+  - q: The BGP sessions between MetalLB and the leaf switch are up, but the leaf has received no routes. Why?
+    options:
+      - No Service has been given a LoadBalancer address yet, so MetalLB has nothing to announce
+      - The leaf's import filter drops every route
+      - The speaker pods use the node's network, so they can't send routes
+    lab: platform-kubernetes-bgp-fabric
+    why: MetalLB only announces addresses it has assigned from a pool that has an advertisement.
+  - q: In the cloud, a cluster's standby node takes over and announces the floating address with a gratuitous ARP. What happens?
+    options:
+      - Nothing changes. The provider decides where an address goes, so the move has to be made through its API
+      - Every VM in the subnet updates its ARP cache
+      - It works, but only for VMs in the same subnet
+    lab: platform-cloud-vpc-no-layer2
+    why: There is no shared layer 2; the broadcast stops at the host's virtual switch port.
+  - q: What makes an AWS subnet "public"?
+    options:
+      - Its route table sends 0.0.0.0/0 to an internet gateway
+      - A public flag chosen when the subnet is created
+      - Its VMs show public addresses on their interfaces
+    lab: platform-reading-cloud
+    why: There is no checkbox; the route is the definition, and VMs never see their public address.
+  - q: app1 sits in a private subnet behind a NAT gateway. Why can app1 open a connection to the Internet, but the Internet can't open one to app1?
+    options:
+      - app1's address is private, and the NAT gateway only translates replies to connections opened from inside
+      - A security group on app1 blocks everything inbound
+      - The internet gateway blocks every inbound connection
+    lab: platform-cloud-vpc-nat-gateway
+    why: The only public address belongs to the NAT gateway, and it keeps a translation only for connections it has tracked.
+  - q: A security group on app1 has no rule that mentions the Internet host it called. Why does that host's reply still get in?
+    options:
+      - Security groups are stateful, so a reply to a connection app1 opened is accepted
+      - The outbound rules also let the replies in
+      - Traffic from the NAT gateway is exempt from security groups
+    lab: platform-cloud-vpc-security-groups
+    why: A security group remembers connections, so replies don't need rules of their own.
+  - q: A network ACL lets web1's request reach app1 on port 8080, but no answer ever comes back. Why?
+    options:
+      - The ACL is stateless, and the reply goes to web1's random high client port, which no outbound rule allows
+      - The security group drops the reply
+      - The request was dropped on the way in
+    lab: platform-cloud-vpc-network-acls
+    why: A network ACL checks every packet on its own, so replies need their own allow rule.
+  - q: Behind a layer 7 (HTTP proxy) load balancer, what does the backend see as the source of the TCP connection?
+    options:
+      - The load balancer's own private address; the client only appears in the X-Forwarded-For header
+      - The client's public address, because load balancers keep it
+      - The load balancer's elastic IP
+    lab: platform-cloud-vpc-load-balancers
+    why: A proxy ends the client's connection and opens a new one from itself.
+  - q: VPC A is peered with VPC B, and B is peered with VPC C. B has routes to both. Can a host in A reach a host in C through B?
+    options:
+      - No. A peering connection only carries packets between the two VPCs it joins
+      - Yes, because B has routes to both
+      - Only if the packet's TTL is high enough for the extra hop
+    lab: platform-cloud-connect-peering
+    why: Peering is not transitive; a packet from A for C is dropped when it arrives in B.
+  - q: VPCs A, B and C all attach to one transit gateway, yet A can reach C but not B. What enforces that?
+    options:
+      - The route table A's attachment uses has no route to B's range
+      - A firewall rule inside the transit gateway
+      - C's route table has no route to B
+    lab: platform-cloud-connect-transit
+    why: Isolation comes from what is missing in the route table each attachment is associated with, not from a filter.
+  - q: In the route-based site-to-site VPN, the tunnel's traffic selectors cover every address (0.0.0.0/0). Which packets are actually encrypted?
+    options:
+      - Only packets the routing table sends into the tunnel interface
+      - Every packet the gateway sends, including the key exchange itself
+      - Only packets for the tunnel's own link addresses
+    lab: platform-cloud-connect-hybrid-vpn
+    why: In a route-based VPN the routing table, here filled by BGP, decides what enters the tunnel.

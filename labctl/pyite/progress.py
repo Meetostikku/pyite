@@ -56,9 +56,108 @@ BEATS: dict[str, float] = {}   # profile -> time of its last accepted heartbeat 
 
 def _load() -> dict:
     try:
-        return json.loads(FILE.read_text())
+        d = json.loads(FILE.read_text())
     except (OSError, ValueError):
-        return {"profiles": {}}
+        return {"profiles": {}, "format": FORMAT}
+    try:
+        if migrate(d):
+            if not BACKUP.exists():
+                BACKUP.write_text(FILE.read_text())   # the first rewrite keeps the file as it was
+            _save(d)
+    except Exception:   # a mapping problem must never lock a learner out of their profile
+        pass
+    return d
+
+
+# ---------------------------------------------------------------- keys (ADR-0017)
+# Progress is kept under each lab's uid (core.progress_key: an FRR version's is its original's) and
+# check-in results under each module's uid. Profiles live on every learner's machine, so the old keys
+# (readable lab ids, aliases, module folder names such as 06-ospf) are mapped here, on load, not by a
+# one-shot script. A key that matches nothing (a pack not installed yet) is kept and tried again later.
+
+FORMAT = 2
+BACKUP = FILE.with_name("profiles.json.pre-0017")
+_MAPPED: dict = {"key": None}
+
+
+def _merge_lab(a: dict, b: dict) -> dict:
+    """Two records that turn out to be one lab (an FRR version saved under its own id, before 2026-11-27)."""
+    out = {**b, **a}
+    out["tasks"] = sorted(set(a.get("tasks") or []) | set(b.get("tasks") or []))
+    if not out["tasks"]:
+        out.pop("tasks")
+    for k in ("run_s", "active_s"):
+        if k in a or k in b:
+            out[k] = a.get(k, 0) + b.get(k, 0)
+    if a.get("opened") or b.get("opened"):
+        out["opened"] = max(a.get("opened") or 0, b.get("opened") or 0)
+    days = {}
+    for src in (a, b):
+        for day, v in (src.get("days") or {}).items():
+            old = days.get(day, [0, 0])
+            days[day] = [old[0] + v[0], old[1] + v[1]]
+    if days:
+        out["days"] = days
+    done = {a.get("done"), b.get("done")} - {None}
+    if done:
+        out["done"] = "checks" if "checks" in done else "manual"
+    for k in ("seen", "assisted"):
+        if a.get(k) or b.get(k):
+            out[k] = True
+    if a.get("total") or b.get("total"):
+        out["total"] = max(a.get("total") or 0, b.get("total") or 0)
+    return out
+
+
+def _merge_module(a: dict, b: dict) -> dict:
+    out = {**b, **a}
+    if a.get("skipped") or b.get("skipped"):
+        out["skipped"] = True
+    cks = [x["checkin"] for x in (a, b) if x.get("checkin")]
+    if cks:
+        out["checkin"] = max(cks, key=lambda c: c.get("at") or 0)
+    return out
+
+
+def migrate(d: dict) -> bool:
+    """Map every lab and module key of every profile to its progress key. Idempotent; True if changed."""
+    labs = core.all_labs(include_off=True)
+    key = (core._LABS.get("key") and hash(core._LABS["key"]), json.dumps(d, sort_keys=True).__hash__())
+    if not labs or _MAPPED["key"] == key:
+        return False
+    lab_key, mod_key = core.progress_id, core.module_progress_key
+    changed = d.get("format") != FORMAT
+    d["format"] = FORMAT
+    for p in (d.get("profiles") or {}).values():
+        recs: dict = {}
+        for k, r in (p.get("labs") or {}).items():
+            nk = lab_key(k)
+            changed |= nk != k
+            recs[nk] = _merge_lab(recs[nk], r) if nk in recs else r
+        if "labs" in p:
+            p["labs"] = recs
+        mods: dict = {}
+        for k, m in (p.get("modules") or {}).items():
+            nk = mod_key(k)
+            changed |= nk != k
+            mods[nk] = _merge_module(mods[nk], m) if nk in mods else m
+        if "modules" in p:
+            p["modules"] = mods
+        if p.get("open"):
+            opens = {}
+            for k, o in p["open"].items():
+                nk = lab_key(k)
+                changed |= nk != k
+                opens.setdefault(nk, o)
+            p["open"] = opens
+        for e in p.get("recent") or []:
+            for f, fn in (("lab", lab_key), ("module", mod_key)):
+                if e.get(f):
+                    nk = fn(e[f])
+                    changed |= nk != e[f]
+                    e[f] = nk
+    _MAPPED["key"] = (key[0], json.dumps(d, sort_keys=True).__hash__())
+    return changed
 
 
 def _save(d: dict):
@@ -116,7 +215,9 @@ def delete(pid: str) -> dict:
 def get(pid: str) -> dict:
     with LOCK:
         p = _profile(_load(), pid)
-    return {"id": pid, "name": p["name"], "labs": p.get("labs", {}), "modules": p.get("modules", {}),
+    # the page keys records by readable ids and module keys; the file keeps uids (ADR-0017)
+    return {"id": pid, "name": p["name"], "labs": {core.progress_name(k): v for k, v in p.get("labs", {}).items()},
+            "modules": {_module_name(k): v for k, v in p.get("modules", {}).items()},
             "lab_mode": p.get("lab_mode", "mixed")}
 
 
@@ -240,11 +341,12 @@ def checkin(pid, result: dict):
             p = _profile(d, pid)
         except LabError:
             return None
-        m = p.setdefault("modules", {}).setdefault(result["module"], {})
+        mkey = core.module_progress_key(result["module"])
+        m = p.setdefault("modules", {}).setdefault(mkey, {})
         m["checkin"] = {k: result[k] for k in ("score", "of", "passed")} | {"at": time.time()}
         if result["passed"]:
             m["skipped"] = True
-        _event(p, {"kind": "checkin", "module": result["module"], "score": result["score"], "of": result["of"],
+        _event(p, {"kind": "checkin", "module": mkey, "score": result["score"], "of": result["of"],
                    "passed": bool(result["passed"])})
         _save(d)
         return dict(m)
@@ -253,7 +355,7 @@ def checkin(pid, result: dict):
 def clear_checkin(pid, module: str):
     with LOCK:
         d = _load()
-        m = _profile(d, pid).setdefault("modules", {}).get(module) or {}
+        m = _profile(d, pid).setdefault("modules", {}).get(core.module_progress_key(module)) or {}
         m.pop("skipped", None)
         _save(d)
         return dict(m)
@@ -375,7 +477,13 @@ def beat(pid, lab_id: str, secs, tz=None, now: float | None = None):
 
 
 # ---------------------------------------------------------------- the home dashboard
-COURSE_SKIP_MODULES = {"90-my-labs"}   # the learner's own labs aren't part of the course
+COURSE_SKIP_MODULES = {"90-my-labs"}   # the learner's own labs aren't part of the course (track demo, too)
+
+
+def _module_name(key: str) -> str:
+    """A module's key (ospf) for the page, from the uid its check-in is kept under."""
+    m = core.find_module(key)
+    return m["key"] if m else key
 
 
 def course_labs(labs: list[dict], mode: str) -> list[dict]:
@@ -387,7 +495,8 @@ def course_labs(labs: list[dict], mode: str) -> list[dict]:
         if mode == "frr":
             return not l.get("needs_srl")
         return not (l.get("variant_of") and l["variant_of"] in ids)
-    return [l for l in labs if listed(l) and l.get("module") not in COURSE_SKIP_MODULES and not l["id"].startswith("demo-")]
+    return [l for l in labs if listed(l) and l.get("module") not in COURSE_SKIP_MODULES and l.get("track") != "demo"
+            and not l["id"].startswith("demo-")]
 
 
 def credit(rec: dict, tasks: int, reading: bool) -> tuple[int, int, int]:
@@ -446,9 +555,9 @@ def dashboard(pid: str, labs: list[dict], mode: str | None = None, now: float | 
     mods: dict[str, dict] = {}
     skipped_mods = {k for k, v in (p.get("modules") or {}).items() if v.get("skipped")}
     for l in course_labs(labs, mode):
-        key, mod = l.get("variant_of") or l["id"], l.get("module") or "misc"
+        key, mod = l.get("pkey") or l.get("variant_of") or l["id"], l.get("module") or "misc"
         w, own, ast = credit(recs.get(key) or {}, l.get("tasks", 0), l.get("type") == "reading")
-        skip = w - own - ast if mod in skipped_mods else 0   # a passed check-in: the rest counts, lighter
+        skip = w - own - ast if (l.get("module_pkey") or mod) in skipped_mods else 0   # a passed check-in: the rest counts, lighter
         m = mods.setdefault(mod, {"tasks": 0, "own": 0, "assisted": 0, "skipped": 0, "labs": 0, "labs_done": 0,
                                   "labs_assisted": 0, "labs_skipped": 0, "keys": []})
         m["tasks"] += w
@@ -478,6 +587,7 @@ def dashboard(pid: str, labs: list[dict], mode: str | None = None, now: float | 
         if ck and ck.get("at") and not any(sm == mod and abs(st - ck["at"]) < 5 for sm, st in seen_ck):
             events.append({"t": round(ck["at"]), "kind": "checkin", "module": mod, "score": ck.get("score"),
                            "of": ck.get("of"), "passed": bool(ck.get("passed"))})
+    events = [{**e, "module": _module_name(e["module"])} if e.get("module") else e for e in events]
     events.sort(key=lambda e: e.get("t", 0))
     return {"mode": mode, "course": course, "modules": mods, "time": times(recs.keys()),
             "recent": events[-5:][::-1], "week_start": week}

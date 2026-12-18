@@ -1,0 +1,12 @@
+title: "Data center fabrics (FRR)"
+uid: 01MA3N5YY4JNE4JT4WCAFFYV92
+track: dc
+id_suffix: frr
+labs:   # course order (ADR-0017)
+  - leaf-spine-underlay
+  - evpn-vxlan-l2
+  - evpn-irb
+  - evpn-multihoming
+  - border-leaf
+  - troubleshooting
+aliases: [15-datacenter-frr]   # the module's key before ADR-0017 (check-ins, links, test-labs)

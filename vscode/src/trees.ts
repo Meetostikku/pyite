@@ -24,11 +24,11 @@ export class ServersTree implements vscode.TreeDataProvider<ServerItem> {
   getChildren() { return servers().map(s => new ServerItem(s, s.name === this.connected())); }
 }
 
-type Node = {kind: "area" | "module"; key: string; label: string; labs: LabSummary[]} | {kind: "lab"; lab: LabSummary};
+type Node = {kind: "area" | "module"; key: string; label: string; labs: LabSummary[]} | {kind: "lab"; lab: LabSummary; num?: number};
 
 export class LabItem extends vscode.TreeItem {
-  constructor(public readonly lab: LabSummary) {
-    super(lab.title, vscode.TreeItemCollapsibleState.None);
+  constructor(public readonly lab: LabSummary, num?: number) {
+    super(num ? `${num}. ${lab.title}` : lab.title, vscode.TreeItemCollapsibleState.None);
     const reading = lab.type === "reading";
     this.contextValue = (reading ? "lab.reading" : lab.running ? "lab.running" : "lab.stopped")
       + (lab.has_solution ? ".solution" : "") + (lab.series ? ".series" : "");
@@ -66,10 +66,12 @@ export class LabsTree implements vscode.TreeDataProvider<Node> {
   }
 
   getTreeItem(n: Node): vscode.TreeItem {
-    if (n.kind === "lab") return new LabItem(n.lab);
+    if (n.kind === "lab") return new LabItem(n.lab, n.num);
     const t = new vscode.TreeItem(n.label, vscode.TreeItemCollapsibleState.Collapsed);
     const up = n.labs.filter(l => l.running).length;
-    t.description = `${n.labs.length}${up ? ` · ${up} running` : ""}`;
+    // lab_sequence (module.yaml): a module in strict order says so, as the web drawer does
+    const order = n.kind === "module" ? (n.labs[0]?.lab_sequence === false ? " · any order" : " · in order") : "";
+    t.description = `${n.labs.length}${order}${up ? ` · ${up} running` : ""}`;
     t.id = `${n.kind}:${n.key}`;
     t.iconPath = new vscode.ThemeIcon(n.kind === "area" ? "library" : "folder");
     return t;
@@ -80,8 +82,10 @@ export class LabsTree implements vscode.TreeDataProvider<Node> {
     const modules = (ls: LabSummary[], area: string): Node[] => {
       const m = new Map<string, LabSummary[]>();
       for (const l of ls) m.set(l.module, [...(m.get(l.module) || []), l]);
-      return [...m.keys()].sort().map(k => ({kind: "module" as const, key: `${area}/${k}`, labs: m.get(k)!,
-        label: `${k.replace(/^(\d+)-.*/, "$1")} ${m.get(k)![0].module_title || k}`}));
+      // the server's module order (ADR-0017: lists in labs/areas.yaml), numbered by its position
+      const num = (l: LabSummary) => l.module_pos == null ? "" : `${String(l.module_pos).padStart(2, "0")} `;
+      return [...m.keys()].map(k => ({kind: "module" as const, key: `${area}/${k}`, labs: m.get(k)!,
+        label: `${num(m.get(k)![0])}${m.get(k)![0].module_title || k}`}));
     };
     if (!n) {
       const areas = [...new Set(this.labs.map(l => l.area || "networking"))];
@@ -91,7 +95,10 @@ export class LabsTree implements vscode.TreeDataProvider<Node> {
         label: this.areas.find(x => x.id === a)?.title || a[0].toUpperCase() + a.slice(1)}));
     }
     if (n.kind === "area") return modules(n.labs, n.key);
-    if (n.kind === "module") return sorted(n.labs).map(lab => ({kind: "lab" as const, lab}));
+    if (n.kind === "module") {   // a module in strict order numbers its labs
+      const strict = n.labs[0]?.lab_sequence !== false;
+      return sorted(n.labs).map((lab, i) => ({kind: "lab" as const, lab, num: strict ? i + 1 : undefined}));
+    }
     return [];
   }
 }

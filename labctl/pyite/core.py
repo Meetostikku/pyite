@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import copy
 import ctypes
 import functools
 import ctypes.util
@@ -23,6 +24,7 @@ from pathlib import Path
 import yaml
 
 from . import protocols
+from .uid import UID, is_uid, new_uid   # generated lab, series and module ids (ADR-0017)
 
 REPO = Path(__file__).resolve().parents[2]
 LABS_DIR = REPO / "labs"
@@ -253,6 +255,14 @@ class Lab:
             "needs_srl": any(n.get("kind") == "srl" for n in self.nodes.values()),
             "variant_of": d.get("variant_of"),
             "frr_version": d.get("frr_version"),
+            # ADR-0017: the lab's generated id, the key its progress is kept under, and its module's
+            "uid": d.get("uid"),
+            "pkey": d.get("_pkey") or d.get("uid") or self.id,
+            "module_uid": d.get("_module_uid"),
+            "module_pkey": d.get("_module_uid") or d.get("module", "misc"),
+            "module_aliases": d.get("_module_aliases") or [],
+            "module_pos": d.get("_module_pos"),   # the module's place in the course (VS Code numbers it)
+            "lab_sequence": d.get("_lab_sequence", True),   # the module's labs in strict order, or suggested
             "series": {k: self.series[k] for k in ("id", "title", "step", "labs")} if self.series else None,
         }
 
@@ -277,14 +287,18 @@ def _parse_link(raw) -> Link:
 
 
 # ---------------------------------------------------------------- layout (docs/adr/0013-lab-layout-and-packs.md)
-# Course tree: labs/NN-<module>/{module.yaml, NN-<lab>/lab.yaml, NN-<series>/{series.yaml, NN-<step>/lab.yaml}}.
+# Course tree (ADR-0013, ADR-0017): labs/<module>/{module.yaml, <lab>/lab.yaml, <series>/{series.yaml, <step>/lab.yaml}}.
 # Packs use the same tree under packs/<pack>/ (or a folder in PYITE_PACKS) with a pack.yaml.
-# Order is the folder numbers; ids are derived from the path and carry no numbers. Flat folders directly
-# under labs/ (the layout before ADR-0013) still load until they are migrated.
+# Order comes from lists: labs/areas.yaml `modules:` per area, module.yaml `labs:`, series.yaml `steps:`,
+# pack.yaml `modules:`. A parent without its list falls back to the folder numbers (NN-<slug>), the
+# layout before ADR-0017. Ids are derived from the path and carry no numbers; every lab, series and
+# module also has a generated `uid:` (uid.py) that never changes and keys progress and check-ins.
 
 PACKS_DIR = REPO / "packs"
-NUM_DIR = re.compile(r"^(\d{2})-([a-z0-9]+(?:-[a-z0-9]+)*)$")
+NUM_DIR = re.compile(r"^(\d{2})-([a-z0-9]+(?:-[a-z0-9]+)*)$")   # the folder-number fallback only
+SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 PACK_ID = re.compile(r"^[a-z][a-z0-9]{0,15}$")
+MIGRATE = "run scripts/dev/migrate-uids.py --apply"
 
 
 def pack_dirs() -> list[Path]:
@@ -297,37 +311,169 @@ def pack_dirs() -> list[Path]:
     return out
 
 
+_YCACHE: dict = {}
+
+
 def _yaml(f: Path) -> dict:
-    return _load_yaml(f.read_text()) or {} if f.is_file() else {}
+    """A small layout yaml (module, series, pack, areas), cached by mtime: the loader reads each many times."""
+    try:
+        st = f.stat()
+    except OSError:
+        return {}
+    key = (str(f), st.st_mtime_ns, st.st_size)
+    if key not in _YCACHE:
+        if len(_YCACHE) > 4000:
+            _YCACHE.clear()
+        d = _load_yaml(f.read_text()) or {}
+        _YCACHE[key] = d if isinstance(d, dict) else {}
+    return copy.deepcopy(_YCACHE[key])   # callers may change what they get
+
+
+def _slug(name: str) -> str:
+    m = NUM_DIR.match(name)
+    return m.group(2) if m else name
+
+
+# what each kind of parent lists, in which file, and which children count
+_LISTS = {"module.yaml": ("labs", ("lab.yaml", "series.yaml")), "series.yaml": ("steps", ("lab.yaml",)),
+          "pack.yaml": ("modules", ("module.yaml",))}
+
+
+def children(d: Path) -> tuple[list[Path], bool, list[str]]:
+    """A module's labs, a series' steps or a pack's modules, in order: (folders, listed, problems).
+    listed: the order came from the parent's list; else from the folder numbers (sorted names)."""
+    fname = next((f for f in _LISTS if (d / f).is_file()), None)
+    if not fname:
+        return [], False, []
+    key, markers = _LISTS[fname]
+    have = [c for c in sorted(d.iterdir()) if c.is_dir() and not c.name.startswith((".", "_"))
+            and any((c / m).is_file() for m in markers)]
+    data = _yaml(d / fname)
+    if key not in data:
+        return have, False, []
+    lst = data[key] if data[key] is not None else []   # `labs:` with no entries yet is an empty list (#1012)
+    probs, out = [], []
+    if not isinstance(lst, list):
+        return have, False, [f"{fname}: '{key}:' must be a list of folder names"]
+    for entry in lst:
+        name = str(entry)
+        c = d / name
+        if c in out:
+            probs.append(f"{fname}: '{name}' is listed twice in '{key}:'")
+        elif "/" in name or name.startswith((".", "_")) or c not in have:
+            probs.append(f"{fname}: '{name}' is listed in '{key}:' but there is no {name}/{' or '.join(markers)}")
+        else:
+            out.append(c)
+    for c in have:
+        if c not in out:
+            probs.append(f"{fname}: folder '{c.name}' is not listed in '{key}:' (add it where it belongs)")
+    return out + [c for c in have if c not in out], True, probs
+
+
+def _position(path: Path) -> tuple[float, bool]:
+    """Where a lab, series or step sits in its parent: (position, listed)."""
+    dirs, listed, _ = children(path.parent)
+    if listed:
+        return float(dirs.index(path)) if path in dirs else 999.0, True
+    m = NUM_DIR.match(path.name)
+    return float(int(m.group(1))) if m else 99.0, False
+
+
+def _area_lists() -> list[dict]:
+    return [a for a in areas() if isinstance(a.get("modules"), list)]
+
+
+_COURSE: dict = {"key": None}
+
+
+def course_modules() -> dict:
+    """The course's module folders (labs/), keyed by folder name: {name: {pos, area, listed}}.
+    With `modules:` lists in areas.yaml the order is those lists, area by area; else the folder order.
+    FRR versions (<name>-<suffix> with id_suffix:) are not listed: they sit with their original."""
+    try:
+        key = (tuple(sorted(d.name for d in LABS_DIR.iterdir() if (d / "module.yaml").is_file())),
+               (LABS_DIR / "areas.yaml").stat().st_mtime_ns if (LABS_DIR / "areas.yaml").exists() else 0)
+    except OSError:
+        return {}
+    if _COURSE["key"] == key:
+        return _COURSE["mods"]
+    names, out = key[0], {}
+    ids = [a["id"] for a in areas()]
+    lists = _area_lists()
+    if lists:
+        pos = 0
+        for a in lists:
+            for m in a["modules"]:
+                m = str(m)
+                if m in names and m not in out:
+                    out[m] = {"pos": pos, "area": a["id"], "listed": True}
+                pos += 1
+        for n in names:   # not listed: an FRR version (placed with its original) or a layout problem
+            if n not in out:   # its own area: until it is listed (#1009), else the first area
+                mod = _yaml(LABS_DIR / n / "module.yaml")
+                out[n] = {"pos": 10_000, "area": str(mod["area"]) if mod.get("area") in ids else (ids[0] if ids else None),
+                          "listed": False}
+    else:
+        pos = 0
+        for n in names:
+            sfx = _yaml(LABS_DIR / n / "module.yaml").get("id_suffix")
+            if sfx and n.endswith(f"-{str(sfx).strip('-')}") and n.removesuffix(f"-{str(sfx).strip('-')}") in names:
+                continue
+            mod = _yaml(LABS_DIR / n / "module.yaml")
+            out[n] = {"pos": pos, "area": str(mod["area"]) if mod.get("area") else (ids[0] if ids else None),
+                      "listed": False}
+            pos += 1
+    _COURSE.update(key=key, mods=out)
+    return out
 
 
 def tree_context(path: Path) -> dict | None:
     """What a folder in a course tree inherits from its module (and pack); None for a flat legacy lab."""
     for anc in [path, path.parent, path.parent.parent]:
-        if NUM_DIR.match(anc.name) and (anc / "module.yaml").is_file():
+        if (anc / "module.yaml").is_file() and anc.parent != anc:
             mod, root = _yaml(anc / "module.yaml"), anc.parent
             pack = None
             if (root / "pack.yaml").is_file():
                 pack = {"id": root.name, **_yaml(root / "pack.yaml")}
-            track = str(mod["track"] if "track" in mod else NUM_DIR.match(anc.name).group(2)).strip()
+            elif root != LABS_DIR:
+                continue
+            track = str(mod["track"] if "track" in mod else _slug(anc.name)).strip()
             sfx = f"-{str(mod['id_suffix']).strip('-')}" if mod.get("id_suffix") else ""
-            name, title = anc.name, mod.get("title")
+            name, title, orig = anc.name, mod.get("title"), mod
             if sfx and (root / anc.name.removesuffix(sfx) / "module.yaml").is_file():
                 # an FRR version is listed in its original's module: the lab-versions mode picks which one shows
                 name = anc.name.removesuffix(sfx)
-                title = _yaml(root / name / "module.yaml").get("title", title)
+                orig = _yaml(root / name / "module.yaml")
+                title = orig.get("title", title)
+            if pack:
+                pdirs, _, _ = children(root)
+                after = str(pack.get("after") or "")
+                apos = course_modules().get(after, {}).get("pos", 1_000_000) if after else 1_000_000
+                rank = (apos, 1, pack["id"], pdirs.index(anc) if anc in pdirs else 999, 0)
+                area = str(orig["area"]) if orig.get("area") else None
+            else:
+                cm = course_modules().get(name) or {"pos": 10_000, "area": None, "listed": False}
+                rank = (cm["pos"], 0, "", 0, 1 if sfx else 0)
+                area = cm["area"] if _area_lists() else (str(orig["area"]) if orig.get("area") else None)
+            key = f"{pack['id']}.{name}" if pack else name
             return {
-                "module": f"{pack['id']}.{name}" if pack else name,
+                "module": key,
+                "module_dir": root / name,                # the original's folder (an FRR version's, too)
+                "module_uid": str(orig["uid"]).upper() if orig.get("uid") else None,
+                "module_aliases": [f"{pack['id']}.{a}" if pack else str(a) for a in orig.get("aliases") or []],
                 "module_title": title,
-                # the home page's two groups (networking, cybersecurity) and the module to do first (a guide)
-                "area": str(mod["area"]) if mod.get("area") else None,
+                # lab_sequence (user, 2026-12-17): yes, the module's labs are done in order (the UI numbers
+                # them); no, the list is only a suggested order. Default yes. A series is always in order.
+                "lab_sequence": orig.get("lab_sequence", True),
+                # the home page's areas (labs/areas.yaml) and the module to do first (a guide)
+                "area": area,
                 "after": mod.get("after"),
                 "track": track,
                 # an FRR version of a module (MACHINE_SIZES decision 6) keeps the original ids plus "-frr"
                 "suffix": sfx,
                 "pack": pack["id"] if pack else None,
-                # course modules sort by folder; a pack's modules follow its `after:` module, else the course
-                "rank": (str(pack.get("after") or "~"), "~" + pack["id"], anc.name) if pack else (anc.name, "", ""),
+                # course modules sort by position; a pack's modules follow its `after:` module, else the course
+                "rank": rank,
             }
     return None
 
@@ -335,33 +481,56 @@ def tree_context(path: Path) -> dict | None:
 def _derive(data: dict, path: Path, ctx: dict, parent: tuple[str, float] | None = None) -> None:
     """Fill id, module and order from the folder layout; note layout problems for validate()."""
     probs = []
+    pos, listed = _position(path)
     m = NUM_DIR.match(path.name)
-    if not m:
-        probs.append(f"folder '{path.name}' must be NN-<slug> (two digits, a dash, lowercase letters, digits, dashes)")
-    num, slug = (int(m.group(1)), m.group(2)) if m else (99, path.name)
+    if listed and m:
+        probs.append(f"folder '{path.name}' still has its number; {MIGRATE}")
+    elif not listed and not m:
+        probs.append(f"folder '{path.name}' must be NN-<slug> (two digits, a dash, lowercase letters, digits, dashes),"
+                     f" or be listed in its parent's yaml")
+    slug = _slug(path.name)
+    if listed and not SLUG.match(slug):
+        probs.append(f"folder '{path.name}': use lowercase letters, digits and single dashes")
     sfx = ctx.get("suffix", "")
     if parent:   # a series step: <series id><slug>, with the module's suffix once, at the end
-        want, order = f"{parent[0].removesuffix(sfx)}-{slug}{sfx}", parent[1] + num / 100
+        want, order = f"{parent[0].removesuffix(sfx)}-{slug}{sfx}", parent[1] + (pos + (1 if listed else 0)) / 100
     else:   # an empty track (the "my" pack) gives <pack>.<slug>
         want = f"{ctx['pack'] + '.' if ctx['pack'] else ''}{ctx['track'] + '-' if ctx['track'] else ''}{slug}{sfx}"
-        order = float(num)
+        order = pos
     if "id" in data and data["id"] != want:
         probs.append(f"id '{data['id']}' doesn't match its folder; the id is '{want}' (remove 'id:', or keep the old id in 'aliases:')")
     for k in ("module", "order"):
         if k in data:
             probs.append(f"'{k}:' comes from the folder layout now; remove it")
+    uid = data.get("uid")
+    if uid is not None and not is_uid(str(uid)):
+        probs.append(f"uid '{uid}' is not a ULID (26 characters, Crockford base32); never edit a uid")
+    elif uid is None and listed:
+        probs.append(f"no 'uid:'; {MIGRATE}")
+    vo = data.pop("variant_of", None)   # written: the original's uid; derived below: the original's name
+    if vo is not None:
+        if is_uid(str(vo)):
+            data["_variant_uid"] = str(vo).upper()
+        else:
+            probs.append(f"variant_of '{vo}' must be the original lab's uid")
     data.update(id=want, module=ctx["module"], order=order)
     if sfx:   # ospf-adjacencies-hellos-frr is the FRR version of ospf-adjacencies-hellos
         data.update(variant=sfx.lstrip("-"), variant_of=want.removesuffix(sfx))
     if ctx.get("module_title"):
         data["module_title"] = ctx["module_title"]
-    data["_track"] = ctx.get("track")   # the module's track ("big": a big lab), for the UI's lab-kind icon
+    for k in ("module_uid", "module_aliases"):
+        data[f"_{k}"] = ctx.get(k)
+    data["_module_pos"] = None if ctx.get("pack") or ctx["rank"][0] >= 10_000 else ctx["rank"][0]
+    seq = ctx.get("lab_sequence", True)
+    if not isinstance(seq, bool):
+        probs.append(f"module.yaml: lab_sequence must be yes or no, not {seq!r}")
+    data["_lab_sequence"] = seq is not False
     ids = [a["id"] for a in areas()]
     data["area"], data["after"] = ctx.get("area") or (ids[0] if ids else None), ctx.get("after")
     if ids and data["area"] not in ids:
         probs.append(f"module.yaml: area '{data['area']}' is not in labs/areas.yaml ({', '.join(ids)})")
     data["_track"] = ctx.get("track")   # the lab kind icons: "big" marks a big lab
-    data["_rank"] = (*ctx["rank"], f"{order:09.3f}")
+    data["_rank"] = (*ctx["rank"], float(order))
     data["_layout"] = probs
 
 
@@ -396,31 +565,114 @@ def ensure_my_pack() -> Path:
 
 
 def new_lab_dir(where: str) -> Path:
-    """The folder for a new lab. `<slug>`: your own lab, in the my pack. `NN-module/NN-slug` or
-    `NN-module/slug` (next free number): a course lab under labs/ (the module must exist)."""
+    """The folder for a new lab. `<slug>`: your own lab, in the my pack. `<module>/<slug>`: a course lab
+    under labs/ (the module must exist). `<module>/<series>/<slug>`: a step in an existing series, or with
+    series=True the folder of a new series (`<module>/<series>`). A listed parent (`labs:` / `steps:`)
+    gets a folder named <slug> (call register_new_lab once lab.yaml or series.yaml is written); one still
+    on folder numbers gets the next free NN-<slug> (or the NN- given)."""
     parts = where.strip("/").split("/")
+    series = None
+    if len(parts) == 3:
+        series, parts = parts[1], [parts[0], parts[2]]
     if len(parts) == 1:
         mod, leaf = ensure_my_pack(), parts[0]
     elif len(parts) == 2:
         mod, leaf = LABS_DIR / parts[0], parts[1]
-        if not (NUM_DIR.match(parts[0]) and (mod / "module.yaml").is_file()):
-            raise LabError(f"no module {parts[0]} (labs/NN-<module>/module.yaml)")
+        if not (mod / "module.yaml").is_file():
+            hit = [m for m, info in _module_index().items() if not info["pack"] and parts[0] in info["aliases"]]
+            if hit:
+                mod = _module_index()[hit[0]]["dir"]
+            else:
+                raise LabError(f"no module {parts[0]} (labs/<module>/module.yaml)")
     else:
-        raise LabError("use <slug> for your own lab, or <NN-module>/<NN-slug> for a course lab")
+        raise LabError("use <slug> for your own lab, <module>/<slug> for a course lab, or "
+                       "<module>/<series>/<slug> for a series step")
+    listf, key = mod / "module.yaml", "labs"
+    if series is not None:
+        sd = next((d for d in mod.iterdir() if d.is_dir() and _slug(d.name) == _slug(series)), None)
+        if sd is None or not (sd / "series.yaml").is_file():
+            raise LabError(f"no series {series} in {mod.name} ({mod.name}/{series}/series.yaml); "
+                           f"make one with labctl new {mod.name}/{series}/<first-step> --series")
+        mod, listf, key = sd, sd / "series.yaml", "steps"
     m = NUM_DIR.match(leaf)
     slug = m.group(2) if m else leaf
-    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
+    if not SLUG.match(slug):
         raise LabError(f"'{slug}': use lowercase letters, digits and single dashes")
-    taken = {NUM_DIR.match(d.name).group(2): d for d in mod.iterdir() if d.is_dir() and NUM_DIR.match(d.name)}
+    taken = {_slug(d.name): d for d in mod.iterdir() if d.is_dir() and not d.name.startswith((".", "_"))}
     if slug in taken:
         raise LabError(f"{taken[slug]} already exists")
+    if key in _yaml(listf):   # a listed parent, even with no entries yet (#1012)
+        return mod / slug
     if m:
         path = mod / leaf
         if path.exists() or any(d.name.startswith(leaf[:3]) for d in taken.values()):
             raise LabError(f"position {leaf[:2]} is taken in {mod.name}")
         return path
-    nums = [int(d.name[:2]) for d in taken.values()]
+    nums = [int(d.name[:2]) for d in taken.values() if NUM_DIR.match(d.name)]
     return mod / f"{(max(nums) + 1 if nums else 1):02d}-{slug}"
+
+
+def add_uid_text(f: Path) -> str:
+    """Give a lab.yaml, series.yaml or module.yaml a `uid:` if it has none, as text (comments stay):
+    after its title: line, else first. Returns the uid."""
+    text = f.read_text()
+    have = re.search(r"^uid:\s*([0-9A-Za-z]{26})\s*(?:#.*)?$", text, re.M)
+    if have:
+        return have.group(1).upper()
+    uid = new_uid()
+    lines = text.splitlines(keepends=True)
+    at = next((i + 1 for i, ln in enumerate(lines) if re.match(r"title:", ln)), 0)
+    while at < len(lines) and at and lines[at][:1] in (" ", "\t") and lines[at].strip():   # a folded title
+        at += 1
+    if at and lines and not lines[at - 1].endswith("\n"):
+        lines[at - 1] += "\n"
+    lines.insert(at, f"uid: {uid}\n")
+    f.write_text("".join(lines))
+    return uid
+
+
+def list_append_text(f: Path, key: str, entry: str, before: str | None = None) -> None:
+    """Add one entry to a block list (`key:` then `  - x` lines) in a yaml file, as text, at the end
+    or before the entry `before`. Writes `key:` at the end of the file when it has none."""
+    lines = f.read_text().splitlines(keepends=True) if f.exists() else []
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+    start = next((i for i, ln in enumerate(lines) if re.match(rf"{re.escape(key)}:\s*(#.*)?$", ln)), None)
+    if start is None:
+        flow = next((i for i, ln in enumerate(lines) if re.match(rf"{re.escape(key)}:\s*\[", ln)), None)
+        if flow is not None:
+            raise LabError(f"{f}: write '{key}:' as a block list (one '- name' per line) to add to it")
+        lines += [f"{key}:\n", f"  - {entry}\n"]
+        f.write_text("".join(lines))
+        return
+    i, last, ind = start + 1, start, "  "
+    while i < len(lines):
+        m = re.match(r"(\s*)- +([^#\s]+)", lines[i])
+        if m:
+            ind, last = m.group(1), i
+            if before and m.group(2) == before:
+                lines.insert(i, f"{ind}- {entry}\n")
+                f.write_text("".join(lines))
+                return
+        elif lines[i].strip() and not lines[i].lstrip().startswith("#"):
+            break
+        i += 1
+    lines.insert(last + 1, f"{ind}- {entry}\n")
+    f.write_text("".join(lines))
+
+
+def register_new_lab(path: Path) -> None:
+    """After a new lab's lab.yaml (a new series: its series.yaml) is written: give it a uid and, in a
+    listed module or series, its list line."""
+    add_uid_text(path / ("series.yaml" if (path / "series.yaml").is_file() else "lab.yaml"))
+    for fname, key in (("module.yaml", "labs"), ("series.yaml", "steps")):
+        f = path.parent / fname
+        if not f.is_file():
+            continue
+        y = _yaml(f)
+        if key in y and path.name not in [str(x) for x in (y[key] or [])]:   # empty `labs:` too (#1012)
+            list_append_text(f, key, path.name)
+        break
 
 
 def load_lab(path: Path) -> Lab:
@@ -474,14 +726,14 @@ VIEW_TYPES = {"path", "timeline", "control", "meters", "conditions", "runs"}   #
 
 def load_series(path: Path) -> list[Lab]:
     """A series (docs/SERIES_DESIGN.md): series.yaml holds the shared topology, configs/ the starting
-    configs; each NN-<slug>/lab.yaml is one short lab. Lab N starts from labs 1..N-1 solved."""
+    configs; each step folder (listed in `steps:`) holds one short lab. Lab N starts from labs 1..N-1 solved."""
     sd = _read_mapping(path / "series.yaml")
     _clab_source(sd, path)
     ctx = tree_context(path)
     if ctx:
         _derive(sd, path, ctx)
     sid = sd.get("id", path.name)
-    dirs = sorted(d for d in path.iterdir() if d.is_dir() and (d / "lab.yaml").exists())
+    dirs = children(path)[0]
     labs = []
     for step, d in enumerate(dirs, 1):
         own = _read_mapping(d / "lab.yaml")
@@ -495,7 +747,7 @@ def load_series(path: Path) -> list[Lab]:
         if not ctx:
             data["order"] = sd.get("order", 99) + step / 100
         lab = load_lab_data(d, data)
-        lab.series = {"id": sid, "title": sd.get("title", sid), "path": path, "step": step}
+        lab.series = {"id": sid, "title": sd.get("title", sid), "path": path, "step": step, "uid": sd.get("uid")}
         labs.append(lab)
     for lab in labs:
         lab.series["labs"] = [l.id for l in labs]
@@ -555,14 +807,34 @@ def all_labs(include_off: bool = False) -> list[Lab]:
 
 def _load_all() -> list[Lab]:
     """Every lab that loads. A lab.yaml that is mid-edit or broken is skipped (and noted in BROKEN)
-    so one bad lab does not take down the list, the UI, or commands on other labs."""
+    so one bad lab does not take down the list, the UI, or commands on other labs. Layout problems
+    that belong to no single lab (a list naming a missing folder, a uid used twice) go in LAYOUT."""
     labs = []
     BROKEN.clear()
     DUPLICATES.clear()
-    items = [d for d in sorted(LABS_DIR.iterdir()) if d.is_dir() and not NUM_DIR.match(d.name)]   # legacy flat
+    LAYOUT.clear()
+    def rel(d):
+        try:
+            return str(d.relative_to(LABS_DIR))
+        except ValueError:
+            return str(d)
+    items = [d for d in sorted(LABS_DIR.iterdir()) if d.is_dir() and not d.name.startswith((".", "_"))
+             and not (d / "module.yaml").is_file() and ((d / "lab.yaml").is_file() or (d / "series.yaml").is_file())]   # legacy flat
     for root in [LABS_DIR, *pack_dirs()]:
-        for mod in sorted(d for d in root.iterdir() if d.is_dir() and NUM_DIR.match(d.name)):
-            items += sorted(d for d in mod.iterdir() if d.is_dir() and not d.name.startswith((".", "_")))
+        if root != LABS_DIR:
+            _, _, probs = children(root)
+            if probs:
+                LAYOUT.setdefault(rel(root), []).extend(probs)
+        for mod in sorted(d for d in root.iterdir() if (d / "module.yaml").is_file()):
+            dirs, _, probs = children(mod)
+            if probs:
+                LAYOUT.setdefault(rel(mod), []).extend(probs)
+            items += dirs
+            for d in dirs:
+                if (d / "series.yaml").is_file():
+                    _, _, sp = children(d)
+                    if sp:
+                        LAYOUT.setdefault(rel(d), []).extend(sp)
     for d in items:
         try:
             if (d / "series.yaml").is_file():
@@ -570,38 +842,175 @@ def _load_all() -> list[Lab]:
             elif (d / "lab.yaml").is_file():
                 labs.append(load_lab(d))
         except Exception as e:   # YAML errors, bad links, wrong types
-            try:
-                key = str(d.relative_to(LABS_DIR))
-            except ValueError:
-                key = str(d)
-            BROKEN[key] = load_error(e, "series.yaml" if (d / "series.yaml").is_file() else "lab.yaml")
-    ids = {l.id for l in labs}
-    for l in labs:   # an original that has an FRR version points at it
-        if f"{l.id}-frr" in ids:
-            l.data["frr_version"] = f"{l.id}-frr"
+            BROKEN[rel(d)] = load_error(e, "series.yaml" if (d / "series.yaml").is_file() else "lab.yaml")
+    _index(labs, LAYOUT)
+    return sorted(labs, key=sort_key)
+
+
+DUPLICATES: dict[str, list[Path]] = {}   # id or alias -> the folders that both claim it, from the last all_labs()
+LAYOUT: dict[str, list[str]] = {}       # folder (relative to labs/) -> layout problems no single lab owns
+_IDX: dict = {"uids": {}, "names": {}, "modules": {}}
+
+
+def _index(labs: list[Lab], layout: dict) -> None:
+    """Uids, FRR version pointers, progress keys and the module table, from the labs just loaded."""
+    uids: dict[str, Lab] = {}
+    owners: dict[str, str] = {}   # uid -> where it is used (a lab, series or module), to find duplicates
+    def claim(uid, where):
+        if not uid:
+            return
+        u = str(uid).upper()
+        if u in owners and owners[u] != where:
+            layout.setdefault(where, []).append(f"uid {u} is also used by {owners[u]}; a copy needs a new uid")
+        owners.setdefault(u, where)
+    for l in labs:
+        if l.data.get("uid"):
+            u = str(l.data["uid"]).upper()
+            l.data["uid"] = u
+            claim(u, str(l.path))
+            uids.setdefault(u, l)
+        if l.series and l.series.get("uid") and l.series["step"] == 1:
+            claim(l.series["uid"], str(l.series["path"]))
+    by_id = {l.id: l for l in labs}
+    for l in labs:   # an FRR version points at its original: by uid when written, else by its name
+        if not l.data.get("variant"):
+            continue
+        vu = l.data.get("_variant_uid")
+        orig = uids.get(vu) if vu else by_id.get(l.data.get("variant_of"))
+        if vu and not orig:
+            l.data["_layout"].append(f"variant_of {vu} names no lab")
+        if orig:
+            l.data["variant_of"] = orig.id
+            orig.data["frr_version"] = l.id
+            l.data["_pkey"] = orig.data.get("uid") or orig.id
+        else:   # an FRR-only lab with no original: before ADR-0017 its progress sat under the stripped name
+            l.data["_pkey"] = l.data.get("uid") or l.data.get("variant_of") or l.id
+    for l in labs:
+        l.data.setdefault("_pkey", l.data.get("uid") or l.id)
     seen: dict[str, Path] = {}
+    names: dict[str, Lab] = {}
     for l in labs:
         for name in [l.id, *(l.data.get("aliases") or [])]:
             if name in seen and seen[name] != l.path:
                 DUPLICATES[name] = [seen[name], l.path]
             seen.setdefault(name, l.path)
-    return sorted(labs, key=sort_key)
+            names.setdefault(name, l)
+    for l in labs:   # the old progress key of an FRR-only lab (its name without -frr) finds it too
+        if l.data.get("variant") and l.data.get("variant_of") and l.data["variant_of"] not in names:
+            names[l.data["variant_of"]] = l
+    mods: dict[str, dict] = {}
+    for l in labs:
+        k = l.data.get("module")
+        if not k or k in mods:
+            continue
+        ctx = tree_context(l.path) or {}
+        mdir = ctx.get("module_dir")
+        mods[k] = {"key": k, "uid": (str(ctx["module_uid"]).upper() if ctx.get("module_uid") else None),
+                   "aliases": ctx.get("module_aliases") or [], "title": ctx.get("module_title"),
+                   "dir": mdir, "pack": ctx.get("pack"), "area": l.data.get("area"), "track": ctx.get("track")}
+    for k, m in mods.items():   # module uids and keys: one owner each
+        if m["dir"] is not None:
+            u = _yaml(m["dir"] / "module.yaml").get("uid")
+            where = str(m["dir"])
+            if u is not None and not is_uid(str(u)):
+                layout.setdefault(where, []).append(f"module.yaml: uid '{u}' is not a ULID")
+            claim(u, where)
+            for v in m["dir"].parent.glob(f"{m['dir'].name}-*/module.yaml"):   # its FRR versions' own uids
+                claim(_yaml(v).get("uid"), str(v.parent))
+        for a in m["aliases"]:
+            if a in mods and a != k:
+                layout.setdefault(str(m["dir"]), []).append(f"module alias '{a}' is another module's name")
+    lists = _area_lists()
+    if lists:   # every course module in exactly one area (FRR versions sit with their original)
+        where: dict[str, str] = {}
+        for a in lists:
+            for name in a["modules"]:
+                name = str(name)
+                if name in where:
+                    layout.setdefault("areas.yaml", []).append(f"module '{name}' is listed in {where[name]} and {a['id']}")
+                where.setdefault(name, a["id"])
+                if not (LABS_DIR / name / "module.yaml").is_file():
+                    layout.setdefault("areas.yaml", []).append(f"area {a['id']}: no module folder '{name}'")
+        for d in sorted(LABS_DIR.iterdir()):
+            mf = d / "module.yaml"
+            if not mf.is_file() or d.name in where:
+                continue
+            sfx = _yaml(mf).get("id_suffix")
+            if sfx and d.name.removesuffix(f"-{str(sfx).strip('-')}") in where:
+                continue
+            layout.setdefault(rel_labs(d), []).append("module is in no area's 'modules:' list in labs/areas.yaml")
+            if NUM_DIR.match(d.name):
+                layout[rel_labs(d)].append(f"folder '{d.name}' still has its number; {MIGRATE}")
+        for d in sorted(LABS_DIR.iterdir()):   # listed layout: module uids are required
+            mf = d / "module.yaml"
+            if mf.is_file() and _yaml(mf).get("uid") is None:
+                layout.setdefault(rel_labs(d), []).append(f"module.yaml: no 'uid:'; {MIGRATE}")
+    _IDX.update(uids=uids, names=names, modules=mods, rev=None)
 
 
-DUPLICATES: dict[str, list[Path]] = {}   # id or alias -> the folders that both claim it, from the last all_labs()
+def rel_labs(d: Path) -> str:
+    try:
+        return str(d.relative_to(LABS_DIR))
+    except ValueError:
+        return str(d)
+
+
+def _module_index() -> dict[str, dict]:
+    """{module key: {key, uid, aliases, title, dir, pack, area, track}} for every module with a lab."""
+    all_labs(include_off=True)
+    return _IDX["modules"]
+
+
+def find_module(ref: str) -> dict | None:
+    """A module by its key, a module alias (06-ospf), or its uid."""
+    mods = _module_index()
+    if ref in mods:
+        return mods[ref]
+    up = str(ref).upper()
+    return next((m for m in mods.values() if ref in m["aliases"] or (m["uid"] and m["uid"] == up)), None)
+
+
+def module_progress_key(ref: str) -> str:
+    """The key a module's check-in result is kept under: its uid, else its key (before ADR-0017)."""
+    m = find_module(ref)
+    return (m["uid"] or m["key"]) if m else ref
 
 
 def sort_key(l: Lab) -> tuple:
-    rank = l.data.get("_rank") or (str(l.data.get("module", "")), "", "", f"{float(l.data.get('order', 99)):09.3f}")
+    # a flat legacy lab (before ADR-0013) has no rank: it lists first, as it always has
+    rank = l.data.get("_rank") or (-1, 0, str(l.data.get("module", "")), 0, 0, float(l.data.get("order", 99)))
     return (*rank, l.id)
 
 
-def progress_id(lab_id: str) -> str:
-    """The id a lab's progress is kept under: an FRR version shares its original's (user, 2026-11-27)."""
-    for l in all_labs(include_off=True):
-        if l.id == lab_id:
-            return l.data.get("variant_of") or lab_id
-    return lab_id
+def progress_key(ref: str) -> str:
+    """The key a lab's progress is kept under (ADR-0017): its uid; an FRR version shares its
+    original's (user, 2026-11-27). Labs without a uid yet use their name. Unknown refs stay as they are."""
+    all_labs(include_off=True)
+    if is_uid(ref) and ref.upper() in _IDX["uids"]:
+        return _IDX["uids"][ref.upper()].data["_pkey"]
+    l = _IDX["names"].get(ref)
+    return l.data["_pkey"] if l else ref
+
+
+progress_id = progress_key   # the name before ADR-0017
+
+
+def progress_name(key: str) -> str:
+    """The readable id the page keys a progress record by, from its progress key: the original's id
+    (an FRR-only lab: its name without the suffix, as the page's pkey() does). Unknown keys stay."""
+    all_labs(include_off=True)
+    rev = _IDX.get("rev")
+    if rev is None:
+        rev = {}
+        for l in _IDX["names"].values():
+            k = l.data.get("_pkey")
+            if not l.data.get("variant"):
+                rev[k] = l.id
+            elif k not in rev and not (l.data.get("variant_of") in _IDX["names"]
+                                       and not _IDX["names"][l.data["variant_of"]].data.get("variant")):
+                rev[k] = l.data.get("variant_of") or l.id
+        _IDX["rev"] = rev
+    return rev.get(key, key)
 
 
 LAB_REF = re.compile(r"^[A-Za-z0-9][\w.-]{0,80}$")   # an id or id prefix: never a path
@@ -636,6 +1045,10 @@ def _usable(lab: Lab) -> Lab:
 
 
 def _find(ref: str, labs: list[Lab]) -> Lab | None:
+    if is_uid(ref):   # a uid (ADR-0017) is tried before names
+        hit = [l for l in labs if l.data.get("uid") == ref.upper()]
+        if hit:
+            return hit[0]
     exact = [l for l in labs if l.id == ref] or [l for l in labs if ref in (l.data.get("aliases") or [])]
     if exact:
         return exact[0]
@@ -661,8 +1074,8 @@ def validate(lab: Lab) -> list[str]:
             errs.append(f"missing '{key}'")
     if d.get("level") and d["level"] not in LEVELS:
         errs.append(f"level must be one of {LEVELS}")
-    if d.get("after") and not (LABS_DIR / str(d["after"])).is_dir():
-        errs.append(f"module.yaml: after '{d['after']}' is not a course module (labs/NN-<name>)")
+    if d.get("after") and not (find_module(str(d["after"])) or (LABS_DIR / str(d["after"]) / "module.yaml").is_file()):
+        errs.append(f"module.yaml: after '{d['after']}' is not a course module (labs/<name>)")
     if "_layout" in d:   # course tree (ADR-0013): id, module and order come from the folders
         errs += d["_layout"]
         for name in [lab.id, *(d.get("aliases") or [])]:
@@ -2328,11 +2741,21 @@ KERNEL_NEEDS = {   # what a lab's Linux nodes configure -> the kernel modules it
 }
 
 
+def series_steps(lab: Lab, upto: bool = False, before: bool = False) -> list[Path]:
+    """A series step's sibling step folders in series order (the steps: list, else folder numbers):
+    all of them, those up to and including this one (upto), or those before it (before)."""
+    dirs = children(lab.path.parent)[0]
+    if lab.path not in dirs:
+        return []
+    i = dirs.index(lab.path)
+    return dirs[:i] if before else dirs[:i + 1] if upto else dirs
+
+
 def kernel_needs(lab: Lab) -> list[str]:
     """Kernel modules this lab's FRR and host nodes rely on, read from its files (SR Linux has its own datapath)."""
     dirs = [lab.path]
     if (lab.path.parent / "series.yaml").exists():
-        dirs = [lab.path.parent] + sorted(d for d in lab.path.parent.iterdir() if d.is_dir())
+        dirs = [lab.path.parent] + series_steps(lab)
     texts = [f.read_text(errors="ignore") for d in dirs for f in [*(d / "configs").glob("*"), *(d / "solution").rglob("*")]
              if f.is_file() and lab.nodes.get(f.stem, {}).get("kind") in ("frr", "host")]
     texts += [str(n.get("sysctls", "")) for n in lab.nodes.values()]
@@ -3289,7 +3712,7 @@ def lab_features(lab: Lab) -> dict:
     """
     dirs = [lab.path]
     if (lab.path.parent / "series.yaml").exists():
-        dirs = [lab.path.parent] + sorted(d for d in lab.path.parent.iterdir() if d.is_dir() and d.name <= lab.path.name)
+        dirs = [lab.path.parent] + series_steps(lab, upto=True)   # this step and the ones before it
     files = [f for d in dirs for f in [*(d / "configs").glob("*"), *(d / "solution").rglob("*")]]
     out = {"switches": set(), "vlans": False, "pim": False, "vrrp": False, "ptp": False, "ntp": False,
            "isis": False, "ospf6": False, "ldp": False, "bfd": False, "msdp": False, "lacp": False,

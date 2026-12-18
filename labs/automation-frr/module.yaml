@@ -1,0 +1,10 @@
+title: "Model-driven operations and telemetry (FRR)"
+uid: 01MA3N5YX3NHRFSF8QR80HX7MH
+track: auto
+id_suffix: frr
+labs:   # course order (ADR-0017)
+  - yang
+  - gnmi
+  - telemetry
+  - config-as-code
+aliases: [17-automation-frr]   # the module's key before ADR-0017 (check-ins, links, test-labs)

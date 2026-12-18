@@ -1,0 +1,18 @@
+title: "OSPF in depth"
+uid: 01MA3N5Z0VH8RVDVEJDZ8C9A5H
+track: ospf
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-adjacencies-and-network-types
+  - adjacencies
+  - reading-lsas-lsdb-and-spf
+  - lsdb-spf
+  - reading-areas-external-and-stubs
+  - multi-area
+  - external-stub-nssa
+  - reading-ospfv3
+  - ospfv3
+  - reading-convergence-and-operations
+  - convergence
+  - troubleshooting
+aliases: [06-ospf]   # the module's key before ADR-0017 (check-ins, links, test-labs)

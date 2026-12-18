@@ -1,0 +1,9 @@
+# pyite/auto: what Debian 13 doesn't package, installed into /opt/pyite/venv by images/auto/Dockerfile with
+# pip install --require-hashes --only-binary :all: (every line a pure-Python wheel, pinned by version and sha256).
+# Their dependencies come from Debian (the venv sees Debian's packages): ruamel.yaml (nornir), netmiko (nornir-netmiko),
+# colorama (nornir-utils). nornir-netmiko stays at 1.0.1: 1.1.0 needs netmiko >= 4.8.0, and Debian 13 has 4.5.0.
+# Installed with --no-deps (images/auto/Dockerfile says why); pyite-venv-check checks the requirements.
+# Hashes: the wheel files' sha256 as PyPI lists them (https://pypi.org/pypi/<name>/<version>/json).
+nornir==3.6.1 --hash=sha256:a611d2ee7d9f9bfd4fbc701706ffe0661736ae0ea20d6a589dda5ee053d8622f
+nornir-netmiko==1.0.1 --hash=sha256:eaee2944ad386b40c0719e8ac393ac63d531f44fb9a07d660bae7de430f12834
+nornir-utils==0.3.0 --hash=sha256:483a0702a0ca989d4bac18e0f4213d6451ea7a967ae033f4141cfc2ee82b3659

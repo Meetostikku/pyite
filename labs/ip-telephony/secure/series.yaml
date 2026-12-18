@@ -1,0 +1,48 @@
+title: "SIP over TLS and SRTP"
+uid: 01MA3N5YYJQSCM0AMRRCJG5Q0N
+level: advanced
+tags: [voip, sip, tls, sips, certificate, srtp, sdes, a-crypto, eavesdropping, asterisk, pjsua]
+summary: Two phones, an Asterisk PBX and someone listening on the office LAN. Read a call in her capture, then lock the signalling inside TLS and the voice inside SRTP until her capture shows nothing she can use.
+
+ipam:
+  - prefix: 10.0.10.0/24
+    use: lan
+    description: servers (the PBX)
+    hosts:
+      - {ip: 10.0.10.1, node: r1, iface: eth1}
+      - {ip: 10.0.10.10, node: pbx, iface: eth1}
+  - prefix: 10.0.1.0/24
+    use: lan
+    description: office LAN (sw1)
+    hosts:
+      - {ip: 10.0.1.1, node: r1, iface: eth2}
+      - {ip: 10.0.1.11, node: alice, iface: eth1}
+      - {ip: 10.0.1.12, node: bob, iface: eth1}
+      - {ip: 10.0.1.66, node: eve, iface: eth1}
+
+tests:
+  - name: "Who is registered?"
+    node: pbx
+    cmd: asterisk -rx "pjsip show contacts"
+    description: The PBX's registered phones, with the transport each one uses.
+  - name: "alice calls bob for 5 seconds"
+    node: alice
+    cmd: sh -c 'phone call 1002; sleep 5; phone hangup'
+    description: A whole call from alice to bob, INVITE to BYE.
+  - name: "eve listens to the SIP on the LAN"
+    node: eve
+    attack: true
+    cmd: sh -c 'timeout 12 tcpdump -l -nn -A -s 0 -i eth1 "port 5060 or port 5061" 2>/dev/null | grep -aE "(REGISTER|INVITE) sip|SIP/2.0 [0-9]|^From|^To|^Authorization|^c=|^m=|^a=crypto|5061.*Flags" | cut -c1-160 | head -n 60'
+    description: For 12 seconds eve prints what she can read of the SIP crossing the office LAN. Start a call meanwhile.
+  - name: "eve listens to alice's voice"
+    node: eve
+    attack: true
+    cmd: rtp-listen 10.0.1.11 3
+    description: eve turns 3 seconds of alice's RTP back into sound and says what it sounds like. Start a call first.
+  - name: "The PBX's transports"
+    node: pbx
+    cmd: asterisk -rx "pjsip show transports"
+    description: Where the PBX listens for SIP, and with which protocol.
+steps:   # course order (ADR-0017)
+  - tls
+  - srtp

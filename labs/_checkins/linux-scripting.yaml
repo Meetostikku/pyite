@@ -1,0 +1,103 @@
+# Check-in for 33-linux-scripting (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: linux-scripting
+ask: 8
+pass: 6
+questions:
+  - q: 'You run ./deploy.sh and bash answers "cannot execute: required file not found", although deploy.sh is there. What is most likely missing?'
+    options:
+      - 'The interpreter named on its #! line, byte for byte'
+      - 'Execute permission on deploy.sh'
+      - 'The directory deploy.sh is in, on your PATH'
+    lab: bash-primer
+    why: 'The kernel opens the program named on the #! line; if that path does not exist exactly, the start fails with this message, naming the script.'
+  - q: 'A script runs cd /srv/backup and ends. Where is your interactive shell afterwards?'
+    options:
+      - 'Where it was: the script ran in its own process'
+      - 'In /srv/backup'
+      - 'In your home folder'
+    lab: bash-primer
+    why: 'A script started as ./script or bash script is a new process with its own working directory; only source (.) runs it in your shell.'
+  - q: 'disk-alert tests [[ $used > $limit ]] with used=9 and limit=80. What happens?'
+    options:
+      - 'The test is true, because > compares text and 9 sorts after 8'
+      - 'The test is false, because 9 is less than 80'
+      - 'bash reports an error: > is a redirection'
+    lab: bash-scripts-conditions
+    why: 'Inside [[ ]], < and > compare strings; -lt and -gt compare integers.'
+  - q: 'A script is called as backup-check "office copy.tar.gz" b.tar.gz and passes its arguments on with "$@". How many arguments does the next command get?'
+    options:
+      - 'Two, each whole'
+      - 'Three, because the space splits the first'
+      - 'One, both names joined'
+    lab: bash-scripts-input-loops
+    why: 'Inside double quotes, $@ expands to one word per positional parameter, unchanged; $* without quotes is split.'
+  - q: 'count=0; getent passwd | while read -r l; do count=$((count + 1)); done; echo $count prints 0. Why?'
+    options:
+      - 'The loop runs in a subshell of the pipeline, and its count is lost when it ends'
+      - 'read -r skips every line that has a colon in it'
+      - 'getent writes its list to standard error'
+    lab: bash-scripts-input-loops
+    why: 'Each part of a pipeline runs in its own subshell (bash manual, "Pipelines"); done < <(getent passwd) or shopt -s lastpipe keeps the loop in the script''s shell.'
+  - q: 'A function ends with return 300. What does $? show after the call?'
+    options:
+      - '44'
+      - '300'
+      - '255'
+    lab: bash-scripts-functions-errors
+    why: 'An exit status is one byte, so 300 becomes 300 minus 256.'
+  - q: 'With set -e on, a script runs if grep -q ERROR app.log; then ... fi and grep finds nothing. What happens?'
+    options:
+      - 'The script goes on: a command tested by if does not trigger set -e'
+      - 'The script ends at the grep, with status 1'
+      - 'The script ends with status 2'
+    lab: bash-scripts-functions-errors
+    why: 'set -e ignores a failing command that is part of an if, while or until test, or of a && or || list before its last command.'
+  - q: 'A script makes a temporary file with mktemp. What makes sure it is removed even when the script fails halfway?'
+    options:
+      - 'trap ''rm -f "$tmp"'' EXIT, set right after mktemp'
+      - 'An rm -f "$tmp" as the script''s last line'
+      - 'mktemp removes its files when the script exits'
+    lab: bash-scripts-functions-errors
+    why: 'A trap on EXIT runs whenever the shell exits, also through set -e or exit; a last line is skipped when the script stops early.'
+  - q: 'p=/srv/backup/office.tar.gz. What does ${p##*/} give?'
+    options:
+      - 'office.tar.gz'
+      - '/srv/backup'
+      - 'srv/backup/office.tar.gz'
+    lab: bash-scripts-expansions
+    why: '## removes the longest match of */ from the start, which is the whole folder path.'
+  - q: 'You want to count how many log lines each user name has, in bash alone. Which structure fits?'
+    options:
+      - 'An associative array made with declare -A, keyed by the name'
+      - 'An indexed array, with the name as the position'
+      - 'One variable per user, made with eval'
+    lab: bash-scripts-expansions
+    why: 'declare -A makes an array whose keys are strings, so each user gets a counter the first time it is seen.'
+  - q: 'A check script runs from a systemd timer and calls logger -t srvcheck. Where do you read its messages?'
+    options:
+      - 'journalctl -t srvcheck'
+      - 'In the terminal you had open when the timer fired'
+      - 'In /root/srvcheck.log'
+    lab: bash-scripts-automation
+    why: 'logger writes to the system log, the journal on Debian 13; -t sets the tag journalctl -t selects.'
+  - q: 'You staged a change with git add, then edited the same file again. What does git diff --staged show?'
+    options:
+      - 'Only the staged change: the index against the last commit'
+      - 'Only the edit made after git add'
+      - 'Both changes'
+    lab: bash-git
+    why: 'git diff compares the working tree with the index; --staged compares the index with HEAD, which is what git commit would record.'
+  - q: 'A script fails only when its systemd timer runs it. What is a good first step?'
+    options:
+      - 'Start the service itself and read journalctl -u for it'
+      - 'Run the script again in your own shell'
+      - 'Reboot the server and wait for the next timer run'
+    lab: bash-troubleshooting
+    why: 'Reproduce it where it fails: a service gets its working directory, PATH and user from systemd, not from your shell.'
+  - q: 'What does bash -x print for each command it runs?'
+    options:
+      - 'The command after expansion, word by word, with a + in front'
+      - 'The line exactly as written in the script'
+      - 'Only the commands that fail'
+    lab: bash-troubleshooting
+    why: 'xtrace prints each simple command after its expansions, so you see the arguments it really received.'

@@ -160,7 +160,7 @@ def lesson_cards(path: str):
 
 
 def test_ospf_lesson_card_says_what_the_engine_computes():
-    spec, = lesson_cards("06-ospf/03-reading-lsas-lsdb-and-spf")
+    spec, = lesson_cards("ospf/reading-lsas-lsdb-and-spf")
     r = run(spec)
     res = r["result"]
     assert res["r6"]["cost"] == 20                                 # "r6 ends up at 10 + 10 + 0 = 20"
@@ -173,7 +173,7 @@ def test_ospf_lesson_card_says_what_the_engine_computes():
 
 
 def test_isis_lesson_card_says_what_the_engine_computes():
-    spec, = lesson_cards("07-isis/01-reading-framing-adjacencies-lsps")
+    spec, = lesson_cards("isis/reading-framing-adjacencies-lsps")
     assert run(spec)["result"]["r4"] == {"cost": 20, "nh": ["r2", "r3"], "parents": ["r2", "r3"]}
     r = run(spec, "g.links[0].ab = 50; g.links[0].asym = true")      # the cost out of r1 on r1-r2
     relax = [x for s in r["steps"] for x in s["relax"]]

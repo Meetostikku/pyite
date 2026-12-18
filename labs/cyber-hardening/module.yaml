@@ -1,0 +1,13 @@
+title: "Hardening to a baseline in practice"
+uid: 01MA3N5YXT62HWSVX65VS27Q8Y
+track: baseline
+# the home page's Cybersecurity group (labs/areas.yaml): the hands-on side of STIGs, NIST SP 800-53 and PCI DSS;
+# the theory is in 35-cyber-compliance (docs/CURRICULUM.md, cybersecurity)
+after: cyber-compliance
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-what-a-container-cant-show
+  - scan
+  - network-devices
+  - troubleshooting
+aliases: [36-cyber-hardening]   # the module's key before ADR-0017 (check-ins, links, test-labs)

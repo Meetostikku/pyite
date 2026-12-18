@@ -1,0 +1,60 @@
+title: "PE–CE routing with IS-IS and static routes"
+uid: 01MA3N5Z0H7ZJHYHCGBSHAFK4T
+duration: 25
+summary: Run IS-IS inside VRF cust-a between pe1 and ce1 with redistribution both ways into the VRF's BGP, then route a stub prefix on ce2 with a static route on pe2 and a default route on ce2, and see what static routing cannot detect.
+objectives:
+  - Bring up an IS-IS adjacency between pe1 and ce1 in a separate IS-IS instance bound to VRF cust-a
+  - Redistribute IS-IS into the VRF's BGP and BGP into IS-IS, and find ce1's IS-IS-only prefix at site 2
+  - Route ce2's stub LAN with a static route in VRF cust-a on pe2, redistributed into BGP, and a static default route on ce2
+  - Explain when static PE–CE routing fits and what it cannot detect, and compare eBGP, OSPF, IS-IS and static as PE–CE choices
+
+checks:
+  - name: "Task 1: pe1 has an Up IS-IS adjacency with ce1 in VRF cust-a"
+    node: pe1
+    cmd: show isis vrf cust-a neighbor json
+    jq: '[.. | objects | select(.state? == "Up")] | length'
+    equals: 1
+    hint: Check `show isis vrf cust-a neighbor` on pe1 and `show isis neighbor` on ce1; both ends of pe1–ce1 need IS-IS on the link, at the same level.
+  - name: "Task 1: ce2 learns ce1's IS-IS-only loopback 10.255.101.1/32 across the VPN"
+    node: ce2
+    cmd: show ip route 10.255.101.1/32 json
+    jq: 'has("10.255.101.1/32")'
+    equals: "true"
+    wait: 60
+    hint: Check `show ip route vrf cust-a 10.255.101.1/32` on pe1 (is it an IS-IS route?) and `show bgp vrf cust-a ipv4 unicast` on pe1 (did it reach BGP?).
+  - name: "Task 1: ce1 hears site 2's LAN 192.168.2.0/24 in IS-IS from pe1"
+    node: ce1
+    cmd: show ip route 192.168.2.0/24 json
+    jq: '[.["192.168.2.0/24"][]? | select(.protocol == "isis")] | length'
+    equals: 1
+    wait: 60
+    hint: Check `show isis database detail` on ce1 for prefixes in pe1's LSP; the other direction is redistribution under `router isis cust-a vrf cust-a`.
+  - name: "Task 2: pe1 learns ce2's stub LAN 192.168.22.0/24 in VRF cust-a"
+    node: pe1
+    cmd: show ip route vrf cust-a 192.168.22.0/24 json
+    jq: 'has("192.168.22.0/24")'
+    equals: "true"
+    hint: Check `show ip route vrf cust-a static` on pe2, then `show bgp vrf cust-a ipv4 unicast 192.168.22.0/24` on pe2.
+  - name: "Task 2: ce2 has a static default route to pe2"
+    node: ce2
+    cmd: show ip route 0.0.0.0/0 json
+    jq: '[.["0.0.0.0/0"][]? | select(.protocol == "static" and .selected == true)] | length'
+    equals: 1
+    hint: Check `show ip route static` on ce2.
+  - name: "Task 2: h1 reaches 192.168.22.1 on ce2's stub LAN"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.22.1
+    contains: " 0% packet loss"
+    hint: Check `show ip route vrf cust-a 192.168.22.0/24` on pe1 and pe2.
+
+tests:
+  - name: "Ping h1 → ce2's stub LAN (static)"
+    node: h1
+    cmd: ping -c4 -W1 192.168.22.1
+    description: Reach 192.168.22.1, which pe2 routes with a static route in VRF cust-a.
+  - name: "Traceroute h1 → 192.168.22.1"
+    node: h1
+    cmd: traceroute -n -q1 -w1 -m8 192.168.22.1
+    trace: true
+    description: Trace the path to ce2's stub LAN; after the what-if it shows the pe2–ce2 loop.

@@ -1,0 +1,12 @@
+title: "Shell, files and text"
+uid: 01MA3N5Z07W1ZGBMNPRQX9S66F
+track: shell
+after: basics
+labs:   # course order (ADR-0017)
+  - primer
+  - first-steps
+  - files
+  - text
+  - environment
+  - troubleshooting
+aliases: [25-linux-shell]   # the module's key before ADR-0017 (check-ins, links, test-labs)

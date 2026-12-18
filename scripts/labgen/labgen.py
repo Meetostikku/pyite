@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """labgen: build a lab from one spec file (docs/BIG_LABS.md, "Labs generated from a spec").
 
-    .venv/bin/python scripts/labgen/labgen.py labs/19-big-labs/03-three-data-centers   (or python3 in the VM)
+    .venv/bin/python scripts/labgen/labgen.py labs/big-labs/three-data-centers   (or python3 in the VM)
 
 The lab folder holds `spec.yaml` (what the network is) and `lab.yaml` (what the learner does). From the
 spec this writes, so a change is one edit instead of fifty:

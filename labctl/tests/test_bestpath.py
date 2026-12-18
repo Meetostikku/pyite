@@ -139,7 +139,7 @@ def test_a_good_card_passes_both_and_only_in_reading_lessons():
 
 
 def test_bgp_lesson_card_says_what_the_engine_computes():
-    text = (LABS / "08-bgp/03-reading-ibgp-and-best-path/README.md").read_text()
+    text = (LABS / "bgp/reading-ibgp-and-best-path/README.md").read_text()
     spec, = [s for s in (yaml.safe_load(m.group(1)) for m in re.finditer(r"^```show\n(.*?)^```", text, re.M | re.S))
              if isinstance(s, dict) and s.get("engine") == "bestpath"]
     paths = spec["bestpath"]["paths"]

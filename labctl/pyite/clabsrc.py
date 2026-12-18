@@ -30,7 +30,7 @@ import yaml
 
 START_FRR = "/etc/pyite/start.conf"
 START_INIT = "/pyite-init.sh"
-SYSTEMD_IMAGES = ("pyite/linux",)   # images whose host nodes start /pyite-init.sh through the image's pyite-init (#852)
+SYSTEMD_IMAGES = ("pyite/linux", "pyite/auto")   # images (systemd as process 1) whose host nodes start /pyite-init.sh through the image's pyite-init (#852)
 INIT_WRAPPER = "pyite-init"
 
 

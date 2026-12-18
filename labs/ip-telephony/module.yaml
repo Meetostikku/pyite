@@ -1,0 +1,29 @@
+title: "IP telephony (SIP)"
+uid: 01MA3N5YYF0PRVYFK5Y04VA06E
+track: voip
+after: pstn
+labs:   # course order (ADR-0017)
+  - reading-voice-over-ip-basics
+  - reading-sip-fundamentals
+  - reading-sip-call-flow
+  - reading-sdp-and-rtp
+  - reading-nat-traversal
+  - reading-voice-quality-and-qos
+  - reading-pbx-trunks-and-numbering
+  - reading-sip-security
+  - reading-troubleshooting-voip
+  - sip-registration-and-first-call
+  - rtp-quality-jitter-and-loss
+  - sip-proxy-kamailio
+  - sip-trunk-between-pbxs
+  - call-flow
+  - media
+  - nat
+  - qos
+  - pbx-features
+  - dial-plans
+  - secure
+  - voice-vlan
+  - troubleshooting
+  - troubleshooting-2
+aliases: [24-ip-telephony]   # the module's key before ADR-0017 (check-ins, links, test-labs)

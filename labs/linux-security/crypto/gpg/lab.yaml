@@ -1,0 +1,47 @@
+title: "GnuPG: keys, signatures and encrypted files"
+uid: 01MA3N5Z04HAWG81QG6J0V7ZEE
+duration: 45
+summary: Give alice on ws1 and bob on srv1 their own GnuPG keys, swap the public halves as files and check them by fingerprint, then sign a notice that bob can verify and have bob encrypt a payroll file only alice can read.
+objectives:
+  - Make an OpenPGP key pair with gpg --quick-gen-key and read its primary key, subkey, usage letters and fingerprint
+  - Export a public key, carry it to another machine over scp, import it, and certify it only after comparing fingerprints
+  - Sign a file with a detached signature and verify it, and see a changed file fail verification
+  - Encrypt a file to one recipient's public key and decrypt it with the matching private key
+
+checks:
+  - name: "Task 1: alice has a GnuPG key pair on ws1"
+    node: ws1
+    via: sh
+    cmd: 'su - alice -c "gpg --batch --with-colons --list-secret-keys alice@office.test" 2>/dev/null | grep -q "^ssb:" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "As alice (su - alice): gpg --list-secret-keys shows sec and ssb lines when she has a key pair."
+  - name: "Task 1: bob has a GnuPG key pair on srv1, and both public keys are in /srv/drop as alice.asc and bob.asc"
+    node: srv1
+    via: sh
+    cmd: 'su - bob -c "gpg --batch --with-colons --list-secret-keys bob@office.test" 2>/dev/null | grep -q "^ssb:" && gpg --batch --with-colons --show-keys /srv/drop/bob.asc 2>/dev/null | grep -q "^uid:.*bob@office.test" && gpg --batch --with-colons --show-keys /srv/drop/alice.asc 2>/dev/null | grep -q "^uid:.*alice@office.test" && ! grep -q "PRIVATE KEY" /srv/drop/alice.asc /srv/drop/bob.asc && echo correct || echo "not yet"'
+    contains: correct
+    hint: "ls -l /srv/drop on srv1 should list alice.asc and bob.asc; gpg --show-keys /srv/drop/bob.asc reads one without importing it."
+  - name: "Task 2: bob's keyring on srv1 holds alice's public key, certified by bob"
+    node: srv1
+    via: sh
+    cmd: '[ "$(su - bob -c "gpg --batch --with-colons --list-keys alice@office.test" 2>/dev/null | awk -F: "\$1==\"pub\"{print \$2}")" = f ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "As bob: gpg --list-keys alice@office.test. [ unknown] after the name means bob imported it but hasn't certified it (gpg --quick-lsign-key)."
+  - name: "Task 2: alice's keyring on ws1 holds bob's public key, certified by alice"
+    node: ws1
+    via: sh
+    cmd: '[ "$(su - alice -c "gpg --batch --with-colons --list-keys bob@office.test" 2>/dev/null | awk -F: "\$1==\"pub\"{print \$2}")" = f ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "As alice: gpg --list-keys bob@office.test. [ unknown] after the name means alice imported it but hasn't certified it."
+  - name: "Task 3: bob verifies /srv/drop/notice.txt against alice's detached signature notice.txt.asc"
+    node: srv1
+    via: sh
+    cmd: 'su - bob -c "gpg --batch --status-fd 1 --verify /srv/drop/notice.txt.asc /srv/drop/notice.txt" 2>/dev/null | grep -q "^\[GNUPG:\] GOODSIG .* Alice <alice@office.test>" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "As bob: gpg --verify /srv/drop/notice.txt.asc /srv/drop/notice.txt. Both files must be in /srv/drop and the notice unchanged since alice signed it."
+  - name: "Task 4: alice has decrypted bob's encrypted payroll file to /home/alice/payroll.csv on ws1"
+    node: ws1
+    via: sh
+    cmd: '[ -s /home/alice/payroll.csv.gpg ] && ! grep -q salary /home/alice/payroll.csv.gpg && grep -q "^bob,3900$" /home/alice/payroll.csv 2>/dev/null && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Has alice copied /srv/drop/payroll.csv.gpg from srv1 (ls -l ~alice)? As alice: gpg --output payroll.csv --decrypt payroll.csv.gpg."

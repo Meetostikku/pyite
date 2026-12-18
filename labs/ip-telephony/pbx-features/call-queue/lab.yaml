@@ -1,0 +1,55 @@
+title: "A call queue with music on hold"
+uid: 01MA3N5YYGZ087MS96SRHB2G0Q
+duration: 25
+summary: Give the PBX a music-on-hold class, build a support queue with bob and carol as its agents, and watch a caller wait with music until one answers; then switch the queue from ringing everyone to taking turns.
+objectives:
+  - Configure a music-on-hold class and explain where its sound comes from and when it plays
+  - Build a queue with members in queues.conf, send a number to it with Queue(), and read a waiting caller in queue show
+  - Compare the ringall and rrmemory strategies and predict which agent rings for the next call
+
+checks:
+  - name: "Baseline: the three phones are registered with the PBX"
+    node: pbx
+    via: sh
+    cmd: asterisk -rx "pjsip show contacts" 2>/dev/null
+    regex: '1001/sip:1001@10\.0\.1\.11(.|\n)*1002/sip:1002@10\.0\.2\.12(.|\n)*1003/sip:1003@10\.0\.3\.13'
+    wait: 20
+    hint: The phones register a few seconds after the lab starts. On a phone, run `phone status`, or `phone register` to try again.
+  - name: "Task 1: the PBX has a music-on-hold class named default"
+    node: pbx
+    via: sh
+    cmd: asterisk -rx "moh show classes" 2>/dev/null
+    contains: "Class: default"
+    hint: Write a [default] class with mode=files and directory=moh into /etc/asterisk/musiconhold.conf, then `asterisk -rx "moh reload"` and `asterisk -rx "moh show classes"`.
+  - name: "Task 2: the support queue has bob and carol as members"
+    node: pbx
+    via: sh
+    cmd: asterisk -rx "queue show support" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'
+    regex: 'Bob \(PJSIP/1002\)[\s\S]*Carol \(PJSIP/1003\)'
+    hint: Add a [support] section with two `member =>` lines to /etc/asterisk/queues.conf, then `asterisk -rx "module reload app_queue.so"` and `asterisk -rx "queue show support"`.
+  - name: "Task 2: a call to 3000 waits in the queue with music on hold"
+    node: pbx
+    via: sh
+    cmd: 'n=$(wc -l < /var/log/asterisk/messages); asterisk -rx "channel originate Local/3000@office application Wait 10" >/dev/null 2>&1; sleep 2; asterisk -rx "queue show support" | sed "s/\x1b\[[0-9;]*m//g" | grep -A1 "Callers:"; tail -n +$((n + 1)) /var/log/asterisk/messages | grep -o "Started music on hold, class .default."; asterisk -rx "core show channels concise" | grep "^Local/" | cut -d! -f1 | xargs -r -I{} asterisk -rx "channel request hangup {}" >/dev/null'
+    regex: '1\. Local/3000@office[\s\S]*Started music on hold, class .default.'
+    hint: 'In extensions.conf, 3000 needs Answer() and then Queue(support,,,,60); reload the dial plan. The queue''s musicclass must name a class that exists (Task 1).'
+  - name: "Task 3: the queue rings one agent at a time, taking turns"
+    node: pbx
+    via: sh
+    cmd: 'h() { asterisk -rx "core show channels concise" | grep "^Local/" | cut -d! -f1 | xargs -r -I{} asterisk -rx "channel request hangup {}" >/dev/null; }; r() { asterisk -rx "core show channels concise" | awk -F"!" "\$1 ~ /^PJSIP\/100[23]-/ && \$5 == \"Ringing\" {print substr(\$1, 7, 4)}" | sort | tr "\n" " "; }; asterisk -rx "queue show support" | head -1 | grep -o "in .[a-z]*. strategy"; for i in 1 2; do asterisk -rx "channel originate Local/3000@office application Wait 10" >/dev/null 2>&1; sleep 2; echo "call $i rings: $(r)"; h; sleep 2; done'
+    regex: "in 'rrmemory' strategy\\ncall 1 rings: (100[23]) \\ncall 2 rings: (?!\\1)100[23] "
+    hint: 'Set strategy=rrmemory in the [support] section of queues.conf and run `asterisk -rx "module reload app_queue.so"`; `asterisk -rx "queue show support"` names the strategy on its first line.'
+
+tests:
+  - name: "alice calls the support queue (3000)"
+    node: alice
+    cmd: phone call 3000
+    description: alice waits in the queue with music while the agents ring. Answer on bob or carol, then alice hangs up.
+  - name: "The support queue"
+    node: pbx
+    cmd: asterisk -rx "queue show support"
+    description: The queue's strategy and counters, its members and their state, and the callers waiting.
+  - name: "Music-on-hold classes"
+    node: pbx
+    cmd: sh -c 'asterisk -rx "moh show classes"; asterisk -rx "moh show files"'
+    description: The classes the PBX knows, and the sound files each one plays.

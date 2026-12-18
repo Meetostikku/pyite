@@ -1,0 +1,96 @@
+# Check-in for 26-linux-users (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: linux-users
+ask: 8
+pass: 6
+questions:
+  - q: A second line in /etc/passwd has a different name from root but the user number 0. What can a login with that name do?
+    options:
+      - Everything root can, because the kernel checks the number, not the name
+      - Only what an ordinary user can, because it isn't called root
+      - Nothing, because two accounts can't share a number
+    lab: users-accounts-passwd-shadow
+    why: The kernel only ever sees user numbers, so any account with number 0 has root's power.
+  - q: Why is the password hash kept in /etc/shadow instead of /etc/passwd?
+    options:
+      - Everyone must read /etc/passwd to turn numbers into names, so hashes there could be copied and guessed offline
+      - /etc/passwd has no room for long hashes
+      - /etc/shadow is faster to search at login
+    lab: users-accounts-passwd-shadow
+    why: Moving the hashes to a file only root can read stops anyone from copying them and guessing at leisure.
+  - q: Bob has an SSH key on the server and is going on leave. Which single change stops every login he could make?
+    options:
+      - Expiring his account
+      - Locking his password
+      - Changing his password to a random one
+    lab: users-accounts-passwords
+    why: A key login never checks the password, but the account check refuses an expired account whatever the method.
+  - q: You change PASS_MAX_DAYS to 90 in /etc/login.defs. Which accounts' passwords now expire after 90 days?
+    options:
+      - Only accounts made after the change
+      - Every account, at its next login
+      - Every account at once
+    lab: users-accounts-passwords
+    why: useradd copies the value into an account's shadow line when it makes it; existing lines keep theirs.
+  - q: Alice was in projects. Someone ran usermod -G finance alice. Which groups is she in now, besides her own?
+    options:
+      - finance only
+      - projects and finance
+      - projects only
+    lab: users-accounts-groups
+    why: Without -a, -G sets the whole list of supplementary groups, so projects is removed.
+  - q: Bob is added to a group while he is logged in. Why can't his open shell use the group's folder yet?
+    options:
+      - His shell got its list of groups when he logged in, before the change
+      - Group changes take effect only after a reboot
+      - He also needs the group's password
+    lab: users-accounts-groups
+    why: Groups are copied into a process at login and inherited; a new login or newgrp picks up the change.
+  - q: A rule in /etc/sudoers.d/admins.conf has no effect, and visudo -c reports nothing wrong. What is the likely reason?
+    options:
+      - sudo skips files in /etc/sudoers.d whose names contain a dot
+      - Drop-in files only take effect after a reboot
+      - Rules for groups must be in the main /etc/sudoers
+    lab: users-accounts-sudo
+    why: Names with a dot or ending in ~ are skipped on purpose, and visudo -c only checks the files sudo reads.
+  - q: A file is -r--rw-rw- and owned by alice, who is also in the file's group. Can alice write to it?
+    options:
+      - No, because she is the owner and the owner's bits are r--
+      - Yes, because her group may write
+      - Yes, because everyone may write
+    lab: users-permissions-modes
+    why: The kernel uses the first class that matches, and for the owner that is the owner's bits only.
+  - q: Bob may write to a folder but owns none of the files in it. Which files can he delete there?
+    options:
+      - Any of them, unless the folder has the sticky bit
+      - Only files he may write to
+      - None, because he owns none of them
+    lab: users-permissions-modes
+    why: Deleting a file changes the folder's list of names, so it needs write on the folder; the sticky bit limits it to one's own files.
+  - q: A team folder should hand its group to every new file in it, whoever makes the file. Which bit does that?
+    options:
+      - setgid on the folder
+      - setuid on the folder
+      - the sticky bit on the folder
+    lab: users-permissions-umask-special
+    why: In a setgid folder, new files take the folder's group instead of the creator's primary group.
+  - q: getfacl shows user:bob:rw- with the comment effective:r--. Why can't bob write?
+    options:
+      - The mask is r--, and it caps every named entry
+      - The others entry has no w
+      - Named user entries can never give write
+    lab: users-permissions-acls
+    why: Each named entry gives only the bits that are also in the mask; a chmod on the group bits changes the mask.
+  - q: You add "* hard core 0" to a file in /etc/security/limits.d. Whose logins does it change?
+    options:
+      - Every user's except root's
+      - Everyone's, root's included
+      - Only users in the core group
+    lab: users-permissions-limits
+    why: Wildcard and group lines in limits.conf are not applied to root; a limit for root must name root.
+  - q: "A host's /etc/nsswitch.conf says passwd: files sss, and a local account alice exists as well as a directory alice. Which one does the host use?"
+    options:
+      - The local one, because NSS stops at the first source that answers
+      - The directory one, because it is central
+      - Both, merged into one account
+    lab: users-reading-directory
+    why: The sources are asked in order, and files comes first, so the local line hides the directory entry.

@@ -1,0 +1,35 @@
+title: "Loops and spanning tree"
+uid: 01MA3N5Z1X11SSQS4H4A5KWWHN
+level: intermediate
+tags: [switching, stp, spanning-tree, 802.1d, rstp, root-bridge, bpdu-guard, root-guard, portfast]
+summary: Wire three switches in a triangle without melting the LAN, put the root where it belongs, steer the blocked link, and stop a stray switch from taking over the tree.
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: one LAN across all three switches
+    hosts:
+      - {ip: 192.168.1.11, node: pc1, iface: eth1}
+      - {ip: 192.168.1.12, node: pc2, iface: br0}
+
+tests:
+  - name: "sw1: spanning tree"
+    node: sw1
+    cmd: brctl showstp br0
+    description: This switch's bridge ID, the root it believes in, its root port and path cost, and each port's state.
+  - name: "sw2: spanning tree"
+    node: sw2
+    cmd: brctl showstp br0
+    description: The same, on sw2.
+  - name: "sw3: spanning tree"
+    node: sw3
+    cmd: brctl showstp br0
+    description: The same, on sw3.
+  - name: "pc2 pings pc1 for 50 seconds"
+    node: pc2
+    cmd: ping -c 50 -i 1 -W 1 192.168.1.11 | tail -3
+    description: One ping a second for 50 seconds. Pull a link while it runs and count the losses.
+steps:   # course order (ADR-0017)
+  - root
+  - costs
+  - guards

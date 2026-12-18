@@ -5,7 +5,7 @@ addressing or AS numbering is fifty edits. Instead the lab folder holds one `spe
 the network is, and labgen writes the rest:
 
 ```
-labs/19-big-labs/03-three-data-centers/
+labs/big-labs/three-data-centers/
   spec.yaml        the network: blocks, tiers, link rules, address pools, segments, hosts   (hand-written)
   lab.yaml         title, checks, tests, flows                                              (hand-written)
                    … then, below the GENERATED marker: topology, ipam, groups               (generated)
@@ -14,8 +14,8 @@ labs/19-big-labs/03-three-data-centers/
 ```
 
 ```
-.venv/bin/python scripts/labgen/labgen.py labs/19-big-labs/03-three-data-centers     # on the Mac
-python3 /pyite/scripts/labgen/labgen.py /pyite/labs/19-big-labs/03-three-data-centers  # in the VM
+.venv/bin/python scripts/labgen/labgen.py labs/big-labs/three-data-centers     # on the Mac
+python3 /pyite/scripts/labgen/labgen.py /pyite/labs/big-labs/three-data-centers  # in the VM
 ```
 
 It prints the node count and a memory estimate (61 MB per FRR router, measured), and checks every

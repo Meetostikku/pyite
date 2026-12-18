@@ -1,0 +1,28 @@
+title: "requests: srl1's JSON-RPC API over HTTP"
+uid: 01MA3R679FZMJ88HT2HVZPEY71
+duration: 50
+summary: Call SR Linux's JSON-RPC API over HTTP with requests, with a login, read the software version and the BGP sessions as JSON, and handle a refused login, an unreachable router and a bad request with a clear message instead of a traceback.
+objectives:
+  - Explain an HTTP request and response, the status code, and what JSON-RPC adds on top
+  - Send a JSON-RPC get to srl1 with requests, with basic authentication and a timeout
+  - Read srl1's BGP sessions from the state datastore with a path that matches every neighbor
+  - Turn a 401, a connection failure and a JSON-RPC error into a one-line message and exit status 1
+checks:
+  - name: "Task 1: srl_version.py reads srl1's software version over JSON-RPC"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/py/api 2>/dev/null && out=$(timeout 30 python3 srl_version.py 2>&1) && echo "$out" | grep -qx "HTTP status 200" && echo "$out" | grep -Eqx "srl1 runs v25\.10\.[0-9]+-.*" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run python3 srl_version.py in /root/py/api and read the traceback's last line, or print(reply.text) to see what srl1 answered."
+  - name: "Task 2: srl_bgp.py prints srl1's two BGP sessions as established"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/py/api 2>/dev/null && [ "$(timeout 30 python3 srl_bgp.py 2>&1)" = "$(printf "srl1 10.0.2.0 AS65002 established\nsrl1 10.0.3.0 AS65001 established")" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run python3 srl_bgp.py; if it fails, print the reply's JSON to see where the neighbor list sits."
+  - name: "Task 3: srl_bgp.py reports a refused login and an unreachable router in one line each, with exit status 1"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/py/api 2>/dev/null || { echo "not yet"; exit 0; }; a=$(SRL_PASSWORD=wrong timeout 30 python3 srl_bgp.py 2>&1); ra=$?; b=$(SRL_HOST=192.168.0.4 timeout 30 python3 srl_bgp.py 2>&1); rb=$?; [ $ra -eq 1 ] && [ $rb -eq 1 ] && echo "$a" | grep -q "HTTP 401" && echo "$b" | grep -q "cannot reach 192.168.0.4" && ! echo "$a$b" | grep -q Traceback && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Try SRL_PASSWORD=wrong python3 srl_bgp.py and SRL_HOST=192.168.0.4 python3 srl_bgp.py: each should print one error line, and echo $? should show 1."

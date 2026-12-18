@@ -1,0 +1,14 @@
+title: "IP multicast"
+uid: 01MA3N5Z0QGAZ23DTJ4FNBB4PJ
+track: mcast
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-group-membership
+  - igmp-mld
+  - reading-pim-and-rpf
+  - pim-sm
+  - pim-ssm
+  - reading-rp-redundancy
+  - anycast-rp-msdp
+  - troubleshooting
+aliases: [10-multicast]   # the module's key before ADR-0017 (check-ins, links, test-labs)

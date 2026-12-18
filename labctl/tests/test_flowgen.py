@@ -14,7 +14,7 @@ from conftest import FIXTURES
 from pyite import core, flowgen
 
 ROOT = Path(__file__).resolve().parents[2]
-LAB3 = ROOT / "labs" / "19-big-labs" / "03-three-data-centers"
+LAB3 = ROOT / "labs" / "big-labs" / "three-data-centers"
 
 
 class Replay:

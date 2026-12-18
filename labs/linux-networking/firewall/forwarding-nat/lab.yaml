@@ -1,0 +1,41 @@
+title: "Forwarding and NAT on a Linux gateway"
+uid: 01MA3N5YZZ9CZTNJKQXTAD0323
+duration: 60
+summary: Turn gw1 into the office's router with one kernel setting that survives a reboot, hide the LAN behind gw1's public address with masquerade, forward a public port to srv1, and then find out what NAT does not protect, and close it with a forward chain.
+objectives:
+  - Turn on IPv4 forwarding at boot with a file in /etc/sysctl.d
+  - Masquerade the LAN behind gw1's public address and read the translation in connection tracking
+  - Forward a public port to a server on the LAN with dnat, and say in which hook each translation happens
+  - Explain why address translation is not a firewall, and write a forward chain that is
+
+checks:
+  - name: "Task 1: gw1 forwards IPv4, set in /etc/sysctl.d so it survives a reboot"
+    node: gw1
+    via: sh
+    cmd: '[ "$(sysctl -n net.ipv4.ip_forward)" = 1 ] && grep -hsE "^[[:space:]]*net[./]ipv4[./]ip_forward[[:space:]]*=[[:space:]]*1" /etc/sysctl.d/*.conf | grep -q . && echo FORWARDING'
+    contains: FORWARDING
+    hint: "sysctl net.ipv4.ip_forward shows the running value; what does a reboot read?"
+  - name: "Task 2: ws1 reaches ext1, and ext1 sees gw1's public address"
+    node: ws1
+    via: sh
+    cmd: curl -s -m3 http://203.0.113.10/
+    contains: "you are 203.0.113.1"
+    hint: "Run ws1 fetches ext1's page in Tests. Which address does ext1 say the request came from?"
+  - name: "Task 3: ext1 reaches srv1's web server through port 8080 on gw1's public address"
+    node: ext1
+    via: sh
+    cmd: curl -s -m3 http://203.0.113.1:8080/
+    contains: "srv1: you are 203.0.113.10"
+    hint: "nft list table ip nat on gw1: which chain sees the packet before the routing decision?"
+  - name: "Task 4: ext1 can no longer reach the LAN's private addresses, while port 8080 still works"
+    node: ext1
+    via: sh
+    cmd: 'curl -s -m3 http://203.0.113.1:8080/ | grep -q "^srv1" && ! curl -s -m3 http://192.168.10.10/ >/dev/null && ! ping -c1 -W1 192.168.10.11 >/dev/null && echo CLOSED'
+    contains: CLOSED
+    hint: "Run ext1 fetches the office's public address in Tests. Which chain on gw1 judges a packet that is only passing through?"
+  - name: "Task 4: gw1's NAT and forward rules are in /etc/nftables.conf and load at boot"
+    node: gw1
+    via: sh
+    cmd: 'systemctl is-enabled -q nftables && nft -c -f /etc/nftables.conf && grep -q masquerade /etc/nftables.conf && grep -q "dnat" /etc/nftables.conf && grep -q "hook forward" /etc/nftables.conf && echo PERSISTENT'
+    contains: PERSISTENT
+    hint: "systemctl status nftables, and nft -c -f /etc/nftables.conf to check the file without loading it."

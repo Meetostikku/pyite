@@ -74,7 +74,7 @@ export class PyiteApi {
 export interface LabSummary {
   id: string; title: string; module: string; module_title: string; area: string; type: string; order: number;
   level: string; duration: number; summary: string; has_solution: boolean; troubleshooting: boolean;
-  track: string; series: any; tasks: number; running: boolean; size?: string; variant_of?: string | null;
+  track: string; series: any; tasks: number; running: boolean; size?: string; variant_of?: string | null; uid?: string | null; module_pos?: number | null; lab_sequence?: boolean;
 }
 
 export interface Job { action?: string; state?: "running" | "done" | "error"; log?: string; }

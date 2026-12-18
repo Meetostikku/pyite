@@ -4,7 +4,7 @@
     sudo scripts/test-labs.sh [--prefix] [lab ...]      (inside the VM; run by scripts/test-labs.sh)
 
 Each argument is a lab id, a series id (`ospf-adjacencies` tests the whole series), an old id from
-`aliases:`, or a module folder (`06-ospf`), matched exactly: `bgp-ebgp` does not also test
+`aliases:`, or a module (`ospf`, or its old key `06-ospf`), matched exactly: `bgp-ebgp` does not also test
 `bgp-ebgp-frr` (Gitea #253). With --prefix, an argument also selects every lab, series or module whose
 name starts with it (the old behaviour; `ospf-` tests every OSPF lab). No argument tests every lab. A series runs end to end on one
 deploy: each of its labs must fail at its own start and pass after its own solution.
@@ -62,7 +62,8 @@ def selected(args: list[str], prefix: bool = False) -> list[tuple[str, list[core
         if lab.reading or lab.data.get("builder"):   # reading lessons and builder sandboxes have no tasks to test
             continue
         sid = lab.series["id"] if lab.series else None
-        names = [lab.id, sid or "", lab.data.get("module", ""), *(lab.data.get("aliases") or [])]
+        names = [lab.id, sid or "", lab.data.get("module", ""), *(lab.data.get("aliases") or []),
+                 *(lab.data.get("_module_aliases") or [])]   # an old module key (06-ospf) too (ADR-0017)
         if args and not any(n and (n.startswith(a) if prefix else n == a) for a in args for n in names):
             continue
         groups.setdefault(sid or lab.id, []).append(lab)

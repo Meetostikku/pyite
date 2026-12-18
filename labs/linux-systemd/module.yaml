@@ -1,0 +1,11 @@
+title: "Processes, services and systemd"
+uid: 01MA3N5Z0BRF3QV3V17N1TPXRG
+track: systemd
+after: linux-users
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-boot
+  - processes
+  - units
+  - troubleshooting
+aliases: [27-linux-systemd]   # the module's key before ADR-0017 (check-ins, links, test-labs)

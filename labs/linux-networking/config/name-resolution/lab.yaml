@@ -1,0 +1,29 @@
+title: "Host names and name resolution"
+uid: 01MA3N5YZY9KA1Y4SMQ6FFMCXR
+duration: 50
+summary: Give a cloned server its own name with hostnamectl, follow one name lookup from nsswitch.conf through /etc/hosts to systemd-resolved and ns1, give srv1 its name server and search domain in netplan, and see why dig and getent can give different answers.
+objectives:
+  - Set the static host name with hostnamectl and tell it from the transient name
+  - Follow a lookup through the hosts line of /etc/nsswitch.conf, /etc/hosts and systemd-resolved
+  - Give srv1 a name server and a search domain through netplan, and read them with resolvectl
+  - Explain why getent hosts and dig can disagree about the same name
+
+checks:
+  - name: "Task 1: srv1's static host name is srv1, and /etc/hosts no longer names the template"
+    node: srv1
+    via: sh
+    cmd: '[ "$(hostnamectl --static)" = srv1 ] && [ "$(cat /etc/hostname)" = srv1 ] && ! grep -q debian-template /etc/hosts && grep -qE "^127\.0\.1\.1[[:space:]].*srv1" /etc/hosts && echo NAMED'
+    contains: NAMED
+    hint: "hostnamectl prints the static and the transient name. On Debian, the line for 127.0.1.1 in /etc/hosts carries the host's own name too."
+  - name: "Task 2: eth1 uses ns1 (192.168.2.10) with search domain lab.example, set in netplan, and the short name ns1 resolves"
+    node: srv1
+    via: sh
+    cmd: 'grep -q "192.168.2.10" /etc/netplan/*.yaml && resolvectl dns eth1 | grep -q 192.168.2.10 && resolvectl domain eth1 | grep -q lab.example && getent ahostsv4 ns1 | grep -q "^192.168.2.10 "  && echo RESOLVED'
+    contains: RESOLVED
+    hint: "resolvectl status shows each link's DNS servers and search domains. netplan's nameservers: key goes under the interface."
+  - name: "Task 3: the name backup resolves to 10.30.0.1 from /etc/hosts on srv1"
+    node: srv1
+    via: sh
+    cmd: 'grep -qE "^10\.30\.0\.1[[:space:]]+.*\bbackup\b" /etc/hosts && getent hosts backup | grep -q "^10.30.0.1 " && ping -c1 -W1 backup'
+    contains: " 0% packet loss"
+    hint: "getent hosts backup asks the system resolver, in the order /etc/nsswitch.conf gives."

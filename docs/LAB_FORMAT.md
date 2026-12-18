@@ -4,9 +4,9 @@ A lab is one directory in the course tree under `labs/` (or in a pack under `pac
 [packs/README.md](../packs/README.md)):
 
 ```
-labs/09-internet-edge/        module: NN-<module>, with module.yaml (title, track: inet)
-  08-multihoming-te/          lab: NN-<slug>; id inet-multihoming-te (track + slug, no numbers)
-  ├── lab.yaml                # metadata, checks, tests              (required)
+labs/internet-edge/        module, with module.yaml (title, uid, track: inet, labs: [...])
+  multihoming-te/             lab; id inet-multihoming-te (track + folder name)
+  ├── lab.yaml                # metadata (title, uid), checks, tests  (required)
   ├── inet-multihoming-te.clab.yml                    # the topology: a containerlab file (required)
   ├── inet-multihoming-te.clab.yml.annotations.json   # node positions, canvas buttons
   ├── inet-multihoming-te.clab.md                     # the workbook as a VS Code lab guide (generated)
@@ -19,17 +19,25 @@ labs/09-internet-edge/        module: NN-<module>, with module.yaml (title, trac
       └── task1/r1.cli
 ```
 
-The two-digit folder numbers are the course order (module, then lab or series, then series step);
-gaps are fine. The id comes from the path and has no numbers in it, so renumbering a folder never
-renames the lab. A series is a folder with `series.yaml` and numbered step folders.
+**Order comes from lists**: `labs/areas.yaml` lists
+each area's `modules:`, a module's `module.yaml` lists its `labs:` (a series is listed like a lab), and a
+series' `series.yaml` lists its `steps:`. Entries are folder names. Adding a lab is a folder and one list
+line (`labctl new <module>/<slug>` writes both; `labctl new <module>/<series>/<slug>` adds a step to a series, and with `--series` makes a new series with that first step); `labctl validate` fails a folder that isn't listed, an
+entry with no folder, and a folder still named `NN-<slug>` (run `scripts/dev/migrate-uids.py --apply`).
 
-**Planned** (after 0.2.0): every lab, series and
-module gets a generated `uid:` that keys progress, the folders lose their `NN-` prefixes, and the order
-comes from lists (`labs:` in module.yaml, `steps:` in series.yaml, `modules:` per area in labs/areas.yaml).
-Until it lands, the layout above is the one to use.
+**Every lab, series and module has a `uid:`**, a generated id (a ULID) written once and never edited.
+Progress, check-in results and imports are kept under it, so a lab can be renamed: rename the folder and
+its list line, and keep the old name in `aliases:`. The readable id still comes from the path (track plus
+folder name) and is what `labctl`, links and container names use. A module's old key (`06-ospf`) stays
+in its `aliases:`, so check-ins, links and `test-labs.sh` arguments that use it still work.
+
+**`lab_sequence:`** in module.yaml says how the list is meant: `yes` (the default) means the labs are done
+in that order, and the drawer and the VS Code tree number them with a "Do these in order" note; `no`
+means the list is only a suggested order ("Any order"), as for the big labs, where each lab stands on its
+own. A series is always done in order: each step starts with the steps before it solved.
 
 An FRR version of a module that uses SR Linux (MACHINE_SIZES decision 6) is its own module next to the
-original, e.g. `labs/06-ospf-frr/` with `track: ospf` and `id_suffix: frr` in its module.yaml: every id
+original, e.g. `labs/ospf-frr/` with `track: ospf` and `id_suffix: frr` in its module.yaml: every id
 in it is the original id plus `-frr` (`ospf-adjacencies-hellos-frr`). The FRR version is listed in the
 original's module, and the learner's lab-versions mode (Mixed or FRR only, MACHINE_SIZES decision 7)
 picks which of the two shows; they share progress.
@@ -126,7 +134,7 @@ column is where it lives in the .clab.yml.
 | `label`   | `labels: {pyite-label: ...}` | second line shown under the node name in the UI |
 | `level`   | `labels: {graph-level: N}` | the node's level in big labs' layered view (1 = always shown) |
 | `pos`     | the annotations file | `[x, y]` position in the UI graph. Give every node a position or none (auto layout) |
-| `init`    | bind `configs/<f>:/pyite-init.sh:ro` and `exec: sh /pyite-init.sh` | non-host nodes only: a shell script in `configs/` run once the node is up, after any `exec:` lines (Linux services on an FRR node: sshd, snmpd, chrony; `labs/04-ip-services-frr/06-device-management`). `exec:` lines run without a shell, so pipes and heredocs belong here |
+| `init`    | bind `configs/<f>:/pyite-init.sh:ro` and `exec: sh /pyite-init.sh` | non-host nodes only: a shell script in `configs/` run once the node is up, after any `exec:` lines (Linux services on an FRR node: sshd, snmpd, chrony; `labs/ip-services-frr/device-management`). `exec:` lines run without a shell, so pipes and heredocs belong here |
 | `role`    | `labels: {nf-role: attacker}` and a bind of `security/attacks` | `attacker` on a `host` node: red in the topology, attack scripts at `/opt/attacks` (WORKBOOK_ICD §8.10) |
 | `mgmt_default` | group `host-mgmt` (`labels: {pyite-mgmt: default}`) | the node keeps its management default route (Kubernetes nodes pulling images) |
 | `daemons` | `labels: {pyite-daemons: ...}` | FRR nodes only: daemons to run besides the ones labctl finds (a list, such as `[bfdd]`), or `all` (see below) |
@@ -140,7 +148,7 @@ Interface names: SR Linux uses `e1-1`, `e1-2`, ...; FRR and hosts use `eth1`, `e
 | `config`  | file in `configs/` used as the starting config |
 | `label`   | second line shown under the node name in the UI |
 | `pos`     | `[x, y]` position in the UI graph. Give every node a position or none (auto layout) |
-| `init`    | non-host nodes only: a shell script in `configs/` run once the node is up, after any `exec:` lines (Linux services on an FRR node: sshd, snmpd, chrony; `labs/04-ip-services-frr/06-device-management`). `exec:` lines run without a shell, so pipes and heredocs belong here |
+| `init`    | non-host nodes only: a shell script in `configs/` run once the node is up, after any `exec:` lines (Linux services on an FRR node: sshd, snmpd, chrony; `labs/ip-services-frr/device-management`). `exec:` lines run without a shell, so pipes and heredocs belong here |
 | `role`    | `attacker` on a `host` node: red in the topology, attack scripts at `/opt/attacks` (WORKBOOK_ICD §8.10) |
 | `daemons` | FRR nodes only: daemons to run besides the ones labctl finds (a list, such as `[bfdd]`), or `all` (see below) |
 | others    | `image`, `env`, `binds`, `exec`, `ports`, `cmd`, `sysctls`, `memory`, `cpu`, ... are passed straight to containerlab |
@@ -282,10 +290,10 @@ workbook's **Task 1.**, **Task 2.** `labctl solve <lab>` applies the folders in 
 what lets a learner reveal one step at a time, and a future "Play lab" mode run the lab task by
 task. Within one task, files are applied in node-name order, so make each step tolerate that (e.g.
 a DHCP client that retries). A lab uses flat files or task folders, never both.
-`labs/01-basics/03-dhcp/solution/` is the example.
+`labs/basics/03-dhcp/solution/` is the example.
 
 A good lab fails all its checks after `labctl start` (baseline checks aside) and passes them all after
-`labctl solve`. `scripts/test-labs.sh [id | series | NN-module]` verifies exactly that.
+`labctl solve`. `scripts/test-labs.sh [id | series | module]` verifies exactly that.
 
 **Check the workbook's packet values against a capture.** Numbers a workbook quotes from the wire
 (timers, sequence numbers, flags, TLVs, lengths) are best checked on a real capture taken at the point
@@ -325,7 +333,7 @@ Curriculum labs are never overwritten from the builder: opening one there makes 
 
 ### Reading lessons
 
-`type: reading` makes a lab a plain-English lesson with no lab behind it (module `00-start-here`):
+`type: reading` makes a lab a plain-English lesson with no lab behind it (module `start-here`):
 
 ```yaml
 type: reading                    # lab (the default) | reading
@@ -368,7 +376,7 @@ Things that surprised lab authors; check here before you blame your config.
 - `rp_filter` starts at 0 (off) in every node, and since 2026-11-25 `images/frr/pyite-links.sh` no
   longer resets it, so a lab's `sysctls:` or `exec:` uRPF setting stays. The kernel uses the larger of
   `all` and the interface's value. Per interface in `exec:` is clearest
-  (`exec: ["sysctl -w net.ipv4.conf.eth2.rp_filter=2"]`; `labs/09-internet-edge/09-ddos-rtbh` does this).
+  (`exec: ["sysctl -w net.ipv4.conf.eth2.rp_filter=2"]`; `labs/internet-edge/09-ddos-rtbh` does this).
 - A solution step that changes a sysctl (uRPF, forwarding) goes in a `<node>.sh` file (see
   Solutions); the `.conf` file goes through `vtysh`, which can't.
 - Linux loose `rp_filter` (2) treats a blackhole route as "no route", which is what makes
@@ -379,9 +387,9 @@ Things that surprised lab authors; check here before you blame your config.
 - Hosts and FRR nodes get a default route on the management interface `eth0` (IPv4 on FRR, IPv6
   on hosts). An FRR `ip route 0.0.0.0/0 …` loses to it in the kernel, so traffic (a tunnel's outer
   packets, say) leaves through eth0. Delete it in `exec:` (`ip route del default dev eth0`), or
-  route a block such as `10.0.0.0/8` as "the Internet" (`labs/03-routing/09-tunnels`).
+  route a block such as `10.0.0.0/8` as "the Internet" (`labs/routing/09-tunnels`).
 - In IPv6 labs the host's eth0 default competes with the RA-learned default; delete it in the
-  host's script (`labs/03-routing/03-ipv6-nd`).
+  host's script (`labs/routing/03-ipv6-nd`).
 
 **Linux kernel behaviour**
 
@@ -400,7 +408,7 @@ Things that surprised lab authors; check here before you blame your config.
 - Statics without an interface can resolve through the management default route on eth0.
 - `distance ospf external` only applies to routes installed afterwards; run `clear ip ospf
   process`. A `<node>.sh` solution file can run `vtysh -c` for exec commands like this.
-- vrrpd needs a macvlan per group, made in `exec:` (see `labs/03-routing/05-vrrp`). Give the VIP a
+- vrrpd needs a macvlan per group, made in `exec:` (see `labs/routing/05-vrrp`). Give the VIP a
   /32 (a /24 adds a linkdown connected route that wins), create it with protodown on, and set
   `arp_ignore=1` on the parent, or the backup answers ARP for the VIP with its own MAC. Protodown
   keeps IFF_UP, so a backup still forwards flooded frames and failover looks lossless.

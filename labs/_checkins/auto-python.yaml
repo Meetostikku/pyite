@@ -1,0 +1,111 @@
+# Check-in for auto-python, Python for infrastructure (docs/CHECKIN_DESIGN.md). The first option is the
+# right one; the UI shuffles. Every question was checked against the lab it names (Dec 17).
+module: auto-python
+ask: 8
+pass: 6
+questions:
+  - q: 'A script checks BGP on 40 routers, and r17 refuses the login. What should the script do?'
+    options:
+      - 'Record r17 as failed in its report, check the other 39, and end with a status that says not everything worked'
+      - 'Stop at once with a traceback, so the engineer notices'
+      - 'Leave r17 out of the report so the report stays tidy'
+    lab: py-primer
+    why: 'A script has no eyes: it must check each answer itself and say what failed, without letting one router stop the rest.'
+  - q: 'A script reads the State/PfxRcd column of FRR''s text show bgp summary as each peer''s state. What happens the day the peers come up?'
+    options:
+      - 'It reports a number as the state, because once a session is up that column holds the count of prefixes received'
+      - 'It crashes, because the column is empty'
+      - 'Nothing changes: the column always holds the state'
+    lab: py-primer
+    why: 'The text layout is for people; the JSON form keeps state and pfxRcd under their own keys whether the peer is up or not.'
+  - q: 'On a fresh Debian server, pip install netmiko is refused with "externally-managed-environment". What is the right fix?'
+    options:
+      - 'Make a virtual environment with python3 -m venv and install into it'
+      - 'Run pip as root'
+      - 'Delete the EXTERNALLY-MANAGED marker file'
+    lab: py-primer
+    why: 'PEP 668 asks installers to leave the operating system''s Python alone and use a virtual environment for a project''s packages.'
+  - q: 'json.loads(''{"state": "up", "state": "down"}'') runs in Python. What does it return?'
+    options:
+      - '{"state": "down"}: Python keeps the last value for a repeated name'
+      - 'An error: JSON forbids repeated names'
+      - '{"state": "up"}: the first value wins'
+    lab: py-reading-data-formats
+    why: 'RFC 8259 only says names SHOULD be unique; Python''s json module documents that it ignores all but the last pair.'
+  - q: 'An inventory.yaml has country: NO for the Oslo office. What does yaml.safe_load give for it?'
+    options:
+      - 'False, because PyYAML follows YAML 1.1, where no is a Boolean'
+      - 'The string "NO"'
+      - 'An error, because NO is a reserved word'
+    lab: py-reading-data-formats
+    why: 'PyYAML is a YAML 1.1 parser and reads no, off and yes as Booleans; write country: "NO" in quotes.'
+  - q: 'A YAML file has vlan: 010 and your script configures that VLAN. Which VLAN does it get?'
+    options:
+      - '8, because a leading 0 is octal under YAML 1.1'
+      - '10, because leading zeros are ignored'
+      - 'None: the file fails to load'
+    lab: py-reading-data-formats
+    why: 'PyYAML reads 010 as base 8; YAML 1.2 needs 0o for octal, but PyYAML keeps the 1.1 rule. Quote it or drop the zero.'
+  - q: 'A Jinja2 template has router bgp {{ as_number }}, but the data names the key asn. With default settings, what is rendered?'
+    options:
+      - '"router bgp" with nothing after it, and no error'
+      - 'An error naming as_number'
+      - 'router bgp {{ as_number }}, unchanged'
+    lab: py-reading-data-formats
+    why: 'By default an undefined variable prints as an empty string; undefined=StrictUndefined turns it into an error.'
+  - q: 'routers is a list of three dictionaries. What does routers[0]["hostname"] give?'
+    options:
+      - 'The hostname of the first router, because list positions count from 0'
+      - 'The hostname of the second router'
+      - 'An error: a list has no key hostname'
+    lab: py-net-basics
+    why: 'routers[0] picks the first item of the list, which is a dictionary, and ["hostname"] looks up its key.'
+  - q: 'A script ends because of an exception it doesn''t handle. What exit status does python3 return to the shell?'
+    options:
+      - '1, after printing a traceback'
+      - '0, because the script did finish'
+      - '127, the same as a missing command'
+    lab: py-primer
+    why: 'Python prints the traceback and exits with status 1 on an unhandled exception, so a scheduler or a test can see the failure.'
+  - q: 'With Netmiko, why does a script send show bgp summary json rather than show bgp summary?'
+    options:
+      - 'The JSON form can be parsed with json.loads and read by key, so a layout change doesn''t break the script'
+      - 'Netmiko can only send commands that end in json'
+      - 'The text form isn''t available over SSH'
+    lab: py-net-ssh
+    why: 'Netmiko returns what the device prints; asking FRR for JSON gives structured data instead of text to scrape.'
+  - q: 'A requests.post() call to an API returns status 401. What does the script see if it doesn''t check?'
+    options:
+      - 'Nothing unusual: requests returns the response, and the script goes on unless it checks the status or calls raise_for_status()'
+      - 'An exception raised by requests at once'
+      - 'An empty response object with no status'
+    lab: py-net-api
+    why: 'requests raises for an error status only when raise_for_status() is called; a script must check before trusting the body.'
+  - q: 'A JSON-RPC 2.0 answer comes back with an error member and no result member. What does that mean?'
+    options:
+      - 'The method call failed; the error member says why, and there is no result to use'
+      - 'The call worked, and error holds a warning'
+      - 'The server sent half the answer and will send the result next'
+    lab: py-net-api
+    why: 'The JSON-RPC 2.0 specification says a response carries either result or error, never both.'
+  - q: 'Nornir runs a task on five routers and r3 is down. What happens to the other four?'
+    options:
+      - 'They finish; r3 is marked failed in the results and in failed_hosts'
+      - 'The whole run stops at r3'
+      - 'Nornir retries r3 until it answers, and the others wait'
+    lab: py-net-scale
+    why: 'Nornir records each host''s result separately and keeps a set of failed hosts, which later tasks skip unless told otherwise.'
+  - q: 'With ncclient, a script sends edit-config to the candidate datastore and then closes the session. Is the change live?'
+    options:
+      - 'No: the candidate is a draft, and only a commit copies it to running'
+      - 'Yes: edit-config always changes the running configuration'
+      - 'Yes, but only until the router reboots'
+    lab: py-net-netconf
+    why: 'RFC 6241: the candidate can be changed without affecting the device''s current configuration, until it is committed.'
+  - q: 'An API call returns status 200, and yet nothing on the device changed. Where do you look first?'
+    options:
+      - 'At the whole reply the server sent, and at the device itself with a tool other than the script'
+      - 'At the network cable: 200 means the request was lost'
+      - 'Nowhere: 200 proves the change was made'
+    lab: py-troubleshooting
+    why: 'A status code says how the HTTP request went, not whether the device did what you meant; the script''s own "done" is only its opinion.'

@@ -1,0 +1,11 @@
+title: "BGP security and the Internet edge (FRR)"
+uid: 01MA3N5YY9HPRNP1J7R10MPJGG
+track: inet
+id_suffix: frr
+labs:   # course order (ADR-0017)
+  - route-leaks
+  - session-hardening
+  - troubleshooting
+  - anti-spoofing
+  - ddos-rtbh
+aliases: [09-internet-edge-frr]   # the module's key before ADR-0017 (check-ins, links, test-labs)

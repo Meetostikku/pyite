@@ -1,0 +1,29 @@
+title: "Reading a finding: STIG IDs, NIST controls and PCI DSS"
+uid: 01MA3N5YXV2MZH5EDJ0CRK42GV
+duration: 50
+summary: Take one failed rule apart, find its STIG ID, vulnerability ID and NIST SP 800-53 controls in the content, go the other way from an auditor's STIG ID to the rule that checks it, and scan srv1 against the PCI DSS profile to see where two baselines ask for the same setting.
+objectives:
+  - Read a rule's identifiers and references in the report and in the data stream, and tell a STIG ID from a vulnerability ID and a CCE
+  - Map a failed rule to the NIST SP 800-53 controls and the PCI DSS requirements it supports
+  - Go from a STIG ID an auditor cites to the rule that checks it and that rule's result
+  - Scan against a second profile, PCI DSS, and count the findings the two baselines share
+
+checks:
+  - name: "Task 1: /root/answers/root-login gives sshd_disable_root_login's STIG ID, vulnerability ID and a NIST 800-53 control"
+    node: srv1
+    via: sh
+    cmd: 'ds=/usr/share/xml/scap/ssg/content/ssg-almalinux10-ds.xml; x="//*[local-name()=\"Rule\"][@id=\"xccdf_org.ssgproject.content_rule_sshd_disable_root_login\"]/*[local-name()=\"reference\"]"; sid=$(xmllint --xpath "$x[contains(@href,\"unix-linux\")]/text()" $ds 2>/dev/null); vid=$(xmllint --xpath "$x[contains(@href,\"vulnerability_id\")]/text()" $ds 2>/dev/null); a=$(cat /root/answers/root-login 2>/dev/null); ok=no; for c in $(xmllint --xpath "$x[contains(@href,\"800-53\")]/text()" $ds 2>/dev/null); do case "$a" in *"$c"*) ok=yes;; esac; done; case "$a" in *"$sid"*) ;; *) ok=no;; esac; case "$a" in *"$vid"*) ;; *) ok=no;; esac; [ -n "$sid" ] && [ $ok = yes ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "In the report, open the rule's row: its identifiers and references are listed there. Which reference is the STIG ID, which the vulnerability ID, and which come from NIST SP 800-53?"
+  - name: "Task 2: /root/answers/finding names the rule that checks RHEL-10-700920 and its result in stig-1.xml"
+    node: srv1
+    via: sh
+    cmd: 'ds=/usr/share/xml/scap/ssg/content/ssg-almalinux10-ds.xml; r=$(xmllint --xpath "string(//*[local-name()=\"Rule\"][*[local-name()=\"reference\"]=\"RHEL-10-700920\"]/@id)" $ds 2>/dev/null | sed "s/.*content_rule_//"); res=$(rule-result -f /srv/scans/stig-1.xml "$r" | cut -d" " -f2); [ -n "$r" ] && [ -n "$res" ] && grep -qw "$r" /root/answers/finding 2>/dev/null && grep -qw "$res" /root/answers/finding && echo correct || echo "not yet"'
+    contains: correct
+    hint: "The STIG ID is a reference of the rule, so search the references for it: the report's search box finds it, and so does an XPath on the data stream's reference elements."
+  - name: "Task 3: /srv/scans/pci-1.xml is a PCI DSS scan, and /root/answers/both counts the rules that fail in both scans"
+    node: srv1
+    via: sh
+    cmd: 'f(){ xmllint --xpath "//*[local-name()=\"rule-result\"][*[local-name()=\"result\"]=\"fail\"]/@idref" "$1" 2>/dev/null | grep -o "content_rule_[a-z0-9_-]*" | sort -u; }; grep -q "content_profile_pci-dss" /srv/scans/pci-1.xml 2>/dev/null || { echo "not yet: no PCI DSS results"; exit 0; }; n=$(comm -12 <(f /srv/scans/stig-1.xml) <(f /srv/scans/pci-1.xml) | wc -l); a=$(tr -dc 0-9 < /root/answers/both 2>/dev/null); [ "$n" -gt 0 ] && [ "$a" = "$n" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Make a sorted list of the failed rule ids from each results file; comm -12 prints the lines two sorted lists share."

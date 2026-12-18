@@ -1,0 +1,35 @@
+title: "Keys, known_hosts and the agent"
+uid: 01MA3N5Z0549TE6Q76XMJ2572D
+duration: 50
+summary: Check a server's host key before trusting it, make an Ed25519 key pair with a passphrase, install the public key in authorized_keys, and let ssh-agent sign for you.
+objectives:
+  - Check a server's host key fingerprint out of band on the first connection, and find its entry in a hashed known_hosts
+  - Make an Ed25519 key pair whose private key is protected by a passphrase
+  - Install a public key in a server's authorized_keys and log in with the key instead of a password
+  - Unlock a key into ssh-agent once, and make ssh add keys to the agent by itself
+
+checks:
+  - name: "Task 1: alice's known_hosts on ws1 holds srv1's real host key"
+    node: ws1
+    via: sh
+    cmd: 'kh=/home/alice/.ssh/known_hosts; want=$(ssh-keyscan -t ed25519 192.168.1.10 2>/dev/null | cut -d" " -f3); [ -n "$want" ] && { ssh-keygen -F srv1 -f $kh; ssh-keygen -F 192.168.1.10 -f $kh; } 2>/dev/null | grep -v "^#" | grep -qF "$want" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "As alice, ssh-keygen -F srv1 shows the entry ssh wrote, if any. It is written when you answer yes on the first connection."
+  - name: "Task 2: alice has an Ed25519 key pair in ~/.ssh, private key mode 600 and protected by a passphrase"
+    node: ws1
+    via: sh
+    cmd: 'k=/home/alice/.ssh/id_ed25519; [ -f $k ] && [ "$(stat -c %U:%a $k)" = alice:600 ] && ssh-keygen -lf $k.pub 2>/dev/null | grep -q "(ED25519)$" && ! ssh-keygen -y -P "" -f $k >/dev/null 2>&1 && echo correct || echo "not yet"'
+    contains: correct
+    hint: "ls -l ~/.ssh shows the files. ssh-keygen -lf ~/.ssh/id_ed25519.pub shows the type in brackets at the end."
+  - name: "Task 3: srv1 accepts alice's public key"
+    node: ws1
+    via: sh
+    cmd: 'k=/home/alice/.ssh/id_ed25519.pub; [ -f $k ] && timeout 15 ssh -v -n -o BatchMode=yes -o IdentitiesOnly=yes -o IdentityAgent=none -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $k alice@192.168.1.10 true 2>&1 | grep -q "Server accepts key" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "As alice, ssh -v alice@srv1 true prints which keys it offers and whether srv1 accepts one. ssh-copy-id installs the public key."
+  - name: "Task 4: ssh adds alice's keys to the agent by itself (AddKeysToAgent yes)"
+    node: ws1
+    via: sh
+    cmd: 'runuser -u alice -- ssh -G srv1 2>/dev/null | grep -qixE "addkeystoagent (yes|true)" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "As alice, ssh -G srv1 | grep -i addkeystoagent shows the value ssh would use. Settings for every host go under Host * in ~/.ssh/config."

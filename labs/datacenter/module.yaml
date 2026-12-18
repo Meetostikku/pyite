@@ -1,0 +1,16 @@
+title: "Data center fabrics (SR Linux)"
+uid: 01MA3N5YXZR4JCHWSW369ZGEM4
+track: dc
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-clos-underlay
+  - leaf-spine-underlay
+  - reading-vxlan-evpn-l2
+  - evpn-vxlan-l2
+  - reading-evpn-irb-border
+  - evpn-irb
+  - reading-evpn-multihoming
+  - evpn-multihoming
+  - border-leaf
+  - troubleshooting
+aliases: [15-datacenter]   # the module's key before ADR-0017 (check-ins, links, test-labs)

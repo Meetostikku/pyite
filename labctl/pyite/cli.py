@@ -107,6 +107,12 @@ def cmd_validate(a):
             mark = f"{C['bad']}FAIL{C['x']}"
             print(f"{mark:>12}  labs/{name}\n              - does not load: {err}")
             bad += 1
+        for name, errs in sorted(core.LAYOUT.items()):   # lists, uids and areas (ADR-0017)
+            mark = f"{C['bad']}FAIL{C['x']}"
+            print(f"{mark:>12}  layout labs/{name}")
+            for e in errs:
+                print(f"              - {e}")
+            bad += 1
     if warned:
         print(f"\n{warned} warning(s)" + (": --strict fails on them" if getattr(a, "strict", False) else ""))
     return 1 if bad or (getattr(a, "strict", False) and warned) else 0
@@ -146,6 +152,9 @@ def cmd_clab(a):
 def cmd_guide(a):
     from . import clabguide
     lab = core.find_lab(a.lab)
+    if lab.data.get("type") == "reading":   # a reading has no topology, so no VS Code lab guide (#834)
+        print(f"{lab.id} is a reading: it has no topology, so no lab guide. Open it in the browser or as README.md.")
+        return 0
     if a.write:
         for f in clabguide.write(lab):
             print("wrote", f)
@@ -645,7 +654,7 @@ def cmd_ui(a):
 
 def cmd_new(a):
     from .scaffold import new_lab
-    path = new_lab(a.where, a.title or a.where.split("/")[-1], a.kind, a.routers)
+    path = new_lab(a.where, a.title or a.where.split("/")[-1], a.kind, a.routers, series=a.series)
     lab = core.load_lab(path)
     print(f"created {path} (id {lab.id})\n  edit lab.yaml, configs/ and README.md, then: labctl validate {lab.id}")
 
@@ -832,7 +841,10 @@ def build_parser():
     s.add_argument("--host", default="127.0.0.1"); s.add_argument("--port", type=int, default=8080); s.set_defaults(fn=cmd_ui)
 
     s = sub.add_parser("new", help="scaffold a new lab")
-    s.add_argument("where", help="<slug> for your own lab (packs/my/), or <NN-module>/<NN-slug> for a course lab")
+    s.add_argument("where", help="<slug> for your own lab (packs/my/), <module>/<slug> for a course lab, "
+                   "<module>/<series>/<slug> for a series step")
+    s.add_argument("--series", action="store_true",
+                   help="with <module>/<series>/<slug>: make a new series, <slug> its first step")
     s.add_argument("--title"); s.add_argument("--kind", default="frr", choices=["frr", "srl"])
     s.add_argument("--routers", type=int, default=2); s.set_defaults(fn=cmd_new)
     s = sub.add_parser("export", help="write a lab, its series, or a whole pack as one file to share")

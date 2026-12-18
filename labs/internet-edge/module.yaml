@@ -1,0 +1,21 @@
+title: "BGP security and the Internet edge"
+uid: 01MA3N5YY5SBBB4M1746MJTBAY
+track: inet
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-rpki-and-leaks
+  - rpki-rov
+  - route-leaks
+  - session-hardening
+  - bmp-monitoring
+  - troubleshooting
+  - reading-multihoming-and-peering
+  - multihoming-te
+  - ixp-route-servers
+  - reading-spoofing-and-ddos
+  - anti-spoofing
+  - ddos-rtbh
+  - ipv6-edge
+  - aspa
+  - troubleshooting-2
+aliases: [09-internet-edge]   # the module's key before ADR-0017 (check-ins, links, test-labs)

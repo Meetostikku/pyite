@@ -1,0 +1,9 @@
+title: "Big labs: the life of a packet"
+uid: 01MA3N5YXNRFQF8WB8H5DTX7JF
+track: big
+lab_sequence: no   # each lab stands on its own: any order (user, 2026-12-17)
+labs:   # course order (ADR-0017)
+  - the-internet
+  - ai-data-center
+  - three-data-centers
+aliases: [19-big-labs]   # the module's key before ADR-0017 (check-ins, links, test-labs)

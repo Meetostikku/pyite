@@ -1,0 +1,12 @@
+title: "BGP (FRR)"
+uid: 01MA3N5YXKZ569QJKMQHMP1CCX
+track: bgp
+id_suffix: frr
+labs:   # course order (ADR-0017)
+  - ebgp-fundamentals
+  - best-path
+  - policy-communities
+  - ipv6-mpbgp
+  - convergence
+  - troubleshooting
+aliases: [08-bgp-frr]   # the module's key before ADR-0017 (check-ins, links, test-labs)

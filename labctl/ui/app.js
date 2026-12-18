@@ -419,15 +419,20 @@ function renderNav() {
       const running = !mOpen && all.some(l => l.running) ? '<span class="dot"></span>' : "";
       html += fold(mk, mOpen, "dmod", `<h3>${esc(modName(mod, all))}${running}${PROFILE ? `<span class="cnt">${done}/${all.length}</span>` : ""}<span class="dur">${fmtDur(mins(all))}</span></h3>`);
       if (!mOpen) continue;
+      // lab_sequence (module.yaml): a module in strict order numbers its labs and says so; else "Any order"
+      const strict = all[0].lab_sequence !== false, ord = new Map();
+      seriesRows(all).forEach((r, i) => ord.set(r.lab ? r.lab.id : "s:" + r.series.id, i + 1));
+      html += `<div class="dseq">${strict ? "Do these in order" : "Any order"}</div>`;
+      const num = key => strict ? `<span class="ord">${ord.get(key)}</span>` : "";
       const item = (l, n) => { const st = labStatus(l);
-        return `<a href="#${l.id}" data-id="${l.id}" class="${n ? "inser " : ""}${l.id === cur ? "active" : ""}">${PROFILE ? `<span class="mk ${st.k}" title="${esc(st.text || "not started")}">${st.mark}</span>` : ""}${n ? `<span class="step">${n}</span>` : ""}${kindIcon(l)}${esc(l.title)}${sizeBadge(l)}${l.running ? '<span class="dot"></span>' : ""}<small>${esc(l.id)} · ${l.type === "reading" ? "reading" : esc(l.level)}${l.duration ? " · " + l.duration + "m" : ""}${PROFILE && st.text ? " · " + esc(st.text) : ""}</small></a>`; };
+        return `<a href="#${l.id}" data-id="${l.id}" class="${n ? "inser " : ""}${l.id === cur ? "active" : ""}">${PROFILE ? `<span class="mk ${st.k}" title="${esc(st.text || "not started")}">${st.mark}</span>` : ""}${n ? `<span class="step">${n}</span>` : num(l.id)}${kindIcon(l)}${esc(l.title)}${sizeBadge(l)}${l.running ? '<span class="dot"></span>' : ""}<small>${esc(l.id)} · ${l.type === "reading" ? "reading" : esc(l.level)}${l.duration ? " · " + l.duration + "m" : ""}${PROFILE && st.text ? " · " + esc(st.text) : ""}</small></a>`; };
       for (const r of seriesRows(ls)) {
         if (r.lab) { html += item(r.lab); continue; }
         const s = r.series, full = all.filter(l => l.series && l.series.id === s.id), sk = "s:" + s.id;
         const sOpen = isOpen(sk, full.some(l => l.id === cur));
         const sdone = full.filter(l => labStatus(l).k === "done").length;
         const srun = !sOpen && full.some(l => l.running) ? '<span class="dot"></span>' : "";
-        html += fold(sk, sOpen, "dser", `<b title="A series: short labs on one topology, each starting where the last ended">${esc(s.title)}</b>${srun}<span class="dots">${seriesDots({...s, labs: full})}</span><span class="dur">${fmtDur(mins(full))}</span>${PROFILE ? `<span class="cnt">${sdone}/${full.length}</span>` : ""}`);
+        html += fold(sk, sOpen, "dser", `${num("s:" + s.id)}<b title="A series: short labs on one topology, each starting where the last ended">${esc(s.title)}</b>${srun}<span class="dots">${seriesDots({...s, labs: full})}</span><span class="dur">${fmtDur(mins(full))}</span>${PROFILE ? `<span class="cnt">${sdone}/${full.length}</span>` : ""}`);
         if (sOpen) s.labs.forEach(l => html += item(l, full.indexOf(l) + 1));
       }
     }
@@ -627,7 +632,7 @@ function renderHome() {
   DASH_REQ = api(`/profiles/${pid}/dashboard`).then(d => { if (seq === DASH_SEQ && PROFILE && PROFILE.id === pid) { DASH = d; if (homeShown()) drawHome(); } }).catch(() => {});
 }
 function drawHome() {
-  const learn = LABS.filter(l => l.module !== "90-my-labs" && !l.id.startsWith("demo-"));
+  const learn = LABS.filter(l => l.track !== "demo" && l.module !== "90-my-labs" && !l.id.startsWith("demo-"));
   const dash = PROFILE && DASH && DASH.mode === labMode() ? DASH : null;
   const recent = learn.filter(l => labRec(l.id).opened).sort((a, b) => labRec(b.id).opened - labRec(a.id).opened);
   const cont = PROFILE && recent.find(l => !credited(l));
@@ -694,9 +699,10 @@ function drawHome() {
   const folds = homeFolds(), nextArea = next && (groups.find(g => g.mods.some(([mod]) => mod === next.module)) || {}).area;
   const areaOpen = a => groups.length < 2 || (a.id in folds ? folds[a.id] : !nextArea || a.id === nextArea.id);
   const areaSum = ms => { const all = ms.flatMap(([, ls]) => ls);
-    if (!PROFILE || !dash) return `${ms.length} modules · ${all.length} labs`;
+    const nm = `${ms.length} module${ms.length === 1 ? "" : "s"}`;   // "1 module" (#1015)
+    if (!PROFILE || !dash) return `${nm} · ${all.length} lab${all.length === 1 ? "" : "s"}`;
     const ds = ms.map(([mod]) => dash.modules[mod]).filter(Boolean), done = ds.reduce((n, m) => n + m.labs_done, 0), of = ds.reduce((n, m) => n + m.labs, 0);
-    return `${ms.length} modules · ${done}/${of} labs done`; };
+    return `${nm} · ${done}/${of} labs done`; };
   const mods = groups.map(({area: a, mods: ms}) => { const open = areaOpen(a);
     return `${groups.length > 1 ? `<button class="marea${open ? " open" : ""}" data-a="${esc(a.id)}" style="${areaStyle(a)}" aria-expanded="${open}"><span class="mtw">${open ? "▾" : "▸"}</span>${esc(a.title)}${a.note ? `<span class="muted">${esc(a.note)}</span>` : ""}<span class="spacer"></span><span class="msum muted">${areaSum(ms)}</span></button>` : ""}${open ? ms.map(modRow).join("") : ""}`; }).join("");
   // ---- recent activity
@@ -2835,8 +2841,9 @@ const labRef = id => {
   // a series id (`switching-vlans`) opens its first lab (Gitea #877)
   const ss = ALL_LABS.filter(x => x.series && x.series.id === id).sort((a, b) => (a.series.step || 0) - (b.series.step || 0));
   if (ss.length) return {href: `#${ss[0].id}`, tip: `Series: ${ss[0].series.title} (${ss.length} labs)`, cls: "mod"};
-  const ls = ALL_LABS.filter(x => x.module === id);
-  if (ls.length) return {href: `#${ls[0].id}`, tip: `Module: ${modName(id, ls)} (${ls.length} labs)`, cls: "mod"};
+  // a module key, or an old one kept in its aliases (`06-ospf` after ADR-0017 named it `ospf`)
+  const ls = ALL_LABS.filter(x => x.module === id || (x.module_aliases || []).includes(id));
+  if (ls.length) return {href: `#${ls[0].id}`, tip: `Module: ${modName(ls[0].module, ls)} (${ls.length} labs)`, cls: "mod"};
   return null;
 };
 marked.use({renderer: {codespan(code) {

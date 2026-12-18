@@ -1,0 +1,12 @@
+title: "Quality of service"
+uid: 01MA3N5Z179PW279SMXHT85X1V
+track: qos
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-diffserv-classes
+  - diffserv
+  - reading-rates-and-queues
+  - policing-shaping
+  - queuing-aqm
+  - troubleshooting
+aliases: [11-qos]   # the module's key before ADR-0017 (check-ins, links, test-labs)

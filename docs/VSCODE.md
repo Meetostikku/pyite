@@ -99,7 +99,7 @@ ways into the same labs, and you can use both at once.
 
 ## What is in a lab's folder
 
-For example, `labs/03-routing-frr/07-redistribution/`
+For example, `labs/routing-frr/redistribution/`
 ([lab format](LAB_FORMAT.md#the-topology-idclabyml)):
 
 | File | What it is |
@@ -133,7 +133,7 @@ folder: the guide has every lab of the series, one after the other.
 3. **Install the containerlab extension** in that remote window (*srl-labs.vscode-containerlab*, 0.28.0 or
    newer for lab guides). The VM user is already in the `clab_admins` and `docker` groups, as the
    extension needs.
-4. **Open a module's or a lab's folder**, such as `/pyite/labs/03-routing-frr`, not all of `/pyite` (the
+4. **Open a module's or a lab's folder**, such as `/pyite/labs/routing-frr`, not all of `/pyite` (the
    extension lists every `*.clab.yml` under the folder you open, and the course has about 250).
 5. **Start the PYITE agent** in a VS Code terminal and leave it running:
 

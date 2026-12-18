@@ -1,0 +1,54 @@
+title: "Congestion control: Reno, CUBIC, BBR"
+uid: 01MA3N5Z200ARBN5VQCNFS8R84
+level: advanced
+tags: [tcp, congestion-control, slow-start, cwnd, aimd, reno, cubic, bbr, fairness, netem, frr]
+summary: Watch two uploads find and share one bottleneck, with slow start, Reno's sawtooth, CUBIC's curve and BBR's model.
+
+# The viewer's Experiments tab (Ladder and Results): every TCP connection kept 5 minutes, drawn as a ladder (labctl/pyite/conversations.py)
+views:
+  - timeline: tcp
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: office LAN 1
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: client1, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: office LAN 3
+    hosts:
+      - {ip: 192.168.3.1, node: r1, iface: eth3}
+      - {ip: 192.168.3.10, node: client2, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2, the WAN bottleneck (10 Mbit/s, 20 ms each way, 100-packet queue)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: data centre LAN
+    hosts:
+      - {ip: 192.168.2.1, node: r2, iface: eth2}
+      - {ip: 192.168.2.10, node: server, iface: eth1}
+
+# tests every lab of the series can run
+tests:
+  - name: "client1 uploads 10 s at up to 20 Mbit/s"
+    node: client1
+    cmd: iperf3 -c 192.168.2.10 -p 5201 -t 10 -b 20M -i 1
+    description: Twice what the bottleneck carries, so congestion control decides the rate.
+  - name: "client2 uploads 10 s at up to 20 Mbit/s"
+    node: client2
+    cmd: iperf3 -c 192.168.2.10 -p 5202 -t 10 -b 20M -i 1
+    description: Start it together with client1's to see how they share.
+  - name: "client1's congestion window, every 0.2 s"
+    node: client1
+    cmd: 'for i in $(seq 50); do ss -tni dst 192.168.2.10 | grep -o "cwnd:[0-9]*" | tail -1; sleep 0.2; done'
+    description: Run during an upload. cwnd is in segments of 1448 bytes.
+steps:   # course order (ADR-0017)
+  - slow-start
+  - aimd
+  - bbr

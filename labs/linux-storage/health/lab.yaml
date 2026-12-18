@@ -1,0 +1,44 @@
+title: "Space, inodes, checks and load"
+uid: 01MA3N5Z09M9Q31PQE08XSMPRQ
+level: intermediate
+duration: 60
+tags: [linux, storage, df, du, inodes, fsck, e2fsck, tune2fs, xfs_repair, iostat]
+summary: Keep srv1's disks healthy - find what fills a file system, free a file system that is out of inodes, check and repair one left damaged by a crash, tune ext4's reserved space, and find which disk is busy.
+objectives:
+  - Find what uses a file system's space with df and du, and free it safely
+  - Recognise a file system that is out of inodes, and free inodes
+  - Check a file system read-only with e2fsck -n, repair it with e2fsck -f, and say why it must be unmounted
+  - Read and change ext4 settings with tune2fs, such as the reserved blocks
+  - Find a busy disk with iostat and match the kernel's device name to the /dev name
+
+checks:
+  - name: "Task 1: /srv/data is below 60% used, and the shop's orders and backups are all still there"
+    node: srv1
+    via: sh
+    cmd: 'p=$(df --output=pcent /srv/data | tail -1 | tr -dc 0-9); n=$(ls /srv/data/shop/orders 2>/dev/null | wc -l); [ "$p" -lt 60 ] && [ "$n" = 200 ] && [ -f /srv/data/backups/shop-db.dump ] && echo correct || echo "not yet: $p% used, $n orders"'
+    contains: correct
+    hint: "du -xh --max-depth=2 /srv/data | sort -h lists the biggest folders last. -x keeps du on this one file system."
+  - name: "Task 2: /srv/spool can take new files again, and the active sessions are still there"
+    node: srv1
+    via: sh
+    cmd: 'p=$(df --output=ipcent /srv/spool | tail -1 | tr -dc 0-9); n=$(ls /srv/spool/sessions/active 2>/dev/null | wc -l); [ "$p" -lt 50 ] && [ "$n" = 40 ] && touch /srv/spool/.chk && rm /srv/spool/.chk && echo correct || echo "not yet: $p% of inodes used, $n active sessions"'
+    contains: correct
+    hint: "df -h and df -i count different things. Each file takes an inode, however small it is."
+  - name: "Task 3: the file system on /dev/sdb3 checks clean"
+    node: srv1
+    via: sh
+    cmd: 'findmnt -n /dev/sdb3 >/dev/null && { echo "not yet: /dev/sdb3 is mounted"; exit 0; }; e2fsck -fn /dev/sdb3 >/dev/null 2>&1 && echo correct || echo "not yet: e2fsck -fn still finds problems"'
+    contains: correct
+    hint: "e2fsck -n looks without changing anything. -f checks even a file system marked clean; -y answers yes to every repair."
+  - name: "Task 4: the data file system reserves 1% of its blocks for root"
+    node: srv1
+    via: sh
+    cmd: 'l=$(tune2fs -l /dev/sdb1); b=$(echo "$l" | sed -n "s/^Block count: *//p"); r=$(echo "$l" | sed -n "s/^Reserved block count: *//p"); [ "$r" = $((b / 100)) ] && echo correct || echo "not yet: $r of $b blocks reserved"'
+    contains: correct
+    hint: "tune2fs -l shows the reserved block count. tune2fs -m takes a percentage."
+  - name: "Task 5: /root/answers/busy names the disk the backup job keeps busy"
+    node: srv1
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/busy 2>/dev/null)" = sdc ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "iostat -x 1 shows each disk's reads per second and how busy it is, by the kernel's names. pyite-disks list, or the device numbers in ls -l /dev and lsblk, match those to /dev/sdb and /dev/sdc."

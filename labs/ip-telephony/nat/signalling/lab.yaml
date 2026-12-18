@@ -1,0 +1,46 @@
+title: "Signalling through NAT: Via, Contact, received and rport"
+uid: 01MA3N5YYFH2EKRMVBMG51SCSM
+duration: 25
+summary: alice registers from behind a masquerading home router, but nobody can call her. Read the private addresses in her REGISTER, find the address nat1 really gave her in the PBX's answer, and make the PBX use it.
+objectives:
+  - Read the private addresses a phone behind NAT writes in its Via and Contact headers
+  - Find the public address and port the NAT gave the phone in the received and rport parameters (RFC 3581)
+  - Explain why the PBX can answer the phone's requests but can't send it a new one
+  - Make the PBX reach the phone at the address its REGISTER came from, with force_rport and rewrite_contact
+
+checks:
+  - name: "Baseline: both phones are registered with the PBX"
+    baseline: true
+    node: pbx
+    via: sh
+    cmd: asterisk -rx "pjsip show contacts" 2>/dev/null
+    regex: '1001/sip:1001@(.|\n)*1002/sip:1002@10\.0\.2\.12'
+    wait: 20
+    hint: The phones register a few seconds after the lab starts. On alice, `phone status` shows the last result; `phone register` tries again.
+  - name: "Task 1: you found the outside address and port nat1 gave alice"
+    node: alice
+    via: sh
+    cmd: |
+      want=$(grep -oE 'rport=[0-9]+;received=[0-9.]+' /var/log/phone.log | tail -1 | sed -E 's/rport=([0-9]+);received=(.*)/\2:\1/')
+      got=$(tr -d ' \n' < /root/answers/nat-address 2>/dev/null)
+      [ -n "$want" ] && [ "$got" = "$want" ] && echo correct || echo "not yet"
+    contains: correct
+    hint: "Capture on nat1–r1 with the SIP preset, run `phone register` on alice, and open the PBX's 401 or 200 response. Its Via header has received= and rport=. Write them as address:port in /root/answers/nat-address."
+  - name: "Task 2: the PBX answers to the source port and rewrites alice's Contact"
+    node: pbx
+    via: sh
+    cmd: asterisk -rx "pjsip show endpoint 1001" 2>/dev/null | grep -E "^ (force_rport|rewrite_contact) "
+    regex: 'force_rport\s+:\s+true(.|\n)*rewrite_contact\s+:\s+true'
+    hint: Set force_rport=yes and rewrite_contact=yes in /etc/asterisk/pjsip.conf, then run `asterisk -rx "module reload res_pjsip.so"`.
+  - name: "Task 3: the PBX stores alice's Contact at nat1's outside address"
+    node: pbx
+    via: sh
+    cmd: asterisk -rx "pjsip show contacts" 2>/dev/null
+    regex: 'Contact:\s+1001/sip:1001@203\.0\.113\.2:\d+'
+    hint: The PBX rewrites a Contact when the phone registers. Run `phone register` on alice, then **Who is registered?**
+  - name: "Task 3: bob's call to alice is answered"
+    node: bob
+    via: sh
+    cmd: 'phone call 1001 >/dev/null; sleep 3; phone status; phone hangup >/dev/null'
+    contains: "[CONFIRMED]"
+    hint: "Capture on pbx–r1 with the SIP preset while bob calls 1001: where does the PBX send the INVITE?"

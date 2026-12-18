@@ -1,0 +1,14 @@
+title: "Segment routing (MPLS)"
+uid: 01MA3N5Z1JS2T4JY53AND2PZH0
+track: srmpls
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-sids-and-igp
+  - segment-routing
+  - reading-fast-reroute
+  - ti-lfa
+  - reading-policies-and-flex-algo
+  - traffic-engineering
+  - flex-algo
+  - troubleshooting
+aliases: [13-sr-mpls]   # the module's key before ADR-0017 (check-ins, links, test-labs)

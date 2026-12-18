@@ -1,0 +1,17 @@
+title: "How networks move data"
+uid: 01MA3N5YX656MMS8FPRC2QQ1BM
+track: basics
+labs:   # course order (ADR-0017)
+  - primer
+  - linux
+  - reading-headers-encapsulation
+  - packets
+  - reading-addressing-arp
+  - ipv4-addressing
+  - ethernet-arp
+  - ping-traceroute
+  - reading-dhcp-dns
+  - dhcp
+  - dns
+  - troubleshooting
+aliases: [01-basics]   # the module's key before ADR-0017 (check-ins, links, test-labs)

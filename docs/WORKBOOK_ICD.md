@@ -154,7 +154,7 @@ labs/<id>/
 
 New and converted curriculum labs come in **series**: 3–6
 short labs, one idea each, that share one running topology. The exemplars are
-`labs/02-switching/01-mac/` and `labs/02-switching/02-vlans/`.
+`labs/switching/01-mac/` and `labs/switching/02-vlans/`.
 
 ```
 labs/NN-<module>/NN-<series>/
@@ -184,7 +184,7 @@ labs/NN-<module>/NN-<series>/
 
 ### 2.2 Reading lessons: plain English, no lab
 
-Module `00-start-here` opens the course with **reading lessons**: a concept explained in plain
+Module `start-here` opens the course with **reading lessons**: a concept explained in plain
 English with a diagram, before the learner touches a router. Every module opens with one
 (`00-primer`), and a module adds more **concept lessons** where its labs need them. Each is a
 `NN-reading-<slug>` folder placed right before the first lab that uses it; renumber the folders to
@@ -194,7 +194,7 @@ the LSDB and flooding). A reading lesson is a folder
 like any lab, with `type: reading` in `lab.yaml`:
 
 ```
-labs/00-start-here/01-what-a-network-is/
+labs/start-here/what-a-network-is/
 ├── lab.yaml     MUST   type: reading, title, level, duration, summary, objectives
 └── README.md    MUST   the lesson
 ```
@@ -429,7 +429,7 @@ fails a `web:<node>:<port>` link the lab doesn't declare. Rules:
 ### 5.6 Links to other labs and modules
 
 Write another lab's id, an old id kept in its `aliases:`, or a module folder name as inline code, and the UI makes
-it a link: `` `platform-linux-stack` `` opens that lab, and `` `05-tcp` `` opens the module's first lab. The tooltip shows the
+it a link: `` `platform-linux-stack` `` opens that lab, and `` `tcp` `` opens the module's first lab. The tooltip shows the
 title and, for a learner, their progress. Only an exact match links, so commands and file names in code are never
 touched. Use this for every prerequisite in `## Before you start` and for cross-references in the text.
 
@@ -904,7 +904,7 @@ its entry, with a link to the lab that teaches it.
   Solicitation and Route Server), the entry has no top-level `expansion`: it lists `meanings:`, each
   with `expansion`, `short` (one line), `explain`, `example`, `lab`, optional `see` and `spelled`, and
   a `module:` and/or `tags:` hint. A `module:` hint is a module id with or without its number
-  (`mpls` or `12-mpls`; an FRR version's labs share their original's module); `tags:` match the lab's
+  (`mpls` or `mpls`; an FRR version's labs share their original's module); `tags:` match the lab's
   `tags`. Write the meanings as separate entries in the list, never as a parenthetical "(in ECN, CE
   means…)" inside one explanation.
   * **Hover:** when exactly one meaning's hint matches the open lab, the tip shows that meaning, with
@@ -1450,25 +1450,25 @@ views:
 
 | Module id | Topic |
 |---|---|
-| `01-basics` | layers and encapsulation, IPv4 addressing and subnetting, DHCP, DNS |
-| `02-switching` | MAC learning, VLANs and trunks, inter-VLAN routing, spanning tree, LACP, LLDP, L2 security |
-| `03-routing` | IP forwarding, static routes, BFD, IPv6, VRRP |
-| `04-ip-services` | NAT/PAT, ACLs, device management and AAA, NTP, syslog, SNMP |
-| `05-tcp` | TCP connections, reliability, flow and congestion control, ECN, segment size, troubleshooting |
-| `06-ospf` | OSPFv2 and OSPFv3 in depth |
-| `07-isis` | IS-IS in depth |
-| `08-bgp` | eBGP, iBGP, route reflection, policy, path selection, troubleshooting |
-| `09-internet-edge` | RPKI, route leaks, session hardening, BMP |
-| `10-multicast` | IGMP/MLD, PIM-SM, SSM, anycast RP and MSDP |
-| `11-qos` | DiffServ, policing and shaping, queuing and AQM |
-| `12-mpls` | LDP, MPLS forwarding, L3VPN |
-| `13-sr-mpls` | SR-MPLS with IS-IS, TI-LFA, SR policy, Flex-Algo |
-| `14-srv6` | SRv6 locators and SIDs, host-driven SID lists, L3VPN, uSID |
-| `15-datacenter` | leaf-spine, EVPN-VXLAN, multihoming, border leaf |
-| `16-ai-networking` | GPU fabrics, rail-optimized designs, ECMP and congestion signalling |
-| `17-automation` | YANG, gNMI, streaming telemetry, configuration as code |
-| `18-troubleshooting` | troubleshooting method and a final multi-protocol incident |
-| `90-my-labs` | labs made in the builder |
+| `basics` | layers and encapsulation, IPv4 addressing and subnetting, DHCP, DNS |
+| `switching` | MAC learning, VLANs and trunks, inter-VLAN routing, spanning tree, LACP, LLDP, L2 security |
+| `routing` | IP forwarding, static routes, BFD, IPv6, VRRP |
+| `ip-services` | NAT/PAT, ACLs, device management and AAA, NTP, syslog, SNMP |
+| `tcp` | TCP connections, reliability, flow and congestion control, ECN, segment size, troubleshooting |
+| `ospf` | OSPFv2 and OSPFv3 in depth |
+| `isis` | IS-IS in depth |
+| `bgp` | eBGP, iBGP, route reflection, policy, path selection, troubleshooting |
+| `internet-edge` | RPKI, route leaks, session hardening, BMP |
+| `multicast` | IGMP/MLD, PIM-SM, SSM, anycast RP and MSDP |
+| `qos` | DiffServ, policing and shaping, queuing and AQM |
+| `mpls` | LDP, MPLS forwarding, L3VPN |
+| `sr-mpls` | SR-MPLS with IS-IS, TI-LFA, SR policy, Flex-Algo |
+| `srv6` | SRv6 locators and SIDs, host-driven SID lists, L3VPN, uSID |
+| `datacenter` | leaf-spine, EVPN-VXLAN, multihoming, border leaf |
+| `ai-networking` | GPU fabrics, rail-optimized designs, ECMP and congestion signalling |
+| `automation` | YANG, gNMI, streaming telemetry, configuration as code |
+| `troubleshooting` | troubleshooting method and a final multi-protocol incident |
+| `my-labs` | labs made in the builder |
 
 A lab SHOULD say which earlier labs it assumes under `## Before you start`.
 

@@ -1,0 +1,96 @@
+# Check-in for 11-qos (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: qos
+ask: 8
+pass: 6
+questions:
+  - q: A link is only 10 percent busy, yet calls across it sound choppy. Will Quality of Service (QoS) on that link help?
+    options:
+      - Almost certainly not. With no congestion there's no queue for QoS to reorder
+      - Yes, because priority queuing always lowers delay
+      - Yes, because marking the calls as voice fixes jitter anywhere
+    lab: qos-primer
+    why: QoS only acts where packets wait, so look for the busy link elsewhere on the path, or for loss with another cause.
+  - q: A packet arrives and finds the token bucket empty. What's the difference between a policer and a shaper here?
+    options:
+      - A policer drops or remarks it; a shaper holds it until tokens arrive
+      - Both drop it
+      - Both hold it until tokens arrive
+    lab: qos-primer
+    why: Both use the same measurement and differ only in the action, and a policer never delays anything.
+  - q: Why did Differentiated Services (DiffServ) replace Integrated Services (IntServ) in large networks?
+    options:
+      - IntServ keeps state for every flow in every router, which doesn't scale; DiffServ keeps only a few classes
+      - DiffServ guarantees each call its bandwidth
+      - IntServ was never standardised
+    lab: qos-reading-diffserv-classes
+    why: A core router carries millions of flows; reading six bits per packet scales, remembering every flow doesn't.
+  - q: Traffic over its agreed rate in Assured Forwarding class AF41 is remarked to AF42 instead of being dropped at the policer. Why?
+    options:
+      - It still gets through when there's room, and is the first to be dropped only when the class's queue fills
+      - AF42 has higher priority, so the excess catches up
+      - Remarking is faster for the policer than dropping
+    lab: qos-reading-diffserv-classes
+    why: AF42 is the same class with a higher drop precedence, while dropping at the policer would lose it even on an idle link.
+  - q: The phone's packets now reach server marked EF (Expedited Forwarding), but its ping during the upload is still about 270 ms. Why?
+    options:
+      - A mark is only a label, and r1's busy queue is still one first-come queue that ignores it
+      - The marking only applied to the replies
+      - EF only works on IPv6
+    lab: qos-diffserv
+    why: A mark turns into better treatment only where a queue is set up to read it.
+  - q: Under DiffServ, who decides which packets are EF, and who gives them EF's treatment?
+    options:
+      - The edge decides once, and every busy queue after it gives the treatment by reading the mark
+      - The sending host decides, and only the first router gives the treatment
+      - Every router classifies each packet again from scratch
+    lab: qos-diffserv
+    why: That split is the DiffServ bargain, slow classification once and cheap treatment everywhere.
+  - q: A 20 Mbit/s uplink has a 2 MB first-in, first-out queue. How much delay can that queue add when it's full?
+    options:
+      - About 0.8 s, because 2 MB is 16 Mbit, which takes 0.8 s to send at 20 Mbit/s
+      - About 0.1 s
+      - None, as long as nothing is dropped
+    lab: qos-reading-rates-and-queues
+    why: Queue delay is the queue's size divided by the rate it drains at, once bytes are turned into bits.
+  - q: A router sets an Explicit Congestion Notification (ECN) mark on a packet instead of dropping it. What does that tell the sender, and what does it save?
+    options:
+      - To slow down as if a packet were lost, without a packet actually being lost and resent
+      - To resend the marked packet
+      - That the packet was raised to a higher priority
+    lab: qos-reading-rates-and-queues
+    why: The receiver echoes the mark back and the sender reacts as it would to loss, but nothing was lost.
+  - q: A policer passes 4 Mbit/s on average, but its bucket holds less than three full-size packets. Why does a TCP (Transmission Control Protocol) upload through it get under 1 Mbit/s?
+    options:
+      - Each burst overflows the tiny bucket, so TCP loses packets every round trip and keeps cutting its sending rate
+      - The policer really only allows 1 Mbit/s
+      - The policer queues packets, and the delay slows TCP down
+    lab: qos-policing-shaping
+    why: The policer never lets more than 4 Mbit/s through; TCP's reaction to repeated drops wastes the rest.
+  - q: Shaping on r1 stops r2's policer from dropping anything. What does the shaper cost instead?
+    options:
+      - Delay, because the ping now waits in the shaper's queue behind the upload
+      - Throughput, because the upload falls to 1 Mbit/s
+      - Nothing at all
+    lab: qos-policing-shaping
+    why: A shaper trades drops for queueing, and every queue that fills adds delay for whatever waits in it.
+  - q: Before the video starts, the upload gets the whole line even though its weighted share is smaller. Why?
+    options:
+      - Weights are minimums, and an idle class's share goes to whoever is waiting
+      - The weighted scheduler isn't active until a second class sends
+      - Weights only apply to UDP (User Datagram Protocol) traffic
+    lab: qos-queuing-aqm
+    why: That's why weighted scheduling is safe where strict priority isn't; nobody is capped or starved.
+  - q: After Random Early Detection (RED) is added, the ping during the upload falls from 270 ms to 34 ms, while the upload still fills the line. How?
+    options:
+      - A few early drops keep TCP's (Transmission Control Protocol's) window just big enough to fill the line without filling the queue
+      - RED gives pings priority over the upload
+      - RED lowers the line rate
+    lab: qos-queuing-aqm
+    why: Signalling congestion early keeps the queue short, and a short queue is enough to keep the line busy.
+  - q: Working a QoS ticket, where does a packet's mark (its DSCP, the Differentiated Services Code Point) decide its treatment?
+    options:
+      - Where it enters the busy queue, so that's where to capture it
+      - At the sender, so check what the sending host sets
+      - At the far end, so capture what finally arrives
+    lab: qos-troubleshooting
+    why: Marks can be rewritten along the way, and QoS only acts at a queue that fills, so the mark there is the one that counts.

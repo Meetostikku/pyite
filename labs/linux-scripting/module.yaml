@@ -1,0 +1,10 @@
+title: "Bash scripting"
+uid: 01MA3N5Z02FMK5CMQD7SY5WM5R
+track: bash
+after: linux-systemd
+labs:   # course order (ADR-0017)
+  - primer
+  - scripts
+  - git
+  - troubleshooting
+aliases: [33-linux-scripting]   # the module's key before ADR-0017 (check-ins, links, test-labs)

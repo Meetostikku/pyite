@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import re
+
 import pytest
 
 from pyite import core
@@ -47,7 +49,8 @@ def course(tmp_path, monkeypatch):
     monkeypatch.setattr(core, "PACKS_DIR", tmp_path / "packs")
     monkeypatch.delenv("PYITE_PACKS", raising=False)
     labs.mkdir()
-    (labs / "areas.yaml").write_text((REPO / "labs/areas.yaml").read_text())
+    # the course's areas, without its modules: lists: this tiny course is on folder numbers (ADR-0017 fallback)
+    (labs / "areas.yaml").write_text(re.sub(r"^\s*modules:.*\n", "", (REPO / "labs/areas.yaml").read_text(), flags=re.M))
     monkeypatch.setattr(core, "_AREAS", (None, []))
     sw = labs / "02-switching"; (sw / "01-mac").mkdir(parents=True)
     (sw / "module.yaml").write_text("title: Switching\ntrack: switching\n")

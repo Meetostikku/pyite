@@ -1,0 +1,35 @@
+title: "Link aggregation and LLDP"
+uid: 01MA3N5Z20T3GRSNRC20Q0J9Z1
+level: foundation
+tags: [switching, lag, lacp, 802.3ad, bonding, hashing, lldp, frr]
+summary: Use both cables between two switches at once with LACP, see how traffic is shared out, and let LLDP tell you what is really plugged into what.
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: one LAN across both switches
+    hosts:
+      - {ip: 192.168.1.11, node: pc1, iface: eth1}
+      - {ip: 192.168.1.12, node: pc2, iface: eth1}
+
+tests:
+  - name: "pc2 pings pc1"
+    node: pc2
+    cmd: ping -c 3 -W 1 192.168.1.11
+    description: Three pings across the link between the switches.
+  - name: "sw2: the bond and its partner"
+    node: sw2
+    cmd: cat /proc/net/bonding/bond0
+    description: The bond's mode and hash policy, and for each member the LACP partner it sees.
+  - name: "sw2: packets sent on each cable"
+    node: sw2
+    cmd: "for i in eth1 eth2; do printf '%s tx packets: ' $i; cat /sys/class/net/$i/statistics/tx_packets; done"
+    description: How many packets sw2 has sent on each member so far. Run it before and after sending traffic.
+  - name: "pc2 sends 8 small UDP flows to pc1"
+    node: pc2
+    cmd: "for p in 6001 6002 6003 6004 6005 6006 6007 6008; do for n in 1 2 3 4 5; do echo hi | socat -u - UDP:192.168.1.11:5000,sourceport=$p,reuseaddr; done; done; echo sent 40 packets"
+    description: Five tiny UDP packets from each of eight source ports, so a hash on ports can spread them.
+steps:   # course order (ADR-0017)
+  - lag
+  - hashing
+  - lldp

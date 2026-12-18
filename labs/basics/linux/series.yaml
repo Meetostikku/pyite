@@ -1,0 +1,50 @@
+title: "Linux network tools for labs"
+uid: 01MA3N5YX5TVWKV2W5MCKSN1VM
+level: foundation
+tags: [linux, iproute2, ip, ss, ping, traceroute, tcpdump, socat, nc, scripting, frr]
+summary: The Linux tools every later lab uses - ip and ss to read and change a host's network, tcpdump to watch packets, socat and nc to talk to ports, and one-line loops to repeat a test.
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: h1's LAN
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: h2's LAN
+    hosts:
+      - {ip: 192.168.2.1, node: r1, iface: eth2}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: h1's second link (eth2 is down until lab 4)
+    hosts:
+      - {ip: 192.168.3.1, node: r1, iface: eth3}
+      - {ip: 192.168.3.10, node: h1, iface: eth2}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1's loopback
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+
+tests:
+  - name: "Ping h2 three times"
+    node: h1
+    cmd: ping -c3 -W1 192.168.2.10
+    description: Three ICMP echo requests from h1 to h2, and their replies.
+  - name: "Fetch h2's web page"
+    node: h1
+    cmd: curl -s -m 3 http://192.168.2.10/
+    description: One TCP connection to port 80 on h2 and one web request.
+  - name: "Trace the path to h2"
+    node: h1
+    cmd: traceroute -n -q1 -w1 192.168.2.10
+    trace: true
+    description: Show the router between h1 and h2.
+steps:   # course order (ADR-0017)
+  - network-commands
+  - tcpdump
+  - socat
+  - scripting

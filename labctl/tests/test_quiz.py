@@ -72,8 +72,8 @@ def test_troubleshooting_labs_have_no_quiz():
 
 
 def test_pilot_labs_validate_clean_of_quiz_errors():
-    ids = [l.id for l in core.all_labs() if l.path.parts[-3:-1] == ("06-ospf", "02-adjacencies")
-           or l.path.name == "03-reading-lsas-lsdb-and-spf"]
+    ids = [l.id for l in core.all_labs() if (l.series and l.series["id"] == "ospf-adjacencies")
+           or l.id == "ospf-reading-lsas-lsdb-and-spf"]   # by id: folder names changed in ADR-0017
     assert len(ids) == 5, ids
     for i in ids:
         lab = core.find_lab(i)

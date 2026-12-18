@@ -1,0 +1,34 @@
+title: "Mounting on first use with autofs"
+uid: 01MA3N5Z0AG15FEXR2RKEE8XHX
+duration: 40
+summary: Let autofs mount nas1's shares under /nas the moment someone opens them, give every person their home folder from the server with one wildcard line, and make idle shares unmount by themselves.
+objectives:
+  - Write a master map entry and an indirect map, and explain why /nas looks empty until a key is used
+  - Mount every user's home folder from the server with a wildcard key and the & substitution
+  - Set the idle timeout of a map, apply it, and watch a share unmount by itself
+
+checks:
+  - name: "Task 1: autofs runs at boot and mounts nas1's projects and archive under /nas on first use"
+    node: ws1
+    via: sh
+    cmd: 'systemctl is-enabled -q autofs && systemctl is-active -q autofs && test -f /nas/projects/plan.txt && test -f /nas/archive/report-2025.txt && test "$(findmnt -no FSTYPE -T /nas/projects)" = nfs4 && test "$(findmnt -no FSTYPE -T /nas/archive)" = nfs4 && echo correct || echo "not yet: autofs $(systemctl is-active autofs) $(systemctl is-enabled autofs 2>/dev/null); /nas/projects is $(findmnt -no FSTYPE -T /nas/projects 2>/dev/null)"'
+    contains: correct
+    hint: "A file in /etc/auto.master.d ending in .autofs with one line, /nas and the map file; the map has one line per key: the key, the options with a dash, and server:/path."
+  - name: "Task 2: nas1 exports the home folders to the office network"
+    node: nas1
+    via: sh
+    cmd: 'exportfs -s | grep -E "^/srv/nfs/home +192\.168\.29\.0/24\(([^)]*,)?rw[,)]" >/dev/null && echo correct || echo "not yet: $(exportfs -s 2>/dev/null | grep home || echo "no home export")"'
+    contains: correct
+    hint: "Like the projects export in the last lab: one more line in /etc/exports, then exportfs -ra."
+  - name: "Task 2: alice and bob get their home folders from nas1 through one wildcard key"
+    node: ws1
+    via: sh
+    cmd: 'automount -m 2>/dev/null | grep -Eq "^ +\* \| .*nas1:/home/&" && test "$(runuser -l alice -c "cat notes.txt" 2>/dev/null)" = "notes of alice" && test "$(runuser -l bob -c "cat notes.txt" 2>/dev/null)" = "notes of bob" && test "$(findmnt -no FSTYPE -T /home/bob)" = nfs4 && echo correct || echo "not yet: $(automount -m 2>/dev/null | grep -c "nas1:/home") map line(s) for nas1:/home"'
+    contains: correct
+    hint: "A second master map entry for /home, and a map whose only key is * with nas1:/home/& as the location."
+  - name: "Task 3: shares under /nas unmount after 30 idle seconds"
+    node: ws1
+    via: sh
+    cmd: 'findmnt -no OPTIONS /nas 2>/dev/null | grep -Eq "(^|,)timeout=30(,|$)" && echo correct || echo "not yet: /nas has $(findmnt -no OPTIONS /nas 2>/dev/null | grep -o "timeout=[0-9]*" || echo "no autofs mount")"'
+    contains: correct
+    hint: "--timeout=SECONDS on the /nas line of the master map; the master map is read again only on a reload, and an existing mount may need systemctl restart autofs."

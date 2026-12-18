@@ -1,0 +1,72 @@
+title: "Python for network automation"
+uid: 01MA3Q8C6NSNGES5NEZ9HCQE9S
+level: foundation
+tags: [automation, python, json, netmiko, ssh, requests, json-rpc, http, nornir, netconf, ncclient, xml, frr, srlinux]
+summary: Learn Python from the first line on a controller host, then use it on real routers, over SSH with Netmiko, over an HTTP JSON-RPC API with requests, across every router at once with Nornir, and over NETCONF with ncclient.
+
+ipam:
+  - prefix: 192.168.0.0/24
+    use: lan
+    description: management LAN through sw1 (ctl and every router's management port); not routed
+    hosts:
+      - {ip: 192.168.0.10, node: ctl, iface: eth1}
+      - {ip: 192.168.0.1, node: r1, iface: eth1, name: true}
+      - {ip: 192.168.0.2, node: r2, iface: eth1, name: true}
+      - {ip: 192.168.0.3, node: srl1, iface: e1-1, name: true}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1–r2 link, eBGP AS65001–AS65002
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: r2, iface: eth2}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r2–srl1 link, eBGP AS65002–AS65003
+    hosts:
+      - {ip: 10.0.2.0, node: r2, iface: eth3}
+      - {ip: 10.0.2.1, node: srl1, iface: e1-2}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: r1–srl1 link, eBGP AS65001–AS65003
+    hosts:
+      - {ip: 10.0.3.0, node: r1, iface: eth3}
+      - {ip: 10.0.3.1, node: srl1, iface: e1-3}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback and BGP router ID, advertised in BGP
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback and BGP router ID, advertised in BGP
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: srl1 loopback (system0) and BGP router ID, advertised in BGP
+    hosts:
+      - {ip: 10.255.0.3, node: srl1, iface: system0}
+
+tests:
+  - name: "Python on ctl"
+    node: ctl
+    cmd: python3 --version; python3 -c "import netmiko, nornir, ncclient, requests, yaml; print('libraries ok')"
+    description: The Python version on ctl, and whether the libraries this series uses load.
+  - name: "BGP on r1"
+    node: r1
+    cmd: vtysh -c "show bgp summary"
+    description: r1's BGP sessions to r2 and srl1, as FRR prints them for a person.
+  - name: "BGP on srl1"
+    node: srl1
+    cmd: sr_cli "show network-instance default protocols bgp neighbor"
+    description: srl1's BGP sessions to r1 and r2.
+  - name: "What ctl can reach"
+    node: ctl
+    cmd: for ip in 192.168.0.1 192.168.0.2 192.168.0.3 192.168.0.4; do ping -c1 -W1 $ip >/dev/null && echo "$ip answers" || echo "$ip does not answer"; done
+    description: Pings each management address once. 192.168.0.4 is r4, a router that is planned but not installed.
+steps:   # course order (ADR-0017)
+  - basics
+  - ssh
+  - api
+  - scale
+  - netconf

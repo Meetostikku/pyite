@@ -60,7 +60,7 @@ RUN apk add --no-cache 'grafana~11.0' 'alertmanager~0.27'
 # HAProxy for the cloud load-balancer lab (platform-cloud-vpc-load-balancers), not started by default: a layer 7
 # proxy with active HTTP health checks (nginx, above, has only passive ones).
 RUN apk add --no-cache haproxy=2.8.22-r0
-# Network security labs (labs/22-security), not started by default: hostapd (its wired driver is the
+# Network security labs (labs/security), not started by default: hostapd (its wired driver is the
 # 802.1X authenticator on a switch port), wpa_supplicant (the wired 802.1X client), freeradius-eap (the
 # EAP module FreeRADIUS needs for PEAP), Suricata (an intrusion detection system on a mirrored port) and
 # rsyslog (a syslog relay and central collector).

@@ -1,0 +1,36 @@
+title: "Tests and conditions: test, [[ ]], if and case"
+uid: 01MA3N5Z03MRPGG3PWKKAPKKRN
+duration: 45
+summary: See that a test is a command whose exit status means yes or no, measure why [ needs its variables quoted and [[ doesn't, fix a disk alert that compares numbers as text, and write a backup check with if, elif, else, case and an && / || guard.
+
+objectives:
+  - Explain that test and [ are commands that answer with an exit status, and predict what an unquoted empty or spaced variable does to them
+  - Choose between string comparison (<, >, =) and numeric comparison (-lt, -gt) in [[ ]], and fix a script that mixed them up
+  - Write an if / elif / else chain on file tests (-e, -s) that ends in the right exit status
+  - Match a value against patterns with case, and guard a script with an && / || list
+
+checks:
+  - name: "Task 1: /root/answers/n-unquoted holds the exit status of [ -n $nothing ] with nothing empty"
+    node: srv1
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/n-unquoted 2>/dev/null)" = 0 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run nothing= first, then the test, then echo $? straight away: any command in between changes $?."
+  - name: "Task 2: disk-alert compares numbers as numbers: 9 is ok, 85 and 100 are alerts"
+    node: srv1
+    via: sh
+    cmd: 'd=/usr/local/bin/disk-alert; $d 9 | grep -q "^ok" && $d 85 | grep -q "^ALERT" && $d 100 | grep -q "^ALERT" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run disk-alert 9 and disk-alert 100. Inside [[ ]], which operators compare text and which compare numbers?"
+  - name: "Task 3: backup-check prints OK, EMPTY or MISSING for a file and exits 0 only for OK"
+    node: srv1
+    via: sh
+    cmd: 'b=/usr/local/bin/backup-check; g=$(find /srv/backup -name "office-*.tar.gz" ! -name "* *" -size +0 | sort | tail -n 1); e=$(find /srv/backup -name "office-*.tar.gz" -empty | head -n 1); [ -x $b ] && [ "$($b "$g"; echo "rc=$?")" = "$(printf "OK %s\nrc=0" "$g")" ] && [ "$($b "$e"; echo "rc=$?")" = "$(printf "EMPTY %s\nrc=1" "$e")" ] && [ "$($b /srv/backup/nope.tar.gz; echo "rc=$?")" = "$(printf "MISSING /srv/backup/nope.tar.gz\nrc=1")" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Is the file executable (ls -l /usr/local/bin/backup-check)? Run it on each kind of file, then echo $?."
+  - name: "Task 4: backup-check says NOT A BACKUP for notes.txt and exits 2 with no argument"
+    node: srv1
+    via: sh
+    cmd: 'b=/usr/local/bin/backup-check; o=$($b 2>/dev/null); r=$?; [ "$($b /srv/backup/notes.txt; echo "rc=$?")" = "$(printf "NOT A BACKUP /srv/backup/notes.txt\nrc=1")" ] && [ $r -eq 2 ] && [ -z "$o" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run backup-check /srv/backup/notes.txt and backup-check with nothing, each followed by echo $?."

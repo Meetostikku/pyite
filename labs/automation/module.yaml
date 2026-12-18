@@ -1,0 +1,15 @@
+title: "Model-driven operations and telemetry (SR Linux)"
+uid: 01MA3N5YX1PB2SNN9TZTNAH2GG
+track: auto
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-yang-datastores
+  - yang
+  - reading-gnmi-telemetry
+  - gnmi
+  - telemetry
+  - reading-config-as-code
+  - config-as-code
+  - iac
+  - observability
+aliases: [17-automation]   # the module's key before ADR-0017 (check-ins, links, test-labs)

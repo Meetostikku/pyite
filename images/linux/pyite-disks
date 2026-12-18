@@ -1,5 +1,5 @@
 #!/bin/bash
-# pyite-disks: disks for the storage labs (labs/29-linux-storage), made from image files.
+# pyite-disks: disks for the storage labs (labs/linux-storage), made from image files.
 #
 #   pyite-disks attach NAME SIZE   make /var/lib/pyite-disks/<container>/NAME.img (sparse), attach it as a loop
 #                                  device and give it the name /dev/NAME inside this container (sdb, sdc ...)

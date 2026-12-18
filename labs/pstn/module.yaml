@@ -1,0 +1,14 @@
+title: "The telephone network (PSTN)"
+uid: 01MA3N5Z1543TC2GWC6NPTTAXA
+track: pstn
+after: ip-services
+labs:   # course order (ADR-0017)
+  - reading-a-history-of-telephony
+  - reading-how-the-phone-network-works
+  - reading-pots-the-analog-line
+  - reading-digital-voice-and-tdm
+  - reading-t1-and-e1
+  - reading-isdn-bri-and-pri
+  - reading-ss7-signalling-between-switches
+  - reading-the-road-to-ip-telephony
+aliases: [23-pstn]   # the module's key before ADR-0017 (check-ins, links, test-labs)

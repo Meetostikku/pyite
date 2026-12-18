@@ -1,0 +1,41 @@
+title: "Sharing a folder with NFS"
+uid: 01MA3N5Z0AA016KVVCBGJ2Z9AV
+duration: 50
+summary: Export a folder from a Linux file server with the Network File System, mount it on a workstation by hand, make the mount come back at every boot from /etc/fstab, and write a systemd mount unit for a read-only share.
+objectives:
+  - Write an export in /etc/exports, apply it with exportfs and start the NFS server
+  - Mount an NFS share by hand, read its options with findmnt, and explain root squashing and user numbers
+  - Make a share mount at boot from /etc/fstab, and read the systemd mount unit it becomes
+  - Write a systemd mount unit for a read-only share, named after its mount point
+
+checks:
+  - name: "Task 1: nas1 exports /srv/nfs/projects read-write to the office network, and its NFS server runs at boot"
+    node: nas1
+    via: sh
+    cmd: 'exportfs -s | grep -E "^/srv/nfs/projects +192\.168\.29\.0/24\(([^)]*,)?rw[,)]" >/dev/null && systemctl is-active -q nfs-server && systemctl is-enabled -q nfs-server && echo correct || echo "not yet: $(exportfs -s 2>/dev/null | grep projects || echo "no projects export") / nfs-server $(systemctl is-active nfs-server) $(systemctl is-enabled nfs-server 2>/dev/null)"'
+    contains: correct
+    hint: "One line in /etc/exports: the folder, then the clients and their options in brackets with no space before them. exportfs -ra applies the file; systemctl enable --now nfs-server starts the server and keeps it on."
+  - name: "Task 2: ws1 has nas1's projects share on /mnt/projects, and alice can write there"
+    node: ws1
+    via: sh
+    cmd: 'test "$(findmnt -no SOURCE,FSTYPE /mnt/projects 2>/dev/null | tr -s " ")" = "nas1:/projects nfs4" && runuser -u alice -- sh -c "echo check > /mnt/projects/.check-alice && rm /mnt/projects/.check-alice" && echo correct || echo "not yet: /mnt/projects is $(findmnt -no SOURCE,FSTYPE /mnt/projects 2>/dev/null || echo "not mounted")"'
+    contains: correct
+    hint: "mount -t nfs nas1:/projects /mnt/projects. Version 4 clients name shares relative to nas1's root, /srv/nfs; showmount prints the full paths."
+  - name: "Task 3: /etc/fstab mounts the projects share on /mnt/projects, and the unit it makes is active"
+    node: ws1
+    via: sh
+    cmd: 'grep -Eq "^nas1:/projects[[:space:]]+/mnt/projects[[:space:]]+nfs4?[[:space:]]" /etc/fstab && test "$(systemctl show -p SourcePath --value mnt-projects.mount)" = /etc/fstab && systemctl is-active -q mnt-projects.mount && echo correct || echo "not yet: $(grep -c "/mnt/projects" /etc/fstab) fstab line(s) for /mnt/projects, mnt-projects.mount $(systemctl is-active mnt-projects.mount)"'
+    contains: correct
+    hint: "Six fields: what, where, type, options, dump, pass. Then systemctl daemon-reload, so systemd turns the line into mnt-projects.mount, and mount it through that unit."
+  - name: "Task 4: nas1 exports the archive read-only, to ws1 alone"
+    node: nas1
+    via: sh
+    cmd: 'exportfs -s | grep -E "^/srv/nfs/archive +192\.168\.29\.21\(([^)]*,)?ro[,)]" >/dev/null && ! exportfs -s | grep -E "^/srv/nfs/archive" | grep -qv "192\.168\.29\.21(" && echo correct || echo "not yet: $(exportfs -s 2>/dev/null | grep archive || echo "no archive export")"'
+    contains: correct
+    hint: "The client is ws1's address alone, and ro is the default; write it out anyway so the next person sees it."
+  - name: "Task 4: ws1 mounts the archive through its own mount unit, enabled, and it is mounted read-only"
+    node: ws1
+    via: sh
+    cmd: 'test "$(systemctl show -p FragmentPath --value mnt-archive.mount)" = /etc/systemd/system/mnt-archive.mount && systemctl is-enabled -q mnt-archive.mount && systemctl is-active -q mnt-archive.mount && test -f /mnt/archive/report-2025.txt && touch /mnt/archive/.check 2>&1 | grep -q "Read-only file system" && echo correct || { echo "not yet: mnt-archive.mount $(systemctl is-active mnt-archive.mount) $(systemctl is-enabled mnt-archive.mount 2>/dev/null)"; }'
+    contains: correct
+    hint: "/etc/systemd/system/mnt-archive.mount with a [Mount] section (What=, Where=, Type=) and an [Install] section, then daemon-reload and enable --now."

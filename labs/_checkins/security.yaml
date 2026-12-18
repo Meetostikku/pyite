@@ -1,0 +1,145 @@
+# Check-in for 22-security (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: security
+ask: 8
+pass: 6
+questions:
+  - q: A phishing email gets through and a laptop is compromised. Which step of the breach is the network best placed to make hard and noisy?
+    options:
+      - Lateral movement from that laptop to other zones
+      - The first access, through the email attachment
+      - None. Once a machine is compromised, the network can't help
+    lab: security-reading-threat-model
+    why: Zones, default deny, host firewalls and isolated ports all stand in the way of an attacker moving from machine to machine.
+  - q: With only stateless rules, a rule lets in any TCP packet from the outside with source port 80. Why did an attacker's crafted SYN reach pc1?
+    options:
+      - The sender chooses its own source port, so it simply picked 80
+      - Connection tracking marked it as established
+      - Address translation turned it into a reply
+    lab: security-firewalls-stateful
+    why: A stateless rule can't tell a real web reply from any packet that claims port 80.
+  - q: Why does connection tracking mark a SYN-ACK that answers no SYN as invalid rather than new?
+    options:
+      - A TCP connection can only start with a SYN, so a SYN-ACK can't be the first packet of one
+      - Because it arrived on the outside interface
+      - Because nothing listens on its destination port
+    lab: security-firewalls-stateful
+    why: Only a SYN can open a connection, so anything else without a known connection doesn't fit.
+  - q: The firewall's forward chain drops by default and accepts only zone pairs listed in its map. web, in the DMZ, tries to open SSH to pc1 inside. What drops it?
+    options:
+      - The default drop policy, because the DMZ-to-inside pair isn't in the map, so nothing accepts it
+      - A rule in the DMZ-to-outside chain
+      - The rule that drops invalid packets
+    lab: security-firewalls-zones
+    why: With default deny, anything you didn't allow is dropped without needing a rule of its own.
+  - q: An outside host connects to the firewall's public address, which destination NAT (DNAT) forwards to the web server. Which destination does the forward chain see?
+    options:
+      - The web server's private address, because DNAT in prerouting runs before the forward hook
+      - The public address the outside host sent to
+      - Both, one after the other
+    lab: security-firewalls-nat
+    why: So the filter rules have to be written for the translated address and port.
+  - q: With masquerade on the outside interface but no forward filter, could a crafted packet addressed straight to pc1's private address reach pc1?
+    options:
+      - Yes. NAT rewrites addresses but drops nothing, so the firewall would route it
+      - No. Masquerade blocks connections from the outside
+      - No. Private addresses can't cross a router
+    lab: security-firewalls-nat
+    why: NAT is not a filter; only the firewall's rules stop traffic.
+  - q: Eight SYNs arrive in under a second at a drop rule that logs with a limit of 10 per minute and a burst of 5. How many SYNs are dropped?
+    options:
+      - All eight; the limit only decides how many get logged
+      - Five; the other three get through
+      - Three, the ones over the limit
+    lab: security-firewalls-logging
+    why: The rate limit is on the log statement, not on the drop.
+  - q: Before the inter-VLAN firewall existed, why could a camera reach SSH on a server in another VLAN?
+    options:
+      - The router routed between the VLANs with no policy, so every VLAN reached every other one through it
+      - The camera hopped VLANs with a double-tagged frame
+      - The switch forwards frames between VLANs
+    lab: security-segmentation-vlan-zones
+    why: VLANs only separate traffic until a router joins them; the policy has to live on that router.
+  - q: Why does a Linux VRF (virtual routing and forwarding) table need an unreachable default route with the highest metric?
+    options:
+      - When the VRF table has no matching route, the lookup falls through to the next rule, the main table
+      - Without a default route the VRF interface stays down
+      - The firewall needs it to match the VRF's packets
+    lab: security-segmentation-vrf
+    why: The unreachable default stops packets from escaping into the main table and leaking between zones.
+  - q: Two servers sit in the same VLAN. Why didn't the router's inter-VLAN firewall stop one from trying SSH on the other?
+    options:
+      - Traffic inside one VLAN is switched and never passes through the router
+      - The firewall's rules allow SSH between servers
+      - Connection tracking marked it as established
+    lab: security-segmentation-microsegmentation
+    why: That's why microsegmentation adds host firewalls and isolated switch ports.
+  - q: In 802.1X, which device decides whether alice's password is right?
+    options:
+      - The RADIUS authentication server; the switch only carries the EAP messages between the PC and it
+      - The switch, after the RADIUS server sends it the stored password
+      - The PC, by checking the server's certificate
+    lab: security-access-control-dot1x
+    why: The switch is only the middleman (authenticator); the server holds the accounts.
+  - q: After alice logs in with 802.1X, an attacker puts a hub between her PC and the switch and sends frames with her PC's MAC address. What happens?
+    options:
+      - They're forwarded, because the port is open for that MAC address whoever sends the frame
+      - They're dropped, because the attacker didn't log in
+      - The switch asks the attacker to log in again
+    lab: security-access-control-dot1x
+    why: 802.1X authorizes a MAC address on a port, not each frame; MACsec is what ties each frame to a key.
+  - q: alice's account is disabled on the RADIUS server, yet her PC still reaches the server network. Why?
+    options:
+      - The port was opened at login, and the switch doesn't ask again until the session reauthenticates or is ended
+      - The RADIUS server didn't reload its users file
+      - The PC cached alice's Access-Accept
+    lab: security-access-control-radius-policy
+    why: To end a live session at once, the RADIUS server sends the switch a Disconnect-Request.
+  - q: MACsec now encrypts the link between the switch and the router. What can someone tapping that link still learn?
+    options:
+      - The MAC addresses, each frame's length and timing, but not the IP addresses or the data
+      - Nothing at all, because the whole frame is encrypted
+      - The IP addresses, because only the payload above IP is encrypted
+    lab: security-access-control-macsec
+    why: MACsec works at layer 2, so the Ethernet header stays readable and everything after it is hidden.
+  - q: You mirror the switch's uplink port, both directions, to an intrusion detection sensor (IDS). Which traffic does the sensor miss?
+    options:
+      - Traffic between two PCs on access ports of the same switch, which never crosses the uplink
+      - The server's replies, because only one direction is copied
+      - Nothing, because a mirror copies everything the switch forwards
+    lab: security-detection-mirroring
+    why: A mirror only copies what passes through the ports it watches.
+  - q: Why match a Suricata rule on the decoded HTTP request path rather than searching the raw TCP data for "/admin"?
+    options:
+      - The decoded path is normalised, so it matches only the URL and also catches encoded tricks like /%61dmin
+      - The raw TCP data is encrypted
+      - Suricata can't look inside TCP data
+    lab: security-detection-rules
+    why: Matching the parsed field is both more precise and harder to dodge.
+  - q: A health check from pc1 keeps triggering an alert. Why suppress the rule for pc1 instead of editing the rule to exclude pc1's address?
+    options:
+      - The rule stays the same for everyone, and the exception lives in one reviewed place
+      - Editing the rule would stop Suricata logging pc1's HTTP events
+      - Suricata can't exclude an address in a rule
+    lab: security-detection-tuning
+    why: A suppress entry silences that rule for one source only, while the rule itself stays as written.
+  - q: An attacker gets root on the sensor an hour after a scan and deletes its alert logs. What evidence of the scan is left?
+    options:
+      - The copy on the central log server, sent within seconds of the alert
+      - Nothing, because the collector deletes its copy too
+      - The scan's packets, still stored on the mirror port
+    lab: security-detection-central-logging
+    why: Central logging moves the evidence off the machine an attacker is most likely to tamper with.
+  - q: What is the main difference between a remote-access VPN and ZTNA (zero trust network access)?
+    options:
+      - ZTNA connects a user to named applications per session; a VPN puts the device on a network
+      - ZTNA is encrypted and a VPN isn't
+      - ZTNA needs no network path to the application at all
+    lab: security-reading-zero-trust
+    why: Zero trust decides access to each resource per session, by policy, rather than by where the device sits on the network.
+  - q: A connection through a firewall times out even though its first packet was allowed. What is a good next step?
+    options:
+      - Check the counters for both directions, since the reply meets the firewall as a packet of its own
+      - Add a rule allowing everything and see if that helps
+      - Change several rules at once to save time
+    lab: security-troubleshooting
+    why: A firewall that passes the first packet has done half the job; the reply has to be allowed too.

@@ -1,0 +1,89 @@
+# Check-in for 31-linux-logs (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: linux-logs
+ask: 8
+pass: 6
+questions:
+  - q: Which command shows only the errors (and worse) of one service?
+    options:
+      - journalctl -u ledger.service -p err
+      - journalctl -p ledger.service -u err
+      - journalctl -t err ledger.service
+    lab: logs-journal-journalctl
+    why: -u picks the unit and -p err keeps priority err and every more serious one; the filters combine.
+  - q: A journal entry has _UID=0 and MESSAGE says it came from sshd. Which of the two can the program that logged it have faked?
+    options:
+      - The MESSAGE text; fields starting with _ are added by journald itself
+      - The _UID field; MESSAGE is checked by journald
+      - Neither; journald checks both
+    lab: logs-journal-journalctl
+    why: Trusted fields with a leading underscore are set by journald and can't be altered by client code.
+  - q: A server has Storage=auto in journald.conf and no /var/log/journal folder. What happens to its journal at a reboot?
+    options:
+      - It is lost, because auto keeps the journal in /run unless /var/log/journal exists
+      - It is kept, because auto always means the disk
+      - Nothing is ever stored, because auto means none
+    lab: logs-journal-persistent
+    why: journald.conf(5) says auto behaves like persistent only if the folder exists, and like volatile otherwise.
+  - q: You add SystemMaxUse=100M in a journald drop-in. What else must happen before it takes effect?
+    options:
+      - systemd-journald must restart (systemctl restart systemd-journald) so it reads its settings again
+      - journalctl --vacuum-size=100M must run every day
+      - Nothing; journald watches its configuration files
+    lab: logs-journal-persistent
+    why: journald reads its configuration when it starts, and reports the new limit when it opens the journal.
+  - q: What is the syslog priority value of a message with facility local3 (19) and priority info (6)?
+    options:
+      - "158, because it is facility × 8 + priority"
+      - "25, because it is facility + priority"
+      - "196, because it is facility × 10 + priority"
+    lab: logs-journal-syslog
+    why: RFC 5424 defines the priority value as facility times 8 plus severity.
+  - q: Which rsyslog action forwards every message to 192.168.1.20 over UDP?
+    options:
+      - "*.* @192.168.1.20:514"
+      - "*.* @@192.168.1.20:514"
+      - "*.* udp://192.168.1.20:514"
+    lab: logs-journal-syslog
+    why: One @ forwards over UDP and two over TCP (rsyslog.conf(5)).
+  - q: After logrotate renamed app.log to app.log.1, the program keeps writing into app.log.1. Why?
+    options:
+      - It writes through a descriptor it opened earlier, which follows the file, not its name
+      - logrotate made app.log.1 the program's new log on purpose
+      - The program reads its log's name from the configuration every second
+    lab: logs-journal-rotation
+    why: Renaming doesn't change an open descriptor; the program must reopen the file (postrotate) or the file must be emptied in place (copytruncate).
+  - q: A logrotate.timer drop-in contains only OnCalendar=hourly. How often does logrotate run now?
+    options:
+      - Hourly and also daily, because OnCalendar= adds to the list unless an empty OnCalendar= clears it first
+      - Hourly only, because the drop-in replaces the setting
+      - Daily only, because the package's unit file wins
+    lab: logs-journal-rotation
+    why: systemd.timer(5) treats OnCalendar= as a list; an empty assignment resets it.
+  - q: "A processor is busy 100% of the time and several processes are waiting to run. In the USE method, that resource is:"
+    options:
+      - Both fully utilized and saturated
+      - Utilized, but not saturated
+      - Showing errors
+    lab: logs-primer
+    why: Utilization is how busy it is; saturation is work waiting that it can't serve yet.
+  - q: Why does `journalctl -k` on a lab container show other labs' network interfaces?
+    options:
+      - The container shares the virtual machine's kernel, and the kernel's messages are the machine's
+      - journald copies every container's journal into every other one
+      - The kernel log of a container is empty, so journalctl shows the host's journal instead
+    lab: logs-journal-journalctl
+    why: The kernel ring buffer belongs to the one kernel, which every container on the machine shares.
+  - q: df says /var/log/shop is full, but du finds only a few megabytes of files in it. What is the most likely cause?
+    options:
+      - A deleted file that a running process still holds open; lsof +L1 lists it
+      - du can't read files owned by root
+      - df counts the files in the journal as well
+    lab: logs-performance-disk-space
+    why: A deleted file's space is freed only when the last process closes it; until then df counts it and du, which walks names, can't see it.
+  - q: A service with MemoryMax=64M tries to use more memory. What happens?
+    options:
+      - The kernel's OOM killer ends a process inside that service's control group, and systemd records the result oom-kill
+      - The whole server runs out of memory and reboots
+      - The service is paused until memory is free
+    lab: logs-performance-cpu-memory
+    why: The limit is enforced per control group, so the kill happens inside the group only.

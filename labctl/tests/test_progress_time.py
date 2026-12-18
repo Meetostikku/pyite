@@ -10,6 +10,8 @@ from test_progress_dashboard import T, _labs
 def prog(tmp_path, monkeypatch):
     monkeypatch.setattr(progress, "FILE", tmp_path / "profiles.json")
     monkeypatch.setattr(core, "progress_id", lambda lab_id: lab_id.removesuffix("-frr"))
+    monkeypatch.setattr(core, "module_progress_key", lambda m: m)   # fake modules: keys stay as they are
+    monkeypatch.setattr(core, "find_module", lambda m: None)
     progress.BEATS.clear()
     return progress
 
